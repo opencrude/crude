@@ -8,6 +8,49 @@ import (
 	"crude/workspace/agentstate"
 )
 
+// liveMotion checks only the documents mounted in visible pane groups.
+// Inactive tabs can finish a render without keeping the shell clock fast.
+func (m *App) liveMotion(repaint bool) bool {
+	p := m.panes.layout
+	if p == nil || m.terminals.blurred {
+		return false
+	}
+	active := false
+	for id, g := range p.groups {
+		if g.view == nil || g.body.Empty() {
+			continue
+		}
+		var live interface {
+			ID() ui.ComponentID
+			NeedsFrame() bool
+		}
+		if md := g.view.markdown; md != nil && !md.PreviewRect().Empty() {
+			if md.Live() != nil {
+				live = md.Live()
+			}
+		} else if large := g.view.large; large != nil {
+			live = large.Live()
+		} else if nb := g.view.notebook; nb != nil && !g.view.notebookSource {
+			live = nb
+		} else if g.view.chat != nil && !g.chat.Empty() {
+			live = g.view.chat
+		}
+		if live == nil || !live.NeedsFrame() {
+			continue
+		}
+		if !repaint {
+			return true
+		}
+		active = true
+		if pw := p.windows[id]; pw != nil {
+			pw.frame.MarkContentDirty()
+		} else if m.rootHost != nil {
+			m.rootHost.MarkSubtreePaint(live.ID())
+		}
+	}
+	return active
+}
+
 // One shell clock, with a slower cadence for a discrete glyph than for
 // continuous motion. A download snapshot never resets the arc's phase.
 func (m *App) nextTickDelay(now time.Time) time.Duration {

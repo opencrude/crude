@@ -580,7 +580,7 @@ At the next human turn, the session supplies the current plan ID, status and
 steps in hidden runtime context so the model can assess whether the plan is
 still relevant; the system planning contract calls for prompt updates when
 the user's request changes the work. The plan store remains the authority.
-Markdown retains its established Glamour heading, link and inline-code hierarchy.
+Agent replies use the live document heading, link and inline-code styles.
 Document ink and fenced-code colours follow the active theme; light backgrounds
 use readable light-palette inks. Theme changes invalidate the Markdown renderer
 as well as its projected rows. Do not override every text leaf's colour: that
@@ -783,7 +783,9 @@ configuration or a multiplexer forwarding OSC 8.
 File paths in prose and inline code use the normal underlined link style.
 In-workspace labels omit the workspace root. File icons use the same bounded
 basename lookup as the Files tree when both icon preferences are on. Authored Markdown file links retain their full destination. The existing
-Goldmark parse recognizes references; fenced and indented code stay literal.
+shared file-reference scanner recognizes references. An inline code span must
+be a complete reference, not a command containing one. Fenced and indented
+code stay literal. Slash-separated words such as `RTL/LTR` are not paths.
 Paths can include `:line`, `:line:column`, `#Lline` and `#LlineCcolumn`. Coordinates
 are one-based source characters, not terminal columns or UTF-16 positions.
 Percent-encoded Markdown paths are decoded once. Rendering never reads files,
@@ -823,19 +825,21 @@ repeating those hints on every frame.
 
 ## Markdown and assignment rendering
 
-- **Markdown keeps its established hierarchy:** use Glamour's differentiated
-  headings, links and inline code, with theme-bound document/fenced-code ink and
-  a readable light palette. Never force `StyleConfig.Text.Color` globally; it
-  overrides inherited heading colours. Native bridges tokenize through the
-  shared ANSI decoder, suppress OSC/control payloads, and carry SGR state across
-  a rendered block (`BridgeAnsiLines`), not only within individual rows.
-  `rendering.MarkdownRenderer` is Glamour's ANSI renderer over goldmark with
-  only the raw-HTML parsers removed: chat text is not HTML, so `<context>` or
-  `Vec<T>` stays literal instead of being sanitized away. Never add an escaping
-  pre-pass or restore `glamour.NewTermRenderer` for chat.
-- **Markdown selection copies content, not layout.** The existing Goldmark parser
-  and pinned Glamour ANSI renderer produce the paint and immutable copy ranges in
-  the same pass. Native `RowSpan.Copy` ranges survive wrapping, clipping, search
+- **Replies use the document renderer.** `markdownlive.Reader.ReadRows` uses the
+  same parser, block layout, styled inlines, tables and code as live files.
+  It publishes read-only fragments, not editors or embedded windows.
+  `chatprojection` maps those fragments to native rows. It retains complete
+  paragraphs for bidi, isolates inline code and uses the grid's column map
+  for tables. Pending media uses bounded workers and the shell's picture
+  generation. Only a visible placeholder needs animation. The streaming
+  prefix shares this path with completed and hydrated replies. The opening
+  code rule carries the language and optional file icon, outside copy ranges. The unfinished
+  line remains literal until its block is known.
+- **Thinking, user text and assignments** retain the mapped Goldmark and
+  Glamour path. The shared ANSI decoder carries styles across lines and
+  suppresses terminal controls. Never interpret chat text as HTML.
+- **Markdown selection copies content, not layout.** Both paths publish
+  immutable copy ranges alongside paint. Native `RowSpan.Copy` ranges survive wrapping, clipping, search
   styles and nested-pane decoration. The chat selection owner reads those ranges;
   it never strips guessed indentation from painted rows. Inline-code no-break
   padding, margins and soft-wrap newlines are not source. Literal code wraps
@@ -869,7 +873,7 @@ repeating those hints on every frame.
   Glamour hook marks semantic runs and suspends them around generated margins.
   The shared ANSI decoder consumes these private APC records against the current
   projection, before painting. Source controls cannot create source references.
-  Goldmark still owns Markdown, and Glamour/Lip Gloss own prose layout.
+  Only the Goldmark path needs these annotations. Replies carry native spans.
   Chroma owns highlighting, and the existing grapheme-width profile owns width.
   See `third_party/glamour/CRUDE.md` for the pinned upstream and local changes.
   OSC 8 remains for links, and the existing clipboard transport remains responsible
@@ -887,8 +891,12 @@ repeating those hints on every frame.
 
 Current selection and historical production identities are separate. The header
 and the collapsed rows of the Workspace panel's Tabs page use the owning
-session's current configuration,
-including after a background-tab settings save. An in-flight request retains its
+session's current configuration, including after a background-tab settings
+save. The header, Tabs row and expanded subtitle put the configured reasoning
+level after the model, for example `gpt-6.3-astra xhigh`. Omit an unknown or
+provider-default level. A child shows its own level from the producing
+connection, not the root's level or a pending change. The label is not a
+model ID or evidence of billed reasoning. An in-flight request retains its
 producing identity. The previous model's context occupancy is not attributed to
 a newly selected model.
 

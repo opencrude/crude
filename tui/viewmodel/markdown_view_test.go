@@ -82,9 +82,26 @@ func markdownFixture(sections int) string {
 	return b.String()
 }
 
+func TestMarkdownEscapeEndsLiveEdit(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 100, 26)
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "escape.md", "start\n\n## Heading\n")
+	paneJourneyKey(app, tea.KeyDown, 0)
+	paneJourneyKey(app, tea.KeyDown, 0)
+	paneJourneyKey(app, tea.KeyEsc, 0)
+	_ = app.View()
+	if app.activeMarkdown() != md || strings.Contains(liveText(app, md), "##") {
+		t.Fatal("Esc should leave the rendered tab open")
+	}
+	paneJourneyKey(app, tea.KeyRight, 0)
+	if !strings.Contains(liveText(app, md), "## Heading") {
+		t.Fatal("movement did not resume marker editing")
+	}
+}
+
 // A Markdown file opens as its live view: the rendered document, edited in
-// place. Markup shows only on the caret's line; keys move the caret and edit
-// the file, and the view scrolls with the caret.
+// place. Keys move the caret and edit the file without revealing the heading
+// markers, and the view scrolls with the caret.
 func TestMarkdownFileOpensLiveAndEditable(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 120, 32)
@@ -208,6 +225,72 @@ func TestMarkdownSideBySideFollowsEditsAndScrolling(t *testing.T) {
 	}
 }
 
+func TestMarkdownSplitSourceDoesNotRevealMarkup(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 140, 32)
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "side.md", "## A1\n\n**Check:** note\n\n| A | B |\n|---|---|\n| x | y |\n")
+	app.setMarkdownMode(markdownview.Split)
+	_ = app.View()
+	r := app.mainScreenRect(md.SourceRect())
+	app.Update(tea.MouseClickMsg{X: r.X + 8, Y: r.Y, Button: tea.MouseLeft})
+	app.Update(tea.MouseReleaseMsg{X: r.X + 8, Y: r.Y, Button: tea.MouseLeft})
+	ed := app.EditorState.Editor
+	for _, at := range []int{0, strings.Index(ed.Value(), "**"), strings.Index(ed.Value(), "---")} {
+		ed.PlaceCaret(at, false)
+		text := liveText(app, md)
+		if app.activeLive() != nil || !strings.Contains(text, "A1") || !strings.Contains(text, "Check:") || strings.Contains(text, "##") || strings.Contains(text, "**") || strings.Contains(text, "---") {
+			t.Fatalf("source caret at %d leaked syntax into preview:\n%s", at, text)
+		}
+	}
+	ed.PlaceCaret(strings.Index(ed.Value(), "Check"), false)
+	paneJourneyKey(app, 'X', 0)
+	if got := liveText(app, md); !strings.Contains(got, "XCheck:") || strings.Contains(got, "**") || !strings.Contains(ed.Value(), "**XCheck:**") {
+		t.Fatalf("edit not rendered: %s\n%s", ed.Value(), got)
+	}
+}
+
+func TestMarkdownFormatToolbarKeepsSelectionAndUndo(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 120, 32)
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "format.md", "a phrase\n")
+	ed := app.EditorState.Editor
+	for _, size := range [][2]int{{120, 32}, {44, 18}} {
+		paneJourneySize(app, size[0], size[1])
+		ed.SelectOffsets(2, 8)
+		_ = app.View()
+		base := ui.NewID(md.Live().ID(), "format")
+		for _, id := range []string{"heading", "italic", "link", "quote", "table", "block", "task", "bold"} {
+			r, ok := app.rootHost.ScreenRect(ui.NewID(base, id))
+			if !ok || r.Empty() {
+				more, found := app.rootHost.ScreenRect(ui.NewID(md.ID(), "tools-more"))
+				if !found {
+					t.Fatalf("%v no more tools for %s", size, id)
+				}
+				app.Update(tea.MouseClickMsg{X: more.X + 1, Y: more.Y, Button: tea.MouseLeft})
+				app.Update(tea.MouseReleaseMsg{X: more.X + 1, Y: more.Y, Button: tea.MouseLeft})
+				_ = app.View()
+				r, ok = app.rootHost.ScreenRect(ui.NewID(base, id))
+			}
+			body := app.mainScreenRect(md.PreviewRect())
+			if !ok || r.W < 3 || r.H < 1 || r.X < 0 || r.X+r.W >= body.X || r.Y < body.Y || r.Y+r.H > body.Y+body.H {
+				t.Fatalf("%v: %s not reachable: %+v", size, id, r)
+			}
+			if id != "bold" {
+				continue
+			}
+			app.Update(tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseLeft})
+			app.Update(tea.MouseReleaseMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseLeft})
+		}
+		if text := liveText(app, md); ed.Value() != "a **phrase**\n" || !strings.Contains(text, "a **phrase**") || app.activeLive() == nil {
+			t.Fatalf("%v: bold changed %q; painted %q", size, ed.Value(), text)
+		}
+		paneJourneyKey(app, 'z', tea.ModCtrl)
+		if ed.Value() != "a phrase\n" {
+			t.Fatalf("undo: %q", ed.Value())
+		}
+	}
+}
+
 // The caret is shared, so switching views keeps the place: the source opens
 // on the caret's line and the live view returns to it.
 func TestMarkdownModeSwitchKeepsTheCaret(t *testing.T) {
@@ -253,8 +336,8 @@ func TestMarkdownToolbarClickSwitchesTheView(t *testing.T) {
 	paneJourneySize(app, 120, 30)
 	md, _ := openMarkdownFile(t, app, ws.RootPath, "click.md", markdownFixture(5))
 	r, ok := app.rootHost.ScreenRect(ui.NewID(ui.NewID(md.ID(), "toolbar"), string(markdownview.Source)))
-	if !ok || r.Empty() || r.X+r.W != app.mainScreenRect(md.Bounds()).X+md.Bounds().W-1 {
-		t.Fatalf("source icon not mounted at the right edge: %+v", r)
+	if !ok || r.Empty() || r.X != app.mainScreenRect(md.Bounds()).X {
+		t.Fatalf("source icon not mounted at the left edge: %+v", r)
 	}
 	app.Update(tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseLeft})
 	app.Update(tea.MouseReleaseMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseLeft})
@@ -301,16 +384,16 @@ func TestMarkdownSelectedIconStaysLitAfterPointerLeaves(t *testing.T) {
 				}
 				app.Update(tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseLeft})
 				app.Update(tea.MouseReleaseMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseLeft})
-				app.Update(tea.MouseMotionMsg{X: r.X, Y: r.Y + 1})
+				app.Update(tea.MouseMotionMsg{X: r.X, Y: r.Y + r.H})
 				_ = app.View()
 				for _, candidate := range modes {
 					box, _ := app.rootHost.ScreenRect(button(candidate))
 					// The shared selected-button mark (as on filter chips) covers
-					// the whole "[ icon ]", brackets included.
+					// the whole strip slot, with an accent at the left.
 					selection := app.rootHost.Tokens().Color(ui.ColorSelection)
 					buf := app.mainSurf.Buffer()
 					lit := buf.Get(box.X, box.Y).BG == selection && buf.Get(box.X+box.W-1, box.Y).BG == selection &&
-						buf.Get(box.X, box.Y).Char == '[' && buf.Get(box.X+box.W-1, box.Y).Char == ']'
+						buf.Get(box.X, box.Y).Char == '▎'
 					if lit != (candidate == mode) || md.Mode() != mode {
 						t.Fatalf("clicked %s, %s highlight=%v, current=%s", mode, candidate, lit, md.Mode())
 					}
@@ -331,5 +414,89 @@ func TestShortMarkdownShowsNoScrollbar(t *testing.T) {
 	}
 	if text := liveText(app, md); !strings.Contains(text, "One paragraph.") {
 		t.Fatalf("the short document is missing:\n%s", text)
+	}
+}
+
+func TestMarkdownStripAdaptsToTableAndCollapses(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 100, 30)
+	const src = "start\n\n| A | B |\n|---|---|\n| x | y |\n\nend"
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "rows.md", src)
+	ed := app.EditorState.Editor
+	click := func(id ui.ComponentID) {
+		t.Helper()
+		r, ok := app.rootHost.ScreenRect(id)
+		if !ok || r.Empty() {
+			t.Fatalf("no %s", id)
+		}
+		app.Update(tea.MouseClickMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
+		app.Update(tea.MouseReleaseMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
+		_ = app.View()
+	}
+	initial := md.PreviewRect()
+	toggle := ui.NewID(md.ID(), "tools-toggle")
+	click(toggle)
+	if md.PreviewRect().W != initial.W+4 {
+		t.Fatalf("did not hide strip: %+v", md.PreviewRect())
+	}
+	click(toggle)
+	if md.PreviewRect() != initial {
+		t.Fatal("failed to restore the content")
+	}
+	for range 3 {
+		paneJourneyKey(app, tea.KeyDown, 0)
+		_ = app.View()
+	}
+	base := ui.NewID(md.Live().ID(), "format")
+	click(ui.NewID(base, "column"))
+	if !strings.Contains(ed.Value(), "| x |   | y |") {
+		t.Fatalf("insert column: %q", ed.Value())
+	}
+	click(ui.NewID(base, "row"))
+	if !strings.Contains(ed.Value(), "\n|   |   |   |") {
+		t.Fatalf("insert row: %q", ed.Value())
+	}
+	for range 2 {
+		paneJourneyKey(app, 'z', tea.ModCtrl)
+	}
+	if ed.Value() != src {
+		t.Fatal(ed.Value())
+	}
+}
+
+func TestMarkdownFloatingStripAndEscape(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 130, 38)
+	openEditorTabs(t, app, "left.go")
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "right.md", "## Heading\n\nNext")
+	id := app.Win.ActiveTab().ID
+	app.openTabInWindow(id)
+	_ = app.View()
+	g := app.Win.GroupOf(id)
+	if !app.Win.IsFloating(g) {
+		t.Fatal("expected floating Markdown document")
+	}
+	for i := range 2 {
+		toggle, ok := app.screenRectOf(ui.NewID(md.ID(), "tools-toggle"))
+		if !ok {
+			t.Fatal("missing window toggle")
+		}
+		before := md.PreviewRect().W
+		app.Update(tea.MouseClickMsg{X: toggle.X, Y: toggle.Y, Button: tea.MouseLeft})
+		app.Update(tea.MouseReleaseMsg{X: toggle.X, Y: toggle.Y, Button: tea.MouseLeft})
+		_ = app.View()
+		if md.PreviewRect().W != before+4-8*i {
+			t.Fatalf("window did not toggle tools %d: %v", i, md.PreviewRect())
+		}
+	}
+	paneJourneyKey(app, tea.KeyRight, 0)
+	_ = app.View()
+	if !strings.Contains(paneWindowText(t, app, g), "## Heading") {
+		t.Fatal("window did not start editing")
+	}
+	paneJourneyKey(app, tea.KeyEsc, 0)
+	_ = app.View()
+	if !app.Win.IsFloating(g) || app.activeMarkdown() != md || strings.Contains(paneWindowText(t, app, g), "## Heading") {
+		t.Fatal("Escape closed the window or left markup visible")
 	}
 }

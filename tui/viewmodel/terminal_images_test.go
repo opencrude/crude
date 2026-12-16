@@ -72,6 +72,7 @@ func TestEmptyPaneIllustrationOnlyUsesNativeGraphics(t *testing.T) {
 	if await(tea.ImageSixel) == dark {
 		t.Fatal("the illustration did not follow the theme")
 	}
+	app.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id + 1), VirtualPlacement: true}, Payload: []byte("OK")})
 	app.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
 	await(tea.ImageKitty)
 	paneJourneyKey(app, 'r', 0)
@@ -336,6 +337,7 @@ func TestSixelNegotiationTimeoutRejectionAndKittyPreference(t *testing.T) {
 	}
 	app.probeTerminalImages()
 	id = app.terminals.images.probeID
+	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id + 1), VirtualPlacement: true}, Payload: []byte("OK")})
 	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
 	app.handleTerminalImageMessage(uv.PrimaryDeviceAttributesEvent{65, 4})
 	app.handleTerminalImageMessage(uv.CellSizeEvent{Width: 9, Height: 20})
@@ -349,5 +351,29 @@ func TestSixelNegotiationTimeoutRejectionAndKittyPreference(t *testing.T) {
 	app.handleTerminalImageMessage(tea.ResumeMsg{})
 	if app.terminals.images.protocol() != tea.ImageNone {
 		t.Fatal("resume reused stale terminal capabilities")
+	}
+}
+
+func TestSixelBeatsUnconfirmedKittyPlaceholders(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	openImageFromTree(t, app, writeImageFixture(t, ws.RootPath, "fallback.png"))
+	for _, lateDA := range []bool{false, true} {
+		app.probeTerminalImages()
+		id := app.terminals.images.probeID
+		// A terminal with upload support but no virtual placements replies
+		// OK without U=1. It would print colored placeholder glyphs as text.
+		attrs := uv.PrimaryDeviceAttributesEvent{62, 1, 4}
+		if !lateDA {
+			app.Update(attrs)
+		}
+		app.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id + 1)}, Payload: []byte("OK")})
+		app.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
+		if lateDA {
+			app.Update(attrs)
+		}
+		app.Update(uv.CellSizeEvent{Width: 8, Height: 18})
+		if images := app.View().Images; len(images) != 1 || images[0].Protocol != tea.ImageSixel {
+			t.Fatalf("late DA=%v: wanted Sixel, got %+v", lateDA, images)
+		}
 	}
 }

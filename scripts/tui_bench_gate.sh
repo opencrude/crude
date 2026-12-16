@@ -143,7 +143,10 @@ run_bench '^BenchmarkNativeSyntax(Preparation|Incremental|ColdSession)$' ./insig
 run_bench 'BenchmarkChatStreamPaint' ./tui/screens/shellchat
 run_bench '^BenchmarkTextTidePaint$' ./tui/chatprojection
 run_bench '^BenchmarkMixedMarkdown' ./tui/chatprojection
+run_bench '^BenchmarkReplyDocumentLayout$' ./tui/chatprojection
 run_bench '^BenchmarkTreeTyping$' ./text/mdsyntax
+BENCHTIME=60000x run_bench '^BenchmarkLiveLongListMotion$' ./tui/screens/markdownlive
+BENCHTIME=60000x run_bench '^BenchmarkLiveLongListVertical$' ./tui/screens/markdownlive
 run_bench '^BenchmarkLarge(Jump|PageDown|Find|SaveApply)$' ./tui/largetext
 # Every key extends one unbroken word. Use the same length on every CPU.
 BENCHTIME=4096x run_bench '^BenchmarkLargeTyping$' ./tui/largetext

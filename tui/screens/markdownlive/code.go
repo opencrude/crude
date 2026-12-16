@@ -32,23 +32,33 @@ func isMath(lang string) bool {
 	return lang == "math" || lang == "latex" || lang == "tex" || lang == "katex"
 }
 
-// code lays out a code block on a tinted band. A fenced block shows its
-// language instead of its fences, unless the caret is inside. A Mermaid or
+// Passive previews have no active range. Once editing, even the first
+// byte of the opening fence is a reachable stop.
+func (c *layoutCtx) editingDrawing(n *mdsyntax.Node) bool {
+	return c.active(n.Start, n.End)
+}
+
+// code lays out a code block on a tinted band. The opening rule names
+// the language until its source line is active. A Mermaid or
 // math block shows its drawing instead of its source, and both while the
 // caret is inside.
 func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	pal := c.pal
 	lang := codeLang(c.src, n)
-	active := c.active(n.Start, n.End)
-	drawn := n.Fenced && (isMermaid(lang) || isMath(lang))
+	drawn := n.Fenced && (isMermaid(lang) || isMath(lang) || lang == "typst")
+	active := drawn && c.editingDrawing(n)
 	if drawn && !active {
 		if c.drawing(n, lang, first, cont, out) {
 			return
 		}
 	}
+	lexer := lexerFor(lang)
 	band := style{fg: pal.fg, bg: pal.codeBg}
 	markup := style{fg: pal.muted, bg: pal.codeBg}
-	inset := pad(nil, 1, pal.codeBg)
+	inset := decor(nil, "│", style{fg: pal.codeBorder, bg: pal.codeBg})
+	if c.reader != nil {
+		inset = nil
+	}
 	f := append(append([]vcell(nil), first...), inset...)
 	k := append(append([]vcell(nil), cont...), inset...)
 	var rows []row
@@ -66,25 +76,21 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	}
 	if n.Fenced {
 		fenceEnd := lineEnd(c.src, n.Marker.Start)
-		if active || c.revealed(n.Start, fenceEnd) {
+		if c.revealed(n.Start, fenceEnd) {
 			in := c.inline(nil, false)
 			in.text(n.Marker.Start, fenceEnd, markup)
 			add(in.wrap(wrapSpec{width: c.width, first: prefix(), cont: k, end: int32(c.rel(fenceEnd))}))
 		} else {
-			label := lang
-			if pal.glyphs.code != "" {
-				label = pal.glyphs.code + " " + lang
-			}
 			r := row{cells: append([]vcell(nil), prefix()...), lineEnd: true, end: int32(c.rel(fenceEnd))}
-			r.cells = decor(r.cells, strings.TrimSpace(label), style{fg: pal.muted, bg: pal.codeBg, attr: cell.AttrItalic})
-			if len(r.cells) > len(f) {
+			r.cells = pal.codeHeader(r.cells, c.width, lang, lexer)
+			if c.reader == nil && len(r.cells) > len(f) {
 				r.cells[len(f)].src, r.cells[len(f)].end = int32(c.rel(n.Marker.Start)), int32(c.rel(fenceEnd))
 			}
 			finishRow(&r)
 			add([]row{r})
 		}
 	}
-	colors := highlight(pal, lexerFor(lang), c.src, n.Lines)
+	colors := highlight(pal, lexer, c.src, n.Lines)
 	for i, ln := range n.Lines {
 		in := c.inline(nil, false)
 		in.add(pad(nil, ln.Pad, pal.codeBg))
@@ -104,15 +110,14 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 		add([]row{r})
 	}
 	if n.Fenced && n.Closer.Len() > 0 {
-		if active || c.revealed(n.Closer.Start, n.Closer.End) {
+		if c.revealed(n.Closer.Start, n.Closer.End) {
 			in := c.inline(nil, false)
 			in.text(lineStart(c.src, n.Closer.Start), n.Closer.End, markup)
 			add(in.wrap(wrapSpec{width: c.width, first: prefix(), cont: k, end: int32(c.rel(n.Closer.End))}))
 		} else if len(rows) > 0 {
-			// A blank band row stands in for the closing fence, so the block
-			// keeps its height when the caret enters it and the text below
-			// does not move under the pointer.
-			r := row{cells: append([]vcell(nil), k...), end: -1}
+			// Keep the same height when editing the closing fence.
+			r := row{cells: append([]vcell(nil), k...), end: -1, hit: int32(c.rel(n.Closer.Start)) + 1}
+			r.cells = decor(r.cells, strings.Repeat("─", max(0, c.width-cellsWidth(k))), style{fg: pal.codeBorder, bg: pal.codeBg})
 			finishRow(&r)
 			r.stops = false
 			add([]row{r})
@@ -128,6 +133,33 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	}
 }
 
+// codeHeader uses the syntax lexer's filename pattern for the same icon
+// as a file of that language. The rule and label are never copyable code.
+func (p *palette) codeHeader(cells []vcell, width int, lang string, lexer chroma.Lexer) []vcell {
+	room := max(0, width-cellsWidth(cells))
+	rule := style{fg: p.codeBorder, bg: p.codeBg}
+	if lang != "" && room >= 4 {
+		name := "file." + lang
+		if lexer != nil {
+			for _, pattern := range lexer.Config().Filenames {
+				if ext, ok := strings.CutPrefix(pattern, "*."); ok && !strings.ContainsAny(ext, "*?[") {
+					name = "file." + ext
+					break
+				}
+			}
+		}
+		label := lang
+		if icon, _ := p.tokens.FileIcon(name); icon != "" && rendering.VisibleWidth(icon)+rendering.VisibleWidth(lang)+4 <= room {
+			label = icon + " " + lang
+		}
+		label = rendering.TruncateVisual(label, room-3, "…")
+		cells = decor(cells, "─ ", rule)
+		cells = decor(cells, label+" ", style{fg: p.accent2, bg: p.codeBg, attr: cell.AttrBold})
+		room = max(0, width-cellsWidth(cells))
+	}
+	return decor(cells, strings.Repeat("─", room), rule)
+}
+
 // lineStart returns the start of the line that holds offset.
 func lineStart(src string, offset int) int {
 	return strings.LastIndexByte(src[:min(offset, len(src))], '\n') + 1
@@ -136,7 +168,7 @@ func lineStart(src string, offset int) int {
 // mathBlock lays out display math between $$ lines: its drawing, or its
 // source and its drawing while the caret is inside.
 func (c *layoutCtx) mathBlock(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
-	active := c.active(n.Start, n.End)
+	active := c.editingDrawing(n)
 	if !active && c.drawing(n, "math", first, cont, out) {
 		return
 	}
@@ -174,58 +206,62 @@ func codeText(src string, lines []mdsyntax.Line) string {
 func (c *layoutCtx) drawing(n *mdsyntax.Node, lang string, first, cont []vcell, out *[]row) bool {
 	pal := c.pal
 	text := codeText(c.src, n.Lines)
+	if n.Kind == mdsyntax.InlineMath {
+		text = n.Literal
+	}
 	if strings.TrimSpace(text) == "" {
 		return false
 	}
-	room := max(8, c.width-cellsWidth(cont))
+	room := min(255, max(1, c.width-max(cellsWidth(first), cellsWidth(cont))))
 	req := pictureRequest{kind: kindMermaid, source: text, maxCols: room, maxRows: max(6, c.height*3/4)}
 	switch {
 	case c.typst && (n.Kind == mdsyntax.MathBlock || n.Kind == mdsyntax.CodeExpr):
 		// A Typst block draws from its whole source, dollar signs and
 		// hash included.
 		req = pictureRequest{kind: kindTypst, source: c.src[n.Start:n.End], preamble: c.preamble, display: true, maxCols: room, maxRows: max(3, c.height*3/4)}
+	case lang == "typst":
+		req = pictureRequest{kind: kindTypst, source: text, display: true, maxCols: room, maxRows: max(3, c.height*3/4)}
 	case isMath(lang):
 		req = pictureRequest{kind: kindMath, source: text, display: true, maxCols: room, maxRows: max(3, c.height/2)}
 	}
 	got := c.picture(req)
+	stop := n.Start
+	if len(n.Lines) > 0 {
+		stop = n.Lines[0].Start
+	}
+	start := len(*out)
+	active := c.editingDrawing(n)
+	if c.reader == nil && req.kind == kindMermaid && !active && (got.pending || got.picture != nil) {
+		c.noteRow("Mermaid · Edit source", first, cont, style{fg: pal.accent2, attr: cell.AttrBold}, stop, out)
+		first = cont
+	}
 	switch {
 	case got.picture != nil:
-		c.pictureRows(got.picture, first, cont, true, n.Start, out)
-		return true
+		c.pictureRows(got.picture, first, cont, false, stop, out)
 	case got.text != nil:
-		st := style{fg: pal.accent}
-		for i, line := range got.text {
-			prefix := cont
-			if i == 0 {
-				prefix = first
-			}
-			stop := -1
-			if i == 0 {
-				stop = n.Start
-			}
-			room := c.width - cellsWidth(cont)
-			left := max(0, (room-rendering.PlainWidth(line))/2)
-			c.noteRow(strings.Repeat(" ", left)+line, prefix, cont, st, stop, out)
+		left := max(0, (room-mathWidth(got.text))/2)
+		for _, line := range got.text {
+			prefix := pad(append([]vcell(nil), first...), left, cell.NoColor)
+			c.noteRow(line, prefix, cont, style{fg: pal.accent}, stop, out)
+			first = cont
 		}
-		return true
 	case got.err != "":
-		c.noteRow(got.err, first, cont, style{fg: pal.danger}, n.Start, out)
+		c.noteRow(got.err, first, cont, style{fg: pal.danger}, stop, out)
 		return false
 	case got.pending:
-		what := "Drawing the diagram…"
-		switch {
-		case req.kind == kindMath || n.Kind == mdsyntax.MathBlock:
-			what = "Drawing the formula…"
-		case req.kind == kindTypst:
-			what = "Drawing…"
-		}
-		if pal.glyphs.diagram != "" && req.kind == kindMermaid {
-			what = pal.glyphs.diagram + "  " + what
-		}
-		c.noteRow(what, first, cont, style{fg: pal.muted, attr: cell.AttrItalic}, n.Start, out)
-		return true
+		c.pictureRows(waitingPicture(req.kind, text, room, req.maxRows), first, cont, true, stop, out)
+	default:
+		return false
 	}
-	return false
+	// All pointer rows enter the source, but only one keyboard stop enters
+	// a collapsed drawing. The expanded source already owns its own stops.
+	if !active {
+		start++
+	}
+	for i := start; i < len(*out); i++ {
+		(*out)[i].stops = false
+	}
+	return true
 }
 
 // colorRun colors bytes [start, end) of a code line.

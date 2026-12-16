@@ -121,7 +121,8 @@ on return or restart. Header telemetry follows the focused group.
 | Menus (touch) | Tap **More**, hold for a context menu | Every row is two lines tall; a press on either line chooses it. On a phone, a view that opens in a window on a desktop fills the screen instead. |
 | Close agent tab | Tab × / close action | Minimizes, never terminates; explicit Terminate is separate |
 | Close tabs in a pane | Right-click a tab or its agent in the Agents list, then use **Tabs** | **Close this tab** comes before **Close other tabs**. Other/left/right/all includes agents and other closable tab types. **File → Close saved files** closes only unchanged named files, images and 3D models. Relative actions use the clicked tab's position. Cancel stops the remaining closes |
-| Markdown, Typst or SVG file | File tree, Open File or a file link; icon toolbar, Alt+V or the palette's Markdown commands switch Preview / Side by side / Source | Edit Markdown and Typst directly in Preview. In Side by side, click the pane to edit. Ctrl+click opens a link. SVG Preview uses image zoom, Fit and pan. Ctrl+S saves the source. Wheel and drag over the drawing control only its view. |
+| Markdown, Typst or SVG file | File tree, Open File or a file link; left tool strip, Alt+V or the palette's Markdown commands switch Preview / Side by side / Source | Edit Markdown and Typst directly in Preview. In Side by side, click the pane to edit. Ctrl+click opens a link. SVG Preview uses image zoom, Fit and pan. Ctrl+S saves the source. Wheel and drag over the drawing control only its view. |
+| Live Markdown | [Formatting strip and shortcuts](editor.md#markdown-typst-and-svg-files); click **Edit source** or the diagram body for Mermaid | Format the selection or current text. Ctrl+Z undoes the command. Enter continues a list or leaves one empty level. Tab moves between cells and adds a row after the last cell. Alt+Shift+R adds a row below. Alt+Shift+J adds a column after the current cell. Esc ends editing before Back. |
 | Image file viewer | File tree or Open File in Pane; wheel or `+`/`-` zoom, `0` fits, arrows / drag pan, Shift+wheel pans sideways, Esc or Ctrl+W closes | Mouse zoom keeps the source point under the pointer where bounds permit. Read-only PNG, JPEG, GIF first frame, WebP and BMP tabs; SVG remains source. Independent pane views use Kitty or Sixel pixels when supported and a cell preview otherwise. Close and reopen to read external file changes. |
 
 | 3D model view | File tree, Go to File or Open File in Pane opens an OBJ, STL, PLY, OFF, glTF or GLB file; see [3D model view](#3d-model-view) | Read-only. Each pane view has its own camera. Kitty or Sixel pixels when supported, a cell preview otherwise. A change to the file in the project folder reloads the model and keeps the camera; see [3D model files](main-view-panes.md#3d-model-files). |
@@ -141,7 +142,7 @@ switching, palette, Ctrl+W, quit) work as in every tab.
 | Reset the view | `0` or R; toolbar Reset view | Returns to the first view of the model, or of the new model after a reload |
 | Change the style | W; toolbar Change style | Solid, solid with edges, wireframe |
 | Show or hide the axes | A | |
-| Toolbar | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
+| Tool strip | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
 | Close | Esc or Ctrl+W | Closes the tab, as Esc closes an image tab |
 
 ### PDF view
@@ -155,16 +156,16 @@ switching, palette, Ctrl+W, quit) work as in every tab.
 | Start, end | Home or G; End or Shift+G | |
 | Next or previous page | `]` / `[`; Ctrl+Page Down / Ctrl+Page Up | |
 | Go to page | `:`, Ctrl+G or a digit, then a page number or label and Enter | Esc cancels. A page that does not exist says so |
-| Zoom | Ctrl+wheel at the pointer; `+`/`=` and `-`/`_`; toolbar Zoom in / Zoom out | `0` shows the actual size. The point under the pointer stays in place |
-| Fit | W fits the width (also the toolbar); F fits the page | |
-| Find | Ctrl+F or `/`; toolbar Find | Typing searches at once. Enter / Shift+Enter or F3 / Shift+F3 step; Alt+C match case, Alt+W whole word, Alt+R regular expression; Esc clears the find. N / Shift+N step after the row closes |
+| Zoom | Ctrl+wheel at the pointer; `+`/`=` and `-`/`_`; strip Zoom in / Zoom out | `0` shows the actual size. The point under the pointer stays in place |
+| Fit | W fits the width (also the strip); F fits the page | |
+| Find | Ctrl+F or `/`; strip Find | Typing searches at once. Enter / Shift+Enter or F3 / Shift+F3 step; Alt+C match case, Alt+W whole word, Alt+R regular expression; Esc clears the find. N / Shift+N step after the row closes |
 | Select and copy | Drag; double-click a word; triple-click a line; Ctrl+A the page; Ctrl+C or Ctrl+Y copies | Dragging to the edge scrolls. Esc clears the selection |
 | Pan | Right-drag, middle-drag or Shift+Alt+drag; drag on a page away from text | A right press on the pages opens no context menu; on the toolbar it keeps its menu |
 | Follow a link | Click | An internal link scrolls to its place; a web link opens with the shell's link policy |
-| Contents | O; toolbar Contents | Up/Down or J/K select, Enter or a click opens, Esc closes. Drag the panel edge to change its width. "This PDF has no contents" when it has no outline |
+| Contents | O; strip Contents | Up/Down or J/K select, Enter or a click opens, Esc closes. Drag the panel edge to change its width. "This PDF has no contents" when it has no outline |
 | Password | Type it in the status row, then Enter | Shown as dots |
 | Scrollbar | Click or drag | |
-| Toolbar | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
+| Tool strip | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
 | Close | Esc or Ctrl+W | Esc first clears a selection |
 
 ### Notebook view

@@ -126,7 +126,7 @@ type directConverter struct {
 }
 
 func (d *directConverter) style(c cell.Cell) uv.Style {
-	if !d.valid || c.FG != d.previous.FG || c.BG != d.previous.BG || c.Attr != d.previous.Attr {
+	if !d.valid || c.FG != d.previous.FG || c.BG != d.previous.BG || c.Attr != d.previous.Attr || c.TextSize != d.previous.TextSize {
 		d.converted = directStyle(c)
 		d.previous, d.valid = c, true
 	}
@@ -216,7 +216,7 @@ func directColor(c cell.Color) uv.Color {
 }
 
 func directStyle(c cell.Cell) uv.Style {
-	s := uv.Style{Fg: directColor(c.FG), Bg: directColor(c.BG)}
+	s := uv.Style{Fg: directColor(c.FG), Bg: directColor(c.BG), TextSize: c.TextSize}
 	// Terminal video changes every RGB cell, but usually has no attributes.
 	// Do not walk the attribute mapping for every pixel in that common case.
 	if c.Attr == 0 {

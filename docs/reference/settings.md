@@ -1382,6 +1382,14 @@ are editable in Preview. Only a new or newly converted SVG opens Side by side
 instead of Preview so typing reaches the source. Use the toolbar or Alt+V to
 change one tab. See [file views](editor.md#markdown-typst-and-svg-files).
 
+**Markdown headings** (`editor.markdown_headings`) changes live Markdown
+without changing the file. The application and workspace dropdown offers
+**Automatic** (default), **Sized text (OSC 66)** (`osc66`), **Graphics
+(Kitty/Sixel)** (`graphics`) and **Standard text** (`text`). Automatic tries
+OSC 66 first, then graphics. Explicit choices do not switch to a different
+scaling method. If sizing is unavailable, the heading keeps its standard
+text style. Each shell measures its own terminal.
+
 **File languages** (`editor.file_languages`) is an application map from a file
 key (an absolute path; Windows drive and UNC paths lowercased, forward
 slashes) to one syntax choice: a catalog ID where available, a `lexer:` ID for

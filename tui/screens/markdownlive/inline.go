@@ -3,8 +3,10 @@ package markdownlive
 import (
 	"strings"
 
+	"crude/internal/filelink"
 	"crude/text/mdsyntax"
 	"crude/tui/cell"
+	"crude/tui/rendering"
 )
 
 // item is one element of a paragraph before it wraps into rows: a cell, a
@@ -41,14 +43,29 @@ func (c *layoutCtx) inline(lines []mdsyntax.Line, active bool) inliner {
 }
 
 func (in *inliner) wrap(spec wrapSpec) []row {
+	// The transcript resolves each paragraph before wrapping for bidi.
+	// Only picture rows need physical coordinates during projection.
+	if in.c.reader != nil {
+		spec.deferBidi = true
+		for _, it := range in.items {
+			if it.c.pic != nil || it.c.loading {
+				spec.deferBidi = false
+				break
+			}
+		}
+	}
 	rows := wrap(in.items, spec)
+	in.release()
+	return rows
+}
+
+func (in *inliner) release() {
 	// Rows own their cells. Release source strings and pictures before
 	// reuse, and don't keep an unusually large paragraph alive.
 	if cap(in.items) <= 8192 {
 		clear(in.items)
 		in.c.scratch = in.items[:0]
 	}
-	return rows
 }
 
 // add appends cells as items.
@@ -68,13 +85,65 @@ func (in *inliner) text(start, end int, st style) {
 	})
 }
 
-// literal shows decoded text that stands for source [start, end): each of
-// its graphemes maps to the whole range.
+// prose resolves file references before wrapping. Authored links win and
+// code blocks remain literal. File icons are layout, not copyable source.
+func (in *inliner) prose(start, end int, st style) {
+	if in.c.reader == nil || st.link != "" {
+		in.text(start, end, st)
+		return
+	}
+	at := start
+	for _, ref := range rendering.TextLinks(in.c.src[start:end]) {
+		in.text(at, start+ref.Start, st)
+		at = start + ref.End
+		in.reference(start+ref.Start, at, ref.Link.Target(), st)
+	}
+	in.text(at, end, st)
+}
+
+func (in *inliner) reference(start, end int, target string, st style) {
+	st.link, st.fg = target, in.c.pal.accent2
+	st.attr |= cell.AttrUnderline
+	prefix, label := in.c.reader.LinkLabel(target)
+	in.add(decor(nil, prefix, st))
+	in.literalLabel(label, start, end, st)
+}
+
+func (in *inliner) literalLabel(label string, start, end int, link style) {
+	if strings.HasSuffix(in.c.src[start:end], label) {
+		in.text(end-len(label), end, link)
+	} else {
+		in.literal(label, start, end, link)
+	}
+}
+
+// literal maps an escaped table separator without losing the source
+// boundaries of its neighbors. Other replacements (entities, math and
+// image labels) are atomic objects, even when they span several rows.
 func (in *inliner) literal(text string, start, end int, st style) {
+	raw := in.c.src[start:end]
+	if strings.Contains(raw, `\|`) && strings.ReplaceAll(raw, `\|`, "|") == text {
+		for {
+			i := strings.Index(in.c.src[start:end], `\|`)
+			if i < 0 {
+				in.text(start, end, st)
+				return
+			}
+			in.text(start, start+i, st)
+			in.text(start+i+1, start+i+2, st)
+			if in.c.reader == nil {
+				// Typing before the visible pipe must not split its escape.
+				in.items[len(in.items)-1].c.src--
+			}
+			start += i + 2
+		}
+	}
 	lo, hi := int32(in.c.rel(start)), int32(in.c.rel(end))
 	before := len(in.items)
 	emitText(text, -1, st, 0, func(c vcell) {
-		c.src, c.end = lo, hi
+		if len(in.items) == before {
+			c.src, c.end = lo, hi
+		}
 		in.items = append(in.items, item{c: c})
 	})
 	if len(in.items) == before && end > start {
@@ -114,7 +183,7 @@ func (in *inliner) brk(at int) {
 // source between nodes shows where the caret reveals it.
 func (in *inliner) nodes(list []*mdsyntax.Node, st style, pos int) {
 	for _, n := range list {
-		if in.c.revealed(pos, n.Start) {
+		if pos < n.Start && in.c.revealed(pos, n.Start) {
 			in.source(pos, n.Start, style{fg: in.c.pal.muted})
 		}
 		in.node(n, st)
@@ -125,7 +194,21 @@ func (in *inliner) nodes(list []*mdsyntax.Node, st style, pos int) {
 // node shows one inline node.
 func (in *inliner) node(n *mdsyntax.Node, st style) {
 	c, pal := in.c, in.c.pal
-	shown := c.revealed(n.Start, n.End)
+	shown := c.typst && c.revealed(n.Start, n.End)
+	if !c.typst {
+		// Reveal literal delimiters on the editing line. Keep the effects
+		// (including links and code tint) and leave other lines rendered.
+		switch n.Kind {
+		case mdsyntax.Image, mdsyntax.InlineMath:
+			shown = c.active(n.Start, n.End-1) && c.caretLo == c.caretHi
+		case mdsyntax.Link, mdsyntax.Emphasis, mdsyntax.Strong, mdsyntax.Strikethrough, mdsyntax.CodeSpan:
+			shown = c.revealed(n.Start, n.End)
+		case mdsyntax.Text:
+			if n.Marker.Len() > 0 || c.src[n.Start:n.End] != n.Literal {
+				shown = c.active(n.Start, n.End-1) && c.caretLo == c.caretHi
+			}
+		}
+	}
 	switch n.Kind {
 	case mdsyntax.Text:
 		switch {
@@ -135,7 +218,7 @@ func (in *inliner) node(n *mdsyntax.Node, st style) {
 			}
 			in.text(n.Content.Start, n.Content.End, st)
 		case c.src[n.Start:n.End] == n.Literal:
-			in.text(n.Start, n.End, st)
+			in.prose(n.Start, n.End, st)
 		case shown:
 			in.text(n.Start, n.End, st)
 		default:
@@ -157,6 +240,12 @@ func (in *inliner) node(n *mdsyntax.Node, st style) {
 		}
 		in.brk(n.End)
 	case mdsyntax.CodeSpan:
+		first := len(in.items)
+		defer func() {
+			for i := first; i < len(in.items); i++ {
+				in.items[i].c.inlineCode = true
+			}
+		}()
 		cs := st
 		cs.bg, cs.fg = pal.codeBg, pal.accent2
 		if shown {
@@ -168,7 +257,13 @@ func (in *inliner) node(n *mdsyntax.Node, st style) {
 		body := c.src[n.Content.Start:n.Content.End]
 		switch {
 		case body == n.Literal:
-			in.text(n.Content.Start, n.Content.End, cs)
+			// A standalone reference is useful. Never decorate operands
+			// inside a command or expression, even if they look like paths.
+			if c.reader != nil && cs.link == "" && (filelink.Candidate(body) || isWebAddress(body)) {
+				in.reference(n.Content.Start, n.Content.End, body, cs)
+			} else {
+				in.text(n.Content.Start, n.Content.End, cs)
+			}
 		case strings.Contains(body, n.Literal) && !strings.Contains(n.Literal, "\n"):
 			at := n.Content.Start + strings.Index(body, n.Literal)
 			in.text(at, at+len(n.Literal), cs)
@@ -208,6 +303,22 @@ func (in *inliner) node(n *mdsyntax.Node, st style) {
 			in.markup(n.Start, n.Content.Start)
 			in.nodes(n.Children, link, n.Content.Start)
 			in.markup(max(lastEnd(n), n.Content.End), n.End)
+			return
+		}
+		// Keep a descriptive label copyable but show where a file link
+		// goes. The destination is never reconstructed from its short label.
+		if c.reader != nil && cell.NewLink(link.link, "").File() {
+			prefix, label := c.reader.LinkLabel(link.link)
+			if len(n.Children) == 1 && n.Children[0].Literal == link.link {
+				in.add(decor(nil, prefix, link))
+				in.literalLabel(label, n.Content.Start, n.Content.End, link)
+			} else {
+				in.nodes(n.Children, link, n.Content.Start)
+				if len(n.Children) > 0 {
+					prefix = " " + prefix
+				}
+				in.add(decor(nil, prefix+label, link))
+			}
 			return
 		}
 		if len(n.Children) == 0 {
@@ -263,6 +374,11 @@ func (in *inliner) node(n *mdsyntax.Node, st style) {
 	}
 }
 
+func isWebAddress(body string) bool {
+	links := rendering.WebLinks(body)
+	return len(links) == 1 && links[0].Start == 0 && links[0].End == len(body)
+}
+
 // lastEnd is where the last child of n ends, or where its content starts.
 func lastEnd(n *mdsyntax.Node) int {
 	if len(n.Children) == 0 {
@@ -273,9 +389,31 @@ func lastEnd(n *mdsyntax.Node) int {
 
 // inlineImage shows an image inside text: an icon and its description.
 func (in *inliner) inlineImage(n *mdsyntax.Node, st style) {
+	if n.Link != nil && n.Link.Destination != "" && in.c.graphics {
+		c := in.c
+		cols := max(1, min(16, c.width/2))
+		got := c.picture(pictureRequest{kind: kindImage, source: n.Link.Destination, maxCols: cols, maxRows: 2})
+		if got.pending {
+			in.waitingInline(n)
+			return
+		}
+		if p := got.picture; p != nil && p.Cols <= cols {
+			in.items = append(in.items, item{c: vcell{width: uint8(p.Cols), pic: p, src: int32(c.rel(n.Start)), end: int32(c.rel(n.End))}, rows: p.Rows, base: p.Rows - 1})
+			return
+		}
+	}
 	pal := in.c.pal
 	alt := st
 	alt.fg, alt.attr = pal.muted, st.attr|cell.AttrItalic
+	// A reader may decline to load an external image. Keep the author's
+	// destination, not a path guessed from the alternative text. An
+	// enclosing link takes precedence over the image itself.
+	if in.c.reader != nil && alt.link == "" && n.Link != nil {
+		alt.link = n.Link.Destination
+		if cell.NewLink(alt.link, "") != nil {
+			alt.fg, alt.attr = pal.accent2, alt.attr|cell.AttrUnderline
+		}
+	}
 	if pal.glyphs.image != "" {
 		in.add(decor(nil, pal.glyphs.image+" ", style{fg: pal.accent2, bg: st.bg}))
 	} else {
@@ -283,7 +421,7 @@ func (in *inliner) inlineImage(n *mdsyntax.Node, st style) {
 	}
 	if len(n.Children) == 0 {
 		name := "image"
-		if n.Link != nil && n.Link.Destination != "" {
+		if n.Link != nil && n.Link.Destination != "" && !strings.HasPrefix(n.Link.Destination, "data:") {
 			name = n.Link.Destination
 			if i := strings.LastIndexAny(name, "/\\"); i >= 0 && i+1 < len(name) {
 				name = name[i+1:]
@@ -312,7 +450,7 @@ func (in *inliner) typst(n *mdsyntax.Node, st style) {
 	case got.err != "":
 		in.source(n.Start, n.End, style{fg: pal.danger, bg: st.bg, attr: cell.AttrUndercurl})
 	case got.pending:
-		in.source(n.Content.Start, n.Content.End, style{fg: pal.muted, bg: st.bg, attr: cell.AttrItalic})
+		in.waitingInline(n)
 	default:
 		in.source(n.Content.Start, n.Content.End, style{fg: pal.accent, bg: st.bg})
 	}
@@ -322,7 +460,7 @@ func (in *inliner) typst(n *mdsyntax.Node, st style) {
 // no pictures, or as its source while the picture is being drawn.
 func (in *inliner) math(n *mdsyntax.Node, st style) {
 	c, pal := in.c, in.c.pal
-	tex := c.src[n.Content.Start:n.Content.End]
+	tex := n.Literal
 	got := c.picture(pictureRequest{kind: kindMath, source: tex, display: n.Level == 2, maxCols: c.width})
 	switch {
 	case got.picture != nil:
@@ -339,7 +477,9 @@ func (in *inliner) math(n *mdsyntax.Node, st style) {
 		in.literal(strings.Join(got.text, " "), n.Start, n.End, ms)
 	case got.err != "":
 		in.source(n.Start, n.End, style{fg: pal.danger, bg: st.bg, attr: cell.AttrUndercurl})
+	case got.pending:
+		in.waitingInline(n)
 	default:
-		in.source(n.Content.Start, n.Content.End, style{fg: pal.muted, bg: st.bg, attr: cell.AttrItalic})
+		in.source(n.Start, n.End, style{fg: pal.muted, bg: st.bg, attr: cell.AttrItalic})
 	}
 }

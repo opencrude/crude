@@ -43,9 +43,9 @@ func TestMarkdownDragCopiesSourceWithoutLayoutSpacing(t *testing.T) {
 			if line < 0 {
 				t.Fatalf("inline code not painted: %q", flat)
 			}
-			ctx := ui.EventContext{LocalX: th.Spacing.PadLR + start - 1, LocalY: line}
+			ctx := ui.EventContext{LocalX: th.Spacing.PadLR + start, LocalY: line}
 			s.Handle(ctx, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
-			ctx.LocalX = th.Spacing.PadLR + end + 1
+			ctx.LocalX = th.Spacing.PadLR + end
 			s.Handle(ctx, ui.MouseMotionEvent(tea.MouseMotionMsg{Button: tea.MouseLeft}))
 			if got := s.SelectedText(); got != "alpha beta" {
 				t.Fatalf("inline source copy=%q", got)

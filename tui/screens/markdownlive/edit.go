@@ -2,6 +2,7 @@ package markdownlive
 
 import (
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -24,14 +25,14 @@ func (v *View) pathAt(offset int) []*mdsyntax.Node {
 	n := v.tree.Block(i)
 	path := []*mdsyntax.Node{n}
 	for {
-		var next *mdsyntax.Node
-		for _, ch := range n.Children {
-			if ch.Kind.IsBlock() && ch.Start <= offset && offset <= max(ch.End, lineEnd(v.src, ch.End)) {
-				next = ch
-				break
-			}
+		// Sibling blocks are in source order. The context strip also needs
+		// this path on movement, so never walk every preceding list item.
+		j := sort.Search(len(n.Children), func(j int) bool { return n.Children[j].Start > offset })
+		if j == 0 {
+			return path
 		}
-		if next == nil {
+		next := n.Children[j-1]
+		if !next.Kind.IsBlock() || offset > lineEnd(v.src, next.End) {
 			return path
 		}
 		path = append(path, next)
@@ -61,6 +62,18 @@ func (v *View) structural(key string, caret, anchor int) (bool, tea.Cmd) {
 		return false, nil
 	}
 	path := v.pathAt(caret)
+	if (key == "backspace" || key == "delete") && v.syntax == Markdown {
+		if table, _ := innermost(path, mdsyntax.Table); table != nil {
+			start := caret
+			if key == "backspace" {
+				start -= 2
+			}
+			if start >= table.Start && start+2 <= table.End && v.src[start:start+2] == `\|` {
+				v.replace(start, start+2, "", start)
+				return true, nil
+			}
+		}
+	}
 	switch key {
 	case "enter":
 		return v.enter(path, caret), nil
@@ -141,8 +154,20 @@ func (v *View) enter(path []*mdsyntax.Node, caret int) bool {
 	item, ii := innermost(path, mdsyntax.ListItem)
 	quote, qi := innermost(path, mdsyntax.BlockQuote)
 	if code, _ := innermost(path, mdsyntax.CodeBlock); code != nil {
-		// Inside code, keep the line's indent and containers.
+		// A new fence needs both a body and a matching closer. Continue
+		// quote markers but turn enclosing list markers into indentation.
 		ls := lineStart(v.src, caret)
+		if v.syntax == Markdown && code.Fenced && lineStart(v.src, code.Marker.Start) == ls && caret == lineEnd(v.src, caret) {
+			prefix := v.linePrefix(path, caret, code.Marker.Start)
+			body := "\n" + prefix
+			insert := body
+			if code.Closer.Len() == 0 && strings.TrimSpace(v.src[caret:]) == "" {
+				insert += body + v.src[code.Marker.Start:code.Marker.End]
+			}
+			v.replace(caret, caret, insert, caret+len(body))
+			return true
+		}
+		// Inside code, keep the line's indent and containers.
 		indent := ls
 		for indent < caret && (v.src[indent] == ' ' || v.src[indent] == '\t' || v.src[indent] == '>') {
 			indent++
@@ -185,8 +210,21 @@ func (v *View) listEnter(path []*mdsyntax.Node, item *mdsyntax.Node, caret int) 
 	le := lineEnd(v.src, caret)
 	empty := len(item.Children) == 0 || item.End <= body || strings.TrimSpace(v.src[min(body, item.End):item.End]) == ""
 	if empty && caret >= body {
-		// An empty item ends the list: its line becomes blank, keeping
-		// the containers around the list.
+		// Enter leaves one level at a time. A nested item becomes a
+		// sibling of its parent, preserving any surrounding quote.
+		if parent := list.Parent; parent != nil && parent.Kind == mdsyntax.ListItem {
+			outer := v.linePrefix(path, parent.Marker.Start, parent.Marker.Start)
+			mark := v.src[parent.Marker.Start:parent.Marker.End]
+			if parent.Ordered {
+				mark = strconv.Itoa(parent.Number+1) + string(parent.Delimiter)
+			}
+			outer += mark + " "
+			if parent.Task != 0 {
+				outer += "[ ] "
+			}
+			v.replace(ml, le, outer, ml+len(outer))
+			return true
+		}
 		outer := v.linePrefix(path[:len(path)-1], ml, item.Marker.Start)
 		outer = strings.TrimRight(outer, " ")
 		v.replace(ml, le, outer, ml+len(outer))
@@ -282,6 +320,9 @@ func (v *View) tab(path []*mdsyntax.Node, caret int, back bool) bool {
 	if table, _ := innermost(path, mdsyntax.Table); table != nil {
 		return v.tableTab(table, caret, back)
 	}
+	if code, _ := innermost(path, mdsyntax.CodeBlock); code != nil {
+		return false
+	}
 	item, _ := innermost(path, mdsyntax.ListItem)
 	if item == nil {
 		return false
@@ -292,20 +333,33 @@ func (v *View) tab(path []*mdsyntax.Node, caret int, back bool) bool {
 	moved := 0
 	for ls := lineStart(v.src, item.Start); ls <= item.End; {
 		le := lineEnd(v.src, ls)
+		// Indent inside, not before, an enclosing quote. Keep the
+		// descendants of this item at the same relative depth.
+		at := ls
+		for i := ls; i < le; i++ {
+			if v.src[i] == '>' {
+				at = i + 1
+				if at < le && v.src[at] == ' ' {
+					at++
+				}
+			} else if v.src[i] != ' ' && v.src[i] != '\t' {
+				break
+			}
+		}
 		if back {
 			n := 0
-			for n < width && ls+n < le && v.src[ls+n] == ' ' {
+			for n < width && at+n < le && v.src[at+n] == ' ' {
 				n++
 			}
 			if n > 0 {
-				edits = append(edits, document.Edit{Start: ls, End: ls + n})
-				if ls <= caret {
-					moved -= min(n, caret-ls)
+				edits = append(edits, document.Edit{Start: at, End: at + n})
+				if at <= caret {
+					moved -= min(n, caret-at)
 				}
 			}
-		} else if le > ls {
-			edits = append(edits, document.Edit{Start: ls, End: ls, Text: strings.Repeat(" ", width)})
-			if ls <= caret {
+		} else if le > at {
+			edits = append(edits, document.Edit{Start: at, End: at, Text: strings.Repeat(" ", width)})
+			if at <= caret {
 				moved += width
 			}
 		}
@@ -332,6 +386,10 @@ func tableCells(table *mdsyntax.Node) []*mdsyntax.Node {
 
 // cellIndex returns the cell that holds offset.
 func cellIndex(cells []*mdsyntax.Node, offset int) int {
+	// The initial caret can be on the outer pipe, before the first cell.
+	if len(cells) > 0 && offset < cells[0].Start {
+		return 0
+	}
 	best := -1
 	for i, c := range cells {
 		if c.Start <= offset && offset <= c.End {
@@ -359,7 +417,7 @@ func (v *View) tableTab(table *mdsyntax.Node, caret int, back bool) bool {
 	case i+1 < len(cells):
 		v.moveCaret(cells[i+1].Content.End, false, false)
 	default:
-		v.addTableRow(table, 0)
+		v.addTableRow(table, len(table.Children)-1, 0)
 	}
 	return true
 }
@@ -377,20 +435,62 @@ func (v *View) tableEnter(table *mdsyntax.Node, caret int) bool {
 		v.moveCaret(cells[i+cols].Content.End, false, false)
 		return true
 	}
-	v.addTableRow(table, i%cols)
+	v.addTableRow(table, len(table.Children)-1, i%cols)
 	return true
 }
 
-// addTableRow adds an empty row after the table and puts the caret in its
-// column col.
-func (v *View) addTableRow(table *mdsyntax.Node, col int) {
+// expandTable inserts a row or column as one transaction. Use parser spans
+// rather than splitting on pipes: cells may contain escaped separators,
+// optional outer pipes and container prefixes that must survive unchanged.
+func (v *View) expandTable(table *mdsyntax.Node, caret int, row bool) {
 	cols := len(table.Aligns)
-	last := table.Children[len(table.Children)-1]
-	ls := lineStart(v.src, last.Start)
-	prefix := v.src[ls:min(last.Start, len(v.src))]
-	if i := strings.IndexByte(prefix, '|'); i >= 0 {
-		prefix = prefix[:i]
+	at := cellIndex(tableCells(table), caret)
+	if cols == 0 || at < 0 {
+		return
 	}
+	if row {
+		v.addTableRow(table, at/cols, at%cols)
+		return
+	}
+	var edits []document.Edit
+	target, shift := 0, 0
+	add := func(span mdsyntax.Span, body string, selected bool) {
+		cells := mdsyntax.TableCellSpans(v.src[span.Start:span.End])
+		col := at % cols
+		i := min(col, len(cells)-1)
+		pos := span.Start + cells[i].End
+		prefix := strings.Repeat("|   ", col-i) + "| "
+		if selected {
+			target = pos + shift + len(prefix)
+		}
+		text := prefix + body + " "
+		if i == len(cells)-1 && (pos == span.End || v.src[pos] != '|') {
+			text += "|"
+		}
+		edits = append(edits, document.Edit{Start: pos, End: pos, Text: text})
+		shift += len(text)
+	}
+	for i, r := range table.Children {
+		add(r.Span, " ", i == at/cols)
+		if i == 0 {
+			add(table.Marker, "---", false)
+		}
+	}
+	v.edits(edits, target)
+}
+
+// addTableRow adds an empty row below the specified row and puts the caret in its
+// column col.
+func (v *View) addTableRow(table *mdsyntax.Node, after, col int) {
+	cols := len(table.Aligns)
+	last := table.Children[after]
+	// A table with only a header ends on the delimiter line. Its header
+	// can start with a list marker that must not be repeated in a body row.
+	row := last.Span
+	if table.Marker.End > row.End {
+		row = table.Marker
+	}
+	prefix := v.src[lineStart(v.src, row.Start):row.Start]
 	var b strings.Builder
 	b.WriteString("\n")
 	b.WriteString(prefix)
@@ -403,7 +503,7 @@ func (v *View) addTableRow(table *mdsyntax.Node, col int) {
 		}
 		b.WriteString("  |")
 	}
-	end := lineEnd(v.src, last.End)
+	end := lineEnd(v.src, row.End)
 	v.replace(end, end, b.String(), end+caret)
 }
 

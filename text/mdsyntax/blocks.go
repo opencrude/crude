@@ -919,10 +919,7 @@ func (p *parser) taskBox(item *Node) {
 	default:
 		return
 	}
-	if strings.Trim(rest[3:], " \t") == "" {
-		item.Task = 0 // a box alone is text
-		return
-	}
+	// A newly continued task has a box and its separator but no body yet.
 	item.TaskBox = Span{p.abs(p.offset), p.abs(p.offset + 3)}
 	p.advanceOffset(4, false)
 }
@@ -947,7 +944,7 @@ func startTable(p *parser, container *Node) int {
 		return 0
 	}
 	header := lines[len(lines)-1]
-	if len(splitRow(p.src[header.Start:header.End])) != len(aligns) {
+	if len(TableCellSpans(p.src[header.Start:header.End])) != len(aligns) {
 		return 0
 	}
 	p.closeUnmatched()
@@ -975,7 +972,7 @@ func delimiterRow(s string) ([]Align, bool) {
 	if !strings.ContainsAny(s, "-") || strings.Trim(s, "|:- \t") != "" {
 		return nil, false
 	}
-	cells := splitRow(s)
+	cells := TableCellSpans(s)
 	if len(cells) == 0 {
 		return nil, false
 	}
@@ -1005,9 +1002,9 @@ func delimiterRow(s string) ([]Align, bool) {
 	return aligns, true
 }
 
-// splitRow splits a table row into cell spans relative to s, honoring
-// escaped pipes and pipes inside code spans.
-func splitRow(s string) []Span {
+// TableCellSpans splits a table row into cell spans relative to s, honoring
+// escaped pipes. The same spans drive rendering and structural edits.
+func TableCellSpans(s string) []Span {
 	start, end := 0, len(strings.TrimRight(s, " \t"))
 	for start < end && (s[start] == ' ' || s[start] == '\t') {
 		start++
@@ -1115,6 +1112,9 @@ func (p *parser) finalize(n *Node, line int) {
 			if n.TaskBox.End > 0 {
 				n.End = n.TaskBox.End
 			}
+			// The blank after the marker is the insertion point for a new
+			// item. Keep it in the item's span, but not the following newline.
+			n.End, _ = lineEnd(p.src, n.End)
 			st.endLine = st.startLine
 		}
 	case List:
@@ -1170,7 +1170,7 @@ func (p *parser) tableRows(t *Node) {
 		text := p.src[line.Start:line.End]
 		row := p.alloc(Node{Kind: TableRow, Span: line.Span})
 		row.state = &blockState{}
-		cells := splitRow(text)
+		cells := TableCellSpans(text)
 		for c := range t.Aligns {
 			cell := p.alloc(Node{Kind: TableCell})
 			cell.state = &blockState{}

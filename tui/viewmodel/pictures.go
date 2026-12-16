@@ -19,6 +19,7 @@ import (
 	"crude/tui/fileicons"
 	"crude/tui/imagepreview"
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -69,6 +70,8 @@ type pictureState struct {
 
 // pictureLook is what changes how a picture looks.
 type pictureLook struct {
+	headings string
+	sized    bool
 	theme    *theme.Theme
 	graphics ui.ImageGraphics
 }
@@ -94,6 +97,7 @@ func (m *App) resetPictures() {
 	p := &m.images.pictures
 	if p.chat != nil {
 		p.chat.requests.Close()
+		p.chat.markdown.Close()
 	}
 	if p.cache != nil {
 		p.cache.Close()
@@ -112,6 +116,7 @@ func (m *App) stopPictures() {
 	p := &m.images.pictures
 	if p.chat != nil {
 		p.chat.requests.Close()
+		p.chat.markdown.Close()
 	}
 	if p.cache != nil {
 		p.cache.Close()
@@ -125,12 +130,13 @@ func (m *App) stopPictures() {
 // terminal's graphics changed how pictures look.
 func (m *App) refreshPictures() {
 	p := &m.images.pictures
-	look := pictureLook{theme: m.Theme, graphics: m.terminalGraphics()}
+	look := pictureLook{theme: m.Theme, graphics: m.terminalGraphics(), headings: m.editor.settings.MarkdownHeadingsOrDefault(), sized: m.terminals.textSizing}
 	if p.cache == nil || p.chat != nil && look == p.drawn {
 		return
 	}
 	if p.chat != nil {
 		p.chat.requests.Close()
+		p.chat.markdown.Close()
 	}
 	p.drawn = look
 	p.generation++
@@ -154,6 +160,10 @@ func (m *App) refreshPictures() {
 				bus.Send(picturesReadyMsg{generation: generation})
 			}
 		}}
+	options := p.chat.options
+	mermaid := m.mermaidTheme(options.Dark)
+	source := &livePictures{cache: p.cache, options: options, files: p.chat.files, graphics: look.graphics, mermaid: mermaid, look: mermaid.Key()}
+	p.chat.markdown = markdownlive.NewReadPictures(source, look.headings, look.sized, p.chat.ready)
 	if m.subPaneProjections != nil {
 		m.subPaneProjections.SetPictures(p.chat)
 	}
@@ -476,12 +486,16 @@ func (d *documentPictures) QuickDrawing(source []byte, cols, rows int) (markdown
 // on a worker and is pending; ready asks the owner to render again. A file
 // is keyed by its path, so the chat shows it as it was when first shown.
 type chatPictures struct {
+	markdown *markdownlive.ReadPictures
 	cache    *imagepreview.Cache[cachedPicture]
 	requests *imagepreview.Cache[string]
 	options  imagepreview.FitOptions
 	files    pictureFiles
 	ready    func()
 }
+
+// MarkdownPictures returns the shared picture generation for reply layout.
+func (c *chatPictures) MarkdownPictures() *markdownlive.ReadPictures { return c.markdown }
 
 var _ chatprojection.PictureSource = (*chatPictures)(nil)
 

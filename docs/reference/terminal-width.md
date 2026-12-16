@@ -64,13 +64,20 @@ the middle, not only at the end. Cursor reports have no request ID.
    Position Report (CPR). End the batch with a CPR at column 18, outside the
    zero-to-16-cell measurement range. Skip grids too small for the marker or
    with only one row, where a CPR can also mean modified F3.
-3. Restore the cursor and repaint the scratch row in the same synchronized
+3. Restore the cursor and repaint the scratch rows in the same synchronized
    renderer flush. Do not clear the full screen between batches.
 4. Wait for the marker before sending another batch. Reject the entire sample
    on a wrong reply count, an invalid measurement, loss of the scratch row or
    marker column, or a 750 ms batch timeout. Keep the startup guess instead.
 5. Publish one immutable `ansi.TerminalWidthProfile` after all batches pass.
    Force one full redraw if a measurement differs from the guess.
+
+On grids with at least three rows the first batch reserves three reports on
+the penultimate row. It measures the column before a space, after a space with
+OSC 66 `w=2`, and after one with `s=2`. Only the exact zero-based sequence
+0, 2, 4 and a successful one-column `x` calibration enable sized text.
+Width-only support is insufficient. Neither the probe nor an explicit
+heading preference changes the ordinary grapheme width profile.
 
 The corpus contains Crude's product chrome plus representative disputed classes:
 East Asian ambiguous text, Unicode-version changes such as `☰`, combining

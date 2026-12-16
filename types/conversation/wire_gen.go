@@ -1620,13 +1620,14 @@ func (z *TextAnchor) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *TurnIdentity) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 5
-	o = append(o, 0x95)
+	// array header, size 6
+	o = append(o, 0x96)
 	o = msgp.AppendString(o, z.ExecutionID)
 	o = msgp.AppendUint64(o, z.Generation)
 	o = msgp.AppendString(o, z.ProviderID)
 	o = msgp.AppendString(o, z.AccountID)
 	o = msgp.AppendString(o, z.ModelID)
+	o = msgp.AppendString(o, z.ThinkingEffort)
 	return
 }
 
@@ -1642,8 +1643,8 @@ func (z *TurnIdentity) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 5 {
-		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
+	if zb0001 != 6 {
+		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
 		return
 	}
 	z.ExecutionID, bts, err = msgp.ReadStringBytes(bts)
@@ -1671,12 +1672,17 @@ func (z *TurnIdentity) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "ModelID")
 		return
 	}
+	z.ThinkingEffort, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ThinkingEffort")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *TurnIdentity) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.ExecutionID) + msgp.Uint64Size + msgp.StringPrefixSize + len(z.ProviderID) + msgp.StringPrefixSize + len(z.AccountID) + msgp.StringPrefixSize + len(z.ModelID)
+	s = 1 + msgp.StringPrefixSize + len(z.ExecutionID) + msgp.Uint64Size + msgp.StringPrefixSize + len(z.ProviderID) + msgp.StringPrefixSize + len(z.AccountID) + msgp.StringPrefixSize + len(z.ModelID) + msgp.StringPrefixSize + len(z.ThinkingEffort)
 	return
 }

@@ -361,7 +361,13 @@ type Cell struct {
 	// changes what the terminal shows; readers of painted text use it to
 	// recover logical order. It fits the struct's existing padding.
 	Bidi BidiMark
+	// TextSize is the numerator in fifteenths of a two-row text cell.
+	// Zero is normal text. Reserved cells of a scaled glyph use TextFill.
+	TextSize uint8
 }
+
+// TextFill marks the other columns and lower half of a scaled grapheme.
+const TextFill uint8 = 255
 
 // BidiMark records where bidirectional layout placed a cell (see
 // crude/tui/bidi). The zero value marks a cell painted in logical order.
@@ -467,6 +473,7 @@ func (c Cell) IsVisible() bool {
 // Equal reports whether two cells are identical in all fields.
 func (c Cell) Equal(other Cell) bool {
 	return c.Char == other.Char &&
+		c.TextSize == other.TextSize &&
 		c.Link.Equal(other.Link) &&
 		c.Width == other.Width &&
 		c.FG.Equal(other.FG) &&

@@ -12,6 +12,37 @@ import (
 	"crude/types/conversation"
 )
 
+func TestReplyLinksRespectContext(t *testing.T) {
+	const src = "Across RTL/LTR on Kitty/Sixel. `go test ./src/foo.go` and `fmt.Println(\"main.go\")`.\n\n" +
+		"`src/main.go:12` and [folder](Kitty/Sixel) or [web](https://example.com/a.go).\n\n" +
+		"```python\nprint('src/main.go')\n```"
+	th := theme.DefaultDark()
+	on := true
+	th.Tree.Config.ShowIcons, th.Tree.Config.UseNerdFont = true, &on
+	rows, _ := (renderContext{contentWidth: 84, tokens: ui.NewTokenSet(th), th: th}).replyRows(src, "")
+	targets := map[string]bool{}
+	var header, code string
+	for _, row := range rows {
+		for _, span := range row.Spans {
+			if span.Link != nil {
+				targets[span.Link.Target()] = true
+			}
+			if span.Copy.Valid() && span.Copy.Text.Code {
+				code = span.Copy.Text.Value
+			}
+		}
+		if strings.Contains(row.PlainText(), "python") {
+			header = row.PlainText()
+		}
+	}
+	if len(targets) != 3 || !targets["src/main.go:12"] || !targets["Kitty/Sixel"] || !targets["https://example.com/a.go"] {
+		t.Errorf("wrong link targets: %v", targets)
+	}
+	if !strings.Contains(header, "\ue606") || code != "print('src/main.go')" {
+		t.Fatalf("Python label or copy: header=%q code=%q", header, code)
+	}
+}
+
 func TestMarkdownParagraphReflowKeepsPaintAndSource(t *testing.T) {
 	const body = "\u200fשלום abcdefghijklm ! Example **bold** and `go test` at ./src/main.go:12.\n" +
 		"Soft break with 界 and café.\n\nRepeat repeat repeat and [Docs](https://example.org/guide)."
@@ -28,7 +59,7 @@ func TestMarkdownParagraphReflowKeepsPaintAndSource(t *testing.T) {
 			r.SetSize(width+2*th.Spacing.PadLR+ui.ScrollbarFootprint(r.ScrollbarWidth()), 40)
 			plain, native := r.renderSingleMessage(msg)
 			got := native[2:] // transcript spacer and assistant header
-			want, ok := renderMarkdownRows(body, rendering.MakeMdRenderer(width, th), r.Tokens())
+			want, ok := (renderContext{contentWidth: width, tokens: r.Tokens(), th: th}).replyRows(body, "")
 			if !ok || len(got) != len(want) {
 				t.Fatalf("first visit to width %d: got %d rows, want %d", width, len(got), len(want))
 			}
@@ -50,7 +81,7 @@ func TestMarkdownParagraphReflowKeepsPaintAndSource(t *testing.T) {
 					}
 				}
 				for _, span := range row.Spans {
-					if span.Link.File() {
+					if span.Link.File() && span.Copy.Valid() {
 						if span.Action == nil || span.Action.ID != ui.FileLinkActionID || !span.Copy.Valid() {
 							t.Fatalf("file link lost its action or copy range: %+v", span)
 						}

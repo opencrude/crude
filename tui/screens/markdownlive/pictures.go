@@ -9,7 +9,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/mathtext"
+	"crude/tui/rendering"
 	"crude/tui/ui"
 )
 
@@ -21,23 +23,34 @@ const (
 	kindMath
 	kindMermaid
 	kindTypst
+	kindHeading
 )
 
 // pictureRequest asks for one picture, fitted to at most maxCols × maxRows
 // cells. source is an image's destination, TeX, Mermaid or Typst source,
 // and preamble the Typst rules that come before a Typst part.
 type pictureRequest struct {
-	kind             pictureKind
-	source           string
-	preamble         string
-	display          bool
-	maxCols, maxRows int
+	kind               pictureKind
+	source             string
+	preamble           string
+	display            bool
+	maxCols, maxRows   int
+	scale              int
+	ink, paper, cursor cell.Color
 }
 
 func (r pictureRequest) key() string {
 	var b strings.Builder
 	b.Grow(len(r.preamble) + len(r.source) + 32)
 	b.WriteByte(byte('0' + r.kind))
+	if r.kind == kindHeading {
+		b.WriteByte(byte(r.scale))
+		for _, color := range []cell.Color{r.ink, r.paper, r.cursor} {
+			b.WriteByte(color.R)
+			b.WriteByte(color.G)
+			b.WriteByte(color.B)
+		}
+	}
 	if r.display {
 		b.WriteByte('d')
 	}
@@ -59,6 +72,8 @@ func (r pictureRequest) key() string {
 // show, such as an image a terminal without graphics cannot draw.
 type pictureResult struct {
 	picture *ui.Picture
+	reverse *ui.Picture // same heading glyphs in the block cursor's colors
+	missing []headingGlyph
 	// baseline is the row of an inline formula that lines up with the
 	// text beside it.
 	baseline int
@@ -111,16 +126,20 @@ type pictureCache struct {
 	use    uint64
 	ctx    context.Context
 	cancel context.CancelFunc
-	// queue holds jobs that wait for a worker; workers counts the running
-	// workers.
-	mu      sync.Mutex
-	queue   []pictureJob
-	workers int
+	// A cold diagram compiler must not strand headings or
+	// other pictures behind it.
+	mu              sync.Mutex
+	quick, diagrams pictureQueue
 	// version counts the pictures that arrived, so layouts that waited
 	// for one lay out again.
 	version uint64
 	// mathText caches the Unicode text of formulas.
 	mathText map[string][]string
+}
+
+type pictureQueue struct {
+	jobs    []pictureJob
+	workers int
 }
 
 type pictureEntry struct {
@@ -163,15 +182,19 @@ func (p *pictureCache) close() {
 		p.cancel = nil
 	}
 	p.mu.Lock()
-	p.queue = nil
+	p.quick.jobs, p.diagrams.jobs = nil, nil
 	p.mu.Unlock()
 }
 
 func (p *pictureCache) graphics() bool {
-	if p.source == nil {
+	return nativeGraphics(p.source)
+}
+
+func nativeGraphics(source Pictures) bool {
+	if source == nil {
 		return false
 	}
-	g := p.source.Graphics()
+	g := source.Graphics()
 	return g.Protocol != tea.ImageNone && g.CellWidth > 0 && g.CellHeight > 0
 }
 
@@ -203,21 +226,36 @@ func (p *pictureCache) lookup(r pictureRequest) pictureResult {
 func (p *pictureCache) text(r pictureRequest) pictureResult {
 	key := r.key()
 	if rows, ok := p.mathText[key]; ok {
-		if rows == nil {
-			return pictureResult{err: "unreadable"}
-		}
 		return pictureResult{text: rows}
 	}
 	if len(p.mathText) > maxPictureEntries {
 		clear(p.mathText)
 	}
-	rows, ok := mathtext.ToUnicode(r.source, r.display)
-	if !ok || len(rows) == 0 {
-		p.mathText[key] = nil
-		return pictureResult{err: "unreadable"}
+	got := mathAsText(r)
+	p.mathText[key] = got.text
+	return got
+}
+
+// Keep a stack intact or use a linear expression. Wrapping a fraction
+// bar separately from its operands changes the meaning of the formula.
+func mathAsText(r pictureRequest) pictureResult {
+	if r.display && r.maxRows > 0 {
+		if rows, ok := mathtext.ToUnicode(r.source, true); ok && mathWidth(rows) <= r.maxCols {
+			return pictureResult{text: rows}
+		}
 	}
-	p.mathText[key] = rows
-	return pictureResult{text: rows}
+	if rows, ok := mathtext.ToUnicode(r.source, false); ok {
+		return pictureResult{text: rows}
+	}
+	return pictureResult{}
+}
+
+func mathWidth(rows []string) int {
+	width := 0
+	for _, line := range rows {
+		width = max(width, rendering.VisibleWidth(line))
+	}
+	return width
 }
 
 // trim drops the least recently used entries past the limit.
@@ -232,7 +270,9 @@ func (p *pictureCache) trim() {
 		}
 	}
 	p.mu.Lock()
-	p.queue = slices.DeleteFunc(p.queue, func(j pictureJob) bool { return p.entries[j.key] == nil })
+	for _, q := range []*pictureQueue{&p.quick, &p.diagrams} {
+		q.jobs = slices.DeleteFunc(q.jobs, func(j pictureJob) bool { return p.entries[j.key] == nil })
+	}
 	p.mu.Unlock()
 }
 
@@ -244,26 +284,30 @@ func (p *pictureCache) start(job pictureJob) {
 	// from each job so a full set of retiring workers cannot strand it.
 	job.ctx, job.source = p.ctx, p.source
 	deliver := p.deliver
+	q, limit := &p.quick, maxPictureWorkers
+	if job.req.kind == kindMermaid {
+		q, limit = &p.diagrams, 1
+	}
 	p.mu.Lock()
-	p.queue = append(p.queue, job)
-	if p.workers >= maxPictureWorkers {
+	q.jobs = append(q.jobs, job)
+	if q.workers >= limit {
 		p.mu.Unlock()
 		return
 	}
-	p.workers++
+	q.workers++
 	p.mu.Unlock()
 	go func() {
 		for {
 			p.mu.Lock()
-			if len(p.queue) == 0 {
-				p.workers--
+			if len(q.jobs) == 0 {
+				q.workers--
 				p.mu.Unlock()
 				return
 			}
 			// The newest request first: it is most likely on the screen.
-			job := p.queue[len(p.queue)-1]
-			p.queue[len(p.queue)-1] = pictureJob{}
-			p.queue = p.queue[:len(p.queue)-1]
+			job := q.jobs[len(q.jobs)-1]
+			q.jobs[len(q.jobs)-1] = pictureJob{}
+			q.jobs = q.jobs[:len(q.jobs)-1]
 			p.mu.Unlock()
 			res := draw(job.ctx, job.source, job.req)
 			if job.ctx.Err() != nil {
@@ -288,6 +332,8 @@ func draw(ctx context.Context, source Pictures, r pictureRequest) (res pictureRe
 		err error
 	)
 	switch r.kind {
+	case kindHeading:
+		return drawHeading(ctx, source.Graphics(), r)
 	case kindImage:
 		pic, err = source.Image(ctx, r.source, r.maxCols, r.maxRows)
 		if err != nil {

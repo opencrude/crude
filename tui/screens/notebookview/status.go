@@ -13,7 +13,7 @@ import (
 // toolButton is a toolbar button.
 type toolButton = panelchrome.ViewerButton
 
-// Toolbar buttons, in their order from left to right.
+// Toolbar buttons, in their order from top to bottom.
 const (
 	runButton = iota
 	runAllButton
@@ -36,12 +36,12 @@ func (s *Screen) newButtons() {
 	id := s.ID()
 	for i, spec := range [buttonCount]struct{ segment, name, shortcut, nerd, plain, action string }{
 		runButton:       {"run", "Run", ui.FormatShortcut(ui.RunCellChord), "\uf04b", "Run", runAction},
-		runAllButton:    {"run-all", "Run all cells", "", "\ueb9e", "Run all", runAllAction},
+		runAllButton:    {"run-all", "Run all cells", "", "\ueb9e", "All", runAllAction},
 		interruptButton: {"interrupt", "Interrupt kernel", interruptHint, "\uf04d", "Stop", interruptAction},
-		restartButton:   {"restart", "Restart kernel", restartHint, "\U000f0709", "Restart", restartAction},
-		clearButton:     {"clear", "Clear outputs", "", "\uf12d", "Clear", clearAction},
+		restartButton:   {"restart", "Restart kernel", restartHint, "\U000f0709", "Rst", restartAction},
+		clearButton:     {"clear", "Clear outputs", "", "\uf12d", "Clr", clearAction},
 		commandsButton:  {"commands", "Commands", "P", "\uf141", "...", commandsAction},
-		kernelButton:    {"kernel", "Choose kernel", "", "\uf1e6", "Kernel", kernelAction},
+		kernelButton:    {"kernel", "Choose kernel", "", "\uf1e6", "K", kernelAction},
 	} {
 		s.buttons[i] = panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action, spec.name,
 			spec.shortcut, spec.nerd, spec.plain)

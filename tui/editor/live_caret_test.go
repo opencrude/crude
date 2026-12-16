@@ -37,4 +37,8 @@ func TestLiveCaretOffsets(t *testing.T) {
 	if e.Value() != "# Title\n\nsome é text\n" {
 		t.Fatalf("undo %q", e.Value())
 	}
+	e.Redo()
+	if a, c := e.CaretOffsets(); a != 13 || c != 13 || e.SelectedText() != "" {
+		t.Fatalf("redo restored a different insertion point: %d..%d", a, c)
+	}
 }

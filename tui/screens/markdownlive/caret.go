@@ -1,6 +1,7 @@
 package markdownlive
 
 import (
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -54,17 +55,42 @@ func caretIn(rows []row, rel int32) (ri, col int) {
 	return bestRow, bestCol
 }
 
-// rowStops appends the absolute offsets of a row's caret stops.
-func rowStops(dst []int, r *row, base int) []int {
-	for j := range r.cells {
-		if c := &r.cells[j]; c.stop() {
-			dst = append(dst, base+int(c.src))
+// Verify the order once for a long layout. Wrapped table cells, repeated
+// object rows and hidden syntax need not be in increasing source order.
+func orderedStops(rows []row) bool {
+	last := int32(-1)
+	for i := range rows {
+		r := &rows[i]
+		if !r.stops || r.start <= last {
+			return false
+		}
+		for j := range r.cells {
+			if c := &r.cells[j]; c.stop() {
+				if c.src < r.start {
+					return false
+				}
+				last = max(last, c.src, c.end-1)
+			}
+		}
+		if r.lineEnd {
+			if r.end < r.start {
+				return false
+			}
+			last = max(last, r.end)
 		}
 	}
-	if r.lineEnd {
-		dst = append(dst, base+int(r.end))
+	return true
+}
+
+// near includes both neighbors so motions across a line break and a caret
+// inside hidden markup use the same nearest-stop rule as a short block.
+func (l *blockLayout) near(rel int32) ([]row, int) {
+	if !l.ordered {
+		return l.rows, 0
 	}
-	return dst
+	after := sort.Search(len(l.rows), func(i int) bool { return l.rows[i].start > rel })
+	first := max(0, after-2)
+	return l.rows[first:min(after+1, len(l.rows))], first
 }
 
 // stepStop returns the next caret stop after offset (right) or before it,
@@ -83,34 +109,81 @@ func (v *View) stepStop(offset, anchor int, right bool) int {
 	return cand
 }
 
-// stepOnScreen returns the caret stop beside the caret on the screen, for
-// the Move on screen setting, on a row with right-to-left text or columns.
-// It reports false where a step on the screen is a step in text order: on
-// a left-to-right row, or with the Follow text order setting. At the edge
-// of a row the caret goes on in the row's reading direction.
+// A visual arrow walks the physical rows in one order, even when the next
+// paragraph changes direction. Mixing a visual step with a logical wrap
+// sends the caret back to the row it just left. Match the source editor.
 func (v *View) stepOnScreen(caret int, right bool) (int, bool) {
 	if !bidi.VisualCaret() {
 		return 0, false
 	}
 	p, col := v.caretPos(caret)
-	rows := v.rows(p.block)
-	if p.row >= len(rows) {
-		return 0, false
-	}
-	r := &rows[p.row]
-	if len(r.segs) == 0 && !r.rtl {
-		return 0, false
-	}
+	r := &v.rows(p.block)[p.row]
 	base := v.base(p.block)
-	at := r.visualCol(col)
+	if off := r.beside(r.visualCol(col), right, caret-base); off >= 0 {
+		return base + off, true
+	}
+	for {
+		var ok bool
+		if right {
+			p, ok = v.next(p)
+		} else {
+			p, ok = v.prev(p)
+		}
+		if !ok {
+			return caret, true
+		}
+		r = &v.rows(p.block)[p.row]
+		if !r.stops {
+			continue
+		}
+		base = v.base(p.block)
+		edge := -2
+		if !right {
+			edge = v.width + 2
+		}
+		off := r.beside(edge, right, caret-base)
+		if off < 0 {
+			continue
+		}
+		// A newly active line can gain delimiters and extra wraps. Enter
+		// its actual outer edge, not the old collapsed line's first byte.
+		if v.syntax == Markdown && v.layout(p.block).caretDependent && lineStart(v.src, base+off) != lineStart(v.src, caret) {
+			at := base + off
+			layout := v.layoutWith(p.block, at, at)
+			rows, _ := layout.near(int32(off))
+			i, _ := caretIn(rows, int32(off))
+			start, end := lineStart(v.src, at)-base, lineEnd(v.src, at)-base
+			delta := 1
+			if right {
+				delta = -1
+			}
+			for j := i + delta; j >= 0 && j < len(rows); j += delta {
+				if !rows[j].stops {
+					continue
+				}
+				if int(rows[j].start) < start || int(rows[j].start) > end {
+					break
+				}
+				i = j
+			}
+			if actual := rows[i].beside(edge, right, caret-base); actual >= 0 {
+				off = actual
+			}
+		}
+		return base + off, true
+	}
+}
+
+// beside returns the closest stop strictly on one side of a visual column.
+// Tables interleave different cells' source ranges across wrapped rows.
+func (r *row) beside(at int, right bool, skip int) int {
 	best, bestCol := -1, 0
-	lo, hi := -1, -1
-	consider := func(off, vc int) {
-		lo, hi = minStop(lo, off), max(hi, off)
-		if off == caret || right && vc <= at || !right && vc >= at {
+	consider := func(off, col int) {
+		if off == skip {
 			return
 		}
-		if best < 0 || right && vc < bestCol || !right && vc > bestCol {
+		vc := r.visualCol(col)
+		if right && vc > at && (best < 0 || vc < bestCol) || !right && vc < at && (best < 0 || vc > bestCol) {
 			best, bestCol = off, vc
 		}
 	}
@@ -118,49 +191,43 @@ func (v *View) stepOnScreen(caret int, right bool) (int, bool) {
 	for j := range r.cells {
 		c := &r.cells[j]
 		if c.stop() {
-			consider(base+int(c.src), r.visualCol(x))
+			consider(int(c.src), x)
 		}
 		x += int(c.width)
 	}
 	if r.lineEnd {
-		consider(base+int(r.end), r.visualCol(r.endCol))
+		consider(int(r.end), r.endCol)
 	}
-	if best >= 0 {
-		return best, true
-	}
-	if lo < 0 {
-		return 0, false
-	}
-	// Past the edge: on to the next row in reading order.
-	if forward := right != r.rtl; forward {
-		return v.stepStop(hi, hi, true), true
-	}
-	return v.stepStop(lo, lo, false), true
-}
-
-func minStop(lo, off int) int {
-	if lo < 0 || off < lo {
-		return off
-	}
-	return lo
+	return best
 }
 
 // findStop finds the nearest stop past offset in the direction, laying
 // blocks out with the caret at at.
 func (v *View) findStop(offset, at, anchor int, right bool) int {
 	lo, hi := min(at, anchor), max(at, anchor)
-	var stops []int
 	for i := v.blockOf(offset); i >= 0 && i < v.blocks(); {
 		l := v.layoutWith(i, lo, hi)
 		base := v.base(i)
-		stops = stops[:0]
-		for k := range l.rows {
-			stops = rowStops(stops, &l.rows[k], base)
-		}
 		best := -1
-		for _, s := range stops {
+		consider := func(rel int32) {
+			s := base + int(rel)
 			if right && s > offset && (best < 0 || s < best) || !right && s < offset && s > best {
 				best = s
+			}
+		}
+		rows, _ := l.near(int32(offset - base))
+		for k := range rows {
+			r := &rows[k]
+			if !r.stops {
+				continue
+			}
+			for j := range r.cells {
+				if c := &r.cells[j]; c.stop() {
+					consider(c.src)
+				}
+			}
+			if r.lineEnd {
+				consider(r.end)
 			}
 		}
 		if best >= 0 {
@@ -184,6 +251,20 @@ func (v *View) offsetAt(p viewPos, vcol int) int {
 		return base
 	}
 	r := &rows[p.row]
+	if r.hit > 0 {
+		return base + int(r.hit) - 1
+	}
+	if !r.stops && r.heading == nil {
+		// Borders and dividers belong to the closest text row in this
+		// block, not to the blank line preceding the whole block.
+		for delta := 1; delta < len(rows); delta++ {
+			for _, j := range []int{p.row - delta, p.row + delta} {
+				if j >= 0 && j < len(rows) && rows[j].stops {
+					return v.offsetAt(viewPos{p.block, j}, vcol)
+				}
+			}
+		}
+	}
 	lc := r.logicalCol(vcol)
 	x, first, last := 0, -1, -1
 	for j := range r.cells {
@@ -337,6 +418,7 @@ func (v *View) moveCaret(offset int, extend, keepGoal bool) {
 	if !keepGoal {
 		v.goal = -1
 	}
+	v.editing = true
 	v.ed.PlaceCaret(max(0, min(offset, len(v.src))), extend)
 	v.blink.MarkActivity()
 	v.prepare()
@@ -352,6 +434,15 @@ func (v *View) moveCaret(offset int, extend, keepGoal bool) {
 func (v *View) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	if !v.ready() {
 		return false, nil
+	}
+	if msg.Code == tea.KeyEsc {
+		return v.EndEdit(), nil
+	}
+	if motionKeys[msg.String()] || msg.Text != "" || msg.Code == tea.KeyEnter || msg.Code == tea.KeyBackspace || msg.Code == tea.KeyDelete {
+		v.editing = true
+	}
+	if v.formatKey(msg) {
+		return true, nil
 	}
 	v.prepare()
 	anchor, caret := v.ed.CaretOffsets()
@@ -463,7 +554,7 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			if c.task {
 				return v.toggleTask(v.base(p.block)+int(c.end), paint)
 			}
-			if c.link != "" && (m.Mod&tea.ModCtrl != 0 || m.Mod&tea.ModSuper != 0 || !ctx.Focused) {
+			if c.link != "" && (m.Mod&tea.ModCtrl != 0 || m.Mod&tea.ModSuper != 0) {
 				if act, ok := v.linkAction(c.link); ok {
 					paint.Action = act
 					return paint
@@ -481,10 +572,23 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		off := v.offsetAt(p, x)
 		switch pt.clicks {
 		case 1:
-			v.moveCaret(off, m.Mod&tea.ModShift != 0, false)
+			// Resolve both ends against the painted layout. Moving the caret
+			// may open a diagram or change the wrapping of this block.
 			pt.anchorLo, pt.anchorHi = v.cellSpan(p, x, off)
+			// Anchor a text press across reflow (e.g. closing a drawing
+			// above the press). A drawing itself opens at its header.
+			row := &v.rows(p.block)[p.row]
+			anchor := row.stops && row.hit == 0
+			if row.heading != nil && row.heading.lower {
+				anchor = true
+				y--
+			}
+			v.moveCaret(off, m.Mod&tea.ModShift != 0, false)
+			if ok && anchor {
+				v.anchorCaret(y)
+			}
 		case 2:
-			lo, hi := wordAt(v.src, off)
+			lo, hi := wordAt(v.src, pt.anchorLo)
 			pt.anchorLo, pt.anchorHi = lo, hi
 			v.ed.SelectOffsets(lo, hi)
 			v.prepare()

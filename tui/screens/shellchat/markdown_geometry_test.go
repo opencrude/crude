@@ -104,16 +104,21 @@ func TestChatMarkdownBidiGeometry(t *testing.T) {
 					t.Error("thematic break must fill the content area and stay out of bidi")
 				}
 				if header >= 0 && lastRow > header {
+					// The document grid wraps a long header in narrow panes.
+					ruleY := header + 1
+					for ruleY < firstRow && !strings.Contains(visual[ruleY], "┼") {
+						ruleY++
+					}
 					var rails []int
 					for col := range width {
-						if buffer.Get(col, header+1).Char == '┼' {
+						if buffer.Get(col, ruleY).Char == '┼' {
 							rails = append(rails, col)
 						}
 					}
 					if len(rails) != 2 {
 						t.Errorf("header rule must join both column dividers: %v", rails)
 					}
-					for y := header + 2; y <= lastRow; y++ {
+					for y := ruleY + 1; y <= lastRow; y++ {
 						for _, rail := range rails {
 							if got := buffer.Get(rail, y).Char; got != '│' {
 								t.Errorf("divider moved at row %d, column %d: %q", y, rail, got)

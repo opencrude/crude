@@ -16,6 +16,18 @@ func (s *TerminalRenderer) RenderWithDamage(newbuf *RenderBuffer, rows []CellSpa
 	s.damage = nil
 }
 
+// RepaintCell restores one composed grapheme after an external graphics
+// write. Do not diff, shift or clear the line: its neighbors may be images.
+func (s *TerminalRenderer) RepaintCell(buf *RenderBuffer, x, y int) {
+	c := buf.CellAt(x, y)
+	if c == nil || c.Width <= 0 || x+c.Width > buf.Width() {
+		return
+	}
+	s.MoveTo(x, y)
+	s.putCell(buf, c)
+	s.updatePen(&EmptyCell)
+}
+
 func (s *TerminalRenderer) recordDamage(y, start, end int) {
 	if y < 0 || y >= len(s.damage) || start >= end {
 		return

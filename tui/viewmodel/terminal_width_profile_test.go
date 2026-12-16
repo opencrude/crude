@@ -39,4 +39,9 @@ func TestTerminalWidthProfileWithoutMeasurementsDoesNotInvalidateWindow(t *testi
 	if window.IsContentDirty() {
 		t.Fatal("empty calibration unexpectedly invalidated retained content")
 	}
+	app.terminals.textSizing = true
+	app.applyTerminalWidthProfile(tea.TerminalWidthProfileMsg{})
+	if app.terminals.textSizing || !window.IsContentDirty() {
+		t.Fatal("lost sizing support left a two-row layout on screen")
+	}
 }

@@ -85,11 +85,12 @@ type Message struct {
 // starts. Settings affect later turns; they never rewrite this identity on
 // messages already produced by an admitted turn.
 type TurnIdentity struct {
-	ExecutionID string
-	Generation  uint64
-	ProviderID  string
-	AccountID   string
-	ModelID     string
+	ExecutionID    string
+	Generation     uint64
+	ProviderID     string
+	AccountID      string
+	ModelID        string
+	ThinkingEffort string // configured level; empty leaves the choice to the provider
 }
 
 const (

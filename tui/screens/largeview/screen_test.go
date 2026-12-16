@@ -204,6 +204,13 @@ func TestLargeScreenScrollbarJumpsAndWheelScrolls(t *testing.T) {
 	if after := h.s.Live().TopOffset(); after >= before {
 		t.Fatalf("the wheel did not scroll up: %d to %d", before, after)
 	}
+	last := h.s.Live().Bounds()
+	bottom := ui.EventContext{LocalX: last.X + last.W - 1, LocalY: last.Y + last.H - 1}
+	h.s.Handle(bottom, ui.Event{Kind: ui.EventMouseClick, MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft}})
+	h.s.Handle(bottom, ui.Event{Kind: ui.EventMouseRelease, MouseRelease: tea.MouseReleaseMsg{Button: tea.MouseLeft}})
+	if got := h.frame(); !strings.Contains(got, "Part 59999") {
+		t.Fatalf("jump to end left the final page blank:\n%s", got)
+	}
 }
 
 func TestLargeScreenShowsSourceWithLineNumbers(t *testing.T) {

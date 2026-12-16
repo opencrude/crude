@@ -74,7 +74,7 @@ func newSixelTestRenderer(tb testing.TB, w io.Writer, width, height int) *sixelT
 	tb.Helper()
 	ready := make(chan struct{}, 1)
 	r := newCursedRenderer(w, nil, width, height)
-	r.sixelWake = func() {
+	r.graphicsWake = func() {
 		select {
 		case ready <- struct{}{}:
 		default:
@@ -167,6 +167,22 @@ func TestSixelRendererPreservesSubcellPixelsAndNonzeroSource(t *testing.T) {
 	}
 	if source.CellAt(2, 2).Content == " " {
 		t.Fatal("renderer modified the producer's image cells")
+	}
+}
+
+func TestSixelRestoresAdjacentTextAfterRaster(t *testing.T) {
+	p, source := sixelFixture(t)
+	source.SetCell(6, 2, &uv.Cell{Content: "界", Width: 2})
+	source.SetCell(6, 4, &uv.Cell{Content: "!", Width: 1})
+	var wire bytes.Buffer
+	r := newSixelTestRenderer(t, &wire, 12, 8)
+	r.show(t, sixelView(p, source))
+	// A Sixel implementation that erases through the inclusive right
+	// boundary leaves the next column blank unless text follows the DCS.
+	out := wire.String()
+	end := strings.LastIndex(out, "\x1b\\")
+	if end < 0 || !strings.Contains(out[end:], "界") || !strings.Contains(out[end:], "!") {
+		t.Fatal("the raster can erase adjacent text")
 	}
 }
 

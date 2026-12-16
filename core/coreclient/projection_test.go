@@ -75,6 +75,17 @@ func TestWorkspaceViewYoloFollowsRootAcrossPartialUpdates(t *testing.T) {
 	check(true)
 }
 
+func TestAgentReasoningLevelFollowsItsOwnConnection(t *testing.T) {
+	snapshot := projectionFixture()
+	snapshot.Sessions[0].Settings.ThinkingEffort = "xhigh"
+	snapshot.Agents[1].TurnIdentity = conversation.TurnIdentity{ModelID: "old", ThinkingEffort: "medium"}
+	snapshot.Agents[0].TurnIdentity = conversation.TurnIdentity{ModelID: "worker", ThinkingEffort: "low"}
+	view := newProjection(t, snapshot)
+	if root, child := view.AgentModelIdentity("root"), view.AgentModelIdentity("child"); root.ModelID != "next-model" || root.ThinkingEffort != "xhigh" || child.ModelID != "worker" || child.ThinkingEffort != "low" {
+		t.Fatalf("wrong model or effort: root=%+v child=%+v", root, child)
+	}
+}
+
 func TestWorkspaceViewIndependentStreamStablePointers(t *testing.T) {
 	snapshot := projectionFixture()
 	a, b := newProjection(t, snapshot), newProjection(t, snapshot)

@@ -30,6 +30,16 @@ type CopyText struct {
 	inlineCode [][2]int
 }
 
+// MarkInlineCode records a semantic code range during projection, before
+// publication. Wrapping can split one source run into adjacent fragments.
+func (t *CopyText) MarkInlineCode(start, end int) {
+	if last := len(t.inlineCode) - 1; last >= 0 && t.inlineCode[last][1] == start {
+		t.inlineCode[last][1] = end
+		return
+	}
+	t.inlineCode = append(t.inlineCode, [2]int{start, end})
+}
+
 // InlineCode returns the index of the inline code span of the text that
 // holds byte offset, or -1.
 func (t *CopyText) InlineCode(offset int) int {

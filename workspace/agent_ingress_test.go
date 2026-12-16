@@ -273,6 +273,7 @@ func TestTurnOwnedCompactionResultDoesNotReleaseStop(t *testing.T) {
 func TestChildPendingModelChangeShowsUntilItsBoundary(t *testing.T) {
 	w := newIngressWorkspace(t)
 	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "sub_agent_started", Data: map[string]string{"agent_id": "child", "parent_id": "root", "model": "model-a"}})
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model-a", ThinkingEffort: "high"}})
 	w.ApplyAgentEvent(ingressEnvelope("child", "child", "thinking", 1, reasoning.Delta{Text: "working", Kind: reasoning.Provisional}))
 	if !w.AgentMgr.Node("child").IsActive() {
 		t.Fatal("child is not working")
@@ -281,7 +282,13 @@ func TestChildPendingModelChangeShowsUntilItsBoundary(t *testing.T) {
 	if got := w.AgentActivity("child").PendingModel; got != "model-b" {
 		t.Fatalf("pending model = %q, want model-b", got)
 	}
-	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "connection_changed", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model-b"}})
+	if got := w.AgentModelIdentity("child").ThinkingEffort; got != "high" {
+		t.Fatalf("still running at high effort, got %q", got)
+	}
+	w.ApplyAgentEvent(agentstate.Event{AgentID: "child", Type: "connection_changed", Data: conversation.TurnIdentity{Generation: 1, ModelID: "model-b", ThinkingEffort: "low"}})
+	if got := w.AgentModelIdentity("child").ThinkingEffort; got != "low" {
+		t.Fatalf("new connection should use low effort, got %q", got)
+	}
 	if got := w.AgentActivity("child").PendingModel; got != "" || w.AgentModelIdentity("child").ModelID != "model-b" {
 		t.Fatalf("after the boundary pending=%q model=%q", got, w.AgentModelIdentity("child").ModelID)
 	}

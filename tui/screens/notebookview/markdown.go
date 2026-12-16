@@ -10,35 +10,26 @@ import (
 	"crude/text/nbformat"
 	"crude/tui/chatprojection"
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/ui"
 )
 
-// markdownRows renders Markdown for a reader width cells wide: its math
-// as Unicode text (display formulas centered on rows of their own) and its
-// pictures from pics, which may be nil.
-func (s *Screen) markdownRows(src string, width int, pics chatprojection.PictureSource) []paintRow {
-	var rows []paintRow
-	for _, part := range convertMarkdownMath(src, width) {
-		var lines []chatprojection.PaintLine
-		if part.rows != nil {
-			indent := strings.Repeat(" ", max(0, (width-widest(part.rows))/2))
-			for _, row := range part.rows {
-				lines = append(lines, textLine(indent+row, ui.ColorFg))
-			}
-		} else if strings.TrimSpace(part.markdown) != "" {
-			lines = chatprojection.MarkdownRows(s.markdown(width), s.tokens, part.markdown, s.markdownLinks(), pics, width)
-		}
-		if len(lines) == 0 {
-			continue
-		}
-		if len(rows) > 0 {
-			rows = append(rows, paintRow{line: chatprojection.MarkdownBlockSeparator(width)})
-		}
-		for _, pl := range lines {
-			rows = append(rows, paintRow{line: pl})
-		}
+// Markdown cells and outputs use the document layout directly. TeX is
+// never escaped and parsed again as Markdown.
+func (s *Screen) markdownRows(src string, width int, pics *notebookPictures) []paintRow {
+	reader := markdownlive.Reader{Labels: ui.FileLabels{Paths: s.projectPaths, Tokens: s.tokens}, Pictures: s.markdown, Images: pics.image}
+	rows, _, pending := reader.ReadRows(rendering.SanitizeForTerminal(src), width)
+	pics.pending = pending
+	return s.documentRows(rows, width)
+}
+
+func (s *Screen) documentRows(rows []markdownlive.ReadRow, width int) []paintRow {
+	lines := chatprojection.DocumentRows(rows, width, s.markdownLinks())
+	out := make([]paintRow, len(lines))
+	for i := range lines {
+		out[i].line = lines[i]
 	}
-	return rows
+	return out
 }
 
 // Image MIME types of a cell attachment, in the order the screen prefers
@@ -56,21 +47,16 @@ type notebookPictures struct {
 	pending bool
 }
 
-// Picture implements chatprojection.PictureSource.
-func (p *notebookPictures) Picture(image rendering.MarkdownImage, maxCols int) (*ui.Picture, bool) {
+func (p *notebookPictures) image(destination string, maxCols int) (*ui.Picture, bool) {
 	if p.s.pictures == nil || maxCols <= 0 {
 		return nil, false
 	}
-	data, mime, ok := p.resolve(image.Destination)
+	data, mime, ok := p.resolve(destination)
 	if !ok {
 		return nil, false
 	}
 	st := p.s.pictureFor(data, mime, maxCols)
-	if st.pending {
-		p.pending = true
-		return nil, true
-	}
-	return st.picture, false
+	return st.picture, st.pending
 }
 
 // resolve returns the image data and MIME type that dest names. Data of a
@@ -177,6 +163,7 @@ func (s *Screen) linkAt(vc visibleCell, row, x int) *ui.Action {
 	if col < 0 || pr.scene != nil {
 		return nil
 	}
+	col = chatprojection.ArrangedLine(pr.line, s.contentW-pr.x).Logical(col)
 	pos := 0
 	for _, span := range pr.line.Spans {
 		w := rendering.VisibleWidth(span.Text)

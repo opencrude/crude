@@ -9,6 +9,7 @@ import (
 	"github.com/alecthomas/chroma/v2/lexers"
 
 	"crude/text/mdsyntax"
+	"crude/tui/bidi"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -52,7 +53,12 @@ type View struct {
 	cached  int
 	scratch []item // empty, cleared inline storage shared by successive layouts
 
-	pics *pictureCache
+	pics              *pictureCache
+	headings          string
+	tools, tableTools []ui.Component
+	// following means the source editor, not this view, has the keyboard.
+	following bool
+	editing   bool // live input, not a passive preview or a dismissed edit
 
 	// The content area: width columns from x, height rows. pad is the
 	// blank margin on each side.
@@ -61,34 +67,44 @@ type View struct {
 	top viewPos
 	// caret is the caret offset of the last frame; a change scrolls the
 	// caret into view.
-	caret int
+	caret       int
+	forceReveal bool
 	// goal is the column that vertical motion keeps, or -1.
 	goal int
 
-	blink     ui.CursorBlinkState
-	pointer   pointerState
-	bar       *ui.ScrollModel // the scrollbar, in bytes
-	placed    []*ui.Picture
-	cellLinks map[string]*cell.Link
-	graphics  ui.ImageGraphics
+	blink                  ui.CursorBlinkState
+	pointer                pointerState
+	bar                    *ui.ScrollModel // the scrollbar, in bytes
+	placed                 []*ui.Picture
+	cellLinks              map[string]*cell.Link
+	graphics               ui.ImageGraphics
+	loading, caretVisible  bool
+	paintedTop             viewPos
+	paintedCaret, paintedY int
+	frame                  int
 }
 
 // viewPos is a row of a block.
 type viewPos struct{ block, row int }
 
 type paletteKey struct {
-	tokens  *ui.TokenSet
-	version uint64
-	nerd    bool
+	tokens           *ui.TokenSet
+	version          uint64
+	direction, width uint64
+	nerd             bool
 }
 
 // blockLayout is the rows of one block and what they depend on.
 type blockLayout struct {
 	node *mdsyntax.Node
 	// gap is where the block starts after its base, and end where it ends.
-	gap, end int
-	key      layoutKey
-	rows     []row
+	gap, end       int
+	key            layoutKey
+	caretDependent bool
+	exactCaret     bool
+	rows           []row
+	paragraphs     []listParagraph
+	ordered        bool // the rows have disjoint caret stops in source order
 	// pending is set when a picture was still being drawn.
 	pending    bool
 	picVersion uint64
@@ -192,19 +208,43 @@ func (v *View) SetLinks(links rendering.MarkdownLinks) {
 
 // RevealCaret scrolls the caret into view at the next layout, even when it
 // has not moved since the view last showed it.
-func (v *View) RevealCaret() { v.caret = -1 }
+func (v *View) RevealCaret() { v.forceReveal = true }
+
+// FollowSource keeps a split preview rendered while the source editor edits
+// delimiters, formulas and diagrams. Both panes still share the selection.
+func (v *View) FollowSource(follow bool) {
+	if v.following != follow {
+		v.following = follow
+		v.RevealCaret()
+	}
+}
 
 // Apply takes a finished picture. It reports whether the view should
 // paint again.
 func (v *View) Apply(msg PictureMsg) bool {
-	return v.pics.apply(msg)
+	if !v.pics.apply(msg) {
+		return false
+	}
+	// A finished picture can replace a much taller placeholder. Preserve
+	// the painted insertion point unless the user has since scrolled,
+	// changed the text or moved the caret.
+	if v.caretVisible && v.tree != nil && v.ready() && v.ed.Revision() == v.rev && v.top == v.paintedTop && !v.forceReveal {
+		if _, at := v.ed.CaretOffsets(); at == v.paintedCaret {
+			v.anchorCaret(v.paintedY)
+			v.paintedTop = v.top
+		}
+	}
+	return true
 }
 
+// NeedsFrame reports a visible loading animation, not offscreen worker jobs.
+func (v *View) NeedsFrame() bool { return v.loading && !v.Bounds().Empty() }
+
 // Close stops picture work.
-func (v *View) Close() { v.pics.close() }
+func (v *View) Close() { v.pics.close(); v.loading = false }
 
 func (v *View) palette() *palette {
-	key := paletteKey{tokens: v.tokens, version: v.tokens.ColorVersion, nerd: v.tokens.NerdFont()}
+	key := paletteKey{tokens: v.tokens, version: v.tokens.ColorVersion, nerd: v.tokens.NerdFont(), direction: bidi.Generation(), width: rendering.WidthProfileGeneration()}
 	if v.pal == nil || key != v.palKey {
 		v.pal = newPalette(v.th, v.tokens)
 		if key != v.palKey {
@@ -348,6 +388,9 @@ func (v *View) keyFor(i, base, end, lo, hi int) layoutKey {
 	if v.syntax == Source {
 		k.line, k.gutter = v.lineNumber(base)
 	}
+	if v.following || v.syntax == Markdown && !v.editing || lo > end || hi < base {
+		return k
+	}
 	rlo, rhi := lineStart(v.src, lo), lineEnd(v.src, hi)
 	if rlo <= end && base <= rhi {
 		k.revealLo, k.revealHi = max(rlo, base-1)-base, min(rhi, end+1)-base
@@ -375,14 +418,21 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 		gap = v.tree.Start(i) - base
 	}
 	key := v.keyFor(i, base, end, lo, hi)
-	if l := v.layouts[i]; l != nil && l.key == key && l.gap == gap && l.end == end-base &&
+	l := v.layouts[i]
+	if l != nil && !l.caretDependent {
+		key.revealLo, key.revealHi = l.key.revealLo, l.key.revealHi
+	}
+	if l != nil && !l.exactCaret && l.key.revealLo == key.revealLo && l.key.revealHi == key.revealHi {
+		key.caretLo, key.caretHi = l.key.caretLo, l.key.caretHi
+	}
+	if l != nil && l.key == key && l.gap == gap && l.end == end-base &&
 		(!l.pending || l.picVersion == v.pics.version) {
 		return l
 	}
 	if i < v.tree.Len() {
 		node = v.tree.Block(i)
 	}
-	c := layoutCtx{src: v.src, scratch: v.scratch, base: base, width: v.width, height: v.height, pal: pal,
+	c := layoutCtx{src: v.src, graphics: key.graphics, headings: v.headings, scratch: v.scratch, base: base, width: v.width, height: v.height, pal: pal,
 		revealLo: lineStart(v.src, lo), revealHi: lineEnd(v.src, hi), caretLo: lo, caretHi: hi, pics: v.pics.lookup, typst: v.syntax == Typst,
 		source: v.syntax == Source, lexer: v.lexer, line: key.line, gutter: key.gutter}
 	if c.typst && node != nil {
@@ -394,6 +444,13 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 	if key.caretLo < 0 {
 		c.caretLo, c.caretHi = -2, -2
 	}
+	if node != nil && node.Kind == mdsyntax.List && v.syntax == Markdown && len(node.Children) > 32 {
+		if l != nil && l.node == node && l.gap == gap && l.end == end-base && l.reflowList(&c, key) {
+			v.scratch = c.scratch
+			return l
+		}
+		c.paragraphs = make([]listParagraph, 0, len(node.Children))
+	}
 	var rows []row
 	if node == nil {
 		c.gaps(base, len(v.src)+1, nil, &rows)
@@ -402,7 +459,11 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 		c.block(node, nil, nil, style{fg: pal.fg}, &rows)
 	}
 	v.scratch = c.scratch
-	l := &blockLayout{node: node, gap: gap, end: end - base, key: key, rows: rows, pending: c.pending, picVersion: v.pics.version}
+	l = &blockLayout{node: node, gap: gap, end: end - base, key: key, caretDependent: c.caretDependent, exactCaret: c.exactCaret, rows: rows, pending: c.pending, picVersion: v.pics.version}
+	l.ordered = len(rows) > 32 && orderedStops(rows)
+	if l.ordered && !l.exactCaret && l.caretDependent && !l.pending {
+		l.paragraphs = c.paragraphs
+	}
 	lo0, hi0, _ := v.selection()
 	if lo == lo0 && hi == hi0 {
 		if v.layouts[i] == nil {
@@ -538,9 +599,47 @@ func (v *View) distance(p, q viewPos) int {
 // caretPos finds the row and column of offset.
 func (v *View) caretPos(offset int) (viewPos, int) {
 	i := v.blockOf(offset)
-	rows := v.rows(i)
-	ri, col := caretIn(rows, int32(offset-v.base(i)))
-	return viewPos{block: i, row: ri}, col
+	rel := int32(offset - v.base(i))
+	rows, first := v.layout(i).near(rel)
+	ri, col := caretIn(rows, rel)
+	return viewPos{block: i, row: first + ri}, col
+}
+
+// EndEdit returns to the rendered reading view. It never undoes or saves
+// the shared editor's changes. A second Escape can follow the usual Back path.
+func (v *View) EndEdit() bool {
+	if v.syntax != Markdown || !v.ready() || !v.editing || v.following {
+		return false
+	}
+	v.editing = false
+	v.goal = -1
+	v.pointer = pointerState{}
+	v.top = v.normalize(v.top)
+	v.reveal()
+	return true
+}
+
+// anchorCaret holds the hit glyph on its original screen row when a block
+// opens or closes above it. Walk at most one viewport, never the document.
+func (v *View) anchorCaret(y int) {
+	_, _, at := v.selection()
+	p, _ := v.caretPos(at)
+	if rows := v.rows(p.block); p.row >= len(rows) {
+		return
+	} else if rows[p.row].heading != nil {
+		y = min(y, v.height-2)
+	}
+	for range y {
+		prev, ok := v.prev(p)
+		if !ok {
+			break
+		}
+		p = prev
+	}
+	v.top = p
+	// Do not introduce a scroll offset when the whole document fits.
+	v.clampBottom()
+	v.keepWindow()
 }
 
 // reveal scrolls so the caret is in view.
@@ -551,11 +650,15 @@ func (v *View) reveal() {
 		v.top = p
 		return
 	}
-	if v.distance(v.top, p) < v.height {
+	available := v.height
+	if rows := v.rows(p.block); p.row < len(rows) && rows[p.row].heading != nil {
+		available-- // keep both halves of a scaled glyph on screen
+	}
+	if v.distance(v.top, p) < available {
 		return
 	}
 	top := p
-	for range v.height - 1 {
+	for range available - 1 {
 		q, ok := v.prev(top)
 		if !ok {
 			break
@@ -571,10 +674,15 @@ func (v *View) prepare() {
 		return
 	}
 	v.palette()
+	_, _, caret := v.selection()
+	if !v.following && v.tree != nil && (v.rev != v.ed.Revision() || v.caret >= 0 && int(v.winStart)+caret != v.caret) {
+		v.editing = true
+	}
 	v.sync()
 	v.top = v.normalize(v.top)
-	_, _, caret := v.selection()
-	if abs := int(v.winStart) + caret; abs != v.caret {
+	if abs := int(v.winStart) + caret; abs != v.caret || v.forceReveal {
+		v.forceReveal = false
+		v.blink.MarkActivity()
 		v.caret = abs
 		v.reveal()
 	}
@@ -600,6 +708,7 @@ func (v *View) Layout(_ ui.LayoutContext, r ui.Rect) {
 	if w != v.width || r.H != v.height {
 		v.width, v.height = w, max(1, r.H)
 		v.dropLayouts()
+		v.RevealCaret()
 	}
 	v.pad = pad
 	v.prepare()
@@ -636,6 +745,8 @@ func (v *View) Semantics() ui.Semantics {
 // Paint draws the visible rows, the selection, the caret and the
 // scrollbar.
 func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	v.loading, v.caretVisible, v.frame = false, false, ctx.Frame
+	v.placed = v.placed[:0]
 	b := v.Bounds()
 	if b.Empty() || buf == nil {
 		return
@@ -647,11 +758,11 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	}
 	v.prepare()
 	v.graphics = ctx.Images
-	v.placed = v.placed[:0]
 	lo, hi, caret := v.selection()
 	x0, y0 := ox+b.X+v.pad, oy+b.Y
 	p := v.top
 	caretX, caretY := -1, -1
+	var caretRow *row
 	cp, ccol := v.caretPos(caret)
 	for y := 0; y < v.height; y++ {
 		rows := v.rows(p.block)
@@ -662,7 +773,14 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		base := int32(v.base(p.block))
 		v.paintRow(buf, x0, y0+y, r, base, int32(lo), int32(hi))
 		if p == cp {
-			caretX, caretY = x0+r.visualCol(ccol), y0+y
+			v.caretVisible = !v.following && (v.syntax != Markdown || v.editing)
+			v.paintedTop, v.paintedCaret, v.paintedY = v.top, caret, y
+			column := r.visualCol(ccol)
+			caretRow = r
+			if r.rtl && ccol == v.width && r.lineEnd {
+				column = -1
+			}
+			caretX, caretY = x0+max(-v.pad, min(column, v.width+v.pad-1)), y0+y
 		}
 		q, ok := v.next(p)
 		if !ok {
@@ -670,8 +788,10 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		}
 		p = q
 	}
-	if ctx.Focused && lo == hi && caretY >= 0 && caretX < x0+v.width && v.blink.Visible(ctx.Frame) {
-		ui.PaintBlockCursor(buf, caretX, caretY, pal.cursor, pal.bg)
+	if ctx.Focused && v.caretVisible && lo == hi && caretY >= 0 && caretX >= ox+b.X && caretX < x0+v.width+v.pad && v.blink.Visible(ctx.Frame) {
+		if caretY+1 >= y0+v.height || !v.paintRasterCursor(buf, caretX, caretY, caretRow, ccol) {
+			ui.PaintBlockCursor(buf, caretX, caretY, pal.cursor, pal.bg)
+		}
 	}
 	v.paintScrollbar(buf, ox+b.X+b.W-1, y0)
 }
@@ -679,6 +799,19 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 // paintRow paints one row at x, y.
 func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi int32) {
 	pal := v.pal
+	if h := r.heading; h != nil {
+		if h.size != 0 {
+			v.paintSizedText(buf, x, y, r, base, lo, hi)
+			return
+		}
+		if v.graphics.Native(h.pic) {
+			v.paintHeading(buf, x, y, r, base, lo, hi)
+			return
+		}
+		if h.lower {
+			return
+		}
+	}
 	if r.filled {
 		ui.FillRect(buf, 0, 0, ui.Rect{X: x + r.leading(), Y: y, W: v.width - r.leading(), H: 1}, cell.BlankCell(r.fill))
 	}
@@ -686,6 +819,9 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 	for i := range r.cells {
 		c := &r.cells[i]
 		w := int(c.width)
+		if w == 0 {
+			continue
+		}
 		if col+w > v.width {
 			break
 		}
@@ -696,10 +832,15 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 		if bg.IsDefault() {
 			bg = pal.bg
 		}
+		if c.loading {
+			v.paintTide(buf, x+col, y, w, bg)
+			col += w
+			continue
+		}
 		if c.pic != nil {
 			native := v.graphics.Native(c.pic)
 			c.pic.PaintRow(buf, x+col, y, int(c.picRow), w, native, bg)
-			if native && c.picRow == 0 {
+			if native && (len(v.placed) == 0 || v.placed[len(v.placed)-1] != c.pic) {
 				v.placed = append(v.placed, c.pic)
 			}
 			col += w
@@ -801,6 +942,10 @@ func (v *View) TopOffset() int {
 	}
 	p := v.normalize(v.top)
 	base := v.base(p.block)
+	if p.row == 0 {
+		// The first row owns the hidden prefix as well as the first glyph.
+		return base
+	}
 	if rows := v.rows(p.block); p.row < len(rows) && rows[p.row].stops {
 		return base + int(rows[p.row].start)
 	}

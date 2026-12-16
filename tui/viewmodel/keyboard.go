@@ -592,6 +592,10 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.EditorState.Editor.ClearSelection()
 			return m, nil
 		}
+		if live := m.activeLive(); live != nil && live.EndEdit() {
+			m.mainHost().MarkComponentPaint(live.ID())
+			return m, nil
+		}
 		// Esc is contextual "back" in the editor and closes the active tab
 		// after transient editor UI has been dismissed. Ctrl+W reaches this
 		// same dirty-safe close path through the global action registry.

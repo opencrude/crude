@@ -325,7 +325,7 @@ select source detection; project/file choices still take priority.
 
 A Markdown file (marked `"preview": "markdown"` in the language catalog, such
 as `.md` or `.markdown`), a Typst file (`"preview": "typst"`: `.typ`) or an
-`.svg` file opens in an ordinary editor tab with the same compact icon toolbar as image files: **Preview**,
+`.svg` file opens in an ordinary editor tab with the same left tool strip as image files: **Preview**,
 **Side by side** and **Source**. The active mode stays highlighted when the pointer
 leaves. Hover over an icon for its name. The
 **Markdown, Typst and SVG files** setting (`editor.markdown_view`) chooses how a tab opens;
@@ -344,19 +344,40 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   (`tui/screens/markdownlive`): the rendered document that you edit in place.
   It shares the caret, the selection and the undo history with the source
   editor, so a switch to Source or Side by side keeps the caret where it was.
-- The live view shows headings, lists, task lists, quotes, GitHub alerts,
-  tables, code, rules, links, images, math and Mermaid diagrams as they will
-  look. The line under the caret shows its markup as written, so you can reach
-  and change every character. In a table, only the cell under the caret shows
-  its markup, and the table keeps its column widths while you type. A code
-  block keeps its height when the caret enters it.
+- Click or move the caret to edit. The active line shows its heading,
+  emphasis, link and inline-code delimiters without losing their styling.
+  Lists keep their markers and tasks keep their checkboxes. Tables stay
+  grids so a cell cannot move the columns when it gains focus. Use Source
+  to edit the literal table syntax. A fenced block shows the language on
+  its opening rule, with the file-type icon when enabled and space permits.
+  Edit the opening fence to change the language. Copying code excludes the label.
+- Esc clears a selection first, then leaves live editing without closing
+  the tab or throwing away edits. Ctrl+Z undoes an edit. Ctrl+W closes the
+  tab. A text click anchors the hit grapheme's row across layout changes.
+- **Settings → Editor → Markdown headings** chooses how to size the six
+  levels. Automatic tries sized text (OSC 66), then Kitty or Sixel graphics,
+  then standard text. Both halves of a scaled line map to the same graphemes.
+  The caret, selection and links use those positions, not image pixels.
+  Graphics use bundled fonts. A character they lack is left to the terminal.
+- The left strip starts below the tab. Click its triangle to hide or show
+  the tools. **More tools** cycles through pages in short panes. Use a tool on a selection or
+  at the caret. Each command edits the document in one undo step. The same
+  commands work in large Markdown files within the loaded part. Hold
+  **Alt+Shift** and press **H** to cycle heading levels, **B** for bold,
+  **E** for italic, **S** for strikethrough, **C** for inline code, **K** for
+  a link, **Q** for a quote, **L** for bullets, **N** for numbers, **T** for
+  tasks, **D** for a code block or **A** to insert a table.
+  In a table the strip offers **Insert row below** (Alt+Shift+R) and
+  **Insert column after this cell** (Alt+Shift+J). Both place the caret in
+  the new cell and preserve container prefixes and column alignment.
 - Typing and the editing keys work as in the editor: arrows, Home, End,
   Ctrl+Home, Ctrl+End, Page Up, Page Down, Shift to select, Ctrl+A, Ctrl+C,
   Ctrl+X, Ctrl+V, Ctrl+Z and Ctrl+Y. The caret moves by graphemes and by the
   rows on the screen, also through wrapped lines and table cells. Structural
   keys:
   - **Enter** continues a list, a task list or a quote. On an empty item it
-    ends the list.
+    leaves one level. The new caret appears after the marker, before typing.
+    Deep containers shorten their outer gutters, not their source indentation.
   - **Backspace** at the start of an item removes its marker first.
   - **Tab** and **Shift+Tab** indent and outdent a list item. In a table they
     go to the next and previous cell, and Tab in the last cell adds a row.
@@ -367,28 +388,31 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   line; a drag across table cells selects whole cells. Ctrl+click opens a link.
 - Pictures draw through Kitty or Sixel when the terminal shows them, and as
   half-block cells otherwise. Images come from the shared
-  [picture pipeline](./rich-content.md#pictures). TeX math (`$x$` inline,
-  `$$` blocks and `math` code blocks) draws with KaTeX, aligned on the text
-  baseline. Without native pictures, math shows as Unicode text. Mermaid code
-  blocks draw with the Mermaid engine in all diagram types. The diagram takes
-  the theme's colors unless it picks its own theme. A diagram or formula that
-  fails to draw shows its source and the error.
-- With **Nerd Font icons** on, task boxes, alerts, code blocks, images and
-  diagrams use Nerd Font icons. Without them, the view uses plain characters
+  [picture pipeline](./rich-content.md#pictures). TeX math (`$x$`, `$$…$$`,
+  `\(…\)`, `\[…\]` and math fences) draws with KaTeX, aligned on the text
+  baseline. Without native pictures, TeX uses Unicode text. A pending
+  diagram shows a block of animated shading until its image is ready. Click **Edit
+  source** or anywhere on a Mermaid diagram to edit the first line of its
+  body. The drawing stays below the source. Move out to collapse the source.
+  A diagram or formula that fails to draw shows its source and the error.
+- With **Nerd Font icons** on, task boxes, alerts and images use Nerd Font
+  icons. Without them, the view uses plain characters
   that every font has.
 - Right-to-left text uses the shared [bidi](./bidi.md) layout. Each paragraph,
   list item and table cell takes its own direction, and right-to-left text
   aligns right. A table whose first directional header cell is right-to-left
   puts its first column on the right. With **Arrow keys: Move on screen** (the
   default), Left and Right move to the cell on that side, also across the
-  columns of a right-to-left table, and at the edge of a row the caret goes on
-  in the row's reading direction. With **Follow text order**, Left is always
+  columns of a right-to-left table. Right crosses to the left edge of the
+  next display row. Left crosses to the right edge of the previous row. With **Follow text order**, Left is always
   backward. Tab still goes to the next cell in reading order.
-- The view parses again only the blocks that an edit touched
-  (`mdsyntax.Tree`) and paints only the rows on the screen. A table or a long
-  document stays fast to edit on a phone-sized pane.
+- The view reparses changed blocks (`mdsyntax.Tree`) and paints only visible
+  rows. Long blocks with disjoint, ordered stops use a binary search for
+  caret movement. Overlapping rows, such as wrapped table cells, retain the
+  nearest-stop search.
 - Side by side shows the source editor and the live view, scrolled together.
-  The editor takes the keys until you click the live view. In Preview, Ctrl+F
+  The editor takes the keys until you click the live view. Moving the source
+  caret does not expose markup in the other pane. In Preview, Ctrl+F
   finds in the document and Ctrl+S saves. Go to Line and a heading link move
   the caret and reveal its line. A switch to Source opens the editor at the
   caret.

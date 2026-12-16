@@ -58,3 +58,15 @@ func BenchmarkMixedMarkdownStreamingBlink(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkReplyDocumentLayout(b *testing.B) {
+	th := theme.DefaultDark()
+	ctx := renderContext{th: th, tokens: ui.NewTokenSet(th), contentWidth: 80}
+	source := strings.Repeat(mixedBenchmarkBody, 4)
+	for b.Loop() {
+		rows, _ := ctx.replyRows(source, "reply")
+		for _, row := range rows {
+			ArrangedLine(row, 80)
+		}
+	}
+}

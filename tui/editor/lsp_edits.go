@@ -307,6 +307,12 @@ func lspEditOffset(text string, line, col int) (int, error) {
 // ApplySourceEdits applies a checked plan through the native simultaneous writer
 // and author history. It preserves every private selection without saving files.
 func (e *Editor) ApplySourceEdits(revision uint64, edits []document.Edit) error {
+	return e.applySourceEdits(revision, edits, -1)
+}
+
+// A live edit can choose its insertion point. Set it before the native
+// transaction records its final view, so Redo restores the same caret.
+func (e *Editor) applySourceEdits(revision uint64, edits []document.Edit, caret int) error {
 	if !e.IsOpen() || e.ReadOnly() || e.Revision() != revision {
 		return document.ErrRevision
 	}
@@ -325,6 +331,12 @@ func (e *Editor) ApplySourceEdits(revision uint64, edits []document.Edit) error 
 	e.CancelSnippet()
 	e.DismissGhostText()
 	e.BreakUndoGroup()
+	if caret >= 0 {
+		return e.applyMappedCaretEdits(edits, []selectionSpan{{primary: true}}, func(selectionSpan) SourceSelection {
+			off := e.buf.positionToOffset(e.buf.positionAtOffset(caret))
+			return SourceSelection{Anchor: off, Cursor: off}
+		})
+	}
 	spans := e.selectionSpans()
 	return e.applyMappedCaretEdits(edits, spans, func(s selectionSpan) SourceSelection {
 		mapped := remapSourceSelection(s.SourceSelection, edits)

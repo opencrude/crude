@@ -4,6 +4,20 @@ import (
 	"testing"
 )
 
+func TestDocumentLinkResolvesCoordinatesBesideDocument(t *testing.T) {
+	links := MarkdownLinks{Base: "/workspace/notes"}
+	for target, want := range map[string]string{
+		"main.go:12:3":             "/workspace/notes/main.go:12:3",
+		"../a.go#L8":               "/workspace/a.go#L8",
+		"javascript:alert(1)":      "javascript:alert(1)",
+		"https://example.org/a.go": "https://example.org/a.go",
+	} {
+		if got := ResolveMarkdownLink(target, links); got != want {
+			t.Errorf("%s resolved to %q, want %q", target, got, want)
+		}
+	}
+}
+
 // Plain text links its web addresses and file references, in order, the way
 // every text surface shows them.
 func TestTextLinksFindAddressesAndFileReferencesInOrder(t *testing.T) {

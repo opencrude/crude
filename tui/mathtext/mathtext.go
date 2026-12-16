@@ -1195,7 +1195,12 @@ func layoutFrac(n *texNode, ctx layoutCtx) (mathBox, error) {
 	if v, ok := vulgarFractions[nt+"/"+dt]; ok {
 		return textBox(v), nil
 	}
-	return textBox(paren(nt) + "/" + paren(dt)), nil
+	// A product in the denominator must stay grouped when a stacked
+	// fraction becomes a slash. A multi-digit number is still one operand.
+	if !isSimple(dt) || n.b.kind == texGroup && len(n.b.kids) > 1 && strings.Trim(dt, "0123456789.") != "" {
+		dt = "(" + dt + ")"
+	}
+	return textBox(paren(nt) + "/" + dt), nil
 }
 
 func layoutSqrt(n *texNode, ctx layoutCtx) (mathBox, error) {

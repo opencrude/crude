@@ -39,6 +39,7 @@ type proseEdge struct {
 }
 
 type proseLine struct {
+	native            *bidi.Line // already arranged by the shared document layout
 	pieces            []prosePiece
 	boxStart          int         // logical columns taken by ancestor indents and markers
 	boxLeft, boxRight []proseEdge // outermost first, independently on each side
@@ -56,6 +57,7 @@ type proseLine struct {
 	layout     *bidi.Line
 }
 type proseBuilder struct {
+	independent bool // a list item may read opposite its fixed gutter
 	// The pending stream tail has no parsed node yet. It may be source code.
 	literal bool
 	source  *rendering.CopyText
@@ -70,6 +72,11 @@ func (b *proseBuilder) paragraph(t *rendering.CopyText, enclosing bidi.Direction
 			dir := bidi.Auto
 			if !b.literal {
 				dir = t.ProseDirection(enclosing)
+				if b.independent && enclosing != bidi.Auto {
+					if _, words := bidi.ProseDirection(t.Value, bidi.Auto); words > 1 {
+						dir = t.ProseDirection(bidi.Auto)
+					}
+				}
 			}
 			b.active = &proseParagraph{source: t, code: -1, direction: dir}
 		}
@@ -300,12 +307,18 @@ func (p *proseLine) shifted(cols int) *proseLine {
 	if p == nil {
 		return nil
 	}
-	return &proseLine{pieces: p.pieces, boxStart: p.boxStart, boxLeft: p.boxLeft, boxRight: p.boxRight,
+	return &proseLine{native: p.native, pieces: p.pieces, boxStart: p.boxStart, boxLeft: p.boxLeft, boxRight: p.boxRight,
 		align: p.align, headingPrefix: p.headingPrefix, suffix: p.suffix, codeText: p.codeText, boxes: p.boxes, blockWidth: p.blockWidth,
 		shift: p.shift + cols}
 }
 
 func (p *proseLine) arrange(width int) *bidi.Line {
+	if p.native != nil {
+		if p.shift == 0 && p.native.Span() <= width {
+			return p.native
+		}
+		return bidi.JoinLines(width, []bidi.PlacedLine{{Column: p.shift, Line: p.native}})
+	}
 	generation := bidi.Generation()
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -44,6 +44,12 @@ func (s *Screen) Apply(msg tea.Msg) bool {
 	case flushMsg:
 		s.applyFlush(m)
 		return true
+	case markdownReadyMsg:
+		if m.gen == s.markdownGen {
+			s.mediaGen++
+			s.dirty = true
+		}
+		return true
 	case pictureMsg:
 		s.applyPicture(m)
 		return true
@@ -105,6 +111,8 @@ func messageOwner(msg tea.Msg) (ui.ComponentID, uint64, bool) {
 		return m.id, m.epoch, true
 	case flushMsg:
 		return m.id, 0, true
+	case markdownReadyMsg:
+		return m.id, 0, true
 	case pictureMsg:
 		return m.id, 0, true
 	case plotlyMsg:
@@ -115,8 +123,11 @@ func messageOwner(msg tea.Msg) (ui.ComponentID, uint64, bool) {
 	return "", 0, false
 }
 
-// NeedsFrame reports that a running cell shows its activity mark.
+// NeedsFrame reports a running cell or a visible drawing in progress.
 func (s *Screen) NeedsFrame() bool {
+	if s.loading {
+		return true
+	}
 	for _, run := range s.runs {
 		if run.state == kernelruntime.RunRunning {
 			return true

@@ -229,11 +229,24 @@ func TestMarkdownPreviewShowsImagesBesideTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	md, sink := openMarkdownFile(t, app, ws.RootPath, "guide.md", "# Guide\n\n![The diagram](img/diagram.png)\n\nThe text after it.")
+	if !app.liveMotion(false) || !strings.Contains(liveText(app, md), "▒") {
+		t.Fatal("the pending image has no visible loading animation")
+	}
+	app.setMarkdownMode(markdownview.Source)
+	_ = app.View()
+	if app.liveMotion(false) {
+		t.Fatal("a hidden preview requested fast frames")
+	}
+	app.setMarkdownMode(markdownview.Preview)
+	_ = app.View()
+	if !app.liveMotion(true) {
+		t.Fatal("returning to the pending image did not resume animation")
+	}
 	// The caret starts on the heading, so the image line shows its picture.
 	// Without terminal graphics the picture is drawn with half blocks.
 	pumpMarkdown(t, app, sink, func() bool { return strings.ContainsAny(liveText(app, md), "▀▄") })
 	text := liveText(app, md)
-	if strings.Contains(text, "![") || strings.Contains(text, "img/diagram.png") || !strings.Contains(text, "The text after it.") {
+	if app.liveMotion(false) || strings.Contains(text, "![") || strings.Contains(text, "img/diagram.png") || !strings.Contains(text, "The text after it.") {
 		t.Fatalf("the live view shows the image's Markdown or lost its text:\n%s", text)
 	}
 }
@@ -301,7 +314,7 @@ func TestSVGFileOpensWithItsDrawing(t *testing.T) {
 	pumpMarkdown(t, app, sink, func() bool { return !md.Document().Refining && len(app.View().Images) == 1 })
 	mode, ok := app.screenRectOf(ui.NewID(ui.NewID(md.ID(), "toolbar"), string(markdownview.Preview)))
 	zoom, found := app.screenRectOf(ui.NewID(md.Viewer().ID(), "zoom-in"))
-	if !ok || !found || mode.Empty() || zoom.Empty() || mode.Y != zoom.Y || mode.X+mode.W > zoom.X {
+	if !ok || !found || mode.Empty() || zoom.Empty() || mode.X != zoom.X || mode.Y+mode.H > zoom.Y {
 		t.Fatalf("SVG controls are not on one strip: %v, %v", mode, zoom)
 	}
 	if _, width := ui.ContentInset(md.PreviewRect().W, app.Theme.Spacing.PadLR); md.Document().Width != width {
@@ -349,5 +362,40 @@ func TestSVGFileOpensWithItsDrawing(t *testing.T) {
 	}
 	if text := screenText(app, ui.Rect{W: app.width, H: app.height}); !strings.Contains(text, "<rect") {
 		t.Fatalf("Source does not show the SVG text:\n%s", text)
+	}
+}
+
+func TestChatReplyUsesDocumentHeadings(t *testing.T) {
+	app := newTranscriptAttachmentApp(t)
+	sink := make(markdownSink, 64)
+	app.eventBus = eventbus.New()
+	app.eventBus.SetSink(sink)
+	app.terminals.textSizing = true
+	app.resetPictures()
+	app.appendActiveMessage(conversation.ChatMessage{InternalID: "scaled", Role: conversation.RoleAssistant, Content: "### Heading rendering\n\n| Choice | Use |\n|---|---|\n| Standard | Text |\n\n```go\nfunc main() {}\n```"})
+	app.paintShellFrame()
+	buf := app.mainSurf.Buffer()
+	text := bufferPlain(buf)
+	if strings.Contains(text, "###") || !strings.Contains(text, "┌") || !strings.Contains(text, "func main()") {
+		t.Fatalf("not shared document layout: %s", text)
+	}
+	found := false
+	for y := range buf.Height() - 1 {
+		for x := range buf.Width() - 1 {
+			g := buf.Get(x, y)
+			if g.Char == 'H' && g.TextSize == 13 && buf.Get(x+1, y+1).TextSize == 255 {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing sized H3: %q", text)
+	}
+	settings := app.editor.settings
+	settings.MarkdownHeadings = "text"
+	app.applyEditorSettings(settings)
+	app.paintShellFrame()
+	if got := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(got, "Heading rendering") || strings.Contains(got, "###") {
+		t.Fatalf("retained stale heading %q", got)
 	}
 }

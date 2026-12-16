@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 
+	"golang.org/x/net/publicsuffix"
+
 	"crude/insight/catalog"
 )
 
@@ -60,24 +62,32 @@ func Parse(target string) (Reference, bool) {
 }
 
 // Candidate is deliberately stricter than an authored Markdown destination.
-// Slash paths and dotted filenames qualify; words, versions and globs do not.
+// A slash or capital letter alone is not evidence of a file in prose.
 func Candidate(value string) bool {
 	if !strings.ContainsAny(value, `/\.`) {
 		return false
 	}
 	ref, ok := Parse(value)
-	if !ok {
+	if !ok || strings.ContainsAny(ref.Path, "=;`") || strings.HasPrefix(ref.Path, "--") {
 		return false
 	}
 	base := ref.Path
 	slash := strings.LastIndexAny(base, `/\`)
 	if slash >= 0 {
 		first := strings.IndexAny(base, `/\`)
-		if strings.ContainsAny(base[:first], " \t=") {
+		head := base[:first]
+		if strings.ContainsAny(head, " \t") {
 			return false // a command such as "go test ./src/main.go"
 		}
+		// A bare domain followed by a URL path is not a local file.
+		// Hidden folders and explicitly relative paths remain unambiguous.
+		if first > 0 && head[0] != '.' && strings.Contains(head, ".") && base[first] == '/' {
+			if _, icann := publicsuffix.PublicSuffix(strings.ToLower(head)); icann {
+				return false
+			}
+		}
 		base = base[slash+1:]
-	} else if strings.ContainsRune(base, '@') {
+	} else if strings.ContainsAny(base, "@ \t") {
 		return false // an email address, not an inferred filename
 	}
 	if base == "" || base == "." || base == ".." {
@@ -108,11 +118,15 @@ func Candidate(value string) bool {
 		_, known := catalog.Current().LanguageForPath(base, nil)
 		return known
 	}
-	// Extensionless explicit paths and conventional capitalized filenames are
-	// useful, but slash-separated prose ("and/or") is not a file reference.
-	return slash >= 0 && !strings.ContainsAny(ref.Path, " \t+") &&
-		(strings.HasPrefix(ref.Path, ".") || strings.HasPrefix(ref.Path, "/") || drivePath(ref.Path) ||
-			base[0] >= 'A' && base[0] <= 'Z')
+	if slash < 0 || strings.ContainsAny(ref.Path, " \t+") {
+		return false
+	}
+	if ref.Line > 0 || strings.HasPrefix(ref.Path, ".") || strings.HasPrefix(ref.Path, "/") || drivePath(ref.Path) {
+		return true
+	}
+	// Match a known basename such as Makefile, not arbitrary title case.
+	_, known := catalog.Current().LanguageForPath(base, nil)
+	return known
 }
 
 func drivePath(value string) bool {

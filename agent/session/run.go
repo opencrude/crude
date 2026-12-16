@@ -926,11 +926,12 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		return
 	}
 	turnIdentity := conversation.TurnIdentity{
-		ExecutionID: sourceExecutionID,
-		Generation:  turnGeneration,
-		ProviderID:  turnProvider.ID,
-		AccountID:   turnProvider.AccountID,
-		ModelID:     turnProvider.Model,
+		ExecutionID:    sourceExecutionID,
+		Generation:     turnGeneration,
+		ProviderID:     turnProvider.ID,
+		AccountID:      turnProvider.AccountID,
+		ModelID:        turnProvider.Model,
+		ThinkingEffort: turnProvider.ThinkingEffort(),
 	}
 	eventSource := &runtimeEventSource{ownerID: s.sessionID, agentID: o.ID, runID: collaborationRun.ID, runtimeEpoch: o.RuntimeEpoch, generation: turnGeneration}
 	// Plan mode is fixed for the whole turn; a toggle applies from the next one.
@@ -1112,6 +1113,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		baseTools.Store(&routeTools)
 		identity := turnIdentity
 		identity.ProviderID, identity.AccountID, identity.ModelID = p.ID, p.AccountID, p.Model
+		identity.ThinkingEffort = p.ThinkingEffort()
 		sendRuntimeEvent(sender, eventSource.bind(turnloop.AgentEvent{Type: "connection_changed", Data: identity}))
 		l.Info("CONFIG", "connection_changed", "agent_id", o.ID, "account", p.AccountID, "model", p.Model, "effort", next.ThinkingEffort)
 		return true
@@ -1319,6 +1321,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			ExecutionID: sourceExecutionID,
 			Generation:  turnGeneration, ProviderID: currentProvider.ID,
 			AccountID: currentProvider.AccountID, ModelID: currentProvider.Model,
+			ThinkingEffort: currentProvider.ThinkingEffort(),
 		}
 		return s.rootBase(rootOptions(current)), nil
 	}

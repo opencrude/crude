@@ -17,7 +17,7 @@ It holds only cross-cutting rules and a topic map; detailed contracts live here.
 | `reference/` | Durable facts and contracts: catalogs, matrices, baselines, settings model, width rules. |
 | `guides/` | How to do things: authoring components, running the design audit. |
 | `plans/` | Active execution plans, handoffs, and checklists. Remove completed or superseded plans once current architecture/reference documents cover the result. |
-| `issues/` | Open user-reported defects: what was reported, what is wrong and the acceptance tests. Remove a record when its fix lands; Git keeps the history. |
+| `issues/` | Open user reports and requested work: the problem, required outcome and acceptance tests. Remove a record when the change lands; Git keeps the history. |
 
 ## Index
 
@@ -232,7 +232,8 @@ documents to read before changing each area.
 
 ### Issues (open user reports and requested work)
 
-No open issues.
+- [Collapse and reopen panes from their dividers](issues/2026-12-16-pane-disclosure-triangles.md)
+  requests the viewer and Git triangle controls on every pane boundary.
 
 ## Documentation rules
 

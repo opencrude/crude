@@ -70,12 +70,6 @@ func (s *Screen) paintToolbar(buf *surface.CellBuffer, ox, oy int, bg cell.Color
 		return
 	}
 	room := t.W
-	for _, b := range s.buttons {
-		if bb := b.Bounds(); !bb.Empty() {
-			room = min(room, bb.X-t.X-1)
-			break
-		}
-	}
 	if room <= 0 {
 		return
 	}
@@ -126,7 +120,7 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, ox, oy int, vc visibleCell, 
 	key := c.Key()
 	bodyTop, bodyBottom := s.body.Y, s.body.Y+s.body.H
 	bg := s.tokens.Color(ui.ColorBg)
-	pad, _ := ui.ContentInset(s.Bounds().W, s.tokens.PadLR())
+	pad := s.contentX - s.gutter
 	selected := key == s.selected
 	// Selection bar.
 	if selected {
@@ -217,7 +211,10 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, ox, oy int, vc visibleCell, 
 		x := s.contentX + pr.x
 		w := s.contentW - pr.x
 		chatprojection.PaintLineAtBackground(buf, ox+x, oy+y, w, pr.line, s.tokens, 0, 0, rowBg)
-		if p, prow, px := pr.line.Picture(); p != nil {
+		if media := pr.line.Media(); media != nil {
+			ctx.Images = s.graphics
+			media.Paint(buf, ox+x, oy+y, w, ctx, s.tokens, rowBg)
+		} else if p, prow, px := pr.line.Picture(); p != nil {
 			p.PaintRow(buf, ox+x+px, oy+y, prow, max(0, w-px), s.native[p], rowBg)
 		}
 	}

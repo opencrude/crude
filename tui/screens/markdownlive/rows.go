@@ -24,10 +24,13 @@ type vcell struct {
 	link string
 	// pic is a picture that this cell starts; the cell covers width columns
 	// of its row picRow.
-	pic    *ui.Picture
-	picRow int16
+	pic     *ui.Picture
+	picRow  int16
+	loading bool
 	// task marks the box of a task list item; a click toggles it.
-	task bool
+	task       bool
+	inlineCode bool
+	prefix     int8 // width of a reader gutter, negative at the right edge
 }
 
 func (c *vcell) stop() bool { return c.src >= 0 }
@@ -41,6 +44,9 @@ type row struct {
 	start, end int32
 	lineEnd    bool
 	stops      bool // the row has caret stops
+	// hit is the one-based source target for non-text rows. A diagram
+	// occupies many pointer rows, but must be a single keyboard stop.
+	hit int32
 	// fill paints the rest of the row, as behind a code block.
 	fill   cell.Color
 	filled bool
@@ -50,7 +56,8 @@ type row struct {
 	// text; a row without them is painted as written.
 	segs []bidiSeg
 	// rtl right-aligns an empty row of a right-to-left paragraph.
-	rtl bool
+	rtl     bool
+	heading *headingLine
 }
 
 // bidiSeg is the visual order of the columns of a row from col on.
@@ -61,6 +68,14 @@ type bidiSeg struct {
 
 // visualCol returns the screen column of a logical column of the row.
 func (r *row) visualCol(col int) int {
+	col = r.unscaledCol(col)
+	if h := r.heading; h != nil && (h.pic != nil || h.size != 0) {
+		return col * h.scale / 100
+	}
+	return col
+}
+
+func (r *row) unscaledCol(col int) int {
 	for _, s := range slices.Backward(r.segs) {
 		if col >= s.col && col < s.col+s.line.Span() {
 			return s.col + s.line.Visual(col-s.col)
@@ -71,6 +86,9 @@ func (r *row) visualCol(col int) int {
 
 // logicalCol returns the logical column shown at a screen column.
 func (r *row) logicalCol(col int) int {
+	if h := r.heading; h != nil && (h.pic != nil || h.size != 0) && col >= 0 {
+		col = ((col+1)*100 - 1) / h.scale
+	}
 	for _, s := range slices.Backward(r.segs) {
 		if col >= s.col && col < s.col+s.line.Span() {
 			return s.col + s.line.Logical(col-s.col)
@@ -109,6 +127,8 @@ func emitText(text string, base int, st style, col int, emit func(vcell)) {
 				emit(c)
 			}
 			col += n
+		case w <= 0 && base >= 0:
+			emit(vcell{text: cluster, src: src, end: end})
 		case w <= 0 || cluster[0] < 0x20 || cluster == "\x7f":
 			// A control character shows as a visible mark.
 			emit(vcell{text: "·", width: 1, fg: st.fg, bg: st.bg, attr: st.attr | cell.AttrDim, src: src, end: end, link: st.link})
@@ -169,7 +189,7 @@ func finishRow(r *row) {
 			prefix = col
 		}
 		col += int(c.width)
-		if c.stop() && c.end > c.src {
+		if c.stop() && c.end > c.src || endCol >= 0 && c.text == " " && !c.stop() {
 			endCol = col
 		}
 	}

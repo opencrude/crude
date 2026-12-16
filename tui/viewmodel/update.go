@@ -1046,6 +1046,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 		m.tree.gitRefreshAt = now
 	}
 	m.repaintAnimatingTabs()
+	m.liveMotion(true)
 	// Advance popup reveal animations (slide-in on open). Returns true while
 	// any reveal is mid-flight so the frame keeps repainting until done.
 	if m.advanceReveals(time.Now()) {
@@ -1126,7 +1127,7 @@ func (m *App) wantsFastTick() bool {
 		return true
 	}
 	// Dragged and settling tabs move, and status glyphs pulse, at frame rate.
-	if m.panes.layout.tabsAnimating() || m.panes.layout.tabsPulsing() {
+	if m.panes.layout.tabsAnimating() || m.panes.layout.tabsPulsing() || m.liveMotion(false) {
 		return true
 	}
 	// Long transcripts settle offscreen history a few milliseconds per frame.

@@ -243,9 +243,9 @@ func TestPlotlyPartialScrollKeepsFrameAndCamera(t *testing.T) {
 	}}))
 	hs.pump(func() bool { return len(hs.host.AppendImagePlacements(nil)) == 1 })
 	before := hs.host.AppendImagePlacements(nil)[0]
-	hs.host.Handle(tea.MouseWheelMsg{X: 2, Y: 5, Button: tea.MouseWheelDown})
+	hs.host.Handle(tea.MouseWheelMsg{X: 7, Y: 5, Button: tea.MouseWheelDown})
 	hs.layout()
-	hs.host.Handle(tea.MouseWheelMsg{X: 2, Y: 5, Button: tea.MouseWheelDown})
+	hs.host.Handle(tea.MouseWheelMsg{X: 7, Y: 5, Button: tea.MouseWheelDown})
 	hs.layout()
 	if got := hs.host.AppendImagePlacements(nil); len(got) != 1 || got[0] != before {
 		t.Fatal("scrolling through the figure lost or resized its frame")

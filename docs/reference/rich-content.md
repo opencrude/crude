@@ -50,7 +50,11 @@ budget, and it shows a trace, not a document.
   references as rendered Markdown finds them in prose. A reference may carry
   `:line`, `:line:column`, `#Lline` or `#LlineCcolumn`. Brackets around a
   reference that belong to the prose, as in `(see main.go:12)`, are not part of
-  it; brackets inside a name, as in `app/(auth)/page.tsx`, are. Only HTTP,
+  it; brackets inside a name, as in `app/(auth)/page.tsx`, are. For an
+  extensionless path, require an explicit path prefix, source coordinates
+  or a known basename such as `Makefile`. Capitalization alone is not
+  evidence. Exclude command assignments and domain-prefixed web paths.
+  Explicit Markdown destinations do not need this evidence. Only HTTP,
   HTTPS and mail addresses become web links (`cell.NewLink`).
 - **One look.** A link is `ui.LinkRole` (the theme's second accent),
   underlined (`ui.LinkAttr`). Markdown links take the theme's link inks in
@@ -180,11 +184,15 @@ budget, and it shows a trace, not a document.
   figure that is out of view stops its worker. An `img` with a `data:`
   image in an HTML output, and an attached image of a Markdown cell
   (`attachment:name.png`), go through the same pictures. HTML tables
-  show as aligned text, and LaTeX shows as Unicode text. See
+  show as aligned text. Markdown cells and outputs use the document reader,
+  with image lookup confined to cell attachments and embedded data. Single
+  LaTeX and Typst outputs use the same formula workers. See
   [notebook files](main-view-panes.md#notebook-files).
-- **Math and Mermaid.** The live Markdown view draws TeX math (`$…$`, `$$…$$`
-  and `math` code blocks) with KaTeX and Mermaid code blocks with the Mermaid
-  engine. Both run in process as bundled WebAssembly with embedded fonts. They need no external renderer. The SVG engine’s sandbox allows no
+- **Math and Mermaid.** The document renderer draws TeX (`$…$`, `$$…$$`,
+  `\(…\)`, `\[…\]` and `math`, `tex`, `latex` or `katex` fences) with
+  KaTeX, `typst` fences with Typst and Mermaid blocks with the Mermaid
+  engine. All three run in process as bundled WebAssembly with embedded fonts.
+  They need no external renderer. The SVG engine’s sandbox allows no
   host imports, no network, and compiled code only in the private cache. KaTeX
   lays a formula out with its own fonts and reports the row of its baseline,
   so inline math sits on the text line. The Mermaid engine lays out every
@@ -194,6 +202,18 @@ budget, and it shows a trace, not a document.
   the same cache and draw through Kitty, Sixel or half-block cells. Without
   native pictures, math shows as Unicode text (`tui/mathtext`). A formula or
   diagram that fails to draw shows its source and the error.
+- **Agent replies** use the document layout in read-only mode. Completed
+  stream lines, final replies, restored sessions and notebook Markdown share
+  `markdownlive.Reader.ReadRows` and the same projection to paint rows.
+  The transcript retains source ranges, links, search, selection and scroll.
+  The heading preference and measured terminal capabilities apply in both
+  surfaces. Thinking retains its separate budgeted projection.
+- **First drawing.** Mermaid draws through the bundled engine only. It
+  renders at measured cell resolution, up to 120 × 24 cells on graphics
+  terminals. There is no intermediate character diagram. Pending pictures reserve
+  an estimated block or inline footprint. Only visible placeholders request
+  the shell's tide animation. Animation repaints, not reflows. A completed
+  picture can change the height; a visible caret stays in view.
 - **Typst.** A Typst file's equations and code draw with the Typst compiler
   (`tools/typstcodec`, `tui/imagepreview/typst.go`), a bundled WebAssembly
   module in the same sandbox, with its fonts built in. Each part compiles

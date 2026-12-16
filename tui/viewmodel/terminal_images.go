@@ -17,6 +17,7 @@ type terminalImageState struct {
 	probeID               uint32
 	started               bool
 	supported             bool
+	placeholders          bool
 	sixel                 bool
 	sixelProbeID          uint32
 	profileKnown          bool
@@ -26,9 +27,9 @@ type terminalImageState struct {
 
 type terminalImageProbeTimeoutMsg struct{ id uint32 }
 
-// Probe the actual output terminal, not TERM/TERM_PROGRAM guesses. A virtual
-// one-pixel placement paints nothing without placeholders. All writes still go
-// through Bubble Tea's writer; no extra TTY reader races its input decoder.
+// Probe the actual output terminal, not TERM/TERM_PROGRAM guesses. Some
+// terminals accept a one-pixel upload but ignore U=1 and print our markers.
+// Ask about U explicitly before the placement, with a separate reply ID.
 func (m *App) probeTerminalImages() tea.Cmd {
 	state := &m.terminals.images
 	var cleanup string
@@ -37,16 +38,16 @@ func (m *App) probeTerminalImages() tea.Cmd {
 	}
 	state.started = true
 	state.supported = false
+	state.placeholders = false
 	state.sixel = false
 	m.refreshPaneImageGraphics()
-	state.probeID = rand.Uint32()
-	if state.probeID == 0 {
-		state.probeID = 1
-	}
+	// Some implementations reply with ID zero above signed 32-bit range.
+	state.probeID = uint32(rand.Int32N(1<<31-2)) + 1
 	id := state.probeID
 	state.sixelProbeID = id
-	query := fmt.Sprintf("\x1b_Ga=T,U=1,f=24,s=1,v=1,c=1,r=1,i=%d;AAAA\x1b\\", id)
-	return tea.Batch(tea.Raw(cleanup+terminalImageSequence(query)+ansi.RequestPrimaryDeviceAttributes+terminalImageSizeQuery()), tea.Tick(time.Second, func(time.Time) tea.Msg {
+	features := fmt.Sprintf("\x1b_Ga=q,i=%d,e=T,U=1\x1b\\", id+1)
+	query := fmt.Sprintf("\x1b_Ga=T,U=1,f=32,s=1,v=1,c=1,r=1,i=%d;AAAAAA==\x1b\\", id)
+	return tea.Batch(tea.Raw(cleanup+ansi.RequestPrimaryDeviceAttributes+terminalImageSequence(features)+terminalImageSequence(query)+terminalImageSizeQuery()), tea.Tick(time.Second, func(time.Time) tea.Msg {
 		return terminalImageProbeTimeoutMsg{id: id}
 	}))
 }
@@ -78,6 +79,10 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case uv.KittyGraphicsEvent:
+		if state.probeID != 0 && msg.Options.ID == int(state.probeID+1) {
+			state.placeholders = msg.Options.VirtualPlacement && strings.TrimSpace(string(msg.Payload)) == "OK"
+			return nil, true
+		}
 		if state.probeID == 0 || uint32(msg.Options.ID) != state.probeID {
 			return nil, true // never expose a terminal response as composer input
 		}
@@ -128,7 +133,9 @@ func (s terminalImageState) protocol() tea.ImageProtocol {
 	if s.cellWidth <= 0 || s.cellHeight <= 0 {
 		return tea.ImageNone
 	}
-	if s.supported && (!s.profileKnown || s.trueColor) {
+	// Legacy Kitty implementations predate feature queries. Keep their
+	// placement path when there is no independently advertised alternative.
+	if s.supported && (!s.sixel || s.placeholders) && (!s.profileKnown || s.trueColor) {
 		return tea.ImageKitty
 	}
 	if s.sixel {

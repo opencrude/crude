@@ -1,0 +1,387 @@
+package markdownlive
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"crude/text/mdsyntax"
+	"crude/tui/bidi"
+	"crude/tui/cell"
+	"crude/tui/imagepreview"
+	"crude/tui/rendering"
+	"crude/tui/ui"
+)
+
+// ReadPictures belongs to one shell picture generation. Renderers on the UI
+// and history workers may share it. No mutable editor or per-message worker
+// is needed to show the same blocks in a transcript.
+type ReadPictures struct {
+	source   Pictures
+	headings string
+	cache    *imagepreview.Cache[pictureResult]
+	ready    func()
+}
+
+// NewReadPictures uses the shared bounded image worker and completion path.
+func NewReadPictures(source Pictures, choice string, sized bool, ready func()) *ReadPictures {
+	return &ReadPictures{source: source, headings: headingMode(choice, sized), ready: ready, cache: imagepreview.NewCache(32<<20, func(r pictureResult) int64 {
+		if p := r.picture; p != nil && p.Pixels != nil {
+			b := p.Pixels.Bounds()
+			return int64(b.Dx() * b.Dy() * 8)
+		}
+		return 128
+	})}
+}
+
+// Close cancels outstanding requests for an old shell generation.
+func (p *ReadPictures) Close() {
+	if p != nil {
+		p.cache.Close()
+	}
+}
+
+func (p *ReadPictures) lookup(r pictureRequest) pictureResult {
+	if r.kind == kindMath && (p == nil || !nativeGraphics(p.source)) {
+		return mathAsText(r)
+	}
+	if p == nil || p.source == nil {
+		return pictureResult{}
+	}
+	key := r.key()
+	if got, ok, _ := p.cache.Lookup(key); ok {
+		return got
+	}
+	p.cache.Start(key, func(ctx context.Context) (pictureResult, error) { return draw(ctx, p.source, r), nil }, p.ready)
+	return pictureResult{pending: true}
+}
+
+// ReadRun retains the source of a styled fragment, independent of wrapping.
+type ReadRun struct {
+	code   bool
+	Text   string
+	FG, BG cell.Color
+	Attr   cell.Attrs
+	Link   *cell.Link
+	Copy   rendering.CopyRange
+}
+
+// ReadRow is one immutable display row of a read-only Markdown block.
+type ReadRow struct {
+	Geometry *rendering.MarkdownGeometry
+	Table    bool
+	Runs     []ReadRun
+	Line     *bidi.Line
+	Media    *ReadMedia
+}
+
+// Reader projects a read-only document. Images, when set, owns every
+// image lookup, including misses. A notebook can then allow only embedded
+// data and its own attachments without granting access to chat files.
+type Reader struct {
+	Labels   ui.FileLabels
+	Pictures *ReadPictures
+	Images   func(destination string, cols int) (*ui.Picture, bool)
+}
+
+// ReadRows projects Markdown with the editor's block, inline, table and wrap
+// owners. Used records dependence on the terminal's picture/heading settings.
+func (reader Reader) ReadRows(src string, width int) (out []ReadRow, used, pending bool) {
+	if width < 1 || src == "" {
+		return nil, false, false
+	}
+	labels, pictures := reader.Labels, reader.Pictures
+	pal := newPalette(labels.Tokens.Theme(), labels.Tokens)
+	c := layoutCtx{src: src, width: width, height: 32, pal: pal, reader: &labels, revealLo: -2, revealHi: -2, caretLo: -2, caretHi: -2}
+	if pictures != nil {
+		c.headings = pictures.headings
+		c.graphics = nativeGraphics(pictures.source)
+	}
+	c.pics = func(req pictureRequest) pictureResult {
+		used = true
+		if req.kind == kindImage && reader.Images != nil {
+			pic, wait := reader.Images(req.source, req.maxCols)
+			return pictureResult{picture: pic, pending: wait}
+		}
+		return pictures.lookup(req)
+	}
+	// All blocks are needed here. Parse them together to share the node arena.
+	blocks := mdsyntax.Parse(src, mdsyntax.Extended).Children
+	block := 0
+	for i, n := range blocks {
+		c.leaves = c.leaves[:0]
+		if n.Kind == mdsyntax.LinkDefinition {
+			continue
+		}
+		if n.Kind == mdsyntax.Heading {
+			used = true
+		}
+		if len(out) > 0 && n.Start > lineAfter(src, blocks[i-1].End) {
+			out = append(out, ReadRow{})
+		}
+		var rows []row
+		c.block(n, nil, nil, style{fg: pal.fg}, &rows)
+		start := len(out)
+		for j := range rows {
+			out = append(out, c.readRow(&rows[j]))
+		}
+		for _, leaf := range c.leaves {
+			sub := out[start+leaf.start : start+leaf.end]
+			mapReadSource(src, leaf.node, block, sub)
+			block++
+		}
+	}
+	return out, used, c.pending
+}
+
+// FormulaRows renders one MIME formula, not a document. In particular,
+// never parse the contents of a kernel's text/latex as Markdown. An empty
+// result lets the MIME owner choose its text fallback.
+func (p *ReadPictures) FormulaRows(source string, width int, typst bool) ([]ReadRow, bool) {
+	if p == nil || !nativeGraphics(p.source) || width <= 0 {
+		return nil, false
+	}
+	kind := kindMath
+	if typst {
+		kind = kindTypst
+	}
+	room := min(width, 255)
+	got := p.lookup(pictureRequest{kind: kind, source: source, display: true, maxCols: room, maxRows: 16})
+	if got.pending {
+		got.picture = waitingPicture(kind, source, room, 16)
+	}
+	if got.picture == nil {
+		return nil, false
+	}
+	c := layoutCtx{width: width}
+	var rows []row
+	c.pictureRows(got.picture, nil, nil, got.pending, -1, &rows)
+	out := make([]ReadRow, len(rows))
+	for i := range rows {
+		out[i] = c.readRow(&rows[i])
+	}
+	return out, got.pending
+}
+
+func (c *layoutCtx) readRow(r *row) ReadRow {
+	var out ReadRow
+	var parts []bidi.PlacedLine
+	for _, seg := range r.segs {
+		parts = append(parts, bidi.PlacedLine{Column: seg.col, Line: seg.line})
+	}
+	if len(parts) == 1 && parts[0].Column == 0 {
+		out.Line = parts[0].Line
+	} else if len(parts) > 0 {
+		out.Line = bidi.JoinLines(c.width, parts)
+	}
+	if r.heading != nil {
+		out.Media = &ReadMedia{heading: r.heading}
+		out.Line = headingArrangement(r)
+	}
+	col := 0
+	var text strings.Builder
+	var run ReadRun
+	flush := func() {
+		if text.Len() != 0 {
+			run.Text = text.String()
+			out.Runs = append(out.Runs, run)
+			text.Reset()
+		}
+	}
+	for _, g := range r.cells {
+		w := int(g.width)
+		if w == 0 {
+			continue
+		}
+		if g.prefix != 0 {
+			if out.Geometry == nil {
+				out.Geometry = &rendering.MarkdownGeometry{}
+			}
+			out.Geometry.Prefixes = append(out.Geometry.Prefixes, rendering.MarkdownBoxPrefix{Start: col, End: col + abs(int(g.prefix)), RTL: g.prefix < 0})
+		}
+		value := g.text
+		if g.pic != nil || g.loading {
+			if out.Media == nil {
+				out.Media = &ReadMedia{}
+			}
+			out.Media.parts = append(out.Media.parts, readPart{g.pic, int(g.picRow), r.visualCol(col), w, g.loading})
+			value = strings.Repeat(" ", w)
+		}
+		if h := r.heading; h != nil {
+			if h.size != 0 {
+				left := r.visualCol(col)
+				out.Media.columns = append(out.Media.columns, left)
+				if h.lower {
+					for i := 1; i < 2*w; i++ {
+						out.Media.columns = append(out.Media.columns, left+i)
+					}
+				}
+			}
+			size := r.visualCol(col) + w
+			if h.size != 0 || h.pic != nil {
+				size = (r.unscaledCol(col) + w) * h.scale / 100
+			}
+			extra := max(0, size-r.visualCol(col)-w)
+			if h.lower {
+				value = strings.Repeat(" ", w)
+			}
+			value += strings.Repeat(" ", extra)
+		}
+		col += w
+		bg := g.bg
+		if bg.IsDefault() && r.filled {
+			bg = r.fill
+		}
+		a, b := int(g.src), int(g.end)
+		if g.pic != nil || g.loading || r.heading != nil && r.heading.lower || a < 0 || a == b && g.text != " " {
+			a, b = -1, -1
+		}
+		linear := a >= 0 && b-a == len(value)
+		if text.Len() > 0 && run.FG == g.fg && run.BG == bg && run.Attr == g.attr && run.Link.Target() == g.link && (a < 0 && run.Copy.Start < 0 || linear && run.Copy.End == a && run.Copy.End-run.Copy.Start == text.Len()) {
+			text.WriteString(value)
+			run.Copy.End = b
+			continue
+		}
+		flush()
+		run = ReadRun{code: g.inlineCode, FG: g.fg, BG: bg, Attr: g.attr, Copy: rendering.CopyRange{Start: a, End: b}}
+		if g.link != "" {
+			run.Link = cell.NewLink(g.link, "")
+		}
+		text.WriteString(value)
+	}
+	flush()
+	if col < c.width && r.heading == nil {
+		out.Runs = append(out.Runs, ReadRun{Text: strings.Repeat(" ", c.width-col), BG: r.fill, Copy: rendering.CopyRange{Start: -1}})
+	}
+	return out
+}
+
+// Consume source spans in document order. In a table wrapped cells can
+// interleave and the first logical column can be the rightmost one.
+func mapReadSource(src string, n *mdsyntax.Node, block int, rows []ReadRow) {
+	var runs []*ReadRun
+	for i := range rows {
+		rows[i].Table = n.Kind == mdsyntax.Table
+		for j := range rows[i].Runs {
+			r := &rows[i].Runs[j]
+			if r.Copy.Start >= 0 {
+				runs = append(runs, r)
+			} else {
+				r.Copy = rendering.CopyRange{}
+			}
+		}
+	}
+	slices.SortStableFunc(runs, func(a, b *ReadRun) int { return a.Copy.Start - b.Copy.Start })
+	source := &rendering.CopyText{Block: block, Code: n.Kind == mdsyntax.CodeBlock, Table: n.Kind == mdsyntax.Table, Separator: "\n\n"}
+	var semantic strings.Builder
+	if n.Parent != nil && (n.Parent.Kind == mdsyntax.ListItem || n.Parent.Kind == mdsyntax.BlockQuote) {
+		source.Separator = "\n"
+	}
+	prev := -1
+	if n.Kind == mdsyntax.Paragraph && strings.Contains(src[n.Start:n.End], "\n: ") {
+		source.Separator = "\n"
+	}
+	if len(runs) > 0 && n.Kind == mdsyntax.Paragraph && runs[0].Copy.Start > n.Start {
+		for _, ch := range src[n.Start:runs[0].Copy.Start] {
+			if strings.ContainsRune("\u200e\u200f\u061c", ch) {
+				semantic.WriteRune(ch)
+			}
+		}
+	}
+	var prior rendering.CopyRange
+	for _, run := range runs {
+		a, b := run.Copy.Start, run.Copy.End
+		if a < prev {
+			run.Copy = prior
+			continue
+		}
+		if prev >= 0 && a > prev {
+			gap := src[prev:a]
+			if source.Table && strings.Contains(gap, "\n") {
+				semantic.WriteByte('\n')
+			} else if source.Table && strings.Contains(gap, "|") {
+				semantic.WriteByte('\t')
+			} else {
+				for i := range len(gap) {
+					if gap[i] == '\n' {
+						if i > 0 && gap[i-1] == '\r' {
+							semantic.WriteByte('\r')
+						}
+						semantic.WriteByte('\n')
+					}
+				}
+			}
+		}
+		start := semantic.Len()
+		if n.Kind == mdsyntax.Paragraph && a > 0 && src[a-1] == '\n' && strings.HasPrefix(src[a:b], ": ") {
+			a += 2
+			run.Text = strings.TrimPrefix(run.Text, ": ")
+		}
+		semantic.WriteString(src[a:b])
+		if run.code {
+			source.MarkInlineCode(start, semantic.Len())
+		}
+		prev = b
+		prior = rendering.CopyRange{Text: source, Start: start, End: semantic.Len()}
+		run.Copy = prior
+	}
+	source.Value = semantic.String()
+}
+
+type readLeaf struct {
+	node       *mdsyntax.Node
+	start, end int
+}
+
+// A container's first phrase decides the marker side even when other items
+// have a different direction. Inline code and URLs are not prose votes.
+func proseWords(n *mdsyntax.Node) string {
+	var b strings.Builder
+	var visit func(*mdsyntax.Node)
+	visit = func(n *mdsyntax.Node) {
+		switch n.Kind {
+		case mdsyntax.Text:
+			b.WriteString(n.Literal)
+		case mdsyntax.CodeSpan, mdsyntax.SoftBreak, mdsyntax.HardBreak:
+			b.WriteByte(' ')
+		default:
+			for _, ch := range n.Children {
+				visit(ch)
+			}
+		}
+	}
+	visit(n)
+	return b.String()
+}
+func containerDirection(n *mdsyntax.Node, parent bidi.Direction) bidi.Direction {
+	first := bidi.Auto
+	for _, ch := range n.Children {
+		if ch.Kind == mdsyntax.ListItem && len(ch.Children) > 0 {
+			ch = ch.Children[0]
+		}
+		if ch.Kind != mdsyntax.Paragraph && ch.Kind != mdsyntax.Heading {
+			continue
+		}
+		dir, words := bidi.ProseDirection(proseWords(ch), first)
+		if words > 1 {
+			return dir
+		}
+		if words > 0 && first == bidi.Auto {
+			first = dir
+		}
+	}
+	if first != bidi.Auto {
+		return first
+	}
+	return parent
+}
+func (c *layoutCtx) markPrefix(cells []vcell) {
+	if len(cells) == 0 {
+		return
+	}
+	w := int8(cellsWidth(cells))
+	if c.enclosing == bidi.RightToLeft {
+		w = -w
+	}
+	cells[0].prefix = w
+}

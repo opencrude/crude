@@ -45,7 +45,6 @@ const (
 	pageAction     = "pdfview.page"
 	zoomStep       = 1.25
 	frameInterval  = 16 * time.Millisecond
-	minStatusRoom  = 8
 	maxShownTiles  = 96
 	warmPlacements = 8
 )
@@ -154,13 +153,13 @@ type Screen struct {
 	outlineEdge *ui.SplitDivider // drags the panel's width
 	layoutCtx   ui.LayoutContext
 
-	notice    string
-	status    string
-	statusRow int
-	statusW   int
-	buttons   []*viewerButton
-	children  []ui.Component // the toolbar buttons
-	mounted   []ui.Component // the buttons and the panel's edge
+	notice   string
+	status   string
+	buttons  []*viewerButton
+	children []ui.Component // the tool buttons
+	strip    panelchrome.ViewerStrip
+	body     ui.Rect        // the area beside the tool strip
+	mounted  []ui.Component // the strip's controls and the panel's edge
 }
 
 // textPos is a place in a page's text.
@@ -211,7 +210,6 @@ func New(th *theme.Theme, id ui.ComponentID, name string, open Opener, post func
 		s.children = append(s.children, b)
 	}
 	s.outlineEdge = newOutlineEdge(s, ui.NewID(id, "contents-edge"))
-	s.mounted = append(append([]ui.Component(nil), s.children...), s.outlineEdge)
 	s.SetTokens(s.tokens)
 	s.startOpen()
 	return s
@@ -431,21 +429,16 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 }
 
-// Children returns the toolbar buttons and the contents panel's edge. A
-// row being typed in takes the buttons' place.
-func (s *Screen) Children() []ui.Component {
-	if s.entryRow() {
-		return s.mounted[len(s.mounted)-1:]
-	}
-	return s.mounted
-}
+// Children returns the tool strip's controls and the contents panel's edge.
+func (s *Screen) Children() []ui.Component { return s.mounted }
 
 // Measure fills the space it is given.
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-// Layout places the toolbar on the first row and the pages below it.
+// Layout places the tool strip on the left, then the status row and the
+// pages beside it.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	r.W, r.H = max(0, r.W), max(0, r.H)
 	if r != s.Bounds() {
@@ -453,30 +446,16 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	s.SetBounds(r)
 	s.layoutCtx = ctx
-	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
-	buttons := s.children
-	if s.entryRow() {
-		// The entry row takes the whole width.
-		for _, b := range s.buttons {
-			b.Layout(ctx, ui.Rect{})
-		}
-		buttons = nil
-	}
-	panelchrome.LayoutViewerActions(ctx, ui.Rect{X: pad, W: inner, H: min(1, r.H)}, buttons)
-	s.statusRow, s.statusW = 0, inner
-	if len(buttons) > 0 {
-		if first := s.buttons[0].Bounds(); !first.Empty() {
-			s.statusW = first.X - pad - 1
-		}
-	}
-	top := min(1, r.H)
-	if len(buttons) > 0 && s.statusW < minStatusRoom && r.H >= 6 {
-		s.statusRow, s.statusW, top = 1, inner, 2
-	}
-	s.viewport = ui.Rect{Y: top, W: max(0, r.W-1), H: max(0, r.H-top)}
-	s.barX = s.viewport.W
-	if r.W < 3 {
-		s.viewport.W, s.barX = r.W, -1
+	// The tools stand in a strip on the left; the status row and the pages
+	// share the rest.
+	s.body = s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: r.H}, s.children)
+	s.mounted = append(append(s.mounted[:0], s.strip.Children()...), s.outlineEdge)
+	b := s.body
+	top := min(1, b.H)
+	s.viewport = ui.Rect{X: b.X, Y: b.Y + top, W: max(0, b.W-1), H: max(0, b.H-top)}
+	s.barX = s.viewport.X + s.viewport.W
+	if b.W < 3 {
+		s.viewport.W, s.barX = b.W, -1
 	}
 	s.layoutOutline()
 	if s.currentInputs() != s.inputs {
@@ -808,7 +787,8 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	if v.Empty() {
 		return
 	}
-	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
+	pad, inner := ui.ContentInset(s.body.W, s.tokens.PadLR())
+	pad += s.body.X
 	muted := s.tokens.Color(ui.ColorMuted)
 	message := ""
 	switch {
@@ -919,7 +899,11 @@ func (s *Screen) paintScrollbar(buf *surface.CellBuffer, ox, oy int) {
 
 // paintTopRow paints the status and, in an entry mode, its entry.
 func (s *Screen) paintTopRow(buf *surface.CellBuffer, ox, oy int) {
-	r := s.Bounds()
+	r := s.body
+	if r.H <= 0 {
+		return
+	}
+	ox, oy = ox+r.X, oy+r.Y
 	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
 	bg := s.tokens.Color(ui.ColorBg)
 	fg, muted := s.tokens.Color(ui.ColorFg), s.tokens.Color(ui.ColorMuted)
@@ -952,14 +936,11 @@ func (s *Screen) paintTopRow(buf *surface.CellBuffer, ox, oy int) {
 		entry(ui.SearchGlyph(s.tokens), s.query.Text, s.findNote())
 		return
 	}
-	if s.statusW <= 0 || s.statusRow >= r.H {
-		return
-	}
 	text := s.status
 	if s.notice != "" {
 		text = s.notice
 	}
-	buf.WriteString(ox+pad, oy+s.statusRow, rendering.TruncateVisual(text, s.statusW, "…"), muted, bg, 0)
+	buf.WriteString(ox+pad, oy, rendering.TruncateVisual(text, inner, "…"), muted, bg, 0)
 	_ = accent
 }
 

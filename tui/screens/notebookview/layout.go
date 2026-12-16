@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"crude/text/nbformat"
-	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
 )
 
@@ -55,20 +54,26 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.dirty = false
 	s.layoutSeq++
-	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
+	var buttons [buttonCount]ui.Component
+	for i, b := range s.buttons {
+		buttons[i] = b
+	}
+	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: r.H}, buttons[:])
+	pad, inner := ui.ContentInset(body.W, s.tokens.PadLR())
+	pad += body.X
 	s.toolbarRow = ui.Rect{X: pad, W: inner, H: min(1, r.H)}
-	buttons := s.layoutButtons(ctx, pad, inner)
 	top := min(1, r.H)
 	s.messageRow = ui.Rect{}
 	if s.messageText() != "" && r.H > 3 {
 		s.messageRow = ui.Rect{X: pad, Y: top, W: inner, H: 1}
 		top++
 	}
-	s.body = ui.Rect{Y: top, W: r.W, H: max(0, r.H-top)}
+	s.body = ui.Rect{X: body.X, Y: top, W: body.W, H: max(0, r.H-top)}
 	s.layoutGutter(pad, inner)
 
 	s.children = s.children[:0]
-	s.children = append(s.children, buttons...)
+	s.children = append(s.children, s.strip.Children()...)
+	s.loading = false
 	s.placed = s.placed[:0]
 	clear(s.native)
 	s.visible = s.visible[:0]
@@ -85,48 +90,6 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.pruneSources()
 	s.layoutPopups()
 	s.pruneScenes(func(o *nbformat.Output) bool { return s.outVerKnown(o) })
-}
-
-// buttonPriority is the order in which toolbar buttons get room.
-// Commands comes early: its list holds every command, so a narrow pane
-// still reaches them.
-var buttonPriority = []int{runButton, commandsButton, kernelButton, interruptButton, restartButton, runAllButton,
-	clearButton}
-
-// minStatusRoom is the room the kernel status keeps beside the toolbar.
-const minStatusRoom = 20
-
-// layoutButtons places the toolbar buttons that fit beside the status, in
-// priority order, and hides the rest.
-func (s *Screen) layoutButtons(ctx ui.LayoutContext, pad, inner int) []ui.Component {
-	// Keep Commands reachable by touch even in a short, narrow split.
-	primary := s.buttons[runButton].Measure(ctx, ui.Loose(inner, 1)).W + 1 + s.buttons[commandsButton].Measure(ctx, ui.Loose(inner, 1)).W
-	room := max(inner-minStatusRoom-1, min(primary, inner))
-	shown := make([]bool, len(s.buttons))
-	used := 0
-	for _, i := range buttonPriority {
-		w := s.buttons[i].Measure(ctx, ui.Loose(inner, 1)).W
-		if used > 0 {
-			w++
-		}
-		if used+w > room {
-			break
-		}
-		used += w
-		shown[i] = true
-	}
-	var buttons []ui.Component
-	for i, b := range s.buttons {
-		if shown[i] {
-			buttons = append(buttons, b)
-		} else {
-			b.Layout(ctx, ui.Rect{})
-		}
-	}
-	if len(buttons) > 0 {
-		panelchrome.LayoutViewerActions(ctx, ui.Rect{X: pad + inner - used, W: used, H: s.toolbarRow.H}, buttons)
-	}
-	return buttons
 }
 
 // outVerKnown reports that o is still an output of the notebook.
@@ -452,11 +415,12 @@ func (s *Screen) layoutControls() {
 		cr := vc.render
 		for row, pr := range cr.rows {
 			y := vc.y + row
-			if p, prow, _ := pr.line.Picture(); p != nil && prow == 0 {
-				if y < s.body.H && y+p.Rows > 0 && !s.native[p] && s.graphics.Native(p) {
-					s.native[p] = true
-					s.placed = append(s.placed, p)
-				}
+			if media := pr.line.Media(); media != nil && y >= 0 && y < s.body.H {
+				s.loading = s.loading || media.Loading()
+				media.Pictures(s.placePicture)
+			}
+			if p, prow, _ := pr.line.Picture(); p != nil && prow == 0 && y < s.body.H && y+p.Rows > 0 {
+				s.placePicture(p)
 			}
 			if pr.scene != nil && pr.sceneRow == 0 {
 				h := cr.key.sceneRows
@@ -569,4 +533,11 @@ func (s *Screen) layoutPopups() {
 	}
 	popup.Layout(ui.LayoutContext{}, rect)
 	s.children = append(s.children, popup)
+}
+
+func (s *Screen) placePicture(p *ui.Picture) {
+	if !s.native[p] && s.graphics.Native(p) {
+		s.native[p] = true
+		s.placed = append(s.placed, p)
+	}
 }

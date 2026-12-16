@@ -28,12 +28,13 @@ const (
 	mimeSVG      = "image/svg+xml"
 	mimeMarkdown = "text/markdown"
 	mimeLaTeX    = "text/latex"
+	mimeTypst    = "text/typst"
 	mimeHTML     = "text/html"
 	mimeJSON     = "application/json"
 	mimePlain    = "text/plain"
 )
 
-var mimeOrder = slices.Concat([]string{scene3d.PlotlyMIME, mimeWidget}, attachmentImages, []string{mimeMarkdown, mimeLaTeX, mimeHTML, mimeJSON, mimePlain})
+var mimeOrder = slices.Concat([]string{scene3d.PlotlyMIME, mimeWidget}, attachmentImages, []string{mimeMarkdown, mimeLaTeX, mimeTypst, mimeHTML, mimeJSON, mimePlain})
 
 // Media limits.
 const (
@@ -185,10 +186,21 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 			pics := &notebookPictures{s: s}
 			rows := s.markdownRows(text, width, pics)
 			return rows, pics.pending
-		case mime == mimeLaTeX:
+		case mime == mimeLaTeX || mime == mimeTypst:
 			text, ok := o.DataText(mime)
 			if !ok {
 				continue
+			}
+			if formula := singleFormula(text, mime); formula != "" {
+				if rows, pending := s.markdown.FormulaRows(formula, width, mime == mimeTypst); len(rows) != 0 {
+					return s.documentRows(rows, width), pending
+				}
+			}
+			if mime == mimeTypst {
+				if has[mimePlain] {
+					continue
+				}
+				return s.ansiRows(text, width, false), false
 			}
 			if lines, ok := latexOutput(text, width); ok {
 				rows := make([]paintRow, 0, len(lines))

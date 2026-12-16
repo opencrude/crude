@@ -82,11 +82,11 @@ selection and moves the other tabs into it without closing their resources.
 Opening a PNG, JPEG, GIF, WebP or BMP file uses the normal file-tab and pane
 routes, but never creates a text document or sends image bytes to a language
 server. SVG remains editable source. GIF shows its first frame. The image fits
-the pane at first; the right-aligned zoom-out, zoom-in and fit icons and the
+the pane at first; the left strip’s zoom-out, zoom-in and fit icons and the
 `-`, `+`/`=`, `0` keys change the view. Hover shows each icon's name and shortcut.
 The mouse wheel zooms around the pointer. Arrows and dragging pan a zoomed
 image; Shift+wheel and horizontal wheel pan sideways. The shell header shows pixel dimensions and zoom. The shell footer owns the
-interaction hints. The whole area below the toolbar belongs to the image.
+interaction hints. The whole area beside the strip belongs to the image.
 A font preference change remeasures the toolbar, not the image viewport or zoom.
 A palette-only change keeps the existing button widths and padding.
 Clicking a zoom or Fit action returns keys to the image; it does not select the
@@ -185,7 +185,7 @@ The model opens at a view that shows all of it, with axes. Drag turns the
 view around the model. Right-drag, middle-drag or Shift+drag moves it, and a
 right press on the view opens no context menu. The wheel zooms at the
 pointer. The keys are in the [interaction matrix](interaction-matrix.md#3d-model-view).
-The toolbar has Reset view, Zoom out, Zoom in and Change style (solid,
+The left strip has Reset view, Zoom out, Zoom in and Change style (solid,
 solid with edges, wireframe). The shell header shows the model's name and
 its triangle, point or line count, the style and the parts that the file
 holds but Crude does not show. The shell footer shows the hints. Esc or
@@ -240,9 +240,10 @@ preview of the same tiles. Tiles that the pane will reach next (one screen
 ahead and behind) are drawn while it is idle. A zoom keeps the point under
 the pointer, or the centre for a key, in place.
 
-The status row shows the title, the page (with the document's own page label
-when it has one, such as `Page iv (4 of 120)`), the zoom and the find result.
-The toolbar has Find, Contents, Zoom out, Zoom in and Fit width. The shell
+The first row beside the left strip shows the title, the page (with the
+document's own page label when it has one, such as `Page iv (4 of 120)`), the
+zoom and the find result. The left strip has Find, Contents, Zoom out, Zoom in
+and Fit width. The shell
 header shows the same status, and the footer the hints. The keys are in the
 [interaction matrix](interaction-matrix.md#pdf-view).
 
@@ -304,9 +305,9 @@ cells and change them; Enter edits the selected cell and Esc goes back to
 command mode. The keys are in the
 [interaction matrix](interaction-matrix.md#notebook-view). Outside edit mode
 Esc and the shell chords work as in every tab. The shell footer shows the
-hints of the mode. The toolbar has Run, Run all, Interrupt, Restart, Clear
-outputs, Commands and Kernel (pick the kernel); the line under it shows the
-kernel and its state. Commands (P) opens a list of all notebook commands:
+hints of the mode. The left strip has Run, Run all, Interrupt, Restart, Clear
+outputs, Commands and Kernel (pick the kernel); the first content row shows
+the kernel and its state. Commands (P) opens a list of all notebook commands:
 Run all cells, Run all cells above (the selected cell does not run), Run
 selected and all below, Restart kernel and run all (after a confirmation),
 the kernel commands, Clear cell outputs, Clear all outputs, and the switches
@@ -351,14 +352,17 @@ show. A web link opens on click. An `img` with a `data:` image uses the
 picture path; any other image shows its alternative text. A large HTML
 output is read on a worker; its plain form shows until the worker is done.
 
-A LaTeX output (`text/latex`), and math between `$…$` or `$$…$$` in a
-Markdown cell or output, shows as Unicode text: Greek letters, symbols,
-superscripts and subscripts, fractions, roots, sums and matrices. A
-`$$…$$` formula on its own lines shows on rows of its own, centered, with
-stacked fractions and limits. Math that the view cannot read keeps its
-source text. A `$` that is part of a price stays as text. A Markdown cell
-shows its attached images (`attachment:name.png`) through the picture
-path.
+Markdown cells and `text/markdown` outputs use the [document renderer](rich-content.md#pictures).
+Kitty and Sixel draw inline and display TeX, single `text/latex` formulas
+and `text/typst` outputs with bundled fonts. Only embedded images and cell
+attachments (`attachment:name.png`) load. The notebook never fetches a
+Markdown image from a file or website. Enter edits the original Markdown.
+
+Text terminals and mixed prose in `text/latex` use Unicode math. Center
+display formulas in Markdown and keep stacked fractions and limits together.
+When a stack does not fit, use a linear expression with grouped denominators.
+Keep prices and code literal. If a formula cannot render, show its source
+or the kernel's plain output. Do not parse converted formula text as Markdown.
 
 #### Notebook kernels
 

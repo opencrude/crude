@@ -20,6 +20,9 @@ type wrapSpec struct {
 	// tight leaves the alignment to the caller: a row of right-to-left text
 	// takes only the width of its text, as a table cell needs.
 	tight bool
+	// pixels asks Crude to arrange text even on terminals that arrange cells.
+	pixels    bool
+	deferBidi bool
 }
 
 // wrap breaks items into rows of at most spec.width columns, at spaces
@@ -48,6 +51,15 @@ func wrap(items []item, spec wrapSpec) []row {
 			end = items[i].c.src
 		}
 		line := items[start:i]
+		// The text owner stores a visual column. A zero-width unit and its
+		// following character therefore share one legal stop, at the beginning
+		// of the run. Resolve across inline boundaries before breaking the line.
+		for j := range line {
+			if line[j].c.width == 0 {
+				line, end = foldZeroWidth(line, j, end)
+				break
+			}
+		}
 		// Wrap this source line.
 		room := spec.width - cellsWidth(spec.cont)
 		firstRoom := spec.width - cellsWidth(spec.first)
@@ -75,16 +87,41 @@ func wrap(items []item, spec wrapSpec) []row {
 	return rows
 }
 
+func foldZeroWidth(line []item, first int, end int32) ([]item, int32) {
+	out := line[:first]
+	pending := int32(-1)
+	for _, it := range line[first:] {
+		if it.c.width == 0 {
+			if pending < 0 {
+				pending = it.c.src
+			}
+			// Keep the unit for bidi analysis, not for paint or hit testing.
+			it.c.src, it.c.end = -1, -1
+			out = append(out, it)
+			continue
+		}
+		if pending >= 0 && it.c.stop() {
+			it.c.src = pending
+			pending = -1
+		}
+		out = append(out, it)
+	}
+	if pending >= 0 {
+		end = pending
+	}
+	return out, end
+}
+
 // fit returns how many items fill one row of room columns: up to the last
 // space that fits, or as many as fit when a word is longer than the row.
-// Spaces at the end of a row may pass its edge.
+// Spaces are source cells too; keep them inside the row.
 func fit(line []item, room int) int {
 	w, lastSpace := 0, -1
 	content := false
 	for i := range line {
 		cw := int(line[i].c.width)
 		space := line[i].c.text == " " && line[i].c.pic == nil
-		if space && content {
+		if space && content && w+cw <= room {
 			w += cw
 			lastSpace = i
 			continue
@@ -157,7 +194,9 @@ func buildRows(out []row, prefix []vcell, line []item, lineEnd bool, end int32, 
 		if k != asc {
 			r.stops = false
 		}
-		arrange(r, spec)
+		if !spec.deferBidi {
+			arrange(r, spec)
+		}
 	}
 	return out
 }
@@ -202,7 +241,15 @@ func arrange(r *row, spec wrapSpec) {
 	units := make([]bidi.Unit, len(r.cells))
 	for i := range r.cells {
 		c := &r.cells[i]
-		units[i] = bidi.Unit{Text: c.text, Width: int(c.width), Object: c.pic != nil}
+		units[i] = bidi.Unit{Text: c.text, Width: int(c.width), Object: c.pic != nil || c.loading}
+		if c.inlineCode {
+			if i == 0 || !r.cells[i-1].inlineCode {
+				units[i].Before = bidi.LRI
+			}
+			if i+1 == len(r.cells) || !r.cells[i+1].inlineCode {
+				units[i].After = bidi.PDI
+			}
+		}
 		if c.pic != nil || c.text == "" {
 			units[i].Text = strings.Repeat(" ", int(c.width))
 		}
@@ -211,7 +258,12 @@ func arrange(r *row, spec wrapSpec) {
 	if rtl {
 		dir = bidi.RightToLeft
 	}
-	layout := bidi.Analyze(units, dir, false)
+	var layout *bidi.Layout
+	if spec.pixels {
+		layout = bidi.AnalyzePixels(units, dir)
+	} else {
+		layout = bidi.Analyze(units, dir, false)
+	}
 	if layout == nil {
 		return
 	}

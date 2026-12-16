@@ -674,6 +674,8 @@ type Editor struct {
 	// (the default), MarkdownViewSplit or MarkdownViewSource. Each tab can
 	// change it. See docs/reference/editor.md.
 	MarkdownView string `json:"markdown_view,omitempty"`
+	// MarkdownHeadings selects the renderer for live Markdown headings.
+	MarkdownHeadings string `json:"markdown_headings,omitempty"`
 	// FileLanguages is the language that the user chose to highlight one
 	// file, by FileLanguageKey: a bundled syntax ID or PlainTextLanguage.
 	// A file without an entry uses the language that its
@@ -683,10 +685,24 @@ type Editor struct {
 
 // Markdown, Typst and SVG file views.
 const (
-	MarkdownViewPreview = "preview"
-	MarkdownViewSplit   = "split"
-	MarkdownViewSource  = "source"
+	MarkdownViewPreview      = "preview"
+	MarkdownViewSplit        = "split"
+	MarkdownViewSource       = "source"
+	MarkdownHeadingsAuto     = "auto"
+	MarkdownHeadingsTerminal = "osc66"
+	MarkdownHeadingsGraphics = "graphics"
+	MarkdownHeadingsText     = "text"
 )
+
+// MarkdownHeadingsOrDefault uses automatic negotiation unless a renderer
+// was explicitly selected.
+func (s Editor) MarkdownHeadingsOrDefault() string {
+	switch s.MarkdownHeadings {
+	case MarkdownHeadingsTerminal, MarkdownHeadingsGraphics, MarkdownHeadingsText:
+		return s.MarkdownHeadings
+	}
+	return MarkdownHeadingsAuto
+}
 
 // MarkdownViewOrDefault returns a supported Markdown view. An absent or
 // unknown choice is MarkdownViewPreview.

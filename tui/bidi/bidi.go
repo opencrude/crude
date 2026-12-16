@@ -168,7 +168,16 @@ var analyzers = sync.Pool{New: func() any { return new(analyzer) }}
 // gives a paragraph without strong characters (for example an empty line in
 // a Persian document) a right-to-left direction under Auto.
 func Analyze(units []Unit, dir Direction, fallbackRTL bool) *Layout {
-	policy := Current()
+	return analyzeWith(units, dir, fallbackRTL, Current())
+}
+
+// AnalyzePixels resolves text for an image. Terminals can arrange and join
+// their own text, but cannot apply either operation to already drawn pixels.
+func AnalyzePixels(units []Unit, dir Direction) *Layout {
+	return analyzeWith(units, dir, false, Presentation{Arrange: true, Join: true})
+}
+
+func analyzeWith(units []Unit, dir Direction, fallbackRTL bool, policy Presentation) *Layout {
 	if !policy.Arrange || len(units) == 0 && dir != RightToLeft && (dir != Auto || !fallbackRTL) {
 		return nil
 	}

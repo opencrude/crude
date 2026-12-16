@@ -5,6 +5,7 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/ui"
 )
 
@@ -57,8 +58,17 @@ type PaintLine struct {
 // pictureRow is one row of a picture: which row, and the content column of
 // its first cell.
 type pictureRow struct {
+	media   *markdownlive.ReadMedia
 	picture *ui.Picture
 	row, x  int
+}
+
+// Media returns read-only document graphics, including scaled text.
+func (pl PaintLine) Media() *markdownlive.ReadMedia {
+	if pl.picture == nil {
+		return nil
+	}
+	return pl.picture.media
 }
 
 // Picture returns the picture this row shows, the row of the picture and the

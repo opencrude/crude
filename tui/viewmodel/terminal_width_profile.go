@@ -8,16 +8,22 @@ import (
 )
 
 func (m *App) applyTerminalWidthProfile(msg tea.TerminalWidthProfileMsg) {
+	sizingChanged := m.terminals.textSizing != msg.TextSizing
+	m.terminals.textSizing = msg.TextSizing
+	if sizingChanged {
+		m.refreshPictures()
+	}
 	if m.ws.Logger() != nil {
 		m.ws.Logger().Info("TERM", "width_calibrated",
 			"measured", msg.Measured,
 			"corrections", msg.Corrections,
 			"ambiguous_width", msg.AmbiguousWidth,
 			"legacy_graphemes", msg.LegacyGraphemeClusters,
+			"text_sizing", msg.TextSizing,
 			"changed", msg.Changed,
 		)
 	}
-	if msg.Measured == 0 {
+	if msg.Measured == 0 && !sizingChanged {
 		return
 	}
 

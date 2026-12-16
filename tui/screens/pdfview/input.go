@@ -268,13 +268,13 @@ func (s *Screen) PasteText(text string) {
 }
 
 // Handle takes keys, the pointer and pastes. Opening or closing an entry
-// row lays the toolbar out again, because the row takes its place.
+// row repaints the status row it takes over.
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	rows := s.entryRow()
 	res := s.handle(ctx, evt)
 	if s.entryRow() != rows {
 		res.Handled = true
-		res.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
+		res.Invalidate |= ui.InvalidatePaint
 	}
 	return res
 }
@@ -357,14 +357,21 @@ func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResul
 		}
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: CloseAction}}
 	case "tab", "shift+tab":
-		if s.buttons[0].Bounds().Empty() {
+		// Tab goes to the first tool the strip shows, Shift+Tab to the last.
+		var shown []*viewerButton
+		for _, b := range s.buttons {
+			if !b.Bounds().Empty() {
+				shown = append(shown, b)
+			}
+		}
+		if len(shown) == 0 {
 			return ui.EventResult{}
 		}
 		index := 0
 		if k.Mod.Contains(tea.ModShift) {
-			index = len(s.buttons) - 1
+			index = len(shown) - 1
 		}
-		return focusResult(s.buttons[index].ID())
+		return focusResult(shown[index].ID())
 	case "ctrl+f", "/":
 		s.openFind()
 		return painted

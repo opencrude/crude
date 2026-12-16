@@ -10,7 +10,9 @@ import (
 	"crude/text/nbformat"
 	"crude/tui/editor"
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shelleditor"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -133,9 +135,12 @@ type Screen struct {
 	outVer                map[*nbformat.Output]uint64
 	themeGen              uint64
 	picGen                uint64
-	md                    *rendering.MarkdownRenderer
+	markdown              *markdownlive.ReadPictures
+	markdownSource        markdownlive.Pictures
+	markdownGen           uint64
+	markdownHeadings      string
+	sized, loading        bool
 	projectPaths          *rendering.ProjectPaths
-	mdWidth               int
 	pictures              markdownview.Pictures
 	picCache              map[pictureKey]*pictureState
 	picSlots              chan struct{}
@@ -158,6 +163,7 @@ type Screen struct {
 
 	// Geometry, parent-local.
 	toolbarRow  ui.Rect
+	strip       panelchrome.ViewerStrip
 	messageRow  ui.Rect
 	body        ui.Rect
 	contentX    int
@@ -278,9 +284,28 @@ func (s *Screen) SetAskHandler(fn func()) { s.ask = fn }
 func (s *Screen) SetProjectPaths(paths *rendering.ProjectPaths) {
 	if s.projectPaths != paths {
 		s.projectPaths = paths
-		s.md = nil
 		s.invalidateRenders()
 	}
+}
+
+// SetMarkdownPictures gives this notebook its own generation of formula,
+// heading and diagram requests. Only the image attachment resolver in
+// markdownRows can supply images from Markdown cells.
+func (s *Screen) SetMarkdownPictures(source markdownlive.Pictures, headings string, sized bool) {
+	if s.closed || s.markdownSource == source && s.markdownHeadings == headings && s.sized == sized {
+		return
+	}
+	s.markdown.Close()
+	s.markdownGen++
+	s.markdownSource, s.markdownHeadings, s.sized = source, headings, sized
+	post, id, gen := s.post, s.ID(), s.markdownGen
+	s.markdown = markdownlive.NewReadPictures(source, headings, sized, func() { post(markdownReadyMsg{id, gen}) })
+	s.invalidateRenders()
+}
+
+type markdownReadyMsg struct {
+	id  ui.ComponentID
+	gen uint64
 }
 
 // SetPictures sets how image outputs are drawn. The owner replaces it when
@@ -351,7 +376,6 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 		return
 	}
 	s.themeGen++
-	s.md = nil
 	s.invalidateRenders()
 }
 
@@ -406,6 +430,7 @@ func (s *Screen) Close() {
 	}
 	s.flushOutputs()
 	s.closed = true
+	s.markdown.Close()
 	s.closeSources()
 	s.retireSession()
 	for key, slot := range s.scenes {

@@ -59,6 +59,7 @@ type Screen struct {
 	status                string
 	buttons               [3]*imageButton
 	children              []ui.Component
+	strip                 panelchrome.ViewerStrip
 	dragging              bool
 	dragX, dragY          int
 }
@@ -171,7 +172,8 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 }
 
-func (s *Screen) Children() []ui.Component { return s.children }
+// Children exposes the mounted controls when the image owns its strip.
+func (s *Screen) Children() []ui.Component { return s.strip.Children() }
 
 // TakeToolbar moves the viewer's buttons to an enclosing document's strip.
 // The parent mounts them and forwards their actions. The canvas uses all rows.
@@ -191,13 +193,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.CancelPointerCapture()
 	}
 	s.SetBounds(r)
-	s.viewport = ui.Rect{W: r.W, H: r.H}
-	if len(s.children) > 0 {
-		pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
-		panelchrome.LayoutViewerActions(ctx, ui.Rect{X: pad, W: inner, H: r.H}, s.children)
-		s.viewport.Y = min(1, r.H)
-		s.viewport.H -= s.viewport.Y
-	}
+	s.viewport = s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: r.H}, s.children)
 	s.refresh()
 }
 
@@ -433,8 +429,8 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		}
 	}
 	if s.img == nil && !s.viewport.Empty() {
-		pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
-		buf.WriteString(ox+pad, oy+s.viewport.Y, rendering.TruncateVisual(s.status, inner, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
+		pad, inner := ui.ContentInset(s.viewport.W, s.tokens.PadLR())
+		buf.WriteString(ox+s.viewport.X+pad, oy+s.viewport.Y, rendering.TruncateVisual(s.status, inner, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
 	}
 }
 
@@ -531,6 +527,9 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		case "esc":
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: CloseAction}}
 		case "tab", "shift+tab":
+			if s.buttons[0].Bounds().Empty() {
+				return ui.EventResult{}
+			}
 			index := 0
 			if evt.Key.Mod.Contains(tea.ModShift) {
 				index = len(s.buttons) - 1

@@ -227,7 +227,7 @@ func TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll(t *testing.T) {
 		// Every view cell holds a placeholder.
 		buf := h.paint()
 		for row := h.s.viewport.Y; row < h.s.viewport.Y+h.s.viewport.H; row++ {
-			for col := 0; col < h.s.viewport.W; col++ {
+			for col := h.s.viewport.X; col < h.s.viewport.X+h.s.viewport.W; col++ {
 				if c := buf.Get(col, row); c.Content == "" || c.Content == " " {
 					t.Fatalf("y=%v cell %d,%d has no placeholder", y, col, row)
 				}
