@@ -571,8 +571,13 @@ func assertSameRows(t *testing.T, label string, live, hydrated chatprojection.Me
 			if !reflect.DeepEqual(w.Copy, g.Copy) {
 				t.Fatalf("%s row %d span %d source range differs: %+v vs %+v", label, i, s, w.Copy, g.Copy)
 			}
+			// Links are compared by value too: each projection makes its own.
+			if w.Link.Target() != g.Link.Target() || w.Link.Params() != g.Link.Params() || w.Link.File() != g.Link.File() {
+				t.Fatalf("%s row %d span %d link differs: %q vs %q", label, i, s, w.Link.Target(), g.Link.Target())
+			}
 			w.Copy.Text, g.Copy.Text = nil, nil // Immutable sources are local to each projection.
 			w.Action, g.Action = nil, nil
+			w.Link, g.Link = nil, nil
 			if w != g {
 				t.Fatalf("%s row %d span %d differs:\n live     %+v\n hydrated %+v", label, i, s, want[s], got[s])
 			}
