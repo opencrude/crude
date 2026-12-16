@@ -17507,14 +17507,15 @@ func (z *InspectMemoryResult) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *InvocationSessionRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 3
+	o = append(o, 0x93)
 	o = msgp.AppendString(o, z.SessionID)
 	o, err = z.Selection.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Selection")
 		return
 	}
+	o = msgp.AppendBool(o, z.Incognito)
 	return
 }
 
@@ -17530,8 +17531,8 @@ func (z *InvocationSessionRequest) UnmarshalMsg(bts []byte) (o []byte, err error
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
 	}
 	z.SessionID, bts, err = msgp.ReadStringBytes(bts)
@@ -17544,13 +17545,18 @@ func (z *InvocationSessionRequest) UnmarshalMsg(bts []byte) (o []byte, err error
 		err = msgp.WrapError(err, "Selection")
 		return
 	}
+	z.Incognito, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Incognito")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *InvocationSessionRequest) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.SessionID) + z.Selection.Msgsize()
+	s = 1 + msgp.StringPrefixSize + len(z.SessionID) + z.Selection.Msgsize() + msgp.BoolSize
 	return
 }
 

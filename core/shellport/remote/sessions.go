@@ -67,6 +67,15 @@ func (w *Workspace) NewAgentSession() *workspace.NewSessionResult {
 	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: w.invocation})
 }
 
+// NewIncognitoSession asks the core for a root that is private from the start.
+func (w *Workspace) NewIncognitoSession(role string) *workspace.NewSessionResult {
+	selection := w.invocation
+	if role != "" {
+		selection = workspace.InvocationSelection{MainAgent: role}
+	}
+	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: selection, Incognito: true})
+}
+
 // NewAgentSessionAs sends only the role: the shell's own account and model
 // selection must not leak into a session that runs under another role.
 func (w *Workspace) NewAgentSessionAs(mainAgent string) *workspace.NewSessionResult {

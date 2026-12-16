@@ -57,6 +57,8 @@ type NewSessionResult struct {
 	// Busy means other session work or a history restore held admission.
 	// Nothing was created; the same request can be sent again later.
 	Busy bool
+	// IncognitoError says why an Incognito agent was created as a saved one.
+	IncognitoError string
 }
 
 // Workspace composes the services retained for one project root: sessions,

@@ -1822,13 +1822,28 @@ func (a *actor) startJob(command actorCommand) bool {
 			}
 		}
 	} else if lifecycle {
-		op, err := a.prepareInvocation(request)
+		op, incognito, err := a.prepareInvocation(request)
 		if err != nil {
 			return fail(rpccall.Fault(request, "session_failed", err.Error()))
+		}
+		// An Incognito root turns private in the worker, before install, so
+		// no shell ever sees it saved. Only a window of this core may ask.
+		var private func(context.Context, workspace.SessionLifecycleResult) error
+		if incognito {
+			if request.Owner.Epoch == 0 || !a.validClient(command.client) {
+				return fail(rpccall.Fault(request, "incognito_unavailable", "Use a new empty agent in this window."))
+			}
+			if private, err = a.ws.PrepareNewIncognito(); err != nil {
+				return fail(rpccall.Fault(request, "incognito_unavailable", err.Error()))
+			}
 		}
 		a.lifecycle = true
 		run = func() func() coreprotocol.Response {
 			result := op.Run(a.ctx)
+			var privacyErr error
+			if private != nil && result.Err == nil {
+				privacyErr = private(a.ctx, result)
+			}
 			return func() coreprotocol.Response {
 				out := a.ws.ApplyAgentSession(result)
 				if out.Error != "" {
@@ -1849,7 +1864,21 @@ func (a *actor) startJob(command actorCommand) bool {
 					}
 					a.creators[out.SessionID] = request.Owner
 				}
+				retire := false
+				if private != nil {
+					if privacyErr != nil {
+						out.IncognitoError = privacyErr.Error()
+					} else {
+						a.ws.ApplyIncognito(out.SessionID, true)
+						// A window that left during the open never sees its
+						// private agent, so it is erased like any other.
+						retire = !command.client.enrollPrivate(a, out.SessionID)
+					}
+				}
 				a.publishOpenedFamily(out.OrchID)
+				if retire {
+					a.retireIncognito(out.SessionID)
+				}
 				return rpccall.Respond(request, *out)
 			}
 		}

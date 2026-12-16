@@ -113,15 +113,7 @@ func (m *App) startRemoteLifecycle(sessionID string, request newAgentRequest, de
 		var result *workspace.NewSessionResult
 		var privacyErr error
 		if sessionID == "" {
-			if request.role != "" {
-				result = owner.NewAgentSessionAs(request.role)
-			} else {
-				result = owner.NewAgentSession()
-			}
-			// Turn Incognito on before the agent reaches any window.
-			if request.incognito && result != nil && result.Error == "" {
-				privacyErr = setNewAgentIncognito(owner, result.SessionID)
-			}
+			result, privacyErr = newAgentSession(owner, request)
 		} else {
 			id := sessionID
 			if id == "last" || id == "true" {

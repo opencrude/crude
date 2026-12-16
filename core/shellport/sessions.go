@@ -12,6 +12,9 @@ import (
 // IncognitoSessions enrolls an unused root for removal on connection loss.
 type IncognitoSessions interface {
 	SetIncognito(context.Context, string, bool) error
+	// NewIncognitoSession creates a root that is Incognito before any shell
+	// sees it. An empty role uses the window's own selection.
+	NewIncognitoSession(role string) *workspace.NewSessionResult
 }
 
 // Sessions is the session registry, lifecycle and per-session settings surface.

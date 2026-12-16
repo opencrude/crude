@@ -7,7 +7,9 @@ The per-user core owns runtime workspaces/sessions, configuration/accounts,
 catalogs and prompt history; independently rendered shells detach without stopping
 peer execution. The explicit exception is [Incognito](session-commands.md#incognito-incognito):
 `session.incognito` checks the creating client and epoch, reserves the empty
-root and registers cleanup before publishing the flag. Only the loss of the
+root and registers cleanup before publishing the flag. **New incognito agent**
+sends `session.new` with `incognito`: the core turns Incognito on in the same
+open, before it publishes the new root, so no shell sees it as saved. Only the loss of the
 current carrier ends these sessions immediately, not a delayed close of a
 superseded carrier. The reconnect grace still protects ordinary sessions.
 

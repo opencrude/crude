@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"time"
@@ -36,12 +35,7 @@ func (m *App) startNewAgent(r newAgentRequest) tea.Cmd {
 	if m.ws.Logger() != nil {
 		m.ws.Logger().Info("SESSION", "new_session_from_launcher")
 	}
-	var result *workspace.NewSessionResult
-	if r.role != "" {
-		result = m.ws.NewAgentSessionAs(r.role)
-	} else {
-		result = m.ws.NewAgentSession()
-	}
+	result, privacyErr := newAgentSession(m.ws, r)
 	if result != nil && result.Error != "" {
 		if result.NeedsAccount {
 			return m.openAISetup()
@@ -51,10 +45,6 @@ func (m *App) startNewAgent(r newAgentRequest) tea.Cmd {
 		}
 		m.showOperationFailure("Session could not be created", result.Error)
 		return nil
-	}
-	var privacyErr error
-	if result != nil && r.incognito {
-		privacyErr = setNewAgentIncognito(m.ws, result.SessionID)
 	}
 	if result != nil {
 		m.AddOrchestrator(result.OrchID)
@@ -68,16 +58,25 @@ func (m *App) startNewAgent(r newAgentRequest) tea.Cmd {
 	return nil
 }
 
-// setNewAgentIncognito runs before the new agent is shown. The core accepts
-// it only while the session is still empty.
-func setNewAgentIncognito(owner shellport.Workspace, sessionID string) error {
-	service, ok := owner.(shellport.IncognitoSessions)
-	if !ok || sessionID == "" {
-		return errors.New("this connection cannot start an Incognito agent")
+// newAgentSession creates the root. An Incognito root is private before any
+// window sees it, so a first prompt can never reach the saved history. The
+// error says why an Incognito request opened a saved agent.
+func newAgentSession(owner shellport.Workspace, r newAgentRequest) (*workspace.NewSessionResult, error) {
+	if r.incognito {
+		service, ok := owner.(shellport.IncognitoSessions)
+		if !ok {
+			return &workspace.NewSessionResult{Error: "This connection cannot start an Incognito agent."}, nil
+		}
+		result := service.NewIncognitoSession(r.role)
+		if result != nil && result.Error == "" && result.IncognitoError != "" {
+			return result, errors.New(result.IncognitoError)
+		}
+		return result, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	return service.SetIncognito(ctx, sessionID, true)
+	if r.role != "" {
+		return owner.NewAgentSessionAs(r.role), nil
+	}
+	return owner.NewAgentSession(), nil
 }
 
 func (m *App) reportNewIncognito(err error) {
