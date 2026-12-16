@@ -128,4 +128,12 @@ func TestLimitedLogonChild(t *testing.T) {
 	if err != nil || sid.String() != want || Elevated() {
 		t.Fatal("limited logon changed account or kept administrator rights")
 	}
+	// Objects that the child creates take the token's default DACL. The
+	// child must be able to open them, or it cannot start its own children.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("limited logon cannot open its own pipe: %v", err)
+	}
+	_ = r.Close()
+	_ = w.Close()
 }
