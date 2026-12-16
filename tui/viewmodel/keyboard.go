@@ -598,6 +598,18 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.closeEditorTab()
 		return m, nil
 	}
+	// The live Markdown view moves the caret over what it shows and makes
+	// the structural edits of lists, quotes and tables. Typing and the other
+	// edits go to the editor, which owns the text.
+	if live := m.activeLive(); live != nil {
+		if handled, cmd := live.HandleKey(msg); handled {
+			m.closeCompletionPopup()
+			if m.rootHost != nil {
+				m.rootHost.MarkComponentPaint(live.ID())
+			}
+			return m, cmd
+		}
+	}
 	// Outline/completion navigation is handled when the floating window is
 	// focused (dispatchFloatingWindowKey). Keep editor-path fallbacks only
 	// when the popup exists but somehow did not take focus.

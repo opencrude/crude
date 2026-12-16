@@ -550,16 +550,20 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 }
 
 // landSourcePosition makes an exact source position visible in the selected tab.
-// Preview-only Markdown has no visible caret; side-by-side already has source.
+// A read-only preview has no caret, so its source opens; the live Markdown
+// view and side by side already show the caret.
 func (m *App) landSourcePosition(ed *editor.Editor, pos editor.Position) {
 	if view := m.ensureMainPanes().view(m.Win.ActiveTab()); view != nil && view.markdown != nil &&
-		view.markdown.Mode() == markdownview.Preview {
+		view.markdown.PreviewOwnsKeys() {
 		view.markdown.SetMode(markdownview.Source)
 		m.markdownModeChanged()
 	}
 	line := max(0, min(pos.Line, ed.LineCount()-1))
 	ed.SetCursorPosition(line, editor.RuneIndexToVisualColumn(ed.TabWidth(), ed.LineText(line), pos.Col))
 	ed.ScrollToCursor()
+	if view := m.ensureMainPanes().view(m.Win.ActiveTab()); view != nil && view.markdown != nil {
+		view.markdown.RevealCaret()
+	}
 }
 
 func releasePaneDocuments(msg paneFilesOpenedMsg) tea.Cmd {

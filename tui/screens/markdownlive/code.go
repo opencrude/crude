@@ -108,8 +108,10 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 			in := inliner{c: c}
 			in.text(lineStart(c.src, n.Closer.Start), n.Closer.End, markup)
 			add(wrap(in.items, wrapSpec{width: c.width, first: prefix(), cont: k, end: int32(c.rel(n.Closer.End))}))
-		} else if len(rows) > 0 && len(n.Lines) == 0 {
-			// Keep one band row for an empty block.
+		} else if len(rows) > 0 {
+			// A blank band row stands in for the closing fence, so the block
+			// keeps its height when the caret enters it and the text below
+			// does not move under the pointer.
 			r := row{cells: append([]vcell(nil), k...), end: -1}
 			finishRow(&r)
 			r.stops = false

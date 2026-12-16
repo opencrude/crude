@@ -41,6 +41,7 @@ import (
 	"crude/tui/screens/inlay"
 	"crude/tui/screens/launcher"
 	historyscreen "crude/tui/screens/localhistory"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/memorybrowser"
 	"crude/tui/screens/navdrawer"
@@ -545,6 +546,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyPaneImageLoaded(msg)
 	case markdownview.RenderedMsg:
 		m.applyMarkdownRendered(msg)
+	case markdownlive.PictureMsg:
+		m.applyLivePicture(msg)
 	case sceneview.FrameMsg:
 		if !m.applyNotebookFrame(msg) {
 			m.applySceneFrame(msg)

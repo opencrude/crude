@@ -96,8 +96,8 @@ func FitMath(ctx context.Context, tex string, formula MathOptions, options FitOp
 	if height+depth > 0 {
 		baseline = min(rows-1, max(0, int((top+targetH*height/(height+depth))/float64(cellH)-1e-6)))
 	}
-	out := FittedMath{Baseline: baseline, Fitted: Fitted{Cols: cols, Rows: rows, Pixels: canvas,
-		Width: int(math.Round(targetW)), Height: int(math.Round(targetH))}}
+	out := FittedMath{Baseline: baseline, Cols: cols, Rows: rows, Pixels: canvas,
+		Width: int(math.Round(targetW)), Height: int(math.Round(targetH))}
 	out.Resource, out.encoded = TerminalResource(canvas, options.Protocol)
 	return out, nil
 }

@@ -164,10 +164,12 @@ func (p *pictureCache) graphics() bool {
 // lookup returns what the view can show for r now, and starts drawing it
 // when it is missing.
 func (p *pictureCache) lookup(r pictureRequest) pictureResult {
-	if p.source == nil || !p.graphics() {
-		if r.kind == kindMath {
-			return p.text(r)
-		}
+	// Without native graphics, math reads better as Unicode text than as
+	// a cell preview. Images and diagrams still draw as cell previews.
+	if r.kind == kindMath && !p.graphics() {
+		return p.text(r)
+	}
+	if p.source == nil {
 		return pictureResult{}
 	}
 	key := r.key()

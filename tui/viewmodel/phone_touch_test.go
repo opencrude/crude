@@ -258,9 +258,10 @@ func TestPhoneKeyboardFollowsTextFocus(t *testing.T) {
 	awaitKeyboard(t, requests, false, "opening Files")
 }
 
-// A rendered Markdown document takes no typing, so a tap in it keeps the
-// keyboard down. Its source view is text again and asks for the keyboard.
-func TestPhoneKeyboardSkipsMarkdownPreview(t *testing.T) {
+// The live Markdown view is the editor, so a tap in it places the caret and
+// asks for the keyboard. Only an SVG drawing, which takes no typing, keeps
+// the keyboard down.
+func TestPhoneKeyboardOpensForLiveMarkdown(t *testing.T) {
 	root := t.TempDir()
 	app := newEditorPaintApp(t, root)
 	wsOf(app).RootPath = root
@@ -273,18 +274,22 @@ func TestPhoneKeyboardSkipsMarkdownPreview(t *testing.T) {
 	app.Update(tea.WindowSizeMsg{Width: 44, Height: 28})
 	useFinger(t, app, true)
 	pane := app.mainPaneBounds()
+	md := app.activeMarkdown()
+	if md == nil || md.Mode() != markdownview.Preview || md.Live() == nil {
+		t.Fatal("the Markdown file did not open in its live view")
+	}
 	rowJourneyClick(t, app, pane.X+pane.W/2, pane.Y+pane.H/2, tea.MouseLeft)
-	if app.focusTarget() != FocusEditor || !app.markdownPreviewOwnsKeys() {
-		t.Fatalf("the tap did not focus the rendered document (focus %v)", app.focusTarget())
+	if app.focusTarget() != FocusEditor || app.markdownPreviewOwnsKeys() || app.activeLive() == nil {
+		t.Fatalf("the tap did not focus the live document (focus %v)", app.focusTarget())
 	}
-	if app.softKeyboardWanted() || app.viewer.keyboard {
-		t.Fatal("a rendered Markdown document asked for the keyboard")
-	}
+	awaitKeyboard(t, requests, true, "a tap in the live Markdown view")
 	if !app.setMarkdownMode(markdownview.Source) {
 		t.Fatal("the Markdown tab did not switch to its source")
 	}
 	rowJourneyClick(t, app, pane.X+pane.W/2, pane.Y+pane.H/2, tea.MouseLeft)
-	awaitKeyboard(t, requests, true, "a tap in the Markdown source")
+	if !app.softKeyboardWanted() {
+		t.Fatal("a tap in the Markdown source did not want the keyboard")
+	}
 }
 
 // On a phone, Tabs in the dock shows the workspace overview across the

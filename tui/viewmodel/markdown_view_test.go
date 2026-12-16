@@ -19,11 +19,15 @@ type markdownSink chan any
 
 func (s markdownSink) Send(msg any) { s <- msg }
 
-// openMarkdownFile opens a Markdown file from the tree and waits for its first rendering.
+// openMarkdownFile opens a Markdown or SVG file from the tree. A Markdown
+// file's live view draws at once; an SVG waits for its first drawing.
 func openMarkdownFile(t *testing.T, app *App, root, name, text string) (*markdownview.Screen, markdownSink) {
 	t.Helper()
 	md, sink := startMarkdownFile(t, app, root, name, text)
-	pumpMarkdown(t, app, sink, func() bool { return md.Document() != nil })
+	if md.Kind() == markdownview.SVG {
+		pumpMarkdown(t, app, sink, func() bool { return md.Document() != nil })
+	}
+	_ = app.View()
 	return md, sink
 }
 
@@ -45,7 +49,7 @@ func startMarkdownFile(t *testing.T, app *App, root, name, text string) (*markdo
 	return md, sink
 }
 
-// pumpMarkdown delivers finished renderings through Update until done.
+// pumpMarkdown delivers finished renderings and pictures through Update until done.
 func pumpMarkdown(t *testing.T, app *App, sink markdownSink, done func() bool) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
@@ -61,6 +65,12 @@ func pumpMarkdown(t *testing.T, app *App, sink markdownSink, done func() bool) {
 	}
 }
 
+// liveText is the painted text of a Markdown tab's live view.
+func liveText(app *App, md *markdownview.Screen) string {
+	_ = app.View()
+	return screenText(app, app.mainScreenRect(md.PreviewRect()))
+}
+
 func screenText(app *App, r ui.Rect) string { return paneJourneyText(app, r) }
 
 func markdownFixture(sections int) string {
@@ -72,30 +82,22 @@ func markdownFixture(sections int) string {
 	return b.String()
 }
 
-// A Markdown file opens as a rendered document: no raw markup, a mode strip,
-// and keys that scroll the document instead of editing its hidden source.
-func TestMarkdownFileOpensRenderedAndReadOnly(t *testing.T) {
+// A Markdown file opens as its live view: the rendered document, edited in
+// place. Markup shows only on the caret's line; keys move the caret and edit
+// the file, and the view scrolls with the caret.
+func TestMarkdownFileOpensLiveAndEditable(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 120, 32)
-	md, sink := startMarkdownFile(t, app, ws.RootPath, "guide.md", markdownFixture(40))
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "guide.md", markdownFixture(40))
 	ed := app.EditorState.Editor
-	revision := ed.Revision()
-	paneJourneyKey(app, 'x', 0)
-	app.Update(tea.PasteMsg{Content: "hidden edit"})
-	if md.Document() != nil || ed.Revision() != revision || ed.Modified() {
-		t.Fatal("input modified the hidden source before the first preview arrived")
+	if md.Mode() != markdownview.Preview || md.Live() == nil {
+		t.Fatalf("a Markdown file opened in %q, want the live preview", md.Mode())
 	}
-	pumpMarkdown(t, app, sink, func() bool { return md.Document() != nil })
-	if md.Mode() != markdownview.Preview {
-		t.Fatalf("a Markdown file opened in %q, want the preview", md.Mode())
+	text := liveText(app, md)
+	if !strings.Contains(text, "Section 1") || strings.Contains(text, "## Section 1") || strings.Contains(text, "**bold**") {
+		t.Fatalf("the live view shows raw Markdown away from the caret:\n%s", text)
 	}
-	_ = app.View()
-	preview := app.mainScreenRect(md.PreviewRect())
-	text := screenText(app, preview)
-	if !strings.Contains(text, "Guide") || strings.Contains(text, "# Guide") || strings.Contains(text, "**bold**") {
-		t.Fatalf("the preview shows raw Markdown:\n%s", text)
-	}
-	for i, label := range []string{"Preview", "Side by side", "Source"} {
+	for i, label := range []string{"Live preview", "Side by side", "Source"} {
 		mode := []markdownview.Mode{markdownview.Preview, markdownview.Split, markdownview.Source}[i]
 		button := app.rootHost.Component(ui.NewID(ui.NewID(md.ID(), "toolbar"), string(mode)))
 		if button == nil || button.Semantics().Label != label || button.Semantics().Selected != (i == 0) {
@@ -103,65 +105,70 @@ func TestMarkdownFileOpensRenderedAndReadOnly(t *testing.T) {
 		}
 	}
 	if !md.SourceRect().Empty() {
-		t.Fatal("the source editor is on screen in the preview")
+		t.Fatal("the source editor is on screen in the live preview")
 	}
-	paneJourneyKey(app, 'x', 0)
-	paneJourneyKey(app, tea.KeyBackspace, 0)
-	if ed.Revision() != revision || ed.Modified() {
-		t.Fatal("a key in the preview edited the hidden source")
+	if app.focusTarget() != FocusEditor || app.mainHost().Focused() != md.Live().ID() || app.markdownPreviewOwnsKeys() {
+		t.Fatal("the live view does not have the keyboard")
 	}
-	before := md.Preview().ScrollModel().Offset()
+	before := md.Live().TopOffset()
 	paneJourneyKey(app, tea.KeyPgDown, 0)
-	if md.Preview().ScrollModel().Offset() <= before {
-		t.Fatal("Page Down did not scroll the rendered document")
+	paneJourneyKey(app, tea.KeyPgDown, 0)
+	_ = app.View()
+	if md.Live().TopOffset() <= before {
+		t.Fatal("Page Down did not move down the document")
 	}
-	paneJourneyKey(app, tea.KeyHome, 0)
-	if md.Preview().ScrollModel().Offset() != 0 {
-		t.Fatal("Home did not return to the top")
+	paneJourneyKey(app, tea.KeyEnd, tea.ModCtrl)
+	for _, r := range "Tail words" {
+		paneJourneyKey(app, r, 0)
+	}
+	if !strings.HasSuffix(ed.Value(), "Tail words") || !ed.Modified() {
+		t.Fatalf("typing did not edit the file: %q", ed.Value()[max(0, len(ed.Value())-40):])
+	}
+	if text := liveText(app, md); !strings.Contains(text, "Tail words") {
+		t.Fatalf("the edit did not show at the caret:\n%s", text)
+	}
+	paneJourneyKey(app, tea.KeyHome, tea.ModCtrl)
+	_ = app.View()
+	if md.Live().TopOffset() != 0 {
+		t.Fatal("Ctrl+Home did not return to the top")
 	}
 }
 
-// Alt+V moves through the three views; side by side shows the editor and the
-// preview, edits appear in the preview, and both sides keep the same part of
-// the file in view.
+// Alt+V moves through the three views. Side by side shows the source and
+// the live view; they share the caret, edits show on both sides at once, and
+// a scroll on either side scrolls the other.
 func TestMarkdownSideBySideFollowsEditsAndScrolling(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 140, 32)
-	md, sink := openMarkdownFile(t, app, ws.RootPath, "notes.md", markdownFixture(60))
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "notes.md", markdownFixture(60))
 	paneJourneyKey(app, 'v', tea.ModAlt)
 	if md.Mode() != markdownview.Split {
-		t.Fatalf("Alt+V from the preview showed %q, want side by side", md.Mode())
+		t.Fatalf("Alt+V from the live preview showed %q, want side by side", md.Mode())
 	}
 	if md.SourceRect().Empty() || md.PreviewRect().Empty() {
-		t.Fatal("side by side does not show both the source and the preview")
+		t.Fatal("side by side does not show both the source and the live view")
 	}
-	ed := app.EditorState.Editor
+	ed, live := app.EditorState.Editor, md.Live()
 	ed.ScrollToLine(120)
 	_ = app.View()
-	doc := md.Document()
-	want := int(doc.RowForLine(ed.TopLine()) + .5)
-	if got := md.Preview().ScrollModel().Offset(); got < want-1 || got > want+1 {
-		t.Fatalf("the preview is at row %d; the editor's top line maps to row %d", got, want)
+	if got, want := live.TopOffset(), ed.LineOffset(int(ed.TopLine())); got < want-120 || got > want+120 {
+		t.Fatalf("the live view starts at byte %d; the editor's top line starts at %d", got, want)
 	}
-	// The preview leads when the user scrolls it.
-	md.Preview().ScrollModel().ScrollTo(10)
+	// The live view leads when the user scrolls it.
+	live.ScrollToOffset(ed.LineOffset(10))
 	_ = app.View()
-	if want, line := doc.LineForRow(10), ed.TopLine(); line < want-1 || line > want+1 {
-		t.Fatalf("scrolling the preview to row 10 put the editor at line %g, want %g", line, want)
+	if line := ed.TopLine(); line < 9 || line > 11 {
+		t.Fatalf("scrolling the live view to line 10 put the editor at line %g", line)
 	}
-	// Typing in the source shows in the preview without blanking it.
-	ed.ScrollToLine(0)
-	_ = app.View()
-	for _, r := range "Fresh words" {
+	paneJourneyKey(app, tea.KeyHome, tea.ModCtrl)
+	for _, r := range "Fresh words " {
 		paneJourneyKey(app, r, 0)
 	}
-	if md.Document() == nil {
-		t.Fatal("the preview went blank during an edit")
+	if text := liveText(app, md); !strings.Contains(text, "Fresh words") {
+		t.Fatalf("the edit did not reach the live view:\n%s", text)
 	}
-	pumpMarkdown(t, app, sink, func() bool { return md.Document().Revision == ed.Revision() })
-	_ = app.View()
-	if text := screenText(app, app.mainScreenRect(md.PreviewRect())); !strings.Contains(text, "Fresh words") {
-		t.Fatalf("the edit did not reach the preview:\n%s", text)
+	if source := screenText(app, app.mainScreenRect(md.SourceRect())); !strings.Contains(source, "Fresh words") {
+		t.Fatalf("the edit did not reach the source:\n%s", source)
 	}
 	paneJourneyKey(app, 'v', tea.ModAlt)
 	if md.Mode() != markdownview.Source || !md.PreviewRect().Empty() || md.SourceRect().Empty() {
@@ -173,38 +180,41 @@ func TestMarkdownSideBySideFollowsEditsAndScrolling(t *testing.T) {
 	}
 }
 
-// Leaving the preview keeps the reading position: the source opens at the
-// part of the file that was on screen, and the preview returns to it.
-func TestMarkdownModeSwitchKeepsThePosition(t *testing.T) {
+// The caret is shared, so switching views keeps the place: the source opens
+// on the caret's line and the live view returns to it.
+func TestMarkdownModeSwitchKeepsTheCaret(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 120, 30)
 	md, _ := openMarkdownFile(t, app, ws.RootPath, "long.md", markdownFixture(80))
-	md.Preview().ScrollModel().ScrollTo(200)
-	_ = app.View()
-	line := md.Document().LineForRow(float64(md.Preview().ScrollModel().Offset()))
+	ed := app.EditorState.Editor
+	at := strings.Index(ed.Value(), "## Section 50")
+	ed.PlaceCaret(at+3, false)
+	if text := liveText(app, md); !strings.Contains(text, "Section 50") {
+		t.Fatalf("the live view did not show the caret's line:\n%s", text)
+	}
+	line := ed.OffsetLine(at)
 	if !app.setMarkdownMode(markdownview.Source) {
 		t.Fatal("the Markdown tab did not change mode")
 	}
 	_ = app.View()
-	if got := app.EditorState.Editor.TopLine(); got < line-2 || got > line+2 {
-		t.Fatalf("the source opened at line %g; the preview showed line %g", got, line)
+	if top := int(ed.TopLine()); line < top || line >= top+md.SourceRect().H {
+		t.Fatalf("the source opened at line %d; the caret is on line %d", top, line)
 	}
 	app.setMarkdownMode(markdownview.Preview)
-	_ = app.View()
-	if got := md.Preview().ScrollModel().Offset(); got < 195 || got > 205 {
-		t.Fatalf("the preview returned to row %d, want about 200", got)
+	if text := liveText(app, md); !strings.Contains(text, "Section 50") {
+		t.Fatalf("the live view did not return to the caret:\n%s", text)
 	}
 }
 
-// Ctrl+F in the preview searches the rendered document with the shared find
-// window, named after the file.
-func TestMarkdownPreviewFind(t *testing.T) {
+// Ctrl+F in the live view opens the editor's find window: the live view
+// shows the same text, and a match moves the shared caret.
+func TestMarkdownLiveFind(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 120, 30)
-	md, _ := openMarkdownFile(t, app, ws.RootPath, "find.md", markdownFixture(30))
+	openMarkdownFile(t, app, ws.RootPath, "find.md", markdownFixture(30))
 	paneJourneyKey(app, 'f', tea.ModCtrl)
-	if app.find.chat != md.Preview() || app.find.chatTitle != "find.md" {
-		t.Fatalf("Ctrl+F did not search the preview: %v %q", app.find.chat == md.Preview(), app.find.chatTitle)
+	if app.find.replace == nil || app.find.chat != nil {
+		t.Fatal("Ctrl+F did not open the editor's find window")
 	}
 	app.closeFindReplace()
 }
@@ -224,30 +234,25 @@ func TestMarkdownToolbarClickSwitchesTheView(t *testing.T) {
 	if md.Mode() != markdownview.Source {
 		t.Fatalf("clicking Source showed %q", md.Mode())
 	}
-	if app.focusTarget() != FocusEditor || app.markdownPreviewOwnsKeys() {
+	if app.focusTarget() != FocusEditor || app.markdownPreviewOwnsKeys() || app.activeLive() != nil {
 		t.Fatal("the source did not take the keys after the switch")
 	}
 }
 
-func TestMarkdownPreviewLeavesChatBoundaryBeforeScrollbar(t *testing.T) {
+// Text stops a blank column before the scrollbar, which stays at the right
+// edge of the live view.
+func TestMarkdownLiveLeavesBoundaryBeforeScrollbar(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 80, 24)
 	md, _ := openMarkdownFile(t, app, ws.RootPath, "boundary.md", strings.Repeat(strings.Repeat("word ", 80)+"\n\n", 20))
-	preview, ok := app.screenRectOf(md.Preview().ID())
-	if !ok {
-		t.Fatal("preview did not mount")
+	r := app.mainScreenRect(md.PreviewRect())
+	bar := ui.Rect{X: r.X + r.W - 1, Y: r.Y, W: 1, H: r.H}
+	if got := paneJourneyText(app, bar); !strings.ContainsAny(got, "│┃") {
+		t.Fatalf("a long document painted no scrollbar: %q", got)
 	}
-	bar, ok := app.screenRectOf(ui.NewID(md.Preview().ID(), "scrollbar"))
-	if !ok || bar.Empty() {
-		t.Fatal("long document did not paint a scrollbar")
-	}
-	left := preview.X + app.Theme.Spacing.PadLR
-	if md.Document().Width != bar.X-left-1 {
-		t.Fatalf("wrap ends at column %d; scrollbar starts at %d, want one blank column", left+md.Document().Width, bar.X)
-	}
-	l := ui.Rect{X: bar.X - 1, Y: bar.Y, W: 1, H: bar.H}
-	if got := strings.TrimSpace(paneJourneyText(app, l)); got != "" {
-		t.Fatalf("text entered the chat boundary: %q", got)
+	gap := ui.Rect{X: bar.X - 1, Y: bar.Y, W: 1, H: bar.H}
+	if got := strings.TrimSpace(paneJourneyText(app, gap)); got != "" {
+		t.Fatalf("text entered the boundary before the scrollbar: %q", got)
 	}
 }
 
@@ -287,13 +292,16 @@ func TestMarkdownSelectedIconStaysLitAfterPointerLeaves(t *testing.T) {
 	}
 }
 
-func TestShortMarkdownUsesBothContentRails(t *testing.T) {
+// A short document fills the view's width and shows no scrollbar.
+func TestShortMarkdownShowsNoScrollbar(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 80, 24)
-	md, sink := openMarkdownFile(t, app, ws.RootPath, "short.md", "One paragraph.")
-	width := md.PreviewRect().W
-	pumpMarkdown(t, app, sink, func() bool { return md.Document().Width == width-2 })
-	if md.Preview().ScrollModel().MaxOffset() != 0 {
-		t.Fatal("short document gained a scrollbar")
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "short.md", "One paragraph.")
+	r := app.mainScreenRect(md.PreviewRect())
+	if got := strings.TrimSpace(paneJourneyText(app, ui.Rect{X: r.X + r.W - 1, Y: r.Y, W: 1, H: r.H})); got != "" {
+		t.Fatalf("a short document painted a scrollbar: %q", got)
+	}
+	if text := liveText(app, md); !strings.Contains(text, "One paragraph.") {
+		t.Fatalf("the short document is missing:\n%s", text)
 	}
 }

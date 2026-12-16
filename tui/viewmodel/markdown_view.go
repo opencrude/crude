@@ -12,6 +12,7 @@ import (
 	"crude/insight/catalog"
 	"crude/tui/editor"
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/shellchat"
 	"crude/tui/ui"
@@ -20,10 +21,11 @@ import (
 
 // A Markdown or SVG file opens in an ordinary editor tab with viewer
 // controls: Preview, Side by side or Source. The editor owns the text, save,
-// undo and language features; markdownview renders its buffer off the UI
-// goroutine: Markdown with the chat's Markdown renderer, SVG with the image
-// pipeline that draws every picture. The mode is per tab; new tabs take the
-// Editor › Markdown and SVG files setting.
+// undo and language features. A Markdown file's preview is the live view
+// (markdownlive): the rendered document, edited in place, with the caret and
+// the text shared with the editor. An SVG's preview is drawn off the UI
+// goroutine by the image pipeline that draws every picture. The mode is per
+// tab; new tabs take the Editor › Markdown and SVG files setting.
 
 // previewKind maps the catalog's file preview to the tab's renderer.
 func previewKind(format catalog.Preview) (markdownview.Kind, bool) {
@@ -46,7 +48,8 @@ func markdownLinks(file string) rendering.MarkdownLinks {
 // markdownScreen creates the rendered view of an editor tab for a Markdown
 // or SVG file, or returns nil. writing marks text the user is writing: a tab
 // that just became such a file. It and a file that does not exist yet keep
-// the source on screen, so a Preview setting shows side by side.
+// an SVG's source on screen, so a Preview setting shows side by side. A
+// Markdown file's live view is editable, so it keeps the setting.
 func (p *mainPaneLayout) markdownScreen(tab *window.Tab, kind markdownview.Kind, writing bool) *markdownview.Screen {
 	m := p.app
 	file := m.editorPathFromTabTitle(tab.Title)
@@ -62,8 +65,9 @@ func (p *mainPaneLayout) markdownScreen(tab *window.Tab, kind markdownview.Kind,
 		// A proposed plan opens to be reviewed: its comments and review bar
 		// belong to the source. The strip still shows its preview.
 		mode = markdownview.Source
-	case writing && mode == markdownview.Preview:
-		// The preview alone ignores typing; keys would be lost.
+	case writing && mode == markdownview.Preview && kind == markdownview.SVG:
+		// An SVG preview alone ignores typing; keys would be lost. The live
+		// Markdown view takes typing itself.
 		mode = markdownview.Split
 	}
 	bus := m.eventBus
@@ -170,6 +174,7 @@ func (m *App) configureMarkdown(g *mainPaneGroup, md *markdownview.Screen, ed *e
 	md.Bind(g.view.editor, ed, links)
 	if ed != nil {
 		md.SetPictures(m.previewPictures(ed.FilePath()))
+		md.SetLivePictures(m.livePictures(ed.FilePath()))
 	}
 	md.SetTokens(m.rootHost.Tokens())
 	md.Arrange(body)
@@ -203,6 +208,23 @@ func (m *App) applyMarkdownRendered(msg markdownview.RenderedMsg) {
 	}
 }
 
+// applyLivePicture installs a picture in the live Markdown view that asked
+// for it. A closed tab's picture finds no owner and is dropped.
+func (m *App) applyLivePicture(msg markdownlive.PictureMsg) {
+	if m.panes.layout == nil {
+		return
+	}
+	for _, v := range m.panes.layout.views {
+		if v.markdown != nil && v.markdown.ApplyPicture(msg) {
+			if m.rootHost != nil {
+				m.rootHost.MarkComponentPaint(v.markdown.Live().ID())
+			}
+			m.forceFrame()
+			return
+		}
+	}
+}
+
 // activeMarkdown returns the Markdown screen of the focused editor tab.
 func (m *App) activeMarkdown() *markdownview.Screen {
 	if m.panes.layout == nil || m.Win == nil || m.EditorState == nil || m.EditorState.Editor == nil {
@@ -216,6 +238,16 @@ func (m *App) activeMarkdown() *markdownview.Screen {
 		return v.markdown
 	}
 	return nil
+}
+
+// activeLive returns the live view of the focused Markdown tab when it has
+// the keyboard.
+func (m *App) activeLive() *markdownlive.View {
+	md := m.activeMarkdown()
+	if md == nil || !md.LiveOwnsKeys(m.mainHost().Focused()) {
+		return nil
+	}
+	return md.Live()
 }
 
 // markdownPreviewOwnsKeys reports a focused Markdown tab that shows only its

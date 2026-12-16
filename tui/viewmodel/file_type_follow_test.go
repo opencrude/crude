@@ -40,8 +40,16 @@ func TestUntitledLanguageSwitchesViewerWithoutReopening(t *testing.T) {
 	}{{"Markdown", markdownview.Markdown}, {"SVG", markdownview.SVG}} {
 		choose(entry.name)
 		md := app.activeMarkdown()
-		if md == nil || md.Kind() != entry.kind || md.SourceRect().Empty() || md.PreviewRect().Empty() {
-			t.Fatalf("no source and preview after selecting %s", entry.name)
+		// Markdown opens its live view, which edits the text in place; an
+		// SVG drawing shows beside its source.
+		ready := md != nil && md.Kind() == entry.kind && !md.PreviewRect().Empty()
+		if entry.kind == markdownview.Markdown {
+			ready = ready && md.Live() != nil && app.activeLive() != nil
+		} else {
+			ready = ready && !md.SourceRect().Empty()
+		}
+		if !ready {
+			t.Fatalf("no editable view after selecting %s", entry.name)
 		}
 	}
 	choose("Jupyter Notebook")
@@ -72,22 +80,20 @@ func typeInto(t *testing.T, app *App, text string) {
 	}
 }
 
-// renderedPreview waits for the focused Markdown tab's rendering of the
-// editor's current revision and returns the painted preview text.
+// renderedPreview returns the painted text of the focused Markdown tab's
+// live view. The live view draws the editor's current text at once.
 func renderedPreview(t *testing.T, shell remoteJourneyShell) string {
 	t.Helper()
 	app := shell.app
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		_ = app.View()
-		md := app.activeMarkdown()
-		return md != nil && md.Document() != nil && md.Document().Revision == app.EditorState.Editor.Revision()
-	})
-	_ = app.View()
-	return screenText(app, app.mainScreenRect(app.activeMarkdown().PreviewRect()))
+	md := app.activeMarkdown()
+	if md == nil || md.Live() == nil {
+		t.Fatal("no live Markdown view is on screen")
+	}
+	return liveText(app, md)
 }
 
-// A new buffer saved as a Markdown file shows its preview at once. The text
-// stays editable beside it, so typing after Save is never lost to a preview.
+// A new buffer saved as a Markdown file shows its live view at once. The
+// live view is the editor, so typing after Save is never lost.
 func TestNewBufferSavedAsMarkdownShowsPreviewWithoutReopening(t *testing.T) {
 	root := t.TempDir()
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), root)
@@ -116,14 +122,15 @@ func TestNewBufferSavedAsMarkdownShowsPreviewWithoutReopening(t *testing.T) {
 	if md == nil {
 		t.Fatal("the saved Markdown file showed no Markdown views until the tab was reopened")
 	}
-	if md.Mode() != markdownview.Split || md.SourceRect().Empty() || md.PreviewRect().Empty() {
-		t.Fatalf("the saved file opened in %q; the text being written must stay on screen beside the preview", md.Mode())
+	if md.Mode() != markdownview.Preview || md.Live() == nil || md.PreviewRect().Empty() || app.markdownPreviewOwnsKeys() {
+		t.Fatalf("the saved file opened in %q; it must open in the live view, ready to type", md.Mode())
 	}
-	button := app.rootHost.Component(ui.NewID(ui.NewID(md.ID(), "toolbar"), string(markdownview.Split)))
+	button := app.rootHost.Component(ui.NewID(ui.NewID(md.ID(), "toolbar"), string(markdownview.Preview)))
 	if button == nil || !button.Semantics().Selected {
 		t.Fatal("the Markdown toolbar does not show the selected view")
 	}
-	if text := renderedPreview(t, shell); !strings.Contains(text, "Notes") || strings.Contains(text, "# Notes") || strings.Contains(text, "**draft**") {
+	// The caret is on the last line, so only that line shows its markup.
+	if text := renderedPreview(t, shell); !strings.Contains(text, "Notes") || strings.Contains(text, "# Notes") {
 		t.Fatalf("the preview does not render the saved file:\n%s", text)
 	}
 	typeInto(t, app, " More")
@@ -165,8 +172,8 @@ func TestRenamedFileFollowsItsNewFileType(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return ed.FilePath() == markdown })
 	_ = app.View()
 	md := app.activeMarkdown()
-	if md == nil || md.Mode() != markdownview.Split {
-		t.Fatalf("renaming to .md did not show the Markdown views beside the text: %v", md)
+	if md == nil || md.Mode() != markdownview.Preview || app.markdownPreviewOwnsKeys() {
+		t.Fatalf("renaming to .md did not show the live Markdown view: %v", md)
 	}
 	if text := renderedPreview(t, shell); !strings.Contains(text, "Plan") || strings.Contains(text, "# Plan") {
 		t.Fatalf("the renamed file's preview does not render it:\n%s", text)
@@ -176,14 +183,14 @@ func TestRenamedFileFollowsItsNewFileType(t *testing.T) {
 	}
 
 	// A Markdown file renamed to another Markdown name keeps the view the user chose.
-	app.setMarkdownMode(markdownview.Preview)
+	app.setMarkdownMode(markdownview.Split)
 	moved := filepath.Join(root, "plan.md")
 	if err := app.relocateTreePath(markdown, moved); err != nil {
 		t.Fatal(err)
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return ed.FilePath() == moved })
 	_ = app.View()
-	if got := app.activeMarkdown(); got != md || got.Mode() != markdownview.Preview {
+	if got := app.activeMarkdown(); got != md || got.Mode() != markdownview.Split {
 		t.Fatal("a rename between Markdown names replaced the tab's chosen view")
 	}
 
@@ -229,8 +236,8 @@ func TestRenamedFileDropsProblemsOfItsOldName(t *testing.T) {
 	}
 }
 
-// Opening a new Markdown file directly (crude new.md) shows its text ready to
-// type, not an empty preview that ignores keys. The file appears only on Save.
+// Opening a new Markdown file directly (crude new.md) shows its live view
+// ready to type. The file appears only on Save.
 func TestFileEntryNewMarkdownFileOpensReadyToType(t *testing.T) {
 	store, err := clientstate.Open(filepath.Join(t.TempDir(), "clients.db"))
 	if err != nil {
@@ -250,7 +257,7 @@ func TestFileEntryNewMarkdownFileOpensReadyToType(t *testing.T) {
 	paneJourneySize(app, 140, 32)
 	ed := app.EditorState.Editor
 	md := app.activeMarkdown()
-	if md == nil || md.Mode() != markdownview.Split || app.markdownPreviewOwnsKeys() {
+	if md == nil || md.Mode() != markdownview.Preview || app.markdownPreviewOwnsKeys() || app.activeLive() == nil {
 		t.Fatalf("a new Markdown file opened without its text on screen: %v", md)
 	}
 	typeInto(t, app, "# Hello")
@@ -266,10 +273,12 @@ func TestFileEntryNewMarkdownFileOpensReadyToType(t *testing.T) {
 		data, e := os.ReadFile(path)
 		return e == nil && string(data) == "# Hello"
 	})
-	if got := app.activeMarkdown(); got != md || got.Mode() != markdownview.Split {
+	if got := app.activeMarkdown(); got != md || got.Mode() != markdownview.Preview {
 		t.Fatal("saving the new file changed its view")
 	}
-	if text := renderedPreview(t, shell); !strings.Contains(text, "Hello") || strings.Contains(text, "# Hello") {
+	// The caret is on the heading, so its marker shows; the rule under it
+	// shows that it is drawn as a heading.
+	if text := renderedPreview(t, shell); !strings.Contains(text, "Hello") || !strings.Contains(text, "━") {
 		t.Fatalf("the new file's preview does not render it:\n%s", text)
 	}
 }

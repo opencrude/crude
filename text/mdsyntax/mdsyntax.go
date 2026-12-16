@@ -116,6 +116,7 @@ type Line struct {
 // Align is a table column's alignment.
 type Align uint8
 
+// The column alignments that a table's delimiter row can set.
 const (
 	AlignNone Align = iota
 	AlignLeft

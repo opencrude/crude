@@ -90,3 +90,29 @@ func (e *Editor) ReplaceSources(edits []document.Edit, caret int) error {
 	}
 	return nil
 }
+
+// LineOffset returns the byte offset where a zero-based line starts. A line
+// past the end gives the length of the text.
+func (e *Editor) LineOffset(line int) int {
+	if e.buf == nil {
+		return 0
+	}
+	e.buf.ensureCache()
+	offsets := e.buf.lineOffsets
+	switch {
+	case len(offsets) == 0 || line <= 0:
+		return 0
+	case line >= len(offsets):
+		return len(e.buf.cachedBytes)
+	}
+	return offsets[line]
+}
+
+// OffsetLine returns the zero-based line that holds a byte offset.
+func (e *Editor) OffsetLine(offset int) int {
+	if e.buf == nil {
+		return 0
+	}
+	e.buf.ensureCache()
+	return max(0, e.buf.lineAtOffset(min(len(e.buf.cachedBytes), max(0, offset))))
+}

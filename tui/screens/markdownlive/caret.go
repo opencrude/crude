@@ -243,6 +243,17 @@ func (v *View) cellAt(p viewPos, vcol int) *vcell {
 	return nil
 }
 
+// cellSpan returns the source range of the text cell at column vcol of
+// row p, or off twice when the column holds no text.
+func (v *View) cellSpan(p viewPos, vcol, off int) (int, int) {
+	c := v.cellAt(p, vcol)
+	if c == nil || !c.stop() || c.end <= c.src || c.pic != nil {
+		return off, off
+	}
+	base := v.base(p.block)
+	return base + int(c.src), base + int(c.end)
+}
+
 // pointerState follows a mouse press.
 type pointerState struct {
 	down      bool
@@ -383,7 +394,7 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 				return v.toggleTask(v.base(p.block)+int(c.end), paint)
 			}
 			if c.link != "" && (m.Mod&tea.ModCtrl != 0 || m.Mod&tea.ModSuper != 0 || !ctx.Focused) {
-				if act := v.linkAction(c.link); act != nil {
+				if act, ok := v.linkAction(c.link); ok {
 					paint.Action = act
 					return paint
 				}
@@ -401,7 +412,7 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		switch pt.clicks {
 		case 1:
 			v.moveCaret(off, m.Mod&tea.ModShift != 0, false)
-			pt.anchorLo, pt.anchorHi = off, off
+			pt.anchorLo, pt.anchorHi = v.cellSpan(p, x, off)
 		case 2:
 			lo, hi := wordAt(v.src, off)
 			pt.anchorLo, pt.anchorHi = lo, hi
@@ -440,8 +451,10 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		case 3:
 			v.selectSpan(pt.anchorLo, pt.anchorHi, lineStart(v.src, off), lineEnd(v.src, off))
 		default:
-			v.ed.SelectOffsets(pt.anchorLo, off)
-			v.prepare()
+			// A drag selects whole cells: the pressed one and the one under
+			// the pointer, as in the other text views.
+			lo, hi := v.cellSpan(p, x, off)
+			v.selectSpan(pt.anchorLo, pt.anchorHi, lo, hi)
 		}
 		return paint
 	case ui.EventMouseRelease:

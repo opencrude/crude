@@ -359,7 +359,12 @@ func (m *App) syncRootFocus() {
 				}
 			}
 			if md := m.activeMarkdown(); md != nil && !md.PreviewRect().Empty() {
-				if current := m.mainHost().Focused(); md.ToolbarOwnsFocus(current) {
+				current := m.mainHost().Focused()
+				if live, ok := md.LiveFocus(current); ok {
+					// The live view is the text: the toolbar keeps no focus
+					// that typing would lose.
+					id = live
+				} else if md.ToolbarOwnsFocus(current) {
 					if md.PreviewOwnsKeys() {
 						id = current
 					}

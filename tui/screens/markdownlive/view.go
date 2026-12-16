@@ -55,6 +55,7 @@ type View struct {
 
 	blink     ui.CursorBlinkState
 	pointer   pointerState
+	bar       *ui.ScrollModel // the scrollbar, in bytes
 	placed    []*ui.Picture
 	cellLinks map[string]*cell.Link
 	graphics  ui.ImageGraphics
@@ -146,6 +147,10 @@ func (v *View) Bind(ed *editor.Editor) {
 	v.top, v.caret, v.goal = viewPos{}, -1, -1
 	v.pointer = pointerState{}
 }
+
+// RevealCaret scrolls the caret into view at the next layout, even when it
+// has not moved since the view last showed it.
+func (v *View) RevealCaret() { v.caret = -1 }
 
 // Editor is the bound editor.
 func (v *View) Editor() *editor.Editor { return v.ed }
@@ -517,12 +522,15 @@ func (v *View) prepare() {
 	}
 }
 
+// Children returns nil: the view paints its own rows.
 func (v *View) Children() []ui.Component { return nil }
 
+// Measure takes all the room it is given.
 func (v *View) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
+// Layout sets the text width and brings the view up to date.
 func (v *View) Layout(_ ui.LayoutContext, r ui.Rect) {
 	v.SetBounds(r)
 	pad, inner := ui.ContentInset(r.W-ui.ScrollbarWidth, v.tokens.PadLR())
@@ -538,6 +546,7 @@ func (v *View) Layout(_ ui.LayoutContext, r ui.Rect) {
 	v.prepare()
 }
 
+// Semantics names the view as an editable document.
 func (v *View) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleTextInput, Label: "Markdown document"}
 }
@@ -682,18 +691,16 @@ func (v *View) paintScrollbar(buf *surface.CellBuffer, x, y int) {
 	if first == 0 && last >= total {
 		return
 	}
-	thumbTop := first * v.height / total
-	thumb := max(1, (last-first)*v.height/total)
-	thumbTop = min(thumbTop, v.height-thumb)
+	// The shared painter draws the track and the thumb, with byte offsets
+	// as its rows: the track stays exact in a file of any size.
+	if v.bar == nil {
+		v.bar = ui.NewScrollModel()
+	}
+	v.bar.SetContent(total)
+	v.bar.SetViewport(max(1, last-first))
+	v.bar.ScrollTo(first)
 	for row := range v.height {
-		glyph, ink := '│', pal.border
-		if row >= thumbTop && row < thumbTop+thumb {
-			glyph, ink = '┃', pal.muted
-			if v.pointer.scrollbar {
-				glyph, ink = '█', pal.fg
-			}
-		}
-		buf.Set(x, y+row, cell.NewCell(glyph, ink, pal.bg, 0))
+		buf.Set(x, y+row, ui.ScrollbarCellState(v.bar, v.height, row, v.tokens, pal.bg, v.pointer.scrollbar))
 	}
 }
 
@@ -703,3 +710,29 @@ func (v *View) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacem
 }
 
 var _ ui.ImagePlacer = (*View)(nil)
+
+// TopOffset returns the source offset that the top row shows.
+func (v *View) TopOffset() int {
+	if !v.ready() || v.tree == nil || v.height <= 0 {
+		return 0
+	}
+	p := v.normalize(v.top)
+	base := v.base(p.block)
+	if rows := v.rows(p.block); p.row < len(rows) && rows[p.row].stops {
+		return base + int(rows[p.row].start)
+	}
+	return base
+}
+
+// ScrollToOffset puts the row that shows offset at the top, as far as the
+// end of the document allows. The caret does not move.
+func (v *View) ScrollToOffset(offset int) {
+	if !v.ready() || v.height <= 0 {
+		return
+	}
+	v.palette()
+	v.sync()
+	_, _, v.caret = v.selection()
+	v.top, _ = v.caretPos(max(0, min(offset, len(v.src))))
+	v.clampBottom()
+}

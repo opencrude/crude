@@ -59,6 +59,7 @@ type pictureState struct {
 	drawn      pictureLook
 	chat       *chatPictures
 	previews   map[pictureFolder]*documentPictures
+	live       map[pictureFolder]*livePictures
 	ringReady  func()
 	ringSpec   ui.RingImage
 	ringKey    string
@@ -81,7 +82,8 @@ type pictureFolder struct {
 // a Kitty terminal draws, and its cell preview and placeholders.
 type cachedPicture struct {
 	markdownview.Drawing
-	bytes int64
+	bytes    int64
+	baseline int // a formula's baseline row
 }
 
 func cachedPictureBytes(c cachedPicture) int64 { return c.bytes }
@@ -132,7 +134,7 @@ func (m *App) refreshPictures() {
 	}
 	p.drawn = look
 	p.generation++
-	p.previews = nil
+	p.previews, p.live = nil, nil
 	generation, bus := p.generation, m.eventBus
 	p.emptyKey = ""
 	p.emptyReady = func() {
@@ -369,11 +371,15 @@ func fitPicture(ctx context.Context, data []byte, options imagepreview.FitOption
 	if err != nil {
 		return cachedPicture{}, err
 	}
+	return fittedPicture(fitted), nil
+}
+
+func fittedPicture(fitted imagepreview.Fitted) cachedPicture {
 	// The cell preview keeps two colors per cell; placeholders one string.
 	derived := int64(fitted.Cols*fitted.Rows) * 64
 	drawing := markdownview.Drawing{Picture: ui.NewPicture(fitted.Cols, fitted.Rows, fitted.Pixels, fitted.Resource),
 		Width: fitted.Width, Height: fitted.Height, Missing: fitted.Missing}
-	return cachedPicture{Drawing: drawing, bytes: fitted.Bytes() + derived}, nil
+	return cachedPicture{Drawing: drawing, bytes: fitted.Bytes() + derived}
 }
 
 // pictureKey binds the source bytes and the complete rendering options.

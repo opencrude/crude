@@ -218,22 +218,6 @@ func TestChatRepliesShowEmbeddedImagesAsPictures(t *testing.T) {
 	pumpMarkdown(t, app, sink, func() bool { app.paintShellFrame(); return len(app.View().Images) == 1 })
 }
 
-// pictureRows counts the picture rows of a rendered document.
-func pictureRows(doc *markdownview.Document) int {
-	count := 0
-	if doc == nil {
-		return 0
-	}
-	for _, row := range doc.Rows {
-		for _, line := range row.Native {
-			if picture, _, _ := line.Picture(); picture != nil {
-				count++
-			}
-		}
-	}
-	return count
-}
-
 // A Markdown file shows the images beside it as pictures.
 func TestMarkdownPreviewShowsImagesBesideTheFile(t *testing.T) {
 	app, ws := newRealShellApp(t)
@@ -245,10 +229,12 @@ func TestMarkdownPreviewShowsImagesBesideTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	md, sink := openMarkdownFile(t, app, ws.RootPath, "guide.md", "# Guide\n\n![The diagram](img/diagram.png)\n\nThe text after it.")
-	pumpMarkdown(t, app, sink, func() bool { return pictureRows(md.Document()) > 0 })
-	text := screenText(app, ui.Rect{W: app.width, H: app.height})
-	if !strings.Contains(text, "The diagram") || !strings.Contains(text, "The text after it.") {
-		t.Fatalf("the preview lost its text:\n%s", text)
+	// The caret starts on the heading, so the image line shows its picture.
+	// Without terminal graphics the picture is drawn with half blocks.
+	pumpMarkdown(t, app, sink, func() bool { return strings.ContainsAny(liveText(app, md), "▀▄") })
+	text := liveText(app, md)
+	if strings.Contains(text, "![") || strings.Contains(text, "img/diagram.png") || !strings.Contains(text, "The text after it.") {
+		t.Fatalf("the live view shows the image's Markdown or lost its text:\n%s", text)
 	}
 }
 

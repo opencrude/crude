@@ -414,18 +414,19 @@ func (v *View) toggleTask(box int, res ui.EventResult) ui.EventResult {
 	return res
 }
 
-// linkAction returns what a click on a link does: a link to a heading of
-// this document moves the caret there; others open as every link in Crude
-// opens.
-func (v *View) linkAction(dest string) *ui.Action {
+// linkAction does what a click on a link does: a link to a heading of this
+// document moves the caret there; others open as every link in Crude opens,
+// by the returned action. It reports whether the click did anything.
+func (v *View) linkAction(dest string) (*ui.Action, bool) {
 	if frag, ok := strings.CutPrefix(dest, "#"); ok {
-		if at := v.headingOffset(frag); at >= 0 {
+		at := v.headingOffset(frag)
+		if at >= 0 {
 			v.moveCaret(at, false, false)
-			return &ui.Action{ID: "markdown.live.jump"}
 		}
-		return nil
+		return nil, at >= 0
 	}
-	return ui.LinkAction(cell.NewLink(rendering.ResolveMarkdownLink(dest, v.links), ""))
+	act := ui.LinkAction(cell.NewLink(rendering.ResolveMarkdownLink(dest, v.links), ""))
+	return act, act != nil
 }
 
 // headingOffset finds the heading whose anchor is slug, as GitHub writes

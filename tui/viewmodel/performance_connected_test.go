@@ -67,8 +67,7 @@ func TestPerformanceSaveReportThroughDashboard(t *testing.T) {
 	if md == nil {
 		t.Fatal("the saved report did not open as a Markdown tab")
 	}
-	pumpMarkdown(t, app, sink, func() bool { return md.Document() != nil })
-	if text := paneJourneyText(app, app.mainScreenRect(md.PreviewRect())); !strings.Contains(text, "Crude performance report") {
+	if text := liveText(app, md); !strings.Contains(text, "Crude performance report") {
 		t.Fatalf("the opened report did not render its title: %q", text)
 	}
 }
