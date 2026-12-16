@@ -214,6 +214,27 @@ frames render through the last row. In three native Windows measurements
 5.0–5.6 MB. Full rendering took about 1.8 s with either window in this
 workload. These are projection timings, not terminal frame timings.
 
+## Large Markdown files (2026-12-16)
+
+A Markdown file larger than the editor limit (16 MiB) opens in a large tab. The
+tab keeps a 2 MiB part of the file in memory, reads more in 1 MiB pages and
+moves the part when the view comes near its edge. Measurements on a 46 MB file
+in a 60x40 phone-sized view (`tui/largetext`, Linux, 2.3 GHz Xeon):
+
+- **Far jump** (`BenchmarkLargeJump`): 13 ms for the jump and its first two
+  paints. The part moves, the text parses and the view paints.
+- **Page Down** (`BenchmarkLargePageDown`): 0.42 ms with its paint.
+- **Typing** (`BenchmarkLargeTyping`): 1.4 to 1.6 ms for one character in the
+  middle of the file and its paint.
+- **Search** (`BenchmarkLargeFind`): 94 to 116 ms to read all 46 MB once for
+  text that is not there. A search reads at most 32 pages in one step, so the
+  screen stays live.
+- **Markdown tree** (`BenchmarkTreeTyping`, `text/mdsyntax`): 1.1 ms for one
+  typed character in a 2 MiB text.
+
+The test files are in memory. A real file also waits for the core to read each
+1 MiB page.
+
 ## Git Changes with hundreds of files (2026-12-13)
 
 On the Crude checkout with 217 changed files, opening Changes compared every

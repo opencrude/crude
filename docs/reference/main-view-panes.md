@@ -19,6 +19,7 @@ the saved client view is separate from session persistence. Ordinary floating wi
 | `tui/viewmodel/image_files.go`, `tui/viewmodel/image_residency.go`, `tui/screens/imageviewer/` | Read-only raster tabs, snapshot lifetimes, independent viewports and terminal placements |
 | `tui/viewmodel/model_files.go`, `tui/screens/sceneview/`, `tui/scene3d/` | Read-only 3D model tabs, their scenes, frame workers and terminal placements |
 | `tui/screens/markdownview/`, `tui/viewmodel/markdown_view.go` | Markdown and SVG previews in ordinary file tabs. The editor owns source and save; [rich content](./rich-content.md) owns rendering and links. |
+| `tui/screens/largeview/`, `tui/viewmodel/large_files.go` | Large Markdown file tabs: a file over the editor limit, shown and edited in the live view from pages the core reads. See [large Markdown files](./editor.md#large-markdown-files). |
 | `tui/placenav/`, `tui/viewmodel/navigation_history.go` | Go Back / Go Forward places; App restores them in the appropriate pane |
 | `tui/viewstate/` | Private layout and pane record validation, with version-ordered writes |
 | `tui/viewmodel/floating_panes.go` | Pane windows: one WM window per floating group, window/group focus agreement, host resolution for focus and geometry |

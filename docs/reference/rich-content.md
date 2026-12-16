@@ -20,7 +20,7 @@ terminal owns the grid its program paints (see [in-app terminals](in-app-termina
 | Chat messages (assistant, user, agent messages, assignments) | Markdown | `shellchat.Screen` | Markdown links and file references | Yes, prepared on workers |
 | Reasoning | Markdown | `shellchat.Screen` reasoning pane | Yes | No: images stay links |
 | Tool output in the chat | ANSI text | `shellchat.Screen` | OSC 8 links | No |
-| Markdown file preview | Markdown | `shellchat.Screen` in document mode | Relative to the file | Yes, beside the file too |
+| Markdown file Preview and large Markdown files | Markdown, edited in place | `markdownlive.View` | Relative to the file; Ctrl+click opens | Yes, beside the file too; math and Mermaid too |
 | SVG file preview | SVG | `imageviewer.Screen` plus document status rows | — | Zoom and pan the whole drawing |
 | 3D model file (OBJ, STL, PLY, OFF, glTF, GLB) | Meshes, lines and points | `sceneview.Screen` | — | One frame of the view, drawn by `scene3d` on a worker |
 | Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
@@ -161,6 +161,18 @@ budget, and it shows a trace, not a document.
   (`attachment:name.png`), go through the same pictures. HTML tables
   show as aligned text, and LaTeX shows as Unicode text. See
   [notebook files](main-view-panes.md#notebook-files).
+- **Math and Mermaid.** The live Markdown view draws TeX math (`$…$`, `$$…$$`
+  and `math` code blocks) with KaTeX and Mermaid code blocks with the Mermaid
+  engine. Both are bundled WebAssembly modules in the SVG engine's sandbox: no
+  host imports, no network, and compiled code only in the private cache. KaTeX
+  lays a formula out with its own fonts and reports the row of its baseline,
+  so inline math sits on the text line. The Mermaid engine lays out every
+  Mermaid diagram family with the dagre and Cytoscape layouts (not the
+  EPL-licensed ELK layout) and outlines labels with DejaVu fonts. It takes the
+  theme's colors unless the diagram picks its own theme. Pictures come through
+  the same cache and draw through Kitty, Sixel or half-block cells. Without
+  native pictures, math shows as Unicode text (`tui/mathtext`). A formula or
+  diagram that fails to draw shows its source and the error.
 - **Chat.** A message that names images renders block by block. While a
   picture is prepared the message keeps the link; when it is ready only the
   messages that waited render again. Live and hydrated messages render the
@@ -169,8 +181,10 @@ budget, and it shows a trace, not a document.
 ## Readers
 
 Documents are read in one reader: `shellchat.Screen` in document mode. The
-chat, the Markdown and SVG previews, editor popovers and completion
-documentation all use it, so they select, copy and scroll the same way.
+chat, the SVG preview, editor popovers and completion documentation all use
+it, so they select, copy and scroll the same way. A Markdown file is not only
+read: its Preview is the live editor (`markdownlive.View`, see
+[editor](editor.md#markdown-and-svg-files)), which has a caret and typing.
 
 - Drag or Shift+arrow selects text. Ctrl+A selects the whole document.
   Ctrl+C copies the selection, and Esc clears it before closing a reader.
@@ -198,6 +212,10 @@ documentation all use it, so they select, copy and scroll the same way.
 | Editor popover reader | `tui/viewmodel/rich_reader.go` |
 | Completion documentation | `tui/screens/completion/documentation.go` |
 | Markdown and SVG previews | `tui/screens/markdownview/` |
+| Live Markdown view | `tui/screens/markdownlive/` |
+| Markdown parser and incremental tree | `text/mdsyntax/` |
+| Large Markdown files | `tui/largetext/`, `tui/screens/largeview/`, `tui/viewmodel/large_files.go` |
+| TeX math as Unicode text | `tui/mathtext/` |
 | 3D scene files, camera and renderer | `tui/scene3d/` |
 | 3D scene pane and frame worker | `tui/screens/sceneview/` |
 | 3D model file tabs | `tui/viewmodel/model_files.go` |
@@ -218,6 +236,10 @@ documentation all use it, so they select, copy and scroll the same way.
 - `TestNotebookTreeJourneyEditsCellsThroughTheEditor`,
   `TestNotebookRunsACellOnTheCoreKernel` (`tui/viewmodel`),
   `TestEventsBecomeOutputs` (`tui/screens/notebookview`).
+- `TestLiveRightToLeft`, `TestLiveRightToLeftTable` (`tui/screens/markdownlive`),
+  `TestMarkdownLiveFind`, `TestLargeMarkdownFileOpensEditsAndSaves`
+  (`tui/viewmodel`), `TestLiveViewScrollsThroughALargeDocument`
+  (`tui/largetext`).
 - Product journeys in `tui/viewmodel/rich_content_test.go` and
   `TestSymbolDocumentationShowsEmbeddedImages`.
 - Loader, camera and renderer tests in `tui/scene3d`; pane, input and frame
