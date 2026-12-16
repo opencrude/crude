@@ -1131,7 +1131,8 @@ func orderPos(a, b textPos) (textPos, textPos) {
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "PDF " + s.name, Value: s.status,
 		Description: "Wheel, arrows, Page Up and Page Down scroll. Plus and minus zoom; W fits the width, F fits the page. " +
-			"Ctrl+F finds text; Enter and Shift+Enter go to the next and previous match. Drag to select text and Ctrl+C copies it. " +
+			"Ctrl+F finds text; Enter and " + ui.FormatShortcut(ui.PreviousMatchChord) +
+			" go to the next and previous match. Drag to select text and Ctrl+C copies it. " +
 			"Type a page number to go to that page. O shows the contents."}
 }
 
