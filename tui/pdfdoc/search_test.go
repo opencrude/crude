@@ -33,10 +33,10 @@ func same(a, b []string) bool {
 
 func TestFindNormalizesPDFText(t *testing.T) {
 	cases := []struct {
-		name  string
-		q     Query
-		text  string
-		want  []string
+		name string
+		q    Query
+		text string
+		want []string
 	}{
 		{"case", Query{Text: "hello"}, "Hello HELLO hello", []string{"Hello", "HELLO", "hello"}},
 		{"case sensitive", Query{Text: "Hello", CaseSensitive: true}, "Hello HELLO hello", []string{"Hello"}},

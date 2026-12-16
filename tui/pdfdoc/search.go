@@ -138,7 +138,9 @@ func equalRunes(a, b []rune) bool {
 	return true
 }
 
-func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r) }
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r)
+}
 
 // normalize returns the text as Find reads it and, for each rune of the
 // result, the index of the text rune that it came from.

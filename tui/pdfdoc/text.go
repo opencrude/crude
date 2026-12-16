@@ -292,7 +292,9 @@ func pageLinks(inst *instance, doc references.FPDF_DOCUMENT, page requests.Page,
 	if err != nil {
 		return out
 	}
-	defer func() { _, _ = inst.api.FPDFLink_CloseWebLinks(&requests.FPDFLink_CloseWebLinks{PageLink: web.PageLink}) }()
+	defer func() {
+		_, _ = inst.api.FPDFLink_CloseWebLinks(&requests.FPDFLink_CloseWebLinks{PageLink: web.PageLink})
+	}()
 	count, err := inst.api.FPDFLink_CountWebLinks(&requests.FPDFLink_CountWebLinks{PageLink: web.PageLink})
 	if err != nil {
 		return out
