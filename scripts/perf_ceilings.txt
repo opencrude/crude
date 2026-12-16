@@ -86,6 +86,17 @@ BenchmarkChatStreamPaint_120x40 20000 400
 BenchmarkMixedMarkdownLayout/Reflow 1250000 8500
 BenchmarkMixedMarkdownLayout/Retained 0 0
 BenchmarkMixedMarkdownStreamingBlink 12800 34
+# Markdown editing: one typed character in a 2 MiB Markdown text and the
+# incremental tree update (measured 4,263,196 B / 32).
+BenchmarkTreeTyping 6400000 48
+# Large Markdown files (46 MB, 60x40 live view): a far jump with its two
+# paints, one Page Down, one typed character in the middle, and a search that
+# reads the whole file (measured 27,983,218 B / 102,768; 681,412 B / 1,680;
+# 4,566,930 B / 332; 64,187,684 B / 186, mostly the test's own page copies).
+BenchmarkLargeJump 42000000 154000
+BenchmarkLargePageDown 1030000 2520
+BenchmarkLargeTyping 6900000 500
+BenchmarkLargeFind 96000000 280
 # Chat find over 20 000 messages: counting reads text into reused buffers (the
 # allocations are the benchmark query and rows, not the scan); a streaming frame
 # recounts one row.

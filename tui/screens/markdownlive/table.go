@@ -1,6 +1,7 @@
 package markdownlive
 
 import (
+	"slices"
 	"strings"
 
 	"crude/text/mdsyntax"
@@ -69,15 +70,24 @@ func (c *layoutCtx) table(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 		}
 	}
 	widths := columnWidths(nat, word, room)
+	// A right-to-left table puts its first column on the right.
+	order := make([]int, cols)
+	for j := range order {
+		order[j] = j
+	}
+	rtl := c.tableDirection(n) == bidi.RightToLeft
+	if rtl {
+		slices.Reverse(order)
+	}
 	border := style{fg: pal.border}
 	rule := func(left, mid, right string) []vcell {
 		var b strings.Builder
 		b.WriteString(left)
-		for j, w := range widths {
-			if j > 0 {
+		for k, j := range order {
+			if k > 0 {
 				b.WriteString(mid)
 			}
-			b.WriteString(strings.Repeat(pal.glyphs.tableH, w+2))
+			b.WriteString(strings.Repeat(pal.glyphs.tableH, widths[j]+2))
 		}
 		b.WriteString(right)
 		return decor(nil, b.String(), border)
@@ -91,12 +101,26 @@ func (c *layoutCtx) table(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	g := pal.glyphs.corners
 	addRule(first, rule(g[0], g[1], g[2]))
 	for i, tr := range n.Children {
-		c.tableRow(tr, grid[i], widths, n.Aligns, cont, out)
+		c.tableRow(tr, grid[i], widths, order, rtl, n.Aligns, cont, out)
 		if i == 0 {
 			addRule(cont, rule(g[3], g[4], g[5]))
 		}
 	}
 	addRule(cont, rule(g[6], g[7], g[8]))
+}
+
+// tableDirection is the direction of a table's columns: the first header
+// cell with directional text decides; a header without one takes the
+// direction of the whole table.
+func (c *layoutCtx) tableDirection(n *mdsyntax.Node) bidi.Direction {
+	if len(n.Children) > 0 {
+		for _, tc := range n.Children[0].Children {
+			if dir, words := bidi.ProseDirection(c.src[tc.Content.Start:tc.Content.End], bidi.Auto); words > 0 {
+				return dir
+			}
+		}
+	}
+	return c.direction(n.Lines, n.Start, n.End)
 }
 
 // tableSource shows a table's source lines, the alignment row included.
@@ -162,7 +186,7 @@ func columnWidths(nat, word []int, room int) []int {
 
 // tableRow lays out one table row: each cell wraps in its column, and the
 // row is as tall as its tallest cell.
-func (c *layoutCtx) tableRow(tr *mdsyntax.Node, cells []tableCell, widths []int, aligns []mdsyntax.Align, prefix []vcell, out *[]row) {
+func (c *layoutCtx) tableRow(tr *mdsyntax.Node, cells []tableCell, widths, order []int, rtl bool, aligns []mdsyntax.Align, prefix []vcell, out *[]row) {
 	pal := c.pal
 	wrapped := make([][]row, len(widths))
 	height := 1
@@ -172,15 +196,15 @@ func (c *layoutCtx) tableRow(tr *mdsyntax.Node, cells []tableCell, widths []int,
 		if tc.node != nil {
 			end = int32(c.rel(tc.node.Content.End))
 		}
-		wrapped[j] = wrap(tc.items, wrapSpec{width: w, end: end, dir: tc.dir})
+		wrapped[j] = wrap(tc.items, wrapSpec{width: w, end: end, dir: tc.dir, tight: true})
 		height = max(height, len(wrapped[j]))
 	}
 	bar := style{fg: pal.border}
 	for k := range height {
-		r := row{cells: append([]vcell(nil), prefix...), end: int32(c.rel(tr.End))}
-		for j, w := range widths {
+		r := row{cells: append([]vcell(nil), prefix...), end: int32(c.rel(tr.End)), rtl: rtl}
+		for _, j := range order {
+			w := widths[j]
 			r.cells = decor(r.cells, pal.glyphs.tableV, bar)
-			r.cells = pad(r.cells, 1, cell.NoColor)
 			var cr *row
 			if k < len(wrapped[j]) {
 				cr = &wrapped[j][k]
@@ -199,7 +223,16 @@ func (c *layoutCtx) tableRow(tr *mdsyntax.Node, cells []tableCell, widths []int,
 			if cr != nil && cr.rtl && aligns[j] == mdsyntax.AlignNone {
 				left = max(0, w-tw)
 			}
-			r.cells = pad(r.cells, left, cell.NoColor)
+			// The stop at the end of the cell's text is after the text: on
+			// its left in right-to-left text.
+			endStop := cr != nil && cr.lineEnd
+			rest := w - tw - left + 1
+			if endStop && cr.rtl {
+				r.cells = pad(r.cells, left, cell.NoColor)
+				r.cells = append(r.cells, vcell{text: " ", width: 1, src: cr.end, end: cr.end})
+			} else {
+				r.cells = pad(r.cells, 1+left, cell.NoColor)
+			}
 			if cr != nil {
 				at := cellsWidth(r.cells)
 				r.cells = append(r.cells, cr.cells...)
@@ -207,9 +240,7 @@ func (c *layoutCtx) tableRow(tr *mdsyntax.Node, cells []tableCell, widths []int,
 					r.segs = append(r.segs, bidiSeg{col: at + s.col, line: s.line})
 				}
 			}
-			rest := w - tw - left + 1
-			if cr != nil && cr.lineEnd {
-				// The stop at the end of the cell's text.
+			if endStop && !cr.rtl {
 				r.cells = append(r.cells, vcell{text: " ", width: 1, src: cr.end, end: cr.end})
 				rest--
 			}

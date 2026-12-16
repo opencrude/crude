@@ -17,6 +17,9 @@ type wrapSpec struct {
 	end int32
 	// dir is the paragraph direction.
 	dir bidi.Direction
+	// tight leaves the alignment to the caller: a row of right-to-left text
+	// takes only the width of its text, as a table cell needs.
+	tight bool
 }
 
 // wrap breaks items into rows of at most spec.width columns, at spaces
@@ -209,7 +212,11 @@ func arrange(r *row, spec wrapSpec) {
 		return
 	}
 	w := cellsWidth(r.cells)
-	if line := layout.Line(0, w, max(w, spec.width)); !line.Identity() {
+	span := max(w, spec.width)
+	if spec.tight {
+		span = w
+	}
+	if line := layout.Line(0, w, span); !line.Identity() {
 		r.segs = append(r.segs[:0], bidiSeg{line: line})
 	}
 }

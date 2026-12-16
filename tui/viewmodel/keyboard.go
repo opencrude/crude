@@ -1052,6 +1052,12 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	if m.termDockOwnsKeys() && m.focusedPopup() == nil {
 		return m.dispatchTermDockPaste(msg)
 	}
+	if large := m.activeLargeView(); large != nil && m.focusTarget() == FocusInput && m.focusedPopup() == nil {
+		host := m.mainHost()
+		host.Focus(large.ID())
+		res := host.Handle(msg)
+		return m, tea.Batch(res.Cmd, m.handleHostAction(res.Action))
+	}
 	if m.emptyPaneActive() && m.focusTarget() == FocusInput && m.focusedPopup() == nil {
 		if picker := m.ensureMainPanes().group(m.Win.ActiveGroup()).restore; picker != nil {
 			host := m.mainHost()
@@ -1069,7 +1075,7 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(result.Cmd, m.handleHostAction(result.Action))
 	}
-	if (m.activeImageView() != nil || m.activeSceneView() != nil) && m.focusedPopup() == nil && m.focusTarget() == FocusInput {
+	if (m.activeImageView() != nil || m.activeSceneView() != nil || m.activeLargeView() != nil) && m.focusedPopup() == nil && m.focusTarget() == FocusInput {
 		return m, nil
 	}
 

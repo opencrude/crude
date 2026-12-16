@@ -27,4 +27,7 @@ type panesFeature struct {
 	placements map[string]panelPlacement
 	// focusSeen is Window's focused group at the last window-focus sync.
 	focusSeen window.GroupID
+	// largeCloseAfterSave holds the large tabs that close when their
+	// save ends.
+	largeCloseAfterSave map[window.TabID]bool
 }

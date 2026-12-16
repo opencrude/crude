@@ -394,6 +394,9 @@ func (m *App) syncRootFocus() {
 				if current := m.mainHost().Focused(); strings.HasPrefix(string(current), string(image.ID())+"/") {
 					id = current
 				}
+			} else if large := m.activeLargeView(); large != nil {
+				// The screen takes the keys; the pointer goes to its view.
+				id = large.ID()
 			} else if scene := m.activeSceneView(); scene != nil {
 				// Keys turn the view; a focused toolbar button keeps focus.
 				id = scene.ID()
@@ -843,6 +846,9 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 	}
 	if m.activeSceneView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", modelViewerHelpSegments()
+	}
+	if m.activeLargeView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
+		return "", largeHelpSegments()
 	}
 	switch m.focusTarget() {
 	case FocusTree:

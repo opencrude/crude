@@ -143,6 +143,8 @@ run_bench '^BenchmarkNativeSyntax(Preparation|Incremental|ColdSession)$' ./insig
 run_bench 'BenchmarkChatStreamPaint' ./tui/screens/shellchat
 run_bench '^BenchmarkTextTidePaint$' ./tui/chatprojection
 run_bench '^BenchmarkMixedMarkdown' ./tui/chatprojection
+run_bench '^BenchmarkTreeTyping$' ./text/mdsyntax
+run_bench '^BenchmarkLarge(Jump|PageDown|Typing|Find)$' ./tui/largetext
 run_bench '^BenchmarkChatFind' ./tui/screens/shellchat
 run_bench '^BenchmarkDenseFileLinkHit$' ./tui/screens/shellchat
 run_bench '^BenchmarkParseSourceReference$' ./internal/filelink

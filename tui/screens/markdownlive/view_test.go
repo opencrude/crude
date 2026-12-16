@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/bidi"
 	"crude/tui/editor"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -255,9 +256,48 @@ func TestLiveRightToLeft(t *testing.T) {
 	if !strings.HasPrefix(got[0], "      ") || strings.TrimSpace(got[0]) == "" {
 		t.Fatalf("a right-to-left paragraph aligns right:\n%q", got)
 	}
+	// Move on screen: Left goes on to the next letter of right-to-left text.
+	ed.PlaceCaret(0, false)
+	v.HandleKey(key("left"))
+	if _, c := ed.CaretOffsets(); c != len("م") {
+		t.Fatalf("left moves to the next letter on the screen: %d", c)
+	}
+	v.HandleKey(key("right"))
+	if _, c := ed.CaretOffsets(); c != 0 {
+		t.Fatalf("right moves back to the first letter: %d", c)
+	}
+	// At the left edge, Left goes on to the next line.
+	ed.PlaceCaret(len("مرحبا بالعالم"), false)
+	v.HandleKey(key("left"))
+	if _, c := ed.CaretOffsets(); c <= len("مرحبا بالعالم") {
+		t.Fatalf("left at the end of the line must go on: %d", c)
+	}
+	// Follow text order: Right is always forward.
+	bidi.SetVisualCaret(false)
+	defer bidi.SetVisualCaret(true)
 	ed.PlaceCaret(0, false)
 	v.HandleKey(key("right"))
 	if _, c := ed.CaretOffsets(); c != len("م") {
-		t.Fatalf("right moves one letter in logical order: %d", c)
+		t.Fatalf("right moves one letter in text order: %d", c)
+	}
+}
+
+// A table with a right-to-left header puts its first column on the right,
+// and the arrows move through its cells on the screen.
+func TestLiveRightToLeftTable(t *testing.T) {
+	src := "| ب | د |\n| --- | --- |\n| ج | ه |\n\nend\n"
+	v, ed := testView(t, src, 40, 10)
+	ed.PlaceCaret(len(src), false)
+	got := screen(v)
+	row := got[1]
+	// The screen shows the letters in their isolated presentation forms.
+	if a, b := strings.Index(row, "\ufe8f"), strings.Index(row, "\ufea9"); a < 0 || b < 0 || a < b {
+		t.Fatalf("the first column must be on the right:\n%s", strings.Join(got, "\n"))
+	}
+	body := strings.Index(src, "ج")
+	ed.PlaceCaret(body, false)
+	v.HandleKey(key("tab"))
+	if _, c := ed.CaretOffsets(); c < strings.Index(src, "ه") {
+		t.Fatalf("tab must go to the next cell: %d", c)
 	}
 }

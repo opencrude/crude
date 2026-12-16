@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/core/coreprotocol"
 	"crude/tui/placenav"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,6 +18,7 @@ import (
 	"crude/text/indentation"
 	"crude/tui/editor"
 	"crude/tui/imagepreview"
+	"crude/tui/largetext"
 	"crude/tui/scene3d"
 	"crude/tui/screens/markdownview"
 	"crude/tui/window"
@@ -47,6 +49,10 @@ type paneFilePrepared struct {
 	recovery    clientstate.EditorRecoveryRecord
 	recoveryErr error
 	snapshot    *document.Snapshot
+	// large is the first page of a Markdown file too large for the
+	// editor; it opens in a large tab.
+	large         *coreprotocol.FileRange
+	largeExternal bool
 }
 
 type paneFilesOpenedMsg struct {
@@ -114,6 +120,7 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	live, connected := m.ws.(shellport.LiveDocuments)
 	files, remoteFiles := m.ws.(shellport.ClientFiles)
 	root := m.ws.RootPath()
+	ws := m.ws
 	// The inspected missing leaf is a new text document even when its name
 	// happens to have an image extension. The document writer still checks
 	// whether a file appeared before Save.
@@ -182,6 +189,10 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 			}
 			if connected {
 				s, err := msg.refs.open(ctx, path, existing)
+				if first, external, ok := prepareLargeFile(ctx, ws, root, path, err); ok {
+					msg.files = append(msg.files, paneFilePrepared{path: first.Path, requested: path, large: first, largeExternal: external})
+					continue
+				}
 				file := paneFilePrepared{path: documentEditorKey(s), requested: path, err: err, snapshot: &s}
 				if config := s.OpenConfig; config != nil {
 					file.configRead, file.configPath, file.config = true, config.Path, config.Choices
@@ -338,6 +349,14 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		evidence = append(evidence, err.Error())
 	}
 	for _, file := range msg.files {
+		if file.large != nil {
+			if m.showPaneLarge(file.path, msg.group, foreground, file.large, file.largeExternal) {
+				opened = true
+			} else {
+				failed(file, largetext.ErrTooLarge)
+			}
+			continue
+		}
 		if file.err != nil && (file.imageFile || file.modelFile || file.snapshot != nil) {
 			failed(file, file.err)
 			continue

@@ -8,7 +8,6 @@ import (
 
 	"crude/text/mdsyntax"
 	"crude/tui/cell"
-	"crude/tui/editor"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -27,8 +26,12 @@ type View struct {
 	palKey paletteKey
 	links  rendering.MarkdownLinks
 
-	ed   *editor.Editor
+	ed   Text
 	tree *mdsyntax.Tree
+	// winStart is where a window's part started when the tree was built,
+	// and topAbs is the document offset of the top row, or -1.
+	winStart, topAbs int64
+	wantTop          bool
 	// src and srcBytes are the text the tree describes; srcBytes is the
 	// editor's buffer of that revision, which the editor never changes.
 	src      string
@@ -99,7 +102,7 @@ func New(th *theme.Theme, id ui.ComponentID, deliver func(tea.Msg)) *View {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
-	v := &View{Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), goal: -1, caret: -1, pics: newPictureCache(deliver)}
+	v := &View{Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), goal: -1, caret: -1, topAbs: -1, pics: newPictureCache(deliver)}
 	return v
 }
 
@@ -137,23 +140,9 @@ func (v *View) SetLinks(links rendering.MarkdownLinks) {
 	}
 }
 
-// Bind shows ed. A different editor starts over.
-func (v *View) Bind(ed *editor.Editor) {
-	if v.ed == ed {
-		return
-	}
-	v.ed = ed
-	v.tree, v.src, v.srcBytes, v.layouts, v.cached = nil, "", nil, nil, 0
-	v.top, v.caret, v.goal = viewPos{}, -1, -1
-	v.pointer = pointerState{}
-}
-
 // RevealCaret scrolls the caret into view at the next layout, even when it
 // has not moved since the view last showed it.
 func (v *View) RevealCaret() { v.caret = -1 }
-
-// Editor is the bound editor.
-func (v *View) Editor() *editor.Editor { return v.ed }
 
 // Apply takes a finished picture. It reports whether the view should
 // paint again.
@@ -195,12 +184,20 @@ func (v *View) sync() {
 		return
 	}
 	next := v.ed.SourceBytes()
+	if w, ok := v.window(); ok && v.tree != nil {
+		if start, _ := w.Span(); start != v.winStart {
+			v.tree = nil
+		}
+	}
 	if v.tree == nil {
 		v.src = string(next)
 		v.tree = mdsyntax.NewTree(v.src, mdsyntax.Extended)
 		v.layouts = make([]*blockLayout, v.tree.Len()+1)
 		v.cached = 0
 		v.rev, v.srcBytes = rev, next
+		if w, ok := v.window(); ok {
+			v.rebased(w)
+		}
 		return
 	}
 	start, oldEnd, newEnd := diffBytes(v.srcBytes, next)
@@ -423,6 +420,7 @@ func (p viewPos) before(q viewPos) bool {
 
 // scroll moves the top of the view n rows, down when n > 0.
 func (v *View) scroll(n int) {
+	v.wantTop = false
 	p := v.normalize(v.top)
 	for ; n > 0; n-- {
 		q, ok := v.next(p)
@@ -516,10 +514,11 @@ func (v *View) prepare() {
 	v.sync()
 	v.top = v.normalize(v.top)
 	_, _, caret := v.selection()
-	if caret != v.caret {
-		v.caret = caret
+	if abs := int(v.winStart) + caret; abs != v.caret {
+		v.caret = abs
 		v.reveal()
 	}
+	v.keepWindow()
 }
 
 // Children returns nil: the view paints its own rows.
@@ -670,7 +669,7 @@ func (v *View) cellLink(dest string) *cell.Link {
 // paintScrollbar draws where the view is in the text, by byte offset.
 func (v *View) paintScrollbar(buf *surface.CellBuffer, x, y int) {
 	pal := v.pal
-	total := len(v.src)
+	total := int(v.docLen())
 	if total == 0 || v.height < 2 {
 		return
 	}
@@ -688,6 +687,7 @@ func (v *View) paintScrollbar(buf *surface.CellBuffer, x, y int) {
 	if last == first {
 		last = v.blockEnd(p.block)
 	}
+	first, last = first+int(v.winStart), last+int(v.winStart)
 	if first == 0 && last >= total {
 		return
 	}
@@ -732,7 +732,8 @@ func (v *View) ScrollToOffset(offset int) {
 	}
 	v.palette()
 	v.sync()
-	_, _, v.caret = v.selection()
+	_, _, caret := v.selection()
+	v.caret = int(v.winStart) + caret
 	v.top, _ = v.caretPos(max(0, min(offset, len(v.src))))
 	v.clampBottom()
 }

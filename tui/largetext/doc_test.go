@@ -1,0 +1,272 @@
+package largetext
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	"crude/core/coreprotocol"
+	"crude/tui/screens/markdownlive"
+	"crude/workspace/document"
+)
+
+var _ markdownlive.Window = (*Doc)(nil)
+
+// disk is a file in memory with a version that changes on each save.
+type disk struct {
+	data    []byte
+	version int
+}
+
+func (f *disk) ver() string { return fmt.Sprint(f.version) }
+
+func (f *disk) ReadFileRange(_ context.Context, in coreprotocol.FileRangeRequest) (coreprotocol.FileRange, error) {
+	if in.Version != "" && in.Version != f.ver() {
+		return coreprotocol.FileRange{}, ErrChanged
+	}
+	s := min(in.Offset, int64(len(f.data)))
+	e := min(s+int64(in.Limit), int64(len(f.data)))
+	return coreprotocol.FileRange{Path: in.Path, Offset: s, Data: bytes.Clone(f.data[s:e]), Total: int64(len(f.data)), Version: f.ver()}, nil
+}
+
+func (f *disk) splice(in coreprotocol.FileSpliceRequest) coreprotocol.FileSpliceResult {
+	var out []byte
+	for _, p := range in.Pieces {
+		if p.Length > 0 {
+			out = append(out, f.data[p.Offset:p.Offset+p.Length]...)
+		}
+		out = append(out, p.Data...)
+	}
+	f.data = out
+	f.version++
+	return coreprotocol.FileSpliceResult{Path: in.Path, Total: int64(len(out)), Version: f.ver()}
+}
+
+// settle feeds the document the pages it asks for.
+func settle(t testing.TB, d *Doc, f *disk) {
+	t.Helper()
+	for range 1000 {
+		reqs := d.Requests()
+		if len(reqs) == 0 {
+			return
+		}
+		for _, off := range reqs {
+			got, err := f.ReadFileRange(context.Background(), coreprotocol.FileRangeRequest{Offset: off, Limit: PageSize, Version: d.Version()})
+			d.ApplyPage(off, got.Data, got.Version, err)
+		}
+	}
+	t.Fatal("the document kept asking for pages")
+}
+
+func sample(sections int) []byte {
+	var b strings.Builder
+	for i := range sections {
+		fmt.Fprintf(&b, "## Section %d\n\nSome **bold** text in paragraph %d.\n\n```go\nfunc f%d() {}\n\n// still code\n```\n\n", i, i, i)
+	}
+	return []byte(b.String())
+}
+
+func openDisk(t testing.TB, f *disk) *Doc {
+	t.Helper()
+	first, err := f.ReadFileRange(context.Background(), coreprotocol.FileRangeRequest{Path: "big.md", Limit: PageSize})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Open(first, false)
+	settle(t, d, f)
+	return d
+}
+
+func whole(t *testing.T, d *Doc, f *disk) string {
+	t.Helper()
+	for range 100 {
+		if b, ok := d.Read(0, d.Len()); ok {
+			return string(b)
+		}
+		settle(t, d, f)
+	}
+	t.Fatal("the text did not load")
+	return ""
+}
+
+func TestLargeDocShowsPartsAndMoves(t *testing.T) {
+	f := &disk{data: sample(120000)}
+	d := openDisk(t, f)
+	start, total := d.Span()
+	if start != 0 || total != int64(len(f.data)) || len(d.SourceBytes()) == 0 || len(d.SourceBytes()) > partSize {
+		t.Fatalf("span %d %d, part %d bytes", start, total, len(d.SourceBytes()))
+	}
+	if !bytes.Equal(d.SourceBytes(), f.data[:len(d.SourceBytes())]) {
+		t.Fatal("the first part does not match the file")
+	}
+	s := *NewScanner()
+	d.AddCheckpoints(d.Version(), s.Feed(f.data, nil))
+	mid := total / 2
+	rev := d.Revision()
+	d.Reach(mid)
+	settle(t, d, f)
+	start, _ = d.Span()
+	part := d.SourceBytes()
+	if d.Revision() == rev || start > mid || start+int64(len(part)) < mid {
+		t.Fatalf("part %d+%d does not hold %d", start, len(part), mid)
+	}
+	if !bytes.Equal(part, f.data[start:start+int64(len(part))]) || !bytes.HasPrefix(part, []byte("## ")) {
+		t.Fatalf("the part starts with %q", part[:min(40, len(part))])
+	}
+	d.Jump(total)
+	settle(t, d, f)
+	if _, c := d.Caret(); c != total {
+		t.Fatalf("caret %d after a jump to the end %d", c, total)
+	}
+	if _, c := d.CaretOffsets(); c != len(d.SourceBytes()) {
+		t.Fatalf("local caret %d, part %d", c, len(d.SourceBytes()))
+	}
+}
+
+func TestLargeDocEditsUndoAndSave(t *testing.T) {
+	f := &disk{data: sample(60000)}
+	d := openDisk(t, f)
+	ref := string(f.data)
+	edit := func(s, e int, text string) {
+		t.Helper()
+		start, _ := d.Span()
+		if err := d.ReplaceSources([]document.Edit{{Start: s, End: e, Text: text}}, s+len(text)); err != nil {
+			t.Fatal(err)
+		}
+		ref = ref[:int(start)+s] + text + ref[int(start)+e:]
+	}
+	edit(0, 2, "#")
+	edit(100, 120, "")
+	d.Reach(d.Len() / 2)
+	settle(t, d, f)
+	edit(10, 10, "inserted text\n")
+	if got := whole(t, d, f); got != ref {
+		t.Fatal("the text does not match after edits")
+	}
+	afterEdits := ref
+	if !d.Undo() {
+		t.Fatal("undo did nothing")
+	}
+	settle(t, d, f)
+	d.Redo()
+	settle(t, d, f)
+	if got := whole(t, d, f); got != afterEdits || !d.Dirty() {
+		t.Fatal("redo did not bring the edit back")
+	}
+	save, err := d.StartSave()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.ReadOnly() {
+		t.Fatal("the text can change while it saves")
+	}
+	res := f.splice(save.Request)
+	if err := d.Saved(save, res, nil); err != nil {
+		t.Fatal(err)
+	}
+	if string(f.data) != ref || d.Dirty() {
+		t.Fatal("the saved file does not match the text")
+	}
+	settle(t, d, f)
+	if got := whole(t, d, f); got != ref {
+		t.Fatal("the text changed after the save")
+	}
+	// Undo after the save goes back over the old text.
+	for d.Undo() {
+		settle(t, d, f)
+	}
+	if got := whole(t, d, f); got != string(sample(60000)) {
+		t.Fatal("undo after the save did not give the first text back")
+	}
+}
+
+func TestLargeDocFind(t *testing.T) {
+	f := &disk{data: sample(80000)}
+	d := openDisk(t, f)
+	needle := "paragraph 79990."
+	st := d.Find(needle, true)
+	for st == FindRunning {
+		settle(t, d, f)
+		st = d.FindStep()
+	}
+	settle(t, d, f)
+	a, c := d.Caret()
+	if st != FindFound || string(f.data[a:c]) != needle {
+		t.Fatalf("find gave %v at %d..%d", st, a, c)
+	}
+	st = d.Find("paragraph 5.", false)
+	for st == FindRunning {
+		settle(t, d, f)
+		st = d.FindStep()
+	}
+	if st != FindFound {
+		t.Fatalf("a search back did not find the match: %v", st)
+	}
+	st = d.Find("no such text", true)
+	for st == FindRunning {
+		settle(t, d, f)
+		st = d.FindStep()
+	}
+	if st != FindMissing {
+		t.Fatalf("a missing match gave %v", st)
+	}
+}
+
+func TestScannerSkipsCode(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("```\n")
+	for range 20000 {
+		b.WriteString("\ncode line\n")
+	}
+	b.WriteString("```\n\n$$\n\nx\n\n$$\n\nText after.\n")
+	data := []byte(b.String())
+	s := NewScanner()
+	var points []Checkpoint
+	for i := 0; i < len(data); i += 1000 {
+		points = s.Feed(data[i:min(len(data), i+1000)], points)
+	}
+	after := int64(bytes.Index(data, []byte("$$")))
+	if len(points) != 2 || points[0].Offset != 0 || points[1].Offset != after {
+		t.Fatalf("checkpoints %v, want 0 and %d", points, after)
+	}
+	if want := int64(bytes.Count(data[:after], []byte("\n"))); points[1].Line != want {
+		t.Fatalf("line %d, want %d", points[1].Line, want)
+	}
+}
+
+func TestIndexReportsProgress(t *testing.T) {
+	f := &disk{data: sample(50000)}
+	var got []Checkpoint
+	done := false
+	Index(context.Background(), f, "big.md", false, f.ver(), func(p Progress) {
+		got = append(got, p.Points...)
+		done = done || p.Done
+	})
+	if !done || len(got) < int(len(f.data))/checkpointGap/2 {
+		t.Fatalf("index done %v with %d checkpoints for %d bytes", done, len(got), len(f.data))
+	}
+	for _, c := range got {
+		if !bytes.HasPrefix(f.data[c.Offset:], []byte("## ")) && !bytes.HasPrefix(f.data[c.Offset:], []byte("Some")) && !bytes.HasPrefix(f.data[c.Offset:], []byte("```go")) {
+			t.Fatalf("checkpoint at %d starts %q", c.Offset, f.data[c.Offset:c.Offset+10])
+		}
+	}
+}
+
+// A search that ignores case keeps the byte offsets of text whose lower case
+// has another length, and finds text in other scripts.
+func TestFindFoldKeepsOffsets(t *testing.T) {
+	f := &disk{data: []byte("İstanbul ΑΘΗΝΑ سلام Done\n")}
+	d := openDisk(t, f)
+	for _, q := range []string{"done", "αθηνα", "سلام"} {
+		d.PlaceCaret(0, false)
+		if st := d.Find(q, true); st != FindFound {
+			t.Fatalf("%q: find gave %v", q, st)
+		}
+		a, c := d.Caret()
+		if got := strings.ToLower(string(f.data[a:c])); got != q {
+			t.Fatalf("%q: the match is %q", q, f.data[a:c])
+		}
+	}
+}

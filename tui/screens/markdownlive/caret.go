@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/bidi"
 	"crude/tui/ui"
 )
 
@@ -80,6 +81,68 @@ func (v *View) stepStop(offset, anchor int, right bool) int {
 		}
 	}
 	return cand
+}
+
+// stepOnScreen returns the caret stop beside the caret on the screen, for
+// the Move on screen setting, on a row with right-to-left text or columns.
+// It reports false where a step on the screen is a step in text order: on
+// a left-to-right row, or with the Follow text order setting. At the edge
+// of a row the caret goes on in the row's reading direction.
+func (v *View) stepOnScreen(caret int, right bool) (int, bool) {
+	if !bidi.VisualCaret() {
+		return 0, false
+	}
+	p, col := v.caretPos(caret)
+	rows := v.rows(p.block)
+	if p.row >= len(rows) {
+		return 0, false
+	}
+	r := &rows[p.row]
+	if len(r.segs) == 0 && !r.rtl {
+		return 0, false
+	}
+	base := v.base(p.block)
+	at := r.visualCol(col)
+	best, bestCol := -1, 0
+	lo, hi := -1, -1
+	consider := func(off, vc int) {
+		lo, hi = minStop(lo, off), max(hi, off)
+		if off == caret || right && vc <= at || !right && vc >= at {
+			return
+		}
+		if best < 0 || right && vc < bestCol || !right && vc > bestCol {
+			best, bestCol = off, vc
+		}
+	}
+	x := 0
+	for j := range r.cells {
+		c := &r.cells[j]
+		if c.stop() {
+			consider(base+int(c.src), r.visualCol(x))
+		}
+		x += int(c.width)
+	}
+	if r.lineEnd {
+		consider(base+int(r.end), r.visualCol(r.endCol))
+	}
+	if best >= 0 {
+		return best, true
+	}
+	if lo < 0 {
+		return 0, false
+	}
+	// Past the edge: on to the next row in reading order.
+	if forward := right != r.rtl; forward {
+		return v.stepStop(hi, hi, true), true
+	}
+	return v.stepStop(lo, lo, false), true
+}
+
+func minStop(lo, off int) int {
+	if lo < 0 || off < lo {
+		return off
+	}
+	return lo
 }
 
 // findStop finds the nearest stop past offset in the direction, laying
@@ -315,10 +378,13 @@ func (v *View) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		anchor = caret
 	}
 	switch key {
-	case "left":
-		v.moveCaret(v.stepStop(caret, anchor, false), extend, false)
-	case "right":
-		v.moveCaret(v.stepStop(caret, anchor, true), extend, false)
+	case "left", "right":
+		right := key == "right"
+		target, ok := v.stepOnScreen(caret, right)
+		if !ok {
+			target = v.stepStop(caret, anchor, right)
+		}
+		v.moveCaret(target, extend, false)
 	case "up":
 		v.moveCaret(v.stepRows(caret, -1), extend, true)
 	case "down":
@@ -336,9 +402,13 @@ func (v *View) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "end":
 		v.moveCaret(v.rowEdge(caret, true), extend, false)
 	case "ctrl+home":
-		v.moveCaret(0, extend, false)
+		if !v.jumpDoc(0, extend) {
+			v.moveCaret(0, extend, false)
+		}
 	case "ctrl+end":
-		v.moveCaret(len(v.src), extend, false)
+		if !v.jumpDoc(v.docLen(), extend) {
+			v.moveCaret(len(v.src), extend, false)
+		}
 	default:
 		if extend {
 			return false, nil
@@ -487,11 +557,23 @@ func (v *View) selectSpan(alo, ahi, lo, hi int) {
 
 // scrollTo moves the view to the part of the text at scrollbar row y.
 func (v *View) scrollTo(y int) {
-	if v.height <= 0 || len(v.src) == 0 {
+	total := v.docLen()
+	if v.height <= 0 || total == 0 {
 		return
 	}
 	y = max(0, min(y, v.height-1))
-	off := y * len(v.src) / v.height
+	abs := int64(y) * total / int64(v.height)
+	if w, ok := v.window(); ok {
+		start, _ := w.Span()
+		if abs < start || abs > start+int64(len(v.src)) {
+			// The part that holds the offset is not here yet: it
+			// shows at the top when it comes.
+			v.topAbs, v.wantTop = abs, true
+			w.Reach(abs)
+			return
+		}
+	}
+	off := int(abs - v.winStart)
 	v.top = viewPos{block: v.blockOf(off)}
 	v.top = v.normalize(v.top)
 	v.clampBottom()

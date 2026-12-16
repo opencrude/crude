@@ -243,7 +243,8 @@ func (m *App) closePaneTabs(owner paneMenuOwner, scope paneCloseScope) {
 			include = !before && !clicked
 		case paneCloseSaved:
 			ed := m.editorForTab(tab.ID)
-			include = isViewerTab(&tab) || ed != nil && ed.FilePath() != "" && !ed.Modified()
+			large := m.panes.largeView(tab.ID)
+			include = isViewerTab(&tab) || large != nil && !large.Dirty() || ed != nil && ed.FilePath() != "" && !ed.Modified()
 		case paneCloseAll:
 			include = true
 		}
