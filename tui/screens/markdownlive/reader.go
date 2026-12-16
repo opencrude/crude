@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	"crude/text/mdsyntax"
 	"crude/tui/bidi"
@@ -84,15 +85,59 @@ type Reader struct {
 	Images   func(destination string, cols int) (*ui.Picture, bool)
 }
 
+// ReadDocument is parsed Markdown that does not depend on width. Layout
+// only reads the nodes, so one document can serve every width.
+type ReadDocument struct {
+	src    string
+	blocks []*mdsyntax.Node
+}
+
+// ParseRead parses src once for later reads at any width.
+func ParseRead(src string) *ReadDocument {
+	if src == "" {
+		return &ReadDocument{}
+	}
+	// All blocks are needed here. Parse them together to share the node arena.
+	return &ReadDocument{src: src, blocks: mdsyntax.Parse(src, mdsyntax.Extended).Children}
+}
+
 // ReadRows projects Markdown with the editor's block, inline, table and wrap
 // owners. Used records dependence on the terminal's picture/heading settings.
 func (reader Reader) ReadRows(src string, width int) (out []ReadRow, used, pending bool) {
 	if width < 1 || src == "" {
 		return nil, false, false
 	}
+	return reader.Read(ParseRead(src), width)
+}
+
+// Read projects a parsed document at one width.
+func (reader Reader) Read(doc *ReadDocument, width int) (out []ReadRow, used, pending bool) {
+	if doc == nil || width < 1 || doc.src == "" {
+		return nil, false, false
+	}
+	src := doc.src
 	labels, pictures := reader.Labels, reader.Pictures
-	pal := newPalette(labels.Tokens.Theme(), labels.Tokens)
+	pal := readPalette(labels.Tokens)
 	c := layoutCtx{src: src, width: width, height: 32, pal: pal, reader: &labels, revealLo: -2, revealHi: -2, caretLo: -2, caretHi: -2}
+	// A transcript reads many replies on each resize. Share the working
+	// storage between them so that each paragraph does not grow it again.
+	buf, _ := readBuffers.Get().(*readBuffer)
+	if buf == nil {
+		buf = &readBuffer{}
+	}
+	c.scratch, c.cells, c.runText = buf.items, buf.cells, buf.runText
+	var rows []row
+	defer func() {
+		clear(rows)
+		buf.items, buf.cells, buf.runText = nil, c.cells[:0], c.runText[:0]
+		if c.scratch != nil && cap(c.scratch) <= 8192 {
+			buf.items = c.scratch[:0]
+		}
+		if cap(buf.cells) > 1<<16 {
+			buf.cells = nil
+		}
+		readBuffers.Put(buf)
+	}()
 	if pictures != nil {
 		c.headings = pictures.headings
 		c.graphics = nativeGraphics(pictures.source)
@@ -105,8 +150,7 @@ func (reader Reader) ReadRows(src string, width int) (out []ReadRow, used, pendi
 		}
 		return pictures.lookup(req)
 	}
-	// All blocks are needed here. Parse them together to share the node arena.
-	blocks := mdsyntax.Parse(src, mdsyntax.Extended).Children
+	blocks := doc.blocks
 	block := 0
 	for i, n := range blocks {
 		c.leaves = c.leaves[:0]
@@ -119,12 +163,17 @@ func (reader Reader) ReadRows(src string, width int) (out []ReadRow, used, pendi
 		if len(out) > 0 && n.Start > lineAfter(src, blocks[i-1].End) {
 			out = append(out, ReadRow{})
 		}
-		var rows []row
+		clear(rows)
+		rows = rows[:0]
 		c.block(n, nil, nil, style{fg: pal.fg}, &rows)
 		start := len(out)
 		for j := range rows {
 			out = append(out, c.readRow(&rows[j]))
 		}
+		// The rows of this block are read. Release their cells for the
+		// next block, and drop the strings and pictures they hold.
+		clear(c.cells)
+		c.cells = c.cells[:0]
 		for _, leaf := range c.leaves {
 			sub := out[start+leaf.start : start+leaf.end]
 			mapReadSource(src, leaf.node, block, sub)
@@ -163,6 +212,51 @@ func (p *ReadPictures) FormulaRows(source string, width int, typst bool) ([]Read
 	return out, got.pending
 }
 
+// readPalettes keeps the palettes of the last few token sets. A transcript
+// reads every visible reply again on each resize, and the code style in a
+// palette is expensive to build. Rebuild bumps Version on every change.
+var readPalettes struct {
+	sync.Mutex
+	next    int
+	entries [4]struct {
+		tokens  *ui.TokenSet
+		version uint64
+		pal     palette
+	}
+}
+
+// readPalette gives each read its own copy, because tokenColor fills the
+// copy's ink map while history workers share the cached palette.
+func readPalette(tokens *ui.TokenSet) *palette {
+	if tokens == nil {
+		return newPalette(nil, nil)
+	}
+	readPalettes.Lock()
+	defer readPalettes.Unlock()
+	for i := range readPalettes.entries {
+		if e := &readPalettes.entries[i]; e.tokens == tokens && e.version == tokens.Version {
+			p := e.pal
+			return &p
+		}
+	}
+	e := &readPalettes.entries[readPalettes.next]
+	readPalettes.next = (readPalettes.next + 1) % len(readPalettes.entries)
+	e.tokens, e.version, e.pal = tokens, tokens.Version, *newPalette(tokens.Theme(), tokens)
+	e.pal.ink = nil
+	p := e.pal
+	return &p
+}
+
+// readBuffer is cleared working storage for ReadRows: inline items, row
+// cells and run bytes. Nothing in a ReadRow refers to it.
+type readBuffer struct {
+	items   []item
+	cells   []vcell
+	runText []byte
+}
+
+var readBuffers sync.Pool
+
 func (c *layoutCtx) readRow(r *row) ReadRow {
 	var out ReadRow
 	var parts []bidi.PlacedLine
@@ -179,13 +273,16 @@ func (c *layoutCtx) readRow(r *row) ReadRow {
 		out.Line = headingArrangement(r)
 	}
 	col := 0
-	var text strings.Builder
+	// One buffer per row: each run copies its bytes out once, so the
+	// buffer does not grow again for each run.
+	text := c.runText[:0]
+	defer func() { c.runText = text[:0] }()
 	var run ReadRun
 	flush := func() {
-		if text.Len() != 0 {
-			run.Text = text.String()
+		if len(text) != 0 {
+			run.Text = string(text)
 			out.Runs = append(out.Runs, run)
-			text.Reset()
+			text = text[:0]
 		}
 	}
 	for _, g := range r.cells {
@@ -237,8 +334,8 @@ func (c *layoutCtx) readRow(r *row) ReadRow {
 			a, b = -1, -1
 		}
 		linear := a >= 0 && b-a == len(value)
-		if text.Len() > 0 && run.FG == g.fg && run.BG == bg && run.Attr == g.attr && run.Link.Target() == g.link && (a < 0 && run.Copy.Start < 0 || linear && run.Copy.End == a && run.Copy.End-run.Copy.Start == text.Len()) {
-			text.WriteString(value)
+		if len(text) > 0 && run.FG == g.fg && run.BG == bg && run.Attr == g.attr && run.Link.Target() == g.link && (a < 0 && run.Copy.Start < 0 || linear && run.Copy.End == a && run.Copy.End-run.Copy.Start == len(text)) {
+			text = append(text, value...)
 			run.Copy.End = b
 			continue
 		}
@@ -247,7 +344,7 @@ func (c *layoutCtx) readRow(r *row) ReadRow {
 		if g.link != "" {
 			run.Link = cell.NewLink(g.link, "")
 		}
-		text.WriteString(value)
+		text = append(text, value...)
 	}
 	flush()
 	if col < c.width && r.heading == nil {
@@ -274,6 +371,8 @@ func mapReadSource(src string, n *mdsyntax.Node, block int, rows []ReadRow) {
 	slices.SortStableFunc(runs, func(a, b *ReadRun) int { return a.Copy.Start - b.Copy.Start })
 	source := &rendering.CopyText{Block: block, Code: n.Kind == mdsyntax.CodeBlock, Table: n.Kind == mdsyntax.Table, Separator: "\n\n"}
 	var semantic strings.Builder
+	// The copy text is the block's source without most of its markup.
+	semantic.Grow(n.End - n.Start + 8)
 	if n.Parent != nil && (n.Parent.Kind == mdsyntax.ListItem || n.Parent.Kind == mdsyntax.BlockQuote) {
 		source.Separator = "\n"
 	}

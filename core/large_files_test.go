@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"crude/core/coreprotocol"
+	"crude/workspace/fileio"
 )
 
 func TestLargeFileSameSizeRewrite(t *testing.T) {
@@ -26,11 +28,24 @@ func TestLargeFileSameSizeRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("other"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
-		t.Fatal(err)
+	// With the old modification time, only the change time shows this
+	// rewrite. The system takes it from a coarse clock, so a write in the
+	// same tick as the read keeps it; no file stamp can see that write.
+	// Rewrite until the clock moves, as any later writer would.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if err := os.WriteFile(path, []byte("other"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		now, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, err := fileio.FileChangeVersion(path, now); err == nil && v != first.Version || time.Now().After(deadline) {
+			break
+		}
 	}
 	req.Version = first.Version
 	if _, err := readFileRange(t.Context(), root, req); err == nil {

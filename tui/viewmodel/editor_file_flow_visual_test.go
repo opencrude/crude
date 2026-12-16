@@ -511,6 +511,9 @@ func (m *fileFlowVisualModel) driveFileFlow(ctx context.Context) {
 		if !observe() {
 			return
 		}
+		// The first Down only moves focus from the query to the
+		// selected exact hit; the second moves to the discovery result.
+		key(tea.KeyDown, 0)
 		key(tea.KeyDown, 0)
 		if !observe() {
 			return

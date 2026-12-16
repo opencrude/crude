@@ -115,6 +115,7 @@ type blockState struct {
 
 type parser struct {
 	nodes   []Node
+	slab    int // size of the last slab; slabs grow from 16 to 128 nodes
 	src     string
 	options Options
 	refs    Refs
@@ -143,10 +144,12 @@ type parser struct {
 }
 
 // alloc returns a node from a slab, which costs far less than one
-// allocation for each node.
+// allocation for each node. A short message needs only a few nodes, so the
+// first slab is small and each later one doubles.
 func (p *parser) alloc(n Node) *Node {
 	if len(p.nodes) == 0 {
-		p.nodes = make([]Node, 128)
+		p.slab = min(max(2*p.slab, 16), 128)
+		p.nodes = make([]Node, p.slab)
 	}
 	x := &p.nodes[0]
 	p.nodes = p.nodes[1:]
