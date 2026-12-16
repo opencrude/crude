@@ -141,7 +141,14 @@ func (u *headerUsage) selectAccount(id string) {
 
 func (m *App) headerUsageTick(now time.Time) tea.Cmd {
 	u := &m.errand.usage
-	if now.Before(u.next) || !m.usageRingShown() || m.ws == nil || m.ws.RootPath() == "" || m.ws.RootPath() == "." || m.workspaces.attachPending {
+	// Check the cheap conditions first: reading the settings costs
+	// allocations, and this runs on every tick.
+	if now.Before(u.next) || m.ws == nil || m.ws.RootPath() == "" || m.ws.RootPath() == "." || m.workspaces.attachPending {
+		return nil
+	}
+	if !m.usageRingShown() {
+		// Look again later. Turning the ring on clears this wait.
+		u.next = now.Add(accounting.PlanPollInterval)
 		return nil
 	}
 	m.loadHeaderUsage()
