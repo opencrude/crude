@@ -1,0 +1,258 @@
+package viewmodel
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/core/coreprotocol"
+	"crude/core/shellport"
+	"crude/insight/catalog"
+	"crude/tui/pdfdoc"
+	"crude/tui/screens/pdfview"
+	"crude/tui/ui"
+	"crude/tui/window"
+	"crude/workspace/fileio"
+)
+
+// A PDF file opens in a read-only "pdf:" tab, the way a 3D model opens in a
+// "model:" tab: the same open routes, pane and window movement, close and
+// remembered panes. A pdfview.Screen shows the document. It opens the file
+// itself, on its own goroutine, through the opener this file gives it: a
+// core's file ranges for a remote project, so a large PDF is read only
+// where the view needs it, or the local file. A change that the project
+// watcher reports reopens the file in the same view, which keeps its page
+// and zoom (see model_reload.go).
+
+const pdfTabPrefix = "pdf:"
+
+func pdfTabTitle(path string) string { return pdfTabPrefix + path }
+
+func isPDFTab(tab *window.Tab) bool {
+	return tab != nil && tab.Resource.Kind == window.ResourceDocument &&
+		strings.HasPrefix(tab.Title, pdfTabPrefix)
+}
+
+// pdfFilePath reports whether the catalog opens path as a PDF document.
+func pdfFilePath(path string) bool {
+	return catalog.Current().PreviewForPath(path) == catalog.PreviewPDF
+}
+
+func (p *panesFeature) pdfView(id window.TabID) *pdfview.Screen {
+	if p.layout == nil {
+		return nil
+	}
+	if view := p.layout.views[id]; view != nil {
+		return view.pdf
+	}
+	return nil
+}
+
+// activePDFView returns the screen of the focused PDF tab.
+func (m *App) activePDFView() *pdfview.Screen {
+	if m.Win == nil || !isPDFTab(m.Win.ActiveTab()) {
+		return nil
+	}
+	return m.panes.pdfView(m.Win.ActiveTab().ID)
+}
+
+// pdfOpener returns how a PDF tab reads its file: through the core's file
+// ranges for a project the core serves, or from the local file.
+func (m *App) pdfOpener(path string) pdfview.Opener {
+	files, remote := m.ws.(shellport.ClientFiles)
+	readFiles, external := paneReadAuthority(files, remote, m.ws.RootPath(), path)
+	ranges, ranged := m.ws.(shellport.LargeFiles)
+	switch {
+	case remote && ranged:
+		return func(ctx context.Context) (pdfdoc.Source, func(), error) {
+			src, err := pdfdoc.NewRangeSource(ctx, coreRangeReader(ranges, path, external))
+			return src, nil, err
+		}
+	case remote:
+		return func(ctx context.Context) (pdfdoc.Source, func(), error) {
+			data, err := readPaneImage(ctx, readFiles, path, external)
+			if err != nil {
+				return nil, nil, err
+			}
+			return bytes.NewReader(data), nil, nil
+		}
+	}
+	return func(context.Context) (pdfdoc.Source, func(), error) { return openLocalPDF(path) }
+}
+
+// coreRangeReader reads parts of a file through the core. A file that
+// changed since the first read fails with pdfdoc.ErrChanged.
+func coreRangeReader(files shellport.LargeFiles, path string, external bool) pdfdoc.RangeReader {
+	return func(ctx context.Context, offset, limit int64, version string) ([]byte, int64, string, error) {
+		limit = min(limit, coreprotocol.MaxRangeRead)
+		got, err := files.ReadFileRange(ctx, coreprotocol.FileRangeRequest{Path: path, External: external,
+			Offset: offset, Limit: int(limit), Version: version})
+		if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok && fault.Code == coreprotocol.FaultFileChanged {
+			return nil, 0, "", pdfdoc.ErrChanged
+		}
+		if err != nil {
+			return nil, 0, "", err
+		}
+		return got.Data, got.Total, got.Version, nil
+	}
+}
+
+// openLocalPDF opens a local file for reading. Its folders must not be
+// links, the same rule the image tabs follow.
+func openLocalPDF(path string) (pdfdoc.Source, func(), error) {
+	if err := fileio.CheckDirectoryNoSymlinks(filepath.Dir(path)); err != nil {
+		return nil, nil, err
+	}
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	f, err := fileio.OpenReadSharedDelete(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	opened, err := f.Stat()
+	if err == nil && !os.SameFile(before, opened) {
+		err = errors.New("the file changed while it was opened")
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	return pdfdoc.NewFileSource(f, opened.Size()), func() { _ = f.Close() }, nil
+}
+
+// newPDFScreen makes the view of a PDF tab. Its workers post results
+// through the event bus; applyPDFMsg installs them on Update.
+func (m *App) newPDFScreen(id window.TabID, path string) *pdfview.Screen {
+	bus := m.eventBus
+	return pdfview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/pdf-%d", id)), filepath.Base(path),
+		m.pdfOpener(path), func(msg tea.Msg) {
+			if bus != nil {
+				bus.Send(msg)
+			}
+		})
+}
+
+// showPanePDF selects the pane's tab for path, or adds one that opens the
+// file. It reports whether a tab shows the file.
+func (m *App) showPanePDF(path string, group window.GroupID, activate bool) bool {
+	if m.Win == nil || !m.Win.HasGroup(group) {
+		return false
+	}
+	if tab := m.Win.GroupTabByTitle(group, pdfTabTitle(path)); tab != nil {
+		if activate {
+			m.Win.SwitchTo(m.Win.IndexOf(tab.ID))
+			m.unfocus()
+			m.handleTabSwitch()
+		}
+		return true
+	}
+	tab := m.Win.AddTab(group, window.Resource{Kind: window.ResourceDocument, ID: path}, pdfTabTitle(path), activate)
+	if tab == nil {
+		return false
+	}
+	tab.DisplayTitle = filepath.Base(path)
+	p := m.ensureMainPanes()
+	screen := m.newPDFScreen(tab.ID, path)
+	m.configurePDFGraphics(screen)
+	p.views[tab.ID] = &mainPaneView{pdf: screen}
+	if activate {
+		m.unfocus()
+		m.handleTabSwitch()
+	}
+	return true
+}
+
+// releasePDFTab stops the tab's workers and closes its file.
+func (m *App) releasePDFTab(id window.TabID) {
+	if m.panes.layout == nil {
+		return
+	}
+	v := m.panes.layout.views[id]
+	if v == nil || v.pdf == nil {
+		return
+	}
+	v.pdf.Close()
+	delete(m.panes.layout.views, id)
+}
+
+func (m *App) closePDFTab(id window.TabID) {
+	m.releasePDFTab(id)
+	m.Win.CloseTabByID(id)
+	m.handleTabSwitch()
+	if m.Win.TabCount() == 0 && m.AgentView.VisibleCount() == 0 {
+		m.openLauncher()
+	}
+	m.forceFrame()
+}
+
+// configurePDFGraphics gives the view the terminal's image protocol and
+// cell size. It reports a change.
+func (m *App) configurePDFGraphics(screen *pdfview.Screen) bool {
+	graphics := m.terminalGraphics()
+	return screen.SetImageGraphics(graphics.Protocol, graphics.CellWidth, graphics.CellHeight)
+}
+
+// applyPDFMsg installs a worker's result on the view that asked for it, or
+// moves its scroll animation one step. A result for a closed tab is dropped.
+func (m *App) applyPDFMsg(msg pdfview.Msg) tea.Cmd {
+	if m.panes.layout == nil {
+		msg.Discard()
+		return nil
+	}
+	for _, v := range m.panes.layout.views {
+		if v.pdf == nil || !msg.For(v.pdf) {
+			continue
+		}
+		paint, cmd := v.pdf.Apply(msg)
+		if paint {
+			m.markScenePaint(v.pdf.ID())
+			if m.rootHost != nil && m.rootHost.Component(v.pdf.ID()) != nil {
+				// The toolbar shows or hides with the password row.
+				m.rootHost.MarkLayout()
+			}
+			m.forceFrame()
+		}
+		return cmd
+	}
+	msg.Discard()
+	return nil
+}
+
+// pdfReloadDueMsg reopens a PDF tab after its file changed, once no newer
+// change came.
+type pdfReloadDueMsg struct {
+	tab        window.TabID
+	screen     *pdfview.Screen
+	seq        uint64
+	generation uint64
+}
+
+func (m *App) startPDFReload(msg pdfReloadDueMsg) {
+	if m.panes.layout == nil || m.Win == nil || msg.generation != m.workspaces.switchGen.Load() {
+		return
+	}
+	view := m.panes.layout.views[msg.tab]
+	tab := m.Win.TabByID(msg.tab)
+	if view == nil || view.pdf != msg.screen || view.modelReload != msg.seq || !isPDFTab(tab) {
+		return
+	}
+	view.pdf.Reload(m.pdfOpener(tab.Resource.ID))
+}
+
+// schedulePDFReload waits a moment before the reopen, so that one save that
+// writes several times opens the file once.
+func schedulePDFReload(due pdfReloadDueMsg) tea.Cmd {
+	return tea.Tick(modelReloadDelay, func(time.Time) tea.Msg { return due })
+}

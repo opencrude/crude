@@ -164,6 +164,9 @@ func (p *panesFeature) closeRenderingViews() {
 			if view.scene != nil {
 				view.scene.Close()
 			}
+			if view.pdf != nil {
+				view.pdf.Close()
+			}
 			if view.notebook != nil {
 				view.notebook.Close()
 			}

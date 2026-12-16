@@ -1,0 +1,242 @@
+package viewmodel
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi/kitty"
+
+	"crude/internal/testpdf"
+	"crude/tui/filetree"
+	"crude/tui/screens/pdfview"
+)
+
+func writePDFFixture(t *testing.T, root, name string, pages int) string {
+	t.Helper()
+	path := filepath.Join(root, name)
+	if err := os.WriteFile(path, testpdf.Book(pages).Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// openPDFFromTree opens a PDF through the tree's selection message and
+// routes the view's results through a test sink.
+func openPDFFromTree(t *testing.T, app *App, path string) sceneSink {
+	t.Helper()
+	sink := make(sceneSink, 1024)
+	app.eventBus.SetSink(sink)
+	_, command := app.Update(filetree.FileSelectedMsg{Path: path})
+	runAppCommand(t, app, command)
+	_ = app.View()
+	return sink
+}
+
+// pumpPDF delivers the view's results through Update until done holds.
+func pumpPDF(t *testing.T, app *App, sink sceneSink, done func() bool) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for !done() {
+		select {
+		case msg := <-sink:
+			_, cmd := app.Update(msg)
+			runAppCommand(t, app, cmd)
+			_ = app.View()
+		case <-deadline:
+			t.Fatal("the PDF view did not settle")
+		}
+	}
+}
+
+func pdfKey(t *testing.T, app *App, msg tea.KeyPressMsg) {
+	t.Helper()
+	_, command := app.Update(msg)
+	runAppCommand(t, app, command)
+	_ = app.View()
+}
+
+func TestPDFFileTreeJourneyOpensReadOnlyPageTab(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 120, 34)
+	path := writePDFFixture(t, ws.RootPath, "book.pdf", 12)
+	app.composer.input.SetInput("keep this draft")
+	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
+	app.refreshPaneImageGraphics()
+
+	sink := openPDFFromTree(t, app, path)
+	tab := app.Win.ActiveTab()
+	view := app.activePDFView()
+	if !isPDFTab(tab) || tab.Resource.ID != path || tab.DisplayTitle != "book.pdf" || view == nil {
+		t.Fatalf("tree did not open a PDF tab: %+v", tab)
+	}
+	if app.EditorState.ActiveView != "" || app.editor.buffers.Get(path) != nil || app.EditorState.Tabs[path] != nil {
+		t.Fatal("the PDF was opened as a text document")
+	}
+	pumpPDF(t, app, sink, func() bool { return len(view.Info().Pages) == 12 && len(app.View().Images) > 0 })
+	if got := app.tabTooltip(tab.ID); strings.Contains(got, ws.RootPath) || !strings.HasSuffix(got, "book.pdf") {
+		t.Fatalf("tooltip = %q", got)
+	}
+	status, _, target := app.activeHeaderContext()
+	if !strings.Contains(status, "Page 1 of 12") || target != tab.Title {
+		t.Fatalf("PDF header = %q %q", status, target)
+	}
+	hints := app.compactContextHelpSegments()
+	if len(hints) == 0 || hints[0].Key != pdfview.HelpSegments()[0].Key {
+		t.Fatalf("PDF focus displayed unrelated hints: %+v", hints)
+	}
+	images := app.View()
+	if images.Images[0].Protocol != tea.ImageKitty || !strings.ContainsRune(images.RenderContent(), kitty.Placeholder) {
+		t.Fatalf("the PDF pane did not paint Kitty graphics: %+v", images.Images[0])
+	}
+
+	// Keys reach the view, not the composer.
+	pdfKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnd})
+	pumpPDF(t, app, sink, func() bool { return strings.Contains(view.Status(), "Page 12 of 12") })
+	pdfKey(t, app, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	for _, r := range "Chapter 3" {
+		pdfKey(t, app, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	pdfKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	pumpPDF(t, app, sink, func() bool { return strings.Contains(view.Status(), "Page 3 of 12") })
+	if app.composer.input.Value() != "keep this draft" {
+		t.Fatal("PDF keys changed the composer")
+	}
+
+	// Esc leaves find, a second Esc closes the tab and its graphics.
+	pdfKey(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	pdfKey(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	app.presentImmediateFrame()
+	if app.Win.TabByTitle(pdfTabTitle(path)) != nil || len(app.View().Images) != 0 || app.composer.input.Value() != "keep this draft" {
+		t.Fatal("closing the PDF left graphics or changed the composer")
+	}
+	if app.panes.layout.views[tab.ID] != nil {
+		t.Fatal("the closed PDF tab kept its view")
+	}
+}
+
+func TestPDFFileDamagedFileSaysSoInItsTab(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 100, 30)
+	path := filepath.Join(ws.RootPath, "broken.pdf")
+	if err := os.WriteFile(path, []byte("%PDF-1.7 this is not a document"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sink := openPDFFromTree(t, app, path)
+	view := app.activePDFView()
+	if view == nil {
+		t.Fatal("the damaged PDF opened no tab")
+	}
+	body, ok := app.screenRectOf(view.ID())
+	if !ok {
+		t.Fatal("PDF pane not mounted")
+	}
+	pumpPDF(t, app, sink, func() bool { return strings.Contains(paneJourneyText(app, body), "damaged") })
+}
+
+func TestPDFFileGraphicsFollowTheTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		state    terminalImageState
+		protocol tea.ImageProtocol
+	}{
+		{"kitty", terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}, tea.ImageKitty},
+		{"sixel", terminalImageState{sixel: true, cellWidth: 9, cellHeight: 20}, tea.ImageSixel},
+		{"none", terminalImageState{}, tea.ImageNone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, ws := newRealShellApp(t)
+			paneJourneySize(app, 100, 30)
+			app.terminals.images = tc.state
+			app.refreshPaneImageGraphics()
+			path := writePDFFixture(t, ws.RootPath, "book.pdf", 3)
+			sink := openPDFFromTree(t, app, path)
+			view := app.activePDFView()
+			body, ok := app.screenRectOf(view.ID())
+			if !ok {
+				t.Fatal("PDF pane not mounted")
+			}
+			if tc.protocol == tea.ImageNone {
+				pumpPDF(t, app, sink, func() bool {
+					return len(view.Info().Pages) == 3 && strings.ContainsAny(paneJourneyText(app, body), "▀▄")
+				})
+				if got := app.View().Images; len(got) != 0 {
+					t.Fatalf("no-graphics terminal got placements: %+v", got)
+				}
+				return
+			}
+			pumpPDF(t, app, sink, func() bool { return len(app.View().Images) > 0 })
+			for _, got := range app.View().Images {
+				if got.Protocol != tc.protocol || got.CellWidth != 9 || got.CellHeight != 20 {
+					t.Fatalf("placement = %+v, want %v", got, tc.protocol)
+				}
+			}
+			// Losing graphics returns the view to its cell preview.
+			app.terminals.images = terminalImageState{}
+			app.refreshPaneImageGraphics()
+			pumpPDF(t, app, sink, func() bool {
+				return len(app.View().Images) == 0 && strings.ContainsAny(paneJourneyText(app, body), "▀▄")
+			})
+		})
+	}
+}
+
+func TestPDFFileFollowsRenameAndDelete(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 100, 30)
+	path := writePDFFixture(t, ws.RootPath, "before.pdf", 4)
+	sink := openPDFFromTree(t, app, path)
+	view := app.activePDFView()
+	pumpPDF(t, app, sink, func() bool { return len(view.Info().Pages) == 4 })
+	renamed := filepath.Join(ws.RootPath, "after.pdf")
+	if err := app.relocateTreePath(path, renamed); err != nil {
+		t.Fatal(err)
+	}
+	tab := app.Win.ActiveTab()
+	if !isPDFTab(tab) || tab.Resource.ID != renamed || tab.DisplayTitle != "after.pdf" || tab.Title != pdfTabTitle(renamed) {
+		t.Fatalf("rename did not retarget the PDF tab: %+v", tab)
+	}
+	if view.Name() != "after.pdf" {
+		t.Fatalf("the view kept the old name %q", view.Name())
+	}
+	pumpPDF(t, app, sink, func() bool { return len(view.Info().Pages) == 4 && strings.Contains(view.Status(), "Page 1 of 4") })
+	memory := app.captureViewMemory()
+	if len(memory.Panes) != 1 || memory.Panes[0].Active != renamed {
+		t.Fatalf("PDF missing from remembered panes: %+v", memory.Panes)
+	}
+	app.closeViewerTabsUnder(renamed)
+	if app.Win.TabByTitle(pdfTabTitle(renamed)) != nil {
+		t.Fatal("deleting the file left its PDF tab open")
+	}
+}
+
+func TestPDFFileReloadsAfterTheFileChanges(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 100, 30)
+	path := writePDFFixture(t, ws.RootPath, "draft.pdf", 3)
+	sink := openPDFFromTree(t, app, path)
+	view := app.activePDFView()
+	pumpPDF(t, app, sink, func() bool { return len(view.Info().Pages) == 3 })
+	if err := os.WriteFile(path, testpdf.Book(7).Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tab := app.Win.ActiveTab()
+	v := app.panes.layout.views[tab.ID]
+	v.modelReload++
+	app.startPDFReload(pdfReloadDueMsg{tab: tab.ID, screen: view, seq: v.modelReload, generation: app.workspaces.switchGen.Load()})
+	pumpPDF(t, app, sink, func() bool { return len(view.Info().Pages) == 7 })
+	// A late reload for an older change does nothing.
+	app.startPDFReload(pdfReloadDueMsg{tab: tab.ID, screen: view, seq: v.modelReload - 1, generation: app.workspaces.switchGen.Load()})
+	if app.closePDFTab(tab.ID); app.Win.TabByTitle(pdfTabTitle(path)) != nil {
+		t.Fatal("the PDF tab did not close")
+	}
+	// A result for the closed tab is dropped.
+	select {
+	case msg := <-sink:
+		app.Update(msg)
+	default:
+	}
+}

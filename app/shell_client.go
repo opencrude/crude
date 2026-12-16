@@ -37,6 +37,7 @@ import (
 	"crude/tui/desktopnotify"
 	"crude/tui/fileicons"
 	"crude/tui/imagepreview"
+	"crude/tui/pdfdoc"
 	startuptui "crude/tui/startup"
 	"crude/tui/viewmodel"
 	"crude/types/usertext"
@@ -262,6 +263,9 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 		defer close(warmed)
 		_ = imagepreview.WarmSVG(warmCtx, svgCacheDirectory(home))
 	}()
+	// The PDF reader compiles when the first PDF opens; its cache makes
+	// later runs start at once.
+	pdfdoc.SetCacheDir(compiledCacheDirectory(home, "pdf-cache"))
 	defer func() { stopWarm(); <-warmed }()
 	for attempt := 0; ; attempt++ {
 		var next coreRestartExit
@@ -300,8 +304,12 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 
 // The compiled module is executable. Never load a cache on an elevated
 // process or from a shared, linked or foreign-owned profile.
-func svgCacheDirectory(home string) string {
-	dir := filepath.Join(DataDir(home), "svg-cache")
+func svgCacheDirectory(home string) string { return compiledCacheDirectory(home, "svg-cache") }
+
+// compiledCacheDirectory is the private folder name in Crude's data folder
+// for WebAssembly code that wazero compiled, or "" where none is safe.
+func compiledCacheDirectory(home, name string) string {
+	dir := filepath.Join(DataDir(home), name)
 	if elevation.Elevated() || restartPrivateDirs(home, dir) != nil {
 		return ""
 	}

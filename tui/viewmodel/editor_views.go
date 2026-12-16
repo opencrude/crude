@@ -197,6 +197,7 @@ func (m *App) releaseAbsorbedViews() {
 	for _, id := range m.Win.TakeAbsorbedTabs() {
 		m.releaseImageTab(id)
 		m.releaseModelTab(id)
+		m.releasePDFTab(id)
 		if v := m.EditorState.Views[id]; v != nil {
 			m.closeLinkedView(v)
 		}

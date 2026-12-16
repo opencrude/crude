@@ -1370,6 +1370,8 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 				tab = m.Win.GroupTabByTitle(completion.group, imageTabTitle(file.path))
 			} else if file.modelFile {
 				tab = m.Win.GroupTabByTitle(completion.group, modelTabTitle(file.path))
+			} else if file.pdfFile {
+				tab = m.Win.GroupTabByTitle(completion.group, pdfTabTitle(file.path))
 			}
 			if file.err != nil || tab == nil {
 				result.State = control.Failed

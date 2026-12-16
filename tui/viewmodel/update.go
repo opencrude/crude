@@ -49,6 +49,7 @@ import (
 	"crude/tui/screens/navigation"
 	"crude/tui/screens/notebookview"
 	"crude/tui/screens/operationissue"
+	"crude/tui/screens/pdfview"
 	"crude/tui/screens/problems"
 	"crude/tui/screens/question"
 	"crude/tui/screens/sceneview"
@@ -557,6 +558,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.applyNotebookFrame(msg) {
 			m.applySceneFrame(msg)
 		}
+	case pdfview.Msg:
+		return m, m.applyPDFMsg(msg)
+	case pdfReloadDueMsg:
+		m.startPDFReload(msg)
 	case modelReloadDueMsg:
 		return m, m.startModelReload(msg)
 	case modelReloadedMsg:
@@ -2406,6 +2411,10 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 	}
 	if isModelTab(&tab) {
 		m.closeModelTab(tab.ID)
+		return nil
+	}
+	if isPDFTab(&tab) {
+		m.closePDFTab(tab.ID)
 		return nil
 	}
 	if isLargeTab(&tab) {

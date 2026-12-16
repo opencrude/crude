@@ -18,6 +18,7 @@ import (
 	"crude/tui/screens/activitylist"
 	"crude/tui/screens/launcher"
 	"crude/tui/screens/panelchrome"
+	"crude/tui/screens/pdfview"
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/shelltree"
@@ -396,6 +397,12 @@ func (m *App) syncRootFocus() {
 				}
 			} else if large := m.activeLargeView(); large != nil {
 				id = large.FocusID()
+			} else if pdf := m.activePDFView(); pdf != nil {
+				// Keys move the pages; a focused toolbar button keeps focus.
+				id = pdf.ID()
+				if current := m.mainHost().Focused(); strings.HasPrefix(string(current), string(pdf.ID())+"/") {
+					id = current
+				}
 			} else if scene := m.activeSceneView(); scene != nil {
 				// Keys turn the view; a focused toolbar button keeps focus.
 				id = scene.ID()
@@ -846,6 +853,9 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 	}
 	if m.activeSceneView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", modelViewerHelpSegments()
+	}
+	if m.activePDFView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
+		return "", pdfview.HelpSegments()
 	}
 	if m.activeLargeView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", largeHelpSegments()

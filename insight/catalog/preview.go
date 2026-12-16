@@ -25,6 +25,9 @@ const (
 	// PreviewNotebook opens a Jupyter notebook as cells that the user edits
 	// and runs. The file text stays one alternative view of the same tab.
 	PreviewNotebook Preview = "notebook"
+	// PreviewPDF opens a PDF document in a read-only page view with search,
+	// selection and links. The file never opens as text.
+	PreviewPDF Preview = "pdf"
 )
 
 //go:embed file_previews.json

@@ -165,6 +165,9 @@ func (m *App) refreshPaneImageGraphics() {
 		if view.scene != nil && m.configureSceneGraphics(view.scene) {
 			changed = true
 		}
+		if view.pdf != nil && m.configurePDFGraphics(view.pdf) {
+			changed = true
+		}
 		if view.notebook != nil && m.configureNotebookGraphics(view.notebook) {
 			// Notebook placements and picture sources are chosen by layout, not
 			// paint. A late capability reply must replace any cell-only preview.

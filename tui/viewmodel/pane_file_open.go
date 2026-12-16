@@ -44,6 +44,7 @@ type paneFilePrepared struct {
 	model       *scene3d.Scene
 	modelFiles  []string // the files that model refers to
 	modelTab    window.TabID
+	pdfFile     bool
 	recovery    clientstate.EditorRecoveryRecord
 	recoveryErr error
 	snapshot    *document.Snapshot
@@ -124,6 +125,7 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	// whether a file appeared before Save.
 	isImage := func(path string) bool { return path != newFile && imagepreview.RasterPath(path) }
 	isModel := func(path string) bool { return path != newFile && modelFilePath(path) }
+	isPDF := func(path string) bool { return path != newFile && pdfFilePath(path) }
 	existingImages := make(map[string]window.TabID)
 	existingModels := make(map[string]window.TabID)
 	var imageStore *paneImageStore
@@ -156,10 +158,10 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 		defer cancel()
 		prepared := editor.NewBufferManager()
 		for _, path := range paths {
-			if image, model := isImage(path), isModel(path); image || model {
+			if image, model, pdf := isImage(path), isModel(path), isPDF(path); image || model || pdf {
 				// A viewer file is read once through the client file
 				// authority; it never becomes a text document.
-				file := paneFilePrepared{path: path, requested: path, imageFile: image, modelFile: model}
+				file := paneFilePrepared{path: path, requested: path, imageFile: image, modelFile: model, pdfFile: pdf}
 				if remoteFiles {
 					file.path = files.CanonicalClientPath(path)
 				} else {
@@ -360,7 +362,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			}
 			continue
 		}
-		if file.err != nil && (file.imageFile || file.modelFile || file.snapshot != nil) {
+		if file.err != nil && (file.imageFile || file.modelFile || file.pdfFile || file.snapshot != nil) {
 			failed(file, file.err)
 			continue
 		}
@@ -375,6 +377,15 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 				opened = true
 			} else {
 				failed(file, errors.New("image view unavailable"))
+			}
+			continue
+		}
+		if file.pdfFile {
+			// The view opens the file itself and shows why it cannot.
+			if m.showPanePDF(file.path, msg.group, foreground) {
+				opened = true
+			} else {
+				failed(file, errors.New("PDF view unavailable"))
 			}
 			continue
 		}
@@ -491,6 +502,9 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		}
 		if tab == nil {
 			tab = m.Win.GroupTabByTitle(msg.group, modelTabTitle(activePath))
+		}
+		if tab == nil {
+			tab = m.Win.GroupTabByTitle(msg.group, pdfTabTitle(activePath))
 		}
 		if tab != nil {
 			if msg.entryFile == msg.activePath {
