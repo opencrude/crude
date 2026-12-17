@@ -61,6 +61,13 @@ func (m *App) reloadLocalModelFiles(path string) tea.Cmd {
 // path, after the core's watcher reported changes. A resync, which means the
 // watcher may have lost events, reloads every model tab.
 func (m *App) reloadCoreModelFiles(changes []coreprotocol.FileChange) tea.Cmd {
+	// The core's watcher reports host paths, with backslashes on Windows.
+	// Tabs and preview sources keep the canonical client path, which uses
+	// forward slashes, so compare both sides in the canonical form.
+	canonical := func(file string) string { return file }
+	if files, ok := m.ws.(shellport.ClientFiles); ok {
+		canonical = files.CanonicalClientPath
+	}
 	paths := make(map[string]bool, len(changes))
 	for _, change := range changes {
 		if change.Resync {
@@ -68,12 +75,13 @@ func (m *App) reloadCoreModelFiles(changes []coreprotocol.FileChange) tea.Cmd {
 		}
 		if change.Path != "" && !change.Git {
 			paths[change.Path] = true
+			paths[canonical(change.Path)] = true
 		}
 	}
 	if len(paths) == 0 {
 		return nil
 	}
-	return m.reloadModelTabs(func(file string) bool { return paths[file] })
+	return m.reloadModelTabs(func(file string) bool { return paths[file] || paths[canonical(file)] })
 }
 
 // reloadModelTabs schedules a reload of each model tab whose file, or one of
