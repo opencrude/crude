@@ -1,6 +1,6 @@
 # Agentic Control, MCP Capabilities, and Worktree Execution
 
-> Status: IN PROGRESS — core/native/MCP control, ordered media, autonomy and managed executions are implemented; integrated acceptance and native-platform limits remain open. Unchecked gates below are required outcomes, not current guarantees.
+> Status: IN PROGRESS — core/native control, ordered media, autonomy and managed executions are implemented; integrated acceptance and native-platform limits remain open. Unchecked gates below are required outcomes, not current guarantees.
 
 ## 1. Goal and product boundary
 
@@ -210,17 +210,12 @@ task choices within policy, but cannot act as the human approving its own tools,
 credentials or authority. Dirty-file discard/restore retains exact preview,
 mandatory backup and undo even when policy authorizes an unattended decision.
 
-### 4.3 MCP publication
+### 4.3 External publication
 
-Implement the built-in MCP adapter using the existing official Go SDK. Initial
-external route: an opt-in `crude --mcp` stdio adapter attached to the retained core,
-with explicit workspace/target selection and the same control admission. Native
-Crude agents call the typed API directly; they need no self-MCP subprocess or
-recursive acquisition. Never log diagnostics to MCP stdout.
-
-No public unauthenticated HTTP listener. A future remote MCP transport is not an
-excuse to bypass the existing core/SSH trust boundary. The connected-core and
-exact-shell journeys are required regardless of the MCP adapter transport.
+Retired. Crude does not publish its control API as an MCP server. Other programs
+use Crude as an Agent Client Protocol agent through `crude --acp`, which goes
+through the normal core session API and the same permission prompts. See
+[ACP](../reference/acp.md).
 
 ## 5. Deliverable B — generic MCP interoperability
 
@@ -460,7 +455,7 @@ RobotGo/Cua installation or a prompt-only worktree recommendation.
   values. See [the current value contract](../reference/control-contract.md).
   The retained core authenticates callers, resolves contextual effects and routes
   exact shell intents through Update. Native `crude_commands`/`crude_control`
-  and the built `crude --mcp` SDK adapter share this path. Mutation receipts retain
+  use this path. Mutation receipts retain
   original outcomes, including observing a completed Close after its owner unmounts.
 - MCP client mixed-content projection preserves text, image/audio bytes, embedded
   resources and unfetched source links across calls/resource reads/prompts under

@@ -9,7 +9,7 @@ func TestCrashReportProcessRoles(t *testing.T) {
 	}{
 		{CLIFlags{}, "tui"}, {CLIFlags{Core: true}, "core"},
 		{CLIFlags{CoreHandover: "/manifest"}, "tui"}, {CLIFlags{SSHHost: "host"}, "tui"},
-		{CLIFlags{MCP: true}, ""}, {CLIFlags{CoreStatus: true}, ""}, {CLIFlags{CoreStop: true}, ""},
+		{CLIFlags{ACP: true}, ""}, {CLIFlags{CoreStatus: true}, ""}, {CLIFlags{CoreStop: true}, ""},
 		{CLIFlags{CoreStdio: true}, ""}, {CLIFlags{CoreHandoverIdentity: true}, ""},
 		{CLIFlags{ListSessions: true}, ""}, {CLIFlags{DeleteSession: "id"}, ""},
 	} {

@@ -3,7 +3,7 @@
 > Status: Current reference — Plan mode, verified goals, scheduled loops, session fork, and where commands live.
 
 The composer's slash commands act on the selected session (`/plan`, `/goal`, `/loop`,
-`/fork`, `/incognito`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
+`/fork`, `/import`, `/incognito`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
 `/skills`, `/mcps`, `/settings`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
 anywhere in a draft: `/` at the start of a word opens the list for the name at
 the caret, and choosing a command (click, Enter or Tab) removes only its name
@@ -12,7 +12,9 @@ stay. A name that matches no command (a path such as `/usr/bin`) stays prose. A
 draft that starts with a command that takes no arguments runs the command and
 keeps the text after it as the draft; `/plan`, `/goal`, `/loop`, `/skills` and
 `/mcps` read the rest of the line. A draft that is only an unknown `/name` is
-explained and kept for correction, never sent or cleared. The command palette
+explained and kept for correction, never sent or cleared. The exception is a
+session whose main agent is an agent program: the draft goes to the agent as
+a message, because agent programs have their own commands ([ACP](acp.md)). The command palette
 (Ctrl+Alt+P) lists global commands with their live shortcuts; there is no
 Help window and no `/model` (model choice lives in `/settings`). The palette adds Nerd Font icons when enabled. Otherwise it shows
 command names without extra icons. Like the palettes of other IDEs, it follows
@@ -479,3 +481,16 @@ state the agent's turn is in.
 - An active goal is kept but waits for the user in the fork.
 - The core method is `session.fork`; it runs through the same lifecycle job
   as `session.open`.
+
+## Import (`/import`)
+
+- `/import` continues a session that another agent program keeps, such as a
+  Claude Code or Codex session, in Crude. The person chooses the agent
+  program account (when there is more than one), then one of the sessions
+  that the agent keeps for this folder, newest first.
+- The new session holds the agent session's conversation: messages,
+  reasoning and tool calls, with their turns. The next message continues the
+  same agent session in the agent program, so the agent keeps its own context
+  and nothing is sent twice. See [ACP](acp.md#history-import).
+- The core methods are `settings.account.agent_sessions` (the list) and
+  `session.new` with `agent_session` (the import).

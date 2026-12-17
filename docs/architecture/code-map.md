@@ -45,7 +45,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/desktop/`, `app/internal/releaseupdate/`, `app/internal/sshclient/`, `app/internal/webclient/`, `app/internal/webpage/`. |
 | `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
 | `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
-| `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `cranemcp/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
+| `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `acpserver/`, `harness/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
 | `tui/` | `tui/` itself hosts the Bubble Tea program; its parts are listed under Terminal UI below. |
 | `insight/` | Group: `catalog/`, `facts/`, `governor/`, `predictionbudget/`, `predictioncontext/`, `project/`, `syntax/`, `textindex/`. |
 | `lsp/` | Group: `lspaction/`, `lspclient/`, `lspcompletion/`, `lspedit/`, `lspinlay/`, `lspnav/`, `lspsemantic/`. |
@@ -109,7 +109,8 @@ them, are in [code layout](../reference/code-layout.md).
 | `agent/plan/` | Revisioned declarative plan store and activity view. |
 | `agent/memory/` | Workspace memory records, evidence grounding, history search, audit journal. |
 | `agent/collaboration/` | Durable agents/runs, directed delivery, reports, claims and controls. |
-| `agent/capability/`, `agent/skills/`, `agent/mcpclient/`, `agent/cranemcp/` | Capability discovery/acquisition/grants, skill loading, MCP client transport, Crude's own MCP control server. |
+| `agent/capability/`, `agent/skills/`, `agent/mcpclient/` | Capability discovery/acquisition/grants, skill loading, MCP client transport. |
+| `agent/harness/`, `agent/acpserver/`, `third_party/acp-go-sdk/` | Agent Client Protocol: running other agent programs as Crude agents (registry, launch, client callbacks, terminals), serving Crude itself as an ACP agent (`crude --acp`), and the vendored ACP Go SDK. |
 | `agent/safety/` | Command safety assessment and permission policy. |
 | `agent/hostshell/` | Installed-shell inventory on the core's machine and the agent command shell resolver. |
 | `internal/providersim/` | Test-only HTTP provider simulator: pinned wire schemas, scripted turns and faults, request journal, and synthetic prefix/cache accounting. |

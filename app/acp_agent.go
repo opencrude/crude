@@ -1,0 +1,85 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"crude/agent/acpserver"
+	"crude/core/coreclient"
+	"crude/internal/buildinfo"
+)
+
+// NeedsInteractiveConsole is a side-effect-free preflight for main, before
+// flag parsing or any console mutation. Invalid route values also stay inert;
+// the authoritative parser will report them on stderr.
+func NeedsInteractiveConsole(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		name, value, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		switch name {
+		case "desktop", "desktop-open":
+			return false
+		case "version", "help", "h", "acp", "core", "core-stdio", "core-status", "core-stop", "core-handover-identity", "web-shell":
+			if !hasValue {
+				return false
+			}
+			enabled, err := strconv.ParseBool(value)
+			if err != nil || enabled {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validateACPInvocation(flags CLIFlags) error {
+	if !flags.ACP {
+		return nil
+	}
+	if flags.Core || flags.CoreStdio || flags.CoreStatus || flags.CoreStop || flags.CoreHandover != "" || flags.CoreHandoverIdentity || flags.Server || flags.Force || flags.ListSessions || flags.DeleteSession != "" || flags.Resume != "" || flags.ClientProfile != "" || flags.APIKey != "" || flags.Account != "" || flags.Model != "" || flags.Provider != "" || flags.SystemPrompt != "" {
+		return errors.New("--acp cannot be combined with interactive session selectors or core/session administration")
+	}
+	return nil
+}
+
+// RunACP serves Crude as an Agent Client Protocol agent on standard input
+// and output. It joins the local core, or a remote core through --ssh, as
+// an interactive shell does. Standard output belongs to ACP alone.
+func RunACP(ctx context.Context, flags CLIFlags) error {
+	if !flags.ACP {
+		return errors.New("ACP route requires --acp")
+	}
+	if err := validateACPInvocation(flags); err != nil {
+		return err
+	}
+	if err := validateConnectedInvocation(flags); err != nil {
+		return err
+	}
+	root, err := invocationRoot(flags)
+	if err != nil {
+		return err
+	}
+	home, err := buildinfo.Home()
+	if err != nil {
+		return err
+	}
+	dial := shellDialer(home, flags)
+	return acpserver.Serve(ctx, acpserver.Options{
+		Root:    root,
+		Version: buildinfo.Version,
+		Dial: func(ctx context.Context, id string) (*coreclient.Client, error) {
+			startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			return dial(startup, id)
+		},
+	}, os.Stdin, os.Stdout)
+}
