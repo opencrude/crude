@@ -30,7 +30,7 @@ func TestConnectedTranscriptKeepsLiveOrderAfterColdReopen(t *testing.T) {
 		"openai": providersim.Chat, "anthropic": providersim.Messages, "openai-responses": providersim.Responses,
 		"codex": providersim.Codex, "gemini": providersim.Gemini, "gemini-interactions": providersim.Interactions, "ollama": providersim.Ollama,
 	}
-	for _, protocol := range provider.ProtocolList() {
+	for _, protocol := range provider.ModelAPIProtocols() {
 		id := protocol.Info().ID
 		wire, ok := wires[id]
 		if !ok {

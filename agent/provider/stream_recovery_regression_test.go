@@ -59,7 +59,7 @@ func TestGatewayStreamDisconnectClientReplayBoundary(t *testing.T) {
 }
 
 func TestGatewayStreamDisconnectEveryRegisteredDecoder(t *testing.T) {
-	for _, protocol := range ProtocolList() {
+	for _, protocol := range ModelAPIProtocols() {
 		t.Run(protocol.Info().ID, func(t *testing.T) {
 			for _, envelope := range []string{
 				fmt.Sprintf(`{"type":"error","error":{"type":"invalid_request_error","message":%q}}`, gatewayStreamDiagnostic),
@@ -103,7 +103,7 @@ func TestGatewayStreamDisconnectActualProtocolWires(t *testing.T) {
 	fixtures["gemini-interactions"] = struct{ contentType, partial, complete string }{"text/event-stream",
 		"event: step.start\ndata: {\"index\":0,\"step\":{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"accepted\"}]},\"event_type\":\"step.start\"}\n\n",
 		"event: step.start\ndata: {\"index\":0,\"step\":{\"type\":\"model_output\",\"content\":[{\"type\":\"text\",\"text\":\"finished\"}]},\"event_type\":\"step.start\"}\n\nevent: interaction.completed\ndata: {\"interaction\":{\"status\":\"completed\"},\"event_type\":\"interaction.completed\"}\n\n"}
-	for _, protocol := range ProtocolList() {
+	for _, protocol := range ModelAPIProtocols() {
 		id := protocol.Info().ID
 		fixture, found := fixtures[id]
 		if !found {

@@ -16,7 +16,7 @@ import (
 
 func TestHTTPGatewayRecoveryContinuesBeyondMaximumCooldownForEveryProtocol(t *testing.T) {
 	fixtures := supervisedWires
-	for _, protocol := range provider.ProtocolList() {
+	for _, protocol := range provider.ModelAPIProtocols() {
 		id := protocol.Info().ID
 		fixture, ok := fixtures[id]
 		if !ok {

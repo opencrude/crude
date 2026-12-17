@@ -74,23 +74,57 @@ func ExtractArg(str, key string) string {
 	return ""
 }
 
-// SummarizeArgs produces the compact label a tool row shows for its operands:
-// the file, command, pattern, query, or handle the call acted on, never the raw
-// argument payload when a known operand exists.
 // ExternalToolPrefix starts the transcript name of a tool call that an
 // external agent made over the Agent Client Protocol. The rest of the name is
 // the agent's tool kind, such as "read" or "execute".
 const ExternalToolPrefix = "acp_"
 
+// ExternalToolLabel is the status label of a tool call that an external
+// agent made: a verb for the agent's tool kind and the operand. ok is false
+// for a tool that is not an external agent's.
+func ExternalToolLabel(tool, argsSummary string) (label string, ok bool) {
+	kind, external := strings.CutPrefix(tool, ExternalToolPrefix)
+	if !external {
+		return "", false
+	}
+	verb := "Using a tool"
+	switch kind {
+	case "read":
+		verb = "Reading"
+	case "edit":
+		verb = "Editing"
+	case "delete":
+		verb = "Deleting"
+	case "move":
+		verb = "Moving"
+	case "search":
+		verb = "Searching"
+	case "execute":
+		verb = "Running"
+	case "think":
+		verb = "Thinking"
+	case "fetch":
+		verb = "Fetching"
+	case "switch_mode":
+		verb = "Changing mode"
+	}
+	if argsSummary != "" {
+		return verb + " " + argsSummary, true
+	}
+	return verb, true
+}
+
+// SummarizeArgs produces the compact label a tool row shows for its operands:
+// the file, command, pattern, query, or handle the call acted on, never the raw
+// argument payload when a known operand exists.
 func SummarizeArgs(tool, argsStr string) string {
 	if strings.HasPrefix(tool, ExternalToolPrefix) {
-		if title := ExtractArg(argsStr, "title"); title != "" {
-			return title
-		}
+		// The file is the operand of a file tool; other tools have only the
+		// agent's title, which is often the command itself.
 		if path := ExtractArg(argsStr, "path"); path != "" {
 			return path
 		}
-		return ""
+		return truncateLabel(ExtractArg(argsStr, "title"), 80)
 	}
 	if tool == "multi_tool_use.parallel" {
 		var batch struct {

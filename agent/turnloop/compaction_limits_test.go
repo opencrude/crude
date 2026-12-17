@@ -453,7 +453,7 @@ func TestErrandCompactionReadsTheHistoryOnceInPartsAtTheSameTime(t *testing.T) {
 // Run the same manual, multi-part checkpoint through every conversation wire.
 // A learned limit must retain parallelism, not merely avoid another refusal.
 func TestCompactionConcurrencyAcrossRegisteredWires(t *testing.T) {
-	for _, protocol := range provider.ProtocolList() {
+	for _, protocol := range provider.ModelAPIProtocols() {
 		id := protocol.Info().ID
 		for _, limit := range []int32{1, 2, 3} {
 			t.Run(fmt.Sprintf("%s/limit-%d", id, limit), func(t *testing.T) {

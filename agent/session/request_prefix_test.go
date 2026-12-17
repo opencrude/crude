@@ -25,7 +25,7 @@ import (
 )
 
 func TestRequestPrefixSurvivesReopenOnEveryWire(t *testing.T) {
-	for _, protocol := range provider.ProtocolList() {
+	for _, protocol := range provider.ModelAPIProtocols() {
 		modes := []string{"tool-round", "tool-free", "settings-and-guidance", "workspace-errand", "native-tools", "tool-restriction"}
 		if protocol.Info().ID == "openai-responses" {
 			modes = append(modes, "storage-off")
@@ -39,7 +39,7 @@ func TestRequestPrefixSurvivesReopenOnEveryWire(t *testing.T) {
 }
 
 func TestChildRequestPrefixSurvivesParkedReopen(t *testing.T) {
-	for _, protocol := range provider.ProtocolList() {
+	for _, protocol := range provider.ModelAPIProtocols() {
 		for _, category := range []string{CategoryResearcher, CategoryCrafter, CategoryErrand} {
 			t.Run(protocol.Info().ID+"/"+category, func(t *testing.T) {
 				testChildPrefixReopen(t, protocol.Info().ID, category)

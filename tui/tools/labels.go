@@ -87,6 +87,19 @@ var toolVerbs = map[string][3]string{
 	"crude_commands":      {"Preparing command discovery", "Finding Crude commands", "Found Crude commands"},
 	"lsp":                 {"Preparing code query", "Asking language server", "Language server"},
 	"crude_control":       {"Preparing Crude operation", "Running Crude operation", "Ran Crude operation"},
+
+	// Tool calls of agents that Crude drives over the Agent Client Protocol,
+	// by the agent's tool kind.
+	"acp_read":        {"Preparing to read", "Reading", "Read"},
+	"acp_edit":        {"Preparing changes", "Editing", "Edited"},
+	"acp_delete":      {"Preparing to delete", "Deleting", "Deleted"},
+	"acp_move":        {"Preparing to move", "Moving", "Moved"},
+	"acp_search":      {"Preparing search", "Searching", "Searched"},
+	"acp_execute":     {"Preparing command", "Running", "Ran"},
+	"acp_think":       {"Thinking", "Thinking", "Thought"},
+	"acp_fetch":       {"Preparing fetch", "Fetching", "Fetched"},
+	"acp_switch_mode": {"Preparing mode change", "Changing mode", "Changed mode"},
+	"acp_other":       {"Preparing tool", "Using tool", "Used tool"},
 }
 
 // BuildToolTitle returns the title, target and state of a tool row.

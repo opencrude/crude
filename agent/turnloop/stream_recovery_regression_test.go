@@ -20,7 +20,7 @@ import (
 func TestGatewayStreamDisconnectSupervisedProtocolOwners(t *testing.T) {
 	t.Parallel()
 	fixtures := supervisedWires
-	protocols := provider.ProtocolList()
+	protocols := provider.ModelAPIProtocols()
 	if len(fixtures) != len(protocols) {
 		t.Fatalf("fixtures=%d registered protocols=%d", len(fixtures), len(protocols))
 	}

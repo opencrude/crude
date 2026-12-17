@@ -404,7 +404,7 @@ func TestProtocolRegistryCoversBuiltins(t *testing.T) {
 		"openai": false, "openai-responses": false, "anthropic": false,
 		"ollama": false, "codex": false,
 	}
-	for _, proto := range ProtocolList() {
+	for _, proto := range ModelAPIProtocols() {
 		id := proto.Info().ID
 		if _, ok := want[id]; !ok {
 			continue
@@ -422,7 +422,7 @@ func TestProtocolRegistryCoversBuiltins(t *testing.T) {
 // hold: a well-formed Info, a working stream decoder, and a models page
 // decoder that rejects garbage (when a models endpoint is declared).
 func TestProtocolConformance(t *testing.T) {
-	for _, proto := range ProtocolList() {
+	for _, proto := range ModelAPIProtocols() {
 		info := proto.Info()
 		if info.ID == "" || info.Name == "" || info.ChatPath == "" {
 			t.Errorf("%T: incomplete Info: %+v", proto, info)

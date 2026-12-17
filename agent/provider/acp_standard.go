@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -128,8 +130,10 @@ func (a AgentAddress) String() string {
 	if len(a.Args) > 0 {
 		values["arg"] = append([]string(nil), a.Args...)
 	}
-	for key, value := range a.Env {
-		values.Add("env", key+"="+value)
+	// Sorted, so one address always gives the same text: sessions and
+	// running agents are keyed by it.
+	for _, key := range slices.Sorted(maps.Keys(a.Env)) {
+		values.Add("env", key+"="+a.Env[key])
 	}
 	return AgentAddressScheme + ":command?" + values.Encode()
 }
