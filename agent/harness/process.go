@@ -125,10 +125,20 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 	return p, nil
 }
 
-// alive reports whether the connection is still open.
+// alive reports whether the connection is still open. The connection ends
+// before close marks the process done, so a dead program never looks alive
+// in the short time between the two.
 func (p *process) alive() bool {
 	select {
 	case <-p.done:
+		return false
+	default:
+	}
+	if p.conn == nil {
+		return true
+	}
+	select {
+	case <-p.conn.Done():
 		return false
 	default:
 		return true
