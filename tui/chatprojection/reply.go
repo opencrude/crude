@@ -35,21 +35,38 @@ func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
 		}
 		body = strings.Join(parts, "\r\n")
 	}
+	var entry preparedMarkdown
+	cache := c.markdownReflow
+	if cache != nil && id != "" && len(source) <= markdownReflowMaxText {
+		entry = cache.entries[id]
+		if entry.source != source || entry.reply == nil {
+			entry = preparedMarkdown{source: source, reply: make(map[int]*rendering.CopyText)}
+		}
+		for _, laid := range entry.laidOut {
+			if laid.rows != nil && laid.width == c.contentWidth {
+				cache.retain(id, entry)
+				return laid.rows, true
+			}
+		}
+	} else {
+		cache = nil
+	}
 	reader := markdownlive.Reader{Labels: labels, Pictures: pictures}
 	rows, used, pending := reader.ReadRows(presentPlan(body, true), c.contentWidth)
 	if used && c.notePictures != nil && id != "" {
 		c.notePictures(id, pending)
 	}
-	var retained map[int]*rendering.CopyText
-	if cache := c.markdownReflow; cache != nil && id != "" && len(source) <= markdownReflowMaxText {
-		entry := cache.entries[id]
-		if entry.source != source || entry.reply == nil {
-			entry = preparedMarkdown{source: source, reply: make(map[int]*rendering.CopyText)}
+	result := documentRows(rows, c.contentWidth, rendering.MarkdownLinks{}, entry.reply)
+	if cache != nil {
+		// A reply that names pictures renders again when they change, so
+		// only rows without pictures are kept. The theme, the project root
+		// and the source each clear the cache.
+		if !used {
+			entry.laidOut[1], entry.laidOut[0] = entry.laidOut[0], replyWidth{width: c.contentWidth, rows: result}
 		}
-		retained = entry.reply
 		cache.retain(id, entry)
 	}
-	return documentRows(rows, c.contentWidth, rendering.MarkdownLinks{}, retained), true
+	return result, true
 }
 
 // DocumentRows projects document layout into the same paint, bidi and

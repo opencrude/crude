@@ -34,6 +34,7 @@ var ErrExternalAgent = errors.New("this account is an agent that Crude runs over
 // encodes HTTP requests for it.
 type ACPStandard struct{}
 
+// Info names the protocol in the account settings.
 func (s *ACPStandard) Info() ProtocolInfo {
 	return ProtocolInfo{
 		ID:          AgentProtocolID,
@@ -43,10 +44,13 @@ func (s *ACPStandard) Info() ProtocolInfo {
 	}
 }
 
+// EncodeRequest refuses: an agent program receives its turns over ACP, not HTTP.
 func (s *ACPStandard) EncodeRequest(*ChatRequest) ([]byte, error) { return nil, ErrExternalAgent }
 
+// DecodeResponse refuses for the same reason as EncodeRequest.
 func (s *ACPStandard) DecodeResponse([]byte) (*ChatResponse, error) { return nil, ErrExternalAgent }
 
+// NewStreamDecoder returns a decoder that refuses every event.
 func (s *ACPStandard) NewStreamDecoder() StreamDecoder { return externalAgentDecoder{} }
 
 type externalAgentDecoder struct{}

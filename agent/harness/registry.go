@@ -73,6 +73,8 @@ type PackageTarget struct {
 
 const binaryKey = "binary"
 
+// UnmarshalJSON reads the registry's distribution object: the "binary" key
+// holds the archives for each platform, and every other key is a package runner.
 func (d *Distribution) UnmarshalJSON(data []byte) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -98,6 +100,7 @@ func (d *Distribution) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// MarshalJSON writes the same object that UnmarshalJSON reads.
 func (d Distribution) MarshalJSON() ([]byte, error) {
 	raw := make(map[string]any, len(d.Packages)+1)
 	if len(d.Binary) > 0 {

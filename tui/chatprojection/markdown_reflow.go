@@ -21,11 +21,19 @@ type markdownReflowCache struct {
 }
 
 type preparedMarkdown struct {
-	reply      map[int]*rendering.CopyText
+	reply map[int]*rendering.CopyText
+	// laidOut keeps the reply rows at the two most recent widths, so a
+	// divider that moves back and forth lays the reply out only once per width.
+	laidOut    [2]replyWidth
 	source     string
 	parsed     rendering.MarkdownDocument
 	paragraphs []preparedParagraph
 	used       uint64
+}
+
+type replyWidth struct {
+	width int
+	rows  []PaintLine
 }
 
 type preparedParagraph struct {

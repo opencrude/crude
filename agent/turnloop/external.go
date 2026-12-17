@@ -37,6 +37,7 @@ type ExternalRunner interface {
 // ExternalStop is why an agent ended a turn.
 type ExternalStop string
 
+// The stop reasons are the ACP stop reasons.
 const (
 	ExternalEndTurn   ExternalStop = "end_turn"
 	ExternalCancelled ExternalStop = "cancelled"
