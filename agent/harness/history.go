@@ -26,6 +26,9 @@ type AgentSession struct {
 	Title     string
 	Cwd       string
 	UpdatedAt time.Time
+	// CrudeSession is the Crude session that already holds this session, or
+	// empty.
+	CrudeSession string
 }
 
 // Sessions lists the sessions that an agent program keeps for a folder,
@@ -69,6 +72,7 @@ func (h *Harness) Sessions(ctx context.Context, p *provider.Provider, cwd string
 				continue
 			}
 			session := AgentSession{ID: string(info.SessionId), Cwd: info.Cwd}
+			session.CrudeSession, _ = h.Bindings.FindSession(address.String(), session.ID)
 			if info.Title != nil {
 				session.Title = strings.TrimSpace(*info.Title)
 			}

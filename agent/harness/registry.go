@@ -219,9 +219,10 @@ type Catalog struct {
 	// URL overrides RegistryURL, for tests.
 	URL string
 
-	mu        sync.Mutex
-	current   *Registry
-	refreshed time.Time
+	mu         sync.Mutex
+	current    *Registry
+	refreshed  time.Time
+	background sync.Once
 }
 
 // RefreshInterval is the shortest time between two registry downloads.
@@ -331,6 +332,25 @@ func (c *Catalog) Refresh(ctx context.Context) error {
 	c.refreshed = time.Now()
 	c.mu.Unlock()
 	return nil
+}
+
+// registryRefreshTimeout bounds the background download of the registry.
+const registryRefreshTimeout = 30 * time.Second
+
+// refreshInBackground starts one download of the registry for this process,
+// so new agents and new versions are known next time. A failure keeps the
+// copy that Crude has.
+func (c *Catalog) refreshInBackground() {
+	if c == nil || c.Dir == "" {
+		return
+	}
+	c.background.Do(func() {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), registryRefreshTimeout)
+			defer cancel()
+			_ = c.Refresh(ctx)
+		}()
+	})
 }
 
 func (c *Catalog) markRefreshed() {

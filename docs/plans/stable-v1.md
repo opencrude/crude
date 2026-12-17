@@ -142,7 +142,12 @@ sync latency, terminal latency through the audit hop, Windows host support
   failure; a restart reattaches or starts clean, as chosen.
 - Measured overhead on the reference hardware stays inside Gate 1 budgets.
 
-**Status: open.** Nothing is implemented.
+**Status: implemented; live journeys open.** `agent/harness` is the ACP client
+and `crude --acp` the ACP agent, on the vendored SDK at schema 1.39.0
+([ACP](../reference/acp.md)). Permissions are Crude approvals, edits are
+workspace changes, plans and output paint through chat rows, and cancel and
+resume follow run recovery. The credentials note is in the ACP reference.
+Open: the live journeys with real subscriptions on Linux and Windows.
 
 ## Gate 3: history import
 
@@ -180,8 +185,12 @@ Unknown fields are kept as raw evidence instead of being dropped.
   clearly without touching the source.
 - Source tree checksum is unchanged after every one of these cases.
 
-**Status: open.** Crude has its own session store and resume; it has no import
-from other tools.
+**Status: partly implemented.** `/import` brings a session of any agent program
+that lists and loads its sessions over ACP (Claude Agent, Codex, Gemini CLI,
+OpenCode and others) into a new Crude session, reads the source only, and
+imports each agent session one time ([ACP](../reference/acp.md#history-import)).
+Open: agents without ACP session loading, search across imported sessions, and
+one real fixture per provider.
 
 ## Gate 4: native ACP
 
@@ -536,8 +545,8 @@ nor the existing SSH/QUIC transport tests pass this requirement.
 |---|---|---|
 | 1 | Smooth on a T450-class machine | Open |
 | 2 | Trampoline sandbox | Open |
-| 3 | History import | Open |
-| 4 | Native ACP | Open |
+| 3 | History import | Partly implemented (ACP agents) |
+| 4 | Native ACP | Implemented; live journeys open |
 | 5 | Bidirectional text | Implemented, kept as a gate |
 | 6 | Plugins: platform, registry and three plugins | Open |
 

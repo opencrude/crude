@@ -403,7 +403,7 @@ func (w *Workspace) PrepareAgentSessions(accountID string) func(context.Context)
 		}
 		sessions := make([]session.AgentSession, 0, len(result.Sessions))
 		for _, item := range result.Sessions {
-			entry := session.AgentSession{ID: item.ID, Title: item.Title}
+			entry := session.AgentSession{ID: item.ID, Title: item.Title, CrudeSession: item.CrudeSession}
 			if item.UpdatedAt > 0 {
 				entry.UpdatedAt = time.UnixMilli(item.UpdatedAt)
 			}

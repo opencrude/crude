@@ -3,12 +3,15 @@ package session
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"time"
 
 	"crude/agent/harness"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/types/setting"
+	"crude/types/usertext"
 )
 
 // Agents on an ACP account run their turns in an agent program. Installing
@@ -38,6 +41,9 @@ func ImportAgentSession(ctx context.Context, cfg *Config, home, dir, workDir, ag
 		return "", errors.New("select an agent program account to import its sessions")
 	}
 	agents := harness.Default()
+	if existing := heldBy(agents, p, dir, agentSession); existing != "" {
+		return "", usertext.InputError("This session is already in Crude. Open it from the session list.")
+	}
 	messages, err := agents.History(ctx, p, main.Model, agentSession, workDir)
 	if err != nil {
 		return "", err
@@ -150,11 +156,42 @@ type AgentSession struct {
 	Title     string
 	Cwd       string
 	UpdatedAt time.Time
+	// CrudeSession is the Crude session that already holds this session, or
+	// empty.
+	CrudeSession string
+}
+
+// ForgetAgentSessions removes the links between a removed Crude session and
+// the sessions of agent programs, so they can be imported again.
+func ForgetAgentSessions(crudeSession string) error {
+	return harness.Default().Bindings.DeleteSession(crudeSession)
+}
+
+// heldBy returns the saved Crude session in dir that already holds an agent
+// session. A link to a Crude session that no longer exists is removed.
+func heldBy(agents *harness.Harness, p *provider.Provider, dir, agentSession string) string {
+	address, err := p.AgentAddress()
+	if err != nil {
+		return ""
+	}
+	existing, ok := agents.Bindings.FindSession(address.String(), agentSession)
+	if !ok {
+		return ""
+	}
+	if dir != "" {
+		if _, err := os.Stat(filepath.Join(dir, existing+".db")); os.IsNotExist(err) {
+			_ = agents.Bindings.DeleteSession(existing)
+			return ""
+		}
+	}
+	return existing
 }
 
 // ListAgentSessions lists the sessions that the agent program of an account
 // keeps for a folder, newest first.
-func ListAgentSessions(ctx context.Context, p *provider.Provider, cwd string) ([]AgentSession, error) {
+// dir is the folder of the saved Crude sessions; a session's CrudeSession is
+// set only when that Crude session is still there.
+func ListAgentSessions(ctx context.Context, p *provider.Provider, cwd, dir string) ([]AgentSession, error) {
 	if !p.IsExternalAgent() {
 		return nil, errors.New("only an agent program account has its own sessions")
 	}
@@ -165,6 +202,9 @@ func ListAgentSessions(ctx context.Context, p *provider.Provider, cwd string) ([
 	sessions := make([]AgentSession, len(listed))
 	for i, item := range listed {
 		sessions[i] = AgentSession{ID: item.ID, Title: item.Title, Cwd: item.Cwd, UpdatedAt: item.UpdatedAt}
+		if item.CrudeSession != "" {
+			sessions[i].CrudeSession = heldBy(harness.Default(), p, dir, item.ID)
+		}
 	}
 	return sessions, nil
 }

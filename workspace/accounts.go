@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"reflect"
 
 	"crude/agent/provider"
@@ -191,8 +192,8 @@ func (w *Workspace) PrepareAgentSessions(accountID string) func(context.Context)
 	if err != nil {
 		return func(context.Context) ([]session.AgentSession, error) { return nil, err }
 	}
-	root := w.RootPath
+	root, dir := w.RootPath, filepath.Join(w.WorkspaceDir, "sessions")
 	return func(ctx context.Context) ([]session.AgentSession, error) {
-		return session.ListAgentSessions(ctx, p, root)
+		return session.ListAgentSessions(ctx, p, root, dir)
 	}
 }

@@ -492,5 +492,9 @@ state the agent's turn is in.
   reasoning and tool calls, with their turns. The next message continues the
   same agent session in the agent program, so the agent keeps its own context
   and nothing is sent twice. See [ACP](acp.md#history-import).
+- An agent session goes into Crude one time. The list marks a session that a
+  Crude session already holds with "(in Crude)", and choosing it opens that
+  Crude session. When the Crude session is removed, the agent session can be
+  imported again. The agent program's own history does not change.
 - The core methods are `settings.account.agent_sessions` (the list) and
   `session.new` with `agent_session` (the import).

@@ -198,6 +198,9 @@ type AgentSessionView struct {
 	// UpdatedAt is the agent's last change, in Unix milliseconds; 0 when the
 	// agent does not say.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
+	// CrudeSession is the saved Crude session that already holds this
+	// session; empty when none does.
+	CrudeSession string `json:"crude_session,omitempty"`
 }
 
 // AccountAgentSessionsResult lists agent sessions, newest first.

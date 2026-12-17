@@ -113,8 +113,20 @@ func (m *App) applyAgentSessions(msg agentSessionsMsg) tea.Cmd {
 		return nil
 	}
 	now := time.Now()
+	held := make(map[string]string)
+	for _, item := range msg.sessions {
+		if item.CrudeSession != "" {
+			held[item.ID] = item.CrudeSession
+		}
+	}
 	model := newCommandPaletteModel(m.Theme, func(id string) tea.Cmd {
 		m.overlayHost.Close(ui.OverlayCommandPalette)
+		if crudeSession, ok := held[id]; ok {
+			// One agent session is imported one time. Open the Crude
+			// session that holds it.
+			m.Feedback.NotifyInfo("This session is already in Crude. Crude opened it.")
+			return m.remoteSessionCommand(crudeSession)
+		}
 		return m.importAgentSession(msg.account, id)
 	}, m.actionRegistry)
 	model.items = nil
@@ -123,6 +135,9 @@ func (m *App) applyAgentSessions(msg agentSessionsMsg) tea.Cmd {
 		label := strings.Join(strings.Fields(item.Title), " ")
 		if label == "" {
 			label = "Session without a title"
+		}
+		if item.CrudeSession != "" {
+			label += " (in Crude)"
 		}
 		model.items = append(model.items, cmdEntry{ID: item.ID, Label: label, Shortcut: ui.RelativeAge(item.UpdatedAt, now)})
 	}

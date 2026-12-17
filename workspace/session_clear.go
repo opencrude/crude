@@ -444,6 +444,10 @@ func (op *SessionClear) finish(ctx context.Context, clearPrompts func(context.Co
 	if err := sessiondb.DeleteSession(op.dir, op.id); err != nil {
 		return err
 	}
+	// The sessions of agent programs that this session held can be imported
+	// again. A link that stays is harmless: import checks that its Crude
+	// session exists, and old links are pruned.
+	_ = session.ForgetAgentSessions(op.id)
 	for _, suffix := range []string{".db-wal", ".db-shm", ".db-journal"} {
 		if err := os.Remove(filepath.Join(op.dir, op.id+suffix)); err != nil && !os.IsNotExist(err) {
 			return err

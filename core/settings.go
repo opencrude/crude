@@ -383,7 +383,7 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			out := coreprotocol.AccountAgentSessionsResult{Sessions: make([]coreprotocol.AgentSessionView, 0, len(sessions))}
 			for _, item := range sessions {
-				view := coreprotocol.AgentSessionView{ID: item.ID, Title: item.Title}
+				view := coreprotocol.AgentSessionView{ID: item.ID, Title: item.Title, CrudeSession: item.CrudeSession}
 				if !item.UpdatedAt.IsZero() {
 					view.UpdatedAt = item.UpdatedAt.UnixMilli()
 				}

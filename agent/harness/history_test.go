@@ -107,6 +107,14 @@ func TestImportedAgentSessionContinuesInTheAgent(t *testing.T) {
 	if binding, ok := run.harness.Bindings.Get("session-1", "root", address); !ok || binding.Session != fakePastSession {
 		t.Fatalf("main agent binding %+v ok=%v", binding, ok)
 	}
+	// The list names the Crude session that holds the agent session.
+	sessions, err = run.harness.Sessions(ctx, account, run.workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sessions[0].CrudeSession != "session-1" || sessions[1].CrudeSession != "" {
+		t.Fatalf("sessions %+v: want past session held by session-1", sessions)
+	}
 }
 
 // An agent that cannot list or load sessions says so.

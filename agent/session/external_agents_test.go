@@ -1,10 +1,12 @@
 package session
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"crude/agent/harness"
 	"crude/agent/provider"
 	"crude/agent/turnloop"
 	"crude/internal/providersim"
@@ -114,5 +116,37 @@ func TestImportAgentSessionNeedsAnAgentAccount(t *testing.T) {
 	cfg := mediaAttributionConfig("http://127.0.0.1:1/v1", "import-model", "openai")
 	if _, err := ImportAgentSession(t.Context(), cfg, t.TempDir(), t.TempDir(), t.TempDir(), "past-1"); err == nil {
 		t.Fatal("a model account imported an agent session")
+	}
+}
+
+// One agent session is imported one time. The link goes away with the Crude
+// session that held it, so the agent session can be imported again.
+func TestAgentSessionIsHeldByOneCrudeSession(t *testing.T) {
+	agents := harness.New(t.TempDir())
+	account := &provider.Provider{ID: "agent", StandardName: provider.AgentProtocolID, BaseURL: "acp:codex-acp"}
+	dir := t.TempDir()
+	if got := heldBy(agents, account, dir, "past-1"); got != "" {
+		t.Fatalf("a new agent session is held by %q", got)
+	}
+	if err := agents.Adopt("crude-1", account, "past-1", t.TempDir(), "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "crude-1.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := heldBy(agents, account, dir, "past-1"); got != "crude-1" {
+		t.Fatalf("held by %q, want crude-1", got)
+	}
+	if got := heldBy(agents, account, dir, "past-2"); got != "" {
+		t.Fatalf("another agent session is held by %q", got)
+	}
+	if err := os.Remove(filepath.Join(dir, "crude-1.db")); err != nil {
+		t.Fatal(err)
+	}
+	if got := heldBy(agents, account, dir, "past-1"); got != "" {
+		t.Fatalf("a removed Crude session still holds the agent session: %q", got)
+	}
+	if _, ok := agents.Bindings.FindSession("acp:codex-acp", "past-1"); ok {
+		t.Fatal("the link to the removed Crude session was kept")
 	}
 }

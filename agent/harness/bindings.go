@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -117,6 +118,29 @@ func (b *Bindings) Put(crudeSession, crudeAgent string, binding Binding) error {
 	binding.UpdatedAt = time.Now().UTC()
 	b.items[bindingKey(crudeSession, crudeAgent, binding.Agent)] = binding
 	return b.saveLocked()
+}
+
+// FindSession returns the Crude session that holds the given session of an
+// agent program, the most recently used one when there are more.
+func (b *Bindings) FindSession(address, agentSession string) (string, bool) {
+	if b == nil || address == "" || agentSession == "" {
+		return "", false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.loadLocked()
+	var found string
+	var at time.Time
+	for key, binding := range b.items {
+		if binding.Agent != address || binding.Session != agentSession {
+			continue
+		}
+		crudeSession, _, _ := strings.Cut(key, "\x00")
+		if found == "" || binding.UpdatedAt.After(at) {
+			found, at = crudeSession, binding.UpdatedAt
+		}
+	}
+	return found, found != ""
 }
 
 // Delete removes a binding.

@@ -101,6 +101,7 @@ func (in *Installer) Resolve(ctx context.Context, address provider.AgentAddress)
 	if !ok {
 		return Command{}, fmt.Errorf("the ACP agent registry has no agent %q", address.Registry)
 	}
+	in.Catalog.refreshInBackground()
 	platform := PlatformKey()
 	target, hasBinary := agent.Distribution.Binary[platform]
 	if hasBinary {

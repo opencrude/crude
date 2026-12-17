@@ -94,11 +94,30 @@ agent keeps its full context and nothing is sent twice. If the agent can no
 longer resume that session, Crude starts a fresh one and sends the imported
 history.
 
+An agent session goes into Crude one time: the list marks a session that a
+Crude session already holds, choosing it opens that Crude session, and the
+core refuses a second import. Removing the Crude session removes the link.
+Import only reads the agent's history; the agent keeps its own store.
+
 An imported session is an ordinary Crude session. To continue it with a
 Crude model, change the main agent's account in `/settings`.
 
-Tests: `TestImportedAgentSessionContinuesInTheAgent` in `agent/harness` and
-`TestImportedConversationIsTheSessionTranscript` in `agent/session`.
+Tests: `TestImportedAgentSessionContinuesInTheAgent` in `agent/harness`, and
+`TestImportedConversationIsTheSessionTranscript` and
+`TestAgentSessionIsHeldByOneCrudeSession` in `agent/session`.
+
+## Credentials
+
+Crude starts the vendor's own agent program, and the agent signs in with its
+own login, the same way as in its own terminal. Crude does not read, store,
+copy or send a subscription credential, and it does not give one person's
+login to another person. The agent program gets the environment of the Crude
+process and the variables that its registry entry names, nothing more.
+
+When the agent needs a sign-in, Crude asks the agent to use its own sign-in
+method. If that method needs a terminal, Crude shows the agent's own sign-in
+command for the person to run. The vendor's limits, sign-in and terms stay
+with the vendor.
 
 ## Other programs drive Crude
 
