@@ -245,6 +245,7 @@ type Session struct {
 	historyMutation      func(context.Context, localhistory.AgentMutation) error
 	workingSet           func(string) *insight.WorkingSetEvidence
 	workingTree          func(context.Context, string) *insight.WorkingTreeEvidence
+	openDocument         func(string) (string, bool)
 	historyWg            sync.WaitGroup
 	historyFinalizers    atomic.Int32
 	archivePrime         archivePrime

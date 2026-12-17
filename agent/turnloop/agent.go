@@ -186,7 +186,11 @@ type Agent struct {
 	CommitRuntimeNotices   func([]provider.ChatMessage) error
 	RuntimeNoticesAccepted func()
 	ToolFn                 func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error)
-	ToolMetadata           func(string) (tools.ToolMetadata, bool)
+	// OpenDocument returns the editor's text of an open file, unsaved
+	// changes included, so an external agent reads what the person sees.
+	// Nil, or false, reads the file on disk.
+	OpenDocument func(path string) (string, bool)
+	ToolMetadata func(string) (tools.ToolMetadata, bool)
 	// AnswerAttachments resolves the attachments a person added to a question
 	// answer into tool-result parts this agent's model can take. Nil leaves
 	// only the answer text and a note.

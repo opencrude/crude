@@ -110,3 +110,27 @@ func TestAgentEffectsErrorRetainsTerminalData(t *testing.T) {
 		t.Fatalf("error lost canonical evidence: %+v", messages)
 	}
 }
+
+func TestPromptAcceptsOnlyOfferedChoices(t *testing.T) {
+	alwaysOnly := Prompt{BlockID: "b", Operation: "Update", Choices: []string{"always", "deny"}}
+	for choice, want := range map[string]bool{"allow": false, "always": true, "deny": true, "maybe": false} {
+		if got := alwaysOnly.AcceptsConfirmation("b", choice); got != want {
+			t.Fatalf("always-only prompt accepts %q: %v", choice, got)
+		}
+	}
+	plain := Prompt{BlockID: "b", Operation: "Update"}
+	for _, choice := range []string{"allow", "always", "deny"} {
+		if !plain.AcceptsConfirmation("b", choice) {
+			t.Fatalf("a prompt with no limit refused %q", choice)
+		}
+	}
+}
+
+func TestBlockingEventCarriesTheOfferedChoices(t *testing.T) {
+	if got := splitChoices("always,deny"); !reflect.DeepEqual(got, []string{"always", "deny"}) {
+		t.Fatalf("choices %q", got)
+	}
+	if got := splitChoices(""); got != nil {
+		t.Fatalf("empty choices %q", got)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,23 +18,31 @@ import (
 // a larger file is an error, not a silent cut.
 const maxReadBytes = 16 << 20
 
-// updateSink receives what an agent sends about one session.
+// updateSink receives what an agent sends about one session during one live
+// turn. It also carries out the agent's file and terminal requests, so that
+// each one goes through the services and the policy of that turn.
 type updateSink interface {
 	update(acp.SessionUpdate)
 	permission(ctx context.Context, request acp.RequestPermissionRequest) acp.RequestPermissionResponse
 	form(ctx context.Context, request *acp.CreateElicitationForm) acp.CreateElicitationResponse
+	// readFile reads a text file: the editor's unsaved text when the file
+	// is open, otherwise the file on disk.
+	readFile(ctx context.Context, path string, line, limit *uint32) (string, error)
+	// writeFile writes a file through Crude's own file tool.
+	writeFile(ctx context.Context, path, content string) error
+	// terminalDir checks that the turn may run the command and returns the
+	// folder to run it in.
+	terminalDir(ctx context.Context, request acp.CreateTerminalRequest) (string, error)
 }
 
 // sessionRoute connects an ACP session of a process to Crude.
 type sessionRoute struct {
 	id acp.SessionId
 
-	mu   sync.Mutex
+	mu sync.Mutex
+	// sink is the live turn of the session. Nil when no turn runs: then
+	// Crude refuses every file and terminal request of the session.
 	sink updateSink
-	// write writes a file for the agent through Crude's own file tools, so
-	// the change is in Local History and an undo restores it. Nil writes
-	// the file directly.
-	write func(ctx context.Context, path, content string) error
 	// config holds the session's configuration options, as the agent last
 	// reported them.
 	config []acp.SessionConfigOption
@@ -48,10 +57,10 @@ func (r *sessionRoute) setSink(sink updateSink) {
 	r.mu.Unlock()
 }
 
-func (r *sessionRoute) current() (updateSink, func(context.Context, string, string) error) {
+func (r *sessionRoute) current() updateSink {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.sink, r.write
+	return r.sink
 }
 
 // clientHandler is Crude's side of an ACP connection: it answers the agent's
@@ -100,7 +109,7 @@ func (c *clientHandler) closeTerminals() { c.terminals.closeAll() }
 
 func (c *clientHandler) SessionUpdate(_ context.Context, n acp.SessionNotification) error {
 	if route := c.find(n.SessionId); route != nil {
-		if sink, _ := route.current(); sink != nil {
+		if sink := route.current(); sink != nil {
 			sink.update(n.Update)
 		}
 	}
@@ -109,7 +118,7 @@ func (c *clientHandler) SessionUpdate(_ context.Context, n acp.SessionNotificati
 
 func (c *clientHandler) RequestPermission(ctx context.Context, request acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	if route := c.find(request.SessionId); route != nil {
-		if sink, _ := route.current(); sink != nil {
+		if sink := route.current(); sink != nil {
 			return sink.permission(ctx, request), nil
 		}
 	}
@@ -117,19 +126,59 @@ func (c *clientHandler) RequestPermission(ctx context.Context, request acp.Reque
 	return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
 }
 
-func (c *clientHandler) ReadTextFile(_ context.Context, request acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
+// liveSink returns the live turn of a session. A request of an unknown or
+// closed session, or one that arrives when no turn runs, has nobody who
+// allowed it, so Crude refuses it and changes nothing.
+func (c *clientHandler) liveSink(id acp.SessionId) (updateSink, error) {
+	route := c.find(id)
+	if route == nil {
+		return nil, acp.NewResourceNotFound(string(id))
+	}
+	sink := route.current()
+	if sink == nil {
+		return nil, acp.NewInvalidRequest(map[string]any{"session": string(id), "error": "no turn of this session is running"})
+	}
+	return sink, nil
+}
+
+func (c *clientHandler) ReadTextFile(ctx context.Context, request acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
 	if !filepath.IsAbs(request.Path) {
 		return acp.ReadTextFileResponse{}, acp.NewInvalidParams(map[string]any{"path": "the path must be absolute"})
 	}
-	content, err := readTextFile(request.Path, request.Line, request.Limit)
+	sink, err := c.liveSink(request.SessionId)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return acp.ReadTextFileResponse{}, acp.NewResourceNotFound(request.Path)
-		}
-		return acp.ReadTextFileResponse{}, acp.NewInternalError(map[string]any{"error": err.Error()})
+		return acp.ReadTextFileResponse{}, err
+	}
+	content, err := sink.readFile(ctx, request.Path, request.Line, request.Limit)
+	if err != nil {
+		return acp.ReadTextFileResponse{}, hostError(request.Path, err)
 	}
 	return acp.ReadTextFileResponse{Content: content}, nil
 }
+
+// hostError turns an error of a file or terminal request into the protocol's
+// error.
+func hostError(path string, err error) error {
+	var request *acp.RequestError
+	switch {
+	case errors.As(err, &request):
+		return request
+	case errors.Is(err, os.ErrNotExist):
+		return acp.NewResourceNotFound(path)
+	case errors.Is(err, errTurnEnded), errors.Is(err, errNotAllowed):
+		return acp.NewInvalidRequest(map[string]any{"error": err.Error()})
+	}
+	return acp.NewInternalError(map[string]any{"error": err.Error()})
+}
+
+var (
+	// errTurnEnded refuses a request that arrives after the person stopped
+	// the turn.
+	errTurnEnded = errors.New("the turn has stopped")
+	// errNotAllowed refuses a request that the turn's policy or the person
+	// does not allow.
+	errNotAllowed = errors.New("not allowed in this turn")
+)
 
 // readTextFile reads a file, or the lines from line (1-based) on, at most
 // limit lines.
@@ -153,11 +202,16 @@ func readTextFile(path string, line, limit *uint32) (string, error) {
 		data, err := os.ReadFile(path)
 		return string(data), err
 	}
+	return readLines(path, file, line, limit)
+}
+
+// readLines reads the lines from line (1-based) on, at most limit lines.
+func readLines(path string, source io.Reader, line, limit *uint32) (string, error) {
 	first := uint32(1)
 	if line != nil && *line > 0 {
 		first = *line
 	}
-	reader := bufio.NewReaderSize(file, 64<<10)
+	reader := bufio.NewReaderSize(source, 64<<10)
 	var out strings.Builder
 	var number, taken uint32
 	for {
@@ -186,31 +240,14 @@ func (c *clientHandler) WriteTextFile(ctx context.Context, request acp.WriteText
 	if !filepath.IsAbs(request.Path) {
 		return acp.WriteTextFileResponse{}, acp.NewInvalidParams(map[string]any{"path": "the path must be absolute"})
 	}
-	var write func(context.Context, string, string) error
-	if route := c.find(request.SessionId); route != nil {
-		_, write = route.current()
-	}
-	var err error
-	if write != nil {
-		err = write(ctx, request.Path, request.Content)
-	} else {
-		err = writeFileDirect(request.Path, request.Content)
-	}
+	sink, err := c.liveSink(request.SessionId)
 	if err != nil {
-		return acp.WriteTextFileResponse{}, acp.NewInternalError(map[string]any{"error": err.Error()})
+		return acp.WriteTextFileResponse{}, err
+	}
+	if err := sink.writeFile(ctx, request.Path, request.Content); err != nil {
+		return acp.WriteTextFileResponse{}, hostError(request.Path, err)
 	}
 	return acp.WriteTextFileResponse{}, nil
-}
-
-func writeFileDirect(path, content string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	mode := os.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
-	}
-	return writeFileAtomic(path, []byte(content), mode)
 }
 
 func (c *clientHandler) CreateElicitation(ctx context.Context, request acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
@@ -219,7 +256,7 @@ func (c *clientHandler) CreateElicitation(ctx context.Context, request acp.Creat
 	// session or a turn has nobody to answer it, so it is cancelled.
 	if form := request.Form; form != nil && form.Session != nil {
 		if route := c.find(form.Session.SessionId); route != nil {
-			if sink, _ := route.current(); sink != nil {
+			if sink := route.current(); sink != nil {
 				return sink.form(ctx, form), nil
 			}
 		}
@@ -235,7 +272,19 @@ func (c *clientHandler) CompleteElicitation(context.Context, acp.CompleteElicita
 }
 
 func (c *clientHandler) CreateTerminal(ctx context.Context, request acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
-	id, err := c.terminals.create(ctx, request)
+	sink, err := c.liveSink(request.SessionId)
+	if err != nil {
+		return acp.CreateTerminalResponse{}, err
+	}
+	dir, err := sink.terminalDir(ctx, request)
+	if err != nil {
+		return acp.CreateTerminalResponse{}, hostError(request.Command, err)
+	}
+	route := c.find(request.SessionId)
+	// The terminal is kept only while its session is still open: a session
+	// that is released while the command starts never gets it.
+	live := func() bool { return route != nil && c.find(request.SessionId) == route }
+	id, err := c.terminals.create(request, dir, live)
 	if err != nil {
 		return acp.CreateTerminalResponse{}, acp.NewInternalError(map[string]any{"error": err.Error()})
 	}

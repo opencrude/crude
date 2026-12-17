@@ -174,7 +174,7 @@ func heldBy(agents *harness.Harness, p *provider.Provider, dir, agentSession str
 	if err != nil {
 		return ""
 	}
-	existing, ok := agents.Bindings.FindSession(address.String(), agentSession)
+	existing, ok := agents.Bindings.FindSession(address.ID(), agentSession)
 	if !ok {
 		return ""
 	}

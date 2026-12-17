@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +28,9 @@ type terminals struct {
 	mu   sync.Mutex
 	next int
 	all  map[acp.TerminalId]*terminal
+	// closed is set when the process closes: a command that starts after
+	// that is stopped at once.
+	closed bool
 }
 
 func newTerminals() *terminals { return &terminals{all: make(map[acp.TerminalId]*terminal)} }
@@ -45,11 +47,19 @@ type terminal struct {
 	status    *acp.TerminalExitStatus
 }
 
-func (t *terminals) create(_ context.Context, request acp.CreateTerminalRequest) (acp.TerminalId, error) {
+// create starts a command in dir. live reports whether the session is still
+// open; it is checked under the lock that session release and close take, so
+// a command that starts while its session is released is stopped and never
+// kept.
+func (t *terminals) create(request acp.CreateTerminalRequest, dir string, live func() bool) (acp.TerminalId, error) {
 	if request.Command == "" {
 		return "", errors.New("the command is empty")
 	}
 	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		return "", errors.New("the agent is closing")
+	}
 	if len(t.all) >= maxTerminals {
 		t.mu.Unlock()
 		return "", fmt.Errorf("the agent has %d open terminals; release one first", maxTerminals)
@@ -59,9 +69,7 @@ func (t *terminals) create(_ context.Context, request acp.CreateTerminalRequest)
 	t.mu.Unlock()
 
 	cmd := exec.Command(request.Command, request.Args...)
-	if request.Cwd != nil {
-		cmd.Dir = *request.Cwd
-	}
+	cmd.Dir = dir
 	cmd.Env = os.Environ()
 	for _, variable := range request.Env {
 		cmd.Env = append(cmd.Env, variable.Name+"="+variable.Value)
@@ -94,6 +102,11 @@ func (t *terminals) create(_ context.Context, request acp.CreateTerminalRequest)
 		term.finish(cmd, err)
 	}()
 	t.mu.Lock()
+	if t.closed || (live != nil && !live()) {
+		t.mu.Unlock()
+		term.kill()
+		return "", errors.New("the session closed while the command started")
+	}
 	t.all[id] = term
 	t.mu.Unlock()
 	return id, nil
@@ -140,6 +153,7 @@ func (t *terminals) releaseSession(session acp.SessionId) {
 
 func (t *terminals) closeAll() {
 	t.mu.Lock()
+	t.closed = true
 	all := t.all
 	t.all = make(map[acp.TerminalId]*terminal)
 	t.mu.Unlock()

@@ -98,11 +98,15 @@ func (l *live) askConfirmation(ctx context.Context, prompt agentstate.Prompt, to
 			{OptionId: choiceDeny, Name: "Deny", Kind: acp.PermissionOptionKindRejectOnce},
 		}
 	default:
-		options = []acp.PermissionOption{{OptionId: choiceAllow, Name: "Allow once", Kind: acp.PermissionOptionKindAllowOnce}}
-		if !prompt.InvestigationPath {
-			options = append(options, acp.PermissionOption{OptionId: choiceAlways, Name: "Always allow", Kind: acp.PermissionOptionKindAllowAlways})
+		for _, option := range []acp.PermissionOption{
+			{OptionId: choiceAllow, Name: "Allow once", Kind: acp.PermissionOptionKindAllowOnce},
+			{OptionId: choiceAlways, Name: "Always allow", Kind: acp.PermissionOptionKindAllowAlways},
+			{OptionId: choiceDeny, Name: "Deny", Kind: acp.PermissionOptionKindRejectOnce},
+		} {
+			if prompt.Offers(string(option.OptionId)) {
+				options = append(options, option)
+			}
 		}
-		options = append(options, acp.PermissionOption{OptionId: choiceDeny, Name: "Deny", Kind: acp.PermissionOptionKindRejectOnce})
 	}
 	call := l.toolCall(prompt, toolID, title, kind)
 	if detail := confirmationDetail(prompt); detail != "" {

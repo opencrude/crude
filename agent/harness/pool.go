@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -22,10 +23,21 @@ type Pool struct {
 	mu       sync.Mutex
 	procs    map[string]*process
 	starting map[string]*startCall
-	reaper   sync.Once
-	closed   chan struct{}
-	once     sync.Once
+	// shut is set by Close. After it no start begins, and a start that
+	// ends after it closes its process instead of publishing it.
+	shut bool
+	// starts counts the starts that run, so Close waits for them.
+	starts sync.WaitGroup
+	// stopStarts cancels the starts that run when Close begins.
+	startCtx   context.Context
+	stopStarts context.CancelFunc
+	reaper     sync.Once
+	closed     chan struct{}
+	once       sync.Once
 }
+
+// errPoolClosed refuses a turn that starts while Crude closes its agents.
+var errPoolClosed = errors.New("the agent pool is closing")
 
 type startCall struct {
 	done chan struct{}
@@ -39,6 +51,7 @@ func (p *Pool) init() {
 		p.procs = make(map[string]*process)
 		p.starting = make(map[string]*startCall)
 		p.closed = make(chan struct{})
+		p.startCtx, p.stopStarts = context.WithCancel(context.Background())
 	}
 	p.mu.Unlock()
 	p.reaper.Do(func() { go p.reap() })
@@ -51,6 +64,10 @@ func (p *Pool) get(ctx context.Context, address provider.AgentAddress) (*process
 	key := address.String()
 	for {
 		p.mu.Lock()
+		if p.shut {
+			p.mu.Unlock()
+			return nil, errPoolClosed
+		}
 		if proc, ok := p.procs[key]; ok {
 			if proc.alive() {
 				proc.acquire()
@@ -73,19 +90,45 @@ func (p *Pool) get(ctx context.Context, address provider.AgentAddress) (*process
 		}
 		call := &startCall{done: make(chan struct{})}
 		p.starting[key] = call
+		p.starts.Add(1)
+		poolCtx := p.startCtx
 		p.mu.Unlock()
 
-		call.p, call.err = p.start(ctx, key, address)
+		call.p, call.err = p.startFenced(ctx, poolCtx, key, address)
 		p.mu.Lock()
 		delete(p.starting, key)
-		if call.err == nil {
+		var late *process
+		switch {
+		case call.err != nil:
+		case p.shut:
+			// Close ran while the program started: it never joins the pool.
+			late, call.p, call.err = call.p, nil, errPoolClosed
+		default:
 			p.procs[key] = call.p
 			call.p.acquire()
 		}
 		p.mu.Unlock()
+		if late != nil {
+			_ = late.close()
+		}
 		close(call.done)
+		p.starts.Done()
 		return call.p, call.err
 	}
+}
+
+// startFenced starts a program and stops the start when the caller gives up
+// or the pool closes.
+func (p *Pool) startFenced(ctx, poolCtx context.Context, key string, address provider.AgentAddress) (*process, error) {
+	startCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(poolCtx, cancel)
+	defer stop()
+	proc, err := p.start(startCtx, key, address)
+	if err != nil && poolCtx.Err() != nil {
+		return nil, errPoolClosed
+	}
+	return proc, err
 }
 
 func (p *Pool) start(ctx context.Context, key string, address provider.AgentAddress) (*process, error) {
@@ -135,10 +178,16 @@ func (p *Pool) reap() {
 	}
 }
 
-// Close ends every agent program of the pool.
+// Close ends every agent program of the pool. It stops new starts, cancels
+// and waits for the starts that run, and then closes every program.
 func (p *Pool) Close() {
 	p.init()
 	p.once.Do(func() { close(p.closed) })
+	p.mu.Lock()
+	p.shut = true
+	p.stopStarts()
+	p.mu.Unlock()
+	p.starts.Wait()
 	p.mu.Lock()
 	procs := p.procs
 	p.procs = make(map[string]*process)

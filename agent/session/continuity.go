@@ -20,6 +20,24 @@ func (s *Session) SetWorkingSet(read func(string) *insight.WorkingSetEvidence) {
 	s.workingSet = read
 }
 
+// SetOpenDocuments binds the workspace's documents: an external agent then
+// reads the editor's unsaved text of an open file, not the file on disk.
+func (s *Session) SetOpenDocuments(read func(path string) (string, bool)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.openDocument = read
+}
+
+func (s *Session) readOpenDocument(path string) (string, bool) {
+	s.mu.Lock()
+	read := s.openDocument
+	s.mu.Unlock()
+	if read == nil {
+		return "", false
+	}
+	return read(path)
+}
+
 // SetWorkingTree binds the repository owner. Only a checkpoint reads it, once
 // when it is written; an ordinary turn never waits for a repository read.
 func (s *Session) SetWorkingTree(read func(context.Context, string) *insight.WorkingTreeEvidence) {

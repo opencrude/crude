@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 )
@@ -19,11 +20,21 @@ const (
 	fakeAgentEnv = "CRUDE_FAKE_ACP_AGENT"
 	fakeLogEnv   = "CRUDE_FAKE_ACP_LOG"
 	fakeEchoEnv  = "CRUDE_FAKE_ECHO"
+	// fakeTouchEnv names a file that the small terminal program creates, so
+	// a test can see whether a command ran at all.
+	fakeTouchEnv = "CRUDE_FAKE_TOUCH"
+	// fakeSlowInitEnv makes the fake agent hold its initialize answer, so a
+	// test can close Crude while the agent starts.
+	fakeSlowInitEnv = "CRUDE_FAKE_SLOW_INIT"
 )
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeAgentEnv) != "" {
 		runFakeAgent()
+		os.Exit(0)
+	}
+	if path := os.Getenv(fakeTouchEnv); path != "" {
+		_ = os.WriteFile(path, []byte("ran"), 0o600)
 		os.Exit(0)
 	}
 	if text := os.Getenv(fakeEchoEnv); text != "" {
@@ -106,8 +117,14 @@ func fakeModelOption(current string) []acp.SessionConfigOption {
 	}}}
 }
 
-func (f *fakeAgent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
+func (f *fakeAgent) Initialize(ctx context.Context, _ acp.InitializeRequest) (acp.InitializeResponse, error) {
 	f.log(fakeLogEntry{Method: "initialize"})
+	if os.Getenv(fakeSlowInitEnv) != "" {
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Minute):
+		}
+	}
 	return acp.InitializeResponse{
 		ProtocolVersion: acp.ProtocolVersionNumber,
 		AgentCapabilities: acp.AgentCapabilities{
@@ -258,6 +275,28 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	case strings.Contains(text, "please fill"):
 		return f.formScenario(ctx, session)
+	case strings.Contains(text, "please crash"):
+		// The agent program dies in the middle of the turn, once: the
+		// marker file tells the next program that it already crashed.
+		marker := absolutePath(text)
+		if _, err := os.Stat(marker); os.IsNotExist(err) {
+			f.update(ctx, session, acp.UpdateAgentMessageText("Starting."))
+			_ = os.WriteFile(marker, []byte("crashed"), 0o600)
+			os.Exit(1)
+		}
+		f.update(ctx, session, acp.UpdateAgentMessageText("Reply to "+strings.TrimSpace(lastLine(text))+"."))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	case strings.Contains(text, "please stream"):
+		// Many small chunks, as a real agent streams its answer.
+		for i := range 50 {
+			f.update(ctx, session, acp.UpdateAgentMessageText(fmt.Sprintf("%d ", i)))
+		}
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	case strings.Contains(text, "please linger"):
+		return f.lingerScenario(ctx, session, text)
+	case strings.Contains(text, "please ask"):
+		f.logPermission(f.ask(ctx, session, "ask-1", acp.ToolKindEdit, allowOnceOptions))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	case strings.Contains(text, "please wait"):
 		<-ctx.Done()
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
@@ -303,12 +342,87 @@ func lastLine(text string) string {
 	return lines[len(lines)-1]
 }
 
-func (f *fakeAgent) editScenario(ctx context.Context, session acp.SessionId, text string) (acp.PromptResponse, error) {
+var (
+	allowOnceOptions = []acp.PermissionOption{
+		{OptionId: "allow", Name: "Allow", Kind: acp.PermissionOptionKindAllowOnce},
+		{OptionId: "reject", Name: "Reject", Kind: acp.PermissionOptionKindRejectOnce},
+	}
+	// alwaysOnlyOptions is an agent that offers no "allow once" answer.
+	alwaysOnlyOptions = []acp.PermissionOption{
+		{OptionId: "always", Name: "Always allow", Kind: acp.PermissionOptionKindAllowAlways},
+		{OptionId: "reject", Name: "Reject", Kind: acp.PermissionOptionKindRejectOnce},
+	}
+)
+
+// ask requests permission and returns the selected option, or "cancelled".
+func (f *fakeAgent) ask(ctx context.Context, session acp.SessionId, call acp.ToolCallId, kind acp.ToolKind, options []acp.PermissionOption) string {
+	answer, err := f.conn.RequestPermission(ctx, acp.RequestPermissionRequest{
+		SessionId: session,
+		ToolCall:  acp.ToolCallUpdate{ToolCallId: call, Kind: acp.PatchSet(kind)},
+		Options:   options,
+	})
+	switch {
+	case err != nil:
+		return "error"
+	case answer.Outcome.Selected != nil:
+		return string(answer.Outcome.Selected.OptionId)
+	}
+	return "cancelled"
+}
+
+func (f *fakeAgent) logPermission(answer string) {
+	f.log(fakeLogEntry{Method: "permission", Value: answer})
+}
+
+// logResult logs the result of a file or terminal request.
+func (f *fakeAgent) logResult(method, text string, err error) {
+	value := "ok"
+	if err != nil {
+		value = "refused: " + err.Error()
+	}
+	f.log(fakeLogEntry{Method: method, Text: text, Value: value})
+}
+
+func absolutePath(text string) string {
 	path := ""
 	for field := range strings.FieldsSeq(text) {
 		if filepath.IsAbs(field) {
 			path = field
 		}
+	}
+	return path
+}
+
+// lingerScenario ends the turn at once and then, when the turn is over,
+// tries to read, write and run a command. Crude must refuse all three.
+func (f *fakeAgent) lingerScenario(ctx context.Context, session acp.SessionId, text string) (acp.PromptResponse, error) {
+	path := absolutePath(text)
+	marker := path + ".ran"
+	go func() {
+		late := context.WithoutCancel(ctx)
+		time.Sleep(300 * time.Millisecond)
+		_, err := f.conn.ReadTextFile(late, acp.ReadTextFileRequest{SessionId: session, Path: path})
+		f.logResult("late-read", path, err)
+		_, err = f.conn.WriteTextFile(late, acp.WriteTextFileRequest{SessionId: session, Path: path, Content: "late text\n"})
+		f.logResult("late-write", path, err)
+		self, _ := os.Executable()
+		_, err = f.conn.CreateTerminal(late, acp.CreateTerminalRequest{
+			SessionId: session, Command: self, Env: []acp.EnvVariable{{Name: fakeTouchEnv, Value: marker}},
+		})
+		f.logResult("late-terminal", marker, err)
+		_, err = f.conn.ReadTextFile(late, acp.ReadTextFileRequest{SessionId: "unknown-session", Path: path})
+		f.logResult("unknown-read", path, err)
+		f.log(fakeLogEntry{Method: "linger-done"})
+	}()
+	f.update(ctx, session, acp.UpdateAgentMessageText("Bye."))
+	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+}
+
+func (f *fakeAgent) editScenario(ctx context.Context, session acp.SessionId, text string) (acp.PromptResponse, error) {
+	path := absolutePath(text)
+	options := allowOnceOptions
+	if strings.Contains(text, "always-only") {
+		options = alwaysOnlyOptions
 	}
 	f.update(ctx, session, acp.UpdateAgentThoughtText("Look at the file first."))
 	f.update(ctx, session, acp.UpdateAgentMessageText("I will edit the file."))
@@ -322,28 +436,24 @@ func (f *fakeAgent) editScenario(ctx context.Context, session acp.SessionId, tex
 		acp.WithStartLocations([]acp.ToolCallLocation{{Path: path}}),
 		acp.WithStartRawInput(map[string]any{"path": path}),
 	))
-	answer, err := f.conn.RequestPermission(ctx, acp.RequestPermissionRequest{
-		SessionId: session,
-		ToolCall:  acp.ToolCallUpdate{ToolCallId: "edit-1"},
-		Options: []acp.PermissionOption{
-			{OptionId: "allow", Name: "Allow", Kind: acp.PermissionOptionKindAllowOnce},
-			{OptionId: "reject", Name: "Reject", Kind: acp.PermissionOptionKindRejectOnce},
-		},
-	})
-	if err != nil {
-		return acp.PromptResponse{}, err
-	}
-	if answer.Outcome.Selected == nil || answer.Outcome.Selected.OptionId != "allow" {
+	answer := f.ask(ctx, session, "edit-1", acp.ToolKindEdit, options)
+	f.logPermission(answer)
+	if answer != "allow" && answer != "always" {
 		f.update(ctx, session, acp.UpdateToolCall("edit-1", acp.WithUpdateStatus(acp.ToolCallStatusFailed)))
 		f.update(ctx, session, acp.UpdateAgentMessageText(" The edit was rejected."))
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 	old, err := f.conn.ReadTextFile(ctx, acp.ReadTextFileRequest{SessionId: session, Path: path})
+	f.logResult("read", old.Content, err)
 	if err != nil {
 		return acp.PromptResponse{}, err
 	}
-	if _, err := f.conn.WriteTextFile(ctx, acp.WriteTextFileRequest{SessionId: session, Path: path, Content: "new text\n"}); err != nil {
-		return acp.PromptResponse{}, err
+	_, err = f.conn.WriteTextFile(ctx, acp.WriteTextFileRequest{SessionId: session, Path: path, Content: "new text\n"})
+	f.logResult("write", path, err)
+	if err != nil {
+		f.update(ctx, session, acp.UpdateToolCall("edit-1", acp.WithUpdateStatus(acp.ToolCallStatusFailed)))
+		f.update(ctx, session, acp.UpdateAgentMessageText(" The write was refused."))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 	f.update(ctx, session, acp.UpdateToolCall("edit-1",
 		acp.WithUpdateStatus(acp.ToolCallStatusCompleted),
@@ -353,14 +463,23 @@ func (f *fakeAgent) editScenario(ctx context.Context, session acp.SessionId, tex
 		acp.WithStartKind(acp.ToolKindExecute),
 		acp.WithStartStatus(acp.ToolCallStatusInProgress),
 	))
+	if !strings.Contains(text, "unasked") {
+		if answer := f.ask(ctx, session, "run-1", acp.ToolKindExecute, options); answer != "allow" && answer != "always" {
+			f.logPermission(answer)
+			f.update(ctx, session, acp.UpdateAgentMessageText(" The check was rejected."))
+			return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+		}
+	}
 	self, _ := os.Executable()
 	terminal, err := f.conn.CreateTerminal(ctx, acp.CreateTerminalRequest{
 		SessionId: session,
 		Command:   self,
 		Env:       []acp.EnvVariable{{Name: fakeEchoEnv, Value: "check output"}},
 	})
+	f.logResult("terminal", self, err)
 	if err != nil {
-		return acp.PromptResponse{}, err
+		f.update(ctx, session, acp.UpdateAgentMessageText(" The check could not start."))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 	f.update(ctx, session, acp.UpdateToolCall("run-1", acp.WithUpdateContent([]acp.ToolCallContent{acp.ToolTerminalRef(string(terminal.TerminalId))})))
 	exit, err := f.conn.WaitForTerminalExit(ctx, acp.WaitForTerminalExitRequest{SessionId: session, TerminalId: terminal.TerminalId})

@@ -105,8 +105,25 @@ type ExternalPermission struct {
 	// Operation names the kind of action, for example "Run command".
 	Operation string
 	Target    string
+	// Once reports whether the agent offers an "allow once" answer.
+	Once bool
 	// Always reports whether the agent offers an "always allow" answer.
 	Always bool
+}
+
+// choices lists the answers that the person may give: only those that the
+// agent offers, so that Crude never sends an answer the person did not pick.
+// Deny is always offered: Crude sends the agent's "reject once" answer, or
+// cancels the request when the agent has none.
+func (r ExternalPermission) choices() []string {
+	var out []string
+	if r.Once {
+		out = append(out, PermissionAllow)
+	}
+	if r.Always {
+		out = append(out, PermissionAlways)
+	}
+	return append(out, PermissionDeny)
 }
 
 // Permission answers.
@@ -129,8 +146,9 @@ type ExternalTurn struct {
 	SystemPrompt string
 	// Recorded, when a runner sets it, is called after the turn loop stored
 	// the turn's messages, with the InternalID of the last message of the
-	// context. The agent session holds the context up to that message.
-	Recorded func(lastInternalID string)
+	// context. The agent session holds the context up to that message. An
+	// error tells the person that the link was not saved.
+	Recorded func(lastInternalID string) error
 
 	emit      func(AgentEvent)
 	blocks    <-chan conversation.BlockResponse
@@ -541,10 +559,12 @@ func (t *ExternalTurn) Usage(usage ExternalUsage) {
 
 // AskPermission shows a permission request and returns the answer: allow,
 // always or deny. It returns "" when the turn is cancelled first. In YOLO
-// mode it allows at once, as for Crude's own tools.
+// mode it allows at once, as for Crude's own tools, but only when the agent
+// offers "allow once": YOLO never answers "always" for the person, because
+// the agent keeps that answer after YOLO is off.
 func (t *ExternalTurn) AskPermission(ctx context.Context, request ExternalPermission) string {
 	a := t.Agent
-	if a != nil && a.yoloEnabled() {
+	if a != nil && request.Once && a.yoloEnabled() {
 		return PermissionAllow
 	}
 	if t.blocks == nil {
@@ -563,37 +583,55 @@ func (t *ExternalTurn) AskPermission(ctx context.Context, request ExternalPermis
 	if operation == "" {
 		operation = "Use a tool"
 	}
+	choices := request.choices()
 	t.emit(AgentEvent{Type: "blocking", Data: map[string]string{
 		"block_id":  blockID,
 		"operation": operation,
 		"tool":      name,
 		"target":    request.Target,
 		"question":  "Allow this action of " + t.agentName() + "?",
+		"choices":   strings.Join(choices, ","),
 	}})
 	var wait permissionWait
-	if a != nil {
+	if request.Once && a != nil {
 		wait = a.awaitPermission(ctx, t.blocks, blockID, nil)
+	} else {
+		wait = awaitHumanAnswer(ctx, t.blocks, blockID)
 	}
 	t.emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
 	switch {
 	case wait.automatic != "":
+		// Only YOLO decides here, and only when the agent offers "allow once".
 		return PermissionAllow
 	case !wait.answered:
 		return ""
 	}
 	answer := wait.response.Value
+	if !slices.Contains(choices, answer) {
+		// An answer that the request did not offer is never widened or
+		// narrowed to another one.
+		answer = PermissionDeny
+	}
 	call.Function.Name = name
 	emitPermissionDecision(t.emit, call, answer)
-	switch answer {
-	case PermissionAlways:
-		if !request.Always {
-			return PermissionAllow
+	return answer
+}
+
+// awaitHumanAnswer waits for the person's answer to blockID, with no policy
+// that can answer for them.
+func awaitHumanAnswer(ctx context.Context, responses <-chan conversation.BlockResponse, blockID string) permissionWait {
+	for {
+		select {
+		case response, ok := <-responses:
+			if !ok {
+				return permissionWait{}
+			}
+			if response.RequestID == blockID {
+				return permissionWait{response: response, answered: true}
+			}
+		case <-ctx.Done():
+			return permissionWait{}
 		}
-		return PermissionAlways
-	case PermissionAllow:
-		return PermissionAllow
-	default:
-		return PermissionDeny
 	}
 }
 
@@ -830,7 +868,9 @@ func (a *Agent) runExternal(
 		// After a failure the agent may not hold the prompt; the next attempt
 		// gives it again with what the failed turn showed.
 		if turn.Recorded != nil && len(msgs) > 0 && checkpointErr == nil && (err == nil || ctx.Err() != nil || stop == ExternalCancelled) {
-			turn.Recorded(msgs[len(msgs)-1].InternalID)
+			if err := turn.Recorded(msgs[len(msgs)-1].InternalID); err != nil {
+				emit(AgentEvent{Type: "agent_session_link_unsaved", Data: map[string]any{"reason": err.Error()}})
+			}
 		}
 		if turn.shownText {
 			shown = true

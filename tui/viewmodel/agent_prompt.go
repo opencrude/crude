@@ -31,6 +31,7 @@ type agentPromptRequest struct {
 	question          string
 	operation         string
 	investigationPath bool
+	choices           []string
 	directory         string
 	tool              string
 	target            string
@@ -134,7 +135,7 @@ func (m *App) refreshConfirmationChoices(state *agentPromptState, force bool) bo
 	state.confirmation.Reset(confirmation.Details{
 		Question: req.question, Operation: req.operation, Tool: req.tool, Target: req.target,
 		Risk: req.risk, Reason: req.reason, Suggestion: req.suggestion, AutoReview: req.autoReview,
-		OfferAutoReview: offer, InvestigationPath: req.investigationPath, Directory: req.directory, ReviewFirst: true,
+		OfferAutoReview: offer, InvestigationPath: req.investigationPath, Offered: req.choices, Directory: req.directory, ReviewFirst: true,
 	})
 	return true
 }

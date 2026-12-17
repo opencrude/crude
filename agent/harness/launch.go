@@ -216,16 +216,50 @@ func (in *Installer) installed(agent Agent, target BinaryTarget) (string, bool) 
 	if err != nil {
 		return "", false
 	}
-	if _, err := os.Stat(filepath.Join(dir, installedMarker)); err != nil {
+	record, err := os.ReadFile(filepath.Join(dir, installedMarker))
+	if err != nil {
 		return "", false
 	}
 	if info, err := os.Stat(program); err != nil || info.IsDir() {
+		return "", false
+	}
+	// The install is used only when it came from this exact archive and
+	// its program is unchanged since Crude checked it.
+	programSum, err := fileSHA256(program)
+	if err != nil || !validSHA256(target.SHA256) || string(record) != installedRecord(target.SHA256, programSum) {
 		return "", false
 	}
 	return program, true
 }
 
 const installedMarker = ".crude-installed"
+
+// installedRecord is the content of the installed marker: the checksum of
+// the archive and of the program that Crude unpacked from it.
+func installedRecord(archive, program string) string {
+	return "archive " + strings.ToLower(archive) + "\nprogram " + program + "\n"
+}
+
+func validSHA256(sum string) bool {
+	if len(sum) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(sum)
+	return err == nil
+}
+
+func fileSHA256(name string) (string, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+	digest := sha256.New()
+	if _, err := io.Copy(digest, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
 
 func commandPath(dir, cmd string) (string, error) {
 	clean := path.Clean(strings.TrimPrefix(filepath.ToSlash(cmd), "./"))
@@ -257,6 +291,10 @@ func (in *Installer) install(ctx context.Context, agent Agent, target BinaryTarg
 	if err != nil || source.Scheme != "https" || source.Host == "" {
 		return "", fmt.Errorf("%s has an archive address that is not https", agent.Name)
 	}
+	if !validSHA256(target.SHA256) {
+		// Crude runs only a download that it can verify.
+		return "", fmt.Errorf("%s publishes no checksum for its download, so Crude does not install it. Install %s yourself so that %s is on PATH", agent.Name, agent.Name, path.Base(filepath.ToSlash(target.Cmd)))
+	}
 	if in.Progress != nil {
 		in.Progress(fmt.Sprintf("Crude is downloading %s %s.", agent.Name, agent.Version))
 	}
@@ -264,11 +302,9 @@ func (in *Installer) install(ctx context.Context, agent Agent, target BinaryTarg
 	if err != nil {
 		return "", fmt.Errorf("download %s: %w", agent.Name, err)
 	}
-	if target.SHA256 != "" {
-		sum := sha256.Sum256(data)
-		if !strings.EqualFold(hex.EncodeToString(sum[:]), target.SHA256) {
-			return "", fmt.Errorf("the download of %s does not match its checksum", agent.Name)
-		}
+	sum := sha256.Sum256(data)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), target.SHA256) {
+		return "", fmt.Errorf("the download of %s does not match its checksum", agent.Name)
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", err
@@ -293,7 +329,11 @@ func (in *Installer) install(ctx context.Context, agent Agent, target BinaryTarg
 			return "", err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(staging, installedMarker), []byte(target.SHA256+"\n"), 0o644); err != nil {
+	programSum, err := fileSHA256(program)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(staging, installedMarker), []byte(installedRecord(target.SHA256, programSum)), 0o644); err != nil {
 		return "", err
 	}
 	_ = os.RemoveAll(dir)
@@ -312,11 +352,7 @@ func (in *Installer) download(ctx context.Context, address string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	client := in.Client
-	if client == nil {
-		client = network.NewClient(0)
-	}
-	response, err := client.Do(request)
+	response, err := httpsOnly(in.Client).Do(request)
 	if err != nil {
 		return nil, err
 	}
@@ -468,4 +504,27 @@ func writeMember(target string, source io.Reader, mode os.FileMode) error {
 		return err
 	}
 	return file.Close()
+}
+
+// httpsOnly returns client, or a client with Crude's network settings (proxy
+// and TLS), that refuses a redirect away from https.
+func httpsOnly(client *http.Client) *http.Client {
+	if client == nil {
+		client = network.NewClient(0)
+	}
+	copied := *client
+	next := client.CheckRedirect
+	copied.CheckRedirect = func(request *http.Request, via []*http.Request) error {
+		if request.URL.Scheme != "https" {
+			return fmt.Errorf("the download moved to an address that is not https: %s", request.URL.Redacted())
+		}
+		if next != nil {
+			return next(request, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("the download moved too many times")
+		}
+		return nil
+	}
+	return &copied
 }

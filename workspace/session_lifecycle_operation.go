@@ -327,6 +327,14 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		}
 		if op.documents != nil {
 			backend.SetWorkingSet(op.documents.WorkingSetBrief)
+			docs := op.documents
+			backend.SetOpenDocuments(func(path string) (string, bool) {
+				snapshot, ok := docs.SnapshotIfOpen(path)
+				if !ok {
+					return "", false
+				}
+				return string(snapshot.Text), true
+			})
 		}
 		if op.git != nil {
 			backend.SetWorkingTree(op.git.WorkingTreeBrief)

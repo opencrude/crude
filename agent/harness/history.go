@@ -72,7 +72,7 @@ func (h *Harness) Sessions(ctx context.Context, p *provider.Provider, cwd string
 				continue
 			}
 			session := AgentSession{ID: string(info.SessionId), Cwd: info.Cwd}
-			session.CrudeSession, _ = h.Bindings.FindSession(address.String(), session.ID)
+			session.CrudeSession, _ = h.Bindings.FindSession(address.ID(), session.ID)
 			if info.Title != nil {
 				session.Title = strings.TrimSpace(*info.Title)
 			}
@@ -153,7 +153,7 @@ func (h *Harness) Adopt(crudeSession string, p *provider.Provider, agentSession,
 		return err
 	}
 	return h.Runner.Bindings.Put(crudeSession, "", Binding{
-		Agent: address.String(), Session: agentSession, Cwd: cwd, Synced: lastMessage, Imported: true,
+		Agent: address.ID(), Session: agentSession, Cwd: cwd, Synced: lastMessage, Imported: true,
 	})
 }
 
@@ -232,3 +232,17 @@ func (s *historySink) permission(context.Context, acp.RequestPermissionRequest) 
 func (s *historySink) form(context.Context, *acp.CreateElicitationForm) acp.CreateElicitationResponse {
 	return acp.CreateElicitationResponse{Cancel: &acp.CreateElicitationCancel{Action: "cancel"}}
 }
+
+// A replay is not a turn: nobody allowed the agent to read, write or run
+// anything, so each such request is refused.
+func (s *historySink) readFile(context.Context, string, *uint32, *uint32) (string, error) {
+	return "", errReplay
+}
+
+func (s *historySink) writeFile(context.Context, string, string) error { return errReplay }
+
+func (s *historySink) terminalDir(context.Context, acp.CreateTerminalRequest) (string, error) {
+	return "", errReplay
+}
+
+var errReplay = fmt.Errorf("the agent is replaying its history: %w", errNotAllowed)

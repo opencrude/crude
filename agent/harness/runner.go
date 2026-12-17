@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 
 	"crude/agent/provider"
+	"crude/agent/safety"
 	"crude/agent/turnloop"
 )
 
@@ -69,28 +71,24 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 		return "", err
 	}
 	sink := newTurnSink(ctx, turn, proc, session.route)
-	session.route.mu.Lock()
-	session.route.sink = sink
-	session.route.write = fileWriter(ctx, a)
-	session.route.mu.Unlock()
-	defer func() {
-		session.route.mu.Lock()
-		session.route.sink, session.route.write = nil, nil
-		session.route.mu.Unlock()
-	}()
+	session.route.setSink(sink)
+	defer session.route.setSink(nil)
 	r.applyOptions(ctx, proc, session, a)
 
 	blocks := promptBlocks(turn.Messages, session.from, session.fresh, proc.init.AgentCapabilities.PromptCapabilities)
 	// Messages that the agent holds after this prompt: everything given now
 	// and the turn's own output, which the turn loop records after RunTurn.
-	turn.Recorded = func(last string) {
-		binding := Binding{Agent: address.String(), Session: string(session.id), Cwd: workDir(a), Synced: last}
+	turn.Recorded = func(last string) error {
+		binding := Binding{Agent: address.ID(), Session: string(session.id), Cwd: workDir(a), Synced: last}
 		binding.Cost, binding.CostKnown = session.route.costState()
-		_ = r.Bindings.Put(turn.SessionID, crudeAgent, binding)
+		if err := r.Bindings.Put(turn.SessionID, crudeAgent, binding); err != nil {
+			return err
+		}
 		if session.imported {
 			// The main agent's own binding replaces the adopted one.
-			_ = r.Bindings.Delete(turn.SessionID, "", address.String())
+			return r.Bindings.Delete(turn.SessionID, "", address.ID())
 		}
+		return nil
 	}
 
 	promptCtx, cancelPrompt := context.WithCancel(context.WithoutCancel(ctx))
@@ -162,12 +160,12 @@ func workDir(a *turnloop.Agent) string {
 func (r *Runner) open(ctx context.Context, proc *process, address provider.AgentAddress, turn *turnloop.ExternalTurn) (openedSession, error) {
 	a := turn.Agent
 	cwd := workDir(a)
-	binding, ok := r.Bindings.Get(turn.SessionID, string(a.AgentID), address.String())
+	binding, ok := r.Bindings.Get(turn.SessionID, string(a.AgentID), address.ID())
 	imported := false
 	if !ok && a.ParentID == "" {
 		// A session imported from the agent's history names no Crude agent
 		// yet: the first turn of the main agent adopts it.
-		binding, ok = r.Bindings.Get(turn.SessionID, "", address.String())
+		binding, ok = r.Bindings.Get(turn.SessionID, "", address.ID())
 		imported = ok
 	}
 	if ok && binding.Cwd == cwd {
@@ -367,24 +365,6 @@ func matchOption(option *acp.SessionConfigOptionSelect, value string) (acp.Sessi
 	return "", false
 }
 
-// fileWriter writes files for the agent through Crude's own file tool, so
-// each change is in Local History and an undo restores it.
-func fileWriter(ctx context.Context, a *turnloop.Agent) func(context.Context, string, string) error {
-	if a.ToolFn == nil {
-		return nil
-	}
-	return func(_ context.Context, path, content string) error {
-		result, err := a.ToolFn(ctx, "write_file", map[string]any{"path": path, "content": content})
-		if err != nil {
-			return err
-		}
-		if after, ok := strings.CutPrefix(result.Content, "Error:"); ok {
-			return errors.New(strings.TrimSpace(after))
-		}
-		return nil
-	}
-}
-
 // route state that sessions keep between turns.
 
 func (r *sessionRoute) setConfig(options []acp.SessionConfigOption) {
@@ -449,6 +429,109 @@ type turnSink struct {
 	mu        sync.Mutex
 	usage     turnloop.ExternalUsage
 	usageSeen bool
+	// commandApprovals counts the person's answers that allowed a command
+	// tool call of the agent. Each one covers one terminal that the agent
+	// starts, so Crude does not ask a second time for the same command.
+	commandApprovals int
+}
+
+// live reports an error when the person stopped the turn, so a request that
+// arrives late changes nothing.
+func (s *turnSink) live() error {
+	if s.ctx.Err() != nil {
+		return errTurnEnded
+	}
+	return nil
+}
+
+func (s *turnSink) readFile(_ context.Context, path string, line, limit *uint32) (string, error) {
+	if err := s.live(); err != nil {
+		return "", err
+	}
+	a := s.turn.Agent
+	if a != nil && !a.Policy.IsAllowed(safety.OpRead) {
+		return "", fmt.Errorf("reading files: %w", errNotAllowed)
+	}
+	if a != nil && a.OpenDocument != nil {
+		if text, ok := a.OpenDocument(filepath.Clean(path)); ok {
+			if line == nil && limit == nil {
+				return text, nil
+			}
+			return readLines(path, strings.NewReader(text), line, limit)
+		}
+	}
+	return readTextFile(path, line, limit)
+}
+
+func (s *turnSink) writeFile(_ context.Context, path, content string) error {
+	if err := s.live(); err != nil {
+		return err
+	}
+	a := s.turn.Agent
+	if a == nil || a.ToolFn == nil {
+		// Crude never writes around its own file tool: without it the change
+		// would miss Local History and the workspace's checks.
+		return fmt.Errorf("writing files: %w", errNotAllowed)
+	}
+	if !a.Policy.IsAllowed(safety.OpUpdate) || !a.Policy.IsAllowed(safety.OpCreate) {
+		return fmt.Errorf("changing files: %w", errNotAllowed)
+	}
+	result, err := a.ToolFn(s.ctx, "write_file", map[string]any{"path": path, "content": content})
+	if err != nil {
+		return err
+	}
+	if after, ok := strings.CutPrefix(result.Content, "Error:"); ok {
+		return errors.New(strings.TrimSpace(after))
+	}
+	return nil
+}
+
+// terminalDir applies Crude's command policy to a command that the agent
+// starts. A blocked command never runs. A command that needs approval runs
+// only when the person allowed the agent's command tool call in this turn,
+// or allows the command when Crude asks.
+func (s *turnSink) terminalDir(_ context.Context, request acp.CreateTerminalRequest) (string, error) {
+	if err := s.live(); err != nil {
+		return "", err
+	}
+	a := s.turn.Agent
+	if a == nil {
+		return "", fmt.Errorf("running commands: %w", errNotAllowed)
+	}
+	dir := workDir(a)
+	if request.Cwd != nil && *request.Cwd != "" {
+		dir = *request.Cwd
+	}
+	if !filepath.IsAbs(dir) {
+		return "", acp.NewInvalidParams(map[string]any{"cwd": "the folder must be absolute"})
+	}
+	line := quoteCommand(append([]string{request.Command}, request.Args...))
+	check := safety.CheckCommandSafetyWithPolicy(line, nil, a.CommandPolicyFor("run_command", map[string]any{"command": line}))
+	switch {
+	case check.Risk.IsAlwaysBlocked():
+		return "", fmt.Errorf("command blocked by safety policy (%s): %w", check.Reason, errNotAllowed)
+	case !a.Policy.IsAllowed(safety.OpExecute) && (!a.Policy.IsAllowed(safety.OpExecuteReadOnly) || check.Risk != safety.RiskSafe):
+		return "", fmt.Errorf("running commands that can change files: %w", errNotAllowed)
+	case !check.NeedsConfirmation() && check.Risk == safety.RiskSafe:
+		return dir, nil
+	}
+	s.mu.Lock()
+	approved := s.commandApprovals > 0
+	if approved {
+		s.commandApprovals--
+	}
+	s.mu.Unlock()
+	if approved {
+		return dir, nil
+	}
+	answer := s.turn.AskPermission(s.ctx, turnloop.ExternalPermission{Operation: "Run command", Target: line, Once: true})
+	if answer != turnloop.PermissionAllow {
+		if err := s.live(); err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("the person did not allow the command: %w", errNotAllowed)
+	}
+	return dir, nil
 }
 
 func newTurnSink(ctx context.Context, turn *turnloop.ExternalTurn, proc *process, route *sessionRoute) *turnSink {
@@ -690,16 +773,18 @@ func (s *turnSink) finish() {
 // permission asks the person about an agent's request.
 func (s *turnSink) permission(ctx context.Context, request acp.RequestPermissionRequest) acp.RequestPermissionResponse {
 	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
-	choose := func(kinds ...acp.PermissionOptionKind) (acp.RequestPermissionResponse, bool) {
-		for _, kind := range kinds {
-			for _, option := range request.Options {
-				if option.Kind == kind {
-					return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(option.OptionId)}, true
-				}
+	// choose selects the agent's option of exactly this kind. Crude never
+	// sends another kind in its place: "allow once" never becomes "always
+	// allow", and the reverse. With no exact option the request is cancelled.
+	choose := func(kind acp.PermissionOptionKind) (acp.RequestPermissionResponse, bool) {
+		for _, option := range request.Options {
+			if option.Kind == kind {
+				return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(option.OptionId)}, true
 			}
 		}
 		return cancelled, false
 	}
+	_, once := choose(acp.PermissionOptionKindAllowOnce)
 	_, always := choose(acp.PermissionOptionKindAllowAlways)
 	call := request.ToolCall
 	id := string(call.ToolCallId)
@@ -734,23 +819,25 @@ func (s *turnSink) permission(ctx context.Context, request acp.RequestPermission
 		}
 	}()
 	answer := s.turn.AskPermission(askCtx, turnloop.ExternalPermission{
-		ToolID: id, Operation: operationName(tool.Kind), Target: target, Always: always,
+		ToolID: id, Operation: operationName(tool.Kind), Target: target, Once: once, Always: always,
 	})
+	if tool.Kind == string(acp.ToolKindExecute) && (answer == turnloop.PermissionAllow || answer == turnloop.PermissionAlways) {
+		s.mu.Lock()
+		s.commandApprovals++
+		s.mu.Unlock()
+	}
+	var response acp.RequestPermissionResponse
 	switch answer {
 	case turnloop.PermissionAlways:
-		if response, ok := choose(acp.PermissionOptionKindAllowAlways, acp.PermissionOptionKindAllowOnce); ok {
-			return response
-		}
+		response, _ = choose(acp.PermissionOptionKindAllowAlways)
 	case turnloop.PermissionAllow:
-		if response, ok := choose(acp.PermissionOptionKindAllowOnce, acp.PermissionOptionKindAllowAlways); ok {
-			return response
-		}
+		response, _ = choose(acp.PermissionOptionKindAllowOnce)
 	case turnloop.PermissionDeny:
-		if response, ok := choose(acp.PermissionOptionKindRejectOnce, acp.PermissionOptionKindRejectAlways); ok {
-			return response
-		}
+		response, _ = choose(acp.PermissionOptionKindRejectOnce)
+	default:
+		response = cancelled
 	}
-	return cancelled
+	return response
 }
 
 func operationName(kind string) string {

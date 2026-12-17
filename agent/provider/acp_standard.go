@@ -2,6 +2,8 @@ package provider
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -140,6 +142,34 @@ func (a AgentAddress) String() string {
 		values.Add("env", key+"="+a.Env[key])
 	}
 	return AgentAddressScheme + ":command?" + values.Encode()
+}
+
+// ID is the durable identity of the agent program: the name that saved
+// links between Crude sessions and agent sessions use. Unlike String it holds
+// no argument or env value, which can hold a credential: a command address
+// gives the program's name and a digest of its path, arguments and env names.
+// Two addresses that start the same program with the same arguments have the
+// same ID, so a changed credential keeps the agent's sessions.
+func (a AgentAddress) ID() string {
+	if a.Registry != "" {
+		return AgentAddressScheme + ":" + a.Registry
+	}
+	digest := sha256.New()
+	write := func(part string) {
+		_, _ = fmt.Fprintf(digest, "%d:%s;", len(part), part)
+	}
+	write(a.Command)
+	for _, arg := range a.Args {
+		write("arg=" + arg)
+	}
+	for _, key := range slices.Sorted(maps.Keys(a.Env)) {
+		write("env=" + key)
+	}
+	name := strings.ToLower(strings.TrimSuffix(filepath.Base(strings.ReplaceAll(a.Command, "\\", "/")), filepath.Ext(a.Command)))
+	if !validTemplateID(name) {
+		name = "program"
+	}
+	return AgentAddressScheme + ":command:" + name + ":" + hex.EncodeToString(digest.Sum(nil)[:12])
 }
 
 // IsAgentAddress reports whether value is written as an agent address. It

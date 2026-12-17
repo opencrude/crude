@@ -27,6 +27,15 @@ type fakeRun struct {
 	mu       sync.Mutex
 	toolRuns []string
 	writes   map[string]string
+	// session is the Crude session of the turns. Empty is "session-1".
+	session string
+}
+
+// sibling is a second Crude session on the same harness and agent program.
+func (r *fakeRun) sibling(session string) *fakeRun {
+	other := &fakeRun{t: r.t, harness: r.harness, logPath: r.logPath, workDir: r.workDir, writes: map[string]string{}, session: session}
+	other.agent = other.newAgent(r.agent.Provider)
+	return other
 }
 
 func newFakeRun(t *testing.T, dir string) *fakeRun {
@@ -111,6 +120,13 @@ func (r runResult) doneReason() string {
 // permission question.
 func (r *fakeRun) turn(ctx context.Context, history []provider.ChatMessage, input, answer string) runResult {
 	r.t.Helper()
+	return r.turnWith(ctx, history, input, func(map[string]string) string { return answer })
+}
+
+// turnWith runs one Crude turn. answer gets each permission question and
+// returns the person's answer, or "" to give none.
+func (r *fakeRun) turnWith(ctx context.Context, history []provider.ChatMessage, input string, answer func(map[string]string) string) runResult {
+	r.t.Helper()
 	messages := append(append([]provider.ChatMessage(nil), history...), provider.ChatMessage{
 		Role: "user", Content: provider.TextContent(input), InternalID: "user-" + input, Origin: "human",
 	})
@@ -121,12 +137,18 @@ func (r *fakeRun) turn(ctx context.Context, history []provider.ChatMessage, inpu
 		mu.Lock()
 		events = append(events, event)
 		mu.Unlock()
-		if event.Type == "blocking" && answer != "" {
+		if event.Type == "blocking" {
 			data, _ := event.Data.(map[string]string)
-			blocks <- conversation.BlockResponse{RequestID: data["block_id"], Outcome: conversation.BlockAnswered, Value: answer}
+			if value := answer(data); value != "" {
+				blocks <- conversation.BlockResponse{RequestID: data["block_id"], Outcome: conversation.BlockAnswered, Value: value}
+			}
 		}
 	}
-	out := r.agent.Run(ctx, messages, "You are Crude.", emit, blocks, "session-1", nil)
+	session := r.session
+	if session == "" {
+		session = "session-1"
+	}
+	out := r.agent.Run(ctx, messages, "You are Crude.", emit, blocks, session, nil)
 	mu.Lock()
 	defer mu.Unlock()
 	return runResult{messages: out, events: append([]turnloop.AgentEvent(nil), events...)}
@@ -151,7 +173,9 @@ func TestRunnerDrivesAnACPAgentThroughAFullTurn(t *testing.T) {
 	if len(first.ofType("thinking")) == 0 {
 		t.Fatal("the agent's thought did not reach Crude")
 	}
-	if len(first.ofType("blocking")) != 1 || len(first.ofType("blocking_complete")) != 1 {
+	// One question for the edit and one for the command: the command's
+	// approval covers the terminal, so Crude does not ask a third time.
+	if len(first.ofType("blocking")) != 2 || len(first.ofType("blocking_complete")) != 2 {
 		t.Fatalf("permission flow: %d blocking, %d complete", len(first.ofType("blocking")), len(first.ofType("blocking_complete")))
 	}
 	if got, _ := os.ReadFile(target); string(got) != "new text\n" {
@@ -246,7 +270,7 @@ func mustAddress(t *testing.T, p *provider.Provider) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return address.String()
+	return address.ID()
 }
 
 func TestRunnerResumesTheAgentSessionInANewProcess(t *testing.T) {

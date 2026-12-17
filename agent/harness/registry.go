@@ -16,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"crude/internal/network"
 )
 
 //go:embed registry.json
@@ -293,10 +291,7 @@ func (c *Catalog) Refresh(ctx context.Context) error {
 	if url == "" {
 		url = RegistryURL
 	}
-	client := c.Client
-	if client == nil {
-		client = network.NewClient(0)
-	}
+	client := httpsOnly(c.Client)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err

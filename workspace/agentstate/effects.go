@@ -1,6 +1,8 @@
 package agentstate
 
 import (
+	"slices"
+
 	"crude/types/conversation"
 )
 
@@ -34,6 +36,10 @@ type Prompt struct {
 	Suggestion        string
 	InvestigationPath bool
 	Directory         string
+	// Choices limits a tool approval to these answers ("allow", "always",
+	// "deny"), for example to what an agent program offers. Empty offers
+	// all three.
+	Choices []string
 	// AutoReview tells the user why Auto Review left this request to them.
 	AutoReview    string
 	QuestionsJSON string
@@ -52,7 +58,22 @@ func (p Prompt) AcceptsConfirmation(blockID, choice string) bool {
 	if p.Operation == conversation.PlanInvestigationHostOperation {
 		return choice == conversation.PlanInvestigationHostAllow || choice == "deny"
 	}
-	return choice == "allow" || (choice == "always" && !p.InvestigationPath) || choice == "deny"
+	return p.Offers(choice)
+}
+
+// Offers reports whether a tool approval offers the answer: allow, always or
+// deny. A plan investigation path never offers always.
+func (p Prompt) Offers(choice string) bool {
+	switch choice {
+	case "allow", "deny":
+	case "always":
+		if p.InvestigationPath {
+			return false
+		}
+	default:
+		return false
+	}
+	return len(p.Choices) == 0 || slices.Contains(p.Choices, choice)
 }
 
 // DoneResult describes terminal acknowledgement and its reason.
