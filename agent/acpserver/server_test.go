@@ -283,7 +283,10 @@ func connectWith(t *testing.T, r *core.Runtime, root string, caps acp.ClientCapa
 		_ = clientOut.Close()
 		_ = agentOut.Close()
 		select {
-		case <-done:
+		case err := <-done:
+			// The server ends with an error when its pipes close; that is the
+			// normal end here.
+			_ = err
 		case <-time.After(5 * time.Second):
 			t.Error("the ACP server did not stop")
 		}
