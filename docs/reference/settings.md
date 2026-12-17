@@ -1925,6 +1925,8 @@ shell can ask on its first sized workspace frame. Resize alone does not
 start this check.
 Saving runs off the UI thread and disables both choices while it is in progress.
 On failure, the prompt retains its error and enables the choices for retry.
+If Crude cannot verify the folder, the prompt offers restricted mode or a
+local copy. The log retains the technical cause.
 Source editing and local syntax remain usable in restricted mode, but no external language server is constructed or started by editor
 opens, explicit Start/Retry or session-agent probes.
 
@@ -1949,6 +1951,20 @@ execution, invalidates dependent facts and exposes repair guidance.
 Linux requires a native statx birth identity and a persistent filesystem handle
 to distinguish recycled inodes on coarse clocks. Darwin uses native birth
 identity, and Windows uses native volume/file identity plus creation time.
+Windows keeps the full 128-bit `FileIdInfo` result, including on NTFS and ReFS.
+Only when the query is unsupported and the handle identifies FAT, FAT32 or
+exFAT does Crude use the volume serial and 64-bit directory entry ID. Only
+the volume root can have entry ID zero. A rename that moves an entry may
+require trusting the folder again. A new folder can reuse an entry and its
+10 ms creation time. The worker keeps the handle open until that interval
+ends, then checks the path again. A clock that has not advanced after three
+short waits, or a future creation time, blocks the grant. These checks do
+not defend against deliberate timestamp changes or cloned volumes.
+
+Some WSL bridges omit required metadata. For example, Windows can see a
+zero volume serial on a Linux share, and Linux can see no birth time or
+persistent handle on a Windows mount. Use Crude on the side that owns the
+files for project tools. Restricted editing does not require this metadata.
 Native identity checks do not require permission to list a directory to pin
 its identity or to check a reachable descendant.
 Missing native identity, unsafe path components, symlinks/reparse points or

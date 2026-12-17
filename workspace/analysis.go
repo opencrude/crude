@@ -5,9 +5,13 @@ import (
 
 	"crude/insight/governor"
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace/fileio"
 	"crude/workspace/langserver"
 )
+
+// ErrFolderIdentity means the native check failed before saving Trust.
+const ErrFolderIdentity = usertext.InputError("Crude cannot verify this folder. Use restricted mode or open a local copy.")
 
 // InitializeAnalysisRuntime runs on the retained factory worker, before actor
 // publication. The core owns the injected governor. Native metadata is observed
@@ -119,7 +123,7 @@ func prepareAnalysisBinding(root string, edits []setting.Edit) (string, bool, er
 	}
 	identity, err := fileio.DirectoryIdentity(root)
 	if err != nil {
-		return "", true, fmt.Errorf("could not trust this folder. Check the folder path and permissions, then try again: %w", err)
+		return "", true, fmt.Errorf("%w: %w", ErrFolderIdentity, err)
 	}
 	return identity, true, nil
 }

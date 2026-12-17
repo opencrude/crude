@@ -70,6 +70,30 @@ func TestMarkdownFileLinksKeepExplicitDestinationsAndExcludeCodeBlocks(t *testin
 	}
 }
 
+func TestMarkdownFileLinksLeaveMountsAsText(t *testing.T) {
+	const prose = "Linux gets no creation time for /mnt/c. Read /mnt/c/src/file.c:2."
+	links := TextLinks(prose)
+	if len(links) != 1 || links[0].Link.Target() != "/mnt/c/src/file.c:2" {
+		t.Errorf("plain text links: %+v", links)
+	}
+	for _, width := range []int{44, 120} {
+		md := MakeMdRenderer(width, theme.DefaultDark())
+		raw, err := md.Render(prose + "\n\nUse `/mnt/c` or `/Volumes/USB`. [script](/opt/script)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]bool{}
+		for _, run := range ParseAnsiRuns(raw) {
+			if run.Link.File() {
+				seen[run.Link.Target()] = true
+			}
+		}
+		if len(seen) != 2 || !seen["/mnt/c/src/file.c:2"] || !seen["/opt/script"] {
+			t.Errorf("width %d: unexpected file links %v", width, seen)
+		}
+	}
+}
+
 func TestMarkdownFileReferencesKeepRouteAndPackagePathSyntax(t *testing.T) {
 	md := MakeMdRenderer(120, theme.DefaultDark())
 	for _, path := range []string{"app/(auth)/page.tsx", "@types/node/index.d.ts", "src/a[b].go", `src\main.go:12:3`} {

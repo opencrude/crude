@@ -92,6 +92,8 @@ func (m *App) refreshConfirmModal(id ui.OverlayID, frame *ui.ComponentWidget) {
 		window.Content = frame
 		frame.SetMarkContentDirty(window.MarkContentDirty)
 		window.SetSize(w, h)
+		// New detail can make a centered or dragged dialog grow past an edge.
+		m.windowManager.ConstrainWindow(window.ID, m.width, m.height)
 		window.MarkContentDirty()
 		m.forceFrame()
 	}

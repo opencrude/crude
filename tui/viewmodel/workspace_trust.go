@@ -9,6 +9,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -136,7 +137,8 @@ func (m *App) handleWorkspaceTrustMessage(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		p.busy = false
 		if msg.result.Err != nil {
-			p.err = "Could not save your choice: " + msg.result.Err.Error() + ". Try again."
+			m.shellLog("WARN", "CONFIG", "trust_save_failed", "error", msg.result.Err.Error())
+			p.err = usertext.ReasonOr(msg.result.Err, "Could not save your choice.")
 			m.refreshConfirmModal(ui.OverlayWorkspaceTrust, m.workspaceTrustFrame(p))
 		} else {
 			m.ws.ApplyPreferencesSave(msg.result)

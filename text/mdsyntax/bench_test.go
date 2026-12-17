@@ -44,7 +44,8 @@ func TestPathological(t *testing.T) {
 		"tick runs": func() string {
 			var b strings.Builder
 			for i := 1; i < 500; i++ {
-				b.WriteString(strings.Repeat("`", i) + "a")
+				b.WriteString(strings.Repeat("`", i))
+				b.WriteByte('a')
 			}
 			return b.String()
 		}(),
@@ -52,7 +53,8 @@ func TestPathological(t *testing.T) {
 		"nested lists": func() string {
 			var b strings.Builder
 			for i := range 2000 {
-				b.WriteString(strings.Repeat(" ", i*2) + "- a\n")
+				b.WriteString(strings.Repeat(" ", i*2))
+				b.WriteString("- a\n")
 			}
 			return b.String()
 		}(),

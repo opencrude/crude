@@ -45,6 +45,8 @@ test-tui: ensure-libghostty protocol-check
 
 # Fast pre-merge coverage: components, frame-state seeds and reviewed actions.
 test-ui-state: ensure-libghostty
+	go test -count=1 -timeout=90s ./internal/filelink
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(MarkdownFileLinksLeaveMountsAsText|WorkspaceTrustSaveBusyAndFailure|AnalysisTrustFailureKeepsRestrictedModeAvailable)' ./tui/rendering ./tui/viewmodel ./core
 	cd third_party/glamour && go test -mod=readonly -count=1 -timeout=90s ./...
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(FileIconWrapsWithPath|ProjectDiffHeadings|WorkspaceMarkdownLinkLabels|WorkspaceLinkOpensFromShortenedText|WorkspaceImageCaption|TableFileLinks|ProjectPath|ChatFileLinksOpenFromPaintedText|FileTabTooltip|ExternalFileTabTooltip|DocumentLinksResolveFromTheFile)' ./tui/viewmodel ./tui/tools ./tui/screens/markdownview ./tui/chatprojection
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(SettingsAgent(Removal|Discard)Prompt|LargeFileOffersRevealWithoutLaunchingFile|FailedRemoteFileOffersPathNotDesktopLaunch|DocumentCapacityReportsCountNotFileSize|BackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive|BackgroundCommandChangesReachChatWithoutAnotherTurn|AgentCommandNoticeLifetimeOutlivesAgentTurn|UsageRingTicksReuseSettings|UsageRingOffStopsEveryHeaderUsageRead)$$' ./tui/viewmodel ./workspace/livedoc ./core ./workspace

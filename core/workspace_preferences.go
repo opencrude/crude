@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
@@ -51,6 +52,9 @@ func (a *actor) prepareWorkspacePreferences(request coreprotocol.Request) (func(
 		}
 		retained = run()
 		if retained.Err != nil {
+			if errors.Is(retained.Err, workspace.ErrFolderIdentity) {
+				return rpccall.Fault(request, coreprotocol.FaultFolderIdentity, retained.Err.Error())
+			}
 			return rpccall.Fault(request, "save_failed", retained.Err.Error())
 		}
 		return rpccall.Respond(request, coreprotocol.WorkspacePreferencesResult{Effective: publicApp(retained.Effective), Overrides: publicWorkspaceOverrides(retained.Overrides)})

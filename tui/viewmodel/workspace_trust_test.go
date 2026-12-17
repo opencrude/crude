@@ -1,12 +1,12 @@
 package viewmodel
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/setting"
@@ -101,13 +101,44 @@ func TestWorkspaceTrustSaveBusyAndFailureRetry(t *testing.T) {
 		t.Fatal("Esc dismissed an in-flight save")
 	}
 	// Deliver a failure without invoking the save body.
-	m.handleWorkspaceTrustMessage(workspaceTrustSavedMsg{prompt: m.onboarding.trust.prompt, result: workspace.PreferencesSaveResult{Err: errors.New("disk full")}})
-	if m.onboarding.trust.prompt == nil || !strings.Contains(m.onboarding.trust.prompt.err, "disk full") {
+	fault := &coreprotocol.Fault{Code: "save_failed", Message: "raw internal detail"}
+	m.handleWorkspaceTrustMessage(workspaceTrustSavedMsg{prompt: m.onboarding.trust.prompt, result: workspace.PreferencesSaveResult{Err: fault}})
+	if m.onboarding.trust.prompt == nil || m.onboarding.trust.prompt.err != "Could not save your choice." {
 		t.Fatal("failure did not retain an actionable prompt")
 	}
 	if m.activateWorkspaceTrust(1) == nil {
 		t.Fatal("failed save could not be retried")
 	}
+	fault = &coreprotocol.Fault{Code: coreprotocol.FaultFolderIdentity, Message: "observe native directory identity: FileIdInfo"}
+	m.handleWorkspaceTrustMessage(workspaceTrustSavedMsg{prompt: m.onboarding.trust.prompt, result: workspace.PreferencesSaveResult{Err: fault}})
+	if got := m.onboarding.trust.prompt.err; got != workspace.ErrFolderIdentity.UserText() || !strings.Contains(got, "restricted mode") {
+		t.Fatalf("folder check did not offer restricted mode: %q", got)
+	}
+}
+
+func TestWorkspaceTrustSaveBusyAndFailureStayOnScreen(t *testing.T) {
+	m := onboardingTestApp(t)
+	m.width, m.height = 50, 17
+	wsOf(m).RootPath = `\\wsl.localhost\linux\home\developer\projects\example`
+	m.Update(TickMsg{})
+	window := m.overlayHost.Window(ui.OverlayWorkspaceTrust)
+	// A user can move the prompt to the bottom before making a choice.
+	_, h := window.Size()
+	window.SetPosition(0, m.height-h)
+	check := func() {
+		t.Helper()
+		x, y := window.Position()
+		w, h := window.Size()
+		if x < 0 || y < 0 || x+w > m.width || y+h > m.height {
+			t.Errorf("prompt at (%d,%d) size %dx%d exceeds %dx%d", x, y, w, h, m.width, m.height)
+		}
+	}
+	m.activateWorkspaceTrust(0)
+	check()
+	m.handleWorkspaceTrustMessage(workspaceTrustSavedMsg{
+		prompt: m.onboarding.trust.prompt, result: workspace.PreferencesSaveResult{Err: workspace.ErrFolderIdentity},
+	})
+	check()
 }
 
 func TestWorkspaceTrustWaitsForAISetupReminder(t *testing.T) {

@@ -68,6 +68,22 @@ func TestSlashProseNeedsFileEvidence(t *testing.T) {
 	}
 }
 
+func TestAbsolutePathsNeedFileEvidence(t *testing.T) {
+	for _, path := range []string{"/mnt/c", "/mnt/Z", "/media/usb", "/Volumes/Backup", "/usr/local/bin", "/home/user", `C:\work`, `D:\projects\src`, "/c", "/mnt/%63"} {
+		if Candidate(path) {
+			t.Errorf("inferred a file from %q", path)
+		}
+		if _, ok := Parse(path); !ok {
+			t.Errorf("lost authored destination %q", path)
+		}
+	}
+	for _, path := range []string{"/mnt/c/work/main.c", "/mnt/d/Makefile", "/etc/hosts", "/opt/tool:9", `D:\projects\LICENSE`, `C:\repo\run#L3`} {
+		if !Candidate(path) {
+			t.Errorf("lost file %q", path)
+		}
+	}
+}
+
 func BenchmarkParseSourceReference(b *testing.B) {
 	for b.Loop() {
 		Parse("tui/rendering/markdown.go:120:4")

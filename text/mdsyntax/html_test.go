@@ -102,7 +102,7 @@ func (r *htmlWriter) block(n *Node, tight bool) {
 		r.cr()
 	case MathBlock:
 		r.cr()
-		r.b.WriteString(`<div class="math">` + escapeHTML(n.Literal) + "</div>")
+		fmt.Fprintf(&r.b, `<div class="math">%s</div>`, escapeHTML(n.Literal))
 		r.cr()
 	case BlockQuote:
 		r.cr()
@@ -138,7 +138,7 @@ func (r *htmlWriter) block(n *Node, tight bool) {
 			r.b.WriteString("</li>")
 			r.cr()
 		}
-		r.b.WriteString("</" + tag + ">")
+		fmt.Fprintf(&r.b, "</%s>", tag)
 		r.cr()
 	case Table:
 		r.cr()
@@ -194,7 +194,7 @@ func (r *htmlWriter) inline(n *Node) {
 	case HardBreak:
 		r.b.WriteString("<br />\n")
 	case CodeSpan:
-		r.b.WriteString("<code>" + escapeHTML(n.Literal) + "</code>")
+		fmt.Fprintf(&r.b, "<code>%s</code>", escapeHTML(n.Literal))
 	case Emphasis:
 		r.wrap("em", n)
 	case Strong:
@@ -220,14 +220,14 @@ func (r *htmlWriter) inline(n *Node) {
 	case RawHTML:
 		r.b.WriteString(n.Literal)
 	case InlineMath:
-		r.b.WriteString(`<span class="math">` + escapeHTML(n.Literal) + "</span>")
+		fmt.Fprintf(&r.b, `<span class="math">%s</span>`, escapeHTML(n.Literal))
 	}
 }
 
 func (r *htmlWriter) wrap(tag string, n *Node) {
-	r.b.WriteString("<" + tag + ">")
+	fmt.Fprintf(&r.b, "<%s>", tag)
 	r.inlines(n.Children)
-	r.b.WriteString("</" + tag + ">")
+	fmt.Fprintf(&r.b, "</%s>", tag)
 }
 
 func plainText(nodes []*Node) string {

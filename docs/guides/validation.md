@@ -97,6 +97,13 @@ Its live Go heap and raw range sizes are not peak native RSS or model tokens.
 Native Windows and macOS jobs also check directory identity without list access
 on every push and pull request. Windows checks that a parent listing lock does
 not mask a deletion.
+To test a second disk, set `CRUDE_TEST_PROJECT_VOLUME` to a writable absolute
+folder on it. Run `go test -count=1 -run '^TestAnalysis(CoreReopensTrustedFolder|CoreReplacedFolderAsksAgainWithoutNotice|TrustFailureKeepsRestrictedModeAvailable)$' ./core`.
+The tests create disposable projects under that folder. Keep `TEMP`, `TMP`
+and the private profile on a disk with user access controls. To stress FAT
+entry reuse separately, compile `go test -c ./workspace/fileio` and run the
+test binary with `-test.run '^TestDirectoryIdentity'` and its own temporary
+directory on the test volume. Allow extra time on removable media.
 The Conventions job and native Windows preflight also exercise local core
 startup. The test holds the prior owner's lifetime lock past both old startup
 deadlines and requires the same shell to open a file through exactly one

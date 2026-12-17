@@ -39,7 +39,7 @@ func fileLinkApp(t *testing.T, width, height int) (*App, string) {
 		t.Fatal(err)
 	}
 	app.appendActiveMessage(conversation.ChatMessage{InternalID: "files", Role: conversation.RoleAssistant,
-		Content: "Open `src/main.go:2:4`.\n\nسلام دنیا، این متن فارسی است.\n\nשלום עולם, mixed English 123."})
+		Content: "Open `src/main.go:2:4`.\n\nLinux gets no creation time for `/mnt/c`.\n\nسلام دنیا، این متن فارسی است.\n\nשלום עולם, mixed English 123."})
 	app.composer.input.SetInput(fileLinkDraft)
 	app.setFocusInput()
 	return app, path
@@ -77,6 +77,9 @@ func TestChatFileLinksOpenFromPaintedTextAndPreserveDraft(t *testing.T) {
 			x, y, ok := paintedFileLink(app)
 			if !ok {
 				t.Fatal("no file link painted")
+			}
+			if _, _, linked := findPaintedLink(app, "/mnt/c"); linked {
+				t.Fatal("the drive mount has a file action")
 			}
 			t.Logf("FILE_LINK_POINT size=%dx%d point=%d,%d", size[0], size[1], x, y)
 			footer := rowText(app, app.height-1)

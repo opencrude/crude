@@ -19,7 +19,9 @@ const (
 // DirectoryIdentity observes an existing real directory's native object and
 // creation identity. The opaque UTF-8 result is at most 512 bytes, survives
 // reopen/process restart and child mutations, and is not derived from its path.
-// Filesystems without trustworthy creation identity fail closed.
+// Filesystems without trustworthy creation identity fail closed. On Windows,
+// FAT and exFAT use the handle's 64-bit file ID, which can move with the
+// directory entry on a resizing rename.
 //
 // This performs synchronous, bounded metadata I/O; callers must run it off the
 // UI/Update thread. It never scans children or writes markers. Native calls can

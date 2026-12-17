@@ -210,7 +210,7 @@ func (t *typstParser) block(at, le, min int) (*Node, int) {
 		n.Lines = spanLines(src, at, end)
 		return n, nextLine(src, end)
 	case typstBullet, typstEnum, typstTerm:
-		return t.list(at, le, min, kind)
+		return t.list(at, min, kind)
 	}
 	return t.paragraph(at, le, min)
 }
@@ -240,7 +240,7 @@ func (t *typstParser) paragraph(at, le, min int) (*Node, int) {
 
 // list parses items of one kind at the same indentation, with the blank
 // lines between them.
-func (t *typstParser) list(at, le, min int, kind typstBlock) (*Node, int) {
+func (t *typstParser) list(at, min int, kind typstBlock) (*Node, int) {
 	src := t.src
 	ls := lineStartOf(src, at)
 	col := at - ls

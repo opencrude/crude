@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -849,7 +850,13 @@ func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *a
 		if ws.Logger != nil {
 			ws.Logger.Warn("CORE", "file_watch_failed", "error", err.Error())
 		}
-		ws.Status.SetIssue(statuscenter.IssueSnapshot{ID: watchIssue, Severity: statuscenter.SeverityWarning, Summary: "Crude cannot watch this folder", Detail: "Check folder access and reopen the workspace. " + err.Error()})
+		// A bridge can allow reads but not change notifications. Do not
+		// blame permissions unless the filesystem actually denied access.
+		detail := "Crude may miss changes from other programs. Reopen the folder to see those changes."
+		if errors.Is(err, fs.ErrPermission) {
+			detail = "Check access to this folder and its parent. Then reopen the folder."
+		}
+		ws.Status.SetIssue(statuscenter.IssueSnapshot{ID: watchIssue, Severity: statuscenter.SeverityWarning, Summary: "Crude cannot watch this folder", Detail: detail})
 	} else {
 		installed := make(chan struct{})
 		select {

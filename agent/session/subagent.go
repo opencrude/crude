@@ -2078,7 +2078,6 @@ func childTerminalPublication(
 		turnIdentity.ProviderID = handle.Spec.Provider
 		turnIdentity.AccountID = handle.Spec.AccountID
 		turnIdentity.ModelID = handle.Spec.Model
-		turnIdentity.ThinkingEffort = handle.Spec.ThinkingEffort
 		turnIdentity.ExecutionID = handle.Spec.ExecutionID
 	}
 	assignmentSeen := len(existing) > 0

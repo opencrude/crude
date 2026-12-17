@@ -111,17 +111,22 @@ func TestDirectoryIdentitySamePathReplacement(t *testing.T) {
 	if err := os.Rename(dir, moved); err != nil {
 		t.Fatal(err)
 	}
-	if got := requireDirectoryIdentity(t, moved); got != before {
-		t.Fatalf("rename changed object identity: %q -> %q", before, got)
+	movedID := requireDirectoryIdentity(t, moved)
+	if movedID != before {
+		// FAT32 and exFAT derive their native file ID from the directory entry
+		// slot. A rename that needs more name entries can move that slot.
+		if runtime.GOOS != "windows" || !strings.HasPrefix(before, "windows:byhandle:v1:") {
+			t.Fatalf("rename changed object identity: %q -> %q", before, movedID)
+		}
 	}
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	replacement := requireDirectoryIdentity(t, dir)
-	if replacement == before {
-		t.Fatalf("same-path replacement retained identity %q", before)
+	if replacement == before || replacement == movedID {
+		t.Fatalf("same-path replacement retained identity %q (moved %q)", replacement, movedID)
 	}
-	seen := map[string]bool{before: true, replacement: true}
+	seen := map[string]bool{before: true, movedID: true, replacement: true}
 	for range 8 {
 		if err := os.Remove(dir); err != nil {
 			t.Fatal(err)

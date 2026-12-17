@@ -121,10 +121,18 @@ func Candidate(value string) bool {
 	if slash < 0 || strings.ContainsAny(ref.Path, " \t+") {
 		return false
 	}
-	if ref.Line > 0 || strings.HasPrefix(ref.Path, ".") || strings.HasPrefix(ref.Path, "/") || drivePath(ref.Path) {
+	// A root or drive prefix proves only that this is a path. Mounts and
+	// folders such as /mnt/c and C:\projects are common in prose. Keep
+	// explicit relative references (./configure) and source locations.
+	if ref.Line > 0 || strings.HasPrefix(ref.Path, "./") || strings.HasPrefix(ref.Path, "../") ||
+		strings.HasPrefix(ref.Path, `.\`) || strings.HasPrefix(ref.Path, `..\`) {
 		return true
 	}
-	// Match a known basename such as Makefile, not arbitrary title case.
+	// Project documents need not have an associated programming language.
+	switch strings.ToUpper(base) {
+	case "LICENSE", "LICENCE", "README", "COPYING", "CHANGELOG", "CONTRIBUTING":
+		return true
+	}
 	_, known := catalog.Current().LanguageForPath(base, nil)
 	return known
 }

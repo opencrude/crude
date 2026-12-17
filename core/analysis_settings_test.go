@@ -9,9 +9,43 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/document"
 )
+
+func TestAnalysisTrustFailureKeepsRestrictedModeAvailable(t *testing.T) {
+	setCoreTestHome(t, t.TempDir())
+	root := analysisTestProject(t)
+	ws := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, coreTestLogger{})
+	t.Cleanup(ws.Close)
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	a := &actor{ws: ws}
+	save := func(choice string) *coreprotocol.Fault {
+		t.Helper()
+		payload, err := json.Marshal(coreprotocol.WorkspacePreferencesRequest{Edits: []setting.Edit{
+			{Path: []string{"analysis", "trust"}, After: json.RawMessage(choice)},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, apply, _ := a.prepareWorkspacePreferences(coreprotocol.Request{
+			Method: coreprotocol.WorkspaceOverridesSet, Payload: payload, JSON: true,
+		})
+		result := run(t.Context())
+		apply(result)
+		return result.Error
+	}
+	fault := save(`"trusted"`)
+	if fault == nil || usertext.Reason(fault) == "" || ws.LoadAppSettings().Analysis.Trusted() {
+		t.Fatalf("failed trust needs a plain reason and no grant: %v", fault)
+	}
+	if fault := save(`"restricted"`); fault != nil || ws.LoadAppSettings().Analysis.Trust != setting.AnalysisRestricted {
+		t.Fatalf("restricted mode requires no native identity: %v", fault)
+	}
+}
 
 func TestApplicationPreferenceIngressRejectsWorkspaceAnalysisAuthority(t *testing.T) {
 	setCoreTestHome(t, t.TempDir())
@@ -49,10 +83,7 @@ func TestApplicationPreferenceIngressRejectsWorkspaceAnalysisAuthority(t *testin
 
 func TestAnalysisCoreReplacedFolderAsksAgainWithoutNotice(t *testing.T) {
 	setCoreTestHome(t, t.TempDir())
-	root := filepath.Join(t.TempDir(), "project")
-	if err := os.Mkdir(root, 0700); err != nil {
-		t.Fatal(err)
-	}
+	root := analysisTestProject(t)
 	// Seed the old folder through the real preference transaction, then close
 	// its resources before replacing the native directory at the same path.
 	original := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, coreTestLogger{})

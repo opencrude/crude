@@ -74,7 +74,8 @@ func (p nativePictures) Graphics() ui.ImageGraphics {
 func TestLiveHeadingNativeSizeAndHit(t *testing.T) {
 	var src strings.Builder
 	for i := 1; i <= 6; i++ {
-		src.WriteString(strings.Repeat("#", i) + " Heading\n")
+		src.WriteString(strings.Repeat("#", i))
+		src.WriteString(" Heading\n")
 	}
 	src.WriteString("## گزارش آزمون\n")
 	old := bidi.Current()

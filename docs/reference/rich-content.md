@@ -51,9 +51,11 @@ budget, and it shows a trace, not a document.
   `:line`, `:line:column`, `#Lline` or `#LlineCcolumn`. Brackets around a
   reference that belong to the prose, as in `(see main.go:12)`, are not part of
   it; brackets inside a name, as in `app/(auth)/page.tsx`, are. For an
-  extensionless path, require an explicit path prefix, source coordinates
-  or a known basename such as `Makefile`. Capitalization alone is not
-  evidence. Exclude command assignments and domain-prefixed web paths.
+  extensionless path, require an explicit relative prefix (`./` or `../`),
+  source coordinates or a known basename such as `Makefile` or `LICENSE`.
+  A drive or root prefix alone is not file evidence: `/mnt/c` and `C:\work`
+  stay text. This is a lexical check, not a local or remote disk lookup.
+  Exclude command assignments and domain-prefixed web paths.
   Explicit Markdown destinations do not need this evidence. Only HTTP,
   HTTPS and mail addresses become web links (`cell.NewLink`).
 - **One look.** A link is `ui.LinkRole` (the theme's second accent),

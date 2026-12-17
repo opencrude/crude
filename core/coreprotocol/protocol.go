@@ -90,6 +90,8 @@ func (f *Fault) UserText() string {
 		return f.Message // The owner supplied user text, not a raw cause.
 	case FaultBackupUnavailable:
 		return localhistory.ErrBackupUnavailable.UserText()
+	case FaultFolderIdentity:
+		return workspace.ErrFolderIdentity.UserText()
 	case FaultSignatureHelpUnsupported:
 		return insight.ErrSignatureHelpUnsupported.UserText()
 	}
@@ -97,6 +99,9 @@ func (f *Fault) UserText() string {
 }
 
 const FaultFileNotFound = "file_not_found"
+
+// FaultFolderIdentity means Trust could not be bound to the workspace folder.
+const FaultFolderIdentity = "folder_identity"
 
 // FaultOpenFile carries a user-facing reason from the document owner.
 const FaultOpenFile = "open_file_failed"
@@ -125,6 +130,8 @@ func (f *Fault) Is(target error) bool {
 		return target == insight.ErrSignatureHelpUnsupported
 	case FaultBackupUnavailable:
 		return target == localhistory.ErrBackupUnavailable
+	case FaultFolderIdentity:
+		return target == workspace.ErrFolderIdentity
 	default:
 		return false
 	}

@@ -14,16 +14,39 @@ import (
 	"crude/workspace/langserver"
 )
 
-func TestAnalysisCoreReopensTrustedFolder(t *testing.T) {
-	setCoreTestHome(t, t.TempDir())
-	parent, err := filepath.EvalSymlinks(t.TempDir())
+// Keep the private profile and receipts on the normal test disk. Only the
+// project belongs on the volume whose folder identity we want to exercise.
+func analysisTestProject(t *testing.T) string {
+	t.Helper()
+	base := os.Getenv("CRUDE_TEST_PROJECT_VOLUME")
+	if base == "" {
+		base = t.TempDir()
+	} else if !filepath.IsAbs(base) {
+		t.Fatal("CRUDE_TEST_PROJECT_VOLUME must be an absolute directory")
+	}
+	parent, err := filepath.EvalSymlinks(base)
 	if err != nil {
 		t.Fatal(err)
 	}
+	parent, err = os.MkdirTemp(parent, "crude-trust-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(parent); err != nil {
+			t.Error(err)
+		}
+	})
 	root := filepath.Join(parent, "project")
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
+	return root
+}
+
+func TestAnalysisCoreReopensTrustedFolder(t *testing.T) {
+	setCoreTestHome(t, t.TempDir())
+	root := analysisTestProject(t)
 	path := filepath.Join(root, "main.go")
 	if err := os.WriteFile(path, []byte("package project\n"), 0600); err != nil {
 		t.Fatal(err)

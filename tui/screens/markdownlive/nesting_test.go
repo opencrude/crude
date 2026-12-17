@@ -55,11 +55,11 @@ func TestLiveNestedTableGrowsUnderSameParent(t *testing.T) {
 				fmt.Fprintf(&b, "%s- parent %d\n", strings.Repeat("  ", i), i)
 			}
 			pad := strings.Repeat("  ", depth)
-			b.WriteString(pad + "- | Key | Value |\n" + pad + "  |---|---|")
+			fmt.Fprintf(&b, "%s- | Key | Value |\n%s  |---|---|", pad, pad)
 			target := "Value"
 			if body {
 				target = "last"
-				b.WriteString("\n" + pad + "  | " + strings.Repeat("دوربین 42 ", 35) + " | last |")
+				fmt.Fprintf(&b, "\n%s  | %s | last |", pad, strings.Repeat("دوربین 42 ", 35))
 			}
 			src := b.String()
 			suffix := "\n\n- sibling\n"
@@ -115,7 +115,8 @@ func TestLiveDeepEmptyItemStaysUnderFirstCharacter(t *testing.T) {
 	for i := range depth {
 		fmt.Fprintf(&src, "%s- parent %d\n", strings.Repeat("  ", i), i)
 	}
-	src.WriteString(strings.Repeat("  ", depth) + "- [x] last")
+	src.WriteString(strings.Repeat("  ", depth))
+	src.WriteString("- [x] last")
 	for _, w := range []int{24, 40, 80} {
 		v, ed := testView(t, src.String()+"\n\nnext", w, 8)
 		ed.PlaceCaret(src.Len(), false)
