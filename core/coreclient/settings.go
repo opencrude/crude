@@ -46,6 +46,14 @@ func (v *WorkspaceView) QueryAccountModels(ctx context.Context, input coreprotoc
 	return out, err
 }
 
+// QueryAgentSessions lists the sessions that the agent program of an ACP
+// account keeps for the workspace folder.
+func (v *WorkspaceView) QueryAgentSessions(ctx context.Context, input coreprotocol.AccountAgentSessionsRequest) (coreprotocol.AccountAgentSessionsResult, error) {
+	var out coreprotocol.AccountAgentSessionsResult
+	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountAgentSessions, &input, &out)
+	return out, err
+}
+
 // QueryAccountPlanUsage reads the plan usage for a saved subscription account.
 func (v *WorkspaceView) QueryAccountPlanUsage(ctx context.Context, input coreprotocol.AccountPlanUsageRequest) (coreprotocol.AccountPlanUsageResult, error) {
 	var out coreprotocol.AccountPlanUsageResult

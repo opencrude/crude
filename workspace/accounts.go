@@ -176,3 +176,23 @@ func (w *Workspace) planConnection(accountID string) (*provider.Provider, error)
 	}
 	return cfg.ConnectionProvider(accountID)
 }
+
+// PrepareAgentSessions captures an agent program account on the owner. The
+// returned operation lists the sessions that the agent keeps for this
+// workspace's folder; it starts the agent program, so it runs off the owner.
+func (w *Workspace) PrepareAgentSessions(accountID string) func(context.Context) ([]session.AgentSession, error) {
+	cfg := w.sessionCfg
+	if cfg == nil {
+		return func(context.Context) ([]session.AgentSession, error) {
+			return nil, fmt.Errorf("account configuration is unavailable")
+		}
+	}
+	p, err := cfg.ConnectionProvider(accountID)
+	if err != nil {
+		return func(context.Context) ([]session.AgentSession, error) { return nil, err }
+	}
+	root := w.RootPath
+	return func(ctx context.Context) ([]session.AgentSession, error) {
+		return session.ListAgentSessions(ctx, p, root)
+	}
+}

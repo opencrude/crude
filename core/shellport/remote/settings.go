@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"crude/agent/provider"
+	"crude/agent/session"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
@@ -385,6 +387,29 @@ func (w *Workspace) PreparePlanUsage(accountID string, read accounting.PlanRead)
 		defer cancel()
 		result, err := rpc.QueryAccountPlanUsage(ctx, coreprotocol.AccountPlanUsageRequest{AccountID: accountID, Read: read})
 		return result.Usage, err
+	}
+}
+
+// PrepareAgentSessions returns a function that lists, in the core, the
+// sessions that an agent program account keeps for this workspace.
+func (w *Workspace) PrepareAgentSessions(accountID string) func(context.Context) ([]session.AgentSession, error) {
+	rpc := w.rpc()
+	return func(ctx context.Context) ([]session.AgentSession, error) {
+		ctx, cancel := context.WithTimeout(ctx, 2*callTimeout)
+		defer cancel()
+		result, err := rpc.QueryAgentSessions(ctx, coreprotocol.AccountAgentSessionsRequest{AccountID: accountID})
+		if err != nil {
+			return nil, err
+		}
+		sessions := make([]session.AgentSession, 0, len(result.Sessions))
+		for _, item := range result.Sessions {
+			entry := session.AgentSession{ID: item.ID, Title: item.Title}
+			if item.UpdatedAt > 0 {
+				entry.UpdatedAt = time.UnixMilli(item.UpdatedAt)
+			}
+			sessions = append(sessions, entry)
+		}
+		return sessions, nil
 	}
 }
 

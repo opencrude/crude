@@ -105,6 +105,14 @@ func (w *Workspace) ForkAgentSession(sessionID string) *workspace.NewSessionResu
 	return w.lifecycle(coreprotocol.ForkSession, &coreprotocol.InvocationSessionRequest{SessionID: sessionID})
 }
 
+// ImportAgentSession asks the core to make a session from a session that an
+// agent program keeps. Only the account and model go: no other selection of
+// this shell applies to the agent.
+func (w *Workspace) ImportAgentSession(accountID, model, agentSession string) *workspace.NewSessionResult {
+	selection := workspace.InvocationSelection{AccountID: accountID, Model: model}
+	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: selection, AgentSession: agentSession})
+}
+
 // BackendSession is never available to a connected shell; the core owns it.
 func (w *Workspace) BackendSession(string) *session.Session { return nil }
 

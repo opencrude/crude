@@ -24,6 +24,7 @@ const (
 	AccountModels                = "settings.account.models"
 	AccountPlanUsage             = "settings.account.plan_usage"
 	AccountPlanReset             = "settings.account.plan_reset"
+	AccountAgentSessions         = "settings.account.agent_sessions"
 	CapabilityRuntime            = "settings.capability.runtime"
 	CapabilitySnapshot           = "settings.capability.snapshot"
 	CapabilityAction             = "settings.capability.action"
@@ -182,6 +183,26 @@ type AccountModelsRequest struct {
 }
 type AccountModelsResult struct {
 	Models []setting.ModelEntry `json:"models"`
+}
+
+// AccountAgentSessionsRequest lists the sessions that the agent program of a
+// saved ACP account keeps for the workspace folder.
+type AccountAgentSessionsRequest struct {
+	AccountID string `json:"account_id"`
+}
+
+// AgentSessionView is one session in an agent program's own history.
+type AgentSessionView struct {
+	ID    string `json:"id"`
+	Title string `json:"title,omitempty"`
+	// UpdatedAt is the agent's last change, in Unix milliseconds; 0 when the
+	// agent does not say.
+	UpdatedAt int64 `json:"updated_at,omitempty"`
+}
+
+// AccountAgentSessionsResult lists agent sessions, newest first.
+type AccountAgentSessionsResult struct {
+	Sessions []AgentSessionView `json:"sessions"`
 }
 
 // AccountPlanUsageRequest reads a saved subscription account's plan usage.

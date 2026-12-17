@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"crude/agent/provider"
+	"crude/agent/session"
 	"crude/types/accounting"
 	"crude/types/setting"
 	"crude/workspace"
@@ -57,4 +58,8 @@ type Settings interface {
 	// PreparePlanReset captures one usage-reset redeem. requestID is the
 	// provider's idempotency key: repeating it spends no second reset.
 	PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error)
+	// PrepareAgentSessions captures an agent program account; the returned
+	// operation lists the sessions that the agent keeps for this workspace,
+	// newest first. It starts the agent program, so it runs off the owner.
+	PrepareAgentSessions(accountID string) func(context.Context) ([]session.AgentSession, error)
 }

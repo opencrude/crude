@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"slices"
 	"time"
 
 	"crude/agent/tools"
@@ -486,6 +487,27 @@ func (c *Conversation) AdvanceToolLifecycles(now time.Time) bool {
 		c.commitChange(nil)
 	}
 	return changed
+}
+
+// SettledToolStatus returns the status that a tool row reaches when its
+// queued display stages are painted. A view without a paint tick, such as
+// the ACP server, reads a finished call at once.
+func (c *Conversation) SettledToolStatus(internalID string) string {
+	if c == nil {
+		return ""
+	}
+	message := c.findTool(internalID, "")
+	if message == nil {
+		return ""
+	}
+	if timeline := c.toolTimelines[message]; timeline != nil {
+		for _, v := range slices.Backward(timeline.queue) {
+			if status := v.status; status != "" {
+				return status
+			}
+		}
+	}
+	return message.ToolStatus
 }
 
 // HasPendingToolLifecycles reports whether a tool row still has a scheduled transition.

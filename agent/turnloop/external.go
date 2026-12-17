@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	rand2 "math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/tools"
 	"crude/types/accounting"
+	captypes "crude/types/capability"
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/types/toolresult"
@@ -401,6 +403,17 @@ func (t *ExternalTurn) assistantLocked(calls []provider.ToolCall) provider.ChatM
 	return message
 }
 
+// NewRecordingTurn returns a turn that only records: it shows nothing and
+// asks nothing. History import gives an agent's replayed session to it, so an
+// imported message is the same as a message of a live turn. agent supplies the
+// account and model that the messages name; it can be nil.
+func NewRecordingTurn(agent *Agent) *ExternalTurn {
+	return &ExternalTurn{Agent: agent, emit: func(AgentEvent) {}, started: time.Now()}
+}
+
+// Close ends a recording turn and returns its messages in transcript order.
+func (t *ExternalTurn) Close() []provider.ChatMessage { return t.messages() }
+
 // messages ends the turn: every open tool call is closed as cancelled and the
 // turn's messages are returned in transcript order.
 func (t *ExternalTurn) messages() []provider.ChatMessage {
@@ -424,11 +437,11 @@ func (t *ExternalTurn) messages() []provider.ChatMessage {
 func (t *ExternalTurn) finalText() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for i := len(t.out) - 1; i >= 0; i-- {
-		if t.out[i].Role == "assistant" && len(t.out[i].ToolCalls) == 0 {
-			return t.out[i].Content.String()
+	for _, v := range slices.Backward(t.out) {
+		if v.Role == "assistant" && len(v.ToolCalls) == 0 {
+			return v.Content.String()
 		}
-		if t.out[i].Role == "assistant" {
+		if v.Role == "assistant" {
 			break
 		}
 	}
@@ -581,6 +594,27 @@ func (t *ExternalTurn) AskPermission(ctx context.Context, request ExternalPermis
 	default:
 		return PermissionDeny
 	}
+}
+
+// AskForm asks the person to fill in a form that the agent program sends,
+// with Crude's question view. toolID names the tool call that the form is
+// about, if any. It returns a cancel answer when nobody can answer. YOLO
+// never fills a form: only the person gives data.
+func (t *ExternalTurn) AskForm(ctx context.Context, toolID string, form captypes.Form) captypes.FormReply {
+	if t.blocks == nil {
+		return captypes.FormReply{Action: "cancel"}
+	}
+	t.mu.Lock()
+	name := ExternalToolName("other")
+	if tool, ok := t.tools[toolID]; ok {
+		name = tool.call.Function.Name
+	}
+	t.mu.Unlock()
+	if form.Recipient == "" {
+		form.Recipient = t.agentName()
+	}
+	blockID := fmt.Sprintf("acp-form-%016x", rand2.Uint64())
+	return formQuestionLane(blockID, name, t.emit, t.blocks)(ctx, form)
 }
 
 func (t *ExternalTurn) agentName() string {
