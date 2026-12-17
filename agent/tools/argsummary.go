@@ -77,7 +77,21 @@ func ExtractArg(str, key string) string {
 // SummarizeArgs produces the compact label a tool row shows for its operands:
 // the file, command, pattern, query, or handle the call acted on, never the raw
 // argument payload when a known operand exists.
+// ExternalToolPrefix starts the transcript name of a tool call that an
+// external agent made over the Agent Client Protocol. The rest of the name is
+// the agent's tool kind, such as "read" or "execute".
+const ExternalToolPrefix = "acp_"
+
 func SummarizeArgs(tool, argsStr string) string {
+	if strings.HasPrefix(tool, ExternalToolPrefix) {
+		if title := ExtractArg(argsStr, "title"); title != "" {
+			return title
+		}
+		if path := ExtractArg(argsStr, "path"); path != "" {
+			return path
+		}
+		return ""
+	}
 	if tool == "multi_tool_use.parallel" {
 		var batch struct {
 			Uses []json.RawMessage `json:"tool_uses"`

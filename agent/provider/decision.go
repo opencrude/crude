@@ -280,6 +280,9 @@ func (p *Provider) ResolveModelType(ctx context.Context, choice string) (string,
 	if p == nil || p.Model == "" {
 		return "", fmt.Errorf("invalid model")
 	}
+	if p.IsExternalAgent() {
+		return ModelTypeChat, nil
+	}
 	c, err := p.Client(WithMaxAttempts(1))
 	if err != nil {
 		return "", err

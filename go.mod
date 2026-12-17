@@ -15,6 +15,7 @@ require (
 	github.com/charmbracelet/ultraviolet v0.0.0-20260416155717-489999b90468
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/charmbracelet/x/powernap v0.1.6
+	github.com/coder/acp-go-sdk v0.20.0
 	github.com/coder/websocket v1.8.16
 	github.com/conductor-oss/markitdown v0.0.1
 	github.com/creack/pty v1.1.24
@@ -221,6 +222,8 @@ replace charm.land/lipgloss/v2 => ./third_party/lipgloss
 replace github.com/go-text/typesetting => ./third_party/typesetting
 
 replace github.com/modelcontextprotocol/go-sdk => ./third_party/go-sdk
+
+replace github.com/coder/acp-go-sdk => ./third_party/acp-go-sdk
 
 // Keep the Windows close request when reporting a watch error. See third_party/fsnotify/CRUDE.md.
 replace github.com/fsnotify/fsnotify => ./third_party/fsnotify

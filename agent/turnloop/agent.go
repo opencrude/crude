@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	rootprompt "crude/agent/prompt"
@@ -144,6 +145,10 @@ type Agent struct {
 	// learned from earlier runs.
 	PriorCheckpointTokens int
 	ContextArchive        []provider.ChatMessage
+	// External runs each turn in an agent program instead of a model API.
+	// The turn loop keeps the transcript, approvals, steering and the
+	// subagent report contract; the program owns its model and tools.
+	External ExternalRunner
 	// ReviewArchive reads the sealed evidence that predates ContextArchive.
 	// It is not part of the provider request or the unsealed recovery suffix.
 	ReviewArchive     func(requests, callRows int) ([]provider.ChatMessage, error)
@@ -362,9 +367,22 @@ func NewAgent(p *provider.Provider, model string, lg *logger.Logger) *Agent {
 		ToolFn: func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
 			return tools.ToolResult{}, nil
 		},
-		logger: lg,
-		turn:   turn,
+		External: externalRunner.Load().runner,
+		logger:   lg,
+		turn:     turn,
 	}
+}
+
+type externalRunnerBox struct{ runner ExternalRunner }
+
+var externalRunner atomic.Pointer[externalRunnerBox]
+
+func init() { externalRunner.Store(&externalRunnerBox{}) }
+
+// SetExternalRunner sets the runner that every new agent uses for a turn on
+// an external agent account. agent/harness installs it at startup.
+func SetExternalRunner(runner ExternalRunner) {
+	externalRunner.Store(&externalRunnerBox{runner: runner})
 }
 
 func IsToolError(content string) bool {

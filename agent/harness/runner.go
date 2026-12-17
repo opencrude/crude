@@ -1,0 +1,734 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+
+	"crude/agent/provider"
+	"crude/agent/turnloop"
+)
+
+// cancelGrace is how long Crude waits for an agent to confirm a cancel
+// before it stops waiting. The agent can still send late updates; they go
+// nowhere.
+const cancelGrace = 10 * time.Second
+
+// Runner runs Crude turns in ACP agents. It implements
+// turnloop.ExternalRunner.
+type Runner struct {
+	Pool     *Pool
+	Bindings *Bindings
+}
+
+var _ turnloop.ExternalRunner = (*Runner)(nil)
+
+// openedSession is an agent session ready for a prompt.
+type openedSession struct {
+	id    acp.SessionId
+	route *sessionRoute
+	// from is the index of the first message in turn.Messages that the
+	// agent session does not hold.
+	from int
+	// fresh is a new agent session that holds none of the conversation.
+	fresh bool
+}
+
+// RunTurn implements turnloop.ExternalRunner.
+func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turnloop.ExternalStop, error) {
+	a := turn.Agent
+	if a == nil || a.Provider == nil {
+		return "", turnloop.ExternalSetupError(errors.New("the turn has no agent account"))
+	}
+	address, err := a.Provider.AgentAddress()
+	if err != nil {
+		return "", turnloop.ExternalSetupError(err)
+	}
+	proc, err := r.Pool.get(ctx, address)
+	if err != nil {
+		return "", err
+	}
+	defer proc.release()
+
+	crudeAgent := string(a.AgentID)
+	session, err := r.open(ctx, proc, address, turn)
+	if err != nil {
+		if !proc.alive() {
+			r.Pool.drop(proc)
+		}
+		return "", err
+	}
+	sink := newTurnSink(ctx, turn, proc, session.route)
+	session.route.mu.Lock()
+	session.route.sink = sink
+	session.route.write = fileWriter(ctx, a)
+	session.route.mu.Unlock()
+	defer func() {
+		session.route.mu.Lock()
+		session.route.sink, session.route.write = nil, nil
+		session.route.mu.Unlock()
+	}()
+	r.applyOptions(ctx, proc, session, a)
+
+	blocks := promptBlocks(turn.Messages, session.from, session.fresh, proc.init.AgentCapabilities.PromptCapabilities)
+	// Messages that the agent holds after this prompt: everything given now
+	// and the turn's own output, which the turn loop records after RunTurn.
+	turn.Recorded = func(last string) {
+		binding := Binding{Agent: address.String(), Session: string(session.id), Cwd: workDir(a), Synced: last}
+		binding.Cost, binding.CostKnown = session.route.costState()
+		_ = r.Bindings.Put(turn.SessionID, crudeAgent, binding)
+	}
+
+	promptCtx, cancelPrompt := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelPrompt()
+	type answer struct {
+		response acp.PromptResponse
+		err      error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		response, err := proc.conn.Prompt(promptCtx, acp.PromptRequest{SessionId: session.id, Prompt: blocks})
+		answered <- answer{response, err}
+	}()
+	var result answer
+	cancelled := false
+	select {
+	case result = <-answered:
+	case <-ctx.Done():
+		cancelled = true
+		_ = proc.conn.Cancel(context.WithoutCancel(ctx), acp.CancelNotification{SessionId: session.id})
+		timer := time.NewTimer(cancelGrace)
+		select {
+		case result = <-answered:
+		case <-timer.C:
+			cancelPrompt()
+			result = <-answered
+		}
+		timer.Stop()
+	}
+	sink.finish()
+	if cancelled {
+		return turnloop.ExternalCancelled, nil
+	}
+	if result.err != nil {
+		if !proc.alive() {
+			r.Pool.drop(proc)
+			return "", proc.failure("answer", result.err)
+		}
+		if isAuthRequired(result.err) {
+			return "", turnloop.ExternalSetupError(authError(proc, result.err))
+		}
+		return "", proc.failure("answer", result.err)
+	}
+	switch result.response.StopReason {
+	case acp.StopReasonCancelled:
+		return turnloop.ExternalCancelled, nil
+	case acp.StopReasonMaxTokens:
+		return turnloop.ExternalMaxTokens, nil
+	case acp.StopReasonMaxTurnRequests:
+		return turnloop.ExternalMaxSteps, nil
+	case acp.StopReasonRefusal:
+		return turnloop.ExternalRefusal, nil
+	}
+	return turnloop.ExternalEndTurn, nil
+}
+
+func workDir(a *turnloop.Agent) string {
+	if a.WorkDir != "" {
+		return a.WorkDir
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return string(os.PathSeparator)
+	}
+	return dir
+}
+
+// open finds or starts the agent session for a turn.
+func (r *Runner) open(ctx context.Context, proc *process, address provider.AgentAddress, turn *turnloop.ExternalTurn) (openedSession, error) {
+	a := turn.Agent
+	cwd := workDir(a)
+	binding, ok := r.Bindings.Get(turn.SessionID, string(a.AgentID), address.String())
+	if ok && binding.Cwd == cwd {
+		from := -1
+		if binding.Synced == "" {
+			from = 0
+		}
+		for i, message := range turn.Messages {
+			if message.InternalID == binding.Synced {
+				from = i + 1
+			}
+		}
+		// A synced message that is gone from the context means Crude
+		// compacted or rewound it. The agent's session holds a history that
+		// Crude no longer has, so a new session starts from Crude's.
+		if from >= 0 {
+			id := acp.SessionId(binding.Session)
+			route, err := r.attach(ctx, proc, id, cwd)
+			if err == nil {
+				route.setCost(binding.Cost, binding.CostKnown)
+				return openedSession{id: id, route: route, from: from}, nil
+			}
+			if !proc.alive() {
+				return openedSession{}, proc.failure("open its session", err)
+			}
+			if isAuthRequired(err) {
+				if err := authenticate(ctx, proc, err); err != nil {
+					return openedSession{}, err
+				}
+				if route, err := r.attach(ctx, proc, id, cwd); err == nil {
+					route.setCost(binding.Cost, binding.CostKnown)
+					return openedSession{id: id, route: route, from: from}, nil
+				}
+			}
+		}
+	}
+	id, err := r.create(ctx, proc, cwd)
+	if err != nil {
+		return openedSession{}, err
+	}
+	return openedSession{id: id, route: proc.client.route(id), from: 0, fresh: true}, nil
+}
+
+// attach makes a known agent session ready in this process. A session that
+// the process already serves needs nothing; else Crude resumes it, or loads
+// it when the agent cannot resume.
+func (r *Runner) attach(ctx context.Context, proc *process, id acp.SessionId, cwd string) (*sessionRoute, error) {
+	if route := proc.client.find(id); route != nil {
+		return route, nil
+	}
+	capabilities := proc.init.AgentCapabilities
+	switch {
+	case capabilities.SessionCapabilities.Resume != nil:
+		response, err := proc.conn.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: id, Cwd: cwd, McpServers: []acp.McpServer{}})
+		if err != nil {
+			return nil, err
+		}
+		route := proc.client.route(id)
+		route.setConfig(response.ConfigOptions)
+		return route, nil
+	case capabilities.LoadSession:
+		// The agent replays its history while it loads. Crude has that
+		// history already, so the replay goes to no turn.
+		route := proc.client.route(id)
+		response, err := proc.conn.LoadSession(ctx, acp.LoadSessionRequest{SessionId: id, Cwd: cwd, McpServers: []acp.McpServer{}})
+		if err != nil {
+			proc.client.forget(id)
+			return nil, err
+		}
+		route.setConfig(response.ConfigOptions)
+		return route, nil
+	}
+	return nil, errors.New("the agent cannot open an earlier session")
+}
+
+func (r *Runner) create(ctx context.Context, proc *process, cwd string) (acp.SessionId, error) {
+	request := acp.NewSessionRequest{Cwd: cwd, McpServers: []acp.McpServer{}}
+	response, err := proc.conn.NewSession(ctx, request)
+	if err != nil && isAuthRequired(err) {
+		if err := authenticate(ctx, proc, err); err != nil {
+			return "", err
+		}
+		response, err = proc.conn.NewSession(ctx, request)
+	}
+	if err != nil {
+		if isAuthRequired(err) {
+			return "", turnloop.ExternalSetupError(authError(proc, err))
+		}
+		return "", proc.failure("start a session", err)
+	}
+	route := proc.client.route(response.SessionId)
+	route.setConfig(response.ConfigOptions)
+	return response.SessionId, nil
+}
+
+func isAuthRequired(err error) bool {
+	var request *acp.RequestError
+	return errors.As(err, &request) && request.Code == acp.NewAuthRequired(nil).Code
+}
+
+// authenticate signs in with the agent's own method, when it has one that
+// needs no terminal.
+func authenticate(ctx context.Context, proc *process, cause error) error {
+	for _, method := range proc.init.AuthMethods {
+		if method.Agent == nil {
+			continue
+		}
+		if _, err := proc.conn.Authenticate(ctx, acp.AuthenticateRequest{MethodId: method.Agent.Id}); err == nil {
+			return nil
+		}
+	}
+	return turnloop.ExternalSetupError(authError(proc, cause))
+}
+
+// authError tells the person how to sign in to an agent.
+func authError(proc *process, cause error) error {
+	name := proc.command.displayName()
+	for _, method := range proc.init.AuthMethods {
+		if method.Terminal == nil {
+			continue
+		}
+		command := append([]string{proc.command.Path}, proc.command.Args...)
+		command = append(command, method.Terminal.Args...)
+		return fmt.Errorf("%s needs you to sign in. Run this command in a terminal, then send your message again: %s", name, quoteCommand(command))
+	}
+	var request *acp.RequestError
+	if errors.As(cause, &request) && strings.TrimSpace(request.Message) != "" {
+		return fmt.Errorf("%s needs you to sign in: %s", name, request.Message)
+	}
+	return fmt.Errorf("%s needs you to sign in. Sign in with the agent program itself, then send your message again", name)
+}
+
+func quoteCommand(parts []string) string {
+	quoted := make([]string, len(parts))
+	for i, part := range parts {
+		if part == "" || strings.ContainsAny(part, " \t\"'\\$`") {
+			part = "'" + strings.ReplaceAll(part, "'", `'\''`) + "'"
+		}
+		quoted[i] = part
+	}
+	return strings.Join(quoted, " ")
+}
+
+// applyOptions sets the agent's model and reasoning level to the ones that
+// the person chose in Crude, when the agent offers them.
+func (r *Runner) applyOptions(ctx context.Context, proc *process, session openedSession, a *turnloop.Agent) {
+	wanted := map[acp.SessionConfigOptionCategory]string{
+		acp.SessionConfigOptionCategoryModel:        a.Model,
+		acp.SessionConfigOptionCategoryThoughtLevel: a.Provider.ThinkingEffort(),
+	}
+	for category, value := range wanted {
+		value = strings.TrimSpace(value)
+		if value == "" || value == DefaultModel {
+			continue
+		}
+		option, ok := session.route.option(category)
+		if !ok || strings.EqualFold(string(option.CurrentValue), value) {
+			continue
+		}
+		choice, ok := matchOption(option, value)
+		if !ok {
+			continue
+		}
+		response, err := proc.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
+			SessionId: session.id, ConfigId: option.Id, Value: choice,
+		}})
+		if err == nil {
+			session.route.setConfig(response.ConfigOptions)
+		}
+	}
+}
+
+func selectOptions(option *acp.SessionConfigOptionSelect) []acp.SessionConfigSelectOption {
+	var all []acp.SessionConfigSelectOption
+	if option.Options.Ungrouped != nil {
+		all = append(all, *option.Options.Ungrouped...)
+	}
+	if option.Options.Grouped != nil {
+		for _, group := range *option.Options.Grouped {
+			all = append(all, group.Options...)
+		}
+	}
+	return all
+}
+
+func matchOption(option *acp.SessionConfigOptionSelect, value string) (acp.SessionConfigValueId, bool) {
+	for _, choice := range selectOptions(option) {
+		if strings.EqualFold(string(choice.Value), value) {
+			return choice.Value, true
+		}
+	}
+	for _, choice := range selectOptions(option) {
+		if strings.EqualFold(choice.Name, value) {
+			return choice.Value, true
+		}
+	}
+	return "", false
+}
+
+// fileWriter writes files for the agent through Crude's own file tool, so
+// each change is in Local History and an undo restores it.
+func fileWriter(ctx context.Context, a *turnloop.Agent) func(context.Context, string, string) error {
+	if a.ToolFn == nil {
+		return nil
+	}
+	return func(_ context.Context, path, content string) error {
+		result, err := a.ToolFn(ctx, "write_file", map[string]any{"path": path, "content": content})
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(result.Content, "Error:") {
+			return errors.New(strings.TrimSpace(strings.TrimPrefix(result.Content, "Error:")))
+		}
+		return nil
+	}
+}
+
+// route state that sessions keep between turns.
+
+func (r *sessionRoute) setConfig(options []acp.SessionConfigOption) {
+	if options == nil {
+		return
+	}
+	r.mu.Lock()
+	r.config = options
+	r.mu.Unlock()
+}
+
+func (r *sessionRoute) option(category acp.SessionConfigOptionCategory) (*acp.SessionConfigOptionSelect, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, option := range r.config {
+		if option.Select != nil && option.Select.Category != nil && *option.Select.Category == category {
+			copied := *option.Select
+			return &copied, true
+		}
+	}
+	return nil, false
+}
+
+func (r *sessionRoute) setCost(cost float64, known bool) {
+	r.mu.Lock()
+	r.cost, r.costKnown = cost, known
+	r.mu.Unlock()
+}
+
+func (r *sessionRoute) costState() (float64, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cost, r.costKnown
+}
+
+// costDelta takes a cumulative session cost and returns the part that is
+// new since the last report.
+func (r *sessionRoute) costDelta(total float64) float64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delta := total - r.cost
+	if !r.costKnown || delta < 0 {
+		// The first report of a session that Crude did not start, or an
+		// agent that reset its count, has no known base.
+		if !r.costKnown && total >= 0 {
+			delta = total
+		} else {
+			delta = 0
+		}
+	}
+	r.cost, r.costKnown = total, true
+	return delta
+}
+
+// turnSink turns ACP session updates into the turn's transcript.
+type turnSink struct {
+	ctx   context.Context
+	turn  *turnloop.ExternalTurn
+	proc  *process
+	route *sessionRoute
+
+	mu        sync.Mutex
+	usage     turnloop.ExternalUsage
+	usageSeen bool
+}
+
+func newTurnSink(ctx context.Context, turn *turnloop.ExternalTurn, proc *process, route *sessionRoute) *turnSink {
+	return &turnSink{ctx: ctx, turn: turn, proc: proc, route: route}
+}
+
+func (s *turnSink) update(update acp.SessionUpdate) {
+	switch {
+	case update.AgentMessageChunk != nil:
+		s.turn.Text(blockText(update.AgentMessageChunk.Content))
+	case update.AgentThoughtChunk != nil:
+		s.turn.Thinking(blockText(update.AgentThoughtChunk.Content))
+	case update.ToolCall != nil:
+		call := update.ToolCall
+		id := string(call.ToolCallId)
+		s.turn.Tool(id, turnloop.ExternalToolCall{
+			Kind: string(call.Kind), Title: call.Title, Input: call.RawInput,
+			Paths: toolPaths(call.Locations, call.Content),
+		})
+		s.finishIfDone(id, call.Status, call.Content, call.RawOutput)
+	case update.ToolCallUpdate != nil:
+		patch := update.ToolCallUpdate
+		id := string(patch.ToolCallId)
+		var call turnloop.ExternalToolCall
+		if kind, ok := patch.Kind.Value(); ok {
+			call.Kind = string(kind)
+		}
+		if title, ok := patch.Title.Value(); ok {
+			call.Title = title
+		}
+		if input, ok := patch.RawInput.Value(); ok {
+			call.Input = input
+		}
+		locations, _ := patch.Locations.Value()
+		content, _ := patch.Content.Value()
+		call.Paths = toolPaths(locations, content)
+		s.turn.Tool(id, call)
+		status, _ := patch.Status.Value()
+		output, _ := patch.RawOutput.Value()
+		s.finishIfDone(id, status, content, output)
+	case update.Plan != nil:
+		entries := make([]turnloop.ExternalPlanEntry, 0, len(update.Plan.Entries))
+		for _, entry := range update.Plan.Entries {
+			entries = append(entries, turnloop.ExternalPlanEntry{Step: entry.Content, Status: string(entry.Status)})
+		}
+		s.turn.Plan(s.ctx, entries)
+	case update.ConfigOptionUpdate != nil:
+		s.route.setConfig(update.ConfigOptionUpdate.ConfigOptions)
+	case update.UsageUpdate != nil:
+		usage := update.UsageUpdate
+		s.mu.Lock()
+		s.usageSeen = true
+		s.usage.ContextUsed, s.usage.ContextWindow = int(usage.Used), int(usage.Size)
+		if usage.Cost != nil && strings.EqualFold(usage.Cost.Currency, "USD") {
+			s.usage.Cost += s.route.costDelta(usage.Cost.Amount)
+			s.usage.CostKnown = true
+		}
+		s.mu.Unlock()
+	case update.TokenUsage != nil:
+		usage := update.TokenUsage.Usage
+		s.mu.Lock()
+		s.usageSeen = true
+		if update.TokenUsage.Model != nil {
+			s.usage.Model = *update.TokenUsage.Model
+		}
+		s.usage.Input += count(usage.InputTokens)
+		s.usage.Output += count(usage.OutputTokens)
+		s.usage.CachedRead += count(usage.CachedReadTokens)
+		s.usage.CachedWrite += count(usage.CachedWriteTokens)
+		s.usage.Reasoning += count(usage.ThoughtTokens)
+		s.mu.Unlock()
+	case update.Notice != nil:
+		notice := update.Notice
+		text := notice.Title
+		if notice.Description != nil && *notice.Description != "" {
+			text += ": " + *notice.Description
+		}
+		if strings.TrimSpace(text) != "" {
+			s.turn.Thinking("\n" + text + "\n")
+		}
+	}
+}
+
+func count(value *uint64) int {
+	if value == nil {
+		return 0
+	}
+	return int(*value)
+}
+
+func (s *turnSink) finishIfDone(id string, status acp.ToolCallStatus, content []acp.ToolCallContent, output json.RawMessage) {
+	if status != acp.ToolCallStatusCompleted && status != acp.ToolCallStatusFailed {
+		return
+	}
+	text, added, removed := s.toolContent(content, output)
+	s.turn.FinishTool(id, turnloop.ExternalToolResult{
+		Content: text, Failed: status == acp.ToolCallStatusFailed, Added: added, Removed: removed,
+	})
+}
+
+// maxToolResult bounds the text of one tool result in the transcript. The
+// agent keeps the whole result in its own context.
+const maxToolResult = 32 << 10
+
+func (s *turnSink) toolContent(content []acp.ToolCallContent, output json.RawMessage) (string, int, int) {
+	var parts []string
+	added, removed := 0, 0
+	for _, item := range content {
+		switch {
+		case item.Content != nil:
+			if text := blockText(item.Content.Content); text != "" {
+				parts = append(parts, text)
+			}
+		case item.Diff != nil:
+			old := ""
+			if item.Diff.OldText != nil {
+				old = *item.Diff.OldText
+			}
+			plus, minus := lineChanges(old, item.Diff.NewText)
+			added, removed = added+plus, removed+minus
+			if item.Diff.OldText == nil {
+				parts = append(parts, "Created "+item.Diff.Path)
+			} else {
+				parts = append(parts, fmt.Sprintf("Edited %s (+%d -%d)", item.Diff.Path, plus, minus))
+			}
+		case item.Terminal != nil:
+			if term, err := s.proc.client.terminals.get(s.route.id, item.Terminal.TerminalId); err == nil {
+				output, truncated, status := term.snapshot()
+				if truncated {
+					output = "…\n" + output
+				}
+				if status != nil && status.ExitCode != nil && *status.ExitCode != 0 {
+					output += fmt.Sprintf("\nExit code %d", *status.ExitCode)
+				}
+				parts = append(parts, output)
+			}
+		}
+	}
+	if len(parts) == 0 && len(output) > 0 && string(output) != "null" {
+		var text string
+		if json.Unmarshal(output, &text) != nil {
+			text = string(output)
+		}
+		parts = append(parts, text)
+	}
+	text := strings.Join(parts, "\n")
+	if len(text) > maxToolResult {
+		text = text[:maxToolResult] + "\n… (cut)"
+		text = strings.ToValidUTF8(text, "")
+	}
+	return text, added, removed
+}
+
+// lineChanges counts added and removed lines between two texts.
+func lineChanges(old, new string) (int, int) {
+	split := func(text string) []string {
+		if text == "" {
+			return nil
+		}
+		return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	}
+	before, after := split(old), split(new)
+	counts := make(map[string]int, len(before))
+	for _, line := range before {
+		counts[line]++
+	}
+	added := 0
+	for _, line := range after {
+		if counts[line] > 0 {
+			counts[line]--
+			continue
+		}
+		added++
+	}
+	removed := 0
+	for _, n := range counts {
+		removed += n
+	}
+	return added, removed
+}
+
+func toolPaths(locations []acp.ToolCallLocation, content []acp.ToolCallContent) []string {
+	var paths []string
+	seen := make(map[string]bool)
+	add := func(path string) {
+		if path != "" && !seen[path] {
+			seen[path] = true
+			paths = append(paths, path)
+		}
+	}
+	for _, location := range locations {
+		add(location.Path)
+	}
+	for _, item := range content {
+		if item.Diff != nil {
+			add(item.Diff.Path)
+		}
+	}
+	return paths
+}
+
+func (s *turnSink) finish() {
+	s.mu.Lock()
+	usage, seen := s.usage, s.usageSeen
+	s.mu.Unlock()
+	if seen {
+		s.turn.Usage(usage)
+	}
+}
+
+// permission asks the person about an agent's request.
+func (s *turnSink) permission(ctx context.Context, request acp.RequestPermissionRequest) acp.RequestPermissionResponse {
+	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
+	choose := func(kinds ...acp.PermissionOptionKind) (acp.RequestPermissionResponse, bool) {
+		for _, kind := range kinds {
+			for _, option := range request.Options {
+				if option.Kind == kind {
+					return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(option.OptionId)}, true
+				}
+			}
+		}
+		return cancelled, false
+	}
+	_, always := choose(acp.PermissionOptionKindAllowAlways)
+	call := request.ToolCall
+	id := string(call.ToolCallId)
+	var tool turnloop.ExternalToolCall
+	if kind, ok := call.Kind.Value(); ok {
+		tool.Kind = string(kind)
+	}
+	if title, ok := call.Title.Value(); ok {
+		tool.Title = title
+	}
+	if input, ok := call.RawInput.Value(); ok {
+		tool.Input = input
+	}
+	locations, _ := call.Locations.Value()
+	content, _ := call.Content.Value()
+	tool.Paths = toolPaths(locations, content)
+	if id != "" {
+		s.turn.Tool(id, tool)
+	}
+	target := tool.Title
+	if target == "" && len(tool.Paths) > 0 {
+		target = tool.Paths[0]
+	}
+	// The request ends when the turn stops or the agent withdraws it.
+	askCtx, stop := context.WithCancel(s.ctx)
+	defer stop()
+	go func() {
+		select {
+		case <-ctx.Done():
+			stop()
+		case <-askCtx.Done():
+		}
+	}()
+	answer := s.turn.AskPermission(askCtx, turnloop.ExternalPermission{
+		ToolID: id, Operation: operationName(tool.Kind), Target: target, Always: always,
+	})
+	switch answer {
+	case turnloop.PermissionAlways:
+		if response, ok := choose(acp.PermissionOptionKindAllowAlways, acp.PermissionOptionKindAllowOnce); ok {
+			return response
+		}
+	case turnloop.PermissionAllow:
+		if response, ok := choose(acp.PermissionOptionKindAllowOnce, acp.PermissionOptionKindAllowAlways); ok {
+			return response
+		}
+	case turnloop.PermissionDeny:
+		if response, ok := choose(acp.PermissionOptionKindRejectOnce, acp.PermissionOptionKindRejectAlways); ok {
+			return response
+		}
+	}
+	return cancelled
+}
+
+func operationName(kind string) string {
+	switch kind {
+	case "read":
+		return "Read a file"
+	case "edit":
+		return "Edit a file"
+	case "delete":
+		return "Delete a file"
+	case "move":
+		return "Move a file"
+	case "search":
+		return "Search"
+	case "execute":
+		return "Run a command"
+	case "fetch":
+		return "Get a web page"
+	case "switch_mode":
+		return "Change the agent mode"
+	}
+	return "Use a tool"
+}

@@ -158,6 +158,12 @@ func (a *Agent) Run(
 		a.emitError(emit, fmt.Errorf("agent provider is nil"))
 		return a.ArchiveContext()
 	}
+	if a.External != nil && a.Provider.IsExternalAgent() {
+		return a.runExternal(ctx, externalStart{
+			messages: sessionMessages, systemPrompt: systemPrompt,
+			runtime: runtimeCh, stopID: stopID,
+		}, emit, blockResolveCh, sessionID)
+	}
 	var guidanceErr error
 	systemPrompt, guidanceErr = a.loadProjectGuidance(ctx, systemPrompt)
 	if guidanceErr != nil {
@@ -360,6 +366,20 @@ steps:
 			}
 			providerName = a.providerDisplayName()
 			l.Info("AGENT", "connection_changed", "step", step, "model", a.Model, "provider", providerName, "effort", a.Provider.ThinkingEffort())
+			if a.External != nil && a.Provider.IsExternalAgent() {
+				// The person moved this run to an agent program. It goes on
+				// from the same context, as the next request would.
+				if err := admitBufferedRuntime(); err != nil {
+					a.emitError(emit, err)
+					return returnMessages()
+				}
+				return a.runExternal(ctx, externalStart{
+					messages:     append([]provider.ChatMessage(nil), msgs[1:]...),
+					archive:      append([]provider.ChatMessage(nil), archiveMsgs...),
+					systemPrompt: systemPrompt, runtime: runtimeInput, stopID: stopID,
+					shownText: shownText,
+				}, emit, blockResolveCh, sessionID)
+			}
 		}
 		drainRuntime := func() (int, error) {
 			if a.FlushRuntimeMessages != nil {

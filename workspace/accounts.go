@@ -97,11 +97,7 @@ func (w *Workspace) PrepareAccountModels(templateID string, accountID, baseURL, 
 
 func accountModelOperation(p *provider.Provider) func() ([]setting.ModelEntry, error) {
 	return func() ([]setting.ModelEntry, error) {
-		client, err := p.Client()
-		if err != nil {
-			return nil, err
-		}
-		models, err := client.ListModels(context.Background())
+		models, err := p.ListModels(context.Background())
 		if err != nil {
 			return nil, err
 		}

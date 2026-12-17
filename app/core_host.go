@@ -25,6 +25,7 @@ import (
 	"crude/app/internal/releaseupdate"
 	"crude/internal/buildinfo"
 
+	"crude/agent/harness"
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -74,6 +75,8 @@ func RunCore(opts CoreOptions) (result error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return err
 	}
+	harness.SetDataDir(dataDir)
+	defer harness.Shutdown()
 	metrics.Start("core")
 	// The core owns Crude's data; the Performance surface reads its disk usage.
 	metrics.SetDiskSource(projectstore.NewUsageSampler(dataDir).Usage)

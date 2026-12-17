@@ -1,0 +1,13 @@
+# Reviewed changes to stable Go types that the unstable schema of this
+# version brings. See CRUDE.md in Crude's copy of this module.
+#
+# ACP 1.39.0 names the error codes -32003 (quota exceeded) and -32001
+# (overloaded). They were decoded as ErrorCodeOther before; a value with
+# another code still decodes as ErrorCodeOther.
+ErrorCode.UnmarshalJSON: tries the new QuotaExceeded before the stable Other, so a stable value can decode as the new one
+ErrorCode.UnmarshalJSON: tries the new Overloaded before the stable Other, so a stable value can decode as the new one
+# The unstable cumulativeUsage member is tri-state (omitted keeps, null
+# clears, value replaces), so the usage updates need their own MarshalJSON.
+# _meta is written exactly as before.
+SessionUsageUpdate.MarshalJSON: is new and refers to the stable Meta
+UsageUpdate.MarshalJSON: is new and refers to the stable Meta

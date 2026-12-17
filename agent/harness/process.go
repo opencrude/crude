@@ -1,0 +1,264 @@
+package harness
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+
+	"crude/agent/turnloop"
+	"crude/internal/buildinfo"
+	"crude/workspace/commandrun"
+)
+
+// stderrTailBytes bounds the diagnostics kept from an agent program. Agents
+// can log without end; the tail is for the error that a person reads.
+const stderrTailBytes = 8 << 10
+
+// initializeTimeout bounds the handshake. A program that does not answer in
+// this time is not an ACP agent, or it waits for input that Crude cannot see.
+const initializeTimeout = 60 * time.Second
+
+// process is one running agent program and its ACP connection. One process
+// serves every session of one agent command: agents keep sessions apart by
+// id, and a warm process starts the next turn at once.
+type process struct {
+	key     string
+	command Command
+	conn    *acp.ClientSideConnection
+	init    acp.InitializeResponse
+	stderr  *stderrTail
+	client  *clientHandler
+
+	closeOnce sync.Once
+	closeErr  error
+	done      chan struct{}
+
+	stop func() error
+	wait func() error
+	in   io.WriteCloser
+	out  io.ReadCloser
+
+	mu       sync.Mutex
+	users    int
+	lastUsed time.Time
+}
+
+// startProcess starts an agent program and runs the ACP handshake.
+func startProcess(ctx context.Context, key string, command Command) (*process, error) {
+	cmd := exec.Command(command.Path, command.Args...)
+	cmd.Env = append(os.Environ(), command.Env...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		_ = stdout.Close()
+		return nil, err
+	}
+	stderrRead, stderrWrite, err := os.Pipe()
+	if err != nil {
+		_ = stdout.Close()
+		_ = stdin.Close()
+		return nil, err
+	}
+	cmd.Stderr = stderrWrite
+	stop, wait, err := commandrun.StartPipeCommand(cmd)
+	_ = stderrWrite.Close()
+	if err != nil {
+		_ = stdout.Close()
+		_ = stdin.Close()
+		_ = stderrRead.Close()
+		return nil, fmt.Errorf("start %s: %w", command.displayName(), err)
+	}
+	tail := newStderrTail()
+	go func() {
+		defer close(tail.done)
+		defer func() { _ = stderrRead.Close() }()
+		_, _ = io.Copy(tail, stderrRead)
+	}()
+	p := &process{
+		key: key, command: command, stderr: tail,
+		done: make(chan struct{}),
+		stop: stop, wait: wait, in: stdin, out: stdout,
+		lastUsed: time.Now(),
+	}
+	p.client = newClientHandler(p)
+	p.conn = acp.NewClientSideConnection(p.client, stdin, stdout)
+	go func() {
+		select {
+		case <-p.conn.Done():
+			_ = p.close()
+		case <-p.done:
+		}
+	}()
+
+	initCtx, cancel := context.WithTimeout(ctx, initializeTimeout)
+	defer cancel()
+	title := "Crude"
+	init, err := p.conn.Initialize(initCtx, acp.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersionNumber,
+		ClientInfo:      &acp.Implementation{Name: "crude", Title: &title, Version: buildinfo.Version},
+		ClientCapabilities: acp.ClientCapabilities{
+			Fs:       acp.FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true},
+			Terminal: true,
+		},
+	})
+	if err != nil {
+		_ = p.close()
+		return nil, p.failure("start", err)
+	}
+	if init.ProtocolVersion != acp.ProtocolVersionNumber {
+		_ = p.close()
+		return nil, turnloop.ExternalSetupError(fmt.Errorf("%s uses ACP version %d; Crude uses version %d", command.displayName(), init.ProtocolVersion, acp.ProtocolVersionNumber))
+	}
+	p.init = init
+	return p, nil
+}
+
+// alive reports whether the connection is still open.
+func (p *process) alive() bool {
+	select {
+	case <-p.done:
+		return false
+	default:
+		return true
+	}
+}
+
+// failure explains an error of the connection with the program's own last
+// diagnostics, because "connection closed" alone does not tell a person why.
+func (p *process) failure(action string, err error) error {
+	if err == nil {
+		return nil
+	}
+	name := p.command.displayName()
+	if !p.alive() || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) {
+		detail := p.stderr.text(200 * time.Millisecond)
+		if detail != "" {
+			return fmt.Errorf("%s stopped: %s", name, lastLines(detail, 6))
+		}
+		return fmt.Errorf("%s stopped", name)
+	}
+	var request *acp.RequestError
+	if errors.As(err, &request) {
+		return fmt.Errorf("%s could not %s: %s", name, action, request.Message)
+	}
+	return fmt.Errorf("%s could not %s: %w", name, action, err)
+}
+
+// close ends the connection and the program's process tree.
+func (p *process) close() error {
+	p.closeOnce.Do(func() {
+		defer close(p.done)
+		p.client.closeTerminals()
+		exited, timerDone := make(chan struct{}), make(chan struct{})
+		var stopErr error
+		go func() {
+			defer close(timerDone)
+			timer := time.NewTimer(2 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-exited:
+			case <-timer.C:
+				stopErr = p.stop()
+			}
+		}()
+		_ = p.in.Close()
+		_ = p.out.Close()
+		p.closeErr = p.wait()
+		close(exited)
+		<-timerDone
+		if stopErr != nil && !errors.Is(stopErr, os.ErrProcessDone) {
+			p.closeErr = errors.Join(p.closeErr, stopErr)
+		}
+	})
+	return p.closeErr
+}
+
+func (p *process) acquire() {
+	p.mu.Lock()
+	p.users++
+	p.lastUsed = time.Now()
+	p.mu.Unlock()
+}
+
+func (p *process) release() {
+	p.mu.Lock()
+	p.users--
+	p.lastUsed = time.Now()
+	p.mu.Unlock()
+}
+
+func (p *process) idleSince() (time.Time, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.lastUsed, p.users == 0
+}
+
+func (c Command) displayName() string {
+	if strings.TrimSpace(c.Agent.Name) != "" {
+		return c.Agent.Name
+	}
+	if c.Path != "" {
+		return baseName(c.Path)
+	}
+	return "The agent"
+}
+
+func baseName(path string) string {
+	path = strings.TrimRight(path, `/\`)
+	if i := strings.LastIndexAny(path, `/\`); i >= 0 {
+		path = path[i+1:]
+	}
+	return strings.TrimSuffix(path, ".exe")
+}
+
+func lastLines(text string, n int) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// stderrTail keeps the last bytes that a program wrote to stderr.
+type stderrTail struct {
+	mu   sync.Mutex
+	data []byte
+	done chan struct{}
+}
+
+func newStderrTail() *stderrTail { return &stderrTail{done: make(chan struct{})} }
+
+func (t *stderrTail) Write(b []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.data = append(t.data, b...)
+	if excess := len(t.data) - stderrTailBytes; excess > 0 {
+		t.data = append(t.data[:0:0], t.data[excess:]...)
+	}
+	return len(b), nil
+}
+
+func (t *stderrTail) text(settle time.Duration) string {
+	if settle > 0 {
+		timer := time.NewTimer(settle)
+		select {
+		case <-t.done:
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(strings.ToValidUTF8(string(t.data), "\uFFFD"))
+}
