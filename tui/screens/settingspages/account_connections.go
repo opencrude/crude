@@ -70,6 +70,16 @@ func accountChoiceForm() *ui.FormModel {
 		domain, _, _ := strings.Cut(preset.KeySite, "/")
 		fields = append(fields, choice(preset.ID, domain, "Get an API key at "+preset.KeySite+"."))
 	}
+	// An agent program does its own model calls. Crude starts it and
+	// controls it with the Agent Client Protocol (ACP).
+	fields = append(fields, ui.SeparatorFieldState("connect-agent", "Use an agent program"))
+	for _, preset := range provider.PresetList() {
+		if preset.StandardID != provider.AgentProtocolID || preset.ID == provider.CustomAgentTemplateID {
+			continue
+		}
+		fields = append(fields, choice(preset.ID, "Agent program", preset.HelpText))
+	}
+	fields = append(fields, choice(provider.CustomAgentTemplateID, "Enter a program", "Use any program that speaks ACP."))
 	return formModel(fields...)
 }
 
@@ -103,6 +113,9 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 			}
 		}
 		return nil
+	}
+	if isAgentConnection(connection) {
+		return m.agentAccountForm(account, connection, label)
 	}
 	custom := account.ProviderID == "custom"
 	endpoint := ui.TextFieldState(accountFieldEndpoint, "Server address", connection.ProviderURL, "Enter the address with http:// or https://, for example http://localhost:11434/v1.")
@@ -300,6 +313,18 @@ func (m *Model) storeAccountEditorForm() {
 	}
 	draft.Label = strings.TrimSpace(m.value(catAccounts, fieldAccountLabel))
 	connection := provider.CloneTemplate(draft.Connection)
+	if isAgentConnection(connection) {
+		// An agent account has only an address. The agent signs in and
+		// sends its own requests.
+		connection.ProviderURL = strings.TrimSpace(m.value(catAccounts, accountFieldEndpoint))
+		if before := m.accountEditor.draft; before.Connection.ProviderURL != connection.ProviderURL {
+			m.accountEditor.check = accountCheck{}
+			m.syncAccountCheckField()
+		}
+		draft.Connection, draft.APIKey, draft.OAuth = connection, "", nil
+		m.accountEditor.draft = draft
+		return
+	}
 	oldAuth, oldEndpoint := connection.AuthType, connection.ProviderURL
 	connection.ProviderURL, connection.AuthType, connection.AuthHeader = strings.TrimSpace(m.value(catAccounts, accountFieldEndpoint)), m.value(catAccounts, accountFieldAuthType), strings.TrimSpace(m.value(catAccounts, accountFieldAuthHeader))
 	connection.Headers, connection.APIStandard = parseHeaderLines(m.value(catAccounts, accountFieldHeaders)), m.value(catAccounts, accountFieldProtocol)
@@ -526,4 +551,38 @@ func compactAtDescription(hint string) string {
 		return "Clear to inherit. Enter Auto or a percent. 0 is off."
 	}
 	return hint + " Enter Auto or a percent. 0 is off."
+}
+
+// isAgentConnection reports whether a connection starts an agent program
+// over ACP instead of calling a model API.
+func isAgentConnection(connection provider.Template) bool {
+	return strings.EqualFold(connection.APIStandard, provider.AgentProtocolID)
+}
+
+// agentAccountForm is the account form of an agent program. The agent signs
+// in and calls its models by itself, so the form has no key, header or
+// request settings.
+func (m *Model) agentAccountForm(account provider.Account, connection provider.Template, label *ui.FieldState) *ui.FormModel {
+	address := ui.TextFieldState(accountFieldEndpoint, "Agent", connection.ProviderURL, "Write acp: and an agent name, for example acp:claude-acp, or acp:command?path= and the full path of a program.")
+	if account.ProviderID == provider.CustomAgentTemplateID {
+		address.Placeholder = "acp:command?path=/usr/local/bin/my-agent"
+		address.DescriptionImportant = true
+	}
+	address.Validator = func(value ui.FieldValue) []string {
+		if _, err := provider.ParseAgentAddress(strings.TrimSpace(value.String())); err != nil {
+			return []string{usertext.Reason(err)}
+		}
+		return nil
+	}
+	signIn := &ui.FieldState{ID: "account-auth-none", Label: "Sign-in", Type: ui.FieldText, Value: ui.StringValue("The agent signs in by itself"), ReadOnly: true}
+	fields := []*ui.FieldState{label, address, signIn, m.accountCheckField()}
+	if m.accountError != "" {
+		fields = append(fields, &ui.FieldState{ID: "account-error", Label: "Status", Type: ui.FieldText, Value: ui.StringValue(m.accountError), ReadOnly: true, Errors: []string{m.accountError}})
+	}
+	if m.accountBusy {
+		for _, field := range fields {
+			field.Disabled = true
+		}
+	}
+	return formModel(fields...)
 }

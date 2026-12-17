@@ -46,7 +46,7 @@ func TestPresetList_EveryPresetHasName(t *testing.T) {
 
 func TestPresetList_EveryNonCustomPresetHasBaseURL(t *testing.T) {
 	for _, p := range PresetList() {
-		if p.ID == "custom" {
+		if p.ID == "custom" || p.ID == CustomAgentTemplateID {
 			continue
 		}
 		if p.BaseURL == "" {

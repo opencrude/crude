@@ -9,8 +9,8 @@ import (
 )
 
 func TestEmbeddedTemplatesSupplyPresetAdaptersAndProtocolDefaults(t *testing.T) {
-	if len(DefaultTemplates()) != 17 {
-		t.Fatalf("default template count = %d, want 17", len(DefaultTemplates()))
+	if len(DefaultTemplates()) != 36 {
+		t.Fatalf("default template count = %d, want 36", len(DefaultTemplates()))
 	}
 	if name := DefaultTemplates()["chatgpt"].Name; name != "Codex" {
 		t.Fatalf("subscription template name = %q, want Codex", name)
@@ -19,11 +19,20 @@ func TestEmbeddedTemplatesSupplyPresetAdaptersAndProtocolDefaults(t *testing.T) 
 		if preset.ID == "" || preset.Name == "" {
 			t.Fatalf("incomplete embedded template adapter: %#v", preset)
 		}
-		if preset.ID != "custom" && preset.BaseURL == "" {
+		if preset.ID != "custom" && preset.ID != CustomAgentTemplateID && preset.BaseURL == "" {
 			t.Errorf("template %q has no endpoint", preset.ID)
 		}
 		if got := DefaultProtocolID(preset.ID); got != preset.StandardID {
 			t.Errorf("%s default protocol = %q, want %q", preset.ID, got, preset.StandardID)
+		}
+	}
+	for _, preset := range PresetList() {
+		if preset.StandardID != AgentProtocolID || preset.ID == CustomAgentTemplateID {
+			continue
+		}
+		template := DefaultTemplates()[preset.ID]
+		if err := template.Validate(); err != nil {
+			t.Errorf("agent template %q: %v", preset.ID, err)
 		}
 	}
 	if got := FromPreset("chatgpt", "", "").ProtocolID(); got != "codex" {

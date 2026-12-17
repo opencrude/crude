@@ -33,6 +33,11 @@ type Template struct {
 	ExtraBody   jsondoc.Object    `json:"extra_body,omitempty"`
 }
 
+// CustomAgentTemplateID is the template of an agent account that runs any
+// program which speaks ACP. Like the "custom" template, the user enters the
+// address.
+const CustomAgentTemplateID = "acp-agent"
+
 const (
 	AuthProtocol     = "protocol"
 	AuthBearer       = "bearer"
