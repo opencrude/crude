@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/ui"
 )
 
@@ -21,7 +22,10 @@ type markdownReflowCache struct {
 }
 
 type preparedMarkdown struct {
+	// reply and read belong to the document reader; the other fields to
+	// the earlier mapped renderer.
 	reply map[int]*rendering.CopyText
+	read  *markdownlive.ReadDocument
 	// laidOut keeps the reply rows at the two most recent widths, so a
 	// divider that moves back and forth lays the reply out only once per width.
 	laidOut    [2]replyWidth

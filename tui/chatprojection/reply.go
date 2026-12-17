@@ -25,19 +25,13 @@ func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
 	if labels.Tokens == nil {
 		labels.Tokens = ui.NewTokenSet(c.th)
 	}
-	// Terminal sanitation normalizes line endings. Preserve real CRLF in
-	// copy ranges, including mixed line endings in literal code.
-	body := rendering.SanitizeForTerminal(source)
-	if strings.Contains(source, "\r\n") {
-		parts := strings.Split(source, "\r\n")
-		for i := range parts {
-			parts[i] = rendering.SanitizeForTerminal(parts[i])
-		}
-		body = strings.Join(parts, "\r\n")
-	}
+	// A resize reads the same reply at a new width. Keep its parse, as the
+	// earlier reflow cache did, and keep the rows of the two most recent
+	// widths, so a divider that moves back and forth lays it out once.
 	var entry preparedMarkdown
 	cache := c.markdownReflow
-	if cache != nil && id != "" && len(source) <= markdownReflowMaxText {
+	cached := cache != nil && id != "" && len(source) <= markdownReflowMaxText
+	if cached {
 		entry = cache.entries[id]
 		if entry.source != source || entry.reply == nil {
 			entry = preparedMarkdown{source: source, reply: make(map[int]*rendering.CopyText)}
@@ -48,16 +42,17 @@ func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
 				return laid.rows, true
 			}
 		}
-	} else {
-		cache = nil
+	}
+	if entry.read == nil {
+		entry.read = markdownlive.ParseRead(presentPlan(replyBody(source), true))
 	}
 	reader := markdownlive.Reader{Labels: labels, Pictures: pictures}
-	rows, used, pending := reader.ReadRows(presentPlan(body, true), c.contentWidth)
+	rows, used, pending := reader.Read(entry.read, c.contentWidth)
 	if used && c.notePictures != nil && id != "" {
 		c.notePictures(id, pending)
 	}
 	result := documentRows(rows, c.contentWidth, rendering.MarkdownLinks{}, entry.reply)
-	if cache != nil {
+	if cached {
 		// A reply that names pictures renders again when they change, so
 		// only rows without pictures are kept. The theme, the project root
 		// and the source each clear the cache.
@@ -67,6 +62,20 @@ func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
 		cache.retain(id, entry)
 	}
 	return result, true
+}
+
+// replyBody sanitizes a reply for the terminal. Sanitation normalizes line
+// endings, so preserve real CRLF in copy ranges, including mixed line
+// endings in literal code.
+func replyBody(source string) string {
+	if !strings.Contains(source, "\r\n") {
+		return rendering.SanitizeForTerminal(source)
+	}
+	parts := strings.Split(source, "\r\n")
+	for i := range parts {
+		parts[i] = rendering.SanitizeForTerminal(parts[i])
+	}
+	return strings.Join(parts, "\r\n")
 }
 
 // DocumentRows projects document layout into the same paint, bidi and

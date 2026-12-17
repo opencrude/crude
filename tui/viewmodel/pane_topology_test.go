@@ -72,22 +72,28 @@ func paneChooseMenuPath(t *testing.T, app *App, pointer bool, labels ...string) 
 
 func paneChooseMenuLevel(t *testing.T, app *App, depth int, label string, pointer bool) {
 	t.Helper()
-	st, _, _ := app.contextMenuLevel(depth)
+	st, _, cw := app.contextMenuLevel(depth)
 	if st == nil {
 		t.Fatalf("missing menu for %q", label)
 	}
-	for i := 0; i < len(st.FlatItems) && paneMenuLabel(st) != label; i++ {
+	list := ui.ContextMenuList(cw)
+	selectedLabel := func() string {
+		if item, ok := list.Selected(); ok {
+			return item.Label
+		}
+		return ""
+	}
+	for i := 0; i < len(st.FlatItems) && selectedLabel() != label; i++ {
 		paneJourneyKey(app, tea.KeyDown, 0)
 	}
-	if paneMenuLabel(st) != label {
-		t.Fatalf("missing action %q: %s", label, st)
+	if selectedLabel() != label {
+		t.Fatalf("missing action %q: selected %q: %s", label, selectedLabel(), st)
 	}
 	if !pointer {
 		paneJourneyKey(app, tea.KeyEnter, 0)
 		return
 	}
-	_, fw, cw := app.contextMenuLevel(depth)
-	list := ui.ContextMenuList(cw)
+	_, fw, _ := app.contextMenuLevel(depth)
 	r, ok := cw.Host().ScreenRect(ui.ComponentID(ui.ContextMenuListID))
 	if !ok {
 		t.Fatal("menu list not mounted")

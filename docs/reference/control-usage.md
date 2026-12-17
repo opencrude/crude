@@ -149,6 +149,9 @@ reserves one measured mark column for all rows, including rows without
 a mark. A supplied `ContextMenuItem.Mark` replaces the default check;
 `MarkTone` colors it for a state, such as a running or finished agent.
 Keep account or resource names in `Label` and right-align values in `Detail`.
+For a file row, pass the real path in `ContextMenuItem.FilePath`. The same
+file icon and gap stay with the name in both the menu and ancestor search
+results. Never infer a file from a command, terminal title or folder path.
 
 Put frequent actions first and keep them direct: Open, clipboard, Rename,
 Delete, Find, and Close. Only group choices with a clear shared purpose.
@@ -169,8 +172,12 @@ Both plain and searchable levels use the same scrollbar when they overflow.
 Only a level that declares a search field shows one. Its height follows the
 filtered rows. Build large secondary lists when opened or searched, not when
 the root opens. Submenus open on the right, then try the left, and overlap the
-parent only if neither side fits. Hover, Right and Enter open them. Left or Esc
-returns to the parent once any search is empty.
+parent only if neither side fits. Align the first result with the parent
+row, including when a touch hits its second line. Reserve a blank row below
+search even for one result unless this would hide the only usable row.
+Pointer-opened levels start without a highlighted action. Loading results
+does not move the pointer or choose an action. Right and Enter enter with a
+keyboard selection. Left or Esc returns to the parent once any search is empty.
 
 ### Tab bar contract (one look)
 
@@ -263,7 +270,7 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
   stable when a terminal moves or another one closes. Cramped
   strips use `T 1`, `T 2`, … before shared overflow scrolling. The picker keeps
   the same numbers and names Docked/Tab/Floating placement instead of raw enum values.
-- **File tabs show their file icon.** A tab for a text, image or 3D model file paints the
+- **File tabs show their file icon.** A tab for a text, image, 3D model or PDF file paints the
   file-type icon the file tree and Find in Files show, in its file ink, before
   the label (`ui.TabItem.Icon`, resolved once by the App for every pane and
   window strip). Other tabs, and terminals without Nerd Font icons, keep the
@@ -311,6 +318,14 @@ and agent-minimize semantics. Palette operations use the shared ActionRegistry.
 
 ## Chrome
 
+**File labels.** Show the file tree's type glyph on known files in lists,
+menus, tabs, search results and other file references when both file icons
+and Nerd Fonts are enabled. Pass the file identity separately from display
+text. Use `ListItem.FilePath`, `ContextMenuItem.FilePath`, `ui.FileLabels`
+or `TokenSet.PaintFileIcon`. Measure the whole glyph and its gap. Keep both
+out of the hit identity, search key and copied text. Omit both when disabled
+or when they would crowd out the name.
+
 Compact header actions use `ui.IconButton`: native Button activation and
 focus, one hover fill (`ColorHover`), and the accessible label as the tooltip.
 Use Nerd Font icons when enabled and ASCII or plain labels otherwise. Only
@@ -334,7 +349,7 @@ Nerd Font ink. A prompt yields to the value if both cannot fit.
 File viewers use `panelchrome.ViewerStrip` beside the content under the tab.
 It owns the shared `ui.SplitDivider` with one disclosure triangle at the
 start. The fixed four-column strip never collapses the document side. Image,
-3D, notebook, live Markdown, Typst and SVG viewers mount their own actions
+3D, notebook, PDF, live Markdown, Typst and SVG viewers mount their own actions
 in the same strip in docked and floating panes. The active mode has an accent
 on its left. `panelchrome.ViewerButton` uses `ui.Button` with an unbracketed,
 centered icon and room for Nerd Font ink. Short panes page whole buttons

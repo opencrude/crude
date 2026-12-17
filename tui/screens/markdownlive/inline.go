@@ -47,6 +47,7 @@ func (in *inliner) wrap(spec wrapSpec) []row {
 	// Only picture rows need physical coordinates during projection.
 	if in.c.reader != nil {
 		spec.deferBidi = true
+		spec.arena = &in.c.cells
 		for _, it := range in.items {
 			if it.c.pic != nil || it.c.loading {
 				spec.deferBidi = false

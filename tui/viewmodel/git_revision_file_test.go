@@ -59,6 +59,9 @@ func TestConnectedGitBranchFileReviewPinsBothTips(t *testing.T) {
 	}
 	m.applyGitBranchComparison(msg)
 	item := findGitRefMenuItem(t, m, "invoice.txt")
+	if item.FilePath != "invoice.txt" || findGitRefMenuItem(t, m, "billing-guide.txt").FilePath != "billing-guide.txt" {
+		t.Error("revision menu lost the file identities or used the old name for a rename")
+	}
 	m.closeContextMenu()
 	// A ref moves while its review is open. Do not silently use its new tip.
 	syncGit(t, root, "branch", "-f", "net-15", "main")

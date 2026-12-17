@@ -180,10 +180,15 @@ update on the next normal launch, or choose Restart to update. A requested resta
 waits for active agent work, commands, goals, background jobs and terminal programs.
 An update still downloading or installing also blocks restart. Remote windows must
 close before local windows begin their restart; they are not silently disconnected.
-The waiting request can be withdrawn without stopping work.
+The footer and Connection popover show the blocker, including the workspace
+and terminal program where known. A disconnected window cannot receive the
+restart request. Other windows stay open and show its remaining reconnect
+period. The waiting request can be withdrawn without stopping work.
 
 Each local window also checks its existing editor, draft, dialog and asynchronous
-work barriers. A dirty editor is not discarded. The popover that supplies the
+work barriers. A dirty editor is not discarded. A window that cannot close
+keeps its own reason in the footer and Connection popover, including the file
+name or the operation in progress. The popover that supplies the
 restart button closes before this check, so it cannot block its own action.
 A ready window closes through the ordinary flush/detach path, then reopens the
 installed executable in the same terminal on the current workspace/session/profile. The old
@@ -191,13 +196,18 @@ core stops only after windows detach and the normal idle reservation succeeds.
 For an update restart it retains every open session through shutdown, including
 empty sessions. Ordinary close still prunes unreferenced empty sessions. A
 fallback shell passes its current destination, not its original launch arguments.
-A window that does not close ends the restart attempt with a useful reason.
+A window that does not close within ten seconds ends the restart attempt
+with a useful reason. This deadline does not interrupt an accepted shutdown.
 Runtime shutdown cancels and joins its restart worker and status publications.
 
 A new executable that encounters an older busy core opens that core's matching
 image, rather than stopping active work or refusing to open. After a requested
-restart, the reopened window shows a wait message on the terminal, even if the
-launcher redirects stderr to a log. One deadline (`olderCoreWait`, 150 seconds)
+restart, the reopened window shows the old version's actual refusal and any
+change to it on the terminal, even if the launcher redirects stderr to a log.
+It retries a refusal for up to 15 seconds before returning to the exact running
+version. An ordinary launch does not wait on a busy refusal unless the owner
+is already closing. Ctrl+C cancels the launch, not the running core.
+One outer deadline (`olderCoreWait`, 150 seconds)
 bounds local reconnects, including each dial, handover and owner wait. A data
 update has its own progress view. It is not a connection failure.
 

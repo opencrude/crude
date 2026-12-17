@@ -24,7 +24,7 @@ func TestRelaunchArgsResumeTheSession(t *testing.T) {
 		t.Fatalf("relaunchArgs = %q, want %q", strings.Join(got, " "), want)
 	}
 	if olderCoreWaitFor("work is running", false) != 0 || olderCoreWaitFor("the core is already closing", false) != olderCoreClosingWait ||
-		olderCoreWaitFor("work is running", true) != olderCoreWait {
+		olderCoreWaitFor("work is running", true) != olderCoreClosingWait || olderCoreClosingWait > 15*time.Second {
 		t.Fatal("wrong wait for an older core")
 	}
 }

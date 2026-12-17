@@ -18,7 +18,11 @@ func (s *Service) BeginIdleLease() (func(), error) {
 	}
 	for _, d := range s.docs {
 		if len(d.owners) != 0 {
-			return nil, fmt.Errorf("document %s has open view leases; close its editors", d.snapshot.Path)
+			name := d.snapshot.Path
+			if name == "" {
+				name = d.snapshot.Name
+			}
+			return nil, fmt.Errorf("close the editors for %s", name)
 		}
 	}
 	s.idleFenced = true

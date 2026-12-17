@@ -1,6 +1,7 @@
 package imagepreview
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -8,6 +9,39 @@ import (
 	"testing"
 	"time"
 )
+
+func TestContentKeyIncludesTheMiddleAndMatchesText(t *testing.T) {
+	data := bytes.Repeat([]byte("diagram"), 200000)
+	key := ContentKey(data)
+	if key != TextKey(string(data)) || len(key) != 16 {
+		t.Fatal("the same bytes had different or unbounded keys")
+	}
+	data[len(data)/2] ^= 1
+	if key == ContentKey(data) {
+		t.Fatal("a middle edit with the same length retained the old key")
+	}
+}
+
+func TestOversizeLoadDoesNotEvictWorkingSet(t *testing.T) {
+	c := NewCache(8, func(n int) int64 { return int64(n) })
+	defer c.Close()
+	for _, n := range []int{1, 100} {
+		if got, err := c.Load(t.Context(), string(rune(n)), func(context.Context) (int, error) { return n, nil }); err != nil || got != n {
+			t.Fatal(got, err)
+		}
+	}
+	if _, ok, _ := c.Lookup("\x01"); !ok || c.bytes > 8 {
+		t.Fatal("an oversized result displaced the working set")
+	}
+}
+
+func BenchmarkContentKey(b *testing.B) {
+	src := bytes.Repeat([]byte("a"), 1<<20)
+	b.SetBytes(int64(len(src)))
+	for b.Loop() {
+		ContentKey(src)
+	}
+}
 
 func TestCachePreparesEachKeyOnceAndRemembersFailures(t *testing.T) {
 	cache := NewCache(1<<20, func(int) int64 { return 1 })

@@ -39,7 +39,7 @@ func (s *SearchField) AcceptsText() bool { return true }
 func NewSearchField(id ComponentID, tokens *TokenSet) *SearchField {
 	s := &SearchField{
 		Base:     NewBase(id),
-		field:    newSearchInput(id, tokens),
+		field:    NewSearchInput(id, tokens),
 		debounce: 120 * time.Millisecond,
 	}
 	s.field.SetBackgroundColor(FilterSurface(tokens))

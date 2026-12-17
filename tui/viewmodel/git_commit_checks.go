@@ -47,7 +47,7 @@ func (m *App) openGitCommitDiagnostics(target gitRefTarget) {
 		// supplies exact-source matching when it has a canonical document.
 		facts := m.lsp.facts[path]
 		detail := gitCommitDiagnosticDetail(path, facts, m.canNavigateDiagnostic(path, facts))
-		items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(rel), Detail: detail, Disabled: true})
+		items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(rel), FilePath: path, Detail: detail, Disabled: true})
 	}
 	m.openGitPushMenu("Diagnostics before commit", items)
 }

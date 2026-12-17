@@ -5,10 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
-
-	"crude/workspace/terminalruntime"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
@@ -32,7 +31,7 @@ type UpdateService interface {
 // in updateRestartCloseWait ends the attempt; nothing else is stopped.
 const (
 	updateRestartPoll      = time.Second
-	updateRestartCloseWait = 2 * time.Minute
+	updateRestartCloseWait = 10 * time.Second
 )
 
 type updateRuntime struct {
@@ -282,11 +281,13 @@ func (r *Runtime) updateRestartBlocker(ctx context.Context) string {
 		return "Waiting for the update to finish."
 	}
 	r.mu.Lock()
-	clients := make([]*Connection, 0, len(r.clients))
-	for _, c := range r.clients {
-		clients = append(clients, c)
-	}
+	clients := r.otherWindowsLocked(nil)
 	r.mu.Unlock()
+	// A disconnected window cannot receive RestartNow. Keep the current
+	// window usable, with Cancel restart, while its peer can still resume.
+	if windows := inspectWindows(clients); windows.waiting != 0 {
+		return fmt.Sprintf("A Crude window disconnected. Reopen it or wait %s for the reconnect period to end.", graceWords(time.Until(windows.until)))
+	}
 	for _, c := range clients {
 		c.mu.Lock()
 		remote := !c.localHost && len(c.attached) > 0
@@ -295,42 +296,37 @@ func (r *Runtime) updateRestartBlocker(ctx context.Context) string {
 			return "Close remote Crude windows before restarting."
 		}
 	}
-	status, err := r.Status(ctx)
-	if err != nil {
-		return "Waiting for a workspace to answer."
-	}
+	status, err := r.status(ctx, true)
 	if status.Opening > 0 {
 		return "Waiting for a workspace to open."
 	}
 	for _, ws := range status.Workspaces {
 		active := ws.Active
+		name := filepath.Base(ws.Root)
 		switch {
 		case ws.ObservationError != "":
-			return "Waiting for a workspace to answer."
+			if ws.Root == "" {
+				return "Waiting for a workspace to answer."
+			}
+			return fmt.Sprintf("Waiting for %s to answer.", name)
 		case active.Turns+active.Children > 0:
-			return "Waiting for agents to finish."
+			return fmt.Sprintf("Waiting for agents in %s. Check Running agents in Recent Workspaces.", name)
 		case active.AsyncCommands > 0:
-			return "Waiting for agent commands to finish."
+			return fmt.Sprintf("Waiting for agent commands in %s.", name)
 		case active.Goals+active.Loops > 0:
-			return "Waiting for active goals to finish."
-		case active.Compaction+active.MemoryJobs > 0 || ws.Operations > 0:
-			return "Waiting for background work to finish."
+			return fmt.Sprintf("Waiting for goals or loops in %s.", name)
+		case active.Compaction > 0:
+			return fmt.Sprintf("Waiting for conversation summaries in %s.", name)
+		case active.MemoryJobs > 0:
+			return fmt.Sprintf("Waiting for memory updates in %s.", name)
+		case len(ws.TerminalWork) > 0:
+			return fmt.Sprintf("%s: %s. Check Open terminals in Recent Workspaces.", name, ws.TerminalWork[0])
+		case ws.Operations > 0:
+			return fmt.Sprintf("Waiting for background work in %s.", name)
 		}
 	}
-	for _, a := range r.actors() {
-		var running []terminalruntime.Work
-		readCtx, cancel := context.WithTimeout(ctx, diagnosticActorTimeout)
-		err := a.inspect(readCtx, func() { running = a.ws.TermMgr.RunningPrograms() })
-		cancel()
-		if err != nil {
-			return "Waiting for a workspace to answer."
-		}
-		if len(running) > 0 {
-			if running[0].Program != "" {
-				return fmt.Sprintf("Waiting for %s to finish %s.", running[0].Name, running[0].Program)
-			}
-			return fmt.Sprintf("Waiting for %s to finish its program.", running[0].Name)
-		}
+	if err != nil {
+		return "Waiting for a workspace to answer."
 	}
 	return ""
 }

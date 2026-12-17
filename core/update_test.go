@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,23 @@ type fixtureUpdateService struct {
 	mu               sync.Mutex
 	status           coreprotocol.UpdateStatus
 	checks, installs int
+}
+
+func TestUpdateRestartExplainsDisconnectedWindowBeforeClosingOthers(t *testing.T) {
+	r, _ := updateTestRuntime(t)
+	c, err := r.Connect("disconnected")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.localHost = true
+	c.graceDeadline = time.Now().Add(45 * time.Second)
+	if why := r.updateRestartBlocker(t.Context()); !strings.Contains(why, "reconnect") || !strings.Contains(why, "less than a minute") {
+		t.Fatalf("restart would close other windows without explaining the remaining wait: %q", why)
+	}
+	c.Close()
+	if why := r.updateRestartBlocker(t.Context()); why != "" {
+		t.Fatal("a closed window is still blocking the restart:", why)
+	}
 }
 
 func (s *fixtureUpdateService) Status() coreprotocol.UpdateStatus {

@@ -49,6 +49,10 @@ func TestCoreHandoverMatchingHelperStopsOnlyIdleOwner(t *testing.T) {
 				if err == nil {
 					t.Fatal("automatic handover stopped an attached owner")
 				}
+				refusal, ok := errors.AsType[*coreHandoverRefusal](err)
+				if !ok || !strings.Contains(refusal.Error(), "window is connected") || strings.Contains(refusal.Error(), "exit status") {
+					t.Fatalf("the window needs the actual blocker, not process diagnostics: %v", err)
+				}
 				current, readErr := readCoreOwner(home)
 				if readErr != nil || current != owner {
 					t.Fatalf("busy owner changed: %+v %v", current, readErr)
@@ -71,6 +75,68 @@ func TestCoreHandoverMatchingHelperStopsOnlyIdleOwner(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Another reopening window wins the race to start a new core while this
+// window is between probes of the retiring owner's lifetime lock.
+func TestCoreHandoverDoesNotWaitForSuccessorToExit(t *testing.T) {
+	home := coreTestHome(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	lock, err := lockCoreLifetime(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	old, err := installCoreOwner(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Hold the lifetime through the helper's exit, independently of how
+	// fast a native or race-enabled process finishes its shutdown.
+	host, err := core.New(func(string) (*workspace.Workspace, error) {
+		return nil, errors.New("retiring core cannot open workspaces")
+	}, filepath.Join(home, "old-receipts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = host.Close() }()
+	serving, stop := context.WithCancel(ctx)
+	defer stop()
+	host.SetOwnerGeneration(old.Generation)
+	host.SetLifetimePolicy(false, time.Minute, stop)
+	listener, err := corewire.ListenLocal(serving, DataDir(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); _ = core.Serve(serving, host, listener) }()
+	defer func() { stop(); <-stopped }()
+	var winner coreOwner
+	err = handoverPreviousOwner(ctx, home, old, func() {
+		<-stopped
+		if err := errors.Join(host.Close(), removeCoreOwner(home, old.Generation), lock.Close()); err != nil {
+			t.Fatal(err)
+		}
+		window, err := ConnectCore(ctx, home, core.NewClientID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = window.Close() })
+		winner, err = readCoreOwner(home)
+		if err != nil || winner.Generation == old.Generation {
+			t.Fatal("second window did not start a successor", err)
+		}
+	})
+	if err != nil {
+		t.Fatal("first window waited on the new core:", err)
+	}
+	if err := handoverCoreWaiting(ctx, home, nil); err != nil {
+		t.Fatal("a late mismatch tried to stop the compatible successor:", err)
+	}
+	if current, err := readCoreOwner(home); err != nil || current != winner || winner.Generation == "" {
+		t.Fatal("the first window displaced the second window's core", err)
 	}
 }
 
@@ -621,7 +687,11 @@ func TestCoreHandoverRunningHelperTimeoutPreservesDescriptor(t *testing.T) {
 }
 
 func handoverCore(ctx context.Context, home string) error {
-	return handoverCoreWaiting(ctx, home, nil)
+	owner, err := readCoreOwner(home)
+	if err != nil {
+		return err
+	}
+	return handoverPreviousOwner(ctx, home, owner, nil)
 }
 
 // An update restart stops the older core while the reopened window starts.

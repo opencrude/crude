@@ -279,18 +279,27 @@ func (d *svgDocument) size() error {
 	return nil
 }
 
-func (d *svgDocument) draw(canvas *image.NRGBA, w, h int) error {
+// render returns premultiplied pixels borrowed from the guest. They are
+// valid only until the next guest call or close.
+func (d *svgDocument) render(w, h int) (*image.RGBA, error) {
 	ptr, err := d.call("render", uint64(w), uint64(h))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pixels, ok := d.module.Memory().Read(uint32(ptr), uint32(w*h*4))
 	if !ok {
-		return errors.New("cannot draw the SVG image")
+		return nil, errors.New("cannot draw the SVG image")
+	}
+	return &image.RGBA{Pix: pixels, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}, context.Cause(d.ctx)
+}
+
+func (d *svgDocument) draw(canvas *image.NRGBA, w, h int) error {
+	src, err := d.render(w, h)
+	if err != nil {
+		return err
 	}
 	// tiny-skia returns premultiplied RGBA. Copy out of guest memory and
 	// unpremultiply once, keeping the cell padding transparent.
-	src := &image.RGBA{Pix: pixels, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
 	offset := image.Pt((canvas.Rect.Dx()-w)/2, (canvas.Rect.Dy()-h)/2)
 	draw.Draw(canvas, src.Rect.Add(offset), src, image.Point{}, draw.Src)
 	return context.Cause(d.ctx)

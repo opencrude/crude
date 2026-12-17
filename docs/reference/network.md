@@ -200,6 +200,12 @@ connections and MCP OAuth. Local callback listeners are not outbound clients.
 Model-catalog refresh captures new policy per request; successful refresh cadence
 is independent of its capped failure-retry schedule.
 
+For [Typst imports](rich-content.md#typst-imports) the attached core checks
+workspace trust before fetching an archive. Only the package name and exact
+version go into an HTTPS GET to `packages.typst.org/preview/`. No document
+bytes or local paths go to the registry. The request uses the application
+proxy and TLS policy, a 15-second deadline, no redirects and an 8 MiB limit.
+
 `internal/network/` tests real HTTP/HTTPS forwarding and CONNECT, all SOCKS handshakes and
 DNS variants, cancellation, redaction, custom trust, mTLS redirect/proxy isolation,
 leaf-pin isolation, TLS minimums and HTTP/2. Provider integration tests exercise
@@ -210,7 +216,7 @@ ownership. Cross-compilation is not a claim of native-platform acceptance.
 ## Transport invariants, timeouts and stalled connections
 
 - `internal/network/` owns the shared outbound HTTP transport for providers, OAuth,
-  catalogs, web tools, capability downloads and MCP HTTP/OAuth. Network settings
+  catalogs, web tools, capability and Typst downloads and MCP HTTP/OAuth. Network settings
   are application-only Connection / Proxy / Certificates pages; Remote access
   separately administers host admission. Workspaces
   cannot grant trust or client credentials. Secure system trust, exact-host leaf

@@ -69,8 +69,20 @@ func TestConnectedWorkspaceDeleteRetiresUnusedActorAndUndo(t *testing.T) {
 	if app.LastContextMenu == nil || !strings.Contains(app.View().RenderContent(), "Delete workspace") {
 		t.Fatal("right-click did not paint the shared resource Delete action")
 	}
-	app.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // Open -> Copy path
-	app.Update(tea.KeyPressMsg{Code: tea.KeyDown}) // Copy path -> Delete
+	_, _, menuFrame := app.contextMenuLevel(0)
+	menuList := ui.ContextMenuList(menuFrame)
+	selectMenuAction := func(label string) {
+		t.Helper()
+		for i := 0; i < len(app.LastContextMenu.FlatItems); i++ {
+			if item, ok := menuList.Selected(); ok && item.Label == label {
+				return
+			}
+			_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		item, _ := menuList.Selected()
+		t.Fatalf("sidebar menu did not select %q: selected %q", label, item.Label)
+	}
+	selectMenuAction("Delete workspace")
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	window := app.overlayHost.Window(ui.OverlayWorkspaceDelete)

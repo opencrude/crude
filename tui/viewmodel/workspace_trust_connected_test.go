@@ -176,11 +176,13 @@ func TestConnectedWorkspaceTrustPersistenceFailureKeepsActionsAndRetries(t *test
 			}
 			runAppCommand(t, one.app, cmd)
 			paint, buttons = workspaceTrustPromptPaint(t, one.app)
-			// The prompt keeps raw storage errors out and says what failed.
+			// A database error belongs in the log. Keep the decision visible
+			// and offer both actions again without exposing the driver text.
 			if !strings.Contains(paint, "Could not save your choice.") || strings.Contains(paint, "trust storage refused") ||
+				!strings.Contains(paint, "Trust folder") || !strings.Contains(paint, "Open in restricted mode") ||
 				!one.app.ws.LoadAppSettings().Analysis.DecisionNeeded() ||
 				len(one.app.ws.LoadWorkspaceOverrides().Analysis) != 0 {
-				t.Fatalf("real persistence failure lost the decision or painted repair guidance:\n%s", paint)
+				t.Fatalf("failed trust save exposed internal details or lost the decision:\n%s", paint)
 			}
 			for _, button := range buttons {
 				if button.Semantics().Disabled {

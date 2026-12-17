@@ -102,6 +102,10 @@ func (m *App) openContextSubmenu(parent, rowY int, st *ui.ContextMenuState) {
 	id := ui.ContextMenuLevelID(depth)
 	if depth-1 < len(m.menus.levels) && m.menus.levels[depth-1] == st && m.overlayHost.IsOpen(id) {
 		m.closeContextMenuLevels(depth + 1)
+		_, _, frame := m.contextMenuLevel(depth)
+		if ui.ContextMenuQuery(frame) == "" {
+			ui.ClearContextMenuCursor(frame)
+		}
 		return
 	}
 	m.closeContextMenuLevels(depth)
@@ -111,7 +115,8 @@ func (m *App) openContextSubmenu(parent, rowY int, st *ui.ContextMenuState) {
 	}
 	st.Touch = m.touchViewer()
 	frame := ui.BuildContextMenuFrame(m.Theme, st)
-	w, h := ui.ContextMenuPopupWidth(st), ui.ContextMenuPopupHeight(st)
+	ui.ClearContextMenuCursor(frame)
+	w, h := frame.Measure(m.width, m.height)
 	if st.Searchable() {
 		_, available := m.contextMenuSize(w, m.height)
 		h = ui.SearchableContextMenuHeight(frame, available)
@@ -188,8 +193,8 @@ func (m *App) fitContextMenuResults(depth int) {
 		m.fitWorkspaceSwitcher()
 		return
 	}
-	w, _ := fw.Size()
-	_, available := m.contextMenuSize(w, m.height)
+	preferred, _ := cw.Measure(m.width, m.height)
+	w, available := m.contextMenuSize(preferred, m.height)
 	h := ui.SearchableContextMenuHeight(cw, available)
 	var x, y int
 	if depth == 0 {
@@ -211,7 +216,7 @@ func (m *App) fitContextMenuResults(depth int) {
 }
 
 // activateContextMenuRow runs an activated list row of a level.
-func (m *App) activateContextMenuRow(depth int, action *ui.Action) {
+func (m *App) activateContextMenuRow(depth int, action *ui.Action, keyboard bool) {
 	if action == nil || action.ID != ui.ContextMenuActivate {
 		return
 	}
@@ -220,14 +225,14 @@ func (m *App) activateContextMenuRow(depth int, action *ui.Action) {
 		return
 	}
 	if payload, ok := row.Payload.(ui.ContextMenuPayload); ok {
-		m.activateContextMenuItem(depth, payload)
+		m.activateContextMenuItem(depth, payload, keyboard)
 	}
 }
 
 // activateContextMenuItem runs the item named by a row of the level at
 // depth. The row can belong to a deeper level when a search found it. A row
 // with a submenu opens it beside the selected row and enters it.
-func (m *App) activateContextMenuItem(depth int, payload ui.ContextMenuPayload) {
+func (m *App) activateContextMenuItem(depth int, payload ui.ContextMenuPayload, keyboard bool) {
 	item, ok := payload.Item()
 	if !ok || item.Disabled {
 		return
@@ -239,7 +244,10 @@ func (m *App) activateContextMenuItem(depth int, payload ui.ContextMenuPayload) 
 		if _, _, cw := m.contextMenuLevel(depth); cw != nil {
 			if _, rowY, shown := ui.ContextMenuSelection(cw); shown {
 				m.openContextSubmenu(depth, rowY, item.Submenu)
-				if m.overlayHost.IsOpen(ui.ContextMenuLevelID(depth + 1)) {
+				if st, _, child := m.contextMenuLevel(depth + 1); st == item.Submenu {
+					if keyboard && ui.ContextMenuQuery(child) == "" {
+						ui.ApplyContextMenuCursor(child, st)
+					}
 					m.focusContextMenuLevel(depth + 1)
 				}
 			}
@@ -263,7 +271,7 @@ func (m *App) openSelectedSubmenu(depth int, cw *ui.ComponentWidget) bool {
 	if item, ok := payload.Item(); !ok || item.Disabled || item.Submenu == nil {
 		return false
 	}
-	m.activateContextMenuItem(depth, payload)
+	m.activateContextMenuItem(depth, payload, true)
 	return true
 }
 
@@ -286,11 +294,13 @@ func (m *App) contextMenuInput(msg tea.Msg) tea.Cmd {
 	host := cw.Host()
 	searchable := st.Searchable()
 	beforeFocus, beforeQuery := host.Focused(), ui.ContextMenuQuery(cw)
-	if beforeQuery == "" {
+	key, _ := msg.(tea.KeyPressMsg)
+	list := ui.ContextMenuList(cw)
+	if beforeQuery == "" && (list.SelectedIndex() >= 0 || key.Code != tea.KeyDown && key.Code != tea.KeyUp) {
 		// The level's own rows show; its cursor is the selection.
 		ui.ApplyContextMenuCursor(cw, st)
 	}
-	beforeSelection, _ := ui.ContextMenuList(cw).Selected()
+	beforeSelection, _ := list.Selected()
 	var result ui.EventResult
 	switch input := msg.(type) {
 	case tea.KeyPressMsg:
@@ -346,7 +356,7 @@ func (m *App) contextMenuInput(msg tea.Msg) tea.Cmd {
 	}
 	ui.SyncContextMenuCursor(cw, st)
 	// A submenu belongs to the row that opened it and to the old results.
-	afterSelection, _ := ui.ContextMenuList(cw).Selected()
+	afterSelection, _ := list.Selected()
 	if beforeQuery != ui.ContextMenuQuery(cw) || beforeSelection.ID != afterSelection.ID {
 		m.closeContextMenuLevels(depth + 1)
 	}
@@ -367,7 +377,7 @@ func (m *App) contextMenuInput(msg tea.Msg) tea.Cmd {
 		}, host)
 		return tea.Batch(result.Cmd, m.beginNativeClipboardPaste(target, fw, deliver))
 	}
-	m.activateContextMenuRow(depth, result.Action)
+	m.activateContextMenuRow(depth, result.Action, true)
 	return result.Cmd
 }
 
@@ -394,12 +404,12 @@ func (m *App) clickContextMenu(depth, localX, localY int) tea.Cmd {
 		fw.MarkContentDirty()
 		if payload, _, ok := ui.ContextMenuSelection(cw); ok {
 			ui.SyncContextMenuCursor(cw, st)
-			m.activateContextMenuItem(depth, payload)
+			m.activateContextMenuItem(depth, payload, false)
 			return res.Cmd
 		}
 	}
 	ui.SyncContextMenuCursor(cw, st)
-	m.activateContextMenuRow(depth, res.Action)
+	m.activateContextMenuRow(depth, res.Action, false)
 	return res.Cmd
 }
 
@@ -418,7 +428,7 @@ func (m *App) hoverContextMenu(depth, localX, localY int) {
 		fw.MarkContentDirty()
 	}
 	payload, rowY, ok := ui.ContextMenuRowAt(cw, localX, localY)
-	if !ok {
+	if !ok || payload.FlatIdx < 0 {
 		return
 	}
 	ui.SelectContextMenuRowAt(cw, localX, localY)

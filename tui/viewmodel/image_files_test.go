@@ -179,6 +179,9 @@ func TestImageFileSplitHasIndependentPlacementsAndFallback(t *testing.T) {
 	if app.panes.imageView(first) == nil || app.activeImageView() == nil {
 		t.Fatal("split lost a pane's image view")
 	}
+	if app.panes.layout.views[first].imageState.decoded.Pixels != app.panes.layout.views[app.Win.ActiveTab().ID].imageState.decoded.Pixels {
+		t.Fatal("split decoded identical image bytes twice")
+	}
 	app.terminals.images.supported = false
 	app.refreshPaneImageGraphics()
 	app.presentImmediateFrame()

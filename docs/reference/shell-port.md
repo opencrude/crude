@@ -11,6 +11,13 @@ implementation inventory for the connected (`core/` RPC) adapter and its explici
 
 ## Layout
 
+The connected catalog reads `files.saved_workspace_activity` for cheap
+counts. Opening a workspace row menu requests `files.saved_workspace_resources`
+for that exact catalog ID and host root. The read runs on the retained
+workspace actor, never opens a cold project and returns metadata only.
+Unavailable document and terminal samples are not empty inventories.
+`OpenUnsavedDocument` joins the normal live document topic and release path.
+
 `shellport.Workspace` is a composition of cohesive sub-interfaces. Each file in
 `core/shellport/` holds one cohesive group and the remote implementation follows these same service seams:
 
@@ -280,6 +287,11 @@ refused because an unsaved notebook has no identity.
 ### `Files`
 
 Files is the filesystem mutation and project-search surface.
+
+`ReadTypstPackage(ctx, spec)` is a connected preview capability. The shell
+requests one exact public package through `files.typst_package` on a bulk
+stream. The trusted core host owns outbound network policy. The shell checks
+the response identity and digest before validating the virtual archive.
 
 `DeletePath(ctx, path, progress)` runs on the shell's joined I/O owner. Its
 optional callback receives phases on that worker, never on Update. The connected

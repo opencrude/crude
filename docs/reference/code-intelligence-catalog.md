@@ -110,11 +110,15 @@ for canonical text and local drafts.
 File previews are presentation metadata. `insight/catalog/file_previews.json`
 selects a preview for a specific file format that shares its syntax with
 other file types (`svg`), or a read-only viewer for a model format
-(`model3d` for OBJ, STL, PLY, OFF, glTF and GLB models). Only `.gltf` of
+(`model3d` for OBJ, STL, PLY, OFF, glTF and GLB models, `pdf` for PDF
+documents). Only `.gltf` of
 these has a source language (JSON); the language stays for diffs and
 search, and the file opens in the viewer. `PreviewForPath`
 applies that mapping first, then the language's `preview` field.
-Neither choice changes the selected source grammar or server. See
+Neither choice changes the selected source grammar or server.
+`preview_inputs.json` separately lists exact dependency formats for each
+renderer. `Preview.InputForPath` distinguishes source modules from supporting
+data. Neither the file's editor nor this lookup grants read access. See
 [rich content](./rich-content.md).
 
 go-enry runs only in the importer. Linking its classifier into Crude costs

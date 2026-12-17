@@ -252,6 +252,11 @@ an `allow.txt` exception without a reason a reviewer can check.
   See [tree search](docs/reference/interaction-matrix.md#tree-search-order).
 - **Width:** `VisibleWidth` (shared grapheme profile) is the only layout width
   API; never use `uniseg`/`runewidth` directly or add platform corrections.
+- **File labels:** show the shared file-type icon on known files wherever
+  they appear when file icons and Nerd Fonts are enabled. Supply the real
+  path separately (`ListItem.FilePath`, `ContextMenuItem.FilePath`,
+  `ui.FileLabels` or `TokenSet.PaintFileIcon`). Measure the glyph and gap;
+  omit both in plain mode. Never decorate stored, searched or copied text.
 - **Theme:** hard-coded hex only in `tui/theme/`; raw ANSI SGR only in
   `tui/cell`, `tui/compositor`, `tui/rendering`. Use design tokens elsewhere.
 - **Child bounds are parent-local** in both layout and paint.

@@ -331,6 +331,10 @@ type remoteWorkspaceReadyMsg struct {
 // attachment remains intact. One exact intent survives asynchronous editor
 // publication and each dirty decision without closing any existing views.
 func (m *App) attachRemoteWorkspace(root, resumeID string) tea.Cmd {
+	return m.attachWorkspaceDestination(root, resumeID, nil)
+}
+
+func (m *App) attachWorkspaceDestination(root, resumeID string, target *workspaceResourceTarget) tea.Cmd {
 	if m.history.operation != nil || m.history.safetyOperation != nil {
 		m.showOperationFailure("Could not switch workspaces", "Check the result in Local History before you switch.")
 		return nil
@@ -365,7 +369,7 @@ func (m *App) attachRemoteWorkspace(root, resumeID string) tea.Cmd {
 		return nil
 	}
 	m.workspaces.attachSequence++
-	m.workspaces.switchIntent = &remoteWorkspaceSwitchIntent{owner: m.ws, sequence: m.workspaces.attachSequence, root: root, resumeID: resumeID, keepShared: make(map[*editor.Editor]workspaceSwitchEditorSeal)}
+	m.workspaces.switchIntent = &remoteWorkspaceSwitchIntent{owner: m.ws, sequence: m.workspaces.attachSequence, root: root, resumeID: resumeID, target: target, keepShared: make(map[*editor.Editor]workspaceSwitchEditorSeal)}
 	m.workspaces.attachPending = true
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
@@ -518,7 +522,7 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 	}
 	_, ok := msg.next.(shellport.Connection)
 	_, replica := msg.next.(shellport.Replica)
-	if !ok || !replica || msg.next == msg.owner {
+	if !ok || !replica || msg.next == msg.owner || msg.intent.target != nil && msg.next.RootPath() != msg.intent.root {
 		m.failRemoteWorkspaceSwitch("Crude could not open the other workspace on this connection.")
 		return m.closeRemoteWorkspaceReady(msg)
 	}
@@ -542,6 +546,7 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 		m.composer.draftClient = &composerDraftClient{store: client.store, attachment: client.attachment, workspaceID: draftWorkspaceID(msg.next)}
 	}
 	m.savedViews.incoming = msg.memory
+	m.workspaces.resourceArrival = msg.intent.target
 	m.agents.pendingOrchestrators = nil
 	m.composer.firstInputs = nil
 	m.sessions.lifecycleSequence++
@@ -577,6 +582,15 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 			}
 		}
 		return nil
+	}
+	if msg.intent.target != nil {
+		// Agent projections are installed by the first workspace publication.
+		// Terminals already have their initial inventory; files open in parallel.
+		var reveal tea.Cmd
+		if msg.intent.target.kind != runningAgents {
+			reveal = m.revealWorkspaceResources(msg.intent.target)
+		}
+		return tea.Batch(closeOld, reveal, m.onboardingCmd())
 	}
 	if msg.resumeID != "" {
 		// The resumed session owns the lifecycle slot; the tick ensures Errand

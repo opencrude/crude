@@ -27,8 +27,8 @@ type updateUIState struct {
 	relaunch bool
 	// handled is the restart this window already closed for or left.
 	handled string
-	// noticed is the restart whose blocker this window already showed.
-	noticed string
+	// Keep the window's blocker visible after its notification fades.
+	noticed, blocker string
 	// A manual check is tied to its request and originating workspace.
 	checking        bool
 	checkID         uint64
@@ -69,7 +69,11 @@ func (m *App) UpdateRelaunch() (program, session, root string, ok bool) {
 
 func (m *App) updateStatus() (coreprotocol.UpdateStatus, bool) {
 	if updates, ok := m.ws.(shellport.Updates); ok {
-		return updates.UpdateStatus()
+		status, observed := updates.UpdateStatus()
+		if status.Restart == coreprotocol.UpdateRestartNow && status.RestartID == m.updateUI.noticed && m.updateUI.blocker != "" {
+			status.Waiting = m.updateUI.blocker
+		}
+		return status, observed
 	}
 	return coreprotocol.UpdateStatus{}, false
 }
@@ -95,12 +99,15 @@ func describeUpdate(s coreprotocol.UpdateStatus, now time.Time) updateView {
 	}
 	switch s.Restart {
 	case coreprotocol.UpdateRestartNow:
+		if s.Waiting != "" {
+			return updateView{Row: s.Waiting, Footer: s.Waiting, FooterRole: ui.ColorAccent}
+		}
 		return updateView{Row: "Crude is restarting to use " + s.Latest + ".", Footer: "Restarting to update…", FooterRole: ui.ColorAccent}
 	case coreprotocol.UpdateRestartWaiting:
 		waiting := firstNonempty(s.Waiting, "Waiting for work to finish.")
 		return updateView{Row: s.Latest + " is installed. " + waiting + " Then Crude restarts.",
 			Button: "Cancel restart", Action: coreprotocol.UpdateRestartCancelMethod, Enabled: true,
-			Footer: "Restarts for " + s.Latest + " when work finishes", FooterRole: ui.ColorAccent}
+			Footer: waiting + " Cancel restart", FooterRole: ui.ColorAccent}
 	}
 	switch s.State {
 	case coreprotocol.UpdateDevelopment:
@@ -156,6 +163,10 @@ func (m *App) updateFooterSegment() (shellfooter.Segment, bool) {
 	return shellfooter.Segment{Text: view.Footer, Role: view.FooterRole, Action: updateFooterAction, TargetID: view.Action, Priority: 0}, true
 }
 
+func restartBlockMessage(reason string) string {
+	return "Crude cannot restart yet: " + reason + "."
+}
+
 // runUpdateAction sends one update request to the core off the UI goroutine.
 func (m *App) runUpdateAction(method string) tea.Cmd {
 	updates, ok := m.ws.(shellport.Updates)
@@ -169,7 +180,7 @@ func (m *App) runUpdateAction(method string) tea.Cmd {
 	if method == coreprotocol.UpdateRestartMethod {
 		if reason := m.coreRestartBlocked(); reason != "" {
 			if m.Feedback != nil {
-				m.Feedback.NotifyInfo("Crude cannot restart yet: " + reason + ".")
+				m.Feedback.NotifyInfo(restartBlockMessage(reason))
 			}
 			return nil
 		}
@@ -272,16 +283,18 @@ func (m *App) syncUpdate() tea.Cmd {
 		return nil
 	}
 	if reason := m.coreRestartBlocked(); reason != "" {
+		m.updateUI.blocker = restartBlockMessage(reason)
 		if m.updateUI.noticed != status.RestartID {
 			m.updateUI.noticed = status.RestartID
 			m.shellLog("INFO", "UPDATE", "restart_waits_for_window", "reason", reason)
 			if m.Feedback != nil {
-				m.Feedback.NotifyInfo("Crude is restarting to update. It waits for this window: " + reason + ".")
+				m.Feedback.NotifyInfo(m.updateUI.blocker)
 			}
 		}
 		id := status.RestartID
 		return tea.Tick(time.Second, func(time.Time) tea.Msg { return updateRestartRecheckMsg{id: id} })
 	}
+	m.updateUI.blocker = ""
 	m.updateUI.handled = status.RestartID
 	m.updateUI.program = status.Program
 	m.updateUI.root = m.ws.RootPath()

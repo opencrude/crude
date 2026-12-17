@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,7 +10,9 @@ import (
 
 	"crude/internal/clientstate"
 	"crude/internal/elevation"
+	"crude/internal/testpdf"
 	"crude/tui/imagepreview"
+	"crude/tui/pdfdoc"
 )
 
 func TestShellSVGCompilerUsesPrivateCache(t *testing.T) {
@@ -32,6 +35,29 @@ func TestShellSVGCompilerUsesPrivateCache(t *testing.T) {
 	}
 	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "other")); err == nil && svgCacheDirectory(home) != "" {
 		t.Fatal("accepted linked cache content")
+	}
+}
+
+func TestShellPDFReaderUsesPrivateCache(t *testing.T) {
+	home := t.TempDir()
+	dir := compiledCacheDirectory(home, "pdf-cache")
+	if elevation.Elevated() {
+		if dir != "" {
+			t.Fatal("elevated process used a disk cache")
+		}
+		return
+	}
+	if dir == "" || filepath.Dir(dir) != DataDir(home) || dir == svgCacheDirectory(home) {
+		t.Fatalf("missing private cache: %q", dir)
+	}
+	pdfdoc.SetCacheDir(dir)
+	doc, err := pdfdoc.Open(t.Context(), bytes.NewReader(testpdf.Book(1).Bytes()), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Close()
+	if compiledCacheDirectory(home, "pdf-cache") != dir {
+		t.Fatal("the PDF reader's files failed the next launch's privacy checks")
 	}
 }
 

@@ -199,7 +199,8 @@ class ReleaseTests(unittest.TestCase):
                 release.package(self.stage, self.output, "v0.1.0", target)
 
     def test_missing_embedded_notices_fail_closed(self):
-        expected = ("SYNTAX-QUERIES-NOTICE", "CODEX-NOTICE", "EMMET-LICENSES",
+        expected = ("TYPST-PACKAGE-NOTICES", "CETZ-SOURCES.tar.gz",
+                    "SYNTAX-QUERIES-NOTICE", "PDF-ENGINE-NOTICES", "CODEX-NOTICE", "EMMET-LICENSES",
                     "EDITOR-TEMPLATE-LICENSES", "EDITOR-PAIR-LICENSE", "EDITOR-TAG-LICENSE")
         for name in expected:
             (self.stage / "licenses" / name).unlink()

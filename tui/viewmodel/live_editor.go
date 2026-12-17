@@ -75,18 +75,24 @@ type liveDocumentRefs struct {
 	counts map[string]int
 }
 
-func (r *liveDocumentRefs) open(ctx context.Context, path string, existingOnly bool) (document.Snapshot, error) {
+func (r *liveDocumentRefs) open(ctx context.Context, path string, options paneFileOptions) (document.Snapshot, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var s document.Snapshot
 	var err error
-	if document.IsUntitledID(path) {
+	if options.unsaved != nil {
+		reader, ok := r.owner.(workspaceResourceReader)
+		if !ok {
+			return document.Snapshot{}, document.ErrOwner
+		}
+		s, err = reader.OpenUnsavedDocument(ctx, path)
+	} else if document.IsUntitledID(path) {
 		untitled, ok := r.owner.(shellport.UntitledDocuments)
 		if !ok {
 			return document.Snapshot{}, errors.New("unnamed documents are unavailable")
 		}
 		s, err = untitled.OpenUntitledDocument(ctx, path)
-	} else if existingOnly {
+	} else if options.existing {
 		s, err = r.live.OpenExistingDocument(ctx, path)
 	} else {
 		s, err = r.live.OpenDocument(ctx, path)

@@ -40,6 +40,31 @@ func AverageImageCell(src image.Image, region image.Rectangle, background cell.C
 	return background.Blend(ink, alpha)
 }
 
+// AverageRGBACell composites the average of a region of an RGBA image over
+// a cell, reading the pixels directly: a view that paints thousands of cells
+// a frame from drawn pixels allocates nothing. Pixels outside the image count
+// as the background.
+func AverageRGBACell(src *image.RGBA, region image.Rectangle, background cell.Color) cell.Color {
+	area := region.Dx() * region.Dy()
+	region = region.Intersect(src.Rect)
+	if area <= 0 || region.Empty() {
+		return background
+	}
+	var r, g, b, a uint64
+	for y := region.Min.Y; y < region.Max.Y; y++ {
+		row := src.Pix[src.PixOffset(region.Min.X, y):][:region.Dx()*4]
+		for x := 0; x < len(row); x += 4 {
+			// RGBA pixels are premultiplied.
+			r, g, b, a = r+uint64(row[x]), g+uint64(row[x+1]), b+uint64(row[x+2]), a+uint64(row[x+3])
+		}
+	}
+	if a == 0 {
+		return background
+	}
+	ink := cell.NewTrueColor(uint8(r*0xff/a), uint8(g*0xff/a), uint8(b*0xff/a))
+	return background.Blend(ink, float32(a)/float32(area)/0xff)
+}
+
 // ImagePlaceholderColor encodes protocol identity, not a theme color. It must remain
 // exact RGB all the way to the output terminal's placeholder decoder.
 func ImagePlaceholderColor(id uint32) cell.Color {

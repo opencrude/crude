@@ -7,38 +7,54 @@ import (
 	"crude/workspace/projectstore"
 )
 
+// File, Local History and saved workspace operations on the core host.
 const (
-	FilesBrowse            = "files.browse"
-	FilesCatalog           = "files.catalog"
-	FilesRead              = "files.read"
-	FilesCreate            = "files.create"
-	FilesCreateFolder      = "files.create_folder"
-	FilesRename            = "files.rename"
-	FilesCopy              = "files.copy"
-	FilesDelete            = "files.delete"
-	FilesEdit              = "files.edit"
-	FilesSearch            = "files.search"
-	HistoryAgentReceipts   = "history.agent_receipts"
-	HistoryEvents          = "history.events"
-	HistoryEventChanges    = "history.event_changes"
-	HistoryTimeline        = "history.timeline"
-	HistoryFile            = "history.file"
-	HistoryStats           = "history.stats"
-	HistoryPlan            = "history.plan"
-	HistoryPlanPaths       = "history.plan_paths"
-	HistoryPlanMessage     = "history.plan_message"
-	HistoryPlanAgent       = "history.plan_agent"
-	HistoryApply           = "history.apply"
-	HistoryVerify          = "history.verify"
-	HistoryPrune           = "history.prune"
-	HistoryCapture         = "history.capture"
-	SavedWorkspaces        = "files.saved_workspaces"
-	SavedWorkspaceActivity = "files.saved_workspace_activity"
+	FilesBrowse             = "files.browse"
+	FilesCatalog            = "files.catalog"
+	FilesRead               = "files.read"
+	FilesTypstPackage       = "files.typst_package"
+	FilesCreate             = "files.create"
+	FilesCreateFolder       = "files.create_folder"
+	FilesRename             = "files.rename"
+	FilesCopy               = "files.copy"
+	FilesDelete             = "files.delete"
+	FilesEdit               = "files.edit"
+	FilesSearch             = "files.search"
+	HistoryAgentReceipts    = "history.agent_receipts"
+	HistoryEvents           = "history.events"
+	HistoryEventChanges     = "history.event_changes"
+	HistoryTimeline         = "history.timeline"
+	HistoryFile             = "history.file"
+	HistoryStats            = "history.stats"
+	HistoryPlan             = "history.plan"
+	HistoryPlanPaths        = "history.plan_paths"
+	HistoryPlanMessage      = "history.plan_message"
+	HistoryPlanAgent        = "history.plan_agent"
+	HistoryApply            = "history.apply"
+	HistoryVerify           = "history.verify"
+	HistoryPrune            = "history.prune"
+	HistoryCapture          = "history.capture"
+	SavedWorkspaces         = "files.saved_workspaces"
+	SavedWorkspaceActivity  = "files.saved_workspace_activity"
+	SavedWorkspaceResources = "files.saved_workspace_resources"
 )
 
 // WorkspaceActivities is a retained-only read keyed by the catalog's stable
 // workspace IDs. Absent IDs were not observed, not measured at zero.
 type WorkspaceActivities map[string]projectstore.Activity
+
+// WorkspaceResourcesRequest pins a catalog row on the core host.
+type WorkspaceResourcesRequest struct {
+	ID, Root string
+}
+
+// WorkspaceResources contains the identities behind one row's badges.
+type WorkspaceResources struct {
+	Items projectstore.Resources
+}
+
+// TypstPackageRequest identifies a public package by name and exact version.
+type TypstPackageRequest struct{ Spec string }
 
 const MaxFileChunk = 256 << 10
 const MaxFileRead = 64 << 20

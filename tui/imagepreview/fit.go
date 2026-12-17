@@ -29,6 +29,8 @@ const (
 // terminal's image protocol; its zero value is Kitty, so a terminal without
 // images passes tea.ImageNone.
 type FitOptions struct {
+	// Sources is optional and does not change the result or its key.
+	Sources               *Sources
 	MaxCols, MaxRows      int
 	CellWidth, CellHeight int
 	Protocol              tea.ImageProtocol
@@ -100,24 +102,32 @@ func fitSVG(ctx context.Context, data []byte, options FitOptions, limits svgLimi
 	}
 	var svg *svgDocument
 	var raster image.Image
-	var naturalW, naturalH float64
 	if isSVG(data) {
 		doc, err := readSVG(ctx, data, options.Dark, options.Ink, options.Partial, limits)
 		if err != nil {
 			return Fitted{}, err
 		}
 		defer doc.close()
-		svg, naturalW, naturalH = doc, doc.width, doc.height
+		svg = doc
 	} else {
-		pixels, _, err := decodeRaster(ctx, data, MaxFitPixels)
+		pixels, err := options.Sources.photo(ctx, data)
 		if err != nil {
 			return Fitted{}, err
 		}
 		raster = pixels
-		naturalW, naturalH = float64(pixels.Bounds().Dx()), float64(pixels.Bounds().Dy())
 	}
+	return fitSource(ctx, options, svg, raster, cellW, cellH, maxCols, maxRows)
+}
+
+func fitSource(ctx context.Context, options FitOptions, svg *svgDocument, raster image.Image, cellW, cellH, maxCols, maxRows int) (Fitted, error) {
 	if err := ctx.Err(); err != nil {
 		return Fitted{}, err
+	}
+	var naturalW, naturalH float64
+	if svg != nil {
+		naturalW, naturalH = svg.width, svg.height
+	} else {
+		naturalW, naturalH = float64(raster.Bounds().Dx()), float64(raster.Bounds().Dy())
 	}
 	if naturalW <= 0 || naturalH <= 0 {
 		return Fitted{}, errors.New("the image has no size")
@@ -154,7 +164,7 @@ func fitSVG(ctx context.Context, data []byte, options FitOptions, limits svgLimi
 
 // TerminalResource prepares immutable pixels for the terminal's image
 // protocol and returns the size of the PNG it keeps. Run it on a worker.
-func TerminalResource(canvas *image.NRGBA, protocol tea.ImageProtocol) (*tea.TerminalImage, int) {
+func TerminalResource(canvas image.Image, protocol tea.ImageProtocol) (*tea.TerminalImage, int) {
 	switch protocol {
 	case tea.ImageKitty:
 		var encoded bytes.Buffer

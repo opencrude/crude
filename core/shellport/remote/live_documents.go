@@ -35,6 +35,17 @@ func (w *Workspace) OpenDocument(ctx context.Context, path string) (document.Sna
 func (w *Workspace) OpenExistingDocument(ctx context.Context, path string) (document.Snapshot, error) {
 	return w.openDocument(ctx, path, true)
 }
+
+// OpenUnsavedDocument attaches to the selected shared edit by identity.
+func (w *Workspace) OpenUnsavedDocument(ctx context.Context, id string) (document.Snapshot, error) {
+	var out document.Snapshot
+	err := w.call(ctx, coreprotocol.DocumentOpenUnsaved, coreprotocol.DocumentReadRequest{ID: id}, &out)
+	if err == nil {
+		w.registerDocumentTopic(out.ID, out.Path)
+	}
+	return out, err
+}
+
 func (w *Workspace) openDocument(ctx context.Context, path string, existingOnly bool) (document.Snapshot, error) {
 	var out document.Snapshot
 	err := w.call(ctx, coreprotocol.DocumentOpen, coreprotocol.DocumentOpenRequest{Path: path, WithEditorConfig: true, ExistingOnly: existingOnly}, &out)

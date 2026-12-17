@@ -11,6 +11,7 @@ import (
 
 	"crude/text/nbformat"
 	"crude/tui/chatprojection"
+	"crude/tui/imagepreview"
 	"crude/tui/rendering"
 	"crude/tui/scene3d"
 	"crude/tui/screens/markdownview"
@@ -49,10 +50,9 @@ const (
 
 // pictureKey names one drawn picture: its data and its size limit.
 type pictureKey struct {
-	hash uint64
-	size int
+	hash string
+	mime string
 	cols int
-	svg  bool
 }
 
 // pictureState is a picture that a worker draws or drew.
@@ -281,8 +281,7 @@ func (s *Screen) htmlBundleRows(text string, width int, hasPlain bool) (rows []p
 // pictureFor returns the picture of image data, and asks a worker to draw
 // it the first time.
 func (s *Screen) pictureFor(data, mime string, cols int) *pictureState {
-	svg := mime == mimeSVG
-	key := pictureKey{hash: hashString(data), size: len(data), cols: cols, svg: svg}
+	key := pictureKey{hash: imagepreview.TextKey(data), mime: mime, cols: cols}
 	if st := s.picCache[key]; st != nil {
 		return st
 	}

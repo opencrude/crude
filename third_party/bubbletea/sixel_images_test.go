@@ -144,6 +144,25 @@ func sixelPayloads(t testing.TB, output string) []image.Image {
 	return images
 }
 
+func TestSixelPlacementCopiesShareOnlyTheSameRaster(t *testing.T) {
+	pixels := image.NewRGBA(image.Rect(0, 0, 24, 16))
+	a := sixelTile{placement: ImagePlacement{Image: NewTerminalImage(nil, pixels), Rows: 1, Columns: 2, CellWidth: 12, CellHeight: 16, Protocol: ImageSixel}}
+	b := a
+	b.placement.Image = a.placement.Image.NewPlacementResource()
+	if a.placement.Image.ID() == b.placement.Image.ID() || a.key() != b.key() {
+		t.Fatal("independent placements did not share the raster")
+	}
+	b.placement.SourceX++
+	if a.key() == b.key() {
+		t.Fatal("different crops shared the raster")
+	}
+	b = a
+	b.placement.Image = NewTerminalImage(nil, image.NewRGBA(pixels.Rect))
+	if a.key() == b.key() {
+		t.Fatal("a replacement reused old pixels")
+	}
+}
+
 func TestSixelRendererPreservesSubcellPixelsAndNonzeroSource(t *testing.T) {
 	p, source := sixelFixture(t)
 	var output bytes.Buffer

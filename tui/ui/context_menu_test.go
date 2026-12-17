@@ -114,7 +114,7 @@ func TestContextMenuPopupWidth_Capped(t *testing.T) {
 			{Label: "very long label that exceeds cap " + repeat("a", 100)},
 		}}},
 	}
-	w := ContextMenuPopupWidth(st)
+	w := contextMenuPopupWidth(st, nil)
 	assert.LessOrEqual(t, w, 60)
 }
 

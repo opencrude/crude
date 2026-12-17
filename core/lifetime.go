@@ -17,6 +17,7 @@ import (
 	"crude/internal/retry"
 	"crude/types/conversation"
 	"crude/workspace"
+	"crude/workspace/terminalruntime"
 )
 
 // lifetimePolicy is host-provided description and the shutdown trigger. The
@@ -149,6 +150,10 @@ func (r *Runtime) Workspaces() []*workspace.Workspace {
 // Status reports clients, workspaces and active work. Per-workspace facts are
 // read on the owning actor so they are coherent with its serialized state.
 func (r *Runtime) Status(ctx context.Context) (coreprotocol.CoreStatus, error) {
+	return r.status(ctx, false)
+}
+
+func (r *Runtime) status(ctx context.Context, inspectPrograms bool) (coreprotocol.CoreStatus, error) {
 	r.mu.Lock()
 	status := coreprotocol.CoreStatus{PID: os.Getpid(), Clients: len(r.clients), Opening: len(r.creating), Draining: r.draining}
 	r.mu.Unlock()
@@ -163,18 +168,29 @@ func (r *Runtime) Status(ctx context.Context) (coreprotocol.CoreStatus, error) {
 	var errs []error
 	for _, a := range r.actors() {
 		ws := coreprotocol.WorkspaceStatus{ID: a.id}
+		var terminals *terminalruntime.Manager
 		readCtx, cancel := context.WithTimeout(ctx, diagnosticActorTimeout)
 		err := a.inspect(readCtx, func() {
 			ws = coreprotocol.WorkspaceStatus{ID: a.id, Root: a.ws.RootPath, Agents: a.ws.AgentMgr.Count(), Sessions: len(a.ws.Sessions), Operations: a.inFlight, Active: a.ws.ActiveWork()}
 			if a.lifecycle {
 				ws.Operations++
 			}
+			terminals = a.ws.TermMgr
 		})
 		cancel()
 		if err != nil {
 			errs = append(errs, err)
 			status.Partial = true
+			if a.ws != nil {
+				ws.Root = a.ws.RootPath
+			}
 			ws.ObservationError = "owner observation unavailable: " + err.Error()
+		} else if inspectPrograms {
+			// Process inspection is not actor work. The manager samples live
+			// candidates under its lock, then releases it before the OS query.
+			for _, work := range terminals.RunningPrograms() {
+				ws.TerminalWork = append(ws.TerminalWork, work.Error())
+			}
 		}
 		status.Workspaces = append(status.Workspaces, ws)
 	}
@@ -244,9 +260,13 @@ func (r *Runtime) coreMethod(ctx context.Context, caller *Connection, request co
 		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
 			return rpccall.Fault(request, "invalid_request", err.Error())
 		}
-		status, err := r.Status(ctx)
-		if caller != nil && status.Clients > 0 {
-			status.Clients--
+		status, err := r.status(ctx, true)
+		r.mu.Lock()
+		peers := r.otherWindowsLocked(caller)
+		r.mu.Unlock()
+		status.Clients = len(peers)
+		if len(peers) != 0 {
+			status.WindowDetail = inspectWindows(peers).detail()
 		}
 		// Status() keeps its error for fail-closed lifetime callers. The read RPC
 		// preserves healthy peers plus explicit per-owner failures instead of
@@ -280,19 +300,18 @@ func (r *Runtime) shutdown(ctx context.Context, caller *Connection, input corepr
 	}
 	if r.closed || r.draining || r.stopping {
 		r.mu.Unlock()
-		return coreprotocol.ShutdownResult{Reason: "core is already closing; wait for its owner to settle"}
+		return coreprotocol.ShutdownResult{Reason: "Crude is already closing. Wait for it to finish saving the profile."}
 	}
 	if !input.Force && (otherClients != 0 || len(r.creating) != 0 || len(r.storageGates) != 0) {
-		others := make([]*Connection, 0, len(r.clients))
-		for _, c := range r.clients {
-			if c != caller {
-				others = append(others, c)
-			}
-		}
+		others := r.otherWindowsLocked(caller)
 		r.mu.Unlock()
 		reason := "Cannot stop the core: a workspace is opening or saved data is being written. Wait for it to finish and try again."
 		if otherClients != 0 {
-			reason = shellsRefusal(others, r.sessionGrace())
+			windows := inspectWindows(others)
+			reason = "Cannot stop the core: " + windows.detail()
+			if windows.connected != 0 {
+				reason += " Close connected windows and try again."
+			}
 		}
 		return coreprotocol.ShutdownResult{Reason: reason, Shells: otherClients}
 	}
@@ -351,17 +370,50 @@ func reserveStopLease(ctx context.Context, reserve func() (func(), error)) (func
 	}
 }
 
-// shellsRefusal separates connected windows from sessions that lost their
-// connection and can still resume, which the user cannot see.
-func shellsRefusal(clients []*Connection, grace time.Duration) string {
-	connected, waiting := 0, 0
-	for _, c := range clients {
-		if carrier, _ := c.Carrier(); carrier != "" {
-			connected++
-		} else {
-			waiting++
+func (r *Runtime) otherWindowsLocked(caller *Connection) []*Connection {
+	others := make([]*Connection, 0, len(r.clients))
+	for _, c := range r.clients {
+		if c != caller {
+			others = append(others, c)
 		}
 	}
+	return others
+}
+
+// windowBlockers snapshots the same sessions that gate shutdown. Do not
+// hold the runtime lock while inspecting a connection's carrier or views.
+type windowBlockers struct {
+	connected, waiting int
+	until              time.Time
+	roots              []string
+}
+
+func inspectWindows(clients []*Connection) windowBlockers {
+	var out windowBlockers
+	for _, c := range clients {
+		c.carrierMu.Lock()
+		deadline := c.graceDeadline
+		c.carrierMu.Unlock()
+		if deadline.IsZero() {
+			out.connected++
+		} else {
+			out.waiting++
+			if deadline.After(out.until) {
+				out.until = deadline
+			}
+		}
+		c.mu.Lock()
+		for _, a := range c.attached {
+			out.roots = append(out.roots, a.ws.RootPath)
+		}
+		c.mu.Unlock()
+	}
+	slices.Sort(out.roots)
+	out.roots = slices.Compact(out.roots)
+	return out
+}
+
+func (w windowBlockers) detail() string {
 	count := func(n int, one, many string) string {
 		if n == 1 {
 			return one
@@ -369,26 +421,26 @@ func shellsRefusal(clients []*Connection, grace time.Duration) string {
 		return fmt.Sprintf(many, n)
 	}
 	var b strings.Builder
-	b.WriteString("Cannot stop the core: ")
-	if connected > 0 {
-		b.WriteString(count(connected, "1 Crude window is connected. Close it", "%d Crude windows are connected. Close them"))
-		b.WriteString(" and try again")
+	if w.connected > 0 {
+		b.WriteString(count(w.connected, "1 Crude window is connected.", "%d Crude windows are connected."))
 	}
-	if waiting > 0 {
-		if connected > 0 {
-			b.WriteString(". Also, ")
+	if w.waiting > 0 {
+		if w.connected > 0 {
+			b.WriteString(" ")
 		}
-		b.WriteString(count(waiting, "1 Crude window lost its connection", "%d Crude windows lost their connection"))
-		fmt.Fprintf(&b, " and can reconnect for up to %s. Wait for it to end", graceWords(grace))
+		b.WriteString(count(w.waiting, "1 Crude window lost its connection.", "%d Crude windows lost their connection."))
+		fmt.Fprintf(&b, " Reopen the disconnected window or wait %s for the reconnect period to end.", graceWords(time.Until(w.until)))
 	}
-	b.WriteString(", or use --core-stop --force to stop now.")
+	if len(w.roots) != 0 {
+		fmt.Fprintf(&b, " Open folders: %s.", strings.Join(w.roots, ", "))
+	}
 	return b.String()
 }
 
 // graceWords states a reconnect window in words: "15 minutes".
 func graceWords(grace time.Duration) string {
-	switch minutes := int(grace.Round(time.Minute) / time.Minute); {
-	case minutes < 1:
+	switch minutes := int((grace + time.Minute - 1) / time.Minute); {
+	case grace < time.Minute:
 		return "less than a minute"
 	case minutes == 1:
 		return "1 minute"
@@ -398,7 +450,7 @@ func graceWords(grace time.Duration) string {
 }
 
 func stopRefusal(err error) string {
-	return "Cannot stop the core: " + err.Error() + ". Finish or close it and try again, or use --core-stop --force to stop now."
+	return "Cannot stop the core: " + err.Error() + ". Finish or close it and try again."
 }
 
 // publishProgress sends request-scoped output to exactly the owning connection

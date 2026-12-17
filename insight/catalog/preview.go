@@ -25,6 +25,9 @@ const (
 	// PreviewNotebook opens a Jupyter notebook as cells that the user edits
 	// and runs. The file text stays one alternative view of the same tab.
 	PreviewNotebook Preview = "notebook"
+	// PreviewPDF opens a PDF document in a read-only page view with search,
+	// selection and links. The file never opens as text.
+	PreviewPDF Preview = "pdf"
 )
 
 //go:embed file_previews.json
@@ -54,3 +57,30 @@ func (c *Catalog) PreviewForPath(path string) Preview {
 
 // FilePreviews returns the explicit format rules, independently of syntax.
 func FilePreviews() map[string]Preview { return maps.Clone(previewsByExtension) }
+
+// PreviewInput is a renderer's role for a dependency, independent of which
+// editor opens that file. Unknown extensions have no role.
+type PreviewInput string
+
+const (
+	// InputSource is a module that may itself declare imports.
+	InputSource PreviewInput = "source"
+	// InputData is supporting data, not a source of further imports.
+	InputData PreviewInput = "data"
+)
+
+//go:embed preview_inputs.json
+var inputData []byte
+
+var previewInputs = func() map[Preview]map[string]PreviewInput {
+	var inputs map[Preview]map[string]PreviewInput
+	if err := json.Unmarshal(inputData, &inputs); err != nil {
+		panic(err)
+	}
+	return inputs
+}()
+
+// InputForPath reports the exact dependency format. It grants no file access.
+func (p Preview) InputForPath(name string) PreviewInput {
+	return previewInputs[p][strings.ToLower(filepath.Ext(name))]
+}

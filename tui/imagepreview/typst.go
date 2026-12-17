@@ -1,17 +1,22 @@
 package imagepreview
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
+	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
 // Built from tools/typstcodec with no host imports, like the SVG engine. The
-// Typst compiler and its default fonts are inside; a part reads no files.
+// Typst compiler and its default fonts are inside. Only the host can supply
+// virtual files, through the bounded import protocol in typst_imports.go.
 //
 //go:embed typstcodec.wasm.gz
 var typstCodec []byte
@@ -44,11 +49,13 @@ func (e *TypstError) Error() string {
 
 // TypstOptions describe one part of a Typst document.
 type TypstOptions struct {
+	// Imports is nil for isolated content. Bundled packages are always available.
+	Imports *TypstImports
 	// Display lays out a block as wide as the room. Otherwise the part is
 	// inline in a line of text, as wide as its content.
 	Display bool
 	// Preamble holds the document's own rules that come before the part,
-	// such as #set, #show and #let lines, so the part looks as it does in
+	// such as #import, #set, #show and #let lines, so the part looks as it does in
 	// the whole document. When the part does not compile with them, it is
 	// drawn without them, so one broken rule does not hide every part.
 	Preamble string
@@ -82,13 +89,20 @@ func FitTypst(ctx context.Context, source string, part TypstOptions, options Fit
 	em := mathEm * float64(cellH)
 	perPoint := em / typstPoints
 	width := float64(maxCols*cellW) / perPoint
-	svg, ascent, err := typstSVG(ctx, typstDocument(source, part, options.Ink, width))
+	svg, ascent, err := options.Sources.typst(ctx, typstDocument(source, part, options.Ink, width), part.Imports)
 	if _, broken := err.(*TypstError); broken && part.Preamble != "" {
 		part.Preamble = ""
-		svg, ascent, err = typstSVG(ctx, typstDocument(source, part, options.Ink, width))
+		// Keep the original error when the standalone retry also fails. In
+		// particular, do not replace a package error with "unknown variable".
+		if fallback, base, retryErr := options.Sources.typst(ctx, typstDocument(source, part, options.Ink, width), part.Imports); retryErr == nil {
+			svg, ascent, err = fallback, base, nil
+		}
 	}
 	if err != nil {
 		return FittedMath{}, err
+	}
+	if options.Dark {
+		svg = typstLineInk(svg, options.Ink)
 	}
 	doc, err := readSVG(ctx, svg, options.Dark, options.Ink, true, typstSVGLimits)
 	if err != nil {
@@ -102,7 +116,68 @@ func FitTypst(ctx context.Context, source string, part TypstOptions, options Fit
 		// An inline part sits on the text's baseline; a block has none.
 		return drawFormula(ctx, doc, perUnit, ascent, options, cellW, cellH, maxCols, maxRows)
 	}
-	return drawFormula(ctx, doc, perUnit, 0, options, cellW, cellH, maxCols, maxRows)
+	if doc.height*perUnit > float64(maxRows*cellH) {
+		// A template can impose a paper size even on two lines of text.
+		// Draw once at reading width and fit the ink, not the empty sheet.
+		// Bound the temporary guest raster even for a long stack of pages.
+		scale := min(perUnit, float64(maxCols*cellW)/doc.width, maxCanvas/doc.height)
+		page, err := doc.render(max(1, int(math.Round(doc.width*scale))), max(1, int(math.Round(doc.height*scale))))
+		if err != nil {
+			return FittedMath{}, err
+		}
+		bounds := inkRows(page.Pix, page.Stride, page.Rect)
+		if bounds.Empty() {
+			return FittedMath{}, nil
+		}
+		fitted, err := fitSource(ctx, options, nil, page.SubImage(bounds), cellW, cellH, maxCols, maxRows)
+		fitted.Missing = doc.missing
+		return FittedMath{Fitted: fitted}, err
+	}
+	fitted, err := drawFormula(ctx, doc, perUnit, 0, options, cellW, cellH, maxCols, maxRows)
+	if p := fitted.Pixels; p != nil && inkRows(p.Pix, p.Stride, p.Rect).Empty() {
+		// A rule with no front matter must keep its editable source.
+		return FittedMath{}, nil
+	}
+	return fitted, err
+}
+
+var typstBlackOutline = []byte(`<path fill="none" stroke="` + hexColor(color.Black) + `"`)
+
+// typstLineInk adapts black lines on a transparent diagram, such as the
+// default arrows in Fletcher. Only match the pinned compiler's unfilled
+// path output. A filled shape or page can supply its own contrasting
+// background; leave those drawings, images and colored strokes alone.
+func typstLineInk(svg []byte, ink color.Color) []byte {
+	if !bytes.Contains(svg, typstBlackOutline) || bytes.Contains(svg, []byte(`<image`)) ||
+		bytes.Contains(svg, []byte(`<path fill="#`)) || bytes.Contains(svg, []byte(`<path fill="url(`)) {
+		return svg
+	}
+	if ink == nil {
+		ink = color.White
+	}
+	// Never mutate the shared vector cache.
+	return bytes.ReplaceAll(svg, typstBlackOutline, []byte(`<path fill="none" stroke="`+hexColor(ink)+`"`))
+}
+
+// inkRows trims only fully transparent outer rows. Horizontal alignment,
+// spacing between items and opaque page backgrounds remain intact.
+func inkRows(pixels []byte, stride int, bounds image.Rectangle) image.Rectangle {
+	blank := func(row int) bool {
+		start := row * stride
+		for i := start + 3; i < start+bounds.Dx()*4; i += 4 {
+			if pixels[i] != 0 {
+				return false
+			}
+		}
+		return true
+	}
+	for bounds.Min.Y < bounds.Max.Y && blank(bounds.Min.Y) {
+		bounds.Min.Y++
+	}
+	for bounds.Min.Y < bounds.Max.Y && blank(bounds.Max.Y-1) {
+		bounds.Max.Y--
+	}
+	return bounds
 }
 
 // typstDocument wraps a part in a page that fits it. The page rules come
@@ -138,19 +213,18 @@ func typstDocument(source string, part TypstOptions, ink color.Color, widthPoint
 // typstSVG compiles a whole Typst document and returns its pages as an SVG
 // document whose text is outlined, and the part of the first page's height
 // above its first baseline.
-func typstSVG(ctx context.Context, document string) ([]byte, float64, error) {
+func (s *Sources) typstSVG(ctx context.Context, document string, imports *TypstImports) ([]byte, float64, error) {
 	if err := typstCompiler.warm(context.Background()); err != nil {
 		return nil, 0, errors.New("cannot start the Typst renderer")
 	}
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
 	doc, err := instantiate(ctx, typstCompiler.engine, errors.New("the Typst part took too long to draw"))
 	if err != nil {
 		return nil, 0, err
 	}
 	defer doc.close()
-	if err := doc.input([]byte(document)); err != nil {
-		return nil, 0, err
-	}
-	n, err := doc.call("render")
+	n, err := s.renderTypst(ctx, doc, document, imports)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -95,8 +95,9 @@ func (m *App) applyLFSMenu(msg gitLFSMenuMsg) {
 			}
 		}
 		menu.Touch = m.touchViewer()
-		fw.SetContent(ui.BuildContextMenuFrame(m.Theme, menu))
-		w, h := m.contextMenuSize(ui.ContextMenuPopupWidth(menu), ui.ContextMenuPopupHeight(menu))
+		frame := ui.BuildContextMenuFrame(m.Theme, menu)
+		fw.SetContent(frame)
+		w, h := m.contextMenuSize(frame.Measure(m.width, m.height))
 		x, y := fw.Position()
 		fw.SetSize(w, h)
 		fw.SetPosition(m.clampShellPopupPosition(x, y, w, h))

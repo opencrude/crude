@@ -68,6 +68,9 @@ func (c *Cache[V]) Lookup(key string) (value V, ok bool, err error) {
 func (c *Cache[V]) Load(ctx context.Context, key string, prepare func(context.Context) (V, error)) (V, error) {
 	var zero V
 	for {
+		if ctx.Err() != nil {
+			return zero, ctx.Err()
+		}
 		c.mu.Lock()
 		if c.ctx.Err() != nil {
 			c.mu.Unlock()
@@ -178,12 +181,19 @@ func (c *Cache[V]) finish(e *cacheEntry[V], value V, err error) {
 		if err == nil && c.size != nil {
 			e.bytes = c.size(value)
 		}
-		e.elem = c.order.PushFront(e)
-		c.bytes += e.bytes
-		for c.order.Len() > 1 && (c.bytes > c.limit || c.order.Len() > cacheEntries) {
-			old := c.order.Remove(c.order.Back()).(*cacheEntry[V])
-			delete(c.entries, old.key)
-			c.bytes -= old.bytes
+		// A synchronous caller can consume a result that is too large to
+		// retain. An asynchronous caller must be able to pick it up via
+		// Lookup, or a redraw would start the same job forever.
+		if !e.async && e.bytes > c.limit {
+			delete(c.entries, e.key)
+		} else {
+			e.elem = c.order.PushFront(e)
+			c.bytes += e.bytes
+			for c.order.Len() > 1 && (c.bytes > c.limit || c.order.Len() > cacheEntries) {
+				old := c.order.Remove(c.order.Back()).(*cacheEntry[V])
+				delete(c.entries, old.key)
+				c.bytes -= old.bytes
+			}
 		}
 	}
 	close(e.done)

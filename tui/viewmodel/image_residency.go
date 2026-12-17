@@ -237,6 +237,11 @@ func (m *App) syncImageResidency() tea.Cmd {
 	for _, v := range r.visible {
 		if v.imageState.decoded.Pixels == nil && !v.imageState.failed {
 			protocol := m.terminals.images.protocol()
+			if decoded, ok := r.residentCopy(v.imageState.snapshot, protocol); ok {
+				v.imageState.decoded = decoded
+				m.presentPaneImage(v)
+				continue
+			}
 			if v.imageState.file && r.recent.Pixels != nil && v.imageState.snapshot.digest == r.recentDigest && (protocol == tea.ImageNone || r.recent.Resource.Supports(protocol)) {
 				v.imageState.decoded, r.recent = r.recent, imagepreview.Decoded{}
 				m.presentPaneImage(v)
@@ -246,6 +251,32 @@ func (m *App) syncImageResidency() tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// A snapshot digest is computed once on the read worker. The single load
+// lane lets another visible or recently hidden view supply the pixels.
+func (r *imageResidency) residentCopy(snapshot *paneImageSnapshot, protocol tea.ImageProtocol) (imagepreview.Decoded, bool) {
+	match := func(v *mainPaneView) bool {
+		s := &v.imageState
+		return snapshot != nil && s.snapshot != nil && s.decoded.Pixels != nil && s.snapshot.digest == snapshot.digest &&
+			(protocol == tea.ImageNone || s.decoded.Resource.Supports(protocol))
+	}
+	copyOf := func(v *mainPaneView) imagepreview.Decoded {
+		d := v.imageState.decoded
+		d.Resource = d.Resource.NewPlacementResource()
+		return d
+	}
+	for _, v := range r.visible {
+		if match(v) {
+			return copyOf(v), true
+		}
+	}
+	for e := r.warm.Front(); e != nil; e = e.Next() {
+		if v := e.Value.(*mainPaneView); match(v) {
+			return copyOf(v), true
+		}
+	}
+	return imagepreview.Decoded{}, false
 }
 
 func (m *App) selectedImageViews(dst []*mainPaneView) []*mainPaneView {

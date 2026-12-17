@@ -234,6 +234,8 @@ documents to read before changing each area.
 
 ### Issues (open user reports and requested work)
 
+- [Show every agent's work in the Background jobs deck](issues/2026-12-17-workspace-background-jobs.md)
+  requests collapsible Current agent and Other agents sections for all job types.
 - [Collapse and reopen panes from their dividers](issues/2026-12-16-pane-disclosure-triangles.md)
   requests the viewer and Git triangle controls on every pane boundary.
 

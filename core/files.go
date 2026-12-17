@@ -311,6 +311,28 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			return wire(runtime.savedWorkspaceActivity(ctx)), ctx.Err()
 		})
+	case coreprotocol.SavedWorkspaceResources:
+		var in coreprotocol.WorkspaceResourcesRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		runtime := a.runtime
+		if runtime == nil || in.Root == "" || in.ID != projectstore.ID(in.Root) {
+			return bad("invalid_request", "Select the workspace again.")
+		}
+		return work(func(ctx context.Context) (coreprotocol.Value, error) {
+			var out coreprotocol.WorkspaceResources
+			for _, target := range runtime.actors() {
+				if target.ws.RootPath == in.Root {
+					err := target.inspect(ctx, func() {
+						out.Items = target.ws.RecentResources()
+					})
+					return wire(out), err
+				}
+			}
+			// A cold workspace has no live resources. Do not start it.
+			return wire(out), ctx.Err()
+		})
 	case coreprotocol.HistoryAgentReceipts:
 		var in coreprotocol.AgentReceiptRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {

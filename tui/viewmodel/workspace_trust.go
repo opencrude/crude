@@ -142,6 +142,7 @@ func (m *App) handleWorkspaceTrustMessage(msg tea.Msg) (bool, tea.Cmd) {
 			m.refreshConfirmModal(ui.OverlayWorkspaceTrust, m.workspaceTrustFrame(p))
 		} else {
 			m.ws.ApplyPreferencesSave(msg.result)
+			m.refreshPictures()
 			m.overlayHost.Close(ui.OverlayWorkspaceTrust)
 		}
 		return true, nil

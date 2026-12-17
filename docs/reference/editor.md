@@ -64,6 +64,14 @@ grants no permission to overwrite an external disk conflict. See [private shared
 
 The core document owns the decision state; the shell only asks.
 
+**Unsaved documents** in the workspace row menu includes dirty shared
+documents without a visible tab, including unnamed buffers. The selection
+uses `document.open_unsaved` to check the retained identity and dirty state
+while attaching the editor. It never substitutes disk contents or a file
+viewer, even for a missing file or a text buffer with a viewer extension.
+Saving or discarding before the action makes that selection stale. Private
+editor recovery is separate.
+
 - Closing the last view of a changed file asks **Save / Discard / Cancel**
   (`ui.BuildDirtyCloseFrame`). Discard sends one `document.reload`: the text
   becomes the saved file as one author undo group, then the view closes. An
@@ -421,10 +429,14 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   raw text, links, labels, references and comments show as they will look and
   edit in place. Equations (`$x$` inline, `$ x $` on their own lines) and code
   (`#figure(...)`, `#table(...)`, `#box[...]` and other expressions) draw
-  with the Typst compiler, after the document's own `#set`, `#show` and
-  `#let` rules. The compiler is a bundled WebAssembly module with its fonts
-  built in, in the same sandbox as KaTeX and Mermaid. An `#import` or a file
-  that the code reads is not loaded. Enter continues a Typst list, and `\`
+  with the bundled Typst compiler, after the document's own `#import`,
+  `#set`, `#show` and `#let` rules. A Markdown `typst` fence is a separate
+  document. Both support the bundled packages offline, including CeTZ,
+  Fletcher, Touying, Lilaq and charged-ieee. Trust the folder to load
+  other versioned `@preview` packages
+  and local modules or bibliographies under the document folder. See
+  [Typst import limits](rich-content.md#typst-imports).
+  Enter continues a Typst list, and `\`
   at the end of a line breaks it. A part that fails to draw shows its source
   and the error.
 - A text file larger than the editor limit opens in a

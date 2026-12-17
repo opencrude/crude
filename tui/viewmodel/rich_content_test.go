@@ -249,6 +249,24 @@ func TestMarkdownPreviewShowsImagesBesideTheFile(t *testing.T) {
 	if app.liveMotion(false) || strings.Contains(text, "![") || strings.Contains(text, "img/diagram.png") || !strings.Contains(text, "The text after it.") {
 		t.Fatalf("the live view shows the image's Markdown or lost its text:\n%s", text)
 	}
+	// The Markdown itself did not change. A watcher invalidates the path,
+	// not the pixels of the last version or an unrelated file.
+	path := filepath.Join(ws.RootPath, "img", "diagram.png")
+	generation := app.images.pictures.generation
+	app.reloadLocalModelFiles(filepath.Join(ws.RootPath, "other.png"))
+	if generation != app.images.pictures.generation {
+		t.Fatal("unrelated file invalidated the pictures")
+	}
+	if err := os.WriteFile(path, richTestPNG(t, 160, 32), 0600); err != nil {
+		t.Fatal(err)
+	}
+	count := strings.Count(text, "▀") + strings.Count(text, "▄")
+	app.reloadLocalModelFiles(path)
+	app.presentImmediateFrame()
+	pumpMarkdown(t, app, sink, func() bool {
+		after := liveText(app, md)
+		return strings.Count(after, "▀")+strings.Count(after, "▄") > count
+	})
 }
 
 const svgDiagram = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">

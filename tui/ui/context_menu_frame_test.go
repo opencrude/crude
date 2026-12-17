@@ -23,12 +23,6 @@ func renderContextMenuFrame(t *testing.T, st *ContextMenuState) (*surface.Surfac
 	}
 	cw := BuildContextMenuFrame(th, st)
 	w, h := cw.Measure(80, 40)
-	if cw2 := ContextMenuPopupWidth(st); cw2 > 0 {
-		w = cw2
-	}
-	if ch := ContextMenuPopupHeight(st); ch > 0 {
-		h = ch
-	}
 	surf := surface.NewSurface("ctx", w, h, cell.TransparentBlank())
 	ctx := &wm.RenderContext{Theme: th, Focused: true}
 	cw.Render(surf, ctx)
@@ -371,6 +365,64 @@ func TestSearchableContextMenuRanksDepthBeforeCase(t *testing.T) {
 	items := ContextMenuList(cw).Items()
 	if len(items) != 3 || items[0].Label != "agent tools" || items[1].Label != "Agent menu" || items[2].Label != "agent" {
 		t.Fatalf("menu should prefer the typed case at this level before the nested exact hit: %v", items)
+	}
+}
+
+func TestSearchableContextMenuGapAndTouchAnchor(t *testing.T) {
+	for _, touch := range []bool{false, true} {
+		st := QuickMenu("", ContextMenuItem{Label: "Only result"})
+		st.Touch, st.SearchPlaceholder = touch, "Search"
+		surf, cw := renderContextMenuFrame(t, st)
+		if !rowContains(surf, 3, "Only result") || rowContains(surf, 2, "Only result") {
+			t.Errorf("touch=%t: first result belongs below the gap: %q / %q", touch, plainRow(surf, 2), plainRow(surf, 3))
+		}
+		if _, _, ok := ContextMenuRowAt(cw, 4, 2); ok {
+			t.Error("the gap must not activate a result")
+		}
+		for y := 3; y < surf.Bounds().H-1; y++ {
+			if _, anchor, ok := ContextMenuRowAt(cw, 4, y); !ok || anchor != 3 {
+				t.Errorf("row at %d anchors at %d, hit=%v", y, anchor, ok)
+			}
+		}
+	}
+}
+
+func TestContextMenuFileIconsFollowTheFileNotTheLabel(t *testing.T) {
+	const file = `C:\work\codexio\integration_test.go`
+	const label = "integration_test.go"
+	const glyph = "\ue627"
+	row := ContextMenuItem{ID: "doc-1", Label: label, Detail: "codexio", FilePath: file, SearchText: file}
+	for _, cfg := range []struct{ icons, nerd bool }{{true, true}, {true, false}, {false, true}} {
+		th := theme.DefaultDark()
+		th.Tree.Config.ShowIcons = cfg.icons
+		th.Tree.Config.UseNerdFont = &cfg.nerd
+		want := cfg.icons && cfg.nerd
+		sub := QuickMenu("", row, ContextMenuItem{Label: label})
+		sub.SearchPlaceholder = "Find a document"
+		root := QuickMenu("", ContextMenuItem{Label: "Unsaved documents", Submenu: sub})
+		root.SearchPlaceholder = "Search"
+		for _, menu := range []*ContextMenuState{sub, root} {
+			frame := BuildContextMenuFrame(th, menu)
+			w, h := frame.Measure(80, 20)
+			if menu == root {
+				frame.Host().Deliver(ContextMenuFilterID, tea.PasteMsg{Content: "codexio"})
+				w = 60 // leave room for the breadcrumb as well
+			}
+			surf := surface.NewSurface("menu", w, h, cell.TransparentBlank())
+			frame.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
+			line := plainRow(surf, 3)
+			if strings.Contains(line, glyph+" "+label) != want || !strings.Contains(line, label) || !strings.Contains(line, "codexio") {
+				t.Fatalf("icons=%v nerd=%v: %q", cfg.icons, cfg.nerd, line)
+			}
+			if menu == sub && strings.Contains(plainRow(surf, 4), glyph) {
+				t.Fatal("a command resembling a filename gained a file icon")
+			}
+			item, _ := ContextMenuList(frame).Selected()
+			payload := item.Payload.(ContextMenuPayload)
+			if target, ok := payload.Item(); !ok || target.ID != "doc-1" || target.Label != label || target.SearchText != file {
+				t.Fatalf("icon changed the action target: %+v", target)
+			}
+		}
 	}
 }
 

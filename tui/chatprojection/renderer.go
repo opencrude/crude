@@ -99,6 +99,7 @@ type Renderer struct {
 	commandSettlements   map[string]commandSettlement
 	commandRefs          map[string][]string
 	exportSnapshot       MessageRowsSnapshot
+	exportHeights        []int // reused scratch: heights of dirty items before render
 	exportRevision       uint64
 	exportWidth          int
 	exportScrollbarW     int
@@ -406,7 +407,11 @@ func (r *Renderer) SetSize(w, h int) {
 		}
 		r.streamCache = streamBodyCache{}
 		r.thought = thoughtBody{}
-		r.mdRenderers = nil
+		// Renderers are keyed by width. Keep the last few, so that a pane
+		// that toggles between two widths does not build them again.
+		if len(r.mdRenderers) >= 4 {
+			r.mdRenderers = nil
+		}
 		r.vl.InvalidateHeights()
 		r.vl.InvalidateAll()
 	}
@@ -1225,15 +1230,17 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	}
 	geometryChanged := r.exportSnapshot.Generation == 0 || r.exportWidth != width || r.exportScrollbarW != scrollbarW
 	replaceRows := geometryChanged || len(r.exportSnapshot.Rows) != r.vl.ItemCount()
+	// dirty is ascending; oldHeights[k] is the height of item dirty[k].
 	dirty := make([]int, 0)
-	oldHeights := make(map[int]int)
+	oldHeights := r.exportHeights[:0]
 	for i := 0; i < r.vl.ItemCount(); i++ {
 		item := r.vl.Item(i)
 		if item != nil && (item.Dirty || item.Rendered == nil) {
 			dirty = append(dirty, i)
-			oldHeights[i] = item.Height
+			oldHeights = append(oldHeights, item.Height)
 		}
 	}
+	r.exportHeights = oldHeights[:0]
 	r.prepareRender(width)
 	r.applyCommandReveal(width)
 	r.materializeOffscreen(width)
@@ -1249,13 +1256,14 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	// offscreen dirty items retain previous/estimated heights until exposed.
 	heightChanged := false
 	renderedDirty := dirty[:0]
-	for _, i := range dirty {
+	wasDirty := slices.Clone(dirty)
+	for k, i := range wasDirty {
 		item := r.vl.Item(i)
 		if item == nil || item.Dirty {
 			continue
 		}
 		renderedDirty = append(renderedDirty, i)
-		if oldHeights[i] != item.Height {
+		if oldHeights[k] != item.Height {
 			heightChanged = true
 		}
 	}
@@ -1282,16 +1290,17 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 		for i := range changedIndices {
 			changedIndices[i] = i
 		}
-		wasDirty := make(map[int]bool, len(dirty))
-		for _, i := range dirty {
-			wasDirty[i] = true
-		}
+		next := 0 // the first entry of wasDirty that is not below i
 		for i := range rows {
+			for next < len(wasDirty) && wasDirty[next] < i {
+				next++
+			}
 			item := r.vl.Item(i)
 			if item == nil {
 				continue
 			}
-			if !geometryChanged && !wasDirty[i] && i < len(previous) && previous[i].ID == item.ID {
+			dirtyRow := next < len(wasDirty) && wasDirty[next] == i
+			if !geometryChanged && !dirtyRow && i < len(previous) && previous[i].ID == item.ID {
 				rows[i] = previous[i]
 				continue
 			}

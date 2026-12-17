@@ -11,6 +11,7 @@ import (
 
 const (
 	DocumentOpen            = "document.open"
+	DocumentOpenUnsaved     = "document.open_unsaved"
 	DocumentCreateUntitled  = "document.create_untitled"
 	DocumentOpenUntitled    = "document.open_untitled"
 	DocumentSaveUntitled    = "document.save_untitled"

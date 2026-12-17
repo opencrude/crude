@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -79,6 +80,25 @@ func TestSavedWorkspaceActivityObservesDetachedWorkWithoutOpeningColdProjects(t 
 	if terminal.ID == "" || !terminal.Alive {
 		t.Fatalf("terminal did not mount: %+v", terminal)
 	}
+	var status coreprotocol.CoreStatus
+	if err := observer.Call(t.Context(), "", coreprotocol.CoreStatusMethod, &coreprotocol.Empty{}, &status); err != nil {
+		t.Fatal(err)
+	}
+	var programs []string
+	for _, w := range status.Workspaces {
+		if w.Root == root {
+			if !w.Busy() {
+				t.Fatal("status marked a workspace with a running program idle")
+			}
+			programs = w.TerminalWork
+		}
+	}
+	if len(programs) != 1 || !strings.Contains(programs[0], terminal.DisplayName()) || !strings.Contains(status.WindowDetail, root) {
+		t.Fatalf("status did not identify the terminal and its window: %v / %s", programs, status.WindowDetail)
+	}
+	if why := runtime.updateRestartBlocker(t.Context()); !strings.Contains(why, terminal.DisplayName()) || !strings.Contains(why, filepath.Base(root)) {
+		t.Fatalf("restart did not name the active terminal and workspace: %s", why)
+	}
 	a := deletionActor(t, runtime, authorID)
 	inspectDeletionActor(t, a, func() {
 		running := agentstate.New("running", nil, a.ws.Logger)
@@ -88,10 +108,23 @@ func TestSavedWorkspaceActivityObservesDetachedWorkWithoutOpeningColdProjects(t 
 	})
 	resourceTopicCall(t, author, authorID, coreprotocol.Detach, &coreprotocol.Empty{}, nil)
 	read(1, 1, 1)
+	resources, err := view.ReadWorkspaceResources(t.Context(), rootID, root)
+	if err != nil || len(resources.Documents) != 1 || resources.Documents[0].ID != snapshot.ID ||
+		resources.Documents[0].Name != source || resources.Documents[0].Path != filepath.Join(root, source) ||
+		len(resources.Terminals) != 1 || resources.Terminals[0].ID != terminal.ID ||
+		len(resources.Agents) != 1 || resources.Agents[0].ID != "running" {
+		t.Fatalf("the detached badges did not resolve to their owners: %+v %v", resources, err)
+	}
+	if _, err := view.ReadWorkspaceResources(t.Context(), rootID, observerRoot); err == nil {
+		t.Fatal("wrong workspace identity admitted")
+	}
+	if _, err := view.ReadWorkspaceResources(t.Context(), coldID, coldRoot); err != nil || len(runtime.actors()) != 2 {
+		t.Fatalf("listing cold resources opened the project: %v", err)
+	}
 
 	author, authorID = topicResourceConnection(t, runtime, root, "activity-author-returned")
 	var reopen document.Snapshot
-	resourceTopicCall(t, author, authorID, coreprotocol.DocumentOpen, coreprotocol.DocumentOpenRequest{Path: source}, &reopen)
+	resourceTopicCall(t, author, authorID, coreprotocol.DocumentOpenUnsaved, coreprotocol.DocumentReadRequest{ID: resources.Documents[0].ID}, &reopen)
 	if reopen.ID != snapshot.ID || !reopen.Dirty {
 		t.Fatalf("return did not reopen the retained document: %+v", reopen)
 	}
@@ -101,6 +134,9 @@ func TestSavedWorkspaceActivityObservesDetachedWorkWithoutOpeningColdProjects(t 
 	}, &saved)
 	if saved.Dirty || string(saved.Text) != "after" {
 		t.Fatalf("saved text still reported dirty: %+v", saved)
+	}
+	if err := author.Call(t.Context(), authorID, coreprotocol.DocumentOpenUnsaved, coreprotocol.DocumentReadRequest{ID: reopen.ID}, &reopen); err == nil {
+		t.Fatal("stale selection substituted a clean disk file for the unsaved document")
 	}
 	resourceTopicCall(t, author, authorID, coreprotocol.TerminalClose, &coreprotocol.TerminalIDRequest{ID: terminal.ID}, nil)
 	inspectDeletionActor(t, a, func() { a.ws.AgentMgr.Remove("running") })

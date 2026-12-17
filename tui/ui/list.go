@@ -409,8 +409,8 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 			}
 			if item.Icon != "" {
 				width += rendering.VisibleWidth(item.Icon) + 1
-			} else if glyph, _ := l.tokens.FileIcon(item.FilePath); glyph != "" {
-				width += rendering.VisibleWidth(glyph) + 1
+			} else {
+				width += l.tokens.fileIconWidth(item.FilePath)
 			}
 			if item.Detail != "" {
 				width += TableMinGap + rendering.VisibleWidth(item.Detail)

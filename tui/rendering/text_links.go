@@ -41,6 +41,9 @@ func WebLinks(text string) []TextLink {
 func TextLinks(text string) []TextLink {
 	links := WebLinks(text)
 	web := len(links)
+	if !mayHoldFileReference(text) {
+		return links
+	}
 	for from, stop := range fileReferenceRanges([]byte(text)) {
 		inside := slices.ContainsFunc(links[:web], func(other TextLink) bool { return from < other.End && other.Start < stop })
 		if link := cell.NewLink(text[from:stop], ""); link != nil && link.File() && !inside {
@@ -51,4 +54,21 @@ func TextLinks(text string) []TextLink {
 		slices.SortFunc(links, func(a, b TextLink) int { return a.Start - b.Start })
 	}
 	return links
+}
+
+// mayHoldFileReference is false only when no token of text can hold a path
+// separator or an inner dot. A dot at the end of a token is always trimmed,
+// so most prose needs no copy and no token scan.
+func mayHoldFileReference(text string) bool {
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case '/', '\\':
+			return true
+		case '.':
+			if i+1 < len(text) && !strings.ContainsRune(" \t\n\r\v\f<>\"'`,;", rune(text[i+1])) {
+				return true
+			}
+		}
+	}
+	return false
 }

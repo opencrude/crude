@@ -127,7 +127,7 @@ func MermaidSVG(ctx context.Context, source string, theme MermaidTheme) ([]byte,
 // FitMermaid draws Mermaid source for terminal cells, as Fit draws an SVG.
 // Run it on a worker.
 func FitMermaid(ctx context.Context, source string, theme MermaidTheme, options FitOptions) (Fitted, error) {
-	svg, err := MermaidSVG(ctx, source, theme)
+	svg, err := options.Sources.diagram(ctx, source, theme)
 	if err != nil {
 		return Fitted{}, err
 	}

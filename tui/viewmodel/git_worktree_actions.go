@@ -138,7 +138,7 @@ func (m *App) applyGitWorktreeAction(msg gitWorktreeActionMsg) {
 		if len(msg.paths) > 1 {
 			items := make([]ui.ContextMenuItem, 0, len(msg.paths)+1)
 			for _, path := range msg.paths {
-				items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(path), Disabled: true})
+				items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(path), FilePath: path, Disabled: true})
 			}
 			items = append(items, ui.ContextMenuItem{Label: "Apply to " + gitCountNoun(len(msg.paths), "file") + "…", Action: func() { m.confirmGitPatchApply(msg) }})
 			m.openGitPushMenu("Review patch", items)

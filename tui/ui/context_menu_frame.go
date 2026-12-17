@@ -77,7 +77,7 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 	list.SetItems(items)
 	selectContextMenuCursor(list, st)
 
-	w := ContextMenuPopupWidth(st)
+	w := contextMenuPopupWidth(st, tokens)
 	h := ContextMenuPopupHeight(st)
 	frame := NewWindowFrame(NewID(RootID, "context-menu"), FramePopover, tokens)
 	frame.SetTitle("") // no title for context menus
@@ -187,7 +187,7 @@ func rankContextMenuRows(rows []ListItem, query textsearch.ListQuery) {
 func contextMenuRow(id string, item ContextMenuItem, payload ContextMenuPayload) ListItem {
 	return ListItem{
 		ID: id, Label: item.Label, Detail: item.Detail, SearchText: item.SearchText, Trailing: item.Trailing,
-		Disabled: item.Disabled, Payload: payload,
+		FilePath: item.FilePath, Disabled: item.Disabled, Payload: payload,
 	}
 }
 
@@ -251,15 +251,23 @@ func contextMenuRowPainter(columns contextMenuColumns) ListRowPainter {
 		}
 		if payload.Path != "" {
 			// A result keeps its own label whole; the path gives way first.
-			prefix := payload.Path + contextMenuPathSeparator
-			room := available - rendering.VisibleWidth(item.Label) - TableMinGap - rendering.VisibleWidth(item.Detail)
+			room := available - tokens.fileIconWidth(item.FilePath) - rendering.VisibleWidth(item.Label) - TableMinGap - rendering.VisibleWidth(item.Detail) - rendering.VisibleWidth(contextMenuPathSeparator)
 			if room > 1 {
-				prefix = rendering.TruncateVisual(prefix, room, "…")
+				prefix := rendering.TruncateVisual(payload.Path, room, "…") + contextMenuPathSeparator
 				written := rendering.VisibleWidth(prefix)
 				buf.WriteString(x+left, y, prefix, muted, bg, 0)
 				left += written
 				available -= written
 			}
+		}
+		if item.FilePath != "" {
+			ink := cell.NoColor
+			if st == StateFocused || st == StateSelected || st == StateDisabled {
+				ink = fg
+			}
+			advance := tokens.PaintFileIcon(buf, x+left, y, available, item.FilePath, ink, bg)
+			left += advance
+			available -= advance
 		}
 		paintMenuDetail(buf, x+left, y, available, item.Label, item.Detail, fg, muted, bg, attr)
 	}
@@ -318,10 +326,9 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 	listY := 0
 	if m.filter != nil {
 		filterH := min(r.H, 1)
-		listY = filterH
-		if r.H >= m.list.pinnedBottomRows*m.list.stride()+4 {
-			listY++
-		}
+		// Give up the gap only if a whole result would no longer fit.
+		// At short heights the list already unpins its command rows.
+		listY = max(filterH, min(contextMenuSearchHeight(true), r.H-m.list.stride()))
 		m.filter.Layout(ctx, Rect{W: r.W, H: filterH})
 	}
 	listH := max(0, r.H-listY)
@@ -341,9 +348,14 @@ func (m *contextMenuBody) refresh(stable bool) {
 	}
 	items, pinned := contextMenuListItems(m.state, query)
 	m.list.pinnedBottomRows = pinned
-	previous, _ := m.list.Selected()
+	previous, selectedBefore := m.list.Selected()
+	m.list.hoverIdx = -1
 	if stable {
 		m.list.SetItemsStable(items)
+		if !selectedBefore && query.Empty() {
+			// Loading or refreshing a passive level is not pointer input.
+			m.list.Selection().ClearSelection()
+		}
 	} else {
 		m.list.SetItems(items)
 		m.list.Scroll().ScrollTo(0)
@@ -383,7 +395,8 @@ func RefreshContextMenu(cw *ComponentWidget) {
 	if body, ok := cw.Host().Component("context-menu/body").(*contextMenuBody); ok {
 		body.refresh(true)
 		setContextMenuColumns(body.list, body.state.columns())
-		cw.preferW = ContextMenuPopupWidth(body.state)
+		cw.preferW = contextMenuPopupWidth(body.state, cw.Host().Tokens())
+		cw.preferH = ContextMenuPopupHeight(body.state)
 		cw.Host().MarkLayout()
 		cw.MarkContentDirty()
 	}
@@ -410,21 +423,33 @@ func ContextMenuList(cw *ComponentWidget) *List {
 
 // ContextMenuRowAt returns the row under a window-local point and the
 // window-local row it occupies. A row spans the frame padding on its left;
-// separators, headers, gaps and the scrollbar are not rows.
+// separators, headers, gaps and the scrollbar are not rows. This passive
+// read includes disabled items, which may still have a context menu.
 func ContextMenuRowAt(cw *ComponentWidget, x, y int) (ContextMenuPayload, int, bool) {
-	list, index, ok := contextMenuRowIndex(cw, x, y)
+	list, index, anchor, ok := contextMenuRowIndex(cw, x, y)
 	if !ok {
 		return ContextMenuPayload{}, 0, false
 	}
 	payload, ok := list.items[index].Payload.(ContextMenuPayload)
-	return payload, y, ok
+	return payload, anchor, ok
+}
+
+// ClearContextMenuCursor opens a pointer-driven level without choosing a
+// row for the user. The menu's keyboard starting point stays intact.
+func ClearContextMenuCursor(cw *ComponentWidget) {
+	if list := ContextMenuList(cw); list != nil && (list.SelectedIndex() >= 0 || list.hoverIdx >= 0) {
+		list.Selection().ClearSelection()
+		list.hoverIdx = -1
+		cw.Host().MarkPaint()
+		cw.MarkContentDirty()
+	}
 }
 
 // SelectContextMenuRowAt selects the row under a window-local point, as a
 // pointer does, and reports whether it is a row.
 func SelectContextMenuRowAt(cw *ComponentWidget, x, y int) bool {
-	list, index, ok := contextMenuRowIndex(cw, x, y)
-	if !ok {
+	list, index, _, ok := contextMenuRowIndex(cw, x, y)
+	if !ok || !list.items[index].Selectable() {
 		return false
 	}
 	if list.SelectedIndex() != index {
@@ -436,20 +461,23 @@ func SelectContextMenuRowAt(cw *ComponentWidget, x, y int) bool {
 	return true
 }
 
-func contextMenuRowIndex(cw *ComponentWidget, x, y int) (*List, int, bool) {
+func contextMenuRowIndex(cw *ComponentWidget, x, y int) (*List, int, int, bool) {
 	list := ContextMenuList(cw)
 	if list == nil || cw.Host() == nil {
-		return nil, 0, false
+		return nil, 0, 0, false
 	}
 	r, ok := cw.Host().ScreenRect(list.ID())
 	if !ok || x < 0 || x >= r.X+r.W || y < r.Y || y >= r.Y+r.H {
-		return nil, 0, false
+		return nil, 0, 0, false
 	}
 	index := list.indexAtRow(y - r.Y)
-	if index < 0 || index >= len(list.items) || !list.items[index].Selectable() {
-		return nil, 0, false
+	if index < 0 || index >= len(list.items) {
+		return nil, 0, 0, false
 	}
-	return list, index, true
+	for list.continuesRow(y - r.Y) {
+		y--
+	}
+	return list, index, y, true
 }
 
 // ContextMenuSelection returns the selected row and the window-local row it
@@ -509,6 +537,7 @@ func ApplyContextMenuCursor(cw *ComponentWidget, st *ContextMenuState) {
 		return
 	}
 	if selectContextMenuCursor(list, st) {
+		list.hoverIdx = -1
 		if h := cw.Host(); h != nil {
 			h.MarkPaint()
 		}

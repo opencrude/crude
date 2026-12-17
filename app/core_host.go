@@ -436,13 +436,8 @@ func connectCoreWaiting(ctx context.Context, home, clientID string, waiting func
 
 	owner, cancelOwner := context.WithTimeout(ctx, coreOwnerWait)
 	defer cancelOwner()
-	waitingOnce := sync.OnceFunc(func() {
-		if waiting != nil {
-			waiting()
-		}
-	})
 	for attempt := 1; ; attempt++ {
-		startErr := confirmCoreStart(owner, home, waitingOnce)
+		startErr := confirmCoreStart(owner, home, waiting)
 		switch {
 		case startErr == nil:
 			if err := ctx.Err(); err != nil {
@@ -471,7 +466,9 @@ func connectCoreWaiting(ctx context.Context, home, clientID string, waiting func
 		if !errors.Is(err, coreclient.ErrNoCarrier) && !isCoreDraining(err) {
 			return nil, fmt.Errorf("connect to existing core: %w", err)
 		}
-		waitingOnce()
+		if waiting != nil {
+			waiting()
+		}
 		if err := retry.Wait(owner, retry.Exponential(attempt, 25*time.Millisecond, 250*time.Millisecond)); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()

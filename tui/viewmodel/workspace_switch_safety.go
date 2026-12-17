@@ -23,6 +23,7 @@ type remoteWorkspaceSwitchIntent struct {
 	owner          shellport.Workspace
 	sequence       uint64
 	root, resumeID string
+	target         *workspaceResourceTarget
 	attaching      bool
 	prompt         *editor.Editor
 	saving         bool

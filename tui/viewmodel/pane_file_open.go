@@ -44,6 +44,7 @@ type paneFilePrepared struct {
 	model       *scene3d.Scene
 	modelFiles  []string // the files that model refers to
 	modelTab    window.TabID
+	pdfFile     bool
 	recovery    clientstate.EditorRecoveryRecord
 	recoveryErr error
 	snapshot    *document.Snapshot
@@ -100,10 +101,18 @@ func (m *App) openPaneFilesContext(ctx context.Context, paths []string, group wi
 // openPaneFilesChecked opens paths; with existing set, a path opens only if
 // it is an open named buffer or an existing file, and no document is created.
 func (m *App) openPaneFilesChecked(ctx context.Context, paths []string, group window.GroupID, existing bool) tea.Cmd {
-	return m.preparePaneFiles(ctx, paths, group, existing, "")
+	return m.preparePaneFiles(ctx, paths, group, paneFileOptions{existing: existing})
 }
 
-func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window.GroupID, existing bool, newFile string) tea.Cmd {
+type paneFileOptions struct {
+	existing bool
+	newFile  string
+	// In this mode the inputs are retained document IDs, never viewer or
+	// disk paths. The map holds display names for a failed or stale open.
+	unsaved map[string]string
+}
+
+func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window.GroupID, options paneFileOptions) tea.Cmd {
 	m.panes.fileOpenSeq++ // An empty request also cancels an earlier pending open.
 	if len(paths) == 0 || m.Win == nil || m.editor.buffers == nil || !m.Win.HasGroup(group) {
 		return nil
@@ -122,8 +131,10 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	// The inspected missing leaf is a new text document even when its name
 	// happens to have an image extension. The document writer still checks
 	// whether a file appeared before Save.
-	isImage := func(path string) bool { return path != newFile && imagepreview.RasterPath(path) }
-	isModel := func(path string) bool { return path != newFile && modelFilePath(path) }
+	viewer := func(path string) bool { return options.unsaved == nil && path != options.newFile }
+	isImage := func(path string) bool { return viewer(path) && imagepreview.RasterPath(path) }
+	isModel := func(path string) bool { return viewer(path) && modelFilePath(path) }
+	isPDF := func(path string) bool { return viewer(path) && pdfFilePath(path) }
 	existingImages := make(map[string]window.TabID)
 	existingModels := make(map[string]window.TabID)
 	var imageStore *paneImageStore
@@ -156,10 +167,10 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 		defer cancel()
 		prepared := editor.NewBufferManager()
 		for _, path := range paths {
-			if image, model := isImage(path), isModel(path); image || model {
+			if image, model, pdf := isImage(path), isModel(path), isPDF(path); image || model || pdf {
 				// A viewer file is read once through the client file
 				// authority; it never becomes a text document.
-				file := paneFilePrepared{path: path, requested: path, imageFile: image, modelFile: model}
+				file := paneFilePrepared{path: path, requested: path, imageFile: image, modelFile: model, pdfFile: pdf}
 				if remoteFiles {
 					file.path = files.CanonicalClientPath(path)
 				} else {
@@ -186,12 +197,15 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 				continue
 			}
 			if connected {
-				s, err := msg.refs.open(ctx, path, existing)
+				s, err := msg.refs.open(ctx, path, options)
 				if first, external, ok := prepareLargeFile(ctx, ws, root, path, err); ok {
 					msg.files = append(msg.files, paneFilePrepared{path: first.Path, requested: path, large: first, largeExternal: external})
 					continue
 				}
 				file := paneFilePrepared{path: documentEditorKey(s), requested: path, err: err, snapshot: &s}
+				if err != nil && options.unsaved != nil {
+					file.requested = options.unsaved[path]
+				}
 				if config := s.OpenConfig; config != nil {
 					file.configRead, file.configPath, file.config = true, config.Path, config.Choices
 					if config.Error != "" {
@@ -213,7 +227,7 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 				// not read an already open document from disk, even privately.
 				file.existing = msg.manager.Get(file.path) != nil
 				if !file.existing {
-					file.buffer, file.err = prepared.OpenPath(file.path, existing)
+					file.buffer, file.err = prepared.OpenPath(file.path, options.existing)
 				}
 			}
 			msg.files = append(msg.files, file)
@@ -360,7 +374,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			}
 			continue
 		}
-		if file.err != nil && (file.imageFile || file.modelFile || file.snapshot != nil) {
+		if file.err != nil && (file.imageFile || file.modelFile || file.pdfFile || file.snapshot != nil) {
 			failed(file, file.err)
 			continue
 		}
@@ -375,6 +389,15 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 				opened = true
 			} else {
 				failed(file, errors.New("image view unavailable"))
+			}
+			continue
+		}
+		if file.pdfFile {
+			// The view opens the file itself and shows why it cannot.
+			if m.showPanePDF(file.path, msg.group, foreground) {
+				opened = true
+			} else {
+				failed(file, errors.New("PDF view unavailable"))
 			}
 			continue
 		}
@@ -491,6 +514,9 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		}
 		if tab == nil {
 			tab = m.Win.GroupTabByTitle(msg.group, modelTabTitle(activePath))
+		}
+		if tab == nil {
+			tab = m.Win.GroupTabByTitle(msg.group, pdfTabTitle(activePath))
 		}
 		if tab != nil {
 			if msg.entryFile == msg.activePath {

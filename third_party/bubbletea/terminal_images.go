@@ -24,6 +24,7 @@ const (
 // Its zero value is not a valid resource.
 type TerminalImage struct {
 	id      uint32
+	source  uint32 // immutable pixel identity, shared by placement copies
 	preview uint32 // earlier resolution of exactly the same drawing
 	png     string
 	pixels  image.Image
@@ -36,7 +37,7 @@ func (i *TerminalImage) Refines(preview *TerminalImage) *TerminalImage {
 		return i
 	}
 	next := *i
-	next.preview = preview.ID()
+	next.preview = preview.sourceID()
 	return &next
 }
 
@@ -64,7 +65,18 @@ func (i *TerminalImage) NewPlacementResource() *TerminalImage {
 		}
 		id = binary.BigEndian.Uint32(b[:])
 	}
-	return &TerminalImage{id: id, png: i.png, pixels: i.pixels}
+	source := i.sourceID()
+	if source == 0 {
+		source = id
+	}
+	return &TerminalImage{id: id, source: source, png: i.png, pixels: i.pixels}
+}
+
+func (i *TerminalImage) sourceID() uint32 {
+	if i != nil && i.source != 0 {
+		return i.source
+	}
+	return i.ID()
 }
 
 // ID returns the immutable terminal image ID, or zero for a nil resource.

@@ -126,7 +126,7 @@ func BuildFindReplaceFrame(th *theme.Theme, spec FindReplaceFrameSpec) *Componen
 	w = max(w, widthFloor)
 	w = min(w, 90)
 
-	find := newSearchInput(FRFindField, tokens)
+	find := NewSearchInput(FRFindField, tokens)
 	find.SetBackgroundColor(FilterSurface(tokens))
 	find.SetPlaceholder("Find")
 	find.SetValue(spec.FindValue)

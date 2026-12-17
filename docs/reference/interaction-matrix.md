@@ -49,6 +49,7 @@ and run. Use **Stop current run** in the menu to keep a draft while stopping.
 | Files / Agents / Terminals / Git | Ctrl+Shift+E / A, Ctrl+Alt+U / G | Files and Agents are rail destinations; Terminals and Git are bottom-dock destinations (footer pills). Rail and panel bodies expose destination-aware context menus |
 | Recent Workspaces | Rail below Agents; palette **Switch Workspace** | Shared sidebar icon/search/count chrome and a New workspace command row, with no Refresh row. Most recently accessed first (successful core attachment, not session creation or background activity). Single click on a name or path, or Enter, requests opening; every different-workspace route (home, rail/context menu, folder picker, cross-workspace session resume) previews the exact destination with Open workspace / Cancel and Cancel focused. Approval proceeds through dirty-file/draft safety; Esc or outside clicks never silently switch. Opening Current promotes a file-only shell in place; otherwise it is a no-op. New workspace opens the folder picker; context-menu Refresh retains usable rows on failure. Short rails keep it reachable through More and the palette. |
 | Workspace switcher | Click the workspace path in the header | **Search workspaces** starts focused. Search full paths and names with the same fuzzy match as Home and the rail. Use Up/Down, Page Up/Down, the wheel or the scrollbar to browse. Click or Enter previews the selected workspace. Esc clears the search first, then closes the popup. **New workspace** and **Refresh recent workspaces** stay below the list while it scrolls. At very short heights, scroll to the commands. The popup does not cover the shell footer. |
+| Workspace resources | Row menu, Shift+F10 or right-click in Recent Workspaces and Home; right-click in the header switcher | Search across unsaved documents, open terminals and running agents, or enter a group to narrow the results. Open one item, all listed unsaved documents or all listed terminals. Esc clears the filter before returning to the parent menu. |
 | Application Settings | activity-bar gear | Bottom rail gear opens Application Settings (VS Code manage control); right-click also offers Workspace Settings |
 | Performance | Bottom-bar **Performance**; **More** on narrow terminals; palette **Performance** | App-owned dashboard, available without a session. Toggles the retained bottom panel; recent stalls change the button's severity, not its availability. No session slash command. |
 | Core connection details | Hover/click the **Crude** wordmark; palette **Connection Details** | Healthy brand stays quiet; connecting/reconnecting tides, slow links show ! and unavailable links x. Passive native popover shows the backend, a color-coded State value, transport, round trip and any recovery guidance, with **Connections** and **Close** actions. Moving into it keeps it open; explicit click or palette opening enables keyboard reading, Tab reaches actions, and wheel/PgUp/PgDn browse. Copy selected text explicitly. Hover never changes the draft or active pane. Leave/Esc/outside/modal/workspace changes dismiss it. |
@@ -126,6 +127,7 @@ on return or restart. Header telemetry follows the focused group.
 | Image file viewer | File tree or Open File in Pane; wheel or `+`/`-` zoom, `0` fits, arrows / drag pan, Shift+wheel pans sideways, Esc or Ctrl+W closes | Mouse zoom keeps the source point under the pointer where bounds permit. Read-only PNG, JPEG, GIF first frame, WebP and BMP tabs; SVG remains source. Independent pane views use Kitty or Sixel pixels when supported and a cell preview otherwise. Close and reopen to read external file changes. |
 
 | 3D model view | File tree, Go to File or Open File in Pane opens an OBJ, STL, PLY, OFF, glTF or GLB file; see [3D model view](#3d-model-view) | Read-only. Each pane view has its own camera. Kitty or Sixel pixels when supported, a cell preview otherwise. A change to the file in the project folder reloads the model and keeps the camera; see [3D model files](main-view-panes.md#3d-model-files). |
+| PDF view | File tree, Go to File or Open File in Pane opens a `.pdf` file; see [PDF view](#pdf-view) | Read-only. Each pane view has its own place and zoom. Kitty or Sixel pixels when supported. Text terminals show wrapped text or a half-block image. A change to the file in the project folder reopens it at the same place; see [PDF files](main-view-panes.md#pdf-files). |
 | Notebook view | File tree, Go to File or Open File in Pane opens an `.ipynb` file; see [Notebook view](#notebook-view) | An editor tab that shows cells. Alt+V shows the JSON source and again the cells. Cell changes are editor edits, so Undo and Save work as in every file. Kernels run in the core. |
 
 ### 3D model view
@@ -141,8 +143,33 @@ switching, palette, Ctrl+W, quit) work as in every tab.
 | Reset the view | `0` or R; toolbar Reset view | Returns to the first view of the model, or of the new model after a reload |
 | Change the style | W; toolbar Change style | Solid, solid with edges, wireframe |
 | Show or hide the axes | A | |
-| Toolbar | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
+| Tool strip | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
 | Close | Esc or Ctrl+W | Closes the tab, as Esc closes an image tab |
+
+### PDF view
+
+The view takes the keys while its tab is focused. Shell chords (tab
+switching, palette, Ctrl+W, quit) work as in every tab.
+
+| Action | Binding / control | Notes |
+|--------|-------------------|-------|
+| Scroll | Wheel; arrows or H, J, K, L; Ctrl+D / Ctrl+U half a screen; Page Down, Space / Page Up, Shift+Space a screen | Shift+wheel scrolls sideways. A key scroll eases to its target on Kitty and jumps on Sixel |
+| Start, end | Home or G; End or Shift+G | |
+| Next or previous page | `]` / `[`; Ctrl+Page Down / Ctrl+Page Up; strip arrows | |
+| Text or page image | T; strip Text | The text view wraps the current page. Scans without text stay in image mode. Zoom and Fit show the page image. |
+| Reload | R or F5; strip Reload | Read the file again, including after a failed open |
+| Go to page | `:`, Ctrl+G or a digit, then a page number or label and Enter | Esc cancels. A page that does not exist says so |
+| Zoom | Ctrl+wheel at the pointer; `+`/`=` and `-`/`_`; strip Zoom in / Zoom out | `0` shows the actual size. The point under the pointer stays in place |
+| Fit | W fits the width (also the strip); F fits the page | |
+| Find | Ctrl+F or `/`; strip Find | Typing searches at once. Enter / Shift+Enter or F3 / Shift+F3 step; Alt+C match case, Alt+W whole word, Alt+R regular expression; Esc clears the find. The row also has previous, submit and close controls |
+| Select and copy | Drag; double-click a word; triple-click a line; Ctrl+A the page; Ctrl+C or Ctrl+Y copies | Dragging to the edge scrolls. Esc clears the selection |
+| Pan | Right-drag, middle-drag or Shift+Alt+drag; drag on a page away from text | A right press with selected text offers Copy selection. A left drag pans a scan. |
+| Follow a link | Click | An internal link scrolls to its place; a web link opens with the shell's link policy |
+| Contents | O; strip Contents | Up/Down or J/K select, Enter or a click opens, Esc closes. Drag the panel edge to change its width. "This PDF has no contents" when it has no outline |
+| Password | Type it in the status row, then Enter | Shown as dots |
+| Scrollbar | Click or drag | |
+| Tool strip | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
+| Close | Esc or Ctrl+W | Esc first clears a selection |
 
 ### Notebook view
 

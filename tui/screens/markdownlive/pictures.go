@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/imagepreview"
 	"crude/tui/mathtext"
 	"crude/tui/rendering"
 	"crude/tui/ui"
@@ -41,7 +42,7 @@ type pictureRequest struct {
 
 func (r pictureRequest) key() string {
 	var b strings.Builder
-	b.Grow(len(r.preamble) + len(r.source) + 32)
+	b.Grow(64)
 	b.WriteByte(byte('0' + r.kind))
 	if r.kind == kindHeading {
 		b.WriteByte(byte(r.scale))
@@ -55,15 +56,14 @@ func (r pictureRequest) key() string {
 		b.WriteByte('d')
 	}
 	if r.preamble != "" {
-		b.WriteString(strconv.Itoa(len(r.preamble)))
 		b.WriteByte(':')
-		b.WriteString(r.preamble)
+		b.WriteString(imagepreview.TextKey(r.preamble))
 	}
 	b.WriteString(strconv.Itoa(r.maxCols))
 	b.WriteByte('x')
 	b.WriteString(strconv.Itoa(r.maxRows))
 	b.WriteByte('|')
-	b.WriteString(r.source)
+	b.WriteString(imagepreview.TextKey(r.source))
 	return b.String()
 }
 
@@ -333,6 +333,11 @@ func draw(ctx context.Context, source Pictures, r pictureRequest) (res pictureRe
 	)
 	switch r.kind {
 	case kindHeading:
+		if provider, ok := source.(interface{ HeadingCache() *HeadingCache }); ok {
+			if cache := provider.HeadingCache(); cache != nil {
+				return cache.heading(ctx, source.Graphics(), r)
+			}
+		}
 		return drawHeading(ctx, source.Graphics(), r)
 	case kindImage:
 		pic, err = source.Image(ctx, r.source, r.maxCols, r.maxRows)

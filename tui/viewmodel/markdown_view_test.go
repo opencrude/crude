@@ -10,7 +10,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
+	"crude/core/shellport"
+	"crude/core/shellport/remote"
 	"crude/tui/filetree"
+	"crude/tui/imagepreview"
 	"crude/tui/screens/markdownview"
 	"crude/tui/ui"
 )
@@ -176,6 +180,126 @@ func TestTypstFileOpensLiveAndEditable(t *testing.T) {
 	}
 	if !strings.HasSuffix(ed.Value(), "third") {
 		t.Fatalf("typing did not edit the file: %q", ed.Value())
+	}
+}
+
+func TestTypstPackageInLiveFileAndMarkdownFence(t *testing.T) {
+	// Compile the engines before timing asynchronous presentation, including
+	// on race builds. No preview content or package has been prepared.
+	if err := imagepreview.WarmTypst(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	initTestSVGRenderer(t)
+	const paper = `#import "@preview/charged-ieee:0.1.4": ieee
+
+#ieee(title: [Preview], authors: ((name: "Ada"),))[A paper.]`
+	for name, source := range map[string]string{
+		"paper.typ": "= Preview\n\n" + paper + "\n\nAfter the example.",
+		"guide.md":  "Guide\n\n```typst\n" + paper + "\n```\n\nAfter the example.",
+		"article.typ": `= Preview
+
+#import "@preview/charged-ieee:0.1.4": ieee
+#show: ieee.with(title: [Preview], authors: ((name: "Ada"),))
+
+Inline $x^2$ equation.
+
+#box(fill: blue, inset: 3pt)[A result.]
+
+After the example.`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, ws := newRealShellApp(t)
+			paneJourneySize(app, 130, 42)
+			md, sink := openMarkdownFile(t, app, ws.RootPath, name, source)
+			pumpMarkdown(t, app, sink, func() bool { return !md.Live().NeedsFrame() })
+			text := liveText(app, md)
+			if !strings.ContainsAny(text, "▀▄") || strings.Contains(text, "#ieee(") || strings.Contains(text, "#show:") || strings.Contains(text, "access denied") || strings.Contains(text, "unknown variable") || !strings.Contains(text, "After the example.") {
+				t.Fatalf("the package did not render in %s:\n%s", name, text)
+			}
+			if ed := app.EditorState.Editor; ed.Modified() || ed.Value() != source {
+				t.Fatal("preview changed the source")
+			}
+		})
+	}
+}
+
+func TestTypstConnectedImportTrustAndFileChanges(t *testing.T) {
+	if err := imagepreview.WarmTypst(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	initTestSVGRenderer(t)
+	root := t.TempDir()
+	module := filepath.Join(root, "part.typ")
+	file := filepath.Join(root, "paper.typ")
+	const source = "Paper\n\n#import \"part.typ\": badge\n\n#badge\n\nEnd"
+	if err := os.WriteFile(file, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	change := func(height string) {
+		t.Helper()
+		if err := os.WriteFile(module, []byte(`#let badge = rect(width: 50pt, height: `+height+`, fill: blue)`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change("12pt")
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
+	app := shell.app
+	app.Update(TickMsg{})
+	host := app.ws.(*remote.Workspace)
+	checkPolicy := func(trusted bool) {
+		t.Helper()
+		// An invalid spec can never leave the core, even if admission is broken.
+		_, err := host.ReadTypstPackage(t.Context(), "@preview/../invalid")
+		if err == nil || strings.Contains(err.Error(), "trusted workspaces") == trusted ||
+			trusted && !strings.Contains(err.Error(), "invalid Typst package") {
+			t.Fatalf("trusted=%v, unexpected bulk admission: %v", trusted, err)
+		}
+	}
+	checkPolicy(false)
+	ed := liveTestOpen(t, app, file)
+	md := app.activeMarkdown()
+	if md == nil || md.Live() == nil {
+		t.Fatal("no live preview")
+	}
+	render := func(ready func(string) bool) string {
+		t.Helper()
+		var text string
+		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+			text = liveText(app, md)
+			return !md.Live().NeedsFrame() && ready(text)
+		})
+		return text
+	}
+	ink := func(text string) int { return strings.Count(text, "▀") + strings.Count(text, "▄") }
+	denied := func(text string) bool {
+		return strings.Contains(text, "cannot read") && strings.Contains(text, "#badge")
+	}
+	render(denied)
+	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	checkPolicy(true)
+	first := render(func(text string) bool { return ink(text) > 0 && !strings.Contains(text, "#badge") })
+	change("60pt")
+	_, cmd = app.Update(shellport.ClientFilesChangedMsg{Owner: app.ws, Changes: []coreprotocol.FileChange{{Path: module}}})
+	runAppCommand(t, app, cmd)
+	render(func(text string) bool { return ink(text) > ink(first) })
+	for _, isolated := range []bool{false, true} {
+		path := file
+		if !isolated {
+			path = filepath.Join(t.TempDir(), "outside.typ")
+		}
+		pictures := app.documentPicturesFor(path, !isolated)
+		if _, _, err := pictures.Typst(t.Context(), "#badge", `#import "part.typ": badge`, true, 80, 16); err == nil || !strings.Contains(err.Error(), "this preview cannot read") {
+			t.Fatalf("isolated preview could access the document folder: %v", err)
+		}
+	}
+	app.openWorkspaceTrustPrompt()
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	checkPolicy(false)
+	if text := render(denied); ink(text) != 0 || ed.Modified() || ed.Value() != source {
+		t.Fatalf("revoking trust kept a drawing or changed the source:\n%s", text)
 	}
 }
 

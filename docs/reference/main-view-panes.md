@@ -18,6 +18,7 @@ the saved client view is separate from session persistence. Ordinary floating wi
 | `tui/viewmodel/editor_views.go`, `tui/editor/linked_view.go` | File views: one document per path, any number of tabs showing it, linked editors that share one buffer |
 | `tui/viewmodel/image_files.go`, `tui/viewmodel/image_residency.go`, `tui/screens/imageviewer/` | Read-only raster tabs, snapshot lifetimes, independent viewports and terminal placements |
 | `tui/viewmodel/model_files.go`, `tui/screens/sceneview/`, `tui/scene3d/` | Read-only 3D model tabs, their scenes, frame workers and terminal placements |
+| `tui/viewmodel/pdf_files.go`, `tui/screens/pdfview/`, `tui/pdfdoc/` | Read-only PDF tabs, the page view, its tile workers and the PDF engine |
 | `tui/screens/markdownview/`, `tui/viewmodel/markdown_view.go` | Live Markdown and Typst views and SVG previews in ordinary file tabs. The editor owns source and save; [rich content](./rich-content.md) owns rendering and links. |
 | `tui/screens/largeview/`, `tui/viewmodel/large_files.go` | Large file tabs: a text file over the editor limit, shown and edited in the live view from pages the core reads. See [large files](./editor.md#large-files). |
 | `tui/placenav/`, `tui/viewmodel/navigation_history.go` | Go Back / Go Forward places; App restores them in the appropriate pane |
@@ -216,6 +217,60 @@ pixels with measured cell geometry, or the half-block cell preview without
 confirmed support. The pane follows the terminal's graphics as image tabs
 do. Closing the tab, the workspace or the shell stops the worker, and later
 frames are dropped. See [rich content](rich-content.md#pictures).
+
+### PDF files
+
+Opening a `.pdf` file uses the same file-tab and pane routes as a 3D model
+(tree, Go to File, Find in Files, links, Open to the side, Open in window,
+drag to a pane). It never creates a text document or sends the file to a
+language server. The catalog's `pdf` file preview selects the extension; the
+tab title is `pdf:` and the file path, and the tab shows the file's icon and
+name.
+
+The page view fits the width at first. The left tool strip has Find,
+Contents, zoom, Fit width, Fit page, Go to page, previous and next page,
+text or image, Copy selection and Reload. The status shows the page,
+its printed label when available, and the zoom or text mode. See the
+[interaction matrix](interaction-matrix.md#pdf-view).
+
+Kitty and Sixel use full-resolution image tiles. The view moves the window of
+visible placeholder cells, not the size of the image. This keeps a partial
+first or last tile at the same scale as its neighbors. The view snaps paint
+and hit testing to the same cell grid. Short scrolls ease on Kitty. Sixel and
+distant jumps go directly to the target. Missing tiles show the loading tide;
+a failed tile offers a retry instead of a blank page. On a text terminal,
+selectable text wraps at the pane width. Press T to switch between the page
+image and text. Pages with no text, including scans, keep their image, with a
+half-block preview where native graphics are unavailable.
+
+Find searches the text layer in the background, starting at the current page.
+It supports case, whole words and regular expressions. The image shows all
+visible matches, with a different color for the current one. The text view
+selects the current match. A search returns at most 10,000 matches per page and
+100,000 per document. A scan without a text layer has no searchable words:
+Crude does not perform OCR. Drag to select text, double-click a word or
+triple-click a line. Ctrl+C keeps the selection. **Copy selection** in the
+context menu clears it. Page-image links navigate within the file or use the
+shell's web link policy. Contents opens beside the pages or covers a narrow
+view. Go to page takes a number or a printed label. A protected file asks for
+its password in a masked field. Passwords never enter cache keys or disk.
+
+The reader uses PDFium in WebAssembly, with no host file mounts, network,
+external executable or system font requirement. The module can reconstruct
+some damaged cross-reference tables. A bad text layer does not prevent
+rasterization. Limits are 200,000 pages and a file smaller than 4 GiB. Up to
+three instances each have a 512 MiB memory ceiling and three document handles.
+Idle instances retire after two minutes without an open document. Only compiled
+code can enter the private `pdf-cache`, under the same rules as `svg-cache`.
+
+Local and core-served files use version-checked 256 KiB blocks. A core without
+range reads sends the whole file, up to 64 MiB. The reader measures the first
+64 pages, then the windows around the viewport. It uses page one for estimated
+geometry until the exact dimensions arrive. A watched change reopens the file
+at the same page fraction and zoom, without reusing stale selections or images.
+A tree rename retargets the tab; deleting the file closes it. Each pane has an
+independent viewport. Close, workspace change and shutdown cancel reads and
+retire results by owner and generation. See [picture caches](rich-content.md#pictures).
 
 ### Notebook files
 
@@ -552,7 +607,7 @@ List's scrolling, keeping the final scope reachable in large layouts.
 The **Tabs** section is shared by all tab types and the Agents list for an
 agent with an open tab. Actions use that tab's position and close only
 matching tabs in that pane. **File → Close saved files** closes unchanged files
-and read-only images and 3D models, not unnamed files, agents, comparisons or panels. Each
+and read-only images, 3D models and PDFs, not unnamed files, agents, comparisons or panels. Each
 close uses the tab's normal resource policy: agents minimize, workspace
 surfaces return to the dock, and comparisons release their snapshots. A dirty
 file's last view asks **Save**, **Discard** or **Cancel** before any later tab
@@ -1050,6 +1105,16 @@ changes, or a private draft. Narrow rows omit whole badges instead of clipping
 them. Hover in the sidebar or Home shows full paths and exact counts. An
 unavailable observation has no badge and does not establish that a workspace is
 idle or saved.
+
+Open the row menu in Recent Workspaces or Home, or right-click a row in
+the header switcher, including the current workspace. **Unsaved documents**,
+**Open terminals** and **Running agents** list the work behind the badges.
+Search by name or host path in the menu or within a group. **Open all
+unsaved documents** and **Show all terminals** act on the listed set, not
+on new items that appear later. Opening the list does not attach a workspace.
+A choice in another workspace goes through the normal switch confirmation,
+dirty editor and draft checks. The destination's initial agent selection and
+remembered tabs do not override the chosen item.
 
 The shell reads the core's retained actors at most once a second while a recent
 workspace collection is visible. This read does not open a saved workspace or

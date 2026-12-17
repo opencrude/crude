@@ -115,12 +115,36 @@ budget, and it shows a trace, not a document.
   preparing its replacement. Different drawings never inherit this hold.
   Cached pixels can serve several views with independent placement IDs.
   The file's single action strip owns view modes, zoom and Fit.
-- **Cache.** One `imagepreview.Cache` per workspace keeps at most 64 MiB of
-  prepared pictures, prepares at most two at a time, prepares each image once
-  for the same source bytes and fit options, and remembers failures. Chat
-  and completion also keep a bounded source lookup cache so they never read
-  files on the UI goroutine. Workspace switches cancel those lookups. Theme
-  and terminal graphics changes update the fit options.
+- **PDF.** A `.pdf` file opens in its own read-only tab
+  ([PDF files](main-view-panes.md#pdf-files)). `tui/pdfdoc` runs PDFium,
+  compiled to WebAssembly, in wazero with no folder mounts: PDFium reads the
+  document only through a `pdfdoc.Source`, and its output is pixels and text
+  that Crude checks. A page draws as tiles of whole cells; a tile with find
+  matches or a selection is drawn again with the highlights multiplied into
+  its pixels, so the text stays readable, while the clean tile stays shown.
+  Fully read, password-free PDFs up to 8 MiB share snapshots after a fresh
+  authorized read and a byte comparison. Larger or password-protected opens
+  have private identities. Paths, timestamps and partial hashes never establish
+  equality. Workspace budgets are 32 MiB for snapshots, 16 MiB for page text
+  and boxes, 24 MiB for sheets up to two megapixels and 64 MiB for tiles.
+  Larger sheets render as clipped tiles only. Page, scale, clip, placement
+  geometry and background distinguish pixels. Highlights never change the
+  clean raster. Each pane retains up to 96 recent tiles with a 48 MiB target.
+  Only compiled code, never documents, enters the private `pdf-cache`.
+- **Cache.** The workspace keeps a 64 MiB fitted picture cache with two
+  preparation slots. `imagepreview.ContentKey` and `TextKey` hash all bytes
+  with two independent process-local `maphash` seeds. These are transient
+  lookup keys, never file-integrity or access checks. Fit keys include the
+  protocol, cell geometry, bounds, color and layout choices. The intermediate
+  caches retain photo decodes (24 MiB), Mermaid and Typst vector output
+  (16 MiB), unpacked Typst packages (32 MiB), and heading glyphs (8 MiB).
+  Resizing reuses the compiler output
+  if the effective input is unchanged. For example, Typst display width and
+  the document preamble matter; a Mermaid pane's width does not. A watcher
+  event for a referenced file, including a previous miss, invalidates the
+  destination lookup and old work, not the immutable content cache.
+  Workspace switches drop these caches. Reply layout retains a parse across
+  widths only while the exact text remains unchanged.
 - **Layout.** A picture takes its own rows before the text of its block,
   with its description beside it. A click on it opens the link around it
   (a badge) or the image's file; an embedded image opens nothing. An image
@@ -208,13 +232,57 @@ budget, and it shows a trace, not a document.
 - **Typst.** A Typst file's equations and code draw with the Typst compiler
   (`tools/typstcodec`, `tui/imagepreview/typst.go`), a bundled WebAssembly
   module in the same sandbox, with its fonts built in. Each part compiles
-  after the document's `#set`, `#show` and `#let` rules, in the theme's text
-  color, and an inline part sits on the text baseline. It shares the cache,
-  the fitting and the drawing with KaTeX.
+  after the document's `#import`, `#set`, `#show` and `#let` rules, in the theme's text
+  color, and an inline part sits on the text baseline. On dark themes,
+  black outlines in transparent line drawings, such as Fletcher arrows,
+  use the text color. Colored strokes and drawings with filled shapes,
+  page backgrounds or images keep their own colors. Typst shares the cache,
+  fitting and drawing with KaTeX.
 - **Chat.** A message that names images renders block by block. While a
   picture is prepared the message keeps the link; when it is ready only the
   messages that waited render again. Live and hydrated messages render the
   same way.
+
+### Typst imports
+
+The compiler has no filesystem mount, network or host imports. It requests
+missing dependencies by virtual path or exact package name. The preview
+worker supplies checked bytes to that instance only. Typst resolves nested
+imports and validates manifests. Each imported source is parsed once per
+instance, even if a nested import requires another pass. Nothing is
+extracted to disk.
+
+- All previews can use [these exact package versions](../../tools/typstcodec/packages.sha256)
+  offline. They include CeTZ, CeTZ Plot, Fletcher, Lilaq, Physica, MiTeX,
+  Unify, Codly, Touying, Polylux, Showybox, Glossarium, charged-ieee and
+  their dependencies. No import silently changes versions. Isolated previews
+  share the unpacked bundled packages but never use a downloaded package.
+  `datetime.today()` uses the workspace preview cache's date snapshot, with
+  the local offset unless the document specifies one.
+- `python3 tools/typstcodec/packages.py` (Python 3.11 or later) verifies pinned upstream archives,
+  builds release notices and CeTZ sources, and ports two obsolete APIs in
+  charged-ieee 0.1.0–0.1.2. Rebuild the
+  compiler separately with `python3 tools/typstcodec/build.py`. Normal
+  builds and installed copies require neither Python nor Rust.
+- Only a trusted workspace file (`.typ` or a Markdown `typst` fence) can
+  request other packages through the [core network policy](network.md#coverage).
+  The exact quoted `@preview/name:version` must appear in the source or a
+  supplied Typst module. Chat, notebook cells and external files stay isolated.
+- The project root for a part is the document's folder. The worker can supply
+  nonhidden `.typ`, `.typst`, `.bib`, `.yaml` and `.yml` files beneath it through
+  checked workspace reads. A missing package file never falls back to this
+  folder. File events and trust changes invalidate the preview source;
+  cache keys separate folder, generation and isolated output.
+- A render accepts up to 32 dependency requests, 1,024 files and 24 MiB
+  of imported data. Each archive is limited to 8 MiB compressed and
+  24 MiB expanded. Links, duplicate files and unsafe paths are rejected.
+  A failed standalone retry preserves the original import error.
+- In a live Typst file a `#show` rule with a selector styles later parts.
+  A selectorless `#show:` wraps the document, so its front matter draws once
+  at the rule rather than around each equation. A transform with no visible
+  output keeps its source. For oversized pages the worker trims transparent
+  outer rows before fitting, without removing internal spacing or page fills.
+  A Markdown fence compiles as one document, not a series of parts.
 
 ## Readers
 
@@ -260,6 +328,9 @@ read: its Preview is the live editor (`markdownlive.View`, see
 | 3D scene pane and frame worker | `tui/screens/sceneview/` |
 | 3D model file tabs | `tui/viewmodel/model_files.go` |
 | 3D model reload after file changes | `tui/viewmodel/model_reload.go` |
+| PDF engine (PDFium in WebAssembly) | `tui/pdfdoc/` |
+| PDF page view and tile workers | `tui/screens/pdfview/` |
+| PDF file tabs and reload | `tui/viewmodel/pdf_files.go` |
 
 ## Tests
 
@@ -273,6 +344,11 @@ read: its Preview is the live editor (`markdownlive.View`, see
   `TestPictureLinksFollowTheDocument`,
   `TestTextRowsLinkPlainTextAndCopyItExactly` (`tui/chatprojection`).
 - Pipeline and cache tests in `tui/imagepreview`.
+- `TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll`,
+  `TestFindHighlightsEveryMatchAndSteps`, `TestSelectCopyAndWordClick`
+  (`tui/screens/pdfview`), `TestPDFFileTreeJourneyOpensReadOnlyPageTab`,
+  `TestPDFFileGraphicsFollowTheTerminal` (`tui/viewmodel`) and the engine,
+  range source and fuzz tests in `tui/pdfdoc`.
 - `TestNotebookTreeJourneyEditsCellsThroughTheEditor`,
   `TestNotebookRunsACellOnTheCoreKernel` (`tui/viewmodel`),
   `TestEventsBecomeOutputs` (`tui/screens/notebookview`).

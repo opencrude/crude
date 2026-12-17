@@ -41,5 +41,16 @@ tools/mermaidcodec/ (licenses/MERMAID-CODEC-NOTICES in releases).
 Typst 0.15.1 and its bundled fonts render Typst expressions in WebAssembly.
 Source, pinned versions and notices: tools/typstcodec/
 (licenses/TYPST-CODEC-NOTICES in releases).
+Offline Typst Universe packages retain their upstream licenses. Exact pins
+and notices: tools/typstcodec/packages.sha256 and PACKAGE-NOTICES (in releases:
+licenses/TYPST-PACKAGE-NOTICES and licenses/CETZ-SOURCES.tar.gz for the
+unmodified LGPL-3.0-or-later CeTZ and CeTZ Plot libraries).
+The bundled charged-ieee templates 0.1.0 through 0.1.4 are by Typst GmbH,
+under MIT-0. Archives from https://packages.typst.org/preview/ include their
+license. tools/typstcodec/packages.py pins the sources and updates the heading
+and paragraph APIs in 0.1.0 through 0.1.2 for the embedded compiler.
+PDF files are read by PDFium compiled to WebAssembly, embedded by
+github.com/klippa-app/go-pdfium. PDFium and its third-party libraries keep
+their licenses: tui/pdfdoc/NOTICE (licenses/PDF-ENGINE-NOTICES in releases).
 DejaVu fonts supplied by github.com/go-fonts/dejavu retain the notices in
 assets/fonts/LICENSE-DejaVu.

@@ -86,6 +86,13 @@ func (v *WorkspaceView) ReadWorkspaceActivity(ctx context.Context) (map[string]p
 	return out, err
 }
 
+// ReadWorkspaceResources requests metadata without attaching the destination.
+func (v *WorkspaceView) ReadWorkspaceResources(ctx context.Context, id, root string) (projectstore.Resources, error) {
+	var out coreprotocol.WorkspaceResources
+	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.SavedWorkspaceResources, &coreprotocol.WorkspaceResourcesRequest{ID: id, Root: root}, &out)
+	return out.Items, err
+}
+
 // HistoryService is a transport facade, never a storage owner.
 type HistoryService struct{ view *WorkspaceView }
 

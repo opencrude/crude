@@ -155,7 +155,7 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 			continue
 		}
 		activePath := pane.Active
-		restoreForeground := restored[i] == active
+		restoreForeground := restored[i] == active && m.workspaces.resourceArrival == nil
 		for _, page := range memory.Settings {
 			if page.Placement == "tab" && page.Pane == i && page.Selected {
 				restoreForeground = false
@@ -169,7 +169,7 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 				newFile = entryFile
 			}
 		}
-		cmd := m.preparePaneFiles(context.Background(), pane.Files, restored[i], false, newFile)
+		cmd := m.preparePaneFiles(context.Background(), pane.Files, restored[i], paneFileOptions{newFile: newFile})
 		if cmd == nil {
 			continue
 		}

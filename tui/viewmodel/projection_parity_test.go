@@ -563,8 +563,11 @@ func assertSameRows(t *testing.T, label string, live, hydrated chatprojection.Me
 			t.Fatalf("%s row %d span counts differ: %d vs %d", label, i, len(want), len(got))
 		}
 		for s := range want {
-			// Actions are compared by value: each projection allocates its own.
+			// Actions and links are compared by value: each projection allocates its own.
 			w, g := want[s], got[s]
+			if !w.Link.Equal(g.Link) {
+				t.Fatalf("%s row %d span %d link differs:\n live     %+v\n hydrated %+v", label, i, s, w.Link, g.Link)
+			}
 			if !reflect.DeepEqual(w.Action, g.Action) {
 				t.Fatalf("%s row %d span %d action differs:\n live     %+v\n hydrated %+v", label, i, s, w.Action, g.Action)
 			}
@@ -577,8 +580,8 @@ func assertSameRows(t *testing.T, label string, live, hydrated chatprojection.Me
 				t.Fatalf("%s row %d span %d link differs:\n live     %+v\n hydrated %+v", label, i, s, w.Link, g.Link)
 			}
 			w.Copy.Text, g.Copy.Text = nil, nil // Immutable sources are local to each projection.
+			w.Link, g.Link = nil, nil           // Link instances are local to each projection.
 			w.Action, g.Action = nil, nil
-			w.Link, g.Link = nil, nil
 			if w != g {
 				t.Fatalf("%s row %d span %d differs:\n live     %+v\n hydrated %+v", label, i, s, want[s], got[s])
 			}

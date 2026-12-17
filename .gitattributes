@@ -84,3 +84,6 @@ third_party/libghostty-vt/GHOSTTY_PIN.resize.patch -text whitespace=-blank-at-eo
 
 # The vendored browser terminal bundle is generated upstream; keep its bytes.
 third_party/ghostty-web/*.js -text -diff linguist-vendored
+
+# PDF fixtures have binary streams and byte-exact xref offsets.
+*.pdf binary

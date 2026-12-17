@@ -58,7 +58,7 @@ func (m *App) openStagedCommitReview(msg gitCommitWorkflowMsg) {
 		}
 	}
 	for _, comp := range msg.review.Comparisons {
-		items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(comp.Path), Disabled: true})
+		items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(comp.Path), FilePath: comp.Path, Disabled: true})
 	}
 	for _, warning := range msg.warnings {
 		items = append(items, ui.ContextMenuItem{Label: warning, Disabled: true})
