@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"crude/tui/rendering"
 	"crude/tui/screens/diffview"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
@@ -31,6 +32,132 @@ func writeFile(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeletedEditorActions(t *testing.T) {
+	for _, action := range []string{"Recreate", "Ctrl+S", "Close", "Discard", "Cancel", "Save and close", "Restored", "Empty"} {
+		t.Run(action, func(t *testing.T) {
+			rt := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+			root := t.TempDir()
+			app := newRemoteJourneyShell(t, rt, root).app
+			app.Tree.Visible = false
+			path := filepath.Join(root, "notes.txt")
+			base := "one\ntwo\n"
+			if action == "Empty" {
+				base = ""
+			}
+			writeFile(t, path, base)
+			ed := liveTestOpen(t, app, path)
+			if action != "Close" && action != "Empty" {
+				ed.InsertRune('!')
+				settleLive(t, app)
+			}
+			want := ed.Value()
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			liveTestPump(t, []*App{app}, ed.DiskRemoved)
+			runAppCommand(t, app, app.requestEditorSave(ed, docsave.FocusOut, false))
+			settleLive(t, app)
+			if _, err := os.Stat(path); !os.IsNotExist(err) || ed.Value() != want {
+				t.Fatalf("deletion changed the text or autosave recreated the file: %q, %v", ed.Value(), err)
+			}
+			click := func(label string) {
+				t.Helper()
+				x, y, ok := paintedCell(app, label)
+				if !ok {
+					t.Fatalf("missing action %q", label)
+				}
+				_, cmd := app.Update(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+				runAppCommand(t, app, cmd)
+				_, cmd = app.Update(tea.MouseReleaseMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+				runAppCommand(t, app, cmd)
+			}
+			switch action {
+			case "Restored":
+				writeFile(t, path, base)
+				liveTestPump(t, []*App{app}, func() bool { return !ed.DiskConflict() })
+				if _, _, ok := paintedCell(app, "Recreate"); ok || ed.Value() != want || !ed.Modified() {
+					t.Fatal("external restore must remove the bar and keep the draft")
+				}
+				return
+			case "Save and close":
+				click("Close")
+				pressKeys(t, app, tea.KeyPressMsg{Code: 's', Text: "s"})
+				settleLive(t, app)
+				if data, err := os.ReadFile(path); err != nil || string(data) != want || app.EditorState.Tabs[path] != nil {
+					t.Fatalf("Save must recreate before closing: %q, %v", data, err)
+				}
+				return
+			case "Ctrl+S":
+				pressKeys(t, app, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+			case "Close", "Cancel", "Discard":
+				click("Close")
+				if action != "Close" {
+					if app.editor.dirtyPromptPath != path {
+						t.Fatal("closing the last dirty view must ask first")
+					}
+					if action == "Cancel" {
+						pressKeys(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+						if !ed.IsOpen() || ed.Value() != want || !ed.DiskRemoved() {
+							t.Fatal("Cancel must keep the deleted file open with the draft")
+						}
+						return
+					}
+					pressKeys(t, app, tea.KeyPressMsg{Code: 'd', Text: "d"})
+				}
+				settleLive(t, app)
+				if _, err := os.Stat(path); !os.IsNotExist(err) || app.EditorState.Tabs[path] != nil {
+					t.Fatalf("Close must close the view without recreating the file: %v", err)
+				}
+				return
+			default:
+				click("Recreate")
+			}
+			settleLive(t, app)
+			if data, err := os.ReadFile(path); err != nil || string(data) != want || ed.Modified() || ed.DiskConflict() {
+				t.Fatalf("wanted saved %q; got %q (%v), dirty=%t conflict=%t, dialog=%v", want, data, err, ed.Modified(), ed.DiskConflict(), app.editor.diskConflict != nil)
+			}
+			if strings.Contains(ansi.Strip(app.View().RenderContent()), "Recreate") {
+				t.Fatal("the banner survived recreation")
+			}
+		})
+	}
+}
+
+func TestDeletedEditorFailedCreateKeepsTheDraft(t *testing.T) {
+	rt := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	root := t.TempDir()
+	app := newRemoteJourneyShell(t, rt, root).app
+	dir := filepath.Join(root, "gone")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "notes.txt")
+	writeFile(t, path, "before")
+	ed := liveTestOpen(t, app, path)
+	ed.InsertRune('!')
+	settleLive(t, app)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	liveTestPump(t, []*App{app}, ed.DiskRemoved)
+	pressKeys(t, app, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	settleLive(t, app)
+	if !ed.DiskRemoved() || !ed.DiskConflict() || !ed.Modified() || ed.Value() != "!before" || string(ed.DocumentSnapshot().Saved) != "before" {
+		t.Fatal("failed create lost the removal state, savepoint or draft")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("saving created a missing folder: %v", err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pressKeys(t, app, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	settleLive(t, app)
+	if data, err := os.ReadFile(path); err != nil || string(data) != "!before" || ed.Modified() || ed.DiskConflict() {
+		t.Fatalf("retry after restoring the parent: %q %v", data, err)
 	}
 }
 
@@ -118,7 +245,7 @@ func TestConflictingOutsideEditShowsDiskBarOnTheVisibleEditor(t *testing.T) {
 	}
 
 	// Click Discard on the bar itself, like the user.
-	x, y, ok := paintedCell(app, "[ Discard ]")
+	x, y, ok := paintedCell(app, "Discard")
 	if !ok {
 		t.Fatal("Discard is not painted")
 	}
@@ -230,7 +357,7 @@ func TestDiskComparisonClosesWhenTheConflictIsSettledElsewhere(t *testing.T) {
 func paintedCell(app *App, text string) (x, y int, ok bool) {
 	for row, line := range strings.Split(ansi.Strip(app.View().RenderContent()), "\n") {
 		if before, _, ok := strings.Cut(line, text); ok {
-			return len([]rune(before)), row, true
+			return rendering.VisibleWidth(before), row, true
 		}
 	}
 	return 0, 0, false

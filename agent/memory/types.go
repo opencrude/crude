@@ -72,12 +72,19 @@ type ScoredRecord struct {
 	Record
 	Score     float64
 	Relevance float64
+	matches   string
 }
 
 // RecallQuery describes one retrieval request.
 type RecallQuery struct {
 	// Text is the free-text query (user prompt or tool query).
 	Text string
+	// Automatic selects what may enter context without a model decision.
+	// PriorTask can disambiguate a follow-up, never qualify a record alone.
+	Automatic bool
+	PriorTask string
+	// Ranking asks for candidates for a subsequent model decision.
+	Ranking bool
 	// ActivePaths are IDE-context paths (active editor file, open tabs).
 	ActivePaths []string
 	// TouchedPaths are files touched by tools earlier in the session.

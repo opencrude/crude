@@ -24,7 +24,7 @@ type permissionPort struct {
 }
 
 func (p *permissionPort) LocalHost() bool { return p.local }
-func (p *permissionPort) SaveWithPermission(context.Context, string, uint64, string, string, textencoding.Encoding, string, string) (document.Snapshot, error) {
+func (p *permissionPort) SaveWithPermission(context.Context, string, uint64, docsave.Reason, string, string, textencoding.Encoding, string, string) (document.Snapshot, error) {
 	p.retries++
 	return document.Snapshot{}, &coreprotocol.Fault{Code: "permission_refused", Message: "Administrator access was cancelled."}
 }

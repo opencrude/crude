@@ -6,7 +6,7 @@ import (
 	"crude/tui/surface"
 )
 
-// NoticeBar is one row of state above the content it belongs to, with the
+// NoticeBar shows persistent state above the content it belongs to, with the
 // actions that settle it: for example an editor whose file changed on disk.
 // It is state, not a notification: it stays while the state lasts and goes
 // when the state ends. Its buttons are the shared ActionBar; an action leaves
@@ -23,8 +23,8 @@ type NoticeBar struct {
 }
 
 func NewNoticeBar(id ComponentID, tokens *TokenSet) *NoticeBar {
-	b := &NoticeBar{Base: NewBase(id), tokens: tokens, mark: "!", role: ColorWarning, actions: NewActionBar(NewID(id, "actions"), tokens)}
-	b.actions.SetAlignEnd(false)
+	b := &NoticeBar{Base: NewBase(id), tokens: tokens, role: ColorWarning, actions: NewActionBar(NewID(id, "actions"), tokens)}
+	b.actions.links, b.actions.gap = true, 1
 	b.actions.SetSurfaceBackground(ColorPopupBg)
 	return b
 }
@@ -37,8 +37,8 @@ func (b *NoticeBar) Set(message string, role SemanticColor, payload any, buttons
 
 func (b *NoticeBar) Message() string { return b.message }
 
-// SetMark replaces the leading "!" with a one-cell mark for a bar that states
-// a mode rather than a problem. An empty mark leaves the whole row for text.
+// SetMark supplies a one-cell mark for a mode or heading. Warnings use
+// the shared font-aware warning icon instead.
 func (b *NoticeBar) SetMark(mark string) {
 	if mark == "" || rendering.VisibleWidth(mark) == 1 {
 		b.mark = mark
@@ -55,30 +55,46 @@ func (b *NoticeBar) SetTokens(t *TokenSet) {
 
 func (b *NoticeBar) Children() []Component { return []Component{b.actions} }
 
-func (b *NoticeBar) Measure(_ LayoutContext, cs Constraints) Size {
-	return cs.ClampSize(Size{W: cs.MaxW, H: 1})
+func (b *NoticeBar) icon() string {
+	if b.role == ColorWarning {
+		return WarningIcon.ForFont(b.tokens.NerdFont())
+	}
+	return b.mark
 }
 
 func (b *NoticeBar) leadingWidth() int {
-	if b.mark == "" {
-		return 0
+	if mark := b.icon(); mark != "" {
+		return 4 + rendering.VisibleWidth(mark)
 	}
 	return 2
 }
 
-// Layout gives the buttons their room first: a decision never disappears for
-// text. The message takes what is left and is cut with an ellipsis.
+// Measure reserves a second row only when the message and actions cannot
+// share the first row and the parent has room.
+func (b *NoticeBar) Measure(ctx LayoutContext, cs Constraints) Size {
+	h := 1
+	if !b.actions.Empty() && cs.MaxH > 1 {
+		actions := b.actions.Measure(ctx, Constraints{MaxW: cs.MaxW, MaxH: 1}).W
+		if b.leadingWidth()+rendering.VisibleWidth(b.message)+2+actions > cs.MaxW {
+			h++
+		}
+	}
+	return cs.ClampSize(Size{W: cs.MaxW, H: h})
+}
+
+// Layout keeps the action group at the trailing edge. Let it move to a
+// second row before cutting the message, but never displace the editor.
 func (b *NoticeBar) Layout(ctx LayoutContext, r Rect) {
 	b.SetBounds(r)
-	lead := b.leadingWidth()
-	buttons := b.actions.Measure(ctx, Constraints{MaxW: max(0, r.W-lead), MaxH: 1}).W
-	text := rendering.VisibleWidth(b.message)
-	b.textW = max(0, min(text, r.W-lead-buttons-2))
-	x := min(r.W, lead+b.textW+2)
-	if b.textW == 0 {
-		x = min(r.W, lead)
+	h := b.Measure(ctx, Constraints{MaxW: r.W, MaxH: r.H}).H
+	w := b.actions.Measure(ctx, Constraints{MaxW: r.W, MaxH: 1}).W
+	end := r.W - 1
+	x := max(0, r.W-w-1)
+	if h < 2 && w > 0 {
+		end = x - 1
 	}
-	b.actions.Layout(ctx, Rect{X: x, W: max(0, r.W-x), H: min(1, r.H)})
+	b.textW = max(0, end-b.leadingWidth())
+	b.actions.Layout(ctx, Rect{X: x, Y: max(0, h-1), W: w, H: min(1, h)})
 }
 
 func (b *NoticeBar) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
@@ -89,7 +105,9 @@ func (b *NoticeBar) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
 	bg := b.tokens.Color(ColorPopupBg)
 	x, y := ox+r.X, oy+r.Y
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	buf.WriteString(x, y, b.mark, b.tokens.Color(b.role), bg, cell.AttrBold)
+	if mark := b.icon(); mark != "" && b.leadingWidth() <= r.W && (b.textW > 0 || b.actions.Empty()) {
+		buf.WriteString(x+2, y, mark, b.tokens.Color(b.role), bg, cell.AttrBold)
+	}
 	if b.textW > 0 {
 		buf.WriteString(x+b.leadingWidth(), y, rendering.TruncateVisual(b.message, b.textW, "…"), b.tokens.Color(ColorFg), bg, 0)
 	}

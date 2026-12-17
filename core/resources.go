@@ -235,11 +235,11 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 		if input.Resolve != nil && request.Method != coreprotocol.DocumentReload {
 			return bad(errors.New("a resolution applies only to a reload"))
 		}
-		if input.Permission != "" && (request.Method != coreprotocol.DocumentSave || input.Reason != docsave.Manual || input.Encoding != nil || client == nil || request.JSON) {
+		manual := request.Method == coreprotocol.DocumentSave && input.Reason.Explicit() && input.Encoding == nil
+		if input.Permission != "" && (!manual || client == nil || request.JSON) {
 			return bad(errors.New("only the user can request access for a manual save"))
 		}
 		store, files := a.ws.LocalHistory, a.ws.FileOps
-		manual := request.Method == coreprotocol.DocumentSave && input.Reason == docsave.Manual && input.Encoding == nil
 		return client.withSavePermission(request, input.Permission, manual, func(ctx context.Context) coreprotocol.Response {
 			if request.Method == coreprotocol.DocumentReload {
 				value, err := docs.Reload(ctx, owner, input.ID, request.ID, input.Revision, input.Resolve)

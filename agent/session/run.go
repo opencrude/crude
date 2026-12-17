@@ -19,6 +19,7 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/agent/docconv"
+	"crude/agent/memory"
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/safety"
@@ -2258,25 +2259,18 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 		}
 		// Steering is new human input too: a correction or a stated fact
 		// recalls what the workspace already knows about it.
-		shown := shownMemories(retained)
-		if len(retained) == 0 {
-			shown = nil
+		prior := ""
+		if origin == provider.OriginHumanSteering {
+			prior = precedingTask(retained, s.typedText)
 		}
-		recalled, err := s.recallMemoryContext(ctx, input.Text, input.ActivePaths, shown)
+		query := memory.RecallQuery{Text: input.Text, ActivePaths: input.ActivePaths,
+			Exclude: shownMemories(retained), PriorTask: prior}
+		recalled, err := s.recallMemoryContext(ctx, query, origin == provider.OriginHuman && !s.prevContextInjected.Load())
 		if err != nil {
 			return result, inputPreparationError{err, "Crude could not read memory. Turn off Memory in Session Settings to continue without it."}
 		}
 		if recalled != "" {
 			parts = append(parts, recalled)
-		}
-		if origin == provider.OriginHuman && !s.prevContextInjected.Load() {
-			previous, err := s.previousSessionContext(ctx)
-			if err != nil {
-				return result, inputPreparationError{err, "Crude could not read earlier sessions. Turn off Memory in Session Settings to continue without them."}
-			}
-			if previous != "" {
-				parts = append(parts, previous)
-			}
 		}
 	}
 	var runtimeParts []string

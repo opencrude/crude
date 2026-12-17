@@ -923,15 +923,14 @@ A failed check leaves the agent running. Crude logs temporary failures and
 warns once after two in a row. A successful check resets the warning.
 
 Recall finds memories by meaning-bearing words, not exact spelling: the search
-index stems words ("edits" meets "edit"), and the words of the request come
-before long paths of the open files. Repetition is how a user shows what
-matters. When a later turn states a saved memory again, the Memory Agent adds
-that statement to the existing memory as a new revision instead of saving a
-copy. A memory supported by two or more statements gains weight in every recall
-and stays a candidate for ranking even when the current task uses other words,
-so the ranking model can bring a standing preference back while the agent
-works. Each ranking writes one `MEMORY ranked` log line with the candidates and
-their scores.
+index stems words ("edits" meets "edit"). An open file or an earlier request
+can help select between matches. A short follow-up does not have to add
+memories. The count and size settings are limits, not targets.
+The Memory Agent can add evidence to an existing rule when you state that
+rule again. Using a rule does not make it more important. A correction can
+stop the old revision from appearing automatically. You can still inspect
+it in memory search. Each model ranking writes one `MEMORY ranked` log line
+with the candidates and their scores.
 
 **Model type** is one control shared by Memory ranking and the Auto Review
 Agent: **Automatic** (default), **Chat** or **Decision**. A decision model

@@ -11,7 +11,7 @@ import (
 
 // rawTokenRe matches identifier/path-shaped runs: letters, digits, and the
 // separators that appear inside code identifiers, paths, and flags.
-var rawTokenRe = regexp.MustCompile(`[A-Za-z0-9_./\\:@-]+`)
+var rawTokenRe = regexp.MustCompile(`[\p{L}\p{N}\p{M}_./\\:@-]+`)
 
 // stopwords excluded from normalized token sets and FTS queries. Small on
 // purpose: code identifiers are the high-signal tokens and rarely collide
@@ -38,6 +38,9 @@ var stopwords = map[string]struct{}{
 	"because": {}, "these": {}, "those": {}, "been": {}, "being": {},
 	"my": {}, "me": {}, "us": {}, "his": {}, "her": {}, "they": {},
 	"he": {}, "she": {},
+	"dont": {}, "doesnt": {}, "isnt": {}, "cant": {}, "im": {}, "didnt": {},
+	"wouldnt": {}, "really": {}, "think": {}, "seems": {}, "know": {}, "stuff": {},
+	"give": {}, "while": {}, "instead": {}, "something": {}, "much": {}, "such": {},
 }
 
 // splitCamel splits a single identifier run at camelCase boundaries:
@@ -159,12 +162,21 @@ func BuildMatchQuery(text string, extra ...string) string {
 	return strings.Join(quoted, " OR ")
 }
 
-// longestTokens orders a set longest first, so identifiers beat generic words
-// when a bound applies, and returns at most limit tokens.
+// Prefer identifiers to short generic words. A paste of measurements or row
+// IDs must not displace the subject; keep numbers in the remaining slots.
 func longestTokens(set map[string]struct{}, limit int) []string {
 	tokens := make([]string, 0, len(set))
+	var numbers []string
 	for token := range set {
-		tokens = append(tokens, token)
+		if len(set) > limit && strings.IndexFunc(token, unicode.IsLetter) < 0 {
+			numbers = append(numbers, token)
+		} else {
+			tokens = append(tokens, token)
+		}
+	}
+	if len(tokens) < limit {
+		sort.Strings(numbers)
+		tokens = append(tokens, numbers[:min(len(numbers), limit-len(tokens))]...)
 	}
 	sort.Slice(tokens, func(i, j int) bool {
 		if len(tokens[i]) != len(tokens[j]) {

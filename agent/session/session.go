@@ -92,8 +92,7 @@ type Session struct {
 	touchedFiles map[string]struct{}
 	touchedMu    sync.Mutex
 
-	// prevContextInjected flips on the first turn after start/resume so
-	// the previous-session continuity block is injected exactly once.
+	// Previous-session context is considered only on the first human turn.
 	prevContextInjected atomic.Bool
 
 	// memoryJobs serializes background memory work (extraction, summary,

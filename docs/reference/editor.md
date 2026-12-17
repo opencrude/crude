@@ -101,7 +101,7 @@ editor recovery is separate.
     the file.
   - A conflict or deletion: every view of the file shows the disk bar
     (`ui.NoticeBar`, `editorDiskBar`) with **Compare** / **Overwrite** /
-    **Discard** (deleted: **Save** / **Close**); the tab is marked and its
+    **Discard** (deleted: **Recreate** / **Close**); the tab is marked and its
     tooltip says why. A warning notice comes only when no view of the file is
     visible.
   - Each file says each thing once until its text is saved or discarded.
@@ -109,11 +109,17 @@ editor recovery is separate.
     notice naming up to three files. Whatever ends the state (any choice, the
     file changing back, another window) removes the bar and closes a waiting
     **File changed on disk** dialog.
-  The shell does not autosave a conflicted file. A manual Save opens **File
+  The shell does not autosave a conflicted file. For a deleted file, **Recreate**
+  and Ctrl+S write the open text in its original encoding, without formatting.
+  The write can only create a missing file. A new file at that path is never
+  accepted as a baseline or overwritten by this action. Failed writes leave the
+  text and savepoint intact. **Close** closes only that view. With unsaved
+  edits in the last view, the normal close prompt applies. Discard restores
+  the last saved text as an undoable edit without writing the missing file.
+  For a changed file, a manual Save opens **File
   changed on disk** (`ui.BuildDiskConflictFrame`): **Overwrite**, **Discard**,
   **Compare**, **Cancel**; a save that meets the conflict in the core opens
-  the same dialog. The bar and the dialog share `applyDiskChoice`. Discarding
-  a deleted file's text closes it, because there is no saved text to load.
+  the same dialog. The bar and the dialog share `applyDiskChoice`.
 - `document.reload` with a `document.Resolution` settles the conflict: the
   current file becomes the save baseline and the text stays (Overwrite) or
   becomes the resolved text (Compare, then Save). A resolution made against a
@@ -961,7 +967,9 @@ These limits are not evidence of VS Code or JetBrains parity.
 - Git gutter state is structured HEAD-to-buffer hunks, never reparsed rendered
   patches. Paint derives current-line rails and exact deletion boundaries from
   those hunks; diagnostics, numbers, change rails, and source spacing keep
-  independent stable lanes. Stale async hunks never attach to new revisions.
+  independent stable lanes. A new file or a complete multiline rewrite has no
+  full-height rail. Its blame, hunk inspection and navigation remain available.
+  Git conflicts and deletion edges still show. Stale async hunks never attach to new revisions.
 - The gutter has its own explicit fill (`theme.Colors.Gutter`) on every body
   row, past the last line and beside the horizontal scrollbar, and the editor
   clears its whole surface before painting. No editor cell is transparent, so

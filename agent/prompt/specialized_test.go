@@ -7,7 +7,7 @@ import (
 
 func TestSpecializedPromptBuildersKeepPolicyAndDataSeparate(t *testing.T) {
 	extraction := MemoryExtractionUser(MemoryExtractionInput{
-		PreviousSummary: "prior", ExistingTitles: "known", Transcript: "turns",
+		PreviousSummary: "prior", ExistingRecords: "known", Transcript: "turns",
 		Observations: []string{`{"message_id":"human"}`},
 	})
 	for _, required := range []string{"PREVIOUS SUMMARY:", "EXISTING MEMORIES", "NEW TURNS:", "OBSERVATIONS", `"message_id":"human"`} {

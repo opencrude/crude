@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 )
@@ -25,11 +27,13 @@ func TestNoticeBarClickCarriesOwnerPayload(t *testing.T) {
 	buf := surface.NewCellBuffer(90, 1)
 	h.Paint(buf)
 	row := noticeRow(buf, 90)
-	x := strings.Index(row, "[ Discard ]")
-	if x < 0 || !strings.HasPrefix(row, "! Changed on disk.") {
+	before, _, found := strings.Cut(row, "Discard")
+	x := rendering.VisibleWidth(before)
+	prefix := "  " + WarningIcon.ForFont(tokens.NerdFont()) + "  Changed on disk."
+	if !found || !strings.HasPrefix(row, prefix) || strings.Contains(row, "[") || buf.Get(x, 0).Attr&cell.AttrUnderline == 0 {
 		t.Fatalf("bar paints %q", row)
 	}
-	res := h.Handle(tea.MouseClickMsg{X: len([]rune(row[:x])) + 2, Y: 0, Button: tea.MouseLeft})
+	res := h.Handle(tea.MouseClickMsg{X: x + 2, Y: 0, Button: tea.MouseLeft})
 	if res.Action == nil || res.Action.ID != "discard" || res.Action.Payload != owner {
 		t.Fatalf("click must carry the owner's payload: %+v", res.Action)
 	}
@@ -41,6 +45,39 @@ func TestNoticeBarClickCarriesOwnerPayload(t *testing.T) {
 	row = noticeRow(narrow, 40)
 	if !strings.Contains(row, "Compare") || !strings.Contains(row, "Discard") {
 		t.Fatalf("narrow bar lost a decision: %q", row)
+	}
+}
+
+func TestNoticeBarStacksActionsAndRestoresOneRow(t *testing.T) {
+	bar := NewNoticeBar("bar", NewTokenSet(theme.DefaultDark()))
+	bar.Set("File deleted from disk.", ColorWarning, "notes",
+		ActionBarButton{Label: "Recreate", Action: "recreate", Enabled: true},
+		ActionBarButton{Label: "Close", Action: "close", Enabled: true})
+	host := NewHost(theme.DefaultDark(), bar)
+	for _, width := range []int{100, 32, 48} {
+		height := bar.Measure(LayoutContext{}, Constraints{MaxW: width, MaxH: 2}).H
+		if (height == 2) != (width == 32) {
+			t.Fatalf("width %d: unexpected height %d", width, height)
+		}
+		host.Resize(width, height)
+		host.Layout()
+		buf := surface.NewCellBuffer(width, height)
+		host.Paint(buf)
+		if row := noticeRow(buf, width); !strings.Contains(row, "File deleted from disk.") {
+			t.Fatalf("missing message: %q", row)
+		}
+		for _, action := range []string{"recreate", "close"} {
+			r, ok := bar.actions.ButtonBounds(action)
+			x := bar.actions.Bounds().X + r.X + 1
+			if !ok || buf.Get(x, height-1).Attr&cell.AttrUnderline == 0 {
+				t.Fatalf("missing link %s at %d", action, width)
+			}
+			res := host.Handle(tea.MouseClickMsg{X: x, Y: height - 1, Button: tea.MouseLeft})
+			if res.Action == nil || res.Action.ID != action || res.Action.Payload != "notes" {
+				t.Fatalf("width %d: %s routed to %+v", width, action, res.Action)
+			}
+			host.Handle(tea.MouseReleaseMsg{X: x, Y: height - 1, Button: tea.MouseLeft})
+		}
 	}
 }
 

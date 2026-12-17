@@ -16,7 +16,8 @@ import (
 // it. Without a resolution the text becomes the file text, which discards
 // unsaved changes; an unnamed document has no file and becomes empty. With a
 // resolution the text stays or becomes resolution.Text, and it stays unsaved
-// where it differs from the file. Either way a disk conflict is settled.
+// where it differs from the file. Discard on a removed file instead restores
+// the last savepoint without recreating the file or clearing its removal.
 // Replaced text is one ordinary author-owned undo group; a failed read never
 // consumes the current draft.
 func (s *Service) Reload(ctx context.Context, owner document.Owner, id, request string, revision uint64, resolve *document.Resolution) (document.Snapshot, error) {
@@ -46,12 +47,19 @@ func (s *Service) Reload(ctx context.Context, owner document.Owner, id, request 
 	if resolve != nil && resolve.DiskHash != ([32]byte{}) && resolve.DiskHash != disk.Hash {
 		return cloneDocument(d.snapshot), fmt.Errorf("%w again. Compare the versions again", docsave.ErrConflict)
 	}
-	if d.snapshot.Path != "" && !disk.Exists && resolve == nil {
+	removed := d.snapshot.Removed && d.snapshot.Conflict
+	if resolve != nil && (removed || !disk.Exists) {
+		return cloneDocument(d.snapshot), docsave.ErrConflict
+	}
+	if d.snapshot.Path != "" && !disk.Exists && !removed {
 		return cloneDocument(d.snapshot), errors.New("file no longer exists. Save with a new name or restore it from Local History")
 	}
 	trial := stageDocument(d)
 	target := disk.Text
-	if resolve != nil {
+	if removed && !disk.Exists {
+		target = trial.snapshot.Saved
+		trial.snapshot.Encoding = trial.snapshot.SavedEncoding
+	} else if resolve != nil {
 		target = trial.snapshot.Text
 		if resolve.Replace {
 			target = resolve.Text
@@ -66,20 +74,15 @@ func (s *Service) Reload(ctx context.Context, owner document.Owner, id, request 
 		trial.undo[author(owner)] = append(trial.undo[author(owner)], documentUndoUnit{index})
 		delete(trial.redo, author(owner))
 	}
-	if d.snapshot.Path != "" {
+	if disk.Exists {
 		trial.snapshot.Saved = bytes.Clone(disk.Text)
 		if resolve == nil {
 			trial.snapshot.Encoding = disk.Encoding
 		}
 		trial.snapshot.SavedEncoding = disk.Encoding
-		if !disk.Exists {
-			// A deleted file has no encoding; keeping the text recreates it
-			// with the document's own encoding.
-			trial.snapshot.SavedEncoding = trial.snapshot.Encoding
-		}
 		trial.snapshot.DiskHash, trial.snapshot.DiskExists = disk.Hash, disk.Exists
+		trial.snapshot.Conflict, trial.snapshot.Removed, trial.snapshot.DiskSeen = false, false, [32]byte{}
 	}
-	trial.snapshot.Conflict, trial.snapshot.Removed, trial.snapshot.DiskSeen = false, false, [32]byte{}
 	trial.snapshot.Dirty = trial.snapshot.ContentDirty()
 	if err := s.persistDocument(trial); err != nil {
 		return cloneDocument(d.snapshot), err

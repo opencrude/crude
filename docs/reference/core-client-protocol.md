@@ -989,8 +989,12 @@ precondition with its own dialog: `document.reload` with a `document.Resolution`
 settles it, and saves report it with fault code `document_conflict`. The core
 applies an outside edit itself (clean text follows the file, non-overlapping
 changes merge into unsaved text) as a change with RequestID
-`document.DiskRequestID`; `Snapshot.Removed` marks a conflict whose file was
-deleted, and `Snapshot.DiskSeen` (set only during a conflict) names the latest
+`document.DiskRequestID`. `Snapshot.Removed` marks a conflict whose file was
+deleted. Only an explicit `document.save` with reason `recreate` can write
+that document while removed. It requires the same revision, a current removal
+and a create-only disk commit. `document.reload` without a resolution discards
+edits against the retained savepoint while missing, without clearing removal.
+`Snapshot.DiskSeen` (set only during a conflict) names the latest
 file version, so a comparison follows a file that changes again while the
 decision waits. See [editor](editor.md#unsaved-changes-discard-and-disk-conflicts).
 

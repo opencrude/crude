@@ -120,7 +120,7 @@ func TestPreparedInputEnrichmentReachesLocallyAdmittedRequestExactlyOnce(t *test
 	if _, err := store.Remember(t.Context(), memory.Record{Kind: "convention", Title: "Selection verification", Content: "retained recall datum", Source: memory.SourceTool}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SaveSessionSummary(t.Context(), memory.SessionSummary{SessionID: "prior", Title: "Prior task", Summary: "retained prior-session datum"}); err != nil {
+	if err := store.SaveSessionSummary(t.Context(), memory.SessionSummary{SessionID: "prior", Title: "Selection verification", Outcome: "in-progress", Summary: "retained prior-session datum"}); err != nil {
 		t.Fatal(err)
 	}
 	plans, err := s.planStore()

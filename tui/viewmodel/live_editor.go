@@ -397,7 +397,7 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 			state.saveDirectory, state.saveName = "", ""
 			if retry := state.permission; retry != nil {
 				state.permission = nil
-				if !m.currentSaveRetry(retry) || reason != docsave.Manual {
+				if !m.currentSaveRetry(retry) || reason != retry.reason {
 					m.rejectStaleSave(retry)
 					continue
 				}
@@ -406,7 +406,7 @@ func (m *App) captureLiveEditorCommands(observed map[*editor.Editor]liveEditorOb
 					msg.kind = "save-untitled"
 				}
 				operation = func(ctx context.Context) {
-					msg.snapshot, msg.err = retry.port.SaveWithPermission(ctx, ds.DocumentID, ds.Revision, directory, name, encoding, retry.refusal, msg.requestID)
+					msg.snapshot, msg.err = retry.port.SaveWithPermission(ctx, ds.DocumentID, ds.Revision, reason, directory, name, encoding, retry.refusal, msg.requestID)
 				}
 				break
 			}
@@ -565,7 +565,7 @@ func (m *App) applyDocumentTopic(msg shellport.LiveDocumentsChangedMsg) tea.Cmd 
 		if i == 0 {
 			m.observeDiskState(ed, diskChange, wasConflict)
 		}
-		if state.closeAfter && !ed.Modified() {
+		if state.closeAfter && !state.save && !ed.Modified() && !ed.DiskConflict() {
 			m.overlayHost.Close(ui.OverlayDirtyClose)
 			m.closeEditorTabForce(editorDocumentKey(ed))
 			m.continuePendingTabClose()
@@ -638,7 +638,7 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			}
 			return
 		}
-		if fault != nil && fault.Code == coreprotocol.FaultSavePermission && msg.reason == docsave.Manual && !msg.protected && (msg.kind == "save" || msg.kind == "save-untitled") {
+		if fault != nil && fault.Code == coreprotocol.FaultSavePermission && msg.reason.Explicit() && !msg.protected && (msg.kind == "save" || msg.kind == "save-untitled") {
 			m.offerSavePermission(msg, fault.Message)
 			return
 		}
@@ -655,6 +655,15 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			closeAfter := state.closeAfter
 			state.save, state.closeAfter, state.closeView = false, false, false
 			m.panes.abortTabClose()
+			if msg.reason == docsave.Recreate {
+				m.overlayHost.Close(ui.OverlayDirtyClose)
+				if fault != nil && fault.Code == coreprotocol.FaultDocumentConflict {
+					m.Feedback.NotifyInfo("The file changed. Review it before saving again.")
+				} else {
+					m.Feedback.NotifyFailure("Could not recreate the file", msg.err)
+				}
+				return
+			}
 			if fault != nil && fault.Code == coreprotocol.FaultDocumentConflict {
 				if msg.kind == "save" && msg.reason != docsave.Manual {
 					// An autosave met an outside edit: the document update
@@ -813,6 +822,7 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 			m.continuePendingTabClose()
 		} else if state.closeAfter {
 			// Typing after the save capture belongs to a later revision.
+			state.reason = docsave.Manual
 			state.save = true
 		}
 	}

@@ -312,6 +312,19 @@ func (e *Editor) gitGutterCell(kind GitLineKind) (rune, cell.Color) {
 	if e == nil || e.th == nil {
 		return ' ', cell.NoColor
 	}
+	// A new file or a complete rewrite has no unchanged line to locate
+	// against. Keep its exact hunks, deletion edges and blame. A single
+	// changed line in a tracked file is a point, not a continuous stripe.
+	if kind == GitLineAdded || kind == GitLineModified {
+		p := e.Primary()
+		if len(p.gitHunks) == 1 {
+			h := p.gitHunks[0]
+			if h.OldStart == 0 && h.NewStart == 0 && len(h.OldLines) == len(p.gitHeadLines) &&
+				(len(h.OldLines) == 0 || len(h.NewLines) > 1) {
+				return ' ', cell.NoColor
+			}
+		}
+	}
 	switch kind {
 	case GitLineAdded:
 		return '▌', e.cellColor(e.th.Tree.Colors.GitAdded)

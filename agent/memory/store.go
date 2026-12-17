@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -157,6 +158,7 @@ CREATE TABLE IF NOT EXISTS memory_feedback (
 );
 
 CREATE INDEX IF NOT EXISTS memory_feedback_by_record ON memory_feedback(memory_id, id DESC);
+CREATE INDEX IF NOT EXISTS memory_feedback_by_kind_time ON memory_feedback(kind, at);
 
 CREATE TABLE IF NOT EXISTS memory_history_turns (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -385,6 +387,8 @@ func newRecordID() (string, error) {
 	return "mem-" + hex.EncodeToString(value[:]), nil
 }
 
+var memoryPointer = regexp.MustCompile("(?i)^\\s*[`\"']?mem-[a-f0-9]{32}(@[0-9]+)?[`\"']?[.]?\\s*$")
+
 func validateKindDefaults(record *Record) error {
 	record.Title = strings.TrimSpace(record.Title)
 	record.Content = strings.TrimSpace(record.Content)
@@ -399,6 +403,9 @@ func validateKindDefaults(record *Record) error {
 	}
 	if record.Title == "" || record.Content == "" {
 		return fmt.Errorf("memory title and content are required")
+	}
+	if memoryPointer.MatchString(record.Content) {
+		return fmt.Errorf("the memory contains only an ID. Write the fact or update the original memory")
 	}
 	if len(record.Title) > MaxTitleBytes {
 		return fmt.Errorf("memory title exceeds %d bytes", MaxTitleBytes)

@@ -12,6 +12,24 @@ import (
 	"crude/workspace/fileio"
 )
 
+func TestRecreateRejectsEvenAnExpectedExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "exists.txt")
+	if err := os.WriteFile(path, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	defer s.Close()
+	for _, exists := range []bool{false, true} {
+		result := s.Save(t.Context(), Request{Path: path, Reason: Recreate, Data: []byte("draft"), ExpectedExist: exists, ExpectedHash: sha256.Sum256([]byte("other"))})
+		if !errors.Is(result.Err, ErrConflict) || result.Committed {
+			t.Fatalf("recreate accepted an existing file: %+v", result)
+		}
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "other" {
+		t.Fatalf("existing file changed: %q %v", data, err)
+	}
+}
+
 func TestDocumentSaveServiceCommitsExpectedSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "file.txt")
 	before := []byte("before\n")

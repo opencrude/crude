@@ -763,7 +763,15 @@ func (s *Service) save(ctx context.Context, owner document.Owner, id string, rev
 		delete(s.saveCancels, owner)
 		s.ownerMu.Unlock()
 	}()
-	if d.snapshot.Conflict {
+	// Recreate is a create-only commit, not a reload followed by an overwrite.
+	// Keep the last savepoint and the removal conflict until the write succeeds.
+	expectedExist, expectedHash := d.snapshot.DiskExists, d.snapshot.DiskHash
+	if reason == docsave.Recreate {
+		if !d.snapshot.Conflict || !d.snapshot.Removed {
+			return cloneDocument(d.snapshot), docsave.ErrConflict
+		}
+		expectedExist, expectedHash = false, [32]byte{}
+	} else if d.snapshot.Conflict {
 		return cloneDocument(d.snapshot), docsave.ErrConflict
 	}
 	if d.diskIntent != nil || d.relocation != nil {
@@ -787,7 +795,7 @@ func (s *Service) save(ctx context.Context, owner document.Owner, id string, rev
 	if s.lsp != nil && d.lspOpen {
 		s.lsp.NotifyFileSave(ctx, d.snapshot.Path, string(d.snapshot.Text), reason, true)
 	}
-	r := s.saves.Save(ctx, docsave.Request{BufferID: id, Path: d.snapshot.Path, Data: data, Revision: revision, ExpectedHash: d.snapshot.DiskHash, ExpectedExist: d.snapshot.DiskExists, Reason: reason})
+	r := s.saves.Save(ctx, docsave.Request{BufferID: id, Path: d.snapshot.Path, Data: data, Revision: revision, ExpectedHash: expectedHash, ExpectedExist: expectedExist, Reason: reason})
 	if errors.Is(r.Err, docsave.ErrUncertain) {
 		return cloneDocument(d.snapshot), r.Err
 	}

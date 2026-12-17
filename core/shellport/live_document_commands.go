@@ -21,7 +21,7 @@ type LiveDocumentCommands interface {
 // A nonempty directory denotes a first save, which can never replace a file.
 type ProtectedSaver interface {
 	LocalHostAuthority
-	SaveWithPermission(ctx context.Context, id string, revision uint64, directory, name string, encoding textencoding.Encoding, refusal, requestID string) (document.Snapshot, error)
+	SaveWithPermission(ctx context.Context, id string, revision uint64, reason docsave.Reason, directory, name string, encoding textencoding.Encoding, refusal, requestID string) (document.Snapshot, error)
 }
 
 // DocumentEncodingSaver preserves the same request/receipt contract as Save.

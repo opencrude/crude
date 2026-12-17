@@ -81,13 +81,13 @@ func (w *Workspace) SaveUntitledDocument(ctx context.Context, id string, revisio
 }
 
 // SaveWithPermission uses the original document operation and a fresh receipt.
-func (w *Workspace) SaveWithPermission(ctx context.Context, id string, revision uint64, directory, name string, encoding textencoding.Encoding, refusal, requestID string) (document.Snapshot, error) {
+func (w *Workspace) SaveWithPermission(ctx context.Context, id string, revision uint64, reason docsave.Reason, directory, name string, encoding textencoding.Encoding, refusal, requestID string) (document.Snapshot, error) {
 	var out document.Snapshot
-	if !w.LocalHost() || refusal == "" {
+	if !w.LocalHost() || refusal == "" || !reason.Explicit() || directory != "" && reason != docsave.Manual {
 		return out, document.ErrRequest
 	}
 	method := coreprotocol.DocumentSave
-	var input coreprotocol.Value = &coreprotocol.DocumentRevisionRequest{ID: id, Revision: revision, Reason: docsave.Manual, Permission: refusal}
+	var input coreprotocol.Value = &coreprotocol.DocumentRevisionRequest{ID: id, Revision: revision, Reason: reason, Permission: refusal}
 	if directory != "" {
 		method = coreprotocol.DocumentSaveUntitled
 		input = &coreprotocol.DocumentSaveUntitledRequest{ID: id, Revision: revision, Directory: directory, Name: name, Encoding: encoding, Permission: refusal}
