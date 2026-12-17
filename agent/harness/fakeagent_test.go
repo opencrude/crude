@@ -295,7 +295,10 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 	case strings.Contains(text, "please linger"):
 		return f.lingerScenario(ctx, session, text)
 	case strings.Contains(text, "please ask"):
-		f.logPermission(f.ask(ctx, session, "ask-1", acp.ToolKindEdit, allowOnceOptions))
+		// The question outlives session/cancel, as in most agents, so the
+		// log shows the answer that Crude sent. The SDK cancels ctx when
+		// session/cancel arrives, which can end the question first.
+		f.logPermission(f.ask(context.WithoutCancel(ctx), session, "ask-1", acp.ToolKindEdit, allowOnceOptions))
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	case strings.Contains(text, "please wait"):
 		<-ctx.Done()
