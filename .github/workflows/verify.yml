@@ -76,8 +76,9 @@ jobs:
     name: Linux race suite
     runs-on: ubuntu-22.04
     # The whole suite under the race detector takes about an hour. On the same
-    # runner as the normal suite it exceeded that job's limit.
-    timeout-minutes: 90
+    # runner as the normal suite it exceeded that job's limit. A slow runner
+    # takes about 1.5 times as long, so the limit keeps that margin.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
