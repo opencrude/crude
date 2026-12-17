@@ -35,10 +35,10 @@ const (
 	// updateRestartEnv marks a window that an update restart opened. It waits
 	// for the older core to stop instead of opening a fallback shell.
 	updateRestartEnv = "CRUDE_UPDATE_RESTART"
-	// olderCoreWait is how long a window that an update restart opened waits
-	// for the older core to stop. The core gives windows two minutes to close.
+	// Total reconnect budget, including a slow final flush and successor start.
 	olderCoreWait = 150 * time.Second
-	// olderCoreClosingWait covers a core that is already closing.
+	// Leave room for the core's ten-second window close deadline. A refusal
+	// is not a flush: return to the running version to resolve the blocker.
 	olderCoreClosingWait = 15 * time.Second
 )
 
@@ -65,10 +65,7 @@ func isFallbackShell() bool { return os.Getenv(fallbackShellEnv) != "" }
 // olderCoreWaitFor says how long startup waits for an older core that
 // refused to stop, and whether it may wait at all.
 func olderCoreWaitFor(refusal string, restarting bool) time.Duration {
-	switch {
-	case restarting:
-		return olderCoreWait
-	case strings.Contains(refusal, "already closing"):
+	if restarting || strings.Contains(refusal, "already closing") {
 		return olderCoreClosingWait
 	}
 	return 0
@@ -149,13 +146,15 @@ func shellEnv(home string, extra ...string) []string {
 }
 
 // runForeground runs program in this terminal and returns its exit status.
-// This process ignores Ctrl+C meanwhile, so the key reaches only program.
+// Catch Ctrl+C in the waiting parent without making the foreground program
+// inherit an ignored interrupt. The user can cancel a waiting launch.
 func runForeground(program string, args, env []string) (int, error) {
 	cmd := exec.Command(program, args...)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	signal.Ignore(os.Interrupt)
-	defer signal.Reset(os.Interrupt)
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	defer signal.Stop(interrupts)
 	err := cmd.Run()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return exit.ExitCode(), nil
@@ -184,9 +183,7 @@ func reopenUpdated(home, program, session string, destination CLIFlags) error {
 
 // runFallbackShell opens the older core's program in this terminal.
 func runFallbackShell(home string, busy *olderCoreBusy) (int, error) {
-	fmt.Fprintf(shellMessageOutput(), "Crude %s is installed, but the running Crude still has work. "+
-		"This window opens the running version. Crude %s starts when that work ends and its windows close.\n",
-		buildinfo.Version, buildinfo.Version)
+	fmt.Fprintf(shellMessageOutput(), "Opening the running version. Finish the work and close all Crude windows to use %s.\n", buildinfo.Version)
 	// Older programs may not know how to allocate a second desktop slot.
 	// Pass the exact one we just released, without re-parsing the selection.
 	args := append([]string{"--client-profile", busy.profile}, os.Args[1:]...)

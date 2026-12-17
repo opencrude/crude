@@ -20,7 +20,7 @@ type Tree struct {
 	clean []int
 	refs  Refs
 	// rules are the indexes of the Typst blocks that set up the blocks
-	// after them: set, show and let rules, in order.
+	// after them: imports, set, show and let rules, in order.
 	rules []int
 }
 
@@ -207,14 +207,19 @@ func (t *Tree) Preamble(i int) string {
 	return b.String()
 }
 
-// IsRule reports whether n is a Typst set, show or let rule, which sets
+// IsRule reports whether n is a Typst import, set, show or let rule, which sets
 // up the markup after it.
 func IsRule(src string, n *Node) bool {
 	if n.Kind != CodeExpr {
 		return false
 	}
 	switch src[n.Info.Start:n.Info.End] {
-	case "set", "show", "let":
+	case "show":
+		// A selector styles matching elements. A selectorless transform
+		// wraps the document itself: draw its front matter at the rule,
+		// not another copy around every subsequent formula and figure.
+		return !strings.HasPrefix(strings.TrimLeft(src[n.Info.End:n.End], " \t"), ":")
+	case "set", "let", "import":
 		return true
 	}
 	return false

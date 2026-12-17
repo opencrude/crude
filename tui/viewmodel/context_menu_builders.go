@@ -457,6 +457,7 @@ func (m *App) workspaceResourceMenu(entry launcher.WorkspaceEntry) *ui.ContextMe
 		}},
 	)
 	st.Title = entry.Name
+	m.addWorkspaceResources(st, entry)
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
 		{Label: "Delete workspace", Disabled: m.workspaceRootMatches(entry.Path), Action: func() {
 			if valid() {

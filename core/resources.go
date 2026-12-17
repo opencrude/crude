@@ -127,13 +127,28 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 			}
 			return client.saveResponse(request, input.Permission, err, ok(wire(value), err))
 		}), true
-	case coreprotocol.DocumentOpen:
+	case coreprotocol.DocumentOpen, coreprotocol.DocumentOpenUnsaved:
 		var input coreprotocol.DocumentOpenRequest
-		if err := rpccall.DecodeRequest(request, &input); err != nil {
+		var unsaved coreprotocol.DocumentReadRequest
+		if request.Method == coreprotocol.DocumentOpenUnsaved {
+			if err := rpccall.DecodeRequest(request, &unsaved); err != nil || unsaved.ID == "" {
+				return bad(document.ErrRequest)
+			}
+			input.WithEditorConfig = true
+		} else if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return bad(err)
 		}
 		return func(ctx context.Context) coreprotocol.Response {
-			value, err := docs.OpenPath(owner, input.Path, input.ExistingOnly)
+			var value document.Snapshot
+			var err error
+			if unsaved.ID != "" {
+				value, err = docs.OpenUnsaved(owner, unsaved.ID)
+				if errors.Is(err, os.ErrNotExist) {
+					return rpccall.Fault(request, coreprotocol.FaultOpenFile, "This document no longer has unsaved changes. Refresh the list.")
+				}
+			} else {
+				value, err = docs.OpenPath(owner, input.Path, input.ExistingOnly)
+			}
 			switch {
 			case errors.Is(err, livedoc.ErrFileTooLarge):
 				return rpccall.Fault(request, coreprotocol.FaultFileTooLarge, usertext.Reason(err))
@@ -147,7 +162,7 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 			if input.ExistingOnly && errors.Is(err, os.ErrNotExist) {
 				return rpccall.Fault(request, coreprotocol.FaultFileNotFound, "The file no longer exists.")
 			}
-			if err == nil && input.WithEditorConfig {
+			if err == nil && input.WithEditorConfig && value.Path != "" {
 				path, choices, readErr := docs.EditorConfig(ctx, owner, value.ID)
 				config := &document.OpenConfiguration{Path: path, Choices: choices}
 				if readErr != nil {
@@ -480,7 +495,7 @@ func resourceMutation(method string) bool {
 	switch method {
 	case coreprotocol.DocumentEditorConfig, coreprotocol.DocumentRead, coreprotocol.DocumentSync, coreprotocol.TerminalList, coreprotocol.TerminalRows, coreprotocol.TerminalOutput, coreprotocol.TerminalWait, coreprotocol.TerminalStatus:
 		return false
-	case coreprotocol.DocumentOpen, coreprotocol.DocumentCreateUntitled, coreprotocol.DocumentOpenUntitled, coreprotocol.DocumentSaveUntitled, coreprotocol.DocumentReviewUntitled,
+	case coreprotocol.DocumentOpen, coreprotocol.DocumentOpenUnsaved, coreprotocol.DocumentCreateUntitled, coreprotocol.DocumentOpenUntitled, coreprotocol.DocumentSaveUntitled, coreprotocol.DocumentReviewUntitled,
 		coreprotocol.DocumentClose, coreprotocol.DocumentFormat, coreprotocol.DocumentEdit, coreprotocol.DocumentUndo, coreprotocol.DocumentRedo, coreprotocol.DocumentSave, coreprotocol.DocumentReload, coreprotocol.ProjectFormat,
 		coreprotocol.TerminalCreate, coreprotocol.TerminalProcess, coreprotocol.TerminalControl, coreprotocol.TerminalRelease, coreprotocol.TerminalInput, coreprotocol.TerminalResize, coreprotocol.TerminalClose:
 		return true

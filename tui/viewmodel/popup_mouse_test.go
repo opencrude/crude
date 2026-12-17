@@ -130,9 +130,6 @@ func TestClickContextMenu_ActivatesItem(t *testing.T) {
 	// WindowFrame + ui.List product path.
 	frame := ui.BuildContextMenuFrame(app.Theme, st)
 	w, h := frame.Measure(60, 40)
-	if cw := ui.ContextMenuPopupWidth(st); cw > 0 {
-		w = cw
-	}
 	if ch := ui.ContextMenuPopupHeight(st); ch > 0 {
 		h = ch
 	}
@@ -172,9 +169,6 @@ func TestClickContextMenu_DisabledItem_DoesNotActivate(t *testing.T) {
 
 	frame := ui.BuildContextMenuFrame(app.Theme, st)
 	w, h := frame.Measure(60, 40)
-	if cw := ui.ContextMenuPopupWidth(st); cw > 0 {
-		w = cw
-	}
 	if ch := ui.ContextMenuPopupHeight(st); ch > 0 {
 		h = ch
 	}
@@ -214,9 +208,6 @@ func TestHoverContextMenu_MovesCursor(t *testing.T) {
 
 	frame := ui.BuildContextMenuFrame(app.Theme, st)
 	w, h := frame.Measure(60, 40)
-	if cw := ui.ContextMenuPopupWidth(st); cw > 0 {
-		w = cw
-	}
 	if ch := ui.ContextMenuPopupHeight(st); ch > 0 {
 		h = ch
 	}

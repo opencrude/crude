@@ -37,8 +37,12 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 	m.plans.reviewChanged()
 	var commands []tea.Cmd
 	focus := ""
+	var arrival *workspaceResourceTarget
 	if applied.Initial {
-		focus = m.initialAgentFocus(applied.Attached)
+		arrival, m.workspaces.resourceArrival = m.workspaces.resourceArrival, nil
+		if arrival == nil {
+			focus = m.initialAgentFocus(applied.Attached)
+		}
 	}
 	for _, id := range applied.Attached {
 		activate := id == focus
@@ -60,6 +64,9 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 			m.receiveOrchestrator(id, destination)
 			commands = append(commands, m.takePendingFirstInput(id))
 		}
+	}
+	if arrival != nil && arrival.kind == runningAgents {
+		commands = append(commands, m.revealWorkspaceResources(arrival))
 	}
 	for _, notice := range applied.Notices {
 		commands = append(commands, m.presentAgentNotice(notice))

@@ -575,7 +575,11 @@ func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 		}
 		fmt.Printf("core pid %d, %s, up since %s\n", status.PID, mode, status.StartedAt.Format(time.RFC3339))
 		fmt.Printf("executable: %s\n", status.Executable)
-		fmt.Printf("shells attached: %d\n", status.Clients)
+		if status.WindowDetail != "" {
+			fmt.Println(coreMessage(status.WindowDetail))
+		} else if status.Clients == 0 {
+			fmt.Println("No other Crude windows are connected.")
+		}
 		if status.Partial {
 			fmt.Println("status is partial: unavailable workspace owners are not idle")
 		}
@@ -585,7 +589,10 @@ func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 				continue
 			}
 			fmt.Printf("  %s  agents=%d sessions=%d turns=%d children=%d commands=%d compaction=%d memory=%d goals=%d loops=%d operations=%d\n",
-				w.Root, w.Agents, w.Sessions, w.Active.Turns, w.Active.Children, w.Active.AsyncCommands, w.Active.Compaction, w.Active.MemoryJobs, w.Active.Goals, w.Active.Loops, w.Operations)
+				coreMessage(w.Root), w.Agents, w.Sessions, w.Active.Turns, w.Active.Children, w.Active.AsyncCommands, w.Active.Compaction, w.Active.MemoryJobs, w.Active.Goals, w.Active.Loops, w.Operations)
+			for _, work := range w.TerminalWork {
+				fmt.Printf("    %s\n", coreMessage(work))
+			}
 		}
 		return 0, true
 	case flags.CoreStop:
@@ -601,7 +608,7 @@ func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 			return 1, true
 		}
 		if !result.Accepted {
-			fmt.Fprintln(stderr, usertext.Sentence(result.Reason))
+			fmt.Fprintln(stderr, usertext.Sentence(coreMessage(result.Reason)))
 			for _, w := range result.Busy {
 				fmt.Fprintf(stderr, "  %s  turns=%d children=%d commands=%d compaction=%d memory=%d goals=%d loops=%d operations=%d\n",
 					w.Root, w.Active.Turns, w.Active.Children, w.Active.AsyncCommands, w.Active.Compaction, w.Active.MemoryJobs, w.Active.Goals, w.Active.Loops, w.Operations)

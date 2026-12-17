@@ -178,6 +178,22 @@ func TestTypstTreeMatchesFullParse(t *testing.T) {
 	}
 }
 
+func TestTypstDocumentTemplateDrawsOnce(t *testing.T) {
+	const src = `#import "@preview/charged-ieee:0.1.4": ieee
+#show : ieee.with(
+  title: [Results],
+)
+#show math.equation: set text(blue)
+Equation $x^2$.`
+	tree := NewTree(src, TypstMarkup)
+	if tree.Len() != 4 || IsRule(src, tree.Block(1)) {
+		t.Fatal("document title is not a drawable block")
+	}
+	if got, want := tree.Preamble(3), "#import \"@preview/charged-ieee:0.1.4\": ieee\n#show math.equation: set text(blue)\n"; got != want {
+		t.Fatalf("equation preamble %q, want %q", got, want)
+	}
+}
+
 func TestTypstPreamble(t *testing.T) {
 	src := "#set text(size: 9pt)\n\n= Title\n\n#let x = 1\n\nBody $x$\n\n#import \"a.typ\"\n"
 	tree := NewTree(src, TypstMarkup)
@@ -193,6 +209,9 @@ func TestTypstPreamble(t *testing.T) {
 	}
 	if got, want := tree.Preamble(3), "#set text(size: 9pt)\n#let x = 1\n"; got != want {
 		t.Fatalf("preamble %q, want %q", got, want)
+	}
+	if !strings.HasSuffix(tree.Preamble(tree.Len()), "#import \"a.typ\"\n") {
+		t.Fatal("later parts lost their module import")
 	}
 	// Editing a rule changes every block after it.
 	at := strings.Index(src, "9pt")

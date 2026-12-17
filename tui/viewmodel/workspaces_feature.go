@@ -19,11 +19,14 @@ type workspacesFeature struct {
 	labelPaths *rendering.ProjectPaths
 	// workspaceResumeID is the session the Workspace panel asked to resume;
 	// its composer takes the keyboard once the session is shown.
-	resumeID           string
-	attachSequence     uint64
-	attachCancel       context.CancelFunc
-	attachPending      bool
-	switchIntent       *remoteWorkspaceSwitchIntent
+	resumeID       string
+	attachSequence uint64
+	attachCancel   context.CancelFunc
+	attachPending  bool
+	switchIntent   *remoteWorkspaceSwitchIntent
+	// A resource picked before attachment takes precedence over the
+	// destination's remembered view and its first agent publication.
+	resourceArrival    *workspaceResourceTarget
 	switchPreparations map[*remoteWorkspacePreparation]struct{}
 	infos              []projectstore.Info
 	activity           workspaceActivityState

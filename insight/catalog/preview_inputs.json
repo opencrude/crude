@@ -1,0 +1,9 @@
+{
+  "typst": {
+    ".bib": "data",
+    ".typ": "source",
+    ".typst": "source",
+    ".yaml": "data",
+    ".yml": "data"
+  }
+}

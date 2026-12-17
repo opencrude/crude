@@ -569,7 +569,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Bulk transfer | `StreamBulk` method-specific metadata, ordered chunks, final digest; no connection-private response tokens |
 | Notebook kernels | `notebook.kernel_specs` (offline inventory or explicit source change with a write-only URL), `.kernel_list`, `.kernel_start`, `.kernel_execute`, `.kernel_events` (long poll), `.kernel_input`, `.kernel_interrupt`, `.kernel_restart`, `.kernel_shutdown`, `.kernel_complete`; see [shell port](shell-port.md#notebookkernels) |
 | Terminals | `terminal.list`, `.create`, `.rows`, `.control`, `.release`, `.close`; terminal grid topics and ordered lease input streams; explicit typed input/resize commands remain available |
-| Files | browse/catalog, chunked reads, create/folder/rename/delete/edit/search, canonical `files.replace_plan` and saved workspace listing |
+| Files | browse/catalog, chunked reads, create/folder/rename/delete/edit/search, canonical `files.replace_plan`, saved workspace listing and retained activity and resource reads |
 | Local History | timeline/file/stats, `history.events` (points with changed paths) and `.event_changes` (one point's file versions, paged), `.agent_receipts` (with exact recorded versions), operation/path/message/agent plans, apply/verify/prune/capture |
 | References | create/import/list, content/media reads, exact content save, rename/delete |
 | Prompt history | `history.list` and `.delete` are application calls; `.record`, `.restore`, `.import-attachment` and `.read-media` keep their exact attachment/session routing. |
@@ -1053,7 +1053,8 @@ reclaiming a crash-left record; failed admission, permission errors and incomple
 probes never mean absence. Ordinary local startup waits for up to 90 seconds
 for a predecessor to finish. A closed endpoint while the lock is held, or a
 decoded `core_draining` refusal, makes startup wait and recheck ownership. The
-shell says it is waiting. The fresh core has a separate 15-second readiness
+shell identifies the profile lock, offers Ctrl+C to cancel the launch and
+reports elapsed time and the log path every ten seconds. The fresh core has a separate 15-second readiness
 budget. A caller's earlier cancellation still stops the wait. The wait does not
 replay an uncertain Stop or relax the exact successor's handover deadline.
 
@@ -1108,8 +1109,14 @@ order; it closes/removes no actor and changes no owner record or accepted work.
 The reason names the workspace/session/resource and next action. Accepted leases
 stay held through resource joins; the lifetime lock stays held through final data
 flush. After the helper confirms Stop, handover waits for the lifetime lock
-before checking that the owner record is gone. It cannot mistake deletion in
-progress for an owner replacement. Force is available only as an explicit
+and checks that the owner record is gone. If another window wins that lock
+between probes and publishes a different validated generation, ordinary
+startup returns to the endpoint probe and strict Hello. It does not wait for
+the new process to exit or ask it to stop. A missing or unreadable record is
+not evidence of replacement. A pinned restart cannot adopt a different owner.
+Explicit `--core-status` reads exclude the requester, distinguish disconnected
+windows by their actual reconnect deadlines and list folders and terminal work.
+The idle polling path does not acquire process snapshots. Force is available only as an explicit
 user override, never handover.
 Same-cohort native-image variants attach directly.
 
@@ -1200,8 +1207,11 @@ queued application/workspace shell writers are removed. Capability previews
 retain exact approval/preimage authority;
 a zero-action preview result cannot publish application defaults.
 
-Large files, reference content and media use credit-controlled bulk streams
+Large files, reference content, Typst package archives and media use credit-controlled bulk streams
 with method metadata, bounded chunks and whole-transfer digest verification.
+`files.typst_package` requires an attached trusted workspace and echoes
+the exact package spec in transfer metadata. Both ends enforce the 8 MiB
+archive limit. The network request runs outside the actor.
 Current owner caps are 64 MiB file and reference/media reads, 16 MiB editable
 reference uploads and document text, and 64 MiB media upload admission. These
 come from `coreprotocol.MaxFileRead`, `coreprotocol.ReferenceMaxBytes`,

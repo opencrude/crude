@@ -23,6 +23,23 @@ type wrapSpec struct {
 	// pixels asks Crude to arrange text even on terminals that arrange cells.
 	pixels    bool
 	deferBidi bool
+	// arena, when set, gives the rows their cells. A reader copies the
+	// cells into runs, so all rows of a block can share one array.
+	arena *[]vcell
+}
+
+// rowCells is empty storage for n cells. A row that grows past n gets its
+// own array from append, so it never writes over the next row.
+func (s wrapSpec) rowCells(n int) []vcell {
+	if s.arena == nil {
+		return make([]vcell, 0, n)
+	}
+	a := *s.arena
+	if cap(a)-len(a) < n {
+		a = make([]vcell, 0, max(n, 2*cap(a), 256))
+	}
+	*s.arena = a[:len(a)+n]
+	return a[len(a) : len(a) : len(a)+n]
 }
 
 // wrap breaks items into rows of at most spec.width columns, at spaces
@@ -154,7 +171,7 @@ func buildRows(out []row, prefix []vcell, line []item, lineEnd bool, end int32, 
 	for k := range height {
 		out = append(out, row{})
 		r := &out[len(out)-1]
-		r.cells = append(make([]vcell, 0, len(prefix)+len(line)), prefix...)
+		r.cells = append(spec.rowCells(len(prefix)+len(line)), prefix...)
 		if k != asc {
 			// Rows above and below the baseline repeat only the prefix's
 			// bars, not its bullets.

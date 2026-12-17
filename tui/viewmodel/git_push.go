@@ -242,7 +242,7 @@ func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
 			items = append(items, ui.ContextMenuItem{Label: commit.ShortHash + " " + commit.Subject, Disabled: true})
 		}
 		for _, change := range comparison.Changes {
-			items = append(items, ui.ContextMenuItem{Label: change.Path, Detail: change.Code, Disabled: true})
+			items = append(items, ui.ContextMenuItem{Label: change.Path, FilePath: change.Path, Detail: change.Code, Disabled: true})
 		}
 	} else {
 		items = append(items, ui.ContextMenuItem{Label: "No local tracking history for this destination.", Disabled: true})

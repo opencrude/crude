@@ -113,6 +113,94 @@ func TestContextMenuSubmenuOpensBesideItsRow(t *testing.T) {
 	}
 }
 
+func TestContextMenuPassiveSearchableSubmenu(t *testing.T) {
+	app, ran, _, child := openCascade(t, 10, 5)
+	child.SearchPlaceholder = "Find a document"
+	child.Sections[0].Items = child.Sections[0].Items[:1]
+	_, parent, body := app.contextMenuLevel(0)
+	px, py := parent.Position()
+	parentList, _ := body.Host().ScreenRect(ui.ContextMenuListID)
+	trigger := py + parentList.Y + 1
+	_, _ = app.Update(tea.MouseMotionMsg{X: px + parentList.X, Y: trigger})
+	check := func() (*ui.ComponentWidget, int, int) {
+		t.Helper()
+		_, win, frame := app.contextMenuLevel(1)
+		if frame == nil {
+			t.Fatal("hover did not open the child")
+		}
+		x, y := win.Position()
+		field, _ := frame.Host().ScreenRect(ui.ContextMenuFilterID)
+		rows, _ := frame.Host().ScreenRect(ui.ContextMenuListID)
+		if y+rows.Y != trigger || rows.Y != field.Y+field.H+1 || rows.H != len(child.Sections[0].Items) {
+			t.Errorf("trigger at %d, child at %d: field %+v, rows %+v", trigger, y, field, rows)
+		}
+		if _, _, hit := ui.ContextMenuRowAt(frame, rows.X, field.Y+field.H); hit {
+			t.Error("the gap targets the first action")
+		}
+		if _, _, ok := ui.ContextMenuSelection(frame); ok {
+			t.Error("the child selected an action before the pointer entered")
+		}
+		return frame, x + rows.X, y + rows.Y
+	}
+	frame, _, _ := check()
+	child.Sections[0].Items = append(child.Sections[0].Items, ui.ContextMenuItem{Label: "Next"})
+	child.Build()
+	ui.RefreshContextMenu(frame)
+	app.fitContextMenuResults(1)
+	frame, x, y := check()
+	_, _ = app.Update(tea.MouseMotionMsg{X: x, Y: y})
+	if row, _, ok := ui.ContextMenuSelection(frame); !ok || row.ItemIdx != 0 {
+		t.Fatal("pointer did not select the first row")
+	}
+	menuKey(app, tea.KeyEnter)
+	if *ran != "Inner" {
+		t.Fatalf("Enter ran %q", *ran)
+	}
+}
+
+func TestContextMenuTouchOpensNeutralSearchableSubmenu(t *testing.T) {
+	app := newEditorPaintApp(t, t.TempDir())
+	app.registerOverlayHandlers()
+	hostOnBrowser(t, app)
+	app.Update(tea.WindowSizeMsg{Width: 48, Height: 18})
+	useFinger(t, app, true)
+	var ran string
+	root, child, _ := cascadeFixture(&ran)
+	child.SearchPlaceholder = "Find a document"
+	child.Sections[0].Items = child.Sections[0].Items[:1]
+	app.openContextMenuState(tea.Mouse{X: 1, Y: 3, Button: tea.MouseRight}, root)
+	t.Cleanup(app.closeContextMenu)
+	tap := func(x, y int) {
+		app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	}
+	_, parent, body := app.contextMenuLevel(0)
+	if _, _, selected := ui.ContextMenuSelection(body); selected {
+		t.Fatal("pointer-opened root already has a selection")
+	}
+	px, py := parent.Position()
+	rows, _ := body.Host().ScreenRect(ui.ContextMenuListID)
+	trigger := py + rows.Y + 2
+	tap(px+rows.X, trigger+1) // second line of More, without any hover
+	_, win, frame := app.contextMenuLevel(1)
+	if frame == nil {
+		t.Fatal("tap did not open More")
+	}
+	x, y := win.Position()
+	rows, _ = frame.Host().ScreenRect(ui.ContextMenuListID)
+	if y+rows.Y != trigger || rows.H != 2 {
+		t.Fatalf("child rows %+v at %d, want a two-line row at %d", rows, y, trigger)
+	}
+	tap(x+rows.X, trigger-1) // gap below search
+	if _, _, selected := ui.ContextMenuSelection(frame); selected || ran != "" {
+		t.Fatal("opening the submenu or tapping the gap chose an action")
+	}
+	tap(x+rows.X, trigger+1)
+	if ran != "Inner" || levelWindowOpen(app, 0) {
+		t.Fatalf("tap on second line ran %q, menu still open: %v", ran, levelWindowOpen(app, 0))
+	}
+}
+
 // The keyboard walks every level: Right or Enter enters a submenu, Left and
 // Esc return, and an action in the third level runs once and closes all.
 func TestContextMenuKeyboardWalksTheCascade(t *testing.T) {

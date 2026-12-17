@@ -119,7 +119,7 @@ func TestUpdateStatusInPopoverAndFooter(t *testing.T) {
 		{"ready", coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Mode: "automatic", Latest: "v1.1.0"},
 			"Updates: v1.1.0 is installed. Restart Crude to use it.", "Restart to update", "Update ready: restart to use v1.1.0", false},
 		{"waiting restart", coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Latest: "v1.1.0", Restart: coreprotocol.UpdateRestartWaiting, Waiting: "Waiting for agents to finish."},
-			"Updates: v1.1.0 is installed. Waiting for agents to finish. Then Crude restarts.", "Cancel restart", "Restarts for v1.1.0 when work finishes", false},
+			"Updates: v1.1.0 is installed. Waiting for agents to finish. Then Crude restarts.", "Cancel restart", "Waiting for agents to finish. Cancel restart", false},
 		{"off", coreprotocol.UpdateStatus{Mode: "off", Current: "v1.0.0"},
 			"Updates: Automatic updates are off.", "Check for updates", "", false},
 		{"failed", coreprotocol.UpdateStatus{State: coreprotocol.UpdateFailed, Latest: "v1.1.0", Message: "Crude could not install v1.1.0: disk full"},
@@ -235,10 +235,17 @@ func TestUpdateRestartClosesAndReopensTheWindow(t *testing.T) {
 	if cmd == nil || app.Quit {
 		t.Fatal("a window with unfinished work closed or stopped checking")
 	}
-	if notice := newestNotice(t, app); !strings.Contains(notice.Summary, "It waits for this window: a terminal, Git or search operation in this window is still running.") {
+	if notice := newestNotice(t, app); notice.Summary != "Crude cannot restart yet: an agent is using this window." {
 		t.Fatalf("waiting notice = %q", notice.Summary)
 	}
 	app.control.pending = 0
+	app.terminals.busy = true
+	_, cmd = app.Update(updateRestartRecheckMsg{id: "r1"})
+	segment, shown := app.updateFooterSegment()
+	if cmd == nil || app.Quit || !shown || !strings.Contains(segment.Text, "terminal operation") || !strings.Contains(app.connectionProjection().Detail, segment.Text) {
+		t.Fatalf("the new blocker was not visible in both the footer and the popover: %q", segment.Text)
+	}
+	app.terminals.busy = false
 	_, cmd = app.Update(updateRestartRecheckMsg{id: "r1"})
 	if cmd == nil || !app.Quit {
 		t.Fatal("the window did not close when its work ended")
@@ -264,7 +271,7 @@ func TestRestartToUpdateSaysWhatItWaitsFor(t *testing.T) {
 	if cmd := app.executePaletteCommand("update.restart"); cmd != nil {
 		t.Fatal("the restart was sent while this window had unfinished work")
 	}
-	if notice := newestNotice(t, app); notice.Summary != "Crude cannot restart yet: a terminal, Git or search operation in this window is still running." {
+	if notice := newestNotice(t, app); notice.Summary != "Crude cannot restart yet: an agent is using this window." {
 		t.Fatalf("notice = %q", notice.Summary)
 	}
 	app.control.pending = 0

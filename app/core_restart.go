@@ -777,7 +777,7 @@ func runRestartSuccessor(ctx context.Context, image string, args, env []string, 
 func settleRestartLifetime(ctx context.Context, home string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return settleCoreLifetime(ctx, home, nil)
+	return settleCoreLifetime(ctx, home, "", nil)
 }
 
 func restartDecode(data []byte, value any, maxBytes int) error {

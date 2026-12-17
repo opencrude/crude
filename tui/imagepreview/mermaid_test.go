@@ -74,6 +74,39 @@ func TestFitMermaidDrawsEveryFamily(t *testing.T) {
 	}
 }
 
+func TestDiagramReusesLayoutAcrossFits(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles the Mermaid engine")
+	}
+	cache := NewSources()
+	defer cache.Close()
+	const src = "flowchart LR\n  Open --> Read"
+	theme := MermaidTheme{}
+	opts := FitOptions{Sources: cache, MaxCols: 48, MaxRows: 20, Fill: true}
+	first, err := FitMermaid(t.Context(), src, theme, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := cache.diagram(t.Context(), src, theme)
+	if err != nil || len(original) == 0 {
+		t.Fatal("no vector output", err)
+	}
+	opts.MaxCols = 22
+	next, err := FitMermaid(t.Context(), src, theme, opts)
+	if err != nil || next.Cols >= first.Cols {
+		t.Fatalf("fit did not change: %d to %d: %v", first.Cols, next.Cols, err)
+	}
+	reused, err := cache.diagram(t.Context(), src, theme)
+	if err != nil || &original[0] != &reused[0] {
+		t.Fatal("a resize rebuilt the same vector drawing")
+	}
+	theme.Dark = true
+	changed, err := cache.diagram(t.Context(), src, theme)
+	if err != nil || &changed[0] == &original[0] {
+		t.Fatal("a theme change reused stale vector output")
+	}
+}
+
 func TestMermaidReportsErrors(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compiles the Mermaid engine")

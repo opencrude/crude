@@ -75,7 +75,7 @@ func TestLargeMarkdownFileOpensEditsAndSaves(t *testing.T) {
 	if !large.Dirty() || !strings.Contains(largeText(app, large), "Intro pasted") {
 		t.Fatalf("typing and paste did not change the large file:\n%s", largeText(app, large))
 	}
-	if reason := app.coreRestartBlocked(); !strings.Contains(reason, "not saved") {
+	if reason := app.coreRestartBlocked(); !strings.Contains(reason, "huge.md") || !strings.Contains(reason, "not saved") {
 		t.Fatalf("restart did not protect the unsaved file: %q", reason)
 	}
 	owner := app.ws

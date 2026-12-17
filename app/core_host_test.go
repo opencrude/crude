@@ -229,11 +229,17 @@ func TestCoreStopRefusesAttachedShellsUnlessForced(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = shell.Close() }()
+	root := t.TempDir()
+	attach(t, shell, root)
+	status, err := CoreStatus(ctx, home)
+	if err != nil || status.Clients != 1 || !strings.Contains(status.WindowDetail, root) {
+		t.Fatalf("missing connected folder: %+v %v", status, err)
+	}
 	result, err := StopCore(ctx, home, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Accepted || !strings.Contains(result.Reason, "1 Crude window is connected") {
+	if result.Accepted || !strings.Contains(result.Reason, "1 Crude window is connected") || !strings.Contains(result.Reason, root) {
 		t.Fatalf("stop with an attached shell must be refused: %+v", result)
 	}
 	if result, err = StopCore(ctx, home, true); err != nil || !result.Accepted {

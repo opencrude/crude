@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -37,6 +38,7 @@ import (
 	"crude/tui/desktopnotify"
 	"crude/tui/fileicons"
 	"crude/tui/imagepreview"
+	"crude/tui/pdfdoc"
 	startuptui "crude/tui/startup"
 	"crude/tui/viewmodel"
 	"crude/types/usertext"
@@ -262,6 +264,9 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 		defer close(warmed)
 		_ = imagepreview.WarmSVG(warmCtx, svgCacheDirectory(home))
 	}()
+	// The PDF reader compiles when the first PDF opens; its cache makes
+	// later runs start at once.
+	pdfdoc.SetCacheDir(compiledCacheDirectory(home, "pdf-cache"))
 	defer func() { stopWarm(); <-warmed }()
 	for attempt := 0; ; attempt++ {
 		var next coreRestartExit
@@ -300,8 +305,12 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 
 // The compiled module is executable. Never load a cache on an elevated
 // process or from a shared, linked or foreign-owned profile.
-func svgCacheDirectory(home string) string {
-	dir := filepath.Join(DataDir(home), "svg-cache")
+func svgCacheDirectory(home string) string { return compiledCacheDirectory(home, "svg-cache") }
+
+// compiledCacheDirectory is the private folder name in Crude's data folder
+// for WebAssembly code that wazero compiled, or "" where none is safe.
+func compiledCacheDirectory(home, name string) string {
+	dir := filepath.Join(DataDir(home), name)
 	if elevation.Elevated() || restartPrivateDirs(home, dir) != nil {
 		return ""
 	}
@@ -357,23 +366,41 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	if localStartup {
 		reportCoreWait.Store(true)
 		dial = func(ctx context.Context, id string) (*coreclient.Client, error) {
+			start := time.Now()
+			var last time.Time
 			return connectCoreWaiting(ctx, home, id, func() {
-				if reportCoreWait.Swap(false) {
-					lg.Info("CORE", "waiting_for_previous_owner")
-					fmt.Fprintln(shellMessageOutput(), "Waiting for the previous Crude process to finish.")
+				if !reportCoreWait.Load() || time.Since(last) < 10*time.Second {
+					return
 				}
+				if last.IsZero() {
+					lg.Info("CORE", "waiting_for_previous_owner")
+					fmt.Fprintln(shellMessageOutput(), "Waiting for the previous Crude process to finish. It still holds the profile lock.")
+					fmt.Fprintln(shellMessageOutput(), "Press Ctrl+C to cancel this launch. Crude will not force the other process to stop.")
+				} else {
+					fmt.Fprintf(shellMessageOutput(), "The profile is still locked after %s. See %s.\n", time.Since(start).Round(time.Second), CoreLogPath(home))
+				}
+				last = time.Now()
 			})
 		}
 	}
 	var navigation *remote.StartupClient
 	updateShown := false
 	var olderSince time.Time
-	connectCtx := ctx
+	var blocker string
+	launchCtx := ctx
+	var stopInterrupts context.CancelFunc
+	if localStartup {
+		// A launcher may have ignored Ctrl+C before starting this process.
+		// Own the interrupt only during connection, never in the editor.
+		launchCtx, stopInterrupts = signal.NotifyContext(ctx, os.Interrupt)
+		defer stopInterrupts()
+	}
+	connectCtx := launchCtx
 	if localStartup && flags.olderCoreRestarting {
 		// One deadline covers all dials, handovers, owner waits and retries.
 		// It does not own the connected shell or a separate data update.
 		var cancel context.CancelFunc
-		connectCtx, cancel = context.WithTimeout(ctx, olderCoreWait)
+		connectCtx, cancel = context.WithTimeout(launchCtx, olderCoreWait)
 		defer cancel()
 	}
 	for {
@@ -382,6 +409,9 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			// Local connection owns separate dial, owner-release and launch
 			// deadlines. Do not cut the owner wait off at the remote deadline.
 			navigation, err = remote.ConnectStartup(connectCtx, opts)
+			if launchCtx.Err() != nil {
+				break
+			}
 			if winaccess.Retry(DataDir(home), err) {
 				continue
 			}
@@ -394,18 +424,23 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			// An older core did not stop. Wait while it closes; else open it.
 			if olderSince.IsZero() {
 				olderSince = time.Now()
+			}
+			if blocker != refused.Error() {
+				blocker = refused.Error()
 				lg.Info("UPDATE", "older_core_refused_stop", "reason", refused.Error(), "restarting", flags.olderCoreRestarting)
+				fmt.Fprintln(shellMessageOutput(), blocker)
 			}
 			wait := olderCoreWaitFor(refused.Error(), flags.olderCoreRestarting)
 			if time.Since(olderSince) < wait {
 				if time.Since(olderSince) < time.Second {
-					fmt.Fprintln(shellMessageOutput(), "Waiting for the running Crude to close…")
+					fmt.Fprintf(shellMessageOutput(), "Retrying for up to %s before opening the running version. Press Ctrl+C to cancel.\n", wait)
 				}
 				if retry.Wait(connectCtx, time.Second) == nil {
 					continue
 				}
+				break
 			}
-			if owner, ownerErr := readCoreOwner(home); ownerErr == nil && !isFallbackShell() {
+			if owner, ownerErr := readCoreOwner(home); ownerErr == nil && owner == refused.owner && !isFallbackShell() {
 				lg.Info("UPDATE", "fallback_shell", "image", owner.Executable)
 				return &olderCoreBusy{image: owner.Executable, profile: profile, cause: err}
 			}
@@ -417,6 +452,10 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			// helper reaches it. Each try waits for the old core's lifetime
 			// lock first, so trying again cannot replace a running core.
 			lg.Info("UPDATE", "restart_connect_retry", "error", err.Error())
+			if blocker == "" {
+				blocker = "Crude lost the connection during restart. Retrying. Press Ctrl+C to cancel."
+				fmt.Fprintln(shellMessageOutput(), blocker)
+			}
 			if retry.Wait(connectCtx, time.Second) == nil {
 				continue
 			}
@@ -427,7 +466,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		}
 		// The core updates saved data before it serves sessions. Show it,
 		// then connect again.
-		connectCtx = ctx
+		connectCtx = launchCtx
 		flags.olderCoreRestarting = false
 		carrier := localCarrier(DataDir(home))
 		if flags.SSHHost != "" {
@@ -443,6 +482,16 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		}
 	}
 	reportCoreWait.Store(false)
+	if stopInterrupts != nil {
+		if launchCtx.Err() != nil {
+			if navigation != nil {
+				_ = navigation.Close()
+			}
+			fmt.Fprintln(shellMessageOutput(), "Launch cancelled.")
+			return nil
+		}
+		stopInterrupts()
+	}
 	if err != nil {
 		if errors.Is(connectCtx.Err(), context.DeadlineExceeded) {
 			return fmt.Errorf("%w See %s: %w", usertext.InputError("Crude did not restart in time. Start Crude again."), CoreLogPath(home), err)

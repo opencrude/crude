@@ -9,19 +9,30 @@
 //! of text sits, so a picture in a line of text lines up with it.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::OnceLock;
 use typst::diag::{FileError, FileResult};
 use typst::foundations::{Bytes, Datetime, Duration};
 use typst::layout::{Abs, Frame, FrameItem};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
-use typst_layout::PagedDocument;
 use typst::text::{Font, FontBook};
-use typst::visualize::Paint;
 use typst::utils::LazyHash;
+use typst::visualize::Paint;
 use typst::{Library, LibraryExt, World};
+use typst_layout::PagedDocument;
+
+// A virtual file cannot change during a preview. Typst may request the
+// same source many times, including while resolving nested imports. Keep
+// the parsed tree with the bytes, but never parse images or data eagerly.
+struct InputFile {
+    data: Bytes,
+    source: OnceLock<FileResult<Source>>,
+}
 
 #[derive(Default)]
 struct State {
     input: Vec<u8>,
+    files: HashMap<FileId, InputFile>,
     // The first text baseline and the height of the first page, in
     // thousandths of a point.
     baseline: usize,
@@ -87,14 +98,51 @@ pub extern "C" fn input_len() -> usize {
     STATE.with_borrow(|state| state.input.len())
 }
 
+// The host supplies a virtual file as spec NUL path NUL bytes. An empty
+// spec denotes the project. Typst resolves paths and validates manifests.
+#[no_mangle]
+pub extern "C" fn add_file() -> usize {
+    STATE.with_borrow_mut(|state| {
+        let mut parts = state.input.splitn(3, |b| *b == 0);
+        let (Some(spec), Some(path), Some(data)) = (parts.next(), parts.next(), parts.next())
+        else {
+            return 0;
+        };
+        let (Ok(spec), Ok(path)) = (std::str::from_utf8(spec), std::str::from_utf8(path)) else {
+            return 0;
+        };
+        let root = if spec.is_empty() {
+            VirtualRoot::Project
+        } else if let Ok(package) = spec.parse() {
+            VirtualRoot::Package(package)
+        } else {
+            return 0;
+        };
+        let Ok(path) = VirtualPath::new(path) else {
+            return 0;
+        };
+        let id = RootedPath::new(root, path).intern();
+        state.files.insert(
+            id,
+            InputFile {
+                data: Bytes::new(data.to_vec()),
+                source: OnceLock::new(),
+            },
+        );
+        1
+    })
+}
+
 // Compile the Typst source in the buffer and draw its pages. Return the
 // length of the SVG that replaces it, or 0 when the source has an error,
-// whose message replaces it instead.
+// whose message replaces it instead. usize::MAX requests one package or
+// project file. No guest code can initiate I/O.
 #[no_mangle]
-pub extern "C" fn render() -> usize {
+pub extern "C" fn render(unix_seconds: i64, local_offset: i32) -> usize {
     STATE.with_borrow_mut(|state| {
         let source = String::from_utf8_lossy(&state.input).into_owned();
-        match draw(source) {
+        let missing = OnceLock::new();
+        match draw(source, &state.files, &missing, unix_seconds, local_offset) {
             Ok((svg, baseline, height)) => {
                 state.baseline = (baseline.to_pt() * 1000.0).max(0.0) as usize;
                 state.height = (height.to_pt() * 1000.0).max(0.0) as usize;
@@ -102,6 +150,10 @@ pub extern "C" fn render() -> usize {
                 state.input.len()
             }
             Err(message) => {
+                if let Some(request) = missing.into_inner() {
+                    state.input = request.into_bytes();
+                    return usize::MAX;
+                }
                 state.input = message.into_bytes();
                 0
             }
@@ -122,11 +174,34 @@ pub extern "C" fn height() -> usize {
     STATE.with_borrow(|state| state.height)
 }
 
-struct Part {
+struct Part<'a> {
     main: Source,
+    files: &'a HashMap<FileId, InputFile>,
+    missing: &'a OnceLock<String>,
+    unix_seconds: i64,
+    local_offset: i32,
 }
 
-impl World for Part {
+impl Part<'_> {
+    fn input(&self, id: FileId) -> FileResult<&InputFile> {
+        if let Some(file) = self.files.get(&id) {
+            return Ok(file);
+        }
+        // A package is supplied as a unit. Never resolve a missing file
+        // inside one against the document folder.
+        if let VirtualRoot::Package(spec) = id.root() {
+            if id.vpath().get_without_slash() == "typst.toml" {
+                self.missing.get_or_init(|| spec.to_string());
+            }
+        } else {
+            self.missing
+                .get_or_init(|| id.vpath().get_with_slash().to_owned());
+        }
+        Err(FileError::AccessDenied)
+    }
+}
+
+impl World for Part<'_> {
     fn library(&self) -> &LazyHash<Library> {
         LIBRARY.with(|library| unsafe { &*(library as *const LazyHash<Library>) })
     }
@@ -143,27 +218,49 @@ impl World for Part {
         if id == self.main.id() {
             Ok(self.main.clone())
         } else {
-            Err(FileError::AccessDenied)
+            let file = self.input(id)?;
+            file.source
+                .get_or_init(|| Ok(Source::new(id, file.data.as_str()?.to_owned())))
+                .clone()
         }
     }
 
-    fn file(&self, _id: FileId) -> FileResult<Bytes> {
-        Err(FileError::AccessDenied)
+    fn file(&self, id: FileId) -> FileResult<Bytes> {
+        Ok(self.input(id)?.data.clone())
     }
 
     fn font(&self, index: usize) -> Option<Font> {
         FONTS.with(|fonts| fonts.1.get(index).cloned())
     }
 
-    fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {
-        None
+    // The host supplies one snapshot for the whole preview, including
+    // dependency retries. The guest has no clock or timezone imports.
+    fn today(&self, offset: Option<Duration>) -> Option<Datetime> {
+        let shift = offset.map_or(i64::from(self.local_offset), |d| d.seconds() as i64);
+        let seconds = self.unix_seconds.checked_add(shift)?;
+        let date = time::OffsetDateTime::from_unix_timestamp(seconds)
+            .ok()?
+            .date();
+        Some(Datetime::Date(date))
     }
 }
 
-fn draw(text: String) -> Result<(String, Abs, Abs), String> {
-    let vpath = VirtualPath::new("/main.typ").map_err(|_| "bad path".to_string())?;
+fn draw(
+    text: String,
+    files: &HashMap<FileId, InputFile>,
+    missing: &OnceLock<String>,
+    unix_seconds: i64,
+    local_offset: i32,
+) -> Result<(String, Abs, Abs), String> {
+    let vpath = VirtualPath::new("/__preview__.typ").map_err(|_| "bad path".to_string())?;
     let id = FileId::new(RootedPath::new(VirtualRoot::Project, vpath));
-    let world = Part { main: Source::new(id, text) };
+    let world = Part {
+        main: Source::new(id, text),
+        files,
+        missing,
+        unix_seconds,
+        local_offset,
+    };
     let document: PagedDocument = typst::compile(&world).output.map_err(|errors| {
         errors
             .first()
@@ -194,7 +291,9 @@ fn first_baseline(frame: &Frame, top: Abs) -> Option<Abs> {
 fn find_text(frame: &Frame, top: Abs, marker: bool) -> Option<Abs> {
     for (pos, item) in frame.items() {
         match item {
-            FrameItem::Text(text) if !marker || transparent(&text.fill) => return Some(top + pos.y),
+            FrameItem::Text(text) if !marker || transparent(&text.fill) => {
+                return Some(top + pos.y)
+            }
             FrameItem::Group(group) => {
                 if let Some(y) = find_text(&group.frame, top + pos.y + group.transform.ty, marker) {
                     return Some(y);

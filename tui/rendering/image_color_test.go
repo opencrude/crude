@@ -1,6 +1,7 @@
 package rendering
 
 import (
+	"image"
 	"image/color"
 	"testing"
 
@@ -27,4 +28,42 @@ func TestImagePixelToCellRetainsContentColorAndAlpha(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAverageRGBACellMatchesTheGeneralAverage(t *testing.T) {
+	background := cell.NewTrueColor(20, 40, 60)
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for i := range img.Pix {
+		img.Pix[i] = uint8(i * 37)
+	}
+	for y := range 4 {
+		for x := range 4 {
+			// Keep the samples valid premultiplied colors.
+			o := img.PixOffset(x, y)
+			alpha := img.Pix[o+3]
+			for c := range 3 {
+				img.Pix[o+c] = min(img.Pix[o+c], alpha)
+			}
+		}
+	}
+	for _, region := range []image.Rectangle{
+		image.Rect(0, 0, 4, 4), image.Rect(1, 1, 3, 2), image.Rect(2, 0, 3, 4),
+	} {
+		got, want := AverageRGBACell(img, region, background), AverageImageCell(img, region, background)
+		if diff := colorDistance(got, want); diff > 3 {
+			t.Errorf("region %v: fast average %v, general average %v", region, got, want)
+		}
+	}
+	if got := AverageRGBACell(img, image.Rect(8, 8, 9, 9), background); got != background {
+		t.Fatalf("a region outside the image painted %v", got)
+	}
+	if allocs := testing.AllocsPerRun(10, func() { AverageRGBACell(img, img.Rect, background) }); allocs != 0 {
+		t.Fatalf("the fast average allocated %v times", allocs)
+	}
+}
+
+func colorDistance(a, b cell.Color) int {
+	pa, pb := CellPixelColor(a), CellPixelColor(b)
+	d := func(x, y uint8) int { return max(int(x)-int(y), int(y)-int(x)) }
+	return max(d(pa.R, pb.R), d(pa.G, pb.G), d(pa.B, pb.B))
 }

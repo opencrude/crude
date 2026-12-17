@@ -25,31 +25,43 @@ func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
 	if labels.Tokens == nil {
 		labels.Tokens = ui.NewTokenSet(c.th)
 	}
-	// Terminal sanitation normalizes line endings. Preserve real CRLF in
-	// copy ranges, including mixed line endings in literal code.
-	body := rendering.SanitizeForTerminal(source)
-	if strings.Contains(source, "\r\n") {
-		parts := strings.Split(source, "\r\n")
-		for i := range parts {
-			parts[i] = rendering.SanitizeForTerminal(parts[i])
-		}
-		body = strings.Join(parts, "\r\n")
-	}
-	reader := markdownlive.Reader{Labels: labels, Pictures: pictures}
-	rows, used, pending := reader.ReadRows(presentPlan(body, true), c.contentWidth)
-	if used && c.notePictures != nil && id != "" {
-		c.notePictures(id, pending)
-	}
-	var retained map[int]*rendering.CopyText
-	if cache := c.markdownReflow; cache != nil && id != "" && len(source) <= markdownReflowMaxText {
-		entry := cache.entries[id]
+	// A resize reads the same reply at a new width. Keep its parse, as the
+	// earlier reflow cache did, and lay it out again.
+	var entry preparedMarkdown
+	cache := c.markdownReflow
+	cached := cache != nil && id != "" && len(source) <= markdownReflowMaxText
+	if cached {
+		entry = cache.entries[id]
 		if entry.source != source || entry.reply == nil {
 			entry = preparedMarkdown{source: source, reply: make(map[int]*rendering.CopyText)}
 		}
-		retained = entry.reply
+	}
+	if entry.read == nil {
+		entry.read = markdownlive.ParseRead(presentPlan(replyBody(source), true))
+	}
+	reader := markdownlive.Reader{Labels: labels, Pictures: pictures}
+	rows, used, pending := reader.Read(entry.read, c.contentWidth)
+	if used && c.notePictures != nil && id != "" {
+		c.notePictures(id, pending)
+	}
+	if cached {
 		cache.retain(id, entry)
 	}
-	return documentRows(rows, c.contentWidth, rendering.MarkdownLinks{}, retained), true
+	return documentRows(rows, c.contentWidth, rendering.MarkdownLinks{}, entry.reply), true
+}
+
+// replyBody sanitizes a reply for the terminal. Sanitation normalizes line
+// endings, so preserve real CRLF in copy ranges, including mixed line
+// endings in literal code.
+func replyBody(source string) string {
+	if !strings.Contains(source, "\r\n") {
+		return rendering.SanitizeForTerminal(source)
+	}
+	parts := strings.Split(source, "\r\n")
+	for i := range parts {
+		parts[i] = rendering.SanitizeForTerminal(parts[i])
+	}
+	return strings.Join(parts, "\r\n")
 }
 
 // DocumentRows projects document layout into the same paint, bidi and

@@ -19,6 +19,43 @@ amortizes; cold/width-change workloads remain separate gates.
 
 Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 
+## Offline Typst plots (2026-12-17)
+
+`BenchmarkTypstOfflinePlot` in `tui/imagepreview` compiles a Lilaq 0.6.0
+plot in a fresh sandbox with the engine and archive cache warm. It bypasses
+the finished vector and pixel caches to measure the work after an edit.
+Keeping each imported source's parsed tree for the life of that sandbox
+reduced the three-iteration average from 2.63 s to 1.09 s on Linux amd64
+(i7-10750H, GOMAXPROCS=2). Allocated bytes were about 104 MB per compile
+in both runs. These are worker costs, not frame times or first-use times.
+
+## PDF view and picture reuse (2026-12-17)
+
+`BenchmarkScrollFrame` in `tui/screens/pdfview` paints one scroll step of a
+200-page document at 160 × 50 cells over tiles that are already drawn and
+collects the Kitty placements into a reused slice. It waits for the tile
+workers to finish first, so only the frame is measured. On Linux amd64
+(i7-10750H, GOMAXPROCS=2), the warm frame took 403 µs and 16 B in one
+allocation. Markers now come from the tile worker, not a 241 × 241 array
+per resource on the paint path. The gate allows 800 B and 8 allocations.
+
+`BenchmarkReopenPDF` verifies the 100-page input bytes again, then reuses
+the parse. It took 422 µs with a memory source. This excludes file I/O and
+first use: compiling the bundled engine without a disk cache took about four
+seconds. `BenchmarkOpenLargeDocument` (`tui/pdfdoc`, GOMAXPROCS=3) opens
+2,000 pages without a retained parse. In three runs, measuring the initial
+window instead of every page and updating the binding reduced per-open
+allocations from 66.7 MB to 1.4–1.5 MB. The new cancellable renderer costs
+more on an uncached `BenchmarkRenderTile`: about 15 ms versus 7 ms on the
+old binding. The worker shares a page bitmap between tiles up to two
+megapixels. Higher zoom renders only the requested rectangles.
+
+`BenchmarkContentKey` hashed a 1 MiB source at 4.2–4.6 GB/s in three runs.
+Retaining parsed replies and reusing layout storage also brought
+`BenchmarkDenseChatWidthCommit_500HeavyMsgs` from 3.26 MB and 4,367–4,368
+allocations to 416 KB and 2,026 allocations under the 455 KB / 2,180 gate.
+These are local measurements, not terminal flush or low-end hardware timings.
+
 ## Agent tab status
 
 `BenchmarkAgentTabStatus` in `core/shellport/remote` reads the last 32

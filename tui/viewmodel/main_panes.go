@@ -12,6 +12,7 @@ import (
 	"crude/tui/screens/largeview"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/notebookview"
+	"crude/tui/screens/pdfview"
 	"crude/tui/screens/sceneview"
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shelleditor"
@@ -78,6 +79,7 @@ type mainPaneView struct {
 	notebookSource               bool                 // the notebook tab shows its JSON text
 	notebookRevision             uint64               // the editor revision the notebook shows
 	scene                        *sceneview.Screen    // a 3D model tab
+	pdf                          *pdfview.Screen      // a PDF tab
 	large                        *largeview.Screen    // a text file too large for the editor
 	modelResources               []string             // the files that a model tab's model refers to
 	modelReload                  uint64               // the newest reload request of a model tab
@@ -341,6 +343,9 @@ func (p *mainPaneLayout) configure() {
 			if v.scene != nil {
 				v.scene.Close()
 			}
+			if v.pdf != nil {
+				v.pdf.Close()
+			}
 			if v.notebook != nil {
 				v.notebook.Close()
 			}
@@ -438,6 +443,11 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		if g.view != nil && g.view.scene != nil {
 			g.view.scene.SetTokens(m.rootHost.Tokens())
 			g.add(g.view.scene, body)
+		}
+	case isPDFTab(tab):
+		if g.view != nil && g.view.pdf != nil {
+			g.view.pdf.SetTokens(m.rootHost.Tokens())
+			g.add(g.view.pdf, body)
 		}
 	case m.isEditorTabTitle(tab.Title):
 		ed := m.editorForTab(tab.ID)
@@ -629,6 +639,9 @@ func (p *mainPaneLayout) SetTokens(t *ui.TokenSet) {
 		}
 		if v.scene != nil {
 			v.scene.SetTokens(t)
+		}
+		if v.pdf != nil {
+			v.pdf.SetTokens(t)
 		}
 		if v.markdown != nil {
 			v.markdown.SetTheme(p.app.Theme)

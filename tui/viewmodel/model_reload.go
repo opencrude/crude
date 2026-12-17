@@ -79,6 +79,7 @@ func (m *App) reloadCoreModelFiles(changes []coreprotocol.FileChange) tea.Cmd {
 // reloadModelTabs schedules a reload of each model tab whose file, or one of
 // whose resource files, changed reports. A newer change restarts the wait.
 func (m *App) reloadModelTabs(changed func(string) bool) tea.Cmd {
+	m.refreshPictureFiles(changed)
 	if m.panes.layout == nil || m.Win == nil {
 		return nil
 	}
@@ -86,6 +87,12 @@ func (m *App) reloadModelTabs(changed func(string) bool) tea.Cmd {
 	var cmds []tea.Cmd
 	for id, view := range m.panes.layout.views {
 		tab := m.Win.TabByID(id)
+		if view.pdf != nil && isPDFTab(tab) && changed(tab.Resource.ID) {
+			view.modelReload++
+			cmds = append(cmds, schedulePDFReload(pdfReloadDueMsg{tab: id, screen: view.pdf, seq: view.modelReload,
+				generation: generation}))
+			continue
+		}
 		if view.scene == nil || !isModelTab(tab) {
 			continue
 		}

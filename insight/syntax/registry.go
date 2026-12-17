@@ -72,7 +72,7 @@ var grammars = map[syntaxdata.LanguageID]grammarSpec{
 	TSX:          {module: typescriptModule, version: typescriptVersion, language: tsts.LanguageTSX, queries: []string{"javascript", "typescript"}},
 	"bash":       {module: "github.com/tree-sitter/tree-sitter-bash", version: "v0.25.1", language: tsbash.Language, queries: []string{"bash"}},
 	"c":          {module: "github.com/tree-sitter/tree-sitter-c", version: "v0.24.2", language: tsc.Language, queries: []string{"c"}},
-	"c-sharp":    {module: "github.com/tree-sitter/tree-sitter-c-sharp", version: "v0.24.0", language: tscsharp.Language, queries: []string{"c-sharp"}},
+	"c-sharp":    {module: "github.com/tree-sitter/tree-sitter-c-sharp", version: "v0.25.0", language: tscsharp.Language, queries: []string{"c-sharp"}},
 	"cmake":      {module: "github.com/uyha/tree-sitter-cmake", version: "v0.7.6", language: tscmake.Language, queries: []string{"cmake"}},
 	"cpp":        {module: "github.com/tree-sitter/tree-sitter-cpp", version: "v0.23.4", language: tscpp.Language, queries: []string{"c", "cpp"}},
 	"css":        {module: "github.com/tree-sitter/tree-sitter-css", version: "v0.25.0", language: tscss.Language, queries: []string{"css"}},

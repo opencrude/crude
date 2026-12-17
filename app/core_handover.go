@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"crude/app/internal/corefiles"
 
@@ -20,6 +21,7 @@ import (
 	"crude/core/corewire"
 	"crude/internal/buildinfo"
 	"crude/internal/retry"
+	"crude/types/usertext"
 	"crude/workspace/fileio"
 
 	"github.com/gofrs/flock"
@@ -171,7 +173,6 @@ func waitCoreLifetime(ctx context.Context, home string, whileOwned func() error,
 		}
 		if waiting != nil {
 			waiting()
-			waiting = nil
 		}
 		if err := retry.Wait(ctx, retry.Exponential(attempt, 25*time.Millisecond, 250*time.Millisecond)); err != nil {
 			return nil, err
@@ -334,6 +335,7 @@ func coreProfileEnv(home, generation string) []string {
 }
 
 var errOwnerReleased = errors.New("the previous core no longer has an owner record")
+var errOwnerReplaced = errors.New("another core took ownership during shutdown")
 
 func handoverCoreWaiting(ctx context.Context, home string, waiting func()) error {
 	owner, err := readCoreOwner(home)
@@ -345,8 +347,20 @@ func handoverCoreWaiting(ctx context.Context, home string, waiting func()) error
 		}
 		return &CoreHandoverError{err}
 	}
-	err = stopOwnedCore(ctx, home, owner, waiting)
-	if err != nil && predecessorGone(ctx, home, err) {
+	// The mismatch was observed on the previous dial. A compatible owner
+	// may already have taken over before we even read the record.
+	if owner.Cohort == buildinfo.ProtocolBuild && owner.Schema == coreprotocol.Schema {
+		return nil
+	}
+	return handoverPreviousOwner(ctx, home, owner, waiting)
+}
+
+func handoverPreviousOwner(ctx context.Context, home string, owner coreOwner, waiting func()) error {
+	err := stopOwnedCore(ctx, home, owner, waiting)
+	// Another window can win the race to start the successor. Ordinary
+	// startup goes back through the endpoint probe and strict Hello, never
+	// through a second stop. Scheduled handovers cannot adopt a replacement.
+	if errors.Is(err, errOwnerReplaced) || err != nil && predecessorGone(ctx, home, err) {
 		return nil
 	}
 	return err
@@ -394,10 +408,23 @@ func handoverOwnedCore(ctx context.Context, home string, owner coreOwner) error 
 	}
 }
 
-type coreHandoverRefusal struct{ reason error }
+type coreHandoverRefusal struct {
+	owner  coreOwner
+	reason error
+}
 
 func (e *coreHandoverRefusal) Error() string { return e.reason.Error() }
 func (e *coreHandoverRefusal) Unwrap() error { return e.reason }
+
+// Window, file and program names can contain terminal control characters.
+func coreMessage(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
+}
 
 func stopOwnedCore(ctx context.Context, home string, owner coreOwner, waiting func()) error {
 	request, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -433,7 +460,13 @@ func stopOwnedCore(ctx context.Context, home string, owner coreOwner, waiting fu
 		cause := fmt.Errorf("matching owner helper failed: %w: %s", errors.Join(err, request.Err()), strings.TrimSpace(string(output.data)))
 		var exit *exec.ExitError
 		if request.Err() == nil && errors.As(err, &exit) && exit.ExitCode() == coreHandoverRefusedExit {
-			return &CoreHandoverError{&coreHandoverRefusal{cause}}
+			// This exit is reserved for a decoded refusal. Only the helper's
+			// message belongs on the terminal, not the exec diagnostic.
+			text := usertext.Sentence(coreMessage(string(output.data)))
+			if text == "" {
+				text = "Crude could not close. Check the running version for unfinished work."
+			}
+			return &CoreHandoverError{&coreHandoverRefusal{owner, usertext.InputError(text)}}
 		}
 		if request.Err() == nil && exit != nil {
 			return &CoreHandoverError{&coreHelperFailure{cause}}
@@ -441,19 +474,28 @@ func stopOwnedCore(ctx context.Context, home string, owner coreOwner, waiting fu
 		return &CoreHandoverError{cause}
 	}
 	// A zero exit is an accepted stop, not proof the owner has finished
-	// shutting down. Join its lifetime before inspecting the owner record:
-	// on Windows a shared reader can overlap the record's deletion.
+	// shutting down. Never treat a missing record as proof of release.
 	settle, cancelSettle := context.WithTimeout(ctx, coreOwnerWait)
 	defer cancelSettle()
-	if err := settleCoreLifetime(settle, home, waiting); err != nil {
+	if err := settleCoreLifetime(settle, home, owner.Generation, waiting); err != nil {
 		return fmt.Errorf("could not confirm the previous core stopped. See %s: %w", CoreLogPath(home), err)
 	}
 	return nil
 }
 
 // settleCoreLifetime joins an accepted stop without adopting another owner.
-func settleCoreLifetime(ctx context.Context, home string, waiting func()) error {
-	lock, err := waitCoreLifetime(ctx, home, nil, waiting)
+func settleCoreLifetime(ctx context.Context, home, previous string, waiting func()) error {
+	// The lifetime file is reused. A later owner can acquire it between
+	// probes and hold it for days. Only a verified new generation, never a
+	// missing or unreadable record, proves that this is a different owner.
+	lock, err := waitCoreLifetime(ctx, home, func() error {
+		if previous != "" {
+			if current, err := readCoreOwner(home); err == nil && current.Generation != previous {
+				return errOwnerReplaced
+			}
+		}
+		return nil
+	}, waiting)
 	if err != nil {
 		return err
 	}

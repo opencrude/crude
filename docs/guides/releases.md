@@ -25,8 +25,10 @@ The collector cannot classify Goja's Lucent notice. For the reviewed `ftoa`
 subtree only, packaging checks the exact Goja version and the Lucent and V8
 notice hashes, and includes both files at their original paths in `licenses/go`.
 A dependency update, replacement, or changed notice stops packaging for review.
-Ghostty, its native dependencies, Go, the embedded SVG/KaTeX, Mermaid and Typst codecs, vendored Pathwalk and Codex notices are
-included explicitly. Original Crude code is Apache-2.0; upstream licenses remain
+Ghostty, its native dependencies, Go, the embedded SVG/KaTeX, Mermaid, Typst and PDFium codecs, vendored Pathwalk and Codex notices are
+included explicitly. Offline Typst packages ship with `TYPST-PACKAGE-NOTICES`
+and `CETZ-SOURCES.tar.gz` in `licenses/`, generated with the pinned archives
+by `tools/typstcodec/packages.py`. Original Crude code is Apache-2.0; upstream licenses remain
 intact. `LICENSE-MIT` is not a dual-license offer for Crude.
 
 Archive names are crude_&lt;tag&gt;_linux_amd64.tar.gz and

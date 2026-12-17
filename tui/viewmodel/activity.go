@@ -16,6 +16,7 @@ import (
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/panelchrome"
+	"crude/tui/screens/pdfview"
 	"crude/tui/screens/question"
 	"crude/tui/screens/sceneview"
 	settingsui "crude/tui/screens/settingspages"
@@ -503,6 +504,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return nil
 	case sceneview.CloseAction:
 		if m.activeSceneView() != nil {
+			return m.handleAgentTabClose(m.Win.ActiveIndex())
+		}
+		return nil
+	case pdfview.CloseAction:
+		if m.activePDFView() != nil {
 			return m.handleAgentTabClose(m.Win.ActiveIndex())
 		}
 		return nil

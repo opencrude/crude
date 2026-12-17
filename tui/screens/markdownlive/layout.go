@@ -20,6 +20,8 @@ type layoutCtx struct {
 	enclosing  bidi.Direction
 	reader     *ui.FileLabels // read-only messages, with automatic file references
 	scratch    []item
+	runText    []byte  // run bytes that readRow reuses between rows
+	cells      []vcell // a reader's row cells, released after each block is read
 	paragraphs []listParagraph
 	graphics   bool
 	headings   string
@@ -210,6 +212,18 @@ func (c *layoutCtx) emptyRow(prefix []vcell, end int, out *[]row) {
 func (c *layoutCtx) direction(lines []mdsyntax.Line, start, end int) bidi.Direction {
 	text := ""
 	if len(lines) > 0 {
+		// NeedsLayout looks at each character alone, so most paragraphs
+		// are settled line by line without joining them.
+		need := false
+		for _, ln := range lines {
+			if bidi.NeedsLayout(c.src[ln.Start:ln.End]) {
+				need = true
+				break
+			}
+		}
+		if !need {
+			return bidi.LeftToRight
+		}
 		var b strings.Builder
 		for _, ln := range lines {
 			b.WriteString(c.src[ln.Start:ln.End])

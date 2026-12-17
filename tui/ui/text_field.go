@@ -67,9 +67,9 @@ func NewTextField(id ComponentID, tokens *TokenSet) *TextField {
 	}
 }
 
-// Search controls and bound popup queries use the same prompt and hit area.
+// NewSearchInput creates a single-line query with the standard clear action.
 // Ordinary text fields, including replacement text, have no clear action.
-func newSearchInput(id ComponentID, tokens *TokenSet) *TextField {
+func NewSearchInput(id ComponentID, tokens *TokenSet) *TextField {
 	t := NewTextField(id, tokens)
 	t.search = true
 	t.promptAtEnd = true

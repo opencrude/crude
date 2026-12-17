@@ -2,9 +2,11 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strings"
 
+	"crude/internal/typstpkg"
 	"crude/workspace/pathbrowse"
 	"crude/workspace/projectstore"
 
@@ -116,6 +118,27 @@ func (w *Workspace) ReadExternalClientFile(ctx context.Context, value string) ([
 	return w.readClientFile(ctx, value, true)
 }
 
+// ReadTypstPackage fetches one versioned package on the trusted workspace host.
+func (w *Workspace) ReadTypstPackage(ctx context.Context, spec string) ([]byte, error) {
+	client, id := w.conn()
+	if client == nil {
+		return nil, errDisconnected
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(w.ctx, cancel)
+	defer stop()
+	var out coreprotocol.TypstPackageRequest
+	data, _, err := client.DownloadBulk(ctx, id, coreprotocol.FilesTypstPackage, &coreprotocol.TypstPackageRequest{Spec: spec}, &out, typstpkg.MaxArchive)
+	if err != nil {
+		return nil, err
+	}
+	if out.Spec != spec {
+		return nil, errors.New("the Typst package does not match the request")
+	}
+	return data, nil
+}
+
 // ListSavedWorkspaces returns the workspaces that the core has saved.
 func (w *Workspace) ListSavedWorkspaces(ctx context.Context) ([]projectstore.Info, error) {
 	var out coreprotocol.WorkspaceInfos
@@ -128,6 +151,13 @@ func (w *Workspace) ReadWorkspaceActivity(ctx context.Context) (map[string]proje
 	var out coreprotocol.WorkspaceActivities
 	err := w.callCancellable(ctx, coreprotocol.SavedWorkspaceActivity, &coreprotocol.Empty{}, &out)
 	return out, err
+}
+
+// ReadWorkspaceResources lists one retained workspace without switching to it.
+func (w *Workspace) ReadWorkspaceResources(ctx context.Context, id, root string) (projectstore.Resources, error) {
+	var out coreprotocol.WorkspaceResources
+	err := w.callCancellable(ctx, coreprotocol.SavedWorkspaceResources, &coreprotocol.WorkspaceResourcesRequest{ID: id, Root: root}, &out)
+	return out.Items, err
 }
 
 // WorkspaceCatalogNamespace is the profile's immutable backend namespace, not

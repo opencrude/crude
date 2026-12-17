@@ -68,16 +68,22 @@ func editorChooseTreeMenu(t *testing.T, app *App, label string) {
 	if st == nil {
 		t.Fatal("tree context menu is not open")
 	}
-	for i := 0; i < len(st.FlatItems) && paneMenuLabel(st) != label; i++ {
-		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-		runAppCommand(t, app, cmd)
-	}
-	if paneMenuLabel(st) != label {
-		t.Fatalf("tree menu does not contain %q", label)
-	}
 	fw := app.overlayHost.Window(ui.OverlayContextMenu)
 	cw := fw.Content.(*ui.ComponentWidget)
 	list := ui.ContextMenuList(cw)
+	selectedLabel := func() string {
+		if item, ok := list.Selected(); ok {
+			return item.Label
+		}
+		return ""
+	}
+	for i := 0; i < len(st.FlatItems) && selectedLabel() != label; i++ {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		runAppCommand(t, app, cmd)
+	}
+	if selectedLabel() != label {
+		t.Fatalf("tree menu does not contain %q: selected %q", label, selectedLabel())
+	}
 	r, ok := cw.Host().ScreenRect(ui.ComponentID(ui.ContextMenuListID))
 	if !ok {
 		t.Fatal("tree context menu list is not mounted")

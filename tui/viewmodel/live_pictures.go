@@ -2,10 +2,9 @@ package viewmodel
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"image/color"
 	"path"
+	"strconv"
 	"strings"
 
 	"crude/tui/imagepreview"
@@ -19,11 +18,13 @@ import (
 // one look: a new theme or new terminal graphics makes a new value, so the
 // view draws its pictures again.
 type livePictures struct {
+	headings *markdownlive.HeadingCache
 	cache    *imagepreview.Cache[cachedPicture]
 	options  imagepreview.FitOptions
 	files    pictureFiles
 	graphics ui.ImageGraphics
 	mermaid  imagepreview.MermaidTheme
+	imports  *imagepreview.TypstImports
 	look     string // the diagram colors, in cache keys
 }
 
@@ -32,12 +33,17 @@ var _ markdownlive.Pictures = (*livePictures)(nil)
 // livePictures returns the picture source of a live Markdown view of file.
 // It returns the same value until pictures change.
 func (m *App) livePictures(file string) markdownlive.Pictures {
+	return m.documentPicturesFor(file, true)
+}
+
+func (m *App) documentPicturesFor(file string, allowImports bool) markdownlive.Pictures {
 	p := &m.images.pictures
 	if p.cache == nil || m.ws == nil {
 		return nil
 	}
 	self := strings.ReplaceAll(file, `\`, "/")
 	folder := pictureFolder{base: path.Dir(self), external: !clientPathWithinRoot(m.ws.RootPath(), self)}
+	folder.imports = allowImports && !folder.external && p.drawn.trusted
 	if source := p.live[folder]; source != nil {
 		return source
 	}
@@ -45,8 +51,16 @@ func (m *App) livePictures(file string) markdownlive.Pictures {
 		p.live = make(map[pictureFolder]*livePictures)
 	}
 	options := m.pictureOptions(previewPictureRows)
-	source := &livePictures{cache: p.cache, options: options, files: m.pictureFiles(folder.base, folder.external),
+	source := &livePictures{cache: p.cache, headings: p.headings, options: options, files: m.pictureFiles(folder.base, folder.external),
 		graphics: m.terminalGraphics(), mermaid: m.mermaidTheme(options.Dark)}
+	if folder.imports {
+		source.imports = &imagepreview.TypstImports{Scope: strconv.FormatUint(p.generation, 10) + ":" + folder.base, File: source.files.read}
+		if host, ok := m.ws.(interface {
+			ReadTypstPackage(context.Context, string) ([]byte, error)
+		}); ok {
+			source.imports.Package = host.ReadTypstPackage
+		}
+	}
 	source.look = source.mermaid.Key()
 	p.live[folder] = source
 	return source
@@ -76,6 +90,8 @@ func slicesNonNil(colors []color.Color) []color.Color {
 }
 
 func (l *livePictures) Graphics() ui.ImageGraphics { return l.graphics }
+
+func (l *livePictures) HeadingCache() *markdownlive.HeadingCache { return l.headings }
 
 func (l *livePictures) fit(maxCols, maxRows int) imagepreview.FitOptions {
 	options := l.options
@@ -116,16 +132,21 @@ func (l *livePictures) Typst(ctx context.Context, source, preamble string, displ
 	if display {
 		kind = "typst:display"
 	}
-	// The preamble changes how the part looks, so it is part of the key.
-	cached, err := l.cache.Load(ctx, sourceKey(kind, preamble+"\x00"+source, options), func(ctx context.Context) (cachedPicture, error) {
-		fitted, err := imagepreview.FitTypst(ctx, source, imagepreview.TypstOptions{Display: display, Preamble: preamble}, options)
-		if err != nil {
+	// Scope both caches: a file lookup depends on the folder and watcher
+	// generation. Isolated content must never inherit an authorized render.
+	key := sourceKey(kind+l.imports.Key()+imagepreview.TextKey(preamble), source, options)
+	cached, err := l.cache.Load(ctx, key, func(ctx context.Context) (cachedPicture, error) {
+		fitted, err := imagepreview.FitTypst(ctx, source, imagepreview.TypstOptions{Display: display, Preamble: preamble, Imports: l.imports}, options)
+		if err != nil || fitted.Pixels == nil {
 			return cachedPicture{}, err
 		}
 		picture := fittedPicture(fitted.Fitted)
 		picture.baseline = fitted.Baseline
 		return picture, nil
 	})
+	if err != nil && l.imports != nil {
+		l.cache.Forget(key)
+	}
 	return cached.Picture, cached.baseline, err
 }
 
@@ -151,6 +172,5 @@ func (l *livePictures) Mermaid(ctx context.Context, source string, maxCols, maxR
 // sourceKey keys a picture drawn from text: its kind, which for a diagram
 // names its colors, the text and the rendering options.
 func sourceKey(kind, source string, options imagepreview.FitOptions) string {
-	sum := sha256.Sum256([]byte(source))
-	return kind + ":" + hex.EncodeToString(sum[:]) + "|" + options.Key()
+	return kind + ":" + imagepreview.TextKey(source) + "|" + options.Key()
 }

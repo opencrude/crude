@@ -272,7 +272,10 @@ by Alt+F12, the panel, the picker, a tab or a window) reads its live tail
 itself, because a silent shell at its prompt produces no output that would
 start a stream. When a shell shows no terminal yet, Alt+F12 and the panel
 toggle bring back every retained terminal as dock tabs and focus the last one
-used here, else the newest. Several windows may show the same terminal at once
+used here, else the newest. The workspace row's **Open terminals** menu
+focuses a specific retained terminal or shows all listed terminals. It never
+starts a replacement for a terminal that exited or takes over a peer's input.
+Several windows may show the same terminal at once
 (`TestConnectedReattachedShellShowsRetainedTerminalBufferAndTypesAtOnce`,
 `TestConnectedReattachedShellRestoresEveryRetainedTerminal`,
 `TestConnectedPeerWindowsShareTerminalBufferAndHandOverControlExplicitly`).

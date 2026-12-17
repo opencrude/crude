@@ -48,16 +48,19 @@ func modelFilePath(path string) bool {
 // viewerFilePath reports a file that opens in a read-only viewer tab, never
 // as a text document.
 func viewerFilePath(path string) bool {
-	return imagepreview.RasterPath(path) || modelFilePath(path)
+	return imagepreview.RasterPath(path) || modelFilePath(path) || pdfFilePath(path)
 }
 
-// isViewerTab reports a read-only image or model tab.
-func isViewerTab(tab *window.Tab) bool { return isImageTab(tab) || isModelTab(tab) }
+// isViewerTab reports a read-only image, model or PDF tab.
+func isViewerTab(tab *window.Tab) bool { return isImageTab(tab) || isModelTab(tab) || isPDFTab(tab) }
 
 // viewerTabTitle returns the title of tab's kind of viewer for path.
 func viewerTabTitle(tab *window.Tab, path string) string {
 	if isModelTab(tab) {
 		return modelTabTitle(path)
+	}
+	if isPDFTab(tab) {
+		return pdfTabTitle(path)
 	}
 	return imageTabTitle(path)
 }
@@ -219,8 +222,12 @@ func (m *App) closeModelTab(id window.TabID) {
 	m.forceFrame()
 }
 
-// closeViewerTab closes an image or model tab.
+// closeViewerTab closes an image, model or PDF tab.
 func (m *App) closeViewerTab(id window.TabID) {
+	if isPDFTab(m.Win.TabByID(id)) {
+		m.closePDFTab(id)
+		return
+	}
 	if isModelTab(m.Win.TabByID(id)) {
 		m.closeModelTab(id)
 		return
@@ -276,10 +283,31 @@ func modelViewerHelpSegments() []ui.HintSegment {
 		ui.ChordSeg("Wheel/+/-", "zoom"), ui.ChordSeg("0", "reset"), ui.ChordSeg("W", "style"), ui.ChordSeg("A", "axes")}
 }
 
-// sceneRightPress gives a right press on a 3D view to the view: a right drag
-// moves the model, so the press opens no context menu there. A press on the
-// view's toolbar, or on any other content, keeps its menu. It reports
-// whether the view took the press.
+// dragTarget is the view that a right drag moves: a 3D model turns, a PDF
+// pans. Other views open the context menu.
+func (v *mainPaneView) dragTarget() ui.ComponentID {
+	switch {
+	case v == nil:
+		return ""
+	case v.scene != nil:
+		return v.scene.ID()
+	case v.pdf != nil && !v.pdf.HasActiveSelection():
+		return v.pdf.ID()
+	}
+	return ""
+}
+
+func (p *panesFeature) dragView(id window.TabID) ui.ComponentID {
+	if p.layout == nil {
+		return ""
+	}
+	return p.layout.views[id].dragTarget()
+}
+
+// sceneRightPress gives a right press on a 3D or PDF view to the view: a
+// right drag moves the model or the pages, so the press opens no context menu
+// there. A press on the view's toolbar, or on any other content, keeps its
+// menu. It reports whether the view took the press.
 func (m *App) sceneRightPress(msg tea.MouseClickMsg) (tea.Cmd, bool) {
 	if m.panes.layout == nil || m.Win == nil || m.rootHost == nil {
 		return nil, false
@@ -298,9 +326,9 @@ func (m *App) sceneRightPress(msg tea.MouseClickMsg) (tea.Cmd, bool) {
 			if !ok || pw == nil || pw.fw != fw || tab == nil {
 				return nil, false
 			}
-			scene, host := m.panes.sceneView(tab.ID), pw.frame.Host()
+			target, host := m.panes.dragView(tab.ID), pw.frame.Host()
 			local, _ := m.translateToLocalMouse(msg, fw).(tea.MouseClickMsg)
-			if scene == nil || host == nil || host.HitTest(local.X, local.Y) != scene.ID() {
+			if target == "" || host == nil || host.HitTest(local.X, local.Y) != target {
 				return nil, false
 			}
 			m.activatePaneWindow(group)
@@ -308,7 +336,7 @@ func (m *App) sceneRightPress(msg tea.MouseClickMsg) (tea.Cmd, bool) {
 		}
 	}
 	g := m.panes.paneAt(mouse.X, mouse.Y)
-	if g == nil || g.view == nil || g.view.scene == nil || m.rootHost.HitTest(mouse.X, mouse.Y) != g.view.scene.ID() {
+	if g == nil || g.view == nil || g.view.dragTarget() == "" || m.rootHost.HitTest(mouse.X, mouse.Y) != g.view.dragTarget() {
 		return nil, false
 	}
 	m.activatePaneAt(mouse.X, mouse.Y)

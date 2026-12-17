@@ -84,7 +84,7 @@ func (m *App) openGitFileSelection(target gitRefTarget, title, empty string, fil
 	items := make([]ui.ContextMenuItem, len(files))
 	for i, f := range files {
 		label := gitRefStashSubject(f.Path)
-		items[i] = ui.ContextMenuItem{ID: f.Path, Label: "[ ] " + label, SearchText: label, KeepOpen: true, Action: func() {
+		items[i] = ui.ContextMenuItem{ID: f.Path, FilePath: f.Path, Label: "[ ] " + label, SearchText: label, KeepOpen: true, Action: func() {
 			if !m.gitRefTargetCurrent(target) || m.LastContextMenu != menu {
 				return
 			}

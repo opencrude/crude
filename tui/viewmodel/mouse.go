@@ -779,9 +779,14 @@ func (m *App) textClipboardMenu(title string, hit textClipboardHit) *ui.ContextM
 // openContextMenuState measures, positions, and opens a context menu popup at
 // the pointer. A nil or empty state is a no-op.
 func (m *App) openContextMenuState(mouse tea.Mouse, st *ui.ContextMenuState) tea.Cmd {
-	return m.openContextMenuPlaced(st, func(w, h int) (int, int) {
+	cmd := m.openContextMenuPlaced(st, func(w, h int) (int, int) {
 		return m.clampShellPopupPosition(mouse.X, mouse.Y, w, h)
 	})
+	if mouse.Button != tea.MouseNone && st != nil && st == m.LastContextMenu {
+		_, _, frame := m.contextMenuLevel(0)
+		ui.ClearContextMenuCursor(frame)
+	}
+	return cmd
 }
 
 // openMenuFor opens a menu at the control that asked for it, given as the
@@ -817,14 +822,7 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 	// WindowFrame + ui.List (no PopupChrome).
 	st.Touch = m.touchViewer() // finger-sized rows
 	frame := ui.BuildContextMenuFrame(m.Theme, st)
-	w, h := frame.Measure(60, 40)
-	// Prefer computed chrome sizes from state for tight menus.
-	if cw := ui.ContextMenuPopupWidth(st); cw > 0 {
-		w = cw
-	}
-	if ch := ui.ContextMenuPopupHeight(st); ch > 0 {
-		h = ch
-	}
+	w, h := frame.Measure(m.width, m.height)
 	if st.Searchable() {
 		_, available := m.contextMenuSize(w, m.height)
 		h = ui.SearchableContextMenuHeight(frame, available)

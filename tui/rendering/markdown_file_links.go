@@ -88,7 +88,8 @@ func fileReferenceRanges(value []byte) iter.Seq2[int, int] {
 				end += size
 			}
 			from, stop := fileTokenBounds(value, start, end)
-			if filelink.Candidate(string(value[from:stop])) && !yield(from, stop) {
+			// Copy the token only when it can be a candidate.
+			if bytes.ContainsAny(value[from:stop], `/\.`) && filelink.Candidate(string(value[from:stop])) && !yield(from, stop) {
 				return
 			}
 			start = end

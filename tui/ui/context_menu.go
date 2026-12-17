@@ -14,6 +14,7 @@ import (
 type ContextMenuItem struct {
 	ID         string // stable identity when labels can repeat or change
 	SearchText string // unabridged text, such as a path
+	FilePath   string // known file for the optional type icon, never inferred from Label
 	Trailing   RowBadges
 	Label      string
 	Detail     string // optional right-aligned hint (e.g. "Ctrl+F")
@@ -224,13 +225,11 @@ const (
 // contentWidth returns the exact inner content-area width (the
 // chrome wrapper adds border + padding). Computed from the longest
 // label and the longest detail in the menu, with minimum 18.
-func (s *ContextMenuState) contentWidth() (maxLabel, maxDetail, contentW int) {
+func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, contentW int) {
 	maxLabel, maxDetail = 0, 0
 	for _, sec := range s.Sections {
 		for _, item := range sec.Items {
-			if lw := rendering.VisibleWidth(item.Label); lw > maxLabel {
-				maxLabel = lw
-			}
+			maxLabel = max(maxLabel, rendering.VisibleWidth(item.Label)+tokens.fileIconWidth(item.FilePath))
 			if item.Detail != "" {
 				if dw := rendering.VisibleWidth(item.Detail); dw > maxDetail {
 					maxDetail = dw
@@ -256,9 +255,9 @@ func (s *ContextMenuState) contentWidth() (maxLabel, maxDetail, contentW int) {
 	return
 }
 
-// ContextMenuPopupWidth returns the floating window total width.
-func ContextMenuPopupWidth(st *ContextMenuState) int {
-	_, _, cw := st.contentWidth()
+// contextMenuPopupWidth includes exactly the glyphs this frame can show.
+func contextMenuPopupWidth(st *ContextMenuState, tokens *TokenSet) int {
+	_, _, cw := st.contentWidth(tokens)
 	w := min(max(cw+6, 26), ContextMenuMaxWidth)
 	return w
 }
@@ -288,21 +287,21 @@ func (s *ContextMenuState) rowStride() int {
 	return 1
 }
 
-// ContextMenuFirstRowY is the window-local row of the first list row. A
-// submenu aligns this row with the row that opened it.
+// ContextMenuFirstRowY is the preferred window-local row of the first list
+// row. Measurement, placement and the body reserve the same search band.
 func ContextMenuFirstRowY(st *ContextMenuState) int {
-	if st != nil && st.Searchable() {
-		return 3 // top border, filter field and the gap above the list
+	return 1 + contextMenuSearchHeight(st != nil && st.Searchable())
+}
+
+func contextMenuSearchHeight(searchable bool) int {
+	if searchable {
+		return 2 // field and one non-interactive row
 	}
-	return 1
+	return 0
 }
 
 func contextMenuHeight(rows int, searchable bool) int {
-	h := max(1, rows) + 2 // top and bottom border
-	if searchable {
-		h += 2 // filter field and spacing above the list
-	}
-	return h
+	return max(1, rows) + 2 + contextMenuSearchHeight(searchable)
 }
 
 // QuickMenu builds a non-sectioned menu. Useful for simple yes/no

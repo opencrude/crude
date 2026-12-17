@@ -64,20 +64,23 @@ const (
 )
 
 type WorkspaceStatus struct {
-	ID         string               `json:"id"`
-	Root       string               `json:"root"`
-	Agents     int                  `json:"agents"`
-	Sessions   int                  `json:"sessions"`
-	Operations int                  `json:"operations"`
-	Active     workspace.ActiveWork `json:"active"`
+	// TerminalWork names programs (or unobservable terminals) on an explicit
+	// status request. It is not an idle reservation.
+	TerminalWork []string             `json:"terminal_work,omitempty"`
+	ID           string               `json:"id"`
+	Root         string               `json:"root"`
+	Agents       int                  `json:"agents"`
+	Sessions     int                  `json:"sessions"`
+	Operations   int                  `json:"operations"`
+	Active       workspace.ActiveWork `json:"active"`
 	// ObservationError means these counters could not be read on their owner.
 	// Unknown work is busy for every lifetime decision, never an idle zero.
 	ObservationError string `json:"observation_error,omitempty"`
 }
 
-// Busy reports active work or in-flight workspace operations.
+// Busy reports active work, including any terminal work sampled for status.
 func (w WorkspaceStatus) Busy() bool {
-	return w.ObservationError != "" || w.Active.Any() || w.Operations > 0
+	return w.ObservationError != "" || w.Active.Any() || w.Operations > 0 || len(w.TerminalWork) > 0
 }
 
 // CoreGoroutines is the core's goroutine dump, grouped by identical stack.
@@ -87,6 +90,9 @@ type CoreGoroutines struct {
 
 type CoreStatus struct {
 	PID int `json:"pid"`
+	// WindowDetail explains connected and reconnecting peers, excluding the
+	// status request itself.
+	WindowDetail string `json:"window_detail,omitempty"`
 	// Version is the release version of the core's executable; "dev" for a
 	// development build.
 	Version string `json:"version,omitempty"`

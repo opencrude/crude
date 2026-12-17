@@ -2,6 +2,7 @@ package markdownlive
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	imagedraw "image/draw"
@@ -196,6 +197,36 @@ var headingFonts = sync.OnceValues(func() (*opentype.Font, *opentype.Font) {
 	fallback, _ := opentype.Parse(dejavusansmonobold.TTF)
 	return primary, fallback
 })
+
+// HeadingCache shares native heading glyphs across files, cells and replies.
+type HeadingCache struct {
+	entries *imagepreview.Cache[pictureResult]
+}
+
+// NewHeadingCache starts an empty, workspace-local heading cache.
+func NewHeadingCache() *HeadingCache {
+	return &HeadingCache{imagepreview.NewCache(8<<20, func(r pictureResult) int64 {
+		var size int64
+		for _, p := range []*ui.Picture{r.picture, r.reverse} {
+			if p != nil {
+				b := p.Pixels.Bounds()
+				size += int64(b.Dx() * b.Dy() * 8)
+			}
+		}
+		return size
+	})}
+}
+
+// Close drops the glyphs and cancels pending requests.
+func (c *HeadingCache) Close() { c.entries.Close() }
+
+func (c *HeadingCache) heading(ctx context.Context, g ui.ImageGraphics, r pictureRequest) pictureResult {
+	key := fmt.Sprintf("%d/%d/%d/", g.Protocol, g.CellWidth, g.CellHeight) + r.key()
+	result, _ := c.entries.Load(ctx, key, func(ctx context.Context) (pictureResult, error) {
+		return drawHeading(ctx, g, r), ctx.Err()
+	})
+	return result
+}
 
 // drawHeading runs only on a picture worker. Faces have mutable glyph caches
 // so workers share the parsed font but never a face.

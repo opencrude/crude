@@ -298,7 +298,7 @@ func (c *Connection) serveStream(ctx context.Context, s corewire.Stream) {
 
 func (c *Connection) serveCommand(ctx context.Context, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open, payload []byte) {
 	switch open.Method {
-	case coreprotocol.FilesRead, coreprotocol.ClientFilesReadExternal, coreprotocol.ReferenceReadContent, coreprotocol.ReferenceReadMedia, coreprotocol.HistoryReadMedia, coreprotocol.ReferenceUploadBegin, coreprotocol.ReferenceUploadChunk, coreprotocol.ReferenceUploadAbort:
+	case coreprotocol.FilesRead, coreprotocol.FilesTypstPackage, coreprotocol.ClientFilesReadExternal, coreprotocol.ReferenceReadContent, coreprotocol.ReferenceReadMedia, coreprotocol.HistoryReadMedia, coreprotocol.ReferenceUploadBegin, coreprotocol.ReferenceUploadChunk, coreprotocol.ReferenceUploadAbort:
 		c.refuseCommand(ctx, s, reader, &coreprotocol.Fault{Code: "invalid_stream", Message: "content transfers require a bulk stream"})
 		return
 	}

@@ -36,7 +36,7 @@ func BuildCommandPaletteFrame(th *theme.Theme, spec CommandPaletteSpec) *Compone
 	w := min(max(spec.Width, 40), 80)
 	h := max(spec.Height, 6)
 
-	search := newSearchInput(CPSearchField, tokens)
+	search := NewSearchInput(CPSearchField, tokens)
 	if spec.SearchPlaceholder == "" {
 		spec.SearchPlaceholder = "search commands"
 	}

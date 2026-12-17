@@ -28,6 +28,8 @@ func (m *App) liveMotion(repaint bool) bool {
 			if md.Live() != nil {
 				live = md.Live()
 			}
+		} else if g.view.pdf != nil {
+			live = g.view.pdf
 		} else if large := g.view.large; large != nil {
 			live = large.Live()
 		} else if nb := g.view.notebook; nb != nil && !g.view.notebookSource {

@@ -57,7 +57,7 @@ type sixelBaseKey struct {
 func (t sixelTile) key() sixelBaseKey {
 	p := t.placement
 	virtual, origin := p.virtualGrid()
-	return sixelBaseKey{p.Image.ID(), p.Columns, p.Rows, p.CellWidth, p.CellHeight,
+	return sixelBaseKey{p.Image.sourceID(), p.Columns, p.Rows, p.CellWidth, p.CellHeight,
 		image.Rect(p.SourceX, p.SourceY, p.SourceX+p.SourceWidth, p.SourceY+p.SourceHeight),
 		virtual, origin, t.background}
 }
@@ -437,7 +437,7 @@ func (w *sixelWork) known(image uint32) bool {
 }
 
 func (w *sixelWork) hasPreview(img *TerminalImage) bool {
-	return w.known(img.ID()) || img.preview != 0 && w.known(img.preview)
+	return w.known(img.sourceID()) || img.preview != 0 && w.known(img.preview)
 }
 
 // evict drops least recently used rasters over the cache bounds. Rasters

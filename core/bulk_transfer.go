@@ -59,6 +59,7 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 	}
 	var root string
 	var store promptrefs.SessionStore
+	var trusted bool
 	admitted := false
 	var sessionID string
 	switch open.Method {
@@ -86,6 +87,10 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 		a.inFlight++
 		admitted = true
 		root = a.ws.RootPath
+		if open.Method == coreprotocol.FilesTypstPackage {
+			trusted = a.ws.EffectiveAnalysisSettings().Trusted()
+			return
+		}
 		for _, owner := range a.ws.Sessions {
 			if owner.SessionID == sessionID {
 				store = owner.RefStore
@@ -122,6 +127,21 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 	var metadata coreprotocol.Value
 	verify := func() error { return nil }
 	switch open.Method {
+	case coreprotocol.FilesTypstPackage:
+		if !trusted {
+			err = errors.New("only trusted workspaces can download Typst packages")
+			break
+		}
+		var in coreprotocol.TypstPackageRequest
+		if err = coreprotocol.Decode(start.Metadata, &in); err != nil {
+			break
+		}
+		var data []byte
+		data, err = readTypstPackage(ctx, in.Spec)
+		if err == nil {
+			source = io.NopCloser(bytes.NewReader(data))
+			size, metadata = int64(len(data)), &in
+		}
 	case coreprotocol.FilesRead, coreprotocol.ClientFilesReadExternal:
 		var in coreprotocol.FilePathRequest
 		if err = coreprotocol.Decode(start.Metadata, &in); err != nil {

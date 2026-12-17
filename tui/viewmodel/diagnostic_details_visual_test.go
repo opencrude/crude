@@ -37,7 +37,7 @@ import (
 // key:F3 sleep:3
 // key:ctrl+End key:Up key:End key:Left key:Left key:Left key:Left key:F4
 // click:SOURCE_X,SOURCE_Y,3 key:F4
-// key:Down x MENU_DOWN (currently 8), key:F4
+// key:Down x MENU_DOWN (recorded at phase 2), key:F4
 // key:Return key:F4
 // Repeat [key:Next key:F4] 64 times. F4 records paging; it does not advance this
 // phase until selection. It must observe BOTH the original final-field token
@@ -595,7 +595,22 @@ func (m *diagnosticDetailsVisualModel) observeDiagnosticDetails(phase int) (bool
 				return fmt.Errorf("editor menu lost Show diagnostics entry")
 			}
 			if phase == 2 {
-				m.menuDown = (target - menu.Cursor + len(menu.FlatItems)) % len(menu.FlatItems)
+				current := -1
+				if _, _, cw := v.App.contextMenuLevel(0); cw != nil {
+					if list := ui.ContextMenuList(cw); list != nil {
+						if item, ok := list.Selected(); ok {
+							if payload, ok := item.Payload.(ui.ContextMenuPayload); ok {
+								current = payload.FlatIdx
+							}
+						}
+					}
+				}
+				if current < 0 {
+					// The first Down selects the first item of a pointer-opened menu.
+					m.menuDown = target + 1
+				} else {
+					m.menuDown = (target - current + len(menu.FlatItems)) % len(menu.FlatItems)
+				}
 			} else if menu.Cursor != target || !strings.Contains(paint, "Show diagnostics") {
 				return fmt.Errorf("ordinary Down did not select/paint the diagnostic menu row: cursor=%d target=%d", menu.Cursor, target)
 			}

@@ -2,14 +2,13 @@ package viewmodel
 
 import (
 	"context"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
@@ -21,6 +20,7 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/pdfview"
 	"crude/tui/theme"
 	"crude/tui/ui"
 )
@@ -53,6 +53,10 @@ type picturesReadyMsg struct {
 // new generation (workspace, theme or terminal graphics) gives every surface
 // new sources, so each draws its pictures again.
 type pictureState struct {
+	sources    *imagepreview.Sources
+	headings   *markdownlive.HeadingCache
+	files      *picturePaths
+	pdfs       *pdfview.Library
 	cache      *imagepreview.Cache[cachedPicture]
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -68,10 +72,11 @@ type pictureState struct {
 	emptyReady func()
 }
 
-// pictureLook is what changes how a picture looks.
+// pictureLook also tracks whether document previews may resolve imports.
 type pictureLook struct {
 	headings string
 	sized    bool
+	trusted  bool
 	theme    *theme.Theme
 	graphics ui.ImageGraphics
 }
@@ -79,6 +84,7 @@ type pictureLook struct {
 type pictureFolder struct {
 	base     string
 	external bool
+	imports  bool
 }
 
 // cachedPicture is a picture with the memory it keeps: its pixels, the PNG
@@ -94,17 +100,11 @@ func cachedPictureBytes(c cachedPicture) int64 { return c.bytes }
 // resetPictures starts a new cache for the workspace: work for the old one
 // stops and its pictures are dropped.
 func (m *App) resetPictures() {
+	m.stopPictures()
 	p := &m.images.pictures
-	if p.chat != nil {
-		p.chat.requests.Close()
-		p.chat.markdown.Close()
-	}
-	if p.cache != nil {
-		p.cache.Close()
-	}
-	if p.cancel != nil {
-		p.cancel()
-	}
+	p.pdfs = pdfview.NewLibrary()
+	p.sources = imagepreview.NewSources()
+	p.headings = markdownlive.NewHeadingCache()
 	p.cache = imagepreview.NewCache(pictureCacheBytes, cachedPictureBytes)
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	p.drawn = pictureLook{}
@@ -114,6 +114,15 @@ func (m *App) resetPictures() {
 // stopPictures ends all picture work at shutdown.
 func (m *App) stopPictures() {
 	p := &m.images.pictures
+	if p.sources != nil {
+		p.sources.Close()
+	}
+	if p.headings != nil {
+		p.headings.Close()
+	}
+	if p.pdfs != nil {
+		p.pdfs.Close()
+	}
 	if p.chat != nil {
 		p.chat.requests.Close()
 		p.chat.markdown.Close()
@@ -131,6 +140,7 @@ func (m *App) stopPictures() {
 func (m *App) refreshPictures() {
 	p := &m.images.pictures
 	look := pictureLook{theme: m.Theme, graphics: m.terminalGraphics(), headings: m.editor.settings.MarkdownHeadingsOrDefault(), sized: m.terminals.textSizing}
+	look.trusted = m.ws != nil && m.ws.AnalysisSettings().Trusted()
 	if p.cache == nil || p.chat != nil && look == p.drawn {
 		return
 	}
@@ -138,9 +148,14 @@ func (m *App) refreshPictures() {
 		p.chat.requests.Close()
 		p.chat.markdown.Close()
 	}
+	if look.trusted != p.drawn.trusted && m.rootHost != nil {
+		// Rebind visible previews and cancel the old source's workers.
+		m.rootHost.MarkLayout()
+	}
 	p.drawn = look
 	p.generation++
 	p.previews, p.live = nil, nil
+	p.files = &picturePaths{paths: make(map[string]bool)}
 	generation, bus := p.generation, m.eventBus
 	p.emptyKey = ""
 	p.emptyReady = func() {
@@ -162,7 +177,7 @@ func (m *App) refreshPictures() {
 		}}
 	options := p.chat.options
 	mermaid := m.mermaidTheme(options.Dark)
-	source := &livePictures{cache: p.cache, options: options, files: p.chat.files, graphics: look.graphics, mermaid: mermaid, look: mermaid.Key()}
+	source := &livePictures{cache: p.cache, headings: p.headings, options: options, files: p.chat.files, graphics: look.graphics, mermaid: mermaid, look: mermaid.Key()}
 	p.chat.markdown = markdownlive.NewReadPictures(source, look.headings, look.sized, p.chat.ready)
 	if m.subPaneProjections != nil {
 		m.subPaneProjections.SetPictures(p.chat)
@@ -274,7 +289,7 @@ func (m *App) terminalGraphics() ui.ImageGraphics {
 // currentColor is the text color.
 func (m *App) pictureOptions(rows int) imagepreview.FitOptions {
 	graphics := m.terminalGraphics()
-	options := imagepreview.FitOptions{MaxRows: rows, Protocol: graphics.Protocol, CellWidth: graphics.CellWidth, CellHeight: graphics.CellHeight}
+	options := imagepreview.FitOptions{Sources: m.images.pictures.sources, MaxRows: rows, Protocol: graphics.Protocol, CellWidth: graphics.CellWidth, CellHeight: graphics.CellHeight}
 	if th := m.Theme; th != nil {
 		if th.Colors.Bg != nil {
 			r, g, b, _ := th.Colors.Bg.RGBA()
@@ -290,7 +305,7 @@ func (m *App) pictureOptions(rows int) imagepreview.FitOptions {
 // the document is outside the workspace.
 func (m *App) pictureFiles(base string, external bool) pictureFiles {
 	files, _ := m.ws.(shellport.ClientFiles)
-	return pictureFiles{files: files, root: m.ws.RootPath(), base: base, external: external}
+	return pictureFiles{tracked: m.images.pictures.files, files: files, root: m.ws.RootPath(), base: base, external: external}
 }
 
 // readerPictures prepares the pictures of one editor popover on the worker
@@ -326,6 +341,7 @@ func (m *App) previewPictures(file string) markdownview.Pictures {
 
 // pictureFiles reads the image files a document names.
 type pictureFiles struct {
+	tracked  *picturePaths
 	files    shellport.ClientFiles // nil reads this computer's files
 	root     string                // the workspace: its images are always readable
 	base     string                // the document's folder; relative paths start here
@@ -354,6 +370,17 @@ func (f pictureFiles) resolve(target string) string {
 
 func (f pictureFiles) read(ctx context.Context, target string) ([]byte, error) {
 	file := f.resolve(target)
+	if t := f.tracked; t != nil {
+		// Register before opening, including misses: creation after a
+		// failed read must also invalidate the destination-to-bytes map.
+		t.mu.Lock()
+		if len(t.paths) < 1024 {
+			t.paths[file] = true
+		} else {
+			t.full = true
+		}
+		t.mu.Unlock()
+	}
 	switch {
 	case clientPathWithinRoot(f.root, file):
 		return readPaneImage(ctx, f.files, file, false)
@@ -361,6 +388,38 @@ func (f pictureFiles) read(ctx context.Context, target string) ([]byte, error) {
 		return readPaneImage(ctx, f.files, file, true)
 	}
 	return nil, errPictureOutside
+}
+
+type picturePaths struct {
+	mu    sync.Mutex
+	paths map[string]bool
+	full  bool
+}
+
+// Invalidate source lookups, including in-flight results, not immutable
+// rasters. An unchanged rewrite will find the old content on the next read.
+func (m *App) refreshPictureFiles(changed func(string) bool) {
+	p := &m.images.pictures
+	t := p.files
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	hit := t.full
+	for file := range t.paths {
+		if changed(file) {
+			hit = true
+			break
+		}
+	}
+	t.mu.Unlock()
+	if hit {
+		p.drawn = pictureLook{}
+		m.refreshPictures()
+		if m.rootHost != nil {
+			m.rootHost.MarkLayout()
+		}
+	}
 }
 
 // imageData returns the bytes of an embedded or local image.
@@ -394,8 +453,7 @@ func fittedPicture(fitted imagepreview.Fitted) cachedPicture {
 
 // pictureKey binds the source bytes and the complete rendering options.
 func pictureKey(data []byte, options imagepreview.FitOptions) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]) + "|" + options.Key()
+	return "image:" + imagepreview.ContentKey(data) + "|" + options.Key()
 }
 
 func loadPicture(ctx context.Context, cache *imagepreview.Cache[cachedPicture], data []byte, options imagepreview.FitOptions) (string, cachedPicture, error) {
@@ -504,8 +562,7 @@ func (c *chatPictures) Picture(image rendering.MarkdownImage, maxCols int) (*ui.
 	var identity string
 	switch kind {
 	case imagepreview.SourceEmbedded:
-		sum := sha256.Sum256([]byte(target))
-		identity = "embedded:" + hex.EncodeToString(sum[:])
+		identity = "embedded:" + imagepreview.TextKey(target)
 	case imagepreview.SourceFile:
 		identity = "file:" + c.files.resolve(target)
 	default:

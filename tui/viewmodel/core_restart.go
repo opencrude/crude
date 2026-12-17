@@ -103,9 +103,14 @@ func (m *App) coreRestartBlocked() string {
 	if m.sessionDecisionPending() {
 		return "a question or decision is waiting for your answer"
 	}
-	if m.asyncIOStopped.Load() || m.workspaces.attachPending || m.workspaces.switchIntent != nil ||
-		(m.windowManager != nil && m.windowManager.Focused() != nil) {
-		return "a dialog or a workspace change is open in this window"
+	if m.asyncIOStopped.Load() {
+		return "this window is already closing"
+	}
+	if m.workspaces.attachPending || m.workspaces.switchIntent != nil {
+		return "finish switching workspaces"
+	}
+	if m.windowManager != nil && m.windowManager.Focused() != nil {
+		return "close the open dialog"
 	}
 	if m.composer.input.HasPendingPastes() {
 		return "a paste is still loading"
@@ -118,8 +123,8 @@ func (m *App) coreRestartBlocked() string {
 			return "a draft is still loading"
 		}
 	}
-	if m.largeFilePending() != "" {
-		return "a file has changes that are not saved"
+	if name := m.largeFilePending(); name != "" {
+		return name + " is not saved yet. Finish saving it first"
 	}
 	for _, tab := range m.EditorState.Tabs {
 		if tab == nil || tab.Editor == nil || !tab.Editor.IsOpen() {
@@ -127,25 +132,38 @@ func (m *App) coreRestartBlocked() string {
 		}
 		ed := tab.Editor
 		if ed.Modified() {
-			return "a file has changes that are not saved"
+			return "save or close " + ed.BaseTitle()
 		}
 		if pending, err := m.workspaceSwitchEditorPending(ed); pending || err != nil {
-			return "a file is still being saved or changed"
+			return "Crude is still saving or changing " + ed.BaseTitle()
 		}
 		if live := m.editor.live[ed.Primary()]; live != nil && live.format {
-			return "a file is still being formatted"
+			return "Crude is still formatting " + ed.BaseTitle()
 		}
 	}
-	if m.control.pending > 0 || m.terminals.busy || m.find.replaceReview != nil ||
-		m.git.remoteCancel != nil || m.git.commitWriteCancel != nil || m.savedViews.saving {
-		return "a terminal, Git or search operation in this window is still running"
+	switch {
+	case m.control.pending > 0:
+		return "an agent is using this window"
+	case m.terminals.busy:
+		return "a terminal operation is still running"
+	case m.find.replaceReview != nil:
+		return "finish reviewing the replacements"
+	case m.git.remoteCancel != nil:
+		return "Git is communicating with a remote repository"
+	case m.git.commitWriteCancel != nil:
+		return "Git is writing a commit"
+	case m.savedViews.saving:
+		return "Crude is saving the window layout"
 	}
 	if state := m.asyncIO.Load(); state != nil {
 		state.mu.Lock()
-		busy := len(state.clientIOJobs) > 0 || state.lastClipboard != state.nextClipboard
+		busy, clipboard := len(state.clientIOJobs) > 0, state.lastClipboard != state.nextClipboard
 		state.mu.Unlock()
+		if clipboard {
+			return "a clipboard operation is still running"
+		}
 		if busy {
-			return "a background operation in this window is still running"
+			return "this window is waiting for a workspace request"
 		}
 	}
 	return ""

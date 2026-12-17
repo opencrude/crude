@@ -1077,7 +1077,10 @@ colour conversion and does not need true-colour text output.
 
 `tea.NewTerminalImage` assigns an image ID on the off-UI image worker. Kitty
 needs bounded PNG bytes; Sixel uses immutable decoded pixels and does not need
-a PNG. Each independently zoomable pane uses its own ID.
+a PNG. Each independently zoomable pane uses its own ID. Placement copies
+retain a common immutable source identity for Sixel quantization. The geometry,
+source rectangle and background still have to match. PDF tiles keep a full-size
+placement; placeholder coordinates clip both ends of a scroll without rescaling.
 `tea.View.Images` is the complete desired
 resource/protocol/placement set paired with the completed cell view. Bubble Tea
 snapshots descriptors synchronously but uploads/reconciles only at its single

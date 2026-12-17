@@ -92,7 +92,7 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 			detail += " · " + gitRefStashSubject(change.OriginalPath)
 		}
 		file := gitrepo.RevisionFile{Base: comparison.BaseHash, Target: comparison.TargetHash, Change: change}
-		items = append(items, ui.ContextMenuItem{Label: label, Detail: detail, Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: label, FilePath: change.Path, Detail: detail, Action: func() {
 			if !m.gitPushCurrent(msg.owner, msg.root) || msg.selection != m.git.repositoryGen {
 				return
 			}

@@ -133,6 +133,13 @@ func (m *App) closeEmptyPane(group window.GroupID) {
 	m.forceFrame()
 }
 
+func (m *App) paneMenuFile(group window.GroupID) string {
+	if tab := m.Win.GroupActiveTab(group); tab != nil && namedFileTab(*tab) {
+		return tab.Resource.ID
+	}
+	return ""
+}
+
 // openMainPaneMenu keeps compacted groups reachable by mouse as well as keys.
 func (m *App) openMainPaneMenu() tea.Cmd {
 	menu := &ui.ContextMenuState{Title: "Panes", Sections: []ui.ContextMenuSection{{}}}
@@ -146,7 +153,7 @@ func (m *App) openMainPaneMenu() tea.Cmd {
 			label = fmt.Sprintf("Pane %d · %s", i+1, title)
 		}
 		id := group
-		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: label, Action: m.paneOwner(0, id).action(m, func() { m.focusMainGroup(id) })})
+		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: label, FilePath: m.paneMenuFile(group), Action: m.paneOwner(0, id).action(m, func() { m.focusMainGroup(id) })})
 	}
 	return m.openContextMenuState(tea.Mouse{X: m.frameLeftCol() + 8, Y: m.shellTopRow()}, menu)
 }
@@ -1224,7 +1231,11 @@ func (m *App) openPaneScopeMenu(owner paneMenuOwner, move bool) {
 	}
 	for _, n := range nodes {
 		node, label := n.ID, m.paneScopeLabel(n, owner.group)
-		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: label, Action: owner.action(m, func() {
+		var file string
+		if n.Split == nil && n.Group != owner.group {
+			file = m.paneMenuFile(n.Group)
+		}
+		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: label, FilePath: file, Action: owner.action(m, func() {
 			if m.Win.Pane(node) != nil {
 				m.openPaneEdgeMenu(owner, node, label, move)
 			}

@@ -64,6 +64,9 @@ func (p *palette) tokenColor(kind chroma.TokenType) cell.Color {
 			ink = rendering.LipglossColorToCell(entry.Colour.String())
 		}
 	}
+	if p.ink == nil {
+		p.ink = make(map[chroma.TokenType]cell.Color)
+	}
 	p.ink[kind] = ink
 	return ink
 }

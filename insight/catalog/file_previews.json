@@ -4,6 +4,7 @@
   ".ipynb": "notebook",
   ".off": "model3d",
   ".obj": "model3d",
+  ".pdf": "pdf",
   ".ply": "model3d",
   ".stl": "model3d",
   ".svg": "svg"

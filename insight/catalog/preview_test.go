@@ -2,6 +2,21 @@ package catalog
 
 import "testing"
 
+func TestPreviewInputsAreExplicit(t *testing.T) {
+	for name, want := range map[string]PreviewInput{
+		"lib.typ": InputSource, "sub/part.TYPST": InputSource,
+		"refs.bib": InputData, "refs.yml": InputData, "refs.yaml": InputData,
+		"lib.typ.bak": "", "credentials": "", "private.json": "", "notes.md": "",
+	} {
+		if got := PreviewTypst.InputForPath(name); got != want {
+			t.Errorf("input %q = %q, want %q", name, got, want)
+		}
+		if PreviewMarkdown.InputForPath(name) != "" {
+			t.Fatalf("shared dependency rule for %s", name)
+		}
+	}
+}
+
 func TestPreviewForPathSelectsFormatWithoutChangingLanguage(t *testing.T) {
 	c, err := Builtin()
 	if err != nil {
@@ -26,6 +41,9 @@ func TestPreviewForPathSelectsFormatWithoutChangingLanguage(t *testing.T) {
 		"notes/analysis.IPYNB":  PreviewNotebook,
 		"papers/thesis.typ":     PreviewTypst,
 		"papers/thesis.typst":   PreviewTypst,
+		"papers/thesis.pdf":     PreviewPDF,
+		"papers/Scan.PDF":       PreviewPDF,
+		"papers/thesis.pdf.bak": "",
 	} {
 		if got := c.PreviewForPath(name); got != want {
 			t.Errorf("PreviewForPath(%q) = %q, want %q", name, got, want)
@@ -51,6 +69,8 @@ func TestPreviewForPathSelectsFormatWithoutChangingLanguage(t *testing.T) {
 			valid = valid && len(c.ExtensionOwners(ext)) > 0
 		case PreviewModel3D:
 			valid = valid && (len(c.ExtensionOwners(ext)) == 0 || ext == ".gltf")
+		case PreviewPDF:
+			valid = valid && len(c.ExtensionOwners(ext)) == 0
 		default:
 			valid = false
 		}

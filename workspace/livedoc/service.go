@@ -146,6 +146,25 @@ func (s *Service) Open(owner document.Owner, path string) (document.Snapshot, er
 func (s *Service) OpenPath(owner document.Owner, path string, existingOnly bool) (document.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.openPathLocked(owner, path, existingOnly)
+}
+
+// OpenUnsaved rechecks the menu selection and registers its view in one
+// transaction. Never substitute a disk file for a saved or discarded edit.
+func (s *Service) OpenUnsaved(owner document.Owner, id string) (document.Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.docs[id]
+	if d == nil || !d.snapshot.Dirty {
+		return document.Snapshot{}, os.ErrNotExist
+	}
+	if d.snapshot.Path == "" {
+		return s.openUntitledLocked(owner, id)
+	}
+	return s.openPathLocked(owner, d.snapshot.Path, true)
+}
+
+func (s *Service) openPathLocked(owner document.Owner, path string, existingOnly bool) (document.Snapshot, error) {
 	if s.closed || s.idleFenced {
 		return document.Snapshot{}, context.Canceled
 	}
@@ -321,6 +340,10 @@ func untitledName(requested string, taken map[string]bool) string {
 func (s *Service) OpenUntitled(owner document.Owner, id string) (document.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.openUntitledLocked(owner, id)
+}
+
+func (s *Service) openUntitledLocked(owner document.Owner, id string) (document.Snapshot, error) {
 	if s.closed || s.idleFenced {
 		return document.Snapshot{}, context.Canceled
 	}
@@ -1140,6 +1163,12 @@ func (s *Service) WorkingSetBrief(workDir string) *insight.WorkingSetEvidence {
 // TryUnsavedCount counts documents with unsaved edits. It does not wait: a
 // save or a recovery can hold the lock across I/O, so ok is false then.
 func (s *Service) TryUnsavedCount() (count int, ok bool) {
+	return s.VisitUnsaved(nil)
+}
+
+// VisitUnsaved samples the dirty set under the same lock as its count. The
+// callback may collect metadata only and must not call back into the service.
+func (s *Service) VisitUnsaved(visit func(id, path, name string)) (count int, ok bool) {
 	if s == nil || !s.mu.TryLock() {
 		return 0, false
 	}
@@ -1150,6 +1179,9 @@ func (s *Service) TryUnsavedCount() (count int, ok bool) {
 	for _, doc := range s.docs {
 		if doc.snapshot.Dirty {
 			count++
+			if visit != nil {
+				visit(doc.snapshot.ID, doc.snapshot.Path, doc.snapshot.Name)
+			}
 		}
 	}
 	return count, true

@@ -35,6 +35,14 @@ func (ts *TokenSet) FileIcon(path string) (string, cell.Color) {
 	return glyph, ts.fileIconInk
 }
 
+// fileIconWidth includes the gap only when the glyph will be painted.
+func (ts *TokenSet) fileIconWidth(path string) int {
+	if glyph, _ := ts.FileIcon(path); glyph != "" {
+		return rendering.VisibleWidth(glyph) + 1
+	}
+	return 0
+}
+
 // PaintFileIcon paints a whole icon and its gap. It leaves space for at least
 // one label cell and returns the number of cells used. On selected fills the
 // caller can supply contrast ink instead of the default icon color.

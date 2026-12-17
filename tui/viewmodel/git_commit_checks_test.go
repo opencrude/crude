@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -14,6 +15,23 @@ import (
 	"crude/core/shellport"
 	"crude/types/insight"
 )
+
+func TestGitCommitChecksMenuKeepsStagedFileIdentity(t *testing.T) {
+	root := gitGroupFixtureRepo(t, t.TempDir(), "project")
+	const name = "staged notes.md"
+	if err := os.WriteFile(filepath.Join(root, name), []byte("notes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	syncGit(t, root, "add", name)
+	app := gitSyncApp(t, root)
+	repo := app.git.panel.Snapshot().RepositoryRoot
+	target := gitRefTarget{owner: app.workspaces.switchGen.Load(), repositoryGen: app.git.repositoryGen, root: repo}
+	app.gitCommitChecksMenuItems(target)[0].Action()
+	t.Cleanup(app.closeContextMenu)
+	if row := findGitRefMenuItem(t, app, name); row.FilePath != filepath.Join(repo, name) || !row.Disabled {
+		t.Fatalf("staged file must keep its path and remain read-only: %+v", row)
+	}
+}
 
 func TestGitCommitTestArgs(t *testing.T) {
 	args, err := gitCommitTestArgs(`runner "path with spaces" '$(literal)' '$HOME' 'one; two'`)

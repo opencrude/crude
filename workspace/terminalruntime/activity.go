@@ -9,7 +9,7 @@ type Work struct {
 
 func (w Work) Error() string {
 	if w.Program == "" {
-		return fmt.Sprintf("%s is running a program", w.Name)
+		return fmt.Sprintf("Crude cannot confirm that %s is idle", w.Name)
 	}
 	return fmt.Sprintf("%s is running %s", w.Name, w.Program)
 }

@@ -20,6 +20,7 @@ import (
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/panelchrome"
+	"crude/tui/screens/pdfview"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/shellheader"
@@ -438,6 +439,9 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 	if scene := m.activeSceneView(); scene != nil {
 		return scene.Status(), "", m.Win.ActiveTab().Title
 	}
+	if pdf := m.activePDFView(); pdf != nil {
+		return pdf.Status(), "", m.Win.ActiveTab().Title
+	}
 	if path := m.EditorState.ActiveView; path != "" && m.EditorState.Editor != nil {
 		ed := m.EditorState.Editor
 		state := fmt.Sprintf("%d:%d", ed.CursorLine()+1, ed.CursorCol()+1)
@@ -722,6 +726,9 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 	}
 	if m.activeSceneView() != nil && m.focusTarget() == FocusInput {
 		return modelViewerHelpSegments()
+	}
+	if m.activePDFView() != nil && m.focusTarget() == FocusInput {
+		return pdfview.HelpSegments()
 	}
 	if m.activeLargeView() != nil && m.focusTarget() == FocusInput {
 		return largeHelpSegments()
