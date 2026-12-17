@@ -55,7 +55,9 @@ func TestPlatformKeyMatchesTheRegistryNames(t *testing.T) {
 }
 
 func TestAgentAddressRoundTrip(t *testing.T) {
-	address := provider.AgentAddress{Command: "/usr/bin/agent", Args: []string{"--acp", "x y"}, Env: map[string]string{"B": "2", "A": "1=1"}}
+	// An absolute path on this system: C:\... on Windows, /... elsewhere.
+	program := filepath.Join(t.TempDir(), "agent")
+	address := provider.AgentAddress{Command: program, Args: []string{"--acp", "x y"}, Env: map[string]string{"B": "2", "A": "1=1"}}
 	text := address.String()
 	for range 20 {
 		if address.String() != text {
