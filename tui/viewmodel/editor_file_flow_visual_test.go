@@ -511,6 +511,9 @@ func (m *fileFlowVisualModel) driveFileFlow(ctx context.Context) {
 		if !observe() {
 			return
 		}
+		// Down from the query focuses the first hit (the exact match); the
+		// next Down moves to the next file, a discovery result.
+		key(tea.KeyDown, 0)
 		key(tea.KeyDown, 0)
 		if !observe() {
 			return
