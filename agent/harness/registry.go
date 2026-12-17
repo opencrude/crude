@@ -1,13 +1,3 @@
-// Package harness runs other agent programs ("harnesses") with the Agent
-// Client Protocol (ACP). Crude is the ACP client: it starts the agent, gives
-// it the prompts of a Crude session, answers its file, terminal and
-// permission requests through Crude's own tools and approvals, and records
-// its output as ordinary Crude transcript rows.
-//
-// Knowledge about individual agents is data: registry.json is a snapshot of
-// the official ACP agent registry and launchers.json names the package
-// runners that can start an agent from a package. Code in this package never
-// names an agent.
 package harness
 
 import (
@@ -26,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"crude/internal/network"
 )
 
 //go:embed registry.json
@@ -222,7 +214,7 @@ func (r *Registry) IDs() []string {
 type Catalog struct {
 	// Dir holds registry.json, the downloaded copy. Empty disables the cache.
 	Dir string
-	// Client downloads the registry. Nil uses http.DefaultClient.
+	// Client downloads the registry. Nil uses a client with Crude's network settings.
 	Client *http.Client
 	// URL overrides RegistryURL, for tests.
 	URL string
@@ -299,7 +291,7 @@ func (c *Catalog) Refresh(ctx context.Context) error {
 	}
 	client := c.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = network.NewClient(0)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

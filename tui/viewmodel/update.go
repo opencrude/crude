@@ -526,6 +526,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case remoteSessionReadyMsg:
 		return m, m.applyRemoteSession(msg)
+	case agentSessionsMsg:
+		return m, m.applyAgentSessions(msg)
 	case askReferenceMsg:
 		return m, m.applyAskReference(msg)
 	case statuscenter.OperationIssueMsg:

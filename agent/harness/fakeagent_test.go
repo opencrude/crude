@@ -49,7 +49,7 @@ func readFakeLog(t *testing.T, path string) []fakeLogEntry {
 		t.Fatal(err)
 	}
 	var entries []fakeLogEntry
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
 		if line == "" {
 			continue
 		}
@@ -113,7 +113,7 @@ func (f *fakeAgent) Initialize(context.Context, acp.InitializeRequest) (acp.Init
 		AgentCapabilities: acp.AgentCapabilities{
 			LoadSession:         true,
 			PromptCapabilities:  acp.PromptCapabilities{Image: true, EmbeddedContext: true},
-			SessionCapabilities: acp.SessionCapabilities{Resume: &acp.SessionResumeCapabilities{}, Close: &acp.SessionCloseCapabilities{}},
+			SessionCapabilities: acp.SessionCapabilities{Resume: &acp.SessionResumeCapabilities{}, Close: &acp.SessionCloseCapabilities{}, List: &acp.SessionListCapabilities{}},
 		},
 		AuthMethods: []acp.AuthMethod{},
 	}, nil
@@ -137,9 +137,37 @@ func (f *fakeAgent) NewSession(_ context.Context, params acp.NewSessionRequest) 
 	return acp.NewSessionResponse{SessionId: id, ConfigOptions: fakeModelOption("fast")}, nil
 }
 
-func (f *fakeAgent) LoadSession(_ context.Context, params acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
+// fakePastSession is a session that the fake agent keeps in its own history,
+// as if the person used the agent program without Crude.
+const fakePastSession = "past-1"
+
+func (f *fakeAgent) LoadSession(ctx context.Context, params acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
 	f.log(fakeLogEntry{Method: "load", Session: string(params.SessionId)})
+	if params.SessionId == fakePastSession {
+		f.replayPast(ctx, params.SessionId)
+	}
 	return acp.LoadSessionResponse{}, nil
+}
+
+// replayPast sends the history of the past session, as an agent does when it
+// loads a session.
+func (f *fakeAgent) replayPast(ctx context.Context, session acp.SessionId) {
+	f.update(ctx, session, acp.UpdateUserMessageText("Find the login bug"))
+	f.update(ctx, session, acp.UpdateAgentThoughtText("Read the handler."))
+	f.update(ctx, session, acp.StartToolCall("read-1", "Read login.go",
+		acp.WithStartKind(acp.ToolKindRead),
+		acp.WithStartStatus(acp.ToolCallStatusPending),
+		acp.WithStartLocations([]acp.ToolCallLocation{{Path: "/src/login.go"}}),
+	))
+	f.update(ctx, session, acp.UpdateToolCall("read-1",
+		acp.WithUpdateStatus(acp.ToolCallStatusCompleted),
+		acp.WithUpdateContent([]acp.ToolCallContent{acp.ToolContent(acp.TextBlock("func login() {}"))}),
+	))
+	f.update(ctx, session, acp.UpdateAgentMessageText("The bug is in "))
+	f.update(ctx, session, acp.UpdateAgentMessageText("login.go."))
+	f.update(ctx, session, acp.UpdatePlan(acp.PlanEntry{Content: "Fix it", Priority: acp.PlanEntryPriorityHigh, Status: acp.PlanEntryStatusPending}))
+	f.update(ctx, session, acp.UpdateUserMessageText("Thanks"))
+	f.update(ctx, session, acp.UpdateAgentMessageText("You are welcome."))
 }
 
 func (f *fakeAgent) ResumeSession(_ context.Context, params acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
@@ -150,8 +178,19 @@ func (f *fakeAgent) ResumeSession(_ context.Context, params acp.ResumeSessionReq
 	return acp.ResumeSessionResponse{ConfigOptions: fakeModelOption("fast")}, nil
 }
 
-func (f *fakeAgent) ListSessions(context.Context, acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
-	return acp.ListSessionsResponse{Sessions: []acp.SessionInfo{}}, nil
+func (f *fakeAgent) ListSessions(_ context.Context, params acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
+	f.log(fakeLogEntry{Method: "list"})
+	cwd := ""
+	if params.Cwd != nil {
+		cwd = *params.Cwd
+	}
+	title, older, newer := "Find the login bug", "2026-11-01T10:00:00Z", "2026-11-02T10:00:00Z"
+	other := "Somewhere else"
+	return acp.ListSessionsResponse{Sessions: []acp.SessionInfo{
+		{SessionId: "past-0", Cwd: cwd, UpdatedAt: &older},
+		{SessionId: fakePastSession, Cwd: cwd, Title: &title, UpdatedAt: &newer},
+		{SessionId: "past-elsewhere", Cwd: "/elsewhere", Title: &other, UpdatedAt: &newer},
+	}}, nil
 }
 
 func (f *fakeAgent) CloseSession(_ context.Context, params acp.CloseSessionRequest) (acp.CloseSessionResponse, error) {
@@ -209,6 +248,16 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 	switch {
 	case strings.Contains(text, "please edit"):
 		return f.editScenario(ctx, session, text)
+	case strings.Contains(text, "please compact"):
+		f.update(ctx, session, acp.SessionUpdate{PlanUpdate: &acp.SessionPlanUpdate{Plan: acp.PlanUpdateContent{Items: &acp.PlanUpdateContentItems{
+			Type: "items", PlanId: "plan-1",
+			Entries: []acp.PlanEntry{{Content: "Shorten the history", Priority: acp.PlanEntryPriorityHigh, Status: acp.PlanEntryStatusCompleted}},
+		}}}})
+		f.update(ctx, session, acp.SessionUpdate{CompactionUpdate: &acp.SessionCompactionUpdate{CompactionId: "c-1", Status: acp.CompactionStatusCompleted}})
+		f.update(ctx, session, acp.UpdateAgentMessageText("Compacted."))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	case strings.Contains(text, "please fill"):
+		return f.formScenario(ctx, session)
 	case strings.Contains(text, "please wait"):
 		<-ctx.Done()
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
@@ -218,6 +267,37 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 	}
 }
 
+// formScenario asks for a form and repeats the answers.
+func (f *fakeAgent) formScenario(ctx context.Context, session acp.SessionId) (acp.PromptResponse, error) {
+	title := "Name"
+	response, err := f.conn.CreateElicitation(ctx, acp.CreateElicitationRequest{Form: &acp.CreateElicitationForm{
+		Mode: "form", Message: "Tell me about the project.",
+		Session: &acp.ElicitationSessionScope{SessionId: session},
+		RequestedSchema: acp.ElicitationSchema{
+			Properties: map[string]acp.ElicitationPropertySchema{
+				"name":   {String: &acp.ElicitationPropertySchemaString{Type: "string", Title: &title}},
+				"public": {Boolean: &acp.ElicitationPropertySchemaBoolean{Type: "boolean"}},
+				"color":  {String: &acp.ElicitationPropertySchemaString{Type: "string", Enum: []string{"red", "blue"}}},
+			},
+			Required: []string{"name"},
+		},
+	}})
+	if err != nil {
+		return acp.PromptResponse{}, err
+	}
+	switch {
+	case response.Accept != nil:
+		content := response.Accept.Content
+		text := fmt.Sprintf("Got name=%s public=%t color=%s.", *content["name"].String, *content["public"].Boolean, *content["color"].String)
+		f.update(ctx, session, acp.UpdateAgentMessageText(text))
+	case response.Decline != nil:
+		f.update(ctx, session, acp.UpdateAgentMessageText("The form was declined."))
+	default:
+		f.update(ctx, session, acp.UpdateAgentMessageText("The form was cancelled."))
+	}
+	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+}
+
 func lastLine(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	return lines[len(lines)-1]
@@ -225,7 +305,7 @@ func lastLine(text string) string {
 
 func (f *fakeAgent) editScenario(ctx context.Context, session acp.SessionId, text string) (acp.PromptResponse, error) {
 	path := ""
-	for _, field := range strings.Fields(text) {
+	for field := range strings.FieldsSeq(text) {
 		if filepath.IsAbs(field) {
 			path = field
 		}

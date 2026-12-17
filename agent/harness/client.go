@@ -21,6 +21,7 @@ const maxReadBytes = 16 << 20
 type updateSink interface {
 	update(acp.SessionUpdate)
 	permission(ctx context.Context, request acp.RequestPermissionRequest) acp.RequestPermissionResponse
+	form(ctx context.Context, request *acp.CreateElicitationForm) acp.CreateElicitationResponse
 }
 
 // sessionRoute connects an ACP session of a process to Crude.
@@ -212,10 +213,21 @@ func writeFileDirect(path, content string) error {
 	return writeFileAtomic(path, []byte(content), mode)
 }
 
-func (c *clientHandler) CreateElicitation(context.Context, acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
-	// Crude asks the person through permission requests and its own
-	// questions. A form that it cannot show is declined, not answered.
-	return acp.CreateElicitationResponse{Decline: &acp.CreateElicitationDecline{Action: "decline"}}, nil
+func (c *clientHandler) CreateElicitation(ctx context.Context, request acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
+	// Crude shows a form of a session as its own questions, during a turn
+	// of that session. Crude offers no URL mode, and a form outside a
+	// session or a turn has nobody to answer it, so it is cancelled.
+	if form := request.Form; form != nil && form.Session != nil {
+		if route := c.find(form.Session.SessionId); route != nil {
+			if sink, _ := route.current(); sink != nil {
+				return sink.form(ctx, form), nil
+			}
+		}
+	}
+	if request.Form == nil {
+		return acp.CreateElicitationResponse{Decline: &acp.CreateElicitationDecline{Action: "decline"}}, nil
+	}
+	return acp.CreateElicitationResponse{Cancel: &acp.CreateElicitationCancel{Action: "cancel"}}, nil
 }
 
 func (c *clientHandler) CompleteElicitation(context.Context, acp.CompleteElicitationNotification) error {

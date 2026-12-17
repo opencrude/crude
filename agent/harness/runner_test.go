@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -331,6 +332,25 @@ func TestRunnerDeniedPermissionStopsTheEdit(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(target); string(got) != "old text\n" {
 		t.Fatalf("a denied edit changed the file: %q", got)
+	}
+}
+
+func TestRunnerShowsPlanUpdatesAndCompaction(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	run := newFakeRun(t, "")
+	result := run.turn(ctx, nil, "please compact", "")
+	if result.doneReason() != "completed" || !strings.Contains(result.text(), "Compacted.") {
+		t.Fatalf("text %q reason %q", result.text(), result.doneReason())
+	}
+	run.mu.Lock()
+	toolRuns := strings.Join(run.toolRuns, ",")
+	run.mu.Unlock()
+	if !strings.Contains(toolRuns, "update_plan") {
+		t.Fatalf("the plan update did not reach Crude's plan: tool runs %s", toolRuns)
+	}
+	if !strings.Contains(fmt.Sprint(result.ofType("thinking")), "shorter") {
+		t.Fatalf("the compaction did not show: %+v", result.ofType("thinking"))
 	}
 }
 

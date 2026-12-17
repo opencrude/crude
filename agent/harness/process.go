@@ -108,8 +108,9 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 		ProtocolVersion: acp.ProtocolVersionNumber,
 		ClientInfo:      &acp.Implementation{Name: "crude", Title: &title, Version: buildinfo.Version},
 		ClientCapabilities: acp.ClientCapabilities{
-			Fs:       acp.FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true},
-			Terminal: true,
+			Fs:          acp.FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true},
+			Terminal:    true,
+			Elicitation: &acp.ElicitationCapabilities{Form: &acp.ElicitationFormCapabilities{}},
 		},
 	})
 	if err != nil {
@@ -148,8 +149,7 @@ func (p *process) failure(action string, err error) error {
 		}
 		return fmt.Errorf("%s stopped", name)
 	}
-	var request *acp.RequestError
-	if errors.As(err, &request) {
+	if request, ok := errors.AsType[*acp.RequestError](err); ok {
 		return fmt.Errorf("%s could not %s: %s", name, action, request.Message)
 	}
 	return fmt.Errorf("%s could not %s: %w", name, action, err)

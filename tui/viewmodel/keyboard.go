@@ -1014,6 +1014,12 @@ func (m *App) handleInputEvent(evt any) []tea.Cmd {
 	case input.MentionSelection:
 		cmds = append(cmds, m.storeMention(e))
 	case input.UnknownCommandEvent:
+		if agentID := m.activeAgentTabID(); agentID != "" && m.sessionRunsAgentProgram() {
+			// An agent program has its own commands, such as /review. Crude
+			// does not know them, so the draft goes to the agent as a message.
+			cmds = append(cmds, m.submitPreparedInput(agentID, provider.InputWithRefs(m.composer.input.Value(), nil), m.composer.input.DraftRevision()))
+			return cmds
+		}
 		m.Feedback.NotifyError(fmt.Sprintf("%s is not a command. Type / to see the commands, or add text to send it as a message.", e.Name))
 	case input.HistoryRecallEvent:
 		cmds = append(cmds, m.recallPrompt(e))

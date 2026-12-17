@@ -39,6 +39,9 @@ type openedSession struct {
 	from int
 	// fresh is a new agent session that holds none of the conversation.
 	fresh bool
+	// imported is an agent session that the Crude session adopted from the
+	// agent's own history and that no turn used yet.
+	imported bool
 }
 
 // RunTurn implements turnloop.ExternalRunner.
@@ -84,6 +87,10 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 		binding := Binding{Agent: address.String(), Session: string(session.id), Cwd: workDir(a), Synced: last}
 		binding.Cost, binding.CostKnown = session.route.costState()
 		_ = r.Bindings.Put(turn.SessionID, crudeAgent, binding)
+		if session.imported {
+			// The main agent's own binding replaces the adopted one.
+			_ = r.Bindings.Delete(turn.SessionID, "", address.String())
+		}
 	}
 
 	promptCtx, cancelPrompt := context.WithCancel(context.WithoutCancel(ctx))
@@ -156,6 +163,13 @@ func (r *Runner) open(ctx context.Context, proc *process, address provider.Agent
 	a := turn.Agent
 	cwd := workDir(a)
 	binding, ok := r.Bindings.Get(turn.SessionID, string(a.AgentID), address.String())
+	imported := false
+	if !ok && a.ParentID == "" {
+		// A session imported from the agent's history names no Crude agent
+		// yet: the first turn of the main agent adopts it.
+		binding, ok = r.Bindings.Get(turn.SessionID, "", address.String())
+		imported = ok
+	}
 	if ok && binding.Cwd == cwd {
 		from := -1
 		if binding.Synced == "" {
@@ -174,7 +188,7 @@ func (r *Runner) open(ctx context.Context, proc *process, address provider.Agent
 			route, err := r.attach(ctx, proc, id, cwd)
 			if err == nil {
 				route.setCost(binding.Cost, binding.CostKnown)
-				return openedSession{id: id, route: route, from: from}, nil
+				return openedSession{id: id, route: route, from: from, imported: imported}, nil
 			}
 			if !proc.alive() {
 				return openedSession{}, proc.failure("open its session", err)
@@ -185,7 +199,7 @@ func (r *Runner) open(ctx context.Context, proc *process, address provider.Agent
 				}
 				if route, err := r.attach(ctx, proc, id, cwd); err == nil {
 					route.setCost(binding.Cost, binding.CostKnown)
-					return openedSession{id: id, route: route, from: from}, nil
+					return openedSession{id: id, route: route, from: from, imported: imported}, nil
 				}
 			}
 		}
@@ -364,8 +378,8 @@ func fileWriter(ctx context.Context, a *turnloop.Agent) func(context.Context, st
 		if err != nil {
 			return err
 		}
-		if strings.HasPrefix(result.Content, "Error:") {
-			return errors.New(strings.TrimSpace(strings.TrimPrefix(result.Content, "Error:")))
+		if after, ok := strings.CutPrefix(result.Content, "Error:"); ok {
+			return errors.New(strings.TrimSpace(after))
 		}
 		return nil
 	}
@@ -476,11 +490,31 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 		output, _ := patch.RawOutput.Value()
 		s.finishIfDone(id, status, content, output)
 	case update.Plan != nil:
-		entries := make([]turnloop.ExternalPlanEntry, 0, len(update.Plan.Entries))
-		for _, entry := range update.Plan.Entries {
-			entries = append(entries, turnloop.ExternalPlanEntry{Step: entry.Content, Status: string(entry.Status)})
+		s.turn.Plan(s.ctx, planEntries(update.Plan.Entries))
+	case update.PlanUpdate != nil:
+		// A plan update names one plan of the agent. A list of steps goes to
+		// Crude's plan; a written plan shows in the agent's reasoning.
+		content := update.PlanUpdate.Plan
+		switch {
+		case content.Items != nil:
+			s.turn.Plan(s.ctx, planEntries(content.Items.Entries))
+		case content.Markdown != nil && strings.TrimSpace(content.Markdown.Content) != "":
+			s.turn.Thinking("\n" + strings.TrimSpace(content.Markdown.Content) + "\n")
 		}
-		s.turn.Plan(s.ctx, entries)
+	case update.PlanRemoved != nil:
+		s.turn.Plan(s.ctx, nil)
+	case update.CompactionUpdate != nil:
+		compaction := update.CompactionUpdate
+		switch compaction.Status {
+		case acp.CompactionStatusCompleted:
+			s.turn.Thinking("\nThe agent made its earlier conversation shorter.\n")
+		case acp.CompactionStatusFailed:
+			text := "\nThe agent could not make its earlier conversation shorter"
+			if problem, ok := compaction.Error.Value(); ok && strings.TrimSpace(problem) != "" {
+				text += ": " + strings.TrimSpace(problem)
+			}
+			s.turn.Thinking(text + ".\n")
+		}
 	case update.ConfigOptionUpdate != nil:
 		s.route.setConfig(update.ConfigOptionUpdate.ConfigOptions)
 	case update.UsageUpdate != nil:
@@ -516,6 +550,14 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 			s.turn.Thinking("\n" + text + "\n")
 		}
 	}
+}
+
+func planEntries(entries []acp.PlanEntry) []turnloop.ExternalPlanEntry {
+	out := make([]turnloop.ExternalPlanEntry, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, turnloop.ExternalPlanEntry{Step: entry.Content, Status: string(entry.Status)})
+	}
+	return out
 }
 
 func count(value *uint64) int {

@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"crude/agent/provider"
+	"crude/internal/network"
 
 	"github.com/ulikunitz/xz"
 )
@@ -44,7 +45,7 @@ type Installer struct {
 	Catalog *Catalog
 	// Dir holds installed agents: Dir/<id>/<version>/.
 	Dir string
-	// Client downloads archives. Nil uses http.DefaultClient.
+	// Client downloads archives. Nil uses a client with Crude's network settings.
 	Client *http.Client
 	// LookPath finds a program on PATH. Nil uses exec.LookPath.
 	LookPath func(string) (string, error)
@@ -71,7 +72,7 @@ func (in *Installer) Resolve(ctx context.Context, address provider.AgentAddress)
 		name := address.Command
 		program, err := in.lookPath(name)
 		if err != nil {
-			return Command{}, fmt.Errorf("Crude cannot find the agent program %s: %w", name, err)
+			return Command{}, fmt.Errorf("cannot find the agent program %s: %w", name, err)
 		}
 		return Command{
 			Agent: Agent{ID: filepath.Base(name), Name: filepath.Base(name)},
@@ -85,11 +86,18 @@ func (in *Installer) Resolve(ctx context.Context, address provider.AgentAddress)
 		}
 		program, err := executable()
 		if err != nil {
-			return Command{}, fmt.Errorf("Crude cannot find its own program: %w", err)
+			return Command{}, fmt.Errorf("cannot find the Crude program: %w", err)
 		}
 		return Command{Agent: selfAgent(), Path: program, Args: []string{"--acp"}}, nil
 	}
 	agent, ok := in.Catalog.Registry().Lookup(address.Registry)
+	if !ok {
+		// The agent can be newer than the copy of the registry. Download the
+		// registry when its copy is old, and look again.
+		if err := in.Catalog.Refresh(ctx); err == nil {
+			agent, ok = in.Catalog.Registry().Lookup(address.Registry)
+		}
+	}
 	if !ok {
 		return Command{}, fmt.Errorf("the ACP agent registry has no agent %q", address.Registry)
 	}
@@ -125,7 +133,7 @@ func (in *Installer) Resolve(ctx context.Context, address provider.AgentAddress)
 		return Command{Agent: agent, Path: program, Args: slices.Clone(target.Args), Env: envList(target.Env)}, nil
 	}
 	if len(missing) > 0 {
-		return Command{}, fmt.Errorf("Crude cannot start %s. %s", agent.Name, strings.Join(missing, " "))
+		return Command{}, fmt.Errorf("cannot start %s. %s", agent.Name, strings.Join(missing, " "))
 	}
 	return Command{}, fmt.Errorf("%s has no distribution for this computer (%s)", agent.Name, platform)
 }
@@ -188,7 +196,7 @@ var isMusl = sync.OnceValue(func() bool {
 
 func (in *Installer) agentDir(agent Agent) (string, error) {
 	if in.Dir == "" {
-		return "", errors.New("Crude has no folder for installed agents")
+		return "", errors.New("no folder for installed agents is set")
 	}
 	version := agent.Version
 	if version == "" || strings.ContainsAny(version, `/\`) || version == "." || version == ".." {
@@ -305,7 +313,7 @@ func (in *Installer) download(ctx context.Context, address string) ([]byte, erro
 	}
 	client := in.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = network.NewClient(0)
 	}
 	response, err := client.Do(request)
 	if err != nil {

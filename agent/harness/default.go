@@ -73,8 +73,19 @@ var defaultHarness = sync.OnceValue(func() *Harness {
 	if dataDir != "" {
 		dir = filepath.Join(dataDir, "agents")
 	}
-	return New(dir)
+	h := New(dir)
+	// Keep the copy of the agent registry current, so new agents and new
+	// versions are known. A failure keeps the copy that Crude has.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), registryRefreshTimeout)
+		defer cancel()
+		_ = h.Catalog.Refresh(ctx)
+	}()
+	return h
 })
+
+// registryRefreshTimeout bounds the background download of the registry.
+const registryRefreshTimeout = 30 * time.Second
 
 var closedOnce sync.Once
 
