@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/tools"
 	"crude/agent/turnloop"
+	"crude/types/toolresult"
 )
 
 // Background memory job tuning. Everything here runs OFF the turn hotpath:
@@ -40,6 +42,7 @@ type memoryJobState struct {
 	rankingFailures int
 
 	extracting  atomic.Bool
+	pendingTurn atomic.Int64
 	maintaining atomic.Bool
 	wg          sync.WaitGroup
 	mu          sync.Mutex
@@ -218,15 +221,16 @@ func turnRecordFromMessages(
 
 func observationsFromMessages(sessionID string, turn int, messages []provider.ChatMessage) []memory.Observation {
 	calls := make(map[string]provider.ToolCall)
+	var observations []memory.Observation
 	for _, message := range messages {
 		if message.EffectiveOrigin() == provider.OriginAssistant {
+			// A provider can reuse call IDs in later rounds.
+			clear(calls)
 			for _, call := range message.ToolCalls {
 				calls[call.ID] = call
 			}
+			continue
 		}
-	}
-	var observations []memory.Observation
-	for _, message := range messages {
 		if message.IsGenuineUserInput() && message.InternalID != "" {
 			observations = append(observations, memory.Observation{
 				SessionID: sessionID, MessageID: message.InternalID, Kind: memory.EvidenceUser,
@@ -237,93 +241,131 @@ func observationsFromMessages(sessionID string, turn int, messages []provider.Ch
 			continue
 		}
 		call, found := calls[message.ToolCallID]
-		if !found || !memoryObservableTool(call.Function.Name) {
+		if !found {
 			continue
 		}
-		var arguments map[string]any
-		_ = json.Unmarshal([]byte(call.Function.Arguments), &arguments)
-		method := call.Function.Name
-		operand := tools.SummarizeArgs(call.Function.Name, call.Function.Arguments)
-		if operand != "" {
-			method += " " + operand
-		}
-		kind, outcome := memory.EvidenceTool, memory.OutcomeSucceeded
-		switch call.Function.Name {
-		case "edit_file", "write_file", "apply_patch":
-			kind = memory.EvidenceChange
-		}
-		summary := "Operation completed: " + call.Function.Name
-		if kind == memory.EvidenceChange {
-			change := memoryChangeSummary(call.Function.Name, arguments)
-			if change != "" {
-				summary += ": " + change
+		for i, leaf := range turnloop.ToolCallLeaves(call, message, true) {
+			if leaf.Unknown || !memoryObservableTool(leaf.Name) {
+				continue
 			}
-		}
-		if call.Function.Name == "async_execute_command" || call.Function.Name == "write_stdin" || call.Function.Name == "check_async_command" || call.Function.Name == "read_async_output" {
-			outcome = memory.OutcomeUnmeasured
-		}
-		if call.Function.Name == "execute_command" && strings.HasPrefix(message.ContentString(), "Command still running after ") {
-			outcome = memory.OutcomeUnmeasured
-		}
-		if message.ToolError || turnloop.IsToolError(message.ContentString()) {
-			outcome = memory.OutcomeFailed
-			summary = message.ContentString()
-			if strings.HasPrefix(strings.TrimSpace(message.ContentString()), "[cancelled]") {
-				outcome = memory.OutcomeCancelled
+			child := call
+			child.Function.Name, child.Function.Arguments = leaf.Name, leaf.Arguments
+			result := leaf.Result
+			if call.Function.Name == "multi_tool_use.parallel" {
+				if result.ToolOutcome == nil || result.ToolOutcome.State == "" {
+					continue
+				}
+				result.InternalID = message.InternalID
+				result.ToolCallID = fmt.Sprintf("%s:%d", message.ToolCallID, i)
 			}
+			observations = append(observations, toolObservation(sessionID, turn, child, result))
 		}
-		if strings.TrimSpace(message.ContentString()) == "Command cancelled." ||
-			strings.HasPrefix(strings.TrimSpace(message.ContentString()), "[cancelled]") {
-			outcome = memory.OutcomeCancelled
-			summary = "Attempt cancelled without a measured result"
-		}
-		command := getStrParam(arguments, "command")
-		if command == "" {
-			command = getStrParam(arguments, "cmd")
-		}
-		result, commandResult := tools.ParseCommandResult(call.Function.Name, message.ContentString())
-		if commandResult && (call.Function.Name == "execute_command" || call.Function.Name == "exec_command") {
-			outcome = memory.OutcomeUnmeasured
-			if result.Failed() || message.ToolError {
-				outcome = memory.OutcomeFailed
-			} else if result.ExitCode != nil && result.OutputDescriptor.Status == "completed" && result.OutputEncoding == "" && result.OutputDescriptor.OmittedBytes == 0 {
-				outcome = memory.OutcomeSucceeded
-			}
-			if result.Cancelled {
-				outcome = memory.OutcomeCancelled
-			}
-			summary = result.Output
-		}
-		if (call.Function.Name == "execute_command" || call.Function.Name == "exec_command") && memoryValidationCommand(command) {
-			kind = memory.EvidenceValidation
-			if call.Function.Name == "execute_command" && !commandResult {
-				summary = message.ContentString()
-			}
-		}
-		if len(summary) > memory.MaxEvidenceSummaryBytes && outcome == memory.OutcomeSucceeded && kind == memory.EvidenceValidation {
-			outcome = memory.OutcomeUnmeasured
-			summary = "Validation returned an oversized result; inspect the original tool call before claiming success"
-		}
-		if kind == memory.EvidenceValidation && outcome == memory.OutcomeSucceeded && !memoryValidationObserved(command, summary) {
-			outcome = memory.OutcomeUnmeasured
-		}
-		if strings.TrimSpace(summary) == "" {
-			summary = "Observed outcome: " + outcome
-		}
-		conditions := getStrParam(arguments, "cwd")
-		if conditions == "" {
-			conditions = getStrParam(arguments, "workdir")
-		}
-		messageID := message.InternalID
-		if messageID == "" {
-			messageID = call.InternalID
-		}
-		observations = append(observations, memory.Observation{
-			SessionID: sessionID, MessageID: messageID, ToolCallID: message.ToolCallID,
-			Kind: kind, Summary: summary, Outcome: outcome, Turn: turn,
-			Method: method, Conditions: conditions, Paths: pathsFromToolArgs(call.Function.Arguments)})
 	}
 	return memory.SanitizeObservations(observations)
+}
+
+func toolObservation(sessionID string, turn int, call provider.ToolCall, message provider.ChatMessage) memory.Observation {
+	var arguments map[string]any
+	_ = json.Unmarshal([]byte(call.Function.Arguments), &arguments)
+	method := call.Function.Name
+	operand := tools.SummarizeArgs(call.Function.Name, call.Function.Arguments)
+	if operand != "" {
+		method += " " + operand
+	}
+	kind, outcome := memory.EvidenceTool, memory.OutcomeSucceeded
+	switch call.Function.Name {
+	case "edit_file", "write_file", "apply_patch":
+		kind = memory.EvidenceChange
+	}
+	summary := "Operation completed: " + call.Function.Name
+	if kind == memory.EvidenceChange {
+		change := memoryChangeSummary(call.Function.Name, call.Function.Arguments, arguments)
+		if change != "" {
+			summary += ": " + change
+		}
+	}
+	if call.Function.Name == "async_execute_command" || call.Function.Name == "write_stdin" || call.Function.Name == "check_async_command" || call.Function.Name == "read_async_output" {
+		outcome = memory.OutcomeUnmeasured
+	}
+	if call.Function.Name == "execute_command" && strings.HasPrefix(message.ContentString(), "Command still running after ") {
+		outcome = memory.OutcomeUnmeasured
+	}
+	if message.ToolError || turnloop.IsToolError(message.ContentString()) {
+		outcome = memory.OutcomeFailed
+		summary = message.ContentString()
+		if strings.HasPrefix(strings.TrimSpace(message.ContentString()), "[cancelled]") {
+			outcome = memory.OutcomeCancelled
+		}
+	}
+	if strings.TrimSpace(message.ContentString()) == "Command cancelled." ||
+		strings.HasPrefix(strings.TrimSpace(message.ContentString()), "[cancelled]") {
+		outcome = memory.OutcomeCancelled
+		summary = "Attempt cancelled without a measured result"
+	}
+	command := getStrParam(arguments, "command")
+	if command == "" {
+		command = getStrParam(arguments, "cmd")
+	}
+	result, commandResult := tools.ParseCommandResult(call.Function.Name, message.ContentString())
+	if commandResult && (call.Function.Name == "execute_command" || call.Function.Name == "exec_command") {
+		switch {
+		case result.Cancelled:
+			outcome = memory.OutcomeCancelled
+		case result.Failed() || message.ToolError:
+			outcome = memory.OutcomeFailed
+		case result.ExitCode != nil && result.OutputDescriptor.Status == "completed" && result.OutputEncoding == "" && result.OutputDescriptor.OmittedBytes == 0:
+			outcome = memory.OutcomeSucceeded
+		default:
+			outcome = memory.OutcomeUnmeasured
+		}
+		summary = result.Output
+	}
+	if (call.Function.Name == "execute_command" || call.Function.Name == "exec_command") && memoryValidationCommand(command) {
+		kind = memory.EvidenceValidation
+		if call.Function.Name == "execute_command" && !commandResult {
+			summary = message.ContentString()
+		}
+	}
+	if o := message.ToolOutcome; o != nil && o.Unsuccessful() {
+		switch o.State {
+		case toolresult.Cancelled, toolresult.NotRun:
+			outcome = memory.OutcomeCancelled
+		case toolresult.Failed:
+			outcome = memory.OutcomeFailed
+		default:
+			outcome = memory.OutcomeUnmeasured
+		}
+	}
+	// A partial run proves neither a test failure nor a fix.
+	if commandResult && outcome != memory.OutcomeCancelled && (result.Uncertain || result.TimedOut || result.Command != "" && result.Command != command) {
+		outcome = memory.OutcomeUnmeasured
+	}
+	if len(summary) > memory.MaxEvidenceSummaryBytes && outcome == memory.OutcomeSucceeded && kind == memory.EvidenceValidation {
+		outcome = memory.OutcomeUnmeasured
+		summary = "Validation returned an oversized result; inspect the original tool call before claiming success"
+	}
+	if kind == memory.EvidenceValidation && outcome == memory.OutcomeSucceeded && !memoryValidationObserved(command, summary) {
+		outcome = memory.OutcomeUnmeasured
+	}
+	if strings.TrimSpace(summary) == "" {
+		summary = "Observed outcome: " + outcome
+	}
+	conditions := getStrParam(arguments, "cwd")
+	if conditions == "" {
+		conditions = getStrParam(arguments, "workdir")
+	}
+	if kind == memory.EvidenceValidation && commandResult && result.CWD != "" {
+		conditions = result.CWD
+	}
+	messageID := message.InternalID
+	if messageID == "" {
+		messageID = call.InternalID
+	}
+	if kind == memory.EvidenceValidation && (len(method) > 512 || len(conditions) > 1024 || memory.Redact(method) != method || memory.Redact(conditions) != conditions) {
+		outcome = memory.OutcomeUnmeasured
+	}
+	return memory.Observation{SessionID: sessionID, MessageID: messageID, ToolCallID: message.ToolCallID,
+		Kind: kind, Summary: summary, Outcome: outcome, Turn: turn, Method: method, Conditions: conditions, Paths: pathsFromToolArgs(call.Function.Arguments)}
 }
 
 // humanText is what the human typed. A steering message's provider content
@@ -335,7 +377,15 @@ func humanText(message provider.ChatMessage) string {
 	return message.ContentString()
 }
 
-func memoryChangeSummary(name string, arguments map[string]any) string {
+func memoryChangeSummary(name, raw string, arguments map[string]any) string {
+	if name == "apply_patch" {
+		if patch, err := codexio.Parse(raw); err == nil && len(patch.Operations) == 1 {
+			op := patch.Operations[0]
+			if op.Kind == codexio.UpdateFile && op.Diff != "" && len(op.Diff) <= 640 {
+				return op.Path + ": " + memory.Redact(op.Diff)
+			}
+		}
+	}
 	if name == "edit_file" {
 		previous := memory.TruncateBytes(memory.Redact(getStrParam(arguments, "old_string")), 160)
 		next := memory.TruncateBytes(memory.Redact(getStrParam(arguments, "new_string")), 160)
@@ -356,8 +406,14 @@ func memoryObservableTool(name string) bool {
 	return false
 }
 
+var measuredTests = regexp.MustCompile(`(?i)\b[1-9][0-9]* (?:tests? )?passed\b|\bpassed: +[1-9][0-9]*\b`)
+var emptyTestRun = regexp.MustCompile(`(?i)\b(?:no tests (?:to run|ran)|ran 0 tests?|0 (?:tests? )?passed)\b`)
+
 func memoryValidationObserved(command, output string) bool {
-	if strings.HasPrefix(strings.TrimSpace(command), "go test") {
+	if emptyTestRun.MatchString(output) && !measuredTests.MatchString(output) {
+		return false
+	}
+	if strings.HasPrefix(validationInvocation(command), "go test") {
 		for line := range strings.SplitSeq(output, "\n") {
 			if line == "PASS" || strings.HasPrefix(line, "ok\t") || strings.HasPrefix(line, "ok ") {
 				return true
@@ -365,15 +421,28 @@ func memoryValidationObserved(command, output string) bool {
 		}
 		return false
 	}
-	lower := strings.ToLower(output)
-	return strings.Contains(lower, "passed") || strings.Contains(lower, "test result: ok") || strings.Contains(lower, "tests passed") || strings.Contains(lower, "\nok\n")
+	return measuredTests.MatchString(output) || strings.HasSuffix(strings.TrimSpace(output), "\nOK") && strings.Contains(output, "Ran ")
+}
+
+// Inspect only simple commands. Keep environment and flags in Method so
+// differently configured runs cannot confirm one another.
+func validationInvocation(command string) string {
+	parts := strings.Fields(command)
+	for len(parts) > 0 {
+		name, _, ok := strings.Cut(parts[0], "=")
+		if !ok || name == "" || strings.HasPrefix(name, "-") {
+			break
+		}
+		parts = parts[1:]
+	}
+	return strings.Join(parts, " ")
 }
 
 func memoryValidationCommand(command string) bool {
 	if strings.ContainsAny(command, ";&|`\n<>") || strings.Contains(command, "$(") {
 		return false
 	}
-	parts := strings.Fields(strings.TrimSpace(command))
+	parts := strings.Fields(validationInvocation(command))
 	if len(parts) == 0 {
 		return false
 	}
@@ -452,9 +521,13 @@ func (s *Session) maybeExtractMemories(turn int) {
 	if turn-watermark < settings.ExtractCadenceOrDefault(defaultExtractEveryTurns) {
 		return
 	}
+	// A second turn can finish after the curator took its snapshot. Hand
+	// over the latest boundary; never queue additional provider requests.
+	s.memoryJobs.pendingTurn.Store(int64(turn))
 	if !s.memoryJobs.extracting.CompareAndSwap(false, true) {
 		return
 	}
+	s.memoryJobs.pendingTurn.Store(0)
 	parent, ok = s.memoryJobs.begin()
 	if !ok {
 		s.memoryJobs.extracting.Store(false)
@@ -462,9 +535,16 @@ func (s *Session) maybeExtractMemories(turn int) {
 	}
 	go func() {
 		defer s.memoryJobs.done()
-		defer s.memoryJobs.extracting.Store(false)
+		defer s.releaseExtraction()
 		s.runExtraction(parent, s.sessionID, true)
 	}()
+}
+
+func (s *Session) releaseExtraction() {
+	s.memoryJobs.extracting.Store(false)
+	if pending := s.memoryJobs.pendingTurn.Swap(0); pending > 0 {
+		s.maybeExtractMemories(int(pending))
+	}
 }
 
 // runExtraction extracts durable memories + a rolling session summary from
@@ -507,12 +587,20 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 		return false
 	}
 	window := memory.PlanExtractionWindow(turns, observations)
+	if err := store.CompleteLesson(ctx, sessionID, watermark, &window); err != nil {
+		s.logger.Warn("MEMORY", "extract_validation_failed", "error", err.Error())
+		return false
+	}
 
 	previousSummary := ""
 	if summary, found, err := store.SessionSummary(ctx, sessionID); err == nil && found {
 		previousSummary = summary.Summary
 	}
-	existingTitles := s.existingMemoryTitles(ctx, store, window.Transcript)
+	existing, presented, err := curatorRecords(ctx, store, window)
+	if err != nil {
+		s.logger.Warn("MEMORY", "extract_candidates_failed", "error", err.Error())
+		return false
+	}
 
 	complete, err := s.memoryCompleter()
 	if err != nil {
@@ -520,7 +608,7 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 		return false
 	}
 	raw, err := complete(ctx, rootprompt.MemoryExtractionSystem(),
-		rootprompt.MemoryExtractionUser(memory.PrepareExtractionInput(previousSummary, existingTitles, window)))
+		rootprompt.MemoryExtractionUser(memory.PrepareExtractionInput(previousSummary, existing, window)))
 	if err != nil {
 		s.logger.Warn("MEMORY", "extract_call_failed", "error", err.Error())
 		return false
@@ -534,8 +622,13 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 	provenance := fmt.Sprintf("session:%s turns:%d-%d (auto)", sessionID, watermark+1, window.ThroughTurn)
 	batch := memory.ExtractionBatch{SessionID: sessionID, ExpectedWatermark: watermark,
 		ThroughTurn: window.ThroughTurn, ExpectedGeneration: generation,
-		Records:        memory.GroundExtraction(result, window.Observations, sessionID, provenance),
-		Reinforcements: memory.GroundRestatements(result, window.Observations, sessionID)}
+		Records:  memory.GroundExtraction(result, window.Observations, sessionID, provenance),
+		Feedback: memory.GroundFeedback(result, window.Observations, sessionID, presented)}
+	for _, reinforcement := range memory.GroundRestatements(result, window.Observations, sessionID) {
+		if _, ok := presented[reinforcement.ID]; ok {
+			batch.Reinforcements = append(batch.Reinforcements, reinforcement)
+		}
+	}
 	if result.Summary != nil {
 		batch.Summary = &memory.SessionSummary{
 			SessionID: sessionID,
@@ -562,7 +655,7 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 		reinforced = append(reinforced, fmt.Sprintf("%s@%d", record.ID, record.Revision))
 	}
 	s.logger.Info("MEMORY", "extract_done",
-		"session", sessionID, "through_turn", window.ThroughTurn, "saved", len(saved), "reinforced", strings.Join(reinforced, ","))
+		"session", sessionID, "through_turn", window.ThroughTurn, "saved", len(saved), "feedback", len(batch.Feedback), "reinforced", strings.Join(reinforced, ","))
 	if !notify {
 		savedTitles = nil
 	}
@@ -575,28 +668,35 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 	return window.ThroughTurn < turns[len(turns)-1].Turn || len(turns) == extractWindowMaxTurns
 }
 
-// existingMemoryTitles shows the curator the memories these turns may state
-// again, then the newest ones, so a restatement can strengthen the record that
-// already holds it instead of being dropped or duplicated.
-func (s *Session) existingMemoryTitles(ctx context.Context, store *memory.Store, transcript string) string {
-	related, err := store.Recall(ctx, memory.RecallQuery{Text: transcript, Limit: 30})
-	if err != nil {
-		return ""
+// Compare complete assertions, not ambiguous titles. Human text, rather
+// than a long report full of incidental identifiers, supplies the query.
+func curatorRecords(ctx context.Context, store *memory.Store, window memory.ExtractionWindow) (string, map[string]memory.Record, error) {
+	var human []string
+	for _, o := range window.Observations {
+		if o.Kind == memory.EvidenceUser {
+			human = append(human, o.Summary)
+		}
 	}
-	recent, err := store.List(ctx, memory.ListQuery{Status: "all", Limit: 20})
+	related, err := store.Recall(ctx, memory.RecallQuery{Text: strings.Join(human, "\n"), Ranking: true, Limit: 30})
 	if err != nil {
-		return ""
+		return "", nil, err
 	}
 	var b strings.Builder
-	seen := make(map[string]bool)
-	for _, record := range append(related, recent...) {
-		if seen[record.ID] {
+	presented := make(map[string]memory.Record)
+	for _, r := range related {
+		row, err := json.Marshal(map[string]any{"id": r.ID, "revision": r.Revision, "kind": r.Kind, "title": r.Title,
+			"content": r.Content, "paths": r.ScopePaths, "applies_when": r.AppliesWhen, "pinned": r.Pinned})
+		if err != nil {
+			return "", nil, err
+		}
+		if b.Len()+len(row)+1 > 4096 || memory.Redact(string(row)) != string(row) {
 			continue
 		}
-		seen[record.ID] = true
-		fmt.Fprintf(&b, "- %s@%d (%s, %s): %s\n", record.ID, record.Revision, record.Kind, record.Status, record.Title)
+		presented[r.ID] = r.Record
+		b.Write(row)
+		b.WriteByte('\n')
 	}
-	return strings.TrimSpace(b.String())
+	return b.String(), presented, nil
 }
 
 // memoryCompleter builds the one-shot completion function for background
@@ -624,7 +724,7 @@ func (s *Session) memoryCompleter() (func(context.Context, string, string) (stri
 
 // StartMemoryMaintenance runs the background "dreaming" pass shortly after
 // session start: finish extraction leftovers from earlier sessions, then
-// consolidate (dedup, contradictions, decay, cap) under a workspace lock.
+// consolidate supported duplicates and corrections under a workspace lock.
 // Running at session START rather than close guarantees process lifetime.
 func (s *Session) StartMemoryMaintenance() {
 	store := s.MemoryStore()
@@ -672,7 +772,7 @@ func (s *Session) runMemoryMaintenance(parent context.Context) {
 		// Give its pending short turns the same recovery path as older sessions.
 		if s.memoryJobs.extracting.CompareAndSwap(false, true) {
 			s.runExtraction(ctx, s.sessionID, false)
-			s.memoryJobs.extracting.Store(false)
+			s.releaseExtraction()
 		}
 		heads, err := store.SessionTurnHeads(ctx)
 		if err != nil {

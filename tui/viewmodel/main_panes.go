@@ -453,16 +453,17 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		ed := m.editorForTab(tab.ID)
 		g.view.editor.Bind(ed)
 		editorRect := body
-		if bar := m.editorDiskBar(g.view, tab.ID, ed); bar != nil && body.H > 2 {
+		addBar := func(bar *ui.NoticeBar) {
+			if bar == nil || editorRect.H < 2 {
+				return
+			}
 			bar.SetTokens(m.rootHost.Tokens())
-			g.add(bar, ui.Rect{Y: body.Y, W: body.W, H: 1})
-			editorRect.Y, editorRect.H = body.Y+1, body.H-1
+			h := bar.Measure(ui.LayoutContext{}, ui.Constraints{MaxW: body.W, MaxH: editorRect.H - 1}).H
+			g.add(bar, ui.Rect{Y: editorRect.Y, W: body.W, H: h})
+			editorRect.Y, editorRect.H = editorRect.Y+h, editorRect.H-h
 		}
-		if bar := m.planReviewChrome(g.view, tab.ID, ed, body.W); bar != nil && editorRect.H > 2 {
-			bar.SetTokens(m.rootHost.Tokens())
-			g.add(bar, ui.Rect{Y: editorRect.Y, W: body.W, H: 1})
-			editorRect.Y, editorRect.H = editorRect.Y+1, editorRect.H-1
-		}
+		addBar(m.editorDiskBar(g.view, tab.ID, ed))
+		addBar(m.planReviewChrome(g.view, tab.ID, ed, body.W))
 		if g.view.notebook != nil && !g.view.notebookSource {
 			m.configureNotebook(g, g.view.notebook, ed, editorRect)
 			break

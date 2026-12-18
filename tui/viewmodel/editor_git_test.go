@@ -38,7 +38,8 @@ func TestEditorGitAnnotationIgnoresStaleGeneration(t *testing.T) {
 		path:       path,
 		revision:   app.EditorState.Editor.Revision(),
 		annotation: gitrepo.FileAnnotation{
-			Hunks: []textdiff.Hunk{{NewLines: []string{"added\n"}}},
+			HeadContent: "before\n",
+			Hunks:       textdiff.ContentHunks("before\n", "package main\n"),
 		},
 	})
 	if got := gitGutterChar(t, app.EditorState.Editor, 0); got != ' ' {
@@ -51,7 +52,8 @@ func TestEditorGitAnnotationIgnoresStaleGeneration(t *testing.T) {
 		path:       path,
 		revision:   app.EditorState.Editor.Revision(),
 		annotation: gitrepo.FileAnnotation{
-			Hunks: []textdiff.Hunk{{NewLines: []string{"added\n"}}},
+			HeadContent: "before\n",
+			Hunks:       textdiff.ContentHunks("before\n", "package main\n"),
 			Blame: []gitrepo.BlameLine{{
 				Line: 1, Hash: "abc123def456", ShortHash: "abc123d", Author: "Ada",
 			}},
@@ -237,7 +239,7 @@ func TestBackgroundTabSyncDoesNotRestartEditorServices(t *testing.T) {
 func TestTransientGitFailureKeepsTheProjection(t *testing.T) {
 	app, paths := newInputContractEditorApp(t, "transient.go")
 	ed := app.EditorState.Editor
-	ed.SetGitAnnotation(ed.Revision(), "", []textdiff.Hunk{{OldStart: 0, NewStart: 0, NewLines: []string{"package main\n"}}}, nil, false)
+	ed.SetGitAnnotation(ed.Revision(), "before\n", textdiff.ContentHunks("before\n", ed.Value()), nil, false)
 	if got := gitGutterChar(t, ed, 0); got != '▌' {
 		t.Fatalf("annotation did not paint: %q", got)
 	}

@@ -35,9 +35,13 @@ type Reason string
 // Save reasons describe the gesture or deadline that initiated the write.
 const (
 	Manual     Reason = "manual"
+	Recreate   Reason = "recreate"
 	AfterDelay Reason = "after_delay"
 	FocusOut   Reason = "focus_out"
 )
+
+// Explicit reports a save requested by the user, never a timer or focus change.
+func (r Reason) Explicit() bool { return r == Manual || r == Recreate }
 
 // Result is the checked disk outcome, including uncertain commits.
 type Result struct {
@@ -142,11 +146,11 @@ func (s *Service) Save(ctx context.Context, request Request) Result {
 		result.Err = err
 		return result
 	}
-	if exists != request.ExpectedExist || exists && sha256.Sum256(current) != request.ExpectedHash {
+	if exists != request.ExpectedExist || exists && (request.Reason == Recreate || sha256.Sum256(current) != request.ExpectedHash) {
 		result.Err = ErrConflict
 		return result
 	}
-	if !exists && request.Reason != Manual {
+	if !exists && !request.Reason.Explicit() {
 		result.Err = fmt.Errorf("automatic save requires an existing file")
 		return result
 	}
@@ -187,7 +191,7 @@ func (s *Service) Save(ctx context.Context, request Request) Result {
 		if fileio.WriteCommitted(err) {
 			result.DiskHash = sha256.Sum256(request.Data)
 			result.Committed = true
-		} else if request.Reason == Manual && errors.Is(err, os.ErrPermission) {
+		} else if request.Reason.Explicit() && errors.Is(err, os.ErrPermission) {
 			// Approved access in this window serves the refused save, as a
 			// sudo timestamp does. Without it, a refused publication is safe
 			// to offer for one explicit retry. Read failures, conflicts and

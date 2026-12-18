@@ -39,6 +39,10 @@ func (m *App) openDiskConflict(ed *editor.Editor, closeAfter bool) {
 		return
 	}
 	ed = ed.Primary()
+	if _, removed := m.editor.diskState(ed); removed {
+		m.cancelEditorClose(ed)
+		return
+	}
 	if p := m.editor.diskConflict; p != nil && p.editor == ed && m.overlayHost.Window(diskConflictOverlay) != nil {
 		p.closeAfter = p.closeAfter || closeAfter
 		return
@@ -114,6 +118,7 @@ func (m *App) applyDiskChoice(ed *editor.Editor, choice int, closeAfter bool) te
 const (
 	actionDiskCompare   = "editor.disk.compare"
 	actionDiskOverwrite = "editor.disk.overwrite"
+	actionDiskRecreate  = "editor.disk.recreate"
 	actionDiskDiscard   = "editor.disk.discard"
 	actionDiskClose     = "editor.disk.close"
 )
@@ -132,8 +137,8 @@ func (m *App) editorDiskBar(v *mainPaneView, tab window.TabID, ed *editor.Editor
 	}
 	switch {
 	case removed:
-		v.diskBar.Set("Deleted on disk. Your text is still open.", ui.ColorWarning, ed,
-			ui.ActionBarButton{Label: "Save", Action: actionDiskOverwrite, Enabled: !ed.ReadOnly(), Variant: ui.VariantSecondary},
+		v.diskBar.Set("File deleted from disk.", ui.ColorWarning, ed,
+			ui.ActionBarButton{Label: "Recreate", Action: actionDiskRecreate, Enabled: !ed.ReadOnly(), Variant: ui.VariantSecondary},
 			ui.ActionBarButton{Label: "Close", Action: actionDiskClose, Enabled: true, Variant: ui.VariantSecondary})
 	case ed.Modified():
 		v.diskBar.Set("Changed on disk. Conflicts with your unsaved edits.", ui.ColorWarning, ed,
@@ -159,7 +164,7 @@ func (m *App) handleEditorDiskAction(action ui.Action) (tea.Cmd, bool) {
 		choice = ui.DiskConflictOverwrite
 	case actionDiskDiscard:
 		choice = ui.DiskConflictDiscard
-	case actionDiskClose:
+	case actionDiskRecreate, actionDiskClose:
 	default:
 		return nil, false
 	}
@@ -167,16 +172,17 @@ func (m *App) handleEditorDiskAction(action ui.Action) (tea.Cmd, bool) {
 	if ed == nil || !ed.IsOpen() {
 		return nil, true
 	}
-	if conflict, _ := m.editor.diskState(ed); !conflict {
-		return nil, true // settled meanwhile; the bar is already gone
+	conflict, removed := m.editor.diskState(ed)
+	if !conflict || removed != (action.ID == actionDiskRecreate || action.ID == actionDiskClose) {
+		return nil, true // the file changed or the conflict ended since the click
+	}
+	if action.ID == actionDiskRecreate {
+		return m.requestEditorSave(ed, docsave.Manual, false), true
 	}
 	if choice >= 0 {
 		return m.applyDiskChoice(ed, choice, false), true
 	}
 	if v := m.editorViewOf(ed); v != nil {
-		return m.handleAgentTabClose(m.Win.IndexOf(v.Tab)), true
-	}
-	for _, v := range m.documentViews(editorDocumentKey(ed)) {
 		return m.handleAgentTabClose(m.Win.IndexOf(v.Tab)), true
 	}
 	return nil, true
@@ -219,25 +225,13 @@ func (m *App) cancelEditorClose(ed *editor.Editor) {
 	m.panes.abortTabClose()
 }
 
-// discardLiveEditor returns a connected document to its saved file: the core
-// reloads it as one undoable change, which also settles a disk conflict.
+// discardLiveEditor restores saved text as one undoable change. If the file
+// was deleted, its retained savepoint is restored and the file stays missing.
 // closeView then closes the view. It reports false for a local editor.
 func (m *App) discardLiveEditor(ed *editor.Editor, closeView bool) bool {
 	state := m.editor.live[ed.Primary()]
 	if state == nil {
 		return false
-	}
-	if ed.DiskConflict() && ed.DiskRemoved() {
-		// The file is gone, so there is no saved text to load: discarding
-		// the changes of a deleted file means closing it.
-		if closeView {
-			state.save, state.closeAfter, state.closeView = false, false, false
-			m.closeEditorTabForce(editorDocumentKey(ed))
-			m.continuePendingTabClose()
-		} else {
-			m.Feedback.NotifyInfo("The file was deleted on disk. Save it to create it again, or close it.")
-		}
-		return true
 	}
 	state.reload, state.resolve, state.resolveRevision = true, nil, 0
 	state.save, state.format, state.closeAfter = false, false, false

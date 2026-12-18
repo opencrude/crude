@@ -259,7 +259,6 @@ func (m *App) applyEditorDisk(msg editorDiskResultMsg) {
 		return
 	}
 	if msg.missing {
-		ed.NoteDiskMissing()
 		m.markEditorDiskConflict(ed, true)
 		return
 	}
@@ -267,13 +266,16 @@ func (m *App) applyEditorDisk(msg editorDiskResultMsg) {
 		m.markEditorDiskConflict(ed, false)
 		return
 	}
-	if ed.MatchesDisk(msg.hash) {
+	if !ed.MatchesDisk(msg.hash) && ed.Modified() {
+		m.markEditorDiskConflict(ed, false)
 		return
 	}
-	if !ed.Modified() {
+	if conflict, _ := m.editor.diskState(ed); conflict {
+		delete(m.editor.saves, ed.BufferID())
+		m.observeDiskState(ed, false, true)
+	}
+	if !ed.MatchesDisk(msg.hash) {
 		ed.ApplyDisk(msg.data, msg.encoding, msg.hash)
-	} else {
-		m.markEditorDiskConflict(ed, false)
 	}
 }
 
@@ -284,7 +286,7 @@ func (m *App) markEditorDiskConflict(ed *editor.Editor, removed bool) {
 		m.editor.saves = make(map[string]*editorSaveState)
 	}
 	state := m.editor.saves[ed.BufferID()]
-	if state != nil && state.err != nil {
+	if state != nil && errors.Is(state.err, docsave.ErrConflict) && state.removed == removed {
 		return
 	}
 	m.editor.saves[ed.BufferID()] = &editorSaveState{err: docsave.ErrConflict, removed: removed}
@@ -351,11 +353,19 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 		}
 		return nil
 	}
+	if _, removed := m.editor.diskState(ed); removed {
+		if reason != docsave.Manual || ed.ReadOnly() {
+			return nil
+		}
+		// Save exactly what is open. Do not format or adopt a file that
+		// reappears between this gesture and the checked create.
+		reason = docsave.Recreate
+	}
 	if state := m.editor.live[ed.Primary()]; state != nil {
 		if reason != docsave.Manual && (state.reload || m.editor.reload != nil && m.editor.reload.editor.Primary() == ed.Primary()) {
 			return nil
 		}
-		if ed.DiskConflict() {
+		if ed.DiskConflict() && reason != docsave.Recreate {
 			// The file changed on disk: ask which version to keep instead of
 			// sending a save the core refuses.
 			if reason == docsave.Manual {
@@ -396,11 +406,11 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 		state.reason = reason
 		return nil
 	}
-	if state.err != nil && reason != docsave.Manual {
+	if state.err != nil && !reason.Explicit() {
 		return nil
 	}
 	shouldFormat := format && reason == docsave.Manual && m.editor.settings.FormatOnSave
-	if !ed.Modified() && !shouldFormat {
+	if !ed.Modified() && !shouldFormat && reason != docsave.Recreate {
 		if closeAfter {
 			m.overlayHost.Close(ui.OverlayDirtyClose)
 			m.closeEditorTabForce(snapshot.Path)
@@ -427,6 +437,9 @@ func (m *App) requestEditorSaveWithFormat(ed *editor.Editor, reason docsave.Reas
 	request := docsave.Request{
 		BufferID: snapshot.ID, Path: snapshot.Path, Data: snapshot.Data, Revision: snapshot.Revision,
 		ExpectedHash: snapshot.ExpectedHash, ExpectedExist: snapshot.ExpectedExists, Reason: reason,
+	}
+	if reason == docsave.Recreate {
+		request.ExpectedExist, request.ExpectedHash = false, [32]byte{}
 	}
 	service := m.ws.Documents()
 	generation := m.workspaces.switchGen.Load()
@@ -476,6 +489,13 @@ func (m *App) handleEditorSaveResult(msg editorSaveResultMsg) tea.Cmd {
 	}
 	if result.Err != nil {
 		state.err = result.Err
+		if result.Request.Reason == docsave.Recreate && !result.Committed {
+			state.err, state.closeAfter, state.pending = docsave.ErrConflict, false, false
+			m.overlayHost.Close(ui.OverlayDirtyClose)
+			m.panes.abortTabClose()
+			m.Feedback.NotifyFailure("Could not recreate the file", result.Err)
+			return m.refreshEditorDiskCmd(tab.Editor)
+		}
 		if errors.Is(result.Err, context.Canceled) {
 			delete(m.editor.saves, id)
 			return nil

@@ -23,8 +23,9 @@ import (
 )
 
 const fileFlowSource = "one\nalpha\ncontext 1\ncontext 2\ncontext 3\ncontext 4\nomega\nend\n"
+const removedFileSource = "package review\n\nimport \"testing\"\n\nfunc TestReview(t *testing.T) {\n\tt.Log(\"retained\")\n}\n"
 
-// Run close, disk, git, icons and search sequentially through scripts/tuishot.sh.
+// Run close, disk, removed, git, icons and search sequentially through scripts/tuishot.sh.
 // F4 observes only; decisions use ordinary keys and pointer input. F9 joins
 // the connected shell and checks the resulting file, not just dialog state.
 func TestEditorFileFlowVisualAcceptance(t *testing.T) {
@@ -36,7 +37,7 @@ func TestEditorFileFlowVisualAcceptance(t *testing.T) {
 }
 
 func TestEditorFileFlowHeadless(t *testing.T) {
-	for _, mode := range []string{"close", "disk", "git", "icons", "search", "dense-search"} {
+	for _, mode := range []string{"close", "disk", "removed", "git", "icons", "search", "dense-search"} {
 		for _, size := range [][2]int{{160, 40}, {80, 24}} {
 			t.Run(fmt.Sprintf("%s/%dx%d", mode, size[0], size[1]), func(t *testing.T) {
 				runEditorFileFlow(t, mode, true, size[0], size[1])
@@ -69,7 +70,12 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 			t.Fatal(err)
 		}
 	}
-	write(fileFlowSource)
+	if mode == "removed" {
+		runGitFixture(t, root, "init")
+		write(removedFileSource)
+	} else {
+		write(fileFlowSource)
+	}
 	if mode == "dense-search" {
 		body := strings.Repeat("const inputDirection = isRTL ? rtlValue : ltrValue;\nApply direction at each screen root; descendants use logical start/end layout.\n", 64)
 		for i := range 512 {
@@ -122,6 +128,13 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 		m.resultPath = os.Getenv("CRUDE_FILE_FLOW_RESULT")
 	}
 	switch mode {
+	case "removed":
+		m.ed = liveTestOpen(t, app, path)
+		runAppCommand(t, app, app.refreshEditorGitCmd())
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		liveTestPump(t, []*App{app}, m.ed.DiskRemoved)
 	case "close", "disk", "icons":
 		m.ed = liveTestOpen(t, app, path)
 		if mode == "icons" {
@@ -217,11 +230,14 @@ func runEditorFileFlow(t *testing.T, mode string, headless bool, width, height i
 	if m.failure != nil {
 		t.Fatal(m.failure)
 	}
-	wantPhases := map[string]int{"close": 3, "disk": 5, "git": 3, "icons": 2, "search": 1, "dense-search": 6}[mode]
+	wantPhases := map[string]int{"close": 3, "disk": 5, "removed": 2, "git": 3, "icons": 2, "search": 1, "dense-search": 6}[mode]
 	if m.phase != wantPhases || app.rootHost.HasPointerCapture() {
 		t.Fatalf("incomplete file journey: %s phase=%d, want %d", mode, m.phase, wantPhases)
 	}
 	want := fileFlowSource
+	if mode == "removed" {
+		want = removedFileSource
+	}
 	if mode == "disk" {
 		want = strings.NewReplacer("one", "one!", "omega", "DISK OMEGA").Replace(fileFlowSource)
 	}
@@ -283,6 +299,19 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 		frame = ansi.Strip(v.View().RenderContent())
 		require := func(markers ...string) error { return featureVisualPaint(v, markers...) }
 		switch m.mode {
+		case "removed":
+			if strings.Contains(frame, "▌ package") || !strings.Contains(frame, "package review") {
+				return fmt.Errorf("the uncommitted file must stay readable")
+			}
+			if m.phase == 0 {
+				if strings.Contains(frame, "[ Recreate ]") || strings.Contains(frame, "[ Close ]") {
+					return fmt.Errorf("file actions should be inline links")
+				}
+				return require("deleted", "Recreate", "Close")
+			}
+			if m.ed.DiskConflict() || strings.Contains(frame, "Recreate") || m.ed.Modified() {
+				return fmt.Errorf("the recreated file must leave the deleted state")
+			}
 		case "close":
 			switch m.phase {
 			case 0:
@@ -439,6 +468,11 @@ func (m *fileFlowVisualModel) driveFileFlow(ctx context.Context) {
 		}
 	}
 	switch m.mode {
+	case "removed":
+		if !observe() {
+			return
+		}
+		key('s', tea.ModCtrl)
 	case "close":
 		key('w', tea.ModCtrl)
 		if !observe() {

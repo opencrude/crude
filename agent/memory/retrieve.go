@@ -8,7 +8,6 @@ import (
 	"math"
 	"path"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,7 +22,7 @@ const (
 	weightPath       = 0.15
 	pinnedBoost      = 0.25
 	// weightSalience rewards knowledge the user stated again in later turns.
-	// It grows with each statement, so repetition alone surfaces it.
+	// It grows with each statement, but cannot establish relevance.
 	weightSalience = 0.25
 
 	recencyHalfLifeDays = 14.0
@@ -52,27 +51,48 @@ func (st *Store) Recall(ctx context.Context, q RecallQuery) ([]ScoredRecord, err
 	}
 
 	scoreCandidates(candidates, q)
+	if q.Automatic || q.Ranking {
+		candidates, err = st.selectRelevant(ctx, candidates, q)
+		if err != nil {
+			return nil, err
+		}
+	}
 	sort.SliceStable(candidates, func(i, j int) bool {
+		if q.Automatic && candidates[i].Pinned != candidates[j].Pinned {
+			return candidates[i].Pinned
+		}
 		if candidates[i].Score == candidates[j].Score {
 			return candidates[i].ID < candidates[j].ID
 		}
 		return candidates[i].Score > candidates[j].Score
 	})
-	candidates = slices.DeleteFunc(candidates, func(c ScoredRecord) bool {
-		return q.Exclude[RevisionRef{ID: c.ID, Revision: c.Revision}]
-	})
-	if q.WasShown != nil {
+	known := make(map[string][]Record)
+	if len(q.Exclude) != 0 || q.WasShown != nil {
 		absent := candidates[:0]
 		for _, candidate := range candidates {
-			shown, err := q.WasShown(RevisionRef{ID: candidate.ID, Revision: candidate.Revision})
-			if err != nil {
-				return nil, err
+			ref := RevisionRef{ID: candidate.ID, Revision: candidate.Revision}
+			shown := q.Exclude[ref]
+			if !shown && q.WasShown != nil {
+				shown, err = q.WasShown(ref)
+				if err != nil {
+					return nil, err
+				}
 			}
 			if !shown {
 				absent = append(absent, candidate)
+			} else if q.Automatic || q.Ranking {
+				// Excluding a known ID must not free a slot for its twin.
+				key := assertionText(candidate.Content)
+				known[key] = append(known[key], candidate.Record)
 			}
 		}
 		candidates = absent
+	}
+	if q.Automatic || q.Ranking {
+		candidates, err = st.screenCandidates(ctx, candidates, q, known)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return packBudget(candidates, q.Limit, q.BudgetTokens), nil
 }
@@ -120,27 +140,33 @@ func (st *Store) gatherCandidates(
 
 	queryText := strings.TrimSpace(q.Text)
 	if queryText != "" {
+		scan := !st.ftsOK
 		if st.ftsOK {
-			match := BuildMatchQuery(queryText, q.ActivePaths...)
+			paths := q.ActivePaths
+			if q.Automatic || q.IncludeArchived {
+				paths = nil
+			}
+			match := BuildMatchQuery(queryText, paths...)
 			if match != "" {
-				matched, err := st.ftsCandidates(ctx, match, statuses)
+				matched, err := st.ftsCandidates(ctx, match, statuses, q.Automatic || q.Ranking)
 				if err != nil {
 					// FTS query failure degrades to scan; recall must
 					// answer, never silently fail (observable via meta).
 					_ = st.SetMeta(ctx, MetaFTSFault, "query: "+err.Error())
+					scan = true
 					matched = nil
 				}
 				merge(matched)
 			}
 		}
-		if len(byID) == 0 {
+		if scan {
 			scanned, err := st.scanCandidates(ctx, queryText, statuses)
 			if err != nil {
 				return nil, err
 			}
 			merge(scanned)
 		}
-	} else {
+	} else if !q.Automatic && !q.Ranking {
 		recent, err := st.recentCandidates(ctx, statuses)
 		if err != nil {
 			return nil, err
@@ -148,18 +174,22 @@ func (st *Store) gatherCandidates(
 		merge(recent)
 	}
 
-	pinned, err := st.pinnedCandidates(ctx)
-	if err != nil {
-		return nil, err
+	if !q.IncludeArchived || queryText == "" {
+		pinned, err := st.pinnedCandidates(ctx)
+		if err != nil {
+			return nil, err
+		}
+		merge(pinned)
 	}
-	merge(pinned)
 	// A user who keeps repeating something wants it kept in mind even when
 	// today's words differ from the words it was stored with.
-	repeated, err := st.repeatedCandidates(ctx)
-	if err != nil {
-		return nil, err
+	if !q.Automatic && !q.IncludeArchived {
+		repeated, err := st.repeatedCandidates(ctx)
+		if err != nil {
+			return nil, err
+		}
+		merge(repeated)
 	}
-	merge(repeated)
 
 	out := make([]ScoredRecord, 0, len(byID))
 	for _, record := range byID {
@@ -182,16 +212,22 @@ func statusPlaceholders(statuses []string) (string, []any) {
 // title=4, content=1, entities=2, norm=2; titles and code entities are
 // the highest-signal fields.
 func (st *Store) ftsCandidates(
-	ctx context.Context, match string, statuses []string,
+	ctx context.Context, match string, statuses []string, explain bool,
 ) ([]ScoredRecord, error) {
 	marks, statusArgs := statusPlaceholders(statuses)
+	matches := `''`
+	if explain {
+		// The normalized column cannot contain brackets. Let the index tell
+		// us which word forms matched, using its own Porter tokenizer.
+		matches = `highlight(workspace_memories_fts, 4, '[', ']')`
+	}
 	query := `
 		SELECT ` + prefixedRecordColumns("m") + `,
-		       bm25(workspace_memories_fts, 0, 4.0, 1.0, 2.0, 2.0) AS rank
+		       bm25(workspace_memories_fts, 0, 4.0, 1.0, 2.0, 2.0) AS rank, ` + matches + `
 		FROM workspace_memories_fts
 		JOIN workspace_memories m ON m.id = workspace_memories_fts.id
 		WHERE workspace_memories_fts MATCH ? AND m.status IN (` + marks + `)
-		ORDER BY rank LIMIT ?`
+		ORDER BY rank, m.id LIMIT ?`
 	args := append([]any{match}, statusArgs...)
 	args = append(args, candidateLimit)
 	rows, err := st.db.QueryContext(ctx, query, args...)
@@ -201,18 +237,18 @@ func (st *Store) ftsCandidates(
 	defer func() { _ = rows.Close() }()
 	var out []ScoredRecord
 	for rows.Next() {
-		record, rank, err := scanRecordWithRank(rows)
+		var terms string
+		record, rank, err := scanRecordWithRank(rows, &terms)
 		if err != nil {
 			return nil, err
 		}
 		// bm25() is smaller-is-better (negative); flip to positive.
-		out = append(out, ScoredRecord{Record: record, Relevance: -rank})
+		out = append(out, ScoredRecord{Record: record, Relevance: -rank, matches: terms})
 	}
 	return out, rows.Err()
 }
 
-// scanCandidates is the FTS-less fallback: substring term scoring over the
-// most recent rows (the v0 behavior, kept as the degraded path).
+// scanCandidates is the FTS-less fallback over the most recent rows.
 func (st *Store) scanCandidates(
 	ctx context.Context, queryText string, statuses []string,
 ) ([]ScoredRecord, error) {
@@ -229,7 +265,7 @@ func (st *Store) scanCandidates(
 	}
 	defer func() { _ = rows.Close() }()
 
-	terms := strings.Fields(strings.ToLower(queryText))
+	terms := tokenSet(queryText)
 	var out []ScoredRecord
 	for rows.Next() {
 		record, err := scanRecord(rows)
@@ -237,17 +273,17 @@ func (st *Store) scanCandidates(
 			return nil, fmt.Errorf("scan workspace memory: %w", err)
 		}
 		score := 0.0
-		title := strings.ToLower(record.Title)
-		content := strings.ToLower(record.Content)
-		entities := strings.ToLower(record.Entities)
-		for _, term := range terms {
-			if strings.Contains(title, term) {
+		title := tokenSet(record.Title)
+		content := tokenSet(record.Content)
+		entities := tokenSet(record.Entities + " " + record.AppliesWhen)
+		for term := range terms {
+			if _, ok := title[term]; ok {
 				score += 8
 			}
-			if strings.Contains(entities, term) {
+			if _, ok := entities[term]; ok {
 				score += 4
 			}
-			if strings.Contains(content, term) {
+			if _, ok := content[term]; ok {
 				score += 2
 			}
 		}
@@ -361,7 +397,7 @@ func prefixedRecordColumns(alias string) string {
 	return strings.Join(cols, ", ")
 }
 
-func scanRecordWithRank(scanner interface{ Scan(...any) error }) (Record, float64, error) {
+func scanRecordWithRank(scanner interface{ Scan(...any) error }, terms *string) (Record, float64, error) {
 	var record Record
 	var scopeJSON, evidenceJSON string
 	var rank float64
@@ -371,7 +407,7 @@ func scanRecordWithRank(scanner interface{ Scan(...any) error }) (Record, float6
 		&record.Entities, &scopeJSON, &record.Importance, &record.Status,
 		&record.SupersededBy, &record.Source, &record.Provenance,
 		&record.UseCount, &record.LastUsedAt,
-		&record.Revision, &record.AppliesWhen, &evidenceJSON, &record.Actor, &rank,
+		&record.Revision, &record.AppliesWhen, &evidenceJSON, &record.Actor, &rank, terms,
 	)
 	if err != nil {
 		return Record{}, 0, err

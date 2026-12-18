@@ -174,7 +174,7 @@ func (s *Session) Close() {
 func (p *permission) commit(ctx context.Context, r Request) Result {
 	result := Result{Request: r}
 	data, err := r.MarshalMsg(nil)
-	if err != nil || r.Reason != Manual || p.digest != "" && fmt.Sprintf("%x", sha256.Sum256(data)) != p.digest {
+	if err != nil || !r.Reason.Explicit() || p.digest != "" && fmt.Sprintf("%x", sha256.Sum256(data)) != p.digest {
 		result.Err = document.ErrRevision
 		return result
 	}
@@ -312,7 +312,7 @@ func receiveSave(conn net.Conn, digest string) (status byte, ok bool) {
 		return refused, true
 	}
 	var r Request
-	if rest, err := r.UnmarshalMsg(data); err != nil || len(rest) != 0 || r.Reason != Manual ||
+	if rest, err := r.UnmarshalMsg(data); err != nil || len(rest) != 0 || !r.Reason.Explicit() || r.Reason == Recreate && r.ExpectedExist ||
 		!filepath.IsAbs(r.Path) || filepath.Clean(r.Path) != r.Path || len(r.Data) > document.MaxBytes || !safeTarget(r) {
 		return refused, true
 	}

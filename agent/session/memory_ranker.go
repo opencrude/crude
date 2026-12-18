@@ -29,6 +29,7 @@ const (
 
 type actionMemoryState struct {
 	Task       string            `json:"task"`
+	PriorTask  string            `json:"prior_task,omitempty"`
 	Actions    []string          `json:"actions"`
 	Candidates map[string]string `json:"memories"`
 }
@@ -106,7 +107,17 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 		defer cancel()
 		budget := settings.RecallBudgetOrDefault(defaultRecallBudgetTokens)
 		limit := min(r.TopK, settings.RecallLimitOrDefault(defaultRecallLimit))
-		records, err := store.Recall(ctx, memory.RecallQuery{Text: strings.Join(state.Actions, " ") + " " + state.Task, ActivePaths: paths, Exclude: seen, Limit: 50})
+		request := memory.RecallQuery{Text: strings.Join(state.Actions, " ") + " " + state.Task, PriorTask: state.PriorTask,
+			Ranking: true, ActivePaths: paths, Exclude: seen, Limit: 50}
+		// Compaction replaces the active context. Do not have a background
+		// scorer start over with generic guidance from the same root archive.
+		// A new human request may still explicitly bring that subject back.
+		if owner == s.sessionID && s.db != nil {
+			request.WasShown = func(ref memory.RevisionRef) (bool, error) {
+				return sessiondb.ArchiveSawMemory(s.db, owner, ref.ID, ref.Revision)
+			}
+		}
+		records, err := store.Recall(ctx, request)
 		if err != nil {
 			return nil, err
 		}
@@ -189,15 +200,9 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 			pool[i].Score = scores[i]
 		}
 		sort.SliceStable(pool, func(i, j int) bool { return pool[i].Score > pool[j].Score })
-		var selected []memory.ScoredRecord
-		for _, rec := range pool {
-			if rec.Score <= 0.5 || len(selected) >= limit {
-				break
-			}
-			next := append(selected, rec)
-			if memory.EstimateTokens(recallBlock(next)) <= budget {
-				selected = next
-			}
+		eligible := 0
+		for eligible < len(pool) && pool[eligible].Score > .5 {
+			eligible++
 		}
 		// One line per ranking: which knowledge the model saw and chose. Without
 		// it a memory that never reaches the agent cannot be told apart from one
@@ -206,6 +211,7 @@ func (s *Session) rankActionMemories(parent context.Context, owner, root string,
 		for _, rec := range pool {
 			ranked = append(ranked, fmt.Sprintf("%s=%.2f", rec.ID, rec.Score))
 		}
+		selected := fitRecall(pool[:eligible], limit, budget)
 		s.logger.Info("MEMORY", "ranked", "agent_id", owner, "round", round, "candidates", strings.Join(ranked, ","), "selected", len(selected))
 		if len(selected) == 0 {
 			return nil, nil
@@ -251,7 +257,24 @@ func (s *Session) reportRankingResult(revision uint64, err error) bool {
 }
 
 func rankExcerpt(text string, limit int) string {
-	return memory.TruncateBytes(memory.Redact(strings.TrimSpace(text)), limit)
+	return memory.TruncateMiddle(memory.Redact(strings.TrimSpace(text)), limit)
+}
+
+// precedingTask keeps the original request and the most recent clarification.
+// Do not search assistant text, tool output or steering delivery instructions.
+func precedingTask(active []provider.ChatMessage, typed func(provider.ChatMessage) string) string {
+	var latest string
+	for _, m := range slices.Backward(active) {
+		switch m.EffectiveOrigin() {
+		case provider.OriginHuman, provider.OriginAssignment:
+			return strings.TrimSpace(rankExcerpt(typed(m), 512) + "\n" + latest)
+		case provider.OriginHumanSteering:
+			if latest == "" {
+				latest = rankExcerpt(typed(m), 256)
+			}
+		}
+	}
+	return latest
 }
 
 // actionRankingState describes the latest input and the actions that followed.
@@ -259,10 +282,12 @@ func rankExcerpt(text string, limit int) string {
 // begins with delivery instructions that would fill the whole task excerpt.
 func actionRankingState(active, batch []provider.ChatMessage, root string, typed func(provider.ChatMessage) string) (actionMemoryState, []string) {
 	state := actionMemoryState{Candidates: map[string]string{}}
-	for _, m := range slices.Backward(active) {
-
+	for i, m := range slices.Backward(active) {
 		if m.IsGenuineUserInput() || m.Origin == provider.OriginAssignment {
 			state.Task = rankExcerpt(typed(m), 384)
+			if m.EffectiveOrigin() == provider.OriginHumanSteering {
+				state.PriorTask = precedingTask(active[:i], typed)
+			}
 			break
 		}
 	}
@@ -300,44 +325,52 @@ func actionRankingState(active, batch []provider.ChatMessage, root string, typed
 			}
 			summary += ": " + rankExcerpt(memory.TruncateBytes(text, 4096), 160)
 		}
-		state.Actions = append(state.Actions, summary)
-	}
-	results := make(map[string]provider.ChatMessage, len(batch)-1)
-	for _, m := range batch[1:] {
-		results[m.ToolCallID] = m
-	}
-	for _, call := range batch[0].ToolCalls {
-		result, ok := results[call.ID]
-		if !ok {
-			continue
+		if !slices.Contains(state.Actions, summary) {
+			state.Actions = append(state.Actions, summary)
 		}
-		if call.Function.Name == "multi_tool_use.parallel" && len(call.Function.Arguments) <= 64<<10 {
-			var in tools.ParallelInput
-			var out tools.ParallelOutput
-			if len(result.DisplayContent) <= 128<<10 {
-				_ = json.Unmarshal([]byte(result.DisplayContent), &out)
-			}
-			if json.Unmarshal([]byte(call.Function.Arguments), &in) == nil && len(in.Uses) > 0 {
-				for i, use := range in.Uses {
-					if len(state.Actions) >= 4 {
-						break
-					}
-					name := strings.TrimPrefix(use.Name, "functions.")
-					leaf := provider.ChatMessage{}
-					if i < len(out.Results) && out.Results[i] != nil && out.Results[i].Name == name {
-						value := out.Results[i]
-						leaf.Content = provider.TextContent(value.Result)
-						leaf.ToolError = value.Error
-						leaf.ToolOutcome = &value.Outcome
-					}
-					add(provider.ToolCall{Function: provider.FunctionCall{Name: name, Arguments: string(use.Parameters)}}, leaf)
-				}
+	}
+	// The default cadence spans three rounds. Keep the last discovery in
+	// view even if the current round is just reading the file it pointed at.
+	// Do not include an earlier task or cross a steering boundary.
+	addRound := func(batch []provider.ChatMessage) {
+		results := make(map[string]provider.ChatMessage, len(batch)-1)
+		for _, m := range batch[1:] {
+			results[m.ToolCallID] = m
+		}
+		for _, call := range batch[0].ToolCalls {
+			result, ok := results[call.ID]
+			if !ok {
 				continue
 			}
+			if call.Function.Name == "multi_tool_use.parallel" && len(call.Function.Arguments) <= 64<<10 {
+				if len(result.DisplayContent) > 128<<10 {
+					result.DisplayContent = ""
+				}
+				for _, leaf := range turnloop.ToolCallLeaves(call, result, true) {
+					add(provider.ToolCall{Function: provider.FunctionCall{Name: leaf.Name, Arguments: leaf.Arguments}}, leaf.Result)
+				}
+			} else {
+				add(call, result)
+			}
+			if len(state.Actions) >= 4 {
+				break
+			}
 		}
-		add(call, result)
-		if len(state.Actions) >= 4 {
-			break
+	}
+	addRound(batch)
+	if len(active) >= len(batch) && active[len(active)-len(batch)].InternalID == batch[0].InternalID {
+		prior := active[:len(active)-len(batch)]
+		for remaining := 2; remaining > 0 && len(state.Actions) < 4 && len(prior) > 0; remaining-- {
+			end := len(prior)
+			start := end
+			for start > 0 && prior[start-1].Role == "tool" {
+				start--
+			}
+			if start == 0 || start == end || prior[start-1].Role != "assistant" {
+				break
+			}
+			addRound(prior[start-1 : end])
+			prior = prior[:start-1]
 		}
 	}
 	return state, paths

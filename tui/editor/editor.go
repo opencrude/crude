@@ -529,7 +529,7 @@ func (e *Editor) DiskSeen() [32]byte {
 }
 
 // DiskRemoved reports a shared document whose file was deleted on disk while
-// it was open. With DiskConflict, the text waits for Save or Close.
+// it was open. With DiskConflict, the text waits for Recreate or Close.
 func (e *Editor) DiskRemoved() bool {
 	p := e.Primary().documentProjection
 	return p != nil && p.snapshot.Removed
@@ -544,12 +544,6 @@ func (e *Editor) DiskGeneration() uint64 {
 		return 0
 	}
 	return e.buffer.diskGeneration
-}
-
-func (e *Editor) NoteDiskMissing() {
-	if e.buffer != nil {
-		e.buffer.NoteDiskMissing()
-	}
 }
 
 func (e *Editor) invalidateEditorCaches() {

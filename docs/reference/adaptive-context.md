@@ -918,10 +918,32 @@ and the turn mirror used by memory-backed search and extraction. Earlier
 records and ordinary transcript rows are unchanged. The session cancels its
 memory work at the boundary and does not backfill Off turns when turned on.
 
-Human recall and each action ranking use the full recall count and estimated
-token budget of their own; a turn has no shared total. At a
-configured tool-round boundary, the run uses its own task, tool results and
-paths to find candidates.
+Each human input and action ranking has a count and estimated token ceiling,
+not a quota. Packing checks the escaped context block. On a new session up
+to two related summaries can use the space left by recall. Completed summaries
+do not accompany current knowledge. A summary is skipped if its source
+already supplied a selected record, or if a later contradiction invalidated
+a record from that session. Explicit history is unchanged. A resume is not
+a new session.
+
+Automatic recall first searches the human's words with SQLite FTS5. It
+requires evidence of the subject or scope before applying ordering preferences.
+The scorer uses bounded posting counts, title and applicability matches, word
+proximity, supporting text and the current file scope. A term from a long file
+name is not a standalone subject. A short clarification can use the original
+request and recent steering to disambiguate its own matches, not as a second
+query that recalls the entire old task. No match is a normal result. Pinned
+knowledge remains eligible. A version label such as `v2.4` repeated in both
+the title and the applicability condition must match the request or actions.
+If the current input names no version, steering can inherit one from the task.
+Pointer-only records and equivalent assertions
+do not take up extra slots. Explicit search remains available for inspection.
+
+At a configured tool-round boundary, the run uses its own task, paths and
+up to four actions from the latest three rounds, stopping at a new input.
+An action matching both a workflow's title and its trigger can bring a
+repeated human preference into the ranking pool. Repetition alone does not
+qualify it for injection.
 It sends up to eight unseen revisions, with applicable recorded feedback, to
 the configured ranking account in one bounded generation. Each candidate gets an
 independent score: a yes/no probability from a decision model, or an explicit
@@ -930,8 +952,7 @@ Chat or Decision; see [settings](settings.md)) selects the request. The model ca
 Only scores above 0.5 qualify. Ties keep the original retrieval order.
 Selected revisions are rechecked against the active store and added via the
 ordinary hidden context checkpoint at the next available request boundary.
-Recall does not
-create positive feedback. Cancellation, new steering, a changed configuration,
+Recall does not create positive feedback. Cancellation, new steering, a changed configuration,
 stale revisions or a failed decision never require retrying the agent action.
 Explicit Decision runs inline with a two-second inference deadline. Chat and
 Automatic use one background job per run. It has 20 seconds including model
@@ -975,10 +996,35 @@ Neither mode falls back to another model or endpoint.
   turn mirror, curator request or history search saw it: 233 of 533 human
   messages in one workspace, including a keyboard fact the user gave in five
   sessions. `TestHumanSteeringReachesMemoryCurator` covers the journey.
-- **Every human message recalls.** The request and each steering message
-  recall memories for their own words. Revisions already in the agent's context
-  are not sent again. The action ranker's task is the latest human message as
-  typed (from the transcript), not the first bytes of its provider text.
+- **Every human message checks relevance.** Local admission and steering
+  exclude the revisions in the retained context. The background root ranker
+  also checks the accepted archive index across compactions. A later human
+  request can bring a matching record back after its context was replaced.
+  The ranker's task is the latest human message as typed (from the transcript),
+  not the first bytes of its provider text.
+- **Learning needs evidence.** The curator compares complete assertions and
+  conditions rather than titles. A request to apply a rule is not a restatement.
+  Numeric literals in a proposed assertion must occur in the cited observations,
+  not just in the agent's report. A matching literal does not prove its meaning.
+  A correction must not reinforce the old advice. The curator may cite an
+  exact human quote from this window to assess a presented unpinned revision.
+  The store resolves the observation again and commits feedback, new records,
+  reinforcements, summary and watermark together. A contradiction blocks that
+  revision at selection and delivery, not a later correction. Automatic
+  feedback alone cannot retire a record. Feedback is an assessment, not proof
+  of causality. Neither exposure nor a successful turn is a reward.
+- **Preserve reusable syntax.** A convention can cite `example_from`, a
+  user statement in its evidence containing one complete triple-backtick
+  example. The store copies the literal block, not generated code, and
+  rejects partial, redacted or ambiguous citations. Comparison preserves
+  case and whitespace in fenced examples. The normal size limits, escaping
+  and instruction boundaries still apply. No example is executed by recall.
+- **A lesson needs the same check before and after the edit.** Both the
+  candidate and the store check the order, validation method and conditions.
+  Scope comes from the successful change. Siblings in a parallel result do
+  not establish ordering. If the check straddles the extraction watermark,
+  the curator can also see a matching failure and change from the previous
+  two turns within its byte budget. It does not replay those turns.
 - **A scope ranks; it never hides.** A memory's paths raise its rank when a
   context path lies inside them. A memory scoped to another file, a moved file
   or `.` stays available to recall by its words

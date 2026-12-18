@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -119,12 +120,14 @@ func (st *Store) ApplyConsolidation(
 }
 
 func sameApplicability(first, second Record) bool {
-	firstPaths, _ := json.Marshal(first.ScopePaths)
-	secondPaths, _ := json.Marshal(second.ScopePaths)
-	return first.Kind == second.Kind && first.AppliesWhen == second.AppliesWhen && string(firstPaths) == string(secondPaths)
+	return first.Kind == second.Kind && first.AppliesWhen == second.AppliesWhen && slices.Equal(first.ScopePaths, second.ScopePaths)
 }
 
 func assertionText(text string) string {
+	// Whitespace, case and trailing punctuation can all change an example.
+	if strings.Contains(text, "```") {
+		return text
+	}
 	return strings.TrimRight(strings.ToLower(strings.Join(strings.Fields(text), " ")), ".")
 }
 
@@ -170,12 +173,20 @@ func (st *Store) applyConsolidationOp(ctx context.Context, op ConsolidationOp, s
 		if record.Status != StatusActive || record.Pinned {
 			return false, nil
 		}
+		// Never launder a disputed assertion into a fresh revision or
+		// select it as the replacement for another record.
+		if op.Op != "supersede" || id == op.By {
+			blocked, err := disputed(ctx, tx, record.ID, record.Revision)
+			if err != nil || blocked {
+				return false, err
+			}
+		}
 		records = append(records, record)
 	}
 	switch op.Op {
 	case "rewrite":
 		record := records[0]
-		if assertionText(record.Content) != assertionText(op.Content) {
+		if record.Content == op.Content || assertionText(record.Content) != assertionText(op.Content) {
 			return false, nil
 		}
 		expected := record.Revision
@@ -238,8 +249,8 @@ func (st *Store) applyConsolidationOp(ctx context.Context, op ConsolidationOp, s
 			return false, nil
 		}
 		var contradicted int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_feedback WHERE memory_id=? AND revision=? AND kind=?`,
-			op.ID, records[0].Revision, FeedbackContradicted).Scan(&contradicted); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_feedback WHERE memory_id=? AND revision=? AND kind=? AND actor<>?`,
+			op.ID, records[0].Revision, FeedbackContradicted, ActorAuto).Scan(&contradicted); err != nil {
 			return false, err
 		}
 		if contradicted == 0 {

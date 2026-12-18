@@ -397,6 +397,50 @@ func saveSessionSummaryTx(ctx context.Context, tx *sql.Tx, summary SessionSummar
 	return journalTx(ctx, tx, ActorAuto, "summary", "", summary.SessionID, TruncateBytes(summary.Title, 120))
 }
 
+// RelatedSummaries finds earlier work on the subject of the request. Recent
+// but unrelated sessions are available through history, not implicit context.
+func (st *Store) RelatedSummaries(ctx context.Context, sessionID, query string) ([]SessionSummary, error) {
+	if BuildMatchQuery(query) == "" {
+		return nil, nil
+	}
+	found, err := st.searchSummaries(ctx, query, 10)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	var candidates []ScoredRecord
+	byID := make(map[string]SessionSummary, len(found))
+	for _, item := range found {
+		if item.SessionID != sessionID {
+			byID[item.SessionID] = item
+			candidates = append(candidates, ScoredRecord{ID: item.SessionID, Title: item.Title, Content: item.Summary})
+		}
+	}
+	related, err := st.selectRelevant(ctx, candidates, RecallQuery{Text: query, Automatic: true})
+	if err != nil {
+		return nil, err
+	}
+	var results []SessionSummary
+	for _, c := range related {
+		item := byID[c.ID]
+		// A lossy summary cannot identify which sentences are still true.
+		// Do not reintroduce a vetoed revision via its older source summary.
+		// The original history remains available to explicit searches.
+		var stale bool
+		err := st.db.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM memory_feedback f JOIN memory_revisions r
+				ON r.memory_id=f.memory_id AND r.revision=f.revision
+			WHERE f.kind=? AND f.at>=? AND json_extract(r.record,'$.SourceSessionID')=?
+		)`, FeedbackContradicted, item.UpdatedAt, item.SessionID).Scan(&stale)
+		if err != nil {
+			return nil, err
+		}
+		if !stale {
+			results = append(results, item)
+		}
+	}
+	return results, nil
+}
+
 // LatestSummaries returns the most recently updated session summaries,
 // excluding the given session (the caller's own).
 func (st *Store) LatestSummaries(

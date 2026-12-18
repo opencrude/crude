@@ -41,6 +41,7 @@ type ActionBar struct {
 	buttons       []actionBarBtn
 	tokens        *TokenSet
 	gap           int
+	links         bool
 	alignEnd      bool
 	leadingCount  int // first buttons stay left; the rest stay right
 	focused       int
@@ -268,6 +269,13 @@ func (ab *ActionBar) PreferredHeightAtWidth(width int) int {
 	return ab.PreferredHeight() + max(0, len(ab.wrappedRows(width))-1)
 }
 
+func (ab *ActionBar) labelWidth(label string) int {
+	if ab.links {
+		return rendering.VisibleWidth(label) + 2
+	}
+	return ButtonWidth(label)
+}
+
 type actionBarRow struct{ start, end, width int }
 
 func (ab *ActionBar) wrappedRows(width int) []actionBarRow {
@@ -276,7 +284,7 @@ func (ab *ActionBar) wrappedRows(width int) []actionBarRow {
 	}
 	var rows []actionBarRow
 	row := actionBarRow{}
-	buttonWidth := func(i int) int { return min(width, rendering.VisibleWidth(ab.buttons[i].label)+4) }
+	buttonWidth := func(i int) int { return min(width, ab.labelWidth(ab.buttons[i].label)) }
 	for i := 0; i < len(ab.buttons); {
 		end, w := i+1, buttonWidth(i)
 		for end < len(ab.buttons) && ab.buttons[end-1].keepWithNext {
@@ -395,7 +403,7 @@ func (ab *ActionBar) Measure(_ LayoutContext, cs Constraints) Size {
 	ab.syncShortcutLabels()
 	totalW := 0
 	for i := range ab.buttons {
-		totalW += rendering.VisibleWidth(ab.buttons[i].label) + 4
+		totalW += ab.labelWidth(ab.buttons[i].label)
 		if i < len(ab.buttons)-1 {
 			totalW += ab.gap
 		}
@@ -428,11 +436,11 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 				}
 				b := &ab.buttons[i]
 				label := b.label
-				if rendering.VisibleWidth(label)+4 > r.W {
+				if ab.labelWidth(label) > r.W {
 					label = b.title
 				}
 				b.button.SetLabel(label)
-				w := min(r.W, rendering.VisibleWidth(b.label)+4)
+				w := min(r.W, ab.labelWidth(label))
 				b.button.Layout(ctx, Rect{X: x, Y: y, W: w, H: 1})
 				x += w + ab.gap
 			}
@@ -444,7 +452,7 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 	widths := make([]int, len(ab.buttons))
 	for i := range ab.buttons {
 		ab.buttons[i].button.SetLabel(ab.buttons[i].label)
-		bw := rendering.VisibleWidth(ab.buttons[i].label) + 4
+		bw := ab.labelWidth(ab.buttons[i].label)
 		widths[i] = bw
 		totalW += bw
 		if i < len(ab.buttons)-1 {
@@ -459,7 +467,7 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 		for i := range ab.buttons {
 			label := ab.buttons[i].title
 			ab.buttons[i].button.SetLabel(label)
-			widths[i] = rendering.VisibleWidth(label) + 4
+			widths[i] = ab.labelWidth(label)
 			totalW += widths[i]
 		}
 	}
@@ -541,7 +549,11 @@ func (ab *ActionBar) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 		buttonCtx := ctx
 		buttonCtx.Focused = ctx.Focused && i == ab.focused
 		buttonCtx.Hovered = ctx.Hovered && i == ab.hovered
-		ab.buttons[i].button.Paint(buf, originX+r.X, originY+r.Y, buttonCtx)
+		if ab.links {
+			ab.buttons[i].button.paintActionLink(buf, originX+r.X, originY+r.Y, buttonCtx, false)
+		} else {
+			ab.buttons[i].button.Paint(buf, originX+r.X, originY+r.Y, buttonCtx)
+		}
 	}
 	ab.paintHint(buf, originX+r.X, originY+r.Y, r)
 }

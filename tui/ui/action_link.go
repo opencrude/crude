@@ -35,17 +35,25 @@ func (l *ActionLink) Measure(_ LayoutContext, cs Constraints) Size {
 }
 
 func (l *ActionLink) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
-	r := l.Bounds()
+	l.paintActionLink(buf, ox, oy, ctx, l.inline)
+}
+
+func (b *Button) paintActionLink(buf *surface.CellBuffer, ox, oy int, ctx PaintContext, inline bool) {
+	r := b.Bounds()
 	if r.Empty() {
 		return
 	}
-	tokens := l.tokenSet()
+	tokens := b.tokenSet()
 	pad := min(1, r.W/3)
-	if l.inline {
+	if inline {
 		pad = 0
 	}
-	state := ResolveControlState(l.disabled, ctx.Focused, false, false, ctx.Hovered)
-	paintLink(buf, ox, oy, r, l.label, pad, tokens, l.idleForeground(tokens), tokens.Color(ColorBg), state)
+	bg := tokens.Color(ColorBg)
+	if b.surfaceSet {
+		bg = b.surface
+	}
+	state := ResolveControlState(b.disabled, ctx.Focused, false, false, ctx.Hovered)
+	paintLink(buf, ox, oy, r, b.label, pad, tokens, b.idleForeground(tokens), bg, state)
 }
 
 // RowLink is an inline command link in a virtual row.

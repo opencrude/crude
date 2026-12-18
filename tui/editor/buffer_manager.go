@@ -199,16 +199,6 @@ func loadBuffer(path string, existingOnly bool) (*Buffer, error) {
 
 func (b *Buffer) MatchesDisk(hash [sha256.Size]byte) bool { return b.diskExists && b.diskHash == hash }
 
-func (b *Buffer) NoteDiskMissing() {
-	if b == nil {
-		return
-	}
-	b.diskHash = [sha256.Size]byte{}
-	b.diskExists = false
-	b.diskGeneration++
-	b.dirty = true
-}
-
 // SetDiagnostics stores LSP diagnostics for this buffer. Thread-safe.
 func (b *Buffer) SetDiagnostics(diags insight.Diagnostics) {
 	b.diagsMu.Lock()

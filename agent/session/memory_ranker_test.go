@@ -275,7 +275,7 @@ func TestRankedMemoryAbstentionDisableAndRevisionFence(t *testing.T) {
 				if tc == "feedback" {
 					var b struct{ Input string }
 					_ = json.NewDecoder(r.Body).Decode(&b)
-					if !strings.Contains(b.Input, "contradicted") || !strings.Contains(b.Input, "Inspection found wear") {
+					if !strings.Contains(b.Input, "misleading") || !strings.Contains(b.Input, "Inspection found wear") {
 						t.Error("revision feedback absent")
 					}
 				}
@@ -296,7 +296,7 @@ func TestRankedMemoryAbstentionDisableAndRevisionFence(t *testing.T) {
 				active = append(active, provider.ChatMessage{Role: "user", Origin: provider.OriginRuntimeContext, Visibility: provider.VisibilityContextOnly, Content: provider.TextContent(recallBlock([]memory.ScoredRecord{{Record: rec}}))})
 			}
 			if tc == "feedback" {
-				err := store.Feedback(ctx, []memory.Feedback{{ID: rec.ID, Revision: rec.Revision, Kind: memory.FeedbackContradicted, SessionID: "prior", Evidence: []memory.Evidence{{SessionID: "prior", MessageID: "user", Kind: memory.EvidenceUser, Outcome: memory.OutcomeUnmeasured, Summary: "Inspection found wear"}}}})
+				err := store.Feedback(ctx, []memory.Feedback{{ID: rec.ID, Revision: rec.Revision, Kind: memory.FeedbackMisleading, SessionID: "prior", Evidence: []memory.Evidence{{SessionID: "prior", MessageID: "user", Kind: memory.EvidenceUser, Outcome: memory.OutcomeUnmeasured, Summary: "Inspection found wear"}}}})
 				if err != nil {
 					t.Fatal(err)
 				}

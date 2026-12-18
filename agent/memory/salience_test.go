@@ -46,7 +46,7 @@ func statement(session, message, text string) Evidence {
 
 func recalledTitles(t *testing.T, store *Store, query string, paths []string, limit int) []string {
 	t.Helper()
-	records, err := store.Recall(t.Context(), RecallQuery{Text: query, ActivePaths: paths, Limit: limit})
+	records, err := store.Recall(t.Context(), RecallQuery{Text: query, Ranking: true, ActivePaths: paths, Limit: limit})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +83,9 @@ func TestRestatedWorkflowPreferenceReachesTheRankerWhileEditing(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(titles, "\n"), "Slash suggestions") {
 		t.Fatalf("knowledge stated once and unrelated to the situation was promoted:\n%s", strings.Join(titles, "\n"))
+	}
+	if titles := recalledTitles(t, store, "Read the activation progress report", nil, 8); strings.Contains(strings.Join(titles, "\n"), title) {
+		t.Fatal("repetition alone promoted an editing preference without an edit")
 	}
 }
 

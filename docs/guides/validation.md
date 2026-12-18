@@ -676,7 +676,7 @@ and profile are not used.
 ### Editor discard, disk conflicts and comparison choices
 
 `TestEditorFileFlowVisualAcceptance` runs a disposable connected shell with
-`CRUDE_VISUAL_FILE_FLOW=close`, `disk`, `git`, `icons`, `search` or `dense-search`. Compile the viewmodel
+`CRUDE_VISUAL_FILE_FLOW=close`, `disk`, `removed`, `git`, `icons`, `search` or `dense-search`. Compile the viewmodel
 test binary and use `scripts/tuishot.sh` sequentially at 160×40 and 80×24.
 Set `CRUDE_FILE_FLOW_RESULT` and `CRUDE_CAPTURE_EVIDENCE` to the same new file.
 F4 observes the mounted frame and source state; after each F4 use
@@ -684,6 +684,9 @@ F4 observes the mounted frame and source state; after each F4 use
 
 - **close:** Ctrl+W, F4, Escape, F4, Ctrl+W, D, F4. Cancel preserves the dirty
   text; Discard closes it without writing the unsaved text to disk.
+- **removed:** F4, Ctrl+S, F4. An uncommitted file disappears while open.
+  Check the **Recreate** and **Close** links, no full-height addition rail,
+  and the saved text without the banner. Also check a 40×16 grid.
 - **disk:** the file changes on disk at the line the user edited, so the editor
   shows the disk bar at once. Ctrl+S, F4, Escape, F4, Ctrl+S, Left, Enter, F4.
   Compare opens the shared reader without a path row or generic toolbar; its
@@ -792,6 +795,54 @@ It reports response times and classifications without using workspace data.
 ```bash
 go test -count=1 -v -run '^TestLiveChatRanking$' ./agent/session
 ```
+
+### Live memory transfer
+
+`TestLiveMemoryTransfer` is a billable, paired experiment. Use the same
+HTTPS API-key account and serving model for both runs. Set
+`CRUDE_MEMORY_CONFIG` to the absolute configuration path,
+`CRUDE_MEMORY_ACCOUNT` to the selected ID, and `CRUDE_MEMORY_MODEL` to its
+exact model name. `CRUDE_MEMORY_CURATOR` can select another model on that
+account for practice and extraction only. No user workspace, stored memories
+or personal files are test inputs.
+
+```bash
+go test -count=1 -run '^Test(CoverageOracle|LineageOracle)$' ./app
+export CRUDE_MEMORY_SUITE=lineage  # or timeline
+CRUDE_MEMORY_CONTROL=1 go test -count=1 -timeout=40m -v -run '^TestLiveMemoryTransfer$' ./app
+CRUDE_MEMORY_CONTROL=0 go test -count=1 -timeout=40m -v -run '^TestLiveMemoryTransfer$' ./app
+```
+
+Both use the app, private core, RPC input and a fresh session per case. The
+control disables recall and learning. The second run uses two practice
+sessions of five turns each. The model develops the procedures. The harness
+plays the customer: it checks each procedure and confirms the working rule
+through normal input, not a memory-store write. After the curator commits,
+reopen the workspace with extraction and consolidation off. No summaries
+may reach scoring. SQLite exposures must match the accepted context. Each
+of the 12 prompts includes the full task. The solver gets no score feedback.
+
+- `timeline` (default): learn on separate rate and measurement schemas.
+  Compose time-dependent revisions, blackouts, gap tolerance and peak times.
+  The model cannot see the generated fixtures, Go oracle or reference SQL.
+- `lineage`: infer each of two versioned column projections on a calibration
+  row, then check it on a separate row. Deployment includes every raw stage
+  and requires both imports, their order and a new intermediate change.
+  `TestLineageOracle` checks the forward simulator against backwards tracing.
+
+Compare **solved counts and individual grades**, not Go exit codes. A passing
+harness means the attempts were measured. SQL errors and missing, duplicate
+or incorrect rows fail the case. A provider failure, invalid test setup or
+verifier timeout invalidates the run. `TestCoverageOracle` checks all cases
+against an independent SQL solution and a faulty boundary mutation.
+Report each suite separately. These are related cases, not independent
+samples of general coding ability. This measures supervised procedural
+transfer, not changes to model weights.
+It is a local benchmark, not an Artificial Analysis score. Design references:
+[Artificial Analysis](https://artificialanalysis.ai/methodology/coding-agents-benchmarking),
+[AgentCL](https://arxiv.org/abs/2606.02461),
+[SkillEvolBench](https://arxiv.org/abs/2605.24117) and
+[Learning by Doing](https://arxiv.org/abs/2611.01386).
 
 ### Live Auto Review
 

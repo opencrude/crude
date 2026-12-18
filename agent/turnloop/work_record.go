@@ -58,29 +58,29 @@ func buildWorkRecord(source []provider.ChatMessage, root string) provider.WorkRe
 		}
 		for _, call := range message.ToolCalls {
 			result, found := results[call.ID]
-			for _, leaf := range toolCallLeaves(call, result, found) {
-				outcome, succeeded := workOutcome(leaf.name, leaf.result, leaf.found)
-				if leaf.unknown {
+			for _, leaf := range ToolCallLeaves(call, result, found) {
+				outcome, succeeded := workOutcome(leaf.Name, leaf.Result, leaf.Found)
+				if leaf.Unknown {
 					outcome, succeeded = "unknown", false
 				}
-				changed, read := tools.FileOperands(leaf.name, leaf.arguments)
-				operand := workOperand(leaf.name, leaf.arguments)
+				changed, read := tools.FileOperands(leaf.Name, leaf.Arguments)
+				operand := workOperand(leaf.Name, leaf.Arguments)
 				if paths := slices.Concat(changed, read); len(paths) == 1 && operand == paths[0] {
 					// The same file has the same name in every list.
 					operand = workPath(root, operand)
 				}
-				record.Actions = append(record.Actions, provider.WorkAction{Tool: leaf.name, Operand: operand, Outcome: outcome})
+				record.Actions = append(record.Actions, provider.WorkAction{Tool: leaf.Name, Operand: operand, Outcome: outcome})
 				if !succeeded {
 					continue
 				}
 				for _, path := range changed {
-					record.Changed = touchChanged(record.Changed, workPath(root, path), leaf.name)
+					record.Changed = touchChanged(record.Changed, workPath(root, path), leaf.Name)
 				}
 				for _, path := range read {
 					record.Read = touchRead(record.Read, workPath(root, path))
 				}
-				if leaf.name == "capability_activate" {
-					if id := tools.ExtractArg(leaf.arguments, "id"); id != "" {
+				if leaf.Name == "capability_activate" {
+					if id := tools.ExtractArg(leaf.Arguments, "id"); id != "" {
 						record.Activated = touchRead(record.Activated, id)
 					}
 				}
@@ -90,36 +90,42 @@ func buildWorkRecord(source []provider.ChatMessage, root string) provider.WorkRe
 	return record
 }
 
-type toolLeaf struct {
-	name, arguments string
-	result          provider.ChatMessage
-	found           bool
-	// unknown marks a call in a parallel batch whose own result the context
+// ToolLeaf describes one actual operation and its own recorded outcome.
+type ToolLeaf struct {
+	Name, Arguments string
+	Result          provider.ChatMessage
+	Found           bool
+	// Unknown marks a call in a parallel batch whose own result the context
 	// no longer holds: the batch succeeding does not prove its calls did.
-	unknown bool
+	Unknown bool
 }
 
-// toolCallLeaves expands a parallel batch into the calls it ran, each with its
+// ToolCallLeaves expands a parallel batch into the calls it ran, each with its
 // own stored result while the message still carries the batch's results.
-func toolCallLeaves(call provider.ToolCall, result provider.ChatMessage, found bool) []toolLeaf {
+func ToolCallLeaves(call provider.ToolCall, result provider.ChatMessage, found bool) []ToolLeaf {
 	if call.Function.Name != "multi_tool_use.parallel" {
-		return []toolLeaf{{name: call.Function.Name, arguments: call.Function.Arguments, result: result, found: found}}
+		return []ToolLeaf{{Name: call.Function.Name, Arguments: call.Function.Arguments, Result: result, Found: found}}
 	}
 	var in tools.ParallelInput
 	if json.Unmarshal([]byte(call.Function.Arguments), &in) != nil || len(in.Uses) == 0 {
-		return []toolLeaf{{name: call.Function.Name, arguments: call.Function.Arguments, result: result, found: found}}
+		return []ToolLeaf{{Name: call.Function.Name, Arguments: call.Function.Arguments, Result: result, Found: found}}
 	}
 	var out tools.ParallelOutput
 	if found && result.DisplayContent != "" {
 		_ = json.Unmarshal([]byte(result.DisplayContent), &out)
 	}
-	leaves := make([]toolLeaf, 0, len(in.Uses))
+	leaves := make([]ToolLeaf, 0, len(in.Uses))
 	for i, use := range in.Uses {
-		leaf := toolLeaf{name: strings.TrimPrefix(use.Name, "functions."), arguments: string(use.Parameters), found: found, unknown: found}
-		if i < len(out.Results) && out.Results[i] != nil && out.Results[i].Name == leaf.name {
+		leaf := ToolLeaf{Name: strings.TrimPrefix(use.Name, "functions."), Arguments: string(use.Parameters), Found: found, Unknown: found}
+		if leaf.Name == "apply_patch" {
+			if input := tools.ExtractArg(leaf.Arguments, "input"); input != "" {
+				leaf.Arguments = input
+			}
+		}
+		if i < len(out.Results) && out.Results[i] != nil && out.Results[i].Name == leaf.Name {
 			value := out.Results[i]
-			leaf.result = provider.ChatMessage{Role: "tool", Content: provider.TextContent(value.Result), ToolError: value.Error, ToolOutcome: &value.Outcome}
-			leaf.unknown = false
+			leaf.Result = provider.ChatMessage{Role: "tool", Content: provider.TextContent(value.Result), ToolError: value.Error, ToolOutcome: &value.Outcome}
+			leaf.Unknown = false
 		}
 		leaves = append(leaves, leaf)
 	}

@@ -334,7 +334,12 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 	}
 	s.applyMemoryForTurn()
 	request.memoryPrepared = true
-	prepared, _ := s.prepareInput(context.WithoutCancel(ctx), input, cfg, orchestrator)
+	// Use the same retained suffix as steering. Never hold the conversation
+	// lock across memory, attachment or mention I/O.
+	s.msgsMu.Lock()
+	retained := append([]provider.ChatMessage(nil), s.activeContext...)
+	s.msgsMu.Unlock()
+	prepared, _ := s.prepareInput(context.WithoutCancel(ctx), input, cfg, orchestrator, retained...)
 	message := prepared.Message
 	message.InternalID = input.InternalID
 	message.DisplayContent = input.DisplayContent()

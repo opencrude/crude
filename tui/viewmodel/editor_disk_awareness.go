@@ -81,7 +81,7 @@ func (m *App) observeDiskState(ed *editor.Editor, diskChange, wasConflict bool) 
 		}
 	}
 	conflict, removed := m.editor.diskState(ed)
-	if p := m.editor.diskConflict; !conflict && p != nil && p.editor == ed && m.overlayHost != nil {
+	if p := m.editor.diskConflict; (!conflict || removed) && p != nil && p.editor == ed && m.overlayHost != nil {
 		// The conflict ended elsewhere (the file changed back, another
 		// window chose): its question has no answer left to give.
 		m.editor.diskConflict = nil
@@ -192,7 +192,7 @@ func diskNoticeText(kind diskNoticeKind, names []string) string {
 		return fmt.Sprintf("%d files changed on disk and conflict with your unsaved changes: %s. Open them to choose the text to keep.", len(names), files)
 	case diskNoticeRemoved:
 		if one {
-			return names[0] + " was deleted on disk. Your unsaved text is still open. Save it to create the file again."
+			return names[0] + " was deleted from disk. Open it and select Recreate to save your changes."
 		}
 		return fmt.Sprintf("%d files were deleted on disk: %s. Your unsaved text is still open.", len(names), files)
 	}

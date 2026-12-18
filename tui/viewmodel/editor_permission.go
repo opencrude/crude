@@ -26,13 +26,18 @@ type savePermissionRetry struct {
 	state                               *liveEditorState
 	editor                              *editor.Editor
 	first                               *untitledSaveOwner
+	reason                              docsave.Reason
 	generation, revision, localRevision uint64
 	path, refusal                       string
 }
 
 func (m *App) currentSaveRetry(r *savePermissionRetry) bool {
 	ed := r.editor
-	if r.generation != m.workspaces.switchGen.Load() || !ed.IsOpen() || m.editor.live[ed.Primary()] != r.state || ed.Revision() != r.localRevision || ed.DiskConflict() {
+	if r.generation != m.workspaces.switchGen.Load() || !ed.IsOpen() || m.editor.live[ed.Primary()] != r.state || ed.Revision() != r.localRevision {
+		return false
+	}
+	conflict, removed := m.editor.diskState(ed)
+	if conflict != removed || removed != (r.reason == docsave.Recreate) {
 		return false
 	}
 	ds := ed.DocumentState()
@@ -65,7 +70,7 @@ func (m *App) offerSavePermission(msg liveEditorResult, reason string) {
 		m.overlayHost.Close(ui.OverlayDirtyClose)
 	}
 	port, ok := msg.owner.(shellport.ProtectedSaver)
-	r := &savePermissionRetry{port: port, editor: ed, state: state, generation: msg.generation, revision: msg.saveRevision, localRevision: msg.localRevision, path: ed.FilePath(), refusal: msg.requestID}
+	r := &savePermissionRetry{port: port, editor: ed, state: state, reason: msg.reason, generation: msg.generation, revision: msg.saveRevision, localRevision: msg.localRevision, path: ed.FilePath(), refusal: msg.requestID}
 	if msg.kind == "save-untitled" {
 		r.first = m.editor.untitledSave
 		if r.first == nil || r.first.editor != ed {
@@ -98,7 +103,7 @@ func (m *App) offerSavePermission(msg liveEditorResult, reason string) {
 			m.rejectStaleSave(r)
 			return nil
 		}
-		state.permission, state.save, state.reason, state.format, state.closeAfter = r, true, docsave.Manual, false, closeAfter
+		state.permission, state.save, state.reason, state.format, state.closeAfter = r, true, r.reason, false, closeAfter
 		if f := r.first; f != nil {
 			state.saveDirectory, state.saveName, state.saveEncoding = f.directory, f.name, f.encoding
 			f.picker.SetSavePending(true, "Waiting for permission…")

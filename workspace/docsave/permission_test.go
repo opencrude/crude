@@ -25,6 +25,7 @@ func TestPermissionBoundToOneSave(t *testing.T) {
 	p := &permission{session: session, digest: requestDigest(r)}
 	for _, mutate := range []func(*Request){
 		func(q *Request) { q.Revision++ }, func(q *Request) { q.Reason = AfterDelay },
+		func(q *Request) { q.Reason = Recreate },
 		func(q *Request) { q.Data = []byte("changed") }, func(q *Request) { q.Path += "other" },
 		func(q *Request) { q.ExpectedExist = true }, func(q *Request) { q.ExpectedHash[0]++ },
 	} {

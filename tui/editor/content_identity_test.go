@@ -19,6 +19,37 @@ func contentIdentityEditor(text string) *Editor {
 	return ed
 }
 
+func TestGitWholeFileRailKeepsBlameAndInspection(t *testing.T) {
+	for _, text := range []string{"one\ntwo\nthree\n", "one\ntwo\nthree"} {
+		ed := contentIdentityEditor(text)
+		ed.SetGitAnnotation(ed.Revision(), "", textdiff.ContentHunks("", text), nil, false)
+		for line := range 3 {
+			if ch := gutterRailCharAt(t, ed, line); ch != ' ' {
+				t.Errorf("a wholly new file has a redundant rail on line %d: %q", line+1, ch)
+			}
+			if b, ok := ed.BlameAtLine(line); !ok || !b.Uncommitted {
+				t.Fatal("a new file still needs uncommitted blame")
+			}
+			if h, _, ok := ed.GitHunkAtLine(line); !ok || len(h.NewLines) != 3 {
+				t.Fatal("a new file still needs a complete inspectable hunk")
+			}
+		}
+		ed.SetGitAnnotation(ed.Revision(), "one\n", textdiff.ContentHunks("one\n", text), nil, false)
+		if gutterRailCharAt(t, ed, 0) != ' ' || gutterRailCharAt(t, ed, 1) != '▌' {
+			t.Fatal("added lines next to unchanged text need their rail")
+		}
+		const previous = "a\nb\nc\n"
+		ed.SetGitAnnotation(ed.Revision(), previous, textdiff.ContentHunks(previous, text), nil, false)
+		if gutterRailCharAt(t, ed, 1) != ' ' || ed.gitKindAt(1) != GitLineModified {
+			t.Fatal("a complete rewrite should not paint a solid modification stripe")
+		}
+		ed.SetGitAnnotation(ed.Revision(), "", textdiff.ContentHunks("", text), nil, true)
+		if gutterRailCharAt(t, ed, 1) != '▌' {
+			t.Fatal("a Git conflict must stay visible")
+		}
+	}
+}
+
 func TestManualInverseEditClearsDirtyAndImmediateGutter(t *testing.T) {
 	ed := contentIdentityEditor("first\nsecond\nthird\n")
 	_ = gutterRailCharAt(t, ed, 0)

@@ -77,7 +77,7 @@ func TestPlanReviewConnectedJourney(t *testing.T) {
 	}
 	app.setFocusEditor()
 	app.paintShellFrame()
-	if frame := frameText(app); !strings.Contains(frame, "Revision 1  [ Implement ]") || !strings.Contains(frame, "Implement and test addition") {
+	if frame := frameText(app); !strings.Contains(strings.Join(strings.Fields(frame), " "), "Revision 1 Implement") || !strings.Contains(frame, "Implement and test addition") {
 		t.Fatalf("plan editor lacks its review bar:\n%s", frame)
 	}
 
@@ -122,7 +122,7 @@ func TestPlanReviewConnectedJourney(t *testing.T) {
 	until(func() bool {
 		app.paintShellFrame()
 		frame := frameText(app)
-		return strings.Contains(frame, "Handle integer overflow.") && strings.Contains(frame, "Revision 1 · 1 comment  [ Send comments ]")
+		return strings.Contains(frame, "Handle integer overflow.") && strings.Contains(strings.Join(strings.Fields(frame), " "), "Revision 1 · 1 comment Send comments")
 	})
 	app.paintShellFrame()
 	if frame := frameText(app); !strings.Contains(frame, "Send your comments?") {

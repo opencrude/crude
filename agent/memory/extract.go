@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ type ExtractedMemory struct {
 	Paths       []string `json:"paths"`
 	AppliesWhen string   `json:"applies_when"`
 	Evidence    []int    `json:"evidence"`
+	ExampleFrom *int     `json:"example_from,omitempty"`
 }
 
 // ExtractedSummary is the rolling session summary proposed by the
@@ -40,10 +42,119 @@ type Restatement struct {
 	Evidence []int  `json:"evidence"`
 }
 
+// Assessment cites an explicit human judgment about a presented revision.
+type Assessment struct {
+	RevisionRef
+	Kind        string `json:"kind"`
+	Observation *int   `json:"observation"`
+	Quote       string `json:"quote"`
+}
+
+// GroundFeedback accepts only literal human evidence for an exact, complete
+// assertion that was in the curator request. Save the observation, not the
+// model's paraphrase. No feedback is inferred from exposure or tool success.
+func GroundFeedback(result ExtractionResult, observations []Observation, sessionID string, presented map[string]Record) []Feedback {
+	var out []Feedback
+	seen := map[string]bool{}
+	for _, a := range result.Feedback {
+		r, ok := presented[a.ID]
+		if !ok || r.Revision != a.Revision || r.Pinned || seen[r.ID] || a.Observation == nil || *a.Observation < 0 || *a.Observation >= len(observations) {
+			continue
+		}
+		o := observations[*a.Observation]
+		if o.Kind != EvidenceUser || o.SessionID != sessionID || !strings.Contains(o.Summary, a.Quote) {
+			continue
+		}
+		switch a.Kind {
+		case FeedbackContradicted, FeedbackUseful, FeedbackNotApplicable, FeedbackMisleading:
+		default:
+			continue
+		}
+		words := tokenSet(a.Quote)
+		if overlapCount(words, tokenSet(r.Title+" "+r.Content+" "+r.AppliesWhen)) < 2 {
+			continue
+		}
+		seen[r.ID] = true
+		out = append(out, Feedback{ID: r.ID, Revision: r.Revision, Kind: a.Kind, SessionID: sessionID, Actor: ActorAuto, Evidence: []Evidence{o.Evidence}})
+		if len(out) == 5 {
+			break
+		}
+	}
+	return out
+}
+
+func overlapCount(a, b map[string]struct{}) int {
+	n := 0
+	for word := range a {
+		if _, ok := b[word]; ok {
+			n++
+		}
+	}
+	return n
+}
+
+// Retrieval discards single digits and stopwords. Conditions and negation are
+// not stopwords when checking whether a new statement confirms an assertion.
+var assertionValue = regexp.MustCompile(`[-+]?[0-9]+(?:\.[0-9]+)*%?`)
+var negativeAssertion = regexp.MustCompile(`(?i)\b(?:no|not|never|avoid|without|don'?t|can'?t|shouldn'?t|mustn'?t)\b`)
+
+// Correct references do not make a generated quantity true. Keep only
+// numeric literals actually present in the cited material, not substrings
+// of identifiers, the agent's estimate, or an observation's turn number.
+func supportedQuantities(candidate ExtractedMemory, observations []Observation) bool {
+	values := assertionValue.FindAllString(candidate.Title+" "+candidate.Content+" "+candidate.AppliesWhen, -1)
+	if len(values) == 0 {
+		return true
+	}
+	source := make(map[string]bool)
+	for _, index := range candidate.Evidence {
+		o := observations[index]
+		for _, field := range []string{o.Summary, o.Method, o.Conditions, strings.Join(o.Paths, " ")} {
+			for _, value := range assertionValue.FindAllString(field, -1) {
+				source[value] = true
+			}
+		}
+	}
+	for _, value := range values {
+		if !source[value] {
+			return false
+		}
+	}
+	return true
+}
+
+func supportsRestatement(record Record, statement string) bool {
+	rule := record.Content + " " + record.AppliesWhen
+	if !slices.Equal(assertionValue.FindAllString(rule, -1), assertionValue.FindAllString(statement, -1)) ||
+		negativeAssertion.MatchString(rule) != negativeAssertion.MatchString(statement) {
+		return false
+	}
+	if strings.Contains(record.Content, "```") {
+		return strings.Contains(statement, record.Content)
+	}
+	if assertionText(record.Content) == assertionText(statement) {
+		return true
+	}
+	title := tokenSet(record.Title)
+	named := false
+	for _, token := range rawTokenRe.FindAllString(strings.ToLower(statement), -1) {
+		if _, ok := title[strings.Trim(token, "._/-:")]; ok {
+			named = true
+			break
+		}
+	}
+	if !named {
+		return false
+	}
+	claim, words := tokenSet(record.Content), tokenSet(statement)
+	return len(claim) > 0 && overlapCount(claim, words) >= min(len(claim), max(2, (len(claim)+2)/3))
+}
+
 // ExtractionResult is the parsed output of one extraction call.
 type ExtractionResult struct {
 	Memories []ExtractedMemory `json:"memories"`
 	Restated []Restatement     `json:"restated"`
+	Feedback []Assessment      `json:"feedback"`
 	Summary  *ExtractedSummary `json:"summary"`
 }
 
@@ -109,12 +220,56 @@ func observationBytes(observations []Observation) int {
 	return total
 }
 
+// CompleteLesson joins a successful rerun to a failure and repair that
+// straddled a curator watermark. Never replay previous human input or move
+// the watermark. Only add the relevant proof when the window has room.
+func (st *Store) CompleteLesson(ctx context.Context, sessionID string, watermark int, window *ExtractionWindow) error {
+	if watermark == 0 || !slices.ContainsFunc(window.Observations, func(o Observation) bool {
+		return o.Kind == EvidenceValidation && o.Outcome == OutcomeSucceeded
+	}) {
+		return nil
+	}
+	previous, err := st.ObservationsForSession(ctx, sessionID, max(0, watermark-2), watermark)
+	if err != nil {
+		return err
+	}
+	chain := slices.Concat(previous, window.Observations)
+	for i := len(previous); i < len(chain); i++ {
+		pass := chain[i]
+		if pass.Kind != EvidenceValidation || pass.Outcome != OutcomeSucceeded {
+			continue
+		}
+		change := -1
+		for j := i - 1; j >= 0; j-- {
+			item := chain[j]
+			if item.Kind == EvidenceChange && item.Outcome == OutcomeSucceeded && change == -1 {
+				change = j
+			}
+			if item.Kind != EvidenceValidation || item.Method != pass.Method || item.Conditions != pass.Conditions {
+				continue
+			}
+			if j >= len(previous) || item.Outcome != OutcomeFailed || change == -1 {
+				break
+			}
+			prefix := []Observation{item}
+			if change < len(previous) {
+				prefix = append(prefix, chain[change])
+			}
+			if observationBytes(prefix)+observationBytes(window.Observations)+len(window.Transcript) <= extractionInputBytes {
+				window.Observations = append(prefix, window.Observations...)
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
 // PrepareExtractionInput builds one curator request from the previous summary,
-// the existing memory titles and a planned window.
-func PrepareExtractionInput(previousSummary, existingTitles string, window ExtractionWindow) rootprompt.MemoryExtractionInput {
+// the existing assertions and a planned window.
+func PrepareExtractionInput(previousSummary, existingRecords string, window ExtractionWindow) rootprompt.MemoryExtractionInput {
 	input := rootprompt.MemoryExtractionInput{
 		PreviousSummary: TruncateMiddle(Redact(previousSummary), maxTurnTextBytes),
-		ExistingTitles:  TruncateBytes(Redact(existingTitles), 4096),
+		ExistingRecords: TruncateBytes(Redact(existingRecords), 4096),
 		Transcript:      window.Transcript,
 	}
 	for _, observation := range window.Observations {
@@ -127,14 +282,36 @@ func PrepareExtractionInput(previousSummary, existingTitles string, window Extra
 	return input
 }
 
+// A curator can cite a short, reusable example instead of retyping fragile
+// syntax. Accept only one intact literal block from a cited human statement.
+// Never copy assistant answers, tool output, partial or redacted snippets.
+func citedExample(o Observation) string {
+	const fence = "```"
+	if o.Kind != EvidenceUser || len(o.Summary) > MaxEvidenceSummaryBytes ||
+		strings.Contains(o.Summary, "bytes omitted ...]") || strings.Contains(o.Summary, "[redacted") ||
+		strings.Count(o.Summary, fence) != 2 {
+		return ""
+	}
+	before, tail, _ := strings.Cut(o.Summary, fence)
+	if before != "" && !strings.HasSuffix(before, "\n") {
+		return ""
+	}
+	block, after, ok := strings.Cut(tail, "\n"+fence)
+	_, body, hasBody := strings.Cut(block, "\n")
+	if !ok || !hasBody || strings.TrimSpace(body) == "" || after != "" && !strings.HasPrefix(after, "\n") {
+		return ""
+	}
+	return fence + block + "\n" + fence
+}
+
 func GroundExtraction(result ExtractionResult, observations []Observation, sessionID, provenance string) []Record {
 	var records []Record
+	examples := make(map[int]bool)
 	for _, candidate := range result.Memories {
 		var evidence []Evidence
 		valid := len(candidate.Evidence) > 0 && len(candidate.Evidence) <= MaxEvidence
-		lastFailure := -1
-		validatedAfterFailure := false
-		changedAfterFailure := false
+		var cited []evidenceObservation
+		var changedPaths []string
 		seen := make(map[int]bool)
 		for _, index := range candidate.Evidence {
 			if index < 0 || index >= len(observations) || seen[index] {
@@ -143,44 +320,49 @@ func GroundExtraction(result ExtractionResult, observations []Observation, sessi
 			}
 			seen[index] = true
 			observation := observations[index]
-			if observation.SessionID != sessionID || !scopeSupported(candidate.Paths, observation.Paths, observation.Kind) {
+			if observation.SessionID != sessionID {
+				valid = false
+				break
+			}
+			if candidate.Kind == KindLesson {
+				cited = append(cited, evidenceObservation{Observation: observation, Position: index})
+				if observation.Kind == EvidenceChange && observation.Outcome == OutcomeSucceeded {
+					changedPaths = append(changedPaths, observation.Paths...)
+				}
+			} else if !scopeSupported(candidate.Paths, observation.Paths, observation.Kind) {
 				valid = false
 				break
 			}
 			evidence = append(evidence, observation.Evidence)
-			if observation.Outcome == OutcomeFailed && (observation.Kind == EvidenceValidation || observation.Kind == EvidenceTool) {
-				lastFailure = index
-			}
 		}
 		if candidate.Kind == KindLesson {
-			for _, index := range candidate.Evidence {
-				if index >= 0 && index < len(observations) && index > lastFailure && lastFailure >= 0 {
-					observation := observations[index]
-					failure := observations[lastFailure]
-					if observation.Kind == EvidenceChange && observation.Outcome == OutcomeSucceeded {
-						changedAfterFailure = true
-					}
-					if observation.Kind == EvidenceValidation && observation.Outcome == OutcomeSucceeded &&
-						observation.Method == failure.Method && observation.Conditions == failure.Conditions {
-						for _, changeIndex := range candidate.Evidence {
-							if changeIndex > lastFailure && changeIndex < index && changeIndex >= 0 && changeIndex < len(observations) &&
-								observations[changeIndex].Kind == EvidenceChange && observations[changeIndex].Outcome == OutcomeSucceeded {
-								validatedAfterFailure = true
-							}
-						}
-					}
-				}
-			}
-			valid = valid && changedAfterFailure && validatedAfterFailure && strings.TrimSpace(candidate.AppliesWhen) != ""
+			// A validation command usually carries no path operand. Ground the
+			// proposed scope in the verified change, not the command's display text.
+			valid = valid && supportedLessonObservations(cited) && scopeSupported(candidate.Paths, changedPaths, EvidenceChange)
 		}
-		if !valid || !supportsKnowledge(candidate.Kind, evidence) {
+		if !valid || !supportsKnowledge(candidate.Kind, evidence) || !supportedQuantities(candidate, observations) {
 			continue
+		}
+		if from := candidate.ExampleFrom; from != nil {
+			if candidate.Kind != KindConvention || !seen[*from] || examples[*from] {
+				continue
+			}
+			block := citedExample(observations[*from])
+			if block == "" {
+				continue
+			}
+			if !strings.Contains(candidate.Content, block) {
+				candidate.Content += "\n" + block
+			}
 		}
 		record := Record{Kind: candidate.Kind, Title: candidate.Title, Content: candidate.Content,
 			Importance: candidate.Importance, ScopePaths: candidate.Paths, AppliesWhen: candidate.AppliesWhen,
 			Evidence: evidence, Source: SourceAuto, SourceSessionID: sessionID, Provenance: provenance}
 		if err := validateKindDefaults(&record); err != nil {
 			continue
+		}
+		if from := candidate.ExampleFrom; from != nil {
+			examples[*from] = true
 		}
 		records = append(records, record)
 	}
@@ -197,7 +379,7 @@ func GroundRestatements(result ExtractionResult, observations []Observation, ses
 		}
 		reinforcement := Reinforcement{ID: restated.ID}
 		for _, index := range restated.Evidence {
-			if index < 0 || index >= len(observations) || observations[index].SessionID != sessionID {
+			if index < 0 || index >= len(observations) || observations[index].SessionID != sessionID || observations[index].Kind != EvidenceUser {
 				reinforcement.Evidence = nil
 				break
 			}
@@ -236,6 +418,7 @@ type ExtractionBatch struct {
 	ExpectedGeneration int64
 	Records            []Record
 	Reinforcements     []Reinforcement
+	Feedback           []Feedback
 	Summary            *SessionSummary
 }
 
@@ -256,7 +439,7 @@ func (st *Store) KnowledgeGeneration(ctx context.Context) (int64, error) {
 // CommitExtraction applies one curator window and advances its watermark together.
 func (st *Store) CommitExtraction(ctx context.Context, batch ExtractionBatch) (ExtractionCommit, error) {
 	var commit ExtractionCommit
-	if batch.SessionID == "" || batch.ThroughTurn <= batch.ExpectedWatermark || len(batch.Records) > 5 || len(batch.Reinforcements) > 5 {
+	if batch.SessionID == "" || batch.ThroughTurn <= batch.ExpectedWatermark || len(batch.Records) > 5 || len(batch.Reinforcements) > 5 || len(batch.Feedback) > 5 {
 		return commit, fmt.Errorf("memory: invalid extraction batch")
 	}
 	tx, err := st.db.BeginTx(ctx, nil)
@@ -281,12 +464,22 @@ func (st *Store) CommitExtraction(ctx context.Context, batch ExtractionBatch) (E
 			return commit, fmt.Errorf("%w: extraction %s changed", ErrRevisionConflict, key)
 		}
 	}
+	if err := feedbackTx(ctx, tx, batch.Feedback); err != nil {
+		return commit, err
+	}
 	reinforce := func(id string, evidence []Evidence) error {
 		record, changed, err := reinforceTx(ctx, tx, id, evidence, batch.SessionID)
 		if err == nil && changed {
 			commit.Reinforced = append(commit.Reinforced, record)
 		}
 		return err
+	}
+	// A proposal is not evidence that an assertion was repeated. Resolve
+	// support after feedback so a veto cannot also suppress its replacement.
+	for _, reinforcement := range batch.Reinforcements {
+		if err := reinforce(reinforcement.ID, reinforcement.Evidence); err != nil {
+			return commit, err
+		}
 	}
 	for _, record := range batch.Records {
 		if record.Source != SourceAuto || record.SourceSessionID != batch.SessionID {
@@ -295,27 +488,32 @@ func (st *Store) CommitExtraction(ctx context.Context, batch ExtractionBatch) (E
 		if err := validateKindDefaults(&record); err != nil {
 			return commit, err
 		}
-		// The same knowledge stated again strengthens the record that holds it.
-		var existing string
-		switch err := tx.QueryRowContext(ctx, `SELECT id FROM workspace_memories WHERE kind=? AND lower(trim(title))=lower(trim(?)) ORDER BY status = ? DESC LIMIT 1`, record.Kind, record.Title, StatusActive).Scan(&existing); {
-		case err == nil:
-			if err := reinforce(existing, record.Evidence); err != nil {
+		// A title is not an assertion. Never let a correction reinforce the
+		// very advice it contradicts. Match explicit restatements by ID.
+		existing, err := scanRecord(tx.QueryRowContext(ctx, `SELECT `+recordSelectColumns+` FROM workspace_memories
+			WHERE kind=? AND (content=? OR lower(trim(title))=lower(trim(?))) ORDER BY status=? DESC, content=? DESC, id LIMIT 1`,
+			record.Kind, record.Content, record.Title, StatusActive, record.Content))
+		if err == nil && sameApplicability(existing, record) && assertionText(existing.Content) == assertionText(record.Content) {
+			if err := reinforce(existing.ID, record.Evidence); err != nil {
 				return commit, err
 			}
 			continue
-		case !errors.Is(err, sql.ErrNoRows):
+		}
+		if err == nil && sameApplicability(existing, record) && slices.ContainsFunc(commit.Reinforced, func(r Record) bool {
+			return r.ID == existing.ID && slices.ContainsFunc(record.Evidence, func(e Evidence) bool {
+				return e.Kind == EvidenceUser && slices.Contains(r.Evidence, e)
+			})
+		}) {
+			continue
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return commit, err
 		}
-		record, err := rememberTx(ctx, tx, record)
+		record, err = rememberTx(ctx, tx, record)
 		if err != nil {
 			return commit, err
 		}
 		commit.Saved = append(commit.Saved, record)
-	}
-	for _, reinforcement := range batch.Reinforcements {
-		if err := reinforce(reinforcement.ID, reinforcement.Evidence); err != nil {
-			return commit, err
-		}
 	}
 	if batch.Summary != nil {
 		if batch.Summary.SessionID != batch.SessionID {
@@ -340,15 +538,24 @@ func (st *Store) CommitExtraction(ctx context.Context, batch ExtractionBatch) (E
 // record's text and authority; only its evidence and freshness change, as an
 // audited revision. Retired records and already cited evidence change nothing.
 func reinforceTx(ctx context.Context, tx *sql.Tx, id string, evidence []Evidence, sessionID string) (Record, bool, error) {
-	record, err := scanRecord(tx.QueryRowContext(ctx, `SELECT `+recordSelectColumns+` FROM workspace_memories WHERE id=? AND status=?`, id, StatusActive))
+	record, err := scanRecord(tx.QueryRowContext(ctx, `SELECT `+recordSelectColumns+` FROM workspace_memories m WHERE id=? AND status=?
+		AND NOT EXISTS(SELECT 1 FROM memory_feedback f WHERE f.memory_id=m.id AND f.revision=m.revision AND f.kind=?)`, id, StatusActive, FeedbackContradicted))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, false, nil
 	}
 	if err != nil {
 		return Record{}, false, err
 	}
+	grounded, err := groundedEvidenceTx(ctx, tx, evidence)
+	if err != nil {
+		return Record{}, false, err
+	}
 	added := false
-	for _, item := range evidence {
+	for _, observation := range grounded {
+		item := observation.Evidence
+		if item.Kind != EvidenceUser || item.SessionID != sessionID || !supportsRestatement(record, item.Summary) {
+			continue
+		}
 		if !slices.ContainsFunc(record.Evidence, func(known Evidence) bool {
 			return known.SessionID == item.SessionID && known.MessageID == item.MessageID && known.ToolCallID == item.ToolCallID
 		}) {

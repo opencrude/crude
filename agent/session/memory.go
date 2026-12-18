@@ -3,8 +3,10 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,7 +14,6 @@ import (
 	"crude/agent/memory"
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
-	"crude/agent/sessiondb"
 	"crude/agent/tools"
 	"crude/types/setting"
 	"crude/types/toolresult"
@@ -195,9 +196,7 @@ func (s *Session) touchedFilesSnapshot() []string {
 // recall over what the human just wrote plus IDE context, packed under the
 // recall token budget. Revisions already in context are not sent again.
 // Exposure is logged without reinforcing knowledge.
-func (s *Session) recallMemoryContext(
-	ctx context.Context, query string, activePaths []string, shown map[memory.RevisionRef]bool,
-) (string, error) {
+func (s *Session) recallMemoryContext(ctx context.Context, request memory.RecallQuery, history bool) (string, error) {
 	store := s.MemoryStore()
 	if store == nil {
 		return "", nil
@@ -212,27 +211,44 @@ func (s *Session) recallMemoryContext(
 	}
 	defer done()
 	limit, budget := settings.RecallLimitOrDefault(defaultRecallLimit), settings.RecallBudgetOrDefault(defaultRecallBudgetTokens)
-	request := memory.RecallQuery{
-		Text:         query,
-		ActivePaths:  activePaths,
-		TouchedPaths: s.touchedFilesSnapshot(),
-		Limit:        limit,
-		BudgetTokens: budget,
-		Exclude:      shown,
-	}
-	if shown != nil && s.archive.tailOnly {
-		request.WasShown = func(ref memory.RevisionRef) (bool, error) {
-			return sessiondb.ArchiveSawMemory(s.db, s.sessionID, ref.ID, ref.Revision)
-		}
-	}
+	request.Automatic = true
+	request.Limit = 50
 	records, err := store.Recall(ctx, request)
 	if err != nil {
 		return "", fmt.Errorf("recall workspace memory: %w", err)
 	}
-	if len(records) == 0 {
-		return "", nil
+	records = fitRecall(records, limit, budget)
+	var previous string
+	if history {
+		previous, err = previousSessionContext(ctx, store, s.sessionID, request.Text, records, budget-memory.EstimateTokens(recallBlock(records)))
+		if err != nil {
+			return "", err
+		}
 	}
-	return projectRecall(ctx, store, records, s.sessionID, "automatic")
+	if len(records) == 0 {
+		return previous, nil
+	}
+	block, err := projectRecall(ctx, store, records, s.sessionID, "automatic")
+	if err == nil && previous != "" {
+		block = strings.TrimSpace(block + "\n\n" + previous)
+	}
+	return block, err
+}
+
+// Measure the escaped projection, not evidence that is never sent. A large
+// first candidate must not prevent a smaller, qualifying one from fitting.
+func fitRecall(records []memory.ScoredRecord, limit, budget int) []memory.ScoredRecord {
+	selected := records[:0]
+	for _, record := range records {
+		if len(selected) == limit {
+			break
+		}
+		next := append(selected, record)
+		if memory.EstimateTokens(recallBlock(next)) <= budget {
+			selected = next
+		}
+	}
+	return selected
 }
 
 func projectRecall(ctx context.Context, store *memory.Store, records []memory.ScoredRecord, sessionID, kind string) (string, error) {
@@ -241,6 +257,9 @@ func projectRecall(ctx context.Context, store *memory.Store, records []memory.Sc
 		refs = append(refs, memory.RevisionRef{ID: record.ID, Revision: record.Revision})
 	}
 	if err := store.Expose(ctx, refs, sessionID, kind); err != nil {
+		if errors.Is(err, memory.ErrRevisionConflict) {
+			return "", nil
+		}
 		return "", fmt.Errorf("record workspace memory exposure: %w", err)
 	}
 	return recallBlock(records), nil
@@ -257,18 +276,12 @@ func recallBlock(records []memory.ScoredRecord) string {
 }
 
 // previousSessionContext builds the continuity block injected on the first
-// turn of a session: the most recent prior session summaries.
-func (s *Session) previousSessionContext(ctx context.Context) (string, error) {
-	store := s.MemoryStore()
-	if store == nil || !s.memorySettings().AutoRecallEnabled() {
+// turn of a session. A completed summary must not compete with current knowledge.
+func previousSessionContext(ctx context.Context, store *memory.Store, sessionID, query string, records []memory.ScoredRecord, budget int) (string, error) {
+	if budget <= 0 {
 		return "", nil
 	}
-	ctx, done, ok := s.memoryJobs.operation(ctx)
-	if !ok {
-		return "", nil
-	}
-	defer done()
-	summaries, err := store.LatestSummaries(ctx, s.sessionID, 2)
+	summaries, err := store.RelatedSummaries(ctx, sessionID, query)
 	if err != nil {
 		return "", fmt.Errorf("load previous session summaries: %w", err)
 	}
@@ -277,12 +290,23 @@ func (s *Session) previousSessionContext(ctx context.Context) (string, error) {
 	}
 	projection := make([]rootprompt.PreviousSession, 0, len(summaries))
 	for _, summary := range summaries {
+		unfinished := summary.Outcome == "in-progress" || summary.Outcome == "blocked"
+		covered := slices.ContainsFunc(records, func(r memory.ScoredRecord) bool { return r.SourceSessionID == summary.SessionID })
+		if covered || len(records) > 0 && !unfinished {
+			continue
+		}
 		title := summary.Title
 		if title == "" {
 			title = "Session " + summary.SessionID
 		}
-		projection = append(projection, rootprompt.PreviousSession{ID: summary.SessionID, Title: title, Age: formatAge(summary.UpdatedAt),
+		next := append(projection, rootprompt.PreviousSession{ID: summary.SessionID, Title: title, Age: formatAge(summary.UpdatedAt),
 			Summary: summary.Summary, Outcome: summary.Outcome, KeyFiles: append([]string(nil), summary.KeyFiles...)})
+		if memory.EstimateTokens(rootprompt.PreviousSessions(next)) <= budget {
+			projection = next
+		}
+		if len(projection) == 2 {
+			break
+		}
 	}
 	return rootprompt.PreviousSessions(projection), nil
 }
@@ -377,7 +401,7 @@ func (s *Session) executeMemoryTool(
 			// Explicit empty answer: silent recall failures are a known
 			// agent-memory failure mode.
 			return tools.ToolResult{Content: fmt.Sprintf(
-				"No workspace memories matched %q. Memory search is working; nothing has been stored about this yet.",
+				"No workspace memories matched %q. Try other search terms.",
 				query,
 			)}, true, nil
 		}
@@ -385,8 +409,13 @@ func (s *Session) executeMemoryTool(
 		results := make([]map[string]any, 0, len(records))
 		for _, record := range records {
 			refs = append(refs, memory.RevisionRef{ID: record.ID, Revision: record.Revision})
+			contested, err := store.Contradicted(ctx, record.ID, record.Revision)
+			if err != nil {
+				return tools.ToolResult{}, true, err
+			}
 			results = append(results, map[string]any{
-				"id": record.ID, "revision": record.Revision, "kind": record.Kind, "title": record.Title,
+				"contradicted": contested,
+				"id":           record.ID, "revision": record.Revision, "kind": record.Kind, "title": record.Title,
 				"content": record.Content, "importance": record.Importance,
 				"pinned": record.Pinned, "status": record.Status,
 				"source": record.Source, "evidence_count": len(record.Evidence),

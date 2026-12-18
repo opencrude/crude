@@ -187,6 +187,10 @@ func evidenceOrigin(item Evidence) string {
 
 func supportedLessonObservations(observations []evidenceObservation) bool {
 	before := func(first, second evidenceObservation) bool {
+		// Siblings in a parallel tool result are not sequential evidence.
+		if first.MessageID != "" && first.MessageID == second.MessageID {
+			return false
+		}
 		return first.Turn < second.Turn || (first.Turn == second.Turn && first.Position < second.Position)
 	}
 	for _, failure := range observations {
@@ -368,9 +372,11 @@ func (st *Store) Expose(ctx context.Context, refs []RevisionRef, sessionID, kind
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, ref := range refs {
-		if kind == "ranked" {
+		if kind != "recall" {
 			var active int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM workspace_memories WHERE id=? AND revision=? AND status=?`, ref.ID, ref.Revision, StatusActive).Scan(&active); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM workspace_memories WHERE id=? AND revision=? AND status=?
+				AND NOT EXISTS (SELECT 1 FROM memory_feedback WHERE memory_id=? AND revision=? AND kind=?)`,
+				ref.ID, ref.Revision, StatusActive, ref.ID, ref.Revision, FeedbackContradicted).Scan(&active); err != nil {
 				return err
 			}
 			if active != 1 {
@@ -408,6 +414,13 @@ func (st *Store) Feedback(ctx context.Context, items []Feedback) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := feedbackTx(ctx, tx, items); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func feedbackTx(ctx context.Context, tx *sql.Tx, items []Feedback) error {
 	for index, item := range items {
 		switch item.Kind {
 		case FeedbackUseful, FeedbackMisleading, FeedbackContradicted, FeedbackNotApplicable:
@@ -426,6 +439,16 @@ func (st *Store) Feedback(ctx context.Context, items []Feedback) error {
 		if err := revisionExistsTx(ctx, tx, item.RevisionRef); err != nil {
 			return err
 		}
+		if item.Kind == FeedbackContradicted || item.Actor == ActorAuto {
+			observations, err := groundedEvidenceTx(ctx, tx, item.Evidence)
+			if err != nil {
+				return err
+			}
+			item.Evidence = nil
+			for _, observation := range observations {
+				item.Evidence = append(item.Evidence, observation.Evidence)
+			}
+		}
 		payload, err := json.Marshal(item.Evidence)
 		if err != nil {
 			return err
@@ -438,7 +461,7 @@ func (st *Store) Feedback(ctx context.Context, items []Feedback) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (st *Store) FeedbackForMemory(ctx context.Context, id string, limit int) ([]Feedback, error) {

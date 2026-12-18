@@ -26,6 +26,41 @@ func TestMemoryShutdownCancelsMaintenanceDelay(t *testing.T) {
 	}
 }
 
+func TestMemoryTurnArrivingDuringLearningReachesCurator(t *testing.T) {
+	store := newTestMemoryStore(t)
+	server := providersim.New(t)
+	gate := providersim.NewGate()
+	t.Cleanup(gate.Release)
+	server.Script(providersim.Text(`{"memories":[]}`).WithGate(gate), providersim.Text(`{"memories":[]}`))
+	cfg := modelAttributionConfig(server.BaseURL(providersim.Chat), "curator")
+	cfg.Memory.ExtractEveryTurns = 1
+	s := &Session{sessionID: "overlap", memoryStore: store, cfg: cfg}
+	defer s.finishMemoryJobs()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for turn := 1; turn <= 2; turn++ {
+		if err := s.afterTurnMemory(turn, []provider.ChatMessage{provider.NewTextMessage("user", fmt.Sprintf("Question %d", turn))}, "Done."); err != nil {
+			t.Fatal(err)
+		}
+		if turn == 1 {
+			if err := gate.Wait(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	gate.Release()
+	for s.extractWatermark(ctx, store, s.sessionID) != 2 {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("later turn stranded behind earlier extraction; requests=%d", len(server.Requests()))
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if len(server.Requests()) != 2 {
+		t.Fatal("duplicate curator requests")
+	}
+}
+
 func TestMemoryShutdownFinishesDurableTurnMirror(t *testing.T) {
 	store := newTestMemoryStore(t)
 	s := &Session{sessionID: "mirror", memoryStore: store}

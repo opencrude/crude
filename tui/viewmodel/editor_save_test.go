@@ -245,8 +245,8 @@ func TestExternalDeletionBecomesExplicitRecreatableConflict(t *testing.T) {
 	}
 	msg := app.refreshEditorDiskCmd(ed)().(editorDiskResultMsg)
 	app.applyEditorDisk(msg)
-	if !ed.Modified() || app.editor.saves[ed.BufferID()] == nil {
-		t.Fatal("deletion did not become a visible conflict")
+	if conflict, removed := app.editor.diskState(ed); !conflict || !removed || ed.Modified() {
+		t.Fatal("deletion must be visible but must not fabricate unsaved edits")
 	}
 	finishSaveCommand(t, app, app.requestEditorSave(ed, docsave.Manual, false))
 	data, err := os.ReadFile(path)
