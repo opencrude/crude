@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -396,10 +398,14 @@ func scopeSupported(paths, observedPaths []string, kind string) bool {
 	if len(paths) == 0 || kind == EvidenceUser {
 		return true
 	}
-	for _, path := range paths {
+	// Tools record paths with the host separator, and the curator writes
+	// them with "/". Compare both in slash form, as inScope does.
+	for _, scope := range paths {
+		scope = slashPath(scope)
 		matched := false
 		for _, observed := range observedPaths {
-			if observed == path || strings.HasPrefix(observed, strings.TrimSuffix(path, "/")+"/") {
+			observed = slashPath(observed)
+			if observed == scope || strings.HasPrefix(observed, strings.TrimSuffix(scope, "/")+"/") {
 				matched = true
 				break
 			}
@@ -409,6 +415,11 @@ func scopeSupported(paths, observedPaths []string, kind string) bool {
 		}
 	}
 	return true
+}
+
+// slashPath cleans p and writes it with "/" on every system.
+func slashPath(p string) string {
+	return path.Clean(filepath.ToSlash(p))
 }
 
 type ExtractionBatch struct {
