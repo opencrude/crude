@@ -392,7 +392,8 @@ func (c *Config) ValidateSelectedAgent() error {
 	return err
 }
 
-// CategoryConfig resolves a role's effective configuration live:
+// CategoryConfig resolves Memory Agent through MemoryCategory and ordinary
+// roles through their live main-agent inheritance:
 //
 //	role with stored manual values    → those values
 //	role marked Inherit="main"        → this session's main agent
@@ -403,6 +404,9 @@ func (c *Config) ValidateSelectedAgent() error {
 //
 // Editing the source therefore propagates to every role that inherits it.
 func (c *Config) CategoryConfig(category string) CategoryConfig {
+	if category == CategoryMemory {
+		return c.MemoryCategory()
+	}
 	if category == "" || category == CategoryDefault {
 		return c.ActiveDefaultCategory()
 	}

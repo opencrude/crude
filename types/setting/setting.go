@@ -109,7 +109,7 @@ type AgentProfile struct {
 }
 
 // DefaultAgentRoleCategories is the single reset/initialization source for
-// shipped roles. Memory inherits the main connection unless explicitly edited.
+// shipped roles. Memory follows Errand's account and model unless overridden.
 func DefaultAgentRoleCategories() map[string]Category {
 	return map[string]Category{
 		"default": {},

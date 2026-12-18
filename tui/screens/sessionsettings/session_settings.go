@@ -351,7 +351,7 @@ func (s *Screen) applyModelToEffective(id string) {
 	if s.role == "" || id == "" {
 		return
 	}
-	cfg := categoryFor(s.effective, s.base, s.role)
+	cfg := s.roleCategory(s.role)
 	cfg.Inherit = ""
 	cfg.Model = id
 	if !strings.HasPrefix(s.role, "profile/") {
@@ -378,7 +378,7 @@ func (s *Screen) applyProviderToEffective(id string) {
 	if !ok {
 		return
 	}
-	cfg := categoryFor(s.effective, s.base, s.role)
+	cfg := s.roleCategory(s.role)
 	if cfg.AccountID != id {
 		cfg.Model = ""
 	}
@@ -542,7 +542,7 @@ func (s *Screen) openRoot() {
 	s.page, s.role = rootPage, ""
 	model := ui.NewFormModel()
 	for _, role := range agentRoles {
-		cfg := categoryFor(s.effective, s.base, role.Key)
+		cfg := s.roleCategory(role.Key)
 		over := s.overrides[role.Key]
 		_, overridden := s.overrides[role.Key]
 		inheritedFrom := "workspace"
@@ -564,7 +564,7 @@ func (s *Screen) openRoot() {
 	slices.Sort(names)
 	for _, name := range names {
 		key := "profile/" + name
-		cfg := categoryFor(s.effective, s.base, key)
+		cfg := s.roleCategory(key)
 		_, overridden := s.overrides[key]
 		model.AddField(&ui.FieldState{
 			ID: key, Label: name, Type: ui.FieldNav,
@@ -691,7 +691,7 @@ func (s *Screen) openRole(role string) {
 		return
 	}
 	s.page, s.role = rolePage, role
-	cfg := categoryFor(s.effective, s.base, role)
+	cfg := s.roleCategory(role)
 	thinking := cfg.ThinkingEffort
 	if thinking == "" {
 		thinking = "none"
@@ -806,13 +806,13 @@ func (s *Screen) currentAccountID() string {
 			return f.Value.String()
 		}
 	}
-	return categoryFor(s.effective, s.base, s.role).AccountID
+	return s.roleCategory(s.role).AccountID
 }
 func (s *Screen) currentProviderID() string {
 	if id := s.currentAccountID(); id != "" {
 		return s.accounts[id].ProviderID
 	}
-	cfg := categoryFor(s.effective, s.base, s.role)
+	cfg := s.roleCategory(s.role)
 	if cfg.Provider != "" {
 		return cfg.Provider
 	}
@@ -1304,7 +1304,7 @@ func (s *Screen) applyRoleForm() {
 	if s.page != rolePage {
 		return
 	}
-	cfg := categoryFor(s.effective, s.base, s.role)
+	cfg := s.roleCategory(s.role)
 	cfg.AccountID = s.formModel.Field(fieldProvider).Value.String()
 	if cfg.AccountID != "" {
 		if a, ok := s.accounts[cfg.AccountID]; ok {
@@ -1367,9 +1367,9 @@ func (s *Screen) applyRoleForm() {
 		var parent setting.Category
 		switch {
 		case s.role == "default" && s.effective.SessionMainAgent != "":
-			parent = categoryFor(s.effective, s.base, s.effective.SessionMainAgent)
+			parent = s.roleCategory(s.effective.SessionMainAgent)
 		case override.Inherit == "main":
-			parent = categoryFor(s.effective, s.base, "default")
+			parent = s.roleCategory("default")
 		default:
 			parent = categoryFor(s.base, s.base, s.role)
 		}
@@ -1444,13 +1444,14 @@ func (s *Screen) ToSettings() setting.Settings {
 	settings.SessionMemoryEnabled = cloneBoolPtr(s.effective.SessionMemoryEnabled)
 	settings.SessionMaxSubAgents = cloneIntPtr(s.effective.SessionMaxSubAgents)
 	settings.SessionMainAgent = s.effective.SessionMainAgent
-	// The Memory Agent role is stored alongside the other roles in
-	// Agents.Categories["memory"] but resolved as the session's memory
-	// category. Fold it into Memory.MemoryCategory so the backend picks up a
-	// per-session override (an explicit setting or an inherit marker). When the
-	// role has no session category, Memory.MemoryCategory is already the
-	// authoritative workspace value and must be left alone.
-	if cfg, ok := settings.Agents.Categories[memoryRole]; ok {
+	// Keep the preview current even if Errand changed after the memory edit.
+	// Only SessionOverrides is saved, never the inherited connection.
+	if override, ok := s.overrides[memoryRole]; ok {
+		cfg := s.roleCategory(memoryRole)
+		if override.Inherit != "" {
+			cfg = override
+		}
+		setCategory(&settings, memoryRole, cfg)
 		settings.Memory.MemoryCategory = cfg
 	}
 	main := categoryFor(settings, s.base, "default")
@@ -1508,7 +1509,32 @@ func (s *Screen) Semantics() ui.Semantics {
 // memoryRole is the memory agent's role key. Unlike the sub-agent roles it has
 // no workspace entry in Agents.Categories: its configuration is owned by
 // Memory.MemoryCategory, so it resolves through that field.
-const memoryRole = "memory"
+const memoryRole = setting.MemoryRoleID
+
+// roleCategory resolves the draft, including edits made since the session
+// snapshot. A resolved Memory Agent row is not a pin: rebuild its connection
+// from explicit choices so a Thinking-only edit keeps following Errand.
+func (s *Screen) roleCategory(role string) setting.Category {
+	cfg := categoryFor(s.effective, s.base, role)
+	if role != memoryRole {
+		return cfg
+	}
+	pin := s.overrides[memoryRole]
+	if pin.Inherit != "" {
+		return cfg
+	}
+	memory := s.base.Memory.MemoryCategory
+	account, model := setting.InheritRoleModel(pin.AccountID, pin.Model, memory.AccountID, memory.Model)
+	errand := categoryFor(s.effective, s.base, setting.ErrandRoleID)
+	cfg.AccountID, cfg.Model = setting.InheritAgentModel(account, model, errand.AccountID, errand.Model)
+	if cfg.Model == "" {
+		cfg.Model = setting.CodexRoleModel(memoryRole, s.accounts[cfg.AccountID])
+	}
+	if a, ok := s.accounts[cfg.AccountID]; ok {
+		cfg.Provider = a.ProviderID
+	}
+	return cfg
+}
 
 // categoryFor returns a role's effective category for display. It resolves
 // live-inheritance markers so a role pointed at the main/workspace agent shows
@@ -1574,30 +1600,8 @@ func categoryFor(settings, base setting.Settings, role string) setting.Category 
 		}
 		return cfg
 	}
-	// The memory agent's authoritative setting is Memory.MemoryCategory, not
-	// Agents.Categories. A session override publishes the latter, but without
-	// one the role must still show its own configured provider/model rather
-	// than silently displaying the main agent's; that display is what the
-	// role form prefills, so getting it wrong makes Apply overwrite the real
-	// override with the main agent's model.
 	if role == memoryRole {
-		if cat := settings.Memory.MemoryCategory; cat.Provider != "" || cat.AccountID != "" || cat.Model != "" || cat.ThinkingEffort != "" || cat.ServiceTier != "" {
-			// Copy the compaction pointer so the role category and
-			// Memory.MemoryCategory never alias one int.
-			cat.ContextCompactionPercent = cloneIntPtr(cat.ContextCompactionPercent)
-			cat.ContextRetentionTokens = cloneIntPtr(cat.ContextRetentionTokens)
-			main := categoryFor(settings, base, "default")
-			if cat.AccountID == "" {
-				cat.AccountID = main.AccountID
-			}
-			if cat.Model == "" {
-				cat.Model = main.Model
-			}
-			if cat.ThinkingEffort == "" {
-				cat.ThinkingEffort = main.ThinkingEffort
-			}
-			return cat
-		}
+		return setting.CloneCategory(settings.Memory.MemoryCategory)
 	}
 	// A role with no explicit category inherits the session main agent.
 	return categoryFor(settings, base, "default")
