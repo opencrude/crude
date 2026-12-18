@@ -398,14 +398,19 @@ func TestRunnerCancelStopsTheAgentPrompt(t *testing.T) {
 	if result.doneReason() != "cancelled" {
 		t.Fatalf("done reason %q", result.doneReason())
 	}
-	sawCancel := false
-	for _, entry := range readFakeLog(t, run.logPath) {
-		if entry.Method == "cancel" {
-			sawCancel = true
+	// The SDK ends the agent's prompt before it calls the agent's Cancel
+	// handler, so the turn can end before the log has the cancel entry.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		for _, entry := range readFakeLog(t, run.logPath) {
+			if entry.Method == "cancel" {
+				return
+			}
 		}
-	}
-	if !sawCancel {
-		t.Fatal("Crude did not send session/cancel to the agent")
+		if time.Now().After(deadline) {
+			t.Fatal("Crude did not send session/cancel to the agent")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
