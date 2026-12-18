@@ -99,6 +99,49 @@ func openSettingsDeck(t *testing.T, st setting.Settings) *Screen {
 	return screen
 }
 
+func TestMemoryAgentFollowsErrandUntilExplicitlyChanged(t *testing.T) {
+	cfg := memoryAgentCfg()
+	cfg.Memory.MemoryCategory = setting.Category{}
+	cfg.Agents.Profiles["test"].Categories[session.CategoryErrand] = session.CategoryConfig{
+		AccountID: "memory", Model: "errand-model", ThinkingEffort: "high", ServiceTier: "fast",
+	}
+	st := session.ConfigToSettings(cfg)
+	screen := openSettingsDeck(t, st)
+	check := func(model string) {
+		t.Helper()
+		if row := screen.formModel.Field(memoryRole).Columns; len(row) < 2 || row[0] != model || row[1] != "Memory" {
+			t.Errorf("Memory Agent row = %v, want %s on Memory", row, model)
+		}
+		screen.openRole(memoryRole)
+		if got := screen.formModel.Field(fieldModel).Value.String(); got != model {
+			t.Errorf("Memory Agent model field = %q, want %q", got, model)
+		}
+		if got := screen.formModel.Field(fieldProvider).Value.String(); got != "memory" {
+			t.Errorf("Memory Agent account field = %q, want memory", got)
+		}
+	}
+	check("errand-model")
+	screen.formModel.SetValue(fieldThinking, ui.StringValue("medium"))
+	screen.HandleAction(ui.EventContext{}, ui.Action{ID: "session-settings.role.apply"})
+	out := screen.ToSettings()
+	pin := out.SessionOverrides[memoryRole]
+	if pin.AccountID != "" || pin.Model != "" || pin.ThinkingEffort != "medium" || pin.ServiceTier != "" {
+		t.Fatalf("thinking edit pinned unrelated Memory Agent settings: %+v", pin)
+	}
+	screen.openRole(session.CategoryErrand)
+	screen.applyModelToEffective("new-errand")
+	screen.openRoot()
+	if got := screen.ToSettings().Memory.MemoryCategory.Model; got != "new-errand" {
+		t.Errorf("Memory Agent preview still uses %q after changing Errand", got)
+	}
+	check("new-errand")
+	screen.applyModelToEffective("my-memory")
+	screen.openRoot()
+	check("my-memory")
+	screen.HandleAction(ui.EventContext{}, ui.Action{ID: "session-settings.role.reset-workspace"})
+	check("new-errand")
+}
+
 // TestMemoryAgentRoleShowsItsOwnModel guards the memory role's projection. The
 // role's workspace-level source is Memory.MemoryCategory, not
 // Agents.Categories["memory"], so without this the row and the role form

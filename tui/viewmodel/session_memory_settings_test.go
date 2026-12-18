@@ -9,15 +9,24 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"crude/agent/session"
 	"crude/core/shellport"
 	"crude/internal/providersim"
 	"crude/tui/ui"
 	"crude/types/control"
 )
 
+func sessionMemoryModels(cfg *session.Config) {
+	roles := cfg.Agents.Profiles[cfg.Agents.ActiveProfile].Categories
+	errand := roles[session.CategoryErrand]
+	errand.Model = "errand-model"
+	roles[session.CategoryErrand] = errand
+	cfg.Memory.MemoryCategory.ThinkingEffort = "high"
+}
+
 func TestConnectedSessionMemorySettingsJourney(t *testing.T) {
 	server := providersim.New(t)
-	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), sessionMemoryModels)
 	root := t.TempDir()
 	one := newRemoteJourneyShell(t, runtime, root)
 	id := remoteJourneyCreate(t, one)
@@ -32,6 +41,11 @@ func TestConnectedSessionMemorySettingsJourney(t *testing.T) {
 	runAppCommand(t, one.app, cmd)
 	if one.app.sessionSettings() == nil {
 		t.Fatal("/settings did not open the active session's form")
+	}
+	frame := ansi.Strip(one.app.View().RenderContent())
+	_, after, found := strings.Cut(frame, "Memory Agent")
+	if row, _, _ := strings.Cut(after, "\n"); !found || !strings.Contains(row, "errand-model") {
+		t.Fatalf("new session did not show Errand's model for Memory Agent:\n%s", frame)
 	}
 	gateway := analysisControlGateway(t, runtime, one, root, []control.Effect{control.Read, control.Write})
 	for _, step := range []struct {
@@ -81,7 +95,7 @@ func TestSessionMemoryVisualAcceptance(t *testing.T) {
 		t.Skip("dedicated terminal capture")
 	}
 	server := providersim.New(t)
-	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), sessionMemoryModels)
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	remoteJourneyCreate(t, shell)
 	shell.app.openSessionSettings()

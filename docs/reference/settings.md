@@ -896,7 +896,9 @@ reads the current Codex sources (the approval review model and the newest
 listed Terra model) and fails when OpenAI changes them.
 
 Memory Agent uses no tools. Its account and model follow Errand unless the
-user chooses an override. Instructions and availability remain independent in
+user chooses an override. Session Settings shows the session's effective
+Errand connection in both the Memory Agent row and its editor. Changing only
+Thinking or Speed keeps that connection live. Instructions and availability remain independent in
 Agents, and recall and extraction cadence remain on the Memory page. Disabling Memory Agent
 stops its automatic jobs and recall without deleting stored memories.
 
