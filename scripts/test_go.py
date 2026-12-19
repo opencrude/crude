@@ -12,6 +12,7 @@ LARGE_PACKAGES = {
     "crude/core/projectpath": "./core/projectpath",
     "crude/agent/session": "./agent/session",
     "crude/agent/turnloop": "./agent/turnloop",
+    "crude/tui/imagepreview": "./tui/imagepreview",
     "crude/tui/viewmodel": "./tui/viewmodel",
     "crude/workspace": "./workspace",
     "crude/workspace/gitrepo": "./workspace/gitrepo",
