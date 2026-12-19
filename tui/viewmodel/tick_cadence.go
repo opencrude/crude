@@ -86,6 +86,7 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 // These known screen subtrees own their backgrounds; arbitrary focused controls
 // retain the conservative containing-region invalidation contract.
 func (m *App) invalidateClockContent(now time.Time) {
+	m.tickRemoteHost(now)
 	for _, body := range m.settings.pages {
 		if !body.TickPairing(now) && !body.NeedsAnimation() {
 			continue

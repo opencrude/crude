@@ -15243,8 +15243,8 @@ func (z GitUnstageReviewedResult) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Hello) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 7
-	o = append(o, 0x97)
+	// array header, size 6
+	o = append(o, 0x96)
 	o = msgp.AppendString(o, z.Schema)
 	o = msgp.AppendString(o, z.Build)
 	o = msgp.AppendString(o, z.ClientID)
@@ -15256,7 +15256,6 @@ func (z *Hello) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendString(o, z.Resume.SessionID)
 		o = msgp.AppendString(o, z.Resume.Secret)
 	}
-	o = msgp.AppendBool(o, z.SSHRelay)
 	if z.DataUpdate == nil {
 		o = msgp.AppendNil(o)
 	} else {
@@ -15280,8 +15279,8 @@ func (z *Hello) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 7 {
-		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+	if zb0001 != 6 {
+		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
 		return
 	}
 	z.Schema, bts, err = msgp.ReadStringBytes(bts)
@@ -15334,11 +15333,6 @@ func (z *Hello) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
-	z.SSHRelay, bts, err = msgp.ReadBoolBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "SSHRelay")
-		return
-	}
 	if msgp.IsNil(bts) {
 		bts, err = msgp.ReadNilBytes(bts)
 		if err != nil {
@@ -15386,7 +15380,6 @@ func (z *Hello) Msgsize() (s int) {
 	} else {
 		s += 1 + msgp.StringPrefixSize + len(z.Resume.SessionID) + msgp.StringPrefixSize + len(z.Resume.Secret)
 	}
-	s += msgp.BoolSize
 	if z.DataUpdate == nil {
 		s += msgp.NilSize
 	} else {

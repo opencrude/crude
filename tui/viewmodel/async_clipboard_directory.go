@@ -703,7 +703,7 @@ func (m *App) beginDirectoryAsyncLoadInternal(
 	state.directoryCancel[target] = cancel
 	browse := state.directoryBrowser
 	state.mu.Unlock()
-	files, remote := m.ws.(shellport.ClientFiles)
+	files, remote := m.pickerFiles(target)
 
 	return func() tea.Msg {
 		state.mu.Lock()

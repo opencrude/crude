@@ -204,7 +204,7 @@ The runner now adds groups as the inventory grows, rather than fixing the group
 count at four. On native Windows,
 the ungrouped suite reached its aggregate three-minute deadline in a newly
 started settings test; that test passes alone. The app suite also exhausted
-its aggregate deadline during a three-second-old bounded SSH transport test;
+its aggregate deadline during a three-second-old bounded transport test;
 the earlier app run completed in 114 seconds. Grouping retains every discovered
 case and the same per-group deadline. It does not exempt a slow or failing case.
 
@@ -538,7 +538,7 @@ key → applied echo idle and under a terminal flood, a bulk download and both,
 plus mosh-policy prediction. Namespaces share one kernel and CPU; this is not a
 physically separate-host result.
 
-For the full shell and real OpenSSH/core journey, run the
+For the full shell and paired HTTPS core journey, run the
 [remote network lab](remote-network-lab.md). It checks recovery and user-visible
 state over a separate routed container link. It complements the focused web carrier
 echo gate above; it does not replace its latency or terminal-input checks.
@@ -560,9 +560,9 @@ It checks first use, reminder suppression, path errors, malformed configuration,
 It retains evidence and stops its owned processes, including after failure.
 It sends no inference request and uses no external credentials.
 Its text captures do not replace sequential native visual captures.
-Use the [network lab startup lane](remote-network-lab.md#startup-lane) for
-the cold SSH, warm reopen, core restart and native trust-prompt checks.
-Native Windows and distinct-host SSH measurements remain separate.
+The [network lab startup lane](remote-network-lab.md#startup-lane) covers
+cold paired HTTPS, warm reopen, core restart and native trust-prompt checks. Native Windows and distinct-host
+measurements remain separate.
 
 Earlier native captures of the introduction and the workspace chooser, at
 desktop size and at 80x24, are kept as history, not as current acceptance
@@ -1371,7 +1371,7 @@ exact process image/PID and server mode; its parent must remove the temporary us
 key and credential copies after exact-process shutdown. Network access is explicit
 test setup, not an agent grant.
 
-`TestLiveDiagnosticsRemoteCarriers` verifies SSH and paired web switching and retained
+`TestLiveDiagnosticsRemoteCarriers` verifies resume over new paired web links and retained
 owner provenance without inference. `TestLiveDiagnosticsRemoteInspectExisting`
 uses offered commands to diagnose an already-running harness without restarting
 it. Remote transcript assertions use a bounded compressed SQLite backup (including

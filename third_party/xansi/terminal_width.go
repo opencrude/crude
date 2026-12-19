@@ -14,6 +14,13 @@ type TerminalWidthProfile struct {
 	Exact                  map[string]int
 	AmbiguousWidth         int
 	LegacyGraphemeClusters bool
+	// ClusterSum reports a grid that adds the widths of every code point in
+	// a grapheme, up to two cells. Ghostty does this: a spacing vowel sign
+	// such as "ि" in "हि" adds a cell. Other grids use the first code point.
+	ClusterSum bool
+	// LoneMarksZero reports a grid that gives a spacing mark without a base,
+	// such as Myanmar "ာ", no cell. Kitty does this.
+	LoneMarksZero bool
 }
 
 type terminalWidthProfile struct {
@@ -21,6 +28,8 @@ type terminalWidthProfile struct {
 	exact                  map[string]int
 	ambiguousWidth         int
 	legacyGraphemeClusters bool
+	clusterSum             bool
+	loneMarksZero          bool
 }
 
 var activeTerminalWidthProfile atomic.Pointer[terminalWidthProfile]
@@ -58,6 +67,8 @@ func SetTerminalWidthProfile(profile TerminalWidthProfile) {
 		exact:                  exact,
 		ambiguousWidth:         ambiguousWidth,
 		legacyGraphemeClusters: profile.LegacyGraphemeClusters,
+		clusterSum:             profile.ClusterSum,
+		loneMarksZero:          profile.LoneMarksZero,
 	})
 	terminalWidthPublishMu.Unlock()
 }
@@ -82,4 +93,14 @@ func terminalAmbiguousWidth(base rune) (int, bool) {
 func terminalUsesLegacyGraphemes() bool {
 	profile := activeTerminalWidthProfile.Load()
 	return profile != nil && profile.legacyGraphemeClusters
+}
+
+// terminalClusterRules returns the class rules for graphemes made of several
+// code points and for spacing marks without a base.
+func terminalClusterRules() (sum, loneMarksZero bool) {
+	profile := activeTerminalWidthProfile.Load()
+	if profile == nil {
+		return false, false
+	}
+	return profile.clusterSum, profile.loneMarksZero
 }

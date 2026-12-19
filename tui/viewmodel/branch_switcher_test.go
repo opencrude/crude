@@ -130,7 +130,7 @@ func TestHeaderGitClickOpensBranchDropdown(t *testing.T) {
 	// The current branch is visible but disabled so Enter never re-checkouts.
 	for _, sec := range st.Sections {
 		for _, it := range sec.Items {
-			if it.Label == "main" && !it.Disabled {
+			if it.Label == "main" && (!it.Disabled || !it.Active || it.Detail == "current") {
 				t.Fatal("current branch must be disabled in the dropdown")
 			}
 		}
@@ -228,7 +228,7 @@ func TestHeaderWorkspacePathClickOpensWorkspaceSwitcher(t *testing.T) {
 			t.Fatalf("workspace switcher=%v missing %q", got, want)
 		}
 	}
-	if !got["current"].Disabled || got["other"].Disabled {
+	if !got["current"].Active || got["other"].Active || !got["current"].Disabled || got["other"].Disabled {
 		t.Fatalf("workspace switcher must disable the current root only: %+v", got)
 	}
 	fw := app.overlayHost.Window(ui.OverlayContextMenu)

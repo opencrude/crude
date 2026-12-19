@@ -38,14 +38,27 @@ func (d DisclosureMark) Paint(buf *surface.CellBuffer, ox, oy int, tokens *Token
 	buf.WriteString(ox+d.X, oy+d.Y, string(glyph)+" ", fg, bg, 0)
 }
 
-// DisclosureRow is a one-row control in a virtual group. It owns the
-// chevron, title, rule and count, while the collection owns expansion.
+// AccordionChevron is the mark that ends an accordion header or an
+// expandable row: it points down while closed and up while open.
+func AccordionChevron(tokens *TokenSet, open bool) string {
+	g := DefaultGlyphsFromTokens(tokens)
+	if open {
+		return string(FirstRune(g.AccordionOpen, '▴'))
+	}
+	return string(FirstRune(g.AccordionClosed, '▾'))
+}
+
+// DisclosureRow is a one-row accordion header in a virtual group. It owns
+// the title, rule, count and the chevron at its end, while the collection
+// owns expansion. The title starts at the inset, the same column as the
+// content it opens, so a header spends no column on its mark.
 type DisclosureRow struct {
 	Rect
 	Label    string
 	Expanded bool
 	Count    int
-	Inset    int // horizontal padding inside the full-row hit target
+	Detail   string // optional status in place of a count
+	Inset    int    // horizontal padding inside the full-row hit target
 }
 
 // Paint draws the disclosure inside the same bounds used by the collection
@@ -69,18 +82,25 @@ func (d DisclosureRow) Paint(buf *surface.CellBuffer, ox, oy int, tokens *TokenS
 	FillRect(buf, ox, oy, d.Rect, cell.BlankCell(bg))
 	end := x + d.W - d.Inset
 	cx := x + d.Inset
-	if end-cx < DisclosureMarkWidth {
+	if end <= cx {
 		return
 	}
-	DisclosureMark{W: DisclosureMarkWidth, H: 1, Expanded: d.Expanded}.Paint(buf, cx, y, tokens, mark, bg, StateDefault)
-	cx += DisclosureMarkWidth
 	right := end
-	if d.Count > 0 {
-		count := strconv.Itoa(d.Count)
-		w := rendering.VisibleWidth(count)
-		if end-cx > w+4 {
-			right = end - w - 1
-			buf.WriteString(end-w, y, count, muted, bg, 0)
+	// The chevron keeps the last column whenever a title still fits.
+	if chevron := AccordionChevron(tokens, d.Expanded); end-cx >= rendering.VisibleWidth(chevron)+2 {
+		w := rendering.VisibleWidth(chevron)
+		buf.WriteString(end-w, y, chevron, mark, bg, 0)
+		right = end - w - 1
+	}
+	detail := d.Detail
+	if detail == "" && d.Count > 0 {
+		detail = strconv.Itoa(d.Count)
+	}
+	if detail != "" {
+		w := rendering.VisibleWidth(detail)
+		if right-cx > w+4 {
+			buf.WriteString(right-w, y, detail, muted, bg, 0)
+			right -= w + 1
 		}
 	}
 	title := rendering.TruncateVisual(d.Label, max(1, right-cx), "…")

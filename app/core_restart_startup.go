@@ -21,10 +21,10 @@ func validateCoreRestartInvocation(flags CLIFlags) error {
 	if flags.CoreHandover != "" && flags.CoreHandoverIdentity {
 		return errors.New("handover launch and identity inspection are separate routes")
 	}
-	if flags.Core || flags.CoreStdio || flags.CoreStatus || flags.CoreStop || flags.Server || flags.Force ||
+	if flags.Core || flags.CoreStatus || flags.CoreStop || flags.Server || flags.Force ||
 		flags.MCP || flags.ListSessions || flags.DeleteSession != "" || flags.Resume != "" ||
-		flags.Path != "" || flags.extraPaths || flags.ClientProfile != "" || flags.Workspace != "" || flags.SSHHost != "" || flags.SSHUser != "" ||
-		flags.SSHPort != 0 || flags.SSHIdentity != "" || flags.APIKey != "" || flags.Account != "" ||
+		flags.Path != "" || flags.extraPaths || flags.ClientProfile != "" || flags.Workspace != "" ||
+		flags.APIKey != "" || flags.Account != "" ||
 		flags.Model != "" || flags.Provider != "" || flags.SystemPrompt != "" ||
 		flags.MCPEffects != "" || flags.MCPShell != "" || flags.MCPShellEpoch != 0 {
 		return errors.New("core handover routes cannot select credentials, sessions, profiles or other lifecycle operations")

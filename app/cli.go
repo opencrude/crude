@@ -47,14 +47,9 @@ type CLIFlags struct {
 	CoreStatus           bool
 	CoreStop             bool
 	Force                bool
-	CoreStdio            bool
 	CoreHandover         string
 	CoreHandoverIdentity bool
 	ClientProfile        string
-	SSHHost              string
-	SSHUser              string
-	SSHPort              int
-	SSHIdentity          string
 	Workspace            string
 	Path                 string
 	handoverEntry        coreprotocol.EntryIntent // from the verified private manifest only
@@ -100,15 +95,10 @@ func ParseFlags() CLIFlags {
 	coreStatusFlag := flag.Bool("core-status", false, "Print the running core's clients, workspaces and active work")
 	coreStopFlag := flag.Bool("core-stop", false, "Stop the running core (refused while work is active unless --force)")
 	forceFlag := flag.Bool("force", false, "With --core-stop: stop even though work is active")
-	coreStdioFlag := flag.Bool("core-stdio", false, "Relay one core connection over stdin/stdout (remote attach)")
 	coreHandoverFlag := flag.String("core-handover", "", "Continue one exact private checkpoint handover in this terminal")
 	coreHandoverIdentityFlag := flag.Bool("core-handover-identity", false, "Print bounded read-only handover image identity as JSON")
 	clientProfileFlag := flag.String("client-profile", "", "Private durable composer profile (exclusive while this shell is running)")
-	sshHostFlag := flag.String("ssh", "", "Attach to a remote core through system SSH (host or configured alias)")
-	sshUserFlag := flag.String("ssh-user", "", "SSH login user")
-	sshPortFlag := flag.Int("ssh-port", 0, "SSH port (zero uses SSH configuration)")
-	sshIdentityFlag := flag.String("ssh-identity", "", "Local SSH identity file")
-	workspaceFlag := flag.String("workspace", "", "Workspace path on the selected core (required with --ssh)")
+	workspaceFlag := flag.String("workspace", "", "Workspace folder to open")
 	mcpFlag := flag.Bool("mcp", false, "Expose Crude semantic control as an MCP stdio server (no interactive shell)")
 	mcpEffectsFlag := flag.String("mcp-effects", "", "With --mcp: immutable allowed effects, comma-separated (default read)")
 	mcpShellFlag := flag.String("mcp-shell", "", "With --mcp: exact registered target shell client ID (never inferred)")
@@ -144,14 +134,9 @@ func ParseFlags() CLIFlags {
 		CoreStatus:           *coreStatusFlag,
 		CoreStop:             *coreStopFlag,
 		Force:                *forceFlag,
-		CoreStdio:            *coreStdioFlag,
 		CoreHandover:         *coreHandoverFlag,
 		CoreHandoverIdentity: *coreHandoverIdentityFlag,
 		ClientProfile:        *clientProfileFlag,
-		SSHHost:              *sshHostFlag,
-		SSHUser:              *sshUserFlag,
-		SSHPort:              *sshPortFlag,
-		SSHIdentity:          *sshIdentityFlag,
 		Workspace:            *workspaceFlag,
 		Path:                 flag.Arg(0),
 		extraPaths:           flag.NArg() > 1,
@@ -317,9 +302,6 @@ func shellMessageOutput() *os.File {
 func ResolveResume(flags CLIFlags) (string, error) {
 	if flags.Resume == "" {
 		return "", nil
-	}
-	if flags.SSHHost != "" {
-		return flags.Resume, nil
 	}
 	projectDir, err := invocationRoot(flags)
 	if err != nil {
@@ -527,7 +509,7 @@ func crashReportRole(flags CLIFlags) string {
 	if flags.Core {
 		return "core"
 	}
-	if flags.CoreStatus || flags.CoreStop || flags.CoreStdio || flags.CoreHandoverIdentity ||
+	if flags.CoreStatus || flags.CoreStop || flags.CoreHandoverIdentity ||
 		flags.MCP || flags.ListSessions || flags.DeleteSession != "" || flags.PerformanceReport || flags.DiagnosticsReport {
 		return ""
 	}
@@ -552,12 +534,6 @@ func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 	case flags.WebShell != "":
 		if err := RunWebShell(home, flags.WebShell); err != nil {
 			reportCLIFailure(stderr, "The web shell stopped", err)
-			return 1, true
-		}
-		return 0, true
-	case flags.CoreStdio:
-		if err := RunCoreStdio(home); err != nil {
-			reportCLIFailure(stderr, "Could not open the Crude connection", err)
 			return 1, true
 		}
 		return 0, true

@@ -1,14 +1,12 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,13 +25,13 @@ import (
 	"crude/workspace"
 )
 
-// The shell host supplies its authenticated SSH dialer. Local and web
-// admissions remain independent of the selected core.
+// remoteBackendManager owns this computer's saved connections: paired HTTPS
+// addresses of other computers' cores. Local admission is independent of the
+// selected core.
 type remoteBackendManager struct {
 	home, profile string
 	store         *remoteconn.Store
 	logger        workspace.Logger
-	ssh           func(remoteconn.Connection) remote.Dialer
 	keyring       remoteconn.Keyring
 	// dialLink opens a link for a pairing; tests replace it.
 	dialLink func(context.Context, string, remotelink.ClientConfig) (*remotelink.Link, remotelink.ClientResult, error)
@@ -72,21 +70,13 @@ func (m *remoteBackendManager) connection(ctx context.Context, id string) (remot
 	return remoteconn.Connection{}, remoteconn.ErrNotFound
 }
 
-// errNeedsPairing is the answer for a web connection without a usable device
-// identity, such as one saved by a Crude before the web link.
-var errNeedsPairing = usertext.InputError("Pair this device with the host again. On the host, open Settings, Remote access and choose Pair a device.")
+// errNeedsPairing is the answer for a connection without a usable device
+// identity, such as one that an older Crude saved for SSH.
+var errNeedsPairing = usertext.InputError("Pair this computer with the host again. On the host, open Remotes and choose Pair a device.")
 
 func (m *remoteBackendManager) dial(c remoteconn.Connection, identity *remotelink.Identity) (remote.Dialer, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
-	}
-	if c.Kind == remoteconn.KindSSH {
-		if m.ssh != nil {
-			return m.ssh(c), nil
-		}
-		// The fixed-command SSH transport is safe, but install is a host
-		// responsibility. No unverified network fallback is introduced.
-		return shellDialer(m.home, CLIFlags{SSHHost: c.Host, SSHUser: c.User, SSHPort: c.Port, SSHIdentity: c.IdentityFile}), nil
 	}
 	if c.NeedsPairing() || c.URL == "" || identity == nil {
 		return nil, errNeedsPairing
@@ -111,12 +101,9 @@ func remoteProbe(ctx context.Context, dial remote.Dialer) (shellport.RemoteStatu
 	return shellport.RemoteStatus{State: "connected", Carrier: string(carrier), RTT: rtt}, err
 }
 
-// identity reads the device identity of a web connection. A secret that is
-// not a device seed was saved by a Crude before the web link.
+// identity reads the device identity of a connection. A secret that is not
+// a device seed was saved by a Crude before the web link.
 func (m *remoteBackendManager) identity(ctx context.Context, c remoteconn.Connection) (*remotelink.Identity, string, error) {
-	if c.Kind != remoteconn.KindWeb {
-		return nil, "", nil
-	}
 	if c.NeedsPairing() {
 		return nil, "", errNeedsPairing
 	}
@@ -144,47 +131,27 @@ func (m *remoteBackendManager) identity(ctx context.Context, c remoteconn.Connec
 	return identity, notice, nil
 }
 
-func (m *remoteBackendManager) Test(ctx context.Context, c remoteconn.Connection) (shellport.RemoteStatus, error) {
-	if c.Kind == remoteconn.KindWeb {
-		old, err := m.connection(ctx, c.ID)
-		if err != nil || !sameRemoteAuthority(old, c) {
-			return shellport.RemoteStatus{}, usertext.InputError("Pair this device with the host before testing. A device identity is never used for a changed address or core.")
-		}
+// connect resolves a saved connection to its dialer.
+func (m *remoteBackendManager) connect(ctx context.Context, id string) (remote.Dialer, string, error) {
+	c, err := m.connection(ctx, id)
+	if err != nil {
+		return nil, "", err
 	}
 	identity, notice, err := m.identity(ctx, c)
 	if err != nil {
-		return shellport.RemoteStatus{Notice: notice}, err
+		return nil, notice, err
 	}
 	dial, err := m.dial(c, identity)
+	return dial, notice, err
+}
+
+func (m *remoteBackendManager) Test(ctx context.Context, id string) (shellport.RemoteStatus, error) {
+	dial, notice, err := m.connect(ctx, id)
 	if err != nil {
-		return shellport.RemoteStatus{}, err
+		return shellport.RemoteStatus{Notice: notice}, err
 	}
 	status, err := remoteProbe(ctx, dial)
 	status.Notice = notice
-	return status, err
-}
-
-func sameRemoteAuthority(a, b remoteconn.Connection) bool {
-	return a.Kind == b.Kind && a.URL == b.URL && a.Fingerprint == b.Fingerprint
-}
-
-// Save tests and stores a connection that needs no new pairing: an SSH
-// connection, or a paired web connection with the same address and core.
-func (m *remoteBackendManager) Save(ctx context.Context, draft shellport.RemoteConnectionDraft) (shellport.RemoteStatus, error) {
-	c := draft.Connection
-	if err := c.Validate(); err != nil {
-		return shellport.RemoteStatus{}, err
-	}
-	if c.Kind == remoteconn.KindWeb {
-		old, err := m.connection(ctx, c.ID)
-		if err != nil || !sameRemoteAuthority(old, c) || c.NeedsPairing() || (draft.Pin != "" && draft.Pin != c.Fingerprint) {
-			return shellport.RemoteStatus{}, errNeedsPairing
-		}
-	}
-	status, err := m.Test(ctx, c)
-	if err == nil {
-		err = m.store.Save(ctx, c)
-	}
 	return status, err
 }
 
@@ -206,43 +173,43 @@ func remoteDeviceName(profile string) string {
 	return name
 }
 
-// Pair starts a pairing with the core at the draft's web address. A new
-// device identity is made for every pairing; it is saved only after both
-// people confirm the emoji and the paired connection works.
+// Pair starts a pairing with the core at the draft's address. A new device
+// identity is made for every pairing. It is saved first, so a keychain
+// problem stops the pairing before the host sees a request; it stays only
+// when both people confirm the emoji and the paired connection works.
 func (m *remoteBackendManager) Pair(ctx context.Context, draft shellport.RemoteConnectionDraft) (shellport.RemotePairing, error) {
 	c := draft.Connection
 	c.Fingerprint = ""
-	if c.Kind != remoteconn.KindWeb || c.URL == "" {
-		return nil, usertext.InputError("Enter the web address that Crude shows on the host.")
+	if c.URL == "" {
+		return nil, usertext.InputError("Paste the pairing link from the host.")
 	}
 	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	if saved, err := m.connection(ctx, c.ID); err == nil && !saved.NeedsPairing() {
+		return nil, usertext.InputError("This connection is already paired.")
+	} else if err != nil && !errors.Is(err, remoteconn.ErrNotFound) {
 		return nil, err
 	}
 	identity, err := remotelink.NewIdentity()
 	if err != nil {
 		return nil, err
 	}
+	notice := ""
+	secrets, err := m.secrets(draft.AllowFileFallback, func(text string) { notice = text })
+	if err == nil {
+		err = secrets.Set(ctx, c.ID, base64.RawURLEncoding.EncodeToString(identity.Seed()))
+	}
+	if errors.Is(err, remoteconn.ErrSecretUnavailable) && !draft.AllowFileFallback {
+		return nil, shellport.ErrRemoteIdentityStorage
+	}
+	if err != nil {
+		return nil, usertext.InputError("Crude could not save the device identity. Nothing was sent to the host.")
+	}
 	pairCtx, cancel := context.WithTimeout(context.Background(), remotePairingTime)
-	p := &remotePairing{manager: m, connection: c, allowFile: draft.AllowFileFallback, identity: identity, cancel: cancel,
+	p := &remotePairing{manager: m, connection: c, identity: identity, notice: notice, secrets: secrets, cancel: cancel,
 		sas: make(chan remotelink.Comparison, 1), answer: make(chan bool, 1), done: make(chan remotePairResult, 1)}
-	go func() {
-		link, result, err := m.dialLink(pairCtx, c.URL, remotelink.ClientConfig{Identity: identity, CoreFingerprint: draft.Pin, Pair: true, DeviceName: remoteDeviceName(m.profile),
-			Confirm: func(ctx context.Context, sas remotelink.Comparison) (bool, error) {
-				p.sas <- sas
-				select {
-				case match := <-p.answer:
-					return match, nil
-				case <-ctx.Done():
-					return false, ctx.Err()
-				}
-			}})
-		if link != nil {
-			// The test below dials again with the saved identity, which
-			// proves the identity the host registered.
-			_ = link.Close()
-		}
-		p.done <- remotePairResult{result: result, err: err}
-	}()
+	go p.run(pairCtx, draft.Pin)
 	select {
 	case sas := <-p.sas:
 		p.comparison = sas
@@ -261,21 +228,76 @@ type remotePairResult struct {
 	err    error
 }
 
+// The states of a pairing: open until Finish takes it, or until it is
+// cancelled or expires and its goroutine removes the identity it saved.
+const (
+	pairingOpen = iota
+	pairingFinishing
+	pairingAbandoned
+)
+
 type remotePairing struct {
 	manager    *remoteBackendManager
 	connection remoteconn.Connection
-	allowFile  bool
 	identity   *remotelink.Identity
+	secrets    *remoteconn.Secrets
+	notice     string
 	comparison remotelink.Comparison
 	cancel     context.CancelFunc
 	sas        chan remotelink.Comparison
 	answer     chan bool
 	done       chan remotePairResult
-	once       sync.Once
+	mu         sync.Mutex
+	state      int
 }
 
 func (p *remotePairing) String() string   { return "[remote pairing redacted]" }
 func (p *remotePairing) GoString() string { return p.String() }
+
+// take moves an open pairing to state; only one owner ever succeeds.
+func (p *remotePairing) take(state int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.state != pairingOpen {
+		return false
+	}
+	p.state = state
+	return true
+}
+
+// run owns the link of one pairing. When the pairing ends without Finish,
+// it removes the device identity that Pair saved.
+func (p *remotePairing) run(ctx context.Context, pin string) {
+	link, result, err := p.manager.dialLink(ctx, p.connection.URL, remotelink.ClientConfig{Identity: p.identity, CoreFingerprint: pin, Pair: true, DeviceName: remoteDeviceName(p.manager.profile),
+		Confirm: func(ctx context.Context, sas remotelink.Comparison) (bool, error) {
+			p.sas <- sas
+			select {
+			case match := <-p.answer:
+				return match, nil
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+		}})
+	if link != nil {
+		// Finish dials again with the saved identity, which proves the
+		// identity the host registered.
+		_ = link.Close()
+	}
+	p.done <- remotePairResult{result: result, err: err}
+	<-ctx.Done()
+	if p.take(pairingAbandoned) {
+		p.forget()
+	}
+}
+
+// forget removes the identity of a pairing that did not save a connection.
+func (p *remotePairing) forget() {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := p.secrets.Delete(ctx, p.connection.ID); err != nil && p.manager.logger != nil {
+		p.manager.logger.Warn("REMOTE", "pairing_identity_cleanup_failed", "error", err.Error())
+	}
+}
 
 func (p *remotePairing) HostFingerprint() string { return p.comparison.HostFingerprint }
 
@@ -297,20 +319,24 @@ func (p *remotePairing) EmojiNames() []string {
 
 func (p *remotePairing) Cancel() { p.cancel() }
 
-func (p *remotePairing) Finish(ctx context.Context, match bool) (shellport.RemoteStatus, error) {
-	answered := false
-	p.once.Do(func() { p.answer <- match; answered = true })
-	if !answered {
+func (p *remotePairing) Finish(ctx context.Context, match bool) (status shellport.RemoteStatus, err error) {
+	if !p.take(pairingFinishing) {
 		return shellport.RemoteStatus{}, errors.New("this pairing has already ended")
 	}
+	saved := false
+	defer func() {
+		p.cancel()
+		if !saved {
+			p.forget()
+		}
+	}()
+	p.answer <- match
 	var r remotePairResult
 	select {
 	case r = <-p.done:
 	case <-ctx.Done():
-		p.cancel()
 		return shellport.RemoteStatus{}, ctx.Err()
 	}
-	defer p.cancel()
 	if !match {
 		return shellport.RemoteStatus{}, usertext.InputError("Pairing stopped because the emoji did not match. Nothing was saved.")
 	}
@@ -323,20 +349,15 @@ func (p *remotePairing) Finish(ctx context.Context, match bool) (shellport.Remot
 	if err != nil {
 		return shellport.RemoteStatus{}, err
 	}
-	status, err := remoteProbe(ctx, dial)
+	status, err = remoteProbe(ctx, dial)
+	status.Notice = p.notice
 	if err != nil {
-		return status, usertext.InputError("The host admitted this device, but the test connection failed. Remove the device on the host and pair again.")
-	}
-	secrets, err := p.manager.secrets(p.allowFile, func(text string) { status.Notice = text })
-	if err == nil {
-		err = secrets.Set(ctx, c.ID, base64.RawURLEncoding.EncodeToString(p.identity.Seed()))
-	}
-	if err != nil {
-		return status, usertext.InputError("The device identity could not be saved. Allow private-file storage if the system keychain is unavailable, then pair again.")
+		return status, usertext.InputError("The host admitted this computer, but the test connection failed. Remove the device on the host and pair again.")
 	}
 	if err = p.manager.store.Save(ctx, c); err != nil {
-		return status, fmt.Errorf("the device identity was saved, but the connection was not: %w", err)
+		return status, fmt.Errorf("the connection was not saved: %w", err)
 	}
+	saved = true
 	return status, nil
 }
 
@@ -348,17 +369,17 @@ func remotePairingError(err error) error {
 	case errors.As(err, &unverified):
 		return usertext.InputError("Crude could not verify the certificate. Check the host and paste its full pairing link.")
 	case errors.As(err, &refused) && refused.Code == remotelink.CodePairingClosed:
-		return usertext.InputError("The host is not pairing now. On the host, open Settings, Remote access and choose Pair a device, then try again.")
+		return usertext.InputError("The host is not pairing now. On the host, open Remotes and choose Pair a device, then try again.")
 	case errors.As(err, &refused) && refused.Code == remotelink.CodePairingRefused:
-		return usertext.InputError("The host owner refused this device. Nothing was saved.")
+		return usertext.InputError("The host owner refused this computer. Nothing was saved.")
 	case errors.As(err, &refused):
 		return usertext.InputError("The host refused the pairing: " + refused.Message)
 	case errors.Is(err, remotelink.ErrCoreIdentity):
-		return usertext.InputError("The host's identity does not match the pairing address. Someone may be intercepting the connection; do not continue.")
+		return usertext.InputError("The host's identity does not match the pairing link. Someone may be intercepting the connection; do not continue.")
 	case errors.Is(err, remotelink.ErrPairingMismatch):
 		return usertext.InputError("Pairing stopped because the emoji did not match. Nothing was saved.")
 	case errors.Is(err, context.DeadlineExceeded):
-		return usertext.InputError("The pairing took too long. Open the pairing window on the host and try again.")
+		return usertext.InputError("The pairing took too long. Open Pair a device on the host and try again.")
 	case err != nil:
 		return fmt.Errorf("could not reach the host: %w", err)
 	}
@@ -389,16 +410,8 @@ func (m *remoteBackendManager) Attach(ctx context.Context, id, root string) (she
 	namespace := ""
 	notice := ""
 	if id != remoteconn.Local {
-		c, err := m.connection(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		identity, warning, err := m.identity(ctx, c)
-		notice = warning
-		if err != nil {
-			return nil, err
-		}
-		dial, err = m.dial(c, identity)
+		var err error
+		dial, notice, err = m.connect(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -406,63 +419,29 @@ func (m *remoteBackendManager) Attach(ctx context.Context, id, root string) (she
 	}
 	attached, err := remote.Attach(ctx, remote.Options{Root: root, Entry: coreprotocol.EntryIntent{Explicit: true}, Dial: dial, Namespace: namespace, ClientID: shellClientID(m.profile, namespace), Logger: m.logger})
 	if err == nil && notice != "" {
-		attached.AddStartupIssues([]statuscenter.OperationIssue{{Title: "Remote credential storage", Summary: notice, Guidance: "Re-pair with an OS keychain to move future device credentials out of private-file storage."}})
+		attached.AddStartupIssues([]statuscenter.OperationIssue{{Title: "Remote credential storage", Summary: notice, Guidance: "Pair again with an OS keychain to move future device credentials out of private-file storage."}})
 	}
 	return attached, err
 }
 
-func (m *remoteBackendManager) RecordUse(ctx context.Context, id, root string) error {
-	return m.store.RecordUse(ctx, id, remoteconn.RecentWorkspace{Path: root, Name: filepath.Base(root), OpenedAt: time.Now()})
+// Folders opens folder navigation on a saved connection's computer. It
+// attaches no workspace; the caller closes it.
+func (m *remoteBackendManager) Folders(ctx context.Context, id string) (shellport.RemoteFolders, error) {
+	if id == remoteconn.Local {
+		return nil, errors.New("browse local folders with the workspace picker")
+	}
+	dial, _, err := m.connect(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	namespace := "remote:" + id
+	folders, err := remote.ConnectStartup(ctx, remote.Options{Root: "/", Dial: dial, Namespace: namespace, ClientID: shellClientID(m.profile, namespace+"\x00folders"), Logger: m.logger})
+	if err != nil {
+		return nil, err
+	}
+	return folders, nil
 }
 
-func (m *remoteBackendManager) SSHConfigHosts(ctx context.Context) ([]string, error) {
-	// This is the user's SSH configuration, not a Crude data path.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
-	f, err := os.Open(filepath.Join(home, ".ssh", "config"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	return readSSHConfigHosts(ctx, io.LimitReader(f, 1<<20))
-}
-func readSSHConfigHosts(ctx context.Context, r io.Reader) ([]string, error) {
-	scan := bufio.NewScanner(r)
-	seen := map[string]bool{}
-	var hosts []string
-	for scan.Scan() {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		line := strings.TrimSpace(scan.Text())
-		parts := strings.Fields(line)
-		if len(parts) > 0 && strings.HasPrefix(strings.ToLower(parts[0]), "host=") {
-			parts = append([]string{"Host", parts[0][5:]}, parts[1:]...)
-		}
-		if len(parts) < 2 || !strings.EqualFold(parts[0], "Host") {
-			continue
-		}
-		for _, host := range parts[1:] {
-			if strings.HasPrefix(host, "#") {
-				break
-			}
-			if strings.ContainsAny(host, "*!?[]\"'\\/") || seen[host] {
-				continue
-			}
-			if (remoteconn.Connection{ID: "alias", Name: "alias", Kind: "ssh", Host: host}).Validate() != nil {
-				continue
-			}
-			seen[host] = true
-			hosts = append(hosts, host)
-			if len(hosts) == 256 {
-				return hosts, nil
-			}
-		}
-	}
-	return hosts, scan.Err()
+func (m *remoteBackendManager) RecordUse(ctx context.Context, id, root string) error {
+	return m.store.RecordUse(ctx, id, remoteconn.RecentWorkspace{Path: root, Name: filepath.Base(root), OpenedAt: time.Now()})
 }

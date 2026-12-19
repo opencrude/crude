@@ -301,6 +301,8 @@ func TestRemoteTransportPairResumeRevokeJourney(t *testing.T) {
 		func() error { _, e := client.RemoteAccess(ctx); return e },
 		func() error { _, e := client.RemoteCertificates(ctx); return e },
 		func() error { _, e := client.OpenRemotePairing(ctx); return e },
+		func() error { _, e := client.ShowRemotePairing(ctx); return e },
+		func() error { return client.HideRemotePairing(ctx) },
 		func() error { return client.DecideRemotePairing(ctx, "any", true) },
 		func() error { return client.RevokeRemoteDevice(ctx, deviceID) },
 	} {
@@ -396,7 +398,6 @@ func TestRemoteTransportRejectsNetworkAuthorityClaims(t *testing.T) {
 		hello coreprotocol.Hello
 	}{
 		{"local session over a link", coreprotocol.Hello{ClientID: "local-resume", Resume: &coreprotocol.SessionResume{SessionID: welcome.SessionID, Secret: welcome.Secret}}},
-		{"SSH claim", coreprotocol.Hello{ClientID: "ssh-spoof", SSHRelay: true}},
 		{"device claim", coreprotocol.Hello{ClientID: "device-spoof", Device: deviceID}},
 	} {
 		link, err := f.dial(identity)(ctx)
@@ -494,61 +495,6 @@ func TestRemoteTransportBuildMismatchIsExplicit(t *testing.T) {
 	}
 }
 
-func TestRemoteSSHRelayCompressedRPC(t *testing.T) {
-	f := remoteJourneyFixture(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	local, err := f.localDial(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, b := net.Pipe()
-	incoming := corewire.NewMux(b, corewire.CarrierSSH, false)
-	ssh := corewire.NewMux(a, corewire.CarrierSSH, true)
-	relayDone := make(chan error, 1)
-	go func() { relayDone <- coreclient.RelaySSH(ctx, incoming, local) }()
-	client := remoteClient(t, func(context.Context) (corewire.Conn, error) { return ssh, nil }, "verified-ssh")
-	// SSH proves the account, not the person at the host's screen: it cannot
-	// open pairing or list devices.
-	if _, err := client.OpenRemotePairing(ctx); err == nil {
-		t.Fatal("SSH became local admin")
-	} else {
-		remoteFault(t, err, "forbidden")
-	}
-	// A valid large typed request and response traverse independent compressed
-	// SSH and uncompressed local mux links, not raw bytes copied between muxes.
-	root := t.TempDir()
-	var attached coreprotocol.AttachResult
-	if err := client.Call(ctx, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached); err != nil {
-		t.Fatal(err)
-	}
-	var large coreprotocol.StartupSnapshot
-	path := filepath.Join(root, strings.Repeat("x", 12<<10))
-	if err := client.Call(ctx, "", coreprotocol.StartupInspect, &coreprotocol.StartupInspectRequest{Root: path}, &large); err != nil {
-		t.Fatal(err)
-	}
-	if large.Root != path || large.PathError == "" {
-		t.Fatal("large compressed RPC changed content or local error status")
-	}
-	var status coreprotocol.CoreStatus
-	if err := client.Call(ctx, "", coreprotocol.CoreStatusMethod, &coreprotocol.Empty{}, &status); err != nil {
-		t.Fatal(err)
-	}
-	// Administrative status intentionally excludes the querying session.
-	if status.BuildID != buildinfo.ExecutableID() || status.Clients != 0 || len(status.Workspaces) != 1 || status.Workspaces[0].ID != attached.WorkspaceID {
-		t.Fatalf("local core status lost through relay: %+v; expected build %s", status, buildinfo.ExecutableID())
-	}
-	cancel()
-	select {
-	case err := <-relayDone:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("relay cancellation failed to join active streams")
-	}
-}
-
 func remotePrivateTestDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -560,4 +506,55 @@ func remotePrivateTestDir(t *testing.T) string {
 
 func remoteTestConfig() coreprotocol.RemoteAccessConfig {
 	return coreprotocol.RemoteAccessConfig{Enabled: true, ListenAddress: "127.0.0.1:7340"}
+}
+
+func TestInlinePairingBelongsToItsLocalSession(t *testing.T) {
+	f := remoteJourneyFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	a, b := remoteClient(t, f.localDial, "first"), remoteClient(t, f.localDial, "second")
+	show := func(c *coreclient.Client) coreprotocol.RemoteAccessView {
+		t.Helper()
+		v, err := c.ShowRemotePairing(ctx)
+		if err != nil || !v.Pairing.Open {
+			t.Fatalf("no inline pairing: %v", err)
+		}
+		return v
+	}
+	hide := func(c *coreclient.Client) {
+		t.Helper()
+		if err := c.HideRemotePairing(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := show(a)
+	if show(b).Revision != first.Revision || show(a).Revision != first.Revision {
+		t.Fatal("reopening extended the window")
+	}
+	hide(b)
+	if !f.access.PairingOpen() {
+		t.Fatal("other sidebar closed this window")
+	}
+	hide(a)
+	if f.access.PairingOpen() {
+		t.Fatal("owner collapse did not stop pairing")
+	}
+	if _, err := b.OpenRemotePairing(ctx); err != nil {
+		t.Fatal(err)
+	}
+	show(a)
+	hide(a)
+	if !f.access.PairingOpen() {
+		t.Fatal("dismissed the Settings window")
+	}
+	if err := b.CloseRemotePairing(ctx); err != nil {
+		t.Fatal(err)
+	}
+	show(a)
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if f.access.PairingOpen() {
+		t.Fatal("closing a shell leaked its pairing window")
+	}
 }

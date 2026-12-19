@@ -384,3 +384,33 @@ func TestLiveSourceShowsLinesWithNumbers(t *testing.T) {
 		t.Fatalf("rows after enter %q", rows)
 	}
 }
+
+func TestScrollThumbUsesMeasuredRowsNotVisibleBytes(t *testing.T) {
+	v, _ := testView(t, strings.Repeat("a\n\n", 25)+strings.Repeat(strings.Repeat("b", 90)+"\n\n", 25), 44, 12)
+	for i := range v.blocks() {
+		v.rows(i)
+	}
+	screen(v)
+	if v.bar == nil {
+		t.Fatal("no scroll track")
+	}
+	_, height := v.bar.ThumbBounds(v.height)
+	var total int
+	for i := range v.blocks() {
+		total += len(v.rows(i))
+	}
+	if v.bar.Content() != total || v.bar.Viewport() != 12 {
+		t.Fatalf("track got %d/%d, expected 12/%d", v.bar.Viewport(), v.bar.Content(), total)
+	}
+	for y := 0; y < v.height; y++ {
+		v.scrollTo(y)
+		screen(v)
+		_, h := v.bar.ThumbBounds(v.height)
+		if h != height {
+			t.Fatalf("thumb changed size at %d: %d != %d", y, h, height)
+		}
+	}
+	if v.bar.Offset() != v.bar.MaxOffset() {
+		t.Fatal("last thumb position did not reach end")
+	}
+}

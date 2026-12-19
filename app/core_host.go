@@ -1,11 +1,9 @@
 package app
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -607,64 +605,6 @@ func spawnCore(home string) error {
 	go func() { _ = cmd.Wait() }()
 	return nil
 }
-
-// RunCoreStdio terminates one SSH mux and relays its streams to the local core.
-// The relay narrows local admission to authenticated SSH authority, never host
-// administration. Empty stdin is not a session and must not start a core.
-func RunCoreStdio(home string) error {
-	input := bufio.NewReader(os.Stdin)
-	if _, err := input.Peek(1); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		return err
-	}
-	dataDir := DataDir(home)
-	ctx := context.Background()
-	conn, err := corewire.DialLocal(ctx, dataDir)
-	if err != nil {
-		if !coreAbsent(err) {
-			return err
-		}
-		start, cancel := context.WithTimeout(ctx, 15*time.Second)
-		startErr := prepareCoreStart(start, home)
-		cancel()
-		if startErr != nil && !errors.Is(startErr, errCoreOwned) {
-			return startErr
-		}
-		if startErr == nil {
-			if err := spawnCore(home); err != nil {
-				return err
-			}
-		}
-		deadline := time.Now().Add(15 * time.Second)
-		for {
-			conn, err = corewire.DialLocal(ctx, dataDir)
-			if err == nil || time.Now().After(deadline) {
-				break
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	defer func() { _ = conn.Close() }()
-	return coreclient.RelaySSH(ctx, corewire.NewMux(stdioRelay{reader: input}, corewire.CarrierSSH, false), corewire.NewMux(conn, corewire.CarrierLocal, true))
-}
-
-// stdioRelay belongs only to the fixed SSH subprocess; closing it releases its
-// pipes, not any shell or the retained core it is attached to.
-type stdioRelay struct{ reader io.Reader }
-
-func (s stdioRelay) Read(p []byte) (int, error) {
-	if s.reader != nil {
-		return s.reader.Read(p)
-	}
-	return os.Stdin.Read(p)
-}
-func (stdioRelay) Write(p []byte) (int, error) { return os.Stdout.Write(p) }
-func (stdioRelay) Close() error                { return errors.Join(os.Stdin.Close(), os.Stdout.Close()) }
 
 // CoreStatus queries the running core without starting one.
 func CoreStatus(ctx context.Context, home string) (coreprotocol.CoreStatus, error) {

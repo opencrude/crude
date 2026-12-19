@@ -246,6 +246,9 @@ func (c *Connection) closeCarrier(expected corewire.Conn) {
 	c.carrier, c.control = nil, nil
 	c.carrierMu.Unlock()
 	defer close(c.closeComplete)
+	if c.runtime.remote != nil && c.localHost {
+		c.runtime.remote.HidePairing(c.Owner)
+	}
 	c.mu.Lock()
 	owners := c.attached
 	c.attached = make(map[string]*actor)

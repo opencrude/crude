@@ -15,8 +15,9 @@ durable batch intents preserve dirty text and protect conflicted delete. Source
 watching and file operations are core-owned. Private unresolved drafts have native
 Keep/Compare/Discard resolution with durable backup and exact tombstone.
 
-SSH CLI selection, fixed strict stdio bridge, typed write-only invocation selectors
-and bounded chunked response transfer are implemented. Incoming oversized mutation
+Typed write-only invocation selectors and bounded chunked response transfer are
+implemented. The SSH CLI selection and stdio bridge were retired on 2026-12-18;
+a remote shell uses the paired HTTPS link. Incoming oversized mutation
 upload is not implemented: 9 MiB mutations fail before enqueue. Capability preview
 cannot publish defaults without an actual action and exact approval/preimage.
 
@@ -49,7 +50,7 @@ those references rather than another historical migration checklist.
    client-cache and reconnect journeys with genuinely separate filesystems.
    Use the [paired HTTPS replacement](core-protocol-v2.md#remote-transport-replacement)
    for v1 acceptance, including incorrect endpoint identity and revoked
-   credentials. Earlier SSH runs are evidence for the shipped carrier only.
+   credentials. Earlier SSH runs are evidence for the retired carrier only.
 3. **Comparative resource acceptance:** compare the measured twenty-workspace/
    multi-shell sample with a declared prior-architecture baseline. Current RSS,
    CPU and FD measurements establish observed costs, not improved efficiency.

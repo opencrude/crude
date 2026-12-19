@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"crude/tui/recolor"
 )
 
 // Built from tools/typstcodec with no host imports, like the SVG engine. The
@@ -71,7 +73,7 @@ func WarmTypst(ctx context.Context) error {
 // #figure, and draws it at the text size that the cells imply, like FitMath.
 // The part is Typst markup, so an equation keeps its dollar signs.
 // options.Ink colors its text. Run it on a worker, never on Update.
-func FitTypst(ctx context.Context, source string, part TypstOptions, options FitOptions) (FittedMath, error) {
+func FitTypst(ctx context.Context, source string, part TypstOptions, options FitOptions) (result FittedMath, err error) {
 	if err := ctx.Err(); err != nil {
 		return FittedMath{}, err
 	}
@@ -86,25 +88,54 @@ func FitTypst(ctx context.Context, source string, part TypstOptions, options Fit
 	if err != nil {
 		return FittedMath{}, err
 	}
+	slot := options.slot("typst", []byte(source), fmt.Sprintf("%t:%s", part.Display, part.Preamble))
+	if hit, ok := slot.read(options); ok {
+		return hit, nil
+	}
+	portable := true
+	var date *dateWindow
+	defer func() {
+		if err == nil && portable {
+			slot.saveDuring(ctx, result, date)
+		}
+	}()
 	em := mathEm * float64(cellH)
 	perPoint := em / typstPoints
 	width := float64(maxCols*cellW) / perPoint
-	svg, ascent, err := options.Sources.typst(ctx, typstDocument(source, part, options.Ink, width), part.Imports)
-	if _, broken := err.(*TypstError); broken && part.Preamble != "" {
-		part.Preamble = ""
-		// Keep the original error when the standalone retry also fails. In
-		// particular, do not replace a package error with "unknown variable".
-		if fallback, base, retryErr := options.Sources.typst(ctx, typstDocument(source, part, options.Ink, width), part.Imports); retryErr == nil {
-			svg, ascent, err = fallback, base, nil
+	// On a dark page, draw the part as its author sees it: black ink on
+	// white paper. The page's filter then gives every color its dark
+	// counterpart, as it does for a PDF page, so black text takes the text
+	// color and a white box the background. Otherwise draw in the text color.
+	ink := options.Ink
+	if options.Page.Dark() {
+		ink, options.paper = color.Black, true
+	}
+	compile := func(part TypstOptions, ink color.Color) ([]byte, float64, error) {
+		v, err := options.Sources.typst(ctx, typstDocument(source, part, ink, width), part.Imports)
+		if _, broken := err.(*TypstError); broken && part.Preamble != "" {
+			portable = false // a failed preamble may depend on a missing project file
+			part.Preamble = ""
+			// Keep the original error when the standalone retry also fails. In
+			// particular, do not replace a package error with "unknown variable".
+			if fallback, retryErr := options.Sources.typst(ctx, typstDocument(source, part, ink, width), part.Imports); retryErr == nil {
+				v, err = fallback, nil
+			}
 		}
+		date = date.intersect(v.date)
+		portable = portable && v.portable
+		return v.svg, v.ascent, err
+	}
+	svg, ascent, err := compile(part, ink)
+	if err == nil && options.paper && bytes.Contains(svg, []byte("<image")) {
+		// Photographs keep their colors: draw a part with images in the
+		// text color instead, without the filter.
+		ink, options.paper, options.Page = options.Ink, false, recolor.Theme{}
+		svg, ascent, err = compile(part, ink)
 	}
 	if err != nil {
 		return FittedMath{}, err
 	}
-	if options.Dark {
-		svg = typstLineInk(svg, options.Ink)
-	}
-	doc, err := readSVG(ctx, svg, options.Dark, options.Ink, true, typstSVGLimits)
+	doc, err := readSVG(ctx, svg, options.Dark, ink, true, typstSVGLimits)
 	if err != nil {
 		return FittedMath{}, err
 	}
@@ -139,24 +170,6 @@ func FitTypst(ctx context.Context, source string, part TypstOptions, options Fit
 		return FittedMath{}, nil
 	}
 	return fitted, err
-}
-
-var typstBlackOutline = []byte(`<path fill="none" stroke="` + hexColor(color.Black) + `"`)
-
-// typstLineInk adapts black lines on a transparent diagram, such as the
-// default arrows in Fletcher. Only match the pinned compiler's unfilled
-// path output. A filled shape or page can supply its own contrasting
-// background; leave those drawings, images and colored strokes alone.
-func typstLineInk(svg []byte, ink color.Color) []byte {
-	if !bytes.Contains(svg, typstBlackOutline) || bytes.Contains(svg, []byte(`<image`)) ||
-		bytes.Contains(svg, []byte(`<path fill="#`)) || bytes.Contains(svg, []byte(`<path fill="url(`)) {
-		return svg
-	}
-	if ink == nil {
-		ink = color.White
-	}
-	// Never mutate the shared vector cache.
-	return bytes.ReplaceAll(svg, typstBlackOutline, []byte(`<path fill="none" stroke="`+hexColor(ink)+`"`))
 }
 
 // inkRows trims only fully transparent outer rows. Horizontal alignment,
@@ -213,46 +226,76 @@ func typstDocument(source string, part TypstOptions, ink color.Color, widthPoint
 // typstSVG compiles a whole Typst document and returns its pages as an SVG
 // document whose text is outlined, and the part of the first page's height
 // above its first baseline.
-func (s *Sources) typstSVG(ctx context.Context, document string, imports *TypstImports) ([]byte, float64, error) {
+func (s *Sources) typstSVG(ctx context.Context, document string, imports *TypstImports) (vector, error) {
 	if err := typstCompiler.warm(context.Background()); err != nil {
-		return nil, 0, errors.New("cannot start the Typst renderer")
+		return vector{}, errors.New("cannot start the Typst renderer")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	doc, err := instantiate(ctx, typstCompiler.engine, errors.New("the Typst part took too long to draw"))
+	scope := imports.Key()
+	if imports != nil && imports.Scope == "" {
+		scope = ""
+	} // a provider without a stable scope is never pooled
+	doc, err := s.partCompiler(ctx, scope)
 	if err != nil {
-		return nil, 0, err
+		return vector{}, err
 	}
-	defer doc.close()
-	n, err := s.renderTypst(ctx, doc, document, imports)
+	retained := false
+	defer func() {
+		if !retained {
+			doc.close()
+		}
+	}()
+	portable := true
+	n, err := s.renderTypst(ctx, doc, document, imports, &portable)
 	if err != nil {
-		return nil, 0, err
+		return vector{}, err
 	}
 	if n == 0 {
-		return nil, 0, &TypstError{Message: doc.message()}
+		return vector{}, &TypstError{Message: doc.message()}
 	}
 	if n > maxTypstSVG {
-		return nil, 0, errors.New("the Typst part is too large to draw")
+		return vector{}, errors.New("the Typst part is too large to draw")
 	}
 	baseline, err := doc.call("baseline")
 	if err != nil {
-		return nil, 0, err
+		return vector{}, err
 	}
 	height, err := doc.call("height")
 	if err != nil {
-		return nil, 0, err
+		return vector{}, err
 	}
 	ptr, err := doc.call("input_ptr")
 	if err != nil {
-		return nil, 0, err
+		return vector{}, err
 	}
 	data, ok := doc.module.Memory().Read(uint32(ptr), uint32(n))
 	if !ok {
-		return nil, 0, errors.New("cannot read the drawn Typst part")
+		return vector{}, errors.New("cannot read the drawn Typst part")
 	}
 	ascent := 0.0
 	if height > 0 {
 		ascent = float64(baseline) / float64(height)
 	}
-	return append([]byte(nil), data...), ascent, nil
+	from, err := doc.call("date_from")
+	if err != nil {
+		return vector{}, err
+	}
+	until, err := doc.call("date_until")
+	if err != nil {
+		return vector{}, err
+	}
+	out := vector{svg: append([]byte(nil), data...), ascent: ascent, portable: portable}
+	if int64(from) != math.MinInt64 || int64(until) != math.MaxInt64 {
+		out.portable = false
+		if s != nil {
+			_, zone := s.asOf.Zone()
+			out.date = &dateWindow{int64(from), int64(until), zone}
+			out.portable = portable && out.date.valid(s.asOf)
+		}
+	}
+	if s != nil && scope != "" && out.portable && out.date == nil && ctx.Err() == nil {
+		retained = s.worker.keep(scope, doc)
+	}
+	return out, nil
 }

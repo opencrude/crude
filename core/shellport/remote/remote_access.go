@@ -8,7 +8,7 @@ import (
 	"crude/core/shellport"
 )
 
-var _ shellport.RemoteAccessAdmin = (*Workspace)(nil)
+var _ shellport.InlinePairingAdmin = (*Workspace)(nil)
 
 func (w *Workspace) LocalHost() bool {
 	client, _ := w.conn()
@@ -49,6 +49,19 @@ func (w *Workspace) WatchRemoteAccess(ctx context.Context, revision uint64) (cor
 	return adminCall(ctx, w, false, func(c *coreclient.Client, ctx context.Context) (coreprotocol.RemoteAccessView, error) {
 		return c.WatchRemoteAccess(ctx, revision)
 	})
+}
+
+// ShowRemotePairing shows this shell's inline pairing window.
+func (w *Workspace) ShowRemotePairing(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
+	return adminCall(ctx, w, true, (*coreclient.Client).ShowRemotePairing)
+}
+
+// HideRemotePairing releases the inline window if this shell opened it.
+func (w *Workspace) HideRemotePairing(ctx context.Context) error {
+	_, err := adminCall(ctx, w, true, func(c *coreclient.Client, ctx context.Context) (struct{}, error) {
+		return struct{}{}, c.HideRemotePairing(ctx)
+	})
+	return err
 }
 
 // OpenRemotePairing opens the pairing window for one new device.

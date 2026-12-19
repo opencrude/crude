@@ -326,7 +326,38 @@ func pairingIP(addresses []netip.Addr, ipv4Only bool) netip.Addr {
 	return best
 }
 
+// routeIP is the local address of the default route: the address that other
+// networks reach. A UDP "connect" to an address literal only consults the
+// routing table; it sends nothing and resolves no name. Container and virtual
+// machine bridges never carry the default route, so a server that runs
+// Docker advertises its network address, not the bridge's 172.17.0.1.
+func routeIP(ipv4Only bool) netip.Addr {
+	probes := [][2]string{{"udp4", "192.0.2.1:9"}}
+	if !ipv4Only {
+		probes = append(probes, [2]string{"udp6", "[2001:db8::1]:9"})
+	}
+	for _, probe := range probes {
+		conn, err := net.Dial(probe[0], probe[1])
+		if err != nil {
+			continue
+		}
+		local, _ := conn.LocalAddr().(*net.UDPAddr)
+		_ = conn.Close()
+		if local == nil {
+			continue
+		}
+		if ip, ok := netip.AddrFromSlice(local.IP); ok && ip.Unmap().IsGlobalUnicast() {
+			return ip.Unmap()
+		}
+	}
+	return netip.Addr{}
+}
+
 func pairingHost(ipv4Only bool) string {
+	if ip := routeIP(ipv4Only); ip.IsValid() {
+		return ip.String()
+	}
+	// Without a default route, prefer an address on a running LAN interface.
 	var lan, other []netip.Addr
 	interfaces, _ := net.Interfaces()
 	for _, iface := range interfaces {

@@ -2319,6 +2319,7 @@ dependencies = [
 name = "typstcodec"
 version = "0.1.0"
 dependencies = [
+ "comemo",
  "time",
  "typst",
  "typst-assets",

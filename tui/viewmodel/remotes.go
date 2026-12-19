@@ -2,23 +2,35 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
 	"crude/core/remoteconn"
 	"crude/core/shellport"
 	"crude/tui/editor"
+	"crude/tui/screens/activitylist"
 	remotesscreen "crude/tui/screens/remotes"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
-	"crude/tui/wm"
 	"crude/types/usertext"
 )
 
-const remoteEditorOverlay ui.OverlayID = "remote-connection"
+// The Remotes view is an accordion of three sections, like Agents: the saved
+// connections, adding a connection to another computer, and pairing a device
+// with this computer. The last two are inline forms.
+const (
+	remoteSectionConnections = "connections"
+	remoteSectionAdd         = "add"
+	remoteSectionPair        = "pair"
+
+	remoteRemoveOverlay ui.OverlayID = "remote-remove"
+)
 
 // remotePairingLimit covers the host's five-minute pairing window.
 const remotePairingLimit = 5 * time.Minute
@@ -34,38 +46,49 @@ type remoteManagerState struct {
 	loadError string
 	sequence  uint64
 	latest    map[string]uint64
-	hosts     []string
 	jobs      map[*remoteManagerJob]struct{}
-	editor    *remotesscreen.ConnectionEditor
-	editorID  string
-	// pairing waits for the person to compare emoji in editor.
-	pairing shellport.RemotePairing
-	cancel  context.CancelFunc
-	stopped bool
-	notice  string
-	install *remoteInstallConsent
+	cancel    context.CancelFunc
+	stopped   bool
+	notice    string
+	// open is this shell's choice of open sections.
+	open     string // one expanded section, or none
+	sections [3]activitylist.Section
+	add      *remotesscreen.AddConnection
+	// pairing is this computer's side of a pairing that waits for the
+	// person to compare the emoji in add, for connection pairingID.
+	pairing   shellport.RemotePairing
+	pairingID string
+	host      remoteHostState
+	folders   *remoteFolderPicker
+	// focus is the body control that takes the keyboard when it mounts.
+	focus ui.ComponentID
 }
+
 type remoteManagerJob struct {
 	cancel context.CancelFunc
 	start  tea.Cmd
 	done   chan struct{}
-	editor *remotesscreen.ConnectionEditor
 	action string
+	// flow marks the jobs of the Add a connection form; stale is set when
+	// the person stops the form, so a late answer changes nothing.
+	flow, stale bool
 }
+
 type remoteManagerResult struct {
 	owner      shellport.Workspace
 	generation uint64
 	state      *remoteManagerState
 	sequence   uint64
 	job        *remoteManagerJob
-	editor     *remotesscreen.ConnectionEditor
 	action, id string
 	snapshot   remoteconn.Snapshot
-	hosts      []string
 	status     shellport.RemoteStatus
 	err        error
-	draft      shellport.RemoteConnectionDraft
 	pairing    shellport.RemotePairing
+	folders    shellport.RemoteFolders
+	start      string
+	name       string
+	matched    bool
 }
 
 func (remoteManagerResult) String() string     { return "[remote manager result redacted]" }
@@ -81,7 +104,7 @@ type remoteRecordUseMsg struct {
 func (m *App) SetRemoteManager(manager shellport.RemoteManager, initialBackend string) {
 	retainedJobs := map[*remoteManagerJob]struct{}{}
 	if old := m.remotes; old != nil {
-		m.cancelRemoteEditor()
+		m.endRemoteFlows(old)
 		old.stopped = true
 		for job := range old.jobs {
 			job.cancel()
@@ -91,15 +114,19 @@ func (m *App) SetRemoteManager(manager shellport.RemoteManager, initialBackend s
 	if initialBackend == "" {
 		initialBackend = remoteconn.Local
 	}
-	m.remotes = &remoteManagerState{manager: manager, current: initialBackend, status: map[string]shellport.RemoteStatus{}, errors: map[string]string{}, expanded: map[string]bool{}, jobs: retainedJobs, latest: map[string]uint64{}}
+	m.remotes = &remoteManagerState{manager: manager, current: initialBackend, status: map[string]shellport.RemoteStatus{}, errors: map[string]string{}, expanded: map[string]bool{},
+		jobs: retainedJobs, latest: map[string]uint64{}, open: remoteSectionConnections,
+		add: remotesscreen.NewAddConnection(m.Theme, activitylist.BodyID(remoteSectionAdd))}
+	m.remotes.host.body = remotesscreen.NewPairDevice(m.Theme, activitylist.BodyID(remoteSectionPair))
 }
+
 func (m *App) StopRemotes() {
 	m.cancelRemoteSettings()
-	m.cancelRemoteEditor()
 	s := m.remotes
 	if s == nil {
 		return
 	}
+	m.endRemoteFlows(s)
 	s.stopped = true
 	if s.cancel != nil {
 		s.cancel()
@@ -113,19 +140,47 @@ func (m *App) StopRemotes() {
 		delete(s.jobs, job)
 	}
 }
-func (m *App) remoteJob(action, id string, p *remotesscreen.ConnectionEditor, work func(context.Context, *remoteManagerResult)) tea.Cmd {
-	return m.remoteJobFor(action, id, p, 40*time.Second, work)
+
+// endRemoteFlows ends what the inline forms started: the pairing, the
+// host's long poll and the remote folder picker. A workspace switch and
+// shutdown are boundaries for all of them.
+func (m *App) endRemoteFlows(s *remoteManagerState) {
+	if s.pairing != nil {
+		s.pairing.Cancel()
+		s.pairing = nil
+	}
+	for job := range s.jobs {
+		if job.flow {
+			job.stale = true
+			job.cancel()
+		}
+	}
+	if s.add != nil && s.add.Phase() != remotesscreen.AddIdle {
+		s.add.SetPhase(remotesscreen.AddIdle, "", false)
+	}
+	if s.open == remoteSectionPair {
+		s.open = ""
+	}
+	m.resetRemoteHost(s)
+	if m.overlayHost != nil {
+		m.overlayHost.Close(remoteRemoveOverlay)
+	}
+	m.releaseRemoteFolders()
+}
+
+func (m *App) remoteJob(action, id string, work func(context.Context, *remoteManagerResult)) tea.Cmd {
+	return m.remoteJobFor(action, id, 40*time.Second, false, work)
 }
 
 // remoteJobFor runs work with its own limit. Finishing a pairing waits for
 // the host owner's answer, which can take the whole pairing window.
-func (m *App) remoteJobFor(action, id string, p *remotesscreen.ConnectionEditor, limit time.Duration, work func(context.Context, *remoteManagerResult)) tea.Cmd {
+func (m *App) remoteJobFor(action, id string, limit time.Duration, flow bool, work func(context.Context, *remoteManagerResult)) tea.Cmd {
 	s := m.remotes
 	if s == nil || s.stopped {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	job := &remoteManagerJob{cancel: cancel, done: make(chan struct{}), editor: p, action: action}
+	job := &remoteManagerJob{cancel: cancel, done: make(chan struct{}), action: action, flow: flow}
 	s.jobs[job] = struct{}{}
 	s.sequence++
 	sequence := s.sequence
@@ -137,12 +192,12 @@ func (m *App) remoteJobFor(action, id string, p *remotesscreen.ConnectionEditor,
 		once.Do(func() {
 			defer close(job.done)
 			defer cancel()
-			result = remoteManagerResult{owner: owner, generation: generation, state: s, sequence: sequence, job: job, editor: p, action: action, id: id}
+			result = remoteManagerResult{owner: owner, generation: generation, state: s, sequence: sequence, job: job, action: action, id: id}
 			if err := ctx.Err(); err != nil {
 				result.err = err
 			} else {
 				work(ctx, &result)
-				if ctx.Err() != nil {
+				if ctx.Err() != nil && result.err == nil {
 					result.err = ctx.Err()
 				}
 			}
@@ -152,6 +207,7 @@ func (m *App) remoteJobFor(action, id string, p *remotesscreen.ConnectionEditor,
 	s.cancel = cancel
 	return job.start
 }
+
 func (m *App) OpenRemotes() tea.Cmd {
 	m.setActivity(activityRemotes, true)
 	if m.FocusStack != nil {
@@ -160,6 +216,7 @@ func (m *App) OpenRemotes() tea.Cmd {
 	}
 	return m.refreshRemotes()
 }
+
 func (m *App) refreshRemotes() tea.Cmd {
 	s := m.remotes
 	if s == nil || s.manager == nil || s.loading || s.stopped {
@@ -171,13 +228,11 @@ func (m *App) refreshRemotes() tea.Cmd {
 		m.refreshActivityList()
 	}
 	manager := s.manager
-	return m.remoteJob("snapshot", "", nil, func(ctx context.Context, r *remoteManagerResult) {
+	return m.remoteJob("snapshot", "", func(ctx context.Context, r *remoteManagerResult) {
 		r.snapshot, r.err = manager.Snapshot(ctx)
-		if source, ok := manager.(shellport.SSHConfigHostSource); ok && r.err == nil {
-			r.hosts, _ = source.SSHConfigHosts(ctx)
-		}
 	})
 }
+
 func (m *App) remoteBackendName() string {
 	s := m.remotes
 	if s == nil {
@@ -194,86 +249,209 @@ func (m *App) remoteBackendName() string {
 	}
 	return name
 }
-func remoteStatusText(s shellport.RemoteStatus) string {
-	text := s.State
-	if text == "" {
-		text = "offline"
+
+// remoteTestText is the result of a successful Test connection: the
+// computer answered, and how fast when the round trip was measured.
+func remoteTestText(name string, s shellport.RemoteStatus) string {
+	if ms := s.RTT.Milliseconds(); ms > 0 {
+		return fmt.Sprintf("%s answered in %d ms.", name, ms)
 	}
-	if s.Carrier != "" {
-		text += " · " + s.Carrier
-	}
-	if s.RTT.Milliseconds() > 0 {
-		text += fmt.Sprintf(" · %d ms", s.RTT.Milliseconds())
-	}
-	return text
+	return name + " answered."
+}
+
+// remoteSafeError is the text of a connection failure. No connection
+// result carries a secret: device identities stay in the manager.
+func remoteSafeError(err error) string {
+	return usertext.ReasonOr(err, "The connection failed")
 }
 
 type remoteSidebarAction struct{ action, id, root string }
 
-func (m *App) remoteSidebarItems() []ui.ListItem {
+// remoteSections is the Remotes view's projection. The section specs live in
+// the feature, so the per-frame publication does not allocate them.
+func (m *App) remoteSections() []activitylist.Section {
 	s := m.remotes
 	if s == nil {
-		return []ui.ListItem{{ID: "remote.unavailable", Label: "Connection manager unavailable", Disabled: true}}
+		return []activitylist.Section{{ID: remoteSectionConnections, Title: "Connections", Expanded: true, Items: []ui.ListItem{{ID: "remote.unavailable", Label: "Connection manager unavailable", Disabled: true}}}}
 	}
+	m.syncRemoteHost(time.Now())
+	s.sections = [3]activitylist.Section{
+		{ID: remoteSectionConnections, Title: "Connections", Items: m.remoteConnectionItems(), Expanded: s.open == remoteSectionConnections, CountRoots: true},
+		{ID: remoteSectionAdd, Title: "Add a connection", Body: s.add, Expanded: s.open == remoteSectionAdd},
+		{ID: remoteSectionPair, Title: "Pair a device", Body: s.host.body, Expanded: s.open == remoteSectionPair},
+	}
+	return s.sections[:]
+}
+
+// toggleRemoteSection applies a header click or key. All three sections share
+// the panel's height, so opening one closes the other, and an opened form
+// takes the keyboard: a pasted link goes straight into it.
+func (m *App) toggleRemoteSection(id string) {
+	s := m.remotes
+	if s == nil {
+		return
+	}
+	opening := s.open != id
+	s.open = ""
+	s.focus = ""
+	if opening {
+		s.open = id
+		switch id {
+		case remoteSectionAdd:
+			s.focus = s.add.EnterFocus(false)
+		case remoteSectionPair:
+			s.focus = s.host.body.EnterFocus(false)
+		}
+	}
+	m.refreshActivityList()
+}
+
+// showRemoteSection opens section id and gives it the keyboard.
+func (m *App) showRemoteSection(id string) {
+	s := m.remotes
+	if s == nil || m.activity.list == nil {
+		return
+	}
+	m.setActivity(activityRemotes, true)
+	if s.open != id {
+		m.toggleRemoteSection(id)
+	}
+	m.refreshActivityList()
+	m.setFocusTree()
+	if m.rootHost == nil {
+		return
+	}
+	m.activity.list.FocusSectionHeader(id)
+	m.rootHost.MarkLayout()
+	focus := activitylist.ListID
+	switch id {
+	case remoteSectionAdd:
+		focus = s.add.EnterFocus(false)
+	case remoteSectionPair:
+		focus = s.host.body.EnterFocus(false)
+	}
+	// The body mounts with the next frame's layout; the frame gives it the
+	// keyboard then.
+	s.focus = focus
+	m.applyRemoteFocus()
+	m.rootHost.MarkComponentPaint(m.activity.list.ID())
+}
+
+// applyRemoteFocus gives the keyboard to the section body that asked for it,
+// once the body is mounted.
+func (m *App) applyRemoteFocus() ui.ComponentID {
+	s := m.remotes
+	if s == nil || s.focus == "" || m.rootHost == nil || m.activity.view != activityRemotes {
+		return ""
+	}
+	if _, mounted := m.rootHost.ScreenRect(s.focus); !mounted || !m.rootHost.Focus(s.focus) {
+		return ""
+	}
+	focus := s.focus
+	s.focus = ""
+	return focus
+}
+
+// remoteSwitching is the connection that a workspace switch is opening.
+func (m *App) remoteSwitching() string {
+	if intent := m.workspaces.switchIntent; intent != nil {
+		return intent.backendID
+	}
+	return ""
+}
+
+func (m *App) remoteConnectionItems() []ui.ListItem {
+	s := m.remotes
 	nerd := m.rootHost.Tokens().NerdFont()
-	items := []ui.ListItem{{ID: "remote.add", Label: "Add connection", Icon: ui.AddIcon.ForFont(nerd), Command: true, Payload: remoteSidebarAction{action: "add"}}}
+	var items []ui.ListItem
 	if s.notice != "" {
 		items = append(items, ui.ListItem{ID: "remote.notice", Label: s.notice, Disabled: true})
 	}
-	appendConnection := func(id, name, host string) {
+	switching := m.remoteSwitching()
+	appendConnection := func(c remoteconn.Connection) {
+		id := c.ID
+		unpaired := id != remoteconn.Local && c.NeedsPairing()
 		status := s.status[id]
 		if id == s.current {
 			if link, ok := m.ws.(shellport.BackendLink); ok {
 				status = link.BackendStatus()
 			}
 		}
-		detail := status.State
-		if detail == "" {
-			detail = "offline"
+		subtitle, detail := c.Destination(), ""
+		switch {
+		case id == remoteconn.Local:
+			subtitle = "This computer"
+		case unpaired:
+			subtitle = "Pair this computer again"
 		}
-		if id == s.current && (status.State == "connected" || status.State == "") {
-			detail = "Current"
-		}
-		if id != remoteconn.Local {
-			if status.Carrier != "" && !strings.HasPrefix(host, status.Carrier+" · ") {
-				host += " · " + status.Carrier
+		switch {
+		case id == switching:
+			detail = "Connecting…"
+		case id == s.current && (status.State == "connected" || status.State == ""):
+			if id != remoteconn.Local && status.RTT.Milliseconds() > 0 {
+				detail = fmt.Sprintf("%d ms", status.RTT.Milliseconds())
 			}
-			if ms := status.RTT.Milliseconds(); ms > 0 {
-				host += fmt.Sprintf(" · %d ms", ms)
-			}
-		} else if id != s.current && status.State == "" {
-			detail = ""
+		case id == s.current && status.State == "reconnecting":
+			detail = "Reconnecting…"
+		case id == s.current:
+			detail = "Offline"
+		case unpaired:
+			detail = "Needs pairing"
+		case s.errors[id] != "":
+			detail = "Offline"
+		case status.State == "connected" && status.RTT.Milliseconds() > 0:
+			// A measured round trip says the computer is online, and the
+			// subtitle keeps its whole address in a narrow sidebar.
+			detail = fmt.Sprintf("%d ms", status.RTT.Milliseconds())
+		case status.State == "connected":
+			detail = "Online"
 		}
+		tooltip := subtitle
 		if reason := s.errors[id]; reason != "" {
-			host += " · " + reason
+			tooltip = subtitle + "\n" + reason
 		}
-		icon := ui.ActionIcon{Nerd: "\uf233"} // server
+		// Plain mode leaves the icon column blank so names still line up with the section title.
+		icon := ui.ActionIcon{Text: " ", Nerd: "\uf233"} // server
 		if id == remoteconn.Local {
 			icon.Nerd = "\uf108" // desktop
 		}
-		items = append(items, ui.ListItem{ID: "remote:" + id, Icon: icon.ForFont(nerd), Label: name, Detail: detail, Subtitle: host, Tooltip: host, Active: id == s.current, Payload: remoteSidebarAction{action: "expand", id: id}})
+		items = append(items, ui.ListItem{ID: "remote:" + id, Icon: icon.ForFont(nerd), Label: c.Name, Detail: detail, Subtitle: subtitle, Tooltip: tooltip, Active: id == s.current,
+			Payload: remoteSidebarAction{action: "expand", id: id}})
 		if !s.expanded[id] {
 			return
 		}
+		var commands []ui.ListItem
 		command := func(action, label, root string) {
-			items = append(items, ui.ListItem{ID: "remote:" + id + ":" + action + ":" + root, Label: label, Depth: 1, Command: true, Payload: remoteSidebarAction{action: action, id: id, root: root}})
+			commands = append(commands, ui.ListItem{ID: "remote:" + id + ":" + action + ":" + root, Label: label, Depth: 1, Command: true, Tooltip: root, Payload: remoteSidebarAction{action: action, id: id, root: root}})
 		}
-		command("open", "Connect / Open workspace…", "")
-		for _, recent := range s.snapshot.Recent[id] {
-			command("open", "Open "+recent.Path, recent.Path)
-		}
-		if id == s.current && id != remoteconn.Local {
-			command("disconnect", "Disconnect / Switch to Local…", "")
-		}
-		if id != remoteconn.Local {
-			command("test", "Test connection", "")
-			command("edit", "Edit / Pair…", "")
+		if unpaired {
+			command("pair-again", "Pair again…", "")
 			command("remove", "Remove…", "")
+		} else {
+			for _, recent := range s.snapshot.Recent[id] {
+				if id == s.current && recent.Path == m.ws.RootPath() {
+					continue
+				}
+				command("open", "Open "+recent.Path, recent.Path)
+			}
+			command("folder", "Open folder…", "")
+			if id == s.current && id != remoteconn.Local {
+				command("disconnect", "Disconnect", "")
+			}
+			if id != remoteconn.Local {
+				command("test", "Test connection", "")
+				if id != s.current {
+					command("remove", "Remove…", "")
+				}
+			}
 		}
+		// The tree closes on its last action, as in Agents.
+		commands[len(commands)-1].TreeLast = true
+		items = append(items, commands...)
 	}
-	appendConnection(remoteconn.Local, "Local", "This computer")
+	appendConnection(remoteconn.Connection{ID: remoteconn.Local, Name: "Local"})
 	for _, c := range s.snapshot.Connections {
-		appendConnection(c.ID, c.Name, c.Kind+" · "+c.Destination())
+		appendConnection(c)
 	}
 	if s.loadError != "" {
 		items = append(items, ui.ListItem{ID: "remote.error", Label: "Couldn’t refresh · " + s.loadError, Disabled: true})
@@ -292,17 +470,15 @@ func (m *App) remoteMenuAction(a remoteSidebarAction) func() {
 				return
 			}
 		}
-		if a.action == "remove" && a.id == s.current {
-			return
-		}
 		m.runDetachedAsyncCmd(m.handleRemoteSidebar(ui.ListItem{Payload: a}))
 	}
 }
 
 func (m *App) remoteNavigationActions() ui.ContextMenuSection {
 	unavailable := m.remotes == nil || m.remotes.manager == nil || m.remotes.stopped
-	return ui.ContextMenuSection{SectionLabel: "Connections", Items: []ui.ContextMenuItem{
-		{Label: "Add connection", Disabled: unavailable, Action: m.remoteMenuAction(remoteSidebarAction{action: "add"})},
+	return ui.ContextMenuSection{SectionLabel: "Remotes", Items: []ui.ContextMenuItem{
+		{Label: "Add a connection", Disabled: unavailable, Action: func() { m.showRemoteSection(remoteSectionAdd) }},
+		{Label: "Pair a device", Disabled: unavailable, Action: func() { m.showRemoteSection(remoteSectionPair) }},
 		{Label: "Refresh connections", Disabled: unavailable || m.remotes.loading, Action: m.remoteMenuAction(remoteSidebarAction{action: "refresh"})},
 	}}
 }
@@ -313,33 +489,41 @@ func (m *App) buildRemoteSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuStat
 	}
 	return m.remoteItemMenu(ui.ListItem{})
 }
+
 func (m *App) remoteItemMenu(item ui.ListItem) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: "Remotes"}
-	if item.ID != "" {
-		if a, ok := item.Payload.(remoteSidebarAction); ok && a.id != "" {
-			connection, saved := m.remoteConnection(a.id)
-			if saved || a.id == remoteconn.Local {
-				menu.Title = connection.Name
-				if a.id == remoteconn.Local {
-					menu.Title = "Local"
-				}
-				section := ui.ContextMenuSection{SectionLabel: "Connection"}
-				add := func(action, label, root string, disabled bool) {
-					section.Items = append(section.Items, ui.ContextMenuItem{Label: label, Disabled: disabled,
-						Action: m.remoteMenuAction(remoteSidebarAction{action: action, id: a.id, root: root})})
-				}
-				add("open", "Connect / Open workspace…", a.root, false)
-				if a.id != remoteconn.Local {
-					if m.remotes.current == a.id {
-						add("disconnect", "Disconnect / Switch to Local…", "", false)
-					}
-					add("test", "Test connection", "", false)
-					add("edit", "Edit / Pair…", "", false)
-					add("remove", "Remove…", "", m.remotes.current == a.id)
-				}
-				menu.Sections = append(menu.Sections, section)
-				return menu
+	if a, ok := item.Payload.(remoteSidebarAction); ok && a.id != "" && m.remotes != nil {
+		c, saved := m.remoteConnection(a.id)
+		if saved || a.id == remoteconn.Local {
+			menu.Title = c.Name
+			if a.id == remoteconn.Local {
+				menu.Title = "Local"
 			}
+			section := ui.ContextMenuSection{SectionLabel: "Connection"}
+			add := func(action, label, root string) {
+				section.Items = append(section.Items, ui.ContextMenuItem{Label: label, Action: m.remoteMenuAction(remoteSidebarAction{action: action, id: a.id, root: root})})
+			}
+			unpaired := a.id != remoteconn.Local && c.NeedsPairing()
+			switch {
+			case unpaired:
+				add("pair-again", "Pair again…", "")
+			case a.action == "open" && a.root != "":
+				add("open", "Open "+a.root, a.root)
+				add("folder", "Open folder…", "")
+			default:
+				add("folder", "Open folder…", "")
+			}
+			if a.id != remoteconn.Local && !unpaired {
+				if m.remotes.current == a.id {
+					add("disconnect", "Disconnect", "")
+				}
+				add("test", "Test connection", "")
+			}
+			if a.id != remoteconn.Local && m.remotes.current != a.id {
+				add("remove", "Remove…", "")
+			}
+			menu.Sections = append(menu.Sections, section)
+			return menu
 		}
 	}
 	menu.Sections = append(menu.Sections, m.remoteNavigationActions())
@@ -356,6 +540,7 @@ func (m *App) remoteConnection(id string) (remoteconn.Connection, bool) {
 	}
 	return remoteconn.Connection{}, false
 }
+
 func (m *App) handleRemoteSidebar(item ui.ListItem) tea.Cmd {
 	a, ok := item.Payload.(remoteSidebarAction)
 	s := m.remotes
@@ -368,97 +553,70 @@ func (m *App) handleRemoteSidebar(item ui.ListItem) tea.Cmd {
 		m.refreshActivityList()
 	case "refresh":
 		return m.refreshRemotes()
-	case "add":
-		m.openRemoteEditor(remoteconn.Connection{ID: fmt.Sprintf("connection-%d", time.Now().UnixNano()), Kind: remoteconn.KindSSH}, false, "Add connection", "")
-	case "edit", "remove":
-		if c, ok := m.remoteConnection(a.id); ok {
-			m.openRemoteEditor(c, false, "Edit connection · "+c.Name, "")
-			if a.action == "remove" {
-				s.editor.ConfirmRemove()
-				if fw := m.overlayHost.Window(remoteEditorOverlay); fw != nil {
-					if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-						frame.Host().Focus(remotesscreen.ActionsID)
-					}
-				}
-				m.dirtyRemoteEditor()
-			}
+	case "open":
+		return m.switchRemoteBackend(a.id, a.root)
+	case "folder":
+		if a.id == s.current {
+			m.openFolderPicker()
+			return nil
 		}
-	case "open", "disconnect":
-		id := a.id
-		if a.action == "disconnect" {
-			id = remoteconn.Local
+		return m.openRemoteFolders(a.id)
+	case "disconnect":
+		if recent := s.snapshot.Recent[remoteconn.Local]; len(recent) > 0 {
+			return m.switchRemoteBackend(remoteconn.Local, recent[0].Path)
 		}
-		name := "Local"
-		if c, ok := m.remoteConnection(id); ok {
-			name = c.Name
+		return m.openRemoteFolders(remoteconn.Local)
+	case "pair-again":
+		if c, ok := m.remoteConnection(a.id); ok && c.NeedsPairing() && s.add.Phase() == remotesscreen.AddIdle {
+			s.add.SetTarget(c)
+			m.showRemoteSection(remoteSectionAdd)
 		}
-		m.openRemoteEditor(remoteconn.Connection{ID: id}, true, "Open workspace · "+name, a.root)
+	case "remove":
+		if c, ok := m.remoteConnection(a.id); ok && a.id != s.current {
+			m.confirmRemoteRemoval(c)
+		}
 	case "test":
-		if c, ok := m.remoteConnection(a.id); ok {
-			manager := s.manager
-			return m.remoteJob("test", a.id, nil, func(ctx context.Context, r *remoteManagerResult) {
-				r.draft = shellport.RemoteConnectionDraft{Connection: c}
-				r.status, r.err = manager.Test(ctx, c)
+		if _, ok := m.remoteConnection(a.id); ok {
+			manager, id := s.manager, a.id
+			return m.remoteJob("test", id, func(ctx context.Context, r *remoteManagerResult) {
+				r.status, r.err = manager.Test(ctx, id)
 			})
 		}
 	}
 	return nil
 }
-func (m *App) openRemoteEditor(c remoteconn.Connection, open bool, title, root string) {
-	s := m.remotes
-	if s == nil || m.overlayHost == nil {
-		return
+
+// confirmRemoteRemoval asks before this computer forgets a connection.
+func (m *App) confirmRemoteRemoval(c remoteconn.Connection) {
+	s, owner, generation := m.remotes, m.ws, m.workspaces.switchGen.Load()
+	detail := "This computer forgets the address and its identity for that computer. Its workspaces stay on it."
+	if !c.NeedsPairing() {
+		detail += " To stop this device from connecting, remove it on that computer too."
 	}
-	m.cancelRemoteEditor()
-	p := remotesscreen.NewConnection(m.Theme, c, open)
-	if !open {
-		p.SetSSHHosts(s.hosts)
-	}
-	s.editor, s.editorID = p, c.ID
-	if open {
-		p.SetRoot(root)
-	}
-	w, h := min(90, max(1, m.width-4)), min(32, max(1, m.height-4))
-	if open {
-		h = min(13, h)
-	}
-	frame := ui.NewWindowFrameWidget(m.Theme, "remotes/frame", ui.FrameDialog, title, p, nil, false, w, h)
-	frame.Host().Focus(remotesscreen.FormID)
-	if open {
-		frame.Host().Focus(remotesscreen.ActionsID)
-		p.Actions.FocusLast()
-	}
-	fw := wm.NewFloatingWindow(string(remoteEditorOverlay), "", frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
-	m.overlayHost.Open(remoteEditorOverlay, fw, ui.ModalDialogPolicy(), func() {
-		if s.editor == p {
-			m.overlayHost.Close(remoteInstallOverlay)
-			s.editor = nil
-			if s.pairing != nil {
-				s.pairing.Cancel()
-				s.pairing = nil
-			}
-		}
-		for job := range s.jobs {
-			if job.editor == p {
-				job.cancel()
-			}
-		}
+	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
+		Title:    "Remove connection",
+		Question: fmt.Sprintf("Remove %s from this computer?", c.Name),
+		Detail:   detail,
+		Severity: ui.ConfirmPromptDanger,
+		Buttons: []ui.ConfirmButtonSpec{
+			{Label: "Remove", ActionID: ui.ConfirmActionDiscard},
+			{Label: "Cancel", ActionID: ui.ConfirmActionCancel},
+		},
+		FocusedIndex: 1,
+		Width:        64,
 	})
-}
-func (m *App) dirtyRemoteEditor() {
-	if fw := m.overlayHost.Window(remoteEditorOverlay); fw != nil {
-		if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
-			frame.Host().MarkLayout()
-			frame.MarkContentDirty()
+	m.openOneShotConfirm(remoteRemoveOverlay, frame, func(index int) tea.Cmd {
+		if index != 0 || m.remotes != s || s.stopped || m.ws != owner || m.workspaces.switchGen.Load() != generation || c.ID == s.current {
+			return nil
 		}
-	}
-	m.forceFrame()
+		manager, id := s.manager, c.ID
+		return m.remoteJob("remove", id, func(ctx context.Context, r *remoteManagerResult) { r.err = manager.Remove(ctx, id) })
+	})
 }
 
 // HandleRemoteMessage returns true only for the manager's own message family.
 // The host calls this before normal Update dispatch so queued results cannot be
-// interpreted as chat input or applied to a replacement editor.
+// interpreted as chat input or applied to a replaced form.
 func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 	s := m.remotes
 	switch r := msg.(type) {
@@ -467,197 +625,241 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 			m.Feedback.NotifyFailure("Could not save the list of recent connections", r.err)
 		}
 		return true, nil
-	case remotesscreen.ActionMsg:
-		if s == nil || s.stopped || s.editor != r.Target {
+	case remotesscreen.AddMsg:
+		if s == nil || s.stopped || s.add != r.Target || s.open != remoteSectionAdd {
 			return true, nil
 		}
-		p := r.Target
-		if r.Action == "cancel" {
-			m.overlayHost.Close(remoteEditorOverlay)
+		return true, m.handleRemoteAdd(r.Action)
+	case remotesscreen.PairMsg:
+		if s == nil || s.stopped || s.host.body != r.Target {
 			return true, nil
 		}
-		if r.Action == "open" {
-			root, id := p.Root(), s.editorID
-			if strings.TrimSpace(root) == "" {
-				p.SetStatus("Enter the workspace path on the remote computer.")
-				m.dirtyRemoteEditor()
-				return true, nil
-			}
-			m.overlayHost.Close(remoteEditorOverlay)
-			return true, m.switchRemoteBackend(id, root)
+		return true, m.handleRemoteHostAction(r)
+	case remoteHostResultMsg:
+		return true, m.applyRemoteHostResult(r)
+	case remoteHostWatchMsg:
+		return true, m.applyRemoteHostWatch(r)
+	case remoteManagerResult:
+		return true, m.applyRemoteResult(r)
+	}
+	return false, nil
+}
+
+// handleRemoteAdd runs one decision of the Add a connection form.
+func (m *App) handleRemoteAdd(action string) tea.Cmd {
+	s := m.remotes
+	add, manager := s.add, s.manager
+	switch action {
+	case remotesscreen.ActionPair:
+		if add.Phase() != remotesscreen.AddIdle {
+			return nil
 		}
-		if s.install != nil {
-			return true, nil
+		address, pin, err := remoteconn.ParseWebAddress(add.Link())
+		if add.Link() == "" {
+			err = usertext.InputError("Paste the pairing link from the other computer.")
+		}
+		if err != nil {
+			add.SetPhase(remotesscreen.AddIdle, usertext.ReasonOr(err, "Check the pairing link."), true)
+			m.refreshActivityList()
+			return nil
+		}
+		c := add.Target()
+		if c.ID == "" {
+			c = remoteconn.Connection{ID: fmt.Sprintf("connection-%d", time.Now().UnixNano()), Name: m.uniqueRemoteName(remotesscreen.ConnectionName(address))}
+		}
+		c.URL, c.Fingerprint = address, ""
+		draft := shellport.RemoteConnectionDraft{Connection: c, Pin: pin, AllowFileFallback: add.AllowFileFallback()}
+		host := address
+		if u, err := url.Parse(address); err == nil {
+			host = u.Host
+		}
+		add.SetPhase(remotesscreen.AddConnecting, "Connecting to "+host+"…", false)
+		m.refreshActivityList()
+		return m.remoteJobFor("pair", c.ID, remotePairingLimit, true, func(ctx context.Context, r *remoteManagerResult) {
+			r.name = c.Name
+			r.pairing, r.err = manager.Pair(ctx, draft)
+		})
+	case remotesscreen.ActionMatch, remotesscreen.ActionMismatch:
+		pairing := s.pairing
+		if pairing == nil || add.Phase() != remotesscreen.AddComparing {
+			return nil
+		}
+		s.pairing = nil
+		id := s.pairingID
+		match := action == remotesscreen.ActionMatch
+		status := "Waiting for the owner of the other computer to accept…"
+		if !match {
+			status = "Stopping the pairing…"
+		}
+		add.SetPhase(remotesscreen.AddWaiting, status, false)
+		m.refreshActivityList()
+		return m.remoteJobFor("finish", id, remotePairingLimit, true, func(ctx context.Context, r *remoteManagerResult) {
+			r.matched = match
+			r.status, r.err = pairing.Finish(ctx, match)
+		})
+	case remotesscreen.ActionCancel:
+		if s.pairing != nil {
+			s.pairing.Cancel()
+			s.pairing = nil
 		}
 		for job := range s.jobs {
-			if job.editor == p {
-				return true, nil
+			if job.flow {
+				job.stale = true
+				job.cancel()
 			}
 		}
-		id, manager := s.editorID, s.manager
-		if r.Action == "remove" {
-			if id == s.current {
-				p.SetStatus("Switch to another connection before you remove this one.")
-				m.dirtyRemoteEditor()
-				return true, nil
-			}
-			p.SetBusy(true)
-			m.dirtyRemoteEditor()
-			return true, m.remoteJob("remove", id, p, func(ctx context.Context, r *remoteManagerResult) { r.err = manager.Remove(ctx, id) })
+		if add.Phase() == remotesscreen.AddIdle {
+			add.Reset()
+		} else {
+			add.SetPhase(remotesscreen.AddIdle, "Pairing stopped. Nothing was saved.", false)
 		}
-		if r.Action == "match" || r.Action == "mismatch" {
-			pairing := s.pairing
-			if pairing == nil || !p.Pairing() {
-				return true, nil
-			}
-			s.pairing = nil
-			match := r.Action == "match"
-			p.SetBusy(true)
-			p.SetStatus("Waiting for the host owner to accept this device…")
-			if !match {
-				p.SetStatus("Stopping the pairing…")
-			}
-			m.dirtyRemoteEditor()
-			draft, _ := p.Draft()
-			return true, m.remoteJobFor("finish", id, p, remotePairingLimit, func(ctx context.Context, r *remoteManagerResult) {
-				r.draft = draft
-				r.status, r.err = pairing.Finish(ctx, match)
-			})
+		m.refreshActivityList()
+	}
+	return nil
+}
+
+// uniqueRemoteName keeps saved names apart: a second laptop is laptop 2.
+func (m *App) uniqueRemoteName(name string) string {
+	taken := map[string]bool{"local": true}
+	for _, c := range m.remotes.snapshot.Connections {
+		taken[strings.ToLower(c.Name)] = true
+	}
+	if !taken[strings.ToLower(name)] {
+		return name
+	}
+	for n := 2; ; n++ {
+		if candidate := fmt.Sprintf("%s %d", name, n); !taken[strings.ToLower(candidate)] {
+			return candidate
 		}
-		draft, err := p.Draft()
-		if err != nil {
-			p.SetStatus(usertext.ReasonOr(err, "Could not check the connection settings"))
-			m.dirtyRemoteEditor()
-			return true, nil
+	}
+}
+
+func (m *App) applyRemoteResult(r remoteManagerResult) tea.Cmd {
+	s := m.remotes
+	// A pairing that no form shows must end, so the host's pairing window
+	// does not wait for an answer nobody can give.
+	adopted := false
+	defer func() {
+		if r.pairing != nil && !adopted {
+			r.pairing.Cancel()
 		}
-		action := r.Action
-		if draft.Connection.Kind == remoteconn.KindWeb && draft.Connection.Fingerprint == "" {
-			if action == "test" {
-				p.SetStatus("Choose Pair & save to pair this device with the host first.")
-				m.dirtyRemoteEditor()
-				return true, nil
-			}
-			action = "pair"
+		if r.folders != nil && (s == nil || s.folders == nil || s.folders.folders != r.folders) {
+			folders := r.folders
+			m.runDetachedAsyncCmd(func() tea.Msg { _ = folders.Close(); return nil })
 		}
-		p.SetBusy(true)
-		p.SetStatus("Testing connection…")
-		if action == "pair" {
-			p.SetStatus("On the host, choose Remote access → Pair a device.")
-		}
-		m.dirtyRemoteEditor()
-		return true, m.remoteJob(action, id, p, func(ctx context.Context, r *remoteManagerResult) {
-			r.draft = draft
-			switch action {
-			case "save":
-				r.status, r.err = manager.Save(ctx, draft)
-			case "pair":
-				r.pairing, r.err = manager.Pair(ctx, draft)
-			default:
-				r.status, r.err = manager.Test(ctx, draft.Connection)
-			}
-		})
-	case remoteManagerResult:
-		// A pairing that no editor shows must end, so the host's pairing
-		// window does not wait for an answer nobody can give.
-		adopted := false
-		defer func() {
-			if r.pairing != nil && !adopted {
-				r.pairing.Cancel()
-			}
-		}()
-		if r.state != nil {
-			delete(r.state.jobs, r.job)
-			if s != nil {
-				delete(s.jobs, r.job)
-			}
-		}
-		if s == nil || s != r.state || s.stopped {
-			return true, nil
-		}
-		if r.owner != m.ws || r.generation != m.workspaces.switchGen.Load() {
-			if r.action == "snapshot" && s.latest["snapshot:"] == r.sequence {
-				s.loading = false
-				m.refreshActivityList()
-			}
-			return true, nil
-		}
-		if s.latest[r.action+":"+r.id] != r.sequence {
-			return true, nil
-		}
-		if r.editor != nil && s.editor != r.editor {
-			return true, nil
-		}
-		if r.action == "snapshot" {
+	}()
+	if r.state != nil {
+		delete(r.state.jobs, r.job)
+	}
+	if s == nil || s != r.state || s.stopped {
+		return nil
+	}
+	if r.owner != m.ws || r.generation != m.workspaces.switchGen.Load() {
+		if r.action == "snapshot" && s.latest["snapshot:"] == r.sequence {
 			s.loading = false
-			s.loadError = ""
-			if r.err == nil {
-				s.snapshot = r.snapshot
-				s.hosts = r.hosts
-			} else {
-				s.loadError = r.err.Error()
+			m.refreshActivityList()
+		}
+		return nil
+	}
+	if s.latest[r.action+":"+r.id] != r.sequence {
+		return nil
+	}
+	if r.job != nil && r.job.stale {
+		// The form stopped this work. A pairing that finished anyway saved
+		// its connection, so the list reads it again.
+		if r.action == "finish" && r.err == nil {
+			return m.afterRemoteMutation()
+		}
+		return nil
+	}
+	switch r.action {
+	case "snapshot":
+		s.loading = false
+		s.loadError = ""
+		if r.err == nil {
+			s.snapshot = r.snapshot
+		} else {
+			s.loadError = remoteSafeError(r.err)
+		}
+		m.refreshActivityList()
+		return nil
+	case "pair":
+		switch {
+		case errors.Is(r.err, shellport.ErrRemoteIdentityStorage):
+			s.add.OfferFileFallback()
+			s.add.SetPhase(remotesscreen.AddIdle, "The keychain cannot save this device. Turn on Use a private file to save its identity here.", true)
+		case errors.Is(r.err, context.Canceled):
+		case r.err != nil:
+			s.add.SetPhase(remotesscreen.AddIdle, "Not paired. "+remoteSafeError(r.err), true)
+		default:
+			s.pairing, s.pairingID, adopted = r.pairing, r.id, true
+			s.add.ShowComparison(r.pairing.HostFingerprint(), r.pairing.Emoji(), r.pairing.EmojiNames())
+		}
+		m.refreshActivityList()
+		return nil
+	case "finish":
+		if r.err != nil {
+			if !errors.Is(r.err, context.Canceled) {
+				// Refusing a code that did not match is the person's choice.
+				s.add.SetPhase(remotesscreen.AddIdle, remoteSafeError(r.err), r.matched)
 			}
 			m.refreshActivityList()
-			return true, nil
+			return nil
 		}
-		if r.action == "pair" {
-			if r.editor != nil && s.editor == r.editor {
-				r.editor.SetBusy(false)
-				if r.err != nil {
-					r.editor.SetStatus("Not paired. " + remoteSafeError(r.err))
-				} else {
-					s.pairing, adopted = r.pairing, true
-					r.editor.ShowPairing(r.pairing.HostFingerprint(), r.pairing.Emoji(), r.pairing.EmojiNames())
-				}
-				m.dirtyRemoteEditor()
-			}
-			return true, nil
+		// The new connection opens in Connections, ready to open a folder.
+		s.add.Reset()
+		if s.open == remoteSectionAdd {
+			s.open = remoteSectionConnections
 		}
-		if r.action == "finish" && r.editor != nil {
-			r.editor.EndPairing()
-		}
-		if handled := m.offerRemoteInstall(r); handled {
-			return true, nil
-		}
-		if r.action == "install" {
-			return true, m.finishRemoteInstall(r)
-		}
+		s.expanded[r.id] = r.id != ""
 		if r.status.Notice != "" {
 			s.notice = r.status.Notice
 		}
+		m.Feedback.NotifyInfo("Paired. Open a folder on the new connection.")
+		return m.afterRemoteMutation()
+	case "folders":
 		if r.err != nil {
-			s.errors[r.id] = remoteSafeError(r.err)
-			s.status[r.id] = shellport.RemoteStatus{State: "offline"}
-		} else {
-			delete(s.errors, r.id)
-			s.status[r.id] = r.status
+			m.showOperationFailure("Could not browse folders on "+r.name, remoteSafeError(r.err))
+			return nil
 		}
-		if r.editor != nil && s.editor == r.editor {
-			r.editor.SetBusy(false)
-			if r.err != nil {
-				r.editor.SetStatus("Connection not saved. " + remoteSafeError(r.err))
-			} else {
-				r.editor.SetStatus("Connection test succeeded · " + remoteStatusText(r.status))
-				if r.action == "save" || r.action == "finish" || r.action == "remove" {
-					m.overlayHost.Close(remoteEditorOverlay)
-				}
-			}
-			m.dirtyRemoteEditor()
-		}
-		m.refreshActivityList()
-		if r.err == nil && (r.action == "save" || r.action == "finish" || r.action == "remove") {
-			// A pre-mutation catalog may still be in flight. Cancel its exact
-			// owner and supersede it before observing the just-saved inventory.
-			for job := range s.jobs {
-				if job.action == "snapshot" {
-					job.cancel()
-				}
-			}
-			s.loading = false
-			return true, m.refreshRemotes()
-		}
-		return true, nil
+		m.openRemoteFolderPicker(&remoteFolderPicker{id: r.id, name: r.name, folders: r.folders}, r.start)
+		return nil
 	}
-	return false, nil
+	if r.status.Notice != "" {
+		s.notice = r.status.Notice
+	}
+	if r.err != nil {
+		s.errors[r.id] = remoteSafeError(r.err)
+		s.status[r.id] = shellport.RemoteStatus{State: "offline"}
+		if r.action == "test" || r.action == "remove" {
+			m.showOperationFailure(map[string]string{"test": "Connection test failed", "remove": "Could not remove the connection"}[r.action], remoteSafeError(r.err))
+		}
+	} else {
+		delete(s.errors, r.id)
+		s.status[r.id] = r.status
+		if c, ok := m.remoteConnection(r.id); ok && r.action == "test" {
+			m.Feedback.NotifyInfo(remoteTestText(c.Name, r.status))
+		}
+	}
+	m.refreshActivityList()
+	if r.err == nil && r.action == "remove" {
+		return m.afterRemoteMutation()
+	}
+	return nil
+}
+
+// afterRemoteMutation reads the saved connections again. A catalog read
+// that started before the change cannot overwrite it.
+func (m *App) afterRemoteMutation() tea.Cmd {
+	s := m.remotes
+	for job := range s.jobs {
+		if job.action == "snapshot" {
+			job.cancel()
+		}
+	}
+	s.loading = false
+	m.refreshActivityList()
+	return m.refreshRemotes()
 }
 
 func (m *App) switchRemoteBackend(id, root string) tea.Cmd {
@@ -700,6 +902,7 @@ func (m *App) switchRemoteBackend(id, root string) tea.Cmd {
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}
+	m.refreshActivityList()
 	return m.continueRemoteWorkspaceSwitch()
 }
 
@@ -710,12 +913,13 @@ func (s *settingsFeature) drainSurfaceCommands() tea.Cmd {
 	s.surfaceCommands = nil
 	return tea.Batch(cmds...)
 }
+
 func (m *App) bindSettingsServices(body *settingsui.WorkspaceSettingsSurface) {
 	switch body.Model().Page() {
 	case settingsui.PageLanguageTools:
 		m.bindCodeToolsSettings(body)
 		return
-	case "remote-access":
+	case settingsui.PageRemoteAccess:
 	default:
 		return
 	}
@@ -726,6 +930,7 @@ func (m *App) bindSettingsServices(body *settingsui.WorkspaceSettingsSurface) {
 		m.settings.surfaceCommands = append(m.settings.surfaceCommands, cmd)
 	}
 }
+
 func (m *App) cancelRemoteSettings() {
 	for _, body := range m.settings.pages {
 		body.CancelSignIn()
@@ -733,12 +938,14 @@ func (m *App) cancelRemoteSettings() {
 		body.CancelRemoteAccess()
 	}
 }
-func (m *App) cancelRemoteEditor() {
-	if m.overlayHost != nil {
-		m.overlayHost.Close(remoteInstallOverlay)
-		m.overlayHost.Close(remoteEditorOverlay)
+
+// cancelRemoteFlows is the workspace-switch boundary of the Remotes forms.
+func (m *App) cancelRemoteFlows() {
+	if s := m.remotes; s != nil {
+		m.endRemoteFlows(s)
 	}
 }
+
 func (m *App) applyRemoteSettingsMessage(target *settingsui.Model, msg tea.Msg) tea.Cmd {
 	body := m.settingsOwner(target)
 	if body == nil {

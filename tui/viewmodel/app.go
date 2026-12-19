@@ -641,6 +641,8 @@ func (m *App) openFilePickerWindow() {
 		if pick := m.settings.fileChoice; pick != nil {
 			title = pick.Title
 		}
+	} else if remote := m.remoteFoldersFor(m.FilePicker); folderMode && remote != nil {
+		title = "Open folder on " + remote.name
 	} else if folderMode {
 		title = "New workspace"
 	} else if saveMode {
@@ -686,6 +688,7 @@ func (m *App) openFilePickerWindow() {
 	m.overlayHost.Open(ui.OverlayFilePicker, win, ui.ModalDialogPolicy(), func() {
 		m.panes.filePicker = nil
 		m.settings.fileChoice = nil
+		m.releaseRemoteFolders()
 		if owner := m.editor.untitledSave; owner != nil {
 			m.overlayHost.Close(untitledOverwriteOverlay)
 			if p := owner.review; p != nil {

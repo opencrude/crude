@@ -219,7 +219,7 @@ Crude agents call the typed API directly; they need no self-MCP subprocess or
 recursive acquisition. Never log diagnostics to MCP stdout.
 
 No public unauthenticated HTTP listener. A future remote MCP transport is not an
-excuse to bypass the existing core/SSH trust boundary. The connected-core and
+excuse to bypass the existing core/paired-link trust boundary. The connected-core and
 exact-shell journeys are required regardless of the MCP adapter transport.
 
 ## 5. Deliverable B — generic MCP interoperability
@@ -477,7 +477,7 @@ RobotGo/Cua installation or a prompt-only worktree recommendation.
   to faithful dirty/accepted-document or parent-checkout baselines. Real concurrent
   children, reviewed integration, inverse restore and linked Git administration
   exclusion pass focused journeys. Unsupported filters/submodules/alternate bases
-  fail conservatively; native Windows/SSH acceptance is not established.
+  fail conservatively; native Windows/remote acceptance is not established.
 - Connected control acceptance covers tree visibility, file/pane geometry, actual
   PTY mount, ordinary workspace settings, session decks/questions, Memory/Board,
   private composers and contextual authority. Sequential Linux 160×40 and 80×24
@@ -506,7 +506,7 @@ RobotGo/Cua installation or a prompt-only worktree recommendation.
   panic-recovery race reruns pass with that bounded fixture. Repository lint
   reports zero issues. Complete bench/docs/design gates remain unchanged and pass.
   Windows amd64/macOS arm64 cross-builds pass. Native desktop interaction and
-  distinct-host SSH are unverified;
+  distinct-host remotes are unverified;
   this plan stays active. No live core, production configuration or existing
   user-session data was replaced or converted for these tests.
 
@@ -516,7 +516,7 @@ Keep this plan active rather than inferring full release completion from the
 passing Linux gates:
 
 - Run native Windows/macOS filesystem, terminal and control interaction journeys,
-  and distinct-host SSH core/local-shell MCP placement. Cross-builds are not those
+  and distinct-host remote core/local-shell MCP placement. Cross-builds are not those
   journeys. Credentials and OS consent stay user-owned.
 - Expand the checked semantic surface inventory and connected journeys beyond
   the tested families; a mounted descriptor or direct product-handler unit test
@@ -595,7 +595,7 @@ make bench-gate
 
 Run race suites for affected core/client/policy/capability/worktree and UI owner
 paths. Cross-compile changed platform code; perform native Windows/macOS and
-distinct-host SSH checks for the promised paths. Existing unresolved
+distinct-host remote checks for the promised paths. Existing unresolved
 core/shell gates remain unresolved unless actual evidence closes them.
 
 Use `scripts/tuishot.sh` sequentially at readable 160×40 and constrained 80×24,

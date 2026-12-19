@@ -147,7 +147,7 @@ line per caret; both input forms use the same profile and grapheme boundaries.
 | CJK and fullwidth text | 2 |
 | `☰` and U+2630-U+2637 trigrams | measured, initial guess 2 |
 | Emoji, VS16 emoji, flags, ZWJ emoji | normally 2; measured legacy grids may be wider |
-| A combining mark attached to a base | 0 additional cells |
+| Nonspacing mark attached to a base | 0 additional cells |
 
 Unicode 16 changed U+2630-U+2637 from neutral to wide. This is exactly why OS,
 `TERM`, `TERM_PROGRAM`, and `WT_SESSION` are hints rather than width contracts.

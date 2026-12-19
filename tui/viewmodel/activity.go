@@ -71,6 +71,13 @@ func (m *App) sidebarPanelWidth() int {
 	width := m.Tree.Width
 	if m.width > 0 {
 		width = min(width, m.sidebarWidthLimit())
+		// Borrow only the columns needed to scan. Never save a temporary
+		// width as the user's split or squeeze the remaining pane offscreen.
+		if s := m.remotes; m.activity.view == activityRemotes && s != nil && s.open == remoteSectionPair && s.host.body != nil {
+			if grid := s.host.body.GridWidth(); grid > 0 && grid+2 <= m.usableWidth()-m.activityChromeWidth()-18 {
+				width = max(width, grid+2)
+			}
+		}
 	}
 	return max(0, width)
 }
@@ -212,7 +219,9 @@ func (m *App) refreshActivityList() {
 	case activityRemotes:
 		m.activity.list.SetHeading("Remotes")
 		m.activity.list.SetBadge("")
-		m.activity.list.SetItems(m.remoteSidebarItems())
+		if m.activity.list.SetSections(m.remoteSections()) && m.rootHost != nil {
+			m.rootHost.MarkComponentPaint(m.activity.list.ID())
+		}
 	case activityWorkspaces:
 		m.activity.list.SetHeading("Workspaces")
 		items := m.workspaceSidebarItems()
@@ -664,8 +673,13 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		}
 		return nil
 	case activitylist.ActionToggleSection:
-		if id, ok := action.Payload.(string); ok && m.activity.view == activityAgents {
-			m.toggleAgentSection(id)
+		if id, ok := action.Payload.(string); ok {
+			switch m.activity.view {
+			case activityAgents:
+				m.toggleAgentSection(id)
+			case activityRemotes:
+				m.toggleRemoteSection(id)
+			}
 		}
 		return nil
 	case chatprojection.ChatAgentOpenActionID:

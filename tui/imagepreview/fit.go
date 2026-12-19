@@ -11,6 +11,8 @@ import (
 	"math"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/recolor"
 )
 
 const (
@@ -44,6 +46,15 @@ type FitOptions struct {
 	// Partial draws an SVG that uses features Crude cannot draw, and names
 	// them in Fitted.Missing. Otherwise such an SVG is an SVGFeatureError.
 	Partial bool
+	// Page is the dark page that pictures made for white paper adapt to:
+	// the pane's background and text color. Its zero value keeps every
+	// picture's own colors. Images adapt by what they show (see recolor):
+	// drawings and plots take the theme, photographs keep their colors
+	// and a photograph's white backdrop takes the page color.
+	Page recolor.Theme
+	// paper marks a drawing made for white paper with black ink, such as a
+	// Typst part or a diagram's own theme: it always adapts.
+	paper bool
 }
 
 // Key identifies the options in a cache key.
@@ -53,7 +64,7 @@ func (o FitOptions) Key() string {
 		r, g, b, a := o.Ink.RGBA()
 		ink = fmt.Sprintf("%04x%04x%04x%04x", r, g, b, a)
 	}
-	return fmt.Sprintf("%dx%d/%dx%d/%d/%t/%s/%t/%t", o.MaxCols, o.MaxRows, o.CellWidth, o.CellHeight, o.Protocol, o.Dark, ink, o.Fill, o.Partial)
+	return fmt.Sprintf("%dx%d/%dx%d/%d/%t/%s/%t/%t/%s", o.MaxCols, o.MaxRows, o.CellWidth, o.CellHeight, o.Protocol, o.Dark, ink, o.Fill, o.Partial, o.Page.Key())
 }
 
 // Fitted is an image prepared for Cols × Rows terminal cells. Pixels fill
@@ -84,7 +95,18 @@ func (f Fitted) Bytes() int64 {
 
 // Fit decodes an image by its content and
 // fits it to the options. Run it on a worker, never on Update.
-func Fit(ctx context.Context, data []byte, options FitOptions) (Fitted, error) {
+func Fit(ctx context.Context, data []byte, options FitOptions) (result Fitted, err error) {
+	if ctx.Err() == nil && len(data) <= MaxFitBytes {
+		slot := options.slot("image", data, "")
+		if hit, ok := slot.read(options); ok {
+			return hit.Fitted, nil
+		}
+		defer func() {
+			if err == nil {
+				slot.save(ctx, FittedMath{Fitted: result})
+			}
+		}()
+	}
 	return fitSVG(ctx, data, options, fileSVGLimits)
 }
 
@@ -157,6 +179,8 @@ func fitSource(ctx context.Context, options FitOptions, svg *svgDocument, raster
 	if err := ctx.Err(); err != nil {
 		return Fitted{}, err
 	}
+	drawn := image.Rect(int(math.Round(x)), int(math.Round(y)), int(math.Round(x+targetW)), int(math.Round(y+targetH))).Intersect(canvas.Rect)
+	adaptPicture(canvas, drawn, raster, svg != nil, options)
 	out := Fitted{Cols: cols, Rows: rows, Pixels: canvas, Width: int(math.Round(naturalW)), Height: int(math.Round(naturalH)), Missing: missing}
 	out.Resource, out.encoded = TerminalResource(canvas, options.Protocol)
 	return out, nil
@@ -178,3 +202,29 @@ func TerminalResource(canvas image.Image, protocol tea.ImageProtocol) (*tea.Term
 }
 
 var fastPNG = png.Encoder{CompressionLevel: png.BestSpeed}
+
+// adaptPicture adapts a drawn picture to a dark page, before the terminal
+// copy is made. Dark Reader's analysis of the source decides: a raster
+// image shows at its own resolution whether it is a photograph, and a
+// vector drawing never is. A drawing made for paper with black ink always
+// adapts.
+func adaptPicture(canvas *image.NRGBA, drawn image.Rectangle, raster image.Image, vector bool, options FitOptions) {
+	filter := options.Page.Filter()
+	if !filter.Active() || drawn.Empty() {
+		return
+	}
+	treatment := recolor.Adapt
+	if !options.paper {
+		source, bounds := image.Image(canvas), drawn
+		if raster != nil {
+			source, bounds = raster, raster.Bounds()
+		}
+		treatment = recolor.Analyze(source, bounds).Treatment(vector)
+	}
+	switch treatment {
+	case recolor.Adapt:
+		filter.NRGBA(canvas, drawn)
+	case recolor.Backdrop:
+		filter.BackdropNRGBA(canvas, drawn)
+	}
+}

@@ -36,19 +36,14 @@ const (
 	// header the user clicked or toggled with Enter, Space, Left or Right.
 	// The owner decides and re-publishes with SetSections.
 	ActionToggleSection = "sidebar.toggle-section"
+	// ActionLeaveBody is sent by a SectionBody when the keyboard leaves
+	// it. Payload: LeaveBody.
+	ActionLeaveBody = "sidebar.leave-body"
 )
 
 // treePrefixWidth reserves the icon before clipping deep tree connectors.
 func treePrefixWidth(item ui.ListItem, width, iconWidth int) int {
 	return min(3*item.Depth, max(0, width-4-iconWidth))
-}
-
-func (l *sidebarList) foldSlot(item ui.ListItem, width, iconWidth int) ui.DisclosureMark {
-	prefix := treePrefixWidth(item, width, iconWidth)
-	if !l.foldDepths[item.Depth] || item.Command || width-2-prefix <= ui.DisclosureMarkWidth+iconWidth+2 {
-		return ui.DisclosureMark{}
-	}
-	return ui.DisclosureMark{X: 1 + prefix, W: ui.DisclosureMarkWidth, H: 1, Expanded: !item.Folded}
 }
 
 // doubleClickWindow matches the picker screens' click-arming interval.
@@ -352,7 +347,6 @@ func (s *Screen) applyFilter() {
 			sec.closedInSearch = false
 		}
 	}
-	clear(s.list.foldDepths)
 	for _, sec := range s.list.sections {
 		items := sec.source
 		if !query.Empty() {
@@ -368,9 +362,6 @@ func (s *Screen) applyFilter() {
 		}
 		sec.count = 0
 		for _, item := range items {
-			if item.Foldable {
-				s.list.foldDepths[item.Depth] = true
-			}
 			if item.Selectable() && !item.Command && (!sec.countRoots || item.Depth == 0 || s.list.filtering) {
 				sec.count++
 			}
@@ -549,6 +540,13 @@ func (s *Screen) Children() []ui.Component {
 		for _, sec := range s.list.sections {
 			out = append(out, sec.scrollbar)
 		}
+		// Bodies follow the list, so they paint over its rows and take the
+		// pointer there.
+		for _, sec := range s.list.sections {
+			if sec.body != nil && sec.open {
+				out = append(out, sec.body)
+			}
+		}
 	}
 	if s.divider != nil {
 		out = append(out, s.divider)
@@ -614,8 +612,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.footer.Layout(ctx, ui.Rect{X: panelchrome.PadLeft, Y: r.H - h, W: max(0, contentW-panelchrome.PadLeft-1), H: h})
 		listH -= h
 	}
-	s.list.place(listH)
+	s.list.place(contentW, listH)
 	listW := s.listWidth(r)
+	if listW != contentW {
+		// A scrollbar beside another section narrows every body.
+		s.list.place(listW, listH)
+	}
 	if s.filter != nil {
 		field := s.headerTitle().FieldRect(listW)
 		if s.back != nil {
@@ -641,6 +643,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			}
 			barW := contentW - listW
 			sec.scrollbar.Layout(ctx, ui.Rect{X: contentW - barW, Y: listY + sec.bodyY, W: barW, H: sec.bodyH})
+		}
+		for _, sec := range s.list.sections {
+			if sec.body != nil && sec.open {
+				sec.body.Layout(ctx, ui.Rect{Y: listY + sec.bodyY, W: listW, H: max(0, sec.bodyH)})
+			}
 		}
 	}
 	if s.phone && s.divider != nil {
@@ -743,6 +750,28 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	return ui.EventResult{}
 }
 
+// HandleAction returns the keyboard from a section body to the list.
+func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	leave, ok := action.Payload.(LeaveBody)
+	if action.ID != ActionLeaveBody || !ok || s.list == nil || !s.list.leaveBody(leave) {
+		return ui.EventResult{}
+	}
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus, Action: &ui.Action{ID: "ui.focus", Payload: s.list.ID()}}
+}
+
+// FocusSectionHeader puts the keyboard cursor on the header of section id.
+// The caller moves keyboard focus to the list.
+func (s *Screen) FocusSectionHeader(id string) bool {
+	for index, sec := range s.list.sections {
+		if sec.id == id && sec.titled() {
+			s.list.pointerHeader = false
+			s.list.cursor, s.list.onHeader = index, true
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: s.heading}
 }
@@ -753,6 +782,7 @@ func (s *Screen) EnableRowActions(enabled bool) {
 	if enabled {
 		action = ActionRowMenu
 	}
+	s.list.rowActions = enabled
 	for _, sec := range s.list.sections {
 		sec.list.SetRowActions(action)
 	}

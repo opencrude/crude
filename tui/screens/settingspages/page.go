@@ -26,6 +26,7 @@ const (
 	PageMCP           Page = "mcp"
 	PageSources       Page = "sources"
 	PageAcquisition   Page = "acquisition"
+	PageRemoteAccess  Page = "remote-access"
 )
 
 var pages = [...]Page{
@@ -33,7 +34,7 @@ var pages = [...]Page{
 	catTerminal: "terminal", catNotifications: "notifications", catHistory: "local-history",
 	catAccounts: PageAccounts, catAgents: PageAgents, catMemory: "memory",
 	catNetworkConnection: PageConnection, catNetworkProxy: "proxy",
-	catNetworkCertificates: "certificates", catNetworkRemoteAccess: "remote-access",
+	catNetworkCertificates: "certificates", catNetworkRemoteAccess: PageRemoteAccess,
 	catSafety: "safety", catAutoReviewPolicy: "auto-review", catLSP: "code-intelligence",
 	catLanguageServers: PageLanguageTools, catSkills: PageSkills, catMCP: PageMCP,
 	catSources: PageSources, catAcquisition: PageAcquisition,

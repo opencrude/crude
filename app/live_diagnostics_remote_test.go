@@ -1,7 +1,8 @@
 package app
 
-// Distinct-host acceptance stays test-only. Remote selection is an explicit SSH
-// user/home, never a production override, host-key bypass or hidden root profile.
+// Distinct-host acceptance stays test-only. The harness provisions an explicit
+// SSH user/home, never a production override, host-key bypass or hidden root
+// profile. Crude itself reaches the remote core only over its paired web link.
 
 import (
 	"bytes"
@@ -24,20 +25,18 @@ import (
 	"github.com/coder/websocket"
 
 	"crude/agent/sessiondb"
-	"crude/app/internal/sshclient"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/core/remotelink"
 	"crude/core/shellport/remote"
-	"crude/internal/buildinfo"
 	"crude/types/control"
 	"crude/types/inspect"
 )
 
 type liveDiagnosticRemote struct {
-	options             corewire.SSHOptions
-	home, image, helper string
+	host, user, identity string
+	home, image, helper  string
 	// device is the disposable paired device of the web carrier.
 	device      *remotelink.Identity
 	fingerprint string
@@ -55,7 +54,22 @@ func TestLiveDiagnosticsRemoteInspectExisting(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	c, err := liveDiagnosticRemoteDialer()(ctx, "diagnostics-harness-observer")
+	seed, err := base64.StdEncoding.DecodeString(os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_DEVICE_SEED"))
+	if err != nil || len(seed) == 0 {
+		t.Skip("observing an existing core needs the seed of a device it admitted")
+	}
+	device, err := remotelink.IdentityFromSeed(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, err := r.command(ctx, `cat "$1/diagnostics-core-fingerprint"`, r.home).Output()
+	if err != nil {
+		t.Fatal("cannot read private core fingerprint", err)
+	}
+	r.device, r.fingerprint = device, strings.TrimSpace(string(fingerprint))
+	c, err := remote.Dialer(func(ctx context.Context, id string) (*coreclient.Client, error) {
+		return coreclient.Dial(ctx, r.webCarrier(), id)
+	})(ctx, "diagnostics-harness-observer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,25 +96,53 @@ func TestLiveDiagnosticsRemoteInspectExisting(t *testing.T) {
 }
 
 func liveDiagnosticRemoteConfig() (liveDiagnosticRemote, error) {
-	r := liveDiagnosticRemote{options: corewire.SSHOptions{Host: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE"), User: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_USER"), IdentityFile: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_IDENTITY")}, home: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_HOME"), image: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_IMAGE"), helper: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_TEST_IMAGE")}
-	if os.Getenv("CRUDE_LIVE_DIAGNOSTICS") != "1" || r.options.User == "" || r.options.User == "root" || !filepath.IsAbs(r.options.IdentityFile) || !filepath.IsAbs(r.home) || !strings.HasPrefix(filepath.Base(r.home), "crdiag") || !strings.HasPrefix(r.image, r.home+"/") || !strings.HasPrefix(r.helper, r.home+"/") {
+	r := liveDiagnosticRemote{host: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE"), user: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_USER"), identity: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_IDENTITY"), home: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_HOME"), image: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_IMAGE"), helper: os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_TEST_IMAGE")}
+	if os.Getenv("CRUDE_LIVE_DIAGNOSTICS") != "1" || r.user == "" || r.user == "root" || !filepath.IsAbs(r.identity) || !filepath.IsAbs(r.home) || !strings.HasPrefix(filepath.Base(r.home), "crdiag") || !strings.HasPrefix(r.image, r.home+"/") || !strings.HasPrefix(r.helper, r.home+"/") {
 		return r, fmt.Errorf("remote diagnostics requires explicit disposable non-root SSH identity, crdiag home, and private image paths")
 	}
 	return r, nil
 }
 
+// liveDiagnosticRemoteLink is the paired web link of the running remote
+// helper; startLiveDiagnosticRemoteCore sets it.
+var liveDiagnosticRemoteLink *liveDiagnosticRemote
+
 func liveDiagnosticRemoteDialer() remote.Dialer {
-	r, err := liveDiagnosticRemoteConfig()
-	if err != nil {
-		return func(context.Context, string) (*coreclient.Client, error) { return nil, err }
+	return func(ctx context.Context, id string) (*coreclient.Client, error) {
+		r := liveDiagnosticRemoteLink
+		if r == nil || r.device == nil {
+			return nil, fmt.Errorf("the remote diagnostics core is not running")
+		}
+		return coreclient.Dial(ctx, r.webCarrier(), id)
 	}
-	return sshclient.Dialer(r.options)
+}
+
+// webCarrier dials the helper's web link with the disposable device. The
+// test network is plain HTTP; the device link seals every record end to end,
+// which is what these runs check.
+func (r *liveDiagnosticRemote) webCarrier() coreclient.Dialer {
+	return func(ctx context.Context) (corewire.Conn, error) {
+		_, port, err := net.SplitHostPort(os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_WEB"))
+		if err != nil {
+			return nil, fmt.Errorf("invalid remote web address: %w", err)
+		}
+		socket := (&url.URL{Scheme: "ws", Host: net.JoinHostPort(r.host, port), Path: coreclient.LinkPath}).String()
+		conn, _, err := websocket.Dial(ctx, socket, nil)
+		if err != nil {
+			return nil, err
+		}
+		link, _, err := remotelink.Connect(ctx, remotelink.WebSocket(conn), remotelink.ClientConfig{Identity: r.device, CoreFingerprint: r.fingerprint})
+		if err != nil {
+			return nil, err
+		}
+		return corewire.NewMux(link, corewire.CarrierWeb, true), nil
+	}
 }
 
 func diagnosticQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
 func (r liveDiagnosticRemote) command(ctx context.Context, script string, operands ...string) *exec.Cmd {
-	args := []string{"-T", "-a", "-x", "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=10", "-i", r.options.IdentityFile, "-l", r.options.User, "--", r.options.Host}
+	args := []string{"-T", "-a", "-x", "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=10", "-i", r.identity, "-l", r.user, "--", r.host}
 	command := "sh -c " + diagnosticQuote(script) + " sh"
 	for _, arg := range operands {
 		command += " " + diagnosticQuote(arg)
@@ -113,10 +155,6 @@ func startLiveDiagnosticRemoteCore(t *testing.T, ctx context.Context, live bool)
 	r, err := liveDiagnosticRemoteConfig()
 	if err != nil {
 		t.Fatal(err)
-	}
-	probe, err := corewire.ProbeSSHHost(ctx, r.options, buildinfo.DataDirName)
-	if err != nil || probe.DataDir != DataDir(r.home) {
-		t.Fatal("remote SSH profile does not match explicit disposable home", err)
 	}
 	// The parent provisions only these private files. No arbitrary config or
 	// installation is exported by a product command or selected by a model.
@@ -152,7 +190,8 @@ else: raise SystemExit("owned helper socket timeout")' "$pid" "$1/.crude/corewir
 	}
 	r.device, r.fingerprint = device, strings.TrimSpace(string(fingerprint))
 	server := &liveDiagnosticCore{home: r.home, pid: pid, remote: &r}
-	t.Cleanup(func() { server.stop(t) })
+	liveDiagnosticRemoteLink = &r
+	t.Cleanup(func() { server.stop(t); liveDiagnosticRemoteLink = nil })
 	client, err := diagnosticDialer("")(ctx, "diagnostics-remote-readiness")
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +202,7 @@ else: raise SystemExit("owned helper socket timeout")' "$pid" "$1/.crude/corewir
 		t.Fatalf("remote owner mismatch: pid=%d server=%v err=%v", status.PID, status.Server, err)
 	}
 	carrier, _ := client.Carrier()
-	t.Logf("REMOTE_DIAGNOSTICS_CORE pid=%d carrier=%s distinct_host=%s", pid, carrier, r.options.Host)
+	t.Logf("REMOTE_DIAGNOSTICS_CORE pid=%d carrier=%s distinct_host=%s", pid, carrier, r.host)
 	return server
 }
 
@@ -238,8 +277,9 @@ func (b *diagnosticBoundedBuffer) Write(p []byte) (int, error) {
 	return b.buffer.Write(p)
 }
 
-// This uses both real carriers against one retained server owner. It is
-// independent of the model journey, so a prose report cannot fake transport use.
+// Each new web link resumes the same session on one retained server owner.
+// It is independent of the model journey, so a prose report cannot fake
+// transport use.
 func TestLiveDiagnosticsRemoteCarriers(t *testing.T) {
 	if os.Getenv("CRUDE_LIVE_DIAGNOSTICS") != "1" || os.Getenv("CRUDE_DIAGNOSTICS_REMOTE") == "" {
 		t.Skip("explicit distinct-host acceptance")
@@ -247,44 +287,19 @@ func TestLiveDiagnosticsRemoteCarriers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	server := startLiveDiagnosticRemoteCore(t, ctx, false)
-	r := server.remote
-	ssh := func(context.Context) (corewire.Conn, error) {
-		conn, err := corewire.DialSSHBuild(context.Background(), r.options, buildinfo.DataDirName, buildinfo.ProtocolBuild)
-		if err != nil {
-			return nil, err
-		}
-		return corewire.NewMux(conn, corewire.CarrierSSH, true), nil
-	}
-	c, err := coreclient.Dial(ctx, ssh, "diagnostics-carrier-acceptance")
+	web := server.remote.webCarrier()
+	c, err := coreclient.Dial(ctx, web, "diagnostics-carrier-acceptance")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = c.Close() }()
 	owner := c.Owner()
-	_, port, err := net.SplitHostPort(os.Getenv("CRUDE_DIAGNOSTICS_REMOTE_WEB"))
-	if err != nil {
-		t.Fatal("invalid remote web address", err)
-	}
-	// The disposable test network is plain HTTP; the device link seals every
-	// record end to end, which is what this run checks.
-	socket := (&url.URL{Scheme: "ws", Host: net.JoinHostPort(r.options.Host, port), Path: coreclient.LinkPath}).String()
-	web := func(ctx context.Context) (corewire.Conn, error) {
-		conn, _, err := websocket.Dial(ctx, socket, nil)
-		if err != nil {
-			return nil, err
-		}
-		link, _, err := remotelink.Connect(ctx, remotelink.WebSocket(conn), remotelink.ClientConfig{Identity: r.device, CoreFingerprint: r.fingerprint})
-		if err != nil {
-			return nil, err
-		}
-		return corewire.NewMux(link, corewire.CarrierWeb, true), nil
-	}
 	for _, next := range []struct {
 		carrier corewire.Carrier
 		dial    coreclient.Dialer
 	}{
 		{corewire.CarrierWeb, web},
-		{corewire.CarrierSSH, ssh},
+		{corewire.CarrierWeb, web},
 	} {
 		if err := c.SwitchCarrier(ctx, next.dial, next.dial); err != nil {
 			t.Fatal("real carrier switch", next.carrier, err)

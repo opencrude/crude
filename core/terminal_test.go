@@ -20,6 +20,7 @@ import (
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/core/remoteaccess"
 	"crude/core/shellport/remote"
 	"crude/internal/testterminal"
 	"crude/types/inspect"
@@ -58,8 +59,15 @@ func attachingEnvironmentClient(t *testing.T, r *Runtime, carrier corewire.Carri
 	server, client := net.Pipe()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- ServeCarrier(ctx, r, corewire.NewMux(server, carrier, false), nil) }()
-	// Both ends of the pipe use the same carrier framing (SSH is compressed).
+	// A network carrier is always an authenticated paired device.
+	var auth Authenticator
+	if carrier != corewire.CarrierLocal {
+		auth = func(context.Context, coreprotocol.Hello) (remoteaccess.Principal, error) {
+			return remoteaccess.Principal{DeviceID: "test-device-" + id}, nil
+		}
+	}
+	go func() { done <- ServeCarrier(ctx, r, corewire.NewMux(server, carrier, false), auth) }()
+	// Both ends of the pipe use the same carrier framing (a web link is compressed).
 	var once sync.Once
 	dial := func(context.Context) (corewire.Conn, error) {
 		var conn corewire.Conn
@@ -146,7 +154,7 @@ func TestTerminalUsesTheAttachingShellEnvironment(t *testing.T) {
 		absent  bool
 	}{
 		{name: "same-host shell", carrier: corewire.CarrierLocal},
-		{name: "SSH shell sends no environment", carrier: corewire.CarrierSSH},
+		{name: "paired device sends no environment", carrier: corewire.CarrierWeb},
 		{name: "absent environment", carrier: corewire.CarrierLocal, absent: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -199,7 +207,7 @@ func TestTerminalAttachingEnvironmentLatestLocalWins(t *testing.T) {
 	root := t.TempDir()
 	one := attachingEnvironmentClient(t, r, corewire.CarrierLocal, "environment-one")
 	two := attachingEnvironmentClient(t, r, corewire.CarrierLocal, "environment-two")
-	ssh := attachingEnvironmentClient(t, r, corewire.CarrierSSH, "environment-ssh")
+	device := attachingEnvironmentClient(t, r, corewire.CarrierWeb, "environment-device")
 	attach := func(c *coreclient.Client, root string, env []string) string {
 		t.Helper()
 		var out coreprotocol.AttachResult
@@ -214,7 +222,7 @@ func TestTerminalAttachingEnvironmentLatestLocalWins(t *testing.T) {
 	if err := two.Close(); err != nil {
 		t.Fatal(err)
 	}
-	attach(ssh, root, nil)
+	attach(device, root, nil)
 	attach(one, root, nil)
 	attachingEnvironmentTerminal(t, one, workspaceID, "second", "")
 	other := attach(one, t.TempDir(), nil)
@@ -293,7 +301,7 @@ func TestAttachEnvironmentStaysOutOfReceiptsLogsAndDiagnostics(t *testing.T) {
 func TestAttachEnvironmentBoundsAndRemoteRefusal(t *testing.T) {
 	r := attachingEnvironmentRuntime(t, coreTestLogger{})
 	local := attachingEnvironmentClient(t, r, corewire.CarrierLocal, "environment-limits")
-	remote := attachingEnvironmentClient(t, r, corewire.CarrierSSH, "environment-refused")
+	remote := attachingEnvironmentClient(t, r, corewire.CarrierWeb, "environment-refused")
 	entries := make([]string, coreprotocol.MaxAttachEnvironmentEntries+1)
 	for i := range entries {
 		entries[i] = "KEY=value"

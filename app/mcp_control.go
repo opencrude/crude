@@ -30,7 +30,7 @@ func NeedsInteractiveConsole(args []string) bool {
 		switch name {
 		case "desktop", "desktop-open":
 			return false
-		case "version", "help", "h", "mcp", "core", "core-stdio", "core-status", "core-stop", "core-handover-identity", "web-shell":
+		case "version", "help", "h", "mcp", "core", "core-status", "core-stop", "core-handover-identity", "web-shell":
 			if !hasValue {
 				return false
 			}
@@ -82,14 +82,14 @@ func validateMCPInvocation(flags CLIFlags) error {
 		}
 		return nil
 	}
-	if flags.Core || flags.CoreStdio || flags.CoreStatus || flags.CoreStop || flags.CoreHandover != "" || flags.CoreHandoverIdentity || flags.Server || flags.Force || flags.ListSessions || flags.DeleteSession != "" || flags.Resume != "" || flags.ClientProfile != "" || flags.APIKey != "" || flags.Account != "" || flags.Model != "" || flags.Provider != "" || flags.SystemPrompt != "" {
+	if flags.Core || flags.CoreStatus || flags.CoreStop || flags.CoreHandover != "" || flags.CoreHandoverIdentity || flags.Server || flags.Force || flags.ListSessions || flags.DeleteSession != "" || flags.Resume != "" || flags.ClientProfile != "" || flags.APIKey != "" || flags.Account != "" || flags.Model != "" || flags.Provider != "" || flags.SystemPrompt != "" {
 		return errors.New("--mcp cannot be combined with interactive session selectors or core/session administration")
 	}
 	_, err := mcpGrant(flags)
 	return err
 }
 
-// RunMCP uses the same private local/strict SSH bridge as interactive shells.
+// RunMCP uses the same private local bridge as interactive shells.
 // Stdout belongs exclusively to the SDK's newline-delimited MCP protocol.
 func RunMCP(ctx context.Context, flags CLIFlags) error {
 	if !flags.MCP {

@@ -42,8 +42,7 @@ func (m *App) connectionHealth() connectionHealth {
 	if link, ok := m.ws.(shellport.BackendLink); ok {
 		h.status = link.BackendStatus()
 	}
-	switch h.status.Carrier {
-	case "ssh", "web":
+	if h.status.Carrier == "web" {
 		h.remote = true
 	}
 	// The selection stays attached through reconnect, even when the carrier has
@@ -121,8 +120,6 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 	switch h.status.Carrier {
 	case "local":
 		carrier = "Local IPC · this machine"
-	case "ssh":
-		carrier = "SSH · encrypted relay"
 	case "web":
 		carrier = "Web link · end-to-end, post-quantum"
 	}

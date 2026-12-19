@@ -42,7 +42,7 @@ them, are in [code layout](../reference/code-layout.md).
 | Folder | Members |
 |---|---|
 | `main.go` | The `crude` command (`go run .`). |
-| `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/desktop/`, `app/internal/releaseupdate/`, `app/internal/sshclient/`, `app/internal/webclient/`, `app/internal/webpage/`. |
+| `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/desktop/`, `app/internal/releaseupdate/`, `app/internal/webclient/`, `app/internal/webpage/`. |
 | `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
 | `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
 | `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `cranemcp/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
@@ -65,7 +65,6 @@ them, are in [code layout](../reference/code-layout.md).
 | `app/internal/dataupdate/` | Runtime-independent traversal and startup migration of saved data. The app supplies the known stores and gates core admission after the update. |
 | `app/internal/desktop/` | Per-user [file-manager actions and bundled font repair](../reference/updates.md#desktop-actions-and-fonts) for installers and standalone launches. |
 | `app/internal/releaseupdate/` | Release check, installer download and dispatch. The app owns restart choices. |
-| `app/internal/sshclient/` | SSH admission and exact-image installation review; app selects the connection. |
 | `app/internal/webclient/` | Go Wasm browser client: binds the browser session to the page ([browser shell](../reference/browser-shell.md)). |
 | `app/internal/webpage/` | The embedded browser page (Ghostty Wasm, touch, notifications, service worker) and its handler. `tools/webbuild` makes its bundle. |
 | `internal/buildinfo/` | Build identity and `buildinfo.Home`, the single Crude data root (`CRUDE_HOME`). |
@@ -80,7 +79,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `core/internal/resourcelane/`, `core/internal/saveorder/` | Joined FIFO resource effects and watched first-save ordering. The actor admits and applies effects. |
 | `core/coreprotocol/` | Versioned, presentation-neutral core API types. |
 | `core/projectpath/` | Bounded directory browsing and folder creation before attachment. `workspace/folderkind` owns native directory identity and home, personal-folder and volume-root classification for admission and service defaults. |
-| `core/corewire/` | Bounded framed transport (local socket, SSH stdio bridge, paired web link). |
+| `core/corewire/` | Bounded framed transport (local socket, paired web link). |
 | `core/coreclient/` | Client multiplexer and detached read mirrors (`WorkspaceView`). |
 | `core/shellport/` | The `shellport.Workspace` seam the TUI consumes; `core/shellport/remote` is the CLI runtime path. |
 | `tui/desktopnotify/` | Native desktop notifications for one shell process: `backend_windows.go` (WinRT toasts), `backend_linux.go` (freedesktop D-Bus), `backend_darwin.go` (not yet implemented), `backend_other.go`. Delivery only; policy is in `tui/viewmodel/desktop_notices.go` ([desktop notifications](../reference/desktop-notifications.md)). |
@@ -189,6 +188,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `tui/filetree/` | File tree model and row painter. |
 | `tui/fileicons/` | File-type glyph catalogue and terminal font preference. Tree rows and native file labels share the same lookups, without filesystem reads. |
 | `tui/screens/settingspages/` | Settings pages. |
+| `tui/screens/remotes/` | The Remotes accordion's form bodies: Add a connection (pairing link, emoji comparison, waiting for the owner) and Pair a device (pairing window, link, QR code, requests to accept). They emit decisions; `tui/viewmodel/remotes.go` and `remote_host.go` run them. |
 | `tui/window/`, `tui/wm/` | Main-pane tab groups and split tree; floating window manager. |
 | `tui/cell/`, `tui/surface/`, `tui/compositor/` | Cells, surfaces and compositing ([compositing engine](compositing-engine.md)). |
 | `tui/rendering/` | Width profile, Markdown, syntax styles, ANSI bridging. |
@@ -202,6 +202,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `text/mdsyntax/`, `tui/screens/markdownlive/`, `tui/textsource/` | Incremental syntax, live layout and edits against the editor or a paged window. |
 | `tui/largetext/`, `tui/screens/largeview/`, `tui/viewmodel/large_files.go` | Paged text, search, undo and streaming save through the core. |
 | `tui/imagepreview/`, `tui/viewmodel/pictures.go` | Bounded image preparation, source policy and lifecycle for [rich content](../reference/rich-content.md). |
+| `tui/recolor/` | Document colors on dark themes: Dark Reader's filter, dynamic color roles and image analysis, anchored to the theme, with the photograph and white-backdrop choices ([document colors](../reference/rich-content.md#document-colors)). No UI state. |
 | `tui/scene3d/` | 3D scenes (meshes, line sets, point sets), bounded OBJ, STL, PLY, OFF, glTF 2.0 (JSON and GLB, with buffer files read through a caller's `ReadResource` that never leaves the model's folder) and Plotly loaders, the orbit camera and the software renderer that draws a frame as pixels or cells. No UI state. |
 | `tui/screens/notebookview/`, `tui/viewmodel/notebook_view.go` | The notebook cell view of an `.ipynb` editor tab: command and edit modes, cell operations, kernel attach and event polling on workers, outputs with pictures and embedded 3D figures. Cell changes are written back to the editor as minimal edits ([notebook files](../reference/main-view-panes.md#notebook-files)). |
 | `tui/screens/sceneview/`, `tui/viewmodel/model_files.go`, `tui/viewmodel/model_reload.go` | The interactive 3D pane (pointer and key camera control, viewer toolbar, one frame worker per pane that posts owner- and generation-tagged frames) and the read-only `model:` file tabs that mount it and reload it, with the same camera, when the project watcher reports a change to the model or its buffer files ([3D model files](../reference/main-view-panes.md#3d-model-files)). |

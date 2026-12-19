@@ -696,6 +696,8 @@ var defaultActions = []*ActionDef{
 	// ─── Tools (LSP, Composer, Settings, Safety) ─────────────────────
 	{ID: "remote.connect", Label: "Connect to Remote", Icon: ActionIcon{Text: "(", Nerd: "\ueb3a"}, Description: "open saved remote connections and add a destination", Category: "App"},
 	{ID: "remote.switch", Label: "Switch Backend", Icon: ActionIcon{Text: ")", Nerd: "\uebcb"}, Description: "choose this computer or a saved remote connection", Category: "App"},
+	{ID: "remote.add", Label: "Add a Connection", Icon: ActionIcon{Text: "a", Nerd: "\uf067"}, Description: "pair with another computer from its pairing link", Category: "App"},
+	{ID: "remote.pair", Label: "Pair a Device", Icon: ActionIcon{Text: "}", Nerd: "\uf029"}, Description: "let another computer or a phone connect to this one", Category: "App"},
 	{ID: "remote.health", Label: "Connection Details", Icon: ActionIcon{Text: "[", Nerd: "\ueb2d"}, Description: "show the connection this window uses", Category: "App"},
 	{
 		ID:          "settings.open",

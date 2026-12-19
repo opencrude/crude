@@ -41,7 +41,11 @@ func paintLabelRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, s
 	fill, ink, muted := paintRowFrame(buf, x, y, width, tokens, state)
 	col, end, gap := x+1, x+width-1, repositoryColumnGap
 	if width < 36 {
-		col, end, gap = x, x+width, 1
+		col, end, gap = x+1, x+width, 1
+	}
+	var attr cell.Attrs
+	if item.Active {
+		ink, attr = tokens.ResourceLabel(ink, state == ui.StateFocused)
 	}
 	if end <= col {
 		return
@@ -50,5 +54,5 @@ func paintLabelRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, s
 		buf.WriteString(end-detailW, y, item.Detail, muted, fill, 0)
 		end -= detailW + gap
 	}
-	buf.WriteString(col, y, rendering.TruncateVisual(item.Label, end-col, "…"), ink, fill, 0)
+	buf.WriteString(col, y, rendering.TruncateVisual(item.Label, end-col, "…"), ink, fill, attr)
 }

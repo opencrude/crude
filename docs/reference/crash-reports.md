@@ -7,7 +7,7 @@
 Each normal interactive shell and `--core` process prepares its own private
 report under `buildinfo.Home()/buildinfo.DataDir()/crashes/` before application
 startup. With the default profile this is `~/.crude/crashes/`.
-`CRUDE_HOME` and beta builds use their own data root. An SSH or direct core
+`CRUDE_HOME` and beta builds use their own data root. A remote or direct core
 writes on the core host; the TUI writes on the client host.
 
 Files are named `tui-<UTC time>-<PID>-<nonce>.log` and
@@ -41,7 +41,7 @@ still run; there is no duplicate model/command wrapper or swallowed panic.
 The production TUI installs this hook. Crash capture setup failure reports a
 startup warning on stderr rather than claiming that reports are enabled.
 
-Read-only CLI helpers, `--version`, MCP stdio and core-stdio relays do not create
+Read-only CLI helpers, `--version` and the MCP stdio server do not create
 TUI crash reports. Their stdout contracts remain unchanged.
 
 ## Limits and validation

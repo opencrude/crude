@@ -555,6 +555,13 @@ func (m *App) applyEditorSettings(settings setting.Editor) {
 	settings = setting.NormalizeEditor(settings)
 	m.editor.settings = settings
 	m.refreshPictures()
+	if m.panes.layout != nil {
+		for _, view := range m.panes.layout.views {
+			if view.pdf != nil && m.configurePDFGraphics(view.pdf) {
+				m.markScenePaint(view.pdf.ID())
+			}
+		}
+	}
 	if m.EditorState == nil {
 		return
 	}

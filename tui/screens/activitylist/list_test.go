@@ -2,12 +2,15 @@ package activitylist
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -353,7 +356,7 @@ func foldItems(folded bool) []ui.ListItem {
 
 func chevronCell(buf *surface.CellBuffer, y int) int {
 	for x := 0; x < buf.Width(); x++ {
-		if c := buf.Get(x, y); c.Char == '▾' || c.Char == '▸' {
+		if c := buf.Get(x, y); c.Char == '▾' || c.Char == '▴' {
 			return x
 		}
 	}
@@ -365,18 +368,20 @@ func TestFoldChevronClickTogglesWithoutActivatingOrSelecting(t *testing.T) {
 		s, host := newTestScreen(t, foldItems(folded))
 		buf := paintFrame(host, testW, testH)
 		x := chevronCell(buf, listTop)
-		want := '▾'
+		// The chevron ends the row: down while folded, up while open. The
+		// label keeps the first column, as on rows that cannot fold.
+		want := '▴'
 		if folded {
-			want = '▸'
+			want = '▾'
 		}
-		if x < 0 || buf.Get(x, listTop).Char != want {
-			t.Fatalf("folded=%v: chevron not painted, row=%q", folded, rowText(buf, listTop))
+		if x < 0 || buf.Get(x, listTop).Char != want || buf.Get(1, listTop).Char != 'M' || x < testW/2 {
+			t.Fatalf("folded=%v: chevron not painted at the end, row=%q", folded, rowText(buf, listTop))
 		}
-		host.Handle(tea.MouseMotionMsg{X: x + 1, Y: listTop})
+		host.Handle(tea.MouseMotionMsg{X: x, Y: listTop})
 		if c := paintFrame(host, testW, testH).Get(x, listTop); c.FG != s.tokens.Color(ui.ColorAccent) {
 			t.Fatalf("folded=%v: the disclosure did not use shared hover ink: %+v", folded, c)
 		}
-		host.Handle(tea.MouseMotionMsg{X: x + 4, Y: listTop})
+		host.Handle(tea.MouseMotionMsg{X: 2, Y: listTop})
 		if c := paintFrame(host, testW, testH).Get(x, listTop); c.FG == s.tokens.Color(ui.ColorAccent) {
 			t.Fatalf("folded=%v: the row label still highlights the disclosure: %+v", folded, c)
 		}
@@ -390,10 +395,33 @@ func TestFoldChevronClickTogglesWithoutActivatingOrSelecting(t *testing.T) {
 		host.Handle(tea.MouseReleaseMsg{X: x, Y: listTop, Button: tea.MouseLeft})
 
 		// The label is not the chevron: it keeps the arm-then-open policy.
-		label := host.Handle(tea.MouseClickMsg{X: x + 4, Y: listTop, Button: tea.MouseLeft})
+		label := host.Handle(tea.MouseClickMsg{X: 2, Y: listTop, Button: tea.MouseLeft})
 		if label.Action != nil {
 			t.Fatalf("folded=%v: first click on the label must only select, got %+v", folded, label.Action)
 		}
+	}
+}
+
+// A row that can fold spends no column at its start: its count and
+// chevron are one touch target at its end, beside the detail column.
+func TestFoldCountAndChevronShareOneTargetAtTheEnd(t *testing.T) {
+	items := []ui.ListItem{
+		{ID: "agent:root", Label: "Lorenzo", Icon: "✓", Foldable: true, Folded: true, Detail: "10d", Trailing: ui.RowBadges{"+4"}},
+		{ID: "agent:plain", Label: "June", Icon: "✓", Detail: "55m"},
+	}
+	_, host := newTestScreen(t, items)
+	buf := paintFrame(host, testW, testH)
+	fold, plain := rowText(buf, listTop), rowText(buf, listTop+1)
+	if !strings.HasPrefix(fold, " ✓ Lorenzo") || !strings.HasPrefix(plain, " ✓ June") || !strings.Contains(fold, "+4 ▾") {
+		t.Fatalf("rows:\n%s\n%s", fold, plain)
+	}
+	if strings.Index(fold, "10d")-strings.Index(fold, "+4") <= 0 || utf8.RuneCountInString(fold[:strings.LastIndex(fold, "d")]) != utf8.RuneCountInString(plain[:strings.LastIndex(plain, "m")]) {
+		t.Fatalf("the detail column moved:\n%s\n%s", fold, plain)
+	}
+	before, _, _ := strings.Cut(fold, "+4")
+	res := host.Handle(tea.MouseClickMsg{X: utf8.RuneCountInString(before), Y: listTop, Button: tea.MouseLeft})
+	if res.Action == nil || res.Action.ID != ActionToggleFold {
+		t.Fatalf("a tap on the count did not fold: %+v", res.Action)
 	}
 }
 
@@ -539,6 +567,29 @@ func TestHeaderSearchAlignsWithListRightEdge(t *testing.T) {
 	}
 }
 
+func TestResourceIconTracksOpenItemNotKeyboardCursor(t *testing.T) {
+	s, h := newTestScreen(t, []ui.ListItem{
+		{ID: "local", Icon: "L", Label: "Local", Subtitle: "This computer", Active: true},
+		{ID: "remote", Icon: "R", Label: "Remote", Subtitle: "Server"},
+	})
+	h.Focus(ListID)
+	for _, key := range []rune{tea.KeyHome, tea.KeyEnd} {
+		h.Handle(tea.KeyPressMsg{Code: key})
+		buf := paintFrame(h, testW, testH)
+		for i, ink := range []ui.SemanticColor{ui.ColorAccent, ui.ColorMuted} {
+			y := listTop + 2*i
+			if buf.Get(1, y).FG != s.tokens.Color(ink) || buf.Get(3, y).Attr.Has(cell.AttrUnderline) {
+				t.Fatalf("key=%d row=%d: icon or keyboard style changed identity", key, y)
+			}
+			for _, row := range []int{y, y + 1} {
+				if buf.Get(0, row).Content == s.tokens.Glyphs().FocusEdge || strings.TrimSpace(buf.Get(3, row).Content) == "" {
+					t.Fatalf("padding and name/subtitle alignment: %q", rowText(buf, row))
+				}
+			}
+		}
+	}
+}
+
 func TestActiveResourceIsIndependentOfKeyboardCursorAndCommands(t *testing.T) {
 	items := []ui.ListItem{
 		{ID: "new", Icon: "+", Label: "New resource", Command: true},
@@ -555,8 +606,8 @@ func TestActiveResourceIsIndependentOfKeyboardCursorAndCommands(t *testing.T) {
 	host.Focus(FilterID)
 	buf = paintFrame(host, testW, testH)
 	for _, row := range []int{listTop + 1, listTop + 2} {
-		if buf.Get(2, row).BG != s.tokens.Color(ui.ColorSelection) {
-			t.Fatal("keyboard browsing displaced current-resource name/path fill")
+		if buf.Get(2, row).BG != s.tokens.Color(ui.ColorBg) {
+			t.Fatal("active name/path acquired a permanent background")
 		}
 	}
 	if buf.Get(2, listTop).BG != s.tokens.Color(ui.ColorSubPaneBg) {
@@ -570,7 +621,7 @@ func TestActiveResourceIsIndependentOfKeyboardCursorAndCommands(t *testing.T) {
 	// Refresh and ordering changes preserve identity, not a selected row index.
 	s.SetItems([]ui.ListItem{items[0], items[2], items[1]})
 	buf = paintFrame(host, testW, testH)
-	if selected, _ := s.SelectedItem(); selected.ID != "other" || buf.Get(2, listTop+3).BG != s.tokens.Color(ui.ColorSelection) {
+	if selected, _ := s.SelectedItem(); selected.ID != "other" || buf.Get(2, listTop+3).BG != s.tokens.Color(ui.ColorBg) || buf.Get(0, listTop+3).Content == s.tokens.Glyphs().FocusEdge || buf.Get(1, listTop+3).FG != s.tokens.Color(ui.ColorAccent) || !buf.Get(1, listTop+3).Attr.Has(cell.AttrBold) {
 		t.Fatal("refresh changed browsing/current-resource identity")
 	}
 	// Hover is transient and never overwrites the committed resource flag.
@@ -610,8 +661,8 @@ func TestCommandBackgroundSurvivesBrowsingBlurRefreshAndThemeChange(t *testing.T
 				}
 			}
 			for _, row := range []int{listTop + 1, listTop + 2} {
-				if buf.Get(2, row).BG != s.tokens.Color(ui.ColorSelection) {
-					t.Fatal("stable command fill displaced current-workspace name/path fill")
+				if buf.Get(2, row).BG != s.tokens.Color(ui.ColorBg) {
+					t.Fatal("current workspace must stay on the panel background")
 				}
 			}
 		}
@@ -808,7 +859,7 @@ func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
 			h.Handle(tea.MouseMotionMsg{X: 7, Y: listTop + 2})
 			b := paintFrame(h, width, testH)
 			a, z := rowText(b, listTop+1), rowText(b, listTop+2)
-			if strings.Contains(a+z, "…") || b.Get(5, listTop+1).Char != 'O' || b.Get(5, listTop+2).Char != 'T' || b.Get(edge, 0).Char != '2' || b.Get(edge, listTop+1).Char != 'w' || b.Get(edge, listTop+2).Char != 'w' {
+			if strings.Contains(a+z, "…") || b.Get(3, listTop+1).Char != 'O' || b.Get(3, listTop+2).Char != 'T' || b.Get(edge, 0).Char != '2' || b.Get(edge, listTop+1).Char != 'w' || b.Get(edge, listTop+2).Char != 'w' {
 				t.Fatalf("width %d marked %v: header, names or ages misaligned:\n%s", width, marked, strings.Join(paintedRows(b), "\n"))
 			}
 			for _, y := range []int{listTop, listTop + 1, listTop + 2, listTop + 3} {
@@ -822,6 +873,44 @@ func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
 		res := h.Handle(tea.MouseClickMsg{X: edge + 1, Y: listTop + 3, Button: tea.MouseLeft})
 		if res.Action == nil || res.Action.ID != ActionRowMenu || res.Action.Payload.(ui.ListItem).ID != "two" {
 			t.Fatalf("tap on path inset: %+v", res.Action)
+		}
+	}
+}
+
+// In compact layout the touch menu mark takes the last cell of the cursor
+// row. Trailing details keep one gap before it on every row, so they stay in
+// one column as the cursor moves.
+func TestCompactRowDetailKeepsAGapBeforeTheMenuMark(t *testing.T) {
+	items := []ui.ListItem{
+		{ID: "one", Label: "One", Icon: "+", Foldable: true, Folded: true, Detail: "Current"},
+		{ID: "two", Label: "Two", Icon: "+", Detail: "Online"},
+	}
+	s, h := newTestScreen(t, items)
+	h.SetViewportWidth(52)
+	s.EnableRowActions(true)
+	h.Resize(40, testH)
+	h.Layout()
+	h.Focus(ListID)
+	for _, down := range []bool{false, true} {
+		if down {
+			h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+		b := paintFrame(h, 40, testH)
+		one, two := []rune(rowText(b, listTop)), []rune(rowText(b, listTop+1))
+		cursor, other := one, two
+		if down {
+			cursor, other = two, one
+		}
+		end := func(row []rune, word string) int {
+			text := string(row)
+			return len([]rune(text[:strings.Index(text, word)])) + len(word)
+		}
+		mark := slices.Index(cursor, '…')
+		if mark < 2 || cursor[mark-1] != ' ' || cursor[mark-2] == ' ' || slices.Contains(other, '…') {
+			t.Fatalf("cursor row %q, other row %q: the menu mark must follow one gap on the cursor row only", string(cursor), string(other))
+		}
+		if end(one, "Current") != end(two, "Online") {
+			t.Fatalf("details moved apart:\n%s\n%s", string(one), string(two))
 		}
 	}
 }

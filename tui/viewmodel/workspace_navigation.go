@@ -82,15 +82,13 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 			continue
 		}
 		current := m.workspaceRootMatches(info.ProjectDir)
-		detail := ""
 		icon := ui.ActionIcon{Nerd: fileicons.Folder}
 		if current {
-			detail = "Current"
 			icon.Nerd = fileicons.OpenFolder
 		}
 		summary := state.counts[info.ID]
 		items = append(items, ui.ListItem{ID: sidebarItemWorkspacePrefix + info.ProjectDir,
-			Icon: icon.ForFont(nerd), Label: projectstore.DisplayName(info), Detail: detail, Subtitle: info.ShortPath(), Active: current,
+			Icon: icon.ForFont(nerd), Label: projectstore.DisplayName(info), Subtitle: info.ShortPath(), Active: current,
 			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(summary, nerd), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, summary)})
 	}
 	if m.workspaces.listError != "" {
@@ -155,10 +153,7 @@ func (m *App) workspaceSwitcherItems() []ui.ContextMenuItem {
 		}
 		current := m.workspaceRootMatches(path)
 		detail := rendering.TruncateMiddleVisual(info.ShortPath(), 24, "…")
-		if current {
-			detail = "current"
-		}
-		items = append(items, ui.ContextMenuItem{
+		items = append(items, ui.ContextMenuItem{Active: current,
 			ID: path, Label: projectstore.DisplayName(info), Detail: detail, Disabled: current && !m.fileOnly(),
 			SearchText: path, Trailing: launcher.WorkspaceBadges(m.workspaces.activity.counts[info.ID], m.rootHost.Tokens().NerdFont()),
 			Action: func() {

@@ -37,7 +37,7 @@ new human message or a replacement for permission policy.
 | Truncated/unfinished tool arguments | Execute none of that response's calls; retain visible text and ask for complete calls |
 | Repeated tool loop, output truncation, missing final report | Bounded corrective continuation, then an actionable pause if correction does not work |
 | Permanent provider verdict on a root turn (refusal/policy, authentication, billing/quota, schema or other validation) | The turn ends with the exact reason, as in Codex and Claude Code: the incident settles `failed` (one durable live/hydrated row, no Retry), the turn is `failed`, an active goal blocks with that reason, and the next human message continues on the committed context. No retry repeats the verdict and no account/model failover happens |
-| The same verdict on a child, or a local configuration/trust/guidance fault before the request (for example steering media the protocol cannot carry) | Needs attention: the child parks for its parent; a root waits in place with its exact pending input until repaired, then Continue |
+| The same verdict on a child, or a local configuration/trust/guidance compilation fault before the request (for example steering media the protocol cannot carry) | Needs attention: the child parks for its parent; a root waits in place with its exact pending input until repaired, then Continue |
 | Persistence failure | Keep the owned snapshot/draft, block unsafe advancement, and allow a checked retry |
 | Native file-ownership rejection (outside scope, or another agent's claim) | Ordinary tool error: nothing changes, the run continues, the parent is notified and can replace the live child's scope with `agent_update_claims` |
 | Automatic compaction failure while the next request still fits | The run continues on the retained full context and retries compaction after the context grows by a bounded step. Do not continue on a connection that confirmed a quota limit or asked Crude not to retry. |
@@ -175,7 +175,7 @@ must not append the final response or its continuation suffix a second time. See
   exhaustion, deadlines, truncation, loop guards, missing reports and panics are
   not natural completion or permission to kill a task. Recover transient outages;
   end a root turn on a permanent provider verdict (`AttentionEndTurn`,
-  `Supervisor.Fail`, incident state `failed`); park configuration, guidance,
+  `Supervisor.Fail`, incident state `failed`); park configuration, guidance compilation,
   storage and unavoidable compaction failures with an actionable Needs attention
   state. Defer a compaction failure that leaves room for the next request
   unless the serving connection confirmed a quota limit or refused a retry.
@@ -184,8 +184,9 @@ must not append the final response or its continuation suffix a second time. See
   accepted stochastic output, historical tool effects or existing commands.
 - **The agentic loop is sacred.** Tool-level failures never end a run: ownership
   scope/conflict rejections, write-lease races, tool panics (uncertain effects,
-  later serial siblings skipped) and guidance read failures for a batch are tool
-  error results the model handles. Only run-level faults (provider permanence,
+  later serial siblings skipped) are tool error results the model handles.
+  Missing project instructions are normal. A read problem raises a warning, not
+  a tool error or an interrupted run. Only run-level faults (provider permanence,
   configuration, storage, compaction, guidance compile, agent panic, exhausted
   corrective/bounded recovery) stop a run. Never reintroduce a typed tool error
   that parks or waits.

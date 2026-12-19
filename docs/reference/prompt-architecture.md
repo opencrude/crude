@@ -298,7 +298,8 @@ prompt or describe every binary document as automatically converted to text.
 ## Complete Guidance Intake
 
 Before a normal project-task request, the runtime consumes the complete supported
-set of applicable `SOUL.md`, `CLAUDE.md`, and `AGENTS.md` files, or fails closed.
+set of readable, valid `SOUL.md`, `CLAUDE.md`, and `AGENTS.md` files.
+These files are optional. Their absence is silent.
 Compilation and verification may themselves call a model before normal work;
 they receive no tools. This is not a promise that the task model sees every raw
 byte, that arbitrarily large files are supported, or that an LLM follows every
@@ -306,10 +307,11 @@ instruction perfectly.
 
 Discovery starts at the configured workspace root and known active/owned paths.
 For an in-workspace path it visits the root-to-target directory chain, not every
-directory in the project or ancestors above the workspace root. External paths
-use their nearest directory rather than importing an unrelated ancestor tree.
+directory in the project or ancestors above the workspace root. External paths, agent scratch directories, and directory symlinks do not
+supply guidance. This also applies to saved paths on resume. A file replacing
+a previously visited directory ends that branch of discovery.
 Filename matching is case-insensitive; multiple case variants in one directory
-are ambiguous and fail closed. Guidance must be readable regular UTF-8 text;
+are ambiguous and skipped. Guidance must be readable regular UTF-8 text;
 symlink guidance and invalid text are rejected by the current loader.
 
 Within each directory the order is `SOUL.md`, `CLAUDE.md`, then `AGENTS.md`:
@@ -398,7 +400,7 @@ truncation. Provider cache residency and measured hit rates remain provider-owne
 ### Newly Discovered Scope
 
 If a planned tool batch first enters a directory with additional named guidance,
-the runtime defers **all calls in that batch before effects**, supplies a
+the runtime defers **effectful calls in that batch**, supplies a
 superseding complete guidance projection, and requires reassessment. It does not
 execute the original batch automatically after reading the files.
 
@@ -408,9 +410,12 @@ tool's own per-call decision: one call's operand never fails or defers its
 siblings.
 
 Known scopes are rechecked before a tool batch and after its execution, including
-creation, modification, deletion and native/freeform patch operands. Source
-loading is transactional: failure retains the previous complete snapshot and
-stops further task effects. Only an actual source-digest change publishes an
+creation, modification, deletion and native/freeform patch operands. An unreadable, invalid, ambiguous or oversized source produces at most
+one warning per run in Workspace → Notices. Scans keep a failed file’s last
+complete in-memory version when available, never a partial file. Other valid
+files still load. Discovery failures do not reject tools, grant permissions, or
+change ownership checks. Context capacity and ledger verification remain separate
+requirements. Only an actual source-digest change publishes an
 update. The update replaces the complete earlier guidance set, so deleting the
 last file publishes an explicit empty snapshot rather than leaving stale rules.
 The accepted system/conversation prefix remains unchanged within the turn;
@@ -419,7 +424,8 @@ not both the startup and current copies.
 
 ### Guidance epochs
 
-The prefix stays unchanged across turns, retries and core restarts. A context
+The prefix stays unchanged across turns, retries and core restarts while its scopes remain valid.
+Crude discards a cached prefix that references a directory outside the allowed project scopes. A context
 keeps the guidance its system prompt was built with (its epoch) until the base
 contract changes or a checkpoint replaces the context. This follows how Codex
 and Claude Code treat
@@ -479,7 +485,7 @@ pure reads (`read_file`, `grep_files`, `glob_files`, `list_directory`, memory,
 history, plan, async-output, Board, artifact and agent inspection reads, and a
 parallel wrapper made only of them) cannot violate rules and run now, sparing a
 round trip. The next model request receives the new rules with those results
-and can issue revised calls. Unreadable guidance defers the whole batch.
+and can issue revised calls. A read error alone never defers a batch.
 
 Deferral is a completed tool-error result, not a missing outcome. The collector
 assigns its immutable message identity through the same acceptance path as an
@@ -754,8 +760,8 @@ reduction and inherited model context.
    string or make a no-tools job inherit coding-agent permissions.
 4. Cover real request assembly, not only template substring checks. Relevant
    cases include root/child/profile selection, model/account changes, complete
-   guidance byte coverage, bounds/cache isolation, failed intake with zero task
-   effects, and newly scoped batch deferral.
+   guidance byte coverage, bounds/cache isolation, optional and unreadable instructions,
+   compiler rejection before effects, and newly scoped batch deferral.
 5. For compaction changes, test completed versus pending requests, live owner
    refresh, cancellation, exact source preservation and passive resume. Do not
    substitute model-authored guesses for runtime state.

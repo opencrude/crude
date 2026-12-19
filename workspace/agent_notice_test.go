@@ -181,6 +181,7 @@ func TestAgentServiceNoticeExactEventsPreserveUserState(t *testing.T) {
 		summary   string
 		transient bool
 	}{
+		{"project_guidance_warning", map[string]any{"reason": "Check nested/AGENTS.md."}, "Crude could not read some project instructions.", false},
 		{NoticeMemoryRankingUnavailable, map[string]any{"reason": "Check the decision account"}, "Memory ranking skipped.", false},
 		{NoticeAttachmentExcluded, map[string]any{"reason": "Attachment could not be read"}, "Attachment could not be read", false},
 		{NoticeMemorySaved, map[string]any{"count": 2, "titles": []string{"Saved fact"}}, `Memory: saved "Saved fact" +1 more`, true},

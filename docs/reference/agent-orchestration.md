@@ -14,11 +14,12 @@ their interface adapters.
 
 Before normal project work, Crude consumes complete applicable `SOUL.md`,
 `CLAUDE.md`, and `AGENTS.md` sources accepted by the 64 MiB aggregate ceiling,
-or fails closed. Fitting sets are verbatim; oversized sets are compiled and
+when present. Unreadable files warn without blocking the run. External and
+agent scratch paths supply no instructions. Fitting sets are verbatim; oversized sets are compiled and
 model-verified into bounded ledgers. The task model need not receive every raw
 byte, and verification is not proof of perfect semantic preservation. Other
 documentation stays selective. Newly discovered applicable guidance defers the
-entire planned tool batch before effects. See the canonical reference for exact
+effectful calls in the planned batch. See the canonical reference for exact
 scope discovery, budget/cache identity, resource limits and guard coverage.
 
 Supplied guidance ends with an intake-complete notice; consuming it satisfies
@@ -149,7 +150,7 @@ rebased. Worktrees are coordination/isolation artifacts, not security sandboxes.
 Only the exact reviewed delta integrates through shared documents and mandatory
 Local History safety/undo; active-run, Keep and recovery pins prevent unsafe cleanup.
 See [managed executions](managed-executions.md) for conservative baseline exclusions,
-crash recovery and explicit native Windows/SSH acceptance limits. Research links
+crash recovery and explicit native Windows/remote acceptance limits. Research links
 above motivate policy, not a guarantee of universal automatic isolation.
 
 ## Child reporting, ownership and connections

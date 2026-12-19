@@ -15,6 +15,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/recolor"
 )
 
 func TestFitTypstInlineMathFitsOneRow(t *testing.T) {
@@ -70,10 +72,11 @@ func TestFitTypstReportsCompileErrors(t *testing.T) {
 }
 
 func TestFitTypstKeepsDescenders(t *testing.T) {
-	svg, ascent, err := (*Sources)(nil).typstSVG(context.Background(), typstDocument("gyp", TypstOptions{}, nil, 0), nil)
+	v, err := (*Sources)(nil).typstSVG(context.Background(), typstDocument("gyp", TypstOptions{}, nil, 0), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	svg, ascent := v.svg, v.ascent
 	if ascent <= 0.5 || ascent >= 0.95 || len(svg) == 0 {
 		t.Fatalf("gyp has its baseline at %.2f of its height; want room for the descenders below it", ascent)
 	}
@@ -144,7 +147,7 @@ func TestTypstOfflinePackagePins(t *testing.T) {
 		spec := "@preview/" + name[:sep] + ":" + name[sep+1:]
 		t.Run(spec, func(t *testing.T) {
 			doc := fmt.Sprintf("#import %q as pkg\nOffline", spec)
-			if svg, _, err := cache.typstSVG(t.Context(), doc, nil); err != nil || len(svg) == 0 {
+			if v, err := cache.typstSVG(t.Context(), doc, nil); err != nil || len(v.svg) == 0 {
 				t.Fatalf("offline import: %v", err)
 			}
 		})
@@ -154,49 +157,69 @@ func TestTypstOfflinePackagePins(t *testing.T) {
 const offlinePlot = `#import "@preview/lilaq:0.6.0" as lq
 #lq.diagram(lq.plot((0,1,2), (1,3,2)))`
 
-func TestTypstLineArtOnDarkBackground(t *testing.T) {
+// On a dark page a part draws as its author sees it, on white paper, and
+// the page's filter gives each color its dark counterpart: black lines and
+// text take the text color, a white box or page the background and red
+// stays red. Original colors keep the author's black line.
+func TestTypstAdaptsToADarkPage(t *testing.T) {
 	cache := NewSources()
 	defer cache.Close()
+	paper, ink := color.NRGBA{0x1e, 0x1e, 0x2e, 255}, color.NRGBA{0xcd, 0xd6, 0xf4, 255}
+	page := recolor.NewTheme(paper, ink)
 	for _, tc := range []struct {
-		src             string
-		dark, lightLine bool
+		src     string
+		page    recolor.Theme
+		want    string // what the opaque pixels are: ink, black or red
+		noWhite bool
 	}{
-		{`#line(length: 40pt, stroke: 2pt + black)`, true, true},
-		{`#line(length: 40pt, stroke: 2pt + black)`, false, false},
-		{"#set page(fill: white)\n#line(length: 40pt, stroke: 2pt + black)", true, false},
-		{`#line(length: 40pt, stroke: 2pt + red)`, true, false},
+		{`#line(length: 40pt, stroke: 2pt + black)`, page, "ink", true},
+		{`#line(length: 40pt, stroke: 2pt + black)`, recolor.Theme{}, "black", true},
+		{"#set page(fill: white)\n#line(length: 40pt, stroke: 2pt + black)", page, "ink", true},
+		{`#rect(fill: white, inset: 6pt)[Note]`, page, "", true},
+		{`#line(length: 40pt, stroke: 2pt + red)`, page, "red", true},
 	} {
 		got, err := FitTypst(t.Context(), tc.src, TypstOptions{Display: true},
-			FitOptions{MaxCols: 45, MaxRows: 10, Ink: color.White, Dark: tc.dark, Protocol: tea.ImageNone, Sources: cache})
+			FitOptions{MaxCols: 45, MaxRows: 10, Ink: ink, Dark: true, Page: tc.page, Protocol: tea.ImageNone, Sources: cache})
 		if err != nil || got.Pixels == nil {
-			t.Fatalf("line: %v", err)
+			t.Fatalf("%s: %v", tc.src, err)
 		}
-		var light, other int
+		var white, inked, black, red, opaque int
 		pixels := got.Pixels.Pix
 		for i := 0; i < len(pixels); i += 4 {
-			if pixels[i+3] < 128 {
+			r, g, b, a := int(pixels[i]), int(pixels[i+1]), int(pixels[i+2]), pixels[i+3]
+			if a < 200 {
 				continue
 			}
-			if min(pixels[i], pixels[i+1], pixels[i+2]) > 200 {
-				light++
-			} else {
-				other++
+			opaque++
+			switch {
+			case min(r, g, b) > 245:
+				white++
+			case b > 200 && r > 150:
+				inked++
+			case max(r, g, b) < 60:
+				black++
+			case r > g+40 && r > b+40:
+				red++
 			}
 		}
-		if tc.lightLine && (light == 0 || other != 0) || !tc.lightLine && other == 0 {
-			t.Errorf("%s dark=%v: %d light, %d other", tc.src, tc.dark, light, other)
+		share := map[string]int{"ink": inked, "black": black, "red": red}
+		if opaque == 0 || tc.noWhite && white != 0 || tc.want != "" && share[tc.want]*2 < opaque {
+			t.Errorf("%q: %d opaque, %d white, %d ink, %d black, %d red", tc.src, opaque, white, inked, black, red)
 		}
 	}
 }
 
-// Each edit requires a new compiler instance. Warm the engine and archive
-// cache, but deliberately bypass the final vector and pixel caches.
+// Edit a plot with warm package inputs. Bypass vector and pixel caches;
+// the compiler still has to evaluate a different plot for every draw.
 func BenchmarkTypstOfflinePlot(b *testing.B) {
 	cache := NewSources()
 	defer cache.Close()
 	src := typstDocument(offlinePlot, TypstOptions{Display: true}, color.Black, 512)
+	i := 0
 	draw := func() {
-		if svg, _, err := cache.typstSVG(b.Context(), src, nil); err != nil || len(svg) == 0 {
+		i++
+		changed := strings.Replace(src, "(1,3,2)", fmt.Sprintf("(1,3,%d)", i+2), 1)
+		if v, err := cache.typstSVG(b.Context(), changed, nil); err != nil || len(v.svg) == 0 {
 			b.Fatal(err)
 		}
 	}
@@ -321,5 +344,26 @@ func TestTypstLocalModulesAreScoped(t *testing.T) {
 			t.Fatalf("changed module: %d columns after %d, %v", pic.Cols, last, err)
 		}
 		last = pic.Cols
+	}
+}
+
+func TestReusedTypstCompilerHasNoPreviousImportAuthority(t *testing.T) {
+	s := NewSources()
+	defer s.Close()
+	const spec = "@preview/fletcher:0.6.0"
+	valid := fmt.Sprintf("#import %q as pkg\nHello", spec)
+	a, err := s.typstSVG(t.Context(), valid, nil)
+	if err != nil || len(a.svg) == 0 {
+		t.Fatal(err)
+	}
+	idle := func() int { s.worker.mu.Lock(); defer s.worker.mu.Unlock(); return len(s.worker.idle) }
+	if idle() != 1 {
+		t.Fatal("did not retain the bounded compiler")
+	}
+	if _, err = s.typstSVG(t.Context(), `#import ("@preview/flet" + "cher:0.6.0") as pkg`+"\nHello", nil); err == nil || !strings.Contains(err.Error(), "literal") {
+		t.Fatal("reused a package without authorization by the new source", err)
+	}
+	if idle() != 0 {
+		t.Fatal("failed compiler was retained")
 	}
 }

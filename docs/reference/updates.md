@@ -109,7 +109,7 @@ literal paths after `--`. It does not choose an account, run a file, or
 change the default application for an extension.
 
 The new window connects to this user's **local** core. It does not send
-the selection to an existing SSH or paired connection. Windows on the same
+the selection to an existing paired connection. Windows on the same
 local project share its live documents, not a composer draft or focus.
 Opening a folder alongside a file opens the project tree in the new window.
 Menu actions and font installation are per OS account.

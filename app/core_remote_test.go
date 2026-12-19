@@ -211,6 +211,28 @@ func TestWildcardPairingLinkUsesAnInterfaceIP(t *testing.T) {
 	t.Fatal("wildcard pairing link did not name an IPv4 interface")
 }
 
+// The address that other networks reach wins over a private bridge, such as
+// Docker's on a server with a public address.
+func TestPairingHostUsesTheDefaultRouteAddress(t *testing.T) {
+	route := routeIP(true)
+	if !route.IsValid() {
+		t.Skip("no default route")
+	}
+	if got := pairingHost(true); got != route.String() {
+		t.Fatalf("pairing host %s, default route address %s", got, route)
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, addr := range addrs {
+		if prefix, err := netip.ParsePrefix(addr.String()); err == nil && prefix.Addr().Unmap() == route {
+			return
+		}
+	}
+	t.Fatalf("default route address %s is not on an interface", route)
+}
+
 func TestCoreRemoteDefaults(t *testing.T) {
 	config, err := remoteListenerConfig(network.Settings{})
 	if err != nil || config.Enabled || config.ListenAddress != "127.0.0.1:7340" || config.GracePeriod != 15*time.Minute {

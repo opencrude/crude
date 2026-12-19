@@ -8,9 +8,9 @@ func TestCrashReportProcessRoles(t *testing.T) {
 		role  string
 	}{
 		{CLIFlags{}, "tui"}, {CLIFlags{Core: true}, "core"},
-		{CLIFlags{CoreHandover: "/manifest"}, "tui"}, {CLIFlags{SSHHost: "host"}, "tui"},
+		{CLIFlags{CoreHandover: "/manifest"}, "tui"},
 		{CLIFlags{MCP: true}, ""}, {CLIFlags{CoreStatus: true}, ""}, {CLIFlags{CoreStop: true}, ""},
-		{CLIFlags{CoreStdio: true}, ""}, {CLIFlags{CoreHandoverIdentity: true}, ""},
+		{CLIFlags{CoreHandoverIdentity: true}, ""},
 		{CLIFlags{ListSessions: true}, ""}, {CLIFlags{DeleteSession: "id"}, ""},
 	} {
 		if got := crashReportRole(tc.flags); got != tc.role {

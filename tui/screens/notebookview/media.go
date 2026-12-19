@@ -447,7 +447,9 @@ func (s *Screen) applyFrame(msg sceneview.FrameMsg) bool {
 // draws itself. Embedded 3D figures publish their own.
 func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
 	for _, p := range s.placed {
-		out = append(out, s.graphics.Placement(p))
+		placement := s.graphics.Placement(p)
+		placement.KeepUpload = true
+		out = append(out, placement)
 	}
 	return out
 }

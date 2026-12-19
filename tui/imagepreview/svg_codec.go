@@ -195,6 +195,8 @@ func newSVGDocument(ctx context.Context) (*svgDocument, error) {
 	return instantiate(ctx, svgCompiler.engine, errors.New("the SVG image took too long to draw"))
 }
 
+const drawTimeout = 5 * time.Second
+
 // instantiate starts one instance of a compiled engine. timeout is the
 // cause reported when the instance runs past its budget.
 func instantiate(ctx context.Context, engine svgEngine, timeout error) (*svgDocument, error) {
@@ -208,7 +210,7 @@ func instantiate(ctx context.Context, engine svgEngine, timeout error) (*svgDocu
 	}
 	// A drawing that exhausts its own budget is a cacheable failure, not a
 	// cancelled request that the picture cache should immediately try again.
-	work, cancel := context.WithTimeoutCause(ctx, 5*time.Second, timeout)
+	work, cancel := context.WithTimeoutCause(ctx, drawTimeout, timeout)
 	return &svgDocument{ctx: work, cancel: cancel, module: module}, nil
 }
 

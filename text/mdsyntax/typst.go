@@ -186,7 +186,7 @@ func (t *typstParser) block(at, le, min int) (*Node, int) {
 		return t.rawBlock(at, end), nextLine(src, end)
 	case typstMath:
 		end := len(src)
-		if closer := t.mathEnd(at); closer > 0 {
+		if closer := typstMathEnd(t.src, at, len(t.src)); closer > 0 {
 			end = lineEndOf(src, closer)
 		}
 		return t.mathBlock(at, end), nextLine(src, end)
@@ -220,22 +220,91 @@ func (t *typstParser) block(at, le, min int) (*Node, int) {
 func (t *typstParser) paragraph(at, le, min int) (*Node, int) {
 	src := t.src
 	n := t.p.alloc(Node{Kind: Paragraph})
-	n.Lines = append(n.Lines, Line{Span: Span{at, le}})
-	pos := nextLine(src, le)
-	for pos < len(src) {
-		ls, lle := pos, lineEndOf(src, pos)
-		indent, tx := indentOf(src, ls, lle)
-		if tx == lle || indent < min {
+	var span paragraphSpan
+	pos := at
+	for {
+		n.Lines = append(n.Lines, Line{Span: Span{at, le}})
+		span.line(src[at:le])
+		pos = nextLine(src, le)
+		if pos >= len(src) {
 			break
 		}
-		if t.classify(tx, lle) != typstParagraph {
+		le = lineEndOf(src, pos)
+		indent, tx := indentOf(src, pos, le)
+		if tx == le || indent < min || !span.math && span.ticks == 0 && t.classify(tx, le) != typstParagraph {
 			break
 		}
-		n.Lines = append(n.Lines, Line{Span: Span{tx, lle}})
-		pos = nextLine(src, lle)
+		at = tx
 	}
-	n.Span = Span{at, n.Lines[len(n.Lines)-1].End}
+	n.Span = Span{n.Lines[0].Start, n.Lines[len(n.Lines)-1].End}
 	return n, pos
+}
+
+// A line beginning with + or - inside inline math is not a list. Carry
+// open delimiters forward only, so later keystrokes cannot invalidate a
+// clean incremental parse boundary before the edit.
+type paragraphSpan struct {
+	math  bool
+	ticks int
+}
+
+func (s *paragraphSpan) line(line string) {
+	for i := 0; i < len(line); {
+		if s.math {
+			end := mathCloser(line, i, len(line))
+			if end < 0 {
+				return
+			}
+			s.math = false
+			i = end
+			continue
+		}
+		if s.ticks != 0 {
+			j := rawCloser(line, i, s.ticks)
+			if j < 0 {
+				return
+			}
+			i = j + s.ticks
+			s.ticks = 0
+			continue
+		}
+		k := strings.IndexAny(line[i:], "$`\\#/h")
+		if k < 0 {
+			return
+		}
+		i += k
+		switch line[i] {
+		case '\\':
+			i += 2
+		case '`':
+			n := countRun(line[i:], '`')
+			i += n
+			if n != 2 {
+				s.ticks = n
+			}
+		case '$':
+			s.math = true
+			i++
+		case '#':
+			i = max(i+1, exprEnd(line, i+1, len(line), 0))
+		case 'h':
+			in := typstInline{text: line}
+			i = max(i+1, in.url(i, len(line)))
+		case '/':
+			if strings.HasPrefix(line[i:], "//") {
+				return
+			}
+			if strings.HasPrefix(line[i:], "/*") {
+				end := commentEnd(line, i, len(line))
+				if end < 0 {
+					return
+				}
+				i = end
+			} else {
+				i++
+			}
+		}
+	}
 }
 
 // list parses items of one kind at the same indentation, with the blank
@@ -368,7 +437,7 @@ func (t *typstParser) rawBlock(at, end int) *Node {
 	if lang > at+ticks {
 		n.Info = Span{at + ticks, lang}
 	}
-	closer := t.rawCloser(at+ticks, ticks)
+	closer := rawCloser(t.src, at+ticks, ticks)
 	if closer >= 0 {
 		n.Closer = Span{closer, closer + ticks}
 	}
@@ -425,8 +494,7 @@ func dedent(src string, lines []Line) {
 }
 
 // rawCloser finds the run of exactly ticks backticks after from, or -1.
-func (t *typstParser) rawCloser(from, ticks int) int {
-	src := t.src
+func rawCloser(src string, from, ticks int) int {
 	for i := from; i < len(src); {
 		k := strings.IndexByte(src[i:], '`')
 		if k < 0 {
@@ -452,7 +520,7 @@ func (t *typstParser) rawBlockEnd(at int) int {
 	for at+ticks < len(t.src) && t.src[at+ticks] == '`' {
 		ticks++
 	}
-	closer := t.rawCloser(at+ticks, ticks)
+	closer := rawCloser(t.src, at+ticks, ticks)
 	if closer < 0 {
 		return len(t.src)
 	}
@@ -462,7 +530,7 @@ func (t *typstParser) rawBlockEnd(at int) int {
 // mathBlock parses a block equation from its opening $ at at to end.
 func (t *typstParser) mathBlock(at, end int) *Node {
 	src := t.src
-	closer := t.mathEnd(at) - 1
+	closer := typstMathEnd(t.src, at, len(t.src)) - 1
 	n := t.p.alloc(Node{Kind: MathBlock, Span: Span{at, end}, Marker: Span{at, at + 1}})
 	if closer > at {
 		n.Closer = Span{closer, closer + 1}
@@ -482,10 +550,10 @@ func (t *typstParser) mathBlock(at, end int) *Node {
 
 // mathEnd returns the end of the equation whose opening $ is at at, after
 // its closing $, or -1 when it does not close.
-func (t *typstParser) mathEnd(at int) int {
-	src := t.src
-	limit := len(src)
-	for i := at + 1; i < limit; i++ {
+func typstMathEnd(src string, at, limit int) int { return mathCloser(src, at+1, limit) }
+
+func mathCloser(src string, from, limit int) int {
+	for i := from; i < limit; i++ {
 		switch src[i] {
 		case '\\':
 			i++

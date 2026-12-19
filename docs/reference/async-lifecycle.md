@@ -23,9 +23,6 @@ Same-folder promotion runs on this attachment's client-I/O owner. Only its
 reply can update the shell; a workspace switch drops the old completion.
 The Notices replica queues durable entry notifications through its existing
 status worker, not an RPC on Update.
-SSH stdout uses an explicitly owned OS pipe so a fast process exit/Wait cannot
-close unread buffered output; cancellation still closes and joins that exact SSH
-subprocess rather than a process-name search.
 
 - **`eventbus.Bus.Send` is synchronous.** Never call it from a command that is
   already executing on Bubble Tea's `Update` goroutine. File mutations return

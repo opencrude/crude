@@ -65,7 +65,7 @@ var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	"view.activity.git", "git.review", "git.history", "git.lfs.install", "git.lfs.pull",
 	// App
 	"settings.open", "settings.workspace", "settings.skills", "settings.mcp", "app.toggleTheme", "settings.languageServers", "lsp.restart", "remote.connect", "remote.switch",
-	"remote.health", "update.check", "update.restart", "diagnostics.report", "app.quit",
+	"remote.add", "remote.pair", "remote.health", "update.check", "update.restart", "diagnostics.report", "app.quit",
 )
 
 type cmdEntry struct {
@@ -761,6 +761,14 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 
 	case "remote.connect", "remote.switch":
 		return m.OpenRemotes()
+	case "remote.add", "remote.pair":
+		section := remoteSectionAdd
+		if cmdID == "remote.pair" {
+			section = remoteSectionPair
+		}
+		cmd := m.OpenRemotes()
+		m.showRemoteSection(section)
+		return cmd
 	case "remote.health":
 		m.openConnectionHover(shellheader.ConnectionAction)
 		if fw := m.overlayHost.Window(ui.OverlayConnectionHealth); fw != nil {

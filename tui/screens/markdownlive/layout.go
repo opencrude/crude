@@ -81,10 +81,19 @@ func (c *layoutCtx) picture(r pictureRequest) pictureResult {
 		return pictureResult{}
 	}
 	got := c.pics(r)
-	if got.pending {
+	if got.pending || got.stale {
 		c.pending = true
 	}
 	return got
+}
+
+// at places a request at node n, so that an edit in or above n can show
+// n's last drawing until the new one is ready.
+func (c *layoutCtx) at(r pictureRequest, n *mdsyntax.Node) pictureRequest {
+	if n != nil && c.reader == nil {
+		r.head, r.tail = n.Start+1, len(c.src)-n.End+1
+	}
+	return r
 }
 
 // block lays out one block with the container prefixes first and cont.

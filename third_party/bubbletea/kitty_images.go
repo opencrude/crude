@@ -2,7 +2,9 @@ package tea
 
 import (
 	"encoding/base64"
+	"slices"
 	"strconv"
+	"weak"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -21,6 +23,9 @@ func (s *cursedRenderer) deleteKittyImage(id uint32) {
 }
 
 func (s *cursedRenderer) deleteKittyImages() {
+	for _, h := range s.kittyHidden {
+		s.deleteKittyImage(h.id)
+	}
 	for id := range s.kittyImages {
 		s.deleteKittyImage(id)
 	}
@@ -66,31 +71,93 @@ func firstKittyPlacement(placements []ImagePlacement, index int) bool {
 	return true
 }
 
+// A virtual Kitty placement paints nothing without its placeholder cells.
+// Keep a small, bounded set of recent uploads on the terminal, not a second
+// copy of their pixels in the shell. Only commit the set after writer ack.
+const hiddenKittyBytes = 24 << 20
+const hiddenKittyCount = 96
+
+type hiddenUpload struct {
+	id    uint32
+	bytes int
+	image weak.Pointer[TerminalImage]
+}
+
+func (s *cursedRenderer) planHidden(placements []ImagePlacement) {
+	next := s.kittyNextHidden[:0]
+	cost := 0
+	for _, h := range s.kittyHidden {
+		if visibleKitty(placements, h.id) {
+			continue
+		}
+		if h.image.Value() == nil {
+			s.deleteKittyImage(h.id)
+			continue
+		}
+		next = append(next, h)
+		cost += h.bytes
+	}
+	for id, p := range s.kittyImages {
+		if visibleKitty(placements, id) {
+			continue
+		}
+		n := len(p.Image.png)
+		if p.Image.pixels != nil {
+			r := p.Image.pixels.Bounds()
+			n = max(n, 4*r.Dx()*r.Dy())
+		}
+		if !p.KeepUpload || n > hiddenKittyBytes {
+			s.deleteKittyImage(id)
+			continue
+		}
+		next = append(next, hiddenUpload{id, n, weak.Make(p.Image)})
+		cost += n
+	}
+	drop := 0
+	for len(next)-drop > hiddenKittyCount || cost > hiddenKittyBytes {
+		h := next[drop]
+		s.deleteKittyImage(h.id)
+		cost -= h.bytes
+		drop++
+	}
+	s.kittyNextHidden = slices.Delete(next, 0, drop)
+}
+func visibleKitty(placements []ImagePlacement, id uint32) bool {
+	for _, p := range placements {
+		if p.Protocol == ImageKitty && p.valid() && p.Image.id == id {
+			return true
+		}
+	}
+	return false
+}
+func (s *cursedRenderer) hasHidden(im *TerminalImage) bool {
+	for _, h := range s.kittyHidden {
+		if h.id == im.id && h.image.Value() == im {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *cursedRenderer) reconcileKittyImages(placements []ImagePlacement, invalid, deleted bool) {
+	if !invalid && s.lastView != nil && imagePlacementsEqual(placements, s.lastView.Images) && (len(s.kittyImages) > 0 || len(placements) == 0) {
+		return
+	}
+	s.kittyStaged = true
 	if invalid {
+		s.kittyNextHidden = s.kittyNextHidden[:0]
 		if !deleted {
 			s.deleteKittyImages()
 		}
 	} else {
-		for id := range s.kittyImages {
-			found := false
-			for _, p := range placements {
-				if p.Protocol == ImageKitty && p.valid() && p.Image.id == id {
-					found = true
-					break
-				}
-			}
-			if !found {
-				s.deleteKittyImage(id)
-			}
-		}
+		s.planHidden(placements)
 	}
 	for i, p := range placements {
 		if !firstKittyPlacement(placements, i) {
 			continue
 		}
 		old, uploaded := s.kittyImages[p.Image.id]
-		if invalid || !uploaded {
+		if invalid || !uploaded && !s.hasHidden(p.Image) {
 			s.uploadKittyImage(p.Image)
 		}
 		if invalid || !uploaded || old != p {
@@ -112,10 +179,11 @@ func (s *cursedRenderer) reconcileKittyImages(placements []ImagePlacement, inval
 }
 
 func (s *cursedRenderer) commitKittyImages(placements []ImagePlacement) {
-	if !s.kittyInvalid && len(s.kittyUncertain) == 0 && s.lastView != nil &&
-		(len(s.kittyImages) > 0 || len(placements) == 0) && imagePlacementsEqual(placements, s.lastView.Images) {
+	if !s.kittyStaged {
 		return
 	}
+	s.kittyStaged = false
+	s.kittyHidden, s.kittyNextHidden = s.kittyNextHidden, s.kittyHidden[:0]
 	if len(placements) == 0 && len(s.kittyImages) == 0 {
 		s.kittyUncertain = nil
 		s.kittyInvalid = false

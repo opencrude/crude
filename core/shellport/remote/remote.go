@@ -260,8 +260,8 @@ func (w *Workspace) loadInitialState(ctx context.Context) error {
 func attach(ctx context.Context, client *coreclient.Client, root string, entry coreprotocol.EntryIntent) (coreprotocol.AttachResult, error) {
 	var result coreprotocol.AttachResult
 	request := coreprotocol.AttachRequest{Root: root, Entry: entry}
-	// LocalHost is negotiated by the transport owner. SSH relays and remote
-	// network sessions must not send this computer's paths or credentials.
+	// LocalHost is negotiated by the transport owner. Remote network
+	// sessions must not send this computer's paths or credentials.
 	if client.LocalHost() {
 		request.Environment = os.Environ()
 		if err := request.ValidateEnvironment(); err != nil {

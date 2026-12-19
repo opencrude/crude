@@ -35,7 +35,8 @@ connection that supports it; **Connect to Remote** a window on this computer
 and **Switch Backend** a window on a remote core; and **Restart to Update** an
 installed update. **New Agent**, **New Incognito Agent**, **New Agent With…**
 and **Restore Agent…** share their owners with the tab rail's **Agents**
-section. Plan mode,
+section. **Add a Connection** and **Pair a Device** open those sections of
+**Remotes**. Plan mode,
 goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 `/fork`); Crude adds runtime enforcement and an independent goal verifier.
 There is no `/sessions`: earlier agents are listed under **Previous agents** in

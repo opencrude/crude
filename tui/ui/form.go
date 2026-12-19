@@ -39,6 +39,7 @@ type Form struct {
 	ruleBleedX       int
 	ruleBleedW       int
 	pointerField     int
+	pointerHeader    bool // pointer disclosure does not acquire keyboard ink
 	chordActions     map[string]string
 	overlayAbove     int
 	overlayBelow     int
@@ -564,7 +565,7 @@ func (f *Form) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			continue
 		}
 		fieldCtx := ctx
-		fieldCtx.Focused = ctx.Focused && index == f.focused
+		fieldCtx.Focused = ctx.Focused && index == f.focused && (!f.pointerHeader || !field.field.IsSection())
 		fieldCtx.Hovered = ctx.Hovered && index == f.hovered && !fieldCtx.Focused
 		field.Paint(inner, off, 0, fieldCtx)
 	}
@@ -596,6 +597,9 @@ func (f *Form) paintOverlays(buf *surface.CellBuffer, ox, oy int, ctx PaintConte
 func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 	if len(f.fields) == 0 {
 		return EventResult{}
+	}
+	if evt.IsKey() {
+		f.pointerHeader = false
 	}
 	if evt.IsKey() || evt.Kind == EventMouseClick || evt.Kind == EventMouseWheel {
 		f.PointerLeft()
@@ -690,6 +694,7 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 				if field.FieldState().skipFocus() {
 					return EventResult{Handled: true}
 				}
+				f.pointerHeader = field.field.IsSection()
 				f.focusIndex(index)
 				result := f.handleField(index, f.fieldContext(ctx, field), evt)
 				if result.Handled && fieldPointerSelecting(field) {

@@ -14,7 +14,7 @@ func TestMCPLaunchGrantAndValidation(t *testing.T) {
 		{MCPEffects: "read"}, {MCPShell: "one"}, {MCPShellEpoch: 1},
 		{MCP: true, MCPEffects: "authority"}, {MCP: true, MCPEffects: "read,"}, {MCP: true, MCPEffects: "read,read"},
 		{MCP: true, MCPShell: "one"}, {MCP: true, MCPShellEpoch: 1},
-		{MCP: true, Core: true}, {MCP: true, CoreStdio: true}, {MCP: true, CoreStatus: true}, {MCP: true, CoreStop: true},
+		{MCP: true, Core: true}, {MCP: true, CoreStatus: true}, {MCP: true, CoreStop: true},
 		{MCP: true, Server: true}, {MCP: true, Force: true}, {MCP: true, ListSessions: true}, {MCP: true, DeleteSession: "one"},
 		{MCP: true, Resume: "last"}, {MCP: true, Model: "model"}, {MCP: true, ClientProfile: "one"}, {MCP: true, APIKey: "secret"},
 	} {
@@ -22,7 +22,7 @@ func TestMCPLaunchGrantAndValidation(t *testing.T) {
 			t.Fatalf("invalid route accepted: %#v", flags)
 		}
 	}
-	flags := CLIFlags{MCP: true, MCPEffects: "read,write", MCPShell: "exact", MCPShellEpoch: 7, SSHHost: "alias", Workspace: "/project"}
+	flags := CLIFlags{MCP: true, MCPEffects: "read,write", MCPShell: "exact", MCPShellEpoch: 7, Workspace: "/project"}
 	if err := validateMCPInvocation(flags); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestMCPLaunchGrantAndValidation(t *testing.T) {
 }
 
 func TestProtocolRoutesDoNotInitializeConsole(t *testing.T) {
-	for _, args := range [][]string{{"--desktop", "install"}, {"--desktop-open", "--core"}, {"--version"}, {"-version=true"}, {"--help"}, {"-h"}, {"--mcp"}, {"-mcp=true"}, {"--core"}, {"--core-stdio"}, {"--core-status"}, {"--core-stop"}, {"--mcp=invalid"}} {
+	for _, args := range [][]string{{"--desktop", "install"}, {"--desktop-open", "--core"}, {"--version"}, {"-version=true"}, {"--help"}, {"-h"}, {"--mcp"}, {"-mcp=true"}, {"--core"}, {"--core-status"}, {"--core-stop"}, {"--mcp=invalid"}} {
 		if NeedsInteractiveConsole(args) {
 			t.Fatalf("noninteractive route changes console: %v", args)
 		}

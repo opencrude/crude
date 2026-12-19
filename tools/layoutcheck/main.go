@@ -556,7 +556,7 @@ func (c *checker) checkImports(fset *token.FileSet, f *ast.File, file, rel strin
 				"Move product code under its owner, or use a contract in types/.")
 			continue
 		}
-		if dep == "lsp/lspclient/lspclienttest" || dep == "agent/toolstore/toolstoretest" || dep == "internal/testssh" {
+		if dep == "lsp/lspclient/lspclienttest" || dep == "agent/toolstore/toolstoretest" {
 			c.add("LAYOUT-OWNER", place, dep, "test fixtures must not be linked into production",
 				"Use the fixture from a _test.go file.")
 			continue
@@ -567,7 +567,6 @@ func (c *checker) checkImports(fset *token.FileSet, f *ast.File, file, rel strin
 				continue
 			case rel == "core/internal/gitservice" && dep == "workspace/gitrepo",
 				rel == "core/internal/rpccall" && dep == "core/corewire",
-				rel == "app/internal/sshclient" && (dep == "core/corewire" || dep == "core/coreclient" || dep == "core/remoteconn"),
 				(rel == "app/internal/webclient" || rel == "app/internal/browsersession") && dep == "core/remotelink":
 				continue
 			case belongsTo(dep, layer+"/internal"):

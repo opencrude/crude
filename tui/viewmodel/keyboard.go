@@ -459,7 +459,9 @@ func (m *App) focusLauncherHostControl() bool {
 }
 
 func (m *App) dispatchTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if msg.Code == tea.KeyEsc && !m.treeFilterBlocksEscPop() {
+	// In a section body Esc goes back to the section header first.
+	inBody := m.rootHost != nil && activitylist.InBody(m.rootHost.Focused())
+	if msg.Code == tea.KeyEsc && !m.treeFilterBlocksEscPop() && !inBody {
 		if m.FocusStack.Top() == FocusTree {
 			m.FocusStack.Pop()
 		}
@@ -498,8 +500,8 @@ func (m *App) focusTreeHostControl() bool {
 			m.rootHost.Focus(shelltree.TreeID)
 		}
 	} else if m.activity.list != nil {
-		if m.rootHost.Focused() != activitylist.FilterID &&
-			(m.activity.view != activitySettings || m.rootHost.Focused() != settingsScopeSwitchID) {
+		if focused := m.rootHost.Focused(); focused != activitylist.FilterID && !activitylist.InBody(focused) &&
+			(m.activity.view != activitySettings || focused != settingsScopeSwitchID) {
 			m.rootHost.Focus(activitylist.ListID)
 		}
 	}

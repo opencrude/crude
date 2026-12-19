@@ -63,7 +63,7 @@ func TestChildAssignmentChatShowsAuthoredTextNotProviderEnvelope(t *testing.T) {
 	server := providersim.New(t)
 	cfg := modelAttributionConfig(server.BaseURL(providersim.Chat), "assignment-model")
 	profile := cfg.Agents.Profiles[cfg.Agents.ActiveProfile]
-	profile.Categories[CategoryResearcher] = CategoryConfig{AccountID: "account", Model: "assignment-model"}
+	profile.Categories[CategoryResearcher] = CategoryConfig{AccountID: "account", Model: "assignment-model", ModelContextWindow: 1024}
 	cfg.Agents.Profiles[cfg.Agents.ActiveProfile] = profile
 	s, err := NewWithSessionDir("assignment-parent", cfg, home, filepath.Join(home, "sessions"))
 	if err != nil {
@@ -82,8 +82,8 @@ func TestChildAssignmentChatShowsAuthoredTextNotProviderEnvelope(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// An unreadable guidance source parks the child before any provider request.
-	if err := os.Mkdir(filepath.Join(project, "AGENTS.md"), 0700); err != nil {
+	// The child cannot fit its prompt in this model's context window.
+	if err := os.WriteFile(filepath.Join(project, "AGENTS.md"), []byte("Read before editing."), 0600); err != nil {
 		t.Fatal(err)
 	}
 	runner := NewSubAgentRunner(s, 1)

@@ -25,9 +25,6 @@ type Hello struct {
 	ClientID string `json:"client_id"`
 	// Resume continues an existing session; nil starts a new one.
 	Resume *SessionResume `json:"resume,omitempty"`
-	// SSHRelay can only narrow an OS-authenticated local connection to SSH
-	// authority. A network carrier can never use this to authenticate itself.
-	SSHRelay bool `json:"ssh_relay,omitempty"`
 	// DataUpdate asks only for the progress of the core's data update. It
 	// never starts a session.
 	DataUpdate *DataUpdateRequest `json:"data_update,omitempty"`
@@ -55,8 +52,8 @@ type Welcome struct {
 	Resumed   bool          `json:"resumed"`
 	Grace     time.Duration `json:"grace"`
 	Fault     *Fault        `json:"fault,omitempty"`
-	// LocalHost is immutable admission provenance, not a carrier guess. SSH and
-	// paired-device sessions never gain local host administration when they resume.
+	// LocalHost is immutable admission provenance, not a carrier guess.
+	// Paired-device sessions never gain local host administration when they resume.
 	LocalHost bool `json:"local_host"`
 	// CoreBuildID is the actual native core image, not the source cohort
 	// agreed above and not an assumption about the attaching shell image.

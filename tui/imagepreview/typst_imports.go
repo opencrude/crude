@@ -38,7 +38,7 @@ func (i *TypstImports) Key() string {
 // The compiler, not a second parser, discovers dependencies. Each pass
 // requests one missing root. Compilation has one shared execution budget;
 // fetching a dependency on a slow link does not consume that budget.
-func (s *Sources) renderTypst(ctx context.Context, doc *svgDocument, source string, imports *TypstImports) (uint64, error) {
+func (s *Sources) renderTypst(ctx context.Context, doc *svgDocument, source string, imports *TypstImports, portable *bool) (uint64, error) {
 	const maxInputs = 32
 	var loaded []typstpkg.Files
 	asOf := time.Now()
@@ -69,7 +69,7 @@ func (s *Sources) renderTypst(ctx context.Context, doc *svgDocument, source stri
 		deadline, _ := doc.ctx.Deadline()
 		remaining := time.Until(deadline)
 		doc.cancel()
-		spec, unit, err := s.typstInput(ctx, request, source, loaded, imports)
+		spec, unit, err := s.typstInput(ctx, request, source, loaded, imports, portable)
 		if err != nil {
 			return 0, err
 		}
@@ -80,6 +80,24 @@ func (s *Sources) renderTypst(ctx context.Context, doc *svgDocument, source stri
 		}
 		loaded = append(loaded, unit)
 		doc.ctx, doc.cancel = context.WithTimeoutCause(ctx, remaining, errors.New("the Typst part took too long to draw"))
+		// A retained compiler has no mounted files at the start of the job.
+		// Reattach parsed bundled files only after THIS request passed
+		// literal-import, authority, size and count checks above.
+		if *portable && spec != "" {
+			if err := doc.input([]byte(spec)); err != nil {
+				return 0, err
+			}
+			mounted, err := doc.call("mount_bundle")
+			if err != nil {
+				return 0, err
+			}
+			if mounted != 0 {
+				if mounted != uint64(len(unit.Data)) {
+					return 0, &TypstError{"incomplete bundled package"}
+				}
+				continue
+			}
+		}
 		for name, data := range unit.Data {
 			input := append([]byte(spec+"\x00"+name+"\x00"), data...)
 			if err := doc.input(input); err != nil {
@@ -96,7 +114,7 @@ func (s *Sources) renderTypst(ctx context.Context, doc *svgDocument, source stri
 	}
 }
 
-func (s *Sources) typstInput(ctx context.Context, request, source string, loaded []typstpkg.Files, imports *TypstImports) (string, typstpkg.Files, error) {
+func (s *Sources) typstInput(ctx context.Context, request, source string, loaded []typstpkg.Files, imports *TypstImports, portable *bool) (string, typstpkg.Files, error) {
 	var empty typstpkg.Files
 	if name, local := strings.CutPrefix(request, "/"); local {
 		// Only document sources and bibliographies can enter the project
@@ -107,6 +125,7 @@ func (s *Sources) typstInput(ctx context.Context, request, source string, loaded
 		if catalog.PreviewTypst.InputForPath(name) == "" {
 			return "", empty, &TypstError{"this preview cannot read that file type"}
 		}
+		*portable = false
 		data, err := imports.File(ctx, name)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -128,6 +147,9 @@ func (s *Sources) typstInput(ctx context.Context, request, source string, loaded
 	// archives can be reused by isolated previews, downloaded ones cannot.
 	filename := "typstpackages/" + archive
 	_, statErr := fs.Stat(bundledTypstPackages, filename)
+	if statErr != nil {
+		*portable = false
+	}
 	if statErr != nil && (imports == nil || imports.Package == nil) {
 		return "", empty, &TypstError{request + " needs a trusted workspace"}
 	}

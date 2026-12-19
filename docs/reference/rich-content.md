@@ -145,6 +145,17 @@ budget, and it shows a trace, not a document.
   destination lookup and old work, not the immutable content cache.
   Workspace switches drop these caches. Reply layout retains a parse across
   widths only while the exact text remains unchanged.
+- **Finished renders on disk.** The shell's private `render-cache` holds fitted
+  PNG pixels, their dimensions and the inline baseline, not document source.
+  A hash binds each picture to all input bytes, compiler build, theme, cell
+  size and fit options. Workers verify the entry before decoding it. A cache
+  miss, collision or damaged entry redraws normally. Two fixed slot sets
+  bound retained files to 384 MiB; pictures larger than 4 MiB stay in memory.
+  A successful part with no ink is a result too: cache the outcome without a PNG.
+  A clock-dependent result is valid only for the intersection of the day intervals
+  actually observed by `datetime.today(offset:)` and the same local UTC offset.
+  Project files, downloaded packages and fallback-preamble results are not published to disk. A warm
+  entry cannot stand in for an authorization or dependency lookup.
 - **Layout.** A picture takes its own rows before the text of its block,
   with its description beside it. A click on it opens the link around it
   (a badge) or the image's file; an embedded image opens nothing. An image
@@ -229,19 +240,74 @@ budget, and it shows a trace, not a document.
   an estimated block or inline footprint. Only visible placeholders request
   the shell's tide animation. Animation repaints, not reflows. A completed
   picture can change the height; a visible caret stays in view.
+  An edit never swaps a drawing for a loading block: while a formula,
+  diagram, Typst part or image changes, the view shows the last drawing of
+  the same place, found by the bytes before or after it, so typing inside
+  or above a part keeps it. Workers draw only the newest source of a place;
+  a queued job that a newer request at its place replaced is skipped. A
+  failure of a drawing the caret is in waits 700 ms, for a pause in typing,
+  before it replaces the last drawing.
 - **Typst.** A Typst file's equations and code draw with the Typst compiler
   (`tools/typstcodec`, `tui/imagepreview/typst.go`), a bundled WebAssembly
   module in the same sandbox, with its fonts built in. Each part compiles
-  after the document's `#import`, `#set`, `#show` and `#let` rules, in the theme's text
-  color, and an inline part sits on the text baseline. On dark themes,
-  black outlines in transparent line drawings, such as Fletcher arrows,
-  use the text color. Colored strokes and drawings with filled shapes,
-  page backgrounds or images keep their own colors. Typst shares the cache,
-  fitting and drawing with KaTeX.
+  after the document's `#import`, `#set`, `#show` and `#let` rules, and an
+  inline part sits on the text baseline. On a dark page a part draws as its
+  author sees it, black ink on white paper, and the page filter of
+  [document colors](#document-colors) then gives every color its dark
+  counterpart: text and lines take the text color, white boxes and page
+  fills the background, and red stays red. A part with images draws in the
+  text color without the filter, so its photographs keep their colors.
+  Otherwise parts draw in the text color. Typst shares the cache, fitting and
+  drawing with KaTeX.
 - **Chat.** A message that names images renders block by block. While a
   picture is prepared the message keeps the link; when it is ready only the
   messages that waited render again. Live and hydrated messages render the
   same way.
+
+### Document colors
+
+Most documents are made for white paper. On a dark theme, **Settings →
+Editor → Document colors** (`editor.document_colors`, **Match the theme** by
+default) adapts them, so a page or figure never flashes white in a dark
+pane. `tui/recolor` ports Dark Reader's algorithms
+([darkreader/darkreader](https://github.com/darkreader/darkreader), MIT) and
+anchors them to the theme; every surface uses it.
+
+- **Filter.** Dark Reader's dark filter (`invertNHue`) inverts lightness and
+  keeps hue. Its black and white then map to the theme's text and background
+  colors exactly, so adapted paper has no seam with the pane.
+- **Analysis.** Dark Reader's image analysis samples at most 32 × 32 pixels
+  without smoothing and finds dark, light, transparent and solid pictures.
+  Crude adds two measures from the source pixels: how rarely colors repeat
+  and how many neighbor changes are gradual shading. Drawings, plots and
+  scans repeat flat colors and change in steps; photographs and renderings
+  do neither.
+- **Choice.** As Dark Reader does, a light opaque picture, a solid one and
+  dark ink on transparency adapt; Crude also adapts transparent pictures with
+  more dark ink than light content. A photograph keeps its colors, as Word
+  and Chrome's automatic dark mode keep them. A photograph or rendering with a
+  white edge, such as an object on white paper, keeps its subject and gives
+  only its white backdrop the page color: the near-white area connected to the
+  picture's edges, and on a pure white backdrop also the large pure white
+  gaps the subject encloses, such as between the legs of a stand. Small
+  white inside the subject, such as a highlight, stays white. A picture made
+  for a dark background stays as it is.
+- **PDF pages** adapt with their highlights, which go on the paper first.
+  PDFium's page objects locate raster images, including images inside forms;
+  a drawing of each page at 800 pixels wide decides once per image, so every
+  zoom and tile agrees. Kept images stay exact. Text over a white backdrop
+  takes the page ink before the backdrop adapts. The choice is in the tile's
+  cache key.
+- **Pictures in documents.** Markdown and notebook images, SVG images, Mermaid
+  diagrams and Typst parts fit through `imagepreview`, and its cache keys
+  include the page. A Mermaid diagram that picks its own light theme adapts
+  as paper; in a diagram with the terminal theme, colors in `style`,
+  `classDef` and `linkStyle` rules take Dark Reader's dynamic counterparts by
+  role: fills become dark backgrounds, `color` light text and strokes borders.
+  Math, headings, the empty-pane drawing and the Errand ring already use the
+  theme. Image file tabs show the file's own colors.
+- **Original** keeps every document's own colors. A light theme changes
+  nothing.
 
 ### Typst imports
 
@@ -249,8 +315,16 @@ The compiler has no filesystem mount, network or host imports. It requests
 missing dependencies by virtual path or exact package name. The preview
 worker supplies checked bytes to that instance only. Typst resolves nested
 imports and validates manifests. Each imported source is parsed once per
-instance, even if a nested import requires another pass. Nothing is
-extracted to disk.
+part, even if a nested import requires another pass. Nothing is extracted to disk.
+
+The two preparation slots can exclusively reuse bounded incremental Typst compilers.
+Before a new part, the virtual filesystem starts empty. A bundled package can
+reattach its already-parsed files only after the new input requests it and passes
+its own literal-import, authority and size checks. Error, cancellation, external
+files and clock reads disqualify an instance from retention. Idle instances
+expire after 20 seconds; together they can retain at most 112 MiB of guest
+linear memory, with no background compilation. Heading-only preference or
+terminal-sizing changes do not replace file drawing providers.
 
 - All previews can use [these exact package versions](../../tools/typstcodec/packages.sha256)
   offline. They include CeTZ, CeTZ Plot, Fletcher, Lilaq, Physica, MiTeX,
@@ -283,6 +357,12 @@ extracted to disk.
   output keeps its source. For oversized pages the worker trims transparent
   outer rows before fitting, without removing internal spacing or page fills.
   A Markdown fence compiles as one document, not a series of parts.
+
+**Document context.** The live tab edits source and renders parts; it is not a
+paginated proof. A fragment cannot see headings or labels in another fragment.
+An outline can therefore have no entries, equation and figure numbers can restart,
+and a cross-reference can fail even in a valid document. Use a whole-document
+Typst compilation to verify numbering, queries, placement and pagination.
 
 ## Readers
 
@@ -328,6 +408,7 @@ read: its Preview is the live editor (`markdownlive.View`, see
 | 3D scene pane and frame worker | `tui/screens/sceneview/` |
 | 3D model file tabs | `tui/viewmodel/model_files.go` |
 | 3D model reload after file changes | `tui/viewmodel/model_reload.go` |
+| Document colors on dark themes (Dark Reader port) | `tui/recolor/` |
 | PDF engine (PDFium in WebAssembly) | `tui/pdfdoc/` |
 | PDF page view and tile workers | `tui/screens/pdfview/` |
 | PDF file tabs and reload | `tui/viewmodel/pdf_files.go` |
@@ -349,6 +430,13 @@ read: its Preview is the live editor (`markdownlive.View`, see
   (`tui/screens/pdfview`), `TestPDFFileTreeJourneyOpensReadOnlyPageTab`,
   `TestPDFFileGraphicsFollowTheTerminal` (`tui/viewmodel`) and the engine,
   range source and fuzz tests in `tui/pdfdoc`.
+- `TestFilterMapsPaperAndInkToTheTheme`, `TestAnalysisChoosesHowAPictureAdapts`,
+  `TestBackdropKeepsWhiteInsideTheSubject` (`tui/recolor`),
+  `TestFitAdaptsPicturesMadeForPaper`, `TestMermaidAdaptsAuthorColorsToADarkPage`,
+  `TestTypstAdaptsToADarkPage` (`tui/imagepreview`),
+  `TestSettledViewKeepsItsPicturesOnLargeCells` (`tui/screens/pdfview`),
+  `TestTypingInADrawingKeepsItsLastPicture`, `TestFastTypingDrawsOnlyTheNewestSource`,
+  `TestUnfinishedFormulaWaitsForAPauseBeforeItsError` (`tui/screens/markdownlive`).
 - `TestNotebookTreeJourneyEditsCellsThroughTheEditor`,
   `TestNotebookRunsACellOnTheCoreKernel` (`tui/viewmodel`),
   `TestEventsBecomeOutputs` (`tui/screens/notebookview`).

@@ -16,7 +16,6 @@ import (
 	"crude/agent/hostshell"
 	"crude/agent/prompt"
 	"crude/app/internal/corefiles"
-	"crude/app/internal/sshclient"
 	"crude/app/internal/winaccess"
 
 	tea "charm.land/bubbletea/v2"
@@ -25,7 +24,6 @@ import (
 	"crude/assets"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
-	"crude/core/corewire"
 	"crude/core/remoteconn"
 	"crude/core/shellport/remote"
 	"crude/internal/clientstate"
@@ -51,19 +49,8 @@ var ErrClientProfileBusy = errors.New("private client profile is already in use"
 var ErrInvocationConfiguration = errors.New("invalid invocation configuration")
 
 func validateConnectedInvocation(flags CLIFlags) error {
-	if flags.extraPaths || flags.Path != "" && (flags.Workspace != "" || flags.Core || flags.CoreStatus || flags.CoreStop || flags.CoreStdio || flags.Server || flags.MCP || flags.ListSessions || flags.DeleteSession != "") {
+	if flags.extraPaths || flags.Path != "" && (flags.Workspace != "" || flags.Core || flags.CoreStatus || flags.CoreStop || flags.Server || flags.MCP || flags.ListSessions || flags.DeleteSession != "") {
 		return fmt.Errorf("%w: give one file or folder path for the editor, without --workspace or administration flags", ErrInvocationConfiguration)
-	}
-	if flags.SSHHost == "" && (flags.SSHUser != "" || flags.SSHPort != 0 || flags.SSHIdentity != "") {
-		return fmt.Errorf("%w: --ssh-user/--ssh-port/--ssh-identity require --ssh", ErrInvocationConfiguration)
-	}
-	if flags.SSHHost != "" {
-		if flags.Workspace == "" || strings.ContainsAny(flags.Workspace, "\x00\r\n") {
-			return fmt.Errorf("%w: --ssh requires an explicit --workspace remote path", ErrInvocationConfiguration)
-		}
-		if flags.Core || flags.CoreStdio || flags.CoreStatus || flags.CoreStop || flags.Server || flags.ListSessions || flags.DeleteSession != "" {
-			return fmt.Errorf("%w: SSH attach cannot be combined with local core/session administration", ErrInvocationConfiguration)
-		}
 	}
 	if flags.APIKey != "" && flags.Account == "" {
 		return fmt.Errorf("%w: --key requires --account", ErrInvocationConfiguration)
@@ -74,9 +61,6 @@ func validateConnectedInvocation(flags CLIFlags) error {
 func invocationRoot(flags CLIFlags) (string, error) {
 	if err := validateConnectedInvocation(flags); err != nil {
 		return "", err
-	}
-	if flags.SSHHost != "" {
-		return flags.Workspace, nil
 	}
 	if flags.Path != "" {
 		path, err := filepath.Abs(flags.Path)
@@ -100,27 +84,16 @@ func shellDialer(home string, flags CLIFlags) remote.Dialer {
 	if flags.CoreHandover != "" {
 		return newCoreRestartDialer(home, flags.CoreHandover)
 	}
-	if flags.SSHHost == "" && isFallbackShell() {
+	if isFallbackShell() {
 		// A fallback shell only joins the core it was opened for.
 		return func(ctx context.Context, clientID string) (*coreclient.Client, error) {
 			return dialCore(ctx, DataDir(home), clientID)
 		}
 	}
-	if flags.SSHHost == "" {
-		// The shell shows a data update itself, so it does not wait for one.
-		return func(ctx context.Context, clientID string) (*coreclient.Client, error) {
-			return connectCore(ctx, home, clientID)
-		}
+	// The shell shows a data update itself, so it does not wait for one.
+	return func(ctx context.Context, clientID string) (*coreclient.Client, error) {
+		return connectCore(ctx, home, clientID)
 	}
-	options := corewire.SSHOptions{Host: flags.SSHHost, User: flags.SSHUser, Port: flags.SSHPort, IdentityFile: flags.SSHIdentity}
-	return sshclient.Dialer(options)
-}
-
-func draftNamespace(flags CLIFlags, workspaceID string) string {
-	if flags.SSHHost == "" {
-		return workspaceID
-	}
-	return fmt.Sprintf("ssh-%x:%s", sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d", flags.SSHHost, flags.SSHUser, flags.SSHPort)), workspaceID)
 }
 
 func shellClientID(profile, namespace string) string {
@@ -175,7 +148,7 @@ func openInvocationProfile(home, profile string, flags CLIFlags) (*shellDraftPro
 	if profile != "" {
 		return openShellDraftProfile(home, profile)
 	}
-	localSelection := flags.Path != "" && flags.SSHHost == "" && flags.CoreHandover == "" && flags.WebShell == ""
+	localSelection := flags.Path != "" && flags.CoreHandover == "" && flags.WebShell == ""
 	base, err := defaultClientProfile(localSelection)
 	if err != nil {
 		return nil, err
@@ -252,7 +225,7 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 	}
 	// The icon font is a fact of this terminal, local even when the core is
 	// remote. Read it before starting the UI, not on the first frame.
-	if flags.olderCoreRestarting && flags.SSHHost == "" {
+	if flags.olderCoreRestarting {
 		fmt.Fprintln(shellMessageOutput(), "Waiting for the updated Crude to start…")
 	}
 	fileicons.Warm()
@@ -267,6 +240,7 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 	// The PDF reader compiles when the first PDF opens; its cache makes
 	// later runs start at once.
 	pdfdoc.SetCacheDir(compiledCacheDirectory(home, "pdf-cache"))
+	imagepreview.SetRenderCacheDir(compiledCacheDirectory(home, "render-cache"))
 	defer func() { stopWarm(); <-warmed }()
 	for attempt := 0; ; attempt++ {
 		var next coreRestartExit
@@ -350,9 +324,9 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		_ = lg.Close()
 	}()
 	ctx := context.Background()
-	namespace := draftNamespace(flags, "")
+	namespace := ""
 	dial := shellDialer(home, flags)
-	localStartup := flags.SSHHost == "" && flags.CoreHandover == "" && !isFallbackShell() && flags.webShell == nil
+	localStartup := flags.CoreHandover == "" && !isFallbackShell() && flags.webShell == nil
 	// A shell hosted for a browser runs its pages on the browser's terminal.
 	var pageOptions []tea.ProgramOption
 	if hosted := flags.webShell; hosted != nil {
@@ -420,7 +394,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			navigation, err = remote.ConnectStartup(connectCtx, opts)
 			connectCancel()
 		}
-		if refused := (*coreHandoverRefusal)(nil); flags.SSHHost == "" && errors.As(err, &refused) {
+		if refused := (*coreHandoverRefusal)(nil); errors.As(err, &refused) {
 			// An older core did not stop. Wait while it closes; else open it.
 			if olderSince.IsZero() {
 				olderSince = time.Now()
@@ -468,11 +442,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		// then connect again.
 		connectCtx = launchCtx
 		flags.olderCoreRestarting = false
-		carrier := localCarrier(DataDir(home))
-		if flags.SSHHost != "" {
-			carrier = sshclient.Carrier(corewire.SSHOptions{Host: flags.SSHHost, User: flags.SSHUser, Port: flags.SSHPort, IdentityFile: flags.SSHIdentity})
-		}
-		proceed, shown, updateErr := followDataUpdate(ctx, carrier, shellClientID(drafts.attachment.ClientID, namespace+"\x00update"))
+		proceed, shown, updateErr := followDataUpdate(ctx, localCarrier(DataDir(home)), shellClientID(drafts.attachment.ClientID, namespace+"\x00update"))
 		if updateErr != nil {
 			return fmt.Errorf("show the data update: %w", updateErr)
 		}
@@ -556,13 +526,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	if err != nil {
 		return fmt.Errorf("open client connection store: %w", err)
 	}
-	manager.ssh = func(c remoteconn.Connection) remote.Dialer {
-		return sshclient.Dialer(corewire.SSHOptions{Host: c.Host, User: c.User, Port: c.Port, IdentityFile: c.IdentityFile})
-	}
-	backend, err := rememberInitialBackend(ctx, manager, flags)
-	if err != nil {
-		return fmt.Errorf("remember connected backend: %w", err)
-	}
+	backend := remoteconn.Local
 	if err = manager.RecordUse(ctx, backend, root); err != nil {
 		return fmt.Errorf("remember connected workspace: %w", err)
 	}
@@ -585,7 +549,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		tui.WithWorkspaceEntry(selection.FilePath, selection.FileMissing), tui.WithComposerDrafts(drafts.store, drafts.attachment, ws.DraftWorkspaceID()), tui.WithRemoteManager(manager, backend),
 		tui.WithDesktopNotifications(notifier),
 		// Only a window on the core's computer can reopen its program.
-		tui.WithUpdateRelaunch(flags.SSHHost == "" && flags.webShell == nil),
+		tui.WithUpdateRelaunch(flags.webShell == nil),
 		tui.WithDiagnosticsReport(func(ctx context.Context) (string, error) {
 			status := ws.BackendStatus()
 			return WriteDiagnosticsReport(ctx, home, &DiagnosticsShell{Log: lg, Attachment: firstNonEmpty(status.Carrier, "an unknown"), CoreVersion: status.CoreVersion})
@@ -598,7 +562,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		options = append(options, tui.WithTerminal(flags.webShell.terminal))
 	}
 	var restart *coreRestartHost
-	if flags.SSHHost == "" && flags.webShell == nil {
+	if flags.webShell == nil {
 		if flags.CoreHandover != "" {
 			restart, err = newCoreRestartHostFromManifest(home, root, profile, ws.ControlIdentity(), ws, flags.CoreHandover)
 		} else {
@@ -641,26 +605,6 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		next.updateProgram, next.updateSession, next.updateRoot, next.updateProfile = program, session, currentRoot, profile
 	}
 	return nil
-}
-
-// CLI SSH is already authenticated and attached when it reaches the connection
-// catalog. It records that exact authority, not an untested editor draft.
-func rememberInitialBackend(ctx context.Context, manager *remoteBackendManager, flags CLIFlags) (string, error) {
-	if flags.SSHHost == "" {
-		return remoteconn.Local, nil
-	}
-	identity := fmt.Sprintf("%s\x00%s\x00%d\x00%s", flags.SSHHost, flags.SSHUser, flags.SSHPort, flags.SSHIdentity)
-	id := fmt.Sprintf("ssh-%x", sha256.Sum256([]byte(identity)))
-	snapshot, err := manager.Snapshot(ctx)
-	if err != nil {
-		return "", err
-	}
-	for _, c := range snapshot.Connections {
-		if c.Kind == "ssh" && c.Host == flags.SSHHost && c.User == flags.SSHUser && c.Port == flags.SSHPort && c.IdentityFile == flags.SSHIdentity {
-			return c.ID, nil
-		}
-	}
-	return id, manager.store.Save(ctx, remoteconn.Connection{ID: id, Name: flags.SSHHost, Kind: "ssh", Host: flags.SSHHost, User: flags.SSHUser, Port: flags.SSHPort, IdentityFile: flags.SSHIdentity})
 }
 
 // followDataUpdate shows the core's data update until it finishes. A clean

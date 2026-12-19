@@ -211,7 +211,7 @@ asked to clean up. See [prompt architecture](prompt-architecture.md#execution-li
 `agent/session/worktree_e2e_test.go`, `parent_execution_test.go`, the hygiene regression
 tests in worktree/session/core/workspace, and core execution journey
 suites cover focused service and product paths. Test presence is not a claim that
-all gates currently pass. Native Windows filesystem/Git behavior, SSH host locality
+all gates currently pass. Native Windows filesystem/Git behavior, remote host locality
 and distinct-host execution remain separate acceptance.
 `app/live_execution_hygiene_test.go` is opt-in actual-model acceptance through the
 framed core. It forbids shell/manual Git escape, seeds conflicting failed results,

@@ -22,8 +22,12 @@ type Glyphs struct {
 	TreeCollapsed  string
 	// FoldExpanded and FoldCollapsed mark editor fold headers in the gutter.
 	// They are chevrons, as in VS Code, not tree triangles.
-	FoldExpanded     string
-	FoldCollapsed    string
+	FoldExpanded  string
+	FoldCollapsed string
+	// AccordionClosed and AccordionOpen end an accordion header or an
+	// expandable list row: down while closed, up while open.
+	AccordionClosed  string
+	AccordionOpen    string
 	WrapContinuation string
 	BreadcrumbSep    string
 	SwitchOn         string // filled marker of an enabled switch control
@@ -83,6 +87,8 @@ func DefaultGlyphs() Glyphs {
 		TreeCollapsed:    "▸",
 		FoldExpanded:     "⌄",
 		FoldCollapsed:    "›",
+		AccordionClosed:  "▾",
+		AccordionOpen:    "▴",
 		WrapContinuation: "↩",
 		BreadcrumbSep:    "▸",
 		SwitchOn:         "●",
@@ -96,24 +102,28 @@ func DefaultGlyphs() Glyphs {
 	}
 }
 
-// Fold chevrons of the VS Code codicon set, as Nerd Fonts map them
-// (nf-cod-chevron_down U+EAB4, nf-cod-chevron_right U+EAB6).
+// Chevrons of the VS Code codicon set, as Nerd Fonts map them
+// (nf-cod-chevron_down U+EAB4, nf-cod-chevron_right U+EAB6,
+// nf-cod-chevron_up U+EAB7).
 const (
 	nerdFoldExpanded  = "\ueab4"
 	nerdFoldCollapsed = "\ueab6"
+	nerdChevronUp     = "\ueab7"
 )
 
 // WithFontGlyphs returns g with the glyphs that depend on the terminal font.
-// Nerd Fonts use codicon close and fold controls.
+// Nerd Fonts use codicon close, fold and accordion controls.
 func WithFontGlyphs(g Glyphs, nerdFont bool) Glyphs {
 	def := DefaultGlyphs()
 	g.Close, g.Errand, g.ErrandWorking = def.Close, def.Errand, def.ErrandWorking
 	g.FoldExpanded, g.FoldCollapsed = def.FoldExpanded, def.FoldCollapsed
+	g.AccordionClosed, g.AccordionOpen = def.AccordionClosed, def.AccordionOpen
 	if nerdFont {
 		g.Close = "\uea76"
 		// nf-md-star_four_points and its outline occupy the same header slot.
 		g.Errand, g.ErrandWorking = "\U000f0ae2", "\U000f0ae3"
 		g.FoldExpanded, g.FoldCollapsed = nerdFoldExpanded, nerdFoldCollapsed
+		g.AccordionClosed, g.AccordionOpen = nerdFoldExpanded, nerdChevronUp
 	}
 	return g
 }

@@ -9,21 +9,31 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"crude/core/coreprotocol"
 	"crude/core/remoteconn"
 	"crude/core/shellport"
+	"crude/tui/screens/activitylist"
 	remotesscreen "crude/tui/screens/remotes"
 	"crude/tui/ui"
-	"github.com/charmbracelet/x/ansi"
+	"crude/types/setting"
+	"crude/workspace/pathbrowse"
 )
 
+const remoteTestPin = "abcdefghijklmnopqrstuvwxyz234567"
+
 type fakeRemoteManager struct {
-	snapshot        remoteconn.Snapshot
-	snapshotErr     error
-	err             error
-	saves, attaches int
-	attach          func(context.Context, string, string) (shellport.Workspace, error)
-	pairing         *fakeRemotePairing
-	pairs           int
+	snapshot    remoteconn.Snapshot
+	snapshotErr error
+	err         error
+	pairErr     error
+	attaches    int
+	removes     []string
+	attach      func(context.Context, string, string) (shellport.Workspace, error)
+	pairing     *fakeRemotePairing
+	pairs       []shellport.RemoteConnectionDraft
+	folders     *fakeRemoteFolders
 }
 
 // fakeRemotePairing is a pairing that both screens show. Finish records the
@@ -45,7 +55,7 @@ func (p *fakeRemotePairing) EmojiNames() []string {
 func (p *fakeRemotePairing) Finish(_ context.Context, match bool) (shellport.RemoteStatus, error) {
 	p.answers = append(p.answers, match)
 	if !match {
-		return shellport.RemoteStatus{}, errors.New("the emoji did not match; nothing was saved")
+		return shellport.RemoteStatus{}, errors.New("pairing stopped because the emoji did not match")
 	}
 	c := p.draft.Connection
 	c.Fingerprint = p.draft.Pin
@@ -54,20 +64,46 @@ func (p *fakeRemotePairing) Finish(_ context.Context, match bool) (shellport.Rem
 }
 func (p *fakeRemotePairing) Cancel() { p.canceled++ }
 
+// fakeRemoteFolders browses a fixed tree on another computer.
+type fakeRemoteFolders struct {
+	browsed []string
+	closed  int
+}
+
+func (f *fakeRemoteFolders) Inspect(context.Context, string) (coreprotocol.StartupSnapshot, error) {
+	return coreprotocol.StartupSnapshot{}, nil
+}
+func (f *fakeRemoteFolders) Browse(_ context.Context, in coreprotocol.StartupBrowseRequest) (coreprotocol.StartupBrowseResult, error) {
+	f.browsed = append(f.browsed, in.Path)
+	path := in.Path
+	if path == "." {
+		path = "/home/sysadmin"
+	}
+	return coreprotocol.StartupBrowseResult{Path: path, Entries: []coreprotocol.ClientDirectoryEntry{{Name: "app", Path: path + "/app", IsDir: true}}}, nil
+}
+func (f *fakeRemoteFolders) Catalog(context.Context, string, bool) (pathbrowse.Catalog, error) {
+	return pathbrowse.Catalog{}, nil
+}
+func (f *fakeRemoteFolders) CreateWorkspaceFolder(context.Context, string, string) (string, error) {
+	return "", errors.New("not in this test")
+}
+func (f *fakeRemoteFolders) Save(context.Context, []setting.Edit) (setting.Onboarding, error) {
+	return setting.Onboarding{}, nil
+}
+func (f *fakeRemoteFolders) Close() error { f.closed++; return nil }
+
 func (f *fakeRemoteManager) Snapshot(context.Context) (remoteconn.Snapshot, error) {
 	return f.snapshot, f.snapshotErr
 }
-func (f *fakeRemoteManager) Save(_ context.Context, d shellport.RemoteConnectionDraft) (shellport.RemoteStatus, error) {
-	f.saves++
+func (f *fakeRemoteManager) Test(context.Context, string) (shellport.RemoteStatus, error) {
+	return shellport.RemoteStatus{State: "connected", Carrier: "web"}, f.err
+}
+func (f *fakeRemoteManager) Remove(_ context.Context, id string) error {
 	if f.err == nil {
-		f.snapshot.Connections = append(f.snapshot.Connections, d.Connection)
+		f.removes = append(f.removes, id)
 	}
-	return shellport.RemoteStatus{State: "connected", Carrier: "ssh", RTT: 24 * time.Millisecond}, f.err
+	return f.err
 }
-func (f *fakeRemoteManager) Test(context.Context, remoteconn.Connection) (shellport.RemoteStatus, error) {
-	return shellport.RemoteStatus{State: "connected", Carrier: "ssh"}, f.err
-}
-func (f *fakeRemoteManager) Remove(context.Context, string) error { return f.err }
 func (f *fakeRemoteManager) Attach(ctx context.Context, id, root string) (shellport.Workspace, error) {
 	f.attaches++
 	if f.attach != nil {
@@ -77,166 +113,236 @@ func (f *fakeRemoteManager) Attach(ctx context.Context, id, root string) (shellp
 }
 func (f *fakeRemoteManager) RecordUse(context.Context, string, string) error { return nil }
 func (f *fakeRemoteManager) Pair(_ context.Context, d shellport.RemoteConnectionDraft) (shellport.RemotePairing, error) {
-	f.pairs++
-	if f.err != nil {
-		return nil, f.err
+	f.pairs = append(f.pairs, d)
+	if f.pairErr != nil {
+		return nil, f.pairErr
 	}
 	f.pairing = &fakeRemotePairing{manager: f, draft: d}
 	return f.pairing, nil
 }
-
-// TestRemotesWebPairingJourney pairs a web connection from the editor: the
-// emoji question, a refusal that saves nothing, then a match that saves.
-func TestRemotesWebPairingJourney(t *testing.T) {
-	app := newTestApp(t)
-	const pin = "abcdefghijklmnopqrstuvwxyz234567"
-	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "tv", Name: "Hallway", Kind: remoteconn.KindWeb, URL: "https://laptop.example.ts.net"}}}}
-	app.SetRemoteManager(manager, "local")
-	runAppCommand(t, app, app.OpenRemotes())
-	remoteClickItem(t, app, "remote:tv")
-	shown := false
-	for _, item := range app.remoteSidebarItems() {
-		shown = shown || (item.ID == "remote:tv" && item.Subtitle == "web · https://laptop.example.ts.net" && item.Detail == "offline")
+func (f *fakeRemoteManager) Folders(context.Context, string) (shellport.RemoteFolders, error) {
+	if f.folders == nil {
+		f.folders = &fakeRemoteFolders{}
 	}
-	if !shown {
-		t.Fatalf("web connection does not show its address: %+v", app.remoteSidebarItems())
-	}
-	remoteClickItem(t, app, "remote:tv:edit:")
-	editor := app.remotes.editor
-	if editor == nil {
-		t.Fatal("Edit / Pair did not open the editor")
-	}
-	// A connection with no paired core cannot be tested before it pairs.
-	remoteAct(t, app, editor, "test")
-	if manager.pairs != 0 || editor.Pairing() {
-		t.Fatal("Test started a pairing")
-	}
-	editor.Model.SetValue("url", ui.StringValue("https://laptop.example.ts.net/#pair="+pin))
-	remoteAct(t, app, editor, "save")
-	if manager.pairs != 1 || !editor.Pairing() || manager.pairing.draft.Pin != pin {
-		t.Fatal("Pair & save did not show the emoji question with the pinned core")
-	}
-	pairing := manager.pairing
-	remoteAct(t, app, editor, "mismatch")
-	if len(pairing.answers) != 1 || pairing.answers[0] || editor.Pairing() || app.remotes.editor != editor || len(manager.snapshot.Connections) != 1 || manager.snapshot.Connections[0].Fingerprint != "" {
-		t.Fatal("a mismatch saved the connection or closed the editor")
-	}
-	// The answer goes to the pairing that asked, once.
-	remoteAct(t, app, editor, "match")
-	if len(pairing.answers) != 1 {
-		t.Fatal("an answer reached a finished pairing")
-	}
-	remoteAct(t, app, editor, "save")
-	second := manager.pairing
-	if second == pairing || !editor.Pairing() {
-		t.Fatal("pairing did not start again")
-	}
-	remoteAct(t, app, editor, "match")
-	if len(second.answers) != 1 || !second.answers[0] || app.remotes.editor != nil {
-		t.Fatal("a match did not finish and close the editor")
-	}
-	saved := manager.snapshot.Connections[len(manager.snapshot.Connections)-1]
-	if saved.Fingerprint != pin || saved.URL != "https://laptop.example.ts.net" {
-		t.Fatalf("paired connection saved as %+v", saved)
-	}
-	if pairing.canceled != 0 || second.canceled != 0 {
-		t.Fatal("an answered pairing was cancelled")
-	}
-	app.StopRemotes()
+	return f.folders, f.err
 }
 
-// TestRemotesPairingNobodyShowsIsCancelled ends a pairing whose editor closed
-// before the emoji arrived, so the host's window does not wait for nobody.
-func TestRemotesPairingNobodyShowsIsCancelled(t *testing.T) {
-	app := newTestApp(t)
-	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "tv", Name: "Hallway", Kind: remoteconn.KindWeb, URL: "https://laptop.example.ts.net"}}}}
-	app.SetRemoteManager(manager, "local")
-	runAppCommand(t, app, app.OpenRemotes())
-	remoteClickItem(t, app, "remote:tv")
-	remoteClickItem(t, app, "remote:tv:edit:")
-	editor := app.remotes.editor
-	_, cmd := app.HandleRemoteMessage(remotesscreen.ActionMsg{Target: editor, Action: "save"})
-	job := cmd()
-	remoteAct(t, app, editor, "cancel")
-	runAppCommand(t, app, func() tea.Msg { return job })
-	if manager.pairs != 1 || manager.pairing.canceled != 1 {
-		t.Fatalf("pairing nobody shows was not cancelled: pairs=%d", manager.pairs)
+func remoteItems(app *App) []string {
+	var ids []string
+	for _, item := range app.remoteConnectionItems() {
+		ids = append(ids, item.ID)
 	}
-	app.StopRemotes()
+	return ids
 }
 
 func remoteClickItem(t *testing.T, app *App, id string) {
 	t.Helper()
-	for _, item := range app.remoteSidebarItems() {
+	for _, item := range app.remoteConnectionItems() {
 		if item.ID == id {
 			runAppCommand(t, app, app.handleSidebarActivate(item))
 			return
 		}
 	}
-	t.Fatalf("missing item %s", id)
-}
-func remoteAct(t *testing.T, app *App, p *remotesscreen.ConnectionEditor, action string) {
-	t.Helper()
-	runAppCommand(t, app, func() tea.Msg { return remotesscreen.ActionMsg{Target: p, Action: action} })
+	t.Fatalf("missing item %s in %v", id, remoteItems(app))
 }
 
-func TestRemotesAppRailAndFailedAddRetainDraftAtBothSizes(t *testing.T) {
-	for _, size := range [][2]int{{160, 45}, {60, 20}} {
-		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			rt := remoteJourneyRuntime(t, "http://127.0.0.1:1")
-			app := newRemoteJourneyShell(t, rt, t.TempDir()).app
-			manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Recent: map[string][]remoteconn.RecentWorkspace{}}, err: errors.New("host key not trusted")}
-			app.SetRemoteManager(manager, remoteconn.Local)
+func remoteAdd(t *testing.T, app *App, action string) {
+	t.Helper()
+	runAppCommand(t, app, func() tea.Msg { return remotesscreen.AddMsg{Target: app.remotes.add, Action: action} })
+}
+
+// remoteTypeLink pastes a pairing link into the Add a connection form the
+// way a person does: the section opens and its field takes the paste.
+func remoteTypeLink(t *testing.T, app *App, link string) {
+	t.Helper()
+	app.paintShellFrame()
+	app.showRemoteSection(remoteSectionAdd)
+	app.paintShellFrame()
+	if !activitylist.InBody(app.rootHost.Focused()) {
+		t.Fatalf("Add a connection did not take the keyboard: %s", app.rootHost.Focused())
+	}
+	_, cmd := app.Update(tea.PasteMsg{Content: link})
+	runAppCommand(t, app, cmd)
+	if got := app.remotes.add.Link(); got != link {
+		t.Fatalf("the pasted link is %q", got)
+	}
+}
+
+func TestRemotesAccordionHasThreeSections(t *testing.T) {
+	app := newTestApp(t)
+	app.SetRemoteManager(&fakeRemoteManager{}, remoteconn.Local)
+	runAppCommand(t, app, app.OpenRemotes())
+	sections := app.remoteSections()
+	var titles []string
+	for _, s := range sections {
+		titles = append(titles, s.Title)
+	}
+	if strings.Join(titles, "|") != "Connections|Add a connection|Pair a device" {
+		t.Fatalf("sections %v", titles)
+	}
+	if !sections[0].Expanded || sections[1].Expanded || sections[2].Expanded || sections[1].Body == nil || sections[2].Body == nil {
+		t.Fatal("Connections must start open and the two forms closed")
+	}
+	// The forms share the panel's height: one closes the other.
+	app.toggleRemoteSection(remoteSectionAdd)
+	if app.remotes.open != remoteSectionAdd {
+		t.Fatal("Add must own the panel when opened from Connections")
+	}
+	app.toggleRemoteSection(remoteSectionPair)
+	if app.remotes.open != remoteSectionPair {
+		t.Fatalf("open sections %v", app.remotes.open)
+	}
+	for _, id := range remoteItems(app) {
+		if strings.Contains(id, "add") {
+			t.Fatal("an Add connection command row survived in Connections")
+		}
+	}
+	app.StopRemotes()
+}
+
+// TestRemotesInlinePairingJourney pastes a pairing link, compares the emoji,
+// refuses once and accepts once, all inside the sidebar.
+func TestRemotesInlinePairingJourney(t *testing.T) {
+	app := newFullTestApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 44})
+	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Recent: map[string][]remoteconn.RecentWorkspace{}}}
+	app.SetRemoteManager(manager, remoteconn.Local)
+	runAppCommand(t, app, app.OpenRemotes())
+	remoteTypeLink(t, app, "https://laptop.example.ts.net:7340/#pair="+strings.ToUpper(remoteTestPin))
+	remoteAdd(t, app, remotesscreen.ActionPair)
+	if len(manager.pairs) != 1 || app.remotes.add.Phase() != remotesscreen.AddComparing {
+		t.Fatal("Pair did not ask to compare the emoji")
+	}
+	draft := manager.pairs[0]
+	if draft.Pin != remoteTestPin || draft.Connection.URL != "https://laptop.example.ts.net:7340" || draft.Connection.Name != "laptop" || draft.Connection.Fingerprint != "" {
+		t.Fatalf("pairing draft %+v", draft.Connection)
+	}
+	app.paintShellFrame()
+	screen := bufferPlain(app.mainSurf.Buffer())
+	for _, text := range []string{"Host identity", "Pairing code", "They match", "They don't match", "abcd efgh"} {
+		if !strings.Contains(screen, text) {
+			t.Fatalf("the comparison does not show %q:\n%s", text, screen)
+		}
+	}
+	first := manager.pairing
+	remoteAdd(t, app, remotesscreen.ActionMismatch)
+	if len(first.answers) != 1 || first.answers[0] || len(manager.snapshot.Connections) != 0 || app.remotes.add.Phase() != remotesscreen.AddIdle {
+		t.Fatal("a mismatch saved the connection or left the comparison")
+	}
+	// The answer goes to the pairing that asked, once.
+	remoteAdd(t, app, remotesscreen.ActionMatch)
+	if len(first.answers) != 1 {
+		t.Fatal("an answer reached a finished pairing")
+	}
+	remoteAdd(t, app, remotesscreen.ActionPair)
+	second := manager.pairing
+	if second == first || app.remotes.add.Phase() != remotesscreen.AddComparing {
+		t.Fatal("pairing did not start again")
+	}
+	remoteAdd(t, app, remotesscreen.ActionMatch)
+	if len(second.answers) != 1 || !second.answers[0] {
+		t.Fatal("a match did not finish the pairing")
+	}
+	saved := manager.snapshot.Connections[0]
+	if saved.Fingerprint != remoteTestPin || app.remotes.add.Phase() != remotesscreen.AddIdle || app.remotes.add.Link() != "" {
+		t.Fatalf("paired connection %+v, form %v", saved, app.remotes.add.Phase())
+	}
+	if app.remotes.open != remoteSectionConnections {
+		t.Fatal("after pairing, Add a connection must close and Connections open")
+	}
+	ids := strings.Join(remoteItems(app), " ")
+	if !strings.Contains(ids, "remote:"+saved.ID+":folder:") {
+		t.Fatalf("the new connection does not offer Open folder: %s", ids)
+	}
+	if first.canceled != 0 || second.canceled != 0 {
+		t.Fatal("an answered pairing was cancelled")
+	}
+	app.StopRemotes()
+}
+
+// A pairing whose form stopped before the emoji arrived ends, so the host's
+// window does not wait for nobody.
+func TestRemotesPairingNobodyShowsIsCancelled(t *testing.T) {
+	app := newTestApp(t)
+	manager := &fakeRemoteManager{}
+	app.SetRemoteManager(manager, remoteconn.Local)
+	runAppCommand(t, app, app.OpenRemotes())
+	app.toggleRemoteSection(remoteSectionAdd)
+	app.remotes.add.SetTarget(remoteconn.Connection{ID: "tv", Name: "Hallway", URL: "https://laptop.example.ts.net"})
+	_, cmd := app.HandleRemoteMessage(remotesscreen.AddMsg{Target: app.remotes.add, Action: remotesscreen.ActionPair})
+	if app.remotes.add.Phase() != remotesscreen.AddConnecting {
+		t.Fatal("Pair did not show that it is connecting")
+	}
+	job := cmd()
+	remoteAdd(t, app, remotesscreen.ActionCancel)
+	runAppCommand(t, app, func() tea.Msg { return job })
+	if len(manager.pairs) != 1 || manager.pairing.canceled != 1 || app.remotes.add.Phase() != remotesscreen.AddIdle {
+		t.Fatalf("pairing nobody shows was not cancelled: pairs=%d", len(manager.pairs))
+	}
+	app.StopRemotes()
+}
+
+// Esc in the link field is back: the keyboard returns to the section header
+// with the link kept, and the header then works like any other header.
+func TestRemotesEscLeavesTheFormForItsHeader(t *testing.T) {
+	for _, size := range [][2]int{{140, 40}, {48, 32}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			app := newFullTestApp(t)
 			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			app.SetRemoteManager(&fakeRemoteManager{}, remoteconn.Local)
 			runAppCommand(t, app, app.OpenRemotes())
-			paint := ansi.Strip(app.View().RenderContent())
-			if !strings.Contains(strings.ToLower(paint), "remotes") || !strings.Contains(paint, "Local") || !strings.Contains(paint, "Add connection") {
-				t.Fatalf("missing rail: %s", paint)
+			link := "https://laptop.example.ts.net:7340/#pair=" + remoteTestPin
+			remoteTypeLink(t, app, link)
+			press := func(code rune) {
+				_, cmd := app.Update(tea.KeyPressMsg{Code: code})
+				runAppCommand(t, app, cmd)
+				app.paintShellFrame()
 			}
-			remoteClickItem(t, app, "remote.add")
-			p := app.remotes.editor
-			if p == nil {
-				t.Fatal("Add did not open form")
+			press(tea.KeyEsc)
+			if focused := app.rootHost.Focused(); focused != activitylist.ListID {
+				t.Fatalf("Esc left the keyboard on %s", focused)
 			}
-			p.Model.SetValue("name", ui.StringValue("Keep this draft"))
-			p.Model.SetValue("host", ui.StringValue("my-alias"))
-			p.Model.SetValue("code", ui.StringValue("private-pair-code"))
-			remoteAct(t, app, p, "save")
-			if manager.saves != 1 || app.remotes.editor != p || p.Model.Field("host").Value.String() != "my-alias" || len(manager.snapshot.Connections) != 0 {
-				t.Fatal("failed add lost draft or saved")
+			if app.remotes.add.Link() != link || app.remotes.open != remoteSectionAdd {
+				t.Fatal("Esc lost the link or closed the form")
 			}
-			app.dirtyRemoteEditor()
-			paint = ansi.Strip(app.View().RenderContent())
-			if strings.Contains(paint, "private-pair-code") || !strings.Contains(paint, "not saved") {
-				t.Fatalf("error missing or secret leaked: %s", paint)
-			}
-			remoteAct(t, app, p, "cancel")
-			if app.remotes.editor != nil {
-				t.Fatal("cancel did not close")
+			press(tea.KeyEnter)
+			if app.remotes.open == remoteSectionAdd {
+				t.Fatal("after Esc, Enter did not act on the Add a connection header")
 			}
 			app.StopRemotes()
 		})
 	}
 }
-func TestRemotesOldEditorResultCannotCloseReplacement(t *testing.T) {
-	app := newTestApp(t)
-	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Recent: map[string][]remoteconn.RecentWorkspace{}}}
-	app.SetRemoteManager(manager, "local")
-	app.setActivity(activityRemotes, true)
-	remoteClickItem(t, app, "remote.add")
-	old := app.remotes.editor
-	old.Model.SetValue("name", ui.StringValue("old"))
-	old.Model.SetValue("host", ui.StringValue("alias"))
-	_, cmd := app.HandleRemoteMessage(remotesscreen.ActionMsg{Target: old, Action: "save"})
-	remoteAct(t, app, old, "cancel")
-	remoteClickItem(t, app, "remote.add")
-	replacement := app.remotes.editor
-	runAppCommand(t, app, cmd)
-	if app.remotes.editor != replacement || manager.saves != 0 {
-		t.Fatal("cancelled queued save ran or old completion closed replacement")
+
+func TestRemotesBadLinkAndKeychainKeepTheForm(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {60, 22}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			app := newFullTestApp(t)
+			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			manager := &fakeRemoteManager{pairErr: shellport.ErrRemoteIdentityStorage}
+			app.SetRemoteManager(manager, remoteconn.Local)
+			runAppCommand(t, app, app.OpenRemotes())
+			remoteTypeLink(t, app, "laptop.example")
+			remoteAdd(t, app, remotesscreen.ActionPair)
+			paint := ansi.Strip(app.View().RenderContent())
+			if len(manager.pairs) != 0 || !strings.Contains(paint, "web address") || app.remotes.add.Link() != "laptop.example" {
+				t.Fatalf("a bad link reached the manager or lost the draft:\n%s", paint)
+			}
+			app.remotes.add.Reset()
+			remoteTypeLink(t, app, "https://laptop.example.ts.net/#pair="+remoteTestPin)
+			remoteAdd(t, app, remotesscreen.ActionPair)
+			if len(manager.pairs) != 1 || manager.pairs[0].AllowFileFallback || app.remotes.add.AllowFileFallback() {
+				t.Fatal("the private file was used without consent")
+			}
+			paint = ansi.Strip(app.View().RenderContent())
+			if !strings.Contains(paint, "keychain") || !strings.Contains(paint, "private file") {
+				t.Fatalf("the keychain problem does not offer the private file:\n%s", paint)
+			}
+			app.StopRemotes()
+		})
 	}
-	app.StopRemotes()
 }
+
 func TestRemotesBackendFailureUsesExistingSwitchLifecycle(t *testing.T) {
 	rt := remoteJourneyRuntime(t, "http://127.0.0.1:1")
 	shell := newRemoteJourneyShell(t, rt, t.TempDir())
@@ -254,6 +360,7 @@ func TestRemotesBackendFailureUsesExistingSwitchLifecycle(t *testing.T) {
 	}
 	app.StopRemotes()
 }
+
 func TestRemotesBackendDirtyCancelNeverAttaches(t *testing.T) {
 	rt := remoteJourneyRuntime(t, "http://127.0.0.1:1")
 	shell := newRemoteJourneyShell(t, rt, t.TempDir())
@@ -278,12 +385,15 @@ func TestRemotesBackendDirtyCancelNeverAttaches(t *testing.T) {
 	app.StopRemotes()
 }
 
-func TestRemotesOpenDialogAdoptsSamePathDifferentBackendAfterConsent(t *testing.T) {
+// Opening a recent workspace of another connection switches to it without
+// a dialog; the attachment replaces the old one only when it is ready.
+func TestRemotesOpenRecentWorkspaceSwitchesToThatComputer(t *testing.T) {
 	rt := remoteJourneyRuntime(t, "http://127.0.0.1:1")
 	shell := newRemoteJourneyShell(t, rt, t.TempDir())
 	app := shell.app
 	old := app.ws
-	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "other", Name: "Development", Kind: "ssh", Host: "alias"}}, Recent: map[string][]remoteconn.RecentWorkspace{"other": {{Path: old.RootPath(), Name: "project"}}}}}
+	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "other", Name: "Development", URL: "https://dev.example", Fingerprint: remoteTestPin}},
+		Recent: map[string][]remoteconn.RecentWorkspace{"other": {{Path: old.RootPath(), Name: "project"}}}}}
 	manager.attach = func(ctx context.Context, id, root string) (shellport.Workspace, error) {
 		if app.ws != old {
 			t.Fatal("old attachment released before destination attach")
@@ -294,21 +404,8 @@ func TestRemotesOpenDialogAdoptsSamePathDifferentBackendAfterConsent(t *testing.
 	runAppCommand(t, app, app.OpenRemotes())
 	remoteClickItem(t, app, "remote:other")
 	remoteClickItem(t, app, "remote:other:open:"+old.RootPath())
-	if manager.attaches != 0 || app.remotes.editor == nil {
-		t.Fatal("opening request attached before consent")
-	}
-	frame := app.overlayHost.Window(remoteEditorOverlay).Content.(interface{ HandleEvent(tea.Msg) tea.Cmd })
-	// Default focus is Cancel: an accidental Enter must not begin a switch.
-	runAppCommand(t, app, frame.HandleEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
-	if manager.attaches != 0 || app.ws != old || app.remotes.editor != nil {
-		t.Fatal("Cancel default unsafe")
-	}
-	remoteClickItem(t, app, "remote:other:open:"+old.RootPath())
-	frame = app.overlayHost.Window(remoteEditorOverlay).Content.(interface{ HandleEvent(tea.Msg) tea.Cmd })
-	runAppCommand(t, app, frame.HandleEvent(tea.KeyPressMsg{Code: tea.KeyLeft}))
-	runAppCommand(t, app, frame.HandleEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
 	if manager.attaches != 1 || app.ws == old || app.remotes.current != "other" || app.workspaces.switchIntent != nil {
-		t.Fatal("confirmed backend not adopted")
+		t.Fatal("the recent workspace on the other computer did not open")
 	}
 	if !strings.Contains(app.remoteBackendName(), "Development") {
 		t.Fatalf("backend identity not updated: %s", app.remoteBackendName())
@@ -316,20 +413,113 @@ func TestRemotesOpenDialogAdoptsSamePathDifferentBackendAfterConsent(t *testing.
 	app.StopRemotes()
 }
 
-func TestRemotesRemoveDialogStartsOnCancel(t *testing.T) {
-	app := newTestApp(t)
-	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "other", Name: "Development", Kind: "ssh", Host: "alias"}}}}
+func TestRemotesRemoveAsksAndStartsOnCancel(t *testing.T) {
+	app := newFullTestApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "other", Name: "Development", URL: "https://dev.example", Fingerprint: remoteTestPin}}}}
 	app.SetRemoteManager(manager, "local")
 	runAppCommand(t, app, app.OpenRemotes())
 	remoteClickItem(t, app, "remote:other")
 	remoteClickItem(t, app, "remote:other:remove:")
-	if app.remotes.editor == nil {
-		t.Fatal("remove did not open confirmation")
+	if top := app.overlayHost.Top(); top == nil || top.ID != remoteRemoveOverlay {
+		t.Fatal("Remove did not ask first")
 	}
-	frame := app.overlayHost.Window(remoteEditorOverlay).Content.(interface{ HandleEvent(tea.Msg) tea.Cmd })
-	runAppCommand(t, app, frame.HandleEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
-	if app.remotes.editor != nil || len(manager.snapshot.Connections) != 1 {
-		t.Fatal("remove confirmation did not safely cancel")
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	if len(manager.removes) != 0 || app.overlayHost.Window(remoteRemoveOverlay) != nil {
+		t.Fatal("Enter did not cancel safely")
+	}
+	remoteClickItem(t, app, "remote:other:remove:")
+	app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	if strings.Join(manager.removes, ",") != "other" {
+		t.Fatalf("removed %v", manager.removes)
+	}
+	app.StopRemotes()
+}
+
+// A connection that an older Crude saved for SSH needs a new pairing; its
+// row offers that, and pairing it again keeps its name.
+func TestRemotesUnpairedConnectionPairsAgain(t *testing.T) {
+	app := newFullTestApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 44})
+	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "build", Name: "Build server"}}}}
+	app.SetRemoteManager(manager, "local")
+	runAppCommand(t, app, app.OpenRemotes())
+	for _, item := range app.remoteConnectionItems() {
+		if item.ID == "remote:build" && (item.Detail != "Needs pairing" || item.Subtitle != "Pair this computer again") {
+			t.Fatalf("unpaired row %+v", item)
+		}
+	}
+	remoteClickItem(t, app, "remote:build")
+	if ids := strings.Join(remoteItems(app), " "); strings.Contains(ids, ":folder:") || strings.Contains(ids, ":test:") {
+		t.Fatalf("an unpaired connection offered to connect: %s", ids)
+	}
+	remoteClickItem(t, app, "remote:build:pair-again:")
+	if app.remotes.open != remoteSectionAdd || app.remotes.add.Target().ID != "build" {
+		t.Fatal("Pair again did not open Add a connection for this connection")
+	}
+	app.paintShellFrame()
+	_, cmd := app.Update(tea.PasteMsg{Content: "https://build.example/#pair=" + remoteTestPin})
+	runAppCommand(t, app, cmd)
+	remoteAdd(t, app, remotesscreen.ActionPair)
+	if len(manager.pairs) != 1 || manager.pairs[0].Connection.ID != "build" || manager.pairs[0].Connection.Name != "Build server" {
+		t.Fatalf("pairing again lost the connection: %+v", manager.pairs)
+	}
+	app.StopRemotes()
+}
+
+// Open folder on another computer uses the shared folder picker on that
+// computer; choosing a folder opens it there.
+func TestRemotesOpenFolderBrowsesTheOtherComputer(t *testing.T) {
+	rt := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	shell := newRemoteJourneyShell(t, rt, t.TempDir())
+	app := shell.app
+	old := app.ws
+	var opened string
+	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "srv", Name: "Server", URL: "https://srv.example", Fingerprint: remoteTestPin}}}}
+	manager.attach = func(ctx context.Context, id, root string) (shellport.Workspace, error) {
+		opened = id + ":" + root
+		return old.(shellport.Connection).AttachWorkspace(ctx, old.RootPath())
+	}
+	app.SetRemoteManager(manager, "local")
+	runAppCommand(t, app, app.OpenRemotes())
+	remoteClickItem(t, app, "remote:srv")
+	remoteClickItem(t, app, "remote:srv:folder:")
+	if app.remoteFoldersFor(app.FilePicker) == nil || app.overlayHost.Window(ui.OverlayFilePicker) == nil {
+		t.Fatal("Open folder did not show the picker on the other computer")
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		return len(manager.folders.browsed) >= 2 && !app.FilePicker.AsyncDirectoryLoading() && app.FilePicker.Current() == "/home/sysadmin"
+	})
+	if manager.folders.browsed[0] != "." || manager.folders.browsed[1] != "/home/sysadmin" {
+		t.Fatalf("browsed %v", manager.folders.browsed)
+	}
+	runAppCommand(t, app, app.FilePicker.ConfirmSelection().Cmd)
+	if opened != "srv:/home/sysadmin" || app.remotes.current != "srv" {
+		t.Fatalf("the chosen folder opened as %q on %s", opened, app.remotes.current)
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return manager.folders.closed == 1 })
+	app.StopRemotes()
+}
+
+// Test connection says in plain words that the computer answered, without
+// the internal state and carrier names.
+func TestRemotesTestConnectionSaysTheComputerAnswered(t *testing.T) {
+	app := newFullTestApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "other", Name: "Development", URL: "https://dev.example", Fingerprint: remoteTestPin}}}}
+	app.SetRemoteManager(manager, "local")
+	runAppCommand(t, app, app.OpenRemotes())
+	remoteClickItem(t, app, "remote:other")
+	remoteClickItem(t, app, "remote:other:test:")
+	frame := frameText(app)
+	if !strings.Contains(frame, "Development answered.") || strings.Contains(frame, "connected · web") {
+		t.Fatalf("Test connection result is not plain:\n%s", frame)
+	}
+	if got := remoteTestText("Development", shellport.RemoteStatus{State: "connected", Carrier: "web", RTT: 238 * time.Millisecond}); got != "Development answered in 238 ms." {
+		t.Fatalf("measured result %q", got)
 	}
 	app.StopRemotes()
 }

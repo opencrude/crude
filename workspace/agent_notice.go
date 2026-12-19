@@ -14,6 +14,7 @@ import (
 const (
 	NoticeResponseContinuationUnavailable = "response_continuation_unavailable"
 	NoticeCompactionRoute                 = "compaction_route_notice"
+	NoticeProjectGuidanceWarning          = "project_guidance_warning"
 	NoticeMemorySaved                     = "memory_saved"
 	NoticeMemoryRankingUnavailable        = "memory_ranking_unavailable"
 	NoticeAsyncCommandStatus              = "async_command_status"
@@ -27,7 +28,7 @@ type AgentNotice struct {
 	// Identity preserves exact source-event identity when the producer has one.
 	// Bare service events are admitted once by the canonical actor, not shells.
 	Identity conversation.RuntimeEventIdentity `json:"identity"`
-	// Reason explains an unavailable Responses continuation.
+	// Reason explains a service notice.
 	Reason string `json:"reason,omitempty"`
 	// Count and Titles describe memories saved from the session.
 	Count  int      `json:"count,omitempty"`
@@ -44,7 +45,7 @@ type AgentNotice struct {
 func NoticeFromEvent(evt agentstate.Event) (AgentNotice, bool) {
 	notice := AgentNotice{Type: evt.Type, AgentID: evt.AgentID, Identity: evt.Identity}
 	switch evt.Type {
-	case NoticeResponseContinuationUnavailable, NoticeAttachmentExcluded, NoticeMemoryRankingUnavailable, NoticeCompactionRoute:
+	case NoticeResponseContinuationUnavailable, NoticeAttachmentExcluded, NoticeMemoryRankingUnavailable, NoticeCompactionRoute, NoticeProjectGuidanceWarning:
 		data, _ := evt.Data.(map[string]any)
 		notice.Reason, _ = data["reason"].(string)
 	case NoticeMemorySaved:
@@ -114,6 +115,8 @@ func (w *Workspace) ApplyAgentNotice(notice AgentNotice) (activityChanged bool) 
 		return true
 	case NoticeCompactionRoute:
 		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityInfo, "compaction", "Compaction method changed", notice.Reason
+	case NoticeProjectGuidanceWarning:
+		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityWarning, "guidance", "Crude could not read some project instructions.", notice.Reason
 	case NoticeMemoryRankingUnavailable:
 		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityWarning, "memory", "Memory ranking skipped.", notice.Reason
 	case NoticeAttachmentExcluded:

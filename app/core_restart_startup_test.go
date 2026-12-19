@@ -20,7 +20,7 @@ func TestCoreRestartStartupSelectorsAreExactAndIdentityIsNoninteractive(t *testi
 	for _, flags := range []CLIFlags{
 		{CoreHandover: "relative.json"},
 		{CoreHandover: "/private/manifest.json", Resume: "last"},
-		{CoreHandover: "/private/manifest.json", SSHHost: "other"},
+		{CoreHandover: "/private/manifest.json", Workspace: "/other"},
 		{CoreHandover: "/private/manifest.json", ClientProfile: "other"},
 		{CoreHandover: "/private/manifest.json", Force: true},
 		{CoreHandoverIdentity: true, CoreHandover: "/private/manifest.json"},

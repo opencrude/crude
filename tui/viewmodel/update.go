@@ -279,9 +279,6 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if cmd, handled := m.handleTerminalImageMessage(msg); handled {
 		return m, cmd
 	}
-	if handled, cmd := m.handleRemoteInstallInput(msg); handled {
-		return m, cmd
-	}
 	if handled, cmd := m.HandleRemoteMessage(msg); handled {
 		return m, cmd
 	}
@@ -1596,6 +1593,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.invalidateDirectoryAsyncLoad(msg.Target)
 		choice := m.settings.fileChoice
 		paneOwner := m.panes.filePicker
+		remoteID := ""
+		if remote := m.remoteFoldersFor(msg.Target); remote != nil {
+			remoteID = remote.id
+		}
 		m.panes.filePicker = nil
 		m.overlayHost.Close(ui.OverlayFilePicker)
 		if choice != nil {
@@ -1605,7 +1606,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			}
 			break
 		}
-		if msg.Folder {
+		if msg.Folder && remoteID != "" {
+			// A folder on another computer opens there.
+			cmds = append(cmds, m.switchRemoteBackend(remoteID, msg.Path))
+		} else if msg.Folder {
 			cmds = append(cmds, m.launcherOpenFolder(msg.Path))
 		} else {
 			paths := msg.Paths
@@ -2596,6 +2600,8 @@ func (m *App) openPicker(root string, mode filepickerscreen.Mode) {
 }
 
 func (m *App) openPickerFor(root string, mode filepickerscreen.Mode, choice *settingsui.CertificateFileMsg) {
+	// A picker for this workspace ends folder navigation on another computer.
+	m.releaseRemoteFolders()
 	m.panes.filePicker = nil
 	m.composer.attachTarget = composerTarget{}
 	if m.FilePicker == nil {

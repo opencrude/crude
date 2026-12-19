@@ -78,7 +78,7 @@ func (w *Workspace) CatalogExecutionFiles(ctx context.Context, id string, includ
 }
 
 // CatalogFolders is request-owned navigation, not a project search catalog.
-// The specified root is resolved on the core host, including over SSH.
+// The specified root is resolved on the core host, also for a remote core.
 func (w *Workspace) CatalogFolders(ctx context.Context, root string, includeHidden bool) (pathbrowse.Catalog, error) {
 	var out pathbrowse.Catalog
 	err := w.call(ctx, coreprotocol.StartupCatalog, coreprotocol.StartupCatalogRequest{Root: root, IncludeHidden: includeHidden}, &out)

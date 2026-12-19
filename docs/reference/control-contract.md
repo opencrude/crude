@@ -366,7 +366,7 @@ it. Entity Apply validation failure must retain the draft, not report applied.
 ## External MCP startup
 
 `crude --mcp [project]` exposes newline-delimited stdio MCP through the normal
-private core connection (or strict SSH bridge), without starting an interactive
+private core connection, without starting an interactive
 shell or modifying its console. `--mcp-effects` is an immutable explicit startup
 effect list, default `read`, drawn from read/write/delete/execute/communication.
 Authority cannot be granted. `--mcp-shell` and positive `--mcp-shell-epoch` must
@@ -540,7 +540,7 @@ including explicit terminal close, verified unmount and persisted settings, with
 independent success markers. This is selected-flow acceptance, not every UI family.
 macOS arm64 remains cross-compilation rather than native interaction acceptance.
 Remaining family work, final repository gates, native-platform and
-SSH/distinct-host acceptance must be reported separately. Neither runnable APIs
+distinct-host acceptance must be reported separately. Neither runnable APIs
 nor these test names establish universal automation or completion of the active
 [implementation plan](../plans/agentic-control-and-capabilities.md).
 
@@ -564,7 +564,7 @@ promise that every model query or future workload is correct.
 | Local production App, separate core, exact Flash model | All five diagnostic families; over 200 KiB of actual pasted context; immutable continuation and deliberately invalid-range recovery; ordinary file work without diagnostic calls; completed-turn restart/passive resume and fresh core identity. |
 | Extended local lifecycle | Eight further real followups, Stop during response streaming, a new ordinary turn, real Flash context compaction and subsequent diagnostics. Active context changed from 116 messages to 3; 96 accepted transcript rows remained available with prior message identities/content unchanged. These counts are messages/rows, not token counts. |
 | Physically distinct Linux server | Same extended journey over the production SSH bootstrap/direct-QUIC path (since removed; the paired web link replaces it), with distinct core/shell provenance and two remote ports. Active context changed from 119 messages to 3; 99 accepted transcript rows remained available. The disposable non-root profile was removed after exact-process shutdown. |
-| Carrier resume | SSH → QUIC → TLS/TCP → SSH (historical: QUIC and TLS/TCP are removed; `TestLiveDiagnosticsRemoteCarriers` now switches between web and SSH) retained one client owner and actual core process provenance; bounded metric reads succeeded on every carrier. This was real-host traffic, not netem/loss or suspend/resume acceptance. |
+| Carrier resume | SSH → QUIC → TLS/TCP → SSH (historical: QUIC and TLS/TCP are removed; `TestLiveDiagnosticsRemoteCarriers` now resumes over new web links) retained one client owner and actual core process provenance; bounded metric reads succeeded on every carrier. This was real-host traffic, not netem/loss or suspend/resume acceptance. |
 | Native Linux pixels | Sequential 160×40 local and 80×24 distinct-host Flash chat captures; separate 160×45 and 80×24 dashboard captures through the real palette. Images were inspected in addition to independent success/clean-exit evidence; every capture window closed. |
 | Integrated gates | Full normal suite/build, full race suite, lint, wiregen freshness, design/docs audits and unchanged benchmark gate passed. Focused wire/auth/topic fuzz campaigns passed; relevant neutral/transport packages cross-built for Windows amd64 and macOS arm64. |
 

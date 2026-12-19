@@ -1,6 +1,6 @@
 //! Crude's Typst engine: the Typst compiler, compiled to WebAssembly.
 //!
-//! One module instance per document part. No WASI, filesystem, network or
+//! Each part starts with an empty input filesystem. No WASI, network or
 //! imports. The fonts are Typst's own, built into the module. Go writes the
 //! source into the returned buffer, then calls render. render replaces the
 //! source with an SVG document whose text is drawn as paths, so the SVG
@@ -8,7 +8,7 @@
 //! gives its first error instead. baseline then gives where the first line
 //! of text sits, so a picture in a line of text lines up with it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use typst::diag::{FileError, FileResult};
@@ -33,6 +33,10 @@ struct InputFile {
 struct State {
     input: Vec<u8>,
     files: HashMap<FileId, InputFile>,
+    // Parsed inputs from the preceding job. World cannot see these. The
+    // host can remount a bundled package only after the current part asks
+    // for it and passes the normal import checks and budgets.
+    parked: HashMap<FileId, InputFile>,
     // The first text baseline and the height of the first page, in
     // thousandths of a point.
     baseline: usize,
@@ -40,6 +44,7 @@ struct State {
 }
 
 thread_local! {
+    static DATE_WINDOW: Cell<(i64, i64)> = const { Cell::new((i64::MIN, i64::MAX)) };
     static STATE: RefCell<State> = RefCell::default();
     static FONTS: (LazyHash<FontBook>, Vec<Font>) = load_fonts();
     static LIBRARY: LazyHash<Library> = LazyHash::new(Library::default());
@@ -74,6 +79,41 @@ fn load_fonts() -> (LazyHash<FontBook>, Vec<Font>) {
         .collect();
     let book = FontBook::from_fonts(&fonts);
     (LazyHash::new(book), fonts)
+}
+
+// Start with an empty virtual filesystem. Keep bounded incremental compiler
+// state, not the last part's authority to resolve a path.
+#[no_mangle]
+pub extern "C" fn begin_part() {
+    STATE.with_borrow_mut(|s| {
+        s.parked = std::mem::take(&mut s.files);
+        s.input.clear();
+        s.baseline = 0;
+        s.height = 0;
+    });
+    DATE_WINDOW.set((i64::MIN, i64::MAX));
+    comemo::evict(2);
+}
+
+// Only the Go owner calls this after resolving the same immutable bundled
+// archive. Project files and downloaded packages never take this path.
+#[no_mangle]
+pub extern "C" fn mount_bundle() -> usize {
+    STATE.with_borrow_mut(|s| {
+        let Some(package) = std::str::from_utf8(&s.input)
+            .ok()
+            .and_then(|v| v.parse().ok())
+        else {
+            return 0;
+        };
+        let root = VirtualRoot::Package(package);
+        let mut mounted = 0;
+        for (id, file) in s.parked.extract_if(|id, _| id.root() == &root) {
+            s.files.insert(id, file);
+            mounted += 1;
+        }
+        mounted
+    })
 }
 
 // Return a buffer of len bytes for the next input.
@@ -161,6 +201,17 @@ pub extern "C" fn render(unix_seconds: i64, local_offset: i32) -> usize {
     })
 }
 
+// Intersection of the UTC intervals during which every observed today()
+// call would return the same date, including explicit duration offsets.
+#[no_mangle]
+pub extern "C" fn date_from() -> i64 {
+    DATE_WINDOW.get().0
+}
+#[no_mangle]
+pub extern "C" fn date_until() -> i64 {
+    DATE_WINDOW.get().1
+}
+
 // The baseline of the first line of text on the first page, from its top,
 // in thousandths of a point. It is 0 when the page has no text.
 #[no_mangle]
@@ -237,10 +288,19 @@ impl World for Part<'_> {
     // dependency retries. The guest has no clock or timezone imports.
     fn today(&self, offset: Option<Duration>) -> Option<Datetime> {
         let shift = offset.map_or(i64::from(self.local_offset), |d| d.seconds() as i64);
-        let seconds = self.unix_seconds.checked_add(shift)?;
-        let date = time::OffsetDateTime::from_unix_timestamp(seconds)
-            .ok()?
-            .date();
+        let seconds = self.unix_seconds.checked_add(shift);
+        let date = seconds.and_then(|s| time::OffsetDateTime::from_unix_timestamp(s).ok());
+        let (Some(seconds), Some(date)) = (seconds, date) else {
+            DATE_WINDOW.set((0, 0));
+            return None;
+        };
+        let (from, until) = DATE_WINDOW.get();
+        let midnight = self.unix_seconds.saturating_sub(seconds.rem_euclid(86400));
+        DATE_WINDOW.set((
+            from.max(midnight),
+            until.min(midnight.saturating_add(86400)),
+        ));
+        let date = date.date();
         Some(Datetime::Date(date))
     }
 }

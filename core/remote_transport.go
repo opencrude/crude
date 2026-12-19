@@ -108,7 +108,7 @@ func ServeLink(ctx context.Context, runtime *Runtime, carrier remotelink.Carrier
 
 func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Request) (coreprotocol.Response, bool) {
 	switch request.Method {
-	case coreprotocol.RemoteCertificatesRead, coreprotocol.RemoteAccessRead, coreprotocol.RemoteAccessWatch, coreprotocol.RemotePairingOpen, coreprotocol.RemotePairingClose, coreprotocol.RemotePairingDecide, coreprotocol.RemoteDeviceRevoke:
+	case coreprotocol.RemoteCertificatesRead, coreprotocol.RemoteAccessRead, coreprotocol.RemoteAccessWatch, coreprotocol.RemotePairingShow, coreprotocol.RemotePairingHide, coreprotocol.RemotePairingOpen, coreprotocol.RemotePairingClose, coreprotocol.RemotePairingDecide, coreprotocol.RemoteDeviceRevoke:
 	default:
 		return coreprotocol.Response{}, false
 	}
@@ -140,6 +140,13 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 			out, err = service.Watch(ctx, in.Revision)
 			value = &out
 		}
+	case coreprotocol.RemotePairingShow:
+		var out coreprotocol.RemoteAccessView
+		out, err = service.ShowPairing(ctx, c.Owner)
+		value = &out
+	case coreprotocol.RemotePairingHide:
+		service.HidePairing(c.Owner)
+		value = &coreprotocol.Empty{}
 	case coreprotocol.RemotePairingOpen:
 		var out coreprotocol.RemotePairing
 		out, err = service.OpenPairing(ctx)

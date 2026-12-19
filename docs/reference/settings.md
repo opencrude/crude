@@ -783,7 +783,7 @@ client identity files. Clearing a choice does not delete the file.
 Remote access is separate host admission, not outbound HTTP trust. Only an
 immutable authenticated LocalHost attachment may edit the web endpoint opt-in,
 listen address, public URL, certificate files or retained-session grace, open a
-pairing window, decide a pairing request, or confirm device revocation. Workspace scope and SSH/direct attachments remain
+pairing window, decide a pairing request, or confirm device revocation. Workspace scope and remote/direct attachments remain
 read-only even if named Local. A valid preference change prepares listeners before config persistence
 and publishes admission only after durability. Administrative result generations
 preserve scalar drafts and fence replacement/closed forms. A pairing window
@@ -1390,6 +1390,13 @@ without changing the file. The application and workspace dropdown offers
 OSC 66 first, then graphics. Explicit choices do not switch to a different
 scaling method. If sizing is unavailable, the heading keeps its standard
 text style. Each shell measures its own terminal.
+
+**Document colors** (`editor.document_colors`: `theme` or `original`) chooses
+how PDF pages and pictures made for white paper look on a dark theme. **Match
+the theme** (default) adapts pages, drawings, plots, diagrams and Typst parts
+to the theme's background and text color; photographs keep their colors. The
+application and workspace scopes inherit as other editor fields do. A light
+theme changes nothing. See [document colors](rich-content.md#document-colors).
 
 **File languages** (`editor.file_languages`) is an application map from a file
 key (an absolute path; Windows drive and UNC paths lowercased, forward

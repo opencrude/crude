@@ -75,8 +75,8 @@ unfinished item editors require a discard decision when closing.
 ## Controls
 
 Every editable value control is a box that starts on the form's value column; text inside a box
-starts one cell in. Rows are never filled: focus is an accent `▎` edge plus an
-accent bold label, and hover/focus light only the control's own box. Inputs,
+starts one cell in. Rows are never filled: focus uses an accent bold label and,
+only in two-column forms, an accent `▎` edge. Hover and focus light only the control's own box. Inputs,
 dropdowns, steppers, tables and text areas share one width (capped at
 60 columns), so their right edges line up; numbers are short boxes that reserve
 space for their complete unit caption before shrinking the input; switches and
@@ -93,7 +93,7 @@ segments are content-sized. Multi-line editors start on their label's row.
 | Drill-in | `FieldNav` | Plain summary and trailing `▸` only for an available destination. |
 | Command | `ActionFieldState` | A content-sized `RowButton`, e.g. `[ Refuse device ]`. Click the button or use Enter/Space. Right never runs a command. |
 | Fact or link | `ReadOnlyFieldState` | Plain selectable text. Wrap long values without an input fill or arrow. |
-| QR code | `QRFieldState` | Center a fixed grid with a light quiet zone in either theme. Keep the link available if the code cannot fit. |
+| QR code | `QRFieldState` | Center a fixed grid. Use the darker theme color for the marks and the lighter color for the paper and four-module quiet zone. Offer **Dark QR** on dark surfaces. Keep the link available if the code cannot fit. |
 
 Rules:
 
@@ -166,7 +166,7 @@ Not set. An account that no longer exists is **Removed account**, never an ID.
 ## Optional sections
 
 Use one **Advanced** heading per form. Start it folded. Its `ui.SectionFieldState`
-uses the same `DisclosureRow` as the Agents sidebar: leading chevron, bold
+uses the same `DisclosureRow` as the Agents sidebar: trailing chevron, bold
 title, rule and field count. Use ink, not background fill, for focus and hover.
 Keep it on one line even when labels stack. Click or tap anywhere on the row,
 press Enter or Space to toggle, or use Right to open and Left to close.
@@ -210,6 +210,12 @@ only when it fits. Never scroll through a partial code. Keep **Copy link** and
 **Stop pairing** in the footer. Show the host emoji on the line after the
 grouped identity. A request replaces the link and QR code with the comparison.
 Keep each decision beside the device and its seven-symbol code.
+
+**Remove…** on Paired devices reviews checked devices in table order, or the
+cursor device when nothing is checked. An unmarked row menu still targets
+only its own device. Freeze each identity, confirm each one and submit nothing
+until the final confirmation. Cancel keeps all devices. A partial failure
+reports how many removals completed and refreshes the host view.
 
 Use the Agents table layout for all collections. Measure the headings and
 values together. Keep adjacent columns two cells apart when space permits.

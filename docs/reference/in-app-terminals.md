@@ -122,7 +122,7 @@ from the effective settings it was given (`Workspace.applySettingsProjection` â†
 terminal, and `startTerminalIO` receives an explicit command, arguments and
 environment with no fallback of its own.
 
-`hostshell` searches the core's machine (which may be remote over `--ssh`)
+`hostshell` searches the core's machine (another computer over a paired connection)
 and returns shells in **Auto** preference order. The executable search and
 the new PTY use the same base environment: the latest same-host attachment
 for this workspace, or the core process if there is none. The shell client

@@ -676,6 +676,10 @@ type Editor struct {
 	MarkdownView string `json:"markdown_view,omitempty"`
 	// MarkdownHeadings selects the renderer for live Markdown headings.
 	MarkdownHeadings string `json:"markdown_headings,omitempty"`
+	// DocumentColors is how PDF pages and pictures made for white paper
+	// look on a dark theme: DocumentColorsTheme (the default) adapts them
+	// to the theme, DocumentColorsOriginal keeps their own colors.
+	DocumentColors string `json:"document_colors,omitempty"`
 	// FileLanguages is the language that the user chose to highlight one
 	// file, by FileLanguageKey: a bundled syntax ID or PlainTextLanguage.
 	// A file without an entry uses the language that its
@@ -693,6 +697,21 @@ const (
 	MarkdownHeadingsGraphics = "graphics"
 	MarkdownHeadingsText     = "text"
 )
+
+// Document colors on a dark theme.
+const (
+	DocumentColorsTheme    = "theme"
+	DocumentColorsOriginal = "original"
+)
+
+// DocumentColorsOrDefault returns a supported choice. An absent or unknown
+// choice adapts documents to the theme.
+func (s Editor) DocumentColorsOrDefault() string {
+	if s.DocumentColors == DocumentColorsOriginal {
+		return DocumentColorsOriginal
+	}
+	return DocumentColorsTheme
+}
 
 // MarkdownHeadingsOrDefault uses automatic negotiation unless a renderer
 // was explicitly selected.

@@ -28,6 +28,7 @@ type projectGuidance struct {
 	// from it receive the checkpoint's prompt.
 	supersedes string
 	snapshot   *GuidanceEpoch
+	warned     bool
 }
 
 // GuidanceEpoch is the project guidance that one context generation started
@@ -69,7 +70,7 @@ func (g *projectGuidance) epoch(root string) *GuidanceEpoch {
 	}
 	initial := g.initialPrompt[len(g.basePrompt)+2:]
 	if s := g.snapshot; s != nil && s.Root == root && s.Digest == g.digest &&
-		s.Initial == initial && s.Rendered == g.rendered && len(s.Scopes) == g.set.ScopeCount() {
+		s.Initial == initial && s.Rendered == g.rendered && len(s.Scopes) == g.set.ScopeCount() && g.set.CoversScopes(s.Scopes) {
 		return s
 	}
 	g.snapshot = &GuidanceEpoch{
@@ -94,12 +95,14 @@ func (a *Agent) loadProjectGuidance(ctx context.Context, systemPrompt string) (s
 	if epoch != nil && epoch.Root == a.WorkDir {
 		scopes = epoch.Scopes
 	}
-	set, err := rootprompt.ReadGuidanceScopes(ctx, a.WorkDir, a.GuidancePaths, scopes)
+	set, err := rootprompt.ReadGuidanceScopes(ctx, a.WorkDir, a.AsyncMgr.TempDir(), a.GuidancePaths, scopes)
 	if err != nil {
 		return "", err
 	}
 	digest := set.Digest()
-	if epoch != nil && epoch.Root == a.WorkDir && epoch.BaseHash == sha256.Sum256([]byte(systemPrompt)) {
+	// A saved prompt may include instructions from a former external or
+	// scratch directory. Filtering just the paths would still resend its text.
+	if epoch != nil && epoch.Root == a.WorkDir && set.CoversScopes(scopes) && epoch.BaseHash == sha256.Sum256([]byte(systemPrompt)) {
 		g := &projectGuidance{set: set, digest: epoch.Digest, basePrompt: systemPrompt,
 			initialPrompt: systemPrompt + "\n\n" + epoch.Initial, rendered: epoch.Rendered, snapshot: epoch}
 		if digest != g.digest {
@@ -314,6 +317,14 @@ func (a *Agent) requestGuidanceCompilation(ctx context.Context, compilerProvider
 		provider.NewTextMessage("system", rootprompt.GuidanceCompilerSystem()),
 		provider.NewTextMessage("user", user),
 	}, nil, nil, nil, nil, nil, nil, nil, nil, completionRequestOptions{toolChoice: "none", maxOutputTokens: maxOutput})
+}
+
+func (g *projectGuidance) warnOnce(emit func(AgentEvent)) {
+	if g == nil || g.set == nil || g.warned || g.set.Warning() == "" {
+		return
+	}
+	g.warned = true
+	emit(AgentEvent{Type: "project_guidance_warning", Data: map[string]any{"reason": g.set.Warning()}})
 }
 
 func (g *projectGuidance) loadPaths(ctx context.Context, paths []string) (bool, error) {

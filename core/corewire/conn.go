@@ -31,7 +31,6 @@ type Carrier string
 
 const (
 	CarrierLocal Carrier = "local"
-	CarrierSSH   Carrier = "ssh"
 	// CarrierWeb is an end-to-end encrypted device link over a WebSocket.
 	CarrierWeb Carrier = "web"
 )

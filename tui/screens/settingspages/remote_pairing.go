@@ -62,18 +62,21 @@ func (s *WorkspaceSettingsSurface) accessContent(form *ui.FormModel) *ui.FormMod
 		r.detail = ""
 	}
 	s.TickPairing(time.Now())
-	stop := ui.ActionBarButton{Label: "Stop pairing", Action: "settings.remote.stop-pairing", Enabled: !state.busy, Variant: ui.VariantSecondary}
+	stop := s.stopPairingButton()
 	if s.pairingPage() {
 		if len(v.Pairing.Requests) != 0 {
 			r.pairing.link, r.pairing.qr = "", nil
 			r.actions.SetButtons(stop)
 			return s.pairingRequests(form)
 		}
-		r.actions.SetButtons(ui.ActionBarButton{Label: "Copy link", Action: "settings.remote.copy-link", Variant: ui.VariantPrimary, Enabled: !state.busy && v.Pairing.Open}, stop)
 		if !v.Pairing.Open {
+			r.pairing.link, r.pairing.qr = "", nil
+			s.pairingLinkActions()
 			return formModel()
 		}
-		return s.pairingLink(form, v.URL)
+		link := s.pairingLink(form, v.URL)
+		s.pairingLinkActions()
+		return link
 	}
 
 	r.pairing.link, r.pairing.qr = "", nil
@@ -95,11 +98,30 @@ func (s *WorkspaceSettingsSurface) accessContent(form *ui.FormModel) *ui.FormMod
 	return form.View(accessFields(form)...)
 }
 
+func (s *WorkspaceSettingsSurface) stopPairingButton() ui.ActionBarButton {
+	return ui.ActionBarButton{Label: "Stop pairing", Action: "settings.remote.stop-pairing", Enabled: !s.model.remoteAccess.busy, Variant: ui.VariantSecondary}
+}
+
+func (s *WorkspaceSettingsSurface) pairingLinkActions() {
+	state := &s.model.remoteAccess
+	buttons := []ui.ActionBarButton{
+		{Label: "Copy link", Action: "settings.remote.copy-link", Variant: ui.VariantPrimary, Enabled: !state.busy && state.view.Pairing.Open},
+		s.stopPairingButton(),
+	}
+	qr := s.remote.pairing.qr
+	if toggle, ok := qr.QRColorButton(); ok && !qr.Bounds().Empty() {
+		buttons = append(buttons, toggle)
+	} else if s.remote.actions.FocusedAction() == ui.ActionQRColors {
+		s.remote.actions.FocusFirst()
+	}
+	s.remote.actions.SetButtons(buttons...)
+}
+
 func (s *WorkspaceSettingsSurface) pairingLink(form *ui.FormModel, link string) *ui.FormModel {
 	p := &s.remote.pairing
 	if p.link != link {
 		p.link, p.qr = link, nil
-		if code, err := qrcode.Encode(link); err == nil {
+		if code, err := qrcode.EncodeCompact(link); err == nil {
 			p.qr = ui.NewFormField(s.controlID("settings/remote/qr"), ui.QRFieldState("remote-qr", code), s.tokens)
 			onPage(p.qr)
 		}
@@ -125,7 +147,7 @@ func (s *WorkspaceSettingsSurface) pairingRequests(form *ui.FormModel) *ui.FormM
 		if host := form.Field("remote-fingerprint"); i == 0 && host != nil {
 			fields = append(fields, host)
 		}
-		code := ui.ReadOnlyFieldState("remote-emoji/"+req.ID, "Pairing code", strings.Join(req.Emoji, "  "), strings.Join(req.EmojiNames, " · "))
+		code := ui.ReadOnlyFieldState("remote-emoji/"+req.ID, "Pairing code", strings.Join(req.Emoji, " "), strings.Join(req.EmojiNames, " · "))
 		code.DescriptionImportant = true
 		accept := ui.ActionFieldState(remoteAcceptPrefix+req.ID, "Accept if all 7 match", remoteAcceptPrefix+req.ID, "This device will have access to your workspaces.")
 		accept.Disabled = state.busy || len(req.Emoji) != 7
@@ -162,6 +184,7 @@ func (s *WorkspaceSettingsSurface) layoutPairing(ctx ui.LayoutContext, body ui.R
 	body.Y += gap
 	body.H = max(0, body.H-gap)
 	if p.qr != nil {
+		footerWidth := body.W
 		q := p.qr.FieldState()
 		rect := ui.Rect{}
 		switch {
@@ -178,6 +201,18 @@ func (s *WorkspaceSettingsSurface) layoutPairing(ctx ui.LayoutContext, body ui.R
 			}
 		}
 		p.qr.Layout(ctx, rect)
+		_, dark := p.qr.QRColorButton()
+		if (dark && !rect.Empty()) != s.remote.actions.ActionEnabled(ui.ActionQRColors) {
+			s.pairingLinkActions()
+		}
+		// Keep the footer height independent of whether the code fits;
+		// otherwise the last row can switch between the code and the bar.
+		stop := s.stopPairingButton()
+		bar := s.remote.actions
+		bar.SetLabel(stop.Action, stop.Label)
+		if dark && !rect.Empty() && bar.PreferredHeightAtWidth(footerWidth) > bar.PreferredHeight() {
+			bar.SetLabel(stop.Action, "Stop")
+		}
 	}
 	indent := s.tokens.FormIndent()
 	p.clock = ui.Rect{X: body.X + indent, Y: top, W: max(0, body.W-indent), H: 1}
@@ -193,5 +228,5 @@ func (s *WorkspaceSettingsSurface) paintPairing(buf *surface.CellBuffer, ox, oy 
 	if rendering.VisibleWidth(text) > p.clock.W {
 		text = fmt.Sprintf("%d:%02d left", p.seconds/60, p.seconds%60)
 	}
-	buf.WriteString(ox+p.clock.X, oy+p.clock.Y, rendering.TruncateVisual(text, p.clock.W, "…"), s.tokens.Color(ui.ColorFg), bg, cell.AttrBold)
+	buf.WriteString(ox+p.clock.X, oy+p.clock.Y, rendering.TruncateVisual(text, p.clock.W, "…"), s.tokens.CountdownInk(p.seconds), bg, cell.AttrBold)
 }

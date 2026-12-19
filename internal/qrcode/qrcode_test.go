@@ -25,7 +25,7 @@ func TestEncodeMatchesIndependentEncoder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range cases {
-		c, err := encode([]byte(tc.Text), tc.Mask)
+		c, err := encode([]byte(tc.Text), tc.Mask, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,4 +87,17 @@ func FuzzEncode(f *testing.F) {
 			t.Fatalf("%v size %v", err, c)
 		}
 	})
+}
+
+func TestCompactUsesLevelLOnlyWhenItSavesRows(t *testing.T) {
+	for i, n := range []int{17, 32, 53, 78, 106, 134, 154, 192, 213} {
+		c, err := EncodeCompact(strings.Repeat("x", n))
+		if err != nil || c.Version() != i+1 || c.format != 1 {
+			t.Fatalf("%d bytes: expected %d-L, got %+v: %v", n, i+1, c, err)
+		}
+	}
+	c, err := EncodeCompact(strings.Repeat("x", 60))
+	if err != nil || c.Version() != 4 || c.format != 0 {
+		t.Fatal("compact weakened a code that already fit")
+	}
 }

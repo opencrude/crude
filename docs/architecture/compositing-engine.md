@@ -1087,6 +1087,10 @@ snapshots descriptors synchronously but uploads/reconciles only at its single
 writer, against the last successfully flushed set. For Kitty, dropped frames never
 upload their resources. An unchanged image emits no extra commands or allocations;
 geometry changes replace stable placement `p=1` without reuploading the PNG.
+When a document tab hides, its placeholder cells disappear. The Kitty writer
+can keep up to 96 hidden document uploads (24 MiB) until reuse or eviction.
+It does not retain their Go pixel buffers. A return reissues the placement
+without transmitting the PNG. Reset and shutdown release hidden IDs as well.
 At high zoom, a pane may publish a source-pixel rectangle that expands to exact
 source/cell boundaries, with placeholder coordinates relative to that crop.
 If the exact crop does not fit the protocol's coordinate range, or the rounded

@@ -13,8 +13,8 @@ open, before it publishes the new root, so no shell sees it as saved. If the cle
 current carrier ends these sessions immediately, not a delayed close of a
 superseded carrier. The reconnect grace still protects ordinary sessions.
 
-`--core [--server] [--core-grace d]`, `--core-status`,
-`--core-stop [--force]` and `--core-stdio` are implemented. There is no direct
+`--core [--server] [--core-grace d]`, `--core-status` and
+`--core-stop [--force]` are implemented. There is no direct
 in-process interactive CLI fallback. Connected startup is not universal resource migration or proof of uninterrupted
 work after a core crash. Validation and release evidence live in the active plans,
 not in a wire-version compatibility promise.
@@ -79,7 +79,7 @@ requires `entry.explicit`; a plain working-directory attach receives
 `project_folder_required`. Picker confirmation, a previous workspace, `--workspace`
 and a positional path are explicit. Invalid directories remain errors. Optional
 personal-folder metadata failures do not block unrelated folders. A different
-choice cancels an original startup resume. SSH uses the selected host's paths.
+choice cancels an original startup resume. A remote connection uses the selected host's paths.
 `startup.browse` and `client_files.browse_external` carry the selected host's
 assigned drive roots with its directory entries. The picker offers them without
 probing every drive. **New Folder** inserts the name field under the selected
@@ -153,7 +153,7 @@ Shutdown cancels and joins started startup requests before attachment.
 The same folder-creation operation is available from an attached shell for
 workspace destinations outside its current project. Successful creation browses
 the new directory; it does not attach or bypass workspace-switch confirmation.
-These bounds do not establish native Windows or distinct-host SSH acceptance.
+These bounds do not establish native Windows or distinct-host acceptance.
 
 See [settings](settings.md#first-use-profile-choices-and-ai-setup) for introduction and AI setup behavior.
 See [shared folder-picker movement](interaction-matrix.md#shared-folder-picker-movement) for input behavior.
@@ -172,7 +172,7 @@ do not run a periodic publication clock; accepted mutations and state-topic
 source-generation fences remain immediate and independent of presentation.
 
 An attach from a shell on the same computer (an unauthenticated local
-connection, not an SSH relay) carries that shell's environment
+connection) carries that shell's environment
 (`AttachRequest.Environment`, at most 4,096 entries and 1 MiB). The core refuses
 an environment from any other connection. It keeps the environment of the most
 recent successful local attach per workspace in memory only, as the base of new
@@ -326,9 +326,9 @@ mutable Workspace.
   client transport. `coreclient.WorkspaceView` is a detached read mirror, never a
   fake Workspace containing runtime services. `core/shellport/remote` is the only CLI
   runtime path; `shellport.Local` remains core/test infrastructure. Read
-  `docs/reference/core-client-protocol.md` before extending it. `--ssh` selects a
-  strictly host-key-verified system-SSH connection to the fixed stdio bridge;
-  remote paths stay in frames. Transport choice does not establish native-platform, distinct-host or
+  `docs/reference/core-client-protocol.md` before extending it. Another
+  computer's core is reached only over its paired HTTPS link; remote paths stay
+  in frames. Transport choice does not establish native-platform, distinct-host or
   resource-efficiency acceptance.
 - Retained core creation hydrates Notices and initializes capability metadata on
   its factory worker before actor publication, never from shell startup or a
@@ -415,7 +415,7 @@ the exact local executable for staging and status only. Native images from the
 same source cohort may differ and are admitted without replacing their core.
 
 `corewire.Conn` supplies ordered, flow-controlled streams over the local
-socket/named-pipe mux, strict SSH stdio, or the end-to-end device link inside a
+socket/named-pipe mux or the end-to-end device link inside a
 WebSocket ([browser shell](browser-shell.md#link)). The byte-stream mux schedules
 control/input/interactive/bulk classes with bounded weighted service **8:4:2:1**. This is local scheduling, not a
 peer-negotiated priority protocol or a guarantee against physical network delay.
@@ -578,7 +578,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Memory/Board | search/episodes/inspect, revision-fenced pin/forget/correct; Board snapshot/read acknowledgement |
 | Settings | redacted fetch, session read/save/reset/delegation toggle, account change/models, application preference save; `workspace.overrides`, `.overrides_save`, `.startup`. Presentation layout is client-private, never a core method |
 | Capabilities | runtime/snapshot/action, acquisition preview and exact skill-input preparation |
-| Remote host administration | `remote.access.read`, `remote.access.watch`, `remote.pairing.open`, `remote.pairing.close`, `remote.pairing.decide`, `remote.device.revoke` (authenticated local host only) |
+| Remote host administration | `remote.access.read`, `remote.access.watch`, `remote.pairing.show`, `remote.pairing.hide` (session-owned sidebar), `remote.pairing.open`, `remote.pairing.close`, `remote.pairing.decide`, `remote.device.revoke` (authenticated local host only) |
 
 Connected adapters use these families; method existence is not proof that the real settings form, composer, Git review,
 history preview or capability approval journey uses it. Existing domain rules
@@ -1080,7 +1080,7 @@ one bounded message is `CRUDE-STOP\0`, a byte (`0` graceful / `1` force), and an
 optional exact owner generation (at most 256 bytes). The immutable reply is
 `CRUDE-STOP-RESULT\0`, an accepted byte (`0` refused / `1` accepted), and an
 actionable reason, at most 8 KiB total. FIN drains the result. This creates no
-session and carries no application objects. Authenticated network and SSH carriers
+session and carries no application objects. An authenticated network carrier
 cannot use this same-user local-host channel. Ordinary Hello/schema/cohort checks
 remain strict; pre-contract cores require their retained original helper, not a
 compatibility decoder. A lost response is an unknown outcome, never permission to
@@ -1137,19 +1137,6 @@ retains its existing immediate-refusal behavior. Successor admission is exact
 image/generation checked, not ordinary same-cohort attach, and an opaque
 single-use permit authorizes only the original session's fresh continuation.
 
-SSH transport starts system `ssh` without a local shell, enables strict host-key
-checking and disables forwarding, remote/local command overrides and shared
-control sessions. Fixed helper commands inspect/install/launch the exact image;
-project paths remain typed payloads, never interpolated shell arguments. A missing
-or mismatched image offers an explicit user-consented, expiring exact-image
-installation review. It rechecks executable digest and host facts, retains old
-images/data, and never kills an active older core to make installation succeed.
-Unsupported platform/artifact combinations fail explicitly; there is no backwards
-adapter or unverified executable download. CLI selection is
-`--ssh HOST --workspace REMOTE_PATH`, with optional `--ssh-user`, `--ssh-port`
-and `--ssh-identity`. SSH uses noninteractive public-key/system configuration.
-Owned process/stderr shutdown preserves bounded actionable host-key diagnostics.
-
 Web sessions authenticate before admission: the end-to-end link proves the
 device's paired identity and the pinned core identity before the first session
 message, and a device that the core does not know can only pair, never open a
@@ -1157,11 +1144,10 @@ session. Host-local authenticated settings own the pairing window, decisions,
 device revocation and listener policy. Only this admission can request
 `remote.certificates.read`. It returns public metadata, never a signer or key.
 `Welcome.LocalHost` is immutable admission
-provenance, not inferred from carrier or UI labels; resuming an SSH or web session
-on a local carrier cannot grant host administration. `Hello.SSHRelay` can only
-narrow an already OS-authenticated local admission to SSH authority, and
-`Hello.Device` only to one paired device for its hosted browser shell; neither
-authenticates a network caller. See [remote access](network.md#remote-core-access).
+provenance, not inferred from carrier or UI labels; resuming a web session
+on a local carrier cannot grant host administration. `Hello.Device` can only
+narrow an already OS-authenticated local admission to one paired device for its
+hosted browser shell; it never authenticates a network caller. See [remote access](network.md#remote-core-access).
 
 Unsolicited workspace snapshots exclude credentials. Explicit settings reads
 redact account/connection secrets and return presence/precondition data.
@@ -1227,7 +1213,7 @@ The 64 MiB application-message bound is not permission for arbitrary-size edits;
 each owner validates its own content, collection and transfer limits.
 
 This reference describes contracts, not a release acceptance result. Native
-Windows pipe/ConPTY, physically distinct-host SSH, full-process install/resume and
+Windows pipe/ConPTY, physically distinct hosts, full-process install/resume and
 resource/performance gates require their own recorded evidence; cross-builds,
 loopback and deterministic fault tests are not substitutes. Current remaining
 acceptance belongs in the active plans and consolidated validation report.
@@ -1249,7 +1235,7 @@ Capability host dispatch separates core-host stdio from an explicitly selected
 shell worker. Shell host requires its exact attached epoch, stdio, an absolute
 shell-local directory and no forwarded environment/header credential values.
 Secret references resolve at the selected host. No shell chooser is inferred from
-focus or SSH topology. Managed [execution contexts](managed-executions.md) preserve
+focus or connection topology. Managed [execution contexts](managed-executions.md) preserve
 logical workspace ownership while native paths, Git and MCP roots resolve to the
-selected checkout. Native Windows/SSH host-locality and full UI acceptance remain
+selected checkout. Native Windows/remote host-locality and full UI acceptance remain
 separate unverified gates; transport implementation is not universal automation.

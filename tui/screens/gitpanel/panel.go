@@ -839,11 +839,7 @@ func historyListItem(commit gitrepo.CommitSummary, now time.Time) ui.ListItem {
 func (panel *Panel) syncBranches() {
 	var local, remote []ui.ListItem
 	for _, branch := range panel.snapshot.Branches {
-		item := ui.ListItem{ID: "branch:" + branch.Name, Label: "  " + branch.Name, Payload: branch}
-		if branch.Current {
-			item.Label = "● " + branch.Name
-			item.Detail = "current"
-		}
+		item := ui.ListItem{ID: "branch:" + branch.Name, Label: branch.Name, Active: branch.Current, Payload: branch}
 		if branch.Remote {
 			remote = append(remote, item)
 		} else {

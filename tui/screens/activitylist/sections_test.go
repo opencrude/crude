@@ -80,7 +80,7 @@ func TestEmptyCurrentAgentsCannotReserveRowsOrHideTheFirstAgent(t *testing.T) {
 		t.Helper()
 		rows := paintedRows(paintFrame(host, 30, 9))
 		y := findRow(t, rows, "Current agents")
-		if !strings.Contains(rows[y], "▸") || findRow(t, rows, "Previous agents") != y+1 || findRow(t, rows, "Old00") != y+2 {
+		if !strings.Contains(rows[y], "▾") || findRow(t, rows, "Previous agents") != y+1 || findRow(t, rows, "Old00") != y+2 {
 			t.Fatalf("empty section took space from saved agents:\n%s", strings.Join(rows, "\n"))
 		}
 		return y
@@ -134,10 +134,10 @@ func TestNewAgentAboveCollapsedSections(t *testing.T) {
 func TestCollapsedSectionHeaderSitsAtThePanelBottom(t *testing.T) {
 	_, host := newAccordion(t, agentSections(currentRows(2), previousRows(30), true, false))
 	rows := paintedRows(paintFrame(host, accordionW, accordionH))
-	if y := findRow(t, rows, "Current agents"); y != listTop+1 || !strings.Contains(rows[y], "▾") || !strings.Contains(rows[y], "─ 2") {
+	if y := findRow(t, rows, "Current agents"); y != listTop+1 || !strings.Contains(rows[y], "▴") || !strings.Contains(rows[y], "─ 2") {
 		t.Fatalf("current header row %d = %q, want an open header with the agent count at the top", y, rows[y])
 	}
-	if y := findRow(t, rows, "Previous agents"); y != accordionH-1 || !strings.Contains(rows[y], "▸") || !strings.Contains(rows[y], "─ 30") {
+	if y := findRow(t, rows, "Previous agents"); y != accordionH-1 || !strings.Contains(rows[y], "▾") || !strings.Contains(rows[y], "─ 30") {
 		t.Fatalf("collapsed previous header row %d = %q, want the bottom row with its count", y, rows[y])
 	}
 	if strings.Contains(strings.Join(rows, "\n"), "Old00") {
@@ -277,7 +277,7 @@ func TestSearchFindsAgentsInCollapsedSections(t *testing.T) {
 	}
 	rows := paintedRows(paintFrame(host, accordionW, accordionH))
 	header := findRow(t, rows, "Previous agents")
-	if !strings.Contains(rows[header], "▾") || !strings.Contains(rows[header], "─ 1") {
+	if !strings.Contains(rows[header], "▴") || !strings.Contains(rows[header], "─ 1") {
 		t.Fatalf("search must open previous agents with its match count: %q", rows[header])
 	}
 	findRow(t, rows, "Old07")
@@ -305,7 +305,7 @@ func TestSearchFindsAgentsInCollapsedSections(t *testing.T) {
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	}
 	rows = paintedRows(paintFrame(host, accordionW, accordionH))
-	if y := findRow(t, rows, "Previous agents"); y != accordionH-1 || !strings.Contains(rows[y], "▸") {
+	if y := findRow(t, rows, "Previous agents"); y != accordionH-1 || !strings.Contains(rows[y], "▾") {
 		t.Fatalf("clearing the search must restore the owner's collapsed section at the bottom: %d %q", y, rows[y])
 	}
 }
@@ -399,5 +399,26 @@ func TestRepublishingSectionsKeepsCursorAndSwitchingViewsKeepsNoHeaders(t *testi
 	s.RestoreViewState(state)
 	if item, ok := s.SelectedItem(); !ok || item.ID != "session:s01" {
 		t.Fatalf("restored selection = %+v, want the previous agent", item)
+	}
+}
+
+func TestPointerCollapseDoesNotLeaveAHighlightedHeading(t *testing.T) {
+	s, host := newAccordion(t, agentSections(currentRows(1), previousRows(1), false, true))
+	y := listTop + 2
+	host.Handle(tea.MouseMotionMsg{X: 5, Y: y})
+	res := host.Handle(tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 5, Y: y, Button: tea.MouseLeft})
+	if res.Action == nil || res.Action.Payload != "previous" {
+		t.Fatal("wrong header")
+	}
+	s.SetSections(agentSections(currentRows(1), previousRows(1), false, false))
+	host.Handle(tea.MouseMotionMsg{X: 1, Y: 0})
+	buf := paintFrame(host, accordionW, accordionH)
+	if mark := strings.IndexRune(rowText(buf, y), '▾'); buf.Get(1, y).FG != s.tokens.Color(ui.ColorFg) || mark < 0 || buf.Get(utf8.RuneCountInString(rowText(buf, y)[:mark]), y).FG != s.tokens.Color(ui.ColorMuted) {
+		t.Fatal("collapsed heading kept the pointer accent")
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyUp})
+	if paintFrame(host, accordionW, accordionH).Get(3, y-1).FG != s.tokens.Color(ui.ColorAccent) {
+		t.Fatal("keyboard cursor is not visible")
 	}
 }

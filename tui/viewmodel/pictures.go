@@ -17,12 +17,14 @@ import (
 	"crude/tui/chatprojection"
 	"crude/tui/fileicons"
 	"crude/tui/imagepreview"
+	"crude/tui/recolor"
 	"crude/tui/rendering"
 	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/pdfview"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/setting"
 )
 
 // Every surface that shows text shows the images it names through one
@@ -74,11 +76,12 @@ type pictureState struct {
 
 // pictureLook also tracks whether document previews may resolve imports.
 type pictureLook struct {
-	headings string
-	sized    bool
-	trusted  bool
-	theme    *theme.Theme
-	graphics ui.ImageGraphics
+	headings  string
+	documents string // setting.DocumentColors
+	sized     bool
+	trusted   bool
+	theme     *theme.Theme
+	graphics  ui.ImageGraphics
 }
 
 type pictureFolder struct {
@@ -139,7 +142,8 @@ func (m *App) stopPictures() {
 // terminal's graphics changed how pictures look.
 func (m *App) refreshPictures() {
 	p := &m.images.pictures
-	look := pictureLook{theme: m.Theme, graphics: m.terminalGraphics(), headings: m.editor.settings.MarkdownHeadingsOrDefault(), sized: m.terminals.textSizing}
+	look := pictureLook{theme: m.Theme, graphics: m.terminalGraphics(), headings: m.editor.settings.MarkdownHeadingsOrDefault(),
+		documents: m.editor.settings.DocumentColorsOrDefault(), sized: m.terminals.textSizing}
 	look.trusted = m.ws != nil && m.ws.AnalysisSettings().Trusted()
 	if p.cache == nil || p.chat != nil && look == p.drawn {
 		return
@@ -148,14 +152,20 @@ func (m *App) refreshPictures() {
 		p.chat.requests.Close()
 		p.chat.markdown.Close()
 	}
-	if look.trusted != p.drawn.trusted && m.rootHost != nil {
-		// Rebind visible previews and cancel the old source's workers.
+	// Heading choice and OSC 66 support affect text layout, not the
+	// document's image, math or diagram provider. In particular a late
+	// sizing reply must not invalidate an already rendered hidden tab.
+	old := p.drawn
+	old.headings, old.sized = look.headings, look.sized
+	if old != look || p.files == nil {
+		p.previews, p.live = nil, nil
+		p.files = &picturePaths{paths: make(map[string]bool)}
+	}
+	if m.rootHost != nil {
 		m.rootHost.MarkLayout()
 	}
 	p.drawn = look
 	p.generation++
-	p.previews, p.live = nil, nil
-	p.files = &picturePaths{paths: make(map[string]bool)}
 	generation, bus := p.generation, m.eventBus
 	p.emptyKey = ""
 	p.emptyReady = func() {
@@ -239,7 +249,8 @@ func (m *App) emptyPanePicture(body ui.Rect) *ui.Picture {
 	}
 	options := m.pictureOptions(emptyPictureRows)
 	options.MaxCols, options.Fill = 12, true
-	options.Ink = m.Theme.Colors.Accent
+	// The bundled drawing is already in the theme's accent.
+	options.Ink, options.Page = m.Theme.Colors.Accent, recolor.Theme{}
 	p.emptyKey = "empty-pane:" + options.Key()
 	p.cache.Start(p.emptyKey, func(ctx context.Context) (cachedPicture, error) {
 		return fitPicture(ctx, puzzledAgentSVG, options)
@@ -286,7 +297,8 @@ func (m *App) terminalGraphics() ui.ImageGraphics {
 
 // pictureOptions fits pictures to the terminal and the theme, at most rows
 // rows tall. A dark background selects an SVG's dark color scheme, and its
-// currentColor is the text color.
+// currentColor is the text color. Unless the user keeps document colors,
+// pictures made for white paper adapt to the theme's page.
 func (m *App) pictureOptions(rows int) imagepreview.FitOptions {
 	graphics := m.terminalGraphics()
 	options := imagepreview.FitOptions{Sources: m.images.pictures.sources, MaxRows: rows, Protocol: graphics.Protocol, CellWidth: graphics.CellWidth, CellHeight: graphics.CellHeight}
@@ -296,6 +308,9 @@ func (m *App) pictureOptions(rows int) imagepreview.FitOptions {
 			options.Dark = 299*r+587*g+114*b < 1000*0x8000
 		}
 		options.Ink = th.Colors.Fg
+		if m.editor.settings.DocumentColorsOrDefault() == setting.DocumentColorsTheme {
+			options.Page = recolor.NewTheme(th.Colors.Bg, th.Colors.Fg)
+		}
 	}
 	return options
 }

@@ -26,14 +26,14 @@ not the first test and is not itself an acceptance result.
 
 ## Existing assets and missing work
 
-- Reuse `scripts/core_shell_acceptance.py`, `scripts/core_editor_acceptance.py`
-  and `scripts/core_ssh_acceptance.py` for isolated real CLI processes, shared
+- Reuse `scripts/core_shell_acceptance.py` and `scripts/core_editor_acceptance.py`
+  for isolated real CLI processes, shared
   documents and retained-client lifecycle. The editor harness currently uses
   a small text fixture with LSP and Local History disabled; it is not semantic
   or refactoring acceptance.
 - Reuse the [remote network lab](../guides/remote-network-lab.md) for routed
-  link profiles, fault schedules and scoped cleanup. Its SSH fixtures and
-  the earlier QUIC and TLS results are baseline evidence. V1 acceptance requires the
+  link profiles, fault schedules and scoped cleanup. It drives paired HTTPS; retired SSH,
+  QUIC and raw TLS results are historical baselines only. V1 acceptance requires the
   [paired HTTPS replacement](core-protocol-v2.md#remote-transport-replacement).
   A sampled transcript is not a native frame trace or a substitute for the
   D0–D8 device gates.

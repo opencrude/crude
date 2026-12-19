@@ -40,7 +40,7 @@ func TestStoreDurableConcurrentHandles(t *testing.T) {
 			if i%2 == 0 {
 				s = b
 			}
-			if err := s.Save(t.Context(), Connection{ID: fmt.Sprint(i), Name: fmt.Sprint("Host ", i), Kind: "ssh", Host: "config-alias"}); err != nil {
+			if err := s.Save(t.Context(), Connection{ID: fmt.Sprint(i), Name: fmt.Sprint("Host ", i), URL: "https://host.example", Fingerprint: testFingerprint}); err != nil {
 				t.Error(err)
 			}
 		})
@@ -95,11 +95,11 @@ func TestStoreRejectsUnsafeOrCorruptFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX permissions/symlinks")
 	}
-	for _, kind := range []string{"mode", "symlink", "version", "missing_version", "empty", "null", "unknown", "unknown_v1", "trailing"} {
+	for _, kind := range []string{"mode", "symlink", "version", "missing_version", "empty", "null", "unknown", "unknown_v1", "unknown_v2", "trailing"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := privateTestDir(t)
 			path := filepath.Join(dir, "connections.json")
-			data := []byte(`{"version":2,"connections":[],"recent":{},"last_backend":"local"}`)
+			data := []byte(`{"version":3,"connections":[],"recent":{},"last_backend":"local"}`)
 			switch kind {
 			case "missing_version":
 				data = []byte(`{}`)
@@ -108,8 +108,10 @@ func TestStoreRejectsUnsafeOrCorruptFile(t *testing.T) {
 			case "null":
 				data = []byte(`null`)
 			case "version":
-				data = []byte(`{"version":3,"connections":[],"recent":{},"last_backend":"local"}`)
+				data = []byte(`{"version":4,"connections":[],"recent":{},"last_backend":"local"}`)
 			case "unknown":
+				data = []byte(`{"version":3,"secret":"DO-NOT-LEAK"}`)
+			case "unknown_v2":
 				data = []byte(`{"version":2,"secret":"DO-NOT-LEAK"}`)
 			case "unknown_v1":
 				data = []byte(`{"version":1,"secret":"DO-NOT-LEAK"}`)
@@ -157,7 +159,7 @@ func TestStoreSavesPairedWebConnection(t *testing.T) {
 			t.Fatalf("accepted %q", bad)
 		}
 	}
-	c := Connection{ID: "web", Name: "Laptop", Kind: KindWeb, URL: address, Fingerprint: fingerprint}
+	c := Connection{ID: "web", Name: "Laptop", URL: address, Fingerprint: fingerprint}
 	if err := s.Save(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
@@ -167,10 +169,10 @@ func TestStoreSavesPairedWebConnection(t *testing.T) {
 	}
 }
 
-// A document from a Crude before the web link keeps names, SSH settings and
-// recent workspaces. Direct connections must be paired again over the web
-// link; the old document stays as the backup.
-func TestStoreMovesOldDocumentToWebConnections(t *testing.T) {
+// A document from a Crude before the web link keeps names and recent
+// workspaces. Every old connection must be paired again over HTTPS; the
+// document as it was on disk stays as the backup.
+func TestStoreMovesVersion1DocumentToPairedConnections(t *testing.T) {
 	dir := privateTestDir(t)
 	path := filepath.Join(dir, "connections.json")
 	old := `{"version":1,"connections":[` +
@@ -188,8 +190,8 @@ func TestStoreMovesOldDocumentToWebConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Connection{{ID: "s", Name: "Server", Kind: KindSSH, Host: "build", User: "me", Port: 2222, IdentityFile: "/k"}, {ID: "d", Name: "Desk", Kind: KindWeb}}
-	if snap.Version != 2 || len(snap.Connections) != 2 || snap.Connections[0] != want[0] || snap.Connections[1] != want[1] || !snap.Connections[1].NeedsPairing() || snap.LastBackend != "d" || len(snap.Recent["d"]) != 1 {
+	want := []Connection{{ID: "s", Name: "Server"}, {ID: "d", Name: "Desk"}}
+	if snap.Version != 3 || len(snap.Connections) != 2 || snap.Connections[0] != want[0] || snap.Connections[1] != want[1] || !snap.Connections[0].NeedsPairing() || snap.LastBackend != "d" || len(snap.Recent["d"]) != 1 {
 		t.Fatalf("moved snapshot %+v", snap)
 	}
 	backup, err := os.ReadFile(filepath.Join(dir, "connections.v1.json"))
@@ -199,9 +201,12 @@ func TestStoreMovesOldDocumentToWebConnections(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(dir, "connections.v1.json")); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0600) {
 		t.Fatalf("backup mode %v, %v", fi, err)
 	}
+	if _, err := os.Stat(filepath.Join(dir, "connections.v2.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an intermediate format was written as a backup: %v", err)
+	}
 	// An unpaired connection is kept, but cannot be saved until it pairs.
 	if err := s.Save(t.Context(), snap.Connections[1]); err == nil {
-		t.Fatal("saved an unpaired web connection")
+		t.Fatal("saved an unpaired connection")
 	}
 	again, err := Open(path)
 	if err != nil {
@@ -212,27 +217,79 @@ func TestStoreMovesOldDocumentToWebConnections(t *testing.T) {
 	}
 }
 
+// A document with SSH connections keeps its paired web connections as they
+// are. An SSH connection keeps its name and recent workspaces and needs an
+// address and a new pairing: an SSH host key is never trust in a URL.
+func TestStoreMovesVersion2DocumentAndRetiresSSH(t *testing.T) {
+	dir := privateTestDir(t)
+	path := filepath.Join(dir, "connections.json")
+	old := `{"version":2,"connections":[` +
+		`{"id":"s","name":"Build server","kind":"ssh","host":"build","user":"me","port":2222,"identity_file":"/k"},` +
+		`{"id":"w","name":"Laptop","kind":"web","url":"https://laptop.example.ts.net","fingerprint":"` + testFingerprint + `"},` +
+		`{"id":"u","name":"Desk","kind":"web"}],` +
+		`"recent":{"s":[{"path":"/srv/app","name":"app","opened_at":"2026-01-02T03:04:05Z"}]},"last_backend":"s"}`
+	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Connection{{ID: "s", Name: "Build server"}, {ID: "w", Name: "Laptop", URL: "https://laptop.example.ts.net", Fingerprint: testFingerprint}, {ID: "u", Name: "Desk"}}
+	if snap.Version != 3 || len(snap.Connections) != len(want) || snap.LastBackend != "s" || len(snap.Recent["s"]) != 1 || snap.Recent["s"][0].Path != "/srv/app" {
+		t.Fatalf("moved snapshot %+v", snap)
+	}
+	for i, c := range want {
+		if snap.Connections[i] != c {
+			t.Fatalf("connection %d = %+v, want %+v", i, snap.Connections[i], c)
+		}
+	}
+	if !snap.Connections[0].NeedsPairing() || snap.Connections[1].NeedsPairing() {
+		t.Fatal("SSH must need pairing and a paired web connection must not")
+	}
+	backup, err := os.ReadFile(filepath.Join(dir, "connections.v2.json"))
+	if err != nil || string(backup) != old {
+		t.Fatalf("backup %q, %v", backup, err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(raw), "identity_file") || strings.Contains(string(raw), `"kind"`) {
+		t.Fatalf("current document keeps SSH settings: %s, %v", raw, err)
+	}
+	// The step runs once: opening again changes nothing.
+	if _, err := Open(path); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := os.ReadFile(path); err != nil || string(again) != string(raw) {
+		t.Fatalf("second open rewrote the document: %v", err)
+	}
+}
+
 func TestStoreValidationAndCancelledWrite(t *testing.T) {
 	s, err := Open(filepath.Join(privateTestDir(t), "connections.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []Connection{{ID: "local", Name: "bad", Kind: "ssh", Host: "host"}, {ID: "a", Name: "bad", Kind: "direct", Host: "host", Port: 443}, {ID: "a", Name: "bad", Kind: "ssh", Host: "user@host"}, {ID: "a", Name: "bad", Kind: "ssh", Host: "-option"},
-		{ID: "a", Name: "unpaired", Kind: KindWeb, URL: "https://host.example"},
-		{ID: "a", Name: "no address", Kind: KindWeb, Fingerprint: testFingerprint},
-		{ID: "a", Name: "fragment", Kind: KindWeb, URL: "https://host.example#pair=" + testFingerprint, Fingerprint: testFingerprint},
-		{ID: "a", Name: "query", Kind: KindWeb, URL: "https://host.example/?a=b", Fingerprint: testFingerprint},
-		{ID: "a", Name: "scheme", Kind: KindWeb, URL: "ftp://host.example", Fingerprint: testFingerprint},
-		{ID: "a", Name: "ssh fields", Kind: KindWeb, URL: "https://host.example", Fingerprint: testFingerprint, Host: "host"},
-		{ID: "a", Name: "bad pin", Kind: KindWeb, URL: "https://host.example", Fingerprint: "AAAA"},
-		{ID: "a", Name: "ssh url", Kind: KindSSH, Host: "host", URL: "https://host.example"}} {
+	for _, c := range []Connection{{ID: "local", Name: "bad", URL: "https://host.example", Fingerprint: testFingerprint},
+		{ID: "a/b", Name: "bad", URL: "https://host.example", Fingerprint: testFingerprint},
+		{ID: "a", Name: " ", URL: "https://host.example", Fingerprint: testFingerprint},
+		{ID: "a", Name: "unpaired", URL: "https://host.example"},
+		{ID: "a", Name: "no address", Fingerprint: testFingerprint},
+		{ID: "a", Name: "fragment", URL: "https://host.example#pair=" + testFingerprint, Fingerprint: testFingerprint},
+		{ID: "a", Name: "query", URL: "https://host.example/?a=b", Fingerprint: testFingerprint},
+		{ID: "a", Name: "scheme", URL: "ftp://host.example", Fingerprint: testFingerprint},
+		{ID: "a", Name: "ssh", URL: "ssh://host.example", Fingerprint: testFingerprint},
+		{ID: "a", Name: "bad pin", URL: "https://host.example", Fingerprint: "AAAA"}} {
 		if s.Save(t.Context(), c) == nil {
 			t.Fatalf("accepted %+v", c)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := s.Save(ctx, Connection{ID: "ok", Name: "ok", Kind: "ssh", Host: "host"}); !errors.Is(err, context.Canceled) {
+	if err := s.Save(ctx, Connection{ID: "ok", Name: "ok", URL: "https://host.example", Fingerprint: testFingerprint}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	snap, _ := s.Snapshot(t.Context())

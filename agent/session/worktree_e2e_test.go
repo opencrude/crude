@@ -115,7 +115,7 @@ func TestWorktreeRealChildLaunchesPreserveImmutableAssignmentAndIsolateEffects(t
 		case 8, 9:
 			// A parent-supplied absolute path must not redirect a managed child
 			// into the logical checkout, even though absolute reads are allowed.
-			// First intake the logical checkout's guidance, then retry the effect.
+			// Neither the first attempt nor a retry may import external guidance.
 			name, params = "write_file", map[string]any{"path": filepath.Join(root, "escaped.txt"), "content": "must not escape\n"}
 		case 10:
 			name, params = "read_file", map[string]any{"path": "overlap.txt"}
@@ -244,13 +244,9 @@ func TestWorktreeRealChildLaunchesPreserveImmutableAssignmentAndIsolateEffects(t
 			if message.Role != "tool" {
 				continue
 			}
-			if message.ToolCallID == key+"-8" {
-				if !strings.Contains(message.ContentString(), "This call was not executed") {
-					t.Fatalf("expected guidance intake before escape retry: %s", message.ContentString())
-				}
-			} else if message.ToolCallID == key+"-9" {
-				if !strings.Contains(message.ContentString(), "outside the execution checkout") {
-					t.Fatalf("absolute escape was not rejected: %s", message.ContentString())
+			if message.ToolCallID == key+"-8" || message.ToolCallID == key+"-9" {
+				if !message.ToolError || !strings.Contains(message.ContentString(), "outside the execution checkout") {
+					t.Fatalf("absolute escape did not reach the ownership check: %s", message.ContentString())
 				}
 			} else if message.ToolError || turnloop.IsToolError(message.ContentString()) {
 				t.Fatalf("unexpected failure for %s: %s", message.ToolCallID, message.ContentString())

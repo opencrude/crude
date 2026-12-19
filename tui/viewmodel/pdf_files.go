@@ -19,6 +19,7 @@ import (
 	"crude/tui/screens/pdfview"
 	"crude/tui/ui"
 	"crude/tui/window"
+	"crude/types/setting"
 	"crude/workspace/fileio"
 )
 
@@ -221,10 +222,12 @@ func (m *App) closePDFTab(id window.TabID) {
 }
 
 // configurePDFGraphics gives the view the terminal's image protocol and
-// cell size. It reports a change.
+// cell size, and whether its pages keep their own colors on a dark theme.
+// It reports a change.
 func (m *App) configurePDFGraphics(screen *pdfview.Screen) bool {
 	graphics := m.terminalGraphics()
-	return screen.SetImageGraphics(graphics.Protocol, graphics.CellWidth, graphics.CellHeight)
+	original := screen.SetOriginalColors(m.editor.settings.DocumentColorsOrDefault() == setting.DocumentColorsOriginal)
+	return screen.SetImageGraphics(graphics.Protocol, graphics.CellWidth, graphics.CellHeight) || original
 }
 
 // applyPDFMsg installs a worker's result on the view that asked for it, or

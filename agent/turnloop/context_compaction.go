@@ -1098,6 +1098,7 @@ func (a *Agent) CompactWithRequestID(
 	if guidanceErr != nil {
 		return CompactResult{}, fmt.Errorf("cannot compact before reading complete project guidance: %w", guidanceErr)
 	}
+	a.guidance.warnOnce(emit)
 	msgs := []provider.ChatMessage{{
 		Role: "system", Content: provider.TextContent(systemPrompt),
 		CacheControl: &provider.CacheControl{Type: "ephemeral"},

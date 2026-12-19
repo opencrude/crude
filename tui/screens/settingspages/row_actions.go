@@ -239,10 +239,14 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 		add("Clear selection", func() ui.EventResult { marks.Clear(); return ui.EventResult{Handled: true} })
 	}
 	flush()
-	if len(rows) == 1 && marks.Count() == 0 {
-		if table == s.remote.table && s.remoteTab() == "devices" {
-			action("Remove device…", "settings.remote.remove")
+	if table == s.remote.table && s.remoteTab() == "devices" {
+		label := "Remove device…"
+		if len(rows) > 1 {
+			label = fmt.Sprintf("Remove %d devices…", len(rows))
 		}
+		add(label, func() ui.EventResult { return s.reviewDeviceRows(rows) })
+	}
+	if len(rows) == 1 && marks.Count() == 0 {
 		if table == s.accounts.table {
 			action("Remove account…", "settings.account.remove")
 		}

@@ -10,6 +10,9 @@ import (
 // cacheEntries bounds the number of images and failures a cache remembers.
 const cacheEntries = 512
 
+// cacheWorkers bounds simultaneous preparations in each cache.
+const cacheWorkers = 2
+
 // cacheQueued bounds requests waiting for an asynchronous worker.
 const cacheQueued = 64
 
@@ -46,7 +49,7 @@ type cacheEntry[V any] struct {
 // images; size reports the bytes one image keeps.
 func NewCache[V any](limit int64, size func(V) int64) *Cache[V] {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Cache[V]{limit: limit, size: size, entries: make(map[string]*cacheEntry[V]), lane: make(chan struct{}, 2), ctx: ctx, cancel: cancel}
+	return &Cache[V]{limit: limit, size: size, entries: make(map[string]*cacheEntry[V]), lane: make(chan struct{}, cacheWorkers), ctx: ctx, cancel: cancel}
 }
 
 // Lookup returns a finished image or failure without waiting. ok is false

@@ -165,6 +165,7 @@ func (a *Agent) Run(
 		a.emitError(emit, fmt.Errorf("cannot start project work before reading complete guidance: %w", guidanceErr))
 		return a.ArchiveContext()
 	}
+	a.guidance.warnOnce(emit)
 
 	a.configureModelTools()
 	allTools := toolDefsToProviderDefs(a.FilteredTools)
@@ -1536,30 +1537,21 @@ steps:
 		guidanceChanged := false
 		if a.guidance != nil {
 			guidanceChanged, guidanceErr = a.guidance.loadPaths(ctx, guidanceCallPaths(toolCalls))
+			a.guidance.warnOnce(emit)
 		}
 		// runIndex maps the calls that execute now to their batch positions.
 		runIndex := make([]int, 0, len(toolCalls))
-		if guidanceChanged || guidanceErr != nil {
-			// No member of a batch may mutate a newly governed scope before the
-			// complete instructions have reached a subsequent model request.
-			// Pure reads cannot violate them and run now; unreadable guidance
-			// defers everything.
-			errorText := ""
-			if guidanceErr != nil {
-				errorText = guidanceErr.Error()
-			}
-			hint := rootprompt.GuidanceDeferredResult(errorText)
-			message := "This call did not run. Project guidance changed."
-			if errorText != "" {
-				message = "This call did not run. Could not read project guidance: " + errorText
-			}
+		if guidanceChanged {
+			// Only newly accepted rules require reassessment. A missing or
+			// unreadable source never prevents the agent from repairing it.
+			hint := rootprompt.GuidanceDeferredResult()
 			for i, call := range toolCalls {
-				if guidanceErr == nil && guidanceSafeRead(call) {
+				if guidanceSafeRead(call) {
 					runIndex = append(runIndex, i)
 					continue
 				}
-				deferred := execResult{index: i, result: tools.ToolResult{Content: message, AgentHint: hint,
-					Outcome: toolresult.Outcome{State: toolresult.NotRun, Summary: "Project guidance must be read first."}}, toolError: true}
+				deferred := execResult{index: i, result: tools.ToolResult{Content: "This call did not run. Project guidance changed.", AgentHint: hint,
+					Outcome: toolresult.Outcome{State: toolresult.NotRun, Summary: "Project instructions changed. The agent will review them."}}, toolError: true}
 				acceptResult(a.publishToolResult(call, deferred, requestEmit))
 			}
 			checkpointResults()
@@ -1665,10 +1657,9 @@ steps:
 				// Keep a change found before execution: its guidance still has
 				// to reach the next request.
 				changed, err := a.guidance.loadPaths(ctx, nil)
+				a.guidance.warnOnce(emit)
 				guidanceChanged = guidanceChanged || changed
-				if guidanceErr == nil {
-					guidanceErr = err
-				}
+				guidanceErr = err
 			}
 		}
 		for i := range results {
@@ -1719,16 +1710,10 @@ steps:
 
 		// Tool failures, including uncertain effects and ownership rejections,
 		// are ordinary tool results: the loop continues and the model decides.
-		// A guidance read failure deferred every call of this batch (or will
-		// defer the next batch on its pre-check), so it fails closed per call
-		// without ending the run.
 		if lastToolResultIdx > 0 && lastToolResultIdx < len(msgs) {
 			l.Debug("CACHE", "breakpoint", "msg_idx", lastToolResultIdx, "role", msgs[lastToolResultIdx].Role)
 		}
-		if guidanceErr != nil {
-			l.Warn("GUIDANCE", "scope_read_failed", "error", guidanceErr.Error())
-		}
-		if guidanceChanged && guidanceErr == nil {
+		if guidanceChanged && guidanceErr == nil && ctx.Err() == nil {
 			rendered, refreshErr := a.refreshProjectGuidance(ctx, systemPrompt)
 			if refreshErr != nil {
 				a.setRunFailure(refreshErr, rootprompt.RecoveryInterrupted, RecoveryFailureGuidance)

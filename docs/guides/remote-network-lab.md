@@ -1,11 +1,22 @@
 # Remote network lab
 
-> Status: Current guide — Linux container acceptance for the Crude shell-to-core link.
+> Status: Current — the lab drives paired HTTPS. Older carrier measurements below are historical.
 
-The lab starts a real Crude shell in tmux. It connects through a routed link to
-OpenSSH and a real Crude core in a separate container. The core uses a fixture
-provider on its own side. A lost shell link does not stop the provider or hide
-loss behind a local mock of the Crude protocol.
+The lab runs a real Crude host and client in separate containers. The host
+opens **Remotes → Pair a device**. Each client enters the pinned HTTPS link in
+**Add a connection** and explicitly permits private-file storage inside its
+throwaway home. The runner checks the seven emoji on **both** screens against
+the host request before it presses **They match** and **Accept**. It never
+writes device credentials or skips certificate checks. Each server generates a
+fresh TLS leaf for `server`; only the disposable clients trust that leaf.
+
+The runner quits the pairing shells, applies the link profile and starts the
+measured shell with the saved connection. It opens the remote folder in the
+real picker or chooses its recent path. The provider runs on the server side
+of the router. No carrier fault stops the provider or substitutes a mock core.
+A private labeled volume gives the project a native directory identity for
+Trust. The observer reads the local host's remote access view and verifies
+workspace and process identity. It cannot approve requests.
 
 Run this gate in addition to [the focused web carrier gate](validation.md#protocol-generation-and-v2-acceptance).
 Run it on a separate Docker host as well as the development box to check another
@@ -19,13 +30,23 @@ The same link classes must drive the actual editor, language-server, agent,
 terminal and other IDE workflows, with native temporal evidence. A pass here
 does not fill those workflow cells.
 
+## Paired HTTPS checks (2026-12-18)
+
+Linux, build `661d1d46…`, local Docker engine: the stream lane passed on L0,
+L3, L8 and L10. L0 startup verified first open, warm reopen and core restart.
+L0 workflow verified editor echo, a save through an outage, agent answers
+and terminal input. L0 peer verified two separately paired clients, a shared
+edit through an outage, a reviewed cross-file rename, the Local History
+snapshot and host-only administration. These are sampled tmux runs, not a
+full ladder or a native mobile browser verdict.
+
 ## Prepare a host and run
 
 Use Linux/amd64, rootful Docker, Python 3.11 or later and a kernel with `sch_netem`
 and conntrack. Docker access is privileged. Use a host where you can create
 internal bridges and namespaced traffic controls. No port is published. Only lab
 containers receive the capabilities needed for namespaced routing and offload
-configuration. Do not run the scripts with real Crude profiles or SSH keys.
+configuration. Do not run the scripts with real Crude profiles or credentials.
 
 Build the current product and its typed observer from the **same** source cohort
 on a native build host:
@@ -33,7 +54,7 @@ on a native build host:
 ```sh
 lab=$(mktemp -d "${CRUDE_TEMP_DIR:-/tmp}/crude-netlab.XXXXXX")
 bash scripts/build.sh -o "$lab/crude"
-go build -o "$lab/observer" scripts/core_shell_observer.go
+go build -o "$lab/observer" ./tools/coreshellobserver
 ```
 
 Build the lab image on the Docker host. Use an official Ubuntu 24.04 Base root
@@ -49,7 +70,7 @@ docker import /path/to/verified/ubuntu-base-24.04.5-base-amd64.tar.gz crude-netl
 docker build --build-arg BASE=crude-netlab-base:24.04 -t crude-netlab:local - < scripts/netlab/Dockerfile
 python3 -B scripts/netlab/netlab.py --image crude-netlab:local \
   --binary "$lab/crude" --observer "$lab/observer" --out "$lab/evidence" \
-  --levels L0,L3,L8,L10 --carriers ssh --parallel 3
+  --levels L0,L3,L8,L10 --carriers web --parallel 3
 ```
 
 For a separate Docker host, copy `scripts/netlab/`, `scripts/core_shell_acceptance.py`
@@ -60,7 +81,7 @@ detached (for example with `setsid nohup`) and poll for the result; a lost
 control session stops an attached run and removes its resources.
 
 Omit `--levels` to run the full ladder. `--repeat N` runs each case N times
-in numbered directories (`L15-ssh-r3`); each repeat uses another netem seed
+in numbered directories (`L15-web-r3`); each repeat uses another netem seed
 where seeding works. Use it for intermittent cases: a passing retry never
 hides an earlier failure in the same run. The runner uses a new output directory
 and exits nonzero on failure. `--seed` sets the netem random seed when supported
@@ -91,16 +112,14 @@ otherwise fall entirely between the shell's heartbeats after the turn ends.
 | L10–L11 | NAT port change; separate 120-second pause with link down | Path change and wake-up recovery |
 | L12 | 29% loss each way for 60 seconds, then restoration | Exact delivery after severe loss |
 | L14 | 45-second outage with an unsent draft | Hold the draft through reconnect and submit it without retyping |
-| L15 | Cold SSH with GEO-like delay, jitter and loss already present | System SSH authentication and full launcher/session startup on the slow link |
-| L16 | Cold SSH at 1200 ms RTT without random loss | A late startup cleanup receipt must not discard an already attached workspace |
+| L15 | Cold HTTPS with GEO-like delay, jitter and loss already present | Paired device authentication and full launcher/session startup on the slow link |
+| L16 | Cold HTTPS at 1200 ms RTT without random loss | A late startup cleanup receipt must not discard an already attached workspace |
 
-Each lane starts through strict SSH authentication, and the runner verifies
-the actual carrier in **Connection Details**. Friendly names do not assert what
-carried the run. The lab drives the SSH carrier only. The paired web link needs
-emoji on both screens and a host decision, so it has its own gate in
-[validation](validation.md#protocol-generation-and-v2-acceptance). The former
-QUIC and TCP/TLS lanes and their L13 fallback case were removed with QUIC; the
-results below that name them are historical.
+The stream and workflow lanes verify **Web link** in **Connection Details**.
+The startup lane verifies the device's authentication time and the single
+revision advance for workspace attachment, separately from browsing folders.
+The former SSH, QUIC and raw TCP/TLS results below are not evidence for the
+current carrier. The L13 fallback case was removed with QUIC.
 
 Parameter anchors include [QUIC Interop Runner](https://github.com/quic-interop/quic-interop-runner),
 [Lighthouse network throttling](https://github.com/GoogleChrome/lighthouse/blob/main/docs/throttling.md#the-mobile-network-throttling-preset),
@@ -124,10 +143,10 @@ outage. One case, in order:
 2. Start a 60-token agent stream. While it runs, open `README.md` from the
    file tree, type a line in the editor and save it. The server file must
    hold the exact bytes.
-3. Block both directions for 8 seconds (30 seconds on cold GEO SSH). Type another line and save during
+3. Block both directions for 8 seconds (30 seconds on cold GEO HTTPS). Type another line and save during
    the outage. The block must stop the save; after the link returns the save
    must complete with the exact bytes. Requiring a second explicit save fails the case.
-   The longer cut must also prove a new SSH authentication; transport survival alone cannot pass it.
+   The longer cut must also prove a new device authentication; transport survival alone cannot pass it.
 4. Return to the agent tab; the stream that ran under the editor must be exact.
 5. The agent asks a question through the real `question` tool. Choose an
    answer and submit it in the deck; the provider must receive that answer once.
@@ -150,7 +169,7 @@ recorded in `layout_shifts` and fail the case.
 ## Startup lane
 
 Use one scenario at a time to measure startup. The lane defaults to the clean
-routed SSH link (`L0`), and runs a plain `ssh … true` as a route reference.
+routed HTTPS link (`L0`), and times a TLS handshake as a route reference.
 For GEO-like startup, use `L15`. `L7` applies its impairment after connection,
 so it cannot measure cold startup on that link.
 
@@ -170,7 +189,7 @@ with the launcher available. It also separates the wait before the trust
 choice from the time to paint after that choice. A prompt or a spinner alone
 does not count as an open workspace.
 
-The server's SSH log and the viewport sampler share the same host clock.
+The host's last device authentication and the viewport sampler share the same host clock.
 The text sampler runs at approximately 5 Hz, so the measurements include
 observation delay. Compare repeated runs on the same host, not a single sample
 against a machine-independent time limit. Run `--lane startup --native` separately
@@ -214,7 +233,7 @@ the original core and session, and a working new interaction after the fault.
 For input faults it distinguishes an unsent draft from a prompt sent while the
 link was down. A reconnected badge alone cannot pass a case.
 
-Use the sampled frames, SSH logs and router counters to locate the difference
+Use the sampled frames, core logs and router counters to locate the difference
 between a fault that was not applied, a transport that did not resume, and a
 replica that did not catch up. Fix the owner, run focused regressions, rebuild
 both binaries and rerun the failed case with comparable settings. Then rerun
@@ -338,14 +357,13 @@ from the simulated profiles and is not a benchmark of all Internet routes.
 ### Two shells and a language server
 
 `--lane peer --marksman /path/to/marksman` gives each shell a separate client
-container, home, SSH key and router. It stages the supplied Linux x64 Marksman
+container, home, paired identity and router. It stages the supplied Linux x64 Marksman
 binary in the private volume, records its digest, and exposes it on the core
 host's PATH. The exercised version is `2026-02-08`; the ASCII Markdown fixture
 uses .NET's invariant globalization mode. This tests an installed server, not
 a language-specific installer. The test accepts trust for its isolated project
 through the real dialog. In L7 both shells establish the requested carrier
-before their routers switch to the measured GEO profile. A cold SSH fallback
-is not evidence about an established TLS or QUIC connection.
+before their routers switch to the measured GEO profile.
 One shell follows a definition while an agent runs. Only that shell loses its
 link; the other edits and saves. The first catches up, edits again and the
 second sees the unsaved change before saving it. Every check compares the

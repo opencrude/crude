@@ -59,7 +59,7 @@ func RowColors(tokens *ui.TokenSet, state ui.ControlState) (fg, bg cell.Color, a
 	case ui.StateFocused:
 		fg, bg, attr = tokens.TreeCursorFg(), tokens.TreeCursorBg(), cell.AttrBold
 	case ui.StateSelected:
-		bg, attr = tokens.Color(ui.ColorSelection), cell.AttrBold
+		attr = cell.AttrBold
 	case ui.StateHovered:
 		bg = tokens.TreeHoverBg()
 	}

@@ -72,16 +72,17 @@ type View struct {
 	// goal is the column that vertical motion keeps, or -1.
 	goal int
 
-	blink                  ui.CursorBlinkState
-	pointer                pointerState
-	bar                    *ui.ScrollModel // the scrollbar, in bytes
-	placed                 []*ui.Picture
-	cellLinks              map[string]*cell.Link
-	graphics               ui.ImageGraphics
-	loading, caretVisible  bool
-	paintedTop             viewPos
-	paintedCaret, paintedY int
-	frame                  int
+	blink                          ui.CursorBlinkState
+	pointer                        pointerState
+	bar                            *ui.ScrollModel
+	measure                        rowMeasures
+	placed                         []*ui.Picture
+	cellLinks                      map[string]*cell.Link
+	graphics                       ui.ImageGraphics
+	loading, pending, caretVisible bool
+	paintedTop                     viewPos
+	paintedCaret, paintedY         int
+	frame                          int
 }
 
 // viewPos is a row of a block.
@@ -240,8 +241,13 @@ func (v *View) Apply(msg PictureMsg) bool {
 // NeedsFrame reports a visible loading animation, not offscreen worker jobs.
 func (v *View) NeedsFrame() bool { return v.loading && !v.Bounds().Empty() }
 
+// PicturesPending reports unfinished work in blocks used for the last
+// painted viewport. Unlike NeedsFrame, this also counts a part displaying
+// its previous picture or its source without an animation.
+func (v *View) PicturesPending() bool { return v.pending && !v.Bounds().Empty() }
+
 // Close stops picture work.
-func (v *View) Close() { v.pics.close(); v.loading = false }
+func (v *View) Close() { v.pics.close(); v.loading, v.pending = false, false }
 
 func (v *View) palette() *palette {
 	key := paletteKey{tokens: v.tokens, version: v.tokens.ColorVersion, nerd: v.tokens.NerdFont(), direction: bidi.Generation(), width: rendering.WidthProfileGeneration()}
@@ -256,6 +262,7 @@ func (v *View) palette() *palette {
 }
 
 func (v *View) dropLayouts() {
+	v.measure = rowMeasures{}
 	clear(v.layouts)
 	v.cached = 0
 }
@@ -273,6 +280,7 @@ func (v *View) sync() {
 	if v.tree != nil && rev == v.rev {
 		return
 	}
+	v.measure = rowMeasures{}
 	next := v.ed.SourceBytes()
 	if w, ok := v.window(); ok && v.tree != nil {
 		if start, _ := w.Span(); start != v.winStart {
@@ -404,7 +412,9 @@ func (v *View) keyFor(i, base, end, lo, hi int) layoutKey {
 // layout returns the rows of block i with the editor's selection.
 func (v *View) layout(i int) *blockLayout {
 	lo, hi, _ := v.selection()
-	return v.layoutWith(i, lo, hi)
+	l := v.layoutWith(i, lo, hi)
+	v.measure.observe(i, v.blocks(), l)
+	return l
 }
 
 // layoutWith returns the rows of block i as they look with the selection
@@ -745,7 +755,7 @@ func (v *View) Semantics() ui.Semantics {
 // Paint draws the visible rows, the selection, the caret and the
 // scrollbar.
 func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	v.loading, v.caretVisible, v.frame = false, false, ctx.Frame
+	v.loading, v.pending, v.caretVisible, v.frame = false, false, false, ctx.Frame
 	v.placed = v.placed[:0]
 	b := v.Bounds()
 	if b.Empty() || buf == nil {
@@ -760,12 +770,15 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	v.graphics = ctx.Images
 	lo, hi, caret := v.selection()
 	x0, y0 := ox+b.X+v.pad, oy+b.Y
+	atEnd := false
 	p := v.top
 	caretX, caretY := -1, -1
 	var caretRow *row
 	cp, ccol := v.caretPos(caret)
 	for y := 0; y < v.height; y++ {
-		rows := v.rows(p.block)
+		layout := v.layout(p.block)
+		rows := layout.rows
+		v.pending = v.pending || layout.pending
 		if p.row >= len(rows) {
 			break
 		}
@@ -784,6 +797,7 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		}
 		q, ok := v.next(p)
 		if !ok {
+			atEnd = true
 			break
 		}
 		p = q
@@ -793,7 +807,7 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 			ui.PaintBlockCursor(buf, caretX, caretY, pal.cursor, pal.bg)
 		}
 	}
-	v.paintScrollbar(buf, ox+b.X+b.W-1, y0)
+	v.paintScrollbar(buf, ox+b.X+b.W-1, y0, atEnd)
 }
 
 // paintRow paints one row at x, y.
@@ -888,44 +902,6 @@ func (v *View) cellLink(dest string) *cell.Link {
 	l := cell.NewLink(rendering.ResolveMarkdownLink(dest, v.links), "")
 	v.cellLinks[dest] = l
 	return l
-}
-
-// paintScrollbar draws where the view is in the text, by byte offset.
-func (v *View) paintScrollbar(buf *surface.CellBuffer, x, y int) {
-	pal := v.pal
-	total := int(v.docLen())
-	if total == 0 || v.height < 2 {
-		return
-	}
-	first := v.base(v.top.block)
-	last := first
-	p := v.top
-	for range v.height - 1 {
-		q, ok := v.next(p)
-		if !ok {
-			last = len(v.src)
-			break
-		}
-		p = q
-	}
-	if last == first {
-		last = v.blockEnd(p.block)
-	}
-	first, last = first+int(v.winStart), last+int(v.winStart)
-	if first == 0 && last >= total {
-		return
-	}
-	// The shared painter draws the track and the thumb, with byte offsets
-	// as its rows: the track stays exact in a file of any size.
-	if v.bar == nil {
-		v.bar = ui.NewScrollModel()
-	}
-	v.bar.SetContent(total)
-	v.bar.SetViewport(max(1, last-first))
-	v.bar.ScrollTo(first)
-	for row := range v.height {
-		buf.Set(x, y+row, ui.ScrollbarCellState(v.bar, v.height, row, v.tokens, pal.bg, v.pointer.scrollbar))
-	}
 }
 
 // AppendImagePlacements appends the native pictures painted last.
