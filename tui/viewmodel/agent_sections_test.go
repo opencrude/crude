@@ -9,6 +9,7 @@ import (
 	"crude/agent/collaboration"
 	"crude/agent/memory"
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
 	"crude/workspace"
 	"crude/workspace/agentstate"
@@ -324,11 +325,12 @@ func TestAgentsSearchAndHoverUseSavedSummaryAndFindFoldedChildren(t *testing.T) 
 		t.Fatalf("missing saved title details on hover: %+v", target)
 	}
 	row := findSidebarAgent(t, app, "child")
-	if row.Icon != "●" || row.Detail != "running" || strings.Contains(row.Tooltip, "minimized") {
+	running := agentRunningIcon.ForFont(panelchrome.NerdFont(app.Theme))
+	if row.Icon != running || row.Detail != "running" || strings.Contains(row.Tooltip, "minimized") {
 		t.Fatalf("running child without a tab was painted as minimized: %+v", row)
 	}
 	app.MinimizeAgent("child")
-	if row = findSidebarAgent(t, app, "child"); row.Icon != "●" || row.Detail != "running" || !strings.Contains(row.Tooltip, "Tab minimized") {
+	if row = findSidebarAgent(t, app, "child"); row.Icon != running || row.Detail != "running" || !strings.Contains(row.Tooltip, "Tab minimized") {
 		t.Fatalf("explicitly minimized child lost its running state: %+v", row)
 	}
 	for range "link flag" {

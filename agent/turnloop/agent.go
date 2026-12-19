@@ -202,6 +202,9 @@ type Agent struct {
 	// run is active (its request ID, or ""). The run then compacts before its
 	// next model request, even when automatic compaction is off.
 	CompactionRequest func() string
+	// FinishCompactionRequest releases a taken request even if preparation
+	// fails and the supervisor retries this turn.
+	FinishCompactionRequest func(id string)
 	// CompactionWake is closed while a human compaction request waits for
 	// the run. A request that waits to retry after a provider failure ends
 	// that wait on it: the run compacts now and then sends the request again.

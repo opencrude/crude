@@ -1007,6 +1007,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		return s.commitRootCompaction(o.ID, compactionRevision, commit, &checkpointEpoch)
 	}
 	ag.CompactionRequest = func() string { return o.takeCompactionRequest(turnGeneration) }
+	ag.FinishCompactionRequest = func(id string) { o.finishCompactionRequest(turnGeneration, id) }
 	ag.CompactionWake = o.compactionPending
 	ag.Checkpoint = func(archive, active []provider.ChatMessage) error {
 		s.msgsMu.Lock()

@@ -1771,44 +1771,55 @@ project**, **Installed** and **All** filters select the project snapshot,
 observed installations or the full catalog. A project tool marked **Ready**
 has a resolved executable; this is not a claim that its server is running.
 A running count lists only connected instances for this workspace and exact
-installation or configured command. Overview shows each resolved root and
+installation or configured command. The tool page shows each resolved root and
 program. A server waiting for a slot is not running. The Problems footer
 counts connected instances across the whole workspace.
 
-Right-click a tool, or select it and press **Shift+F10**. Start, Stop and
-Restart act only on that tool's servers. They are also available in Details.
+Right-click a tool, or select it and press **Shift+F10**. The menu and the
+tool page offer the same actions: **Start** or **Stop** by the live state and
+**Restart** act only on that tool's servers; **Enable** and **Disable** change
+the saved configuration and apply automatically; **Remove** deletes a server
+that you added, or turns off a catalog suggestion that has no program and
+takes it out of **This project** (choose **All**, then **Enable**, to use it
+again); **Delete…** opens the exact removal review of a Crude-installed
+program. The menu also has **Edit configuration** and **Open
+details**. Select several rows, or all results, to get the same actions for
+the whole selection; each acts only on the tools it applies to, so a mixed
+selection still offers Remove and Delete…. Each action reports its
+result in the shell's feedback line, for example "gopls is off for this
+workspace." or "Crude is restarting 3 tools.". After a saved Enable or
+Disable, **This project** follows the project check without a manual
+Refresh.
+
 A stopped server waits for an explicit Start; background checks do not start
 it again. When the open file's server is stopped, Problems and the editor
 status offer **Start** for that server only; other stopped servers stay
-stopped. **Workspace servers** has **Start all**, **Stop all** and **Restart
-all**. These actions never affect another workspace. The command palette
+stopped. These actions never affect another workspace. The command palette
 opens this page with **Manage Language Servers**; **Restart Language Servers**
-there is the same Restart all. Enable and Disable
-change the saved configuration instead; they apply automatically. Launch
-lists the configurations that share a tool. Removing a custom configuration
-does not uninstall a program. Only Crude-installed tools offer removal review.
+there restarts every server of the workspace. The tool page lists the configurations
+that share a tool. Deleting a server that you added does not delete its
+program. Only Crude-installed programs offer **Delete…**; Crude cannot delete
+programs installed outside Crude.
 
 In Workspace scope, the table shows **Start priority** (**Priority** on
-narrow screens). Choose **Set start priority…** in a tool's row menu or edit the
-field in Overview. It controls which eligible server starts when a slot
+narrow screens). Edit it on the tool page. It controls which eligible server starts when a slot
 opens. Zero starts first; the default is 1000. At an equal rank, open editor
 work comes first when choosing new starts;
 already queued requests keep their order. A priority change does not interrupt
 live work or move a workspace ahead of another workspace in the core queue.
-**Server limit**, next to **Workspace servers** on the action bar, opens
-the process quota in Code Intelligence.
+The process quota is **Server limit** in Code Intelligence.
 
-Installed tools show their source in Overview, including on narrow screens.
+Installed tools show their source on the tool page, including on narrow screens.
 Managed tools also have Files and exact, copyable installation provenance.
-The store retains its audit history; Language Tools does not show a History
-tab. External programs cannot be removed by Crude.
+The store retains its audit history; Language Tools does not show it.
+External programs cannot be deleted by Crude.
 
 **Set up servers with Errand** opens the project-wide native setup review.
 The same action on a missing tool's detail reviews only that tool, using the
 current project generation. If different packages share the same command, use
 the project-wide review to choose between them. A stale project requires refresh.
 
-**Remove** and **Review unused tools…** prepare an exact review of managed folders,
+**Delete…** and **Review unused tools** prepare an exact review of managed folders,
 their files and measured bytes before showing a native confirmation with Cancel
 focused. Unused means no recorded workspace use, not permission to delete a live
 process. The core binds the one-shot review to the authenticated shell and

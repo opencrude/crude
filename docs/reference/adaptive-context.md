@@ -735,7 +735,11 @@ particular request paths; they are not a total billing guarantee.
   exclusively, never permission to reactivate old output. A human `/compact` is
   never refused for apparent busyness: during a running turn it is taken at the
   next step (trigger `requested`), and otherwise it waits for a finishing turn
-  (see [session commands](session-commands.md#context-compaction-compact)). Connected composers
+  (see [session commands](session-commands.md#context-compaction-compact)).
+  Taking the request clears its wake signal, not its ID. The turn releases
+  that ID on settlement or attempt exit, including a failure before extraction.
+  Only a request not yet taken can transfer to the exclusive operation.
+  Connected composers
   queue input durably with replicated pending rows; dequeue, context and recovery
   commit atomically before execution. Stop cancels the waiting batch, cold resume is
   passive, and queue-only sessions are not empty. Core capacity/receipt checks

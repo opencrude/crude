@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -261,14 +262,14 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 
 // agentTreeItems are the open agents as the Agents list shows them: each
 // main agent with its subagents, folded by the shell's choices. A search
-// shows every branch.
+// shows every branch. Agents that wait for the person or work come first;
+// within one state the creation order stays.
 func (m *App) agentTreeItems(searching bool) []ui.ListItem {
 	if m.ws.AgentMgr() == nil {
 		return nil
 	}
 	nerd := panelchrome.NerdFont(m.Theme)
 	var items []ui.ListItem
-	roots := m.ws.AgentMgr().Orchestrators()
 	var appendTree func(*agentstate.Node, int, bool)
 	appendTree = func(n *agentstate.Node, depth int, last bool) {
 		if n == nil {
@@ -282,26 +283,8 @@ func (m *App) agentTreeItems(searching bool) []ui.ListItem {
 				label = "Subagent"
 			}
 		}
-		detail := ""
-		icon, tone := ui.ActionIcon{Nerd: "\ueb08"}.ForFont(nerd), ui.ColorAccent // cod-hubot
-		if n.IsOrchestrator() {
-			icon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}.ForFont(nerd)
-		}
+		state := m.liveAgentState(n)
 		minimized := m.AgentView.IsMinimized(n)
-		status, _ := m.ws.Status().Agent(n.ID)
-		switch {
-		case n.IsActive():
-			detail, icon, tone = "running", "●", ui.ColorSuccess
-		case status.Phase == statuscenter.AgentBackground:
-			detail, icon, tone = "background", ui.TerminalIcon.ForFont(nerd), ui.ColorAccent
-		case n.IsCompleted():
-			icon = ui.SuccessIcon.ForFont(nerd)
-		case minimized:
-			icon, tone = ui.ActionIcon{Nerd: "\ueaba"}.ForFont(nerd), ui.ColorMuted // cod-chrome_minimize
-		}
-		if minimized && detail == "" {
-			detail = "minimized"
-		}
 		foldable := len(n.Children) > 0 && !searching
 		count, working := 0, false
 		folded := false
@@ -309,27 +292,42 @@ func (m *App) agentTreeItems(searching bool) []ui.ListItem {
 			count, working = agentSubtreeSummary(n)
 			folded = m.agents.branchFolded(n.ID, working)
 		}
+		// A closed branch shows its most urgent subagent when that one
+		// needs more attention than the agent itself.
+		if folded {
+			if below, ok := m.urgentDescendantState(n); ok && below.rank < state.rank {
+				state = below
+			}
+		}
+		icon, tone, detail := state.icon.ForFont(nerd), state.tone, state.word
+		if state.idle {
+			// Idle shows the agent's own icon. Minimizing hides a tab; it
+			// is not a state, so it is a word only.
+			icon = ui.ActionIcon{Nerd: agentSubagentNerd}.ForFont(nerd)
+			if n.IsOrchestrator() {
+				icon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}.ForFont(nerd)
+			}
+			if minimized {
+				detail = "minimized"
+			}
+		}
 		tooltip := label
 		if nerd && m.incognitoAgent(n.ID) {
 			tooltip += "\nIncognito"
-			if detail == "" && !n.IsCompleted() && (!folded || !working) {
+			if state.idle {
 				icon, label = ui.IncognitoIcon.Nerd, workspace.AgentDisplayLabel(n)
 			}
 		}
 		if folded {
-			// Reserve running status before the count. A child still working
-			// always has a marker, even when its branch is closed.
-			if working {
-				detail, icon, tone = "running", "●", ui.ColorSuccess
-			}
 			tooltip += "\n" + countNoun(count, "subagent")
 			if detail == "" {
 				detail = fmt.Sprintf("+%d", count)
 			}
 		}
-		if detail == "running" {
-			tooltip += "\nRunning"
-		} else if status.Phase == statuscenter.AgentBackground {
+		if state.word != "" {
+			tooltip += "\n" + strings.ToUpper(state.word[:1]) + state.word[1:]
+		}
+		if status, _ := m.ws.Status().Agent(n.ID); status.Phase == statuscenter.AgentBackground && status.Detail != "" {
 			tooltip += "\n" + status.Detail
 		}
 		if minimized {
@@ -343,16 +341,61 @@ func (m *App) agentTreeItems(searching bool) []ui.ListItem {
 		if folded {
 			return
 		}
-		for i, child := range n.Children {
-			appendTree(child, depth+1, i == len(n.Children)-1)
+		children := m.byUrgency(n.Children)
+		for i, child := range children {
+			appendTree(child, depth+1, i == len(children)-1)
 		}
 	}
-	for i, root := range roots {
-		if !workspace.SessionIsErrand(m.ws.SessionsByAgent()[root.ID]) {
-			appendTree(root, 0, i == len(roots)-1)
+	var roots []*agentstate.Node
+	sessions := m.ws.SessionsByAgent()
+	for _, root := range m.ws.AgentMgr().Orchestrators() {
+		if !workspace.SessionIsErrand(sessions[root.ID]) {
+			roots = append(roots, root)
 		}
+	}
+	roots = m.byUrgency(roots)
+	for i, root := range roots {
+		appendTree(root, 0, i == len(roots)-1)
 	}
 	return items
+}
+
+// byUrgency orders sibling agents by the most urgent state in each branch.
+// The sort is stable, so agents in the same state keep their order.
+func (m *App) byUrgency(nodes []*agentstate.Node) []*agentstate.Node {
+	ranked := make([]*agentstate.Node, 0, len(nodes))
+	ranks := make(map[*agentstate.Node]int, len(nodes))
+	for _, node := range nodes {
+		if node == nil {
+			continue
+		}
+		rank := m.liveAgentState(node).rank
+		if below, ok := m.urgentDescendantState(node); ok && below.rank < rank {
+			rank = below.rank
+		}
+		ranks[node] = rank
+		ranked = append(ranked, node)
+	}
+	slices.SortStableFunc(ranked, func(a, b *agentstate.Node) int { return ranks[a] - ranks[b] })
+	return ranked
+}
+
+// urgentDescendantState is the most urgent live state below n.
+func (m *App) urgentDescendantState(n *agentstate.Node) (agentState, bool) {
+	var best agentState
+	found := false
+	for _, child := range n.Children {
+		if child == nil {
+			continue
+		}
+		if state := m.liveAgentState(child); !state.idle && (!found || state.rank < best.rank) {
+			best, found = state, true
+		}
+		if state, ok := m.urgentDescendantState(child); ok && (!found || state.rank < best.rank) {
+			best, found = state, true
+		}
+	}
+	return best, found
 }
 
 // agentSubtreeSummary counts the agents below n and reports whether any of

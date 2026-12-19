@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/ui"
+	"crude/types/insight"
 )
 
 const rowMenuAction = "settings.row-menu"
@@ -17,6 +19,16 @@ type RowMenuMsg struct {
 	Target   *Model
 	Control  ui.ComponentID
 	ID, View string
+	// Group is set when "Actions for N" asked for the menu. The menu then
+	// opens below that link, not beside a row.
+	Group bool
+}
+
+// current reports whether msg still names the open page and control.
+func (s *WorkspaceSettingsSurface) current(msg RowMenuMsg) bool {
+	want := s.rowTarget(msg.ID)
+	want.Group = msg.Group
+	return msg == want
 }
 
 func (s *WorkspaceSettingsSurface) activeTable() *ui.Table {
@@ -55,7 +67,10 @@ func (s *WorkspaceSettingsSurface) rowTarget(id string) RowMenuMsg {
 	return msg
 }
 func (s *WorkspaceSettingsSurface) requestRowMenu(id string) ui.EventResult {
-	msg := s.rowTarget(id)
+	return s.requestMenu(s.rowTarget(id))
+}
+
+func (s *WorkspaceSettingsSurface) requestMenu(msg RowMenuMsg) ui.EventResult {
 	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
 }
 
@@ -79,10 +94,15 @@ func (s *WorkspaceSettingsSurface) RowAt(host *ui.Host, x, y int) (RowMenuMsg, b
 	return msg, hit && line < item.Height-1
 }
 
-// RowAnchor locates the actual item for a touch or keyboard menu.
+// RowAnchor locates the control that asked for a touch or keyboard menu:
+// the "Actions for N" link, or the row's first cell. The menu opens below
+// it, inside the page, never beside the row's far end.
 func (s *WorkspaceSettingsSurface) RowAnchor(host *ui.Host, msg RowMenuMsg) (ui.Rect, bool) {
-	if host == nil || msg != s.rowTarget(msg.ID) {
+	if host == nil || !s.current(msg) {
 		return ui.Rect{}, false
+	}
+	if msg.Group {
+		return host.ScreenRect(s.groupLink.ID())
 	}
 	r, ok := host.ScreenRect(msg.Control)
 	if !ok || r.Empty() {
@@ -92,8 +112,8 @@ func (s *WorkspaceSettingsSurface) RowAnchor(host *ui.Host, msg RowMenuMsg) (ui.
 		for i, row := range t.Rows() {
 			if row.ID == msg.ID {
 				if cell, visible := t.CellBounds(i, 0); visible {
-					r.Y += cell.Y
-					r.H = 1
+					r.X, r.Y = r.X+cell.X, r.Y+cell.Y
+					r.W, r.H = max(1, cell.W), 1
 				}
 				return r, true
 			}
@@ -115,7 +135,7 @@ func (s *WorkspaceSettingsSurface) RowAnchor(host *ui.Host, msg RowMenuMsg) (ui.
 // account IDs, endpoints or credentials. Recheck the page, row and whole group
 // before dispatching an action; selection can change while a menu is open.
 func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventResult), copyText func(string) tea.Cmd) *ui.ContextMenuState {
-	if msg.Control == "" || msg != s.rowTarget(msg.ID) || s.Busy() {
+	if msg.Control == "" || !s.current(msg) || s.Busy() {
 		return nil
 	}
 	table := s.activeTable()
@@ -131,7 +151,7 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 		menu.Title = fmt.Sprintf("%d selected", len(rows))
 	}
 	valid := func() bool {
-		return msg == s.rowTarget(msg.ID) && !s.Busy() && reflect.DeepEqual(rows, table.ActionRows(msg.ID))
+		return s.current(msg) && !s.Busy() && reflect.DeepEqual(rows, table.ActionRows(msg.ID))
 	}
 	var items []ui.ContextMenuItem
 	add := func(label string, fn func() ui.EventResult) {
@@ -202,7 +222,7 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 			menu = tools
 		}
 	} else if table == s.lsp.table {
-		s.toolGroupActions(rows, add)
+		s.toolGroupActions(rows, add, flush)
 	}
 	if table == s.agents.table {
 		s.agentGroupActions(rows, add)
@@ -246,45 +266,136 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 		}
 		add(label, func() ui.EventResult { return s.reviewDeviceRows(rows) })
 	}
-	if len(rows) == 1 && marks.Count() == 0 {
-		if table == s.accounts.table {
-			action("Remove account…", "settings.account.remove")
+	// Remove acts on the row, or on every selected row it applies to.
+	switch {
+	case table == s.accounts.table && len(rows) == 1 && marks.Count() == 0:
+		action("Remove account…", "settings.account.remove")
+	case table == s.accounts.table:
+		add(countLabel("Remove account…", "Remove %d accounts…", len(rows)), func() ui.EventResult { return s.reviewAccountRows(rows) })
+	case table == s.agents.table && len(rows) == 1 && marks.Count() == 0 && strings.HasPrefix(msg.ID, "profile/"):
+		action("Remove agent…", "agents.remove")
+	case table == s.agents.table:
+		profiles := 0
+		for _, row := range rows {
+			if strings.HasPrefix(row.ID, "profile/") {
+				profiles++
+			}
 		}
-		if table == s.agents.table && strings.HasPrefix(msg.ID, "profile/") {
-			action("Remove agent…", "agents.remove")
+		if profiles > 0 {
+			add(countLabel("Remove agent…", "Remove %d agents…", profiles), func() ui.EventResult { return s.reviewAgentRows(rows) })
 		}
 	}
 	flush()
 	return menu
 }
 
+// countLabel names one item, or a count of several.
+func countLabel(one, several string, n int) string {
+	if n == 1 {
+		return one
+	}
+	return fmt.Sprintf(several, n)
+}
+
 type addRowAction func(string, func() ui.EventResult)
 
-func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addRowAction) {
-	var servers []lspServer
+// toolGroupActions offers the tool page's actions for every selected row:
+// Start, Stop, Restart, Enable, Disable and Delete. Each acts only on the
+// tools it applies to and reports one result for the whole selection.
+func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addRowAction, flush func()) {
+	c := s.lsp
 	var tools []languageToolRow
 	for _, r := range rows {
-		tool := s.lsp.rows[r.ID]
-		if len(tool.servers) == 0 {
+		tool, ok := c.rows[r.ID]
+		if !ok {
 			return
 		}
 		tools = append(tools, tool)
-		servers = append(servers, tool.servers...)
 	}
-	for _, enable := range []bool{true, false} {
-		label := "Disable configurations"
-		if enable {
-			label = "Enable configurations"
+	unchanged := func() bool {
+		for _, tool := range tools {
+			if !reflect.DeepEqual(c.rows[tool.id], tool) {
+				return false
+			}
 		}
-		add(label, func() ui.EventResult {
-			for _, tool := range tools {
-				if !reflect.DeepEqual(s.lsp.rows[tool.id], tool) {
+		return true
+	}
+	// applying lists the selected tools that offer the action.
+	applying := func(id string) []languageToolRow {
+		var out []languageToolRow
+		for _, tool := range tools {
+			if c.hasToolAction(tool, id) {
+				out = append(out, tool)
+			}
+		}
+		return out
+	}
+	subject := func(acting []languageToolRow) string {
+		if len(acting) == 1 {
+			return acting[0].name
+		}
+		return fmt.Sprintf("%d tools", len(acting))
+	}
+	for _, action := range []toolAction{{"start", "Start"}, {"stop", "Stop"}, {"restart", "Restart"}} {
+		if acting := applying(action.id); len(acting) != 0 {
+			add(action.label, func() ui.EventResult {
+				if !unchanged() {
 					return ui.EventResult{Handled: true}
 				}
+				var requests []insight.LSPServerControl
+				for _, tool := range acting {
+					requests = append(requests, c.runtimeRequests(tool, action.id)...)
+				}
+				c.table.Marks().Clear()
+				return c.controlResult(subject(acting), requests...)
+			})
+		}
+	}
+	flush()
+	for _, enable := range []bool{true, false} {
+		id, label := "disable", "Disable"
+		if enable {
+			id, label = "enable", "Enable"
+		}
+		if acting := applying(id); len(acting) != 0 {
+			add(label, func() ui.EventResult {
+				if !unchanged() {
+					return ui.EventResult{Handled: true}
+				}
+				var servers []lspServer
+				for _, tool := range acting {
+					servers = append(servers, tool.servers...)
+				}
+				c.setEnabled(servers, enable)
+				c.table.Marks().Clear()
+				return c.reported(c.switchedText(subject(acting), len(acting), enable))
+			})
+		}
+	}
+	// Remove and Delete… act on the selected tools they apply to, so a
+	// mixed selection never hides them. Remove takes servers you added and
+	// catalog suggestions out of the list; Delete… opens one exact review of
+	// Crude-installed programs. Other tools stay as they are.
+	if acting := applying("remove"); len(acting) != 0 {
+		add("Remove", func() ui.EventResult {
+			if !unchanged() {
+				return ui.EventResult{Handled: true}
 			}
-			s.lsp.setEnabled(servers, enable)
-			s.lsp.table.Marks().Clear()
-			return s.lsp.changed()
+			c.table.Marks().Clear()
+			text := c.removeTools(acting)
+			if skipped := len(tools) - len(acting); skipped > 0 {
+				text += fmt.Sprintf(" %d selected tools are installed programs and stay in the list.", skipped)
+			}
+			return c.reported(text)
+		})
+	}
+	if acting := applying("uninstall"); len(acting) != 0 {
+		add("Delete…", func() ui.EventResult {
+			if !unchanged() {
+				return ui.EventResult{Handled: true}
+			}
+			c.table.Marks().Clear()
+			return c.reviewUninstall(acting)
 		})
 	}
 }

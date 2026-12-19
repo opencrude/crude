@@ -336,3 +336,64 @@ func TestAccountsUnavailableInWorkspaceScope(t *testing.T) {
 		t.Fatal("workspace settings exposed application accounts or credentials")
 	}
 }
+
+// Right-click on a selection removes several accounts after one
+// confirmation. The core removes them one at a time; each result continues
+// with the next account and the last reports the whole group.
+func TestAccountGroupRemovalFromTheRowMenu(t *testing.T) {
+	m := New(theme.DefaultDark(), accountSettingsFixture(), []setting.ProviderPreset{{ID: "openrouter", Name: "OpenRouter"}})
+	s := NewSurface(theme.DefaultDark(), m)
+	m.SelectCategory(catAccounts)
+	s.refreshForm()
+	paintAccountSurface(t, s, 120, 30)
+	table := s.accounts.table
+	for _, row := range table.Rows() {
+		table.Marks().Toggle(row.ID)
+	}
+	if !s.accountMoreBar.ActionEnabled("settings.account.remove") {
+		s.syncAccountControls()
+		if !s.accountMoreBar.ActionEnabled("settings.account.remove") {
+			t.Fatal("Remove is off for a selection of accounts")
+		}
+	}
+	var results []ui.EventResult
+	menu := s.RowMenu(s.rowTarget(table.Rows()[0].ID), func(r ui.EventResult) { results = append(results, r) }, func(string) tea.Cmd { return nil })
+	label := fmt.Sprintf("Remove %d accounts…", len(table.Rows()))
+	chosen := false
+	for _, section := range menu.Sections {
+		for _, item := range section.Items {
+			if item.Label == label {
+				item.Action()
+				chosen = true
+			}
+		}
+	}
+	if !chosen {
+		t.Fatalf("row menu has no %q", label)
+	}
+	prompt := settingsPrompt(t, results[len(results)-1])
+	if prompt.Kind != PromptRemoveAccount || len(prompt.IDs) != 2 || !s.PromptRelevant(prompt) || len(m.accounts) != 2 {
+		t.Fatalf("group removal prompt = %+v", prompt)
+	}
+	first := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.confirm-remove-group", Payload: prompt.IDs}).Cmd().(AccountChangeMsg)
+	if first.Change.After != nil || first.Change.Before.ID != prompt.IDs[0] || len(m.accounts) != 2 {
+		t.Fatalf("first removal = %+v", first.Change)
+	}
+	m.Update(AccountChangeResultMsg{Target: m, Change: first.Change})
+	next := m.AccountRemovedModel(m.appDefaults, m.appDefaults, setting.WorkspaceOverrides{}, first.Change.ID)
+	s.SetModel(next)
+	cmd, done := s.ContinueAccountRemovals()
+	if cmd == nil || done != "" {
+		t.Fatalf("group stopped after the first account: done = %q", done)
+	}
+	second := cmd().(AccountChangeMsg)
+	if second.Target != next || second.Change.Before.ID != prompt.IDs[1] {
+		t.Fatalf("second removal = %+v", second.Change)
+	}
+	next.Update(AccountChangeResultMsg{Target: next, Change: second.Change})
+	last := next.AccountRemovedModel(next.appDefaults, next.appDefaults, setting.WorkspaceOverrides{}, second.Change.ID)
+	s.SetModel(last)
+	if cmd, done := s.ContinueAccountRemovals(); cmd != nil || done != "Removed 2 accounts." {
+		t.Fatalf("group result = %q", done)
+	}
+}

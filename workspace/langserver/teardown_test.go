@@ -10,6 +10,146 @@ import (
 	"crude/types/insight"
 )
 
+// delayedRetirement represents the exact process owner finishing after its
+// original bounded stop returned. A closed connection is not this proof.
+type delayedRetirement struct {
+	done   chan struct{}
+	result error
+}
+
+func (*delayedRetirement) Error() string                  { return "server shutdown timed out" }
+func (d *delayedRetirement) CleanupDone() <-chan struct{} { return d.done }
+func (d *delayedRetirement) CleanupResult() error         { return d.result }
+
+func TestLateVerifiedTeardownReleasesOnlyItsOwnSlot(t *testing.T) {
+	m, r, root := lifecycleManager(t)
+	settings := m.Settings()
+	settings.MaxServers = 1
+	m.SetSettings(settings)
+	pending := &delayedRetirement{done: make(chan struct{})}
+	r.StopErr = pending
+	path := filepath.Join(root, "main.go")
+	editorSource(t, m, path, "package main")
+	awaitLSP(t, func() bool {
+		clients := r.Snapshot()
+		return len(clients) == 1 && len(clients[0].Snapshot()) == 1
+	})
+	id := m.ServerHealthSnapshots()[0].ID
+	if !m.StopServer(id) {
+		t.Fatal("stop was not admitted")
+	}
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && strings.Contains(health[0].Error, "teardown is unverified")
+	})
+	if m.RestartServer(id) {
+		t.Fatal("an unfinished process was replaced")
+	}
+	close(pending.done) // the exact owner's complete, successful retirement
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && health[0].Status == "Stopped" && health[0].Error == ""
+	})
+	r.Mu.Lock()
+	r.StopErr = nil
+	r.Mu.Unlock()
+	if !m.RestartServer(id) {
+		t.Fatal("a verified, stopped server still cannot restart")
+	}
+	awaitLSP(t, func() bool {
+		clients := r.Snapshot()
+		return len(clients) == 2 && len(clients[1].Snapshot()) > 0
+	})
+}
+
+func TestLateFailedTeardownStillRetainsItsSlot(t *testing.T) {
+	m, r, root := lifecycleManager(t)
+	pending := &delayedRetirement{done: make(chan struct{}), result: errors.New("job cleanup failed")}
+	r.StopErr = pending
+	editorSource(t, m, filepath.Join(root, "main.go"), "package main")
+	awaitLSP(t, func() bool {
+		clients := r.Snapshot()
+		return len(clients) == 1 && len(clients[0].Snapshot()) == 1
+	})
+	id := m.ServerHealthSnapshots()[0].ID
+	if !m.StopServer(id) {
+		t.Fatal("stop was not admitted")
+	}
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && strings.Contains(health[0].Error, "teardown is unverified")
+	})
+	close(pending.done)
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && strings.Contains(health[0].Error, "job cleanup failed")
+	})
+	if m.RestartServer(id) || len(r.Snapshot()) != 1 {
+		t.Fatal("a failed final cleanup admitted another process")
+	}
+}
+
+func TestAdmittedRestartContinuesAfterLateVerifiedTeardown(t *testing.T) {
+	m, r, root := lifecycleManager(t)
+	pending := &delayedRetirement{done: make(chan struct{})}
+	r.StopErr = pending
+	path := filepath.Join(root, "main.go")
+	editorSource(t, m, path, "package main")
+	awaitLSP(t, func() bool {
+		clients := r.Snapshot()
+		return len(clients) == 1 && len(clients[0].Snapshot()) == 1
+	})
+	id := m.ServerHealthSnapshots()[0].ID
+	if !m.RestartServer(id) {
+		t.Fatal("restart was not admitted")
+	}
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && strings.Contains(health[0].Error, "teardown is unverified")
+	})
+	if len(r.Snapshot()) != 1 {
+		t.Fatal("restart replaced an unjoined process")
+	}
+	r.Mu.Lock()
+	r.StopErr = nil
+	r.Mu.Unlock()
+	close(pending.done)
+	awaitLSP(t, func() bool {
+		clients := r.Snapshot()
+		return len(clients) == 2 && len(clients[1].Snapshot()) > 0
+	})
+}
+
+func TestStopCancelsRestartDuringLateTeardown(t *testing.T) {
+	m, r, root := lifecycleManager(t)
+	pending := &delayedRetirement{done: make(chan struct{})}
+	r.StopErr = pending
+	editorSource(t, m, filepath.Join(root, "main.go"), "package main")
+	awaitLSP(t, func() bool {
+		clients := r.Snapshot()
+		return len(clients) == 1 && len(clients[0].Snapshot()) == 1
+	})
+	id := m.ServerHealthSnapshots()[0].ID
+	if !m.RestartServer(id) {
+		t.Fatal("restart was not admitted")
+	}
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && strings.Contains(health[0].Error, "teardown is unverified")
+	})
+	if !m.StopServer(id) {
+		t.Fatal("the user could not stop the pending restart")
+	}
+	close(pending.done)
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && health[0].Status == "Stopped"
+	})
+	if len(r.Snapshot()) != 1 {
+		t.Fatal("a stopped server restarted after its previous process retired")
+	}
+}
+
 func TestLSPUnverifiedTeardownNeverReleasesProcessAdmission(t *testing.T) {
 	for _, reason := range []string{"stop", "connection-death", "initialization-failure"} {
 		t.Run(reason, func(t *testing.T) {

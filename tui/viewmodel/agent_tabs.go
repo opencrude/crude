@@ -544,38 +544,12 @@ func (m *App) tabStatus(tab window.Tab) ui.TabStatus {
 	if id == "" {
 		return ui.TabStatus{}
 	}
-	status, _ := m.ws.Status().Agent(id)
-	node := m.ws.AgentMgr().Node(id)
-	if node != nil && node.State != nil {
-		if node.State.Cancelling {
-			status.Phase = statuscenter.AgentCancelling
-		} else if node.IsActive() && (status.Phase == "" || status.Phase == statuscenter.AgentIdle || status.Phase == statuscenter.AgentBackground) {
-			status.Phase = statuscenter.AgentPreparing
-		}
-	}
-	return agentTabStatus(status.Phase)
+	return m.liveAgentState(m.ws.AgentMgr().Node(id)).tabStatus()
 }
 
+// agentTabStatus is the tab decoration of one phase, shared with prompt tabs.
 func agentTabStatus(phase statuscenter.AgentPhase) ui.TabStatus {
-	switch phase {
-	case "", statuscenter.AgentIdle, statuscenter.AgentCompactionResult:
-		return ui.TabStatus{NerdIcon: "\ueacc", Color: ui.ColorMuted} // dash
-	case statuscenter.AgentQuestion:
-		return ui.TabStatus{NerdIcon: "\uf128", Color: ui.ColorWarning}
-	case statuscenter.AgentApproval, statuscenter.AgentNeedsAttention, statuscenter.AgentInterrupted:
-		return ui.TabStatus{NerdIcon: ui.WarningIcon.Nerd, Color: ui.ColorWarning}
-	case statuscenter.AgentFailed:
-		return ui.TabStatus{NerdIcon: ui.ErrorIcon.Nerd, Color: ui.ColorError}
-	case statuscenter.AgentBackground:
-		return ui.TabStatus{NerdIcon: ui.TerminalIcon.Nerd, Color: ui.ColorAccent}
-	case statuscenter.AgentCompleted:
-		return ui.TabStatus{NerdIcon: ui.SuccessIcon.Nerd, Color: ui.ColorSuccess}
-	case statuscenter.AgentCancelled, statuscenter.AgentCancelling:
-		return ui.TabStatus{NerdIcon: "\uf04d", Color: ui.ColorWarning} // stop
-	}
-	// Keep the Agents rail identity stable across work phases. The bolt
-	// belongs to speed guidance, not to the activity of a turn.
-	return ui.TabStatus{NerdIcon: activityAgents.Icon(true), Color: ui.ColorAccent, Pulse: true}
+	return stateOfAgentPhase(statuscenter.AgentStatusSnapshot{Phase: phase}).tabStatus()
 }
 
 // purgeAgentTabs closes all agent window tabs in a single pass.

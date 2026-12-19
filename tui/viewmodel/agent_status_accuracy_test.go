@@ -40,14 +40,18 @@ func TestAgentTabInkTracksStatusWithoutMovingTheCloseTarget(t *testing.T) {
 			icon   string
 			moving bool
 		}{
-			{statuscenter.AgentIdle, "\ueacc", false}, {statuscenter.AgentPreparing, head, true},
+			// Idle shows the agent's head quietly, never a dash; working
+			// breathes; each momentary block has its own icon.
+			{statuscenter.AgentIdle, head, false}, {statuscenter.AgentPreparing, head, true},
 			{statuscenter.AgentThinking, head, true}, {statuscenter.AgentTool, head, true},
 			{statuscenter.AgentResponding, head, true}, {statuscenter.AgentWaiting, head, true},
-			{statuscenter.AgentChildren, head, true}, {statuscenter.AgentRetrying, head, true},
-			{statuscenter.AgentRecovering, head, true}, {statuscenter.AgentQuestion, "\uf128", false},
-			{statuscenter.AgentApproval, "\uea6c", false}, {statuscenter.AgentFailed, "\uf00d", false},
+			{statuscenter.AgentChildren, "\uf0e8", false}, {statuscenter.AgentRetrying, "\uf021", false},
+			{statuscenter.AgentRecovering, "\uf021", false}, {statuscenter.AgentCompacting, "\uf066", false},
+			{statuscenter.AgentQuestion, "\uf128", false}, {statuscenter.AgentApproval, "\uf132", false},
+			{statuscenter.AgentNeedsAttention, "\uf0f3", false}, {statuscenter.AgentFailed, "\uf00d", false},
 			{statuscenter.AgentBackground, ui.TerminalIcon.Nerd, false},
-			{statuscenter.AgentCompleted, "\ueab2", false}, {statuscenter.AgentCancelled, "\uf04d", false},
+			{statuscenter.AgentCompleted, "\ueab2", false}, {statuscenter.AgentCancelling, "\uf04d", false},
+			{statuscenter.AgentCancelled, "\uf04c", false}, {statuscenter.AgentInterrupted, "\uf04c", false},
 		} {
 			wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "alpha"}, Phase: tc.phase})
 			text := paintedTabStrip(t, app, 81)

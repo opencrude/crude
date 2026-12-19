@@ -25,6 +25,13 @@ func (w *Workspace) WorkspaceStorage(ctx context.Context) (projectstore.StorageR
 	return out.Report, err
 }
 
+// AgentReport reads one saved conversation in the core.
+func (w *Workspace) AgentReport(ctx context.Context, sessionID string) (projectstore.AgentReport, error) {
+	var out coreprotocol.WorkspaceAgentReportResult
+	err := w.callCancellable(ctx, coreprotocol.WorkspaceAgentReport, &coreprotocol.WorkspaceAgentReportRequest{SessionID: sessionID}, &out)
+	return out.Report, err
+}
+
 // CleanWorkspace runs one Storage cleanup in the core.
 func (w *Workspace) CleanWorkspace(ctx context.Context, kind string) (projectstore.CleanupResult, error) {
 	var out coreprotocol.WorkspaceCleanupResult

@@ -168,8 +168,13 @@ func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
 			return nil
 		}})
 	}
-	if len(sessions) == len(rows) {
+	// Clearing acts on the saved agents of a mixed selection; open agents
+	// stay as they are.
+	switch {
+	case len(sessions) == len(rows):
 		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "clear", "Clear agents…", func() tea.Cmd { return m.previewSessionClear(sessions...) }})
+	case len(sessions) > 0:
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "clear", fmt.Sprintf("Clear %d saved agents…", len(sessions)), func() tea.Cmd { return m.previewSessionClear(sessions...) }})
 	}
 	if len(tests) > 0 {
 		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "test", "Test connections", func() tea.Cmd {

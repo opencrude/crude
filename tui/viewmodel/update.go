@@ -1824,6 +1824,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 				application, effective, overrides := m.settingsLayers()
 				body.SetModel(msg.Target.AccountRemovedModel(application, effective, overrides, msg.Change.ID))
 				m.bindSettingsServices(body)
+				// A confirmed group removes its accounts one at a time.
+				next, done := body.ContinueAccountRemovals()
+				cmds = append(cmds, next)
+				if done != "" && msg.RefreshError == nil {
+					m.Feedback.NotifyInfo(done)
+				}
 			}
 		}
 		if msg.Err == nil {
@@ -1902,16 +1908,28 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.controlLanguageServers(msg))
 	case languageServerControlResult:
 		// A closed Settings page drops its result; Problems has no page.
-		if msg.target == nil || m.settingsOwner(msg.target) != nil {
+		if msg.owner == m.ws && msg.generation == m.workspaces.switchGen.Load() && (msg.target == nil || m.settingsOwner(msg.target) != nil) {
 			if msg.err != nil {
 				m.Feedback.NotifyErrorDetail(usertext.Join("Could not control the language servers", usertext.Reason(msg.err)), usertext.Detail(msg.err))
+				if msg.target == nil {
+					m.Feedback.NotifyInfo("Action unconfirmed. See Workspace.")
+				}
+			} else if msg.target == nil && msg.action == "restart" {
+				m.Feedback.NotifyInfo("Language server restart requested.")
+			} else if msg.target != nil {
+				m.Feedback.NotifyInfo(languageServerControlAccepted(msg.action, msg.subject))
 			}
 			m.syncLanguageServerSettings()
 		}
+	case failedServerRestartResult:
+		m.applyFailedServerRestart(msg)
 	case settingsui.RowMenuMsg:
 		cmds = append(cmds, m.openSettingsRowMenu(msg))
-	case settingsui.LanguageToolActionsMsg:
-		cmds = append(cmds, m.openLanguageToolActions(msg))
+	case settingsui.LanguageToolFeedbackMsg:
+		// A closed Settings page drops its result.
+		if m.settingsOwner(msg.Target) != nil && msg.Text != "" {
+			m.Feedback.NotifyInfo(msg.Text)
+		}
 	case settingsui.OpenProjectToolsMsg:
 		if body := m.settingsOwner(msg.Target); body != nil && body.ProjectToolsRequestRelevant(msg) {
 			cmds = append(cmds, m.requestProjectTools(msg.Selection, &msg))
@@ -1978,6 +1996,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		for _, body := range m.settings.pages {
 			cmds = append(cmds, m.applyRemoteSettingsMessage(body.Model(), msg))
 		}
+	case workspaceAgentReportMsg:
+		m.applyWorkspaceAgentReport(msg)
 	case hubUsageMsg:
 		m.applyWorkspaceUsage(msg)
 	case hubStorageMsg:

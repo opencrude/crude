@@ -829,12 +829,57 @@ agents**, **Workspace → Agents**, `--list-sessions`, and `--resume last`.
 Crude uses the latest successful reopen, journaled human-started turn, or
 admitted human steering to the root. Without that evidence it uses creation.
 Creation and session ID break ties. The Workspace panel's Agents page shows
-the same order, and its row tooltips keep the original creation date.
+the same order.
+
+Right-click a row of the Agents page (or Shift+F10, or **…** on a phone) for
+**Details** and the agent's actions; a selection offers the group actions,
+including **Clear N saved agents…** for the saved rows of a mixed selection.
+Its hover text is short: the name and a pointer to the menu. **Details**
+replaces the list with one scrolling page: **Back** and **Open agent**, the
+agent's icon, name, state and model, then tiles (spent, tokens, disk, prompts)
+and charts read off the UI thread from the saved conversation and its
+subagents (`workspace.agent-report`): spend over time, the main agent's
+context use coloured by share of the window, disk use by part, events,
+prompts and steering by hour and by day, tools with their failures, and
+models by cost. Every fact of the Tabs page follows for an open agent; a saved
+agent shows its committed summary facts. Esc returns to the list.
 
 The core records reopens off the shell UI thread. The registry reads the
 workspace journal and metadata, not transcript files. Closing a session or
 the core, background work, and changing a summary do not count as use.
 Current tabs and expanded child families keep their existing order.
+
+### Agent state icons
+
+One mapping (`tui/viewmodel/agent_state_icons.go`) gives every agent state its
+icon, colour and word. Agent tabs, **Current agents**, the Workspace panel's
+Agents page and **Previous agents** use it, so a shape has one meaning
+everywhere. A row shows the word beside the icon; plain mode uses the text in
+brackets.
+
+| State | Icon (plain) | Word |
+|---|---|---|
+| Question, approval, needs attention | `nf-fa-question` (`?`), `nf-fa-shield` (`!`), `nf-fa-bell` (`!`), amber | question, approval, needs you |
+| Failed | `nf-fa-close` (`x`), red | failed |
+| Retrying, recovering | `nf-fa-refresh` (`~`) | retrying, recovering |
+| Compacting, waiting for subagents | `nf-fa-compress` (`=`), `nf-fa-sitemap` (`>`) | compacting, subagents |
+| Stopping | `nf-fa-stop` (`#`) | stopping |
+| Running | `nf-fa-play` (`>`), green; a tab breathes with the agent head instead | running |
+| Background command | `nf-fa-terminal` (`$`) | background |
+| Paused, cancelled | `nf-fa-pause` (`\|\|`) | paused, cancelled |
+| Finished | `nf-cod-check` (`+`), green | finished |
+| Idle | the agent's own icon, muted | none |
+
+Minimizing hides a tab; it is not a state, so an idle minimized row says
+"minimized" without another icon. A saved agent is never live: it never
+shows the play icon, and one that stopped before it finished shows the pause
+icon ("Unfinished").
+
+**Current agents** lists what waits for the person first (question, approval,
+needs attention), then failed and retrying agents, running work, background
+commands, paused agents and idle agents. A branch sorts by its most urgent
+agent, and a closed branch shows that agent's state. The sort is stable, so
+agents in the same state keep their creation order.
 
 ## Client view memory
 

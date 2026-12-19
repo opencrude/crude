@@ -328,6 +328,17 @@ func (a *Agent) Run(
 			}
 		}
 	}()
+	// A manual request belongs to this attempt until settlement, not just
+	// until the next step takes it. An early return can enter recovery without
+	// ending the turn, so release any unfinished claim on the way out too.
+	var requested string
+	finishRequest := func() {
+		if requested != "" && a.FinishCompactionRequest != nil {
+			a.FinishCompactionRequest(requested)
+		}
+		requested = ""
+	}
+	defer finishRequest()
 	// A storage or cancellation boundary can interrupt a mixed response before
 	// all tool effects settle. Never leave its announced checkpoint active.
 	var abandonThreshold func()
@@ -684,7 +695,6 @@ steps:
 		ctxWindow = a.Provider.ContextWindow(a.Model)
 		// A human /compact accepted during this run is honoured here, before
 		// the next request, whatever the automatic policy says.
-		requested := ""
 		if a.CompactionRequest != nil {
 			requested = a.CompactionRequest()
 		}
@@ -746,6 +756,7 @@ steps:
 			data := compactionEventData(requested, "requested", checkpointRole(a.Depth), 0, 0, 0, 0, ctxWindow)
 			data["error"] = "the model's context window is unknown, so its context cannot be compacted"
 			emit(AgentEvent{Type: "context_compaction_failed", Data: data})
+			finishRequest()
 		}
 		if !keepContext && (a.ContextCompactionPercent != CompactionOff || requested != "" || handoff) && ctxWindow > 0 {
 			activeTokens := contextUsage.projected(msgs, allTools, a.Model)
@@ -967,6 +978,12 @@ steps:
 							ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 							AccountID: a.Provider.AccountID, ProviderID: a.Provider.ID, ModelID: a.Model,
 						}); err != nil {
+							if requested != "" {
+								// The waiting row already exists, even before extraction starts.
+								data := compactionEventData(requestID, trigger, role, 0, 0, activeTokens, 0, ctxWindow)
+								data["error"] = compactErrorText(err)
+								emit(AgentEvent{Type: "context_compaction_failed", Data: data})
+							}
 							return &compactionStorageError{fmt.Errorf("persist compaction source: %w", err)}
 						}
 					}
@@ -1025,6 +1042,7 @@ steps:
 				// ordinary work. Never resend an unconfirmed threshold generation
 				// merely because its portable fallback also failed.
 				settle := func(outcome compactOutcome, compactErr error, mayContinue bool) (adopted, keepRunning bool) {
+					defer finishRequest()
 					if compactErr == nil {
 						adopted, err := adopt(outcome, requestID, trigger)
 						if adopted {
@@ -1094,6 +1112,7 @@ steps:
 						data["deferred"] = deferCompaction(activeTokens)
 						data["error"] = "The provider returned a reply instead of a checkpoint. Crude kept the reply."
 						emit(AgentEvent{Type: "context_compaction_failed", Data: data})
+						finishRequest()
 					}
 				} else if adopted, keepRunning := settle(outcome, compactErr, !boundarySent && !handoff); !keepRunning {
 					return returnMessages()

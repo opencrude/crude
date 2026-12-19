@@ -211,7 +211,7 @@ func (m *App) problemsStatus(insights insight.ProjectInsights) problems.Status {
 		status.Action = "lsp:restart-failed"
 		failed := 0
 		for _, server := range m.ws.LSPMgr().ServerHealthSnapshots() {
-			if server.Error != "" {
+			if failedServerNeedsRestart(server) {
 				failed++
 			}
 		}

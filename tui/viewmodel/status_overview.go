@@ -1254,9 +1254,13 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		_, command := m.toggleMemoryBrowser()
 		return command
 	case action == "lsp:restart":
-		if !m.ws.LSPMgr().RestartServer(msg.Item.Owner.ID) {
-			m.Feedback.NotifyError("Language server is no longer available")
+		for _, server := range m.ws.LSPMgr().ServerHealthSnapshots() {
+			if server.ID == msg.Item.Owner.ID {
+				return m.sendLanguageServerControl(nil, insight.LSPServerControl{Action: "restart",
+					Targets: []insight.LSPServerTarget{{ID: server.ID, InstanceID: server.InstanceID}}})
+			}
 		}
+		m.Feedback.NotifyError("Language server is no longer available.")
 		return nil
 	case action == "lsp:start-all":
 		m.startLSPForWorkspace()
@@ -1264,17 +1268,7 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 	case strings.HasPrefix(action, "lsp:start-server:"):
 		return m.startLanguageServer(strings.TrimPrefix(action, "lsp:start-server:"))
 	case action == "lsp:restart-failed":
-		// Restart only what failed; running servers keep their work.
-		restarted := 0
-		for _, server := range m.ws.LSPMgr().ServerHealthSnapshots() {
-			if server.Error != "" && m.ws.LSPMgr().RestartServer(server.ID) {
-				restarted++
-			}
-		}
-		if restarted == 0 {
-			m.Feedback.NotifyInfo("No language server needs a restart.")
-		}
-		return nil
+		return m.restartFailedServers()
 	case action == "lsp:setup":
 		return m.requestProjectTools(insight.ProjectToolSetupRequest{Explicit: true}, nil)
 	case action == "lsp:restart-all":

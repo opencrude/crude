@@ -42,7 +42,7 @@ func (s *WorkspaceSettingsSurface) storeMenu(msg RowMenuMsg, apply func(ui.Event
 	add := func(label string, fn func(int) ui.EventResult) {
 		items = append(items, ui.ContextMenuItem{Label: label, Action: func() {
 			i, current := view.targets(msg.ID)
-			if i >= 0 && msg == s.rowTarget(msg.ID) && !s.Busy() && reflect.DeepEqual(current, entries) {
+			if i >= 0 && s.current(msg) && !s.Busy() && reflect.DeepEqual(current, entries) {
 				apply(fn(i))
 			}
 		}})

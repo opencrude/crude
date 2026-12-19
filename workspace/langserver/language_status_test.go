@@ -1,6 +1,7 @@
 package langserver
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -8,6 +9,59 @@ import (
 	"crude/types/insight"
 	"crude/types/setting"
 )
+
+// A retained failed process takes precedence over a connected server. Its
+// name must come from the same state as the failure, even with an active file.
+func TestLanguageStatusNamesTheRetainedFailedServer(t *testing.T) {
+	for _, mode := range []string{"no active file", "connected active file", "waiting active file"} {
+		t.Run(mode, func(t *testing.T) {
+			m, _, root := lifecycleManager(t)
+			m.mu.Lock()
+			m.states["failed"] = &lspClientState{cmd: "failed-server", status: insight.LSPFailed, teardownErr: errors.New("shutdown timed out")}
+			m.states["healthy"] = &lspClientState{cmd: "healthy-server", status: insight.LSPConnected}
+			if mode != "no active file" {
+				m.activeFilePath = filepath.Join(root, "active.py")
+				m.documents[m.activeFilePath] = &lspDocument{key: "healthy"}
+			}
+			if mode == "waiting active file" {
+				m.states["healthy"].waiting = true
+			}
+			m.recomputeActiveStatusLocked()
+			got := m.language
+			m.mu.Unlock()
+			if !strings.Contains(got.Message, "failed-server") || strings.Contains(got.Message, "healthy-server") {
+				t.Fatalf("failure named the wrong server: %+v", got)
+			}
+		})
+	}
+}
+
+func TestStoppedServerActionUsesShortName(t *testing.T) {
+	m, r, root := lifecycleManager(t)
+	path := filepath.Join(root, "main.go")
+	editorSource(t, m, path, "package main")
+	m.SetActiveFile(path)
+	awaitLSP(t, func() bool {
+		clients := r.Snapshot()
+		return len(clients) == 1 && len(clients[0].Snapshot()) == 1
+	})
+	id := m.ServerHealthSnapshots()[0].ID
+	if !m.StopServer(id) {
+		t.Fatal("stop was not admitted")
+	}
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && health[0].Status == "Stopped"
+	})
+	m.mu.Lock()
+	m.states[id].cmd = filepath.Join(root, "long", "path", "server.exe")
+	m.recomputeActiveStatusLocked()
+	got := m.language
+	m.mu.Unlock()
+	if got.ServerID != id || got.ActionLabel != "Start server.exe" || strings.Contains(got.Message, root) {
+		t.Fatalf("the start action did not keep its identity and short name: %+v", got)
+	}
+}
 
 func TestLanguageStatusOwnerStates(t *testing.T) {
 	for _, tc := range []struct {

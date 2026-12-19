@@ -1100,14 +1100,18 @@ Tea's update goroutine (the tab-close hang).
   no usable client was returned. Unverified teardown keeps the exact client
   and server slot, rejects late diagnostics, and remains visible as Failed
   after Stop/disable instead of admitting a replacement or retry-spinning.
+  When a timed-out exact process owner later completes, the manager checks its
+  final joined result. A clean result releases that owner's process and managed
+  tool leases; an admitted restart can continue if it is still wanted and allowed.
+  A final cleanup failure keeps both leases. The original Stop result is unchanged.
   A reaped server's own nonzero exit is an operational failure, not an occupied
   process slot; genuine containment, wait, pipe-close or worker-join failures
   remain failures.
 - Managed executables acquire a store-owned exact-identity lease before client
-  construction, outside the manager lock. Only that client's successful joined
-  `Stop` releases it; failed or uncertain teardown keeps the tool pinned across
-  restart and shutdown. The same store mutex gates lease acquisition and removal,
-  so a stale assembly snapshot cannot race deletion into a new process.
+  construction, outside the manager lock. Only that client's verified joined
+  retirement releases it; failed or uncertain teardown keeps the tool pinned
+  across restart and shutdown. The same store mutex gates lease acquisition and
+  removal, so a stale assembly snapshot cannot race deletion into a new process.
   Successful launches record workspace use under their current-launch gate.
   See [tool-store lifetimes](tool-store.md#executable-lifetimes).
 - Workspace Trust and one core-wide process governor gate every installed LSP
@@ -1131,9 +1135,15 @@ Tea's update goroutine (the tab-close hang).
   transport's wrapped errors. Language settings offer **Retry** while failed or
   stopped and **Restart** / **Stop** while running. Problems puts check status
   in the bottom-left footer and keeps the repair action in its header or menu.
-  Retry is
-  `RestartServer`, which re-resolves the command on the next start, so
-  installing the server and choosing Retry is enough.
+  Retry requests the exact server through `ControlServers`, which re-resolves
+  the command on the next start, so installing the server and choosing Retry
+  is enough. A stopped server's Start label uses the program's short name;
+  the request still carries the exact server identity.
+- Problems and Notices send exact server restart requests through
+  `ControlServers` off Update and show the core's refusal or confirmation that
+  a request was accepted. An uncertain prior shutdown cannot be reported as a
+  successful restart, and one refused target does not prevent other failed
+  servers from being requested. Late replies cannot affect another workspace.
 - `LSPIntegration.WithServerEnv` supplies explicit launch choices over one
   positive OS/toolchain inheritance policy in `lsp/lspclient/lsp_environment.go`.
   Arbitrary ambient variables, including unknown provider credentials, agent

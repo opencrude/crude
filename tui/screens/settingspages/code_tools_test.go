@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -227,8 +228,6 @@ func TestCodeToolsSettingsDetailsAndRemovalNeedExactNativeDecision(t *testing.T)
 			t.Fatalf("accountability missing %q", want)
 		}
 	}
-	s.lsp.detailPage = "files"
-	s.lsp.showDetail()
 	if !strings.Contains(s.lsp.form.Field("tool-files").FieldState().Value.String(), "manifest.json") {
 		t.Fatal("exact files absent")
 	}
@@ -311,14 +310,14 @@ func TestCodeToolsSettingsMountedInventoryAndFailure(t *testing.T) {
 			t.Fatal("unmanaged tool not keyboard reachable")
 		}
 		plain := bufferPlain(paintAccountSurface(t, s, size.W, size.H))
-		if !strings.Contains(plain, "outside Crude") || !strings.Contains(plain, "cannot remove") {
+		if !strings.Contains(plain, "outside Crude") || !strings.Contains(plain, "cannot delete") {
 			t.Fatalf("unmanaged protection not rendered:\n%s", plain)
 		}
 		if strings.Contains(plain, "[ Save ]") {
 			t.Fatal("inventory offered preference Save")
 		}
 	}
-	if s.lsp.bar.ActionEnabled("settings.code-tools.remove") {
+	if s.lsp.bar.ActionEnabled("lsp.tool.uninstall") || s.lsp.bar.ActionEnabled("lsp.tool.delete") {
 		t.Fatal("unmanaged tool offered removal")
 	}
 	stub.err = errors.New("disk unavailable")
@@ -418,10 +417,8 @@ func TestLanguageToolsMountedManagedRemovalAndExternalProtection(t *testing.T) {
 			}
 			h.host.MarkLayout()
 			h.host.Layout()
-			h.host.Focus(h.surface.lsp.tabs.ID())
-			h.press(tea.KeyPressMsg{Code: tea.KeyRight})
 			if h.surface.lsp.form.Field("configure/fixture") == nil {
-				t.Fatal("launch tab did not contain the tool's configuration")
+				t.Fatal("the tool page did not contain the tool's configuration")
 			}
 			h.host.Focus(h.surface.lsp.form.ID())
 			if !h.surface.lsp.form.FocusField("configure/fixture") {
@@ -435,11 +432,13 @@ func TestLanguageToolsMountedManagedRemovalAndExternalProtection(t *testing.T) {
 			if h.surface.lsp.draft != nil || h.surface.lsp.detail == nil {
 				t.Fatal("back from configuration did not return to the tool")
 			}
-			if !h.surface.lsp.bar.ActionEnabled("settings.code-tools.remove") {
+			if !h.surface.lsp.bar.ActionEnabled("lsp.tool.uninstall") {
 				t.Fatal("managed tool has no removal review")
 			}
 			h.host.Focus(h.surface.lsp.bar.ID())
-			h.surface.lsp.bar.FocusFirst()
+			if labels := h.surface.lsp.bar.ButtonLabels(); !h.surface.lsp.bar.FocusButton(slices.Index(labels, "Delete…")) {
+				t.Fatalf("managed tool has no Delete button: %q", labels)
+			}
 			result := h.host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 			if result.Cmd == nil {
 				t.Fatal("removal did not request a preview")
@@ -460,8 +459,10 @@ func TestLanguageToolsMountedManagedRemovalAndExternalProtection(t *testing.T) {
 				t.Fatalf("external tool was duplicated: %v", h.surface.lsp.table.Rows())
 			}
 			h.surface.lsp.openTool()
-			if h.surface.lsp.bar.ActionEnabled("settings.code-tools.remove") || m.codeTools.detail != "" {
-				t.Fatal("external tool was given a destructive action")
+			// Delete removes only the server you configured; Crude never
+			// offers to uninstall a program that it did not install.
+			if h.surface.lsp.bar.ActionEnabled("lsp.tool.uninstall") || m.codeTools.detail != "" {
+				t.Fatal("external program was offered for uninstall")
 			}
 		})
 	}
@@ -514,7 +515,7 @@ func TestLanguageToolsModelReplacementCancelsOldReview(t *testing.T) {
 	}
 }
 
-func TestLanguageToolsDetailTabsMountedKeyboardJourney(t *testing.T) {
+func TestLanguageToolsDetailIsOnePageKeyboardJourney(t *testing.T) {
 	for _, size := range []ui.Size{{W: 124, H: 30}, {W: 80, H: 24}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			tool := insight.CodeTool{
@@ -541,46 +542,30 @@ func TestLanguageToolsDetailTabsMountedKeyboardJourney(t *testing.T) {
 			h.host.MarkLayout()
 			h.host.Layout()
 
-			tabsID := ui.ComponentID("settings/language-tools/detail-tabs")
-			if !h.host.Focus(tabsID) {
-				t.Fatal("detail tabs are not mounted")
+			// The tool page is one short page: no tabs, and its switch,
+			// facts, files and configurations are all reachable in order.
+			if _, mounted := h.host.ScreenRect(ui.ComponentID("settings/language-tools/detail-tabs")); mounted {
+				t.Fatal("the tool page still mounts tabs")
 			}
 			plain := bufferPlain(paintAccountSurface(t, h.surface, size.W, size.H))
-			for _, label := range []string{"Overview", "Launch", "Files"} {
-				if !strings.Contains(plain, label) {
-					t.Fatalf("%s tab is not visible at %v:\n%s", label, size, plain)
+			for _, gone := range []string{"Overview", "Launch", "History"} {
+				if strings.Contains(plain, gone) {
+					t.Fatalf("the tool page still shows %q at %v:\n%s", gone, size, plain)
 				}
 			}
-			h.press(tea.KeyPressMsg{Code: tea.KeyRight})
-			if h.surface.lsp.form.Field("configure/fixture") == nil {
-				t.Fatal("Launch tab did not expose the language configuration")
+			for _, want := range []string{"Details", "Files", "Disable ]", "Delete… ]"} {
+				if !strings.Contains(plain, want) {
+					t.Fatalf("%s is not visible at %v:\n%s", want, size, plain)
+				}
 			}
-			h.press(tea.KeyPressMsg{Code: tea.KeyRight})
+			h.host.Focus(h.surface.lsp.form.ID())
+			for _, id := range []string{"tool-overview", "tool-files", "configure/fixture"} {
+				if !h.surface.lsp.form.FocusField(id) {
+					t.Fatalf("%s is not keyboard reachable", id)
+				}
+			}
 			if field := h.surface.lsp.form.Field("tool-files"); field == nil || !strings.Contains(field.FieldState().Value.String(), "manifest.json") {
-				t.Fatal("Files tab did not expose the exact managed files")
-			}
-			if strings.Contains(plain, "History") {
-				t.Fatal("store history must not be a tab")
-			}
-			rect, ok := h.host.ScreenRect(tabsID)
-			if !ok {
-				t.Fatal("detail tabs have no bounds")
-			}
-			clickX := -1
-			for x := 0; x < rect.W; x++ {
-				index, _ := h.surface.lsp.tabs.HitTest(x)
-				if index == 2 {
-					clickX = x
-					break
-				}
-			}
-			if clickX < 0 {
-				t.Fatal("Files tab has no pointer target")
-			}
-			h.host.Handle(tea.MouseClickMsg{X: rect.X + clickX, Y: rect.Y, Button: tea.MouseLeft})
-			h.host.Handle(tea.MouseReleaseMsg{X: rect.X + clickX, Y: rect.Y, Button: tea.MouseLeft})
-			if h.surface.lsp.form.Field("tool-files") == nil {
-				t.Fatal("pointer did not switch to the Files tab")
+				t.Fatal("the tool page does not show the exact managed files")
 			}
 		})
 	}
@@ -809,40 +794,40 @@ func TestLanguageToolsRefreshIsVisibleOnNarrowPage(t *testing.T) {
 	}
 }
 
-func TestLanguageToolsWorkspaceActionsFitAtDesktopAndPhoneWidths(t *testing.T) {
+// The collection keeps only actions that do something on this page. The
+// server limit stays in Code Intelligence; the removal review appears only
+// when Crude installed a tool.
+func TestLanguageToolsListActionsAreDirectAtDesktopAndPhoneWidths(t *testing.T) {
 	for _, width := range []int{160, 80, 50} {
 		m := New(theme.DefaultDark(), setting.App{LSP: setting.DefaultLSP()}, nil)
 		m.SelectCategory(catLanguageServers)
 		h := newEditorHarness(t, m, width, 22)
+		stub := &codeToolsStub{}
+		m.Update(h.surface.SetCodeTools(stub)())
+		h.surface.SetModel(m)
+		h.host.MarkLayout()
+		h.host.Layout()
 		catalog := h.surface.lsp
-		r, ok := catalog.bar.ButtonBounds("lsp.workspace.menu")
-		if !ok || r.Empty() {
-			t.Fatalf("width %d: workspace menu missing", width)
-		}
-		menu := h.surface.LanguageToolActions(LanguageToolActionsMsg{Target: m}, func(result ui.EventResult) {
-			if operation, ok := result.Cmd().(LanguageServerControlMsg); !ok || !operation.Request.All {
-				t.Fatal("not a workspace action")
+		for _, gone := range []string{"lsp.workspace.menu", "lsp.capacity", "settings.code-tools.remove-unused"} {
+			if _, shown := catalog.bar.ButtonBounds(gone); shown {
+				t.Fatalf("width %d: %s is still on the action bar", width, gone)
 			}
-		})
-		for i, label := range []string{"Start all", "Stop all", "Restart all"} {
-			item := menu.Sections[0].Items[i]
-			if item.Label != label {
-				t.Fatalf("workspace action = %q, want %q", item.Label, label)
+		}
+		for _, action := range []string{"lsp.setup", "lsp.add", "settings.code-tools.refresh"} {
+			if r, shown := catalog.bar.ButtonBounds(action); !shown || r.Empty() || r.X+r.W > catalog.bar.Bounds().W {
+				t.Fatalf("width %d: %s is not visible: %+v", width, action, r)
 			}
-			item.Action()
 		}
-		limit, ok := catalog.bar.ButtonBounds("lsp.capacity")
-		bar, _ := h.host.ScreenRect(catalog.bar.ID())
-		if !ok || limit.Empty() || bar.Empty() || catalog.status.Y >= catalog.bar.Bounds().Y ||
-			(width == 160 && (limit.Y != r.Y || limit.X <= r.X)) {
-			t.Fatalf("width %d: server limit not on workspace action bar: %+v", width, limit)
+		if catalog.status.Y >= catalog.bar.Bounds().Y {
+			t.Fatalf("width %d: status is not above the actions", width)
 		}
-		click := h.host.Handle(tea.MouseClickMsg{X: bar.X + limit.X + 1, Y: bar.Y + limit.Y, Button: tea.MouseLeft})
-		if click.Cmd == nil {
-			t.Fatalf("width %d: server limit did not take pointer input", width)
-		}
-		if msg, ok := click.Cmd().(NavigateMsg); !ok || msg.Target != m || msg.Page != "code-intelligence" || msg.Field != "max-servers" {
-			t.Fatalf("width %d: server limit opened the wrong setting", width)
+		stub.inventory = insight.CodeToolInventory{Tools: []insight.CodeTool{{ID: "fixture", Package: "fixture", Version: "v1"}}}
+		m.Update(h.surface.handleCodeToolsAction(ui.Action{ID: "settings.code-tools.refresh"}).Cmd())
+		h.surface.SetModel(m)
+		h.host.MarkLayout()
+		h.host.Layout()
+		if r, shown := catalog.bar.ButtonBounds("settings.code-tools.remove-unused"); !shown || r.Empty() {
+			t.Fatalf("width %d: the unused tool review is missing with a Crude-installed tool", width)
 		}
 	}
 }
@@ -860,8 +845,6 @@ func TestLanguageToolsRemovingCustomConfigurationReturnsToList(t *testing.T) {
 	h.surface.lsp.openTool()
 	h.host.MarkLayout()
 	h.host.Layout()
-	h.host.Focus(h.surface.lsp.tabs.ID())
-	h.press(tea.KeyPressMsg{Code: tea.KeyRight})
 	h.host.Focus(h.surface.lsp.form.ID())
 	if !h.surface.lsp.form.FocusField("configure/custom-fixture") {
 		t.Fatal("custom configuration is not reachable")
@@ -983,11 +966,11 @@ func TestLanguageToolsShowServerStateAndControlExactInstances(t *testing.T) {
 	if got := buttons(); !strings.Contains(got, "Stop,Restart") {
 		t.Fatalf("failed tool buttons = %q", got)
 	}
-	result := s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.server.restart"})
+	result := s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.tool.restart"})
 	if result.Cmd == nil {
 		t.Fatal("Restart produced no request")
 	}
-	if msg, ok := result.Cmd().(LanguageServerControlMsg); !ok || msg.Request.Action != "restart" || len(msg.Request.Targets) != 1 || msg.Request.Targets[0].ID != "fx-1" || msg.Request.All {
+	if msg, ok := result.Cmd().(LanguageServerControlMsg); !ok || len(msg.Requests) != 1 || msg.Requests[0].Action != "restart" || len(msg.Requests[0].Targets) != 1 || msg.Requests[0].Targets[0].ID != "fx-1" || msg.Requests[0].All || msg.Subject != "fixture-server" {
 		t.Fatalf("restart request = %#v", result.Cmd())
 	}
 	push(statuscenter.LSPServerHealth{ID: "fx-1", Name: "fixture-server", Command: "fixture-server", Status: "Stopped"})
@@ -995,7 +978,7 @@ func TestLanguageToolsShowServerStateAndControlExactInstances(t *testing.T) {
 		t.Fatalf("stopped tool buttons = %q", got)
 	}
 	push(statuscenter.LSPServerHealth{ID: "fx-1", Name: "fixture-server", Command: "/opt/bin/fixture-server", ConfiguredCommand: "fixture-server", Connected: true})
-	if msg, ok := s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.server.stop"}).Cmd().(LanguageServerControlMsg); !ok || msg.Request.Action != "stop" || msg.Request.Targets[0].ID != "fx-1" {
+	if msg, ok := s.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.tool.stop"}).Cmd().(LanguageServerControlMsg); !ok || len(msg.Requests) != 1 || msg.Requests[0].Action != "stop" || msg.Requests[0].Targets[0].ID != "fx-1" {
 		t.Fatalf("stop request = %#v", msg)
 	}
 	// The server's folder reads as a path of this system, not as a URI. On
@@ -1070,26 +1053,19 @@ func TestLanguageToolActionsStageOnlyTheExactConfiguration(t *testing.T) {
 		}
 		t.Fatalf("menu did not offer %s", label)
 	}
-	choose(one, "Disable configuration")
+	choose(one, "Disable")
 	selected, _ := c.table.Selected()
 	if selected.ID != two || m.lspLanguages["fixture-one"].Enabled || !m.lspLanguages["fixture-two"].Enabled {
 		t.Fatal("menu acted on the selected row instead of its origin")
 	}
-	choose(one, "Enable configuration")
+	choose(one, "Enable")
 	choose(one, "Edit configuration")
 	if c.editing != "fixture-one" {
 		t.Fatal("Edit did not go directly to the chosen configuration")
 	}
 	c.back()
-	choose(one, "Remove configuration")
+	choose(one, "Remove")
 	if _, present := m.lspLanguages["fixture-one"]; present || m.lspLanguages["fixture-two"].Command != "two-lsp" {
 		t.Fatal("remove draft affected the wrong configuration")
-	}
-	result := c.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.capacity"})
-	if !result.Handled || result.Cmd == nil {
-		t.Fatal("Server limit did not request navigation")
-	}
-	if msg, ok := result.Cmd().(NavigateMsg); !ok || msg.Target != m || msg.Page != "code-intelligence" {
-		t.Fatal("Server limit requested the wrong Settings page")
 	}
 }

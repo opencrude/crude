@@ -79,8 +79,8 @@ func (s *Session) PrepareCompaction(agentID string) (PreparedCompaction, convers
 	s.orchMu.Unlock()
 	operationID := newCompactionOperationID()
 	// A running turn owns the context; it compacts at its next safe boundary.
-	if id, handed := orchestrator.requestCompaction(operationID); handed {
-		return PreparedCompaction{}, s.requestedCompactionResult(agentID, id, operationID)
+	if request := orchestrator.requestCompaction(operationID); request.id != "" {
+		return PreparedCompaction{}, s.requestedCompactionResult(agentID, request, operationID)
 	}
 	if !s.hasActiveContext() {
 		return PreparedCompaction{}, conversation.CompactResultMsg{Desc: compactionNothingText}
@@ -91,9 +91,9 @@ func (s *Session) PrepareCompaction(agentID string) (PreparedCompaction, convers
 	}
 	// A turn reserved before the registration saw no compaction; hand the
 	// request to it. Later reservations see the registration and wait.
-	if id, handed := orchestrator.requestCompaction(operationID); handed {
+	if request := orchestrator.requestCompaction(operationID); request.id != "" {
 		s.releaseUnstartedCompaction(operationID)
-		return PreparedCompaction{}, s.requestedCompactionResult(agentID, id, operationID)
+		return PreparedCompaction{}, s.requestedCompactionResult(agentID, request, operationID)
 	}
 	return prepared, conversation.CompactResultMsg{}
 }
@@ -117,18 +117,20 @@ func (s *Session) hasActiveContext() bool {
 // ends now (a request's own retry wait ends on the same request through
 // turnloop.Agent.CompactionWake), so the compaction does not wait for a
 // request that may keep failing.
-func (s *Session) requestedCompactionResult(agentID, id, requested string) conversation.CompactResultMsg {
+func (s *Session) requestedCompactionResult(agentID string, request manualCompaction, requested string) conversation.CompactResultMsg {
+	if request.taken {
+		return conversation.CompactResultMsg{Desc: compactionRunningText}
+	}
+	if request.id != requested {
+		return conversation.CompactResultMsg{OperationID: request.id, Desc: compactionPendingText}
+	}
 	s.orchMu.Lock()
 	orchestrator := s.orchestrators[agentID]
 	s.orchMu.Unlock()
-	retrying := s.wakeRecovery(agentID) || orchestrator.waitingToRetry()
-	switch {
-	case id != requested:
-		return conversation.CompactResultMsg{OperationID: id, Desc: compactionPendingText}
-	case retrying:
-		return conversation.CompactResultMsg{OperationID: id, Desc: compactionRetryingText}
+	if s.wakeRecovery(agentID) || orchestrator.waitingToRetry() {
+		return conversation.CompactResultMsg{OperationID: request.id, Desc: compactionRetryingText}
 	}
-	return conversation.CompactResultMsg{OperationID: id, Desc: compactionRequestedText}
+	return conversation.CompactResultMsg{OperationID: request.id, Desc: compactionRequestedText}
 }
 
 // registerCompaction reserves the session's one exclusive compaction. From

@@ -136,8 +136,11 @@ shows:
   goes out again with the compacted context. The footer then says "Compaction
   starts now. Then Crude sends the failed request again." The checkpoint
   always covers the complete current context: a checkpoint prepared earlier in
-  the background is discarded, never adopted with raw recent history behind it. A repeated `/compact` reports the request
-  already accepted. If the turn ends before another step, the request becomes
+  the background is discarded, never adopted with raw recent history behind it.
+  A repeated `/compact` reports **already requested** while waiting and
+  **already running** during preparation, extraction, retries and saving.
+  It adds no second row or operation. After success, failure or cancellation,
+  a new `/compact` can start. If the turn ends before it takes the request, the request becomes
   the exclusive operation above and runs before any other turn. This also holds
   when the turn fails or the user stops it: Stop ends the turn's execution, not
   the `/compact`, and the compaction after Stop starts no queued input. A second

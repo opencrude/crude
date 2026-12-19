@@ -181,7 +181,7 @@ func (c *agentCatalog) rebuildBar() {
 	} else {
 		row, ok := c.table.Selected()
 		ok = ok && c.table.Marks().Count() == 0
-		buttons = []ui.ActionBarButton{{Label: "Add", Action: "agents.add", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Edit", Action: "agents.edit", Enabled: ok}, {Label: "Clone", Action: "agents.duplicate", Enabled: ok}, {Label: "Remove", Action: "agents.remove", Variant: ui.VariantDanger, Enabled: ok && strings.HasPrefix(row.ID, "profile/")}}
+		buttons = []ui.ActionBarButton{{Label: "Add", Action: "agents.add", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Edit", Action: "agents.edit", Enabled: ok}, {Label: "Clone", Action: "agents.duplicate", Enabled: ok}, {Label: "Remove", Action: "agents.remove", Variant: ui.VariantDanger, Enabled: ok && strings.HasPrefix(row.ID, "profile/") || c.markedProfiles()}}
 	}
 	c.stackActions = c.draft == nil && c.Bounds().W > 0 && c.barWidth(buttons) > c.Bounds().W
 	if c.stackActions {
@@ -191,6 +191,17 @@ func (c *agentCatalog) rebuildBar() {
 		c.bar.SetButtons(buttons...)
 		c.more.SetButtons()
 	}
+}
+
+// markedProfiles reports a selection that includes a reusable agent.
+// Built-in roles cannot be removed and stay as they are.
+func (c *agentCatalog) markedProfiles() bool {
+	for _, row := range c.table.MarkedRows() {
+		if strings.HasPrefix(row.ID, "profile/") {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *agentCatalog) barWidth(buttons []ui.ActionBarButton) int {
@@ -886,6 +897,9 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 			c.apply()
 		}
 	case "agents.remove":
+		if c.draft == nil && c.markedProfiles() {
+			return c.owner.reviewAgentRows(c.table.MarkedRows())
+		}
 		if id, ok := strings.CutPrefix(row.ID, "profile/"); ok && c.draft == nil && c.table.Marks().Count() == 0 {
 			return c.owner.requestPrompt(PromptMsg{Kind: PromptRemoveAgent, ID: id})
 		}

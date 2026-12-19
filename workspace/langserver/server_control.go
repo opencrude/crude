@@ -89,6 +89,10 @@ func (m *Manager) ControlServers(ctx context.Context, request insight.LSPServerC
 	}
 	for _, target := range request.Targets {
 		state := m.states[target.ID]
+		if state != nil && !state.closing && state.epoch == m.settingsGeneration &&
+			m.serverInstanceLocked(state) == target.InstanceID && state.teardownErr != nil {
+			return usertext.InputError("Crude could not confirm that the previous server stopped. Open Workspace for details.")
+		}
 		if state == nil || state.closing || state.teardownErr != nil || state.epoch != m.settingsGeneration || m.serverInstanceLocked(state) != target.InstanceID || !canControlServer(state, request.Action) {
 			return usertext.InputError("A selected server has changed. Check its current state in Language Tools.")
 		}

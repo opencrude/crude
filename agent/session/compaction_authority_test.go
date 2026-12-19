@@ -176,6 +176,12 @@ func TestActiveTurnAcceptsHumanCompactionOnce(t *testing.T) {
 	if got := o.takeCompactionRequest(7); got != first.OperationID || o.takeCompactionRequest(7) != "" {
 		t.Fatalf("take=%q want exactly once %q", got, first.OperationID)
 	}
+	o.finishCompactionRequest(6, first.OperationID)
+	o.finishCompactionRequest(7, "another-operation")
+	if op, repeat := s.PrepareCompaction(s.sessionID); op.Run != nil || repeat.OperationID != "" || repeat.Desc != compactionRunningText {
+		t.Fatalf("repeat during extraction = %+v", repeat)
+	}
+	o.finishCompactionRequest(7, first.OperationID)
 	if o.sealCompactionRequests(7) != "" {
 		t.Fatal("consumed request was handed off again")
 	}
@@ -184,6 +190,32 @@ func TestActiveTurnAcceptsHumanCompactionOnce(t *testing.T) {
 		t.Fatalf("request after the turn sealed its end=%+v", late)
 	}
 	s.releaseUnstartedCompaction(prepared.OperationID)
+}
+
+func TestStopCannotAdmitAnotherManualCompaction(t *testing.T) {
+	for _, taken := range []bool{false, true} {
+		s, _ := compactableSession(t)
+		o := NewOrchestrator(s.sessionID, s)
+		s.orchestrators = map[string]*Orchestrator{s.sessionID: o}
+		_, cancel := context.WithCancel(t.Context())
+		o.turnGeneration, o.turnCancel = 1, cancel
+		_, first := s.PrepareCompaction(o.ID)
+		if first.OperationID == "" || taken && o.takeCompactionRequest(1) != first.OperationID {
+			t.Fatalf("first request = %+v", first)
+		}
+		o.CancelTurn()
+		if op, again := s.PrepareCompaction(o.ID); op.Run != nil || taken && again.Desc != compactionRunningText || !taken && again.OperationID != first.OperationID {
+			t.Fatalf("repeat during Stop (taken=%v) = %+v", taken, again)
+		}
+		handoff := o.sealCompactionRequests(1)
+		if taken && handoff != "" || !taken && handoff != first.OperationID {
+			t.Fatalf("handoff (taken=%v) = %q", taken, handoff)
+		}
+		if op, _ := s.PrepareCompaction(o.ID); op.Run != nil || o.sealCompactionRequests(1) != "" {
+			t.Fatal("repeat raced the turn-end handoff")
+		}
+		o.endTurn(1)
+	}
 }
 
 func compactableContext() []provider.ChatMessage {

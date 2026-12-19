@@ -284,7 +284,8 @@ func (s *WorkspaceSettingsSurface) syncAccountControls() {
 	for _, action := range []string{"settings.account.edit", "settings.account.clone"} {
 		s.accountBar.SetEnabled(action, ok && !busy)
 	}
-	s.accountMoreBar.SetEnabled("settings.account.remove", ok && !busy)
+	// Remove also acts on a selection of several accounts.
+	s.accountMoreBar.SetEnabled("settings.account.remove", (ok || s.accounts.table.Marks().Count() > 0) && !busy)
 	s.accountAdd.SetEnabled("settings.account.begin-add", !busy)
 	if s.model.accountEditor != nil {
 		label := "Update account"
@@ -617,7 +618,11 @@ func (s *WorkspaceSettingsSurface) SettleSave(target *Model, err error) (again, 
 	if s == nil || s.model == nil || target == nil || s.model != target || !target.Saving() {
 		return false, false
 	}
+	languages := s.model.lspLanguagesBase
 	again = s.model.FinishSave(err)
+	if err == nil && !reflect.DeepEqual(languages, s.model.lspLanguagesBase) {
+		s.model.codeTools.planSaved = true
+	}
 	s.lsp.refreshRows()
 	s.syncAccountControls()
 	return again, true
@@ -1547,7 +1552,9 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 	case "settings.group":
 		if first := s.firstMarked(); first != "" {
-			return s.requestRowMenu(first)
+			msg := s.rowTarget(first)
+			msg.Group = true
+			return s.requestMenu(msg)
 		}
 		return ui.EventResult{Handled: true}
 	case "settings.clear-group":
@@ -1640,7 +1647,10 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		}
 		return s.submitAccountChange(change)
 	case "settings.account.remove":
-		if s.model.accountBusy || s.accounts.table.Marks().Count() > 0 {
+		if s.accounts.table.Marks().Count() > 0 && !s.model.accountBusy {
+			return s.reviewAccountRows(s.accounts.table.MarkedRows())
+		}
+		if s.model.accountBusy {
 			return ui.EventResult{Handled: true}
 		}
 		account, ok := s.model.accounts[s.model.accountID]
@@ -1655,6 +1665,28 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		}
 		delete(s.model.agents.AgentProfiles, msg.ID)
 		s.agents.notice = "Agent removed."
+		s.agents.refreshRows()
+		s.focusID(s.agents.table.ID())
+		s.model.changed(false)
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
+	case "settings.account.confirm-remove-group":
+		ids, _ := action.Payload.([]string)
+		if s.model.accountBusy || len(ids) == 0 {
+			return ui.EventResult{Handled: true}
+		}
+		s.accounts.table.Marks().Clear()
+		s.model.accountRemovals, s.model.accountsRemoved = ids, 0
+		return s.nextAccountRemoval()
+	case "settings.agent.confirm-remove-group":
+		msg, ok := action.Payload.(PromptMsg)
+		if !ok || msg.Kind != PromptRemoveAgent || len(msg.IDs) == 0 || !s.PromptRelevant(msg) {
+			return ui.EventResult{Handled: true}
+		}
+		for _, id := range msg.IDs {
+			delete(s.model.agents.AgentProfiles, id)
+		}
+		s.agents.table.Marks().Clear()
+		s.agents.notice = fmt.Sprintf("Removed %d agents.", len(msg.IDs))
 		s.agents.refreshRows()
 		s.focusID(s.agents.table.ID())
 		s.model.changed(false)
@@ -1910,11 +1942,28 @@ func (s *WorkspaceSettingsSurface) requestPrompt(msg PromptMsg) ui.EventResult {
 	msg.Target, msg.scope = owner, owner.Scope()
 	switch msg.Kind {
 	case PromptRemoveAgent:
+		if len(msg.IDs) > 0 {
+			msg.beforeAgents = make(map[string][]byte, len(msg.IDs))
+			for _, id := range msg.IDs {
+				if msg.beforeAgents[id] = owner.agentProfileBytes(id); msg.beforeAgents[id] == nil {
+					return ui.EventResult{Handled: true}
+				}
+			}
+			break
+		}
 		msg.beforeAgent = owner.agentProfileBytes(msg.ID)
 		if msg.beforeAgent == nil {
 			return ui.EventResult{Handled: true}
 		}
 	case PromptRemoveAccount:
+		if len(msg.IDs) > 0 {
+			msg.beforeAccounts = make(map[string]provider.Account, len(msg.IDs))
+			for _, id := range msg.IDs {
+				msg.beforeAccounts[id] = provider.CloneAccount(owner.accounts[id])
+			}
+			msg.AccountUses = s.groupAccountUses(msg.IDs)
+			break
+		}
 		before := provider.CloneAccount(owner.accounts[msg.ID])
 		msg.beforeAccount = &before
 		msg.AccountUses = setting.AccountUses(s.accountRemovalSettings(), msg.ID)
@@ -1944,6 +1993,97 @@ func (s *WorkspaceSettingsSurface) requestPrompt(msg PromptMsg) ui.EventResult {
 	}}
 }
 
+// reviewAccountRows asks once to remove every selected account.
+func (s *WorkspaceSettingsSurface) reviewAccountRows(rows []ui.TableRow) ui.EventResult {
+	var ids []string
+	for _, row := range rows {
+		if _, ok := s.model.accounts[row.ID]; ok {
+			ids = append(ids, row.ID)
+		}
+	}
+	switch len(ids) {
+	case 0:
+		return ui.EventResult{Handled: true}
+	case 1:
+		s.model.selectAccount(ids[0])
+		s.accounts.table.Marks().Clear()
+		s.syncAccountControls()
+		return s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.remove"})
+	}
+	return s.requestPrompt(PromptMsg{Kind: PromptRemoveAccount, IDs: ids, Label: fmt.Sprintf("%d accounts", len(ids))})
+}
+
+// reviewAgentRows asks once to remove every selected reusable agent.
+func (s *WorkspaceSettingsSurface) reviewAgentRows(rows []ui.TableRow) ui.EventResult {
+	var ids []string
+	for _, row := range rows {
+		if id, ok := strings.CutPrefix(row.ID, "profile/"); ok {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return ui.EventResult{Handled: true}
+	}
+	return s.requestPrompt(PromptMsg{Kind: PromptRemoveAgent, IDs: ids, Label: fmt.Sprintf("%d agents", len(ids))})
+}
+
+// groupAccountUses lists what removing each account changes, under the
+// account's name.
+func (s *WorkspaceSettingsSurface) groupAccountUses(ids []string) []string {
+	saved := s.accountRemovalSettings()
+	var lines []string
+	for _, id := range ids {
+		lines = append(lines, setting.AccountName(s.model.accounts, id)+":")
+		uses := setting.AccountUses(saved, id)
+		if len(uses) == 0 {
+			uses = []string{"No settings use it."}
+		}
+		for _, use := range uses {
+			lines = append(lines, "  "+use)
+		}
+	}
+	return lines
+}
+
+// nextAccountRemoval asks the core to remove the next confirmed account.
+func (s *WorkspaceSettingsSurface) nextAccountRemoval() ui.EventResult {
+	m := s.model
+	for len(m.accountRemovals) > 0 {
+		id := m.accountRemovals[0]
+		m.accountRemovals = m.accountRemovals[1:]
+		if _, ok := m.accounts[id]; !ok {
+			continue
+		}
+		m.accountID = id
+		change, err := m.accountSelectionChange("remove")
+		if err != nil {
+			continue
+		}
+		change.RemovalPreview = setting.AccountRemovalPreview(s.accountRemovalSettings(), id)
+		return s.submitAccountChange(change)
+	}
+	return ui.EventResult{Handled: true}
+}
+
+// ContinueAccountRemovals removes the next account of a confirmed group
+// after the core removed the previous one. When the group is complete it
+// returns the text that reports the result.
+func (s *WorkspaceSettingsSurface) ContinueAccountRemovals() (tea.Cmd, string) {
+	m := s.model
+	if m == nil || m.accountBusy {
+		return nil, ""
+	}
+	if len(m.accountRemovals) > 0 {
+		return s.nextAccountRemoval().Cmd, ""
+	}
+	removed := m.accountsRemoved
+	m.accountsRemoved = 0
+	if removed > 1 {
+		return nil, fmt.Sprintf("Removed %d accounts.", removed)
+	}
+	return nil, "Account removed."
+}
+
 // Account removal writes the application layer, not a Settings draft.
 func (s *WorkspaceSettingsSurface) accountRemovalSettings() setting.App {
 	saved := s.model.appDefaults
@@ -1967,10 +2107,33 @@ func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
 		current, ok := s.model.planResetPrompt()
 		return ok && s.accountsOpen() && msg.PlanReset != nil && current == *msg.PlanReset
 	case PromptRemoveAgent:
+		if len(msg.IDs) > 0 {
+			if !s.agentsOpen() || s.model.Scope() != msg.scope || s.agents.draft != nil {
+				return false
+			}
+			for _, id := range msg.IDs {
+				if !slices.Equal(s.model.agentProfileBytes(id), msg.beforeAgents[id]) {
+					return false
+				}
+			}
+			return true
+		}
 		row, selected := s.agents.table.Selected()
 		return s.agentsOpen() && s.model.Scope() == msg.scope && s.agents.draft == nil && s.agents.table.Marks().Count() == 0 &&
 			selected && row.ID == "profile/"+msg.ID && msg.beforeAgent != nil && slices.Equal(s.model.agentProfileBytes(msg.ID), msg.beforeAgent)
 	case PromptRemoveAccount:
+		if len(msg.IDs) > 0 {
+			if !s.accountsOpen() || len(s.model.accountRemovals) > 0 {
+				return false
+			}
+			for _, id := range msg.IDs {
+				current, ok := s.model.accounts[id]
+				if !ok || !reflect.DeepEqual(current, msg.beforeAccounts[id]) {
+					return false
+				}
+			}
+			return slices.Equal(msg.AccountUses, s.groupAccountUses(msg.IDs))
+		}
 		current, ok := s.model.accounts[msg.ID]
 		return ok && s.accountsOpen() && s.model.accountID == msg.ID && msg.beforeAccount != nil && reflect.DeepEqual(current, *msg.beforeAccount) &&
 			slices.Equal(msg.AccountUses, setting.AccountUses(s.accountRemovalSettings(), msg.ID))

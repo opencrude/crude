@@ -79,13 +79,13 @@ func TestCodeToolsMountedSettingsJourneyAndSafeConfirmation(t *testing.T) {
 			x, y := 0, 0
 			_, cmd := app.Update(tea.MouseClickMsg{X: x + r.X + 1, Y: y + r.Y + 1, Button: tea.MouseRight})
 			runAppCommand(t, app, cmd)
-			if app.LastContextMenu == nil || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Review removal") {
+			if app.LastContextMenu == nil || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Delete…") {
 				t.Fatal("right click did not offer the exact installation review")
 			}
 			menu := app.LastContextMenu
 			for range menu.FlatItems {
 				i, j, ok := menu.FlatItemAt(menu.Cursor)
-				if ok && menu.Sections[i].Items[j].Label == "Review removal…" {
+				if ok && menu.Sections[i].Items[j].Label == "Delete…" {
 					break
 				}
 				_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyDown})

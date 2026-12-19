@@ -158,6 +158,32 @@ second, click the same row, and use F4 to check that its overview opened.
 Choose the click cell from the native grid, not a headless layout. Finish
 with `quit:F9`, and run the desktop and compact captures one at a time.
 
+For Language Tools actions, use a viewmodel test binary with
+`CRUDE_VISUAL_LANGUAGE_TOOL_ACTIONS=1` and
+`-test.run=^TestLanguageToolActionsVisualAcceptance$`. Use F4 to check that
+the collection has no Workspace servers or Server limit button and to focus
+the tools. Press Shift+F10 to open the selected tool's menu and Enter to
+choose Disable. Use F5 to check the footer feedback, then Enter to open the
+tool and F6 to check that its page has no tabs and has Enable on its action
+bar. Finish with `quit:F9`. The evidence
+file reads `PASS language tool actions`. Capture 160×40 and 80×24.
+
+For agent state icons, use a viewmodel test binary with
+`CRUDE_VISUAL_AGENT_STATES=1` and
+`-test.run=^TestAgentStateIconsVisualAcceptance$`. The fixture opens the
+Agents view with agents that ask a question, run, own a background command,
+are paused and are idle. Use F4 to check that **Current agents** lists them in
+that order with their icons and that no retired shape is painted, then
+`quit:F9`. The evidence file reads `PASS agent state icons`. Capture 160×40
+and 80×24.
+
+For the Agents page details, use a viewmodel test binary with
+`CRUDE_VISUAL_AGENT_DETAILS=1` and
+`-test.run=^TestWorkspaceAgentDetailsVisualAcceptance$`. Use F4 to open the
+Agents page, F5 to open a saved agent's details, F6 to check the header and
+tiles and F6 again to scroll one page, then `quit:F9`. The evidence file
+reads `PASS agent details`. Capture 160×40 and 80×24.
+
 For the Files menu, use a viewmodel test binary with
 `CRUDE_VISUAL_TREE_REVEAL=1` and
 `-test.run=^TestTreeDesktopRevealVisualAcceptance$`. Use F2 to open the
@@ -201,6 +227,14 @@ Available steps:
 | `sleep:<seconds>` | Wait without capturing. |
 | `mark:<label>` | Append the label and the Unix time in milliseconds to `marks.tsv` in the output folder. Put it right before an input step to time that input against an external observer. |
 | `shot[:label]` | Save an additional screenshot. |
+
+For the failed-server action, run the viewmodel test binary with
+`CRUDE_VISUAL_PROBLEMS_RESTART=1` and
+`-test.run=TestProblemsRestartVisualAcceptance`. Press F2, click **Restart
+failed servers**, then use `quit:F9`. Check that the warning remains visible
+and the footer says **Restart blocked. See Workspace.** The fixture writes
+`PASS problems restart` to `CRUDE_CAPTURE_EVIDENCE` after the program exits.
+Capture at 160×40 and 80×24; the narrow action wraps below the filter.
 
 Ready waits fail if the product exits or the window closes. A previous run's
 evidence is refused. `quit:` must be the last step; it checks the product exit,
