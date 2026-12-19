@@ -256,11 +256,19 @@ func (m *App) agentSidebarItems() []ui.ListItem {
 		Icon:    ui.AddIcon.ForFont(nerd),
 		Command: true,
 	}}
+	return append(items, m.agentTreeItems(m.activity.searchingAgents())...)
+}
+
+// agentTreeItems are the open agents as the Agents list shows them: each
+// main agent with its subagents, folded by the shell's choices. A search
+// shows every branch.
+func (m *App) agentTreeItems(searching bool) []ui.ListItem {
 	if m.ws.AgentMgr() == nil {
-		return items
+		return nil
 	}
+	nerd := panelchrome.NerdFont(m.Theme)
+	var items []ui.ListItem
 	roots := m.ws.AgentMgr().Orchestrators()
-	searching := m.activity.searchingAgents()
 	var appendTree func(*agentstate.Node, int, bool)
 	appendTree = func(n *agentstate.Node, depth int, last bool) {
 		if n == nil {
@@ -426,15 +434,24 @@ func (m *App) handleSidebarActivate(item ui.ListItem) tea.Cmd {
 		return nil
 	case item.ID == sidebarItemNewAgent:
 		return m.launcherNewSession()
-	case strings.HasPrefix(item.ID, "agent:"):
-		m.restoreAgent(strings.TrimPrefix(item.ID, "agent:"))
+	case strings.HasPrefix(item.ID, "agent:") || m.activity.view == activityAgents:
+		return m.activateAgentRow(item, m.openPreviousAgent)
+	}
+	return nil
+}
+
+// activateAgentRow opens the agent of an Agents list row: an open agent shows
+// its tab; a saved agent, or a saved subagent's parent, opens through open.
+func (m *App) activateAgentRow(item ui.ListItem, open func(string) tea.Cmd) tea.Cmd {
+	if id, ok := strings.CutPrefix(item.ID, "agent:"); ok {
+		m.restoreAgent(id)
 		return nil
-	case m.activity.view == activityAgents && strings.HasPrefix(item.ID, sidebarItemSavedChildPrefix):
-		if target, ok := item.Payload.(previousChildTarget); ok {
-			return m.openPreviousAgent(target.rootSession)
-		}
-	case m.activity.view == activityAgents && strings.HasPrefix(item.ID, sidebarItemPreviousPrefix):
-		return m.openPreviousAgent(strings.TrimPrefix(item.ID, sidebarItemPreviousPrefix))
+	}
+	if target, ok := item.Payload.(previousChildTarget); ok {
+		return open(target.rootSession)
+	}
+	if id, ok := strings.CutPrefix(item.ID, sidebarItemPreviousPrefix); ok {
+		return open(id)
 	}
 	return nil
 }
@@ -480,6 +497,8 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return cmd
 	}
 	switch action.ID {
+	case actionBugReportOpen, actionBugReportCancel, actionBugReportAttach:
+		return m.handleBugReportAction(action.ID)
 	case question.InspectAgentAction, confirmation.InspectAgentAction:
 		m.inspectPromptAgent(m.agents.promptForScreen(action.Payload))
 		return nil

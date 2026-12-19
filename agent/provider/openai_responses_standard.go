@@ -17,6 +17,13 @@ type OpenAIResponsesStandard struct {
 	OpenAIStandard
 }
 
+// JSONSchemaFields uses the Responses text format, also used by Codex.
+func (*OpenAIResponsesStandard) JSONSchemaFields(name string, schema map[string]any) map[string]any {
+	return map[string]any{"text": map[string]any{"format": map[string]any{
+		"type": "json_schema", "name": name, "strict": true, "schema": schema,
+	}}}
+}
+
 func (s *OpenAIResponsesStandard) Info() ProtocolInfo {
 	return ProtocolInfo{
 		ID:             "openai-responses",
@@ -634,7 +641,8 @@ func (r *openAIResponse) toChatResponse() (*ChatResponse, error) {
 				case "output_text":
 					text.WriteString(part.Text)
 				case "refusal":
-					text.WriteString(firstNonEmpty(part.Refusal, part.Text))
+					msg.Refusal = firstNonEmpty(part.Refusal, part.Text)
+					text.WriteString(msg.Refusal)
 				}
 			}
 		case "function_call", "custom_tool_call", "video_read_call", "video_metadata_call":

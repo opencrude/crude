@@ -55,7 +55,7 @@ func usageReport(now time.Time) projectstore.UsageReport {
 	}
 }
 
-// Overview shows the cost of this session, today, the last seven days and
+// Overview shows the cost of this agent, today, the last seven days and
 // the workspace, a daily chart and a table by model with lined-up columns.
 func TestOverviewShowsCostTilesChartAndModels(t *testing.T) {
 	now := time.Now()
@@ -63,7 +63,7 @@ func TestOverviewShowsCostTilesChartAndModels(t *testing.T) {
 	overview.now = func() time.Time { return now }
 	overview.SetData(OverviewData{Report: usageReport(now), Session: SessionSpend{Cost: statuscenter.CostValue{USD: 167.11, Known: true}, Requests: 1110}, Read: now})
 	screen := paint(t, overview, 140, 40)
-	for _, want := range []string{"This session", "$167.11", "1,110 requests", "Today", "$12.50", "Last 7 days", "$15.00", "This workspace", "Cost per day", "highest $12.50", "today", "By model", "claude-opus-5-5", "4.2M", "3.9M", "$12.00", "80%", "2 requests had no known price"} {
+	for _, want := range []string{"This agent", "$167.11", "1,110 requests", "Today", "$12.50", "Last 7 days", "$15.00", "This workspace", "Cost per day", "highest $12.50", "today", "By model", "claude-opus-5-5", "4.2M", "3.9M", "$12.00", "80%", "2 requests had no known price"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("Overview is missing %q:\n%s", want, screen)
 		}
@@ -156,7 +156,7 @@ func TestOverviewRefreshKeepsTotalsAndScroll(t *testing.T) {
 	}
 }
 
-// The workspace tile counts sessions, else requests, never "0 sessions",
+// The workspace tile counts agents, else requests, never "0 agents",
 // and drops the start date before it truncates.
 func TestOverviewWorkspaceTileFitsItsDetail(t *testing.T) {
 	now := time.Now()
@@ -165,22 +165,22 @@ func TestOverviewWorkspaceTileFitsItsDetail(t *testing.T) {
 	report := usageReport(now)
 	since := "since " + Day(time.Unix(0, report.First), now)
 	overview.SetData(OverviewData{Report: report, Read: now})
-	if wide := paint(t, overview, 140, 40); !strings.Contains(wide, "1 session "+since) {
+	if wide := paint(t, overview, 140, 40); !strings.Contains(wide, "1 agent "+since) {
 		t.Fatalf("wide workspace tile lacks its sessions and start:\n%s", wide)
 	}
-	if narrow := paint(t, overview, 84, 40); !strings.Contains(narrow, "1 session") || strings.Contains(narrow, "…") {
+	if narrow := paint(t, overview, 84, 40); !strings.Contains(narrow, "1 agent") || strings.Contains(narrow, "…") {
 		t.Fatalf("narrow workspace tile must drop the date, not truncate:\n%s", narrow)
 	}
 	report.Sessions = nil
 	overview.SetData(OverviewData{Report: report, Read: now})
-	if screen := paint(t, overview, 140, 40); strings.Contains(screen, "0 sessions") || !strings.Contains(screen, "50 requests "+since) {
+	if screen := paint(t, overview, 140, 40); strings.Contains(screen, "0 agents") || !strings.Contains(screen, "50 requests "+since) {
 		t.Fatalf("a report without sessions counts requests:\n%s", screen)
 	}
 }
 
 func TestOverviewSaysWhyTotalsAreMissing(t *testing.T) {
 	overview := NewOverview(ui.NewTokenSet(theme.DefaultDark()))
-	if screen := paint(t, overview, 100, 12); !strings.Contains(screen, "Reading the cost of every session") {
+	if screen := paint(t, overview, 100, 12); !strings.Contains(screen, "Reading the cost of every agent") {
 		t.Fatalf("loading:\n%s", screen)
 	}
 	overview.SetData(OverviewData{Problem: "Crude cannot read the cost of this workspace: disk is busy"})
@@ -205,7 +205,7 @@ func TestStorageShowsCategoriesAndCleanups(t *testing.T) {
 		{ID: projectstore.StorageOther},
 	}}})
 	screen := paint(t, storage, 140, 30)
-	for _, want := range []string{"Crude keeps 5 GB for this workspace", "Sessions", "3 GB", "72 sessions", "Temporary files", "200 MB in closed sessions can be removed", "Remove…", "Local History", "Clean up…", "Worktrees", "Remove finished…", "Workspace index", "Measure again"} {
+	for _, want := range []string{"Crude keeps 5 GB for this workspace", "Agents", "3 GB", "72 agents", "Temporary files", "200 MB in closed agents can be removed", "Remove…", "Local History", "Clean up…", "Worktrees", "Remove finished…", "Workspace index", "Measure again"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("Storage is missing %q:\n%s", want, screen)
 		}
@@ -238,7 +238,7 @@ func TestCompactReportsKeepActionsBesideTheTrack(t *testing.T) {
 		{ID: projectstore.StorageWorktrees, Bytes: 1 << 30},
 	}}})
 	narrow := strings.Join(strings.Fields(paint(t, s, 40, 24)), " ")
-	if !strings.Contains(narrow, "Open sessions keep theirs.") {
+	if !strings.Contains(narrow, "Open agents keep theirs.") {
 		t.Fatalf("the compact cleanup explanation is clipped: %s", narrow)
 	}
 	for _, w := range []int{20, 32, 40, 52, 94} {
@@ -311,15 +311,15 @@ func TestOverviewEndSurvivesScrollbarReflow(t *testing.T) {
 func TestNewHubShowsNoticesByDefault(t *testing.T) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	hub := New(tokens, map[Tab]ui.Component{
-		TabNotices:  ui.NewButton("notices-page", "Notices page", "noop"),
-		TabTabs:     ui.NewButton("tabs-page", "Tabs page", "noop"),
-		TabSessions: ui.NewButton("sessions-page", "Sessions page", "noop"),
+		TabNotices: ui.NewButton("notices-page", "Notices page", "noop"),
+		TabTabs:    ui.NewButton("tabs-page", "Tabs page", "noop"),
+		TabAgents:  ui.NewButton("agents-page", "Agents page", "noop"),
 	})
 	if got := hub.Active(); got != TabNotices {
 		t.Fatalf("new hub shows %q, want %q", got, TabNotices)
 	}
 	screen := paint(t, hub, 100, 12)
-	if !strings.Contains(screen, "Notices page") || strings.Contains(screen, "Sessions page") || strings.Contains(screen, "Tabs page") {
+	if !strings.Contains(screen, "Notices page") || strings.Contains(screen, "Agents page") || strings.Contains(screen, "Tabs page") {
 		t.Fatalf("new hub does not paint the Notices page:\n%s", screen)
 	}
 }
@@ -331,7 +331,7 @@ func TestHubSwitchesPagesFromItsStrip(t *testing.T) {
 	hub := New(tokens, map[Tab]ui.Component{TabOverview: overview, TabTabs: ui.NewButton("tabs-page", "Tabs page", "noop"), TabStorage: storage})
 	hub.SetActive(TabOverview)
 	screen := paint(t, hub, 140, 20)
-	for _, want := range []string{"Overview", "Tabs", "Sessions", "Local History", "Storage", "Cost and use"} {
+	for _, want := range []string{"Overview", "Tabs", "Agents", "Local History", "Storage", "Cost and use"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("hub is missing %q:\n%s", want, screen)
 		}

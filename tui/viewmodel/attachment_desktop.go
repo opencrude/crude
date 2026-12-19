@@ -75,6 +75,11 @@ func (m *App) clientDesktopOpener(directory bool) func(string, bool) error {
 // desktopTargetName treats both host path dialects as data and preserves the
 // extension for OS file associations, without creating special Windows names.
 func desktopTargetName(source string) string {
+	return "preview-" + desktopBaseName(source)
+}
+
+// desktopBaseName is a safe leaf for a caller-supplied filename prefix.
+func desktopBaseName(source string) string {
 	name := path.Base(strings.ReplaceAll(source, "\\", "/"))
 	name = strings.Map(func(r rune) rune {
 		if r < ' ' || strings.ContainsRune(`<>:"/\|?*`, r) {
@@ -86,8 +91,7 @@ func desktopTargetName(source string) string {
 	if name == "" || name == "." || name == ".." {
 		name = "preview"
 	}
-	// A fixed prefix also keeps Windows device names (CON, NUL, COM1…) ordinary.
-	return "preview-" + name
+	return name
 }
 
 // A remote directory is an explicit local listing, never a pretend project clone.

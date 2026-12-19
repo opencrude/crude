@@ -143,26 +143,51 @@ func (l *locations) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	return l.List.Handle(ctx, evt)
 }
 
+// The path and item count share one navigation row. The next row is for
+// actions on this folder: search, sort, then creation in a folder picker.
 func (s *Screen) layoutNavigation(ctx ui.LayoutContext, content ui.Rect) int {
+	width := max(0, content.W-2)
+	s.breadcrumb.Layout(ctx, pickerRect(content, 1, 0, width, 1))
+	end := 1 + width
 	s.newFolder.Layout(ctx, ui.Rect{})
-	if s.mode != ModeFolder {
-		s.filter.Layout(ctx, pickerRect(content, 1, 0, content.W-2, 1))
-		s.breadcrumb.Layout(ctx, pickerRect(content, 1, 1, content.W-2, 1))
-		if content.H >= 10 {
-			return 3
-		}
-		return 2
+	if s.mode == ModeFolder {
+		w := s.newFolder.Measure(ctx, ui.Loose(width, 1)).W
+		s.newFolder.Layout(ctx, pickerRect(content, end-w, 1, w, 1))
+		end -= w + 1
 	}
-	// Let a long path use the full row. Search and creation remain in reach
-	// even when a host has more drives than will fit in the viewport.
-	s.breadcrumb.Layout(ctx, pickerRect(content, 1, 0, content.W-2, 1))
-	buttonW := s.newFolder.Measure(ctx, ui.Loose(max(0, content.W-8), 1)).W
-	s.newFolder.Layout(ctx, pickerRect(content, content.W-buttonW-1, 1, buttonW, 1))
-	s.filter.Layout(ctx, pickerRect(content, 1, 1, content.W-buttonW-3, 1))
-	if content.H >= 6 {
+	// Never replace the word Sort with an ambiguous icon. Shorten the
+	// order first. Keep the unshortened name in the menu in every size.
+	chevron := " " + ui.DropdownChevron(s.tokens)
+	label := "Sort: " + SortLabel(s.SortOrder()) + chevron
+	if end-ui.ButtonWidth(label)-2 < s.filter.hintWidth() {
+		label = "Sort" + chevron
+	}
+	w := ui.ButtonWidth(label)
+	if end-w-2 >= 9 {
+		s.sort.SetLabel(label)
+		s.sort.Layout(ctx, pickerRect(content, end-w, 1, w, 1))
+		end -= w + 1
+	} else {
+		s.sort.Layout(ctx, ui.Rect{})
+	}
+	s.filter.Layout(ctx, pickerRect(content, 1, 1, end-1, 1))
+	if content.H >= 10 || s.mode == ModeFolder && content.H >= 6 {
 		return 3
 	}
 	return 2
+}
+
+// focusAfterSort is the next stop after the sort control.
+func (s *Screen) focusAfterSort() {
+	switch {
+	case s.mode == ModeFolder:
+		s.focusID(NewFolderID)
+	case s.VisibleCount() > 0:
+		s.FocusTree()
+	default:
+		s.actions.FocusFirst()
+		s.focusID(ActionsID)
+	}
 }
 
 func (s *Screen) layoutLocations(ctx ui.LayoutContext, content ui.Rect, y, height int) int {
@@ -197,7 +222,7 @@ func (s *Screen) paintNavigation(buf *surface.CellBuffer, x, y int) {
 		return
 	}
 	bg, stroke := s.tokens.Color(ui.ColorPopupBg), s.tokens.Color(ui.ColorPopupDivider)
-	if s.mode == ModeFolder && tree.Y == 3 {
+	if tree.Y == 3 {
 		buf.WriteString(x, y+tree.Y-1, strings.Repeat(string(ui.FirstRune(s.tokens.Glyphs().BorderH, '─')), s.Bounds().W), stroke, bg, 0)
 	}
 }

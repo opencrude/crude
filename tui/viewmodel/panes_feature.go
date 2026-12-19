@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/tui/filetree"
 	"crude/tui/screens/shelltabs"
 	"crude/tui/window"
 )
@@ -16,6 +17,9 @@ type panesFeature struct {
 	lastEditorPath string
 	layout         *mainPaneLayout
 	filePicker     *paneFilePickerOwner
+	// filePickerSort is this client's order in file windows; nil is the
+	// default, folders first by name.
+	filePickerSort *filetree.SortOrder
 	fileOpenSeq    uint64
 	// restoreCeiling accepts the pane opens queued by one layout
 	// restoration. A later deliberate open raises fileOpenSeq above it

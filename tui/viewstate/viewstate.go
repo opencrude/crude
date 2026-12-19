@@ -45,7 +45,25 @@ type Memory struct {
 	// SettingsScope is the scope the Settings pages showed: application or
 	// workspace. Empty means application.
 	SettingsScope string `json:"settings_scope,omitempty"`
+	// FileSort is the order this client chose in file windows; absent is
+	// folders first by name.
+	FileSort *FileSort `json:"file_sort,omitempty"`
 }
+
+// FileSort is a file window's sort order. An unknown key is ignored.
+type FileSort struct {
+	Key          string `json:"key"`
+	Descending   bool   `json:"descending,omitempty"`
+	FoldersFirst bool   `json:"folders_first,omitempty"`
+}
+
+// The keys of FileSort.
+const (
+	FileSortName     = "name"
+	FileSortModified = "modified"
+	FileSortSize     = "size"
+	FileSortType     = "type"
+)
 
 // Pane is one docked pane's open documents and selected document.
 type Pane struct {

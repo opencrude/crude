@@ -138,6 +138,7 @@ type App struct {
 	remotes         *remoteManagerState
 	desktop         desktopNotices
 	webLink         *webLinkPrompt
+	bugReport       *bugReportState
 	onboarding      onboardingState
 	projectTools    projectToolsState
 	commandOutputs  map[string]*commandOutputWindow
@@ -631,6 +632,7 @@ func (m *App) openTextOverlayWindow() {
 // WindowFrame owns the file picker's visual chrome; WM owns its interactions.
 func (m *App) openFilePickerWindow() {
 	m.overlayHost.Close(ui.OverlayFilePicker)
+	m.applyFilePickerSort()
 
 	folderMode := m.FilePicker.Mode() == filepickerscreen.ModeFolder
 	saveMode := m.FilePicker.Mode() == filepickerscreen.ModeSaveFile
@@ -686,6 +688,9 @@ func (m *App) openFilePickerWindow() {
 	)
 	wm.CenterOnScreen(win, m.width, m.height)
 	m.overlayHost.Open(ui.OverlayFilePicker, win, ui.ModalDialogPolicy(), func() {
+		if m.bugReport != nil {
+			m.bugReport.picking = false
+		}
 		m.panes.filePicker = nil
 		m.settings.fileChoice = nil
 		m.releaseRemoteFolders()

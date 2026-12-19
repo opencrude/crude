@@ -1,15 +1,10 @@
 package provider
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"strings"
-	"time"
-
-	"crude/internal/retry"
 )
 
 // compactExchange sends the two distinct requests in native compaction. The
@@ -46,79 +41,13 @@ func (x *compactExchange) send(ctx context.Context, path string, body []byte) ([
 	if resp.StatusCode/100 != 2 {
 		return nil, readStatusError(resp, c.dial.MaxResponseBytes)
 	}
-	defer resp.Body.Close()
-	data, err := readBounded(resp.Body, c.dial.MaxResponseBytes)
-	if err != nil || !strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
-		return data, err
-	}
-	data, err = responsesStreamBody(data, c.proto)
-	if err != nil && strings.EqualFold(strings.TrimSpace(resp.Header.Get("x-should-retry")), "false") {
-		err = &streamRetryVetoError{cause: err}
-	}
-	if rejection := RejectedAccount(err); rejection != nil {
-		now := time.Now()
-		if delay, ok := retry.AdvisedDelay(resp, now); ok {
-			rejection.RecheckAt = now.Add(delay)
-		}
-		return nil, rejection
+	data, err := c.readCompletionBody(resp)
+	if errors.Is(err, errInvalidResponseStream) {
+		return nil, errNoWindow
 	}
 	return data, err
 }
 
-// A rate-limit failure as the first event rejects the write. Once any
-// earlier event has arrived, the same failure cannot rule out paid work.
-type firstEventRateLimit struct{ *APIError }
-
-func (e *firstEventRateLimit) Unwrap() error { return e.APIError }
-
-// responsesStreamBody rebuilds the final Responses object from a streamed
-// body. Completed output items fill an empty final output. The wire's own
-// decoder classifies a failure, just as it does for an ordinary request.
-func responsesStreamBody(data []byte, proto Protocol) ([]byte, error) {
-	var final map[string]any
-	var items []any
-	reader := NewSSEReader(bytes.NewReader(data))
-	for first := true; ; first = false {
-		frame, err := reader.Next()
-		if errors.Is(err, io.EOF) || bytes.Equal(bytes.TrimSpace(frame.Data), []byte("[DONE]")) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		var event struct {
-			Type     string
-			Item     any
-			Response map[string]any
-		}
-		if json.Unmarshal(frame.Data, &event) != nil {
-			return nil, errNoWindow
-		}
-		switch firstNonEmpty(event.Type, frame.Event) {
-		case "response.output_item.done":
-			items = append(items, event.Item)
-		case "response.completed", "response.incomplete":
-			final = event.Response
-		case "error", "response.failed":
-			_, cause := proto.NewStreamDecoder().Decode(frame)
-			if cause == nil {
-				return nil, errNoWindow
-			}
-			var api *APIError
-			if first && errors.As(cause, &api) && (rateLimitAPIError(api.codes()) || quotaAPIError(api.codes())) {
-				return nil, &firstEventRateLimit{api}
-			}
-			return nil, cause
-		}
-	}
-	if final == nil {
-		return nil, errNoWindow
-	}
-	if output, _ := final["output"].([]any); len(output) == 0 {
-		final["output"] = items
-	}
-	return json.Marshal(final)
-}
 func (x *compactExchange) post(ctx context.Context, q *ChatRequest, directive, label string) (nativeWindow, error) {
 	var empty nativeWindow
 	body, err := x.codec.compactBody(q, directive, x.client.requestExtras)

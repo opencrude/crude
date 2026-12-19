@@ -13,7 +13,6 @@ const (
 	CopyPaths       = "status.copy-paths"
 	ShowDetails     = "status.show-details"
 	HideDetails     = "status.hide-details"
-	ClearSessions   = "status.clear-sessions"
 	MarkRead        = "status.mark-read"
 	MarkUnread      = "status.mark-unread"
 	Dismiss         = "status.dismiss"
@@ -76,13 +75,6 @@ func (s *Surface) SelectionButtons() []ui.ActionBarButton {
 			buttons = append(buttons, button(MarkUnread, "Mark unread"))
 		}
 		return append(buttons, copyRows, clear)
-	case ViewSessions:
-		label := "Clear " + count + " sessions…"
-		if n == 1 {
-			label = "Clear 1 session…"
-		}
-		// Never give the destructive operation and deselection the same name.
-		return []ui.ActionBarButton{button(ClearSessions, label), copyRows, button(ShowDetails, "Show details"), button(HideDetails, "Hide details"), button(ui.SelectionClear, "Deselect all")}
 	default:
 		buttons := []ui.ActionBarButton{button(ShowDetails, "Show details"), button(HideDetails, "Hide details"), button(CopySummaries, "Copy "+count)}
 		for id := range s.list.list.Marks().IDs() {

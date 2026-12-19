@@ -1028,6 +1028,11 @@ func (f *Form) revealFocusedBounds() bool {
 	end := start + max(1, field.Bounds().H) - 1
 	off := f.scroll.Offset()
 	vh := f.scroll.Viewport()
+	// If the help text alone fills the viewport, reveal the control at
+	// the top instead of scrolling past it to the last line of help.
+	if vh > 0 {
+		end = min(end, start+vh-1)
+	}
 	if field.field.Expanded && len(field.section) > 0 && vh > 0 {
 		first := f.focused + 1
 		for first < f.focused+len(field.section) && !f.fields[first].field.CanFocus() {

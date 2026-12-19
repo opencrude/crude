@@ -34,79 +34,46 @@ func (w *sessionSelectionWorkspace) ClearSession(_ context.Context, request core
 	return nil
 }
 
-func TestWorkspaceSessionSelectionToolbar(t *testing.T) {
+func TestWorkspaceAgentsSelectionToolbar(t *testing.T) {
 	app := newTransitionApp(t)
 	for _, name := range []string{"Amber", "Blue", "Coral"} {
-		seedWorkspaceSession(t, app, name, "Project "+name)
+		seedSavedAgent(t, app, name, "Project "+name)
 	}
 	owner := &sessionSelectionWorkspace{Workspace: app.ws}
 	app.ws = owner
 	app.registerOverlayHandlers()
 	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 36})
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Sessions")
+	clickHubTab(t, app, "Agents")
 	for _, name := range []string{"Amber", "Coral"} {
 		x, y, ok := presentedTextAt(app, "Project "+name)
 		if !ok {
-			t.Fatalf("no saved session %s", name)
+			t.Fatalf("no saved agent %s:\n%s", name, bufferPlain(app.mainSurf.Buffer()))
 		}
 		questionDockSend(t, app, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
 		questionDockSend(t, app, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
 	}
-	for _, label := range []string{"2 selected", "[ Clear 2 sessions… ]", "[ Deselect all ]", "[x]", "[ ]"} {
+	// The bar names the same operations as the row menu of a checked row.
+	if got := len(app.hub.agents.list.MarkedItems()); got != 2 {
+		t.Fatalf("Ctrl+click checked %d rows, want 2", got)
+	}
+	for _, label := range []string{"[ Clear agents… ]", "[ Copy names ]", "[ Deselect all ]"} {
 		if _, _, ok := presentedTextAt(app, label); !ok {
-			t.Fatalf("no %q in selected Sessions:\n%s", label, bufferPlain(app.mainSurf.Buffer()))
+			t.Fatalf("no %q in the selected Agents page:\n%s", label, bufferPlain(app.mainSurf.Buffer()))
 		}
 	}
-	// Browsing a different row must not retarget a group operation.
-	app.hub.sessions.Select("session:Blue")
-	clickPresentedPromptText(t, app, "[ Show details ]")
-	if !app.hub.sessions.IsExpanded("session:Amber") || !app.hub.sessions.IsExpanded("session:Coral") || app.hub.sessions.IsExpanded("session:Blue") {
-		t.Fatal("Show details used the cursor instead of the two checked sessions")
-	}
-	questionDockSend(t, app, tea.WindowSizeMsg{Width: 86, Height: 26})
-	hub, ok := app.screenRectOf(workspacehub.HubID)
-	if !ok || !strings.Contains(paneJourneyText(app, hub), "2 selected") || !strings.Contains(paneJourneyText(app, hub), "[ Actions 2 ]") {
-		t.Fatalf("compact selection lost its count or actions in %v:\n%s", hub, paneJourneyText(app, hub))
-	}
-	// Size the actual panel, not the terminal that also holds the sidebar.
-	questionDockSend(t, app, tea.WindowSizeMsg{Width: app.width - hub.W + 78, Height: 26})
-	if _, _, ok := presentedTextAt(app, "[ Clear 2 sessions… ]"); !ok {
-		hub, _ := app.screenRectOf(workspacehub.HubID)
-		t.Fatalf("the primary group action disappeared in %v:\n%s", hub, paneJourneyText(app, hub))
-	}
-	clickPresentedPromptText(t, app, "[ More ]")
-	paneChooseMenu(t, app, "Hide details", true)
-	if app.hub.sessions.IsExpanded("session:Amber") || app.hub.sessions.IsExpanded("session:Coral") {
-		t.Fatal("the overflow action missed a checked session")
-	}
-	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 36})
-	clickPresentedPromptText(t, app, "[ Clear 2 sessions… ]")
+	clickPresentedPromptText(t, app, "[ Clear agents… ]")
 	slices.Sort(owner.previewed)
 	if !slices.Equal(owner.previewed, []string{"Amber", "Coral"}) || !app.overlayHost.IsOpen(sessionClearOverlay) || len(owner.cleared) != 0 {
 		t.Fatalf("previewed %v, cleared %v", owner.previewed, owner.cleared)
 	}
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
 	clickPresentedPromptText(t, app, "[ Deselect all ]")
-	if len(owner.cleared) != 0 || len(owner.previewed) != 2 || app.rootHost.Focused() != statusoverview.ListID {
-		t.Fatalf("Deselect changed data or lost focus: %v, %v, %s", owner.cleared, owner.previewed, app.rootHost.Focused())
+	if len(owner.cleared) != 0 || len(app.hub.agents.list.MarkedItems()) != 0 {
+		t.Fatalf("Deselect changed data or kept checks: %v", owner.cleared)
 	}
-	if _, _, ok := presentedTextAt(app, "[x]"); ok {
-		t.Fatal("deselection left a check column")
-	}
-	x, y, ok := presentedTextAt(app, "Project Blue")
-	if !ok {
-		t.Fatal("deselect hid the session")
-	}
-	questionDockSend(t, app, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
-	paneChooseMenu(t, app, "Select", true)
-	if _, _, ok := presentedTextAt(app, "[ Clear 1 session… ]"); !ok {
-		t.Fatal("Select in the row menu did not show the selection bar")
-	}
-	list, _ := app.screenRectOf(statusoverview.ListID)
-	questionDockClick(t, app, list.X+1, y)
-	if len(app.hub.sessions.MarkedItems()) != 0 || app.hub.sessions.IsExpanded("session:Blue") {
-		t.Fatal("last checkbox did not return to browsing")
+	if _, _, ok := presentedTextAt(app, "Clear agents"); ok {
+		t.Fatal("deselection left the group actions")
 	}
 }
 
@@ -191,8 +158,10 @@ func TestWorkspacePagesUseTheEntireStripWidth(t *testing.T) {
 			}
 			var id ui.ComponentID
 			switch tab {
-			case workspacehub.TabNotices, workspacehub.TabTabs, workspacehub.TabSessions:
+			case workspacehub.TabNotices, workspacehub.TabTabs:
 				id = statusoverview.SearchID
+			case workspacehub.TabAgents:
+				id = app.hub.agents.filterID()
 			case workspacehub.TabBoard:
 				id = "boardbrowser/tabs"
 			case workspacehub.TabMemory:

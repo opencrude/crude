@@ -172,10 +172,13 @@ type sidebarList struct {
 	// rowActions and compact place the touch menu mark in each row's last
 	// cell, so trailing details keep one gap before it.
 	rowActions, compact bool
+	// inset is the leading blank of every row: panelchrome.PadLeft beside
+	// the activity rail, none in a panel page.
+	inset int
 }
 
 func newSidebarList(root ui.ComponentID, tokens *ui.TokenSet) *sidebarList {
-	l := &sidebarList{Base: ui.NewBase(ui.NewID(root, "list")), tokens: tokens, hoverHeader: -1, retained: map[string]*section{}}
+	l := &sidebarList{Base: ui.NewBase(ui.NewID(root, "list")), tokens: tokens, hoverHeader: -1, retained: map[string]*section{}, inset: panelchrome.PadLeft}
 	l.filterID = ui.NewID(root, "filter")
 	first := newSection("", l.ID()+"/inner", ui.NewID(root, "scrollbar"), tokens, l.paintRow)
 	l.inner, l.sections = first.list, []*section{first}
@@ -497,7 +500,7 @@ func (l *sidebarList) sectionHeader(sec *section) ui.DisclosureRow {
 	if !sec.titled() || sec.headerY < 0 || sec.headerY >= r.H {
 		return ui.DisclosureRow{}
 	}
-	return ui.DisclosureRow{Y: sec.headerY, W: r.W, H: 1, Inset: 1, Label: sec.title, Count: sec.count, Expanded: sec.open && sec.bodyH > 0}
+	return ui.DisclosureRow{Y: sec.headerY, W: r.W, H: 1, Inset: l.inset, Label: sec.title, Count: sec.count, Expanded: sec.open && sec.bodyH > 0}
 }
 
 func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.VirtItem, localRow int, cursor ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
@@ -512,7 +515,7 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 	}
 	if item.Header {
 		label := rendering.TruncateLine(item.Label, max(1, w-2))
-		buf.WriteString(x+1, y, label, tokens.Color(ui.ColorMuted), cell.NoColor, cell.AttrBold)
+		buf.WriteString(x+l.inset, y, label, tokens.Color(ui.ColorMuted), cell.NoColor, cell.AttrBold)
 		return
 	}
 	state := ui.StateDefault
@@ -551,7 +554,7 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 		return
 	}
 	if parts.prefix != "" {
-		buf.WriteString(x+1, y, parts.prefix, tokens.TreeIndentFg(), bg, 0)
+		buf.WriteString(x+l.inset, y, parts.prefix, tokens.TreeIndentFg(), bg, 0)
 	}
 	// A status glyph keeps its own tone. Only a destination icon carries
 	// the open state; without one, put that emphasis on the label.
@@ -628,8 +631,8 @@ func (l *sidebarList) rowParts(item ui.ListItem, w int) rowParts {
 	if l.rowActions && l.compact {
 		pad = 2
 	}
-	cx := 1
-	remain := w - 1 - pad
+	cx := l.inset
+	remain := w - l.inset - pad
 	if prefixW := treePrefixWidth(item, w, iconW); prefixW > 0 {
 		var branch strings.Builder
 		for depth := 1; depth < item.Depth && 3*depth < prefixW; depth++ {

@@ -27,12 +27,17 @@ type viewMemoryMarks struct {
 	panes              uint64
 	settings           uint64
 	gitBranchFavorites uint64
+	// fileSort is the saved order; empty while the default applies.
+	fileSort viewstate.FileSort
 }
 
 func (m *App) viewMemoryMarks() viewMemoryMarks {
 	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), folds: m.agents.foldRevision, activity: m.activity.view, panes: m.paneMemoryMark()}
 	marks.settings = m.settingsPlacementMark()
 	marks.gitBranchFavorites = m.git.branchFavorites.revision
+	if order := fileSortMemory(m.panes.filePickerSort); order != nil {
+		marks.fileSort = *order
+	}
 	if m.tree.hiddenChoice != nil {
 		marks.showHidden = 1
 		if *m.tree.hiddenChoice {
@@ -72,6 +77,7 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 		m.agents.folded[id] = true
 	}
 	m.tree.hiddenChoice = memory.ShowHiddenFiles
+	m.panes.filePickerSort = fileSortFromMemory(memory.FileSort)
 	if m.Tree != nil {
 		m.savedViews.sidebarHidden = nil
 		m.Tree.Visible = !memory.SidebarHidden
@@ -197,6 +203,7 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	memory.Panes, memory.PaneLayout, memory.ActivePane, _ = m.captureViewPanes()
 	m.captureEditorFolds(memory.Panes)
 	memory.Settings, memory.SettingsScope = m.captureSettingsPlacement(), m.capturedSettingsScope()
+	memory.FileSort = fileSortMemory(m.panes.filePickerSort)
 	return memory
 }
 

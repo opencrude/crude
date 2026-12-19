@@ -138,7 +138,7 @@ func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 	if app.windowManager.Focused() != nil || app.rootHost.Focused() != focus || app.AgentView.ActiveID() != agent || app.Win.ActiveGroup() != group {
 		t.Fatal("hover stole focus or changed the active view")
 	}
-	for _, label := range []string{"Connection to core", "State        Connected", "Development", "Web link · end-to-end, post-quantum", "Round trip   [Normal] 38 ms", "Connections", "Close"} {
+	for _, label := range []string{"Connection to core", "State        Connected", "Development", "Web link · end-to-end, post-quantum", "Round trip   [Normal] 38 ms", "Connections", "Report a bug"} {
 		if text := connectionPopoverText(app); !strings.Contains(text, label) {
 			t.Fatalf("detail omitted %q: %s", label, text)
 		}

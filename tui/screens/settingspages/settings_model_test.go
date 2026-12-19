@@ -168,6 +168,11 @@ func TestSafetyAutoPermissionDefaultsAndRoundTrip(t *testing.T) {
 	c.draft.SetValue(fieldConnection, ui.StringValue("review"))
 	c.draft.SetValue(fieldModel, ui.StringValue("gpt-review"))
 	c.draft.SetValue("agent-instructions", ui.StringValue(" No deployments. "))
+	for _, id := range []string{fieldAutoPermDenyMode, fieldAutoPermUnresolved} {
+		if got := c.draft.Field(id).Value.String(); got != "ask" {
+			t.Fatalf("%s = %s, want Ask me", id, got)
+		}
+	}
 	if got := c.draft.Field(fieldAutoPermConfidence).Value.String(); got != "80" {
 		t.Fatalf("default confidence = %s", got)
 	}

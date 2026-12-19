@@ -166,7 +166,7 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 		}
 		out := coreprotocol.StartupBrowseResult{Drives: pathbrowse.Drives(), Places: folderkind.Places(), Path: directory.Path, NextOffset: directory.NextOffset, Truncated: directory.Truncated}
 		for _, entry := range directory.Entries {
-			out.Entries = append(out.Entries, coreprotocol.ClientDirectoryEntry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir, IsSymlink: entry.IsSymlink})
+			out.Entries = append(out.Entries, coreprotocol.ClientDirectoryEntry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir, IsSymlink: entry.IsSymlink, ModTime: entry.ModTime})
 		}
 		return rpccall.Respond(request, out)
 	case coreprotocol.StartupCatalog:

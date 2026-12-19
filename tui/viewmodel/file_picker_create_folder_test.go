@@ -31,6 +31,10 @@ func TestConnectedWorkspacePickerCreatesFolderOutsideCurrentProject(t *testing.T
 	frame.Host().Focus(filepicker.FilterID)
 	run := func(msg tea.Msg) { _, cmd := app.Update(msg); runAppCommand(t, app, cmd); app.View() }
 	run(tea.KeyPressMsg{Code: tea.KeyTab})
+	if frame.Host().Focused() != filepicker.SortID {
+		t.Fatal("Tab from the search field did not reach Sort")
+	}
+	run(tea.KeyPressMsg{Code: tea.KeyTab})
 	run(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !app.FilePicker.CreatingFolder() || frame.Host().Focused() != filepicker.FolderNameID {
 		t.Fatalf("New Folder did not focus its form, focus=%s", frame.Host().Focused())

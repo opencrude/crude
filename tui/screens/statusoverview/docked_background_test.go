@@ -51,8 +51,18 @@ func TestDockedSearchAndRowsMeetPanelEdges(t *testing.T) {
 		buf := surface.NewCellBuffer(size.W, size.H)
 		h.Paint(buf)
 		search, list, bar := s.search.Bounds(), s.list.Bounds(), s.listScroll.Bounds()
-		if got := buf.Get(0, list.Y+1).Char; got != ui.FirstRune(s.tokens.Glyphs().TreeCollapsed, '▸') {
-			t.Fatalf("the disclosure did not start at the search column: %q", got)
+		// Rows start at the search column; the accordion mark ends them.
+		if got := buf.Get(0, list.Y+1).Char; got != 'O' {
+			t.Fatalf("the row did not start at the search column: %q", got)
+		}
+		last := ' '
+		for x := list.X; x < list.X+list.W; x++ {
+			if r := buf.Get(x, list.Y+1).Char; r != ' ' && r != 0 {
+				last = r
+			}
+		}
+		if last != ui.FirstRune(ui.AccordionChevron(s.tokens, false), '▾') {
+			t.Fatalf("the row does not end with the closed accordion mark: %q", last)
 		}
 		if search.X != 0 || search.W != size.W || list.X != 0 || list.W+bar.W != size.W || buf.Get(0, 1).Char != '─' || buf.Get(size.W-1, 1).Char != '─' {
 			t.Fatalf("grid %v search %v list %v track %v", size, search, list, bar)

@@ -15,6 +15,13 @@ import (
 // Ollama, and any other provider offering an OpenAI-compatible endpoint.
 type OpenAIStandard struct{}
 
+// JSONSchemaFields encodes the Chat Completions response format.
+func (*OpenAIStandard) JSONSchemaFields(name string, schema map[string]any) map[string]any {
+	return map[string]any{"response_format": map[string]any{
+		"type": "json_schema", "json_schema": map[string]any{"name": name, "strict": true, "schema": schema},
+	}}
+}
+
 func (s *OpenAIStandard) Info() ProtocolInfo {
 	return ProtocolInfo{
 		ID:          "openai",

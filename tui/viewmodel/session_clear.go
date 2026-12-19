@@ -37,7 +37,7 @@ type sessionClearedMsg struct {
 func (m *App) previewSessionClear(ids ...string) tea.Cmd {
 	service, ok := m.ws.(shellport.SessionCleaner)
 	if !ok {
-		m.Feedback.NotifyInfo("Connect to the core to clear a session.")
+		m.Feedback.NotifyInfo("Connect to the core to clear an agent.")
 		return nil
 	}
 	owner, gen := m.ws, m.workspaces.switchGen.Load()
@@ -52,7 +52,7 @@ func (m *App) previewSessionClear(ids ...string) tea.Cmd {
 				break
 			}
 			if plan.SessionID != id || len(result.plans) > 0 && plan.Keep != result.plans[0].Keep {
-				result.err = errors.New("the selection or the clear settings changed. Review the sessions again")
+				result.err = errors.New("the selection or the clear settings changed. Review the agents again")
 				break
 			}
 			result.plans = append(result.plans, plan)
@@ -66,7 +66,7 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.showOperationError("Session cannot be cleared", msg.err)
+		m.showOperationError("The agent cannot be cleared", msg.err)
 		return
 	}
 	if len(msg.plans) == 0 {
@@ -93,7 +93,7 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 	if len(msg.plans) > 1 {
 		detail += "\nCrude stops at the first error."
 	}
-	reviewBatch(m, sessionClearOverlay, "Clear", "session", detail, msg.plans, func(p coreprotocol.SessionClearPlan) string { return p.Label }, func(plans []coreprotocol.SessionClearPlan) tea.Cmd {
+	reviewBatch(m, sessionClearOverlay, "Clear", "agent", detail, msg.plans, func(p coreprotocol.SessionClearPlan) string { return p.Label }, func(plans []coreprotocol.SessionClearPlan) tea.Cmd {
 		service := msg.owner.(shellport.SessionCleaner)
 		client := m.composer.draftClient
 		records := make([]*composerDraftRecord, len(plans))
@@ -133,17 +133,17 @@ func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
 		})
 	}
 	if msg.err != nil {
-		headline := "Could not finish clearing the session"
+		headline := "Could not finish clearing the agent"
 		if len(msg.cleared) > 0 {
-			headline = fmt.Sprintf("Cleared %d sessions before the operation stopped", len(msg.cleared))
+			headline = fmt.Sprintf("Cleared %d agents before the operation stopped", len(msg.cleared))
 		}
 		m.showOperationError(headline, errors.Join(msg.err, msg.draftErr))
 	} else if msg.draftErr != nil {
-		m.Feedback.NotifyErrorDetail(usertext.Join("Session cleared. Crude could not delete the draft for it in this window", usertext.Reason(msg.draftErr)), usertext.Detail(msg.draftErr))
+		m.Feedback.NotifyErrorDetail(usertext.Join("Agent cleared. Crude could not delete the draft for it in this window", usertext.Reason(msg.draftErr)), usertext.Detail(msg.draftErr))
 	} else if len(msg.cleared) > 1 {
-		m.Feedback.NotifyInfo(fmt.Sprintf("Cleared %d sessions.", len(msg.cleared)))
+		m.Feedback.NotifyInfo(fmt.Sprintf("Cleared %d agents.", len(msg.cleared)))
 	} else {
-		m.Feedback.NotifyInfo("Session cleared.")
+		m.Feedback.NotifyInfo("Agent cleared.")
 	}
 	return tea.Batch(m.loadRemotePromptHistory(), m.refreshMemoryBrowser())
 }

@@ -307,6 +307,9 @@ func TestDiagnosticWorkspaceDenseGatewayPreservesCanonicalStatusAndRevision(t *t
 			}
 		}
 	}
+	if usage := execute("usage-read", "diagnostics.workspace", inspect.Request{View: "usage", MaxBytes: 4096}); usage.Total == 0 {
+		t.Fatalf("the usage view read nothing: %+v", usage)
+	}
 	execute("core-read", "diagnostics.core", inspect.Request{MaxBytes: 4096})
 	var after uint64
 	if err := a.inspect(t.Context(), func() { after = a.revision }); err != nil {
@@ -446,7 +449,7 @@ func TestDiagnosticWorkspaceProblemsReadsClosedFactsInBoundedPages(t *testing.T)
 	before := w.LSPMgr.Version()
 	var store inspect.Store
 	page, err := store.Read(t.Context(), "agent", inspect.Request{View: "problems", Limit: 2, MaxBytes: 8192}, func(ctx context.Context) (inspect.Observation, error) {
-		return workspaceInspection(ctx, "test", nil, w.LSPMgr, nil, inspect.Request{View: "problems"})
+		return workspaceInspection(ctx, "test", nil, w.LSPMgr, nil, nil, inspect.Request{View: "problems"})
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -516,7 +519,7 @@ func TestDiagnosticWorkspaceLSPIncludesProgressAndBoundedServerEvidence(t *testi
 	}
 	manager.RefreshAssembly()
 	watchAwait(t, "one unchecked file", func() bool { return manager.ProjectInsights().ProjectCheckUnchecked == 1 })
-	observed, err := workspaceInspection(t.Context(), "test", nil, manager, nil, inspect.Request{View: "lsp"})
+	observed, err := workspaceInspection(t.Context(), "test", nil, manager, nil, nil, inspect.Request{View: "lsp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,7 +561,7 @@ func TestDiagnosticWorkspaceLSPReadsBoundedLiveEvidence(t *testing.T) {
 	w.LSPMgr.SetRuntime(diagnosticEvidenceRuntime{runtime})
 	installWatchProducer(w.LSPMgr, root)
 	watchAwait(t, "evidence server", func() bool { h := w.LSPMgr.ServerHealthSnapshots(); return len(h) == 1 && h[0].Connected })
-	observed, err := workspaceInspection(t.Context(), "test", nil, w.LSPMgr, nil, inspect.Request{View: "lsp"})
+	observed, err := workspaceInspection(t.Context(), "test", nil, w.LSPMgr, nil, nil, inspect.Request{View: "lsp"})
 	if err != nil {
 		t.Fatal(err)
 	}

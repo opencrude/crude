@@ -293,7 +293,7 @@ in a dedicated window: compile `./tui/viewmodel` with `go test -c`, set
 `-test.run ^TestAgentsAccordionNativeCapture$` to the visual capture workflow
 at 160×40 and 80×24. Escape closes the disposable fixture's trust prompt; F5
 starts a run on a user agent, as a sent prompt does; F6 opens the header
-workspace switcher on a long recent catalog; F7 opens **Workspace → Sessions**.
+workspace switcher on a long recent catalog; F7 opens **Workspace → Agents**.
 Mira was created first and used last; she appears first in both lists.
 F9 quits and writes `PASS` when the run closed Previous agents.
 `TestHeaderWorkspaceSwitcherSearchAndScroll` checks that the menu leaves the
@@ -848,6 +848,24 @@ It is a local benchmark, not an Artificial Analysis score. Design references:
 
 ### Live Auto Review
 
+`TestLiveChatGPTReview` is a separate opt-in check for the signed-in ChatGPT
+reviewer. Set `CRUDE_CHATGPT_REVIEW_CONFIG` to the absolute application config
+path. Select an enabled ChatGPT account on its official endpoint, the default
+review model and no extra restrictions. The test uses the account's existing
+access token without refreshing it or saving any profile changes. It spends
+plan usage. It submits synthetic proposals for a release lookup, a Python
+read and an unrequested deletion, and **never executes them**. Each needs
+a valid provider verdict and usage report, not a technical failure that
+happens to send the same decision to the user.
+
+```bash
+go test -count=1 -timeout=5m -v -run '^TestLiveChatGPTReview$' ./agent/session
+```
+
+`TestPermissionReviewerAcrossProtocols` covers all seven chat protocols
+offline. `TestCodexReviewRequiresCompletedResponse` checks large, unlabelled
+streams and rejects missing, contradictory or incomplete terminal events.
+
 `TestLiveAutoReview` is opt-in and billable. Select an absolute application
 config path with `CRUDE_REVIEW_CONFIG`. The test uses only the explicitly
 configured HTTPS Auto Review API-key account, model, network policy and review
@@ -1091,7 +1109,7 @@ before you use it: its open recovery incident makes the open take the
 recovery path. The journey opens each session, idles, pages through the whole
 transcript, scrolls with the wheel, resizes, runs chat find, shows every
 Workspace panel page, switches between the sessions, and watches the
-Workspace Tabs and Sessions selections while updates arrive. Commands run off
+Workspace Tabs and Agents selections while updates arrive. Commands run off
 the test goroutine as Bubble Tea runs them; only Update and View are timed.
 It prints each scenario's frame count, p95, frames over 16 ms and the worst
 message, fails when one frame exceeds `CRUDE_TEST_FRAME_BUDGET` (default

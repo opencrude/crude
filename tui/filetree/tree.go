@@ -4,6 +4,7 @@
 package filetree
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -20,20 +21,33 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// SortOption
+// Sort order
 // ---------------------------------------------------------------------------
 
-// SortOption controls how tree nodes are ordered within a directory.
-type SortOption int
+// SortKey names what a folder's entries are ordered by.
+type SortKey uint8
 
 const (
-	// SortByName sorts children alphabetically by name.
-	SortByName SortOption = iota
-	// SortByType sorts directories first, then files, then alphabetically.
-	SortByType
-	// SortByModified sorts by modification time (most recent first).
-	SortByModified
+	// SortName orders by name, ignoring case.
+	SortName SortKey = iota
+	// SortModified orders by the time the entry last changed.
+	SortModified
+	// SortSize orders files by their size in bytes.
+	SortSize
+	// SortType orders by file extension, then name.
+	SortType
 )
+
+// SortOrder is how a model orders the entries of each folder. Entries that
+// compare equal keep name order, so every order is total and stable.
+type SortOrder struct {
+	Key          SortKey
+	Descending   bool
+	FoldersFirst bool
+}
+
+// DefaultSortOrder lists folders first, then every entry by name from A to Z.
+func DefaultSortOrder() SortOrder { return SortOrder{Key: SortName, FoldersFirst: true} }
 
 // ---------------------------------------------------------------------------
 // TreeNode
@@ -101,8 +115,10 @@ type TreeNode struct {
 	// hasVisibleSiblingAfter is set by the visible tree projection.
 	hasVisibleSiblingAfter bool
 
-	// ModTime is the file modification time, used by SortByModified.
+	// ModTime is the file modification time, used by SortModified.
 	ModTime time.Time
+	// Size is the file size in bytes, used by SortSize. Folders have none.
+	Size int64
 
 	// DiagnosticCount aggregates LSP diagnostic counts for this node.
 	// For files: the count of diagnostics on this file.
@@ -125,6 +141,7 @@ type DirectoryEntry struct {
 	IsDir     bool
 	IsSymlink bool
 	ModTime   time.Time
+	Size      int64
 }
 
 // ModelOptions controls optional services and projections for a tree model.
@@ -370,8 +387,8 @@ type Model struct {
 	// clearing the filter restores their collapsed state.
 	filterAutoExpanded []string
 
-	// sortBy controls how children are ordered within a directory.
-	sortBy SortOption
+	// sortOrder controls how children are ordered within a directory.
+	sortOrder SortOrder
 
 	// showHidden controls whether dot-files (names starting with ".") appear.
 	showHidden bool
@@ -461,7 +478,7 @@ func NewFileTreeModelWithOptions(rootPath string, options ModelOptions) *Model {
 		rootPath:           absPath,
 		noLocalIO:          options.NoLocalIO,
 		nodes:              make(map[string]*TreeNode),
-		sortBy:             SortByType,
+		sortOrder:          DefaultSortOrder(),
 		showHidden:         true,
 		directoriesOnly:    options.DirectoriesOnly,
 		iconResolver:       NewIconResolver(),
@@ -561,6 +578,7 @@ func (m *Model) loadDirectory(node *TreeNode) error {
 		isDir := entry.IsDir()
 		isSymlink := false
 		var modTime time.Time
+		var size int64
 
 		// For symlinks and mod time we need to stat.
 		info, err := os.Lstat(childPath)
@@ -579,6 +597,9 @@ func (m *Model) loadDirectory(node *TreeNode) error {
 		if m.directoriesOnly && !isDir {
 			continue
 		}
+		if !isDir && info != nil {
+			size = info.Size()
+		}
 
 		// Re-use existing node if available (updates git status).
 		if existingNode, ok := existing[name]; ok {
@@ -586,7 +607,7 @@ func (m *Model) loadDirectory(node *TreeNode) error {
 			existingNode.IsDir = isDir
 			existingNode.IsSymlink = isSymlink
 			existingNode.Hidden = isHidden
-			existingNode.ModTime = modTime
+			existingNode.ModTime, existingNode.Size = modTime, size
 			if wasDir && !isDir {
 				for _, child := range existingNode.Children {
 					m.removeNodeIndex(child)
@@ -612,6 +633,7 @@ func (m *Model) loadDirectory(node *TreeNode) error {
 			Parent:    node,
 			Hidden:    isHidden,
 			ModTime:   modTime,
+			Size:      size,
 			Children:  nil, // lazy
 		}
 
@@ -733,7 +755,7 @@ func (m *Model) SetDirectoryEntries(path string, entries []DirectoryEntry) bool 
 				child.IsExpanded = false
 			}
 		}
-		child.ModTime = entry.ModTime
+		child.ModTime, child.Size = entry.ModTime, entry.Size
 		if m.remoteGitStatuses != nil {
 			child.GitStatus = m.remoteGitStatuses[childPath]
 		}
@@ -807,29 +829,55 @@ func (m *Model) removeNodeIndex(node *TreeNode) {
 }
 
 // sortChildren sorts a slice of TreeNode pointers according to the model's
-// current sort mode.
+// current sort order.
 func (m *Model) sortChildren(children []*TreeNode) {
-	sort.Slice(children, func(i, j int) bool {
-		a, b := children[i], children[j]
+	order := m.sortOrder
+	sort.SliceStable(children, func(i, j int) bool { return order.Less(children[i], children[j]) })
+}
 
-		switch m.sortBy {
-		case SortByName:
-			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
-
-		case SortByModified:
-			// Most recent first.
-			return a.ModTime.After(b.ModTime)
-
-		case SortByType:
-			fallthrough
-		default:
-			// Directories first, then files. Alphabetical within each group.
-			if a.IsDir != b.IsDir {
-				return a.IsDir // directories before files
-			}
-			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+// Less reports whether a lists before b in one folder.
+func (o SortOrder) Less(a, b *TreeNode) bool {
+	if o.FoldersFirst && a.IsDir != b.IsDir {
+		return a.IsDir
+	}
+	if c := o.compare(a, b); c != 0 {
+		if o.Descending {
+			return c > 0
 		}
-	})
+		return c < 0
+	}
+	return compareNames(a.Name, b.Name) < 0
+}
+
+func (o SortOrder) compare(a, b *TreeNode) int {
+	switch o.Key {
+	case SortModified:
+		return a.ModTime.Compare(b.ModTime)
+	case SortSize:
+		// Folders have size zero. Mixing name and size comparisons
+		// for a folder and two files would make the order cyclic.
+		return cmp.Compare(a.Size, b.Size)
+	case SortType:
+		if c := strings.Compare(sortExtension(a), sortExtension(b)); c != 0 {
+			return c
+		}
+	}
+	return compareNames(a.Name, b.Name)
+}
+
+func compareNames(a, b string) int {
+	if c := strings.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
+		return c
+	}
+	return strings.Compare(a, b)
+}
+
+// sortExtension is the lower-case extension of a file; folders have none.
+func sortExtension(node *TreeNode) string {
+	if node.IsDir {
+		return ""
+	}
+	return strings.ToLower(strings.TrimPrefix(filepath.Ext(node.Name), "."))
 }
 
 // ---------------------------------------------------------------------------
@@ -1417,27 +1465,24 @@ func (m *Model) ShowHidden() bool {
 // Sorting
 // ---------------------------------------------------------------------------
 
-// SetSortBy changes the sort mode and re-sorts all loaded children.
-func (m *Model) SetSortBy(sort SortOption) {
+// SetSortOrder changes the order and re-sorts every loaded folder.
+func (m *Model) SetSortOrder(order SortOrder) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.sortBy == sort {
+	if m.sortOrder == order {
 		return
 	}
-	m.sortBy = sort
-
-	// Re-sort every node that has loaded children.
+	m.sortOrder = order
 	m.resortAll(m.Root)
-
 	m.rebuildVisibleNodes()
 }
 
-// SortBy returns the current sort mode.
-func (m *Model) SortBy() SortOption {
+// SortOrder returns the current order.
+func (m *Model) SortOrder() SortOrder {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.sortBy
+	return m.sortOrder
 }
 
 // resortAll recursively re-sorts children of every node.
@@ -1571,11 +1616,14 @@ func (m *Model) handleFileModified(path string) {
 		return
 	}
 
-	// Update modification time.
+	// Refresh the file metadata used by the sort order.
 	if !m.noLocalIO {
 		info, err := os.Stat(path)
 		if err == nil {
 			node.ModTime = info.ModTime()
+			if !node.IsDir {
+				node.Size = info.Size()
+			}
 		}
 	}
 

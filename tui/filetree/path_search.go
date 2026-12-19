@@ -214,7 +214,7 @@ func NewSearchModelFromBase(base *Model, matches []PathMatch) *Model {
 	for path, node := range m.nodes {
 		source := base.NodeByPath(path)
 		if source != nil {
-			node.ModTime = source.ModTime
+			node.ModTime, node.Size = source.ModTime, source.Size
 		}
 	}
 	m.RefreshStatusFrom(base)

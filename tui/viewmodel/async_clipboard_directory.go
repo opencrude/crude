@@ -46,7 +46,8 @@ type clipboardAsyncRequestMsg struct {
 	result     <-chan clipboardAsyncResultMsg
 	text       string
 	editor     *editor.Editor
-	// composer is the draft an input paste completes into.
+	// A screenshot paste belongs to a report or a composer, never both.
+	report              *bugReportState
 	composer            composerTarget
 	inputEpoch          uint64
 	overlayEpoch        uint64
@@ -149,6 +150,7 @@ type appAsyncIOState struct {
 	detachedCommands        sync.WaitGroup
 	desktopCaches           []string
 	desktopLaunch           func(context.Context, string, bool) error
+	browserLaunch           func(context.Context, string) error
 	clientIONext            uint64
 	clientIOEpoch           uint64
 	clientIOJobs            map[uint64]context.CancelFunc
@@ -198,6 +200,7 @@ func asyncIOStateFor(m *App) *appAsyncIOState {
 		clipboardWorkerDone: make(chan struct{}),
 		clipboardStop:       make(chan struct{}),
 		desktopLaunch:       fileio.OpenDesktopPathContext,
+		browserLaunch:       fileio.OpenConfirmedWebURL,
 		clientIOJobs:        make(map[uint64]context.CancelFunc),
 	}
 	state.clipboardCond = sync.NewCond(&state.mu)
@@ -455,6 +458,10 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 		}
 		request.nativePaste.PasteText(result.content)
 	case clipboardAsyncPasteInputText, clipboardAsyncPasteInputImageFirst, clipboardAsyncPasteInputImage:
+		if request.report != nil {
+			m.applyBugScreenshot(request.report, result)
+			return nil
+		}
 		// The session composer is a shared projection of ActiveSession and a
 		// write-in belongs to its retained question. If that owner changed
 		// while the OS clipboard call was in flight, there is no safe draft to

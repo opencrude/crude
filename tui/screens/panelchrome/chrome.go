@@ -41,6 +41,9 @@ type Title struct {
 	// BadgeParts, when non-empty, replace Badge so a row can carry more than
 	// one colored chip (explorer git + diagnostics).
 	BadgeParts []BadgePart
+	// Flush starts the row at the panel's edge, for a panel with no activity
+	// rail beside it, such as a Workspace panel page.
+	Flush bool
 }
 
 // BodyWidth keeps headers and rows on the same edge. An idle scrollbar
@@ -71,7 +74,7 @@ func RowColors(tokens *ui.TokenSet, state ui.ControlState) (fg, bg cell.Color, a
 // same right edge as the panel's scrollable rows.
 func (t Title) FieldRect(contentW int) ui.Rect {
 	contentW = max(0, contentW)
-	start := min(contentW, PadLeft+t.iconCols())
+	start := min(contentW, t.pad()+t.iconCols())
 	endReserve := 0
 	if b := t.badgeCols(); b > 0 {
 		endReserve = b
@@ -82,6 +85,14 @@ func (t Title) FieldRect(contentW int) ui.Rect {
 		W: max(0, contentW-start-endReserve),
 		H: SearchRows,
 	}
+}
+
+// pad is the leading inset of the header and of every body row.
+func (t Title) pad() int {
+	if t.Flush {
+		return 0
+	}
+	return PadLeft
 }
 
 func (t Title) iconCols() int {
@@ -136,7 +147,7 @@ func PaintTitle(buf *surface.CellBuffer, ox, oy int, r ui.Rect, tokens *ui.Token
 	y := oy + r.Y
 	end := x + r.W
 
-	x += PadLeft
+	x += t.pad()
 	if t.Icon != "" && x < end {
 		x = buf.WriteString(x, y, t.Icon, tokens.Color(ui.ColorAccent), bg, 0)
 		x = buf.WriteString(x, y, " ", tokens.Color(ui.ColorFg), bg, 0)

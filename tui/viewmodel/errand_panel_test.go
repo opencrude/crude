@@ -56,7 +56,7 @@ func TestWorkspaceErrandPanelPlacementAndNamedAgentAbsence(t *testing.T) {
 					if item.ID == "agent:workspace-agent" || item.Label == "Naveen" || item.Label == "Errand" {
 						t.Fatalf("workspace agent remains in the normal panel list: %+v", item)
 					}
-					if item.ID == "group-agents" && item.Label != "Open Agents (1)" {
+					if item.ID == "group-agents" && item.Label != "Open agents (1)" {
 						t.Fatal("workspace agent still affects panel count", item.Label)
 					}
 				}

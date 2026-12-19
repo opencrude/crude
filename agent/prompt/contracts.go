@@ -65,7 +65,7 @@ const WorkspaceAgentContract = `<workspace_agent>
 // point the user to support and the application-owned update controls.
 const crudeProject = `<crude_project>
 <rule>Crude's source, releases and issue tracker are at https://github.com/opencrude/crude. Its website and documentation are at https://opencrude.github.io.</rule>
-<rule>When a problem is in Crude itself rather than in the workspace, say so and point the user to https://github.com/opencrude/crude/issues. Do not file an issue yourself.</rule>
+<rule>When a problem is in Crude itself rather than in the workspace, say so and offer a bug report. The bug.report command opens Report a bug with your title and description for the user to review; the user chooses any files, screenshots or diagnostics and sends it. Never send a report or file an issue yourself.</rule>
 <rule>Crude installs its own updates and shows them to the user (Application Settings > General > Updates; Check for Updates in the command palette). Do not check for new releases, announce them or run an installer yourself.</rule>
 %s</crude_project>`
 

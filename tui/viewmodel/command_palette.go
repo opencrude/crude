@@ -65,7 +65,7 @@ var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	"view.activity.git", "git.review", "git.history", "git.lfs.install", "git.lfs.pull",
 	// App
 	"settings.open", "settings.workspace", "settings.skills", "settings.mcp", "app.toggleTheme", "settings.languageServers", "lsp.restart", "remote.connect", "remote.switch",
-	"remote.add", "remote.pair", "remote.health", "update.check", "update.restart", "diagnostics.report", "app.quit",
+	"remote.add", "remote.pair", "remote.health", "update.check", "update.restart", "app.reportBug", "diagnostics.report", "app.quit",
 )
 
 type cmdEntry struct {
@@ -817,6 +817,8 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		return m.runUpdateAction(coreprotocol.UpdateCheckMethod)
 	case "update.restart":
 		return m.runUpdateAction(coreprotocol.UpdateRestartMethod)
+	case "app.reportBug":
+		m.openBugReport(bugReportDraft{})
 	case "diagnostics.report":
 		return m.saveDiagnosticsReport()
 	case "history.snapshot":

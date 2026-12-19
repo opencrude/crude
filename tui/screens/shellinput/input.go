@@ -36,9 +36,12 @@ type Screen struct {
 }
 
 type draftHint struct {
-	name              string
+	name, attach      string
 	steering, blocked bool
-	text, touch       string
+	// texts are the desktop hints, longest first; the composer shows the
+	// longest one that fits, so a narrow pane never cuts a word.
+	texts []string
+	touch string
 }
 
 // New creates a chat-input shell screen.
@@ -61,12 +64,14 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 // Bind attaches the live input model for the next layout/paint pass.
 func (s *Screen) Bind(m *input.Model) { s.model = m }
 
-// SetHint follows the recipient and action of the mounted composer.
-func (s *Screen) SetHint(name string, steering, blocked bool) {
+// SetHint follows the recipient and action of the mounted composer. attach
+// is the live Attach File shortcut; empty when no key is bound. A desktop
+// hint names both ways to attach, because neither is visible otherwise.
+func (s *Screen) SetHint(name string, steering, blocked bool, attach string) {
 	if name == "" {
 		name = "the agent"
 	}
-	if h := s.hint; h.name != name || h.steering != steering || h.blocked != blocked {
+	if h := s.hint; h.name != name || h.steering != steering || h.blocked != blocked || h.attach != attach {
 		var text string
 		switch {
 		case blocked:
@@ -76,6 +81,22 @@ func (s *Screen) SetHint(name string, steering, blocked bool) {
 		default:
 			text = "Write a message to " + name + ". Enter to send."
 		}
+		texts := []string{text + " Right-click to attach files.", text}
+		if attach != "" {
+			short := "To " + name
+			if blocked {
+				short = "Draft"
+			} else if steering {
+				short = "Note for " + name
+			}
+			texts = []string{
+				text + " " + attach + " or right-click to attach files.",
+				text + " " + attach + " or right-click to attach.",
+				text + " " + attach + " to attach.",
+				short + " · " + attach + " to attach",
+				short,
+			}
+		}
 		touch := "Message " + name + "…"
 		if steering {
 			touch = "Follow up with " + name + "…"
@@ -83,18 +104,34 @@ func (s *Screen) SetHint(name string, steering, blocked bool) {
 		if blocked {
 			touch = "Draft a message…"
 		}
-		s.hint = draftHint{name: name, steering: steering, blocked: blocked, text: text, touch: touch}
+		s.hint = draftHint{name: name, attach: attach, steering: steering, blocked: blocked, texts: texts, touch: touch}
 	}
 	if s.model != nil {
 		// The footer reads the same state as the placeholder, including
 		// when an operation settles without another composer keystroke.
 		s.model.SetState(steering, blocked)
-		if s.phone {
-			s.model.SetPlaceholder(s.hint.touch)
-		} else {
-			s.model.TextEditor().SetUnfocusedPlaceholder(s.hint.text)
+		s.applyHint()
+	}
+}
+
+// applyHint shows the touch hint on a phone, else the longest desktop hint
+// that fits inside the composer's one-cell padding.
+func (s *Screen) applyHint() {
+	if s.model == nil || len(s.hint.texts) == 0 {
+		return
+	}
+	if s.phone {
+		s.model.SetPlaceholder(s.hint.touch)
+		return
+	}
+	text := ""
+	for _, candidate := range s.hint.texts {
+		if s.width <= 0 || rendering.VisibleWidth(candidate) <= s.width-2 {
+			text = candidate
+			break
 		}
 	}
+	s.model.TextEditor().SetUnfocusedPlaceholder(text)
 }
 
 // SetTokens updates runtime theme tokens.
@@ -118,7 +155,13 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 	}
 }
 
-func (s *Screen) SetWidth(w int) { s.width = w }
+// SetWidth follows the composer's width and refits the hint.
+func (s *Screen) SetWidth(w int) {
+	if s.width != w {
+		s.width = w
+		s.applyHint()
+	}
+}
 
 // ContentHeight returns the number of rows the shell consumes for width.
 func (s *Screen) ContentHeight(width int) int {

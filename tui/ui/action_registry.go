@@ -781,6 +781,7 @@ var defaultActions = []*ActionDef{
 	{ID: "notifications.test", Label: "Test Desktop Notification", Icon: ActionIcon{Text: "b", Nerd: "\ueaa2"}, Description: "show a sample desktop notification now to check the system settings", Category: "View"},
 	{ID: "update.check", Label: "Check for Updates", Icon: ActionIcon{Text: "U", Nerd: "\uea77"}, Description: "look for a newer Crude release now", Category: "App"},
 	{ID: "update.restart", Label: "Restart to Update", Icon: ActionIcon{Text: "R", Nerd: "\ueb44"}, Description: "restart Crude into the installed update when agents finish", Category: "App"},
+	{ID: "app.reportBug", Label: "Report a Bug", Icon: BugIcon, Description: "describe a problem and open it on Crude's GitHub, with diagnostics if you choose", Category: "App"},
 	{ID: "diagnostics.report", Label: "Save Diagnostics Report", Icon: ActionIcon{Text: "d", Nerd: "\ueb42"}, Description: "save one zip of logs, crash reports and state to send with a bug report", Category: "App"},
 	{ID: "history.snapshot", Label: "Snapshot Workspace", Icon: ActionIcon{Text: "o", Nerd: "\ueb4b"}, Description: "capture the current workspace state now", Category: "File"},
 	{

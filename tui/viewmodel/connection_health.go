@@ -312,6 +312,10 @@ func (m *App) handleConnectionHealthAction(msg connectionpopover.ActionMsg) tea.
 	case "close":
 		m.clearConnectionHover()
 		return nil
+	case connectionpopover.ActionReportBug:
+		m.clearConnectionHover()
+		m.openBugReport(bugReportDraft{})
+		return nil
 	case coreprotocol.UpdateRestartMethod:
 		// Close this reader before checking the window's real blockers.
 		m.clearConnectionHover()

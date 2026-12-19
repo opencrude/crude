@@ -55,10 +55,14 @@ func browseClientDirectory(ctx context.Context, root, path string, external bool
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, coreprotocol.ClientDirectoryEntry{
+		item := coreprotocol.ClientDirectoryEntry{
 			Name: entry.Name(), Path: filepath.Join(path, entry.Name()),
 			IsDir: info.IsDir(), IsSymlink: info.Mode()&os.ModeSymlink != 0, ModTime: info.ModTime(),
-		})
+		}
+		if !item.IsDir {
+			item.Size = info.Size()
+		}
+		out = append(out, item)
 	}
 	// Reject a directory replaced by a link during enumeration.
 	if external {

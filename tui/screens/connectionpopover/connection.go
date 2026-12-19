@@ -19,6 +19,10 @@ const ActionsID ui.ComponentID = "connection-health/actions"
 // or restarts into a Crude update, as the core's update state allows.
 const UpdateID ui.ComponentID = "connection-health/update"
 
+// ActionReportBug opens Report a bug. The popover closes when the pointer
+// leaves it or on Esc, so it needs no Close button.
+const ActionReportBug = "report-bug"
+
 type Projection struct {
 	Connection string
 	State      string
@@ -43,6 +47,7 @@ type Screen struct {
 	projection Projection
 	detail     *detailArea
 	actions    *ui.ActionBar
+	nerd       bool
 }
 
 func New(th *theme.Theme, p Projection) *Screen {
@@ -51,9 +56,10 @@ func New(th *theme.Theme, p Projection) *Screen {
 	s.detail = &detailArea{TextArea: ui.NewTextArea(DetailID, tokens, true), owner: s}
 	s.detail.SetReadOnly(true)
 	s.detail.SetLinks(true)
-	s.actions = ui.NewActionBar(ActionsID, tokens,
-		ui.ActionBarButton{Label: "Connections", Action: "connections", Enabled: true, Variant: ui.VariantSecondary},
-		ui.ActionBarButton{Label: "Close", Action: "close", Enabled: true, Variant: ui.VariantSecondary})
+	s.actions = ui.NewActionBar(ActionsID, tokens)
+	s.actions.SetWrap(true)
+	s.nerd = tokens.NerdFont()
+	s.setButtons(Projection{})
 	s.actions.SetShowRule(true)
 	s.actions.SetSurfaceBackground(ui.ColorPopupBg)
 	s.actions.SetCancelAction("close")
@@ -65,6 +71,26 @@ func New(th *theme.Theme, p Projection) *Screen {
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.detail.SetTokens(tokens)
 	s.actions.SetTokens(tokens)
+	if nerd := tokens.NerdFont(); nerd != s.nerd {
+		s.nerd = nerd
+		s.setButtons(s.projection)
+	}
+}
+
+// setButtons places the update step, when there is one, at the left, and
+// Connections and Report a bug at the right.
+func (s *Screen) setButtons(p Projection) {
+	buttons := make([]ui.ActionBarButton, 0, 3)
+	leading := 0
+	if p.UpdateLabel != "" {
+		buttons = append(buttons, ui.ActionBarButton{ID: UpdateID, Label: p.UpdateLabel, Action: p.UpdateAction, Enabled: p.UpdateEnabled, Variant: ui.VariantPrimary})
+		leading = 1
+	}
+	buttons = append(buttons,
+		ui.ActionBarButton{Label: "Connections", Action: "connections", Enabled: true, Variant: ui.VariantSecondary},
+		ui.ActionBarButton{Label: ui.BugIcon.Prefix(s.nerd, "Report a bug"), Action: ActionReportBug, Enabled: true, Variant: ui.VariantSecondary})
+	s.actions.SetButtons(buttons...)
+	s.actions.SetLeadingCount(leading)
 }
 
 // HasActiveSelection reports whether the reader still owns a selected range.
@@ -75,17 +101,7 @@ func (s *Screen) SetProjection(p Projection) bool {
 		return false
 	}
 	if p.UpdateLabel != s.projection.UpdateLabel || p.UpdateAction != s.projection.UpdateAction || p.UpdateEnabled != s.projection.UpdateEnabled {
-		buttons := make([]ui.ActionBarButton, 0, 3)
-		leading := 0
-		if p.UpdateLabel != "" {
-			buttons = append(buttons, ui.ActionBarButton{ID: UpdateID, Label: p.UpdateLabel, Action: p.UpdateAction, Enabled: p.UpdateEnabled, Variant: ui.VariantPrimary})
-			leading = 1
-		}
-		buttons = append(buttons,
-			ui.ActionBarButton{Label: "Connections", Action: "connections", Enabled: true, Variant: ui.VariantSecondary},
-			ui.ActionBarButton{Label: "Close", Action: "close", Enabled: true, Variant: ui.VariantSecondary})
-		s.actions.SetButtons(buttons...)
-		s.actions.SetLeadingCount(leading)
+		s.setButtons(p)
 	}
 	s.actions.SetHint(p.UpdateHint)
 	s.setDetail(p)
@@ -120,8 +136,11 @@ func (s *Screen) setDetail(p Projection) {
 // two border rows. Long evidence stays in the native scrollable reader.
 func (s *Screen) PreferredSize(maxW, maxH int) ui.Size {
 	w := max(0, min(maxW, 58))
-	rows := len(rendering.WrapText(s.detail.Value(), max(1, w-6)))
-	return ui.Size{W: w, H: max(0, min(maxH, rows+5))}
+	bodyW := max(1, w-6)
+	rows := len(rendering.WrapText(s.detail.Value(), bodyW))
+	// Two borders and one gap between the reader and the action bar.
+	height := rows + 3 + s.actions.PreferredHeightAtWidth(bodyW)
+	return ui.Size{W: w, H: max(0, min(maxH, height))}
 }
 
 func (s *Screen) Children() []ui.Component {
@@ -160,7 +179,7 @@ func (s *Screen) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 
 func (s *Screen) HandleAction(_ ui.EventContext, a ui.Action) ui.EventResult {
 	switch a.ID {
-	case "close", "connections":
+	case "close", "connections", ActionReportBug:
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Screen: s, Action: a.ID} }}
 	case s.projection.UpdateAction:
 		if a.ID == "" || !s.projection.UpdateEnabled {

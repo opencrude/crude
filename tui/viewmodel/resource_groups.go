@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/remoteconn"
+	"crude/tui/screens/activitylist"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
 	"crude/workspace/projectstore"
@@ -77,10 +78,9 @@ func (m *App) sidebarItemMenu(item ui.ListItem) *ui.ContextMenuState {
 	if m.activity.list == nil {
 		return nil
 	}
-	rows, selection := m.activity.list.ActionRows(item.ID)
-	var menu *ui.ContextMenuState
 	switch m.activity.view {
 	case activityWorkspaces:
+		rows, selection := m.activity.list.ActionRows(item.ID)
 		catalog := make(map[string]projectstore.Info, len(m.workspaces.infos))
 		for _, info := range m.workspaces.infos {
 			catalog[sidebarItemWorkspacePrefix+info.ProjectDir] = info
@@ -95,21 +95,47 @@ func (m *App) sidebarItemMenu(item ui.ListItem) *ui.ContextMenuState {
 		}
 		return m.workspaceSelectionMenu(entries, selection)
 	case activityAgents:
-		menu = m.agentItemMenu(item, true)
+		return m.resourceRowMenu(m.activity.list, item, m.agentItemMenu(item, true), m.sidebarFence())
 	case activityRemotes:
-		menu = m.remoteItemMenu(item)
-	default:
-		return nil
+		return m.resourceRowMenu(m.activity.list, item, m.remoteItemMenu(item), m.sidebarFence())
 	}
+	return nil
+}
+
+// sidebarFence keeps a delayed group action from running after the
+// workspace or the sidebar view changed.
+func (m *App) sidebarFence() func() bool {
+	owner, gen, view := m.ws, m.workspaces.switchGen.Load(), m.activity.view
+	return func() bool { return m.ws == owner && gen == m.workspaces.switchGen.Load() && view == m.activity.view }
+}
+
+// resourceRowMenu is the menu of one row of a resource list: the row's own
+// menu, or the group menu while the row is one of several checked rows.
+// Either way it ends with the list's selection commands.
+func (m *App) resourceRowMenu(list *activitylist.Screen, item ui.ListItem, single *ui.ContextMenuState, valid func() bool) *ui.ContextMenuState {
+	rows, selection := list.ActionRows(item.ID)
+	menu := single
 	if len(rows) > 1 {
-		menu = m.sidebarGroupMenu(rows)
+		menu = m.resourceGroupMenu(rows, valid)
 	}
 	if menu != nil && len(selection) > 0 {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
 	}
 	return menu
 }
-func (m *App) sidebarGroupMenu(rows []ui.ListItem) *ui.ContextMenuState {
+
+// resourceGroupOp is one operation on several checked rows. A list's group
+// menu and its selection bar run the same operations.
+type resourceGroupOp struct {
+	id, label string
+	run       func() tea.Cmd
+}
+
+// resourceGroupPrefix starts the action ID of every group operation.
+const resourceGroupPrefix = "group."
+
+// resourceGroupOps are the operations that every checked row supports.
+func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
 	var names, agents, sessions []string
 	var tests []func()
 	for _, row := range rows {
@@ -124,41 +150,62 @@ func (m *App) sidebarGroupMenu(rows []ui.ListItem) *ui.ContextMenuState {
 			tests = append(tests, m.remoteMenuAction(remoteSidebarAction{id: a.id, action: "test"}))
 		}
 	}
-	owner, gen, view := m.ws, m.workspaces.switchGen.Load(), m.activity.view
-	var items []ui.ContextMenuItem
-	add := func(label string, fn func()) {
-		items = append(items, ui.ContextMenuItem{Label: label, Action: func() {
-			if m.ws == owner && gen == m.workspaces.switchGen.Load() && view == m.activity.view {
-				fn()
-			}
-		}})
-	}
+	var ops []resourceGroupOp
 	if len(agents) == len(rows) {
-		add("Minimize agents", func() {
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "minimize", "Minimize agents", func() tea.Cmd {
 			for _, id := range agents {
 				if m.ws.AgentMgr().Node(id) != nil && !m.AgentView.IsHidden(id) {
 					m.minimizeAgent(id)
 				}
 			}
-		})
-		add("Restore agents", func() {
+			return nil
+		}}, resourceGroupOp{resourceGroupPrefix + "restore", "Restore agents", func() tea.Cmd {
 			for _, id := range agents {
 				if m.ws.AgentMgr().Node(id) != nil && m.AgentView.IsHidden(id) {
 					m.restoreAgent(id)
 				}
 			}
-		})
+			return nil
+		}})
 	}
 	if len(sessions) == len(rows) {
-		add("Clear sessions…", func() { m.runDetachedAsyncCmd(m.previewSessionClear(sessions...)) })
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "clear", "Clear agents…", func() tea.Cmd { return m.previewSessionClear(sessions...) }})
 	}
 	if len(tests) > 0 {
-		add("Test connections", func() {
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "test", "Test connections", func() tea.Cmd {
 			for _, test := range tests {
 				test()
 			}
-		})
+			return nil
+		}})
 	}
-	add("Copy names", func() { m.copyToClipboard(strings.Join(names, "\n")) })
+	return append(ops, resourceGroupOp{resourceGroupPrefix + "copy", "Copy names", func() tea.Cmd {
+		m.copyToClipboard(strings.Join(names, "\n"))
+		return nil
+	}})
+}
+
+// resourceGroupMenu lists the group operations of the checked rows.
+func (m *App) resourceGroupMenu(rows []ui.ListItem, valid func() bool) *ui.ContextMenuState {
+	ops := m.resourceGroupOps(rows)
+	items := make([]ui.ContextMenuItem, 0, len(ops))
+	for _, op := range ops {
+		items = append(items, ui.ContextMenuItem{Label: op.label, Action: func() {
+			if valid() {
+				m.runDetachedAsyncCmd(op.run())
+			}
+		}})
+	}
 	return ui.QuickMenu(fmt.Sprintf("%d selected", len(rows)), items...)
+}
+
+// runResourceGroupOp runs the operation with id on rows, if they all still
+// support it.
+func (m *App) runResourceGroupOp(id string, rows []ui.ListItem) tea.Cmd {
+	for _, op := range m.resourceGroupOps(rows) {
+		if op.id == id {
+			return op.run()
+		}
+	}
+	return nil
 }

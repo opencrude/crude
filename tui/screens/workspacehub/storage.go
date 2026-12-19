@@ -45,7 +45,7 @@ type category struct {
 }
 
 var categories = map[string]category{
-	projectstore.StorageSessions:  {"Sessions", ui.ColorAccent, ""},
+	projectstore.StorageSessions:  {"Agents", ui.ColorAccent, ""},
 	projectstore.StorageSubagents: {"Sub-agents", ui.ColorAccent2, ""},
 	projectstore.StorageTemporary: {"Temporary files", ui.ColorWarning, "Remove…"},
 	projectstore.StorageHistory:   {"Local History", ui.ColorSuccess, "Clean up…"},
@@ -326,15 +326,15 @@ func (s *Storage) detail(c projectstore.StorageCategory, now time.Time) string {
 	dates := DateRange(c.Oldest, c.Newest, now)
 	switch c.ID {
 	case projectstore.StorageSessions:
-		return join(plural(c.Items, "session"), dates)
+		return join(plural(c.Items, "agent"), dates)
 	case projectstore.StorageSubagents:
 		return join(plural(c.Items, "sub-agent"), dates)
 	case projectstore.StorageTemporary:
 		if c.Reclaimable > 0 {
-			return rendering.FormatBytes(c.Reclaimable) + " in closed sessions can be removed. Open sessions keep theirs."
+			return rendering.FormatBytes(c.Reclaimable) + " in closed agents can be removed. Open agents keep theirs."
 		}
 		if c.Bytes > 0 {
-			return "Only open sessions have temporary files now."
+			return "Only open agents have temporary files now."
 		}
 		return "No temporary files."
 	case projectstore.StorageHistory:
@@ -345,7 +345,7 @@ func (s *Storage) detail(c projectstore.StorageCategory, now time.Time) string {
 		}
 		return join(plural(c.Items, "agent checkout"), "finished ones without unsaved work can be removed")
 	case projectstore.StorageIndex:
-		return "Session list, settings and notices"
+		return "Agent list, settings and notices"
 	}
 	return "Locks and other small files"
 }

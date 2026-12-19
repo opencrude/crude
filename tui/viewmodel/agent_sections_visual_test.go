@@ -24,7 +24,7 @@ import (
 // saved agents in a real terminal for visual acceptance (scripts/tuishot).
 // The capture driver uses normal keys and clicks. F5 starts a run on a user
 // agent, as a sent prompt does; F6 opens the workspace switcher; F7 opens
-// Workspace Sessions; F9 quits.
+// Workspace Agents; F9 quits.
 func TestAgentsAccordionNativeCapture(t *testing.T) {
 	out := os.Getenv("CRUDE_AGENTS_CAPTURE")
 	if out == "" {
@@ -126,7 +126,7 @@ func (v *agentsCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := v.App.Update(shellheader.ActionMsg{Action: "workspace-path"})
 			return v, cmd
 		case tea.KeyF7:
-			return v, v.App.openWorkspaceHub(workspacehub.TabSessions)
+			return v, v.App.openWorkspaceHub(workspacehub.TabAgents)
 		case tea.KeyF9:
 			return v, tea.Quit
 		}

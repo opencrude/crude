@@ -259,13 +259,13 @@ func TestPreviousAgentMenu(t *testing.T) {
 			switch {
 			case !item.Disabled && item.Label == "Open agent":
 				open = item.Action
-			case !item.Disabled && item.Label == "Clear session…":
+			case !item.Disabled && item.Label == "Clear agent…":
 				clearAvailable = item.Action != nil
 			}
 		}
 	}
 	got := strings.Join(labels, ",")
-	if got != "Open agent,Clear session…,Copy title,Copy agent name,Copy first prompt,New agent,New incognito agent,New agent with,Show previous agents,Select,Select all" || open == nil || !clearAvailable {
+	if got != "Open agent,Clear agent…,Copy title,Copy agent name,Copy first prompt,New agent,New incognito agent,New agent with,Show previous agents,Select,Select all" || open == nil || !clearAvailable {
 		t.Fatalf("menu=%s open=%v clear=%v", got, open != nil, clearAvailable)
 	}
 	open()

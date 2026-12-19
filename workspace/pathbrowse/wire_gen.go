@@ -116,13 +116,15 @@ func (z *Catalog) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
-func (z DirectoryEntry) MarshalMsg(b []byte) (o []byte, err error) {
+func (z *DirectoryEntry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 3
-	o = append(o, 0x93)
+	// array header, size 5
+	o = append(o, 0x95)
 	o = msgp.AppendString(o, z.Name)
 	o = msgp.AppendString(o, z.Path)
 	o = msgp.AppendBool(o, z.IsDir)
+	o = msgp.AppendTime(o, z.ModTime)
+	o = msgp.AppendInt64(o, z.Size)
 	return
 }
 
@@ -138,8 +140,8 @@ func (z *DirectoryEntry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 3 {
-		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+	if zb0001 != 5 {
+		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
 		return
 	}
 	z.Name, bts, err = msgp.ReadStringBytes(bts)
@@ -157,13 +159,23 @@ func (z *DirectoryEntry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "IsDir")
 		return
 	}
+	z.ModTime, bts, err = msgp.ReadTimeBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ModTime")
+		return
+	}
+	z.Size, bts, err = msgp.ReadInt64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Size")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z DirectoryEntry) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Path) + msgp.BoolSize
+func (z *DirectoryEntry) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Path) + msgp.BoolSize + msgp.TimeSize + msgp.Int64Size
 	return
 }
 
@@ -178,11 +190,11 @@ func (z *DirectoryListing) MarshalMsg(b []byte) (o []byte, err error) {
 	} else {
 		o = msgp.AppendArrayHeader(o, uint32(len(z.Entries)))
 		for za0001 := range z.Entries {
-			// array header, size 3
-			o = append(o, 0x93)
-			o = msgp.AppendString(o, z.Entries[za0001].Name)
-			o = msgp.AppendString(o, z.Entries[za0001].Path)
-			o = msgp.AppendBool(o, z.Entries[za0001].IsDir)
+			o, err = z.Entries[za0001].MarshalMsg(o)
+			if err != nil {
+				err = msgp.WrapError(err, "Entries", za0001)
+				return
+			}
 		}
 	}
 	return
@@ -229,33 +241,9 @@ func (z *DirectoryListing) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			z.Entries = make([]DirectoryEntry, zb0002)
 		}
 		for za0001 := range z.Entries {
-			var zb0003 uint32
-			zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
+			bts, err = z.Entries[za0001].UnmarshalMsg(bts)
 			if err != nil {
 				err = msgp.WrapError(err, "Entries", za0001)
-				return
-			}
-			if uint64(zb0003)*1 > uint64(len(bts)) {
-				err = msgp.ErrShortBytes
-				return
-			}
-			if zb0003 != 3 {
-				err = msgp.ArrayError{Wanted: 3, Got: zb0003}
-				return
-			}
-			z.Entries[za0001].Name, bts, err = msgp.ReadStringBytes(bts)
-			if err != nil {
-				err = msgp.WrapError(err, "Entries", za0001, "Name")
-				return
-			}
-			z.Entries[za0001].Path, bts, err = msgp.ReadStringBytes(bts)
-			if err != nil {
-				err = msgp.WrapError(err, "Entries", za0001, "Path")
-				return
-			}
-			z.Entries[za0001].IsDir, bts, err = msgp.ReadBoolBytes(bts)
-			if err != nil {
-				err = msgp.WrapError(err, "Entries", za0001, "IsDir")
 				return
 			}
 		}
@@ -268,7 +256,7 @@ func (z *DirectoryListing) UnmarshalMsg(bts []byte) (o []byte, err error) {
 func (z *DirectoryListing) Msgsize() (s int) {
 	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.ArrayHeaderSize
 	for za0001 := range z.Entries {
-		s += 1 + msgp.StringPrefixSize + len(z.Entries[za0001].Name) + msgp.StringPrefixSize + len(z.Entries[za0001].Path) + msgp.BoolSize
+		s += z.Entries[za0001].Msgsize()
 	}
 	return
 }

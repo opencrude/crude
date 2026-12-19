@@ -358,6 +358,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.leavePicker()
 		}
 		return m, nil
+	case filepicker.SortMenuMsg:
+		if v.Screen == m.picker && m.picker.IsOpen() {
+			m.openSortMenu()
+		}
+		return m, nil
+	case filepicker.SortChangedMsg:
+		m.layout()
+		return m, nil
 	case browseResult:
 		if !m.pickerCurrent(v.target, v.intent, v.gen) {
 			return m, nil
@@ -376,7 +384,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		entries := make([]filepicker.Entry, 0, min(len(v.page.Entries), retainedEntryLimit))
 		for _, e := range v.page.Entries {
 			if e.IsDir && len(entries) < retainedEntryLimit {
-				entries = append(entries, filepicker.Entry{Name: e.Name, Path: e.Path, IsDir: true, IsSymlink: e.IsSymlink})
+				entries = append(entries, filepicker.Entry{Name: e.Name, Path: e.Path, IsDir: true, IsSymlink: e.IsSymlink, ModTime: e.ModTime})
 			}
 		}
 		previousPageSize := 0

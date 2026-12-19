@@ -20,13 +20,13 @@ const (
 	TabMemory   Tab = "memory"
 	TabOverview Tab = "overview"
 	TabTabs     Tab = "tabs"
-	TabSessions Tab = "sessions"
+	TabAgents   Tab = "agents"
 	TabHistory  Tab = "history"
 	TabStorage  Tab = "storage"
 )
 
 // Tabs lists the pages in strip order.
-var Tabs = []Tab{TabNotices, TabOverview, TabTabs, TabSessions, TabBoard, TabMemory, TabHistory, TabStorage}
+var Tabs = []Tab{TabNotices, TabOverview, TabTabs, TabAgents, TabBoard, TabMemory, TabHistory, TabStorage}
 
 // DefaultTab is the page shown when the footer or another unqualified entry
 // point opens the Workspace panel.
@@ -71,7 +71,7 @@ func (h *Hub) syncStrip() {
 		TabMemory:   {"Memory", "Memory"},
 		TabOverview: {"Overview", "Overview"},
 		TabTabs:     {"Tabs", "Tabs"},
-		TabSessions: {"Sessions", "Sessions"},
+		TabAgents:   {"Agents", "Agents"},
 		TabHistory:  {"Local History", "History"},
 		TabStorage:  {"Storage", "Storage"},
 	}

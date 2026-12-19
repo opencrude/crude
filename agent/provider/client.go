@@ -300,7 +300,7 @@ func newHTTPClient(dial DialConfig) (*http.Client, error) {
 
 // --- chat ---
 
-// Complete performs a non-streaming chat request.
+// Complete returns a single response, including on stream-only Responses transports.
 func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse, error) {
 	c = c.checkpointClient(req)
 	req = c.withContinuationPolicy(withStreamFlag(req, false))
@@ -364,8 +364,7 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 		}
 		// Body reads have a zero-progress monitor and may fail retryably even
 		// after headers were accepted.
-		payload, err := readBounded(resp.Body, c.dial.MaxResponseBytes)
-		_ = resp.Body.Close()
+		payload, err := c.readCompletionBody(resp)
 		if err != nil {
 			lastErr = fmt.Errorf("read response: %w", err)
 			if attempt < c.dial.MaxAttempts && Retryable(err) {

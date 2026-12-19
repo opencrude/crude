@@ -33,7 +33,7 @@ type webLinkOpenedMsg struct {
 const webLinkMaxShown = 240
 
 func (m *App) openWebLink(target string) tea.Cmd {
-	return m.confirmWebLink(target, fileio.OpenConfirmedWebURL)
+	return m.confirmWebLink(target, asyncIOStateFor(m).browserLaunch)
 }
 
 func (m *App) confirmWebLink(target string, launch func(context.Context, string) error) tea.Cmd {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -397,8 +398,12 @@ func scopeSupported(paths, observedPaths []string, kind string) bool {
 		return true
 	}
 	for _, path := range paths {
+		// Native patch paths use the host separator. A curator can cite
+		// the same scope with forward slashes, as in a tool argument.
+		path = filepath.ToSlash(path)
 		matched := false
 		for _, observed := range observedPaths {
+			observed = filepath.ToSlash(observed)
 			if observed == path || strings.HasPrefix(observed, strings.TrimSuffix(path, "/")+"/") {
 				matched = true
 				break

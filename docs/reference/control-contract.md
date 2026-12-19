@@ -161,6 +161,12 @@ submission rather than sleep for a guessed RTT or repeat an uncertain send.
 Text that matches a label does not attach it. Use `composer.reference` to
 insert an existing reference by ID.
 
+`bug.report` opens **Report a bug** in the originating shell, filled in with the
+caller's title and description. It is committed when the draft is shown. The
+user alone can select files, paste screenshots, include logs and open the
+report on GitHub. The attachment menu and picker share the dialog's
+human-only controls. No command uploads a file or sends a report.
+
 Preconditions retain revision (including explicit zero) and positive open epoch.
 Owners recheck at effect time, not merely discovery. Component identities carry
 lifetime/edit generations; close/reopen and edit/undo ABA cannot reuse a prior
@@ -433,9 +439,20 @@ same native/MCP gateway and immutable external launch grants.
 | `performance.core` | Core process registry, OS resources and canonical Performance findings. Works headless. |
 | `performance.shell` | Exact originating shell registry/resources; never substitutes a focused peer or the core. |
 | `diagnostics.core` | Retained runtime counts, clients/carriers/grace, workspace capacities, topic publication/applied ACK metadata and own transport request pressure. |
-| `diagnostics.workspace` | Status Center issues/operations/notices/agents, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
+| `diagnostics.workspace` | Status Center issues/operations/notices/agents, model usage, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
 | `diagnostics.problems` | The originating shell's retained Problems rows, filter, visibility, and check status. No panel opening, typing, file read, or request to a language server. |
 | `connection.inspect` | Small exact-shell identity/time, current carrier/RTT/state and safe notice. Not replica freshness or provider health. |
+
+`diagnostics.workspace` with `page.view=usage` reads usage without opening
+a panel. `agent_usage` includes the agent's own requests, its subtree if
+it has children, and the whole session for a root. These scopes overlap;
+do not sum them. `cache_hit_percent` is the share of all input read from
+cache. `last_request_cache_hit_percent` describes just the latest request.
+Missing or partial counts have no percentage. Check `cache_hit_estimated`,
+`cost_confidence` and `unpriced_requests` before interpreting totals.
+`workspace_usage`, `model_usage`, `day_usage` and `session_usage` come from
+the saved usage report. An unavailable report is noted separately from
+the live agent observations.
 
 `diagnostics.problems` uses `page.view=problems` by default. Rows follow the
 panel's filter and display order. Each problem appears once, including diagnostics

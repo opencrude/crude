@@ -1076,10 +1076,8 @@ func (ff *FormField) boxBG(focused, hovered bool, bg cell.Color) cell.Color {
 
 func (ff *FormField) paintSelectBox(buf *surface.CellBuffer, x, y, w int, focused bool, fg, muted, accent, box cell.Color) {
 	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(box))
-	indicator := "▾"
-	if ff.selectOpen {
-		indicator = "▴"
-	}
+	// The same down/up mark as accordion headers: a codicon with a Nerd Font.
+	indicator := AccordionChevron(ff.tokens, ff.selectOpen)
 	text, ink, attr := "", fg, cell.Attrs(0)
 	if ff.field.Type == FieldMultiSelect {
 		labels := make([]string, 0, len(ff.field.Value.Strings()))
@@ -1370,11 +1368,7 @@ func (ff *FormField) paintChoice(buf *surface.CellBuffer, x, y, width int, fg, m
 				break
 			}
 		}
-		if ff.selectOpen {
-			indicator = "▴"
-		} else {
-			indicator = "▾"
-		}
+		indicator = AccordionChevron(ff.tokens, ff.selectOpen)
 	case FieldMultiSelect:
 		labels := make([]string, 0, len(ff.field.Value.Strings()))
 		for _, selectedID := range ff.field.Value.Strings() {
@@ -1386,11 +1380,7 @@ func (ff *FormField) paintChoice(buf *surface.CellBuffer, x, y, width int, fg, m
 			}
 		}
 		text = strings.Join(labels, ", ")
-		if ff.selectOpen {
-			indicator = "▴"
-		} else {
-			indicator = "▾"
-		}
+		indicator = AccordionChevron(ff.tokens, ff.selectOpen)
 	case FieldCycle:
 		text = ff.cycleDisplay()
 	case FieldToggle, FieldCheckbox:

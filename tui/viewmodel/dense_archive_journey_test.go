@@ -303,17 +303,24 @@ func TestDenseArchiveJourney(t *testing.T) {
 	}
 	// The Workspace panel's lists keep their row while the open sessions
 	// publish updates: the selection must not return to the first row.
-	for _, tab := range []workspacehub.Tab{workspacehub.TabTabs, workspacehub.TabSessions} {
+	for _, tab := range []workspacehub.Tab{workspacehub.TabTabs, workspacehub.TabAgents} {
 		j.scenario = "workspace " + string(tab) + " live"
 		j.launch(app.openWorkspaceHub(tab))
 		j.pump(5*time.Second, 200*time.Millisecond, nil)
 		j.key(tea.KeyEnd, 0)
-		page, _ := app.hub.screen.Page(tab).(*statusoverview.Surface)
-		before, _ := page.Selected()
+		selected := func() string {
+			if page, ok := app.hub.screen.Page(tab).(*statusoverview.Surface); ok {
+				item, _ := page.Selected()
+				return item.ID
+			}
+			item, _ := app.hub.agents.list.SelectedItem()
+			return item.ID
+		}
+		before := selected()
 		for range 4 {
 			j.pump(1500*time.Millisecond, 1500*time.Millisecond, nil)
-			if after, _ := page.Selected(); after.ID != before.ID {
-				t.Errorf("Workspace %s moved its selection from %q to %q during updates", tab, before.ID, after.ID)
+			if after := selected(); after != before {
+				t.Errorf("Workspace %s moved its selection from %q to %q during updates", tab, before, after)
 				break
 			}
 		}

@@ -825,11 +825,11 @@ investigate with Crude first and ask the user once before it changes anything.
 ### Previous agent order
 
 The workspace registry supplies one most-recently-used order to **Previous
-agents**, **Workspace → Sessions**, `--list-sessions`, and `--resume last`.
+agents**, **Workspace → Agents**, `--list-sessions`, and `--resume last`.
 Crude uses the latest successful reopen, journaled human-started turn, or
 admitted human steering to the root. Without that evidence it uses creation.
-Creation and session ID break ties. The Workspace panel groups by the same
-last-use date and still shows the original creation date in details.
+Creation and session ID break ties. The Workspace panel's Agents page shows
+the same order, and its row tooltips keep the original creation date.
 
 The core records reopens off the shell UI thread. The registry reads the
 workspace journal and metadata, not transcript files. Closing a session or

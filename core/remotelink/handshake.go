@@ -590,7 +590,18 @@ func acceptPairing(ctx context.Context, link *Link, host Host, request PairReque
 				if typed, ok := errors.AsType[*RefusedError](a.err); ok {
 					refused = typed
 				}
-				_ = link.writeRecord(ctx, innerPairResult, append([]byte{pairResultRejected}, refusal(refused.Code, refused.Message)...))
+				err := link.writeRecord(ctx, innerPairResult, append([]byte{pairResultRejected}, refusal(refused.Code, refused.Message)...))
+				if err == nil && !haveDevice {
+					// The confirmation may already be in flight. Closing a
+					// socket with unread data can reset it on Windows and
+					// discard the refusal. Drain the outstanding read only;
+					// a late confirmation can never reverse this decision.
+					select {
+					case <-device:
+					case <-ctx.Done():
+					case <-time.After(time.Second):
+					}
+				}
 				if a.err != nil {
 					return a.err
 				}

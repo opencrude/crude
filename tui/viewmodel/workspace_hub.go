@@ -106,10 +106,7 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 	m.hub.tabs.SetSearchPlaceholder("Search agents, files and terminals")
 	m.hub.tabs.SetFocusHandler(focus)
 	m.hub.tabs.SetFocusRing(true)
-	m.hub.sessions = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewSessions})
-	m.hub.sessions.SetSearchPlaceholder("Search previous sessions")
-	m.hub.sessions.SetFocusHandler(focus)
-	m.hub.sessions.SetFocusRing(true)
+	m.hub.agents = m.newWorkspaceAgentsPage()
 	m.history.panel = historyscreen.NewPanel(tokens)
 	_, safety := m.ws.(shellport.HistorySafety)
 	m.history.panel.SetSafetyAvailable(safety)
@@ -121,7 +118,7 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 		workspacehub.TabMemory:   m.newMemoryPage(),
 		workspacehub.TabOverview: m.hub.overview,
 		workspacehub.TabTabs:     m.hub.tabs,
-		workspacehub.TabSessions: m.hub.sessions,
+		workspacehub.TabAgents:   m.hub.agents,
 		workspacehub.TabHistory:  m.history.panel,
 		workspacehub.TabStorage:  m.hub.storage,
 	})
@@ -219,8 +216,8 @@ func (m *App) openWorkspaceTabs(targetID string) tea.Cmd {
 	return cmd
 }
 
-// syncHubPages refreshes the Tabs and Sessions projections from the shell's
-// own inventory.
+// syncHubPages refreshes the Tabs and Agents pages from the shell's own
+// inventory.
 func (m *App) syncHubPages() {
 	if m.hub.screen == nil {
 		return
@@ -235,8 +232,8 @@ func (m *App) syncHubPages() {
 	if tab == workspacehub.TabTabs {
 		m.hub.tabs.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.statusTabItems()}})
 	}
-	if tab == workspacehub.TabSessions {
-		m.hub.sessions.SetProjection(statusoverview.Projection{Active: statusoverview.ViewSessions, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewSessions: m.workspaceSessionItems()}})
+	if tab == workspacehub.TabAgents {
+		m.syncWorkspaceAgents()
 	}
 	if tab == workspacehub.TabHistory {
 		m.history.panel.SetAgentNames(m.historyAgentNames())
@@ -281,7 +278,7 @@ func (m *App) refreshWorkspaceHub(force bool) tea.Cmd {
 		if !m.memoryBrowser.IsOpen() {
 			return m.memoryBrowser.Open()
 		}
-	case workspacehub.TabOverview, workspacehub.TabSessions:
+	case workspacehub.TabOverview, workspacehub.TabAgents:
 		if force || now.Sub(reads.usageAt) >= 20*time.Second {
 			return m.readWorkspaceUsage()
 		}
@@ -414,8 +411,8 @@ func (m *App) confirmWorkspaceCleanup(kind string) {
 	var question, detail, label string
 	switch kind {
 	case projectstore.StorageTemporary:
-		question, label = "Remove temporary files of closed sessions?", "Remove files"
-		detail = fmt.Sprintf("This frees about %s. Agents keep downloads, builds and evidence there while they work. Open sessions keep their files.", rendering.FormatBytes(category.Reclaimable))
+		question, label = "Remove temporary files of closed agents?", "Remove files"
+		detail = fmt.Sprintf("This frees about %s. Agents keep downloads, builds and evidence there while they work. Open agents keep their files.", rendering.FormatBytes(category.Reclaimable))
 	case projectstore.StorageHistory:
 		settings := m.ws.LoadAppSettings().LocalHistory
 		question, label = "Clean up Local History now?", "Clean up"
@@ -551,6 +548,11 @@ func (m *App) handleWorkspaceHubAction(action *ui.Action) (tea.Cmd, bool) {
 	case workspacehub.ActionCleanup:
 		if kind, ok := action.Payload.(string); ok {
 			m.confirmWorkspaceCleanup(kind)
+		}
+		return nil, true
+	case actionWorkspaceAgent:
+		if inner, ok := action.Payload.(ui.Action); ok {
+			return m.handleWorkspaceAgentChoice(inner), true
 		}
 		return nil, true
 	}

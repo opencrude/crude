@@ -14,9 +14,8 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
-	"crude/tui/screens/statusoverview"
+	"crude/tui/rendering"
 	"crude/tui/screens/termdock"
-	"crude/tui/ui"
 	"crude/types/conversation"
 )
 
@@ -48,66 +47,69 @@ func seedWorkspaceSession(t *testing.T, app *App, id, title string) {
 	}
 }
 
-func TestPreviousSessionsResumeDirectlyInsideWorkspace(t *testing.T) {
+// seedSavedAgent saves a previous agent with a name, as a row shows its
+// name and never the first prompt.
+func seedSavedAgent(t *testing.T, app *App, id, name string) {
+	t.Helper()
+	seedWorkspaceSession(t, app, id, name)
+	if err := wsOf(app).WorkspaceDB.SetAgentName(id, name); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceAgentsPageOpensAPreviousAgent(t *testing.T) {
 	for _, keyboard := range []bool{false, true} {
 		t.Run(mapBool(keyboard, "keyboard", "mouse"), func(t *testing.T) {
 			app := newTransitionApp(t)
 			t.Cleanup(wsOf(app).Close)
 			app.width, app.height = 160, 36
-			seedWorkspaceSession(t, app, "saved-session", "Fix compiler warnings")
+			seedSavedAgent(t, app, "saved-session", "Fix compiler warnings")
 			app.toggleWorkspacePanel(termdock.PanelWorkspace)
-			clickHubTab(t, app, "Sessions")
-			if strings.Contains(rowText(app, app.height-1), "Previous Sessions") {
-				t.Fatal("Previous Sessions must not have a footer button")
+			clickHubTab(t, app, "Agents")
+			if strings.Contains(rowText(app, app.height-1), "Previous agents") {
+				t.Fatal("Previous agents must not have a footer button")
 			}
-			// Click the actual painted session title, not a launcher or coordinates
-			// obtained from the layout helpers under test.
+			// Find the painted row, not coordinates from the layout under test.
 			x, y := -1, -1
 			for row := 0; row < app.height-2; row++ {
-				if col := strings.Index(rowText(app, row), "Fix compiler warnings"); col >= 0 {
-					x, y = col, row
+				text := rowText(app, row)
+				if prefix, _, found := strings.Cut(text, "Fix compiler warnings"); found {
+					x, y = rendering.VisibleWidth(prefix), row
+					if !strings.Contains(text, "3 prompts") {
+						t.Fatalf("the wide row does not add the prompt count: %q", text)
+					}
 					break
 				}
 			}
 			if x < 0 {
-				t.Fatal("Workspace does not paint the saved session")
+				t.Fatal("the Agents page does not paint the saved agent")
 			}
-			var result ui.EventResult
+			var painted strings.Builder
+			for row := 0; row < app.height-2; row++ {
+				painted.WriteString(rowText(app, row) + "\n")
+			}
+			if text := painted.String(); !strings.Contains(text, "Previous agents") || strings.Contains(text, "Resume session") || strings.Contains(text, "Previous Sessions") {
+				t.Fatalf("the page is not the Agents list:\n%s", text)
+			}
 			if keyboard {
-				app.rootHost.Focus(statusoverview.ListID)
-				app.rootHost.Handle(tea.KeyPressMsg{Code: tea.KeyEnd})
-				result = app.rootHost.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+				app.rootHost.Focus(app.hub.agents.FocusOrder()[1])
+				_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+				runAppCommand(t, app, cmd)
+				_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+				runAppCommand(t, app, cmd)
 			} else {
-				result = app.rootHost.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-			}
-			if !result.Handled || result.Cmd != nil {
-				t.Fatalf("session row must expand without resuming: %+v", result)
-			}
-			app.paintShellFrame()
-			if keyboard {
-				app.rootHost.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
-				result = app.rootHost.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
-			} else {
-				for row := 0; row < app.height-2; row++ {
-					if col := strings.Index(rowText(app, row), "Resume session"); col >= 0 {
-						result = app.rootHost.Handle(tea.MouseClickMsg{X: col, Y: row, Button: tea.MouseLeft})
-						break
-					}
+				for range 2 {
+					_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+					runAppCommand(t, app, cmd)
+					_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+					runAppCommand(t, app, cmd)
 				}
 			}
-			if result.Cmd == nil {
-				t.Fatal("expanded session has no usable Resume action")
-			}
-			msg, ok := result.Cmd().(statusoverview.NavigateMsg)
-			if !ok || msg.Action != "session:resume:saved-session" {
-				t.Fatalf("unexpected navigation: %#v", msg)
-			}
-			_, _ = app.Update(msg)
 			if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-session" || app.terminals.dock.IsOpen() {
-				t.Fatal("inline resume did not activate the saved session and return to chat")
+				t.Fatal("opening did not activate the saved agent and return to chat")
 			}
 			if app.ws.AgentMgr().Node("agent-1") == nil {
-				t.Fatal("resuming a saved session discarded the existing agent")
+				t.Fatal("opening a saved agent discarded the existing agent")
 			}
 		})
 	}
@@ -145,7 +147,7 @@ func TestWorkspaceResumeAfterNewSessionPaintsHydratedHistoryImmediately(t *testi
 	}
 
 	app.refreshWorkspaceSessions(true)
-	if cmd := app.resumeWorkspaceSession("saved-session"); cmd != nil {
+	if cmd := app.openWorkspaceAgent("saved-session"); cmd != nil {
 		_ = cmd()
 	}
 	_ = app.View()
@@ -158,26 +160,27 @@ func TestWorkspaceResumeAfterNewSessionPaintsHydratedHistoryImmediately(t *testi
 	}
 }
 
-func TestWorkspaceSessionsSearchRefreshAndEmptyState(t *testing.T) {
+func TestWorkspaceAgentsSearchRefreshAndEmptyState(t *testing.T) {
 	app := newTransitionApp(t)
 	t.Cleanup(wsOf(app).Close)
 	app.width, app.height = 160, 36
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Sessions")
+	clickHubTab(t, app, "Agents")
 	foundEmpty := false
 	for y := 0; y < app.height; y++ {
-		foundEmpty = foundEmpty || strings.Contains(rowText(app, y), "No previous sessions yet")
+		foundEmpty = foundEmpty || strings.Contains(rowText(app, y), "No previous agents yet")
 	}
 	if !foundEmpty {
 		t.Fatal("missing inline empty state")
 	}
-	seedWorkspaceSession(t, app, "first", "Fix compiler warnings")
-	seedWorkspaceSession(t, app, "second", "Improve documentation")
+	seedSavedAgent(t, app, "first", "Fix compiler warnings")
+	seedSavedAgent(t, app, "second", "Improve documentation")
 	app.workspaces.sessions.readAt = time.Time{}
+	app.workspaces.sessions.stale = true
 	app.hub.lastSecond = 0
 	app.syncWorkspacePanels()
 	app.paintShellFrame()
-	app.rootHost.Focus(statusoverview.SearchID)
+	app.rootHost.Focus(app.hub.agents.filterID())
 	for _, r := range "compiler" {
 		app.rootHost.Handle(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
@@ -187,21 +190,22 @@ func TestWorkspaceSessionsSearchRefreshAndEmptyState(t *testing.T) {
 		painted.WriteString(rowText(app, y))
 	}
 	if !strings.Contains(painted.String(), "Fix compiler warnings") || strings.Contains(painted.String(), "Improve documentation") {
-		t.Fatal("Workspace search does not filter session rows")
+		t.Fatal("Workspace search does not filter agent rows")
 	}
-	panel := app.hub.sessions
-	selected, ok := panel.Selected()
+	panel := app.hub.agents.list
+	selected, ok := panel.SelectedItem()
 	if !ok || selected.ID != "session:first" {
 		t.Fatalf("filtered selection=%+v", selected)
 	}
 	app.workspaces.sessions.readAt = time.Time{}
+	app.workspaces.sessions.stale = true
 	app.hub.lastSecond = 0
 	app.syncWorkspacePanels()
-	if selected, ok = panel.Selected(); !ok || selected.ID != "session:first" {
-		t.Fatal("refresh lost the session search/selection")
+	if selected, ok = panel.SelectedItem(); !ok || selected.ID != "session:first" {
+		t.Fatal("refresh lost the agent search/selection")
 	}
 	wsOf(app).RootPath = t.TempDir()
-	if cmd := app.resumeWorkspaceSession("first"); cmd != nil || app.ActiveSession != nil && app.ActiveSession.SessionID == "first" {
-		t.Fatal("stale session action crossed workspace boundaries")
+	if cmd := app.openWorkspaceAgent("first"); cmd != nil || app.ActiveSession != nil && app.ActiveSession.SessionID == "first" {
+		t.Fatal("stale agent action crossed workspace boundaries")
 	}
 }

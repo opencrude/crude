@@ -19,7 +19,6 @@ type ViewID string
 
 const (
 	ViewTabs          ViewID = "tabs"
-	ViewSessions      ViewID = "sessions"
 	ViewWorkspace     ViewID = "workspace"
 	ViewNotifications ViewID = "notifications"
 )
@@ -173,7 +172,7 @@ func newSurface(th *theme.Theme, projection Projection, docked, stats bool) *Sur
 	if stats {
 		s.search.field.SetPlaceholder("Search open tabs")
 	} else if docked && projection.Active == ViewTabs {
-		s.search.field.SetPlaceholder("Search agents, files and previous sessions")
+		s.search.field.SetPlaceholder("Search agents, files and terminals")
 	}
 	s.search.field.SetSubmitAction("")
 	// Search inputs use the shared filter fill everywhere, docked or not:
@@ -749,7 +748,16 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 	entry := s.items[payload.ItemID]
 	layout := s.headlineLayout(entry, width)
 	buf.WriteString(x, y, rendering.TruncateVisual(layout.prefix, width, ""), fg, bg, attr)
-	contentX := x + width - layout.contentW - layout.fileIconW
+	if layout.chevronW > 0 {
+		// The accordion mark ends the row, as in the Agents list.
+		mark := muted
+		if state == ui.StateFocused || state == ui.StateHovered {
+			mark = tokens.Color(ui.ColorAccent)
+		}
+		buf.WriteString(x+width-rendering.VisibleWidth(layout.chevron), y, layout.chevron, mark, bg, 0)
+	}
+	end := x + width - layout.chevronW
+	contentX := end - layout.contentW - layout.fileIconW
 	if layout.fileIconW > 0 {
 		iconInk := cell.NoColor
 		if state == ui.StateFocused && (!s.docked || s.list.list.Marks().Count() > 0) {
@@ -762,7 +770,7 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 	}
 	if layout.metadata == "" && entry.Compact == "" {
 		if layout.stateW > 0 {
-			buf.WriteString(x+width-layout.stateW, y, rendering.TruncateVisual(entry.Summary, layout.stateW, "…"), muted, bg, attr)
+			buf.WriteString(end-layout.stateW, y, rendering.TruncateVisual(entry.Summary, layout.stateW, "…"), muted, bg, attr)
 		}
 		return
 	}
@@ -777,14 +785,14 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 		buf.WriteString(metaX, y, rendering.TruncateVisual(layout.metadata, metaW, "…"), muted, bg, 0)
 	}
 	if layout.stateW > 0 {
-		buf.WriteString(x+width-layout.stateW, y, rendering.TruncateVisual(entry.Summary, layout.stateW, "…"), muted, bg, 0)
+		buf.WriteString(end-layout.stateW, y, rendering.TruncateVisual(entry.Summary, layout.stateW, "…"), muted, bg, 0)
 	}
 }
 
 type headlineLayout struct {
-	prefix, metadata         string
-	contentW, labelW, stateW int
-	fileIconW                int
+	prefix, metadata, chevron string
+	contentW, labelW, stateW  int
+	fileIconW, chevronW       int
 }
 
 // Disclosure and paint use the same column budget, including the glyphs and
@@ -794,17 +802,19 @@ func (s *Surface) headlineLayout(item Item, width int) headlineLayout {
 	if !s.docked {
 		layout.prefix = strings.Repeat(" ", max(0, s.tokens.FormIndent()))
 	}
-	if item.ActivateAction == "" {
-		chevron := ui.FirstRune(s.tokens.Glyphs().TreeCollapsed, '▸')
-		if s.expanded[item.ID] {
-			chevron = ui.FirstRune(s.tokens.Glyphs().TreeExpanded, '▾')
-		}
-		layout.prefix += string(chevron) + " "
-	}
 	if item.Icon != "" {
 		layout.prefix += item.Icon + " "
 	}
 	layout.contentW = max(0, width-rendering.VisibleWidth(layout.prefix))
+	// An expandable row ends with the accordion mark: down while its details
+	// are closed, up while they are open. Rows start at the content column.
+	if item.ActivateAction == "" {
+		layout.chevron = ui.AccordionChevron(s.tokens, s.expanded[item.ID])
+		if w := rendering.VisibleWidth(layout.chevron) + 1; layout.contentW > w+4 {
+			layout.chevronW = w
+			layout.contentW -= w
+		}
+	}
 	if glyph, _ := s.tokens.FileIcon(item.FilePath); glyph != "" {
 		if advance := rendering.VisibleWidth(glyph) + 1; advance < layout.contentW {
 			layout.fileIconW = advance
@@ -877,7 +887,7 @@ func (s *Surface) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResu
 	case "tabs.enter":
 		s.FocusSearch()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-	case ui.SelectionMore, CopySummaries, CopyPaths, ShowDetails, HideDetails, ClearSessions, MarkRead, MarkUnread, Dismiss:
+	case ui.SelectionMore, CopySummaries, CopyPaths, ShowDetails, HideDetails, MarkRead, MarkUnread, Dismiss:
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionSelection, Payload: Selection{Target: s, Action: action.ID}}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	case ui.SelectionClear:
 		return s.list.list.Marks().ClearSelection(ListID)

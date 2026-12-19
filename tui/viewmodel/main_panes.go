@@ -541,7 +541,7 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 			m.rootHost.MarkComponentPaint(v.input.ID())
 		}
 		steering, blocking, parked := m.composerRunMode(node)
-		v.input.SetHint(workspace.AgentDisplayLabel(node), steering, blocking || parked && !node.IsOrchestrator())
+		v.input.SetHint(workspace.AgentDisplayLabel(node), steering, blocking || parked && !node.IsOrchestrator(), m.menuShortcut("file.attach"))
 		v.input.SetWidth(inputW)
 		r := ui.Rect{X: inset, Y: body.Y + chatH + deckH, W: inputW, H: inputH}
 		g.add(v.input, r)

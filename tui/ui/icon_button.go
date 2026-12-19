@@ -128,4 +128,6 @@ var (
 	WarningIcon = ActionIcon{Text: "!", Nerd: "\uea6c"}
 	// ErrorIcon marks a failed operation.
 	ErrorIcon = ActionIcon{Text: "x", Nerd: "\uf00d"}
+	// BugIcon marks Report a bug (codicon bug); plain text needs no mark.
+	BugIcon = ActionIcon{Nerd: "\ueaaf"}
 )

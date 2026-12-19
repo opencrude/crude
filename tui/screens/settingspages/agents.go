@@ -539,21 +539,10 @@ func (c *agentCatalog) commit(reveal bool) bool {
 			c.revealInvalid(reveal, "model", fieldID)
 			return false
 		}
-		format := c.draft.Field(fieldAutoPermFormat).Value.String()
-		if resolvedAccount != "" && (format == setting.AutoPermissionFormatJSONSchema || format == setting.AutoPermissionFormatJSONObject) {
-			account, ok := c.model.accounts[resolvedAccount]
-			standard := ""
-			if ok {
-				standard = account.Connection.APIStandard
-			}
-			if standard == "" && ok {
-				standard = provider.DefaultStandardID(account.ProviderID)
-			}
-			if standard != "openai" {
-				c.draft.Field(fieldAutoPermFormat).Errors = []string{"Explicit JSON response formats require an OpenAI Chat-compatible account; use Auto or Prompt only."}
-				c.revealInvalid(reveal, "tools", fieldAutoPermFormat)
-				return false
-			}
+		c.model.validateAutoReviewFormat(c.draft, resolvedAccount)
+		if c.draft.Field(fieldAutoPermFormat).HasErrors() {
+			c.revealInvalid(reveal, "tools", fieldAutoPermFormat)
+			return false
 		}
 		auto := c.model.autoReviewer
 		auto.Enabled = onOff(enabled)

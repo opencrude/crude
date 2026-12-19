@@ -423,6 +423,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"ai.suggest",
 		"app.copyLastAssistant",
 		"app.quit",
+		"app.reportBug",
 		"app.toggleTheme",
 		"board.browse",
 		"capabilities.pick",

@@ -48,6 +48,11 @@ func AccordionChevron(tokens *TokenSet, open bool) string {
 	return string(FirstRune(g.AccordionClosed, '▾'))
 }
 
+// DropdownChevron ends a control that opens a list of choices, such as a
+// sort or filter button. It is the closed accordion mark: a codicon chevron
+// with a Nerd Font, ▾ otherwise.
+func DropdownChevron(tokens *TokenSet) string { return AccordionChevron(tokens, false) }
+
 // DisclosureRow is a one-row accordion header in a virtual group. It owns
 // the title, rule, count and the chevron at its end, while the collection
 // owns expansion. The title starts at the inset, the same column as the

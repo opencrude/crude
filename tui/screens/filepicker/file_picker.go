@@ -59,6 +59,10 @@ type Entry struct {
 	Path      string
 	IsDir     bool
 	IsSymlink bool
+	// ModTime and Size order the listing when the user sorts by date or
+	// size. Zero means unknown; folders have no size.
+	ModTime time.Time
+	Size    int64
 }
 
 // IntentToken identifies one user intent within one open picker lifecycle.
@@ -231,6 +235,8 @@ type Screen struct {
 	driveScroll     *ui.ScrollbarControl
 	locationDivider *ui.SplitDivider
 	newFolder       *ui.Button
+	sort            *sortButton
+	sortOrder       filetree.SortOrder
 	createRow       int
 	saveModel       *ui.FormModel
 	saveForm        *ui.Form
@@ -282,10 +288,11 @@ func New(th *theme.Theme) *Screen {
 	}
 	tokens := ui.NewTokenSet(th)
 	s := &Screen{
-		Base:     ui.NewBase(ScreenID),
-		th:       th,
-		tokens:   tokens,
-		selected: make(map[string]bool),
+		Base:      ui.NewBase(ScreenID),
+		th:        th,
+		tokens:    tokens,
+		selected:  make(map[string]bool),
+		sortOrder: filetree.DefaultSortOrder(),
 	}
 	s.filter = &pickerFilter{
 		Base:  ui.NewBase(FilterID),
@@ -316,6 +323,10 @@ func New(th *theme.Theme) *Screen {
 	s.newFolder = ui.NewButton(NewFolderID, ui.NewFolderIcon.Prefix(tokens.NerdFont(), "New Folder"), "filepicker.new-folder")
 	s.newFolder.SetTokens(tokens)
 	s.newFolder.SetVariant(ui.VariantSecondary)
+	s.sort = &sortButton{Button: ui.NewButton(SortID, "", actionSort), owner: s}
+	s.sort.SetTokens(tokens)
+	s.sort.SetVariant(ui.VariantSecondary)
+	s.syncSortEnabled()
 	s.folderName = ui.NewTextField(FolderNameID, tokens)
 	s.folderName.SetPlaceholder("Folder name")
 	s.folderName.SetBackgroundColor(ui.FilterSurface(tokens))
@@ -362,12 +373,6 @@ func (s *Screen) Open(root string, mode Mode, entries []Entry) {
 	s.searchQuery = ""
 	s.showHidden = true
 	s.entries = append(s.entries[:0], entries...)
-	switch mode {
-	case ModeFolder:
-		s.filter.field.SetPlaceholder("Search folders")
-	default:
-		s.filter.field.SetPlaceholder("Search files and folders")
-	}
 	s.filter.field.SetValue("")
 	s.installModel(filetree.NewPickerFileTreeModel(s.current, mode == ModeFolder))
 	if entries != nil {
@@ -734,7 +739,7 @@ func (s *Screen) IsCurrentIntent(epoch, sequence uint64) bool {
 func (s *Screen) Children() []ui.Component {
 	// The save form paints after the tree: its open encoding dropdown covers
 	// the rows above it.
-	return []ui.Component{s.drives, s.driveScroll, s.locationDivider, s.filter, s.newFolder, s.breadcrumb, s.tree, s.scrollbar, s.folderName, s.saveStatus, s.actions, s.saveForm}
+	return []ui.Component{s.drives, s.driveScroll, s.locationDivider, s.filter, s.sort, s.newFolder, s.breadcrumb, s.tree, s.scrollbar, s.folderName, s.saveStatus, s.actions, s.saveForm}
 }
 
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
@@ -751,6 +756,8 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.drives.refreshIcons()
 	s.newFolder.SetLabel(ui.NewFolderIcon.Prefix(tokens.NerdFont(), "New Folder"))
 	s.newFolder.SetTokens(tokens)
+	s.sort.SetTokens(tokens)
+	s.syncSortEnabled()
 	s.filter.SetTokens(tokens)
 	s.folderName.SetTokens(tokens)
 	s.folderName.SetBackgroundColor(ui.FilterSurface(tokens))
@@ -877,9 +884,9 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 			if s.SearchTab(NewFolderID, evt.Key.Mod.Contains(tea.ModShift)) {
 				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 			}
-			// New Folder is the only toolbar button; lists and fields own their Tab.
+			// New Folder follows Sort; lists and fields own their Tab.
 			if evt.Key.Mod.Contains(tea.ModShift) {
-				s.FocusFilter()
+				s.focusID(SortID)
 			} else {
 				s.FocusTree()
 			}
@@ -920,6 +927,11 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "filepicker.new-folder":
 		return s.beginCreateFolder()
+	case actionSort:
+		if !s.active || s.creating || s.savePending {
+			return ui.EventResult{Handled: true}
+		}
+		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return SortMenuMsg{Screen: s} }}
 	case "filepicker.create.submit":
 		return s.submitCreateFolder()
 	case "filepicker.create.cancel":
@@ -1029,6 +1041,7 @@ func (s *Screen) rebuildActions() {
 		primary = "Save"
 	}
 	s.newFolder.SetDisabled(s.creating || !s.active || s.AsyncDirectoryLoading() || !s.fileResultsCurrent())
+	s.syncSortEnabled()
 	if s.creating {
 		if s.actionConfig != "create" {
 			s.actions.SetButtons(
@@ -1162,6 +1175,11 @@ func (s *Screen) configureModel() {
 	}
 	model := s.model
 	model.SetShowHidden(s.showHidden)
+	if model == s.browseModel {
+		// Ranked search results keep shallow matches first; only browsing
+		// follows the chosen order.
+		model.SetSortOrder(s.SortOrder())
+	}
 	if !s.rankedResults() {
 		model.SetDirectoryLoader(func(_ context.Context, path string) tea.Cmd { return s.requestChildLoad(path) })
 	}
@@ -1581,15 +1599,36 @@ func (p *pickerFilter) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size 
 	return p.field.Measure(ctx, cs)
 }
 
+func (p *pickerFilter) hint() string {
+	switch p.owner.mode {
+	case ModeOpenFile:
+		return "Search files and folders or enter a full path"
+	case ModeFolder:
+		return "Search folders"
+	default:
+		return "Search files and folders"
+	}
+}
+
+func (p *pickerFilter) hintWidth() int {
+	return rendering.VisibleWidth(p.hint()) + rendering.VisibleWidth(ui.SearchGlyphEnd(p.owner.tokens))
+}
+
 func (p *pickerFilter) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
-	if p.owner.mode == ModeOpenFile {
-		hint := "Search files and folders or enter a full path"
-		if r.W < rendering.VisibleWidth(hint)+rendering.VisibleWidth(ui.SearchGlyphEnd(p.owner.tokens)) {
-			hint = "Search or enter a full path"
+	hint := p.hint()
+	if r.W < p.hintWidth() {
+		hint = "Search"
+		if p.owner.mode == ModeOpenFile {
+			room := r.W - rendering.VisibleWidth(ui.SearchGlyphEnd(p.owner.tokens))
+			if room >= rendering.VisibleWidth("Search or enter a full path") {
+				hint = "Search or enter a full path"
+			} else if room >= rendering.VisibleWidth("Search or enter a path") {
+				hint = "Search or enter a path"
+			}
 		}
-		p.field.SetPlaceholder(hint)
 	}
+	p.field.SetPlaceholder(hint)
 	p.field.Layout(ctx, ui.Rect{W: r.W, H: r.H})
 }
 
@@ -1639,10 +1678,10 @@ func (p *pickerFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 			return p.owner.tree.Handle(ui.EventContext{Focused: true}, evt)
 		case key.Code == tea.KeyTab:
 			if !key.Mod.Contains(tea.ModShift) {
-				if p.owner.mode == ModeFolder {
-					p.owner.focusID(NewFolderID)
+				if p.owner.sort.Bounds().Empty() {
+					p.owner.focusAfterSort()
 				} else {
-					p.owner.FocusTree()
+					p.owner.focusID(SortID)
 				}
 			} else if !p.owner.drives.Bounds().Empty() {
 				p.owner.focusID(DrivesID)
@@ -2106,6 +2145,7 @@ func toTreeEntries(entries []Entry) []filetree.DirectoryEntry {
 		}
 		result = append(result, filetree.DirectoryEntry{
 			Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir, IsSymlink: entry.IsSymlink,
+			ModTime: entry.ModTime, Size: entry.Size,
 		})
 	}
 	return result

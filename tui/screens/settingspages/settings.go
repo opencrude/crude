@@ -1822,22 +1822,10 @@ func (m *Model) validateAutoReviewFormat(form *ui.FormModel, accountID string) {
 	if form == nil || accountID == "" {
 		return
 	}
-	format := formFieldValue(form, fieldAutoPermFormat)
-	if format != setting.AutoPermissionFormatJSONSchema && format != setting.AutoPermissionFormatJSONObject {
-		return
-	}
-	account, ok := m.accounts[accountID]
-	standard := ""
-	if ok {
-		standard = account.Connection.APIStandard
-	}
-	if standard == "" && ok {
-		standard = provider.DefaultStandardID(account.ProviderID)
-	}
-	if standard != "openai" {
-		if field := form.Field(fieldAutoPermFormat); field != nil {
-			field.Errors = append(field.Errors, "Explicit JSON response formats require an OpenAI Chat-compatible account; use Auto or Prompt only.")
-		}
+	account := m.accounts[accountID]
+	protocol, _ := provider.ProtocolByID(account.Connection.StandardForModel("", account.ProviderID))
+	if field := form.Field(fieldAutoPermFormat); field != nil && !setting.SupportsReviewFormat(protocol, field.Value.String()) {
+		field.Errors = append(field.Errors, "This connection does not support this format. Select Auto or Prompt only.")
 	}
 }
 

@@ -581,6 +581,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyUpdateAction(msg)
 	case diagnosticsReportSavedMsg:
 		return m, m.applyDiagnosticsReportSaved(msg)
+	case bugFilesReadMsg:
+		m.applyBugReportFiles(msg)
+	case bugReportOpenedMsg:
+		return m, m.applyBugReportOpened(msg)
 	case updateRestartRecheckMsg:
 		return m, m.syncUpdate()
 	case shellport.PresenceChangedMsg:
@@ -1562,6 +1566,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if cmd := m.beginDirectoryAsyncExpandFor(msg.Target, msg.Path, msg.Intent()); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case filepickerscreen.SortMenuMsg:
+		if cmd := m.openFilePickerSortMenu(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case filepickerscreen.SortChangedMsg:
+		m.rememberFilePickerSort(msg)
 	case filepickerscreen.SearchMsg:
 		if cmd := m.beginPickerPathSearch(msg); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -1592,6 +1602,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.invalidatePathSearch(msg.Target)
 		m.invalidateDirectoryAsyncLoad(msg.Target)
 		choice := m.settings.fileChoice
+		report := m.bugReport
+		forReport := report != nil && report.picking
 		paneOwner := m.panes.filePicker
 		remoteID := ""
 		if remote := m.remoteFoldersFor(msg.Target); remote != nil {
@@ -1615,6 +1627,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			paths := msg.Paths
 			if len(paths) == 0 && msg.Path != "" {
 				paths = []string{msg.Path}
+			}
+			if forReport {
+				cmds = append(cmds, m.readBugReportFiles(report, paths))
+				break
 			}
 			if paneOwner != nil {
 				if paneOwner.generation == m.workspaces.switchGen.Load() {
@@ -2623,7 +2639,7 @@ func (m *App) openPickerFor(root string, mode filepickerscreen.Mode, choice *set
 func pickerEntries(entries []pathbrowse.DirectoryEntry) []filepickerscreen.Entry {
 	result := make([]filepickerscreen.Entry, 0, len(entries))
 	for _, entry := range entries {
-		result = append(result, filepickerscreen.Entry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir})
+		result = append(result, filepickerscreen.Entry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir, ModTime: entry.ModTime, Size: entry.Size})
 	}
 	return result
 }
