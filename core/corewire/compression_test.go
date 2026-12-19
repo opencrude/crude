@@ -31,7 +31,7 @@ func (s *memoryCompressionStream) Class() Class               { return s.class }
 func compressedBytes(t testing.TB, class Class, writes ...[]byte) []byte {
 	t.Helper()
 	raw := &memoryCompressionStream{class: class}
-	s := networkStream(raw, CarrierSSH)
+	s := networkStream(raw, CarrierWeb)
 	defer s.Close()
 	for _, p := range writes {
 		if _, err := s.Write(p); err != nil {
@@ -46,7 +46,7 @@ func compressedBytes(t testing.TB, class Class, writes ...[]byte) []byte {
 
 func decodeCompression(data []byte, step int) ([]byte, error) {
 	raw := &memoryCompressionStream{Reader: &fragmentReader{b: data, step: step}}
-	s := networkStream(raw, CarrierSSH)
+	s := networkStream(raw, CarrierWeb)
 	defer s.Close()
 	return io.ReadAll(s)
 }
@@ -174,7 +174,7 @@ func networkMuxPair(t testing.TB, carrier Carrier) (*Mux, *Mux) {
 }
 
 func TestCompressionActualCarriersFlushAndHalfClose(t *testing.T) {
-	for _, carrier := range []Carrier{CarrierLocal, CarrierSSH, CarrierWeb} {
+	for _, carrier := range []Carrier{CarrierLocal, CarrierWeb} {
 		t.Run(string(carrier), func(t *testing.T) {
 			client, server := networkMuxPair(t, carrier)
 			s, err := client.OpenStream(context.Background(), ClassInteractive)
@@ -269,7 +269,7 @@ func TestCompressionRejectsMalformedTruncatedAndBomb(t *testing.T) {
 
 func TestCompressionCloseInterruptsBlockedDirections(t *testing.T) {
 	for _, peerReset := range []bool{false, true} {
-		client, server := networkMuxPair(t, CarrierSSH)
+		client, server := networkMuxPair(t, CarrierWeb)
 		s, _ := client.OpenStream(context.Background(), ClassBulk)
 		peer := accept(t, server)
 		data := make([]byte, 2*streamWindow)
@@ -323,7 +323,7 @@ func FuzzCompressedStream(f *testing.F) {
 }
 
 func BenchmarkCompressedMuxInputUnderBulk(b *testing.B) {
-	for _, carrier := range []Carrier{CarrierLocal, CarrierSSH} {
+	for _, carrier := range []Carrier{CarrierLocal, CarrierWeb} {
 		b.Run(string(carrier), func(b *testing.B) {
 			client, server := networkMuxPair(b, carrier)
 			bulk, _ := client.OpenStream(context.Background(), ClassBulk)

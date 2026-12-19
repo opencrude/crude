@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/docsave"
 	"crude/workspace/gitrepo"
 
 	"crude/workspace/terminalruntime"
@@ -387,15 +388,14 @@ func contextForRoute(usage statuscenter.UsageSummary, identity conversation.Turn
 // latestCacheRate is the share of the latest normal request's input that
 // the provider read from cache. It returns an empty string if no rate is known.
 func latestCacheRate(cache statuscenter.RequestCacheUsage) string {
-	read, total := cache.Read, cache.InputTotal
-	if !read.Known || !total.Known || total.Value <= 0 ||
-		read.Confidence == statuscenter.ConfidencePartial || total.Confidence == statuscenter.ConfidencePartial {
+	rate, estimated, ok := statuscenter.CacheHitRate(cache.Read, cache.InputTotal)
+	if !ok {
 		return ""
 	}
-	rate := float64(read.Value) * 100 / float64(total.Value)
-	if read.Confidence == statuscenter.ConfidenceEstimated || total.Confidence == statuscenter.ConfidenceEstimated {
+	if estimated {
 		return fmt.Sprintf("~%.1f%%", rate)
 	}
+	read, total := cache.Read, cache.InputTotal
 	// Preserve the difference between no reads and a small measured hit, and
 	// between a full hit and a value rounded to 100 at the displayed precision.
 	switch {
@@ -822,7 +822,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		}
 	}
 	if count > 0 {
-		items = append(items, statusoverview.Item{ID: "group-agents", Label: fmt.Sprintf("Open Agents (%d)", count), Header: true})
+		items = append(items, statusoverview.Item{ID: "group-agents", Label: fmt.Sprintf("Open agents (%d)", count), Header: true})
 	}
 	for _, node := range nodes {
 		if m.isErrandAgent(node.ID) {
@@ -886,7 +886,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		}
 		var actions []statuscenter.Action
 		if session := m.ws.SessionsByAgent()[node.ID]; session != nil && !workspace.SessionIsErrand(session) {
-			actions = append(actions, statuscenter.Action{ID: "session:clear:" + session.SessionID, Label: "Clear session…", Enabled: true})
+			actions = append(actions, statuscenter.Action{ID: "session:clear:" + session.SessionID, Label: "Clear agent…", Enabled: true})
 		}
 		items = append(items, statusoverview.Item{
 			Actions: actions,
@@ -914,63 +914,29 @@ func (m *App) statusTabItems() []statusoverview.Item {
 	}
 	sort.Strings(missing)
 	paths = append(paths, missing...)
-	if len(paths) > 0 {
-		items = append(items, statusoverview.Item{ID: "group-editors", Label: fmt.Sprintf("Open Files (%d)", len(paths)), Header: true})
-	}
+	// A document that was never saved has no file name; it gets its own
+	// group so it is easy to find and save.
+	var unsaved, named []string
 	for _, path := range paths {
-		tab := m.EditorState.Tabs[path]
-		if tab == nil || tab.Editor == nil {
-			continue
-		}
-		ed := tab.Editor
-		state := "Ready"
-		if ed.Modified() {
-			state = "Modified"
-		}
-		errors, warnings := editorDiagnosticCounts(ed.Diagnostics())
-		summary := state
-		if errors+warnings > 0 {
-			if errors > 0 {
-				summary += " · " + diagnosticCount(errors, "error")
-			}
-			if warnings > 0 {
-				summary += " · " + diagnosticCount(warnings, "warning")
+		if tab := m.EditorState.Tabs[path]; tab != nil && tab.Editor != nil {
+			if tab.Editor.FilePath() == "" {
+				unsaved = append(unsaved, path)
+			} else {
+				named = append(named, path)
 			}
 		}
-		actionLabel := "Switch to Tab"
-		if path == m.EditorState.ActiveView {
-			actionLabel = "Return to Tab"
+	}
+	if len(unsaved) > 0 {
+		items = append(items, statusoverview.Item{ID: "group-unsaved", Label: fmt.Sprintf("Unsaved files (%d)", len(unsaved)), Header: true})
+		for _, path := range unsaved {
+			items = append(items, m.editorTabItem(path))
 		}
-		lines := []statusoverview.DetailLine{
-			{Label: "Cursor", Value: fmt.Sprintf("Ln %d, Col %d", ed.CursorLine()+1, ed.CursorCol()+1), Role: ui.ColorFg},
-			{Label: "Lines", Value: fmt.Sprintf("%d", ed.LineCount()), Role: ui.ColorMuted},
+	}
+	if len(named) > 0 {
+		items = append(items, statusoverview.Item{ID: "group-editors", Label: fmt.Sprintf("Open files (%d)", len(named)), Header: true})
+		for _, path := range named {
+			items = append(items, m.editorTabItem(path))
 		}
-		if errors > 0 {
-			lines = append(lines, statusoverview.DetailLine{Label: "Errors", Value: fmt.Sprintf("%d", errors), Role: ui.ColorError})
-		}
-		if warnings > 0 {
-			lines = append(lines, statusoverview.DetailLine{Label: "Warnings", Value: fmt.Sprintf("%d", warnings), Role: ui.ColorWarning})
-		}
-		actions := make([]statuscenter.Action, 0, 1)
-		if blame, ok := ed.BlameAtLine(ed.CursorLine()); ok {
-			lines = append(lines,
-				statusoverview.DetailLine{Label: "Blame", Value: ed.CursorBlameSummary(), Role: ui.ColorMuted},
-				statusoverview.DetailLine{Label: "Commit", Value: blame.Hash, Role: ui.ColorMuted},
-			)
-			if blame.Hash != "" && !blame.Uncommitted {
-				actions = append(actions, statuscenter.Action{ID: "copy:blame:" + blame.Hash, Label: "Copy blame commit", Enabled: true})
-			}
-		}
-		items = append(items, statusoverview.Item{
-			ID: "editor:" + path, Label: filepath.Base(path), Summary: summary, FilePath: ed.FilePath(),
-			Subtitle:      m.fileLabels().Paths.Relative(path),
-			Compact:       fmt.Sprintf("%d:%d · %d lines", ed.CursorLine()+1, ed.CursorCol()+1, ed.LineCount()),
-			Active:        path == m.EditorState.ActiveView,
-			Owner:         statuscenter.ResourceRef{Kind: statuscenter.ResourceEditor, ID: path},
-			Lines:         lines,
-			Actions:       actions,
-			PrimaryAction: "editor:" + path, PrimaryLabel: actionLabel, PrimaryEnabled: true,
-		})
 	}
 	if manager := m.termMgr(); manager != nil {
 		terminals := manager.List()
@@ -1003,6 +969,73 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		}
 	}
 	return items
+}
+
+// editorTabItem is the Tabs page row of an open document. A document that
+// was never saved shows its display name and offers Save…, which asks where
+// to save it; a changed file offers Save.
+func (m *App) editorTabItem(path string) statusoverview.Item {
+	ed := m.EditorState.Tabs[path].Editor
+	named := ed.FilePath() != ""
+	state := "Ready"
+	switch {
+	case !named:
+		state = "Not saved"
+	case ed.Modified():
+		state = "Modified"
+	}
+	errors, warnings := editorDiagnosticCounts(ed.Diagnostics())
+	summary := state
+	if errors > 0 {
+		summary += " · " + diagnosticCount(errors, "error")
+	}
+	if warnings > 0 {
+		summary += " · " + diagnosticCount(warnings, "warning")
+	}
+	actionLabel := "Switch to Tab"
+	if path == m.EditorState.ActiveView {
+		actionLabel = "Return to Tab"
+	}
+	lines := []statusoverview.DetailLine{
+		{Label: "Cursor", Value: fmt.Sprintf("Ln %d, Col %d", ed.CursorLine()+1, ed.CursorCol()+1), Role: ui.ColorFg},
+		{Label: "Lines", Value: fmt.Sprintf("%d", ed.LineCount()), Role: ui.ColorMuted},
+	}
+	if errors > 0 {
+		lines = append(lines, statusoverview.DetailLine{Label: "Errors", Value: fmt.Sprintf("%d", errors), Role: ui.ColorError})
+	}
+	if warnings > 0 {
+		lines = append(lines, statusoverview.DetailLine{Label: "Warnings", Value: fmt.Sprintf("%d", warnings), Role: ui.ColorWarning})
+	}
+	var actions []statuscenter.Action
+	switch {
+	case !named:
+		actions = append(actions, statuscenter.Action{ID: "editor:save:" + path, Label: "Save…", Enabled: !ed.ReadOnly()})
+	case ed.Modified():
+		actions = append(actions, statuscenter.Action{ID: "editor:save:" + path, Label: "Save", Enabled: !ed.ReadOnly()})
+	}
+	if blame, ok := ed.BlameAtLine(ed.CursorLine()); ok {
+		lines = append(lines,
+			statusoverview.DetailLine{Label: "Blame", Value: ed.CursorBlameSummary(), Role: ui.ColorMuted},
+			statusoverview.DetailLine{Label: "Commit", Value: blame.Hash, Role: ui.ColorMuted},
+		)
+		if blame.Hash != "" && !blame.Uncommitted {
+			actions = append(actions, statuscenter.Action{ID: "copy:blame:" + blame.Hash, Label: "Copy blame commit", Enabled: true})
+		}
+	}
+	label, subtitle := filepath.Base(path), m.fileLabels().Paths.Relative(path)
+	if !named {
+		label, subtitle = firstNonempty(ed.BaseTitle(), "Untitled"), "Choose a name and folder to save it."
+	}
+	return statusoverview.Item{
+		ID: "editor:" + path, Label: label, Summary: summary, FilePath: ed.FilePath(),
+		Subtitle:      subtitle,
+		Compact:       fmt.Sprintf("%d:%d · %d lines", ed.CursorLine()+1, ed.CursorCol()+1, ed.LineCount()),
+		Active:        path == m.EditorState.ActiveView,
+		Owner:         statuscenter.ResourceRef{Kind: statuscenter.ResourceEditor, ID: path},
+		Lines:         lines,
+		Actions:       actions,
+		PrimaryAction: "editor:" + path, PrimaryLabel: actionLabel, PrimaryEnabled: true,
+	}
 }
 
 func usageCount(count int, label string) string {
@@ -1144,7 +1177,7 @@ func (m *App) noticeAgentAction(owner statuscenter.ResourceRef) (action, label, 
 		}
 	}
 	if _, ok := m.savedSession(owner.SessionID); ok {
-		return "session:resume:" + owner.SessionID, "Resume session", ""
+		return "session:resume:" + owner.SessionID, "Open agent", ""
 	}
 	return "", "", "The agent and its saved session are not available."
 }
@@ -1162,7 +1195,7 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 			m.setTermDockFocused(false)
 			m.setFocusInput()
 		case available != "":
-			return m.resumeWorkspaceSession(msg.Item.Owner.SessionID)
+			return m.openWorkspaceAgent(msg.Item.Owner.SessionID)
 		default:
 			m.Feedback.NotifyInfo("The agent and its saved session are not available.")
 		}
@@ -1181,6 +1214,11 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		return nil
 	case strings.HasPrefix(action, "agent:"):
 		m.restoreAgent(strings.TrimPrefix(action, "agent:"))
+	case strings.HasPrefix(action, "editor:save:"):
+		if tab := m.EditorState.Tabs[strings.TrimPrefix(action, "editor:save:")]; tab != nil && tab.Editor != nil {
+			return m.requestEditorSave(tab.Editor, docsave.Manual, false)
+		}
+		return nil
 	case strings.HasPrefix(action, "editor:"):
 		m.revealEditor(strings.TrimPrefix(action, "editor:"))
 	case strings.HasPrefix(action, "terminal:"):
@@ -1188,7 +1226,7 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 	case strings.HasPrefix(action, "session:clear:"):
 		return m.previewSessionClear(strings.TrimPrefix(action, "session:clear:"))
 	case strings.HasPrefix(action, "session:resume:"):
-		return m.resumeWorkspaceSession(strings.TrimPrefix(action, "session:resume:"))
+		return m.openWorkspaceAgent(strings.TrimPrefix(action, "session:resume:"))
 	case action == openEntryFolderAction:
 		if msg.Item.Owner.ID == m.ws.RootPath() && m.fileOnly() {
 			return m.openEntryFolder()
@@ -1254,7 +1292,7 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 }
 
 func (m *App) statusGroupMenu(screen *statusoverview.Surface, item statusoverview.Item) *ui.ContextMenuState {
-	if screen == nil || screen != m.hub.notices && screen != m.hub.sessions && screen != m.hub.tabs {
+	if screen == nil || screen != m.hub.notices && screen != m.hub.tabs {
 		return m.statusItemMenu(item)
 	}
 	rows, selection := screen.ActionItems(item.ID)
@@ -1307,11 +1345,6 @@ func (m *App) statusSelectionMenu(screen *statusoverview.Surface, rows []statuso
 		switch button.Action {
 		case statusoverview.CopySummaries:
 			label = "Copy summaries"
-		case statusoverview.ClearSessions:
-			label = "Clear sessions…"
-			if len(rows) == 1 {
-				label = "Clear session…"
-			}
 		case statusoverview.Dismiss:
 			label = "Dismiss"
 		case ui.SelectionClear:
@@ -1354,19 +1387,6 @@ func (m *App) applyStatusSelection(screen *statusoverview.Surface, rows []status
 	case statusoverview.ShowDetails, statusoverview.HideDetails:
 		screen.SetExpanded(rows, action == statusoverview.ShowDetails)
 		m.forceFrame()
-	case statusoverview.ClearSessions:
-		if screen != m.hub.sessions {
-			return nil
-		}
-		ids := make([]string, 0, len(rows))
-		for _, row := range rows {
-			id, ok := strings.CutPrefix(row.ID, "session:")
-			if !ok || id == "" || !slices.ContainsFunc(row.Actions, func(a statuscenter.Action) bool { return a.Enabled && a.ID == "session:clear:"+id }) {
-				return nil
-			}
-			ids = append(ids, id)
-		}
-		return m.previewSessionClear(ids...)
 	case statusoverview.MarkRead, statusoverview.MarkUnread, statusoverview.Dismiss:
 		if screen != m.hub.notices || m.ws == nil {
 			return nil
@@ -1443,8 +1463,6 @@ func (m *App) statusRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 			screens = append(screens, m.hub.notices)
 		case workspacehub.TabTabs:
 			screens = append(screens, m.hub.tabs)
-		case workspacehub.TabSessions:
-			screens = append(screens, m.hub.sessions)
 		}
 	}
 	for _, screen := range screens {

@@ -585,3 +585,32 @@ func BenchmarkKittyRendererWarmFrame(b *testing.B) {
 		})
 	}
 }
+
+func TestKittyWarmDocumentTabReturnsWithoutAnUpload(t *testing.T) {
+	var output bytes.Buffer
+	r := newCursedRenderer(&output, nil, 40, 10)
+	i := NewTerminalImage([]byte("drawing"), nil)
+	v := kittyTestView(i)
+	v.Images[0].KeepUpload = true
+	kittyFlush(t, r, v)
+	output.Reset()
+	other := NewView("other tab")
+	other.AltScreen = v.AltScreen
+	kittyFlush(t, r, other)
+	if strings.Contains(output.String(), kittyDelete(i)) {
+		t.Fatal("tab switch discarded the warm drawing")
+	}
+	output.Reset()
+	kittyFlush(t, r, v)
+	if strings.Contains(output.String(), "a=t,") || !strings.Contains(output.String(), "a=p,U=1") {
+		t.Fatal("returning to the tab did not reuse the virtual image")
+	}
+	kittyFlush(t, r, other)
+	output.Reset()
+	if err := r.close(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), kittyDelete(i)) {
+		t.Fatal("shutdown did not release a hidden upload")
+	}
+}

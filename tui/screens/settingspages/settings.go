@@ -88,7 +88,8 @@ type PromptMsg struct {
 	capabilityForm     *ui.FormModel
 	capabilityDraft    []byte
 	CapabilityAction   *capability.Action
-	remoteDevice       *coreprotocol.RemoteDevice
+	remoteReview       *ui.BatchReview[coreprotocol.RemoteDevice]
+	DeviceIndex        int // one-based position in a removal review
 	remoteGeneration   uint64
 	CodeToolPreview    *insight.CodeToolRemovalPreview
 	codeToolGeneration uint64
@@ -434,6 +435,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 				{ID: setting.MarkdownHeadingsGraphics, Label: "Graphics (Kitty/Sixel)"},
 				{ID: setting.MarkdownHeadingsText, Label: "Standard text"},
 			}, "Automatic tries OSC 66, then graphics. If the terminal cannot use your choice, Crude uses standard text."),
+			ui.SegmentedFieldState("document-colors", "Document colors", []ui.FormOption{{ID: setting.DocumentColorsTheme, Label: "Match the theme"}, {ID: setting.DocumentColorsOriginal, Label: "Original"}}, editor.DocumentColorsOrDefault(), "On a dark theme, PDF pages, drawings and plots made for white paper take the theme's colors. Photographs keep theirs."),
 			ui.SeparatorFieldState("indentation", "Indentation"),
 			ui.SegmentedFieldState("indent-style", "Indent with", []ui.FormOption{{ID: "auto", Label: "Detect"}, {ID: "space", Label: "Spaces"}, {ID: "tab", Label: "Tabs"}}, defaultString(editor.IndentStyle, "auto"), "EditorConfig and this file's choices take priority."),
 			ui.NumberFieldState("indent-size", "Indent size", editor.IndentSize, "columns", "Use 0 to detect from text, or 1 to 32 columns."),
@@ -1820,22 +1822,10 @@ func (m *Model) validateAutoReviewFormat(form *ui.FormModel, accountID string) {
 	if form == nil || accountID == "" {
 		return
 	}
-	format := formFieldValue(form, fieldAutoPermFormat)
-	if format != setting.AutoPermissionFormatJSONSchema && format != setting.AutoPermissionFormatJSONObject {
-		return
-	}
-	account, ok := m.accounts[accountID]
-	standard := ""
-	if ok {
-		standard = account.Connection.APIStandard
-	}
-	if standard == "" && ok {
-		standard = provider.DefaultStandardID(account.ProviderID)
-	}
-	if standard != "openai" {
-		if field := form.Field(fieldAutoPermFormat); field != nil {
-			field.Errors = append(field.Errors, "Explicit JSON response formats require an OpenAI Chat-compatible account; use Auto or Prompt only.")
-		}
+	account := m.accounts[accountID]
+	protocol, _ := provider.ProtocolByID(account.Connection.StandardForModel("", account.ProviderID))
+	if field := form.Field(fieldAutoPermFormat); field != nil && !setting.SupportsReviewFormat(protocol, field.Value.String()) {
+		field.Errors = append(field.Errors, "This connection does not support this format. Select Auto or Prompt only.")
 	}
 }
 
@@ -2999,6 +2989,7 @@ func (m *Model) collectEditor(cfg *setting.Editor) {
 	cfg.TextDirection = explicitChoice(m.value(catEditor, "text-direction"), setting.EditorTextDirectionByLine)
 	cfg.MarkdownView = explicitChoice(m.value(catEditor, "markdown-view"), setting.MarkdownViewPreview)
 	cfg.MarkdownHeadings = explicitChoice(m.value(catEditor, "markdown-headings"), setting.MarkdownHeadingsAuto)
+	cfg.DocumentColors = explicitChoice(m.value(catEditor, "document-colors"), setting.DocumentColorsTheme)
 }
 
 func (m *Model) collectUI(cfg *setting.UI) {

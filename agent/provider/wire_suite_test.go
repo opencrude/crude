@@ -45,7 +45,7 @@ func TestWireSuite(t *testing.T) {
 	const relativeRPC = "The Gemini simulator emits relative 429 hints in RetryInfo, not a header."
 	cases := []behavior{
 		{"text_stream", textStream, nil},
-		{"text_complete", textComplete, map[providersim.Wire]string{providersim.Codex: "Codex serves only streams over HTTP."}},
+		{"text_complete", textComplete, nil},
 		{"tool_result", func(t *testing.T, w wireProfile) { toolRoundTrip(t, w, false) }, nil},
 		{"reasoning_replay", func(t *testing.T, w wireProfile) { toolRoundTrip(t, w, true) }, nil},
 		{"usage", cacheUsage, nil},

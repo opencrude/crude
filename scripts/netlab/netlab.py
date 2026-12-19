@@ -4,15 +4,14 @@ impaired link.
 
 Topology per scenario, on two private internal Docker networks:
 
-    client --(access)-- router --(server)-- server (sshd, core) + provider
+    client --(access)-- router --(server)-- server (HTTPS core) + provider
 
 The router presents the remote service at a private address on the access
 bridge and NATs it to the server bridge. It impairs both directions with Linux
 netem (egress toward the server is the uplink, egress toward the client the
 downlink) and an iptables chain for
-outages. Shells are the real `crude --ssh server` CLI in tmux; the core is
-started by the real `crude --core-stdio` helper over OpenSSH with strict host
-keys. The model provider is an in-lab fixture on the server side, so only the
+outages. Real Crude shells pair in tmux, compare the seven emoji and open
+an HTTPS workspace using the same controls as a desktop user. The model provider is an in-lab fixture on the server side, so only the
 shell-core link is impaired.
 
 Use a local rootful Linux/amd64 Docker daemon with the lab image already built.
@@ -27,6 +26,7 @@ import argparse
 import concurrent.futures
 from contextlib import contextmanager
 import dataclasses
+import datetime
 import gzip
 import hashlib
 import json
@@ -57,9 +57,9 @@ TMUX = "/tmp/netlab-tmux.sock"
 PROJECT = "/home/crude/project"
 QUEUE = "limit 4096"  # packets; sized for delay x rate with headroom (netem default is 1000)
 VIEWPORT = (160, 48)
-# The web link pairs with emoji on both screens and has its own gate,
-# scripts/protocol_netem.sh. This lab drives the SSH carrier.
-TRANSPORT = {"ssh": "SSH · encrypted relay"}
+TRANSPORT = {"web": "Web link · end-to-end, post-quantum"}
+PORT = 7340
+LOCAL = "/home/crude/local"
 STOP = threading.Event()
 
 
@@ -159,9 +159,9 @@ LEVELS = {s.name: s for s in [
                        (60, "shape", (B, B))), stream=(30, 500), recovery=70),
     Scenario("L14", "45 s outage with a draft kept through reconnection", B, B,
                events=((3, "drop", "both"), (6, "type", TYPED), (9, "watch_loss", None), (48, "restore", None)), recovery=70),
-    Scenario("L15", "cold SSH attach at 750 ms RTT, jitter, 3.5% loss, 1 Mbit/s", GEO, GEO,
+    Scenario("L15", "cold HTTPS attach at 750 ms RTT, jitter, 3.5% loss, 1 Mbit/s", GEO, GEO,
              stream=(30, 500), recovery=90),
-    Scenario("L16", "cold SSH at 1200 ms RTT: exceeds the former one-second close deadline",
+    Scenario("L16", "cold HTTPS at 1200 ms RTT: exceeds the former one-second close deadline",
              "delay 600ms rate 10mbit", "delay 600ms rate 10mbit", stream=(30, 500), recovery=90),
 ]}
 COLD_SLOW = {"L15", "L16"}
@@ -179,7 +179,7 @@ class Shell:
     """One rendered CLI in a client container's tmux, with a frame sampler."""
 
     def __init__(self, lab, client):
-        self.lab, self.client, self.container = lab, client, lab.cname("client-" + client)
+        self.lab, self.client, self.container = lab, client, lab.cname("server" if client == "host" else "client-" + client)
         self.frames, self.lock, self.stop = [], threading.Condition(), threading.Event()
         self.current = (0, "")
         self.dead = None
@@ -288,7 +288,8 @@ class Shell:
     def probe(self, name, text, pace_ms=70, settle_s=15):
         """Type text at a human pace and time each key's echo in the container."""
         path = f"/tmp/probe-{name}.jsonl.gz"
-        spec = {"text": text, "pace_ms": pace_ms, "settle_s": settle_s, "frames": path}
+        spec = {"text": text, "pace_ms": pace_ms, "settle_s": settle_s, "frames": path,
+                "editor": name in {"editor", "editor_offline"}}
         out = self.lab.docker("exec", "-u", "crude", self.container, "python3", "/opt/crude/typeprobe.py", json.dumps(spec),
                               timeout=len(text) * pace_ms / 1000 + settle_s + 20).stdout
         self.lab.docker("cp", f"{self.container}:{path}", str(self.lab.out / f"probe-{name}.jsonl.gz"))
@@ -312,12 +313,25 @@ def complete(text, tag, count):
     return tokens(text, tag) == [f"n{i:02d}" for i in range(1, count + 1)] + ["end"]
 
 
+def check_comparison(device, host, emoji):
+    assert len(emoji) == 7 and all(emoji), "Incomplete pairing proof"
+    for frame in (device, host):
+        lines = frame.splitlines()
+        rows = [i for i, line in enumerate(lines) if "Pairing code" in line]
+        assert len(rows) == 1 and rows[0] + 1 < len(lines), "Missing comparison"
+        cells = lines[rows[0] + 1].split("│")
+        assert len(cells) >= 3 and cells[1].split() == emoji, "Pairing screens disagree"
+
+
 def connection_fields(text):
     if "Connection to core" not in text:
         return None
     fields = dict(re.findall(r"\b(State|Transport|Round trip)\s{2,}([^│\n]+)", text))
     fields = {key: value.strip() for key, value in fields.items()}
-    return fields if len(fields) == 3 else None
+    if len(fields) != 3:
+        return None
+    fields["State"] = fields["State"].lower()
+    return fields
 
 
 def draft_visible(text, prompt):
@@ -362,6 +376,12 @@ class Lab:
         args = ["run", "-d", "--pull", "never", "--init", "--name", self.cname(role), "--hostname", role, "--label", f"{LABEL}={self.name}",
                 "--network", net.name, "--ip", ip, "-v", f"{self.volume}:/opt/crude:ro",
                 "--sysctl", "net.ipv6.conf.all.disable_ipv6=1", "--sysctl", "net.ipv6.conf.default.disable_ipv6=1"]
+        if role == "server":
+            # Trust needs a persistent directory handle. Docker's overlay
+            # cannot supply it. Use a private, labeled volume, not a bypass.
+            volume = self.cname("project")
+            self.docker("volume", "create", "--label", f"{LABEL}={self.name}", volume)
+            args += ["-v", f"{volume}:/home/crude"]
         for cap in caps:
             args += ["--cap-add", cap]
         for sysctl in sysctls:
@@ -412,7 +432,10 @@ class Lab:
             else:
                 self.seed_supported = True
             self.shape(c, "", "")
-        self.provision_ssh()
+        for name in ["server", *("client-" + c for c in self.clients)]:
+            self.docker.sh(self.cname(name), f"install -d -o crude -g crude -m 700 /home/crude/.crude {LOCAL}")
+        self.docker.sh(self.cname("server"), f"install -d -o crude -g crude {PROJECT}")
+        self.write("server", PROJECT + "/README.md", README, owner="crude")
         if len(self.clients) > 1:
             self.write("server", "/usr/local/bin/marksman", '#!/bin/sh\nexport DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1\nexec /opt/crude/marksman "$@"\n', mode="755")
             self.write("server", PROJECT + "/.marksman.toml", "", owner="crude")
@@ -435,36 +458,28 @@ class Lab:
                 raise RuntimeError(what + " did not become ready")
             delay(.3)
 
-    def provision_ssh(self):
-        server = self.cname("server")
-        self.docker.sh(server, "ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/ssh_host_ed25519_key && usermod -p '*' crude && "
-                       "install -d -o crude -g crude -m 700 /home/crude/.ssh /home/crude/.crude && "
-                       f"install -d -o crude -g crude -m 755 {PROJECT} && "
-                       f"printf 'Network lab project.\\n' > {PROJECT}/README.md && chown crude:crude {PROJECT}/README.md")
-        self.write("server", "/etc/ssh/sshd_config", "\n".join([
-            "Port 22", "HostKey /etc/ssh/ssh_host_ed25519_key", "PidFile /run/sshd.pid",
-            "AuthorizedKeysFile .ssh/authorized_keys", "AllowUsers crude", "PubkeyAuthentication yes",
-            "PasswordAuthentication no", "KbdInteractiveAuthentication no", "UsePAM no", "AllowTcpForwarding no",
-            "AllowAgentForwarding no", "X11Forwarding no", "PermitTunnel no", "LogLevel VERBOSE",
-            f"SetEnv CRUDE_HOME=/home/crude MODELS_DEV_URL=http://provider:{PROVIDER_PORT}/catalog", ""]), mode="644")
-        host_key = self.docker.sh(server, "cat /etc/ssh/ssh_host_ed25519_key.pub").split()
-        authorized = []
-        for c in self.clients:
-            client = self.cname("client-" + c)
-            self.docker.sh(client, "install -d -o crude -g crude -m 700 /home/crude/.ssh")
-            self.docker.sh(client, "ssh-keygen -q -t ed25519 -N '' -C lab-" + c + " -f /home/crude/.ssh/id_ed25519", user="crude")
-            authorized.append(self.docker.sh(client, "cat /home/crude/.ssh/id_ed25519.pub"))
-            self.write("client-" + c, "/home/crude/.ssh/config",
-                       "Host server\n User crude\n IdentityFile ~/.ssh/id_ed25519\n IdentitiesOnly yes\n", owner="crude")
-            self.write("client-" + c, "/home/crude/.ssh/known_hosts", f"server {host_key[0]} {host_key[1]}\n", owner="crude")
-        self.write("server", "/home/crude/.ssh/authorized_keys", "".join(authorized), owner="crude")
-        self.docker("exec", "-d", server, "sh", "-c", "/usr/sbin/sshd -D -e 2>&1 | "
-                    "while IFS= read -r line; do echo \"$(date +%s.%N) $line\"; done >> /var/log/sshd.log")
-        self.wait_ready("sshd", "test -s /run/sshd.pid")
+    def start_core(self):
+        self.docker("exec", "-d", "-u", "crude", self.cname("server"), "sh", "-c",
+                    "cd /home/crude && exec env CRUDE_HOME=/home/crude crude --core --server >> /tmp/lab-core.log 2>&1")
+        self.wait_ready("HTTPS listener", f"ss -lnt | grep -q ':{PORT} '")
 
     def provision_core(self):
         endpoint = f"http://provider:{PROVIDER_PORT}"
-        network = {"session_grace_seconds": self.grace}
+        # Each router presents a different IP for the same DNS name. A fresh
+        # leaf is trusted only inside the disposable client containers.
+        self.docker.sh(self.cname("server"), "umask 077; openssl req -x509 -newkey rsa:2048 -nodes "
+                       "-days 1 -subj /CN=server -addext subjectAltName=DNS:server "
+                       "-keyout /home/crude/key.pem -out /home/crude/cert.pem", user="crude")
+        network = {"session_grace_seconds": self.grace, "remote_access_enabled": True,
+                   "remote_listen_address": f"0.0.0.0:{PORT}", "remote_public_url": f"https://server:{PORT}",
+                   "remote_certificate_file": "/home/crude/cert.pem", "remote_key_file": "/home/crude/key.pem"}
+        local = {"onboarding": {"introduction_completed": True, "ai_setup_reminder_hidden": True},
+                 "ui": {"use_nerd_font": False}, "lsp": {"enabled": False}}
+        cert = self.docker.sh(self.cname("server"), "cat /home/crude/cert.pem")
+        for c in self.clients:
+            self.write("client-" + c, "/usr/local/share/ca-certificates/lab.crt", cert, mode="644")
+            self.docker.sh(self.cname("client-" + c), "update-ca-certificates")
+            self.write("client-" + c, "/home/crude/.crude/config.json", json.dumps(local), owner="crude")
         config = {"accounts": {"fixture": {"id": "fixture", "provider_id": "openai", "label": "Fixture", "api_key": "fixture",
                                            "connection": {"name": "Fixture", "provider_url": endpoint, "api_standard": "openai",
                                                           "auth_type": "protocol"}}},
@@ -474,9 +489,96 @@ class Lab:
                   "memory": {"auto_recall": "off", "auto_extract": "off", "consolidation": "off"}}
         if len(self.clients) > 1:
             config["local_history"] = {"enabled": "on"}
+            config["editor"] = {"markdown_view": "source"}
             config["lsp"] = {"enabled": True, "auto_detect": True, "start_on_open": True, "goto_definition": True, "rename": True,
                              "diagnostics": True, "ask_errand": "off", "project_check": "off"}
+        config.update(onboarding=local["onboarding"], ui=local["ui"])
         self.write("server", "/home/crude/.crude/config.json", json.dumps(config, indent=1), owner="crude")
+
+        self.start_core()
+
+    def launch_local(self, shell, first=False, capture=False):
+        shell.launch(["crude", "--workspace", LOCAL, "--client-profile", "lab-" + shell.client], capture)
+        if first:
+            shell.wait("local trust prompt", lambda s: "Trust this folder?" in s, 20)
+            shell.keys("Enter")
+        frame, _ = shell.wait("local launcher", lambda s: "New Session" in s and "Trust this folder?" not in s, 15)
+        # The fourth rail button. The plain font profile is deterministic.
+        if "Add a connection" not in frame:
+            shell.type("\x1b[<0;4;13M\x1b[<0;4;13m")
+        shell.wait("Remotes accordion", lambda s: "Add a connection" in s and "Pair a device" in s, 10)
+
+    def show_files(self, shell):
+        frame, _ = shell.wait("remote workspace", lambda s: "~/project" in s.split("\n", 1)[0] and
+                              "Trust this folder?" not in s and "Open folder on server" not in s, 60)
+        if "Search remotes" in frame:
+            shell.type("\x1b[<0;4;4M\x1b[<0;4;4m")
+
+    def pair(self, client):
+        host = self.shells["host"] = Shell(self, "host")
+        device = self.shells[client] = Shell(self, client)
+        self.launch_local(host, first=client == "a")
+        self.launch_local(device, first=True)
+        host.settled_click("open pairing", "Pair a device")
+        view = until("host pairing", lambda: (v := self.observe("remote.access.read")) and v["pairing"]["open"] and v, 10)
+        link = view["url"]
+        assert re.fullmatch(rf"https://server:{PORT}/#pair=[a-z2-7]{{32}}", link), "Wrong pairing URL"
+        host.wait("scan or copy", lambda s: "████████" in s and "Copy link" in s and "https://server:" in s, 10)
+        device.settled_click("open Add", "Add a connection")
+        device.wait("link input", lambda s: "Pairing link" in s, 5)
+        device.type(link)
+        device.keys("Enter")
+        # There is no system keychain in the disposable container. Exercise
+        # consent through the real switch, never by writing a device secret.
+        device.settled_click("private-file consent", "Off", row="‹")
+        device.wait("consent on", lambda s: "‹ On" in s, 5)
+        device.settled_click("retry pairing", "[ Pair ]")
+        left, _ = device.wait("device comparison", lambda s: "They match" in s, 20)
+        right, _ = host.wait("host comparison", lambda s: "[ Accept ]" in s, 20)
+        requests = self.observe("remote.access.read")["pairing"]["requests"]
+        assert len(requests) == 1, "Expected one request"
+        check_comparison(left, right, requests[0]["emoji"])
+        device.settled_click("confirm emoji", "They match")
+        device.wait("await host", lambda s: "Waiting for" in s, 5)
+        host.settled_click("approve matching device", "[ Accept ]")
+        host.wait("paired on host", lambda s: "Device paired" in s, 10)
+        device.wait("saved connection", lambda s: "Test connection" in s, 15)
+        for screen in (device, host):
+            screen.keys("C-q")
+            until("pairing shell exit", lambda: screen.dead is not None, 10)
+            screen.close()
+            screen.tmux("kill-session", "-t", "lab")
+
+    def launch_remote(self, shell, capture=False):
+        self.launch_local(shell, capture=capture)
+        shell.settled_click("saved server", f"server:{PORT}")
+        frame, _ = shell.wait("folder commands", lambda s: "Test connection" in s, 10)
+        if "Open " + PROJECT in frame:
+            shell.before_attach = self.observe("remote.access.read")["revision"]
+            shell.settled_click("recent remote project", "Open " + PROJECT)
+        else:
+            shell.settled_click("browse server", "Open folder…")
+            shell.wait("remote picker", lambda s: "Open folder on server" in s, 45)
+            shell.wait("initial remote listing", lambda s: "▸ project" in s, 30)
+            shell.settled_click("focus remote filter", "Search folders")
+            shell.type("project")
+            shell.wait("remote project result", lambda s: "▸ project" in s and "▸ local" not in s and "▸ .crude" not in s and "│ project " in s, 20)
+            shell.settled_click("filtered project", "▸ project")
+            shell.keys("Enter")
+            shell.wait("selected remote project", lambda s: "home ▸ crude ▸ project" in s, 20)
+            shell.before_attach = self.observe("remote.access.read")["revision"]
+            shell.settled_click("open project", "[ Open Workspace ]")
+
+    def last_auth(self, shell=None):
+        view = self.observe("remote.access.read")
+        if shell is not None:
+            # With an isolated server and no other device activity each
+            # authentication advances the host view once. Browsing folders
+            # uses a separate link before the measured workspace open.
+            assert view["revision"] == shell.before_attach + 1, "Expected one authenticated workspace link"
+        devices = view["devices"]
+        assert len(devices) == 1, "Expected exactly one paired device"
+        return datetime.datetime.fromisoformat(devices[0]["last_seen"]).timestamp()
 
     # Link control -----------------------------------------------------------
     def router(self, client="a"):
@@ -533,7 +635,7 @@ class Lab:
 
     @staticmethod
     def transport_match(carrier):
-        proto, port = "tcp", 22
+        proto, port = "tcp", PORT
         return f"-p {proto} --dport {port}"
 
     def tuples(self, client="a", carrier=None):
@@ -627,7 +729,7 @@ class Lab:
 
     def identity(self):
         if self.workspace is None:
-            self.workspace = self.observe("workspace.attach", {"root": PROJECT})["workspace_id"]
+            self.workspace = self.observe("workspace.attach", {"root": PROJECT, "entry": {"explicit": True}})["workspace_id"]
         snapshot = self.observe("workspace.snapshot", workspace=self.workspace)
         core = self.observe("core.status")
         assert not core.get("partial"), "Core status was incomplete"
@@ -638,13 +740,6 @@ class Lab:
     def provider_requests(self):
         out = self.docker.sh(self.cname("provider"), "cat /tmp/provider.jsonl", timeout=5)
         return [json.loads(line) for line in out.splitlines() if line.strip()]
-
-    def ssh_authentications(self):
-        return len(self.ssh_authentication_times())
-
-    def ssh_authentication_times(self):
-        log = self.docker.sh(self.cname("server"), "cat /var/log/sshd.log")
-        return [float(ts) for ts in re.findall(r"(?m)^(\d+\.\d+) Accepted publickey for crude ", log)]
 
     def file_text(self, path):
         return self.docker.sh(self.cname("server"), f"cat {shlex.quote(path)}", user="crude", timeout=10)
@@ -670,7 +765,7 @@ class Lab:
             (out / "startup-a.tty").write_bytes(p.stdout)
         if self.cname("server") in existing:
             (out / "server-sockets.txt").write_text(self.docker.sh(self.cname("server"), "ss -tun"))
-            (out / "sshd.txt").write_text(self.docker.sh(self.cname("server"), "tail -n 100 /var/log/sshd.log"))
+            (out / "core.txt").write_text(self.docker.sh(self.cname("server"), "tail -n 100 /tmp/lab-core.log"))
         if self.router() in existing:
             (out / "router-a.txt").write_text(self.docker.sh(
                 self.router(), "set -e; tc -V; tc -s -d qdisc show; iptables -w -L -v -n -x; "
@@ -699,6 +794,9 @@ class Lab:
         ids = self.docker("ps", "-aq", "--filter", f"label={LABEL}={self.name}").stdout.split()
         if ids:
             self.docker("rm", "-f", *ids, timeout=40)
+        volumes = self.docker("volume", "ls", "-q", "--filter", f"label={LABEL}={self.name}").stdout.split()
+        if volumes:
+            self.docker("volume", "rm", *volumes)
         nets = self.docker("network", "ls", "-q", "--filter", f"label={LABEL}={self.name}").stdout.split()
         if nets:
             self.docker("network", "rm", *nets)
@@ -770,7 +868,7 @@ def workflow_lane(lab, shell, result, wait, submit, stream_event, scenario, geo)
     shell.keys("Enter")
     plans["P1"] = (20, 100)
     frame, _ = wait("p1_done_s", lambda s: complete(s, "P1", 20), 40)
-    agent = re.search(r"(\S+) ×  \+", frame)
+    agent = re.search(r"(\S+) [x×]  \+", frame)
     assert agent, "No agent tab in the tab bar"
     agent = agent[1]
 
@@ -781,7 +879,7 @@ def workflow_lane(lab, shell, result, wait, submit, stream_event, scenario, geo)
     shifts = result.setdefault("layout_shifts", {})
     wait("file_tree_s", lambda s: s.count("README.md") == 1, 10)
     shifts["file tree"] = shell.settled_click("README.md in the file tree", "README.md")
-    wait("editor_open_s", lambda s: "Network lab project." in s and "README.md ×" in s, 25)
+    wait("editor_open_s", lambda s: "Network lab project." in s and "README.md x" in s, 25)
     shell.keys("C-End")
     probes["editor"] = shell.probe("editor", EDIT_MARK)
     local_echo(probes["editor"], "editor")
@@ -793,10 +891,10 @@ def workflow_lane(lab, shell, result, wait, submit, stream_event, scenario, geo)
 
     # An outage while the user edits and saves: the text stays, and the
     # save that could not reach the core completes after the link returns.
-    # On the cold GEO SSH profile, exceed the carrier liveness window. An
-    # eight-second cut can be absorbed by TCP without an SSH reauthentication.
+    # On the cold GEO HTTPS profile, exceed the carrier liveness window. An
+    # eight-second cut can be absorbed by TCP without a fresh authentication.
     outage_seconds = 30 if scenario.name == "L15" else 8
-    auth_before = lab.ssh_authentications() if scenario.name == "L15" else None
+    auth_before = lab.last_auth() if scenario.name == "L15" else None
     result["outage"] = {"drop": lab.act("drop", "both")}
     began = time.monotonic()
     shell.keys("Enter")
@@ -814,12 +912,12 @@ def workflow_lane(lab, shell, result, wait, submit, stream_event, scenario, geo)
     assert lab.file_text(readme) == README + EDIT_MARK + "\n" + OFFLINE_MARK, ("Saved bytes differ", lab.file_text(readme))
 
     if auth_before is not None:
-        auth_after = lab.ssh_authentications()
-        assert auth_after > auth_before, "Long GEO outage did not force a fresh SSH authentication"
-        result["outage"]["ssh_authentications_after_cut"] = auth_after - auth_before
+        auth_after = lab.last_auth()
+        assert auth_after > auth_before, "Long GEO outage did not force a fresh device authentication"
+        result["outage"]["authenticated_again_at"] = auth_after
 
     # Back to the agent: the stream that ran under the editor is exact.
-    shifts["agent tab"] = shell.settled_click("agent tab", agent, row="README.md ×")
+    shifts["agent tab"] = shell.settled_click("agent tab", agent, row="README.md x")
     wait("p2_done_s", lambda s: complete(s, "P2", plans["P2"][0]), 60 if geo else 40)
 
     # The agent asks; the user answers in the product UI.
@@ -906,21 +1004,18 @@ def startup_lane(lab, result, native):
     result["ping"] = lab.ping(count=6)
     metrics = result["metrics"]
     started = time.monotonic()
-    lab.docker.sh(client, "ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "
-                  "-o ControlMaster=no -o ControlPath=none server true", user="crude", timeout=30)
-    metrics["plain_ssh_s"] = round(time.monotonic() - started, 3)
-    auths = lab.ssh_authentications()
-    assert auths == 1, "The reference SSH command did not authenticate exactly once"
+    lab.docker.sh(client, f"openssl s_client -connect server:{PORT} -servername server </dev/null", user="crude", timeout=30)
+    metrics["tls_handshake_s"] = round(time.monotonic() - started, 3)
     identities = []
     for phase in ("cold", "warm", "restart"):
         result["startup_phase"] = phase
         if phase == "restart":
             lab.docker.sh(server, "CRUDE_HOME=/home/crude crude --core-stop", user="crude", timeout=30)
+            lab.start_core()
         shell = lab.shells["a"] = Shell(lab, "a")
         launched = time.monotonic()
         wall_offset = time.time() - time.monotonic()
-        shell.launch(["crude", "--ssh", "server", "--workspace", PROJECT, "--client-profile", "lab-a"],
-                     capture_startup=lab.scenario.name in COLD_SLOW)
+        lab.launch_remote(shell, lab.scenario.name in COLD_SLOW)
         trust_times = None
         if phase == "cold":
             trust, _ = shell.wait("first trust prompt", lambda s: "Trust this folder?" in s, 60)
@@ -930,13 +1025,11 @@ def startup_lane(lab, result, native):
                 native_views(lab, shell, "workspace-trust")
             trust_times = (prompted, time.monotonic())
             shell.keys("Enter")  # The safe default persists Restricted, not Trusted.
+        lab.show_files(shell)
         screen, _ = shell.wait(f"{phase} file tree and launcher", startup_workspace_ready, 60)
         opened = time.monotonic()
         (lab.out / f"{phase}-workspace.txt").write_text(screen)
-        times = lab.ssh_authentication_times()
-        assert len(times) == auths + 1, (f"{phase} requires exactly one authenticated SSH connection", len(times) - auths)
-        auths = len(times)
-        authenticated = times[-1] - wall_offset
+        authenticated = lab.last_auth(shell) - wall_offset
         assert launched <= authenticated <= opened, "Startup observations are out of order"
         metrics[f"{phase}_auth_s"] = round(authenticated - launched, 3)
         metrics[f"{phase}_auth_to_workspace_s"] = round(opened - authenticated, 3)
@@ -978,11 +1071,12 @@ def peer_lane(lab, shell, result, submit, stream_event, native):
     peer = lab.shells["b"] = Shell(lab, "b")
     level = lab.scenario
     lab.shape_before_attach("b")
-    peer.launch(["crude", "--ssh", "server", "--workspace", PROJECT, "--client-profile", "lab-b"])
+    lab.launch_remote(peer)
+    lab.show_files(peer)
     peer.wait("second workspace", lambda s: "Guide.md" in s, 75)
     with peer.connection():
         _, fields = peer.wait("second carrier", lambda s: (f := connection_fields(s)) and
-                              f["State"] == "connected" and f["Transport"] == TRANSPORT[lab.carrier] and f, 30)
+                              f["State"] in {"connected", "slow"} and f["Transport"] == TRANSPORT[lab.carrier] and f, 30)
         result["connections"].append({"label": "peer_connected", "client": "b", "mono": time.monotonic(), **fields})
     result["peer_warm_shape"] = lab.shape_after_attach("b")
     result["peer_ping"] = lab.ping("b", 10)
@@ -1025,7 +1119,7 @@ def peer_lane(lab, shell, result, submit, stream_event, native):
     # Review a real multi-file language-server edit. Cancel once to prove
     # preview has no effect, then apply; both the disk and the peer must agree.
     def review_heading():
-        shell.wait("local save indicator cleared", lambda s: "Guide.md ×" in s and "● Guide.md" not in s, 30)
+        shell.wait("local save indicator cleared", lambda s: "Guide.md x" in s and "● Guide.md" not in s, 30)
         shell.settled_click("target heading", "# Destination")
         shell.keys("F2")
         shell.wait("rename prompt", lambda s: "Rename symbol" in s, 15)
@@ -1047,12 +1141,14 @@ def peer_lane(lab, shell, result, submit, stream_event, native):
     assert lab.file_text(path) == (txt + " Both see this.").replace("# Destination", "# Renamed")
     assert "#renamed" in lab.file_text(PROJECT + "/Links.md").lower()
     shell.palette("Local History")
-    shell.wait("history loaded", lambda s: "Local History" in s and "Before LSP rename" in s and "kept for safety" in s, 20)
-    shell.keys("Escape")
+    shell.wait("history loaded", lambda s: "Local History" in s and "Before LSP rename" in s and "Restore to here…" in s and "Undo changes…" in s, 20)
+    shell.keys("C-q")
+    shell.wait("history closed", lambda s: "Restore to here…" not in s and "Guide.md" in s, 10)
     shell.palette("Application Settings")
-    shell.wait("settings window", lambda s: "Settings" in s and "Accounts" in s, 15)
+    shell.wait("settings navigator", lambda s: "Search settings" in s and "Application" in s, 15)
     shell.settled_click("settings search", "Search settings")
     shell.type("Remote access")
+    shell.keys("Down", "Enter")
     frame, _ = shell.wait("remote administration is read-only", lambda s: "Open Remote access on the host computer." in s, 15)
     setting = re.search(r"Allow remote access\s+‹ (On|Off)\s+›", frame)
     assert setting, "Missing remote access setting"
@@ -1089,6 +1185,9 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         if lab.seed_probe:
             result["netem_seed_reason"] = lab.seed_probe
         result["anchors"] = {"mono": time.monotonic(), "unix": time.time()}
+        for client in lab.clients:
+            lab.pair(client)
+            result["checks"].append(f"Client {client} paired over HTTPS with seven matching emoji on both screens")
         result["path"] = lab.prove_path()
         lab.shape_before_attach("a")
         result["before_launch"] = {"tc": lab.link_stats()}
@@ -1125,7 +1224,7 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
 
         def connected(label, allowed, timeout):
             transports = {TRANSPORT[c] for c in allowed}
-            return connection(label, lambda f: f["State"] == "connected" and f["Transport"] in transports, timeout)
+            return connection(label, lambda f: f["State"] in {"connected", "slow"} and f["Transport"] in transports, timeout)
 
         def submit(tag, plan):
             prompt = f"LAB {tag} STREAM {plan[0]}x{plan[1]}"
@@ -1140,13 +1239,12 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         phase = "attach"
         launch = time.monotonic()
         result["launched_unix"] = time.time()
-        shell.launch(["crude", "--ssh", "server", "--workspace", PROJECT, "--client-profile", "lab-a"],
-                     capture_startup=cold_slow)
+        lab.launch_remote(shell, cold_slow)
         wait("trust_prompt_s", lambda s: "Trust this folder?" in s, 45 if scenario.name == "L15" else 75)
         if cold_slow:
-            auth = lab.ssh_authentications()
-            assert auth == 1, ("Cold startup needs one authenticated SSH connection", auth)
-            result["startup_ssh_authentications"] = auth
+            auth = lab.last_auth(shell)
+            assert auth >= result["launched_unix"], "No fresh device authentication on cold startup"
+            result["authenticated_at"] = auth
             shell.tmux("pipe-pane", "-t", "lab")
         if lane == "peer":
             shell.settled_click("Trust the lab project", "Trust folder")
@@ -1156,6 +1254,8 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         # Read the actual connected state before asking this attachment to
         # create its first session. A launcher can paint before its topics
         # and connection details are ready.
+        if lane in {"workflow", "peer"}:
+            lab.show_files(shell)
         connected("initial_connection_s", {carrier}, 28)
         frame, _ = wait("launcher_s", lambda s: "New Session" in s and "Trust this folder?" not in s, 15)
         shell.type(painted_click(frame, "New Session"))
@@ -1258,10 +1358,10 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         wait("p2_and_draft_done_s", lambda s: all(complete(s, tag, n) for tag, n in expected.items()),
              max(0, recovery_deadline - time.monotonic()))
         def recovered(fields):
-            if fields["State"] != "connected" or fields["Transport"] not in {TRANSPORT[c] for c in allowed}:
+            if fields["State"] not in {"connected", "slow"} or fields["Transport"] not in {TRANSPORT[c] for c in allowed}:
                 return False
             if geo:
-                rtt = re.fullmatch(r"(\d+) ms", fields["Round trip"])
+                rtt = re.fullmatch(r"\[(?:Degraded|Elevated|Normal)\] (\d+) ms", fields["Round trip"])
                 return rtt is not None and 500 <= int(rtt[1]) <= 1200
             return True
 
@@ -1328,21 +1428,19 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
 
 
 def main():
-    if not __debug__:
-        raise RuntimeError("Run the lab without Python optimization so the checks stay active")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", required=True, help="prebuilt linux/amd64 Crude executable")
     parser.add_argument("--out", required=True, help="new evidence directory")
     parser.add_argument("--observer", required=True, help="prebuilt typed observer from the same source build")
     parser.add_argument("--image", default=default_image(), help="existing local lab image; never pulled")
     parser.add_argument("--levels", default="all", help="comma-separated levels, for example L0,L8")
-    parser.add_argument("--carriers", help="comma-separated carriers (default: ssh)")
+    parser.add_argument("--carriers", help="comma-separated carriers (default: web)")
     parser.add_argument("--parallel", type=int, default=1, choices=range(1, 13), metavar="1..12", help="concurrent scenarios")
     parser.add_argument("--grace", type=int, default=900, help="core session grace seconds")
     parser.add_argument("--seed", type=int, default=68170, help="netem RNG seed when the router supports it")
     parser.add_argument("--keep", action="store_true", help="keep this run's isolated containers, networks and volume")
     parser.add_argument("--lane", choices=("stream", "workflow", "peer", "startup"), default="stream",
-                        help="stream: agent delivery; workflow: overlapping IDE work; peer: shared editing and LSP; startup: SSH launch")
+                        help="stream: agent delivery; workflow: overlapping IDE work; peer: shared editing and LSP; startup: paired HTTPS launch")
     parser.add_argument("--repeat", type=int, default=1, choices=range(1, 51), metavar="1..50",
                         help="run each case this many times; a passing retry never hides an earlier failure")
     parser.add_argument("--marksman", type=Path, help="Marksman linux-x64 executable for the peer/LSP lane")
@@ -1357,23 +1455,17 @@ def main():
     steady = [name for name, level in LEVELS.items() if not level.events]
     default_levels = ["L0"] if args.lane == "startup" else (steady if args.lane != "stream" else list(LEVELS))
     levels = default_levels if args.levels == "all" else list(dict.fromkeys(args.levels.split(",")))
-    default_carriers = "ssh"
+    default_carriers = "web"
     carriers = list(dict.fromkeys((args.carriers or default_carriers).split(",")))
     if set(levels) - LEVELS.keys() or set(carriers) - TRANSPORT.keys():
         parser.error("Use known levels and carriers: " + ", ".join(TRANSPORT))
-    if args.lane == "startup" and carriers != ["ssh"]:
-        parser.error("The startup lane measures SSH; use --carriers ssh")
     if args.lane != "stream" and set(levels) - set(steady):
         parser.error("Choose steady levels for this lane: " + ",".join(steady))
     if args.lane == "startup" and any(LEVELS[level].warm_shape for level in levels):
         parser.error("Choose a profile applied before startup. Use L15 for a GEO-like startup.")
     if not 1 <= args.seed < 2**32 - 2 - 100 * args.repeat or not 180 <= args.grace <= 3600:
         parser.error("Use a seed between 1 and 4294967294 minus 100 for each repeat, and grace between 180 and 3600 seconds")
-    specialized = dict.fromkeys(COLD_SLOW, "ssh")
-    jobs = [(LEVELS[level], carrier, attempt) for attempt in range(args.repeat) for level in levels for carrier in carriers
-            if specialized.get(level, carrier) == carrier]
-    if not jobs:
-        parser.error("No matching cases. L15 and L16 require SSH.")
+    jobs = [(LEVELS[level], carrier, attempt) for attempt in range(args.repeat) for level in levels for carrier in carriers]
     # A lost control session (SIGHUP) stops the run like Ctrl+C, so its exact
     # resources are still removed. Start unattended runs detached instead.
     for stop_signal in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):

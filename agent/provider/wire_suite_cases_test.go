@@ -44,7 +44,7 @@ func textComplete(t *testing.T, w wireProfile) {
 	if len(r.Choices) != 1 || r.Choices[0].Message.ContentString() != want || r.Choices[0].FinishReason == "" {
 		t.Fatalf("completion choices: %+v", r.Choices)
 	}
-	if req := f.last(t, 1); req.Stream || dialog(req.Effective) != "Find the ticket." {
+	if req := f.last(t, 1); req.Stream != (w.wire == providersim.Codex) || dialog(req.Effective) != "Find the ticket." {
 		t.Fatalf("wrong completion request: %s", req.Raw)
 	}
 }

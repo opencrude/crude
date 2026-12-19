@@ -53,13 +53,13 @@ func TestStandardRightsChild(t *testing.T) {
 	os.Exit(standardRightsChildExit)
 }
 
-// Launch the real SSH relay journey through the administrator entry point,
-// including the first core start and a second, simultaneous local attachment.
+// Launch the first core start and a second, simultaneous local attachment
+// through the administrator entry point.
 func TestElevatedRemoteFirstStartSharesTheDesktopCore(t *testing.T) {
 	if !elevation.Elevated() {
 		t.Skip("needs an elevated test process")
 	}
-	code, err := runWithStandardRights([]string{"-test.run=^TestCoreStdioRelaysFramedConnection$", "-test.count=1", "-test.v"})
+	code, err := runWithStandardRights([]string{"-test.run=^TestFirstCoreStartSharesTheWorkspaceWithASecondShell$", "-test.count=1", "-test.v"})
 	if errors.Is(err, elevation.ErrNoStandardToken) {
 		t.Skip("no standard user token")
 	}

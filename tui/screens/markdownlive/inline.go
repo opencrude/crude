@@ -393,7 +393,7 @@ func (in *inliner) inlineImage(n *mdsyntax.Node, st style) {
 	if n.Link != nil && n.Link.Destination != "" && in.c.graphics {
 		c := in.c
 		cols := max(1, min(16, c.width/2))
-		got := c.picture(pictureRequest{kind: kindImage, source: n.Link.Destination, maxCols: cols, maxRows: 2})
+		got := c.picture(c.at(pictureRequest{kind: kindImage, source: n.Link.Destination, maxCols: cols, maxRows: 2}, n))
 		if got.pending {
 			in.waitingInline(n)
 			return
@@ -442,7 +442,7 @@ func (in *inliner) inlineImage(n *mdsyntax.Node, st style) {
 // terminal draws no pictures.
 func (in *inliner) typst(n *mdsyntax.Node, st style) {
 	c, pal := in.c, in.c.pal
-	got := c.picture(pictureRequest{kind: kindTypst, source: c.src[n.Start:n.End], preamble: c.preamble, maxCols: c.width})
+	got := c.picture(c.at(pictureRequest{kind: kindTypst, source: c.src[n.Start:n.End], preamble: c.preamble, maxCols: c.width}, n))
 	switch {
 	case got.picture != nil:
 		p := got.picture
@@ -462,7 +462,7 @@ func (in *inliner) typst(n *mdsyntax.Node, st style) {
 func (in *inliner) math(n *mdsyntax.Node, st style) {
 	c, pal := in.c, in.c.pal
 	tex := n.Literal
-	got := c.picture(pictureRequest{kind: kindMath, source: tex, display: n.Level == 2, maxCols: c.width})
+	got := c.picture(c.at(pictureRequest{kind: kindMath, source: tex, display: n.Level == 2, maxCols: c.width}, n))
 	switch {
 	case got.picture != nil:
 		p := got.picture

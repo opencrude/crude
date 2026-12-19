@@ -46,7 +46,6 @@ const (
 	commitSize              = 32
 	maxDeviceName           = 64
 	handshakeTime           = 20 * time.Second
-	refusalLinger           = 2 * time.Second
 	x25519Size              = 32
 	helloSize               = 3 + commitSize
 	coreMessageSize         = 1 + x25519Size + mlkem.EncapsulationKeySize768 + nonceSize + publicSize
@@ -591,18 +590,17 @@ func acceptPairing(ctx context.Context, link *Link, host Host, request PairReque
 				if typed, ok := errors.AsType[*RefusedError](a.err); ok {
 					refused = typed
 				}
-				_ = link.writeRecord(ctx, innerPairResult, append([]byte{pairResultRejected}, refusal(refused.Code, refused.Message)...))
-				if !haveDevice {
-					// Let the device's own answer arrive before the carrier
-					// closes. Windows resets a socket that closes with unread
-					// data, and the reset can destroy the refusal on its way.
-					linger := time.NewTimer(refusalLinger)
+				err := link.writeRecord(ctx, innerPairResult, append([]byte{pairResultRejected}, refusal(refused.Code, refused.Message)...))
+				if err == nil && !haveDevice {
+					// The confirmation may already be in flight. Closing a
+					// socket with unread data can reset it on Windows and
+					// discard the refusal. Drain the outstanding read only;
+					// a late confirmation can never reverse this decision.
 					select {
 					case <-device:
-					case <-linger.C:
 					case <-ctx.Done():
+					case <-time.After(time.Second):
 					}
-					linger.Stop()
 				}
 				if a.err != nil {
 					return a.err

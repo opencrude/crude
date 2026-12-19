@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -211,7 +212,7 @@ After the example.`,
 			app, ws := newRealShellApp(t)
 			paneJourneySize(app, 130, 42)
 			md, sink := openMarkdownFile(t, app, ws.RootPath, name, source)
-			pumpMarkdown(t, app, sink, func() bool { return !md.Live().NeedsFrame() })
+			pumpMarkdown(t, app, sink, func() bool { return !md.Live().PicturesPending() })
 			text := liveText(app, md)
 			if !strings.ContainsAny(text, "▀▄") || strings.Contains(text, "#ieee(") || strings.Contains(text, "#show:") || strings.Contains(text, "access denied") || strings.Contains(text, "unknown variable") || !strings.Contains(text, "After the example.") {
 				t.Fatalf("the package did not render in %s:\n%s", name, text)
@@ -622,5 +623,89 @@ func TestMarkdownFloatingStripAndEscape(t *testing.T) {
 	_ = app.View()
 	if !app.Win.IsFloating(g) || app.activeMarkdown() != md || strings.Contains(paneWindowText(t, app, g), "## Heading") {
 		t.Fatal("Escape closed the window or left markup visible")
+	}
+}
+
+func TestMarkdownTabSwitchKeepsPreparedDrawing(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 100, 30)
+	app.terminals.images = terminalImageState{started: true, supported: true, placeholders: true, cellWidth: 10, cellHeight: 20}
+	app.refreshPaneImageGraphics()
+	initTestSVGRenderer(t)
+	md, sink := openMarkdownFile(t, app, ws.RootPath, "first.md", "Formula:\n\n$$x^2$$\n")
+	images := func() []tea.ImagePlacement {
+		app.presentImmediateFrame()
+		var out []tea.ImagePlacement
+		for _, p := range app.View().Images {
+			if p.KeepUpload {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	pumpMarkdown(t, app, sink, func() bool { return len(images()) == 1 })
+	first := images()[0].Image
+	openMarkdownFile(t, app, ws.RootPath, "second.md", "Other tab")
+	if len(images()) != 0 {
+		t.Fatal("hidden drawing leaked onto second tab")
+	}
+	_, cmd := app.Update(filetree.FileSelectedMsg{Path: filepath.Join(ws.RootPath, "first.md")})
+	runAppCommand(t, app, cmd)
+	got := images()
+	if app.activeMarkdown() != md || len(got) != 1 || got[0].Image != first || md.Live().NeedsFrame() {
+		t.Fatal("returning to the tab did not immediately present the same finished drawing")
+	}
+}
+
+// The first return from chat matters: repeatedly switching between two small
+// Markdown files does not exercise Typst imports, spacing, or session focus.
+func TestFirstChatReturnKeepsSettledTypst(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 130, 38)
+	app.launcherNewSession()
+	chat := app.Win.ActiveTab().ID
+	app.terminals.images = terminalImageState{started: true, supported: true, placeholders: true, cellWidth: 10, cellHeight: 20}
+	app.refreshPaneImageGraphics()
+	initTestSVGRenderer(t)
+	if err := imagepreview.WarmTypst(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	const src = `#import "@preview/fletcher:0.6.0": diagram
+
+= End
+
+#v(1em)
+#align(center)[End of atlas]`
+	md, sink := openMarkdownFile(t, app, ws.RootPath, "atlas.typ", src)
+	atlas := app.Win.ActiveTab().ID
+	pictures := func() []*tea.TerminalImage {
+		app.presentImmediateFrame()
+		var out []*tea.TerminalImage
+		for _, p := range app.View().Images {
+			if p.KeepUpload {
+				out = append(out, p.Image)
+			}
+		}
+		return out
+	}
+	pumpMarkdown(t, app, sink, func() bool {
+		return len(pictures()) > 0 && strings.Contains(liveText(app, md), "#v(1em)") && !md.Live().PicturesPending()
+	})
+	drawn := pictures()
+	top := md.Live().TopOffset()
+	for round := 1; round <= 2; round++ {
+		app.Win.SwitchTo(app.Win.IndexOf(chat))
+		app.handleTabSwitch()
+		app.presentImmediateFrame()
+		_ = app.View()
+		if round == 1 { // A late terminal report changes Markdown heading presentation, not Typst pixels.
+			app.applyTerminalWidthProfile(tea.TerminalWidthProfileMsg{Measured: 1, TextSizing: true})
+		}
+		app.Win.SwitchTo(app.Win.IndexOf(atlas))
+		app.handleTabSwitch()
+		got := pictures()
+		if !slices.Equal(drawn, got) || md.Live().PicturesPending() || md.Live().TopOffset() != top {
+			t.Fatalf("return %d replaced a finished drawing or moved the view", round)
+		}
 	}
 }

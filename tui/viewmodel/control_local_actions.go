@@ -38,6 +38,12 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 		owner.window != nil && owner.window == m.overlayHost.Window(ui.OverlaySettingsPrompt) {
 		return control.Authority, true, nil
 	}
+	if m.bugReport != nil && owner.window != nil && (owner.window == m.overlayHost.Window(bugReportOverlay) ||
+		isContextMenuWindow(owner.window.ID) || m.bugReport.picking && owner.window == m.overlayHost.Window(ui.OverlayFilePicker)) {
+		// What leaves Crude, and whether the logs go with it, is the user's
+		// decision. An agent opens the draft with bug.report and stops there.
+		return control.Write, true, nil
+	}
 	if owner.window != nil && (owner.window == m.overlayHost.Window(kernelSetupOverlay) ||
 		owner.window == m.overlayHost.Window(ui.OverlayTextPrompt) && m.TextPrompt != nil && m.TextPrompt.HumanOnly) {
 		return control.Write, true, nil

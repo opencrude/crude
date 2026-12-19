@@ -1,6 +1,6 @@
 // Package qrcode encodes short text as a QR code (ISO/IEC 18004) for a
 // terminal or a page to draw. It covers what Crude shows: byte mode, error
-// correction level M, versions 1 to 10, which holds up to 213 bytes, enough
+// correction levels M and L, versions 1 to 10, up to 213 bytes, enough
 // for a pairing address.
 package qrcode
 
@@ -14,10 +14,15 @@ const MaxBytes = 213
 
 const maxVersion = 10
 
-// Error correction level M per version, from ISO/IEC 18004 table 9.
+// Error correction and format bits per ISO/IEC 18004 tables 9 and 12.
+type level struct {
+	format           int
+	perBlock, blocks [maxVersion + 1]int
+}
+
 var (
-	eccPerBlock = [maxVersion + 1]int{0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26}
-	eccBlocks   = [maxVersion + 1]int{0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5}
+	medium = level{0, [maxVersion + 1]int{0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26}, [maxVersion + 1]int{0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5}}
+	low    = level{1, [maxVersion + 1]int{0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18}, [maxVersion + 1]int{0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4}}
 )
 
 // Code is a square of modules. Dark(x, y) is true for a dark module.
@@ -27,6 +32,7 @@ type Code struct {
 	function []bool
 	version  int
 	mask     int
+	format   int
 }
 
 // Size is the number of modules on each side, without the quiet zone.
@@ -50,17 +56,29 @@ func (c *Code) Dark(x, y int) bool {
 // Encode makes the smallest code that holds text and picks the mask with
 // the lowest penalty.
 func Encode(text string) (*Code, error) {
-	return encode([]byte(text), -1)
+	return encode([]byte(text), -1, false)
+}
+
+// EncodeCompact uses level L only when that saves a size step on a small
+// screen. Leave the full four-module quiet zone intact at either level.
+func EncodeCompact(text string) (*Code, error) {
+	return encode([]byte(text), -1, true)
 }
 
 // encode with mask -1 chooses the mask; tests fix it.
-func encode(data []byte, mask int) (*Code, error) {
+func encode(data []byte, mask int, compact bool) (*Code, error) {
 	if len(data) > MaxBytes {
 		return nil, errors.New("qrcode: text too long")
 	}
+	ecc := &medium
 	version := 1
 	for ; version <= maxVersion; version++ {
-		if 4+countBits(version)+8*len(data) <= dataCodewords(version)*8 {
+		bits := 4 + countBits(version) + 8*len(data)
+		if bits <= medium.dataCodewords(version)*8 {
+			break
+		}
+		if compact && bits <= low.dataCodewords(version)*8 {
+			ecc = &low
 			break
 		}
 	}
@@ -73,7 +91,7 @@ func encode(data []byte, mask int) (*Code, error) {
 	for _, b := range data {
 		bits.append(uint32(b), 8)
 	}
-	capacity := dataCodewords(version) * 8
+	capacity := ecc.dataCodewords(version) * 8
 	bits.append(0, min(4, capacity-len(bits)))
 	bits.append(0, (8-len(bits)%8)%8)
 	for pad := uint32(0xEC); len(bits) < capacity; pad ^= 0xEC ^ 0x11 {
@@ -83,11 +101,11 @@ func encode(data []byte, mask int) (*Code, error) {
 	for i, bit := range bits {
 		codewords[i>>3] |= bit << (7 - i&7)
 	}
-	c := &Code{size: version*4 + 17, version: version}
+	c := &Code{size: version*4 + 17, version: version, format: ecc.format}
 	c.modules = make([]bool, c.size*c.size)
 	c.function = make([]bool, c.size*c.size)
 	c.drawFunctionPatterns()
-	c.drawCodewords(addECC(codewords, version))
+	c.drawCodewords(ecc.addECC(codewords, version))
 	if mask < 0 {
 		best := -1
 		for m := range 8 {
@@ -112,7 +130,8 @@ func (c *Code) String(border int) string {
 	var b strings.Builder
 	for y := -border; y < c.size+border; y += 2 {
 		for x := -border; x < c.size+border; x++ {
-			top, bottom := !c.Dark(x, y), !c.Dark(x, y+1) && y+1 < c.size+border
+			// The unused lower half of the final cell is quiet zone too.
+			top, bottom := !c.Dark(x, y), !c.Dark(x, y+1)
 			switch {
 			case top && bottom:
 				b.WriteRune('█')
@@ -159,14 +178,14 @@ func rawDataModules(version int) int {
 	return result
 }
 
-func dataCodewords(version int) int {
-	return rawDataModules(version)/8 - eccPerBlock[version]*eccBlocks[version]
+func (e *level) dataCodewords(version int) int {
+	return rawDataModules(version)/8 - e.perBlock[version]*e.blocks[version]
 }
 
 // addECC splits data into blocks, adds Reed-Solomon codewords to each, and
 // interleaves the result.
-func addECC(data []byte, version int) []byte {
-	blocks, eccLen := eccBlocks[version], eccPerBlock[version]
+func (e *level) addECC(data []byte, version int) []byte {
+	blocks, eccLen := e.blocks[version], e.perBlock[version]
 	raw := rawDataModules(version) / 8
 	short := blocks - raw%blocks
 	shortLen := raw / blocks
@@ -304,9 +323,9 @@ func (c *Code) alignmentPositions() []int {
 	return out
 }
 
-// drawFormat writes the format information for level M and mask.
+// drawFormat writes the format information for the correction level and mask.
 func (c *Code) drawFormat(mask int) {
-	data := 0b00<<3 | mask
+	data := c.format<<3 | mask
 	rem := data
 	for range 10 {
 		rem = rem<<1 ^ (rem>>9)*0x537

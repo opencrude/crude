@@ -59,7 +59,7 @@ Crude puts the whole development loop in one terminal window. You and the AI age
 
 - **Edit by hand or hand off a task.** Agents work beside you with real tools, in the code you have open.
 - **Every change stays reviewable.** Agents report back with evidence. You review each diff and keep or discard it.
-- **Your work keeps running.** A per-user core keeps sessions, agents and terminals alive when you close the window. Open Crude again, here or over SSH, and continue.
+- **Your work keeps running.** A per-user core keeps sessions, agents and terminals alive when you close the window. Open Crude again, here or from a paired computer, and continue.
 - **The harness is yours.** Project guidance, prompts, tools, Skills and MCP servers stay editable. Each agent role can use a different model.
 
 ## Install
@@ -102,10 +102,10 @@ Press **Ctrl+Alt+P** to see every command and its shortcut.
 | **One file, fast** | Run `crude path/to/file`. The file opens in the full editor without a project scan. **Open folder as workspace** opens the whole project and keeps your unsaved edits. |
 | **Several projects** | Open **Recent Workspaces** in the side rail, or **Switch Workspace** in the command palette. Work in the other projects keeps running. |
 | **Earlier sessions** | Open **Workspace** in the footer and choose **Sessions**. |
-| **A remote machine** | Open **Remotes** in the side rail and add an SSH connection, or run `crude --ssh build-host --workspace /srv/project`. The window stays local. Agents, language servers and terminals run on the server. |
+| **A remote machine** | Open **Remotes** in the side rail. In **Add a connection**, paste the pairing link from the server's **Pair a device** and compare the emoji on both screens. The window stays local. Agents, language servers and terminals run on the server. |
 | **Other agents** | Use Claude Code, Codex, Gemini CLI and other agent programs as the main agent or as a subagent, through the Agent Client Protocol (ACP). Run `crude --acp` to use Crude as an ACP agent from an editor such as Zed, or from another agent program. |
 
-A remote machine needs the same Crude build, key-based SSH and a verified host key. See [remote sessions](docs/guides/core-shell-workflows.md#ssh-and-invocation-selection).
+A remote machine needs the same Crude build and remote access turned on in its Settings. See [remote sessions](docs/guides/core-shell-workflows.md#remote-computers-and-invocation-selection).
 
 ## Features
 
@@ -146,7 +146,7 @@ Crude is beta and ships often. Version 1 needs the six gates below and two addit
 | Additional v1 requirement | What it means | Status |
 |---|---|---|
 | **Native Jupyter notebooks** | Open, edit, run and save `.ipynb` notebooks in Crude. Use kernels on the core and see the same cells and outputs on desktop and phone. | Open |
-| **Mobile Wasm TUI and paired desktop** | Expose one HTTPS URL for your core using Tailscale, a tunnel or your own proxy. Scan a QR code to load the Crude page, with Ghostty Wasm and the Go Wasm client, and pair your browser. Compare the same seven emoji on both screens. Pair a native desktop at the same URL. QUIC is gone; native local sockets, pipes and SSH stay. See [browser shell](docs/reference/browser-shell.md). | Built; real-browser and distinct-host acceptance open |
+| **Mobile Wasm TUI and paired desktop** | Expose one HTTPS URL for your core using Tailscale, a tunnel or your own proxy. Scan a QR code to load the Crude page, with Ghostty Wasm and the Go Wasm client, and pair your browser. Compare the same seven emoji on both screens. Pair a native desktop at the same URL. QUIC and SSH are gone; native local sockets and pipes stay. See [browser shell](docs/reference/browser-shell.md). | Built; real-browser and distinct-host acceptance open |
 
 ## Build from source
 
@@ -220,7 +220,7 @@ Crude sends no telemetry, analytics or usage data. It connects only to:
 - The model providers you configure. They receive your prompts and what agents send, such as file content and command output.
 - GitHub, to check for and download Crude updates. Turn this off in Settings > General > Updates.
 - Search engines and web pages, when you or an agent use the web tools.
-- Servers you add: Git remotes, MCP servers and SSH hosts.
+- Servers you add: Git remotes, MCP servers and paired computers.
 - Package sources, when Crude installs a language server, Skill or MCP server under your install settings.
 
 The install commands download Crude from GitHub. On Windows, they also download the Git shell and the window font when the computer does not have them.

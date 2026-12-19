@@ -98,7 +98,7 @@ func TestMuxLargeTransferRespectsCredit(t *testing.T) {
 	}
 }
 
-// slowConn delivers writes at a bounded rate, like an SSH channel.
+// slowConn delivers writes at a bounded rate, like a slow network link.
 type slowConn struct {
 	net.Conn
 	perWrite time.Duration
@@ -113,8 +113,8 @@ func (c slowConn) Write(b []byte) (int, error) {
 // queued bulk frames.
 func TestMuxInputOvertakesBulk(t *testing.T) {
 	a, b := net.Pipe()
-	client := NewMux(slowConn{a, 2 * time.Millisecond}, CarrierSSH, true)
-	server := NewMux(b, CarrierSSH, false)
+	client := NewMux(slowConn{a, 2 * time.Millisecond}, CarrierWeb, true)
+	server := NewMux(b, CarrierWeb, false)
 	defer client.Close()
 	defer server.Close()
 	bulk, _ := client.OpenStream(context.Background(), ClassBulk)
@@ -215,7 +215,7 @@ func TestMuxDetectsSilentPeer(t *testing.T) {
 	a, b := net.Pipe()
 	defer b.Close()
 	go func() { _, _ = io.Copy(io.Discard, b) }() // reads, never answers
-	m := NewMux(a, CarrierSSH, true)
+	m := NewMux(a, CarrierWeb, true)
 	defer m.Close()
 	select {
 	case <-m.Done():
@@ -238,16 +238,16 @@ func TestMuxMeasuresRTT(t *testing.T) {
 	waitFor(t, func() bool { return client.RTT() >= 2*latency-16*time.Millisecond })
 }
 
-// SSH stdio accepts the first ping before the remote end exists; that sample
-// measures the SSH handshake, not the path. Over a fast link the estimate must
+// A carrier can accept the first ping before the remote end answers; that
+// sample measures carrier setup, not the path. Over a fast link the estimate must
 // not keep the connection marked slow for seconds after it is established.
 func TestMuxRTTIgnoresCarrierEstablishment(t *testing.T) {
 	const establish, latency = 400 * time.Millisecond, 5 * time.Millisecond
 	a, b := net.Pipe()
-	client := NewMux(slowConn{a, latency}, CarrierSSH, true)
+	client := NewMux(slowConn{a, latency}, CarrierWeb, true)
 	defer client.Close()
 	time.Sleep(establish) // the remote end starts reading only now
-	server := NewMux(slowConn{b, latency}, CarrierSSH, false)
+	server := NewMux(slowConn{b, latency}, CarrierWeb, false)
 	defer server.Close()
 	waitFor(t, func() bool { return client.RTT() != 0 })
 	if rtt := client.RTT(); rtt > establish/4 {
@@ -258,7 +258,7 @@ func TestMuxRTTIgnoresCarrierEstablishment(t *testing.T) {
 func TestMuxRTTRecoversAfterQueuedPongs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, peer := net.Pipe()
-		client := NewMux(a, CarrierSSH, true)
+		client := NewMux(a, CarrierWeb, true)
 		defer client.Close()
 		defer peer.Close()
 		ping := appendFrameHeader(nil, 0, framePing, 8)

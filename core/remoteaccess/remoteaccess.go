@@ -103,10 +103,11 @@ type Authority struct {
 	now               func() time.Time
 	audit             func(AuditEvent)
 
-	windowEnd time.Time
-	timer     *time.Timer
-	requests  []*request
-	attempts  []time.Time
+	windowEnd   time.Time
+	windowOwner coreprotocol.Owner // zero for the independent Settings window
+	timer       *time.Timer
+	requests    []*request
+	attempts    []time.Time
 
 	revision uint64
 	changed  chan struct{}
@@ -435,6 +436,34 @@ func (s *Authority) windowOpenLocked() bool {
 func (s *Authority) OpenPairing(ctx context.Context) (coreprotocol.RemotePairing, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.openPairingLocked(ctx, coreprotocol.Owner{})
+}
+
+// ShowPairing opens one inline window, or presents an existing one without
+// extending its deadline or claiming another local shell's request.
+func (s *Authority) ShowPairing(ctx context.Context, owner coreprotocol.Owner) (coreprotocol.RemoteAccessView, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.viewLocked(ctx)
+	if err == nil && v.Config.Enabled && v.URL != "" && v.ListenError == "" && !v.Pairing.Open {
+		v.Pairing, err = s.openPairingLocked(ctx, owner)
+		v.Revision = s.revision
+	}
+	return v, err
+}
+
+// HidePairing only relinquishes an inline window opened by this session.
+// A delayed collapse cannot dismiss Settings or another shell's request.
+func (s *Authority) HidePairing(owner coreprotocol.Owner) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if owner.ClientID != "" && s.windowOwner == owner {
+		s.closeWindowLocked()
+		s.bumpLocked()
+	}
+}
+
+func (s *Authority) openPairingLocked(ctx context.Context, owner coreprotocol.Owner) (coreprotocol.RemotePairing, error) {
 	if err := ctx.Err(); err != nil {
 		return coreprotocol.RemotePairing{}, err
 	}
@@ -444,6 +473,10 @@ func (s *Authority) OpenPairing(ctx context.Context) (coreprotocol.RemotePairing
 	if s.url == "" {
 		return coreprotocol.RemotePairing{}, errors.New("core: the remote access service is not listening")
 	}
+	if !s.windowEnd.IsZero() && !s.windowOpenLocked() {
+		s.closeWindowLocked()
+	}
+	s.windowOwner = owner
 	s.windowEnd = s.now().Add(pairingLifetime)
 	if s.timer != nil {
 		s.timer.Stop()
@@ -474,6 +507,7 @@ func (s *Authority) ClosePairing() {
 }
 
 func (s *Authority) closeWindowLocked() {
+	s.windowOwner = coreprotocol.Owner{}
 	s.windowEnd = time.Time{}
 	if s.timer != nil {
 		s.timer.Stop()

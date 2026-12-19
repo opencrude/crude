@@ -48,6 +48,11 @@ func decode(data []byte, out any) error {
 
 func call(ctx context.Context, client *coreclient.Client, req request) (any, error) {
 	switch req.Method {
+	case coreprotocol.RemoteAccessRead:
+		if err := decode(req.Payload, &coreprotocol.Empty{}); err != nil {
+			return nil, err
+		}
+		return client.RemoteAccess(ctx)
 	case coreprotocol.CoreStatusMethod:
 		var in coreprotocol.Empty
 		var out coreprotocol.CoreStatus

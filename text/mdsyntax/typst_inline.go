@@ -145,7 +145,7 @@ func (in *typstInline) run(a, b, depth int) []*Node {
 				i++
 			}
 		case c == '$':
-			if end := in.math(i, b); end > 0 {
+			if end := typstMathEnd(text, i, b); end > 0 {
 				inner := text[i+1 : end-1]
 				n := in.p.alloc(Node{Kind: InlineMath, Level: 1, Span: in.s.span(i, end), Marker: in.s.span(i, i+1), Content: in.s.span(i+1, end-1), Closer: in.s.span(end-1, end), Literal: inner})
 				if len(inner) > 1 && isWhite(inner[0]) && isWhite(inner[len(inner)-1]) {
@@ -250,7 +250,7 @@ func (in *typstInline) closer(c byte, from, b int) int {
 				i = next - 1
 			}
 		case '$':
-			if end := in.math(i, b); end > 0 {
+			if end := typstMathEnd(text, i, b); end > 0 {
 				i = end - 1
 			}
 		case '#':
@@ -286,23 +286,7 @@ func (in *typstInline) raw(i, b int) (*Node, int) {
 		// `` is empty raw text.
 		return in.p.alloc(Node{Kind: CodeSpan, Span: in.s.span(i, i+2), Marker: in.s.span(i, i+1), Content: in.s.span(i+1, i+1), Closer: in.s.span(i+1, i+2)}), i + 2
 	}
-	closer := -1
-	for j := i + ticks; j < b; {
-		k := strings.IndexByte(text[j:b], '`')
-		if k < 0 {
-			break
-		}
-		j += k
-		run := 0
-		for j+run < b && text[j+run] == '`' {
-			run++
-		}
-		if run == ticks {
-			closer = j
-			break
-		}
-		j += run
-	}
+	closer := rawCloser(text[:b], i+ticks, ticks)
 	if closer < 0 {
 		return nil, i
 	}
@@ -317,26 +301,6 @@ func (in *typstInline) raw(i, b int) (*Node, int) {
 	}
 	n := in.p.alloc(Node{Kind: CodeSpan, Span: in.s.span(i, closer+ticks), Marker: in.s.span(i, body), Content: in.s.span(body, closer), Closer: in.s.span(closer, closer+ticks), Literal: text[body:closer]})
 	return n, closer + ticks
-}
-
-// math returns the end of the equation at i, after its closing $, or -1.
-func (in *typstInline) math(i, b int) int {
-	text := in.text
-	for j := i + 1; j < b; j++ {
-		switch text[j] {
-		case '\\':
-			j++
-		case '"':
-			end := stringEnd(text, j, b)
-			if end < 0 {
-				return -1
-			}
-			j = end - 1
-		case '$':
-			return j + 1
-		}
-	}
-	return -1
 }
 
 // url returns the end of an http or https URL at i, or i.

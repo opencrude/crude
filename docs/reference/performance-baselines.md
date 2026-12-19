@@ -22,12 +22,33 @@ Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 ## Offline Typst plots (2026-12-17)
 
 `BenchmarkTypstOfflinePlot` in `tui/imagepreview` compiles a Lilaq 0.6.0
-plot in a fresh sandbox with the engine and archive cache warm. It bypasses
-the finished vector and pixel caches to measure the work after an edit.
+plot with the engine and archive cache warm. It changes a data point on each
+iteration and bypasses the finished vector and pixel caches to measure edits.
 Keeping each imported source's parsed tree for the life of that sandbox
 reduced the three-iteration average from 2.63 s to 1.09 s on Linux amd64
 (i7-10750H, GOMAXPROCS=2). Allocated bytes were about 104 MB per compile
 in both runs. These are worker costs, not frame times or first-use times.
+
+## Typst atlas: returning from chat (2026-12-18)
+
+Reopen the same viewport after all visible parts have finished, switch from
+its file tab to an agent and back twice, and compare the actual image IDs and
+scroll offset on the first frame back. Include a late heading-sizing report
+while the file is hidden. `TestFirstChatReturnKeepsSettledTypst` guards this
+path. Restart is a separate measurement: parse the same atlas with the four
+bundled imports, then fit its spacing and alignment blocks with fresh Sources
+and the same private cache. A transparent `#v(1em)` previously recompiled for
+about 1.1 s on every restart. The result is now a checked empty record, not a
+PNG. A second process can restore it in under 1 ms in the measured workload.
+These are worker timings, not a terminal frame budget or a first-install promise.
+
+With `GOMAXPROCS=2`, ten spacing/alignment requests from the atlas took
+10.95 s before and 3.28 s after with no finished renders; a fresh process
+reading the resulting cache took 7.51 s before and 0.14 s after. Both engines
+had their compiled-code cache. The cold workload used 10.97 versus 3.31 CPU
+seconds. The updated plot benchmark changes one data point per iteration;
+a four-iteration run measured 143 ms and 718 KB allocated per edit with the
+incremental compiler warm. Neither benchmark is a full-document export.
 
 ## PDF view and picture reuse (2026-12-17)
 

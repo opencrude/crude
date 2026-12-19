@@ -378,7 +378,7 @@ func newParkedChildFixture(t *testing.T) *parkedChildFixture {
 	})
 	f.cfg = modelAttributionConfig(server.BaseURL(providersim.Chat), "child-stop-model")
 	profile := f.cfg.Agents.Profiles[f.cfg.Agents.ActiveProfile]
-	profile.Categories[CategoryResearcher] = CategoryConfig{AccountID: "account", Model: "child-stop-model"}
+	profile.Categories[CategoryResearcher] = CategoryConfig{AccountID: "account", Model: "child-stop-model", ModelContextWindow: 1024}
 	f.cfg.Agents.Profiles[f.cfg.Agents.ActiveProfile] = profile
 	s, err := NewWithSessionDir("child-stop-parent", f.cfg, f.home, f.sessions)
 	if err != nil {
@@ -388,8 +388,8 @@ func newParkedChildFixture(t *testing.T) *parkedChildFixture {
 	t.Cleanup(s.Close)
 	project := t.TempDir()
 	s.SetWorkDir(project)
-	// A real unreadable guidance source parks the child before provider or tools.
-	if err := os.Mkdir(filepath.Join(project, "AGENTS.md"), 0700); err != nil {
+	// The child cannot fit its prompt in this model's context window.
+	if err := os.WriteFile(filepath.Join(project, "AGENTS.md"), []byte("Read before editing."), 0600); err != nil {
 		t.Fatal(err)
 	}
 	// Keep the owning root as a saved session without executing a root turn.
@@ -427,7 +427,7 @@ func newParkedChildFixture(t *testing.T) *parkedChildFixture {
 	select {
 	case <-settled:
 	case <-time.After(5 * time.Second):
-		t.Fatal("unreadable guidance did not park the real child")
+		t.Fatal("insufficient context did not park the real child")
 	}
 	s.recoveryMu.Lock()
 	f.checkpoint = s.pendingRecoveries[f.childID]

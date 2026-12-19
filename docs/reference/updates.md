@@ -28,7 +28,7 @@ for its single policy choice.
 
 The **Connection to core** popover, below the Crude wordmark, has one leading
 update button. It shares the native ActionBar, focus, theme and width budget with
-Connections and Close. It changes from Check for updates to Install, progress,
+Connections and Report a bug. It changes from Check for updates to Install, progress,
 Restart to update, or Cancel restart. No overlapping action bars or bespoke
 buttons are used. Narrow frames retain all actions inside their bounds.
 
@@ -47,7 +47,7 @@ read the core's current status through the existing projection.
 **Development builds are separate.** The existing buildinfo development identity
 is authoritative. These builds make no release-service requests and install
 no updates. The connection popover has a quiet **Dev build** label to the left of
-Connections and Close, if it fits. There is no update prompt, action, or shell
+Connections and Report a bug, if it fits. The actions wrap on narrow screens. There is no update prompt, action, or shell
 footer badge. Update policy is useful for installed
 releases, not as a request to replace a source checkout. Errand never checks for
 or announces Crude releases; the application owns that work.
@@ -109,7 +109,7 @@ literal paths after `--`. It does not choose an account, run a file, or
 change the default application for an extension.
 
 The new window connects to this user's **local** core. It does not send
-the selection to an existing SSH or paired connection. Windows on the same
+the selection to an existing paired connection. Windows on the same
 local project share its live documents, not a composer draft or focus.
 Opening a folder alongside a file opens the project tree in the new window.
 Menu actions and font installation are per OS account.

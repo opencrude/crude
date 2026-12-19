@@ -63,7 +63,7 @@ func (m *App) syncWorkspacePanels() {
 	}
 	m.hub.lastVersion, m.hub.lastSecond, m.hub.visible = version, second, visible
 	if visible.workspace {
-		if visible.notices || m.hub.screen.Active() == workspacehub.TabSessions {
+		if visible.notices || m.hub.screen.Active() == workspacehub.TabAgents {
 			m.refreshWorkspaceSessions(false)
 		}
 		m.syncHubPages()

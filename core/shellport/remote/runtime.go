@@ -52,7 +52,7 @@ func (w *Workspace) OpenFolder(ctx context.Context) error {
 }
 
 // DraftWorkspaceID names private client data independently of the transport's
-// workspace ID, which can be identical on unrelated SSH hosts.
+// workspace ID, which can be identical on unrelated remote hosts.
 func (w *Workspace) DraftWorkspaceID() string {
 	if w.namespace == "" {
 		return w.id

@@ -40,6 +40,31 @@ func TestFormFocusUsesCurrentValidationGeometry(t *testing.T) {
 	}
 }
 
+func TestFormFocusShowsSwitchWhenHelpExceedsViewport(t *testing.T) {
+	model := NewFormModel()
+	model.AddField(TextFieldState("title", "Title", "", ""))
+	model.AddField(BoolFieldState("logs", "Include run logs", false, strings.Repeat("Long description. ", 12)))
+	form := NewForm("form", model, "", "", NewTokenSet(theme.DefaultDark()))
+	form.SetStackBelow(44)
+	host := NewHost(theme.DefaultDark(), form)
+	host.Resize(32, 5)
+	host.Layout()
+	host.Focus(form.ID())
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	host.Layout()
+	buf := surface.NewCellBuffer(32, 5)
+	host.Paint(buf)
+	var text strings.Builder
+	for y := range 5 {
+		for x := range 32 {
+			text.WriteRune(buf.Get(x, y).Char)
+		}
+	}
+	if !strings.Contains(text.String(), "Include run logs") || !strings.Contains(text.String(), "Off") {
+		t.Fatalf("the help text displaced the focused switch: %q", text.String())
+	}
+}
+
 func TestFormFocusBeforeFirstLayoutRevealsTargetOnce(t *testing.T) {
 	model := NewFormModel()
 	for _, id := range []string{"one", "two", "three", "four", "target"} {

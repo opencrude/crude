@@ -236,8 +236,10 @@ selectors.
   Stop target. Taps in the text never expand into that target. The shell
   checks the draft revision or exact run again before acting. A short grid
   gives the last text row priority over the bottom border.
-- Elsewhere an empty, unfocused main composer shows a short hint for the recipient and
-  the current send or steer action. It disappears when the composer owns focus,
+- Elsewhere an empty, unfocused main composer shows a short hint for the recipient,
+  the current send or steer action and how to attach files (the Attach File
+  shortcut, and right-click when there is room). Words drop at narrow widths;
+  none is cut. It disappears when the composer owns focus,
   even while the caret blinks, and never enters the draft. A blocking decision
   leaves space to draft but does not promise that Enter will send.
 - Type `/` at the start of a word anywhere in a draft. If the token at the
@@ -412,8 +414,10 @@ selectors.
   before this change have no spans; their labels stay plain text.
 - Submitted-input receipts also fence draft/editor state, owner epoch, generation
   and workspace. Cursor, selection, scroll, references and undo/edit ABA changes
-  protect a newer draft from consumption. Stop preserves accepted input in chat
-  and context, never in the composer. Exact-owner late semantic evidence remains
+  protect a newer draft from consumption. Stop preserves admitted input in chat
+  and context, never in the composer. Stop of a session compaction retains
+  waiting messages in chat only, marked **Cancelled**. A session compaction
+  takes messages, not steering notes. Exact-owner late semantic evidence remains
   static after terminal acknowledgement; only a new runtime generation reactivates
   work. See `docs/reference/interaction-matrix.md`.
 - Connected Enter uses one core admission path for both normal input and steering.

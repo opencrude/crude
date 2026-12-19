@@ -18,7 +18,7 @@ import (
 const gitLogFiltersOverlay ui.OverlayID = "git-history-filters"
 
 type gitLogFilterDialog struct {
-	*gitpanel.HistoryFilters
+	*ui.FormDialog
 	model *ui.FormModel
 	owner gitLogOwner
 	query gitrepo.LogQuery
@@ -45,8 +45,8 @@ func (m *App) openGitLogFilters() tea.Cmd {
 	model.AddField(ui.BoolFieldState("all", "All branches and tags", query.AllRefs, ""))
 	model.AddField(ui.BoolFieldState("first", "First parent only", query.FirstParent, ""))
 	body := &gitLogFilterDialog{
-		HistoryFilters: gitpanel.NewHistoryFilters(m.Theme, model, gitLogFilterCount(query) != 0),
-		model:          model, owner: m.git.log.owner, query: query,
+		FormDialog: gitpanel.NewHistoryFilters(m.Theme, model, gitLogFilterCount(query) != 0),
+		model:      model, owner: m.git.log.owner, query: query,
 	}
 	w, h := min(66, max(1, m.width-4)), min(13, max(1, m.height-4))
 	frame := ui.NewWindowFrameWidget(m.Theme, "git-history-filters/frame", ui.FrameDialog, "History filters", body, nil, false, w, h)

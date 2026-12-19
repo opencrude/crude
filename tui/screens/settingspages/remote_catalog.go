@@ -337,7 +337,7 @@ func (s *WorkspaceSettingsSurface) layoutRemoteList(ctx ui.LayoutContext, rect u
 	}
 	barH := min(max(1, end-y-2), r.actions.PreferredHeightAtWidth(w))
 	end -= barH
-	r.actions.SetEnabled("settings.remote.remove", len(r.table.Rows()) > 0 && r.table.Marks().Count() == 0 && !s.model.remoteAccess.busy)
+	r.actions.SetEnabled("settings.remote.remove", len(r.table.Rows()) > 0 && !s.model.remoteAccess.busy)
 	r.actions.Layout(ctx, ui.Rect{X: rect.X, Y: end, W: w, H: barH})
 	previewH := min(3, max(0, end-y-3))
 	if rect.H < 14 {
@@ -442,8 +442,12 @@ func (s *WorkspaceSettingsSurface) remoteCatalogAction(action ui.Action) ui.Even
 		cmd := m.scanCertificates()
 		s.refreshForm()
 		return remoteChanged(cmd)
-	case id == "settings.remote.remove" && s.remoteList() && s.remoteTab() == "devices" && selected.ID != "" && r.table.Marks().Count() == 0:
-		return s.handleRemoteAccessAction(ui.Action{ID: remoteRevokePrefix + selected.ID})
+	case id == "settings.remote.remove" && s.remoteList() && s.remoteTab() == "devices" && !m.remoteAccess.busy:
+		rows := r.table.MarkedRows()
+		if len(rows) == 0 && selected.ID != "" {
+			rows = []ui.TableRow{selected}
+		}
+		return s.reviewDeviceRows(rows)
 	case id == "settings.remote.back":
 		pairing := s.pairingPage()
 		r.detail = ""

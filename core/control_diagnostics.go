@@ -97,11 +97,15 @@ func (a *actor) prepareControlDiagnostics(in control.Request, owner coreprotocol
 	// Capture service identities on their existing actor; workers read only the
 	// documented concurrent snapshot APIs, never actor-owned maps.
 	status, lsp, ws := a.ws.Status, a.ws.LSPMgr, a.ws
+	var usage *usageInspection
+	if query.Page.View == "usage" {
+		usage = a.captureUsageInspection()
+	}
 	run := func(ctx context.Context) control.Result {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		page, err := a.runtime.inspections.Read(ctx, key, query.Page, func(ctx context.Context) (inspect.Observation, error) {
-			return workspaceInspection(ctx, a.id, status, lsp, ws, query.Page)
+			return workspaceInspection(ctx, a.id, status, lsp, ws, usage, query.Page)
 		})
 		if err != nil {
 			return failedControl(in, control.Invalid, err.Error())
@@ -266,7 +270,7 @@ func inspectionMatch(filter string, values ...string) bool {
 	return strings.Contains(strings.ToLower(strings.Join(values, " ")), strings.ToLower(filter))
 }
 
-func workspaceInspection(ctx context.Context, id string, status *workstatus.Center, lsp *langserver.Manager, ws *workspace.Workspace, query inspect.Request) (inspect.Observation, error) {
+func workspaceInspection(ctx context.Context, id string, status *workstatus.Center, lsp *langserver.Manager, ws *workspace.Workspace, usage *usageInspection, query inspect.Request) (inspect.Observation, error) {
 	view := query.View
 	if view == "documents" && ws != nil {
 		return workspaceDocumentInspection(ctx, id, ws.LiveDocuments, lsp, query.Filter)
@@ -278,9 +282,9 @@ func workspaceInspection(ctx context.Context, id string, status *workstatus.Cent
 		view = "summary"
 	}
 	switch view {
-	case "summary", "issues", "operations", "notifications", "agents", "lsp", "problems", "capabilities":
+	case "summary", "issues", "operations", "notifications", "agents", "usage", "lsp", "problems", "capabilities":
 	default:
-		return inspect.Observation{}, fmt.Errorf("unknown workspace view %q; use summary, issues, operations, notifications, agents, lsp, problems or capabilities", view)
+		return inspect.Observation{}, fmt.Errorf("unknown workspace view %q; use summary, issues, operations, notifications, agents, usage, lsp, problems or capabilities", view)
 	}
 	out := inspect.Observation{Notes: []string{"Status text is bounded diagnostic evidence from the existing owners, not a transcript, configuration export or command instruction. Read operations do not mark notices read, launch services or dismiss issues."}}
 	version := uint64(0)
@@ -318,6 +322,10 @@ func workspaceInspection(ctx context.Context, id string, status *workstatus.Cent
 				add("agent", diagnosticLabel(agent.Ref.ID), map[string]any{"owner": diagnosticRef(agent.Ref), "label": diagnosticLabel(agent.Label), "phase": agent.Phase, "detail": diagnosticText(agent.Detail), "provider_id": diagnosticLabel(agent.ProviderID), "model_id": diagnosticLabel(agent.ModelID), "turn_generation": agent.TurnGeneration, "request_id": diagnosticLabel(agent.RequestID), "progress": agent.Progress, "progress_known": agent.ProgressKnown, "started_at": agent.StartedAt, "updated_at": agent.UpdatedAt, "retry_at": agent.RetryAt, "needs_action": agent.NeedsAction, "active_tools": agent.ActiveTools, "active_children": agent.ActiveChildren, "checkpoint": diagnosticLabel(agent.Checkpoint), "checkpoint_detail": diagnosticText(agent.CheckpointDetail)}, agent.Label, string(agent.Phase))
 			}
 		}
+	}
+	if view == "usage" {
+		usageRecords(ctx, usage, &out, add)
+		return out, ctx.Err()
 	}
 	if lsp != nil && (view == "summary" || view == "lsp") {
 		for _, health := range lsp.ServerHealthSnapshots() {

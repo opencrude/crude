@@ -45,7 +45,7 @@ func (c *layoutCtx) editingDrawing(n *mdsyntax.Node) bool {
 func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	pal := c.pal
 	lang := codeLang(c.src, n)
-	drawn := n.Fenced && (isMermaid(lang) || isMath(lang) || lang == "typst")
+	drawn := !c.typst && n.Fenced && (isMermaid(lang) || isMath(lang) || lang == "typst")
 	active := drawn && c.editingDrawing(n)
 	if drawn && !active {
 		if c.drawing(n, lang, first, cont, out) {
@@ -224,13 +224,15 @@ func (c *layoutCtx) drawing(n *mdsyntax.Node, lang string, first, cont []vcell, 
 	case isMath(lang):
 		req = pictureRequest{kind: kindMath, source: text, display: true, maxCols: room, maxRows: max(3, c.height/2)}
 	}
+	active := c.editingDrawing(n)
+	req = c.at(req, n)
+	req.editing = active
 	got := c.picture(req)
 	stop := n.Start
 	if len(n.Lines) > 0 {
 		stop = n.Lines[0].Start
 	}
 	start := len(*out)
-	active := c.editingDrawing(n)
 	if c.reader == nil && req.kind == kindMermaid && !active && (got.pending || got.picture != nil) {
 		c.noteRow("Mermaid · Edit source", first, cont, style{fg: pal.accent2, attr: cell.AttrBold}, stop, out)
 		first = cont
@@ -249,6 +251,15 @@ func (c *layoutCtx) drawing(n *mdsyntax.Node, lang string, first, cont []vcell, 
 		c.noteRow(got.err, first, cont, style{fg: pal.danger}, stop, out)
 		return false
 	case got.pending:
+		// A flow directive usually resolves to editable source with no
+		// picture. Keep that source in place while the compiler checks it;
+		// a shadowed name or a show rule can still return a real drawing.
+		if c.typst && n.Kind == mdsyntax.CodeExpr && len(n.Lines) == 1 {
+			switch c.src[n.Info.Start:n.Info.End] {
+			case "v", "h", "colbreak", "pagebreak":
+				return false
+			}
+		}
 		c.pictureRows(waitingPicture(req.kind, text, room, req.maxRows), first, cont, true, stop, out)
 	default:
 		return false

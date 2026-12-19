@@ -181,6 +181,8 @@ func renderUserMessage(msg conversation.ChatMessage, ctx renderContext, suppress
 	}
 	if msg.PendingSteering {
 		ml.markWaiting(start, width, ctx.spinFrame)
+	} else if msg.LifecyclePhase == conversation.InputCancelled {
+		ml.appendInputLabel(start, width, " · Cancelled")
 	}
 	for _, line := range ml.native[start:] {
 		ml.lines = append(ml.lines, line.PlainText())
@@ -196,12 +198,8 @@ func waitingBodyWidth(width, frame int) int {
 	return width - gutter
 }
 
-// markWaiting decorates the rendered body, never its source or author header.
-// The rail stays outside Markdown, picture, link and attachment coordinates.
-func (ml *messageLines) markWaiting(start, width, frame int) {
-	ml.frameSensitive = true
-	bodyWidth := waitingBodyWidth(width, frame)
-	shift := width - bodyWidth
+// appendInputLabel decorates the rendered body, never its source or author header.
+func (ml *messageLines) appendInputLabel(start, bodyWidth int, suffix string) {
 	if len(ml.native) == start {
 		ml.native = append(ml.native, PaintLine{})
 	}
@@ -217,7 +215,6 @@ func (ml *messageLines) markWaiting(start, width, frame int) {
 			last.Spans = last.Spans[:len(last.Spans)-1]
 		}
 	}
-	const suffix = " · Waiting"
 	if used := last.VisibleWidth(); used+rendering.VisibleWidth(suffix) <= bodyWidth && last.picture == nil {
 		last.Spans = append(slices.Clip(last.Spans), RowSpan{Text: suffix, Role: ui.ColorMuted})
 		if last.prose != nil {
@@ -228,6 +225,14 @@ func (ml *messageLines) markWaiting(start, width, frame int) {
 		label := PaintLine{SourceAware: true, Spans: []RowSpan{{Text: strings.TrimSpace(suffix), Role: ui.ColorMuted}}}
 		ml.native = append(ml.native, wrapPaintLine(label, bodyWidth)...)
 	}
+}
+
+// markWaiting keeps the rail outside Markdown, picture, link and attachment coordinates.
+func (ml *messageLines) markWaiting(start, width, frame int) {
+	ml.frameSensitive = true
+	bodyWidth := waitingBodyWidth(width, frame)
+	ml.appendInputLabel(start, bodyWidth, " · Waiting")
+	shift := width - bodyWidth
 	if shift <= 0 {
 		return
 	}

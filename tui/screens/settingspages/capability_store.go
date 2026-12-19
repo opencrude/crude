@@ -147,7 +147,7 @@ func (catalog *capabilityCatalog) syncStoreFilters(_ []captypes.Entry, state cap
 	if state.source != "" {
 		sources = catalog.sourceFilterLabel(state.source)
 	}
-	chevron := catalog.tokens.Glyphs().TreeExpanded
+	chevron := ui.DropdownChevron(catalog.tokens)
 	buttons := []ui.ActionBarButton{button(sources+" "+chevron, "filter-source", ui.VariantGhost), button(storeFilterLabel(state.sort)+" "+chevron, "filter-sort", ui.VariantGhost)}
 	if catalog.kind == "source" {
 		types := "All types"

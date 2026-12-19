@@ -35,6 +35,17 @@ advance.
 The capture script deliberately does not edit the terminal profile. It records
 the terminal and font configuration the user actually selected.
 
+## Check complex script widths
+
+Use a temporary UTF-8 Markdown or Typst file with this line repeated near a
+wrap boundary: `हिन्दी | বাংলা | ខ្មែរ | 中文 | END`. Open it, select a word,
+replace it, undo, scroll away and back, and switch between two file tabs.
+Check that `END` and the separators stay at the same columns after repaint,
+that the next blank row has no stray letters, and that selection restores the
+original source. Repeat on a narrow grid. Check the `TERM width_calibrated`
+record for this shell. A successful cross-build or a matching screenshot on a
+Linux terminal is not a native Windows Terminal result.
+
 ## Record interactions
 
 Put `video:start` and `video:stop` around ordinary steps, before `quit:F9`.

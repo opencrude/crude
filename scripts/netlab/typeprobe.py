@@ -42,6 +42,14 @@ def observe_frame(capture, clock=time.monotonic):
     return clock(), frame
 
 
+def editor_content(frame):
+    """The editor proof is below the tabs, between the gutter and footer.
+    A transient notice (e.g. 'Zanele completed') can contain the first key
+    and later vanish even though every typed character stayed on screen.
+    """
+    return "\n".join(line.rsplit("│", 1)[-1] for line in frame.splitlines()[4:-2] if line.count("│") >= 3)
+
+
 def analyse(text, baseline, sends, frames):
     """Pure analysis, separate from I/O so the runner's tests can check it."""
     keys, regressions = [], []
@@ -117,12 +125,13 @@ def main():
         sent = time.monotonic()
         tmux("send-keys", "-t", "lab", "-l", character)
         sends.append((sent, time.monotonic()))
-    floor = baseline.count(text)
+    content = editor_content if spec.get("editor") else str
+    floor = content(baseline).count(text)
     deadline = time.monotonic() + settle
     complete = False
     while time.monotonic() < deadline and not complete:
         with lock:
-            complete = bool(frames) and frames[-1][1].count(text) > floor
+            complete = bool(frames) and content(frames[-1][1]).count(text) > floor
         time.sleep(.01)
     time.sleep(spec.get("tail_s", .5))
     stop.set()
@@ -131,7 +140,7 @@ def main():
         raise RuntimeError(f"Incomplete typing observation: {errors}")
     with lock:
         captured = list(frames)
-    result = analyse(text, baseline, sends, captured)
+    result = analyse(text, content(baseline), sends, [(t, content(frame)) for t, frame in captured])
     result.update({"complete": complete, "pace_ms": spec["pace_ms"],
                    "sample_gap_ms": {"p50": round((percentile(gaps, .5) or 0) * 1000, 1),
                                      "max": round(max(gaps, default=0) * 1000, 1)},

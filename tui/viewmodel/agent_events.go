@@ -233,9 +233,8 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 		if msg.result.Status == workspace.InputAdmissionPreservationPending && m.Feedback != nil {
 			m.Feedback.NotifyInfo("Message saved to the conversation. The agent did not run.")
 		}
-		if queued && m.Feedback != nil {
-			m.Feedback.NotifyInfo("Queued · sends when the current work finishes")
-		}
+		// The replicated row owns Waiting. A receipt can outlive Stop or
+		// admission, so it must not make a separate promise in the footer.
 		return historyCmd
 	case workspace.InputAdmissionRejected:
 		delete(m.composer.admissions, msg.intent)

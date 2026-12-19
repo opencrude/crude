@@ -78,11 +78,11 @@ func TestPDFFileTreeJourneyOpensReadOnlyPageTab(t *testing.T) {
 	if app.EditorState.ActiveView != "" || app.editor.buffers.Get(path) != nil || app.EditorState.Tabs[path] != nil {
 		t.Fatal("the PDF was opened as a text document")
 	}
-	// Tiles draw on workers in any order, and a drawn neighbor tile is
-	// published before it shows. Wait for a visible tile, not any tile.
+	// A prefetched tile next to the view can reach the terminal first; wait
+	// for a tile the view paints.
 	pumpPDF(t, app, sink, func() bool {
-		frame := app.View()
-		return len(view.Info().Pages) == 12 && len(frame.Images) > 0 && strings.ContainsRune(frame.RenderContent(), kitty.Placeholder)
+		v := app.View()
+		return len(view.Info().Pages) == 12 && len(v.Images) > 0 && strings.ContainsRune(v.RenderContent(), kitty.Placeholder)
 	})
 	if got := app.tabTooltip(tab.ID); strings.Contains(got, ws.RootPath) || !strings.HasSuffix(got, "book.pdf") {
 		t.Fatalf("tooltip = %q", got)

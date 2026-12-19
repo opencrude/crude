@@ -28,7 +28,7 @@ func NewPlaceholderFileTreeModel(rootPath string) *Model {
 		Root:               root,
 		nodes:              map[string]*TreeNode{absPath: root},
 		selectedPath:       absPath,
-		sortBy:             SortByType,
+		sortOrder:          DefaultSortOrder(),
 		showHidden:         true,
 		iconResolver:       NewIconResolver(),
 		gitResolver:        &GitStatusResolver{repoPath: absPath, statuses: make(map[string]GitStatus)},

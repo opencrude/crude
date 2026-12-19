@@ -49,7 +49,7 @@ type FittedMath struct {
 // room shrinks to fit; with options.Fill it also grows to fill the room.
 // Display math is centered in MaxCols. options.Ink is the formula's color.
 // Run it on a worker, never on Update.
-func FitMath(ctx context.Context, tex string, formula MathOptions, options FitOptions) (FittedMath, error) {
+func FitMath(ctx context.Context, tex string, formula MathOptions, options FitOptions) (result FittedMath, err error) {
 	if err := ctx.Err(); err != nil {
 		return FittedMath{}, err
 	}
@@ -64,6 +64,19 @@ func FitMath(ctx context.Context, tex string, formula MathOptions, options FitOp
 	if err != nil {
 		return FittedMath{}, err
 	}
+	kind := "math-inline"
+	if formula.Display {
+		kind = "math-display"
+	}
+	slot := options.slot(kind, []byte(tex), "")
+	if hit, ok := slot.read(options); ok {
+		return hit, nil
+	}
+	defer func() {
+		if err == nil {
+			slot.save(ctx, result)
+		}
+	}()
 	em := mathEm * float64(cellH)
 	widthEm := 0.0
 	if formula.Display {
@@ -104,6 +117,10 @@ func drawFormula(ctx context.Context, doc *svgDocument, scale, ascent float64, o
 	}
 	out := FittedMath{Baseline: baseline, Cols: cols, Rows: rows, Pixels: canvas,
 		Width: int(math.Round(targetW)), Height: int(math.Round(targetH)), Missing: doc.missing}
+	if options.paper {
+		// A Typst part drawn for paper: its black ink takes the text color.
+		options.Page.Filter().NRGBA(canvas, canvas.Rect)
+	}
 	out.Resource, out.encoded = TerminalResource(canvas, options.Protocol)
 	return out, nil
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"crude/workspace/folderkind"
 )
@@ -24,6 +25,8 @@ type Entry struct {
 	Path      string
 	IsDir     bool
 	IsSymlink bool
+	// ModTime orders a page by date; zero when it cannot be read.
+	ModTime time.Time
 }
 
 // Directory is an unsorted filesystem-order page. Offsets count raw entries,
@@ -93,7 +96,11 @@ func Browse(ctx context.Context, path string, offset int) (Directory, error) {
 			if !isDir {
 				continue
 			}
-			result.Entries = append(result.Entries, Entry{Name: entry.Name(), Path: child, IsDir: true, IsSymlink: link})
+			found := Entry{Name: entry.Name(), Path: child, IsDir: true, IsSymlink: link}
+			if info, err := entry.Info(); err == nil {
+				found.ModTime = info.ModTime()
+			}
+			result.Entries = append(result.Entries, found)
 			if len(result.Entries) == PageSize {
 				result.Truncated = true
 				if position < ScanLimit {

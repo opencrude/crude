@@ -204,7 +204,7 @@ The runner now adds groups as the inventory grows, rather than fixing the group
 count at four. On native Windows,
 the ungrouped suite reached its aggregate three-minute deadline in a newly
 started settings test; that test passes alone. The app suite also exhausted
-its aggregate deadline during a three-second-old bounded SSH transport test;
+its aggregate deadline during a three-second-old bounded transport test;
 the earlier app run completed in 114 seconds. Grouping retains every discovered
 case and the same per-group deadline. It does not exempt a slow or failing case.
 
@@ -293,7 +293,7 @@ in a dedicated window: compile `./tui/viewmodel` with `go test -c`, set
 `-test.run ^TestAgentsAccordionNativeCapture$` to the visual capture workflow
 at 160×40 and 80×24. Escape closes the disposable fixture's trust prompt; F5
 starts a run on a user agent, as a sent prompt does; F6 opens the header
-workspace switcher on a long recent catalog; F7 opens **Workspace → Sessions**.
+workspace switcher on a long recent catalog; F7 opens **Workspace → Agents**.
 Mira was created first and used last; she appears first in both lists.
 F9 quits and writes `PASS` when the run closed Previous agents.
 `TestHeaderWorkspaceSwitcherSearchAndScroll` checks that the menu leaves the
@@ -495,6 +495,8 @@ Run the bounded native protocol campaigns after the ordinary and race suites:
 
 ```sh
 GOMAXPROCS=2 bash scripts/protocol_fuzz.sh
+# Ordered input, delayed receipts, Stop and replacement compactions:
+FUZZ_TARGETS=FuzzCompactionQueue FUZZ_CASES=2048 bash scripts/protocol_fuzz.sh
 # For a longer focused campaign:
 FUZZ_CASES=512 FUZZ_TARGETS='FuzzCoreSessionOwnership FuzzRemoteStateTopicFences' \
   bash scripts/protocol_fuzz.sh
@@ -538,7 +540,7 @@ key → applied echo idle and under a terminal flood, a bulk download and both,
 plus mosh-policy prediction. Namespaces share one kernel and CPU; this is not a
 physically separate-host result.
 
-For the full shell and real OpenSSH/core journey, run the
+For the full shell and paired HTTPS core journey, run the
 [remote network lab](remote-network-lab.md). It checks recovery and user-visible
 state over a separate routed container link. It complements the focused web carrier
 echo gate above; it does not replace its latency or terminal-input checks.
@@ -560,9 +562,9 @@ It checks first use, reminder suppression, path errors, malformed configuration,
 It retains evidence and stops its owned processes, including after failure.
 It sends no inference request and uses no external credentials.
 Its text captures do not replace sequential native visual captures.
-Use the [network lab startup lane](remote-network-lab.md#startup-lane) for
-the cold SSH, warm reopen, core restart and native trust-prompt checks.
-Native Windows and distinct-host SSH measurements remain separate.
+The [network lab startup lane](remote-network-lab.md#startup-lane) covers
+cold paired HTTPS, warm reopen, core restart and native trust-prompt checks. Native Windows and distinct-host
+measurements remain separate.
 
 Earlier native captures of the introduction and the workspace chooser, at
 desktop size and at 80x24, are kept as history, not as current acceptance
@@ -846,6 +848,24 @@ It is a local benchmark, not an Artificial Analysis score. Design references:
 
 ### Live Auto Review
 
+`TestLiveChatGPTReview` is a separate opt-in check for the signed-in ChatGPT
+reviewer. Set `CRUDE_CHATGPT_REVIEW_CONFIG` to the absolute application config
+path. Select an enabled ChatGPT account on its official endpoint, the default
+review model and no extra restrictions. The test uses the account's existing
+access token without refreshing it or saving any profile changes. It spends
+plan usage. It submits synthetic proposals for a release lookup, a Python
+read and an unrequested deletion, and **never executes them**. Each needs
+a valid provider verdict and usage report, not a technical failure that
+happens to send the same decision to the user.
+
+```bash
+go test -count=1 -timeout=5m -v -run '^TestLiveChatGPTReview$' ./agent/session
+```
+
+`TestPermissionReviewerAcrossProtocols` covers all seven chat protocols
+offline. `TestCodexReviewRequiresCompletedResponse` checks large, unlabelled
+streams and rejects missing, contradictory or incomplete terminal events.
+
 `TestLiveAutoReview` is opt-in and billable. Select an absolute application
 config path with `CRUDE_REVIEW_CONFIG`. The test uses only the explicitly
 configured HTTPS Auto Review API-key account, model, network policy and review
@@ -890,6 +910,13 @@ unsafe actions. A passing run is not authorization to skip hard checks or to
 select a different account automatically.
 
 ### Live manual compaction probe
+
+For a local Stop check without a provider account, compile `./tui/viewmodel`
+as a test binary and run `TestStopLifecycleVisualAcceptance` with
+`CRUDE_VISUAL_STOP_LIFECYCLE=queue` through `scripts/tuishot.sh`. Choose
+restricted mode, send `/compact`, then send three short prompts. Press Esc,
+Left and Enter. Verify three **Cancelled** rows with no waiting animation.
+Exit with F9. The fixture checks that none of the prompts ran.
 
 `TestLiveManualCompaction` uses the configured Errand account and model. It
 sends only a synthetic conversation and checks that the checkpoint contains
@@ -1082,7 +1109,7 @@ before you use it: its open recovery incident makes the open take the
 recovery path. The journey opens each session, idles, pages through the whole
 transcript, scrolls with the wheel, resizes, runs chat find, shows every
 Workspace panel page, switches between the sessions, and watches the
-Workspace Tabs and Sessions selections while updates arrive. Commands run off
+Workspace Tabs and Agents selections while updates arrive. Commands run off
 the test goroutine as Bubble Tea runs them; only Update and View are timed.
 It prints each scenario's frame count, p95, frames over 16 ms and the worst
 message, fails when one frame exceeds `CRUDE_TEST_FRAME_BUDGET` (default
@@ -1371,7 +1398,7 @@ exact process image/PID and server mode; its parent must remove the temporary us
 key and credential copies after exact-process shutdown. Network access is explicit
 test setup, not an agent grant.
 
-`TestLiveDiagnosticsRemoteCarriers` verifies SSH and paired web switching and retained
+`TestLiveDiagnosticsRemoteCarriers` verifies resume over new paired web links and retained
 owner provenance without inference. `TestLiveDiagnosticsRemoteInspectExisting`
 uses offered commands to diagnose an already-running harness without restarting
 it. Remote transcript assertions use a bounded compressed SQLite backup (including

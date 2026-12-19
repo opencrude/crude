@@ -45,7 +45,7 @@ func TestRemoteWorkspacePanelResumeHandsKeyboardToComposer(t *testing.T) {
 	if !app.terminals.dockFocused {
 		t.Fatal("precondition: the Workspace panel has the keyboard")
 	}
-	runAppCommand(t, app, app.resumeWorkspaceSession(sessionID))
+	runAppCommand(t, app, app.openWorkspaceAgent(sessionID))
 	remoteJourneyUntil(t, []remoteJourneyShell{resumed}, func() bool {
 		return app.ActiveSession != nil && app.ActiveSession.SessionID == sessionID
 	})

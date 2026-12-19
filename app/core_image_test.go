@@ -37,10 +37,9 @@ func TestDetachedCoreDoesNotPinTheStartingExecutable(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	// A genuine SSH session starts the core and closes cleanly, exactly like a
-	// shell process that started the core and quit. Empty input admits no session.
-	_, closeRelay := startCoreStdioClient(t, ctx, starter)
-	closeRelay()
+	// A process run from the starter starts the core and quits, exactly like
+	// a shell that started the core and closed.
+	startCoreFrom(t, ctx, starter, home)
 	status, err := CoreStatus(ctx, home)
 	if err != nil {
 		t.Fatal(err)

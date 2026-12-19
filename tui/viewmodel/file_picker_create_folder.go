@@ -32,12 +32,18 @@ func (m *App) beginPickerCreateFolder(msg filepicker.CreateFolderMsg) tea.Cmd {
 	m.invalidateDirectoryAsyncLoad(msg.Target)
 	m.markFilePickerDirty()
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
+	var creator shellport.WorkspaceFolderCreator
+	if remote := m.remoteFoldersFor(msg.Target); remote != nil {
+		creator = remoteFolderFiles{remote.folders}
+	} else if wsCreator, ok := owner.(shellport.WorkspaceFolderCreator); ok {
+		creator = wsCreator
+	}
 	return m.clientIOCommand(context.Background(), func(parent context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 		defer cancel()
 		var path string
 		var err error
-		if creator, ok := owner.(shellport.WorkspaceFolderCreator); ok {
+		if creator != nil {
 			path, err = creator.CreateWorkspaceFolder(ctx, msg.Parent, msg.Name)
 		} else if _, connected := owner.(shellport.ClientFiles); connected {
 			err = errors.New("connected core does not support creating workspace folders")

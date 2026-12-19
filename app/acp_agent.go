@@ -28,7 +28,7 @@ func NeedsInteractiveConsole(args []string) bool {
 		switch name {
 		case "desktop", "desktop-open":
 			return false
-		case "version", "help", "h", "acp", "core", "core-stdio", "core-status", "core-stop", "core-handover-identity", "web-shell":
+		case "version", "help", "h", "acp", "core", "core-status", "core-stop", "core-handover-identity", "web-shell":
 			if !hasValue {
 				return false
 			}
@@ -45,7 +45,7 @@ func validateACPInvocation(flags CLIFlags) error {
 	if !flags.ACP {
 		return nil
 	}
-	if flags.Core || flags.CoreStdio || flags.CoreStatus || flags.CoreStop || flags.CoreHandover != "" || flags.CoreHandoverIdentity || flags.Server || flags.Force || flags.ListSessions || flags.DeleteSession != "" || flags.Resume != "" || flags.ClientProfile != "" || flags.APIKey != "" || flags.Account != "" || flags.Model != "" || flags.Provider != "" || flags.SystemPrompt != "" {
+	if flags.Core || flags.CoreStatus || flags.CoreStop || flags.CoreHandover != "" || flags.CoreHandoverIdentity || flags.Server || flags.Force || flags.ListSessions || flags.DeleteSession != "" || flags.Resume != "" || flags.ClientProfile != "" || flags.APIKey != "" || flags.Account != "" || flags.Model != "" || flags.Provider != "" || flags.SystemPrompt != "" {
 		return errors.New("--acp cannot be combined with interactive session selectors or core/session administration")
 	}
 	return nil

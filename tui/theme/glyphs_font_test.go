@@ -19,4 +19,9 @@ func TestWithFontGlyphsChoosesFoldChevrons(t *testing.T) {
 	if plain.FoldExpanded != "⌄" || plain.FoldCollapsed != "›" || plain.TreeExpanded != "▾" {
 		t.Fatalf("plain fold glyphs %q %q", plain.FoldExpanded, plain.FoldCollapsed)
 	}
+	// Accordions end with a chevron that points down while closed and up
+	// while open: codicons with a Nerd Font, geometric triangles otherwise.
+	if nerd.AccordionClosed != "\ueab4" || nerd.AccordionOpen != "\ueab7" || plain.AccordionClosed != "▾" || plain.AccordionOpen != "▴" {
+		t.Fatalf("accordion glyphs %q %q, plain %q %q", nerd.AccordionClosed, nerd.AccordionOpen, plain.AccordionClosed, plain.AccordionOpen)
+	}
 }

@@ -86,7 +86,7 @@ func TestConnectionPopoverActionsAndLiveRefresh(t *testing.T) {
 	if s.detail.CursorFlat() != 0 {
 		t.Fatal("refresh moved the reading cursor")
 	}
-	for _, action := range []string{"close", "connections"} {
+	for _, action := range []string{"close", "connections", ActionReportBug} {
 		res := s.HandleAction(ui.EventContext{}, ui.Action{ID: action})
 		msg, ok := res.Cmd().(ActionMsg)
 		if !ok || msg.Screen != s || msg.Action != action {
@@ -185,7 +185,7 @@ func TestUpdateActionsRemainUsableAcrossSizeAndThemeChanges(t *testing.T) {
 		for _, width := range []int{52, 30, 20, 52} {
 			host.Resize(width, 10)
 			host.Layout()
-			for _, action := range []string{"core.update.restart", "connections", "close"} {
+			for _, action := range []string{"core.update.restart", "connections", ActionReportBug} {
 				r, ok := s.actions.ButtonBounds(action)
 				if !ok || r.Empty() || r.X < 0 || r.X+r.W > width {
 					t.Fatalf("width %d lost action %s: %+v", width, action, r)
@@ -249,6 +249,30 @@ func TestConnectionPopoverColorsOnlyTheLiveStateValue(t *testing.T) {
 			if buf.Get(0, 0).FG.Equal(tokens.Color(tc.role)) || buf.Get(0, 1).FG.Equal(tokens.Color(tc.role)) || buf.Get(0, 2).FG.Equal(tokens.Color(tc.role)) {
 				t.Fatalf("%q colored other details", tc.state)
 			}
+		}
+	}
+}
+
+// The popover closes when the pointer leaves it, so its footer offers Report
+// a bug instead of Close. A Nerd Font adds the bug mark to the same button.
+func TestConnectionPopoverOffersReportABugInsteadOfClose(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		s := New(th, Projection{Connection: "Local", State: "Connected", StateRole: ui.ColorSuccess, Detail: "Ready"})
+		host := ui.NewHost(th, s)
+		host.Resize(58, 12)
+		host.Layout()
+		rows := strings.Join(paintedRows(host, 58, 12), "\n")
+		want := "Report a bug"
+		if nerd {
+			want = ui.BugIcon.Nerd + " Report a bug"
+		}
+		if !strings.Contains(rows, want) || strings.Contains(rows, "Close") {
+			t.Fatalf("nerd=%v footer does not offer %q instead of Close:\n%s", nerd, want, rows)
+		}
+		if res := host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc}); res.Cmd == nil || res.Cmd().(ActionMsg).Action != "close" {
+			t.Fatal("Esc no longer closes the popover")
 		}
 	}
 }

@@ -1505,6 +1505,8 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 	}
 	if s.remoteAdmin() {
 		switch action.ID {
+		case ui.ActionQRColors:
+			return s.remote.pairing.qr.ToggleQRColors(s.remote.actions)
 		case "settings.remote.copy-link":
 			r := &s.model.remoteAccess
 			if s.pairingPage() && r.listening() && r.view.Pairing.Open && len(r.view.Pairing.Requests) == 0 && !r.busy && s.remote.pairing.seconds > 0 {

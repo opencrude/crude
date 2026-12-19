@@ -62,6 +62,7 @@ type RemoteAccessResultMsg struct {
 	Target       *Model
 	Generation   uint64
 	Operation    string
+	Removed      int
 	View         coreprotocol.RemoteAccessView
 	Err          error
 	RefreshError error
@@ -298,6 +299,11 @@ func (m *Model) beginRemoteAccess(operation, id string) tea.Cmd {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	r.cancel = cancel
 	admin, generation := r.admin, r.generation
+	var reviewed []coreprotocol.RemoteDevice
+	if operation == "revoke" && r.pending != nil {
+		reviewed = r.pending.remoteReview.Approved()
+		r.pending = nil
+	}
 	m.rebuildRemoteAccessStatus()
 	return func() tea.Msg {
 		defer cancel()
@@ -314,9 +320,18 @@ func (m *Model) beginRemoteAccess(operation, id string) tea.Cmd {
 		case "accept", "refuse":
 			result.Err = admin.DecideRemotePairing(ctx, id, operation == "accept")
 		case "revoke":
-			result.Err = admin.RevokeRemoteDevice(ctx, id)
+			if len(reviewed) == 0 {
+				result.Err = errors.New("review the devices again")
+				return result
+			}
+			for _, d := range reviewed {
+				if result.Err = admin.RevokeRemoteDevice(ctx, d.ID); result.Err != nil {
+					break
+				}
+				result.Removed++
+			}
 		}
-		if result.Err == nil {
+		if result.Err == nil || result.Removed > 0 {
 			result.View, result.RefreshError = admin.RemoteAccess(ctx)
 			if operation == "refresh" {
 				result.Err = result.RefreshError
@@ -430,6 +445,17 @@ func (m *Model) applyRemoteAccessResult(result RemoteAccessResultMsg) tea.Cmd {
 			what = "Could not answer the device"
 		case "revoke":
 			what = "Could not remove the device"
+			if result.Removed > 0 {
+				what = fmt.Sprintf("Removed %d. Could not remove the next device", result.Removed)
+				if result.RefreshError == nil {
+					r.view = result.View
+					if r.latest.Revision > r.view.Revision {
+						r.view = r.latest
+					}
+				} else {
+					r.loaded = false
+				}
+			}
 		}
 		r.notice = usertext.Failure(what, result.Err)
 		if fault, ok := errors.AsType[*coreprotocol.Fault](result.Err); ok && fault.Code == "forbidden" {
@@ -449,6 +475,9 @@ func (m *Model) applyRemoteAccessResult(result RemoteAccessResultMsg) tea.Cmd {
 		switch result.Operation {
 		case "revoke":
 			r.notice = "Device removed"
+			if result.Removed > 1 {
+				r.notice = fmt.Sprintf("Removed %d devices.", result.Removed)
+			}
 		case "accept":
 			r.notice = "Device paired"
 		case "refuse":
@@ -515,22 +544,20 @@ func (s *WorkspaceSettingsSurface) handleRemoteAccessAction(action ui.Action) ui
 			result.Cmd = m.beginRemoteAccess(operation, request)
 		}
 	case strings.HasPrefix(id, remoteRevokePrefix):
-		if !r.loaded {
-			return result
-		}
-		device := strings.TrimPrefix(id, remoteRevokePrefix)
-		for _, d := range r.view.Devices {
-			if d.ID == device && d.RevokedAt.IsZero() {
-				copy := d
-				prompt := PromptMsg{Target: m, Kind: PromptRevokeRemoteDevice, ID: device, Label: d.Name, remoteDevice: &copy, remoteGeneration: r.generation}
-				r.pending = &prompt
-				result.Cmd = func() tea.Msg { return prompt }
-				break
-			}
-		}
+		return s.reviewDeviceRows([]ui.TableRow{{ID: strings.TrimPrefix(id, remoteRevokePrefix)}})
 	case id == "settings.remote.confirm-revoke":
 		device, _ := action.Payload.(string)
 		if r.pending != nil && r.pending.ID == device && s.remoteRevokeRelevant(*r.pending) {
+			review := r.pending.remoteReview
+			if !review.Decide(true) {
+				return s.askDeviceRemoval(review)
+			}
+			for _, d := range review.Approved() {
+				if !r.hasDevice(d) {
+					r.pending = nil
+					return result
+				}
+			}
 			result.Cmd = m.beginRemoteAccess("revoke", device)
 		}
 	}
@@ -538,15 +565,62 @@ func (s *WorkspaceSettingsSurface) handleRemoteAccessAction(action ui.Action) ui
 	return result
 }
 
+// Keep table order and freeze the identity of every target. Cancel at any
+// question drops the entire review. No device is removed before the last yes.
+func (s *WorkspaceSettingsSurface) reviewDeviceRows(rows []ui.TableRow) ui.EventResult {
+	if !s.remoteAdmin() || len(rows) == 0 {
+		return ui.EventResult{Handled: true}
+	}
+	r := &s.model.remoteAccess
+	if r.busy || !r.loaded {
+		return ui.EventResult{Handled: true}
+	}
+	devices := make([]coreprotocol.RemoteDevice, 0, len(rows))
+	for _, row := range rows {
+		i := slices.IndexFunc(r.view.Devices, func(d coreprotocol.RemoteDevice) bool { return d.ID == row.ID && d.RevokedAt.IsZero() })
+		if i < 0 {
+			return ui.EventResult{Handled: true}
+		}
+		devices = append(devices, r.view.Devices[i])
+	}
+	review := ui.NewBatchReview(devices)
+	review.Start()
+	return s.askDeviceRemoval(review)
+}
+
+func (s *WorkspaceSettingsSurface) askDeviceRemoval(review *ui.BatchReview[coreprotocol.RemoteDevice]) ui.EventResult {
+	d := review.Current()
+	index, total := review.Position()
+	r := &s.model.remoteAccess
+	prompt := PromptMsg{Target: s.model, Kind: PromptRevokeRemoteDevice, ID: d.ID, Label: d.Name, DeviceIndex: index, RelatedCount: total, remoteReview: review, remoteGeneration: r.generation}
+	r.pending = &prompt
+	return remoteChanged(func() tea.Msg { return prompt })
+}
+
+func (r *remoteAccessState) hasDevice(asked coreprotocol.RemoteDevice) bool {
+	return slices.ContainsFunc(r.view.Devices, func(d coreprotocol.RemoteDevice) bool {
+		return d.ID == asked.ID && d.Name == asked.Name && d.Fingerprint == asked.Fingerprint && d.CreatedAt.Equal(asked.CreatedAt) && d.RevokedAt.IsZero()
+	})
+}
+
 func (s *WorkspaceSettingsSurface) remoteRevokeRelevant(prompt PromptMsg) bool {
-	m := s.model
-	if m == nil || prompt.Target != m || m.selected != catNetworkRemoteAccess || m.Scope() != setting.ScopeApplication || !m.remoteAccess.localHost || m.remoteAccess.busy || prompt.remoteDevice == nil || prompt.remoteGeneration != m.remoteAccess.generation {
+	if !s.remoteAdmin() || prompt.Target != s.model {
 		return false
 	}
-	// The question stays valid while the device on screen is the one that
-	// it named. Pairing it again makes another record, even with the same key.
-	asked := prompt.remoteDevice
-	return slices.ContainsFunc(m.remoteAccess.view.Devices, func(d coreprotocol.RemoteDevice) bool {
-		return d.ID == asked.ID && d.Name == asked.Name && d.Fingerprint == asked.Fingerprint && d.CreatedAt.Equal(asked.CreatedAt) && d.RevokedAt.IsZero()
-	}) && asked.RevokedAt.IsZero()
+	r := &s.model.remoteAccess
+	if r.busy || !r.loaded || r.pending == nil || prompt.remoteReview == nil || r.pending.remoteReview != prompt.remoteReview || r.pending.ID != prompt.ID || prompt.remoteGeneration != r.generation {
+		return false
+	}
+	return r.hasDevice(prompt.remoteReview.Current())
+}
+
+// CancelDeviceReview discards all prior answers to this exact confirmation.
+func (s *WorkspaceSettingsSurface) CancelDeviceReview(prompt PromptMsg) {
+	if s.model == nil || s.model != prompt.Target {
+		return
+	}
+	r := &s.model.remoteAccess
+	if r.pending != nil && r.pending.remoteReview == prompt.remoteReview && r.pending.ID == prompt.ID {
+		r.pending = nil
+	}
 }

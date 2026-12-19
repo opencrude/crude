@@ -8,6 +8,7 @@ import (
 	"crude/tui/screens/decision"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/workspace/agentstate"
 )
 
 // stopAgentOverlay asks before a run stops.
@@ -107,10 +108,14 @@ func (m *App) requestStopAgent(agentID string) {
 	if target.incident != "" {
 		keep = "Keep for retry"
 	}
+	hint := "This ends the run. You can still read the conversation and send a new message."
+	if target.operation != "" && agentstate.IsSessionCompactionTrigger(m.ws.AgentMgr().Node(agentID).State.ActiveCompaction.Trigger) {
+		hint = "This stops compaction and cancels all waiting messages. You can still read them in chat."
+	}
 	screen := decision.New(m.Theme)
 	screen.Show(decision.Spec{
 		Purpose: "stop-agent", Title: "Stop " + m.promptOwnerLabel(agentID) + "?",
-		Hint:    "This ends the run. You can still read the conversation and send a new message.",
+		Hint:    hint,
 		Confirm: decision.Answer{Label: "Stop"}, Cancel: decision.Answer{Label: keep},
 		RememberLabel: "Stop and do not ask again", ConfirmDanger: true, ReadingLayout: true,
 		SemanticsLabel: "Stop agent",

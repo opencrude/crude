@@ -10,6 +10,9 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
+	"crude/types/attachment"
+	"crude/types/conversation"
+	"crude/types/usertext"
 )
 
 // InputAdmissionQueued means the input is retained in the durable queue. It
@@ -17,6 +20,20 @@ import (
 const InputAdmissionQueued InputAdmissionStatus = "queued"
 
 const queuedInputsStateKey = "queued_inputs"
+
+type queueHold string
+
+const (
+	queueReady             queueHold = ""
+	queueNeedsCompaction   queueHold = "compact"
+	queueNeedsCancellation queueHold = "cancel"
+)
+
+const (
+	errQueueStopped = usertext.InputError("Compaction stopped. Send the message again.")
+	errQueueHeld    = usertext.InputError("Messages are waiting. Try /compact again.")
+	errQueueCancel  = usertext.InputError("Crude could not cancel the waiting messages. Check storage and use /compact to retry cancellation.")
+)
 
 // QueuedInput is one durable human input awaiting admission. The queue
 // belongs to the session's root, so it survives orchestrator replacement.
@@ -60,10 +77,28 @@ func (s *Session) loadQueuedInputs() error {
 		}
 		seen[item.Input.InternalID] = true
 	}
+	saved, err := sessiondb.LoadRuntimeState(context.Background(), s.db, sessiondb.QueueHoldKey)
+	if err != nil {
+		return err
+	}
+	hold := queueHold(saved)
+	if hold != queueReady && (len(items) == 0 || hold != queueNeedsCompaction && hold != queueNeedsCancellation) {
+		return errors.New("restore queued input: invalid queue hold")
+	}
 	s.queueMu.Lock()
 	s.queued = items
+	s.queueHold = hold
 	s.queueMu.Unlock()
 	return nil
+}
+
+// holdQueueLocked keeps an unrelated wake (even after reopening) from
+// interpreting a failed operation as permission to execute its waiting input.
+func (s *Session) holdQueueLocked(hold queueHold) {
+	s.queueHold = hold
+	if err := sessiondb.SaveRuntimeState(context.Background(), s.db, sessiondb.QueueHoldKey, []byte(hold)); err != nil {
+		s.logger.Warn("INPUT", "queue_hold_failed", "error", err.Error())
+	}
 }
 
 func (s *Session) persistQueuedInputsLocked(items []QueuedInput) error {
@@ -104,11 +139,38 @@ func (s *Session) shouldQueueInput(agentID string) bool {
 // queueInput durably appends one input. Nothing is acknowledged before the
 // queue is persisted, so a crash can never lose an acknowledged prompt. A
 // commit can publish related runtime state with the same queue record.
-func (s *Session) queueInput(agentID string, input provider.UserInput, draftRevision uint64, commit func([]QueuedInput) error) (InputAdmissionReceipt, error) {
+func (s *Session) queueInput(intent *InputAdmissionIntent, input provider.UserInput, commit func([]QueuedInput) error) (InputAdmissionReceipt, error) {
 	if commit == nil {
 		commit = s.persistQueuedInputsLocked
 	}
+	agentID, draftRevision := intent.AgentID, intent.DraftRevision
 	s.queueMu.Lock()
+	// Stop only takes compactionMu. Once past this check the queue lock
+	// orders a successful write before the worker's cancellation transaction.
+	s.compactionMu.Lock()
+	stale := s.compactionStopping || intent.queueEpoch != s.queueEpoch
+	compacting := s.compactionCancel != nil
+	s.compactionMu.Unlock()
+	if stale {
+		s.queueMu.Unlock()
+		return InputAdmissionReceipt{}, errQueueStopped
+	}
+	switch s.queueHold {
+	case queueNeedsCancellation:
+		s.queueMu.Unlock()
+		return InputAdmissionReceipt{}, errQueueCancel
+	case queueNeedsCompaction:
+		if !compacting {
+			s.queueMu.Unlock()
+			return InputAdmissionReceipt{}, errQueueHeld
+		}
+	}
+	for _, prior := range s.queued {
+		if prior.Input.InternalID == input.InternalID {
+			s.queueMu.Unlock()
+			return InputAdmissionReceipt{}, errors.New("duplicate queued input identity")
+		}
+	}
 	item := QueuedInput{Input: cloneUserInput(input), DraftRevision: draftRevision, QueuedAt: time.Now()}
 	next := append(append([]QueuedInput(nil), s.queued...), item)
 	if err := commit(next); err != nil {
@@ -124,7 +186,9 @@ func (s *Session) queueInput(agentID string, input provider.UserInput, draftRevi
 	}
 	// Order is preserved, but an idle owner should not wait for a trigger
 	// that will never come (for example after a passive resume).
-	go s.AdmitQueuedInputs(agentID)
+	if !compacting {
+		go s.AdmitQueuedInputs(agentID)
+	}
 	return InputAdmissionReceipt{SessionID: s.sessionID, AgentID: agentID, InputID: input.InternalID,
 		DraftRevision: draftRevision, AcceptedAt: item.QueuedAt}, nil
 }
@@ -141,7 +205,7 @@ func (s *Session) AdmitQueuedInputs(agentID string) {
 		return
 	}
 	s.queueMu.Lock()
-	if len(s.queued) == 0 {
+	if len(s.queued) == 0 || s.queueHold != queueReady {
 		s.queueMu.Unlock()
 		return
 	}
@@ -154,7 +218,48 @@ func (s *Session) AdmitQueuedInputs(agentID string) {
 		return
 	}
 	intent.dequeue = true
-	s.CommitInputAdmission(context.Background(), intent)
+	result := s.CommitInputAdmission(context.Background(), intent)
+	if result.Status == InputAdmissionRejected {
+		// Commit already rolled the turn reservation back. Do not lose the
+		// diagnostic just because this wake has no waiting submitter.
+		s.logger.Warn("INPUT", "dequeue_failed", "input_id", intent.InputID, "error", result.Err)
+		if sender := s.orchestratorSender(agentID); sender != nil {
+			sender.SendAgentEventWithID("queued_input_failed", map[string]any{
+				"reason": "Crude could not start a waiting message. Check the session storage and try /compact again.",
+			}, agentID)
+		}
+	}
+}
+
+// cancelCompactionQueue runs on the compaction worker, never on the Stop
+// caller. Serialize with both admission of a head and persistence of a tail.
+func (s *Session) cancelCompactionQueue(record sessiondb.CompactionRecord) ([]sessiondb.StatusRow, error) {
+	s.queueAdmitMu.Lock()
+	defer s.queueAdmitMu.Unlock()
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if len(s.queued) == 0 {
+		return nil, sessiondb.SaveCompactionRecord(s.db, record)
+	}
+	// Record the user's decision before changing any rows. If the batch
+	// rolls back or the process exits, retry cancellation, never execution.
+	s.holdQueueLocked(queueNeedsCancellation)
+	rows := make([]sessiondb.StatusRow, 0, len(s.queued))
+	for _, item := range s.queued {
+		input := item.Input
+		body := &sessiondb.CancelledInput{Text: input.DisplayContent(), Origin: input.EffectiveOrigin()}
+		if attachment.ValidSelection(body.Text, input.AttachmentSpans, input.ReferenceIDs) {
+			body.Attachments = input.AttachmentSpans
+		}
+		rows = append(rows, sessiondb.StatusRow{ID: input.InternalID, Phase: conversation.InputCancelled,
+			CreatedAt: statusRowTime(), Input: body})
+	}
+	empty := sessiondb.RuntimeStateUpdate{Key: queuedInputsStateKey, Value: []byte("[]")}
+	if err := sessiondb.CancelCompactionQueue(s.db, record, empty, rows); err != nil {
+		return nil, err
+	}
+	s.queued, s.queueHold = nil, queueReady
+	return rows, nil
 }
 
 // publishQueuedInput consumes the exact head atomically with its accepted

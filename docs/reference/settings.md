@@ -783,7 +783,7 @@ client identity files. Clearing a choice does not delete the file.
 Remote access is separate host admission, not outbound HTTP trust. Only an
 immutable authenticated LocalHost attachment may edit the web endpoint opt-in,
 listen address, public URL, certificate files or retained-session grace, open a
-pairing window, decide a pairing request, or confirm device revocation. Workspace scope and SSH/direct attachments remain
+pairing window, decide a pairing request, or confirm device revocation. Workspace scope and remote/direct attachments remain
 read-only even if named Local. A valid preference change prepares listeners before config persistence
 and publishes admission only after durability. Administrative result generations
 preserve scalar drafts and fence replacement/closed forms. A pairing window
@@ -1168,14 +1168,14 @@ and it is narrowly scoped. Critical risk runs only on the user's explicit
 order. An explicit order or standing permission is never blocked only because
 it is risky.
 
-**A block goes back to the agent.** With **When it blocks: Tell the agent**
-(the default) the agent gets the reason as the tool result and chooses a
-safer step, or asks the user for the action. The user is not interrupted. After
-3 blocks in a row, or 20 since the user last answered a prompt of that agent,
-the next block asks the user; an answer starts a new count. Claude Code and
-Codex use the same kind of limit for their reviewers. **Ask me** asks the user
-about every block. **When unsure** works the same way for an unsure decision
-model and for a review that failed.
+**Ask me is the default** for both **When it blocks** and **When unsure**.
+Absent or invalid choices ask the user. An explicit **Tell the agent** still
+applies to the selected outcome: Crude rejects the operation and sends the
+reason to the agent. The third consecutive block or twentieth block since
+the user's last answer asks the user. An answer starts a new count.
+**When unsure** covers low confidence and technical failures. Neither
+outcome grants permission. An unconfigured reviewer leaves the decision
+to the user.
 
 When Auto Review leaves a request to the user, the prompt says why in its
 **Auto Review** line: the agent kept running into blocks (with the last reason),
@@ -1248,7 +1248,7 @@ of named system directories such as `/etc` and `/usr`. An absolute path under
 `/tmp` or a user's project is not a system path merely because it begins with
 `/`; normal command classification and approval rules still apply.
 
-Defaults: tell the agent about denied and unresolved reviews, low thinking effort,
+Defaults: ask the user about denied and unresolved reviews, low thinking effort,
 automatic response format, 15 seconds per
 attempt, 256 initial output tokens, three total attempts, 4x retry growth, a
 1,024-token retry ceiling and a 64 KiB complete-argument default (configurable
@@ -1260,11 +1260,15 @@ children have independent reviewer instances. YOLO
 bypasses review and confirmation for one owning session's complete agent tree;
 another root/session keeps its own policy.
 Each value is persisted and configurable within enforced bounds. Auto response
-format tries strict JSON schema on OpenAI Chat endpoints and falls back to the
-prompt contract when another configured attempt is available; explicit JSON
-formats fail closed on incompatible protocols. Impossible combinations, such as
+format uses the protocol's native schema on OpenAI Chat, Responses and
+ChatGPT Codex. Other chat protocols and subsequent Auto attempts use the
+prompt contract. Explicit JSON formats fail closed on incompatible protocols.
+ChatGPT requires streaming and sets its own output-token limit. Crude reads
+the completed response even when the server omits the stream media type.
+An output item or delta alone never grants permission. Impossible combinations, such as
 a growing retry budget whose ceiling is not above its initial value, stay in the
-editor with a clear error. Response bodies remain capped at 16 KiB. Extra
+editor with a clear error. The chat verdict is capped at 16 KiB. The wire
+body, including repeated events and encrypted reasoning, is capped at 1 MiB. Extra
 restrictions are limited to 1,024 bytes. Usage is recorded per actual attempt as
 `permission_review`, contributing to cost totals without replacing the root's
 context measurement. Approved/denied tool rows carry a persisted reviewer label,
@@ -1390,6 +1394,13 @@ without changing the file. The application and workspace dropdown offers
 OSC 66 first, then graphics. Explicit choices do not switch to a different
 scaling method. If sizing is unavailable, the heading keeps its standard
 text style. Each shell measures its own terminal.
+
+**Document colors** (`editor.document_colors`: `theme` or `original`) chooses
+how PDF pages and pictures made for white paper look on a dark theme. **Match
+the theme** (default) adapts pages, drawings, plots, diagrams and Typst parts
+to the theme's background and text color; photographs keep their colors. The
+application and workspace scopes inherit as other editor fields do. A light
+theme changes nothing. See [document colors](rich-content.md#document-colors).
 
 **File languages** (`editor.file_languages`) is an application map from a file
 key (an absolute path; Windows drive and UNC paths lowercased, forward
@@ -2125,7 +2136,7 @@ UI remains a limitation, not a promised automatic host selection.
   operation remains eligible throughout a multi-day turn. Technical retries
   alone consume the configured attempt/token budget; valid
   allow/deny decisions are never retried. A block or an unresolved review goes
-  to the agent by default and to the user after 3 blocks in a row; neither
+  to the user by default. **Tell the agent** is an explicit choice; neither
   choice can approve uncertainty, secret/oversized input or exhausted recovery. Unknown,
   network, destructive and shell-composed operations are reviewer evidence, not
   structural exclusions; immutable hard blocks still run before review. Security

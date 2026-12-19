@@ -696,6 +696,8 @@ var defaultActions = []*ActionDef{
 	// ─── Tools (LSP, Composer, Settings, Safety) ─────────────────────
 	{ID: "remote.connect", Label: "Connect to Remote", Icon: ActionIcon{Text: "(", Nerd: "\ueb3a"}, Description: "open saved remote connections and add a destination", Category: "App"},
 	{ID: "remote.switch", Label: "Switch Backend", Icon: ActionIcon{Text: ")", Nerd: "\uebcb"}, Description: "choose this computer or a saved remote connection", Category: "App"},
+	{ID: "remote.add", Label: "Add a Connection", Icon: ActionIcon{Text: "a", Nerd: "\uf067"}, Description: "pair with another computer from its pairing link", Category: "App"},
+	{ID: "remote.pair", Label: "Pair a Device", Icon: ActionIcon{Text: "}", Nerd: "\uf029"}, Description: "let another computer or a phone connect to this one", Category: "App"},
 	{ID: "remote.health", Label: "Connection Details", Icon: ActionIcon{Text: "[", Nerd: "\ueb2d"}, Description: "show the connection this window uses", Category: "App"},
 	{
 		ID:          "settings.open",
@@ -779,6 +781,7 @@ var defaultActions = []*ActionDef{
 	{ID: "notifications.test", Label: "Test Desktop Notification", Icon: ActionIcon{Text: "b", Nerd: "\ueaa2"}, Description: "show a sample desktop notification now to check the system settings", Category: "View"},
 	{ID: "update.check", Label: "Check for Updates", Icon: ActionIcon{Text: "U", Nerd: "\uea77"}, Description: "look for a newer Crude release now", Category: "App"},
 	{ID: "update.restart", Label: "Restart to Update", Icon: ActionIcon{Text: "R", Nerd: "\ueb44"}, Description: "restart Crude into the installed update when agents finish", Category: "App"},
+	{ID: "app.reportBug", Label: "Report a Bug", Icon: BugIcon, Description: "describe a problem and open it on Crude's GitHub, with diagnostics if you choose", Category: "App"},
 	{ID: "diagnostics.report", Label: "Save Diagnostics Report", Icon: ActionIcon{Text: "d", Nerd: "\ueb42"}, Description: "save one zip of logs, crash reports and state to send with a bug report", Category: "App"},
 	{ID: "history.snapshot", Label: "Snapshot Workspace", Icon: ActionIcon{Text: "o", Nerd: "\ueb4b"}, Description: "capture the current workspace state now", Category: "File"},
 	{

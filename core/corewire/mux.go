@@ -50,7 +50,7 @@ const (
 )
 
 // Mux multiplexes streams over one reliable byte stream (local socket, named
-// pipe, SSH stdio or TCP). One writer goroutine drains streams by class and
+// pipe or an encrypted web link). One writer goroutine drains streams by class and
 // batches ready frames into a single write; one reader goroutine demultiplexes.
 type Mux struct {
 	rwc     io.ReadWriteCloser
@@ -423,7 +423,7 @@ func (m *Mux) ping() {
 	m.mu.Lock()
 	if !m.closed && !m.closing {
 		m.pingSeq++
-		// SSH stdio can accept writes before its remote end exists. The
+		// A carrier can accept writes before its remote end answers. The
 		// first ping elicits traffic but must not sample carrier setup.
 		if m.heard.Load() {
 			m.probeSeq, m.probeSent = m.pingSeq, m.now()
@@ -445,7 +445,7 @@ func (m *Mux) readLoop() {
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
 				err = fmt.Errorf("%w: carrier ended", ErrClosed)
 			} else if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-				// Keep the carrier's own diagnostic (an SSH failure, say).
+				// Keep the carrier's own diagnostic (a link failure, say).
 				err = fmt.Errorf("%w: carrier ended: %v", ErrClosed, err)
 			} else if !errors.Is(err, ErrProtocol) && !errors.Is(err, ErrClosed) {
 				err = fmt.Errorf("%w: carrier read: %v", ErrClosed, err)

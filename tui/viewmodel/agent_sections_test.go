@@ -74,6 +74,30 @@ func clickAgentsPanel(t *testing.T, app *App, rows []string, text string) {
 	runAppCommand(t, app, cmd)
 }
 
+// clickAgentsFold taps the fold chevron at the end of the row of label.
+func clickAgentsFold(t *testing.T, app *App, rows []string, label string) {
+	t.Helper()
+	y := panelRow(rows, label)
+	if y < 0 {
+		t.Fatalf("the Agents panel does not show %q:\n%s", label, strings.Join(rows, "\n"))
+	}
+	runes := []rune(rows[y])
+	x := -1
+	for i, r := range runes {
+		if r == '▾' || r == '▴' {
+			x = i
+		}
+	}
+	if x < 0 {
+		t.Fatalf("%q has no fold chevron at its end: %q", label, rows[y])
+	}
+	rect, _ := app.rootHost.ScreenRect(activitylist.ScreenID)
+	_, cmd := app.Update(tea.MouseClickMsg{X: rect.X + x, Y: rect.Y + y, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.MouseReleaseMsg{X: rect.X + x, Y: rect.Y + y, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+}
+
 // The Agents view is an accordion: this run's agents above the saved agents
 // that are not open. A saved row shows its title, outcome and age; prompts
 // stay in the hover preview.
@@ -95,7 +119,7 @@ func TestAgentsViewShowsCurrentAndPreviousAgents(t *testing.T) {
 	if titled <= previous || unnamed <= previous || titled-unnamed != 1 && unnamed-titled != 1 || panelRow(rows, "Original request") >= 0 {
 		t.Fatalf("saved agents are not listed under Previous agents:\n%s", strings.Join(rows, "\n"))
 	}
-	if !strings.Contains(rows[titled], "Ada · Fix compiler") || !strings.HasSuffix(rows[previous], "2") || !strings.HasSuffix(rows[titled], "now") || !strings.Contains(rows[titled], "+") {
+	if !strings.Contains(rows[titled], "Ada · Fix compiler") || !strings.HasSuffix(rows[previous], "2 ▴") || !strings.HasSuffix(rows[titled], "now") || !strings.Contains(rows[titled], "+") {
 		t.Fatalf("header count or age missing:\n%s", strings.Join(rows, "\n"))
 	}
 	// A registry change reaches the open view without a new attachment.
@@ -110,8 +134,9 @@ func TestAgentsViewShowsCurrentAndPreviousAgents(t *testing.T) {
 	// the two headers between New Agent and the saved rows.
 	app.RemoveOrchestrator("agent-1")
 	rows = agentsPanel(t, app)
-	if panelRow(rows, "New Agent") != 2 || panelRow(rows, "▸ Current agents") != 3 ||
-		panelRow(rows, "▾ Previous agents") != 4 || strings.TrimSpace(rows[5]) == "" {
+	currentY, previousY := panelRow(rows, "Current agents"), panelRow(rows, "Previous agents")
+	if panelRow(rows, "New Agent") != 2 || currentY != 3 || !strings.Contains(rows[currentY], "▾") ||
+		previousY != 4 || !strings.Contains(rows[previousY], "▴") || strings.TrimSpace(rows[5]) == "" {
 		t.Fatalf("empty Current agents must collapse above open Previous agents:\n%s", strings.Join(rows, "\n"))
 	}
 }
@@ -162,7 +187,7 @@ func TestAgentsSearchFindsCurrentAndPreviousAgents(t *testing.T) {
 	if panelRow(rows, "Fix compiler") < 0 || panelRow(rows, "Improve docum") >= 0 || panelRow(rows, "New Agent") >= 0 {
 		t.Fatalf("search did not filter every section:\n%s", strings.Join(rows, "\n"))
 	}
-	if y := panelRow(rows, "Previous agents"); y < 0 || !strings.HasSuffix(rows[y], "1") {
+	if y := panelRow(rows, "Previous agents"); y < 0 || !strings.HasSuffix(rows[y], "1 ▴") {
 		t.Fatalf("Previous agents does not count its match:\n%s", strings.Join(rows, "\n"))
 	}
 	for range "compiler" {
@@ -234,13 +259,13 @@ func TestPreviousAgentMenu(t *testing.T) {
 			switch {
 			case !item.Disabled && item.Label == "Open agent":
 				open = item.Action
-			case !item.Disabled && item.Label == "Clear session…":
+			case !item.Disabled && item.Label == "Clear agent…":
 				clearAvailable = item.Action != nil
 			}
 		}
 	}
 	got := strings.Join(labels, ",")
-	if got != "Open agent,Clear session…,Copy title,Copy agent name,Copy first prompt,New agent,New incognito agent,New agent with,Show previous agents,Select,Select all" || open == nil || !clearAvailable {
+	if got != "Open agent,Clear agent…,Copy title,Copy agent name,Copy first prompt,New agent,New incognito agent,New agent with,Show previous agents,Select,Select all" || open == nil || !clearAvailable {
 		t.Fatalf("menu=%s open=%v clear=%v", got, open != nil, clearAvailable)
 	}
 	open()
@@ -346,16 +371,16 @@ func TestPreviousAgentsShowSavedTreeAndFindFoldedDescendants(t *testing.T) {
 	if y := panelRow(rows, "Mira"); y < 0 || !strings.Contains(rows[y], "+3") || panelRow(rows, "Review API") >= 0 {
 		t.Fatalf("saved family must start folded with its count: %v", rows)
 	}
-	clickAgentsPanel(t, app, rows, "▸ + Mira")
+	clickAgentsFold(t, app, rows, "Mira")
 	rows = agentsPanel(t, app)
-	clickAgentsPanel(t, app, rows, "▸ - Review API")
+	clickAgentsFold(t, app, rows, "Review API")
 	rows = agentsPanel(t, app)
 	root, child, grandchild := panelRow(rows, "Mira"), panelRow(rows, "Review API"), panelRow(rows, "Find broken links")
 	if root < 0 || child != root+1 || grandchild != child+1 || panelRow(rows, "Review copy") != grandchild+1 ||
 		!strings.Contains(rows[child], "├─") || !strings.Contains(rows[grandchild], "│  └─") {
 		t.Fatalf("saved tree is missing or out of order: %v", rows)
 	}
-	clickAgentsPanel(t, app, rows, "▾ + Mira")
+	clickAgentsFold(t, app, rows, "Mira")
 	rows = agentsPanel(t, app)
 	if panelRow(rows, "Review API") >= 0 || panelRow(rows, "Review copy") >= 0 {
 		t.Fatalf("fold left saved descendants visible: %v", rows)
@@ -393,7 +418,7 @@ func TestPreviousAgentsShowSavedTreeAndFindFoldedDescendants(t *testing.T) {
 		runAppCommand(t, app, cmd)
 	}
 	rows = agentsPanel(t, app)
-	clickAgentsPanel(t, app, rows, "▸ + Mira")
+	clickAgentsFold(t, app, rows, "Mira")
 	rows = agentsPanel(t, app)
 	clickAgentsPanel(t, app, rows, "Find broken links")
 	if app.ActiveSession != nil && app.ActiveSession.SessionID == "saved-a" {

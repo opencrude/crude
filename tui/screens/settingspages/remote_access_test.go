@@ -88,7 +88,11 @@ func (a *remoteAdminStub) RevokeRemoteDevice(_ context.Context, id string) error
 	defer a.mu.Unlock()
 	a.revoked = id
 	a.view.Revision++
-	a.view.Devices[0].RevokedAt = time.Now()
+	for i, d := range a.view.Devices {
+		if d.ID == id {
+			a.view.Devices[i].RevokedAt = time.Now()
+		}
+	}
 	return a.err
 }
 
@@ -278,8 +282,14 @@ func TestRemotePairingPage(t *testing.T) {
 			t.Fatalf("pairing detail contains %q:\n%s", unwanted, text)
 		}
 	}
-	if bufferRow(scan, "Copy link") != h-1 || bufferRow(scan, "Stop pairing") != h-1 || bufferRow(scan, "Certificate SHA-256") < 0 || !strings.Contains(text, strings.Repeat("█", 45)) {
+	if bufferRow(scan, "Copy link") != h-1 || bufferRow(scan, "Stop pairing") != h-1 || bufferRow(scan, "Certificate SHA-256") < 0 ||
+		strings.Count(text, strings.Repeat("█", 41)) != 4 || !strings.Contains(text, "Dark QR") || strings.Contains(text, strings.Repeat("█", 42)) {
 		t.Fatalf("expected complete scan, verification and footer:\n%s", text)
+	}
+	before := s.remote.pairing.qr
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: ui.ActionQRColors})
+	if bufferRow(paintAccountSurface(t, s, w, h), "Light QR") != h-1 || before != s.remote.pairing.qr || admin.opens != 1 || admin.closes != 0 {
+		t.Fatal("changing the scan colors must preserve the open pairing session")
 	}
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.breadcrumb.back", Payload: 0})
 	root = paintAccountSurface(t, s, w, h)
@@ -660,5 +670,51 @@ func TestRemoteAccessBusyFormDoesNotPollInALoop(t *testing.T) {
 	remoteSettingsRun(t, m, s, result.Cmd)
 	if a.opens != 1 || s.form.Field(remoteAcceptPrefix+"req-9") == nil {
 		t.Fatal("the newer view from the poll was lost")
+	}
+}
+
+func TestCheckedDevicesReviewFrozenTargetsBeforeRemoval(t *testing.T) {
+	m, s, admin := remoteSettingsFixture(t)
+	admin.view.Devices = append(admin.view.Devices, coreprotocol.RemoteDevice{ID: "two", Name: "Desktop"}, coreprotocol.RemoteDevice{ID: "three", Name: "Phone"})
+	remoteSettingsRun(t, m, s, m.beginRemoteAccess("refresh", ""))
+	s.switchRemoteTab("devices", true)
+	s.remote.table.SelectIndex(0)
+	s.remote.table.Marks().Toggle("two")
+	s.remote.table.Marks().Toggle("three")
+	remoteSettingsPlain(t, s, ui.Size{W: 80, H: 22})
+	click := func(id string, payload any) tea.Cmd {
+		return s.HandleAction(ui.EventContext{}, ui.Action{ID: id, Payload: payload}).Cmd
+	}
+	ask := click("settings.remote.remove", nil)
+	if ask == nil {
+		t.Fatal("Remove ignored the checked devices")
+	}
+	first := ask().(PromptMsg)
+	if first.ID != "two" || first.RelatedCount != 2 || !s.PromptRelevant(first) {
+		t.Fatalf("wrong first question: %s", first.ID)
+	}
+	s.remote.table.Marks().Clear()
+	s.remote.table.Marks().Toggle("device-1")
+	second := click("settings.remote.confirm-revoke", first.ID)().(PromptMsg)
+	if second.ID != "three" || s.PromptRelevant(first) || admin.revoked != "" {
+		t.Fatal("review followed the cursor, or revoked before the last decision")
+	}
+	remoteSettingsRun(t, m, s, click("settings.remote.confirm-revoke", second.ID))
+	if !admin.view.Devices[0].RevokedAt.IsZero() || admin.view.Devices[1].RevokedAt.IsZero() || admin.view.Devices[2].RevokedAt.IsZero() {
+		t.Fatal("did not remove exactly the reviewed devices")
+	}
+}
+
+func TestCancelCheckedDeviceReviewRejectsTheRemainingConfirmation(t *testing.T) {
+	m, s, admin := remoteSettingsFixture(t)
+	admin.view.Devices = append(admin.view.Devices, coreprotocol.RemoteDevice{ID: "two", Name: "Phone"})
+	remoteSettingsRun(t, m, s, m.beginRemoteAccess("refresh", ""))
+	s.switchRemoteTab("devices", true)
+	s.remote.table.MarkAll()
+	first := s.remoteCatalogAction(ui.Action{ID: "settings.remote.remove"}).Cmd().(PromptMsg)
+	next := s.handleRemoteAccessAction(ui.Action{ID: "settings.remote.confirm-revoke", Payload: first.ID}).Cmd().(PromptMsg)
+	s.CancelDeviceReview(next)
+	if s.PromptRelevant(next) || s.handleRemoteAccessAction(ui.Action{ID: "settings.remote.confirm-revoke", Payload: next.ID}).Cmd != nil || admin.revoked != "" {
+		t.Fatal("cancelled review could still remove a device")
 	}
 }

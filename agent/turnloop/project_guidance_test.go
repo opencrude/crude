@@ -259,25 +259,68 @@ func TestCompactorKeepsGuidanceDiscoveredDuringTheTurn(t *testing.T) {
 	}
 }
 
-func TestUnreadableGuidanceStopsBeforeProviderAndTools(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "AGENTS.md"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	var executed atomic.Int32
-	server := providersim.New(t)
-	server.Script(providersim.Text("Should not be requested."))
-	p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
-	a := newTestAgent(t, p, "blocked-guidance")
-	a.WorkDir = dir
-	a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
-		executed.Add(1)
-		return tools.ToolResult{}, nil
-	}
-	var events []AgentEvent
-	a.Run(context.Background(), []provider.ChatMessage{provider.NewTextMessage("user", "Modify this project")}, "system", func(event AgentEvent) { events = append(events, event) }, nil, "", nil)
-	if len(server.Requests()) != 0 || executed.Load() != 0 || !hasEvent(events, "error") {
-		t.Fatalf("unreadable guidance did not fail closed: requests=%d tools=%d events=%v", len(server.Requests()), executed.Load(), events)
+func TestGuidanceReadProblemsNeverStrandTools(t *testing.T) {
+	for _, stage := range []string{"absent", "startup", "nested", "after-tool"} {
+		t.Run(stage, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "nested"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if stage != "absent" {
+				if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("valid project rule"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			invalid := filepath.Join(dir, "CLAUDE.md")
+			if stage == "nested" {
+				invalid = filepath.Join(dir, "nested", "CLAUDE.md")
+			}
+			if stage == "startup" || stage == "nested" {
+				if err := os.Mkdir(invalid, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			server := providersim.New(t)
+			server.Script(providersim.CallTools(
+				providersim.ToolCall{ID: "read", Name: "read_file", Arguments: `{"path":"nested/in"}`},
+				providersim.ToolCall{ID: "write", Name: "write_file", Arguments: `{"path":"nested/out","content":"ok"}`}),
+				providersim.CallTools(providersim.ToolCall{ID: "next", Name: "get_plan", Arguments: `{}`}),
+				providersim.Text("Done."))
+			p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
+			a := newTestAgent(t, p, "optional-guidance")
+			a.WorkDir, a.Yolo = dir, true
+			a.ToolFn = func(_ context.Context, name string, _ map[string]any) (tools.ToolResult, error) {
+				if stage == "after-tool" && name == "write_file" {
+					if err := os.WriteFile(invalid, []byte{0xff}, 0600); err != nil {
+						t.Error(err)
+					}
+				}
+				return tools.ToolResult{Content: "executed " + name}, nil
+			}
+			var warnings []string
+			a.Run(t.Context(), []provider.ChatMessage{provider.NewTextMessage("user", "Modify this project")}, "system", func(e AgentEvent) {
+				if e.Type == "project_guidance_warning" {
+					warnings = append(warnings, e.Data.(map[string]any)["reason"].(string))
+				}
+			}, nil, "", nil)
+			requests := server.Requests()
+			if len(requests) != 3 || a.RunFailure() != nil {
+				t.Fatalf("requests=%d failure=%v", len(requests), a.RunFailure())
+			}
+			text := conversationText(requests[2].Effective)
+			for _, name := range []string{"read_file", "write_file", "get_plan"} {
+				if strings.Count(text, "executed "+name) != 1 {
+					t.Errorf("missing or repeated %s result: %s", name, text)
+				}
+			}
+			if stage == "absent" {
+				if len(warnings) != 0 {
+					t.Fatalf("ordinary project got warnings: %v", warnings)
+				}
+			} else if len(warnings) != 1 || !strings.Contains(warnings[0], "CLAUDE.md") || !strings.Contains(text, "valid project rule") {
+				t.Fatalf("expected one actionable warning and the readable rule, got %v, %s", warnings, text)
+			}
+		})
 	}
 }
 
@@ -352,6 +395,27 @@ func TestRunGuidanceRereadsPreserveCachePrefix(t *testing.T) {
 		rootprompt.BuildRoot(rootprompt.RootOptions{WorkDir: dir}), nil, nil, "", nil)
 	if requests != 3 || executed != 2 {
 		t.Fatalf("legitimate reread was blocked: requests=%d executed=%d", requests, executed)
+	}
+}
+
+func TestResumeDropsExternalGuidanceFromSavedPrompt(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	server := providersim.New(t)
+	server.Script(providersim.Text("First."), providersim.Text("Second."))
+	p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
+	run := func(epoch *GuidanceEpoch) *GuidanceEpoch {
+		a := newTestAgent(t, p, "guidance-resume")
+		a.WorkDir, a.GuidanceEpoch = dir, epoch
+		a.Run(t.Context(), []provider.ChatMessage{provider.NewTextMessage("user", "Inspect")}, "system", nil, nil, "", nil)
+		return a.GuidanceSnapshot()
+	}
+	old := run(nil)
+	old.Scopes = append(old.Scopes, outside)
+	old.Initial += "\nobsolete external policy"
+	current := run(old)
+	if len(server.Requests()) != 2 || strings.Contains(simulatedText(server.Requests()[1].System), "obsolete external policy") ||
+		current == nil || len(current.Scopes) != 1 || current.Scopes[0] != dir {
+		t.Fatal("resumed prompt or next checkpoint retained external guidance")
 	}
 }
 

@@ -47,6 +47,10 @@ func (v *View) SetHeadings(choice string, sized bool) {
 	choice = headingMode(choice, sized)
 	if v.headings != choice {
 		v.headings = choice
+		// Only Markdown headings use this setting.
+		if v.syntax != Markdown {
+			return
+		}
 		v.dropLayouts()
 		v.RevealCaret()
 	}

@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"crude/workspace/fileio"
 )
 
 const MaxGuidanceBytes = 64 << 20
@@ -35,31 +38,31 @@ type GuidanceDocument struct {
 
 type GuidanceSet struct {
 	root    string
+	scratch string
 	visited map[string]bool
 	docs    []GuidanceDocument
 	bytes   int
+	warning string
 }
 
 func DiscoverGuidance(ctx context.Context, workDir string, activePaths []string) (*GuidanceSet, error) {
-	return ReadGuidanceScopes(ctx, workDir, activePaths, nil)
+	return ReadGuidanceScopes(ctx, workDir, "", activePaths, nil)
 }
 
-// ReadGuidanceScopes rereads previously discovered directories, including
-// directories that no longer exist, and discovers any new active paths.
-func ReadGuidanceScopes(ctx context.Context, workDir string, activePaths, knownScopes []string) (*GuidanceSet, error) {
+// ReadGuidanceScopes revalidates saved and new paths against the current
+// project. The agent's scratch tree never supplies project instructions.
+func ReadGuidanceScopes(ctx context.Context, workDir, scratch string, activePaths, knownScopes []string) (*GuidanceSet, error) {
 	root, err := filepath.Abs(workDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve project root: %w", err)
 	}
-	set := &GuidanceSet{root: filepath.Clean(root), visited: make(map[string]bool)}
+	set := &GuidanceSet{root: root, scratch: scratch, visited: make(map[string]bool)}
 	for _, scope := range knownScopes {
-		if !filepath.IsAbs(scope) || filepath.Clean(scope) != scope {
-			return nil, fmt.Errorf("invalid saved guidance directory %q", scope)
+		if filepath.IsAbs(scope) && filepath.Clean(scope) == scope {
+			set.visited[scope] = true
 		}
-		set.visited[scope] = true
 	}
-	paths := append([]string{set.root}, activePaths...)
-	if _, err := set.AddPaths(ctx, paths); err != nil {
+	if _, err := set.AddPaths(ctx, activePaths); err != nil {
 		return nil, err
 	}
 	return set, nil
@@ -75,8 +78,23 @@ func (set *GuidanceSet) Scopes() []string {
 	return scopes
 }
 
-// ScopeCount changes only when discovery adds a directory.
+// ScopeCount reports the number of retained project directories.
 func (set *GuidanceSet) ScopeCount() int { return len(set.visited) }
+
+// CoversScopes reports whether all the directories in a saved prompt are
+// still eligible sources of instructions.
+func (set *GuidanceSet) CoversScopes(scopes []string) bool {
+	return !slices.ContainsFunc(scopes, func(s string) bool { return !set.visited[s] })
+}
+
+// Warning describes the first unreadable source in the latest scan.
+func (set *GuidanceSet) Warning() string { return set.warning }
+
+func (set *GuidanceSet) warn(path, reason string) {
+	if set.warning == "" {
+		set.warning = fmt.Sprintf("Check %q. %s", path, reason)
+	}
+}
 
 func (set *GuidanceSet) Documents() []GuidanceDocument {
 	return append([]GuidanceDocument(nil), set.docs...)
@@ -96,25 +114,27 @@ func (set *GuidanceSet) Digest() string {
 }
 
 func (set *GuidanceSet) AddPaths(ctx context.Context, paths []string) (bool, error) {
-	before := set.Digest()
-	directories := make(map[string]bool, len(set.visited)+len(paths))
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	root, err := os.OpenRoot(set.root)
+	if err != nil {
+		set.warn(set.root, "Crude cannot open this folder.")
+		return false, ctx.Err()
+	}
+	defer root.Close()
+	next := &GuidanceSet{root: set.root, scratch: set.scratch, visited: map[string]bool{set.root: true}}
 	for dir := range set.visited {
-		directories[dir] = true
+		next.addPath(root, dir, true)
 	}
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		scopes, err := set.scopeDirectories(path)
-		if err != nil {
-			return false, err
-		}
-		for _, dir := range scopes {
-			directories[dir] = true
-		}
+		next.addPath(root, path, false)
 	}
-	ordered := make([]string, 0, len(directories))
-	for dir := range directories {
+	ordered := make([]string, 0, len(next.visited))
+	for dir := range next.visited {
 		ordered = append(ordered, dir)
 	}
 	slices.SortFunc(ordered, func(a, b string) int {
@@ -130,68 +150,77 @@ func (set *GuidanceSet) AddPaths(ctx context.Context, paths []string) (bool, err
 		}
 		return strings.Compare(a, b)
 	})
-	// Publish only a complete snapshot. Rechecking known scopes also detects
-	// newly created files and removes instructions whose source was deleted.
-	next := &GuidanceSet{root: set.root, visited: directories}
+	// A broken source must not hide a valid sibling or stop unrelated tools.
+	// Never publish a partial file or a cancelled scan.
 	for _, dir := range ordered {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		if err := next.readDirectory(ctx, dir); err != nil {
-			return false, err
-		}
+		next.readDirectory(ctx, root, dir, set.docs)
 	}
-	changed := next.Digest() != before
-	if changed {
-		set.docs, set.bytes = next.docs, next.bytes
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
-	set.visited = directories
+	changed := next.Digest() != set.Digest()
+	*set = *next
 	return changed, nil
 }
 
-func (set *GuidanceSet) scopeDirectories(path string) ([]string, error) {
+func (set *GuidanceSet) addPath(root *os.Root, path string, saved bool) {
 	if path == "" {
-		return nil, nil
+		return
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(set.root, path)
 	}
-	path = filepath.Clean(path)
-	if info, err := os.Stat(path); err == nil && !info.IsDir() {
-		path = filepath.Dir(path)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("inspect guidance scope %s: %w", path, err)
-	} else if err != nil {
-		path = filepath.Dir(path)
-	}
 	relative, err := filepath.Rel(set.root, path)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		// External paths are governed by their own nearest directory only; project
-		// guidance must not accidentally claim an unrelated ancestor tree.
-		return []string{path}, nil
+	if err != nil || !filepath.IsLocal(relative) || relative == "." {
+		return
 	}
-	directories := []string{set.root}
-	if relative == "." {
-		return directories, nil
+	if set.scratch != "" {
+		if rel, err := filepath.Rel(set.scratch, path); err == nil && filepath.IsLocal(rel) {
+			return
+		}
 	}
-	current := set.root
+	// Stop at the first non-directory, including a symlink or a file that
+	// replaced a directory since the last tool call. Never stat external paths.
+	current := ""
 	for part := range strings.SplitSeq(relative, string(filepath.Separator)) {
-		if part == "" || part == "." {
+		current = filepath.Join(current, part)
+		dir := filepath.Join(set.root, current)
+		if set.visited[dir] {
 			continue
 		}
-		current = filepath.Join(current, part)
-		directories = append(directories, current)
+		info, err := root.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			if !saved && current == relative {
+				return
+			}
+		} else if err != nil {
+			set.warn(current, "Crude cannot inspect this folder.")
+			if saved {
+				// Retry a temporarily inaccessible directory on the next
+				// scan. readDirectory retains its previous complete files.
+				set.visited[path] = true
+			}
+			return
+		} else if !info.IsDir() {
+			return
+		}
+		set.visited[dir] = true
 	}
-	return directories, nil
 }
 
-func (set *GuidanceSet) readDirectory(ctx context.Context, dir string) error {
-	entries, err := os.ReadDir(dir)
+func (set *GuidanceSet) readDirectory(ctx context.Context, root *os.Root, dir string, previous []GuidanceDocument) {
+	relative, _ := filepath.Rel(set.root, dir)
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(relative))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return
 	}
 	if err != nil {
-		return fmt.Errorf("discover project guidance in %s: %w", dir, err)
+		set.warn(relative, "Crude cannot read this folder.")
+		set.retain(previous, dir, "")
+		return
 	}
 	type candidate struct {
 		name string
@@ -208,43 +237,54 @@ func (set *GuidanceSet) readDirectory(ctx context.Context, dir string) error {
 			}
 		}
 		if len(matches) > 1 {
-			return fmt.Errorf("ambiguous project guidance in %s: %s", dir, strings.Join(matches, ", "))
+			set.warn(filepath.Join(relative, target.name), "Keep only one spelling of this file name.")
+			set.retain(previous, dir, target.kind)
+			continue
 		}
 		if len(matches) == 0 {
 			continue
 		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		path := filepath.Join(dir, matches[0])
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() {
-			return fmt.Errorf("guidance %s must be a readable regular file", path)
-		}
-		remaining := MaxGuidanceBytes - set.bytes
-		file, err := os.Open(path)
-		if err != nil {
-			return fmt.Errorf("read complete guidance %s: %w", path, err)
-		}
-		data, readErr := io.ReadAll(io.LimitReader(file, int64(remaining+1)))
-		closeErr := file.Close()
-		if err := errors.Join(readErr, closeErr, ctx.Err()); err != nil {
-			return fmt.Errorf("read complete guidance %s: %w", path, err)
-		}
-		if len(data) > remaining {
-			return fmt.Errorf("complete project guidance exceeds the %d-byte safety ceiling; no file was truncated", MaxGuidanceBytes)
-		}
-		if !utf8.Valid(data) || slices.ContainsFunc([]rune(string(data)), func(r rune) bool {
-			return r < 0x20 && r != '\n' && r != '\r' && r != '\t'
-		}) {
-			return fmt.Errorf("guidance %s is not valid text", path)
+		name := filepath.Join(relative, matches[0])
+		data, problem := readGuidanceFile(ctx, root, name, MaxGuidanceBytes-set.bytes)
+		if problem != "" {
+			set.warn(name, problem)
+			set.retain(previous, dir, target.kind)
+			continue
 		}
 		sum := sha256.Sum256(data)
-		set.docs = append(set.docs, GuidanceDocument{Path: path, Scope: dir, Kind: target.kind,
+		set.docs = append(set.docs, GuidanceDocument{Path: filepath.Join(dir, matches[0]), Scope: dir, Kind: target.kind,
 			Content: string(data), SHA256: hex.EncodeToString(sum[:]), Bytes: len(data)})
 		set.bytes += len(data)
 	}
-	return nil
+}
+
+func (set *GuidanceSet) retain(previous []GuidanceDocument, dir string, kind GuidanceKind) {
+	for _, doc := range previous {
+		if doc.Scope == dir && (kind == "" || doc.Kind == kind) && doc.Bytes <= MaxGuidanceBytes-set.bytes {
+			set.docs = append(set.docs, doc)
+			set.bytes += doc.Bytes
+		}
+	}
+}
+
+func readGuidanceFile(ctx context.Context, root *os.Root, name string, remaining int) ([]byte, string) {
+	file, err := fileio.OpenRootRegular(ctx, root, name)
+	if err != nil {
+		return nil, "Use a readable file, not a link or folder."
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, int64(remaining+1)))
+	if closeErr := file.Close(); readErr != nil || closeErr != nil {
+		return nil, "Crude cannot read the entire file."
+	}
+	if len(data) > remaining {
+		return nil, "Keep project instructions under 64 MiB in total."
+	}
+	if !utf8.Valid(data) || slices.ContainsFunc(data, func(b byte) bool {
+		return b < 0x20 && b != '\n' && b != '\r' && b != '\t'
+	}) {
+		return nil, "Save this file as UTF-8 text."
+	}
+	return data, ""
 }
 
 func (set *GuidanceSet) Verbatim() string {

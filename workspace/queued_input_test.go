@@ -6,8 +6,58 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/agent/sessiondb"
+	"crude/types/conversation"
 	"crude/workspace/agentstate"
 )
+
+// A receipt, queue event and terminal event travel through different lanes.
+// Check every relative order, including replays, with another waiting row.
+func TestQueuedInputSettlementOrders(t *testing.T) {
+	for _, outcome := range []string{"admit", "cancel"} {
+		for _, order := range []string{"rqs", "rsq", "qrs", "qsr", "srq", "sqr"} {
+			t.Run(outcome+"/"+order, func(t *testing.T) {
+				w := newIngressWorkspace(t)
+				state := w.AgentMgr.Node("root").State
+				event := func(kind string, data map[string]any) {
+					w.ApplyAgentEvent(agentstate.Event{AgentID: "root", Type: kind, Data: data})
+				}
+				stamp := time.Now()
+				intent := &session.InputAdmissionIntent{SessionID: "session", AgentID: "root", InputID: "one"}
+				result := session.InputAdmissionResult{Status: InputAdmissionQueued, Receipt: session.InputAdmissionReceipt{
+					SessionID: "session", AgentID: "root", InputID: "one", AcceptedAt: stamp}}
+				event("context_compaction_started", map[string]any{"request_id": "op", "trigger": "manual"})
+				state.Messages.AppendPendingSteering(conversation.Message{Role: conversation.RoleUser, InternalID: "unrelated", Content: "same"})
+				for _, step := range order + "qr" {
+					switch step {
+					case 'r':
+						if !w.ApplyAgentInputAdmission(intent, result, provider.PlainInput("same"), nil) {
+							t.Fatal("lost original receipt")
+						}
+					case 'q':
+						event("input_queued", map[string]any{"input_id": "one", "text": "same"})
+					case 's':
+						if outcome == "admit" {
+							event("context_compacted", map[string]any{"request_id": "op", "trigger": "manual"})
+							event("queued_input_admitted", map[string]any{"input_id": "one", "message": conversation.Message{
+								InternalID: "one", Role: conversation.RoleUser, Content: "same", Time: stamp}})
+						} else {
+							event("context_compaction_cancelled", map[string]any{"request_id": "op", "trigger": "manual",
+								"cancelled_inputs": []sessiondb.StatusRow{{ID: "one", Phase: conversation.InputCancelled, CreatedAt: stamp,
+									Input: &sessiondb.CancelledInput{Text: "same"}}}})
+						}
+					}
+				}
+				row, ok := state.Messages.Message("one")
+				peer, _ := state.Messages.Message("unrelated")
+				if !ok || row.PendingSteering || row.Content != "same" || (row.LifecyclePhase == conversation.InputCancelled) != (outcome == "cancel") ||
+					!peer.PendingSteering || state.Messages.PendingSteeringCount() != 1 || len(state.Messages.Messages()) != 3 {
+					t.Fatalf("queued row did not settle once: found=%t waiting=%t phase=%q", ok, row.PendingSteering, row.LifecyclePhase)
+				}
+			})
+		}
+	}
+}
 
 func TestQueuedInputShowsOnePendingRowAndAdmitsInPlace(t *testing.T) {
 	w := newIngressWorkspace(t)

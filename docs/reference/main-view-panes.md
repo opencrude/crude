@@ -234,11 +234,18 @@ its printed label when available, and the zoom or text mode. See the
 [interaction matrix](interaction-matrix.md#pdf-view).
 
 Kitty and Sixel use full-resolution image tiles. The view moves the window of
-visible placeholder cells, not the size of the image. This keeps a partial
+visible placeholder cells, not the size of the image. The tiles in view are
+never dropped to make room: prefetched rows around them use only what the
+pane's 48 MiB budget leaves, nearest rows first, two ahead for each behind.
+Eviction drops replaced highlights first, then the tiles farthest from the
+view. A settled view draws and uploads nothing again, at any cell size or zoom. This keeps a partial
 first or last tile at the same scale as its neighbors. The view snaps paint
 and hit testing to the same cell grid. Short scrolls ease on Kitty. Sixel and
 distant jumps go directly to the target. Missing tiles show the loading tide;
-a failed tile offers a retry instead of a blank page. On a text terminal,
+a failed tile offers a retry instead of a blank page. On a dark theme, pages
+take the theme's colors (see [document colors](rich-content.md#document-colors)):
+paper becomes the pane background and black ink the text color, while
+photographs keep their colors. On a text terminal,
 selectable text wraps at the pane width. Press T to switch between the page
 image and text. Pages with no text, including scans, keep their image, with a
 half-block preview where native graphics are unavailable.
@@ -818,11 +825,11 @@ investigate with Crude first and ask the user once before it changes anything.
 ### Previous agent order
 
 The workspace registry supplies one most-recently-used order to **Previous
-agents**, **Workspace → Sessions**, `--list-sessions`, and `--resume last`.
+agents**, **Workspace → Agents**, `--list-sessions`, and `--resume last`.
 Crude uses the latest successful reopen, journaled human-started turn, or
 admitted human steering to the root. Without that evidence it uses creation.
-Creation and session ID break ties. The Workspace panel groups by the same
-last-use date and still shows the original creation date in details.
+Creation and session ID break ties. The Workspace panel's Agents page shows
+the same order, and its row tooltips keep the original creation date.
 
 The core records reopens off the shell UI thread. The registry reads the
 workspace journal and metadata, not transcript files. Closing a session or

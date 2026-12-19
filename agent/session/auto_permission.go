@@ -119,7 +119,10 @@ func (s *Session) permissionReviewer(a *turnloop.Agent) turnloop.PermissionRevie
 			return ask
 		}
 		if !ok {
-			return unresolved("Auto Review did not give a valid answer. Check its model and account in Settings.")
+			if review.Reason != "" {
+				return unresolved(review.Reason)
+			}
+			return unresolved("Auto Review did not give a valid answer. Review the action before you decide.")
 		}
 		// The answer is for the exact bytes the reviewer saw. If the request
 		// that would run is no longer the same, the answer does not apply.
@@ -144,6 +147,7 @@ func (s *Session) permissionReviewer(a *turnloop.Agent) turnloop.PermissionRevie
 }
 
 func runPermissionReviewAttempts(ctx context.Context, cfg *Config, settings setting.AutoPermission, prompt string, payload []byte, a *turnloop.Agent, emit func(turnloop.AgentEvent)) (turnloop.PermissionReview, bool) {
+	var last turnloop.PermissionReview
 	for attempt := 0; attempt < settings.MaxAttempts; attempt++ {
 		if ctx.Err() != nil {
 			return turnloop.PermissionReview{}, false
@@ -154,22 +158,23 @@ func runPermissionReviewAttempts(ctx context.Context, cfg *Config, settings sett
 		}
 		// Review requests never inherit arbitrary template extras. Every transport
 		// control below comes from the persisted Auto Review Agent settings.
-		p.SetExtraBody(nil)
 		format := settings.ResponseFormat
 		if format == setting.AutoPermissionFormatAuto {
 			format = setting.AutoPermissionFormatPrompt
-			if attempt == 0 && p.Protocol() != nil && p.Protocol().Info().ID == "openai" {
+			if attempt == 0 && setting.SupportsReviewFormat(p.Protocol(), setting.AutoPermissionFormatJSONSchema) {
 				format = setting.AutoPermissionFormatJSONSchema
 			}
 		}
-		extra, supported := permissionReviewExtraBody(p, format)
-		if !supported {
-			return turnloop.PermissionReview{}, false
+		if !setting.SupportsReviewFormat(p.Protocol(), format) {
+			return turnloop.PermissionReview{Reason: "This connection does not support the selected response format. Set Response format to Auto."}, false
 		}
-		p.SetExtraBody(extra)
+		p.SetExtraBody(permissionReviewExtraBody(p, format))
 		p.SetDialSettings(provider.DialSettings{MaxAttempts: 1, RequestTimeoutSeconds: settings.TimeoutSeconds, ConnectTimeoutSeconds: settings.TimeoutSeconds})
-		client, err := p.Client(provider.WithResponseLimit(16 << 10))
+		// SSE repeats each output item and can include encrypted reasoning.
+		// Bound the wire separately from the answer we accept below.
+		client, err := p.Client(provider.WithResponseLimit(1 << 20))
 		if err != nil {
+			last = failedReview(err)
 			continue
 		}
 
@@ -185,18 +190,30 @@ func runPermissionReviewAttempts(ctx context.Context, cfg *Config, settings sett
 		attemptErr := attemptCtx.Err()
 		cancel()
 
-		review, valid := permissionReviewResponse(response, requestErr)
+		var valid bool
+		last, valid = permissionReviewResponse(response, requestErr)
 		if response != nil && response.Usage != nil {
 			emitPermissionReviewUsage(a, p, response.Usage, valid, emit)
 		}
 		if valid {
-			return review, true
+			return last, true
 		}
 		if ctx.Err() != nil || (attemptErr != nil && !errors.Is(attemptErr, context.DeadlineExceeded)) {
 			return turnloop.PermissionReview{}, false
 		}
 	}
-	return turnloop.PermissionReview{}, false
+	return last, false
+}
+
+// Never echo provider bodies, request arguments or credentials in a prompt.
+func failedReview(err error) turnloop.PermissionReview {
+	if err == nil {
+		return turnloop.PermissionReview{}
+	}
+	if errors.Is(err, provider.ErrResponseTooLarge) {
+		return turnloop.PermissionReview{Reason: "The Auto Review response was too large."}
+	}
+	return turnloop.PermissionReview{Reason: "Auto Review failed: " + provider.ErrorSummary(err)}
 }
 
 // resolvePermissionModelType uses the explicit model type, or the account's
@@ -215,6 +232,7 @@ func resolvePermissionModelType(ctx context.Context, cfg *Config, settings setti
 // question. It shares the attempt and timeout limits of the chat review and
 // never falls back to chat.
 func runPermissionDecisionAttempts(ctx context.Context, cfg *Config, settings setting.AutoPermission, payload []byte) (turnloop.PermissionReview, bool) {
+	var lastErr error
 	instructions, criteria := rootprompt.PermissionDecisionQuestion(settings.Instructions)
 	question := map[string]provider.DecisionQuestion{"decision": {Type: "choice", Instructions: instructions, Criteria: criteria}}
 	for attempt := 0; attempt < settings.MaxAttempts; attempt++ {
@@ -234,11 +252,12 @@ func runPermissionDecisionAttempts(ctx context.Context, cfg *Config, settings se
 		if err == nil {
 			return permissionDecisionReview(answers["decision"], settings.MinAllowConfidence), true
 		}
+		lastErr = err
 		if ctx.Err() != nil || (attemptErr != nil && !errors.Is(attemptErr, context.DeadlineExceeded)) {
 			return turnloop.PermissionReview{}, false
 		}
 	}
-	return turnloop.PermissionReview{}, false
+	return failedReview(lastErr), false
 }
 
 // permissionDecisionReview turns the decision model's answer into a review.
@@ -259,47 +278,40 @@ func permissionDecisionReview(answer provider.DecisionAnswer, minConfidence int)
 	}
 }
 
-func permissionReviewExtraBody(p *provider.Provider, format string) (map[string]any, bool) {
+func permissionReviewExtraBody(p *provider.Provider, format string) map[string]any {
 	switch format {
-	case setting.AutoPermissionFormatPrompt:
-		return nil, true
-	case setting.AutoPermissionFormatJSONSchema, setting.AutoPermissionFormatJSONObject:
-		if p == nil || p.Protocol() == nil || p.Protocol().Info().ID != "openai" {
-			return nil, false
-		}
-	}
-	if format == setting.AutoPermissionFormatJSONObject {
-		return map[string]any{"response_format": map[string]any{"type": "json_object"}}, true
-	}
-	return map[string]any{"response_format": map[string]any{
-		"type": "json_schema",
-		"json_schema": map[string]any{
-			"name":   "permission_review",
-			"strict": true,
-			"schema": map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"risk_level":         map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "critical"}},
-					"user_authorization": map[string]any{"type": "string", "enum": []string{"high", "medium", "low", "unknown"}},
-					"outcome":            map[string]any{"type": "string", "enum": []string{"allow", "deny"}},
-					"rationale":          map[string]any{"type": "string"},
-				},
-				"required":             []string{"risk_level", "user_authorization", "outcome", "rationale"},
-				"additionalProperties": false,
+	case setting.AutoPermissionFormatJSONObject:
+		return map[string]any{"response_format": map[string]any{"type": "json_object"}}
+	case setting.AutoPermissionFormatJSONSchema:
+		return p.Protocol().(provider.JSONSchemaOutput).JSONSchemaFields("permission_review", map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"risk_level":         map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "critical"}},
+				"user_authorization": map[string]any{"type": "string", "enum": []string{"high", "medium", "low", "unknown"}},
+				"outcome":            map[string]any{"type": "string", "enum": []string{"allow", "deny"}},
+				"rationale":          map[string]any{"type": "string"},
 			},
-		},
-	}}, true
+			"required":             []string{"risk_level", "user_authorization", "outcome", "rationale"},
+			"additionalProperties": false,
+		})
+	default:
+		return nil
+	}
 }
 
 func permissionReviewResponse(response *provider.ChatResponse, requestErr error) (turnloop.PermissionReview, bool) {
 	if requestErr != nil || response == nil || response.Error != nil || len(response.Choices) != 1 {
-		return turnloop.PermissionReview{}, false
+		return failedReview(requestErr), false
 	}
 	choice := response.Choices[0]
-	if len(choice.Message.ToolCalls) > 0 || !permissionReviewFinished(choice.FinishReason) {
+	if len(choice.Message.ToolCalls) > 0 || choice.Message.Refusal != "" || !permissionReviewFinished(choice.FinishReason) {
 		return turnloop.PermissionReview{}, false
 	}
-	return parsePermissionReview(choice.Message.ContentString())
+	text := choice.Message.ContentString()
+	if len(text) > 16<<10 {
+		return failedReview(provider.ErrResponseTooLarge), false
+	}
+	return parsePermissionReview(text)
 }
 
 func permissionReviewFinished(reason string) bool {

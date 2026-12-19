@@ -248,3 +248,21 @@ func TestTypstLineBreaks(t *testing.T) {
 		}
 	}
 }
+
+func TestTypstInlineMathOwnsItsContinuation(t *testing.T) {
+	src := "Before `$` and $a " + "\n+ b \n- c$, then $d$.\n+ actual list item\n"
+	doc := Parse(src, TypstMarkup)
+	if len(doc.Children) != 2 || doc.Children[0].Kind != Paragraph || doc.Children[1].Kind != List {
+		t.Fatalf("formula operators became list markers: %v", doc.Children)
+	}
+	var eq []string
+	doc.Children[0].Walk(func(n *Node) bool {
+		if n.Kind == InlineMath {
+			eq = append(eq, src[n.Start:n.End])
+		}
+		return true
+	})
+	if strings.Join(eq, "|") != "$a \n+ b \n- c$|$d$" {
+		t.Fatal(eq)
+	}
+}

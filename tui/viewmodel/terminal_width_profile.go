@@ -19,6 +19,7 @@ func (m *App) applyTerminalWidthProfile(msg tea.TerminalWidthProfileMsg) {
 			"corrections", msg.Corrections,
 			"ambiguous_width", msg.AmbiguousWidth,
 			"legacy_graphemes", msg.LegacyGraphemeClusters,
+			"cluster_sum", msg.ClusterSum,
 			"text_sizing", msg.TextSizing,
 			"changed", msg.Changed,
 		)

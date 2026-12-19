@@ -338,7 +338,7 @@ func TestDockedGroupActionsFollowMarksNotCursor(t *testing.T) {
 	r := s.ListBounds()
 	h.Handle(tea.MouseClickMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseLeft})
 	h.Handle(tea.MouseReleaseMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseLeft})
-	if text = paint(); !strings.Contains(text, "1 selected") || !strings.Contains(text, "[ ]▾ One") || !strings.Contains(text, "[x]▸ Two") {
+	if text = paint(); !strings.Contains(text, "1 selected") || !strings.Contains(text, "[ ]One") || !strings.Contains(text, "Waiting ▴") || !strings.Contains(text, "[x]Two") || !strings.Contains(text, "Idle ▾") {
 		t.Fatalf("unchecking the first row changed disclosure or lost the second mark:\n%s", text)
 	}
 	h.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})

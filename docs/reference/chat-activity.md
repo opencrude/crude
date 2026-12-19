@@ -1061,6 +1061,11 @@ retry heading and countdown use the warning color; the provider's reason stays
 supporting text. Ordinary work, waits and a stop by the user carry no sign
 (`TestActivityStripMarksProblemStates`).
 
+Stopping an exclusive compaction changes each queued prompt from **Waiting**
+to a static **Cancelled** in place. The label is not part of the source text.
+The replicated row owns this status; a late receipt cannot add a footer that
+promises delivery. Live and reopened rows keep the same message identities.
+
 Stopping preserves completed effects and accepted text. Do not strike through
 assistant text, thinking, or tool titles. Show one quiet `Stopped` in the fixed
 strip, not additional `Stopped by you` or `Recovery stopped` transcript rows,

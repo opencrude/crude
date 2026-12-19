@@ -21,6 +21,14 @@ type RemoteAccessAdmin interface {
 	RevokeRemoteDevice(context.Context, string) error
 }
 
+// InlinePairingAdmin can show and release a session-owned pairing window.
+// Explicit Settings actions retain their independent lifetime.
+type InlinePairingAdmin interface {
+	RemoteAccessAdmin
+	ShowRemotePairing(context.Context) (coreprotocol.RemoteAccessView, error)
+	HideRemotePairing(context.Context) error
+}
+
 // LocalHostAuthority reports immutable negotiated admission provenance, never a
 // guess from the chosen transport, a loopback tunnel or a backend label.
 type LocalHostAuthority interface{ LocalHost() bool }

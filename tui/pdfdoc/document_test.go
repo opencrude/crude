@@ -259,8 +259,14 @@ func BenchmarkRenderTile(b *testing.B) {
 func BenchmarkOpenLargeDocument(b *testing.B) {
 	data := testpdf.Book(2000).Bytes()
 	ctx := context.Background()
-	b.ResetTimer()
-	for range b.N {
+	// b.Loop does not run a separate calibration pass. Keep one-time
+	// PDFium startup out of the per-document measurement.
+	warm, err := Open(ctx, source(data), "")
+	if err != nil {
+		b.Fatal(err)
+	}
+	warm.Close()
+	for b.Loop() {
 		doc, err := Open(ctx, source(data), "")
 		if err != nil {
 			b.Fatal(err)

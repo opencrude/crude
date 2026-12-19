@@ -137,6 +137,15 @@ func (s *Session) requestedCompactionResult(agentID, id, requested string) conve
 // after Stop, which never starts queued work.
 func (s *Session) registerCompaction(agentID, operationID, trigger string, admitQueued bool) (PreparedCompaction, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
+	prepared := PreparedCompaction{OperationID: operationID, AgentID: agentID, Cancel: cancel}
+	prepared.ProviderID, prepared.AccountID, prepared.ModelID = s.compactionIdentity(agentID, trigger)
+	started := compactionLifecycleData(operationID, trigger, "root", 0, 0, 0, 0)
+	started["provider_id"] = prepared.ProviderID
+	started["model_id"] = prepared.ModelID
+	prepared.Started = started
+	prepared.Run = func() conversation.CompactResultMsg {
+		return s.runExclusiveCompaction(ctx, operationID, agentID, trigger, started, admitQueued)
+	}
 	s.compactionMu.Lock()
 	if s.closing.Load() != 0 || s.compactionCancel != nil {
 		s.compactionMu.Unlock()
@@ -144,21 +153,14 @@ func (s *Session) registerCompaction(agentID, operationID, trigger string, admit
 		return PreparedCompaction{}, false
 	}
 	s.compactionCancel = cancel
+	s.compactionRun = prepared.Run
 	s.compactionID = operationID
 	s.compactionAgent = agentID
 	s.compactionStarted = false
+	s.compactionSealed, s.compactionStopping = false, false
 	s.compactionWg.Add(1)
 	s.compactionMu.Unlock()
 
-	prepared := PreparedCompaction{OperationID: operationID, AgentID: agentID, Cancel: cancel}
-	prepared.ProviderID, prepared.AccountID, prepared.ModelID = s.compactionIdentity(agentID, trigger)
-	prepared.Started = compactionLifecycleData(operationID, trigger, "root", 0, 0, 0, 0)
-	prepared.Started["provider_id"] = prepared.ProviderID
-	prepared.Started["model_id"] = prepared.ModelID
-	started := prepared.Started
-	prepared.Run = func() conversation.CompactResultMsg {
-		return s.runExclusiveCompaction(ctx, cancel, operationID, agentID, trigger, started, admitQueued)
-	}
 	return prepared, true
 }
 
@@ -194,23 +196,35 @@ func (s *Session) releaseUnstartedCompaction(operationID string) bool {
 	if s.compactionID != operationID || s.compactionCancel == nil || s.compactionStarted {
 		return false
 	}
-	s.compactionCancel()
-	s.compactionCancel = nil
-	s.compactionID = ""
-	s.compactionAgent = ""
+	s.releaseCompactionLocked()
 	s.compactionWg.Done()
 	return true
+}
+
+func (s *Session) releaseCompactionLocked() {
+	s.compactionCancel()
+	s.compactionCancel, s.compactionRun = nil, nil
+	s.compactionID, s.compactionAgent = "", ""
+	s.compactionStarted, s.compactionSealed, s.compactionStopping = false, false, false
+}
+
+// sealCompaction arbitrates Stop against the terminal result, before the
+// checkpoint transaction starts. Never hold the Stop lock across database I/O.
+func (s *Session) sealCompaction() bool {
+	s.compactionMu.Lock()
+	defer s.compactionMu.Unlock()
+	s.compactionSealed = true
+	return s.compactionStopping
 }
 
 // runExclusiveCompaction waits for exclusive context ownership (a finishing or
 // stopping turn releases it), then compacts the settled context.
 func (s *Session) runExclusiveCompaction(
 	ctx context.Context,
-	cancel context.CancelFunc,
 	operationID, agentID, trigger string,
 	started map[string]any,
 	admitQueued bool,
-) conversation.CompactResultMsg {
+) (result conversation.CompactResultMsg) {
 	s.compactionMu.Lock()
 	if s.compactionID != operationID || s.compactionCancel == nil || s.compactionStarted {
 		s.compactionMu.Unlock()
@@ -220,30 +234,46 @@ func (s *Session) runExclusiveCompaction(
 	s.compactionMu.Unlock()
 	gateHeld := false
 	defer func() {
-		completed := ctx.Err() == nil
-		cancel()
+		completed := result.After > 0 && result.Error == "" && !result.Cancelled
+		// Release admission and settle the queue as one boundary. A tail
+		// cannot miss both its own idle wake and the completion wake.
+		s.queueMu.Lock()
+		if completed {
+			s.queueHold = queueReady
+		} else if result.Error != "" && len(s.queued) != 0 && s.queueHold != queueNeedsCancellation {
+			if s.queueHold == queueReady {
+				s.holdQueueLocked(queueNeedsCompaction)
+			}
+			result.Error += " " + string(errQueueHeld)
+		}
 		s.compactionMu.Lock()
 		if s.compactionID == operationID {
-			s.compactionCancel = nil
-			s.compactionID = ""
-			s.compactionAgent = ""
-			s.compactionStarted = false
+			if result.Error != "" && !s.compactionStopping {
+				s.queueEpoch++
+			}
+			s.releaseCompactionLocked()
 		}
 		s.compactionMu.Unlock()
+		s.queueMu.Unlock()
 		if gateHeld {
 			s.turnGate.Unlock()
 		}
 		s.compactionWg.Done()
-		// Stop/close preserves queued work without launching another turn.
+		// Only a committed checkpoint may wake waiting input.
 		if completed && admitQueued {
 			go s.AdmitQueuedInputs(agentID)
 		}
 	}()
 	emit := s.compactionEmitter(agentID, nil)
 	emit(turnloop.AgentEvent{Type: "context_compaction_started", Data: started})
+	s.queueMu.Lock()
+	retryStop := s.queueHold == queueNeedsCancellation
+	s.queueMu.Unlock()
+	if retryStop {
+		s.CancelCompactionOperation(agentID, operationID)
+	}
 	if err := s.turnGate.LockContext(ctx); err != nil {
-		emit(turnloop.AgentEvent{Type: "context_compaction_cancelled", Data: started})
-		return conversation.CompactResultMsg{OperationID: operationID, Cancelled: true}
+		return s.finishManualCompactionError(ctx, emit, operationID, trigger, turnloop.CompactResult{}, err)
 	}
 	gateHeld = true
 
@@ -267,6 +297,9 @@ func (s *Session) runExclusiveCompaction(
 		}
 	}
 	if len(active) == 0 {
+		if s.sealCompaction() || ctx.Err() != nil {
+			return s.finishManualCompactionError(ctx, emit, operationID, trigger, turnloop.CompactResult{}, context.Canceled)
+		}
 		emit(turnloop.AgentEvent{Type: "context_compaction_cancelled", Data: started})
 		return conversation.CompactResultMsg{OperationID: operationID, Desc: compactionNothingText}
 	}
@@ -388,12 +421,19 @@ func (s *Session) stopCompactionForClose() {
 		s.compactionMu.Unlock()
 		return
 	}
-	s.compactionCancel()
+	if !s.compactionStarted && s.compactionStopping {
+		// Stop already won. Take the unstarted worker's place so Close
+		// cannot resurrect its messages. Run claims the operation once.
+		run := s.compactionRun
+		s.compactionMu.Unlock()
+		run()
+		return
+	}
 	if !s.compactionStarted {
-		s.compactionCancel = nil
-		s.compactionID = ""
-		s.compactionAgent = ""
+		s.releaseCompactionLocked()
 		s.compactionWg.Done()
+	} else {
+		s.compactionCancel()
 	}
 	s.compactionMu.Unlock()
 }
@@ -492,11 +532,20 @@ func (s *Session) runPreparedCompaction(
 		epoch = newRootPromptEpoch(current, nextGeneration)
 	}
 	record := compactionRecordFromData(s.sessionID, agentID, sessiondb.CompactionCompleted, commitData)
+	if s.sealCompaction() || ctx.Err() != nil {
+		return s.finishManualCompactionError(ctx, emit, operationID, trigger, result, context.Canceled)
+	}
+	var releaseQueue *sessiondb.RuntimeStateUpdate
+	s.queueMu.Lock()
+	if s.queueHold == queueNeedsCompaction {
+		releaseQueue = &sessiondb.RuntimeStateUpdate{Key: sessiondb.QueueHoldKey, Value: []byte{}}
+	}
+	s.queueMu.Unlock()
 	s.msgsMu.Lock()
 	_, err = s.publishRootContext(sessiondb.ContextPublication{
 		SessionID: s.sessionID, AgentID: s.sessionID, RuntimeAgentID: agentID, ExpectedRevision: revision,
 		Mutation:   sessiondb.ContextMutation{Replace: &sessiondb.ContextReplacement{Generation: nextGeneration, Reason: trigger + "_compaction", Messages: canonicalContextMessages(recoveryArchiveMessages(result.Messages))}},
-		Compaction: &record, ArchivePrevious: true,
+		Compaction: &record, ArchivePrevious: true, RuntimeState: releaseQueue,
 	})
 	if err == nil {
 		// The serving agent loads guidance for its own model budget and active paths.
@@ -529,6 +578,23 @@ func (s *Session) finishManualCompactionError(
 	data["account_id"] = result.AccountID
 	data["model_id"] = result.ModelID
 	data["writer"] = result.Writer
+	if s.sealCompaction() {
+		record := compactionRecordFromData(s.sessionID, s.compactionAgent, sessiondb.CompactionCancelled, data)
+		rows, saveErr := s.cancelCompactionQueue(record)
+		if saveErr != nil {
+			s.logger.Warn("COMPACT", "queue_cancel_failed", "operation_id", operationID, "error", saveErr.Error())
+			data["error"] = string(errQueueCancel)
+			emit(turnloop.AgentEvent{Type: "context_compaction_failed", Data: data})
+			return conversation.CompactResultMsg{OperationID: operationID, Error: string(errQueueCancel)}
+		}
+		// One terminal publication: no observer can see a cancelled boundary
+		// with a still-executable tail. Persistence already committed above.
+		data["cancelled_inputs"] = rows
+		if sender := s.orchestratorSender(record.AgentID); sender != nil {
+			sender.SendAgentEventWithID("context_compaction_cancelled", data, record.AgentID)
+		}
+		return conversation.CompactResultMsg{OperationID: operationID, Cancelled: true}
+	}
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 		emit(turnloop.AgentEvent{Type: "context_compaction_cancelled", Data: data})
 		return conversation.CompactResultMsg{OperationID: operationID, Cancelled: true}
@@ -543,7 +609,11 @@ func (s *Session) finishManualCompactionError(
 
 // HandleCompact compacts the session transcript and returns the result message.
 func (s *Session) HandleCompact() conversation.CompactResultMsg {
-	prepared, result := s.PrepareCompaction(s.sessionID)
+	id := s.sessionID
+	if owner := s.liveOrchestrator(); owner != nil {
+		id = owner.ID
+	}
+	prepared, result := s.PrepareCompaction(id)
 	if prepared.Run == nil {
 		return result
 	}
@@ -569,9 +639,15 @@ func (s *Session) cancelCompaction(agentID, operationID string) bool {
 	}
 	s.compactionMu.Lock()
 	defer s.compactionMu.Unlock()
-	if s.compactionCancel == nil || (agentID != "" && s.compactionAgent != agentID) ||
+	if s.compactionCancel == nil || s.compactionSealed || s.compactionStopping || (agentID != "" && s.compactionAgent != agentID) ||
 		(operationID != "" && s.compactionID != operationID) {
 		return false
+	}
+	// Hard shutdown and transport cancellation preserve the queue. Only a
+	// Stop addressed to this owner withdraws the waiting sends.
+	if agentID != "" {
+		s.compactionStopping = true
+		s.queueEpoch++
 	}
 	s.compactionCancel()
 	return true

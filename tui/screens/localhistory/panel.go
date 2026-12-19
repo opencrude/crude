@@ -578,9 +578,10 @@ func (p *Panel) syncEvents() {
 }
 
 func (p *Panel) sync() {
-	p.filter.SetLabel("All changes ▾")
+	chevron := " " + ui.DropdownChevron(p.tokens)
+	p.filter.SetLabel("All changes" + chevron)
 	if p.mode == ModeAgent {
-		p.filter.SetLabel(agentLabel(p.agent) + "'s edits ▾")
+		p.filter.SetLabel(agentLabel(p.agent) + "'s edits" + chevron)
 	}
 	event, selected := p.SelectedEvent()
 	p.undo.SetDisabled(!selected || len(event.Paths) == 0 || event.BaseID == "" && event.MessageID == "")

@@ -172,7 +172,7 @@ func (m *App) applyCoreFileChanges(changes []coreprotocol.FileChange) tea.Cmd {
 func clientDirectoryListing(path string, entries []coreprotocol.ClientDirectoryEntry) pathbrowse.DirectoryListing {
 	listing := pathbrowse.DirectoryListing{Path: path, Entries: make([]pathbrowse.DirectoryEntry, len(entries))}
 	for i, e := range entries {
-		listing.Entries[i] = pathbrowse.DirectoryEntry{Name: e.Name, Path: e.Path, IsDir: e.IsDir}
+		listing.Entries[i] = pathbrowse.DirectoryEntry{Name: e.Name, Path: e.Path, IsDir: e.IsDir, ModTime: e.ModTime, Size: e.Size}
 	}
 	return listing
 }

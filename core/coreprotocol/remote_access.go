@@ -8,6 +8,8 @@ const (
 	RemoteCertificatesRead = "remote.certificates.read"
 	RemoteAccessRead       = "remote.access.read"
 	RemoteAccessWatch      = "remote.access.watch"
+	RemotePairingShow      = "remote.pairing.show"
+	RemotePairingHide      = "remote.pairing.hide"
 	RemotePairingOpen      = "remote.pairing.open"
 	RemotePairingClose     = "remote.pairing.close"
 	RemotePairingDecide    = "remote.pairing.decide"

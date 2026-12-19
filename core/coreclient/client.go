@@ -266,12 +266,12 @@ func DialDevice(ctx context.Context, dial Dialer, clientID, device string) (*Cli
 
 func dialSession(ctx context.Context, dial Dialer, clientID, device string) (*Client, error) {
 	// A caller with an establishment deadline owns the whole dial. In
-	// particular, OpenSSH authenticates and may start a remote core before
-	// the first protocol frame arrives. Do not silently cut its budget short.
+	// particular, a web link runs its handshake before the first protocol
+	// frame arrives. Do not silently cut its budget short.
 	attempt := carrierAttemptTimeout
 	if deadline, bounded := ctx.Deadline(); bounded {
-		// Resuming through SSH includes authentication and launching the bridge
-		// again. Do not cut that same operation short on each retry.
+		// Resuming over a web link includes its handshake again. Do not cut
+		// that same operation short on each retry.
 		attempt = max(attempt, time.Until(deadline))
 	} else {
 		var cancel context.CancelFunc

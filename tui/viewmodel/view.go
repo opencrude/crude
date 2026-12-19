@@ -345,7 +345,9 @@ func (m *App) syncRootFocus() {
 				}
 			default:
 				id = activitylist.ListID
-				if current := m.rootHost.Focused(); current == activitylist.FilterID || current == activitylist.ListID ||
+				if focus := m.applyRemoteFocus(); focus != "" {
+					id = focus
+				} else if current := m.rootHost.Focused(); current == activitylist.FilterID || current == activitylist.ListID || activitylist.InBody(current) ||
 					(m.activity.view == activitySettings && current == settingsScopeSwitchID) {
 					id = current
 				}

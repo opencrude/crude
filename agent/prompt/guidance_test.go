@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -88,6 +89,59 @@ func TestCanonicalBehaviorPromptDoesNotForkByModel(t *testing.T) {
 	}
 }
 
+func TestGuidanceStaysInsideProjectOnDiscoveryAndResume(t *testing.T) {
+	root, external := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(external, "AGENTS.md"), []byte("foreign policy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(root, external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{filepath.Join(external, "picture.png"), relative}
+	if os.Symlink(external, filepath.Join(root, "alias")) == nil {
+		paths = append(paths, "alias/picture.png")
+	}
+	scratch := filepath.Join(root, "scratch")
+	if err := os.Mkdir(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(scratch, "SOUL.md"), []byte("scratch persona"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	set, err := ReadGuidanceScopes(t.Context(), root, scratch, append(paths, "scratch/tmp"), []string{root, external, scratch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(set.Documents()) != 0 || set.Warning() != "" || !slices.Equal(set.Scopes(), []string{root}) {
+		t.Fatalf("external active or saved path supplied project policy: %v", set.Scopes())
+	}
+}
+
+func TestGuidanceScopeCanBecomeAFileBetweenBatches(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "snapshot")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	set, err := DiscoverGuidance(t.Context(), root, []string{"snapshot/image.png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("binary"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := set.AddPaths(t.Context(), nil); changed || err != nil {
+		t.Fatalf("unrelated batch after directory replacement: changed=%t err=%v", changed, err)
+	}
+	if _, err := ReadGuidanceScopes(t.Context(), root, "", nil, []string{root, dir}); err != nil {
+		t.Fatalf("resume after directory replacement: %v", err)
+	}
+}
+
 func TestGuidanceRefreshIsContentBasedAndTransactional(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "AGENTS.md")
@@ -126,8 +180,15 @@ func TestGuidanceRefreshIsContentBasedAndTransactional(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "CLAUDE.md"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := set.AddPaths(t.Context(), []string{root}); err == nil || set.Verbatim() != before {
+	if _, err := set.AddPaths(t.Context(), []string{root}); err != nil || set.Warning() == "" || set.Verbatim() != before {
 		t.Fatal("invalid guidance partially changed the accepted snapshot")
+	}
+	if err := os.WriteFile(path, []byte{0xff}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(false, "modified rule")
+	if set.Warning() == "" || set.Verbatim() != before {
+		t.Fatal("unreadable replacement lost the last complete rule")
 	}
 	if err := os.Remove(filepath.Join(root, "CLAUDE.md")); err != nil {
 		t.Fatal(err)
@@ -136,6 +197,9 @@ func TestGuidanceRefreshIsContentBasedAndTransactional(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true, "")
+	if set.Warning() != "" {
+		t.Fatal("deleted guidance left a persistent warning")
+	}
 	check(false, "")
 	if err := os.WriteFile(path, []byte("new rule"), 0600); err != nil {
 		t.Fatal(err)

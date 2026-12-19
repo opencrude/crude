@@ -152,8 +152,11 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 	state.pathSearchHidden[msg.Target] = includeHidden
 	state.pathSearchRunning[msg.Target] = true
 	state.mu.Unlock()
-	files, connected := m.ws.(shellport.ClientFiles)
+	files, connected := m.pickerFiles(msg.Target)
 	workspaceRoot := m.ws.RootPath()
+	if m.remoteFoldersFor(msg.Target) != nil {
+		workspaceRoot = ""
+	}
 
 	return func() tea.Msg {
 		var catalog pathbrowse.Catalog

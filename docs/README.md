@@ -77,7 +77,7 @@ documents to read before changing each area.
 ### Reference — core, shell and lifecycle
 
 - [Core client protocol](reference/core-client-protocol.md) — connected CLI,
-  retained actors, core/shell ownership, shared editors and SSH, with explicit
+  retained actors, core/shell ownership, shared editors and paired remotes, with explicit
   acceptance limits.
 - [Checkpointed core restart](reference/core-restart.md): exact original-terminal
   handoff, durable goal permits, receipts and the explicit bootstrap boundary.
@@ -161,7 +161,7 @@ documents to read before changing each area.
   `site/`, local preview, command-only Pages deployment and custom-domain rules.
 - [Component authoring](guides/component-authoring.md) — building TUI screens
   with the native `tui/ui` component system.
-- [Core and shell workflows](guides/core-shell-workflows.md) — local/SSH
+- [Core and shell workflows](guides/core-shell-workflows.md) — local/remote
   commands, shared-editor recovery and review acceptance limits.
 - [Remote network lab](guides/remote-network-lab.md) — container replay of
   measured link conditions against a real shell and remote core.

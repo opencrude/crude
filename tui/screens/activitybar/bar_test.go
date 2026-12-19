@@ -120,8 +120,7 @@ func TestConnectionsGlobeIsFourthAndStaysBesideWorkspaces(t *testing.T) {
 }
 
 // Every entry must occupy an identical, balanced block: the glyph on the
-// band's middle row, and hover/active highlights covering the whole band.
-// A one-row marker beside a two-row hover box reads as misalignment.
+// band's middle row, and hover covering the whole band.
 func TestEntriesArePaintedAsUniformBands(t *testing.T) {
 	th := theme.DefaultDark()
 	s := New(th)
@@ -146,12 +145,12 @@ func TestEntriesArePaintedAsUniformBands(t *testing.T) {
 		if got := buf.Get(outerGutterCol, dy); got.Char != ' ' {
 			t.Fatalf("outer gutter row %d is not blank: %q", dy, got.Char)
 		}
-		if got := buf.Get(markerCol, dy); got.Char != '▌' || !got.FG.Equal(accent) {
-			t.Fatalf("active marker must span the whole band; row %d = %q", dy, got.Char)
+		if got := buf.Get(bandStart, dy); got.Content != th.Glyphs.FocusEdge || got.FG != accent {
+			t.Fatalf("active edge missing; row %d = %q", dy, got.Char)
 		}
 	}
-	if buf.Get(markerCol, RowStride).Char == '▌' {
-		t.Fatal("active marker must stop at its own band")
+	if buf.Get(bandStart, RowStride+iconRow).Content == th.Glyphs.FocusEdge {
+		t.Fatal("only the open view should have an edge")
 	}
 	for dy := range RowStride {
 		if got := buf.Get(panelPadCol, dy); got.Char != ' ' {
@@ -182,7 +181,7 @@ func TestHoverBandCoversWholeEntry(t *testing.T) {
 		if buf.Get(outerGutterCol, y).BG.Equal(hover) {
 			t.Fatalf("outer gutter must not join the hover band at row %d", y)
 		}
-		for x := markerCol; x < ruleCol; x++ {
+		for x := bandStart; x < ruleCol; x++ {
 			if !buf.Get(x, y).BG.Equal(hover) {
 				t.Fatalf("hover band gap at (%d,%d)", x, y)
 			}
@@ -201,9 +200,7 @@ func TestHoverBandCoversWholeEntry(t *testing.T) {
 	}
 }
 
-// A collapsed panel has to look collapsed: keeping the accent marker lit
-// claims a panel is open when the rail is the only thing on screen.
-func TestActiveMarkerTracksPanelVisibility(t *testing.T) {
+func TestActiveEdgeTracksPanelVisibility(t *testing.T) {
 	th := theme.DefaultDark()
 	s := New(th)
 	s.SetActive(ViewFiles)
@@ -213,8 +210,8 @@ func TestActiveMarkerTracksPanelVisibility(t *testing.T) {
 	host.MarkLayout()
 	buf := surface.NewCellBuffer(Width, len(views)*RowStride)
 	host.Paint(buf)
-	if buf.Get(markerCol, iconRow).Char == '▌' {
-		t.Fatal("collapsed sidebar must not paint an active marker")
+	if buf.Get(bandStart, iconRow).Content == th.Glyphs.FocusEdge {
+		t.Fatal("collapsed sidebar must not show an edge")
 	}
 	if buf.Get(iconCol, iconRow).Char == 0 {
 		t.Fatal("the current view's glyph must stay visible while collapsed")
@@ -224,8 +221,8 @@ func TestActiveMarkerTracksPanelVisibility(t *testing.T) {
 	host.MarkLayout()
 	buf = surface.NewCellBuffer(Width, len(views)*RowStride)
 	host.Paint(buf)
-	if buf.Get(markerCol, iconRow).Char != '▌' {
-		t.Fatal("an open panel must paint its active marker")
+	if buf.Get(bandStart, iconRow).Content != th.Glyphs.FocusEdge {
+		t.Fatal("an open panel must show its edge")
 	}
 }
 
@@ -389,7 +386,7 @@ func TestSettingsGearPaintsAtBottom(t *testing.T) {
 	if got := buf.Get(iconCol, y).Char; got != want {
 		t.Fatalf("settings glyph at row %d = %q want %q", y, got, want)
 	}
-	if buf.Get(markerCol, y).Char == '▌' {
+	if buf.Get(bandStart, y).Content == s.th.Glyphs.FocusEdge {
 		t.Fatal("settings gear must not paint an active-view marker")
 	}
 	// Destination icons stay at the top of the rail.
@@ -425,7 +422,7 @@ func TestSettingsHoverBandCoversWholeEntry(t *testing.T) {
 		if buf.Get(outerGutterCol, y).BG.Equal(hover) {
 			t.Fatalf("outer gutter must not join the settings hover band at row %d", y)
 		}
-		for x := markerCol; x < ruleCol; x++ {
+		for x := bandStart; x < ruleCol; x++ {
 			if !buf.Get(x, y).BG.Equal(hover) {
 				t.Fatalf("settings hover band gap at (%d,%d)", x, y)
 			}

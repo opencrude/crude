@@ -43,13 +43,12 @@ func TestReviewerOptInScopeAndExistingGrantSpendNothing(t *testing.T) {
 	}
 }
 
-// The default unresolved mode tells the agent; it never asks a human and
-// never approves.
+// An explicit Tell the agent rejects unresolved requests without a prompt.
 func TestReviewerUnresolvedDenyModeNeverRequiresHumanInput(t *testing.T) {
 	var calls atomic.Int32
 	server := providersim.New(t)
 	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
-	s.cfg.Safety.AutoPermission.UnresolvedMode = ""
+	s.cfg.Safety.AutoPermission.UnresolvedMode = "deny"
 	call := provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}
 	params := map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}
 	server.Respond(func(providersim.Request) providersim.Turn {
@@ -80,15 +79,14 @@ func TestReviewerDenialModeHasNoConcurrentLifetimeCap(t *testing.T) {
 	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
 	call := provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}
 	params := map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}
-	s.cfg.Safety.AutoPermission.DenyMode = "ask"
+	s.cfg.Safety.AutoPermission.DenyMode = ""
 	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "ask" {
 		t.Fatal("Ask me did not ask the human about a block")
 	}
-	s.cfg.Safety.AutoPermission.DenyMode = ""
-	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "deny" || got.Reason != "suspicious edit" {
-		t.Fatalf("a block does not go to the agent by default: %+v", got)
-	}
 	s.cfg.Safety.AutoPermission.DenyMode = "deny"
+	if got := s.permissionReviewer(a)(t.Context(), reviewRequest(call, params, safety.RiskProjectWrite), func(turnloop.AgentEvent) {}); got.Decision != "deny" || got.Reason != "suspicious edit" {
+		t.Fatalf("a block did not go to the agent as configured: %+v", got)
+	}
 	calls.Store(0)
 	review := s.permissionReviewer(a)
 	var denials atomic.Int32

@@ -206,7 +206,7 @@ func TestSettingsShellDiscoveryTracksLocalAttachOnTheExistingTopic(t *testing.T)
 	}
 	t.Setenv("PATH", hostDir)
 	t.Setenv("SHELL", "")
-	remote := attachingEnvironmentClient(t, r, corewire.CarrierSSH, "settings-core-host")
+	remote := attachingEnvironmentClient(t, r, corewire.CarrierWeb, "settings-core-host")
 	local := attachingEnvironmentClient(t, r, corewire.CarrierLocal, "settings-host-attach")
 	attach := func(c *coreclient.Client, env []string) string {
 		t.Helper()

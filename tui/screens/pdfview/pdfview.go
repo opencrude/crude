@@ -9,6 +9,7 @@
 package pdfview
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/pdfdoc"
+	"crude/tui/recolor"
 	"crude/tui/rendering"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
@@ -107,6 +109,8 @@ type Screen struct {
 
 	graphics              tea.ImageProtocol
 	cellWidth, cellHeight int
+	// original keeps the document's own colors on a dark theme.
+	original bool
 
 	viewport ui.Rect // the pages, in local cells
 	barX     int     // column of the scrollbar, or -1
@@ -557,6 +561,18 @@ func (s *Screen) SetImageGraphics(protocol tea.ImageProtocol, cellWidth, cellHei
 	return true
 }
 
+// SetOriginalColors keeps the document's own colors on a dark theme, or
+// adapts its pages to the theme. It reports whether the choice changed.
+func (s *Screen) SetOriginalColors(original bool) bool {
+	if s.original == original {
+		return false
+	}
+	s.original = original
+	s.relayout()
+	s.request()
+	return true
+}
+
 // SetTokens applies theme tokens.
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	if tokens == nil {
@@ -698,6 +714,10 @@ func (s *Screen) colors() palette {
 	rgba := func(v [3]uint8) [4]uint8 { return [4]uint8{v[0], v[1], v[2], 255} }
 	p := palette{bg: rendering.CellPixelColor(s.tokens.Color(ui.ColorBg)),
 		edge: rendering.CellPixelColor(s.tokens.Color(ui.ColorBorder))}
+	if !s.original {
+		// Pages made for paper take the pane's background and text color.
+		p.page = recolor.NewTheme(p.bg, rendering.CellPixelColor(s.tokens.Color(ui.ColorFg)))
+	}
 	m, c, sel := rgba(soften(ui.ColorWarning, .45)), rgba(soften(ui.ColorAccent, .25)), rgba(soften(ui.ColorTextSelection, .35))
 	p.match.R, p.match.G, p.match.B, p.match.A = m[0], m[1], m[2], m[3]
 	p.current.R, p.current.G, p.current.B, p.current.A = c[0], c[1], c[2], c[3]
@@ -777,6 +797,10 @@ func (s *Screen) request() {
 			}
 		}
 	}
+	// Prefetch only what the pane can keep next to the visible tiles. A
+	// prefetched tile that pushes a shown one out of the budget makes the
+	// view draw and upload that tile again on every frame.
+	prefetch := s.prefetchRows(visible, ahead, behind, colRange[1]-colRange[0]+1)
 	// Text-only terminals should not have to wait behind rasterization.
 	if !s.wantsText() {
 		add(visible)
@@ -798,10 +822,58 @@ func (s *Screen) request() {
 		add(visible)
 	}
 	if !s.wantsText() || s.reading.page == nil {
-		add(ahead)
-		add(behind)
+		for _, row := range prefetch {
+			add([2]int{row, row})
+		}
 	}
 	s.renderer.want(jobs)
+}
+
+// tileBudget is the pane's target for retained tile pictures. The tiles in
+// view stay whatever they cost; prefetched rows use what is left.
+const tileBudget = 48 << 20
+
+// tileCost estimates what one tile of the current grid keeps: its pixels,
+// the encoded Kitty picture and the placeholder of each cell.
+func (s *Screen) tileCost() int {
+	l := s.layout
+	n := (s.grid.w + l.cellW) * (s.grid.h + l.cellH) * 4
+	if s.native() && s.graphics == tea.ImageKitty {
+		n *= 2
+	}
+	if s.native() {
+		n += (s.grid.w/max(1, l.cellW) + 1) * (s.grid.h/max(1, l.cellH) + 1) * 32
+	}
+	return max(1, n)
+}
+
+// prefetchRows returns the tile rows to draw beyond the view, nearest
+// first: two rows ahead for each row behind, as far as the budget allows.
+func (s *Screen) prefetchRows(visible, ahead, behind [2]int, cols int) []int {
+	if cols <= 0 {
+		return nil
+	}
+	shown := max(0, visible[1]-visible[0]+1) * cols
+	room := (min(maxShownTiles, tileBudget/s.tileCost()) - shown) / cols
+	var out []int
+	next, back := max(ahead[0], visible[1]+1), min(behind[1], visible[0]-1)
+	for room > 0 && (next <= ahead[1] || back >= behind[0]) {
+		for range 2 {
+			if room > 0 && next <= ahead[1] {
+				out = append(out, next)
+				next++
+				room--
+			}
+		}
+		if room > 0 && back >= behind[0] && back >= 0 {
+			out = append(out, back)
+			back--
+			room--
+		} else if next > ahead[1] {
+			break
+		}
+	}
+	return out
 }
 
 // tileRows returns the tile rows that meet document rows y0..y1.
@@ -849,20 +921,68 @@ func (s *Screen) touch(k tileKey) {
 	s.tileUse[k] = s.useClock
 }
 
-// evictTiles keeps the most recently used tiles.
+// evictTiles keeps the budget. It never drops a tile the view shows: it
+// drops replaced highlights first, then the tiles farthest from the view,
+// the least recently used of equals first.
 func (s *Screen) evictTiles() {
-	for len(s.tiles) > maxShownTiles || len(s.tiles) > 1 && s.tileBytes > 48<<20 {
-		var oldest tileKey
-		at := uint64(math.MaxUint64)
-		for k := range s.tiles {
-			if u := s.tileUse[k]; u < at {
-				oldest, at = k, u
+	if len(s.tiles) <= maxShownTiles && s.tileBytes <= tileBudget {
+		return
+	}
+	rows, cols := s.visibleSpans()
+	shown := make(map[*tile]bool, len(rows)*len(cols))
+	for _, r := range rows {
+		for _, c := range cols {
+			if t := s.shownTile(r.tile, c.tile); t != nil {
+				shown[t] = true
 			}
 		}
-		s.tileBytes -= s.tiles[oldest].cost()
-		delete(s.tiles, oldest)
-		delete(s.tileUse, oldest)
 	}
+	distance := func(k tileKey) int {
+		d := 0
+		if len(rows) > 0 {
+			d = max(0, rows[0].tile-k.row, k.row-rows[len(rows)-1].tile)
+		}
+		if len(cols) > 0 {
+			d += max(0, cols[0].tile-k.col, k.col-cols[len(cols)-1].tile)
+		}
+		return d
+	}
+	type candidate struct {
+		key      tileKey
+		distance int
+		use      uint64
+	}
+	victims := make([]candidate, 0, len(s.tiles))
+	for k, t := range s.tiles {
+		if shown[t] {
+			continue
+		}
+		d := distance(k)
+		if current := s.shownMarks(k.row, k.col); k.layout != s.layoutID || k.marks != current && s.tiles[tileKey{layout: k.layout, row: k.row, col: k.col, marks: current}] != nil {
+			d = math.MaxInt // replaced by the tile with the current highlights
+		}
+		victims = append(victims, candidate{k, d, s.tileUse[k]})
+	}
+	slices.SortFunc(victims, func(a, b candidate) int {
+		if a.distance != b.distance {
+			return cmp.Compare(b.distance, a.distance)
+		}
+		return cmp.Compare(a.use, b.use)
+	})
+	for _, v := range victims {
+		if len(s.tiles) <= maxShownTiles && s.tileBytes <= tileBudget {
+			return
+		}
+		s.tileBytes -= s.tiles[v.key].cost()
+		delete(s.tiles, v.key)
+		delete(s.tileUse, v.key)
+	}
+}
+
+// shownMarks is the highlight hash the view wants on tile (row, col).
+func (s *Screen) shownMarks(row, col int) uint64 {
+	x, y, w, h := s.layout.tileRect(s.grid, row, col)
+	return hashMarks(s.tileMarks(image.Rect(x, y, x+w, y+h)))
 }
 
 // shownTile returns the picture to show for a tile: its own, or the same
@@ -893,7 +1013,7 @@ func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlac
 	cw, ch := s.cellWidth, s.cellHeight
 	appendTile := func(t *tile) {
 		size := t.pixels.Rect.Size()
-		out = append(out, tea.ImagePlacement{Image: t.image, Columns: size.X / cw, Rows: size.Y / ch,
+		out = append(out, tea.ImagePlacement{KeepUpload: true, Image: t.image, Columns: size.X / cw, Rows: size.Y / ch,
 			Protocol: s.graphics, CellWidth: cw, CellHeight: ch})
 	}
 	for _, r := range rows {

@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/screens/filepicker"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
@@ -14,6 +15,29 @@ type folderPopup struct {
 	frame   *ui.ComponentWidget
 	surface *surface.Surface
 	cmd     tea.Cmd
+}
+
+// openSortMenu opens the sort choices below the picker's sort control.
+func (m *Model) openSortMenu() {
+	anchor, ok := m.host.ScreenRect(filepicker.SortID)
+	if m.menu != nil || !ok || anchor.Empty() {
+		return
+	}
+	menu := &folderPopup{}
+	if state := m.picker.SortMenu(func(cmd tea.Cmd) { menu.cmd = cmd }); state != nil {
+		m.openFolderPopup(menu, state, anchor.X, anchor.Y+anchor.H)
+	}
+}
+
+func (m *Model) openFolderPopup(menu *folderPopup, state *ui.ContextMenuState, x, y int) {
+	menu.frame = ui.BuildContextMenuFrame(m.host.Theme(), state)
+	w, h := menu.frame.Measure(m.surf.Width(), m.surf.Height())
+	menu.surface = surface.NewSurface("folder-menu", w, h, cell.BlankCell(m.host.Tokens().Color(ui.ColorPopupBg)))
+	menu.surface.SetPosition(max(0, min(x, m.surf.Width()-w)), max(0, min(y, m.surf.Height()-h)))
+	menu.surface.SetZOrder(1)
+	menu.frame.Host().Resize(w, h)
+	menu.frame.Host().Layout()
+	m.menu = menu
 }
 
 func (m *Model) folderMenuInput(msg tea.Msg) (tea.Cmd, bool) {
@@ -28,14 +52,7 @@ func (m *Model) folderMenuInput(msg tea.Msg) (tea.Cmd, bool) {
 		if state == nil {
 			return nil, true
 		}
-		menu.frame = ui.BuildContextMenuFrame(m.host.Theme(), state)
-		w, h := menu.frame.Measure(m.surf.Width(), m.surf.Height())
-		menu.surface = surface.NewSurface("folder-menu", w, h, cell.BlankCell(m.host.Tokens().Color(ui.ColorPopupBg)))
-		menu.surface.SetPosition(min(click.X, m.surf.Width()-w), min(click.Y, m.surf.Height()-h))
-		menu.surface.SetZOrder(1)
-		menu.frame.Host().Resize(w, h)
-		menu.frame.Host().Layout()
-		m.menu = menu
+		m.openFolderPopup(menu, state, click.X, click.Y)
 		return nil, true
 	}
 	switch v := msg.(type) {

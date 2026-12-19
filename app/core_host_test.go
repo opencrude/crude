@@ -3,8 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -340,184 +338,69 @@ func TestIdleCoreExitsAfterGraceAndServerModeStays(t *testing.T) {
 	}
 }
 
-func TestCoreStdioRelaysFramedConnection(t *testing.T) {
+// The first shell starts the core; a second, simultaneous shell shares its
+// workspace, and closing the first leaves the second and the core running.
+func TestFirstCoreStartSharesTheWorkspaceWithASecondShell(t *testing.T) {
 	home := coreTestHome(t)
-	exe, err := os.Executable()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	first, err := ConnectCore(ctx, home, core.NewClientID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	client, closeRelay := startCoreStdioClient(t, ctx, exe)
-	if client.LocalHost() {
-		t.Fatal("SSH relay granted local host administration")
+	if !first.LocalHost() {
+		t.Fatal("a same-user local shell lost local host administration")
 	}
-	var access coreprotocol.RemoteAccessView
-	err = client.Call(ctx, "", coreprotocol.RemoteAccessRead, &coreprotocol.Empty{}, &access)
-	var fault *coreprotocol.Fault
-	if !errors.As(err, &fault) || fault.Code != "forbidden" {
-		t.Fatalf("SSH session could read host administration: %v", err)
-	}
-	root := filepath.Join(home, "remote-project")
+	root := filepath.Join(home, "project")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	remote := attach(t, client, root)
-	if remote.WorkspaceID == "" {
-		t.Fatal("attach through relay returned no workspace")
-	}
-	// The first window was remote. A simultaneous desktop attachment must
-	// share the workspace without giving the relay local administration.
-	local, err := ConnectCore(ctx, home, core.NewClientID())
+	opened := attach(t, first, root)
+	second, err := ConnectCore(ctx, home, core.NewClientID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer local.Close()
-	if got := attach(t, local, root); got.WorkspaceID != remote.WorkspaceID || !local.LocalHost() || client.LocalHost() {
-		t.Fatal("local and remote windows lost workspace or access isolation")
+	defer func() { _ = second.Close() }()
+	if got := attach(t, second, root); got.WorkspaceID != opened.WorkspaceID {
+		t.Fatal("two shells on one computer opened different workspaces")
 	}
-	closeRelay()
-	if _, err := CoreStatus(ctx, home); err != nil || local.Err() != nil {
-		t.Fatalf("desktop lost the core when the SSH relay closed: %v, %v", err, local.Err())
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
 	}
-	_ = local.Close()
-	status, err := CoreStatus(ctx, home)
-	if err != nil || status.Clients != 0 || len(status.Workspaces) != 1 {
-		t.Fatalf("relay shutdown affected retained core or leaked session: %+v %v", status, err)
+	if _, err := CoreStatus(ctx, home); err != nil || second.Err() != nil {
+		t.Fatalf("the second shell lost the core when the first closed: %v, %v", err, second.Err())
 	}
 }
 
-// Use the actual CLI entry point and SSH stream compression, not SingleCarrier's
-// uncompressed local transport. stderr is diagnostics; stdout is binary traffic.
-func startCoreStdioClient(t *testing.T, ctx context.Context, exe string) (*coreclient.Client, func()) {
-	t.Helper()
-	relay := exec.CommandContext(ctx, exe, "--core-stdio")
-	stdin, err := relay.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
+// TestStartCoreFromThisImage is a helper process: with CRUDE_TEST_START_CORE
+// set to a profile, it starts that profile's core from its own executable,
+// like a shell does, and quits.
+func TestStartCoreFromThisImage(t *testing.T) {
+	home := os.Getenv("CRUDE_TEST_START_CORE")
+	if home == "" {
+		return
 	}
-	stdout, err := relay.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var diagnostic bytes.Buffer
-	relay.Stderr = &diagnostic
-	if err := relay.Start(); err != nil {
-		t.Fatal(err)
-	}
-	carrier := corewire.NewMux(stdioConn{Reader: stdout, WriteCloser: stdin}, corewire.CarrierSSH, true)
-	var once sync.Once
-	var client *coreclient.Client
-	closeRelay := func() {
-		t.Helper()
-		once.Do(func() {
-			if client != nil {
-				_ = client.Close()
-			} else {
-				_ = carrier.Close()
-			}
-			if err := relay.Wait(); err != nil {
-				t.Errorf("stdio relay exit: %v; stderr: %s", err, diagnostic.String())
-			} else if diagnostic.Len() != 0 {
-				t.Errorf("stdio relay diagnostics on clean exit: %s", diagnostic.String())
-			}
-		})
-	}
-	t.Cleanup(closeRelay)
-	var dialOnce sync.Once
-	client, err = coreclient.Dial(ctx, func(context.Context) (corewire.Conn, error) {
-		var conn corewire.Conn
-		dialOnce.Do(func() { conn = carrier })
-		if conn == nil {
-			return nil, coreclient.ErrNoCarrier
-		}
-		return conn, nil
-	}, core.NewClientID())
-	if err != nil {
-		t.Fatalf("dial through stdio relay: %v", err)
-	}
-	return client, closeRelay
-}
-
-func TestCoreStdioEmptyInputDoesNotStartOrDisturbCore(t *testing.T) {
-	for _, running := range []bool{false, true} {
-		t.Run(map[bool]string{false: "absent", true: "running"}[running], func(t *testing.T) {
-			home := coreTestHome(t)
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-			defer cancel()
-			var owner coreOwner
-			if running {
-				client, err := ConnectCore(ctx, home, core.NewClientID())
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer func() { _ = client.Close() }()
-				owner, err = readCoreOwner(home)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			exe, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(ctx, exe, "--core-stdio")
-			var stdout, stderr bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			if err := cmd.Run(); err != nil || stdout.Len() != 0 || stderr.Len() != 0 {
-				t.Fatalf("empty stdio: %v; stdout bytes=%d stderr=%s", err, stdout.Len(), stderr.String())
-			}
-			if !running {
-				if _, err := os.Stat(DataDir(home)); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("empty stdin created core data: %v", err)
-				}
-				return
-			}
-			current, err := readCoreOwner(home)
-			if err != nil || current != owner {
-				t.Fatalf("empty stdin changed retained owner: %+v %v", current, err)
-			}
-			if _, err := CoreStatus(ctx, home); err != nil || coreListenCount(t, home) != 1 {
-				t.Fatalf("empty stdin disturbed retained core: %v", err)
-			}
-		})
-	}
-}
-
-func TestCoreStdioReportsProtocolFaultWithoutDisturbingCore(t *testing.T) {
-	home := coreTestHome(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	// testhome cleared the profile for this process, and the core it starts
+	// runs this executable again, which must then run Main, not the tests.
+	t.Setenv("CRUDE_HOME", home)
+	t.Setenv("CRUDE_APP_TEST_MAIN", "1")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	client, err := ConnectCore(ctx, home, core.NewClientID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = client.Close() }()
-	owner, err := readCoreOwner(home)
-	if err != nil {
+	if err := client.Close(); err != nil {
 		t.Fatal(err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(ctx, exe, "--core-stdio")
-	cmd.Stdin = bytes.NewReader([]byte{0, 255, 0}) // invalid mux frame kind
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err == nil || !strings.Contains(stderr.String(), "protocol violation") {
-		t.Fatalf("malformed stdio was not visible: %v; stderr: %s", err, stderr.String())
-	}
-	current, err := readCoreOwner(home)
-	if err != nil || current != owner {
-		t.Fatalf("invalid peer changed retained owner: %+v %v", current, err)
-	}
-	if _, err := CoreStatus(ctx, home); err != nil || coreListenCount(t, home) != 1 {
-		t.Fatalf("invalid peer disturbed retained core: %v", err)
 	}
 }
 
-type stdioConn struct {
-	io.Reader
-	io.WriteCloser
+// startCoreFrom starts home's core from the executable exe and waits for it.
+func startCoreFrom(t *testing.T, ctx context.Context, exe, home string) {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestStartCoreFromThisImage$", "-test.count=1")
+	cmd.Env = append(os.Environ(), "CRUDE_APP_TEST_MAIN=0", "CRUDE_TEST_START_CORE="+home)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("start the core from %s: %v: %s", exe, err, out)
+	}
 }

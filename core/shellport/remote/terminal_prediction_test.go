@@ -24,9 +24,9 @@ func TestTerminalPredictionImmutableAndUnsafeModes(t *testing.T) {
 		{corewire.CarrierWeb, 45 * time.Millisecond, false, true, false},
 		{corewire.CarrierWeb, 30 * time.Millisecond, true, true, false},
 		{corewire.CarrierWeb, 30 * time.Millisecond, false, false, false},
-		{corewire.CarrierSSH, 170 * time.Millisecond, false, true, true},
-		{corewire.CarrierSSH, 120 * time.Millisecond, false, true, true},
-		{corewire.CarrierSSH, 100 * time.Millisecond, false, true, false},
+		{corewire.CarrierWeb, 170 * time.Millisecond, false, true, true},
+		{corewire.CarrierWeb, 120 * time.Millisecond, false, true, true},
+		{corewire.CarrierWeb, 100 * time.Millisecond, false, true, false},
 		{corewire.CarrierLocal, time.Second, false, false, false},
 		{"", time.Second, false, false, false},
 	} {

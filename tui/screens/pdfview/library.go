@@ -24,6 +24,8 @@ type Library struct {
 	pages     *imagepreview.Cache[*pdfdoc.PageText]
 	sheets    *imagepreview.Cache[*image.RGBA]
 	tiles     *imagepreview.Cache[*raster]
+	// photos keeps each page's photographs, which a dark page keeps.
+	photos *imagepreview.Cache[[]photo]
 }
 
 type parsed struct {
@@ -66,6 +68,7 @@ func NewLibrary() *Library {
 			// Reserve space for both pixels and a lazily encoded PNG.
 			return int64(2*cap(r.pixels.Pix) + 4096)
 		}),
+		photos: imagepreview.NewCache(1<<20, func(b []photo) int64 { return int64(cap(b)*40 + 64) }),
 	}
 }
 
@@ -83,6 +86,7 @@ func (l *Library) Close() {
 	l.pages.Close()
 	l.sheets.Close()
 	l.tiles.Close()
+	l.photos.Close()
 }
 
 var privateID atomic.Uint64
@@ -127,7 +131,7 @@ func (l *Library) open(ctx context.Context, src pdfdoc.Source, password string) 
 func (j *tileJob) rasterKey(content string) string {
 	var b strings.Builder
 	b.WriteString(content)
-	fmt.Fprintf(&b, "/%x/%v/%v/%v", j.scale, j.rect, j.colors.bg, j.colors.edge)
+	fmt.Fprintf(&b, "/%x/%v/%v/%v/%s", j.scale, j.rect, j.colors.bg, j.colors.edge, j.colors.page.Key())
 	for _, p := range j.pages {
 		fmt.Fprintf(&b, "/%d:%v", p.page, p.box)
 	}

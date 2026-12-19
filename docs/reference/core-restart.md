@@ -14,7 +14,7 @@ state and releases only its own shell after readiness.
 This is not `sleep; kill`, an escaped agent background command, a general service
 manager, or a way to confirm goal-resume dialogs. Ordinary cold session opens
 remain passive. Unbound autonomous turns, child agents, external MCP clients and
-SSH shells cannot schedule a local original-terminal handoff.
+remote shells cannot schedule a local original-terminal handoff.
 
 ## Entry points
 

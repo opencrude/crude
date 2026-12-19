@@ -33,6 +33,7 @@ type FormField struct {
 	overlayY        int
 	surfaceRole     SemanticColor
 	surfaceSet      bool
+	darkQR          bool
 	compact         bool
 	hideDescription bool
 	hideModified    bool
@@ -467,7 +468,7 @@ func (ff *FormField) heightAt(width int) int {
 		return 1 + ff.notes(width-ff.labelIndent(), nil)
 	}
 	if ff.field.IsSection() {
-		return 1 + ff.notes(width-DisclosureMarkWidth, nil)
+		return 1 + ff.notes(width, nil)
 	}
 	if ff.field.Type == FieldSeparator || ff.field.Type == FieldSpacer {
 		return 1
@@ -718,6 +719,44 @@ func (ff *FormField) labelWidth() int {
 	return 16
 }
 
+// ActionQRColors switches the visible code between theme and scanner colors.
+const ActionQRColors = "qr.colors"
+
+func qrInk(fg, bg cell.Color) cell.Color {
+	if !bg.IsDefault() && cell.ContrastRatio(fg, bg) < 4.5 {
+		return cell.ContrastInk(bg)
+	}
+	return fg
+}
+
+// QRColorButton offers reversed polarity on dark surfaces. The default
+// code has dark marks and a light quiet zone. The choice lives only as long as this code.
+func (ff *FormField) QRColorButton() (ActionBarButton, bool) {
+	if ff == nil || ff.field.Type != FieldQR || ff.tokens == nil {
+		return ActionBarButton{}, false
+	}
+	bg := ff.surfaceBg()
+	if cell.RelativeLuminance(qrInk(ff.tokens.Color(ColorFg), bg)) <= cell.RelativeLuminance(bg) {
+		return ActionBarButton{}, false
+	}
+	label := "Dark QR"
+	if ff.darkQR {
+		label = "Light QR"
+	}
+	return ActionBarButton{ID: NewID(ff.ID(), "colors"), Label: label, Action: ActionQRColors, Variant: VariantSecondary, Enabled: true}, true
+}
+
+// ToggleQRColors changes only the presentation, never the encoded data.
+func (ff *FormField) ToggleQRColors(bar *ActionBar) EventResult {
+	if ff == nil || ff.Bounds().Empty() || !bar.ActionEnabled(ActionQRColors) {
+		return EventResult{Handled: true}
+	}
+	ff.darkQR = !ff.darkQR
+	button, _ := ff.QRColorButton()
+	bar.SetLabel(ActionQRColors, button.Label)
+	return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
+}
+
 func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
 	r := ff.Bounds()
 	if r.Empty() {
@@ -763,17 +802,18 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 		return
 	}
 	if ff.field.Type == FieldQR {
-		// Never wrap a code or reverse its contrast with a light theme.
+		// Code.String draws the paper with blocks and the marks with
+		// spaces. The four-module quiet zone belongs to the paper.
 		if r.W < ff.field.Width || r.H < ff.field.Rows {
 			buf.WriteString(x, y, rendering.TruncateVisual("Enlarge the window to scan.", r.W, "…"), mutedFG, bg, 0)
 			return
 		}
-		light, dark := valueFG, bg
-		if cell.RelativeLuminance(light) < cell.RelativeLuminance(dark) {
-			light, dark = dark, light
+		paper, ink := bg, qrInk(valueFG, bg)
+		if !ff.darkQR && cell.RelativeLuminance(ink) > cell.RelativeLuminance(paper) {
+			paper, ink = ink, paper
 		}
 		for i, line := range ff.field.Columns {
-			buf.WriteString(x+(r.W-ff.field.Width)/2, y+i, line, light, dark, 0)
+			buf.WriteString(x+(r.W-ff.field.Width)/2, y+i, line, paper, ink, 0)
 		}
 		return
 	}
@@ -799,10 +839,10 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 		}
 		row := DisclosureRow{W: r.W, H: 1, Label: ff.field.Label, Expanded: ff.field.Expanded, Count: ff.sectionCount}
 		row.Paint(buf, x, y, ff.tokens, state)
-		const inset = DisclosureMarkWidth
-		ff.notes(r.W-inset, func(i int, text string, role SemanticColor) {
-			if i+1 < r.H && r.W > inset {
-				buf.WriteString(x+inset, y+i+1, text, ff.tokensColor(role, errorFG), bg, 0)
+		// Notes start under the title, which starts at the field's edge.
+		ff.notes(r.W, func(i int, text string, role SemanticColor) {
+			if i+1 < r.H {
+				buf.WriteString(x, y+i+1, text, ff.tokensColor(role, errorFG), bg, 0)
 			}
 		})
 		return
@@ -914,7 +954,7 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 }
 
 // paintSpacious renders one settings row. The row itself is never filled:
-// focus is an accent edge plus an accent label, and each control is its own
+// focus is an accent label and, in a two-column form, an edge, and each control is its own
 // box on the shared value column, so stacked rows never fuse into one slab
 // and every box edge lines up with the boxes above and below it.
 func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int, ctx PaintContext, focused, hovered bool, bg cell.Color) {
@@ -924,7 +964,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 	inactive := ff.field.Disabled || ff.field.ReadOnly
 
 	indent := ff.labelIndent()
-	if focused && indent > 0 {
+	if focused && !ff.stacked && indent > 0 {
 		edge := DefaultGlyphsFromTokens(ff.tokens).FocusEdge
 		buf.WriteString(x+indent-1, y, edge, accent, bg, 0)
 	}
@@ -1036,10 +1076,8 @@ func (ff *FormField) boxBG(focused, hovered bool, bg cell.Color) cell.Color {
 
 func (ff *FormField) paintSelectBox(buf *surface.CellBuffer, x, y, w int, focused bool, fg, muted, accent, box cell.Color) {
 	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(box))
-	indicator := "▾"
-	if ff.selectOpen {
-		indicator = "▴"
-	}
+	// The same down/up mark as accordion headers: a codicon with a Nerd Font.
+	indicator := AccordionChevron(ff.tokens, ff.selectOpen)
 	text, ink, attr := "", fg, cell.Attrs(0)
 	if ff.field.Type == FieldMultiSelect {
 		labels := make([]string, 0, len(ff.field.Value.Strings()))
@@ -1330,11 +1368,7 @@ func (ff *FormField) paintChoice(buf *surface.CellBuffer, x, y, width int, fg, m
 				break
 			}
 		}
-		if ff.selectOpen {
-			indicator = "▴"
-		} else {
-			indicator = "▾"
-		}
+		indicator = AccordionChevron(ff.tokens, ff.selectOpen)
 	case FieldMultiSelect:
 		labels := make([]string, 0, len(ff.field.Value.Strings()))
 		for _, selectedID := range ff.field.Value.Strings() {
@@ -1346,11 +1380,7 @@ func (ff *FormField) paintChoice(buf *surface.CellBuffer, x, y, width int, fg, m
 			}
 		}
 		text = strings.Join(labels, ", ")
-		if ff.selectOpen {
-			indicator = "▴"
-		} else {
-			indicator = "▾"
-		}
+		indicator = AccordionChevron(ff.tokens, ff.selectOpen)
 	case FieldCycle:
 		text = ff.cycleDisplay()
 	case FieldToggle, FieldCheckbox:

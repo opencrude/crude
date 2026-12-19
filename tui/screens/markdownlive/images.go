@@ -44,7 +44,7 @@ func (c *layoutCtx) paragraphPictures(n *mdsyntax.Node, room int) []placedPictur
 		if img.Link == nil || img.Link.Destination == "" {
 			return nil
 		}
-		got := c.picture(pictureRequest{kind: kindImage, source: img.Link.Destination, maxCols: max(4, room), maxRows: rows})
+		got := c.picture(c.at(pictureRequest{kind: kindImage, source: img.Link.Destination, maxCols: max(4, room), maxRows: rows}, img))
 		if got.pending {
 			got.picture = waitingPicture(kindImage, img.Link.Destination, room, rows)
 		}

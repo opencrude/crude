@@ -20,11 +20,11 @@ import (
 const handshakeTimeout = 10 * time.Second
 
 // Authenticator admits a network carrier's session. A device link returns the
-// device that its handshake authenticated. Local and SSH carriers are
-// authenticated by the operating system and pass nil.
+// device that its handshake authenticated. Local carriers are authenticated
+// by the operating system and pass nil.
 type Authenticator func(context.Context, coreprotocol.Hello) (remoteaccess.Principal, error)
 
-// Serve accepts local carriers (Unix socket, named pipe, SSH stdio relay).
+// Serve accepts local carriers (Unix socket, named pipe).
 // It owns the listener and carrier goroutines, but never closes Runtime.
 func Serve(ctx context.Context, runtime *Runtime, listener net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -59,7 +59,7 @@ func ServeConnection(ctx context.Context, runtime *Runtime, rwc io.ReadWriteClos
 // then every stream the client opens. Losing the carrier leaves the session
 // alive for its grace period; ending the control stream ends the session.
 func ServeCarrier(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth Authenticator) error {
-	if auth == nil && conn.Carrier() != corewire.CarrierLocal && conn.Carrier() != corewire.CarrierSSH {
+	if auth == nil && conn.Carrier() != corewire.CarrierLocal {
 		_ = conn.Close()
 		return errors.New("network carrier requires authentication")
 	}
@@ -127,8 +127,8 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 		return nil, nil, err
 	}
 	if coreprotocol.IsLifecycleStop(body) {
-		// Same-user local authority only. SSH and network admission cannot use
-		// this schema-independent host lifecycle channel.
+		// Same-user local authority only. Network admission cannot use this
+		// schema-independent host lifecycle channel.
 		if auth != nil || conn.Carrier() != corewire.CarrierLocal {
 			return nil, nil, errors.New("lifecycle stop requires the local host")
 		}
@@ -175,10 +175,7 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 	if draining {
 		return refuse("core_draining", "core is draining; retry after its owner finishes shutting down")
 	}
-	if auth != nil && hello.SSHRelay {
-		return refuse("unauthorized", "a network carrier cannot claim SSH authentication")
-	}
-	if hello.Device != "" && (auth != nil || hello.SSHRelay || conn.Carrier() != corewire.CarrierLocal) {
+	if hello.Device != "" && (auth != nil || conn.Carrier() != corewire.CarrierLocal) {
 		return refuse("unauthorized", "only a local connection can narrow itself to a paired device")
 	}
 	runtime.remoteMu.Lock()
@@ -226,7 +223,7 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 	} else {
 		c.mu.Lock()
 		c.principal = principal
-		c.localHost = auth == nil && conn.Carrier() == corewire.CarrierLocal && !hello.SSHRelay && hello.Device == ""
+		c.localHost = auth == nil && conn.Carrier() == corewire.CarrierLocal && hello.Device == ""
 		c.mu.Unlock()
 	}
 	runtime.remoteMu.Unlock()

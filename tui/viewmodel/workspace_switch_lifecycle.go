@@ -66,7 +66,7 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	m.closeEditorGhost()
 	m.clearConnectionHover()
 	m.cancelRemoteSettings()
-	m.cancelRemoteEditor()
+	m.cancelRemoteFlows()
 	m.fenceLiveDocumentTopics()
 	m.setWheelHost(nil)
 	comparisonReflow := m.comparison.reflow || m.comparison.reflowCancel != nil

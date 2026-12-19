@@ -78,7 +78,7 @@ func TestRestartOpenedWindowConnectsAgainWhileTheOldCoreCloses(t *testing.T) {
 	defer stop()
 	for name, retry := range map[string]bool{
 		"ordinary window":   restartedForUpdate(t.Context(), CLIFlags{}, failed),
-		"ssh window":        restartedForUpdate(t.Context(), CLIFlags{olderCoreRestarting: true, SSHHost: "host"}, failed),
+		"handover window":   restartedForUpdate(t.Context(), CLIFlags{olderCoreRestarting: true, CoreHandover: "/manifest"}, failed),
 		"cancelled start":   restartedForUpdate(cancelled, restart, failed),
 		"wait used up":      restartedForUpdate(expired, restart, failed),
 		"access problem":    restartedForUpdate(t.Context(), restart, &os.PathError{Op: "open", Path: "x", Err: os.ErrPermission}),

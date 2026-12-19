@@ -4,13 +4,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // DirectoryEntry is presentation-neutral metadata for one browser row.
+// ModTime and Size are zero when the entry's metadata cannot be read;
+// folders have no size.
 type DirectoryEntry struct {
-	Name  string
-	Path  string
-	IsDir bool
+	Name    string
+	Path    string
+	IsDir   bool
+	ModTime time.Time
+	Size    int64
 }
 
 // DirectoryListing is a canonical directory path and its immediate children.
@@ -41,9 +46,16 @@ func readDirectory(
 	}
 	listing := DirectoryListing{Path: abs, Entries: make([]DirectoryEntry, 0, len(entries))}
 	for _, entry := range entries {
-		listing.Entries = append(listing.Entries, DirectoryEntry{
-			Name: entry.Name(), Path: filepath.Join(abs, entry.Name()), IsDir: entry.IsDir(),
-		})
+		item := DirectoryEntry{Name: entry.Name(), Path: filepath.Join(abs, entry.Name()), IsDir: entry.IsDir()}
+		// Sorting by date or size needs the metadata; a vanished entry
+		// keeps its name and sorts as unknown.
+		if info, err := entry.Info(); err == nil {
+			item.ModTime = info.ModTime()
+			if !item.IsDir {
+				item.Size = info.Size()
+			}
+		}
+		listing.Entries = append(listing.Entries, item)
 	}
 	return listing, nil
 }

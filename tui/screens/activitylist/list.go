@@ -36,19 +36,14 @@ const (
 	// header the user clicked or toggled with Enter, Space, Left or Right.
 	// The owner decides and re-publishes with SetSections.
 	ActionToggleSection = "sidebar.toggle-section"
+	// ActionLeaveBody is sent by a SectionBody when the keyboard leaves
+	// it. Payload: LeaveBody.
+	ActionLeaveBody = "sidebar.leave-body"
 )
 
 // treePrefixWidth reserves the icon before clipping deep tree connectors.
 func treePrefixWidth(item ui.ListItem, width, iconWidth int) int {
 	return min(3*item.Depth, max(0, width-4-iconWidth))
-}
-
-func (l *sidebarList) foldSlot(item ui.ListItem, width, iconWidth int) ui.DisclosureMark {
-	prefix := treePrefixWidth(item, width, iconWidth)
-	if !l.foldDepths[item.Depth] || item.Command || width-2-prefix <= ui.DisclosureMarkWidth+iconWidth+2 {
-		return ui.DisclosureMark{}
-	}
-	return ui.DisclosureMark{X: 1 + prefix, W: ui.DisclosureMarkWidth, H: 1, Expanded: !item.Folded}
 }
 
 // doubleClickWindow matches the picker screens' click-arming interval.
@@ -79,9 +74,14 @@ type Screen struct {
 	// search and the list (the Settings scope switch).
 	toolbar ui.Component
 	footer  ui.Component
-	heading string
-	icon    string
-	badge   string
+	flush   bool // NewPanel: no leading inset beside a rail
+	// selection shares the search row with group actions while rows are
+	// marked; selectionActions names them for the marked rows.
+	selection        *ui.ActionBar
+	selectionActions func([]ui.ListItem) []ui.ActionBarButton
+	heading          string
+	icon             string
+	badge            string
 }
 
 func New(th *theme.Theme) *Screen {
@@ -102,6 +102,17 @@ func NewPicker(th *theme.Theme, id ui.ComponentID) *Screen {
 // SetPickerFocus keeps the keyboard choice visible while typing a query.
 func (s *Screen) SetPickerFocus(focused bool) {
 	s.list.pickerFocus = focused && s.back != nil
+}
+
+// NewPanel mounts the navigator in a docked panel or a panel window: search
+// above one list that fills the panel. The panel owns its edges, so there is
+// no divider and no Back button.
+func NewPanel(th *theme.Theme, id ui.ComponentID) *Screen {
+	s := NewNavigator(th, id, nil)
+	s.divider = nil
+	// The panel's other pages start at its edge; so do this search and rows.
+	s.flush, s.list.inset = true, 0
+	return s
 }
 
 // NewNavigator builds an independent sidebar with an optional fixed footer.
@@ -307,7 +318,7 @@ func (s *Screen) RevealSection(id string) bool {
 }
 
 func (s *Screen) headerTitle() panelchrome.Title {
-	return panelchrome.Title{Icon: s.icon, Badge: s.badge}
+	return panelchrome.Title{Icon: s.icon, Badge: s.badge, Flush: s.flush}
 }
 
 // SetItems shows one plain list and replaces its unfiltered source data. The
@@ -352,7 +363,6 @@ func (s *Screen) applyFilter() {
 			sec.closedInSearch = false
 		}
 	}
-	clear(s.list.foldDepths)
 	for _, sec := range s.list.sections {
 		items := sec.source
 		if !query.Empty() {
@@ -368,9 +378,6 @@ func (s *Screen) applyFilter() {
 		}
 		sec.count = 0
 		for _, item := range items {
-			if item.Foldable {
-				s.list.foldDepths[item.Depth] = true
-			}
 			if item.Selectable() && !item.Command && (!sec.countRoots || item.Depth == 0 || s.list.filtering) {
 				sec.count++
 			}
@@ -549,6 +556,13 @@ func (s *Screen) Children() []ui.Component {
 		for _, sec := range s.list.sections {
 			out = append(out, sec.scrollbar)
 		}
+		// Bodies follow the list, so they paint over its rows and take the
+		// pointer there.
+		for _, sec := range s.list.sections {
+			if sec.body != nil && sec.open {
+				out = append(out, sec.body)
+			}
+		}
 	}
 	if s.divider != nil {
 		out = append(out, s.divider)
@@ -562,7 +576,44 @@ func (s *Screen) Children() []ui.Component {
 	if s.footer != nil {
 		out = append(out, s.footer)
 	}
+	if s.selection != nil {
+		out = append(out, s.selection)
+	}
 	return out
+}
+
+// SetSelectionBar gives marked rows joined group actions on the search row,
+// as the other Workspace pages do. actions names the buttons for the marked
+// rows in display order; the bar's own Clear button ends them.
+func (s *Screen) SetSelectionBar(bar *ui.ActionBar, actions func([]ui.ListItem) []ui.ActionBarButton) {
+	s.selection, s.selectionActions = bar, actions
+}
+
+// MarkedItems returns the checked rows in display order, never the cursor.
+func (s *Screen) MarkedItems() []ui.ListItem {
+	var out []ui.ListItem
+	for _, sec := range s.list.sections {
+		marks := sec.list.Marks()
+		if marks.Count() == 0 {
+			continue
+		}
+		for _, row := range sec.list.Items() {
+			if marks.Has(row.ID) {
+				if item, ok := row.Payload.(ui.ListItem); ok {
+					out = append(out, item)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// ClearMarks releases every check and returns the keyboard to the rows.
+func (s *Screen) ClearMarks() ui.EventResult {
+	for _, sec := range s.list.sections {
+		sec.list.Marks().Clear()
+	}
+	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: s.list.ID()}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 }
 
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
@@ -614,14 +665,26 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.footer.Layout(ctx, ui.Rect{X: panelchrome.PadLeft, Y: r.H - h, W: max(0, contentW-panelchrome.PadLeft-1), H: h})
 		listH -= h
 	}
-	s.list.place(listH)
+	s.list.place(contentW, listH)
 	listW := s.listWidth(r)
+	if listW != contentW {
+		// A scrollbar beside another section narrows every body.
+		s.list.place(listW, listH)
+	}
 	if s.filter != nil {
 		field := s.headerTitle().FieldRect(listW)
 		if s.back != nil {
 			w := s.back.Measure(ctx, ui.Loose(field.W, field.H)).W
 			s.back.Layout(ctx, ui.Rect{X: field.X, W: w, H: field.H})
 			field.X, field.W = field.X+w, field.W-w
+		}
+		if s.selection != nil {
+			marked := s.MarkedItems()
+			var actions []ui.ActionBarButton
+			if len(marked) > 0 && s.selectionActions != nil {
+				actions = s.selectionActions(marked)
+			}
+			field.W = s.selection.LayoutSelection(ctx, field, 12, len(marked), actions...)
 		}
 		s.filter.Layout(ctx, field)
 	}
@@ -641,6 +704,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			}
 			barW := contentW - listW
 			sec.scrollbar.Layout(ctx, ui.Rect{X: contentW - barW, Y: listY + sec.bodyY, W: barW, H: sec.bodyH})
+		}
+		for _, sec := range s.list.sections {
+			if sec.body != nil && sec.open {
+				sec.body.Layout(ctx, ui.Rect{Y: listY + sec.bodyY, W: listW, H: max(0, sec.bodyH)})
+			}
 		}
 	}
 	if s.phone && s.divider != nil {
@@ -743,6 +811,28 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	return ui.EventResult{}
 }
 
+// HandleAction returns the keyboard from a section body to the list.
+func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	leave, ok := action.Payload.(LeaveBody)
+	if action.ID != ActionLeaveBody || !ok || s.list == nil || !s.list.leaveBody(leave) {
+		return ui.EventResult{}
+	}
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus, Action: &ui.Action{ID: "ui.focus", Payload: s.list.ID()}}
+}
+
+// FocusSectionHeader puts the keyboard cursor on the header of section id.
+// The caller moves keyboard focus to the list.
+func (s *Screen) FocusSectionHeader(id string) bool {
+	for index, sec := range s.list.sections {
+		if sec.id == id && sec.titled() {
+			s.list.pointerHeader = false
+			s.list.cursor, s.list.onHeader = index, true
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: s.heading}
 }
@@ -753,6 +843,7 @@ func (s *Screen) EnableRowActions(enabled bool) {
 	if enabled {
 		action = ActionRowMenu
 	}
+	s.list.rowActions = enabled
 	for _, sec := range s.list.sections {
 		sec.list.SetRowActions(action)
 	}

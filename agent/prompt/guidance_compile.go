@@ -35,11 +35,8 @@ func CompiledGuidance(digest string, sourceBytes int, manifest, ledger string) s
 </loaded_project_guidance>`, digest, sourceBytes, XMLText(manifest), XMLText(ledger), GuidanceIntakeComplete)
 }
 
-func GuidanceDeferredResult(errorText string) string {
-	if errorText != "" {
-		return "Error: complete project guidance could not be read; no call in this batch was executed: " + errorText +
-			". Your run continues. Batches that need this guidance stay deferred while it is unreadable; report the blocker (to your parent or the user) if it persists."
-	}
+// GuidanceDeferredResult explains an unexecuted call after a rule change.
+func GuidanceDeferredResult() string {
 	return "Applicable project guidance is new or changed. This call was not executed. Review the supplied complete guidance update before deciding whether to retry."
 }
 

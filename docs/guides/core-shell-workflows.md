@@ -135,25 +135,19 @@ profiles are exclusive OS-locked durable namespaces. Use different names for
 concurrent shells; reuse the same name for crash-left private recovery. Omitting
 it requires stable terminal/tmux identity, not PID-derived storage.
 
-## SSH and invocation selection
+## Remote computers and invocation selection
 
-Install `crude` on the remote account's PATH, configure public-key authentication
-and verify the server host key through a trusted channel before adding it to
-known_hosts. The remote workspace is a remote path:
-
-```sh
-crude --ssh build-host --workspace /srv/projects/example \
-  --ssh-user developer --ssh-port 22 --ssh-identity "$HOME/.ssh/id_ed25519" \
-  --client-profile remote-review
-```
-
-SSH uses fixed inspect/install/launch helpers and `crude --core-stdio`; no
-project path enters remote shell command interpolation. Strict host-key checking,
-no PTY, no forwarding,
-no shared control session and noninteractive authentication are enforced. Do not
-work around unknown/replaced keys with verification disabled. The stdio bridge
-attaches to/autostarts the remote core; it is not an unauthenticated TCP service.
-SSH diagnostics keep a sanitized bounded 4 KiB stderr tail.
+A shell reaches another computer only through a paired HTTPS link; there is no
+command-line remote flag. Both computers must run the same Crude release. On
+the host, turn on **Settings › Remote access** with a reachable listen address,
+open **Remotes › Pair a device** and copy the pairing link. On the client, open
+**Remotes › Add a connection**, paste the link and select **Pair**. Compare the
+seven emoji on both screens, select **They match**, then accept the device on
+the host. The saved connection appears under **Connections**; its **Open
+folder…** browses the host's folders. A headless server runs the retained core
+with `crude --core --server` and a `crude` shell in tmux on the same account
+for the pairing step. The [client connection manager](../reference/network.md#client-connection-manager)
+describes the saved connection and its recovery.
 
 Session create/open accepts `--account ACCOUNT_ID --model MODEL`, optional
 `--provider PROVIDER_ID` and additive `--system 'profile instructions'`. Explicit
@@ -207,7 +201,7 @@ not multi-tenant isolation.
 
 | Concern | Owners to inspect |
 |---|---|
-| CLI/core lifetime and SSH selection | `app/cli.go`, `app/shell_client.go`, `app/core_host.go`, `core/corewire/ssh.go` |
+| CLI/core lifetime and remote selection | `app/cli.go`, `app/shell_client.go`, `app/core_host.go`, `app/remote_backend.go`, `core/remote_transport.go` |
 | Typed boundary and receipts | `core/coreprotocol/`, `core/server.go`, `core/internal/receipts/`, `core/coreclient/client.go`, `core/shellport/remote/` |
 | Live editor admission and replicas | `core/shellport/live_documents.go`, `tui/viewmodel/live_editor.go`, `tui/editor/shared_document.go` |
 | Durable text/undo/rename and watching | `workspace/livedoc/service.go`, `workspace/livedoc/state.go`, `workspace/livedoc/delta.go`, `workspace/livedoc/files.go`, `workspace/livedoc/watch.go`, `core/internal/filewatch/` |
@@ -230,23 +224,19 @@ outcomes; staged uploads publish only through a separate exact durable command.
 
 Use a prebuilt final binary and **new** evidence directories. These harnesses own
 isolated HOME/core/tmux processes; never substitute the user's live core. They
-produce tmux text evidence, not screenshots. SSH requires installed OpenSSH
-client/server and a nonroot owned evidence path compatible with StrictModes.
+produce tmux text evidence, not screenshots.
 
 ```sh
 BIN=/absolute/path/to/crude
 python3 scripts/core_shell_acceptance.py --binary "$BIN" --out "$CRUDE_TEMP_DIR/shell-final"
-python3 scripts/core_ssh_acceptance.py --binary "$BIN" --out "$CRUDE_TEMP_DIR/ssh-final"
 python3 scripts/core_editor_acceptance.py --binary "$BIN" --out-new "$CRUDE_TEMP_DIR/editor-final"
 ```
 
 Inspect each retained result JSON, per-stage captures and process cleanup, not
 just exit status. The shell harness exercises ten real CLI shells, origin death,
 peer Yes, peer Escape Stop and zero-client server completion plus passive attach,
-and samples twenty retained workspaces. The SSH harness uses genuine loopback
-sshd and verifies unknown/replaced host-key rejection and two-shell stream
-survival. Loopback shares a filesystem; it does not prove distinct-host source
-or desktop handling. The editor harness enters via real tree/palette/keyboard,
+and samples twenty retained workspaces. It shares one filesystem; it does not
+prove distinct-host source or desktop handling. The editor harness enters via real tree/palette/keyboard,
 not direct RPC. It chooses restricted mode in a disposable project, accepts a
 restored editor without requiring the launcher, cancels dirty close, and
 checks that both shell processes detach before restarting their private core.
@@ -277,9 +267,9 @@ Verify protected named-pipe ACL/network-logon rejection, concurrent autostart,
 crash-left ownership, detach/cancellation, ConPTY input/resize/replies, shared
 unsaved text/author undo/recovery and desktop effects. Record native results and
 close only owned windows/processes. A Linux cross-build cannot satisfy these.
-On two genuinely separate hosts repeat SSH shared editor/save/rename/search,
+On two genuinely separate hosts repeat paired-link shared editor/save/rename/search,
 media/cache/desktop and reconnect journeys with no client copy of the project.
-Reject unknown and replaced host keys without launching work. Record host/OS,
+Refuse an unpaired device and a changed core identity without launching work. Record host/OS,
 binary identity, exact requests/evidence and cleanup without credentials.
 
 ## Evidence boundary at this documentation update
@@ -295,5 +285,5 @@ The current v2 implementation and still-open thresholds/matrix live in the
 [active v2 acceptance plan](../plans/core-protocol-v2.md). Its checkpoint separates
 parent-reported focused results from unrun repository-wide, native and distinct-
 host gates. A source audit or documentation check is not product acceptance.
-Native Windows, distinct-host SSH, exact PTY-write latency, outer-terminal frame
+Native Windows, distinct-host paired links, exact PTY-write latency, outer-terminal frame
 rate and per-feature visual/fuzz journeys require their own current evidence.

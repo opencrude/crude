@@ -634,7 +634,7 @@ func (s *Session) submitFreshPlanReview(ctx context.Context, agentID string, pri
 		// Once the intent is bound, this worker owns the durable decision,
 		// including if the shell disconnects before the reply.
 		ctx = context.WithoutCancel(ctx)
-		receipt, err := destination.queueInput(intent.AgentID, *input, 0, func(items []QueuedInput) error {
+		receipt, err := destination.queueInput(intent, *input, func(items []QueuedInput) error {
 			if len(items) != 1 || items[0].Input.InternalID != intent.InputID {
 				return errors.New("the destination already has an input")
 			}
@@ -729,7 +729,7 @@ func (s *Session) submitPlanReview(ctx context.Context, agentID string, input pr
 		clear = []string{planModeKey}
 	}
 	modeChanged := false
-	_, err = s.queueInput(intent.AgentID, intent.request.input, intent.DraftRevision, func(items []QueuedInput) error {
+	_, err = s.queueInput(intent, intent.request.input, func(items []QueuedInput) error {
 		queued, err := json.Marshal(items)
 		if err != nil {
 			return err

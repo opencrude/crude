@@ -107,7 +107,7 @@ func (s *DataUpdateServer) Serve(ctx context.Context, listener *HandoffListener)
 	}
 }
 
-// serveCarrier answers one local or SSH-relayed carrier. Network carriers do
+// serveCarrier answers one local carrier. Network carriers do
 // not reach the core during the update: remote listeners start afterwards.
 func (s *DataUpdateServer) serveCarrier(ctx context.Context, conn corewire.Conn) {
 	// The carrier stays open after ctx ends until a watcher has its last

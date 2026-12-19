@@ -439,6 +439,9 @@ func (p *parser) continues(n *Node) int {
 	case MathBlock, FrontMatter:
 		rest := strings.TrimRight(p.line[p.nextNonspace:], " \t")
 		closing := strings.HasSuffix(rest, "$$") && !strings.HasSuffix(rest, "\\$$")
+		if n.Kind == MathBlock && p.src[n.Marker.Start:n.Marker.End] == `\[` {
+			closing = rest == `\]`
+		}
 		if n.Kind == FrontMatter {
 			closing = p.offset == 0 && (rest == "---" || rest == "...") && p.indent == 0
 		}
@@ -521,6 +524,8 @@ func maybeSpecial(line string, i int) bool {
 		return false
 	}
 	switch line[i] {
+	case '\\':
+		return peek(line, i+1) == '['
 	case '#', '`', '~', '*', '+', '_', '=', '<', '>', '-', '|', '$', ':':
 		return true
 	}
@@ -750,7 +755,10 @@ func startMath(p *parser, _ *Node) int {
 		return 0
 	}
 	rest := strings.TrimRight(p.line[p.nextNonspace:], " \t")
-	if !strings.HasPrefix(rest, "$$") {
+	// A standalone MathJax opener owns its lines before Setext headings,
+	// lists and the other Markdown block rules see them. Same-line MathJax
+	// expressions remain the inline parser's responsibility.
+	if rest != `\[` && !strings.HasPrefix(rest, "$$") {
 		return 0
 	}
 	if k := strings.Index(rest[2:], "$$"); k >= 0 && k+4 != len(rest) {

@@ -6,12 +6,15 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"strconv"
 	"sync"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/pdfdoc"
+	"crude/tui/recolor"
 	"crude/tui/rendering"
 )
 
@@ -80,9 +83,12 @@ type pagePart struct {
 	box  image.Rectangle
 }
 
-// palette is the colors a tile draws with, from the theme.
+// palette is the colors a tile draws with, from the theme. page is the
+// dark page that pages made for paper adapt to; it does not adapt when the
+// theme is light or the user keeps the original colors.
 type palette struct {
 	bg, edge, match, current, selection color.RGBA
+	page                                recolor.Theme
 }
 
 type textJob struct{ page int }
@@ -236,45 +242,20 @@ func (r *renderer) drawTile(j *tileJob) *tile {
 	}
 	key := j.rasterKey(r.content)
 	base, err := r.library.tiles.Load(r.ctx, key, func(ctx context.Context) (*raster, error) {
-		clean := image.NewRGBA(image.Rectangle{Max: j.rect.Size()})
-		fill(clean, clean.Rect, j.colors.bg)
-		for _, part := range j.pages {
-			box := part.box.Intersect(j.rect)
-			if box.Empty() {
-				continue
-			}
-			// The page's edge: one pixel of the border color around it.
-			edge := part.box.Inset(-1).Intersect(j.rect)
-			fill(clean, edge.Sub(j.rect.Min), j.colors.edge)
-			fill(clean, box.Sub(j.rect.Min), paper)
-			clip := box.Sub(part.box.Min)
-			if err := r.renderPart(ctx, part, j.scale, clip, clean, box.Min.Sub(j.rect.Min)); err != nil {
-				return nil, err
-			}
-		}
-		return &raster{pixels: clean}, nil
+		pixels, err := r.paintTile(ctx, j, nil)
+		return &raster{pixels: pixels}, err
 	})
 	if err != nil {
 		r.library.tiles.Forget(key)
 		return &tile{key: j.key, err: err}
 	}
-	clean := base.pixels
-	pixels := clean
+	pixels := base.pixels
 	if len(j.marks) > 0 {
-		pixels = image.NewRGBA(clean.Rect)
-		copy(pixels.Pix, clean.Pix)
-		for _, m := range j.marks {
-			c := j.colors.match
-			switch m.kind {
-			case markCurrent:
-				c = j.colors.current
-			case markSelection:
-				c = j.colors.selection
-			}
-			highlight(pixels, image.Rect(m.x0, m.y0, m.x1, m.y1).Sub(j.rect.Min), c)
+		// Highlights go on the paper before it adapts to the theme, so a
+		// match keeps its color and the text over it stays readable.
+		if pixels, err = r.paintTile(r.ctx, j, j.marks); err != nil {
+			return &tile{key: j.key, err: err}
 		}
-	}
-	if pixels != clean {
 		base = &raster{pixels: pixels}
 	}
 	resource := base.resource(j.protocol)
@@ -293,6 +274,157 @@ func (r *renderer) drawTile(j *tileJob) *tile {
 		}
 	}
 	return t
+}
+
+// paintTile draws the tile's pages on paper, adds the highlights and
+// adapts the pages to a dark theme. Photographs keep their colors.
+func (r *renderer) paintTile(ctx context.Context, j *tileJob, marks []mark) (*image.RGBA, error) {
+	clean := image.NewRGBA(image.Rectangle{Max: j.rect.Size()})
+	fill(clean, clean.Rect, j.colors.bg)
+	for _, part := range j.pages {
+		box := part.box.Intersect(j.rect)
+		if box.Empty() {
+			continue
+		}
+		// The page's edge: one pixel of the border color around it.
+		edge := part.box.Inset(-1).Intersect(j.rect)
+		fill(clean, edge.Sub(j.rect.Min), j.colors.edge)
+		fill(clean, box.Sub(j.rect.Min), paper)
+		clip := box.Sub(part.box.Min)
+		if err := r.renderPart(ctx, part, j.scale, clip, clean, box.Min.Sub(j.rect.Min)); err != nil {
+			return nil, err
+		}
+	}
+	for _, m := range marks {
+		c := j.colors.match
+		switch m.kind {
+		case markCurrent:
+			c = j.colors.current
+		case markSelection:
+			c = j.colors.selection
+		}
+		highlight(clean, image.Rect(m.x0, m.y0, m.x1, m.y1).Sub(j.rect.Min), c)
+	}
+	filter := j.colors.page.Filter()
+	if !filter.Active() {
+		return clean, nil
+	}
+	for _, part := range j.pages {
+		box := part.box.Intersect(j.rect)
+		if box.Empty() {
+			continue
+		}
+		photos, err := r.photos(ctx, part.page, part.box.Size(), j.scale)
+		if err != nil {
+			return nil, err
+		}
+		var keep, backdrops []image.Rectangle
+		for _, p := range photos {
+			b := p.box
+			whole := image.Rect(int(math.Floor(b.X0*j.scale)), int(math.Floor(b.Y0*j.scale)),
+				int(math.Ceil(b.X1*j.scale)), int(math.Ceil(b.Y1*j.scale))).Add(part.box.Min).Sub(j.rect.Min)
+			if whole.Intersect(box.Sub(j.rect.Min)).Empty() {
+				continue
+			}
+			keep = append(keep, whole)
+			if p.backdrop {
+				backdrops = append(backdrops, whole)
+			}
+		}
+		area := box.Sub(j.rect.Min)
+		filter.RGBAExcept(clean, area, keep)
+		if len(backdrops) == 0 {
+			continue
+		}
+		// Text drawn over a cut-out, such as a figure's label, takes the
+		// page's ink first; then the backdrop around it adapts.
+		text, err := r.library.pages.Load(ctx, r.content+"/"+strconv.Itoa(part.page), func(ctx context.Context) (*pdfdoc.PageText, error) {
+			return r.doc.Text(ctx, part.page)
+		})
+		if err != nil {
+			r.library.pages.Forget(r.content + "/" + strconv.Itoa(part.page))
+			text = nil
+		}
+		// Loose character boxes overlap, and so may pictures: filter each
+		// pixel once.
+		mask := make([]bool, area.Dx()*area.Dy())
+		for _, whole := range backdrops {
+			inside := whole.Intersect(area)
+			for i := 0; text != nil && i < len(text.Boxes); i++ {
+				b := text.Boxes[i]
+				if b.Empty() || unicode.IsSpace(text.Text[i]) {
+					continue
+				}
+				glyph := image.Rect(int(math.Floor(b.X0*j.scale)), int(math.Floor(b.Y0*j.scale)),
+					int(math.Ceil(b.X1*j.scale)), int(math.Ceil(b.Y1*j.scale))).Add(part.box.Min).Sub(j.rect.Min).Intersect(inside)
+				for y := glyph.Min.Y; y < glyph.Max.Y; y++ {
+					row := mask[(y-area.Min.Y)*area.Dx():]
+					for x := glyph.Min.X; x < glyph.Max.X; x++ {
+						row[x-area.Min.X] = true
+					}
+				}
+			}
+		}
+		filter.RGBAMask(clean, area, mask)
+		for _, whole := range backdrops {
+			filter.Backdrop(clean, whole.Intersect(area), whole)
+		}
+	}
+	return clean, nil
+}
+
+// photoSheetWidth is the width of the page drawing that tells photographs
+// from drawings: large enough for each image to show what it is, small
+// enough to draw quickly. Every zoom and tile reads the same answer.
+const photoSheetWidth = 800
+
+// photo is a raster image of a page that keeps its colors on a dark page,
+// in points. backdrop marks one whose white backdrop takes the page color.
+type photo struct {
+	box      pdfdoc.Box
+	backdrop bool
+}
+
+// photos returns the raster images of a page that look like photographs.
+// A dark page keeps them as they are; drawings, plots and scans made for
+// paper adapt with the rest of the page.
+func (r *renderer) photos(ctx context.Context, page int, size image.Point, scale float64) ([]photo, error) {
+	key := r.content + "/photos/" + strconv.Itoa(page)
+	got, err := r.library.photos.Load(ctx, key, func(ctx context.Context) ([]photo, error) {
+		images, err := r.doc.Images(ctx, page)
+		if err != nil || len(images) == 0 {
+			return nil, err
+		}
+		w, h := float64(size.X)/scale, float64(size.Y)/scale
+		s := math.Min(4, photoSheetWidth/math.Max(1, w))
+		sheet := image.NewRGBA(image.Rect(0, 0, max(1, int(math.Ceil(w*s))), max(1, int(math.Ceil(h*s)))))
+		var out []photo
+		if sheet.Rect.Dx() > pdfdoc.MaxBitmapPixels/sheet.Rect.Dy() {
+			for _, b := range images {
+				out = append(out, photo{box: b})
+			}
+			return out, nil
+		}
+		if err := r.doc.Render(ctx, page, s, sheet.Rect, sheet, image.Point{}); err != nil {
+			return nil, err
+		}
+		for _, b := range images {
+			rect := image.Rect(int(b.X0*s), int(b.Y0*s), int(math.Ceil(b.X1*s)), int(math.Ceil(b.Y1*s))).Intersect(sheet.Rect)
+			// An image too small to judge stays as it is.
+			treatment := recolor.Keep
+			if rect.Dx() >= 4 && rect.Dy() >= 4 {
+				treatment = recolor.Analyze(sheet, rect).Treatment(false)
+			}
+			if treatment != recolor.Adapt {
+				out = append(out, photo{box: b, backdrop: treatment == recolor.Backdrop})
+			}
+		}
+		return out, nil
+	})
+	if err != nil {
+		r.library.photos.Forget(key)
+	}
+	return got, err
 }
 
 // A scan is often one compressed image spanning many tiles. For a page

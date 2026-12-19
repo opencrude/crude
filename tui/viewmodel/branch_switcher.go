@@ -105,10 +105,7 @@ func (m *App) gitRepositorySwitchItems() []ui.ContextMenuItem {
 	items := make([]ui.ContextMenuItem, 0, len(rows))
 	for _, row := range rows {
 		detail := row.Branch
-		if row.Root == current {
-			detail = "current"
-		}
-		item := ui.ContextMenuItem{ID: row.Root, Label: m.gitGroupRootLabel(row.Root), Detail: detail, SearchText: row.Path + " " + row.Branch, Disabled: row.Root == current, Action: func() {
+		item := ui.ContextMenuItem{ID: row.Root, Label: m.gitGroupRootLabel(row.Root), Detail: detail, Active: row.Root == current, SearchText: row.Path + " " + row.Branch, Disabled: row.Root == current, Action: func() {
 			if owner != m.workspaces.switchGen.Load() {
 				return
 			}
@@ -128,7 +125,7 @@ func (m *App) gitRepositorySwitchItems() []ui.ContextMenuItem {
 }
 
 // branchMenuItems renders one branch group, deduplicated and sorted. The
-// current branch shows a "current" detail and is disabled so Enter never
+// current branch uses accent ink and is disabled so Enter never
 // re-checkouts it.
 func (m *App) branchMenuItems(branches []gitrepo.BranchSummary, current string) []ui.ContextMenuItem {
 	seen := make(map[string]bool, len(branches))
@@ -141,13 +138,9 @@ func (m *App) branchMenuItems(branches []gitrepo.BranchSummary, current string) 
 		}
 		seen[branch.Name] = true
 		name := branch.Name
-		detail := ""
 		disabled := name == current
-		if disabled {
-			detail = "current"
-		}
 		items = append(items, ui.ContextMenuItem{
-			Label: name, Detail: m.git.branchFavorites.detail(root, branch, detail), Disabled: disabled,
+			Label: name, Detail: m.git.branchFavorites.detail(root, branch, ""), Active: disabled, Disabled: disabled,
 			Action: func() {
 				if owner == m.workspaces.switchGen.Load() && seq == m.git.repositoryGen && root == m.git.panel.Snapshot().RepositoryRoot {
 					m.startGitCheckout(branch)

@@ -302,11 +302,12 @@ func TestRemoteAppJourneyCompactionQueuesFromBothShells(t *testing.T) {
 	}
 }
 
-func TestRemoteAppJourneyStopCompactionPreservesQueuedPromptAndResumeIsPassive(t *testing.T) {
+func TestRemoteAppJourneyStopCompactionCancelsWholeQueueAndResumeIsPassive(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	var normal, extraction atomic.Int32
+	prompts := []string{"queued alpha", "queued beta", "queued gamma"}
 	gate := providersim.NewGate()
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
@@ -314,8 +315,15 @@ func TestRemoteAppJourneyStopCompactionPreservesQueuedPromptAndResumeIsPassive(t
 		if string(request.ToolChoice) == `"none"` {
 			extraction.Add(1)
 			return simulatedAnswer("Complete retained source.").WithGate(gate)
-		} else {
-			normal.Add(1)
+		} else if normal.Add(1) > 1 {
+			for _, message := range request.Messages {
+				for _, prompt := range prompts {
+					if strings.Contains(simulatedText(message.Parts), prompt) {
+						t.Errorf("cancelled prompt %q reached the model", prompt)
+					}
+				}
+			}
+			text = "FRESH TURN COMPLETED"
 		}
 		return simulatedAnswer(text)
 	})
@@ -338,12 +346,26 @@ func TestRemoteAppJourneyStopCompactionPreservesQueuedPromptAndResumeIsPassive(t
 	remoteJourneyUntil(t, shells, func() bool {
 		return extraction.Load() != 0 && two.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase != ""
 	})
-	two.app.composer.input.SetInput("queued prompt survives Stop")
-	_, cmd = two.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	runAppCommand(t, two.app, cmd)
-	remoteJourneyUntil(t, shells, func() bool { return pendingJourneyPrompt(one.app, id, "queued prompt survives Stop") })
+	for i, prompt := range prompts {
+		shell := shells[i%len(shells)]
+		shell.app.composer.input.SetInput(prompt)
+		shell.app.setFocusInput()
+		_, send := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		runAppCommand(t, shell.app, send)
+		remoteJourneyUntil(t, shells, func() bool {
+			return pendingJourneyPrompt(one.app, id, prompt) && pendingJourneyPrompt(two.app, id, prompt)
+		})
+	}
+	for _, shell := range shells {
+		frame := ansi.Strip(shell.app.View().RenderContent())
+		if got := strings.Count(frame, " · Waiting"); got != len(prompts) || strings.Contains(shell.app.composer.input.ContextHint(), "send a note") {
+			t.Fatalf("before Stop: %d waiting prompts, help=%q", got, shell.app.composer.input.ContextHint())
+		}
+	}
 	two.app.composer.input.SetInput("newer private draft")
-	one.app.cancelAgentTurn(id)
+	one.app.setFocusInput()
+	_, _ = one.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	confirmStop(t, one.app, nil)
 	select {
 	case msg := <-compactDone:
 		_, cmd = one.app.Update(msg)
@@ -354,17 +376,46 @@ func TestRemoteAppJourneyStopCompactionPreservesQueuedPromptAndResumeIsPassive(t
 	remoteJourneyUntil(t, shells, func() bool {
 		return one.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == "" && two.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == ""
 	})
-	if normal.Load() != 1 || !pendingJourneyPrompt(two.app, id, "queued prompt survives Stop") || two.app.composer.input.Value() != "newer private draft" {
-		t.Fatal("Stop started queued work or consumed accepted input/private draft")
+	checkCancelled := func(app *App) {
+		t.Helper()
+		state := app.ws.AgentMgr().Node(app.AgentView.ActiveID()).State
+		frame := ansi.Strip(app.View().RenderContent())
+		if got := state.Messages.PendingSteeringCount(); got != 0 || state.Cancelling || state.CanStop() ||
+			strings.Contains(frame, " · Waiting") || strings.Contains(frame, "sends when the current work finishes") || strings.Contains(frame, "Enter send note") {
+			t.Fatalf("Stop left %d prompts waiting, stopping=%v, can stop=%v", got, state.Cancelling, state.CanStop())
+		}
+		for _, prompt := range prompts {
+			if strings.Count(frame, prompt+" · Cancelled") != 1 {
+				t.Fatalf("expected one cancelled copy of %q in chat", prompt)
+			}
+		}
+	}
+	for _, shell := range shells {
+		checkCancelled(shell.app)
+	}
+	if normal.Load() != 1 || two.app.composer.input.Value() != "newer private draft" {
+		t.Fatal("Stop started queued work or consumed the private draft")
 	}
 	liveRow := requirePaintedCompactionTitle(t, two.app, "Compaction cancelled (Manual - Errand) ")
 	resumed := coldResumeCompactionJourney(t, runtime, shells, root, server.BaseURL(providersim.Chat))
 	resumedID := resumed.app.AgentView.ActiveID()
-	if !pendingJourneyPrompt(resumed.app, resumedID, "queued prompt survives Stop") || normal.Load() != 1 || extraction.Load() != 1 {
-		t.Fatal("cold resume lost queued input or replayed provider work")
+	checkCancelled(resumed.app)
+	if normal.Load() != 1 || extraction.Load() != 1 {
+		t.Fatal("cold resume replayed provider work")
 	}
 	if resumedRow := requirePaintedCompactionTitle(t, resumed.app, "Compaction cancelled (Manual - Errand) "); resumedRow != liveRow {
 		t.Fatalf("cold resume changed cancelled row: live=%q resumed=%q", liveRow, resumedRow)
+	}
+	resumed.app.composer.input.SetInput("Start fresh.")
+	resumed.app.setFocusInput()
+	_, send := resumed.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, resumed.app, send)
+	remoteJourneyUntil(t, []remoteJourneyShell{resumed}, func() bool {
+		return resumed.app.ws.AgentActivity(resumedID).Status.Phase == statuscenter.AgentCompleted &&
+			strings.Contains(ansi.Strip(resumed.app.View().RenderContent()), "FRESH TURN COMPLETED")
+	})
+	if normal.Load() != 2 || extraction.Load() != 1 {
+		t.Fatalf("fresh send: %d turns, %d extractions", normal.Load(), extraction.Load())
 	}
 }
 

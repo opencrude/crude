@@ -159,6 +159,12 @@ type Protocol interface {
 	NewStreamDecoder() StreamDecoder
 }
 
+// JSONSchemaOutput supplies request fields for a structured text response.
+// A model may still reject this option even when its protocol supports it.
+type JSONSchemaOutput interface {
+	JSONSchemaFields(name string, schema map[string]any) map[string]any
+}
+
 // ChatEndpoint is implemented by protocols whose chat URL depends on the
 // request: Gemini names the model and the streaming method in the path
 // (models/{model}:streamGenerateContent). Other protocols use ChatPath.

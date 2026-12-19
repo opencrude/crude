@@ -89,6 +89,17 @@ type RequestCacheUsage struct {
 	Read       UsageValue
 }
 
+// CacheHitRate is the percent of input read from the prompt cache. ok is
+// false when a count is missing or partial, or there was no input;
+// estimated is true when a count is a local estimate.
+func CacheHitRate(read, input UsageValue) (rate float64, estimated, ok bool) {
+	if !read.Known || !input.Known || input.Value <= 0 || read.Confidence == ConfidencePartial || input.Confidence == ConfidencePartial {
+		return 0, false, false
+	}
+	estimated = read.Confidence == ConfidenceEstimated || input.Confidence == ConfidenceEstimated
+	return float64(read.Value) * 100 / float64(input.Value), estimated, true
+}
+
 // UsageSummary is a non-overlapping rollup for one explicit scope.
 type UsageSummary struct {
 	Scope      UsageScope

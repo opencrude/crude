@@ -31,7 +31,7 @@ func TestConnectionHealthVisualAcceptance(t *testing.T) {
 	}}
 	app.ws = w
 	app.SetRemoteManager(&fakeRemoteManager{}, "development")
-	app.remotes.snapshot = remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "development", Name: "Development", Kind: "direct", Host: "dev.example"}}}
+	app.remotes.snapshot = remoteconn.Snapshot{Connections: []remoteconn.Connection{{ID: "development", Name: "Development", URL: "https://dev.example", Fingerprint: "abcdefghijklmnopqrstuvwxyz234567"}}}
 	model := &connectionHealthVisualModel{App: app, link: w, t: t}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

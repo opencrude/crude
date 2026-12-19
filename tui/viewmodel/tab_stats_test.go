@@ -75,17 +75,23 @@ func TestOpenAgentDetailsFollowBackgroundSummaryLifecycle(t *testing.T) {
 	}
 }
 
-// Open agents and previous sessions are separate Workspace tabs.
-func TestPreviousSessionsHaveTheirOwnWorkspaceTab(t *testing.T) {
+// The Tabs page lists open work; saved agents are on the Agents page.
+func TestPreviousAgentsHaveTheirOwnWorkspaceTab(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
 	for _, item := range app.statusTabItems() {
-		if item.ID == "previous-sessions" {
-			t.Fatal("previous sessions appear on the Tabs page")
+		if strings.HasPrefix(item.ID, "session:") || strings.Contains(item.Label, "Previous") {
+			t.Fatal("previous agents appear on the Tabs page")
 		}
 	}
-	items := app.workspaceSessionItems()
-	if len(items) == 0 || items[0].ID != "previous-sessions" || items[len(items)-1].ID != "sessions-empty" {
-		t.Fatalf("Sessions page items: %+v", items)
+	items := app.workspaceAgentItems()
+	if len(items) < 4 || items[0].ID != workspaceAgentsHeadingOpen || items[1].ID != "agent:root" ||
+		items[len(items)-2].ID != workspaceAgentsHeadingSave || items[len(items)-1].Label != previousAgentsEmpty {
+		t.Fatalf("Agents page items: %+v", items)
+	}
+	for _, item := range items {
+		if item.Foldable && item.Header {
+			t.Fatalf("a heading of the Agents page folds like an accordion: %+v", item)
+		}
 	}
 }

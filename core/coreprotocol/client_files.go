@@ -26,6 +26,8 @@ type ClientDirectoryEntry struct {
 	IsDir     bool      `json:"is_dir"`
 	IsSymlink bool      `json:"is_symlink"`
 	ModTime   time.Time `json:"mod_time"`
+	// Size is a file's length in bytes; folders have none.
+	Size int64 `json:"size,omitempty"`
 }
 
 // ExternalDirectory describes the selected core's directory and drive roots.

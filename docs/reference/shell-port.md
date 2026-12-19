@@ -51,7 +51,7 @@ Unavailable document and terminal samples are not empty inventories.
 | `collaboration.go` | `Collaboration` | agent Board |
 | `terminals.go` | `TerminalHost`, `TerminalService`, `TerminalManager` | PTY services |
 | `status.go` | `StatusHost`, `StatusService` | workspace status center |
-| `remotes.go`, `remote_access.go` | `RemoteManager`, `BackendLink`, `RemoteAccessAdmin` | shell-local connection catalog/backend switching; host-local admission administration |
+| `remotes.go`, `remote_access.go` | `RemoteManager`, `BackendLink`, `RemoteAccessAdmin`, `InlinePairingAdmin` | shell-local connection catalog/backend switching; host-local admission administration |
 | `local.go`, `local_delegates.go` | `Local`, `Unwrap` | in-process adapter over `*workspace.Workspace` |
 
 ## Conventions
@@ -104,7 +104,7 @@ root before calling the readers.
 
 `RemoteAccessAdmin.RemoteCertificates` is an explicit host-local inventory read.
 It returns public identity metadata without private keys. The core independently
-refuses this call from browser, web and SSH attachments.
+refuses this call from browser and web attachments.
 
 ## Inventory
 
@@ -130,7 +130,7 @@ Runtime is the identity, lifecycle and startup surface of one project workspace.
 `SavedWorkspaceManagement` groups asynchronous `PreviewWorkspaceDeletion`,
 `DeleteSavedWorkspace`, and `RestoreDeletedWorkspace` alongside Runtime. Connected
 adapters use `workspace.delete_preview`, `.delete_saved`, and `.restore_deleted`
-on the selected core, including SSH; they never inspect/move a shell-local data
+on the selected core, including a paired remote; they never inspect/move a shell-local data
 directory. `SavedWorkspaceDeletionReceipts` provides exact receipt observation
 after a lost acknowledgement. The core owns preview preimages/tokens, actor
 retirement, activity refusal and recoverable moves; see
@@ -734,7 +734,7 @@ These signatures are local port contracts, not wire payloads. The connected adap
 ## Connected ownership and remaining boundaries
 
 Protocol v2 uses generated bounded MessagePack tuples on independent command,
-topic, input and bulk streams. The local, SSH and paired web carriers share one
+topic, input and bulk streams. The local and paired web carriers share one
 retained-session contract; no port object, callback or database handle is a wire
 value. See [wire and delivery](core-client-protocol.md#wire-format-and-bounded-delivery).
 
@@ -791,13 +791,14 @@ value. See [wire and delivery](core-client-protocol.md#wire-format-and-bounded-d
   interactive CLI startup path.
 
 `RemoteManager` is supplied by the shell host, not the selected core. It owns the
-local connection catalog, credential access, Test/Connect/Disconnect, remote
-workspace browsing and exact-backend switching. `RemoteAccessAdmin` is a separate
+local connection catalog of paired HTTPS connections, device identities,
+pairing, Test/Disconnect/Remove, remote folder browsing (`Folders`) and
+exact-backend switching. `RemoteAccessAdmin` is a separate
 selected-core port, gated by authenticated immutable LocalHost provenance; it
 cannot be granted by naming a connection Local. Per-form and backend generations
 fence asynchronous results.
 
-The public shell attaches through `ConnectCore`, the Remotes manager, or strict
-system SSH selected with `--ssh HOST --workspace REMOTE_PATH` and optional
-user/port/identity flags. Native-platform, distinct-host and full-process acceptance
+The public shell attaches through `ConnectCore` or the Remotes manager. A remote
+core is reached only over its paired HTTPS link; there is no SSH carrier or
+command-line remote flag. Native-platform, distinct-host and full-process acceptance
 require separate evidence; see the [protocol reference](core-client-protocol.md).

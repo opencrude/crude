@@ -13,7 +13,7 @@ import (
 // Width is the fixed activity rail width in cells:
 //
 //	col 0  outer shell gutter
-//	col 1  active marker
+//	col 1  hover inset
 //	col 2  gap
 //	col 3  view icon
 //	col 4  icon breathing room / wide-icon continuation
@@ -24,7 +24,7 @@ const Width = 8
 
 const (
 	outerGutterCol = 0
-	markerCol      = 1
+	bandStart      = 1
 	iconCol        = 3
 	badgeCol       = 5
 	panelPadCol    = 5
@@ -37,7 +37,7 @@ const (
 // whole band is clickable (a one-row target is too small for a mouse).
 //
 // The band is odd-height so the glyph sits on its exact middle row: every
-// highlight (hover background, active marker) covers the whole band, so a
+// hover highlight covers the whole band, so a
 // band always reads as a balanced block around its icon rather than a box
 // hanging below a top-aligned glyph.
 const RowStride = 3
@@ -242,7 +242,7 @@ func (s *Screen) ViewAt(localY int) (View, bool) {
 }
 
 // SetPanelOpen reports whether the sidebar panel for the active view is
-// currently mounted. A collapsed panel drops the accent marker so the rail
+// currently mounted. A collapsed panel drops the active edge so the rail
 // shows the toggle state instead of claiming a panel is open.
 func (s *Screen) SetPanelOpen(open bool) { s.panelOpen = open }
 

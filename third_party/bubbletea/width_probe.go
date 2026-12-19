@@ -23,6 +23,8 @@ type TerminalWidthProfileMsg struct {
 	AmbiguousWidth         int
 	LegacyGraphemeClusters bool
 	Changed                bool
+	// ClusterSum reports that the grid adds the parts of a text grapheme.
+	ClusterSum bool
 	// TextSizing confirms both explicit cell widths and two-row OSC 66 text.
 	TextSizing bool
 }
@@ -198,6 +200,17 @@ func (p *terminalWidthProbe) profile() (ansi.TerminalWidthProfile, bool) {
 		profile.LegacyGraphemeClusters = true
 		changed = true
 	}
+	// A spacing vowel sign after its consonant. Kitty keeps the width of the
+	// first code point (1); Ghostty adds the sign (2). The rule applies to
+	// every script with such marks: Indic, Sinhala, Khmer, Myanmar and more.
+	if !profile.LegacyGraphemeClusters && p.measurements["का"] == 2 {
+		profile.ClusterSum = true
+		changed = true
+	}
+	if width, ok := p.measurements["\u093e"]; ok && width == 0 {
+		profile.LoneMarksZero = true
+		changed = true
+	}
 	return profile, changed
 }
 
@@ -212,6 +225,8 @@ var defaultTerminalWidthProbeCorpus = []string{
 	"🏻",       // standalone modifier disagreement
 	"a\u0300", // combining mark
 	"क्‍ष",    // complex language grapheme
+	"का",      // spacing vowel sign: first code point or sum of the parts
+	"\u093e",  // spacing vowel sign without a base
 	"\u200b",  // disputed format-character width
 }
 
@@ -270,6 +285,7 @@ func (p *Program) finishTerminalWidthProbe() TerminalWidthProfileMsg {
 		Corrections:            len(profile.Exact),
 		AmbiguousWidth:         profile.AmbiguousWidth,
 		LegacyGraphemeClusters: profile.LegacyGraphemeClusters,
+		ClusterSum:             profile.ClusterSum,
 		Changed:                changed,
 		TextSizing:             probe.sizingReplies == 3 && probe.sizing == [3]int{0, 2, 4} && probe.measurements["x"] == 1,
 	}

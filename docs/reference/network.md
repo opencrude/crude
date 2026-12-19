@@ -23,7 +23,7 @@ inside that file. Certificate/private-key bytes are never persisted in settings;
 only their paths and exact destination hostname are stored.
 
 `internal/network/` owns outbound HTTP transport and scalar settings. Remote-core carriers
-have the separate mandatory pinned TLS 1.3/strict SSH trust boundary below; HTTP
+have the separate mandatory pinned end-to-end device link below; HTTP
 proxy or certificate settings cannot weaken core authentication. `app/` owns
 persistence and publishes its validated immutable default snapshot. Account connections retain their own
 request/progress/attempt budgets; they do not implement another proxy/TLS stack.
@@ -74,7 +74,8 @@ connection details.
 Hover/click opens the shared native **Connection to core** popover, also reachable
 through the palette's **Connection Details**. It shows current connection name,
 a color-coded **State** value, carrier, observed round trip, transport notices
-and **Connections** / **Close** actions. The state appears once in the
+and **Connections** / **Report a bug** actions. The popover closes when the
+pointer leaves it or on Esc. The state appears once in the
 read-only details, not as a second heading. The round-trip row uses the same thresholds as the signal
 icon: **Normal**, **Elevated**, and **Degraded**. Without a sample it shows
 **No sample**, not zero latency. Sub-millisecond samples read `<1 ms`.
@@ -84,7 +85,7 @@ that every replica update is applied. Carrier heartbeat/resume remains the only
 transport-health owner; the UI adds no probe or retry loop. The Workspace adapter
 continues to report reconnecting while its fresh-attachment owner retries after
 SDK resume expires, and closed attachments cannot report live telemetry.
-The SSH and web byte-stream mux samples its latest heartbeat probe only after
+The web byte-stream mux samples its latest heartbeat probe only after
 the peer responds. Setup time and superseded echoes do not become measured RTT.
 A fresh sample replaces the previous observation after a stall.
 
@@ -267,12 +268,15 @@ selected core's authenticated host-local session. It exposes the opt-in, the web
 listen address (default `127.0.0.1:7340`), an optional public address and
 certificate/key files, session grace (default 900 seconds), the core fingerprint,
 the pairing window with its link and QR code, pending requests with their emoji,
-paired devices and confirmed Revoke. Workspace scope and SSH/web attachments are
+paired devices and confirmed Revoke. Workspace scope and web attachments are
 read-only. The page watches the core's remote-access revision; pairing decisions
 and revocation are explicit operations. The public address takes precedence.
-Otherwise a wildcard listener advertises an IP on a running LAN interface,
-preferably a private IPv4 address. It uses the hostname only when no suitable
-address exists. Set the public address explicitly for a particular network,
+Otherwise a wildcard listener advertises the local address of the default
+route, the address that other networks reach. Container and virtual machine
+bridges never carry it, so a server that runs Docker advertises its network
+address, not the bridge's. Without a default route it uses an IP on a running
+LAN interface, preferably a private IPv4 address, and the hostname only when no
+suitable address exists. Finding the route sends no packet and resolves no name. Set the public address explicitly for a particular network,
 proxy or TLS certificate name. Advertising a link never expands the bind.
 
 Automatic keeps plain HTTP for loopback and an explicitly configured reverse
@@ -327,12 +331,12 @@ change applies to the next connection. A listener failure is surfaced in Remote
 access, not treated as saved and healthy. Shutdown cancels and joins every
 socket, hosted shell and serve loop.
 
-A new SDK connection follows its caller's establishment deadline, including SSH
-authentication and remote core startup before Hello/Welcome. Startup negotiates the
+A new SDK connection follows its caller's establishment deadline, including the
+device-link handshake before Hello/Welcome. Startup negotiates the
 proposed root’s profile identity once. Selecting that root transfers the live
 session to the workspace. Selecting another root negotiates its own identity. A
 resumed connection gets the same establishment budget (at least the default),
-capped by the remaining negotiated grace. A slow SSH handshake must not be cut
+capped by the remaining negotiated grace. A slow handshake must not be cut
 short on every retry. With no caller deadline it keeps the default ten-second
 bound. After a workspace is attached, the shell requests its independent initial
 snapshots in parallel and publishes them together. They share the attachment
@@ -344,38 +348,71 @@ receipt. The [remote network lab](../guides/remote-network-lab.md) exercises the
 boundaries.
 
 `Welcome.LocalHost` records immutable authenticated admission provenance. It is not
-inferred from a Local label, loopback address or the latest carrier: replacing an
-SSH/direct carrier with a local one cannot grant host administration.
-`Hello.SSHRelay` only narrows an OS-authenticated local bridge to SSH authority,
-and `Hello.Device` only narrows one to a paired device (the browser shell that
-the core hosts for it). A network peer can use neither to authenticate or gain
-local rights.
+inferred from a Local label, loopback address or the latest carrier: replacing a
+web carrier with a local one cannot grant host administration. `Hello.Device`
+only narrows an OS-authenticated local bridge to a paired device (the browser
+shell that the core hosts for it). A network peer cannot use it to authenticate
+or gain local rights.
 
 ### Client connection manager
 
 The **Remotes** activity rail is the shell-host connection manager, independent of
-the selected core's settings. It retains Local and saved SSH and web connections,
-connection state/carrier/RTT, errors, explicit Test/Connect/Disconnect and remote
-workspace browsing. Add/Edit uses shared native forms. SSH config aliases may be
-listed as suggestions; this does not import SSH passwords or disable host checks.
-The globe is fourth in the default rail, immediately after Recent Workspaces.
-Both sidebar resource lines target the exact connection's context menu, including
-Connect/Open, Test, Edit/Pair and Remove; Local omits saved-connection operations
-and the current remote cannot be removed. Refresh lives in the context menu, not
-a dedicated list/footer control. It uses the same retained activity-list
+the selected core's settings. HTTPS pairing is the only way to reach another
+computer; there is no SSH carrier, install helper or command-line remote flag.
+The view is an accordion of three sections, like Agents:
+
+- **Connections** lists Local and the paired computers. A slim edge marks the current
+  computer. The right side shows a round trip such as `238 ms`, **Online**,
+  **Offline**, **Reconnecting…** or **Needs pairing**. The second line shows
+  the address without `https://`, and the tooltip adds the last error.
+  **Test connection** reports `<name> answered in 238 ms.` A row unfolds to its
+  recent folders, **Open folder…**,
+  **Test connection**, **Disconnect** (current remote) and **Remove…**
+  (confirmed; not the current remote). An unpaired entry offers **Pair again…**.
+  Both resource lines target the exact connection's context menu.
+- **Add a connection** is an inline form. Paste the pairing link that the other
+  computer shows (`https://host:port/#pair=…`), select **Pair**, compare the
+  seven emoji, select **They match**, and wait for its owner to accept. The new
+  connection opens in Connections, ready to open a folder. The name comes from
+  the host (`laptop` for `laptop.example.ts.net`); a second one is `laptop 2`.
+- Opening **Pair a device** starts one five-minute window, only on the local
+  host and only when remote access is on. The sidebar borrows space for a
+  complete QR code without changing its saved width. A short screen keeps
+  **Copy link** and **Stop**. Compare one device at a time; **Next device**
+  switches the displayed proof and both decisions together. **Accept** stays
+  explicit. A single watch follows the host revision. Expiry, approval and
+  **Stop** do not restart pairing. **Start again** opens a new window.
+- Closing the section or leaving Remotes allows two seconds to undo the
+  collapse. After that Crude closes only the window this shell opened.
+  A return during that interval preserves the request and original deadline.
+  The core also releases the window when the owning session ends. Viewing a
+  window opened in Settings or another shell never renews it or takes ownership.
+  **Stop** explicitly closes the displayed window. Turning on remote access
+  and choosing a network address always require a separate Settings decision.
+
+The two forms share the panel, so opening one closes the other, and an opened
+form takes the keyboard. Esc goes back to its header. **Open folder…** on another
+computer browses that computer's folders in the shared folder picker, through
+the manager's `Folders` port. The globe is fourth in the default rail,
+immediately after Recent Workspaces. Refresh lives in the context menu, not a
+dedicated list/footer control. It uses the same retained activity-list
 ProgressRule and visible-only animation cadence as Workspaces: keep usable rows
 during reads and failures, reject stale completions, and clear the refresh error
-on the next attempt. Menu callbacks are fenced to their manager and workspace
-lifetime; they never start I/O on Update.
+on the next attempt. Menu callbacks and form results are fenced to their manager,
+form and workspace lifetime; they never start I/O on Update. A workspace switch
+or shutdown cancels a pairing in progress, so the host's window never waits for
+an answer that no screen can give.
 Switching backends prepares the destination and applies existing dirty-editor,
 pending-command and private-draft safeguards before replacing the old attachment.
 Failure leaves the old backend usable; no peer work is stopped. Late results are
 fenced by exact backend/form generation.
 
-Connection metadata (host/user/port/identity path or web address, carrier, core
-fingerprint, recent workspace
-facts) lives in the shell client's private `remotes/connections.json`, not the
-selected remote host's config. A web connection's device identity seed uses the OS
+Connection metadata (name, HTTPS address, core fingerprint and recent folders)
+lives in the shell client's private `remotes/connections.json`, not the
+selected remote host's config (store version 3). The startup updater rewrites an
+older catalog: web entries keep their address and pin, and SSH entries become
+unpaired entries without an address that ask to pair again. A connection's
+device identity seed uses the OS
 keychain when available. Writing an unencrypted private 0600 credential file requires explicit
 fallback consent and a persistent visible notice; owner-only permissions are not
 encryption. Connection tests never use a saved device identity for a changed
@@ -388,14 +425,11 @@ before application traffic. Different native images of that same cohort are
 admitted; image hashes are installation identities, not authentication. See the
 [identity and generation contract](core-client-protocol.md#wire-format-and-bounded-delivery).
 
-`app/internal/sshclient` owns SSH admission and matching-image review. An SSH
-connection stays on SSH; a web connection is its own saved entry. The shell selects a connection; it does not implement
-its transport. A mismatched/missing SSH image uses a fixed user-consented exact-image helper,
-with expiring host/image review, digest recheck and safe staging. A running older
-core is not killed or replaced to make the new connection succeed. Unsupported
-platform/artifact sources fail explicitly; no backwards-protocol adapter is
-introduced. See [core transport and trust](core-client-protocol.md#trust-secrets-and-platform-limits).
+A connection is one HTTPS address with its pinned core identity. The shell
+selects a connection; it does not implement its transport. Both computers must
+run the same Crude release; a different release is refused with guidance to
+update, never adapted. See [core transport and trust](core-client-protocol.md#trust-secrets-and-platform-limits).
 
 These ownership and trust rules are not evidence of native Windows, physically
-distinct-host SSH, complete install-process or resource acceptance. Those gates
+distinct-host, complete install-process or resource acceptance. Those gates
 are recorded separately by the active implementation/validation plans.

@@ -386,7 +386,7 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 						m.runDetachedAsyncCmd(m.openPreviousAgent(id))
 					}
 				}},
-				{Label: "Clear session…", Disabled: meta.ID == "", Action: func() {
+				{Label: "Clear agent…", Disabled: meta.ID == "", Action: func() {
 					if valid() {
 						m.runDetachedAsyncCmd(m.previewSessionClear(id))
 					}

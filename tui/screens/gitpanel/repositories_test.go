@@ -62,11 +62,14 @@ func TestRepositoriesTabTargetsExactRootAndMarksOpenRepository(t *testing.T) {
 	if got := buf.Get(list.X+60, list.Y+1).BG; got != bg {
 		t.Fatalf("unselected row background = %v, want the panel background %v", got, bg)
 	}
-	// Names start in the column of the filter text; the open repository is
-	// named in the accent ink, with no marker that would shift the text.
+	// Names start in the column of the filter text; the gutter stays
+	// empty. Neither name moves with the open state.
 	filter, _ := host.ScreenRect(RepositoryFilterID)
-	if name := buf.Get(list.X, list.Y); name.Char != 'p' || list.X != filter.X || name.FG != panel.tokens.Color(ui.ColorAccent) {
-		t.Fatalf("open repository name = %q at column %d in %v, want accent at the filter column %d", name.Char, list.X, name.FG, filter.X)
+	if buf.Get(list.X, list.Y).Content == panel.tokens.Glyphs().FocusEdge || buf.Get(list.X, list.Y+1).Content == panel.tokens.Glyphs().FocusEdge || buf.Get(list.X+1, list.Y+1).Char != 'p' {
+		t.Fatal("repository padding or names are misaligned")
+	}
+	if name := buf.Get(list.X+1, list.Y); name.Char != 'p' || list.X+1 != filter.X || name.FG != panel.tokens.Color(ui.ColorAccent) {
+		t.Fatalf("open repository name = %q at column %d in %v, want accent at the filter column %d", name.Char, list.X+1, name.FG, filter.X)
 	}
 	if !host.Focus(RepositoryListID) {
 		t.Fatal("the repository list is not focusable")

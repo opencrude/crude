@@ -160,6 +160,12 @@ submission rather than sleep for a guessed RTT or repeat an uncertain send.
 Text that matches a label does not attach it. Use `composer.reference` to
 insert an existing reference by ID.
 
+`bug.report` opens **Report a bug** in the originating shell, filled in with the
+caller's title and description. It is committed when the draft is shown. The
+user alone can select files, paste screenshots, include logs and open the
+report on GitHub. The attachment menu and picker share the dialog's
+human-only controls. No command uploads a file or sends a report.
+
 Preconditions retain revision (including explicit zero) and positive open epoch.
 Owners recheck at effect time, not merely discovery. Component identities carry
 lifetime/edit generations; close/reopen and edit/undo ABA cannot reuse a prior
@@ -426,9 +432,20 @@ same native control gateway.
 | `performance.core` | Core process registry, OS resources and canonical Performance findings. Works headless. |
 | `performance.shell` | Exact originating shell registry/resources; never substitutes a focused peer or the core. |
 | `diagnostics.core` | Retained runtime counts, clients/carriers/grace, workspace capacities, topic publication/applied ACK metadata and own transport request pressure. |
-| `diagnostics.workspace` | Status Center issues/operations/notices/agents, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
+| `diagnostics.workspace` | Status Center issues/operations/notices/agents, model usage, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
 | `diagnostics.problems` | The originating shell's retained Problems rows, filter, visibility, and check status. No panel opening, typing, file read, or request to a language server. |
 | `connection.inspect` | Small exact-shell identity/time, current carrier/RTT/state and safe notice. Not replica freshness or provider health. |
+
+`diagnostics.workspace` with `page.view=usage` reads usage without opening
+a panel. `agent_usage` includes the agent's own requests, its subtree if
+it has children, and the whole session for a root. These scopes overlap;
+do not sum them. `cache_hit_percent` is the share of all input read from
+cache. `last_request_cache_hit_percent` describes just the latest request.
+Missing or partial counts have no percentage. Check `cache_hit_estimated`,
+`cost_confidence` and `unpriced_requests` before interpreting totals.
+`workspace_usage`, `model_usage`, `day_usage` and `session_usage` come from
+the saved usage report. An unavailable report is noted separately from
+the live agent observations.
 
 `diagnostics.problems` uses `page.view=problems` by default. Rows follow the
 panel's filter and display order. Each problem appears once, including diagnostics
@@ -533,7 +550,7 @@ including explicit terminal close, verified unmount and persisted settings, with
 independent success markers. This is selected-flow acceptance, not every UI family.
 macOS arm64 remains cross-compilation rather than native interaction acceptance.
 Remaining family work, final repository gates, native-platform and
-SSH/distinct-host acceptance must be reported separately. Neither runnable APIs
+distinct-host acceptance must be reported separately. Neither runnable APIs
 nor these test names establish universal automation or completion of the active
 [implementation plan](../plans/agentic-control-and-capabilities.md).
 
@@ -557,7 +574,7 @@ promise that every model query or future workload is correct.
 | Local production App, separate core, exact Flash model | All five diagnostic families; over 200 KiB of actual pasted context; immutable continuation and deliberately invalid-range recovery; ordinary file work without diagnostic calls; completed-turn restart/passive resume and fresh core identity. |
 | Extended local lifecycle | Eight further real followups, Stop during response streaming, a new ordinary turn, real Flash context compaction and subsequent diagnostics. Active context changed from 116 messages to 3; 96 accepted transcript rows remained available with prior message identities/content unchanged. These counts are messages/rows, not token counts. |
 | Physically distinct Linux server | Same extended journey over the production SSH bootstrap/direct-QUIC path (since removed; the paired web link replaces it), with distinct core/shell provenance and two remote ports. Active context changed from 119 messages to 3; 99 accepted transcript rows remained available. The disposable non-root profile was removed after exact-process shutdown. |
-| Carrier resume | SSH → QUIC → TLS/TCP → SSH (historical: QUIC and TLS/TCP are removed; `TestLiveDiagnosticsRemoteCarriers` now switches between web and SSH) retained one client owner and actual core process provenance; bounded metric reads succeeded on every carrier. This was real-host traffic, not netem/loss or suspend/resume acceptance. |
+| Carrier resume | SSH → QUIC → TLS/TCP → SSH (historical: QUIC and TLS/TCP are removed; `TestLiveDiagnosticsRemoteCarriers` now resumes over new web links) retained one client owner and actual core process provenance; bounded metric reads succeeded on every carrier. This was real-host traffic, not netem/loss or suspend/resume acceptance. |
 | Native Linux pixels | Sequential 160×40 local and 80×24 distinct-host Flash chat captures; separate 160×45 and 80×24 dashboard captures through the real palette. Images were inspected in addition to independent success/clean-exit evidence; every capture window closed. |
 | Integrated gates | Full normal suite/build, full race suite, lint, wiregen freshness, design/docs audits and unchanged benchmark gate passed. Focused wire/auth/topic fuzz campaigns passed; relevant neutral/transport packages cross-built for Windows amd64 and macOS arm64. |
 

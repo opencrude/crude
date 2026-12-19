@@ -53,6 +53,7 @@ func TestExtensions(t *testing.T) {
 		{"tex delimiters", `\(a_i,b_i\) and \[x^2\]` + "\n", "<p><span class=\"math\">a_i,b_i</span> and <span class=\"math\">x^2</span></p>\n"},
 		{"math escaped", "\\$x$ and $y\\$z$\n", "<p>$x$ and <span class=\"math\">y\\$z</span></p>\n"},
 		{"math block", "$$\na^2\n+b\n$$\nafter\n", "<div class=\"math\">a^2\n+b</div>\n<p>after</p>\n"},
+		{"TeX fence protects a standalone equals sign", "\\[\n\\mathrm{ATE}_{RMSE}\n=\n\\sqrt{x}\n\\]\nafter\n", "<div class=\"math\">\\mathrm{ATE}_{RMSE}\n=\n\\sqrt{x}</div>\n<p>after</p>\n"},
 		{"math block one line", "$$ x $$\n", "<div class=\"math\"> x </div>\n"},
 		{"math block close", "$$a\nb$$\n", "<div class=\"math\">a\nb</div>\n"},
 		{"math open", "$$\nx\n", "<div class=\"math\">x</div>\n"},

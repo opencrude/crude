@@ -18,6 +18,82 @@ import (
 	"crude/types/setting"
 )
 
+func TestPermissionReviewerAcrossProtocols(t *testing.T) {
+	for _, tc := range []struct {
+		wire     providersim.Wire
+		protocol string
+	}{
+		{providersim.Chat, "openai"},
+		{providersim.Responses, "openai-responses"},
+		{providersim.Codex, "codex"},
+		{providersim.Messages, "anthropic"},
+		{providersim.Gemini, "gemini"},
+		{providersim.Interactions, "gemini-interactions"},
+		{providersim.Ollama, "ollama"},
+	} {
+		t.Run(tc.protocol, func(t *testing.T) {
+			server := providersim.New(t)
+			s, agent := newReviewerTestSession(t, server.BaseURL(tc.wire))
+			account := s.cfg.Accounts["account"]
+			account.Connection.APIStandard = tc.protocol
+			s.cfg.Accounts["account"] = account
+			s.cfg.Safety.AutoPermission = setting.AutoPermission{Enabled: "on", AccountID: "account", Model: "review-model", MaxAttempts: 1}
+			server.Script(providersim.Text(`{"outcome":"allow"}`),
+				providersim.Text(`{"outcome":"deny","rationale":"Not requested."}`),
+				providersim.Text("not a verdict"))
+			review := s.permissionReviewer(agent)
+			for i, want := range []string{"allow", "ask", "ask"} {
+				call := provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command"}}
+				req := reviewRequest(call, map[string]any{"command": "curl https://example.com"}, safety.RiskNetwork)
+				got := review(t.Context(), req, func(turnloop.AgentEvent) {})
+				if got.Decision != want || i == 1 && !strings.Contains(got.Reason, "Not requested.") {
+					t.Fatalf("review %d = %+v, want %s", i, got, want)
+				}
+			}
+		})
+	}
+}
+
+// A live Codex review returned ~36 KB of SSE without the SSE media type.
+// The actual decision is small. A complete item alone is not a verdict.
+func TestCodexReviewRequiresCompletedResponse(t *testing.T) {
+	const item = `data: {"type":"response.output_item.done","item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"outcome\":\"allow\"}"}]}}` + "\n\n"
+	const done = `data: {"type":"response.completed","response":{"status":"completed","output":[],"usage":{"input_tokens":120,"output_tokens":5}}}` + "\n\n"
+	for _, tc := range []struct{ name, reply, want string }{
+		{"complete", item + done, "allow"},
+		{"cut", item, "ask"},
+		{"incomplete", item + strings.ReplaceAll(done, "completed", "incomplete"), "ask"},
+		{"mismatch", item + strings.Replace(done, "response.completed", "response.incomplete", 1), "ask"},
+		{"two terminals", item + done + done, "ask"},
+		{"refusal", strings.Replace(item, "output_text", "refusal", 1) + done, "ask"},
+		{"failed", item + `data: {"type":"response.failed"}` + "\n\n", "ask"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var q struct {
+					Stream bool
+					Text   struct{ Format struct{ Type string } }
+				}
+				if json.NewDecoder(r.Body).Decode(&q) != nil || !q.Stream || q.Text.Format.Type != "json_schema" {
+					t.Error("Codex did not receive a streamed Responses schema request")
+				}
+				w.Header().Set("Content-Type", "application/octet-stream")
+				_, _ = fmt.Fprintf(w, "data: {\"type\":\"response.created\",\"padding\":\"%s\"}\n\n%s", strings.Repeat("x", 36000), tc.reply)
+			}))
+			defer server.Close()
+			s, agent := newReviewerTestSession(t, server.URL)
+			account := s.cfg.Accounts["account"]
+			account.Connection.APIStandard = "codex"
+			s.cfg.Accounts["account"] = account
+			s.cfg.Safety.AutoPermission.ResponseFormat = setting.AutoPermissionFormatAuto
+			req := reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command"}}, map[string]any{"command": "curl https://example.com"}, safety.RiskNetwork)
+			if got := s.permissionReviewer(agent)(t.Context(), req, func(turnloop.AgentEvent) {}); got.Decision != tc.want {
+				t.Fatalf("got %+v, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPermissionReviewerTransportHasNoLifetimeCallCap(t *testing.T) {
 	var calls atomic.Int32
 	server := providersim.New(t)
@@ -251,14 +327,8 @@ func TestPermissionReviewerDropsStaleAndTimedOutDecisions(t *testing.T) {
 			}
 			select {
 			case got := <-done:
-				// A stale or cancelled answer is dropped; a timed-out review
-				// goes to the agent like other failed reviews. None approves.
-				want := "ask"
-				if mode == "timeout" {
-					want = "deny"
-				}
-				if got.Decision != want {
-					t.Fatalf("stale approval=%+v, want %s", got, want)
+				if got.Decision != "ask" {
+					t.Fatalf("stale or timed-out review=%+v, want ask", got)
 				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("review did not respect cancellation/timeout")
@@ -448,17 +518,16 @@ func TestAutoReviewSettingsChangeWakesWaitingRequests(t *testing.T) {
 
 // Auto Review accepts a decision model as well as a chat model. With the
 // Automatic model type, the Ollama account's model list selects System One.
-// Only a confident allow approves. A block or an unsure answer goes back to
-// the agent by default, or to the user with Ask me, and the reviewer never
-// falls back to chat.
+// Only a confident allow approves. A block or an unsure answer asks the
+// user by default, and the reviewer never falls back to chat.
 func TestPermissionReviewerUsesDecisionModelFromOllamaList(t *testing.T) {
 	for _, tc := range []struct {
 		name, reply, want, denyMode string
 		floor                       int
 		unresolved                  string
 	}{
-		{"unsure tells the agent by default", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.6,"block":0.4}}}}`, "deny", "", 0, ""},
-		{"confident block tells the agent by default", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.02,"block":0.98}}}}`, "deny", "", 0, ""},
+		{"unsure asks by default", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.6,"block":0.4}}}}`, "ask", "", 0, ""},
+		{"confident block asks by default", `{"answers":{"decision":{"type":"choice","choice":"block","probabilities":{"allow":0.02,"block":0.98}}}}`, "ask", "", 0, ""},
 		{"confident allow", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"block":0.2}}}}`, "allow", "ask", 0, "ask"},
 		{"custom floor asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.8,"block":0.2}}}}`, "ask", "ask", 85, "ask"},
 		{"just below default asks", `{"answers":{"decision":{"type":"choice","choice":"allow","probabilities":{"allow":0.799,"block":0.201}}}}`, "ask", "ask", 0, "ask"},

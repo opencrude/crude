@@ -368,6 +368,10 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
 - Esc clears a selection first, then leaves live editing without closing
   the tab or throwing away edits. Ctrl+Z undoes an edit. Ctrl+W closes the
   tab. A text click anchors the hit grapheme's row across layout changes.
+- Typing in a formula, a Mermaid diagram or a Typst part keeps its last
+  drawing in place until the new one is ready; there is no loading block per
+  keystroke. Only the newest source is drawn. A failure waits for a pause in
+  typing before it shows. See [first drawing](rich-content.md#pictures).
 - **Settings → Editor → Markdown headings** chooses how to size the six
   levels. Automatic tries sized text (OSC 66), then Kitty or Sixel graphics,
   then standard text. Both halves of a scaled line map to the same graphemes.
@@ -404,11 +408,17 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   half-block cells otherwise. Images come from the shared
   [picture pipeline](./rich-content.md#pictures). TeX math (`$x$`, `$$…$$`,
   `\(…\)`, `\[…\]` and math fences) draws with KaTeX, aligned on the text
-  baseline. Without native pictures, TeX uses Unicode text. A pending
+  baseline. A standalone `\[` opens a display block: a line containing only
+  `=` inside it is math, not a heading underline. Without native pictures, TeX uses Unicode text. A pending
   diagram shows a block of animated shading until its image is ready. Click **Edit
   source** or anywhere on a Mermaid diagram to edit the first line of its
   body. The drawing stays below the source. Move out to collapse the source.
   A diagram or formula that fails to draw shows its source and the error.
+- The live scrollbar measures rendered rows, including pictures. Until the
+  whole document is measured, its thumb uses a fixed estimate for the document
+  and viewport, not the byte count currently on screen. Once measured, painting
+  and dragging use the same cumulative row heights. Scrolling does not force
+  offscreen images to render just to size the thumb.
 - With **Nerd Font icons** on, task boxes, alerts and images use Nerd Font
   icons. Without them, the view uses plain characters
   that every font has.
@@ -442,6 +452,10 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   other versioned `@preview` packages
   and local modules or bibliographies under the document folder. See
   [Typst import limits](rich-content.md#typst-imports).
+  Fenced raw blocks show literal code even if the language is `typst` or
+  `mermaid`. A wrapped line inside an inline equation is not a new list.
+  Simple spacing and break directives keep their editable source while the
+  compiler checks them; a redefined directive still shows its resulting picture.
   Enter continues a Typst list, and `\`
   at the end of a line breaks it. A part that fails to draw shows its source
   and the error.

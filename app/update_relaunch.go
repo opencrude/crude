@@ -77,7 +77,7 @@ func olderCoreWaitFor(refusal string, restarting bool) time.Duration {
 // up to olderCoreWait, then reports the error. A cancelled start, a core
 // that is updating saved data and an access problem keep their own paths.
 func restartedForUpdate(ctx context.Context, flags CLIFlags, err error) bool {
-	if !flags.olderCoreRestarting || flags.SSHHost != "" || flags.CoreHandover != "" || ctx.Err() != nil {
+	if !flags.olderCoreRestarting || flags.CoreHandover != "" || ctx.Err() != nil {
 		return false
 	}
 	// Never replay an uncertain stop or an image verification failure. A

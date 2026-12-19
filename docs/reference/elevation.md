@@ -161,7 +161,7 @@ reconciliation, not another write.
 
 ## Remote and paired windows
 
-Elevation is a property of each local process. An SSH or paired window runs
+Elevation is a property of each local process. A paired window runs
 its shell on the client; the core host applies these rules to its own core.
 The icon font probe (`tui/fileicons`) also runs in the local shell.
 An authorized remote user can edit files accessible to the host account.

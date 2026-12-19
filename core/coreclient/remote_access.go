@@ -133,6 +133,18 @@ func (c *Client) WatchRemoteAccess(ctx context.Context, revision uint64) (corepr
 	return out, err
 }
 
+// ShowRemotePairing shows the host's pairing link for this sidebar session.
+func (c *Client) ShowRemotePairing(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
+	var out coreprotocol.RemoteAccessView
+	err := c.Call(ctx, "", coreprotocol.RemotePairingShow, &coreprotocol.Empty{}, &out)
+	return out, err
+}
+
+// HideRemotePairing releases only a window this sidebar started.
+func (c *Client) HideRemotePairing(ctx context.Context) error {
+	return c.Call(ctx, "", coreprotocol.RemotePairingHide, &coreprotocol.Empty{}, nil)
+}
+
 // OpenRemotePairing opens the pairing window for one new device.
 func (c *Client) OpenRemotePairing(ctx context.Context) (coreprotocol.RemotePairing, error) {
 	var out coreprotocol.RemotePairing

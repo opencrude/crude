@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -82,6 +83,22 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 	result := control.Result{State: control.Applied}
 	invalid := func(err error) (tea.Cmd, bool) { return fail(control.Invalid, err.Error()) }
 	switch r.CommandID {
+	case "bug.report":
+		var draft bugReportDraft
+		if err := decodeShellInput(r.Input, &draft); err != nil {
+			return invalid(err)
+		}
+		if strings.TrimSpace(draft.Title) == "" {
+			return invalid(errors.New("title is required"))
+		}
+		if m.bugReport != nil {
+			return fail(control.Unavailable, "Report a bug is already open; the user can finish or close it")
+		}
+		m.openBugReport(draft)
+		if m.bugReport == nil {
+			return fail(control.Unavailable, "Report a bug cannot open in this shell")
+		}
+		result.Output, _ = json.Marshal(map[string]any{"opened": true, "next": "The user reviews the draft, chooses whether to attach diagnostics and opens it on GitHub."})
 	case "tab.move":
 		var in struct {
 			Tab    window.TabID   `json:"tab_id"`

@@ -7,7 +7,7 @@
 Each normal interactive shell and `--core` process prepares its own private
 report under `buildinfo.Home()/buildinfo.DataDir()/crashes/` before application
 startup. With the default profile this is `~/.crude/crashes/`.
-`CRUDE_HOME` and beta builds use their own data root. An SSH or direct core
+`CRUDE_HOME` and beta builds use their own data root. A remote or direct core
 writes on the core host; the TUI writes on the client host.
 
 Files are named `tui-<UTC time>-<PID>-<nonce>.log` and
@@ -41,7 +41,7 @@ still run; there is no duplicate model/command wrapper or swallowed panic.
 The production TUI installs this hook. Crash capture setup failure reports a
 startup warning on stderr rather than claiming that reports are enabled.
 
-Read-only CLI helpers, `--version`, ACP stdio and core-stdio relays do not create
+Read-only CLI helpers, `--version` and ACP stdio do not create
 TUI crash reports. Their stdout contracts remain unchanged.
 
 ## Limits and validation
@@ -97,6 +97,22 @@ databases, full request dumps or project files. Missing core evidence is stated.
 Credential fields, arbitrary executable inputs and URL queries are removed from
 the settings snapshot. Logs, errors and crash text can still contain private data:
 review the archive before sharing it. Report naming is collision-resistant.
+
+**Report a bug** (the connection popover, the palette, or an agent's
+`bug.report` draft) asks for a title, what happened and the steps. **Include
+run logs** is off until the user turns it on. **Open on GitHub** opens the
+repository's bug form filled in with that text and the Crude, core, OS and
+terminal versions, without paths or account names. **Attach** offers **Add files…**
+for one or several files and **Paste screenshot** for the current clipboard
+image. Repeat to add more. Select a name under **Remove attachment** to remove
+it. The draft keeps the selected bytes (64 MiB total), not references that
+could change later. On **Open on GitHub**, Crude shows the files together in a
+private temporary folder, including a copy of the diagnostics zip if requested.
+The shell removes the temporary copies on exit. The original files and the saved
+diagnostics zip stay in place. Review the files and drag them into GitHub's form;
+Crude does not upload them or put selected filenames in the URL. A description too long for an
+address goes on the clipboard. Over SSH, or when no browser opens, the link goes
+on the clipboard and the draft stays open.
 
 At startup, header-only crash files whose processes are demonstrably gone become
 one process-log line each and are removed. This is abrupt-exit evidence, not a

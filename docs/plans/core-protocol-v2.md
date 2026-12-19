@@ -125,8 +125,47 @@ differs from the design above in three places:
   access, which a browser target cannot provide without a second
   implementation.
 
-SSH stays a product carrier for now; the cutover that removes it, the saved
-connection migration and the distinct-host exit checks above remain open.
+**Status (2026-12-18).** The cutover is done. The SSH carrier, `--ssh` and its
+flags, the `--core-stdio` relay, `Hello.SSHRelay` and the SSH install review are
+removed; Git SSH and `ssh` in a terminal are unchanged. The paired HTTPS link is
+the only way to another computer. The startup updater moves saved connections
+to version 3 with a backup: web entries keep their address and pin, SSH entries
+keep their name and recent folders and ask to pair again. Remotes is an
+accordion of Connections, Add a connection and Pair a device, with inline
+forms instead of a window. A wildcard listener advertises the default-route
+address, so a server with container bridges shows a link that other networks
+reach. A native desktop paired with an internet server over a direct HTTPS
+listener (2026-12-18): see the distinct-host checkpoint below. The remaining exit checks
+above stay open: the HTTPS proxy and tunnel path, a real mobile browser,
+expired and reused invitations, roaming and the impaired-link matrix.
+
+### Distinct-host checkpoint (2026-12-18)
+
+The follow-up build (`661d1d46…`) ran on the same desktop and server. The
+host opened an inline QR code without a second action. Both shells displayed
+the same seven emoji. After host approval the client opened the server folder,
+verified the remote host, user and working directory in the terminal, then
+disconnected, tested the link and removed the connection. The owner revoked
+the checked test device. Separate 140×40 and 48×32 captures decoded to their
+full pinned addresses, including in the plain desktop font profile.
+
+One build (`go build -trimpath -ldflags "-s -w"`, SHA-256 `09bcf195…`) ran on
+a Linux desktop and on an internet server (Ubuntu 24.04, Docker installed, a
+public address on `ens160`). The server's retained core
+(`crude --core --server`) listened on `0.0.0.0:7340` with remote access on and
+automatic HTTPS. Its pairing link showed the public address, not the Docker
+bridge, and the self-signed leaf named that address. The desktop pasted the
+link into **Add a connection**; both screens showed the same host identity and
+seven emoji; **They match** on the desktop and **Accept** on the server saved
+the connection. **Open folder…** browsed the server's home, opened
+`~/crude-demo`, and its README opened in the editor. A terminal ran on the
+server (`host=llm user=sysadmin`). **Disconnect** returned to Local and kept
+the remote folder as a recent entry; **Test connection** reported the round
+trip; **Remove…** asked first and deleted the address and the device
+identity. Revoking the device on the server emptied its paired list. The
+measured round trip was 90–620 ms, so the header showed the slow-link warning.
+This is one manual journey over a real route, not the impaired-link matrix,
+a proxy or tunnel, or a mobile browser.
 
 ## Wire fingerprint parity
 

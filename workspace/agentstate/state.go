@@ -275,6 +275,11 @@ func (a *State) ApplyEvent(evt Event) Effects {
 		// Cancelling a turn-owned checkpoint settles its row, not the turn
 		// that is still stopping. Its own terminal event releases that fence.
 		if IsSessionCompactionTrigger(status.Trigger) {
+			values, _ := evt.Data.(map[string]any)
+			rows, _ := values["cancelled_inputs"].([]sessiondb.StatusRow)
+			for _, row := range rows {
+				target.CancelQueuedInput(StatusRow(row))
+			}
 			a.Running, a.Thinking, a.Streaming, a.Cancelling = false, false, false, false
 			effects.setThinking(false, false, false)
 		}
@@ -813,6 +818,10 @@ func EventString(data any, key string) string {
 // StatusRow is the transcript row of a session status change, identical
 // whether it arrives live or is hydrated from the session.
 func StatusRow(row sessiondb.StatusRow) conversation.Message {
+	if row.Phase == conversation.InputCancelled && row.Input != nil {
+		return conversation.Message{InternalID: row.ID, Role: conversation.RoleUser, Origin: row.Input.Origin,
+			Content: row.Input.Text, Attachments: row.Input.Attachments, LifecyclePhase: row.Phase, Time: row.CreatedAt}
+	}
 	return conversation.Message{InternalID: row.ID, Role: conversation.RoleStatus, LifecyclePhase: row.Phase,
 		LifecycleOperationID: row.ID, Content: row.Content, Time: row.CreatedAt}
 }

@@ -179,9 +179,13 @@ type Session struct {
 	precompactionCtx         context.Context
 	precompactionCancel      context.CancelFunc
 	compactionCancel         context.CancelFunc
+	compactionRun            func() conversation.CompactResultMsg
 	compactionID             string
 	compactionAgent          string
 	compactionStarted        bool
+	compactionSealed         bool   // terminal outcome or checkpoint commit won the Stop race
+	compactionStopping       bool   // explicit Stop, never worker/transport shutdown
+	queueEpoch               uint64 // under compactionMu; fences sends prepared before Stop
 	compactionWg             sync.WaitGroup
 	sender                   EventSender
 	subAgentSup              *SubAgentRunner
@@ -208,6 +212,7 @@ type Session struct {
 	queueMu      sync.Mutex
 	queueAdmitMu sync.Mutex
 	queued       []QueuedInput
+	queueHold    queueHold
 	lifecycleMu  sync.Mutex
 
 	// runtimeProfile holds ephemeral per-orchestrator config overrides

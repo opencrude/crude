@@ -701,7 +701,12 @@ func (w *Workspace) PrepareAgentClose(agentID string) *AgentCloseOperation {
 	if op.owner != nil && op.owner.Incognito {
 		op.private = w.incognitoClear(op.owner.SessionID)
 	}
-	w.CancelAgent(agentID)
+	// Closing an owner is not a user Stop of its compaction. Keep any
+	// acknowledged, unstarted input for passive resume.
+	if op.owner != nil && op.owner.backend != nil {
+		op.owner.backend.CancelCompaction("")
+	}
+	w.cancelAgentTurn(agentID, 0)
 	return op
 }
 

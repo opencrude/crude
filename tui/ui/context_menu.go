@@ -19,6 +19,7 @@ type ContextMenuItem struct {
 	Label      string
 	Detail     string // optional right-aligned hint (e.g. "Ctrl+F")
 	Disabled   bool
+	Active     bool // currently open destination, independent of cursor or checks
 	// Checked marks the current choice among alternatives. A level with a
 	// checked row gives every row the same mark column, so labels align.
 	Checked bool

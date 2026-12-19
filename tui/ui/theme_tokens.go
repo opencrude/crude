@@ -299,6 +299,7 @@ func (ts *TokenSet) Glyphs() theme.Glyphs {
 	g, def := ts.theme.Glyphs, theme.DefaultGlyphs()
 	g.Close, g.Errand, g.ErrandWorking = ts.lastGlyphs.Close, ts.lastGlyphs.Errand, ts.lastGlyphs.ErrandWorking
 	g.FoldExpanded, g.FoldCollapsed = ts.lastGlyphs.FoldExpanded, ts.lastGlyphs.FoldCollapsed
+	g.AccordionClosed, g.AccordionOpen = ts.lastGlyphs.AccordionClosed, ts.lastGlyphs.AccordionOpen
 	// Control markers are newer than some theme tables; a blank marker would
 	// silently erase a switch's state, so missing ones use the reference set.
 	// Keep this value lookup allocation-free. Taking field addresses in a
@@ -414,6 +415,15 @@ func (ts *TokenSet) ListRowColors(st ControlState) (fg, bg cell.Color) {
 	return fg, bg
 }
 
+// ResourceLabel marks an open destination without an icon. Keep the
+// contrasting ink of a focused control when it already has a focus fill.
+func (ts *TokenSet) ResourceLabel(ink cell.Color, focused bool) (cell.Color, cell.Attrs) {
+	if !focused {
+		ink = ts.Color(ColorAccent)
+	}
+	return ink, cell.AttrBold
+}
+
 // MenuInk is the shared text language for lists, menus, and compact docks:
 // primary labels/values use ColorFg, meta/inherited/accelerators use
 // ColorMuted, and focused/selected rows keep meta readable on the row fill.
@@ -501,3 +511,12 @@ func (ts *TokenSet) NerdFont() bool { return ts != nil && ts.lastNerdFont }
 
 // CrudeFont reports whether the terminal draws Crude RTL's own symbols.
 func (ts *TokenSet) CrudeFont() bool { return ts != nil && ts.crudeFont }
+
+// CountdownInk uses the secondary accent for a live timer and warning ink
+// for its final thirty seconds. The time remains readable without color.
+func (ts *TokenSet) CountdownInk(seconds int) cell.Color {
+	if seconds <= 30 {
+		return ts.Color(ColorWarning)
+	}
+	return ts.Color(ColorAccent2)
+}

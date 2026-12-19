@@ -176,7 +176,7 @@ func TestWorkspaceNavigationPreservesIndependentSearchAndDivider(t *testing.T) {
 	}
 }
 
-func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentFill(t *testing.T) {
+func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentEdge(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	wsOf(app).RootPath = t.TempDir()
@@ -200,7 +200,7 @@ func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentFill(
 			t.Fatal("workspace row discarded its path")
 		}
 		// The path is indented under the row's icon; check its first drawn cell.
-		x := list.X
+		x := list.X + 1 // skip the leading padding
 		for x < list.X+list.W && strings.TrimSpace(app.mainSurf.Buffer().Get(x, list.Y+row).Content) == "" {
 			x++
 		}
@@ -222,9 +222,12 @@ func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentFill(
 	buf := app.mainSurf.Buffer()
 	tokens := ui.NewTokenSet(app.Theme)
 	for _, row := range []int{1, 2} {
-		if got := buf.Get(list.X+2, list.Y+row).BG; got != tokens.Color(ui.ColorSelection) {
-			t.Fatal("current workspace name/path lost its authoritative active fill")
+		if got := buf.Get(list.X+2, list.Y+row).BG; got != tokens.Color(ui.ColorBg) {
+			t.Fatal("current workspace name/path should keep the panel background")
 		}
+	}
+	if strings.Contains(rowText(app, list.Y+1), "Current") || buf.Get(list.X, list.Y+1).Content == tokens.Glyphs().FocusEdge || buf.Get(list.X, list.Y+2).Content == tokens.Glyphs().FocusEdge || buf.Get(list.X+1, list.Y+1).FG != tokens.Color(ui.ColorAccent) || buf.Get(list.X+1, list.Y+3).FG == tokens.Color(ui.ColorAccent) {
+		t.Fatal("use accent on the current workspace, not a stripe or duplicate label")
 	}
 	if buf.Get(list.X+2, list.Y).BG != tokens.Color(ui.ColorSubPaneBg) {
 		t.Fatal("New Workspace control background disappeared after focus left")

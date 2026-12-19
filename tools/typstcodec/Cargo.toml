@@ -9,6 +9,7 @@ license = "Apache-2.0"
 crate-type = ["cdylib"]
 
 [dependencies]
+comemo = "=0.5.1"
 time = { version = "=0.3.55", default-features = false }
 typst = "=0.15.1"
 typst-svg = "=0.15.1"

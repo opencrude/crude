@@ -315,16 +315,13 @@ func (s *Screen) paintRule(buf *surface.CellBuffer, ox, y, w int, bg cell.Color)
 	}
 }
 
-// paintItem draws one row label line. The place on screen gets a pill;
-// the keyboard or pointer row gets a quieter band.
+// Only transient keyboard and pointer feedback paint a band. The current
+// destination uses its icon, or the label in plain mode.
 func (s *Screen) paintItem(buf *surface.CellBuffer, ox, y, w, index int, bg cell.Color) {
 	item := s.items[index]
 	accent := s.tokens.Color(ui.ColorAccent)
 	fill := bg
-	switch {
-	case item.Active:
-		fill = bg.Blend(accent, 0.24)
-	case index == s.cursor || s.cursor < 0 && index == s.hover:
+	if index == s.cursor || s.cursor < 0 && index == s.hover {
 		fill = s.tokens.Color(ui.ColorPopupSubtleBg)
 	}
 	left, right := 1, w-2
@@ -342,7 +339,10 @@ func (s *Screen) paintItem(buf *surface.CellBuffer, ox, y, w, index int, bg cell
 	iconInk := s.tokens.Color(ui.ColorMuted)
 	attr := cell.Attrs(0)
 	if item.Active {
-		ink, iconInk, attr = accent, accent, cell.AttrBold
+		iconInk = accent
+		if !s.projection.Icons || item.Icon == "" {
+			ink, attr = s.tokens.ResourceLabel(ink, false)
+		}
 	}
 	if item.Danger {
 		ink, iconInk = s.tokens.Color(ui.ColorError), s.tokens.Color(ui.ColorError)

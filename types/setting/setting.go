@@ -362,6 +362,20 @@ const (
 	AutoPermissionGrowth4x    = "4x"
 )
 
+// SupportsReviewFormat checks an explicit review format against the wire.
+// Auto and Prompt only work without native structured output.
+func SupportsReviewFormat(protocol provider.Protocol, format string) bool {
+	switch format {
+	case AutoPermissionFormatJSONSchema:
+		_, ok := protocol.(provider.JSONSchemaOutput)
+		return ok
+	case AutoPermissionFormatJSONObject:
+		return protocol != nil && protocol.Info().ID == "openai"
+	default:
+		return true
+	}
+}
+
 // DefaultAutoReviewConfidence is the decision model approval floor, in percent.
 const DefaultAutoReviewConfidence = 80
 
@@ -376,11 +390,11 @@ func (s AutoPermission) Normalized() AutoPermission {
 	if s.MinAllowConfidence < 1 || s.MinAllowConfidence > 100 {
 		s.MinAllowConfidence = DefaultAutoReviewConfidence
 	}
-	if s.DenyMode != "ask" {
-		s.DenyMode = "deny"
+	if s.DenyMode != "deny" {
+		s.DenyMode = "ask"
 	}
-	if s.UnresolvedMode != "ask" {
-		s.UnresolvedMode = "deny"
+	if s.UnresolvedMode != "deny" {
+		s.UnresolvedMode = "ask"
 	}
 	switch s.ThinkingEffort {
 	case "low", "medium", "high", "max":
@@ -676,6 +690,10 @@ type Editor struct {
 	MarkdownView string `json:"markdown_view,omitempty"`
 	// MarkdownHeadings selects the renderer for live Markdown headings.
 	MarkdownHeadings string `json:"markdown_headings,omitempty"`
+	// DocumentColors is how PDF pages and pictures made for white paper
+	// look on a dark theme: DocumentColorsTheme (the default) adapts them
+	// to the theme, DocumentColorsOriginal keeps their own colors.
+	DocumentColors string `json:"document_colors,omitempty"`
 	// FileLanguages is the language that the user chose to highlight one
 	// file, by FileLanguageKey: a bundled syntax ID or PlainTextLanguage.
 	// A file without an entry uses the language that its
@@ -693,6 +711,21 @@ const (
 	MarkdownHeadingsGraphics = "graphics"
 	MarkdownHeadingsText     = "text"
 )
+
+// Document colors on a dark theme.
+const (
+	DocumentColorsTheme    = "theme"
+	DocumentColorsOriginal = "original"
+)
+
+// DocumentColorsOrDefault returns a supported choice. An absent or unknown
+// choice adapts documents to the theme.
+func (s Editor) DocumentColorsOrDefault() string {
+	if s.DocumentColors == DocumentColorsOriginal {
+		return DocumentColorsOriginal
+	}
+	return DocumentColorsTheme
+}
 
 // MarkdownHeadingsOrDefault uses automatic negotiation unless a renderer
 // was explicitly selected.

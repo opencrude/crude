@@ -125,8 +125,33 @@ func MermaidSVG(ctx context.Context, source string, theme MermaidTheme) ([]byte,
 }
 
 // FitMermaid draws Mermaid source for terminal cells, as Fit draws an SVG.
+// On a dark page a diagram that picks its own light theme adapts as a
+// drawing made for paper. In a diagram that takes the terminal theme, the
+// colors of its style rules take Dark Reader's dark counterparts by role.
 // Run it on a worker.
-func FitMermaid(ctx context.Context, source string, theme MermaidTheme, options FitOptions) (Fitted, error) {
+func FitMermaid(ctx context.Context, source string, theme MermaidTheme, options FitOptions) (result Fitted, err error) {
+	if err = ctx.Err(); err != nil {
+		return Fitted{}, err
+	}
+	if len(source) > MaxMermaidBytes {
+		return Fitted{}, &MermaidError{Message: "the diagram is too long"}
+	}
+	slot := options.slot("mermaid", []byte(source), theme.Key())
+	if hit, ok := slot.read(options); ok {
+		return hit.Fitted, nil
+	}
+	defer func() {
+		if err == nil {
+			slot.save(ctx, FittedMath{Fitted: result})
+		}
+	}()
+	if options.Page.Dark() {
+		if own, dark := mermaidOwnTheme(source); own {
+			options.paper = !dark
+		} else {
+			source = mermaidStyles(source, options.Page)
+		}
+	}
 	svg, err := options.Sources.diagram(ctx, source, theme)
 	if err != nil {
 		return Fitted{}, err
@@ -135,9 +160,9 @@ func FitMermaid(ctx context.Context, source string, theme MermaidTheme, options 
 	return fitSVG(ctx, svg, options, trustedSVGLimits)
 }
 
-// themedMermaid prepends an init directive with the theme, unless the
-// diagram already picks a theme in its front matter or a directive.
-func themedMermaid(source string, theme MermaidTheme) string {
+// mermaidHead returns a diagram's front matter and directives, where it
+// can pick its own theme.
+func mermaidHead(source string) string {
 	head := source
 	if strings.HasPrefix(head, "---") {
 		if end := strings.Index(head[3:], "\n---"); end >= 0 {
@@ -158,6 +183,24 @@ func themedMermaid(source string, theme MermaidTheme) string {
 		head += rest[i : i+end]
 		rest = rest[i+end:]
 	}
+	return head
+}
+
+// mermaidOwnTheme reports a diagram that picks its own theme, and whether
+// that theme is Mermaid's dark one.
+func mermaidOwnTheme(source string) (own, dark bool) {
+	head := strings.ToLower(mermaidHead(source))
+	if !strings.Contains(head, "theme") {
+		return false, false
+	}
+	compact := strings.NewReplacer(" ", "", "\t", "", "'", "", "\"", "").Replace(head)
+	return true, strings.Contains(compact, "theme:dark") || strings.Contains(compact, "darkmode:true")
+}
+
+// themedMermaid prepends an init directive with the theme, unless the
+// diagram already picks a theme in its front matter or a directive.
+func themedMermaid(source string, theme MermaidTheme) string {
+	head := mermaidHead(source)
 	if strings.Contains(strings.ToLower(head), "theme") {
 		return source
 	}

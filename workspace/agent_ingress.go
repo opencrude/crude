@@ -205,7 +205,16 @@ func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 		state.Messages.AppendMessageIfAbsent(queuedInputMessage(id, provider.UserInput{Text: text, DisplayText: display}, time.Now()))
 		result.EvidenceOnly = true
 	case "queued_input_admitted":
-		state.Messages.ConsumePendingSteering(agentstate.EventString(evt.Data, "input_id"))
+		id := agentstate.EventString(evt.Data, "input_id")
+		if !state.Messages.ConsumePendingSteering(id) {
+			// A completion wake can beat both the queue event and the
+			// submitting job's receipt. Install the committed display row
+			// now so neither late arrival can resurrect Waiting.
+			data, _ := evt.Data.(map[string]any)
+			if row, ok := data["message"].(conversation.Message); ok && row.InternalID == id && row.Role == conversation.RoleUser {
+				state.Messages.AppendMessageIfAbsent(row)
+			}
+		}
 		result.EvidenceOnly = true
 	case "collaboration_delivery_admitted":
 		state.Messages.ConsumePendingSteering(agentstate.EventString(evt.Data, "history_message_id"))

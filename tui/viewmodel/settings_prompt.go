@@ -93,6 +93,16 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		spec.Detail = fmt.Sprintf("Device %q will be disconnected and cannot reconnect without pairing again.", msg.Label)
 		spec.Severity = ui.ConfirmPromptDanger
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Revoke device", ActionID: ui.ConfirmActionYes}, {Label: "Keep device", ActionID: ui.ConfirmActionCancel}}
+		if msg.RelatedCount > 1 {
+			spec.Title = fmt.Sprintf("Remove device %d of %d", msg.DeviceIndex, msg.RelatedCount)
+			spec.Question = fmt.Sprintf("Remove access for %q?", msg.Label)
+			spec.Detail = "Crude disconnects the devices after the last confirmation. Cancel to keep all devices."
+			spec.Buttons[0].Label = "Continue"
+			if msg.DeviceIndex == msg.RelatedCount {
+				spec.Buttons[0].Label = "Remove all"
+			}
+			spec.Buttons[1].Label = "Cancel"
+		}
 	case settingsui.PromptRemoveCodeTools:
 		if msg.CodeToolPreview == nil || len(msg.CodeToolPreview.Tools) == 0 {
 			return
@@ -130,6 +140,9 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 	}
 	body := m.settingsPromptOwner(state)
 	m.overlayHost.Close(ui.OverlaySettingsPrompt)
+	if body != nil && choice != 0 && state.request.Kind == settingsui.PromptRevokeRemoteDevice {
+		body.CancelDeviceReview(state.request)
+	}
 	if body == nil || choice != 0 {
 		return nil
 	}

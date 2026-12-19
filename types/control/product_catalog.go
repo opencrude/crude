@@ -57,6 +57,7 @@ func ProductCommands() []Descriptor {
 	add("composer.send", Communication, "Submit the captured exact own draft through normal immutable input admission; report durable admission, not model completion.", `{}`, true, true)
 	add("capability.picker", Write, "Open the searchable Skills/MCPs activation modal; opening never changes the composer, launches a server or grants access.", `{}`, true, true)
 	add("chat.follow", Write, "Jump the selected exact agent chat to its actual tail and arm following.", `{}`, true, true)
+	add("bug.report", Write, "Open Report a bug in this shell, filled in with a title and description for the user to review. Only the user chooses screenshots, files or diagnostics and opens the report on GitHub; this command never sends it. Committed means the draft is shown.", `{"title":{"type":"string","minLength":1,"maxLength":200},"what_happened":{"type":"string","maxLength":4000},"steps":{"type":"string","maxLength":4000}}`, false, false, "title")
 	add("chat.scroll", Write, "Scroll the selected exact chat in rows and disarm following.", `{"offset":{"type":"integer","minimum":0}}`, true, true, "offset")
 	return out
 }

@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/internal/qrcode"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -909,5 +910,73 @@ func TestReadOnlyFieldPaintsSharedProgressBar(t *testing.T) {
 	form.SetForm(model, "", "")
 	if _, filled, _ := paint(); filled <= fieldMeterW/2 {
 		t.Fatalf("the bar did not follow the new measurement: %d filled", filled)
+	}
+}
+
+func TestDisclosureClickDoesNotLeaveKeyboardInk(t *testing.T) {
+	th := theme.DefaultDark()
+	tokens := NewTokenSet(th)
+	model := NewFormModel()
+	model.AddField(&FieldState{ID: "a", Type: FieldNav, Target: ActionToggleSection, Label: "Advanced", Expanded: true})
+	model.AddField(BoolFieldState("b", "Feature", false, ""))
+	form := NewForm("form", model, "", "", tokens)
+	host := NewHost(th, form)
+	host.Resize(40, 8)
+	host.Layout()
+	host.Focus(form.ID())
+	res := host.Handle(tea.MouseClickMsg{X: 4, Y: 0, Button: tea.MouseLeft})
+	if res.Action == nil || res.Action.ID != ActionToggleSection {
+		t.Fatal("missed disclosure")
+	}
+	form.ToggleSection("a")
+	host.MarkLayout()
+	host.Handle(tea.MouseMotionMsg{X: 4, Y: 6})
+	buf := surface.NewCellBuffer(40, 8)
+	host.Paint(buf)
+	if c := buf.Get(0, 0); c.Char != 'A' || c.FG != tokens.Color(ColorFg) {
+		t.Fatalf("sticky disclosure accent: %v", c)
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	host.Paint(buf)
+	if buf.Get(0, 0).FG != tokens.Color(ColorAccent) {
+		t.Fatal("no keyboard cue")
+	}
+}
+
+func TestQRUsesDarkMarksAndLightQuietZone(t *testing.T) {
+	code, err := qrcode.EncodeCompact("https://studio.example/#pair=abcdefghijklmnopqrstuvwxyz234567")
+	if err != nil {
+		t.Fatal(err)
+	}
+	field := NewFormField("code", QRFieldState("scan", code), nil)
+	field.SetSurfaceBackground(ColorBg)
+	width := code.Size() + 8
+	height := (width + 1) / 2
+	for _, th := range theme.AllPresets() {
+		tokens := NewTokenSet(th)
+		field.SetTokens(tokens)
+		field.Layout(LayoutContext{Theme: th}, Rect{W: width, H: height})
+		buf := surface.NewCellBuffer(width, height)
+		field.Paint(buf, 0, 0, PaintContext{Theme: th})
+		for y := range height * 2 {
+			for x := range width {
+				c := buf.Get(x, y/2)
+				got := c.BG
+				if c.Char == '█' || c.Char == '▀' && y%2 == 0 || c.Char == '▄' && y%2 == 1 {
+					got = c.FG
+				}
+				paper, ink := tokens.Color(ColorBg), tokens.Color(ColorFg)
+				if cell.RelativeLuminance(paper) < cell.RelativeLuminance(ink) {
+					paper, ink = ink, paper
+				}
+				want := paper
+				if code.Dark(x-4, y-4) {
+					want = ink
+				}
+				if got != want {
+					t.Fatalf("module %d,%d: got %v, want %v", x, y, got, want)
+				}
+			}
+		}
 	}
 }

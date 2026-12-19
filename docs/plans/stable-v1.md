@@ -30,8 +30,8 @@ not a wish:
 
 | Area | Shipped behavior | Reference |
 |---|---|---|
-| Shell and core | A per-user core keeps sessions, agents and terminals alive after the window closes. A shell attaches and detaches without stopping work. Local, SSH, TLS and QUIC carriers. | [core protocol](../reference/core-client-protocol.md), [core restart](../reference/core-restart.md) |
-| Remote work | `--ssh HOST --workspace PATH` keeps the editor local and runs agents, language servers and terminals on the server. Strict host keys, no extra exposed port. | [network](../reference/network.md) |
+| Shell and core | A per-user core keeps sessions, agents and terminals alive after the window closes. A shell attaches and detaches without stopping work. Local socket or pipe, and a paired HTTPS link to another computer. | [core protocol](../reference/core-client-protocol.md), [core restart](../reference/core-restart.md) |
+| Remote work | Pair with another computer in **Remotes**: paste its pairing link and compare seven emoji. The editor stays local; agents, language servers and terminals run on that computer, over an end-to-end encrypted link. | [network](../reference/network.md) |
 | Agents | Child agents in isolated Git worktrees, immutable reports with evidence, exact identities, cancellation and recovery. | [agent orchestration](../reference/agent-orchestration.md), [managed executions](../reference/managed-executions.md) |
 | Collaboration | Board, directed requests with revisions, claims, unread state and durable delivery. | [workspace collaboration](../reference/workspace-collaboration.md) |
 | Context | Native-first compaction with whole-history fallback, continuity that keeps the system prompt and tools, and manual compact that never waits for another loop. | [adaptive context](../reference/adaptive-context.md) |
@@ -507,14 +507,14 @@ Expose one opt-in HTTPS endpoint on the core. The person chooses the network
 or tunnel. A phone downloads the Crude TUI and Ghostty Wasm and pairs by QR;
 the installed native desktop pairs against the **same URL**. Both connect to
 one retained core through the same protocol. Native local shells keep the
-Unix socket or Windows named pipe. Remove the raw SSH and QUIC remote
-paths at cutover, not before.
+Unix socket or Windows named pipe. The raw SSH and QUIC remote paths are
+removed.
 
 Close the [remote transport exit checks](core-protocol-v2.md#remote-transport-replacement)
 and [phone-size acceptance](phone-presentation.md#acceptance). The installed
 native TUI must work at phone size without the browser or a remote endpoint;
 verify complete file editing in both clients. Neither browser-only screenshots
-nor the existing SSH/QUIC transport tests pass this requirement.
+nor the retired SSH/QUIC transport tests pass this requirement.
 
 ## Order
 
@@ -553,4 +553,4 @@ nor the existing SSH/QUIC transport tests pass this requirement.
 | Additional release requirement | Status |
 |---|---|
 | Native Jupyter notebooks | Open |
-| Paired HTTPS/WebSocket, native and browser phone-size acceptance, and removal of raw SSH and QUIC remote attachment | In progress: paired web link, browser shell and emoji pairing built, QUIC removed; real phones, distinct hosts and SSH removal open |
+| Paired HTTPS/WebSocket, native and browser phone-size acceptance, and removal of raw SSH and QUIC remote attachment | In progress: paired web link, browser shell and emoji pairing built, QUIC and SSH removed; real phones and distinct hosts open |

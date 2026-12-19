@@ -78,19 +78,23 @@ func paintedShell(app *App) string {
 func TestDevelopmentBuildUsesConnectionActionRow(t *testing.T) {
 	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{State: coreprotocol.UpdateDevelopment})
 	app.openConnectionHover(shellheader.ConnectionAction)
-	for _, width := range []int{120, 45, 28} {
+	for _, width := range []int{120, 54, 45, 28} {
 		app.width = width
 		app.syncConnectionHover()
 		text := connectionPopoverText(app)
 		for line := range strings.SplitSeq(text, "\n") {
-			if strings.Contains(line, "Dev build") && (!strings.Contains(line, "Connections") || !strings.Contains(line, "Close")) {
+			if strings.Contains(line, "Dev build") && (!strings.Contains(line, "Connections") || !strings.Contains(line, "Report a bug")) {
 				t.Fatalf("development label is not on the action row at width %d:\n%s", width, text)
 			}
 		}
 		if strings.Contains(text, "Updates:") || strings.Contains(text, "source checkout") || strings.Contains(text, "Check for updates") {
 			t.Fatalf("development build shows update prose or action at width %d:\n%s", width, text)
 		}
-		if width >= 45 && !strings.Contains(text, "Dev build") {
+		if !strings.Contains(text, "Report a bug") || !strings.Contains(text, "Connections") || strings.Contains(text, "Close") {
+			t.Fatalf("missing or obsolete connection action at width %d:\n%s", width, text)
+		}
+		// The optional hint yields to both full action labels in a narrow frame.
+		if width >= 54 && !strings.Contains(text, "Dev build") {
 			t.Fatalf("missing development label at width %d:\n%s", width, text)
 		}
 	}

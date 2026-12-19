@@ -187,7 +187,7 @@ func rankContextMenuRows(rows []ListItem, query textsearch.ListQuery) {
 func contextMenuRow(id string, item ContextMenuItem, payload ContextMenuPayload) ListItem {
 	return ListItem{
 		ID: id, Label: item.Label, Detail: item.Detail, SearchText: item.SearchText, Trailing: item.Trailing,
-		FilePath: item.FilePath, Disabled: item.Disabled, Payload: payload,
+		FilePath: item.FilePath, Disabled: item.Disabled, Active: item.Active, Payload: payload,
 	}
 }
 
@@ -214,6 +214,9 @@ func contextMenuRowPainter(columns contextMenuColumns) ListRowPainter {
 			attr = cell.AttrBold
 		}
 		left := max(0, tokens.FormIndent())
+		if item.Active {
+			fg, attr = tokens.ResourceLabel(fg, st == StateFocused)
+		}
 		right := width
 		if columns.chevrons && right-left > contextMenuChevronW {
 			right -= contextMenuChevronW

@@ -201,3 +201,14 @@ func TestLiveTypst(t *testing.T) {
 		t.Errorf("the heading markup hides away from the caret:\n%s", text)
 	}
 }
+
+func TestTypstRawExamplesAreNotPictures(t *testing.T) {
+	src := "```typst\n#rect[copy me]\n```\n\n```mermaid\ngraph TD; A-->B\n```\n\n```math\nx^2\n```\n"
+	v, _ := testView(t, src, 60, 35)
+	v.SetSyntax(Typst, "")
+	v.SetPictures(fakePictures{graphics: true})
+	text := strings.Join(screen(v), "\n")
+	if !strings.Contains(text, "#rect[copy me]") || !strings.Contains(text, "A-->B") || !strings.Contains(text, "x^2") || len(v.pics.entries) != 0 {
+		t.Fatalf("a literal code sample started a drawing:\n%s", text)
+	}
+}

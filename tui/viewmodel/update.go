@@ -279,9 +279,6 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if cmd, handled := m.handleTerminalImageMessage(msg); handled {
 		return m, cmd
 	}
-	if handled, cmd := m.handleRemoteInstallInput(msg); handled {
-		return m, cmd
-	}
 	if handled, cmd := m.HandleRemoteMessage(msg); handled {
 		return m, cmd
 	}
@@ -586,6 +583,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyUpdateAction(msg)
 	case diagnosticsReportSavedMsg:
 		return m, m.applyDiagnosticsReportSaved(msg)
+	case bugFilesReadMsg:
+		m.applyBugReportFiles(msg)
+	case bugReportOpenedMsg:
+		return m, m.applyBugReportOpened(msg)
 	case updateRestartRecheckMsg:
 		return m, m.syncUpdate()
 	case shellport.PresenceChangedMsg:
@@ -1567,6 +1568,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if cmd := m.beginDirectoryAsyncExpandFor(msg.Target, msg.Path, msg.Intent()); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case filepickerscreen.SortMenuMsg:
+		if cmd := m.openFilePickerSortMenu(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case filepickerscreen.SortChangedMsg:
+		m.rememberFilePickerSort(msg)
 	case filepickerscreen.SearchMsg:
 		if cmd := m.beginPickerPathSearch(msg); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -1597,7 +1604,13 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.invalidatePathSearch(msg.Target)
 		m.invalidateDirectoryAsyncLoad(msg.Target)
 		choice := m.settings.fileChoice
+		report := m.bugReport
+		forReport := report != nil && report.picking
 		paneOwner := m.panes.filePicker
+		remoteID := ""
+		if remote := m.remoteFoldersFor(msg.Target); remote != nil {
+			remoteID = remote.id
+		}
 		m.panes.filePicker = nil
 		m.overlayHost.Close(ui.OverlayFilePicker)
 		if choice != nil {
@@ -1607,12 +1620,19 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			}
 			break
 		}
-		if msg.Folder {
+		if msg.Folder && remoteID != "" {
+			// A folder on another computer opens there.
+			cmds = append(cmds, m.switchRemoteBackend(remoteID, msg.Path))
+		} else if msg.Folder {
 			cmds = append(cmds, m.launcherOpenFolder(msg.Path))
 		} else {
 			paths := msg.Paths
 			if len(paths) == 0 && msg.Path != "" {
 				paths = []string{msg.Path}
+			}
+			if forReport {
+				cmds = append(cmds, m.readBugReportFiles(report, paths))
+				break
 			}
 			if paneOwner != nil {
 				if paneOwner.generation == m.workspaces.switchGen.Load() {
@@ -2598,6 +2618,8 @@ func (m *App) openPicker(root string, mode filepickerscreen.Mode) {
 }
 
 func (m *App) openPickerFor(root string, mode filepickerscreen.Mode, choice *settingsui.CertificateFileMsg) {
+	// A picker for this workspace ends folder navigation on another computer.
+	m.releaseRemoteFolders()
 	m.panes.filePicker = nil
 	m.composer.attachTarget = composerTarget{}
 	if m.FilePicker == nil {
@@ -2619,7 +2641,7 @@ func (m *App) openPickerFor(root string, mode filepickerscreen.Mode, choice *set
 func pickerEntries(entries []pathbrowse.DirectoryEntry) []filepickerscreen.Entry {
 	result := make([]filepickerscreen.Entry, 0, len(entries))
 	for _, entry := range entries {
-		result = append(result, filepickerscreen.Entry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir})
+		result = append(result, filepickerscreen.Entry{Name: entry.Name, Path: entry.Path, IsDir: entry.IsDir, ModTime: entry.ModTime, Size: entry.Size})
 	}
 	return result
 }

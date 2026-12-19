@@ -1,6 +1,7 @@
 package ansi
 
 import (
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi/parser"
@@ -505,11 +506,13 @@ func correctClusterWidth(cluster string, w int, method Method) int {
 		hasZWJ  bool // U+200D zero-width joiner
 		hasRI   bool // regional indicator (flags)
 		base    rune
+		runes   int
 	)
 	for i, r := range cluster {
 		if i == 0 {
 			base = r
 		}
+		runes++
 		switch {
 		case r == 0xFE0E:
 			hasVS15 = true
@@ -528,7 +531,7 @@ func correctClusterWidth(cluster string, w int, method Method) int {
 		return max(0, wcOptions.StringWidth(cluster))
 	}
 	if terminalUsesLegacyGraphemes() {
-		return legacyClusterWidth(cluster)
+		return codePointWidthSum(cluster)
 	}
 	// Cap: Ghostty / foot / WT store at most 2 columns per grapheme.
 	if w > 2 {
@@ -540,7 +543,7 @@ func correctClusterWidth(cluster string, w int, method Method) int {
 		return 1
 	}
 	// Emoji presentation / ZWJ sequences / flag pairs → wide.
-	if hasVS16 || hasZWJ || hasRI {
+	if hasVS16 || hasZWJ && !unicode.IsLetter(base) || hasRI {
 		return 2
 	}
 	// Emoji & pictographic blocks (default emoji presentation).
@@ -551,13 +554,24 @@ func correctClusterWidth(cluster string, w int, method Method) int {
 	if isEastAsianWide(base) {
 		return 2
 	}
+	// The measured grid decides how the parts of a grapheme add up: the
+	// first code point (Kitty), or every part up to two cells (Ghostty).
+	sum, loneMarksZero := terminalClusterRules()
+	if sum && runes > 1 {
+		return min(2, codePointWidthSum(cluster))
+	}
+	if loneMarksZero && runes == 1 && unicode.Is(unicode.Mc, base) {
+		return 0
+	}
 	return w
 }
 
-func legacyClusterWidth(cluster string) int {
+// codePointWidthSum adds the widths of the code points in cluster. Marks that
+// do not space (such as a virama) take no cell; spacing vowel signs take one.
+func codePointWidthSum(cluster string) int {
 	width := 0
 	for _, r := range cluster {
-		width += max(0, wcOptions.RuneWidth(r))
+		width += max(0, dwOptions.Rune(r))
 	}
 	return width
 }

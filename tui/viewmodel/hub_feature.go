@@ -15,7 +15,7 @@ type hubFeature struct {
 	screen   *workspacehub.Hub
 	notices  *statusoverview.Surface
 	tabs     *statusoverview.Surface
-	sessions *statusoverview.Surface
+	agents   *workspaceAgentsPage
 	overview *workspacehub.Overview
 	storage  *workspacehub.Storage
 	reads    hubReads

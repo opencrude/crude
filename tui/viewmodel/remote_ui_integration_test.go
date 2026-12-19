@@ -14,6 +14,7 @@ import (
 	"crude/core/remoteconn"
 	"crude/core/shellport"
 	"crude/tui/screens/connectionpopover"
+	remotesscreen "crude/tui/screens/remotes"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
@@ -72,6 +73,17 @@ func (h *integrationRemoteHost) WatchRemoteAccess(_ context.Context, revision ui
 		return coreprotocol.RemoteAccessView{}, context.Canceled
 	}
 	return h.snapshot(), nil
+}
+func (h *integrationRemoteHost) ShowRemotePairing(ctx context.Context) (coreprotocol.RemoteAccessView, error) {
+	v, err := h.RemoteAccess(ctx)
+	if err == nil && v.Config.Enabled && v.URL != "" && !v.Pairing.Open {
+		v.Pairing, err = h.OpenRemotePairing(ctx)
+		v.Revision++
+	}
+	return v, err
+}
+func (h *integrationRemoteHost) HideRemotePairing(ctx context.Context) error {
+	return h.CloseRemotePairing(ctx)
 }
 func (h *integrationRemoteHost) OpenRemotePairing(context.Context) (coreprotocol.RemotePairing, error) {
 	h.mu.Lock()
@@ -214,7 +226,7 @@ func TestRemoteUIWordmarkDetailsAndPaletteUseRetainedRemotes(t *testing.T) {
 					t.Fatal("palette used another navigation path")
 				}
 			}
-			if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "Add connection") {
+			if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "Add a connection") {
 				t.Fatalf("retained rail missing: %s", paint)
 			}
 		})
@@ -406,196 +418,147 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 	}
 }
 
-type integrationInstallOffer struct {
-	calls   int
-	install func(context.Context) error
+// remoteHostPair runs one Pair a device action through the App, as a click
+// does, and settles what follows.
+func remoteHostPair(t *testing.T, app *App, action, request string) {
+	t.Helper()
+	runAppCommand(t, app, func() tea.Msg {
+		return remotesscreen.PairMsg{Target: app.remotes.host.body, Action: action, Request: request}
+	})
 }
 
-func (*integrationInstallOffer) Error() string { return "matching install required" }
-func (*integrationInstallOffer) RemoteInstallSummary() string {
-	return "Host build.example, linux/amd64, exact build abc123 in /private/.crude/remote-bin"
-}
-func (o *integrationInstallOffer) InstallRemote(ctx context.Context) error {
-	o.calls++
-	if o.install != nil {
-		return o.install(ctx)
+// remoteHostSettle applies the section's own reads until it is idle.
+func remoteHostSettle(t *testing.T, app *App, results chan tea.Msg) {
+	t.Helper()
+	for app.remotes.host.busy {
+		select {
+		case msg := <-results:
+			_, cmd := app.Update(msg)
+			runAppCommand(t, app, cmd)
+		case <-time.After(5 * time.Second):
+			t.Fatal("pairing did not settle")
+		}
 	}
-	return nil
 }
 
-type integrationInstallManager struct {
-	fakeRemoteManager
-	offer *integrationInstallOffer
-	tests int
-}
-
-func (f *integrationInstallManager) Test(context.Context, remoteconn.Connection) (shellport.RemoteStatus, error) {
-	f.tests++
-	if f.offer.calls == 0 {
-		return shellport.RemoteStatus{}, f.offer
-	}
-	return shellport.RemoteStatus{State: "connected", Carrier: "ssh"}, nil
-}
-
-func TestRemoteUIInstallConsentCancelApproveAndStale(t *testing.T) {
-	for _, action := range []string{"cancel", "narrow-cancel", "yes", "pointer-yes", "replacement", "changed", "stop", "queued-close", "manager", "generation"} {
-		t.Run(action, func(t *testing.T) {
+// TestRemoteUIPairADeviceInline is the host owner's journey in the Remotes
+// view: open the pairing window, see the countdown and link, then accept a
+// device after comparing its code.
+func TestRemoteUIPairADeviceInline(t *testing.T) {
+	for _, size := range [][2]int{{160, 48}, {72, 30}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			app := newFullTestApp(t)
 			wsOf(app).Logger = stubLogger{}
-			offer := &integrationInstallOffer{}
-			manager := &integrationInstallManager{offer: offer}
-			manager.err = offer
-			app.SetRemoteManager(manager, "local")
-			width, height := 100, 35
-			if action == "narrow-cancel" {
-				width, height = 60, 20
+			host := &integrationRemoteHost{Workspace: app.ws, local: true, view: integrationListeningView()}
+			app.ws = host
+			app.SetRemoteManager(&fakeRemoteManager{}, remoteconn.Local)
+			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			results := make(chan tea.Msg, 16)
+			restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg })
+			defer restore()
+			runAppCommand(t, app, app.OpenRemotes())
+			app.paintShellFrame()
+			app.showRemoteSection(remoteSectionPair)
+			app.paintShellFrame()
+			remoteHostSettle(t, app, results)
+			app.paintShellFrame()
+			screen := bufferPlain(app.mainSurf.Buffer())
+			if reads, _, _, _, _ := host.counts(); reads != 1 || !strings.Contains(screen, "Pair a device") || strings.Contains(screen, "[ Pair a device ]") {
+				t.Fatalf("opening should start pairing once:\n%s", screen)
 			}
-			app.Update(tea.WindowSizeMsg{Width: width, Height: height})
-			app.setActivity(activityRemotes, true)
-			remoteClickItem(t, app, "remote.add")
-			p := app.remotes.editor
-			p.Model.SetValue("name", ui.StringValue("Retain draft"))
-			p.Model.SetValue("host", ui.StringValue("build.example"))
-			remoteAct(t, app, p, "save")
-			if offer.calls != 0 || app.remotes.install == nil {
-				t.Fatal("missing explicit install consent or eager installer")
+			if size[0] >= 100 && !strings.Contains(screen, strings.Repeat("█", 41)) {
+				t.Fatalf("missing QR grid:\n%s", screen)
 			}
-			paint := ansi.Strip(app.View().RenderContent())
-			if !strings.Contains(paint, "abc123") || !strings.Contains(paint, "Cancel") {
-				t.Fatalf("exact immutable preview missing: %s", paint)
+			if _, opens, _, _, _ := host.counts(); opens != 1 || !strings.Contains(screen, "Pairing closes in") || !strings.Contains(screen, "Copy link") || !strings.Contains(screen, "192.168.1.25") {
+				t.Fatalf("the pairing window did not show its countdown and link:\n%s", screen)
 			}
-			switch action {
-			case "cancel", "narrow-cancel":
-				_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-				runAppCommand(t, app, cmd)
-			case "pointer-yes":
-				fw := app.overlayHost.Window(remoteInstallOverlay)
-				px, py := fw.Position()
-				w, h := fw.Size()
-				clicked := false
-				for y := 0; y < h && !clicked; y++ {
-					for x := range w {
-						if confirmFrameButtonAt(fw, x, y) == 0 {
-							_, cmd := app.Update(tea.MouseClickMsg{X: px + x, Y: py + y, Button: tea.MouseLeft})
-							runAppCommand(t, app, cmd)
-							clicked = true
-							break
-						}
-					}
+			host.ask("request-1", "Crude on laptop")
+			app.Update(remoteHostWatchMsg{state: app.remotes, sequence: app.remotes.host.sequence, watch: app.remotes.host.watch, view: host.snapshot()})
+			app.paintShellFrame()
+			screen = bufferPlain(app.mainSurf.Buffer())
+			for _, text := range []string{"Crude on laptop", "Pairing code", "🐶  🔑  🌵  🎸  🚲  🍋  ⚓", "[ Accept ]", "[ Refuse ]", "Host identity"} {
+				if !strings.Contains(screen, text) {
+					t.Fatalf("the request does not show %q:\n%s", text, screen)
 				}
-				if !clicked {
-					t.Fatal("install button not clickable")
-				}
-			case "yes":
-				_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
-				runAppCommand(t, app, cmd)
-				_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-				runAppCommand(t, app, cmd)
-			case "replacement":
-				app.openRemoteEditor(remoteconn.Connection{ID: "other", Name: "other", Host: "other", Kind: "ssh"}, false, "Replacement", "")
-				runAppCommand(t, app, app.resolveRemoteInstall(true))
-			case "changed":
-				p.Model.SetValue("host", ui.StringValue("changed.example"))
-				runAppCommand(t, app, app.resolveRemoteInstall(true))
-			case "stop":
-				app.StopRemotes()
-				runAppCommand(t, app, app.resolveRemoteInstall(true))
-			case "manager":
-				app.SetRemoteManager(&fakeRemoteManager{}, "local")
-				runAppCommand(t, app, app.resolveRemoteInstall(true))
-			case "generation":
-				app.workspaces.switchGen.Add(1)
-				runAppCommand(t, app, app.resolveRemoteInstall(true))
-			case "queued-close":
-				cmd := app.resolveRemoteInstall(true)
-				app.cancelRemoteEditor()
-				runAppCommand(t, app, cmd)
 			}
-			want := 0
-			if action == "yes" || action == "pointer-yes" {
-				want = 1
+			remoteHostPair(t, app, remotesscreen.ActionHostAccept, "request-1")
+			remoteHostSettle(t, app, results)
+			app.paintShellFrame()
+			if _, _, _, decisions, _ := host.counts(); decisions != 1 || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Device paired") {
+				t.Fatalf("Accept did not admit the device:\n%s", bufferPlain(app.mainSurf.Buffer()))
 			}
-			if offer.calls != want || manager.saves != 1 || manager.attaches != 0 || len(manager.snapshot.Connections) != 0 {
-				t.Fatalf("unexpected effects install=%d save=%d attach=%d", offer.calls, manager.saves, manager.attaches)
-			}
-			if (action == "yes" || action == "pointer-yes") && (manager.tests != 1 || app.remotes.editor != p) {
-				t.Fatal("approved install did not only retest retained draft")
-			}
+			app.StopRemotes()
 		})
 	}
 }
 
-var _ shellport.LocalHostAuthority = (*integrationRemoteHost)(nil)
-var _ shellport.RemoteAccessAdmin = (*integrationRemoteHost)(nil)
-var _ shellport.RemoteInstallOffer = (*integrationInstallOffer)(nil)
-
-func TestRemoteUIInstallCancellationJoinsBoundedJob(t *testing.T) {
+// A shell attached to another computer cannot admit devices for it.
+func TestRemoteUIPairADeviceNeedsTheHost(t *testing.T) {
 	app := newFullTestApp(t)
-	started := make(chan struct{})
-	offer := &integrationInstallOffer{install: func(ctx context.Context) error {
-		close(started)
-		<-ctx.Done()
-		return ctx.Err()
-	}}
-	manager := &integrationInstallManager{offer: offer}
-	manager.err = offer
-	app.SetRemoteManager(manager, "local")
-	app.setActivity(activityRemotes, true)
-	remoteClickItem(t, app, "remote.add")
-	p := app.remotes.editor
-	p.Model.SetValue("name", ui.StringValue("Keep draft"))
-	p.Model.SetValue("host", ui.StringValue("build.example"))
-	remoteAct(t, app, p, "save")
-	cmd := app.resolveRemoteInstall(true)
-	result := make(chan tea.Msg, 1)
-	go func() { result <- cmd() }()
-	<-started
-	app.StopRemotes()
-	if offer.calls != 1 || len(app.remotes.jobs) != 0 {
-		t.Fatal("shutdown failed to join exact install owner")
-	}
-	runAppCommand(t, app, func() tea.Msg { return <-result })
-	if manager.tests != 0 || manager.saves != 1 || manager.attaches != 0 {
-		t.Fatal("cancelled installation retested or replayed an effect")
-	}
-}
-
-func TestRemoteUISavedTestInstallOnlyRetestsSavedTarget(t *testing.T) {
-	app := newFullTestApp(t)
-	offer := &integrationInstallOffer{}
-	manager := &integrationInstallManager{offer: offer}
-	manager.snapshot.Connections = []remoteconn.Connection{{ID: "saved", Name: "Saved host", Kind: "ssh", Host: "build.example"}}
-	app.SetRemoteManager(manager, "local")
+	wsOf(app).Logger = stubLogger{}
+	app.ws = &integrationRemoteHost{Workspace: app.ws, local: false, view: integrationListeningView()}
+	app.SetRemoteManager(&fakeRemoteManager{}, remoteconn.Local)
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 44})
 	runAppCommand(t, app, app.OpenRemotes())
-	remoteClickItem(t, app, "remote:saved")
-	remoteClickItem(t, app, "remote:saved:test:")
-	if app.remotes.install == nil || app.remotes.editor == nil || offer.calls != 0 {
-		t.Fatal("saved Test failed to request exact install consent")
+	app.paintShellFrame()
+	app.showRemoteSection(remoteSectionPair)
+	app.paintShellFrame()
+	if screen := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(screen, "Only the computer") || strings.Contains(screen, "[ Pair a device ]") {
+		t.Fatalf("a remote shell offered to pair devices:\n%s", screen)
 	}
-	runAppCommand(t, app, app.resolveRemoteInstall(true))
-	if offer.calls != 1 || manager.tests != 2 || manager.saves != 0 || manager.attaches != 0 {
-		t.Fatal("saved install replayed Save/Open or did not retest")
-	}
+	app.StopRemotes()
 }
 
-func TestRemoteUIFailedAddPreservesDraftAndRedactsSecret(t *testing.T) {
+func TestPairingCollapseGraceAndLateResults(t *testing.T) {
 	app := newFullTestApp(t)
-	manager := &fakeRemoteManager{err: fmt.Errorf("ssh: key %s rejected", "private-key-material")}
-	app.SetRemoteManager(manager, "local")
-	app.setActivity(activityRemotes, true)
-	remoteClickItem(t, app, "remote.add")
-	p := app.remotes.editor
-	p.Model.SetValue("name", ui.StringValue("Keep draft"))
-	p.Model.SetValue("host", ui.StringValue("build.example"))
-	p.Model.SetValue("identity", ui.StringValue("~/.ssh/build"))
-	remoteAct(t, app, p, "save")
-	if p.Model.Field("identity").Value.String() != "~/.ssh/build" || p.Model.Field("name").Value.String() != "Keep draft" {
-		t.Fatal("failed add discarded unsaved draft")
+	wsOf(app).Logger = stubLogger{}
+	host := &integrationRemoteHost{Workspace: app.ws, local: true, view: integrationListeningView()}
+	app.ws = host
+	app.SetRemoteManager(&fakeRemoteManager{}, remoteconn.Local)
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	results := make(chan tea.Msg, 16)
+	defer installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg })()
+	runAppCommand(t, app, app.OpenRemotes())
+	app.paintShellFrame()
+	app.showRemoteSection(remoteSectionPair)
+	for range 40 {
+		app.toggleRemoteSection(remoteSectionPair)
+		app.toggleRemoteSection(remoteSectionPair)
+		app.paintShellFrame()
 	}
-	if strings.Contains(app.remotes.errors[app.remotes.editorID], "private-key-material") {
-		t.Fatal("secret leaked into ordinary remote status")
+	remoteHostSettle(t, app, results)
+	h := &app.remotes.host
+	stale := remoteHostWatchMsg{state: app.remotes, sequence: h.sequence, watch: h.watch, view: h.view}
+	for range 40 {
+		app.toggleRemoteSection(remoteSectionPair)
+		app.toggleRemoteSection(remoteSectionPair)
+		app.paintShellFrame()
 	}
-	if paint := ansi.Strip(app.View().RenderContent()); strings.Contains(paint, "private-key-material") {
-		t.Fatal("secret leaked into rendered error")
+	if reads, opens, closes, _, _ := host.counts(); reads != 1 || opens != 1 || closes != 0 {
+		t.Fatalf("rapid toggle: %d reads %d opens %d closes", reads, opens, closes)
 	}
+	app.toggleRemoteSection(remoteSectionAdd)
+	if h.closeAt.IsZero() {
+		t.Fatal("opening Add did not schedule cancellation")
+	}
+	app.tickRemoteHost(h.closeAt.Add(-time.Millisecond))
+	if h.busy {
+		t.Fatal("closed before grace elapsed")
+	}
+	app.tickRemoteHost(h.closeAt)
+	app.Update(stale)
+	app.toggleRemoteSection(remoteSectionPair) // re-open during the close
+	remoteHostSettle(t, app, results)
+	if _, opens, closes, _, _ := host.counts(); opens != 2 || closes != 1 || !h.body.Counting() {
+		t.Fatalf("reopen raced close: %d opens %d closes", opens, closes)
+	}
+	app.toggleRemoteSection(remoteSectionPair)
+	app.tickRemoteHost(h.closeAt)
+	remoteHostSettle(t, app, results)
+	app.Update(stale)
+	app.paintShellFrame()
+	if _, opens, closes, _, _ := host.counts(); opens != 2 || closes != 2 || h.body.Counting() || strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Copy link") {
+		t.Fatalf("late view revived closed pairing: %d opens %d closes", opens, closes)
+	}
+	app.StopRemotes()
 }

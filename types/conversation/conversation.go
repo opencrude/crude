@@ -280,6 +280,9 @@ type ChatMessage struct {
 // CompactionQueued marks an accepted /compact that has not taken the context yet.
 const CompactionQueued = "compaction_queued"
 
+// InputCancelled marks a retained prompt that never entered model context.
+const InputCancelled = "input_cancelled"
+
 // WaitingAtTail keeps live output ahead of pending input and operations.
 func (m *Message) WaitingAtTail() bool {
 	return m.PendingSteering || m.LifecyclePhase == CompactionQueued

@@ -666,6 +666,9 @@ func (v *View) scrollTo(y int) {
 		return
 	}
 	y = max(0, min(y, v.height-1))
+	if v.scrollMeasured(y) {
+		return
+	}
 	abs := int64(y) * total / int64(max(1, v.height-1))
 	if w, ok := v.window(); ok {
 		start, _ := w.Span()

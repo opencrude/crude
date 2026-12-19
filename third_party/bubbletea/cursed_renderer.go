@@ -63,9 +63,11 @@ type cursedRenderer struct {
 	bidiPending                        bool                      // a mode change waits for the next flush
 	starting                           bool                      // indicates whether the renderer is starting after being stopped
 	kittyImages                        map[uint32]ImagePlacement // last successfully flushed resource set
-	kittyUncertain                     []ImagePlacement          // exact IDs possibly sent by a failed write
-	kittyInvalid                       bool                      // clear/reset/screen switch requires reupload
-	kittyReveal                        bool                      // first placement needs one extra pass
+	kittyStaged                        bool
+	kittyHidden, kittyNextHidden       []hiddenUpload   // committed and pending hidden resources
+	kittyUncertain                     []ImagePlacement // exact IDs possibly sent by a failed write
+	kittyInvalid                       bool             // clear/reset/screen switch requires reupload
+	kittyReveal                        bool             // first placement needs one extra pass
 	kittyTmux                          bool
 	// Sixel physical graphics history: what each terminal cell shows after
 	// the last successful write, and scratch for the frame in progress.
@@ -334,6 +336,8 @@ func (s *cursedRenderer) close() (err error) {
 		s.buf.Reset()
 	}
 
+	s.kittyHidden, s.kittyNextHidden = nil, nil
+	s.kittyStaged = true
 	s.commitKittyImages(nil)
 	s.kittyReveal = false
 	s.forgetSixels()
@@ -385,7 +389,7 @@ func (s *cursedRenderer) flush(closing bool) error {
 	oldScreenPrefix := 0
 	// Delete old-screen resources before switching. Recreate on the new screen
 	// below, before any placeholder cells. Never send a terminal-wide deletion.
-	if shouldUpdateAltScreen && (len(s.kittyImages) > 0 || len(s.kittyUncertain) > 0) {
+	if shouldUpdateAltScreen && (len(s.kittyImages) > 0 || len(s.kittyUncertain) > 0 || len(s.kittyHidden) > 0) {
 		s.deleteKittyImages()
 		if err := s.scr.Flush(); err != nil {
 			return fmt.Errorf("bubbletea: error flushing image deletion: %w", err)
@@ -998,7 +1002,7 @@ func (s *cursedRenderer) reset() {
 func reset(s *cursedRenderer) {
 	s.buf.Reset()
 	s.starting = true
-	s.kittyInvalid = len(s.kittyImages) > 0 || len(s.kittyUncertain) > 0
+	s.kittyInvalid = len(s.kittyImages) > 0 || len(s.kittyUncertain) > 0 || len(s.kittyHidden) > 0
 	s.sixelInvalid = s.sixelAny || len(s.sixelUncertain) > 0
 	scr := uv.NewTerminalRenderer(&s.buf, s.env)
 	scr.SetColorProfile(s.profile)
@@ -1064,7 +1068,7 @@ func (s *cursedRenderer) clearScreen() {
 	s.scr.MoveTo(0, 0)
 	s.scr.Erase()
 	s.textRows = nil
-	s.kittyInvalid = len(s.kittyImages) > 0 || len(s.kittyUncertain) > 0
+	s.kittyInvalid = len(s.kittyImages) > 0 || len(s.kittyUncertain) > 0 || len(s.kittyHidden) > 0
 	s.sixelInvalid = s.sixelAny || len(s.sixelUncertain) > 0
 	s.mu.Unlock()
 }

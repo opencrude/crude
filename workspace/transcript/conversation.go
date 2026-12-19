@@ -161,7 +161,7 @@ func (c *Conversation) AppendMessage(message conversation.Message) string {
 	if message.Recovery != nil && (c.lastRecovery.ID == "" || !message.Recovery.UpdatedAt.Before(c.lastRecovery.UpdatedAt)) {
 		c.lastRecovery = *message.Recovery
 	}
-	if c.brief == "" && message.Role == conversation.RoleUser && !message.PendingSteering &&
+	if c.brief == "" && message.Role == conversation.RoleUser && !message.PendingSteering && message.LifecyclePhase != conversation.InputCancelled &&
 		message.Collaboration == nil &&
 		(message.Origin == "" || message.Origin == provider.OriginHuman || message.Origin == provider.OriginHumanSteering) {
 		for _, ch := range message.Content {
@@ -296,6 +296,28 @@ func (c *Conversation) SetLatestThinkingKind(kind reasoning.Kind) bool {
 func (c *Conversation) AppendPendingSteering(message conversation.Message) string {
 	message.PendingSteering = true
 	return c.AppendMessage(message)
+}
+
+// CancelQueuedInput settles only the named unadmitted input. If the receipt
+// arrives later, its append-if-absent cannot recreate a waiting row.
+func (c *Conversation) CancelQueuedInput(row conversation.Message) {
+	if c == nil || row.InternalID == "" || row.Role != conversation.RoleUser || row.LifecyclePhase != conversation.InputCancelled {
+		return
+	}
+	message := c.byID[row.InternalID]
+	if message == nil {
+		c.AppendMessage(row)
+		return
+	}
+	if message.Role != conversation.RoleUser || !message.PendingSteering {
+		return
+	}
+	message.PendingSteering = false
+	message.LifecyclePhase, message.Time = row.LifecyclePhase, row.Time
+	if len(row.Attachments) != 0 {
+		message.Attachments = slices.Clone(row.Attachments)
+	}
+	c.commitChange(message)
 }
 
 // ConsumePendingSteering resolves one backend-confirmed note while retaining its

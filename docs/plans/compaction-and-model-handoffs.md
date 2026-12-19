@@ -37,7 +37,7 @@ not passed:
 | Gate | What is still needed |
 |---|---|
 | Anthropic Messages and Gemini routes | `TestLiveModelHandoff` and `TestLiveDenseModelHandoff` with an Anthropic Messages and a Gemini API-key account as source and destination. |
-| Native Windows and macOS, impaired SSH | `scripts/tuishot.ps1` captures of the pending-model strip and the handoff row, and a two-shell SSH session switching models during a tool round. Owned with the other native gates in [first-use acceptance](broad-workspace-ux.md). |
+| Native Windows and macOS, impaired remote link | `scripts/tuishot.ps1` captures of the pending-model strip and the handoff row, and a two-shell paired-remote session switching models during a tool round. Owned with the other native gates in [first-use acceptance](broad-workspace-ux.md). |
 
 Close this plan and remove it from the [docs index](../README.md) when these
 pass; update the references above if a gate finds a defect.

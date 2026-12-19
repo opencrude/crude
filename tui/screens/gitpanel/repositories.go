@@ -398,7 +398,7 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	tab.summary = ui.Rect{}
 	top := 0
 	if bounds.H >= 2 && bounds.W >= repositoryFilterMin {
-		avail := bounds.W
+		avail := bounds.W - 1 // match the list’s active gutter
 		buttons := []*ui.Button{tab.open, tab.actions}
 		widths := []int{tab.open.Measure(ctx, ui.Loose(avail, 1)).W, tab.actions.Measure(ctx, ui.Loose(avail, 1)).W}
 		used := func(n int) int {
@@ -420,8 +420,8 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			}
 		}
 		// Child rectangles are local to the tab.
-		tab.filter.Layout(ctx, ui.Rect{W: filterW, H: 1})
-		x := filterW
+		tab.filter.Layout(ctx, ui.Rect{X: 1, W: filterW, H: 1})
+		x := 1 + filterW
 		for i := range count {
 			x++
 			buttons[i].Layout(ctx, ui.Rect{X: x, W: widths[i], H: 1})
@@ -488,7 +488,7 @@ type repositoryColumns struct {
 func (tab *repositoryTab) columns(width int) repositoryColumns {
 	const gap = repositoryColumnGap
 	var cols repositoryColumns
-	x, end := 0, width
+	x, end := 1, width
 	if end-x <= 0 {
 		return cols
 	}
@@ -536,10 +536,7 @@ func (tab *repositoryTab) paintRow(buf *surface.CellBuffer, x, y, width int, ite
 	}
 	nameInk, attr := fg, cell.Attrs(0)
 	if row.Root == tab.owner.snapshot.RepositoryRoot {
-		attr = cell.AttrBold
-		if state != ui.StateFocused {
-			nameInk = tokens.Color(ui.ColorAccent)
-		}
+		nameInk, attr = tokens.ResourceLabel(fg, state == ui.StateFocused)
 	}
 	cols := tab.columns(width)
 	cell := func(span repositorySpan, text string, color cell.Color, attr cell.Attrs) {

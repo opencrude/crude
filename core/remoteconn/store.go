@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -24,49 +23,30 @@ const Local = "local"
 
 var ErrNotFound = errors.New("remoteconn: connection not found")
 
-// Connection is one saved destination. An SSH connection reaches the core
-// through the user's SSH configuration. A web connection reaches the core's
-// HTTPS listener and an end-to-end link pinned to the core's identity; its
-// device identity is a secret kept by Secrets under the connection ID.
+// Connection is one saved remote computer: the HTTPS address of its core and
+// the core identity that pairing pinned. The device identity is a secret kept
+// by Secrets under the connection ID.
 type Connection struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Kind         string `json:"kind"`           // ssh or web
-	Host         string `json:"host,omitempty"` // SSH config alias or host name (no URI/userinfo)
-	User         string `json:"user,omitempty"`
-	Port         int    `json:"port,omitempty"` // zero preserves SSH config's choice
-	IdentityFile string `json:"identity_file,omitempty"`
-	URL          string `json:"url,omitempty"`         // web: the core's http or https address
-	Fingerprint  string `json:"fingerprint,omitempty"` // web: the paired core's identity
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	URL         string `json:"url,omitempty"`         // the core's https address
+	Fingerprint string `json:"fingerprint,omitempty"` // the paired core's identity
 }
 
-// NeedsPairing reports a web connection that has no paired core yet. A
-// connection saved by an older Crude, before the web link, is in this state.
-func (c Connection) NeedsPairing() bool { return c.Kind == KindWeb && c.Fingerprint == "" }
+// NeedsPairing reports a connection that has no paired core yet. A connection
+// that an older Crude saved for SSH or a direct carrier is in this state.
+func (c Connection) NeedsPairing() bool { return c.Fingerprint == "" }
 
-// Destination is where the connection goes, for display: the web address, or
-// the SSH host with its user and port when they are set.
+// Destination is where the connection goes, for display. Every connection
+// uses HTTPS, so the scheme is left out; any other scheme stays visible.
 func (c Connection) Destination() string {
-	if c.Kind == KindWeb {
-		return c.URL
+	if rest, ok := strings.CutPrefix(c.URL, "https://"); ok {
+		return strings.TrimSuffix(rest, "/")
 	}
-	host := c.Host
-	if c.User != "" {
-		host = c.User + "@" + host
-	}
-	if c.Port != 0 {
-		host += ":" + strconv.Itoa(c.Port)
-	}
-	return host
+	return c.URL
 }
 
-// The kinds of remote entry: an SSH host, or a core's web endpoint.
-const (
-	KindSSH = "ssh"
-	KindWeb = "web"
-
-	snapshotVersion = 2
-)
+const snapshotVersion = 3
 
 type RecentWorkspace struct {
 	Path     string    `json:"path"`
@@ -105,25 +85,49 @@ func Open(path string) (*Store, error) {
 	return s, err
 }
 
-// updateFormat rewrites a version 1 document once. The old document stays
-// beside the new one as connections.v1.json.
+// updateFormat moves an older document to the current format once. The
+// document as it was on disk stays beside the new one as
+// connections.v<version>.json. Each step is frozen: it reads only the format
+// that it was written for.
 func (s *Store) updateFormat(dir string) error {
 	return s.file.Update(context.Background(), func(raw []byte) ([]byte, error) {
 		var head struct {
 			Version int `json:"version"`
 		}
-		if raw == nil || json.Unmarshal(raw, &head) != nil || head.Version != 1 {
+		if raw == nil || json.Unmarshal(raw, &head) != nil || head.Version < 1 || head.Version >= snapshotVersion {
 			return nil, nil
 		}
-		next, err := updateSnapshot(raw)
+		next, err := upgradeDocument(raw, head.Version)
 		if err != nil {
 			return nil, err
 		}
-		if err := fileio.WriteAtomicChecked(filepath.Join(dir, "connections.v1.json"), raw, 0600, nil); err != nil {
+		backup := filepath.Join(dir, fmt.Sprintf("connections.v%d.json", head.Version))
+		if err := fileio.WriteAtomicChecked(backup, raw, 0600, nil); err != nil {
 			return nil, err
 		}
 		return next, nil
 	})
+}
+
+// upgradeDocument applies the steps from version to the current format and
+// checks the result with the current reader.
+func upgradeDocument(raw []byte, version int) ([]byte, error) {
+	var err error
+	if version == 1 {
+		if raw, err = updateV1(raw); err != nil {
+			return nil, err
+		}
+		version = 2
+	}
+	if version == 2 {
+		if raw, err = updateV2(raw); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := decodeSnapshot(raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
 }
 
 func cleanText(s string, max int, required bool) bool {
@@ -192,49 +196,27 @@ func (c Connection) Validate() error {
 		return errors.New("remoteconn: invalid connection ID")
 	case !cleanText(c.Name, 256, true):
 		return usertext.InputError("Enter a name for the connection.")
-	case c.Port < 0 || c.Port > 65535:
-		return usertext.InputError("Enter a port from 1 to 65535.")
+	case c.Fingerprint != "" && !ValidFingerprint(c.Fingerprint):
+		return usertext.InputError("The saved core identity is damaged. Pair this device again.")
+	case c.URL == "":
+		if c.Fingerprint != "" {
+			return usertext.InputError("Enter the web address that Crude shows on the host.")
+		}
+		return nil
 	}
-	switch c.Kind {
-	case KindWeb:
-		switch {
-		case c.Host != "" || c.User != "" || c.IdentityFile != "" || c.Port != 0:
-			return usertext.InputError("Use SSH to connect with a host name, user name or key.")
-		case c.Fingerprint != "" && !ValidFingerprint(c.Fingerprint):
-			return usertext.InputError("The saved core identity is damaged. Pair this device again.")
-		case c.URL == "":
-			if c.Fingerprint != "" {
-				return usertext.InputError("Enter the web address that Crude shows on the host.")
-			}
-			return nil
-		}
-		address, fingerprint, err := ParseWebAddress(c.URL)
-		if err != nil {
-			return err
-		}
-		if address != c.URL || fingerprint != "" {
-			return usertext.InputError("Save the web address without its pairing part.")
-		}
-	case KindSSH:
-		switch {
-		case !cleanText(c.Host, 253, true) || strings.ContainsAny(c.Host, " \t/@?#") || strings.HasPrefix(c.Host, "-"):
-			return usertext.InputError("Enter a host name or IP address, not a URL.")
-		case !cleanText(c.User, 256, false) || strings.HasPrefix(c.User, "-"):
-			return usertext.InputError("Enter a valid SSH user name.")
-		case !cleanText(c.IdentityFile, 4096, false):
-			return usertext.InputError("Enter a valid path to the SSH key.")
-		case c.URL != "" || c.Fingerprint != "":
-			return usertext.InputError("Use a web connection to connect with a web address.")
-		}
-	default:
-		return usertext.InputError("Choose SSH or web for the connection type.")
+	address, fingerprint, err := ParseWebAddress(c.URL)
+	if err != nil {
+		return err
+	}
+	if address != c.URL || fingerprint != "" {
+		return usertext.InputError("Save the web address without its pairing part.")
 	}
 	return nil
 }
 
-// oldConnection is a connection saved by a Crude before the web link: direct
+// v1Connection is a connection saved by a Crude before the web link: direct
 // connections used QUIC or TLS with a certificate pin and a bearer token.
-type oldConnection struct {
+type v1Connection struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	Kind         string `json:"kind"`
@@ -246,37 +228,70 @@ type oldConnection struct {
 	Carrier      string `json:"carrier,omitempty"`
 }
 
-// updateSnapshot moves a version 1 document to the current format. SSH
-// connections keep their settings. A direct connection becomes a web
-// connection that must have its address entered and pair again, because the
-// old carriers and their credentials do not exist now. Names, recent
-// workspaces and the last backend are kept.
-func updateSnapshot(raw []byte) ([]byte, error) {
+// v2Connection is a connection saved by a Crude with SSH and web connections.
+type v2Connection struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`
+	Host         string `json:"host,omitempty"`
+	User         string `json:"user,omitempty"`
+	Port         int    `json:"port,omitempty"`
+	IdentityFile string `json:"identity_file,omitempty"`
+	URL          string `json:"url,omitempty"`
+	Fingerprint  string `json:"fingerprint,omitempty"`
+}
+
+type v2Snapshot struct {
+	Version     int                          `json:"version"`
+	Connections []v2Connection               `json:"connections"`
+	Recent      map[string][]RecentWorkspace `json:"recent"`
+	LastBackend string                       `json:"last_backend"`
+}
+
+// updateV1 moves a version 1 document to version 2. SSH connections keep
+// their settings. A direct connection becomes a web connection that must
+// have its address entered and pair again, because the old carriers and
+// their credentials do not exist now. Names, recent workspaces and the last
+// backend are kept.
+func updateV1(raw []byte) ([]byte, error) {
 	var old struct {
 		Version     int                          `json:"version"`
-		Connections []oldConnection              `json:"connections"`
+		Connections []v1Connection               `json:"connections"`
 		Recent      map[string][]RecentWorkspace `json:"recent"`
 		LastBackend string                       `json:"last_backend"`
 	}
 	if err := DecodeDocument(raw, &old); err != nil || old.Version != 1 {
 		return nil, errors.New("remoteconn: invalid saved connections")
 	}
-	next := Snapshot{Version: snapshotVersion, Recent: old.Recent, LastBackend: old.LastBackend}
+	next := v2Snapshot{Version: 2, Recent: old.Recent, LastBackend: old.LastBackend}
 	for _, c := range old.Connections {
-		converted := Connection{ID: c.ID, Name: c.Name, Kind: KindSSH, Host: c.Host, User: c.User, Port: c.Port, IdentityFile: c.IdentityFile}
+		converted := v2Connection{ID: c.ID, Name: c.Name, Kind: "ssh", Host: c.Host, User: c.User, Port: c.Port, IdentityFile: c.IdentityFile}
 		if c.Kind == "direct" {
-			converted = Connection{ID: c.ID, Name: c.Name, Kind: KindWeb}
+			converted = v2Connection{ID: c.ID, Name: c.Name, Kind: "web"}
 		}
 		next.Connections = append(next.Connections, converted)
 	}
-	out, err := json.Marshal(next)
-	if err != nil {
-		return nil, err
+	return json.Marshal(next)
+}
+
+// updateV2 moves a version 2 document to version 3, where every connection
+// is a paired HTTPS address. A web connection keeps its address and paired
+// core. An SSH connection keeps its name and recent workspaces and needs an
+// address and a new pairing: an SSH host key never proves trust in a URL.
+func updateV2(raw []byte) ([]byte, error) {
+	var old v2Snapshot
+	if err := DecodeDocument(raw, &old); err != nil || old.Version != 2 {
+		return nil, errors.New("remoteconn: invalid saved connections")
 	}
-	if _, err := decodeSnapshot(out); err != nil {
-		return nil, err
+	next := Snapshot{Version: 3, Recent: old.Recent, LastBackend: old.LastBackend}
+	for _, c := range old.Connections {
+		converted := Connection{ID: c.ID, Name: c.Name}
+		if c.Kind == "web" {
+			converted.URL, converted.Fingerprint = c.URL, c.Fingerprint
+		}
+		next.Connections = append(next.Connections, converted)
 	}
-	return out, nil
+	return json.Marshal(next)
 }
 
 func decodeSnapshot(raw []byte) (Snapshot, error) {
@@ -335,14 +350,14 @@ func (s *Store) update(ctx context.Context, fn func(*Snapshot) error) error {
 	})
 }
 
-// Save stores a connection. A web connection is saved only once paired, so
-// it always has an address and the core identity it is pinned to.
+// Save stores a connection. A connection is saved only once paired, so it
+// always has an address and the core identity it is pinned to.
 func (s *Store) Save(ctx context.Context, c Connection) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	if c.Kind == KindWeb && (c.URL == "" || c.Fingerprint == "") {
-		return errors.New("remoteconn: pair a web connection before saving it")
+	if c.URL == "" || c.Fingerprint == "" {
+		return errors.New("remoteconn: pair a connection before saving it")
 	}
 	return s.update(ctx, func(s *Snapshot) error {
 		for i := range s.Connections {

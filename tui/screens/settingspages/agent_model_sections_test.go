@@ -64,7 +64,7 @@ func TestMemoryModelSectionControls(t *testing.T) {
 			t.Fatalf("Advanced is not interactive:\n%s", paint())
 		}
 		frame := paint()
-		if !strings.Contains(frame, "▸ Advanced ─") || strings.Contains(frame, "Memory ranking") || strings.Contains(frame, "Rank memories") {
+		if !accordionClosed(frame, "Advanced") || strings.Contains(frame, "Memory ranking") || strings.Contains(frame, "Rank memories") {
 			t.Fatal(frame)
 		}
 		r, ok := h.ScreenRect(form.ID())
@@ -72,7 +72,7 @@ func TestMemoryModelSectionControls(t *testing.T) {
 			t.Fatal("missing model form")
 		}
 		y := r.Y + form.Field("advanced").Bounds().Y
-		if !strings.HasPrefix(strings.Split(frame, "\n")[y][r.X:], "▸ Advanced") {
+		if !strings.HasPrefix(strings.Split(frame, "\n")[y][r.X:], "Advanced ─") {
 			t.Fatalf("heading is not on the form edge:\n%s", frame)
 		}
 		controlX := func() int {
@@ -89,7 +89,7 @@ func TestMemoryModelSectionControls(t *testing.T) {
 		if width == 110 && (before < 0 || before != controlX()) {
 			t.Fatalf("expansion moved Thinking from %d to %d:\n%s", before, controlX(), frame)
 		}
-		if !strings.Contains(frame, "▾ Advanced ─") || !strings.Contains(frame, "Rank memories") || form.Field(fieldCtxWindow) == nil {
+		if !accordionOpen(frame, "Advanced") || !strings.Contains(frame, "Rank memories") || form.Field(fieldCtxWindow) == nil {
 			t.Fatal(frame)
 		}
 		for _, id := range []string{"ranking", "capabilities", "context-management", "sampling"} {
@@ -116,7 +116,7 @@ func TestModelSectionsKeepEditsAndExposeErrors(t *testing.T) {
 	c := s.agents
 	paint := func() string { return bufferPlain(paintAccountSurface(t, s, 100, 45)) }
 	frame := paint()
-	if strings.Count(frame, "▸ Advanced ─") != 1 {
+	if !accordionClosed(frame, "Advanced") {
 		t.Fatal(frame)
 	}
 	for _, title := range []string{"Model limits and attachments", "Context compaction", "Response sampling"} {
@@ -135,7 +135,7 @@ func TestModelSectionsKeepEditsAndExposeErrors(t *testing.T) {
 	c.draft.SetValue(fieldTemperature, ui.StringValue("9"))
 	c.form.ToggleSection("advanced")
 	frame = paint()
-	if !strings.Contains(frame, "Temperature: ") || !strings.Contains(frame, "▸ Advanced") || strings.Contains(frame, "256000") {
+	if !strings.Contains(frame, "Temperature: ") || !accordionClosed(frame, "Advanced") || strings.Contains(frame, "256000") {
 		t.Fatal(frame)
 	}
 	c.setPage("instructions")
@@ -201,4 +201,23 @@ func TestAgentFindFindsCollapsedAdvancedSetting(t *testing.T) {
 	if result.Action == nil || result.Action.ID != "ui.focus" || result.Action.Payload != c.form.ID() {
 		t.Fatalf("Find jump did not focus the form: %+v", result.Action)
 	}
+}
+
+// accordionLine returns the header row of a form section: its title starts
+// at the form's edge and its chevron ends the row.
+func accordionLine(frame, title string) string {
+	for line := range strings.SplitSeq(frame, "\n") {
+		if strings.Contains(line, title+" ─") {
+			return line
+		}
+	}
+	return ""
+}
+
+func accordionClosed(frame, title string) bool {
+	return strings.Contains(accordionLine(frame, title), "▾")
+}
+
+func accordionOpen(frame, title string) bool {
+	return strings.Contains(accordionLine(frame, title), "▴")
 }

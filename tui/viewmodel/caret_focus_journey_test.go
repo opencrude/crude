@@ -72,9 +72,17 @@ func TestMainComposerHintFollowsFocusAndRecipient(t *testing.T) {
 		}
 	}
 	app.setFocusTabBar()
-	check("Write a message to Tomasz. Enter to send.", "a note")
+	// The hint names both ways to attach when the composer has room, and
+	// drops words, never cuts one, when it has less.
+	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	check("To Tomasz · Ctrl+P to attach", "…")
+	app.Update(tea.WindowSizeMsg{Width: 100, Height: 26})
+	check("Write a message to Tomasz. Enter to send. Ctrl+P to attach.", "…")
+	app.Update(tea.WindowSizeMsg{Width: 160, Height: 26})
+	check("Write a message to Tomasz. Enter to send. Ctrl+P or right-click to attach files.", "a note")
 	node.State.Running = true
-	check("Write a note for Tomasz.", "Enter to send")
+	check("Write a note for Tomasz. Ctrl+P or right-click to attach files.", "Enter to send")
+	app.Update(tea.WindowSizeMsg{Width: 100, Height: 26})
 	app.setFocusInput()
 	check("", "Write a note")
 	app.setFocusTabBar()

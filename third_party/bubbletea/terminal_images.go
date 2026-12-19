@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"image"
+	"io"
 )
 
 const maxTerminalImageBytes = 64 << 20
@@ -51,6 +52,16 @@ func NewTerminalImage(pngData []byte, pixels image.Image) *TerminalImage {
 	return (&TerminalImage{png: string(pngData), pixels: pixels}).NewPlacementResource()
 }
 
+// WritePNG copies the already encoded image to w, when available. It lets
+// a document cache store exactly the bytes the terminal receives.
+func (i *TerminalImage) WritePNG(w io.Writer) bool {
+	if i == nil || i.png == "" {
+		return false
+	}
+	_, err := io.WriteString(w, i.png)
+	return err == nil
+}
+
 // NewPlacementResource shares immutable bytes but assigns an independent
 // terminal identity so simultaneous views can have different crops and zoom.
 func (i *TerminalImage) NewPlacementResource() *TerminalImage {
@@ -91,6 +102,8 @@ func (i *TerminalImage) ID() uint32 {
 // Nonpositive geometry and nil/zero-value resources are ignored. Include each
 // resource at most once per view; the first valid descriptor wins.
 type ImagePlacement struct {
+	// KeepUpload lets the writer reuse a document picture after its placeholder cells disappear.
+	KeepUpload    bool
 	Image         *TerminalImage
 	Columns, Rows int
 	Protocol      ImageProtocol

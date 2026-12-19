@@ -104,7 +104,7 @@ func TestStopKeepsTheRequestedCompaction(t *testing.T) {
 	// A follow-up waits in the queue (as it does behind a sealed turn).
 	followUp := provider.PlainInput("Queued follow-up.")
 	followUp.InternalID = "queued-follow-up"
-	if _, err := j.queueInput(j.owner.ID, followUp, 1, nil); err != nil {
+	if _, err := j.queueInput(&InputAdmissionIntent{AgentID: j.owner.ID, DraftRevision: 1}, followUp, nil); err != nil {
 		t.Fatal(err)
 	}
 	// The shell's Stop: cancel any exclusive compaction, then the turn.

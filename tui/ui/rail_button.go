@@ -6,14 +6,14 @@ import (
 	"crude/tui/surface"
 )
 
-// RailButton is a multi-row navigation button with a centered icon, an
-// optional count and a full-height active marker. It uses ordinary Button
+// RailButton is a multi-row navigation button with a centered icon, a
+// count and an edge for the open view. It uses ordinary Button
 // activation and Host focus and hover.
 type RailButton struct {
 	*Button
 	icon, badge string
 	active      bool
-	marker      bool
+	open        bool
 }
 
 // NewRailButton creates a navigation button with a separate readable label.
@@ -22,9 +22,9 @@ func NewRailButton(id ComponentID, label, action string) *RailButton {
 }
 
 // SetDisplay sets the view's visual state without changing the action.
-func (b *RailButton) SetDisplay(icon, badge string, active, marker bool) {
-	b.icon, b.badge, b.active, b.marker = icon, badge, active, marker
-	b.SetSelected(active && marker)
+func (b *RailButton) SetDisplay(icon, badge string, active, open bool) {
+	b.icon, b.badge, b.active, b.open = icon, badge, active, open
+	b.SetSelected(active && open)
 }
 
 // Paint draws the full navigation band.
@@ -33,7 +33,7 @@ func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if r.Empty() {
 		return
 	}
-	const markerCol, iconCol, badgeCol = 1, 3, 5
+	const inset, iconCol, badgeCol = 1, 3, 5
 	t := b.tokenSet()
 	bg, fg := t.Color(ColorBg), t.Color(ColorMuted)
 	accent := t.Color(ColorAccent)
@@ -49,11 +49,11 @@ func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	}
 	x, y := ox+r.X, oy+r.Y
 	if ctx.Hovered || ctx.Focused {
-		FillRect(buf, x, y, Rect{X: markerCol, W: max(0, r.W-markerCol), H: r.H}, cell.BlankCell(bg))
+		FillRect(buf, x, y, Rect{X: inset, W: max(0, r.W-inset), H: r.H}, cell.BlankCell(bg))
 	}
-	if b.active && b.marker && r.W > markerCol {
+	if b.active && b.open && r.W > inset {
 		for dy := range r.H {
-			buf.Set(x+markerCol, y+dy, cell.NewCell('▌', accent, bg, 0))
+			buf.WriteString(x+inset, y+dy, DefaultGlyphsFromTokens(t).FocusEdge, accent, bg, 0)
 		}
 	}
 	iconEnd := iconCol

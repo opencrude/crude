@@ -13,7 +13,7 @@ One binary covers several workflows.
 - A project workspace: run `crude` in a folder, or name it: `crude ~/code/example`. The session stays alive when the window closes.
 - One file, the full IDE: run `crude src/main.go`. The file opens, its folder becomes the workspace, and the folder tree stays closed until you ask for it.
 - Several workspaces in one window: open another workspace or session without leaving the terminal, and switch with the tabs and the command palette.
-- A remote machine over SSH: `crude --ssh build-host --workspace /srv/project` keeps the editor local and runs agents, language servers and terminals on the server.
+- A remote machine: pair it once in Remotes with its HTTPS link and an emoji check. The editor stays local; agents, language servers and terminals run on the server.
 - From another program: `crude --acp` runs Crude as an Agent Client Protocol (ACP) agent, so an editor such as Zed or another agent program can use Crude.
 
 ## Right-to-left text
@@ -77,10 +77,10 @@ Completion, hover, rename, code actions and inlay hints come from real language 
 
 ## Persistent core — Close the window. Nothing stops.
 
-A per-user core owns your sessions, agents and terminals. Close Crude in the middle of a task, come back tomorrow, or attach from another machine over SSH. Builds and agents are still running.
+A per-user core owns your sessions, agents and terminals. Close Crude in the middle of a task, come back tomorrow, or attach from a paired machine. Builds and agents are still running.
 
 - PTY & ConPTY terminals
-- Attach over SSH
+- Paired remotes
 - Recoverable runs
 
 ## Review & safety — Agents propose. You decide.
@@ -117,7 +117,7 @@ Errand works in the background of every workspace. When a language server stops 
 | Local History | Every save and agent edit, restorable with a preview. | Safety |
 | Command approval | Risky commands wait for you. YOLO mode keeps hard blocks. | Safety |
 | Performance dashboard | Frame times, memory and live system state, inside Crude. | Insight |
-| Attach over SSH | Run the core on a server. Attach from anywhere. | Core |
+| Paired remotes | Run the core on a server. Pair once over HTTPS, then attach from anywhere. | Core |
 | GUI window | Optional window with its own terminal and font. One command updates both. | Platform |
 | Themes | Dark, light, midnight, warm and high contrast. | Appearance |
 
@@ -136,13 +136,13 @@ Any model you like: open-source or closed, from a hosted provider or running on 
 No. Risky commands wait for your approval. If you turn on YOLO mode, hard blocks and restore safeguards still apply, and Local History keeps a snapshot before agent edits.
 
 **What happens when I close the window?**
-Nothing stops. A per-user core keeps sessions, agents and terminals running. Open Crude again to attach, locally or over SSH.
+Nothing stops. A per-user core keeps sessions, agents and terminals running. Open Crude again to attach, locally or from a paired computer.
 
 **Is Crude a sandbox?**
 No. Crude is beta software and agent commands run with your user permissions. Commit your work, keep backups and review agent actions. A trampoline sandbox, where risky work runs in a disposable microVM and the host core audits the traffic, is a v1 gate.
 
 **In which ways can I use Crude?**
-Open a project workspace with `crude`. Open one file with the full IDE with `crude path/to/file`. Keep several workspaces or sessions in one window. Run the core on a remote machine with `crude --ssh HOST --workspace PATH`. Or use Crude as an ACP agent from an editor or another agent program with `crude --acp`.
+Open a project workspace with `crude`. Open one file with the full IDE with `crude path/to/file`. Keep several workspaces or sessions in one window. Run the core on a remote machine and pair it in Remotes with its HTTPS link. Or use Crude as an ACP agent from an editor or another agent program with `crude --acp`.
 
 **Does Crude support right-to-left languages?**
 Yes. Crude arranges right-to-left languages itself with UAX #9 and letter joining, in every pane, even in terminals that show these languages reversed. Editing, search and copy stay in logical order.

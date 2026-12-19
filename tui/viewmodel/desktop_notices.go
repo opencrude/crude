@@ -470,7 +470,7 @@ func (m *App) desktopNoticeOwner() statuscenter.ResourceRef {
 func desktopNoticeProblem(err error) string {
 	switch {
 	case errors.Is(err, desktopnotify.ErrRemoteSession):
-		return "Crude runs in an SSH session, so a notification would show on the remote computer. To get notifications, run crude --ssh on this computer."
+		return "Crude runs in an SSH session, so a notification would show on the remote computer. To get notifications, run Crude on this computer and pair the server in Remotes."
 	case errors.Is(err, desktopnotify.ErrBlocked):
 		return "Notifications for Crude are turned off in the system settings. Turn them on there."
 	case errors.Is(err, desktopnotify.ErrNoService):

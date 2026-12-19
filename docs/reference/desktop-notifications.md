@@ -38,8 +38,8 @@ somebody else's screen.
 | Setup | Who notifies |
 |---|---|
 | Local: shell and core on one computer | The shell, on this desktop. |
-| Remote: `crude --ssh HOST` or a paired direct connection | The shell, on this desktop. The remote host's desktop is never used. |
-| Crude started inside an SSH login (`ssh host`, then `crude`) | Nobody. The shell runs on the remote host, so a notification would show on that host's screen. `desktopnotify` reports `ErrRemoteSession` when `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is set. Use `crude --ssh HOST` to run the shell on this computer. |
+| Remote: a paired connection in Remotes | The shell, on this desktop. The remote host's desktop is never used. |
+| Crude started inside an SSH login (`ssh host`, then `crude`) | Nobody. The shell runs on the remote host, so a notification would show on that host's screen. `desktopnotify` reports `ErrRemoteSession` when `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is set. Pair this computer with the host in Remotes to run the shell here. |
 | Several shells attached to one workspace (two windows, or a desktop and a laptop) | Exactly one shell, elected by the core. |
 
 ### Presence and election
