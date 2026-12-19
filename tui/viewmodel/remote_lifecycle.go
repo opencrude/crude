@@ -22,6 +22,8 @@ type remoteSessionReadyMsg struct {
 	result    *workspace.NewSessionResult
 	sessionID string
 	forked    bool
+	// imported names the agent program of an imported session.
+	imported string
 	// Keep the receiving split through both the receipt and replica delivery.
 	destination paneMenuOwner
 	// plan hands a reviewed revision to this exact new session.
@@ -227,12 +229,16 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			m.Feedback.NotifyErrorDetail("The saved session was not found. Choose another session or start a new one.", msg.result.Error)
 			return nil
 		}
-		if msg.forked {
+		if msg.forked || msg.imported != "" {
 			detail := "Core returned no session result."
 			if msg.result != nil {
 				detail = msg.result.Error
 			}
-			m.Feedback.NotifyErrorDetail("Could not fork the session", detail)
+			if msg.imported != "" {
+				m.Feedback.NotifyErrorDetail("Could not import the session from "+msg.imported, detail)
+			} else {
+				m.Feedback.NotifyErrorDetail("Could not fork the session", detail)
+			}
 			return nil
 		}
 		if msg.sessionID == "" && msg.result != nil {
@@ -274,6 +280,9 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 	}
 	if msg.forked {
 		m.Feedback.NotifyInfo("Opened the new session. The original is unchanged.")
+	}
+	if msg.imported != "" {
+		m.Feedback.NotifyInfo("Opened the session from " + msg.imported + ". Your next message continues it in " + msg.imported + ".")
 	}
 	return nil
 }

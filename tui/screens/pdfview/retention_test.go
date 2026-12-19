@@ -31,10 +31,18 @@ func TestSettledViewKeepsItsPicturesOnLargeCells(t *testing.T) {
 			}
 			h.s.request()
 			h.until("tiles", h.visibleTilesDrawn)
+			// Compare only the pictures in view. The warm placements next
+			// to the view change while nearer rows arrive, and that is not
+			// a visible picture that blinks.
 			ids := func() map[uint32]bool {
 				out := map[uint32]bool{}
-				for _, p := range h.s.AppendImagePlacements(nil) {
-					out[p.Image.ID()] = true
+				rows, cols := h.s.visibleSpans()
+				for _, r := range rows {
+					for _, c := range cols {
+						if t := h.s.shownTile(r.tile, c.tile); t != nil && t.image != nil {
+							out[t.image.ID()] = true
+						}
+					}
 				}
 				return out
 			}
@@ -86,5 +94,40 @@ func TestSettledViewKeepsItsPicturesOnLargeCells(t *testing.T) {
 				t.Fatal("visible tiles are missing")
 			}
 		})
+	}
+}
+
+// A tile can be asked for again while its picture is on its way, so the
+// same tile can arrive twice. The second copy must not replace the shown
+// picture, or the terminal uploads and draws that tile again.
+func TestRepeatedTileKeepsTheShownPicture(t *testing.T) {
+	h := mount(t, testpdf.Book(12).Bytes(), 160, 50)
+	h.s.SetImageGraphics(tea.ImageKitty, 10, 20)
+	h.opened()
+	h.s.request()
+	h.until("tiles", h.visibleTilesDrawn)
+	rows, cols := h.s.visibleSpans()
+	shown := h.s.shownTile(rows[0].tile, cols[0].tile)
+	var other *tile
+	for _, t := range h.s.tiles {
+		if t != shown && t.image != nil && t.image.ID() != shown.image.ID() {
+			other = t
+			break
+		}
+	}
+	if other == nil {
+		t.Fatal("no second drawn tile")
+	}
+	again := *other
+	again.key = shown.key
+	bytes := h.s.tileBytes
+	if paint, _ := h.s.Apply(Msg{owner: h.s, doc: h.s.doc, tile: &again}); paint {
+		t.Fatal("a repeated tile asked for a paint")
+	}
+	if got := h.s.shownTile(rows[0].tile, cols[0].tile); got != shown {
+		t.Fatal("a repeated tile replaced the shown picture")
+	}
+	if h.s.tileBytes != bytes {
+		t.Fatalf("tile bytes %d, want %d", h.s.tileBytes, bytes)
 	}
 }

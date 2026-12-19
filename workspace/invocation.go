@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"sync"
 
 	"crude/agent/provider"
@@ -179,6 +181,43 @@ func (w *Workspace) PrepareInvocationSession(id string, selection InvocationSele
 		return nil, err
 	}
 	return &InvocationLifecycleOperation{op: op, selection: selection}, nil
+}
+
+// PrepareInvocationImport makes a new session from a session that an agent
+// program keeps in its own history, then opens it. The selection names the
+// agent's account; the new session continues the agent session.
+func (w *Workspace) PrepareInvocationImport(selection InvocationSelection, agentSession string) (*InvocationLifecycleOperation, error) {
+	if selection.AccountID == "" || selection.APIKey != "" || selection.MainAgent != "" {
+		return nil, errors.New("an import names only the agent program account and its model")
+	}
+	if strings.TrimSpace(agentSession) == "" || len(agentSession) > 1024 {
+		return nil, errors.New("an import names one agent session")
+	}
+	if w.sender == nil {
+		return nil, errors.New("session event transport is unavailable")
+	}
+	if selection.Model == "" {
+		// The main category may name a model of another account; the agent
+		// keeps its own model instead.
+		selection.Model = session.AgentDefaultModel
+	}
+	cfg, err := invocationConfig(w.sessionCfg, selection)
+	if err != nil {
+		return nil, err
+	}
+	op, err := w.prepareSessionLifecycle("", cfg, w.homeDir, true)
+	if err != nil {
+		return nil, err
+	}
+	op.fork = func(ctx context.Context) error {
+		id, err := session.ImportAgentSession(ctx, op.cfg, op.home, filepath.Join(op.directory, "sessions"), op.root, agentSession)
+		if err != nil {
+			return err
+		}
+		op.sessionID = id
+		return nil
+	}
+	return &InvocationLifecycleOperation{op: op}, nil
 }
 
 // PrepareInvocationFork forks an open session; the fork keeps the source's

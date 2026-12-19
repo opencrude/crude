@@ -364,6 +364,33 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			return rpccall.Respond(request, coreprotocol.AccountModelsResult{Models: models})
 		}, nil, true
+	case coreprotocol.AccountAgentSessions:
+		var in coreprotocol.AccountAgentSessionsRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
+			return bad("account_missing", "selected account is unavailable")
+		}
+		operation := a.ws.PrepareAgentSessions(in.AccountID)
+		return func(ctx context.Context) coreprotocol.Response {
+			if ctx.Err() != nil {
+				return rpccall.Fault(request, "cancelled", "agent session list cancelled")
+			}
+			sessions, err := operation(ctx)
+			if err != nil {
+				return rpccall.Fault(request, "agent_sessions_failed", err.Error())
+			}
+			out := coreprotocol.AccountAgentSessionsResult{Sessions: make([]coreprotocol.AgentSessionView, 0, len(sessions))}
+			for _, item := range sessions {
+				view := coreprotocol.AgentSessionView{ID: item.ID, Title: item.Title, CrudeSession: item.CrudeSession}
+				if !item.UpdatedAt.IsZero() {
+					view.UpdatedAt = item.UpdatedAt.UnixMilli()
+				}
+				out.Sessions = append(out.Sessions, view)
+			}
+			return rpccall.Respond(request, out)
+		}, nil, true
 	case coreprotocol.AccountPlanUsage:
 		var in coreprotocol.AccountPlanUsageRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -444,7 +471,7 @@ func settingsMutation(method string) bool {
 // save behind an endpoint that does not answer.
 func serializedSettings(method string) bool {
 	switch method {
-	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
+	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
 		return false
 	}
 	return strings.HasPrefix(method, "settings.") || method == coreprotocol.WorkspaceOverridesSet

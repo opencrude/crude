@@ -14,7 +14,7 @@ One binary covers several workflows.
 - One file, the full IDE: run `crude src/main.go`. The file opens, its folder becomes the workspace, and the folder tree stays closed until you ask for it.
 - Several workspaces in one window: open another workspace or session without leaving the terminal, and switch with the tabs and the command palette.
 - A remote machine: pair it once in Remotes with its HTTPS link and an emoji check. The editor stays local; agents, language servers and terminals run on the server.
-- From another program: `crude --mcp` offers Crude's control as an MCP server, so a script or another agent can drive a running Crude.
+- From another program: `crude --acp` runs Crude as an Agent Client Protocol (ACP) agent, so an editor such as Zed or another agent program can use Crude.
 
 ## Right-to-left text
 
@@ -142,7 +142,7 @@ Nothing stops. A per-user core keeps sessions, agents and terminals running. Ope
 No. Crude is beta software and agent commands run with your user permissions. Commit your work, keep backups and review agent actions. A trampoline sandbox, where risky work runs in a disposable microVM and the host core audits the traffic, is a v1 gate.
 
 **In which ways can I use Crude?**
-Open a project workspace with `crude`. Open one file with the full IDE with `crude path/to/file`. Keep several workspaces or sessions in one window. Run the core on a remote machine and pair it in Remotes with its HTTPS link. Or let another program drive a running Crude with `crude --mcp`.
+Open a project workspace with `crude`. Open one file with the full IDE with `crude path/to/file`. Keep several workspaces or sessions in one window. Run the core on a remote machine and pair it in Remotes with its HTTPS link. Or use Crude as an ACP agent from an editor or another agent program with `crude --acp`.
 
 **Does Crude support right-to-left languages?**
 Yes. Crude arranges right-to-left languages itself with UAX #9 and letter joining, in every pane, even in terminals that show these languages reversed. Editing, search and copy stay in logical order.

@@ -296,3 +296,22 @@ func TestNarrowInvestigationConsentShowsRiskAndPagesExactDetails(t *testing.T) {
 		t.Fatalf("Enter approved without choosing Allow: %+v", result)
 	}
 }
+
+func TestChoicesShowOnlyWhatTheAgentOffers(t *testing.T) {
+	ids := func(d Details) string {
+		var out []string
+		for _, choice := range d.Choices() {
+			out = append(out, choice.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := ids(Details{Operation: "Update", Offered: []string{ChoiceAlways, ChoiceDeny}}); got != "always,deny" {
+		t.Fatalf("always-only agent: %s", got)
+	}
+	if got := ids(Details{Operation: "Update", Offered: []string{ChoiceAllow, ChoiceDeny}}); got != "allow,deny" {
+		t.Fatalf("allow-once agent: %s", got)
+	}
+	if got := ids(Details{Operation: "Update"}); got != "allow,always,deny" {
+		t.Fatalf("Crude's own tool: %s", got)
+	}
+}

@@ -28,8 +28,8 @@ func isTransitionHandoff(request providersim.Request) bool {
 // route never receives the previous route's output, and the persisted history
 // keeps every accepted message.
 func TestAllWireTransitionsResumeAndContinueTheToolLoop(t *testing.T) {
-	for _, source := range provider.ProtocolList() {
-		for _, target := range provider.ProtocolList() {
+	for _, source := range provider.ModelAPIProtocols() {
+		for _, target := range provider.ModelAPIProtocols() {
 			t.Run(source.Info().ID+"_to_"+target.Info().ID, func(t *testing.T) {
 				root, home, sessionDir := t.TempDir(), t.TempDir(), t.TempDir()
 				if err := os.WriteFile(filepath.Join(root, "a.go"), []byte("package transition_evidence\n"), 0600); err != nil {

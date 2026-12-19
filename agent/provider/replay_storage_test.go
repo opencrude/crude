@@ -6,7 +6,7 @@ import (
 )
 
 func TestProviderReplayProofSurvivesContextEncoding(t *testing.T) {
-	for _, protocol := range ProtocolList() {
+	for _, protocol := range ModelAPIProtocols() {
 		t.Run(protocol.Info().ID, func(t *testing.T) {
 			p := &Provider{ID: "fixture", BaseURL: "https://fixture.invalid", StandardName: protocol.Info().ID}
 			history := []ChatMessage{NewTextMessage("user", "Continue this task."), NewTextMessage("tool", "shell output: \xff\xfe")}

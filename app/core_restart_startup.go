@@ -22,11 +22,10 @@ func validateCoreRestartInvocation(flags CLIFlags) error {
 		return errors.New("handover launch and identity inspection are separate routes")
 	}
 	if flags.Core || flags.CoreStatus || flags.CoreStop || flags.Server || flags.Force ||
-		flags.MCP || flags.ListSessions || flags.DeleteSession != "" || flags.Resume != "" ||
+		flags.ACP || flags.ListSessions || flags.DeleteSession != "" || flags.Resume != "" ||
 		flags.Path != "" || flags.extraPaths || flags.ClientProfile != "" || flags.Workspace != "" ||
 		flags.APIKey != "" || flags.Account != "" ||
-		flags.Model != "" || flags.Provider != "" || flags.SystemPrompt != "" ||
-		flags.MCPEffects != "" || flags.MCPShell != "" || flags.MCPShellEpoch != 0 {
+		flags.Model != "" || flags.Provider != "" || flags.SystemPrompt != "" {
 		return errors.New("core handover routes cannot select credentials, sessions, profiles or other lifecycle operations")
 	}
 	if flags.CoreHandover != "" && (!filepath.IsAbs(flags.CoreHandover) || filepath.Clean(flags.CoreHandover) != flags.CoreHandover) {

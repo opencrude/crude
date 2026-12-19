@@ -19,7 +19,7 @@ import (
 // transcript projection, so the next recovery checkpoint dropped provider replay
 // facts and conflicted with the immutable identities on the following restart.
 func TestResumedSessionReopensAfterInterruptedTurn(t *testing.T) {
-	for _, protocol := range provider.ProtocolList() {
+	for _, protocol := range provider.ModelAPIProtocols() {
 		t.Run(protocol.Info().ID, func(t *testing.T) {
 			testInterruptedTurnReopen(t, protocol.Info().ID)
 		})

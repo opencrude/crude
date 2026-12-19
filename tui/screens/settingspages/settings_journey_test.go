@@ -151,7 +151,9 @@ func TestAccountWizardJourney(t *testing.T) {
 			choices = append(choices, id)
 		}
 	}
-	if got := strings.Join(choices, ","); got != "chatgpt,custom,openrouter,openai,anthropic,google,deepseek,mistral,alibaba,xiaomi,zai,xai,minimax,groq,ollama-cloud" {
+	if got := strings.Join(choices, ","); got != "chatgpt,custom,openrouter,openai,anthropic,google,deepseek,mistral,alibaba,xiaomi,zai,xai,minimax,groq,ollama-cloud,"+
+		"acp-claude-acp,acp-codex-acp,acp-gemini,acp-github-copilot-cli,acp-cursor,acp-opencode,acp-goose,acp-amp-acp,acp-qwen-code,acp-kimi-code,"+
+		"acp-cline,acp-factory-droid,acp-auggie,acp-kiro,acp-mistral-vibe,acp-junie,acp-kilo,acp-devin,acp-agent" {
 		t.Fatalf("connection choices: %s", got)
 	}
 	if strings.Contains(screen, "Sign in with ChatGPT") || click("settings.chatgpt.signin").Cmd != nil {
@@ -413,5 +415,48 @@ func TestSettingsMarkedAgentsUseExactGroup(t *testing.T) {
 	}
 	if saved["other"].Enabled != nil || table.Marks().Count() != 0 {
 		t.Fatal("unrelated profile changed or group not released")
+	}
+}
+
+// An agent program account asks only for a name and the agent: the agent
+// signs in and calls its models by itself.
+func TestAgentAccountWizardJourney(t *testing.T) {
+	m := newTestModel(t, accountSettingsFixture())
+	m.SelectPage(PageAccounts)
+	s := NewSurface(theme.DefaultDark(), m)
+	h := ui.NewHost(theme.DefaultDark(), s)
+	s.SetFocusHandler(func(id ui.ComponentID) { h.Focus(id) })
+	h.Resize(120, 40)
+	paint := func() string {
+		h.MarkLayout()
+		h.Layout()
+		buf := newTestBuffer(120, 40)
+		h.Paint(buf)
+		return bufferPlain(buf)
+	}
+	s.ShowAccountSetup()
+	if screen := paint(); !strings.Contains(screen, "Use an agent program") {
+		t.Fatalf("choice step has no agent programs:\n%s", screen)
+	}
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.connect", Payload: accountConnectPrefix + "acp-claude-acp"})
+	draft := m.accountEditor
+	if draft.connecting || draft.seedID != "acp-claude-acp" {
+		t.Fatal("choosing an agent program did not open its fields")
+	}
+	view := s.form
+	if field := m.fieldAt(catAccounts, accountFieldEndpoint); field == nil || field.Value.String() != "acp:claude-acp" {
+		t.Fatalf("agent field: %+v", field)
+	}
+	if view.Field(fieldAPIKey) != nil || view.Field(accountFieldAuthType) != nil || view.Field(accountFieldProtocol) != nil || view.Field(accountFieldHeaders) != nil {
+		t.Fatal("an agent account asks for API settings")
+	}
+	m.SetValueForTest(catAccounts, accountFieldEndpoint, "acp:command?path=/opt/agent")
+	m.storeAccountEditorForm()
+	connection := draft.draft.Connection
+	if connection.ProviderURL != "acp:command?path=/opt/agent" || connection.APIStandard != provider.AgentProtocolID || connection.AuthType != provider.AuthNone {
+		t.Fatalf("stored agent connection %+v", connection)
+	}
+	if problems := m.fieldAt(catAccounts, accountFieldEndpoint).Validator(ui.StringValue("https://example.com")); len(problems) == 0 {
+		t.Fatal("a web address was accepted as an agent")
 	}
 }

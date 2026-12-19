@@ -2,9 +2,11 @@ package fileio
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -15,10 +17,15 @@ func SameFileStamp(a, b os.FileInfo) bool {
 		a.Mode() == b.Mode() && a.ModTime().Equal(b.ModTime())
 }
 
-// FileChangeVersion returns a metadata token for a paged reader. Include
-// the filesystem change clock, which a rewrite can leave out of the mtime.
-// Never hash a multi-gigabyte file on every page request.
+// FileChangeVersion returns a token for a paged reader. It includes the
+// filesystem change clock, which a rewrite can leave out of the mtime. A
+// rewrite inside the same tick of that clock can still keep every time
+// equal, so a file that changed in the last two seconds also gets a digest
+// of its contents, when it is at most changeDigestLimit bytes. Never hash a
+// multi-gigabyte file on every page request. Compare tokens with
+// FileVersionMatches, not as strings.
 func FileChangeVersion(path string, expected os.FileInfo) (string, error) {
+	started := time.Now()
 	info, changed, err := statFileChangeTime(path)
 	if err != nil {
 		return "", err
@@ -26,7 +33,53 @@ func FileChangeVersion(path string, expected os.FileInfo) (string, error) {
 	if !SameFileStamp(expected, info) {
 		return "", fmt.Errorf("file changed while reading %s", path)
 	}
-	return fmt.Sprintf("%x.%x.%x.%x", info.Size(), info.ModTime().UnixNano(), uint32(info.Mode()), changed), nil
+	version := fileMetaVersion(info, changed)
+	if !recentChange(started, info, changed) || info.Size() > changeDigestLimit {
+		return version, nil
+	}
+	sum, err := stampDigest(path, info)
+	if err != nil {
+		return "", err
+	}
+	return version + digestSeparator + hex.EncodeToString(sum[:]), nil
+}
+
+// FileVersionMatches reports whether the file on disk still has the
+// version that FileChangeVersion returned. A version with a digest also
+// compares the contents.
+func FileVersionMatches(path string, expected os.FileInfo, version string) bool {
+	info, changed, err := statFileChangeTime(path)
+	if err != nil || !SameFileStamp(expected, info) {
+		return false
+	}
+	meta, digest, hashed := strings.Cut(version, digestSeparator)
+	if meta != fileMetaVersion(info, changed) {
+		return false
+	}
+	if !hashed {
+		return true
+	}
+	sum, err := stampDigest(path, info)
+	return err == nil && digest == hex.EncodeToString(sum[:])
+}
+
+const (
+	changeDigestLimit = 16 << 20
+	digestSeparator   = "+"
+)
+
+func fileMetaVersion(info os.FileInfo, changed int64) string {
+	return fmt.Sprintf("%x.%x.%x.%x", info.Size(), info.ModTime().UnixNano(), uint32(info.Mode()), changed)
+}
+
+// recentChange reports whether a file changed within the resolution
+// window of the change clock, as seen at started.
+func recentChange(started time.Time, info os.FileInfo, changed int64) bool {
+	clock := changed
+	if clock == 0 {
+		clock = info.ModTime().UnixNano()
+	}
+	return started.Sub(time.Unix(0, clock)) < 2*time.Second
 }
 
 // FileStamp is a file observation for recovering lost watch events. A fresh
@@ -49,11 +102,7 @@ func ReadFileStamp(path string) (FileStamp, error) {
 		return FileStamp{}, fmt.Errorf("not a regular file: %s", path)
 	}
 	stamp := FileStamp{info: info, changed: changed}
-	clock := changed
-	if clock == 0 {
-		clock = info.ModTime().UnixNano()
-	}
-	if started.Sub(time.Unix(0, clock)) < 2*time.Second {
+	if recentChange(started, info, changed) {
 		sum, err := stampDigest(path, info)
 		if err != nil {
 			return FileStamp{}, err

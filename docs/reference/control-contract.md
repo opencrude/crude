@@ -9,8 +9,7 @@ results. `types/control/catalog.go` is the command catalog; core owners bind exa
 runtime DTO schemas. `core/` authenticates/adopts callers, resolves actual effects,
 serializes admission and journals mutations. Domain services own effects;
 `coreclient`, `core/shellport/remote` and the registered TUI Host route shell intents
-through Update, never Paint. `cranemcp` adapts this same API, not a second control
-engine. Native agents discover `crude_commands`, then invoke `crude_control` using
+through Update, never Paint. Native agents discover `crude_commands`, then invoke `crude_control` using
 the returned command ID and exact arguments. Discovery grants no authority.
 
 The catalog includes settings, sessions, managed executions, shared documents,
@@ -369,22 +368,16 @@ window or repeats a domain effect. Async Memory mutations and Board read markers
 retain known committed evidence as partial if their original panel cannot present
 it. Entity Apply validation failure must retain the draft, not report applied.
 
-## External MCP startup
+## External programs
 
-`crude --mcp [project]` exposes newline-delimited stdio MCP through the normal
-private core connection, without starting an interactive
-shell or modifying its console. `--mcp-effects` is an immutable explicit startup
-effect list, default `read`, drawn from read/write/delete/execute/communication.
-Authority cannot be granted. `--mcp-shell` and positive `--mcp-shell-epoch` must
-be supplied together to bind a shell; a headless launch has no shell authority.
-Launch scope cannot be widened by later tool calls.
-
-The four external tools are `crude_commands`, `crude_control`, `crude_shells`
-(informational, at most 128 identities; cannot change launch binding) and
-`crude_receipt` (original request receipt, not re-execution). Native and external
-controls share catalog, owner fences and actual-effect authorization. This is
-Crude semantic control, not a bundled desktop driver. External computer-use is
-provided only by a user-selected MCP integration and its real OS/vendor permissions.
+Crude does not publish this control API to other programs. The earlier
+`crude --mcp` gateway is retired. Another program uses Crude through
+`crude --acp`, which runs Crude as an Agent Client Protocol agent: it creates and
+continues sessions, sends prompts and answers permission requests through the
+same core session API as the TUI. See [ACP](acp.md). The core keeps typed
+external-client registration for tests and in-process hosts; it has no stdio
+route. External computer-use is provided only by a user-selected MCP integration
+and its real OS/vendor permissions.
 
 ## Value and inspection bounds
 
@@ -432,7 +425,7 @@ run receipts and build-to-build performance comparisons.
 Normal agent work does not sample diagnostics. The common prompt contains one
 short discovery/narrowing rule; schemas and returned pages supply query-specific
 guidance only when used. All commands below are Read effects, exposed through the
-same native/MCP gateway and immutable external launch grants.
+same native control gateway.
 
 | Command | Existing owner and coverage |
 |---|---|
@@ -545,7 +538,7 @@ universal credential-redaction guarantee. MCP stderr uses its owner's redaction.
 ## Evidence and limits
 
 `types/control`, `core/control_*_test.go`, `core/coreclient/control_test.go`,
-`core/shellport/remote/control_test.go`, `cranemcp`, `app/mcp_control_test.go` and
+`core/shellport/remote/control_test.go` and
 `tui/ui/control*_test.go` cover contracts, real transport/admission, receipts,
 component generations and native ownership. TUI journey tests cover selected
 shells/decks/forms; they are not exhaustive UI-family acceptance. A real framed

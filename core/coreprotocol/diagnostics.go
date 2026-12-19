@@ -5,7 +5,7 @@ import (
 )
 
 // Core diagnostic RPCs remain usable before a workspace attachment; semantic
-// native/MCP access still goes through its existing caller/grant gateway.
+// native access still goes through its existing caller/grant gateway.
 const (
 	CorePerformanceInspect = "core.performance.inspect"
 	CoreDiagnosticsInspect = "core.diagnostics.inspect"

@@ -24,7 +24,7 @@ func TestCoreRestartStartupSelectorsAreExactAndIdentityIsNoninteractive(t *testi
 		{CoreHandover: "/private/manifest.json", ClientProfile: "other"},
 		{CoreHandover: "/private/manifest.json", Force: true},
 		{CoreHandoverIdentity: true, CoreHandover: "/private/manifest.json"},
-		{CoreHandoverIdentity: true, MCP: true},
+		{CoreHandoverIdentity: true, ACP: true},
 		{CoreHandoverIdentity: true, APIKey: "never-forward-me", Account: "other"},
 	} {
 		if err := validateCoreRestartInvocation(flags); err == nil {

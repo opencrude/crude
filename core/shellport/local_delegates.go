@@ -164,6 +164,10 @@ func (l *local) PreparePlanUsage(accountID string, read accounting.PlanRead) fun
 	return l.ws.PreparePlanUsage(accountID, read)
 }
 
+func (l *local) PrepareAgentSessions(accountID string) func(context.Context) ([]session.AgentSession, error) {
+	return l.ws.PrepareAgentSessions(accountID)
+}
+
 func (l *local) PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error) {
 	return l.ws.PreparePlanReset(accountID, requestID, offerID)
 }
@@ -397,6 +401,10 @@ func (l *local) OpenAgentSession(sessionID string) *workspace.NewSessionResult {
 
 func (l *local) ForkAgentSession(sessionID string) *workspace.NewSessionResult {
 	return l.ws.ForkAgentSession(sessionID)
+}
+
+func (l *local) ImportAgentSession(accountID, model, agentSession string) *workspace.NewSessionResult {
+	return l.ws.ImportAgentSession(accountID, model, agentSession)
 }
 
 func (l *local) BackendSession(sessionID string) *session.Session {

@@ -76,6 +76,9 @@ func ToolLabel(tool, argsSummary string) string {
 		}
 		return "Running tools"
 	}
+	if label, ok := tools.ExternalToolLabel(tool, argsSummary); ok {
+		return label
+	}
 	label := PascalCaseTool(tool)
 	switch tool {
 	case "write_file":

@@ -26,7 +26,8 @@ func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
 		labels.Tokens = ui.NewTokenSet(c.th)
 	}
 	// A resize reads the same reply at a new width. Keep its parse, as the
-	// earlier reflow cache did, and lay it out again.
+	// earlier reflow cache did, and keep the rows of the two most recent
+	// widths, so a divider that moves back and forth lays it out once.
 	var entry preparedMarkdown
 	cache := c.markdownReflow
 	cached := cache != nil && id != "" && len(source) <= markdownReflowMaxText
@@ -34,6 +35,12 @@ func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
 		entry = cache.entries[id]
 		if entry.source != source || entry.reply == nil {
 			entry = preparedMarkdown{source: source, reply: make(map[int]*rendering.CopyText)}
+		}
+		for _, laid := range entry.laidOut {
+			if laid.rows != nil && laid.width == c.contentWidth {
+				cache.retain(id, entry)
+				return laid.rows, true
+			}
 		}
 	}
 	if entry.read == nil {
@@ -44,10 +51,17 @@ func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
 	if used && c.notePictures != nil && id != "" {
 		c.notePictures(id, pending)
 	}
+	result := documentRows(rows, c.contentWidth, rendering.MarkdownLinks{}, entry.reply)
 	if cached {
+		// A reply that names pictures renders again when they change, so
+		// only rows without pictures are kept. The theme, the project root
+		// and the source each clear the cache.
+		if !used {
+			entry.laidOut[1], entry.laidOut[0] = entry.laidOut[0], replyWidth{width: c.contentWidth, rows: result}
+		}
 		cache.retain(id, entry)
 	}
-	return documentRows(rows, c.contentWidth, rendering.MarkdownLinks{}, entry.reply), true
+	return result, true
 }
 
 // replyBody sanitizes a reply for the terminal. Sanitation normalizes line

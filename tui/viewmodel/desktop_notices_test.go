@@ -420,7 +420,7 @@ func TestDesktopNoticeReportsCannotNotifyUntilReady(t *testing.T) {
 	}
 	found := false
 	for _, n := range app.ws.Status().Notifications(false) {
-		if n.Summary == "Crude cannot show desktop notifications" && strings.Contains(n.Detail, "crude --ssh") {
+		if n.Summary == "Crude cannot show desktop notifications" && strings.Contains(n.Detail, "pair the server in Remotes") {
 			found = true
 		}
 	}

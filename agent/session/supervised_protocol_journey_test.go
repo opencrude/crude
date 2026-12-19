@@ -43,7 +43,7 @@ func TestRegisteredProtocolsSessionPermanentFailuresEndRootTurnOrParkChild(t *te
 func runSessionSupervisedProtocolMatrix(t *testing.T, outcomes []string) {
 	t.Helper()
 	fixtures := sessionSupervisedProtocolFixtures()
-	protocols := provider.ProtocolList()
+	protocols := provider.ModelAPIProtocols()
 	if len(protocols) == 0 || len(fixtures) != len(protocols) {
 		t.Fatalf("fixtures=%d registered protocols=%d", len(fixtures), len(protocols))
 	}

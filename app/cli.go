@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -57,10 +58,8 @@ type CLIFlags struct {
 	// for an update restart, instead of opening a fallback shell.
 	olderCoreRestarting bool
 	extraPaths          bool
-	MCP                 bool
-	MCPEffects          string
-	MCPShell            string
-	MCPShellEpoch       uint64
+	// ACP serves Crude as an Agent Client Protocol agent on stdio.
+	ACP bool
 	// PerformanceReport saves a report from the saved performance history.
 	PerformanceReport bool
 	// DiagnosticsReport saves one zip of logs, crash reports and the running
@@ -99,10 +98,7 @@ func ParseFlags() CLIFlags {
 	coreHandoverIdentityFlag := flag.Bool("core-handover-identity", false, "Print bounded read-only handover image identity as JSON")
 	clientProfileFlag := flag.String("client-profile", "", "Private durable composer profile (exclusive while this shell is running)")
 	workspaceFlag := flag.String("workspace", "", "Workspace folder to open")
-	mcpFlag := flag.Bool("mcp", false, "Expose Crude semantic control as an MCP stdio server (no interactive shell)")
-	mcpEffectsFlag := flag.String("mcp-effects", "", "With --mcp: immutable allowed effects, comma-separated (default read)")
-	mcpShellFlag := flag.String("mcp-shell", "", "With --mcp: exact registered target shell client ID (never inferred)")
-	mcpShellEpochFlag := flag.Uint64("mcp-shell-epoch", 0, "With --mcp-shell: exact registered shell epoch")
+	acpFlag := flag.Bool("acp", false, "Run Crude as an Agent Client Protocol agent on standard input and output, for editors and other agent programs (no interactive shell)")
 	performanceReportFlag := flag.Bool("performance-report", false, "Save a performance report from this computer's saved history, print its path and exit")
 	diagnosticsReportFlag := flag.Bool("diagnostics-report", false, "Save a diagnostics report for a bug report: logs, crash reports and the running core's state. Print its path and exit")
 	webShellFlag := flag.String("web-shell", "", "Internal: run the shell the core hosts for one paired browser device (the core starts it)")
@@ -140,10 +136,7 @@ func ParseFlags() CLIFlags {
 		Workspace:            *workspaceFlag,
 		Path:                 flag.Arg(0),
 		extraPaths:           flag.NArg() > 1,
-		MCP:                  *mcpFlag,
-		MCPEffects:           *mcpEffectsFlag,
-		MCPShell:             *mcpShellFlag,
-		MCPShellEpoch:        *mcpShellEpochFlag,
+		ACP:                  *acpFlag,
 		PerformanceReport:    *performanceReportFlag,
 		DiagnosticsReport:    *diagnosticsReportFlag,
 		WebShell:             *webShellFlag,
@@ -395,7 +388,7 @@ func Main() int {
 		}
 		return 0
 	}
-	if err := validateMCPInvocation(flags); err != nil {
+	if err := validateACPInvocation(flags); err != nil {
 		fmt.Fprintf(os.Stderr, "crude: %v\n", err)
 		return 1
 	}
@@ -403,9 +396,11 @@ func Main() int {
 		fmt.Fprintf(os.Stderr, "crude: %v\n", err)
 		return 1
 	}
-	if flags.MCP {
-		if err := RunMCP(context.Background(), flags); err != nil {
-			fmt.Fprintf(os.Stderr, "crude mcp: %v\n", err)
+	if flags.ACP {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		if err := RunACP(ctx, flags); err != nil {
+			fmt.Fprintf(os.Stderr, "crude acp: %v\n", err)
 			return 1
 		}
 		return 0
@@ -510,7 +505,7 @@ func crashReportRole(flags CLIFlags) string {
 		return "core"
 	}
 	if flags.CoreStatus || flags.CoreStop || flags.CoreHandoverIdentity ||
-		flags.MCP || flags.ListSessions || flags.DeleteSession != "" || flags.PerformanceReport || flags.DiagnosticsReport {
+		flags.ACP || flags.ListSessions || flags.DeleteSession != "" || flags.PerformanceReport || flags.DiagnosticsReport {
 		return ""
 	}
 	return "tui"

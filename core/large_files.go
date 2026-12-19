@@ -47,8 +47,12 @@ func readFileRange(ctx context.Context, root string, in coreprotocol.FileRangeRe
 		return out, err
 	}
 	defer func() { _ = f.Close() }()
-	version, err := fileio.FileChangeVersion(path, f.before)
-	if err != nil || in.Version != "" && in.Version != version {
+	version := in.Version
+	if version != "" {
+		if !fileio.FileVersionMatches(path, f.before, version) {
+			return out, fileChanged()
+		}
+	} else if version, err = fileio.FileChangeVersion(path, f.before); err != nil {
 		return out, fileChanged()
 	}
 	size := f.before.Size()
@@ -60,7 +64,7 @@ func readFileRange(ctx context.Context, root string, in coreprotocol.FileRangeRe
 	if err = ctx.Err(); err != nil {
 		return out, err
 	}
-	if current, err := fileio.FileChangeVersion(path, f.before); err != nil || current != version || f.verify() != nil {
+	if !fileio.FileVersionMatches(path, f.before, version) || f.verify() != nil {
 		return out, fileChanged()
 	}
 	return coreprotocol.FileRange{Path: f.path, Offset: offset, Data: data, Total: size, Version: version}, nil
@@ -85,7 +89,7 @@ func spliceFile(ctx context.Context, root string, in coreprotocol.FileSpliceRequ
 		return out, err
 	}
 	defer func() { _ = f.Close() }()
-	if current, err := fileio.FileChangeVersion(path, f.before); err != nil || current != in.Version {
+	if !fileio.FileVersionMatches(path, f.before, in.Version) {
 		return out, fileChanged()
 	}
 	size, data := f.before.Size(), 0
@@ -158,7 +162,7 @@ func spliceFile(ctx context.Context, root string, in coreprotocol.FileSpliceRequ
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if current, err := fileio.FileChangeVersion(path, f.before); err != nil || current != in.Version || f.verify() != nil {
+		if !fileio.FileVersionMatches(path, f.before, in.Version) || f.verify() != nil {
 			return fileChanged()
 		}
 		return nil

@@ -772,7 +772,7 @@ func (st *Store) Update(
 	replacement.ID = id
 	replacement.CreatedAt = existing.CreatedAt
 	replacement.Revision = existing.Revision + 1
-	replacement.UpdatedAt = time.Now().UnixNano()
+	replacement.UpdatedAt = laterThan(existing.UpdatedAt)
 	replacement.Status = existing.Status
 	replacement.SupersededBy = ""
 	replacement.Actor = actor
@@ -811,8 +811,16 @@ func retireTx(ctx context.Context, tx *sql.Tx, record Record, byID, actor, sessi
 	expected := record.Revision
 	record.Revision++
 	record.Status, record.SupersededBy, record.Actor = StatusSuperseded, byID, actor
-	record.UpdatedAt = time.Now().UnixNano()
+	record.UpdatedAt = laterThan(record.UpdatedAt)
 	return writeRecordTx(ctx, tx, record, expected, "supersede", sessionID)
+}
+
+// laterThan returns the time of a change to a record that was last changed
+// at previous, in Unix nanoseconds. It is always after previous: a coarse
+// system clock, such as the one on Windows, can give the same time twice,
+// and the order of records by change time must follow their changes.
+func laterThan(previous int64) int64 {
+	return max(time.Now().UnixNano(), previous+1)
 }
 
 func (st *Store) SetPinned(ctx context.Context, id string, expectedRevision int64, pinned bool, actor string) error {

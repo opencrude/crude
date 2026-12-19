@@ -52,12 +52,14 @@ documents to read before changing each area.
 - [Skills, MCP and capabilities](reference/capabilities.md) — registration,
   binding, acquisition approval, session gates and built-in sources.
 - [Durable evidence](reference/durable-evidence.md) — live working set, exact agent runs, retained file receipts and build comparisons.
-- [Crude semantic control](reference/control-contract.md) — shared native/MCP
+- [Crude semantic control](reference/control-contract.md) — native
   command catalog, exact-shell targeting and truthful receipts.
 - [Managed execution contexts](reference/managed-executions.md) — worktree
   baselines, exact run/tool roots, guarded integration and retention.
 - [Background commands](reference/background-commands.md) — tracked command
   lifetime, termination, completion delivery and bounded output.
+- [Agent Client Protocol](reference/acp.md) — Crude drives agent programs such as
+  Claude Code and Codex, other programs drive Crude with `crude --acp`, and `/import`.
 - [Session commands](reference/session-commands.md) — Plan mode, verified goals,
   core-owned scheduled loops, session fork and where commands live.
 - [Local history](reference/local-history.md) — immutable snapshots,

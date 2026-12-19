@@ -62,9 +62,10 @@ type SessionLifecycleOperation struct {
 	rememberRole   string
 	rememberErrand bool
 	explicitOpen   bool
-	// fork, when set, writes the new saved session from an open one before it
-	// is opened; the operation then names that new session.
-	fork   func() error
+	// fork, when set, writes a new saved session before it is opened: a copy
+	// of an open session, or an import from an agent program. The operation
+	// then names that new session.
+	fork   func(context.Context) error
 	once   sync.Once
 	result SessionLifecycleResult
 }
@@ -212,7 +213,7 @@ func (w *Workspace) PrepareForkSession(sourceID string) (*SessionLifecycleOperat
 		return nil, err
 	}
 	backend := source.backend
-	op.fork = func() error { return backend.Fork(filepath.Dir(path), id) }
+	op.fork = func(context.Context) error { return backend.Fork(filepath.Dir(path), id) }
 	return op, nil
 }
 
@@ -263,7 +264,7 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 			return
 		}
 		if op.fork != nil {
-			if err := op.fork(); err != nil {
+			if err := op.fork(ctx); err != nil {
 				result.Err = err
 				return
 			}
@@ -326,6 +327,14 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		}
 		if op.documents != nil {
 			backend.SetWorkingSet(op.documents.WorkingSetBrief)
+			docs := op.documents
+			backend.SetOpenDocuments(func(path string) (string, bool) {
+				snapshot, ok := docs.SnapshotIfOpen(path)
+				if !ok {
+					return "", false
+				}
+				return string(snapshot.Text), true
+			})
 		}
 		if op.git != nil {
 			backend.SetWorkingTree(op.git.WorkingTreeBrief)

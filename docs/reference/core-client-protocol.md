@@ -1224,7 +1224,7 @@ acceptance belongs in the active plans and consolidated validation report.
 ## Semantic control and capability host channels
 
 The implemented [control contract](control-contract.md) shares the command catalog
-between native `crude_commands`/`crude_control` and `crude --mcp`. Core/client typed
+for native `crude_commands`/`crude_control`. Core/client typed
 control describe/resolve/execute, shell registration/intent/results and immutable
 external-client registration preserve original shell epoch and caller/run. Four
 external tools expose discovery, invocation, informational shells and receipts;

@@ -95,6 +95,11 @@ func validateRequiredParams(toolName string, params map[string]any, defs []tools
 		}
 		return ""
 	}
+	// The plan handler takes two forms of update_plan: Crude's own (with
+	// plan_id) and the step list form that Codex models and ACP agents use.
+	if _, steps := params["plan"]; toolName == "update_plan" && steps {
+		return ""
+	}
 	def := findToolDef(toolName, defs)
 	if def == nil {
 		return ""
