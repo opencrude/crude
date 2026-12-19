@@ -412,8 +412,10 @@ selectors.
   before this change have no spans; their labels stay plain text.
 - Submitted-input receipts also fence draft/editor state, owner epoch, generation
   and workspace. Cursor, selection, scroll, references and undo/edit ABA changes
-  protect a newer draft from consumption. Stop preserves accepted input in chat
-  and context, never in the composer. Exact-owner late semantic evidence remains
+  protect a newer draft from consumption. Stop preserves admitted input in chat
+  and context, never in the composer. Stop of a session compaction retains
+  waiting messages in chat only, marked **Cancelled**. A session compaction
+  takes messages, not steering notes. Exact-owner late semantic evidence remains
   static after terminal acknowledgement; only a new runtime generation reactivates
   work. See `docs/reference/interaction-matrix.md`.
 - Connected Enter uses one core admission path for both normal input and steering.

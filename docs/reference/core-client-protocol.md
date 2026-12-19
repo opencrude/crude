@@ -790,6 +790,9 @@ and actor shutdown cancellation. Owner preparation starts only after capacity an
 receipt checks; receipt replay must not reserve another operation. Queued input
 receipts have no turn/context revision until their atomic dequeue/admission, and
 pending message flags survive conversation reset/delta tuple projection.
+Stop of the exact exclusive operation settles all waiting messages in the
+same publication. A late queue event or receipt cannot reopen a cancelled
+or admitted message. Transport cancellation does not withdraw queued input.
 
 Connected preference saves carry exact path/value edits, not resolved form
 snapshots or expected configuration revisions. Last explicit write wins;

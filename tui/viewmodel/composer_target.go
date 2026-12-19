@@ -127,7 +127,10 @@ func (m *App) composerRunMode(node *agentstate.Node) (steering, blocking, parked
 	status := node.State.RecoveryStatus()
 	parked = status.State == recovery.Interrupted ||
 		status.State == recovery.NeedsAttention && !m.ws.AgentTurnActive(node.ID)
-	return !node.State.Completed && node.State.IsActive() && !parked && !blocking, blocking, parked
+	// An exclusive compaction is active work for Stop, but it has no live
+	// turn inbox. Enter submits a message to the session queue, not a note.
+	exclusive := agentstate.IsSessionCompactionTrigger(node.State.ActiveCompaction.Trigger)
+	return !node.State.Completed && node.State.IsActive() && !exclusive && !parked && !blocking, blocking, parked
 }
 
 // handleComposerEvent completes a draft's attachment events for either

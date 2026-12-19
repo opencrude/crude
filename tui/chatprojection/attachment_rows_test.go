@@ -84,6 +84,28 @@ func TestWaitingPromptWrapsWithoutMovingAttachmentOrCopySource(t *testing.T) {
 			words(linked.String()) != words(label) || words(copied.String()) != words(text) {
 			t.Fatalf("width %d: %q, linked %q, copied %q", width, plain, linked.String(), copied.String())
 		}
+		cancelled := msg
+		cancelled.PendingSteering, cancelled.LifecyclePhase = false, conversation.InputCancelled
+		static := renderUserMessage(cancelled, renderContext{contentWidth: width}, true)
+		linked.Reset()
+		copied.Reset()
+		for _, line := range static.native {
+			if line.VisibleWidth() > width || static.frameSensitive {
+				t.Fatalf("cancelled prompt animates or overflows %d: %q", width, static.lines)
+			}
+			for _, span := range line.Spans {
+				if span.Copy.Valid() {
+					copied.WriteString(span.Copy.Text.Value[span.Copy.Start:span.Copy.End])
+				}
+				if span.Action != nil && span.Action.Payload.(ChatAttachmentOpenPayload).Target == target {
+					linked.WriteString(span.Text)
+				}
+			}
+		}
+		if !strings.HasSuffix(strings.Join(static.lines, "\n"), "· Cancelled") ||
+			words(copied.String()) != words(text) || words(linked.String()) != words(label) {
+			t.Fatalf("cancelled prompt at %d: %q, linked %q, copied %q", width, static.lines, linked.String(), copied.String())
+		}
 	}
 }
 

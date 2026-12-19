@@ -19,6 +19,7 @@ const (
 	NoticeMemoryRankingUnavailable        = "memory_ranking_unavailable"
 	NoticeAsyncCommandStatus              = "async_command_status"
 	NoticeAttachmentExcluded              = "attachment_excluded"
+	NoticeQueuedInputFailed               = "queued_input_failed"
 )
 
 // AgentNotice is one typed service notice.
@@ -45,7 +46,7 @@ type AgentNotice struct {
 func NoticeFromEvent(evt agentstate.Event) (AgentNotice, bool) {
 	notice := AgentNotice{Type: evt.Type, AgentID: evt.AgentID, Identity: evt.Identity}
 	switch evt.Type {
-	case NoticeResponseContinuationUnavailable, NoticeAttachmentExcluded, NoticeMemoryRankingUnavailable, NoticeCompactionRoute, NoticeProjectGuidanceWarning:
+	case NoticeResponseContinuationUnavailable, NoticeAttachmentExcluded, NoticeMemoryRankingUnavailable, NoticeCompactionRoute, NoticeProjectGuidanceWarning, NoticeQueuedInputFailed:
 		data, _ := evt.Data.(map[string]any)
 		notice.Reason, _ = data["reason"].(string)
 	case NoticeMemorySaved:
@@ -115,6 +116,8 @@ func (w *Workspace) ApplyAgentNotice(notice AgentNotice) (activityChanged bool) 
 		return true
 	case NoticeCompactionRoute:
 		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityInfo, "compaction", "Compaction method changed", notice.Reason
+	case NoticeQueuedInputFailed:
+		n.Severity, n.Source, n.Summary = statuscenter.SeverityError, "input", notice.Reason
 	case NoticeProjectGuidanceWarning:
 		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityWarning, "guidance", "Crude could not read some project instructions.", notice.Reason
 	case NoticeMemoryRankingUnavailable:

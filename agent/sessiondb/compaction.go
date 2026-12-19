@@ -54,6 +54,34 @@ func IsCompactionTerminal(state string) bool {
 	}
 }
 
+// CancelCompactionQueue settles the operation, its waiting sends and their
+// transcript evidence together. It never advances the model's context.
+func CancelCompactionQueue(db *sql.DB, record CompactionRecord, queue RuntimeStateUpdate, rows []StatusRow) error {
+	if record.State != CompactionCancelled {
+		return errors.New("expected a cancelled compaction")
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := saveCompactionRecordTx(tx, record); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if err := appendStatusRow(tx, row); err != nil {
+			return err
+		}
+	}
+	if err := saveRuntimeStateTx(tx, queue); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM session_runtime_state WHERE key=?`, QueueHoldKey); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func SaveCompactionRecord(db *sql.DB, record CompactionRecord) error {
 	if db == nil {
 		return nil

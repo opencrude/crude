@@ -86,6 +86,9 @@ func (s *Screen) SetHint(name string, steering, blocked bool) {
 		s.hint = draftHint{name: name, steering: steering, blocked: blocked, text: text, touch: touch}
 	}
 	if s.model != nil {
+		// The footer reads the same state as the placeholder, including
+		// when an operation settles without another composer keystroke.
+		s.model.SetState(steering, blocked)
 		if s.phone {
 			s.model.SetPlaceholder(s.hint.touch)
 		} else {

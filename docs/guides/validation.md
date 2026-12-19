@@ -495,6 +495,8 @@ Run the bounded native protocol campaigns after the ordinary and race suites:
 
 ```sh
 GOMAXPROCS=2 bash scripts/protocol_fuzz.sh
+# Ordered input, delayed receipts, Stop and replacement compactions:
+FUZZ_TARGETS=FuzzCompactionQueue FUZZ_CASES=2048 bash scripts/protocol_fuzz.sh
 # For a longer focused campaign:
 FUZZ_CASES=512 FUZZ_TARGETS='FuzzCoreSessionOwnership FuzzRemoteStateTopicFences' \
   bash scripts/protocol_fuzz.sh
@@ -890,6 +892,13 @@ unsafe actions. A passing run is not authorization to skip hard checks or to
 select a different account automatically.
 
 ### Live manual compaction probe
+
+For a local Stop check without a provider account, compile `./tui/viewmodel`
+as a test binary and run `TestStopLifecycleVisualAcceptance` with
+`CRUDE_VISUAL_STOP_LIFECYCLE=queue` through `scripts/tuishot.sh`. Choose
+restricted mode, send `/compact`, then send three short prompts. Press Esc,
+Left and Enter. Verify three **Cancelled** rows with no waiting animation.
+Exit with F9. The fixture checks that none of the prompts ran.
 
 `TestLiveManualCompaction` uses the configured Errand account and model. It
 sends only a synthetic conversation and checks that the checkpoint contains

@@ -101,10 +101,16 @@ func TestQueuedInputDequeueFailureRollsBackContextAndExecution(t *testing.T) {
 	if _, found, err := sessiondb.LoadContextState(s.db, s.sessionID, s.sessionID); err != nil || found {
 		t.Fatalf("dequeue failure committed context: found=%v err=%v", found, err)
 	}
+	reported := false
 	for len(sender.ch) > 0 {
-		if event := <-sender.ch; event.typ == "queued_input_admitted" || event.typ == "turn_started" {
+		event := <-sender.ch
+		if event.typ == "queued_input_admitted" || event.typ == "turn_started" {
 			t.Fatalf("failed dequeue announced execution: %+v", event)
 		}
+		reported = reported || event.typ == "queued_input_failed" && event.agentID == o.ID
+	}
+	if !reported {
+		t.Fatal("failed dequeue left the user waiting without an error")
 	}
 }
 

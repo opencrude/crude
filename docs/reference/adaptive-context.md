@@ -344,11 +344,22 @@ shell. Duplicate or late progress cannot reopen a settled operation.
 Input submitted during manual compaction is acknowledged only after it enters
 the session's durable ordered queue. Both shells see one pending human row;
 only the submitting shell may consume its exact unchanged draft. The pending
-marker is part of the replicated message contract. Natural completion admits
-the next prompt; Stop cancels the exact compaction and preserves queued input
-without starting a new turn. Queue removal, context admission and its recovery
-checkpoint commit in one SQLite transaction before execution or settlement is
-announced. A failed dequeue preserves the queue and starts nothing. Queue-only
+marker is part of the replicated message contract. A successful checkpoint
+admits the next prompt. Stop of an exclusive compaction cancels every waiting
+send, not just the head. The session fences outstanding reservations before
+signalling the worker. A send that loses this race gets no receipt and keeps
+its draft. The worker commits the cancelled operation, display-only copies
+of all waiting messages and the empty queue in one SQLite transaction.
+Neither cancelled text nor its attachments enter provider context. A Stop
+after the checkpoint has claimed its commit cannot cancel replacement work.
+Closing or losing a worker without a user Stop preserves waiting input.
+
+A checkpoint failure holds the queue for `/compact`. A failed cancellation
+holds it for a cancellation retry, not a new extraction. The hold survives
+reopen; a delayed wake cannot dispatch the head. Normal dequeue, context
+admission and its recovery checkpoint commit in one SQLite transaction before
+execution or settlement is announced. A failed dequeue preserves the queue,
+reports the problem in Notices and starts nothing. Queue-only
 sessions are never pruned as empty; cold resume restores pending rows passively
 and rejects corrupt queue data instead of overwriting it. Loading occurs in the
 session creation/resume worker, not UI preparation, hydration or painting.
@@ -726,7 +737,7 @@ particular request paths; they are not a total billing guarantee.
   next step (trigger `requested`), and otherwise it waits for a finishing turn
   (see [session commands](session-commands.md#context-compaction-compact)). Connected composers
   queue input durably with replicated pending rows; dequeue, context and recovery
-  commit atomically before execution. Stop preserves the queue, cold resume is
+  commit atomically before execution. Stop cancels the waiting batch, cold resume is
   passive, and queue-only sessions are not empty. Core capacity/receipt checks
   precede owner preparation; shutdown cancels extraction before joining workers
   and mirrors final session metadata without reading a closed SQL handle.
@@ -1118,8 +1129,11 @@ Connected regression journeys complete a real initial turn, start `/compact`,
 hold the extraction request, and submit through both shell composers. They
 assert painted compaction and pending rows, ordered single execution, no duplicate
 answers, unchanged newer/peer drafts, exact Stop, passive cold resume, receipt
-replay, and shutdown of a live extraction. Storage-failure tests inject a rejected
-dequeue transaction and verify no context, execution, or false acknowledgement.
+replay, and shutdown of a live extraction. Storage-failure tests reject
+checkpoint, cancellation and dequeue writes and verify rollback and retry.
+`FuzzCompactionQueue` compares the live queue, SQLite queue and cancelled
+identities to an independent ordered model after each action. The workspace
+tests permute receipt, queue event and settlement for both terminal outcomes.
 
 This is not a promise of perfect recall: model summaries can omit facts, token
 estimation without reported usage remains approximate, and media contents are not

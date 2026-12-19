@@ -111,8 +111,7 @@ func BenchmarkFindPage(b *testing.B) {
 		text = append(text, []rune("The quick brown fox jumps over the lazy dog, and the oﬃce is closed.\r\n")...)
 	}
 	m, _ := Compile(Query{Text: "lazy dog"})
-	b.ResetTimer()
-	for range b.N {
+	for b.Loop() {
 		m.Find(text)
 	}
 }

@@ -73,8 +73,9 @@ type InputAdmissionIntent struct {
 	orchestrator *Orchestrator
 	request      turnRequest
 	// queued marks input bound for the durable queue rather than a turn.
-	queued  bool
-	dequeue bool
+	queued     bool
+	dequeue    bool
+	queueEpoch uint64
 	// A continuation rechecks explicit mentions before settling the old run.
 	mentionsChecked bool
 	// continued names the exact parked root incident that this human message
@@ -124,7 +125,17 @@ func (s *Session) prepareInputAdmission(orchestratorID string, input provider.Us
 		return nil, err
 	}
 	input = s.bindInputExecution(input)
-	if input.EffectiveOrigin() == provider.OriginHuman && (forceQueue || !s.shouldQueueInput(orchestratorID)) {
+	s.compactionMu.Lock()
+	epoch, stopping := s.queueEpoch, s.compactionStopping
+	compacting := s.compactionCancel != nil && s.compactionAgent == orchestratorID
+	s.compactionMu.Unlock()
+	if stopping {
+		return nil, errQueueStopped
+	}
+	// If Stop settles while the rest of preparation runs, this intent
+	// must still pass the original queue epoch check, not become a turn.
+	queue := forceQueue || compacting || s.shouldQueueInput(orchestratorID)
+	if input.EffectiveOrigin() == provider.OriginHuman && (forceQueue || !queue) {
 		// A new message is the user's answer to a parked failure: it continues
 		// the conversation. Commit settles that exact incident, then reserves
 		// the turn; Prepare stays free of I/O.
@@ -149,7 +160,7 @@ func (s *Session) prepareInputAdmission(orchestratorID string, input provider.Us
 			return intent, nil
 		}
 	}
-	if forceQueue || s.shouldQueueInput(orchestratorID) {
+	if queue {
 		s.orchMu.Lock()
 		orchestrator := s.orchestrators[orchestratorID]
 		s.orchMu.Unlock()
@@ -165,7 +176,7 @@ func (s *Session) prepareInputAdmission(orchestratorID string, input provider.Us
 		}
 		intent := &InputAdmissionIntent{SessionID: s.sessionID, AgentID: orchestratorID, InputID: input.InternalID,
 			DraftRevision: draftRevision, OwnerEpoch: orchestrator.RuntimeEpoch, session: s, orchestrator: orchestrator,
-			request: turnRequest{input: input}, queued: true}
+			request: turnRequest{input: input}, queued: true, queueEpoch: epoch}
 		s.registerInputAdmission(intent)
 		return intent, nil
 	}
@@ -263,10 +274,14 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 		if err := s.invalidateGoalHandover("New queued human input was accepted."); err != nil {
 			return InputAdmissionResult{Status: InputAdmissionRejected, ErrorKind: InputAdmissionStorageFailure, Err: err}
 		}
-		receipt, err := s.queueInput(intent.AgentID, input, intent.DraftRevision, nil)
+		receipt, err := s.queueInput(intent, input, nil)
 		intent.committed = true
 		if err != nil {
-			intent.result = InputAdmissionResult{Status: InputAdmissionRejected, ErrorKind: InputAdmissionStorageFailure, Err: err}
+			kind := InputAdmissionStorageFailure
+			if _, ok := errors.AsType[usertext.InputError](err); ok {
+				kind = InputAdmissionPreLocalRejection
+			}
+			intent.result = InputAdmissionResult{Status: InputAdmissionRejected, ErrorKind: kind, Err: err}
 			return intent.result
 		}
 		receipt.OwnerEpoch = intent.OwnerEpoch
@@ -392,7 +407,11 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 		// Publish settlement before provider work can stream or finish. The
 		// exact row stays chronological even with another pending prompt behind it.
 		if sender := s.orchestratorSender(intent.AgentID); sender != nil {
-			sender.SendAgentEventWithID("queued_input_admitted", map[string]any{"input_id": intent.InputID}, intent.AgentID)
+			data := map[string]any{"input_id": intent.InputID}
+			if len(meta.Snapshots) == 1 {
+				data["message"] = meta.Snapshots[0]
+			}
+			sender.SendAgentEventWithID("queued_input_admitted", data, intent.AgentID)
 		}
 	}
 	if !orchestrator.enqueueReserved(request) {

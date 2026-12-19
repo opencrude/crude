@@ -229,7 +229,7 @@ and immutable snapshot lifetime are documented in Main View Panes.
 | Reveal attachment | Attachment context menu **Open in → Show in file manager** | Windows Explorer selection, macOS Finder reveal, or the containing folder in the Linux file manager. Paths are arguments, never shell commands. |
 | Remove attachment | Separate three-cell `x` target on the chip | Detaches tokens from the draft without deleting references owned by sent messages. Overflow and wheel navigation keep hidden chips reachable. |
 | Session account / model | `/settings` | Account labels only, no template groups. Model discovery uses that account's resolved connection and cannot update another session's deck. |
-| Compact context and queue input | `/compact`, then Enter in the composer | Both connected shells show **/compact · Waiting** with a blinking dot during the current step, then the same row shows progress. New prompts during compaction queue durably and run in order after compaction/natural completion; only the submitting shell's unchanged draft is consumed. Stop cancels extraction without running the queue; cold resume restores it passively. |
+| Compact context and queue input | `/compact`, then Enter in the composer | Both connected shells show **/compact · Waiting** with a blinking dot during the current step, then the same row shows progress. Prompts run in order after successful compaction. Only the submitting shell's unchanged draft is consumed. Stop of a session compaction cancels extraction and all waiting messages. Each remains **Cancelled** in chat after reopen. Closing without Stop preserves the queue for passive resume. |
 | Continue unfinished run | Automatic transport/DNS cooldown; inline **(Retry now)**; retained `/retry`, context **Continue run** | Transient failures continue without human polling. Retry now shortens the exact incident/generation's cooldown; no draft consumption, silent tab switch or historical tool replay. Needs attention is an owned pause, not completion. Passive restart remains explicit. Sending a new message to a parked main agent continues past the failure: the incident settles as **continued with your message** and the message runs as the next turn; no `/retry` is needed. |
 | Recovery disclosure | Compact header/chevron or ordinary chat disclosure shortcut | Expands the actual full reason/remediation; clock updates change only the red square/countdown header. Drag selection/copy takes precedence over disclosure and Retry now. Settled incidents have no retry target. |
 | Network controls | Application Settings > Network (rail's last group); recovery row **Network settings** | Connection / Proxy / Certificates share application authority. Workspace values are read-only. Changes validate off the UI thread and keep the edited values if validation or persistence fails. |
@@ -263,7 +263,7 @@ that consumption. A floating composer cannot consume the separate shell draft
 or close a changed/reopened composer. Duplicate acknowledgement repeats neither
 chat nor prompt-history effects.
 
-Stop preserves the accepted original once in immediate chat and durable future
+Stop preserves the admitted original once in immediate chat and durable future
 context without returning it to the composer. A newer unsubmitted draft remains
 byte-for-byte and interaction-state intact. Rejected steering creates no human
 chat row or accepted history. Exact-owner late semantic stream/tool evidence is

@@ -115,8 +115,12 @@ shows:
   storage) for the finishing turn to release the context, discards any
   background preparation, and compacts the complete settled context. Stop
   cancels that operation, not an interrupted turn waiting for Retry. The
-  interrupted turn stays available after compaction stops. Queued input stays
-  queued.
+  interrupted turn stays available after compaction stops. Stop also cancels
+  **all** messages waiting in this session's queue, including those from
+  another window. They remain readable as **Cancelled**, not as instructions
+  for the next turn. Closing the workspace is not Stop. A failed checkpoint
+  keeps the messages waiting for a successful `/compact`. If saving the
+  cancellation failed, `/compact` retries the cancellation instead.
 - **A turn is running.** The turn accepts the request and the footer says
   "Compaction will start after the current step." All shells show a blinking
   **/compact · Waiting** row below live output until that operation starts.
@@ -137,9 +141,9 @@ shows:
   the exclusive operation above and runs before any other turn. This also holds
   when the turn fails or the user stops it: Stop ends the turn's execution, not
   the `/compact`, and the compaction after Stop starts no queued input. A second
-  Stop cancels the compaction itself. Only a turn that parks for recovery settles
-  the request as a cancelled compaction row, because the parked checkpoint owns
-  that context; the request never disappears.
+  Stop cancels the compaction itself and its waiting messages. Only a turn
+  that parks for recovery settles the request as a cancelled compaction row,
+  because the parked checkpoint owns that context; the request never disappears.
 - **Who writes it.** Errand writes every `/compact` checkpoint from the complete
   context, in any agent state and with every Compaction setting, also right
   after a model change. The agent's model is not probed and does not receive the

@@ -11,6 +11,9 @@ import (
 // It belongs to the source agent and is not copied into a fork.
 const RequestPrefixKey = "request_prefix"
 
+// QueueHoldKey records which operation must finish before the queue can run.
+const QueueHoldKey = "queue_hold"
+
 type RuntimeStateUpdate struct {
 	Key   string
 	Value []byte

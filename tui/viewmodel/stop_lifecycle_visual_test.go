@@ -21,7 +21,8 @@ import (
 // provider, history and session are isolated; no user session is modified.
 func TestStopLifecycleVisualAcceptance(t *testing.T) {
 	shortcuts := os.Getenv("CRUDE_VISUAL_STOP_LIFECYCLE") == "shortcuts"
-	if !shortcuts && os.Getenv("CRUDE_VISUAL_STOP_LIFECYCLE") != "1" {
+	queue := os.Getenv("CRUDE_VISUAL_STOP_LIFECYCLE") == "queue"
+	if !shortcuts && !queue && os.Getenv("CRUDE_VISUAL_STOP_LIFECYCLE") != "1" {
 		t.Skip("dedicated terminal capture")
 	}
 	t.Setenv("HOME", t.TempDir())
@@ -58,6 +59,11 @@ func TestStopLifecycleVisualAcceptance(t *testing.T) {
 		return simulatedAnswer("Fresh turn completed. Accepted work remains intact.")
 	})
 	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), func(cfg *session.Config) {
+		if queue {
+			// Use the connected manual-compaction journey's normal window,
+			// not the smaller window that also triggers background extraction.
+			return
+		}
 		profile := cfg.Agents.Profiles["default"]
 		category := profile.Categories[session.CategoryDefault]
 		percentage := 65
@@ -75,6 +81,12 @@ func TestStopLifecycleVisualAcceptance(t *testing.T) {
 	}, shell.app.composer.input.DraftRevision()))
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
 	model := &stopLifecycleVisualModel{App: shell.app, t: t, id: id, normal: &normal, extraction: &extraction, holdExtraction: &holdExtraction, release: func() { held.Swap(providersim.NewGate()).Release() }}
+	if queue {
+		model.queue = true
+		model.holdExtraction.Store(true)
+		defer model.release()
+		shell.app.setFocusInput()
+	}
 	if shortcuts {
 		model.shortcuts = true
 		defer model.release()
@@ -100,6 +112,7 @@ type stopLifecycleVisualModel struct {
 	holdExtraction                           *atomic.Bool
 	release                                  func()
 	shortcuts, sawStop, kept, stopped, stray bool
+	queue                                    bool
 }
 
 func (m *stopLifecycleVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -133,6 +146,16 @@ func (m *stopLifecycleVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF9:
 			state := m.App.ws.AgentMgr().Node(m.id).State
 			paint := ansi.Strip(m.View().RenderContent())
+			if m.queue {
+				fmt.Fprintf(os.Stderr, "Queue: normal=%d extraction=%d stopping=%t canStop=%t waiting=%d cancelled=%d\n",
+					m.normal.Load(), m.extraction.Load(), state.Cancelling, state.CanStop(), state.Messages.PendingSteeringCount(), strings.Count(paint, " · Cancelled"))
+				if m.normal.Load() != 1 || m.extraction.Load() != 1 || state.CanStop() || state.Cancelling ||
+					state.Messages.PendingSteeringCount() != 0 || strings.Count(paint, " · Cancelled") != 3 ||
+					strings.Contains(paint, " · Waiting") || strings.Contains(paint, "Enter send note") {
+					m.t.Errorf("Stop did not settle all three messages: normal=%d extraction=%d\n%s", m.normal.Load(), m.extraction.Load(), paint)
+				}
+				return m, tea.Quit
+			}
 			if m.normal.Load() < 6 || m.extraction.Load() < 1 || m.App.composer.input.Value() != "Private draft remains" || state.Cancelling || state.RecoveryStatus().CanRetry() || state.ActiveCompaction.Phase != "" || strings.Contains(paint, "<turn_context>") || strings.Contains(paint, "<workspace_event") {
 				m.t.Errorf("visual lifecycle not settled: normal=%d extraction=%d draft=%q cancelling=%v recovery=%+v compaction=%+v", m.normal.Load(), m.extraction.Load(), m.App.composer.input.Value(), state.Cancelling, state.RecoveryStatus(), state.ActiveCompaction)
 			}

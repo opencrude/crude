@@ -27,6 +27,7 @@ echo "Evidence: $out"
 # One instrumented executable per package, containing every named target in it.
 # FUZZ_TARGETS is an optional space-separated exact-name subset for local work.
 inventory=(
+  './agent/session:FuzzCompactionQueue=256'
   './core/coreprotocol:FuzzEveryWireDecoder FuzzWireTimestampMessage'
   './core/corewire:FuzzMessageReader FuzzMessageFragmentation FuzzReaderLimitTransitions FuzzCompressedStream FuzzMuxFrames FuzzMuxStateMachine'
   './core/coreclient:FuzzBulkReceiver FuzzTerminalInputAdmissionOrdering FuzzWorkspaceTopicReplicaState'
