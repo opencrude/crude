@@ -409,6 +409,15 @@ func (s *Screen) Apply(msg Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if old := s.tiles[msg.tile.key]; old != nil {
+			if old.err == nil {
+				// A view request can ask again for a tile whose picture is
+				// still on its way here, so the same tile can arrive twice.
+				// The key fixes the picture, and the first copy may already
+				// be on the terminal: a new image ID would upload and draw
+				// a visible tile again.
+				s.touch(msg.tile.key)
+				return false, nil
+			}
 			s.tileBytes -= old.cost()
 		}
 		s.tileBytes += msg.tile.cost()
