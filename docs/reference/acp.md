@@ -1,6 +1,6 @@
 # Agent Client Protocol (ACP)
 
-> Status: Current reference — Crude drives other agent programs with ACP, other programs drive Crude with `crude --acp`, and sessions move between them.
+> Status: Current reference — Crude drives other agent programs with ACP, other programs drive Crude with `crude --acp`, sessions move between them, and a clean room runs Crude in a virtual machine over ACP.
 
 Crude speaks the [Agent Client Protocol](https://agentclientprotocol.com)
 (ACP) in both directions. ACP replaced the MCP gateway that Crude had before:
@@ -33,7 +33,12 @@ and one of two addresses:
 ```
 acp:<registry-id>                              an agent from the registry
 acp:command?path=<program>&arg=<a>&env=K=V     any program that speaks ACP
+acp:cleanroom?account=<id>&net=<policy>        Crude in a clean room
 ```
+
+The third form runs Crude in a virtual machine with a copy of the folder, with
+the models of the named account, through an audited relay ([clean room](clean-room.md)).
+`/cleanroom` makes these accounts.
 
 Registry agents include Claude Agent (`acp:claude-acp`), Codex
 (`acp:codex-acp`), Gemini CLI (`acp:gemini`), GitHub Copilot, Cursor,

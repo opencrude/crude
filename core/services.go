@@ -44,6 +44,9 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 	if run, known := a.prepareCodeTools(request); known {
 		return run, true
 	}
+	if run, known := a.prepareCleanRoom(request, root); known {
+		return run, true
+	}
 	if run, known := a.prepareNotebookKernels(request, root); known {
 		return run, true
 	}
@@ -323,6 +326,8 @@ func serviceMutation(method string) bool {
 		return true
 	case coreprotocol.GitAddRemote, coreprotocol.GitEditRemote, coreprotocol.GitRemoveRemote,
 		coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed:
+		return true
+	case coreprotocol.CleanRoomApply, coreprotocol.CleanRoomDiscard:
 		return true
 	case coreprotocol.RemoveCodeTools, coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths, coreprotocol.GitStageReviewed, coreprotocol.GitUnstageReviewed, coreprotocol.GitStageHunk, coreprotocol.GitUnstageHunk, coreprotocol.GitCommitStaged, coreprotocol.GitCheckout, coreprotocol.DiscardGitReviewed, coreprotocol.DiscardGitHunk,
 		coreprotocol.GitLFS, coreprotocol.GitFetch, coreprotocol.GitPull, coreprotocol.GitPush, coreprotocol.GitMerge, coreprotocol.GitAbortOperation, coreprotocol.GitContinueOperation, coreprotocol.ResolveGitConflict,

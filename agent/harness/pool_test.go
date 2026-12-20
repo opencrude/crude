@@ -32,7 +32,7 @@ func TestPoolCloseStopsAStartThatRuns(t *testing.T) {
 	}
 	got := make(chan result, 1)
 	go func() {
-		proc, err := h.Pool.get(t.Context(), address)
+		proc, err := h.Pool.get(t.Context(), address, "")
 		got <- result{proc, err}
 	}()
 	deadline := time.Now().Add(20 * time.Second)
@@ -63,7 +63,7 @@ func TestPoolCloseStopsAStartThatRuns(t *testing.T) {
 	if kept != 0 {
 		t.Fatalf("%d programs were published after Close", kept)
 	}
-	if _, err := h.Pool.get(t.Context(), address); !errors.Is(err, errPoolClosed) {
+	if _, err := h.Pool.get(t.Context(), address, ""); !errors.Is(err, errPoolClosed) {
 		t.Fatalf("a start after Close: %v", err)
 	}
 }

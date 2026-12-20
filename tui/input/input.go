@@ -97,6 +97,7 @@ var availableCmds = []CmdInfo{
 	{Name: "history", Label: "history", Desc: "Search and reuse prompts with their attachments"},
 	{Name: "loop", Label: "loop", Desc: "Schedule and manage recurring session prompts in the core", Args: true},
 	{Name: "memory", Label: "memory", Desc: "Browse durable workspace memory"},
+	{Name: "cleanroom", Label: "cleanroom", Desc: "Run this session in a clean room: a virtual machine with a copy of this folder"},
 	{Name: "import", Label: "import", Desc: "Continue a session from another agent program, such as Claude Code or Codex"},
 	{Name: "incognito", Label: "incognito", Desc: "Turn Incognito on or off before the first message"},
 	{Name: "skills", Label: "skills", Desc: "Search and activate or deactivate skills", Args: true},

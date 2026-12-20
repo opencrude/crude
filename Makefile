@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := libghostty
 
-.PHONY: web-client libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-runtime-owners test-request-prefix test-race-tui test-syntax test-acp test-lsp test-browser design-audit layout-check workflow-check editor-assets-check lint lint-new conventions hooks bench-gate docs-check site-serve
+.PHONY: web-client libghostty ensure-libghostty protocol-generate protocol-check build test test-tui test-ui-state test-core-startup test-runtime-owners test-request-prefix test-race-tui test-syntax test-acp test-clean-room-vm test-lsp test-browser design-audit layout-check workflow-check editor-assets-check lint lint-new conventions hooks bench-gate docs-check site-serve
 
 # Regenerate explicitly after production-source edits. Checks never mutate files.
 protocol-generate: ensure-libghostty
@@ -97,7 +97,14 @@ test-race-tui: ensure-libghostty protocol-check
 test-acp: ensure-libghostty
 	cd third_party/acp-go-sdk && go vet ./... && go test -race -count=1 -timeout=900s ./...
 	cd third_party/acp-go-sdk/cmd/generate && go vet ./... && go test -count=1 -timeout=180s ./...
-	. scripts/libghostty_env.sh && go test -race -count=1 -timeout=600s ./agent/harness ./agent/acpserver
+	. scripts/libghostty_env.sh && go test -race -count=1 -timeout=600s ./agent/harness ./agent/acpserver ./agent/cleanroom/...
+
+# The clean room's hostile agent in a real microsandbox virtual machine. It
+# needs hardware virtualization (KVM on Linux). The test binary is also the
+# program that runs in the machine, so it is built for Linux without cgo.
+test-clean-room-vm:
+	CGO_ENABLED=0 go test -c -o "$${RUNNER_TEMP:-/tmp}/crude-cleanroom.test" ./agent/cleanroom
+	CRUDE_CLEAN_ROOM_VM=1 "$${RUNNER_TEMP:-/tmp}/crude-cleanroom.test" -test.run '^TestCleanRoomInARealMachine$$' -test.v -test.timeout=30m
 
 # The native binding is a replacement module, excluded from go test ./....
 test-syntax:

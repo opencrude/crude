@@ -57,6 +57,8 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 		return m.forkSessionCommand()
 	case "/import":
 		return m.importAgentSessionCommand()
+	case "/cleanroom":
+		return m.cleanRoomCommand()
 	case "/goal":
 		return m.goalCommand(agentID, remainder)
 	case "/loop":

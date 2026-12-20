@@ -16,6 +16,10 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 )
 
+// errCleanRoomHistory refuses to import from a clean room: its sessions are
+// Crude sessions already.
+var errCleanRoomHistory = errors.New("a clean room keeps its conversations as Crude sessions, so it has no sessions to import")
+
 // maxListedSessions bounds one session list, so an agent with a very long
 // history cannot make Crude page without end.
 const maxListedSessions = 1000
@@ -41,7 +45,10 @@ func (h *Harness) Sessions(ctx context.Context, p *provider.Provider, cwd string
 	if err != nil {
 		return nil, err
 	}
-	proc, err := h.Pool.get(ctx, address)
+	if address.CleanRoom != nil {
+		return nil, errCleanRoomHistory
+	}
+	proc, err := h.Pool.get(ctx, address, cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -104,6 +111,9 @@ func (h *Harness) History(ctx context.Context, p *provider.Provider, model, sess
 	address, err := p.AgentAddress()
 	if err != nil {
 		return nil, err
+	}
+	if address.CleanRoom != nil {
+		return nil, errCleanRoomHistory
 	}
 	// A process of its own reads the history. The pool's process may serve
 	// this session already, and an agent replays a session only when it

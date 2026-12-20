@@ -141,7 +141,15 @@ func (c *clientHandler) liveSink(id acp.SessionId) (updateSink, error) {
 	return sink, nil
 }
 
+// errIsolated refuses a clean room's request for this computer's files or
+// terminals. Crude offered neither, and the trampoline refuses such requests
+// before they arrive here; this is the second wall.
+var errIsolated = acp.NewInvalidRequest(map[string]any{"error": "a clean room cannot reach the files or terminals of this computer"})
+
 func (c *clientHandler) ReadTextFile(ctx context.Context, request acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
+	if c.p.isolated {
+		return acp.ReadTextFileResponse{}, errIsolated
+	}
 	if !filepath.IsAbs(request.Path) {
 		return acp.ReadTextFileResponse{}, acp.NewInvalidParams(map[string]any{"path": "the path must be absolute"})
 	}
@@ -237,6 +245,9 @@ func readLines(path string, source io.Reader, line, limit *uint32) (string, erro
 }
 
 func (c *clientHandler) WriteTextFile(ctx context.Context, request acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
+	if c.p.isolated {
+		return acp.WriteTextFileResponse{}, errIsolated
+	}
 	if !filepath.IsAbs(request.Path) {
 		return acp.WriteTextFileResponse{}, acp.NewInvalidParams(map[string]any{"path": "the path must be absolute"})
 	}
@@ -272,6 +283,9 @@ func (c *clientHandler) CompleteElicitation(context.Context, acp.CompleteElicita
 }
 
 func (c *clientHandler) CreateTerminal(ctx context.Context, request acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
+	if c.p.isolated {
+		return acp.CreateTerminalResponse{}, errIsolated
+	}
 	sink, err := c.liveSink(request.SessionId)
 	if err != nil {
 		return acp.CreateTerminalResponse{}, err

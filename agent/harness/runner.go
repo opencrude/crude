@@ -56,7 +56,7 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 	if err != nil {
 		return "", turnloop.ExternalSetupError(err)
 	}
-	proc, err := r.Pool.get(ctx, address)
+	proc, err := r.Pool.get(ctx, address, workDir(a))
 	if err != nil {
 		return "", err
 	}
@@ -219,7 +219,7 @@ func (r *Runner) attach(ctx context.Context, proc *process, id acp.SessionId, cw
 	capabilities := proc.init.AgentCapabilities
 	switch {
 	case capabilities.SessionCapabilities.Resume != nil:
-		response, err := proc.conn.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: id, Cwd: cwd, McpServers: []acp.McpServer{}})
+		response, err := proc.conn.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: id, Cwd: proc.agentDir(cwd), McpServers: []acp.McpServer{}})
 		if err != nil {
 			return nil, err
 		}
@@ -230,7 +230,7 @@ func (r *Runner) attach(ctx context.Context, proc *process, id acp.SessionId, cw
 		// The agent replays its history while it loads. Crude has that
 		// history already, so the replay goes to no turn.
 		route := proc.client.route(id)
-		response, err := proc.conn.LoadSession(ctx, acp.LoadSessionRequest{SessionId: id, Cwd: cwd, McpServers: []acp.McpServer{}})
+		response, err := proc.conn.LoadSession(ctx, acp.LoadSessionRequest{SessionId: id, Cwd: proc.agentDir(cwd), McpServers: []acp.McpServer{}})
 		if err != nil {
 			proc.client.forget(id)
 			return nil, err
@@ -242,7 +242,7 @@ func (r *Runner) attach(ctx context.Context, proc *process, id acp.SessionId, cw
 }
 
 func (r *Runner) create(ctx context.Context, proc *process, cwd string) (acp.SessionId, error) {
-	request := acp.NewSessionRequest{Cwd: cwd, McpServers: []acp.McpServer{}}
+	request := acp.NewSessionRequest{Cwd: proc.agentDir(cwd), McpServers: []acp.McpServer{}}
 	response, err := proc.conn.NewSession(ctx, request)
 	if err != nil && isAuthRequired(err) {
 		if err := authenticate(ctx, proc, err); err != nil {
@@ -433,6 +433,9 @@ type turnSink struct {
 	// tool call of the agent. Each one covers one terminal that the agent
 	// starts, so Crude does not ask a second time for the same command.
 	commandApprovals int
+	// refusals counts the clean room requests that the trampoline refused
+	// in this turn, to name their rows.
+	refusals int
 }
 
 // live reports an error when the person stopped the turn, so a request that
@@ -549,7 +552,7 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 		id := string(call.ToolCallId)
 		s.turn.Tool(id, turnloop.ExternalToolCall{
 			Kind: string(call.Kind), Title: call.Title, Input: call.RawInput,
-			Paths: toolPaths(call.Locations, call.Content),
+			Paths: s.proc.displayPaths(toolPaths(call.Locations, call.Content)),
 		})
 		s.finishIfDone(id, call.Status, call.Content, call.RawOutput)
 	case update.ToolCallUpdate != nil:
@@ -567,7 +570,7 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 		}
 		locations, _ := patch.Locations.Value()
 		content, _ := patch.Content.Value()
-		call.Paths = toolPaths(locations, content)
+		call.Paths = s.proc.displayPaths(toolPaths(locations, content))
 		s.turn.Tool(id, call)
 		status, _ := patch.Status.Value()
 		output, _ := patch.RawOutput.Value()
@@ -741,6 +744,28 @@ func lineChanges(old, new string) (int, int) {
 	return added, removed
 }
 
+// refused shows a guest message that the clean room's trampoline refused as
+// a failed step of the turn.
+func (s *turnSink) refused(text string) {
+	s.mu.Lock()
+	s.refusals++
+	id := fmt.Sprintf("crude-refused-%d", s.refusals)
+	s.mu.Unlock()
+	s.turn.Tool(id, turnloop.ExternalToolCall{Kind: "other", Title: "Crude refused a request of the clean room"})
+	s.turn.FinishTool(id, turnloop.ExternalToolResult{Content: text, Failed: true})
+}
+
+// displayPaths shows the paths of a tool call as Crude shows them.
+func (p *process) displayPaths(paths []string) []string {
+	if p == nil || p.root == "" {
+		return paths
+	}
+	for i, name := range paths {
+		paths[i] = p.displayPath(name)
+	}
+	return paths
+}
+
 func toolPaths(locations []acp.ToolCallLocation, content []acp.ToolCallContent) []string {
 	var paths []string
 	seen := make(map[string]bool)
@@ -800,7 +825,7 @@ func (s *turnSink) permission(ctx context.Context, request acp.RequestPermission
 	}
 	locations, _ := call.Locations.Value()
 	content, _ := call.Content.Value()
-	tool.Paths = toolPaths(locations, content)
+	tool.Paths = s.proc.displayPaths(toolPaths(locations, content))
 	if id != "" {
 		s.turn.Tool(id, tool)
 	}

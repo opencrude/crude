@@ -112,6 +112,9 @@ var (
 	MinimizedIcon = ActionIcon{Text: "-", Nerd: "\uf2d1"}
 	// IncognitoIcon identifies a private session (nf-fa-mask).
 	IncognitoIcon = ActionIcon{Text: "Incognito ·", Nerd: "\uef07"}
+	// CleanRoomIcon identifies a session whose main agent runs in a clean
+	// room (nf-fa-cube).
+	CleanRoomIcon = ActionIcon{Text: "Clean room ·", Nerd: "\uf1b2"}
 	// SuccessIcon marks a completed item in a status column.
 	SuccessIcon = ActionIcon{Text: "+", Nerd: "\ueab2"}
 	// CheckIcon marks a selected or answered item.

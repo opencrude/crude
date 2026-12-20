@@ -151,6 +151,11 @@ func RunCore(opts CoreOptions) (result error) {
 		defer func() { _ = catalog.Close() }()
 	}
 
+	// The core is the trampoline of its clean rooms: the one authority over
+	// their virtual machines, their messages and their model requests.
+	application.installCleanRooms(dataDir)
+	defer harness.SetCleanRooms(nil)
+
 	var issuesOnce sync.Once
 	runtime, err := core.New(func(root string) (*workspace.Workspace, error) {
 		ws, err := application.newWorkspace(root, lg)

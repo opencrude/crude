@@ -53,7 +53,13 @@ func (m *App) agentLabel(node *agentstate.Node) string {
 		return "Errand"
 	}
 	label := workspace.AgentDisplayLabel(node)
-	if node != nil && m.incognitoAgent(node.ID) {
+	if node == nil {
+		return label
+	}
+	if _, ok := m.cleanRoomOfAgent(node.ID); ok {
+		label = ui.CleanRoomIcon.ForFont(panelchrome.NerdFont(m.Theme)) + " " + label
+	}
+	if m.incognitoAgent(node.ID) {
 		return ui.IncognitoIcon.ForFont(panelchrome.NerdFont(m.Theme)) + " " + label
 	}
 	return label

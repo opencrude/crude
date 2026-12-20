@@ -524,6 +524,16 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case remoteSessionReadyMsg:
 		return m, m.applyRemoteSession(msg)
+	case cleanRoomStatusMsg:
+		cmds = append(cmds, m.applyCleanRoomStatus(msg))
+	case cleanRoomEnteredMsg:
+		cmds = append(cmds, m.selectCleanRoomAccount(msg))
+	case cleanRoomDiscardedMsg:
+		cmds = append(cmds, m.applyCleanRoomDiscarded(msg))
+	case cleanRoomReviewMsg:
+		cmds = append(cmds, m.applyCleanRoomReview(msg))
+	case cleanRoomAppliedMsg:
+		cmds = append(cmds, m.applyCleanRoomApplied(msg))
 	case agentSessionsMsg:
 		return m, m.applyAgentSessions(msg)
 	case askReferenceMsg:

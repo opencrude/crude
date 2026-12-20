@@ -58,10 +58,11 @@ func (p *Pool) init() {
 }
 
 // get returns the running process for an agent address and starts it when
-// none runs. Concurrent callers for one address share one start.
-func (p *Pool) get(ctx context.Context, address provider.AgentAddress) (*process, error) {
+// none runs. Concurrent callers for one address share one start. workspace
+// is the host folder of the turn; only a clean room depends on it.
+func (p *Pool) get(ctx context.Context, address provider.AgentAddress, workspace string) (*process, error) {
 	p.init()
-	key := address.String()
+	key := poolKey(address, workspace)
 	for {
 		p.mu.Lock()
 		if p.shut {
@@ -94,7 +95,7 @@ func (p *Pool) get(ctx context.Context, address provider.AgentAddress) (*process
 		poolCtx := p.startCtx
 		p.mu.Unlock()
 
-		call.p, call.err = p.startFenced(ctx, poolCtx, key, address)
+		call.p, call.err = p.startFenced(ctx, poolCtx, key, address, workspace)
 		p.mu.Lock()
 		delete(p.starting, key)
 		var late *process
@@ -119,24 +120,51 @@ func (p *Pool) get(ctx context.Context, address provider.AgentAddress) (*process
 
 // startFenced starts a program and stops the start when the caller gives up
 // or the pool closes.
-func (p *Pool) startFenced(ctx, poolCtx context.Context, key string, address provider.AgentAddress) (*process, error) {
+func (p *Pool) startFenced(ctx, poolCtx context.Context, key string, address provider.AgentAddress, workspace string) (*process, error) {
 	startCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(poolCtx, cancel)
 	defer stop()
-	proc, err := p.start(startCtx, key, address)
+	proc, err := p.start(startCtx, key, address, workspace)
 	if err != nil && poolCtx.Err() != nil {
 		return nil, errPoolClosed
 	}
 	return proc, err
 }
 
-func (p *Pool) start(ctx context.Context, key string, address provider.AgentAddress) (*process, error) {
+func (p *Pool) start(ctx context.Context, key string, address provider.AgentAddress, workspace string) (*process, error) {
+	if room := address.CleanRoom; room != nil {
+		var progress func(string)
+		if p.Installer != nil {
+			progress = p.Installer.Progress
+		}
+		proc, err := startCleanRoom(ctx, key, CleanRoom{Address: *room, Workspace: workspace}, progress)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			return nil, turnloop.ExternalSetupError(err)
+		}
+		return proc, err
+	}
 	command, err := p.Installer.Resolve(ctx, address)
 	if err != nil {
 		return nil, turnloop.ExternalSetupError(err)
 	}
 	return startProcess(ctx, key, command)
+}
+
+// Forget closes every process of a clean room's workspace folder, so that
+// nothing still holds the clean room when it is discarded.
+func (p *Pool) Forget(address provider.AgentAddress, workspace string) {
+	p.init()
+	key := poolKey(address, workspace)
+	p.mu.Lock()
+	proc, ok := p.procs[key]
+	if ok {
+		delete(p.procs, key)
+	}
+	p.mu.Unlock()
+	if ok {
+		_ = proc.close()
+	}
 }
 
 // drop closes a process that failed, so the next turn starts a fresh one.
