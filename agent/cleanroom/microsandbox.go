@@ -186,8 +186,7 @@ func (m *Microsandbox) runProgram(ctx context.Context, program string, env []str
 	case err = <-done:
 	case <-ctx.Done():
 		_ = stop()
-		_ = <-done // the stopped command's error says only that it stopped
-		return nil, ctx.Err()
+		return nil, errors.Join(ctx.Err(), <-done)
 	}
 	if err != nil {
 		detail := lastLines(stderr.String(), 6)

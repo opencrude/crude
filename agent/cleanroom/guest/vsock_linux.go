@@ -2,6 +2,7 @@ package guest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -28,9 +29,11 @@ func dialHost(ctx context.Context, port uint32) (io.ReadWriteCloser, error) {
 		}
 	case <-ctx.Done():
 		_ = unix.Shutdown(fd, unix.SHUT_RDWR)
-		_ = <-connected // the connect ends with an error after the shutdown
+		// The connect ends after the shutdown; its error goes with the
+		// cancellation.
+		connectErr := <-connected
 		_ = unix.Close(fd)
-		return nil, ctx.Err()
+		return nil, errors.Join(ctx.Err(), connectErr)
 	}
 	// A nonblocking descriptor lets the Go runtime's poller serve reads and
 	// writes instead of a blocked thread each.
