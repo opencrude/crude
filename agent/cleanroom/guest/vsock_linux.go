@@ -28,7 +28,7 @@ func dialHost(ctx context.Context, port uint32) (io.ReadWriteCloser, error) {
 		}
 	case <-ctx.Done():
 		_ = unix.Shutdown(fd, unix.SHUT_RDWR)
-		<-connected
+		_ = <-connected // the connect ends with an error after the shutdown
 		_ = unix.Close(fd)
 		return nil, ctx.Err()
 	}
