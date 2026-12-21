@@ -327,18 +327,24 @@ func (l *extractionLimits) resume() {
 
 // truncated gives the next request more response room by carrying less
 // source. A spent response allowance is not a provider limit to remember.
-func (l *extractionLimits) truncated(input int) bool {
+// fixed is the estimate of the request without its source: the system
+// prompt, tools and instructions. Only the source is halved, because
+// halving the whole request can leave no room for any source after the
+// instructions.
+func (l *extractionLimits) truncated(input, fixed int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if input > l.admissibleLocked() {
 		// Another request already made room.
 		return true
 	}
-	if l.adaptations >= compactionAdaptations || input <= minimumExtractionPart {
+	fixed = max(0, min(fixed, input))
+	source := input - fixed
+	if l.adaptations >= compactionAdaptations || source <= minimumExtractionPart {
 		return false
 	}
 	previous := l.admissibleLocked()
-	l.input = min(l.input, max(1, input/2))
+	l.input = min(l.input, max(1, fixed+source/2))
 	if l.admissibleLocked() >= previous {
 		return false
 	}
@@ -1010,7 +1016,7 @@ func (x *compactionExtractor) send(messages []provider.ChatMessage) (string, err
 		}
 		response, room := x.limits.response(input)
 		if !room {
-			if x.limits.truncated(input) {
+			if x.limits.truncated(input, x.fixedInput()) {
 				return "", errExtractionAdapted
 			}
 			return "", &provider.ContextWindowError{InputTokens: input, ContextWindow: x.limits.windowSize()}
@@ -1047,7 +1053,7 @@ func (x *compactionExtractor) send(messages []provider.ChatMessage) (string, err
 		if isTruncatedFinishReason(completion.FinishReason) {
 			// Provider completion tokens include reasoning. Never repeat an
 			// unchanged request after its full response allowance was spent.
-			if x.limits.truncated(input) {
+			if x.limits.truncated(input, x.fixedInput()) {
 				x.progress("Adapting", attempt+1, err)
 				return "", errExtractionAdapted
 			}
@@ -1096,6 +1102,13 @@ func (x *compactionExtractor) messages(earlier, source []provider.ChatMessage, d
 	messages = append(messages, earlier...)
 	messages = append(messages, source...)
 	return append(messages, x.common, instruction)
+}
+
+// fixedInput is the estimate of a request with no source: the system prompt,
+// declared tools and the longest part instruction.
+func (x *compactionExtractor) fixedInput() int {
+	longest := rootprompt.CompactionPartDirective(math.MaxInt32, math.MaxInt32, "")
+	return x.estimate(x.messages(nil, nil, longest, x.outputBudget))
 }
 
 // estimate is the input of a request as sent, declared tools included.

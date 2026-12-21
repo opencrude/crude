@@ -460,3 +460,31 @@ func TestCompactionLearnsProviderOutputCeilingAcrossSessions(t *testing.T) {
 		}
 	}
 }
+
+// A cut-off reply halves the source of the next request, not the whole
+// request. The system prompt, tools and instructions stay the same size, so
+// halving them too can leave no room for any history after two replies.
+func TestTruncatedCompactionKeepsRoomForTheInstructions(t *testing.T) {
+	l := &extractionLimits{input: 100_000, estimated: 1, counted: 1}
+	const fixed = 8_000
+	input := 48_000
+	for range 4 {
+		if !l.truncated(input, fixed) {
+			t.Fatalf("a cut-off request of %d tokens did not make room", input)
+		}
+		want := fixed + (input-fixed)/2
+		if got := l.admissible(); got != want {
+			t.Fatalf("admissible = %d after %d tokens, want %d", got, input, want)
+		}
+		input = want
+	}
+	if room := l.admissible() - fixed; room < minimumExtractionPart {
+		t.Fatalf("only %d tokens remain for history", room)
+	}
+	// Once the source is minimal, a cut-off reply is not fixed by a
+	// smaller request.
+	small := &extractionLimits{input: 100_000, estimated: 1, counted: 1}
+	if small.truncated(fixed+minimumExtractionPart, fixed) {
+		t.Fatal("a minimal source was halved again")
+	}
+}
