@@ -478,6 +478,11 @@ stop on each move accounted for 122 MB in a 100-step allocation profile.
 Reusing independent layouts and looking up the nearby rows took 26–28 µs
 and 333–358 B per movement and paint in two 60,000-step Linux runs with
 two Go processors. The fixed sample amortizes background syntax work.
+Since 2026-12-21 both list benchmarks finish and apply the background syntax
+parse before the timed loop. Its allocations had landed in some runs and not
+others, and pushed the motion count past its ceiling by one. Ten Linux runs
+with two Go processors then gave 154 B and 3 allocations per motion step,
+and 4.1 KB and 11 allocations per vertical step, the same in every run.
 `BenchmarkLiveLongListVertical` moves between two styled items. Rewrapping
 all 1,200 siblings took 3.19 ms and 2.94 MB per move. Retaining paragraph
 inputs and rewrapping just the old and new items took 21–32 µs, about
