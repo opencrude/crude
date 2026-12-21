@@ -826,6 +826,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 	s.list.list.SelectionHeader().Paint(buf, originX+r.X, originY+r.Y, s.selectionRow, s.tokens)
 }
 
+// Handle lets the current result row's selection header handle input.
 func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	return s.list.list.SelectionHeader().Handle(ctx, event, s.selectionRow)
 }

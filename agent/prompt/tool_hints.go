@@ -21,8 +21,10 @@ func VideoOverview(id string) string {
 // HintHostedVideo describes a discovered app without granting consent.
 const HintHostedVideo = "Codex Video Understanding is available with upload approval."
 
+// HintCrudeDiagnosis tells the model when to confirm a Crude defect and offer to draft a bug report.
+const HintCrudeDiagnosis = `Use web_fetch with find to check the relevant source, not entire files. If you confirm a Crude defect, end your answer by asking "Would you like me to draft a bug report?" unless the user already decided. Offer text if bug.report is unavailable. Do not send it.`
+
 const (
-	HintCrudeDiagnosis    = `Use web_fetch with find to check the relevant source, not entire files. If you confirm a Crude defect, end your answer by asking "Would you like me to draft a bug report?" unless the user already decided. Offer text if bug.report is unavailable. Do not send it.`
 	HintDenied            = "Do not retry variants to bypass this decision. Use an allowed approach."
 	HintReviewBlocked     = "Do not retry variants to get around this block. Use a safer approach. If this exact action is necessary, ask the user for it and say why."
 	HintUncertain         = "Inspect authoritative state before another effect. Do not replay an operation that may have committed."

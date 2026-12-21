@@ -1451,6 +1451,7 @@ func (panel *Panel) selectionHeader() ui.SelectionHeader {
 	return ui.SelectionHeader{}
 }
 
+// Handle owns the panel's keyboard shortcuts and selection clicks; children handle the rest.
 func (panel *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.Kind == ui.EventMouseClick {
 		return panel.selectionHeader().Handle(ctx, evt, panel.selectionRow)

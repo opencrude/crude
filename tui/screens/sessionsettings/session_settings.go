@@ -228,6 +228,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 var _ ui.PreferredHeightComponent = (*Screen)(nil)
 
+// PreferredHeight returns the dock height for the current page at width.
 func (s *Screen) PreferredHeight(width, maxHeight int) int {
 	if ui.CompactWidth(width) {
 		return maxHeight
