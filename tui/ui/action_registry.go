@@ -586,7 +586,7 @@ var defaultActions = []*ActionDef{
 		Contextual:  true,
 	},
 	{
-		ID: "view.jobs", Label: "Background Jobs", Icon: ActionIcon{Text: "J", Nerd: "\uf0ae"},
+		ID: "view.jobs", Label: "Background Jobs", Icon: ActionIcon{Text: "z", Nerd: "\uf0ae"},
 		Description: "inspect workspace commands, output and progress", Category: "View",
 	},
 	{ID: "terminal.picker",
@@ -755,7 +755,7 @@ var defaultActions = []*ActionDef{
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+\\"}}, HintKey: "Alt+\\"},
 	{ID: "lsp.codeActions", Icon: ActionIcon{Text: "_", Nerd: "\uf0eb"}, Label: "Code Actions", Description: "show fixes and changes for the code at the cursor",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: CodeActionsChord}}, HintKey: CodeActionsChord},
-	{ID: "settings.languageServers", Label: "Manage Language Servers", Icon: ActionIcon{Text: "A", Nerd: "\uf0ad"}, Description: "start, stop, restart or rank each server in Language Tools", Category: "App"},
+	{ID: "settings.languageServers", Label: "Manage Language Servers", Icon: ActionIcon{Text: "F", Nerd: "\uf0ad"}, Description: "start, stop, restart or rank each server in Language Tools", Category: "App"},
 	{ID: "lsp.restart", Label: "Restart Language Servers", Icon: ActionIcon{Text: "r", Nerd: "\uead2"}, Description: "restart every language server in this workspace", Category: "App"},
 	{ID: "lsp.inlayInspect", Label: "Inspect Inlay Hints", Description: "read the inline hints of this file",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+j"}}, HintKey: "Alt+J"},

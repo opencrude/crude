@@ -20,7 +20,15 @@ func configureComposerDraftTest(t *testing.T, app *App) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.ConfigureComposerDrafts(store, attachment, "workspace"); err != nil {
+	// Bind the attached workspace's own key, as the shell does at startup, so
+	// a later switch back reads the same record. Bare test apps have none.
+	workspaceID := "workspace"
+	if app.ws != nil {
+		if id := draftWorkspaceID(app.ws); id != "" {
+			workspaceID = id
+		}
+	}
+	if err := app.ConfigureComposerDrafts(store, attachment, workspaceID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
