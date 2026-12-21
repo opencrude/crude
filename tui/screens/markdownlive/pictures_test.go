@@ -78,7 +78,7 @@ func TestInlineMathWhilePicturesBlocked(t *testing.T) {
 	for _, reader := range []bool{false, true} {
 		t.Run(map[bool]string{true: "reply", false: "file"}[reader], func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				src := &heldPictures{fakePictures: fakePictures{graphics: true}, started: make(chan struct{}, 4), release: make(chan struct{})}
+				src := &heldPictures{graphics: true, started: make(chan struct{}, 4), release: make(chan struct{})}
 				defer close(src.release)
 				var lookup func(pictureRequest) pictureResult
 				msgs := make(chan tea.Msg, 8)

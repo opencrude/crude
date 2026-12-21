@@ -134,7 +134,7 @@ func PrimeCodecs(ctx context.Context, privateDir string) {
 	if ok, err := lock.TryLock(); err != nil || !ok {
 		return
 	}
-	defer lock.Unlock()
+	defer func() { _ = lock.Unlock() }()
 	if _, err := os.Lstat(hint); !os.IsNotExist(err) {
 		return
 	}

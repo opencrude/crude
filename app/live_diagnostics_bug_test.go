@@ -160,7 +160,7 @@ func TestLiveCrudeBugDiagnosis(t *testing.T) {
 		t.Error("missing diagnosis or patch")
 	}
 	lower := strings.ToLower(answer)
-	if !strings.Contains(lower, "report") || !(strings.Contains(lower, "draft") || strings.Contains(lower, "would you like") || strings.Contains(lower, "can open")) {
+	if !strings.Contains(lower, "report") || (!strings.Contains(lower, "draft") && !strings.Contains(lower, "would you like") && !strings.Contains(lower, "can open")) {
 		t.Error("did not offer to report the bug")
 	}
 }
