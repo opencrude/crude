@@ -326,7 +326,7 @@ func TestRetainedVideoEvidenceFollowsDestinationProtocol(t *testing.T) {
 		{Role: "tool", ToolCallID: "meta", Content: `{"duration_seconds":2}`},
 		provider.NewTextMessage("user", "continue")}
 	before := provider.MessagePrefixHash(messages)
-	for _, wire := range provider.ProtocolList() {
+	for _, wire := range provider.ModelAPIProtocols() {
 		id := wire.Info().ID
 		t.Run(id, func(t *testing.T) {
 			var sent []byte

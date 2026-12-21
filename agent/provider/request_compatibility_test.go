@@ -83,7 +83,7 @@ func TestLocalVideoOfferIsRequestScoped(t *testing.T) {
 }
 
 func TestRejectedToolDeclarationKeepsOtherTools(t *testing.T) {
-	for _, wire := range ProtocolList() {
+	for _, wire := range ModelAPIProtocols() {
 		t.Run(wire.Info().ID, func(t *testing.T) {
 			var posts atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -169,7 +169,7 @@ func TestModelInputRefusalOnRegisteredProtocols(t *testing.T) {
 		"gemini": providersim.Gemini, "gemini-interactions": providersim.Interactions,
 		"anthropic": providersim.Messages, "ollama": providersim.Ollama,
 	}
-	for _, protocol := range ProtocolList() {
+	for _, protocol := range ModelAPIProtocols() {
 		id := protocol.Info().ID
 		t.Run(id, func(t *testing.T) {
 			server := providersim.New(t)
@@ -298,7 +298,7 @@ func TestPDFHistoryFollowsDestinationWithoutLosingSource(t *testing.T) {
 		{Type: "text", Text: "after"},
 	})}}
 	hash := MessagePrefixHash(request.Messages)
-	for _, protocol := range ProtocolList() {
+	for _, protocol := range ModelAPIProtocols() {
 		id := protocol.Info().ID
 		client, err := NewClient(protocol, "https://example.invalid", "key", DialConfig{})
 		if err != nil {
