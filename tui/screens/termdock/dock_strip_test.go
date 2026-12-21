@@ -153,7 +153,7 @@ func TestDockCompactTabsSelectAndRetainTerminals(t *testing.T) {
 	secondX := -1
 	for column := range dock.tabs.Bounds().W {
 		if index, _ := dock.tabs.HitTest(column); index == 1 {
-			secondX = column
+			secondX = dock.tabs.Bounds().X + column
 			break
 		}
 	}

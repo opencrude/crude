@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -35,12 +36,19 @@ type workspaceAgentsPage struct {
 	// rows caches the saved rows for this page's search state; the folds
 	// are the sidebar's.
 	rows previousAgentRows
+	// details shows one agent in place of the list while detail is set.
+	details *workspacehub.AgentDetails
+	detail  *workspaceAgentDetail
 }
 
 func (m *App) newWorkspaceAgentsPage() *workspaceAgentsPage {
 	p := &workspaceAgentsPage{Base: ui.NewBase(workspaceAgentsID)}
 	p.list = activitylist.NewPanel(m.Theme, ui.NewID(workspaceAgentsID, "list"))
+	p.details = workspacehub.NewAgentDetails(ui.NewTokenSet(m.Theme))
 	p.list.SetHeading("Agents")
+	// One click on a row opens its details, as Enter does. The details
+	// page and the row menu open the agent itself.
+	p.list.SetActivateOnClick(true)
 	p.list.EnableRowActions(true)
 	selection := ui.NewSelectionBar(ui.NewID(workspaceAgentsID, "selection"), ui.NewTokenSet(m.Theme))
 	p.list.SetSelectionBar(selection, func(rows []ui.ListItem) []ui.ActionBarButton {
@@ -56,17 +64,34 @@ func (m *App) newWorkspaceAgentsPage() *workspaceAgentsPage {
 
 func (p *workspaceAgentsPage) filterID() ui.ComponentID { return ui.NewID(p.list.ID(), "filter") }
 
-// PreferredFocus is the search field, as on the other pages.
-func (p *workspaceAgentsPage) PreferredFocus() ui.ComponentID { return p.filterID() }
+// PreferredFocus is the search field, as on the other pages, or the open
+// details.
+func (p *workspaceAgentsPage) PreferredFocus() ui.ComponentID {
+	if p.detail != nil {
+		return p.details.PreferredFocus()
+	}
+	return p.filterID()
+}
 
-// FocusOrder visits the search, then the list.
+// FocusOrder visits the search, then the list; or the details.
 func (p *workspaceAgentsPage) FocusOrder() []ui.ComponentID {
+	if p.detail != nil {
+		return p.details.FocusOrder()
+	}
 	return []ui.ComponentID{p.filterID(), ui.NewID(p.list.ID(), "list")}
 }
 
-func (p *workspaceAgentsPage) SetTokens(tokens *ui.TokenSet) { p.list.SetTokens(tokens) }
+func (p *workspaceAgentsPage) SetTokens(tokens *ui.TokenSet) {
+	p.list.SetTokens(tokens)
+	p.details.SetTokens(tokens)
+}
 
-func (p *workspaceAgentsPage) Children() []ui.Component { return []ui.Component{p.list} }
+func (p *workspaceAgentsPage) Children() []ui.Component {
+	if p.detail != nil {
+		return []ui.Component{p.details}
+	}
+	return []ui.Component{p.list}
+}
 
 func (p *workspaceAgentsPage) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
@@ -74,6 +99,12 @@ func (p *workspaceAgentsPage) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.
 
 func (p *workspaceAgentsPage) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
+	if p.detail != nil {
+		p.list.Layout(ctx, ui.Rect{})
+		p.details.Layout(ctx, ui.Rect{W: r.W, H: r.H})
+		return
+	}
+	p.details.Layout(ctx, ui.Rect{})
 	p.list.Layout(ctx, ui.Rect{W: r.W, H: r.H})
 }
 
@@ -84,7 +115,9 @@ func (p *workspaceAgentsPage) HandleAction(_ ui.EventContext, a ui.Action) ui.Ev
 	case a.ID == ui.SelectionClear:
 		return p.list.ClearMarks()
 	case a.ID == activitylist.ActionActivate, a.ID == activitylist.ActionRowMenu, a.ID == activitylist.ActionToggleFold,
-		a.ID == ui.SelectionMore, strings.HasPrefix(a.ID, resourceGroupPrefix):
+		a.ID == ui.SelectionMore, strings.HasPrefix(a.ID, resourceGroupPrefix),
+		a.ID == workspacehub.ActionAgentDetailsBack, a.ID == workspacehub.ActionAgentDetailsOpen,
+		a.ID == workspacehub.ActionAgentDetailsDelete:
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: actionWorkspaceAgent, Payload: a}}
 	}
 	return ui.EventResult{Action: &a}
@@ -105,6 +138,20 @@ func (m *App) syncWorkspaceAgents() {
 	if p.list.SetItems(m.workspaceAgentItems()) {
 		if host := m.hostOf(p.list.ID()); host != nil {
 			host.MarkComponentPaint(p.list.ID())
+		}
+	}
+	if p.detail != nil {
+		p.details.SetTokens(m.rootHost.Tokens())
+		before := p.details.Data()
+		m.syncWorkspaceAgentDetails()
+		if host := m.hostOf(p.details.ID()); host != nil {
+			after := p.details.Data()
+			if before.Title != after.Title || before.State != after.State || before.Subtitle != after.Subtitle ||
+				before.Icon != after.Icon || !slices.Equal(before.Facts, after.Facts) || !slices.Equal(before.Usage, after.Usage) {
+				host.MarkLayout()
+			} else {
+				host.MarkComponentPaint(p.details.ID())
+			}
 		}
 	}
 }
@@ -142,7 +189,22 @@ func (m *App) workspaceAgentItems() []ui.ListItem {
 	for _, item := range saved {
 		items = append(items, m.withAgentFacts(item, costs))
 	}
+	// The details page has every fact, so a hover names only the agent and
+	// its state.
+	for i := range items {
+		items[i].Tooltip = shortAgentTooltip(items[i].Tooltip)
+	}
 	return items
+}
+
+// shortAgentTooltip keeps the first line of a row's hover text and its
+// state word, and says what a click and a right-click do.
+func shortAgentTooltip(text string) string {
+	if text == "" {
+		return ""
+	}
+	first, _, _ := strings.Cut(text, "\n")
+	return first + "\nClick for details. Right-click for actions."
 }
 
 // withAgentFacts adds what the panel has room for to a main agent's row:
@@ -173,8 +235,9 @@ func (m *App) withAgentFacts(item ui.ListItem, costs map[string]projectstore.Ses
 }
 
 // handleWorkspaceAgentChoice runs a row action of the Agents page through
-// the sidebar's owners. Opening a saved agent from the panel returns the
-// keyboard to its composer.
+// the sidebar's owners. A click or Enter on a row opens its details; Open
+// agent there, or in the row menu, opens the agent and returns the keyboard
+// to its composer.
 func (m *App) handleWorkspaceAgentChoice(a ui.Action) tea.Cmd {
 	p := m.hub.agents
 	if p == nil {
@@ -187,6 +250,9 @@ func (m *App) handleWorkspaceAgentChoice(a ui.Action) tea.Cmd {
 	}
 	switch {
 	case a.ID == activitylist.ActionActivate:
+		if m.agentSessionOf(item) != "" {
+			return m.openWorkspaceAgentDetails(item)
+		}
 		return m.activateAgentRow(item, m.openWorkspaceAgent)
 	case a.ID == activitylist.ActionToggleFold:
 		if item.Foldable {
@@ -198,7 +264,20 @@ func (m *App) handleWorkspaceAgentChoice(a ui.Action) tea.Cmd {
 		return m.openRowMenu(rect, func(y int) bool {
 			row, ok := p.list.ItemAtLocalY(y)
 			return ok && row.ID == item.ID
-		}, m.resourceRowMenu(p.list, item, m.agentItemMenu(item, true), valid))
+		}, m.workspaceAgentMenu(item, valid))
+	case a.ID == workspacehub.ActionAgentDetailsBack:
+		m.closeWorkspaceAgentDetails()
+	case a.ID == workspacehub.ActionAgentDetailsOpen:
+		if detail := p.detail; detail != nil {
+			return m.activateAgentRow(detail.item, m.openWorkspaceAgent)
+		}
+	case a.ID == workspacehub.ActionAgentDetailsDelete:
+		// The review names what goes; the details close when it is gone.
+		if detail := p.detail; detail != nil {
+			if session := m.agentDeleteSession(detail.item); session != "" {
+				return m.previewSessionClear(session)
+			}
+		}
 	case a.ID == ui.SelectionMore:
 		rows := p.list.MarkedItems()
 		anchor, ok := m.screenRectOf(ui.NewID(workspaceAgentsID, "selection"))

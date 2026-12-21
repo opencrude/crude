@@ -889,7 +889,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		}
 		var actions []statuscenter.Action
 		if session := m.ws.SessionsByAgent()[node.ID]; session != nil && !workspace.SessionIsErrand(session) {
-			actions = append(actions, statuscenter.Action{ID: "session:clear:" + session.SessionID, Label: "Clear agent…", Enabled: true})
+			actions = append(actions, statuscenter.Action{ID: "session:clear:" + session.SessionID, Label: "Delete agent…", Enabled: true})
 		}
 		items = append(items, statusoverview.Item{
 			Actions: actions,
@@ -1257,9 +1257,13 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		_, command := m.toggleMemoryBrowser()
 		return command
 	case action == "lsp:restart":
-		if !m.ws.LSPMgr().RestartServer(msg.Item.Owner.ID) {
-			m.Feedback.NotifyError("Language server is no longer available")
+		for _, server := range m.ws.LSPMgr().ServerHealthSnapshots() {
+			if server.ID == msg.Item.Owner.ID {
+				return m.sendLanguageServerControl(nil, insight.LSPServerControl{Action: "restart",
+					Targets: []insight.LSPServerTarget{{ID: server.ID, InstanceID: server.InstanceID}}})
+			}
 		}
+		m.Feedback.NotifyError("Language server is no longer available.")
 		return nil
 	case action == "lsp:start-all":
 		m.startLSPForWorkspace()
@@ -1267,17 +1271,7 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 	case strings.HasPrefix(action, "lsp:start-server:"):
 		return m.startLanguageServer(strings.TrimPrefix(action, "lsp:start-server:"))
 	case action == "lsp:restart-failed":
-		// Restart only what failed; running servers keep their work.
-		restarted := 0
-		for _, server := range m.ws.LSPMgr().ServerHealthSnapshots() {
-			if server.Error != "" && m.ws.LSPMgr().RestartServer(server.ID) {
-				restarted++
-			}
-		}
-		if restarted == 0 {
-			m.Feedback.NotifyInfo("No language server needs a restart.")
-		}
-		return nil
+		return m.restartFailedServers()
 	case action == "lsp:setup":
 		return m.requestProjectTools(insight.ProjectToolSetupRequest{Explicit: true}, nil)
 	case action == "lsp:restart-all":
@@ -1419,6 +1413,11 @@ func (m *App) statusItemMenu(item statusoverview.Item) *ui.ContextMenuState {
 	menuItems := make([]ui.ContextMenuItem, 0, len(item.Actions)+2)
 	if item.PrimaryEnabled && item.PrimaryAction != "" {
 		menuItems = append(menuItems, ui.ContextMenuItem{Label: item.PrimaryLabel, Action: navigate(item.PrimaryAction)})
+	}
+	if id, ok := strings.CutPrefix(item.ID, "agent:"); ok {
+		if rename := m.liveRenameItem(id); rename.Action != nil {
+			menuItems = append(menuItems, rename)
+		}
 	}
 	menuItems = append(menuItems, ui.ContextMenuItem{Label: "Copy summary", Action: func() { m.copyToClipboard(statusSummaryText(item)) }})
 	if item.NotificationID != "" {

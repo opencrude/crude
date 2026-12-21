@@ -40,29 +40,10 @@ func (m *App) openSettingsRowMenu(msg settingsui.RowMenuMsg) tea.Cmd {
 	if menu == nil {
 		return nil
 	}
-	return m.openContextMenuState(tea.Mouse{X: screen.X - local.X + rect.X + rect.W - 2, Y: screen.Y - local.Y + rect.Y}, menu)
-}
-
-func (m *App) openLanguageToolActions(msg settingsui.LanguageToolActionsMsg) tea.Cmd {
-	body := m.settingsOwner(msg.Target)
-	if body == nil {
-		return nil
-	}
-	host := m.hostFor(body.ID())
-	local, ok := host.ScreenRect(body.ID())
-	rect, mounted := body.LanguageToolsTableBounds(host)
-	if msg.ToolID == "" {
-		rect, mounted = body.LanguageWorkspaceActionsBounds(host)
-	}
-	screen, visible := m.screenRectOf(body.ID())
-	if !ok || !mounted || !visible {
-		return nil
-	}
-	return m.openContextMenuState(tea.Mouse{X: screen.X - local.X + rect.X + 1, Y: screen.Y - local.Y + rect.Y + 1}, m.languageToolActions(body, msg))
-}
-
-func (m *App) languageToolActions(body *settingsui.WorkspaceSettingsSurface, msg settingsui.LanguageToolActionsMsg) *ui.ContextMenuState {
-	return body.LanguageToolActions(msg, m.settingsMenuResult(body))
+	// Open below the control that asked: the row's first cell or the
+	// "Actions for N" link. The menu stays over the page.
+	rect.X, rect.Y = screen.X-local.X+rect.X, screen.Y-local.Y+rect.Y
+	return m.openMenuFor(rect, menu)
 }
 
 func (m *App) settingsMenuResult(body *settingsui.WorkspaceSettingsSurface) func(ui.EventResult) {

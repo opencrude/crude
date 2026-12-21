@@ -745,7 +745,7 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 		p.statusRow = ui.Rect{X: x, Y: top - 1, W: width - x, H: 1}
 		p.statusRow.W = placeEnd(ctx, p.statusRow, view, 0)
-		if p.statusRow.W < 12 && height-top >= 5 {
+		if p.statusRow.W < 15 && height-top >= 5 {
 			p.statusRow = ui.Rect{Y: top, W: width, H: 1}
 			top++
 		}
@@ -819,8 +819,11 @@ func (p *Panel) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintC
 	x, y := originX+bounds.X, originY+bounds.Y
 	if row := p.statusRow; row.W > 0 && row.H > 0 {
 		text, role := p.statusText()
-		if !p.selection.Bounds().Empty() {
-			text, role = fmt.Sprintf("%d selected", p.RowList().Marks().Count()), ui.ColorMuted
+		if !p.previewOnly || p.wide {
+			header := p.RowList().SelectionHeader()
+			head, rest := header.Split(row, 0)
+			header.Paint(buf, x, y, head, p.tokens)
+			row = rest
 		}
 		textW := row.W
 		if spark := len(p.activity); p.selection.Bounds().Empty() && p.mode == ModeTimeline && p.path == "" && spark > 0 && row.W >= rendering.VisibleWidth(text)+spark+4 {
@@ -902,7 +905,12 @@ func (p *Panel) statusText() (string, ui.SemanticColor) {
 }
 
 // Handle owns the panel's keyboard shortcuts; children handle the rest.
-func (p *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
+func (p *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.Kind == ui.EventMouseClick && (!p.previewOnly || p.wide) {
+		header := p.RowList().SelectionHeader()
+		head, _ := header.Split(p.statusRow, 0)
+		return header.Handle(ctx, evt, head)
+	}
 	if !evt.IsKey() {
 		return ui.EventResult{}
 	}

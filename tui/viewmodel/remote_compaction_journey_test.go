@@ -632,17 +632,22 @@ func runRemoteRequestedCompaction(t *testing.T, betweenSteps bool) {
 	}
 	remoteJourneyUntil(t, shells, func() bool { return shell.app.ws.AgentTurnActive(id) })
 
-	shell.app.composer.input.SetInput("/compact")
-	_, compactCmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if compactCmd == nil {
-		t.Fatal("/compact during an active turn did not reach the session")
+	requestCompact := func(want string) {
+		t.Helper()
+		shell.app.composer.input.SetInput("/compact")
+		_, compactCmd := shell.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if compactCmd == nil {
+			t.Fatal("/compact during an active turn did not reach the session")
+		}
+		_, next := shell.app.Update(compactCmd())
+		runAppCommand(t, shell.app, next)
+		paint := ansi.Strip(shell.app.View().RenderContent())
+		if !strings.Contains(paint, want) || strings.Contains(paint, "Stop the active turn") {
+			t.Fatalf("expected /compact notice %q:\n%s", want, paint)
+		}
 	}
-	_, cmd = shell.app.Update(compactCmd())
-	runAppCommand(t, shell.app, cmd)
-	paint := ansi.Strip(shell.app.View().RenderContent())
-	if !strings.Contains(paint, "Compaction will start after the current step.") || strings.Contains(paint, "Stop the active turn") {
-		t.Fatalf("accepted /compact was not shown to the user:\n%s", paint)
-	}
+	requestCompact("Compaction will start after the current step.")
+	requestCompact("Compaction is already requested.")
 	// A temporary footer is not the queue. A second shell that attaches
 	// after acceptance must see the same waiting row, not a local echo.
 	peer := newRemoteJourneyShell(t, runtime, root)
@@ -678,6 +683,9 @@ func runRemoteRequestedCompaction(t *testing.T, betweenSteps bool) {
 			peer.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == "compaction_extracting"
 	})
 	requirePaintedCompactionTitle(t, shell.app, "Compacting context (Manual - Errand) ")
+	// The turn has taken the request, but the provider has not answered yet.
+	// A repeat here used to schedule another extraction of the new checkpoint.
+	requestCompact("Context compaction is already running.")
 	for _, s := range shells {
 		s.app.View()
 		if paintedCompactionChatContains(s.app, "/compact · Waiting") {

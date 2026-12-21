@@ -15,6 +15,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/ui"
 	"crude/types/usertext"
+	"crude/workspace"
 )
 
 const sessionClearOverlay ui.OverlayID = "session-clear"
@@ -34,10 +35,36 @@ type sessionClearedMsg struct {
 	keepPrompts   bool
 }
 
+// agentDeleteSession is the saved conversation that Delete agent… removes
+// for an Agents row: a saved agent, or an open main agent with its
+// subagents. A subagent belongs to its main agent's conversation, so it has
+// no Delete of its own. Errand is permanent, and an Incognito agent is
+// removed when it is terminated.
+func (m *App) agentDeleteSession(item ui.ListItem) string {
+	if _, child := item.Payload.(previousChildTarget); child {
+		return ""
+	}
+	if id, ok := strings.CutPrefix(item.ID, sidebarItemPreviousPrefix); ok {
+		return id
+	}
+	id, ok := strings.CutPrefix(item.ID, "agent:")
+	if !ok || m.ws == nil || m.ws.AgentMgr() == nil {
+		return ""
+	}
+	if node := m.ws.AgentMgr().Node(id); node == nil || node.Parent != nil {
+		return ""
+	}
+	session := m.ws.SessionsByAgent()[id]
+	if session == nil || session.Incognito || workspace.SessionIsErrand(session) {
+		return ""
+	}
+	return session.SessionID
+}
+
 func (m *App) previewSessionClear(ids ...string) tea.Cmd {
 	service, ok := m.ws.(shellport.SessionCleaner)
 	if !ok {
-		m.Feedback.NotifyInfo("Connect to the core to clear an agent.")
+		m.Feedback.NotifyInfo("Connect to the core to delete an agent.")
 		return nil
 	}
 	owner, gen := m.ws, m.workspaces.switchGen.Load()
@@ -52,7 +79,7 @@ func (m *App) previewSessionClear(ids ...string) tea.Cmd {
 				break
 			}
 			if plan.SessionID != id || len(result.plans) > 0 && plan.Keep != result.plans[0].Keep {
-				result.err = errors.New("the selection or the clear settings changed. Review the agents again")
+				result.err = errors.New("the selection or the delete settings changed. Review the agents again")
 				break
 			}
 			result.plans = append(result.plans, plan)
@@ -66,7 +93,7 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.showOperationError("The agent cannot be cleared", msg.err)
+		m.showOperationError("The agent cannot be deleted", msg.err)
 		return
 	}
 	if len(msg.plans) == 0 {
@@ -93,7 +120,7 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 	if len(msg.plans) > 1 {
 		detail += "\nCrude stops at the first error."
 	}
-	reviewBatch(m, sessionClearOverlay, "Clear", "agent", detail, msg.plans, func(p coreprotocol.SessionClearPlan) string { return p.Label }, func(plans []coreprotocol.SessionClearPlan) tea.Cmd {
+	reviewBatch(m, sessionClearOverlay, "Delete", "agent", detail, msg.plans, func(p coreprotocol.SessionClearPlan) string { return p.Label }, func(plans []coreprotocol.SessionClearPlan) tea.Cmd {
 		service := msg.owner.(shellport.SessionCleaner)
 		client := m.composer.draftClient
 		records := make([]*composerDraftRecord, len(plans))
@@ -126,6 +153,10 @@ func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
 		return nil
 	}
 
+	// The details of a deleted agent have nothing left to show.
+	if p := m.hub.agents; p != nil && p.detail != nil && slices.Contains(msg.cleared, p.detail.sessionID) {
+		m.closeWorkspaceAgentDetails()
+	}
 	if !msg.keepPrompts {
 		project := m.ws.RootPath()
 		m.forgetPromptReplica(func(entry prompthistory.Entry) bool {
@@ -133,17 +164,17 @@ func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
 		})
 	}
 	if msg.err != nil {
-		headline := "Could not finish clearing the agent"
+		headline := "Could not finish deleting the agent"
 		if len(msg.cleared) > 0 {
-			headline = fmt.Sprintf("Cleared %d agents before the operation stopped", len(msg.cleared))
+			headline = fmt.Sprintf("Deleted %d agents before the operation stopped", len(msg.cleared))
 		}
 		m.showOperationError(headline, errors.Join(msg.err, msg.draftErr))
 	} else if msg.draftErr != nil {
-		m.Feedback.NotifyErrorDetail(usertext.Join("Agent cleared. Crude could not delete the draft for it in this window", usertext.Reason(msg.draftErr)), usertext.Detail(msg.draftErr))
+		m.Feedback.NotifyErrorDetail(usertext.Join("Agent deleted. Crude could not delete the draft for it in this window", usertext.Reason(msg.draftErr)), usertext.Detail(msg.draftErr))
 	} else if len(msg.cleared) > 1 {
-		m.Feedback.NotifyInfo(fmt.Sprintf("Cleared %d agents.", len(msg.cleared)))
+		m.Feedback.NotifyInfo(fmt.Sprintf("Deleted %d agents.", len(msg.cleared)))
 	} else {
-		m.Feedback.NotifyInfo("Agent cleared.")
+		m.Feedback.NotifyInfo("Agent deleted.")
 	}
 	return tea.Batch(m.loadRemotePromptHistory(), m.refreshMemoryBrowser())
 }

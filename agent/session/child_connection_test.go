@@ -32,7 +32,7 @@ var categoryFieldRole = map[string]string{
 	"ModelInputPrice":          "accounting",
 	"ModelOutputPrice":         "accounting",
 	"ModelCachePrice":          "accounting",
-	"ModelModalities":          "media read policy",
+	"ModelModalities":          "provider",
 	"ModelSupportsTools":       "tool shaping",
 	"ModelMaxOutput":           "agent output cap",
 	"ContextCompactionPercent": "agent compaction",
@@ -63,7 +63,7 @@ func fullChildSpec() turnloop.SubAgentSpec {
 	return turnloop.SubAgentSpec{
 		ID: "child", Category: CategoryCrafter, AccountID: "account", Model: "child-model",
 		ThinkingEffort: "high", ModelTemperature: &temperature, ModelTopP: &topP, ModelContextWindow: 123456,
-		ServiceTier: "fast",
+		ServiceTier: "fast", ModelModalities: []string{"image"},
 	}
 }
 
@@ -81,7 +81,7 @@ func TestChildProviderConfigCarriesEveryRequestSetting(t *testing.T) {
 	sampling := p.Sampling()
 	if p.Model != "child-model" || p.AccountID != "account" || p.ThinkingEffort() != "high" ||
 		sampling.Temperature == nil || *sampling.Temperature != 0.25 || sampling.TopP == nil || *sampling.TopP != 0.75 ||
-		p.ContextWindow("child-model") != 123456 {
+		p.ContextWindow("child-model") != 123456 || !reflect.DeepEqual(p.InputModalities(p.Model), []string{"image"}) {
 		t.Fatalf("built provider lost a request setting: model=%q account=%q effort=%q sampling=%+v window=%d",
 			p.Model, p.AccountID, p.ThinkingEffort(), sampling, p.ContextWindow("child-model"))
 	}

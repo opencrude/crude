@@ -44,13 +44,15 @@ import (
 // A Client is cheap to build per turn; it holds no conversation state beyond
 // a stable session ID for protocols that require one.
 type Client struct {
-	tierScope string
-	capacity  learnedLimitKey
-	yield     context.CancelFunc // optional scorer only; serving requests never yield
-	proto     Protocol
-	base      *url.URL
-	hc        *http.Client
-	dial      DialConfig
+	connection *Provider
+	media      mediaSource
+	tierScope  string
+	capacity   learnedLimitKey
+	yield      context.CancelFunc // optional scorer only; serving requests never yield
+	proto      Protocol
+	base       *url.URL
+	hc         *http.Client
+	dial       DialConfig
 
 	// headerSource resolves the full request header set for an attempt,
 	// including credential refresh.
@@ -196,6 +198,7 @@ func NewClient(proto Protocol, baseURL, apiKey string, dial DialConfig, opts ...
 		return nil, fmt.Errorf("provider network configuration: %w", err)
 	}
 	c := &Client{
+		connection:          &Provider{StandardName: info.ID, BaseURL: base.String(), APIKey: apiKey},
 		proto:               proto,
 		base:                base,
 		hc:                  hc,
@@ -304,14 +307,14 @@ func newHTTPClient(dial DialConfig) (*http.Client, error) {
 func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse, error) {
 	c = c.checkpointClient(req)
 	req = c.withContinuationPolicy(withStreamFlag(req, false))
-	canonicalRequest := req
+	scope := req.ResponseContinuationScope
+	ctx, cancel := c.withTimeout(ctx)
+	defer cancel()
+	req = c.compatibleRequest(ctx, req)
 	body, err := c.encodeChatRequest(req)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := c.withTimeout(ctx)
-	defer cancel()
-
 	var lastErr error
 	reencodes := 0
 	for attempt := 1; attempt <= c.dial.MaxAttempts; attempt++ {
@@ -334,12 +337,10 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			statusErr := readStatusError(resp, c.dial.MaxResponseBytes)
-			if reencodes < maxLearnedReencodes {
-				if next, learned := c.learnRejection(req, body, statusErr); learned {
-					body, reencodes = next, reencodes+1
-					attempt--
-					continue
-				}
+			if next, replacement, ok := c.adaptRejected(ctx, req, body, statusErr, reencodes); ok {
+				req, body, reencodes = next, replacement, reencodes+1
+				attempt--
+				continue
 			}
 			full, replacement, recovered, recoveryErr := c.rebaseContinuation(req, statusErr)
 			if recoveryErr != nil {
@@ -377,6 +378,13 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 		}
 		decoded, err := c.proto.DecodeResponse(payload)
 		if err != nil {
+			if !strings.EqualFold(strings.TrimSpace(resp.Header.Get("x-should-retry")), "false") {
+				if next, replacement, ok := c.adaptRejected(ctx, req, body, err, reencodes); ok {
+					req, body, reencodes = next, replacement, reencodes+1
+					attempt--
+					continue
+				}
+			}
 			if Retryable(err) && attempt < c.dial.MaxAttempts {
 				if waitErr := c.backoff(ctx, attempt, nil, err); waitErr != nil {
 					return nil, waitErr
@@ -385,9 +393,17 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 			}
 			return nil, err
 		}
-		if decoded.ContinuationID != "" && canonicalRequest.ResponseContinuationScope != "" && len(decoded.Choices) > 0 {
-			BindResponseReference(&decoded.Choices[0].Message, &ResponseReference{ID: decoded.ContinuationID,
-				Scope: canonicalRequest.ResponseContinuationScope, InputHash: MessagePrefixHash(canonicalRequest.Messages)})
+		if decoded.ContinuationID != "" && scope != "" && len(decoded.Choices) > 0 {
+			msg := &decoded.Choices[0].Message
+			hash := MessagePrefixHash(req.Messages)
+			// A later projection checks the same proof as streamed turns.
+			// Without it the new anchor loses its output items on the next read.
+			if c.connection != nil {
+				msg.ReplayScope, msg.ReplayPrefixHash = c.connection.ReplayScope(), hash
+				msg.ReplayAccount, msg.ReplaySourceModel = c.connection.AccountID, req.Model
+				msg.ProviderItems = StampProviderItems(msg.ProviderItems, c.connection, req.Model, hash)
+			}
+			BindResponseReference(msg, &ResponseReference{ID: decoded.ContinuationID, Scope: scope, InputHash: hash})
 		}
 		return decoded, nil
 	}
@@ -401,11 +417,13 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 func (c *Client) Stream(ctx context.Context, req *ChatRequest) (*ChatStream, error) {
 	c = c.checkpointClient(req)
 	req = c.withContinuationPolicy(withStreamFlag(req, true))
+	ctx, cancel := c.withTimeout(ctx)
+	req = c.compatibleRequest(ctx, req)
 	body, err := c.encodeChatRequest(req)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	ctx, cancel := c.withTimeout(ctx)
 	modelStreams.Add(1)
 	return &ChatStream{
 		client:               c,
@@ -537,6 +555,9 @@ func (s *ChatStream) Next() (StreamUpdate, error) {
 			}
 			s.closeResp()
 			if !s.yielded && s.ctx.Err() == nil {
+				if s.adaptRejected(err) {
+					continue
+				}
 				full, body, recovered, recoveryErr := s.client.rebaseContinuation(s.request, err)
 				if recoveryErr != nil {
 					s.closed = true
@@ -661,12 +682,8 @@ func (s *ChatStream) establish() error {
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			statusErr := readStatusError(resp, c.dial.MaxResponseBytes)
-			if s.reencodes < maxLearnedReencodes {
-				if next, learned := c.learnRejection(s.request, s.body, statusErr); learned {
-					s.body, s.reencodes = next, s.reencodes+1
-					s.attempt--
-					continue
-				}
+			if s.adaptRejected(statusErr) {
+				continue
 			}
 			full, body, recovered, recoveryErr := c.rebaseContinuation(s.request, statusErr)
 			if recoveryErr != nil {
@@ -781,6 +798,10 @@ func (c *Client) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	if err := activeTierStore().replace(ctx, c.tierScope, models); err != nil {
 		return nil, fmt.Errorf("save model tiers: %w", err)
 	}
+	if err := c.rememberInputs(ctx, models); err != nil {
+		return nil, fmt.Errorf("save model input support: %w", err)
+	}
+	c.applyInputLimits(models)
 	return models, nil
 }
 
@@ -868,7 +889,7 @@ func (c *Client) withContinuationPolicy(req *ChatRequest) *ChatRequest {
 // generation. Recover once within the same deadline, before any output, using
 // the authoritative full local request. Other errors keep normal retry policy.
 func (c *Client) rebaseContinuation(req *ChatRequest, cause error) (*ChatRequest, []byte, bool, error) {
-	if c.boundary || c.proto.Info().ID != "openai-responses" || req == nil {
+	if c.boundary || c.proto.Info().ID != "openai-responses" || req == nil || RejectedAccount(cause) != nil {
 		return nil, nil, false, nil
 	}
 	plan := planResponseContinuation(req, false)
@@ -943,7 +964,7 @@ func (c *Client) learnRejection(req *ChatRequest, body []byte, cause *StatusErro
 }
 
 // maxLearnedReencodes bounds the re-encodes one request may make while it
-// learns limits (one per thinking level at most).
+// learns limits. It is shared by all schema and feature adaptations.
 const maxLearnedReencodes = 5
 
 // mergeExtras writes src into dst. A nested key whose values are objects on
@@ -1091,14 +1112,17 @@ func (e *ExhaustedError) Unwrap() error { return e.Cause }
 // StatusError is a non-2xx HTTP response with its parsed message.
 type StatusError struct {
 	capacityAdjusted bool
-	Param            string
-	APIType          string
-	APICode          string
-	StatusCode       int
-	Message          string
-	RequestID        string
-	Code             string
-	RetryHint        string
+	// Keep the provider's undecorated message for feature matching. Message
+	// includes diagnostic prefixes such as Gemini's uppercase INVALID_ARGUMENT.
+	providerMessage string
+	Param           string
+	APIType         string
+	APICode         string
+	StatusCode      int
+	Message         string
+	RequestID       string
+	Code            string
+	RetryHint       string
 	// RetryAfter is a bounded server-advised cooldown, retained when a request
 	// attempt budget is exhausted so the supervising task can pace recovery.
 	RetryAfter time.Duration
@@ -1135,8 +1159,9 @@ func readStatusError(resp *http.Response, maxBody int64) *StatusError {
 	}
 
 	var envelope struct {
-		Error   *wireError `json:"error"`
-		Message string     `json:"message"`
+		Error   *wireError      `json:"error"`
+		Message string          `json:"message"`
+		Detail  json.RawMessage `json:"detail"`
 	}
 	if json.Unmarshal(body, &envelope) == nil {
 		if envelope.Error != nil && envelope.Error.Message != "" {
@@ -1150,6 +1175,17 @@ func readStatusError(resp *http.Response, maxBody int64) *StatusError {
 			}
 		} else if envelope.Message != "" {
 			message = envelope.Message
+		} else if len(envelope.Detail) != 0 && envelope.Detail[0] == '"' {
+			_ = json.Unmarshal(envelope.Detail, &message)
+		}
+	} else {
+		// Native Ollama uses a string instead of an error object.
+		var simple struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(body, &simple) == nil && simple.Error != "" {
+			envelope.Error = &wireError{Message: simple.Error}
+			message = simple.Error
 		}
 	}
 	if message == "" {
@@ -1178,16 +1214,23 @@ func readStatusError(resp *http.Response, maxBody int64) *StatusError {
 		recheckAt = api.resetsAt
 	}
 	status := &StatusError{
-		Param:      api.Param,
-		APIType:    api.Type,
-		APICode:    api.Code,
-		StatusCode: resp.StatusCode,
-		Message:    message,
-		RequestID:  firstNonEmptyString(resp.Header.Get("request-id"), resp.Header.Get("x-request-id")),
-		Code:       code,
-		RetryHint:  strings.ToLower(strings.TrimSpace(resp.Header.Get("x-should-retry"))),
-		RetryAfter: retryAfter,
-		recheckAt:  recheckAt,
+		providerMessage: api.Message,
+		Param:           api.Param,
+		APIType:         api.Type,
+		APICode:         api.Code,
+		StatusCode:      resp.StatusCode,
+		Message:         message,
+		RequestID:       firstNonEmptyString(resp.Header.Get("request-id"), resp.Header.Get("x-request-id")),
+		Code:            code,
+		RetryHint:       strings.ToLower(strings.TrimSpace(resp.Header.Get("x-should-retry"))),
+		RetryAfter:      retryAfter,
+		recheckAt:       recheckAt,
+	}
+	// Ollama Cloud repeats the request ID in its error string. Match the
+	// provider's verdict without that suffix only when the header agrees.
+	// Preserve the complete message for diagnostics.
+	if status.RequestID != "" {
+		status.providerMessage = strings.TrimSuffix(status.providerMessage, " (ref: "+status.RequestID+")")
 	}
 	if body, ok := resp.Body.(*modelResponseBody); ok {
 		status.capacityAdjusted = body.slot.refused(status)

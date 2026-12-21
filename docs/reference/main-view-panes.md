@@ -240,9 +240,15 @@ pane's 48 MiB budget leaves, nearest rows first, two ahead for each behind.
 Eviction drops replaced highlights first, then the tiles farthest from the
 view. A settled view draws and uploads nothing again, at any cell size or zoom. This keeps a partial
 first or last tile at the same scale as its neighbors. The view snaps paint
-and hit testing to the same cell grid. Short scrolls ease on Kitty. Sixel and
-distant jumps go directly to the target. Missing tiles show the loading tide;
-a failed tile offers a retry instead of a blank page. On a dark theme, pages
+and hit testing to the same cell grid. Short scrolls ease on Kitty. A direct
+Windows Terminal with Sixel rectangle copying moves a row immediately and
+keeps at most two rows of vertical easing. Other Sixel terminals and distant
+jumps go directly to the target. On both protocols, the first tiles appear
+progressively. Wide pages split into independently drawable columns. A
+scan across the boundary can use the same bounded strip in both columns.
+While a new viewport or zoom draws, the last complete drawing stays in place.
+It cannot activate an unseen link. Replacing the document, cell geometry,
+viewport size or theme drops it. A failed tile offers a retry. On a dark theme, pages
 take the theme's colors (see [document colors](rich-content.md#document-colors)):
 paper becomes the pane background and black ink the text color, while
 photographs keep their colors. On a text terminal,
@@ -272,7 +278,7 @@ code can enter the private `pdf-cache`, under the same rules as `svg-cache`.
 
 Local and core-served files use version-checked 256 KiB blocks. A core without
 range reads sends the whole file, up to 64 MiB. The reader measures the first
-64 pages, then the windows around the viewport. It uses page one for estimated
+eight pages, then eight-page windows around the viewport. It uses page one for estimated
 geometry until the exact dimensions arrive. A watched change reopens the file
 at the same page fraction and zoom, without reusing stale selections or images.
 A tree rename retargets the tab; deleting the file closes it. Each pane has an
@@ -829,12 +835,69 @@ agents**, **Workspace → Agents**, `--list-sessions`, and `--resume last`.
 Crude uses the latest successful reopen, journaled human-started turn, or
 admitted human steering to the root. Without that evidence it uses creation.
 Creation and session ID break ties. The Workspace panel's Agents page shows
-the same order, and its row tooltips keep the original creation date.
+the same order.
+
+One click or Enter on an Agents row opens **Details**. The row menu
+(right-click, Shift+F10 or **…** on a phone) also offers **Details** and the
+agent's actions. The menu for checked rows offers group actions. Returning
+to the list keeps its cursor and checks.
+
+**Rename agent…** is on the agent tab, sidebar, Workspace Agents and
+Workspace Tabs row menus. It edits the clicked agent, not the active tab.
+The name is shared across windows and persists on reopen. A child keeps
+its family suffix. Errand is reserved. Names do not change routing IDs,
+conversation titles, past messages or reports.
+
+**Details** is one scrolling page. The agent's icon, name, state and model
+lead into four totals: spend, tokens, messages and disk use. The current
+activity or saved conversation facts follow, including the complete stored
+first-prompt preview when available. Prompts, summaries, model identifiers
+and tool names wrap instead of losing their ends. Preserve paragraph breaks.
+Narrow panes stack labels over values and chart notes below headings.
+
+Crude reads the conversation report and its subagents off the UI thread
+(`workspace.agent-report`). The page pairs spend with context use, then
+hourly and daily activity with events and disk use. Tools and models use
+the full width. For an open agent, usage by scope follows the charts.
+**Back** (also Esc), **Open agent** and **Delete** stay in the footer and
+wrap onto more rows when needed.
 
 The core records reopens off the shell UI thread. The registry reads the
 workspace journal and metadata, not transcript files. Closing a session or
 the core, background work, and changing a summary do not count as use.
 Current tabs and expanded child families keep their existing order.
+
+### Agent state icons
+
+One mapping (`tui/viewmodel/agent_state_icons.go`) gives every agent state its
+icon, colour and word. Agent tabs, **Current agents**, the Workspace panel's
+Agents page and **Previous agents** use it, so a shape has one meaning
+everywhere. A row shows the word beside the icon; plain mode uses the text in
+brackets.
+
+| State | Icon (plain) | Word |
+|---|---|---|
+| Question, approval, needs attention | `nf-fa-question` (`?`), `nf-fa-shield` (`!`), `nf-fa-bell` (`!`), amber | question, approval, needs you |
+| Failed | `nf-fa-close` (`x`), red | failed |
+| Retrying, recovering | `nf-fa-refresh` (`~`) | retrying, recovering |
+| Compacting, waiting for subagents | `nf-fa-compress` (`=`), `nf-fa-sitemap` (`>`) | compacting, subagents |
+| Stopping | `nf-fa-stop` (`#`) | stopping |
+| Running | `nf-fa-play` (`>`), green; a tab breathes with the agent head instead | running |
+| Background command | `nf-fa-terminal` (`$`) | background |
+| Paused, cancelled | `nf-fa-pause` (`\|\|`) | paused, cancelled |
+| Finished | `nf-cod-check` (`+`), green | finished |
+| Idle | the agent's own icon, muted | none |
+
+Minimizing hides a tab; it is not a state, so an idle minimized row says
+"minimized" without another icon. A saved agent is never live: it never
+shows the play icon, and one that stopped before it finished shows the pause
+icon ("Unfinished").
+
+**Current agents** lists what waits for the person first (question, approval,
+needs attention), then failed and retrying agents, running work, background
+commands, paused agents and idle agents. A branch sorts by its most urgent
+agent, and a closed branch shows that agent's state. The sort is stable, so
+agents in the same state keep their creation order.
 
 ## Client view memory
 
@@ -1124,7 +1187,9 @@ dirty editor and draft checks. The destination's initial agent selection and
 remembered tabs do not override the chosen item.
 
 The shell reads the core's retained actors at most once a second while a recent
-workspace collection is visible. This read does not open a saved workspace or
+workspace collection or the Workspace panel is visible. The panel uses the
+current workspace's count for its **Unsaved documents (N)** link.
+This read does not open a saved workspace or
 read its database. Catalog refresh keeps its existing bounded worker. Activity
 does not reorder or reset a list; results from a previous workspace attachment
 cannot replace the current view. A read that does not complete (for example a

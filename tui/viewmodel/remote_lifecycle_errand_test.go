@@ -1,13 +1,78 @@
 package viewmodel
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/session"
 	"crude/tui/screens/launcher"
 )
+
+// Issue 21: a slow gateway sends its own in-progress ID before upstream
+// replies. Errand's outstanding request must not block New Session or cause
+// the first human turn to be retried.
+func TestRemoteNewSessionWhileErrandAwaitsUpstream(t *testing.T) {
+	var calls atomic.Int32
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_keepalive_omniroute_stub\",\"status\":\"in_progress\",\"output\":[]}}\n\n")
+		w.(http.Flusher).Flush()
+		if n == 1 {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		fmt.Fprintf(w, "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_%d\",\"status\":\"in_progress\"}}\n\n", n)
+		fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_%d\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"reply number %d\"}]}]}}\n\n", n, n)
+	}))
+	t.Cleanup(server.Close)
+	runtime := remoteJourneyRuntimeConfig(t, server.URL, func(c *session.Config) {
+		account := c.Accounts["test"]
+		account.Connection.APIStandard = "openai-responses"
+		c.Accounts["test"] = account
+	})
+	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
+	defer close(release)
+	app := shell.app
+	runAppCommand(t, app, app.taskWorkspaceErrand("inspect", "Inspect"))
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return calls.Load() == 1 })
+	app.paintShellFrame()
+	card, ok := app.rootHost.ScreenRect(launcher.NewSessionID)
+	if !ok || card.Empty() {
+		t.Fatal("New Session is not visible during background work")
+	}
+	mouse := tea.Mouse{X: card.X + card.W/2, Y: card.Y + 1, Button: tea.MouseLeft}
+	for _, event := range []tea.Msg{tea.MouseClickMsg(mouse), tea.MouseReleaseMsg(mouse)} {
+		_, cmd := app.Update(event)
+		runAppCommand(t, app, cmd)
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		id := app.AgentView.ActiveID()
+		return id != "" && !app.isErrandAgent(id)
+	})
+	assertAgentIsPaintedView(t, app, app.AgentView.ActiveID())
+	app.composer.input.SetInput("hello")
+	app.setFocusInput()
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		return calls.Load() > 2 || strings.Contains(app.View().RenderContent(), "reply number 2")
+	})
+	if calls.Load() != 2 {
+		t.Fatalf("gateway heartbeat caused a retry: %d requests", calls.Load())
+	}
+}
 
 // The automatic open of the workspace Errand is background work. On a slow
 // link its reply can take seconds; a New Session click in that time must

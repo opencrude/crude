@@ -177,6 +177,9 @@ protocol responses and bounded evidence still apply.
   offset to continue, serves later pages from a bounded per-connection cache,
   never exceeds the MCP result budget, and falls back to Exa contents or Jina
   Reader only when those keys are configured.
+  Optional `find` searches the cached text for a literal, ignoring case.
+  It returns context around the match (2,048 characters by default) and
+  the next match search offset. The search term does not go to the site.
 - Fetch accepts text media (including Markdown, source and JSON/XML variants),
   sniffs missing/generic media types, and converts HTML to structured Markdown
   with links and code preserved. Nested content containers are read once.

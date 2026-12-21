@@ -108,7 +108,24 @@ type blockLayout struct {
 	ordered        bool // the rows have disjoint caret stops in source order
 	// pending is set when a picture was still being drawn.
 	pending    bool
+	waiting    []string
 	picVersion uint64
+}
+
+// A completion elsewhere in the viewport cannot change this block's rows.
+// Check its own outstanding keys once per batch of arrivals. A discarded
+// request needs a new lookup, just like a completed one.
+func (l *blockLayout) picturesCurrent(p *pictureCache) bool {
+	if !l.pending || l.picVersion == p.version {
+		return true
+	}
+	for _, key := range l.waiting {
+		if e := p.entries[key]; e == nil || !e.res.pending {
+			return false
+		}
+	}
+	l.picVersion = p.version
+	return true
 }
 
 // layoutKey is everything besides the source that a layout depends on.
@@ -389,14 +406,14 @@ func (v *View) selection() (lo, hi, caret int) {
 	return min(anchor, caret), max(anchor, caret), caret
 }
 
-// keyFor is the layout key of block i with the selection lo..hi.
-func (v *View) keyFor(i, base, end, lo, hi int) layoutKey {
+// keyFor is the layout key of the block at base..end with selection lo..hi.
+func (v *View) keyFor(base, end, lo, hi int) layoutKey {
 	k := layoutKey{width: v.width, height: v.height, pal: v.palKey, revealLo: -1, revealHi: -1, caretLo: -1, caretHi: -1,
 		graphics: v.pics.graphics()}
 	if v.syntax == Source {
 		k.line, k.gutter = v.lineNumber(base)
 	}
-	if v.following || v.syntax == Markdown && !v.editing || lo > end || hi < base {
+	if v.following || v.syntax != Source && !v.editing || lo > end || hi < base {
 		return k
 	}
 	rlo, rhi := lineStart(v.src, lo), lineEnd(v.src, hi)
@@ -427,7 +444,7 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 	if i < v.tree.Len() {
 		gap = v.tree.Start(i) - base
 	}
-	key := v.keyFor(i, base, end, lo, hi)
+	key := v.keyFor(base, end, lo, hi)
 	l := v.layouts[i]
 	if l != nil && !l.caretDependent {
 		key.revealLo, key.revealHi = l.key.revealLo, l.key.revealHi
@@ -436,7 +453,7 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 		key.caretLo, key.caretHi = l.key.caretLo, l.key.caretHi
 	}
 	if l != nil && l.key == key && l.gap == gap && l.end == end-base &&
-		(!l.pending || l.picVersion == v.pics.version) {
+		l.picturesCurrent(v.pics) {
 		return l
 	}
 	if i < v.tree.Len() {
@@ -469,7 +486,8 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 		c.block(node, nil, nil, style{fg: pal.fg}, &rows)
 	}
 	v.scratch = c.scratch
-	l = &blockLayout{node: node, gap: gap, end: end - base, key: key, caretDependent: c.caretDependent, exactCaret: c.exactCaret, rows: rows, pending: c.pending, picVersion: v.pics.version}
+	l = &blockLayout{node: node, gap: gap, end: end - base, key: key, caretDependent: c.caretDependent, exactCaret: c.exactCaret,
+		rows: rows, pending: c.pending, waiting: c.waiting, picVersion: v.pics.version}
 	l.ordered = len(rows) > 32 && orderedStops(rows)
 	if l.ordered && !l.exactCaret && l.caretDependent && !l.pending {
 		l.paragraphs = c.paragraphs
@@ -618,7 +636,7 @@ func (v *View) caretPos(offset int) (viewPos, int) {
 // EndEdit returns to the rendered reading view. It never undoes or saves
 // the shared editor's changes. A second Escape can follow the usual Back path.
 func (v *View) EndEdit() bool {
-	if v.syntax != Markdown || !v.ready() || !v.editing || v.following {
+	if v.syntax == Source || !v.ready() || !v.editing || v.following {
 		return false
 	}
 	v.editing = false
@@ -786,7 +804,7 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		base := int32(v.base(p.block))
 		v.paintRow(buf, x0, y0+y, r, base, int32(lo), int32(hi))
 		if p == cp {
-			v.caretVisible = !v.following && (v.syntax != Markdown || v.editing)
+			v.caretVisible = !v.following && (v.syntax == Source || v.editing)
 			v.paintedTop, v.paintedCaret, v.paintedY = v.top, caret, y
 			column := r.visualCol(ccol)
 			caretRow = r
@@ -846,6 +864,10 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 		if bg.IsDefault() {
 			bg = pal.bg
 		}
+		selected := lo < hi && c.src >= 0 && c.end > c.src && base+c.src < hi && base+c.end > lo
+		if selected {
+			bg = pal.selBg
+		}
 		if c.loading {
 			v.paintTide(buf, x+col, y, w, bg)
 			col += w
@@ -864,8 +886,8 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 		if fg.IsDefault() {
 			fg = pal.fg
 		}
-		if c.src >= 0 && c.end > c.src && base+c.src < hi && base+c.end > lo {
-			fg, bg = pal.selFg, pal.selBg
+		if selected {
+			fg = pal.selFg
 		}
 		out := cell.NewClusterCell(c.text, w, fg, bg, c.attr)
 		if c.link != "" {

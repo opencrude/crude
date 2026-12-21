@@ -43,6 +43,7 @@ type layoutCtx struct {
 	// pics finds a picture. pending is set when one is still being drawn.
 	pics    func(pictureRequest) pictureResult
 	pending bool
+	waiting []string // unfinished keys in this live block only
 	// typst marks a Typst document, whose equations and code draw with
 	// the Typst compiler after the rules in preamble.
 	typst    bool
@@ -80,9 +81,24 @@ func (c *layoutCtx) picture(r pictureRequest) pictureResult {
 	if c.pics == nil {
 		return pictureResult{}
 	}
+	// Inline math has a natural size independent of paragraph wrapping.
+	// Use one fit across pane widths (vcell.width is a byte). Only a
+	// formula that really overflows needs the narrower fit. Display math
+	// depends on the full line width for centering and equation tags.
+	room := r.maxCols
+	if r.inlineFormula() && (c.graphics || r.kind == kindTypst) {
+		r.maxCols = 255
+	}
 	got := c.pics(r)
+	if r.maxCols > room && got.picture != nil && got.picture.Cols > room {
+		r.maxCols = room
+		got = c.pics(r)
+	}
 	if got.pending || got.stale {
 		c.pending = true
+		if c.reader == nil {
+			c.waiting = append(c.waiting, r.key())
+		}
 	}
 	return got
 }

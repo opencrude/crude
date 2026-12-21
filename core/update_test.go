@@ -26,11 +26,11 @@ func TestUpdateRestartExplainsDisconnectedWindowBeforeClosingOthers(t *testing.T
 	}
 	c.localHost = true
 	c.graceDeadline = time.Now().Add(45 * time.Second)
-	if why := r.updateRestartBlocker(t.Context()); !strings.Contains(why, "reconnect") || !strings.Contains(why, "less than a minute") {
+	if why, _ := r.updateRestartBlockers(t.Context(), false); !strings.Contains(why, "reconnect") || !strings.Contains(why, "less than a minute") {
 		t.Fatalf("restart would close other windows without explaining the remaining wait: %q", why)
 	}
 	c.Close()
-	if why := r.updateRestartBlocker(t.Context()); why != "" {
+	if why, _ := r.updateRestartBlockers(t.Context(), false); why != "" {
 		t.Fatal("a closed window is still blocking the restart:", why)
 	}
 }
@@ -85,7 +85,7 @@ func TestUpdateRestartWaitsForWindowsAndJoinsOnClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.localHost = true
-	r.requestUpdateRestart()
+	r.requestUpdateRestart(false)
 	awaitUpdateState(t, r, coreprotocol.UpdateRestartNow)
 	select {
 	case <-stopped:
@@ -102,7 +102,7 @@ func TestUpdateRestartWaitsForWindowsAndJoinsOnClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Closing joins the supervisor and fences future restart admission.
-	r.requestUpdateRestart()
+	r.requestUpdateRestart(false)
 	r.update.mu.Lock()
 	closed := r.update.closed
 	r.update.mu.Unlock()
@@ -115,7 +115,7 @@ func TestUpdateRestartCanBeWithdrawnWhileItWaits(t *testing.T) {
 	r, _ := updateTestRuntime(t)
 	stopped := make(chan struct{}, 1)
 	r.SetLifetimePolicy(false, time.Minute, func() { stopped <- struct{}{} })
-	r.requestUpdateRestart()
+	r.requestUpdateRestart(false)
 	r.cancelUpdateRestart()
 	r.update.wg.Wait()
 	if s := r.updateStatus(); s.Restart != "" || s.RestartID != "" {
@@ -161,5 +161,94 @@ func TestRemoteWindowCannotInstallOrRestartCrude(t *testing.T) {
 	}
 	if s.installs != 0 {
 		t.Fatal("remote window installed an update")
+	}
+}
+
+func TestUpdateRestartListsWhatItWaitsFor(t *testing.T) {
+	r, _ := updateTestRuntime(t)
+	c, err := r.Connect("disconnected")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.localHost = true
+	c.graceDeadline = time.Now().Add(45 * time.Second)
+	r.requestUpdateRestart(false)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s := r.updateStatus()
+		if s.Restart == coreprotocol.UpdateRestartWaiting && len(s.Blockers) == 1 {
+			b := s.Blockers[0]
+			if b.Kind != coreprotocol.UpdateBlockWindow || !strings.Contains(b.Detail, "reconnect") || s.Forced {
+				t.Fatalf("blocker does not say what the restart waits for: %+v", s)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("waiting restart never listed its blocker: %+v", s)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	r.cancelUpdateRestart()
+	if s := r.updateStatus(); len(s.Blockers) != 0 || s.Restart != "" {
+		t.Fatalf("a withdrawn restart kept its list: %+v", s)
+	}
+}
+
+func TestForcedUpdateRestartStopsWithoutWaitingForWork(t *testing.T) {
+	r, _ := updateTestRuntime(t)
+	stopped := make(chan struct{}, 1)
+	r.SetLifetimePolicy(false, time.Minute, func() { stopped <- struct{}{} })
+	c, err := r.Connect("disconnected")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.localHost = true
+	c.graceDeadline = time.Now().Add(time.Hour)
+	r.requestUpdateRestart(false)
+	awaitUpdateState(t, r, coreprotocol.UpdateRestartWaiting)
+	select {
+	case <-stopped:
+		t.Fatal("an unforced restart stopped the core while a window could reconnect")
+	case <-time.After(1500 * time.Millisecond):
+	}
+	r.requestUpdateRestart(true)
+	if s := r.updateStatus(); !s.Forced {
+		t.Fatalf("status does not show the forced restart: %+v", s)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("forced restart still waits: %+v", r.updateStatus())
+	}
+}
+
+func TestForcedUpdateRestartStillWaitsForAnInstallation(t *testing.T) {
+	r, s := updateTestRuntime(t)
+	s.mu.Lock()
+	s.status.State, s.status.Checking = coreprotocol.UpdateInstalling, false
+	s.mu.Unlock()
+	if _, blockers := r.updateRestartBlockers(t.Context(), true); len(blockers) != 1 || blockers[0].Kind != coreprotocol.UpdateBlockUpdate {
+		t.Fatalf("a forced restart would interrupt an installation: %+v", blockers)
+	}
+	s.mu.Lock()
+	s.status.State, s.status.Checking = coreprotocol.UpdateReady, true
+	s.mu.Unlock()
+	if _, blockers := r.updateRestartBlockers(t.Context(), true); len(blockers) != 0 {
+		t.Fatalf("a forced restart waits for a release check: %+v", blockers)
+	}
+	if _, blockers := r.updateRestartBlockers(t.Context(), false); len(blockers) != 1 {
+		t.Fatalf("an unforced restart ignores a release check: %+v", blockers)
+	}
+}
+
+func TestAgentWorkWordsNameEachKindOfWork(t *testing.T) {
+	got := agentWorkWords(workspace.ActiveWork{Turns: 1, Children: 2, AsyncCommands: 1, Goals: 1, MemoryJobs: 1})
+	if want := "Working, 2 subagents working, 1 background command, goal active, updating memory"; got != want {
+		t.Fatalf("agentWorkWords = %q, want %q", got, want)
+	}
+	if got := agentWorkWords(workspace.ActiveWork{Compaction: 1}); got != "Summarizing the conversation" {
+		t.Fatalf("agentWorkWords = %q", got)
 	}
 }

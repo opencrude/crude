@@ -291,6 +291,14 @@ permissions and deadlines themselves; guest memory limits do not bound
 host work. Do not mount the workspace or inherit network or process access
 through generic WASI imports.
 
+The built-in renderers use `internal/wasmcompile` for compiler admission.
+The core plugin host can reuse this mechanism, not the shell's slots,
+instances or permissions. Scope each slot to an immutable validated module
+and runtime configuration. Bound pending admissions and retained code bytes
+in the host before exposing it to third-party input. Test cancellation,
+replacement and revocation independently of cache hits. Renderer benchmarks
+do not establish plugin performance or close this gate.
+
 **Required spike.** Use only the proposed public host API to build a view
 with a table filled by an HTTP request, one command and one setting.
 Measure cold start, per-instance memory, view update and 1,000-row

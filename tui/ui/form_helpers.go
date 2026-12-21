@@ -285,40 +285,53 @@ func SpeedOptions(inherit FormOption, choices []string, current, currentSends st
 	return options
 }
 
-// ModelOptions converts fetched model entries into select options, showing the
-// context window as the option detail when known.
+// ModelOptions keeps searchable text independent of font and terminal width.
 func ModelOptions(models []setting.ModelEntry) []FormOption {
 	options := make([]FormOption, 0, len(models))
+	columns := &modelColumns{}
+	var hasDetails bool
 	for _, model := range models {
 		label := model.Name
 		if label == "" {
 			label = model.ID
 		}
+		row := modelChoice{columns: columns}
 		var details []string
 		if model.Decision {
 			details = append(details, "decision model")
+			columns.decision = true
 		}
 		if model.ContextWindow > 0 && model.MaxContextWindow > model.ContextWindow {
 			details = append(details, rendering.FormatTokens(model.ContextWindow)+" default", rendering.FormatTokens(model.MaxContextWindow)+" max")
+			row.context = rendering.FormatTokens(model.ContextWindow) + "/" + rendering.FormatTokens(model.MaxContextWindow)
 		} else if model.ContextWindow > 0 {
-			details = append(details, rendering.FormatTokens(model.ContextWindow)+" ctx")
+			row.context = rendering.FormatTokens(model.ContextWindow)
+			details = append(details, row.context+" ctx")
+		}
+		if model.MaxOutput > 0 {
+			row.output = rendering.FormatTokens(model.MaxOutput)
+			details = append(details, row.output+" output")
 		}
 		if model.InputPrice > 0 || model.OutputPrice > 0 {
-			details = append(details, fmt.Sprintf(
-				"$%.2f/%.2f per M", model.InputPrice*1_000_000, model.OutputPrice*1_000_000,
-			))
+			row.inputPrice = modelRate(model.InputPrice)
+			row.outputPrice = modelRate(model.OutputPrice)
+			details = append(details, row.inputPrice+"/"+strings.TrimPrefix(row.outputPrice, "$")+" per M")
 		}
-		var capabilities []string
-		capabilities = append(capabilities, model.Modalities...)
-		if model.SupportsTools {
-			capabilities = append(capabilities, "tools")
+		row.setCapabilities(model)
+		columns.measure(row)
+		if row.summary != "" {
+			details = append(details, strings.ToLower(row.summary))
 		}
-		if len(capabilities) > 0 {
-			details = append(details, strings.Join(capabilities, " · "))
-		}
+		hasDetails = hasDetails || len(details) != 0
 		options = append(options, FormOption{
-			ID: model.ID, Label: label, Detail: strings.Join(details, "  |  "),
+			ID: model.ID, Label: label, Detail: strings.Join(details, TableSep), model: &row,
 		})
+	}
+	// A names-only response is an ordinary select, not an empty table.
+	if !hasDetails {
+		for i := range options {
+			options[i].model = nil
+		}
 	}
 	return options
 }

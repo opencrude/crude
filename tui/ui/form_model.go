@@ -141,6 +141,7 @@ type FormOption struct {
 	Label    string
 	Detail   string
 	Disabled bool
+	model    *modelChoice
 }
 
 // FieldState tracks the current state of a single field.

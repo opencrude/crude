@@ -479,6 +479,10 @@ func (s *Screen) handleKey(msg tea.KeyPressMsg) ui.EventResult {
 	case tea.KeyTab:
 		s.cycleFocus(msg.Mod.Contains(tea.ModShift))
 	case tea.KeyEsc:
+		if marks := s.list.list.Marks(); marks.Count() > 0 {
+			marks.Clear()
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+		}
 		if s.filterOn {
 			s.deactivateFilter()
 			invalid |= ui.InvalidateLayout

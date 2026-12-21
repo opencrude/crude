@@ -496,7 +496,7 @@ func (slot *PrecompactionSlot) start(a *Agent, msgs []provider.ChatMessage, tool
 		}
 		slot.failures++
 		slot.retryAt = time.Now().Add(retry.Exponential(slot.failures, time.Second, retry.MaxCooldown))
-		slot.emit(AgentEvent{Type: "context_precompaction", Data: map[string]any{"phase": "failed", "request_id": job.requestID, "error": compactErrorText(job.err), "retry_in_seconds": time.Until(slot.retryAt).Seconds()}})
+		slot.emit(AgentEvent{Type: "context_precompaction", Data: map[string]any{"phase": "failed", "request_id": job.requestID, "error": CompactionErrorText(job.err), "retry_in_seconds": time.Until(slot.retryAt).Seconds()}})
 	}()
 	return true
 }
@@ -551,7 +551,7 @@ func (a *Agent) compactorFor(useMain bool, window, targetTokens int) *Agent {
 		compactor = a.contextCompactor(window)
 	}
 	if compactor == a {
-		compactor = NewAgent(a.Provider, a.Model, a.logger)
+		compactor = a.checkpointWriter(a.Provider, a.Model)
 		compactor.AgentID, compactor.TurnGeneration, compactor.Depth, compactor.ParentID = a.AgentID, a.TurnGeneration, a.Depth, a.ParentID
 		compactor.WorkDir, compactor.AsyncMgr, compactor.SubAgentMgr = a.WorkDir, a.AsyncMgr, a.SubAgentMgr
 		compactor.ContinuationContext, compactor.LatestHumanTurnState, compactor.WorkingTree = a.ContinuationContext, a.LatestHumanTurnState, a.WorkingTree

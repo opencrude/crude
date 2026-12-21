@@ -158,6 +158,56 @@ second, click the same row, and use F4 to check that its overview opened.
 Choose the click cell from the native grid, not a headless layout. Finish
 with `quit:F9`, and run the desktop and compact captures one at a time.
 
+For Language Tools actions, use a viewmodel test binary with
+`CRUDE_VISUAL_LANGUAGE_TOOL_ACTIONS=1` and
+`-test.run=^TestLanguageToolActionsVisualAcceptance$`. Use F4 to check that
+the collection has no Workspace servers or Server limit button and to focus
+the tools. Press Shift+F10 to open the selected tool's menu and Enter to
+choose Disable. Use F5 to check the footer feedback, then Enter to open the
+tool and F6 to check that its page has no tabs and has Enable on its action
+bar. Finish with `quit:F9`. The evidence
+file reads `PASS language tool actions`. Capture 160×40 and 80×24.
+
+For agent state icons, use a viewmodel test binary with
+`CRUDE_VISUAL_AGENT_STATES=1` and
+`-test.run=^TestAgentStateIconsVisualAcceptance$`. The fixture opens the
+Agents view with agents that ask a question, run, own a background command,
+are paused and are idle. Use F4 to check that **Current agents** lists them in
+that order with their icons and that no retired shape is painted, then
+`quit:F9`. The evidence file reads `PASS agent state icons`. Capture 160×40
+and 80×24.
+
+For agent rename and unsaved documents, set `CRUDE_VISUAL_AGENT_MENUS=1`
+and `-test.run=^TestAgentMenusVisualAcceptance$` on the viewmodel test binary.
+Use `type:Edited key:F2 key:F7 type:Atlas key:Enter key:F8 sleep:1.6 shot:workspace quit:F9`.
+Check **Rename agent…** on the inactive tab and the selected name in the
+prompt. The tab should read **Atlas** and the editor should keep its edit.
+Check **Unsaved documents (1)** in the Workspace panel header at 160×40 and 80×24.
+
+For the Agents page details, use a viewmodel test binary with
+`CRUDE_VISUAL_AGENT_DETAILS=1` and
+`-test.run=^TestWorkspaceAgentDetailsVisualAcceptance$`. Use F2 to show
+Previous agents in the sidebar, F3 to check the idle heading and select
+one agent, and Esc to clear. The selector must align above the row checks.
+Use F4 to open the
+Agents page. Optionally press F7 to mark a saved row and F8 to check
+`[-] 1 selected` and clear it. Use F5 to press Enter on the saved agent's row (the same activation
+as one click), F6 to check the header, the tiles and the **Back**, **Open
+agent** and **Delete** footer, and F6 again to scroll one page while the footer
+stays, then `quit:F9`. Check that the tabs, page and buttons align with
+the composer and the separators reach both edges of the dock.
+The evidence file reads `PASS agent details`. Capture
+160×40 and 80×24.
+
+For the running work that blocks an update, use a viewmodel test binary with
+`CRUDE_VISUAL_UPDATE_WORK=1` and
+`-test.run=^TestUpdateWorkVisualAcceptance$`. Use F4 to choose Restart to update
+while fourteen items run in three workspaces, F5 to check the list, its
+**Inspect** rows and the **Force Update Now** and **Cancel Update** footer,
+`key:Tab` and `type:build` to search, F6 to check the result, F7 to force the
+restart and check its note, then `quit:F9`. The evidence file reads
+`PASS update work`. Capture 160×40 and 80×24.
+
 For the Files menu, use a viewmodel test binary with
 `CRUDE_VISUAL_TREE_REVEAL=1` and
 `-test.run=^TestTreeDesktopRevealVisualAcceptance$`. Use F2 to open the
@@ -201,6 +251,14 @@ Available steps:
 | `sleep:<seconds>` | Wait without capturing. |
 | `mark:<label>` | Append the label and the Unix time in milliseconds to `marks.tsv` in the output folder. Put it right before an input step to time that input against an external observer. |
 | `shot[:label]` | Save an additional screenshot. |
+
+For the failed-server action, run the viewmodel test binary with
+`CRUDE_VISUAL_PROBLEMS_RESTART=1` and
+`-test.run=TestProblemsRestartVisualAcceptance`. Press F2, click **Restart
+failed servers**, then use `quit:F9`. Check that the warning remains visible
+and the footer says **Restart blocked. See Workspace.** The fixture writes
+`PASS problems restart` to `CRUDE_CAPTURE_EVIDENCE` after the program exits.
+Capture at 160×40 and 80×24; the narrow action wraps below the filter.
 
 Ready waits fail if the product exits or the window closes. A previous run's
 evidence is refused. `quit:` must be the last step; it checks the product exit,
@@ -339,6 +397,39 @@ already staged in `web`. The Commit button now shows seven files in three
 repositories. Quit with `quit:F9`. The connected test also checks the
 indexes, the reviewed discard, the commits and the unselected work.
 
+## Live composer attachments
+
+This check uses a real account and costs tokens. Use an isolated `CRUDE_HOME`
+with only the selected account and a disposable project. Enable turn logs
+only in that profile. Do not copy personal prompts or publish the logs.
+Run the built executable with `--workspace` pointing to the project. Use
+`scripts/tuishot.ps1` for one model at a time.
+
+1. Make `notes.txt` with a fresh random verification phrase and `panel.png`
+   with four different color quadrants. Do not put answers in the filenames.
+2. Open **New Session**. Press Ctrl+P, type `notes.txt`, press Enter to
+   mark it and Ctrl+Enter to attach it. Repeat for `panel.png`. Confirm
+   both chips are in the draft. Ask for the phrase and the four colors in
+   clockwise order from the top left. Do not mention tools in the prompt.
+3. Check the visible answer against the files. Check the **first** recorded
+   request for the exact text and native image bytes once each, and for
+   `read_file` among the available tools. The answer must take one request
+   and zero tool calls. Repeat with the text file alone in a fresh session.
+4. For cross-model compaction, configure a different Errand in the isolated
+   profile. Include a short synthetic WAV, MP4 and a labeled PDF on a main
+   connection that accepts them. Ask the agent to remember the phrase.
+   Run `/compact` and ask for it again. Check the exact characters in the
+   summary and the answer, not just how they look in the terminal.
+   Inspect the writer's recorded request: a text-only Ollama model gets no
+   images or binary files. An image-capable Ollama model can also get the PNG
+   and image previews. Anthropic Messages can also carry the PDF. Neither
+   protocol should receive raw WAV or MP4 data.
+5. Close the shell and stop only the isolated core. Remove the test profile.
+
+`TestPreparedAttachmentsDescribeDeliveredContentAcrossProtocols` checks
+encoding without a live account. `TestHumanCompactThroughALimitedErrandKeepsPromptToolsAndTask`
+checks that the continuation still receives the active image.
+
 ## Clipboard-image acceptance
 
 Windows Terminal normally owns Ctrl+V and Ctrl+Shift+V as terminal paste
@@ -429,6 +520,17 @@ two-color **Build pipeline** heading, **Test**
 and **Ship**, the curved arrow, the grid and the shadows at desktop and narrow
 sizes. Close the sidebar for a wider preview on a phone. F9 requires a
 drawing in the SVG tab, not a raster image tab.
+
+For inline rendering, use synthetic `.md` and `.typ` files. Put a plain
+title above 12 paragraphs like `Case 1: $x^2 + 1$ and $y_i = 2$ imply
+$z^3 + 3$ with $p = 4$.` Use distinct numbers for all 48 equations.
+Record opening the file, dragging across two lines from inside a drawing,
+clearing the selection, clicking one equation and pressing Esc. Repeat
+at a narrow width, choosing coordinates from the wrapped lines. Look for
+readable text before first paint, no stripes or blank intervals, selection
+behind the ink and only one open formula. Check the recording timestamps:
+the recorder can miss a short blink. `TestSixelInlineFirstFlushAndSelection`
+replays the writer's first flush without waiting for a later repair.
 
 `TestModelFileVisualAcceptance` with `CRUDE_VISUAL_MODEL_FILE=1` does the same
 for a 3D model tab. F2 opens a small cube through the real file open path. F9

@@ -51,13 +51,16 @@ type lspClientState struct {
 	client                  lspclient.Client
 
 	teardownErr error
-	cancel      context.CancelFunc
-	closing     bool
-	waiting     bool
-	stopped     bool
-	manual      bool
-	executable  string
-	lastUsed    time.Time
+	// retryAfterCleanup preserves an admitted restart while its old process
+	// finishes a bounded, initially uncertain shutdown.
+	retryAfterCleanup bool
+	cancel            context.CancelFunc
+	closing           bool
+	waiting           bool
+	stopped           bool
+	manual            bool
+	executable        string
+	lastUsed          time.Time
 	// workspacePull is the workspace diagnostic request loop of a server
 	// that offers it (lsp_workspace_pull.go).
 	workspacePull workspacePullState
@@ -416,6 +419,53 @@ func (m *Manager) reconcile() bool {
 		return true
 	}
 	m.mu.Lock()
+	// A bounded Stop may return before its exact process owner finishes. Only
+	// that owner's eventual joined result can release the retained reservation.
+	for key, state := range m.states {
+		if state.teardownErr == nil {
+			continue
+		}
+		result, complete := lspclient.ResolvePendingCleanup(state.teardownErr)
+		if !complete {
+			continue
+		}
+		if result != nil {
+			m.retainUnverifiedStopLocked(key, state, result)
+			m.mu.Unlock()
+			return true
+		}
+		if client, ok := state.client.(*leasedClient); ok {
+			// The store may be waiting for this manager. Never release its
+			// executable lease while holding the manager lock.
+			m.mu.Unlock()
+			client.once.Do(client.release)
+			m.mu.Lock()
+			if m.states[key] != state || state.client != client || state.teardownErr == nil {
+				m.mu.Unlock()
+				return true
+			}
+		}
+		m.retainUnverifiedStopLocked(key, state, nil)
+		retry := state.retryAfterCleanup
+		state.client, state.teardownErr, state.instance, state.retryAfterCleanup = nil, nil, "", false
+		if state.epoch != m.settingsGeneration {
+			delete(m.states, key)
+			for _, doc := range m.documents {
+				if doc.key == key {
+					doc.key, doc.opened, doc.syncedRevision = "", false, 0
+				}
+			}
+		} else if state.stopped || m.closed || m.paused && !state.manual || !m.settings.Enabled || m.analysisErrorLocked() != nil {
+			state.status, state.err = insight.LSPIdle, ""
+		} else if retry && m.keyWantedLocked(key) {
+			state.status, state.err, state.restarting = insight.LSPIdle, "", true
+		} else {
+			state.status, state.err = insight.LSPFailed, filepath.Base(state.cmd)+" stopped. Restart it to check files."
+		}
+		m.recomputeActiveStatusLocked()
+		m.mu.Unlock()
+		return true
+	}
 	if len(m.closedDocuments) > 0 {
 		doc := m.closedDocuments[0]
 		m.closedDocuments = m.closedDocuments[1:]
@@ -1098,6 +1148,7 @@ func (m *Manager) retainUnverifiedStopLocked(key string, state *lspClientState, 
 		state.lease.Retain("Language server teardown is unverified; inspect the retained producer before restarting.")
 	}
 	state.teardownErr = err
+	state.retryAfterCleanup = state.retryAfterCleanup || state.restarting
 	state.restarting, state.errorMessage = false, ""
 	m.captureServerEvidenceLocked(state)
 	state.closing, state.waiting, state.cancel = false, false, nil

@@ -35,7 +35,7 @@ type Orchestrator struct {
 	// run takes it before its next model request; a turn that ends first hands
 	// it to the session's exclusive compaction. compactionSealed closes
 	// acceptance at that hand-off, so a later request waits for the gate.
-	compactionRequest string
+	compactionRequest manualCompaction
 	compactionSealed  bool
 	// compactionWake is closed while compactionRequest is pending, so the
 	// turn's blocking waits end and the next step boundary compacts.
@@ -44,6 +44,13 @@ type Orchestrator struct {
 	// provider failure: from its "retry" event to the next event.
 	retryWaiting atomic.Bool
 	inputCh      chan turnRequest
+}
+
+// manualCompaction belongs to one turn under turnMu. Taking it ends the
+// wake-up, not the request: the same ID stays reserved through extraction.
+type manualCompaction struct {
+	id    string
+	taken bool
 }
 
 type turnRequest struct {
@@ -84,7 +91,7 @@ func (o *Orchestrator) reserveTurn(input provider.UserInput, deliveries []collab
 	o.turnGeneration++
 	o.turnCancel, o.turnCancelling = cancel, false
 	o.turnSealed = false
-	o.compactionRequest, o.compactionSealed, o.compactionWake = "", false, nil
+	o.compactionRequest, o.compactionSealed, o.compactionWake = manualCompaction{}, false, nil
 	o.retryWaiting.Store(false)
 	return turnRequest{input: input, ctx: ctx, generation: o.turnGeneration, deliveries: append([]collaboration.PendingDelivery(nil), deliveries...), recovery: recovery}, true
 }
@@ -122,7 +129,7 @@ func (o *Orchestrator) submitRecovery(checkpoint sessiondb.RecoveryCheckpoint) b
 	o.turnCancel = cancel
 	o.turnCancelling = false
 	o.turnSealed = false
-	o.compactionRequest, o.compactionSealed, o.compactionWake = "", false, nil
+	o.compactionRequest, o.compactionSealed, o.compactionWake = manualCompaction{}, false, nil
 	o.retryWaiting.Store(false)
 	copy := checkpoint
 	request := turnRequest{
@@ -211,7 +218,7 @@ func (o *Orchestrator) endTurn(generation uint64) []string {
 	o.turnCancel = nil
 	o.turnCancelling = false
 	o.turnSealed = false
-	o.compactionRequest, o.compactionSealed, o.compactionWake = "", false, nil
+	o.compactionRequest, o.compactionSealed, o.compactionWake = manualCompaction{}, false, nil
 	o.retryWaiting.Store(false)
 	o.RunID = ""
 	o.RunVersion = 0
@@ -285,24 +292,24 @@ func (o *Orchestrator) ResolveBlock(response conversation.BlockResponse) bool {
 	}
 }
 
-// requestCompaction gives a human compaction to the running turn. It reports
-// the request the turn will honour (an earlier one when already requested).
-// A stopping or ending turn does not accept it; the caller then waits for the
-// turn gate instead.
-func (o *Orchestrator) requestCompaction(operationID string) (string, bool) {
+// requestCompaction returns the turn's existing or newly accepted request.
+// Only an empty result permits the caller to reserve exclusive work.
+func (o *Orchestrator) requestCompaction(operationID string) manualCompaction {
 	if o == nil {
-		return "", false
+		return manualCompaction{}
 	}
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
+	// Stop and the turn-end handoff must not let a repeat bypass this ID.
+	if o.compactionRequest.id != "" {
+		return o.compactionRequest
+	}
 	if o.turnCancel == nil || o.turnCancelling || o.compactionSealed || o.closing.Load() {
-		return "", false
+		return manualCompaction{}
 	}
-	if o.compactionRequest == "" {
-		o.compactionRequest = operationID
-		close(o.compactionWakeLocked())
-	}
-	return o.compactionRequest, true
+	o.compactionRequest = manualCompaction{id: operationID}
+	close(o.compactionWakeLocked())
+	return o.compactionRequest
 }
 
 // observeRetryWait follows the turn's events: a request that failed and
@@ -335,17 +342,25 @@ func (o *Orchestrator) compactionWakeLocked() chan struct{} {
 	return o.compactionWake
 }
 
-// takeCompactionRequest consumes the request at a safe step boundary of the
-// exact turn generation that accepted it.
+// takeCompactionRequest starts a pending request once, at a step boundary.
 func (o *Orchestrator) takeCompactionRequest(generation uint64) string {
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
-	if generation != o.turnGeneration || o.turnCancelling {
+	if generation != o.turnGeneration || o.turnCancelling || o.compactionSealed ||
+		o.compactionRequest.id == "" || o.compactionRequest.taken {
 		return ""
 	}
-	id := o.compactionRequest
-	o.compactionRequest, o.compactionWake = "", nil
-	return id
+	o.compactionRequest.taken = true
+	o.compactionWake = nil
+	return o.compactionRequest.id
+}
+
+func (o *Orchestrator) finishCompactionRequest(generation uint64, id string) {
+	o.turnMu.Lock()
+	defer o.turnMu.Unlock()
+	if generation == o.turnGeneration && o.compactionRequest.taken && o.compactionRequest.id == id {
+		o.compactionRequest = manualCompaction{}
+	}
 }
 
 // sealCompactionRequests closes acceptance as the turn ends and returns the
@@ -353,13 +368,17 @@ func (o *Orchestrator) takeCompactionRequest(generation uint64) string {
 func (o *Orchestrator) sealCompactionRequests(generation uint64) string {
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
-	if generation != o.turnGeneration {
+	if generation != o.turnGeneration || o.compactionSealed {
 		return ""
 	}
 	o.compactionSealed = true
-	id := o.compactionRequest
-	o.compactionRequest, o.compactionWake = "", nil
-	return id
+	if o.compactionRequest.taken {
+		return ""
+	}
+	// Keep the pending ID visible to repeats until the exclusive operation
+	// is registered and endTurn releases this turn.
+	o.compactionWake = nil
+	return o.compactionRequest.id
 }
 
 func (o *Orchestrator) TurnActive() bool {

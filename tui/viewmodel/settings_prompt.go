@@ -51,6 +51,13 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 	case settingsui.PromptRemoveAgent:
 		spec.Title, spec.Question = "Remove agent", "Remove this agent?"
 		spec.Detail = fmt.Sprintf("Crude will remove %q from Settings. Running agents will continue.", msg.ID)
+		if len(msg.IDs) > 0 {
+			spec.Title, spec.Question = "Remove agents", fmt.Sprintf("Remove %d agents?", len(msg.IDs))
+			spec.Detail = "Crude will remove these agents from Settings. Running agents will continue.\n" + strings.Join(msg.IDs, "\n")
+			spec.DetailMaxLines = maxInt(1, m.height-10)
+			spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove agents", ActionID: ui.ConfirmActionYes}, {Label: "Keep agents", ActionID: ui.ConfirmActionCancel}}
+			break
+		}
 		spec.Severity = ui.ConfirmPromptDanger
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove agent", ActionID: ui.ConfirmActionYes}, {Label: "Keep agent", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRemoveAccount:
@@ -59,6 +66,11 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		spec.DetailMaxLines = maxInt(1, m.height-10)
 		spec.Severity = ui.ConfirmPromptDanger
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove account", ActionID: ui.ConfirmActionYes}, {Label: "Keep account", ActionID: ui.ConfirmActionCancel}}
+		if len(msg.IDs) > 0 {
+			spec.Title, spec.Question = "Remove accounts", fmt.Sprintf("Remove %d accounts?", len(msg.IDs))
+			spec.Detail = strings.Join(append([]string{"Crude will remove these accounts. Workspace or session overrides may need a new account.", ""}, msg.AccountUses...), "\n")
+			spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove accounts", ActionID: ui.ConfirmActionYes}, {Label: "Keep accounts", ActionID: ui.ConfirmActionCancel}}
+		}
 	case settingsui.PromptPlanReset:
 		if msg.PlanReset == nil {
 			return
@@ -153,8 +165,16 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 	var result ui.EventResult
 	switch state.request.Kind {
 	case settingsui.PromptRemoveAgent:
-		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.agent.confirm-remove", Payload: state.request})
+		id := "settings.agent.confirm-remove"
+		if len(state.request.IDs) > 0 {
+			id = "settings.agent.confirm-remove-group"
+		}
+		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: id, Payload: state.request})
 	case settingsui.PromptRemoveAccount:
+		if len(state.request.IDs) > 0 {
+			result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.confirm-remove-group", Payload: state.request.IDs})
+			break
+		}
 		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.confirm-remove", Payload: state.request.ID})
 	case settingsui.PromptPlanReset:
 		if state.request.PlanReset != nil {

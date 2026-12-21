@@ -3,12 +3,104 @@ package imagepreview
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
+
+// Measure distinct, uncached formulas with the real persistent cache enabled.
+// The clock ends when the worker can return the drawing, not at program exit.
+func BenchmarkInlineMathWithDiskCache(b *testing.B) {
+	src := NewSources()
+	src.dir = b.TempDir()
+	write := src.RenderWriter()
+	done := make(chan struct{})
+	go func() { defer close(done); write() }()
+	defer func() { src.Close(); <-done }()
+	o := FitOptions{Sources: src, MaxCols: 100, MaxRows: 1, CellWidth: 10, CellHeight: 20, Ink: color.White}
+	if err := WarmSVG(b.Context(), ""); err != nil {
+		b.Fatal(err)
+	}
+	i := 0
+	b.ReportAllocs()
+	for b.Loop() {
+		i++
+		if got, err := FitMath(b.Context(), fmt.Sprintf("x^2 + %d", i), MathOptions{}, o); err != nil || got.Pixels == nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestInlineTypstPassesBusyVectorWorkers(t *testing.T) {
+	if err := WarmTypst(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := WarmSVG(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	src := NewSources()
+	defer src.Close()
+	src.dir = ""
+	started := make(chan struct{}, cacheWorkers)
+	for i := range cacheWorkers {
+		src.vectors.Start(fmt.Sprint(i), func(ctx context.Context) (vector, error) {
+			started <- struct{}{}
+			<-ctx.Done()
+			return vector{}, ctx.Err()
+		}, nil)
+		<-started
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	got, err := FitTypst(ctx, "$a^2$", TypstOptions{}, FitOptions{Sources: src, MaxCols: 20, MaxRows: 2, Protocol: tea.ImageSixel})
+	if err != nil || !inked(got) {
+		t.Fatal("inline Typst waited for a block compiler", err)
+	}
+}
+
+func TestRenderWriterPublishesOrCancelsWithWorkspace(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		src := NewSources()
+		src.dir = t.TempDir()
+		write := src.RenderWriter()
+		o := FitOptions{Sources: src, MaxCols: 80, MaxRows: 4, CellWidth: 10, CellHeight: 20, Protocol: tea.ImageSixel}
+		const tex = `\frac{a}{b}`
+		key := o.slot("math-inline", []byte(tex), "")
+		got, err := FitMath(t.Context(), tex, MathOptions{}, o)
+		if err != nil || !inked(got) {
+			t.Fatal("formula did not draw", err)
+		}
+		if _, ok := key.read(o); ok {
+			t.Fatal("the renderer waited for storage instead of returning the picture")
+		}
+		if cancel {
+			src.Close()
+			write()
+			if _, ok := key.read(o); ok {
+				t.Fatal("published a queued drawing after workspace close")
+			}
+			continue
+		}
+		done := make(chan struct{})
+		go func() { defer close(done); write() }()
+		deadline := time.Now().Add(3 * time.Second)
+		saved, ok := key.read(o)
+		for !ok && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+			saved, ok = key.read(o)
+		}
+		src.Close()
+		<-done
+		if !ok || saved.Baseline != got.Baseline || !bytes.Equal(saved.Pixels.Pix, got.Pixels.Pix) {
+			t.Fatal("writer lost the drawing or its baseline")
+		}
+	}
+}
 
 func TestRenderCacheSurvivesFreshSources(t *testing.T) {
 	// The second render uses a new workspace cache. The entry must survive,

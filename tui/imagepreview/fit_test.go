@@ -99,6 +99,35 @@ func TestClassifySeparatesEmbeddedFilesAndAddresses(t *testing.T) {
 	}
 }
 
+func TestInlinePNGReuseKeepsEachDrawing(t *testing.T) {
+	for _, w := range []int{24, 0, 62, 15, 450, 13} {
+		canvas := image.NewNRGBA(image.Rect(0, 0, w, 24))
+		for y := range 24 {
+			for x := range w {
+				canvas.SetNRGBA(x, y, color.NRGBA{uint8(x), uint8(y), uint8(w), uint8(1 + x%255)})
+			}
+		}
+		res, size := TerminalResource(canvas, tea.ImageKitty)
+		if w == 0 {
+			if res != nil || size != 0 {
+				t.Fatal("published a failed encode")
+			}
+			continue
+		}
+		var data bytes.Buffer
+		if !res.WritePNG(&data) || size != data.Len() {
+			t.Fatal("missing or mis-sized Kitty upload")
+		}
+		got, err := png.Decode(&data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pixels, ok := got.(*image.NRGBA); !ok || pixels.Rect != canvas.Rect || !bytes.Equal(pixels.Pix, canvas.Pix) {
+			t.Fatalf("wrong pixels after reusing the encoder at width %d", w)
+		}
+	}
+}
+
 // The icon is drawn with the style sheet of the current color scheme, grows
 // to two rows so the cell preview stays legible, and keeps its aspect.
 func TestFitDrawsStyledSVGForTheColorScheme(t *testing.T) {

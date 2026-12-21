@@ -19,13 +19,14 @@ import (
 type actorControlRuntime struct{ actor *actor }
 
 type actorControlCommand struct {
-	caller  control.Caller
-	target  control.Target
-	request *control.Request
-	result  chan control.Result
-	resolve chan controlResolveResult
-	observe chan controlObserveResult
-	ctx     context.Context
+	peerSettings bool // derived by the actor, never supplied by a caller
+	caller       control.Caller
+	target       control.Target
+	request      *control.Request
+	result       chan control.Result
+	resolve      chan controlResolveResult
+	observe      chan controlObserveResult
+	ctx          context.Context
 }
 
 type controlResolveResult struct {
@@ -172,6 +173,10 @@ func (a *actor) controlCaller(caller control.Caller, target control.Target) (cor
 }
 
 func (a *actor) controlCallerContext(ctx context.Context, caller control.Caller, target control.Target) (coreprotocol.Owner, error) {
+	return a.checkControlCaller(ctx, caller, target, nil)
+}
+
+func (a *actor) checkControlCaller(ctx context.Context, caller control.Caller, target control.Target, command *actorControlCommand) (coreprotocol.Owner, error) {
 	if fault := caller.Validate(); fault != nil {
 		return coreprotocol.Owner{}, fault
 	}
@@ -211,8 +216,22 @@ func (a *actor) controlCallerContext(ctx context.Context, caller control.Caller,
 				return coreprotocol.Owner{}, errors.New("control caller root session unavailable")
 			}
 		}
-		if root.SessionID == "" || target.SessionID != "" && target.SessionID != root.SessionID {
-			return coreprotocol.Owner{}, errors.New("control cannot reach a foreign session")
+		if root.SessionID == "" {
+			return coreprotocol.Owner{}, errors.New("control caller root session unavailable")
+		}
+		if target.SessionID != "" && target.SessionID != root.SessionID {
+			// Only actor admission may inspect the workspace's open sessions.
+			// Worker-side caller checks and all other commands stay own-session.
+			var q settingsRead
+			if command == nil || command.request == nil || command.request.CommandID != "settings.get" ||
+				controlDecode(command.request.Input, &q) != nil || q.Scope != "session" {
+				return coreprotocol.Owner{}, errors.New("use settings.get with scope session for another session's model settings")
+			}
+			peer := a.ws.SessionsByID[target.SessionID]
+			if peer == nil || peer.Incognito || a.ws.BackendSession(target.SessionID) == nil {
+				return coreprotocol.Owner{}, errors.New("select an open, non-Incognito session in this workspace")
+			}
+			command.peerSettings = true
 		}
 		return coreprotocol.Owner{ClientID: "agent:" + caller.AgentID, Epoch: participant.RuntimeEpoch}, nil
 	}
@@ -299,7 +318,7 @@ func (a *actor) resolveControlAsync(command *actorControlCommand, descriptor con
 }
 
 func (a *actor) admitControl(command *actorControlCommand) {
-	owner, err := a.controlCaller(command.caller, command.target)
+	owner, err := a.checkControlCaller(a.ctx, command.caller, command.target, command)
 	if err != nil {
 		switch {
 		case command.resolve != nil:
@@ -569,7 +588,9 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		}
 	}
 	run, apply, finish, handled := a.prepareControlHistory(in, owner)
-	if !handled {
+	if command.peerSettings {
+		run, apply, handled = a.prepareSettingsRead(in, true)
+	} else if !handled {
 		run, apply, handled = a.prepareControlDomain(in, owner)
 	}
 	var lifecycle *workspace.SessionLifecycleOperation

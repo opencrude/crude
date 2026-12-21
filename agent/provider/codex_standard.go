@@ -246,12 +246,14 @@ func (s *CodexStandard) ModelsURL(base *url.URL, cursor string) *url.URL {
 func (s *CodexStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 	var result struct {
 		Models []struct {
-			Slug             string `json:"slug"`
-			DisplayName      string `json:"display_name"`
-			ContextWindow    int    `json:"context_window"`
-			MaxContextWindow int    `json:"max_context_window"`
-			ID               string `json:"id"`
-			Name             string `json:"name"`
+			Slug             string   `json:"slug"`
+			DisplayName      string   `json:"display_name"`
+			ContextWindow    int      `json:"context_window"`
+			MaxContextWindow int      `json:"max_context_window"`
+			ID               string   `json:"id"`
+			Name             string   `json:"name"`
+			Inputs           []string `json:"input_modalities"`
+			ParallelTools    bool     `json:"supports_parallel_tool_calls"`
 			// ServiceTiers are the tiers this model offers the signed-in
 			// plan (openai/codex ModelInfo.service_tiers); absent means the
 			// listing does not say.
@@ -282,6 +284,18 @@ func (s *CodexStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 			name = id
 		}
 		info := ModelInfo{ID: id, Name: name, ContextWindow: m.ContextWindow, MaxContextWindow: m.MaxContextWindow}
+		// Lack of parallel calls says nothing about sequential calls.
+		if m.ParallelTools {
+			info.ToolSupport = new(true)
+		}
+		// Codex declares text, image and audio here. File input and the
+		// separate Video Understanding app do not use this enumeration.
+		if m.Inputs != nil {
+			info.InputSupport = map[string]bool{
+				ModalityAudio: slices.Contains(m.Inputs, ModalityAudio),
+				ModalityImage: slices.Contains(m.Inputs, ModalityImage),
+			}
+		}
 		if info.ContextWindow <= 0 {
 			info.ContextWindow = max(0, info.MaxContextWindow)
 		}

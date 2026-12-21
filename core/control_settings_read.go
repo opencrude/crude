@@ -31,7 +31,31 @@ type settingsAccount struct {
 	OAuthPresent  bool   `json:"oauth_present"`
 }
 
-func (a *actor) prepareSettingsRead(in control.Request) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
+// A peer may inspect the effective route and the session's explicit pins.
+// Never expose unrelated configuration, URLs, credentials or instructions.
+func peerConnectionField(name string) bool {
+	switch name {
+	case "main_agent", "value.Model", "value.ProviderID", "value.account_id", "value.APIStandard", "value.ThinkingEffort":
+		return true
+	}
+	for _, prefix := range []string{"value.Agents.Categories.", "overrides."} {
+		if path, ok := strings.CutPrefix(name, prefix); ok {
+			// Only direct role fields. A key such as skill_modes.Model is
+			// not a connection setting, even though its final name matches.
+			role, field, found := strings.Cut(path, ".")
+			if !found || role == "" {
+				return false
+			}
+			switch field {
+			case "Model", "Provider", "account_id", "APIStandard", "ThinkingEffort", "ModelModalities", "ModelSupportsTools", "ModelContextWindow", "ModelMaxOutput", "service_tier", "inherit":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *actor) prepareSettingsRead(in control.Request, peer bool) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
 	var q settingsRead
 	if err := controlDecode(in.Input, &q); err != nil {
 		return controlFailure(in, control.Invalid, err.Error())
@@ -41,6 +65,9 @@ func (a *actor) prepareSettingsRead(in control.Request) (func(context.Context) c
 	}
 	if q.Scope == "" {
 		q.Scope = "workspace"
+	}
+	if peer && (in.CommandID != "settings.get" || q.Scope != "session") {
+		return controlFailure(in, control.Denied, "Only session connection settings are available.")
 	}
 	var source any
 	accounts := map[string]settingsAccount{}
@@ -82,6 +109,12 @@ func (a *actor) prepareSettingsRead(in control.Request) (func(context.Context) c
 			_ = json.Unmarshal(raw, &overlay)
 		}
 		page := map[string]any{"scope": q.Scope, "revision": revision}
+		if q.Scope == "session" {
+			page["session_id"] = in.Target.SessionID
+			if peer {
+				page["connection_only"] = true
+			}
+		}
 		key := "effective"
 		if q.Scope == "application" {
 			key = "application"
@@ -95,7 +128,7 @@ func (a *actor) prepareSettingsRead(in control.Request) (func(context.Context) c
 		// Bind continuation to the caller's exact selection and both layers.
 		cursor := q.Cursor
 		q.Cursor = ""
-		stamp := entityRevision([]any{q, in.Target.SessionID, revision, base, source})
+		stamp := entityRevision([]any{q, in.Target.SessionID, peer, revision, base, source})
 		start := 0
 		if cursor != "" {
 			id, pos, _ := strings.Cut(cursor, ":")
@@ -109,11 +142,14 @@ func (a *actor) prepareSettingsRead(in control.Request) (func(context.Context) c
 		var sections, protected, large []string
 		values, explicit := map[string]any{}, map[string]any{}
 		path := strings.ToLower(q.Path)
+		if q.Scope == "session" && (path == "agents" || strings.HasPrefix(path, "agents.")) {
+			path = "value." + path
+		}
 		words := strings.Fields(strings.ToLower(q.Query))
 		index, returned, budget := 0, 0, 6200
 		more := false
 		visit := func(name string, v reflect.Value) {
-			if more || ctx.Err() != nil {
+			if more || ctx.Err() != nil || peer && !peerConnectionField(name) {
 				return
 			}
 			section, _, _ := strings.Cut(name, ".")
@@ -121,7 +157,7 @@ func (a *actor) prepareSettingsRead(in control.Request) (func(context.Context) c
 				sections = append(sections, section)
 			}
 			lower := strings.ToLower(name)
-			if overview {
+			if overview && !peer {
 				switch lower {
 				case "editor.tab_size", "editor.word_wrap", "theme.preset", "ui.use_nerd_font", "agents.enabled", "memory_enabled", "multi_agent", "main_agent", "value.model", "value.thinkingeffort":
 				default:
@@ -206,6 +242,9 @@ func (a *actor) prepareSettingsRead(in control.Request) (func(context.Context) c
 		if overview || returned == 0 {
 			page["sections"] = sections
 			page["hint"] = `Use path for a section or field, or query for keywords. Auto Review: safety.auto_permission. Agent models: agents.Categories.`
+			if peer {
+				page["hint"] = `Only model and account settings are available. Use value.Agents.Categories.default for the main agent or overrides for session choices.`
+			}
 		}
 		if more {
 			if returned == 0 {

@@ -127,8 +127,7 @@ func (style RowMarkStyle) gutters(width int, marks *RowMarks, compact bool) RowG
 }
 
 // RowGutters is the single paint and hit geometry for checked collections.
-// A dense list may already have hierarchy controls in the first column;
-// expose marking through its trailing menu until selection mode starts.
+// Hierarchy controls and content start after the leading checkbox.
 type RowGutters struct{ Left, Right int }
 
 // ResourceGutters reserves checkboxes for selection tasks, and a menu
@@ -188,21 +187,14 @@ func (l *List) RowGutters(width int) RowGutters {
 	return l.markStyle.gutters(width, &l.marks, l.compact)
 }
 
-func (t *Table) paintMarks(buf *surface.CellBuffer, x, y int, checked, header, showMenu bool, bg cell.Color) {
-	if t.actionWidth() != 0 {
-		t.gutters().Paint(buf, t.tokens, x, y, t.Bounds().W, checked && len(t.rows) > 0, header, t.marks.Count() > 0, showMenu, bg)
-	}
-}
-
 // Paint uses the same gutters as the collection hit test.
-func (g RowGutters) Paint(buf *surface.CellBuffer, tokens *TokenSet, x, y, width int, checked, header, anyMarked, showMenu bool, bg cell.Color) {
+func (g RowGutters) Paint(buf *surface.CellBuffer, tokens *TokenSet, x, y, width int, checked, showMenu bool, bg cell.Color) {
 	if tokens == nil || g.Right == 0 && g.Left == 0 {
 		return
 	}
 	box := RowCheckbox{W: CheckboxWidth, H: 1, Checked: checked}
-	box.Mixed = header && !checked && anyMarked
 	role, menu := ColorMuted, ColorMuted
-	if box.Checked || box.Mixed {
+	if box.Checked {
 		role = ColorAccent
 	}
 	if bg.Equal(tokens.Color(ColorAccent)) {
@@ -212,12 +204,24 @@ func (g RowGutters) Paint(buf *surface.CellBuffer, tokens *TokenSet, x, y, width
 	if g.Left > 0 {
 		box.Paint(buf, x, y, tokens, bg, role, StateDefault)
 	}
-	if !header && showMenu && g.Right > 0 {
+	if showMenu && g.Right > 0 {
 		buf.WriteString(x+width-min(2, g.Right), y, "…", tokens.Color(menu), bg, 0)
 	}
 }
 func (t *Table) groupEvent(ctx EventContext, evt Event) (EventResult, bool) {
-	return RowGroup[TableRow]{Marks: &t.marks, Action: t.context, Width: t.Bounds().W, Gutters: t.gutters(), Header: t.showHeader, Index: t.sel.Index(), Rows: t.rows, Key: t.rowID, At: t.rowAt, Select: t.SelectIndex}.Handle(ctx, evt)
+	if t.showHeader && evt.Kind == EventMouseClick && ctx.LocalY == 0 {
+		if t.markStyle == RowChecks && t.gutters().Left > 0 && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalX >= 0 && ctx.LocalX < CheckboxWidth {
+			if t.marks.Count() == len(t.rows) {
+				t.marks.Clear()
+			} else {
+				t.MarkAll()
+			}
+			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}, true
+		}
+		result := t.selectionHeader().Handle(ctx, evt, t.selectionRect())
+		return result, result.Handled
+	}
+	return RowGroup[TableRow]{Marks: &t.marks, Action: t.context, Width: t.Bounds().W, Gutters: t.gutters(), Index: t.sel.Index(), Rows: t.rows, Key: t.rowID, At: t.rowAt, Select: t.SelectIndex}.Handle(ctx, evt)
 }
 
 // SetRowActions enables the same checkboxes, menu and gestures as Table.
@@ -290,7 +294,6 @@ type RowGroup[T any] struct {
 	Action       string
 	Width, Index int
 	Gutters      RowGutters
-	Header       bool
 }
 
 // Handle returns false for ordinary navigation and activation.
@@ -327,14 +330,6 @@ func (g RowGroup[T]) Handle(ctx EventContext, evt Event) (EventResult, bool) {
 		}
 		hit := g.Gutters.Left > 0 && ctx.LocalX >= 0 && ctx.LocalX < CheckboxWidth
 		more := g.Gutters.Right > 0 && ctx.LocalX >= g.Width-min(3, g.Gutters.Right) && ctx.LocalX < g.Width
-		if hit && g.Header && ctx.LocalY == 0 {
-			if marks.Count() == len(rows) {
-				marks.Clear()
-			} else {
-				marks.SelectAll(len(rows), key)
-			}
-			return result, true
-		}
 		i := g.At(ctx.LocalY)
 		if i < 0 || i >= len(rows) || key(i) == "" {
 			return EventResult{}, false
@@ -347,9 +342,10 @@ func (g RowGroup[T]) Handle(ctx EventContext, evt Event) (EventResult, bool) {
 			marks.Extend(len(rows), index, i, key)
 		case hit || evt.MouseClick.Mod.Contains(tea.ModCtrl):
 			marks.Toggle(key(i))
-		case marks.Count() > 0:
-			marks.Clear()
 		default:
+			// A plain click keeps the checked rows. It moves the cursor
+			// or opens the row as the collection's own click rule says;
+			// only Esc, Clear or Deselect all release the group.
 			return EventResult{}, false
 		}
 		g.Select(i)
@@ -387,28 +383,6 @@ func selectionItems(m *RowMarks, all func()) []ContextMenuItem {
 		items = append(items, ContextMenuItem{Label: "Clear selection", Detail: "Esc", Action: m.Clear})
 	}
 	return items
-}
-
-// InsetActions uses the trailing padding already painted by sidebar rows.
-// This is a touch target, not a second column to deduct from the row width.
-func InsetActions(compact bool) RowGutters {
-	if compact {
-		return RowGutters{Right: 1}
-	}
-	return RowGutters{}
-}
-
-// PaintInset marks an explicit selection on the row's own background. A compact
-// menu uses this same cell and never displaces a badge.
-func (m *RowMarks) PaintInset(buf *surface.CellBuffer, tokens *TokenSet, x, y int, id string, showMenu bool) {
-	if tokens == nil || id == "" {
-		return
-	}
-	if m.Has(id) {
-		buf.WriteString(x, y, CheckIcon.ForFont(tokens.NerdFont()), tokens.Color(ColorAccent), buf.Get(x, y).BG, 0)
-	} else if showMenu {
-		buf.WriteString(x, y, "…", tokens.Color(ColorMuted), buf.Get(x, y).BG, 0)
-	}
 }
 
 // Menu adds touch selection for dense collections without a permanent gutter.

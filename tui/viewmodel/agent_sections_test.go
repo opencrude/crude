@@ -9,6 +9,7 @@ import (
 	"crude/agent/collaboration"
 	"crude/agent/memory"
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
 	"crude/workspace"
 	"crude/workspace/agentstate"
@@ -199,8 +200,9 @@ func TestAgentsSearchFindsCurrentAndPreviousAgents(t *testing.T) {
 	}
 }
 
-// Ctrl+Alt+S and a double click open a saved agent from Previous agents. It
-// becomes this run's agent and leaves Previous agents.
+// Ctrl+Alt+S and Enter, or one click as on a workspace row, open a saved
+// agent from Previous agents. It becomes this run's agent and leaves
+// Previous agents.
 func TestPreviousAgentOpensFromTheAgentsView(t *testing.T) {
 	for _, keyboard := range []bool{true, false} {
 		t.Run(mapBool(keyboard, "keyboard", "mouse"), func(t *testing.T) {
@@ -219,12 +221,8 @@ func TestPreviousAgentOpensFromTheAgentsView(t *testing.T) {
 				_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 				runAppCommand(t, app, cmd)
 			} else {
-				rows := agentsPanel(t, app)
-				clickAgentsPanel(t, app, rows, "Fix compiler")
-				if app.ActiveSession != nil && app.ActiveSession.SessionID == "saved-a" {
-					t.Fatal("one click opened a saved agent; resource rows open on the second")
-				}
-				clickAgentsPanel(t, app, rows, "Fix compiler")
+				// The reported defect: one click only selected the row.
+				clickAgentsPanel(t, app, agentsPanel(t, app), "Fix compiler")
 			}
 			if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-a" {
 				t.Fatalf("the saved agent did not open: %+v", app.ActiveSession)
@@ -259,13 +257,13 @@ func TestPreviousAgentMenu(t *testing.T) {
 			switch {
 			case !item.Disabled && item.Label == "Open agent":
 				open = item.Action
-			case !item.Disabled && item.Label == "Clear agent…":
+			case !item.Disabled && item.Label == "Delete agent…":
 				clearAvailable = item.Action != nil
 			}
 		}
 	}
 	got := strings.Join(labels, ",")
-	if got != "Open agent,Clear agent…,Copy title,Copy agent name,Copy first prompt,New agent,New incognito agent,New agent with,Show previous agents,Select,Select all" || open == nil || !clearAvailable {
+	if got != "Open agent,Rename agent…,Delete agent…,Copy title,Copy agent name,Copy first prompt,New agent,New incognito agent,New agent with,Show previous agents,Select,Select all" || open == nil || !clearAvailable {
 		t.Fatalf("menu=%s open=%v clear=%v", got, open != nil, clearAvailable)
 	}
 	open()
@@ -324,11 +322,12 @@ func TestAgentsSearchAndHoverUseSavedSummaryAndFindFoldedChildren(t *testing.T) 
 		t.Fatalf("missing saved title details on hover: %+v", target)
 	}
 	row := findSidebarAgent(t, app, "child")
-	if row.Icon != "●" || row.Detail != "running" || strings.Contains(row.Tooltip, "minimized") {
+	running := agentRunningIcon.ForFont(panelchrome.NerdFont(app.Theme))
+	if row.Icon != running || row.Detail != "running" || strings.Contains(row.Tooltip, "minimized") {
 		t.Fatalf("running child without a tab was painted as minimized: %+v", row)
 	}
 	app.MinimizeAgent("child")
-	if row = findSidebarAgent(t, app, "child"); row.Icon != "●" || row.Detail != "running" || !strings.Contains(row.Tooltip, "Tab minimized") {
+	if row = findSidebarAgent(t, app, "child"); row.Icon != running || row.Detail != "running" || !strings.Contains(row.Tooltip, "Tab minimized") {
 		t.Fatalf("explicitly minimized child lost its running state: %+v", row)
 	}
 	for range "link flag" {
@@ -420,10 +419,7 @@ func TestPreviousAgentsShowSavedTreeAndFindFoldedDescendants(t *testing.T) {
 	rows = agentsPanel(t, app)
 	clickAgentsFold(t, app, rows, "Mira")
 	rows = agentsPanel(t, app)
-	clickAgentsPanel(t, app, rows, "Find broken links")
-	if app.ActiveSession != nil && app.ActiveSession.SessionID == "saved-a" {
-		t.Fatal("one click opened the parent")
-	}
+	// One click on a saved subagent opens its parent's conversation.
 	clickAgentsPanel(t, app, rows, "Find broken links")
 	if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-a" {
 		t.Fatal("saved child did not open its parent")

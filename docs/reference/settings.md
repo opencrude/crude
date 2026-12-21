@@ -223,7 +223,8 @@ choice) shows **Removed account**, never the ID, and cannot select it again.
 Additional request headers use a native **key/value table**
 (`ui.KeyValuesFieldState`): Header/Value captions, Add header, row removal, and normal
 editing/navigation. There is no inherited read-only header view. Secret fields
-stay masked and refuse clipboard commands.
+stay masked and refuse Copy and Cut. To paste into **Server address** or
+**API key** when the terminal takes Ctrl+V, right-click the field and choose **Paste**.
 
 Header names are public and header values are write-only. The core sends a
 connected shell each stored header's name (`AccountView.HeaderNames`), never
@@ -1045,13 +1046,17 @@ rows. Rows from legacy sessions that predate attribution use the session's
 current model as an explicit display fallback only.
 
 **Model modalities are request contracts.** Image, PDF, audio, and video
-toggles publish the complete per-role capability snapshot used by `read_file`.
+toggles publish the complete per-role capability snapshot used by `read_file`
+and by requests that replay earlier attachments. Turning all four off
+selects text only. An unset selection is not the same as turning them off.
+When Errand writes a checkpoint, its own selection applies to the summary
+request, not to the main agent's retained files.
 When a supported binary is read, its bytes are attached to that tool result in
 the same agent turn; success never means "queued for a later prompt." The wire
 encoder maps the neutral attachment to the resolved protocol: OpenAI-compatible
 `image_url`, `file`, `input_audio`, or `video_url`; Responses/Codex
-`input_image` or `input_file`; Responses `input_audio` with a data URL for
-WAV, MP3, M4A, Ogg and WebM, and `input_video_reference` with client-side
+`input_image`, `input_file` or `input_audio` with a data URL for
+WAV, MP3, M4A, Ogg and WebM; Responses `input_video_reference` with client-side
 [`video_read`](https://developers.openai.com/api/docs/guides/tools-video-understanding); Anthropic `image` or `document`; Gemini
 `inlineData` parts (inside `functionResponse.parts` for tool results);
 Gemini Interactions `image`, `audio`, `video` or `document` content; and Ollama
@@ -1060,10 +1065,60 @@ outputs as attributed evidence. Client reads use only bytes in the active
 request, identified by SHA-256, never model-provided paths. Install FFmpeg and
 ffprobe on the core host for metadata, cropped frames and soundtrack intervals.
 Each read is limited to 120 seconds, 120 frames, 24 megapixels and 24 MiB of
-encoded frames. The original video is not uploaded to the Files API.
+encoded frames. Client reads do not upload the original to the Files API.
+Account model lists can supply input and tool capabilities. Explicit
+account evidence takes precedence over public model cards in the picker.
+For a bare model ID shared by resellers, models.dev's OpenRouter section
+can identify a unique publisher. Prefer that publisher's own input and
+tool declarations when present, without changing price or window selection.
+The picker also excludes inputs the selected protocol cannot carry or the
+connection has rejected. A local preview or a separate hosted app does
+not add native video support. This does not change saved role overrides.
+
+Crude applies an account's explicit input exclusions when replaying
+media, including Ollama's vision capability from `/api/tags`. On a direct
+Codex sign-in, Crude can also check image and audio support on the first
+media request. The model catalog retains listing evidence for six hours.
+A missing declaration is unknown. A failed lookup does not stop the turn.
+Changing accounts never reuses another account's
+verdict. Switching back to a compatible model restores the original media
+from the retained context without another file read.
+
+If a gateway explicitly rejects the native video tool, reference or a
+specific image, PDF, audio or video input type, Crude retries with a labeled projection of the retained bytes before
+any model output. It does not rerun the tool or reopen the file. The model
+catalog remembers the rejected feature for seven days on that route, account
+and model. A video rejection does not turn off audio or change model settings.
+With video and image inputs enabled, an interactive agent can still request
+metadata, cropped frames at up to 120 fps, and supported audio intervals from
+the original local recording. This includes intervals outside the preview.
+Crude offers `video_read` as an ordinary function only on requests with
+eligible retained video, and only if the name is free. The local decoder
+uses the same limits as native reads. The function is not a native provider
+tool. An attachment notice distinguishes local reads, preview only and
+missing frames. A cached rejection still permits local reads.
+
+**Codex Video Understanding.** With a direct **Sign in with ChatGPT**
+connection, ask Crude to use *hosted Codex Video Understanding* on an MP4
+or WebM. A normal `read_file` checks the account's apps when the recording
+is available. A model name or subscription tier does not prove access.
+Enable video, images and audio: even a silent frame request can upload
+the whole recording, including sound. Local reads remain the default.
+
+Choose **Upload to OpenAI** to allow one recording for the current turn.
+OpenAI may retain the file. **Keep local** refuses that upload, not the
+preview frames or audio already sent to the model. Auto Review and YOLO
+cannot approve the upload. A proxy cannot borrow a ChatGPT sign-in.
+See [Codex video delivery](codex-tools.md#codex-video-delivery).
+
 For audio and video without a native route, Crude can generate
 an explicitly labeled six-second preview with FFmpeg on the core host.
-Image-capable routes receive a contact sheet or waveform; `read_file` with
+The video preview scans small frames every 20 ms, reports the largest
+changes and selects up to 12 timed thumbnails for the contact sheet.
+The scan samples the recording; it cannot rule out a brief change or
+recover frames the source did not capture. With video and
+audio enabled, the preview can include the matching soundtrack if the
+connection accepts WAV audio. `read_file` with
 `media_preview: true` also works for text-only routes and reports measurements,
 not speech or a description of a scene. `start_ms` selects the interval.
 The decoder receives bounded input through a pipe, with no network or file
@@ -1539,10 +1594,22 @@ of the last row. A deck already open retains its unsaved draft until closed.
 Named rows and built-in rows open their own session overrides;
 the default-agent picker separately selects the root profile. Enter on Account or Model opens a
 filterable picker page. Filter inputs use `FilterSurface`
-(`ColorPopupSubtleBg`), never the dock fill. Docked forms are compact:
+(`ColorPopupSubtleBg`), never the dock fill. On wide panes the forms are compact:
 title + rule, one line per field, a shared value column — every
 second-column value (nav columns, cycle controls, and single-line
 editors such as `Compact context at Auto`) paints in that one column.
+
+On a phone, open **Menu → Session Settings** from an agent tab or use
+`/settings`. The separate **Settings** destination still opens the shared
+Application and Workspace navigator. Focused session settings use the whole
+narrow agent pane, without replacing the session, chat or draft. Role names
+sit above the model and account. A short **From** label names an inherited
+source. Account, model and default-agent choices share the same picker.
+Tap the filter to type. Scroll the form or results independently of the
+buttons. **Apply** stages a role, **Save** saves the session, and **Cancel**
+returns to the original draft. Reopening an already open panel must not
+rebuild a half-edited form or replace its Cancel snapshot.
+
 Enter **Auto** for **Compact context at** to let Crude decide from cost and
 capacity and prepare checkpoints in the background (see
 [adaptive context handling](adaptive-context.md#when-to-compact-adaptive-policy-and-background-preparation)).
@@ -1771,44 +1838,55 @@ project**, **Installed** and **All** filters select the project snapshot,
 observed installations or the full catalog. A project tool marked **Ready**
 has a resolved executable; this is not a claim that its server is running.
 A running count lists only connected instances for this workspace and exact
-installation or configured command. Overview shows each resolved root and
+installation or configured command. The tool page shows each resolved root and
 program. A server waiting for a slot is not running. The Problems footer
 counts connected instances across the whole workspace.
 
-Right-click a tool, or select it and press **Shift+F10**. Start, Stop and
-Restart act only on that tool's servers. They are also available in Details.
+Right-click a tool, or select it and press **Shift+F10**. The menu and the
+tool page offer the same actions: **Start** or **Stop** by the live state and
+**Restart** act only on that tool's servers; **Enable** and **Disable** change
+the saved configuration and apply automatically; **Remove** deletes a server
+that you added, or turns off a catalog suggestion that has no program and
+takes it out of **This project** (choose **All**, then **Enable**, to use it
+again); **Delete…** opens the exact removal review of a Crude-installed
+program. The menu also has **Edit configuration** and **Open
+details**. Select several rows, or all results, to get the same actions for
+the whole selection; each acts only on the tools it applies to, so a mixed
+selection still offers Remove and Delete…. Each action reports its
+result in the shell's feedback line, for example "gopls is off for this
+workspace." or "Crude is restarting 3 tools.". After a saved Enable or
+Disable, **This project** follows the project check without a manual
+Refresh.
+
 A stopped server waits for an explicit Start; background checks do not start
 it again. When the open file's server is stopped, Problems and the editor
 status offer **Start** for that server only; other stopped servers stay
-stopped. **Workspace servers** has **Start all**, **Stop all** and **Restart
-all**. These actions never affect another workspace. The command palette
+stopped. These actions never affect another workspace. The command palette
 opens this page with **Manage Language Servers**; **Restart Language Servers**
-there is the same Restart all. Enable and Disable
-change the saved configuration instead; they apply automatically. Launch
-lists the configurations that share a tool. Removing a custom configuration
-does not uninstall a program. Only Crude-installed tools offer removal review.
+there restarts every server of the workspace. The tool page lists the configurations
+that share a tool. Deleting a server that you added does not delete its
+program. Only Crude-installed programs offer **Delete…**; Crude cannot delete
+programs installed outside Crude.
 
 In Workspace scope, the table shows **Start priority** (**Priority** on
-narrow screens). Choose **Set start priority…** in a tool's row menu or edit the
-field in Overview. It controls which eligible server starts when a slot
+narrow screens). Edit it on the tool page. It controls which eligible server starts when a slot
 opens. Zero starts first; the default is 1000. At an equal rank, open editor
 work comes first when choosing new starts;
 already queued requests keep their order. A priority change does not interrupt
 live work or move a workspace ahead of another workspace in the core queue.
-**Server limit**, next to **Workspace servers** on the action bar, opens
-the process quota in Code Intelligence.
+The process quota is **Server limit** in Code Intelligence.
 
-Installed tools show their source in Overview, including on narrow screens.
+Installed tools show their source on the tool page, including on narrow screens.
 Managed tools also have Files and exact, copyable installation provenance.
-The store retains its audit history; Language Tools does not show a History
-tab. External programs cannot be removed by Crude.
+The store retains its audit history; Language Tools does not show it.
+External programs cannot be deleted by Crude.
 
 **Set up servers with Errand** opens the project-wide native setup review.
 The same action on a missing tool's detail reviews only that tool, using the
 current project generation. If different packages share the same command, use
 the project-wide review to choose between them. A stale project requires refresh.
 
-**Remove** and **Review unused tools…** prepare an exact review of managed folders,
+**Delete…** and **Review unused tools** prepare an exact review of managed folders,
 their files and measured bytes before showing a native confirmation with Cancel
 focused. Unused means no recorded workspace use, not permission to delete a live
 process. The core binds the one-shot review to the authenticated shell and

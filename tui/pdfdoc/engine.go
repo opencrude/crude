@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/internal/wasmcompile"
+
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
@@ -37,9 +39,8 @@ var ErrEngine error = &textError{"cannot start the PDF engine", "Crude cannot st
 
 // engine owns the compiled PDFium module and its instances.
 type engine struct {
-	initOnce sync.Once
-	pool     pdfium.Pool
-	initErr  error
+	slot wasmcompile.Slot
+	pool pdfium.Pool
 
 	mu        sync.Mutex
 	size      int
@@ -101,35 +102,45 @@ func (e *engine) workers() int {
 	return e.size
 }
 
-// start compiles the module once, with the cache when there is one.
-func (e *engine) start() error {
-	e.initOnce.Do(func() {
-		cacheDir.Lock()
-		dir := cacheDir.dir
-		cacheDir.Unlock()
+// Warm prepares PDFium without opening a file or allocating a document
+// instance. A concurrent open joins the same compilation.
+func Warm(ctx context.Context) error { return shared.start(ctx) }
+
+func (e *engine) start(ctx context.Context) error {
+	cacheDir.Lock()
+	dir := cacheDir.dir
+	cacheDir.Unlock()
+	err := e.slot.Load(ctx, dir, func(ctx context.Context, cache wazero.CompilationCache) error {
 		size := e.workers()
-		config := func(cache wazero.CompilationCache) webassembly.Config {
-			rc := wazero.NewRuntimeConfig().WithMemoryLimitPages(memoryPages).WithCloseOnContextDone(true).
-				WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)
-			if cache != nil {
-				rc = rc.WithCompilationCache(cache)
+		rc := wasmcompile.Config(memoryPages, cache).
+			WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)
+		// PDFium retains its initialization context for every worker.
+		// Forward cancellation only while compiling; no request values,
+		// credentials or deadlines belong to the process-wide pool.
+		life, cancel := context.WithCancel(context.Background())
+		stop := context.AfterFunc(ctx, cancel)
+		pool, err := webassembly.Init(webassembly.Config{
+			Context: experimental.WithCompilationWorkers(life, experimental.GetCompilationWorkers(ctx)),
+			MinIdle: 0, MaxIdle: size, MaxTotal: size, RuntimeConfig: rc,
+			FSConfig: wazero.NewFSConfig(), Stdout: io.Discard, Stderr: io.Discard,
+		})
+		if !stop() || err != nil {
+			cancel()
+			if pool != nil {
+				_ = pool.Close()
 			}
-			// No folder mounts: PDFium reads the document only through
-			// the Source. Its output never reaches the terminal.
-			return webassembly.Config{MinIdle: 0, MaxIdle: size, MaxTotal: size, RuntimeConfig: rc,
-				FSConfig: wazero.NewFSConfig(), Stdout: io.Discard, Stderr: io.Discard}
-		}
-		if dir != "" {
-			if cache, err := wazero.NewCompilationCacheWithDir(dir); err == nil {
-				if e.pool, e.initErr = webassembly.Init(config(cache)); e.initErr == nil {
-					return
-				}
-				_ = cache.Close(context.Background())
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
+			return err
 		}
-		e.pool, e.initErr = webassembly.Init(config(nil))
+		e.pool = pool
+		return nil
 	})
-	if e.initErr != nil {
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return ErrEngine
 	}
 	return nil
@@ -138,7 +149,7 @@ func (e *engine) start() error {
 // Each slot is either busy, ready or empty (nil). A failed creation or trap
 // must wake the next waiter even when no healthy instance remains.
 func (e *engine) acquire(ctx context.Context) (*instance, error) {
-	if err := e.start(); err != nil {
+	if err := e.start(ctx); err != nil {
 		return nil, err
 	}
 	select {

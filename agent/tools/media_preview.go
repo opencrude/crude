@@ -3,6 +3,7 @@ package tools
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -10,11 +11,56 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"crude/agent/provider"
 	"crude/internal/mediapipe"
 )
+
+// Keep only a few immutable projections on this role's policy. A proxy
+// fallback can otherwise start a decoder on every subsequent tool round.
+type previewCache struct {
+	mu      sync.Mutex
+	entries map[[32]byte]previewSample
+}
+
+type previewSample struct {
+	summary string
+	images  []provider.ContentPart
+}
+
+// ReplayPreview samples retained input, never a path. Policy changes install
+// a new MediaReadPolicy; failures and cancelled samples are never cached.
+func (p *MediaReadPolicy) ReplayPreview(ctx context.Context, mime string, data []byte) (string, []provider.ContentPart, error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	if p == nil || provider.MediaMIME(data) != mime {
+		return "", nil, errors.New("media input is unavailable")
+	}
+	key := sha256.Sum256(data)
+	p.replay.mu.Lock()
+	cached, ok := p.replay.entries[key]
+	p.replay.mu.Unlock()
+	if ok {
+		return cached.summary, cached.images, nil
+	}
+	text, parts, err := p.Preview(ctx, mime, data, 0)
+	if err == nil {
+		p.replay.mu.Lock()
+		if p.replay.entries == nil {
+			p.replay.entries = make(map[[32]byte]previewSample)
+		}
+		if len(p.replay.entries) < 4 {
+			p.replay.entries[key] = previewSample{text, parts}
+		}
+		p.replay.mu.Unlock()
+	}
+	return text, parts, err
+}
 
 const (
 	previewWidth  = 480
@@ -22,6 +68,8 @@ const (
 	frameBytes    = previewWidth * previewHeight * 3
 	previewFrames = 12
 	previewRate   = 16000
+	scanFPS       = 50
+	scanBytes     = 96 * 54 * 3
 )
 
 // Preview makes a labeled, bounded local sample, not a native attachment.
@@ -38,33 +86,45 @@ func (p *MediaReadPolicy) Preview(ctx context.Context, mime string, data []byte,
 	if format == "" {
 		return "", nil, fmt.Errorf("no preview for %q", mime)
 	}
-	args := []string{"-t", "6"}
 	video := strings.HasPrefix(mime, "video/")
-	limit := previewRate * 6 * 2
+	var summary string
+	var img *image.RGBA
+	var err error
+	pictures := p.Admits(provider.ModalityImage, "image/png") == nil
 	if video {
-		limit = frameBytes * previewFrames
-		args = append(args, "-map", "0:v:0", "-an", "-vf", fmt.Sprintf("trim=start=%.3f,setpts=PTS-STARTPTS,fps=2:round=up,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", float64(start)/1000, previewWidth, previewHeight, previewWidth, previewHeight), "-frames:v", "12", "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1")
+		summary, img, err = videoPreview(ctx, format, data, start, pictures)
 	} else {
-		args = append(args, "-ss", fmt.Sprintf("%.3f", float64(start)/1000), "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1")
+		var raw []byte
+		raw, err = samplePCM(ctx, format, data, float64(start)/1000, 6)
+		if err == nil {
+			summary, img = wavePreview(raw, pictures)
+		}
 	}
-	raw, err := mediapipe.Run(ctx, false, format, data, limit, args...)
 	if err != nil {
 		return "", nil, err
 	}
-	var summary string
-	var img *image.RGBA
-	pictures := p.Admits(provider.ModalityImage, "image/png") == nil
-	if video {
-		if len(raw)%frameBytes != 0 {
-			return "", nil, errors.New("incomplete video frame")
-		}
-		summary, img = framePreview(raw, pictures)
-	} else {
-		summary, img = wavePreview(raw, pictures)
-	}
 	summary = fmt.Sprintf("%s preview from %d ms. %s", mime, start, summary)
+	var parts []provider.ContentPart
+	if video {
+		// A gateway can support audio without implementing video reads.
+		// A missing or undecodable soundtrack must not discard usable frames.
+		if p.enabled(provider.ModalityVideo) && p.Admits(provider.ModalityAudio, "audio/wav") == nil {
+			pcm, err := samplePCM(ctx, format, data, float64(start)/1000, 6)
+			if ctx.Err() != nil {
+				return "", nil, ctx.Err()
+			}
+			if err == nil && len(pcm) >= 400 {
+				if sound, err := p.AdmitBytes("soundtrack.wav", "audio/wav", pcmWave(pcm)); err == nil {
+					parts = append(parts, sound)
+				}
+			}
+		}
+		if len(parts) == 0 {
+			summary += " Audio not sampled."
+		}
+	}
 	if img == nil {
-		return summary, nil, nil
+		return summary, parts, nil
 	}
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, img); err != nil {
@@ -74,47 +134,97 @@ func (p *MediaReadPolicy) Preview(ctx context.Context, mime string, data []byte,
 	if err != nil {
 		return "", nil, err
 	}
-	return summary, []provider.ContentPart{part}, nil
+	return summary, append([]provider.ContentPart{part}, parts...), nil
 }
 
 func mediaDemuxer(mime string) string {
 	return map[string]string{"video/mp4": "mov", "video/quicktime": "mov", "audio/webm": "matroska", "video/webm": "matroska", "video/x-matroska": "matroska", "video/x-msvideo": "avi", "audio/mp4": "mov", "audio/wav": "wav", "audio/flac": "flac", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/aac": "aac"}[mime]
 }
 
-func framePreview(raw []byte, pictures bool) (string, *image.RGBA) {
-	count := len(raw) / frameBytes
-	var sheet *image.RGBA
-	cols := min(3, count)
-	if pictures {
-		sheet = image.NewRGBA(image.Rect(0, 0, cols*previewWidth, ((count+cols-1)/cols)*previewHeight))
+// Scan small frames at 20 ms intervals, then decode only representative
+// thumbnails at display resolution. The six-second scan needs less memory
+// than a single 12-frame contact sheet, regardless of source resolution.
+func videoPreview(ctx context.Context, format string, data []byte, start int, pictures bool) (string, *image.RGBA, error) {
+	grid := videoSampleGrid(float64(start)/1000, scanFPS)
+	decode := func(filter string, size, count int) ([]byte, error) {
+		raw, err := mediapipe.Run(ctx, false, format, data, size*count, "-map", "0:v:0", "-an", "-vf", grid+filter,
+			"-frames:v", strconv.Itoa(count), "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1")
+		if err == nil && len(raw)%size != 0 {
+			err = errors.New("incomplete video frame")
+		}
+		return raw, err
 	}
-	var changes []string
-	for i := range count {
-		frame := raw[i*frameBytes : (i+1)*frameBytes]
-		changed := 0
-		for n := 0; n < frameBytes; n += 3 {
+	scan, err := decode(",scale=96:54", scanBytes, 6*scanFPS)
+	if err != nil {
+		return "", nil, err
+	}
+	at := func(index int) []byte { return scan[index*scanBytes : (index+1)*scanBytes] }
+	stamp := func(index int) string { return fmt.Sprintf("%d ms", start+index*1000/scanFPS) }
+	type change struct{ index, pixels int }
+	var changes []change
+	var times, selectFrames []string
+	count := len(scan) / scanBytes
+	// Pick the largest departure from each window's first frame. A short
+	// flash and return inside the window must not look like a static screen.
+	for first := 0; first < count; first += scanFPS / 2 {
+		best := change{index: first}
+		for i := first; i < min(first+scanFPS/2, count); i++ {
 			if i > 0 {
-				prev := raw[(i-1)*frameBytes+n:]
-				if max(frame[n], prev[0])-min(frame[n], prev[0]) > 12 || max(frame[n+1], prev[1])-min(frame[n+1], prev[1]) > 12 || max(frame[n+2], prev[2])-min(frame[n+2], prev[2]) > 12 {
-					changed++
+				if n := changedPixels(at(i-1), at(i)); n != 0 {
+					changes = append(changes, change{i, n})
 				}
 			}
-			if sheet != nil {
-				sheet.SetRGBA((i%cols)*previewWidth+n/3%previewWidth, (i/cols)*previewHeight+n/3/previewWidth, color.RGBA{frame[n], frame[n+1], frame[n+2], 255})
+			if n := changedPixels(at(first), at(i)); n > best.pixels {
+				best = change{i, n}
 			}
 		}
-		if i > 0 {
-			changes = append(changes, fmt.Sprintf("%.2f%%", float64(changed)*300/frameBytes))
+		times = append(times, stamp(best.index))
+		selectFrames = append(selectFrames, fmt.Sprintf("eq(n,%d)", best.index))
+	}
+	note := fmt.Sprintf("Motion scan: %d samples at %d ms intervals.", count, 1000/scanFPS)
+	if len(changes) != 0 {
+		slices.SortStableFunc(changes, func(a, b change) int { return b.pixels - a.pixels })
+		changes = changes[:min(len(changes), previewFrames)]
+		slices.SortFunc(changes, func(a, b change) int { return a.index - b.index })
+		var peaks []string
+		for _, c := range changes {
+			peaks = append(peaks, fmt.Sprintf("%s (%.2f%%)", stamp(c.index), float64(c.pixels)*300/scanBytes))
+		}
+		note += " Largest changes between samples: " + strings.Join(peaks, ", ") + "."
+	}
+	if !pictures {
+		return note, nil, nil
+	}
+	filter := fmt.Sprintf(",select='%s',setpts=N,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", strings.Join(selectFrames, "+"), previewWidth, previewHeight, previewWidth, previewHeight)
+	raw, err := decode(filter, frameBytes, len(times))
+	if err != nil {
+		return "", nil, err
+	}
+	if len(raw) != len(times)*frameBytes {
+		return "", nil, errors.New("incomplete video preview")
+	}
+	cols := min(3, len(times))
+	sheet := image.NewRGBA(image.Rect(0, 0, cols*previewWidth, ((len(times)+cols-1)/cols)*previewHeight))
+	for i := range times {
+		frame := raw[i*frameBytes : (i+1)*frameBytes]
+		for n := 0; n < frameBytes; n += 3 {
+			sheet.SetRGBA((i%cols)*previewWidth+n/3%previewWidth, (i/cols)*previewHeight+n/3/previewWidth, color.RGBA{frame[n], frame[n+1], frame[n+2], 255})
 		}
 	}
-	note := fmt.Sprintf("%d video samples at 500 ms intervals. Audio not sampled.", count)
-	if len(changes) != 0 {
-		note += " Changed pixels between samples: " + strings.Join(changes, ", ") + "."
+	return fmt.Sprintf("%s %d video samples in row order: %s.", note, len(times), strings.Join(times, ", ")), sheet, nil
+}
+
+func changedPixels(a, b []byte) int {
+	changed := 0
+	for i := 0; i < len(a); i += 3 {
+		for j := i; j < i+3; j++ {
+			if max(a[j], b[j])-min(a[j], b[j]) > 12 {
+				changed++
+				break
+			}
+		}
 	}
-	if pictures {
-		note += " Frames are ordered left to right, then top to bottom."
-	}
-	return note, sheet
+	return changed
 }
 
 func wavePreview(raw []byte, pictures bool) (string, *image.RGBA) {

@@ -1098,6 +1098,27 @@ func ModelEntriesFromInfos(models []provider.ModelInfo) []ModelEntry {
 			entry.CapabilitySources = meta.Sources
 			entry.ConflictingModalities = meta.ConflictingModalities
 		}
+		if model.ToolSupport != nil {
+			entry.SupportsTools = *model.ToolSupport
+		}
+		if len(model.InputSupport) != 0 {
+			// A signed-in account's declared inputs take precedence over a
+			// public card. Do not edit the card or other accounts' choices.
+			entry.ModalitySupport = maps.Clone(entry.ModalitySupport)
+			if entry.ModalitySupport == nil {
+				entry.ModalitySupport = make(map[string]bool)
+			}
+			for _, kind := range entry.Modalities {
+				entry.ModalitySupport[kind] = true
+			}
+			maps.Copy(entry.ModalitySupport, model.InputSupport)
+			entry.Modalities = nil
+			for _, kind := range provider.KnownModalities() {
+				if entry.ModalitySupport[kind] {
+					entry.Modalities = append(entry.Modalities, kind)
+				}
+			}
+		}
 		entries = append(entries, entry)
 	}
 	return entries

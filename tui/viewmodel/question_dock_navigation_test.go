@@ -401,12 +401,19 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 			updates := &updateTestWorkspace{connectionHealthWorkspace: &connectionHealthWorkspace{Workspace: original}, update: coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Latest: "v1.1.0"}}
 			app.ws = updates
 			t.Cleanup(func() { app.ws = original })
-			if cmd := app.runUpdateAction(coreprotocol.UpdateRestartMethod); cmd != nil || len(updates.actions) != 0 {
+			// Restart to update holds the request and lists what it waits
+			// for; the decision is this window's reason.
+			app.runUpdateAction(coreprotocol.UpdateRestartMethod)
+			if len(updates.actions) != 0 {
 				t.Fatal("update restart passed an unanswered decision")
 			}
-			if notice := newestNotice(t, app); notice.Summary != "Crude cannot restart yet: "+reason+"." {
-				t.Fatalf("update restart did not explain the decision: %q", notice.Summary)
+			if !app.overlayHost.IsOpen(updateWorkOverlay) {
+				t.Fatal("update restart did not show what it waits for")
 			}
+			if _, _, ok := presentedTextAt(app, "A question or decision is waiting for your answer."); !ok {
+				t.Fatal("update restart did not explain the decision")
+			}
+			app.closeUpdateWork()
 			if panel := projection.deck.Active(); panel == nil || panel.ID != sessionDecisionPanelID || projection.decisionAgentID == "" {
 				t.Fatal("update restart consumed the unanswered decision")
 			}

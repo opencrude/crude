@@ -60,9 +60,11 @@ type extractionLimits struct {
 	output int
 	// bytes is the largest estimated request body; 0 when none is known.
 	bytes int
-	// usageRatio is how far provider counts exceeded Crude's estimates.
-	usageRatio float64
-	sectioned  bool
+	// Keep the calibration as a pair. Dividing first can round a whole
+	// token just above its value (26 * (27 / 26)), costing a second token
+	// when the response budget rounds up.
+	estimated, counted float64
+	sectioned          bool
 	// adaptations counts narrowings.
 	adaptations int
 	// probe holds the limits from before smaller attempts after an
@@ -86,7 +88,7 @@ type pendingLimit struct {
 
 func (a *Agent) extractionLimits() *extractionLimits {
 	learned := provider.LearnedRequestLimits(a.CompactionAgentProfile, a.Provider, a.Model)
-	limits := &extractionLimits{agent: a, usageRatio: 1, output: learned.Output, bytes: learned.Bytes, sectioned: learned.Sectioned}
+	limits := &extractionLimits{agent: a, estimated: 1, counted: 1, output: learned.Output, bytes: learned.Bytes, sectioned: learned.Sectioned}
 	limits.window = a.Provider.ContextWindow(a.Model)
 	if learned.Window > 0 && (limits.window <= 0 || learned.Window < limits.window) {
 		limits.window = learned.Window
@@ -118,8 +120,8 @@ func (l *extractionLimits) admissible() int {
 }
 
 func (l *extractionLimits) admissibleLocked() int {
-	if l.usageRatio > 1 {
-		return min(l.input, int(float64(l.capacity())/l.usageRatio))
+	if l.counted > l.estimated {
+		return min(l.input, int(float64(l.capacity())*l.estimated/l.counted))
 	}
 	return l.input
 }
@@ -136,7 +138,10 @@ func (l *extractionLimits) partCapacity(envelope int) int {
 	// Reserve the normal response allowance when possible. In a small
 	// window, divide the space remaining after fixed instructions between
 	// source and response. The actual request may use all remaining output.
-	available := int(float64(l.window-contextSafetyReserve(l.window)) / max(1, l.usageRatio))
+	available := l.window - contextSafetyReserve(l.window)
+	if l.counted > l.estimated {
+		available = int(float64(available) * l.estimated / l.counted)
+	}
 	reserve := min(max(0, available-envelope)/2, l.agent.outputTokenLimit(l.window, 0))
 	if l.output > 0 {
 		reserve = min(reserve, l.output)
@@ -178,7 +183,10 @@ func (l *extractionLimits) response(input int) (limit int, ok bool) {
 		limit = l.output
 	}
 	if l.window > 0 {
-		predicted := int(math.Ceil(float64(input) * max(1, l.usageRatio)))
+		predicted := input
+		if l.counted > l.estimated {
+			predicted = int(math.Ceil(float64(input) * l.counted / l.estimated))
+		}
 		available := l.window - predicted - contextSafetyReserve(l.window)
 		if available <= 0 {
 			return 0, false
@@ -195,7 +203,9 @@ func (l *extractionLimits) observe(input, promptTokens int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.window > 0 && input > 0 && promptTokens > input && promptTokens <= l.window-contextSafetyReserve(l.window) {
-		l.usageRatio = max(l.usageRatio, float64(promptTokens)/float64(input))
+		if l.estimated == 0 || float64(promptTokens)*l.estimated > float64(input)*l.counted {
+			l.estimated, l.counted = float64(input), float64(promptTokens)
+		}
 	}
 }
 
@@ -317,18 +327,24 @@ func (l *extractionLimits) resume() {
 
 // truncated gives the next request more response room by carrying less
 // source. A spent response allowance is not a provider limit to remember.
-func (l *extractionLimits) truncated(input int) bool {
+// fixed is the estimate of the request without its source: the system
+// prompt, tools and instructions. Only the source is halved, because
+// halving the whole request can leave no room for any source after the
+// instructions.
+func (l *extractionLimits) truncated(input, fixed int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if input > l.admissibleLocked() {
 		// Another request already made room.
 		return true
 	}
-	if l.adaptations >= compactionAdaptations || input <= minimumExtractionPart {
+	fixed = max(0, min(fixed, input))
+	source := input - fixed
+	if l.adaptations >= compactionAdaptations || source <= minimumExtractionPart {
 		return false
 	}
 	previous := l.admissibleLocked()
-	l.input = min(l.input, max(1, input/2))
+	l.input = min(l.input, max(1, fixed+source/2))
 	if l.admissibleLocked() >= previous {
 		return false
 	}
@@ -1000,7 +1016,7 @@ func (x *compactionExtractor) send(messages []provider.ChatMessage) (string, err
 		}
 		response, room := x.limits.response(input)
 		if !room {
-			if x.limits.truncated(input) {
+			if x.limits.truncated(input, x.fixedInput()) {
 				return "", errExtractionAdapted
 			}
 			return "", &provider.ContextWindowError{InputTokens: input, ContextWindow: x.limits.windowSize()}
@@ -1037,7 +1053,7 @@ func (x *compactionExtractor) send(messages []provider.ChatMessage) (string, err
 		if isTruncatedFinishReason(completion.FinishReason) {
 			// Provider completion tokens include reasoning. Never repeat an
 			// unchanged request after its full response allowance was spent.
-			if x.limits.truncated(input) {
+			if x.limits.truncated(input, x.fixedInput()) {
 				x.progress("Adapting", attempt+1, err)
 				return "", errExtractionAdapted
 			}
@@ -1057,7 +1073,7 @@ func (x *compactionExtractor) send(messages []provider.ChatMessage) (string, err
 		s.mu.Unlock()
 		delay := x.agent.compactionRecoveryDelay(attempt, err)
 		data := x.eventData()
-		data["retry"], data["retry_limit"], data["backoff"], data["error"] = attempt, compactionStageRecoveries, delay.Seconds(), compactErrorText(err)
+		data["retry"], data["retry_limit"], data["backoff"], data["error"] = attempt, compactionStageRecoveries, delay.Seconds(), CompactionErrorText(err)
 		x.event(AgentEvent{Type: "context_compaction_retrying", Data: data})
 		if err := waitCompactionRetry(x.ctx, delay); err != nil {
 			return "", err
@@ -1088,6 +1104,13 @@ func (x *compactionExtractor) messages(earlier, source []provider.ChatMessage, d
 	return append(messages, x.common, instruction)
 }
 
+// fixedInput is the estimate of a request with no source: the system prompt,
+// declared tools and the longest part instruction.
+func (x *compactionExtractor) fixedInput() int {
+	longest := rootprompt.CompactionPartDirective(math.MaxInt32, math.MaxInt32, "")
+	return x.estimate(x.messages(nil, nil, longest, x.outputBudget))
+}
+
 // estimate is the input of a request as sent, declared tools included.
 func (x *compactionExtractor) estimate(messages []provider.ChatMessage) int {
 	return estimateCanonicalRequest(provider.FilterReplayMessages(messages, x.agent.Provider), x.tools, x.agent.Model)
@@ -1112,7 +1135,7 @@ func (x *compactionExtractor) progress(label string, retry int, err error) {
 	data := x.eventData()
 	data["stage_label"], data["retry"] = label, retry
 	if err != nil {
-		data["error"] = compactErrorText(err)
+		data["error"] = CompactionErrorText(err)
 	}
 	x.event(AgentEvent{Type: "context_compaction_stage", Data: data})
 }

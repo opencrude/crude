@@ -36,5 +36,5 @@ func updateEqual(a, b *coreprotocol.UpdateStatus) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return *a == *b
+	return a.Equal(*b)
 }

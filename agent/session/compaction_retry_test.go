@@ -40,6 +40,77 @@ func seedCompactableTurn(t *testing.T, j *epochJourney) {
 
 func compactedEvent(event agentEvent) bool { return event.typ == "context_compacted" }
 
+// Fail before the extractor even starts. Recovery keeps the turn alive, so
+// resetting admission only at turn end would strand this user's next /compact.
+func TestManualCompactionCanRetryAfterPreparationFailure(t *testing.T) {
+	j := newEpochJourney(t)
+	seedCompactableTurn(t, j)
+	call := j.start(t, "Finish the review.")
+	if _, err := j.db.Exec(`CREATE TRIGGER reject_source BEFORE INSERT ON context_compactions
+		WHEN NEW.state='preparing' BEGIN SELECT RAISE(FAIL,'cannot save'); END`); err != nil {
+		t.Fatal(err)
+	}
+	_, first := j.PrepareCompaction(j.owner.ID)
+	call.tool("list_directory", `{"path":"."}`)
+	j.waitEvent(t, "the preparation failure", false, func(event agentEvent) bool {
+		data, _ := event.data.(map[string]any)
+		return event.typ == "context_compaction_failed" && data["request_id"] == first.OperationID
+	})
+	j.waitEvent(t, "storage recovery", false, func(event agentEvent) bool {
+		status, ok := event.data.(recoverytypes.Status)
+		return event.typ == "recovery" && ok && status.State == recoverytypes.NeedsAttention
+	})
+	if _, err := j.db.Exec(`DROP TRIGGER reject_source`); err != nil {
+		t.Fatal(err)
+	}
+	op, retry := j.PrepareCompaction(j.owner.ID)
+	if op.Run != nil || retry.OperationID == "" || retry.OperationID == first.OperationID {
+		t.Fatalf("new /compact during recovery = %+v", retry)
+	}
+	j.waitEvent(t, "the replacement checkpoint", false, compactedEvent)
+	j.finish(t, j.next(t), "Reviewed.")
+	records := j.CompactionRecords(j.owner.ID)
+	if len(records) != 2 || records[0].OperationID != first.OperationID || records[0].State != sessiondb.CompactionFailed ||
+		!strings.Contains(records[0].Error, "cannot save") || records[1].OperationID != retry.OperationID || records[1].State != sessiondb.CompactionCompleted {
+		t.Fatalf("compaction history = %+v", records)
+	}
+}
+
+func TestManualCompactionCanRetryAfterStopDuringExtraction(t *testing.T) {
+	j := newEpochJourneyWith(t, func(cfg *Config) {
+		// Route extraction through the same controlled requests as the main model.
+		profile := cfg.Agents.Profiles[cfg.Agents.ActiveProfile]
+		role := profile.Categories[CategoryErrand]
+		role.Model = "held-extractor"
+		profile.Categories[CategoryErrand] = role
+	})
+	seedCompactableTurn(t, j)
+	call := j.start(t, "Finish the review.")
+	_, first := j.PrepareCompaction(j.owner.ID)
+	call.tool("list_directory", `{"path":"."}`)
+	extraction := j.next(t)
+	if extraction.Model != "held-extractor" {
+		t.Fatalf("expected extraction, got %q", extraction.Model)
+	}
+	if stopped, _ := j.CancelOrchestrator(j.owner.ID, 0); !stopped {
+		t.Fatal("Stop missed the running compaction")
+	}
+	extraction.answer("This response must not be used.")
+	j.waitEvent(t, "the cancelled checkpoint", false, func(event agentEvent) bool {
+		return event.typ == "context_compaction_cancelled"
+	})
+	waitTransitionTurn(t, j.sender, j.owner)
+	op, result := j.PrepareCompaction(j.owner.ID)
+	if op.Run == nil || op.OperationID == first.OperationID {
+		t.Fatalf("new /compact after Stop = %+v", result)
+	}
+	j.releaseUnstartedCompaction(op.OperationID)
+	records := j.CompactionRecords(j.owner.ID)
+	if len(records) != 1 || records[0].OperationID != first.OperationID || records[0].State != sessiondb.CompactionCancelled {
+		t.Fatalf("Stop replayed or lost the request: %+v", records)
+	}
+}
+
 // The reported failure: the provider kept failing and Crude waited to retry.
 // A /compact typed then said "after the current step", but the step was the
 // wait, so nothing happened until the provider recovered. A retry wait is a

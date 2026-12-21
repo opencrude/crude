@@ -54,6 +54,8 @@ func TestProtocolMediaSupportMatrix(t *testing.T) {
 		{"openai-responses", ModalityImage, "image/png", true},
 		{"openai-responses", ModalityPDF, "application/pdf", true},
 		{"codex", ModalityPDF, "application/pdf", true},
+		{"codex", ModalityAudio, "audio/wav", true},
+		{"codex", ModalityVideo, "video/mp4", false},
 		{"ollama", ModalityImage, "image/bmp", true},
 		{"ollama", ModalityPDF, "application/pdf", false},
 	}

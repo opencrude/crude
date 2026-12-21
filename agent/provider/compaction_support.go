@@ -138,13 +138,17 @@ func (c *supportCache) load(db *sql.DB) error {
 // Include request routing and API-version headers. Store only a digest, never
 // endpoints, routing fields, credentials, prompts or artifact bytes.
 func (p *Provider) compactionScope(model string) string {
+	return p.requestScope("compact-v1", model)
+}
+
+func (p *Provider) requestScope(purpose, model string) string {
 	credential := p.compactionCredential
 	if credential == "" {
 		p.authMu.RLock()
 		credential = p.APIKey
 		p.authMu.RUnlock()
 	}
-	raw, err := json.Marshal([]any{"compact-v1", p.ReplayScope(), p.AccountID, model, credential, p.headers, p.extraBody, protocolHeaders(p.Protocol()), p.authType, p.authHeader})
+	raw, err := json.Marshal([]any{purpose, p.ReplayScope(), p.AccountID, model, credential, p.headers, p.extraBody, protocolHeaders(p.Protocol()), p.authType, p.authHeader})
 	if err != nil {
 		return ""
 	}

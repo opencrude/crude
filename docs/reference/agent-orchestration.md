@@ -185,7 +185,9 @@ above motivate policy, not a guarantee of universal automatic isolation.
   name, then given name plus one, two, ... surnames), so consecutive agents get
   unrelated names and none repeats. A parent may pass `nickname` to
   `agent_start`; a taken nickname gets the next numeral ("Nova II"). The child's
-  full name keeps its lineage ("Nova sub Sigrid").
+  full name keeps its lineage ("Nova sub Sigrid"). A user can rename the
+  root or a child. Current child names come from the Board, not historical
+  launch or result records. Reattaching a child preserves that name.
 - **Parents do not poll.** Whenever a child's state changes (working, waiting
   for the human, waiting for a delivery, idle, finished), the root receives one
   `<children_status>` runtime notice before its next request; reports,
@@ -195,7 +197,7 @@ above motivate policy, not a guarantee of universal automatic isolation.
   explains that it needs a first commit.
 - **Child connections are complete and parent-controlled.** Every child
   provider is built from `childProviderConfig` (account, model, thinking effort,
-  temperature, top-p, context window) at launch, each supervised attempt,
+  temperature, top-p, context window and input modalities) at launch, each supervised attempt,
   continuation and request-boundary switch. `Config.ConnectionProvider` is
   connection-only (model listing/probing) and never serves an agent; there is no
   account+model helper that can drop request settings. `categoryFieldRole`

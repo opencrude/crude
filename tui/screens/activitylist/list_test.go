@@ -836,6 +836,63 @@ func TestResourcePathScrollAndClippedViewportUseOneHeightIndex(t *testing.T) {
 	}
 }
 
+func TestPanelHeaderSelectionSkipsHeadingsAndKeepsFoldTarget(t *testing.T) {
+	for _, width := range []int{38, 100} {
+		s, h := newTestScreen(t, []ui.ListItem{
+			{ID: "group", Header: true, Label: "Agents"},
+			{ID: "new", Label: "New", Command: true},
+			{ID: "one", Label: "One", Foldable: true, Folded: true, Detail: "now"},
+			{ID: "two", Label: "Two", Subtitle: "Path"},
+			{ID: "empty", Label: "Empty", Disabled: true},
+			{ID: "three", Label: "Three"},
+		})
+		s.EnableRowActions(true)
+		s.SetActivateOnClick(true)
+		h.SetViewportWidth(width)
+		h.Resize(width, 6)
+		paint := func() *surface.CellBuffer { return paintFrame(h, width, 6) }
+		click := func(x, y int) ui.EventResult {
+			r := h.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+			if release := h.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}); release.Action != nil {
+				return release
+			}
+			return r
+		}
+		if strings.Contains(rowText(paint(), 1), "selected") {
+			t.Fatal("idle header shows a selection")
+		}
+		click(2, 1)
+		if len(s.MarkedItems()) != 0 {
+			t.Fatal("idle header has an invisible select-all target")
+		}
+		h.Focus(ListID)
+		h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+		h.Handle(tea.KeyPressMsg{Code: tea.KeySpace})
+		if !strings.Contains(rowText(paint(), 1), "[-] 1 selected") {
+			t.Fatal("selection count missing after Space")
+		}
+		click(2, 1)
+		b := paint()
+		if !strings.Contains(rowText(b, 1), "[+] 3 selected") || len(s.MarkedItems()) != 3 || !strings.HasPrefix(rowText(b, listTop+2), "[x]") {
+			t.Fatalf("select all missed offscreen rows or counted chrome:\n%s", strings.Join(paintedRows(b), "\n"))
+		}
+		fold := slices.Index([]rune(rowText(b, listTop+2)), ui.FirstRune(ui.AccordionChevron(s.tokens, false), '▾'))
+		if result := click(fold, listTop+2); result.Action == nil || result.Action.ID != ActionToggleFold || len(s.MarkedItems()) != 3 {
+			t.Fatalf("fold did not keep selection: %+v", result)
+		}
+		click(1, listTop+2)
+		if !strings.Contains(rowText(paint(), 1), "[-] 2 selected") {
+			t.Fatal("checkbox changed the wrong row")
+		}
+		click(2, 1)
+		paint()
+		click(2, 1)
+		if len(s.MarkedItems()) != 0 || strings.Contains(rowText(paint(), listTop+2), "[ ]") {
+			t.Fatal("cleared list kept row checks")
+		}
+	}
+}
+
 func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
 	for _, width := range []int{26, 54} {
 		items := []ui.ListItem{
@@ -859,7 +916,14 @@ func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
 			h.Handle(tea.MouseMotionMsg{X: 7, Y: listTop + 2})
 			b := paintFrame(h, width, testH)
 			a, z := rowText(b, listTop+1), rowText(b, listTop+2)
-			if strings.Contains(a+z, "…") || b.Get(3, listTop+1).Char != 'O' || b.Get(3, listTop+2).Char != 'T' || b.Get(edge, 0).Char != '2' || b.Get(edge, listTop+1).Char != 'w' || b.Get(edge, listTop+2).Char != 'w' {
+			nameX := 3
+			if marked {
+				nameX += ui.CheckboxWidth
+				if !strings.HasPrefix(a, "[x]") || !strings.HasPrefix(z, "[ ]") || !strings.Contains(rowText(b, 1), "[-] 1 selected") {
+					t.Fatalf("missing row checks or selection count: %s", strings.Join(paintedRows(b), "\n"))
+				}
+			}
+			if strings.Contains(a+z, "…") || b.Get(nameX, listTop+1).Char != 'O' || b.Get(nameX, listTop+2).Char != 'T' || b.Get(edge, 0).Char != '2' || b.Get(edge, listTop+1).Char != 'w' || b.Get(edge, listTop+2).Char != 'w' {
 				t.Fatalf("width %d marked %v: header, names or ages misaligned:\n%s", width, marked, strings.Join(paintedRows(b), "\n"))
 			}
 			for _, y := range []int{listTop, listTop + 1, listTop + 2, listTop + 3} {

@@ -102,6 +102,7 @@ func (m *App) newSurfaceTerminalView() tea.View {
 	v.Surface = m.compositor.CurrentSurface()
 	v.TextSizing = m.terminals.textSizing
 	v.Images = m.images.placements
+	v.SixelCopy = m.terminals.images.sixelCopy
 	return v
 }
 

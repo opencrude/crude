@@ -65,8 +65,24 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	return ui.EventResult{}
 }
 
-// layoutActions keeps controls on the header. On narrow panels, Refresh or
-// the repair action takes priority; the context menu has every action.
+// wrapStatusAction puts the repair action on its own row when it cannot fit
+// beside the filter, counts, dock controls and any Refresh action.
+func (s *Screen) wrapStatusAction() bool {
+	r := s.Bounds()
+	status := s.model.Status
+	if r.H < 4 || r.W <= 0 || status.Action == "" || status.ActionLabel == "" {
+		return false
+	}
+	left, right := s.headerSpan(r.W)
+	reserve := 0
+	if s.model.Refresh {
+		reserve = rendering.VisibleWidth(refreshLabel) + 2
+	}
+	return right-rendering.VisibleWidth(status.ActionLabel)-reserve < left+6
+}
+
+// layoutActions keeps controls on the header or a wrapped action row. The
+// context menu has every action even when the panel is too short to wrap.
 func (s *Screen) layoutActions(ctx ui.LayoutContext) {
 	for _, link := range s.statusControls() {
 		link.Layout(ctx, ui.Rect{})
@@ -92,7 +108,13 @@ func (s *Screen) layoutActions(ctx ui.LayoutContext) {
 		right -= 2
 	}
 	if status := s.model.Status; status.Action != "" {
-		put(status.ActionLabel, s.link, refreshWidth)
+		if s.wrapStatusAction() {
+			label := rendering.TruncateVisual(status.ActionLabel, r.W, "…")
+			s.link.SetLabel(label)
+			s.link.Layout(ctx, ui.Rect{Y: 1, W: rendering.VisibleWidth(label), H: 1})
+		} else {
+			put(status.ActionLabel, s.link, refreshWidth)
+		}
 	}
 	if s.model.Refresh {
 		put(refreshLabel, s.refresh, 0)

@@ -25,6 +25,12 @@ Base version: v2.0.6 (the version required in Crude's `go.mod`). The root
   across skipped presentations without per-frame allocation. Image resources
   travel with their exact frame; an older consumer cannot replace a newer raster
   request. The existing single writer still owns terminal output and teardown.
+- `terminal_images.go`, `sixel_images.go`, `tea.go`: `NewSixelTile` accepts
+  native-size document pixels on the drawing worker. `View.SixelCopy` opts
+  into tracked, overlap-safe DECCRA on confirmed Windows Terminal connections.
+  `WithSixelBackgrounds` prepares small transparent drawings for exact surface
+  colors. Extract markers in one grid pass using all four bytes of the ID.
+  Keep the pixel replay, damage and failure checks in the Sixel tests.
 
 ## Update
 

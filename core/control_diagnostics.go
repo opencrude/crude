@@ -16,6 +16,7 @@ import (
 	"crude/agent/collaboration"
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
+	"crude/internal/buildinfo"
 	"crude/internal/metrics"
 	"crude/internal/perfdata"
 	"crude/types/control"
@@ -80,11 +81,29 @@ func (c *Connection) dispatchDiagnostics(ctx context.Context, request coreprotoc
 }
 
 func (a *actor) prepareControlDiagnostics(in control.Request, owner coreprotocol.Owner) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
-	if in.CommandID != "diagnostics.workspace" {
+	if in.CommandID != "diagnostics.workspace" && in.CommandID != "diagnostics.crude" {
 		return nil, nil, false
 	}
 	if in.Target.ResourceID != "" || in.Preconditions.Revision != nil || in.Preconditions.OpenEpoch != nil {
 		return controlFailure(in, control.Invalid, "diagnostic reads do not take resource/revision/open-epoch preconditions; use the returned snapshot_id and offset")
+	}
+	if in.CommandID == "diagnostics.crude" {
+		if err := controlDecode(in.Input, &struct{}{}); err != nil {
+			return controlFailure(in, control.Invalid, err.Error())
+		}
+		return func(context.Context) control.Result {
+			const repository = "https://github.com/opencrude/crude"
+			ref := buildinfo.Commit
+			if len(ref) != 40 || strings.Trim(ref, "0123456789abcdefABCDEF") != "" {
+				ref = "HEAD"
+			}
+			base := "https://raw.githubusercontent.com/opencrude/crude/" + ref + "/"
+			return control.Result{RequestID: in.ID, OperationID: in.ID, State: control.Committed, Output: controlJSON(map[string]any{
+				"core": buildinfo.VersionString(), "repository": repository, "issues": repository + "/issues",
+				"source_base": base, "source_ref": ref, "build_commit_known": ref != "HEAD", "code_map": base + "docs/architecture/code-map.md",
+				"note": "Append the repository path to source_base. HEAD can differ from this build. Never send private diagnostics to GitHub.",
+			})}
+		}, nil, true
 	}
 	var query coreprotocol.DiagnosticsInspectRequest
 	if err := controlDecode(in.Input, &query); err != nil {

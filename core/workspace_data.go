@@ -19,7 +19,7 @@ import (
 // worker never reads workspace maps.
 func (a *actor) prepareWorkspaceData(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
 	switch request.Method {
-	case coreprotocol.WorkspaceUsage, coreprotocol.WorkspaceStorage, coreprotocol.WorkspaceCleanup:
+	case coreprotocol.WorkspaceUsage, coreprotocol.WorkspaceStorage, coreprotocol.WorkspaceCleanup, coreprotocol.WorkspaceAgentReport:
 	default:
 		return nil, false
 	}
@@ -33,6 +33,14 @@ func (a *actor) prepareWorkspaceData(request coreprotocol.Request) (func(context
 	}
 	usage := a.usage
 	var cleanup coreprotocol.WorkspaceCleanupRequest
+	var agent coreprotocol.WorkspaceAgentReportRequest
+	if request.Method == coreprotocol.WorkspaceAgentReport {
+		if err := rpccall.DecodeRequest(request, &agent); err != nil {
+			return func(context.Context) coreprotocol.Response {
+				return rpccall.Fault(request, "invalid_request", err.Error())
+			}, true
+		}
+	}
 	if request.Method == coreprotocol.WorkspaceCleanup {
 		if err := rpccall.DecodeRequest(request, &cleanup); err != nil {
 			return func(context.Context) coreprotocol.Response {
@@ -57,6 +65,12 @@ func (a *actor) prepareWorkspaceData(request coreprotocol.Request) (func(context
 				return rpccall.Fault(request, "workspace_data_failed", err.Error())
 			}
 			return rpccall.Respond(request, coreprotocol.WorkspaceUsageResult{Report: report})
+		case coreprotocol.WorkspaceAgentReport:
+			report, err := projectstore.ReadAgentReport(ctx, dir, agent.SessionID)
+			if err != nil {
+				return rpccall.Fault(request, "workspace_data_failed", err.Error())
+			}
+			return rpccall.Respond(request, coreprotocol.WorkspaceAgentReportResult{Report: report})
 		case coreprotocol.WorkspaceStorage:
 			report, err := projectstore.MeasureStorage(ctx, dir, open)
 			if err != nil {

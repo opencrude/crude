@@ -12,4 +12,5 @@ type WorkspaceData interface {
 	WorkspaceUsage(context.Context) (projectstore.UsageReport, error)
 	WorkspaceStorage(context.Context) (projectstore.StorageReport, error)
 	CleanWorkspace(ctx context.Context, kind string) (projectstore.CleanupResult, error)
+	AgentReport(ctx context.Context, sessionID string) (projectstore.AgentReport, error)
 }

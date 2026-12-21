@@ -220,3 +220,26 @@ func TestCapabilityStoreWheelAndThumbMovePaintedCardsWithoutSnapback(t *testing.
 		t.Fatal("theme change lost retained store state")
 	}
 }
+
+// A plain click on another card opens it and keeps the checked cards, like
+// every other list with checks.
+func TestCapabilityStorePlainClickKeepsCheckedCards(t *testing.T) {
+	model, root, host := capabilityFixture(t, captypes.KindSkill)
+	catalog := root.capCatalog
+	catalog.filter.SetValue("guide")
+	catalog.views[catalog.viewKey()] = capabilityListState{query: "guide"}
+	request := capabilityRequest(t, capabilityAction(catalog, "search"))
+	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Entries: []captypes.Entry{
+		{ID: "vendor:guide", Kind: captypes.KindSkill, Name: "Guide", Source: "vendor"},
+		{ID: "community:new", Kind: captypes.KindSkill, Name: "New guide", Description: "Review and improve a working application", Source: "community"},
+	}})
+	catalog.consumeResult()
+	catalog.store.marks.Toggle("vendor:guide")
+	buffer := paintCapabilityStore(host, 130, 36)
+	x, y := storeTextPoint(t, buffer, "New guide")
+	host.Focus(catalog.store.ID())
+	host.Handle(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+	if !catalog.store.marks.Has("vendor:guide") || catalog.store.marks.Count() != 1 {
+		t.Fatal("a plain click cleared the checked card")
+	}
+}

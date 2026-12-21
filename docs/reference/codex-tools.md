@@ -31,8 +31,10 @@ remains workspace-scoped and is cleared when the workspace changes.
 
 ## Patch contract
 
-On Responses and Codex endpoints, `apply_patch` is a custom/freeform tool with
-the upstream name, description, and Lark grammar. Chat Completions, Anthropic,
+On Responses and Codex endpoints, `apply_patch` defaults to a custom/freeform
+tool with the upstream name, description, and Lark grammar. A gateway that
+explicitly rejects the custom tool type gets the JSON function form instead.
+Chat Completions, Anthropic,
 Gemini and Ollama endpoints, including third-party gateways, receive an ordinary `apply_patch`
 function with a required string `input` parameter; these endpoints reject
 `tools[n].custom`. The Chat adapter wraps patch text in JSON on the wire and
@@ -104,6 +106,32 @@ calls. Actual application tool namespaces remain supported by Responses.
 Independent reads and read-only commands execute
 concurrently; permission-producing calls serialize their prompts. Batch results
 remain ordered, durable, and disclose child errors rather than claiming success.
+An unavailable tool, nested batch or invalid child argument is a failure of
+that entry, not a reason to discard independent calls. Ollama results include
+the wire tool name matched by call ID, not by completion order.
+
+## Codex video delivery
+
+The ChatGPT subscription endpoint and the OpenAI Responses API have different
+video interfaces. `agent/provider/codex_video.go` discovers the first-party
+`video_understanding.video_view` tool in the signed-in account's Codex Apps
+catalog. It checks the connector identity and input shape. The app is separate
+from the Responses `video_read` tool type. No other connector is published or
+called. No Codex CLI installation is required.
+
+Only a direct, interactive root with file reads, creation permission and
+the enabled media inputs can request hosted reads. `video_read` defaults to
+local decoding. Its optional `source: "codex"` selects the hosted app after
+discovery. A human must approve the exact original before the first upload.
+Approval, denial, unsuccessful upload attempts and the hosted file reference
+are scoped to the current run and connection. The app uses captured bytes,
+never a model-provided path, URL or hosted file pointer. It does not expose
+signed URLs in the transcript. A denied upload or unavailable view returns a
+tool error; a local result never claims to come from the hosted service.
+
+Hosted reads support metadata, timed frames up to 60 fps, and audio. For
+cropping or faster sampling use the local reader. See [settings](settings.md)
+and [live acceptance](../guides/validation.md#live-diagnostic-acceptance).
 
 ## Verification and limits
 

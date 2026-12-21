@@ -208,14 +208,18 @@ func waitJobEmpty(port syscall.Handle, deadline time.Time) error {
 }
 
 func (t *processTree) wait() error {
-	timer := time.NewTimer(6 * time.Second)
+	return t.waitFor(6 * time.Second)
+}
+
+func (t *processTree) waitFor(limit time.Duration) error {
+	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	select {
 	case <-t.done:
 	case <-timer.C:
 		t.mu.Lock()
 		defer t.mu.Unlock()
-		return errors.Join(t.err, errors.New("server shutdown timed out; job termination and reap completion unproven"))
+		return errors.Join(t.err, &pendingProcessCleanup{tree: t, reason: "server shutdown timed out; job termination and reap completion unproven"})
 	}
 	return t.err
 }

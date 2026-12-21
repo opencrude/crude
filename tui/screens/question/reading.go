@@ -203,11 +203,12 @@ func (a *answerList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			}
 			goto delegate
 		case tea.KeyDown:
-			// Below the last choice is the write-in.
+			// Follow Tab past the last row: the write-in while answering,
+			// or the action bar when review hides the write-in.
 			if last := a.lastSelectable(); last < 0 || a.SelectedIndex() != last {
 				goto delegate
 			}
-			return ui.EventResult{Handled: true, Action: &ui.Action{ID: writeAction}}
+			return focusTargetResult(InputID, true)
 		default:
 			// Typing on a choice writes an own answer, as in the composer.
 			if text := evt.Key.Text; text != "" && evt.Key.Mod&^tea.ModShift == 0 {

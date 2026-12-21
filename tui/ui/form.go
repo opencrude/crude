@@ -130,6 +130,9 @@ func (f *Form) ruleSpan(contentW int) (x, w int) {
 // for hints; they do not grow the dock. Floating settings keep the spacious
 // default.
 func (f *Form) SetCompact(v bool) {
+	if f.compact != v && !f.Bounds().Empty() {
+		f.focusReveal = true
+	}
 	f.compact = v
 	if v {
 		f.fieldGap = 0
@@ -395,6 +398,16 @@ func (f *Form) SetArrowExitsForm(v bool) { f.arrowExits = v }
 // Scroll returns the form's vertical scroll model for an on-demand scrollbar.
 func (f *Form) Scroll() *ScrollModel { return f.scroll }
 
+// AcceptsText follows the actual editor in the form's shared focus scope.
+// In particular, navigation and cycle fields do not need a soft keyboard.
+func (f *Form) AcceptsText() bool {
+	if f.focused < 0 || f.focused >= len(f.fields) {
+		return false
+	}
+	field := f.fields[f.focused]
+	return !field.field.Disabled && !field.field.ReadOnly && (field.TextEditor() != nil || field.SelectOpen())
+}
+
 // PreferredHeight returns the rows required by the current field state,
 // including validation messages and inter-field gaps. Open selects overlay
 // and do not add to the layout height.
@@ -470,7 +483,7 @@ func (f *Form) contentHeightAtWidth(width, viewport int) int {
 }
 
 func (f *Form) Layout(ctx LayoutContext, r Rect) {
-	if old := f.Bounds(); old.W > 0 && f.stackFields(old.W) != f.stackFields(r.W) {
+	if old := f.Bounds(); old.W > 0 && (f.stackFields(old.W) != f.stackFields(r.W) || r.H < old.H && f.AcceptsText()) {
 		f.focusReveal = true
 	}
 	f.SetBounds(r)
@@ -635,9 +648,9 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 		if f.scroll != nil && f.scroll.MaxOffset() > 0 {
 			switch evt.MouseWheel.Button {
 			case tea.MouseWheelUp:
-				f.scroll.ScrollBy(-3)
+				f.scroll.ScrollBy(-f.scroll.wheelStep())
 			case tea.MouseWheelDown:
-				f.scroll.ScrollBy(3)
+				f.scroll.ScrollBy(f.scroll.wheelStep())
 			}
 			f.Layout(LayoutContext{}, f.Bounds())
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
@@ -821,7 +834,7 @@ func (f *Form) handleField(index int, ctx EventContext, evt Event) EventResult {
 	if result.Action != nil {
 		switch result.Action.ID {
 		case ActionTextPaste:
-			result.Action.Payload = ClipboardPasteTarget(&formPasteTarget{form: f, index: index})
+			result.Action.Payload = ClipboardPasteTarget(&formPasteTarget{form: f, field: f.fields[index]})
 		case "form.next":
 			return f.moveFocus(1, f.arrowExits, false)
 		}
@@ -831,18 +844,26 @@ func (f *Form) handleField(index int, ctx EventContext, evt Event) EventResult {
 
 type formPasteTarget struct {
 	form  *Form
-	index int
+	field *FormField
+}
+
+// OwnsPaste identifies a request from this form, whose fields are not
+// independently mounted in the host.
+func (f *Form) OwnsPaste(target ClipboardPasteTarget) bool {
+	t, ok := target.(*formPasteTarget)
+	return ok && t.form == f && t.PasteActive()
 }
 
 func (t *formPasteTarget) PasteActive() bool {
-	return t != nil && t.form != nil && t.index >= 0 && t.index < len(t.form.fields) && t.form.focused == t.index
+	return t != nil && t.form != nil && t.form.focused >= 0 && t.form.focused < len(t.form.fields) &&
+		t.form.fields[t.form.focused] == t.field
 }
 
 func (t *formPasteTarget) PasteText(text string) {
 	if !t.PasteActive() {
 		return
 	}
-	t.form.handleField(t.index, EventContext{Focused: true}, CustomEvent(tea.PasteMsg{Content: text}))
+	t.form.handleField(t.form.focused, EventContext{Focused: true}, CustomEvent(tea.PasteMsg{Content: text}))
 }
 
 func (f *Form) syncFields() {

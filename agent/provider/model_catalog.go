@@ -351,7 +351,7 @@ func (c *ModelCatalog) recordFailure(source ModelSource, failure error) time.Dur
 // modelSourceParserSuffix versions the parsed model cards stored for a
 // dataset. Change it when parseModelSource keeps new fields, so an unchanged
 // dataset is parsed again instead of keeping cards without them.
-const modelSourceParserSuffix = ":cards-2"
+const modelSourceParserSuffix = ":cards-3"
 
 func (c *ModelCatalog) refresh(ctx context.Context, source ModelSource) error {
 	c.refreshMu.Lock()

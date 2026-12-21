@@ -181,12 +181,50 @@ func (s *Session) AgentName() string {
 	return setting.AgentNameForRole(s.selectedMainAgent, s.agentName)
 }
 
+// ApplyAgentNames installs committed names for future requests and Board messages.
+// Requests in flight and historical evidence keep their original identity.
+func (s *Session) ApplyAgentNames(root string, names map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if root != "" {
+		s.agentName = root
+	}
+	for id, name := range names {
+		if agent, ok := s.collaborationAgents[id]; ok {
+			agent.Name = name
+			s.collaborationAgents[id] = agent
+		}
+	}
+}
+
+// RenameValue validates a user-chosen name before adding child lineage.
+func RenameValue(value string) (string, error) {
+	name, err := validChildName(value)
+	switch {
+	case errors.Is(err, errNameLength):
+		return "", errors.New("enter a name with 1 to 40 characters")
+	case errors.Is(err, errNameLineage):
+		return "", errors.New("omit “ sub ” and the parent name")
+	case err != nil:
+		return "", errors.New("use letters, digits, spaces, apostrophes, hyphens or periods")
+	}
+	if strings.EqualFold(name, setting.ErrandName) {
+		return "", errors.New("choose a name other than Errand")
+	}
+	return name, nil
+}
+
+var (
+	errNameLength  = errors.New("agent_start nickname must be 1-40 characters; omit it for a generated one")
+	errNameLineage = errors.New("agent_start nickname cannot contain \" sub \"; lineage is added automatically")
+)
+
 // validChildName accepts a name a parent gives its child: a short human name in
 // any script, never markup or control text.
 func validChildName(name string) (string, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if count := utf8.RuneCountInString(name); count == 0 || count > 40 {
-		return "", errors.New("agent_start nickname must be 1-40 characters; omit it for a generated one")
+		return "", errNameLength
 	}
 	for _, r := range name {
 		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) && !strings.ContainsRune(" '-.", r) {
@@ -194,7 +232,7 @@ func validChildName(name string) (string, error) {
 		}
 	}
 	if strings.Contains(strings.ToLower(name), " sub ") {
-		return "", errors.New("agent_start nickname cannot contain \" sub \"; lineage is added automatically")
+		return "", errNameLineage
 	}
 	return name, nil
 }

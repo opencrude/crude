@@ -25,6 +25,15 @@ type updateTestWorkspace struct {
 	update       coreprotocol.UpdateStatus
 	actions      []string
 	checkRequest uint64
+	// root replaces the fixture's empty workspace folder when set.
+	root string
+}
+
+func (w *updateTestWorkspace) RootPath() string {
+	if w.root != "" {
+		return w.root
+	}
+	return w.connectionHealthWorkspace.RootPath()
 }
 
 func (w *updateTestWorkspace) UpdateStatus() (coreprotocol.UpdateStatus, bool) { return w.update, true }
@@ -123,7 +132,10 @@ func TestUpdateStatusInPopoverAndFooter(t *testing.T) {
 		{"ready", coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Mode: "automatic", Latest: "v1.1.0"},
 			"Updates: v1.1.0 is installed. Restart Crude to use it.", "Restart to update", "Update ready: restart to use v1.1.0", false},
 		{"waiting restart", coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Latest: "v1.1.0", Restart: coreprotocol.UpdateRestartWaiting, Waiting: "Waiting for agents to finish."},
-			"Updates: v1.1.0 is installed. Waiting for agents to finish. Then Crude restarts.", "Cancel restart", "Waiting for agents to finish. Cancel restart", false},
+			"Updates: v1.1.0 is installed. Waiting for agents to finish. Then Crude restarts.", "Show running work", "Update waits for running work: show", false},
+		{"waiting restart with its list", coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Latest: "v1.1.0", Restart: coreprotocol.UpdateRestartWaiting, Waiting: "Waiting for 2 items of running work.",
+			Blockers: []coreprotocol.UpdateBlocker{{Kind: coreprotocol.UpdateBlockAgent, Name: "Amber"}, {Kind: coreprotocol.UpdateBlockTerminal, Name: "Build"}}},
+			"Updates: v1.1.0 is installed. Waiting for 2 items of running work.", "Show running work", "Update waits for 2 items: show", false},
 		{"off", coreprotocol.UpdateStatus{Mode: "off", Current: "v1.0.0"},
 			"Updates: Automatic updates are off.", "Check for updates", "", false},
 		{"failed", coreprotocol.UpdateStatus{State: coreprotocol.UpdateFailed, Latest: "v1.1.0", Message: "Crude could not install v1.1.0: disk full"},
@@ -267,23 +279,28 @@ func TestUpdateRestartClosesAndReopensTheWindow(t *testing.T) {
 	}
 }
 
-// Restart to Update from the palette waits for the window's own work and
-// says so.
+// Restart to Update from the palette lists the window's own unfinished work
+// instead of refusing, and sends the restart when that work ends.
 func TestRestartToUpdateSaysWhatItWaitsFor(t *testing.T) {
 	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Latest: "v1.1.0"})
 	app.control.pending = 1
-	if cmd := app.executePaletteCommand("update.restart"); cmd != nil {
-		t.Fatal("the restart was sent while this window had unfinished work")
+	if cmd := app.executePaletteCommand("update.restart"); cmd == nil {
+		t.Fatal("the held restart does not check again")
 	}
-	if notice := newestNotice(t, app); notice.Summary != "Crude cannot restart yet: an agent is using this window." {
-		t.Fatalf("notice = %q", notice.Summary)
+	if len(w.actions) != 0 {
+		t.Fatalf("the restart was sent while this window had unfinished work: %v", w.actions)
+	}
+	for _, text := range []string{"This window", "An agent is using this window.", "finishing its own work"} {
+		if _, _, ok := presentedTextAt(app, text); !ok {
+			t.Fatalf("the list does not show %q", text)
+		}
 	}
 	app.control.pending = 0
-	cmd := app.executePaletteCommand("update.restart")
+	_, cmd := app.Update(updateWorkTickMsg{owner: app.updateUI.restart.owner})
 	if cmd == nil {
-		t.Fatal("Restart to Update did nothing")
+		t.Fatal("the restart was not sent when the window's work ended")
 	}
-	cmd()
+	drainUpdateCommands(t, app, cmd)
 	if strings.Join(w.actions, ",") != coreprotocol.UpdateRestartMethod {
 		t.Fatalf("actions = %v", w.actions)
 	}

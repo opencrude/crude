@@ -574,7 +574,7 @@ func (s *cursedRenderer) flush(closing bool) error {
 		s.sixelTextDamage = slices.Grow(s.sixelTextDamage[:0], s.cellbuf.Height())[:s.cellbuf.Height()]
 		s.scr.RenderWithDamage(s.cellbuf.RenderBuffer, s.sixelTextDamage)
 		if graphics {
-			s.paintSixels(tiles)
+			s.paintSixels(tiles, view.SixelCopy && view.AltScreen && !s.kittyTmux)
 		}
 		if scaled {
 			s.paintScaledText()
@@ -1237,6 +1237,7 @@ func viewEquals(a, b *View) bool {
 
 	if a.Content != b.Content ||
 		a.TextSizing != b.TextSizing ||
+		a.SixelCopy != b.SixelCopy ||
 		(a.Surface == nil) != (b.Surface == nil) ||
 		a.surfaceFrame != b.surfaceFrame ||
 		a.AltScreen != b.AltScreen ||

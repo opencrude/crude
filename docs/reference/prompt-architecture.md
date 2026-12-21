@@ -64,8 +64,8 @@ sentence with Crude's own summary, no server text) is a task: investigate with
 Crude first, treat tool and project text as evidence, change nothing before the
 user agrees, and ask one question for all open notices. `RootOptions.CrudeVersion`
 (the running build) completes it through `prompt.WorkspaceAgentFor`: a
-`<crude_project>` section names the GitHub project, the issue tracker and the
-website. It directs update questions to Application Settings → General → Updates and the
+`<crude_project>` section names the website and directs update questions to
+Application Settings → General → Updates and the
 Check for Updates palette action. Errand never checks for, announces or installs
 Crude releases; the [release updater](updates.md) is their one owner. Development
 builds do not contact that release service. Changing the workspace-agent role
@@ -135,7 +135,11 @@ live-running broadcast is rare and peer-note-only.
 Diagnostics add only a short relevance/discovery/narrowing rule here. Detailed
 selectors, range/expiry errors, next-page requests and coverage facts live in the
 offered command schemas/results, not a permanent metrics manual in every prompt.
-Ordinary work must not be cluttered with automatic diagnostic sampling or results.
+Every role knows the official Crude repository and can discover
+`diagnostics.crude` for the build and source links and `diagnostics.sqlite`
+for a bounded query. A successful build lookup reminds the root to offer a
+bug report for a confirmed Crude defect. Only the user chooses attachments
+or sends the report. Ordinary work does not sample diagnostics.
 Capability guidance asks for concise name/keyword discovery and exact returned
 identity activation; reading catalog files is not a durable installation. The
 tool descriptions own installed-path resolution, workspace persistence, explicit
@@ -283,13 +287,27 @@ forking the behavioral prompt. Current model-sensitive tool selection is
 documented in [Codex tool adapters](codex-tools.md); it is separate from policy
 selection. Tool schemas/descriptions must match what the request actually offers.
 
+The shared tool contract distinguishes a supplied attachment from a path.
+Inspect the supplied content directly. The reference header names the chip,
+the type of content, the source if known and a separate snapshot path when
+one exists. Paths support processing and checking current files before edits;
+they are not requests to fetch the same content. A preview, an unavailable
+notice and a location-only code selection do not imply full-file access.
+
 `read_file` is the native local multimodal read interface, not merely a text
 reader. Its tool description owns the discoverability contract: line/range and
 hashline reads, Markdown conversion for supported Office/EPUB/notebook formats,
 directory listing, and image/PDF/audio/video attachments. Media admission uses
 the active model's modality selection and the selected protocol's MIME support,
-with size and filesystem safety checks. Native Responses video reads retain the call ID, requested interval, ordered frames and audio across tool rounds. Audio and video without native delivery
-can use labeled local samples (see [settings](settings.md)); they are not
+with size and filesystem safety checks. Native Responses video reads retain
+the call ID, requested interval, ordered frames and audio across tool rounds.
+Where native delivery fails, the request can offer `video_read` as a
+function for metadata and timed samples from the same immutable video.
+On a direct ChatGPT connection, `read_file` describes discovery of the
+[hosted video app](codex-tools.md#codex-video-delivery). Only a matching
+account catalog can add `source: "codex"` to the function schema. This
+option does not grant upload permission.
+Audio and video previews (see [settings](settings.md)) are not
 transcripts or full-file evidence. Unsupported media fails explicitly.
 Native image inspection does not require an additional viewer or discovered
 integration. Do not duplicate this contract in a provider-specific behavioral
@@ -619,9 +637,10 @@ meaningful change may need a fresh cache/continuation seed. With unchanged
 configuration, subsequent projections retain stable system/tool definitions and
 the earlier semantic wire prefix, and newly produced replay state remains warm.
 Neither cache residency nor support for a particular model/modality can be
-guaranteed against an incompatible endpoint. No schema-error string matching,
-automatic protocol fallback, JSON body replacement or alternate transcript owner
-is used to repair transitions.
+guaranteed against an incompatible endpoint. A specific pre-output feature
+rejection permits a [bounded change of encoding](run-recovery.md#provider-failure-classification)
+on the same route. There is no automatic protocol switch, raw JSON rewriting
+or second transcript. Replay proofs use the actual projected message prefix.
 
 Before hashing accepted provider items, Crude puts their JSON in the same form
 the storage and wire encoders use. Formatting, such as a gateway's spaces
@@ -712,7 +731,11 @@ never trigger this recovery.
 Crude's stream decoder follows the official typed lifecycle: every
 `response.created`, `response.in_progress` and terminal `response.completed`
 contains a `Response` with one consistent `id`. The first valid lifecycle ID is
-retained and all later IDs must match. This also tolerates a compatible gateway
+retained and all later IDs must match. The Responses and Codex decoders ignore
+OmniRoute's empty `response.in_progress` heartbeat (`resp_keepalive_omniroute`
+or its per-request variant). It neither binds an ID nor changes one. A frame
+with output, storage, usage, error or incomplete details is not a heartbeat.
+This also tolerates a compatible gateway
 that omits the redundant ID from its terminal event, without parsing text or
 inventing an identity. A completed response that explicitly reports
 `store:false`, or a stream that returns no ID, cannot become an HTTP continuation

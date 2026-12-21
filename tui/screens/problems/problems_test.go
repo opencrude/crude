@@ -594,6 +594,45 @@ func TestNarrowProblemHeaderKeepsWarningCount(t *testing.T) {
 	}
 }
 
+func TestNarrowProblemsKeepsRestartAndFindingsReachable(t *testing.T) {
+	model := Model{Checked: true,
+		Problems: []Problem{{Path: "/w/main.go", Severity: Warning, Message: "Check this declaration."}},
+		Status:   Status{Action: "lsp:restart-failed", ActionLabel: "Restart failed servers"}}
+	screen, host := mount(t, 40, 9, model)
+	screen.SetDockHeaderInset(9)
+	host.MarkLayout()
+	lines := paint(host, 40, 9)
+	if !strings.Contains(lines[0], "1W") || !strings.Contains(lines[1], "Restart failed servers") ||
+		!strings.Contains(lines[3], "main.go") {
+		t.Fatalf("the narrow view lost its action, count or first file:\n%s", strings.Join(lines, "\n"))
+	}
+	link := screen.link.Bounds()
+	if link.Y != 1 || link.Empty() {
+		t.Fatalf("restart is not on the wrapped action row: %v", link)
+	}
+	result := host.Handle(tea.MouseClickMsg{X: link.X + 1, Y: link.Y, Button: tea.MouseLeft})
+	if result.Cmd == nil || result.Cmd().(ActionMsg).Action != "lsp:restart-failed" {
+		t.Fatal("the wrapped restart action is not clickable")
+	}
+	host.Focus(ListID)
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	result = host.Handle(tea.KeyPressMsg{Code: tea.KeySpace})
+	if result.Cmd == nil || result.Cmd().(ActionMsg).Action != "lsp:restart-failed" {
+		t.Fatal("the wrapped restart action is not keyboard reachable")
+	}
+	host.Resize(100, 9)
+	lines = paint(host, 100, 9)
+	if screen.link.Bounds().Y != 0 || !strings.Contains(lines[2], "main.go") {
+		t.Fatalf("widening did not restore the single-row header:\n%s", strings.Join(lines, "\n"))
+	}
+	host.Resize(40, 9)
+	lines = paint(host, 40, 9)
+	if screen.link.Bounds().Y != 1 || !strings.Contains(lines[3], "main.go") {
+		t.Fatalf("narrowing lost the action or first file:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
 func TestUnverifiedProblemsStayVisibleWithoutConfirmedCount(t *testing.T) {
 	screen, host := mount(t, 40, 12, Model{Checked: true, Problems: []Problem{{Path: "/w/main.ts", Severity: Error,
 		Message: "possibly an error", Freshness: insight.FreshUnverified, Note: "Not confirmed"}}})

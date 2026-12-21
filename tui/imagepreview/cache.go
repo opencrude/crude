@@ -10,15 +10,17 @@ import (
 // cacheEntries bounds the number of images and failures a cache remembers.
 const cacheEntries = 512
 
-// cacheWorkers bounds simultaneous preparations in each cache.
+// cacheWorkers bounds general preparations in each cache. Small inline
+// formulas may also use one reserved slot while both workers are busy.
 const cacheWorkers = 2
 
-// cacheQueued bounds requests waiting for an asynchronous worker.
+// cacheQueued bounds general asynchronous requests. One more request
+// may enter the reserved inline lane, even when the queue is full.
 const cacheQueued = 64
 
 // Cache keeps prepared images that text shows, keyed by the caller: the
 // image's identity and how it is fitted. It bounds the memory of finished
-// images, prepares at most two images at a time, prepares each key once
+// images, bounds concurrent preparation, prepares each key once
 // however many callers ask, and remembers failures so a document does not
 // retry them on every rendering. It is safe for concurrent use.
 type Cache[V any] struct {
@@ -29,6 +31,7 @@ type Cache[V any] struct {
 	entries map[string]*cacheEntry[V]
 	order   list.List // finished entries, most recently used first
 	lane    chan struct{}
+	inline  chan struct{}
 	ctx     context.Context
 	cancel  context.CancelFunc
 	queued  int
@@ -49,7 +52,8 @@ type cacheEntry[V any] struct {
 // images; size reports the bytes one image keeps.
 func NewCache[V any](limit int64, size func(V) int64) *Cache[V] {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Cache[V]{limit: limit, size: size, entries: make(map[string]*cacheEntry[V]), lane: make(chan struct{}, cacheWorkers), ctx: ctx, cancel: cancel}
+	return &Cache[V]{limit: limit, size: size, entries: make(map[string]*cacheEntry[V]),
+		lane: make(chan struct{}, cacheWorkers), inline: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
 }
 
 // Lookup returns a finished image or failure without waiting. ok is false
@@ -69,6 +73,16 @@ func (c *Cache[V]) Lookup(key string) (value V, ok bool, err error) {
 // goroutine when nobody did yet, and otherwise waits for the caller that is
 // preparing it. A cancelled preparation is not remembered.
 func (c *Cache[V]) Load(ctx context.Context, key string, prepare func(context.Context) (V, error)) (V, error) {
+	return c.load(ctx, key, prepare, nil)
+}
+
+// LoadInline lets a one-line formula bypass a pair of slow block renders.
+// It shares Load's entries, cancellation, deduplication and byte budget.
+func (c *Cache[V]) LoadInline(ctx context.Context, key string, prepare func(context.Context) (V, error)) (V, error) {
+	return c.load(ctx, key, prepare, c.inline)
+}
+
+func (c *Cache[V]) load(ctx context.Context, key string, prepare func(context.Context) (V, error), extra chan struct{}) (V, error) {
 	var zero V
 	for {
 		if ctx.Err() != nil {
@@ -84,7 +98,7 @@ func (c *Cache[V]) Load(ctx context.Context, key string, prepare func(context.Co
 			e = &cacheEntry[V]{key: key, done: make(chan struct{})}
 			c.entries[key] = e
 			c.mu.Unlock()
-			return c.run(ctx, e, prepare)
+			return c.run(ctx, e, prepare, extra)
 		}
 		if e.elem != nil {
 			c.order.MoveToFront(e.elem)
@@ -107,6 +121,15 @@ func (c *Cache[V]) Load(ctx context.Context, key string, prepare func(context.Co
 // consumer retries requests after a notification if the queue was full.
 // A finished image needs no notification; Lookup returns it.
 func (c *Cache[V]) Start(key string, prepare func(context.Context) (V, error), done func()) {
+	c.start(key, prepare, done, nil)
+}
+
+// StartInline is the asynchronous counterpart of LoadInline.
+func (c *Cache[V]) StartInline(key string, prepare func(context.Context) (V, error), done func()) {
+	c.start(key, prepare, done, c.inline)
+}
+
+func (c *Cache[V]) start(key string, prepare func(context.Context) (V, error), done func(), extra chan struct{}) {
 	c.mu.Lock()
 	if c.ctx.Err() != nil {
 		c.mu.Unlock()
@@ -121,7 +144,7 @@ func (c *Cache[V]) Start(key string, prepare func(context.Context) (V, error), d
 	}
 	// Existing preparations will notify the owner, which can ask again
 	// for any image that did not fit in the queue.
-	if c.queued >= cacheQueued {
+	if c.queued >= cacheQueued+cap(extra) {
 		c.mu.Unlock()
 		return
 	}
@@ -129,7 +152,7 @@ func (c *Cache[V]) Start(key string, prepare func(context.Context) (V, error), d
 	c.queued++
 	c.entries[key] = e
 	c.mu.Unlock()
-	go func() { _, _ = c.run(c.ctx, e, prepare) }()
+	go func() { _, _ = c.run(c.ctx, e, prepare, extra) }()
 }
 
 // Close stops preparations and forgets every image. Later calls prepare
@@ -147,21 +170,27 @@ func (c *Cache[V]) Close() {
 	c.bytes = 0
 }
 
-func (c *Cache[V]) run(ctx context.Context, e *cacheEntry[V], prepare func(context.Context) (V, error)) (V, error) {
+func (c *Cache[V]) run(ctx context.Context, e *cacheEntry[V], prepare func(context.Context) (V, error), extra chan struct{}) (V, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer stop()
 	var value V
-	var err error
+	lane := c.lane
 	select {
-	case c.lane <- struct{}{}:
-		value, err = prepare(ctx)
-		<-c.lane
-		if err == nil && ctx.Err() != nil {
-			err = ctx.Err()
-		}
+	case lane <- struct{}{}:
+	case extra <- struct{}{}:
+		lane = extra
 	case <-ctx.Done():
+		c.finish(e, value, ctx.Err())
+		return value, ctx.Err()
+	}
+	err := ctx.Err()
+	if err == nil {
+		value, err = prepare(ctx)
+	}
+	<-lane
+	if err == nil {
 		err = ctx.Err()
 	}
 	c.finish(e, value, err)

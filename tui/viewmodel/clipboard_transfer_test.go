@@ -13,9 +13,62 @@ import (
 
 	"crude/internal/clipboard"
 	"crude/tui/editor"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/workspace"
 )
+
+func TestEditorCopyToCustomAccount(t *testing.T) {
+	for _, name := range []string{"headless", "wayland", "menu"} {
+		t.Run(name, func(t *testing.T) {
+			app, _, _ := newSettingsPromptApp(t)
+			t.Cleanup(app.StopAsyncIO)
+			t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+				terminalRead: name == "wayland",
+				read:         func(clipboard.Format) []byte { return nil },
+				writeText:    func(string) error { return errors.New("no desktop clipboard") },
+			}))
+			page, _ := app.openSettingsPage(settingsui.PageAccounts, "")
+			page.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.begin-add"})
+			page.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.connect", Payload: "connect/custom"})
+			app.View()
+			ed := editableClipboardFixture(t, app, "connection.txt")
+			app.bindEditorClipboard(ed)
+			for _, field := range []struct{ id, label, text string }{
+				{"account-endpoint", "Server address", "http://localhost:9000/v1"},
+				{"api-key", "API key", "example-credential"},
+			} {
+				ed.HandleEvent(tea.PasteMsg{Content: field.text})
+				ed.HandleEvent(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+				runAppCommand(t, app, ed.HandleEvent(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}))
+				if name == "menu" {
+					x, y, ok := presentedTextAt(app, field.label)
+					if !ok {
+						t.Fatalf("missing %s", field.label)
+					}
+					rowJourneyClick(t, app, x, y, tea.MouseRight)
+					if field.id == "api-key" && (!menuItem(t, app.LastContextMenu, "Copy").Disabled ||
+						!menuItem(t, app.LastContextMenu, "Cut").Disabled) {
+						t.Fatal("the API key allows clipboard export")
+					}
+					chooseMenuItem(t, app, "Paste")
+				} else {
+					page.FocusField(field.id)
+					app.View()
+					_, cmd := app.Update(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+					if cmd == nil {
+						t.Fatalf("%s dropped Ctrl+V", field.id)
+					}
+					runAppCommand(t, app, cmd)
+				}
+				app.View()
+				if page.Model().ValueForTest(page.Model().SelectedCategory(), field.id) != field.text {
+					t.Errorf("%s did not receive the selected editor text", field.id)
+				}
+			}
+		})
+	}
+}
 
 func TestClipboardEditorCopyThenComposerPaste(t *testing.T) {
 	copyKey := tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
@@ -75,9 +128,6 @@ func TestClipboardEditorCopyThenComposerPaste(t *testing.T) {
 					t.Fatalf("composer pasted %q; want %q from the selected file", got, source.text)
 				}
 				runAppCommand(t, app, copyCmd)
-			}
-			if unavailable && !strings.Contains(notices(app), "Crude could not confirm the clipboard copy. Paste to check it.") {
-				t.Fatal("terminal fallback did not warn that the system copy was unconfirmed")
 			}
 		})
 	}

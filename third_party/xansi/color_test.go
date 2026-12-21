@@ -92,6 +92,22 @@ func TestHexToRGB(t *testing.T) {
 	}
 }
 
+func TestConvert256DarkSurfaces(t *testing.T) {
+	for _, tc := range []struct {
+		input TrueColor
+		want  IndexedColor
+	}{
+		{0x0d1117, 233}, // main background
+		{0x1c2333, 235}, // input background
+		{0x1e2a3a, 236}, // selection
+		{0x00005f, 17},  // actual navy
+	} {
+		if got := Convert256(tc.input); got != tc.want {
+			t.Errorf("%06x: got %d, want %d", tc.input, got, tc.want)
+		}
+	}
+}
+
 func TestHexTo256(t *testing.T) {
 	testCases := map[string]struct {
 		input          colorful.Color

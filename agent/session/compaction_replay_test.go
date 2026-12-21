@@ -2,8 +2,13 @@ package session
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +18,79 @@ import (
 	"crude/agent/turnloop"
 	"crude/internal/providersim"
 )
+
+// The main model and Errand use the same wire, but only the main model
+// accepts all four inputs. A text-only writer need not explain which part
+// it rejected, and should never receive the unsupported bytes in the first place.
+func TestCompactionUsesWriterInputsBeforeSendingHistory(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		inputs []string
+	}{
+		{"text only", []string{}},
+		{"image and PDF", []string{"image", "pdf"}},
+		{"all", []string{"image", "pdf", "video", "audio"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parts := []provider.ContentPart{
+				{Type: "text", Text: "earlier observation"},
+				{Type: "image_url", ImageURL: &provider.ImageURL{URL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(mediaPNG.content)}},
+				{Type: "document", MimeType: "application/pdf", Filename: "file.pdf", Data: mediaPDF.content},
+				{Type: "video", MimeType: "video/mp4", Filename: "clip.mp4", Data: mediaMP4.content},
+				{Type: "audio", MimeType: "audio/wav", Filename: "voice.wav", Data: mediaWAV.content},
+				{Type: "text", Text: "later observation"},
+			}
+			input := provider.NewTextMessage("user", "inspect the files")
+			input.InternalID = "active"
+			files := provider.NewMultiPartMessage("user", parts)
+			files.InternalID, files.Origin, files.Visibility = "active-references", provider.OriginRuntimeContext, provider.VisibilityContextOnly
+			older := provider.NewTextMessage("assistant", strings.Repeat("previous work ", 3000))
+			older.InternalID = "older"
+			history := []provider.ChatMessage{older, input, files}
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				raw, err := io.ReadAll(r.Body)
+				if err != nil || !bytes.Contains(raw, []byte("adaptive-errand-model")) ||
+					!bytes.Contains(raw, []byte("earlier observation")) || !bytes.Contains(raw, []byte("later observation")) {
+					t.Error("wrong writer or missing text around the media")
+				}
+				for kind, data := range map[string][]byte{"image": mediaPNG.content, "pdf": mediaPDF.content, "video": mediaMP4.content, "audio": mediaWAV.content} {
+					present := bytes.Contains(raw, []byte(base64.StdEncoding.EncodeToString(data)))
+					if present != slices.Contains(tt.inputs, kind) {
+						t.Errorf("writer received %s=%t", kind, present)
+					}
+					if !present && !strings.Contains(strings.ToLower(string(raw)), "native "+kind+" input is unavailable") {
+						t.Errorf("missing explanation for %s", kind)
+					}
+				}
+				if len(tt.inputs) == 0 && bytes.Contains(raw, []byte(`"content":[`)) {
+					t.Error("text-only writer received multipart content")
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				const checkpoint = "<<<intent>>>\nInspect files.\n<<<work>>>\nEarlier work.\n<<<state>>>\nNo changes.\n<<<continuation>>>\nFinish inspection."
+				fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", checkpoint)
+			}))
+			defer server.Close()
+			s, _ := newAdaptiveCompactionSession(t, server.URL, 128000, history)
+			profile := s.cfg.Agents.Profiles[s.cfg.Agents.ActiveProfile]
+			main, writer := profile.Categories[CategoryDefault], profile.Categories[CategoryErrand]
+			main.ModelModalities = []string{"image", "pdf", "audio", "video"}
+			writer.ModelModalities = tt.inputs
+			profile.Categories[CategoryDefault], profile.Categories[CategoryErrand] = main, writer
+			if result := s.HandleCompact(); result.Error != "" || result.Cancelled || calls.Load() != 1 {
+				t.Fatalf("compaction took %d requests: %+v", calls.Load(), result)
+			}
+			for _, messages := range [][]provider.ChatMessage{s.msgs, s.activeContext} {
+				if !slices.ContainsFunc(messages, func(m provider.ChatMessage) bool {
+					return m.InternalID == files.InternalID && m.Content == files.Content
+				}) {
+					t.Fatal("writer projection replaced the original attachment")
+				}
+			}
+		})
+	}
+}
 
 func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T) {
 	var extractions, continuations atomic.Int32
@@ -29,6 +107,9 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 		}
 		if !strings.Contains(text, "context_checkpoint") || !strings.Contains(text, "pending-requirement") {
 			t.Error("continuation omitted the checkpoint or retained pending request")
+		}
+		if strings.Count(text, "captured pending notes") != 1 || strings.Contains(text, "answered notes") {
+			t.Error("continuation lost the pending attachment or replayed an answered attachment")
 		}
 		if strings.Contains(text, "recent evidence") || strings.Contains(text, "older evidence") {
 			t.Error("raw historical evidence reached the cold continuation")
@@ -47,9 +128,18 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 		Standard: "openai-responses", Type: "reasoning",
 		Data: json.RawMessage(`{ "type": "reasoning", "encrypted_content": "opaque<&>signature", "summary": [] }`),
 	}}
-	history = append(history, provider.NewTextMessage("user", "recent requirement"), live, provider.NewTextMessage("user", "pending-requirement"))
+	notes := func(text string) provider.ChatMessage {
+		m := provider.NewMultiPartMessage("user", []provider.ContentPart{{Type: "text", Text: text}})
+		m.Origin, m.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
+		return m
+	}
+	history = append(history, provider.NewTextMessage("user", "recent requirement"), notes("answered notes"), live,
+		provider.NewTextMessage("user", "pending-requirement"), notes("captured pending notes"))
 	for i := range history {
 		history[i].InternalID = fmt.Sprintf("source-%d", i)
+		if history[i].Origin == provider.OriginRuntimeContext {
+			history[i].InternalID = history[i-1].InternalID + "-references"
+		}
 		history[i] = canonicalContextMessage(history[i])
 	}
 	s, dbPath := newAdaptiveCompactionSession(t, server.BaseURL(providersim.Chat), 200_000, history)
@@ -106,7 +196,7 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 		t.Fatalf("compaction generation=%d, want 8", s.contextGeneration)
 	}
 	for _, message := range s.activeContext {
-		if message.InternalID == history[len(history)-2].InternalID || len(message.ProviderItems) != 0 {
+		if message.InternalID == history[len(history)-3].InternalID || len(message.ProviderItems) != 0 {
 			t.Fatal("old replay survived in the active checkpoint")
 		}
 	}

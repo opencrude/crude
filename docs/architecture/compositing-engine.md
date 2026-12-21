@@ -1043,6 +1043,11 @@ at actual observed capacity; it does not allocate another full video frame on
 each flush. The envelope remains protected by the writer mutex and never enters
 the producer handoff lifetime.
 
+For 256-color output, `x/ansi.Convert256` compares the nearest xterm color
+cube entry and gray ramp entry by squared RGB distance, as tmux does.
+Comparing hue against gray can turn muted input backgrounds into saturated
+navy. Truecolor output and explicitly indexed colors bypass this conversion.
+
 Floating windows remain `OverlayHost`-managed `FloatingWindow`s whose content is
 a `ui.ComponentWidget`. Root Host retained regions do not change window ownership,
 parent-local child bounds, z-order, transparency or grapheme-atomic blits. The
@@ -1134,9 +1139,25 @@ For Sixel, Bubble Tea derives rectangular runs only from surviving compositor
 markers during the existing synchronous cell snapshot, then substitutes spaces
 with one constant foreground, so a pane that switches images keeps identical
 text cells. It never resamples pixels on Update. A confirmed Sixel terminal uses
-decoded pixels directly, without encoding a PNG for Kitty.
+decoded pixels directly, without encoding a PNG for Kitty. The snapshot
+indexes placements by both the marker foreground and the high-byte diacritic.
+It scans the grid once, joining runs only across matching image coordinates
+and backgrounds. It does not rescan the grid for each inline formula.
 
-One renderer-owned worker prepares a *base raster* per placement and background:
+An opaque, native-size PDF tile can arrive with its immutable Sixel palette
+and indices already prepared on the tile worker. The writer admits it on
+the first flush, even when only a single row enters the viewport. A source
+crop, rescale, virtual grid, alpha or out-of-budget tile does not take this
+shortcut.
+
+For small inline formulas (at most 16,384 pixels), the drawing worker can
+prepare two exact Sixel rasters over the page and text selection backgrounds.
+They share the original image identity. A matching cell can replace text
+on the first flush, without an intervening blank. A different background,
+scale or source crop uses normal preparation. The fitted cache accounts
+for the extra indices and palettes; the disk cache keeps transparent pixels.
+
+Otherwise one renderer-owned worker prepares a *base raster* per placement and background:
 first the bounding grid of that placement's visible tiles, then, for a zoomed
 image, a larger grid around it (a margin that shrinks until it fits the raster
 cap), so panning crops the same raster instead of preparing it again. It resamples only that grid
@@ -1180,8 +1201,14 @@ mix of an old and a new quantization. A completed raster supersedes smaller
 rasters of the same placement and wakes the existing paced writer without new
 input. Superseded work is cancelled; only that writer can publish graphics.
 
-Scroll optimizations are disabled while graphics may be visible so they cannot
-erase untracked image cells. UV's line diff does not rewrite the unchanged cell
+Text scroll optimizations stay disabled while graphics may be visible. Direct
+Windows Terminal with a live DA1 report of Sixel and rectangle operations
+also copies graphics with DECCRA. After text damage, the writer can move one
+solid rectangle when every source raster, pixel offset and underlying text
+cell matches the desired destination. It sends crops for the exposed strips.
+Holes, uncertain history, other terminals and multiplexers retain normal
+damage repair. The copy participates in the same failed-write recovery.
+UV's line diff does not rewrite the unchanged cell
 that ends a changed run, and its clear-to-bottom starts at the first blank row,
 so text writes never touch image cells that did not change. The compositor
 still owns clipping and z-order. Resize, reset, screen changes and

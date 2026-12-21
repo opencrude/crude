@@ -3,6 +3,7 @@ package workspace
 import (
 	"database/sql"
 
+	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/types/conversation"
 )
@@ -20,7 +21,7 @@ func ReadArchivedChat(db *sql.DB, sessionID string, before *sessiondb.Transcript
 		for _, snapshot := range row.Meta.Snapshots {
 			switch {
 			case snapshot.Role == conversation.RoleUser && len(snapshot.ReferenceLabels) != 0 && len(snapshot.Attachments) == 0:
-				prepared, found, err := sessiondb.LoadRootMessageIdentity(db, sessionID, snapshot.InternalID+"-references")
+				prepared, found, err := sessiondb.LoadRootMessageIdentity(db, sessionID, snapshot.InternalID+provider.InputReferencesSuffix)
 				if err != nil {
 					return nil, nil, err
 				}

@@ -302,6 +302,22 @@ func TestCompactionUsesFullRemainingGenerationCapacityWithReasoning(t *testing.T
 	}
 }
 
+func TestCompactionCalibrationDoesNotRoundWholeTokensUp(t *testing.T) {
+	p := provider.FromPreset("openai-chat", "key", "https://example.invalid")
+	p.Model = "calibration"
+	p.SetContextWindow(128_000)
+	a := newTestAgent(t, p, p.Model)
+	a.MaxOutputTokens = 128_000
+	limits := a.extractionLimits()
+	limits.observe(26, 27) // (27.0 / 26.0) * 26.0 rounds just above 27.
+	for estimate, counted := range map[int]int{26: 27, 52: 54, 27: 29} {
+		want := 128_000 - contextSafetyReserve(128_000) - counted
+		if got, ok := limits.response(estimate); !ok || got != want {
+			t.Errorf("estimate=%d output=%d want=%d", estimate, got, want)
+		}
+	}
+}
+
 // The stages of one compaction start together once the first request shows
 // output, before its usage arrives, so which request comes after the
 // provider's count depends on scheduling (the race build showed two before
@@ -442,5 +458,33 @@ func TestCompactionLearnsProviderOutputCeilingAcrossSessions(t *testing.T) {
 		if cap != 393215 {
 			t.Fatalf("reopened catalog did not bound extraction: %v", outputs)
 		}
+	}
+}
+
+// A cut-off reply halves the source of the next request, not the whole
+// request. The system prompt, tools and instructions stay the same size, so
+// halving them too can leave no room for any history after two replies.
+func TestTruncatedCompactionKeepsRoomForTheInstructions(t *testing.T) {
+	l := &extractionLimits{input: 100_000, estimated: 1, counted: 1}
+	const fixed = 8_000
+	input := 48_000
+	for range 4 {
+		if !l.truncated(input, fixed) {
+			t.Fatalf("a cut-off request of %d tokens did not make room", input)
+		}
+		want := fixed + (input-fixed)/2
+		if got := l.admissible(); got != want {
+			t.Fatalf("admissible = %d after %d tokens, want %d", got, input, want)
+		}
+		input = want
+	}
+	if room := l.admissible() - fixed; room < minimumExtractionPart {
+		t.Fatalf("only %d tokens remain for history", room)
+	}
+	// Once the source is minimal, a cut-off reply is not fixed by a
+	// smaller request.
+	small := &extractionLimits{input: 100_000, estimated: 1, counted: 1}
+	if small.truncated(fixed+minimumExtractionPart, fixed) {
+		t.Fatal("a minimal source was halved again")
 	}
 }

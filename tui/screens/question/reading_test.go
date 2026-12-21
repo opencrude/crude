@@ -189,6 +189,57 @@ func TestQuestionReviewIsMandatoryEditableAndComplete(t *testing.T) {
 	}
 }
 
+func TestQuestionReviewArrowsReachSubmit(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		floating      bool
+	}{
+		{"deck", 100, 18, false},
+		{"narrow window", 32, 10, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, host := questionHost(t, []Item{
+				{Question: "Which release?", Options: []string{"Stable", "Preview"}},
+				{Question: "When?", Options: []string{"Today", "Tomorrow"}},
+			}, tc.width, tc.height)
+			s.SetFloating(tc.floating)
+			key := func(code rune) ui.EventResult {
+				result := host.Handle(tea.KeyPressMsg{Code: code})
+				host.Layout()
+				return result
+			}
+			key(tea.KeyEnter)
+			key(tea.KeyEnter)
+			if !s.Reviewing() || !bufferContains(paintQuestion(host, tc.width, tc.height), "Submit") {
+				t.Fatal("last answer did not open review with Submit visible")
+			}
+			key(tea.KeyDown)
+			if host.Focused() != OptionsID {
+				t.Fatal("Down skipped the second review answer")
+			}
+			key(tea.KeyDown)
+			if host.Focused() != ActionsID {
+				t.Fatalf("Down after the last answer left focus on %s", host.Focused())
+			}
+			key(tea.KeyUp)
+			if host.Focused() != OptionsID {
+				t.Fatal("Up did not return to the answers")
+			}
+			key(tea.KeyDown)
+			key(tea.KeyRight)
+			result := key(tea.KeyEnter)
+			if result.Cmd == nil {
+				t.Fatal("Down, Right, Enter did not submit the reviewed answers")
+			}
+			msg, ok := result.Cmd().(ResultMsg)
+			if !ok || msg.Target != s || msg.Result.Answers["1"] != "Stable" || msg.Result.Answers["2"] != "Today" {
+				t.Fatalf("wrong submission: %+v", msg)
+			}
+		})
+	}
+}
+
 func TestQuestionReviewAllowsSkippedAndClearedAnswers(t *testing.T) {
 	screen, host := questionHost(t, []Item{{Question: "One"}, {Question: "Two"}}, 80, 12)
 	// A human may leave questions unanswered: Next never blocks, and review is

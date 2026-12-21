@@ -26,34 +26,116 @@ type videoInfo struct {
 	Audio    bool    `json:"has_audio"`
 }
 
-// ReadVideo answers a native Responses request from the current input only.
+// AllowsCodexVideo requires all inputs the hosted app can receive or return.
+// The original can contain audio even when a read only asks for frames.
+func (p *MediaReadPolicy) AllowsCodexVideo() bool {
+	return p != nil && p.Standard == "codex" && p.enabled(provider.ModalityVideo) &&
+		p.Admits(provider.ModalityImage, "image/png") == nil && p.Admits(provider.ModalityAudio, "audio/wav") == nil
+}
+
+// CanReadVideo checks whether the current policy permits local frame reads.
+// Remote tool media is native-only, even if a different clip offers reads.
+func (p *MediaReadPolicy) CanReadVideo(part provider.ContentPart) bool {
+	return p != nil && part.Type == provider.ModalityVideo && part.Filename != "mcp-attachment" &&
+		p.enabled(provider.ModalityVideo) && p.Admits(provider.ModalityImage, "image/png") == nil &&
+		len(part.Data) > 0 && int64(len(part.Data)) <= provider.MaxImageFileSizeFor(p.Model) &&
+		strings.HasPrefix(part.MimeType, "video/") && mediaDemuxer(part.MimeType) != "" && provider.MediaMIME(part.Data) == part.MimeType
+}
+
+// ReadVideo answers a native or negotiated request from the current input only.
 // A video ID cannot open a path, fetch a URL or access archived messages.
-func (p *MediaReadPolicy) ReadVideo(ctx context.Context, call provider.ToolCall, messages []provider.ChatMessage) (ToolResult, error) {
+func (p *MediaReadPolicy) ReadVideo(ctx context.Context, call provider.ToolCall, messages []provider.ChatMessage, delivery provider.VideoDelivery, approve func(provider.ContentPart) bool) (ToolResult, error) {
 	var r provider.VideoRequest
-	if !call.IsVideoRead() || p == nil || p.Standard != "openai-responses" || json.Unmarshal([]byte(call.Function.Arguments), &r) != nil || len(r.VideoID) != 64 {
+	local := delivery.Handles(call)
+	if p == nil || !local && (!call.IsVideoRead() || p.Standard != "openai-responses") || json.Unmarshal([]byte(call.Function.Arguments), &r) != nil || len(r.VideoID) != 64 {
 		return ToolResult{}, errors.New("invalid video request")
+	}
+	if local && r.Action != "metadata" && r.Action != "read" {
+		return ToolResult{}, errors.New("choose metadata or read for the video action")
 	}
 	for _, msg := range messages {
 		if msg.Role != "user" && msg.Role != "tool" || msg.Content.IsText() {
 			continue
 		}
 		for _, part := range msg.Content.Parts() {
-			if part.Type != "video" || int64(len(part.Data)) > provider.MaxImageFileSizeFor(p.Model) || provider.VideoID(part.Data) != r.VideoID || p.Admits(provider.ModalityVideo, part.MimeType) != nil || provider.MediaMIME(part.Data) != part.MimeType {
+			if part.Type != "video" || int64(len(part.Data)) > provider.MaxImageFileSizeFor(p.Model) || provider.VideoID(part.Data) != r.VideoID || provider.MediaMIME(part.Data) != part.MimeType {
 				continue
+			}
+			if local && !p.CanReadVideo(part) || !local && p.Admits(provider.ModalityVideo, part.MimeType) != nil {
+				continue
+			}
+			if local && r.Source != "" && r.Source != "local" {
+				if r.Source != "codex" || !p.AllowsCodexVideo() {
+					return ToolResult{}, errors.New("this video source is unavailable; use local reads")
+				}
+				parts, err := delivery.Codex.Read(ctx, part, r, approve)
+				if err != nil {
+					return ToolResult{}, err
+				}
+				for i, sample := range parts {
+					if sample.Type != "text" {
+						parts[i], err = p.AdmitBytes("codex-sample", sample.MimeType, sample.Data)
+						if err != nil {
+							return ToolResult{}, err
+						}
+					}
+				}
+				result := ToolResult{Content: "Codex Video Understanding: metadata", ContentParts: parts}
+				if r.Action == "read" {
+					result.Content = fmt.Sprintf("Codex Video Understanding: %.3f to %.3f seconds", r.Start, r.End)
+					result = timedVideoResult(result, r)
+				}
+				return result, nil
 			}
 			format := mediaDemuxer(part.MimeType)
 			info, err := probeVideo(ctx, format, part.Data)
 			if err != nil {
 				return ToolResult{}, err
 			}
-			if call.Type == "video_metadata_call" {
+			if call.Type == "video_metadata_call" || local && r.Action == "metadata" {
 				raw, err := json.Marshal(info)
 				return ToolResult{Content: fmt.Sprintf("%d × %d, %.2f seconds", info.Width, info.Height, info.Duration), ContentParts: []provider.ContentPart{{Type: "text", Text: string(raw)}}}, err
 			}
-			return readInterval(ctx, format, part.Data, r, info)
+			if local {
+				if len(r.Modalities) == 0 {
+					r.Modalities = []string{"frames"}
+				}
+				if slices.Contains(r.Modalities, "audio") && p.Admits(provider.ModalityAudio, "audio/wav") != nil {
+					return ToolResult{}, errors.New("audio input is unavailable; request frames only")
+				}
+			}
+			result, err := readInterval(ctx, format, part.Data, r, info)
+			if local && err == nil {
+				result = timedVideoResult(result, r)
+			}
+			return result, err
 		}
 	}
 	return ToolResult{}, errors.New("attach the video again to read this interval")
+}
+
+// Ordinary functions have no timestamp field on images. Keep the time next
+// to each frame in the ordered tool output, including during history replay.
+func timedVideoResult(result ToolResult, r provider.VideoRequest) ToolResult {
+	var parts []provider.ContentPart
+	frames := 0
+	for _, sample := range result.ContentParts {
+		if sample.Type == "text" {
+			parts = append(parts, sample)
+			continue
+		}
+		label := fmt.Sprintf("Audio from %.3f seconds", r.Start)
+		if sample.Type == "image_url" {
+			label = fmt.Sprintf("Frame at %.6f seconds", r.Start+float64(frames)/r.Frames.FPS)
+			frames++
+		}
+		parts = append(parts, provider.ContentPart{Type: "text", Text: label}, sample)
+	}
+	result.ContentParts = parts
+	if frames != 0 {
+		result.Content += fmt.Sprintf(". %d frames at %g fps.", frames, r.Frames.FPS)
+	}
+	return result
 }
 
 func probeVideo(ctx context.Context, format string, data []byte) (videoInfo, error) {
@@ -113,14 +195,14 @@ func readInterval(ctx context.Context, format string, data []byte, r provider.Vi
 	}
 	var parts []provider.ContentPart
 	if slices.Contains(r.Modalities, "frames") {
-		frames, err := videoFrames(ctx, format, data, r, info, duration)
+		frames, err := videoFrames(ctx, format, data, r, info, end)
 		if err != nil {
 			return ToolResult{}, err
 		}
 		parts = frames
 	}
 	if info.Audio && slices.Contains(r.Modalities, "audio") {
-		pcm, err := mediapipe.Run(ctx, false, format, data, 120*previewRate*2, "-map", "0:a:0", "-vn", "-ss", fmt.Sprintf("%.9f", r.Start), "-t", fmt.Sprintf("%.9f", duration), "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1")
+		pcm, err := samplePCM(ctx, format, data, r.Start, duration)
 		if err != nil {
 			return ToolResult{}, err
 		}
@@ -134,14 +216,18 @@ func readInterval(ctx context.Context, format string, data []byte, r provider.Vi
 	return ToolResult{Content: fmt.Sprintf("Video from %.3f to %.3f seconds", r.Start, end), ContentParts: parts}, nil
 }
 
-func videoFrames(ctx context.Context, format string, data []byte, r provider.VideoRequest, info videoInfo, duration float64) ([]provider.ContentPart, error) {
+func samplePCM(ctx context.Context, format string, data []byte, start, duration float64) ([]byte, error) {
+	return mediapipe.Run(ctx, false, format, data, int(math.Ceil(duration*previewRate))*2, "-map", "0:a:0", "-vn", "-ss", fmt.Sprintf("%.9f", start), "-t", fmt.Sprintf("%.9f", duration), "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1")
+}
+
+func videoFrames(ctx context.Context, format string, data []byte, r provider.VideoRequest, info videoInfo, end float64) ([]provider.ContentPart, error) {
 	fps := r.Frames.FPS
-	count := math.Ceil(duration * fps)
+	count := r.FrameCount(end)
 	if fps < 0.01 || fps > 120 || count < 1 || count > 120 {
 		return nil, errors.New("request 1 to 120 frames")
 	}
 	w, h := info.Width, info.Height
-	filter := fmt.Sprintf("trim=start=%.9f:end=%.9f,setpts=PTS-STARTPTS,fps=%.9f:round=up", r.Start, r.Start+duration, fps)
+	filter := videoSampleGrid(r.Start, fps)
 	if c := r.Frames.Crop; c != nil {
 		if c.X < 0 || c.Y < 0 || c.Width <= 0 || c.Height <= 0 || c.X > w-c.Width || c.Y > h-c.Height {
 			return nil, errors.New("invalid video crop")
@@ -174,6 +260,12 @@ func videoFrames(ctx context.Context, format string, data []byte, r provider.Vid
 		parts = append(parts, provider.ContentPart{Type: "image_url", MimeType: "image/png", ImageURL: &provider.ImageURL{URL: url}})
 	}
 	return parts, nil
+}
+
+// Align the sampling grid to the requested time, not the next decoded frame.
+// A frame already on screen at start must still be visible in the first sample.
+func videoSampleGrid(start, fps float64) string {
+	return fmt.Sprintf("setpts=PTS-round(%.9f/TB),fps=%.9f:start_time=0:round=up", start, fps)
 }
 
 // Pipe output cannot seek back to set the final RIFF sizes.

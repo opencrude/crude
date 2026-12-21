@@ -1,6 +1,9 @@
 package coreprotocol
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Update methods are core-level. Each takes Empty and returns the resulting
 // UpdateStatus at once; the work itself continues in the core, which
@@ -17,6 +20,11 @@ const (
 	UpdateRestartMethod = "core.update.restart"
 	// UpdateRestartCancelMethod withdraws a restart that still waits.
 	UpdateRestartCancelMethod = "core.update.restart_cancel"
+	// UpdateRestartForceMethod restarts Crude into the installed version
+	// without waiting: the core stops agents, commands and terminal programs
+	// the same way as a forced core stop. Stopped agents stay recoverable.
+	// Windows still save or keep unsaved text; Crude never discards it.
+	UpdateRestartForceMethod = "core.update.restart_force"
 )
 
 // Update states.
@@ -75,4 +83,44 @@ type UpdateStatus struct {
 	RestartID string `json:"restart_id,omitempty"`
 	// Waiting says what a requested restart waits for.
 	Waiting string `json:"waiting,omitempty"`
+	// Blockers lists each piece of work that Waiting summarizes, so a
+	// window can show and open it. It is empty unless a restart waits.
+	Blockers []UpdateBlocker `json:"blockers,omitempty"`
+	// Forced means the restart stops running work instead of waiting.
+	Forced bool `json:"forced,omitempty"`
+}
+
+// Kinds of UpdateBlocker.
+const (
+	// UpdateBlockAgent: ID is the root agent; empty for an Incognito agent.
+	UpdateBlockAgent = "agent"
+	// UpdateBlockTerminal: ID is the terminal.
+	UpdateBlockTerminal = "terminal"
+	// UpdateBlockWorkspace: other work in the workspace at Root, or a
+	// workspace that does not answer.
+	UpdateBlockWorkspace = "workspace"
+	// UpdateBlockWindow: another Crude window, which the restart cannot close.
+	UpdateBlockWindow = "window"
+	// UpdateBlockUpdate: the core still downloads or installs an update.
+	UpdateBlockUpdate = "update"
+)
+
+// UpdateBlocker is one piece of work that a requested restart waits for.
+// Name and Detail are user words; Root and ID locate the work.
+type UpdateBlocker struct {
+	Kind   string `json:"kind"`
+	Root   string `json:"root,omitempty"`
+	ID     string `json:"id,omitempty"`
+	Name   string `json:"name"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// Equal compares two statuses field by field.
+func (s UpdateStatus) Equal(o UpdateStatus) bool {
+	return s.State == o.State && s.Mode == o.Mode && s.Current == o.Current && s.Latest == o.Latest &&
+		s.Program == o.Program && s.Message == o.Message && s.CheckedAt.Equal(o.CheckedAt) &&
+		s.CheckEpoch == o.CheckEpoch && s.CheckSequence == o.CheckSequence && s.CheckRequest == o.CheckRequest &&
+		s.Checking == o.Checking && s.CheckError == o.CheckError && s.Restart == o.Restart &&
+		s.RestartID == o.RestartID && s.Waiting == o.Waiting && s.Forced == o.Forced &&
+		slices.Equal(s.Blockers, o.Blockers)
 }

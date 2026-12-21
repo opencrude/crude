@@ -17,6 +17,7 @@ type ListItem struct {
 	Label       string
 	LabelSuffix string // optional quiet continuation on the same row in resource lists
 	Detail      string
+	model       *modelChoice
 	Subtitle    string // optional secondary text below the label in resource lists
 	SearchText  string // optional unabridged search text, never painted
 	Tooltip     string // optional full resource label or detail for hover
@@ -97,6 +98,7 @@ type List struct {
 	flatRows         bool
 	flushRows        bool
 	markStyle        RowMarkStyle
+	markable         int
 	defaultBgRole    SemanticColor
 	defaultBgSet     bool
 	contentWidth     int
@@ -215,6 +217,7 @@ func (l *List) replaceItems(items []ListItem) {
 	l.measured = false
 	l.itemsPublication++
 	l.items = items
+	l.markable = -1
 	l.marks.Retain(len(items), l.rowID)
 	l.sel.SetCount(len(items))
 	if l.pinnedBottomRows > 0 {
@@ -581,12 +584,16 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
 		}
 		if continued {
-			continue // the item's other lines carry only its background
+			if item.model != nil && l.stride() == 2 {
+				inset := l.itemIndent()
+				item.model.paintDetails(buf, x+inset, y, r.W-inset, muted, bg, l.tokens.NerdFont())
+			}
+			continue
 		}
 		width := l.RowContentWidth(r.W)
 		if width != r.W && l.rowID(idx) != "" {
 			g := l.RowGutters(r.W)
-			g.Paint(buf, l.tokens, x, y, r.W, l.marks.Has(item.ID), false, false, idx == menuRow(ctx, l.sel.Index(), l.hoverIdx), bg)
+			g.Paint(buf, l.tokens, x, y, r.W, l.marks.Has(item.ID), idx == menuRow(ctx, l.sel.Index(), l.hoverIdx), bg)
 			x += g.Left
 		} else {
 			width = r.W
@@ -621,7 +628,11 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			buf.WriteString(x+width-badgeW, y, badges, muted, bg, 0)
 			available -= badgeW + TableMinGap
 		}
-		paintMenuDetail(buf, x+prefixW, y, available, item.Label, item.Detail, fg, muted, bg, attr)
+		if item.model != nil {
+			item.model.paint(buf, x+prefixW, y, available, item.Label, fg, muted, bg, attr, l.tokens.NerdFont(), false, l.stride())
+		} else {
+			paintMenuDetail(buf, x+prefixW, y, available, item.Label, item.Detail, fg, muted, bg, attr)
+		}
 	}
 }
 
@@ -750,9 +761,9 @@ func (l *List) handleRow(ctx EventContext, evt Event) EventResult {
 	case EventMouseWheel:
 		switch evt.MouseWheel.Button {
 		case tea.MouseWheelUp:
-			l.scroll.ScrollBy(-3)
+			l.scroll.ScrollBy(-l.scroll.wheelStep())
 		case tea.MouseWheelDown:
-			l.scroll.ScrollBy(3)
+			l.scroll.ScrollBy(l.scroll.wheelStep())
 		}
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	}

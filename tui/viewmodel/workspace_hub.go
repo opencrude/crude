@@ -279,9 +279,14 @@ func (m *App) refreshWorkspaceHub(force bool) tea.Cmd {
 			return m.memoryBrowser.Open()
 		}
 	case workspacehub.TabOverview, workspacehub.TabAgents:
-		if force || now.Sub(reads.usageAt) >= 20*time.Second {
-			return m.readWorkspaceUsage()
+		var details tea.Cmd
+		if force && m.hub.screen.Active() == workspacehub.TabAgents && m.hub.agents.detail != nil {
+			details = m.readWorkspaceAgentReport()
 		}
+		if force || now.Sub(reads.usageAt) >= 20*time.Second {
+			return tea.Batch(details, m.readWorkspaceUsage())
+		}
+		return details
 	case workspacehub.TabStorage:
 		if force && reads.storageAt.IsZero() || now.Sub(reads.storageAt) >= 5*time.Minute {
 			return m.readWorkspaceStorage()
@@ -539,6 +544,8 @@ func (m *App) handleWorkspaceHubAction(action *ui.Action) (tea.Cmd, bool) {
 		m.hub.lastSecond = 0
 		m.syncWorkspacePanels()
 		return m.refreshWorkspaceHub(true), true
+	case workspacehub.ActionUnsaved:
+		return m.openUnsavedDocuments(), true
 	case workspacehub.ActionRefreshUsage:
 		m.hub.reads.usageBusy = false
 		return m.readWorkspaceUsage(), true

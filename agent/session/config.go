@@ -142,6 +142,7 @@ func (c *Config) providerForCategory(category CategoryConfig) (*provider.Provide
 		return nil, fmt.Errorf("account %q connection: %w", account.ID, err)
 	}
 	p.Model = category.Model
+	p.SetInputModalities(category.ModelModalities)
 	p.SetContextWindow(category.ModelContextWindow)
 	p.SetThinkingEffort(category.ThinkingEffort)
 	p.SetSampling(category.ModelTemperature, category.ModelTopP)

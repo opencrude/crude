@@ -431,7 +431,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		s.narrowActions.Layout(ctx, ui.Rect{Y: footerY, W: width, H: barH})
 		s.filter.Layout(ctx, ui.Rect{Y: filterY, W: width, H: min(1, height-filterY)})
 	}
-	s.tabs.SetRuleBleed(0, width)
+	s.tabs.SetRuleBleed(ctx.DockRule(width))
 	s.tabs.Layout(ctx, ui.Rect{W: headerW, H: min(ui.StripHeight, height)})
 	bodyY := min(filterY+1, s.statusY)
 	body := ui.Rect{Y: bodyY, W: width, H: max(0, s.statusY-bodyY)}
@@ -472,9 +472,6 @@ func (s *Screen) Paint(buffer *surface.CellBuffer, originX, originY int, _ ui.Pa
 	rect := s.Bounds()
 	ui.FillRect(buffer, originX, originY, rect, cell.BlankCell(s.tokens.Color(ui.ColorBg)))
 	text := s.summary(rect.W)
-	if n := s.table.Marks().Count(); n > 0 && !s.selection.Bounds().Empty() {
-		text = fmt.Sprintf("%d selected", n)
-	}
 	role := ui.ColorMuted
 	if s.loading {
 		text = "Loading workspace communication…"

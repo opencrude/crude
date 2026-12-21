@@ -55,8 +55,8 @@ func TestLivePictureTideSizeAndLifetime(t *testing.T) {
 			sizes = append(sizes, width)
 		}
 	}
-	if changed == 0 || len(sizes) < 12 || sizes[0] != 3 || sizes[1] < 8 || sizes[4] < 40 {
-		t.Fatalf("inline, display, diagram and image footprints: %v, changes: %d", sizes, changed)
+	if changed == 0 || len(sizes) < 11 || sizes[0] < 8 || sizes[3] < 40 {
+		t.Fatalf("display, diagram and image footprints: %v, changes: %d", sizes, changed)
 	}
 	settle(t, v, msgs)
 	last := paint(0)
@@ -69,6 +69,28 @@ func TestLivePictureTideSizeAndLifetime(t *testing.T) {
 		}
 	}
 	t.Fatal("resolving pictures lost the caret after end")
+}
+
+func TestInlineWaitShowsReadableTextWithoutMotion(t *testing.T) {
+	for _, syntax := range []Syntax{Markdown, Typst} {
+		src := "Start\n\nUse $a^2$ and $b_i$ here."
+		v, _ := testView(t, src, 60, 12)
+		defer v.Close()
+		msgs := make(chan tea.Msg, 8)
+		v.pics.deliver = func(m tea.Msg) { msgs <- m }
+		v.SetSyntax(syntax, "")
+		v.SetPictures(fakePictures{graphics: true})
+		for range 2 {
+			got := strings.Join(screen(v), "\n")
+			if !v.PicturesPending() || v.NeedsFrame() || strings.Contains(got, "▒") || !strings.Contains(got, "Use a^2 and b_i here.") {
+				t.Fatalf("pending inline text: %q, animated=%v", got, v.NeedsFrame())
+			}
+		}
+		settle(t, v, msgs)
+		if v.PicturesPending() || strings.Contains(strings.Join(screen(v), "\n"), "a^2") {
+			t.Fatal("the pending text never gave way to the drawing")
+		}
+	}
 }
 
 type slowDiagram struct{ fakePictures }

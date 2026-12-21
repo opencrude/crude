@@ -151,6 +151,24 @@ through the core instead of re-deriving cards in the catalog-less shell.
 The shared Model dropdown filters the selected account’s catalog. Typing or pasting
 an unlisted ID adds a **Use …** choice, even if the catalog is empty. Enter commits
 the highlighted choice; filtering alone never changes the saved model.
+Session Settings and Model dropdowns use the same aligned model rows.
+In the session picker, the header or status message starts directly below
+the filter at its left edge. Keep one cell for the last Nerd Font icon's
+overhang inside the highlight and a blank cell outside it before the
+scrollbar. Filtering can hide the track without moving the columns.
+With prices available, the narrow session picker puts **In/1M** and
+**Out/1M** beside each name. Both are dollar rates per million tokens.
+Keep fractional cents and leave missing prices blank. Use the second
+line of the same selectable row for context, maximum output when it fits
+and capabilities. A very short picker puts **Back** beside the filter and
+keeps the input/output price pair on one line before other details.
+Wide rows reserve both prices before optional token limits. Image, PDF, Video, Audio,
+Tools and Decision have fixed slots. If the names would no longer fit,
+short text labels share one aligned column without empty slots. Nerd Fonts
+replace the labels with icons, including the music note for Audio. Searching
+still uses the words. An empty slot makes no claim of
+support. Video means model input, not a local preview or a hosted app.
+
 The model page puts Speed beside Account, Model and Thinking. Named agents label
 the inherited Speed Role. **Enabled** is the first row of every agent's Model
 page (Main Agent has none), because it decides whether the rest applies. An
@@ -227,7 +245,16 @@ same menu as right-click or Shift+F10. Checked rows form a group independent of
 the browsing cursor. **Actions for N** and **Clear** replace the description;
 do not show page reset beside group actions. Copy only displayed cells, not
 credentials. Named agents and language configurations can be enabled or
-disabled together. Keep removal separate and subject to review.
+disabled together. Every collection offers Remove for one row and for a
+selection: right-click, Shift+F10, **…** or **Actions for N**. A group action
+acts on the selected rows it applies to and never disappears because one
+selected row cannot take it. Removing accounts or agents asks once for the
+whole group; accounts are then removed one at a time and the footer reports
+the result.
+
+Shift+F10, **…** and **Actions for N** open the menu below the control that
+asked (the row's name or the link), over the page. Right-click opens it at the
+pointer. A menu never opens beside the far end of a row, outside the page.
 
 Narrow Agents tables keep the name and show the focused account and model
 below the table. Account setup puts ChatGPT and **Custom** above the API-key
@@ -243,8 +270,10 @@ above the bottom inset (flush with the scope row in a Settings window). Status s
 them; wrapping actions on narrow panes does not introduce blank bottom rows.
 
 Valid changes to existing servers apply automatically. Choose **Add server
-manually** to create a complete custom definition. Invalid text remains in the
-editor and cannot replace the last valid configuration.
+manually** to create a complete custom definition. The new server exists only
+in its editor until **Add server** succeeds; page refreshes (server health,
+inventory) never close it. Invalid text remains in the editor and cannot
+replace the last valid configuration.
 
 Language Tools joins launch configurations and installed tools in one table.
 **This project**, **Installed** and **All** filter the same collection. The
@@ -254,15 +283,25 @@ to the table. The workspace table shows each tool's **Start priority**. On
 narrow screens the table keeps the tool, project state and priority. The
 installation source and language configurations remain in Details.
 
-**Server limit** sits next to **Workspace servers** on the shared action bar.
-The bar wraps them together when both fit. It uses short labels on narrow
-screens.
-**Servers** opens the same workspace menu as **Workspace servers**. Workspace
-commands stay separate from the clicked row's actions. Choose **Set start
-priority…** in a tool's row menu to edit the same field as Overview. Each
-tool's details provide keyboard and pointer access to its applicable actions.
-Overview and Files use selectable text. Launch opens each associated
-language's editor.
+The collection's action bar holds only **Set up servers with Errand**, **Add
+server manually**, **Refresh** and, when Crude installed a tool, **Review
+unused tools**. It uses short labels on narrow screens. The server limit is a
+Code Intelligence preference and has no second control here.
+
+A tool's row menu and its page offer the same explicit actions: **Start** or
+**Stop** by the live state, **Restart**, **Enable** or **Disable**, **Remove**
+and **Delete…**. Remove deletes a server you added, or turns a catalog
+suggestion off and takes it out of **This project** (All still lists it, with
+Enable). Delete… opens the exact review that uninstalls a Crude-installed
+program. The menu adds **Edit configuration** and
+**Open details**; only Open details goes to the tool page. Selecting several
+rows (or all results) gives the same actions once for the whole selection.
+Every action reports its result in the shell's feedback line.
+
+The tool page is one short page without tabs: Start priority (Workspace
+scope), selectable Details text, Files for a Crude-installed tool, then one
+row per language configuration that opens its editor. The actions sit on the
+page's action bar; the body has no action buttons.
 Removal always uses an exact review and the shared Cancel-default confirmation.
 Loading and errors retain the page; stale reads cannot replace a newer reader.
 

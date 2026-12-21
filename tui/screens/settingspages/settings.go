@@ -72,10 +72,14 @@ type PromptMsg struct {
 	// AccountUses are the settings changes that removing the account makes,
 	// one sentence each (types.AccountUses).
 	AccountUses []string
+	// IDs names every account or agent of a group removal. ID is empty then.
+	IDs []string
 	// PlanReset is the usage reset a PromptPlanReset spends.
 	PlanReset          *PlanResetPrompt
 	beforeAccount      *provider.Account
+	beforeAccounts     map[string]provider.Account
 	beforeAgent        []byte
+	beforeAgents       map[string][]byte
 	scope              setting.Scope
 	nextOpen           *capabilityNavigation
 	accountEditor      *accountEdit
@@ -229,6 +233,10 @@ type Model struct {
 	planUsage       planUsageState
 	accountBusy     bool
 	accountError    string
+	// accountRemovals are the confirmed accounts of a group removal that
+	// the core has not removed yet. They go one at a time.
+	accountRemovals []string
+	accountsRemoved int
 
 	preferencesBase []byte
 	models          map[string][]setting.ModelEntry
@@ -950,6 +958,7 @@ func (m *Model) accountSelectionChange(action string) (setting.AccountChange, er
 func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 	m.accountBusy = false
 	if result.Err != nil {
+		m.accountRemovals, m.accountsRemoved = nil, 0
 		m.accountError = result.Err.Error()
 		m.rebuildAccountsForm()
 		return
@@ -2477,6 +2486,7 @@ func (m *Model) AccountRemovedModel(application, effective setting.App, override
 	if _, ok := next.accounts[m.accountID]; ok {
 		next.accountID = m.accountID
 	}
+	next.accountRemovals, next.accountsRemoved = m.accountRemovals, m.accountsRemoved+1
 	return next
 }
 

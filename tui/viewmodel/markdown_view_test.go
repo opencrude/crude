@@ -626,6 +626,72 @@ func TestMarkdownFloatingStripAndEscape(t *testing.T) {
 	}
 }
 
+func TestInlinePreviewSelectionAndEdit(t *testing.T) {
+	for _, file := range []string{"math.md", "math.typ"} {
+		t.Run(file, func(t *testing.T) {
+			app, ws := newRealShellApp(t)
+			paneJourneySize(app, 120, 32)
+			app.terminals.images = terminalImageState{started: true, sixel: true, cellWidth: 10, cellHeight: 20}
+			app.refreshPaneImageGraphics()
+			initTestSVGRenderer(t)
+			if strings.HasSuffix(file, ".typ") {
+				// Compile the Typst engine first, as the other Typst tests
+				// do. Under the race detector the first compile takes far
+				// longer than the wait for one rendering.
+				if err := imagepreview.WarmTypst(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const src = "Left $a^2$ and $b_i$ end."
+			md, sink := openMarkdownFile(t, app, ws.RootPath, file, src)
+			pictures := func() []tea.ImagePlacement {
+				app.presentImmediateFrame()
+				_ = app.View()
+				return md.Live().AppendImagePlacements(nil)
+			}
+			pumpMarkdown(t, app, sink, func() bool { return len(pictures()) == 2 })
+			initial := pictures()
+			for _, size := range [][2]int{{120, 32}, {46, 16}} {
+				paneJourneySize(app, size[0], size[1])
+				if got := pictures(); !slices.Equal(got, initial) || md.Live().PicturesPending() {
+					t.Fatalf("%v: resize restarted a finished drawing", size)
+				}
+				r := app.mainScreenRect(md.PreviewRect())
+				line := paneJourneyText(app, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1})
+				left := strings.Index(line, "Left ")
+				if left < 0 {
+					t.Fatalf("%v: no first line in %q", size, line)
+				}
+				x, y := r.X+left+len("Left "), r.Y
+				end := x + initial[0].Columns + len(" and ")
+				send := func(msg tea.Msg) {
+					_, cmd := app.Update(msg)
+					runAppCommand(t, app, cmd)
+				}
+				send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				if !slices.Equal(pictures(), initial) {
+					t.Fatal("pointer press replaced a drawing")
+				}
+				send(tea.MouseMotionMsg{X: end, Y: y, Button: tea.MouseLeft})
+				send(tea.MouseReleaseMsg{X: end, Y: y, Button: tea.MouseLeft})
+				a, b := app.EditorState.Editor.CaretOffsets()
+				if a != len("Left ") || b != strings.Index(src, " end.") || !slices.Equal(pictures(), initial) {
+					t.Fatalf("%v: drag selected %d..%d or replaced a drawing", size, a, b)
+				}
+				send(tea.MouseClickMsg{X: end, Y: y, Button: tea.MouseLeft})
+				send(tea.MouseReleaseMsg{X: end, Y: y, Button: tea.MouseLeft})
+				if got := pictures(); len(got) != 1 || got[0] != initial[0] || !strings.Contains(liveText(app, md), "$b_i$") {
+					t.Fatalf("%v: click did not open only the second formula", size)
+				}
+				paneJourneyKey(app, tea.KeyEsc, 0)
+				if app.activeMarkdown() != md || !slices.Equal(pictures(), initial) || md.Live().NeedsFrame() {
+					t.Fatalf("%v: Esc did not restore the drawings in this tab", size)
+				}
+			}
+		})
+	}
+}
+
 func TestMarkdownTabSwitchKeepsPreparedDrawing(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 100, 30)

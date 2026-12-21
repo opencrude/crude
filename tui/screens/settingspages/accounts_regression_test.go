@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"crude/agent/provider"
 	"crude/tui/surface"
@@ -334,5 +335,135 @@ func TestAccountsUnavailableInWorkspaceScope(t *testing.T) {
 	s := NewSurface(theme.DefaultDark(), m)
 	if m.SelectedCategory() == catAccounts || s.accountsOpen() {
 		t.Fatal("workspace settings exposed application accounts or credentials")
+	}
+}
+
+// Right-click on a selection removes several accounts after one
+// confirmation. The core removes them one at a time; each result continues
+// with the next account and the last reports the whole group.
+func TestAccountGroupRemovalFromTheRowMenu(t *testing.T) {
+	m := New(theme.DefaultDark(), accountSettingsFixture(), []setting.ProviderPreset{{ID: "openrouter", Name: "OpenRouter"}})
+	s := NewSurface(theme.DefaultDark(), m)
+	m.SelectCategory(catAccounts)
+	s.refreshForm()
+	paintAccountSurface(t, s, 120, 30)
+	table := s.accounts.table
+	for _, row := range table.Rows() {
+		table.Marks().Toggle(row.ID)
+	}
+	if !s.accountMoreBar.ActionEnabled("settings.account.remove") {
+		s.syncAccountControls()
+		if !s.accountMoreBar.ActionEnabled("settings.account.remove") {
+			t.Fatal("Remove is off for a selection of accounts")
+		}
+	}
+	var results []ui.EventResult
+	menu := s.RowMenu(s.rowTarget(table.Rows()[0].ID), func(r ui.EventResult) { results = append(results, r) }, func(string) tea.Cmd { return nil })
+	label := fmt.Sprintf("Remove %d accounts…", len(table.Rows()))
+	chosen := false
+	for _, section := range menu.Sections {
+		for _, item := range section.Items {
+			if item.Label == label {
+				item.Action()
+				chosen = true
+			}
+		}
+	}
+	if !chosen {
+		t.Fatalf("row menu has no %q", label)
+	}
+	prompt := settingsPrompt(t, results[len(results)-1])
+	if prompt.Kind != PromptRemoveAccount || len(prompt.IDs) != 2 || !s.PromptRelevant(prompt) || len(m.accounts) != 2 {
+		t.Fatalf("group removal prompt = %+v", prompt)
+	}
+	first := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.confirm-remove-group", Payload: prompt.IDs}).Cmd().(AccountChangeMsg)
+	if first.Change.After != nil || first.Change.Before.ID != prompt.IDs[0] || len(m.accounts) != 2 {
+		t.Fatalf("first removal = %+v", first.Change)
+	}
+	m.Update(AccountChangeResultMsg{Target: m, Change: first.Change})
+	next := m.AccountRemovedModel(m.appDefaults, m.appDefaults, setting.WorkspaceOverrides{}, first.Change.ID)
+	s.SetModel(next)
+	cmd, done := s.ContinueAccountRemovals()
+	if cmd == nil || done != "" {
+		t.Fatalf("group stopped after the first account: done = %q", done)
+	}
+	second := cmd().(AccountChangeMsg)
+	if second.Target != next || second.Change.Before.ID != prompt.IDs[1] {
+		t.Fatalf("second removal = %+v", second.Change)
+	}
+	next.Update(AccountChangeResultMsg{Target: next, Change: second.Change})
+	last := next.AccountRemovedModel(next.appDefaults, next.appDefaults, setting.WorkspaceOverrides{}, second.Change.ID)
+	s.SetModel(last)
+	if cmd, done := s.ContinueAccountRemovals(); cmd != nil || done != "Removed 2 accounts." {
+		t.Fatalf("group result = %q", done)
+	}
+}
+
+// The reported defect: checking one account and choosing Remove cleared the
+// check before the confirmation opened, so Keep account came back to an
+// empty selection. The check stays until the account is gone.
+func TestAccountRemoveKeepsTheCheckedRowUntilConfirmed(t *testing.T) {
+	m := New(theme.DefaultDark(), accountSettingsFixture(), []setting.ProviderPreset{{ID: "openrouter", Name: "OpenRouter"}})
+	s := NewSurface(theme.DefaultDark(), m)
+	m.SelectCategory(catAccounts)
+	s.refreshForm()
+	host := ui.NewHost(theme.DefaultDark(), s)
+	host.Resize(120, 30)
+	paint := func() []string {
+		host.Layout()
+		buf := surface.NewCellBuffer(120, 30)
+		host.Paint(buf)
+		return strings.Split(bufferPlain(buf), "\n")
+	}
+	find := func(rows []string, text string) (int, int) {
+		t.Helper()
+		for y, row := range rows {
+			if before, _, found := strings.Cut(row, text); found {
+				return utf8.RuneCountInString(before), y
+			}
+		}
+		t.Fatalf("%q is not painted:\n%s", text, strings.Join(rows, "\n"))
+		return 0, 0
+	}
+	click := func(x, y int, mod tea.KeyMod) ui.EventResult {
+		result := host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft, Mod: mod})
+		if release := host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft, Mod: mod}); release.Cmd != nil {
+			result = release
+		}
+		return result
+	}
+	rows := paint()
+	_, workY := find(rows, "Work")
+	box := s.accounts.table
+	// Check Work with its checkbox, as the person in the report did.
+	r, _ := host.ScreenRect(box.ID())
+	click(r.X+1, workY, 0)
+	if !box.Marks().Has("work") || box.Marks().Count() != 1 {
+		t.Fatalf("the checkbox did not check Work: %d checked", box.Marks().Count())
+	}
+	// A plain click on another row moves the cursor; it keeps the check.
+	_, homeY := find(paint(), "Home")
+	click(r.X+12, homeY, 0)
+	if !box.Marks().Has("work") || box.Marks().Count() != 1 {
+		t.Fatal("a plain click on another row cleared the check")
+	}
+	x, y := find(paint(), "[ Remove ]")
+	prompt := settingsPrompt(t, click(x+2, y, 0))
+	if prompt.Kind != PromptRemoveAccount || prompt.ID != "work" || !s.PromptRelevant(prompt) || len(m.accounts) != 2 {
+		t.Fatalf("Remove asked about %+v", prompt)
+	}
+	// The confirmation is open: Work is still checked, as Keep account
+	// leaves it.
+	rows = paint()
+	if _, y := find(rows, "Work"); !box.Marks().Has("work") || !strings.Contains(rows[y], "[x]") {
+		t.Fatalf("the confirmation cleared the check:\n%s", rows[y])
+	}
+	// Remove account acts on exactly the checked account.
+	cmd := s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.confirm-remove", Payload: prompt.ID}).Cmd
+	if cmd == nil {
+		t.Fatal("Remove account did nothing")
+	}
+	if change, ok := cmd().(AccountChangeMsg); !ok || change.Change.Before.ID != "work" || change.Change.After != nil {
+		t.Fatalf("Remove account sent %+v", change)
 	}
 }

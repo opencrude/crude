@@ -1,13 +1,256 @@
 package markdownlive
 
 import (
+	"context"
+	"image"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
+	"crude/tui/surface"
 	"crude/tui/ui"
 )
+
+type inlinePictures struct{ nativePictures }
+
+func (p inlinePictures) Math(context.Context, string, bool, int, int) (*ui.Picture, int, error) {
+	pixels := image.NewNRGBA(image.Rect(0, 0, 30, 20))
+	return ui.NewPicture(3, 1, pixels, tea.NewTerminalImage([]byte("test"), pixels)), 0, nil
+}
+
+func (p inlinePictures) Typst(ctx context.Context, source, _ string, display bool, cols, rows int) (*ui.Picture, int, error) {
+	return p.Math(ctx, source, display, cols, rows)
+}
+
+func TestInlineReaderKeepsCopyLinkAndHighlight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := inlinePictures{nativePictures{protocol: tea.ImageSixel}}
+		pics := NewReadPictures(p, "text", false, nil)
+		defer pics.Close()
+		reader := Reader{Pictures: pics}
+		const target = "https://example.org/area"
+		doc := ParseRead("Use [$a^2$](" + target + ") here.")
+		for _, waiting := range []bool{true, false} {
+			rows, _, pending := reader.Read(doc, 38)
+			if len(rows) != 1 || pending != waiting {
+				t.Fatalf("got %d rows, pending=%v, want pending=%v", len(rows), pending, waiting)
+			}
+			var copied strings.Builder
+			for _, run := range rows[0].Runs {
+				copied.WriteString(run.Copy.String())
+				if run.Copy.String() == "a^2" && run.Link.Target() != target {
+					t.Fatal("formula lost the enclosing link")
+				}
+			}
+			if copied.String() != "Use a^2 here." {
+				t.Fatalf("copy while pending=%v: %q", pending, copied.String())
+			}
+			if waiting {
+				if rows[0].Media != nil {
+					t.Fatal("first paint should be static text")
+				}
+				synctest.Wait()
+				continue
+			}
+			if rows[0].Media == nil || rows[0].Media.Loading() {
+				t.Fatal("formula did not replace its text")
+			}
+			buf := surface.NewCellBuffer(38, 1)
+			selected := cell.BlankCell(cell.Blue)
+			selected.Link = cell.NewLink(target, "")
+			buf.Set(5, 0, selected)
+			rows[0].Media.Paint(buf, 0, 0, 38, ui.PaintContext{Images: p.Graphics()}, nil, cell.Black)
+			if g := buf.Get(5, 0); g.BG != cell.Blue || g.Link != selected.Link || g.Content == "" {
+				t.Fatal("inline picture erased the selection or link")
+			}
+		}
+	})
+}
+
+func TestInlineReleaseWithoutMotionAndCancellation(t *testing.T) {
+	const src = "One $a^2$ and $b_i$ end."
+	v, ed := testView(t, src, 38, 8)
+	defer v.Close()
+	msgs := make(chan tea.Msg, 8)
+	v.pics.deliver = func(m tea.Msg) { msgs <- m }
+	v.SetPictures(inlinePictures{nativePictures{protocol: tea.ImageKitty}})
+	settle(t, v, msgs)
+	first, second := ui.EventContext{LocalX: v.pad + 5}, ui.EventContext{LocalX: v.pad + 13}
+	down := ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft})
+	up := ui.Event{Kind: ui.EventMouseRelease, MouseRelease: tea.MouseReleaseMsg{Button: tea.MouseLeft}}
+	v.Handle(second, down)
+	v.Handle(first, up)
+	if a, b := ed.CaretOffsets(); a != strings.Index(src, " end.") || b != strings.Index(src, "$") {
+		t.Fatalf("reverse drag selected %d..%d", a, b)
+	}
+	v.Handle(first, down)
+	v.CancelPointerCapture()
+	v.Handle(first, up)
+	if !ed.HasSelection() {
+		t.Fatal("cancelled click opened the formula")
+	}
+	v.Handle(second, down)
+	at := 0
+	typeRune(t, ed, &at, 'X')
+	v.Handle(second, up)
+	if _, got := ed.CaretOffsets(); got != at {
+		t.Fatalf("stale click moved the caret to %d", got)
+	}
+}
+
+func TestInlineClickEditAndReturnToDrawing(t *testing.T) {
+	for _, syntax := range []Syntax{Markdown, Typst} {
+		const src = "$a^2$ and $b_i$."
+		v, ed := testView(t, src, 32, 8)
+		defer v.Close()
+		msgs := make(chan tea.Msg, 8)
+		v.pics.deliver = func(m tea.Msg) { msgs <- m }
+		v.SetSyntax(syntax, "")
+		v.SetPictures(inlinePictures{nativePictures{protocol: tea.ImageSixel}})
+		settle(t, v, msgs)
+		if got := screen(v)[0]; strings.Count(got, "▀▀▀") != 2 {
+			t.Fatalf("syntax %d opened in source mode: %q", syntax, got)
+		}
+		pressAt(v, v.pad+1, 0)
+		if got := screen(v)[0]; !strings.Contains(got, "$a^2$ and ▀▀▀") {
+			t.Fatalf("expected just the first formula to open: %q", got)
+		}
+		at := strings.Index(src, "2")
+		typeRune(t, ed, &at, '3')
+		screen(v)
+		if !v.EndEdit() {
+			t.Fatalf("syntax %d: Esc did not end editing", syntax)
+		}
+		if got := screen(v)[0]; strings.Count(got, "▀▀▀") != 2 || v.NeedsFrame() || !v.PicturesPending() {
+			t.Fatalf("lost previous drawing while the edit rendered: %q", got)
+		}
+		settle(t, v, msgs)
+		if got := screen(v)[0]; strings.Count(got, "▀▀▀") != 2 || ed.Value() != "$a^32$ and $b_i$." {
+			t.Fatalf("return to preview lost the drawing or edit: %q, %q", got, ed.Value())
+		}
+	}
+}
+
+func TestInlineRepeatedFormulaKeepsItsOwnLastDrawing(t *testing.T) {
+	const src = "One $a^2$ and $a^2$."
+	v, ed := testView(t, src, 48, 10)
+	defer v.Close()
+	msgs := make(chan tea.Msg, 8)
+	v.pics.deliver = func(m tea.Msg) { msgs <- m }
+	v.SetPictures(inlinePictures{nativePictures{protocol: tea.ImageSixel}})
+	settle(t, v, msgs)
+	at := strings.LastIndex(src, "2")
+	typeRune(t, ed, &at, '3')
+	screen(v)
+	v.EndEdit()
+	if got := screen(v)[0]; strings.Count(got, "▀▀▀") != 2 || !v.PicturesPending() {
+		t.Fatalf("editing a reused formula lost its drawing: %q", got)
+	}
+	settle(t, v, msgs)
+	if len(v.pics.entries) != 2 || ed.Value() != "One $a^2$ and $a^32$." {
+		t.Fatal("the edit did not leave two distinct formulas")
+	}
+	// A different document can have the same provider and byte offsets.
+	other, second := testView(t, "One $b^2$ and $b^32$.", 48, 10)
+	defer other.Close()
+	v.Bind(second)
+	if got := screen(v)[0]; strings.Contains(got, "▀") || !strings.Contains(got, "One b^2 and b^32.") {
+		t.Fatalf("the new document showed the previous document's formulas: %q", got)
+	}
+	settle(t, v, msgs)
+}
+
+func TestInlineTallFormulaSelectionAndNavigation(t *testing.T) {
+	const src = "Start\n\nOne $a^2$ and $b_i$ end.\n\nLast"
+	v, ed := testView(t, src, 38, 12)
+	defer v.Close()
+	msgs := make(chan tea.Msg, 8)
+	v.pics.deliver = func(m tea.Msg) { msgs <- m }
+	v.SetPictures(fakePictures{graphics: true})
+	settle(t, v, msgs)
+	// The first row of each drawing is above the text baseline.
+	x, y := v.pad+4, 2
+	pressAt(v, v.pad, y+1)
+	v.HandleKey(key("up"))
+	if _, at := ed.CaretOffsets(); at != len("Start\n") {
+		t.Fatalf("Up stopped inside the drawing at %d", at)
+	}
+	v.HandleKey(key("down"))
+	v.Handle(ui.EventContext{LocalX: x + 9, LocalY: y}, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft, Mod: tea.ModShift}))
+	lo, hi := ed.CaretOffsets()
+	if lo != strings.Index(src, "One") || hi != strings.Index(src, " end.") {
+		t.Fatalf("Shift+click on top of the second drawing selected %d..%d", lo, hi)
+	}
+	buf := surface.NewCellBuffer(38, 12)
+	v.Paint(buf, 0, 0, ui.PaintContext{Images: fakePictures{graphics: true}.Graphics()})
+	for _, col := range []int{x, x + 8} {
+		for row := y; row <= y+1; row++ {
+			for j := range 3 {
+				if got := buf.Get(col+j, row); got.BG != v.pal.selBg {
+					t.Fatalf("selection missed %d,%d", col+j, row)
+				}
+			}
+		}
+	}
+}
+
+func TestDragAcrossInlinePicturesKeepsDrawingAndSelection(t *testing.T) {
+	for _, syntax := range []Syntax{Markdown, Typst} {
+		for _, protocol := range []tea.ImageProtocol{tea.ImageSixel, tea.ImageKitty} {
+			const src = "Start\n\nOne $a^2$ and $b_i$ end."
+			v, ed := testView(t, src, 64, 10)
+			defer v.Close()
+			msgs := make(chan tea.Msg, 8)
+			v.pics.deliver = func(m tea.Msg) { msgs <- m }
+			v.SetSyntax(syntax, "")
+			p := inlinePictures{nativePictures{protocol: protocol}}
+			v.SetPictures(p)
+			settle(t, v, msgs)
+			buf := surface.NewCellBuffer(64, 10)
+			paint := func() []tea.ImagePlacement {
+				v.Paint(buf, 0, 0, ui.PaintContext{Focused: true, Images: p.Graphics()})
+				return v.AppendImagePlacements(nil)
+			}
+			before := paint()
+			if len(before) != 2 {
+				t.Fatal("need two drawings")
+			}
+			x, y := v.pad+4, 2
+			press := ui.EventContext{LocalX: x + 1, LocalY: y, Focused: true}
+			v.Handle(press, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
+			if len(paint()) != 2 {
+				t.Fatal("starting a drag exposed the formula source")
+			}
+			to := ui.EventContext{LocalX: x + 9, LocalY: y, Focused: true}
+			v.Handle(to, ui.Event{Kind: ui.EventMouseMotion, MouseMotion: tea.MouseMotionMsg{Button: tea.MouseLeft}})
+			v.Handle(to, ui.Event{Kind: ui.EventMouseRelease, MouseRelease: tea.MouseReleaseMsg{Button: tea.MouseLeft}})
+			got := paint()
+			if len(got) != 2 || got[0].Image != before[0].Image || got[1].Image != before[1].Image || v.NeedsFrame() {
+				t.Fatalf("selection replaced a drawing: syntax=%d protocol=%d", syntax, protocol)
+			}
+			lo, hi := ed.CaretOffsets()
+			if src[lo:hi] != "$a^2$ and $b_i$" {
+				t.Fatalf("drag selected %q", src[lo:hi])
+			}
+			for col := x; col < x+11; col++ {
+				if buf.Get(col, y).BG != v.pal.selBg {
+					t.Fatalf("gap in the selection at %d", col)
+				}
+			}
+			pressAt(v, v.pad, y)
+			if len(paint()) != 2 || buf.Get(x, y).BG == v.pal.selBg {
+				t.Fatal("a text click changed an unrelated formula or kept the selection")
+			}
+			pressAt(v, x+1, y)
+			if len(paint()) != 1 || !strings.Contains(strings.Join(screen(v), "\n"), "$a^2$") {
+				t.Fatal("click did not open only the requested formula for editing")
+			}
+		}
+	}
+}
 
 func pressAt(v *View, x, y int) {
 	ctx := ui.EventContext{LocalX: x, LocalY: y, Focused: true}

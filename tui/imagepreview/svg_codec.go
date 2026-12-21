@@ -5,14 +5,20 @@ import (
 	"compress/gzip"
 	"context"
 	_ "embed"
+	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
+
+	"crude/internal/buildinfo"
+	"crude/internal/wasmcompile"
 
 	"github.com/go-fonts/dejavu/dejavusans"
 	"github.com/go-fonts/dejavu/dejavusansbold"
@@ -20,6 +26,7 @@ import (
 	"github.com/go-fonts/dejavu/dejavusansmono"
 	"github.com/go-fonts/dejavu/dejavusansoblique"
 	"github.com/go-fonts/dejavu/dejavuserif"
+	"github.com/gofrs/flock"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
@@ -81,10 +88,9 @@ func (m *svgMemory) Free() {
 // drawing owns its instance, tree, fonts and temporary surfaces, including
 // those created by patterns, filters and nested images.
 type wasmCodec struct {
-	once   sync.Once
+	slot   wasmcompile.Slot
 	gz     []byte
 	engine svgEngine
-	err    error
 }
 
 var (
@@ -109,24 +115,61 @@ func WarmSVG(ctx context.Context, privateDir string) error {
 	return svgCompiler.warm(ctx)
 }
 
+// PrimeCodecs fills the private machine-code cache for the large optional
+// renderers. No guest runs. Only a codec requested while compiling stays
+// in the shell's working set.
+func PrimeCodecs(ctx context.Context, privateDir string) {
+	if privateDir == "" || ctx.Err() != nil {
+		return
+	}
+	// This hint skips speculative work only. A real request always goes
+	// through wazero's module, platform, version and CPU cache checks.
+	hint := filepath.Join(privateDir, "prepared-"+buildinfo.ProtocolBuild)
+	if _, err := os.Lstat(hint); !os.IsNotExist(err) {
+		return
+	}
+	// An update can restart many windows at once. Never queue another
+	// speculative build behind a different process or delay a real open.
+	lock := flock.New(filepath.Join(privateDir, "prepare.lock"))
+	if ok, err := lock.TryLock(); err != nil || !ok {
+		return
+	}
+	defer func() { _ = lock.Unlock() }()
+	if _, err := os.Lstat(hint); !os.IsNotExist(err) {
+		return
+	}
+	for _, c := range []*wasmCodec{&typstCompiler, &mermaidCompiler} {
+		err := c.slot.Prime(ctx, privateDir, c.build, func() error {
+			rt := c.engine.runtime
+			c.engine = svgEngine{}
+			return rt.Close(context.Background())
+		})
+		if err != nil {
+			return
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if f, err := os.OpenFile(hint, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600); err == nil {
+		_ = f.Close()
+	}
+}
+
 // warm compiles the module once, with the shared cache when there is one.
 func (c *wasmCodec) warm(ctx context.Context) error {
-	c.once.Do(func() {
-		codecCacheDir.Lock()
-		dir := codecCacheDir.dir
-		codecCacheDir.Unlock()
-		if dir != "" {
-			if cache, err := wazero.NewCompilationCacheWithDir(dir); err == nil {
-				c.engine, c.err = compileEngine(ctx, c.gz, cache)
-				if c.err == nil {
-					return
-				}
-				_ = cache.Close(context.Background())
-			}
-		}
-		c.engine, c.err = compileEngine(ctx, c.gz, nil)
-	})
-	return c.err
+	codecCacheDir.Lock()
+	dir := codecCacheDir.dir
+	codecCacheDir.Unlock()
+	return c.slot.Load(ctx, dir, c.build)
+}
+
+func (c *wasmCodec) build(ctx context.Context, cache wazero.CompilationCache) error {
+	engine, err := compileEngine(ctx, c.gz, cache)
+	if err == nil {
+		c.engine = engine
+	}
+	return err
 }
 
 func compileEngine(ctx context.Context, gz []byte, cache wazero.CompilationCache) (svgEngine, error) {
@@ -135,15 +178,19 @@ func compileEngine(ctx context.Context, gz []byte, cache wazero.CompilationCache
 		return svgEngine{}, err
 	}
 	defer r.Close()
-	code, err := io.ReadAll(r)
-	if err != nil {
-		return svgEngine{}, err
+	// These are single, embedded gzip members. Size the buffer once,
+	// then read through EOF to verify the trailer and reject a mismatch.
+	size := binary.LittleEndian.Uint32(gz[len(gz)-4:])
+	if size == 0 || size > 64<<20 {
+		return svgEngine{}, errors.New("invalid renderer size")
 	}
+	code := make([]byte, int(size)+1)
+	if n, err := io.ReadFull(r, code); n != int(size) || err != io.ErrUnexpectedEOF {
+		return svgEngine{}, errors.New("invalid renderer data")
+	}
+	code = code[:size]
 	const pages = (192 << 20) / (64 << 10) // 64 KiB per WebAssembly page
-	config := wazero.NewRuntimeConfig().WithMemoryLimitPages(pages).WithCloseOnContextDone(true)
-	if cache != nil {
-		config = config.WithCompilationCache(cache)
-	}
+	config := wasmcompile.Config(pages, cache)
 	rt := wazero.NewRuntimeWithConfig(ctx, config)
 	module, err := rt.CompileModule(ctx, code)
 	if err != nil {
@@ -189,7 +236,10 @@ func readSVG(ctx context.Context, data []byte, dark bool, ink color.Color, parti
 // newSVGDocument starts one renderer instance with its own memory and time
 // budget. The caller closes it.
 func newSVGDocument(ctx context.Context) (*svgDocument, error) {
-	if err := svgCompiler.warm(context.Background()); err != nil {
+	if err := svgCompiler.warm(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("cannot start the SVG renderer")
 	}
 	return instantiate(ctx, svgCompiler.engine, errors.New("the SVG image took too long to draw"))

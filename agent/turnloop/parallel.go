@@ -13,18 +13,17 @@ import (
 	"crude/types/conversation"
 )
 
-func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, params map[string]any, emit func(AgentEvent), responses <-chan conversation.BlockResponse) (tools.ToolResult, error) {
-	raw, err := json.Marshal(params)
-	if err != nil {
-		return tools.ToolResult{}, err
+type parallelBatchKey struct{}
+
+func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, emit func(AgentEvent), responses <-chan conversation.BlockResponse) (tools.ToolResult, error) {
+	if ctx.Value(parallelBatchKey{}) != nil {
+		return tools.ToolResult{}, fmt.Errorf("nested parallel batches are not supported")
 	}
-	var batch struct {
-		Uses []struct {
-			Name       string         `json:"recipient_name"`
-			Parameters map[string]any `json:"parameters"`
-		} `json:"tool_uses"`
+	if a.FilteredTools == nil {
+		return tools.ToolResult{}, fmt.Errorf("parallel tools are not available to this agent")
 	}
-	if err := json.Unmarshal(raw, &batch); err != nil {
+	var batch tools.ParallelInput
+	if err := json.Unmarshal([]byte(tc.Function.Arguments), &batch); err != nil {
 		return tools.ToolResult{}, err
 	}
 	if len(batch.Uses) == 0 {
@@ -33,25 +32,18 @@ func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, param
 	calls := make([]provider.ToolCall, 0, len(batch.Uses))
 	for i, use := range batch.Uses {
 		name := strings.TrimPrefix(use.Name, "functions.")
-		if name == "multi_tool_use.parallel" {
-			return tools.ToolResult{}, fmt.Errorf("nested parallel batches are not supported")
-		}
-		if findToolDef(name, a.FilteredTools) == nil {
-			return tools.ToolResult{}, fmt.Errorf("tool %q is not available to this agent", name)
-		}
-		args, err := json.Marshal(use.Parameters)
-		if err != nil {
-			return tools.ToolResult{}, err
-		}
-		call := provider.ToolCall{ID: fmt.Sprintf("%s:%d", tc.ID, i), InternalID: fmt.Sprintf("%s:%d", tc.InternalID, i), Type: "function", Function: provider.FunctionCall{Name: name, Arguments: string(args)}}
+		// The ordinary dispatch gate rejects unavailable names and malformed
+		// inputs per call. Do not discard independent siblings at this point.
+		call := provider.ToolCall{ID: fmt.Sprintf("%s:%d", tc.ID, i), InternalID: fmt.Sprintf("%s:%d", tc.InternalID, i), Type: "function", Function: provider.FunctionCall{Name: name, Arguments: string(use.Parameters)}}
 		for _, def := range a.FilteredTools {
 			if def.Function.Name == name && def.Type == "custom" {
-				input, ok := use.Parameters["input"].(string)
-				if !ok {
-					return tools.ToolResult{}, fmt.Errorf("freeform tool %s requires raw input", name)
+				var value struct {
+					Input *string `json:"input"`
 				}
-				call.Type = "custom"
-				call.Function.Arguments = input
+				if json.Unmarshal(use.Parameters, &value) == nil && value.Input != nil {
+					call.Type = "custom"
+					call.Function.Arguments = *value.Input
+				}
 			}
 		}
 		calls = append(calls, call)
@@ -83,7 +75,7 @@ func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, param
 				contentParts = append(contentParts, parts...)
 			}
 		}
-		emit(AgentEvent{Type: "tool_call_streaming", Data: map[string]any{"tool_id": tc.ID, "internal_id": tc.InternalID, "name": tc.Function.Name, "content": string(body), "args": string(raw), "checkpoint_attachments": retained, "checkpoint_content_parts": contentParts}})
+		emit(AgentEvent{Type: "tool_call_streaming", Data: map[string]any{"tool_id": tc.ID, "internal_id": tc.InternalID, "name": tc.Function.Name, "content": string(body), "args": tc.Function.Arguments, "checkpoint_attachments": retained, "checkpoint_content_parts": contentParts}})
 	}
 	childEmit := func(event AgentEvent) {
 		switch event.Type {
@@ -105,7 +97,7 @@ func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, param
 			emit(event)
 		}
 	}
-	results := a.executeToolCalls(ctx, calls, childEmit, responses, 0)
+	results := a.executeToolCalls(context.WithValue(ctx, parallelBatchKey{}, true), calls, childEmit, responses, 0)
 	result := tools.ToolResult{}
 	var uncertain error
 	for range calls {

@@ -208,7 +208,8 @@ func previousAgentItem(meta sessiondb.SessionMeta, now time.Time, nerd bool) ui.
 	if label == title {
 		suffix = ""
 	}
-	icon, tone, outcome := previousAgentOutcome(meta.HistoryOutcome, nerd)
+	state := savedAgentState(meta.HistoryOutcome)
+	icon, tone, outcome := state.icon.ForFont(nerd), state.tone, state.word
 	summary := strings.TrimSpace(rendering.SanitizeForTerminal(meta.HistorySummary))
 	item := ui.ListItem{
 		ID: sidebarItemPreviousPrefix + meta.ID, Label: label, LabelSuffix: suffix, Prose: true, Icon: icon, IconTone: tone,
@@ -300,17 +301,8 @@ type previousChildTarget struct{ rootSession string }
 
 func previousChildItem(rootSession string, child sessiondb.SavedSubagent, now time.Time, nerd bool) ui.ListItem {
 	name := firstNonempty(agentLine(child.Name), "Subagent")
-	icon, tone, outcome := ui.ActionIcon{Text: "-", Nerd: "\uf10c"}.ForFont(nerd), ui.ColorMuted, ""
-	switch child.RunState {
-	case "succeeded":
-		icon, tone, outcome = previousAgentOutcome("completed", nerd)
-	case "failed":
-		icon, tone, outcome = ui.ErrorIcon.ForFont(nerd), ui.ColorError, "Failed"
-	case "cancelled":
-		outcome = "Cancelled"
-	case "interrupted":
-		icon, tone, outcome = ui.WarningIcon.ForFont(nerd), ui.ColorWarning, "Interrupted"
-	}
+	state := savedSubagentState(child)
+	icon, tone, outcome := state.icon.ForFont(nerd), state.tone, state.word
 	item := ui.ListItem{
 		ID: sidebarItemSavedChildPrefix + child.ID, Label: name, Prose: true, Icon: icon, IconTone: tone,
 		Payload: previousChildTarget{rootSession: rootSession},
@@ -326,19 +318,6 @@ func previousChildItem(rootSession string, child sessiondb.SavedSubagent, now ti
 	}
 	item.Tooltip = strings.Join(append(lines, "", "Open parent agent"), "\n")
 	return item
-}
-
-func previousAgentOutcome(outcome string, nerd bool) (string, ui.SemanticColor, string) {
-	switch strings.ToLower(strings.TrimSpace(outcome)) {
-	case "completed":
-		return ui.SuccessIcon.ForFont(nerd), ui.ColorSuccess, "Completed"
-	case "blocked":
-		return ui.WarningIcon.ForFont(nerd), ui.ColorWarning, "Blocked"
-	case "in-progress":
-		return ui.ActionIcon{Text: ">", Nerd: "\uf04b"}.ForFont(nerd), ui.ColorAccent, "In progress"
-	default:
-		return ui.ActionIcon{Text: "-", Nerd: "\uf10c"}.ForFont(nerd), ui.ColorMuted, ""
-	}
 }
 
 func agentLine(text string) string {
@@ -386,7 +365,8 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 						m.runDetachedAsyncCmd(m.openPreviousAgent(id))
 					}
 				}},
-				{Label: "Clear agent…", Disabled: meta.ID == "", Action: func() {
+				m.renameAgentItem(meta.ID, "", name),
+				{Label: "Delete agent…", Disabled: meta.ID == "", Action: func() {
 					if valid() {
 						m.runDetachedAsyncCmd(m.previewSessionClear(id))
 					}
@@ -409,6 +389,7 @@ func (m *App) previousChildMenu(item ui.ListItem, target previousChildTarget) *u
 					m.runDetachedAsyncCmd(m.openPreviousAgent(target.rootSession))
 				}
 			}},
+			m.renameAgentItem(target.rootSession, strings.TrimPrefix(item.ID, sidebarItemSavedChildPrefix), item.Label),
 			{Label: "Copy agent name", Action: func() { m.copyToClipboard(item.Label) }},
 		}},
 		m.agentViewActions(),

@@ -125,8 +125,15 @@ func (s *ScrollbarControl) Layout(_ LayoutContext, r Rect) {
 // A flush layout has no gutter to borrow for a wider pointer target.
 func (s *ScrollbarControl) LayoutRight(ctx LayoutContext, area Rect, headerRows int) Rect {
 	header := min(max(0, headerRows), max(0, area.H))
+	return s.LayoutRightIf(ctx, area, header, s.NeededForViewport(area.H-header))
+}
+
+// LayoutRightIf uses overflow measured by the content owner, for example
+// a list with multi-line items or a form that wraps at the available width.
+func (s *ScrollbarControl) LayoutRightIf(ctx LayoutContext, area Rect, headerRows int, overflow bool) Rect {
+	header := min(max(0, headerRows), max(0, area.H))
 	track := Rect{}
-	if area.W > ScrollbarWidth && area.H > header && s.NeededForViewport(area.H-header) {
+	if area.W > ScrollbarWidth && area.H > header && overflow {
 		area.W -= ScrollbarWidth
 		track = Rect{X: area.X + area.W, Y: area.Y + header, W: ScrollbarWidth, H: area.H - header}
 	}

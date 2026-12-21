@@ -25,7 +25,8 @@ func TestCollectionRoles(t *testing.T) {
 		"screens/boardbrowser/board.go": 1, "screens/memorybrowser/memory_browser.go": 1,
 		// Detail navigators: choose one immutable preview, then act on its evidence.
 		"screens/gitmerge/resolver.go": 1, "screens/localhistory/safety.go": 1, "viewmodel/editor_recovery_browser.go": 1,
-		"screens/launcher/capabilities.go": 1,
+		"screens/launcher/capabilities.go":  1,
+		"screens/updatework/update_work.go": 1, // Inspect opens one blocker; Force and Cancel apply to the update.
 		// Reading surfaces, not independently actionable resources.
 		"screens/planpopover/plan.go": 1, "screens/question/reading.go": 1, "screens/question/question.go": 1, "screens/shellchat/chat.go": 1,
 		// Settings has an option chooser and a read-only source tree.

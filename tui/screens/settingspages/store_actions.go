@@ -42,7 +42,7 @@ func (s *WorkspaceSettingsSurface) storeMenu(msg RowMenuMsg, apply func(ui.Event
 	add := func(label string, fn func(int) ui.EventResult) {
 		items = append(items, ui.ContextMenuItem{Label: label, Action: func() {
 			i, current := view.targets(msg.ID)
-			if i >= 0 && msg == s.rowTarget(msg.ID) && !s.Busy() && reflect.DeepEqual(current, entries) {
+			if i >= 0 && s.current(msg) && !s.Busy() && reflect.DeepEqual(current, entries) {
 				apply(fn(i))
 			}
 		}})
@@ -50,7 +50,7 @@ func (s *WorkspaceSettingsSurface) storeMenu(msg RowMenuMsg, apply func(ui.Event
 	if len(entries) == 1 {
 		open := func(label, id string) {
 			add(label, func(i int) ui.EventResult {
-				view.marks.Clear()
+				// A row action keeps the checks, like every other list.
 				view.SelectIndex(i)
 				return c.HandleAction(ui.EventContext{}, ui.Action{ID: id})
 			})

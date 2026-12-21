@@ -133,7 +133,8 @@ func TestAgentSidebarProjectsAgentForest(t *testing.T) {
 		t.Fatalf("last child row=%#v", row)
 	}
 	app.AgentView.Minimize("child-b", false)
-	if row := findSidebarAgent(t, app, "child-b"); row.Detail != "minimized" || row.Icon != "\ueaba" {
+	// Minimizing hides a tab; it is a word, not an icon that looks like a state.
+	if row := findSidebarAgent(t, app, "child-b"); row.Detail != "minimized" || row.Icon != "\ueb08" {
 		t.Fatalf("minimized child row=%#v", row)
 	}
 	child.State.Running = false

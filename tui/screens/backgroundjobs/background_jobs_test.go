@@ -27,6 +27,9 @@ func TestBackgroundJobsPaintsCommandDetailsAcrossThemesAndSizes(t *testing.T) {
 			buf := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buf)
 			painted := bufferText(buf)
+			if title, _, _ := strings.Cut(painted, "\n"); strings.TrimSpace(title) != "Background jobs" {
+				t.Fatalf("idle jobs title: %q", title)
+			}
 			for _, want := range []string{"Background jobs", "JOB", "Output"} {
 				if !strings.Contains(painted, want) {
 					t.Fatalf("size=%#v missing %q:\n%s", size, want, painted)

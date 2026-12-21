@@ -446,7 +446,8 @@ Shortcut captions for modified Enter come from the chord tokens in
   draft → cancel the turn. `App.textClipboardMenuSection` builds the
   whole-value Copy and Copy selection when a range is selected. Cut is
   dispatched through the owning component so the copied and removed text match.
-- Masked controls report `TextSecret()` and refuse every clipboard command.
+- Masked controls report `TextSecret()` and refuse Copy and Cut. Editable
+  masked fields accept Paste.
 - Large composer pastes emit a `PasteAttachmentEvent`; the viewmodel captures
   its session/agent/draft and stores it in a command. Do not call reference
   persistence from a text control or silently fall back to raw insertion.

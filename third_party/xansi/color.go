@@ -156,7 +156,6 @@ func toRGBA(r, g, b uint32) (uint32, uint32, uint32, uint32) {
 	return r, g, b, 0xffff
 }
 
-//nolint:unused
 func distSq(r1, g1, b1, r2, g2, b2 int) int {
 	return ((r1-r2)*(r1-r2) + (g1-g2)*(g1-g2) + (b1-b2)*(b1-b2))
 }
@@ -176,7 +175,7 @@ func to6Cube[T int | float64](v T) int {
 //
 // xterm provides a 6x6x6 color cube (16 - 231) and 24 greys (232 - 255). We
 // map our RGB color to the closest in the cube, also work out the closest
-// grey, and use the nearest of the two based on the lightness of the color.
+// grey, and use the nearest of the two in RGB space.
 //
 // Note that the xterm has much lower resolution for darker colors (they are
 // not evenly spread out), so our 6 levels are not evenly spread: 0x0, 0x5f
@@ -194,9 +193,8 @@ func Convert256(c color.Color) IndexedColor {
 		return IndexedColor(0)
 	}
 
-	r := col.R * 255
-	g := col.G * 255
-	b := col.B * 255
+	r8, g8, b8 := col.RGB255()
+	r, g, b := int(r8), int(g8), int(b8)
 
 	q2c := [6]int{0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff}
 
@@ -210,12 +208,12 @@ func Convert256(c color.Color) IndexedColor {
 
 	// If we have hit the color exactly, return early.
 	ci := (36 * qr) + (6 * qg) + qb
-	if cr == int(r) && cg == int(g) && cb == int(b) {
+	if cr == r && cg == g && cb == b {
 		return IndexedColor(16 + ci) //nolint:gosec
 	}
 
 	// Work out the closest grey (average of RGB).
-	greyAvg := int(r+g+b) / 3
+	greyAvg := (r + g + b) / 3
 	var greyIdx int
 	if greyAvg > 238 {
 		greyIdx = 23
@@ -224,26 +222,13 @@ func Convert256(c color.Color) IndexedColor {
 	}
 	grey := 8 + (10 * greyIdx)
 
-	// Return the one which is nearer to the original input rgb value
-	// XXX: This is where it differs from tmux's implementation, we prefer the
-	// closer color to the original in terms of light distances rather than the
-	// cube distance.
-	c2 := colorful.Color{R: float64(cr) / 255.0, G: float64(cg) / 255.0, B: float64(cb) / 255.0}
-	g2 := colorful.Color{R: float64(grey) / 255.0, G: float64(grey) / 255.0, B: float64(grey) / 255.0}
-	colorDist := col.DistanceHSLuv(c2)
-	grayDist := col.DistanceHSLuv(g2)
-
-	if colorDist <= grayDist {
-		return IndexedColor(16 + ci) //nolint:gosec
+	// Match tmux's distance comparison. Hue is undefined for greys, so
+	// comparing hue can turn a near-neutral dark surface into saturated blue.
+	d := distSq(cr, cg, cb, r, g, b)
+	if distSq(grey, grey, grey, r, g, b) < d {
+		return IndexedColor(232 + greyIdx) //nolint:gosec
 	}
-	return IndexedColor(232 + greyIdx) //nolint:gosec
-
-	// // Is grey or 6x6x6 color closest?
-	// d := distSq(cr, cg, cb, int(r), int(g), int(b))
-	// if distSq(grey, grey, grey, int(r), int(g), int(b)) < d {
-	// 	return IndexedColor(232 + greyIdx) //nolint:gosec
-	// }
-	// return IndexedColor(16 + ci) //nolint:gosec
+	return IndexedColor(16 + ci) //nolint:gosec
 }
 
 // Convert16 converts a [color.Color] to a 16-color ANSI color. It will first

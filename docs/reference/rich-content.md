@@ -79,6 +79,23 @@ budget, and it shows a trace, not a document.
 
 ## Pictures
 
+- **Compilation.** The desktop shell starts PDFium and SVG/KaTeX compilation
+  during attachment, without a document. `internal/wasmcompile` admits at
+  most two module builds per process, with bounded parallel function compilation.
+  Concurrent requests for the same module share a slot; cancellation does
+  not permanently disable it. With a private cache, the shell then prepares
+  Typst and Mermaid code one at a time. A live request that joins a build
+  takes the compiled runtime directly. Otherwise the shell releases it.
+  A build-specific hint skips repeated speculative work. It never authorizes
+  a cache hit: wazero checks the module, version, platform and CPU. An unsafe
+  cache disables disk reuse and speculative compilation, not rendering.
+  Compilation never grants guest imports or shares a drawing's memory.
+  The pinned [wazero interrupt change](https://github.com/wazero/wazero/pull/2533)
+  keeps cancellation checks in compiled loops and at function entry.
+  Wazero reads the required version, not the replacement, from Go build
+  information. `internal/wasmcompile` therefore namespaces executable
+  caches by the actual compiler module and version as well. Never load a
+  previous compiler's code after changing the pin.
 - **Sources.** An embedded `data:` image, or a local file: inside the
   workspace, or beside a document that is outside it. Relative paths start
   at the document's folder (a preview) or the workspace (the chat and
@@ -119,9 +136,11 @@ budget, and it shows a trace, not a document.
   ([PDF files](main-view-panes.md#pdf-files)). `tui/pdfdoc` runs PDFium,
   compiled to WebAssembly, in wazero with no folder mounts: PDFium reads the
   document only through a `pdfdoc.Source`, and its output is pixels and text
-  that Crude checks. A page draws as tiles of whole cells; a tile with find
-  matches or a selection is drawn again with the highlights multiplied into
-  its pixels, so the text stays readable, while the clean tile stays shown.
+  that Crude checks. Tiles share viewport-aligned strips of the page, not
+  a decode of the next page beneath the viewport. Superseded decodes are
+  cancelled. Find and selection multiply highlights into a copy of the
+  original paper, without another PDFium render. On Kitty and Sixel, only the affected
+  cell rectangle covers the clean picture. Clearing it restores the original.
   Fully read, password-free PDFs up to 8 MiB share snapshots after a fresh
   authorized read and a byte comparison. Larger or password-protected opens
   have private identities. Paths, timestamps and partial hashes never establish
@@ -132,7 +151,10 @@ budget, and it shows a trace, not a document.
   clean raster. Each pane retains up to 96 recent tiles with a 48 MiB target.
   Only compiled code, never documents, enters the private `pdf-cache`.
 - **Cache.** The workspace keeps a 64 MiB fitted picture cache with two
-  preparation slots. `imagepreview.ContentKey` and `TextKey` hash all bytes
+  general slots and one reserved for inline formulas. A full queue of
+  images still admits an inline request. The reservation carries through
+  the reader and vector caches. These requests share the same keys, byte
+  limits and cancellation as other work. `imagepreview.ContentKey` and `TextKey` hash all bytes
   with two independent process-local `maphash` seeds. These are transient
   lookup keys, never file-integrity or access checks. Fit keys include the
   protocol, cell geometry, bounds, color and layout choices. The intermediate
@@ -156,6 +178,9 @@ budget, and it shows a trace, not a document.
   actually observed by `datetime.today(offset:)` and the same local UTC offset.
   Project files, downloaded packages and fallback-preamble results are not published to disk. A warm
   entry cannot stand in for an authorization or dependency lookup.
+  A workspace writer can queue 64 portable results of up to 64 KiB each
+  in pixels and encoded PNG data. Larger pictures and overflow stay on
+  the drawing worker. No disk write runs on the input or paint path.
 - **Layout.** A picture takes its own rows before the text of its block,
   with its description beside it. A click on it opens the link around it
   (a badge) or the image's file; an embedded image opens nothing. An image
@@ -236,11 +261,15 @@ budget, and it shows a trace, not a document.
   surfaces. Thinking retains its separate budgeted projection.
 - **First drawing.** Mermaid draws through the bundled engine only. It
   renders at measured cell resolution, up to 120 × 24 cells on graphics
-  terminals. There is no intermediate character diagram. Pending pictures reserve
-  an estimated block or inline footprint. Only visible placeholders request
-  the shell's tide animation. Animation repaints, not reflows. A completed
-  picture can change the height; a visible caret stays in view.
-  An edit never swaps a drawing for a loading block: while a formula,
+  terminals. There is no intermediate character diagram. Only visible block
+  placeholders request the shell's tide animation. Inline math and Typst
+  show readable text until the drawing arrives. An inline image keeps its
+  description. The view tracks this work separately from animation.
+  A completion invalidates only live blocks waiting for that key. The
+  owner paints on the normal frame schedule. A visible caret stays in view.
+  Inline formulas reuse their natural fit across widths and request a
+  narrower fit only on overflow. Display equations still use the line width.
+  An edit never swaps a drawing for a loading block: while a block formula,
   diagram, Typst part or image changes, the view shows the last drawing of
   the same place, found by the bytes before or after it, so typing inside
   or above a part keeps it. Workers draw only the newest source of a place;
@@ -294,8 +323,9 @@ anchors them to the theme; every surface uses it.
   for a dark background stays as it is.
 - **PDF pages** adapt with their highlights, which go on the paper first.
   PDFium's page objects locate raster images, including images inside forms;
-  a drawing of each page at 800 pixels wide decides once per image, so every
-  zoom and tile agrees. Kept images stay exact. Text over a white backdrop
+  the first unmarked strip that shows an image supplies its color sample.
+  Tiles and zoom levels share that decision without rendering the page a
+  second time. Kept images stay exact. Text over a white backdrop
   takes the page ink before the backdrop adapts. The choice is in the tile's
   cache key.
 - **Pictures in documents.** Markdown and notebook images, SVG images, Mermaid
@@ -317,7 +347,8 @@ worker supplies checked bytes to that instance only. Typst resolves nested
 imports and validates manifests. Each imported source is parsed once per
 part, even if a nested import requires another pass. Nothing is extracted to disk.
 
-The two preparation slots can exclusively reuse bounded incremental Typst compilers.
+Each preparation exclusively leases a Typst compiler. At most two idle
+compilers survive, even when the reserved inline slot is in use.
 Before a new part, the virtual filesystem starts empty. A bundled package can
 reattach its already-parsed files only after the new input requests it and passes
 its own literal-import, authority and size checks. Error, cancellation, external
@@ -424,9 +455,19 @@ read: its Preview is the live editor (`markdownlive.View`, see
 - `TestImagesBecomePictureRowsBeforeTheirBlock`,
   `TestPictureLinksFollowTheDocument`,
   `TestTextRowsLinkPlainTextAndCopyItExactly` (`tui/chatprojection`).
-- Pipeline and cache tests in `tui/imagepreview`.
+- `TestCacheInlineAdmissionAndClose`, `TestInlineTypstPassesBusyVectorWorkers`
+  and `TestRenderWriterPublishesOrCancelsWithWorkspace` (`tui/imagepreview`).
+- `TestInlineWaitShowsReadableTextWithoutMotion`,
+  `TestPictureArrivalOnlyReflowsItsParagraph`,
+  `TestInlineRepeatedFormulaKeepsItsOwnLastDrawing`,
+  `TestInlineReaderKeepsCopyLinkAndHighlight` (`tui/screens/markdownlive`),
+  `TestInlinePreviewSelectionAndEdit` and `TestWorkspaceSwitchRetiresPictureWriters`
+  (`tui/viewmodel`), `TestSixelInlineFirstFlushAndSelection`
+  (`third_party/bubbletea`).
 - `TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll`,
-  `TestFindHighlightsEveryMatchAndSteps`, `TestSelectCopyAndWordClick`
+  `TestFindHighlightsEveryMatchAndSteps`, `TestSelectCopyAndWordClick`,
+  `TestNativePageContinuity`, `TestNativeHighlightKeepsCleanPage`,
+  `TestSixelScrollAndDragSelection`
   (`tui/screens/pdfview`), `TestPDFFileTreeJourneyOpensReadOnlyPageTab`,
   `TestPDFFileGraphicsFollowTheTerminal` (`tui/viewmodel`) and the engine,
   range source and fuzz tests in `tui/pdfdoc`.

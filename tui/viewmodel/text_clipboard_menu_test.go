@@ -213,11 +213,11 @@ func TestClipboardWriteFailureDoesNotConfirmCopy(t *testing.T) {
 	runAppCommand(t, app, app.clipboardCopyCommand("no false confirmation"))
 	app.paintShellFrame()
 	if footer := rowText(app, app.height-1); strings.Contains(footer, "Copied to clipboard") ||
-		!strings.Contains(footer, "Copy not confirmed. Paste to check.") {
+		!strings.Contains(footer, "Copied in Crude. Use Paste or Ctrl+V.") {
 		t.Fatalf("the footer did not replace the prior success with the failed result: %q", footer)
 	}
-	if !strings.Contains(notices(app), "Crude could not confirm the clipboard copy.") {
-		t.Fatal("clipboard failure was silent")
+	if strings.Contains(notices(app), "Crude could not confirm the clipboard copy.") {
+		t.Fatal("a local copy produced a clipboard error")
 	}
 }
 
@@ -445,8 +445,8 @@ func TestPopupFormFieldMenuCutsThroughOwningField(t *testing.T) {
 	}
 }
 
-// A masked field never offers clipboard commands.
-func TestPopupPasswordFieldMenuDisablesClipboard(t *testing.T) {
+// A masked field never exports its contents.
+func TestPopupPasswordFieldMenuDisablesCopyAndCut(t *testing.T) {
 	app := newFullTestApp(t)
 	model := ui.NewFormModel()
 	model.AddField(ui.PasswordFieldState("key", "API key", "", "Secret."))
@@ -464,7 +464,7 @@ func TestPopupPasswordFieldMenuDisablesClipboard(t *testing.T) {
 	}
 	section := app.textClipboardMenuSection(textClipboardHit{owner: field, target: target})
 	for _, item := range section.Items {
-		if !item.Disabled {
+		if item.Label != "Paste" && !item.Disabled {
 			t.Fatalf("%q must be disabled for a masked field", item.Label)
 		}
 	}
