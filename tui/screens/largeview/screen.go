@@ -111,11 +111,11 @@ func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.Fil
 	s.live.SetSyntax(liveSyntax(syntax), lexer)
 	s.bind(largetext.Open(first, external, syntax))
 	for _, spec := range [][5]string{
-		{"find", "Find", "Ctrl+F", "\uf002", "?"},
+		{"find", "Find", "Ctrl+F", "\uf002", "/"},
 		{"goto", "Go to line", "Ctrl+G", "\uf0cb", "#"},
 		{"compare", "Compare this section with disk", "Ctrl+Shift+D", "\uf440", "D"},
 		{"next", "Next match", "Enter", "\uf078", "↓"},
-		{"previous", "Previous match", "Shift+Enter", "\uf077", "↑"},
+		{"previous", "Previous match", ui.FormatShortcut(ui.PreviousMatchChord), "\uf077", "↑"},
 		{"done", "Close Find", "Esc", "\uf00d", "×"},
 	} {
 		s.tools = append(s.tools, panelchrome.NewViewerButton(ui.NewID(id, spec[0]), s.ID(), "largeview."+spec[0], spec[1], spec[2], spec[3], spec[4]))
@@ -421,12 +421,13 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	tools := s.tools[:3]
 	if s.finding {
 		tools = s.tools[3:]
+		s.syncFindTools()
 	}
-	var format []ui.Component
+	var format []panelchrome.ViewerTool
 	if !s.finding {
 		format = s.live.FormatButtons()
 	}
-	actions := make([]ui.Component, 0, len(tools)+len(format))
+	actions := make([]panelchrome.ViewerTool, 0, len(tools)+len(format))
 	for _, b := range tools {
 		b.SetTokens(s.tokens)
 		actions = append(actions, b)
@@ -526,6 +527,7 @@ func (s *Screen) PasteText(text string) {
 	if s.finding {
 		s.stopFind()
 		s.query += strings.ReplaceAll(ui.PastedLineBreaks(text), "\n", " ")
+		s.syncFindTools()
 		return
 	}
 	s.edit(s.doc.Type(text))
@@ -678,8 +680,14 @@ func (s *Screen) key(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
 	return ui.EventResult{}
 }
 
+func (s *Screen) syncFindTools() {
+	s.tools[3].SetDisabled(s.query == "")
+	s.tools[4].SetDisabled(s.query == "")
+}
+
 // findKey edits the query of the find row and searches.
 func (s *Screen) findKey(k tea.KeyPressMsg) ui.EventResult {
+	defer s.syncFindTools()
 	paint := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	switch k.String() {
 	case "esc":

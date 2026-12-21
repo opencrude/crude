@@ -152,7 +152,7 @@ func commandOutputJourney(t *testing.T, logs ...string) (remoteJourneyShell, net
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		app.View()
 		p := app.activeSessionProjection()
-		return p != nil && p.backgroundJobs.VisibleCount() == 1
+		return p != nil && app.sessions.projections.jobs.VisibleCount() == 1
 	})
 	select {
 	case conn := <-accepted:
@@ -178,7 +178,10 @@ func clickCommandDeck(t *testing.T, shell remoteJourneyShell, label string, obse
 	app := shell.app
 	app.View()
 	projection := app.activeSessionProjection()
-	for _, child := range projection.backgroundJobs.Children() {
+	if app.sessions.projections.jobsDock != projection {
+		clickActivityControl(t, app, "Background jobs")
+	}
+	for _, child := range app.sessions.projections.jobs.Children() {
 		if child.Semantics().Label != label {
 			continue
 		}
@@ -212,11 +215,10 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 	}
 	// An exact link action captured before a tab switch must restore its
 	// owner, even if that owner's tab was minimized in the meantime.
-	projection := app.activeSessionProjection()
 	var reveal backgroundjobs.RevealRequest
-	for _, child := range projection.backgroundJobs.Children() {
+	for _, child := range app.sessions.projections.jobs.Children() {
 		if child.Semantics().Label == "Show build in the conversation" {
-			result := projection.backgroundJobs.HandleAction(ui.EventContext{}, ui.Action{ID: string(child.ID())})
+			result := app.sessions.projections.jobs.HandleAction(ui.EventContext{}, ui.Action{ID: string(child.ID())})
 			reveal = result.Action.Payload.(backgroundjobs.RevealRequest)
 		}
 	}

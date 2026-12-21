@@ -112,7 +112,14 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 	if b.surfaceSet {
 		bg = b.surface
 	}
+	surfaceColor := bg
 	fg := b.idleForeground(tokens)
+	if b.stripIcon && b.variant != VariantDanger {
+		fg = tokens.Color(ColorFg)
+		if st == StateHovered || st == StateSelected {
+			fg = tokens.Color(ColorAccent)
+		}
+	}
 	attr := cell.Attrs(0)
 	switch st {
 	case StateDisabled:
@@ -128,12 +135,22 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		fg = cell.ContrastColor(bg)
 		attr = cell.AttrBold
 	}
+	// Keep adjacent selected modes visually separate. The whole band
+	// remains clickable, but the highlight is centered on its icon.
+	if b.stripIcon && r.H > 1 {
+		FillRect(buf, originX, originY, r, cell.BlankCell(surfaceColor))
+		r.Y += (r.H - 1) / 2
+		r.H = 1
+	}
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
+	if b.regularWeight {
+		attr = 0
+	}
 	if b.stripIcon {
 		text := rendering.TruncateVisual(b.label, r.W, "")
 		x := originX + r.X + (r.W-rendering.VisibleWidth(text))/2
 		buf.WriteString(x, originY+r.Y+(r.H-1)/2, text, fg, bg, attr)
-		if b.selected && r.W >= 4 {
+		if b.selected && !b.disabled && x > originX+r.X && r.W >= 4 {
 			for y := range r.H {
 				buf.Set(originX+r.X, originY+r.Y+y, cell.NewCell('▎', tokens.Color(ColorAccent), bg, 0))
 			}
@@ -149,9 +166,6 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		text = "[" + rendering.TruncateVisual(b.label, r.W-2, "") + "]"
 	default:
 		text = rendering.TruncateVisual(b.label, r.W, "")
-	}
-	if b.regularWeight {
-		attr = 0
 	}
 	buf.WriteString(originX+r.X, originY+r.Y, text, fg, bg, attr)
 }

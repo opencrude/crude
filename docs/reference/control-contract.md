@@ -185,7 +185,7 @@ lifetime/edit generations; close/reopen and edit/undo ABA cannot reuse a prior
 inspection. Modal/deck policy applies to semantic actions as to pointer input.
 Generic `shell.control` first resolves `shell.describe_control` and requires the
 exact `expected_action`; actual effect and human-only metadata are re-resolved
-before execution. Generic controls or key injection cannot authorize consent,
+before execution. The chat Stop and composer submission buttons are human-only. Generic controls or key injection cannot authorize consent,
 permission, secrets or privilege changes.
 
 Memory, Board and the capabilities modal resolve actions against their

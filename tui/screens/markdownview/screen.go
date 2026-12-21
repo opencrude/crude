@@ -82,12 +82,12 @@ type Screen struct {
 	kind      Kind
 	pictures  Pictures
 	mode      Mode
-	actions   [3]ui.Component
+	actions   [3]panelchrome.ViewerTool
 	divider   *ui.SplitDivider
 	preview   *shellchat.Screen
 	live      *markdownlive.View // a Markdown document, rendered and editable
 	viewer    *imageviewer.Screen
-	combined  []ui.Component
+	combined  []panelchrome.ViewerTool
 	strip     panelchrome.ViewerStrip
 	source    ui.Component
 	editor    *editor.Editor
@@ -231,7 +231,7 @@ func (s *Screen) SetMode(mode Mode) {
 	s.mode = mode
 	s.follow = true
 	for i, entry := range modes {
-		s.actions[i].(*panelchrome.ViewerButton).SetSelected(entry.mode == mode)
+		s.actions[i].SetSelected(entry.mode == mode)
 	}
 }
 
@@ -257,7 +257,7 @@ func (s *Screen) PreviewFocus() ui.ComponentID {
 	return s.preview.ID()
 }
 
-func (s *Screen) toolbar() []ui.Component {
+func (s *Screen) toolbar() []panelchrome.ViewerTool {
 	if len(s.combined) != 0 && s.mode != Source {
 		return s.combined
 	}
@@ -266,7 +266,7 @@ func (s *Screen) toolbar() []ui.Component {
 
 // ToolbarOwnsFocus reports whether one of this preview's visible actions has focus.
 func (s *Screen) ToolbarOwnsFocus(id ui.ComponentID) bool {
-	for _, button := range s.toolbar() {
+	for _, button := range s.strip.Children() {
 		if button.ID() == id && !button.Bounds().Empty() {
 			return true
 		}
@@ -277,23 +277,7 @@ func (s *Screen) ToolbarOwnsFocus(id ui.ComponentID) bool {
 // NextPreviewFocus moves between the read-only document and its visible actions.
 // The editable source handles Tab as normal text input instead.
 func (s *Screen) NextPreviewFocus(current ui.ComponentID, backward bool) ui.ComponentID {
-	actions := s.toolbar()
-	i, step := -1, 1
-	if backward {
-		i, step = len(actions), -1
-	}
-	for at, button := range actions {
-		if button.ID() == current {
-			i = at
-			break
-		}
-	}
-	for i += step; i >= 0 && i < len(actions); i += step {
-		if button := actions[i]; !button.Bounds().Empty() {
-			return button.ID()
-		}
-	}
-	return s.PreviewFocus()
+	return s.strip.NextFocus(current, s.PreviewFocus(), backward)
 }
 
 // Document returns the rendering on screen, or nil before the first one.
@@ -349,7 +333,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 	s.tokens = tokens
 	for _, b := range s.actions {
-		b.(*panelchrome.ViewerButton).SetTokens(tokens)
+		b.SetTokens(tokens)
 	}
 	s.divider.SetTokens(tokens)
 	if s.preview != nil {

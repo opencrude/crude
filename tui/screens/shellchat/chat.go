@@ -72,6 +72,9 @@ type Screen struct {
 	reasoning         *activityAction[chatprojection.ChatTogglePayload]
 	review            *activityAction[TurnReview]
 	reviewData        TurnReview
+	run               RunControls
+	runActions        ui.ActionSpans
+	activityWidth     int
 	agentID           string
 	find              chatFind
 	findOpen          bool
@@ -359,6 +362,7 @@ func (s *Screen) ViewportPaneLineMap() []chatprojection.PaneLineInfo {
 
 func (s *Screen) Children() []ui.Component {
 	children := []ui.Component{s.list}
+	children = append(children, s.runActions.Children()...)
 	if s.mainScrollbarVisible() {
 		children = append(children, s.scrollbar)
 	}
@@ -464,8 +468,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.reasoning.Layout(ctx, ui.Rect{})
 	s.review.Layout(ctx, ui.Rect{})
 	s.privacy.Layout(ctx, ui.Rect{})
+	s.runActions.Begin(s.ID(), s.tokens)
+	defer s.runActions.End()
 	if s.activitySet && ActivityRows(r.H) > 0 {
 		width := max(0, r.W-2*s.layout.padLR)
+		width = s.layoutRunActions(ctx, width)
 		if s.showPrivacy && width >= 20 {
 			s.privacy.SetTokens(s.tokens)
 			s.privacy.SetSurfaceBackground(s.surface)
@@ -479,10 +486,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			}
 			s.privacy.SetLabel(label)
 			size := s.privacy.Measure(ctx, ui.Constraints{MaxW: width - 6, MaxH: 1})
-			s.privacy.Layout(ctx, ui.Rect{X: r.W - s.layout.padLR - size.W, Y: r.H - 1, W: size.W, H: 1})
+			s.privacy.Layout(ctx, ui.Rect{X: s.layout.padLR + width - size.W, Y: r.H - 1, W: size.W, H: 1})
 			width -= size.W + 1
 		}
 		width = s.layoutReview(ctx, width)
+		s.activityWidth = width
 		s.activityStrip.Update(s.activity, width, s.th, s.tokens)
 		line, interactive := s.activityStrip.Presentation(s.activityFrame)
 		s.activityLine = line
@@ -500,13 +508,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		return
 	}
 	r := s.Bounds()
-	width := max(0, r.W-2*s.layout.padLR)
-	if rect := s.privacy.Bounds(); !rect.Empty() {
-		width -= rect.W + 1
-	}
-	if rect := s.review.Bounds(); !rect.Empty() {
-		width -= rect.W + 1
-	}
+	width := s.activityWidth
 	s.activityLine.Paint(buf, ox+r.X+s.layout.padLR, oy+r.Y+r.H-1, width, s.tokens, nil, cell.NoColor)
 }
 

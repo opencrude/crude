@@ -66,17 +66,17 @@ func TestMixedJobsLeadWithWorkAndKeepControlsAligned(t *testing.T) {
 		buf := surface.NewCellBuffer(width, 10)
 		host.Paint(buf)
 		lines := strings.Split(bufferText(buf), "\n")
-		header := lines[2]
+		header := lines[0]
 		if !strings.Contains(header, "JOB") || strings.Index(header, "STATUS") <= strings.Index(header, "JOB") || strings.Contains(header, "COMMAND") || strings.Contains(header, "PID") || strings.Contains(header, "EXIT") {
 			t.Fatal(header)
 		}
 		for i, want := range []string{"go test ./...", "Desktop tools", "Review guide", "go vet"} {
-			row := lines[i+4]
-			if !strings.Contains(row, want) || rendering.VisibleWidth(strings.SplitN(row, "Output", 2)[0]) != rendering.VisibleWidth(strings.SplitN(lines[4], "Output", 2)[0]) {
+			row := lines[i+2]
+			if !strings.Contains(row, want) || rendering.VisibleWidth(strings.SplitN(row, "Output", 2)[0]) != rendering.VisibleWidth(strings.SplitN(lines[2], "Output", 2)[0]) {
 				t.Fatalf("%d: %s", width, row)
 			}
 		}
-		if !strings.Contains(lines[6], "37%") || strings.Contains(lines[5], "%") || strings.Contains(lines[7], "Stop") {
+		if !strings.Contains(lines[4], "37%") || strings.Contains(lines[3], "%") || strings.Contains(lines[5], "Stop") {
 			t.Fatalf("%d: %s", width, bufferText(buf))
 		}
 	}
@@ -103,7 +103,7 @@ func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 		buf := surface.NewCellBuffer(width, 9)
 		host.Paint(buf)
 		lines := strings.Split(bufferText(buf), "\n")
-		header := lines[2]
+		header := lines[0]
 		statusAt := strings.Index(header, "STATUS")
 		jobAt := strings.Index(header, "JOB")
 		// The name column is as wide as its longest name, not wider.
@@ -112,7 +112,7 @@ func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 		}
 		// Rows are ordered by start time.
 		for row, name := range []string{"go test ./...", "Windows computer use", "Fixture server"} {
-			line := []rune(lines[4+row])
+			line := []rune(lines[2+row])
 			if !strings.HasPrefix(strings.TrimSpace(string(line[jobAt:])), name) {
 				t.Fatalf("%d: %q does not start under JOB: %s", width, name, string(line))
 			}
@@ -120,7 +120,7 @@ func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 				t.Fatalf("%d: status of %q does not start under STATUS with %c: %s", width, name, want, string(line))
 			}
 		}
-		failed := lines[5]
+		failed := lines[3]
 		if !strings.Contains(failed, ui.ErrorIcon.ForFont(s.tokens.NerdFont())+" Failed · Server exited") || strings.Contains(failed, "stderr") {
 			t.Fatalf("%d: the failure summary is not its first line: %s", width, failed)
 		}
@@ -128,9 +128,9 @@ func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 			t.Fatalf("%d: the error was cut although the row has room: %s", width, failed)
 		}
 		column := func(line string) int { return rendering.VisibleWidth(strings.SplitN(line, "Output", 2)[0]) }
-		for _, line := range lines[5:7] {
-			if column(line) != column(lines[4]) {
-				t.Fatalf("%d: Output is not aligned:\n%s", width, strings.Join(lines[4:7], "\n"))
+		for _, line := range lines[3:5] {
+			if column(line) != column(lines[2]) {
+				t.Fatalf("%d: Output is not aligned:\n%s", width, strings.Join(lines[2:5], "\n"))
 			}
 		}
 	}

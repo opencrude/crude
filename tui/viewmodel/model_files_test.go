@@ -185,7 +185,7 @@ func TestModelFileTreeJourneyOpensInteractiveSceneTab(t *testing.T) {
 		t.Fatalf("model focus displayed unrelated expanded hints: %+v", hints)
 	}
 	status, _, target := app.activeHeaderContext()
-	if !strings.Contains(status, "12 triangles") || target != tab.Title {
+	if status != "" || target != tab.Title || strings.Count(app.View().RenderContent(), "12 triangles") != 1 || strings.Count(app.View().RenderContent(), "cube.obj") != 1 {
 		t.Fatalf("model header = %q %q", status, target)
 	}
 

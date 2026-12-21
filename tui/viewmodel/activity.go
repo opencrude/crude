@@ -627,8 +627,22 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		id, _ := action.Payload.(string)
 		m.closeAgentPromptTab(id)
 		return nil
+	case "chat.stop":
+		target := m.currentStopTarget(m.activeAgentTabID())
+		if key, ok := action.Payload.(string); ok && key != "" && key == target.key() {
+			m.requestStopAgent(target.agent)
+		}
+		return nil
+	case "chat.jobs":
+		if id, ok := action.Payload.(string); ok && id == m.activeAgentTabID() {
+			m.toggleJobs()
+		}
+		return nil
 	case backgroundjobs.ActionBlur:
-		m.setSessionDeckFocused(false)
+		if p := m.activeSessionDeck(); p != nil && p == m.sessions.projections.jobsDock {
+			m.closeProjectionPanel(p, sessionBackgroundJobsPanelID)
+			m.forceFrame()
+		}
 		return nil
 	case backgroundjobs.ActionRowMenu:
 		screen, ok := m.activePanelTabContent().(*backgroundjobs.Screen)

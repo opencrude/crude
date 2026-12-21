@@ -432,11 +432,10 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 	if img := m.activeImageView(); img != nil {
 		return img.Status(), "", m.Win.ActiveTab().Title
 	}
-	if scene := m.activeSceneView(); scene != nil {
-		return scene.Status(), "", m.Win.ActiveTab().Title
-	}
-	if pdf := m.activePDFView(); pdf != nil {
-		return pdf.Status(), "", m.Win.ActiveTab().Title
+	// PDF and scene status belongs to the pane, including split and floating
+	// views. Keep the target but do not repeat it above the file tab.
+	if m.activeSceneView() != nil || m.activePDFView() != nil {
+		return "", "", m.Win.ActiveTab().Title
 	}
 	if path := m.EditorState.ActiveView; path != "" && m.EditorState.Editor != nil {
 		ed := m.EditorState.Editor

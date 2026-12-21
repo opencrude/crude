@@ -529,6 +529,14 @@ border nor the tree moves. Then drag from the reported `cell`, at the outer
 edge of Files. That edge must move. Check that the branch strokes connect and
 the visible paths and scroll position stay the same.
 
+## Agent controls and jobs
+
+Run `TestRunControlsVisualAcceptance` with `CRUDE_VISUAL_RUN_CONTROLS=1`
+at 110×32 and 44×18. Check the activity line, draft and seven synthetic
+jobs. F2 toggles the list. Check the page arrows when the list is short.
+Click Stop on the activity line. Keep the run and its draft. Use `quit:F9`.
+The fixture does not start commands or contact a provider.
+
 ## Native image acceptance
 
 Windows Terminal 1.22+ can use Sixel for Crude's file-image tabs and native

@@ -586,7 +586,10 @@ var defaultActions = []*ActionDef{
 		Contextual:  true,
 	},
 	{
-		ID:          "terminal.picker",
+		ID: "view.jobs", Label: "Background Jobs", Icon: ActionIcon{Text: "J", Nerd: "\uf0ae"},
+		Description: "inspect workspace commands, output and progress", Category: "View",
+	},
+	{ID: "terminal.picker",
 		Label:       "Select Terminal",
 		Icon:        ActionIcon{Text: "T", Nerd: "\ueb85"},
 		Description: "select a docked or floating terminal without changing the sidebar",

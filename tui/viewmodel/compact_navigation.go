@@ -224,15 +224,15 @@ func (m *App) compactPrimary() shellfooter.Segment {
 			s.Text = "Stopping…"
 		} else if target := m.currentStopTarget(id); target.agent != "" {
 			s.Text, s.Action, s.FillRole = "Stop", "phone.stop", ui.ColorError
-			s.TargetID = fmt.Sprintf("%d:%d:%d:%q:%q:%q:%q", target.workspace, target.turn, target.recovery, target.agent, target.operation, target.incident, target.block)
+			s.TargetID = target.key()
 			return s
 		}
-	} else if !blocked && !draft.Sending() {
+	} else if !blocked && !draft.Sending() && !draft.SlashActive() && !draft.MentionActive() {
 		if steering {
 			s.Text = "Send follow-up"
 		}
 		s.Action = "phone.send"
-		s.TargetID = fmt.Sprintf("%s:%d:%d:%t", id, draft.DraftEpoch(), draft.DraftRevision(), steering)
+		s.TargetID = fmt.Sprintf("%d:%q:%d:%d:%t:%s", m.workspaces.switchGen.Load(), id, draft.DraftEpoch(), draft.DraftRevision(), steering, m.currentStopTarget(id).key())
 		return s
 	}
 	s.Role = ui.ColorMuted
@@ -241,7 +241,7 @@ func (m *App) compactPrimary() shellfooter.Segment {
 
 // The posted action must still belong to the same draft, file, or exact run.
 func (m *App) runCompactAction(action, target string) tea.Cmd {
-	if !m.compactShell() || m.sidebarHostVisible() || m.focusedPopup() != nil || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
+	if !m.compactShell() && action != "phone.send" || m.compactShell() && m.sidebarHostVisible() || m.focusedPopup() != nil || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
 		return nil
 	}
 	if action == "phone.edit" {

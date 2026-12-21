@@ -15,6 +15,7 @@ import (
 	"crude/tui/pdfdoc"
 	"crude/tui/rendering"
 	"crude/tui/surface"
+	"crude/tui/theme"
 	"crude/tui/ui"
 )
 
@@ -641,5 +642,67 @@ func TestOutlineEdgeDragsThePanelWidth(t *testing.T) {
 	}
 	if got := h.paint().Get(edge.X+8, edge.Y+2); got.Char == '│' {
 		t.Fatal("edge stays after the panel closes")
+	}
+}
+
+func TestShortRailKeepsFocusAcrossOpen(t *testing.T) {
+	h := mount(t, testpdf.Book(3).Bytes(), 56, 12)
+	if got := screenText(h.paint()); strings.Count(got, "book.pdf") != 1 {
+		t.Errorf("opening repeated the file name: %s", got)
+	}
+	h.send(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	more := ui.NewID(h.s.ID(), "tools-more")
+	if h.host.Focused() != more {
+		t.Fatalf("Shift+Tab while opening focused %s", h.host.Focused())
+	}
+	h.opened()
+	h.paint()
+	if h.host.Focused() != more {
+		t.Fatal("opening the document lost keyboard focus")
+	}
+	h.send(tea.KeyPressMsg{Code: tea.KeyTab})
+	if h.host.Focused() != h.s.ID() {
+		t.Fatal("Tab did not return to the document")
+	}
+}
+
+func TestViewerActionStatesAndFittedIcons(t *testing.T) {
+	h := mount(t, testpdf.Book(3).Bytes(), 92, 37)
+	h.s.SetImageGraphics(tea.ImageKitty, 8, 16)
+	h.opened()
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	h.host.SetTheme(th)
+	h.paint()
+	get := func(id string) *viewerButton {
+		for _, b := range h.s.buttons {
+			if b.ID() == ui.NewID(h.s.ID(), id) {
+				return b
+			}
+		}
+		t.Fatal(id)
+		return nil
+	}
+	if get("fit").Button.Semantics().Label == get("fit-page").Button.Semantics().Label || strings.Contains(get("inspect-colors").Button.Semantics().Label, "\uf53f") {
+		t.Error("indistinguishable Fit or missing color glyph")
+	}
+	if !get("previous-page").Semantics().Disabled || get("next-page").Semantics().Disabled || !get("copy").Semantics().Disabled || !get("fit").Semantics().Selected {
+		t.Error("incorrect first-page state")
+	}
+	h.key("f")
+	if !get("fit-page").Semantics().Selected || get("fit").Semantics().Selected {
+		t.Error("Fit page is not selected")
+	}
+	h.key("p")
+	if !get("pan").Semantics().Selected || get("pan").Semantics().Label != "Select text" {
+		t.Error("pan does not explain the return action")
+	}
+	h.key("i")
+	if !get("inspect-colors").Semantics().Selected || get("inspect-colors").Semantics().Label != "Use theme colors" {
+		t.Error("color switch did not change")
+	}
+	h.send(tea.KeyPressMsg{Code: tea.KeyEnd})
+	if !get("next-page").Semantics().Disabled {
+		t.Error("next is enabled on last page")
 	}
 }

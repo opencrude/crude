@@ -261,6 +261,13 @@ open**. Uploading to a draft stores a private attachment, not a workspace file.
 
 ## Composer
 
+- On desktop a nonempty main draft offers **Send**, or **Note** while the
+  agent accepts steering. Text, chips and suggestions share the same reserved
+  width. The action uses the same draft receipt and dispatch as Enter. It
+  cannot submit a newer draft. The activity line keeps **Stop** separate
+  while you type. A compact composer with an empty draft shows Stop only
+  once, in its existing action slot.
+
 - On touch phones the main composer is an inset field above the dock. Its
   recipient hint stays visible while empty, including during focus. The
   existing `TextArea` wraps inside the outline, leaving a separate Send or

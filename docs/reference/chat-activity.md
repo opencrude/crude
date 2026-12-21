@@ -637,6 +637,11 @@ not change table widths, wrapping, selection text, or the painted transcript.
   remains; interrupted tools and genuine actionable recovery keep their evidence.
   Memory-summary titles
   load through session-owned cancellable jobs, never from a screen or Update.
+- While a turn can stop, the right side offers **Stop**. It uses the same
+  exact-run decision as **Stop current run** and never clears a draft. Do not
+  repeat the button when the compact primary action already shows Stop.
+  **Jobs** opens [workspace background jobs](background-commands.md). Neither
+  control takes an extra transcript row.
 - After a turn, the right side offers **Review** with file and line counts
   for retained direct edits. The mounted action belongs to that pane's agent
   and run. It opens the [Local History](local-history.md) comparison, not

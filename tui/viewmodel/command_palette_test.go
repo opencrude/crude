@@ -499,6 +499,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"update.restart",
 		"view.activity.git",
 		"view.activity.workspaces",
+		"view.jobs",
 		"view.toggle.sidebar",
 	}
 	got := make([]string, 0, len(entries))

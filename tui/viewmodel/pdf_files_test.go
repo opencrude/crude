@@ -12,7 +12,9 @@ import (
 
 	"crude/internal/testpdf"
 	"crude/tui/filetree"
+	"crude/tui/rendering"
 	"crude/tui/screens/pdfview"
+	"crude/tui/ui"
 )
 
 func writePDFFixture(t *testing.T, root, name string, pages int) string {
@@ -88,7 +90,7 @@ func TestPDFFileTreeJourneyOpensReadOnlyPageTab(t *testing.T) {
 		t.Fatalf("tooltip = %q", got)
 	}
 	status, _, target := app.activeHeaderContext()
-	if !strings.Contains(status, "Page 1 of 12") || target != tab.Title {
+	if status != "" || target != tab.Title || strings.Count(rendering.StripAnsi(app.View().RenderContent()), "Page 1 of 12") != 1 {
 		t.Fatalf("PDF header = %q %q", status, target)
 	}
 	hints := app.compactContextHelpSegments()
@@ -325,5 +327,43 @@ func TestPDFRestoresVersionedPageBeforeLayout(t *testing.T) {
 		if got := view.Place(); got.Page != want {
 			t.Fatalf("changed %t: %+v, want page index %d", changed, got, want)
 		}
+	}
+}
+
+func TestShortPDFMenuUsesOriginalActions(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	app.Tree.Visible = false
+	paneJourneySize(app, 55, 18)
+	sink := openPDFFromTree(t, app, writePDFFixture(t, ws.RootPath, "lake.pdf", 4))
+	v := app.activePDFView()
+	pumpPDF(t, app, sink, func() bool { return len(v.Info().Pages) == 4 })
+	app.View()
+	more, ok := app.screenRectOf(ui.NewID(v.ID(), "tools-more"))
+	if !ok || more.Empty() {
+		t.Fatal("no overflow control")
+	}
+	rowJourneyClick(t, app, more.X+1, more.Y, tea.MouseLeft)
+	if app.LastContextMenu == nil {
+		t.Fatal("More did not open a list of named actions")
+	}
+	next, ok := contextMenuItem(app.LastContextMenu, "Next page")
+	if !ok || next.Disabled {
+		t.Fatal("next page is missing")
+	}
+	copyItem, ok := contextMenuItem(app.LastContextMenu, "Copy selection")
+	if !ok || !copyItem.Disabled {
+		t.Fatal("Copy should be disabled without a selection")
+	}
+	app.closeContextMenu()
+	next.Action()
+	app.View()
+	if !strings.Contains(v.Status(), "Page 2 of 4") {
+		t.Fatal(v.Status())
+	}
+	closeViewer := app.Win.ActiveTab().ID
+	app.closeViewerTab(closeViewer)
+	next.Action()
+	if app.activePDFView() != nil {
+		t.Fatal("stale popup reopened a closed tab")
 	}
 }

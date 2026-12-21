@@ -394,7 +394,24 @@ func TestMarkdownFormatToolbarKeepsSelectionAndUndo(t *testing.T) {
 				app.Update(tea.MouseClickMsg{X: more.X + 1, Y: more.Y, Button: tea.MouseLeft})
 				app.Update(tea.MouseReleaseMsg{X: more.X + 1, Y: more.Y, Button: tea.MouseLeft})
 				_ = app.View()
-				r, ok = app.rootHost.ScreenRect(ui.NewID(base, id))
+				if app.LastContextMenu == nil {
+					t.Fatalf("no overflow menu for %s", id)
+				}
+				var foundItem bool
+				for _, item := range app.LastContextMenu.Sections[0].Items {
+					if item.ID == string(ui.NewID(base, id)) && !item.Disabled && item.Label != "" && item.Action != nil {
+						foundItem = true
+						app.closeContextMenu()
+						if id == "bold" {
+							item.Action()
+						}
+						break
+					}
+				}
+				if !foundItem {
+					t.Fatalf("%v: missing %s in More tools", size, id)
+				}
+				continue
 			}
 			body := app.mainScreenRect(md.PreviewRect())
 			if !ok || r.W < 3 || r.H < 1 || r.X < 0 || r.X+r.W >= body.X || r.Y < body.Y || r.Y+r.H > body.Y+body.H {
@@ -513,8 +530,8 @@ func TestMarkdownSelectedIconStaysLitAfterPointerLeaves(t *testing.T) {
 				_ = app.View()
 				for _, candidate := range modes {
 					box, _ := app.rootHost.ScreenRect(button(candidate))
-					// The shared selected-button mark (as on filter chips) covers
-					// the whole strip slot, with an accent at the left.
+					// Highlight the icon row, not the gap between adjacent actions.
+					box.Y += (box.H - 1) / 2
 					selection := app.rootHost.Tokens().Color(ui.ColorSelection)
 					buf := app.mainSurf.Buffer()
 					lit := buf.Get(box.X, box.Y).BG == selection && buf.Get(box.X+box.W-1, box.Y).BG == selection &&

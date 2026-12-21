@@ -13,6 +13,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	filepickerscreen "crude/tui/screens/filepicker"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/workspace/pathbrowse"
@@ -682,6 +683,32 @@ func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 		return nil, false
 	}
 	switch a.ID {
+	case panelchrome.MoreTools:
+		strip, ok := a.Payload.(*panelchrome.ViewerStrip)
+		if !ok || strip == nil {
+			return nil, true
+		}
+		host := m.mainHost()
+		tab := m.Win.ActiveTab()
+		id, menu := strip.Menu(host, func(result ui.EventResult) {
+			m.menus.command = tea.Batch(result.Cmd, m.handleHostAction(result.Action))
+			m.forceFrame()
+		})
+		if menu == nil || tab == nil {
+			return nil, true
+		}
+		anchor, ok := m.screenRectOf(id)
+		if !ok || anchor.Empty() {
+			return nil, true
+		}
+		owner := m.paneOwner(tab.ID, m.Win.ActiveGroup())
+		for i := range menu.Sections[0].Items {
+			item := &menu.Sections[0].Items[i]
+			item.Action = owner.action(m, item.Action)
+		}
+		return m.openContextMenuPlaced(menu, func(w, h int) (int, int) {
+			return m.clampShellPopupPosition(anchor.X+anchor.W+1, anchor.Y+anchor.H-h, w, h)
+		}), true
 	case "pane.restore-choice":
 		choice, _ := a.Payload.(paneRestoreChoice)
 		return m.applyPaneRestoreChoice(choice), true

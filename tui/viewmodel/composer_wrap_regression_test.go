@@ -20,7 +20,7 @@ func TestComposerCaretAfterFillingWrappedRow(t *testing.T) {
 			app.maybeHydrateComposerDraft()
 			app.paintShellFrame()
 			pad := app.Theme.Spacing.PadLR
-			textWidth := app.composer.rect.W - 2*pad
+			textWidth := app.composer.input.InputTextWidth()
 			original := "A long draft " + strings.Repeat("x", textWidth-1)
 			app.composer.input.SetInput(original)
 			app.composer.input.SetCursorFlat(len(original))
@@ -50,7 +50,7 @@ func TestComposerTypingSpaceInWrappedGapKeepsDraftAndPaintedCursor(t *testing.T)
 			app.maybeHydrateComposerDraft()
 			app.paintShellFrame()
 			pad := app.Theme.Spacing.PadLR
-			textWidth := app.composer.rect.W - 2*pad
+			textWidth := app.composer.input.InputTextWidth()
 			original := strings.Repeat("a", textWidth) + " x"
 			app.composer.input.SetInput(original)
 			app.composer.input.SetCursorFlat(textWidth)

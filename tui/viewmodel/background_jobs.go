@@ -13,10 +13,20 @@ import (
 	"crude/workspace/commandrun"
 )
 
+// A workspace-wide list can show jobs from other tabs. Never retarget a
+// button from a previous workspace or a replaced owner, even by handle.
+func (m *App) currentJob(screen *backgroundjobs.Screen, job backgroundjobs.Job) bool {
+	r := m.sessions.projections
+	if r == nil || r.jobs != screen || !screen.ContainsJob(job) {
+		return false
+	}
+	owner := m.ws.SessionForAgent(job.OwnerID)
+	return owner != nil && owner.SessionID == job.SessionID
+}
+
 func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) tea.Cmd {
 	job := request.Job
-	owner, projection := m.sessionProjectionForAgent(job.OwnerID)
-	if projection == nil || projection.backgroundJobs != request.Target || job.Status != "running" {
+	if !m.currentJob(request.Target, job) || job.Status != "running" {
 		return nil
 	}
 	ref := commandrun.Ref{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}
@@ -26,7 +36,7 @@ func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) te
 		return nil
 	}
 	status := m.ws.Status()
-	resource := statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: job.OwnerID, SessionID: owner.SessionID}
+	resource := statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: job.OwnerID, SessionID: job.SessionID}
 	return func() tea.Msg {
 		if err := terminate(); err != nil {
 			if status != nil {
@@ -44,8 +54,7 @@ func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) te
 // conversation: the call is expanded and scrolled into view near the top.
 func (m *App) revealBackgroundJob(request backgroundjobs.RevealRequest) {
 	job := request.Job
-	_, projection := m.sessionProjectionForAgent(job.OwnerID)
-	if projection == nil || projection.backgroundJobs != request.Target {
+	if !m.currentJob(request.Target, job) {
 		return
 	}
 	sub := m.subPaneProjections.Existing(job.OwnerID)

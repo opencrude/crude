@@ -16,7 +16,7 @@ explained and kept for correction, never sent or cleared. The command palette
 (Ctrl+Alt+P) lists global commands with their live shortcuts; there is no
 Help window and no `/model` (model choice lives in `/settings`). The palette adds Nerd Font icons when enabled. Otherwise it shows
 command names without extra icons. Like the palettes of other IDEs, it follows
-the context. **Recently used** lists the last five commands run from the
+the context. **Background Jobs** opens the workspace job list when there is running or recent work. **Recently used** lists the last five commands run from the
 palette in this window, newest first; they are not repeated in their own
 group, and a query ranks equal matches in the same order. The **Editor** group
 (`paletteEditorCommands`: Save, Find, Replace, Go to Line, formatting, Go to

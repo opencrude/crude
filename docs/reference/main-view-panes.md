@@ -89,8 +89,8 @@ image; Shift+wheel and horizontal wheel pan sideways. The shell header shows pix
 interaction hints. The whole area beside the strip belongs to the image.
 A font preference change remeasures the toolbar, not the image viewport or zoom.
 A palette-only change keeps the existing button widths and padding.
-Clicking a zoom or Fit action returns keys to the image; it does not select the
-action. Esc or Ctrl+W closes the tab.
+Clicking Zoom or Fit returns keys to the image. Only Fit is highlighted,
+and only while the zoom matches Fit. Esc or Ctrl+W closes the tab.
 Zoom steps are Fit times powers of √2 and stop where a step would no longer
 change the picture: zoom in stops at 16 terminal pixels per image pixel (or at
 Fit, when Fit already magnifies more) and zoom out stops at Fit (or at actual
@@ -233,7 +233,11 @@ name.
 
 The page view fits the width at first. The left tool strip has Find,
 Contents, zoom, Drag to pan, Show original colors, Fit width, Fit page, Go to page, previous and next page,
-text or image, Copy selection and Reload. The status shows the page,
+text or image, Copy selection and Reload. Pan, theme colors and text show
+what the next click does. Fit width and Fit page use distinct icons. The
+first and last pages disable the corresponding arrow. Copy requires a selection.
+PDF and 3D views show status in the pane, not again above the tabs. The PDF
+status shows the page,
 its printed label when available, and the zoom or text mode. See the
 [interaction matrix](interaction-matrix.md#pdf-view).
 

@@ -175,6 +175,16 @@ func TestIconToolbarAlignmentSemanticsAndTooltips(t *testing.T) {
 					if host.Hovered() != button.ID() {
 						t.Fatal("tooltip control is not the actual pointer target")
 					}
+					if sem := button.Semantics(); sem.Selected != (i == 2) {
+						t.Fatalf("Fit state not derived from scale: %+v", sem)
+					}
+					if i == 2 && bounds.W == 4 {
+						if buf.Get(bounds.X, bounds.Y).Char != '▎' {
+							t.Fatal("missing current fit indicator")
+						}
+						bounds.X++
+						bounds.W--
+					}
 					assertStripIcon(t, buf, bounds, wantIcons[i])
 				}
 				s.SetImage(nil, nil)
@@ -289,8 +299,12 @@ func TestLeftStripIconToolbarActionsThroughHost(t *testing.T) {
 							i, s.zoom, before, host.Focused())
 					}
 					host.Handle(tea.MouseMotionMsg{X: width - 1, Y: 0})
-					if b := paint(host, width, 8); b.Get(x, bounds.Y).BG != s.tokens.Color(ui.ColorBg) || s.buttons[i].Semantics().Selected {
-						t.Fatalf("momentary action %d retained a highlight after click", i)
+					want := ui.ColorBg
+					if i == 2 {
+						want = ui.ColorSelection
+					}
+					if b := paint(host, width, 8); b.Get(x, bounds.Y).BG != s.tokens.Color(want) || s.buttons[i].Semantics().Selected != (i == 2) || s.buttons[2].Semantics().Selected != (wantZoom == 1) {
+						t.Fatalf("action %d: Fit must follow zoom, not focus", i)
 					}
 				}
 				// Every tooltip's advertised key acts with native toolbar focus.

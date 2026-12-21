@@ -58,7 +58,7 @@ type Screen struct {
 	emptyStatus           string
 	status                string
 	buttons               [3]*imageButton
-	children              []ui.Component
+	children              []panelchrome.ViewerTool
 	strip                 panelchrome.ViewerStrip
 	dragging              bool
 	dragX, dragY          int
@@ -177,7 +177,7 @@ func (s *Screen) Children() []ui.Component { return s.strip.Children() }
 
 // TakeToolbar moves the viewer's buttons to an enclosing document's strip.
 // The parent mounts them and forwards their actions. The canvas uses all rows.
-func (s *Screen) TakeToolbar() []ui.Component {
+func (s *Screen) TakeToolbar() []panelchrome.ViewerTool {
 	buttons := s.children
 	s.children = nil
 	return buttons
@@ -349,6 +349,7 @@ func (s *Screen) refresh() {
 	s.buttons[0].SetDisabled(empty || zoom <= s.minZoom)
 	s.buttons[1].SetDisabled(empty || zoom >= s.maxZoom)
 	s.buttons[2].SetDisabled(empty)
+	s.buttons[2].SetSelected(!empty && zoom == 1)
 	s.status = "No image"
 	if s.img == nil {
 		if s.emptyStatus != "" {
@@ -527,14 +528,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		case "esc":
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: CloseAction}}
 		case "tab", "shift+tab":
-			if s.buttons[0].Bounds().Empty() {
-				return ui.EventResult{}
-			}
-			index := 0
-			if evt.Key.Mod.Contains(tea.ModShift) {
-				index = len(s.buttons) - 1
-			}
-			return focusResult(s.buttons[index].ID())
+			return s.strip.Tab(s.ID(), evt.Key.Mod.Contains(tea.ModShift))
 		case "+", "=":
 			return s.HandleAction(ctx, ui.Action{ID: zoomIn})
 		case "-", "_":
@@ -613,11 +607,6 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 
 func (s *Screen) CancelPointerCapture() { s.dragging = false }
 
-func focusResult(id ui.ComponentID) ui.EventResult {
-	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: id},
-		Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-}
-
 // Status describes the current image for the shell header.
 func (s *Screen) Status() string { return s.status }
 
@@ -636,19 +625,7 @@ type imageButton struct {
 func (b *imageButton) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.IsKey() {
 		if evt.Key.Code == tea.KeyTab {
-			for i, button := range b.owner.buttons {
-				if button != b {
-					continue
-				}
-				next := i + 1
-				if evt.Key.Mod.Contains(tea.ModShift) {
-					next = i - 1
-				}
-				if next < 0 || next >= len(b.owner.buttons) {
-					return focusResult(b.owner.ID())
-				}
-				return focusResult(b.owner.buttons[next].ID())
-			}
+			return b.owner.strip.Tab(b.ID(), evt.Key.Mod.Contains(tea.ModShift))
 		}
 		if result := b.owner.Handle(ctx, evt); result.Handled {
 			return result

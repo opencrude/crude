@@ -22,7 +22,8 @@ const doubleClick = 400 * time.Millisecond
 // focus.
 type viewerButton struct {
 	*panelchrome.ViewerButton
-	owner *Screen
+	owner  *Screen
+	action string
 }
 
 // Handle moves focus along the toolbar with Tab and gives other keys to the
@@ -30,19 +31,7 @@ type viewerButton struct {
 func (b *viewerButton) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.IsKey() {
 		if evt.Key.Code == tea.KeyTab {
-			for i, button := range b.owner.buttons {
-				if button != b {
-					continue
-				}
-				next := i + 1
-				if evt.Key.Mod.Contains(tea.ModShift) {
-					next = i - 1
-				}
-				if next < 0 || next >= len(b.owner.buttons) {
-					return focusResult(b.owner.ID())
-				}
-				return focusResult(b.owner.buttons[next].ID())
-			}
+			return b.owner.strip.Tab(b.ID(), evt.Key.Mod.Contains(tea.ModShift))
 		}
 		if b.owner.entryRow() || evt.Key.Code != tea.KeyEnter && evt.Key.Code != tea.KeySpace {
 			if result := b.owner.Handle(ctx, evt); result.Handled {
@@ -51,11 +40,6 @@ func (b *viewerButton) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 		}
 	}
 	return b.ViewerButton.Handle(ctx, evt)
-}
-
-func focusResult(id ui.ComponentID) ui.EventResult {
-	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: id},
-		Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 }
 
 var painted = ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
@@ -345,6 +329,9 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	rows := s.entryRow()
 	res := s.handle(ctx, evt)
+	if res.Handled {
+		s.updateTools()
+	}
 	if s.entryRow() != rows {
 		res.Handled = true
 		res.Invalidate |= ui.InvalidatePaint | ui.InvalidateLayout
@@ -428,6 +415,11 @@ func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResul
 		}
 		return painted
 	}
+	// The strip is mounted before the first page arrives. Keep its focus
+	// order available during open and after a failed read.
+	if k.Code == tea.KeyTab && k.Mod&^tea.ModShift == 0 && !s.entryRow() {
+		return s.strip.Tab(s.ID(), k.Mod.Contains(tea.ModShift))
+	}
 	if s.doc == nil || len(s.layout.pages) == 0 {
 		if k.String() == "esc" {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: CloseAction}}
@@ -462,22 +454,6 @@ func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResul
 			return s.moved()
 		}
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: CloseAction}}
-	case "tab", "shift+tab":
-		// Tab goes to the first tool the strip shows, Shift+Tab to the last.
-		var shown []*viewerButton
-		for _, b := range s.buttons {
-			if !b.Bounds().Empty() {
-				shown = append(shown, b)
-			}
-		}
-		if len(shown) == 0 {
-			return ui.EventResult{}
-		}
-		index := 0
-		if k.Mod.Contains(tea.ModShift) {
-			index = len(shown) - 1
-		}
-		return focusResult(shown[index].ID())
 	case "ctrl+f", "/":
 		s.openFind()
 		return painted
@@ -886,6 +862,7 @@ func (s *Screen) SelectionForCopy(x, y int) string {
 func (s *Screen) ClearCopySelection() {
 	s.reading.area.ClearSelection()
 	s.clearSelection()
+	s.updateTools()
 	s.request()
 }
 

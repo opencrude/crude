@@ -19,6 +19,12 @@ import (
 // label or an action prefix alone. Async reads/mutations still need the shell's
 // final receipt bridge; Write describes local navigation, not completion.
 func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentID, action string, op ui.ControlOperation) (control.Effect, bool, error) {
+	switch action {
+	case "chat.stop", "phone.send", "phone.stop":
+		return control.Authority, true, nil
+	case "chat.jobs", "jobs.next", "jobs.previous":
+		return control.Write, false, nil
+	}
 	if action == shellheader.AccessAction || m.agents.headerMenu != nil && owner.window != nil && isContextMenuWindow(owner.window.ID) {
 		// Only a human can change approval policy or select an account here.
 		return control.Authority, true, nil

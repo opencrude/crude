@@ -147,6 +147,7 @@ func (s *Screen) entry() *entryField {
 }
 
 func (s *Screen) layoutControls() {
+	s.updateTools()
 	ctx := s.layoutCtx
 	v := s.viewport
 	s.scroll.SetContent(s.layout.height)
@@ -181,9 +182,13 @@ func (s *Screen) layoutControls() {
 	}
 	note := ""
 	switch field {
+	case s.secret:
+		s.submit.SetPresentation("Open PDF", "\uf09c", "OK")
 	case s.jump:
+		s.submit.SetPresentation("Go to page", "\uf061", ">")
 		note = fmt.Sprintf("1 to %d", len(s.info.Pages))
 	case s.find:
+		s.submit.SetPresentation("Next match", "\uf078", "v")
 		note = s.findNote()
 	}
 	s.entryNote = rendering.TruncateVisual(note, max(0, area.W-8), "…")

@@ -12,6 +12,7 @@ import (
 	"crude/tui/bidi"
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/textsource"
 	"crude/tui/theme"
@@ -61,7 +62,7 @@ type View struct {
 
 	pics              *pictureCache
 	headings          string
-	tools, tableTools []ui.Component
+	tools, tableTools []panelchrome.ViewerTool
 	// following means the source editor, not this view, has the keyboard.
 	following bool
 	editing   bool // live input, not a passive preview or a dismissed edit

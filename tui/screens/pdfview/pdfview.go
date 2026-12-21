@@ -197,7 +197,7 @@ type Screen struct {
 	notice   string
 	status   string
 	buttons  []*viewerButton
-	children []ui.Component // the tool buttons
+	children []panelchrome.ViewerTool // the tool buttons
 	strip    panelchrome.ViewerStrip
 	body     ui.Rect        // the area beside the tool strip
 	mounted  []ui.Component // the strip's controls and the panel's edge
@@ -261,18 +261,18 @@ func newScreen(th *theme.Theme, id ui.ComponentID, name string, open Opener, pos
 		{"zoom-out", "Zoom out", "-", "", "-", zoomOutAction},
 		{"zoom-in", "Zoom in", "+", "", "+", zoomInAction},
 		{"pan", "Drag to pan", "P", "\uf256", "P", panAction},
-		{"inspect-colors", "Show original colors", "I", "\uf53f", "I", inspectAction},
-		{"fit", "Fit width", "W", "", "W", fitAction},
+		{"inspect-colors", "Show original colors", "I", "\uf042", "I", inspectAction},
+		{"fit", "Fit width", "W", "\uf07e", "W", fitAction},
 		{"fit-page", "Fit page", "F", "\uf065", "F", fitPageAction},
 		{"page", "Go to page", "Ctrl+G", "\uf15b", "#", pageAction},
 		{"previous-page", "Previous page", "[", "\uf106", "↑", prevPageAction},
 		{"next-page", "Next page", "]", "\uf107", "↓", nextPageAction},
-		{"text", "Switch between text and page image", "T", "\uf031", "T", textAction},
+		{"text", "Show text", "T", "\uf031", "T", textAction},
 		{"copy", "Copy selection", "Ctrl+C", "\uf0c5", "C", copyAction},
 		{"reload", "Reload", "R", "\uf021", "R", reloadAction},
 	} {
 		b := &viewerButton{ViewerButton: panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action,
-			spec.label, spec.shortcut, spec.icon, spec.fallback), owner: s}
+			spec.label, spec.shortcut, spec.icon, spec.fallback), owner: s, action: spec.action}
 		switch spec.action {
 		case panAction:
 			s.panTool = b
@@ -633,7 +633,7 @@ func (s *Screen) Close() {
 // NeedsFrame animates only visible pending tiles and active text input.
 func (s *Screen) NeedsFrame() bool { return !s.closed && (s.loading || s.entryRow()) }
 
-// Status describes the document for the shell header.
+// Status describes the document and its current reading position.
 func (s *Screen) Status() string { return s.status }
 
 // SetImageGraphics sets measured cell pixels and confirmed protocol support.
@@ -1345,14 +1345,25 @@ func (s *Screen) paintTopRow(buf *surface.CellBuffer, ox, oy int) {
 	}
 	pad, inner := ui.ContentInset(s.body.W, s.tokens.PadLR())
 	text := s.status
+	// Keep the reading mode and color treatment before document metadata.
+	if text == s.name {
+		text = ""
+	} else if s.info.Title == "" {
+		text = strings.TrimPrefix(text, s.name+" · ")
+	} else if s.info.Title == s.name || rendering.VisibleWidth(text) > inner {
+		text = strings.TrimPrefix(text, s.info.Title+" · ")
+	}
 	if s.notice != "" {
 		text = s.notice
 	} else if s.doc != nil && rendering.VisibleWidth(text) > inner {
-		text = fmt.Sprintf("Page %d of %d", s.layout.currentPage(s.scrollY)+1, len(s.info.Pages))
-		if s.reading.page != nil {
-			text += " · Text"
-		} else {
-			text += fmt.Sprintf(" · %d%%", int(math.Round(s.scale/actualSize*100)))
+		page, count := s.layout.currentPage(s.scrollY)+1, len(s.info.Pages)
+		mode := "Text"
+		if s.reading.page == nil {
+			mode = fmt.Sprintf("%d%%", int(math.Round(s.scale/actualSize*100)))
+		}
+		text = fmt.Sprintf("Page %d of %d · %s", page, count, mode)
+		if rendering.VisibleWidth(text) > inner {
+			text = fmt.Sprintf("%d/%d · %s", page, count, mode)
 		}
 	}
 	buf.WriteString(x+pad, y, rendering.TruncateVisual(text, inner, "…"), muted, bg, 0)
@@ -1432,21 +1443,66 @@ func (s *Screen) refreshStatus() {
 		parts = append(parts, fmt.Sprintf("Match %d of %d", s.current+1, len(s.matches)))
 	}
 	s.status = strings.Join(parts, " · ")
-	enabled := s.doc != nil && len(s.info.Pages) > 0
-	for _, b := range s.buttons {
-		b.SetDisabled(!enabled)
-	}
-	if s.opening && !s.askPassword {
-		s.buttons[0].SetDisabled(false)
-	}
-	if len(s.info.Outline) == 0 {
-		s.buttons[1].SetDisabled(true)
-	}
-	s.buttons[len(s.buttons)-1].SetDisabled(s.opening)
-	s.panTool.SetSelected(s.hand)
-	s.inspectTool.SetSelected(s.inspect)
-	s.inspectTool.SetDisabled(!enabled || !s.inspect && !s.inputs.colors.page.Dark())
 	s.layoutControls()
+}
+
+// Read navigation, selection and display modes from the same state as the
+// shortcuts. This also covers controls currently in the overflow menu.
+func (s *Screen) updateTools() {
+	n := len(s.info.Pages)
+	ready := s.doc != nil && n > 0
+	page := s.layout.currentPage(s.scrollY)
+	words := s.reading.page != nil
+	for _, b := range s.buttons {
+		disabled, selected := !ready, false
+		switch b.action {
+		case findAction:
+			disabled, selected = !ready && (!s.opening || s.askPassword), s.finding
+		case copyAction:
+			disabled = !s.HasActiveSelection()
+		case reloadAction:
+			disabled = s.opening
+		case outlineAction:
+			disabled, selected = !ready || len(s.info.Outline) == 0, s.outlineOpen
+		case pageAction:
+			selected = s.jumping
+		case prevPageAction:
+			disabled = !ready || page <= 0
+		case nextPageAction:
+			disabled = !ready || page >= n-1
+		case zoomInAction:
+			disabled = !ready || !words && s.scale >= maxScale
+		case zoomOutAction:
+			disabled = !ready || !words && s.scale <= minScale
+		case fitAction:
+			selected = ready && !words && s.mode == fitWidth
+		case fitPageAction:
+			selected = ready && !words && s.mode == fitPage
+		case panAction:
+			selected = s.hand
+			if selected {
+				b.SetPresentation("Select text", "\uf245", "S")
+			} else {
+				b.SetPresentation("Drag to pan", "\uf256", "P")
+			}
+		case inspectAction:
+			disabled, selected = !ready || !s.inspect && !s.inputs.colors.page.Dark(), s.inspect
+			if selected {
+				b.SetPresentation("Use theme colors", "\uf186", "D")
+			} else {
+				b.SetPresentation("Show original colors", "\uf042", "I")
+			}
+		case textAction:
+			selected = words
+			if s.wantsText() {
+				b.SetPresentation("Show page image", "\uf03e", "P")
+			} else {
+				b.SetPresentation("Show text", "\uf031", "T")
+			}
+		}
+		b.SetDisabled(disabled)
+		b.SetSelected(selected && !disabled)
+	}
 }
 
 // hashMarks names a set of highlights; 0 for none.

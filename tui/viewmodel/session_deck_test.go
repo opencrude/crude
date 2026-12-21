@@ -331,10 +331,10 @@ func TestBackgroundJobsUpdateOwningInactiveSessionWithoutStealingFocus(t *testin
 	if app.ActiveSession != second || secondProjection.deck.IsOpen() {
 		t.Fatal("inactive background update changed the active session projection")
 	}
-	if firstProjection.deck.Count() != 2 || firstProjection.deck.Active().ID != sessionSettingsPanelID {
+	if firstProjection.deck.Count() != 1 || firstProjection.deck.Active().ID != sessionSettingsPanelID {
 		t.Fatalf("passive update displaced active panel: count=%d active=%#v", firstProjection.deck.Count(), firstProjection.deck.Active())
 	}
-	if !firstProjection.deckFocused || firstProjection.backgroundJobs.VisibleCount() != 1 {
+	if !firstProjection.deckFocused || app.sessions.projections.jobs.VisibleCount() != 1 {
 		t.Fatal("passive update stole focus or failed to update its owning screen")
 	}
 }
@@ -350,8 +350,12 @@ func TestBackgroundJobsPanelClosesAfterCompletedRowsExpire(t *testing.T) {
 		Handle: "done", Command: "true", Status: commandrun.AsyncCompleted, EndedAt: now,
 	}}, now)
 	projection := app.activeSessionProjection()
+	if projection.deck.IsOpen() {
+		t.Fatal("a notice opened the jobs panel")
+	}
+	app.toggleJobs()
 	if !projection.deck.IsOpen() || projection.deckFocused {
-		t.Fatal("passive background panel did not open without focus")
+		t.Fatal("the jobs panel did not open without focus")
 	}
 
 	app.refreshSessionBackgroundJobs(now.Add(16 * time.Second))
@@ -370,6 +374,7 @@ func TestBackgroundJobsDoesNotRetainFocusAfterBlockingPanelCloses(t *testing.T) 
 		Handle: "running", Command: "go test ./...", Status: commandrun.AsyncRunning, StartedAt: now,
 	}}, now)
 	projection := app.activeSessionProjection()
+	app.toggleJobs()
 	prompt := openTestAgentPrompt(t, app, projection, agentPromptRequest{question: "Proceed?", tool: "bash"})
 	if !projection.deckFocused || projection.deck.Active().ID != prompt.panelID() {
 		t.Fatal("blocking panel did not take deck focus")

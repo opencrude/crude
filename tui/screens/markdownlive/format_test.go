@@ -90,3 +90,28 @@ func TestLiveTableAtFileStartHasActiveColumn(t *testing.T) {
 		t.Fatalf("insert at first column: %q", ed.Value())
 	}
 }
+
+func TestFormattingFollowsSelectionAndProtectsCode(t *testing.T) {
+	v, ed := testView(t, "__word__ here\n\n```\nplain\n```", 40, 12)
+	bold := func() ui.Semantics {
+		for _, b := range v.FormatButtons() {
+			if b.Semantics().Label == "Bold" {
+				return b.Semantics()
+			}
+		}
+		t.Fatal("no Bold")
+		return ui.Semantics{}
+	}
+	ed.PlaceCaret(4, false)
+	if !bold().Selected {
+		t.Fatal("bold not selected")
+	}
+	ed.PlaceCaret(10, false)
+	if bold().Selected || bold().Disabled {
+		t.Fatal("bold stale")
+	}
+	ed.PlaceCaret(21, false)
+	if !bold().Disabled {
+		t.Fatal("formatting is enabled in a code block")
+	}
+}

@@ -355,8 +355,13 @@ start. The fixed four-column strip never collapses the document side. Image,
 3D, notebook, PDF, live Markdown, Typst and SVG viewers mount their own actions
 in the same strip in docked and floating panes. The active mode has an accent
 on its left. `panelchrome.ViewerButton` uses `ui.Button` with an unbracketed,
-centered icon and room for Nerd Font ink. Short panes page whole buttons
-through **More tools**. The host mounts only the current page and the handle.
+centered icon and room for Nerd Font ink. Keep two or three rows per tool.
+The whole band accepts clicks; the highlight stays on the icon row. Short panes
+reserve **More tools** for a menu of the remaining actions with their names,
+shortcuts, disabled states and checks. The host mounts only the visible actions,
+More and the handle. Tab follows that order in readers. A choice returns to
+the original pane and uses the same command as the button. A changed action,
+closed tab or replaced owner invalidates the choice.
 The default content inset is one cell on each side; the
 scrollbar and its separator are separate from that inset. Pointer activation returns keyboard focus to the owning pane;
 keyboard traversal can still focus and activate individual actions.
