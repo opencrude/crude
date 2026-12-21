@@ -11,7 +11,7 @@ func TestPictographPresentationWidths(t *testing.T) {
 	}{
 		{"🛡", 1}, {"🛡︎", 1}, {"🛡️", 2}, {"🛠", 1}, {"🛠️", 2},
 		{"🖥", 1}, {"🗺", 1}, {"🂡", 1}, {"🀄", 2}, {"⏱", 1},
-		{"🕵", 1}, {"🕵🏽", 2}, {"🧑‍💻", 2}, {"🛫", 2},
+		{"🕵", 1}, {"🕵🏽", 2}, {"🧑‍💻", 2}, {"🛫", 2}, {"🠶", 1},
 	} {
 		s := tc.cluster + "X"
 		got, w := FirstGraphemeCluster(s, GraphemeWidth)

@@ -27,7 +27,7 @@ jobs:
       - name: Font switching, account setup and snippet editing
         run: |
           . scripts/libghostty_env.sh
-          go test -count=1 -timeout=90s -run '^Test(ErrandHeaderFollowsLiveFont|ActivityStripFollowsFont|TreeRowIndicatorFontSwitch|AccountsListLeadsWith|RailSwitches|FooterDiagnosticCounts|NotebookToolbarUsesFont|NewSessionWithoutAccount|SnippetQuoteReplacesDefault)' ./tui/viewmodel ./tui/chatprojection ./tui/filetree ./tui/screens/settingspages ./tui/screens/activitybar ./tui/screens/notebookview ./tui/editor
+          go test -count=1 -timeout=90s -run '^Test(ErrandRailFollowsLiveFont|ActivityStripFollowsFont|TreeRowIndicatorFontSwitch|AccountsListLeadsWith|RailSwitches|FooterDiagnosticCounts|NotebookToolbarUsesFont|NewSessionWithoutAccount|SnippetQuoteReplacesDefault)' ./tui/viewmodel ./tui/chatprojection ./tui/filetree ./tui/screens/settingspages ./tui/screens/activitybar ./tui/screens/notebookview ./tui/editor
       - name: Core startup and ownership regressions
         run: make test-core-startup test-runtime-owners
       - name: Request prefix and restart regressions
