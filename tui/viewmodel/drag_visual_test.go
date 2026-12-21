@@ -32,6 +32,7 @@ func TestDragVisualAcceptance(t *testing.T) {
 		}
 	}
 	app.registerOverlayHandlers()
+	app.viewer.configureDrops()
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	openEditorTabs(t, app, "alpha.go", "beta.go", "gamma.go")

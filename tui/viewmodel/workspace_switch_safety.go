@@ -32,6 +32,8 @@ type remoteWorkspaceSwitchIntent struct {
 	drafts         map[string]workspaceSwitchDraftSeal
 	session        *workspace.Session
 	draftEpoch     uint64
+	agentTabs      uint64
+	paneTabs       uint64
 	preparation    *remoteWorkspacePreparation
 	// A backend switch supplies a different SDK attachment factory but shares
 	// every editor/draft decision and preparation lease with workspace navigation.
@@ -416,6 +418,11 @@ func (m *App) remoteWorkspaceSwitchStillSafe(intent *remoteWorkspaceSwitchIntent
 		return false
 	}
 	if intent == nil || m.workspaces.switchIntent != intent || intent.owner != m.ws || intent.sequence != m.workspaces.attachSequence || !m.workspaces.attachPending || m.asyncIOStopped.Load() || intent.session != m.ActiveSession || intent.draftEpoch != m.composer.draftEpoch || len(intent.drafts) != len(m.composer.draftOwners) {
+		return false
+	}
+	// A tab can close without changing the selected session or any editor,
+	// for example a background agent or a second view of a document.
+	if m.savedViews.store != nil && (intent.agentTabs != m.AgentView.Revision() || intent.paneTabs != m.paneMemoryMark()) {
 		return false
 	}
 	for session, seal := range intent.drafts {

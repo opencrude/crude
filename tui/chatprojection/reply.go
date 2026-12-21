@@ -106,7 +106,11 @@ func documentRows(rows []markdownlive.ReadRow, width int, links rendering.Markdo
 					retained[t.Block] = t
 				}
 			}
-			pl.Spans[j] = RowSpan{Text: run.Text, Role: ui.ColorFg, FGSet: !run.FG.IsDefault(), FGColor: run.FG, BGSet: !run.BG.IsDefault(), BGColor: run.BG, Attr: run.Attr, Link: run.Link, Action: ui.LinkAction(run.Link), Copy: run.Copy}
+			action := ui.LinkAction(run.Link)
+			if run.Image != "" && run.Link == nil {
+				action = &ui.Action{ID: ui.ImageLinkActionID, Payload: ui.ImageLink{Destination: run.Image, Document: links.Self}}
+			}
+			pl.Spans[j] = RowSpan{Text: run.Text, Role: ui.ColorFg, FGSet: !run.FG.IsDefault(), FGColor: run.FG, BGSet: !run.BG.IsDefault(), BGColor: run.BG, Attr: run.Attr, Link: run.Link, Action: action, Copy: run.Copy}
 		}
 		if r.Media != nil || r.Table {
 			pl.prose = boxedProseLine(pl.Spans, r.Geometry)

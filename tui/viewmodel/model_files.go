@@ -84,7 +84,7 @@ func (m *App) activeSceneView() *sceneview.Screen {
 }
 
 // preparePaneModel reads and parses a model file. It runs on a client I/O
-// worker and holds the shared viewer lane while the whole file is in memory.
+// worker and holds the shared viewer lane while parsing its immutable snapshot.
 // A file that the model refers to, such as a glTF buffer, is read with the
 // same authority as the model; scene3d gives only paths inside the model's
 // folder. It returns the paths of those files, so that a change to one of
@@ -94,23 +94,46 @@ func preparePaneModel(ctx context.Context, files shellport.ClientFiles, path str
 		return nil, nil, err
 	}
 	defer func() { <-lane }()
-	data, err := readPaneImage(ctx, files, path, external)
+	opts := viewerInput{}
+	if strings.EqualFold(filepath.Ext(path), ".stl") {
+		opts.check = scene3d.CheckSTLHeader
+	}
+	input, err := readViewerFile(ctx, files, path, external, opts)
 	if err != nil {
 		return nil, nil, err
 	}
+	defer input.close()
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	var resources []string
+	buffers := make(map[string]*viewerFile)
+	var retained int
+	defer func() {
+		for _, b := range buffers {
+			b.close()
+		}
+	}()
 	read := func(rel string) ([]byte, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		resource := modelResourcePath(path, rel, files != nil)
+		if b := buffers[resource]; b != nil {
+			return b.data, nil
+		}
 		resources = append(resources, resource)
-		return readPaneImage(ctx, files, resource, external)
+		b, err := readViewerFile(ctx, files, resource, external, viewerInput{mapAll: retained >= scene3d.MaxBytes})
+		if err != nil {
+			return nil, err
+		}
+		buffers[resource] = b
+		if b.snapshot == nil {
+			retained += len(b.data)
+		}
+		return b.data, nil
 	}
-	scene, err := scene3d.LoadWithResources(path, data, read)
+	scene, err := scene3d.LoadFile(path, input.data, read)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -150,7 +173,7 @@ func modelFailure(what string, err error) string {
 	case errors.Is(err, scene3d.ErrFormat):
 		return usertext.Join(what, "The file is not a valid OBJ, STL, PLY, OFF or glTF model")
 	}
-	return usertext.Join(what, usertext.ReasonOr(err, "Make sure that the file is a model of 64 MiB or less, then try again"))
+	return usertext.Join(what, usertext.ReasonOr(err, "Check that the file is available and readable"))
 }
 
 // newSceneScreen makes the scene pane of a model tab. Its worker posts
@@ -214,7 +237,7 @@ func (m *App) releaseModelTab(id window.TabID) {
 
 func (m *App) closeModelTab(id window.TabID) {
 	m.releaseModelTab(id)
-	m.Win.CloseTabByID(id)
+	m.closeDocumentTab(id)
 	m.handleTabSwitch()
 	if m.Win.TabCount() == 0 && m.AgentView.VisibleCount() == 0 {
 		m.openLauncher()

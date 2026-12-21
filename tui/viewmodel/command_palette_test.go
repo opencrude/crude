@@ -417,6 +417,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"agent.newIncognito",
 		"agent.newSession",
 		"agent.newWith",
+		"agent.options",
 		"agent.restore",
 		"agents.previous",
 		"ai.ask",
@@ -498,6 +499,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"update.restart",
 		"view.activity.git",
 		"view.activity.workspaces",
+		"view.jobs",
 		"view.toggle.sidebar",
 	}
 	got := make([]string, 0, len(entries))

@@ -11,9 +11,9 @@ import (
 	"crude/workspace/agentstate"
 )
 
-// scripts/tuishot.sh drives the real header and agent disclosure without a
-// provider request. F5 opens ordinary tab details; F7 makes the summary ready
-// and F8 discards it without reopening the disclosure.
+// scripts/tuishot.sh drives the real header and agent details without a
+// provider request. F5 opens Agent details; F7 makes the summary ready
+// and F8 discards it without reopening the page.
 func TestCheckpointStatusVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_CHECKPOINT") != "1" {
 		t.Skip("dedicated sequential terminal capture")
@@ -44,7 +44,8 @@ func (m *checkpointStatusVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF5:
-			cmd := m.App.openWorkspaceTabs("agent:root")
+			bindDetailFixture(m.App, "root")
+			cmd := m.App.showAgentDetails("root")
 			m.App.forceFrame()
 			return m, cmd
 		case tea.KeyF7:

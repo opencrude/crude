@@ -182,6 +182,38 @@ func TestFindWhileOpeningAndTouchControls(t *testing.T) {
 	}
 }
 
+func TestLongOutlineOpensProgressivelyAndRejectsLateEntries(t *testing.T) {
+	h := mount(t, testpdf.Book(240).Bytes(), 90, 28)
+	h.opened()
+	old := h.s.doc
+	if !h.s.info.MoreOutline || len(h.s.info.Outline) != pdfdoc.PageWindow {
+		t.Fatal("open waited for the entire outline")
+	}
+	h.key("o")
+	h.key("j")
+	if got := screenText(h.paint()); !strings.Contains(got, "Chapter 11") || !strings.Contains(got, "Reading more") {
+		t.Fatal(got)
+	}
+	h.until("all bookmarks", func() bool { return !h.s.info.MoreOutline })
+	if len(h.s.info.Outline) != 24 || h.s.outlineSel != 1 || !h.s.outlineOpen {
+		t.Fatal("loading reset the selection or lost bookmarks")
+	}
+	h.key("G")
+	h.key("enter")
+	if h.s.outlineOpen || !strings.Contains(h.s.Status(), "Page 231 of 240") {
+		t.Fatalf("distant bookmark: %s", h.s.Status())
+	}
+	h.s.Reload(bytesOpener(testpdf.Book(120).Bytes()))
+	h.opened()
+	if changed, _ := h.s.Apply(Msg{owner: h.s, doc: old, outline: &outlineResult{entries: []pdfdoc.OutlineItem{{Title: "obsolete"}}}}); changed || !h.s.info.MoreOutline {
+		t.Fatal("late outline replaced the new document")
+	}
+	h.until("new bookmarks", func() bool { return !h.s.info.MoreOutline })
+	if len(h.s.info.Outline) != 12 || h.s.info.Outline[11].Title != "Chapter 111" {
+		t.Fatal("wrong replacement outline")
+	}
+}
+
 func BenchmarkReopenPDF(b *testing.B) {
 	l := NewLibrary()
 	defer l.Close()

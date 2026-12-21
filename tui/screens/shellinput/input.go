@@ -126,7 +126,7 @@ func (s *Screen) applyHint() {
 	}
 	text := ""
 	for _, candidate := range s.hint.texts {
-		if s.width <= 0 || rendering.VisibleWidth(candidate) <= s.width-2 {
+		if s.width <= 0 || rendering.VisibleWidth(candidate) <= s.width-2-s.model.ComposerActionBounds(s.width, 1).W {
 			text = candidate
 			break
 		}
@@ -171,8 +171,8 @@ func (s *Screen) ContentHeight(width int) int {
 	return s.model.ShellHeight(width)
 }
 
-// SetPhoneAction binds the action to the same draft or run as the editor.
-func (s *Screen) SetPhoneAction(phone bool, action, target string) bool {
+// SetComposerAction binds the action to the same draft or run as the editor.
+func (s *Screen) SetComposerAction(phone bool, action, target string) bool {
 	changed := s.phone != phone || s.action != action || s.target != target
 	s.phone, s.action, s.target = phone, action, target
 	return changed
@@ -200,7 +200,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.actions.Begin(s.ID(), s.tokens)
 	if s.model != nil {
 		s.model.LayoutShell(r.W, r.H)
-		if b := s.model.PhoneActionBounds(r.W, r.H); !b.Empty() {
+		if b := s.model.ComposerActionBounds(r.W, r.H); !b.Empty() && (s.phone || s.action != "") {
 			label, id, ink := "Send", s.action, ui.ColorAccent
 			if id == "phone.stop" {
 				label, ink = "Stop", ui.ColorError
@@ -208,7 +208,18 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			if id == "" {
 				id = "phone.send"
 			}
-			s.actions.Place(ctx, b, label, id, s.target, ui.SpanStyle{Surface: ui.ColorPopupBg, Ink: ink, PadLeft: 1, Bold: true, Disabled: s.action == ""})
+			surface := ui.ColorPopupBg
+			tip := label
+			if !s.phone {
+				surface = ui.ColorBg
+				if s.hint.steering {
+					label, tip = "Note", "Send follow-up"
+				}
+				if s.tokens.NerdFont() {
+					label = ui.ActionIcon{Nerd: "\uf1d8"}.Prefix(true, label)
+				}
+			}
+			s.actions.Place(ctx, b, label, id, s.target, ui.SpanStyle{Surface: surface, Ink: ink, PadLeft: 1, Bold: true, Tooltip: tip, Disabled: s.action == ""})
 		}
 	}
 	s.actions.End()

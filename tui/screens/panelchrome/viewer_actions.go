@@ -8,27 +8,38 @@ import (
 // ViewerButton is an icon action in a file viewer's vertical strip.
 type ViewerButton struct {
 	*ui.Button
-	name, tip, nerd, plain string
-	glyph                  string // the icon for the current font preference
-	inkCell                bool   // glyph is a Nerd Font icon
-	owner                  ui.ComponentID
+	name, tip, nerd, plain, shortcut string
+	glyph                            string // the icon for the current font preference
+	inkCell                          bool   // glyph is a Nerd Font icon
+	owner                            ui.ComponentID
 }
 
 // NewViewerButton gives an icon an accessible name and a tooltip with its
 // shortcut, if any. The caller sets theme tokens before mounting it.
 func NewViewerButton(id, owner ui.ComponentID, action, name, shortcut, nerd, plain string) *ViewerButton {
-	b := &ViewerButton{Button: ui.NewButton(id, plain, action), name: name, tip: name, nerd: nerd, plain: plain, owner: owner}
-	if shortcut != "" {
-		b.tip += " (" + shortcut + ")"
-	}
+	b := &ViewerButton{Button: ui.NewButton(id, plain, action), owner: owner, shortcut: shortcut}
+	b.SetPresentation(name, nerd, plain)
 	b.SetVariant(ui.VariantGhost)
 	b.SetStripIcon(true)
 	b.SetRegularWeight(true)
 	return b
 }
 
-// PointerFocusTarget returns keys to the pane after a click. A selected
-// mode is persistent; zoom or Fit is only an action, not a selected mode.
+func (b *ViewerButton) viewerButtonBase() *ViewerButton { return b }
+
+// SetPresentation keeps the visible icon, tooltip and accessible action in sync.
+func (b *ViewerButton) SetPresentation(name, nerd, plain string) {
+	if b.name == name && b.nerd == nerd && b.plain == plain {
+		return
+	}
+	b.name, b.tip, b.nerd, b.plain = name, name, nerd, plain
+	if b.shortcut != "" {
+		b.tip += " (" + b.shortcut + ")"
+	}
+	b.refreshGlyph()
+}
+
+// PointerFocusTarget returns keys to the pane after a click.
 func (b *ViewerButton) PointerFocusTarget() ui.ComponentID { return b.owner }
 
 // SetTokens applies the shared color and font preferences. The idle button
@@ -36,9 +47,13 @@ func (b *ViewerButton) PointerFocusTarget() ui.ComponentID { return b.owner }
 func (b *ViewerButton) SetTokens(tokens *ui.TokenSet) {
 	b.Button.SetTokens(tokens)
 	b.SetSurfaceBackground(tokens.Color(ui.ColorBg))
-	b.glyph, b.inkCell = b.plain, false
-	if NerdFont(tokens.Theme()) {
-		b.glyph, b.inkCell = b.nerd, true
+	b.inkCell = tokens.NerdFont()
+	b.refreshGlyph()
+}
+func (b *ViewerButton) refreshGlyph() {
+	b.glyph = b.plain
+	if b.inkCell {
+		b.glyph = b.nerd
 	}
 	// A palette-only rebuild may not run Layout. Keep the label fitted to
 	// the current allocation, not the width Measure would prefer.
@@ -46,7 +61,7 @@ func (b *ViewerButton) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (b *ViewerButton) labelFor(width int) string {
-	if b.inkCell && width >= rendering.VisibleWidth(b.glyph)+1 {
+	if b.inkCell && rendering.VisibleWidth(b.glyph) == 1 && width >= 2 {
 		return b.glyph + " "
 	}
 	return b.glyph

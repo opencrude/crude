@@ -17,7 +17,60 @@ import (
 	"crude/agent/turnloop"
 	"crude/types/accounting"
 	"crude/types/setting"
+	"crude/types/usertext"
 )
+
+// ReviewOverride returns the live Auto Review choice, or empty for workspace policy.
+func (s *Session) ReviewOverride() string {
+	value := s.reviewOverride.Load()
+	if value == nil {
+		return ""
+	}
+	if *value {
+		return "on"
+	}
+	return "off"
+}
+
+// SetReviewOverride returns the session tree to ordinary permission checks.
+// This changes only the opt-in, never the reviewer connection or its limits.
+func (s *Session) SetReviewOverride(mode string) error {
+	if mode != "" && mode != "on" && mode != "off" {
+		return usertext.InputError("Choose Manual or Auto Review.")
+	}
+	if err := s.beginSettingsOperation(); err != nil {
+		return err
+	}
+	defer s.endSettingsOperation()
+	s.mu.Lock()
+	if mode == s.ReviewOverride() && !s.YoloEnabled() {
+		s.mu.Unlock()
+		return nil
+	}
+	var override *bool
+	if mode != "" {
+		override = new(mode == "on")
+	}
+	settings := s.reviewSettingsLocked(mode)
+	if mode == "on" && (settings.AccountID == "" || settings.Model == "") {
+		s.mu.Unlock()
+		return usertext.InputError("Set up Errand or choose an account and model for Auto Review in Settings.")
+	}
+	s.reviewOverride.Store(override)
+	s.yolo.Store(false)
+	s.permissionReviewRevision.Add(1)
+	s.mu.Unlock()
+	s.wakePermissionWaiters()
+	message := "Manual approval is on for this session."
+	if settings.Enabled == "on" {
+		message = "Auto Review is on for this session."
+	}
+	if mode == "" {
+		message = "This session now follows the workspace approval setting."
+	}
+	s.recordStatusRow("session_review", message)
+	return nil
+}
 
 func (s *Session) bindAgentPermissionPolicy(a *turnloop.Agent) {
 	if s == nil || a == nil {

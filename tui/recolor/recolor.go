@@ -4,8 +4,7 @@
 // It ports the color algorithms of Dark Reader
 // (https://github.com/darkreader/darkreader, MIT License): the HSL
 // conversions of src/utils/color.ts, the dynamic background, text and
-// border functions of src/inject/dynamic-theme/modify-colors.ts, the dark
-// filter matrix of src/generators/utils/matrix.ts and the image analysis
+// border functions of src/inject/dynamic-theme/modify-colors.ts and the image analysis
 // of src/inject/dynamic-theme/image.ts. Crude anchors both to the theme:
 // Dark Reader's poles are the theme's background and text colors, and the
 // filter maps white paper to the panel background and black ink to the
@@ -72,28 +71,19 @@ func lightness(c color.NRGBA) float64 {
 }
 
 // Filter maps the colors of a picture made for paper onto a dark theme.
-// It is Dark Reader's dark filter, invertNHue: invert the lightness and
-// keep the hue, clamped as applyColorMatrix clamps. Its black and white
-// then map to the theme's paper and ink.
+// Neutral tones use the theme's paper and ink. Chromatic ink uses one
+// lightness change across all channels so the hue cannot flip or clip.
 type Filter struct {
-	theme Theme
 	// lift maps the inverted value 0..255 of each channel onto the
 	// theme: 0 to paper, 255 to ink.
 	lift [3][256]uint8
 	ok   bool
 }
 
-// invertNHue is Dark Reader's matrix in thousandths. Each row adds 1.
-var invertNHue = [3][3]int32{
-	{333, -667, -667},
-	{-667, 333, -667},
-	{-667, -667, 333},
-}
-
 // Filter returns the theme's filter. A theme that does not adapt returns
 // a filter that changes nothing.
 func (t Theme) Filter() *Filter {
-	f := &Filter{theme: t, ok: t.Dark()}
+	f := &Filter{ok: t.Dark()}
 	if !f.ok {
 		return f
 	}
@@ -115,14 +105,32 @@ func (f *Filter) RGB(r, g, b uint8) (uint8, uint8, uint8) {
 	if !f.Active() {
 		return r, g, b
 	}
-	in := [3]int32{int32(r), int32(g), int32(b)}
-	var out [3]uint8
-	for c := range 3 {
-		m := invertNHue[c]
-		v := (m[0]*in[0]+m[1]*in[1]+m[2]*in[2])/1000 + 255
-		out[c] = f.lift[c][min(255, max(0, v))]
+	lo, hi := int(min(r, g, b)), int(max(r, g, b))
+	if hi == lo {
+		return f.lift[0][255-r], f.lift[1][255-r], f.lift[2][255-r]
 	}
-	return out[0], out[1], out[2]
+	// Reflect HSL lightness without a round trip through floating point.
+	// [lo, hi] becomes [255-hi, 255-lo], preserving all channel differences.
+	shift := 255 - hi - lo
+	red, green, blue := int(r)+shift, int(g)+shift, int(b)+shift
+	// Saturated blues and reds can still be nearly invisible. Lift toward
+	// white along the same hue, in proportion to the ink coverage. Thus a
+	// pale antialiased edge does not acquire a bright fringe.
+	luma := (54*red + 183*green + 19*blue) >> 8
+	if floor := (255 - lo) * 5 / 8; luma < floor {
+		k := (floor - luma) * 256 / (255 - luma)
+		red += (255 - red) * k >> 8
+		green += (255 - green) * k >> 8
+		blue += (255 - blue) * k >> 8
+	}
+	if chroma := hi - lo; chroma < 32 {
+		// Blend almost-neutral ink smoothly into the theme's gray ramp.
+		t := 255 - (hi+lo)/2
+		red += (int(f.lift[0][t]) - red) * (32 - chroma) / 32
+		green += (int(f.lift[1][t]) - green) * (32 - chroma) / 32
+		blue += (int(f.lift[2][t]) - blue) * (32 - chroma) / 32
+	}
+	return uint8(red), uint8(green), uint8(blue)
 }
 
 // Color filters a color and keeps its alpha.
@@ -201,22 +209,6 @@ func (f *Filter) RGBAExcept(img *image.RGBA, r image.Rectangle, keep []image.Rec
 			x = max(next, min(end, r.Max.X))
 			if next == r.Max.X {
 				break
-			}
-		}
-	}
-}
-
-// RGBAMask filters the premultiplied pixels of img inside r whose entry in
-// mask, a row-major r.Dx() × r.Dy() grid, is set.
-func (f *Filter) RGBAMask(img *image.RGBA, r image.Rectangle, mask []bool) {
-	if !f.Active() || img == nil || len(mask) < r.Dx()*r.Dy() {
-		return
-	}
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		row := mask[(y-r.Min.Y)*r.Dx():][:r.Dx()]
-		for x, on := range row {
-			if on && image.Pt(r.Min.X+x, y).In(img.Rect) {
-				f.RGBA(img, image.Rect(r.Min.X+x, y, r.Min.X+x+1, y+1))
 			}
 		}
 	}

@@ -1,6 +1,10 @@
 package markdownlive
 
 import (
+	"strings"
+	"unicode/utf8"
+
+	"crude/text/mdsyntax"
 	"crude/tui/editor"
 	"crude/tui/textsource"
 )
@@ -31,6 +35,7 @@ func (v *View) BindText(t textsource.Text) {
 	v.tree, v.src, v.srcBytes, v.layouts, v.cached = nil, "", nil, nil, 0
 	v.top, v.caret, v.goal = viewPos{}, -1, -1
 	v.winStart, v.topAbs, v.wantTop = 0, -1, false
+	v.atFileEnd, v.centerPending, v.restoreCaret = false, false, nil
 	v.pointer = pointerState{}
 }
 
@@ -79,7 +84,18 @@ func (v *View) docLen() int64 {
 // that row.
 func (v *View) rebased(w textsource.Window) {
 	start, _ := w.Span()
-	v.winStart, v.wantTop = start, false
+	v.winStart = start
+	if v.wantTop && v.requestedTop >= start && v.requestedTop-start <= int64(len(v.src)) {
+		v.topAbs, v.wantTop = v.requestedTop, false
+		v.forceReveal = false
+		if at := v.restoreCaret; at != nil {
+			if *at >= start && *at-start <= int64(len(v.src)) {
+				w.Jump(*at)
+			}
+			v.restoreCaret = nil
+		}
+		_, v.caret = w.Caret()
+	}
 	if v.topAbs < 0 {
 		return
 	}
@@ -94,9 +110,64 @@ func (v *View) rebased(w textsource.Window) {
 	// not move stays out of the way, and one that jumped is shown.
 	_, caret := w.Caret()
 	if caret < start || caret > start+int64(len(v.src)) {
+		// Scrollbar coordinates are bytes, not necessarily caret stops.
+		for top > 0 && top < len(v.src) && !utf8.RuneStart(v.src[top]) {
+			top--
+		}
 		w.PlaceCaret(top, false)
-		v.caret = int(start) + top
+		v.caret = start + int64(top)
 	}
+}
+
+// WindowTop is the last displayed source anchor, not a pending thumb target.
+func (v *View) WindowTop() int64 {
+	if v.atFileEnd {
+		return v.docLen()
+	}
+	return max(0, v.topAbs)
+}
+
+// CancelLanding lets a new gesture or command supersede a pending jump.
+func (v *View) CancelLanding() {
+	if w, ok := v.window(); ok {
+		w.CancelReach()
+	}
+	v.wantTop, v.centerPending, v.restoreCaret = false, false, nil
+}
+
+// CenterLanding reveals the next resolved target with context on both sides.
+func (v *View) CenterLanding() { v.centerPending = true }
+
+// RestoreWindow restores a revision-checked source anchor at the new width.
+func (v *View) RestoreWindow(top, caret int64) {
+	v.ScrollDocument(top)
+	if v.wantTop {
+		v.restoreCaret = &caret
+		return
+	}
+	if w, ok := v.window(); ok && caret >= v.winStart && caret-v.winStart <= int64(len(v.src)) {
+		w.Jump(caret)
+		_, v.caret = w.Caret()
+	}
+}
+
+// ScrollDocument places a source byte on the first row. Keep the old frame
+// until all bytes of the requested window are available.
+func (v *View) ScrollDocument(abs int64) {
+	w, ok := v.window()
+	if !ok {
+		return
+	}
+	v.CancelLanding()
+	start, total := w.Span()
+	abs = max(0, min(abs, total))
+	if v.tree != nil && v.rev == v.ed.Revision() && abs >= start && abs <= start+int64(len(v.src)) {
+		v.ScrollToOffset(int(abs - start))
+		v.topAbs = start + int64(v.TopOffset())
+		return
+	}
+	v.requestedTop, v.wantTop = abs, true
+	w.Reach(abs)
 }
 
 // keepWindow asks for the next part of a window when the view nears an
@@ -112,12 +183,13 @@ func (v *View) keepWindow() {
 		return
 	}
 	n := int64(len(v.src))
+	margin := min(int64(windowMargin), max(1, n/8))
 	top := int64(v.TopOffset())
 	v.topAbs = start + top
 	switch {
-	case start > 0 && top < windowMargin:
+	case start > 0 && top < margin:
 		w.Reach(start + top)
-	case start+n < total && n-v.bottomOffset() < windowMargin:
+	case start+n < total && n-v.bottomOffset() < margin:
 		w.Reach(start + v.bottomOffset())
 	}
 }
@@ -156,4 +228,36 @@ func (v *View) jumpDoc(offset int64, extend bool) bool {
 		w.Jump(offset)
 	}
 	return true
+}
+
+// windowSetup supplies only context outside the current parse. The rendered
+// text and all hit targets stay relative to the visible source window.
+func (v *View) windowSetup() {
+	v.windowRules, v.setupCount = "", 0
+	w, ok := v.window()
+	if !ok {
+		return
+	}
+	start, _ := w.Span()
+	defs := w.Definitions()
+	v.setupCount = len(defs)
+	var rules strings.Builder
+	refs := v.tree.Refs()
+	for _, d := range defs {
+		if d.Rule != "" {
+			if d.Offset < start {
+				rules.WriteString(d.Rule)
+				rules.WriteByte('\n')
+			}
+			continue
+		}
+		if refs == nil || d.Offset >= start && d.Offset < start+int64(len(v.src)) {
+			continue
+		}
+		if old := refs[d.Label]; old != nil && (old.Kind != mdsyntax.LinkDefinition || d.Offset >= start) {
+			continue
+		}
+		refs[d.Label] = &mdsyntax.Node{Link: &mdsyntax.LinkInfo{Destination: d.Destination, TitleText: d.Title}}
+	}
+	v.windowRules = rules.String()
 }

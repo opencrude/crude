@@ -6,67 +6,32 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
 )
 
-func testProjection() Projection {
-	return Projection{Active: ViewTabs, Views: map[ViewID][]Item{
-		ViewTabs: {
-			{ID: "group", Label: "Agents", Header: true},
-			{ID: "agent:one", Label: "One", Summary: "Waiting", Subtitle: "Ollama / glm", Lines: []DetailLine{{Label: "Context", Value: "71.5k / 1.05M · 6.8%", Role: ui.ColorFg}}, PrimaryAction: "agent:one", PrimaryLabel: "Switch to Tab", PrimaryEnabled: true},
-			{ID: "agent:two", Label: "Two", Summary: "Idle", PrimaryAction: "agent:two", PrimaryLabel: "Switch to Tab", PrimaryEnabled: true},
-		},
-		ViewWorkspace:     {{ID: "workspace", Label: "Workspace", Summary: "Ready", Lines: []DetailLine{{Label: "Path", Value: "/tmp/project", Role: ui.ColorFg}}}},
-		ViewNotifications: {{ID: "notice:n", Label: "Failed", Summary: "Unread", NotificationID: "n", NotificationUnread: true, Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "one"}, Lines: []DetailLine{{Label: "Source", Value: "Agent", Role: ui.ColorMuted}}}},
-	}}
+func testProjection() []Item {
+	return []Item{
+		{ID: "group", Label: "Notices", Header: true},
+		{ID: "agent:one", Label: "One", Summary: "Waiting", Context: "Ollama / glm", Lines: []DetailLine{{Label: "Context", Value: "71.5k / 1.05M · 6.8%", Role: ui.ColorFg}}, PrimaryAction: "agent:one", PrimaryLabel: "Inspect agent", PrimaryEnabled: true},
+		{ID: "agent:two", Label: "Two", Summary: "Idle", PrimaryAction: "agent:two", PrimaryLabel: "Inspect agent", PrimaryEnabled: true},
+	}
 }
 
-func TestOverviewUsesFullWidthSearchAndList(t *testing.T) {
-	screen := New(theme.DefaultDark(), testProjection())
+func TestNoticesUseFullWidthWithoutInnerStrip(t *testing.T) {
+	screen := NewDocked(theme.DefaultDark(), testProjection())
 	host := ui.NewHost(theme.DefaultDark(), screen)
 	host.Resize(100, 28)
 	host.Layout()
-	if screen.views.Bounds() != (ui.Rect{X: 2, Y: 0, W: 96, H: 2}) {
-		t.Fatalf("mode strip bounds=%+v", screen.views.Bounds())
-	}
-	if screen.search.Bounds() != (ui.Rect{X: 2, Y: 2, W: 96, H: 1}) {
-		t.Fatalf("search is not full width: %+v", screen.search.Bounds())
-	}
-	if screen.list.Bounds().X != 2 || screen.list.Bounds().W < 94 {
-		t.Fatalf("list is not full width: %+v", screen.list.Bounds())
-	}
-	if screen.primaryActions.Bounds().Y != 27 || screen.utilityActions.Bounds().Y != 27 {
-		t.Fatalf("command row not flush with the last host row: %+v/%+v", screen.utilityActions.Bounds(), screen.primaryActions.Bounds())
-	}
-	buf := surface.NewCellBuffer(100, 28)
-	host.Paint(buf)
-	row := PlainRow(buf, 27, 100)
-	if !strings.Contains(row, "[ Copy summary ]") || !strings.Contains(row, "[ Switch to Tab ]") || !strings.Contains(row, "[ Close ]") {
-		t.Fatalf("command row missing stable groups: %q", row)
-	}
-}
-
-func TestOverviewFrameDropsGapsUnderStripAndCommandRow(t *testing.T) {
-	th := theme.DefaultDark()
-	screen := New(th, testProjection())
-	widget := ui.NewWindowFrameWidget(th, ui.NewID(ui.RootID, "status-overview-frame"), ui.FrameWindow, "Status Overview", screen, nil, true, 104, 30)
-	surf := surface.NewSurface("frame", 104, 30, cell.TransparentBlank())
-	widget.Render(surf, nil)
-	buf := surf.Buffer()
-	if row := PlainRow(buf, 3, 104); !strings.Contains(row, "Search status") {
-		t.Fatalf("extra gap under the tab strip: row=%q", row)
-	}
-	if row := PlainRow(buf, 28, 104); !strings.Contains(row, "[ Copy summary ]") || !strings.Contains(row, "[ Close ]") {
-		t.Fatalf("extra gap under the command row: row=%q", row)
+	if screen.search.Bounds() != (ui.Rect{W: 100, H: 1}) || screen.list.Bounds() != (ui.Rect{Y: 2, W: 100, H: 26}) {
+		t.Fatalf("search=%v list=%v", screen.search.Bounds(), screen.list.Bounds())
 	}
 }
 
 func TestOverviewClickTogglesInlineDetails(t *testing.T) {
-	screen := New(theme.DefaultDark(), testProjection())
+	screen := NewStats(theme.DefaultDark(), testProjection())
 	host := ui.NewHost(theme.DefaultDark(), screen)
 	host.Resize(100, 28)
 	host.Layout()
@@ -95,7 +60,7 @@ func TestOverviewClickTogglesInlineDetails(t *testing.T) {
 }
 
 func TestOverviewKeyboardExpandsWithoutNavigating(t *testing.T) {
-	screen := New(theme.DefaultDark(), testProjection())
+	screen := NewStats(theme.DefaultDark(), testProjection())
 	host := ui.NewHost(theme.DefaultDark(), screen)
 	host.Resize(100, 28)
 	host.Layout()
@@ -116,7 +81,7 @@ func TestOverviewKeyboardExpandsWithoutNavigating(t *testing.T) {
 }
 
 func TestOverviewSearchMatchesAdditionalDetails(t *testing.T) {
-	screen := New(theme.DefaultDark(), testProjection())
+	screen := NewStats(theme.DefaultDark(), testProjection())
 	screen.query = "1.05m"
 	screen.syncItems(false)
 	if len(screen.list.list.Items()) != 1 || screen.list.list.Items()[0].ID != "agent:one" {
@@ -124,35 +89,12 @@ func TestOverviewSearchMatchesAdditionalDetails(t *testing.T) {
 	}
 }
 
-func TestOverviewSeparatesExpansionFromNavigation(t *testing.T) {
-	screen := New(theme.DefaultDark(), testProjection())
-	if !screen.Select("agent:two") {
-		t.Fatal("could not select second item")
-	}
-	selected, _ := screen.Selected()
-	if selected.ID != "agent:two" || !screen.IsExpanded("agent:two") {
-		t.Fatalf("selected=%q expanded=%v", selected.ID, screen.IsExpanded("agent:two"))
-	}
-	result := screen.HandleAction(ui.EventContext{}, ui.Action{ID: "status.primary"})
-	if result.Cmd == nil {
-		t.Fatal("explicit navigation action produced no command")
-	}
-	msg, ok := result.Cmd().(NavigateMsg)
-	if !ok || msg.Action != "agent:two" {
-		t.Fatalf("navigation=%#v", result.Cmd())
-	}
-}
-
 func TestOverviewExpandedUnreadNoticeMarksRead(t *testing.T) {
-	screen := New(theme.DefaultDark(), testProjection())
-	result := screen.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: string(ViewNotifications)})
-	if result.Cmd == nil {
-		t.Fatal("view change produced no command")
-	}
+	screen := NewDocked(theme.DefaultDark(), []Item{{ID: "notice:n", Label: "Failed", NotificationID: "n", NotificationUnread: true}})
 	if screen.DisplayedUnreadID() != "" {
 		t.Fatal("collapsed unread notice counts as displayed")
 	}
-	result = screen.HandleAction(ui.EventContext{}, ui.Action{ID: "status.item.toggle"})
+	result := screen.HandleAction(ui.EventContext{}, ui.Action{ID: "status.item.toggle"})
 	if result.Cmd == nil {
 		t.Fatal("expanding unread notice produced no read command")
 	}
@@ -171,7 +113,7 @@ func TestDockedNoticeDisclosesClippedHeadlineAndWrapsProse(t *testing.T) {
 		Lines:   []DetailLine{{Value: explanation}},
 		Actions: []statuscenter.Action{{ID: "settings:workspace", Label: action, Enabled: true}},
 	}
-	screen := NewDocked(theme.DefaultDark(), Projection{Active: ViewNotifications, Views: map[ViewID][]Item{ViewNotifications: {notice}}})
+	screen := NewDocked(theme.DefaultDark(), []Item{notice})
 	host := ui.NewHost(theme.DefaultDark(), screen)
 	paint := func(width int) string {
 		host.Resize(width, 12)
@@ -210,9 +152,8 @@ func TestDockedNoticeDisclosesClippedHeadlineAndWrapsProse(t *testing.T) {
 
 func TestDockedNoticePreservesDetailLinesAndLongIdentifiers(t *testing.T) {
 	const id = "capture_0123456789_abcdefghijklmnopqrstuvwxyz"
-	projection := testProjection()
-	projection.Active = ViewNotifications
-	projection.Views[ViewNotifications][0].Lines = []DetailLine{{Value: "First line.\n\nLast line.\n" + id}}
+	projection := []Item{{ID: "notice:n", Label: "Failed", NotificationID: "n"}}
+	projection[0].Lines = []DetailLine{{Value: "First line.\n\nLast line.\n" + id}}
 	screen := NewDocked(theme.DefaultDark(), projection)
 	host := ui.NewHost(theme.DefaultDark(), screen)
 	host.Resize(32, 12)
@@ -230,35 +171,6 @@ func TestDockedNoticePreservesDetailLinesAndLongIdentifiers(t *testing.T) {
 	_, tail, ok := strings.Cut(got, "\nFirst line.\n\nLast line.\n")
 	if !ok || strings.ReplaceAll(tail, "\n", "") != id {
 		t.Fatalf("explicit lines or long identifier lost:\n%s", got)
-	}
-}
-
-func TestExpandedAgentShowsAllUsageScopes(t *testing.T) {
-	projection := testProjection()
-	projection.Views[ViewTabs] = []Item{{
-		ID: "agent:one", Label: "One", Summary: "Idle", Subtitle: "Ollama Cloud / glm-5.3",
-		Lines: []DetailLine{{Label: "Context", Value: "71.5k / 1.05M · 6.8%", Role: ui.ColorFg}},
-		Usage: []UsageSection{
-			{ID: "agent", Label: "This Agent", Lines: []DetailLine{{Label: "Input", Value: "10", Role: ui.ColorFg}}},
-			{ID: "session", Label: "Session", Lines: []DetailLine{{Label: "Input", Value: "20", Role: ui.ColorFg}}},
-		},
-		PrimaryAction: "agent:one", PrimaryLabel: "Switch to Tab", PrimaryEnabled: true,
-	}}
-	screen := New(theme.DefaultDark(), projection)
-	host := ui.NewHost(theme.DefaultDark(), screen)
-	host.Resize(100, 28)
-	host.Layout()
-	host.Focus(ListID)
-	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
-	host.MarkLayout()
-	host.Layout()
-	buf := surface.NewCellBuffer(100, 28)
-	host.Paint(buf)
-	painted := bufferText(buf, 100, 28)
-	for _, want := range []string{"Context", "This Agent", "Input", "10", "Session", "20"} {
-		if !strings.Contains(painted, want) {
-			t.Fatalf("expanded usage missing %q:\n%s", want, painted)
-		}
 	}
 }
 
@@ -281,7 +193,7 @@ func bufferText(buf *surface.CellBuffer, width, height int) string {
 
 func TestNoticesBrowseBeforeSelecting(t *testing.T) {
 	th := theme.DefaultDark()
-	screen := NewDocked(th, Projection{Active: ViewNotifications, Views: map[ViewID][]Item{ViewNotifications: {{ID: "first", Label: "One", NotificationID: "one"}, {ID: "second", Label: "Two", NotificationID: "two"}}}})
+	screen := NewDocked(th, []Item{{ID: "first", Label: "One", NotificationID: "one"}, {ID: "second", Label: "Two", NotificationID: "two"}})
 	host := ui.NewHost(th, screen)
 	host.Resize(70, 10)
 	host.Layout()
@@ -332,7 +244,7 @@ func TestDockedGroupActionsFollowMarksNotCursor(t *testing.T) {
 	h.Handle(tea.KeyPressMsg{Code: tea.KeyRight})
 	h.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	text := paint()
-	if strings.Count(text, "[x]") != 2 || !strings.Contains(text, "[+] 2 selected") || !strings.Contains(text, "[ Show details ]") || !strings.Contains(text, "[ Clear ]") {
+	if strings.Count(text, "[x]") != 2 || !strings.Contains(text, "[+] 2 selected") || !strings.Contains(text, "[ Dismiss 2 ]") || !strings.Contains(text, "[ Clear ]") {
 		t.Fatalf("group counted headings, commands or details, or has no actions:\n%s", text)
 	}
 	r := s.ListBounds()
@@ -363,7 +275,7 @@ func TestSelectionFollowsFilterAndRefresh(t *testing.T) {
 	if rows := s.MarkedItems(); len(rows) != 1 || rows[0].ID != "agent:two" {
 		t.Fatalf("filter left hidden targets: %v", rows)
 	}
-	s.SetProjection(Projection{Active: ViewTabs})
+	s.SetItems(nil)
 	h.MarkLayout()
 	h.Layout()
 	if len(s.MarkedItems()) != 0 || !s.utilityActions.Bounds().Empty() || s.search.Bounds().W != 116 {

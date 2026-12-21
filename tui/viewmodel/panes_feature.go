@@ -21,6 +21,9 @@ type panesFeature struct {
 	// default, folders first by name.
 	filePickerSort *filetree.SortOrder
 	fileOpenSeq    uint64
+	// closedFiles fences older reads, including other panes of the same
+	// restoration. The next open starts with a fresh set.
+	closedFiles map[string]bool
 	// restoreCeiling accepts the pane opens queued by one layout
 	// restoration. A later deliberate open raises fileOpenSeq above it
 	// and cancels the rest.

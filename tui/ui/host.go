@@ -1114,7 +1114,7 @@ func (h *Host) bubbleUnhandledKey(source ComponentID, sx, sy int, evt Event, res
 
 func (h *Host) bubbleAction(source ComponentID, sx, sy int, result EventResult) EventResult {
 	action := result.Action
-	if action != nil && (action.ID == FileLinkActionID || action.ID == WebLinkActionID) {
+	if action != nil && (action.ID == FileLinkActionID || action.ID == WebLinkActionID || action.ID == ImageLinkActionID) {
 		// Links belong to the shell (see link.go): no container in between
 		// may consume one, so a link opens the same way on every surface.
 		return result

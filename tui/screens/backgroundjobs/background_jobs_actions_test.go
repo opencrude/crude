@@ -16,7 +16,7 @@ import (
 func controlsOfKind(screen *Screen, kind int) []*rowControl {
 	var out []*rowControl
 	for _, child := range screen.Children() {
-		if control := child.(*rowControl); control.kind == kind {
+		if control, ok := child.(*rowControl); ok && control.kind == kind {
 			out = append(out, control)
 		}
 	}
@@ -187,5 +187,74 @@ func TestJobUsesStatusForActionsWithoutTrailingMenu(t *testing.T) {
 	r := host.Handle(tea.MouseClickMsg{X: a.X, Y: a.Y, Button: tea.MouseLeft})
 	if r.Action == nil || r.Action.ID != ActionRowMenu || r.Action.Payload.(Job).TaskID != "test" {
 		t.Fatalf("tap did not address this status: %+v", r)
+	}
+}
+
+func TestJobPagesPreserveIdentityAndSelection(t *testing.T) {
+	now := time.Now()
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	s := New(th)
+	host := ui.NewHost(th, s)
+	makeJob := func(owner string, start time.Time) Job {
+		return Job{OwnerID: owner, SessionID: owner, OwnerName: owner, Handle: "build", PID: 1, Command: "compile", Status: "running", StartedAt: start}
+	}
+	for i, name := range []string{"Ada", "Bea", "Cal", "Dee", "Eve"} {
+		s.ReplaceSession(name, []Job{makeJob(name, now.Add(time.Duration(i)*time.Second))}, now)
+	}
+	host.Resize(32, 4)
+	host.Layout()
+	host.Focus(s.ID())
+	first, _ := s.JobAtRow(1)
+	if first.OwnerName != "Ada" || s.RunningCount() != 5 || !s.ContainsJob(first) {
+		t.Fatal("wrong workspace inventory")
+	}
+	s.markAll()
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	host.Layout()
+	last, ok := s.JobAtRow(2)
+	if !ok || last.OwnerName != "Eve" || s.MenuAnchor(last).Y != 2 || !s.MenuAnchor(first).Empty() {
+		t.Fatalf("page did not move to the last job: %+v", last)
+	}
+	selected, _ := s.ActionJobs(last)
+	if len(selected) != 5 {
+		t.Fatal("page change lost the other selected rows")
+	}
+	// Enter on a marked row is the batch menu. Leave selection first.
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
+	host.Layout()
+	if s.marks.Count() != 0 || s.MenuAnchor(last).Y != 2 {
+		t.Fatal("Esc should only clear the batch selection")
+	}
+	output := controlsOfKind(s, controlOutput)[1]
+	stop := controlsOfKind(s, controlTerminate)[1]
+	for _, button := range []*rowControl{output, stop} {
+		host.Focus(button.ID())
+		result := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if result.Action == nil {
+			t.Fatal("missing action")
+		}
+		switch req := result.Action.Payload.(type) {
+		case OutputRequest:
+			if req.Job != last {
+				t.Fatal("output moved to another job")
+			}
+		case TerminateRequest:
+			if req.Job != last {
+				t.Fatal("Stop moved to another job")
+			}
+		default:
+			t.Fatal(result.Action.ID)
+		}
+	}
+	s.ReplaceSession("Eve", []Job{makeJob("Eve", now.Add(time.Minute))}, now)
+	if s.ContainsJob(last) {
+		t.Fatal("reused handle and pid inherited the old target")
+	}
+	host.MarkLayout()
+	host.Resize(110, 16)
+	host.Layout()
+	if len(controlsOfKind(s, controlOutput)) != 5 || s.MenuAnchor(first).Empty() {
+		t.Fatal("widened list did not show all jobs")
 	}
 }

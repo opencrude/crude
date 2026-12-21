@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 
 	"crude/agent/prompt"
 	"crude/agent/provider"
@@ -85,6 +86,8 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 		return
 	}
 	previousPrepare, previousFn := live.PrepareStep, live.ToolFn
+	// Scope guidance to this turn, not every request or every lookup.
+	var crudeDiagnosis sync.Once
 	selected := func(name string) bool { return s.controlToolSelected(live, name) }
 	live.PrepareStep = func() ([]tools.ToolDef, []provider.ChatMessage) {
 		var definitions []tools.ToolDef
@@ -214,8 +217,9 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 			out.AgentHint = prompt.HintUncertain
 		} else if out.Outcome.State == toolresult.Denied {
 			out.AgentHint = prompt.HintDenied
-		} else if input.Command == "diagnostics.crude" && result.State == control.Committed && live.Depth == 0 {
-			out.AgentHint = prompt.HintCrudeDiagnosis
+		} else if input.Command == "diagnostics.crude" && result.State == control.Committed &&
+			result.Fault == nil && err == nil && live.Depth == 0 && !s.isErrandSession() {
+			crudeDiagnosis.Do(func() { out.AgentHint = prompt.HintCrudeDiagnosis })
 		}
 		return out, errors.Join(err, encodeErr)
 	}

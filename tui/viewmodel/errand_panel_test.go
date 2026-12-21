@@ -50,13 +50,13 @@ func TestWorkspaceErrandPanelPlacementAndNamedAgentAbsence(t *testing.T) {
 				}
 				app.paintShellFrame()
 				if strings.Contains(rowText(app, app.frameTopRow()), "Errand") {
-					t.Fatal("rejected Errand application-header link is still visible")
+					t.Fatal("rejected Errand application-rail button is still visible")
 				}
-				for _, item := range app.statusTabItems() {
+				for _, item := range app.workspaceAgentItems() {
 					if item.ID == "agent:workspace-agent" || item.Label == "Naveen" || item.Label == "Errand" {
 						t.Fatalf("workspace agent remains in the normal panel list: %+v", item)
 					}
-					if item.ID == "group-agents" && item.Label != "Open agents (1)" {
+					if item.ID == workspaceAgentsHeadingOpen && item.Label != "Open agents (1)" {
 						t.Fatal("workspace agent still affects panel count", item.Label)
 					}
 				}
@@ -64,9 +64,9 @@ func TestWorkspaceErrandPanelPlacementAndNamedAgentAbsence(t *testing.T) {
 				if _, exists := app.screenRectOf("workspace-hub/errand"); exists {
 					t.Fatal("duplicate Errand control in Workspace")
 				}
-				openErrandHeader(t, app)
+				openErrandRail(t, app)
 				if app.AgentView.ActiveID() != "workspace-agent" {
-					t.Fatal("header menu did not open the existing named Errand")
+					t.Fatal("rail menu did not open the existing named Errand")
 				}
 				app.restoreAgent("main")
 				if app.composer.input.Value() != "private draft" {

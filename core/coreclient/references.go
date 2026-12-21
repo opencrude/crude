@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"sync"
@@ -111,12 +112,21 @@ func (r *References) current(ctx context.Context, id string) (coreprotocol.Refer
 }
 
 func (r *References) CreateReference(req sessiondb.CreateRequest) (sessiondb.Reference, error) {
+	return r.CreateReferenceWithProgress(context.Background(), req, nil)
+}
+
+// CreateReferenceWithProgress reports bytes written to the bulk stream. The
+// last byte is not success: only the verified commit publishes a reference.
+func (r *References) CreateReferenceWithProgress(parent context.Context, req sessiondb.CreateRequest, progress func(int64, int64)) (sessiondb.Reference, error) {
 	view, session, err := r.call()
 	if err != nil {
 		return sessiondb.Reference{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), referenceCallTimeout)
+	ctx, cancel := context.WithTimeout(parent, referenceCallTimeout)
 	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return sessiondb.Reference{}, err
+	}
 	create := coreprotocol.ReferenceCreateRequest{Kind: req.Kind, Label: req.Label, Title: req.Title, Mime: req.Mime, Inline: req.Inline}
 	// A path names a file on this client's machine; its bytes travel in frames.
 	data := []byte(req.Content)
@@ -125,20 +135,28 @@ func (r *References) CreateReference(req sessiondb.CreateRequest) (sessiondb.Ref
 			return sessiondb.Reference{}, errors.New("image creation requires binary Data, not text Content")
 		}
 		data = req.Data
+	} else if req.Kind == sessiondb.KindSelectedFile && req.Data != nil {
+		data = req.Data
 	}
 	if req.Kind == sessiondb.KindCodeSelection {
 		// The path names the file on the core; the captured lines travel as text.
 		create.ServerPath, create.SourceLine, create.SourceColumn = req.SourcePath, req.SourceLine, req.SourceColumn
 	} else if req.FilePath != "" {
 		create.ServerPath = req.SourcePath
-		if data, err = os.ReadFile(req.FilePath); err != nil {
+		file, size, digest, err := openUploadSource(ctx, req.FilePath)
+		if err != nil {
 			return sessiondb.Reference{}, err
 		}
+		defer func() { _ = file.Close() }()
+		if size > 0 {
+			return r.upload(ctx, view, session, create, file, size, digest, progress)
+		}
+		data = nil
 	}
 	if len(data) > coreprotocol.ReferenceMaxBytes {
 		return sessiondb.Reference{}, fmt.Errorf("reference exceeds %d bytes", coreprotocol.ReferenceMaxBytes)
 	}
-	if len(data) <= coreprotocol.ReferenceUploadMaxBytes {
+	if len(data) == 0 {
 		create.Data = data
 		result, err := view.CreateReference(ctx, session, create)
 		if err != nil {
@@ -147,14 +165,62 @@ func (r *References) CreateReference(req sessiondb.CreateRequest) (sessiondb.Ref
 		return r.adopt(result), nil
 	}
 	digest := sha256.Sum256(data)
-	result, err := view.Client.UploadReference(ctx, view.ID, coreprotocol.ReferenceUploadCommand{
+	return r.upload(ctx, view, session, create, bytes.NewReader(data), int64(len(data)), hex.EncodeToString(digest[:]), progress)
+}
+
+func (r *References) upload(ctx context.Context, view *WorkspaceView, session string, create coreprotocol.ReferenceCreateRequest, source io.Reader, size int64, digest string, progress func(int64, int64)) (sessiondb.Reference, error) {
+	if progress != nil {
+		progress(0, size)
+	}
+	result, err := view.Client.uploadReference(ctx, view.ID, coreprotocol.ReferenceUploadCommand{
 		SessionID: session, Purpose: coreprotocol.ReferenceUploadCreate, Create: &create,
-		Size: int64(len(data)), Digest: hex.EncodeToString(digest[:]),
-	}, bytes.NewReader(data))
+		Size: size, Digest: digest,
+	}, source, progress)
 	if err != nil {
 		return sessiondb.Reference{}, err
 	}
 	return r.adopt(result), nil
+}
+
+// Keep one handle between hashing and sending. The bulk writer checks the
+// length and digest again before the final frame, even if the source changes.
+func openUploadSource(ctx context.Context, path string) (*os.File, int64, string, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	if !before.Mode().IsRegular() || before.Size() > coreprotocol.ReferenceMaxBytes {
+		return nil, 0, "", errors.New("choose a regular file of at most 64 MiB")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	fail := func(err error) (*os.File, int64, string, error) {
+		_ = f.Close()
+		return nil, 0, "", err
+	}
+	info, err := f.Stat()
+	if err != nil || !os.SameFile(info, before) || info.Size() != before.Size() {
+		return fail(errors.New("the file changed before it opened"))
+	}
+	h := sha256.New()
+	buf := make([]byte, min(info.Size(), coreprotocol.BulkChunkBytes))
+	for left := info.Size(); left > 0; {
+		if err := ctx.Err(); err != nil {
+			return fail(err)
+		}
+		n, err := io.ReadFull(f, buf[:min(left, int64(len(buf)))])
+		if err != nil {
+			return fail(err)
+		}
+		_, _ = h.Write(buf[:n])
+		left -= int64(n)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return fail(err)
+	}
+	return f, info.Size(), hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // PreparePastedTextFile materializes inline text on its owning core, never in a shell cache.

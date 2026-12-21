@@ -14,7 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// F2 opens Workspace. F3 observes the header icon, never activates it.
+// F2 opens Workspace. F3 observes the rail icon, never activates it.
 // Ordinary pointer or Tab/Enter opens Errand. F4 observes its normal composer.
 // F5 restores the original tab; wordmark hover opens version details.
 // F6 observes both distinct identities; F9 exits with the proof.
@@ -71,7 +71,7 @@ func (m *errandPanelVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyF3:
 			m.View()
-			rect := m.App.headerActionRect(errandHeaderAction)
+			rect := m.App.errandRect()
 			body := ansi.Strip(m.View().RenderContent())
 			m.placed = !rect.Empty() && !strings.Contains(body, "Open workspace Errand") && !strings.Contains(body, "Naveen")
 			return m, nil

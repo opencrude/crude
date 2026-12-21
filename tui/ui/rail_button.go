@@ -6,6 +6,9 @@ import (
 	"crude/tui/surface"
 )
 
+// RailIconColumn is the common glyph origin for destinations and rail tools.
+const RailIconColumn = 3
+
 // RailButton is a multi-row navigation button with a centered icon, a
 // count and an edge for the open view. It uses ordinary Button
 // activation and Host focus and hover.
@@ -33,7 +36,7 @@ func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if r.Empty() {
 		return
 	}
-	const inset, iconCol, badgeCol = 1, 3, 5
+	const inset, badgeCol = 1, 5
 	t := b.tokenSet()
 	bg, fg := t.Color(ColorBg), t.Color(ColorMuted)
 	accent := t.Color(ColorAccent)
@@ -56,10 +59,10 @@ func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 			buf.WriteString(x+inset, y+dy, DefaultGlyphsFromTokens(t).FocusEdge, accent, bg, 0)
 		}
 	}
-	iconEnd := iconCol
-	if r.W > iconCol {
-		icon := rendering.TruncateVisual(b.icon, r.W-iconCol, "")
-		iconEnd = buf.WriteString(x+iconCol, y+r.H/2, icon, fg, bg, 0) - x
+	iconEnd := RailIconColumn
+	if r.W > RailIconColumn {
+		icon := rendering.TruncateVisual(b.icon, r.W-RailIconColumn, "")
+		iconEnd = buf.WriteString(x+RailIconColumn, y+r.H/2, icon, fg, bg, 0) - x
 	}
 	if b.badge == "" {
 		return

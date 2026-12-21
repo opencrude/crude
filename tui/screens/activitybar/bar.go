@@ -5,6 +5,8 @@ import (
 	"strconv"
 
 	"crude/tui/cell"
+	"crude/tui/fileicons"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -25,7 +27,7 @@ const Width = 8
 const (
 	outerGutterCol = 0
 	bandStart      = 1
-	iconCol        = 3
+	iconCol        = ui.RailIconColumn
 	badgeCol       = 5
 	panelPadCol    = 5
 	afterIconCol   = 6
@@ -47,6 +49,8 @@ const ScreenID ui.ComponentID = "activitybar"
 const (
 	ActionSelect   = "activity.select"
 	ActionOverflow = "activity.overflow"
+	// ActionErrand opens the workspace helper menu, not a sidebar view.
+	ActionErrand = "workspace-errand"
 )
 
 // View is one activity-bar destination.
@@ -119,7 +123,7 @@ func (v View) Icon(nerdFont bool) string {
 		case ViewRemotes:
 			return "\uf0ac"
 		default:
-			return "\uf07b" // nf-fa-folder
+			return fileicons.Folder
 		}
 	}
 	switch v {
@@ -141,11 +145,9 @@ func (v View) Title(label string, nerd bool) string {
 }
 
 // SettingsIcon is the manage control pinned to the bottom of the rail.
-// nf-fa-cogs is the denser two-cog glyph the Agents entry used to carry;
-// a single cog (nf-fa-cog) reads as a one-column speck.
 func SettingsIcon(nerdFont bool) string {
 	if nerdFont {
-		return "\uf085" // nf-fa-cogs
+		return fileicons.SettingsGear
 	}
 	return "S"
 }
@@ -167,6 +169,8 @@ type Screen struct {
 	order     []View
 	buttons   [ViewRemotes + 1]*railDestination
 	settings  *railDestination
+	errand    ui.SpanStyle
+	tools     ui.ActionSpans
 	overflow  *ui.RailButton
 	border    *ui.SplitDivider
 	children  []ui.Component
@@ -284,10 +288,32 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // Children returns the visible buttons and the fixed border.
 func (s *Screen) Children() []ui.Component { return s.children }
 
-// Layout places the visible rail buttons and the settings button.
+// SetErrand updates the workspace helper. An empty style removes the button.
+func (s *Screen) SetErrand(style ui.SpanStyle) bool {
+	if s.errand == style {
+		return false
+	}
+	s.errand = style
+	return true
+}
+
+// ErrandBounds returns the mounted button's full rail-local hit band.
+func (s *Screen) ErrandBounds() ui.Rect {
+	r, _ := s.tools.Bounds(ActionErrand)
+	return r
+}
+
+// NeedsAnimation reports whether the visible star follows the activity clock.
+func (s *Screen) NeedsAnimation() bool {
+	return s.errand.ActivityText != "" && !s.ErrandBounds().Empty()
+}
+
+// Layout places sidebar destinations above the pinned workspace tools.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.children = s.children[:0]
+	s.tools.Begin(s.ID(), s.tokens)
+	defer s.tools.End()
 	if r.Empty() {
 		return
 	}
@@ -311,6 +337,17 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.children = append(s.children, s.overflow)
 	}
 	if y := settingsBandTop(r.H); y >= 0 {
+		if s.showErrand(r.H) {
+			style := s.errand
+			text := " " + s.tokens.Glyphs().Errand + " "
+			style.PadLeft = iconCol - bandStart - 1
+			if rendering.VisibleWidth(style.ActivityText) != rendering.VisibleWidth(text) {
+				style.ActivityText = ""
+			}
+			band := ui.Rect{X: bandStart, Y: y - RowStride, W: min(ruleCol, r.W) - bandStart, H: RowStride}
+			s.tools.Place(ctx, band, text, ActionErrand, "", style)
+			s.children = append(s.children, s.tools.Children()...)
+		}
 		place(s.settings.RailButton, y, ViewSettings.Icon(s.nerdFont), "", s.active == ViewSettings)
 		s.children = append(s.children, s.settings)
 	}
@@ -368,9 +405,16 @@ func settingsBandTop(height int) int {
 	return top
 }
 
-func (s *Screen) visibleCount(height int) int { return visibleCount(height, len(s.order)) }
+// Leave space for More and Settings on the shortest rails. More includes Errand.
+func (s *Screen) showErrand(height int) bool {
+	return s.errand.Tooltip != "" && height >= 3*RowStride
+}
 
-func visibleCount(height, total int) int {
+func (s *Screen) visibleCount(height int) int {
+	if s.showErrand(height) {
+		height -= RowStride
+	}
+	total := len(s.order)
 	available := max(0, height/RowStride-1)
 	if available >= total {
 		return total

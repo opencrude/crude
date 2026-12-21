@@ -56,6 +56,61 @@ func TestClosingAgentTabMinimizesWithoutCancelling(t *testing.T) {
 	}
 }
 
+func TestNewAgentClosePreservesDraftAndPendingAttachment(t *testing.T) {
+	for _, mode := range []string{"text", "references", "loading", "minimize"} {
+		t.Run(mode, func(t *testing.T) {
+			app, _ := newRealShellApp(t)
+			runAppCommand(t, app, app.launcherNewSession())
+			id := app.activeAgentTabID()
+			owner := app.ActiveSession
+			switch mode {
+			case "text":
+				app.composer.input.SetInput("  ")
+			case "references":
+				app.composer.input.UseReferenceIDs([]string{"unsent"})
+			case "loading":
+				app.composer.input.BeginAttachment()
+			}
+			if mode == "minimize" {
+				app.minimizeAgent(id)
+			} else {
+				clickLastTabClose(t, app)
+			}
+			if agentTabPresent(app, id) || app.ws.SessionForAgent(id) != owner {
+				t.Fatal("expected a hidden tab and the same live session")
+			}
+			app.restoreAgent(id)
+			assertAgentIsPaintedView(t, app, id)
+			if mode == "text" && app.composer.input.Value() != "  " ||
+				mode == "references" && !slices.Equal(app.composer.input.SnapshotReferenceIDs(), []string{"unsent"}) ||
+				mode == "loading" && !app.composer.input.HasPendingPastes() {
+				t.Fatal("the composer lost its unsent work")
+			}
+		})
+	}
+}
+
+func TestClosingNewAgentRechecksWorkBeforeRetiring(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	runAppCommand(t, app, app.launcherNewSession())
+	id := app.activeAgentTabID()
+	owner := app.ActiveSession
+	closeCmd := app.handleAgentTabClose(app.Win.ActiveIndex())
+	if closeCmd == nil || agentTabPresent(app, id) {
+		t.Fatal("the close did not immediately hide the tab and defer the check")
+	}
+	backend := ws.BackendSession(owner.SessionID)
+	if err := backend.AppendWorkspaceHistoryEvent("New context", "Restore"); err != nil {
+		t.Fatal(err)
+	}
+	runAppCommand(t, app, closeCmd)
+	if app.ws.SessionForAgent(id) != owner || backend.Pruned() || agentTabPresent(app, id) {
+		t.Fatal("a stale empty-tab decision ended work or reopened the tab")
+	}
+	app.restoreAgent(id)
+	assertAgentIsPaintedView(t, app, id)
+}
+
 // A minimized agent must be reachable again, and restoring it has to bring
 // back the tab and the conversation, not start something new.
 func TestMinimizedAgentRestoresFromAgentsPanel(t *testing.T) {

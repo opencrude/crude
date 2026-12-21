@@ -16,7 +16,7 @@ func drawerProjection(touch bool) Projection {
 		Title: "crude", Subtitle: "main",
 		Sections: []Section{
 			{Items: []Item{{ID: "files", Label: "Files", Active: true}, {ID: "agents", Label: "Agents", Badge: "2"}, {ID: "remotes", Label: "Remotes"}}},
-			{Items: []Item{{ID: "tabs", Label: "Open tabs", Badge: "3"}, {ID: "git", Label: "Git"}, {ID: "stop", Label: "Stop current run", Danger: true}}},
+			{Items: []Item{{ID: "terminal", Label: "Terminal", Badge: "3"}, {ID: "git", Label: "Git"}, {ID: "stop", Label: "Stop current run", Danger: true}}},
 		},
 		Pinned: []Item{{ID: "settings", Label: "Settings"}},
 		Touch:  touch,
@@ -76,7 +76,7 @@ func TestTouchDrawerRowsAreTwoLinesTall(t *testing.T) {
 	if files < 0 || agents-files != 2 {
 		t.Fatalf("touch rows are not two lines: Files at %d, Agents at %d\n%s", files, agents, strings.Join(rows, "\n"))
 	}
-	if !strings.Contains(rows[agents], "2") || !strings.Contains(rows[rowOf(rows, "Open tabs")], "3") {
+	if !strings.Contains(rows[agents], "2") || !strings.Contains(rows[rowOf(rows, "Terminal")], "3") {
 		t.Fatalf("badges missing:\n%s", strings.Join(rows, "\n"))
 	}
 	for _, y := range []int{agents, agents + 1} {

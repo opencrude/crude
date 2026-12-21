@@ -18,6 +18,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
+	"crude/core/projectpath"
 	"crude/workspace/fileio"
 )
 
@@ -138,6 +139,60 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		}, true
 	}
 	switch request.Method {
+	case coreprotocol.FilesImport:
+		if root != a.ws.RootPath || documents == nil || a.runtime == nil || a.runtime.uploads == nil {
+			return bad("unavailable", "workspace import is unavailable")
+		}
+		var in coreprotocol.FileImportRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		uploads := a.runtime.uploads
+		return work(func(ctx context.Context) (coreprotocol.Value, error) {
+			data, err := uploads.takeWorkspaceFile(uploadOwner{request.Owner, request.WorkspaceID}, in)
+			if err != nil {
+				return nil, err
+			}
+			if err := projectpath.ValidateFileName(in.Name); err != nil || !filepath.IsLocal(in.Name) || strings.Contains(in.Name, ":") {
+				return nil, errors.New("choose a valid file name")
+			}
+			dir, err := workspaceFilePath(root, in.Directory, false)
+			if err != nil {
+				return nil, err
+			}
+			target := filepath.Join(dir, in.Name)
+			rel, err := filepath.Rel(root, target)
+			if err != nil || !filepath.IsLocal(rel) {
+				return nil, errors.New("choose a folder in the workspace")
+			}
+			for part := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
+				if strings.EqualFold(strings.TrimRight(part, ". "), ".git") {
+					return nil, errors.New("choose a folder outside Git metadata")
+				}
+			}
+			before, err := fileops.AbsentPreimage(target)
+			if err != nil {
+				return nil, err
+			}
+			result := documents.MutateFiles(ctx, fileops.OpCopy, []string{target}, nil, func() fileops.ResultMsg {
+				unlock, ok := fileio.TryLockMutation()
+				if !ok {
+					return fileops.ResultMsg{Err: errors.New("another file change is in progress")}
+				}
+				defer unlock()
+				err := fileio.WriteAtomicNewChecked(target, data, 0600, func() error {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+					return before.CheckAbsent()
+				})
+				return fileops.ResultMsg{Op: fileops.OpCopy, Path: target, NewPath: target, Err: err}
+			})
+			if result.Err != nil {
+				return nil, result.Err
+			}
+			return wire(coreprotocol.FileOperationResult{Op: result.Op, Path: target, NewPath: target}), nil
+		})
 	case coreprotocol.FilesBrowse:
 		var in coreprotocol.FilePathRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -350,11 +405,28 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
+		board := a.ws.Collaboration
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			if store == nil {
 				return nil, errors.New("local history is unavailable")
 			}
 			events, err := store.Events(ctx, in.Path)
+			if err == nil && board != nil {
+				names := make(map[string]string)
+				for _, event := range events {
+					for _, id := range event.AgentIDs {
+						names[id] = ""
+					}
+				}
+				// Missing labels must not prevent a user from reading the file evidence.
+				if board.HistoryNames(ctx, names) == nil {
+					for i, event := range events {
+						for _, id := range event.AgentIDs {
+							events[i].AgentNames = append(events[i].AgentNames, names[id])
+						}
+					}
+				}
+			}
 			return wire(coreprotocol.HistoryEventsResult{Events: events}), err
 		})
 	case coreprotocol.HistoryEventChanges:
@@ -458,7 +530,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 
 func filesMutation(method string) bool {
 	switch method {
-	case coreprotocol.FilesCreate, coreprotocol.FilesCreateFolder, coreprotocol.FilesRename, coreprotocol.FilesCopy, coreprotocol.FilesDelete, coreprotocol.FilesEdit, coreprotocol.HistoryPrune, coreprotocol.HistoryCapture, coreprotocol.HistoryPlan, coreprotocol.HistoryPlanPaths, coreprotocol.HistoryPlanMessage, coreprotocol.HistoryPlanAgent, coreprotocol.HistorySafetyChange, coreprotocol.WorkspaceCleanup:
+	case coreprotocol.FilesImport, coreprotocol.FilesCreate, coreprotocol.FilesCreateFolder, coreprotocol.FilesRename, coreprotocol.FilesCopy, coreprotocol.FilesDelete, coreprotocol.FilesEdit, coreprotocol.HistoryPrune, coreprotocol.HistoryCapture, coreprotocol.HistoryPlan, coreprotocol.HistoryPlanPaths, coreprotocol.HistoryPlanMessage, coreprotocol.HistoryPlanAgent, coreprotocol.HistorySafetyChange, coreprotocol.WorkspaceCleanup:
 		return true
 	}
 	return false

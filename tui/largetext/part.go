@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"slices"
 	"unicode/utf8"
+
+	"crude/text/fileindex"
 )
 
 // storePage keeps a page; the least used pages leave first.
@@ -111,6 +113,20 @@ func (d *Doc) refresh() {
 	if !ok {
 		return
 	}
+	// One unbroken line is one layout block. Keep overlapping, UTF-8
+	// aligned slices around the destination instead of wrapping 128 KiB
+	// offscreen. The document and its piece offsets are unchanged.
+	const longWindow = partSize / 8
+	if len(text) > longWindow && bytes.IndexByte(text, '\n') < 0 {
+		lo := max(0, min(int(target-start)-longWindow/2, len(text)-longWindow))
+		hi := lo + longWindow
+		for lo > 0 && !utf8.RuneStart(text[lo]) {
+			lo--
+		}
+		start += int64(lo)
+		text = text[lo:hi]
+		end = start + int64(len(text))
+	}
 	if end < d.length {
 		// End the part after a whole line.
 		if i := bytes.LastIndexByte(text, '\n'); i >= len(text)*7/8 {
@@ -131,7 +147,8 @@ func (d *Doc) refresh() {
 	}
 	d.start, d.text, d.stale, d.want = start, text, false, -1
 	if d.jump >= 0 {
-		d.anchor, d.caret, d.jump = d.jumpAnchor, d.jump, -1
+		d.placeJump(d.jumpAnchor, d.jump)
+		d.jump = -1
 	}
 	d.anchor = max(0, min(d.anchor, d.length))
 	d.caret = max(0, min(d.caret, d.length))
@@ -145,6 +162,9 @@ func (d *Doc) refresh() {
 func (d *Doc) lineAt(start int64, text []byte) (int64, bool) {
 	if start == 0 {
 		return 0, true
+	}
+	if p := d.pivot; p != nil && start <= p.Offset && p.Offset-start <= int64(len(text)) {
+		return p.Line - int64(bytes.Count(text[:p.Offset-start], newline)), true
 	}
 	if d.lineKnown && !d.stale {
 		switch old := d.start; {
@@ -160,7 +180,13 @@ func (d *Doc) lineAt(start int64, text []byte) (int64, bool) {
 	if len(d.pieces) == 0 || d.pieces[0].add || d.pieces[0].off != 0 || d.pieces[0].n < start {
 		return 0, false
 	}
-	i, found := slices.BinarySearchFunc(d.index, start, func(c Checkpoint, t int64) int { return cmp64(c.Offset, t) })
+	// A page boundary is a line-count checkpoint even in a long fence.
+	if i := start / PageSize; i > 0 && i <= int64(len(d.ends)) {
+		if p := d.pages[i*PageSize]; p != nil {
+			return d.ends[i-1] + int64(bytes.Count(p.data[:start%PageSize], newline)), true
+		}
+	}
+	i, found := slices.BinarySearchFunc(d.index, start, func(c fileindex.Checkpoint, t int64) int { return cmp64(c.Offset, t) })
 	if found {
 		return d.index[i].Line, true
 	}
@@ -184,7 +210,7 @@ func (d *Doc) safeStart(off int64) (int64, bool) {
 	if off <= 0 {
 		return 0, true
 	}
-	i, _ := slices.BinarySearchFunc(d.index, off, func(c Checkpoint, t int64) int { return cmp64(d.toText(c.Offset), t) })
+	i, _ := slices.BinarySearchFunc(d.index, off, func(c fileindex.Checkpoint, t int64) int { return cmp64(d.toText(c.Offset), t) })
 	for lower := max(0, i-64); i > lower; {
 		i--
 		at := d.toText(d.index[i].Offset)
@@ -241,16 +267,19 @@ func cmp64(a, b int64) int {
 
 // Requests returns the pages to read and marks them as being read.
 func (d *Doc) Requests() []int64 {
-	if len(d.wanted) == 0 {
+	if len(d.wanted) == 0 || len(d.inflight) >= 2 {
 		return nil
 	}
 	out := make([]int64, 0, len(d.wanted))
 	for p := range d.wanted {
 		out = append(out, p)
+	}
+	slices.Sort(out)
+	out = out[:min(len(out), 2-len(d.inflight))]
+	for _, p := range out {
+		delete(d.wanted, p)
 		d.inflight[p] = true
 	}
-	clear(d.wanted)
-	slices.Sort(out)
 	return out
 }
 
@@ -262,10 +291,46 @@ func (d *Doc) ApplyPage(off int64, data []byte, version string, err error) {
 		d.err = err
 		return
 	}
-	if version != d.version {
+	if version != d.version || off < 0 || off >= d.size || int64(len(data)) != min(int64(PageSize), d.size-off) {
 		d.err = ErrChanged
 		return
 	}
 	d.storePage(off, data)
 	d.refresh()
+	if !d.lineKnown && !d.stale {
+		d.startLine, d.lineKnown = d.lineAt(d.start, d.text)
+	}
+}
+
+// DiskSection maps the current editable window back to its original disk
+// coordinates. At EOF include any new tail, up to one page of disk bytes.
+func (d *Doc) DiskSection() (int64, int) {
+	diskAt := func(offset int64) int64 {
+		var pos, disk int64
+		for _, p := range d.pieces {
+			if !p.add {
+				disk = p.off
+			}
+			if offset < pos+p.n {
+				if p.add {
+					return disk
+				}
+				return disk + (offset - pos)
+			}
+			if !p.add {
+				disk = p.off + p.n
+			}
+			pos += p.n
+		}
+		return disk
+	}
+	start := diskAt(d.start)
+	if d.start == 0 {
+		start = 0
+	}
+	end := d.start + int64(len(d.text))
+	if end >= d.length {
+		return start, PageSize
+	}
+	return start, int(min(int64(PageSize), max(0, diskAt(end)-start)))
 }

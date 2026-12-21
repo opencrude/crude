@@ -92,6 +92,54 @@ func TestInvocationTypedCoreJourney(t *testing.T) {
 	}
 }
 
+func TestCloseUnusedAgentRequiresExclusiveCreatorAndEmptyContext(t *testing.T) {
+	r := newInvocationRuntime(t)
+	t.Cleanup(func() { _ = r.Close() })
+	root := t.TempDir()
+	c, ws := resourceConnection(t, r, root, "creator")
+	create := func(key string) workspace.NewSessionResult {
+		var out workspace.NewSessionResult
+		decodeResource(t, callCore(t, c, key, ws, coreprotocol.NewSession, coreprotocol.InvocationSessionRequest{}), &out)
+		if out.Error != "" || out.OrchID == "" {
+			t.Fatal(out)
+		}
+		return out
+	}
+	closeUnused := func(from *Connection, key, agent string, want bool) {
+		var result coreprotocol.DecisionResult
+		decodeResource(t, callCore(t, from, key, ws, coreprotocol.CloseUnusedAgent, coreprotocol.AgentRequest{AgentID: agent}), &result)
+		if result.Accepted != want {
+			t.Fatalf("%s: closed=%v, want %v", key, result.Accepted, want)
+		}
+	}
+	used := create("context")
+	backend := r.workspaces[ws].ws.BackendSession(used.SessionID)
+	if err := backend.AppendWorkspaceHistoryEvent("Keep this", "Context only"); err != nil {
+		t.Fatal(err)
+	}
+	closeUnused(c, "has-context", used.OrchID, false)
+	if !backend.HasMessages() || backend.Pruned() {
+		t.Fatal("automatic close discarded non-chat context")
+	}
+	empty := create("blank")
+	closeUnused(c, "unused", empty.OrchID, true)
+	shared := create("shared")
+	peer, _ := resourceConnection(t, r, root, "peer")
+	closeUnused(peer, "not-creator", shared.OrchID, false)
+	peer.Close()
+	closeUnused(c, "possible-private-draft", shared.OrchID, false)
+	var view coreprotocol.WorkspaceSnapshot
+	decodeResource(t, callCore(t, c, "after", ws, coreprotocol.Snapshot, coreprotocol.Empty{}), &view)
+	if len(view.Sessions) != 2 {
+		t.Fatalf("remaining sessions = %d, want the two protected sessions", len(view.Sessions))
+	}
+	for _, owner := range view.Sessions {
+		if owner.ID != used.SessionID && owner.ID != shared.SessionID {
+			t.Fatal("unused session still in live inventory")
+		}
+	}
+}
+
 func TestNewIncognitoRefusesSavedFallback(t *testing.T) {
 	r := newInvocationRuntime(t)
 	t.Cleanup(func() { _ = r.Close() })

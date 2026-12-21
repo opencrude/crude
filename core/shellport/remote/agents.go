@@ -16,6 +16,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/types/conversation"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/commandrun"
 )
@@ -56,6 +57,43 @@ func (w *Workspace) AgentTurnActive(agentID string) bool { return w.view.AgentTu
 // UsageSummary returns the token usage of an agent or of its subtree.
 func (w *Workspace) UsageSummary(agentID string, scope statuscenter.UsageScope) (statuscenter.UsageSummary, bool) {
 	return w.view.UsageSummary(agentID, scope)
+}
+
+// ReviewOverrideForAgent reads only the confirmed session projection.
+func (w *Workspace) ReviewOverrideForAgent(id string) string {
+	return w.view.ReviewOverrideForAgent(id)
+}
+
+// PrepareAgentReview selects a live session approval policy.
+func (w *Workspace) PrepareAgentReview(id, sessionID, mode string) func(context.Context) error {
+	return w.prepareAgentChoice(coreprotocol.AgentReview, coreprotocol.AgentReviewRequest{AgentID: id, SessionID: sessionID, Mode: mode})
+}
+
+// PrepareChildConnection submits a selection for a specific child generation.
+func (w *Workspace) PrepareChildConnection(id, sessionID string, choice conversation.TurnIdentity) func(context.Context) error {
+	return w.prepareAgentChoice(coreprotocol.ChildConnection, &coreprotocol.ChildConnectionRequest{AgentID: id, SessionID: sessionID, Choice: choice})
+}
+
+func (w *Workspace) prepareAgentChoice(method string, request coreprotocol.Value) func(context.Context) error {
+	client, id := w.conn()
+	if client == nil {
+		return nil
+	}
+	return func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, callTimeout)
+		defer cancel()
+		var result coreprotocol.BoolResult
+		if err := client.Call(ctx, id, method, request, &result); err != nil {
+			return err
+		}
+		if result.Error != "" {
+			return errors.New(result.Error)
+		}
+		if !result.OK {
+			return usertext.InputError("The agent is no longer available.")
+		}
+		return nil
+	}
 }
 
 func (w *Workspace) YoloForAgent(agentID string) bool { return w.view.YoloForAgent(agentID) }
@@ -339,6 +377,36 @@ func (w *Workspace) CloseAgent(agentID string) {
 			w.logger.Warn("REMOTE", "terminate_failed", "agent", agentID, "error", err.Error())
 		}
 	})
+}
+
+// PrepareUnusedAgentClose captures the original attachment. Send through
+// the ordered command lane so bulk tab closes do not compete for lifecycle
+// admission. Only a workspace publication removes a replica node.
+func (w *Workspace) PrepareUnusedAgentClose(agentID string) (func(context.Context) bool, func() bool) {
+	client, id := w.conn()
+	if client == nil {
+		return nil, nil
+	}
+	request := coreprotocol.AgentRequest{AgentID: agentID, Generation: w.generation(agentID)}
+	return func(ctx context.Context) bool {
+		done := make(chan bool, 1)
+		w.commands.push(func(lane context.Context) {
+			call, cancel := context.WithCancel(lane)
+			defer cancel()
+			stop := context.AfterFunc(ctx, cancel)
+			defer stop()
+			var result coreprotocol.DecisionResult
+			done <- ctx.Err() == nil && client.Call(call, id, coreprotocol.CloseUnusedAgent, request, &result) == nil && result.Accepted
+		})
+		select {
+		case <-ctx.Done():
+			return false
+		case <-w.stop:
+			return false
+		case closed := <-done:
+			return closed
+		}
+	}, nil
 }
 
 func (w *Workspace) SteerAgent(agentID string, input provider.UserInput) bool {

@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
+	"crude/internal/clientstate"
 	"crude/tui/filetree"
 	"crude/tui/largetext"
 	"crude/tui/screens/largeview"
@@ -179,9 +180,108 @@ func TestOnlyLargeTextFilesOpenInLargeTabs(t *testing.T) {
 		{"binary", append([]byte{0x7f, 'E', 'L', 'F', 0}, text...), false},
 		{"small", text[:100], false},
 	} {
-		_, _, ok := prepareLargeFile(context.Background(), rangeFiles{tc.data}, "/w", "/w/file.dat", refused)
-		if ok != tc.want {
-			t.Errorf("%s: opens in a large tab %v, want %v", tc.name, ok, tc.want)
+		first, _, err := prepareLargeFile(context.Background(), rangeFiles{tc.data}, "/w", "/w/file.dat", refused)
+		if (first != nil) != tc.want || (err == nil) != tc.want || err == refused {
+			t.Errorf("%s: opens in a large tab %v, want %v: %v", tc.name, first != nil, tc.want, err)
 		}
+	}
+	for _, prefix := range []string{"\u00e9", "界", "🎆"} {
+		copy(text[largetext.PageSize-1:], prefix)
+		if _, _, err := prepareLargeFile(t.Context(), rangeFiles{text}, "/w", "/w/file.dat", refused); err != nil {
+			t.Fatal("split UTF-8 character:", err)
+		}
+	}
+	text[0] = 0xff
+	if first, _, err := prepareLargeFile(t.Context(), rangeFiles{text}, "/w", "/w/file.dat", refused); first != nil || err == nil || err == refused {
+		t.Fatal("invalid UTF-8 was accepted or reported as a size limit")
+	}
+}
+
+func TestHugeTextJumpFromTree(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "records.log")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const width = 128
+	line := []byte(strings.Repeat(".", width-1) + "\n")
+	chunk := bytes.Repeat(line, 8192)
+	for range 80 {
+		if _, err := f.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const target = 550003
+	if _, err := f.WriteAt([]byte("HERE target row"), (target-1)*width); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := clientstate.Open(filepath.Join(t.TempDir(), "clients.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	runtime := remoteJourneyRuntime(t, "http://unused.invalid")
+	shell := newRemoteJourneyShell(t, runtime, root)
+	profile := attachViewMemoryProfile(t, store, shell, "long-file")
+	m := shell.app
+	largeKey(t, m, filetree.FileSelectedMsg{Path: path})
+	runAppCommand(t, m, m.drainLiveEditorCommands())
+	wait := func(ready func() bool) {
+		remoteJourneyUntilWithin(t, []remoteJourneyShell{shell}, 15*time.Second, ready)
+	}
+	wait(func() bool { return m.activeLargeView() != nil })
+	s := m.activeLargeView()
+	_ = largeText(m, s)
+	pressKeys(t, m, ctrlG())
+	if m.TextPrompt == nil || !strings.Contains(frameText(m), "Go to line") {
+		t.Fatal("Ctrl+G did not open the large file jump prompt")
+	}
+	typeDigits(t, m, "550003:6")
+	pressKeys(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	wait(func() bool { return strings.Contains(largeText(m, s), "550003 HERE target") })
+	if a, c := s.Doc().Caret(); a != c || c != (target-1)*width+5 {
+		t.Fatalf("landed at %d..%d", a, c)
+	}
+	pressKeys(t, m, ctrlG())
+	typeDigits(t, m, "50%")
+	pressKeys(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	wait(func() bool { _, c := s.Doc().Caret(); return c == s.Doc().Len()/2 })
+	if s.Dirty() {
+		t.Fatal("navigation changed the file")
+	}
+
+	_ = largeText(m, s)
+	runAppCommand(t, m, m.navigateHistory(true))
+	wait(func() bool { return strings.Contains(largeText(m, s), "550003 HERE target") })
+	place := s.Place()
+	if place.Top == 0 || place.Caret != (target-1)*width+5 {
+		t.Fatalf("wrong return place: %+v", place)
+	}
+	m.StopAsyncIO()
+	if err := store.Release(t.Context(), profile.ClientID, profile.Epoch); err != nil {
+		t.Fatal(err)
+	}
+	m.composer.draftClient, m.savedViews.store = nil, nil
+	shell = newRemoteJourneyShell(t, runtime, root)
+	m = shell.app
+	attachViewMemoryProfile(t, store, shell, "long-file")
+	runAppCommand(t, m, m.drainLiveEditorCommands())
+	wait(func() bool {
+		s = m.activeLargeView()
+		return s != nil && strings.Contains(largeText(m, s), "550003 HERE target")
+	})
+	if got := s.Place(); got != place {
+		t.Fatalf("profile restored %+v instead of %+v", got, place)
+	}
+	s.GoToPercent(0)
+	wait(func() bool { _ = largeText(m, s); return s.Place().Top == 0 })
+	place.Version = "other"
+	s.Restore(place)
+	if s.Doc().Loading() || s.Place().Top != 0 {
+		t.Fatal("restored an anchor from another revision")
 	}
 }

@@ -171,7 +171,7 @@ func TestDraftAccountCanFetchBeforeSaveWithoutChangingLiveCredentials(t *testing
 	ws := &Workspace{sessionCfg: &session.Config{Accounts: accounts, AccountManager: provider.NewAccountManager(accounts, nil)}}
 	draft := accounts["work"]
 	draft.APIKey = "draft"
-	models, err := ws.PrepareDraftAccountModels(draft, baseURL, "openai")()
+	models, err := ws.PrepareDraftAccountModels(draft, baseURL, "openai")(t.Context())
 	request, _ := server.Last()
 	got := request.Header.Get("Authorization")
 	if err != nil || len(models) != 1 || got != "Bearer draft" {
@@ -181,7 +181,7 @@ func TestDraftAccountCanFetchBeforeSaveWithoutChangingLiveCredentials(t *testing
 		t.Fatal("model discovery changed live credentials")
 	}
 	draft.ID = "new-account"
-	if _, err := ws.PrepareDraftAccountModels(draft, baseURL, "openai")(); err != nil {
+	if _, err := ws.PrepareDraftAccountModels(draft, baseURL, "openai")(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := ws.AllAccounts()["new-account"]; ok {

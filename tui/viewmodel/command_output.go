@@ -71,13 +71,12 @@ type commandOutputOpenedMsg struct {
 }
 
 func commandOutputKey(job backgroundjobs.Job) string {
-	return job.OwnerID + "/" + command.JobID(job.TaskID, job.PID, job.StartedAt)
+	return job.SessionID + "/" + job.OwnerID + "/" + command.JobID(job.TaskID, job.PID, job.StartedAt)
 }
 
 func (m *App) openCommandOutput(request backgroundjobs.OutputRequest) tea.Cmd {
 	job := request.Job
-	_, projection := m.sessionProjectionForAgent(job.OwnerID)
-	if projection == nil || projection.backgroundJobs != request.Target || m.ws == nil || m.overlayHost == nil {
+	if !m.currentJob(request.Target, job) || m.ws == nil || m.overlayHost == nil {
 		return nil
 	}
 	key := commandOutputKey(job)

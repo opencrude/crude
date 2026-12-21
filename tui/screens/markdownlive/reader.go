@@ -68,6 +68,7 @@ type ReadRun struct {
 	FG, BG cell.Color
 	Attr   cell.Attrs
 	Link   *cell.Link
+	Image  string // original image source, including data URIs with no hyperlink
 	Copy   rendering.CopyRange
 }
 
@@ -338,14 +339,17 @@ func (c *layoutCtx) readRow(r *row) ReadRow {
 			a, b = -1, -1
 		}
 		linear := a >= 0 && b-a == len(value)
-		if len(text) > 0 && run.FG == g.fg && run.BG == bg && run.Attr == g.attr && run.Link.Target() == g.link && (a < 0 && run.Copy.Start < 0 || linear && run.Copy.End == a && run.Copy.End-run.Copy.Start == len(text)) {
+		if len(text) > 0 && !g.image && run.Image == "" && run.FG == g.fg && run.BG == bg && run.Attr == g.attr && run.Link.Target() == g.link && (a < 0 && run.Copy.Start < 0 || linear && run.Copy.End == a && run.Copy.End-run.Copy.Start == len(text)) {
 			text = append(text, value...)
 			run.Copy.End = b
 			continue
 		}
 		flush()
 		run = ReadRun{code: g.inlineCode, FG: g.fg, BG: bg, Attr: g.attr, Copy: rendering.CopyRange{Start: a, End: b}}
-		if g.link != "" {
+		if g.image {
+			run.Image = g.link
+		}
+		if g.link != "" && !imagepreview.IsDataURI(g.link) {
 			run.Link = cell.NewLink(g.link, "")
 		}
 		text = append(text, value...)

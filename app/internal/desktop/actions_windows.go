@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unsafe"
+
+	"crude/internal/conpty"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -201,4 +204,33 @@ func removeEmptyKey(parent registry.Key, name string) error {
 // executable with a single literal path.
 func Open(context.Context, string, []string) error {
 	return errors.New("use crude followed by a file or folder path")
+}
+
+// StartWindow starts the console application directly. Let the OS choose
+// the user's console host and supply new console handles, never our PTY.
+func StartWindow(ctx context.Context, program, ticket string, env []string) error {
+	exe, err := windows.UTF16PtrFromString(program)
+	if err != nil {
+		return err
+	}
+	line, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{program, "--window-ticket", ticket}))
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	block, err := conpty.EnvironmentBlock(env)
+	if err != nil {
+		return err
+	}
+	var si windows.StartupInfo
+	si.Cb = uint32(unsafe.Sizeof(si))
+	var pi windows.ProcessInformation
+	if err := windows.CreateProcess(exe, line, nil, nil, false, windows.CREATE_NEW_CONSOLE|windows.CREATE_UNICODE_ENVIRONMENT, block, nil, &si, &pi); err != nil {
+		return err
+	}
+	_ = windows.CloseHandle(pi.Thread)
+	_ = windows.CloseHandle(pi.Process)
+	return nil
 }

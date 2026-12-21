@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,9 +18,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/tui/screens/diffview"
+	"crude/tui/screens/largeview"
 	"crude/tui/screens/localdiff"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -29,6 +32,7 @@ type localDiffBaseline string
 
 const (
 	localDiffDisk        localDiffBaseline = "disk"
+	localDiffSection     localDiffBaseline = "section"
 	localDiffSaved       localDiffBaseline = "saved"
 	localDiffShared      localDiffBaseline = "shared"
 	localDiffReplacement localDiffBaseline = "replacement"
@@ -41,6 +45,7 @@ const localDiffEditorClosed = "The editor is closed. Open the file to refresh th
 // user's words; the tooltip gives both versions in full.
 var localDiffTitles = map[localDiffBaseline]string{
 	localDiffDisk:        "disk diff",
+	localDiffSection:     "section diff",
 	localDiffSaved:       "saved diff",
 	localDiffShared:      "unapplied diff",
 	localDiffReplacement: "existing file diff",
@@ -121,14 +126,19 @@ func (m *App) openLocalDiff(ed *editor.Editor, baseline localDiffBaseline) tea.C
 	if ed == nil || !ed.IsOpen() || m.Win == nil || ed.BufferID() == "" {
 		return nil
 	}
-	resource := window.Resource{Kind: window.ResourceLocalDiff, ID: ed.BufferID() + ":" + string(baseline)}
 	returnTab := window.TabID(0)
 	if v := m.editorViewOf(ed); v != nil {
 		returnTab = v.Tab
 	} else if views := m.documentViews(ed.FilePath()); len(views) > 0 {
 		returnTab = views[0].Tab
 	}
-	tab := m.Win.OpenResource(resource, ed.BaseTitle()+" · "+localDiffTitles[baseline], true)
+	view := m.localDiffTab(ed, ed.BufferID(), ed.BaseTitle(), baseline, returnTab)
+	return m.prepareLocalDiff(view)
+}
+
+func (m *App) localDiffTab(ed *editor.Editor, id, title string, baseline localDiffBaseline, returnTab window.TabID) *localDiffView {
+	resource := window.Resource{Kind: window.ResourceLocalDiff, ID: id + ":" + string(baseline)}
+	tab := m.Win.OpenResource(resource, title+" · "+localDiffTitles[baseline], true)
 	if m.comparison.localDiffs == nil {
 		m.comparison.localDiffs = make(map[window.TabID]*localDiffView)
 	}
@@ -136,8 +146,8 @@ func (m *App) openLocalDiff(ed *editor.Editor, baseline localDiffBaseline) tea.C
 	if view == nil {
 		screen := localdiff.NewWithID(m.Theme, ui.ComponentID(fmt.Sprintf("localdiff/%d", tab.ID)))
 		screen.SetFocusHandler(m.rootHost.Focus)
-		view = &localDiffView{tab: tab.ID, returnTab: returnTab, source: ed, sourceID: ed.BufferID(), baseline: baseline, screen: screen}
-		if baseline == localDiffShared || baseline == localDiffReplacement {
+		view = &localDiffView{tab: tab.ID, returnTab: returnTab, source: ed, sourceID: id, baseline: baseline, screen: screen}
+		if !localDiffRefreshable(view) {
 			screen.SetRefreshEnabled(false)
 		} else if !ed.ReadOnly() {
 			// Every change starts as the user's text; accepting a change from
@@ -151,10 +161,13 @@ func (m *App) openLocalDiff(ed *editor.Editor, baseline localDiffBaseline) tea.C
 	m.setTermDockFocused(false)
 	m.setSessionDeckFocused(false)
 	m.handleTabSwitch()
-	return m.prepareLocalDiff(view)
+	return view
 }
 
 func (m *App) localDiffSourceLive(view *localDiffView) bool {
+	if view != nil && view.baseline == localDiffSection {
+		return m.panes.largeView(view.returnTab) != nil
+	}
 	if view == nil || view.source == nil || !view.source.IsOpen() || view.source.BufferID() != view.sourceID || m.EditorState == nil {
 		return false
 	}
@@ -163,7 +176,7 @@ func (m *App) localDiffSourceLive(view *localDiffView) bool {
 }
 
 func (m *App) prepareLocalDiff(view *localDiffView) tea.Cmd {
-	if view.baseline == localDiffShared || view.baseline == localDiffReplacement {
+	if !localDiffRefreshable(view) {
 		return nil
 	}
 	if !m.localDiffSourceLive(view) {
@@ -215,6 +228,39 @@ func (m *App) prepareLocalDiff(view *localDiffView) tea.Cmd {
 			msg.prepared, err = diffview.PrepareContext(ctx, diffview.Comparison{Path: snapshot.Path, BeforeLabel: label, AfterLabel: "Your text", Before: string(before), After: string(snapshot.Data)})
 		}
 		msg.err = err
+		return msg
+	})
+}
+
+// compareLargeSection freezes only the displayed part. Never rebase dirty
+// pieces against a new disk revision, and never enable conflict writes here.
+func (m *App) compareLargeSection(screen *largeview.Screen) tea.Cmd {
+	files, ok := m.ws.(shellport.LargeFiles)
+	if !ok || m.activeLargeView() != screen {
+		return nil
+	}
+	d := screen.Doc()
+	off, limit := d.DiskSection()
+	text := d.SourceBytes()
+	req := coreprotocol.FileRangeRequest{Path: d.Path(), External: d.External(), Offset: off, Limit: limit}
+	view := m.localDiffTab(nil, string(screen.ID()), filepath.Base(d.Path()), localDiffSection, m.Win.ActiveTab().ID)
+	if view.cancel != nil {
+		view.cancel()
+	}
+	view.sequence++
+	ctx, cancel := m.git.sourceControlContext()
+	view.cancel = cancel
+	view.screen.SetLoading(true)
+	view.screen.SetNotice(fmt.Sprintf("Read-only section from byte %d. Copy edits before closing the file.", off))
+	msg := localDiffPreparedMsg{owner: view, sequence: view.sequence, generation: m.workspaces.switchGen.Load(), widthGen: m.comparison.widthGen, revision: d.Revision()}
+	return m.comparison.command(cancel, func() tea.Msg {
+		defer cancel()
+		disk, err := files.ReadFileRange(ctx, req)
+		if err != nil {
+			msg.err = err
+			return msg
+		}
+		msg.prepared, msg.err = diffview.PrepareContext(ctx, diffview.Comparison{Path: req.Path, BeforeLabel: "Disk section", AfterLabel: "Your section", Before: string(disk.Data), After: string(text)})
 		return msg
 	})
 }
@@ -324,6 +370,9 @@ func (m *App) applyLocalDiffPrepared(msg localDiffPreparedMsg) {
 // changed after it was prepared. The file can change again while a conflict
 // waits, without a new text revision or baseline: DiskSeen tells.
 func localDiffStale(view *localDiffView) bool {
+	if view.source == nil {
+		return true
+	}
 	return view.source.Revision() != view.revision || view.source.DiskGeneration() != view.diskGeneration ||
 		view.baseline == localDiffDisk && view.source.DiskSeen() != view.diskSeen
 }
@@ -332,7 +381,7 @@ func localDiffStale(view *localDiffView) bool {
 // disk and saved-version comparisons. Shared and replacement comparisons are
 // fixed evidence.
 func localDiffRefreshable(view *localDiffView) bool {
-	return view.baseline != localDiffShared && view.baseline != localDiffReplacement
+	return view.baseline == localDiffDisk || view.baseline == localDiffSaved
 }
 
 // syncLocalDiffFreshness keeps every comparison true to its sources, so its

@@ -901,6 +901,8 @@ func (m *App) StopAsyncIO() {
 }
 
 func (m *App) stopAsyncIO() {
+	m.cancelDesktopDrop()
+	m.stopOutgoing()
 	m.editor.cancelConfiguration()
 	m.editor.cancelSelectionFormatting()
 	m.editor.abbreviation.cancelRequest()

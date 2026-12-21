@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 // hubReads tracks the Workspace panel's asynchronous reads. Each read keeps
 // the sequence it started with; a later read for the same page supersedes it.
 type hubReads struct {
+	authors                                                  map[string]string
 	usageSeq, storageSeq, eventsSeq, previewSeq, receiptsSeq uint64
 	usageBusy, storageBusy, eventsBusy                       bool
 	usageAt, storageAt, eventsAt                             time.Time
@@ -98,14 +100,9 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 			host.Focus(id)
 		}
 	}
-	m.hub.notices = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewNotifications})
-	m.hub.notices.SetSearchPlaceholder("Search notices")
+	m.hub.notices = statusoverview.NewDocked(m.Theme, nil)
 	m.hub.notices.SetFocusHandler(focus)
 	m.hub.notices.SetFocusRing(true)
-	m.hub.tabs = statusoverview.NewDocked(m.Theme, statusoverview.Projection{Active: statusoverview.ViewTabs})
-	m.hub.tabs.SetSearchPlaceholder("Search agents, files and terminals")
-	m.hub.tabs.SetFocusHandler(focus)
-	m.hub.tabs.SetFocusRing(true)
 	m.hub.agents = m.newWorkspaceAgentsPage()
 	m.history.panel = historyscreen.NewPanel(tokens)
 	_, safety := m.ws.(shellport.HistorySafety)
@@ -117,7 +114,6 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 		workspacehub.TabBoard:    m.ensureBoardBrowser(),
 		workspacehub.TabMemory:   m.newMemoryPage(),
 		workspacehub.TabOverview: m.hub.overview,
-		workspacehub.TabTabs:     m.hub.tabs,
 		workspacehub.TabAgents:   m.hub.agents,
 		workspacehub.TabHistory:  m.history.panel,
 		workspacehub.TabStorage:  m.hub.storage,
@@ -182,7 +178,8 @@ func (m *App) revealWorkspacePage(tab workspacehub.Tab, preferWindow bool) tea.C
 	switch {
 	case m.revealPlacedPanel(termdock.PanelWorkspace):
 	case preferWindow && !m.workspaceHubShown():
-		m.openPanelAsWindow(termdock.PanelWorkspace)
+		m.placePanel(termdock.PanelWorkspace, true)
+		m.hub.lastVersion = 0
 	default:
 		if !m.workspaceHubShown() {
 			height := m.hub.heights[termdock.PanelWorkspace]
@@ -206,18 +203,7 @@ func (m *App) revealWorkspacePage(tab workspacehub.Tab, preferWindow bool) tea.C
 	return m.refreshWorkspaceHub(true)
 }
 
-// openWorkspaceTabs is the header's tab count: the Tabs page with the
-// pointed-to agent or file selected and expanded.
-func (m *App) openWorkspaceTabs(targetID string) tea.Cmd {
-	cmd := m.openWorkspaceHub(workspacehub.TabTabs)
-	if targetID != "" && m.hub.tabs != nil {
-		m.hub.tabs.Reveal(targetID)
-	}
-	return cmd
-}
-
-// syncHubPages refreshes the Tabs and Agents pages from the shell's own
-// inventory.
+// syncHubPages refreshes only the visible page.
 func (m *App) syncHubPages() {
 	if m.hub.screen == nil {
 		return
@@ -227,10 +213,7 @@ func (m *App) syncHubPages() {
 		m.hub.screen.SetUnreadCount(center.UnreadCount())
 	}
 	if tab == workspacehub.TabNotices {
-		m.hub.notices.SetProjection(statusoverview.Projection{Active: statusoverview.ViewNotifications, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewNotifications: m.statusNotificationItems()}})
-	}
-	if tab == workspacehub.TabTabs {
-		m.hub.tabs.SetProjection(statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: m.statusTabItems()}})
+		m.hub.notices.SetItems(m.statusNotificationItems())
 	}
 	if tab == workspacehub.TabAgents {
 		m.syncWorkspaceAgents()
@@ -296,7 +279,7 @@ func (m *App) refreshWorkspaceHub(force bool) tea.Cmd {
 			cmds := []tea.Cmd{m.readHistoryEvents()}
 			if m.history.panel.Mode() == historyscreen.ModeAgent && force {
 				agent := m.history.panel.Agent()
-				cmds = append(cmds, m.readHistoryReceipts(localhistory.AgentReceiptQuery{SessionID: agent.SessionID, AgentID: agent.AgentID}))
+				cmds = append(cmds, m.readHistoryReceipts(agent.Query()))
 			}
 			return tea.Batch(cmds...)
 		}
@@ -569,11 +552,14 @@ func (m *App) handleWorkspaceHubAction(action *ui.Action) (tea.Cmd, bool) {
 // historyAgentNames resolves agent IDs to the names their tabs show.
 func (m *App) historyAgentNames() map[string]string {
 	names := map[string]string{}
+	maps.Copy(names, m.hub.reads.authors)
 	if m.ws == nil || m.ws.AgentMgr() == nil {
 		return names
 	}
 	for _, node := range m.ws.AgentMgr().AllNodes() {
-		names[node.ID] = m.agentLabel(node)
+		if name := m.agentLabel(node); name != "" {
+			names[node.ID] = name
+		}
 	}
 	return names
 }
@@ -610,6 +596,19 @@ func (m *App) applyHistoryEvents(msg historyEventsMsg) tea.Cmd {
 		return nil
 	}
 	m.hub.reads.eventsBusy = false
+	if msg.err == nil {
+		names := make(map[string]string)
+		for _, event := range msg.events {
+			for i, id := range event.AgentIDs {
+				if i < len(event.AgentNames) {
+					if name := agentLine(event.AgentNames[i]); name != "" {
+						names[id] = name
+					}
+				}
+			}
+		}
+		m.hub.reads.authors = names
+	}
 	panel.SetAgentNames(m.historyAgentNames())
 	problem, summary := "", ""
 	if msg.err != nil {
@@ -783,7 +782,11 @@ func (m *App) readReceiptPreview(q localhistory.AgentReceiptQuery) tea.Cmd {
 		return nil
 	}
 	key := historyscreen.ReceiptKey(q)
-	panel.BeginPreview(key, q.Path, "Recorded edit", false)
+	meta := "Recorded edit"
+	if q.RunID != "" || q.MessageID != "" {
+		meta = "This turn"
+	}
+	panel.BeginPreview(key, q.Path, meta, false)
 	m.hub.reads.previewSeq++
 	owner, generation, sequence, root := m.ws, m.workspaces.switchGen.Load(), m.hub.reads.previewSeq, m.ws.RootPath()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -974,7 +977,7 @@ func (m *App) openHistoryFilterMenu() tea.Cmd {
 		items = append(items, ui.ContextMenuItem{Label: ref.Name + "'s file edits", Action: func() {
 			panel.SetMode(historyscreen.ModeAgent)
 			panel.SetAgent(ref)
-			m.runDetachedAsyncCmd(m.readHistoryReceipts(localhistory.AgentReceiptQuery{SessionID: ref.SessionID, AgentID: ref.AgentID}))
+			m.runDetachedAsyncCmd(m.readHistoryReceipts(ref.Query()))
 		}})
 	}
 	if m.ActiveSession != nil {

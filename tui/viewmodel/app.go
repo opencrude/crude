@@ -523,6 +523,7 @@ func (m *App) SetProgram(p *tea.Program) {
 }
 
 func (m *App) Init() tea.Cmd {
+	m.viewer.configureDrops()
 	m.onboarding.trust.awaitingFirstSize = true
 	draftCmd := m.hydrateComposerDraftCmd()
 	// Wire diagnostics before starting workspace LSP so fast servers cannot
@@ -914,13 +915,7 @@ func (m *App) openSessionSettings() {
 	if p == nil || p.settings == nil {
 		return
 	}
-	open := false
-	if p.deck != nil {
-		for _, panel := range p.deck.Panels() {
-			open = open || panel.ID == sessionSettingsPanelID
-		}
-	}
-	if !open {
+	if !p.editingSettings() {
 		effective, base := sessionSettingsSnapshot(m.ActiveSession)
 		p.settings.SetInheritance(effective, base, sessionSettingsOverrides(m.ActiveSession))
 		p.settings.ConfigureAccounts(m.ws.AllAccounts())

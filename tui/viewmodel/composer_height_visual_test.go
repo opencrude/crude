@@ -21,8 +21,17 @@ func TestComposerSizingVisualAcceptance(t *testing.T) {
 		t.Skip("requires the dedicated terminal capture workflow")
 	}
 	app := newFullTestApp(t)
+	// The capture starts at the same trust decision as a new workspace.
+	// Give it an isolated store so choosing restricted mode can succeed.
+	root := t.TempDir()
+	db, err := workspace.OpenWorkspaceDB(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := wsOf(app)
+	w.RootPath, w.WorkspaceDB = root, db
 	setAttachmentDestination(t, app, setting.AttachmentOpenCrude)
-	wsOf(app).Logger = stubLogger{}
+	w.Logger = stubLogger{}
 	app.AddOrchestrator("draft-owner")
 	app.ActiveSession = workspace.NewSession("draft-owner", t.TempDir(), nil, stubLogger{})
 	app.maybeHydrateComposerDraft()

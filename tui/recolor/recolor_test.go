@@ -14,7 +14,7 @@ var (
 
 // White paper becomes the pane's background and black ink its text color,
 // exactly, so an adapted page has no seam. Colors keep their hue and
-// invert their lightness, as Dark Reader's invertNHue does.
+// adapt their lightness without changing the order of the channels.
 func TestFilterMapsPaperAndInkToTheTheme(t *testing.T) {
 	f := night.Filter()
 	if r, g, b := f.RGB(255, 255, 255); (color.NRGBA{r, g, b, 255}) != night.Paper {
@@ -167,5 +167,86 @@ func TestFilterExceptKeepsPhotographs(t *testing.T) {
 		if got := img.RGBAAt(x, 5); kept != (got.R == 255) {
 			t.Fatalf("x=%d kept=%v got %v", x, kept, got)
 		}
+	}
+}
+
+func TestShadedWhiteHighlightIsNotAHole(t *testing.T) {
+	img := paperImage(180, 130)
+	for y := 16; y < 112; y++ {
+		for x := 30; x < 150; x++ {
+			v := uint8(min(255, 280-absDiff(uint8(x), 90)*3-absDiff(uint8(y), 60)*2))
+			img.SetRGBA(x, y, color.RGBA{v, v, v, 255})
+		}
+	}
+	night.Filter().Backdrop(img, img.Rect, img.Rect)
+	if got := img.RGBAAt(90, 60); got.R != 255 || got.G != 255 || got.B != 255 {
+		t.Fatalf("white highlight on a shaded object turned into %v", got)
+	}
+}
+
+func TestIllustrationPreservesPigmentsAndLiftsLabels(t *testing.T) {
+	img := paperImage(480, 200)
+	for y := 30; y < 150; y++ {
+		for x := 60; x < 180; x++ {
+			v := uint8(35 + (x-60)*3/2)
+			img.SetRGBA(x, y, color.RGBA{220, v, v, 255})
+			img.SetRGBA(x+220, y, color.RGBA{v, v, 220, 255})
+		}
+	}
+	rect(img, image.Rect(192, 130, 195, 146), color.RGBA{0, 49, 88, 255})
+	a := Analyze(img, img.Rect)
+	if a.Treatment(false) != Backdrop {
+		t.Fatalf("smooth illustration classified as paper: %+v", a)
+	}
+	night.Filter().Backdrop(img, img.Rect, img.Rect)
+	if r, b := img.RGBAAt(90, 90), img.RGBAAt(310, 90); r != (color.RGBA{220, 80, 80, 255}) || b != (color.RGBA{80, 80, 220, 255}) {
+		t.Fatalf("red or blue was recolored: %v %v", r, b)
+	}
+	if label := img.RGBAAt(193, 139); label.B <= label.R || label.G < 128 {
+		t.Fatalf("dark blue caption is unreadable: %v", label)
+	}
+}
+
+// The last slice of a large shaded shape may be smaller than a letter.
+// Clipping it does not turn it into ink or allow another inversion.
+func TestClippedSubjectDoesNotBecomeALabel(t *testing.T) {
+	box := image.Rect(0, 0, 600, 240)
+	sheet := image.NewRGBA(image.Rect(0, 160, 600, 240))
+	rect(sheet, sheet.Rect, color.RGBA{255, 255, 255, 255})
+	for y := 160; y < 180; y++ {
+		width := (180 - y) * 3
+		rect(sheet, image.Rect(180-width, y, 180+width, y+1), color.RGBA{32, 90, 185, 255})
+	}
+	before := sheet.RGBAAt(180, 170)
+	night.Filter().Backdrop(sheet, sheet.Rect, box)
+	if got := sheet.RGBAAt(180, 170); got != before {
+		t.Fatalf("the bottom of a clipped shaded figure changed color from %v to %v", before, got)
+	}
+}
+
+func TestDiagramInkPreservesLegendHuesAndContrast(t *testing.T) {
+	f := night.Filter()
+	for _, pigment := range []color.NRGBA{
+		{0, 0, 255, 255}, {255, 0, 0, 255}, {0, 145, 0, 255},
+		{12, 55, 98, 255}, {156, 30, 80, 255}, {240, 180, 0, 255},
+	} {
+		got := f.Color(pigment)
+		if lightness(got)-lightness(night.Paper) < .38 {
+			t.Errorf("%v is not legible on %v", got, night.Paper)
+		}
+		if delta := toHSL(got).h - toHSL(pigment).h; delta > 1 || delta < -1 {
+			t.Errorf("changed hue: %v became %v", pigment, got)
+		}
+	}
+}
+
+func TestBackdropRemovesWhiteMatteAtTheSubjectEdge(t *testing.T) {
+	img := paperImage(100, 100)
+	rect(img, image.Rect(20, 20, 80, 80), color.RGBA{180, 20, 20, 255})
+	// Half coverage of the subject over white, as in an antialiased edge.
+	rect(img, image.Rect(19, 20, 20, 80), color.RGBA{218, 138, 138, 255})
+	night.Filter().Backdrop(img, img.Rect, img.Rect)
+	if edge := img.RGBAAt(19, 48); edge.R < 98 || edge.R > 110 || edge.G > 30 || edge.B > 35 {
+		t.Fatalf("unexpected white outline on dark paper: %v", edge)
 	}
 }

@@ -2,10 +2,9 @@ package largetext
 
 import (
 	"bytes"
-	"slices"
-	"unicode"
 	"unicode/utf8"
 
+	"crude/text/fileindex"
 	"crude/tui/rendering"
 	"crude/workspace/document"
 )
@@ -42,7 +41,10 @@ func (d *Doc) replaceFar(lo, hi int64, text string) error {
 	if d.ReadOnly() {
 		return ErrBusy
 	}
-	d.pushUndo()
+	if !d.fitsSave(int64(len(text)), 1) {
+		return ErrSaveFirst
+	}
+	d.pushUndo(lo, hi, int64(len(text)))
 	d.joinable = false
 	d.replace(lo, hi, text)
 	d.anchor, d.caret = lo+int64(len(text)), lo+int64(len(text))
@@ -114,32 +116,6 @@ type findState struct {
 	folded  []byte
 }
 
-// foldInto writes text with each rune in lower case to dst. A rune whose
-// lower case has another UTF-8 length stays as it is, so each byte offset in
-// dst is the offset of the same byte in text.
-func foldInto(dst, text []byte) []byte {
-	dst = slices.Grow(dst[:0], len(text))
-	for i := 0; i < len(text); {
-		c := text[i]
-		if c < utf8.RuneSelf {
-			if 'A' <= c && c <= 'Z' {
-				c += 'a' - 'A'
-			}
-			dst = append(dst, c)
-			i++
-			continue
-		}
-		r, n := utf8.DecodeRune(text[i:])
-		if l := unicode.ToLower(r); l != r && utf8.RuneLen(l) == n {
-			dst = utf8.AppendRune(dst, l)
-		} else {
-			dst = append(dst, text[i:i+n]...)
-		}
-		i += n
-	}
-	return dst
-}
-
 // FindStatus is where a search stands.
 type FindStatus int
 
@@ -162,7 +138,7 @@ func (d *Doc) Find(query string, forward bool) FindStatus {
 		return FindNone
 	}
 	q := []byte(query)
-	fold := bytes.Equal(foldInto(nil, q), q)
+	fold := bytes.Equal(fileindex.FoldInto(nil, q), q)
 	at := max(d.anchor, d.caret)
 	if !forward {
 		at = min(d.anchor, d.caret)
@@ -196,7 +172,7 @@ func (d *Doc) FindStep() FindStatus {
 		return FindRunning
 	}
 	if f.fold {
-		f.folded = foldInto(f.folded, chunk)
+		f.folded = fileindex.FoldInto(f.folded, chunk)
 		chunk = f.folded
 	}
 	var i int

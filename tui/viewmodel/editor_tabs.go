@@ -329,7 +329,7 @@ func (m *App) closeEditorTabForce(path string) {
 
 	// Linked views release their share first; the primary closes the document.
 	for _, v := range m.documentViews(path) {
-		m.Win.CloseTabByID(v.Tab)
+		m.closeDocumentTab(v.Tab)
 		delete(m.EditorState.Views, v.Tab)
 		m.plans.forgetEditor(v.Editor)
 		delete(m.lsp.inlays, v.Editor)

@@ -142,7 +142,9 @@ func TestNotebookNativeMathAndAttachments(t *testing.T) {
 	if !hs.s.NeedsFrame() {
 		t.Fatal("no loading animation while formulas are pending")
 	}
-	hs.pump(func() bool { return !hs.s.NeedsFrame() })
+	// Inline math keeps its text while it renders. The last animated block
+	// can finish first, so observe the actual placements as well.
+	hs.pump(func() bool { return !hs.s.NeedsFrame() && len(hs.s.AppendImagePlacements(nil)) == 5 })
 	want := map[string]bool{"inline:(a_i,b_i)": true, "display:x^2": true, "typst:$ x + y $": true, `display:\sqrt{2}`: true, "typst:$ z $": true}
 	for len(p.requests) > 0 {
 		req := <-p.requests

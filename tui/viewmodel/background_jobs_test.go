@@ -123,8 +123,9 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 	if rows := app.agentSidebarItems(); len(rows) < 2 || rows[1].Detail != "background" {
 		t.Fatalf("Agents list lost the running commands: %+v", rows)
 	}
+	clickActivityControl(t, app, "Background jobs")
 	var button ui.Component
-	for _, child := range projection.backgroundJobs.Children() {
+	for _, child := range app.sessions.projections.jobs.Children() {
 		if strings.Contains(child.Semantics().Label, "selected-job") {
 			button = child
 		}
@@ -194,17 +195,17 @@ func TestBackgroundJobRejectsWrongProjectionOrSettledRow(t *testing.T) {
 	app.ws.AgentMgr().AddOrchestrator("root", &agentstate.State{})
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": owner}
 	app.ActiveSession = owner
-	projection := app.activeSessionProjection()
+	app.activeSessionProjection()
 	job := backgroundjobs.Job{OwnerID: "root", Handle: "job", PID: 123, StartedAt: time.Now(), Status: "running"}
 	if app.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: backgroundjobs.New(app.Theme), Job: job}) != nil {
 		t.Fatal("wrong projection submitted termination")
 	}
 	job.Status = "completed"
-	if app.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: projection.backgroundJobs, Job: job}) != nil {
+	if app.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: app.sessions.projections.jobs, Job: job}) != nil {
 		t.Fatal("settled row submitted termination")
 	}
 	job.Status, job.OwnerID = "running", "missing"
-	if app.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: projection.backgroundJobs, Job: job}) != nil {
+	if app.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: app.sessions.projections.jobs, Job: job}) != nil {
 		t.Fatal("missing owner submitted termination")
 	}
 }
@@ -229,14 +230,15 @@ func TestBackgroundJobNoticesOnlyUpdateShellProjection(t *testing.T) {
 		t.Fatalf("shell projection wrote canonical command status: version %d -> %d; notices=%d operations=%d",
 			version, center.Version(), len(center.Notifications(true)), len(center.Operations()))
 	}
-	projection := app.activeSessionProjection()
-	if projection.backgroundJobs.VisibleCount() != 2 {
+	app.activeSessionProjection()
+	if app.sessions.projections.jobs.VisibleCount() != 2 {
 		t.Fatal("command status was not projected into the background jobs panel")
 	}
 	app.width, app.height = 120, 35
 	app.compositor.Resize(app.width, app.height)
 	app.Tree.Visible = false
 	app.forceFrame()
+	app.toggleJobs()
 	painted := rendering.StripAnsi(app.View().RenderContent())
 	if !strings.Contains(painted, "failed-job") || !strings.Contains(painted, "Failed") || !strings.Contains(painted, "running-job") {
 		t.Fatalf("projected command rows missing from rendered panel:\n%s", painted)

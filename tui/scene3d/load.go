@@ -33,33 +33,53 @@ func LoadWithResources(name string, data []byte, read ReadResource) (*Scene, err
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%w: %d bytes, the limit is %d", ErrTooLarge, len(data), MaxBytes)
 	}
+	return load(name, data, read, false)
+}
+
+// LoadFile parses a file snapshot, including mapped geometry and buffers.
+// Nothing in the returned scene retains the input. The geometry limits apply
+// to the decoded scene, not to padding, comments or unused buffer regions.
+func LoadFile(name string, data []byte, read ReadResource) (*Scene, error) {
+	s, err := load(name, data, read, true)
+	if err == nil {
+		s.measureFile()
+	}
+	return s, err
+}
+
+func (s *Scene) measureFile() {
+	bounds := s.Bounds()
+	s.fileBounds = &bounds
+}
+
+func load(name string, data []byte, read ReadResource, file bool) (*Scene, error) {
 	var s *Scene
 	var err error
 	ext := strings.ToLower(filepath.Ext(name))
 	head := bytes.TrimLeft(bytes.TrimPrefix(data[:min(len(data), 512)], []byte("\xef\xbb\xbf")), " \t\r\n")
 	switch {
 	case bytes.HasPrefix(data, []byte(glbMagic)) || ext == ".gltf" || ext == ".glb":
-		s, err = LoadGLTF(data, read)
+		s, err = loadGLTF(data, read, file)
 	case bytes.HasPrefix(data, []byte("ply\n")) || bytes.HasPrefix(data, []byte("ply\r\n")):
-		s, err = LoadPLY(data)
+		s, err = loadPLY(data)
 	case offHeader(head):
-		s, err = LoadOFF(data)
+		s, err = loadOFF(data)
 	case binarySTLSize(data):
-		s, err = LoadSTL(data)
+		s, err = loadSTL(data)
 	case ext == ".stl":
-		s, err = LoadSTL(data)
+		s, err = loadSTL(data)
 	case ext == ".ply":
-		s, err = LoadPLY(data)
+		s, err = loadPLY(data)
 	case ext == ".off":
-		s, err = LoadOFF(data)
+		s, err = loadOFF(data)
 	case ext == ".obj":
-		s, err = LoadOBJ(data)
+		s, err = loadOBJ(data)
 	case len(head) > 0 && head[0] == '{':
 		s, err = FromPlotly(data)
 	case bytes.HasPrefix(head, []byte("solid")):
-		s, err = LoadSTL(data)
+		s, err = loadSTL(data)
 	case looksLikeOBJ(data):
-		s, err = LoadOBJ(data)
+		s, err = loadOBJ(data)
 	default:
 		return nil, ErrFormat
 	}

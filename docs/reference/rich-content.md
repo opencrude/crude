@@ -90,6 +90,10 @@ budget, and it shows a trace, not a document.
   a cache hit: wazero checks the module, version, platform and CPU. An unsafe
   cache disables disk reuse and speculative compilation, not rendering.
   Compilation never grants guest imports or shares a drawing's memory.
+  An exclusively held SVG, Mermaid or Typst instance retains its own
+  exported function handles. A lookup allocates a Wasm call stack. Do not
+  allocate another stack for each file of a package or share a handle
+  across instances. Each invocation still uses the current time budget.
   The pinned [wazero interrupt change](https://github.com/wazero/wazero/pull/2533)
   keeps cancellation checks in compiled loops and at function entry.
   Wazero reads the required version, not the replacement, from Go build
@@ -138,9 +142,13 @@ budget, and it shows a trace, not a document.
   document only through a `pdfdoc.Source`, and its output is pixels and text
   that Crude checks. Tiles share viewport-aligned strips of the page, not
   a decode of the next page beneath the viewport. Superseded decodes are
-  cancelled. Find and selection multiply highlights into a copy of the
-  original paper, without another PDFium render. On Kitty and Sixel, only the affected
-  cell rectangle covers the clean picture. Clearing it restores the original.
+  cancelled. Find and selection tint the clean displayed pixels, without
+  another PDFium render or color analysis. Loose glyph boxes join in either
+  direction on a line, not across a column gutter. Overlaps always read the
+  same original pixel. On Kitty and Sixel, short highlights use one patch.
+  Longer highlights use disjoint two-row bands within a tile. The worker
+  reuses unchanged bands and their terminal identities. Clearing a selection
+  restores the underlying tile without waiting for a worker.
   Fully read, password-free PDFs up to 8 MiB share snapshots after a fresh
   authorized read and a byte comparison. Larger or password-protected opens
   have private identities. Paths, timestamps and partial hashes never establish
@@ -182,8 +190,13 @@ budget, and it shows a trace, not a document.
   in pixels and encoded PNG data. Larger pictures and overflow stay on
   the drawing worker. No disk write runs on the input or paint path.
 - **Layout.** A picture takes its own rows before the text of its block,
-  with its description beside it. A click on it opens the link around it
-  (a badge) or the image's file; an embedded image opens nothing. An image
+  with its description beside it. A reader keeps the link around a badge
+  or opens the image's file. In live Preview, a plain click on a rendered
+  image opens the original through the standard image window. A press
+  reserves the painted hit, including rows below the baseline. Release
+  must still hit that image without a drag or revision change. An embedded
+  picture opens from its original data on the image worker; its address is
+  never a terminal hyperlink, file name, tab title or saved path. An image
   that is not ready, too wide or not drawable stays in the text as a link.
   Editor popovers show at most four pictures of at most six rows; the chat
   at most 24 rows; a preview at most 32 rows.
@@ -200,13 +213,15 @@ budget, and it shows a trace, not a document.
   Paint only native Kitty or Sixel cells above the heading when they fit.
   Never reserve space or paint a character preview for this decoration.
 - **Errand ring.** A picture worker draws the star, track and remaining arc
-  together at the measured size of three cells by one row. Subpixel coverage
-  smooths the edges. Transparent pixels show the actual header background.
+  together on a transparent four-column, three-row canvas. Subpixel coverage
+  smooths the edges. Transparent pixels show the actual rail background.
   The cache key includes the protocol, pixel geometry, theme inks, percentage
   and activity phase. The mounted action publishes the picture it painted.
   Windows Terminal reports a virtual 10×20 Sixel grid. The same font
-  probe that identifies the active face estimates the display aspect from
-  its nominal 12 pt metrics. Only the pixel drawing uses that estimate.
+  probe that identifies the active face measures the unrounded line-to-cell
+  ratio and the ink centers of the folder and gear. The ring shares their
+  axis even when patched icons extend beyond their advance. This changes
+  only pixel drawing, not cell widths, tab layout or hit targets.
   Custom zoom or line spacing can still change its apparent shape.
   While a new picture is pending or unavailable it paints the current
   theme's font or Braille ring, never a previous reading or palette.
@@ -302,32 +317,32 @@ pane. `tui/recolor` ports Dark Reader's algorithms
 ([darkreader/darkreader](https://github.com/darkreader/darkreader), MIT) and
 anchors them to the theme; every surface uses it.
 
-- **Filter.** Dark Reader's dark filter (`invertNHue`) inverts lightness and
-  keeps hue. Its black and white then map to the theme's text and background
-  colors exactly, so adapted paper has no seam with the pane.
+- **Filter.** Neutral paper and ink map to the theme's background and text
+  colors. For colored ink, reflect HSL lightness by shifting all channels
+  together. Lift dark, saturated strokes toward white along the same hue.
+  A red or blue legend must not turn into its complementary color.
 - **Analysis.** Dark Reader's image analysis samples at most 32 × 32 pixels
   without smoothing and finds dark, light, transparent and solid pictures.
   Crude adds two measures from the source pixels: how rarely colors repeat
-  and how many neighbor changes are gradual shading. Drawings, plots and
+  and how many changes across short spans are gradual shading. Drawings, plots and
   scans repeat flat colors and change in steps; photographs and renderings
   do neither.
 - **Choice.** As Dark Reader does, a light opaque picture, a solid one and
   dark ink on transparency adapt; Crude also adapts transparent pictures with
   more dark ink than light content. A photograph keeps its colors, as Word
   and Chrome's automatic dark mode keep them. A photograph or rendering with a
-  white edge, such as an object on white paper, keeps its subject and gives
-  only its white backdrop the page color: the near-white area connected to the
-  picture's edges, and on a pure white backdrop also the large pure white
-  gaps the subject encloses, such as between the legs of a stand. Small
-  white inside the subject, such as a highlight, stays white. A picture made
-  for a dark background stays as it is.
-- **PDF pages** adapt with their highlights, which go on the paper first.
+  white edge keeps the subject. A bounded scan of connected regions adapts
+  the backing paper and isolated labels. Enclosed white areas with gradual
+  shading stay bright, even when large. Sharp-edged gaps can take the paper
+  color. At antialiased edges only the white contribution is replaced.
+  Pictures made for a dark background stay as they are.
+- **PDF pages** adapt on the sheet worker before tile cropping.
   PDFium's page objects locate raster images, including images inside forms;
   the first unmarked strip that shows an image supplies its color sample.
   Tiles and zoom levels share that decision without rendering the page a
-  second time. Kept images stay exact. Text over a white backdrop
-  takes the page ink before the backdrop adapts. The choice is in the tile's
-  cache key.
+  second time. A strip boundary is not a picture edge. The theme is part
+  of both sheet and tile identities. Press **I** to inspect the printed
+  colors in one pane when color has a precise meaning.
 - **Pictures in documents.** Markdown and notebook images, SVG images, Mermaid
   diagrams and Typst parts fit through `imagepreview`, and its cache keys
   include the page. A Mermaid diagram that picks its own light theme adapts

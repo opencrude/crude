@@ -24,8 +24,8 @@ type navGroup uint8
 
 const (
 	navPlaces navGroup = iota // the sidebar tools
-	navWork                   // tabs, terminals, Git and commands
-	navPinned                 // Settings, at the bottom of the drawer
+	navWork                   // terminals, Git and commands
+	navPinned                 // Errand and Settings, at the bottom of the drawer
 )
 
 // navDestination is one place or action of the shell navigation. The
@@ -60,6 +60,13 @@ func (m *App) navigationDestinations() []navDestination {
 			}
 		}
 		if view == activitySettings {
+			if style, ok := m.errandStyle(); ok {
+				e := navDestination{id: activitybar.ActionErrand, label: "Errand", icon: m.rootHost.Tokens().Glyphs().Errand, group: navPinned, run: m.openErrandMenu, danger: style.Ink == ui.ColorWarning}
+				if style.Ring.Known {
+					e.badge = fmt.Sprintf("%d%%", style.Ring.Percent)
+				}
+				list = append(list, e)
+			}
 			d.group = navPinned
 		}
 		list = append(list, d)
@@ -74,10 +81,6 @@ func (m *App) navigationDestinations() []navDestination {
 			return run()
 		}}
 	}
-	tabs := work("tabs", "Open tabs", "\uf24d", "", func() tea.Cmd { return m.openWorkspaceTabs("") })
-	if n := m.Win.TabCount(); n > 0 {
-		tabs.badge = fmt.Sprint(n)
-	}
 	git := work("git", "Git", "\ue725", "", m.toggleGitPanel)
 	git.active = m.gitPanelOpen()
 	if m.git.panel != nil {
@@ -85,7 +88,7 @@ func (m *App) navigationDestinations() []navDestination {
 			git.badge = fmt.Sprint(n)
 		}
 	}
-	list = append(list, tabs,
+	list = append(list,
 		work("terminal", "Terminal", "\uf120", "", func() tea.Cmd { m.openTerminalPicker(); return nil }),
 		git,
 		work("palette", "Command Palette", "\uf0e7", "", func() tea.Cmd { _, cmd := m.toggleCommandPalette(); return cmd }))
@@ -171,10 +174,9 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 		dock = []shellfooter.Segment{
 			place("Files", "phone.files", activityFiles.Icon(true), shown(activityFiles)),
 			place("Agents", "phone.agents", activityAgents.Icon(true), shown(activityAgents)),
-			place("Tabs", "phone.tabs", "\uf24d", false),
 			place("More", "footer-more", "\uf141", false),
 		}
-		dock[3].Attention = more.Attention
+		dock[len(dock)-1].Attention = more.Attention
 		if path := m.EditorState.ActiveView; path != "" && !m.sidebarHostVisible() && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
 			edit, save := place("Edit", "phone.edit", "\uf040", false), place("Save", "phone.save", "\uf0c7", false)
 			edit.TargetID, save.TargetID = path, path
@@ -187,7 +189,7 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 	if m.usableWidth() >= 40 {
 		right = append(right, pill("Files", "phone.files"), pill("Agents", "phone.agents"))
 	}
-	right = append(right, pill("Tabs", "phone.tabs"), more)
+	right = append(right, more)
 	if m.sidebarHostVisible() || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
 		return dock, right
 	}
@@ -222,15 +224,15 @@ func (m *App) compactPrimary() shellfooter.Segment {
 			s.Text = "Stopping…"
 		} else if target := m.currentStopTarget(id); target.agent != "" {
 			s.Text, s.Action, s.FillRole = "Stop", "phone.stop", ui.ColorError
-			s.TargetID = fmt.Sprintf("%d:%d:%d:%q:%q:%q:%q", target.workspace, target.turn, target.recovery, target.agent, target.operation, target.incident, target.block)
+			s.TargetID = target.key()
 			return s
 		}
-	} else if !blocked && !draft.Sending() {
+	} else if !blocked && !draft.Sending() && !draft.SlashActive() && !draft.MentionActive() {
 		if steering {
 			s.Text = "Send follow-up"
 		}
 		s.Action = "phone.send"
-		s.TargetID = fmt.Sprintf("%s:%d:%d:%t", id, draft.DraftEpoch(), draft.DraftRevision(), steering)
+		s.TargetID = fmt.Sprintf("%d:%q:%d:%d:%t:%s", m.workspaces.switchGen.Load(), id, draft.DraftEpoch(), draft.DraftRevision(), steering, m.currentStopTarget(id).key())
 		return s
 	}
 	s.Role = ui.ColorMuted
@@ -239,7 +241,7 @@ func (m *App) compactPrimary() shellfooter.Segment {
 
 // The posted action must still belong to the same draft, file, or exact run.
 func (m *App) runCompactAction(action, target string) tea.Cmd {
-	if !m.compactShell() || m.sidebarHostVisible() || m.focusedPopup() != nil || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
+	if !m.compactShell() && action != "phone.send" || m.compactShell() && m.sidebarHostVisible() || m.focusedPopup() != nil || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
 		return nil
 	}
 	if action == "phone.edit" {

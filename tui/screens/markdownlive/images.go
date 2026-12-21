@@ -13,9 +13,10 @@ const maxImageRows = 32
 
 // placedPicture is a picture with the source offset of its image.
 type placedPicture struct {
-	pic     *ui.Picture
-	start   int
-	loading bool
+	pic        *ui.Picture
+	link       string
+	start, end int
+	loading    bool
 }
 
 // paragraphPictures returns the pictures of a paragraph that holds only
@@ -51,7 +52,7 @@ func (c *layoutCtx) paragraphPictures(n *mdsyntax.Node, room int) []placedPictur
 		if got.picture == nil {
 			return nil
 		}
-		out = append(out, placedPicture{pic: got.picture, start: img.Start, loading: got.pending})
+		out = append(out, placedPicture{pic: got.picture, link: img.Link.Destination, start: img.Start, end: img.End, loading: got.pending})
 	}
 	return out
 }
@@ -97,7 +98,14 @@ func (c *layoutCtx) pictureLine(pics []placedPicture, first, cont []vcell, out *
 					continue
 				}
 				pc := vcell{width: uint8(min(p.pic.Cols, 255)), pic: p.pic, picRow: int16(k), loading: p.loading, src: -1, end: -1}
-				if k == 0 && p.start >= 0 {
+				if !p.loading {
+					pc.link, pc.image = p.link, true
+				}
+				if p.start >= 0 && c.reader == nil && !p.loading {
+					// Hit the whole image on any row, but keep one caret stop.
+					pc.src, pc.end = int32(c.rel(p.start)), int32(c.rel(p.end))
+					pc.offBaseline = k != 0
+				} else if k == 0 && p.start >= 0 {
 					pc.src, pc.end = int32(c.rel(p.start)), int32(c.rel(p.start))
 				}
 				r.cells = append(r.cells, pc)

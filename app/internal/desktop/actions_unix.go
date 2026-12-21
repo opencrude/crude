@@ -117,7 +117,7 @@ func executable(path string) bool {
 	return err == nil
 }
 
-func openWindows(ctx context.Context, program string, paths []string) error {
+func openWindows(ctx context.Context, program, option string, paths, env []string) error {
 	terminal, prefix, err := terminalCommand(program)
 	if err != nil {
 		return err
@@ -126,7 +126,8 @@ func openWindows(ctx context.Context, program string, paths []string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		cmd := exec.Command(terminal, append(prefix, "--", path)...)
+		cmd := exec.Command(terminal, append(prefix, option, path)...)
+		cmd.Env = env
 		if err := cmd.Start(); err != nil {
 			return fmt.Errorf("open Crude in %s: %w", terminal, err)
 		}

@@ -116,6 +116,20 @@ func (r *composerDraftRecord) read(c *composerDraftClient, ctx context.Context) 
 	return record, err
 }
 
+// empty checks an unresolved private draft on the same lane as load and save.
+func (r *composerDraftRecord) empty(ctx context.Context, c *composerDraftClient) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c == nil || r.pending != nil || r.forgotten {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, composerDraftIOTimeout)
+	defer cancel()
+	record, err := r.read(c, ctx)
+	d := record.Draft
+	return err == nil && d.Text == "" && len(d.RefIDs) == 0 && len(d.Spans) == 0
+}
+
 func (r *composerDraftRecord) load(c *composerDraftClient) ([]byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

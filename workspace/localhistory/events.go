@@ -18,15 +18,16 @@ import (
 // changed since the snapshot before it. A full snapshot is compared with the
 // previous full snapshot. A scoped safety copy observes only its own paths.
 type Event struct {
-	ID        string   `json:"id"`
-	BaseID    string   `json:"base_id,omitempty"`
-	CreatedAt int64    `json:"created_unix_ns"`
-	Kind      string   `json:"kind"`
-	Label     string   `json:"label,omitempty"`
-	SessionID string   `json:"session_id,omitempty"`
-	MessageID string   `json:"message_id,omitempty"`
-	AgentIDs  []string `json:"agent_ids,omitempty"`
-	Paths     []string `json:"paths,omitempty"`
+	ID         string   `json:"id"`
+	BaseID     string   `json:"base_id,omitempty"`
+	CreatedAt  int64    `json:"created_unix_ns"`
+	Kind       string   `json:"kind"`
+	Label      string   `json:"label,omitempty"`
+	SessionID  string   `json:"session_id,omitempty"`
+	MessageID  string   `json:"message_id,omitempty"`
+	AgentIDs   []string `json:"agent_ids,omitempty"`
+	AgentNames []string `json:"agent_names,omitempty"` // optional labels in AgentIDs order
+	Paths      []string `json:"paths,omitempty"`
 }
 
 // EventQuery selects one event's files, a page at a time. After is the last

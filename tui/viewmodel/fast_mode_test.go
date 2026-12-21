@@ -366,7 +366,7 @@ func TestSpeedCommandsOnChatGPTAccountReachTheRequest(t *testing.T) {
 	})
 	one := newRemoteJourneyShell(t, runtime, t.TempDir())
 	id := remoteJourneyCreate(t, one)
-	models, err := one.app.ws.PrepareAccountModels("openai", "test", "", "")()
+	models, err := one.app.ws.PrepareAccountModels("openai", "test", "", "")(t.Context())
 	if err != nil || len(models) != 1 || models[0].Tiers == nil {
 		t.Fatalf("Codex model listing: %v, %v", models, err)
 	}

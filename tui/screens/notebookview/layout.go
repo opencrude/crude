@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"crude/text/nbformat"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
 )
 
@@ -54,7 +55,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.dirty = false
 	s.layoutSeq++
-	var buttons [buttonCount]ui.Component
+	s.buttons[commandsButton].SetSelected(s.commandsOpen)
+	s.buttons[kernelButton].SetSelected(s.chooserOpen)
+	var buttons [buttonCount]panelchrome.ViewerTool
 	for i, b := range s.buttons {
 		buttons[i] = b
 	}

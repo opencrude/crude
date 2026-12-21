@@ -113,8 +113,13 @@ func TestConnectedActivationJobControls(t *testing.T) {
 	// No steering: the turn finishes on its own while the HTTP handshake is
 	// still held, because activation never waits inside the tool call.
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		app.View()
+		return requests.Load() >= 4 && app.sessions.projections.jobs.VisibleCount() == 3
+	})
+	clickActivityControl(t, app, "Background jobs")
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		view := rendering.StripAnsi(app.View().RenderContent())
-		return strings.Contains(view, "Background jobs") && requests.Load() >= 4 && app.activeSessionProjection().backgroundJobs.VisibleCount() == 3 &&
+		return strings.Contains(view, "STATUS") &&
 			strings.Contains(view, "Server exited before it answered")
 	})
 	select {
@@ -232,7 +237,7 @@ func (m *activationCapture) motionReady() bool {
 				text.WriteRune(c.Char)
 			}
 			row := text.String()
-			if !strings.Contains(row, phase) || !strings.Contains(row, "Output") {
+			if !strings.Contains(row, phase) || (!strings.Contains(row, "Output") && !strings.Contains(row, "\uf120")) {
 				continue
 			}
 			for i, glyph := range []rune("◜◝◞◟") {
@@ -306,6 +311,7 @@ func TestMeasuredJobMotionVisualAcceptance(t *testing.T) {
 		{Handle: "auto-2", TaskID: "download", Command: "Review guide", Status: commandrun.AsyncRunning, StartedAt: now.Add(-2 * time.Second), Progress: command.Progress{Phase: "Downloading skill", Current: 42, Total: 100}},
 		{Handle: "auto-3", TaskID: "failed", Command: "Local server", Status: commandrun.AsyncFailed, StartedAt: now.Add(-time.Second), EndedAt: now, Error: "Missing command. Check the launch arguments."},
 	}, now)
+	app.toggleJobs()
 	model := &activationCapture{App: app, evidence: os.Getenv("CRUDE_CAPTURE_EVIDENCE"), phase: "Downloading"}
 	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
 	app.SetProgram(program)

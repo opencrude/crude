@@ -32,7 +32,7 @@ func CompiledGuidance(digest string, sourceBytes int, manifest, ledger string) s
 </instruction_ledger>
 <rule>Crude read every source byte and compiled bounded chunks before normal project work. The ledger governs normal work; use targeted file reads only when exact wording is needed. No unrelated documentation is implied.</rule>
 %s
-</loaded_project_guidance>`, digest, sourceBytes, XMLText(manifest), XMLText(ledger), GuidanceIntakeComplete)
+</loaded_project_guidance>`, digest, sourceBytes, xmlBody(manifest), xmlBody(ledger), GuidanceIntakeComplete)
 }
 
 // GuidanceDeferredResult explains an unexecuted call after a rule change.

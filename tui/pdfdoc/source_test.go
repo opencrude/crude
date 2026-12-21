@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -127,4 +128,47 @@ func TestOpenOverRangeSourceAndFile(t *testing.T) {
 	if n := len(local.Info().Outline); n != 20 {
 		t.Fatalf("outline = %d", n)
 	}
+}
+
+// A large zero-filled whitespace gap before xref is legal PDF. Supply that
+// gap virtually so the test fails if the engine attempts a sequential read.
+func TestMultiGiBPDFReadsOnlyDemandedBlocks(t *testing.T) {
+	data := testpdf.Book(2200).Bytes()
+	at := bytes.LastIndex(data, []byte("\nxref\n")) + 1
+	if at <= 0 {
+		t.Fatal("missing xref")
+	}
+	const gap = int64(3) << 30
+	trailer := bytes.Replace(data[at:], []byte(fmt.Sprintf("startxref\n%d", at)), []byte(fmt.Sprintf("startxref\n%d", gap+int64(at))), 1)
+	var fetched atomic.Int64
+	src, err := NewRangeSource(t.Context(), func(_ context.Context, off, limit int64, _ string) ([]byte, int64, string, error) {
+		size := int64(at) + gap + int64(len(trailer))
+		n := min(size-off, limit)
+		if fetched.Add(n) > 24<<20 {
+			return nil, 0, "", errors.New("read unrelated PDF data")
+		}
+		b := make([]byte, n)
+		if off < int64(at) {
+			copy(b, data[off:at])
+		}
+		if x := int64(at) + gap; off+n > x {
+			copy(b[max(0, x-off):], trailer[max(0, off-x):])
+		}
+		return b, size, "large", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := OpenPreview(t.Context(), src, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer doc.Close()
+	for _, page := range []int{0, 2199, 1023, 7} {
+		text, err := doc.Plain(t.Context(), page)
+		if err != nil || !strings.Contains(text, fmt.Sprintf("page %d:", page+1)) {
+			t.Fatalf("page %d: %.44q %v", page, text, err)
+		}
+	}
+	t.Logf("%d bytes requested for %d byte document", fetched.Load(), src.Size())
 }

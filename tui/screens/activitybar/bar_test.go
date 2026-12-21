@@ -255,8 +255,8 @@ func TestAgentsIconIsRobotNotCogs(t *testing.T) {
 	if got := ViewAgents.Icon(true); got != "\U000f06a9" {
 		t.Fatalf("nerd-font agents icon=%q want nf-md-robot", got)
 	}
-	if got := SettingsIcon(true); got != "\uf085" {
-		t.Fatalf("nerd-font settings icon=%q want nf-fa-cogs", got)
+	if got := SettingsIcon(true); got != "\ueb51" {
+		t.Fatalf("nerd-font settings icon=%q want nf-cod-gear", got)
 	}
 }
 

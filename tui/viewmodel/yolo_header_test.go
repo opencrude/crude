@@ -23,7 +23,7 @@ func TestYoloHeaderFollowsDisplayedAgentNotLastSession(t *testing.T) {
 				t.Helper()
 				app.paintShellFrame()
 				text := rowText(app, 0)
-				if strings.Contains(text, "YOLO") != want {
+				if strings.Contains(text, "Full Access") != want {
 					t.Fatalf("YOLO=%t header=%q", want, text)
 				}
 			}
@@ -70,7 +70,7 @@ func TestYoloHeaderDoesNotFollowAgentIntoTerminalPlacements(t *testing.T) {
 	check := func() {
 		t.Helper()
 		app.paintShellFrame()
-		if text := rowText(app, 0); strings.Contains(text, "YOLO") {
+		if text := rowText(app, 0); strings.Contains(text, "Full Access") {
 			t.Fatalf("terminal borrowed agent policy: %q", text)
 		}
 	}

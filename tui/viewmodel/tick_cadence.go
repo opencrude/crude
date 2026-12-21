@@ -65,16 +65,17 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 				continue
 			}
 			deck := group.view.deck.projection
-			if deck == nil || deck.backgroundJobs == nil || !deck.backgroundJobs.NeedsActivityArc() {
+			if deck == nil || m.sessions.projections == nil || m.sessions.projections.jobsDock != deck || !m.sessions.projections.jobs.NeedsActivityArc() {
 				continue
 			}
-			if panel := deck.deck.Active(); panel != nil && panel.Content == deck.backgroundJobs {
+			if panel := deck.deck.Active(); panel != nil && panel.Content == m.sessions.projections.jobs {
 				return ui.ActivityArcDelay(int(now.UnixMilli()))
 			}
 		}
 	}
 	delay := agentstate.IdleTickInterval
-	if m.headerScreen != nil && m.headerScreen.NeedsAnimation() {
+	if m.headerScreen != nil && m.headerScreen.NeedsAnimation() ||
+		!m.compactShell() && m.activity.bar != nil && m.activity.bar.NeedsAnimation() {
 		phase := time.Duration(ui.ActivityBlinkPhaseMillis) * time.Millisecond
 		delay = min(delay, phase-time.Duration(now.UnixMilli()%ui.ActivityBlinkPhaseMillis)*time.Millisecond)
 	}

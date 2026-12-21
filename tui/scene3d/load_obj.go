@@ -13,6 +13,10 @@ func LoadOBJ(data []byte) (*Scene, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%w: %d bytes", ErrTooLarge, len(data))
 	}
+	return loadOBJ(data)
+}
+
+func loadOBJ(data []byte) (*Scene, error) {
 	mesh := &Mesh{}
 	lines := &LineSet{Color: color.RGBA{R: 230, G: 230, B: 230, A: 255}, Width: 1}
 	points := &PointSet{Color: color.RGBA{R: 230, G: 230, B: 230, A: 255}, Size: 4}

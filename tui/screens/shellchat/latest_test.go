@@ -249,3 +249,37 @@ func TestLatestBandCannotStealCapturedGestures(t *testing.T) {
 		})
 	}
 }
+
+func TestFinishedTurnReviewUsesRightEdgeAndOwnsItsHitTarget(t *testing.T) {
+	for _, w := range []int{120, 38, 22} {
+		const h = 6
+		th := theme.DefaultDark()
+		s, _, _ := latestFixture(th, "turn", w, h, 1)
+		s.SetAgentID("agent")
+		review := TurnReview{AgentID: "agent", SessionID: "session", RunID: "completed", Files: 128, Added: 90999, Removed: 12345}
+		s.SetTurnReview(review)
+		host := ui.NewHost(th, s)
+		host.Resize(w, h)
+		buf := latestPaint(host, w, h)
+		text := PlainRow(buf, h-1, w)
+		bounds := s.review.Bounds()
+		if !strings.Contains(text, "Review") || bounds.X+bounds.W != w-s.layout.padLR || bounds.Y != h-1 {
+			t.Fatalf("%d: %q at %v", w, text, bounds)
+		}
+		if w >= 38 && !strings.Contains(text, "+90999 -12345") {
+			t.Fatalf("lost counts at %d: %q", w, text)
+		}
+		if w == 120 && (!strings.Contains(text, "128 files") || buf.Get(bounds.X+bounds.W-1, h-1).FG != s.tokens.Color(ui.ColorDiffDeletion)) {
+			t.Fatalf("missing colored review: %q", text)
+		}
+		for _, result := range []ui.EventResult{host.Handle(tea.MouseClickMsg{X: bounds.X + bounds.W - 1, Y: h - 1, Button: tea.MouseLeft}), host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})} {
+			if result.Action == nil || result.Action.ID != ReviewAction || result.Action.Payload != review {
+				t.Fatalf("wrong target: %+v", result.Action)
+			}
+		}
+		s.SetActivity(statuscenter.AgentActivityView{Active: true, Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentThinking}}, 1)
+		if strings.Contains(PlainRow(latestPaint(host, w, h), h-1, w), "Review") || host.Component(s.review.ID()) != nil {
+			t.Fatal("active turn retained a stale review")
+		}
+	}
+}

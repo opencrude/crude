@@ -172,6 +172,11 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 			if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 				return rpccall.Fault(request, fault.Code, fault.Message)
 			}
+			if request.Method == coreprotocol.ClientFilesSplice || request.Method == coreprotocol.ClientFilesReadRange {
+				if reason := usertext.Reason(err); reason != "" {
+					return rpccall.Fault(request, coreprotocol.FaultOpenFile, reason)
+				}
+			}
 			return rpccall.Fault(request, "files_failed", err.Error())
 		}
 		return rpccall.RespondValue(request, value)

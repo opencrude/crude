@@ -19,6 +19,13 @@ in-process interactive CLI fallback. Connected startup is not universal resource
 work after a core crash. Validation and release evidence live in the active plans,
 not in a wire-version compatibility promise.
 
+`agent.review` sets the session tree's live Auto Review override (on, off or
+inherit), leaves YOLO and wakes waiting permission checks. It cannot enable
+YOLO. `agent.child_connection` resolves a child in the named session at the
+captured turn generation. It uses the parent-checked connection path. Both
+are journaled worker operations. Shells render the published review choice
+and pending child connection, not an optimistic local edit.
+
 Same-build startup publishes one immutable staged executable under the data
 directory using atomic no-replace hard-link publication. Concurrent losers never
 replace the inode another shell is executing. Verify a closed candidate against
@@ -560,7 +567,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 |---|---|
 | Detached startup | `startup.inspect`, `.browse`, `.catalog`, `.save`, `.onboarding` |
 | Workspace | `workspace.attach`, `.detach`, `.snapshot`, `.delete_preview`, `.delete_saved`, `.restore_deleted`; `agent.changes`; Workspace panel data `workspace.usage` (model use summed from every session and sub-agent database, cached per database by size and modification time), `.storage` (the workspace folder measured by kind), `.agent-report` (one saved conversation read-only: disk use, running spend, main-agent context use, prompts and steering by hour and day, tool use) and the journaled `.cleanup` (temporary files of sessions the core has not loaded, Local History retention, worktree cleanup with the normal retention check) |
-| Session/agent | `session.create`, `.open`, `.ensure`, `.list`, `.snapshots`; `agent.submit`, `.steer`, `.decide`, `.cancel`, `.terminate`, `.yolo`, `.plan_mode`, `.plan_review_open`, `.plan_comment`, `.plan_review_settle`, `.goal`, `.loop`, `.recover`, `.recover_cancel`, `.stop_command`, `.compact`, `.append_messages` |
+| Session/agent | `session.create`, `.open`, `.ensure`, `.list`, `.snapshots`; `agent.submit`, `.steer`, `.decide`, `.cancel`, `.terminate`, `.close_unused`, `.yolo`, `.plan_mode`, `.plan_review_open`, `.plan_comment`, `.plan_review_settle`, `.goal`, `.loop`, `.recover`, `.recover_cancel`, `.stop_command`, `.compact`, `.append_messages` |
 | Receipts | `request.receipt`, `request.cancel` (exact in-flight job) |
 | LSP | `lsp.snapshot`, `.notify_watched_files_changed`, `.set_active_file`, `.start_for_workspace`, `.stop`, `.restart_server`, `.control_servers`, `.navigation`, `.navigation_target`, `.completions`, `.completion_inspect`, `.completion_release`, `.inlay_hints`, `.inlay_inspect`, `.inlay_release`, `.document_symbols`, `.hover`, `.signature_help`; retained actions `.code_actions`, `.action_preview`, `.actions_release`; reviewed `.rename_preview`, `.edit_apply`, `.edit_release`, `.edit_receipt` |
 | Status | `status.snapshot`, `status.mutate` (notifications/issues/operations); shell transients stay local |
@@ -570,12 +577,12 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Notebook kernels | `notebook.kernel_specs` (offline inventory or explicit source change with a write-only URL), `.kernel_list`, `.kernel_start`, `.kernel_execute`, `.kernel_events` (long poll), `.kernel_input`, `.kernel_interrupt`, `.kernel_restart`, `.kernel_shutdown`, `.kernel_complete`; see [shell port](shell-port.md#notebookkernels) |
 | Terminals | `terminal.list`, `.create`, `.rows`, `.control`, `.release`, `.close`; terminal grid topics and ordered lease input streams; explicit typed input/resize commands remain available |
 | Files | browse/catalog, chunked reads, create/folder/rename/delete/edit/search, canonical `files.replace_plan`, saved workspace listing and retained activity and resource reads |
-| Local History | timeline/file/stats, `history.events` (points with changed paths) and `.event_changes` (one point's file versions, paged), `.agent_receipts` (with exact recorded versions), operation/path/message/agent plans, apply/verify/prune/capture |
+| Local History | timeline/file/stats, `history.events` (points with changed paths and saved author names in agent ID order) and `.event_changes` (one point's file versions, paged), `.agent_receipts` (individual edits, or net changes and line totals for one run or restored prompt, with exact recorded versions), operation/path/message/agent plans, apply/verify/prune/capture |
 | References | create/import/list, content/media reads, exact content save, rename/delete |
 | Prompt history | `history.list` and `.delete` are application calls; `.record`, `.restore`, `.import-attachment` and `.read-media` keep their exact attachment/session routing. |
 | Clear session | `session.clear-preview` and `session.clear` use the same reviewed session owner as semantic control. |
 | Agent name | `agent.rename` is a journaled lifecycle change. It checks the root session, optional child ID and previous name. The agent and registry topics publish the result. |
-| Git | snapshot/comparison/annotation, reviewed stage/unstage and hunks, staged commit, commit inspection, checkout and reviewed discard |
+| Git | snapshot/comparison/annotation, paged history with pinned tracking tips and reachability labels, reviewed stage/unstage and hunks, staged commit, commit inspection, checkout and reviewed discard |
 | Memory/Board | search/episodes/inspect, revision-fenced pin/forget/correct; Board snapshot/read acknowledgement |
 | Settings | redacted fetch, session read/save/reset/delegation toggle, account change/models, application preference save; `workspace.overrides`, `.overrides_save`, `.startup`. Presentation layout is client-private, never a core method |
 | Capabilities | runtime/snapshot/action, acquisition preview and exact skill-input preparation |
@@ -912,7 +919,12 @@ shell's `client_files.catalog_external` path-only read, with the startup
 picker's visited-entry and path-byte bounds.
 Only `FaultFileTooLarge` offers a paged open. A text file larger than the editor's document limit is read through
 `client_files.read_range` (at most 1 MiB at a byte offset, with the file's
-size and version) and saved through `client_files.splice`. A splice names the
+size and version) and saved through `client_files.splice`. A zero-length
+request can check the version. On a pinned version, `Index` or `Search`
+requests instead scan up to 16 MiB on the host (plus query overlap for
+search). The reply contains sparse checkpoints, line counts and bounded
+markup context or the matching byte offset, not the underlying pages.
+A splice names the
 version it read and lists pieces in order: a non-overlapping, forward range of the old file to keep, or
 new bytes (at most 48 MiB of new bytes and 65,536 pieces in one call). The core
 writes the result to a temporary file and replaces the old file in one step;
@@ -1008,6 +1020,12 @@ history pages, not bytes to parse again. Exact client/epoch/generation leases fe
 resize. Selection, scroll, wrapping-aware copy, focus and dock/floating placement
 are shell-local. OSC 52 writes are offers for explicit client copy, never automatic
 broadcast system-clipboard effects. See [in-app terminals](in-app-terminals.md).
+
+`agent.close_unused` takes an `AgentRequest` and returns a `DecisionResult`.
+It only accepts a never-shared new root from the exact creating client epoch.
+It rechecks emptiness under idle admission, not by inspecting the rendered
+transcript. A refusal leaves the agent live. An accepted close uses the usual
+inventory and session registry publications.
 
 `clientstate` is a separate private composer store keyed by client profile,
 workspace and session, with attachment epochs, record revision CAS and request
@@ -1213,6 +1231,17 @@ come from `coreprotocol.MaxFileRead`, `coreprotocol.ReferenceMaxBytes`,
 limit. Chunks are 256 KiB with a two-minute transfer lifetime. Bulk bytes are neither JSON nor
 connection-private response tokens. Durable command receipts contain typed
 outcomes, not ephemeral transfer tokens.
+
+`WorkspaceUpload` uses the same quota and verified stream as a reference
+upload, but has no session or reference metadata. `files.import` consumes
+the exact owner's stage once and journals the result under the command ID.
+The core verifies the digest again, confines the directory to the workspace,
+checks the leaf, parent identities and open documents, and atomically creates
+a new file without replacement. A reference commit cannot publish a workspace
+stage or vice versa. A disconnected or abandoned stage is discarded on detach
+or expiry (four minutes from admission). Never replay uncertain publication
+as a fresh file operation.
+
 The 64 MiB application-message bound is not permission for arbitrary-size edits;
 each owner validates its own content, collection and transfer limits.
 

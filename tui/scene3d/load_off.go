@@ -39,6 +39,10 @@ func LoadOFF(data []byte) (*Scene, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%w: %d bytes", ErrTooLarge, len(data))
 	}
+	return loadOFF(data)
+}
+
+func loadOFF(data []byte) (*Scene, error) {
 	lines := offLines{data: bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))}
 	f, ok := lines.next()
 	if !ok {

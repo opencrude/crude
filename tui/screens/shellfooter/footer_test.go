@@ -375,7 +375,6 @@ func TestDockSharesTheStripAsWidePressAreas(t *testing.T) {
 	dock := []Segment{
 		{Text: "Files", Icon: "F", Action: "phone.files"},
 		{Text: "Agents", Icon: "A", Action: "phone.agents", Active: true},
-		{Text: "Tabs", Icon: "T", Action: "phone.tabs"},
 		{Text: "More", Icon: "M", Action: "footer-more"},
 		{Text: "Edit", Icon: "E", Action: "phone.edit"},
 		{Text: "Save", Icon: "S", Action: "phone.save"},
@@ -393,7 +392,13 @@ func TestDockSharesTheStripAsWidePressAreas(t *testing.T) {
 			if !ok || r.X != x || r.H != size.H || r.W < size.W/len(dock) || r.W > size.W/len(dock)+1 {
 				t.Fatalf("%+v %s: %+v", size, item.Text, r)
 			}
-			if r.W >= 7 && size.H >= 2 {
+			// All labels disappear together when the smallest share
+			// cannot hold "Agents" and a gap, even on a wider share.
+			if size.W < 7*len(dock) {
+				if got := strings.TrimSpace(rowText(buf, (size.H-1)/2)[x : x+r.W]); got != item.Icon {
+					t.Fatalf("narrow dock: %q, want %q", got, item.Icon)
+				}
+			} else if size.H >= 2 {
 				for y, want := range []string{item.Icon, item.Text} {
 					if got := strings.TrimSpace(rowText(buf, size.H-2+y)[x : x+r.W]); got != want {
 						t.Fatalf("row %d: %q, want %q", y, got, want)

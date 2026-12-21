@@ -63,6 +63,10 @@ overlay: there was no local output delta. The differences are upstream
 formatter reset sequences and the shared width of the definition-list arrow,
 not new wrap rules or relaxed assertions. The upstream issue corpus is included.
 
+Issue 239 uses the text arrow U+1F836. With the Unicode width of one cell,
+both definition rows need one more trailing padding cell to align with
+the term rows. Their wording, style and indentation are unchanged.
+
 The unmapped `block_quote` fixture previously padded an 80-cell box to 81.
 Its baseline now omits only that trailing blank; both source lines, ink and
 quote marker remain unchanged.

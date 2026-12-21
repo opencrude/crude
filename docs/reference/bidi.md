@@ -290,7 +290,7 @@ width. A hairline track and a heavy arc keep the meter readable in one ink.
 `fileicons.CrudeRing` and the build script share the layout. When a native
 [picture](rich-content.md#pictures) is not available, Crude uses these
 glyphs only if the font probe finds this face as a terminal fallback
-([settings](settings.md)); otherwise the header keeps its Braille ring.
+([settings](settings.md)); otherwise the rail uses its Braille ring.
 
 | Window | How Crude RTL is used |
 |---|---|

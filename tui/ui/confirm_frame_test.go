@@ -107,6 +107,32 @@ func TestConfirmTwoLongChoicesFitPhone(t *testing.T) {
 	}
 }
 
+func TestConfirmActionsUseAvailableRowWidth(t *testing.T) {
+	labels := []string{"Paste text", "Attach", "Open", "Copy", "Place…", "Cancel"}
+	for width, want := range map[int]int{76: 1, 50: 2, 40: 3} {
+		spec := ConfirmFrameSpec{Width: width, Question: "Choose a destination."}
+		for _, label := range labels {
+			spec.Buttons = append(spec.Buttons, ConfirmButtonSpec{Label: label})
+		}
+		cw := BuildConfirmFrame(theme.DefaultDark(), spec)
+		w, h := cw.Measure(width, 18)
+		cw.Host().Resize(w, h)
+		cw.Host().Layout()
+		rows := map[int]int{}
+		for i, label := range labels {
+			r, ok := cw.Host().ScreenRect(ConfirmButtonID(i))
+			if !ok || r.W != ButtonWidth(label) || r.Y >= h || r.X < rows[r.Y] || r.X+r.W >= w ||
+				cw.Host().HitTest(r.X+1, r.Y) != ConfirmButtonID(i) {
+				t.Fatalf("%d: %s has invalid hit bounds %+v", width, label, r)
+			}
+			rows[r.Y] = r.X + r.W + 1
+		}
+		if len(rows) != want {
+			t.Errorf("%d: %d rows, want %d", width, len(rows), want)
+		}
+	}
+}
+
 // The tool confirmation's four-button row (with Auto Review) fits inside its
 // 70-column dialog: every button keeps its full label and no button leaves the
 // frame, so the last choice is never clipped.

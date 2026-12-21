@@ -17,7 +17,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/metrics"
-	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/workspacehub"
 )
 
@@ -301,18 +300,14 @@ func TestDenseArchiveJourney(t *testing.T) {
 			}
 		}
 	}
-	// The Workspace panel's lists keep their row while the open sessions
-	// publish updates: the selection must not return to the first row.
-	for _, tab := range []workspacehub.Tab{workspacehub.TabTabs, workspacehub.TabAgents} {
+	// The Agents page keeps its selection while open sessions publish updates.
+	{
+		tab := workspacehub.TabAgents
 		j.scenario = "workspace " + string(tab) + " live"
 		j.launch(app.openWorkspaceHub(tab))
 		j.pump(5*time.Second, 200*time.Millisecond, nil)
 		j.key(tea.KeyEnd, 0)
 		selected := func() string {
-			if page, ok := app.hub.screen.Page(tab).(*statusoverview.Surface); ok {
-				item, _ := page.Selected()
-				return item.ID
-			}
 			item, _ := app.hub.agents.list.SelectedItem()
 			return item.ID
 		}

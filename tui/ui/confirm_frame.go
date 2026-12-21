@@ -92,6 +92,11 @@ type ConfirmFrameSpec struct {
 	// DetailMaxLines caps wrapped detail lines; overflow collapses to a
 	// "…" tail. 0 means no cap.
 	DetailMaxLines int
+	// DetailRows contains pre-wrapped literal rows, e.g. paths with repeated
+	// spaces. When supplied it replaces the prose in Detail.
+	DetailRows []string
+	// Progress shows the measured transfer above the actions.
+	Progress *ProgressBar
 }
 
 // ConfirmButtonID returns the component id for button index i.
@@ -139,6 +144,9 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	}
 
 	detailLines := wrapDetailLines(spec.Detail, spec.Width-confirmDetailWrapWidth, spec.DetailMaxLines)
+	if spec.DetailRows != nil {
+		detailLines = spec.DetailRows
+	}
 
 	// Body rows: question, optional wrapped detail, buttons, hint.
 	var bodyChildren []Component
@@ -150,6 +158,10 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 		for i, line := range detailLines {
 			bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/detail-"+itoa(i), line, ColorMuted, 0))
 		}
+	}
+	if spec.Progress != nil {
+		spec.Progress.SetTokens(tokens)
+		bodyChildren = append(bodyChildren, spec.Progress)
 	}
 	bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/sp2", " ", ColorFg, 0))
 
@@ -168,21 +180,19 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 		btn.SetVariant(actionVariant(b.ActionID, spec.Severity))
 		btns = append(btns, btn)
 	}
-	direction, gap, extra := Horizontal, 2, 0
-	// Keep every decision visible at phone widths. The same buttons and focus
-	// order are used in both layouts.
-	needed := 2 * max(0, len(spec.Buttons)-1)
-	for _, button := range spec.Buttons {
-		needed += ButtonWidth(button.Label)
-	}
-	if len(btns) > 1 && needed > spec.Width-confirmDetailWrapWidth {
-		for i, button := range btns {
-			btns[i] = NewStack(NewID(RootID, "confirm/row-"+itoa(i)), Horizontal, 0, button)
+	// A near miss should cost a cell of spacing, not a row per action.
+	room := spec.Width - confirmDetailWrapWidth
+	widthOf := func(i int) int { return ButtonWidth(spec.Buttons[i].Label) }
+	gap := 2
+	rows := packActionRows(room, gap, len(btns), widthOf, nil)
+	if len(rows) > 1 {
+		if compact := packActionRows(room, 1, len(btns), widthOf, nil); len(compact) < len(rows) {
+			rows, gap = compact, 1
 		}
-		direction, gap, extra = Vertical, 0, len(btns)-1
 	}
-	btnRow := NewStack(NewID(RootID, "confirm/buttons"), direction, gap, btns...)
-	bodyChildren = append(bodyChildren, btnRow)
+	for i, row := range rows {
+		bodyChildren = append(bodyChildren, NewStack(NewID(RootID, "confirm/row-"+itoa(i)), Horizontal, gap, btns[row.start:row.end]...))
+	}
 
 	// Standard hint: navigation is uniform across every dialog in the app.
 	hint := "←→ switch · enter confirm · esc cancel"
@@ -191,12 +201,18 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	} else if spec.Width < 48 {
 		hint = "←→ move · Enter OK · Esc back"
 	}
+	if spec.Progress != nil && len(spec.Buttons) == 1 {
+		hint = "Esc · " + spec.Buttons[0].Label
+	}
 	bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/hint", hint, ColorMuted, cell.AttrItalic))
 
 	body := NewStack(NewID(RootID, "confirm/body"), Vertical, 0, bodyChildren...)
 
 	// Content height: question + (spacer + detail) + spacer + buttons + hint.
-	contentH := 1 + 1 + 1 + 1 + extra // q + spacer + buttons + hint
+	contentH := 1 + 1 + len(rows) + 1 // q + spacer + buttons + hint
+	if spec.Progress != nil {
+		contentH++
+	}
 	if len(detailLines) > 0 {
 		contentH += 1 + len(detailLines) // spacer before detail + detail rows
 	}

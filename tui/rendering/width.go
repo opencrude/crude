@@ -27,16 +27,17 @@ func WidthProfileGeneration() uint64 { return ansi.TerminalWidthGeneration() }
 // language/emoji representatives and deduplicates this list.
 func TerminalWidthProbeCorpus() []string {
 	corpus := []string{
-		"●", "○", "·", "│", "─", "┌", "┐", "└", "┘", "╭", "╮", "╰", "╯",
+		// Bubble Tea already probes ○, · and ☰ in its default corpus.
+		"●", "│", "─", "┌", "┐", "└", "┘", "╭", "╮", "╰", "╯",
 		"├", "┤", "┬", "┴", "┼", "╷", "╵", "▌", "▏", "▤", "▥", "▣",
 		// Chart blocks (Performance dashboard bars and share meters).
 		"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█", "▎", "▍", "▋", "▊", "▉",
-		"◆", "◇", "☰", "⚡", "⚠", "✓", "✕", "✎", "…", "↑", "↓", "←", "→",
+		"◆", "◇", "⚡", "⚠", "✓", "✕", "✎", "…", "↑", "↓", "←", "→",
 		"⇄", "⇡", "⇣", "⊕", "✂", "⌕", "⌘", "▸", "▾", "❯", "⚙", "☆", "✦", "♻",
 		"✅", "⭐", "📎", "🔒", "🔓",
-		// Text/emoji presentation boundaries. Terminals and fallback fonts often
-		// render these unqualified BMP symbols differently from Unicode's emoji
-		// default; exact CPR measurements prevent one-cell stale line tails.
+		// Measure bare symbols separately from explicit text and emoji forms.
+		// A one-cell mismatch can leave old text in the scrollbar column.
+		"🛡", "🛡︎", "🛡️",
 		"⌚", "⌛", "⏩", "⏪", "⏫", "⏬", "⏰", "⏳", "⏸", "⏹", "⏺",
 		"▪", "▫", "▶", "◀", "◻", "◼", "◽", "◾", "⎿",
 		"☔", "☕", "♿", "⚓", "⚪", "⚫", "⚽", "⚾", "⛄", "⛅", "⛎", "⛔",
@@ -59,7 +60,7 @@ func TerminalWidthProbeCorpus() []string {
 		"بِ", "\ufeb3", "\ufb58",
 		// Crude's fixed Nerd Font chrome. Dynamic file icons share the same PUA
 		// cell policy, while these representatives protect every persistent rail.
-		"\U000f06a9", "\uf120", "\uf418", "\uf07b", "\uf085",
+		"\U000f06a9", "\uf120", "\uf418", "\uf07b", "\ueb51",
 	}
 	return corpus
 }

@@ -39,6 +39,9 @@ commands are ranked by how many they contain. Simple plurals match. Native `crud
 page. A broad search gives summaries; pass the last item's `next` back to
 `crude_commands` for more, or query the exact ID for its input schema. The
 full typed catalog remains the authority for admission and MCP.
+`crude_control` takes `command` and `arguments` side by side. A missing
+required field returns an error and a model-only example. The runtime
+never unwraps and executes a guessed command.
 
 `settings.get` returns an overview and section names, not the shell bootstrap
 payload. Use `scope` (`workspace` by default, `application`, or `session`),
@@ -167,11 +170,13 @@ submission rather than sleep for a guessed RTT or repeat an uncertain send.
 Text that matches a label does not attach it. Use `composer.reference` to
 insert an existing reference by ID.
 
-`bug.report` opens **Report a bug** in the originating shell, filled in with the
-caller's title and description. It is committed when the draft is shown. The
-user alone can select files, paste screenshots, include logs and open the
-report on GitHub. The attachment menu and picker share the dialog's
-human-only controls. No command uploads a file or sends a report.
+`bug.report` is for Crude IDE defects, not bugs in the user's project.
+When the user requests or accepts a draft, the agent can open **Report a bug**
+in the originating shell with a title and description. The command commits
+when the draft is shown. The user alone can select files, paste screenshots,
+include logs and open the report on GitHub. The attachment menu and picker
+share the dialog's human-only controls. No command uploads a file or sends
+a report.
 
 Preconditions retain revision (including explicit zero) and positive open epoch.
 Owners recheck at effect time, not merely discovery. Component identities carry
@@ -179,7 +184,7 @@ lifetime/edit generations; close/reopen and edit/undo ABA cannot reuse a prior
 inspection. Modal/deck policy applies to semantic actions as to pointer input.
 Generic `shell.control` first resolves `shell.describe_control` and requires the
 exact `expected_action`; actual effect and human-only metadata are re-resolved
-before execution. Generic controls or key injection cannot authorize consent,
+before execution. The chat Stop and composer submission buttons are human-only. Generic controls or key injection cannot authorize consent,
 permission, secrets or privilege changes.
 
 Memory, Board and the capabilities modal resolve actions against their

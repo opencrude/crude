@@ -37,23 +37,20 @@ func TestSavedModelIdentityUpdatesHeaderWithoutRewritingUsage(t *testing.T) {
 	if len(usage.Models) != 2 || usage.Requests != 2 || usage.Turns != 2 || usage.Cost.USD < 0.59 {
 		t.Fatalf("model change rewrote usage: %+v", usage)
 	}
-	for _, item := range app.statusTabItems() {
-		if item.ID != "agent:"+first {
-			continue
-		}
-		if !strings.Contains(item.Subtitle, "replacement-model") || !strings.Contains(item.Compact, "2 turns") {
-			t.Fatalf("collapsed tab omitted useful identity/usage: %+v", item)
-		}
-		var details strings.Builder
-		for _, section := range item.Usage {
-			for _, line := range section.Lines {
-				details.WriteString(line.Value)
-			}
-		}
-		if !strings.Contains(details.String(), old.ModelID) || !strings.Contains(details.String(), "replacement-model") || !strings.Contains(details.String(), "1 turn") {
-			t.Fatalf("per-model details missing: %s", details.String())
-		}
-		return
+	runAppCommand(t, app, app.showAgentDetails(first))
+	data := app.hub.agents.details.Data()
+	var facts strings.Builder
+	for _, line := range data.Facts {
+		facts.WriteString(line.Value)
 	}
-	t.Fatal("open tab was absent from overview")
+	if !strings.Contains(data.Subtitle, "replacement-model") || !strings.Contains(facts.String(), "2 turns") {
+		t.Fatal("agent details lost model or turns")
+	}
+	var details strings.Builder
+	for _, line := range data.Usage {
+		details.WriteString(line.Value)
+	}
+	if !strings.Contains(details.String(), old.ModelID) || !strings.Contains(details.String(), "replacement-model") || !strings.Contains(details.String(), "1 turn") {
+		t.Fatalf("per-model details missing: %s", details.String())
+	}
 }

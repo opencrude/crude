@@ -28,6 +28,23 @@ type fileAttachmentFailure struct {
 	err  error
 }
 
+func (m *App) localFileHost() bool {
+	_, connected := m.ws.(shellport.ClientFiles)
+	host, knownHost := m.ws.(shellport.LocalHostAuthority)
+	return !connected || knownHost && host.LocalHost()
+}
+
+func fileAttachmentRequest(title string) sessiondb.CreateRequest {
+	mime, isImage := provider.ImageMimeFromExt(filepath.Ext(title))
+	kind := sessiondb.KindSelectedFile
+	if isImage {
+		kind = sessiondb.KindPastedImage
+	} else {
+		mime = "text/plain"
+	}
+	return sessiondb.CreateRequest{Kind: kind, Label: sessiondb.NamedReferenceLabel(title), Title: title, Mime: mime}
+}
+
 // attachFiles stores chosen files for the composer that opened Attach files.
 // Reading the file and storing it (an RPC for a connected shell) never runs on
 // Update; the result is dropped when that draft is gone.
@@ -37,22 +54,13 @@ func (m *App) attachFiles(target composerTarget, paths []string) tea.Cmd {
 		return nil
 	}
 	requests := make([]sessiondb.CreateRequest, 0, len(paths))
-	_, connected := m.ws.(shellport.ClientFiles)
-	host, knownHost := m.ws.(shellport.LocalHostAuthority)
-	local := !connected || knownHost && host.LocalHost()
+	local := m.localFileHost()
 	for _, path := range paths {
 		if path == "" {
 			continue
 		}
-		mime, isImage := provider.ImageMimeFromExt(filepath.Ext(path))
-		kind := sessiondb.KindSelectedFile
-		if isImage {
-			kind = sessiondb.KindPastedImage
-		} else {
-			mime = "text/plain"
-		}
-		title := filepath.Base(path)
-		req := sessiondb.CreateRequest{Kind: kind, Label: sessiondb.NamedReferenceLabel(title), Title: title, Mime: mime, FilePath: path}
+		req := fileAttachmentRequest(filepath.Base(path))
+		req.FilePath = path
 		if local {
 			req.SourcePath = m.chatFilePath(path)
 		}

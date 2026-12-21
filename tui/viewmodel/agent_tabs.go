@@ -1,10 +1,12 @@
 package viewmodel
 
 import (
+	"context"
 	"slices"
 	"time"
 
 	"crude/tui/agentnav"
+	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 
 	tea "charm.land/bubbletea/v2"
@@ -22,6 +24,9 @@ func (m *App) AddOrchestrator(orchID string) {
 }
 
 func (m *App) receiveOrchestrator(orchID string, destination paneMenuOwner) {
+	if m.agents.closing[orchID] != nil {
+		return
+	}
 	if _, remote := m.ws.(shellport.Replica); remote && m.ws.AgentMgr().Node(orchID) == nil {
 		if m.agents.pendingOrchestrators == nil {
 			m.agents.pendingOrchestrators = make(map[string]paneMenuOwner)
@@ -145,8 +150,102 @@ func (m *App) minimizeAgentView(agentID string, family bool) {
 	m.refreshActivityList()
 }
 
+type unusedAgentClose struct {
+	node    *agentstate.Node
+	session *workspace.Session
+	apply   func() bool
+}
+
+type unusedAgentClosedMsg struct {
+	request *unusedAgentClose
+	closed  bool
+}
+
+// closeAgentTab always hides the tab immediately. Only the creating window
+// can also offer an unused root for retirement. No draft crosses the wire.
+func (m *App) closeAgentTab(id string, family bool) tea.Cmd {
+	defer m.minimizeAgentView(id, family)
+	node := m.ws.AgentMgr().Node(id)
+	owner := m.ws.SessionsByAgent()[id]
+	if !owner.UnusedRoot(node) ||
+		m.agents.closing[id] != nil || m.agents.privacyPending == id ||
+		m.composer.inputAdmissionPending(id) || len(m.composer.firstInputs[id]) != 0 {
+		return nil
+	}
+	draft := m.draftModel(owner.SessionID)
+	if draft == nil || draft.HasDraftText() || draft.HasPendingPastes() || len(draft.SnapshotReferenceIDs()) != 0 {
+		return nil
+	}
+	run, apply := m.ws.PrepareUnusedAgentClose(id)
+	if run == nil {
+		return nil
+	}
+	request := &unusedAgentClose{node: node, session: owner, apply: apply}
+	if m.agents.closing == nil {
+		m.agents.closing = make(map[string]*unusedAgentClose)
+	}
+	m.agents.closing[id] = request
+	client := m.composer.draftClient
+	var pending *composerDraftRecord
+	if state := m.composer.draftOwners[owner.SessionID]; state != nil && state.loading {
+		pending = state.record
+	}
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		msg := unusedAgentClosedMsg{request: request}
+		if pending != nil {
+			// A just-opened tab can close before its private draft arrives.
+			// A blank placeholder is not proof of an empty composer.
+			if !pending.empty(ctx, client) {
+				return msg
+			}
+		}
+		msg.closed = run(ctx)
+		return msg
+	})
+}
+
+func (m *App) applyUnusedAgentClose(msg unusedAgentClosedMsg) {
+	r := msg.request
+	id := r.node.ID
+	if m.agents.closing[id] != r {
+		return
+	}
+	if !msg.closed || r.apply != nil && !r.apply() {
+		delete(m.agents.closing, id)
+		return
+	}
+	m.finishUnusedAgentCloses()
+}
+
+// The receipt and the replica removal may arrive in either order. Never
+// unhide a retiring tab in the interval, or touch a replacement session.
+func (m *App) finishUnusedAgentCloses() {
+	for id, r := range m.agents.closing {
+		if m.ws.AgentMgr().Node(id) == r.node {
+			continue
+		}
+		delete(m.agents.closing, id)
+		m.AgentView.ForgetSubtree(r.node)
+		if m.ws.AgentMgr().Node(id) != nil || m.ws.SessionsByID()[r.session.SessionID] != nil {
+			continue
+		}
+		if m.ActiveSession == r.session {
+			m.ActiveSession = nil
+		}
+		if m.composer.hydratedFor == r.session {
+			m.composer.hydratedFor = nil
+			m.composer.draftEpoch++
+			m.composer.input = m.composer.input.NewDraft()
+		}
+		delete(m.composer.draftOwners, r.session.SessionID)
+		m.sessions.projections.Remove(r.session)
+		m.releaseAgentViews(id)
+		m.refreshActivityList()
+	}
+}
+
 // terminateAgent stops the runtime and releases its live views. The core
-// keeps the saved conversation. Closing a tab only minimizes it.
+// keeps the saved conversation.
 func (m *App) terminateAgent(agentID string) tea.Cmd {
 	if agentID == "" || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(agentID) == nil {
 		return nil
@@ -173,7 +272,7 @@ func (m *App) showLauncherIfEmpty() {
 
 // restoreAgent re-surfaces a minimized agent and focuses its tab.
 func (m *App) restoreAgent(agentID string) {
-	if agentID == "" || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(agentID) == nil {
+	if agentID == "" || m.agents.closing[agentID] != nil || m.ws.AgentMgr() == nil || m.ws.AgentMgr().Node(agentID) == nil {
 		return
 	}
 	// The launcher only exists while nothing is surfaced; a restored agent
@@ -227,23 +326,27 @@ func (m *App) cleanupAgent(agentID string) {
 	}
 
 	for _, id := range ids {
-		if m.panes.layout != nil {
-			if view := m.panes.layout.agentViews[id]; view != nil {
-				for tabID, candidate := range m.panes.layout.views {
-					if candidate == view {
-						delete(m.panes.layout.views, tabID)
-					}
+		m.releaseAgentViews(id)
+	}
+}
+
+func (m *App) releaseAgentViews(id string) {
+	if m.panes.layout != nil {
+		if view := m.panes.layout.agentViews[id]; view != nil {
+			for tabID, candidate := range m.panes.layout.views {
+				if candidate == view {
+					delete(m.panes.layout.views, tabID)
 				}
-				delete(m.panes.layout.agentViews, id)
 			}
+			delete(m.panes.layout.agentViews, id)
 		}
-		if m.subPaneProjections != nil {
-			m.subPaneProjections.Remove(id)
-		}
-		if m.Win != nil {
-			if tab := m.Win.TabByTitle(m.agentTabTitle(id)); tab != nil {
-				m.Win.CloseTabByID(tab.ID)
-			}
+	}
+	if m.subPaneProjections != nil {
+		m.subPaneProjections.Remove(id)
+	}
+	if m.Win != nil {
+		if tab := m.Win.TabByTitle(m.agentTabTitle(id)); tab != nil {
+			m.Win.CloseTabByID(tab.ID)
 		}
 	}
 }
@@ -327,6 +430,9 @@ func (m *App) activeMessageList() *chatprojection.Renderer {
 }
 
 func (m *App) switchToAgentView(agentID string) {
+	if m.agents.closing[agentID] != nil {
+		return
+	}
 	if agentID == "" {
 		m.AgentView.ClearActive()
 	} else if n := m.ws.AgentMgr().Node(agentID); n != nil && n.State != nil {

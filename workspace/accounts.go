@@ -71,17 +71,19 @@ func cloneAccounts(accounts map[string]provider.Account) map[string]provider.Acc
 // PrepareAccountModels captures the connection on the UI owner thread; only
 // the returned operation performs I/O. A settings save or tab switch cannot
 // race a background read of sessionCfg's maps.
-func (w *Workspace) PrepareAccountModels(templateID string, accountID, baseURL, standardID string) func() ([]setting.ModelEntry, error) {
+func (w *Workspace) PrepareAccountModels(templateID string, accountID, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error) {
 	cfg := w.sessionCfg
 	if cfg == nil {
-		return func() ([]setting.ModelEntry, error) { return nil, fmt.Errorf("account configuration is unavailable") }
+		return func(context.Context) ([]setting.ModelEntry, error) {
+			return nil, fmt.Errorf("account configuration is unavailable")
+		}
 	}
 	p, err := cfg.ConnectionProvider(accountID)
 	if err != nil {
-		return func() ([]setting.ModelEntry, error) { return nil, err }
+		return func(context.Context) ([]setting.ModelEntry, error) { return nil, err }
 	}
 	if templateID != "" && templateID != p.ID {
-		return func() ([]setting.ModelEntry, error) {
+		return func(context.Context) ([]setting.ModelEntry, error) {
 			return nil, fmt.Errorf("account %q does not belong to template %q", accountID, templateID)
 		}
 	}
@@ -90,15 +92,15 @@ func (w *Workspace) PrepareAccountModels(templateID string, accountID, baseURL, 
 	}
 	if standardID != "" {
 		if err := p.SetProtocolID(standardID); err != nil {
-			return func() ([]setting.ModelEntry, error) { return nil, err }
+			return func(context.Context) ([]setting.ModelEntry, error) { return nil, err }
 		}
 	}
 	return accountModelOperation(p)
 }
 
-func accountModelOperation(p *provider.Provider) func() ([]setting.ModelEntry, error) {
-	return func() ([]setting.ModelEntry, error) {
-		models, err := p.ListModels(context.Background())
+func accountModelOperation(p *provider.Provider) func(context.Context) ([]setting.ModelEntry, error) {
+	return func(ctx context.Context) ([]setting.ModelEntry, error) {
+		models, err := p.ListModels(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -109,9 +111,9 @@ func accountModelOperation(p *provider.Provider) func() ([]setting.ModelEntry, e
 // PrepareDraftAccountModels lets a newly added/reconnected account discover
 // models before Save without activating or persisting that draft. Unchanged
 // saved accounts use their durable token manager, including refresh.
-func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func() ([]setting.ModelEntry, error) {
+func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error) {
 	if account.ID == "" || account.ProviderID == "" {
-		return func() ([]setting.ModelEntry, error) {
+		return func(context.Context) ([]setting.ModelEntry, error) {
 			return nil, fmt.Errorf("select an account before fetching models")
 		}
 	}
@@ -125,14 +127,14 @@ func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL,
 	}
 	p, err := draftCfg.ConnectionProvider(account.ID)
 	if err != nil {
-		return func() ([]setting.ModelEntry, error) { return nil, err }
+		return func(context.Context) ([]setting.ModelEntry, error) { return nil, err }
 	}
 	if baseURL != "" {
 		p.BaseURL = baseURL
 	}
 	if standardID != "" {
 		if err := p.SetProtocolID(standardID); err != nil {
-			return func() ([]setting.ModelEntry, error) { return nil, err }
+			return func(context.Context) ([]setting.ModelEntry, error) { return nil, err }
 		}
 	}
 	return accountModelOperation(p)

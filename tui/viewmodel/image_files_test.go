@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/png"
@@ -452,7 +453,17 @@ func TestImageFileVisualAcceptance(t *testing.T) {
 		app.rootHost.SetTheme(app.Theme)
 	}
 	var path string
-	if os.Getenv("CRUDE_VISUAL_SVG") == "1" {
+	if pdf := os.Getenv("CRUDE_VISUAL_PDF"); pdf != "" {
+		data, err := os.ReadFile(pdf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path = filepath.Join(ws.RootPath, "figures.pdf")
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		app.Tree.Visible = false
+	} else if os.Getenv("CRUDE_VISUAL_SVG") == "1" {
 		path = filepath.Join(ws.RootPath, "diagram.svg")
 		if err := os.WriteFile(path, []byte(svgDiagram), 0o600); err != nil {
 			t.Fatal(err)
@@ -468,6 +479,10 @@ func TestImageFileVisualAcceptance(t *testing.T) {
 		}
 	} else {
 		path = writeImageDetailFixture(t, ws.RootPath)
+		if os.Getenv("CRUDE_VISUAL_MARKDOWN_IMAGE") == "1" {
+			path = writePaneFile(t, ws.RootPath, "guide.md", "Click the image to inspect the detail.\n\n![Resolution chart](image-detail.png)\n\nEnd of guide.")
+			app.Tree.Visible = false
+		}
 	}
 	model := &imageFileVisualModel{App: app, path: path}
 	runImageVisualAcceptance(t, model)
@@ -607,7 +622,11 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, cmd := m.App.Update(filetree.FileSelectedMsg{Path: m.path})
 			return m, cmd
 		case tea.KeyF9:
-			if filepath.Ext(m.path) == ".svg" {
+			if filepath.Ext(m.path) == ".pdf" {
+				if pdf := m.App.activePDFView(); pdf == nil || len(pdf.Info().Pages) == 0 || m.App.rootHost.HasPointerCapture() {
+					m.errors = append(m.errors, "the PDF did not open or a drag did not end")
+				}
+			} else if filepath.Ext(m.path) == ".svg" {
 				if md := m.App.activeMarkdown(); md == nil || md.Kind() != markdownview.SVG || md.Viewer() == nil || md.Viewer().Bounds().Empty() {
 					m.errors = append(m.errors, "the SVG preview has no drawing")
 				}
@@ -642,4 +661,41 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	markCaptureReady(m.t, m.App, &m.ready)
 	m.sawMotion = m.sawMotion || len(m.App.images.motion.active) > 0
 	return m, cmd
+}
+
+func TestLargeRasterOpensPastBulkBoundary(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "photo.bmp")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A 24-bit bitmap with real row data, not a small PNG plus trailing bytes.
+	const width, height = 5120, 4608
+	header := make([]byte, 54)
+	copy(header, "BM")
+	for off, v := range map[int]uint32{2: 54 + width*height*3, 10: 54, 14: 40, 18: width, 22: height, 26: 1 + 24<<16} {
+		binary.LittleEndian.PutUint32(header[off:], v)
+	}
+	if _, err = f.Write(header); err != nil {
+		t.Fatal(err)
+	}
+	row := make([]byte, 3*width)
+	for y := range height {
+		row[0] = byte(y)
+		if _, err = f.Write(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://unused.invalid"), root)
+	m := shell.app
+	openImageFromTree(t, m, path)
+	_ = m.View()
+	status, _, _ := m.activeHeaderContext()
+	if m.activeImageView() == nil || !strings.Contains(status, "5120 × 4608") {
+		t.Fatalf("large bitmap missing: %s %v", status, notificationSummaries(m))
+	}
 }

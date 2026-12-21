@@ -867,6 +867,13 @@ newly selected model does not write it from the old history.
   restart a command, or treat a running command as exit zero. Compaction
   preserves and observes existing handles; it never relaunches work to
   rediscover state.
+- Every checkpoint includes a full command inventory. On ordinary later
+  turns, `unchanged_settled_handles` can refer to the last full inventory
+  still present in this agent's accepted prefix. Only an exact match of the
+  entire serialized command qualifies, and only after the output cursor
+  or a delivered settlement covers the output. Running, unread, new and
+  changed jobs stay in `async_commands` in full. Removed handles appear in
+  neither list. Never chain references or use an archive as the baseline.
 - New-format resume is passive: restore exact per-agent active context and turn
   state, mark interrupted work, issue zero provider calls, and restart zero
   children. Existing development sessions have no compatibility path.

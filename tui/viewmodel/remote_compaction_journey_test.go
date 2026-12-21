@@ -777,17 +777,11 @@ func TestRemoteAppJourneyAutomaticCompactionTitleSurvivesColdResume(t *testing.T
 	}
 }
 
-// lastRequestCache reads the agent's "Last request cache" detail from the
-// Workspace Tabs data, where the header's cache reading moved.
+// lastRequestCache reads the same facts the Agents page paints.
 func lastRequestCache(app *App, agentID string) string {
-	for _, item := range app.statusTabItems() {
-		if item.ID != "agent:"+agentID || len(item.Usage) == 0 {
-			continue
-		}
-		for _, line := range item.Usage[0].Lines {
-			if line.Label == "Last request cache" {
-				return line.Value
-			}
+	for _, line := range app.agentUsageFacts(agentID) {
+		if line.Label == "Last request cache" {
+			return line.Value
 		}
 	}
 	return ""

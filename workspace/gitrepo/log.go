@@ -27,6 +27,9 @@ import (
 // Since and Until filter Git's committer date; a zero value leaves a bound open.
 type LogQuery struct {
 	Ref string
+	// TrackingTip adds the fetched upstream to a walk pinned at Ref.
+	// Both values must be full commit hashes.
+	TrackingTip string
 	// ExcludeCommit removes the history reachable from this exact commit.
 	ExcludeCommit string
 	AllRefs       bool
@@ -46,6 +49,8 @@ type LogEntry struct {
 	CommitSummary
 	Parents []string
 	Refs    []string
+	// Tracking is local, incoming or shared for a tracking walk, otherwise empty.
+	Tracking string
 }
 
 // LogPage is one topologically ordered page. When HasMore is set, pass
@@ -65,6 +70,7 @@ func (s *Service) Log(ctx context.Context, query LogQuery) (LogPage, error) {
 		return LogPage{}, err
 	}
 	if query.Offset < 0 || len(query.Search) > 1024 || strings.ContainsRune(query.Search, 0) || (query.Ref != "" && query.AllRefs) ||
+		query.TrackingTip != "" && (!gitLogHash(query.TrackingTip) || !gitLogHash(query.Ref) || query.ExcludeCommit != "") ||
 		query.ExcludeCommit != "" && (query.AllRefs || !gitLogHash(query.ExcludeCommit)) ||
 		(!query.Since.IsZero() && !query.Until.IsZero() && query.Since.After(query.Until)) {
 		return LogPage{}, errors.New("invalid Git log query")
@@ -118,6 +124,9 @@ func (s *Service) Log(ctx context.Context, query LogQuery) (LogPage, error) {
 			return LogPage{}, err
 		}
 		args = append(args, hash)
+		if query.TrackingTip != "" && query.TrackingTip != hash {
+			args = append(args, query.TrackingTip)
+		}
 	}
 	if query.ExcludeCommit != "" {
 		args = append(args, "^"+query.ExcludeCommit)
@@ -127,11 +136,49 @@ func (s *Service) Log(ctx context.Context, query LogQuery) (LogPage, error) {
 		args = append(args, filepath.ToSlash(query.Path))
 	}
 	if search := strings.TrimSpace(query.Search); search != "" {
-		return gitLogSearch(ctx, root, limit, query.Offset, search, args)
+		page, err = gitLogSearch(ctx, root, limit, query.Offset, search, args)
+	} else {
+		page.Entries, page.HasMore, err = gitLogRead(ctx, root, limit, args...)
+		page.NextOffset = query.Offset + len(page.Entries)
 	}
-	page.Entries, page.HasMore, err = gitLogRead(ctx, root, limit, args...)
-	page.NextOffset = query.Offset + len(page.Entries)
+	if err == nil && query.TrackingTip != "" && len(page.Entries) != 0 {
+		err = markTracking(ctx, root, query.Ref, query.TrackingTip, page.Entries)
+	}
 	return page, err
+}
+
+// Compare the actual reachable sets, not row positions. A merge, search
+// filter or page boundary can interleave shared and unpushed commits.
+func markTracking(ctx context.Context, root, head, upstream string, entries []LogEntry) error {
+	pending := make(map[string]int, len(entries))
+	for i := range entries {
+		entries[i].Tracking = "shared"
+		pending[entries[i].Hash] = i
+	}
+	if head == upstream {
+		return nil
+	}
+	args := []string{"rev-list", "--left-right", head + "..." + upstream, "--"}
+	return walkLog(ctx, root, args, func(scan *bufio.Scanner) (bool, error) {
+		for scan.Scan() {
+			line := scan.Bytes()
+			if len(line) != len(head)+1 || line[0] != '<' && line[0] != '>' {
+				return false, errors.New("could not compare the two Git branches")
+			}
+			if i, ok := pending[string(line[1:])]; ok {
+				side := "local"
+				if line[0] == '>' {
+					side = "incoming"
+				}
+				entries[i].Tracking = side
+				delete(pending, entries[i].Hash)
+				if len(pending) == 0 {
+					return true, nil
+				}
+			}
+		}
+		return false, scan.Err()
+	})
 }
 
 func gitLogLimit(limit int) (int, error) {
@@ -210,6 +257,17 @@ func parseGitLogEntry(fields []string) (LogEntry, error) {
 // nonmatches, run Git per candidate, or buffer the entire native log.
 func gitLogSearch(ctx context.Context, root string, limit, offset int, search string, options []string) (LogPage, error) {
 	args := append(gitLogArgs(), options...)
+	var page LogPage
+	err := walkLog(ctx, root, args, func(scan *bufio.Scanner) (bool, error) {
+		var err error
+		page, err = scanGitLog(ctx, scan, root, limit, offset, search)
+		return page.HasMore, err
+	})
+	return page, err
+}
+
+// walkLog streams records and joins Git even when the reader stops early.
+func walkLog(ctx context.Context, root string, args []string, read func(*bufio.Scanner) (bool, error)) error {
 	defer observeGit(args, time.Now())
 	walk, stop := context.WithCancel(ctx)
 	defer stop()
@@ -219,28 +277,28 @@ func gitLogSearch(ctx context.Context, root string, limit, offset int, search st
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return LogPage{}, err
+		return err
 	}
 	if err := cmd.Start(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return LogPage{}, ErrNotInstalled
+			return ErrNotInstalled
 		}
-		return LogPage{}, err
+		return err
 	}
-	page, readErr := scanGitLog(ctx, bufio.NewScanner(out), root, limit, offset, search)
-	if readErr != nil || page.HasMore {
+	early, readErr := read(bufio.NewScanner(out))
+	if readErr != nil || early {
 		stop()
 	}
 	waitErr := cmd.Wait()
 	switch {
 	case ctx.Err() != nil:
-		return LogPage{}, ctx.Err()
+		return ctx.Err()
 	case readErr != nil:
-		return LogPage{}, readErr
-	case waitErr != nil && !page.HasMore:
-		return LogPage{}, fmt.Errorf("could not search Git history: %s", firstGitLogError(stderr.String(), waitErr))
+		return readErr
+	case waitErr != nil && !early:
+		return fmt.Errorf("could not read Git history: %s", firstGitLogError(stderr.String(), waitErr))
 	}
-	return page, nil
+	return nil
 }
 
 func firstGitLogError(detail string, err error) string {

@@ -5,12 +5,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/screens/shellheader"
+	"crude/tui/screens/activitybar"
 	"crude/tui/ui"
 	"crude/tui/window"
 )
-
-const errandHeaderAction = "workspace-errand"
 
 // visibleSuggestionEditor reads the same placements and source rectangles
 // that paint the shell. A retained editor behind another selected tab, a
@@ -43,24 +41,23 @@ func (m *App) visibleSuggestionEditor() bool {
 	return false
 }
 
-func (m *App) errandHeaderSegment() (shellheader.Segment, bool) {
+func (m *App) errandStyle() (ui.SpanStyle, bool) {
 	if m.ws == nil || m.ws.RootPath() == "" || m.ws.RootPath() == "." {
-		return shellheader.Segment{}, false
+		return ui.SpanStyle{}, false
 	}
 	glyphs := m.rootHost.Tokens().Glyphs()
-	segment := shellheader.Segment{Text: " " + glyphs.Errand + " ", Short: glyphs.Errand, Role: ui.ColorAccent2,
-		Action: errandHeaderAction, Priority: -1, Tooltip: "Workspace Errand"}
+	segment := ui.SpanStyle{Ink: ui.ColorAccent2, Tooltip: "Workspace Errand"}
 	if id := m.workspaceErrandAgent(); id != "" {
 		activity := m.ws.AgentActivity(id)
 		switch {
 		case activity.Status.NeedsAction:
-			segment.Role, segment.Tooltip = ui.ColorWarning, "Workspace Errand needs attention."
+			segment.Ink, segment.Tooltip = ui.ColorWarning, "Workspace Errand needs attention."
 		case activity.Active:
-			segment.Activity, segment.Tooltip = glyphs.ErrandWorking, "Workspace Errand is working."
+			segment.ActivityText, segment.Tooltip = " "+glyphs.ErrandWorking+" ", "Workspace Errand is working."
 		}
 	}
-	if segment.Activity == "" && m.errand.suggest.request != nil && m.visibleSuggestionEditor() {
-		segment.Activity, segment.Tooltip = glyphs.ErrandWorking, "Errand is making a suggestion."
+	if segment.ActivityText == "" && m.errand.suggest.request != nil && m.visibleSuggestionEditor() {
+		segment.ActivityText, segment.Tooltip = " "+glyphs.ErrandWorking+" ", "Errand is making a suggestion."
 	}
 	if a := m.errand.usage.selected; a != nil {
 		segment.Tooltip += "\n" + a.name + ": " + a.detail
@@ -71,9 +68,25 @@ func (m *App) errandHeaderSegment() (shellheader.Segment, bool) {
 	return segment, true
 }
 
+func (m *App) errandRect() ui.Rect {
+	if m.activity.bar == nil || m.compactShell() {
+		return ui.Rect{}
+	}
+	rail, ok := m.screenRectOf(activitybar.ScreenID)
+	if !ok {
+		return ui.Rect{}
+	}
+	r := m.activity.bar.ErrandBounds()
+	if r.Empty() {
+		return ui.Rect{}
+	}
+	r.X += rail.X
+	r.Y += rail.Y
+	return r
+}
+
 func (m *App) openErrandMenu() tea.Cmd {
-	anchor := m.headerActionRect(errandHeaderAction)
-	if anchor.Empty() {
+	if _, ok := m.errandStyle(); !ok {
 		return nil
 	}
 	withEditor := m.visibleSuggestionEditor()
@@ -87,7 +100,14 @@ func (m *App) openErrandMenu() tea.Cmd {
 	if withEditor {
 		menu.Sections = append(menu.Sections, m.suggestionMenuSections()...)
 	}
-	open := m.openMenuFor(anchor, menu)
+	open := m.openContextMenuPlaced(menu, func(w, h int) (int, int) {
+		// Grow up beside the rail. Never cover Settings, even for a short menu.
+		x, bottom := m.frameLeftCol(), m.height-m.chromeBottomRows()
+		if band := m.errandRect(); !band.Empty() {
+			x, bottom = band.X+band.W+1, band.Y+band.H
+		}
+		return m.clampShellPopupPosition(x, bottom-h, w, h)
+	})
 	if m.LastContextMenu == menu {
 		m.errand.menu = menu
 		m.errand.menuHasEditor = withEditor

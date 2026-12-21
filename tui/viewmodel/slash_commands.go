@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"fmt"
-	"maps"
 	"strings"
 	"time"
 
@@ -199,36 +198,15 @@ func (m *App) toggleSessionSpeed(tier string) tea.Cmd {
 		m.Feedback.NotifyError("No session is selected")
 		return nil
 	}
-	settings := owner.Settings.Effective
-	before := setting.SessionPreferencesOf(settings)
-	before.Overrides = owner.Settings.Overrides
-	overrides := make(map[string]setting.Category, len(owner.Settings.Overrides)+1)
-	maps.Copy(overrides, owner.Settings.Overrides)
-	key := "default"
-	if settings.SessionMainAgent != "" {
-		key = "root/" + settings.SessionMainAgent
-	}
-	current := overrides[key]
-	enable := current.ServiceTier != tier
-	current.ServiceTier = ""
-	if enable {
-		current.ServiceTier = tier
-	}
-	overrides[key] = current
-	settings.SessionOverrides = overrides
-	settings.SessionEdits = setting.Edits(before, setting.SessionPreferencesOf(settings))
-	operation, err := runtime.PrepareSessionSettingsSave(owner.SessionID, settings)
-	if err != nil {
-		m.Feedback.NotifyFailure("Could not save the session settings", err)
-		return nil
-	}
-	generation := m.workspaces.switchGen.Load()
+	var enable bool
 	nerd := panelchrome.NerdFont(m.Theme)
-	return func() tea.Msg {
-		result := operation.Run()
-		label := speedToggleNotice(tier, enable, result.Snapshot.Effective.Speed, nerd)
-		return selectedSessionSettingsResult{workspace: runtime, generation: generation, owner: owner, result: result, label: label}
-	}
+	return m.editRootChoice(owner, func(current *setting.Category) {
+		enable = current.ServiceTier != tier
+		current.ServiceTier = ""
+		if enable {
+			current.ServiceTier = tier
+		}
+	}, func(saved setting.Settings) string { return speedToggleNotice(tier, enable, saved.Speed, nerd) })
 }
 
 // speedToggleNotice confirms a speed command from the saved projection, not

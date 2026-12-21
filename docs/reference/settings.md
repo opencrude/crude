@@ -1024,6 +1024,22 @@ controls. If the confirmed write cannot be refreshed, the page settles and
 reports the refresh problem. Only the settings topic owns the live shell
 projection. A failed write keeps the edited value and explains the failure.
 
+The agent header and **Agent Controls** in the palette change the selected
+agent, not application or workspace defaults. Choosing a different account
+opens its searchable model list. No change is saved until a model is chosen.
+Use **Enter model ID…** for an unlisted model. **Use default connection**
+clears both account and model overrides. **Default** clears only the effort
+choice. Root choices use the same session overrides as `/settings`. A running
+child changes its own connection at the next request, not the parent's.
+A completed child keeps its producing identity.
+
+**Manual** asks the user when approval is required. **Auto Review** uses the
+configured reviewer, restrictions and limits. **Full Access** requires the
+same confirmation as `/yolo` and bypasses ordinary approval only. These are
+live choices for the whole session tree. They do not change another session.
+**Use workspace setting** clears the session review choice. Turning off
+`/yolo` restores the previous review choice. Closing the session clears both.
+
 The `/settings` root form offers **Default agent** for this session: built-in
 roles and enabled named agents (but not background-only Memory Agent). Choosing
 the shared navigation row opens the same filtered picker page as Account and
@@ -1537,7 +1553,7 @@ and categories on the left, Application / Workspace at the bottom left, and
 the selected page on the right. Narrow windows show one side at a time.
 A workspace inherits the application preference unless you change it.
 
-The Errand star shows the lowest remaining percentage across the selected
+The Errand star above Settings shows the lowest remaining percentage across the selected
 OAuth account's reported limits. Open the star to compare accounts in Settings
 order. A filled pin marks the saved choice (`ui.usage_account`). An
 outline pin lets you pin a different account. Without Nerd Font, the
@@ -1545,7 +1561,7 @@ menu uses **Pin** and **Unpin** instead. Removing a pin or losing that
 account selects the first OAuth account. Sign-ins without a usage
 endpoint still appear as **Not reported**. No percentage means no ring.
 **Appearance → Usage ring** (`ui.show_usage_ring`, application only, on by
-default) turns the ring off. Then the header reads no usage at all: no
+default) turns the ring off. Then the star reads no usage at all: no
 background reads and no reads when the star menu opens, which then has no
 OAuth usage section. The Accounts page still reads usage when you open an
 account.
@@ -1947,7 +1963,7 @@ Intelligence:
   200,000 tokens when first turning on; the offered value alone does not store
   a choice while Off. Enabled modes require a positive limit.
 
-To turn suggestions on, open an editor and select the **Errand** star in the header.
+To turn suggestions on, open an editor and select the **Errand** star above Settings.
 Choose **When I ask** or **As I type**. If suggestions are off, Crude opens the shared confirmation
 dialog: “Turn on suggestions in this workspace?” The dialog says where the
 code goes and that requests count toward the hourly limit. **Cancel** has

@@ -291,6 +291,9 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		errHint = closestToolHint(tc.Function.Name, validationDefs)
 	} else {
 		errMsg = validateRequiredParams(tc.Function.Name, params, validationDefs)
+		if errMsg != "" && tc.Function.Name == "crude_control" {
+			errHint = prompt.HintControlShape
+		}
 	}
 	if plan := a.PlanInvestigation; errMsg == "" && plan != nil && plan.Allows != nil && !plan.Allows(tc.Function.Name) {
 		errMsg = fmt.Sprintf("Plan mode does not allow %s.", tc.Function.Name)

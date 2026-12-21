@@ -88,6 +88,19 @@ type Session struct {
 	hydrated bool
 }
 
+// UnusedRoot checks the shared projection of a new, unstarted conversation.
+// CanIncognito is issued only to the creator of a fresh root. This is a
+// preflight, not authority to close: the backend reserves admission first.
+func (s *Session) UnusedRoot(node *agentstate.Node) bool {
+	if s == nil || !s.CanIncognito || SessionIsErrand(s) || s.HistoryBefore != nil ||
+		node == nil || node.ID != s.AgentID || node.Parent != nil || len(node.Children) != 0 {
+		return false
+	}
+	state := node.State
+	return state != nil && state.TurnIdentity.Generation == 0 && state.Messages.Empty() &&
+		!state.CanStop() && !state.Cancelling && !state.Completed && state.Goal == nil
+}
+
 // NewSession creates a frontend session with the given persistence handles.
 // Presentation widgets are created by the TUI projection layer. The reference
 // store is created from the session's DB.

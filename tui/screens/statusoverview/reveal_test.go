@@ -14,7 +14,7 @@ import (
 
 // revealProjection lists more agents than the list can show; the last one
 // has details taller than half the list.
-func revealProjection() Projection {
+func revealProjection() []Item {
 	items := make([]Item, 0, 12)
 	for index := range 11 {
 		id := fmt.Sprintf("agent:%02d", index)
@@ -26,7 +26,7 @@ func revealProjection() Projection {
 		lines = append(lines, DetailLine{Label: fmt.Sprintf("Line %d", index), Value: fmt.Sprintf("LAST_DETAIL_%d", index)})
 	}
 	items = append(items, Item{ID: "agent:last", Label: "Last agent", Summary: "Working", Lines: lines})
-	return Projection{Active: ViewTabs, Views: map[ViewID][]Item{ViewTabs: items}}
+	return items
 }
 
 func paintOverview(host *ui.Host, width, height int) string {
@@ -34,24 +34,6 @@ func paintOverview(host *ui.Host, width, height int) string {
 	buf := surface.NewCellBuffer(width, height)
 	host.Paint(buf)
 	return bufferText(buf, width, height)
-}
-
-// The header's tab count opens the Workspace Tabs page on one agent. The
-// window is new, so the reveal arrives before the list has a height; the
-// agent and its details are on screen once the page is laid out.
-func TestRevealBeforeLayoutShowsRowAndDetails(t *testing.T) {
-	screen := NewDocked(theme.DefaultDark(), revealProjection())
-	host := ui.NewHost(theme.DefaultDark(), screen)
-	if !screen.Reveal("agent:last") {
-		t.Fatal("setup: the agent row is missing")
-	}
-	host.Resize(80, 12)
-	painted := paintOverview(host, 80, 12)
-	for _, want := range []string{"Last agent", "LAST_DETAIL_0", "LAST_DETAIL_5"} {
-		if !strings.Contains(painted, want) {
-			t.Fatalf("%q is hidden after the reveal:\n%s", want, painted)
-		}
-	}
 }
 
 // Opening the details of a row at the bottom of the list scrolls them into

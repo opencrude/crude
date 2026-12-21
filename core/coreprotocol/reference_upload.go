@@ -7,6 +7,9 @@ const (
 	ReferenceUploadAbort   = "reference.upload-abort"
 	ReferenceUploadCreate  = "create"
 	ReferenceUploadReplace = "replace"
+	// WorkspaceUpload stages file content without requiring an agent session.
+	// Only FilesImport can publish it.
+	WorkspaceUpload = "workspace"
 )
 
 // Upload handles are scoped to the exact client epoch, workspace and session.

@@ -9,14 +9,16 @@ import (
 
 // File, Local History and saved workspace operations on the core host.
 const (
-	FilesBrowse             = "files.browse"
-	FilesCatalog            = "files.catalog"
-	FilesRead               = "files.read"
-	FilesTypstPackage       = "files.typst_package"
-	FilesCreate             = "files.create"
-	FilesCreateFolder       = "files.create_folder"
-	FilesRename             = "files.rename"
-	FilesCopy               = "files.copy"
+	FilesBrowse       = "files.browse"
+	FilesCatalog      = "files.catalog"
+	FilesRead         = "files.read"
+	FilesTypstPackage = "files.typst_package"
+	FilesCreate       = "files.create"
+	FilesCreateFolder = "files.create_folder"
+	FilesRename       = "files.rename"
+	FilesCopy         = "files.copy"
+	// FilesImport publishes a verified upload without replacing an existing entry.
+	FilesImport             = "files.import"
 	FilesDelete             = "files.delete"
 	FilesEdit               = "files.edit"
 	FilesSearch             = "files.search"
@@ -62,6 +64,12 @@ const MaxFileRead = 64 << 20
 type FilePathRequest struct {
 	Path    string `json:"path"`
 	NewPath string `json:"new_path,omitempty"`
+}
+
+// FileImportRequest publishes a verified workspace upload at one absent
+// destination. Directory is a core path. Name is a single leaf, never a path.
+type FileImportRequest struct {
+	UploadID, Digest, Directory, Name string
 }
 type FileCatalogRequest struct {
 	ExecutionID     string `json:"execution_id,omitempty"`

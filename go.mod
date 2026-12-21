@@ -141,6 +141,7 @@ require (
 	github.com/dlclark/regexp2 v1.11.5
 	github.com/dop251/goja v0.0.0-20261209232028-59046cd90c27
 	github.com/editorconfig/editorconfig-core-go/v2 v2.6.4
+	github.com/edsrzf/mmap-go v1.2.0
 	github.com/epilande/go-devicons v0.0.0-20250505162540-0661cab71a28
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gabriel-vasile/mimetype v1.4.8

@@ -510,3 +510,36 @@ func TestTouchContextMenuRowsAreTwoLinesTall(t *testing.T) {
 		t.Fatalf("the selected row starts on line %d, want 3", row)
 	}
 }
+
+func TestAgentChoicesKeepLeftEdgeAndCheckOnlyTheRight(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		st := QuickMenu("Model", ContextMenuItem{Label: "first"}, ContextMenuItem{Label: "second", Checked: true, Detail: "64k"}, ContextMenuItem{Label: "third"})
+		st.CheckRight = true
+		frame := BuildContextMenuFrame(th, st)
+		surf := surface.NewSurface("choices", 32, 5, cell.TransparentBlank())
+		paint := func() { frame.Render(surf, &wm.RenderContext{Theme: th, Focused: true}) }
+		paint()
+		check := CheckIcon.ForFont(nerd)
+		first, second, third := plainRow(surf, 1), plainRow(surf, 2), plainRow(surf, 3)
+		left := strings.Index(first, "first")
+		if left < 0 || left != strings.Index(second, "second") || left != strings.Index(third, "third") ||
+			strings.Contains(first+third, check) || !strings.Contains(second, "64k") || strings.Index(second, check) < strings.Index(second, "64k")+3 {
+			t.Fatalf("misplaced check: %q, %q, %q", first, second, third)
+		}
+		st.Sections[0].Items[1].Checked = false
+		RefreshContextMenu(frame)
+		paint()
+		if got := plainRow(surf, 2); strings.Index(got, "second") != left || strings.Contains(got, check) {
+			t.Fatalf("check added a gutter or stayed on a stale row: %q", got)
+		}
+		st.Sections[0].Items[0].Checked = true
+		st.Sections[0].Items[0].Mark = "!"
+		RefreshContextMenu(frame)
+		paint()
+		if got := plainRow(surf, 1); !strings.Contains(got, "! first") || strings.Index(got, check) < strings.Index(got, "first")+5 {
+			t.Fatalf("icon and check did not coexist: %q", got)
+		}
+	}
+}

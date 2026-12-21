@@ -43,7 +43,10 @@ const (
 	Decide         = "agent.decide"
 	CancelAgent    = "agent.cancel"
 	TerminateAgent = "agent.terminate"
-	GetReceipt     = "request.receipt"
+	// CloseUnusedAgent never cancels work. Only the creating window can
+	// retire an untouched root that has not been shared with another client.
+	CloseUnusedAgent = "agent.close_unused"
+	GetReceipt       = "request.receipt"
 	// SessionSnapshots returns the session set without agent transcripts.
 	SessionSnapshots = "session.snapshots"
 )

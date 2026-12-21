@@ -114,6 +114,13 @@ local project share its live documents, not a composer draft or focus.
 Opening a folder alongside a file opens the project tree in the new window.
 Menu actions and font installation are per OS account.
 
+Dragging a saved tab into a [desktop window](main-view-panes.md#ownership-and-identity)
+uses the local launcher with a single-use `--window-ticket`. The private
+request identifies the workspace and tab, not a command line. The new
+shell gets the same profile home but its own client slot. The original
+window waits for the destination to acknowledge the tab. Update restart
+keeps the current workspace and client profile and drops the spent ticket.
+
 | Desktop | Where to look |
 |---|---|
 | Windows Explorer | Right-click a file, folder or drive. Right-click a folder background for **Open Crude here**. On Windows 11 use **Show more options** for classic commands. Explorer starts the executable directly in the system's console host. |
@@ -212,7 +219,9 @@ keeps its own reason in the footer and Connection popover, including the file
 name or the operation in progress. The popover that supplies the
 restart button closes before this check, so it cannot block its own action.
 A ready window closes through the ordinary flush/detach path, then reopens the
-installed executable in the same terminal on the current workspace/session/profile. The old
+installed executable in the same terminal on the current workspace and profile.
+Only a visible agent selection requests session resume. A retained composer
+does not reopen a closed chat. The old
 core stops only after windows detach and the normal idle reservation succeeds.
 For an update restart it retains every open session through shutdown, including
 empty sessions. Ordinary close still prunes unreferenced empty sessions. A

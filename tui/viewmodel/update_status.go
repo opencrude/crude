@@ -325,8 +325,13 @@ func (m *App) syncUpdate() tea.Cmd {
 	m.updateUI.handled = status.RestartID
 	m.updateUI.program = status.Program
 	m.updateUI.root = m.ws.RootPath()
-	if m.ActiveSession != nil {
-		m.updateUI.session = m.ActiveSession.SessionID
+	// ActiveSession can still own the last composer's draft after its tab
+	// closed. A relaunch --resume is an explicit open, not a draft restore.
+	m.updateUI.session = ""
+	if id := m.activeAgentTabID(); id != "" {
+		if owner := m.ws.SessionForAgent(id); owner != nil && !owner.Incognito && !m.AgentView.IsHidden(owner.AgentID) {
+			m.updateUI.session = owner.SessionID
+		}
 	}
 	m.shellLog("INFO", "UPDATE", "window_closes_for_restart", "version", status.Latest, "session", m.updateUI.session)
 	m.Quit = true

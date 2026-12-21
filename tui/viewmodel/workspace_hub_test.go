@@ -212,7 +212,7 @@ func TestWorkspacePagesUseTheEntireStripWidth(t *testing.T) {
 			}
 			var id ui.ComponentID
 			switch tab {
-			case workspacehub.TabNotices, workspacehub.TabTabs:
+			case workspacehub.TabNotices:
 				id = statusoverview.SearchID
 			case workspacehub.TabAgents:
 				id = app.hub.agents.filterID()
@@ -303,20 +303,6 @@ func closeWorkspacePanelWindow(app *App) tea.Cmd {
 		return app.closePaneWindowTabs(tab.Group)
 	}
 	return nil
-}
-
-// expandHubTabsRow clicks the first rows of the Workspace panel's Tabs list,
-// through the host that mounts it, until row id opens.
-func expandHubTabsRow(app *App, id string) bool {
-	list, ok := app.screenRectOf(statusoverview.ListID)
-	if !ok || list.Empty() {
-		return false
-	}
-	host := app.hostOf(statusoverview.ListID)
-	for y := list.Y; y < list.Y+4 && !app.hub.tabs.IsExpanded(id); y++ {
-		host.Handle(tea.MouseClickMsg{X: list.X + 4, Y: y, Button: tea.MouseLeft})
-	}
-	return app.hub.tabs.IsExpanded(id)
 }
 
 // Delete on an agent's details reviews deleting its conversation. Cancel
