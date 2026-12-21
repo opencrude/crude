@@ -413,6 +413,10 @@ func (s *Screen) layoutControls() {
 	editorPlaced := false
 	for _, vc := range s.visible {
 		cr := vc.render
+		// A visible cell that still waits for a picture keeps the screen
+		// animating. An inline formula shows its text until its picture is
+		// ready, so its rows hold no loading placeholder of their own.
+		s.loading = s.loading || cr.pending
 		for row, pr := range cr.rows {
 			y := vc.y + row
 			if media := pr.line.Media(); media != nil && y >= 0 && y < s.body.H {
