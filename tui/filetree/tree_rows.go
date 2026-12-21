@@ -86,12 +86,13 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 				hovered = true
 			}
 		}
-		// Cursor/selection chrome is gated by st.Cursor (Host focus). Painting
-		// SelectedBg whenever the model selection matches made the tree look
-		// focused while the launcher owned keys.
+		// Explicit checks survive focus and hover changes. Only the keyboard
+		// cursor gets the stronger, focus-dependent cursor fill.
 		switch {
 		case st.Cursor:
 			bg = tokens.TreeCursorBg()
+		case st.Selected:
+			bg = tokens.Color(ui.ColorSelection)
 		case hovered:
 			bg = tokens.TreeHoverBg()
 		}

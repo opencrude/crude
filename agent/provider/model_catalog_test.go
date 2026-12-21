@@ -49,6 +49,25 @@ func TestCatalogSourcesPreserveUnknownAndExplicitFalse(t *testing.T) {
 	}
 }
 
+func TestCatalogModelInputsDoNotComeFromAlphabeticallyFirstReseller(t *testing.T) {
+	const cards = `{
+		"a-proxy":{"models":{"voice":{"modalities":{"input":["text","image"]},"tool_call":false,"limit":{"context":8192}}}},
+		"publisher":{"models":{"voice":{"modalities":{"input":["text","image","audio","pdf"]},"tool_call":true}}},
+		"other":{"models":{"voice":{"modalities":{"input":["text","video"]}}}},
+		"gateway":{"models":{"other/voice":{"modalities":{"input":["text","video"]}}}},
+		"openrouter":{"models":{"publisher/voice":{"modalities":{"input":["text","image","audio","file"]}}}}
+	}`
+	models, err := parseModelSource("models.dev", []byte(cards))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := models["voice"]
+	if !m.ModalitySupport[ModalityAudio] || !m.ModalitySupport[ModalityPDF] || m.ModalitySupport[ModalityVideo] ||
+		!m.SupportsTools || m.ContextWindow != 8192 || !models["other/voice"].ModalitySupport[ModalityVideo] {
+		t.Fatalf("mixed publisher inputs, route limits or namespaces: %+v", m)
+	}
+}
+
 func TestCatalogPersistsAllSourcesAndLoadsOfflineWithProvenance(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

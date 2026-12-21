@@ -194,7 +194,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	width, height := max(0, r.W), max(0, r.H)
-	s.tabs.SetRuleBleed(0, width)
+	s.tabs.SetRuleBleed(ctx.DockRule(width))
 	stripW := max(0, width-s.dockHeaderInset)
 	s.tabs.Layout(ctx, ui.Rect{X: 0, Y: 0, W: stripW, H: min(ui.StripHeight, height)})
 	// Buttons sit after the tab labels when they fit, else on their own row.

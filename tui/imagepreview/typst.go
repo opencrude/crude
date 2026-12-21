@@ -111,13 +111,13 @@ func FitTypst(ctx context.Context, source string, part TypstOptions, options Fit
 		ink, options.paper = color.Black, true
 	}
 	compile := func(part TypstOptions, ink color.Color) ([]byte, float64, error) {
-		v, err := options.Sources.typst(ctx, typstDocument(source, part, ink, width), part.Imports)
+		v, err := options.Sources.typst(ctx, typstDocument(source, part, ink, width), part)
 		if _, broken := err.(*TypstError); broken && part.Preamble != "" {
 			portable = false // a failed preamble may depend on a missing project file
 			part.Preamble = ""
 			// Keep the original error when the standalone retry also fails. In
 			// particular, do not replace a package error with "unknown variable".
-			if fallback, retryErr := options.Sources.typst(ctx, typstDocument(source, part, ink, width), part.Imports); retryErr == nil {
+			if fallback, retryErr := options.Sources.typst(ctx, typstDocument(source, part, ink, width), part); retryErr == nil {
 				v, err = fallback, nil
 			}
 		}
@@ -227,7 +227,10 @@ func typstDocument(source string, part TypstOptions, ink color.Color, widthPoint
 // document whose text is outlined, and the part of the first page's height
 // above its first baseline.
 func (s *Sources) typstSVG(ctx context.Context, document string, imports *TypstImports) (vector, error) {
-	if err := typstCompiler.warm(context.Background()); err != nil {
+	if err := typstCompiler.warm(ctx); err != nil {
+		if ctx.Err() != nil {
+			return vector{}, ctx.Err()
+		}
 		return vector{}, errors.New("cannot start the Typst renderer")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)

@@ -85,7 +85,7 @@ type sessionSettingsSaveResultMsg struct {
 
 func sessionSettingsPanel(screen *sessionsettings.Screen) ui.PanelEntry {
 	return ui.PanelEntry{
-		ID: sessionSettingsPanelID, Title: "Session Settings", Content: screen,
+		ID: sessionSettingsPanelID, Title: "Session Settings", Content: screen, FocusID: screen.InitialFocus(),
 		Closable: true, Policy: ui.PanelInteractive, PreferredHeight: 12,
 		// Wide-readable so the "inherited from workspace" trailing column on
 		// each agent row stays visible without stretching to the deck edge.
@@ -198,7 +198,7 @@ func (m *App) openSessionSettingsPanel() {
 		return
 	}
 	projection.deckFocused = true
-	projection.deckFocus = sessionsettings.FormID
+	projection.deckFocus = projection.settings.InitialFocus()
 	projection.deckHost.MarkLayout()
 }
 

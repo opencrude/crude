@@ -181,6 +181,11 @@ func (w *Workspace) ApplySessionSettingsResult(result workspace.SessionSettingsR
 	return true
 }
 
+// RenameAgent publishes the new name through the normal agent and registry topics.
+func (w *Workspace) RenameAgent(ctx context.Context, request coreprotocol.AgentRenameRequest) error {
+	return w.call(ctx, coreprotocol.AgentRename, &request, &coreprotocol.Empty{})
+}
+
 // PreviewSessionClear returns the exact session and choices to review.
 func (w *Workspace) PreviewSessionClear(ctx context.Context, id string) (coreprotocol.SessionClearPlan, error) {
 	var out coreprotocol.SessionClearPlan

@@ -1,10 +1,13 @@
 package tea
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"image"
 	"io"
+
+	"github.com/charmbracelet/x/ansi/sixel"
 )
 
 const maxTerminalImageBytes = 64 << 20
@@ -19,16 +22,18 @@ const (
 	ImageNone
 )
 
-// TerminalImage is an immutable PNG resource. Construct it off the Update goroutine
+// TerminalImage is an immutable image resource. Construct it off the Update goroutine
 // and retain it across frames. The renderer prepares protocol output only when
 // needed and its single writer owns publication.
 // Its zero value is not a valid resource.
 type TerminalImage struct {
-	id      uint32
-	source  uint32 // immutable pixel identity, shared by placement copies
-	preview uint32 // earlier resolution of exactly the same drawing
-	png     string
-	pixels  image.Image
+	id       uint32
+	source   uint32 // immutable pixel identity, shared by placement copies
+	preview  uint32 // earlier resolution of exactly the same drawing
+	png      string
+	pixels   image.Image
+	tile     *sixel.Quantized // opaque, native-size pixels prepared before publication
+	variants []sixelVariant   // small transparent tiles, flattened over exact backgrounds
 }
 
 // Refines retains an earlier resolution's identity, not its backing pixels.
@@ -50,6 +55,26 @@ func NewTerminalImage(pngData []byte, pixels image.Image) *TerminalImage {
 		return nil
 	}
 	return (&TerminalImage{png: string(pngData), pixels: pixels}).NewPlacementResource()
+}
+
+// NewSixelTile prepares a document tile on its drawing worker, including
+// prefetched tiles. Transparency, scaling and oversized grids still require
+// the renderer's background-aware, clipped preparation.
+func NewSixelTile(ctx context.Context, pixels *image.RGBA) (*TerminalImage, error) {
+	if pixels == nil {
+		return nil, nil
+	}
+	img := NewTerminalImage(nil, pixels)
+	if img == nil || pixels.Rect.Min != (image.Point{}) ||
+		!SixelSizeSupported(pixels.Rect.Dx(), pixels.Rect.Dy(), 1, 1) || !pixels.Opaque() {
+		return img, nil
+	}
+	q, err := (&sixel.Encoder{Dither: true}).Quantize(ctx, pixels)
+	if err != nil {
+		return nil, err
+	}
+	img.tile = q
+	return img, nil
 }
 
 // WritePNG copies the already encoded image to w, when available. It lets
@@ -80,7 +105,7 @@ func (i *TerminalImage) NewPlacementResource() *TerminalImage {
 	if source == 0 {
 		source = id
 	}
-	return &TerminalImage{id: id, source: source, png: i.png, pixels: i.pixels}
+	return &TerminalImage{id: id, source: source, png: i.png, pixels: i.pixels, tile: i.tile, variants: i.variants}
 }
 
 func (i *TerminalImage) sourceID() uint32 {

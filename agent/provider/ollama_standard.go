@@ -112,6 +112,7 @@ func (s *OllamaStandard) EncodeRequest(req *ChatRequest) ([]byte, error) {
 // tool-call IDs reuse the OpenAI wire shape, which Ollama understands.
 func encodeOllamaMessages(messages []ChatMessage) ([]map[string]any, error) {
 	out := make([]map[string]any, 0, len(messages))
+	names := make(map[string]string)
 	for _, m := range messages {
 		wire := map[string]any{"role": m.Role}
 		if m.Role == "developer" {
@@ -172,6 +173,9 @@ func encodeOllamaMessages(messages []ChatMessage) ([]map[string]any, error) {
 		}
 		if m.ToolCallID != "" {
 			wire["tool_call_id"] = m.ToolCallID
+			if name := names[m.ToolCallID]; m.Role == "tool" && name != "" {
+				wire["tool_name"] = name
+			}
 		}
 		if len(m.ToolCalls) > 0 {
 			calls := make([]ollamaToolCallParam, 0, len(m.ToolCalls))
@@ -180,6 +184,9 @@ func encodeOllamaMessages(messages []ChatMessage) ([]map[string]any, error) {
 					ID: call.ID, Type: firstNonEmptyOllama(call.Type, "function"),
 				})
 				calls[len(calls)-1].Function.Name = wireFunctionName(call.Function.Name)
+				if call.ID != "" {
+					names[call.ID] = calls[len(calls)-1].Function.Name
+				}
 				calls[len(calls)-1].Function.Arguments = ollamaToolCallArgsRaw(call.Function.Arguments)
 				if call.Type == "custom" {
 					calls[len(calls)-1].Type = "function"
@@ -460,7 +467,12 @@ func (s *OllamaStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 		if id == "" {
 			continue
 		}
-		models = append(models, ModelInfo{ID: id, Name: id, Decision: slices.Contains(m.Capabilities, "decision")})
+		info := ModelInfo{ID: id, Name: id, Decision: slices.Contains(m.Capabilities, "decision")}
+		if m.Capabilities != nil {
+			info.InputSupport = map[string]bool{ModalityImage: slices.Contains(m.Capabilities, "vision")}
+			info.ToolSupport = new(slices.Contains(m.Capabilities, "tools"))
+		}
+		models = append(models, info)
 	}
 	return ModelPage{Models: models}, nil
 }

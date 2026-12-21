@@ -72,6 +72,9 @@ func (s *ScrollModel) ScrollBy(delta int) {
 	s.Clamp()
 }
 
+// wheelStep never skips an item when only one or two fit on screen.
+func (s *ScrollModel) wheelStep() int { return min(3, max(1, s.viewport)) }
+
 // ScrollTo sets absolute offset.
 func (s *ScrollModel) ScrollTo(off int) {
 	s.offset = off

@@ -278,6 +278,14 @@ func (a *Agent) Run(
 	interruptionRecoveries := 0
 	overflowRecoveries := 0
 	continuationWarningSent := false
+	mediaNotices := make(map[string]bool)
+	reportMedia := func(reason string) {
+		if !mediaNotices[reason] {
+			mediaNotices[reason] = true
+			emit(AgentEvent{Type: "attachment_excluded", Data: map[string]any{"reason": reason}})
+		}
+	}
+	var codexVideo provider.CodexVideo
 	overflowPressure := false
 	var switchRoute string
 	var switchChoice setting.ModelSwitchMode
@@ -334,6 +342,17 @@ func (a *Agent) Run(
 			}
 		}
 	}()
+	// A manual request belongs to this attempt until settlement, not just
+	// until the next step takes it. An early return can enter recovery without
+	// ending the turn, so release any unfinished claim on the way out too.
+	var requested string
+	finishRequest := func() {
+		if requested != "" && a.FinishCompactionRequest != nil {
+			a.FinishCompactionRequest(requested)
+		}
+		requested = ""
+	}
+	defer finishRequest()
 	// A storage or cancellation boundary can interrupt a mixed response before
 	// all tool effects settle. Never leave its announced checkpoint active.
 	var abandonThreshold func()
@@ -612,6 +631,10 @@ steps:
 			toolDelta := a.makeStreamingDeltaCallback(requestEmit, prevPreviewKeys)
 			var textObserved, thoughtObserved bool
 
+			var videoApp *provider.CodexVideo
+			if a.canOfferCodexVideo(blockResolveCh) {
+				videoApp = &codexVideo
+			}
 			completion, err := a.completeStreamWithOptions(requestCtx, requestMsgs, allTools,
 				func(token string) {
 					beginOutput()
@@ -687,7 +710,7 @@ steps:
 						"request_id": requestID, "turn_generation": a.TurnGeneration,
 					}})
 				},
-				completionRequestOptions{boundary: boundary, inputTokens: contextUsage.projected(requestMsgs, allTools, a.Model), retryInterrupt: a.compactionWake(boundary), retryRouteChanged: routeWake, conversationID: sessionID},
+				completionRequestOptions{boundary: boundary, inputTokens: contextUsage.projected(requestMsgs, allTools, a.Model), retryInterrupt: a.compactionWake(boundary), retryRouteChanged: routeWake, conversationID: sessionID, codexVideo: videoApp},
 			)
 			if watchRuntime {
 				close(watchStop)
@@ -704,7 +727,6 @@ steps:
 		ctxWindow = a.Provider.ContextWindow(a.Model)
 		// A human /compact accepted during this run is honoured here, before
 		// the next request, whatever the automatic policy says.
-		requested := ""
 		if a.CompactionRequest != nil {
 			requested = a.CompactionRequest()
 		}
@@ -766,6 +788,7 @@ steps:
 			data := compactionEventData(requested, "requested", checkpointRole(a.Depth), 0, 0, 0, 0, ctxWindow)
 			data["error"] = "the model's context window is unknown, so its context cannot be compacted"
 			emit(AgentEvent{Type: "context_compaction_failed", Data: data})
+			finishRequest()
 		}
 		if !keepContext && (a.ContextCompactionPercent != CompactionOff || requested != "" || handoff) && ctxWindow > 0 {
 			activeTokens := contextUsage.projected(msgs, allTools, a.Model)
@@ -867,7 +890,7 @@ steps:
 						ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 						AccountID: outcome.AccountID, ProviderID: outcome.ProviderID, ModelID: outcome.ModelID, Writer: outcome.Writer,
 					}); err != nil {
-						commitData["error"] = compactErrorText(err)
+						commitData["error"] = CompactionErrorText(err)
 						emit(AgentEvent{Type: "context_compaction_failed", Data: commitData})
 						return false, &compactionStorageError{err}
 					}
@@ -963,7 +986,7 @@ steps:
 				} else if finishing != nil {
 					failed := maps.Clone(finishing)
 					failed["deferred"] = true
-					failed["error"] = compactErrorText(job.err) + "; compacting now"
+					failed["error"] = CompactionErrorText(job.err) + "; compacting now"
 					emit(AgentEvent{Type: "context_compaction_failed", Data: failed})
 				}
 				job = nil
@@ -987,6 +1010,12 @@ steps:
 							ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 							AccountID: a.Provider.AccountID, ProviderID: a.Provider.ID, ModelID: a.Model,
 						}); err != nil {
+							if requested != "" {
+								// The waiting row already exists, even before extraction starts.
+								data := compactionEventData(requestID, trigger, role, 0, 0, activeTokens, 0, ctxWindow)
+								data["error"] = CompactionErrorText(err)
+								emit(AgentEvent{Type: "context_compaction_failed", Data: data})
+							}
 							return &compactionStorageError{fmt.Errorf("persist compaction source: %w", err)}
 						}
 					}
@@ -1045,6 +1074,7 @@ steps:
 				// ordinary work. Never resend an unconfirmed threshold generation
 				// merely because its portable fallback also failed.
 				settle := func(outcome compactOutcome, compactErr error, mayContinue bool) (adopted, keepRunning bool) {
+					defer finishRequest()
 					if compactErr == nil {
 						adopted, err := adopt(outcome, requestID, trigger)
 						if adopted {
@@ -1055,7 +1085,7 @@ steps:
 					var storage *compactionStorageError
 					data := compactionEventData(requestID, trigger, role, outcome.StageIndex, outcome.Completed, activeTokens, 0, ctxWindow)
 					data["account_id"], data["provider_id"], data["model_id"], data["writer"] = outcome.AccountID, outcome.ProviderID, outcome.ModelID, outcome.Writer
-					data["stage_label"], data["retry"], data["error"] = outcome.StageName, outcome.RetryAttempt, compactErrorText(compactErr)
+					data["stage_label"], data["retry"], data["error"] = outcome.StageName, outcome.RetryAttempt, CompactionErrorText(compactErr)
 					if ctx.Err() != nil {
 						clearUnsentRuntimeNotices()
 						emit(AgentEvent{Type: "context_compaction_cancelled", Data: data})
@@ -1066,10 +1096,11 @@ steps:
 					blocked := errors.As(compactErr, &native) && provider.RejectedAccount(native) != nil
 					if mayContinue && !blocked && !errors.As(compactErr, &storage) && deferCompaction(activeTokens) {
 						data["deferred"] = true
-						data["error"] = compactErrorText(compactErr) + "; continuing with the full context and retrying later"
-						if trigger == "requested" {
-							data["error"] = compactErrorText(compactErr) + "; continuing with the full context"
+						reason := CompactionErrorText(compactErr) + "\nCrude continued with the full context."
+						if trigger != "requested" {
+							reason += " Crude will try again when the context grows."
 						}
+						data["error"] = reason
 						emit(AgentEvent{Type: "context_compaction_failed", Data: data})
 						l.Warn("COMPACT", "automatic_deferred", "active", activeTokens, "retry_at", planner.deferredUntil, "hard_limit", hardLimit, "error", compactErr.Error())
 					} else {
@@ -1114,6 +1145,7 @@ steps:
 						data["deferred"] = deferCompaction(activeTokens)
 						data["error"] = "The provider returned a reply instead of a checkpoint. Crude kept the reply."
 						emit(AgentEvent{Type: "context_compaction_failed", Data: data})
+						finishRequest()
 					}
 				} else if adopted, keepRunning := settle(outcome, compactErr, !boundarySent && !handoff); !keepRunning {
 					return returnMessages()
@@ -1300,6 +1332,25 @@ steps:
 		}
 		if completion.nativeReplayRecovered {
 			emit(AgentEvent{Type: "compaction_route_notice", Data: map[string]any{"reason": "The provider rejected its saved checkpoint. Crude continued with the portable summary."}})
+		}
+		if completion.videoOmitted {
+			switch {
+			case completion.videoDelivery.Unavailable:
+				reportMedia("Crude could not send video frames. Check the recording and choose a model that accepts images.")
+			case completion.videoDelivery.PreviewOnly:
+				reportMedia("Crude sent a preview instead of the full video.")
+			case completion.videoDelivery.LocalReads && completion.videoDelivery.Codex == nil:
+				reportMedia("Crude can send timed frames from the local video instead of the full recording.")
+			}
+		}
+		if completion.audioOmitted {
+			reportMedia("Crude kept the audio but did not send it. Choose a model that accepts audio.")
+		}
+		if completion.imagesOmitted {
+			reportMedia("Crude kept the images but did not send them. Choose a model that accepts images.")
+		}
+		if completion.pdfOmitted {
+			reportMedia("Crude kept the PDF but did not send it. Choose a model that accepts PDFs.")
 		}
 		if !continuationWarningSent && (completion.ResponseContinuationReason == "response_not_stored" || completion.ResponseContinuationReason == "response_id_missing") {
 			continuationWarningSent = true
@@ -1580,18 +1631,21 @@ steps:
 				runIndex = append(runIndex, i)
 			}
 		}
-		// A native media read projects bytes already attached to this request.
+		// Both video call shapes project bytes already attached to this request.
 		// Serialize the decoders and checkpoint each result like a tool sibling.
 		ordinary := runIndex[:0]
 		for _, i := range runIndex {
 			call := toolCalls[i]
-			if !call.IsVideoRead() || a.Provider.ProtocolID() != "openai-responses" {
+			native := call.IsVideoRead() && a.Provider.ProtocolID() == "openai-responses"
+			if !native && !completion.videoDelivery.Handles(call) {
 				ordinary = append(ordinary, i)
 				continue
 			}
 			requestEmit(AgentEvent{Type: "tool_call", Data: map[string]any{"internal_id": call.InternalID, "tool_id": call.ID, "name": call.Function.Name, "args": call.Function.Arguments}})
 			started := time.Now()
-			result, readErr := a.MediaReadPolicy.ReadVideo(ctx, call, msgs)
+			result, readErr := a.MediaReadPolicy.ReadVideo(ctx, call, requestMsgs, completion.videoDelivery, func(clip provider.ContentPart) bool {
+				return a.confirmCodexVideo(ctx, call, clip, requestEmit, blockResolveCh)
+			})
 			if readErr != nil {
 				result = tools.ToolResult{Content: readErr.Error()}
 			}

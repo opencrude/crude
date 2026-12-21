@@ -37,6 +37,8 @@ type updateUIState struct {
 	checkOwnerGen   uint64
 	checkEpoch      string
 	checkPriorEpoch string
+	// restart is the restart this window asked for and its list of work.
+	restart updateRestartState
 	// program and session are what the application reopens after exit.
 	program string
 	session string
@@ -104,10 +106,17 @@ func describeUpdate(s coreprotocol.UpdateStatus, now time.Time) updateView {
 		}
 		return updateView{Row: "Crude is restarting to use " + s.Latest + ".", Footer: "Restarting to update…", FooterRole: ui.ColorAccent}
 	case coreprotocol.UpdateRestartWaiting:
-		waiting := firstNonempty(s.Waiting, "Waiting for work to finish.")
+		waiting := firstNonempty(s.Waiting, "Checking for running work.")
+		footer := "Update waits for running work: show"
+		if n := len(s.Blockers); n > 0 {
+			footer = "Update waits for " + countNoun(n, "item") + ": show"
+		}
+		if s.Forced {
+			footer = "Stopping work to update…"
+		}
 		return updateView{Row: s.Latest + " is installed. " + waiting + " Then Crude restarts.",
-			Button: "Cancel restart", Action: coreprotocol.UpdateRestartCancelMethod, Enabled: true,
-			Footer: waiting + " Cancel restart", FooterRole: ui.ColorAccent}
+			Button: "Show running work", Action: updateReviewAction, Enabled: true,
+			Footer: footer, FooterRole: ui.ColorAccent}
 	}
 	switch s.State {
 	case coreprotocol.UpdateDevelopment:
@@ -167,8 +176,21 @@ func restartBlockMessage(reason string) string {
 	return "Crude cannot restart yet: " + reason + "."
 }
 
-// runUpdateAction sends one update request to the core off the UI goroutine.
+// runUpdateAction runs one update step the person chose. Restart to update
+// lists the running work that blocks it; the list's own buttons send their
+// requests with sendUpdateAction.
 func (m *App) runUpdateAction(method string) tea.Cmd {
+	switch method {
+	case coreprotocol.UpdateRestartMethod:
+		return m.startUpdateRestart()
+	case updateReviewAction:
+		return m.showUpdateWork()
+	}
+	return m.sendUpdateAction(method)
+}
+
+// sendUpdateAction sends one update request to the core off the UI goroutine.
+func (m *App) sendUpdateAction(method string) tea.Cmd {
 	updates, ok := m.ws.(shellport.Updates)
 	if !ok || method == "" {
 		return nil
@@ -176,14 +198,6 @@ func (m *App) runUpdateAction(method string) tea.Cmd {
 	status, observed := updates.UpdateStatus()
 	if observed && status.State == coreprotocol.UpdateDevelopment {
 		return nil
-	}
-	if method == coreprotocol.UpdateRestartMethod {
-		if reason := m.coreRestartBlocked(); reason != "" {
-			if m.Feedback != nil {
-				m.Feedback.NotifyInfo(restartBlockMessage(reason))
-			}
-			return nil
-		}
 	}
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	var checkAction uint64
@@ -218,8 +232,20 @@ func (m *App) applyUpdateAction(msg updateActionMsg) tea.Cmd {
 			m.clearUpdateCheck()
 		}
 		m.shellLog("WARN", "UPDATE", "request_failed", "method", msg.method, "error", msg.err.Error())
+		title := "Could not check for updates"
+		switch msg.method {
+		case coreprotocol.UpdateInstallMethod:
+			title = "Could not install the update"
+		case coreprotocol.UpdateRestartMethod, coreprotocol.UpdateRestartForceMethod:
+			title = "Could not restart Crude"
+			r := &m.updateUI.restart
+			r.wanted, r.requested, r.forced = false, false, false
+			m.closeUpdateWork()
+		case coreprotocol.UpdateRestartCancelMethod:
+			title = "Could not cancel the restart"
+		}
 		if m.Feedback != nil {
-			m.Feedback.NotifyFailure("Could not check for updates", msg.err)
+			m.Feedback.NotifyFailure(title, msg.err)
 		}
 		return nil
 	}
@@ -272,6 +298,7 @@ func (m *App) syncUpdate() tea.Cmd {
 			}
 		}
 	}
+	m.syncUpdateWork(status)
 	if status.Restart != coreprotocol.UpdateRestartNow || status.RestartID == "" || status.RestartID == m.updateUI.handled {
 		return nil
 	}

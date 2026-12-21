@@ -70,8 +70,7 @@ func (s *Screen) moved() ui.EventResult {
 }
 
 // scrollBy moves the view by dx, dy document pixels. With animate the view
-// glides there over a few frames; a terminal that redraws pictures in full
-// (Sixel) jumps, because each frame would send the pictures again.
+// glides there over a few frames when the terminal can reuse the picture.
 func (s *Screen) scrollBy(dx, dy float64, animate bool) {
 	if !s.animating {
 		s.targetX, s.targetY = s.scrollX, s.scrollY
@@ -83,12 +82,31 @@ func (s *Screen) scrollBy(dx, dy float64, animate bool) {
 func (s *Screen) scrollTo(x, y float64, animate bool) {
 	s.targetX, s.targetY = x, y
 	s.clampTarget()
+	if animate && s.graphics == tea.ImageSixel && s.sixelCopy && s.targetX == s.scrollX &&
+		math.Abs(s.targetY-s.scrollY) <= float64(6*s.layout.cellH) {
+		s.stepSixel()
+		return
+	}
 	if !animate || s.graphics == tea.ImageSixel || math.Abs(s.targetY-s.scrollY) > float64(s.layout.viewH)*3 {
 		s.scrollX, s.scrollY = s.targetX, s.targetY
 		s.animating = false
 		return
 	}
 	s.animating = s.targetX != s.scrollX || s.targetY != s.scrollY
+}
+
+// SetSixelCopy enables short vertical glides on terminals that move
+// existing Sixel pixels rather than receiving a complete image each step.
+func (s *Screen) SetSixelCopy(enabled bool) { s.sixelCopy = enabled }
+
+// Move a whole row on input. Keep at most two rows for subsequent frames
+// even on a burst, so the view cannot trail behind a long wheel gesture.
+func (s *Screen) stepSixel() {
+	d := s.targetY - s.scrollY
+	row := float64(s.layout.cellH)
+	left := min(2*row, max(0, math.Abs(d)-row))
+	s.scrollY = s.targetY - math.Copysign(left, d)
+	s.animating = left > 0
 }
 
 // animationCmd returns the next frame of a running animation, once.
@@ -110,12 +128,16 @@ func (s *Screen) stepAnimation(seq uint64) (bool, tea.Cmd) {
 	if !s.animating {
 		return false, nil
 	}
-	const ease = 0.35
-	s.scrollX += (s.targetX - s.scrollX) * ease
-	s.scrollY += (s.targetY - s.scrollY) * ease
-	if math.Abs(s.targetX-s.scrollX) < 0.5 && math.Abs(s.targetY-s.scrollY) < 0.5 {
-		s.scrollX, s.scrollY = s.targetX, s.targetY
-		s.animating = false
+	if s.graphics == tea.ImageSixel {
+		s.stepSixel()
+	} else {
+		const ease = 0.35
+		s.scrollX += (s.targetX - s.scrollX) * ease
+		s.scrollY += (s.targetY - s.scrollY) * ease
+		if math.Abs(s.targetX-s.scrollX) < 0.5 && math.Abs(s.targetY-s.scrollY) < 0.5 {
+			s.scrollX, s.scrollY = s.targetX, s.targetY
+			s.animating = false
+		}
 	}
 	s.request()
 	s.refreshStatus()
@@ -411,7 +433,7 @@ func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResul
 	case "esc":
 		if s.hasSel {
 			s.clearSelection()
-			return painted
+			return s.moved()
 		}
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: CloseAction}}
 	case "tab", "shift+tab":
@@ -438,7 +460,7 @@ func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResul
 		return painted
 	case "ctrl+a":
 		s.selectPage(l.currentPage(s.scrollY))
-		return painted
+		return s.moved()
 	case "n", "f3":
 		s.stepMatch(true)
 		return s.moved()
@@ -538,6 +560,12 @@ func (s *Screen) handleClick(ctx ui.EventContext, click tea.MouseClickMsg) ui.Ev
 	case click.Button != tea.MouseLeft:
 		return ui.EventResult{}
 	}
+	if s.holdingPages() {
+		return ui.EventResult{Handled: true}
+	}
+	if s.animating {
+		s.scrollTo(s.scrollX, s.scrollY, false)
+	}
 	now := s.now()
 	if now.Sub(s.lastClick) < doubleClick && s.clickAt == [2]int{x, y} {
 		s.clicks++
@@ -556,6 +584,7 @@ func (s *Screen) handleClick(ctx ui.EventContext, click tea.MouseClickMsg) ui.Ev
 	if !ok || pt == nil || pt.text == nil || len(pt.text.Text) == 0 {
 		// Away from text a drag moves the view, as a finger does.
 		s.clearSelection()
+		s.request()
 		s.panning, s.panX, s.panY = true, x, y
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.capture"}, Invalidate: ui.InvalidatePaint}
 	}

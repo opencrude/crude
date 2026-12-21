@@ -51,21 +51,28 @@ func TestLanguageToolPrioritySavesOnlyTheSelectedWorkspaceTool(t *testing.T) {
 	for _, section := range menu.Sections {
 		for _, item := range section.Items {
 			if item.Label == "Set start priority…" {
+				t.Fatal("the row menu repeats the priority field from Overview")
+			}
+			if item.Label == "Open details" {
 				item.Action()
 				opened = true
 			}
 		}
 	}
 	if !opened {
-		t.Fatal("row menu has no priority action")
+		t.Fatal("row menu cannot open the tool")
 	}
 	if field := s.lsp.form.Field("server-priority"); field == nil || field.FieldState().Value.String() != "1000" {
 		t.Fatal("default rank is absent")
 	}
+	if !s.lsp.form.FocusField("server-priority") {
+		t.Fatal("Overview has no priority field")
+	}
+	s.focusID(s.lsp.form.ID())
 	h.host.MarkLayout()
 	h.host.Layout()
 	if h.host.Focused() != s.lsp.form.ID() {
-		t.Fatal("priority action did not focus the editor")
+		t.Fatal("cannot focus the priority field")
 	}
 	h.press(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	h.press(tea.KeyPressMsg{Code: '0', Text: "0"})
@@ -132,7 +139,7 @@ func TestLanguageToolScrolledNonselectedRowGetsOnlyItsOwnRunningServers(t *testi
 		}
 	}
 	menu.Sections[0].Items[0].Action()
-	if got.Request.All || !slices.Equal(got.Request.Targets, []insight.LSPServerTarget{{ID: "own", InstanceID: "instance"}}) {
+	if len(got.Requests) != 1 || got.Requests[0].All || !slices.Equal(got.Requests[0].Targets, []insight.LSPServerTarget{{ID: "own", InstanceID: "instance"}}) {
 		t.Fatalf("stop crossed tool scope: %+v", got)
 	}
 }

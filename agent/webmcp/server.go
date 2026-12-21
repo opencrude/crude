@@ -51,18 +51,23 @@ var serverTools = []tool{
 	{
 		name: "web_fetch",
 		description: "Fetch a URL and return its readable text. PDFs, Office documents and notebooks are converted to Markdown. " +
-			"Results are paged: each reports the total length and the offset to continue from, and later pages come from cache without refetching.",
+			"Use find to inspect a symbol or error without reading a whole file. Results are paged from cache.",
 		schema: `{"type":"object","properties":{` +
 			`"url":{"type":"string","description":"http(s) URL to read"},` +
 			`"offset":{"type":"integer","description":"First character to return (1-based; default 1)"},` +
-			`"limit":{"type":"integer","description":"Characters to return (default 32768, the same page as read_async_output)"}` +
+			`"find":{"type":"string","description":"Local literal search, any case, starting at offset. Return text around the match."},` +
+			`"limit":{"type":"integer","description":"Characters to return (default 2048 with find, otherwise 32768)"}` +
 			`},"required":["url"]}`,
 		run: func(ctx context.Context, client webClient, args map[string]any) (string, error) {
 			limit := intArg(args, "limit")
+			find := stringArg(args, "find")
 			if limit <= 0 {
 				limit = defaultFetchPage
+				if find != "" {
+					limit = 2048
+				}
 			}
-			return client.Fetch(ctx, stringArg(args, "url"), intArg(args, "offset"), limit)
+			return client.FetchAround(ctx, stringArg(args, "url"), find, intArg(args, "offset"), limit)
 		},
 	},
 }

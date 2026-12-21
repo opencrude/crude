@@ -443,6 +443,105 @@ func TestSixelCloseFailureKeepsExactDamageUntilSuccessfulCleanup(t *testing.T) {
 	}
 }
 
+func TestSixelInlineFirstFlushAndSelection(t *testing.T) {
+	p, source := sixelFixture(t)
+	pixels := image.NewNRGBA(image.Rect(0, 0, 8, 12))
+	for y := range 12 {
+		pixels.SetNRGBA(1, y, color.NRGBA{R: 255, A: 255})
+	}
+	p.Image = NewTerminalImage(nil, pixels)
+	normal, selected := uv.RGBColor(0, 0, 0), uv.RGBColor(0, 0, 255)
+	prepared, charge, err := p.Image.WithSixelBackgrounds(t.Context(), normal, selected)
+	if err != nil || charge == 0 || prepared.ID() != p.Image.ID() || len(p.Image.variants) != 0 {
+		t.Fatal("preparing backgrounds lost identity or mutated the source", err)
+	}
+	p.Image = prepared.NewPlacementResource()
+	want := sixelWant{placement: p, background: uv.RGBColor(10, 20, 30)}
+	if want.nativeTile() != nil {
+		t.Fatal("used a raster for the wrong background")
+	}
+	want.background, want.placement.CellWidth = normal, p.CellWidth+1
+	if want.nativeTile() != nil {
+		t.Fatal("used an unscaled raster at a new cell size")
+	}
+	screen := newSixelScreen(t, 12, 8, p.CellWidth, p.CellHeight)
+	r := newSixelTestRenderer(t, screen, 12, 8)
+	for _, selection := range []bool{false, true, false} {
+		source.generation++
+		setSixelCells(source.Buffer, p, 2, 2)
+		for y := range p.Rows {
+			for x := range p.Columns {
+				c := source.CellAt(2+x, 2+y)
+				c.Style.Bg = normal
+				if selection && x < 2 {
+					c.Style.Bg = selected
+				}
+			}
+		}
+		// A second flush would hide a blank or stale intermediate frame.
+		r.render(sixelView(p, source))
+		if err := r.flush(false); err != nil {
+			t.Fatal(err)
+		}
+		for y := range p.Rows {
+			for x := range p.Columns {
+				want := color.NRGBA{A: 255}
+				if selection && x < 2 {
+					want.B = 255
+				}
+				if got, ok := screen.pixel(2+x, 2+y, 0, 0); !ok || got != want {
+					t.Fatalf("selection %v: cell %d,%d first flush = %v (present %v), want %v", selection, x, y, got, ok, want)
+				}
+			}
+			if got, ok := screen.pixel(2, 2+y, 1, 0); !ok || got.R != 255 || got.B != 0 {
+				t.Fatal("selection erased or recolored the ink")
+			}
+		}
+	}
+}
+
+func TestSixelInlineMarkerIdentity(t *testing.T) {
+	a, surface := sixelFixture(t)
+	b := a
+	b.Image = a.Image.NewPlacementResource()
+	// Same foreground, different high-byte diacritic.
+	b.Image.id = a.Image.id ^ (1 << 24)
+	setSixelCells(surface.Buffer, b, 7, 2)
+	tiles := snapshotSixelTiles(surface.Buffer, []ImagePlacement{b, a})
+	if len(tiles) != 2 {
+		t.Fatalf("extracted %d tiles", len(tiles))
+	}
+	for _, tile := range tiles {
+		if tile.rect.Dy() != 3 || tile.rect.Dx() != 4 ||
+			(tile.placement == a && tile.rect.Min.X != 2) || (tile.placement == b && tile.rect.Min.X != 7) {
+			t.Fatalf("wrong placement for %v", tile.rect)
+		}
+	}
+}
+
+// A page of equations has many small placements. Measure the synchronous
+// handoff, not fixture construction, rasterization or terminal I/O.
+func BenchmarkSixelInlineSnapshot(b *testing.B) {
+	buf := uv.NewBuffer(134, 34)
+	placements := make([]ImagePlacement, 48)
+	for i := range placements {
+		pixels := image.NewNRGBA(image.Rect(0, 0, 50, 20))
+		placements[i] = ImagePlacement{Image: NewTerminalImage(nil, pixels), Protocol: ImageSixel,
+			Columns: 5, Rows: 1, CellWidth: 10, CellHeight: 20}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		for i, p := range placements {
+			setSixelCells(buf, p, 45+i%4*18, 5+i/4*2)
+		}
+		b.StartTimer()
+		if got := snapshotSixelTiles(buf, placements); len(got) != len(placements) {
+			b.Fatalf("snapshot lost equations: %d", len(got))
+		}
+	}
+}
+
 func BenchmarkSixelEncodeVisibleRaster(b *testing.B) {
 	p, _ := sixelFixture(b)
 	p.Columns, p.Rows, p.CellWidth, p.CellHeight = 160, 40, 8, 16

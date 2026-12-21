@@ -504,22 +504,36 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 			{Label: "Open in window", Action: func() {
 				m.openAgentInWindow(node.ID)
 			}},
-			{Label: "Continue run", Disabled: !m.canRetryAgentRecovery(node.ID), Action: func() {
+		}
+		if rename := m.liveRenameItem(node.ID); rename.Action != nil {
+			items = append(items, rename)
+		}
+		items = append(items,
+			ui.ContextMenuItem{Label: "Continue run", Disabled: !m.canRetryAgentRecovery(node.ID), Action: func() {
 				m.runDetachedAsyncCmd(m.retryAgentRecovery(node.ID))
 			}},
-			{Label: "Minimize agent", Disabled: m.AgentView.IsHidden(node.ID), Action: func() {
+			ui.ContextMenuItem{Label: "Minimize agent", Disabled: m.AgentView.IsHidden(node.ID), Action: func() {
 				m.minimizeAgent(node.ID)
 			}},
-			{Label: "Stop current run", Disabled: !m.canCancelAgent(node.ID), Action: func() {
+			ui.ContextMenuItem{Label: "Stop current run", Disabled: !m.canCancelAgent(node.ID), Action: func() {
 				m.requestStopAgent(node.ID)
 			}},
-		}
+		)
 		if !errand {
 			items = append(items,
 				ui.ContextMenuItem{Label: "Terminate agent", Action: func() {
 					m.terminateAgent(node.ID)
 				}},
 			)
+		}
+		// Delete removes the main agent's whole conversation after a review.
+		if session := m.agentDeleteSession(item); session != "" {
+			owner, generation := m.ws, m.workspaces.switchGen.Load()
+			items = append(items, ui.ContextMenuItem{Label: "Delete agent…", Action: func() {
+				if m.ws == owner && generation == m.workspaces.switchGen.Load() {
+					m.runDetachedAsyncCmd(m.previewSessionClear(session))
+				}
+			}})
 		}
 		items = append(items,
 			ui.ContextMenuItem{Label: "Copy agent name", Action: func() { m.copyToClipboard(item.Label) }},
@@ -817,6 +831,9 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			{Label: "Stop current run", Disabled: !m.canCancelAgent(agentID), Action: func() {
 				m.requestStopAgent(agentID)
 			}},
+		}
+		if rename := m.liveRenameItem(agentID); rename.Action != nil {
+			items = append([]ui.ContextMenuItem{rename}, items...)
 		}
 		if !errand {
 			items = append(items, ui.ContextMenuItem{Label: "Terminate agent", Action: func() {

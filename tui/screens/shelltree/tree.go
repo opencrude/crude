@@ -243,7 +243,7 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 			}
 		}
 	}
-	if !model.FilterActive() || evt.IsMouse() {
+	if !model.FilterActive() || evt.IsMouse() || evt.IsKey() && evt.Key.Code == tea.KeyEsc && v.owner.marks.Count() > 0 {
 		if res, ok := v.owner.rowGroup(model).Handle(ctx, evt); ok {
 			v.owner.syncFromModel()
 			return res
@@ -465,10 +465,19 @@ func (s *Screen) applyConfig() {
 func (s *Screen) rowPainter() ui.TreeRowPainter {
 	paint := filetree.NewTreeRowPainter(s.displayModel(), s.icons, s.cfg)
 	return func(buf *surface.CellBuffer, x, y, row, w int, item ui.TreeItem, state ui.TreeRowState, tokens *ui.TokenSet) {
-		paint(buf, x, y, row, w, item, state, tokens)
+		state.Selected = s.marks.Has(item.ID)
 		showMenu := s.compact && (state.Hovered || state.Cursor && s.tree.tree.HoverIndex() < 0)
-		s.marks.PaintInset(buf, tokens, x+w-1, y+row, item.ID, showMenu)
+		g := s.treeGutters(w)
+		// The tree painter already leaves the last cell clear for the menu.
+		paint(buf, x+g.Left, y, row, w-g.Left, item, state, tokens)
+		g.Paint(buf, tokens, x, y+row, w, state.Selected, showMenu, buf.Get(x+g.Left, y+row).BG)
 	}
+}
+
+func (s *Screen) treeGutters(width int) ui.RowGutters {
+	g := ui.ResourceGutters(width, true, &s.marks, s.compact)
+	g.Right = min(1, g.Right)
+	return g
 }
 
 func (s *Screen) rebuildTree() {
@@ -696,7 +705,8 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 		X: treeX, Y: panelchrome.HeaderRows, W: maxInt(1, treeW-treeX), H: maxInt(1, treeH),
 	})
 	if s.filter != nil {
-		s.filter.Layout(ui.LayoutContext{}, s.headerTitle().FieldRect(treeW))
+		_, field := s.selectionRow(treeW)
+		s.filter.Layout(ui.LayoutContext{}, field)
 	}
 	if s.scrollbar != nil && treePanelW >= 1 {
 		s.scrollbar.Layout(ui.LayoutContext{}, ui.Rect{
@@ -774,6 +784,22 @@ func (s *Screen) clearHover() {
 	}
 }
 
+func (s *Screen) selectionHeader() ui.SelectionHeader {
+	model := s.displayModel()
+	if model == nil || s.awaitingResults() {
+		return ui.SelectionHeader{}
+	}
+	// The file tree projection omits the workspace root.
+	return ui.SelectionHeader{Marks: &s.marks, Total: model.VisibleNodeCount(), SelectAll: func() {
+		group := s.rowGroup(model)
+		s.marks.SelectAll(len(group.Rows), group.Key)
+	}}
+}
+
+func (s *Screen) selectionRow(width int) (ui.Rect, ui.Rect) {
+	return s.selectionHeader().Split(s.headerTitle().FieldRect(width), 6)
+}
+
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	b := s.Bounds()
 	if b.Empty() || buf == nil {
@@ -786,11 +812,19 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	}
 	s.syncFromModel()
 	panelchrome.PaintTitle(buf, ox, oy, ui.Rect{X: b.X, Y: b.Y, W: s.ContentWidth(), H: b.H}, s.tokens, s.headerTitle())
+	head, _ := s.selectionRow(s.tree.Bounds().X + s.tree.Bounds().W)
+	s.selectionHeader().Paint(buf, ox+b.X, oy+b.Y, head, s.tokens)
 	// Children (tree, scrollbar, divider) are painted by Host.paintNode.
 }
 
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if s.tree != nil {
+		if evt.Kind == ui.EventMouseClick {
+			head, _ := s.selectionRow(s.tree.Bounds().X + s.tree.Bounds().W)
+			if result := s.selectionHeader().Handle(ctx, evt, head); result.Handled {
+				return result
+			}
+		}
 		return s.tree.Handle(ui.ChildEventContext(ctx, s.tree.Bounds()), evt)
 	}
 	return ui.EventResult{}
@@ -844,7 +878,10 @@ func (s *Screen) ToggleFolder(path string) tea.Cmd {
 func (s *Screen) BodyTop() int { return panelchrome.HeaderRows }
 
 func (s *Screen) headerTitle() panelchrome.Title {
-	title := panelchrome.Title{Icon: s.explorerIcon()}
+	var title panelchrome.Title
+	if s.marks.Count() == 0 {
+		title.Icon = s.explorerIcon()
+	}
 	if s.model != nil {
 		if !s.searchActive {
 			for _, m := range filetree.HeaderMarks(s.model.Root, s.cfg, s.tokens) {
@@ -853,7 +890,7 @@ func (s *Screen) headerTitle() panelchrome.Title {
 		}
 		if s.searchActive || s.model.Filter() != "" {
 			title.BadgeParts = append(title.BadgeParts, panelchrome.BadgePart{
-				Text: strconv.Itoa(len(s.displayModel().VisibleNodes())),
+				Text: strconv.Itoa(s.displayModel().VisibleNodeCount()),
 			})
 		}
 	}
@@ -1031,7 +1068,7 @@ const ActionRowMenu = "tree.row-menu"
 func (s *Screen) rowGroup(model *filetree.Model) ui.RowGroup[*filetree.TreeNode] {
 	nodes := model.VisibleNodes()
 	width := s.tree.Bounds().W
-	return ui.RowGroup[*filetree.TreeNode]{Marks: &s.marks, Rows: nodes, Action: ActionRowMenu, Width: width, Index: model.CursorIndex(), Gutters: ui.InsetActions(s.compact),
+	return ui.RowGroup[*filetree.TreeNode]{Marks: &s.marks, Rows: nodes, Action: ActionRowMenu, Width: width, Index: model.CursorIndex(), Gutters: s.treeGutters(width),
 		Key: func(i int) string {
 			if nodes[i] == nil || nodes[i] == model.Root {
 				return ""

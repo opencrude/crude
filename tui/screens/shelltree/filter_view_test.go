@@ -23,6 +23,41 @@ func paintHost(t *testing.T, host *ui.Host, w, h int) *surface.CellBuffer {
 	return buf
 }
 
+func TestCheckedTreeRowsKeepThemeFillAwayFromCursor(t *testing.T) {
+	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
+		model, _ := treeFixture(t)
+		screen := New(th, model)
+		host := ui.NewHost(th, screen)
+		host.Resize(40, 10)
+		host.Layout()
+		host.Focus(TreeID)
+		host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+		host.Focus(FilterID)
+		host.Handle(tea.MouseMotionMsg{X: 9, Y: 2})
+		buf := paintHost(t, host, 40, 10)
+		if !strings.HasPrefix(PlainRow(buf, 0, 40), " [+] 2 selected") {
+			t.Fatal(PlainRow(buf, 0, 40))
+		}
+		for _, name := range []string{"pkg", "main.go"} {
+			y := findRowContaining(t, buf, name)
+			if !strings.HasPrefix(PlainRow(buf, y, 40), " [x]") {
+				t.Fatal(PlainRow(buf, y, 40))
+			}
+			for x := 1; x < 39; x++ {
+				if got := buf.Get(x, y).BG; !got.Equal(screen.tokens.Color(ui.ColorSelection)) {
+					t.Fatalf("%s: selection fill missing at column %d: %v", name, x, got)
+				}
+			}
+		}
+		host.Focus(TreeID)
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
+		buf = paintHost(t, host, 40, 10)
+		if strings.Contains(PlainRow(buf, 0, 40), "selected") || strings.Contains(PlainRow(buf, 1, 40), "[x]") {
+			t.Fatal("Esc left the tree in selection mode")
+		}
+	}
+}
+
 func TestAsyncSearchFilterArrowKeysNavigateProjection(t *testing.T) {
 	model, paths := treeFixture(t)
 	screen := New(theme.DefaultDark(), model)

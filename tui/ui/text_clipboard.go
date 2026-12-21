@@ -22,7 +22,7 @@ type TextClipboardTarget interface {
 	// controls never report Cut/Clear as available.
 	TextEditable() bool
 	// TextSecret reports a masked control (password/API key). Such controls
-	// refuse every clipboard command so rewritten text cannot be exfiltrated.
+	// allow paste but refuse copy and cut so the value cannot be exported.
 	TextSecret() bool
 	// ReplaceTextValue replaces the entire value; Cut and Clear use it.
 	ReplaceTextValue(v string)

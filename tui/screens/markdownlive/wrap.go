@@ -187,9 +187,9 @@ func buildRows(out []row, prefix []vcell, line []item, lineEnd bool, end int32, 
 					continue
 				}
 				c.picRow = int16(pr)
-				if k != asc {
-					c.src, c.end = -1, -1
-				}
+				// Keep the range for selection, but not a second keyboard
+				// stop when a table combines these rows into its own.
+				c.offBaseline = k != asc
 				r.cells = append(r.cells, c)
 				continue
 			}

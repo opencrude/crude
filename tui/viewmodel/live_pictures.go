@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/imagepreview"
 	"crude/tui/screens/markdownlive"
 	"crude/tui/ui"
@@ -18,14 +20,15 @@ import (
 // one look: a new theme or new terminal graphics makes a new value, so the
 // view draws its pictures again.
 type livePictures struct {
-	headings *markdownlive.HeadingCache
-	cache    *imagepreview.Cache[cachedPicture]
-	options  imagepreview.FitOptions
-	files    pictureFiles
-	graphics ui.ImageGraphics
-	mermaid  imagepreview.MermaidTheme
-	imports  *imagepreview.TypstImports
-	look     string // the diagram colors, in cache keys
+	headings              *markdownlive.HeadingCache
+	cache                 *imagepreview.Cache[cachedPicture]
+	options               imagepreview.FitOptions
+	files                 pictureFiles
+	graphics              ui.ImageGraphics
+	mermaid               imagepreview.MermaidTheme
+	imports               *imagepreview.TypstImports
+	look                  string // the diagram colors, in cache keys
+	background, selection color.Color
 }
 
 var _ markdownlive.Pictures = (*livePictures)(nil)
@@ -34,6 +37,19 @@ var _ markdownlive.Pictures = (*livePictures)(nil)
 // It returns the same value until pictures change.
 func (m *App) livePictures(file string) markdownlive.Pictures {
 	return m.documentPicturesFor(file, true)
+}
+
+// Files, replies and notebooks share drawing policy, but only a trusted
+// file provider can add import authority.
+func (m *App) newLivePictures(options imagepreview.FitOptions, files pictureFiles) *livePictures {
+	p := &m.images.pictures
+	source := &livePictures{cache: p.cache, headings: p.headings, options: options, files: files,
+		graphics: m.terminalGraphics(), mermaid: m.mermaidTheme(options.Dark)}
+	source.look = source.mermaid.Key()
+	if m.Theme != nil {
+		source.background, source.selection = m.Theme.Colors.Bg, m.Theme.Colors.TextSelection
+	}
+	return source
 }
 
 func (m *App) documentPicturesFor(file string, allowImports bool) markdownlive.Pictures {
@@ -50,9 +66,7 @@ func (m *App) documentPicturesFor(file string, allowImports bool) markdownlive.P
 	if p.live == nil {
 		p.live = make(map[pictureFolder]*livePictures)
 	}
-	options := m.pictureOptions(previewPictureRows)
-	source := &livePictures{cache: p.cache, headings: p.headings, options: options, files: m.pictureFiles(folder.base, folder.external),
-		graphics: m.terminalGraphics(), mermaid: m.mermaidTheme(options.Dark)}
+	source := m.newLivePictures(m.pictureOptions(previewPictureRows), m.pictureFiles(folder.base, folder.external))
 	if folder.imports {
 		source.imports = &imagepreview.TypstImports{Scope: strconv.FormatUint(p.generation, 10) + ":" + folder.base, File: source.files.read}
 		if host, ok := m.ws.(interface {
@@ -61,7 +75,6 @@ func (m *App) documentPicturesFor(file string, allowImports bool) markdownlive.P
 			source.imports.Package = host.ReadTypstPackage
 		}
 	}
-	source.look = source.mermaid.Key()
 	p.live[folder] = source
 	return source
 }
@@ -108,20 +121,37 @@ func (l *livePictures) Image(ctx context.Context, destination string, maxCols, m
 	return cached.Picture, err
 }
 
+// Finish small formulas before publishing the cells that replace their text.
+// The persistent cache keeps only the original transparent picture.
+func (l *livePictures) formula(ctx context.Context, fitted imagepreview.FittedMath, display bool) (cachedPicture, error) {
+	var charge int64
+	if !display && l.graphics.Protocol == tea.ImageSixel {
+		var err error
+		fitted.Resource, charge, err = fitted.Resource.WithSixelBackgrounds(ctx, l.background, l.selection)
+		if err != nil {
+			return cachedPicture{}, err
+		}
+	}
+	picture := fittedPicture(fitted.Fitted)
+	picture.bytes += charge
+	picture.baseline = fitted.Baseline
+	return picture, nil
+}
+
 func (l *livePictures) Math(ctx context.Context, tex string, display bool, maxCols, maxRows int) (*ui.Picture, int, error) {
 	options := l.fit(maxCols, maxRows)
 	kind := "inline"
+	load := l.cache.LoadInline
 	if display {
 		kind = "display"
+		load = l.cache.Load
 	}
-	cached, err := l.cache.Load(ctx, sourceKey("math:"+kind, tex, options), func(ctx context.Context) (cachedPicture, error) {
+	cached, err := load(ctx, sourceKey("math:"+kind, tex, options), func(ctx context.Context) (cachedPicture, error) {
 		fitted, err := imagepreview.FitMath(ctx, tex, imagepreview.MathOptions{Display: display}, options)
 		if err != nil {
 			return cachedPicture{}, err
 		}
-		picture := fittedPicture(fitted.Fitted)
-		picture.baseline = fitted.Baseline
-		return picture, nil
+		return l.formula(ctx, fitted, display)
 	})
 	return cached.Picture, cached.baseline, err
 }
@@ -129,20 +159,20 @@ func (l *livePictures) Math(ctx context.Context, tex string, display bool, maxCo
 func (l *livePictures) Typst(ctx context.Context, source, preamble string, display bool, maxCols, maxRows int) (*ui.Picture, int, error) {
 	options := l.fit(maxCols, maxRows)
 	kind := "typst:inline"
+	load := l.cache.LoadInline
 	if display {
 		kind = "typst:display"
+		load = l.cache.Load
 	}
 	// Scope both caches: a file lookup depends on the folder and watcher
 	// generation. Isolated content must never inherit an authorized render.
 	key := sourceKey(kind+l.imports.Key()+imagepreview.TextKey(preamble), source, options)
-	cached, err := l.cache.Load(ctx, key, func(ctx context.Context) (cachedPicture, error) {
+	cached, err := load(ctx, key, func(ctx context.Context) (cachedPicture, error) {
 		fitted, err := imagepreview.FitTypst(ctx, source, imagepreview.TypstOptions{Display: display, Preamble: preamble, Imports: l.imports}, options)
 		if err != nil || fitted.Pixels == nil {
 			return cachedPicture{}, err
 		}
-		picture := fittedPicture(fitted.Fitted)
-		picture.baseline = fitted.Baseline
-		return picture, nil
+		return l.formula(ctx, fitted, display)
 	})
 	if err != nil && l.imports != nil {
 		l.cache.Forget(key)

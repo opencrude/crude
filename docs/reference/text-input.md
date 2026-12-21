@@ -174,7 +174,9 @@ selectors.
 - The local system clipboard is authoritative when readable. If a local write
   fails, or Crude runs inside SSH with no local desktop, Crude sends the copy to
   the host terminal with OSC 52 and can paste that explicit copy within the same
-  shell. An external text paste over SSH still uses the host terminal's paste
+  shell. When a desktop read fails, that copy takes precedence over an OSC 52
+  query, which tmux may not answer. **Copied in Crude** confirms only the
+  in-window copy. An external text paste over SSH still uses the host terminal's paste
   shortcut. An empty but readable clipboard never replays an older copy.
 - **One clipboard per desktop session** (`internal/clipboard`). Crude reads
   the clipboard of the display server it runs in. Linux uses native X11 selections or
@@ -225,8 +227,10 @@ selectors.
   **Cut** follows Ctrl+X and uses the owning component's `Handle` so composite
   models stay in sync. The composer keeps separate actions for copying a
   selection and copying or cutting the whole draft, including attachments.
-- **Masked controls (`TextSecret`) refuse every clipboard command**, so a
-  password/API-key field can never be exfiltrated through the clipboard.
+- Editable text and password fields in forms offer **Paste** on right-click.
+  Use this if the terminal takes Ctrl+V. A late paste cannot enter a
+  replacement field at the same position. **Masked controls (`TextSecret`)**
+  accept paste but refuse Copy and Cut.
 
 ## Composer
 

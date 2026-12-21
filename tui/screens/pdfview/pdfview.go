@@ -108,6 +108,7 @@ type Screen struct {
 	reading  reading
 
 	graphics              tea.ImageProtocol
+	sixelCopy             bool
 	cellWidth, cellHeight int
 	// original keeps the document's own colors on a dark theme.
 	original bool
@@ -130,6 +131,7 @@ type Screen struct {
 	frameSeq         uint64
 
 	tiles     map[tileKey]*tile
+	presented pageFrame
 	tileUse   map[tileKey]uint64
 	useClock  uint64
 	texts     map[int]*pageText
@@ -408,22 +410,28 @@ func (s *Screen) Apply(msg Msg) (bool, tea.Cmd) {
 			s.failRead(msg.tile.err)
 			return true, nil
 		}
-		if old := s.tiles[msg.tile.key]; old != nil {
-			if old.err == nil {
-				// A view request can ask again for a tile whose picture is
-				// still on its way here, so the same tile can arrive twice.
-				// The key fixes the picture, and the first copy may already
-				// be on the terminal: a new image ID would upload and draw
-				// a visible tile again.
-				s.touch(msg.tile.key)
+		key := msg.tile.key
+		if s.native() {
+			// A native tile owns one clean image and at most one patch.
+			// Never resurrect an earlier selection after a drag or Esc.
+			key.marks = 0
+			if msg.tile.key.marks != 0 && msg.tile.key.marks != s.shownMarks(key.row, key.col) {
 				return false, nil
 			}
+			if msg.tile.key.marks == 0 && s.tiles[key] != nil {
+				return false, nil
+			}
+		}
+		if old := s.tiles[key]; old != nil {
 			s.tileBytes -= old.cost()
 		}
 		s.tileBytes += msg.tile.cost()
-		s.tiles[msg.tile.key] = msg.tile
-		s.touch(msg.tile.key)
+		s.tiles[key] = msg.tile
+		s.touch(key)
 		s.evictTiles()
+		if msg.tile.paper != nil && s.tiles[key] != nil && s.shownMarks(key.row, key.col) != 0 {
+			s.request()
+		}
 		return true, nil
 	case msg.text != nil:
 		if errors.Is(msg.text.err, pdfdoc.ErrChanged) {
@@ -509,6 +517,7 @@ func (s *Screen) closeDoc() {
 	s.scrollY, s.targetY = 0, 0
 	s.search.gen++
 	s.loading = false
+	s.presented = pageFrame{}
 	if s.renderer != nil {
 		s.renderer.close()
 		s.renderer = nil
@@ -670,6 +679,13 @@ func (s *Screen) relayout() {
 
 // relayoutAt keeps the document point under view cell (ax, ay) still.
 func (s *Screen) relayoutAt(ax, ay float64) {
+	// Zoom may keep the last drawing. A different surface, document or
+	// theme cannot use its pixels, even briefly.
+	next := s.currentInputs()
+	next.scale = s.inputs.scale
+	if next != s.inputs {
+		s.presented = pageFrame{}
+	}
 	if s.doc == nil || s.viewport.Empty() {
 		s.inputs = s.currentInputs()
 		return
@@ -791,16 +807,27 @@ func (s *Screen) request() {
 		colRange = [2]int{cols[0].tile, cols[len(cols)-1].tile}
 	}
 	var jobs []job
-	firstPage, lastPage := l.visiblePages(float64(y-vh), float64(y+2*vh))
-	for start := firstPage / 64 * 64; start <= lastPage && start < len(s.info.Pages); start += 64 {
+	// A short pane can show a fraction of a tile. Include every page
+	// needed by that tile, or a jump near an unmeasured page can stall.
+	firstPage, lastPage := l.visiblePages(float64(min(y-vh, visible[0]*g.h)),
+		float64(max(y+2*vh, (visible[1]+1)*g.h+l.cellH)))
+	const batch = pdfdoc.PageWindow
+	for start := firstPage / batch * batch; start <= lastPage && start < len(s.info.Pages); start += batch {
 		if s.info.Pages[start].W == 0 {
 			jobs = append(jobs, job{measure: &measureJob{start}})
 		}
 	}
 	add := func(rows [2]int) {
-		for row := rows[0]; row <= rows[1]; row++ {
+		for i := 0; i <= rows[1]-rows[0]; i++ {
+			// Start at opposite ends. If a second page enters the view
+			// it can decode while the first page's sheet is in flight.
+			row := rows[0] + i/2
+			if i%2 == 1 {
+				row = rows[1] - i/2
+			}
 			for col := colRange[0]; col <= colRange[1]; col++ {
 				if j := s.tileJob(row, col); j != nil {
+					j.bottomFirst = i%2 == 1
 					jobs = append(jobs, job{tile: j})
 				}
 			}
@@ -843,14 +870,20 @@ func (s *Screen) request() {
 const tileBudget = 48 << 20
 
 // tileCost estimates what one tile of the current grid keeps: its pixels,
-// the encoded Kitty picture and the placeholder of each cell.
+// the encoded Kitty picture or Sixel indices, and each cell's placeholder.
 func (s *Screen) tileCost() int {
 	l := s.layout
 	n := (s.grid.w + l.cellW) * (s.grid.h + l.cellH) * 4
-	if s.native() && s.graphics == tea.ImageKitty {
-		n *= 2
-	}
 	if s.native() {
+		pixels := n
+		if s.graphics == tea.ImageKitty {
+			n += pixels
+		} else {
+			n += pixels/4 + 1024
+		}
+		if s.inputs.colors.page.Dark() {
+			n += pixels
+		}
 		n += (s.grid.w/max(1, l.cellW) + 1) * (s.grid.h/max(1, l.cellH) + 1) * 32
 	}
 	return max(1, n)
@@ -902,12 +935,39 @@ func (s *Screen) tileJob(row, col int) *tileJob {
 	rect := image.Rect(x, y, x+w, y+h)
 	marks := s.tileMarks(rect)
 	key := tileKey{layout: s.layoutID, row: row, col: col, marks: hashMarks(marks)}
-	if _, ok := s.tiles[key]; ok {
+	var clean *tile
+	if s.native() {
+		slot := tileKey{layout: s.layoutID, row: row, col: col}
+		if t := s.tiles[slot]; t != nil {
+			s.touch(slot)
+			if t.err != nil || t.image == nil || t.key == key {
+				return nil
+			}
+			clean = t
+			if t.clean != nil {
+				clean = t.clean
+			}
+			if key.marks == 0 {
+				s.tileBytes += clean.cost() - t.cost()
+				s.tiles[slot] = clean
+				return nil
+			}
+		} else {
+			// Draw the reusable paper first. Its arrival requests any
+			// marks still needed at that position.
+			key, marks = slot, nil
+		}
+	} else if _, ok := s.tiles[key]; ok {
 		s.touch(key)
 		return nil
 	}
-	j := &tileJob{key: key, rect: rect, scale: s.layout.scale, marks: marks, colors: s.colors(), protocol: s.graphics}
+	j := &tileJob{key: key, rect: rect, scale: s.layout.scale, marks: marks, colors: s.colors(), protocol: s.graphics, clean: clean}
 	j.cells = image.Pt(w/s.layout.cellW, h/s.layout.cellH)
+	// Neighbouring tiles share a viewport-sized strip of the page.
+	// Keep the strip fixed as the window scrolls, like the tile grid.
+	band := ((s.layout.viewH + s.grid.h - 1) / s.grid.h) * s.grid.h
+	top := y / band * band
+	j.band = image.Rect(0, top, s.layout.width, top+band+s.layout.cellH)
 	if !s.native() {
 		j.protocol = tea.ImageNone
 	}
@@ -997,6 +1057,9 @@ func (s *Screen) shownMarks(row, col int) uint64 {
 // shownTile returns the picture to show for a tile: its own, or the same
 // tile with older highlights while the new ones draw.
 func (s *Screen) shownTile(row, col int) *tile {
+	if s.native() {
+		return s.tiles[tileKey{layout: s.layoutID, row: row, col: col}]
+	}
 	x, y, w, h := s.layout.tileRect(s.grid, row, col)
 	key := tileKey{layout: s.layoutID, row: row, col: col, marks: hashMarks(s.tileMarks(image.Rect(x, y, x+w, y+h)))}
 	if t := s.tiles[key]; t != nil {
@@ -1019,22 +1082,14 @@ func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlac
 		return out
 	}
 	rows, cols := s.visibleSpans()
-	cw, ch := s.cellWidth, s.cellHeight
-	appendTile := func(t *tile) {
-		size := t.pixels.Rect.Size()
-		out = append(out, tea.ImagePlacement{KeepUpload: true, Image: t.image, Columns: size.X / cw, Rows: size.Y / ch,
-			Protocol: s.graphics, CellWidth: cw, CellHeight: ch})
+	if !s.presented.complete || s.holdingPages() {
+		x, y := s.view()
+		s.presentPages(rows, cols, x, y)
 	}
-	for _, r := range rows {
-		for _, c := range cols {
-			t := s.shownTile(r.tile, c.tile)
-			if t == nil || t.image == nil {
-				continue
-			}
-			appendTile(t)
-		}
+	for _, pic := range s.presented.pictures {
+		out = append(out, pic.placement)
 	}
-	if s.graphics != tea.ImageKitty || len(rows) == 0 {
+	if s.graphics != tea.ImageKitty || len(rows) == 0 || s.holdingPages() {
 		return out
 	}
 	warm := 0
@@ -1051,8 +1106,11 @@ func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlac
 			if t == nil || t.image == nil {
 				continue
 			}
+			if t.clean != nil {
+				t = t.clean
+			}
 			warm++
-			appendTile(t)
+			out = append(out, s.placement(t))
 		}
 	}
 	return out
@@ -1100,6 +1158,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	}
 	s.loading = false
 	if s.reading.page != nil && !s.outlineCovers() {
+		s.presented = pageFrame{}
 		s.reading.area.Paint(buf, ox, oy, ctx)
 	} else if !s.outlineCovers() {
 		s.paintPages(buf, ox+v.X, oy+v.Y, ctx.Frame)
@@ -1121,18 +1180,19 @@ func (s *Screen) paintPages(buf *surface.CellBuffer, x0, y0, frame int) {
 	native := s.native()
 	l := s.layout
 	sx, sy := s.view()
+	if native {
+		s.presentPages(rows, cols, sx, sy)
+		for _, pic := range s.presented.pictures {
+			pic.paint(buf, x0, y0, bg)
+		}
+		if s.presented.complete {
+			return
+		}
+	}
 	for _, r := range rows {
 		for _, c := range cols {
 			t := s.shownTile(r.tile, c.tile)
 			if t != nil && native && t.image != nil {
-				id := t.image.ID()
-				fg := rendering.ImagePlaceholderColor(id)
-				for i := range r.count {
-					start := (r.offset/l.cellH+i)*t.stride + c.offset/l.cellW
-					for j := range c.count {
-						buf.Set(x0+c.first+j, y0+r.first+i, cell.NewClusterCell(t.markers[start+j], 1, fg, bg, 0))
-					}
-				}
 				continue
 			}
 			if t != nil && t.pixels != nil {

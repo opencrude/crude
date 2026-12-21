@@ -2,11 +2,13 @@ package tea
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"math"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
@@ -99,6 +101,66 @@ func (w sixelWant) key() sixelBaseKey {
 	return sixelTile{placement: w.placement, background: w.background}.key()
 }
 
+type sixelVariant struct {
+	background uv.Color
+	raster     *sixel.Quantized
+}
+
+const maxInlineSixelPixels = 16 << 10
+
+// WithSixelBackgrounds prepares a small transparent drawing on its producer's
+// worker. Return a copy with the same pixel identity and the additional cache
+// charge. Other backgrounds and larger pictures use ordinary clipped rendering.
+func (i *TerminalImage) WithSixelBackgrounds(ctx context.Context, normal, selected color.Color) (*TerminalImage, int64, error) {
+	if !i.Supports(ImageSixel) || i.tile != nil {
+		return i, 0, nil
+	}
+	size := i.pixels.Bounds().Size()
+	if size.X <= 0 || size.Y <= 0 || size.X > maxInlineSixelPixels/size.Y {
+		return i, 0, nil
+	}
+	out := *i
+	out.variants = make([]sixelVariant, 0, 2)
+	want := sixelWant{placement: ImagePlacement{Image: i, Columns: size.X, Rows: size.Y, CellWidth: 1, CellHeight: 1},
+		grid: image.Rectangle{Max: size}}
+	var charge int64
+	for _, bg := range [...]color.Color{normal, selected} {
+		if bg == nil {
+			continue
+		}
+		background := uv.NewColor(bg)
+		if len(out.variants) != 0 && background == want.background {
+			continue
+		}
+		want.background = background
+		q, err := quantizeSixelBase(ctx, want)
+		if err != nil {
+			return nil, 0, err
+		}
+		out.variants = append(out.variants, sixelVariant{want.background, q})
+		charge += int64(size.X*size.Y + 4*sixel.MaxColors)
+	}
+	return &out, charge, nil
+}
+
+// A prepared tile can be cropped by its markers, but never rescaled.
+func (w sixelWant) nativeTile() *sixel.Quantized {
+	p := w.placement
+	q := p.Image.tile
+	for _, variant := range p.Image.variants {
+		if variant.background == w.background {
+			q = variant.raster
+			break
+		}
+	}
+	if q == nil || p.hasSourceRect() || p.hasVirtualGrid() ||
+		!SixelSizeSupported(p.Columns, p.Rows, p.CellWidth, p.CellHeight) ||
+		q.Bounds().Size() != image.Pt(p.Columns*p.CellWidth, p.Rows*p.CellHeight) {
+		return nil
+	}
+	return q
+}
+
 // sixelCell is what one terminal cell shows: a cell of a prepared raster, or
 // nothing (base 0). sixelPending marks an image cell whose raster is not ready.
 type sixelCell struct {
@@ -122,73 +184,85 @@ var imageDiacritics = func() map[rune]int {
 	return result
 }()
 
-// These are our own exact four-rune cell markers, not a terminal byte parser.
-// VT response parsing and Sixel encoding stay in UV and x/ansi respectively.
-func imageCoordinates(c *uv.Cell, p ImagePlacement) (column, row int, ok bool) {
-	if c == nil || c.Width != 1 || c.Style.Fg != uv.RGBColor(uint8(p.Image.id>>16), uint8(p.Image.id>>8), uint8(p.Image.id)) {
-		return 0, 0, false
-	}
-	text := c.Content
-	var runes [4]rune
-	for i := range runes {
-		r, n := utf8.DecodeRuneInString(text)
-		if n == 0 {
-			return 0, 0, false
-		}
-		runes[i], text = r, text[n:]
-	}
-	if text != "" || runes[0] != kitty.Placeholder || runes[3] != kitty.Diacritic(int(p.Image.id>>24)) {
-		return 0, 0, false
-	}
-	row, rok := imageDiacritics[runes[1]]
-	column, cok := imageDiacritics[runes[2]]
-	return column, row, rok && cok && column < p.Columns && row < p.Rows
+// The high byte lives in the fourth rune, not in the foreground. Two
+// placements can have identical RGB and still be different images.
+type sixelMarker struct {
+	fg   uv.Color
+	high rune
 }
 
-// snapshotSixelTiles runs during the existing synchronous cell handoff. It only
-// reads cell metadata, never pixels. The detached text snapshot contains spaces,
-// so a terminal without Kitty support never receives placeholder glyphs.
+// Read only our exact four-rune placeholders. VT parsing stays in UV.
+func imageCoordinates(c *uv.Cell) (sixelMarker, int, int, bool) {
+	if c == nil || c.Width != 1 || !strings.HasPrefix(c.Content, string(kitty.Placeholder)) {
+		return sixelMarker{}, 0, 0, false
+	}
+	text := c.Content[len(string(kitty.Placeholder)):]
+	r, n := utf8.DecodeRuneInString(text)
+	row, rok := imageDiacritics[r]
+	text = text[n:]
+	r, n = utf8.DecodeRuneInString(text)
+	column, cok := imageDiacritics[r]
+	text = text[n:]
+	high, n := utf8.DecodeRuneInString(text)
+	return sixelMarker{c.Style.Fg, high}, column, row, rok && cok && n > 0 && n == len(text)
+}
+
+// Scan the composed cells once, not once per formula. Only surviving markers
+// become tiles. The detached text snapshot never sends these glyphs to Sixel.
 func snapshotSixelTiles(buf *uv.Buffer, placements []ImagePlacement) []sixelTile {
-	var tiles []sixelTile
-	for _, p := range placements {
-		if p.Protocol != ImageSixel || !p.valid() || p.Image.pixels == nil {
+	index := make(map[sixelMarker]int)
+	for i, p := range placements {
+		if p.Protocol != ImageSixel || !p.valid() {
 			continue
 		}
-		for y := 0; y < buf.Height(); y++ {
-			for x := 0; x < buf.Width(); {
-				column, row, ok := imageCoordinates(buf.CellAt(x, y), p)
-				if !ok {
-					x++
-					continue
+		id := p.Image.id
+		marker := sixelMarker{uv.RGBColor(uint8(id>>16), uint8(id>>8), uint8(id)), kitty.Diacritic(int(id >> 24))}
+		if _, ok := index[marker]; !ok {
+			index[marker] = i
+		}
+	}
+	if len(index) == 0 {
+		return nil
+	}
+	tiles := make([]sixelTile, 0, len(index))
+	// One-based tile index of the last run starting in each column.
+	last := make([]int, buf.Width())
+	for y := 0; y < buf.Height(); y++ {
+		for x := 0; x < buf.Width(); {
+			c := buf.CellAt(x, y)
+			marker, column, row, ok := imageCoordinates(c)
+			if !ok {
+				x++
+				continue
+			}
+			i, found := index[marker]
+			if !found || column >= placements[i].Columns || row >= placements[i].Rows {
+				x++
+				continue
+			}
+			p, bg, start := placements[i], c.Style.Bg, x
+			for {
+				c.Content, c.Style.Fg = " ", sixelCellForeground
+				x++
+				if x == buf.Width() || column+x-start == p.Columns {
+					break
 				}
-				bg := buf.CellAt(x, y).Style.Bg
-				start := x
-				for x < buf.Width() {
-					col, r, match := imageCoordinates(buf.CellAt(x, y), p)
-					if !match || r != row || col != column+x-start || buf.CellAt(x, y).Style.Bg != bg {
-						break
-					}
-					cell := buf.CellAt(x, y)
-					cell.Content = " "
-					cell.Style.Fg = sixelCellForeground
-					x++
-				}
-				tile := sixelTile{placement: p, rect: image.Rect(start, y, x, y+1), column: column, row: row, background: bg}
-				merged := false
-				for i := len(tiles) - 1; i >= 0; i-- {
-					previous := &tiles[i]
-					if previous.placement == p && previous.rect.Min.X == start && previous.rect.Max.X == x &&
-						previous.rect.Max.Y == y && previous.column == column &&
-						previous.row+previous.rect.Dy() == row && previous.background == bg {
-						previous.rect.Max.Y++
-						merged = true
-						break
-					}
-				}
-				if !merged {
-					tiles = append(tiles, tile)
+				c = buf.CellAt(x, y)
+				next, col, r, match := imageCoordinates(c)
+				if !match || next != marker || r != row || col != column+x-start || c.Style.Bg != bg {
+					break
 				}
 			}
+			if n := last[start]; n != 0 {
+				prev := &tiles[n-1]
+				if prev.placement == p && prev.rect.Max.X == x && prev.rect.Max.Y == y &&
+					prev.column == column && prev.row+prev.rect.Dy() == row && prev.background == bg {
+					prev.rect.Max.Y++
+					continue
+				}
+			}
+			tiles = append(tiles, sixelTile{placement: p, rect: image.Rect(start, y, x, y+1), column: column, row: row, background: bg})
+			last[start] = len(tiles)
 		}
 	}
 	return tiles
@@ -220,6 +294,11 @@ func resampleSixelBase(ctx context.Context, want sixelWant) (*image.RGBA, error)
 		target = image.Rectangle{Min: origin, Max: origin.Add(image.Pt(
 			max(1, int(math.Round(float64(bounds.Dx())*scale))),
 			max(1, int(math.Round(float64(bounds.Dy())*scale)))))}
+	}
+	if w*h <= maxInlineSixelPixels && target == pixels.Rect && target.Size() == bounds.Size() {
+		draw.Draw(pixels, pixels.Rect, background, image.Point{}, draw.Src)
+		draw.Draw(pixels, pixels.Rect, src, bounds.Min, draw.Over)
+		return pixels, ctx.Err()
 	}
 	// Leave one processor for the UI, as the encoder does.
 	stripes := max(1, min(runtime.GOMAXPROCS(0)-1, h/16, w*h/(1<<15)))
@@ -268,17 +347,25 @@ func encodeSixelCrop(ctx context.Context, base *sixelBase, grid image.Rectangle,
 	return frameSixel(data, tmux), nil
 }
 
+func quantizeSixelBase(ctx context.Context, want sixelWant) (*sixel.Quantized, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	pixels, err := resampleSixelBase(ctx, want)
+	if err != nil {
+		return nil, err
+	}
+	return (&sixel.Encoder{Dither: true}).Quantize(ctx, pixels)
+}
+
 func prepareSixelBase(ctx context.Context, want sixelWant, tmux bool) (*sixelBase, error) {
 	base := &sixelBase{key: want.key(), grid: want.grid}
 	p := want.placement
 	if !SixelSizeSupported(want.grid.Dx(), want.grid.Dy(), p.CellWidth, p.CellHeight) {
 		return base, ctx.Err()
 	}
-	pixels, err := resampleSixelBase(ctx, want)
-	if err != nil {
-		return nil, err
-	}
-	if base.raster, err = (&sixel.Encoder{Dither: true}).Quantize(ctx, pixels); err != nil {
+	var err error
+	if base.raster, err = quantizeSixelBase(ctx, want); err != nil {
 		return nil, err
 	}
 	base.full, err = encodeSixelCrop(ctx, base, want.grid, tmux)
@@ -352,10 +439,7 @@ func (w *sixelWork) run(ctx context.Context, wake func(), tmux bool) {
 			w.mu.Lock()
 			admitted := err == nil && task.Err() == nil
 			if admitted {
-				w.nextID++
-				base.id = w.nextID
-				w.bases = append(w.bases, base)
-				w.evict(base)
+				w.cache(base)
 				w.revision.Add(1)
 			}
 			cancel()
@@ -368,12 +452,19 @@ func (w *sixelWork) run(ctx context.Context, wake func(), tmux bool) {
 	}
 }
 
+func (w *sixelWork) cache(base *sixelBase) {
+	w.nextID++
+	base.id = w.nextID
+	w.bases = append(w.bases, base)
+	w.evict(base)
+}
+
 // nextJob returns the first visible area no raster covers, then a panning
 // margin for an area whose only raster has none. Panning inside a margin
 // therefore prepares nothing.
 func (w *sixelWork) nextJob() (sixelWant, bool) {
 	for _, want := range w.wanted {
-		if w.covering(want.key(), want.grid) == nil {
+		if want.nativeTile() == nil && w.covering(want.key(), want.grid) == nil {
 			return want, true
 		}
 	}
@@ -384,7 +475,7 @@ func (w *sixelWork) nextJob() (sixelWant, bool) {
 	}
 	for _, want := range w.wanted {
 		key := want.key()
-		if base := w.covering(key, want.grid); base.grid != want.grid {
+		if base := w.covering(key, want.grid); base == nil || base.grid != want.grid {
 			continue
 		}
 		if grid := expandedSixelGrid(want); grid != want.grid && w.covering(key, grid) == nil {
@@ -561,6 +652,13 @@ func (w *sixelWork) ready(tiles []sixelTile, out []sixelPrepared) ([]sixelPrepar
 		for _, want := range w.wanted {
 			if want.placement == tile.placement && want.background == tile.background {
 				prepared.base = w.covering(want.key(), want.grid)
+				// Admit prefetched pixels on the first flush, without a
+				// second worker round trip or an intermediate blank strip.
+				p := want.placement
+				if q := want.nativeTile(); q != nil && prepared.base == nil {
+					prepared.base = &sixelBase{key: want.key(), grid: image.Rect(0, 0, p.Columns, p.Rows), raster: q}
+					w.cache(prepared.base)
+				}
 				break
 			}
 		}
@@ -676,7 +774,7 @@ func (s *cursedRenderer) planSixels(tiles []sixelTile) bool {
 // paintSixels runs after the text diff, in the same synchronized frame. Text
 // written or erased over an image removes its pixels there; only the cells
 // that do not show their wanted raster are sent, as one crop per tile.
-func (s *cursedRenderer) paintSixels(tiles []sixelTile) {
+func (s *cursedRenderer) paintSixels(tiles []sixelTile, canCopy bool) {
 	width := s.cellbuf.Width()
 	for y, span := range s.sixelTextDamage {
 		if span.Start < span.End {
@@ -684,6 +782,9 @@ func (s *cursedRenderer) paintSixels(tiles []sixelTile) {
 		}
 	}
 	s.sixelAttempt = s.sixelAttempt[:0]
+	if canCopy && s.sixelAny {
+		s.copySixelScroll(tiles)
+	}
 	for i, tile := range tiles {
 		base := s.sixelBases[i].base
 		if base == nil || base.raster == nil {
@@ -702,7 +803,7 @@ func (s *cursedRenderer) paintSixels(tiles []sixelTile) {
 		}
 		grid := dirty.Sub(tile.rect.Min).Add(image.Pt(tile.column, tile.row))
 		sequence := base.full
-		if grid != base.grid {
+		if sequence == "" || grid != base.grid {
 			// Usually the cells under a closed menu: small, and quantized
 			// already, so encoding is cheap enough for the writer.
 			var err error
@@ -731,6 +832,61 @@ func (s *cursedRenderer) paintSixels(tiles []sixelTile) {
 				}
 			}
 		}
+	}
+}
+
+// copySixelScroll moves a solid rectangle of surviving document pixels in
+// the terminal. Infer the shift from a tile that overlaps its last position,
+// then prove every source cell against post-text-damage history. A hole
+// (e.g. a menu), a new raster or a missed frame never licenses a stale copy.
+func (s *cursedRenderer) copySixelScroll(tiles []sixelTile) {
+	w, h := s.cellbuf.Width(), s.cellbuf.Height()
+	dy := 0
+	for _, tile := range tiles {
+		if !tile.placement.KeepUpload {
+			continue
+		}
+		for y := tile.rect.Min.Y; y < tile.rect.Max.Y; y++ {
+			i := y*w + tile.rect.Min.X
+			have, want := s.sixelNext[i], s.sixelDesired[i]
+			if have.base != 0 && have.base == want.base && have.column == want.column && have.row != want.row {
+				dy = int(want.row - have.row)
+				break
+			}
+		}
+		if dy != 0 {
+			break
+		}
+	}
+	if dy == 0 {
+		return
+	}
+	var dst image.Rectangle
+	matches := 0
+	for y := max(0, -dy); y < min(h, h-dy); y++ {
+		for x := range w {
+			to, from := y*w+x, (y+dy)*w+x
+			want := s.sixelDesired[to]
+			if want.base == 0 || want != s.sixelNext[from] || want == s.sixelNext[to] ||
+				s.sixelDesired[from].base == sixelPending || s.cellbuf.Lines[y][x] != s.cellbuf.Lines[y+dy][x] {
+				continue
+			}
+			dst = dst.Union(image.Rect(x, y, x+1, y+1))
+			matches++
+		}
+	}
+	if matches == 0 || matches != dst.Dx()*dst.Dy() {
+		return
+	}
+	// DECCRA uses 1-based inclusive coordinates and handles overlap. It
+	// leaves the cursor alone. Identical underlying cells keep UV in sync.
+	src := dst.Add(image.Pt(0, dy))
+	_, _ = fmt.Fprintf(s.scr, "\x1b[%d;%d;%d;%d;1;%d;%d;1$v",
+		src.Min.Y+1, src.Min.X+1, src.Max.Y, src.Max.X, dst.Min.Y+1, dst.Min.X+1)
+	s.sixelAttempt = append(s.sixelAttempt, dst)
+	for y := dst.Min.Y; y < dst.Max.Y; y++ {
+		lo, hi := y*w+dst.Min.X, y*w+dst.Max.X
+		copy(s.sixelNext[lo:hi], s.sixelDesired[lo:hi])
 	}
 }
 

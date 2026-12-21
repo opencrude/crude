@@ -16,6 +16,7 @@ import (
 
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
+	"crude/agent/tools"
 	"crude/internal/retry"
 	"crude/types/insight"
 )
@@ -137,11 +138,19 @@ func checkpointRole(depth int) string {
 	return "root"
 }
 
+// A checkpoint can run on a different model and account from the active
+// turn. Its preview cache and permitted outputs belong to the writer.
+func (a *Agent) checkpointWriter(p *provider.Provider, model string) *Agent {
+	writer := NewAgent(p, model, a.logger)
+	writer.MediaReadPolicy = &tools.MediaReadPolicy{Model: model, Standard: p.ProtocolID(), Modalities: p.InputModalities(model)}
+	return writer
+}
+
 func (a *Agent) contextCompactor(targetWindow int) *Agent {
 	if a == nil || a.CompactionProvider == nil {
 		return a
 	}
-	compactor := NewAgent(a.CompactionProvider, a.CompactionProvider.Model, a.logger)
+	compactor := a.checkpointWriter(a.CompactionProvider, a.CompactionProvider.Model)
 	compactor.AgentID = a.AgentID
 	compactor.TurnGeneration = a.TurnGeneration
 	compactor.Depth = a.Depth
@@ -354,7 +363,7 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 	warm := (!explicit || errandUnavailable) && ProviderCompactionWorthwhile(main, targetModel, msgs)
 	rejection := a.checkpointRoute.current(main)
 	if main != nil && main.UsesNativeCompaction() && rejection == nil && warm {
-		owner := NewAgent(main, targetModel, a.logger)
+		owner := a.checkpointWriter(main, targetModel)
 		owner.MaxOutputTokens = a.CompactionTargetOutput
 		owner.compactionWriter = compactionWriterNative
 		// Reading the checkpoint back is a normal request of the serving model,
@@ -380,7 +389,7 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 		}
 		directive := instructions(textBudget)
 		var usage provider.TokenUsage
-		var opts []provider.ClientOption
+		opts := []provider.ClientOption{provider.WithMediaSource(msgs, owner.MediaReadPolicy.ReplayPreview, nil)}
 		if a.testHTTPClient != nil {
 			opts = append(opts, provider.WithHTTPClient(a.testHTTPClient))
 		}
@@ -406,7 +415,7 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 			fallbackChanged = true
 		} else if e != nil {
 			if a.logger != nil {
-				a.logger.Warn("COMPACT", "native_failed", "model", targetModel, "error", compactErrorText(e))
+				a.logger.Warn("COMPACT", "native_failed", "model", targetModel, "error", CompactionErrorText(e))
 			}
 			return compactOutcome{AccountID: main.AccountID, ProviderID: main.ID, ModelID: targetModel, Usage: usage, Writer: compactionWriterNative}, &nativeCheckpointError{e}
 		} else if r.Turn {
@@ -662,7 +671,7 @@ func (a *Agent) servingWriter(main *provider.Provider, model string, source, out
 			return nil
 		}
 	}
-	w := NewAgent(main, model, a.logger)
+	w := a.checkpointWriter(main, model)
 	w.AgentID, w.TurnGeneration, w.Depth, w.ParentID = a.AgentID, a.TurnGeneration, a.Depth, a.ParentID
 	w.WorkDir, w.AsyncMgr, w.SubAgentMgr = a.WorkDir, a.AsyncMgr, a.SubAgentMgr
 	w.ContinuationContext, w.LatestHumanTurnState, w.WorkingTree = a.ContinuationContext, a.LatestHumanTurnState, a.WorkingTree
@@ -893,9 +902,14 @@ func isRetryableCompactionError(err error) bool {
 	return true
 }
 
-func compactErrorText(err error) string {
+// CompactionErrorText describes a failed operation, not the attempt count
+// of its last HTTP call. The extractor reports stage retries separately.
+func CompactionErrorText(err error) string {
 	if err == nil {
 		return ""
+	}
+	if _, ok := errors.AsType[*provider.ExhaustedError](err); ok {
+		return provider.ErrorSummary(err)
 	}
 	text := err.Error()
 	runes := []rune(text)
@@ -949,6 +963,7 @@ func boundedRecentUserContext(messages []provider.ChatMessage, role string, budg
 		}
 	}
 	used := 0
+	owners := make(map[string]int)
 	for index := len(messages) - 1; index >= 0; index-- {
 		message := messages[index]
 		if keep[index] || !message.IsGenuineUserInput() {
@@ -960,6 +975,22 @@ func boundedRecentUserContext(messages []provider.ChatMessage, role string, budg
 		}
 		keep[index] = true
 		used += cost
+		if message.InternalID != "" {
+			owners[message.InternalID] = index
+		}
+	}
+	// Input text has priority over attachments. Keep only the exact captured
+	// bundles of retained requests, newest first, never stale turn context.
+	for i := len(messages) - 1; i >= 0 && len(owners) > 0 && used < budget; i-- {
+		id := messages[i].ReferenceInputID()
+		if owner, ok := owners[id]; !ok || i <= owner {
+			continue
+		}
+		delete(owners, id)
+		if cost := provider.EstimateMessageTokens(messages[i], model); cost <= budget-used {
+			keep[i] = true
+			used += cost
+		}
 	}
 	selected := make([]provider.ChatMessage, 0, len(keep))
 	for index, message := range messages {

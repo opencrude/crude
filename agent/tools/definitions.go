@@ -66,20 +66,20 @@ var AgentTools = []ToolDef{
 		Type: "function",
 		Function: ToolFuncDef{
 			Name: "read_file",
-			Description: "Read a local path for direct inspection (Read primitive). Handles text, documents, images, audio, and video; use this tool directly to inspect screenshots or other supported media, without a separate viewer or integration.\n\n" +
+			Description: "Read a local path (Read primitive). For a path alone, inspect files and screenshots directly with this tool, without a separate viewer. If the message already includes the attachment, inspect that content instead of reading it again.\n\n" +
 				"Returns by file type:\n" +
 				"- Text and source files: text with line numbers. offset and limit select a line range; encoded=true adds hashline anchors (e.g. '1:a3b7| code') for precise edits.\n" +
 				"- Office documents, ebooks, and notebooks (DOCX, PPTX, XLSX/XLS, EPUB, IPYNB): extracted Markdown. offset and limit select converted lines.\n" +
 				"- Images/screenshots (PNG, JPEG, GIF, WebP), PDF documents, audio (e.g. WAV, MP3), and video (e.g. MP4, MOV, WebM): whole-file native attachments for the model to inspect, not a text, hex, or base64 dump. Text-range and hashline options do not alter media attachments.\n" +
 				"- Directories: a directory listing. Use list_directory for explicit or recursive directory reads.\n\n" +
-				"Native media requires the active model's enabled input modality and a provider protocol that supports the file's MIME type. Size and filesystem safety checks apply. When native audio/video is unavailable, image-capable routes can receive a labeled local preview via FFmpeg. Use media_preview for measurements on text-only models. A preview is not a transcript or the whole file. Other unsupported media returns an explicit refusal. Always read a file before editing it.",
+				"Native media requires the active model to accept the input and the provider protocol to support its MIME type. Size and filesystem checks apply. A normal video read can offer video_read for timed frames and audio from the local recording. On direct Codex, it also checks for hosted Codex Video Understanding on MP4 or WebM. If available, video_read offers source=codex with separate upload consent. A preview alone is not the whole file or a transcript. Use media_preview for measurements on text-only models. Other unsupported media returns an explicit refusal. Always read a file before editing it.",
 			Parameters: json.RawMessage(`{
 				"type":"object",
 				"properties":{
 					"path":{"type":"string","description":"Path to the file"},
 					"offset":{"type":"integer","description":"First text or converted-document line to return (1-based; default: 1). Does not crop media attachments."},
 					"limit":{"type":"integer","description":"Maximum text or converted-document lines to return (default: all). Does not limit media attachments."},
-					"media_preview":{"type":"boolean","description":"Sample up to six seconds of local video or audio with FFmpeg instead of attaching the original. Returns timing and motion or audio levels, plus frames or a waveform if image input is enabled."},
+					"media_preview":{"type":"boolean","description":"Preview only. Sample up to six seconds with FFmpeg. Scan motion every 20 ms or measure audio levels. Enabled inputs can include timed thumbnails, a waveform and the matching soundtrack."},
 					"start_ms":{"type":"integer","minimum":0,"maximum":86400000,"description":"Start time in milliseconds for media_preview."},
 					"encoded":{"type":"boolean","description":"Add line:hash anchors to plain-text reads (default: false). Does not encode or change media attachments."}
 				},

@@ -164,7 +164,7 @@ func UnexplainedRejection(err error) bool {
 	if !ok || param != "" || (status != http.StatusBadRequest && status != http.StatusUnprocessableEntity) {
 		return false
 	}
-	for _, code := range []string{"api_key", "authentication", "permission", "not_found", "unsupported", "content_policy", "content_filter", "safety", "quota", "billing"} {
+	for _, code := range []string{"api_key", "authentication", "permission", "not_found", "unsupported", "not supported", "does not support", "doesn't support", "content_policy", "content_filter", "safety", "quota", "billing"} {
 		if strings.Contains(text, code) {
 			return false
 		}

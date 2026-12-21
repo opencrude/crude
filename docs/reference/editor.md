@@ -64,6 +64,10 @@ grants no permission to overwrite an external disk conflict. See [private shared
 
 The core document owns the decision state; the shell only asks.
 
+The Workspace panel header shows **Unsaved documents (N)** when the workspace has
+unsaved changes. Select it to open all of them without saving or discarding
+anything. It uses the same live documents as the workspace row menu.
+
 **Unsaved documents** in the workspace row menu includes dirty shared
 documents without a visible tab, including unnamed buffers. The selection
 uses `document.open_unsaved` to check the retained identity and dirty state
@@ -368,7 +372,12 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
 - Esc clears a selection first, then leaves live editing without closing
   the tab or throwing away edits. Ctrl+Z undoes an edit. Ctrl+W closes the
   tab. A text click anchors the hit grapheme's row across layout changes.
-- Typing in a formula, a Mermaid diagram or a Typst part keeps its last
+- In Markdown and Typst, drag across an inline drawing to select it with
+  the surrounding text. The drawing stays visible. Every row of a tall
+  drawing takes the highlight, but only its baseline is a keyboard stop.
+  Click and release to edit one formula. Esc returns to the drawing.
+  Copy uses the original source, including the formula delimiters.
+- Typing in a block formula, a Mermaid diagram or a Typst part keeps its last
   drawing in place until the new one is ready; there is no loading block per
   keystroke. Only the newest source is drawn. A failure waits for a pause in
   typing before it shows. See [first drawing](rich-content.md#pictures).
@@ -1100,14 +1109,18 @@ Tea's update goroutine (the tab-close hang).
   no usable client was returned. Unverified teardown keeps the exact client
   and server slot, rejects late diagnostics, and remains visible as Failed
   after Stop/disable instead of admitting a replacement or retry-spinning.
+  When a timed-out exact process owner later completes, the manager checks its
+  final joined result. A clean result releases that owner's process and managed
+  tool leases; an admitted restart can continue if it is still wanted and allowed.
+  A final cleanup failure keeps both leases. The original Stop result is unchanged.
   A reaped server's own nonzero exit is an operational failure, not an occupied
   process slot; genuine containment, wait, pipe-close or worker-join failures
   remain failures.
 - Managed executables acquire a store-owned exact-identity lease before client
-  construction, outside the manager lock. Only that client's successful joined
-  `Stop` releases it; failed or uncertain teardown keeps the tool pinned across
-  restart and shutdown. The same store mutex gates lease acquisition and removal,
-  so a stale assembly snapshot cannot race deletion into a new process.
+  construction, outside the manager lock. Only that client's verified joined
+  retirement releases it; failed or uncertain teardown keeps the tool pinned
+  across restart and shutdown. The same store mutex gates lease acquisition and
+  removal, so a stale assembly snapshot cannot race deletion into a new process.
   Successful launches record workspace use under their current-launch gate.
   See [tool-store lifetimes](tool-store.md#executable-lifetimes).
 - Workspace Trust and one core-wide process governor gate every installed LSP
@@ -1131,9 +1144,15 @@ Tea's update goroutine (the tab-close hang).
   transport's wrapped errors. Language settings offer **Retry** while failed or
   stopped and **Restart** / **Stop** while running. Problems puts check status
   in the bottom-left footer and keeps the repair action in its header or menu.
-  Retry is
-  `RestartServer`, which re-resolves the command on the next start, so
-  installing the server and choosing Retry is enough.
+  Retry requests the exact server through `ControlServers`, which re-resolves
+  the command on the next start, so installing the server and choosing Retry
+  is enough. A stopped server's Start label uses the program's short name;
+  the request still carries the exact server identity.
+- Problems and Notices send exact server restart requests through
+  `ControlServers` off Update and show the core's refusal or confirmation that
+  a request was accepted. An uncertain prior shutdown cannot be reported as a
+  successful restart, and one refused target does not prevent other failed
+  servers from being requested. Late replies cannot affect another workspace.
 - `LSPIntegration.WithServerEnv` supplies explicit launch choices over one
   positive OS/toolchain inheritance policy in `lsp/lspclient/lsp_environment.go`.
   Arbitrary ambient variables, including unknown provider credentials, agent

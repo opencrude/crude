@@ -78,11 +78,11 @@ func (m *App) deckTextClipboardHit(mouse tea.Mouse) (textClipboardHit, bool) {
 // textClipboardMenuSection offers the selection explicitly and keeps the
 // separate whole-value Copy action.
 func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSection {
-	value := hit.target.TextValue()
 	secret := hit.target.TextSecret()
 	editable := hit.target.TextEditable() && !secret
-	var selected string
+	var value, selected string
 	if !secret {
+		value = hit.target.TextValue()
 		selected, _ = hit.target.TextSelection()
 	}
 	cut := value
@@ -93,7 +93,9 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 		SectionLabel: "Clipboard",
 		Items: []ui.ContextMenuItem{
 			{Label: "Copy", Disabled: value == "" || secret, Action: func() {
-				m.copyToClipboard(value)
+				if !hit.target.TextSecret() {
+					m.copyToClipboard(value)
+				}
 			}},
 			{Label: "Cut", Detail: "Ctrl+X", Disabled: cut == "" || !editable, Action: func() {
 				current, _ := hit.target.TextSelection()
@@ -118,6 +120,26 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 				}
 			}},
 		},
+	}
+	// Terminals can take Ctrl+V before Crude sees it. Route the menu
+	// gesture through the pointed form, including write-only fields.
+	if field, ok := hit.owner.(*ui.FormField); ok && hit.host != nil && field.Grid() == nil {
+		section.Items = append(section.Items, ui.ContextMenuItem{
+			Label: "Paste", Detail: "Ctrl+V", Disabled: !hit.target.TextEditable(),
+			Action: func() {
+				form, ok := hit.host.Component(hit.id).(*ui.Form)
+				id := field.FieldState().ID
+				if !ok || form.Field(id) != field || field.TextEditor() != hit.target || !hit.target.TextEditable() ||
+					!hit.host.Focus(hit.id) || !form.FocusField(id) {
+					return
+				}
+				res := hit.host.Deliver(hit.id, tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+				if res.Action == nil || res.Action.ID != ui.ActionTextPaste {
+					return
+				}
+				m.menus.command = m.pasteInHost(res.Action, hit.host)
+			},
+		})
 	}
 	if selected != "" {
 		section.Items[0].Label = "Copy all"

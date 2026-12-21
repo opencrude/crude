@@ -4,6 +4,7 @@ package lsp
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,34 @@ import (
 	"testing"
 	"time"
 )
+
+func TestWindowsLateJobRetirementCanBeVerified(t *testing.T) {
+	cmd := startCloseTestProcess(t)
+	tree, err := ownProcess(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tree.stop)
+	initial := tree.waitFor(10 * time.Millisecond)
+	if initial == nil {
+		t.Fatal("a live process was reported as retired")
+	}
+	if _, complete := ResolvePendingCleanup(initial); complete {
+		t.Fatal("an unfinished job released its reservation")
+	}
+	other := errors.New("pipe close failed")
+	combined := errors.Join(fmt.Errorf("server transport: %w", initial), other)
+	tree.stop()
+	if err := tree.wait(); err != nil {
+		t.Fatal(err)
+	}
+	if result, complete := ResolvePendingCleanup(initial); !complete || result != nil {
+		t.Fatalf("the exact joined job did not settle: complete=%v error=%v", complete, result)
+	}
+	if result, complete := ResolvePendingCleanup(combined); !complete || !errors.Is(result, other) {
+		t.Fatalf("an independent close failure was lost: complete=%v error=%v", complete, result)
+	}
+}
 
 func TestWindowsProcessTreeHelper(t *testing.T) {
 	if os.Getenv("POWERNAP_JOB_TREE_HELPER") != "1" {

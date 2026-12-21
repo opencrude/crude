@@ -96,7 +96,7 @@ func TestSavedWorkspaceActivityObservesDetachedWorkWithoutOpeningColdProjects(t 
 	if len(programs) != 1 || !strings.Contains(programs[0], terminal.DisplayName()) || !strings.Contains(status.WindowDetail, root) {
 		t.Fatalf("status did not identify the terminal and its window: %v / %s", programs, status.WindowDetail)
 	}
-	if why := runtime.updateRestartBlocker(t.Context()); !strings.Contains(why, terminal.DisplayName()) || !strings.Contains(why, filepath.Base(root)) {
+	if why, _ := runtime.updateRestartBlockers(t.Context(), false); !strings.Contains(why, terminal.DisplayName()) || !strings.Contains(why, filepath.Base(root)) {
 		t.Fatalf("restart did not name the active terminal and workspace: %s", why)
 	}
 	a := deletionActor(t, runtime, authorID)

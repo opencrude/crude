@@ -177,6 +177,25 @@ func TestLanguageServerCustomServerLifecycle(t *testing.T) {
 	}
 }
 
+// A health or inventory update rebuilds the page while Add server is open.
+// The new server is not saved yet, so the rebuild must keep its editor.
+func TestAddServerSurvivesPageRefresh(t *testing.T) {
+	model := New(theme.DefaultDark(), setting.App{LSP: setting.DefaultLSP()}, nil)
+	root := NewSurface(theme.DefaultDark(), model)
+	model.SelectCategory(catLanguageServers)
+	root.syncModel()
+	root.lsp.HandleAction(ui.EventContext{}, ui.Action{ID: "lsp.add"})
+	root.lsp.draft.SetValue(lspFieldID, ui.StringValue("fixture"))
+	model.Update(LanguageServerHealthMsg{Target: model, Root: t.TempDir()})
+	root.SetModel(model)
+	if root.lsp.draft == nil || !root.lsp.adding {
+		t.Fatal("a page refresh closed Add server")
+	}
+	if got := root.lsp.draft.Field(lspFieldID).Value.String(); got != "fixture" {
+		t.Fatalf("a page refresh lost the typed identifier: %q", got)
+	}
+}
+
 func TestShellWordsRoundTrip(t *testing.T) {
 	for _, words := range [][]string{{"--stdio"}, {"a b", `quote"d`, `back\slash`, ""}, nil} {
 		got, err := splitShellWords(joinShellWords(words))

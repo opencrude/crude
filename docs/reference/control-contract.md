@@ -148,8 +148,15 @@ Targets retain logical workspace, optional execution/session/resource identities
 and, for shell operations, exact client ID plus positive attachment epoch. Agent
 callers retain their current agent/run; external callers retain their admitted
 client. Caller fields are attribution, not authentication or human approval.
-The core checks current attachment/run and refuses foreign sessions, stale epochs,
-resources and revisions. Domain operations may run headless; shell operations
+The core checks current attachment/run and refuses stale epochs, resources
+and revisions. An agent targets its own session, with one diagnostic exception:
+`settings.get` with `scope: "session"` and `target.session_id` can read the
+model and account choices of another open, non-Incognito session in the same
+workspace. The actor restricts this projection (`connection_only: true`) to
+the main agent, model, provider, account ID, protocol, thinking, service tier,
+input and token limits, and inheritance. It cannot return credentials, URLs,
+instructions or unrelated settings. No other peer read or write is admitted.
+Domain operations may run headless; shell operations
 never select whichever shell or tab happens to be focused.
 
 `composer.inspect` is an explicit own-draft read, never part of generic shell or
@@ -431,10 +438,42 @@ same native control gateway.
 |---|---|
 | `performance.core` | Core process registry, OS resources and canonical Performance findings. Works headless. |
 | `performance.shell` | Exact originating shell registry/resources; never substitutes a focused peer or the core. |
+| `diagnostics.crude` | Core build, official repository, source base, code map and issue tracker. No network request. A release commit pins the source. `HEAD` is a comparison, not proof of the installed code. |
+| `diagnostics.sqlite` | Built-in read-only SQLite. Inspect a project database in the bound checkout or the calling agent's diagnostic tables. No shell or sqlite3 executable required. |
 | `diagnostics.core` | Retained runtime counts, clients/carriers/grace, workspace capacities, topic publication/applied ACK metadata and own transport request pressure. |
 | `diagnostics.workspace` | Status Center issues/operations/notices/agents, model usage, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
 | `diagnostics.problems` | The originating shell's retained Problems rows, filter, visibility, and check status. No panel opening, typing, file read, or request to a language server. |
 | `connection.inspect` | Small exact-shell identity/time, current carrier/RTT/state and safe notice. Not replica freshness or provider health. |
+
+For `diagnostics.sqlite`, start with `{}` for the agent's diagnostic schema or
+`{"path":"data/project.db"}` for a project schema. For example:
+
+```json
+{"sql":"SELECT generation,state,summary,detail FROM agent_recoveries ORDER BY updated_at DESC LIMIT 3"}
+```
+
+```json
+{"path":"data/project.db","sql":"SELECT kind,count(*) FROM events WHERE created_at > ? GROUP BY kind","params":[100]}
+```
+
+The agent snapshot contains metadata from `messages`, `agent_turns`,
+`agent_recoveries`, `usage_requests`, `context_compactions` and
+`agent_context_state`. A read transaction copies only the caller's rows and
+explicit diagnostic columns into a separate in-memory database. Each table
+holds up to 2,048 recent rows. Notes identify omitted history and text bounds.
+No query runs against private session storage. Use `history.transcript` for
+message text. External control clients must supply a project path.
+
+Project queries use SQLite's read-only pager, including committed WAL data.
+Paths are relative to the execution root, not URIs. Git and Crude data
+directories and symbolic links are not project database targets.
+Use one `SELECT` or `WITH` query. Bind scalar values with `?` and `params`,
+including values with semicolons. Use `explain:true` for the query plan.
+The query has four seconds. The observation retains up to 512 rows and 1 MiB,
+with at most 32 KiB per JSON row. Rows are arrays in `source.columns` order;
+BLOBs have a `base64` field. Echo `next` as `page` alone, without SQL or path.
+`source.truncated` means to narrow the SQL or use an ordered range for more
+rows. A complete delivery page need not cover the whole database.
 
 `diagnostics.workspace` with `page.view=usage` reads usage without opening
 a panel. `agent_usage` includes the agent's own requests, its subtree if

@@ -3,6 +3,7 @@ package settingspages
 import (
 	"fmt"
 	"reflect"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -11,10 +12,17 @@ import (
 	"crude/types/setting"
 )
 
-// LanguageToolActionsMsg identifies a row or the workspace menu in Settings.
+// LanguageToolActionsMsg identifies one row of the Language Tools table.
 type LanguageToolActionsMsg struct {
 	Target *Model
 	ToolID string
+}
+
+// LanguageToolFeedbackMsg reports the result of an explicit Language Tools
+// action. The shell shows the text in its feedback line.
+type LanguageToolFeedbackMsg struct {
+	Target *Model
+	Text   string
 }
 
 // LanguageToolsTableBounds returns the mounted collection's host-local bounds.
@@ -35,15 +43,13 @@ func (s *WorkspaceSettingsSurface) LanguageToolAt(host *ui.Host, x, y int) (Lang
 	return LanguageToolActionsMsg{Target: s.model, ToolID: row.ID}, ok
 }
 
-// LanguageToolActions builds a native menu for the exact row. Configuration
-// changes stay in this draft; installation removal uses the managed review.
+// LanguageToolActions builds the native menu for the exact row. It offers
+// the same explicit actions as the tool page, so the person never has to
+// open the page to act. Each action reports its result.
 func (s *WorkspaceSettingsSurface) LanguageToolActions(msg LanguageToolActionsMsg, apply func(ui.EventResult)) *ui.ContextMenuState {
 	m, c := s.model, s.lsp
-	if !s.lspServersOpen() || c.inDetail() || m != msg.Target || m.locked() {
+	if !s.lspServersOpen() || c.inDetail() || m != msg.Target || m.locked() || msg.ToolID == "" {
 		return nil
-	}
-	if msg.ToolID == "" {
-		return s.workspaceServerActions(apply)
 	}
 	tool, ok := c.rows[msg.ToolID]
 	if !ok {
@@ -56,92 +62,225 @@ func (s *WorkspaceSettingsSurface) LanguageToolActions(msg LanguageToolActionsMs
 			}
 		}}
 	}
-	var items []ui.ContextMenuItem
-	for _, action := range c.runtimeActions(tool) {
-		items = append(items, item(action.label, func() ui.EventResult { return c.controlResult(action.request) }))
-	}
-	sections := []ui.ContextMenuSection{}
-	if len(items) != 0 {
-		sections = append(sections, ui.ContextMenuSection{Items: items})
-	}
-	items = []ui.ContextMenuItem{item("Open details", func() ui.EventResult { return c.openToolRow(tool, "overview") })}
-	if m.Scope() == setting.ScopeWorkspace && tool.runtimeKey() != "" {
-		items = append(items, item("Set start priority…", func() ui.EventResult {
-			result := c.openToolRow(tool, "overview")
-			if c.form.FocusField("server-priority") {
-				c.owner.focusID(c.form.ID())
-			}
-			return result
-		}))
-	}
+	var runtime, state, navigate []ui.ContextMenuItem
 	for _, action := range c.toolActions(tool) {
-		items = append(items, item(action.label, func() ui.EventResult { return c.applyToolAction(tool, action.id) }))
+		entry := item(action.label, func() ui.EventResult { return c.applyToolAction(tool, action.id) })
+		switch action.id {
+		case "start", "stop", "restart":
+			runtime = append(runtime, entry)
+		case "edit":
+			navigate = append(navigate, entry)
+		default:
+			state = append(state, entry)
+		}
 	}
-	sections = append(sections, ui.ContextMenuSection{Items: items})
+	navigate = append(navigate, item("Open details", func() ui.EventResult { return c.openToolRow(tool) }))
+	var sections []ui.ContextMenuSection
+	for _, items := range [][]ui.ContextMenuItem{runtime, state, navigate} {
+		if len(items) != 0 {
+			sections = append(sections, ui.ContextMenuSection{Items: items})
+		}
+	}
 	return &ui.ContextMenuState{Title: tool.name, Sections: sections}
 }
 
+// toolAction is one explicit action on a tool. The row menu, the tool page
+// and the joint selection actions use the same identities.
 type toolAction struct{ id, label string }
 
+// toolActions lists, in order: Start or Stop by the live state, Restart,
+// Enable or Disable, Remove, Delete… and Edit configuration. Remove deletes
+// a server you added, or turns a catalog suggestion off and takes it out of
+// This project. Delete… opens the exact review that uninstalls a
+// Crude-installed program. Crude never deletes a program that it did not
+// install.
 func (c *lspCatalog) toolActions(tool languageToolRow) []toolAction {
 	var actions []toolAction
-	if len(tool.servers) == 1 {
-		server := tool.servers[0]
-		actions = append(actions, toolAction{"edit", "Edit configuration"})
-		if !server.builtin {
-			actions = append(actions, toolAction{"remove", c.removeConfigurationLabel(server.id)})
-		}
-	} else if len(tool.servers) > 1 {
-		actions = append(actions, toolAction{"edit", "Edit language configurations"})
+	for _, runtime := range c.runtimeActions(tool) {
+		actions = append(actions, toolAction{runtime.request.Action, runtime.label})
 	}
 	var on, off bool
 	for _, server := range tool.servers {
 		on, off = on || server.cfg.Enabled, off || !server.cfg.Enabled
 	}
-	suffix := " configuration"
-	if len(tool.servers) > 1 {
-		suffix = " all configured languages"
-	}
 	if off {
-		actions = append(actions, toolAction{"enable", "Enable" + suffix})
+		actions = append(actions, toolAction{"enable", "Enable"})
 	}
-	if on {
-		actions = append(actions, toolAction{"disable", "Disable" + suffix})
+	// A catalog server with no program is only a suggestion. Remove turns
+	// it off and takes it out of This project, so Disable would do the same.
+	if on && (!tool.catalogOnly() || len(c.instances(tool)) != 0) {
+		actions = append(actions, toolAction{"disable", "Disable"})
 	}
-	if tool.managed != nil && c.model().codeTools.service != nil && !c.model().codeTools.busy {
-		actions = append(actions, toolAction{"review", "Review removal…"})
+	if tool.removable() && (on || !tool.catalogOnly()) {
+		actions = append(actions, toolAction{"remove", "Remove"})
+	}
+	if tool.managed != nil && c.model().codeTools.service != nil && !c.model().codeTools.working() {
+		actions = append(actions, toolAction{"uninstall", "Delete…"})
+	}
+	if len(tool.servers) == 1 {
+		actions = append(actions, toolAction{"edit", "Edit configuration"})
 	}
 	return actions
 }
 
+// hasToolAction reports whether id currently applies to the tool.
+func (c *lspCatalog) hasToolAction(tool languageToolRow, id string) bool {
+	return slices.ContainsFunc(c.toolActions(tool), func(action toolAction) bool { return action.id == id })
+}
+
 func (c *lspCatalog) applyToolAction(tool languageToolRow, id string) ui.EventResult {
-	for _, action := range c.toolActions(tool) {
-		if action.id != id {
-			continue
+	if !c.hasToolAction(tool, id) {
+		return c.changed()
+	}
+	switch id {
+	case "start", "stop", "restart":
+		return c.controlResult(tool.name, c.runtimeRequests(tool, id)...)
+	case "edit":
+		c.begin(tool.servers[0].id)
+	case "remove":
+		text := c.removeTools([]languageToolRow{tool})
+		if c.detail != nil {
+			c.backTool()
 		}
-		switch id {
-		case "edit":
-			if len(tool.servers) == 1 {
-				c.begin(tool.servers[0].id)
-			} else {
-				return c.openToolRow(tool, "launch")
-			}
-		case "remove":
-			if c.detail != nil {
-				c.backTool()
-			}
-			c.removeConfiguration(tool.servers[0].id)
-		case "enable", "disable":
-			c.setEnabled(tool.servers, id == "enable")
-			if c.detail != nil {
-				c.refreshOpenTool()
-			}
-		case "review":
-			c.openToolRow(tool, "overview")
-			return c.owner.handleCodeToolsAction(ui.Action{ID: "settings.code-tools.remove"})
+		return c.reported(text)
+	case "enable", "disable":
+		c.setEnabled(tool.servers, id == "enable")
+		if c.detail != nil {
+			c.refreshOpenTool()
 		}
+		return c.reported(c.switchedText(tool.name, 1, id == "enable"))
+	case "uninstall":
+		return c.reviewUninstall([]languageToolRow{tool})
 	}
 	return c.changed()
+}
+
+// runtimeRequests returns the tool's control requests for one action.
+func (c *lspCatalog) runtimeRequests(tool languageToolRow, action string) []insight.LSPServerControl {
+	var requests []insight.LSPServerControl
+	for _, runtime := range c.runtimeActions(tool) {
+		if runtime.request.Action == action {
+			requests = append(requests, runtime.request)
+		}
+	}
+	return requests
+}
+
+// catalogOnly reports a catalog suggestion: built-in configurations with no
+// program that Crude found.
+func (r languageToolRow) catalogOnly() bool {
+	if r.managed != nil || r.external != nil || len(r.servers) == 0 {
+		return false
+	}
+	for _, server := range r.servers {
+		if !server.builtin {
+			return false
+		}
+	}
+	return true
+}
+
+// removable reports a server you added, or a catalog suggestion.
+func (r languageToolRow) removable() bool {
+	return len(r.servers) == 1 && !r.servers[0].builtin || r.catalogOnly()
+}
+
+// removeTools deletes the servers you added, turns catalog suggestions off
+// and says what changed. Programs stay installed. A server inherited from
+// application settings uses that version again.
+func (c *lspCatalog) removeTools(tools []languageToolRow) string {
+	var ids, names []string
+	var suggestions []lspServer
+	inherited := 0
+	for _, tool := range tools {
+		if !tool.removable() {
+			continue
+		}
+		names = append(names, tool.name)
+		if tool.catalogOnly() {
+			suggestions = append(suggestions, tool.servers...)
+			continue
+		}
+		id := tool.servers[0].id
+		if c.inheritsConfiguration(id) {
+			inherited++
+		}
+		ids = append(ids, id)
+	}
+	for _, id := range ids {
+		c.removeConfiguration(id)
+	}
+	if len(suggestions) != 0 {
+		c.setEnabled(suggestions, false)
+	}
+	subject := fmt.Sprintf("%d tools", len(names))
+	if len(names) == 1 {
+		subject = names[0]
+	}
+	switch {
+	case len(names) == 0:
+		return "Nothing to remove."
+	case len(ids) == 1 && inherited == 1 && len(names) == 1:
+		return ids[0] + " uses the application configuration again."
+	case inherited == len(names):
+		return fmt.Sprintf("%d servers use the application configuration again.", len(ids))
+	case len(suggestions) == 0:
+		return "Removed " + subject + ". Crude did not delete any program."
+	case len(names) == 1:
+		return "Removed " + subject + ". To use it again, choose All, then Enable."
+	default:
+		return "Removed " + subject + ". To use them again, choose All, then Enable."
+	}
+}
+
+// reviewUninstall opens the exact removal review for Crude-installed tools.
+// Nothing is deleted until the person confirms the review.
+func (c *lspCatalog) reviewUninstall(tools []languageToolRow) ui.EventResult {
+	m := c.model()
+	var ids []string
+	for _, tool := range tools {
+		if tool.managed != nil {
+			ids = append(ids, tool.managed.ID)
+		}
+	}
+	if len(ids) == 0 || m.codeTools.service == nil {
+		return c.changed()
+	}
+	if m.codeTools.quiet {
+		m.cancelCodeTools()
+	}
+	if len(ids) == 1 && (c.detail == nil || c.detail.id != tools[0].id) {
+		c.openToolRow(tools[0])
+	}
+	result := c.changed()
+	result.Cmd = m.beginCodeTools("preview", ids, false)
+	c.owner.refreshForm()
+	return result
+}
+
+// switchedText states the saved switch and where it applies, for one tool or
+// for a count of selected tools.
+func (c *lspCatalog) switchedText(subject string, count int, enabled bool) string {
+	verb, state := "is", "off"
+	if count > 1 {
+		subject, verb = fmt.Sprintf("%d tools", count), "are"
+	}
+	if enabled {
+		state = "on"
+	}
+	where := "in application settings"
+	if c.model().Scope() == setting.ScopeWorkspace {
+		where = "for this workspace"
+	}
+	return fmt.Sprintf("%s %s %s %s.", subject, verb, state, where)
+}
+
+// reported invalidates the page and sends the action's result to the shell.
+func (c *lspCatalog) reported(text string) ui.EventResult {
+	result := c.changed()
+	msg := LanguageToolFeedbackMsg{Target: c.model(), Text: text}
+	result.Cmd = func() tea.Msg { return msg }
+	return result
 }
 
 type runtimeAction struct {
@@ -197,19 +336,14 @@ func (c *lspCatalog) runtimeActions(tool languageToolRow) []runtimeAction {
 	return actions
 }
 
-func (c *lspCatalog) controlResult(request insight.LSPServerControl) ui.EventResult {
-	msg := LanguageServerControlMsg{Target: c.model(), Request: request}
+// controlResult asks the shell to control the exact servers. The shell
+// reports the core's answer with the subject: a tool's name or a count.
+func (c *lspCatalog) controlResult(subject string, requests ...insight.LSPServerControl) ui.EventResult {
+	if len(requests) == 0 {
+		return c.changed()
+	}
+	msg := LanguageServerControlMsg{Target: c.model(), Requests: requests, Subject: subject}
 	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
-}
-
-func (s *WorkspaceSettingsSurface) openServerLimit() ui.EventResult {
-	msg := NavigateMsg{Target: s.model, Page: "code-intelligence", Field: "max-servers"}
-	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
-}
-
-func (c *lspCatalog) serverLimitCaption() string {
-	limit := parseOpt(c.model().value(catLSP, "max-servers"), setting.DefaultLSP().MaxServers)
-	return fmt.Sprintf("Server limit: %d", limit)
 }
 
 func (c *lspCatalog) setEnabled(servers []lspServer, enabled bool) {
@@ -232,13 +366,6 @@ func (c *lspCatalog) inheritsConfiguration(id string) bool {
 	return inherited && m.Scope() == setting.ScopeWorkspace
 }
 
-func (c *lspCatalog) removeConfigurationLabel(id string) string {
-	if c.inheritsConfiguration(id) {
-		return "Use application configuration"
-	}
-	return "Remove configuration"
-}
-
 func (c *lspCatalog) removeConfiguration(id string) {
 	c.mutate(func(m *Model) {
 		delete(m.lspLanguages, id)
@@ -247,44 +374,4 @@ func (c *lspCatalog) removeConfiguration(id string) {
 			m.resetWorkspacePath("lsp", "languages", id)
 		}
 	})
-}
-
-// LanguageWorkspaceActionsBounds finds the collection button that opens the menu.
-func (s *WorkspaceSettingsSurface) LanguageWorkspaceActionsBounds(host *ui.Host) (ui.Rect, bool) {
-	if host == nil || !s.lspServersOpen() || s.lsp.inDetail() {
-		return ui.Rect{}, false
-	}
-	r, ok := host.ScreenRect(s.lsp.bar.ID())
-	button, shown := s.lsp.bar.ButtonBounds("lsp.workspace.menu")
-	if !ok || !shown || button.Empty() {
-		return ui.Rect{}, false
-	}
-	return ui.Rect{X: r.X + button.X, Y: r.Y + button.Y, W: button.W, H: button.H}, true
-}
-
-func (s *WorkspaceSettingsSurface) workspaceServerActions(apply func(ui.EventResult)) *ui.ContextMenuState {
-	c, m := s.lsp, s.model
-	dispatch := func(action func() ui.EventResult) func() {
-		return func() {
-			if s.model == m && s.lspServersOpen() && !c.inDetail() && !m.locked() {
-				apply(action())
-			}
-		}
-	}
-	var runtime []ui.ContextMenuItem
-	for _, action := range []runtimeAction{
-		{label: "Start all", request: insight.LSPServerControl{Action: "start", All: true}},
-		{label: "Stop all", request: insight.LSPServerControl{Action: "stop", All: true}},
-		{label: "Restart all", request: insight.LSPServerControl{Action: "restart", All: true}},
-	} {
-		runtime = append(runtime, ui.ContextMenuItem{Label: action.label, Action: dispatch(func() ui.EventResult { return c.controlResult(action.request) })})
-	}
-	sections := []ui.ContextMenuSection{{Items: runtime}}
-	if service := m.codeTools.service; service != nil && len(m.codeTools.inventory.Tools) != 0 {
-		sections = append(sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Review unused tools…", Disabled: m.codeTools.busy,
-			Action: dispatch(func() ui.EventResult {
-				return s.handleCodeToolsAction(ui.Action{ID: "settings.code-tools.remove-unused"})
-			})}}})
-	}
-	return &ui.ContextMenuState{Title: "Workspace servers", Sections: sections}
 }

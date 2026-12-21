@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"crude/agent/toolstore"
 	"crude/agent/toolstore/toolstoretest"
@@ -104,6 +105,61 @@ func TestLSPManagedLeaseRetainedAfterUnverifiedTeardown(t *testing.T) {
 	if err := exact.Stop(); err != nil {
 		t.Fatal(err)
 	}
+	toolstoretest.RemoveFixture(t, store, tool)
+}
+
+func TestLSPManagedLeaseReleasesAfterLateVerifiedTeardown(t *testing.T) {
+	store, tool := toolstoretest.ManagedFixture(t)
+	m, r, path := managedLifecycleManager(t, store, tool.Executable)
+	pending := &delayedRetirement{done: make(chan struct{})}
+	r.StopErr = pending
+	editorSource(t, m, path, "fixture")
+	awaitLSP(t, func() bool { cs := r.Snapshot(); return len(cs) == 1 && len(cs[0].Snapshot()) == 1 })
+	id := m.ServerHealthSnapshots()[0].ID
+	releasing, releaseGate := make(chan struct{}), make(chan struct{})
+	defer func() {
+		select {
+		case <-releaseGate:
+		default:
+			close(releaseGate)
+		}
+	}()
+	m.mu.Lock()
+	client := m.states[id].client.(*leasedClient)
+	release := client.release
+	client.release = func() {
+		close(releasing)
+		<-releaseGate
+		release()
+	}
+	m.mu.Unlock()
+	if !m.StopServer(id) {
+		t.Fatal("stop refused")
+	}
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && strings.Contains(health[0].Error, "teardown is unverified")
+	})
+	toolstoretest.RequireRemovalBlocked(t, store, tool)
+	close(pending.done)
+	select {
+	case <-releasing:
+	case <-time.After(3 * time.Second):
+		t.Fatal("managed executable lease release did not start")
+	}
+	read := make(chan struct{})
+	go func() { m.Status(); close(read) }()
+	select {
+	case <-read:
+	case <-time.After(time.Second):
+		close(releaseGate)
+		t.Fatal("managed executable lease was released under the manager lock")
+	}
+	close(releaseGate)
+	awaitLSP(t, func() bool {
+		health := m.ServerHealthSnapshots()
+		return len(health) == 1 && health[0].Status == "Stopped"
+	})
 	toolstoretest.RemoveFixture(t, store, tool)
 }
 

@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -26,6 +27,14 @@ type hubFixtureWorkspace struct {
 	shellport.Workspace
 	usage   projectstore.UsageReport
 	storage projectstore.StorageReport
+	agents  map[string]projectstore.AgentReport
+}
+
+func (w *hubFixtureWorkspace) AgentReport(_ context.Context, sessionID string) (projectstore.AgentReport, error) {
+	if report, ok := w.agents[sessionID]; ok {
+		return report, nil
+	}
+	return projectstore.AgentReport{}, fmt.Errorf("conversation %s has no saved data", sessionID)
 }
 
 func (w *hubFixtureWorkspace) WorkspaceUsage(context.Context) (projectstore.UsageReport, error) {

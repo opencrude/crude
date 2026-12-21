@@ -29,7 +29,7 @@ for its single policy choice.
 The **Connection to core** popover, below the Crude wordmark, has one leading
 update button. It shares the native ActionBar, focus, theme and width budget with
 Connections and Report a bug. It changes from Check for updates to Install, progress,
-Restart to update, or Cancel restart. No overlapping action bars or bespoke
+Restart to update, or Show running work. No overlapping action bars or bespoke
 buttons are used. Narrow frames retain all actions inside their bounds.
 
 The bottom-left footer shows an available release when installation needs a
@@ -180,13 +180,34 @@ update on the next normal launch, or choose Restart to update. A requested resta
 waits for active agent work, commands, goals, background jobs and terminal programs.
 An update still downloading or installing also blocks restart. Remote windows must
 close before local windows begin their restart; they are not silently disconnected.
-The footer and Connection popover show the blocker, including the workspace
-and terminal program where known. A disconnected window cannot receive the
-restart request. Other windows stay open and show its remaining reconnect
-period. The waiting request can be withdrawn without stopping work.
+A disconnected window cannot receive the restart request; its remaining reconnect
+period is listed.
+
+A restart never waits in silence. The core checks at once and publishes each
+blocking item in `UpdateStatus.Blockers` (kind, workspace folder, exact agent or
+terminal ID, name and what it does), with `Waiting` as the one-line summary. The
+window that asked for the restart opens **Restart to update**
+(`tui/screens/updatework`): the work grouped by workspace, this window's own
+items first, then the current workspace, then others. The list has its own search
+and scroll. Each agent or terminal row has **Inspect**, which closes the list and
+opens that agent or terminal, switching workspace through the usual consent. The
+restart keeps waiting after Inspect; the footer (**Update waits for N items:
+show**) and the popover's **Show running work** open the same list again.
+
+The footer has two buttons. **Cancel Update** (also Esc, and the focused default)
+withdraws the restart; Crude keeps this version and starts the installed one at
+the next launch. **Force Update Now** sends `core.update.restart_force`: the core
+stops waiting for agents, commands, goals, terminal programs, release checks and
+reconnecting or remote windows, and after local windows close it stops through
+the forced core stop. Stopped agents stay recoverable after the restart. A force
+never interrupts an installation in progress. Without either choice, the list
+stays current and Crude restarts by itself when the work ends.
 
 Each local window also checks its existing editor, draft, dialog and asynchronous
-work barriers. A dirty editor is not discarded. A window that cannot close
+work barriers. A dirty editor is not discarded, also by Force Update Now. When
+the requesting window has such work, the list shows it under This window
+(an unsaved file opens with Inspect) and the window sends the restart, or the
+force, only when that work ends. A window that cannot close
 keeps its own reason in the footer and Connection popover, including the file
 name or the operation in progress. The popover that supplies the
 restart button closes before this check, so it cannot block its own action.
@@ -228,7 +249,9 @@ handover contract.
 
 Updater tests cover installation, checksum refusal, failures, already-installed
 versions, application persistence, source-build silence and cleanup. Core and
-shell regressions cover waiting/withdrawal, host authority, lifetime join, native
+shell regressions cover waiting/withdrawal, the itemized blocker list, a forced
+restart that skips work but not an installation, the list's search, scroll,
+Inspect, Force and Cancel at desktop and phone sizes, host authority, lifetime join, native
 button hit/focus geometry, footer state and stale check/save progress. Framed
 core requests exercise manual checks and installs after settings bursts; concurrent
 requests also verify bounded coalescing and distinct-action order. Installer

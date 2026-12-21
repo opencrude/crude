@@ -28,7 +28,7 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		ui.SeparatorFieldState("model-switching", "Conversations"),
 		m.modelSwitchContextField(uiSettings),
 		m.agentStopField(uiSettings),
-		ui.SeparatorFieldState("session-clear", "Clear agent"),
+		ui.SeparatorFieldState("session-clear", "Delete agent"),
 		m.applicationToggle("clear-keep-prompts", "Keep prompts", uiSettings.SessionClear.KeepPrompts, "Keep the agent’s prompts in the Prompts tab and composer history."),
 		m.applicationToggle("clear-keep-memory", "Keep learning", uiSettings.SessionClear.KeepMemory, "Keep memories, episodes and search entries from the agent."),
 		m.applicationToggle("clear-keep-board", "Keep Board log", uiSettings.SessionClear.KeepBoard, "Keep messages and reports that the agent and its subagents sent on the Board."),

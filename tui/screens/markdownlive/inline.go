@@ -7,6 +7,7 @@ import (
 	"crude/text/mdsyntax"
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/ui"
 )
 
 // item is one element of a paragraph before it wraps into rows: a cell, a
@@ -195,13 +196,18 @@ func (in *inliner) nodes(list []*mdsyntax.Node, st style, pos int) {
 // node shows one inline node.
 func (in *inliner) node(n *mdsyntax.Node, st style) {
 	c, pal := in.c, in.c.pal
-	shown := c.typst && c.revealed(n.Start, n.End)
-	if !c.typst {
+	var shown bool
+	switch {
+	case n.Kind == mdsyntax.Image || n.Kind == mdsyntax.InlineMath || n.Kind == mdsyntax.Embed:
+		// Editing one formula must not expand the others on the line.
+		// A selection paints over the drawing; only a caret opens it.
+		shown = c.active(n.Start, n.End-1) && c.caretLo == c.caretHi
+	case c.typst:
+		shown = c.revealed(n.Start, n.End)
+	default:
 		// Reveal literal delimiters on the editing line. Keep the effects
 		// (including links and code tint) and leave other lines rendered.
 		switch n.Kind {
-		case mdsyntax.Image, mdsyntax.InlineMath:
-			shown = c.active(n.Start, n.End-1) && c.caretLo == c.caretHi
 		case mdsyntax.Link, mdsyntax.Emphasis, mdsyntax.Strong, mdsyntax.Strikethrough, mdsyntax.CodeSpan:
 			shown = c.revealed(n.Start, n.End)
 		case mdsyntax.Text:
@@ -394,12 +400,9 @@ func (in *inliner) inlineImage(n *mdsyntax.Node, st style) {
 		c := in.c
 		cols := max(1, min(16, c.width/2))
 		got := c.picture(c.at(pictureRequest{kind: kindImage, source: n.Link.Destination, maxCols: cols, maxRows: 2}, n))
-		if got.pending {
-			in.waitingInline(n)
-			return
-		}
+		// While the first drawing is pending, keep the linked description.
 		if p := got.picture; p != nil && p.Cols <= cols {
-			in.items = append(in.items, item{c: vcell{width: uint8(p.Cols), pic: p, src: int32(c.rel(n.Start)), end: int32(c.rel(n.End))}, rows: p.Rows, base: p.Rows - 1})
+			in.drawing(n, st, p, p.Rows-1)
 			return
 		}
 	}
@@ -437,6 +440,22 @@ func (in *inliner) inlineImage(n *mdsyntax.Node, st style) {
 	}
 }
 
+// Live editing selects the complete object. Readers copy the same content
+// as the text fallback, without formula delimiters or image destinations.
+func (in *inliner) drawing(n *mdsyntax.Node, st style, p *ui.Picture, baseline int) {
+	c := in.c
+	a, b := n.Start, n.End
+	if c.reader != nil {
+		a, b = n.Content.Start, n.Content.End
+		if st.link == "" && n.Link != nil {
+			st.link = n.Link.Destination
+		}
+	}
+	g := vcell{width: uint8(min(p.Cols, 255)), pic: p, link: st.link, bg: st.bg,
+		src: int32(c.rel(a)), end: int32(c.rel(b))}
+	in.items = append(in.items, item{c: g, rows: p.Rows, base: baseline})
+}
+
 // typst shows an inline part of a Typst document, an equation or code, as a
 // picture, or as its source while the picture is being drawn or where the
 // terminal draws no pictures.
@@ -445,13 +464,11 @@ func (in *inliner) typst(n *mdsyntax.Node, st style) {
 	got := c.picture(c.at(pictureRequest{kind: kindTypst, source: c.src[n.Start:n.End], preamble: c.preamble, maxCols: c.width}, n))
 	switch {
 	case got.picture != nil:
-		p := got.picture
-		in.items = append(in.items, item{c: vcell{width: uint8(min(p.Cols, 255)), pic: p, src: int32(c.rel(n.Start)), end: int32(c.rel(n.End))},
-			rows: p.Rows, base: got.baseline})
+		in.drawing(n, st, got.picture, got.baseline)
 	case got.err != "":
 		in.source(n.Start, n.End, style{fg: pal.danger, bg: st.bg, attr: cell.AttrUndercurl})
 	case got.pending:
-		in.waitingInline(n)
+		in.waitingInline(n, st)
 	default:
 		in.source(n.Content.Start, n.Content.End, style{fg: pal.accent, bg: st.bg})
 	}
@@ -465,9 +482,7 @@ func (in *inliner) math(n *mdsyntax.Node, st style) {
 	got := c.picture(c.at(pictureRequest{kind: kindMath, source: tex, display: n.Level == 2, maxCols: c.width}, n))
 	switch {
 	case got.picture != nil:
-		p := got.picture
-		in.items = append(in.items, item{c: vcell{width: uint8(min(p.Cols, 255)), pic: p, src: int32(c.rel(n.Start)), end: int32(c.rel(n.End))},
-			rows: p.Rows, base: got.baseline})
+		in.drawing(n, st, got.picture, got.baseline)
 	case got.text != nil:
 		ms := st
 		ms.fg = pal.accent
@@ -479,7 +494,7 @@ func (in *inliner) math(n *mdsyntax.Node, st style) {
 	case got.err != "":
 		in.source(n.Start, n.End, style{fg: pal.danger, bg: st.bg, attr: cell.AttrUndercurl})
 	case got.pending:
-		in.waitingInline(n)
+		in.waitingInline(n, st)
 	default:
 		in.source(n.Start, n.End, style{fg: pal.muted, bg: st.bg, attr: cell.AttrItalic})
 	}

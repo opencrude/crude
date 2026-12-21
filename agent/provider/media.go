@@ -167,7 +167,7 @@ func IsMediaPath(path string) bool {
 // ProtocolSupportsModality is the transport contract independent of model
 // capability. OpenAI-compatible Chat Completions supports OpenRouter's four
 // documented multipart shapes; Responses adds client video and audio URLs;
-// Codex supports image and input_file;
+// Codex accepts the same audio, image and file inputs but not client video;
 // Anthropic supports image and PDF document blocks; both Gemini protocols take
 // inline image, PDF, audio and video; Ollama supports images.
 func ProtocolSupportsModality(protocolID, modality string) bool {
@@ -175,7 +175,9 @@ func ProtocolSupportsModality(protocolID, modality string) bool {
 	case "openai", "gemini", "gemini-interactions", "openai-responses":
 		return modality == ModalityImage || modality == ModalityPDF ||
 			modality == ModalityAudio || modality == ModalityVideo
-	case "codex", "anthropic":
+	case "codex":
+		return modality == ModalityImage || modality == ModalityPDF || modality == ModalityAudio
+	case "anthropic":
 		return modality == ModalityImage || modality == ModalityPDF
 	case "ollama":
 		return modality == ModalityImage
@@ -208,7 +210,7 @@ func ProtocolSupportsMedia(protocolID, modality, mime string) bool {
 		case "audio/wav", "audio/mpeg":
 			return true
 		case "audio/ogg", "audio/mp4", "audio/webm":
-			return gemini || protocolID == "openai-responses"
+			return gemini || protocolID == "openai-responses" || protocolID == "codex"
 		case "audio/aac", "audio/flac", "audio/x-m4a":
 			return gemini
 		}

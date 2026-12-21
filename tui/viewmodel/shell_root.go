@@ -212,6 +212,7 @@ func (d *deckMount) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintConte
 	}
 	bg := cell.BlankCell(rendering.ThemeColorToCell(d.app.Theme.Colors.Bg))
 	d.surf.Buffer().Fill(bg)
+	proj.deckHost.SetCoarsePointer(d.app.touchViewer())
 	proj.deckHost.Resize(b.W, b.H)
 	proj.deckHost.SetFrame(d.app.SpinFrame)
 	proj.deckHost.SetFocusActive(ctx.Focused)

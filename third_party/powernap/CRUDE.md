@@ -181,6 +181,10 @@ is bounded to six seconds. A timeout fails closed.
 The Unix join is bounded to five seconds. A timeout or failed containment/reap
 operation is an error, not a successful join. A blocked reaper retains its exact
 owner until it can finish; the cached failure is not later rewritten as success.
+A timed-out process join carries that owner's completion and final result as
+separate evidence. `ResolvePendingCleanup` substitutes only completed exact
+joins and preserves every independent pipe, containment and handle error.
+The workspace can release a reservation only when that final result is clean.
 Failed launches whose cleanup cannot be verified include
 `lsp.ErrProcessCleanupUnverified`. A nil client with that error is not evidence
 that the attempted process is absent. The caller must retain its failed lifetime

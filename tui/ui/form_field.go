@@ -443,7 +443,7 @@ func (ff *FormField) notes(width int, draw func(int, string, SemanticColor)) int
 			}
 		}
 	} else if ff.field.Type == FieldNav {
-		emit(ff.navDetail(), ColorMuted)
+		emit(ff.navDetail(width), ColorMuted)
 	} else if !ff.hideDescription || ff.field.DescriptionImportant {
 		emit(ff.field.Description, ColorMuted)
 	}
@@ -987,6 +987,9 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		label += " " + DefaultGlyphsFromTokens(ff.tokens).Modified
 	}
 	buf.WriteString(x+indent, y, label, labelFG, bg, labelAttr)
+	if source := ff.stackedSource(r.W - indent - 1); source != "" {
+		buf.WriteString(x+r.W-1-rendering.VisibleWidth(source), y, source, muted, bg, 0)
+	}
 
 	fieldY := y
 	y += ff.valueRow()
@@ -1133,7 +1136,11 @@ func (ff *FormField) rowButton(width int) RowButton {
 func (ff *FormField) paintNavigation(buf *surface.CellBuffer, x, y, w int, active bool, muted, accent, bg cell.Color) {
 	summary := strings.TrimSpace(ff.field.Value.String())
 	if len(ff.field.Columns) > 0 {
-		summary = strings.Join(ff.field.Columns, "  ")
+		sep := "  "
+		if ff.stacked {
+			sep = TableSep
+		}
+		summary = strings.Join(ff.field.Columns, sep)
 	}
 	arrow := muted
 	if active {
@@ -1946,7 +1953,20 @@ func (ff *FormField) navigationGlyph() string {
 	return string(FirstRune(g.TreeCollapsed, '▸'))
 }
 
-func (ff *FormField) navDetail() string {
+// A stacked navigation row can show the source beside its label, leaving
+// the second line for the value. Otherwise keep the source in the notes.
+func (ff *FormField) stackedSource(width int) string {
+	if !ff.stacked || ff.field.Type != FieldNav || !ff.field.Inherited || ff.field.InheritedFrom == "" {
+		return ""
+	}
+	text := "From " + ff.field.InheritedFrom
+	if rendering.VisibleWidth(ff.field.Label)+TableMinGap+rendering.VisibleWidth(text) > width {
+		return ""
+	}
+	return text
+}
+
+func (ff *FormField) navDetail(width int) string {
 	if ff.field == nil {
 		return ""
 	}
@@ -1955,7 +1975,7 @@ func (ff *FormField) navDetail() string {
 		detail = ""
 	}
 	suffix := ff.inheritedSuffix()
-	if suffix == "" {
+	if suffix == "" || ff.stackedSource(width) != "" {
 		return detail
 	}
 	if detail == "" {
@@ -2261,7 +2281,9 @@ func (ff *FormField) syncSelectItems(preserveCursor bool) {
 				icon = "[x]"
 			}
 		}
-		items = append(items, ListItem{ID: option.ID, Label: option.Label, Detail: option.Detail, Icon: icon, Disabled: option.Disabled, Payload: option.ID})
+		item := option.ListItem()
+		item.Icon = icon
+		items = append(items, item)
 	}
 	changed := !sameFormOptions(ff.selectList.Items(), items)
 	if changed {

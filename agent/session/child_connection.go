@@ -37,6 +37,7 @@ func childProviderConfig(spec turnloop.SubAgentSpec) CategoryConfig {
 		AccountID: spec.AccountID, Model: spec.Model, ThinkingEffort: spec.ThinkingEffort, ServiceTier: spec.ServiceTier,
 		ModelTemperature: spec.ModelTemperature, ModelTopP: spec.ModelTopP,
 		ModelContextWindow: spec.ModelContextWindow,
+		ModelModalities:    spec.ModelModalities,
 		ModelInputPrice:    spec.ModelInputPrice, ModelOutputPrice: spec.ModelOutputPrice, ModelCachePrice: spec.ModelCachePrice,
 	}
 }
@@ -54,7 +55,7 @@ func connectionSelection(category CategoryConfig) string {
 	return strings.Join([]string{category.AccountID, category.Model, category.ThinkingEffort, category.ServiceTier,
 		value(category.ModelTemperature), value(category.ModelTopP), strconv.Itoa(category.ModelContextWindow), strconv.Itoa(category.ModelMaxOutput),
 		strconv.FormatFloat(category.ModelInputPrice, 'g', -1, 64), strconv.FormatFloat(category.ModelOutputPrice, 'g', -1, 64), strconv.FormatFloat(category.ModelCachePrice, 'g', -1, 64),
-		strings.Join(category.ModelModalities, ",")}, "\x00")
+		strconv.FormatBool(category.ModelModalities != nil), strings.Join(category.ModelModalities, ",")}, "\x00")
 }
 
 // applyConnection installs next into spec. Capability and sampling values

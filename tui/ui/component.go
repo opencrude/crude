@@ -186,11 +186,17 @@ func CompactWidth(width int) bool { return width > 0 && width <= 60 }
 
 // LayoutContext is passed to Measure/Layout.
 type LayoutContext struct {
-	Theme   *theme.Theme
-	Compact bool // derived from the shell viewport, never a pane or list width
+	Theme     *theme.Theme
+	Compact   bool // derived from the shell viewport, never a pane or list width
+	DockInset int  // symmetric margin outside the bottom panel's content
 	// Touch means a finger points (Host.SetCoarsePointer). Keyboard hint
 	// rows take no room then: a finger has no shortcut keys.
 	Touch bool
+}
+
+// DockRule gives a panel-wide separator its offset and full width.
+func (ctx LayoutContext) DockRule(width int) (int, int) {
+	return ctx.DockInset, width + 2*ctx.DockInset
 }
 
 // PaintContext is passed to Paint.

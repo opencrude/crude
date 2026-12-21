@@ -11,6 +11,9 @@ const (
 	WorkspaceUsage   = "workspace.usage"
 	WorkspaceStorage = "workspace.storage"
 	WorkspaceCleanup = "workspace.cleanup"
+	// WorkspaceAgentReport reads one saved conversation for the Agents
+	// page's details.
+	WorkspaceAgentReport = "workspace.agent-report"
 )
 
 // WorkspaceUsageRequest asks for the model use of every session.
@@ -24,6 +27,12 @@ type WorkspaceStorageRequest struct{}
 
 // WorkspaceStorageResult carries the measured categories.
 type WorkspaceStorageResult struct{ Report projectstore.StorageReport }
+
+// WorkspaceAgentReportRequest names the conversation to read.
+type WorkspaceAgentReportRequest struct{ SessionID string }
+
+// WorkspaceAgentReportResult carries the conversation's report.
+type WorkspaceAgentReportResult struct{ Report projectstore.AgentReport }
 
 // WorkspaceCleanupRequest removes one kind of data: projectstore.StorageTemporary,
 // projectstore.StorageHistory or projectstore.StorageWorktrees.

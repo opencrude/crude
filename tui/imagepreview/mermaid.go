@@ -87,7 +87,10 @@ func MermaidSVG(ctx context.Context, source string, theme MermaidTheme) ([]byte,
 	if len(source) > MaxMermaidBytes || !utf8.ValidString(source) {
 		return nil, &MermaidError{Message: "the diagram is too long or is not text"}
 	}
-	if err := mermaidCompiler.warm(context.Background()); err != nil {
+	if err := mermaidCompiler.warm(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("cannot start the diagram renderer")
 	}
 	doc, err := instantiate(ctx, mermaidCompiler.engine, errors.New("the diagram took too long to draw"))

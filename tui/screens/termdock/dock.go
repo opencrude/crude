@@ -449,21 +449,22 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	s.divider.Layout(ctx, ui.Rect{X: 0, Y: 0, W: r.W, H: dividerH})
 	bodyY, bodyH := dividerH, max(0, r.H-dividerH)
+	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
 	nerd := s.tokens.NerdFont()
 	iconTab, iconFloat := MoveToTab.ForFont(nerd), MoveToWindow.ForFont(nerd)
 	iconHide := ui.ActionIcon{Text: "_", Nerd: "\ueab4"}.ForFont(nerd)
 
 	if s.TerminalActive() {
 		glyphs := []headerAction{{id: "terminal.picker", glyph: ui.ActionIcon{Text: "=", Nerd: "\ueb94"}.ForFont(nerd)}, {id: ActionOpenAsTab, glyph: iconTab}, {id: shellterm.ActionPromote, glyph: iconFloat}, {id: shellterm.ActionClose, glyph: KillTerminal.ForFont(nerd)}, {id: ActionHide, glyph: iconHide}}
-		s.layoutHeader(ctx, r.W, bodyY, glyphs)
-		s.tabs.SetRuleBleed(0, r.W)
-		available := max(0, r.W-s.header.Bounds().W-1)
+		s.layoutHeader(ctx, r.W-pad, bodyY, glyphs)
+		s.tabs.SetRuleBleed(pad, r.W)
+		available := max(0, inner-s.header.Bounds().W-1)
 		buttonW := min(5, available)
 		tabW := available - buttonW
-		s.tabs.Layout(ctx, ui.Rect{Y: bodyY, W: tabW, H: ui.StripHeight})
+		s.tabs.Layout(ctx, ui.Rect{X: pad, Y: bodyY, W: tabW, H: ui.StripHeight})
 		x := min(tabW, s.tabs.LabelRowEnd())
-		s.tabs.Layout(ctx, ui.Rect{Y: bodyY, W: x, H: ui.StripHeight})
-		s.newButton.Layout(ctx, ui.Rect{X: x, Y: bodyY, W: buttonW, H: 1})
+		s.tabs.Layout(ctx, ui.Rect{X: pad, Y: bodyY, W: x, H: ui.StripHeight})
+		s.newButton.Layout(ctx, ui.Rect{X: pad + x, Y: bodyY, W: buttonW, H: 1})
 		if child := s.Active(); child != nil {
 			child.Layout(ctx, ui.Rect{Y: bodyY + ui.StripHeight, W: r.W, H: max(0, bodyH-ui.StripHeight)})
 		}
@@ -477,11 +478,19 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		if _, ok := child.(interface{ RequestClose() ui.EventResult }); ok {
 			glyphs = append(glyphs, headerAction{id: ActionClosePanel, glyph: ui.ActionIcon{Text: "x", Nerd: "\uea76"}.ForFont(nerd)})
 		}
-		s.layoutHeader(ctx, r.W, bodyY, glyphs)
+		// Settings supplies its own margins. The workspace tools share the
+		// composer's text rail, but not its separator geometry.
+		switch s.activePanel {
+		case PanelWorkspace, PanelGit, PanelProblems, PanelPerformance:
+			ctx.DockInset = pad
+		default:
+			pad, inner = 0, r.W
+		}
+		s.layoutHeader(ctx, r.W-pad, bodyY, glyphs)
 		if panel, ok := child.(interface{ SetDockHeaderInset(int) }); ok {
 			panel.SetDockHeaderInset(s.header.Bounds().W)
 		}
-		child.Layout(ctx, ui.Rect{Y: bodyY, W: r.W, H: bodyH})
+		child.Layout(ctx, ui.Rect{X: pad, Y: bodyY, W: inner, H: bodyH})
 	}
 }
 

@@ -28,8 +28,43 @@ func SetRenderCacheDir(privateDir string) { renderDir.Store(&privateDir) }
 var renderDir atomic.Pointer[string]
 
 type rasterSlot struct {
-	dir string
-	key [32]byte
+	dir    string
+	key    [32]byte
+	writes *renderWriter
+}
+
+// RenderWriter returns the workspace's cache task, or nil without disk
+// caching. Call once before sharing Sources. The shell runs and joins the
+// task; Close cancels it. Only immutable, portable results are queued.
+func (s *Sources) RenderWriter() func() {
+	if s.dir == "" {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &renderWriter{ctx: ctx, cancel: cancel, jobs: make(chan renderWrite, 64)}
+	s.writes = w
+	return func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case job := <-w.jobs:
+				job.slot.write(ctx, job.picture, job.date)
+			}
+		}
+	}
+}
+
+type renderWriter struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	jobs   chan renderWrite
+}
+
+type renderWrite struct {
+	slot    rasterSlot
+	picture FittedMath
+	date    *dateWindow
 }
 
 // Fixed-size slot sets bound both disk use and lookup work across processes.
@@ -49,7 +84,7 @@ func (o FitOptions) slot(kind string, data []byte, extra string) rasterSlot {
 	fmt.Fprintf(h, "%s/%s/%s/%d:", buildinfo.ProtocolBuild, kind, o.Key(), len(extra))
 	_, _ = io.WriteString(h, extra)
 	_, _ = h.Write(data)
-	s := rasterSlot{dir: o.Sources.dir}
+	s := rasterSlot{dir: o.Sources.dir, writes: o.Sources.writes}
 	h.Sum(s.key[:0])
 	return s
 }
@@ -158,6 +193,26 @@ func (s rasterSlot) saveDuring(ctx context.Context, p FittedMath, date *dateWind
 	if s.dir == "" || ctx.Err() != nil {
 		return
 	}
+	// A page of formulas must not serialize behind PNG encoding and
+	// dozens of file renames. Bound queued pixels and PNGs to 4 MiB.
+	// Larger pictures and overflow stay on the original drawing worker.
+	if w := s.writes; w != nil && p.Bytes() <= 64<<10 && len(p.Missing) == 0 {
+		if w.ctx.Err() != nil {
+			return
+		}
+		select {
+		case w.jobs <- renderWrite{s, p, date}:
+			return
+		default:
+		}
+	}
+	s.write(ctx, p, date)
+}
+
+func (s rasterSlot) write(ctx context.Context, p FittedMath, date *dateWindow) {
+	if ctx.Err() != nil {
+		return
+	}
 	meta, err := json.Marshal(rasterHeader{Date: date, Empty: p.Pixels == nil, Cols: p.Cols, Rows: p.Rows, Width: p.Width, Height: p.Height, Baseline: p.Baseline, Missing: p.Missing})
 	if err != nil || len(meta) > 8192 {
 		return
@@ -166,7 +221,7 @@ func (s rasterSlot) saveDuring(ctx context.Context, p FittedMath, date *dateWind
 	body.Write(meta)
 	body.WriteByte('\n')
 	if p.Pixels != nil && (p.Resource == nil || !p.Resource.WritePNG(&body)) {
-		if fastPNG.Encode(&body, p.Pixels) != nil {
+		if encodePicture(&body, p.Pixels) != nil {
 			return
 		}
 	}

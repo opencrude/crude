@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -40,6 +41,12 @@ type WebPage struct {
 // refuses direct requests, a configured reader (Exa contents or Jina Reader)
 // fetches it instead.
 func (client *Client) Fetch(ctx context.Context, rawURL string, offset, limit int) (string, error) {
+	return client.FetchAround(ctx, rawURL, "", offset, limit)
+}
+
+// FetchAround locates a literal in the same cached text Fetch pages. Only
+// the URL goes to the site or reader, never the local search term.
+func (client *Client) FetchAround(ctx context.Context, rawURL, find string, offset, limit int) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 	var err error
@@ -61,15 +68,41 @@ func (client *Client) Fetch(ctx context.Context, rawURL string, offset, limit in
 	if strings.TrimSpace(page.Content) == "" {
 		return fmt.Sprintf("No content could be extracted from %s. The page may render with JavaScript, require sign-in, or be empty. Configure an Exa or Jina Reader key in Settings → MCP → Web to read such pages.", page.URL), nil
 	}
+	var heading string
+	matchOffset := 0
+	if find != "" {
+		pattern, err := regexp.Compile("(?i)" + regexp.QuoteMeta(find))
+		if err != nil {
+			return "", err
+		}
+		offset = max(1, offset)
+		text := page.Content
+		for i := 1; i < offset && text != ""; i++ {
+			_, size := utf8.DecodeRuneInString(text)
+			text = text[size:]
+		}
+		match := pattern.FindStringIndex(text)
+		if match == nil {
+			return fmt.Sprintf("No match from character %d to the end (%d characters).", offset, page.TotalChars), nil
+		}
+		matchOffset = offset + utf8.RuneCountInString(text[:match[0]])
+		width := utf8.RuneCountInString(text[match[0]:match[1]])
+		heading = fmt.Sprintf("Match at character %d. For the next match, keep find and set offset=%d. To read consecutive text, omit find.\n", matchOffset, matchOffset+width)
+		offset = max(1, matchOffset-max(0, limit-width)/4)
+	}
 	content := sliceContent(page.Content, offset, limit)
-	result := formatPage(page, offset, content)
+	result := heading + formatPage(page, offset, content)
 	// A page that would not fit the transport is cut to the largest prefix
 	// that does, with the offset to continue from.
 	for client.resultBudget > 0 && encodedLen(result) > client.resultBudget && content != "" {
 		runes := []rune(content)
 		keep := int(float64(len(runes)) * float64(client.resultBudget) / float64(encodedLen(result)) * 0.98)
-		content = string(runes[:max(0, min(keep, len(runes)-1))])
-		result = formatPage(page, offset, content)
+		keep = max(0, min(keep, len(runes)-1))
+		// If necessary drop context before the match, not the match itself.
+		skip := min(len(runes)-keep, max(0, matchOffset-offset))
+		offset += skip
+		content = string(runes[skip : skip+keep])
+		result = heading + formatPage(page, offset, content)
 	}
 	if client.resultBudget > 0 && encodedLen(result) > client.resultBudget {
 		return "", errors.New("fetch: page metadata exceeds the result budget")

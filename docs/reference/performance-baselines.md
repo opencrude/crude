@@ -50,6 +50,97 @@ seconds. The updated plot benchmark changes one data point per iteration;
 a four-iteration run measured 143 ms and 718 KB allocated per edit with the
 incremental compiler warm. Neither benchmark is a full-document export.
 
+## Inline math and Typst (2026-12-20)
+
+Windows amd64, i7-9850H, `GOMAXPROCS=3`. The connected Windows Terminal
+fixture used 12 paragraphs with four different equations each, 134×34 cells,
+warm compiled engines and a fresh finished-picture cache. It opened each
+file through the file-tree selection path, dragged across equations, cleared
+the selection, clicked one equation and pressed Esc. Count missing rasters
+at the writer, not just completed layouts: one Typst flush had eight new
+tiles with no pixels, even after removing inline loading animation. With
+the normal and selection backgrounds prepared on the drawing worker, both
+recordings had **zero** missing and **zero** held tiles. All 48 placements
+reached the view in 108 ms for Typst and 76–99 ms for TeX. These times
+exclude engine startup, imported packages and terminal scanout. In a separate
+54×18 run the first equation with four package imports took 558 ms.
+The first text can still move as it gives way to typeset math.
+
+In the final recording all eight formula regions on the first two lines
+retained ink through both selection gestures (67 recorded frames). The
+largest sample gap was 67 ms. Use `TestSixelInlineFirstFlushAndSelection`
+to check intervening writer output, not the video alone.
+
+`BenchmarkSixelInlineSnapshot` in `third_party/bubbletea` measures only
+the synchronous handoff of 48 placements. Scanning the grid once took
+34–70 µs and 12,744 bytes versus 1.25–1.31 ms and 24,336 bytes per handoff
+with a grid scan per placement (100 iterations). `BenchmarkInlineArrivals`
+in `tui/screens/markdownlive` paints after each of 48 individual completions
+without a compiler or terminal. The original run used 1,790,632 bytes and
+13,600 allocations per document. The paragraph-local version with static
+inline text used 506,554 bytes and 3,972 allocations (six iterations).
+
+## Windows PDF and WebAssembly (2026-12-20)
+
+Windows amd64, i7-9850H, `GOMAXPROCS=3`. A 160×42 Windows Terminal
+capture used a connected shell, the file-tree selection path, versioned
+core reads, 10×20 Sixel cells and `tea.WithObserver`. The first series
+(three processes) used viewport strips. The second added compiled
+interruption checks and independent columns. It used `-PaintWait 0`
+and opened as soon as the restricted-mode choice and terminal negotiation
+were complete. Times start at selection and end at terminal writes, not GPU
+scanout. No test result includes a scheduled wait before file selection.
+
+| Document | Strips only, full viewport | First pixels | Full viewport |
+|---|---:|---:|---:|
+| [Apple Environmental Progress Report 2024](https://www.apple.com/environment/pdf/Apple_Environmental_Progress_Report_2024.pdf), 113 pages, 30.8 MB | 733–757 ms | 93–96 ms | 375–402 ms |
+| [IPCC AR6 synthesis summary](https://www.ipcc.ch/report/ar6/syr/downloads/report/IPCC_AR6_SYR_SPM.pdf), 42 pages, 5.6 MB | 173–185 ms | 75 ms | 111 ms |
+
+The second series used fresh processes and compiled code on disk (two
+Apple opens, one IPCC). From Windows process creation to the final write,
+including fixture setup, starting a core, the trust prompt and its answer,
+the totals were 2.11–2.20 s and 1.88 s respectively. The engine can also
+take seconds to compile on first launch. Do not equate open time with
+process startup or promise every document will open in this time. For the
+worker path alone set `CRUDE_PDF_REPORT` to a local PDF and run
+`BenchmarkSixelReportOpen` in `tui/screens/pdfview`. The benchmark excludes
+fixture I/O, engine initialization and terminal writes. The old renderer
+decoded all of the second page even when only a strip showed and rendered
+an extra copy of each illustrated page for dark-mode classification.
+
+On the 20-page text fixture, three sweeps of 32 wheel inputs at 33 ms
+intervals moved the same distance. Median graphics flushes over 4 KiB
+fell from 21.3–22.7 ms to 2.7–3.8 ms, including terminal writes.
+`BenchmarkSixelDocumentScroll` in `third_party/bubbletea` measures a
+three-row step at a counting sink: 114,975 → 21,867 bytes. Its replay
+test checks every displayed row including reverse motion. A ten-step
+`BenchmarkSixelHighlight` sample at 150×40 fell from 493,000 to 6,360
+pixels per update, 16.9–17.7 ms to 0.16–0.31 ms (three runs).
+
+Separate cold, unprimed codec probes reduced SVG initialization from
+1.77 to 1.01 s, Mermaid from 13.0 to 7.24 s and Typst from 6.58 to 3.78 s.
+These are individual cold observations, not interactive render times.
+With compiled code on disk the same probes loaded in 101, 590 and 445 ms.
+
+The [PDFium runtime comparison](https://github.com/klippa-app/go-pdfium/blob/main/experimental/BENCHMARKS.md)
+identified the loop-to-host cost. We compared the same three embedded core
+modules against Wasmtime 48.0.0 (Cranelift, epoch checks, two compile
+workers), the engine family used by [Zed](https://github.com/zed-industries/zed/blob/main/crates/extension_host/src/wasm_host.rs).
+Both hosts instantiated a fresh guest, supplied identical bytes, called the
+same exports and copied the output. The SVG gradient (800×500), Mermaid
+flowchart (one DejaVu Sans font) and Typst table had matching output
+lengths and digest prefixes. Median of seven runs, milliseconds:
+
+| Guest | Crude | Wasmtime |
+|---|---:|---:|
+| SVG | 8.26 | 7.24 |
+| Mermaid | 17.99 | 14.18 |
+| Typst | 10.43 | 9.24 |
+
+Cold compilation was faster in Crude in this probe (1.03/7.60/4.00 s vs
+2.50/17.30/10.13 s). Wasmtime was faster after compilation. The reference
+used the Python bindings, not Zed itself. This is not a plugin-host benchmark.
+
 ## PDF view and picture reuse (2026-12-17)
 
 `BenchmarkScrollFrame` in `tui/screens/pdfview` paints one scroll step of a

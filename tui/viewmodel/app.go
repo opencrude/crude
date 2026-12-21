@@ -923,12 +923,12 @@ func (m *App) openSessionSettings() {
 	if !open {
 		effective, base := sessionSettingsSnapshot(m.ActiveSession)
 		p.settings.SetInheritance(effective, base, sessionSettingsOverrides(m.ActiveSession))
+		p.settings.ConfigureAccounts(m.ws.AllAccounts())
+		if lsp := m.ws.LSPMgr(); lsp != nil {
+			p.settings.SetWorkspaceCodeIntelligence(lsp.Settings().Enabled)
+		}
+		p.settings.SaveSnapshot()
 	}
-	p.settings.ConfigureAccounts(m.ws.AllAccounts())
-	if lsp := m.ws.LSPMgr(); lsp != nil {
-		p.settings.SetWorkspaceCodeIntelligence(lsp.Settings().Enabled)
-	}
-	p.settings.SaveSnapshot()
 	m.openSessionSettingsPanel()
 }
 

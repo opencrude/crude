@@ -64,29 +64,29 @@ func TestRasterReuseAndReplacement(t *testing.T) {
 	a, r := open(data)
 	rect := image.Rect(0, 0, 200, 240)
 	job := &tileJob{pages: []pagePart{{0, rect}}, rect: rect, scale: 1, protocol: tea.ImageKitty}
-	first := r.drawTile(job)
+	first := r.drawTile(t.Context(), job)
 	if first.err != nil || first.image == nil {
 		t.Fatalf("first tile: %v", first.err)
 	}
 	b, other := open(bytes.Clone(data))
 	a.Close()
 	job.key.layout++
-	second := other.drawTile(job)
+	second := other.drawTile(t.Context(), job)
 	if a.Snapshot != b.Snapshot || second.pixels != first.pixels || second.image.ID() == first.image.ID() {
 		t.Fatal("identical content must share parse and pixels, not placement IDs")
 	}
 	job.protocol = tea.ImageSixel
-	if tile := other.drawTile(job); tile.pixels != first.pixels || !tile.image.Supports(tea.ImageSixel) {
+	if tile := other.drawTile(t.Context(), job); tile.pixels != first.pixels || !tile.image.Supports(tea.ImageSixel) {
 		t.Fatal("protocol handoff rasterized the page again")
 	}
 	job.scale = 0.5
-	if tile := other.drawTile(job); tile.pixels == first.pixels {
+	if tile := other.drawTile(t.Context(), job); tile.pixels == first.pixels {
 		t.Fatal("scale change retained stale pixels")
 	}
 	job.scale = 1
 	changed := bytes.Replace(data, []byte("FF0000"), []byte("00FF00"), 1)
 	_, next := open(changed)
-	replaced := next.drawTile(job)
+	replaced := next.drawTile(t.Context(), job)
 	if c := replaced.pixels.RGBAAt(30, 40); c.G < 200 || c.R > 50 || replaced.pixels == first.pixels {
 		t.Fatalf("same-length rewrite returned the old pixels: %v", c)
 	}

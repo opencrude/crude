@@ -413,8 +413,9 @@ func TestSettingsMarkedAgentsUseExactGroup(t *testing.T) {
 			t.Fatalf("%s was not disabled", id)
 		}
 	}
-	if saved["other"].Enabled != nil || table.Marks().Count() != 0 {
-		t.Fatal("unrelated profile changed or group not released")
+	// The agents stay in the list, so they stay checked for the next action.
+	if saved["other"].Enabled != nil || table.Marks().Count() != 2 {
+		t.Fatalf("unrelated profile changed or the group was released: %d checked", table.Marks().Count())
 	}
 }
 

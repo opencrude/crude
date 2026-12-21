@@ -51,7 +51,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `lsp/` | Group: `lspaction/`, `lspclient/`, `lspcompletion/`, `lspedit/`, `lspinlay/`, `lspnav/`, `lspsemantic/`. |
 | `text/` | Group: `anchor/`, `indentation/`, `jsonrepair/`, `nbformat/`, `snippet/`, `textdiff/`, `textencoding/`, `textsearch/`, `unidiff/`. |
 | `types/` | Group of neutral contracts by subject: `setting/`, `conversation/`, `insight/`, `statuscenter/`, `syntaxdata/`, `accounting/`, `activity/`, `attachment/`, `capability/`, `command/`, `control/`, `handover/`, `inspect/`, `jsondoc/`, `reasoning/`, `recovery/`, `toolresult/`. |
-| `internal/` | Group of shared support with no product rules: `buildinfo/`, `clientstate/`, `clipboard/`, `conpty/`, `console/`, `crashlog/`, `filelink/`, `fileuri/`, `hostenv/`, `logger/`, `metrics/`, `network/`, `perfdata/`, `providersim/`, `qrcode/`, `retry/`, `sysload/`, `terminalvt/`, `termstream/`, `testgit/`, `testhome/`, `testsymlink/`, `testterminal/`. |
+| `internal/` | Group of shared support with no product rules: `buildinfo/`, `clientstate/`, `clipboard/`, `conpty/`, `console/`, `crashlog/`, `filelink/`, `fileuri/`, `hostenv/`, `logger/`, `metrics/`, `network/`, `perfdata/`, `providersim/`, `qrcode/`, `retry/`, `sysload/`, `terminalvt/`, `termstream/`, `testgit/`, `testhome/`, `testsymlink/`, `testterminal/`, `wasmcompile/`. |
 | `tools/` | Group of development programs: `wiregen/`, `namesgate/`, `layoutcheck/`, `catalogimport/`, `coreshellobserver/`, `castrec/`, `webbuild/`. |
 
 ## Application and runtime
@@ -69,6 +69,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `app/internal/webpage/` | The embedded browser page (Ghostty Wasm, touch, notifications, service worker) and its handler. `tools/webbuild` makes its bundle. |
 | `internal/buildinfo/` | Build identity and `buildinfo.Home`, the single Crude data root (`CRUDE_HOME`). |
 | `internal/crashlog/` | Process-local synchronous fatal output and recovered TUI panic reports; no event-loop or normal-log dependency. |
+| `internal/wasmcompile/` | Bounded, cancellable compiler admission and private native-code cache lifecycle for one immutable module per slot. The caller owns imports, instance memory and authority. |
 | `core/` | Retained workspace actors, serialized ingress lanes, snapshot/subscription admission, receipt decisions. `core/attention.go` sends the workspace Errand one notice per Investigate issue; `core/presence.go` elects the shell that shows desktop notifications. |
 | `core/internal/receipts/` | Durable SQLite request journal, exact intent digest, private file permissions and exclusive writer lock. |
 | `core/internal/filewatch/` | Native observation, pinned folder identity, listing interest, coverage promotion and ordered notifications. No analysis or index policy. |

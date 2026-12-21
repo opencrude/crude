@@ -120,4 +120,8 @@ func connectedClipboardJourney(t *testing.T, size int, native bool, gesture tea.
 	if calls.Load() != 1 || bytes.Count(request, []byte(want)) != 1 {
 		t.Fatal("provider did not receive the exact image once")
 	}
+	if !bytes.Contains(request, []byte(refs[0].Label+" ("+refs[0].ID+"): image/png attachment")) ||
+		!bytes.Contains(request, []byte("Inspect supplied attachments directly")) {
+		t.Fatal("request did not distinguish an attached image from a path to read")
+	}
 }

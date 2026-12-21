@@ -18,7 +18,11 @@ type VirtItem struct {
 	Command  bool // an action or disclosure, not a batch target
 	Disabled bool // painted but never selected or activated
 	Payload  any
+	marked   bool
 }
+
+// Marked reports the explicit check on the copy passed to a RowPainter.
+func (item VirtItem) Marked() bool { return item.marked }
 
 // RowPainter paints one visible screen row of an item.
 // localRow is 0-based within the item (0 = first row of the item).
@@ -33,7 +37,7 @@ type VirtualList struct {
 	items                  []VirtItem
 	marks                  RowMarks
 	context                string
-	insetActions           bool
+	markable               int
 	sel                    *SelectionModel
 	scroll                 *ScrollModel // content = total rows
 	tokens                 *TokenSet
@@ -73,6 +77,7 @@ func (v *VirtualList) SetTokens(ts *TokenSet) { v.tokens = ts }
 // When stick-to-bottom is armed, the viewport stays pinned after the rebuild.
 func (v *VirtualList) SetItems(items []VirtItem) {
 	v.items = items
+	v.markable = -1
 	v.marks.Retain(len(items), v.rowID)
 	v.rebuildPrefix()
 	v.sel.SetCount(len(items))
@@ -91,6 +96,7 @@ func (v *VirtualList) UpdateItem(index int, item VirtItem) bool {
 	oldHeight := max(1, v.items[index].Height)
 	v.items[index] = item
 	if oldKey != v.rowID(index) {
+		v.markable = -1
 		v.marks.Retain(len(v.items), v.rowID)
 	}
 	if item.Disabled && v.sel.Index() == index {
@@ -392,6 +398,7 @@ func (v *VirtualList) paintRows(buf *surface.CellBuffer, originX, originY int, c
 		itemStart := v.prefix[idx]
 		localRow := absRow - itemStart
 		item := v.items[idx]
+		item.marked = v.marks.Has(item.ID)
 		st := StateDefault
 		if item.Disabled {
 			st = StateDisabled
@@ -401,6 +408,8 @@ func (v *VirtualList) paintRows(buf *surface.CellBuffer, originX, originY int, c
 			} else {
 				st = StateSelected
 			}
+		} else if item.marked {
+			st = StateSelected
 		} else if idx == hover {
 			st = StateHovered
 		}
@@ -413,25 +422,29 @@ func (v *VirtualList) paintRows(buf *surface.CellBuffer, originX, originY int, c
 		if v.opaqueRowFill && !bg.IsDefault() {
 			FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
 		}
-		width := r.W
-		if !v.insetActions && v.context != "" && v.rowID(idx) != "" {
-			g := ResourceGutters(r.W, true, &v.marks, v.compact)
-			width -= g.Left + g.Right
-			if localRow == 0 {
-				if !v.opaqueRowFill && v.tokens != nil {
-					bg = v.tokens.Color(ColorBg)
-				}
-				g.Paint(buf, v.tokens, x, y, r.W, v.marks.Has(item.ID), false, false, idx == menuRow(ctx, v.sel.Index(), hover), bg)
+		var g RowGutters
+		if v.context != "" && v.rowID(idx) != "" {
+			g = v.RowGutters()
+		}
+		width := r.W - g.Left - g.Right
+		if v.rowPainter != nil {
+			v.rowPainter(buf, x+g.Left, y, width, item, localRow, st, ctx, v.tokens)
+		}
+		if g.Left+g.Right > 0 {
+			// A custom painter owns the fill, including hover and continuation lines.
+			if v.rowPainter != nil && !v.opaqueRowFill {
+				bg = buf.Get(x+g.Left, y).BG
+				FillRect(buf, x, y, Rect{W: g.Left, H: 1}, cell.BlankCell(bg))
+				FillRect(buf, x, y, Rect{X: r.W - g.Right, W: g.Right, H: 1}, cell.BlankCell(bg))
 			}
-			x += g.Left
+			if localRow == 0 {
+				g.Paint(buf, v.tokens, x, y, r.W, item.marked, idx == menuRow(ctx, v.sel.Index(), hover), bg)
+			}
 		}
 		if v.rowPainter != nil {
-			v.rowPainter(buf, x, y, width, item, localRow, st, ctx, v.tokens)
-			if v.insetActions && localRow == 0 && v.context != "" {
-				v.marks.PaintInset(buf, v.tokens, x+width-1, y, v.rowID(idx), v.compact && idx == menuRow(ctx, v.sel.Index(), hover))
-			}
 			continue
 		}
+		x += g.Left
 		// Default paint: label on first row only; continuation rows keep selection bg.
 		if localRow != 0 {
 			continue
@@ -451,9 +464,13 @@ func (v *VirtualList) paintRows(buf *surface.CellBuffer, originX, originY int, c
 	}
 }
 
-// SetRowActionInset lets a custom painter supply its own trailing padding
-// instead of reserving menu and checkbox columns.
-func (v *VirtualList) SetRowActionInset(inset bool) { v.insetActions = inset }
+// RowGutters exposes the painter's exact insets to custom hit tests.
+func (v *VirtualList) RowGutters() RowGutters {
+	if v.context == "" {
+		return RowGutters{}
+	}
+	return ResourceGutters(v.Bounds().W, true, &v.marks, v.compact)
+}
 
 // SetRowActions enables group operations for stable, variable-height resources.
 func (v *VirtualList) SetRowActions(action string) {
@@ -480,8 +497,11 @@ func (v *VirtualList) ActionRows(id string) []VirtItem {
 
 // SelectionItems returns touch commands for the current result set.
 func (v *VirtualList) SelectionItems(id string) []ContextMenuItem {
-	return v.marks.Menu(id, func() { v.marks.SelectAll(len(v.items), v.rowID) })
+	return v.marks.Menu(id, v.MarkAll)
 }
+
+// MarkAll checks the filtered resources, skipping headings and commands.
+func (v *VirtualList) MarkAll() { v.marks.SelectAll(len(v.items), v.rowID) }
 
 // HandleGroup lets a custom navigation owner process checks before activation.
 func (v *VirtualList) HandleGroup(ctx EventContext, evt Event) (EventResult, bool) {
@@ -492,10 +512,7 @@ func (v *VirtualList) HandleGroup(ctx EventContext, evt Event) (EventResult, boo
 		}
 		return v.itemAtRow(abs)
 	}
-	g := ResourceGutters(v.Bounds().W, true, &v.marks, v.compact)
-	if v.insetActions {
-		g = InsetActions(v.compact)
-	}
+	g := v.RowGutters()
 	return RowGroup[VirtItem]{Marks: &v.marks, Rows: v.items, Key: v.rowID, At: at, Select: v.SelectIndex, Index: v.sel.Index(), Action: v.context, Width: v.Bounds().W, Gutters: g}.Handle(ctx, evt)
 }
 

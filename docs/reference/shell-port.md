@@ -151,6 +151,7 @@ Agents is the agent inventory, turn control and blocking-prompt surface.
 | Member | Sites | TUI | RPC-able as-is | coreprotocol |
 |--------|------:|-----|----------------|--------------|
 | `AgentMgr` | 87 | reads | no: live mutable state holder (replica type; clients own a local copy) | workspace topic (replica: coreclient.WorkspaceView.AgentMgr) |
+| `AgentRenamer.RenameAgent` | agent menus | mutates | yes | `agent.rename` checks the previous name and publishes agent, registry and Board changes |
 | `PaneMgr` | 5 | reads | no: replica state holder | replica (coreclient.WorkspaceView.PaneMgr); pane state is shell-local derived data |
 | `AdvanceAgentState` | 1 | mutates | no: returns AgentReduction effects consumed locally | none; runs on the core owner loop (replica receives workspace topic) |
 | `AgentActivity` | 2 | reads | yes | replica: coreclient.WorkspaceView.AgentActivity |

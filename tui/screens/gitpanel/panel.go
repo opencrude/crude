@@ -202,6 +202,7 @@ type Panel struct {
 	dockHeaderInset  int
 	wide             bool
 	statusRow        ui.Rect
+	selectionRow     ui.Rect
 	staleRow         ui.Rect
 }
 
@@ -1121,7 +1122,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	if panel.mode != ModeRepositories {
 		hide(panel.repos)
 	}
-	panel.tabs.SetRuleBleed(0, width)
+	panel.tabs.SetRuleBleed(ctx.DockRule(width))
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
 	top := min(ui.StripHeight, height)
 	bodyH := max(0, height-top)
@@ -1150,6 +1151,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	// Row one of the body is the repository status line in every mode.
 	panel.statusRow = ui.Rect{X: contentX + 1, Y: top, W: max(0, leftW-2), H: min(1, bodyH)}
+	panel.selectionRow, panel.statusRow = panel.selectionHeader().Split(panel.statusRow, 12)
 	if panel.statusRow.H > 0 {
 		// Status buttons sit at the right end of the row; the identity text
 		// keeps at least a short branch name, so a narrow panel drops buttons
@@ -1297,6 +1299,7 @@ func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.
 		}
 		buf.WriteString(x+row.X, y+row.Y, rendering.TruncateVisual(text, row.W, "…"), tokens.Color(ui.ColorWarning), bg, 0)
 	}
+	panel.selectionHeader().Paint(buf, x, y, panel.selectionRow, tokens)
 	panel.paintStatus(buf, x, y)
 	if panel.mode == ModeHistory && panel.wide {
 		div := panel.splitter.Bounds()
@@ -1436,7 +1439,23 @@ func (panel *Panel) paintCommitHeader(buf *surface.CellBuffer, x, y, width int) 
 	buf.WriteString(x+1, y+1, rendering.TruncateVisual(subject, width-2, "…"), tokens.Color(ui.ColorFg), bg, cell.AttrBold)
 }
 
-func (panel *Panel) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
+func (panel *Panel) selectionHeader() ui.SelectionHeader {
+	switch panel.mode {
+	case ModeHistory:
+		return panel.history.SelectionHeader()
+	case ModeBranches:
+		return panel.branches.SelectionHeader()
+	case ModeRepositories:
+		return panel.repos.list.SelectionHeader()
+	}
+	return ui.SelectionHeader{}
+}
+
+// Handle owns the panel's keyboard shortcuts and selection clicks; children handle the rest.
+func (panel *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.Kind == ui.EventMouseClick {
+		return panel.selectionHeader().Handle(ctx, evt, panel.selectionRow)
+	}
 	if !evt.IsKey() {
 		return ui.EventResult{}
 	}

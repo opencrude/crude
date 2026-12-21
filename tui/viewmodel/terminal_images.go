@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ type terminalImageState struct {
 	supported             bool
 	placeholders          bool
 	sixel                 bool
+	sixelCopy             bool
 	sixelProbeID          uint32
 	profileKnown          bool
 	trueColor             bool
@@ -40,6 +42,7 @@ func (m *App) probeTerminalImages() tea.Cmd {
 	state.supported = false
 	state.placeholders = false
 	state.sixel = false
+	state.sixelCopy = false
 	m.refreshPaneImageGraphics()
 	// Some implementations reply with ID zero above signed 32-bit range.
 	state.probeID = uint32(rand.Int32N(1<<31-2)) + 1
@@ -70,11 +73,13 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		// or TERM: SSH, multiplexers and older terminals can change the path.
 		if state.sixelProbeID != 0 && len(msg) > 0 {
 			state.sixelProbeID = 0
-			for _, attribute := range msg[1:] {
-				if attribute == 4 {
-					state.sixel = true
-				}
-			}
+			state.sixel = slices.Contains(msg[1:], 4)
+			// DECCRA usually promises only text. Windows Terminal also
+			// copies Sixel pixels. Require its direct connection and the
+			// live report of both graphics and rectangle operations.
+			state.sixelCopy = state.sixel && msg[0] == 61 && slices.Contains(msg[1:], 28) &&
+				os.Getenv("WT_SESSION") != "" && os.Getenv("TMUX") == "" && os.Getenv("STY") == "" &&
+				os.Getenv("SSH_CONNECTION") == ""
 			m.refreshPaneImageGraphics()
 		}
 		return nil, true

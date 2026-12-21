@@ -131,6 +131,9 @@ type View struct {
 	// Removing a resource deletes only that image's owned terminal ID.
 	Images []ImagePlacement
 	sixels []sixelTile // renderer-owned projection of surviving Sixel cells
+	// SixelCopy permits DECCRA only on terminals known to copy graphics
+	// with text. Support for Sixel or text rectangles alone is not enough.
+	SixelCopy bool
 
 	// OnMouse is an optional mouse message handler that can be used to
 	// intercept mouse messages that depends on view content from last render.

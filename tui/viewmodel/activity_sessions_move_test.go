@@ -16,6 +16,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/tui/rendering"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/types/conversation"
 )
 
@@ -91,6 +92,7 @@ func TestWorkspaceAgentsPageOpensAPreviousAgent(t *testing.T) {
 			if text := painted.String(); !strings.Contains(text, "Previous agents") || strings.Contains(text, "Resume session") || strings.Contains(text, "Previous Sessions") {
 				t.Fatalf("the page is not the Agents list:\n%s", text)
 			}
+			// One click or Enter on the row opens its details, not the agent.
 			if keyboard {
 				app.rootHost.Focus(app.hub.agents.FocusOrder()[1])
 				_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
@@ -98,10 +100,46 @@ func TestWorkspaceAgentsPageOpensAPreviousAgent(t *testing.T) {
 				_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 				runAppCommand(t, app, cmd)
 			} else {
-				for range 2 {
-					_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				runAppCommand(t, app, cmd)
+				_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+				runAppCommand(t, app, cmd)
+			}
+			app.paintShellFrame()
+			if app.hub.agents.detail == nil || app.ActiveSession != nil && app.ActiveSession.SessionID == "saved-session" {
+				t.Fatal("the row did not open its details")
+			}
+			// The actions are a footer under the page, as on the Memory
+			// details: Back, Open agent, Delete on the panel's last row.
+			findRow := func(text string) (int, int, bool) {
+				for row := 0; row < app.height; row++ {
+					if prefix, _, found := strings.Cut(rowText(app, row), text); found {
+						return rendering.VisibleWidth(prefix), row, true
+					}
+				}
+				return 0, 0, false
+			}
+			_, titleY, titled := findRow("Fix compiler warnings")
+			backX, backY, back := findRow("[ Back ]")
+			openX, openY, open := findRow("[ Open agent ]")
+			_, deleteY, deleted := findRow("[ Delete ]")
+			panel, _ := app.screenRectOf(workspacehub.AgentDetailsID)
+			if !titled || !back || !open || !deleted || backY != openY || openY != deleteY || backY <= titleY || backY != panel.Y+panel.H-1 || openX <= backX {
+				var frame strings.Builder
+				for row := 0; row < app.height; row++ {
+					frame.WriteString(rowText(app, row) + "\n")
+				}
+				t.Fatalf("the details footer is not under the page (title %d, footer %d, panel %+v):\n%s", titleY, backY, panel, frame.String())
+			}
+			if keyboard {
+				// Tab leaves the page for the footer; Right reaches Open agent.
+				for _, key := range []tea.KeyPressMsg{{Code: tea.KeyTab}, {Code: tea.KeyRight}, {Code: tea.KeyEnter}} {
+					_, cmd := app.Update(key)
 					runAppCommand(t, app, cmd)
-					_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+				}
+			} else {
+				for _, msg := range []tea.Msg{tea.MouseClickMsg{X: openX + 2, Y: openY, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: openX + 2, Y: openY, Button: tea.MouseLeft}} {
+					_, cmd := app.Update(msg)
 					runAppCommand(t, app, cmd)
 				}
 			}

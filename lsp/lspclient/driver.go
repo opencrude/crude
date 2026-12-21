@@ -4,10 +4,22 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/charmbracelet/x/powernap/pkg/lsp"
+
 	"crude/insight/catalog"
 	"crude/types/insight"
 	"crude/types/setting"
 )
+
+// ResolvePendingCleanup observes the exact timed-out process owner. A server's
+// own nonzero exit is not an outstanding process after its cleanup is joined.
+func ResolvePendingCleanup(err error) (error, bool) {
+	result, complete := lsp.ResolvePendingCleanup(err)
+	if complete && reapedProcessExitOnly(result) {
+		return nil, true
+	}
+	return result, complete
+}
 
 // Client is what a language-server connection offers its owner. The concrete
 // subprocess transport is LSPIntegration; tests use lspclienttest.

@@ -115,6 +115,9 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) tea.Cmd {
 			if again {
 				next = m.startSettingsSave(message.target)
 			}
+			// A saved language change reaches the project plan a moment
+			// later; This project follows it without a manual Refresh.
+			next = tea.Batch(next, body.RefreshProjectAfterSave())
 		}
 	}
 	m.applySettingsPalette(effective)

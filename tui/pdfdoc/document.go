@@ -22,6 +22,9 @@ import (
 const (
 	// MaxPages is the most pages a document may have.
 	MaxPages = 200_000
+	// PageWindow bounds initial page-tree traversal and subsequent
+	// measurement batches. Distant labels still resolve through FindLabel.
+	PageWindow = 8
 	// maxOutline bounds the outline entries read, and maxOutlineDepth their
 	// nesting.
 	maxOutline      = 20_000
@@ -215,7 +218,7 @@ func readInfo(inst *instance, doc references.FPDF_DOCUMENT) (Info, error) {
 	info := Info{Pages: make([]Page, count.PageCount)}
 	// Do not walk a remote page tree to display its first page. Unmeasured
 	// pages are represented by zero dimensions until they approach the viewport.
-	for i := range min(64, len(info.Pages)) {
+	for i := range min(PageWindow, len(info.Pages)) {
 		info.Pages[i] = measure(inst, doc, i)
 	}
 	if title, err := inst.api.FPDF_GetMetaText(&requests.FPDF_GetMetaText{Document: doc, Tag: "Title"}); err == nil {

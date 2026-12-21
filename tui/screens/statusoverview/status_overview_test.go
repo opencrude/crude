@@ -332,7 +332,7 @@ func TestDockedGroupActionsFollowMarksNotCursor(t *testing.T) {
 	h.Handle(tea.KeyPressMsg{Code: tea.KeyRight})
 	h.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	text := paint()
-	if strings.Count(text, "[x]") != 2 || !strings.Contains(text, "2 selected") || !strings.Contains(text, "[ Show details ]") || !strings.Contains(text, "[ Clear ]") {
+	if strings.Count(text, "[x]") != 2 || !strings.Contains(text, "[+] 2 selected") || !strings.Contains(text, "[ Show details ]") || !strings.Contains(text, "[ Clear ]") {
 		t.Fatalf("group counted headings, commands or details, or has no actions:\n%s", text)
 	}
 	r := s.ListBounds()
@@ -342,7 +342,7 @@ func TestDockedGroupActionsFollowMarksNotCursor(t *testing.T) {
 		t.Fatalf("unchecking the first row changed disclosure or lost the second mark:\n%s", text)
 	}
 	h.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if text = paint(); strings.Contains(text, " selected") || strings.Contains(text, "[x]") || strings.Contains(text, "[ ]") || s.search.Bounds().W != 116 {
+	if text = paint(); strings.Contains(text, "[x]") || strings.Contains(text, "[ ]") || s.search.Bounds().W != 116 {
 		t.Fatalf("did not return to full-width browsing:\n%s", text)
 	}
 }

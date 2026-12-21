@@ -98,7 +98,7 @@ func TestLanguageToolRowsSelectContextAndOpen(t *testing.T) {
 			}
 			rowJourneyClick(t, app, r.X+5, r.Y+2, tea.MouseRight)
 			if menu := app.LastContextMenu; menu == nil || menu.Title != second.Cells[0].Text ||
-				!strings.Contains(ansi.Strip(app.View().RenderContent()), "Set start priority") {
+				!strings.Contains(ansi.Strip(app.View().RenderContent()), "Open details") {
 				t.Fatal("right-click on a nonselected tool did not open its actions")
 			}
 			if row, _ := j.table.Selected(); row.ID != first.ID {
@@ -122,8 +122,8 @@ func TestLanguageToolRowsSelectContextAndOpen(t *testing.T) {
 				t.Fatal(err)
 			}
 			rowJourneyClick(t, app, r.X+5, r.Y+2, tea.MouseLeft)
-			if _, ok := j.body.LanguageToolsTableBounds(j.host); ok || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Overview") {
-				t.Fatal("the focused selected row did not open its overview")
+			if _, ok := j.body.LanguageToolsTableBounds(j.host); ok || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Details") {
+				t.Fatal("the focused selected row did not open its page")
 			}
 			rowJourneyKey(t, app, tea.KeyEsc)
 			if err := j.selected(second.ID); err != nil {
@@ -146,16 +146,15 @@ func checkLanguageToolWorkspaceControls(frame string) error {
 		(!strings.Contains(frame, "Priority") && !strings.Contains(frame, "Start priority")) {
 		return fmt.Errorf("start priority is not visible in the list")
 	}
-	for line := range strings.SplitSeq(frame, "\n") {
-		if !strings.Contains(line, "[ Server limit:") {
-			continue
+	for _, gone := range []string{"Server limit", "Workspace servers", "[ Servers ]"} {
+		if strings.Contains(frame, gone) {
+			return fmt.Errorf("%q is still on the Language Tools page", gone)
 		}
-		if !strings.Contains(line, "[ Workspace servers ]") && !strings.Contains(line, "[ Servers ]") {
-			return fmt.Errorf("server limit is not on the same row as Workspace servers")
-		}
-		return nil
 	}
-	return fmt.Errorf("server limit is not visible as an action button")
+	if !strings.Contains(frame, "Refresh ]") {
+		return fmt.Errorf("Refresh is not visible as an action button")
+	}
+	return nil
 }
 
 // TestLanguageToolRowVisualAcceptance uses real Windows Terminal pointer
@@ -229,8 +228,8 @@ func (m *languageToolRowVisual) observe() error {
 	case 1:
 		return j.selected(m.rowID)
 	case 2:
-		if _, ok := j.body.LanguageToolsTableBounds(j.host); ok || !strings.Contains(ansi.Strip(m.frame.RenderContent()), "Overview") {
-			return fmt.Errorf("the second click did not paint the tool overview")
+		if _, ok := j.body.LanguageToolsTableBounds(j.host); ok || !strings.Contains(ansi.Strip(m.frame.RenderContent()), "Details") {
+			return fmt.Errorf("the second click did not paint the tool page")
 		}
 	}
 	return nil

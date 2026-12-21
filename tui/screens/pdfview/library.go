@@ -41,6 +41,14 @@ func (t *tile) cost() int {
 	n := cap(t.pixels.Pix)
 	if t.image.Supports(tea.ImageKitty) {
 		n *= 2
+	} else if t.image.Supports(tea.ImageSixel) {
+		n += n/4 + 1024 // palette index per pixel and up to 256 RGBA entries
+	}
+	if t.paper != nil && t.paper != t.pixels {
+		n += cap(t.paper.Pix)
+	}
+	if t.clean != nil {
+		n += t.clean.cost()
 	}
 	return n + cap(t.markers)*32
 }
@@ -65,10 +73,15 @@ func NewLibrary() *Library {
 		pages:     imagepreview.NewCache(16<<20, pageCost),
 		sheets:    imagepreview.NewCache(24<<20, func(p *image.RGBA) int64 { return int64(cap(p.Pix)) }),
 		tiles: imagepreview.NewCache(64<<20, func(r *raster) int64 {
-			// Reserve space for both pixels and a lazily encoded PNG.
-			return int64(2*cap(r.pixels.Pix) + 4096)
+			// Pixels, a lazily encoded PNG and the Sixel palette indices.
+			n := cap(r.pixels.Pix)
+			cost := int64(2*n + n/4 + 4096)
+			if r.paper != r.pixels {
+				cost += int64(cap(r.paper.Pix))
+			}
+			return cost
 		}),
-		photos: imagepreview.NewCache(1<<20, func(b []photo) int64 { return int64(cap(b)*40 + 64) }),
+		photos: imagepreview.NewCache(1<<20, func(b []photo) int64 { return int64(cap(b)*64 + 64) }),
 	}
 }
 
@@ -139,21 +152,32 @@ func (j *tileJob) rasterKey(content string) string {
 }
 
 type raster struct {
-	pixels    *image.RGBA
-	once      sync.Once
-	kitty     *tea.TerminalImage
-	sixelOnce sync.Once
-	sixel     *tea.TerminalImage
+	paper   *image.RGBA
+	pixels  *image.RGBA
+	once    sync.Once
+	kitty   *tea.TerminalImage
+	sixelMu sync.Mutex
+	sixel   *tea.TerminalImage
 }
 
-func (r *raster) resource(protocol tea.ImageProtocol) *tea.TerminalImage {
+func (r *raster) resource(ctx context.Context, protocol tea.ImageProtocol) (*tea.TerminalImage, error) {
 	switch protocol {
 	case tea.ImageKitty:
 		r.once.Do(func() { r.kitty, _ = imagepreview.TerminalResource(r.pixels, tea.ImageKitty) })
-		return r.kitty.NewPlacementResource()
+		return r.kitty.NewPlacementResource(), nil
 	case tea.ImageSixel:
-		r.sixelOnce.Do(func() { r.sixel = tea.NewTerminalImage(nil, r.pixels) })
-		return r.sixel.NewPlacementResource()
+		// Workers can share this raster across panes. A cancelled
+		// preparation must not leave the next caller with an empty tile.
+		r.sixelMu.Lock()
+		defer r.sixelMu.Unlock()
+		if r.sixel == nil {
+			img, err := tea.NewSixelTile(ctx, r.pixels)
+			if err != nil {
+				return nil, err
+			}
+			r.sixel = img
+		}
+		return r.sixel.NewPlacementResource(), nil
 	}
-	return nil
+	return nil, nil
 }

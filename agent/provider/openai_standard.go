@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -627,9 +628,13 @@ func (s *OpenAIStandard) ModelsURL(base *url.URL, cursor string) *url.URL {
 func (s *OpenAIStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 	var result struct {
 		Data []struct {
-			ID            string `json:"id"`
-			Name          string `json:"name"`
-			ContextLength int    `json:"context_length"`
+			ID            string   `json:"id"`
+			Name          string   `json:"name"`
+			ContextLength int      `json:"context_length"`
+			Parameters    []string `json:"supported_parameters"`
+			Architecture  struct {
+				Inputs []string `json:"input_modalities"`
+			} `json:"architecture"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
@@ -638,11 +643,16 @@ func (s *OpenAIStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 
 	models := make([]ModelInfo, 0, len(result.Data))
 	for _, m := range result.Data {
-		models = append(models, ModelInfo{
+		info := ModelInfo{
 			ID:            m.ID,
 			Name:          m.Name,
 			ContextWindow: m.ContextLength,
-		})
+			InputSupport:  inputSupport(m.Architecture.Inputs),
+		}
+		if m.Parameters != nil {
+			info.ToolSupport = new(slices.Contains(m.Parameters, "tools"))
+		}
+		models = append(models, info)
 	}
 	return ModelPage{Models: models}, nil
 }

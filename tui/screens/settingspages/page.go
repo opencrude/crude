@@ -269,7 +269,7 @@ func (s *WorkspaceSettingsSurface) RestoreRecord(id string) tea.Cmd {
 		return s.OpenCapabilities(kind, "", id).Cmd
 	case PageLanguageTools:
 		if row, ok := s.lsp.rows[id]; ok {
-			return s.lsp.openToolRow(row, "overview").Cmd
+			return s.lsp.openToolRow(row).Cmd
 		}
 		s.lsp.begin(id)
 	}

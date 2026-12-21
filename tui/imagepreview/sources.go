@@ -15,6 +15,7 @@ import (
 type Sources struct {
 	worker   typstWorker
 	dir      string
+	writes   *renderWriter
 	vectors  *Cache[vector]
 	photos   *Cache[image.Image]
 	packages *Cache[typstpkg.Files]
@@ -44,6 +45,9 @@ func NewSources() *Sources {
 
 // Close drops the cached sources when the workspace is detached.
 func (s *Sources) Close() {
+	if s.writes != nil {
+		s.writes.cancel()
+	}
 	s.worker.close()
 	s.vectors.Close()
 	s.photos.Close()
@@ -72,14 +76,21 @@ func (s *Sources) diagram(ctx context.Context, source string, theme MermaidTheme
 	return v.svg, err
 }
 
-func (s *Sources) typst(ctx context.Context, document string, imports *TypstImports) (vector, error) {
+func (s *Sources) typst(ctx context.Context, document string, part TypstOptions) (vector, error) {
+	imports := part.Imports
 	if s == nil || imports != nil && imports.Scope == "" {
 		return s.typstSVG(ctx, document, imports)
 	}
 	// The compiler input already includes width (only for display layout),
 	// preamble, ink and inline baseline rules.
 	key := "typst:" + imports.Key() + TextKey(document)
-	v, err := s.vectors.Load(ctx, key, func(ctx context.Context) (vector, error) {
+	// Preserve the fit worker's reservation through the vector cache.
+	// Otherwise two diagrams can still stall the first inline equation.
+	load := s.vectors.Load
+	if !part.Display {
+		load = s.vectors.LoadInline
+	}
+	v, err := load(ctx, key, func(ctx context.Context) (vector, error) {
 		return s.typstSVG(ctx, document, imports)
 	})
 	if err != nil && imports != nil {

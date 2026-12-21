@@ -284,6 +284,50 @@ func TestResponsesContinuationTracksOfficialStreamingLifecycle(t *testing.T) {
 	}
 }
 
+func TestResponsesContinuationIgnoresGatewayHeartbeats(t *testing.T) {
+	const early = `{"type":"response.in_progress","sequence_number":1,"response":{"id":"resp_keepalive_omniroute_06485598-e274-480f-b332-dd10883f0344","object":"response","status":"in_progress","model":"test-model","output":[],"error":null}}`
+	const pulse = `{"type":"response.in_progress","response":{"id":"resp_keepalive_omniroute","status":"in_progress"}}`
+	const created = `{"type":"response.created","response":{"id":"resp_real","status":"in_progress","store":true,"output":[]}}`
+	const complete = `{"type":"response.completed","response":{"status":"completed","output":[]}}`
+	for _, protocol := range []Protocol{&OpenAIResponsesStandard{}, &CodexStandard{}} {
+		t.Run(protocol.Info().ID, func(t *testing.T) {
+			decoder := protocol.NewStreamDecoder()
+			for _, event := range []string{early, early, created, pulse} {
+				update, err := decoder.Decode(StreamEvent{Data: []byte(event)})
+				if err != nil || update.Done || update.ContinuationID != "" || update.ContentDelta != "" {
+					t.Fatalf("unexpected lifecycle result: %+v, %v", update, err)
+				}
+			}
+			done, err := decoder.Decode(StreamEvent{Data: []byte(complete)})
+			if err != nil || !done.Done || done.ContinuationID != "resp_real" {
+				t.Fatalf("lost the real response: %+v, %v", done, err)
+			}
+			decoder = protocol.NewStreamDecoder()
+			if _, err := decoder.Decode(StreamEvent{Data: []byte(early)}); err != nil {
+				t.Fatal(err)
+			}
+			done, err = decoder.Decode(StreamEvent{Data: []byte(complete)})
+			if err != nil || done.ContinuationID != "" || done.ContinuationReason != "response_id_missing" {
+				t.Fatalf("heartbeat became a continuation: %+v, %v", done, err)
+			}
+			for _, other := range []string{
+				strings.Replace(pulse, "resp_keepalive_omniroute", "resp_another", 1),
+				strings.Replace(early, `"output":[]`, `"output":[{"type":"message"}]`, 1),
+				strings.Replace(early, `"output":[]`, `"store":true`, 1),
+				strings.Replace(early, "response.in_progress", "response.created", 1),
+			} {
+				decoder = protocol.NewStreamDecoder()
+				if _, err := decoder.Decode(StreamEvent{Data: []byte(created)}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := decoder.Decode(StreamEvent{Data: []byte(other)}); err == nil {
+					t.Fatalf("accepted conflicting identity: %s", other)
+				}
+			}
+		})
+	}
+}
+
 func TestResponsesContinuationUsesCreatedIDWhenGatewayOmitsTerminalDuplicate(t *testing.T) {
 	decoder := (&OpenAIResponsesStandard{}).NewStreamDecoder()
 	if _, err := decoder.Decode(StreamEvent{Data: []byte(`{"type":"response.created","response":{"id":"resp-created","status":"in_progress","store":true,"output":[]}}`)}); err != nil {

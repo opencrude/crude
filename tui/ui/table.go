@@ -269,7 +269,6 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 	contentY := 0
 	if t.showHeader {
 		t.paintHeader(buf, originX+r.X, y, bg)
-		t.paintMarks(buf, originX+r.X, y, t.marks.Count() == len(t.rows), true, false, bg)
 		contentY = 1
 	}
 
@@ -311,8 +310,42 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 		// cell in the row's own ink, so secondary columns stay readable.
 		strong := st == StateFocused || st == StateSelected
 		t.paintRowCells(buf, originX+r.X, rowY, fg, rowBG, attr, t.rows[idx], strong)
-		t.paintMarks(buf, originX+r.X, rowY, t.marks.Has(t.rows[idx].ID), false, idx == menuRow(ctx, t.sel.Index(), t.hoverIdx), rowBG)
+		t.gutters().Paint(buf, t.tokens, originX+r.X, rowY, r.W, t.marks.Has(t.rows[idx].ID), idx == menuRow(ctx, t.sel.Index(), t.hoverIdx), rowBG)
 	}
+}
+
+func (t *Table) selectionHeader() SelectionHeader {
+	if t.context == "" {
+		return SelectionHeader{}
+	}
+	return SelectionHeader{&t.marks, len(t.rows), t.MarkAll}
+}
+
+// Keep the data columns at their natural widths. Use spare header space
+// after the captions if the first column cannot hold both controls.
+func (t *Table) selectionRect() Rect {
+	if !t.showHeader || t.context == "" || t.markStyle == RowChecks || t.marks.Count() == 0 {
+		return Rect{}
+	}
+	row := Rect{W: t.Bounds().W, H: 1}
+	if len(t.cols) == 0 {
+		return row
+	}
+	w := rendering.VisibleWidth(t.selectionHeader().label(row.W))
+	first := t.colX[0] + t.widths[0]
+	if len(t.cols) == 1 {
+		first = row.W
+	}
+	label := rendering.VisibleWidth(t.cols[0].Label)
+	if first >= w+1+label {
+		return row
+	}
+	last := len(t.cols) - 1
+	if end := t.colX[last] + t.widths[last]; row.W-end > w {
+		return Rect{X: row.W - w, W: w, H: 1}
+	}
+	row.W = min(row.W, max(CheckboxWidth, first-label-1))
+	return row
 }
 
 // paintHeader paints the column captions on the table's own fill. A filled
@@ -320,14 +353,34 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 // fill equals the selection fill, read as a second selected row.
 func (t *Table) paintHeader(buf *surface.CellBuffer, x, y int, bg cell.Color) {
 	headFG := t.color(ColorMuted)
+	header := t.selectionHeader()
+	head := t.selectionRect()
+	if t.markStyle == RowChecks && t.gutters().Left > 0 {
+		n := t.marks.Count()
+		box := RowCheckbox{W: CheckboxWidth, H: 1, Checked: n == len(t.rows), Mixed: n > 0 && n < len(t.rows)}
+		ink := ColorMuted
+		if n > 0 {
+			ink = ColorAccent
+		}
+		box.Paint(buf, x, y, t.tokens, bg, ink, StateDefault)
+	} else {
+		header.Paint(buf, x, y, head, t.tokens)
+	}
 	for c := range t.cols {
 		col := t.cols[c]
-		w := t.widths[c]
+		left, w := t.colX[c], t.widths[c]
+		if c == 0 && !head.Empty() && head.X == 0 {
+			left = rendering.VisibleWidth(header.label(head.W)) + 1
+			w = t.colX[c] + t.widths[c] - left
+			if len(t.cols) == 1 {
+				w = t.Bounds().W - left
+			}
+		}
 		if w < 1 {
 			continue
 		}
 		text := rendering.TruncateLine(col.Label, w)
-		t.paintCell(buf, x+t.colX[c], y, w, text, col.Align, headFG, bg, cell.AttrBold)
+		t.paintCell(buf, x+left, y, w, text, col.Align, headFG, bg, cell.AttrBold)
 	}
 }
 

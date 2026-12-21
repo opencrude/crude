@@ -32,6 +32,37 @@ func TestMediaPreviewUsesActualWireCapabilities(t *testing.T) {
 			if !ok {
 				t.Fatal(standard)
 			}
+			if fixture.kind == "video" && (standard == "codex" || standard == "anthropic" || standard == "ollama") {
+				if parts[0].Type != "video" || len(parts[0].Data) == 0 {
+					t.Fatalf("%s discarded the recording before the model could select an interval", standard)
+				}
+				messages := []provider.ChatMessage{provider.NewMultiPartMessage("user", parts)}
+				var sent []byte
+				client, err := provider.NewClient(proto, "https://example.invalid", "", provider.DialConfig{},
+					provider.WithMediaSource(messages, p.ReplayPreview, nil), provider.WithLocalVideoReads(p.CanReadVideo),
+					provider.OnRequestEncoded(func(body []byte) { sent = body }))
+				if err != nil {
+					t.Fatal(err)
+				}
+				stream, err := client.Stream(t.Context(), &provider.ChatRequest{Model: p.Model, Messages: messages})
+				if err != nil {
+					t.Fatal(err)
+				}
+				stream.Close()
+				for _, want := range []string{"video_read", provider.VideoID(parts[0].Data), "20 ms intervals", "iVBORw0KGgo"} {
+					if !bytes.Contains(sent, []byte(want)) {
+						t.Errorf("%s lost %s", standard, want)
+					}
+				}
+				if bytes.Contains(sent, []byte(base64.StdEncoding.EncodeToString(parts[0].Data))) {
+					t.Error("sent video bytes over an image transport")
+				}
+				// Explicit previews remain standalone, including in tool outputs.
+				_, text, parts = p.tryMediaAttachment(t.Context(), path, nil, true, 0)
+				if len(parts) != 1 {
+					t.Fatalf("%s: %s", standard, text)
+				}
+			}
 			message := provider.NewMultiPartMessage("user", parts)
 			encoded, err := proto.EncodeRequest(&provider.ChatRequest{Model: "test-model", Messages: []provider.ChatMessage{message}})
 			if err != nil {
@@ -60,7 +91,7 @@ func TestMediaPreviewUsesActualWireCapabilities(t *testing.T) {
 			if err != nil || !bytes.Contains(wire, []byte(payload)) {
 				t.Fatalf("%s lost tool output for %s: %v", standard, fixture.name, err)
 			}
-			native := standard == "openai" || standard == "gemini" || standard == "gemini-interactions" || standard == "openai-responses"
+			native := standard == "openai" || standard == "gemini" || standard == "gemini-interactions" || standard == "openai-responses" || standard == "codex" && fixture.kind == "audio"
 			if native {
 				if parts[0].Type != fixture.kind {
 					t.Fatal(standard, text)

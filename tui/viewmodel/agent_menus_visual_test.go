@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	settingsui "crude/tui/screens/settingspages"
+	"crude/tui/screens/termdock"
 	"crude/tui/window"
 	"crude/types/setting"
 	"crude/workspace"
@@ -18,7 +19,8 @@ import (
 // TestAgentMenusVisualAcceptance is the native capture of the tab rail's
 // Agents section, its searchable submenus, the chat input menu, the palette
 // and the Appearance page. Keys: F2 tab menu, F3 New agent with, F4 Restore
-// agent, F5 chat input menu, F6 Appearance, F9 quit. Ctrl+Alt+P opens the
+// agent, F5 chat input menu, F6 Appearance, F7 rename, F8 Workspace,
+// F9 quit. Ctrl+Alt+P opens the
 // palette on the active editor.
 func TestAgentMenusVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_AGENT_MENUS") != "1" {
@@ -88,7 +90,11 @@ func (m *agentMenusVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		menu := m.App.LastContextMenu
 		for range menu.FlatItems {
 			if paneMenuLabel(menu) == label {
-				_, right := m.App.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+				code := tea.KeyRight
+				if label == "Rename agent…" {
+					code = tea.KeyEnter
+				}
+				_, right := m.App.Update(tea.KeyPressMsg{Code: code})
 				return tea.Batch(cmd, right)
 			}
 			_, _ = m.App.Update(tea.KeyPressMsg{Code: tea.KeyDown})
@@ -120,6 +126,11 @@ func (m *agentMenusVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyF6:
 		m.App.closeContextMenu()
 		m.App.openSettingsAt(setting.ScopeApplication, settingsui.Page("appearance"), "")
+		return m, nil
+	case tea.KeyF7:
+		return m, openRow("Rename agent…")
+	case tea.KeyF8:
+		m.App.toggleWorkspacePanel(termdock.PanelWorkspace)
 		return m, nil
 	case tea.KeyF9:
 		return m, tea.Quit

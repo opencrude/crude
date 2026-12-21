@@ -244,8 +244,10 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 	x, y := originX+r.X, originY+r.Y
 	hBorder := string(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '─'))
 
-	// Title, bold, truncated to the deck row.
-	buf.WriteString(x, y, rendering.TruncateLine("Background jobs", r.W), fg, bg, cell.AttrBold)
+	header := s.selectionHeader()
+	head, title := header.Split(ui.Rect{W: r.W, H: 1}, 10)
+	header.Paint(buf, x, y, head, s.tokens)
+	buf.WriteString(x+title.X, y, rendering.TruncateLine("Background jobs", title.W), fg, bg, cell.AttrBold)
 
 	// Full-bleed rule under the title (same mechanism as the settings picker).
 	divX, divW := x, r.W
@@ -264,8 +266,14 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 
 	for i, status := range s.statuses {
 		job := s.rows[i]
-		s.paintRow(buf, x, headerY+2+i, cols, job, status.text, ctx.Frame)
-		s.jobGutters(r.W).Paint(buf, s.tokens, x, headerY+2+i, r.W, s.marks.Has(jobKey(job)), false, false, false, bg)
+		checked := s.marks.Has(jobKey(job))
+		rowBG := bg
+		if checked {
+			rowBG = s.tokens.Color(ui.ColorSelection)
+			ui.FillRect(buf, x, headerY+2+i, ui.Rect{W: r.W, H: 1}, cell.BlankCell(rowBG))
+		}
+		s.paintRow(buf, x, headerY+2+i, cols, job, status.text, ctx.Frame, rowBG)
+		s.jobGutters(r.W).Paint(buf, s.tokens, x, headerY+2+i, r.W, checked, false, rowBG)
 		if hasBar(job) {
 			if bar := s.rules[job.TaskID]; bar != nil {
 				bar.Paint(buf, x, y, ctx)
@@ -448,8 +456,7 @@ func describeStatus(job Job) rowStatus {
 	return status
 }
 
-func (s *Screen) paintRow(buf *surface.CellBuffer, x, y int, c columnLayout, job Job, status string, frame int) {
-	bg := s.tokens.Color(ui.ColorBg)
+func (s *Screen) paintRow(buf *surface.CellBuffer, x, y int, c columnLayout, job Job, status string, frame int, bg cell.Color) {
 	muted := s.tokens.Color(ui.ColorMuted)
 	glyph, ink, attr := s.statusGlyph(job, frame)
 	w := c.statusW
@@ -617,6 +624,11 @@ func abs(v int) int {
 // Handle routes selection and job actions without opening output on a mark.
 func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	if event.Kind == ui.EventMouseClick {
+		header := s.selectionHeader()
+		head, _ := header.Split(ui.Rect{W: s.Bounds().W, H: 1}, 10)
+		if result := header.Handle(ctx, event, head); result.Handled {
+			return result
+		}
 		if res, ok := s.jobGroup(-1).Handle(ctx, event); ok {
 			return res
 		}
@@ -632,6 +644,10 @@ func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 		return ui.EventResult{}
 	}
 	if event.Key.Code == tea.KeyEsc {
+		if s.marks.Count() > 0 {
+			s.marks.Clear()
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+		}
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionBlur}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}
 	if len(s.children) == 0 {
@@ -760,12 +776,12 @@ func (c *rowControl) setLabel(label string) {
 }
 
 func (c *rowControl) setTokens(tokens *ui.TokenSet) {
-	if c.link != nil {
-		c.link.SetTokens(tokens)
-		return
+	bg := tokens.Color(ui.ColorBg)
+	if c.owner.marks.Has(jobKey(c.job)) {
+		bg = tokens.Color(ui.ColorSelection)
 	}
-	c.button.SetTokens(tokens)
-	c.button.SetSurfaceBackground(tokens.Color(ui.ColorBg))
+	c.base().SetTokens(tokens)
+	c.base().SetSurfaceBackground(bg)
 }
 
 func (c *rowControl) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
@@ -849,6 +865,15 @@ func (s *Screen) jobGutters(width int) ui.RowGutters {
 	return ui.ResourceGutters(width, true, &s.marks, false)
 }
 
+func (s *Screen) selectionHeader() ui.SelectionHeader {
+	return ui.SelectionHeader{Marks: &s.marks, Total: min(len(s.rows), len(s.statuses)), SelectAll: s.markAll}
+}
+
+func (s *Screen) markAll() {
+	group := s.jobGroup(-1)
+	s.marks.SelectAll(len(group.Rows), group.Key)
+}
+
 // MenuAnchor locates the original job, not a later process with its handle.
 func (s *Screen) MenuAnchor(job Job) ui.Rect {
 	for i, current := range s.jobGroup(-1).Rows {
@@ -875,5 +900,5 @@ func (s *Screen) ActionJobs(job Job) ([]Job, []ui.ContextMenuItem) {
 			jobs = append(jobs, j)
 		}
 	}
-	return jobs, s.marks.Menu(id, func() { group := s.jobGroup(-1); s.marks.SelectAll(len(group.Rows), group.Key) })
+	return jobs, s.marks.Menu(id, s.markAll)
 }

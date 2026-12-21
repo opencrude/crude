@@ -289,12 +289,6 @@ func (s *appAsyncIOState) runClipboardWorker() {
 		s.mu.Unlock()
 
 		result := executeClipboardAsyncRequest(job.backend, job.request)
-		if result.operationErr == errClipboardRead && job.backend.terminalRead {
-			// The terminal is a Wayland client. Ask it for the current
-			// selection, never XWayland or an earlier in-process copy.
-			terminalCopy = ""
-			s.readTerminalPaste(job, &result)
-		}
 		if job.request.operation == clipboardAsyncWriteText {
 			terminalCopy = ""
 			if result.operationErr != nil {
@@ -304,8 +298,14 @@ func (s *appAsyncIOState) runClipboardWorker() {
 			}
 		} else if result.readable || result.image {
 			terminalCopy = "" // A readable system clipboard is authoritative.
-		} else if terminalCopy != "" && result.operationErr == errClipboardRead {
-			result.content, result.operationErr = terminalCopy, nil
+		} else if result.operationErr == errClipboardRead {
+			// A multiplexer may swallow OSC 52 reads. Do not lose a local
+			// copy or block the clipboard queue waiting for it to come back.
+			if terminalCopy != "" {
+				result.content, result.operationErr = terminalCopy, nil
+			} else if job.backend.terminalRead {
+				s.readTerminalPaste(job, &result)
+			}
 		}
 		s.mu.Lock()
 		s.clipboardReady = append(s.clipboardReady, result)
@@ -411,10 +411,8 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 	case clipboardAsyncWriteText:
 		if result.operationErr != nil {
 			if m.Feedback != nil {
-				m.Feedback.NotifyErrorDetail("Crude could not confirm the clipboard copy. Paste to check it.", result.operationErr.Error())
-				// Replace any previous success in the footer. OSC 52 has no
-				// acknowledgement, so an attempted fallback is not a success.
-				m.Feedback.NotifyInfo("Copy not confirmed. Paste to check.")
+				// OSC 52 has no acknowledgement. Confirm only the local copy.
+				m.Feedback.NotifyInfo("Copied in Crude. Use Paste or Ctrl+V.")
 				m.presentImmediateFrame()
 			}
 			return func() tea.Msg {
@@ -523,6 +521,14 @@ func (m *App) beginEditorClipboardPaste(target *editor.Editor) tea.Cmd {
 	return m.clipboardAsyncCommand(request)
 }
 
+func (m *App) pasteInHost(action *ui.Action, hosts ...*ui.Host) tea.Cmd {
+	target, _ := action.Payload.(ui.ClipboardPasteTarget)
+	deliver := nativePasteDelivery(target, func(result ui.EventResult) tea.Cmd {
+		return tea.Batch(result.Cmd, m.handleHostAction(result.Action))
+	}, hosts...)
+	return m.beginNativeClipboardPaste(target, nil, deliver)
+}
+
 // beginNativeClipboardPaste starts the Ctrl+V system-clipboard read for a
 // text control. deliver, when set, re-enters the text through the control's
 // owner (see nativePasteDelivery); otherwise the text goes to target itself.
@@ -575,6 +581,9 @@ func nativePasteDelivery(target ui.ClipboardPasteTarget, after func(ui.EventResu
 func pasteTargetOf(component ui.Component, target ui.ClipboardPasteTarget) bool {
 	if any(component) == any(target) {
 		return true
+	}
+	if form, ok := component.(*ui.Form); ok {
+		return form.OwnsPaste(target)
 	}
 	editor := ui.TextClipboardTargetIn(component)
 	return editor != nil && any(editor) == any(target)
@@ -1032,11 +1041,11 @@ func (m *App) stopAsyncIO() {
 		state.clipboardCond.Broadcast()
 	}
 	state.mu.Unlock()
+	m.stopPictures() // cancel the workspace cache writer before joining it
 	state.detachedCommands.Wait()
 	state.clientIOWG.Wait()
 	m.editor.abbreviation.engine.Close()
 	m.images.stopResidency()
-	m.stopPictures()
 	m.panes.closeRenderingViews()
 	for _, cache := range caches {
 		_ = os.RemoveAll(cache)

@@ -459,10 +459,8 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 			view.marks.Toggle(item.ID)
 			return view.owner.changed()
 		}
-		if view.marks.Count() > 0 {
-			view.marks.Clear()
-			return view.owner.changed()
-		}
+		// A plain click keeps checked rows; only Esc, Clear selection or
+		// rows leaving the list release them.
 		entry, ok := item.Payload.(captypes.Entry)
 		if !ok {
 			return ui.EventResult{}

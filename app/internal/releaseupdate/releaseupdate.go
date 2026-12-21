@@ -241,7 +241,7 @@ func (u *Service) set(change func(*coreprotocol.UpdateStatus)) {
 	u.mu.Lock()
 	before := u.status
 	change(&u.status)
-	same := before == u.status
+	same := before.Equal(u.status)
 	u.mu.Unlock()
 	if !same && u.changed != nil {
 		u.changed()

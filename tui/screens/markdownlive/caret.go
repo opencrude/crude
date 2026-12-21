@@ -387,11 +387,11 @@ func (v *View) cellAt(p viewPos, vcol int) *vcell {
 	return nil
 }
 
-// cellSpan returns the source range of the text cell at column vcol of
-// row p, or off twice when the column holds no text.
+// cellSpan returns the source range of a grapheme or inline drawing.
+// A block picture with only a hit position has no selectable range.
 func (v *View) cellSpan(p viewPos, vcol, off int) (int, int) {
 	c := v.cellAt(p, vcol)
-	if c == nil || !c.stop() || c.end <= c.src || c.pic != nil {
+	if c == nil || c.src < 0 || c.end <= c.src {
 		return off, off
 	}
 	base := v.base(p.block)
@@ -409,6 +409,10 @@ type pointerState struct {
 	// anchor is the word or line a double or triple click selected, for
 	// dragging by words or lines.
 	anchorLo, anchorHi int
+	// A press on an inline drawing may become a drag. Keep the drawn
+	// geometry for hit testing until the release confirms a plain click.
+	inline   bool
+	revision uint64
 }
 
 const doubleClick = 450 * time.Millisecond
@@ -550,7 +554,8 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		if !ok {
 			p, _ = v.rowAt(max(0, v.height-1))
 		}
-		if c := v.cellAt(p, x); c != nil {
+		hit := v.cellAt(p, x)
+		if c := hit; c != nil {
 			if c.task {
 				return v.toggleTask(v.base(p.block)+int(c.end), paint)
 			}
@@ -563,18 +568,29 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		now := time.Now()
 		pt := &v.pointer
-		if now.Sub(pt.lastAt) < doubleClick && abs(pt.lastX-x) <= 1 && pt.lastY == y {
+		if !m.Mod.Contains(tea.ModShift) && now.Sub(pt.lastAt) < doubleClick && abs(pt.lastX-x) <= 1 && pt.lastY == y {
 			pt.clicks = pt.clicks%3 + 1
 		} else {
 			pt.clicks = 1
 		}
 		pt.lastAt, pt.lastX, pt.lastY, pt.down, pt.scrollbar = now, x, y, true, false
+		pt.inline, pt.revision = false, v.rev
 		off := v.offsetAt(p, x)
 		switch pt.clicks {
 		case 1:
 			// Resolve both ends against the painted layout. Moving the caret
 			// may open a diagram or change the wrapping of this block.
 			pt.anchorLo, pt.anchorHi = v.cellSpan(p, x, off)
+			if hit != nil && hit.pic != nil && pt.anchorHi > pt.anchorLo {
+				if m.Mod.Contains(tea.ModShift) {
+					anchor, _ := v.ed.CaretOffsets()
+					v.selectSpan(anchor, anchor, pt.anchorLo, pt.anchorHi)
+					pt.anchorLo, pt.anchorHi = anchor, anchor
+				} else {
+					pt.inline = true
+				}
+				break
+			}
 			// Anchor a text press across reflow (e.g. closing a drawing
 			// above the press). A drawing itself opens at its header.
 			row := &v.rows(p.block)[p.row]
@@ -600,15 +616,37 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		paint.Action = &ui.Action{ID: "ui.capture", Payload: v.ID()}
 		return paint
-	case ui.EventMouseMotion:
+	case ui.EventMouseMotion, ui.EventMouseRelease:
 		pt := &v.pointer
 		if !pt.down {
 			return ui.EventResult{}
+		}
+		if evt.Kind == ui.EventMouseRelease {
+			defer v.CancelPointerCapture()
+			// A terminal may coalesce the motion into the release.
+			if !pt.inline {
+				return paint
+			}
+			if x == pt.lastX && y == pt.lastY {
+				if pt.revision == v.rev {
+					v.moveCaret(pt.anchorLo, false, false)
+					v.anchorCaret(pt.lastY)
+				}
+				return paint
+			}
 		}
 		if pt.scrollbar {
 			v.scrollTo(y)
 			return paint
 		}
+		if pt.inline && pt.revision != v.rev {
+			v.CancelPointerCapture()
+			return paint
+		}
+		if pt.inline && x == pt.lastX && y == pt.lastY {
+			return paint
+		}
+		pt.inline = false
 		if y < 0 {
 			v.scroll(-1)
 			y = 0
@@ -631,19 +669,13 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			v.selectSpan(pt.anchorLo, pt.anchorHi, lo, hi)
 		}
 		return paint
-	case ui.EventMouseRelease:
-		if !v.pointer.down {
-			return ui.EventResult{}
-		}
-		v.pointer.down, v.pointer.scrollbar = false, false
-		return paint
 	}
 	return ui.EventResult{}
 }
 
 // CancelPointerCapture ends a drag.
 func (v *View) CancelPointerCapture() {
-	v.pointer.down, v.pointer.scrollbar = false, false
+	v.pointer.down, v.pointer.scrollbar, v.pointer.inline = false, false, false
 }
 
 var _ ui.PointerCaptureCanceller = (*View)(nil)

@@ -42,13 +42,21 @@ def add(dst, name, data):
     dst.addfile(entry, io.BytesIO(data))
 
 
+def read_member(archive: tarfile.TarFile, member: str | tarfile.TarInfo) -> bytes:
+    stream = archive.extractfile(member)
+    if stream is None:
+        raise ValueError(f"Expected a file in the package: {member}")
+    with stream:
+        return stream.read()
+
+
 def update_legacy(data):
     buf = io.BytesIO()
     with tarfile.open(fileobj=io.BytesIO(data)) as src, tarfile.open(fileobj=buf, mode="w") as dst:
         for item in src:
             if not item.isfile():
                 continue
-            body = src.extractfile(item).read()
+            body = read_member(src, item)
             if item.name == "lib.typ":
                 for old, new in [
                     (b"show par: set block(spacing:", b"set par(spacing:"),
@@ -77,7 +85,7 @@ def sources(packages):
                 for item in src:
                     path = item.name.removeprefix(f"cetz-{commit}/")
                     if item.isfile() and (path.startswith("cetz-core/") or path in ("LICENSE", "justfile", "README.md")):
-                        add(dst, f"cetz-{version}/{path}", src.extractfile(item).read())
+                        add(dst, f"cetz-{version}/{path}", read_member(src, item))
     return gzip.compress(buf.getvalue(), compresslevel=9, mtime=0)
 
 
@@ -87,14 +95,14 @@ def main():
         digest, name = line.split()
         data = verified(name, digest, REGISTRY + name)
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-            meta = tomllib.loads(archive.extractfile("typst.toml").read().decode())["package"]
+            meta = tomllib.loads(read_member(archive, "typst.toml").decode())["package"]
             if name != f"{meta['name']}-{meta['version']}.tar.gz" or name in packages:
                 raise ValueError(f"Unexpected or duplicate package: {name}")
             notices = [m for m in archive if m.isfile() and "LICENSE" in m.name and "/" not in m.name]
             if not notices:
                 raise ValueError(f"No license for {name}")
             for entry in notices:
-                text = archive.extractfile(entry).read().decode().replace("\r\n", "\n").strip()
+                text = read_member(archive, entry).decode().replace("\r\n", "\n").strip()
                 licenses.setdefault(text, []).append(f"{name} ({meta['license']}) / {entry.name}")
         if meta["name"] == "charged-ieee" and meta["version"] in ("0.1.0", "0.1.1", "0.1.2"):
             data = update_legacy(data)

@@ -143,7 +143,7 @@ func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
 		if id, ok := strings.CutPrefix(row.ID, "agent:"); ok {
 			agents = append(agents, id)
 		}
-		if id, ok := strings.CutPrefix(row.ID, sidebarItemPreviousPrefix); ok {
+		if id := m.agentDeleteSession(row); id != "" {
 			sessions = append(sessions, id)
 		}
 		if a, ok := row.Payload.(remoteSidebarAction); ok && a.id != "" && a.id != remoteconn.Local {
@@ -168,8 +168,13 @@ func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
 			return nil
 		}})
 	}
-	if len(sessions) == len(rows) {
-		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "clear", "Clear agents…", func() tea.Cmd { return m.previewSessionClear(sessions...) }})
+	// Delete acts on the main agents of a mixed selection, open or saved.
+	// Subagents, Errand and Incognito agents stay as they are.
+	switch {
+	case len(sessions) == len(rows):
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "delete", "Delete agents…", func() tea.Cmd { return m.previewSessionClear(sessions...) }})
+	case len(sessions) > 0:
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "delete", fmt.Sprintf("Delete %s…", countNoun(len(sessions), "agent")), func() tea.Cmd { return m.previewSessionClear(sessions...) }})
 	}
 	if len(tests) > 0 {
 		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "test", "Test connections", func() tea.Cmd {

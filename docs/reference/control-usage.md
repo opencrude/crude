@@ -58,8 +58,7 @@ update action uses this contract; it must not overlap another full-row bar or
 disappear at a constrained width.
 
 On a wrapping action bar, use `KeepWithNext` to keep related actions on one
-row when their full labels fit. Language Tools uses it for **Workspace
-servers** and **Server limit**. At a smaller width they wrap separately.
+row when their full labels fit. At a smaller width they wrap separately.
 
 ## Collections
 
@@ -478,7 +477,7 @@ API: `HasPointerCapture()`, `CancelPointerCapture()` on each product Host;
 | Welcome launcher | `tui/screens/launcher/composition_test.go`, `tui/screens/launcher/interaction_test.go`, `tui/screens/launcher/capabilities_test.go`, `tui/viewmodel/launcher_lifecycle_test.go` | Wide full-width New Session with New workspace back in the left pane above an equal-height Skills/MCP split; cramped stacked actions with hidden capabilities and full-width Recent workspaces; bottom-pinned guide, dedicated search, quiet separators, filter/paste/Esc, independent scrolling, owner-safe async loading/error/retry, named live capabilities, context delete/undo |
 | Session PanelDeck (docked) | `tui/viewmodel/panel_deck_contract_test.go`, `tui/viewmodel/session_deck_test.go`, screen `*_test.go` | Blocking capture, settings Esc/Tab, confirmation `y`/Esc, question cancel, YOLO Esc, passive background jobs, session isolation |
 | Agent chat list | `tui/screens/shellchat/scroll_contract_test.go`, `host_test.go`, `tui/viewmodel/chat_keyboard_contract_test.go`, `host_capture_test.go`, `mouse_capture_test.go` | PgUp/PgDown/Home/End, wheel disarm/re-arm, scrollbar drag, selection copy once, capture teardown, input-empty routing |
-| Text selection & clipboard chords | `tui/ui/text_area_clipboard_test.go`, `tui/ui/text_field_clipboard_test.go`, `tui/input/clipboard_test.go`, `tui/viewmodel/text_clipboard_menu_test.go` | Ctrl+C / Ctrl+Shift+C copy, Ctrl+X cut (selection → whole value), Esc selection-first ladder, editable and read-only drags keep their selection; only explicit Copy writes, masked fields refuse the clipboard, whole-text Copy/Cut menus (composer + popup forms) |
+| Text selection & clipboard chords | `tui/ui/text_area_clipboard_test.go`, `tui/ui/text_field_clipboard_test.go`, `tui/input/clipboard_test.go`, `tui/viewmodel/text_clipboard_menu_test.go` | Ctrl+C / Ctrl+Shift+C copy, Ctrl+X cut (selection → whole value), Esc selection-first ladder, editable and read-only drags keep their selection; masked fields accept Paste but refuse Copy and Cut, whole-text Copy/Cut menus (composer + popup forms) |
 
 ## Text selection visibility
 
@@ -593,26 +592,36 @@ operations. Custom rows reuse `RowGroup` and `RowGutters`. Desktop row menus use
 column, hidden click target or hover glyph. On compact grids only, show a
 touch action for the hovered row or keyboard cursor. Use the shell viewport,
 not the width of a sidebar, split or floating window. Sidebar rows extend to
-the divider or visible scrollbar. Their existing end padding carries the
-selection mark or compact action; it does not shorten the row fill.
+the divider or visible scrollbar. Only the compact menu belongs at the end.
+Give every checked row the theme's selection fill, even without keyboard
+focus. Keep the fill continuous across checkboxes, tree guides and menus.
 Keep the trailing tap target separate from the scrollbar. A bound row-action
 collection owns its last content cell; the scrollbar must not extend over it.
 Anchor the menu to the addressed visible row, never to the screen center.
 Jobs already have Output and Stop. Tap the status for other actions.
 
-Notices, Tabs, Sessions, Board, Memory, Local History and Git history use
-`RowChecksOnSelection`. Browsing has no checkbox gutter. The first explicit
-mark shows checks on the selectable rows. Workspace lists also show a count,
-the applicable group commands and a way to deselect. Remove those controls
-with the last mark. Keep single-row restore and undo out of group actions.
-Keep permanent checkboxes for explicit selection tasks such as Git Changes
-and Settings. Docked tables use the same background as the panel for headings,
+Use `ui.SelectionHeader` for browse lists, including Workspace pages,
+sidebar lists and search results. Until the first check, reserve no
+space or hit target for selection. Then show `[-] N selected` or `[+] N selected`.
+In an accordion, align the active section's selector above its row checkboxes.
+Leave other headings alone. Shorten the selection label in a narrow pane.
+Tap the header to check all filtered resources, or clear a full selection.
+Each accordion section owns its own group. Do not count commands, headings,
+disabled rows or continuation lines. Use `RowChecksOnSelection`: only the
+first mark reveals `[x]` and `[ ]` at the left of the rows. Show applicable
+group actions and remove them with the last mark. Keep single-row restore
+and undo out of group actions. Keep permanent checkboxes for explicit
+selection tasks such as Git Changes and Settings. Docked tables use the same background as the panel for headings,
 idle rows and empty space.
 `RowMarks` tracks IDs, not positions, and drops hidden targets. The store's
 virtual cards use the same marks. Space toggles; Shift extends the range;
 Ctrl+A marks every result. Enter on a marked row, **…**, right-click and
 Shift+F10 open the applicable menu. An unmarked row never inherits the group.
 Esc or **Clear selection** releases the group before navigating back.
+Nothing else releases it: a plain click on a row body, a row action, a
+confirmation that opens or is cancelled, and an operation that keeps its rows
+all leave the checks in place. Rows that leave the list (a deleted resource,
+another search) leave the group with them.
 `BatchReview` freezes the targets for one decision or a sequence of individual
 choices. Skip omits an item. Cancel discards all pending choices. The resource
 owner rechecks each approved target, including revision and preview tokens.
@@ -654,9 +663,10 @@ theme and middle truncation at the pane width, without extra separator rows.
 
 ## Workspace panel rows
 
-- Align each page with its tab strip. Start the first control or heading
-  directly below the rule, with no outer padding. Search fields, rows and
-  rules use the whole width. `ScrollbarControl.LayoutRight` gives just the
+- The bottom dock insets its controls and pages by the composer's `PadLR`
+  on both sides. Tab baselines and separator rules span the entire dock.
+  Keep the terminal grid at full width. Align each page with its tab strip.
+  Start the first control directly below the rule. `ScrollbarControl.LayoutRight` gives just the
   last column to an overflowing collection, below any fixed table heading.
   The adjacent cell belongs to the row or its action, not the scrollbar.
   A floating window supplies its own frame; do not inset the page again.

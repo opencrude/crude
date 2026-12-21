@@ -29,7 +29,9 @@ const (
 	NewSession   = "session.create"
 	// SessionIncognito changes privacy only for a new empty session.
 	SessionIncognito = "session.incognito"
-	OpenSession      = "session.open"
+	// AgentRename changes a name, never the ID used to route work.
+	AgentRename = "agent.rename"
+	OpenSession = "session.open"
 	// ForkSession copies an open session (SessionID) into a new one and opens it.
 	ForkSession = "session.fork"
 	// EnsureSession returns the workspace's one Errand session, reopening the
@@ -312,6 +314,14 @@ type SessionClearPlan struct {
 	Label     string               `json:"label"`
 	Token     string               `json:"token"`
 	Keep      setting.SessionClear `json:"keep"`
+}
+
+// AgentRenameRequest targets the root of SessionID unless ChildID is set.
+type AgentRenameRequest struct {
+	SessionID string `json:"session_id"`
+	ChildID   string `json:"child_id,omitempty"`
+	Previous  string `json:"previous"`
+	Name      string `json:"name"`
 }
 
 // IncognitoRequest sets an explicit state so stale input cannot invert it.

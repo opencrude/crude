@@ -16,7 +16,6 @@ import (
 	"crude/tui/largetext"
 	"crude/tui/rendering"
 	"crude/tui/screens/largeview"
-	"crude/tui/screens/markdownlive"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/usertext"
@@ -207,23 +206,6 @@ func (m *App) largeName(id window.TabID) string {
 		return filepath.Base(tab.Resource.ID)
 	}
 	return "the file"
-}
-
-// applyLargePicture installs a picture in the large tab that asked for it.
-func (m *App) applyLargePicture(msg markdownlive.PictureMsg) bool {
-	if m.panes.layout == nil {
-		return false
-	}
-	for _, v := range m.panes.layout.views {
-		if v.large != nil && v.large.Live().Apply(msg) {
-			if m.rootHost != nil {
-				m.rootHost.MarkComponentPaint(v.large.Live().ID())
-			}
-			m.forceFrame()
-			return true
-		}
-	}
-	return false
 }
 
 // requestCloseLargeTab closes a large tab, and asks first when it has

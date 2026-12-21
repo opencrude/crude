@@ -17,6 +17,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/tui/filetree"
+	"crude/tui/imagepreview"
 	"crude/tui/screens/findinfiles"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -239,6 +240,25 @@ func TestWorkspaceSwitchAppliesTargetThemeAndClearsProjectDraft(t *testing.T) {
 	}
 	if app.FocusStack.Top() != FocusNone || app.ActiveSession != nil {
 		t.Fatal("successful workspace switch retained old shell selection or focus")
+	}
+}
+
+func TestWorkspaceSwitchRetiresPictureWriters(t *testing.T) {
+	imagepreview.SetRenderCacheDir(t.TempDir())
+	t.Cleanup(func() { imagepreview.SetRenderCacheDir("") })
+	app := newWorkspaceSwitchLifecycleApp(t, t.TempDir())
+	old := app.images.pictures.ctx
+	if err := app.SwitchProject(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if old.Err() == nil || app.images.pictures.ctx.Err() != nil {
+		t.Fatal("picture work did not follow the workspace switch")
+	}
+	// Each writer waits for cancellation, even on a workspace with no
+	// pictures. Shutdown must cancel before joining detached commands.
+	app.StopAsyncIO()
+	if app.images.pictures.ctx.Err() == nil {
+		t.Fatal("the last workspace still accepts pictures after shutdown")
 	}
 }
 

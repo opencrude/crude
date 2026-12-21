@@ -18,7 +18,7 @@ The palette's **Network Settings** opens Connection directly. Workspace Settings
 shows the application values read-only; it cannot introduce proxy credentials,
 trust exceptions, or client identities. These settings persist under `network`
 in the application `config.json`, whose permissions are owner-only. Proxy
-credentials are masked and refuse clipboard commands. They are not encrypted
+credentials are masked and refuse Copy and Cut. They are not encrypted
 inside that file. Certificate/private-key bytes are never persisted in settings;
 only their paths and exact destination hostname are stored.
 

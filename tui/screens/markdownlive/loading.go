@@ -5,7 +5,6 @@ import (
 
 	"crude/text/mdsyntax"
 	"crude/tui/cell"
-	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
@@ -28,11 +27,15 @@ func waitingPicture(kind pictureKind, source string, room, height int) *ui.Pictu
 	return ui.NewPicture(w, h, nil, nil)
 }
 
-func (in *inliner) waitingInline(n *mdsyntax.Node) {
-	c := in.c
-	body := c.src[n.Content.Start:n.Content.End]
-	width := min(max(1, c.width/2), max(3, min(18, rendering.VisibleWidth(body))))
-	in.items = append(in.items, item{c: vcell{loading: true, width: uint8(width), src: int32(c.rel(n.Start)), end: int32(c.rel(n.End))}})
+// Keep inline content readable at first paint, even if an engine is cold.
+// The block still tracks the request; it needs no animation to receive it.
+func (in *inliner) waitingInline(n *mdsyntax.Node, st style) {
+	st.fg = in.c.pal.muted
+	if n.Kind == mdsyntax.InlineMath {
+		in.source(n.Content.Start, n.Content.End, st)
+		return
+	}
+	in.source(n.Start, n.End, st)
 }
 
 // All rows of a block share a crest. The reversible tide is a pure function

@@ -69,6 +69,10 @@ completed plan item.
 
 ## Current checkpoint
 
+Investigate the cause of the reported Windows language-server shutdown timeout
+with an isolated installed-server fixture. Verify recovery on a new core;
+absence from a process-name list does not prove that the owned process tree joined.
+
 Let agents read the originating shell's Problems panel without opening it,
 starting a language server, or changing the user's filter. Return bounded
 pages of its retained rows and check status. Distinguish stale or provisional

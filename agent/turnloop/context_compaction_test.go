@@ -88,6 +88,37 @@ func TestRetainRecentUserContextExcludesRuntimeData(t *testing.T) {
 	}
 }
 
+func TestPendingAttachmentsKeepTheirOwnerAndFitAfterHumanText(t *testing.T) {
+	root := provider.NewTextMessage("user", "check [main.txt]")
+	root.InternalID = "human"
+	steer := provider.NewTextMessage("user", "compare [update.txt]")
+	steer.InternalID, steer.Origin = "note", provider.OriginHumanSteering
+	capture := func(id string) provider.ChatMessage {
+		m := provider.NewMultiPartMessage("user", []provider.ContentPart{{Type: "text", Text: strings.Repeat("exact content ", 30)}})
+		m.InternalID, m.Origin, m.Visibility = id, provider.OriginRuntimeContext, provider.VisibilityContextOnly
+		return m
+	}
+	a, b := capture("human-references"), capture("note-references")
+	src := []provider.ChatMessage{root, a, capture("human-context"), steer, b, capture("other-references")}
+	text := provider.EstimateMessageTokens(root, "m") + provider.EstimateMessageTokens(steer, "m")
+	file := provider.EstimateMessageTokens(b, "m")
+	for _, tt := range []struct {
+		budget int
+		want   []provider.ChatMessage
+	}{
+		{text + 2*file, []provider.ChatMessage{root, a, steer, b}},
+		{text + file, []provider.ChatMessage{root, steer, b}},
+		{text, []provider.ChatMessage{root, steer}},
+	} {
+		got := boundedRecentUserContext(src, "root", tt.budget, tt.budget, "m")
+		if !slices.EqualFunc(got, tt.want, func(x, y provider.ChatMessage) bool {
+			return x.InternalID == y.InternalID && x.Content == y.Content && x.Origin == y.Origin && x.Visibility == y.Visibility
+		}) {
+			t.Fatalf("pending input lost its evidence or retained unrelated runtime data at budget %d: %+v", tt.budget, got)
+		}
+	}
+}
+
 func TestChildRetentionAlwaysKeepsAssignment(t *testing.T) {
 	assignment := provider.NewTextMessage("user", strings.Repeat("assignment", 100))
 	assignment.Origin = provider.OriginAssignment
@@ -308,6 +339,15 @@ func TestCompactUsesDurableCompletedTurnWhenAssistantProjectionIsAbsent(t *testi
 		if message.IsGenuineUserInput() {
 			t.Fatalf("durably completed request was replayed: %+v", result.Messages)
 		}
+	}
+}
+
+func TestCompactionErrorDoesNotReportOneHTTPAttemptAsTheRetryCount(t *testing.T) {
+	err := fmt.Errorf("intent stage: %w", &provider.ExhaustedError{
+		Attempts: 1, Cause: errors.New("read tcp: connection reset by peer"),
+	})
+	if got := CompactionErrorText(err); got != "Connection to the provider was interrupted" {
+		t.Fatalf("unexpected extraction failure: %s", got)
 	}
 }
 

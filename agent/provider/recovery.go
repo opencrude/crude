@@ -267,7 +267,7 @@ func Classify(err error) FailureClass {
 			}
 			return FailurePermanent
 		}
-		if permanentAPIError(code) {
+		if permanentAPIError(code) || refusedInput(api.Message, api.Param, code) != "" {
 			return FailurePermanent
 		}
 		if rateLimitAPIError(code) {
@@ -354,6 +354,9 @@ func ErrorSummary(err error) string {
 		case 408, 504:
 			return "Provider response timed out"
 		case 400, 422:
+			if kind := refusedInput(firstNonEmptyString(status.providerMessage, status.Message), status.Param, codes); kind != "" {
+				return "The provider rejected " + kind + " input. Choose a model that supports it and send another message."
+			}
 			return "Provider rejected the request"
 		default:
 			if status.StatusCode >= 500 {
@@ -371,6 +374,9 @@ func ErrorSummary(err error) string {
 		}
 		if Retryable(api) {
 			return "Provider stream was interrupted"
+		}
+		if kind := refusedInput(api.Message, api.Param, code); kind != "" {
+			return "The provider rejected " + kind + " input. Choose a model that supports it and send another message."
 		}
 		return "Provider rejected the request"
 	}

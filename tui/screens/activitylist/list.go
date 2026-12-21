@@ -688,7 +688,14 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		}
 		s.filter.Layout(ctx, field)
 	}
-	s.progress.Layout(ctx, ui.Rect{Y: panelchrome.HeaderRows, W: listW, H: min(1, max(0, listY-panelchrome.HeaderRows))})
+	_, rule := s.selectionRow(listW, listY)
+	if ctx.DockInset > 0 && !rule.Empty() {
+		if rule.X == 0 {
+			rule.X = -ctx.DockInset
+		}
+		rule.W = r.W + ctx.DockInset - rule.X
+	}
+	s.progress.Layout(ctx, rule)
 	if s.toolbar != nil {
 		width := max(0, listW-panelchrome.PadLeft)
 		s.toolbar.Layout(ctx, ui.Rect{X: panelchrome.PadLeft, Y: listTop, W: width, H: min(1, max(0, r.H-listTop))})
@@ -722,6 +729,14 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 }
 
+func (s *Screen) selectionRow(width, top int) (ui.Rect, ui.Rect) {
+	row := ui.Rect{Y: panelchrome.HeaderRows, W: width, H: min(1, max(0, top-panelchrome.HeaderRows))}
+	if !s.list.rowActions || s.list.accordion() || s.list.inner.Marks().Count() == 0 {
+		return ui.Rect{}, row
+	}
+	return s.list.inner.SelectionHeader().Split(row, 0)
+}
+
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := s.Bounds()
 	if r.Empty() || buf == nil {
@@ -734,6 +749,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	body := ui.Rect{X: r.X, Y: r.Y, W: s.list.Bounds().W, H: r.H}
 	panelchrome.PaintTitle(buf, ox, oy, body, s.tokens, s.headerTitle())
+	if head, _ := s.selectionRow(body.W, s.list.Bounds().Y); !head.Empty() {
+		s.list.inner.SelectionHeader().Paint(buf, ox+r.X, oy+r.Y, head, s.tokens)
+	}
 }
 
 // Filtering reports whether the current query filters the panel's rows.
@@ -795,6 +813,21 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	r := s.Bounds()
 	listY := s.listTopRow(r)
+	if s.list.rowActions && evt.IsKey() && evt.Key.Code == tea.KeyEsc && evt.Key.Mod == 0 {
+		for _, sec := range s.list.sections {
+			if sec.list.Marks().Count() > 0 {
+				return s.ClearMarks()
+			}
+		}
+	}
+	if evt.Kind == ui.EventMouseClick {
+		head, _ := s.selectionRow(s.list.Bounds().W, listY)
+		if !head.Empty() {
+			if result := s.list.inner.SelectionHeader().Handle(ctx, evt, head); result.Handled {
+				return result
+			}
+		}
+	}
 	switch evt.Kind {
 	case ui.EventMouseWheel:
 		if s.list == nil {

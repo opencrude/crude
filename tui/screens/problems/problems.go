@@ -172,6 +172,7 @@ type Screen struct {
 	wrapRoom      int
 	query         textsearch.Filter
 	inset         int
+	ruleInset     int
 	link, refresh *statusLinkControl
 	focus         func(ui.ComponentID)
 }
@@ -381,7 +382,7 @@ func matchesQuery(query textsearch.Filter, g group, p Problem) bool {
 func (s *Screen) rebuild() {
 	key, selected := s.list.cursorKey()
 	width := max(0, s.Bounds().W)
-	viewport := max(0, s.Bounds().H-listTop)
+	viewport := max(0, s.Bounds().H-s.contentStart())
 	// Every shown problem takes at least one row. When they already exceed
 	// the viewport, lay out once beside the scrollbar.
 	if width > ui.ScrollbarWidth && s.minimumRows() > viewport {
@@ -520,6 +521,15 @@ func (s *Screen) headerSpan(width int) (left, right int) {
 	return filterWidth(width) + 2, width - s.inset - 1
 }
 
+// contentStart leaves a second action row when the header cannot fit the
+// repair action beside the filter and counts.
+func (s *Screen) contentStart() int {
+	if s.wrapStatusAction() {
+		return listTop + 1
+	}
+	return listTop
+}
+
 func countPartsWidth(parts []countPart) int {
 	w := 0
 	for i, part := range parts {
@@ -567,15 +577,18 @@ func filterWidth(width int) int {
 }
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	s.ruleInset = ctx.DockInset
 	changed := s.Bounds().W != r.W || s.Bounds().H != r.H
 	s.SetBounds(r)
+	top := s.contentStart()
+	changed = changed || s.list.Bounds().Y != min(top, r.H)
+	listH := max(0, r.H-top)
+	s.list.scroll.SetViewport(listH)
 	if changed {
 		s.rebuild()
 	}
 	s.filter.Layout(ctx, ui.Rect{W: filterWidth(r.W), H: min(1, r.H)})
-	listH := max(0, r.H-listTop)
-	s.list.scroll.SetViewport(listH)
-	s.list.Layout(ctx, s.scrollbar.LayoutRight(ctx, ui.Rect{Y: min(listTop, r.H), W: r.W, H: listH}, 0))
+	s.list.Layout(ctx, s.scrollbar.LayoutRight(ctx, ui.Rect{Y: min(top, r.H), W: r.W, H: listH}, 0))
 	s.layoutActions(ctx)
 	s.list.scroll.Clamp()
 }
@@ -588,10 +601,11 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	t := s.tokens
 	bg := t.Color(ui.ColorBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	if r.H > 1 {
+	ruleY := s.contentStart() - 1
+	if ruleY < r.H {
 		rule := ui.FirstRune(t.Glyphs().BorderH, '-')
-		for x := 0; x < r.W; x++ {
-			buf.Set(ox+r.X+x, oy+r.Y+1, cell.NewCell(rule, t.Color(ui.ColorBorder), bg, 0))
+		for x := -s.ruleInset; x < r.W+s.ruleInset; x++ {
+			buf.Set(ox+r.X+x, oy+r.Y+ruleY, cell.NewCell(rule, t.Color(ui.ColorBorder), bg, 0))
 		}
 	}
 	s.paintHeader(buf, ox+r.X, oy+r.Y, r.W)
@@ -603,7 +617,7 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y, width int) {
 	bg := t.Color(ui.ColorBg)
 	left, right := s.headerSpan(width)
 	for _, link := range s.statusControls() {
-		if rect := link.Bounds(); !rect.Empty() {
+		if rect := link.Bounds(); !rect.Empty() && rect.Y == 0 {
 			right = min(right, rect.X-1)
 		}
 	}

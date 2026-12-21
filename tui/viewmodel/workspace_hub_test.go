@@ -45,6 +45,15 @@ func TestWorkspaceAgentsSelectionToolbar(t *testing.T) {
 	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 36})
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	clickHubTab(t, app, "Agents")
+	expectHeader := func(text string) {
+		t.Helper()
+		if _, _, ok := presentedTextAt(app, text); !ok {
+			t.Fatalf("missing selection header %q:\n%s", text, bufferPlain(app.mainSurf.Buffer()))
+		}
+	}
+	if _, _, ok := presentedTextAt(app, "0 selected"); ok {
+		t.Fatal("idle selection count is visible")
+	}
 	for _, name := range []string{"Amber", "Coral"} {
 		x, y, ok := presentedTextAt(app, "Project "+name)
 		if !ok {
@@ -57,23 +66,59 @@ func TestWorkspaceAgentsSelectionToolbar(t *testing.T) {
 	if got := len(app.hub.agents.list.MarkedItems()); got != 2 {
 		t.Fatalf("Ctrl+click checked %d rows, want 2", got)
 	}
-	for _, label := range []string{"[ Clear agents… ]", "[ Copy names ]", "[ Deselect all ]"} {
+	expectHeader("[-] 2 selected")
+	x, _, _ := presentedTextAt(app, "[-] 2 selected")
+	_, y, _ := presentedTextAt(app, "Project Blue")
+	clickBox := func() {
+		questionDockSend(t, app, tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+		questionDockSend(t, app, tea.MouseReleaseMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+	}
+	clickBox()
+	if app.hub.agents.detail != nil || len(app.hub.agents.list.MarkedItems()) != 3 {
+		t.Fatal("clicking the unchecked box must add Blue without opening details")
+	}
+	clickBox()
+	clickPresentedPromptText(t, app, "Project Blue")
+	if app.hub.agents.detail == nil {
+		t.Fatal("the row body no longer opens details")
+	}
+	clickPresentedPromptText(t, app, "[ Back ]")
+	expectHeader("[-] 2 selected")
+	for _, label := range []string{"[ Delete agents… ]", "[ Copy names ]", "[ Deselect all ]"} {
 		if _, _, ok := presentedTextAt(app, label); !ok {
 			t.Fatalf("no %q in the selected Agents page:\n%s", label, bufferPlain(app.mainSurf.Buffer()))
 		}
 	}
-	clickPresentedPromptText(t, app, "[ Clear agents… ]")
+	clickPresentedPromptText(t, app, "[ Delete agents… ]")
 	slices.Sort(owner.previewed)
 	if !slices.Equal(owner.previewed, []string{"Amber", "Coral"}) || !app.overlayHost.IsOpen(sessionClearOverlay) || len(owner.cleared) != 0 {
 		t.Fatalf("previewed %v, cleared %v", owner.previewed, owner.cleared)
 	}
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	// Cancelling the review keeps both checks.
+	if app.overlayHost.IsOpen(sessionClearOverlay) || len(app.hub.agents.list.MarkedItems()) != 2 {
+		t.Fatalf("cancelling the review left %d checked rows", len(app.hub.agents.list.MarkedItems()))
+	}
 	clickPresentedPromptText(t, app, "[ Deselect all ]")
 	if len(owner.cleared) != 0 || len(app.hub.agents.list.MarkedItems()) != 0 {
 		t.Fatalf("Deselect changed data or kept checks: %v", owner.cleared)
 	}
-	if _, _, ok := presentedTextAt(app, "Clear agents"); ok {
+	if _, _, ok := presentedTextAt(app, "Delete agents"); ok {
 		t.Fatal("deselection left the group actions")
+	}
+	questionDockSend(t, app, tea.MouseClickMsg{X: x + 5, Y: y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
+	questionDockSend(t, app, tea.MouseReleaseMsg{X: x + 5, Y: y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
+	clickPresentedPromptText(t, app, "[-] 1 selected")
+	n := len(app.hub.agents.list.MarkedItems())
+	if n < 3 {
+		t.Fatalf("header selected only %d agents", n)
+	}
+	clickPresentedPromptText(t, app, "[+] ")
+	if _, _, ok := presentedTextAt(app, "0 selected"); ok {
+		t.Fatal("idle selection count is visible")
+	}
+	if strings.Contains(bufferPlain(app.mainSurf.Buffer()), "[x]") {
+		t.Fatal("clearing the header left row checks")
 	}
 }
 
@@ -134,8 +179,7 @@ func clickHubTab(t *testing.T, app *App, label string) {
 		t.Fatalf("the tab strip does not show %q: %q", label, row)
 	}
 	x := utf8.RuneCountInString(row[:at])
-	_, cmd := app.Update(tea.MouseClickMsg{X: x + 1, Y: strip.Y, Button: tea.MouseLeft})
-	runAppCommand(t, app, cmd)
+	rowJourneyClick(t, app, x+1, strip.Y, tea.MouseLeft)
 	app.paintShellFrame()
 }
 
@@ -151,6 +195,16 @@ func TestWorkspacePagesUseTheEntireStripWidth(t *testing.T) {
 			hub, ok := app.screenRectOf(workspacehub.HubID)
 			if !ok || hub.Empty() {
 				t.Fatal("missing hub")
+			}
+			dock, _ := app.screenRectOf(termdock.ScreenID)
+			strip, _ := app.screenRectOf(workspacehub.StripID)
+			if hub.X != dock.X+1 || hub.W != dock.W-2 || strip.X != hub.X {
+				t.Fatalf("want one column on each side: dock %v, hub %v, tabs %v", dock, hub, strip)
+			}
+			for _, x := range []int{dock.X, dock.X + dock.W - 1} {
+				if got := app.mainSurf.Buffer().Get(x, strip.Y+1).Char; got != '─' {
+					t.Errorf("%s: tab separator ends early at %d: %q", tab, x, got)
+				}
 			}
 			body := app.hub.screen.Page(tab).Bounds()
 			if body.X != 0 || body.Y != ui.StripHeight || body.W != hub.W || body.Y+body.H != hub.H {
@@ -263,4 +317,41 @@ func expandHubTabsRow(app *App, id string) bool {
 		host.Handle(tea.MouseClickMsg{X: list.X + 4, Y: y, Button: tea.MouseLeft})
 	}
 	return app.hub.tabs.IsExpanded(id)
+}
+
+// Delete on an agent's details reviews deleting its conversation. Cancel
+// keeps the details; once the conversation is gone the details close.
+func TestWorkspaceAgentDetailsDelete(t *testing.T) {
+	app := newTransitionApp(t)
+	seedSavedAgent(t, app, "Amber", "Project Amber")
+	owner := &sessionSelectionWorkspace{Workspace: app.ws}
+	app.ws = owner
+	app.registerOverlayHandlers()
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 36})
+	app.toggleWorkspacePanel(termdock.PanelWorkspace)
+	clickHubTab(t, app, "Agents")
+	x, y, ok := presentedTextAt(app, "Project Amber")
+	if !ok {
+		t.Fatalf("no saved agent:\n%s", bufferPlain(app.mainSurf.Buffer()))
+	}
+	questionDockSend(t, app, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	questionDockSend(t, app, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	if app.hub.agents.detail == nil {
+		t.Fatal("one click did not open the details")
+	}
+	clickPresentedPromptText(t, app, "[ Delete ]")
+	if !slices.Equal(owner.previewed, []string{"Amber"}) || !app.overlayHost.IsOpen(sessionClearOverlay) {
+		t.Fatalf("Delete reviewed %v", owner.previewed)
+	}
+	if _, _, ok := presentedTextAt(app, "Delete this agent?"); !ok {
+		t.Fatalf("the review does not ask to delete:\n%s", bufferPlain(app.mainSurf.Buffer()))
+	}
+	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if app.hub.agents.detail == nil || len(owner.cleared) != 0 {
+		t.Fatal("Cancel deleted the agent or closed its details")
+	}
+	questionDockSend(t, app, sessionClearedMsg{owner: app.ws, generation: app.workspaces.switchGen.Load(), cleared: []string{"Amber"}})
+	if app.hub.agents.detail != nil {
+		t.Fatal("the details of a deleted agent stayed open")
+	}
 }

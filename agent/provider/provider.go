@@ -62,6 +62,8 @@ type Provider struct {
 	extraBody        map[string]any
 	thinkingEffort   string
 	contextWindow    int
+	inputModel       string
+	inputModalities  []string
 	configuredPrice  *ModelPrice
 	protocolSettings *ProtocolSettings
 	sampling         Sampling
@@ -248,7 +250,7 @@ func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
 		return nil, fmt.Errorf("provider %s: no protocol registered", p.ID)
 	}
 	all := append([]ClientOption{
-		func(c *Client) { c.capacity = capacityKey(p); c.tierScope = p.tierScope() },
+		func(c *Client) { c.capacity = capacityKey(p); c.tierScope = p.tierScope(); c.connection = p },
 		WithRequestExtras(p.requestExtras()),
 		WithMediaReplayRecovery(p.MediaReplayRecoveryEnabled()),
 		WithHeaderSource(p.headerSource(proto, "")),

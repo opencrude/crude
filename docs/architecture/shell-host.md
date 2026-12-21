@@ -105,6 +105,14 @@ does not write a desktop sidebar preference. The shared footer fits actions
 for the active surface; Settings hints and active panel controls retain their
 normal layout.
 
+In an agent pane of 60 columns or fewer, the focused **Session Settings**
+panel takes the pane body instead of sharing the short grid with the chat
+and composer. The session deck, form, scroll and draft owners do not change.
+Leaving settings or widening the pane restores the regular layout. The
+deck host receives the viewer's pointer mode. While settings have focus,
+its editor or an explicitly tapped filter, not the underlying composer,
+determines whether the viewer should show its keyboard.
+
 A browser viewer reports its pointing device (`hostterm.ViewerMsg`). With a
 finger, `ui.Host.SetCoarsePointer` lets a press in a container's empty space
 reach the nearest enabled control within two columns or one row

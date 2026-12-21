@@ -3,7 +3,8 @@ Crude's PDF engine
 tui/pdfdoc reads PDF files with PDFium compiled to WebAssembly. The module is
 embedded by github.com/klippa-app/go-pdfium v1.22.0 (MIT; its license is in
 licenses/go in releases) and runs in github.com/tetratelabs/wazero (Apache
-License 2.0). PDFium and the third-party libraries in its WebAssembly builds
+License 2.0, pinned to github.com/mpoindexter/wazero bd5e8c576760 for the
+interruptible compiler). PDFium and the third-party libraries in its WebAssembly builds
 keep their own licenses, which follow. The texts are the license files of
 the PDFium WebAssembly build of github.com/jerbob92/pdfium-binaries
 (PDFium chromium/8193; notices from bblanchon/pdfium-binaries).

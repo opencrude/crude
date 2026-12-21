@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -93,6 +94,41 @@ func TestCacheStartReportsOnceReadyAndCancelledWorkIsNotRemembered(t *testing.T)
 	if _, ok, _ := cache.Lookup("c"); ok {
 		t.Fatal("a cancelled preparation was remembered")
 	}
+}
+
+func TestCacheInlineAdmissionAndClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewCache(16, func(int) int64 { return 1 })
+		defer cache.Close()
+		var active, notices atomic.Int32
+		block := func(ctx context.Context) (int, error) {
+			active.Add(1)
+			defer active.Add(-1)
+			<-ctx.Done()
+			return 0, ctx.Err()
+		}
+		notify := func() { notices.Add(1) }
+		for i := range cacheQueued {
+			cache.Start(string(rune('A'+i)), block, notify)
+		}
+		synctest.Wait()
+		cache.StartInline("formula", func(context.Context) (int, error) { return 42, nil }, notify)
+		synctest.Wait()
+		if got, ok, _ := cache.Lookup("formula"); !ok || got != 42 || notices.Load() != 1 {
+			t.Fatal("a full photo queue starved the inline formula")
+		}
+		cache.StartInline("next", block, notify)
+		cache.StartInline("overflow", block, notify)
+		synctest.Wait()
+		if active.Load() != cacheWorkers+1 || cache.queued != cacheQueued+1 {
+			t.Fatalf("preparing %d with %d queued", active.Load(), cache.queued)
+		}
+		cache.Close()
+		synctest.Wait()
+		if active.Load() != 0 || cache.queued != 0 || notices.Load() != 1 || len(cache.entries) != 0 {
+			t.Fatal("close did not retire running and queued jobs without notifying the old view")
+		}
+	})
 }
 
 func TestCacheEvictsTheLeastRecentlyUsedOverItsLimit(t *testing.T) {

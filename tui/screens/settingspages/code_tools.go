@@ -21,9 +21,18 @@ type codeToolsSettingsState struct {
 	cancel         context.CancelFunc
 	busy, loaded   bool
 	notice, detail string
-	inventory      insight.CodeToolInventory
-	preview        *insight.CodeToolRemovalPreview
-	prompt         *PromptMsg
+	// quiet marks a background read that follows a saved language change.
+	// It keeps the page's notice and loading state unchanged.
+	quiet bool
+	// planChecks counts the reads left until the project plan reflects the
+	// last saved language change; planAfter is the plan it replaces.
+	planChecks int
+	planAfter  uint64
+	// planSaved marks a saved language change that the plan does not show yet.
+	planSaved bool
+	inventory insight.CodeToolInventory
+	preview   *insight.CodeToolRemovalPreview
+	prompt    *PromptMsg
 }
 
 type CodeToolsResultMsg struct {
@@ -45,8 +54,12 @@ type LanguageServerHealthMsg struct {
 
 // LanguageServerControlMsg binds a runtime action to the originating page.
 type LanguageServerControlMsg struct {
-	Target  *Model
-	Request insight.LSPServerControl
+	Target *Model
+	// Requests run in order; a joint action sends one per tool.
+	Requests []insight.LSPServerControl
+	// Subject is a tool's display name, or a count such as "3 tools", for
+	// the result feedback.
+	Subject string
 }
 
 // OpenProjectToolsMsg asks the shell to open its native project setup review.
@@ -155,6 +168,10 @@ func (s *WorkspaceSettingsSurface) CancelCodeTools() {
 	}
 }
 
+// working reports a read or removal that the person is waiting for. A quiet
+// plan check is not one: an explicit action replaces it.
+func (r *codeToolsSettingsState) working() bool { return r.busy && !r.quiet }
+
 func (m *Model) cancelCodeTools() {
 	r := &m.codeTools
 	if r.cancel != nil {
@@ -162,21 +179,66 @@ func (m *Model) cancelCodeTools() {
 		r.cancel = nil
 	}
 	r.generation++
-	r.busy, r.preview, r.prompt = false, nil, nil
+	r.busy, r.quiet, r.preview, r.prompt = false, false, nil, nil
 }
 
 func (m *Model) beginCodeTools(operation string, ids []string, unused bool) tea.Cmd {
+	return m.startCodeTools(operation, ids, unused, 0)
+}
+
+// Saved language changes reach the project plan after the core checks the
+// project again. Read the plan a bounded number of times until it changes.
+const (
+	projectPlanChecks = 20
+	projectPlanPause  = 250 * time.Millisecond
+)
+
+// RefreshProjectAfterSave starts the plan checks after a save that changed
+// the language configurations. It returns nil for any other save.
+func (s *WorkspaceSettingsSurface) RefreshProjectAfterSave() tea.Cmd {
+	if s == nil || s.model == nil || !s.model.codeTools.planSaved {
+		return nil
+	}
+	s.model.codeTools.planSaved = false
+	return s.model.followProjectPlan()
+}
+
+// followProjectPlan reads the project plan again after a saved language
+// change, so This project shows the new state without a manual Refresh.
+func (m *Model) followProjectPlan() tea.Cmd {
+	r := &m.codeTools
+	if r.service == nil {
+		return nil
+	}
+	r.planChecks, r.planAfter = projectPlanChecks, r.inventory.Project.Generation
+	return m.nextProjectPlanCheck()
+}
+
+// nextProjectPlanCheck never replaces a removal review or a running read;
+// a running read continues the checks when its result arrives.
+func (m *Model) nextProjectPlanCheck() tea.Cmd {
+	r := &m.codeTools
+	if r.planChecks <= 0 || r.busy || r.preview != nil || r.prompt != nil {
+		return nil
+	}
+	r.planChecks--
+	return m.startCodeTools("refresh", nil, false, projectPlanPause)
+}
+
+func (m *Model) startCodeTools(operation string, ids []string, unused bool, pause time.Duration) tea.Cmd {
 	r := &m.codeTools
 	if r.busy || r.service == nil {
 		return nil
 	}
-	preview := r.preview
+	preview, notice := r.preview, r.notice
 	m.cancelCodeTools()
-	r.busy, r.notice = true, "Loading tools…"
-	if operation == "preview" {
+	r.busy, r.quiet, r.notice = true, pause > 0, "Loading tools…"
+	switch {
+	case r.quiet:
+		r.notice = notice
+	case operation == "preview":
 		r.notice = "Preparing removal review…"
-	}
-	if operation == "remove" {
+	case operation == "remove":
 		r.notice = "Removing reviewed tools…"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -185,6 +247,14 @@ func (m *Model) beginCodeTools(operation string, ids []string, unused bool) tea.
 	return func() tea.Msg {
 		defer cancel()
 		out := CodeToolsResultMsg{Target: m, Generation: generation, Operation: operation}
+		if pause > 0 {
+			timer := time.NewTimer(pause)
+			select {
+			case <-ctx.Done():
+			case <-timer.C:
+			}
+			timer.Stop()
+		}
 		if out.Err = ctx.Err(); out.Err != nil {
 			return out
 		}
@@ -219,8 +289,13 @@ func (m *Model) applyCodeToolsResult(msg CodeToolsResultMsg) tea.Cmd {
 		r.cancel()
 		r.cancel = nil
 	}
-	r.busy, r.notice = false, ""
+	quiet := r.quiet
+	r.busy, r.quiet = false, false
+	if !quiet {
+		r.notice = ""
+	}
 	if msg.Err != nil {
+		r.planChecks = 0
 		r.notice = "Could not " + map[string]string{"preview": "review removal", "remove": "remove tools", "refresh": "read tools"}[msg.Operation] + ". " + msg.Err.Error() + " Choose Refresh to read the current tools."
 		if msg.Operation == "remove" {
 			r.detail = ""
@@ -241,8 +316,11 @@ func (m *Model) applyCodeToolsResult(msg CodeToolsResultMsg) tea.Cmd {
 		if msg.Operation == "remove" {
 			r.detail, r.notice = "", "Reviewed tools removed."
 		}
+		if plan := r.inventory.Project; plan.State == insight.AssemblyReady && plan.Generation > r.planAfter {
+			r.planChecks = 0
+		}
 	}
-	return nil
+	return m.nextProjectPlanCheck()
 }
 
 func (s *WorkspaceSettingsSurface) codeToolsPromptRelevant(msg PromptMsg) bool {
@@ -255,6 +333,9 @@ func (s *WorkspaceSettingsSurface) codeToolsPromptRelevant(msg PromptMsg) bool {
 func (s *WorkspaceSettingsSurface) handleCodeToolsAction(action ui.Action) ui.EventResult {
 	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 	m := s.model
+	if m != nil && m.codeTools.quiet {
+		m.cancelCodeTools()
+	}
 	if m == nil || m.selected != catLanguageServers || m.codeTools.busy {
 		return result
 	}

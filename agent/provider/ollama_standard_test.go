@@ -426,6 +426,21 @@ func TestOllamaEncodeRequestToolCallsUseObjectArguments(t *testing.T) {
 	}
 }
 
+func TestOllamaParallelToolResultsKeepTheirNamesAndIDs(t *testing.T) {
+	messages := []ChatMessage{
+		{Role: "assistant", ToolCalls: []ToolCall{
+			{ID: "first", Type: "function", Function: FunctionCall{Name: "read_file", Arguments: `{"path":"file"}`}},
+			{ID: "second", Type: "function", Function: FunctionCall{Name: "multi_tool_use.parallel", Arguments: `{}`}},
+		}},
+		{Role: "tool", ToolCallID: "second", ToolError: true, Content: "cannot complete batch"},
+		{Role: "tool", ToolCallID: "first", Content: "file evidence"},
+	}
+	got, err := encodeOllamaMessages(messages)
+	if err != nil || len(got) != 3 || got[1]["tool_name"] != "multi_tool_use_parallel" || got[1]["tool_call_id"] != "second" || got[2]["tool_name"] != "read_file" || got[2]["tool_call_id"] != "first" {
+		t.Fatalf("lost tool associations: %+v %v", got, err)
+	}
+}
+
 func TestOllamaStreamThroughMislabeledJSONWithToolCalls(t *testing.T) {
 	// Full pipeline: ollama.com labels its NDJSON stream "application/json"
 	// and the model answers with a tool call carrying object arguments.

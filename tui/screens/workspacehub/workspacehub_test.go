@@ -22,6 +22,10 @@ func paint(t *testing.T, component ui.Component, w, h int) string {
 	host.Resize(w, h)
 	host.MarkLayout()
 	host.Layout()
+	return hostText(host, w, h)
+}
+
+func hostText(host *ui.Host, w, h int) string {
 	buf := surface.NewCellBuffer(w, h)
 	host.Paint(buf)
 	var text strings.Builder
@@ -34,6 +38,83 @@ func paint(t *testing.T, component ui.Component, w, h int) string {
 		text.WriteByte('\n')
 	}
 	return text.String()
+}
+
+func TestAgentDetailsReadableAtEveryWidth(t *testing.T) {
+	now := time.Date(2026, 2, 1, 13, 30, 0, 0, time.Local)
+	first := now.AddDate(-1, 0, 0).UnixNano()
+	points := []projectstore.ReportPoint{{At: first, Value: 45, Limit: 100}, {At: now.UnixNano(), Value: 80, Limit: 100}}
+	const model = "team/reasoning-production-model-with-an-unusually-long-identifier-v4"
+	const tool = "workspace_search_across_all_registered_projects"
+	d := NewAgentDetails(ui.NewTokenSet(theme.DefaultDark()))
+	d.now = func() time.Time { return now }
+	d.SetData(AgentDetailsData{
+		Title: "Check the build output and explain the final warning", State: "needs attention", Subtitle: model,
+		Read: now, CanDelete: true,
+		Report: projectstore.AgentReport{
+			Spend: points, Context: points, CostUSD: 80, Requests: 12000, UnknownCost: 2000,
+			Prompts: 3200, Steering: 1700, ToolCalls: 4321, DatabaseBytes: 12345678, Unreadable: 2,
+			Tools:  []projectstore.ToolCount{{Name: tool, Calls: 4321, Errors: 222}},
+			Models: []projectstore.ModelCost{{ModelID: model, CostUSD: 80, Requests: 12000, InputTokens: 6400000}},
+		},
+		Facts: []DetailFact{
+			{Label: "Context summary", Value: "Check the entire report including the final warning.\nSecond paragraph."},
+			{Label: "Active request", Value: "部署" + model},
+		},
+		Usage: []DetailFact{{Value: "This agent", Heading: true}, {Label: "Last request cache", Value: "83% from cache"}},
+	})
+	for _, w := range []int{23, 24, 34, 40, 55, 80, 96, 124, 160} {
+		th := theme.DefaultLight()
+		icons := w%2 == 1 || w == 96
+		th.Tree.Config.UseNerdFont = &icons
+		d.SetTokens(ui.NewTokenSet(th))
+		host := ui.NewHost(th, d)
+		host.Resize(w, 180)
+		host.Layout()
+		screen := hostText(host, w, 180)
+		if strings.Contains(screen, "\uf1b3") != icons {
+			t.Fatalf("width %d: model icon does not match font choice", w)
+		}
+		flat := strings.Join(strings.Fields(screen), "")
+		for _, want := range []string{"finalwarning", "needsattention", "2,000", "not", "10,000pricedrequests", "now80%of100",
+			"peak80%", "Feb1,202513:30", "Feb113:30", "Failedrequests", tool, "4,321", "222failed",
+			"Conversation", "12,000requests", "6.4Min", "Theirnumbersarenotshown.", "Contextsummary",
+			"includingthefinalwarning.", "Secondparagraph.", "部署" + model, "Lastrequestcache", "83%fromcache"} {
+			if !strings.Contains(flat, want) {
+				t.Fatalf("width %d lost %q:\n%s", w, want, strings.TrimSpace(screen))
+			}
+		}
+		if strings.Contains(screen, "…") || strings.Count(flat, model) != 3 || strings.Count(flat, "Feb1,202513:30") != 2 || strings.Count(flat, "Feb113:30") != 2 {
+			t.Fatalf("width %d clipped details:\n%s", w, strings.TrimSpace(screen))
+		}
+	}
+}
+
+func TestAgentDetailsScrollToLastLineAfterResize(t *testing.T) {
+	d := NewAgentDetails(ui.NewTokenSet(theme.DefaultDark()))
+	d.SetData(AgentDetailsData{
+		Title: "Review", Problem: "History unavailable. Check the connection and try again.",
+		Facts:     []DetailFact{{Label: "Summary", Value: strings.Repeat("More information. ", 50) + "\nFinal decision."}},
+		CanDelete: true,
+	})
+	host := ui.NewHost(theme.DefaultDark(), d)
+	for _, w := range []int{100, 32, 60} {
+		host.Resize(w, 10)
+		host.MarkLayout()
+		host.Layout()
+		host.Focus(AgentDetailsID)
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyEnd})
+		screen := hostText(host, w, 10)
+		for _, want := range []string{"Final decision.", "[ Back ]", "[ Open agent ]", "[ Delete ]"} {
+			if !strings.Contains(screen, want) {
+				t.Fatalf("End at %d columns: missing %q:\n%s", w, want, screen)
+			}
+		}
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyHome})
+		if top := hostText(host, w, 10); !strings.Contains(top, "try again.") || strings.Contains(top, "…") {
+			t.Fatalf("Home at %d columns:\n%s", w, top)
+		}
+	}
 }
 
 func usageReport(now time.Time) projectstore.UsageReport {
@@ -321,6 +402,44 @@ func TestNewHubShowsNoticesByDefault(t *testing.T) {
 	screen := paint(t, hub, 100, 12)
 	if !strings.Contains(screen, "Notices page") || strings.Contains(screen, "Agents page") || strings.Contains(screen, "Tabs page") {
 		t.Fatalf("new hub does not paint the Notices page:\n%s", screen)
+	}
+}
+
+func TestWorkspaceUnsavedLink(t *testing.T) {
+	for _, width := range []int{32, 70, 150} {
+		tokens := ui.NewTokenSet(theme.DefaultDark())
+		hub := New(tokens, map[Tab]ui.Component{
+			TabNotices: ui.NewButton("notices-page", "Notices page", "noop"),
+			TabAgents:  ui.NewButton("agents-page", "Agents page", "noop"),
+		})
+		host := ui.NewHost(theme.DefaultDark(), hub)
+		hub.SetFocusHandler(host.Focus, host.Focused)
+		hub.SetDockHeaderInset(9)
+		hub.SetUnsavedCount(12)
+		host.Resize(width, 9)
+		for _, tab := range []Tab{TabNotices, TabAgents} {
+			hub.SetActive(tab)
+			host.MarkLayout()
+			host.Layout()
+			screen := hostText(host, width, 9)
+			link := hub.unsaved.Bounds()
+			if !strings.Contains(screen, "Unsaved documents (12)") || link.Y >= hub.Page(tab).Bounds().Y ||
+				(link.Y == 0 && (link.X < hub.strip.Bounds().W || link.X+link.W > width-9)) {
+				t.Fatalf("misplaced link at %d columns:\n%s", width, screen)
+			}
+		}
+		host.Focus(StripID)
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+		result := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if result.Action == nil || result.Action.ID != ActionUnsaved {
+			t.Fatalf("Tab and Enter did not open unsaved documents: %+v", result)
+		}
+		hub.SetUnsavedCount(0)
+		host.MarkLayout()
+		host.Layout()
+		if host.Focused() != StripID || !hub.unsaved.Bounds().Empty() || strings.Contains(hostText(host, width, 9), "Unsaved") {
+			t.Fatal("the hidden link retained focus or space")
+		}
 	}
 }
 

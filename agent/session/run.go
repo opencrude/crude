@@ -1007,6 +1007,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		return s.commitRootCompaction(o.ID, compactionRevision, commit, &checkpointEpoch)
 	}
 	ag.CompactionRequest = func() string { return o.takeCompactionRequest(turnGeneration) }
+	ag.FinishCompactionRequest = func(id string) { o.finishCompactionRequest(turnGeneration, id) }
 	ag.CompactionWake = o.compactionPending
 	ag.Checkpoint = func(archive, active []provider.ChatMessage) error {
 		s.msgsMu.Lock()
@@ -2116,7 +2117,7 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 		message := &retained[i]
 		var target **provider.ChatMessage
 		switch message.InternalID {
-		case input.InternalID + "-references":
+		case input.InternalID + provider.InputReferencesSuffix:
 			target = &references
 		case input.InternalID + "-context":
 			target = &turnContext
@@ -2135,7 +2136,7 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 		for _, replacement := range []struct {
 			suffix string
 			target **provider.ChatMessage
-		}{{"-references", &references}, {"-context", &turnContext}} {
+		}{{provider.InputReferencesSuffix, &references}, {"-context", &turnContext}} {
 			suffix, target := replacement.suffix, replacement.target
 			if *target != nil {
 				continue
@@ -2170,7 +2171,7 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 				}
 				return result, inputPreparationError{err, "Stop the run. Send a new message with the attachments."}
 			}
-			message.InternalID = input.InternalID + "-references"
+			message.InternalID = input.InternalID + provider.InputReferencesSuffix
 			message.Origin, message.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
 			message.Collaboration = nil
 		}
@@ -2194,6 +2195,11 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 			}
 			// Project only new selections; never resample retained evidence.
 			policy := tools.MediaReadPolicy{Model: category.Model, Standard: connection.ProtocolID(), Modalities: category.ModelModalities}
+			if policy.CanReadVideo(part) {
+				// Project at the request boundary so a model can request other
+				// intervals without reopening the selected file.
+				continue
+			}
 			if references == nil && policy.NeedsPreview(modality, part.MimeType) {
 				summary, images, previewErr := policy.Preview(ctx, part.MimeType, part.Data, 0)
 				if previewErr != nil {
@@ -2482,6 +2488,7 @@ referencesLoop:
 					part.Type, part.Data = "video", data
 				}
 				media = &part
+				ref.Mime = mime
 				ref.Content = ""
 			}
 		default:

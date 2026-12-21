@@ -226,6 +226,7 @@ func (m *App) closePDFTab(id window.TabID) {
 // It reports a change.
 func (m *App) configurePDFGraphics(screen *pdfview.Screen) bool {
 	graphics := m.terminalGraphics()
+	screen.SetSixelCopy(m.terminals.images.sixelCopy)
 	original := screen.SetOriginalColors(m.editor.settings.DocumentColorsOrDefault() == setting.DocumentColorsOriginal)
 	return screen.SetImageGraphics(graphics.Protocol, graphics.CellWidth, graphics.CellHeight) || original
 }

@@ -477,6 +477,22 @@ func (m ChatMessage) IsGenuineUserInput() bool {
 	return m.EffectiveOrigin() == OriginHuman || m.EffectiveOrigin() == OriginHumanSteering
 }
 
+// InputReferencesSuffix identifies the immutable attachments of one input.
+const InputReferencesSuffix = "-references"
+
+// ReferenceInputID returns the owner of a hidden attachment message, never
+// an identity inferred from a label or from the text of the attachment.
+func (m ChatMessage) ReferenceInputID() string {
+	if m.Role != "user" || m.EffectiveOrigin() != OriginRuntimeContext || m.EffectiveVisibility() != VisibilityContextOnly {
+		return ""
+	}
+	id, ok := strings.CutSuffix(m.InternalID, InputReferencesSuffix)
+	if !ok {
+		return ""
+	}
+	return id
+}
+
 func defaultMessageOrigin(role string) MessageOrigin {
 	switch role {
 	case "assistant":
@@ -674,6 +690,10 @@ type StreamOptions struct {
 }
 
 type ChatRequest struct {
+	projection requestProjection
+	// Only the final encoded request can authorize a local video function.
+	videoDelivery             VideoDelivery
+	omittedInputs             modelCap
 	Model                     string         `json:"model"`
 	Messages                  []ChatMessage  `json:"messages"`
 	Tools                     []ToolDef      `json:"tools,omitempty"`

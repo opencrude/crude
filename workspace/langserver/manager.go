@@ -146,6 +146,8 @@ type Manager struct {
 	stoppedServers              map[string]bool // explicit stops for this workspace lifetime
 	activeFilePath              string
 	activeRootURI               string
+	activeServer                string
+	activeTeardown              bool
 	activeConnected             bool
 	activeError                 string
 	activeStatus                insight.LSPStatus
@@ -261,6 +263,8 @@ func (m *Manager) applyAggregateStateLocked(state lspClientState) {
 	m.activeStatus = state.status
 	m.activeConnected = state.status == insight.LSPConnected
 	m.activeError = state.err
+	m.activeServer = state.cmd
+	m.activeTeardown = state.teardownErr != nil
 	if state.rootURI != "" {
 		m.activeRootURI = state.rootURI
 	}
@@ -514,27 +518,11 @@ func lspStatusLabel(status insight.LSPStatus) string {
 }
 
 func (m *Manager) activeServerNameLocked() string {
-	if state, ok := m.activeFileStateLocked(); ok {
-		return state.cmd
-	}
-	keys := make([]string, 0, len(m.states))
-	for key := range m.states {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if state := m.states[key]; state.status == insight.LSPConnected {
-			return state.cmd
-		}
-	}
-	for _, key := range keys {
-		return m.states[key].cmd
-	}
-	return ""
+	return m.activeServer
 }
 
 func (m *Manager) isFailedLocked() bool {
-	return !m.activeFileWaitingLocked() &&
+	return m.activeTeardown || !m.activeFileWaitingLocked() &&
 		(m.activeStatus == insight.LSPFailed || m.activeError != "" && m.activeStatus != insight.LSPConnected)
 }
 
