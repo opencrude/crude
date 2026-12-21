@@ -191,7 +191,7 @@ func ListCompactionRecords(db *sql.DB, sessionID, agentID string) ([]CompactionR
 		       started_at, updated_at, ended_at, writer
 		FROM context_compactions
 		WHERE session_id = ? AND (? = '' OR agent_id = ?)
-		ORDER BY started_at, operation_id`, sessionID, agentID, agentID)
+		ORDER BY started_at, rowid`, sessionID, agentID, agentID)
 	if err != nil {
 		return nil, err
 	}

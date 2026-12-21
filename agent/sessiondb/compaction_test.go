@@ -115,3 +115,29 @@ func TestInterruptedCompactionKeepsExactPersistedSourceContext(t *testing.T) {
 		t.Fatalf("records=%+v err=%v", records, err)
 	}
 }
+
+// Two operations can start in the same clock tick, as on Windows, where
+// the clock is coarse. The history keeps the order they were saved in,
+// not the order of their random operation IDs.
+func TestCompactionHistoryKeepsSaveOrderWithinOneClockTick(t *testing.T) {
+	db := OpenAndMigrateAt(t.TempDir())
+	t.Cleanup(func() { _ = db.Close() })
+	if err := CreateSessionRow(db, "session"); err != nil {
+		t.Fatal(err)
+	}
+	tick := time.Unix(0, 1_700_000_000_000_000_000)
+	for _, id := range []string{"compact-z-first", "compact-a-second"} {
+		record := CompactionRecord{OperationID: id, SessionID: "session", AgentID: "root", Trigger: "requested", Role: "root",
+			State: CompactionCompleted, StartedAt: tick, UpdatedAt: tick}
+		if err := SaveCompactionRecord(db, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	records, err := ListCompactionRecords(db, "session", "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[0].OperationID != "compact-z-first" || records[1].OperationID != "compact-a-second" {
+		t.Fatalf("history order = %+v", records)
+	}
+}
