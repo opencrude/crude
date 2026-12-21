@@ -63,6 +63,20 @@ func FileVersionMatches(path string, expected os.FileInfo, version string) bool 
 	return err == nil && digest == hex.EncodeToString(sum[:])
 }
 
+// SameChangeVersion reports whether two FileChangeVersion tokens name the
+// same file revision, as when a view restores a saved position. A token made
+// within two seconds of a write carries a digest, and a later token for the
+// same file does not. The metadata must match, and the digests must match
+// when both tokens have one.
+func SameChangeVersion(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	metaA, digestA, hashedA := strings.Cut(a, digestSeparator)
+	metaB, digestB, hashedB := strings.Cut(b, digestSeparator)
+	return metaA == metaB && (!hashedA || !hashedB || digestA == digestB)
+}
+
 const (
 	changeDigestLimit = 16 << 20
 	digestSeparator   = "+"

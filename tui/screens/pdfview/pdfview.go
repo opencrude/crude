@@ -32,6 +32,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/usertext"
+	"crude/workspace/fileio"
 )
 
 // CloseAction asks the shell to close this pane. The Screen never closes
@@ -558,7 +559,7 @@ func (s *Screen) applyOpen(res *openResult) bool {
 	s.doc, s.release, s.info = res.doc, res.release, res.doc.Info()
 	s.info.Pages = slices.Clone(s.info.Pages)
 	s.version = res.version
-	if place := s.remembered; place.Valid() && place.Version == s.version && place.Page < len(s.info.Pages) {
+	if place := s.remembered; place.Valid() && fileio.SameChangeVersion(place.Version, s.version) && place.Page < len(s.info.Pages) {
 		s.resumePage, s.resumeFraction, s.hasPosition = place.Page, place.Fraction, true
 	}
 	s.remembered = Place{}
