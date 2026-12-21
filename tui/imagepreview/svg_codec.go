@@ -201,9 +201,12 @@ func compileEngine(ctx context.Context, gz []byte, cache wazero.CompilationCache
 }
 
 type svgDocument struct {
-	ctx           context.Context
-	cancel        context.CancelFunc
-	module        api.Module
+	ctx    context.Context
+	cancel context.CancelFunc
+	module api.Module
+	// ExportedFunction allocates a call engine and its own Wasm stack. A
+	// document has one exclusive worker; never share these across modules.
+	exports       map[string]api.Function
 	width, height float64
 	missing       []string
 }
@@ -267,7 +270,18 @@ func instantiate(ctx context.Context, engine svgEngine, timeout error) (*svgDocu
 // call uses the fixed ABI in tools/svgcodec/src/lib.rs. Never show a guest
 // trap or stack trace as part of the document.
 func (d *svgDocument) call(name string, args ...uint64) (uint64, error) {
-	results, err := d.module.ExportedFunction(name).Call(d.ctx, args...)
+	fn := d.exports[name]
+	if fn == nil {
+		fn = d.module.ExportedFunction(name)
+		if fn == nil {
+			return 0, errors.New("the renderer does not support this operation")
+		}
+		if d.exports == nil {
+			d.exports = make(map[string]api.Function)
+		}
+		d.exports[name] = fn
+	}
+	results, err := fn.Call(d.ctx, args...)
 	if err != nil {
 		if cause := context.Cause(d.ctx); cause != nil {
 			return 0, cause

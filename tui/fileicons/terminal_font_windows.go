@@ -30,9 +30,8 @@ func terminalFonts() fontSupport {
 	if !ok {
 		return fontSupport{}
 	}
-	// Both Windows Terminal and the installed profile default to 12 pt
-	// (16 logical pixels). The graphics grid is virtual even at this size.
-	fonts := installedNerdFont(firstFamily(face), registryFontFiles, 16)
+	// The graphics grid uses virtual pixels at every font size.
+	fonts := installedNerdFont(firstFamily(face), registryFontFiles, true)
 	fonts.crude = listsFamily(face, crudeFamily) && installedCrudeFont(registryFontFiles)
 	return fonts
 }

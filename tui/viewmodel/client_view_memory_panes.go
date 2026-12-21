@@ -14,6 +14,8 @@ import (
 
 	"crude/text/indentation"
 	"crude/tui/editor"
+	"crude/tui/screens/pdfview"
+	"crude/tui/textsource"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/workspace/document"
@@ -42,10 +44,26 @@ func (m *App) captureViewPanes() ([]viewstate.Pane, *viewstate.PaneNode, int, bo
 				len(tab.Resource.ID) > viewstate.MaxPathBytes {
 				continue
 			}
+			if len(panes[i].Files) >= viewstate.MaxFilesPerPane {
+				break
+			}
 			panes[i].Files = append(panes[i].Files, tab.Resource.ID)
-		}
-		if len(panes[i].Files) > viewstate.MaxFilesPerPane {
-			panes[i].Files = panes[i].Files[:viewstate.MaxFilesPerPane]
+			if pdf := m.panes.pdfView(tab.ID); pdf != nil {
+				if pos := pdf.Place(); pos.Valid() {
+					if panes[i].PDF == nil {
+						panes[i].PDF = make(map[string]pdfview.Place)
+					}
+					panes[i].PDF[tab.Resource.ID] = pos
+				}
+			}
+			if view := m.panes.largeView(tab.ID); view != nil {
+				if pos := view.Place(); pos.Version != "" {
+					if panes[i].Places == nil {
+						panes[i].Places = make(map[string]textsource.Place)
+					}
+					panes[i].Places[tab.Resource.ID] = pos
+				}
+			}
 		}
 		if active := m.Win.GroupActiveTab(group); active != nil && active.Resource.Kind == window.ResourceDocument && slices.Contains(panes[i].Files, active.Resource.ID) {
 			panes[i].Active = active.Resource.ID
@@ -114,6 +132,18 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 		for _, path := range pane.Files {
 			if clean, ok := m.rememberedEditorPath(path); ok {
 				panes[i].Files = append(panes[i].Files, clean)
+				if pos, ok := pane.PDF[path]; ok {
+					if panes[i].PDF == nil {
+						panes[i].PDF = make(map[string]pdfview.Place)
+					}
+					panes[i].PDF[clean] = pos
+				}
+				if pos, ok := pane.Places[path]; ok {
+					if panes[i].Places == nil {
+						panes[i].Places = make(map[string]textsource.Place)
+					}
+					panes[i].Places[clean] = pos
+				}
 				if c, ok := pane.Indentation[path]; ok {
 					if panes[i].Indentation == nil {
 						panes[i].Indentation = make(map[string]indentation.Choices)
@@ -183,6 +213,8 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 			msg.entryFile = entryFile
 			msg.restoring = true
 			msg.folds = pane.Folds
+			msg.places = pane.Places
+			msg.pdfPlaces = pane.PDF
 			msg.indentation = pane.Indentation
 			msg.restoreForeground = restoreForeground
 			return msg
@@ -264,6 +296,12 @@ func (m *App) paneMemoryMark() uint64 {
 		fmt.Fprintf(h, "%d:", i)
 		for _, path := range pane.Files {
 			fmt.Fprintf(h, "%s|", path)
+			if pos, ok := pane.PDF[path]; ok {
+				fmt.Fprintf(h, "D%s:%d:%g", pos.Version, pos.Page, pos.Fraction)
+			}
+			if pos, ok := pane.Places[path]; ok {
+				fmt.Fprintf(h, "P%s:%d:%d", pos.Version, pos.Top, pos.Caret)
+			}
 			if i < len(groups) {
 				if view := m.groupEditorView(groups[i], path); view != nil {
 					fmt.Fprintf(h, "F%dI%d", view.Editor.FoldGeneration(), view.Editor.IndentationGeneration())

@@ -52,7 +52,8 @@ func (m *modelHandoffVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF5:
-			cmd := m.App.openWorkspaceTabs("agent:child")
+			bindDetailFixture(m.App, "root")
+			cmd := m.App.showAgentDetails("child")
 			m.App.forceFrame()
 			return m, cmd
 		case tea.KeyF3:

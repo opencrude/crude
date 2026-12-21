@@ -183,3 +183,37 @@ func TestNamedEncodingConversionPreservesDraftUndoAndSafety(t *testing.T) {
 	}
 	documentText(t, f.documents, snap.ID, string(before))
 }
+
+func TestUTF16DiskSizeDoesNotRejectFittingDocument(t *testing.T) {
+	f := newReviewedFixture(t)
+	s := f.documents
+	saves := docsave.New()
+	t.Cleanup(saves.Close)
+	s.mu.Lock()
+	s.saves = saves
+	s.mu.Unlock()
+	text := bytes.Repeat([]byte("0123456789\n"), 950000)
+	raw, err := textencoding.EncodeText(text, textencoding.UTF16LE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(filepath.Dir(f.path), "wide.txt")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.OpenPath(f.owner, path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Encoding != textencoding.UTF16LE || !bytes.Equal(snap.Text, text) {
+		t.Fatal("wrong decoded contents")
+	}
+	edit := documentEdit(t, s, f.owner, snap.ID, "replace", snap.Revision, 0, 1, "X")
+	if _, err = s.Save(t.Context(), f.owner, snap.ID, edit.Revision, docsave.Manual); err != nil {
+		t.Fatal(err)
+	}
+	raw[2] = 'X'
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, raw) {
+		t.Fatal("did not preserve UTF-16", err)
+	}
+}

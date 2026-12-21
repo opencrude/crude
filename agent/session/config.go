@@ -504,10 +504,17 @@ func (c *Config) MemoryCategory() CategoryConfig {
 // value. Only the model binding is inherited; consent and policy stay local
 // to Auto Review and never flow from the Errand role.
 func (s *Session) permissionReviewSettingsLocked() setting.AutoPermission {
+	return s.reviewSettingsLocked(s.ReviewOverride())
+}
+
+func (s *Session) reviewSettingsLocked(override string) setting.AutoPermission {
 	if s.cfg == nil {
 		return setting.AutoPermission{}
 	}
 	settings := s.cfg.Safety.AutoPermission.Normalized()
+	if override != "" {
+		settings.Enabled = override
+	}
 	if settings.Enabled == "on" && s.workspaceCfg != nil {
 		// Use the human-owned workspace binding, not a session override
 		// or the Main Agent that Errand itself might use for ordinary work.

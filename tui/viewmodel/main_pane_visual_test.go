@@ -13,16 +13,20 @@ import (
 	"crude/workspace"
 )
 
-// Run only through scripts/tuishot.sh with this isolated test binary. All
+// Run only through scripts/tuishot with this isolated test binary. All
 // pointer/key behavior is production; F7 changes theme and F9 verifies/exits.
 func TestMainPaneVisualAcceptance(t *testing.T) {
-	if mode := os.Getenv("CRUDE_VISUAL_MAIN_PANES"); mode != "1" && mode != "restore" {
+	mode := os.Getenv("CRUDE_VISUAL_MAIN_PANES")
+	if mode != "1" && mode != "restore" && mode != "close" {
 		t.Skip("dedicated sequential terminal capture")
 	}
 	app, ws := newRealShellApp(t)
 	defer ws.Close()
 	app.Tree.Visible = false
 	for _, id := range []string{"Alpha", "Beta"} {
+		if mode == "close" && id == "Beta" {
+			break
+		}
 		sess := workspace.NewSession(id, t.TempDir(), nil, nil)
 		app.ws.SessionsByAgent()[id] = sess
 		app.AddOrchestrator(id)
@@ -39,14 +43,20 @@ func TestMainPaneVisualAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if os.Getenv("CRUDE_VISUAL_MAIN_PANES") == "restore" {
+	switch mode {
+	case "close":
+		runAppCommand(t, app, app.launcherNewSession())
+		app.AgentView.ActiveNode().Label = "Empty"
+		app.syncAgentWindowTabs()
+		openEditorTabs(t, app, "main.go")
+	case "restore":
 		app.minimizeAgent("Alpha")
 		for id, title := range map[string]string{"saved-a": "Review changes", "saved-b": "Fix terminal resize"} {
 			seedWorkspaceSession(t, app, id, title)
 			saveAgentHistory(t, app, id, title, "Reviewed the changes", "completed")
 		}
 		app.workspaces.sessions.stale = true
-	} else {
+	default:
 		openEditorTabs(t, app, "main.go", "notes.md")
 	}
 	model := &mainPaneVisualModel{App: app, t: t}
@@ -54,6 +64,10 @@ func TestMainPaneVisualAcceptance(t *testing.T) {
 	app.SetProgram(program)
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
+	}
+	if mode == "close" && (app.Win.TabCount() != 1 || ws.AgentMgr.Count() != 1 ||
+		app.activeAgentTabID() != "Alpha" || app.composer.input.Value() != "Alpha draft stays with this session") {
+		t.Fatal("expected only Alpha with the original draft after both closes")
 	}
 }
 

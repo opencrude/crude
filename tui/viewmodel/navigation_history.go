@@ -37,7 +37,9 @@ func (m *App) currentNavLocation() (placenav.Location, bool) {
 	} else if v := m.editorView(tab.ID); v != nil {
 		loc.Path = v.Path
 		loc.Caret, loc.ScrollY = v.Editor.Caret()
-	} else if isViewerTab(tab) || isLargeTab(tab) {
+	} else if v := m.panes.largeView(tab.ID); v != nil {
+		loc.Path, loc.Window = tab.Resource.ID, v.Place()
+	} else if isViewerTab(tab) {
 		loc.Path = tab.Resource.ID
 	}
 	return loc, true
@@ -165,6 +167,9 @@ func (m *App) restoreNavLocation(loc placenav.Location) tea.Cmd {
 			m.recordNavigationLanding()
 			return cmd
 		}
+		if large := m.panes.largeView(loc.Tab); large != nil && large.Doc().Path() == loc.Path {
+			large.Restore(loc.Window)
+		}
 		if v := m.editorView(loc.Tab); v != nil && loc.Path != "" {
 			v.Editor.RestoreCaret(loc.Caret, loc.ScrollY)
 		}
@@ -202,6 +207,11 @@ func (m *App) restoreNavLocation(loc placenav.Location) tea.Cmd {
 
 // applyNavRestore positions a view reopened by Go Back or Go Forward.
 func (m *App) applyNavRestore(loc *placenav.Location) {
+	if large := m.activeLargeView(); loc != nil && large != nil && large.Doc().Path() == loc.Path {
+		large.Restore(loc.Window)
+		m.recordNavigationLanding()
+		return
+	}
 	if loc == nil || m.EditorState.Editor == nil || m.EditorState.ActiveView != loc.Path {
 		return
 	}

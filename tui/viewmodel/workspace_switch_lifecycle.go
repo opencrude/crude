@@ -61,6 +61,9 @@ func sameWorkspaceRoot(current, candidate string) bool {
 // domain starts tearing down. The old tree watcher is stopped synchronously,
 // while git and launcher work already in flight becomes stale immediately.
 func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
+	m.cancelDesktopDrop()
+	m.stopOutgoing()
+	m.viewer.handoff, m.viewer.ready = nil, nil
 	m.resetHeaderUsage()
 	m.closeProjectTools()
 	m.closeEditorGhost()
@@ -100,6 +103,13 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	m.workspaces.cancelActivity()
 	m.composer.cancelAttachmentOpen()
 	m.images.cancelLoad()
+	if m.subPaneProjections != nil {
+		for _, p := range m.subPaneProjections.projections {
+			if p.review != nil && p.review.cancel != nil {
+				p.clearTurnReview()
+			}
+		}
+	}
 	m.cancelClientIOOperations()
 	m.resetLSPRequestContext()
 	m.git.refreshGen.Add(1)
@@ -166,6 +176,7 @@ func (m *App) finishWorkspaceSwitch() {
 	m.FocusStack = NewFocusStack()
 	m.ActiveSession = nil
 	m.agents.stopping = nil
+	m.agents.closing = nil
 	m.agents.privacyPending = ""
 	for len(m.agents.prompts) > 0 {
 		m.removeAgentPrompt(m.agents.prompts[0])
@@ -183,6 +194,7 @@ func (m *App) finishWorkspaceSwitch() {
 	m.resetImageResidency()
 	m.panes.closeRenderingViews()
 	m.panes.layout = nil
+	m.panes.closedFiles = nil
 	m.panes.filePicker = nil
 	if m.sessions.projections != nil {
 		m.sessions.projections.items = nil

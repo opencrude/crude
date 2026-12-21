@@ -7,6 +7,10 @@ The root `go.mod` replaces the module with this folder.
 
 ## Local changes
 
+- Keep an incomplete OSC 72 string terminator across input reads. A drop
+  payload can exceed one read; never leak the trailing backslash as a key.
+  `TestDropFramesAcrossReads` covers the framing boundary.
+
 - Cell and string measurement use the shared width profile owned by
   `bubbletea` and `xansi` ([terminal width](../../docs/reference/terminal-width.md)).
   `measured_width_test.go` covers it.

@@ -90,6 +90,7 @@ func (d sessionDisplay) Terminal(p []byte)              { d.s.events.Terminal(p)
 func (d sessionDisplay) Reply(p []byte)                 { d.s.Input(p) }
 func (d sessionDisplay) Graphics(change GraphicsChange) { d.s.events.Graphics(change) }
 func (d sessionDisplay) Clipboard(text string)          { d.s.events.Clipboard(text) }
+func (d sessionDisplay) Drop(fields string)             { d.s.events.Drop(fields) }
 
 // Run connects over carrier and serves the stream until it ends. It returns
 // the shell's Close frame, or the error that ended the link.

@@ -32,7 +32,7 @@ type DetailFact struct {
 }
 
 // AgentDetailsData is what the details page of one agent shows. The live
-// facts are the ones the Tabs page shows; Report is read from the saved
+// facts come from the selected agent; Report is read from the saved
 // conversation. Problem explains a report that could not be read.
 type AgentDetailsData struct {
 	Title    string

@@ -253,7 +253,7 @@ func (m *App) renderPromptHistory() {
 	if len(items) == 0 {
 		items = append(items, statusoverview.Item{ID: "empty", Label: "No prompt history yet. Sent prompts and attachments appear here.", Header: true})
 	}
-	screen := statusoverview.NewStats(m.Theme, statusoverview.Projection{Active: statusoverview.ViewTabs, Views: map[statusoverview.ViewID][]statusoverview.Item{statusoverview.ViewTabs: items}})
+	screen := statusoverview.NewStats(m.Theme, items)
 	screen.SetSearchPlaceholder("Search prompts and attachments")
 	w, h := fitFloatingSize(m.width, m.height, 112, 24, 40, 10)
 	frame := ui.NewWindowFrameWidget(m.Theme, "prompt-history-frame", ui.FrameWindow, "Prompt History", screen, nil, true, w, h)

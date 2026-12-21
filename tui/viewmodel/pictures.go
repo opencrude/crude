@@ -19,6 +19,7 @@ import (
 	"crude/tui/imagepreview"
 	"crude/tui/recolor"
 	"crude/tui/rendering"
+	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/pdfview"
@@ -47,6 +48,7 @@ const (
 // surfaces that render on the UI goroutine.
 type picturesReadyMsg struct {
 	generation uint64
+	graph      bool
 	ring       bool
 	emptyPane  bool
 }
@@ -67,6 +69,8 @@ type pictureState struct {
 	chat       *chatPictures
 	previews   map[pictureFolder]*documentPictures
 	live       map[pictureFolder]*livePictures
+	graphReady func()
+	graphKeys  map[gitpanel.GraphRow]string
 	ringReady  func()
 	ringSpec   ui.RingImage
 	ringKey    string
@@ -176,6 +180,15 @@ func (m *App) refreshPictures() {
 			bus.Send(picturesReadyMsg{generation: generation, emptyPane: true})
 		}
 	}
+	p.graphKeys = nil
+	if m.git.panel != nil {
+		m.git.panel.SetGraphPictures(p)
+	}
+	p.graphReady = func() {
+		if bus != nil {
+			bus.Send(picturesReadyMsg{generation: generation, graph: true})
+		}
+	}
 	p.ringReady = func() {
 		if bus != nil {
 			bus.Send(picturesReadyMsg{generation: generation, ring: true})
@@ -214,9 +227,18 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 		}
 		return
 	}
+	if msg.graph {
+		if m.gitLogVisible() {
+			if host := m.hostOf(gitpanel.HistoryID); host != nil {
+				host.MarkComponentPaint(gitpanel.HistoryID)
+			}
+			m.presentImmediateFrame()
+		}
+		return
+	}
 	if msg.ring {
-		if m.rootHost != nil && m.headerScreen != nil {
-			m.rootHost.MarkComponentPaint(m.headerScreen.ID())
+		if m.rootHost != nil && m.activity.bar != nil {
+			m.rootHost.MarkComponentPaint(m.activity.bar.ID())
 			m.presentImmediateFrame()
 		}
 		return
@@ -259,6 +281,36 @@ func (m *App) emptyPanePicture(body ui.Rect) *ui.Picture {
 	return nil
 }
 
+// GraphPicture shares the document cache and its bounded worker queue.
+// Cache keys describe geometry and palette, never repository data or selection.
+func (p *pictureState) GraphPicture(row gitpanel.GraphRow) *ui.Picture {
+	if p.cache == nil {
+		return nil
+	}
+	key := p.graphKeys[row]
+	if key == "" {
+		if p.graphKeys == nil || len(p.graphKeys) >= 256 {
+			p.graphKeys = make(map[gitpanel.GraphRow]string)
+		}
+		key = fmt.Sprintf("graph:%#v", row)
+		p.graphKeys[row] = key
+	}
+	if entry, ok, _ := p.cache.Lookup(key); ok {
+		return entry.Picture
+	}
+	p.cache.Start(key, func(ctx context.Context) (cachedPicture, error) {
+		canvas, err := row.Draw(ctx)
+		if err != nil {
+			return cachedPicture{}, err
+		}
+		resource, encoded := imagepreview.TerminalResource(canvas, row.Graphics.Protocol)
+		cols := 2 * len(row.Paths)
+		drawing := markdownview.Drawing{Picture: ui.NewPicture(cols, 1, canvas, resource)}
+		return cachedPicture{Drawing: drawing, bytes: int64(cap(canvas.Pix) + encoded + cols*64)}, nil
+	}, p.graphReady)
+	return nil
+}
+
 // RingPicture uses the same worker budget and cache as document pictures.
 // Only the key is retained here. A late result can request a repaint, but
 // only a match for the current pixels, palette and reading can be painted.
@@ -284,8 +336,8 @@ func (p *pictureState) RingPicture(spec ui.RingImage) *ui.Picture {
 			return cachedPicture{}, err
 		}
 		resource, encoded := imagepreview.TerminalResource(canvas, spec.Graphics.Protocol)
-		drawing := markdownview.Drawing{Picture: ui.NewPicture(3, 1, canvas, resource)}
-		return cachedPicture{Drawing: drawing, bytes: int64(cap(canvas.Pix) + encoded + 3*64)}, nil
+		drawing := markdownview.Drawing{Picture: ui.NewPicture(ui.RingColumns, ui.RingRows, canvas, resource)}
+		return cachedPicture{Drawing: drawing, bytes: int64(cap(canvas.Pix) + encoded + ui.RingColumns*ui.RingRows*64)}, nil
 	}, p.ringReady)
 	return nil
 }
@@ -366,6 +418,42 @@ type pictureFiles struct {
 
 var errPictureOutside = errors.New("the image is outside the workspace")
 
+// openRenderedImage uses the same source policy as the thumbnail, then the
+// ordinary file window, including its image snapshot, zoom and phone layout.
+func (m *App) openRenderedImage(link ui.ImageLink) tea.Cmd {
+	if m.Win == nil || m.ws == nil {
+		return nil
+	}
+	kind, target := imagepreview.Classify(link.Destination)
+	options := paneFileOptions{picture: true}
+	switch kind {
+	case imagepreview.SourceFile:
+		base := ""
+		if link.Document != "" {
+			base = path.Dir(link.Document)
+		}
+		files := m.pictureFiles(base, base != "" && !clientPathWithinRoot(m.ws.RootPath(), link.Document))
+		target = files.resolve(target)
+		if !files.allows(target) {
+			m.Feedback.NotifyFailure("Cannot open this image", errPictureOutside)
+			return nil
+		}
+		if tab := m.attachmentTab(target, m.Win.ActiveGroup()); tab != 0 && isImageTab(m.Win.TabByID(tab)) {
+			m.focusAttachmentTab(tab, nil)
+			return nil
+		}
+	case imagepreview.SourceEmbedded:
+		options.embedded, target = target, "Embedded image"
+	default:
+		return nil
+	}
+	return m.openPaneWindow(target, options)
+}
+
+func (f pictureFiles) allows(file string) bool {
+	return clientPathWithinRoot(f.root, file) || f.external && f.base != "" && clientPathWithinRoot(f.base, file)
+}
+
 // resolve makes a path absolute, against the document's folder or the
 // workspace.
 func (f pictureFiles) resolve(target string) string {
@@ -397,13 +485,10 @@ func (f pictureFiles) read(ctx context.Context, target string) ([]byte, error) {
 		}
 		t.mu.Unlock()
 	}
-	switch {
-	case clientPathWithinRoot(f.root, file):
-		return readPaneImage(ctx, f.files, file, false)
-	case f.external && f.base != "" && clientPathWithinRoot(f.base, file):
-		return readPaneImage(ctx, f.files, file, true)
+	if !f.allows(file) {
+		return nil, errPictureOutside
 	}
-	return nil, errPictureOutside
+	return readPaneImage(ctx, f.files, file, !clientPathWithinRoot(f.root, file))
 }
 
 type picturePaths struct {

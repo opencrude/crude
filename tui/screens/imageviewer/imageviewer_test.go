@@ -431,6 +431,19 @@ func TestDragWheelAndCaptureCancellation(t *testing.T) {
 	}
 }
 
+func TestPanUsesFinalReleasePosition(t *testing.T) {
+	s, host := mount(60, 24)
+	s.SetImage(image.NewNRGBA(image.Rect(0, 0, 800, 400)), nil)
+	key(host, '+')
+	key(host, '+')
+	before := s.virtual
+	host.Handle(tea.MouseClickMsg{X: 30, Y: 10, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 21, Y: 10, Button: tea.MouseLeft})
+	if s.virtual.X != before.X-9 || s.virtual.Y != before.Y || host.HasPointerCapture() {
+		t.Fatalf("horizontal drag without a motion report: before=%v after=%v", before, s.virtual)
+	}
+}
+
 func TestImageResidencyRestoresTheCurrentViewport(t *testing.T) {
 	s, host := mount(50, 24)
 	img := image.NewNRGBA(image.Rect(0, 0, 80, 80))

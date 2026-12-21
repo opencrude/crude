@@ -9,6 +9,7 @@ import (
 	"crude/tui/screens/inlay"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/navigation"
+	"crude/tui/screens/shellheader"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/control"
@@ -18,6 +19,10 @@ import (
 // label or an action prefix alone. Async reads/mutations still need the shell's
 // final receipt bridge; Write describes local navigation, not completion.
 func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentID, action string, op ui.ControlOperation) (control.Effect, bool, error) {
+	if action == shellheader.AccessAction || m.agents.headerMenu != nil && owner.window != nil && isContextMenuWindow(owner.window.ID) {
+		// Only a human can change approval policy or select an account here.
+		return control.Authority, true, nil
+	}
 	if action == "shellchat.incognito" || owner.window != nil && owner.window == m.overlayHost.Window(savePermissionOverlay) {
 		return control.Authority, true, nil
 	}

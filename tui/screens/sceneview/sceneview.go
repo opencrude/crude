@@ -516,24 +516,23 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		// other buttons too, so a drag that ends outside the pane still
 		// ends.
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.capture"}}
-	case ui.EventMouseMotion:
+	case ui.EventMouseMotion, ui.EventMouseRelease:
 		if s.drag == dragNone {
 			return ui.EventResult{}
 		}
 		dx, dy := ctx.LocalX-s.dragX, ctx.LocalY-s.dragY
 		s.dragX, s.dragY = ctx.LocalX, ctx.LocalY
-		if dx == 0 && dy == 0 {
+		if (dx != 0 || dy != 0) && (evt.Kind == ui.EventMouseMotion || s.viewport.Contains(ctx.LocalX, ctx.LocalY)) {
+			if s.drag == dragOrbit {
+				s.orbitBy(dx, dy)
+			} else {
+				s.panBy(dx, dy)
+			}
+		} else if evt.Kind == ui.EventMouseMotion {
 			return ui.EventResult{Handled: true}
 		}
-		if s.drag == dragOrbit {
-			s.orbitBy(dx, dy)
-		} else {
-			s.panBy(dx, dy)
-		}
-		return s.changed(true)
-	case ui.EventMouseRelease:
-		if s.drag == dragNone {
-			return ui.EventResult{}
+		if evt.Kind == ui.EventMouseMotion {
+			return s.changed(true)
 		}
 		s.CancelPointerCapture()
 		// Draw the final view at full detail now, not after the settle delay.

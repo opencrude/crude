@@ -28,6 +28,7 @@ type vcell struct {
 	picRow      int16
 	offBaseline bool // part of a drawing, selectable but not a keyboard stop
 	loading     bool
+	image       bool // link names an image, not a formula or an enclosing link
 	// task marks the box of a task list item; a click toggles it.
 	task       bool
 	inlineCode bool

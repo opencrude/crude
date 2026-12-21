@@ -50,7 +50,31 @@ func preparePaneImage(ctx context.Context, files shellport.ClientFiles, path str
 		return nil, err
 	}
 	defer func() { <-lane }()
-	data, err := readPaneImage(ctx, files, path, external)
+	input, err := readViewerFile(ctx, files, path, external, viewerInput{})
+	if err != nil {
+		return nil, err
+	}
+	defer input.close()
+	if err := imagepreview.CheckFileHeader(ctx, input.data); err != nil {
+		return nil, err
+	}
+	if input.snapshot == nil {
+		return store.save(ctx, input.data)
+	}
+	snap := input.snapshot
+	input.snapshot = nil
+	input.release()
+	input.release = nil
+	snap.store = store
+	return store.retain(ctx, snap)
+}
+
+func prepareImageSnapshot(ctx context.Context, store *paneImageStore, lane chan struct{}, read func() ([]byte, error)) (*paneImageSnapshot, error) {
+	if err := claimPaneImageWork(ctx, lane); err != nil {
+		return nil, err
+	}
+	defer func() { <-lane }()
+	data, err := read()
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +201,7 @@ func (m *App) showPaneImage(path string, group window.GroupID, activate bool, sn
 
 func (m *App) closeImageTab(id window.TabID) {
 	m.releaseImageTab(id)
-	m.Win.CloseTabByID(id)
+	m.closeDocumentTab(id)
 	m.handleTabSwitch()
 	if m.Win.TabCount() == 0 && m.AgentView.VisibleCount() == 0 {
 		m.openLauncher()

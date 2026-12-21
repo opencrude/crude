@@ -48,7 +48,7 @@ func TestRetiredCapabilityViewsKeepSurvivingLayout(t *testing.T) {
 				memory.Layout.Views["files"].Width != 31 || memory.Layout.PanelHeights["notices"] != 17 {
 				t.Fatalf("the old layout did not retain the surviving views: %+v (%v)", memory, err)
 			}
-			raw, _, err = client.LoadViewMemory(ctx, owner, workspaceID)
+			raw, err = client.LoadViewMemory(ctx, owner, workspaceID)
 			if err != nil || strings.Contains(string(raw), `"skills"`) || strings.Contains(string(raw), `"mcp"`) {
 				t.Fatalf("the stored layout still names a retired destination: %s (%v)", raw, err)
 			}

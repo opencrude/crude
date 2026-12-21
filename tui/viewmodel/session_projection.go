@@ -255,3 +255,14 @@ func sessionSettingsOverrides(session *workspace.Session) map[string]setting.Cat
 	}
 	return session.Settings.Overrides
 }
+
+func (p *sessionProjection) editingSettings() bool {
+	if p != nil && p.deck != nil {
+		for _, panel := range p.deck.Panels() {
+			if panel.ID == sessionSettingsPanelID {
+				return true
+			}
+		}
+	}
+	return false
+}

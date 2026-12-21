@@ -13,6 +13,7 @@ import (
 	"crude/agent/tools"
 	"crude/agent/turnloop"
 	"crude/types/conversation"
+	"crude/types/usertext"
 )
 
 // childConnection is a child's account, model and thinking-effort selection.
@@ -251,6 +252,20 @@ func (r *SubAgentRunner) requestBoundary(handle *turnloop.SubAgentHandle, state 
 	}
 }
 
+// ConfigureChildConnection applies a shell selection through the same parent
+// checks, validation, checkpoint and request boundary as agent_configure.
+func (s *Session) ConfigureChildConnection(ctx context.Context, parent, child string, choice conversation.TurnIdentity) error {
+	if (choice.AccountID != "" && choice.ModelID == "") || (choice.ModelID == "" && choice.ThinkingEffort == "") {
+		return usertext.InputError("Choose a model or a reasoning effort.")
+	}
+	if err := s.beginSettingsOperation(); err != nil {
+		return err
+	}
+	defer s.endSettingsOperation()
+	_, err := s.configureChild(ctx, parent, map[string]any{"agent_id": child, "account_id": choice.AccountID, "model": choice.ModelID, "thinking_effort": choice.ThinkingEffort})
+	return err
+}
+
 // configureChild applies a parent's model/effort choice to one of its
 // children: a live child switches at its next request; a stopped child keeps
 // it for its continuation. A finished child needs a new assignment.
@@ -311,11 +326,7 @@ func (s *Session) configureChild(ctx context.Context, actorID string, params map
 		if state != nil {
 			updateChildSpec(state, func(owned *turnloop.SubAgentSpec) { applyConnection(owned, next) })
 		}
-		if runner.sender != nil {
-			// The child's activity shows the destination until its next
-			// request boundary installs it; connection_changed clears it.
-			runner.sender.SendAgentEventWithID("connection_pending", conversation.TurnIdentity{AccountID: next.AccountID, ModelID: next.Model}, target)
-		}
+		runner.publishPendingConnection(target, next)
 		return result(probe, "at the child's next model request; a different model or account first gets an Errand checkpoint of the child's context"), nil
 	}
 	s.recoveryMu.Lock()
@@ -356,5 +367,16 @@ func (s *Session) configureChild(ctx context.Context, actorID string, params map
 		s.pendingRecoveries[target] = current
 	}
 	s.recoveryMu.Unlock()
+	runner.publishPendingConnection(target, connectionOf(spec))
 	return result(spec, "when the child continues"), nil
+}
+
+// publishPendingConnection is the selection shown until the next request
+// installs it. Do not change the attribution of the request in flight.
+func (r *SubAgentRunner) publishPendingConnection(id string, next childConnection) {
+	if r.sender != nil {
+		r.sender.SendAgentEventWithID("connection_pending", conversation.TurnIdentity{
+			AccountID: next.AccountID, ModelID: next.Model, ThinkingEffort: next.ThinkingEffort,
+		}, id)
+	}
 }

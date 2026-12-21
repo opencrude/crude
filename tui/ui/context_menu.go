@@ -20,11 +20,10 @@ type ContextMenuItem struct {
 	Detail     string // optional right-aligned hint (e.g. "Ctrl+F")
 	Disabled   bool
 	Active     bool // currently open destination, independent of cursor or checks
-	// Checked marks the current choice among alternatives. A level with a
-	// checked row gives every row the same mark column, so labels align.
+	// Checked marks the current choice independently of the browsing cursor.
 	Checked bool
-	// Mark replaces the default check with an action glyph or plain label.
-	// Checked still accents the current choice.
+	// Mark is a leading action glyph or plain label. It replaces a leading
+	// check, but can coexist with a trailing check.
 	Mark string
 	// MarkTone colors an unchecked Mark, for example the state of an agent.
 	// The zero value keeps the muted mark.
@@ -58,6 +57,9 @@ type ContextMenuState struct {
 	Sections          []ContextMenuSection
 	Cursor            int // index into FlatItems
 	FlatItems         []flatItem
+	// CheckRight draws a check after the detail on the chosen row only.
+	// Other rows keep the full width for their labels.
+	CheckRight bool
 	// Touch gives each row two lines for a finger (List.SetRowStride).
 	// The shell sets it when it opens the menu on a touch screen.
 	Touch bool
@@ -208,7 +210,7 @@ func (s *ContextMenuState) columns() contextMenuColumns {
 		for _, item := range section.Items {
 			if item.Mark != "" {
 				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(item.Mark)+1)
-			} else if item.Checked {
+			} else if item.Checked && !s.CheckRight {
 				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(CheckIcon.Nerd)+1)
 			}
 		}
@@ -227,14 +229,14 @@ const (
 // chrome wrapper adds border + padding). Computed from the longest
 // label and the longest detail in the menu, with minimum 18.
 func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, contentW int) {
-	maxLabel, maxDetail = 0, 0
+	var checkedWidth int
 	for _, sec := range s.Sections {
 		for _, item := range sec.Items {
-			maxLabel = max(maxLabel, rendering.VisibleWidth(item.Label)+tokens.fileIconWidth(item.FilePath))
-			if item.Detail != "" {
-				if dw := rendering.VisibleWidth(item.Detail); dw > maxDetail {
-					maxDetail = dw
-				}
+			label := rendering.VisibleWidth(item.Label) + tokens.fileIconWidth(item.FilePath)
+			detail := rendering.VisibleWidth(item.Detail)
+			maxLabel, maxDetail = max(maxLabel, label), max(maxDetail, detail)
+			if s.CheckRight && item.Checked {
+				checkedWidth = max(checkedWidth, label+detail+1+rendering.VisibleWidth(CheckIcon.ForFont(tokens.NerdFont())))
 			}
 		}
 	}
@@ -242,7 +244,7 @@ func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, 
 	if maxLabel < 12 {
 		maxLabel = 12
 	}
-	contentW = 1 + maxLabel + 2 + maxDetail + 1
+	contentW = 1 + max(maxLabel+maxDetail, checkedWidth) + 2 + 1
 	columns := s.columns()
 	contentW += columns.markWidth
 	if columns.chevrons {

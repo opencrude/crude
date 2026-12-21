@@ -1,33 +1,36 @@
 package shellchat
 
 import (
+	"fmt"
+
 	"crude/tui/cell"
 	"crude/tui/chatprojection"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
 
-// reasoningAction uses the native button's input, focus and semantic
-// activation while keeping the reasoning preview's styled text projection.
-type reasoningAction struct {
+// activityAction uses the native button's input, focus and semantic
+// activation while keeping the activity strip's styled text projection.
+type activityAction[T comparable] struct {
 	*ui.Button
 	owner      *Screen
 	line       chatprojection.ActivityLine
-	payload    chatprojection.ChatTogglePayload
+	payload    T
 	generation uint64
 }
 
-func (b *reasoningAction) update(line chatprojection.ActivityLine, payload chatprojection.ChatTogglePayload) {
+func (b *activityAction[T]) update(line chatprojection.ActivityLine, payload T) {
 	if b.payload != payload {
 		b.generation++
 	}
 	b.line, b.payload = line, payload
 }
 
-func (b *reasoningAction) ControlEditGeneration() uint64 { return b.generation }
-func (b *reasoningAction) WheelTarget() ui.ComponentID   { return b.owner.ID() }
+func (b *activityAction[T]) ControlEditGeneration() uint64 { return b.generation }
+func (b *activityAction[T]) WheelTarget() ui.ComponentID   { return b.owner.ID() }
 
-func (b *reasoningAction) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+func (b *activityAction[T]) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	r := b.Bounds()
 	if r.Empty() {
 		return
@@ -38,7 +41,7 @@ func (b *reasoningAction) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.Pain
 	b.line.Paint(buf, ox+r.X, oy+r.Y, r.W, t, nil, bg)
 }
 
-func (b *reasoningAction) handle(result ui.EventResult) ui.EventResult {
+func (b *activityAction[T]) handle(result ui.EventResult) ui.EventResult {
 	if result.Action != nil {
 		b.owner.ResetWheelGesture()
 		result.Action.Payload = b.payload
@@ -47,11 +50,70 @@ func (b *reasoningAction) handle(result ui.EventResult) ui.EventResult {
 	return result
 }
 
-func (b *reasoningAction) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+func (b *activityAction[T]) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	return b.handle(b.Button.Handle(ctx, evt))
 }
 
-func (b *reasoningAction) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
+func (b *activityAction[T]) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
 	result, err := b.Button.HandleControl(ctx, op)
 	return b.handle(result), err
+}
+
+// ReviewAction opens the recorded edits for one finished turn.
+const ReviewAction = "shellchat.review"
+
+// TurnReview binds the counts to the exact agent and turn shown on screen.
+type TurnReview struct {
+	SessionID, AgentID, RunID, MessageID string
+	Files, Added, Removed                int
+	Partial, Failed                      bool
+}
+
+// SetTurnReview retains the action for the right side of the activity row.
+func (s *Screen) SetTurnReview(review TurnReview) { s.reviewData = review }
+
+func (s *Screen) layoutReview(ctx ui.LayoutContext, width int) int {
+	r := s.reviewData
+	if s.activity.Active || r.AgentID == "" || r.AgentID != s.agentID || r.Files == 0 && !r.Failed || width < 12 {
+		return width
+	}
+	label := fmt.Sprintf("Review %d files", r.Files)
+	if r.Files == 1 {
+		label = "Review 1 file"
+	}
+	if r.Failed {
+		label = "Retry review"
+	}
+	var added, removed string
+	if r.Added > 0 || r.Removed > 0 {
+		added = fmt.Sprintf("  +%d", r.Added)
+		removed = fmt.Sprintf(" -%d", r.Removed)
+	}
+	if r.Partial {
+		label += " · text only"
+	}
+	maxW := width - 6
+	if rendering.VisibleWidth(label+added+removed) > maxW {
+		label = "Review"
+		if r.Failed {
+			label = "Retry"
+		} else if r.Partial {
+			label = "Review*"
+		}
+	}
+	if rendering.VisibleWidth(label+added+removed) > maxW {
+		added, removed = "", ""
+	}
+	if rendering.VisibleWidth(label) > maxW {
+		label = "Review"
+	}
+	line := chatprojection.ActivityLine{Spans: []chatprojection.RowSpan{{Text: label, Role: ui.ColorAccent2}}}
+	if added != "" {
+		line.Spans = append(line.Spans, chatprojection.RowSpan{Text: added, Role: ui.ColorDiffAddition}, chatprojection.RowSpan{Text: removed, Role: ui.ColorDiffDeletion})
+	}
+	w := line.VisibleWidth()
+	s.review.SetLabel(line.PlainText())
+	s.review.update(line, r)
+	s.review.Layout(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1})
+	return width - w - 1
 }

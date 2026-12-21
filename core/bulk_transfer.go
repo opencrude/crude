@@ -62,6 +62,7 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 	var trusted bool
 	admitted := false
 	var sessionID string
+	var workspaceUpload bool
 	switch open.Method {
 	case coreprotocol.ReferenceUploadBegin:
 		var in coreprotocol.ReferenceUploadCommand
@@ -70,6 +71,7 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 			return
 		}
 		sessionID = in.SessionID
+		workspaceUpload = in.Purpose == coreprotocol.WorkspaceUpload && sessionID == ""
 	case coreprotocol.ReferenceReadContent, coreprotocol.ReferenceReadMedia:
 		var in coreprotocol.ReferenceCommand
 		if err = coreprotocol.Decode(start.Metadata, &in); err != nil {
@@ -115,7 +117,7 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 		return
 	}
 	if open.Method == coreprotocol.ReferenceUploadBegin {
-		if store == nil {
+		if store == nil && !workspaceUpload {
 			fail(errors.New("exact session unavailable"))
 			return
 		}

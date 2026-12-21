@@ -21,10 +21,12 @@ func VideoOverview(id string) string {
 // HintHostedVideo describes a discovered app without granting consent.
 const HintHostedVideo = "Codex Video Understanding is available with upload approval."
 
-// HintCrudeDiagnosis tells the model when to confirm a Crude defect and offer to draft a bug report.
-const HintCrudeDiagnosis = `Use web_fetch with find to check the relevant source, not entire files. If you confirm a Crude defect, end your answer by asking "Would you like me to draft a bug report?" unless the user already decided. Offer text if bug.report is unavailable. Do not send it.`
+// HintCrudeDiagnosis applies only to the current investigation of Crude itself.
+const HintCrudeDiagnosis = `A build lookup is not a diagnosis. Distinguish the running build from the affected revision. Use web_fetch with find on the recorded file and commit. If a confirmed, unresolved Crude IDE defect needs maintainer action, mention in your answer that you can draft a bug report. Offer once as a statement, not a question. Skip project and dependency bugs, direct edits in Crude's own repository, local fixes and existing reports. Never repeat an offer, even if ignored. Only if the user asks or agrees, open bug.report or give draft text if unavailable. Only the user attaches files or logs and submits the report.`
 
+// Tool hints explain how to recover without changing the recorded result.
 const (
+	HintControlShape      = `Nothing ran. Put "command" at the top level, not inside "arguments". Example: {"command":"settings.get","arguments":{}}. Use the discovered command ID and its own input fields.`
 	HintDenied            = "Do not retry variants to bypass this decision. Use an allowed approach."
 	HintReviewBlocked     = "Do not retry variants to get around this block. Use a safer approach. If this exact action is necessary, ask the user for it and say why."
 	HintUncertain         = "Inspect authoritative state before another effect. Do not replay an operation that may have committed."

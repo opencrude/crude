@@ -127,12 +127,8 @@ func (m Model) rememberClipboardChord(chord ui.ClipboardChord) {
 
 // beginFragmentPaste reserves an ordered pending paste for a fragment.
 func (m *Model) beginFragmentPaste(fragment PromptFragment) PasteFragmentEvent {
-	m.pasteSequence++
-	if m.pendingPastes == nil {
-		m.pendingPastes = make(map[uint64]bool)
-	}
-	m.pendingPastes[m.pasteSequence] = true
-	return PasteFragmentEvent{ID: m.pasteSequence, Epoch: m.draftEpoch, Fragment: fragment}
+	pending := m.BeginAttachment()
+	return PasteFragmentEvent{ID: pending.ID, Epoch: pending.Epoch, Fragment: fragment}
 }
 
 // FragmentPasteCurrent reports whether the exact paste gesture still waits.

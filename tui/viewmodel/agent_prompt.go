@@ -125,7 +125,7 @@ func (m *App) refreshConfirmationChoices(state *agentPromptState, force bool) bo
 	if state == nil || state.confirmation == nil {
 		return false
 	}
-	offer := !conversation.RequiresHumanConsent(state.request.operation) && m.autoReviewSetupAvailable(state.request.risk)
+	offer := !conversation.RequiresHumanConsent(state.request.operation) && m.autoReviewSetupAvailable(state.request.agentID, state.request.risk)
 	if !force && offer == state.offerAutoReview {
 		return false
 	}
@@ -142,7 +142,11 @@ func (m *App) refreshConfirmationChoices(state *agentPromptState, force bool) bo
 // autoReviewSetupAvailable reports whether this request may offer the choice
 // that opens the Auto Review Agent: it is off and the request is not a hard
 // block that no reviewer can approve.
-func (m *App) autoReviewSetupAvailable(risk string) bool {
+func (m *App) autoReviewSetupAvailable(agentID, risk string) bool {
+	// Editing global defaults cannot turn on a session that explicitly chose Manual.
+	if m.ws.ReviewOverrideForAgent(agentID) != "" {
+		return false
+	}
 	return confirmation.OffersAutoReview(m.ws.LoadAppSettings().Safety.AutoPermission.Enabled == "on", risk)
 }
 

@@ -413,6 +413,11 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   - **|** in a table cell types `\|`, so the cell keeps its text.
 - A click places the caret. A double click selects a word and a triple click a
   line; a drag across table cells selects whole cells. Ctrl+click opens a link.
+- Click a rendered Markdown image to open its original in the standard
+  [image viewer](main-view-panes.md#image-files). Use the wheel or **+** and
+  **-** to zoom. Closing the window returns to the document. A drag across
+  the image selects its Markdown instead. A formula or diagram keeps its
+  editing gesture.
 - Pictures draw through Kitty or Sixel when the terminal shows them, and as
   half-block cells otherwise. Images come from the shared
   [picture pipeline](./rich-content.md#pictures). TeX math (`$x$`, `$$…$$`,
@@ -486,13 +491,17 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
 
 ### Large files
 
-The editor holds a document of at most 16 MiB (`document.MaxBytes`). A text
-file that is larger opens in a large tab instead (`tui/screens/largeview`,
+The shared editor holds up to 16 MiB of decoded UTF-8 (`document.MaxBytes`).
+A BOM-marked UTF-16 file can use up to twice that space plus the BOM on disk
+when its decoded text fits. Larger UTF-8 files open in a large tab instead (`tui/screens/largeview`,
 `tui/largetext`, `tui/viewmodel/large_files.go`). A Markdown or Typst file
 shows the same live view as its Preview. Any other text file shows as source
 code with line numbers and syntax colors. The tab can open and navigate a
 multi-gigabyte file without waiting for the full scan. Saving streams the
-result to a new file, so it needs disk space for that file, not RAM for it. A file with a NUL byte in its first MiB is binary and does not open.
+result to a new file, so it needs disk space for that file, not RAM for it. A NUL in the first MiB of a paged input gives a binary-format error, not a
+size warning. The first page may end inside a UTF-8 character. This probe is
+not a full-file validation. Large UTF-16 sources whose decoded text exceeds
+the document budget need a UTF-8 copy.
 
 The editor and the large tab are one text source to the live view
 (`tui/textsource`): `textsource.Text` is the editor's whole document and
@@ -502,7 +511,10 @@ its edits work the same on both.
 - **Memory.** The tab keeps a 128 KiB working window and reads the
   rest from the core in 1 MiB pages (`client_files.read_range`), at most 65 pages at a
   time. When the view comes within 16 KiB of the part's edge, the part moves.
-  A worker scans the file for places where a block can start: after a blank
+  A single unbroken line uses an overlapping 16 KiB window. The core scans
+  in version-checked 16 MiB batches (`text/fileindex`), returning cumulative
+  line counts, up to 256 KiB of indexed setup (Typst rules or Markdown link
+  definitions), and places where a block can start: after a blank
   line outside Markdown fences and math, outside Typst raw text, comments and
   brackets, and at any line start in source code. When no nearby checkpoint exists, the window uses a local line or character boundary. A block longer than the window can lose its surrounding markup. The scan also counts lines, so line
   numbers stay right after a jump; a jump past the scan shows no numbers
@@ -510,20 +522,39 @@ its edits work the same on both.
 - **Moving.** The wheel, the arrows, Page Up, Page Down, Ctrl+Home, Ctrl+End
   and a click or drag on the scrollbar move through the whole file. The
   scrollbar and the percent in the status row show the place in the whole
-  file.
+  file. Only two page requests can be in flight. A newer gesture replaces
+  a pending jump. Resize keeps the displayed source byte or the end of the file.
+  The client remembers the viewport and caret of clean, still-open tabs.
+  A longer file with the same initial 4 KiB can keep its offset or follow
+  the tail. Plain text continues the index from the last scanned byte when
+  the 4 KiB sample ending at that byte also matches. A mismatch restarts
+  the scan. These samples are navigation hints, not proof of append-only
+  writes: an interior rewrite during growth can make line counts inaccurate.
+  They never authorize a save against changed bytes. Markdown and Typst
+  rebuild their context after the writer pauses.
+- **Go to line.** Ctrl+G, the viewer strip, the status row and the command
+  palette open the shared prompt. Enter a line, `line:column`, or a position
+  such as `65%`. A line jump waits for the relevant counts. Percentages,
+  Ctrl+Home and Ctrl+End do not wait for indexing. Back and Forward retain
+  the source anchor across jumps in clean files.
 - **Editing.** Typing, Enter, Tab, Backspace, Delete, paste, Ctrl+X, Ctrl+C,
   Ctrl+A, Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) work as in a Markdown Preview,
   and so do the structural keys. In source code, Enter keeps the line's
   indent. Wait for a jump or save to finish before editing. Copy and cut take at most 64 MiB.
 - **Find.** Ctrl+F shows a find row. Enter or F3 finds the next match and
   Shift+Enter the one before; Esc closes the row. A query in lower case
-  ignores case. Find reads the file page by page and wraps at its end.
+  ignores case. Find wraps. For a clean file and a query up to 64 KiB,
+  the file host searches overlapping ranges and sends only match offsets.
+  A dirty file searches its edited pieces. Find, Next, Previous and Close
+  are also on the collapsible viewer strip.
 - **Save.** Ctrl+S sends only the edits: the core copies the unchanged parts
   of the file and writes the new file in place of the old one in one step
   (`client_files.splice`). The core checks the file size, mode, modification time and
   filesystem change time. If the version changes, it stops the save. This
   check does not hash the entire file. Save accepts at most 48 MiB of new
-  text and 65,536 pieces. The save worker remaps undo and redo to the new
+  text and 65,536 pieces. The editor checks the save budget before a new
+  edit. Undo holds inverse changes, not a copy of every piece list.
+  The save worker remaps undo and redo to the new
   file and retains overlapping deleted ranges once. A successful save can
   keep an undo step only if its deleted bytes were still in memory. A failed
   save keeps the original history.
@@ -533,8 +564,11 @@ its edits work the same on both.
 - **Close.** A tab with unsaved changes asks **Save**, **Discard** or
   **Cancel**. Save closes the tab after a successful write. Save or close dirty large files before switching workspaces or restarting.
 - **Limits.** One tab shows a large file. The tab has no Source or Side by side
-  view and no Go to Line. Language features, recovery and Local History do not
-  apply to it.
+  view. Language services, unsaved draft recovery and Local History do not
+  apply to it. Watcher changes and periodic metadata checks on the active tab
+  refresh clean files. A dirty tab keeps its edits. **Compare this section**
+  (Ctrl+Shift+D) opens a read-only comparison against the disk range at
+  the original byte offset, up to one page. It does not merge or overwrite.
 
 ### Wrapped and folded rows
 
@@ -592,7 +626,8 @@ than one object per displayed row.
 
 ## Go to line
 
-- Ctrl+G and the editor View menu open the shared text prompt with the lines
+- Ctrl+G, the editor View menu, and the header position or line count
+  open the shared text prompt with the lines
   this file has and the cursor's line pre-filled and selected, so a typed
   number replaces it. Enter jumps; Esc leaves the cursor and view untouched.
   `line:column` is accepted, and a column past the end of the line lands at its

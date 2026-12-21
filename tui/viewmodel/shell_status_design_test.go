@@ -13,8 +13,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
-	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
 	"crude/workspace"
@@ -22,7 +22,7 @@ import (
 
 func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 	app := newFullTestApp(t)
-	app.width, app.height = 120, 28
+	paneJourneySize(app, 120, 28)
 	app.AddOrchestrator("root")
 	session := workspace.NewSession("session", "root", nil, nil)
 	app.ActiveSession = session
@@ -53,9 +53,10 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 			t.Fatalf("footer repeats routine active-resource state %q: %q", noise, footer)
 		}
 	}
-	if !strings.Contains(header, "glm-5.3") || !strings.Contains(header, "71.5k/1.05M 7%") || !strings.Contains(header, "↓177") || !strings.Contains(header, "<$0.01") {
+	if !strings.Contains(header, "glm-5.3") || !strings.Contains(header, "71.5k/1.05M 7%") || strings.Contains(header, "↓177") || strings.Contains(header, "$") || strings.Contains(header, "Cache") {
 		t.Fatalf("agent context missing from header: %q", header)
 	}
+	checkUsageDropdown(t, app, "Output tokens", "177", "<$0.01", "20.0%", "Remaining", "978.5k")
 	// The header holds short figures only; word labels belong in details.
 	for _, label := range []string{"cache", "priced", "reported", "not available", "unavailable"} {
 		if strings.Contains(header, label) {
@@ -86,7 +87,7 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 
 func TestAgentHeaderKeepsPricedSubtotalAfterModelSwitch(t *testing.T) {
 	app := newFullTestApp(t)
-	app.width, app.height = 140, 28
+	paneJourneySize(app, 140, 28)
 	app.AddOrchestrator("root")
 	session := workspace.NewSession("session", "root", nil, nil)
 	app.ActiveSession = session
@@ -110,33 +111,40 @@ func TestAgentHeaderKeepsPricedSubtotalAfterModelSwitch(t *testing.T) {
 	}
 	node.Model = "unpriced-model"
 	record("unpriced", node.Model, now, 0, false)
-	if got := header(); !strings.Contains(got, "$?") || strings.Contains(got, "$0.00") || strings.Contains(got, "unavailable") {
-		t.Fatalf("unpriced requests must show a short unknown cost, not zero or a long label: %q", got)
+	if got := header(); strings.Contains(got, "$") || strings.Contains(got, "unavailable") {
+		t.Fatalf("unpriced requests must not put a price in the header: %q", got)
 	}
+	checkUsageDropdown(t, app, "$?")
 	node.Model = "priced-model"
 	record("priced", node.Model, now.Add(time.Second), 1.50, true)
 	for _, width := range []int{140, 76} {
-		app.width = width
-		if got := header(); !strings.Contains(got, "≥$1.50") || strings.Contains(got, "$1.50 priced") || !strings.Contains(got, "318.4k/1.05M") {
-			t.Fatalf("width %d: model switch hid the priced subtotal or the context: %q", width, got)
+		paneJourneySize(app, width, 28)
+		if got := header(); strings.Contains(got, "$") || !strings.Contains(got, "318.4k/1.05M") {
+			t.Fatalf("width %d: model switch misplaced cost or context: %q", width, got)
 		}
+		checkUsageDropdown(t, app, "≥$1.50", "318.4k/1.05M")
 	}
+	var data workspacehub.AgentDetailsData
+	app.fillLiveAgentFacts(&data, node)
 	found := false
-	for _, item := range app.statusTabItems() {
-		if item.ID == "agent:root" {
-			found = strings.Contains(item.Compact, "≥$1.50")
-			break
+	for _, fact := range data.Facts {
+		if fact.Label == "Use" && strings.Contains(fact.Value, "≥$1.50") {
+			found = true
 		}
 	}
 	if !found {
-		t.Fatal("the collapsed Tabs row hid the priced subtotal")
+		t.Fatal("Agent details lost the subtotal")
 	}
 	// A later report may fill in the old price. Replace that request; do not
 	// invent a price for it or count a second request.
+	usageDropdown(t, app)
+	menu := app.LastContextMenu
 	record("unpriced", "unpriced-model", now.Add(2*time.Second), 0.25, true)
-	if got := header(); !strings.Contains(got, "$1.75") || strings.Contains(got, "≥$1.75") {
-		t.Fatalf("header did not replace the subtotal with the full cost: %q", got)
+	app.paintShellFrame()
+	if got := menuRow(t, menu.Sections[1], "Cost").Detail; app.LastContextMenu != menu || got != "$1.75" {
+		t.Fatalf("open dropdown did not replace the subtotal with the full cost: %q", got)
 	}
+	rowJourneyKey(t, app, tea.KeyEsc)
 	if usage, _ := app.ws.UsageSummary("root", statuscenter.UsageThisAgent); usage.Requests != 2 || !usage.Cost.Known {
 		t.Fatalf("late price report changed the accounting: %+v", usage)
 	}
@@ -221,39 +229,14 @@ func TestBackgroundContextSummaryIsExplainedInDetailsNotHeader(t *testing.T) {
 	if header := rowText(app, 0); strings.Contains(header, "checkpoint") || strings.Contains(header, "summary") {
 		t.Fatalf("background maintenance leaked into telemetry header: %q", header)
 	}
-	var detail string
-	for _, item := range app.statusTabItems() {
-		if item.ID == "agent:root" {
-			for _, line := range item.Lines {
-				if line.Label == "Context summary" {
-					detail = line.Value
-				}
-			}
-		}
-	}
-	if !strings.Contains(detail, "Preparing a context summary") || !strings.Contains(detail, "keep working") {
-		t.Fatalf("details do not explain the operation: %q", detail)
-	}
-	// Check the ordinary Workspace disclosure, not only its projection data.
+	bindDetailFixture(app, "root")
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Tabs")
+	app.setTermDockHeight(28)
+	runAppCommand(t, app, app.showAgentDetails("root"))
 	app.paintShellFrame()
-	screen := app.hub.tabs
-	list, ok := app.screenRectOf(statusoverview.ListID)
-	if !ok || list.Empty() {
-		t.Fatal("the Workspace panel's Tabs list is not on screen")
-	}
-	for y := list.Y; y < list.Y+4 && !screen.IsExpanded("agent:root"); y++ {
-		app.rootHost.Handle(tea.MouseClickMsg{X: list.X + 4, Y: y, Button: tea.MouseLeft})
-	}
-	app.paintShellFrame()
-	var rendered strings.Builder
-	for y := 0; y < app.height; y++ {
-		rendered.WriteString(rowText(app, y))
-		rendered.WriteByte('\n')
-	}
-	if !screen.IsExpanded("agent:root") || !strings.Contains(rendered.String(), "Context summary") || !strings.Contains(rendered.String(), "keep working") {
-		t.Fatalf("ordinary agent disclosure did not render the explanation:\n%s", rendered.String())
+	rendered := shellText(app)
+	if !strings.Contains(rendered, "Context summary") || !strings.Contains(rendered, "keep working") {
+		t.Fatalf("Agent details did not explain the summary:\n%s", rendered)
 	}
 }
 

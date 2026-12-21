@@ -17,6 +17,7 @@ func TestTerminalWidthProbeCoversPresentationSensitiveClasses(t *testing.T) {
 	corpus := TerminalWidthProbeCorpus()
 	for _, cluster := range []string{
 		"⏺", "⎿", "⏺︎", "⏺️", "▶", "▶️", "⚠︎", "⚠️", "#️⃣", "\U000f06a9",
+		"🛡", "🛡︎", "🛡️",
 	} {
 		if !slices.Contains(corpus, cluster) {
 			t.Errorf("terminal width probe lacks %q", cluster)
@@ -77,17 +78,21 @@ func TestTerminalWidthProbeCorpusIsBoundedAndAtomic(t *testing.T) {
 	}
 }
 
-func TestMeasuredRecordSymbolWidthOverridesEmojiGuess(t *testing.T) {
+func TestMeasuredSymbolWidthsOverridePresentationDefaults(t *testing.T) {
 	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{})
 	t.Cleanup(func() { ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{}) })
-	if got := PlainWidth("⏺"); got != 2 {
-		t.Fatalf("unmeasured record symbol width=%d want Unicode emoji guess 2", got)
-	}
-	line := "│   ⏺ Edit(test/parser.test.js)"
-	unmeasured := PlainWidth(line)
-	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{"⏺": 1}})
-	if got := PlainWidth(line); got != unmeasured-1 {
-		t.Fatalf("measured cc-sample line width=%d want %d", got, unmeasured-1)
+	for _, symbol := range []string{"⏺", "🛡"} {
+		line := "│   " + symbol + " Edit(test/parser.test.js)"
+		base := PlainWidth("│    Edit(test/parser.test.js)")
+		if got := PlainWidth(line); got != base+1 {
+			t.Errorf("unqualified %q: width %d, want %d", symbol, got, base+1)
+		}
+		for _, measured := range []int{2, 1} {
+			ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{symbol: measured}})
+			if got := PlainWidth(line); got != base+measured {
+				t.Errorf("measured %q: width %d, want %d", symbol, got, base+measured)
+			}
+		}
 	}
 }
 

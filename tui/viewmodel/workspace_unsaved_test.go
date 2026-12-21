@@ -10,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
-	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 	"crude/workspace/document"
@@ -85,10 +84,8 @@ func TestWorkspaceUnsavedOpensSharedEdits(t *testing.T) {
 	}
 }
 
-// A document that was never saved is listed by its display name in its own
-// group of the Workspace Tabs page, never by its internal identity, and its
-// Save… opens the Save File window for exactly that document.
-func TestWorkspaceTabsListUnsavedDocuments(t *testing.T) {
+// The unsaved link restores an unnamed document; Save still targets it.
+func TestWorkspaceUnsavedLinkPreservesUntitledSave(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), t.TempDir())
 	app := shell.app
 	paneJourneySize(app, 120, 30)
@@ -97,35 +94,23 @@ func TestWorkspaceTabsListUnsavedDocuments(t *testing.T) {
 	if ed == nil || ed.FilePath() != "" {
 		t.Fatal("precondition: no unnamed document")
 	}
-	var unsaved []statusoverview.Item
-	group := ""
-	for _, item := range app.statusTabItems() {
-		if item.Header {
-			group = item.ID
-			continue
-		}
-		if strings.Contains(item.Label, "untitled:") || strings.Contains(item.Subtitle, "untitled:") {
-			t.Fatalf("the Tabs page shows an internal document identity: %+v", item)
-		}
-		if group == "group-unsaved" {
-			unsaved = append(unsaved, item)
-		}
-	}
-	if len(unsaved) != 1 || unsaved[0].Label != ed.BaseTitle() || unsaved[0].Summary != "Not saved" {
-		t.Fatalf("unsaved group = %+v, want the document %q", unsaved, ed.BaseTitle())
-	}
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.editor.live[ed].topicReady })
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	runAppCommand(t, app, cmd)
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Tabs")
-	if _, _, ok := presentedTextAt(app, "Unsaved files (1)"); !ok || !expandHubTabsRow(app, unsaved[0].ID) {
-		t.Fatal("the Tabs page did not show an expandable Unsaved files row")
-	}
+	runAppCommand(t, app, app.workspaceActivityCmd(time.Now().Add(2*time.Second)))
 	app.paintShellFrame()
-	x, y, ok := presentedTextAt(app, "Save…")
-	if !ok {
-		t.Fatal("the expanded file does not offer Save…")
+	x, y, ok := presentedTextAt(app, "Unsaved documents (1)")
+	if !ok || strings.Contains(paintedText(app), "untitled:") {
+		t.Fatalf("missing unsaved link or internal name exposed:\n%s", paintedText(app))
 	}
 	rowJourneyClick(t, app, x, y, tea.MouseLeft)
+	if app.EditorState.Editor != ed {
+		t.Fatal("wrong unsaved editor")
+	}
+	_, cmd = app.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	runAppCommand(t, app, cmd)
 	if !app.overlayHost.IsOpen(ui.OverlayFilePicker) || app.editor.untitledSave == nil || app.editor.untitledSave.editor != ed {
-		t.Fatal("Save… did not open Save File for the unsaved document")
+		t.Fatal("Save did not open Save File for the unsaved document")
 	}
 }

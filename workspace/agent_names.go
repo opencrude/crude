@@ -44,7 +44,9 @@ func (w *Workspace) AgentActivity(agentID string) statuscenter.AgentActivityView
 		// A saved model change applies at the next request boundary; until
 		// then the request in flight keeps its own model.
 		if view.Active && node.Parent != nil {
-			view.PendingModel = node.PendingModel
+			if next := node.PendingConnection; next.ModelID != node.Model || next.AccountID != "" && next.AccountID != node.State.TurnIdentity.AccountID {
+				view.PendingModel = next.ModelID
+			}
 		} else if view.Active {
 			if owner := w.sessionForAgent(agentID); owner != nil && owner.backend != nil {
 				desired, current := owner.backend.ModelIdentity(), node.State.TurnIdentity

@@ -25,6 +25,7 @@ import (
 	"crude/agent/websearch"
 	"crude/internal/clipboard"
 	"crude/internal/logger"
+	"crude/internal/retry"
 	"crude/text/jsonrepair"
 	"crude/text/unidiff"
 	captypes "crude/types/capability"
@@ -114,10 +115,11 @@ type Session struct {
 	recoveredSubAgentMessages map[string][]sessiondb.MessageWithMeta
 	recoveredTurnGenerations  map[string]uint64
 
-	sessionID    string
-	sessionStart time.Time
-	yolo         atomic.Bool
-	planMode     atomic.Bool
+	sessionID      string
+	sessionStart   time.Time
+	yolo           atomic.Bool
+	reviewOverride atomic.Pointer[bool] // nil follows the workspace; writes hold settingsOperationMu and mu
+	planMode       atomic.Bool
 	// lastTurnPlanMode is the mode the latest turn ran in.
 	lastTurnPlanMode atomic.Bool
 	// Scoped edits and command evidence share one lease until settlement.
@@ -567,6 +569,49 @@ func (s *Session) CloseIdle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return s.closeReserved(release)
+}
+
+// CloseUnused closes a new conversation only while admission is fenced and
+// both its context and durable work are empty. As with CloseIdle, the
+// optional workspace memory sweep is joined at close, not treated as input.
+func (s *Session) CloseUnused(ctx context.Context) error {
+	// Initial registration briefly reserves autonomous admission. Give only
+	// that transient fence time to settle, never retry a busy conversation.
+	deadline, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	release, err := s.beginIdleLease(deadline, true)
+	for attempt := 1; errors.Is(err, conversation.ErrIdleSettling); attempt++ {
+		if err := retry.Wait(deadline, retry.Exponential(attempt, 5*time.Millisecond, 100*time.Millisecond)); err != nil {
+			return err
+		}
+		release, err = s.beginIdleLease(deadline, true)
+	}
+	if err != nil {
+		return err
+	}
+	if _, goal := s.Goal(); goal || s.hasRetainedWork() {
+		release()
+		return errors.New("the session has work")
+	}
+	if store := s.CollaborationStore(); store != nil {
+		used, err := store.SessionHasWork(deadline, s.sessionID)
+		if err != nil || used {
+			release()
+			if err != nil {
+				return err
+			}
+			return errors.New("the session has collaboration work")
+		}
+	}
+	if err := deadline.Err(); err != nil {
+		release()
+		return err
+	}
+	return s.closeReserved(release)
+}
+
+func (s *Session) closeReserved(release func()) error {
 	if !s.closing.CompareAndSwap(0, 1) {
 		release()
 		return errors.New("the session is already closing")
@@ -651,23 +696,7 @@ func (s *Session) finishClose() {
 	// provider work resumes from durable watermarks on the next open.
 	s.finishMemoryJobs()
 	finishPhase("memory")
-	// No new review operation is admitted once closing is set.
-	s.planReviewMu.Lock()
-	hasReview := s.planReview.Load() != nil
-	s.planReviewMu.Unlock()
-
-	hasMsgs := hasReview || s.retained.Load() || s.HasMessages() || len(s.QueuedInputs()) != 0 || len(s.Loops()) != 0
-	// A preflight-blocked turn may own an exact pending input without a
-	// transcript yet. Never prune its recovery DB as an empty session.
-	if s.db != nil && !hasMsgs {
-		checkpoints, err := sessiondb.LoadOpenRecoveryCheckpoints(s.db, s.sessionID)
-		if err != nil {
-			s.logger.Error("RECOVERY", "close_pending_read_failed", "error", err.Error())
-			hasMsgs = true // Preserve data when emptiness cannot be proven.
-		} else {
-			hasMsgs = len(checkpoints) > 0
-		}
-	}
+	hasMsgs := s.hasRetainedWork()
 	// Collaboration lives in the workspace database. A peer's delivery to this
 	// idle session, or any run, event or claim of its agents, is work it must
 	// keep even without a transcript; otherwise its directory entry retires.
@@ -706,6 +735,26 @@ func (s *Session) finishClose() {
 		}
 		s.pruned.Store(pruned)
 	}
+}
+
+// A preflight-blocked turn can own a pending input without a transcript.
+// Check under the idle reservation or after joining all producers on close.
+func (s *Session) hasRetainedWork() bool {
+	s.planReviewMu.Lock()
+	hasReview := s.planReview.Load() != nil
+	s.planReviewMu.Unlock()
+	if hasReview || s.retained.Load() || s.HasMessages() || len(s.QueuedInputs()) != 0 || len(s.Loops()) != 0 {
+		return true
+	}
+	if s.db == nil {
+		return false
+	}
+	checkpoints, err := sessiondb.LoadOpenRecoveryCheckpoints(s.db, s.sessionID)
+	if err != nil {
+		s.logger.Error("RECOVERY", "close_pending_read_failed", "error", err.Error())
+		return true
+	}
+	return len(checkpoints) != 0
 }
 
 // Pruned reports that Close removed this empty session's storage, so it no

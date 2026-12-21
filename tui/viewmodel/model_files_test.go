@@ -273,12 +273,12 @@ func TestModelFileInvalidAndOversizedFilesShowTheErrorAndOpenNoTab(t *testing.T)
 				t.Fatal(err)
 			}
 		}},
-		{"huge.stl", "64 MiB or less", func(t *testing.T, path string) {
+		{"huge.stl", "no shapes to show", func(t *testing.T, path string) {
 			f, err := os.Create(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			// A sparse file: the size check refuses it before any read.
+			// A sparse STL with zero declared triangles is empty, not oversized.
 			if err := f.Truncate(scene3d.MaxBytes + 1); err != nil {
 				t.Fatal(err)
 			}
@@ -654,4 +654,33 @@ func (m *modelFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := m.App.Update(msg)
 	markCaptureReady(m.t, m.App, &m.ready)
 	return m, cmd
+}
+
+func TestLargeModelOpensPastBulkBoundary(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "survey.obj")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := []byte(strings.Repeat("# survey metadata and labels   \n", 32768))
+	for range 68 {
+		if _, err := f.Write(block); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.WriteString("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://unused.invalid"), root)
+	m := shell.app
+	sink := openModelFromTree(t, m, path)
+	view := m.activeSceneView()
+	if view == nil || view.Scene().TriangleCount() != 1 {
+		t.Fatalf("missing geometry from the end of the model: %v", notificationSummaries(m))
+	}
+	pumpScene(t, m, sink, func() bool { return !strings.Contains(m.View().RenderContent(), "Drawing the scene") })
 }

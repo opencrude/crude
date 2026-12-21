@@ -350,7 +350,7 @@ func (m *App) requestSuggestionNow() tea.Cmd {
 	ed := m.EditorState.Editor
 	switch {
 	case m.errand.suggestionMode() == setting.PredictionOff:
-		m.Feedback.NotifyInfo("Errand suggestions are off. Use the Errand icon in the header to turn them on.")
+		m.Feedback.NotifyInfo("Errand suggestions are off. Select the Errand star above Settings to turn them on.")
 		return nil
 	case !m.suggestionEditorOwnsInput(ed):
 		m.Feedback.NotifyInfo("Put one caret in the code, without a selection, to ask for a suggestion.")

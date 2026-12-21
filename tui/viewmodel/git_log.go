@@ -20,8 +20,9 @@ import (
 const gitLogPageSize = 50
 
 type gitLogOwner struct {
-	workspace          uint64
-	root, source, head string
+	workspace                  uint64
+	root, source, head         string
+	branch, upstream, tracking string
 }
 
 type gitLogState struct {
@@ -48,7 +49,9 @@ type gitLogResultMsg struct {
 
 func (m *App) currentGitLogOwner() gitLogOwner {
 	snapshot := m.git.panel.Snapshot()
-	return gitLogOwner{m.workspaces.switchGen.Load(), snapshot.RepositoryRoot, snapshot.SourceID, snapshot.Head}
+	return gitLogOwner{workspace: m.workspaces.switchGen.Load(), root: snapshot.RepositoryRoot,
+		source: snapshot.SourceID, head: snapshot.Head, branch: snapshot.Branch,
+		upstream: snapshot.Upstream, tracking: snapshot.TrackingTip()}
 }
 
 func (m *App) gitLogVisible() bool {
@@ -146,6 +149,7 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 	// reconciliation restarts the walk when HEAD changes.
 	if query.Ref == "" && !query.AllRefs {
 		query.Ref = state.owner.head
+		query.TrackingTip = state.owner.tracking
 	}
 	base := gitLogResultMsg{owner: state.owner, sequence: state.sequence, offset: query.Offset}
 	timeout := m.git.timeout

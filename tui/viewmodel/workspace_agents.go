@@ -165,7 +165,7 @@ func (m *App) workspaceAgentItems() []ui.ListItem {
 	for _, cost := range m.hub.reads.usage.Sessions {
 		costs[cost.SessionID] = cost
 	}
-	// Headings count main agents, as the Tabs page does; subagents nest.
+	// Headings count main agents; subagents nest.
 	heading := func(id, label string, rows []ui.ListItem) ui.ListItem {
 		roots := 0
 		for _, row := range rows {

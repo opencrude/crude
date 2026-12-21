@@ -74,7 +74,8 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 		}
 	}
 	delay := agentstate.IdleTickInterval
-	if m.headerScreen != nil && m.headerScreen.NeedsAnimation() {
+	if m.headerScreen != nil && m.headerScreen.NeedsAnimation() ||
+		!m.compactShell() && m.activity.bar != nil && m.activity.bar.NeedsAnimation() {
 		phase := time.Duration(ui.ActivityBlinkPhaseMillis) * time.Millisecond
 		delay = min(delay, phase-time.Duration(now.UnixMilli()%ui.ActivityBlinkPhaseMillis)*time.Millisecond)
 	}

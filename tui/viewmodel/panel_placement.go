@@ -147,48 +147,47 @@ func (m *App) releasePlacement(id string) {
 // openPanelAsTab makes the surface an ordinary main tab, like a file or an
 // agent: it can be split, moved between panes and closed back to the dock.
 func (m *App) openPanelAsTab(id string) {
-	if m.openSettingsDeckAsTab(id, false) {
-		return
+	if m.placePanel(id, false) {
+		m.preparePlacedPanel(id)
 	}
-	if !movablePanel(id) || m.terminals.dock == nil || m.terminals.dock.Panel(id) == nil {
-		return
-	}
-	if m.panes.placementOf(id) == placeTab && m.revealPlacedPanel(id) {
-		return
-	}
-	m.releasePlacement(id)
-	m.panes.setPlacement(id, placeTab)
-	title := panelTitles[id]
-	if terminal, ok := terminalIDFromPanel(id); ok {
-		title = m.terminals.screens[terminal].Title()
-	}
-	tab := m.Win.OpenResource(panelResource(id), title, true)
-	m.Win.SwitchTo(m.Win.IndexOf(tab.ID))
-	m.handleTabSwitch()
-	m.focusPanelContent(id)
-	m.preparePlacedPanel(id)
-	m.forceFrame()
 }
 
 // openPanelAsWindow shows the surface as a tab in its own movable,
 // resizable window; the window's Dock button returns the tab to the main
 // area and closing the tab returns the surface to the dock.
 func (m *App) openPanelAsWindow(id string) {
-	if m.openSettingsDeckAsTab(id, true) {
-		return
+	if m.placePanel(id, true) {
+		m.preparePlacedPanel(id)
 	}
-	if !movablePanel(id) || m.terminals.dock == nil || m.terminals.dock.Panel(id) == nil {
-		return
+}
+
+// placePanel handles placement and focus only. A newly mounted panel needs
+// one refresh, owned by the caller that chose the page to display.
+func (m *App) placePanel(id string, floating bool) bool {
+	if m.openSettingsDeckAsTab(id, floating) || !movablePanel(id) || m.terminals.dock == nil || m.terminals.dock.Panel(id) == nil {
+		return false
 	}
-	if tab := m.panelTab(id); tab != nil && m.Win.IsFloating(tab.Group) && len(m.Win.GroupTabs(tab.Group)) == 1 {
-		m.revealPlacedPanel(id)
-		return
-	}
-	m.openPanelAsTab(id)
-	if tab := m.panelTab(id); tab != nil {
-		m.openTabInWindow(tab.ID)
+	created := !m.revealPlacedPanel(id)
+	if created {
+		m.releasePlacement(id)
+		m.panes.setPlacement(id, placeTab)
+		title := panelTitles[id]
+		if terminal, ok := terminalIDFromPanel(id); ok {
+			title = m.terminals.screens[terminal].Title()
+		}
+		tab := m.Win.OpenResource(panelResource(id), title, true)
+		m.Win.SwitchTo(m.Win.IndexOf(tab.ID))
+		m.handleTabSwitch()
 		m.focusPanelContent(id)
+		m.forceFrame()
 	}
+	if floating {
+		if tab := m.panelTab(id); tab != nil && (!m.Win.IsFloating(tab.Group) || len(m.Win.GroupTabs(tab.Group)) != 1) {
+			m.openTabInWindow(tab.ID)
+			m.focusPanelContent(id)
+		}
+	}
+	return created
 }
 
 // dockPanel returns a tab or window surface to the dock and shows it there.

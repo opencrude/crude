@@ -444,7 +444,7 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 	for _, width := range []int{120, 60} {
 		host.Resize(width, 18)
 		text := repaint(host, width, 18)
-		for _, want := range []string{"o-+ Merge topic", "o | Main change", "+-o Topic change", "o   Base"} {
+		for _, want := range []string{"╭●╮  Merge topic", "├●│  Main change", "│ ├● Topic change", "╰●╯  Base"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("missing graph row %q at width %d:\n%s", want, width, text)
 			}
@@ -455,7 +455,7 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 	}
 	filtered := []gitrepo.LogEntry{entries[0], entries[3]}
 	panel.SetLog(filtered, PrepareHistoryGraph(filtered), "Filtered", false)
-	if text := repaint(host, 60, 18); strings.Contains(text, "o-+") || !strings.Contains(text, "o Merge topic") {
+	if text := repaint(host, 60, 18); strings.Contains(text, "╭●") || !strings.Contains(text, "●  Merge topic") {
 		t.Fatalf("filtered graph invented an edge:\n%s", text)
 	}
 }
@@ -591,5 +591,45 @@ func TestChangeCheckboxHeadersAndExactScopes(t *testing.T) {
 	draw()
 	if r := clickChangeControl(t, h, StageSelectedID); r.Action != nil {
 		t.Fatalf("repository switch carried old checks: %+v", r.Action)
+	}
+}
+
+func TestHistoryKeepsSyncCountsAndAlignedSubjects(t *testing.T) {
+	panel := New(theme.DefaultDark())
+	s := snapshot()
+	s.Branch = strings.Repeat("long/", 13)
+	s.Upstream = "origin/main"
+	s.Head = "ours"
+	s.Ahead = 12345
+	s.Behind = 6789
+	panel.SetSnapshot(s)
+	panel.SetMode(ModeHistory)
+	entries := []gitrepo.LogEntry{
+		{Hash: "ours", Tracking: "local", Subject: "Local subject", Parents: []string{"base"}},
+		{Hash: "theirs", Tracking: "incoming", Subject: "Other subject", Parents: []string{"base"}},
+		{Hash: "base", Tracking: "shared", Subject: "Shared subject"},
+	}
+	panel.SetLog(entries, PrepareHistoryGraph(entries), "Current branch", false)
+	host, _ := mount(t, panel, 120, 14)
+	for _, w := range []int{120, 38, 28} {
+		host.Resize(w, 12)
+		text := repaint(host, w, 12)
+		if !strings.Contains(text, "↑12345  ↓6789") || strings.Contains(text, "Synced") {
+			t.Fatalf("%d: %s", w, text)
+		}
+		start := -1
+		lines := strings.Split(text, "\n")
+		for i, entry := range entries {
+			row := lines[panel.history.Bounds().Y+i]
+			left, _, found := strings.Cut(row, entry.Subject)
+			if !found {
+				t.Fatalf("missing %q at width %d: %s", entry.Subject, w, row)
+			}
+			pos := rendering.VisibleWidth(left)
+			if start != -1 && start != pos {
+				t.Fatalf("unaligned subjects at %d: %s", w, text)
+			}
+			start = pos
+		}
 	}
 }

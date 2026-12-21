@@ -155,9 +155,8 @@ func (s *Session) SetYolo(enabled bool) {
 	if s.yolo.Swap(enabled) == enabled {
 		return
 	}
-	if enabled {
-		s.wakePermissionWaiters()
-	}
+	s.permissionReviewRevision.Add(1)
+	s.wakePermissionWaiters()
 	if s.logger != nil {
 		s.logger.Info("SAFETY", "yolo", "enabled", enabled)
 	}

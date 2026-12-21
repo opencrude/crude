@@ -434,7 +434,48 @@ func TestBrowserPageScripts(t *testing.T) {
 
 	keys := `import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
-const {fitGrid, softKey} = await import(pathToFileURL(process.argv[1]));
+const {fitGrid, gridPoint, softKey, FileOffer} = await import(pathToFileURL(process.argv[1]));
+const cellAt = (x, y, clamp = false) => gridPoint(x, y, {width:8.5, height:16}, {cols:40, rows:12}, clamp);
+assert.deepEqual(cellAt(339.9, 191.5), {col:40, row:12});
+assert.equal(cellAt(340, 191), null);
+assert.equal(cellAt(-0.2, 0), null);
+assert.equal(cellAt(9, 192), null);
+assert.deepEqual(cellAt(-0.2, 192, true), {col:1, row:12});
+const frames = [];
+const drop = new FileOffer(data => frames.push(data), assert.fail);
+const original = new Uint8Array(196611).map((_, i) => i % 256);
+drop.offer([new File([original], 'a #雪.png')], 32, 7);
+const id = drop.active.id;
+assert.equal(frames.shift(), '\x1b]72;t=M:o=1:x=32:y=7:i='+id+';text/uri-list\x1b\\');
+await drop.request('t=r:x=1:y=1:p=0:i='+id);
+assert.equal(frames.length, 0);
+await drop.request('t=r:x=1:p=0:i='+id);
+assert.match(frames.shift(), /s=\d+:p=0;/);
+await drop.request('t=r:x=1:y=1:p=0:i='+id);
+await drop.request('t=r:x=1:y=1:p=0:i='+id);
+assert.equal(frames.length, 1);
+await drop.request('t=r:x=1:y=1:p=196608:i='+id);
+assert.equal(frames.length, 2);
+const chunks = [...frames.join('').matchAll(/:p=\d+;([a-zA-Z0-9+/=]+)\x1b/g)];
+assert.deepEqual(Buffer.concat(chunks.map(match => Buffer.from(match[1], 'base64'))), Buffer.from(original));
+await drop.request('t=r:o=1:i='+id);
+assert.equal(drop.active, null);
+// A disconnected viewer must not deliver a late read through its successor.
+let release;
+const slow = {name: 'slow.txt', size: 3, slice: () => ({
+  arrayBuffer: () => new Promise(resolve => { release = resolve; }),
+})};
+drop.offer([slow], 1, 2);
+const slowID = drop.active.id;
+await drop.request('t=r:x=1:p=0:i='+slowID);
+const late = drop.request('t=r:x=1:y=1:p=0:i='+slowID);
+drop.clear();
+drop.offer([new File(['other'], 'other.txt')], 1, 2);
+const before = frames.length;
+release(new Uint8Array([1, 2, 3]).buffer);
+await late;
+assert.equal(frames.length, before);
+drop.clear();
 // Redmi, 1080px across. Do not lose the last two columns, clip the
 // dock on fullscreen changes or pin the short header to the cutout.
 const cell = {width:24/2.75, height:42/2.75};

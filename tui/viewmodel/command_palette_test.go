@@ -417,6 +417,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"agent.newIncognito",
 		"agent.newSession",
 		"agent.newWith",
+		"agent.options",
 		"agent.restore",
 		"agents.previous",
 		"ai.ask",

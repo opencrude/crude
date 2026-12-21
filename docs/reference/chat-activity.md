@@ -637,6 +637,11 @@ not change table widths, wrapping, selection text, or the painted transcript.
   remains; interrupted tools and genuine actionable recovery keep their evidence.
   Memory-summary titles
   load through session-owned cancellable jobs, never from a screen or Update.
+- After a turn, the right side offers **Review** with file and line counts
+  for retained direct edits. The mounted action belongs to that pane's agent
+  and run. It opens the [Local History](local-history.md) comparison, not
+  undo. A new turn removes the old action. A narrow pane drops the file
+  count and then the line counts before it drops the action.
 - The strip prioritizes upload bytes/percent, provider waiting, retry and required
   action over optional rotation. Tidal motion applies to every active strip
   state; provisional and summarized thinking get the compact preview. Do not
@@ -895,16 +900,12 @@ repeating those hints on every frame.
 
 ## Identity And Usage
 
-Current selection and historical production identities are separate. The header
-and the collapsed rows of the Workspace panel's Tabs page use the owning
-session's current configuration, including after a background-tab settings
-save. The header, Tabs row and expanded subtitle put the configured reasoning
-level after the model, for example `gpt-6.3-astra xhigh`. Omit an unknown or
-provider-default level. A child shows its own level from the producing
-connection, not the root's level or a pending change. The label is not a
-model ID or evidence of billed reasoning. An in-flight request retains its
-producing identity. The previous model's context occupancy is not attributed to
-a newly selected model.
+The header selectors show the next request's connection and reasoning level,
+including a pending child change. Agent details show the current connection,
+for example `gpt-6.3-astra xhigh`, and list a pending model separately. The
+reasoning level is not part of the model ID or evidence of billed reasoning.
+An in-flight request retains its producing identity. The previous model’s
+context occupancy is not attributed to a newly selected model.
 
 The workspace request ledger derives per-account/provider/model totals within
 each existing scope. A displayed turn is a successful API call, deduplicated by
@@ -917,9 +918,8 @@ not inferred successes: counts are labelled unreported or as a known lower bound
 Distinct actor generations remain a separate internal metric. Revisions replace
 requests and invalidate the cached rollup. Live and resumed rollups use
 stable monetary accumulation order and retain unknown/estimated/partial cost
-availability. The Tabs page keeps current identity, activity, turn count and
-cost in collapsed rows; expanded usage exposes each producing model alongside the
-existing aggregate totals.
+availability. Agent details show current activity, turn count and cost, with
+usage by producing model below the aggregate totals.
 
 ## Usage accounting
 
@@ -964,48 +964,51 @@ existing aggregate totals.
   nickname, category and explicit outcome (completed, cancelled, crashed, timed
   out or failed). It enters through Update and forces the presentation deadline;
   cached output must never hide it. Anonymous status such as `✓ done` is invalid.
-- Compact editor status retains current-line blame in the active header; full
-  blame identity and Copy blame commit stay available in Status Overview and
-  the editor context menu. Footer-right carries meaningful workspace-scoped LSP
+- The editor header shows current-line blame. Click a committed line's blame
+  for the hash and **Copy blame commit**, also in the editor context menu.
+  Footer-right carries meaningful workspace-scoped LSP
   health, project Problems, and background work (Git identity and tracking stay in
   the header branch and change segments); it omits zero counts but must not
   collapse to a placeholder when those facts exist.
 - Editor position uses compact `line:column` header geometry in the same muted
   treatment as blame. Footer-left is the guidance group: unread Notices,
-  then a small ranked navigation set (find, next tab, focus tree), then Help.
+  then a small ranked navigation set (find, next tab, focus tree).
   It must remain focus-aware and must not regress into the old Save/Undo/Redo
   inventory. The shared footer painter reserves the ranked guidance/feedback
   group up to half the row, then fits the navigation pills in the remainder
   with explicit More overflow. Adding an app utility must not crowd out a
   completion notice or the useful composer hints. `configureFooterScreen`
   supplies the two groups; the component owns their width and hit geometry.
-- The YOLO warning belongs only to the displayed agent's owning session. Editor
+- The **Full Access** (YOLO) warning belongs only to the displayed agent's owning session. Editor
   and terminal contexts do not borrow the last agent's warning. Descendant tabs
   use the same owning-session policy; background updates do not change this scope.
-- Agent header is muted telemetry only: the name of the account the session
+- The agent header has four selectors: session access, account, model and
+  reasoning effort. Centered dots separate the desktop controls, including
+  the context meter. Only the model has a dropdown arrow. A short header
+  keeps access and groups the connection choices under **Agent**. The
+  account selector shows the name the session
   runs on (`setting.AccountName`, read without copying credentials, so a
-  removed account says so), model, `↑` latest reported input tokens
-  over that request's runtime context capacity/occupancy, `↓` cumulative agent
-  output, cost, and `Cache` hit rate for the latest normal request. The header
-  shows short figures:
-  when some requests have no price it shows the subtotal as `≥$12.34`, and
-  when no amount is available it shows `$?`, not zero. Collapsed Workspace
-  Tabs rows and the Overview tile use the same marks; agent details and the
-  Overview tile say in words what they mean. `Cache 0.0%` is a reported miss;
-  `Cache ?` means no rate was reported. Select the cache figure to open the
-  agent's **Last request cache** detail in Workspace Tabs. Switching models
-  does not hide amounts already recorded. The header keeps cost and cache
-  ahead of output when space is short. It never changes `↑` into upload bytes
-  or adds lifecycle/status text. Session uptime
+  removed account says so). Beside the selectors, the only usage figure
+  is the **context** dropdown: `↑` used tokens, capacity and percent. Short
+  headers can show only the percentage. Without a current measurement,
+  **Usage** still opens recorded totals. A new agent with no usage has no meter.
+  The menu separates remaining context and the latest normal request's cache hit
+  rate from agent totals for output, cost, input, cache reads and writes,
+  reasoning, requests and turns. A reported miss is `0.0%`; missing data is
+  **Not reported**. A partial bill shows `≥$12.34`, and no known price shows
+  `$?`, never a false zero. Readings update while the menu is open. Choose a
+  row to open **Workspace → Agents** at that agent’s details. A model change
+  does not erase costs or reuse the previous model's context limit. The meter never
+  reports upload bytes or lifecycle status. Session uptime
   is not a header fact: it belongs to the Workspace panel, because it is rarely
   read and costs room that navigation and identity need. Request age,
-  serialized payload and lifecycle belong in agent/tab details and Activity;
+  serialized payload and lifecycle belong in Agent details and Activity;
   existing permission/question/safety surfaces remain authoritative.
   Background context-summary preparation/readiness is explained in agent details,
   never an unexplained "checkpoint…" suffix. Its exact job lifecycle settles on
   completion, discard, failure and cancellation without changing the live phase.
-  An open Workspace Tabs disclosure refreshes on the existing workspace-status cadence,
-  retaining selection, filter and expansion rather than leaving a stale snapshot.
+  Open Agent details refresh on the workspace-status cadence. Back returns to
+  the list with its selection and filter intact.
 
 ## Recovery And Stop
 

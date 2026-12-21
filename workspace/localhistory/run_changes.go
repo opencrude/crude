@@ -24,6 +24,10 @@ type RunChangePage struct {
 	Changes  []RunChange `json:"changes"`
 	After    int64       `json:"after,omitempty"`
 	Coverage string      `json:"coverage"`
+	Files    int         `json:"files,omitempty"`
+	Added    int         `json:"added,omitempty"`
+	Removed  int         `json:"removed,omitempty"`
+	Partial  bool        `json:"partial,omitempty"`
 }
 
 type RunChange struct {
@@ -54,8 +58,12 @@ func (s *Store) InspectRunChanges(ctx context.Context, agentID string, q RunChan
 // AgentReceiptQuery selects retained changes by author, independent of the last turn or undo eligibility.
 type AgentReceiptQuery struct {
 	SessionID, AgentID string
-	After              int64
-	OperationID, Path  string
+	// A turn selects an exact run, or its durable prompt on resume. The
+	// unscoped agent view still lists individual operations across all turns.
+	RunID, MessageID  string
+	SummaryOnly       bool
+	After             int64
+	OperationID, Path string
 }
 
 // AgentReceipts reads committed before/after evidence, not an inverse of the current working tree.
@@ -63,6 +71,12 @@ func (s *Store) AgentReceipts(ctx context.Context, q AgentReceiptQuery) (RunChan
 	out := RunChangePage{Coverage: "Direct file edits in this checkout. Shell commands and external tools are not attributed."}
 	if q.SessionID == "" || q.AgentID == "" || q.After < 0 || (q.OperationID == "") != (q.Path == "") || (q.After != 0 && q.Path != "") {
 		return out, errors.New("select an agent and a session")
+	}
+	if q.RunID != "" || q.MessageID != "" {
+		return s.turnReceipts(ctx, q)
+	}
+	if q.SummaryOnly {
+		return out, errors.New("select a turn to count its changes")
 	}
 	const joins = ` FROM history_agent_operations o JOIN history_agent_operation_paths p USING(operation_id) WHERE o.session_id=? AND o.agent_id=? AND o.status='committed'`
 	page, err := s.receiptPage(ctx, joins, q.SessionID, q.AgentID, RunChangeQuery{After: q.After, OperationID: q.OperationID, Path: q.Path}, out)

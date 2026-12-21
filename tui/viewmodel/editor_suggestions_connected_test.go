@@ -291,10 +291,10 @@ func TestConnectedSuggestionCaretMoveCancelsTheRunningRequest(t *testing.T) {
 	j.until("request reached the model", func() bool { return len(j.model.sim.Requests()) == 1 })
 	j.app.SpinFrame = ui.ActivityBlinkPhaseMillis
 	j.app.paintShellFrame()
-	anchor := j.app.headerActionRect(errandHeaderAction)
+	anchor := j.app.errandRect()
 	glyphs := j.app.rootHost.Tokens().Glyphs()
-	if anchor.Empty() || !strings.Contains(shellBufferRow(j.app, anchor.Y), glyphs.ErrandWorking) {
-		t.Fatal("the header did not paint the working Errand glyph during the request")
+	if anchor.Empty() || !strings.Contains(shellBufferRow(j.app, anchor.Y+anchor.H/2), glyphs.ErrandWorking) {
+		t.Fatal("the rail did not paint the working Errand glyph during the request")
 	}
 	j.key(tea.KeyPressMsg{Code: tea.KeyLeft})
 	cancelled := make(chan struct{})
@@ -317,9 +317,9 @@ func TestConnectedSuggestionCaretMoveCancelsTheRunningRequest(t *testing.T) {
 	}
 	j.app.SpinFrame = ui.ActivityBlinkPhaseMillis
 	j.app.paintShellFrame()
-	if j.app.headerActionRect(errandHeaderAction) != anchor ||
-		j.app.headerScreen.NeedsAnimation() || !strings.Contains(shellBufferRow(j.app, anchor.Y), glyphs.Errand) {
-		t.Fatal("the same header control did not return to idle after cancellation")
+	if j.app.errandRect() != anchor ||
+		j.app.activity.bar.NeedsAnimation() || !strings.Contains(shellBufferRow(j.app, anchor.Y+anchor.H/2), glyphs.Errand) {
+		t.Fatal("the same rail control did not return to idle after cancellation")
 	}
 }
 

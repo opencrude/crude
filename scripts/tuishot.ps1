@@ -11,6 +11,9 @@
 #   type:<literal text>        type:settings
 #   click:<col>,<row>[,<btn>]  btn 1=left 2=middle 3=right
 #   move:<col>,<row>
+#   drop:<col>,<row>           drag a synthetic file through Windows Terminal
+#   dragout:<col>,<row>        drag the test fixture's notes.txt into a private OLE receiver
+#   tear:<col>,<row>           release a fixture tab outside the capture
 #   drag:<c1>,<r1>,<c2>,<r2>
 #   dragburst:<c1>,<r1>,<c2>,<r2>,<steps>
 #   wheel:<col>,<row>,<n>      positive=down, negative=up
@@ -176,6 +179,53 @@ namespace CrudeShot {
         public static extern bool IsWindow(IntPtr hWnd);
         [DllImport("user32.dll")]
         public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(POINT point);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr window, uint flag);
+        [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out POINT point);
+        public static bool PointerOver(IntPtr window) {
+            return GetForegroundWindow() == window && PointerHits(window);
+        }
+        public static bool PointerHits(IntPtr window) {
+            POINT p;
+            return GetCursorPos(out p) && GetAncestor(WindowFromPoint(p), 2) == window;
+        }
+        public static string PointerClass() {
+            POINT p;
+            var name = new System.Text.StringBuilder(128);
+            if (GetCursorPos(out p)) GetClassName(WindowFromPoint(p), name, name.Capacity);
+            return name.ToString();
+        }
+        public static string ReceiverState(IntPtr window) {
+            RECT r;
+            GetWindowRect(window, out r);
+            int cloaked;
+            DwmGetWindowAttribute(window,14,out cloaked,4);
+            return $"visible={IsWindowVisible(window)} minimized={IsIconic(window)} cloaked={cloaked} rect={r.Left},{r.Top},{r.Right},{r.Bottom}";
+        }
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")]
+        private static extern bool PostThreadMessage(uint id, uint msg, UIntPtr w, IntPtr l);
+        // Wake only the capture's own OLE drag loop. It does not process a
+        // Forms timer. QueryContinueDrag checks the target before release.
+        public static System.Threading.Tasks.Task ReleaseDrop(IntPtr window) {
+            uint id = GetCurrentThreadId();
+            POINT p;
+            if (!GetCursorPos(out p)) throw new InvalidOperationException("No pointer");
+            IntPtr coord = (IntPtr)((p.X & 65535) | (p.Y << 16));
+            return System.Threading.Tasks.Task.Run(() => {
+                for (int i=0; i<4; i++) {
+                    System.Threading.Thread.Sleep(60);
+                    if (PointerOver(window)) MovePointer(p.X + (i % 2), p.Y);
+                    PostThreadMessage(id, 0x0200, (UIntPtr)1, coord);
+                }
+                System.Threading.Thread.Sleep(350);
+                PostThreadMessage(id, 0x0202, UIntPtr.Zero, coord);
+            });
+        }
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")]
@@ -999,6 +1049,162 @@ ping -n 900 127.0.0.1 >nul
             Move-ToCell $values[0] $values[1]
             Wait-Seconds $StepWait
             Save-Shot "move-$($Matches[1])"
+        } elseif ($step -match "^drop:(.*)$") {
+            # Use a real OLE FileDrop, not the clipboard or simulated typing.
+            # Never offer user files, or let another window take this drop.
+            $values = Split-Numbers $Matches[1] 2
+            Add-Type -AssemblyName System.Windows.Forms
+            if ([Windows.Forms.Application]::OleRequired() -ne 'STA') { throw 'drop requires pwsh -Sta' }
+            $file = Join-Path $OutDir "drop $ShotNumber.txt"
+            $stream = [IO.File]::Open($file, 'CreateNew', 'Write')
+            try {
+                $bytes = [Text.Encoding]::UTF8.GetBytes("Crude file drop $Token")
+                $stream.Write($bytes, 0, $bytes.Length)
+            } finally { $stream.Dispose() }
+            $data = [Windows.Forms.DataObject]::new()
+            $data.SetData([Windows.Forms.DataFormats]::FileDrop, [string[]]@($file))
+            $source = [Windows.Forms.Control]::new()
+            try {
+                $dragClock = [Diagnostics.Stopwatch]::new()
+                $source.add_QueryContinueDrag({
+                    param($sourceControl, $query)
+                    $query.Action = if ($query.EscapePressed -or ![CrudeShot.Native]::PointerOver($CaptureHwnd)) {
+                        [Windows.Forms.DragAction]::Cancel
+                    } elseif ($dragClock.ElapsedMilliseconds -lt 300) {
+                        [Windows.Forms.DragAction]::Continue
+                    } else { [Windows.Forms.DragAction]::Drop }
+                })
+                Move-ToCell $values[0] $values[1]
+                if (![CrudeShot.Native]::PointerOver($CaptureHwnd)) { throw "drop outside capture window" }
+                $dragClock.Start()
+                $release = [CrudeShot.Native]::ReleaseDrop($CaptureHwnd)
+                $effect = $source.DoDragDrop($data, [Windows.Forms.DragDropEffects]::Copy)
+                $release.Wait()
+                if ($effect -ne [Windows.Forms.DragDropEffects]::Copy) { throw "Windows Terminal refused the file drop" }
+                Write-Host "verified file drop at $($values[0]),$($values[1])"
+            } finally { $source.Dispose() }
+            Wait-Seconds $StepWait
+            Save-Shot "drop"
+        } elseif ($step -match "^(dragout|tear):(.*)$") {
+            $export = $Matches[1] -eq 'dragout'
+            $values = Split-Numbers $Matches[2] 2
+            if ($env:CRUDE_VISUAL_DRAG -ne '1' -or $CrudeArgs -ne '-test.run=^TestDragVisualAcceptance$') {
+                throw 'dragout and tear require the isolated drag fixture'
+            }
+            Add-Type -AssemblyName System.Windows.Forms
+            # Keep the receiver's STA pumping even while this thread drives
+            # the terminal. OLE needs synchronous calls to the other window.
+            $receiver = [hashtable]::Synchronized(@{ Handle = [IntPtr]::Zero; Items = $null; entered = $null })
+            $hostThread = [RunspaceFactory]::CreateRunspace()
+            $hostThread.ApartmentState = 'STA'
+            $hostThread.Open()
+            $hostJob = [PowerShell]::Create()
+            $hostJob.Runspace = $hostThread
+            $held = $false
+            $running = $null
+            try {
+                # UI Automation and Forms load DPI-aware assemblies. Measure
+                # both windows in physical coordinates after initialization.
+                $null = Get-CaptureGrid
+                [void][CrudeShot.Native]::SetThreadDpiAwarenessContext([IntPtr](-4))
+                $area = [Windows.Forms.Screen]::FromHandle($CaptureHwnd).WorkingArea
+                $r = [CrudeShot.Native]::ClientScreenRect($CaptureHwnd)
+                $left = $r.Right + 32
+                if ($left + 132 -gt $area.Right) { $left = $r.Left - 164 }
+                if ($left -lt $area.Left) { throw 'leave room beside the capture for the drag receiver' }
+                [void]$hostJob.AddScript({
+                    param($state, $x, $y, $title)
+                    [void][CrudeShot.Native]::SetThreadDpiAwarenessContext([IntPtr](-4))
+                    $form = [Windows.Forms.Form]::new()
+                    try {
+                        $form.Text = $title
+                        $form.StartPosition = 'Manual'
+                        $form.AutoScaleMode = 'None'
+                        $form.FormBorderStyle = 'None'
+                        $form.TopMost = $true
+                        $form.SetBounds($x, $y, 132, 112)
+                        $form.AllowDrop = $true
+                        $form.add_DragEnter({
+                            param($control, $eventArgs)
+                            $state.entered = $eventArgs.AllowedEffect
+                            if ($eventArgs.Data.GetDataPresent([Windows.Forms.DataFormats]::FileDrop) -and
+                                $eventArgs.AllowedEffect -eq [Windows.Forms.DragDropEffects]::Copy) {
+                                $eventArgs.Effect = [Windows.Forms.DragDropEffects]::Copy
+                            }
+                        })
+                        $form.add_DragDrop({
+                            param($control, $eventArgs)
+                            $state.Items = $eventArgs.Data.GetData([Windows.Forms.DataFormats]::FileDrop)
+                            $eventArgs.Effect = [Windows.Forms.DragDropEffects]::Copy
+                        })
+                        $form.add_Shown({ $state.Handle = $form.Handle })
+                        [Windows.Forms.Application]::Run($form)
+                    } finally {
+                        $state.Handle = [IntPtr]::Zero
+                        $form.Dispose()
+                    }
+                }).AddArgument($receiver).AddArgument($left).AddArgument($r.Top+35).AddArgument("Crude drag test $Token")
+                $running = $hostJob.BeginInvoke()
+                for ($i=0; $i -lt 100 -and !$running.IsCompleted -and $receiver.Handle -eq [IntPtr]::Zero; $i++) {
+                    Wait-Seconds 0.025
+                }
+                if ($receiver.Handle -eq [IntPtr]::Zero) { throw "missing drag receiver: $($hostJob.Streams.Error)" }
+                Switch-CaptureWindow
+                Wait-Seconds 0.1
+                Set-CursorToCell $values[0] $values[1]
+                if (![CrudeShot.Native]::PointerOver($CaptureHwnd)) { throw 'wrong drag source' }
+                Send-MouseButton 1 $true
+                $held = $true
+                Wait-Seconds 0.18
+                Set-CursorToCell ($values[0]+3) ($values[1]+1)
+                Wait-Seconds 0.28
+                Save-Shot 'before-exit'
+                [void][CrudeShot.Native]::SetThreadDpiAwarenessContext([IntPtr](-4))
+                $box = [CrudeShot.Native]::ClientScreenRect($receiver.Handle)
+                $rx = [int](($box.Left + $box.Right) / 2)
+                $ry = [int](($box.Top + $box.Bottom) / 2)
+                if ($rx -ge $r.Left -and $rx -le $r.Right) { throw 'drag receiver overlaps the terminal' }
+                if (!$area.Contains($rx, $ry)) { throw 'drag receiver left the capture monitor' }
+                for ($i=0; $i -lt 18; $i++) {
+                    [CrudeShot.Native]::MovePointer(($rx + $i % 3), $ry)
+                    Wait-Seconds 0.018
+                }
+                [CrudeShot.Native]::MovePointer($rx, $ry)
+                if (![CrudeShot.Native]::PointerHits($receiver.Handle)) {
+                    $actual = [Windows.Forms.Cursor]::Position
+                    throw "wrong drag receiver: $([CrudeShot.Native]::PointerClass()) at $actual, expected $rx,$ry $([CrudeShot.Native]::ReceiverState($receiver.Handle))"
+                }
+                Send-MouseButton 1 $false
+                $held = $false
+                Wait-Seconds 0.45
+                if ($export) {
+                    $items = @($receiver.Items)
+                    if ($items.Count -ne 1 -or !$items[0] -or [IO.Path]::GetFileName($items[0]) -ne 'notes.txt' -or
+                        [IO.File]::ReadAllText($items[0]) -cne 'notes') {
+                        Save-Shot 'failed-export'
+                        throw "expected a copy of the synthetic notes.txt; effect=$($receiver.entered), errors=$($hostJob.Streams.Error)"
+                    }
+                    Write-Host 'verified outbound OLE file and original bytes'
+                } elseif ($receiver.Items) { throw 'tab tear unexpectedly exported a file' }
+            } finally {
+                if ($held) {
+                    if ([CrudeShot.Native]::GetForegroundWindow() -eq $CaptureHwnd) {
+                        [CrudeShot.Native]::SendChord([UInt16[]]@(), (Resolve-InjectedKey 0x1B))
+                        Set-CursorToCell $values[0] $values[1]
+                    }
+                    Send-MouseButton 1 $false
+                    Wait-Seconds 0.25
+                }
+                if ($receiver.Handle -ne [IntPtr]::Zero) {
+                    [void][CrudeShot.Native]::PostMessage($receiver.Handle, [CrudeShot.Native]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
+                }
+                if ($running) { [void]$hostJob.EndInvoke($running) }
+                $hostJob.Dispose()
+                $hostThread.Dispose()
+            }
+            Switch-CaptureWindow
+            Wait-Seconds $StepWait
+            Save-Shot 'outside'
         } elseif ($step -match "^drag:(.*)$") {
             $values = Split-Numbers $Matches[1] 4
             Switch-CaptureWindow

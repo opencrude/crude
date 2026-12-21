@@ -130,15 +130,11 @@ func clickLastTabClose(t *testing.T, app *App) {
 		t.Fatalf("tabBarHitTest(%d)=(%d,%v) want (0,true)", screenX, idx, closeHit)
 	}
 	_, cmd := app.dispatchMouseClick(tea.MouseClickMsg{X: screenX, Y: app.shellTopRow(), Button: tea.MouseLeft})
-	if cmd != nil {
-		_ = cmd
-	}
+	runAppCommand(t, app, cmd)
 }
 
 // assertLauncherBack checks the launcher took the screen back after the last
-// tab closed. retainedAgents is how many agents stay in the manager: closing
-// an agent tab minimizes it, so it is still listed in the Agents panel and
-// still restorable, while an editor tab close leaves nothing behind.
+// tab closed. Only agents with work or unproven ownership stay restorable.
 func assertLauncherBack(t *testing.T, app *App, retainedAgents int) {
 	t.Helper()
 	if app.Win.TabCount() != 0 {
@@ -220,8 +216,17 @@ func TestRealSessionLastTabCloseSwitchesToLauncher(t *testing.T) {
 		t.Fatalf("after real session open: chat=%v launcher=%v", app.shellSlotActive(shellChatSlot), app.shellSlotActive(shellLauncherSlot))
 	}
 
+	id := app.ActiveSession.SessionID
 	clickLastTabClose(t, app)
-	assertLauncherBack(t, app, 1)
+	assertLauncherBack(t, app, 0)
+	if ws.SessionsByID[id] != nil || app.ActiveSession != nil {
+		t.Fatal("the unused session still owns the composer or a live runtime")
+	}
+	for _, row := range ws.ListSessions() {
+		if row.ID == id {
+			t.Fatal("the accidental agent was left in Previous agents")
+		}
+	}
 	t.Log("real-session last-tab close OK")
 	ws.Close()
 }

@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
+	"crude/text/fileindex"
 	"crude/tui/largetext"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -30,6 +33,14 @@ func (f *fakeFiles) ReadFileRange(_ context.Context, in coreprotocol.FileRangeRe
 	v := fmt.Sprint(f.version)
 	if in.Version != "" && in.Version != v {
 		return coreprotocol.FileRange{}, &coreprotocol.Fault{Code: coreprotocol.FaultFileChanged, Message: "changed"}
+	}
+	if in.Search != nil {
+		match, err := fileindex.Find(context.Background(), bytes.NewReader(f.data), in.Offset, int64(len(f.data)), *in.Search)
+		return coreprotocol.FileRange{Match: match, Version: v, Total: int64(len(f.data))}, err
+	}
+	if in.Index != nil {
+		index, err := fileindex.Scan(context.Background(), bytes.NewReader(f.data), in.Offset, int64(len(f.data)), *in.Index)
+		return coreprotocol.FileRange{Index: index, Offset: in.Offset, Total: int64(len(f.data)), Version: in.Version}, err
 	}
 	s := min(in.Offset, int64(len(f.data)))
 	e := min(s+int64(in.Limit), int64(len(f.data)))
@@ -66,7 +77,7 @@ func newHarness(t *testing.T, data []byte) *harness {
 	return newHarnessFor(t, data, "/w/big.md", largetext.Markdown, "")
 }
 
-func newHarnessFor(t *testing.T, data []byte, path string, syntax largetext.Syntax, lexer string) *harness {
+func newHarnessFor(t *testing.T, data []byte, path string, syntax fileindex.Syntax, lexer string) *harness {
 	t.Helper()
 	files := &fakeFiles{data: data}
 	first, err := files.ReadFileRange(context.Background(), coreprotocol.FileRangeRequest{Path: path, Limit: 1 << 20})
@@ -84,6 +95,7 @@ func newHarnessFor(t *testing.T, data []byte, path string, syntax largetext.Synt
 func (h *harness) frame() string {
 	h.t.Helper()
 	text := h.paint()
+	deadline := time.After(10 * time.Second)
 	for {
 		select {
 		case m := <-h.msgs:
@@ -92,7 +104,11 @@ func (h *harness) frame() string {
 			}
 			text = h.paint()
 		case <-time.After(150 * time.Millisecond):
-			return text
+			if h.s.search == nil && h.s.findNote != "Searching…" && !h.s.Doc().Loading() && !h.s.Doc().Saving() {
+				return text
+			}
+		case <-deadline:
+			h.t.Fatalf("file action did not settle: %s", h.s.findNote)
 		}
 	}
 }
@@ -230,4 +246,122 @@ func TestLargeScreenShowsSourceWithLineNumbers(t *testing.T) {
 	if !strings.Contains(text, "250000 # not a heading 250000 *not bold*") {
 		t.Fatalf("the line number after a jump is wrong:\n%s", text)
 	}
+}
+
+func TestTouchFindAndLateSearchResult(t *testing.T) {
+	h := newHarnessFor(t, bytes.Repeat([]byte("alpha beta\n"), 200000), "/w/records.log", largetext.Plain, "")
+	s := h.s
+	host := ui.NewHost(nil, s)
+	host.Resize(38, 10)
+	host.Layout()
+	host.Focus(s.Live().ID())
+	click := func(i int) ui.EventResult {
+		t.Helper()
+		host.Layout()
+		r := s.tools[i].Bounds()
+		if r.Empty() {
+			t.Fatalf("tool %d not reachable", i)
+		}
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+		return host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	}
+	click(0)
+	if !s.finding {
+		t.Fatal("Find did not open")
+	}
+	h.typeText("beta")
+	click(3)
+	h.frame()
+	if sel, _ := s.Doc().Selection(); sel != "beta" {
+		t.Fatalf("next selected %q", sel)
+	}
+	click(4)
+	h.frame()
+	a, _ := s.doc.Caret()
+	if a < 1<<20 {
+		t.Fatal("previous did not wrap")
+	}
+	click(3)
+	old := s.search
+	click(5)
+	if s.finding || s.search != nil {
+		t.Fatal("close did not stop the search")
+	}
+	if paint, _ := s.Apply(Msg{owner: s, ID: s.ID(), gen: s.gen, search: old, page: 2, percent: 100}); paint {
+		t.Fatal("a stale hit moved the caret")
+	}
+}
+
+// A reader that tracks the bytes scanned for indexing, including repeated
+// reads of the same regions. Requests use the real host scanner.
+type growingFile struct {
+	fakeFiles
+	indexed atomic.Int64
+}
+
+func (f *growingFile) ReadFileRange(ctx context.Context, in coreprotocol.FileRangeRequest) (coreprotocol.FileRange, error) {
+	got, err := f.fakeFiles.ReadFileRange(ctx, in)
+	if err == nil && in.Index != nil {
+		f.indexed.Add(got.Index.Next.Off - in.Offset)
+	}
+	return got, err
+}
+func TestGrowingFileContinuesIndex(t *testing.T) {
+	full := os.Getenv("CRUDE_LARGE_GIB") == "1"
+	n, steps := 17, 5
+	if full {
+		n, steps = 1024, 50
+	}
+	const record = "record 1234567\r\n"
+	data := make([]byte, n<<20, (n<<20)+4096)
+	block := bytes.Repeat([]byte(record), (1<<20)/len(record))
+	for i := range n {
+		copy(data[i<<20:], block)
+	}
+	f := &growingFile{data: data}
+	first, err := f.ReadFileRange(t.Context(), coreprotocol.FileRangeRequest{Path: "stream.log", Limit: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := make(chan tea.Msg, 256)
+	s := New(nil, "stream", f, first, false, largetext.Plain, "", func(msg tea.Msg) { in <- msg })
+	defer s.Close()
+	s.Layout(ui.LayoutContext{}, ui.Rect{W: 54, H: 11})
+	drain := func(d time.Duration) {
+		timeout := time.NewTimer(d)
+		defer timeout.Stop()
+		for {
+			select {
+			case msg := <-in:
+				s.Apply(msg.(Msg))
+			case <-timeout.C:
+				return
+			}
+		}
+	}
+	for i := range steps {
+		f.mu.Lock()
+		f.data = append(f.data, record...)
+		f.version++
+		f.mu.Unlock()
+		s.Refresh()
+		drain(200 * time.Millisecond)
+		if i > steps/2 && s.indexDone {
+			if err := s.GoToLine(450000, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	drain(250 * time.Millisecond)
+	if n, ok := s.Doc().Lines(); !s.indexDone || !ok || n != int64(len(f.data)/len(record)+1) {
+		t.Fatalf("never indexed the growing file: scanned=%d done=%v lines=%d", s.scanned, s.indexDone, n)
+	}
+	if _, at := s.Doc().Caret(); at != 450000*16 {
+		t.Fatalf("jump not completed: %d", at)
+	}
+	if got := f.indexed.Load(); got > int64(len(f.data))+(32<<20) {
+		t.Fatalf("reread unchanged bytes: %d for %d", got, len(f.data))
+	}
+	t.Logf("%d appends: %d bytes indexed for %d bytes", steps, f.indexed.Load(), len(f.data))
 }

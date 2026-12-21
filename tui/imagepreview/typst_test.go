@@ -229,6 +229,31 @@ func BenchmarkTypstOfflinePlot(b *testing.B) {
 	}
 }
 
+// Each formula changes but the document imports do not. This exercises the
+// compiler on each keypress, not a hit in the vector or finished-image cache.
+func BenchmarkTypstInlineWithImports(b *testing.B) {
+	const preamble = `#import "@preview/fletcher:0.6.0": diagram
+#import "@preview/lilaq:0.6.0" as lq
+#import "@preview/cetz:0.4.2": canvas
+#import "@preview/charged-ieee:0.1.4": ieee`
+	s := NewSources()
+	defer s.Close()
+	part := TypstOptions{Preamble: preamble}
+	draw := func(i int) {
+		document := typstDocument(fmt.Sprintf("$x^2 + %d$", i), part, color.Black, 512)
+		if v, err := s.typstSVG(b.Context(), document, nil); err != nil || len(v.svg) == 0 {
+			b.Fatalf("formula %d: %v", i, err)
+		}
+	}
+	draw(0)
+	i := 0
+	b.ReportAllocs()
+	for b.Loop() {
+		i++
+		draw(i)
+	}
+}
+
 func TestTypstOfflineExamples(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	cache := NewSources()

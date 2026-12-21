@@ -14,6 +14,24 @@ import (
 	"crude/types/toolresult"
 )
 
+func TestNestedControlArgumentsExplainShapeWithoutDispatch(t *testing.T) {
+	a := newTestAgent(t, nil, "test-model")
+	a.FilteredTools = tools.ControlTools
+	a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+		t.Fatal("an invalid tool call must not be repaired and executed")
+		return tools.ToolResult{}, nil
+	}
+	result := a.executeOneToolCall(t.Context(), provider.ToolCall{
+		ID: "nested", InternalID: "nested-message",
+		Function: provider.FunctionCall{Name: "crude_control", Arguments: `{"arguments":{"command":"diagnostics.sqlite","arguments":{"path":"incident.db"}}}`},
+	}, func(AgentEvent) {}, nil)
+	message := toolResultMessage(result, 1)
+	if !message.ToolError || !strings.Contains(message.ContentString(), `"command"`) ||
+		!strings.Contains(message.ContentString(), `"arguments"`) || strings.Contains(message.DisplayContent, "Hint:") {
+		t.Fatalf("malformed call did not get a model-only example: %s", message.ContentString())
+	}
+}
+
 func TestSettledToolPublishesOneFactualResultAndKeepsModelGuidance(t *testing.T) {
 	for _, state := range []toolresult.State{toolresult.Succeeded, toolresult.Failed, toolresult.Denied, toolresult.Cancelled, toolresult.NotRun, toolresult.Uncertain} {
 		t.Run(string(state), func(t *testing.T) {

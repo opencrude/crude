@@ -424,8 +424,8 @@ func (z *Prompt) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Snapshot) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 28
-	o = append(o, 0xdc, 0x0, 0x1c)
+	// array header, size 30
+	o = append(o, 0xdc, 0x0, 0x1e)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.ParentID)
 	o = msgp.AppendString(o, z.SessionID)
@@ -459,6 +459,12 @@ func (z *Snapshot) MarshalMsg(b []byte) (o []byte, err error) {
 		return
 	}
 	o = msgp.AppendBool(o, z.Yolo)
+	o = msgp.AppendString(o, z.ReviewOverride)
+	o, err = z.PendingConnection.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "PendingConnection")
+		return
+	}
 	o = msgp.AppendBool(o, z.PlanMode)
 	if z.Goal == nil {
 		o = msgp.AppendNil(o)
@@ -543,8 +549,8 @@ func (z *Snapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 28 {
-		err = msgp.ArrayError{Wanted: 28, Got: zb0001}
+	if zb0001 != 30 {
+		err = msgp.ArrayError{Wanted: 30, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -630,6 +636,16 @@ func (z *Snapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.Yolo, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Yolo")
+		return
+	}
+	z.ReviewOverride, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ReviewOverride")
+		return
+	}
+	bts, err = z.PendingConnection.UnmarshalMsg(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "PendingConnection")
 		return
 	}
 	z.PlanMode, bts, err = msgp.ReadBoolBytes(bts)
@@ -770,7 +786,7 @@ func (z *Snapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Snapshot) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.ParentID) + msgp.StringPrefixSize + len(z.SessionID) + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.Category) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.Status) + z.TurnIdentity.Msgsize() + z.RuntimeIdentity.Msgsize() + z.ReasoningMode.Msgsize() + z.Recovery.Msgsize() + msgp.BoolSize + msgp.BoolSize
+	s = 3 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.ParentID) + msgp.StringPrefixSize + len(z.SessionID) + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.Category) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.Status) + z.TurnIdentity.Msgsize() + z.RuntimeIdentity.Msgsize() + z.ReasoningMode.Msgsize() + z.Recovery.Msgsize() + msgp.BoolSize + msgp.StringPrefixSize + len(z.ReviewOverride) + z.PendingConnection.Msgsize() + msgp.BoolSize
 	if z.Goal == nil {
 		s += msgp.NilSize
 	} else {

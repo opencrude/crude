@@ -9,7 +9,27 @@ import (
 )
 
 // ErrChanged is the error of a document whose file changed on the disk.
-var ErrChanged error = Message("The file changed on the disk. Close it and open it again.")
+var ErrChanged error = Message("The file changed on disk. Keep this tab open and copy your edits.")
+
+// ErrSaveFirst refuses an edit before it can exceed the atomic save budget.
+var ErrSaveFirst error = Message("Save your changes first. Paste up to 48 MiB at a time.")
+
+// Each edit can split one run and insert one more. Count live additions
+// only when the append arena (which includes undo) reaches the limit.
+func (d *Doc) fitsSave(inserted int64, edits int) bool {
+	if len(d.pieces)+2*edits > coreprotocol.MaxSplicePieces {
+		return false
+	}
+	if int64(len(d.add))+inserted <= coreprotocol.MaxSpliceData {
+		return true
+	}
+	for _, p := range d.pieces {
+		if p.add {
+			inserted += p.n
+		}
+	}
+	return inserted <= coreprotocol.MaxSpliceData
+}
 
 // ErrTooMuchNew is the error of a save with more new text than one save
 // can send.
@@ -33,7 +53,7 @@ type Save struct {
 // StartSave takes only references to immutable bytes. The worker replaces
 // the piece lists on its own copies of the undo and redo stacks.
 func (d *Doc) StartSave() (*Save, error) {
-	if d.Saving() || d.stale {
+	if d.Saving() || d.stale || d.seek != nil {
 		return nil, ErrBusy
 	}
 	if d.err != nil {
@@ -234,7 +254,12 @@ func (d *Doc) Saved(s *Save, res coreprotocol.FileSpliceResult, err error) error
 	clear(d.pages)
 	clear(d.wanted)
 	clear(d.inflight)
-	d.index = nil
+	d.index, d.ends = nil, nil
+	d.resume = Continuation{}
+	if len(d.definitions) > 0 {
+		d.definitions = nil
+		d.rev++
+	}
 	// Scrolling can request a new part during Save. Reissue those reads
 	// against the new file; old worker results carry the prior generation.
 	d.refresh()

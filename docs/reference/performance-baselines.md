@@ -80,6 +80,60 @@ without a compiler or terminal. The original run used 1,790,632 bytes and
 13,600 allocations per document. The paragraph-local version with static
 inline text used 506,554 bytes and 3,972 allocations (six iterations).
 
+## Desktop file input (2026-12-21)
+
+`BenchmarkDesktopDropInput` processes a 192 KiB window as 64 terminal
+messages with `App.Update` and `View` at 120×32. Windows amd64,
+`GOMAXPROCS=3`, 12 iterations: about 6.3–6.7 ms and 2,575 allocations per
+window before using the shared presentation clock, then 0.40 ms and 401
+allocations. All bytes are decoded in order. This measures shell input and
+view preparation, not browser, network or file transfer throughput.
+
+## PDF figure colors and drag selection (2026-12-21)
+
+Windows amd64, i7-9850H, `GOMAXPROCS=3`, three runs of 140 iterations
+in `tui/screens/pdfview`. These are worker and layout measurements,
+not key-to-display latency.
+
+| Work | Before | After |
+|---|---:|---:|
+| `BenchmarkJoinedSelection`, 65 lines of 110 overlapping RTL glyphs, geometry and tile hash | 256–265 µs, 1,217,312 B | 75–77 µs, 10,688 B |
+| `BenchmarkSixelHighlight`, one line, 8,960 pixels per change | 326–438 µs | 185–198 µs |
+| `BenchmarkSixelMultilineDrag`, extending line five at 150×40, before vs after band reuse | 15.2–16.0 ms | 3.47–4.01 ms |
+| `BenchmarkScrollFrame`, warm Kitty scroll | 204–214 µs | 189–194 µs |
+
+The multiline baseline already had the new tint and line geometry. Reusing
+completed two-row bands avoids rebuilding their palettes and placements.
+`TestHighlightBandsReuseUnchangedRows` checks both Sixel and Kitty.
+`BenchmarkSixelReportOpen` on the synthetic one-page Persian and shaded
+figure fixture took 108–114 ms before and 97–108 ms after (three runs of
+ten opens, warm engine). This is not a general PDF open-time claim.
+
+## Inline drawing and PDF opening (2026-12-21)
+
+Windows amd64, i7-9850H, `GOMAXPROCS=3`. Interleaved before/after binaries.
+`BenchmarkInlineArrivals` (120 iterations per sample, four samples) painted
+the same 48 arrivals. Reusing the actual pending key, using numeric picture
+positions and walking each visible block once reduced allocations from
+2,907–2,915 to 1,424–1,442 per document, and time from 3.80–4.03 ms to
+3.50–3.67 ms. These are aggregate costs over 49 paints, not one frame.
+
+`BenchmarkTypstInlineWithImports` edits an equation after four imports
+with a warm compiler and no finished-result hits. Resolving each export
+once per guest reduced Go allocations from 1,140,094–1,140,207 bytes to
+33,746–33,924 bytes per edit (four samples of 120 iterations). Timings
+overlapped; this does not establish a first-use latency improvement.
+
+`BenchmarkOpenFirstTile` opens a fresh 2,000-page book with 200 bookmarks
+and renders a 600×300 tile, excluding engine startup. Bounded initial
+contents reduced 40.5–48.2 ms and 1.38 MB to 16.1–18.6 ms and 148 KB
+(25 iterations per sample). The viewer finishes the outline behind the
+visible tiles. `TestLongOutlineOpensProgressivelyAndRejectsLateEntries`
+checks navigation, selection and replacement. `BenchmarkSixelReportOpen`
+on the Apple report below measured 466–637 ms for the full initial viewport
+versus 612–616 ms before (two samples of five). These ranges overlap;
+the large-book gain is not a general full-viewport speedup.
+
 ## Windows PDF and WebAssembly (2026-12-20)
 
 Windows amd64, i7-9850H, `GOMAXPROCS=3`. A 160×42 Windows Terminal
@@ -378,6 +432,44 @@ frames render through the last row. In three native Windows measurements
 5.0–5.6 MB. Full rendering took about 1.8 s with either window in this
 workload. These are projection timings, not terminal frame timings.
 
+## Paged files and dense geometry (2026-12-21)
+
+Focused Windows amd64 runs on an i7-9850H. These measurements do not
+include the physical terminal. `CRUDE_LARGE_GIB=1` enables the real disk
+workloads in `tui/viewmodel`; default fixtures are smaller for routine runs.
+
+- `TestLargeRenderedFileJourney`: a connected local core, four different
+  1 GiB files (Markdown, Typst, Go, text). One profiled run measured
+  7.8–13.6 ms from tree selection to first app frame and 6.1–15.1 ms from
+  Ctrl+End to visible tail. Other runs included first frames up to 460 ms.
+  This measures time to visible content, not completion of indexing.
+- `TestMixedLengthRangeFind`: a case-sensitive literal near the end of
+  2,149,511,117 bytes of mixed Unicode and CRLF records took 0.87 s alone
+  and 15.24 s during a concurrent race build. The host reads the file;
+  these are not WAN measurements. The shell gets offsets and destination pages.
+- `TestGrowingFileContinuesIndex` uses a 1 GiB in-memory range reader,
+  the real file scanner and 50 appends at 200 ms intervals. It indexed
+  1,073,742,624 bytes for the same final length, excluding version probes,
+  sample checks and viewport reads. Capturing the checkpoint before the
+  coalescing interval had scanned 2,717,910,560 bytes. An independent
+  connected test uses a real external file with its Windows writer open.
+- `TestHalfGiBSingleLineExplore`: 160 wheel events and view calls on a
+  512 MiB wrapped line took 117 ms in the concurrent run. In
+  `BenchmarkUnbrokenJump`, moving and painting a long line went from
+  23.6 ms / 76.2 MB per jump to 2.3–2.5 ms / 9.6 MB, with 3 Go processors.
+- `TestMultiGiBPDFReadsOnlyDemandedBlocks`: PDFium requested 9,472,998 bytes
+  for preview and text on four pages of a virtual 3,230,436,326-byte PDF
+  with a sparse gap before its cross-reference table.
+- `BenchmarkMillionTriangleMotion`: 999,698 solid triangles at 320×200,
+  4 Go processors and six iterations. Rejecting only triangles whose bounds
+  miss every pixel center reduced mean render time from 46.9 ms to 8.0–9.2 ms.
+  Full 1280×800 rendering measured 31.6–33.7 ms after, versus 67.4 ms before.
+  A connected 1,411,200-triangle STL opened and drew in 1.50 s. This is
+  a first-frame measurement, not an orbit frame. The viewer retained the
+  triangle count through wheel zoom.
+  Wireframe edges bypass this rejection. Camera setup uses a file scene's
+  bounds computed on the loading worker, not a second scan on Update.
+
 ## Large Markdown files (2026-12-16)
 
 `BenchmarkLiveLongListMotion` alternates Left and Right at child 1,100
@@ -398,8 +490,9 @@ to 850 KB (2,760 allocations). Two Linux runs took 0.89–0.95 ms per full
 projection. Retained rows and cursor-only updates are separate workloads.
 
 A text file above 16 MiB uses 1 MiB reads, independent of the 128 KiB
-working window. Moving that window parses only the new part. A search yields
-between 256 KiB chunks, including when all the pages are cached.
+working window. Moving that window parses only the new part. An edited-file search yields
+between 256 KiB chunks, including when all the pages are cached. Clean text
+uses the host scanner described above.
 
 `tui/largetext` benchmarks use a 62,066,670-byte in-memory Markdown file and
 a 60×40 view. Two five-iteration Linux runs on an i7-10750H measured typing

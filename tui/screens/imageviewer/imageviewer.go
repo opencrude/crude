@@ -555,21 +555,27 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			handled = false
 		}
 	case ui.EventMouseClick:
-		if evt.MouseClick.Button != tea.MouseLeft || !s.viewport.Contains(ctx.LocalX, ctx.LocalY) || s.visible.Empty() {
+		button := evt.MouseClick.Button
+		if button != tea.MouseLeft && button != tea.MouseMiddle && button != tea.MouseRight ||
+			!s.viewport.Contains(ctx.LocalX, ctx.LocalY) || s.visible.Empty() {
 			return ui.EventResult{}
 		}
 		s.dragging, s.dragX, s.dragY = true, ctx.LocalX, ctx.LocalY
-	case ui.EventMouseMotion:
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.capture"}}
+	case ui.EventMouseMotion, ui.EventMouseRelease:
 		if !s.dragging {
 			return ui.EventResult{}
 		}
-		s.pan(s.dragX-ctx.LocalX, s.dragY-ctx.LocalY)
-		s.dragX, s.dragY = ctx.LocalX, ctx.LocalY
-	case ui.EventMouseRelease:
-		if !s.dragging || evt.MouseRelease.Button != tea.MouseLeft {
-			return ui.EventResult{}
+		// A terminal can omit the last motion. A release outside the
+		// viewer ends capture, but is not a new pan target.
+		if (evt.Kind == ui.EventMouseMotion || s.viewport.Contains(ctx.LocalX, ctx.LocalY)) &&
+			(ctx.LocalX != s.dragX || ctx.LocalY != s.dragY) {
+			s.pan(s.dragX-ctx.LocalX, s.dragY-ctx.LocalY)
+			s.dragX, s.dragY = ctx.LocalX, ctx.LocalY
 		}
-		s.CancelPointerCapture()
+		if evt.Kind == ui.EventMouseRelease {
+			s.CancelPointerCapture()
+		}
 	case ui.EventMouseWheel:
 		if !s.viewport.Contains(ctx.LocalX, ctx.LocalY) {
 			return ui.EventResult{}

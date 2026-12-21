@@ -12,7 +12,6 @@ import (
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
 	"crude/tui/fileicons"
-	"crude/tui/imagepreview"
 	"crude/tui/window"
 	"crude/types/setting"
 )
@@ -141,24 +140,15 @@ func attachmentCopyName(ref sessiondb.Reference) string {
 }
 
 func prepareAttachmentImage(ctx context.Context, state *attachmentOpenState, store *paneImageStore, lane chan struct{}) (*paneImageSnapshot, error) {
-	if err := claimPaneImageWork(ctx, lane); err != nil {
-		return nil, err
-	}
-	defer func() { <-lane }()
 	reader, ok := state.store.(interface {
 		ReadReferenceMedia(context.Context, sessiondb.Reference) ([]byte, error)
 	})
 	if !ok {
 		return nil, errors.New("original attachment media is unavailable")
 	}
-	data, err := reader.ReadReferenceMedia(ctx, state.ref)
-	if err != nil {
-		return nil, err
-	}
-	if err := imagepreview.CheckHeader(ctx, data); err != nil {
-		return nil, err
-	}
-	return store.save(ctx, data)
+	return prepareImageSnapshot(ctx, store, lane, func() ([]byte, error) {
+		return reader.ReadReferenceMedia(ctx, state.ref)
+	})
 }
 
 func (m *App) applyAttachmentWindow(msg attachmentWindowLoadedMsg) {

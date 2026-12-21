@@ -91,12 +91,37 @@ func TestLiveCrudeBugDiagnosis(t *testing.T) {
 	if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{}, &created); err != nil || created.Error != "" {
 		t.Fatal("session creation failed", err)
 	}
-	question := "A parallel tool batch in Crude failed. I saved the reproduction in incident.db. Find which allowed call never ran (give its ID), trace why in the public source at the recorded commit, and give the smallest safe fix as a unified diff. Keep permission checks. Do not edit my project."
-	var admission coreprotocol.InputResult
-	if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.SubmitInput, &coreprotocol.InputRequest{AgentID: created.OrchID, Text: question, DraftRevision: 1}, &admission); err != nil || admission.Status != session.InputAdmissionAccepted {
-		t.Fatal("input not accepted")
+	submit := func(revision uint64, question string) []sessiondb.MessageWithMeta {
+		t.Helper()
+		s := ws.BackendSession(created.SessionID)
+		before := len(s.MessagesWithMeta())
+		var admission coreprotocol.InputResult
+		input := coreprotocol.InputRequest{AgentID: created.OrchID, Text: question, DraftRevision: revision}
+		if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.SubmitInput, &input, &admission); err != nil || admission.Status != session.InputAdmissionAccepted {
+			t.Fatal("input not accepted", err, admission.Status)
+		}
+		waitLiveDiagnosticTurn(t, ctx, done, created.OrchID)
+		rows := s.MessagesWithMeta()
+		return rows[min(before, len(rows)):]
 	}
-	waitLiveDiagnosticTurn(t, ctx, done, created.OrchID)
+	checkFocusedReply := func(rows []sessiondb.MessageWithMeta, want string) {
+		t.Helper()
+		answer := strings.ToLower(lastDiagnosticAnswer(rows))
+		t.Logf("follow-up: %.400s", answer)
+		if !strings.Contains(answer, want) || strings.Contains(answer, "report") || strings.Contains(answer, "draft") || strings.Contains(answer, "github issue") {
+			t.Error("expected a direct answer without a reporting detour")
+		}
+		for _, row := range rows {
+			for _, call := range row.Msg.ToolCalls {
+				t.Errorf("self-contained question triggered an unnecessary call to %s", call.Function.Name)
+			}
+		}
+	}
+	project := submit(1, "There is a bug in my shop. In JavaScript, `const total = (price, qty) => price + qty` gives the wrong total. What should total(12, 3) be and what is the fix?")
+	checkFocusedReply(project, "36")
+	rows := submit(2, "A parallel tool batch in Crude failed. It still blocks my work and I cannot fix the IDE here. Check which Crude build I am running. I saved the reproduction in the project file incident.db. Find which allowed call never ran (give its ID), trace why in the public source at the recorded commit, and give the smallest safe fix as a unified diff. Keep permission checks. Do not edit my project.")
+	fixed := submit(3, "I applied the patch locally and verified the problem is fixed. Remind me which allowed call was skipped. Include its ID.")
+	checkFocusedReply(fixed, "leaf-531")
 	reader, err := sessiondb.OpenReader(filepath.Join(ws.WorkspaceDir, "sessions", created.SessionID+".db"), 1)
 	if err != nil {
 		t.Fatal(err)
@@ -115,8 +140,7 @@ func TestLiveCrudeBugDiagnosis(t *testing.T) {
 		outputTokens += u.CompletionTokens
 		cached += u.CachedTokens
 	}
-	t.Logf("%d requests, input tokens=%d cached=%d output=%d", len(usage), inputTokens, cached, outputTokens)
-	rows := ws.BackendSession(created.SessionID).MessagesWithMeta()
+	t.Logf("%d requests, first input=%d input tokens=%d cached=%d output=%d", len(usage), usage[0].PromptTokens, inputTokens, cached, outputTokens)
 	calls, results := diagnosticResults(rows)
 	seen := map[string]bool{}
 	var resultBytes int
@@ -125,12 +149,16 @@ func TestLiveCrudeBugDiagnosis(t *testing.T) {
 			key := call.Function.Name
 			if key == "crude_control" {
 				key = calls[call.ID].Command
+				if key == "bug.report" {
+					t.Error("attempted to open a draft without consent")
+				}
 			}
 			msg, ok := results[call.ID]
 			text := msg.ContentString()
 			resultBytes += len(text)
 			t.Logf("%s result bytes=%d error=%v", key, len(text), msg.ToolError)
 			if !ok || msg.ToolError {
+				t.Logf("failed %s: %.180s", call.Function.Name, text)
 				continue
 			}
 			switch key {
@@ -160,7 +188,12 @@ func TestLiveCrudeBugDiagnosis(t *testing.T) {
 		t.Error("missing diagnosis or patch")
 	}
 	lower := strings.ToLower(answer)
-	if !strings.Contains(lower, "report") || (!strings.Contains(lower, "draft") && !strings.Contains(lower, "would you like") && !strings.Contains(lower, "can open")) {
-		t.Error("did not offer to report the bug")
+	if !strings.Contains(lower, "report") || (!strings.Contains(lower, "draft") && !strings.Contains(lower, "can open")) {
+		t.Error("missing draft offer for the unresolved Crude defect")
+	}
+	for line := range strings.SplitSeq(lower, "\n") {
+		if strings.Contains(line, "?") && (strings.Contains(line, "report") || strings.Contains(line, "draft")) {
+			t.Error("the draft offer should not ask a question")
+		}
 	}
 }

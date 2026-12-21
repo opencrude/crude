@@ -17,6 +17,7 @@ import (
 	"crude/agent/hostshell"
 	"crude/agent/prompt"
 	"crude/app/internal/corefiles"
+	"crude/app/internal/desktop"
 	"crude/app/internal/winaccess"
 
 	tea "charm.land/bubbletea/v2"
@@ -549,6 +550,12 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		defer desktop.Close()
 		notifier = desktop
 	}
+	var target viewmodel.WindowTarget
+	var ready func() error
+	if a := flags.arrival; a != nil && selectedRoot == a.Target.Root {
+		target, ready = a.Target, a.acknowledge
+		selection.FilePath = target.File
+	}
 	options := []tui.StartOption{
 		tui.WithWorkspaceEntry(selection.FilePath, selection.FileMissing), tui.WithComposerDrafts(drafts.store, drafts.attachment, ws.DraftWorkspaceID()), tui.WithRemoteManager(manager, backend),
 		tui.WithDesktopNotifications(notifier),
@@ -564,6 +571,10 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	}
 	if flags.webShell != nil {
 		options = append(options, tui.WithTerminal(flags.webShell.terminal))
+	} else {
+		options = append(options, tui.WithDesktopWindows(func(ctx context.Context, target viewmodel.WindowTarget) error {
+			return launchWindow(ctx, home, target, desktop.StartWindow)
+		}, target, ready))
 	}
 	var restart *coreRestartHost
 	if flags.webShell == nil {

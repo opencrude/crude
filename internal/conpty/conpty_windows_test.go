@@ -40,7 +40,7 @@ func TestConPTYCloseDrainsWithoutAParser(t *testing.T) {
 }
 
 func TestBuildWindowsEnvBlockIsDoubleNullTerminated(t *testing.T) {
-	block, err := environmentBlock([]string{"A=1", "B=2"})
+	block, err := EnvironmentBlock([]string{"A=1", "B=2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,10 +52,10 @@ func TestBuildWindowsEnvBlockIsDoubleNullTerminated(t *testing.T) {
 }
 
 func TestEnvironmentBlockDistinguishesInheritFromEmpty(t *testing.T) {
-	if block, err := environmentBlock(nil); err != nil || block != nil {
+	if block, err := EnvironmentBlock(nil); err != nil || block != nil {
 		t.Fatalf("inherit block=%v err=%v", block, err)
 	}
-	if block, err := environmentBlock([]string{}); err != nil || block == nil || !slices.Equal(unsafe.Slice(block, 2), []uint16{0, 0}) {
+	if block, err := EnvironmentBlock([]string{}); err != nil || block == nil || !slices.Equal(unsafe.Slice(block, 2), []uint16{0, 0}) {
 		t.Fatalf("empty block=%v err=%v", block, err)
 	}
 }

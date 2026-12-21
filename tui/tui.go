@@ -328,6 +328,14 @@ func WithDiagnosticsReport(save func(context.Context) (string, error)) StartOpti
 	return appOption(func(a *viewmodel.App) error { a.ConfigureDiagnosticsReport(save); return nil })
 }
 
+// WithDesktopWindows connects local drag-out gestures to the OS window launcher.
+func WithDesktopWindows(launch func(context.Context, viewmodel.WindowTarget) error, target viewmodel.WindowTarget, ready func() error) StartOption {
+	return appOption(func(a *viewmodel.App) error {
+		a.ConfigureDesktopWindows(launch, target, ready)
+		return nil
+	})
+}
+
 // WithDesktopNotifications binds the process's desktop notifier. The caller
 // closes it after Wait; closing withdraws every notification it showed.
 func WithDesktopNotifications(notifier viewmodel.DesktopNotifier) StartOption {

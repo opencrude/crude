@@ -69,7 +69,9 @@ type Screen struct {
 	activityStrip     chatprojection.ActivityStrip
 	activityFrame     int
 	activityLine      chatprojection.ActivityLine
-	reasoning         *reasoningAction
+	reasoning         *activityAction[chatprojection.ChatTogglePayload]
+	review            *activityAction[TurnReview]
+	reviewData        TurnReview
 	agentID           string
 	find              chatFind
 	findOpen          bool
@@ -215,7 +217,8 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	s.jumpLatest.SetVariant(ui.VariantSecondary)
 	s.jumpLatest.SetTokens(tokens)
 	s.jumpLatest.SetSurfaceBackground(tokens.Color(ui.ColorBg))
-	s.reasoning = &reasoningAction{
+	s.review = &activityAction[TurnReview]{Button: ui.NewButton(ui.NewID(id, "review"), "Review changes", ReviewAction), owner: s}
+	s.reasoning = &activityAction[chatprojection.ChatTogglePayload]{
 		Button: ui.NewButton(ui.NewID(id, "reasoning"), "Show or hide reasoning", chatprojection.ChatToggleActionID),
 		owner:  s,
 	}
@@ -365,6 +368,9 @@ func (s *Screen) Children() []ui.Component {
 	if !s.privacy.Bounds().Empty() {
 		children = append(children, s.privacy)
 	}
+	if !s.review.Bounds().Empty() {
+		children = append(children, s.review)
+	}
 	if !s.reasoning.Bounds().Empty() {
 		children = append(children, s.reasoning)
 	}
@@ -456,6 +462,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.jumpLatest.Layout(ui.LayoutContext{}, ui.Rect{})
 	}
 	s.reasoning.Layout(ctx, ui.Rect{})
+	s.review.Layout(ctx, ui.Rect{})
 	s.privacy.Layout(ctx, ui.Rect{})
 	if s.activitySet && ActivityRows(r.H) > 0 {
 		width := max(0, r.W-2*s.layout.padLR)
@@ -475,6 +482,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			s.privacy.Layout(ctx, ui.Rect{X: r.W - s.layout.padLR - size.W, Y: r.H - 1, W: size.W, H: 1})
 			width -= size.W + 1
 		}
+		width = s.layoutReview(ctx, width)
 		s.activityStrip.Update(s.activity, width, s.th, s.tokens)
 		line, interactive := s.activityStrip.Presentation(s.activityFrame)
 		s.activityLine = line
@@ -494,6 +502,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := s.Bounds()
 	width := max(0, r.W-2*s.layout.padLR)
 	if rect := s.privacy.Bounds(); !rect.Empty() {
+		width -= rect.W + 1
+	}
+	if rect := s.review.Bounds(); !rect.Empty() {
 		width -= rect.W + 1
 	}
 	s.activityLine.Paint(buf, ox+r.X+s.layout.padLR, oy+r.Y+r.H-1, width, s.tokens, nil, cell.NoColor)

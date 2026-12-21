@@ -20,7 +20,7 @@ func TestStatsSingleLineAndKeyboardDisclosure(t *testing.T) {
 	if got := screen.Children(); len(got) != 2 || got[0] != screen.search || got[1] != screen.list {
 		t.Fatalf("stats must contain search and list only: %+v", got)
 	}
-	if screen.search.Bounds().W != 104 || screen.list.Bounds().Y != 2 || screen.primaryActions.Bounds().W != 0 {
+	if screen.search.Bounds().W != 104 || screen.list.Bounds().Y != 2 {
 		t.Fatal("stats search/list layout is incorrect")
 	}
 	if !screen.Select("agent:one") || screen.IsExpanded("agent:one") {

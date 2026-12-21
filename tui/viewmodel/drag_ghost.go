@@ -17,6 +17,9 @@ import (
 // strip) and the proposed pane drop, so a finished or cancelled drag never
 // leaves a ghost behind.
 func (m *App) dragGhost() ui.DragGhost {
+	if m.viewer.offerGhost.Active() {
+		return m.viewer.offerGhost
+	}
 	if state, ok := m.tree.screen.DragState(); ok {
 		return m.treeDragGhost(state)
 	}
@@ -32,6 +35,8 @@ func (m *App) dragGhost() ui.DragGhost {
 		ghost := ui.DragGhost{Label: item.Label, X: p.dragAt[0], Y: p.dragAt[1]}
 		ghost.Icon, ghost.IconColor = item.Icon, item.IconColor
 		switch d := p.drop; {
+		case p.drag != nil && p.drag.window:
+			ghost.Intent = m.windowIntent(p.drag.owner.tab, "")
 		case d == nil:
 			ghost.Intent, ghost.Blocked = "Drop on a pane", true
 		case d.edge == "":
@@ -68,6 +73,8 @@ func (m *App) treeDragGhost(state shelltree.TreeDrop) ui.DragGhost {
 		Label: filepath.Base(state.Source), X: state.X, Y: state.Y,
 	}
 	switch {
+	case !state.IsDir && !state.InTree && m.windowDropAt(state.X, state.Y):
+		ghost.Intent = m.windowIntent(0, state.Source)
 	case state.InTree && state.TargetDir != "":
 		folder := filepath.Base(state.TargetDir)
 		if state.TargetDir == m.Tree.Model.RootPath() {
@@ -109,7 +116,11 @@ func (m *App) trackTreeDrag(state shelltree.TreeDrop) {
 	p := m.ensureMainPanes()
 	p.drop = nil
 	if !state.InTree && !state.IsDir {
-		p.drop = m.fileDropAt(state.Source, state.X, state.Y)
+		if m.windowDropAt(state.X, state.Y) {
+			p.drop = &paneDrop{path: state.Source}
+		} else {
+			p.drop = m.fileDropAt(state.Source, state.X, state.Y)
+		}
 	}
 }
 

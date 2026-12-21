@@ -149,7 +149,7 @@ func runReferenceCommand(ctx context.Context, store promptrefs.SessionStore, met
 		if req.ServerPath != "" && !referenceCanNameSource(req.Kind) {
 			return nil, errors.New("server path requires a file reference")
 		}
-		content := string(req.Data)
+		var content string
 		filePath, sourcePath := req.ServerPath, ""
 		if req.Kind != sessiondb.KindCodeSelection && (req.SourceLine != 0 || req.SourceColumn != 0) {
 			return nil, errors.New("source coordinates require a code selection")
@@ -157,6 +157,7 @@ func runReferenceCommand(ctx context.Context, store promptrefs.SessionStore, met
 		var fileData []byte
 		switch req.Kind {
 		case sessiondb.KindSkillMention, sessiondb.KindMCPServerMention:
+			content = string(req.Data)
 			if _, err := (sessiondb.Reference{Kind: req.Kind, Content: content}).CapabilityMention(); err != nil {
 				return nil, err
 			}
@@ -164,6 +165,7 @@ func runReferenceCommand(ctx context.Context, store promptrefs.SessionStore, met
 			if !utf8.Valid(req.Data) {
 				return nil, errors.New("text must be valid UTF-8")
 			}
+			content = string(req.Data)
 		case sessiondb.KindPastedImage:
 			if len(req.Data) == 0 || !strings.HasPrefix(req.Mime, "image/") {
 				return nil, errors.New("image requires explicit bytes and image MIME type")
@@ -185,6 +187,7 @@ func runReferenceCommand(ctx context.Context, store promptrefs.SessionStore, met
 				filePath = "" // Store the uploaded snapshot separately from its source.
 			}
 		case sessiondb.KindCodeSelection:
+			content = string(req.Data)
 			// Data is the captured text of the lines; ServerPath names the file.
 			start, end, ok := sessiondb.Reference{Kind: req.Kind, Title: req.Title}.CodeLines()
 			if req.ServerPath == "" || !ok || req.SourceLine < start || req.SourceLine > end || req.SourceColumn < 1 ||

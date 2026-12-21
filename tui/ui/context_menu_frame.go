@@ -224,20 +224,30 @@ func contextMenuRowPainter(columns contextMenuColumns) ListRowPainter {
 				buf.WriteString(x+right+1, y, contextMenuChevron, muted, bg, 0)
 			}
 		}
-		if columns.markWidth > 0 && right-left > columns.markWidth {
-			glyph, mark := menuItem.Mark, muted
-			if menuItem.MarkTone != ColorFg && st != StateFocused && st != StateSelected && st != StateDisabled {
-				mark = tokens.Color(menuItem.MarkTone)
+		glyph, mark := menuItem.Mark, muted
+		if menuItem.MarkTone != ColorFg && st != StateFocused && st != StateSelected && st != StateDisabled {
+			mark = tokens.Color(menuItem.MarkTone)
+		}
+		if menuItem.Checked {
+			check := CheckIcon.ForFont(tokens.NerdFont())
+			ink := tokens.Color(ColorAccent)
+			if st == StateFocused || st == StateSelected {
+				ink = fg
 			}
-			if menuItem.Checked {
+			if payload.Menu.CheckRight {
+				if w := rendering.VisibleWidth(check); right-left > w+1 {
+					right -= w
+					buf.WriteString(x+right, y, check, ink, bg, attr)
+					right--
+				}
+			} else {
 				if glyph == "" {
-					glyph = CheckIcon.ForFont(tokens.NerdFont())
+					glyph = check
 				}
-				mark = tokens.Color(ColorAccent)
-				if st == StateFocused || st == StateSelected {
-					mark = fg
-				}
+				mark = ink
 			}
+		}
+		if columns.markWidth > 0 && right-left > columns.markWidth {
 			if glyph != "" {
 				buf.WriteString(x+left, y, glyph, mark, bg, attr)
 			}

@@ -86,7 +86,15 @@ func TestNativeStreamingAssistantMatchesPresentedFrame(t *testing.T) {
 				app.Update(TickMsg(time.Now()))
 				present("cursor tick")
 			}
-			emit("done", map[string]any{"content": streamParityAnswer, "reason": "completed"})
+			// A bare shield is one cell, unlike the emoji presentation. Counting
+			// it twice shifted the rest of the line, including the scrollbar.
+			const example = "🛡 Auto Review · Proxy · gpt-6.3-astra ⌄ · xhigh · ↑356.7k/1.00M 36%"
+			const suffix = "\n\n`" + example + "`\n\nAll controls remain independently clickable."
+			emit("stream_token", suffix)
+			emit("done", map[string]any{"content": streamParityAnswer + suffix, "reason": "completed"})
+			if !strings.Contains(chatAreaText(app), example) {
+				t.Fatal("the inline example was not visible in the compared frames")
+			}
 		})
 	}
 }

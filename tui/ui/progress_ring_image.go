@@ -11,9 +11,16 @@ import (
 	"crude/tui/rendering"
 )
 
+// The native ring uses the middle of the rail button. The transparent
+// margins let the circle cross both row boundaries without being clipped.
+const (
+	RingColumns = 4
+	RingRows    = 3
+)
+
 // RingImage is the complete, immutable input to one progress ring drawing.
 // The background stays transparent so the terminal can composite the same
-// picture over the header, hover or selection color.
+// picture over the rail, hover or selection color.
 type RingImage struct {
 	Graphics  ImageGraphics
 	Ink, Star cell.Color
@@ -22,6 +29,9 @@ type RingImage struct {
 	// DisplayAspect is the cell's height/width on displays which scale
 	// virtual pixels to the font. Zero keeps square pixels.
 	DisplayAspect float64
+	// IconCenter is the center of the rail glyph in cells from its origin,
+	// after the left padding. Zero uses a single-cell glyph.
+	IconCenter float64
 }
 
 // Draw rasterizes the star and the arc together at the terminal's measured
@@ -31,19 +41,26 @@ func (r RingImage) Draw(ctx context.Context) (*image.NRGBA, error) {
 	if cw <= 0 || ch <= 0 || cw > 128 || ch > 128 || min(3*cw, ch) < 10 {
 		return nil, errors.New("unsupported ring cell size")
 	}
-	w, h := 3*cw, ch
+	w, h := RingColumns*cw, RingRows*ch
 	canvas := image.NewNRGBA(image.Rect(0, 0, w, h))
 	ink, star := rendering.CellPixelColor(r.Ink), rendering.CellPixelColor(r.Star)
 	scaleY := 1.0
 	if r.DisplayAspect > 0 {
 		scaleY = r.DisplayAspect * float64(cw) / float64(ch)
 	}
-	size := min(float64(w), float64(h)*scaleY)
+	// One cell of padding precedes the glyph. The ring and both phases
+	// of the star always share this center, independent of the reading.
+	center := r.IconCenter
+	if !(center >= .45 && center <= 1) {
+		center = .5
+	}
+	cx, cy := (1+center)*float64(cw), float64(h)/2
+	size := min(2.65*float64(cw), 1.25*float64(ch)*scaleY)
 	// Keep the full circumference on one pair of radii. A narrower dim
 	// track makes the silhouette look pinched at the ends of the arc.
-	half := size * .041
+	half := size * .035
 	radius := size*.49 - half
-	arm := size * .34
+	arm := size * .305
 	// Inset the end points by a cap radius. A nearly full arc must still
 	// leave a gap; a very short reading is a single round dot.
 	percent := min(100, max(0, r.Percent))
@@ -77,21 +94,26 @@ func (r RingImage) Draw(ctx context.Context) (*image.NRGBA, error) {
 				return 255, 0
 			}
 		}
-		return 96, 0
+		return 112, 0
 	}
 	// Average subpixel coverage, not the colors of the surrounding cells.
 	// This keeps the arc smooth even when the diameter is an odd pixel count.
 	const samples = 8
-	for y := range h {
+	// Skip the transparent margins instead of sampling every pixel of
+	// the three-row placement.
+	outer := radius + half
+	x0, x1 := max(0, int(cx-outer)), min(w, int(math.Ceil(cx+outer)))
+	y0, y1 := max(0, int(cy-outer/scaleY)), min(h, int(math.Ceil(cy+outer/scaleY)))
+	for y := y0; y < y1; y++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		for x := range w {
+		for x := x0; x < x1; x++ {
 			var a, s int
 			for j := range samples {
-				dy := float64(y) + (float64(j)+.5)/samples - float64(h)/2
+				dy := float64(y) + (float64(j)+.5)/samples - cy
 				for i := range samples {
-					dx := float64(x) + (float64(i)+.5)/samples - float64(w)/2
+					dx := float64(x) + (float64(i)+.5)/samples - cx
 					arc, spark := coverage(dx, dy*scaleY)
 					a, s = a+arc, s+spark
 				}

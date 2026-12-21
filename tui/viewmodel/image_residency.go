@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	mmap "github.com/edsrzf/mmap-go"
 
 	"crude/tui/imagepreview"
 	"crude/tui/window"
@@ -20,8 +21,7 @@ import (
 )
 
 const (
-	// Keep a few recent photos ready to revisit, within the same byte envelope
-	// as one maximum-sized input. Selected pane images do not compete with
+	// Keep a few recent photos ready to revisit. Selected images do not compete with
 	// this allowance, and a single large dormant raster can be dropped at once.
 	warmPaneImageBytes = 64 << 20
 	paneImageLoading   = "Loading image…"
@@ -70,6 +70,11 @@ func (s *paneImageStore) save(ctx context.Context, data []byte) (*paneImageSnaps
 		return nil, err
 	}
 	snapshot := &paneImageSnapshot{store: s, path: name, size: len(data), digest: sha256.Sum256(data)}
+	return s.retain(ctx, snapshot)
+}
+
+func (s *paneImageStore) retain(ctx context.Context, snapshot *paneImageSnapshot) (*paneImageSnapshot, error) {
+	name := snapshot.path
 	s.mu.Lock()
 	if !s.closed && ctx.Err() == nil {
 		s.paths[name] = struct{}{}
@@ -81,38 +86,48 @@ func (s *paneImageStore) save(ctx context.Context, data []byte) (*paneImageSnaps
 	return nil, context.Canceled
 }
 
-func (s *paneImageSnapshot) read(ctx context.Context) ([]byte, error) {
+// open verifies the private snapshot, not the potentially mutable source.
+// A mapped slice is valid only for the lifetime of the decoder call.
+func (s *paneImageSnapshot) open(ctx context.Context, mapped bool) ([]byte, func(), error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// Permit the exact snapshot to be unlinked on close/reset while a cancelled
-	// worker still owns its read handle, including on Windows.
 	f, err := fileio.OpenReadSharedDelete(s.path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
-	if err == nil && (!info.Mode().IsRegular() || info.Size() != int64(s.size)) {
-		err = errors.New("image snapshot changed")
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() != int64(s.size) {
+		return nil, nil, errors.New("image snapshot changed")
 	}
 	var data []byte
-	if err == nil {
+	release := func() {}
+	if mapped || s.size > imagepreview.MaxInputBytes {
+		view, err := mmap.Map(f, mmap.RDONLY, 0)
+		if err != nil {
+			return nil, nil, err
+		}
+		data = view
+		release = func() { _ = view.Unmap() }
+	} else {
 		data = make([]byte, s.size)
-		_, err = io.ReadFull(f, data)
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+		if _, err = io.ReadFull(f, data); err != nil {
+			return nil, nil, err
+		}
 	}
 	if sha256.Sum256(data) != s.digest {
-		return nil, errors.New("image snapshot changed")
+		release()
+		return nil, nil, errors.New("image snapshot changed")
 	}
-	return data, nil
+	if err := ctx.Err(); err != nil {
+		release()
+		return nil, nil, err
+	}
+	return data, release, nil
 }
 
 func (s *paneImageSnapshot) discard() {
@@ -180,8 +195,7 @@ func (r *imageResidency) snapshotOwner() (*paneImageStore, chan struct{}) {
 }
 
 // workLane is the single slot for large viewer reads. Image snapshots,
-// image decodes and 3D model reads share it, so only one whole file of up
-// to 64 MiB is in memory for opening at a time.
+// image decodes and 3D model reads share it. Large snapshots stay disk-backed.
 func (r *imageResidency) workLane() chan struct{} {
 	if r.lane == nil {
 		r.lane = make(chan struct{}, 1)
@@ -359,9 +373,10 @@ func (m *App) loadPaneImage(v *mainPaneView) tea.Cmd {
 			return msg
 		}
 		defer func() { <-lane }()
-		data, err := load.snapshot.read(ctx)
+		data, release, err := load.snapshot.open(ctx, false)
 		if err == nil {
-			msg.decoded, err = imagepreview.Prepare(ctx, data, protocol)
+			defer release()
+			msg.decoded, err = imagepreview.PrepareFile(ctx, data, protocol)
 		}
 		msg.err = err
 		return msg

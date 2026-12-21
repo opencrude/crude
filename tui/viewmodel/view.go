@@ -135,6 +135,8 @@ func (m *App) newTerminalView(output string) tea.View {
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeAllMotion
 	v.ReportFocus = true
+	v.FileDrops = m.viewer.nativeDrops && m.viewer.hosted == nil
+	v.RemoteFileDrops = v.FileDrops && m.viewer.ssh
 	v.KeyboardEnhancements = ui.KeyboardEnhancements()
 	v.WindowTitle = m.terminalIdentity()
 	v.IconName = v.WindowTitle
@@ -539,6 +541,13 @@ func (m *App) configureHeaderScreen() {
 	health := m.connectionHealth()
 	left := m.statusHeaderLeftSegments()
 	left[0] = shellheader.Wordmark(health.brand, panelchrome.NerdFont(m.Theme))
+	if choices := m.agents.headerMenu; choices != nil {
+		if !choices.current(m) {
+			m.closeContextMenu()
+		} else if choices.usage != nil {
+			choices.refreshUsage(m)
+		}
+	}
 	right := m.statusHeaderRightSegments()
 	if health.remote {
 		nerdFont := panelchrome.NerdFont(m.Theme)
@@ -548,10 +557,6 @@ func (m *App) configureHeaderScreen() {
 		}
 		left[0].Text = icon + " " + left[0].Text
 		right = append(right, health.signal(nerdFont))
-	}
-	m.reconcileErrandMenu()
-	if errand, ok := m.errandHeaderSegment(); ok {
-		right = append(right, errand)
 	}
 	nav := m.statusHeaderNavSegments()
 	if m.compactShell() {
@@ -570,7 +575,7 @@ func (m *App) configureHeaderScreen() {
 		left = []shellheader.Segment{menu}
 		if m.sidebarHostVisible() {
 			right = slices.DeleteFunc(right, func(s shellheader.Segment) bool {
-				return s.Action != errandHeaderAction && s.Action != shellheader.ConnectionSignalAction
+				return s.Action != shellheader.ConnectionSignalAction
 			})
 			name := m.activity.view.Label()
 			if m.activity.view == activityFiles {
@@ -670,6 +675,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	}
 	screen.SetProjectPaths(m.fileLabels().Paths)
 	screen.SetActivity(activity, m.SpinFrame)
+	screen.SetTurnReview(m.turnReview(projection, agentID, activity.Active))
 	owner := m.ws.SessionForAgent(agentID)
 	available := owner != nil && owner.AgentID == agentID && owner.CanIncognito && !activity.Active && activity.Status.TurnGeneration == 0
 	screen.SetPrivacy(available, owner != nil && owner.Incognito, m.agents.privacyPending == agentID)

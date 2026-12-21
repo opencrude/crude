@@ -412,6 +412,7 @@ type pointerState struct {
 	// A press on an inline drawing may become a drag. Keep the drawn
 	// geometry for hit testing until the release confirms a plain click.
 	inline   bool
+	image    *ui.Picture
 	revision uint64
 }
 
@@ -441,6 +442,9 @@ func (v *View) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	if msg.Code == tea.KeyEsc {
 		return v.EndEdit(), nil
+	}
+	if motionKeys[msg.String()] {
+		v.CancelLanding()
 	}
 	if motionKeys[msg.String()] || msg.Text != "" || msg.Code == tea.KeyEnter || msg.Code == tea.KeyBackspace || msg.Code == tea.KeyDelete {
 		v.editing = true
@@ -550,6 +554,7 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			paint.Action = &ui.Action{ID: "ui.capture", Payload: v.ID()}
 			return paint
 		}
+		v.CancelLanding()
 		p, ok := v.rowAt(y)
 		if !ok {
 			p, _ = v.rowAt(max(0, v.height-1))
@@ -559,7 +564,7 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			if c.task {
 				return v.toggleTask(v.base(p.block)+int(c.end), paint)
 			}
-			if c.link != "" && (m.Mod&tea.ModCtrl != 0 || m.Mod&tea.ModSuper != 0) {
+			if !c.image && c.link != "" && (m.Mod&tea.ModCtrl != 0 || m.Mod&tea.ModSuper != 0) {
 				if act, ok := v.linkAction(c.link); ok {
 					paint.Action = act
 					return paint
@@ -574,13 +579,17 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			pt.clicks = 1
 		}
 		pt.lastAt, pt.lastX, pt.lastY, pt.down, pt.scrollbar = now, x, y, true, false
-		pt.inline, pt.revision = false, v.rev
+		pt.inline, pt.image, pt.revision = false, nil, v.rev
 		off := v.offsetAt(p, x)
 		switch pt.clicks {
 		case 1:
 			// Resolve both ends against the painted layout. Moving the caret
 			// may open a diagram or change the wrapping of this block.
 			pt.anchorLo, pt.anchorHi = v.cellSpan(p, x, off)
+			if ok && hit != nil && hit.image && !m.Mod.Contains(tea.ModShift) {
+				pt.inline, pt.image = true, hit.pic
+				break
+			}
 			if hit != nil && hit.pic != nil && pt.anchorHi > pt.anchorLo {
 				if m.Mod.Contains(tea.ModShift) {
 					anchor, _ := v.ed.CaretOffsets()
@@ -628,7 +637,18 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 				return paint
 			}
 			if x == pt.lastX && y == pt.lastY {
-				if pt.revision == v.rev {
+				if pt.revision != v.rev {
+					return paint
+				}
+				if pt.image != nil {
+					// Scrolling or picture reflow can replace the cell even
+					// when the text revision and pointer have not changed.
+					if p, ok := v.rowAt(y); ok {
+						if c := v.cellAt(p, x); c != nil && c.image && c.pic == pt.image {
+							paint.Action = &ui.Action{ID: ui.ImageLinkActionID, Payload: ui.ImageLink{Destination: c.link, Document: v.links.Self}}
+						}
+					}
+				} else {
 					v.moveCaret(pt.anchorLo, false, false)
 					v.anchorCaret(pt.lastY)
 				}
@@ -676,6 +696,7 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 // CancelPointerCapture ends a drag.
 func (v *View) CancelPointerCapture() {
 	v.pointer.down, v.pointer.scrollbar, v.pointer.inline = false, false, false
+	v.pointer.image = nil
 }
 
 var _ ui.PointerCaptureCanceller = (*View)(nil)
@@ -701,16 +722,11 @@ func (v *View) scrollTo(y int) {
 	if v.scrollMeasured(y) {
 		return
 	}
-	abs := int64(y) * total / int64(max(1, v.height-1))
-	if w, ok := v.window(); ok {
-		start, _ := w.Span()
-		if abs < start || abs > start+int64(len(v.src)) {
-			// The part that holds the offset is not here yet: it
-			// shows at the top when it comes.
-			v.topAbs, v.wantTop = abs, true
-			w.Reach(abs)
-			return
-		}
+	den := int64(max(1, v.height-1))
+	abs := int64(y)*(total/den) + int64(y)*(total%den)/den
+	if _, ok := v.window(); ok {
+		v.ScrollDocument(abs)
+		return
 	}
 	off := int(abs - v.winStart)
 	v.top, _ = v.caretPos(off)

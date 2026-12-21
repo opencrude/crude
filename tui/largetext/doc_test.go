@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"crude/core/coreprotocol"
+	"crude/text/fileindex"
 	"crude/tui/textsource"
 	"crude/workspace/document"
 )
@@ -25,6 +26,10 @@ func (f *disk) ver() string { return fmt.Sprint(f.version) }
 func (f *disk) ReadFileRange(_ context.Context, in coreprotocol.FileRangeRequest) (coreprotocol.FileRange, error) {
 	if in.Version != "" && in.Version != f.ver() {
 		return coreprotocol.FileRange{}, ErrChanged
+	}
+	if in.Index != nil {
+		index, err := fileindex.Scan(context.Background(), bytes.NewReader(f.data), in.Offset, int64(len(f.data)), *in.Index)
+		return coreprotocol.FileRange{Index: index, Offset: in.Offset, Total: int64(len(f.data)), Version: in.Version}, err
 	}
 	s := min(in.Offset, int64(len(f.data)))
 	e := min(s+int64(in.Limit), int64(len(f.data)))
@@ -104,7 +109,7 @@ func TestLargeDocShowsPartsAndMoves(t *testing.T) {
 	if !bytes.Equal(d.SourceBytes(), f.data[:len(d.SourceBytes())]) {
 		t.Fatal("the first part does not match the file")
 	}
-	s := *NewScanner(Markdown)
+	s := *fileindex.NewScanner(Markdown)
 	d.AddCheckpoints(d.Version(), s.Feed(f.data, nil))
 	mid := total / 2
 	rev := d.Revision()
@@ -363,16 +368,16 @@ func TestLargeFailedSaveKeepsUndoAfterWholeFileReplacement(t *testing.T) {
 }
 
 func TestLargeScannerBoundsAnUnbrokenLine(t *testing.T) {
-	s := NewScanner(Markdown)
+	s := fileindex.NewScanner(Markdown)
 	page := bytes.Repeat([]byte("x"), PageSize)
 	for range 6 {
 		s.Feed(page, nil)
 	}
-	if cap(s.partial) > 2*PageSize {
-		t.Fatalf("scanner retained %d bytes for one line", cap(s.partial))
+	if cap(s.Partial) > 2*PageSize {
+		t.Fatalf("scanner retained %d bytes for one line", cap(s.Partial))
 	}
 	points := s.Feed([]byte("\n\n# Next\n"), nil)
-	if len(points) != 2 || points[0] != (Checkpoint{}) || points[1].Offset != 6*PageSize+2 || points[1].Line != 2 {
+	if len(points) != 2 || points[0] != (fileindex.Checkpoint{}) || points[1].Offset != 6*PageSize+2 || points[1].Line != 2 {
 		t.Fatalf("lost position: %v", points)
 	}
 }
@@ -430,8 +435,8 @@ func TestScannerSkipsCode(t *testing.T) {
 	}
 	b.WriteString("```\n\n$$\n\nx\n\n$$\n\nText after.\n")
 	data := []byte(b.String())
-	s := NewScanner(Markdown)
-	var points []Checkpoint
+	s := fileindex.NewScanner(Markdown)
+	var points []fileindex.Checkpoint
 	for i := 0; i < len(data); i += 1000 {
 		points = s.Feed(data[i:min(len(data), i+1000)], points)
 	}
@@ -446,13 +451,13 @@ func TestScannerSkipsCode(t *testing.T) {
 
 func TestIndexReportsProgress(t *testing.T) {
 	f := &disk{data: sample(50000)}
-	var got []Checkpoint
+	var got []fileindex.Checkpoint
 	done := false
 	Index(context.Background(), f, "big.md", false, f.ver(), Markdown, func(p Progress) {
 		got = append(got, p.Points...)
 		done = done || p.Done
 	})
-	if !done || len(got) < int(len(f.data))/checkpointGap/2 {
+	if !done || len(got) < int(len(f.data))/(partSize/8)/2 {
 		t.Fatalf("index done %v with %d checkpoints for %d bytes", done, len(got), len(f.data))
 	}
 	for _, c := range got {
@@ -487,9 +492,9 @@ func TestScannerFollowsTypstAndPlainText(t *testing.T) {
 	}
 	b.WriteString(")\n\n/*\n\nnote\n\n*/\n\n```\n\nraw\n\n```\n\nText after.\n")
 	data := []byte(b.String())
-	scan := func(syntax Syntax) []Checkpoint {
-		s := NewScanner(syntax)
-		var points []Checkpoint
+	scan := func(syntax fileindex.Syntax) []fileindex.Checkpoint {
+		s := fileindex.NewScanner(syntax)
+		var points []fileindex.Checkpoint
 		for i := 0; i < len(data); i += 1000 {
 			points = s.Feed(data[i:min(len(data), i+1000)], points)
 		}
@@ -500,7 +505,7 @@ func TestScannerFollowsTypstAndPlainText(t *testing.T) {
 		t.Fatalf("Typst checkpoints %v, want 0 and %d", points, after)
 	}
 	points := scan(Plain)
-	if len(points) < len(data)/checkpointGap-1 {
+	if len(points) < len(data)/(partSize/8)-1 {
 		t.Fatalf("plain text has %d checkpoints in %d bytes", len(points), len(data))
 	}
 	for _, c := range points {
@@ -515,7 +520,7 @@ func TestScannerFollowsTypstAndPlainText(t *testing.T) {
 func TestLargeDocKnowsTheStartLine(t *testing.T) {
 	f := &disk{data: sample(120000)}
 	d := openDisk(t, f)
-	s := NewScanner(Markdown)
+	s := fileindex.NewScanner(Markdown)
 	d.AddCheckpoints(d.Version(), s.Feed(f.data, nil))
 	check := func(what string) {
 		t.Helper()
@@ -538,4 +543,107 @@ func TestLargeDocKnowsTheStartLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("after an edit in the part")
+}
+
+func TestIndexedJumpAcrossEditsAndUnicode(t *testing.T) {
+	f := &disk{data: bytes.Repeat([]byte("世界 here\r\n"), 650000)}
+	d := openDisk(t, f)
+	Index(t.Context(), f, "big.md", false, d.Version(), Markdown, func(p Progress) {
+		if p.Err != nil {
+			t.Fatal(p.Err)
+		}
+		d.AddIndex(d.Version(), p)
+	})
+	jump := func(line, col, want int64) {
+		t.Helper()
+		if err := d.SeekLine(line, col); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 100 && d.Loading(); i++ {
+			settle(t, d, f)
+			if err := d.AdvanceSeek(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, at := d.Caret(); d.Loading() || at != want {
+			t.Fatalf("%d:%d at %d want %d", line, col, at, want)
+		}
+	}
+	jump(500000, 1, 500000*13+3)
+	jump(0, 0, 0)
+	if err := d.Type("abc\n"); err != nil {
+		t.Fatal(err)
+	}
+	jump(500001, 2, 500000*13+4+6)
+	jump(500001, 40, 500000*13+4+11)
+	jump(1, 1, 7)
+	d.Jump(5)
+	if _, at := d.Caret(); at != 4 {
+		t.Fatalf("byte jump split a rune at %d", at)
+	}
+}
+
+func TestScatteredEditsRetainOnlyChangedRuns(t *testing.T) {
+	f := &disk{data: bytes.Repeat([]byte("abcdef\n"), 9000)}
+	d := openDisk(t, f)
+	for i := range 1600 {
+		d.Jump(int64(7 * i))
+		if err := d.Type("!"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var held int
+	for _, step := range d.undo {
+		held += cap(step.pieces)
+	}
+	if held > 1600*4 {
+		t.Errorf("%d stored piece slots for 1600 single-byte insertions", held)
+	}
+	save, err := d.StartSave()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := save.Write(t.Context(), f)
+	if err = d.Saved(save, res, err); err != nil {
+		t.Fatal(err)
+	}
+	for range 24 {
+		if !d.Undo() {
+			t.Fatal("missing undo")
+		}
+		settle(t, d, f)
+	}
+	for range 24 {
+		if !d.Redo() {
+			t.Fatal("missing redo")
+		}
+		settle(t, d, f)
+	}
+	if d.Dirty() || whole(t, d, f) != string(f.data) {
+		t.Fatal("save-point lost across undo and redo")
+	}
+}
+
+func TestSaveBudgetRejectsBeforeLosingEdits(t *testing.T) {
+	f := &disk{data: bytes.Repeat([]byte("x"), coreprotocol.MaxSplicePieces/2)}
+	d := openDisk(t, f)
+	// The final valid alternating file and insertion runs are all saveable.
+	d.pieces = nil
+	d.add = bytes.Repeat([]byte("y"), len(f.data))
+	for i := range f.data {
+		d.pieces = append(d.pieces, piece{off: int64(i), n: 1}, piece{off: int64(i), n: 1, add: true})
+	}
+	d.length = int64(len(d.pieces))
+	d.text = bytes.Repeat([]byte("xy"), len(f.data))
+	if err := d.Type("z"); err != ErrSaveFirst {
+		t.Fatalf("unsaveable edit accepted: %v", err)
+	}
+	save, err := d.StartSave()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := save.Write(t.Context(), f)
+	if err = d.Saved(save, res, err); err != nil || !bytes.Equal(f.data, d.text) || d.Dirty() {
+		t.Fatalf("existing edits not saveable: %v", err)
+	}
 }

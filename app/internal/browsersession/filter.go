@@ -24,6 +24,8 @@ type display interface {
 	Graphics(change GraphicsChange)
 	// Clipboard copies text that the shell set with OSC 52.
 	Clipboard(text string)
+	// Drop requests bytes from a specific browser file offer.
+	Drop(fields string)
 }
 
 type filterState uint8
@@ -33,7 +35,7 @@ const (
 	stateEscape                   // after ESC
 	stateCSI                      // ESC [ collecting a control sequence
 	stateOSC                      // ESC ] collecting the first bytes
-	stateOSCData                  // collecting an OSC 52 clipboard sequence
+	stateOSCData                  // collecting OSC 52 clipboard or OSC 72 drop
 	stateOSCPass                  // passing another OSC sequence through
 	stateAPC                      // ESC _ collecting the first byte
 	stateAPCData                  // collecting a Kitty graphics command
@@ -145,10 +147,11 @@ func (f *outputFilter) step(b byte) {
 	case stateOSC:
 		f.seq = append(f.seq, b)
 		const clipboard = "\x1b]52;"
-		if len(f.seq) < len(clipboard) && clipboard[len(f.seq)-1] == b {
+		const drop = "\x1b]72;"
+		if len(f.seq) < len(clipboard) && (bytes.HasPrefix([]byte(clipboard), f.seq) || bytes.HasPrefix([]byte(drop), f.seq)) {
 			return
 		}
-		if bytes.Equal(f.seq, []byte(clipboard)) {
+		if bytes.Equal(f.seq, []byte(clipboard)) || bytes.Equal(f.seq, []byte(drop)) {
 			f.state = stateOSCData
 			return
 		}
@@ -161,7 +164,7 @@ func (f *outputFilter) step(b byte) {
 	case stateOSCData:
 		switch {
 		case b == 0x07:
-			f.copyToClipboard(f.seq[len("\x1b]52;"):])
+			f.finishOSC()
 			f.state = stateGround
 		case b == 0x1b:
 			f.state, f.back = stateStringEscape, stateOSCData
@@ -207,7 +210,7 @@ func (f *outputFilter) step(b byte) {
 			f.flush()
 			f.runGraphics(f.seq)
 		case stateOSCData:
-			f.copyToClipboard(f.seq[len("\x1b]52;"):])
+			f.finishOSC()
 		}
 		f.state = stateGround
 	}
@@ -262,6 +265,18 @@ func (f *outputFilter) answerWindowQuery(seq []byte) bool {
 	f.flush()
 	f.display.Reply([]byte("\x1b[" + code + ";" + strconv.Itoa(a) + ";" + strconv.Itoa(b) + "t"))
 	return true
+}
+
+func (f *outputFilter) finishOSC() {
+	body := f.seq[len("\x1b]52;"):]
+	if f.seq[2] == '7' {
+		if len(body) <= 128 {
+			f.flush()
+			f.display.Drop(string(body))
+		}
+		return
+	}
+	f.copyToClipboard(body)
 }
 
 func (f *outputFilter) copyToClipboard(body []byte) {

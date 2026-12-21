@@ -11,6 +11,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/internal/buildinfo"
+	"crude/text/fileindex"
 	"crude/workspace/fileio"
 )
 
@@ -53,9 +54,29 @@ func readFileRange(ctx context.Context, root string, in coreprotocol.FileRangeRe
 	}
 	size := f.before.Size()
 	offset := min(in.Offset, size)
-	data := make([]byte, min(int64(in.Limit), size-offset))
-	if _, err = f.ReadAt(data, offset); err != nil && !errors.Is(err, io.EOF) {
-		return out, err
+	var data []byte
+	var index *fileindex.Batch
+	if in.Search != nil {
+		if in.Index != nil || in.Limit != 0 || in.Version == "" {
+			return out, errors.New("a search requires a pinned file version")
+		}
+		out.Match, err = fileindex.Find(ctx, f, in.Offset, size, *in.Search)
+		if err != nil {
+			return out, err
+		}
+	} else if in.Index != nil {
+		if in.Limit != 0 || in.Version == "" {
+			return out, errors.New("an index requires a file version and no byte range")
+		}
+		index, err = fileindex.Scan(ctx, f, in.Offset, size, *in.Index)
+		if err != nil {
+			return out, err
+		}
+	} else {
+		data = make([]byte, min(int64(in.Limit), size-offset))
+		if _, err = f.ReadAt(data, offset); err != nil {
+			return out, err
+		}
 	}
 	if err = ctx.Err(); err != nil {
 		return out, err
@@ -63,7 +84,7 @@ func readFileRange(ctx context.Context, root string, in coreprotocol.FileRangeRe
 	if current, err := fileio.FileChangeVersion(path, f.before); err != nil || current != version || f.verify() != nil {
 		return out, fileChanged()
 	}
-	return coreprotocol.FileRange{Path: f.path, Offset: offset, Data: data, Total: size, Version: version}, nil
+	return coreprotocol.FileRange{Match: out.Match, Index: index, Path: f.path, Offset: offset, Data: data, Total: size, Version: version}, nil
 }
 
 // spliceFile writes a new file from the pieces: text from the request and

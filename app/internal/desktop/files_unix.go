@@ -111,5 +111,11 @@ func Open(ctx context.Context, program string, selection []string) error {
 		}
 		paths[n] = path
 	}
-	return openWindows(ctx, program, paths)
+	return openWindows(ctx, program, "--", paths, nil)
+}
+
+// StartWindow opens a single local shell. Only an opaque ticket, not the
+// workspace, file name or any text, is passed through the terminal launcher.
+func StartWindow(ctx context.Context, program, ticket string, env []string) error {
+	return openWindows(ctx, program, "--window-ticket", []string{ticket}, env)
 }

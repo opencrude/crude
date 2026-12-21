@@ -14,6 +14,8 @@ import (
 	"crude/text/indentation"
 	"crude/tui/editor"
 	"crude/tui/screens/activitybar"
+	"crude/tui/screens/pdfview"
+	"crude/tui/textsource"
 )
 
 // Memory is this client's presentation memory for one workspace. It is
@@ -67,6 +69,8 @@ const (
 
 // Pane is one docked pane's open documents and selected document.
 type Pane struct {
+	PDF         map[string]pdfview.Place       `json:"pdf,omitempty"`
+	Places      map[string]textsource.Place    `json:"places,omitempty"`
 	Indentation map[string]indentation.Choices `json:"indentation,omitempty"`
 	Folds       map[string]*editor.FoldMemory  `json:"folds,omitempty"`
 	Files       []string                       `json:"files,omitempty"`
@@ -169,14 +173,14 @@ func NewStore(client *clientstate.Store, attachment clientstate.Attachment, work
 }
 
 // Load reads this client's memory. Call off Update. A missing record is the
-// default view; seeded records come from the latest other client.
+// default view, never a copy of another client's tabs.
 func (s *Store) Load() (Memory, error) {
 	if s == nil {
 		return Memory{}, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), viewMemoryIOTimeout)
 	defer cancel()
-	raw, _, err := s.client.LoadViewMemory(ctx, s.attachment, s.workspaceID)
+	raw, err := s.client.LoadViewMemory(ctx, s.attachment, s.workspaceID)
 	if errors.Is(err, clientstate.ErrNotFound) {
 		return Memory{}, nil
 	}
@@ -257,6 +261,22 @@ func ValidPanes(memory Memory) bool {
 	for _, pane := range memory.Panes {
 		if len(pane.Files) > MaxFilesPerPane {
 			return false
+		}
+		if len(pane.PDF) > len(pane.Files) {
+			return false
+		}
+		for path, p := range pane.PDF {
+			if !slices.Contains(pane.Files, path) || !p.Valid() {
+				return false
+			}
+		}
+		if len(pane.Places) > len(pane.Files) {
+			return false
+		}
+		for path, p := range pane.Places {
+			if !slices.Contains(pane.Files, path) || p.Version == "" || len(p.Version) > 128 || len(p.Prefix) > 64 || p.Length < 0 || p.Top < 0 || p.Caret < 0 {
+				return false
+			}
 		}
 		if len(pane.Indentation) > len(pane.Files) {
 			return false

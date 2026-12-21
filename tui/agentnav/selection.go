@@ -11,9 +11,8 @@ import (
 // identities prevent a replacement with the same ID inheriting old tab choices.
 // It owns no lifecycle, execution, conversation or status state.
 //
-// Root agents are shown unless minimized. Sub-agents start without a tab: they
-// appear in their parent's transcript and the Agents list, and own a tab only
-// after someone opens them.
+// Without a profile, roots start visible. Once a client binds its choices,
+// inventory alone never opens a tab. All agents remain in the Agents list.
 type Selection struct {
 	inventory *agentstate.Manager
 	selected  *agentstate.Node
@@ -43,7 +42,8 @@ func New(inventory *agentstate.Manager) *Selection {
 // maxRememberedAgents bounds the memory of agents this client no longer sees.
 const maxRememberedAgents = 512
 
-// Remember installs saved choices before inventory arrives.
+// Remember installs a profile's explicit tab set before inventory arrives.
+// Even an empty set is distinct from a view without a profile.
 func (v *Selection) Remember(minimized, opened, tabsOnly []string) {
 	if v == nil {
 		return
@@ -127,16 +127,14 @@ func (v *Selection) Revision() uint64 {
 func (v *Selection) choice(node *agentstate.Node) agentTabChoice {
 	if chosen, ok := v.remembered[node.ID]; ok {
 		delete(v.remembered, node.ID)
-		if chosen != openAgentTab || node.Parent != nil {
-			v.choices[node] = chosen
-		}
+		v.choices[node] = chosen
 	}
 	return v.choices[node]
 }
 
 // familyHidden reports whether this node's choice also hides its descendants.
-func familyHidden(node *agentstate.Node, choice agentTabChoice) bool {
-	return choice == minimizeAgentFamily || choice == defaultAgentTab && node.Parent != nil
+func (v *Selection) familyHidden(node *agentstate.Node, choice agentTabChoice) bool {
+	return choice == minimizeAgentFamily || choice == defaultAgentTab && (node.Parent != nil || v.remembered != nil)
 }
 
 // ActiveNode returns the active agent only while its exact inventory node is current.
@@ -179,7 +177,7 @@ func (v *Selection) IsHidden(id string) bool {
 	target := v.inventory.Node(id)
 	for node := target; node != nil; node = node.Parent {
 		choice := v.choice(node)
-		if familyHidden(node, choice) || node == target && choice == minimizeAgentTab {
+		if v.familyHidden(node, choice) || node == target && choice == minimizeAgentTab {
 			return true
 		}
 	}
@@ -210,7 +208,7 @@ func (v *Selection) SetHidden(id string, hidden bool) {
 	choice := defaultAgentTab
 	if hidden {
 		choice = minimizeAgentFamily
-	} else if node.Parent != nil {
+	} else if node.Parent != nil || v.remembered != nil {
 		choice = openAgentTab
 	}
 	v.setChoice(node, choice)
@@ -261,7 +259,7 @@ func (v *Selection) visitVisible(observeHidden bool, yield func(*agentstate.Node
 			return
 		}
 		choice := v.choice(node)
-		visibleFamily := ancestorsVisible && !familyHidden(node, choice)
+		visibleFamily := ancestorsVisible && !v.familyHidden(node, choice)
 		// When listing tabs, bind saved choices even for hidden descendants.
 		// An inventory replacement with the same ID must not inherit that choice.
 		if !visibleFamily && (!observeHidden || len(v.remembered) == 0) {
@@ -284,7 +282,10 @@ func (v *Selection) ForgetSubtree(node *agentstate.Node) {
 	if v == nil || node == nil {
 		return
 	}
-	delete(v.choices, node)
+	if _, chosen := v.choices[node]; chosen {
+		delete(v.choices, node)
+		v.revision++
+	}
 	if v.selected == node {
 		v.ClearActive()
 	}
@@ -301,7 +302,7 @@ func (v *Selection) Restore(id string) {
 	}
 	node := v.inventory.Node(id)
 	for current := node; current != nil; current = current.Parent {
-		if current == node || familyHidden(current, v.choice(current)) {
+		if current == node || v.familyHidden(current, v.choice(current)) {
 			v.SetHidden(current.ID, false)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/agent/provider"
 	"crude/types/conversation"
 )
 
@@ -385,5 +386,21 @@ func TestCancellationDoesNotMarkPreviousTurnIncomplete(t *testing.T) {
 	last := msgs[len(msgs)-1]
 	if last.Role != conversation.RoleStatus || last.LifecyclePhase != "stopped" {
 		t.Fatalf("missing clear stopped outcome: %+v", last)
+	}
+}
+
+func TestLastPromptIDSkipsSteeringAndCancelledInput(t *testing.T) {
+	c := New()
+	c.AppendMessage(conversation.Message{Role: conversation.RoleUser, InternalID: "earlier"})
+	c.AppendMessage(conversation.Message{Role: conversation.RoleUser, Origin: provider.OriginHuman, InternalID: "current"})
+	c.AppendMessage(conversation.Message{Role: conversation.RoleUser, Origin: provider.OriginHumanSteering, InternalID: "steering"})
+	c.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, InternalID: "answer"})
+	c.AppendMessage(conversation.Message{Role: conversation.RoleUser, LifecyclePhase: conversation.InputCancelled, InternalID: "cancelled"})
+	if got := c.LastPromptID(); got != "current" {
+		t.Fatal(got)
+	}
+	c.AppendMessage(conversation.Message{Role: conversation.RoleUser, Origin: provider.OriginPeer, Collaboration: &provider.CollaborationAttribution{HistoryMessageID: "linked"}})
+	if got := c.LastPromptID(); got != "linked" {
+		t.Fatal(got)
 	}
 }

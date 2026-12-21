@@ -35,6 +35,7 @@ type paneDrop struct {
 // Release may confirm that exact proposal, never retarget a changed layout.
 type paneDrag struct {
 	owner    paneMenuOwner
+	window   bool
 	topology []uint64
 	bounds   ui.Rect
 }
@@ -770,13 +771,17 @@ func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 			// starts only once the pointer leaves the strip.
 			p.drop = nil
 			p.dragAt = [2]int{gesture.X, gesture.Y}
-			if !gesture.InStrip {
+			p.drag.window = !gesture.InStrip && m.windowDropAt(gesture.X, gesture.Y)
+			if !gesture.InStrip && !p.drag.window {
 				p.drop = m.mainPaneDrop(window.TabID(id), gesture.X, gesture.Y)
 			}
 			return nil, true
 		}
-		drop := p.drop
+		drop, detach := p.drop, p.drag.window
 		p.drop, p.drag = nil, nil
+		if detach && m.windowDropAt(gesture.X, gesture.Y) {
+			return m.detachToWindow(window.TabID(id), ""), true
+		}
 		if drop == nil {
 			return nil, true
 		}

@@ -49,7 +49,7 @@ const paletteRecentCategory = "Recently used"
 // most come first. Every palette command is listed.
 var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	// Session
-	"agent.newSession", "agent.newIncognito", "agent.newWith", "agent.restore",
+	"agent.newSession", "agent.newIncognito", "agent.newWith", "agent.options", "agent.restore",
 	"composer.toggle", "file.attach", "agents.previous", "app.copyLastAssistant",
 	"memory.browse", "board.browse", "plan.review", "plan.send", "plan.implement", "plan.evidence",
 	"capabilities.pick", "capabilities.pick.mcp",
@@ -162,6 +162,8 @@ func (m *App) paletteCommandAvailable(id string) bool {
 	case "composer.toggle", "file.attach", "capabilities.pick", "capabilities.pick.mcp":
 		// These act on the selected agent's next prompt or session.
 		return m.promptAgentShown()
+	case shellheader.AgentAction:
+		return m.activeAgentTabID() != "" && m.promptAgentShown()
 	case "agent.newIncognito":
 		_, ok := m.ws.(shellport.IncognitoSessions)
 		return ok
@@ -264,6 +266,9 @@ func (m *App) paletteEditor() *editor.Editor {
 // paletteEditorCommandAvailable keeps only the editor commands that can act
 // on the active editor.
 func (m *App) paletteEditorCommandAvailable(id string) bool {
+	if m.activeLargeView() != nil {
+		return id == "edit.gotoLine"
+	}
 	ed := m.paletteEditor()
 	if ed == nil {
 		return false
@@ -722,6 +727,10 @@ func (m *App) cycleNextThemePreset() tea.Cmd {
 
 func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	if slices.Contains(paletteEditorCommands, cmdID) {
+		if cmdID == "edit.gotoLine" && m.activeLargeView() != nil {
+			m.openGoToLine()
+			return nil
+		}
 		// The palette closed over the same editor; it acts like the key.
 		if m.paletteEditor() == nil {
 			return nil
@@ -738,6 +747,8 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	var cmds []tea.Cmd
 
 	switch cmdID {
+	case shellheader.AgentAction:
+		return m.openAgentSelector(shellheader.ActionMsg{Action: shellheader.AgentAction, TargetID: "agent:" + m.activeAgentTabID()})
 	case "composer.toggle":
 		m.toggleComposer()
 		return nil

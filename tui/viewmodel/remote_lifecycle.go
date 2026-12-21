@@ -415,6 +415,7 @@ func (m *App) prepareRemoteWorkspaceAttachment(intent *remoteWorkspaceSwitchInte
 	// This client's choices for the workspace it leaves are stored before the
 	// destination's are read; both are captured or bound here, on Update.
 	saveMemory, client := m.viewMemoryWrite(), m.composer.draftClient
+	intent.agentTabs, intent.paneTabs = m.savedViews.marked.agents, m.savedViews.marked.panes
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	preparation := &remoteWorkspacePreparation{ctx: ctx, owner: owner, cancel: cancel, released: make(chan struct{}), done: make(chan struct{})}
 	intent.preparation = preparation

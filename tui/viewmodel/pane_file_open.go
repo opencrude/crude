@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,8 @@ import (
 	"crude/tui/placenav"
 	"crude/tui/scene3d"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/pdfview"
+	"crude/tui/textsource"
 	"crude/tui/window"
 	"crude/types/insight"
 	"crude/types/usertext"
@@ -79,6 +82,8 @@ type paneFilesOpenedMsg struct {
 	window bool
 	// activePath selects the remembered document after a restored pane opens.
 	activePath  string
+	places      map[string]textsource.Place
+	pdfPlaces   map[string]pdfview.Place
 	folds       map[string]*editor.FoldMemory
 	indentation map[string]indentation.Choices
 	// restoring accepts several pane opens queued by one layout restoration.
@@ -106,14 +111,36 @@ func (m *App) openPaneFilesChecked(ctx context.Context, paths []string, group wi
 
 type paneFileOptions struct {
 	existing bool
+	window   bool
 	newFile  string
+	// A rendered picture has already been identified by content. Never
+	// open it as text, even when it has no filename or extension.
+	picture  bool
+	embedded string
 	// In this mode the inputs are retained document IDs, never viewer or
 	// disk paths. The map holds display names for a failed or stale open.
 	unsaved map[string]string
 }
 
+// closeDocumentTab records only a committed close, never a request still
+// waiting on Save / Discard / Cancel. A later explicit open is a new intent.
+func (m *App) closeDocumentTab(id window.TabID) {
+	tab := m.Win.TabByID(id)
+	if tab == nil {
+		return
+	}
+	path := tab.Resource.ID
+	if m.Win.CloseTabByID(id) != window.CloseNone && path != "" {
+		if m.panes.closedFiles == nil {
+			m.panes.closedFiles = make(map[string]bool)
+		}
+		m.panes.closedFiles[path] = true
+	}
+}
+
 func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window.GroupID, options paneFileOptions) tea.Cmd {
 	m.panes.fileOpenSeq++ // An empty request also cancels an earlier pending open.
+	m.panes.closedFiles = nil
 	if len(paths) == 0 || m.Win == nil || m.editor.buffers == nil || !m.Win.HasGroup(group) {
 		return nil
 	}
@@ -132,7 +159,8 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	// happens to have an image extension. The document writer still checks
 	// whether a file appeared before Save.
 	viewer := func(path string) bool { return options.unsaved == nil && path != options.newFile }
-	isImage := func(path string) bool { return viewer(path) && imagepreview.RasterPath(path) }
+	msg.window = options.window
+	isImage := func(path string) bool { return options.picture || viewer(path) && imagepreview.RasterPath(path) }
 	isModel := func(path string) bool { return viewer(path) && modelFilePath(path) }
 	isPDF := func(path string) bool { return viewer(path) && pdfFilePath(path) }
 	existingImages := make(map[string]window.TabID)
@@ -171,6 +199,17 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 				// A viewer file is read once through the client file
 				// authority; it never becomes a text document.
 				file := paneFilePrepared{path: path, requested: path, imageFile: image, modelFile: model, pdfFile: pdf}
+				if options.embedded != "" {
+					file.image, file.err = prepareImageSnapshot(ctx, imageStore, imageLane, func() ([]byte, error) {
+						data, _, err := imagepreview.DataURI(options.embedded)
+						return data, err
+					})
+					if file.image != nil {
+						file.path = attachmentWindowPrefix + "embedded/" + hex.EncodeToString(file.image.digest[:]) + "/" + path
+					}
+					msg.files = append(msg.files, file)
+					continue
+				}
 				if remoteFiles {
 					file.path = files.CanonicalClientPath(path)
 				} else {
@@ -198,7 +237,8 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 			}
 			if connected {
 				s, err := msg.refs.open(ctx, path, options)
-				if first, external, ok := prepareLargeFile(ctx, ws, root, path, err); ok {
+				first, external, err := prepareLargeFile(ctx, ws, root, path, err)
+				if first != nil {
 					msg.files = append(msg.files, paneFilePrepared{path: first.Path, requested: path, large: first, largeExternal: external})
 					continue
 				}
@@ -300,6 +340,29 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		msg.win != m.Win || m.Win == nil || !m.Win.HasGroup(msg.group) {
 		return releasePaneDocuments(msg)
 	}
+	if len(m.panes.closedFiles) != 0 {
+		// Release just the cancelled items. The rest of a batch, including
+		// independent documents in a split layout, still belongs to the user.
+		files := msg.files[:0]
+		for i, file := range msg.files {
+			if m.panes.closedFiles[file.path] || m.panes.closedFiles[file.requested] {
+				if len(msg.files) == 1 {
+					return releasePaneDocuments(msg)
+				}
+				dropped := msg
+				dropped.files = msg.files[i : i+1]
+				if release := releasePaneDocuments(dropped); release != nil {
+					m.editor.commands = append(m.editor.commands, release)
+				}
+				continue
+			}
+			files = append(files, file)
+		}
+		msg.files = files
+		if len(files) == 0 {
+			return nil
+		}
+	}
 	if msg.navigation != nil && !m.navigationLandingMatches(msg) {
 		m.closeNavigation()
 		if len(msg.files) == 1 && msg.files[0].err != nil {
@@ -317,6 +380,17 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		currentTab = tab.ID
 	}
 	foreground := currentGroup == msg.initiated && currentTab == msg.selected
+	if msg.window {
+		if !foreground {
+			return releasePaneDocuments(msg)
+		}
+		if len(msg.files) == 1 && msg.files[0].imageFile && msg.files[0].err == nil {
+			if id := m.attachmentTab(msg.files[0].path, msg.group); id != 0 && isImageTab(m.Win.TabByID(id)) && m.Win.IsFloating(m.Win.GroupOf(id)) {
+				m.focusAttachmentTab(id, nil)
+				return releasePaneDocuments(msg)
+			}
+		}
+	}
 	if msg.restoring {
 		foreground = msg.restoreForeground
 	}
@@ -368,6 +442,13 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 	for _, file := range msg.files {
 		if file.large != nil {
 			if m.showPaneLarge(file.path, msg.group, foreground, file.large, file.largeExternal) {
+				if place, ok := msg.places[file.requested]; ok {
+					if tab := m.Win.GroupTabByTitle(msg.group, largeTabTitle(file.path)); tab != nil {
+						if view := m.panes.largeView(tab.ID); view != nil {
+							view.Restore(place)
+						}
+					}
+				}
 				opened = true
 			} else {
 				failed(file, largetext.ErrTooLarge)
@@ -395,6 +476,13 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		if file.pdfFile {
 			// The view opens the file itself and shows why it cannot.
 			if m.showPanePDF(file.path, msg.group, foreground) {
+				if place, ok := msg.pdfPlaces[file.requested]; ok {
+					if tab := m.Win.GroupTabByTitle(msg.group, pdfTabTitle(file.path)); tab != nil {
+						if view := m.panes.pdfView(tab.ID); view != nil {
+							view.Restore(place)
+						}
+					}
+				}
 				opened = true
 			} else {
 				failed(file, errors.New("PDF view unavailable"))
@@ -519,7 +607,7 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			tab = m.Win.GroupTabByTitle(msg.group, pdfTabTitle(activePath))
 		}
 		if tab != nil {
-			if msg.entryFile == msg.activePath {
+			if msg.entryFile == msg.activePath && m.fileOnly() {
 				m.showFileEntryNotice(msg.entryFile)
 			}
 			if foreground {
@@ -554,6 +642,13 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		m.applyNavigationLanding(msg)
 	}
 	m.applyNavRestore(msg.restore)
+	if p := msg.filePosition; p != nil && len(msg.files) > 0 && foreground {
+		if v := m.activeLargeView(); v != nil && v.Doc().Path() == msg.files[len(msg.files)-1].path {
+			if err := v.GoToLine(int64(p.Line), int64(p.Col)); err != nil {
+				m.Feedback.NotifyFailure("Could not go to the line", err)
+			}
+		}
+	}
 	if p := msg.filePosition; p != nil && m.EditorState.Editor != nil && len(msg.files) > 0 &&
 		m.EditorState.ActiveView == msg.files[len(msg.files)-1].path {
 		ed := m.EditorState.Editor

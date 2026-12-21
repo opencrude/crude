@@ -39,14 +39,14 @@ func TestInstalledNerdFontReadsTheFontFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := func(string) []string { return []string{path} }
-	if installedNerdFont("Go", files, 0).nerd {
+	if installedNerdFont("Go", files, false).nerd {
 		t.Fatal("Go Regular counted as a Nerd Font")
 	}
-	if installedNerdFont("", files, 0).nerd || installedNerdFont("Go", func(string) []string { return nil }, 0).nerd {
+	if installedNerdFont("", files, false).nerd || installedNerdFont("Go", func(string) []string { return nil }, false).nerd {
 		t.Fatal("a missing family counted as a Nerd Font")
 	}
-	if found := installedNerdFont("Go", files, 16); found.nerd || found.sixelAspect <= 1 {
-		t.Fatalf("the selected face's nominal pixel aspect is independent of Nerd Font support: %+v", found)
+	if found := installedNerdFont("Go", files, true); found.nerd || found.sixelAspect <= 1 {
+		t.Fatalf("the selected face's pixel aspect is independent of Nerd Font support: %+v", found)
 	}
 }
 

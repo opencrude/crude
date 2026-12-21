@@ -1,11 +1,13 @@
 package largetext
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/tui/screens/markdownlive"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -96,5 +98,95 @@ func TestLiveViewScrollsThroughALargeDocument(t *testing.T) {
 	}
 	if text := frame(); !strings.Contains(text, "X") {
 		t.Fatalf("the typed text is not in view:\n%s", text)
+	}
+}
+
+func TestDelayedThumbLatestDestinationAndResize(t *testing.T) {
+	f := &disk{data: sample(72000)}
+	d := openDisk(t, f)
+	v := markdownlive.New(theme.DefaultDark(), "live", nil)
+	defer v.Close()
+	v.BindText(d)
+	v.Layout(ui.LayoutContext{}, ui.Rect{W: 80, H: 24})
+	first := paintText(v)
+	thumb := func(y int) {
+		c := ui.EventContext{LocalX: 79, LocalY: y}
+		v.Handle(c, ui.Event{Kind: ui.EventMouseClick, MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft}})
+		v.Handle(c, ui.Event{Kind: ui.EventMouseRelease, MouseRelease: tea.MouseReleaseMsg{Button: tea.MouseLeft}})
+	}
+	thumb(23)
+	if got := paintText(v); got != first {
+		t.Error("pending thumb replaced the displayed content")
+	}
+	thumb(0)
+	settle(t, d, f)
+	if got := paintText(v); got != first {
+		t.Errorf("stale EOF request displaced the latest landing: %q", got[:min(75, len(got))])
+	}
+	thumb(12)
+	settle(t, d, f)
+	paintText(v)
+	paintText(v)
+	start, _ := d.Span()
+	got := start + int64(v.TopOffset())
+	want := d.Len() * 12 / 23
+	if got < want-150 || got > want+150 {
+		t.Errorf("midpoint landed at %d, want near %d", got, want)
+	}
+	for range 8 {
+		v.Handle(ui.EventContext{}, ui.Event{Kind: ui.EventMouseWheel, MouseWheel: tea.MouseWheelMsg{Button: tea.MouseWheelDown}})
+	}
+	paintText(v)
+	before := v.TopOffset()
+	v.Layout(ui.LayoutContext{}, ui.Rect{W: 44, H: 13})
+	paintText(v)
+	if delta := v.TopOffset() - before; delta < -120 || delta > 120 {
+		t.Errorf("resize snapped back to caret: top changed by %d bytes", delta)
+	}
+}
+
+// Keep the clock and the viewport independent of an eight-GiB file's
+// unread interior. The deferred read from an older drag arrives last.
+func TestEightGiBOutOfOrderScroll(t *testing.T) {
+	const size = int64(8) << 30
+	page := func(off int64) []byte {
+		b := bytes.Repeat([]byte("123456789 abcde\n"), PageSize/16)
+		if off == size-PageSize {
+			copy(b[len(b)-16:], "Last row of log\n")
+		}
+		return b
+	}
+	d := Open(coreprotocol.FileRange{Version: "v1", Total: size, Data: page(0)}, false, Plain)
+	v := markdownlive.New(theme.DefaultDark(), "log", nil)
+	defer v.Close()
+	v.SetSyntax(markdownlive.Source, "")
+	v.BindText(d)
+	v.Layout(ui.LayoutContext{}, ui.Rect{W: 80, H: 20})
+	_ = paintText(v)
+	v.ScrollDocument(size / 3)
+	stale := d.Requests()
+	if len(stale) != 1 {
+		t.Fatalf("first drag read %d pages", len(stale))
+	}
+	v.ScrollDocument(size)
+	now := d.Requests()
+	if len(now) != 1 || now[0] != size-PageSize {
+		t.Fatalf("EOF read %v", now)
+	}
+	d.ApplyPage(now[0], page(now[0]), "v1", nil)
+	got := paintText(v)
+	if !strings.Contains(got, "Last row of log") {
+		t.Fatalf("lost EOF: %.180q", got)
+	}
+	d.ApplyPage(stale[0], page(stale[0]), "v1", nil)
+	if next := paintText(v); next != got || v.WindowTop() != size {
+		t.Fatal("stale drag changed EOF")
+	}
+	for i := 1; i < 100; i++ {
+		v.ScrollDocument(int64(i) * size / 100)
+		_ = d.Requests()
+		if len(d.inflight) > 2 || len(d.wanted) > 2 {
+			t.Fatalf("unbounded drag queue: %d + %d", len(d.inflight), len(d.wanted))
+		}
 	}
 }

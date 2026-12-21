@@ -150,7 +150,7 @@ func (c *Client) ReadClientFileLimit(ctx context.Context, workspaceID, path stri
 	return data, nil
 }
 
-func sendBulkSource(s corewire.Stream, source io.Reader, size int64, digest string) (uint64, error) {
+func sendBulkSource(s corewire.Stream, source io.Reader, size int64, digest string, progress func(int64, int64)) (uint64, error) {
 	buffer := make([]byte, coreprotocol.BulkChunkBytes)
 	hash := sha256.New()
 	var seq uint64
@@ -173,6 +173,9 @@ func sendBulkSource(s corewire.Stream, source io.Reader, size int64, digest stri
 			return seq, err
 		}
 		offset += int64(n)
+		if progress != nil {
+			progress(offset, size)
+		}
 	}
 	var extra [1]byte
 	if n, err := source.Read(extra[:]); n != 0 || err != io.EOF {

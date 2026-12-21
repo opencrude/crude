@@ -75,15 +75,16 @@ func (s *Session) handoverFingerprint() (string, error) {
 	settings := s.settingsSnapshotSetLocked()
 	settings.Revision = 0 // runtime publication clocks restart on cold load
 	raw, err := json.Marshal(struct {
-		Settings   SettingsSnapshotSet
-		Accounts   any
-		Disabled   []string
-		Selection  ExecutionSelection
-		Yolo, Plan bool
+		Settings       SettingsSnapshotSet
+		Accounts       any
+		Disabled       []string
+		Selection      ExecutionSelection
+		Yolo, Plan     bool
+		ReviewOverride string `json:",omitempty"`
 	}{
 		Settings: settings, Accounts: s.cfg.Accounts,
 		Disabled: s.DisabledCapabilities(), Selection: ExecutionSelection{ID: s.executionSelection, Revision: s.executionRevision},
-		Yolo: s.YoloEnabled(), Plan: s.PlanMode(),
+		Yolo: s.YoloEnabled(), Plan: s.PlanMode(), ReviewOverride: s.ReviewOverride(),
 	})
 	s.mu.Unlock()
 	if err != nil {

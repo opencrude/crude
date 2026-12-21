@@ -97,7 +97,7 @@ func (c *layoutCtx) picture(r pictureRequest) pictureResult {
 	if got.pending || got.stale {
 		c.pending = true
 		if c.reader == nil {
-			c.waiting = append(c.waiting, r.key())
+			c.waiting = append(c.waiting, got.waitKey)
 		}
 	}
 	return got

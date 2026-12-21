@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -10,9 +11,9 @@ import (
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
 	"crude/tui/rendering"
-	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
 	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 )
@@ -32,6 +33,7 @@ type workspaceAgentDetail struct {
 
 // workspaceAgentReportMsg is one finished read of an agent's report.
 type workspaceAgentReportMsg struct {
+	target     *workspaceAgentDetail
 	owner      shellport.Workspace
 	generation uint64
 	sequence   uint64
@@ -101,6 +103,28 @@ func (m *App) agentSessionOf(item ui.ListItem) string {
 	return ""
 }
 
+// showAgentDetails routes a header action straight to the existing Agents
+// page. The agent need not be visible in the filtered or folded list.
+func (m *App) showAgentDetails(id string) tea.Cmd {
+	node := m.ws.AgentMgr().Node(id)
+	p := m.hub.agents
+	if node == nil || p == nil {
+		return nil
+	}
+	item := ui.ListItem{ID: "agent:" + id, Label: m.agentLabel(node)}
+	if m.agentSessionOf(item) == "" {
+		return nil
+	}
+	if p.detail != nil && p.detail.item.ID != item.ID {
+		m.closeWorkspaceAgentDetails()
+	}
+	open := m.openWorkspaceHub(workspacehub.TabAgents)
+	if p.detail != nil {
+		return open
+	}
+	return tea.Batch(open, m.openWorkspaceAgentDetails(item))
+}
+
 // openWorkspaceAgentDetails shows one agent in place of the list and reads
 // its report.
 func (m *App) openWorkspaceAgentDetails(item ui.ListItem) tea.Cmd {
@@ -157,14 +181,14 @@ func (m *App) readWorkspaceAgentReport() tea.Cmd {
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
 		defer cancel()
 		report, err := data.AgentReport(ctx, session)
-		return workspaceAgentReportMsg{owner: owner, generation: generation, sequence: sequence, sessionID: session, report: report, err: err}
+		return workspaceAgentReportMsg{target: detail, owner: owner, generation: generation, sequence: sequence, sessionID: session, report: report, err: err}
 	})
 }
 
 // applyWorkspaceAgentReport keeps only the newest read of the open agent.
 func (m *App) applyWorkspaceAgentReport(msg workspaceAgentReportMsg) {
 	p := m.hub.agents
-	if p == nil || p.detail == nil || msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() ||
+	if p == nil || p.detail == nil || msg.target != p.detail || msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() ||
 		msg.sessionID != p.detail.sessionID || msg.sequence != p.detail.sequence {
 		return
 	}
@@ -222,32 +246,109 @@ func (m *App) syncWorkspaceAgentDetails() {
 
 // Keep current activity near the name and the detailed usage after the charts.
 func (m *App) fillLiveAgentFacts(data *workspacehub.AgentDetailsData, node *agentstate.Node) {
-	for _, item := range m.statusTabItems() {
-		if item.ID != "agent:"+node.ID {
-			continue
-		}
-		data.Subtitle = item.Subtitle
-		if item.Summary != "" && !strings.EqualFold(item.Summary, data.State) {
-			data.Facts = append(data.Facts, workspacehub.DetailFact{Label: "State", Value: item.Summary, Role: ui.ColorFg})
-		}
-		if item.Compact != "" {
-			data.Facts = append(data.Facts, workspacehub.DetailFact{Label: "Use", Value: item.Compact, Role: ui.ColorFg})
-		}
-		data.Facts = append(data.Facts, detailFacts(item.Lines)...)
-		for _, section := range item.Usage {
-			data.Usage = append(data.Usage, workspacehub.DetailFact{Value: section.Label, Heading: true})
-			data.Usage = append(data.Usage, detailFacts(section.Lines)...)
-		}
-		break
+	state, found := m.ws.Status().Agent(node.ID)
+	if !found {
+		state = statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentIdle, Detail: "Idle", ModelID: node.Model}
 	}
+	agentUsage, hasUsage := m.ws.UsageSummary(node.ID, statuscenter.UsageThisAgent)
+	identity := m.ws.AgentModelIdentity(node.ID)
+	model := firstNonempty(modelWithEffort(identity), "Model unavailable")
+	subtitle := model
+	provider := identity.ProviderID
+	if provider != "" {
+		subtitle = displayProvider(provider) + " / " + model
+	}
+	lines := []workspacehub.DetailFact{{Label: "Activity", Value: firstNonempty(state.Detail, string(state.Phase)), Role: ui.ColorMuted}}
+	if state.CheckpointDetail != "" {
+		lines = append(lines, workspacehub.DetailFact{Label: "Context summary", Value: state.CheckpointDetail, Role: ui.ColorMuted})
+	}
+	activity := m.ws.AgentActivity(node.ID)
+	if activity.Summary != "" {
+		lines = append(lines, workspacehub.DetailFact{Label: "Session", Value: activity.Summary, Role: ui.ColorMuted})
+	}
+	if node.IsActive() && state.ModelID != "" && state.ModelID != identity.ModelID {
+		lines = append(lines, workspacehub.DetailFact{Label: "Active request", Value: state.ModelID + " / " + state.ProviderID, Role: ui.ColorMuted})
+	}
+	if activity.PendingModel != "" {
+		lines = append(lines, workspacehub.DetailFact{Label: "Next model", Value: activity.PendingModel + " after this step", Role: ui.ColorMuted})
+	}
+	if agentUsage.ContextCheckpoint {
+		lines = append(lines, workspacehub.DetailFact{Label: "Compacted context", Value: formatContext(contextForRoute(agentUsage, identity)), Role: ui.ColorMuted})
+	} else if hasUsage {
+		lines = append(lines, workspacehub.DetailFact{Label: "Last context", Value: formatContext(agentUsage) + " / " + agentUsage.ModelID, Role: contextRole(agentUsage)})
+		lines = append(lines, workspacehub.DetailFact{Label: "Reported", Value: agentUsage.MeasuredAt.Local().Format("2006-01-02 15:04:05"), Role: ui.ColorMuted})
+	}
+	if state.TotalBytes > 0 {
+		lines = append(lines, workspacehub.DetailFact{Label: "Payload", Value: rendering.FormatBytes(state.TotalBytes) + " serialized; not tokens", Role: ui.ColorMuted})
+	}
+	if m.AgentView.IsHidden(node.ID) {
+		lines = append(lines, workspacehub.DetailFact{Label: "Visibility", Value: "Minimized", Role: ui.ColorMuted})
+	}
+	if state.ReadOnly {
+		lines = append(lines, workspacehub.DetailFact{Label: "Access", Value: "Read only", Role: ui.ColorMuted})
+	}
+	compact := ""
+	if hasUsage {
+		compact = usageTurns(agentUsage.Turns, agentUsage.TurnsKnown)
+		compact += " · " + rendering.FormatUsageCost(agentUsage.Cost)
+		if len(agentUsage.Models) > 1 {
+			compact = fmt.Sprintf("%d models · %s", len(agentUsage.Models), compact)
+		}
+	}
+	data.Subtitle = subtitle
+	if summary := formatAgentState(state); summary != "" && !strings.EqualFold(summary, data.State) {
+		data.Facts = append(data.Facts, workspacehub.DetailFact{Label: "State", Value: summary, Role: ui.ColorFg})
+	}
+	if compact != "" {
+		data.Facts = append(data.Facts, workspacehub.DetailFact{Label: "Use", Value: compact, Role: ui.ColorFg})
+	}
+	data.Facts = append(data.Facts, lines...)
+	data.Usage = m.agentUsageFacts(node.ID)
 }
 
-func detailFacts(lines []statusoverview.DetailLine) []workspacehub.DetailFact {
-	facts := make([]workspacehub.DetailFact, 0, len(lines))
-	for _, line := range lines {
-		if !line.Blank {
-			facts = append(facts, workspacehub.DetailFact{Label: line.Label, Value: line.Value, Role: line.Role})
+func (m *App) agentUsageFacts(agentID string) []workspacehub.DetailFact {
+	var facts []workspacehub.DetailFact
+	var previous statuscenter.UsageSummary
+	for _, scope := range []statuscenter.UsageScope{statuscenter.UsageThisAgent, statuscenter.UsageSubtree, statuscenter.UsageSession} {
+		summary, ok := m.ws.UsageSummary(agentID, scope)
+		if !ok {
+			continue
 		}
+		if len(facts) > 0 && usageEquivalent(previous, summary) {
+			continue
+		}
+		lines := []workspacehub.DetailFact{
+			{Label: "Turns", Value: usageTurns(summary.Turns, summary.TurnsKnown) + " (successful API calls)", Role: ui.ColorMuted},
+			{Label: "Input", Value: formatUsageValue(summary.InputTotal), Role: ui.ColorFg},
+			{Label: "Output", Value: formatUsageValue(summary.Output), Role: ui.ColorFg},
+			{Label: "Cost", Value: formatCost(summary.Cost), Role: ui.ColorFg},
+			{Label: "Requests", Value: fmt.Sprintf("%d", summary.Requests), Role: ui.ColorMuted},
+			{Label: "Not from cache", Value: formatUsageValue(summary.UncachedInput), Role: ui.ColorMuted},
+			{Label: "Cache read", Value: formatUsageValue(summary.CacheRead), Role: ui.ColorMuted},
+			{Label: "Cache write", Value: formatUsageValue(summary.CacheWrite), Role: ui.ColorMuted},
+		}
+		if scope == statuscenter.UsageThisAgent && summary.LatestCache.Present {
+			lines = append(lines, workspacehub.DetailFact{Label: "Last request cache", Value: firstNonempty(latestCacheRate(summary.LatestCache), "Not reported"), Role: ui.ColorMuted})
+		}
+		if summary.Reasoning.Known {
+			lines = append(lines, workspacehub.DetailFact{Label: "Reasoning", Value: formatReasoning(summary), Role: ui.ColorMuted})
+		}
+		if len(summary.Models) > 0 {
+			lines = append(lines, workspacehub.DetailFact{Value: "Usage by model", Heading: true})
+			for _, model := range summary.Models {
+				identity := firstNonempty(model.ModelID, "Unknown model")
+				if model.ProviderID != "" {
+					identity += " / " + model.ProviderID
+				}
+				if model.AccountID != "" {
+					identity += " / " + m.ws.AccountName(model.AccountID)
+				}
+				lines = append(lines, workspacehub.DetailFact{Value: identity, Role: ui.ColorFg}, workspacehub.DetailFact{Value: usageTurns(model.Turns, model.TurnsKnown) + " · " + usageCount(model.Requests, "request") + " · " + formatCost(model.Cost), Role: ui.ColorMuted})
+			}
+		}
+		facts = append(facts, workspacehub.DetailFact{Value: usageScopeLabel(scope), Heading: true})
+		facts = append(facts, lines...)
+		previous = summary
 	}
 	return facts
 }

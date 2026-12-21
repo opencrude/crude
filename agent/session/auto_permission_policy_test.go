@@ -139,6 +139,54 @@ func TestRootAndChildReviewersRemainIndependentWithoutLifetimeCaps(t *testing.T)
 	}
 }
 
+func TestSessionReviewChoiceRechecksAndIsolatesLiveAgents(t *testing.T) {
+	server := providersim.New(t)
+	server.Respond(func(providersim.Request) providersim.Turn {
+		return providersim.Text(`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"requested edit"}`).WithoutUsage()
+	})
+	s, a := newReviewerTestSession(t, server.BaseURL(providersim.Chat))
+	s.cfg.Safety.AutoPermission.Enabled = "off"
+	s.bindAgentPermissionPolicy(a)
+	request := reviewRequest(provider.ToolCall{Function: provider.FunctionCall{Name: "edit_file"}}, map[string]any{"path": "main.go", "old_string": "old", "new_string": "new"}, safety.RiskProjectWrite)
+	check := func(want string) {
+		t.Helper()
+		got := a.PermissionReviewer(t.Context(), request, func(turnloop.AgentEvent) {})
+		if got.Decision != want {
+			t.Fatalf("review: %+v, want %s", got, want)
+		}
+	}
+	check("ask")
+	waiting := a.PermissionPolicyChanged()
+	if err := s.SetReviewOverride("on"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-waiting:
+	default:
+		t.Fatal("session choice did not wake waiting requests")
+	}
+	check("allow")
+	if s.cfg.Safety.AutoPermission.Enabled != "off" || s.YoloEnabled() {
+		t.Fatal("session opt-in changed shared settings or enabled YOLO")
+	}
+	s.SetYolo(true)
+	s.SetYolo(false)
+	check("allow")
+	s.SetYolo(true)
+	if err := s.SetReviewOverride("off"); err != nil || s.YoloEnabled() {
+		t.Fatalf("could not restore manual review: %v", err)
+	}
+	s.cfg.Safety.AutoPermission.Enabled = "on"
+	check("ask")
+	if err := s.SetReviewOverride(""); err != nil {
+		t.Fatal(err)
+	}
+	check("allow")
+	if err := s.SetReviewOverride("full"); err == nil || s.YoloEnabled() {
+		t.Fatal("review setting accepted a bypass")
+	}
+}
+
 func TestYoloPolicyIsInheritedByOneSessionTreeOnly(t *testing.T) {
 	first := &Session{}
 	second := &Session{}

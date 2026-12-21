@@ -25,6 +25,9 @@ func (s *Screen) toggleOutline() {
 	s.outlineOpen = !s.outlineOpen
 	if s.outlineOpen {
 		s.finding, s.jumping = false, false
+		if s.info.MoreOutline {
+			s.request()
+		}
 		// Start at the entry of the page being read.
 		page := s.layout.currentPage(s.scrollY)
 		s.outlineSel = 0
@@ -163,7 +166,11 @@ func (s *Screen) paintOutline(buf *surface.CellBuffer, ox, oy int) {
 	if inner <= 0 {
 		return
 	}
-	buf.WriteString(ox+r.X+1, oy+r.Y, rendering.TruncateVisual("Contents", inner, "…"), accent, bg, cell.AttrBold)
+	title := "Contents"
+	if s.info.MoreOutline {
+		title = "Contents · Reading more…"
+	}
+	buf.WriteString(ox+r.X+1, oy+r.Y, rendering.TruncateVisual(title, inner, "…"), accent, bg, cell.AttrBold)
 	page := s.layout.currentPage(s.scrollY)
 	reading := -1
 	for i, e := range s.info.Outline {

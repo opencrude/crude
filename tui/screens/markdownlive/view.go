@@ -41,6 +41,12 @@ type View struct {
 	// and topAbs is the document offset of the top row, or -1.
 	winStart, topAbs int64
 	wantTop          bool
+	requestedTop     int64
+	atFileEnd        bool
+	centerPending    bool
+	restoreCaret     *int64
+	setupCount       int
+	windowRules      string
 	// src and srcBytes are the text the tree describes; srcBytes is the
 	// editor's buffer of that revision, which the editor never changes.
 	src      string
@@ -67,7 +73,7 @@ type View struct {
 	top viewPos
 	// caret is the caret offset of the last frame; a change scrolls the
 	// caret into view.
-	caret       int
+	caret       int64
 	forceReveal bool
 	// goal is the column that vertical motion keeps, or -1.
 	goal int
@@ -300,7 +306,7 @@ func (v *View) sync() {
 	v.measure = rowMeasures{}
 	next := v.ed.SourceBytes()
 	if w, ok := v.window(); ok && v.tree != nil {
-		if start, _ := w.Span(); start != v.winStart {
+		if start, _ := w.Span(); start != v.winStart || len(w.Definitions()) != v.setupCount {
 			v.tree = nil
 		}
 	}
@@ -308,6 +314,7 @@ func (v *View) sync() {
 		v.src = string(next)
 		v.lines.built = false
 		v.tree = mdsyntax.NewTree(v.src, v.options())
+		v.windowSetup()
 		v.layouts = make([]*blockLayout, v.tree.Len()+1)
 		v.cached = 0
 		v.rev, v.srcBytes = rev, next
@@ -325,6 +332,9 @@ func (v *View) sync() {
 	v.lines.built = false
 	oldLen := v.tree.Len()
 	first, end := v.tree.Edit(v.src, start, oldEnd, newEnd)
+	if v.setupCount > 0 && v.syntax == Markdown && first == 0 && end == v.tree.Len() {
+		v.windowSetup()
+	}
 	newLen := v.tree.Len()
 	if first == 0 && end == newLen {
 		v.layouts = make([]*blockLayout, newLen+1)
@@ -460,13 +470,13 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 		node = v.tree.Block(i)
 	}
 	c := layoutCtx{src: v.src, graphics: key.graphics, headings: v.headings, scratch: v.scratch, base: base, width: v.width, height: v.height, pal: pal,
-		revealLo: lineStart(v.src, lo), revealHi: lineEnd(v.src, hi), caretLo: lo, caretHi: hi, pics: v.pics.lookup, typst: v.syntax == Typst,
+		revealLo: -2, revealHi: -2, caretLo: lo, caretHi: hi, pics: v.pics.lookup, typst: v.syntax == Typst,
 		source: v.syntax == Source, lexer: v.lexer, line: key.line, gutter: key.gutter}
 	if c.typst && node != nil {
-		c.preamble = v.tree.Preamble(i)
+		c.preamble = v.windowRules + v.tree.Preamble(i)
 	}
-	if key.revealLo < 0 {
-		c.revealLo, c.revealHi = -2, -2
+	if key.revealLo >= 0 {
+		c.revealLo, c.revealHi = base+key.revealLo, base+key.revealHi
 	}
 	if key.caretLo < 0 {
 		c.caretLo, c.caretHi = -2, -2
@@ -525,14 +535,22 @@ func (v *View) rows(i int) []row { return v.layout(i).rows }
 
 // next moves p one row down; it reports false at the end.
 func (v *View) next(p viewPos) (viewPos, bool) {
+	p, layout := v.nextLayout(p, v.layout(p.block))
+	return p, layout != nil
+}
+
+// nextLayout carries the current block through a sequential paint. A tall
+// picture, table or wrapped paragraph consults layout once, not per row.
+func (v *View) nextLayout(p viewPos, layout *blockLayout) (viewPos, *blockLayout) {
 	p.row++
-	for p.row >= len(v.rows(p.block)) {
+	for p.row >= len(layout.rows) {
 		if p.block+1 >= v.blocks() {
-			return p, false
+			return p, nil
 		}
 		p = viewPos{block: p.block + 1}
+		layout = v.layout(p.block)
 	}
-	return p, true
+	return p, layout
 }
 
 // prev moves p one row up; it reports false at the start.
@@ -569,7 +587,7 @@ func (p viewPos) before(q viewPos) bool {
 
 // scroll moves the top of the view n rows, down when n > 0.
 func (v *View) scroll(n int) {
-	v.wantTop = false
+	v.CancelLanding()
 	p := v.normalize(v.top)
 	for ; n > 0; n-- {
 		q, ok := v.next(p)
@@ -703,12 +721,21 @@ func (v *View) prepare() {
 	}
 	v.palette()
 	_, _, caret := v.selection()
-	if !v.following && v.tree != nil && (v.rev != v.ed.Revision() || v.caret >= 0 && int(v.winStart)+caret != v.caret) {
+	if !v.following && v.tree != nil && (v.rev != v.ed.Revision() || v.caret >= 0 && v.winStart+int64(caret) != v.caret) {
 		v.editing = true
 	}
 	v.sync()
+	_, _, caret = v.selection() // rebasing may have moved the caret
 	v.top = v.normalize(v.top)
-	if abs := int(v.winStart) + caret; abs != v.caret || v.forceReveal {
+	if v.centerPending {
+		if w, ok := v.window(); ok && !w.Loading() {
+			v.centerPending, v.forceReveal = false, false
+			v.caret = v.winStart + int64(caret)
+			v.anchorCaret(v.height / 2)
+			return
+		}
+	}
+	if abs := v.winStart + int64(caret); abs != v.caret || v.forceReveal {
 		v.forceReveal = false
 		v.blink.MarkActivity()
 		v.caret = abs
@@ -734,9 +761,22 @@ func (v *View) Layout(_ ui.LayoutContext, r ui.Rect) {
 	}
 	w := max(1, r.W-2*pad-ui.ScrollbarWidth)
 	if w != v.width || r.H != v.height {
+		_, paged := v.window()
+		keep := paged && v.tree != nil && v.rev == v.ed.Revision() && !v.forceReveal
+		var top int
+		if keep && v.atFileEnd {
+			top = len(v.src)
+		} else if keep {
+			top = v.TopOffset()
+		}
 		v.width, v.height = w, max(1, r.H)
 		v.dropLayouts()
-		v.RevealCaret()
+		if keep {
+			v.top, _ = v.caretPos(top)
+			v.clampBottom()
+		} else {
+			v.RevealCaret()
+		}
 	}
 	v.pad = pad
 	v.prepare()
@@ -793,8 +833,8 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	caretX, caretY := -1, -1
 	var caretRow *row
 	cp, ccol := v.caretPos(caret)
+	layout := v.layout(p.block)
 	for y := 0; y < v.height; y++ {
-		layout := v.layout(p.block)
 		rows := layout.rows
 		v.pending = v.pending || layout.pending
 		if p.row >= len(rows) {
@@ -813,18 +853,18 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 			}
 			caretX, caretY = x0+max(-v.pad, min(column, v.width+v.pad-1)), y0+y
 		}
-		q, ok := v.next(p)
-		if !ok {
+		p, layout = v.nextLayout(p, layout)
+		if layout == nil {
 			atEnd = true
 			break
 		}
-		p = q
 	}
 	if ctx.Focused && v.caretVisible && lo == hi && caretY >= 0 && caretX >= ox+b.X && caretX < x0+v.width+v.pad && v.blink.Visible(ctx.Frame) {
 		if caretY+1 >= y0+v.height || !v.paintRasterCursor(buf, caretX, caretY, caretRow, ccol) {
 			ui.PaintBlockCursor(buf, caretX, caretY, pal.cursor, pal.bg)
 		}
 	}
+	v.atFileEnd = atEnd && v.winStart+int64(len(v.src)) == v.docLen()
 	v.paintScrollbar(buf, ox+b.X+b.W-1, y0, atEnd)
 }
 
@@ -959,7 +999,7 @@ func (v *View) ScrollToOffset(offset int) {
 	v.palette()
 	v.sync()
 	_, _, caret := v.selection()
-	v.caret = int(v.winStart) + caret
+	v.caret = v.winStart + int64(caret)
 	v.top, _ = v.caretPos(max(0, min(offset, len(v.src))))
 	v.clampBottom()
 }

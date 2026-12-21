@@ -46,7 +46,7 @@ func TestPhoneWorkspaceNavigation(t *testing.T) {
 		}
 		settleDrawer(t, app)
 		paint := app.View().RenderContent()
-		for _, label := range []string{"Files", "Agents", "Settings", "Terminal", "Git", "Open tabs"} {
+		for _, label := range []string{"Files", "Agents", "Settings", "Terminal", "Git", "Errand"} {
 			if !strings.Contains(paint, label) {
 				t.Fatalf("missing %s: %s", label, paint)
 			}

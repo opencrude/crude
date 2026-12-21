@@ -71,7 +71,7 @@ One delivery. Each line is required.
   transport, modes Off / When I ask / As I type, triggers and cancellation,
   context (cursor block, recent edits with authors, diagnostics, completion
   candidates, related snippets), multi-line inline text, checks before
-  showing, workspace Errand header menu with suggestion controls only while an
+  showing, workspace Errand star menu with suggestion controls only while an
   editable source pane is visible, workspace consent and hourly cap, latency stages in
   the performance dashboard.
 - Workspace text index for related snippets and Find in Files.
@@ -495,7 +495,7 @@ index that the core keeps current:
 - **Next place**: a muted `⇥ line 61` at the end of the caret line and a
   gutter arrow at the target when it is visible. First Tab moves the caret
   there and shows the change; second Tab accepts.
-- **Status**: one **Errand** icon in the header, not a panel destination.
+- **Status**: one **Errand** icon above Settings, not a panel destination.
   The icon animates only while a suggestion is running. Its menu changes the
   mode, opens Settings and shows the measured speed and the meter.
 - **Never**: hide the caret, scroll, open a list, change the selection, show

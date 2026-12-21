@@ -150,6 +150,36 @@ pwsh scripts/tuishot.ps1 -Cols 120 -Rows 30 .\tmp\mouse `
   'drag:45,12,70,12'
 ```
 
+`drop:14,3` uses OLE to offer a synthetic text file with spaces in its name
+from the capture directory. It does not type the path or use the clipboard.
+The target must still be the dedicated window. Use an isolated workspace.
+Aim at a folder, a composer and a pane in turn. Check the reviewed target,
+then verify the copied row, draft chip and editor contents respectively.
+Verify **Paste text**, **Place…**, Escape and the wrapped button row on a
+short grid. The OLE copy result alone does not prove Crude received the file.
+Use `TestDesktopFileDropVisual` with `CRUDE_DESKTOP_DROP_CAPTURE=1` and
+`CRUDE_CAPTURE_EVIDENCE` set to a fresh path. At 120×32, run `await:ready`,
+`key:Return`, then `drop:14,3`, `drop:62,28` and `drop:68,14`. After each
+drop select Copy, Attach and Open respectively. Finish with `quit:F9`.
+The fixture checks the release targets, the original and copied bytes,
+the session attachment and the opened document.
+
+For outbound gestures, use `CRUDE_VISUAL_DRAG=1` and
+`-test.run=^TestDragVisualAcceptance$` at 100×28. Leave space beside the
+terminal for the script's private receiver. `dragout:15,8` requires an
+OLE copy of the fixture's `notes.txt` with its exact contents. `tear:55,2`
+releases `beta.go` outside the terminal. Inspect the resulting Crude pane
+window. The fixture does not spawn another shell. Finish with `quit:F9`.
+Also use a secondary monitor with a different scale and negative screen
+coordinates. Measure the receiver after both windows have settled. The
+pointer and the receiver must be on the same display as the capture.
+
+For Markdown image zoom use `TestImageFileVisualAcceptance` with
+`CRUDE_VISUAL_IMAGE_FILE=1`, `CRUDE_VISUAL_MARKDOWN_IMAGE=1` and a fresh
+`CRUDE_CAPTURE_EVIDENCE` path. Use `await:ready key:Return key:F2 sleep:1.5`,
+then `click:37,12` at 120×32 or `click:20,8` at 54×18. Check the original
+960×480 image, zoom with the wheel and verify `quit:F9`.
+
 For the Language Tools row check, use a viewmodel test binary with
 `CRUDE_VISUAL_LANGUAGE_TOOL_ROW=1` and
 `-test.run=^TestLanguageToolRowVisualAcceptance$`. Use F4 to observe the
@@ -176,6 +206,13 @@ are paused and are idle. Use F4 to check that **Current agents** lists them in
 that order with their icons and that no retired shape is painted, then
 `quit:F9`. The evidence file reads `PASS agent state icons`. Capture 160×40
 and 80×24.
+
+For file and unused-agent close, set `CRUDE_VISUAL_MAIN_PANES=close` and
+`-test.run=^TestMainPaneVisualAcceptance$`. Choose restricted mode with
+`key:Return`. At 104×28 use `click:35,2 shot:agent click:24,2 sleep:0.65 shot:draft quit:F9`.
+At 54×18 use `key:ctrl+w shot:agent key:ctrl+q sleep:0.65 shot:draft quit:F9`.
+Check that only Alpha remains, with its unsent draft and its conversation.
+F9 checks the remaining live agents as well as the tabs.
 
 For agent rename and unsaved documents, set `CRUDE_VISUAL_AGENT_MENUS=1`
 and `-test.run=^TestAgentMenusVisualAcceptance$` on the viewmodel test binary.
@@ -511,6 +548,17 @@ placements, exits and writes `PASS image native`
 to `CRUDE_CAPTURE_EVIDENCE` only after the program returns and assertions pass.
 Use `quit:F9`. Fixtures never print test failures into a running TUI.
 
+For a PDF, set `CRUDE_VISUAL_PDF` to a synthetic document with several
+Persian lines, a red and blue gradient diagram on white and dark labels.
+Use `TestImageFileVisualAcceptance` as above. At 112×31 and 54×18, select
+from the first line to the fourth with `dragburst:`. Start on text, not
+the margin. Check for one even tint per line and no loading stripes.
+Press Esc, scroll until the figure crosses a strip boundary, then press I
+twice. The original and themed views must agree on the color names and
+positions. Check the highlights and the bottom of the figure for holes or
+seams. Zoom twice with `key:=`, press P and drag horizontally over text.
+The page should follow the pointer. Finish with `quit:F9`.
+
 For an SVG, also set `CRUDE_VISUAL_SVG=1` in the file fixture. Record
 the transition with `video:start`, `key:F2`, `sleep:3` and `video:stop`.
 Measure from the first frame with the file
@@ -552,10 +600,11 @@ with `CRUDE_VISUAL_ERRAND_RING=1`. For native images set
 `CRUDE_FONT=0`. Leave `NERD_FONT` unset. Set `CRUDE_VISUAL_WT_FACE` to
 the capture profile's actual face list. The fixture mirrors that list in
 its disposable home for the font probe. With the default JetBrainsMono NF
-profile, check for a 2.1 display aspect in the evidence, not the virtual
+profile, check for a 2.2 display aspect in the evidence, not the virtual
 Sixel aspect of 2. The fixture repeats the product probe through the real
-writer after the test shell's synthetic initial size. F9 checks the three
-painted markers against the native placement. F7 switches dark and light
+writer after the test shell's synthetic initial size. F9 checks all twelve
+painted markers against the native placement. Compare the ring center with
+the folder and Settings gear. Check all three rows for clipping. F7 switches dark and light
 themes. Check the ring on both backgrounds.
 
 For the text fallback, unset both graphics expectations and install the
@@ -569,8 +618,8 @@ with a normal build in the same profile. Use `await:ready` and `key:Escape`,
 then F2 to F6 for 72, 100, 15, 0 and 38 percent. Check that each state is
 one closed circle around the star, with no gap at the cell edges, a heavier
 arc for the remaining usage and warning ink at 15 and 0 percent. `quit:F9`
-checks the painted cells and writes `PASS errand ring`. Capture 160×40,
-80×24 and 50×22 in separate windows.
+checks the painted cells and writes `PASS errand ring`. Capture 160×40 and
+80×24 in separate windows. At 50×22, use Menu → Errand instead of the rail.
 
 ## Capability mention acceptance
 

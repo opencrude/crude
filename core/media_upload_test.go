@@ -13,6 +13,42 @@ import (
 	"crude/core/coreprotocol"
 )
 
+func TestWorkspaceUploadRequiresExactOwnerAndContent(t *testing.T) {
+	root := t.TempDir()
+	m := NewReferenceUploads(root)
+	defer func() { _ = m.Close() }()
+	owner := coreprotocol.Owner{ClientID: "window", Epoch: 5}
+	data := []byte("file")
+	in := coreprotocol.ReferenceUploadCommand{Purpose: coreprotocol.WorkspaceUpload, Size: 4, Digest: contentDigest(data)}
+	begin, err := m.run(t.Context(), owner, "ws", nil, coreprotocol.ReferenceUploadBegin, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := begin.(coreprotocol.ReferenceUploadResult).UploadID
+	commit := coreprotocol.FileImportRequest{UploadID: id, Digest: in.Digest}
+	key := uploadOwner{owner, "ws"}
+	if _, err := m.takeWorkspaceFile(key, commit); err == nil {
+		t.Fatal("partial transfer accepted")
+	}
+	if _, err := m.run(t.Context(), owner, "ws", nil, coreprotocol.ReferenceUploadChunk, coreprotocol.ReferenceUploadCommand{UploadID: id, Data: data}); err != nil {
+		t.Fatal(err)
+	}
+	for _, foreign := range []uploadOwner{{owner, "other"}, {coreprotocol.Owner{ClientID: "window", Epoch: 6}, "ws"}, {coreprotocol.Owner{ClientID: "other", Epoch: 5}, "ws"}} {
+		if _, err := m.takeWorkspaceFile(foreign, commit); err == nil {
+			t.Fatal("staging handle crossed ownership")
+		}
+	}
+	if _, err := m.open[id].file.WriteAt([]byte("oops"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.takeWorkspaceFile(key, commit); err == nil {
+		t.Fatal("published substituted content")
+	}
+	if stages, err := os.ReadDir(root); err != nil || len(stages) != 0 {
+		t.Fatal("failed commit retained stage", stages, err)
+	}
+}
+
 func TestReferenceUploadFullSizeAndPreimage(t *testing.T) {
 	root := t.TempDir()
 	m := NewReferenceUploads(root)

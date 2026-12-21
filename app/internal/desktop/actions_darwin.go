@@ -78,19 +78,25 @@ func (i installation) actions(ctx context.Context, state *manifest, _ string) er
 	return err
 }
 
-func openWindows(ctx context.Context, program string, paths []string) error {
+func openWindows(ctx context.Context, program, option string, paths, env []string) error {
 	// Both the executable and the paths are data, not AppleScript source.
 	const script = `on run argv
 	set executable to quoted form of (item 1 of argv)
+	set optionArg to quoted form of (item 2 of argv)
+	set homePath to system attribute "CRUDE_HOME"
+	if (item 2 of argv) is "--window-ticket" and homePath is not "" then
+		set executable to "/usr/bin/env " & quoted form of ("CRUDE_HOME=" & homePath) & " " & executable
+	end if
 	tell application "Terminal"
-		repeat with n from 2 to count of argv
-			do script "exec " & executable & " -- " & quoted form of (item n of argv)
+		repeat with n from 3 to count of argv
+			do script "exec " & executable & " " & optionArg & " " & quoted form of (item n of argv)
 		end repeat
 		activate
 	end tell
 end run`
-	args := append([]string{"-e", script, program}, paths...)
+	args := append([]string{"-e", script, program, option}, paths...)
 	cmd := exec.CommandContext(ctx, "/usr/bin/osascript", args...)
+	cmd.Env = env
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }

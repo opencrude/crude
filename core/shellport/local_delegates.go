@@ -152,11 +152,11 @@ func (l *local) ApplyPreferencesSave(result workspace.PreferencesSaveResult) {
 	l.ws.ApplyPreferencesSave(result)
 }
 
-func (l *local) PrepareAccountModels(templateID string, accountID, baseURL, standardID string) func() ([]setting.ModelEntry, error) {
+func (l *local) PrepareAccountModels(templateID string, accountID, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error) {
 	return l.ws.PrepareAccountModels(templateID, accountID, baseURL, standardID)
 }
 
-func (l *local) PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func() ([]setting.ModelEntry, error) {
+func (l *local) PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error) {
 	return l.ws.PrepareDraftAccountModels(account, baseURL, standardID)
 }
 
@@ -186,6 +186,14 @@ func (l *local) AgentTurnActive(agentID string) bool {
 
 func (l *local) UsageSummary(agentID string, scope statuscenter.UsageScope) (statuscenter.UsageSummary, bool) {
 	return l.ws.UsageSummary(agentID, scope)
+}
+
+func (l *local) ReviewOverrideForAgent(id string) string { return l.ws.ReviewOverrideForAgent(id) }
+func (l *local) PrepareAgentReview(id, sessionID, mode string) func(context.Context) error {
+	return l.ws.PrepareAgentReview(id, sessionID, mode)
+}
+func (l *local) PrepareChildConnection(id, sessionID string, choice conversation.TurnIdentity) func(context.Context) error {
+	return l.ws.PrepareChildConnection(id, sessionID, choice)
 }
 
 func (l *local) YoloForAgent(agentID string) bool {
@@ -277,6 +285,20 @@ func (l *local) CancelAgent(agentID string) {
 
 func (l *local) CloseAgent(agentID string) {
 	l.ws.CloseAgent(agentID)
+}
+
+func (l *local) PrepareUnusedAgentClose(agentID string) (func(context.Context) bool, func() bool) {
+	op := l.ws.PrepareUnusedAgentClose(agentID)
+	if op == nil {
+		return nil, nil
+	}
+	return op.RunIfUnused, func() bool {
+		if !l.ws.ApplyAgentClose(op) {
+			return false
+		}
+		l.ws.ForgetAgentInventory(agentID)
+		return true
+	}
 }
 
 func (l *local) BeginAgentCancellation(id string) bool {

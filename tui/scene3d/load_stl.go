@@ -18,11 +18,28 @@ func binarySTLSize(data []byte) bool {
 	return 84+50*n == uint64(len(data))
 }
 
+// CheckSTLHeader rejects an impossible binary scene before transferring its
+// geometry. Ambiguous headers are left to the regular content detector.
+func CheckSTLHeader(head []byte, total int64) error {
+	if len(head) < 84 {
+		return nil
+	}
+	count := int64(binary.LittleEndian.Uint32(head[80:84]))
+	if total == 84+count*50 && count > MaxTriangles {
+		return fmt.Errorf("%w: %d triangles", ErrTooLarge, count)
+	}
+	return nil
+}
+
 // LoadSTL reads an ASCII or binary STL file. STL meshes are Z-up.
 func LoadSTL(data []byte) (*Scene, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%w: %d bytes", ErrTooLarge, len(data))
 	}
+	return loadSTL(data)
+}
+
+func loadSTL(data []byte) (*Scene, error) {
 	head := bytes.TrimLeft(data[:min(len(data), 512)], " \t\r\n")
 	var m *Mesh
 	var err error

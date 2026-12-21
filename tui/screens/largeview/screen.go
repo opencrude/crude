@@ -1,9 +1,3 @@
-// Package largeview shows and edits a text file that is too large for the
-// editor: the live view over a document that reads the file a part at a
-// time (see largetext). Markdown and Typst show rendered and edit in
-// place; other text shows as source code with line numbers. Reads, the index and saves run on
-// worker goroutines and come back as messages that the owner passes to
-// Apply on the UI goroutine.
 package largeview
 
 import (
@@ -18,12 +12,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
+	"crude/text/fileindex"
 	"crude/tui/cell"
 	"crude/tui/largetext"
 	"crude/tui/rendering"
 	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
+	"crude/tui/textsource"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/usertext"
@@ -47,7 +43,12 @@ type Msg struct {
 	err     error
 	isPage  bool
 
-	pumpOnly bool
+	reloadDue bool
+	reload    *coreprotocol.FileRange
+	staged    *largetext.Doc
+	pumpOnly  bool
+	search    *searchRun
+	percent   int
 
 	progress *largetext.Progress
 	save     *largetext.Save
@@ -57,6 +58,12 @@ type Msg struct {
 // SavedAction is the action of a save that ended; its payload is the
 // error or nil.
 const SavedAction = "largeview.saved"
+
+// GoToAction opens the shell's shared line prompt for this screen.
+const GoToAction = "largeview.goto"
+
+// CompareAction opens a read-only comparison of this part and the disk.
+const CompareAction = "largeview.compare"
 
 // Screen is the view of one large file.
 type Screen struct {
@@ -74,21 +81,27 @@ type Screen struct {
 	stopIndex context.CancelFunc
 	gen       uint64
 
-	scanned   int64
-	indexDone bool
-	notice    string
-	noticeErr bool
+	scanned     int64
+	indexDone   bool
+	indexFailed bool
+	notice      string
+	noticeErr   bool
 
-	pumpQueued bool
+	pumpQueued               bool
+	refreshing, refreshAgain bool
+	nextCheck                time.Time
+	conflict                 string
 
+	search   *searchRun
 	finding  bool
+	tools    []*panelchrome.ViewerButton
 	query    string
 	findNote string
 }
 
 // New returns the screen of a file from its first page. syntax is how the
 // file reads; lexer names the chroma lexer that colors source code.
-func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.FileRange, external bool, syntax largetext.Syntax, lexer string, deliver func(tea.Msg)) *Screen {
+func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.FileRange, external bool, syntax fileindex.Syntax, lexer string, deliver func(tea.Msg)) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
@@ -96,7 +109,24 @@ func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.Fil
 	s := &Screen{Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), files: files, deliver: deliver, ctx: ctx, cancel: cancel}
 	s.live = markdownlive.New(th, id+"/live", deliver)
 	s.live.SetSyntax(liveSyntax(syntax), lexer)
-	s.doc = largetext.Open(first, external, syntax)
+	s.bind(largetext.Open(first, external, syntax))
+	for _, spec := range [][5]string{
+		{"find", "Find", "Ctrl+F", "\uf002", "?"},
+		{"goto", "Go to line", "Ctrl+G", "\uf0cb", "#"},
+		{"compare", "Compare this section with disk", "Ctrl+Shift+D", "\uf440", "D"},
+		{"next", "Next match", "Enter", "\uf078", "↓"},
+		{"previous", "Previous match", "Shift+Enter", "\uf077", "↑"},
+		{"done", "Close Find", "Esc", "\uf00d", "×"},
+	} {
+		s.tools = append(s.tools, panelchrome.NewViewerButton(ui.NewID(id, spec[0]), s.ID(), "largeview."+spec[0], spec[1], spec[2], spec[3], spec[4]))
+	}
+	s.startIndex(0)
+	s.pump()
+	return s
+}
+
+func (s *Screen) bind(d *largetext.Doc) {
+	s.doc = d
 	s.doc.SetNotify(func() {
 		// Pages wanted during a paint are read after it.
 		if !s.pumpQueued {
@@ -106,9 +136,6 @@ func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.Fil
 		}
 	})
 	s.live.BindText(s.doc)
-	s.startIndex()
-	s.pump()
-	return s
 }
 
 // Doc is the document.
@@ -151,20 +178,29 @@ func (s *Screen) send(msg Msg) {
 }
 
 // startIndex reads the file from the start to find where parts can begin.
-func (s *Screen) startIndex() {
+func (s *Screen) startIndex(delay time.Duration) {
+	s.stopFind()
 	s.gen++
+	s.pumpQueued = false
 	gen, id, d := s.gen, s.ID(), s.doc
-	s.scanned, s.indexDone = 0, false
+	s.scanned, s.indexDone, s.indexFailed = 0, false, false
 	path, external, version := d.Path(), d.External(), d.Version()
 	if s.stopIndex != nil {
 		s.stopIndex()
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.stopIndex = cancel
-	go largetext.Index(ctx, s.files, path, external, version, d.Syntax(), func(p largetext.Progress) {
-		p.Points = append([]largetext.Checkpoint(nil), p.Points...)
-		s.send(Msg{ID: id, gen: gen, version: version, progress: &p})
-	})
+	syntax, resume := d.Syntax(), d.Continuation()
+	go func() {
+		if delay > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(delay):
+			}
+		}
+		resume.Index(ctx, s.files, path, external, version, syntax, func(p largetext.Progress) { s.send(Msg{ID: id, gen: gen, version: version, progress: &p}) })
+	}()
 }
 
 // pump reads the pages that the document asked for.
@@ -204,32 +240,59 @@ func (s *Screen) Apply(msg Msg) (bool, *ui.Action) {
 			}
 			s.setNotice(usertext.Join("Could not save the file", usertext.ReasonOr(err, "Try again")), true)
 		} else {
+			s.conflict = ""
 			s.setNotice("Saved", false)
-			s.startIndex()
+			s.startIndex(0)
 		}
 		s.pump()
 		return true, &ui.Action{ID: SavedAction, Payload: err}
+	case msg.reloadDue:
+		s.refreshAgain = false
+		if msg.gen != s.gen || s.doc.Saving() {
+			s.refreshing = false
+		} else {
+			s.probeDisk()
+		}
+		return false, nil
+	case msg.reload != nil:
+		return s.applyReload(msg), nil
+	case msg.gen != s.gen:
+		return false, nil
+	case msg.search != nil:
+		return s.applyFind(msg), nil
 	case msg.pumpOnly:
 		s.pumpQueued = false
+		wasLoading := s.doc.Loading()
+		s.advanceSeek()
 		search := s.finding && s.findNote == "Searching…"
 		if search {
 			s.findStatus(s.doc.FindStep())
 		}
 		s.pump()
-		return search && s.findNote != "Searching…", nil
-	case msg.gen != s.gen:
-		return false, nil
+		return wasLoading && !s.doc.Loading() || search && s.findNote != "Searching…", nil
 	case msg.progress != nil:
 		p := msg.progress
-		s.doc.AddCheckpoints(msg.version, p.Points)
+		s.doc.AddIndex(msg.version, *p)
+		s.advanceSeek()
+		s.pump()
 		s.scanned = p.Scanned
 		s.indexDone = p.Done
 		if p.Err != nil {
+			if fileChanged(p.Err) {
+				s.Refresh()
+				return true, nil
+			}
+			s.indexFailed = true
 			s.setNotice(usertext.Join("Could not index the file", usertext.ReasonOr(p.Err, "Open the file again")), true)
 		}
 		return true, nil
 	case msg.isPage:
+		if fileChanged(msg.err) && !s.Dirty() {
+			s.Refresh()
+			return true, nil
+		}
 		s.doc.ApplyPage(msg.page, msg.data, msg.version, msg.err)
+		s.advanceSeek()
 		if s.finding && s.findNote == "Searching…" && msg.err == nil {
 			s.findStatus(s.doc.FindStep())
 		}
@@ -237,6 +300,63 @@ func (s *Screen) Apply(msg Msg) (bool, *ui.Action) {
 		return true, nil
 	}
 	return false, nil
+}
+
+// Place returns a clean file's last viewport, never an edited offset on disk.
+func (s *Screen) Place() textsource.Place {
+	if s.doc.Dirty() {
+		return textsource.Place{}
+	}
+	_, at := s.doc.Caret()
+	return textsource.Place{Length: s.doc.Len(), Prefix: s.doc.Prefix(), Version: s.doc.Version(), Top: s.live.WindowTop(), Caret: at}
+}
+
+// Restore keeps an offset for the same version or a longer file with the same prefix.
+func (s *Screen) Restore(p textsource.Place) {
+	grew := p.Length > 0 && p.Length < s.doc.Len() && p.Prefix != "" && p.Prefix == s.doc.Prefix()
+	if p.Version == "" || p.Version != s.doc.Version() && !grew || s.doc.Dirty() || p.Top < 0 || p.Caret < 0 || max(p.Top, p.Caret) > s.doc.Len() {
+		return
+	}
+	if grew && p.Top == p.Length {
+		p.Top, p.Caret = s.doc.Len(), s.doc.Len()
+	}
+	s.live.RestoreWindow(p.Top, p.Caret)
+	s.pump()
+}
+
+// GoToLine lands on a zero-based source position, including in rendered text.
+func (s *Screen) GoToLine(line, column int64) error {
+	if s.indexFailed {
+		return usertext.InputError("Cannot read the line numbers. Enter a percentage instead.")
+	}
+	s.live.CancelLanding()
+	s.finding = false
+	s.stopFind()
+	s.setNotice("", false)
+	if err := s.doc.SeekLine(line, column); err != nil {
+		return err
+	}
+	s.live.CenterLanding()
+	s.pump()
+	return nil
+}
+
+func (s *Screen) advanceSeek() {
+	if err := s.doc.AdvanceSeek(); err != nil {
+		s.setNotice(err.Error(), true)
+	}
+}
+
+// GoToPercent navigates without waiting for a line count or an index.
+func (s *Screen) GoToPercent(percent int) {
+	s.live.CancelLanding()
+	s.finding = false
+	s.stopFind()
+	n := s.doc.Len()
+	p := int64(min(100, max(0, percent)))
+	s.doc.Jump(n/100*p + n%100*p/100)
+	s.live.CenterLanding()
+	s.pump()
 }
 
 // Save starts a save. It reports false when nothing needs saving.
@@ -269,7 +389,19 @@ func (s *Screen) Children() []ui.Component {
 }
 
 // HandleAction applies a Markdown edit to the current document window.
-func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
+	switch action.ID {
+	case "largeview.find":
+		return s.key(ctx, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	case GoToAction, CompareAction:
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: action.ID, Payload: s.ID()}}
+	case "largeview.next":
+		return s.findKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	case "largeview.previous":
+		return s.findKey(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
+	case "largeview.done":
+		return s.findKey(tea.KeyPressMsg{Code: tea.KeyEsc})
+	}
 	result := s.live.FormatAction(action)
 	if result.Handled {
 		s.pump()
@@ -286,7 +418,21 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	// A child rect is relative to this screen.
-	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: max(0, r.H-1)}, s.live.FormatButtons())
+	tools := s.tools[:3]
+	if s.finding {
+		tools = s.tools[3:]
+	}
+	var format []ui.Component
+	if !s.finding {
+		format = s.live.FormatButtons()
+	}
+	actions := make([]ui.Component, 0, len(tools)+len(format))
+	for _, b := range tools {
+		b.SetTokens(s.tokens)
+		actions = append(actions, b)
+	}
+	actions = append(actions, format...)
+	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: max(0, r.H-1)}, actions)
 	s.live.Layout(ctx, body)
 }
 
@@ -325,6 +471,8 @@ func (s *Screen) statusText() (string, string) {
 	d := s.doc
 	var right string
 	switch {
+	case s.conflict != "" && d.Dirty():
+		right = "File changed on disk. Compare this section."
 	case d.Err() != nil:
 		right = usertext.ReasonOr(d.Err(), "The file cannot be read")
 	case d.Saving():
@@ -345,10 +493,11 @@ func (s *Screen) statusText() (string, string) {
 	}
 	parts := []string{filepath.Base(d.Path()), rendering.FormatBytes(d.Len())}
 	if total := d.Len(); total > 0 {
-		start, _ := d.Span()
-		parts = append(parts, fmt.Sprintf("%d%%", min(100, (start+int64(s.live.TopOffset()))*100/total)))
+		parts = append(parts, fmt.Sprintf("%d%%", min(100, int(float64(s.live.WindowTop())/float64(total)*100))))
 	}
 	switch {
+	case !s.indexDone && d.SeekingLine():
+		parts = append(parts, fmt.Sprintf("Locating line · %d%%", int(float64(s.scanned)*100/float64(max(1, d.Len())))))
 	case d.Loading():
 		parts = append(parts, "Reading…")
 	case !s.indexDone && d.Len() > 0:
@@ -375,7 +524,7 @@ func (s *Screen) PasteActive() bool { return s.ctx.Err() == nil && (s.finding ||
 // PasteText handles both clipboard and bracketed pastes through the same owner.
 func (s *Screen) PasteText(text string) {
 	if s.finding {
-		s.findNote = ""
+		s.stopFind()
 		s.query += strings.ReplaceAll(ui.PastedLineBreaks(text), "\n", " ")
 		return
 	}
@@ -391,6 +540,10 @@ func (s *Screen) Semantics() ui.Semantics {
 // Handle takes keys and pastes; the view takes the pointer.
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	paint := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalY == s.Bounds().H-1 && !s.finding {
+		paint.Action = &ui.Action{ID: GoToAction, Payload: s.ID()}
+		return paint
+	}
 	switch evt.Kind {
 	case ui.EventKey:
 		res := s.key(ctx, evt.Key)
@@ -436,11 +589,19 @@ func (s *Screen) key(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
 	}
 	d := s.doc
 	switch k.String() {
+	case "ctrl+shift+d":
+		paint.Action = &ui.Action{ID: CompareAction, Payload: s.ID()}
+		return paint
+	case "ctrl+g":
+		paint.Action = &ui.Action{ID: GoToAction, Payload: s.ID()}
+		return paint
 	case "ctrl+s":
 		s.Save()
 		return paint
 	case "ctrl+f":
+		s.live.CancelLanding()
 		s.finding, s.findNote = true, ""
+		paint.Invalidate = ui.InvalidateLayout
 		if sel, ok := d.Selection(); ok && sel != "" && !strings.Contains(sel, "\n") && len(sel) < 200 {
 			s.query = sel
 		}
@@ -460,7 +621,12 @@ func (s *Screen) key(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
 			return paint
 		}
 		if !ok {
-			s.setNotice("The selection is too large to copy, or it is still being read", true)
+			a, c := d.Caret()
+			if max(a, c)-min(a, c) > largetext.MaxCopy {
+				s.setNotice("Select up to 64 MiB to copy.", true)
+			} else {
+				s.setNotice("Reading the selection. Copy it again when ready.", false)
+			}
 			return paint
 		}
 		if k.String() == "ctrl+x" || k.String() == "shift+delete" {
@@ -480,6 +646,10 @@ func (s *Screen) key(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
 		}
 		return paint
 	case "esc":
+		if d.Loading() {
+			s.live.CancelLanding()
+			return paint
+		}
 		if d.HasSelection() {
 			_, c := d.Caret()
 			d.JumpSelect(c, c)
@@ -514,12 +684,14 @@ func (s *Screen) findKey(k tea.KeyPressMsg) ui.EventResult {
 	switch k.String() {
 	case "esc":
 		s.finding, s.findNote = false, ""
-		s.doc.Find("", true)
+		paint.Invalidate = ui.InvalidateLayout
+		s.stopFind()
 	case "enter", "f3":
-		s.findStatus(s.doc.Find(s.query, true))
+		s.find(true)
 	case "shift+enter", "shift+f3":
-		s.findStatus(s.doc.Find(s.query, false))
+		s.find(false)
 	case "backspace":
+		s.stopFind()
 		if r := []rune(s.query); len(r) > 0 {
 			s.query = string(r[:len(r)-1])
 		}
@@ -529,6 +701,7 @@ func (s *Screen) findKey(k tea.KeyPressMsg) ui.EventResult {
 		if k.Text == "" || k.Mod&^tea.ModShift != 0 {
 			return paint
 		}
+		s.stopFind()
 		s.query += k.Text
 		s.findNote = ""
 	}
@@ -550,12 +723,12 @@ func (s *Screen) findStatus(st largetext.FindStatus) {
 
 // HelpSegments are the footer hints of a focused large file.
 func HelpSegments() []ui.HintSegment {
-	return []ui.HintSegment{ui.ChordSeg("Ctrl+S", "save"), ui.ChordSeg("Ctrl+F", "find"), ui.ChordSeg("Ctrl+Z", "undo"),
+	return []ui.HintSegment{ui.ChordSeg("Ctrl+S", "save"), ui.ChordSeg("Ctrl+F", "find"), ui.ActionSeg("edit.gotoLine"), ui.ChordSeg("Ctrl+Z", "undo"),
 		ui.ChordSeg("Ctrl+Home/End", "start/end")}
 }
 
 // liveSyntax is how the live view shows a file of syntax.
-func liveSyntax(syntax largetext.Syntax) markdownlive.Syntax {
+func liveSyntax(syntax fileindex.Syntax) markdownlive.Syntax {
 	switch syntax {
 	case largetext.Markdown:
 		return markdownlive.Markdown
@@ -566,7 +739,7 @@ func liveSyntax(syntax largetext.Syntax) markdownlive.Syntax {
 }
 
 // syntaxLabel starts the screen's name for assistive technology.
-func syntaxLabel(syntax largetext.Syntax) string {
+func syntaxLabel(syntax fileindex.Syntax) string {
 	switch syntax {
 	case largetext.Markdown:
 		return "Large Markdown file "

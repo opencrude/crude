@@ -30,7 +30,7 @@ func TestErrandRingNativeThemeAndFallback(t *testing.T) {
 	if len(app.View().Images) != 0 {
 		t.Fatal("published a ring before measuring cell pixels")
 	}
-	r := app.headerActionRect(errandHeaderAction)
+	r := app.errandGlyphRect()
 	if r.W != 3 {
 		t.Fatalf("unexpected action bounds %v", r)
 	}
@@ -40,14 +40,16 @@ func TestErrandRingNativeThemeAndFallback(t *testing.T) {
 			return len(app.View().Images) == 1
 		})
 		p := app.View().Images[0]
-		if p.Protocol != protocol || p.Columns != 3 || p.Rows != 1 || p.CellWidth != w || p.CellHeight != h ||
-			!p.Image.Supports(protocol) || app.headerActionRect(errandHeaderAction) != r {
+		if p.Protocol != protocol || p.Columns != 4 || p.Rows != 3 || p.CellWidth != w || p.CellHeight != h ||
+			!p.Image.Supports(protocol) || app.errandGlyphRect() != r {
 			t.Fatalf("wrong native geometry or moved the star: %+v", p)
 		}
-		for x := range 3 {
-			c := app.mainSurf.Buffer().Get(r.X+x, r.Y)
-			if c.Content != rendering.ImagePlaceholder(p.Image.ID(), 0, x) || c.FG != rendering.ImagePlaceholderColor(p.Image.ID()) || c.Width != 1 {
-				t.Fatalf("placement does not match painted cell %d: %+v", x, c)
+		for y := range p.Rows {
+			for x := range p.Columns {
+				c := app.mainSurf.Buffer().Get(r.X+x, r.Y-1+y)
+				if c.Content != rendering.ImagePlaceholder(p.Image.ID(), y, x) || c.FG != rendering.ImagePlaceholderColor(p.Image.ID()) || c.Width != 1 {
+					t.Fatalf("placement does not match painted cell %d: %+v", x, c)
+				}
 			}
 		}
 		state := &app.images.pictures
@@ -80,7 +82,7 @@ func TestErrandRingNativeThemeAndFallback(t *testing.T) {
 	app.probeTerminalImages()
 	app.forceFrame()
 	if len(app.View().Images) != 0 || app.mainSurf.Buffer().Get(r.X, r.Y).Char == kitty.Placeholder {
-		t.Fatal("reprobe left a stale image in the header")
+		t.Fatal("reprobe left a stale image on the rail")
 	}
 	account.remaining = -1
 	app.forceFrame()

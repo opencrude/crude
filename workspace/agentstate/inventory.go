@@ -1,5 +1,7 @@
 package agentstate
 
+import "crude/types/conversation"
+
 // Node is one node in the agent tree. An orchestrator is a root node
 // with children (sub-agents). A sub-agent has a non-nil Parent pointing to
 // its orchestrator. All per-agent state lives here; there are no parallel maps.
@@ -11,9 +13,9 @@ type Node struct {
 	Label    string
 	Model    string
 	Category string
-	// PendingModel is a child's saved model change that waits for its next
+	// PendingConnection is a child's saved selection that waits for its next
 	// request boundary. A root's pending change is read from its settings.
-	PendingModel string
+	PendingConnection conversation.TurnIdentity
 }
 
 // IsOrchestrator returns true for root nodes (Parent == nil).

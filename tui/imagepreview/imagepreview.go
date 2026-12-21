@@ -60,6 +60,14 @@ type Decoded struct {
 // CheckHeader checks the input and dimensions without allocating the decoded
 // raster. The pixel payload is checked by Prepare when it is needed.
 func CheckHeader(ctx context.Context, data []byte) error {
+	if len(data) > MaxInputBytes {
+		return errors.New("image exceeds the 64 MiB preview limit; open a smaller image")
+	}
+	return CheckFileHeader(ctx, data)
+}
+
+// CheckFileHeader validates a private file snapshot without decoding pixels.
+func CheckFileHeader(ctx context.Context, data []byte) error {
 	if isSVG(data) {
 		if len(data) > maxSVGBytes {
 			return errors.New("the SVG image is larger than 4 MiB")
@@ -91,6 +99,15 @@ func Decode(ctx context.Context, data []byte, protocol tea.ImageProtocol) (image
 // bytes. An SVG is drawn at its own size, enlarged so its long side has at
 // least 1024 pixels and at most 4096, so zooming in stays sharp.
 func Prepare(ctx context.Context, data []byte, protocol tea.ImageProtocol) (Decoded, error) {
+	if len(data) > MaxInputBytes {
+		return Decoded{}, errors.New("image exceeds the 64 MiB preview limit; open a smaller image")
+	}
+	return PrepareFile(ctx, data, protocol)
+}
+
+// PrepareFile decodes a private file snapshot. Inputs above MaxInputBytes
+// are mapped for this call only and must not escape in a terminal resource.
+func PrepareFile(ctx context.Context, data []byte, protocol tea.ImageProtocol) (Decoded, error) {
 	if isSVG(data) {
 		return prepareSVG(ctx, data, protocol)
 	}
@@ -158,9 +175,6 @@ func imageFormat(ctx context.Context, data []byte) (image.Config, string, error)
 	if err := ctx.Err(); err != nil {
 		return image.Config{}, "", err
 	}
-	if len(data) > MaxInputBytes {
-		return image.Config{}, "", fmt.Errorf("image exceeds the 64 MiB preview limit; open a smaller image")
-	}
 	var config image.Config
 	var err error
 	format := extraFormat(data)
@@ -224,7 +238,7 @@ func preparePNG(ctx context.Context, img image.Image, format string, data []byte
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if format == "png" {
+	if format == "png" && len(data) <= MaxInputBytes {
 		return data, nil
 	}
 	writer := pngBuffer{ctx: ctx, remaining: MaxInputBytes}

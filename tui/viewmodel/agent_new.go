@@ -166,7 +166,7 @@ func (m *App) minimizedAgentItems() []ui.ListItem {
 	if manager := m.ws.AgentMgr(); manager != nil {
 		sessions := m.ws.SessionsByAgent()
 		for _, root := range manager.Orchestrators() {
-			if workspace.SessionIsErrand(sessions[root.ID]) || !m.AgentView.IsMinimized(root) {
+			if workspace.SessionIsErrand(sessions[root.ID]) || !m.AgentView.IsHidden(root.ID) || m.agents.closing[root.ID] != nil {
 				continue
 			}
 			id := root.ID

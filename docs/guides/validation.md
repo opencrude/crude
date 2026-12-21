@@ -82,7 +82,7 @@ It reopens a trusted folder through the real core attach and confirms that
 Problems reports no folder error and analysis can start. It also checks that
 saved editor suggestions resume only for the same folder and connection.
 It checks Language Tools row identity after scrolling, the workspace priority
-edit, and the managed removal review. It also checks the Errand header,
+edit, and the managed removal review. It also checks the Errand rail button,
 suggestion cancellation, and live job output with the exact command.
 The same gate exercises local editor expansion, the snippet picker, tag
 typing, and the mounted terminal handoff. The opt-in mixed terminal workload
@@ -1002,7 +1002,7 @@ attachment identity with a cold reopen. Neither fixture uses an external model.
 ### Streaming separator and thinking pane acceptance
 
 `TestFollowupVisualAcceptance` uses `CRUDE_VISUAL_FOLLOWUP=questions`,
-`answers`, `thinking`, `thinking-raw`, `tabs` or `sessions` with a compiled
+`answers`, `thinking`, `thinking-raw`, `details` or `agents` with a compiled
 viewmodel test binary. Run sequential `scripts/tuishot.ps1` captures at 160×40
 and 80×24, with `CRUDE_FOLLOWUP_PROOF` set to a new result path and
 `CRUDE_CAPTURE_EVIDENCE` to `<result>.ready`. F4 observes the last presented
@@ -1014,7 +1014,7 @@ first observe the grid, then capture again with `drag:` from the reported
 `from` cell (**Paragraph 39**) to the `to` cell (the end of **selectable
 tokens**): the fixture appends text during the native held motion. In `thinking` press
 Ctrl+C after release (`thinking-raw` still copies on release). The fixture
-checks the thought text between the endpoints, with its blank line and no rail. In sessions mode, click the footer Workspace pill. F9 exits; require
+checks the thought text between the endpoints, with its blank line and no rail. In agents mode, open **Workspace → Agents** and scroll to **Previous agents**. In details mode, check the last agent’s activity. F9 exits; require
 `failures=[]` and clean exit independently of the screenshots. These local
 fixtures use no hosted model and do not open synthetic attachments.
 
@@ -1051,14 +1051,14 @@ and run it through `scripts/tuishot.sh` with `CRUDE_BIN`/`CRUDE_ARGS`, at
 press F4 (the tooltip shows `settings.yaml` without the workspace root). F3 releases Errand's
 question; F4 checks that it is a modal over the unchanged tab and draft.
 Click the modal's **Cancel**, then F4 checks that it closed. F5 shows the
-Workspace panel; choose **Open workspace Errand** from the top-right icon; F4 checks its normal
+Workspace panel; choose **Open workspace Errand** from the star above Settings; F4 checks its normal
 agent tab. F9 exits. `CRUDE_ERRAND_VISUAL_RESULT` receives
 `ERRAND_VISUAL_SUCCESS` or the failed phase and its state.
 
 `TestErrandPanelAndBuildsVisualAcceptance` (`CRUDE_VISUAL_ERRAND_PANEL=1`) checks
-the header entry point and connection version reader. Run it sequentially
-at 160x40 and 80x24. F2 opens Workspace. F3 checks for the header icon and no
-duplicate link in the panel. Open the header menu and choose **Open workspace Errand**;
+the rail entry point and connection version reader. Run it sequentially
+at 160x40 and 80x24. F2 opens Workspace. F3 checks for the rail icon and no
+duplicate link in the panel. Open the star menu and choose **Open workspace Errand**;
 F4 verifies its normal composer. F5 restores the main draft.
 Move the pointer away, then hover the Crude wordmark; F6 verifies both distinct
 native build hashes. F9 checks all observations and writes `CRUDE_VISUAL_PROOF`.
@@ -1067,8 +1067,8 @@ The TUI hash is the actual test image; the core hash is controlled fixture data.
 `TestConnectedConnectionDetailsUsesServerImage` separately checks propagation
 from a real core handshake through the remote port into the painted reader.
 
-`TestErrandHeaderNativeCapture` (`CRUDE_VISUAL_ERRAND_HEADER=1`) opens the
-workspace menu with a real header click. Use Ghostty with JetBrainsMono Nerd
+`TestErrandRailNativeCapture` (`CRUDE_VISUAL_ERRAND_RAIL=1`) opens the
+workspace menu with a real click above Settings or through Menu → Errand. Use Ghostty with JetBrainsMono Nerd
 Font as the visual reference. With `CRUDE_VISUAL_NERD=1`, check the outline
 and filled pins beside Home and Work, with no check marks or Pin captions.
 With `0`, check **Pin** and **Unpin**. **Open workspace Errand**, **OAuth
@@ -1076,7 +1076,7 @@ usage** and both names share one column. The percentages end on the same
 column. F2 selects the source pane; the next click must also show the
 suggestion controls. F7 cycles through the four alternate themes without
 changing the current file or menu. Capture at desktop and constrained sizes,
-then exit with F9. `TestErrandHeaderChangesMenuWithVisibleSource` also checks an
+then exit with F9. `TestErrandRailChangesMenuWithVisibleSource` also checks an
 editor beside a focused chat and hides its suggestion items when the split no
 longer fits.
 
@@ -1086,7 +1086,7 @@ longer fits.
 Workspace panel with fixed cost and storage reports and a real Local History
 store. Precompile the viewmodel test binary and capture it at 160x45 and 90x28,
 one capture at a time. F2 opens Overview in a window; F8 shows the next page
-(Tabs, then Sessions); F3 shows Local History with the agent turn selected; F6
+(Agents, then Board); F3 shows Local History with the agent turn selected; F6
 opens its Restore preview, and Escape closes it; F4 shows Storage; F5 opens the
 Remove temporary files confirmation, and Escape closes it; F7 docks the
 window; F9 exits. Check that the tab strip, the cost
@@ -1109,7 +1109,7 @@ before you use it: its open recovery incident makes the open take the
 recovery path. The journey opens each session, idles, pages through the whole
 transcript, scrolls with the wheel, resizes, runs chat find, shows every
 Workspace panel page, switches between the sessions, and watches the
-Workspace Tabs and Agents selections while updates arrive. Commands run off
+Agents selection while updates arrive. Commands run off
 the test goroutine as Bubble Tea runs them; only Update and View are timed.
 It prints each scenario's frame count, p95, frames over 16 ms and the worst
 message, fails when one frame exceeds `CRUDE_TEST_FRAME_BUDGET` (default
@@ -1354,10 +1354,13 @@ are not exploratory developer, device, containment or complete-context acceptanc
 Set `CRUDE_BUG_CONFIG` to an absolute config path, `CRUDE_BUG_ACCOUNT` to
 one HTTPS API-key account and `CRUDE_BUG_MODEL` to its exact model ID.
 Run `go test ./app -run '^TestLiveCrudeBugDiagnosis$' -v -count=1 -timeout=6m`.
-The isolated app uses a synthetic incident database and a pinned public
-Crude revision. Check the actual queries, source evidence, model usage,
-diagnosis, proposed patch and offer to draft a report. The test does not
-run model-generated code or submit a report. Review the patch separately.
+The isolated app runs three turns: a self-contained shop bug, a synthetic
+blocking Crude incident at a pinned public revision with a request to check
+the running build, and a follow-up after the user confirms a local fix.
+Only the middle turn should investigate Crude and
+offer a draft, without asking a question. Check the actual queries, source
+evidence, model usage, diagnosis and proposed patch. The test does not run
+model-generated code or submit a report. Review the patch separately.
 
 `TestLiveResponsesMediaFeatures` compares ordinary functions named `read_file`
 and `video_read` with the native `video_read` type, then sends synthetic video

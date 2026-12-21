@@ -82,7 +82,7 @@ func terminalFonts() fontSupport {
 				return []string{filepath.Join(data, "fonts", "JetBrainsMonoNerdFont", "JetBrainsMonoNerdFont-Regular.ttf")}
 			}
 			return nil
-		}, 0)
+		}, false)
 	}
 	// On Linux and BSD a terminal draws a glyph that its font lacks from the
 	// font that Fontconfig selects for it. On macOS only Ghostty, with Crude

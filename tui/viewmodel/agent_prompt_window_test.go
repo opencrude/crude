@@ -57,10 +57,8 @@ func TestFloatingQuestionTitleAndOutsideChangesRepaint(t *testing.T) {
 	}
 }
 
-// The header's tab count opens the Workspace Tabs page in a new window on an
-// agent at the bottom of a long list. The agent and its details are on
-// screen; the reveal does not leave them below the list.
-func TestHeaderTabCountShowsTheRevealedAgentDetails(t *testing.T) {
+// Header navigation does not depend on which rows fit the agent list.
+func TestAgentDetailsCanTargetOffscreenAgent(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	app.width, app.height = 140, 30
@@ -68,8 +66,9 @@ func TestHeaderTabCountShowsTheRevealedAgentDetails(t *testing.T) {
 		app.AddOrchestrator(fmt.Sprintf("agent-%02d", index))
 	}
 	questionDockSend(t, app, tea.WindowSizeMsg{Width: 140, Height: 30})
-	runAppCommand(t, app, app.openWorkspaceTabs("agent:agent-29"))
-	if !app.hub.tabs.IsExpanded("agent:agent-29") {
+	bindDetailFixture(app, "agent-29")
+	runAppCommand(t, app, app.showAgentDetails("agent-29"))
+	if app.hub.agents.detail == nil || app.hub.agents.detail.item.ID != "agent:agent-29" {
 		t.Fatal("setup: the header did not open the agent's details")
 	}
 	label := app.agentLabel(app.ws.AgentMgr().Node("agent-29"))

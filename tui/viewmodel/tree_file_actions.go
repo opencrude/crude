@@ -133,6 +133,9 @@ func (m *App) dropTreeEntry(drop shelltree.TreeDrop) tea.Cmd {
 		if drop.IsDir || proposed == nil {
 			return nil
 		}
+		if proposed.group == 0 && m.windowDropAt(drop.X, drop.Y) {
+			return m.detachToWindow(0, drop.Source)
+		}
 		confirmed := m.fileDropAt(drop.Source, drop.X, drop.Y)
 		if confirmed == nil || confirmed.group != proposed.group || confirmed.edge != proposed.edge || confirmed.rect != proposed.rect {
 			return nil

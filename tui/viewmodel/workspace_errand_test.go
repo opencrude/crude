@@ -18,7 +18,7 @@ import (
 
 // The workspace's Errand is created once per attachment, never takes the user's
 // tab, and opens from the header instead of the ordinary Agents collection.
-func TestWorkspaceErrandIsEnsuredOnceAndOpensFromHeader(t *testing.T) {
+func TestWorkspaceErrandIsEnsuredOnceAndOpensFromRail(t *testing.T) {
 	app, port := projectToolsTestApp(t, 120, 36)
 	shellport.Unwrap(port.Workspace).RootPath = t.TempDir() //nolint:staticcheck // Set the wrapped fixture workspace.
 	port.onEnsure = func() {
@@ -56,13 +56,13 @@ func TestWorkspaceErrandIsEnsuredOnceAndOpensFromHeader(t *testing.T) {
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	app.paintShellFrame()
 	paint := ansi.Strip(app.View().RenderContent())
-	if strings.Contains(paint, "Open workspace Errand") || app.headerActionRect(errandHeaderAction).Empty() {
-		t.Fatalf("Errand must be available only from its header icon:\n%s", paint)
+	if strings.Contains(paint, "Open workspace Errand") || app.errandRect().Empty() {
+		t.Fatalf("Errand must be available only from its rail icon:\n%s", paint)
 	}
 	app.hideWorkspacePanel()
-	openErrandHeader(t, app)
+	openErrandRail(t, app)
 	if app.AgentView.ActiveID() != "errand-agent" || app.AgentView.IsHidden("errand-agent") {
-		t.Fatal("the header did not restore the existing workspace Errand")
+		t.Fatal("the rail did not restore the existing workspace Errand")
 	}
 	if again := app.ensureWorkspaceErrand(); again != nil {
 		t.Fatal("a second ensure would create or resume the agent again")

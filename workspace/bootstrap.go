@@ -337,7 +337,7 @@ func (w *Workspace) applyProviderSettings(settings setting.App) {
 // HandleFetchModels lists models for an explicitly selected account. It never
 // borrows the active tab's credentials or another account's default.
 func (w *Workspace) HandleFetchModels(providerID, accountID, baseURL, standardID string) ([]setting.ModelEntry, error) {
-	return w.PrepareAccountModels(providerID, accountID, baseURL, standardID)()
+	return w.PrepareAccountModels(providerID, accountID, baseURL, standardID)(context.Background())
 }
 
 // HandleCompactForAgent compacts only the session captured when the slash
@@ -413,6 +413,40 @@ func (w *Workspace) SetPlanModeForAgent(agentID string, enabled bool) error {
 		return err
 	}
 	return run()
+}
+
+// ReviewOverrideForAgent reads the approval preference of the owning session.
+func (w *Workspace) ReviewOverrideForAgent(id string) string {
+	if owner := w.sessionForAgent(id); owner != nil && owner.backend != nil {
+		return owner.backend.ReviewOverride()
+	}
+	return ""
+}
+
+// PrepareAgentReview captures the exact session before the worker changes it.
+func (w *Workspace) PrepareAgentReview(id, sessionID, mode string) func(context.Context) error {
+	owner := w.sessionForAgent(id)
+	if owner == nil || owner.SessionID != sessionID || owner.backend == nil {
+		return nil
+	}
+	backend := owner.backend
+	return func(ctx context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return backend.SetReviewOverride(mode)
+	}
+}
+
+// PrepareChildConnection captures the child's own parent and session, never
+// the active tab's root configuration.
+func (w *Workspace) PrepareChildConnection(id, sessionID string, choice conversation.TurnIdentity) func(context.Context) error {
+	node, owner := w.AgentMgr.Node(id), w.sessionForAgent(id)
+	if owner == nil || owner.SessionID != sessionID || owner.backend == nil || node == nil || node.Parent == nil || node.State == nil || node.State.TurnIdentity.Generation != choice.Generation {
+		return nil
+	}
+	backend, parent := owner.backend, node.Parent.ID
+	return func(ctx context.Context) error { return backend.ConfigureChildConnection(ctx, parent, id, choice) }
 }
 
 // SetYoloForAgent updates the owning session's live safety policy.
@@ -694,18 +728,13 @@ type AgentCloseOperation struct {
 // PrepareAgentClose captures ownership before stopping the agent. The core
 // keeps session opens fenced until ApplyAgentClose releases the old owner.
 func (w *Workspace) PrepareAgentClose(agentID string) *AgentCloseOperation {
-	node := w.AgentMgr.Node(agentID)
-	if node == nil {
+	op := w.captureAgentClose(agentID)
+	if op == nil {
 		return nil
 	}
-	op := &AgentCloseOperation{agentID: agentID, database: w.WorkspaceDB, root: w.RootPath}
-	if node.Parent != nil {
+	if w.AgentMgr.Node(agentID).Parent != nil {
 		w.CancelSubAgent(agentID)
 		return op
-	}
-	op.owner = w.sessionForAgent(agentID)
-	if op.owner != nil && op.owner.Incognito {
-		op.private = w.incognitoClear(op.owner.SessionID)
 	}
 	// Closing an owner is not a user Stop of its compaction. Keep any
 	// acknowledged, unstarted input for passive resume.
@@ -714,6 +743,42 @@ func (w *Workspace) PrepareAgentClose(agentID string) *AgentCloseOperation {
 	}
 	w.cancelAgentTurn(agentID, 0)
 	return op
+}
+
+func (w *Workspace) captureAgentClose(agentID string) *AgentCloseOperation {
+	node := w.AgentMgr.Node(agentID)
+	if node == nil {
+		return nil
+	}
+	op := &AgentCloseOperation{agentID: agentID, database: w.WorkspaceDB, root: w.RootPath}
+	if node.Parent != nil {
+		return op
+	}
+	op.owner = w.sessionForAgent(agentID)
+	if op.owner != nil && op.owner.Incognito {
+		op.private = w.incognitoClear(op.owner.SessionID)
+	}
+	return op
+}
+
+// PrepareUnusedAgentClose captures a newly created root without issuing Stop.
+// The backend must still prove emptiness under its admission lease.
+func (w *Workspace) PrepareUnusedAgentClose(id string) *AgentCloseOperation {
+	owner := w.SessionsByAgent[id]
+	if !owner.UnusedRoot(w.AgentMgr.Node(id)) || owner.backend == nil ||
+		owner.RefStore != nil && len(owner.RefStore.ListReferences()) != 0 {
+		return nil
+	}
+	return w.captureAgentClose(id)
+}
+
+// RunIfUnused joins only an unstarted agent. A refusal leaves it live.
+func (op *AgentCloseOperation) RunIfUnused(ctx context.Context) bool {
+	if op.owner.backend.CloseUnused(ctx) != nil {
+		return false
+	}
+	op.finish(nil)
+	return true
 }
 
 // Run joins the captured root session, then mirrors its final on-disk state.
@@ -727,6 +792,10 @@ func (op *AgentCloseOperation) Run() {
 		backend.Close()
 		openDB = nil
 	}
+	op.finish(openDB)
+}
+
+func (op *AgentCloseOperation) finish(openDB *sql.DB) {
 	if op.private != nil {
 		op.registryOp = "incognito_cleanup_failed"
 		op.registryErr = op.private.eraseIncognito(context.Background())

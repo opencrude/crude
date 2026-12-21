@@ -38,6 +38,12 @@ type Agents interface {
 	AgentTurnActive(agentID string) bool
 	// UsageSummary returns one explicitly scoped, non-overlapping rollup.
 	UsageSummary(agentID string, scope statuscenter.UsageScope) (statuscenter.UsageSummary, bool)
+	// ReviewOverrideForAgent returns the session opt-in, empty to follow the workspace.
+	ReviewOverrideForAgent(id string) string
+	// PrepareAgentReview captures the owner for an approval change off Update.
+	PrepareAgentReview(id, sessionID, mode string) func(context.Context) error
+	// PrepareChildConnection captures a change to this child, not its parent.
+	PrepareChildConnection(id, sessionID string, choice conversation.TurnIdentity) func(context.Context) error
 	// YoloForAgent reports the owning session's current live safety policy.
 	YoloForAgent(agentID string) bool
 	// SetYoloForAgent updates the owning session's live safety policy.
@@ -95,6 +101,10 @@ type Agents interface {
 	// CloseAgent stops the agent. When a root closes, its saved conversation
 	// leaves the live inventory and can be reopened from the session registry.
 	CloseAgent(agentID string)
+	// PrepareUnusedAgentClose never requests cancellation. Run on a worker;
+	// after success, apply on the local owner. Replicas receive publication
+	// instead of applying any lifecycle change themselves.
+	PrepareUnusedAgentClose(agentID string) (run func(context.Context) bool, apply func() bool)
 	// BeginAgentCancellation publishes the stopping boundary independently of a
 	// shell. Execution cancellation is separately routed to the exact backend.
 	BeginAgentCancellation(id string) bool

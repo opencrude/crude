@@ -815,6 +815,10 @@ func (p *EventDecoder) parseOsc(b []byte) (int, Event) {
 	case ansi.CAN, ansi.SUB:
 		return i, ignoredEvent(b[:i])
 	case ansi.ESC:
+		if cmd == 72 && i == len(b) {
+			// A file drop can split even between the two bytes of ST.
+			return i, UnknownEvent(b[:i])
+		}
 		if i >= len(b) || b[i] != '\\' {
 			if cmd == -1 || (start == 0 && end == 2) {
 				return 2, defaultKey()

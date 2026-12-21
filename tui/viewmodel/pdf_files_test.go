@@ -278,3 +278,52 @@ func TestPDFFileConnectedRangeJump(t *testing.T) {
 		t.Fatal("jump measured pages between the two views")
 	}
 }
+
+func TestPDFRestoresVersionedPageBeforeLayout(t *testing.T) {
+	root := t.TempDir()
+	path := writePDFFixture(t, root, "pinned.pdf", 2200)
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:9")
+	shell := newRemoteJourneyShell(t, runtime, root)
+	m := shell.app
+	paneJourneySize(m, 100, 30)
+	sink := openPDFFromTree(t, m, path)
+	v := m.activePDFView()
+	if v == nil {
+		t.Fatal("PDF not open")
+	}
+	pumpPDF(t, m, sink, func() bool { return len(v.Info().Pages) > 0 })
+	for _, r := range "2000" {
+		pdfKey(t, m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	pdfKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	pumpPDF(t, m, sink, func() bool { return strings.Contains(v.Status(), "Page 2000 of 2200") })
+	memory := m.captureViewMemory()
+	if !memory.Panes[memory.ActivePane].PDF[m.Win.ActiveTab().Resource.ID].Valid() {
+		t.Fatal("no saved PDF position")
+	}
+	for _, changed := range []bool{false, true} {
+		if changed {
+			if err := os.Chtimes(path, time.Now(), time.Now().Add(2*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		app := newRemoteJourneyShell(t, runtime, root).app
+		paneJourneySize(app, 55, 18)
+		in := make(sceneSink, 512)
+		app.eventBus.SetSink(in)
+		app.restoreViewPanes(memory)
+		runAppCommand(t, app, app.drainLiveEditorCommands())
+		view := app.activePDFView()
+		if view == nil {
+			t.Fatal("PDF was not restored")
+		}
+		pumpPDF(t, app, in, func() bool { return len(view.Info().Pages) > 0 })
+		want := 1999
+		if changed {
+			want = 0
+		}
+		if got := view.Place(); got.Page != want {
+			t.Fatalf("changed %t: %+v, want page index %d", changed, got, want)
+		}
+	}
+}

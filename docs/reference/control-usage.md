@@ -38,7 +38,7 @@ fill. The shared `ui.FormField` painter owns this rule for every consumer.
 | Plan host permission and plan decision | Read-only dock text wraps inside its own scroll area. Page Up, Page Down and the wheel scroll the details without moving the actions. The docked action bar wraps whole labels and shortcuts when it needs more than one row. Enter defaults to **Do not run** for host permission and **Keep planning** for a proposal. | `ui.NewDockedReadingForm`, `ui.ActionBar` |
 | Background job controls | The **Job** link reveals its originating call. Native Output and Stop buttons target the exact job. Only running rows offer Stop; it becomes the close glyph on narrow grids. The status column carries the phase and progress for capabilities. Arrows navigate the control grid; Tab follows reading order. Opening is passive. | same |
 | Chat Latest | Exact-screen native `ui.Button` centered in the existing activity gap when scrolled up; materializes the tail and re-arms follow, without extra transcript height. | same |
-| Footer panel controls | Contiguous theme-derived `ui.ActionSpans` in order: `Problems`, `Terminals`, `Git`, `Performance`, `Workspace`. Each destination shows a text label. With Nerd Fonts enabled, add its matching icon, except when severity counts already identify Problems. Icons share the label's hit target and width budget. The Git pill carries no count; the changed-file count stays in the header Git identity. Workspace shows its unread notice count and contains the Notices, Board and Memory pages; Performance is an app utility with no session slash command. All remain available without an active agent. The selected destination, actionable attention and Workspace take priority when space is constrained; a reserved `More` target exposes every destination without clipped pills. Ranked guidance and completion feedback retain up to half the row before navigation overflows, except that the selected destination, actionable attention and `More` always keep their room when the row can hold them. Previous sessions are searchable date-grouped rows inside Workspace. The Workspace pill opens Notices by default; the header tab count opens Tabs and Local History actions open Local History. |
+| Footer panel controls | Contiguous theme-derived `ui.ActionSpans` in order: `Problems`, `Terminals`, `Git`, `Performance`, `Workspace`. Each destination shows a text label. With Nerd Fonts enabled, add its matching icon, except when severity counts already identify Problems. Icons share the label's hit target and width budget. The Git pill carries no count; the changed-file count stays in the header Git identity. Workspace shows its unread notice count and contains the Notices, Board and Memory pages; Performance is an app utility with no session slash command. All remain available without an active agent. The selected destination, actionable attention and Workspace take priority when space is constrained; a reserved `More` target exposes every destination without clipped pills. Ranked guidance and completion feedback retain up to half the row before navigation overflows, except that the selected destination, actionable attention and `More` always keep their room when the row can hold them. The Workspace pill opens Notices by default. Previous agents are searchable on Agents. Local History actions open Local History. |
 | Text command links | `ui.ActionLink` keeps enabled labels underlined at rest, on hover and on focus. Panel links use `VariantSecondary` (`ColorAccent2`), matching Problems. Focus adds the shared selection fill and bold ink; disabled links stay muted and do not activate. New command links use this control, not a local underline or bracket wrapper. |
 
 Use the shared `ui.ActionSpans` for fitted header and footer actions, `ui.RailButton`
@@ -82,7 +82,7 @@ Shift extends the range. Ctrl+A selects filtered resources, not subcommands,
 headings or disabled rows. Escape clears marks. The trailing menu, right-click
 and Shift+F10 act on a checked group only when the addressed row belongs to it.
 Memory reviews checked deletions together. Notices can mark or dismiss a group.
-Tabs, Sessions, Board and Local History can copy a group. Open, restore and
+Agents, Board and Local History can copy a group. Open, restore and
 other single-destination operations never fan out across checked resources.
 
 In Notices, Workspace lists, Local History, Memory, Board, Background jobs
@@ -144,9 +144,12 @@ on the first row and look like a second selected row.
 
 ### Context menu hierarchy
 
-Section headings and item labels start in the same column. A menu level
-reserves one measured mark column for all rows, including rows without
-a mark. A supplied `ContextMenuItem.Mark` replaces the default check;
+Section headings and item labels start in the same column. The agent header
+uses `ContextMenuState.CheckRight`: only the selected row reserves space
+for a check after its value. A shield can still occupy the leading mark column.
+The model list reveals the current choice unless the user has entered a filter.
+By default a menu reserves one measured mark column for all rows, including
+rows without a mark. A supplied `ContextMenuItem.Mark` replaces a leading check;
 `MarkTone` colors it for a state, such as a running or finished agent.
 Keep account or resource names in `Label` and right-align values in `Detail`.
 For a file row, pass the real path in `ContextMenuItem.FilePath`. The same
@@ -195,8 +198,8 @@ The action uses a bold accent + and a five-column, one-label-row native hit band
 hover and focus fill that band only. The separator is neither highlighted nor
 actionable and remains owned entirely by `ui.Tabs`.
 
-Every actual tab bar in the app is the same control with the same look — the Status
-Overview mode strip is the reference. `ui.Tabs` owns the structure; `TabsChrome`
+Every tab bar uses the same control and appearance as the Workspace panel
+strip. `ui.Tabs` owns the structure; `TabsChrome`
 selects only the background the strip sits on (shell `ColorBg` vs popup
 `ColorPopupBg`), and no consumer may restyle it.
 
@@ -670,12 +673,6 @@ theme and middle truncation at the pane width, without extra separator rows.
   last column to an overflowing collection, below any fixed table heading.
   The adjacent cell belongs to the row or its action, not the scrollbar.
   A floating window supplies its own frame; do not inset the page again.
-- The Tabs page's collapsed resource rows occupy exactly one line, start at
-  the search column and end with `ui.AccordionChevron`, as Agents sections do.
-  Keep explicit Workspace section headings even for a single group. Click,
-  Enter and Left/Right own disclosure; Space checks or unchecks the row.
-  Open is an explicit action inside expanded details, not an ambiguous first
-  click.
 - The Agents page mounts `activitylist.NewPanel`: the sidebar list with no
   leading inset (`panelchrome.Title.Flush`), quiet headings instead of
   accordion sections, and `SetSelectionBar` for joined group actions. Its

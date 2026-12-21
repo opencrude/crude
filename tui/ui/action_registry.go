@@ -306,6 +306,7 @@ var defaultActions = []*ActionDef{
 	},
 	{ID: "agent.newIncognito", Label: "New Incognito Agent", Icon: ActionIcon{Text: "J", Nerd: "\uef07"}, Description: "start an agent that keeps no memory and no saved prompts", Category: "Session"},
 	{ID: "agent.newWith", Label: "New Agent With…", Icon: ActionIcon{Text: "B", Nerd: "\uf234"}, Description: "choose the agent that leads a new session", Category: "Session"},
+	{ID: "agent.options", Label: "Agent Controls", Icon: ActionIcon{Text: "A", Nerd: "\uf1de"}, Description: "choose session access, account, model and reasoning effort", Category: "Session"},
 	{ID: "agent.restore", Label: "Restore Agent…", Icon: ActionIcon{Text: "y", Nerd: "\uf1da"}, Description: "open a minimized or earlier agent", Category: "Session"},
 	{
 		ID:          "agents.previous",

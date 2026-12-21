@@ -21,6 +21,16 @@ const ScreenID ui.ComponentID = "shellheader"
 const ConnectionAction = "connection-health"
 const ConnectionSignalAction = "connection-signal"
 
+// Agent selectors share one compact menu when the individual controls do not fit.
+const (
+	AccessAction  = "agent.access"
+	AccountAction = "agent.account"
+	ModelAction   = "agent.model"
+	EffortAction  = "agent.effort"
+	AgentAction   = "agent.options"
+	UsageAction   = "agent.usage"
+)
+
 // ConnectionState affects only the wordmark's ink and attention mark. The
 // viewmodel derives it from the attached transport, never agent/provider work.
 type ConnectionState uint8
@@ -64,7 +74,6 @@ type Projection struct {
 }
 
 type Segment struct {
-	Ring ui.ProgressRing
 	Text string
 	// Short replaces Text when the full text does not fit, so the segment
 	// keeps its place instead of disappearing.
@@ -74,7 +83,6 @@ type Segment struct {
 	TargetID string
 	Priority int
 	Tooltip  string
-	Activity string // alternate glyph, without the button's label padding
 }
 
 type ActionMsg struct {
@@ -247,15 +255,7 @@ func (s *Screen) Semantics() ui.Semantics {
 }
 
 func (s *Screen) NeedsAnimation() bool {
-	if s.connectionAnimates() {
-		return true
-	}
-	for _, segment := range s.proj.RightSegments {
-		if segment.Activity != "" && !s.ActionBounds(segment.Action).Empty() {
-			return true
-		}
-	}
-	return false
+	return s.connectionAnimates()
 }
 
 func (s *Screen) connectionAnimates() bool {
@@ -284,7 +284,7 @@ func (s *Screen) layoutPhone(ctx ui.LayoutContext, width int) {
 	x := segmentWidth(left, "")
 	title := fitSegments(s.proj.NavSegments, max(0, width-x-2), " ")
 	titleW := segmentWidth(title, " ")
-	right := fitSegments(s.proj.RightSegments, max(0, width-x-titleW-3), "  ")
+	right := s.fitRight(max(0, width-x-titleW-3), "  ")
 	rightX := width - segmentWidth(right, "  ")
 	if len(title) > 0 && title[0].Action == ConnectionAction && rightX > x+titleW+1 {
 		rightX-- // same side inset as the leading menu icon
@@ -313,7 +313,7 @@ func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
 		navW = 0
 	}
 	leftW += navW
-	right := fitSegments(s.proj.RightSegments, max(0, innerW-leftW-2), " · ")
+	right := s.fitRight(max(0, innerW-leftW-2), " · ")
 	rightW := segmentWidth(right, " · ")
 	if navW > 0 {
 		// Wordmark, then the arrows, then the rest of the identity.
@@ -346,13 +346,7 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 			}
 			s.runs = append(s.runs, positionedRun{x, paintRun{text: segment.Text, fg: s.color(segment.Role), attr: attrs}})
 		} else {
-			style := ui.SpanStyle{Ring: segment.Ring, Ink: segment.Role, Bold: bold, Tooltip: segment.Tooltip}
-			if segment.Activity != "" {
-				glyph := strings.TrimSpace(segment.Text)
-				if rendering.VisibleWidth(glyph) == rendering.VisibleWidth(segment.Activity) {
-					style.ActivityText = strings.Replace(segment.Text, glyph, segment.Activity, 1)
-				}
-			}
+			style := ui.SpanStyle{Ink: segment.Role, Bold: bold, Tooltip: segment.Tooltip}
 			h := 1
 			if s.proj.Phone {
 				style.Surface, h = ui.ColorPopupBg, s.Bounds().H
@@ -375,6 +369,40 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 		}
 		x += width
 	}
+}
+
+// fitRight never leaves a partial set of connection selectors. Collapse
+// them as a unit, preserving the access warning and the usage readings.
+func (s *Screen) fitRight(width int, separator string) []Segment {
+	all := s.proj.RightSegments
+	fitted := fitSegments(all, width, separator)
+	isChoice := func(seg Segment) bool {
+		return seg.Action == AccountAction || seg.Action == ModelAction || seg.Action == EffortAction
+	}
+	first := slices.IndexFunc(all, isChoice)
+	if first < 0 {
+		return fitted
+	}
+	n := 0
+	for _, seg := range fitted {
+		if isChoice(seg) {
+			n++
+		}
+	}
+	if n == 3 {
+		return fitted
+	}
+	folded := make([]Segment, 0, len(all))
+	for i, seg := range all {
+		if i == first {
+			mark := ui.DropdownChevron(s.tokens)
+			folded = append(folded, Segment{Text: "Agent " + mark, Short: "⋯", Role: ui.ColorMuted, Tooltip: "Agent settings", Action: AgentAction, TargetID: seg.TargetID, Priority: -1})
+		}
+		if !isChoice(seg) {
+			folded = append(folded, seg)
+		}
+	}
+	return fitSegments(folded, width, separator)
 }
 
 func fitSegments(segments []Segment, width int, separator string) []Segment {

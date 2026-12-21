@@ -115,7 +115,7 @@ func relaunchArgs(args []string, session string, destination CLIFlags) []string 
 		name := strings.TrimLeft(args[i], "-")
 		if strings.HasPrefix(args[i], "-") {
 			switch {
-			case name == "resume" || name == "core-handover" || root != "" && name == "workspace" || profile != "" && name == "client-profile":
+			case name == "resume" || name == "core-handover" || name == "window-ticket" || root != "" && name == "workspace" || profile != "" && name == "client-profile":
 				i++ // its value follows
 				continue
 			case strings.HasPrefix(name, "resume=") || strings.HasPrefix(name, "core-handover=") || root != "" && strings.HasPrefix(name, "workspace=") || profile != "" && strings.HasPrefix(name, "client-profile="):

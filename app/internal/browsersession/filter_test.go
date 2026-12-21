@@ -17,6 +17,7 @@ type recorder struct {
 	replies []string
 	changes []GraphicsChange
 	copies  []string
+	drops   []string
 	// order lists what arrived: "t" for terminal bytes, "r", "g" and "c".
 	order []string
 }
@@ -36,6 +37,15 @@ func (r *recorder) Graphics(c GraphicsChange) {
 func (r *recorder) Clipboard(text string) {
 	r.copies = append(r.copies, text)
 	r.order = append(r.order, "c")
+}
+func (r *recorder) Drop(fields string) { r.drops = append(r.drops, fields) }
+
+func TestFileDropCommandsStayOutOfTerminal(t *testing.T) {
+	input := "before\x1b]72;t=r:x=1:y=2:p=0:i=3\x1b\\after\x1b]72;t=r:o=0:i=3\a"
+	r := feed(input, everyByte(input), geometry{})
+	if string(r.text) != "beforeafter" || !reflect.DeepEqual(r.drops, []string{"t=r:x=1:y=2:p=0:i=3", "t=r:o=0:i=3"}) || len(r.copies) != 0 {
+		t.Fatalf("drop output: %+v", r)
+	}
 }
 
 // feed runs input through a new filter, split at every split point.

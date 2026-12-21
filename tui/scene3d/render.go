@@ -131,6 +131,7 @@ type frame struct {
 type renderJob struct {
 	kind       jobKind
 	item       int // mesh, line set or point set index
+	base       int // first transformed vertex of this mesh
 	start, end int
 	tris       []screenTri
 	grads      []colorGradient
@@ -296,11 +297,14 @@ func (r *Renderer) job() *renderJob {
 
 // planJobs splits the scene into independent setup jobs.
 func (r *Renderer) planJobs(s *Scene) {
+	base := 0
 	for mi, m := range s.Meshes {
 		for start := 0; start < len(m.Triangles); start += jobTriangles {
 			j := r.job()
+			j.base = base
 			j.kind, j.item, j.start, j.end = triangleJob, mi, start, min(len(m.Triangles), start+jobTriangles)
 		}
+		base += len(m.Positions)
 	}
 	for li, l := range s.Lines {
 		for start := 0; start < len(l.Segments); start += jobItems {
@@ -327,12 +331,8 @@ func (r *Renderer) setup(s *Scene, j *renderJob, view View, f *frame, light Ligh
 	j.tris, j.grads, j.segs, j.points = j.tris[:0], j.grads[:0], j.segs[:0], j.points[:0]
 	switch j.kind {
 	case triangleJob:
-		base := 0
-		for _, m := range s.Meshes[:j.item] {
-			base += len(m.Positions)
-		}
 		m := s.Meshes[j.item]
-		setupTriangles(j, m, r.verts[base:base+len(m.Positions)], view, f, light)
+		setupTriangles(j, m, r.verts[j.base:j.base+len(m.Positions)], view, f, light)
 	case segmentJob:
 		setupSegments(j, s.Lines[j.item], view, f)
 	case pointJob:
@@ -364,6 +364,13 @@ func setupTriangles(j *renderJob, m *Mesh, verts []viewVertex, view View, f *fra
 		}
 		inA, inB, inC := a.q.Z >= near, b.q.Z >= near, c.q.Z >= near
 		if !inA && !inB && !inC {
+			continue
+		}
+		// fillTriangle samples pixel centers. If either projected interval
+		// misses every sample, no pixel can survive. Edges have a separate
+		// coverage rule, and clipped vertices do not yet have projections.
+		if f.style == Solid && inA && inB && inC &&
+			(!coversSample(a.sx, b.sx, c.sx, f.w) || !coversSample(a.sy, b.sy, c.sy, f.h)) {
 			continue
 		}
 		normal := b.q.Sub(a.q).Cross(c.q.Sub(a.q)).Normalize()
@@ -468,6 +475,11 @@ func clipNear(in, out []clipVertex, near float64) []clipVertex {
 
 func pack(c [3]float64) [4]uint8 {
 	return [4]uint8{uint8(clamp(c[0], 0, 255)), uint8(clamp(c[1], 0, 255)), uint8(clamp(c[2], 0, 255)), 255}
+}
+
+func coversSample(a, b, c float64, limit int) bool {
+	lo, hi := min(a, b, c)-.5, max(a, b, c)-.5
+	return hi >= 0 && lo < float64(limit) && math.Ceil(lo) <= hi
 }
 
 func emitTriangle(j *renderJob, f *frame, x, y, z [3]float64, colors [3][3]float64, vertexColored bool, edges uint8) {

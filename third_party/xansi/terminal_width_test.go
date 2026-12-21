@@ -2,6 +2,30 @@ package ansi
 
 import "testing"
 
+func TestPictographPresentationWidths(t *testing.T) {
+	SetTerminalWidthProfile(TerminalWidthProfile{})
+	t.Cleanup(func() { SetTerminalWidthProfile(TerminalWidthProfile{}) })
+	for _, tc := range []struct {
+		cluster string
+		width   int
+	}{
+		{"🛡", 1}, {"🛡︎", 1}, {"🛡️", 2}, {"🛠", 1}, {"🛠️", 2},
+		{"🖥", 1}, {"🗺", 1}, {"🂡", 1}, {"🀄", 2}, {"⏱", 1},
+		{"🕵", 1}, {"🕵🏽", 2}, {"🧑‍💻", 2}, {"🛫", 2},
+	} {
+		s := tc.cluster + "X"
+		got, w := FirstGraphemeCluster(s, GraphemeWidth)
+		b, bw := FirstGraphemeCluster([]byte(s), GraphemeWidth)
+		if got != tc.cluster || string(b) != tc.cluster || w != tc.width || bw != tc.width || StringWidth(s) != tc.width+1 {
+			t.Errorf("%q: string %q/%d, bytes %q/%d, line %d; want %d cells before X", tc.cluster, got, w, b, bw, StringWidth(s), tc.width)
+		}
+	}
+	SetTerminalWidthProfile(TerminalWidthProfile{Exact: map[string]int{"🛡": 2, "🛡️": 1}})
+	if StringWidth("🛡") != 2 || StringWidth("🛡️") != 1 {
+		t.Fatal("exact terminal measurements must take precedence over presentation defaults")
+	}
+}
+
 // Cursor reports from Kitty 0.50.0, Ghostty 1.3.1 and Alacritty, measured by
 // printing each grapheme at column 1. Alacritty takes the legacy rule because
 // it reports four cells for a ZWJ emoji.

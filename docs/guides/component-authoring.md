@@ -332,7 +332,7 @@ Rules:
   diagnostic rows stay cached, and only the compact header changes on ticks.
 - The bottom status bar never blinks. Healthy aggregate agent/LSP reporting is
   quiet text; `⚠` is reserved for required user action and `✕` for failures.
-- The workspace Errand header button uses the theme's filled and hollow Errand
+- The workspace Errand rail button uses the theme's filled and hollow Errand
   glyphs on the same clock. Its hit area and ink do not move or pulse.
 - Editor, input, and terminal cursors are not activity dots. Their independent
   cursor timing and visibility contracts remain in their owning components.

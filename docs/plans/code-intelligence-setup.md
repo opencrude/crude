@@ -28,7 +28,7 @@ It is not a reason to disable setup choices or block unrelated development.
 - X and Escape close without a decision; Not now records a refusal. Reopening is
   an explicit new review, not replay of an old approval. Preserve the user's draft.
 - Show a lasting, deduplicated notice for later missing-tool sets, not a transient
-  message after each edit. Errand remains reachable from the Workspace header.
+  message after each edit. Errand remains reachable from the star above Settings.
 - Keep Code Intelligence preferences separate from the combined Language Tools
   inventory. Remove only managed tools through the existing exact review.
 - No disk cap or automatic tool deletion. Retain source, version, digest, license,

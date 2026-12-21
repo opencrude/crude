@@ -338,7 +338,7 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			return bad("invalid_request", err.Error())
 		}
 		before, exists := a.ws.AllAccounts()[in.AccountID]
-		var operation func() ([]setting.ModelEntry, error)
+		var operation func(context.Context) ([]setting.ModelEntry, error)
 		if in.Draft == nil {
 			if !exists {
 				return bad("account_missing", "selected account is unavailable")
@@ -358,7 +358,7 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			if ctx.Err() != nil {
 				return rpccall.Fault(request, "cancelled", "model query cancelled")
 			}
-			models, err := operation()
+			models, err := operation(ctx)
 			if err != nil {
 				return rpccall.Fault(request, "models_failed", "Cannot fetch models. Check the account connection.")
 			}

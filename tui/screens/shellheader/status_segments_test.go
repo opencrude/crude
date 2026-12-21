@@ -16,7 +16,7 @@ func TestStatusSegmentsKeepCriticalAndActionableAtNarrowWidth(t *testing.T) {
 	screen.SetProjection(Projection{
 		LeftSegments: []Segment{{Text: "crude", Role: ui.ColorAccent}},
 		RightSegments: []Segment{
-			{Text: "Waiting 8s", Role: ui.ColorFg, Action: "tabs", Priority: 1},
+			{Text: "Waiting 8s", Role: ui.ColorFg, Action: "agent.details", Priority: 1},
 			{Text: "Context 11%", Role: ui.ColorMuted, Priority: 4},
 			{Text: "IDE: LSP failed", Role: ui.ColorError, Action: "workspace", Priority: 0},
 			{Text: "Help", Role: ui.ColorMuted, Action: "help", Priority: 2},

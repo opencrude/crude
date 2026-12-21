@@ -105,9 +105,21 @@ func coreRangeReader(files shellport.LargeFiles, path string, external bool) pdf
 	}
 }
 
-// openLocalPDF opens a local file for reading. Its folders must not be
-// links, the same rule the image tabs follow.
+// openLocalPDF wraps the same checked ranges used by model and image snapshots.
 func openLocalPDF(ctx context.Context, path string) (pdfdoc.Source, func(), error) {
+	read, closeFile, err := localRangeReader(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	src, err := pdfdoc.NewRangeSource(ctx, read)
+	if err != nil {
+		closeFile()
+		return nil, nil, err
+	}
+	return src, closeFile, nil
+}
+
+func localRangeReader(path string) (pdfdoc.RangeReader, func(), error) {
 	if err := fileio.CheckDirectoryNoSymlinks(filepath.Dir(path)); err != nil {
 		return nil, nil, err
 	}
@@ -135,7 +147,7 @@ func openLocalPDF(ctx context.Context, path string) (pdfdoc.Source, func(), erro
 		_ = f.Close()
 		return nil, nil, err
 	}
-	source, err := pdfdoc.NewRangeSource(ctx, func(ctx context.Context, offset, limit int64, _ string) ([]byte, int64, string, error) {
+	return func(ctx context.Context, offset, limit int64, _ string) ([]byte, int64, string, error) {
 		if ctx.Err() != nil {
 			return nil, 0, "", ctx.Err()
 		}
@@ -146,12 +158,7 @@ func openLocalPDF(ctx context.Context, path string) (pdfdoc.Source, func(), erro
 			return nil, 0, "", pdfdoc.ErrChanged
 		}
 		return data, opened.Size(), version, readErr
-	})
-	if err != nil {
-		_ = f.Close()
-		return nil, nil, err
-	}
-	return source, func() { _ = f.Close() }, nil
+	}, func() { _ = f.Close() }, nil
 }
 
 // newPDFScreen makes the view of a PDF tab. Its workers post results
@@ -213,7 +220,7 @@ func (m *App) releasePDFTab(id window.TabID) {
 
 func (m *App) closePDFTab(id window.TabID) {
 	m.releasePDFTab(id)
-	m.Win.CloseTabByID(id)
+	m.closeDocumentTab(id)
 	m.handleTabSwitch()
 	if m.Win.TabCount() == 0 && m.AgentView.VisibleCount() == 0 {
 		m.openLauncher()

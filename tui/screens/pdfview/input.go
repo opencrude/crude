@@ -263,7 +263,7 @@ func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventRes
 	case findAction:
 		s.openFind()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-	case outlineAction, zoomInAction, zoomOutAction, fitAction, pageAction, fitPageAction:
+	case outlineAction, zoomInAction, zoomOutAction, fitAction, pageAction, fitPageAction, panAction, inspectAction:
 	default:
 		return ui.EventResult{}
 	}
@@ -272,6 +272,25 @@ func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventRes
 	}
 	cx, cy := float64(s.viewport.W)/2, float64(s.viewport.H)/2
 	switch action.ID {
+	case panAction, inspectAction:
+		s.CancelPointerCapture()
+		if action.ID == panAction {
+			s.hand = !s.hand
+		} else {
+			if !s.inspect && !s.inputs.colors.page.Dark() {
+				return painted
+			}
+			s.inspect = !s.inspect
+			// Geometry and ownership have not changed. Keep the last complete
+			// page while the other color treatment is prepared.
+			shown := s.presented
+			s.relayout()
+			s.presented = shown
+		}
+		if s.reading.page != nil {
+			s.reading.choice = pageImage
+		}
+		return s.moved()
 	case outlineAction:
 		s.toggleOutline()
 		return painted
@@ -428,9 +447,16 @@ func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResul
 	page := float64(max(1, s.viewport.H-2) * l.cellH)
 	cx, cy := float64(s.viewport.W)/2, float64(s.viewport.H)/2
 	switch key := k.String(); key {
+	case "p":
+		return s.HandleAction(ctx, ui.Action{ID: panAction})
+	case "i":
+		return s.HandleAction(ctx, ui.Action{ID: inspectAction})
 	case "t":
 		return s.toggleText()
 	case "esc":
+		if s.hand {
+			return s.HandleAction(ctx, ui.Action{ID: panAction})
+		}
 		if s.hasSel {
 			s.clearSelection()
 			return s.moved()
@@ -552,19 +578,24 @@ func (s *Screen) handleClick(ctx ui.EventContext, click tea.MouseClickMsg) ui.Ev
 	if !s.viewport.Contains(x, y) {
 		return ui.EventResult{}
 	}
+	if s.animating {
+		s.scrollTo(s.scrollX, s.scrollY, false)
+	}
+	s.dragX, s.dragY = x, y
+	pan := func() ui.EventResult {
+		s.panning, s.selecting, s.clicks = true, false, 0
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.capture"}, Invalidate: ui.InvalidatePaint}
+	}
 	switch {
 	case click.Button == tea.MouseMiddle, click.Button == tea.MouseRight,
-		click.Button == tea.MouseLeft && click.Mod.Contains(tea.ModShift|tea.ModAlt):
-		s.panning, s.panX, s.panY = true, x, y
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.capture"}}
+		click.Button == tea.MouseLeft && (s.hand || click.Mod.Contains(tea.ModAlt)):
+		return pan()
 	case click.Button != tea.MouseLeft:
 		return ui.EventResult{}
 	}
 	if s.holdingPages() {
-		return ui.EventResult{Handled: true}
-	}
-	if s.animating {
-		s.scrollTo(s.scrollX, s.scrollY, false)
+		// Moving a zoom in progress is safe, activating unseen text is not.
+		return pan()
 	}
 	now := s.now()
 	if now.Sub(s.lastClick) < doubleClick && s.clickAt == [2]int{x, y} {
@@ -581,28 +612,45 @@ func (s *Screen) handleClick(ctx ui.EventContext, click tea.MouseClickMsg) ui.Ev
 		}
 	}
 	pt := s.texts[page]
-	if !ok || pt == nil || pt.text == nil || len(pt.text.Text) == 0 {
-		// Away from text a drag moves the view, as a finger does.
+	// A terminal reports a cell, not a pixel. Test the cell footprint,
+	// never snap an initial press on a figure to a distant line of text.
+	i := -1
+	if ok {
+		i = pt.hit(ux, uy, .5*float64(s.layout.cellW)/s.scale, .5*float64(s.layout.cellH)/s.scale)
+	}
+	if i < 0 {
 		s.clearSelection()
 		s.request()
-		s.panning, s.panX, s.panY = true, x, y
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.capture"}, Invalidate: ui.InvalidatePaint}
+		return pan()
 	}
-	i := nearestRune(pt.text, ux, uy)
-	switch s.clicks {
-	case 1:
-		s.selFrom, s.selTo, s.hasSel, s.selecting = textPos{page, i}, textPos{page, i}, false, true
-	case 2:
-		a, b := wordAround(pt.text.Text, i)
-		s.selFrom, s.selTo, s.hasSel, s.selecting = textPos{page, a}, textPos{page, b}, b > a, true
-	default:
-		a, b := lineAround(pt.text, i)
-		s.selFrom, s.selTo, s.hasSel, s.selecting = textPos{page, a}, textPos{page, b}, b > a, true
-		s.clicks = 3
+	s.anchor = textPos{page, i}
+	s.selecting, s.panning = true, false
+	s.selFrom, s.selTo, s.hasSel = s.anchor, s.anchor, false
+	if s.clicks > 1 {
+		s.clicks = min(3, s.clicks)
+		s.extendSelection(s.anchor)
 	}
 	s.marksVersion++
 	s.refreshMarks()
 	return s.moved()
+}
+
+// The anchor and pointer identify glyphs, not LTR insertion positions.
+// Include both endpoints in either drag direction. Copy stays in PDF order.
+func (s *Screen) extendSelection(to textPos) {
+	from, to := orderPos(s.anchor, to)
+	span := func(p textPos) (int, int) {
+		switch s.clicks {
+		case 2:
+			return wordAround(s.texts[p.page].text.Text, p.index)
+		case 3:
+			return lineAround(s.texts[p.page].text, p.index)
+		}
+		return p.index, p.index + 1
+	}
+	from.index, _ = span(from)
+	_, to.index = span(to)
+	s.selFrom, s.selTo, s.hasSel = from, to, from != to
 }
 
 // followLink opens a link at a page point: a place in the document goes
@@ -630,58 +678,58 @@ func (s *Screen) followLink(page int, x, y float64) (ui.EventResult, bool) {
 }
 
 func (s *Screen) handleMotion(ctx ui.EventContext) ui.EventResult {
-	x, y := ctx.LocalX, ctx.LocalY
-	switch {
-	case s.panning:
-		dx, dy := x-s.panX, y-s.panY
-		s.panX, s.panY = x, y
-		if dx == 0 && dy == 0 {
-			return ui.EventResult{Handled: true}
-		}
-		s.scrollBy(-float64(dx*s.layout.cellW), -float64(dy*s.layout.cellH), false)
-		return s.moved()
-	case s.selecting:
-		// Dragging past the top or bottom edge scrolls.
-		if y < s.viewport.Y {
-			s.scrollBy(0, -float64(2*s.layout.cellH), false)
-		} else if y >= s.viewport.Y+s.viewport.H {
-			s.scrollBy(0, float64(2*s.layout.cellH), false)
-		}
-		px, py := s.viewPoint(min(max(x, s.viewport.X), s.viewport.X+s.viewport.W-1),
-			min(max(y, s.viewport.Y), s.viewport.Y+s.viewport.H-1))
-		page, ux, uy, _ := s.layout.toPage(px, py)
-		pt := s.texts[page]
-		if pt == nil || pt.text == nil {
-			return s.moved()
-		}
-		to := textPos{page, nearestRune(pt.text, ux, uy)}
-		if s.clicks == 2 {
-			// Extend by whole words.
-			a, b := wordAround(pt.text.Text, to.index)
-			if from, _ := orderPos(s.selFrom, to); from == to {
-				to.index = a
-			} else {
-				to.index = b
-			}
-		}
-		if s.clicks == 1 && to.index >= s.selFrom.index && to.page == s.selFrom.page {
-			to.index++
-		}
-		s.selTo = to
-		s.hasSel = s.selFrom != s.selTo
-		s.marksVersion++
-		s.refreshMarks()
-		return s.moved()
-	}
-	return ui.EventResult{}
-}
-
-func (s *Screen) handleRelease(_ ui.EventContext) ui.EventResult {
 	if !s.selecting && !s.panning {
 		return ui.EventResult{}
 	}
-	s.CancelPointerCapture()
+	x, y := ctx.LocalX, ctx.LocalY
+	dx, dy := x-s.dragX, y-s.dragY
+	s.dragX, s.dragY = x, y
+	if dx == 0 && dy == 0 && (s.panning || s.viewport.Contains(x, y)) {
+		return ui.EventResult{Handled: true}
+	}
+	if s.panning {
+		s.scrollBy(-float64(dx*s.layout.cellW), -float64(dy*s.layout.cellH), false)
+		return s.moved()
+	}
+	if s.viewport.Empty() || s.texts[s.anchor.page] == nil {
+		s.CancelPointerCapture()
+		return painted
+	}
+	// A captured selection extends across all four edges, including when
+	// the document is wider than its viewport.
+	cx := min(max(x, s.viewport.X), s.viewport.X+s.viewport.W-1)
+	cy := min(max(y, s.viewport.Y), s.viewport.Y+s.viewport.H-1)
+	if x != cx || y != cy {
+		s.scrollBy(float64(2*s.layout.cellW*sign(x-cx)), float64(2*s.layout.cellH*sign(y-cy)), false)
+	}
+	px, py := s.viewPoint(cx, cy)
+	page, ux, uy, _ := s.layout.toPage(px, py)
+	i := s.texts[page].hit(ux, uy, math.Inf(1), math.Inf(1))
+	if i < 0 {
+		return s.moved()
+	}
+	from, to := s.selFrom, s.selTo
+	s.extendSelection(textPos{page, i})
+	if from == s.selFrom && to == s.selTo && x == cx && y == cy {
+		return ui.EventResult{Handled: true}
+	}
+	s.marksVersion++
+	s.refreshMarks()
 	return s.moved()
+}
+
+func sign(v int) int { return min(1, max(-1, v)) }
+
+func (s *Screen) handleRelease(ctx ui.EventContext) ui.EventResult {
+	if !s.selecting && !s.panning {
+		return ui.EventResult{}
+	}
+	defer s.CancelPointerCapture()
+	// Some terminals coalesce the last motion, or send only press/release.
+	if (s.selecting || s.viewport.Contains(ctx.LocalX, ctx.LocalY)) && (ctx.LocalX != s.dragX || ctx.LocalY != s.dragY) {
+		return s.handleMotion(ctx)
+	}
+	return painted
 }
 
 func (s *Screen) handleWheel(ctx ui.EventContext, wheel tea.MouseWheelMsg) ui.EventResult {
@@ -722,41 +770,40 @@ func (s *Screen) handleWheel(ctx ui.EventContext, wheel tea.MouseWheelMsg) ui.Ev
 	return s.moved()
 }
 
-// nearestRune returns the rune of a page's text nearest a page point: the
-// rune under it, or the nearest on the same line, or the nearest at all.
-func nearestRune(t *pdfdoc.PageText, x, y float64) int {
-	best, bestD := 0, math.Inf(1)
-	for i, b := range t.Boxes {
-		if b.Empty() {
+// hit finds the nearest actual glyph within the requested tolerance. The
+// block bounds are conservative even on unordered or mixed-direction pages.
+func (pt *pageText) hit(x, y, maxX, maxY float64) int {
+	if pt == nil || pt.text == nil {
+		return -1
+	}
+	best, score := -1, math.Inf(1)
+	distance := func(b pdfdoc.Box) float64 {
+		dy := max(0, b.Y0-y, y-b.Y1)
+		dx := max(0, b.X0-x, x-b.X1)
+		if dx > maxX || dy > maxY {
+			return math.Inf(1)
+		}
+		return dy*1000 + dx
+	}
+	for block, bounds := range pt.blocks {
+		if bounds.Empty() || distance(bounds) >= score {
 			continue
 		}
-		if b.Contains(x, y) {
-			if x > (b.X0+b.X1)/2 {
-				return i + 1
+		start := block * hitBlock
+		for i := start; i < min(start+hitBlock, len(pt.text.Boxes)); i++ {
+			b := pt.text.Boxes[i]
+			if b.Empty() {
+				continue
 			}
-			return i
-		}
-		dy := 0.0
-		if y < b.Y0 {
-			dy = b.Y0 - y
-		} else if y > b.Y1 {
-			dy = y - b.Y1
-		}
-		dx := 0.0
-		if x < b.X0 {
-			dx = b.X0 - x
-		} else if x > b.X1 {
-			dx = x - b.X1
-		}
-		d := dy*1000 + dx
-		if d < bestD {
-			best, bestD = i, d
-			if x > b.X1 {
-				best = i + 1
+			if d := distance(b); d < score {
+				best, score = i, d
+				if d == 0 {
+					return i
+				}
 			}
 		}
 	}
-	return min(best, len(t.Boxes))
+	return best
 }
 
 // wordAround returns the word around rune i.

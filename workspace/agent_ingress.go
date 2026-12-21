@@ -176,7 +176,7 @@ func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 			return result
 		}
 		state.FinishChild(data["status"])
-		node.PendingModel = ""
+		node.PendingConnection = conversation.TurnIdentity{}
 		result.ChildCompleted = true
 		result.Effects.DismissPrompt = true
 		if pane := w.agentPane(node.ID); pane != nil {
@@ -187,15 +187,12 @@ func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 		if identity, ok := agentstate.ParseTurnIdentity(evt.Data); ok && identity.ModelID != "" {
 			node.Model = identity.ModelID
 		}
-		node.PendingModel = ""
+		node.PendingConnection = conversation.TurnIdentity{}
 		result.Effects = state.ApplyEvent(evt)
 	case "connection_pending":
 		// The destination is not a turn yet: it has no generation.
 		if identity, ok := evt.Data.(conversation.TurnIdentity); ok && node.Parent != nil {
-			node.PendingModel = identity.ModelID
-			if identity.ModelID == node.Model {
-				node.PendingModel = ""
-			}
+			node.PendingConnection = identity
 		}
 	case "input_queued":
 		data, _ := evt.Data.(map[string]any)
@@ -434,6 +431,7 @@ func (w *Workspace) snapshotAgent(node *agentstate.Node, includeMessages bool) a
 		Completed: state.Completed, Status: state.Status, TurnIdentity: state.TurnIdentity,
 		RuntimeIdentity: state.RuntimeIdentity(), ReasoningMode: state.ReasoningMode, Recovery: state.RecoveryStatus(),
 		LastTokenTime: state.LastTokenTime, ConversationRevision: state.Messages.Version(),
+		ReviewOverride: w.ReviewOverrideForAgent(node.ID), PendingConnection: node.PendingConnection,
 		Activity: w.AgentActivity(node.ID), Yolo: w.YoloForAgent(node.ID), PlanMode: w.PlanModeForAgent(node.ID), ActiveCompaction: state.ActiveCompaction}
 	if goal, ok := w.GoalForAgent(node.ID); ok {
 		snapshot.Goal = &goal

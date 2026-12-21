@@ -135,7 +135,7 @@ func BuildContextCheckpoint(role string, sections map[string]string) (string, er
 		if text == "" {
 			return "", fmt.Errorf("compaction stage %q returned empty content", stage.Name)
 		}
-		fmt.Fprintf(&checkpoint, "\n<%s>\n%s\n</%s>", stage.Name, XMLText(text), stage.Name)
+		fmt.Fprintf(&checkpoint, "\n<%s>\n%s\n</%s>", stage.Name, xmlBody(text), stage.Name)
 	}
 	checkpoint.WriteString("\n</context_checkpoint>")
 	return checkpoint.String(), nil
@@ -215,7 +215,7 @@ func AnsweredHumanRequests(requests []string) string {
 
 // AnsweredHumanRequest renders one entry, including its framing, for sizing and sending.
 func AnsweredHumanRequest(index int, request string) string {
-	return fmt.Sprintf("\n<request index=\"%d\">\n%s\n</request>", index, XMLText(request))
+	return fmt.Sprintf("\n<request index=\"%d\">\n%s\n</request>", index, xmlBody(request))
 }
 
 // CompactionChallenge supplies inert text for a small native replay check.

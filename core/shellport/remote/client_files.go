@@ -16,6 +16,21 @@ import (
 
 var _ shellport.ClientFiles = (*Workspace)(nil)
 var _ shellport.WorkspaceFolderCreator = (*Workspace)(nil)
+var _ shellport.FileImporter = (*Workspace)(nil)
+
+// ImportFile sends a client snapshot to the attached workspace. A change of
+// connection never retargets the second half of a transfer.
+func (w *Workspace) ImportFile(ctx context.Context, directory, name, source string, data []byte, progress func(int64, int64)) (string, error) {
+	view := w.rpc()
+	if view.Client == nil {
+		return "", errDisconnected
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(w.ctx, cancel)
+	defer stop()
+	return view.ImportFile(ctx, w.CanonicalClientPath(directory), name, source, data, progress)
+}
 
 // ResolvePickerPath resolves an explicit absolute selection on the core host.
 func (w *Workspace) ResolvePickerPath(ctx context.Context, value string) (coreprotocol.ClientDirectoryEntry, error) {

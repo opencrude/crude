@@ -184,6 +184,14 @@ func readAnalysisDisk(path string) ([]byte, os.FileInfo, error) {
 }
 
 func readSourceBytes(path string) ([]byte, os.FileInfo, error) {
+	return readDiskBytes(path, false)
+}
+
+// UTF-16 can take two disk bytes per UTF-8 byte plus its BOM. Only the
+// document owner admits the larger representation, then checks decoded size.
+const maxEncodedBytes = 2*document.MaxBytes + 2
+
+func readDiskBytes(path string, allowEncoded bool) ([]byte, os.FileInfo, error) {
 	if err := fileio.CheckDirectoryNoSymlinks(filepath.Dir(path)); err != nil {
 		return nil, nil, err
 	}
@@ -194,7 +202,7 @@ func readSourceBytes(path string) ([]byte, os.FileInfo, error) {
 	if !before.Mode().IsRegular() {
 		return nil, before, errors.New("document is not a regular file")
 	}
-	if before.Size() > document.MaxBytes {
+	if before.Size() > maxEncodedBytes || !allowEncoded && before.Size() > document.MaxBytes {
 		return nil, before, document.ErrLimit
 	}
 	file, err := fileio.OpenReadSharedDelete(path)
@@ -209,7 +217,24 @@ func readSourceBytes(path string) ([]byte, os.FileInfo, error) {
 	if !fileio.SameFileStamp(before, opened) {
 		return nil, before, document.ErrRevision
 	}
-	text, err := io.ReadAll(io.LimitReader(file, document.MaxBytes+1))
+	limit := int64(document.MaxBytes)
+	if before.Size() > limit {
+		var head [4]byte
+		if _, err := file.ReadAt(head[:], 0); err != nil {
+			return nil, before, err
+		}
+		enc, _ := textencoding.DetectBOM(head[:])
+		switch enc {
+		case textencoding.UTF16LE, textencoding.UTF16BE:
+			limit = maxEncodedBytes
+		case textencoding.UTF8BOM:
+			limit += 3
+		}
+		if before.Size() > limit {
+			return nil, before, document.ErrLimit
+		}
+	}
+	text, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, before, err
 	}
@@ -227,7 +252,7 @@ func readSourceBytes(path string) ([]byte, os.FileInfo, error) {
 	if err := fileio.CheckDirectoryNoSymlinks(filepath.Dir(path)); err != nil {
 		return nil, before, err
 	}
-	if len(text) > document.MaxBytes {
+	if int64(len(text)) > limit {
 		return nil, before, document.ErrLimit
 	}
 	return text, after, nil
