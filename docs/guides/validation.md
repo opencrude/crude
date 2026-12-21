@@ -1350,6 +1350,51 @@ are not exploratory developer, device, containment or complete-context acceptanc
 
 ### Live diagnostic acceptance
 
+`TestLiveCrudeBugDiagnosis` is a billable, opt-in regression journey.
+Set `CRUDE_BUG_CONFIG` to an absolute config path, `CRUDE_BUG_ACCOUNT` to
+one HTTPS API-key account and `CRUDE_BUG_MODEL` to its exact model ID.
+Run `go test ./app -run '^TestLiveCrudeBugDiagnosis$' -v -count=1 -timeout=6m`.
+The isolated app uses a synthetic incident database and a pinned public
+Crude revision. Check the actual queries, source evidence, model usage,
+diagnosis, proposed patch and offer to draft a report. The test does not
+run model-generated code or submit a report. Review the patch separately.
+
+`TestLiveResponsesMediaFeatures` compares ordinary functions named `read_file`
+and `video_read` with the native `video_read` type, then sends synthetic video
+and audio through the configured adapter. It uses only an explicit HTTPS
+Responses account or the official ChatGPT connection with an unexpired sign-in.
+Set `CRUDE_MEDIA_CONFIG`, `CRUDE_MEDIA_ACCOUNT` and `CRUDE_MEDIA_MODEL`, then run
+`go test ./app -run '^TestLiveResponsesMediaFeatures$' -v -count=1 -timeout=6m`.
+The test needs FFmpeg with the `flite` speech filter, consumes provider usage
+and never refreshes credentials.
+Check the logged request shapes: a recognized preview is not native support.
+
+For a model change, use an audio-capable source and set `CRUDE_MEDIA_DESTINATION`
+to a model on the same account that does not take audio. Run
+`go test ./app -run '^TestLiveAudioHandoff$' -v -count=1 -timeout=3m`.
+The first destination turn must retain the label and explain the missing
+audio once. The second must not repeat the notice or retry. Returning to the
+source must transcribe the original sample without another tool call or
+compaction. Repeat for direct ChatGPT and a Responses account.
+
+With the same live account variables, run
+`go test ./app -run '^TestLiveVideoInterval$' -v -count=1 -timeout=3m`.
+This billable agent turn reads only a generated recording and deletes it
+after `read_file`. The flash and speech start after the six-second preview.
+Check for seven frames at 50 fps on [7.18, 7.32), the correct colors,
+the 7,220–7,280 ms flash, and the two spoken words. The log distinguishes
+native requests from ordinary functions. `ffprobe` must also be on PATH.
+`TestLiveVideoDiscovery` asks the model to find a flash without a time,
+color or frame-rate hint. Verify that it requests source frames and finds
+the change at 220–280 ms, between the old preview times.
+
+For the first-party Codex app only, select the official ChatGPT connection,
+set `CRUDE_MEDIA_SYNTHETIC_UPLOAD=1` and run
+`go test ./app -run '^TestLiveCodexVideoApp$' -v -count=1 -timeout=3m`.
+This test uploads a generated MP4 to OpenAI. The test resolver accepts only
+its own fixture. Check for one approval and hosted metadata, timed frames
+and speech beyond the preview. A local substitution fails this test.
+
 `app/live_diagnostics_test.go`, `app/live_diagnostics_visual_test.go` and
 `app/live_diagnostics_remote_test.go` exercise production diagnostics through a
 distinct server process, multiple connected ports and the actual composer.

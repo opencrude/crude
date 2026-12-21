@@ -881,6 +881,8 @@ func (s *Screen) openReview() ui.EventResult {
 	// A trailing gap row keeps the final answer off the viewport's bottom edge
 	// when the review is scrolled to its end.
 	rows = append(rows, ui.ListItem{ID: "review/trailer", Spacer: true})
+	// Review starts at the top, not at the previous choice's row number.
+	s.options.Selection().ClearSelection()
 	s.options.SetItems(rows)
 	s.options.ResetViewport()
 	s.actions = s.newActions(s.actionButtons()...)

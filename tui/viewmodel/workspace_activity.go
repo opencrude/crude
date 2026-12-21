@@ -57,14 +57,15 @@ func (m *App) workspaceSwitcherVisible() bool {
 }
 
 func (m *App) workspaceActivityVisible() bool {
-	return m.activity.view == activityWorkspaces && m.sidebarHostVisible() ||
-		m.launcherHostVisible() || m.workspaceSwitcherVisible()
+	return m.workspaceHubShown() || len(m.workspaces.infos) > 0 &&
+		(m.activity.view == activityWorkspaces && m.sidebarHostVisible() ||
+			m.launcherHostVisible() || m.workspaceSwitcherVisible())
 }
 
 func (m *App) workspaceActivityCmd(now time.Time) tea.Cmd {
 	s := &m.workspaces.activity
 	reader, supported := m.ws.(workspaceActivityReader)
-	if !supported || len(m.workspaces.infos) == 0 || !m.workspaceActivityVisible() || m.asyncIOStopped.Load() {
+	if !supported || !m.workspaceActivityVisible() || m.asyncIOStopped.Load() {
 		m.workspaces.cancelActivity()
 		if len(s.counts) > 0 {
 			m.installWorkspaceActivity(nil)
@@ -114,6 +115,15 @@ func (m *App) installWorkspaceActivity(counts map[string]projectstore.Activity) 
 	s.counts = counts
 	s.rows = workspaceRowsCache{}
 	changed := false
+	if hub := m.hub.screen; hub != nil {
+		count := counts[projectstore.IDFromAbsolute(m.ws.RootPath())].Unsaved
+		if (count.Observed || counts == nil) && hub.SetUnsavedCount(count.Value) && m.workspaceHubShown() {
+			if host := m.hostOf(hub.ID()); host != nil {
+				host.MarkLayout()
+			}
+			changed = true
+		}
+	}
 	if m.launcher.screen != nil && m.launcher.screen.SetWorkspaceActivity(counts) && m.launcherHostVisible() {
 		m.rootHost.MarkComponentPaint(launcher.WorkspaceListID)
 		changed = true

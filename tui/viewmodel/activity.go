@@ -207,7 +207,9 @@ func (m *App) refreshActivityList() {
 	m.activity.list.SetIcon(icon)
 	m.activity.list.SetLoading(m.activityListLoading())
 	m.activity.list.SetFilterControl("Search "+strings.ToLower(m.activity.view.Label()), m.activity.view == activitySettings)
-	m.activity.list.SetActivateOnClick(m.activity.view == activityWorkspaces || m.activity.view == activityRemotes || m.activity.view == activitySettings)
+	// Every sidebar view opens its resource on one click: a workspace, an
+	// agent, a remote shell or a Settings page.
+	m.activity.list.SetActivateOnClick(m.activity.view == activityWorkspaces || m.activity.view == activityAgents || m.activity.view == activityRemotes || m.activity.view == activitySettings)
 	m.activity.list.SetToolbar(nil)
 	switch m.activity.view {
 	case activitySettings:
@@ -694,11 +696,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		historyscreen.ActionSafetyReprotect, historyscreen.ActionSafetyRestore, historyscreen.ActionSafetyCheck:
 		return m.handleHistorySafetyAction(action)
 	case ui.ActionTextPaste:
-		target, _ := action.Payload.(ui.ClipboardPasteTarget)
-		deliver := nativePasteDelivery(target, func(result ui.EventResult) tea.Cmd {
-			return tea.Batch(result.Cmd, m.handleHostAction(result.Action))
-		}, m.rootHost, m.mainHost())
-		return m.beginNativeClipboardPaste(target, nil, deliver)
+		return m.pasteInHost(action, m.rootHost, m.mainHost())
 	case termdock.ActionNew:
 		return m.openNewTerminal()
 	case activitybar.ActionSelect:

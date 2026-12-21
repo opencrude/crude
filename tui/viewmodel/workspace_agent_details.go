@@ -110,14 +110,15 @@ func (m *App) openWorkspaceAgentDetails(item ui.ListItem) tea.Cmd {
 		return nil
 	}
 	p.detail = &workspaceAgentDetail{item: item, sessionID: session}
-	m.syncWorkspaceAgentDetails()
+	p.details.Start()
+	read := m.readWorkspaceAgentReport()
 	if host := m.hostOf(p.ID()); host != nil {
 		host.MarkLayout()
 		host.Layout()
 		host.Focus(p.details.PreferredFocus())
 	}
 	m.forceFrame()
-	return m.readWorkspaceAgentReport()
+	return read
 }
 
 // closeWorkspaceAgentDetails returns to the list. The list kept its cursor
@@ -192,65 +193,59 @@ func (m *App) syncWorkspaceAgentDetails() {
 		Title: detail.item.Label, Loading: detail.loading, Problem: detail.problem,
 		Report: detail.report, Read: detail.read,
 	}
-	nerd := m.rootHost != nil && m.rootHost.Tokens().NerdFont()
 	if id, ok := strings.CutPrefix(detail.item.ID, "agent:"); ok && m.ws.AgentMgr().Node(id) != nil {
 		node := m.ws.AgentMgr().Node(id)
 		state := m.liveAgentState(node)
 		data.Title = firstNonempty(m.agentLabel(node), detail.item.Label)
 		data.Icon, data.IconRole = state.icon, state.tone
 		data.State = firstNonempty(state.word, "Idle")
-		data.Facts = m.liveAgentFacts(node)
-		if len(data.Facts) > 0 && data.Facts[0].Label == "Model" {
-			data.Subtitle = data.Facts[0].Value
-		}
+		m.fillLiveAgentFacts(&data, node)
 	} else if meta, found := m.savedSession(detail.sessionID); found {
 		state := savedAgentState(meta.HistoryOutcome)
-		if _, child := detail.item.Payload.(previousChildTarget); !child {
+		if id, child := strings.CutPrefix(detail.item.ID, sidebarItemSavedChildPrefix); child {
+			for _, saved := range meta.HistoryChildren {
+				if saved.ID == id {
+					data.Title = firstNonempty(agentLine(saved.Name), detail.item.Label)
+					break
+				}
+			}
+		} else {
 			data.Title = firstNonempty(agentLine(meta.AgentName.String), agentLine(meta.HistoryTitle), detail.item.Label)
 		}
 		data.Icon, data.IconRole, data.State = state.icon, state.tone, firstNonempty(state.word, "Saved")
-		data.Facts = savedAgentFacts(meta)
+		data.Facts = savedAgentFacts(meta, data.Title)
 		data.Subtitle = agentLine(meta.Model)
 	}
-	if !nerd {
-		data.Icon.Nerd = ""
-	}
+	data.CanDelete = m.agentDeleteSession(detail.item) != ""
 	p.details.SetData(data)
 }
 
-// liveAgentFacts are the facts that the Tabs page shows for an open agent,
-// with its usage by scope.
-func (m *App) liveAgentFacts(node *agentstate.Node) []workspacehub.DetailFact {
-	var facts []workspacehub.DetailFact
+// Keep current activity near the name and the detailed usage after the charts.
+func (m *App) fillLiveAgentFacts(data *workspacehub.AgentDetailsData, node *agentstate.Node) {
 	for _, item := range m.statusTabItems() {
 		if item.ID != "agent:"+node.ID {
 			continue
 		}
-		facts = append(facts, workspacehub.DetailFact{Label: "Model", Value: item.Subtitle, Role: ui.ColorFg})
-		if item.Summary != "" {
-			facts = append(facts, workspacehub.DetailFact{Label: "State", Value: item.Summary, Role: ui.ColorFg})
+		data.Subtitle = item.Subtitle
+		if item.Summary != "" && !strings.EqualFold(item.Summary, data.State) {
+			data.Facts = append(data.Facts, workspacehub.DetailFact{Label: "State", Value: item.Summary, Role: ui.ColorFg})
 		}
 		if item.Compact != "" {
-			facts = append(facts, workspacehub.DetailFact{Label: "Use", Value: item.Compact, Role: ui.ColorFg})
+			data.Facts = append(data.Facts, workspacehub.DetailFact{Label: "Use", Value: item.Compact, Role: ui.ColorFg})
 		}
-		facts = append(facts, detailFacts(item.Lines)...)
+		data.Facts = append(data.Facts, detailFacts(item.Lines)...)
 		for _, section := range item.Usage {
-			facts = append(facts, workspacehub.DetailFact{Value: section.Label})
-			facts = append(facts, detailFacts(section.Lines)...)
+			data.Usage = append(data.Usage, workspacehub.DetailFact{Value: section.Label, Heading: true})
+			data.Usage = append(data.Usage, detailFacts(section.Lines)...)
 		}
 		break
 	}
-	return facts
 }
 
 func detailFacts(lines []statusoverview.DetailLine) []workspacehub.DetailFact {
 	facts := make([]workspacehub.DetailFact, 0, len(lines))
 	for _, line := range lines {
-		switch {
-		case line.Blank:
-		case line.Label == "":
-			facts = append(facts, workspacehub.DetailFact{Label: " ", Value: line.Value, Role: line.Role})
-		default:
+		if !line.Blank {
 			facts = append(facts, workspacehub.DetailFact{Label: line.Label, Value: line.Value, Role: line.Role})
 		}
 	}
@@ -258,17 +253,17 @@ func detailFacts(lines []statusoverview.DetailLine) []workspacehub.DetailFact {
 }
 
 // savedAgentFacts are the committed facts of a saved conversation.
-func savedAgentFacts(meta sessiondb.SessionMeta) []workspacehub.DetailFact {
+func savedAgentFacts(meta sessiondb.SessionMeta, title string) []workspacehub.DetailFact {
 	var facts []workspacehub.DetailFact
 	add := func(label, value string, role ui.SemanticColor) {
 		if value != "" {
 			facts = append(facts, workspacehub.DetailFact{Label: label, Value: value, Role: role})
 		}
 	}
-	add("Title", agentLine(meta.HistoryTitle), ui.ColorFg)
+	if subject := agentLine(meta.HistoryTitle); subject != title {
+		add("Title", subject, ui.ColorFg)
+	}
 	add("Summary", strings.TrimSpace(rendering.SanitizeForTerminal(meta.HistorySummary)), ui.ColorFg)
-	add("Outcome", savedAgentState(meta.HistoryOutcome).word, ui.ColorFg)
-	add("Model", agentLine(meta.Model), ui.ColorFg)
 	if meta.TurnCount > 0 {
 		add("Prompts", countNoun(meta.TurnCount, "prompt"), ui.ColorMuted)
 	}
@@ -281,6 +276,6 @@ func savedAgentFacts(meta sessiondb.SessionMeta) []workspacehub.DetailFact {
 	if meta.LastUsedAt > 0 {
 		add("Last used", time.Unix(0, meta.LastUsedAt).Format("Jan 2, 2006 15:04"), ui.ColorMuted)
 	}
-	add("First prompt", rendering.TruncateVisual(promptLine(meta.FirstPrompt.String), 400, "…"), ui.ColorMuted)
+	add("First prompt preview", strings.TrimSpace(rendering.SanitizeForTerminal(meta.FirstPrompt.String)), ui.ColorFg)
 	return facts
 }

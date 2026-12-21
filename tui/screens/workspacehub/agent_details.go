@@ -13,18 +13,22 @@ import (
 const (
 	// AgentDetailsID is the details page of one agent on the Agents tab.
 	AgentDetailsID ui.ComponentID = "workspace-hub/agents/details"
-	agentBackID    ui.ComponentID = "workspace-hub/agents/details/back"
-	agentOpenID    ui.ComponentID = "workspace-hub/agents/details/open"
+	// AgentDetailsActionsID is the page's footer bar: Back, Open agent and
+	// Delete, docked at the bottom as on the Memory details.
+	AgentDetailsActionsID ui.ComponentID = "workspace-hub/agents/details/actions"
 	// ActionAgentDetailsBack returns from the details to the list.
 	ActionAgentDetailsBack = "workspacehub.agent-details.back"
 	// ActionAgentDetailsOpen opens the agent in a tab.
 	ActionAgentDetailsOpen = "workspacehub.agent-details.open"
+	// ActionAgentDetailsDelete reviews deleting the agent's conversation.
+	ActionAgentDetailsDelete = "workspacehub.agent-details.delete"
 )
 
-// DetailFact is one labelled value. A fact with no label is a heading.
+// DetailFact is a labelled value, a full-width line or a section heading.
 type DetailFact struct {
 	Label, Value string
 	Role         ui.SemanticColor
+	Heading      bool
 }
 
 // AgentDetailsData is what the details page of one agent shows. The live
@@ -37,37 +41,49 @@ type AgentDetailsData struct {
 	State    string
 	Subtitle string
 	Facts    []DetailFact
+	Usage    []DetailFact
 	Loading  bool
 	Problem  string
 	Report   projectstore.AgentReport
 	Read     time.Time
+	// CanDelete enables Delete: a saved agent, or an open main agent that
+	// is not Errand or Incognito.
+	CanDelete bool
 }
 
-// AgentDetails shows one agent: headline numbers, charts of its spend,
-// context use, disk use, events and how the person steered it, its tools
-// and models, then every fact the Tabs page shows.
+// AgentDetails shows the conversation, its activity and its usage by scope.
 type AgentDetails struct {
 	ui.Base
-	tokens *ui.TokenSet
-	data   AgentDetailsData
-	back   *ui.Button
-	open   *ui.Button
-	scroll pageScroll
-	now    func() time.Time
+	tokens  *ui.TokenSet
+	data    AgentDetailsData
+	actions *ui.ActionBar
+	scroll  pageScroll
+	now     func() time.Time
 }
 
 // NewAgentDetails builds an empty details page.
 func NewAgentDetails(tokens *ui.TokenSet) *AgentDetails {
 	d := &AgentDetails{Base: ui.NewBase(AgentDetailsID), tokens: tokens, now: time.Now}
-	d.back = ui.NewButton(agentBackID, "Back", ActionAgentDetailsBack)
-	d.back.SetVariant(ui.VariantSecondary)
-	d.back.SetWheelTarget(AgentDetailsID)
-	d.open = ui.NewButton(agentOpenID, "Open agent", ActionAgentDetailsOpen)
-	d.open.SetVariant(ui.VariantPrimary)
-	d.open.SetWheelTarget(AgentDetailsID)
+	d.actions = ui.NewDockedActionBar(AgentDetailsActionsID, tokens)
+	d.actions.SetWrap(true)
+	d.actions.SetBubbleTab(true)
+	d.actions.SetCancelAction(ActionAgentDetailsBack)
 	d.scroll = newPageScroll(AgentDetailsID, tokens)
 	d.SetTokens(tokens)
+	d.syncActions()
 	return d
+}
+
+// syncActions publishes the footer: Back, Open agent, then Delete.
+func (d *AgentDetails) syncActions() {
+	button := func(label, action string, variant ui.ButtonVariant, enabled bool) ui.ActionBarButton {
+		return ui.ActionBarButton{ID: ui.NewID(AgentDetailsActionsID, action), Label: label, Action: action, Variant: variant, Enabled: enabled}
+	}
+	d.actions.SetButtons(
+		button("Back", ActionAgentDetailsBack, ui.VariantSecondary, true),
+		button("Open agent", ActionAgentDetailsOpen, ui.VariantPrimary, true),
+		button("Delete", ActionAgentDetailsDelete, ui.VariantSecondary, d.data.CanDelete),
+	)
 }
 
 // SetTokens applies a theme.
@@ -76,21 +92,22 @@ func (d *AgentDetails) SetTokens(tokens *ui.TokenSet) {
 		return
 	}
 	d.tokens = tokens
-	for _, button := range []*ui.Button{d.back, d.open} {
-		button.SetTokens(tokens)
-		button.SetSurfaceBackground(tokens.Color(ui.ColorBg))
-	}
+	d.actions.SetTokens(tokens)
 	d.scroll.bar.SetTokens(tokens)
 	d.scroll.bar.SetSurfaceBackground(ui.ColorBg)
 }
 
-// SetData replaces what the page shows. A new agent starts at the top.
+// SetData updates the report without moving the reader when a title changes.
 func (d *AgentDetails) SetData(data AgentDetailsData) {
-	if data.Title != d.data.Title {
-		d.scroll.model.ScrollTo(0)
-	}
+	changed := data.CanDelete != d.data.CanDelete
 	d.data = data
+	if changed {
+		d.syncActions()
+	}
 }
+
+// Start returns to the first line when the user opens a row.
+func (d *AgentDetails) Start() { d.scroll.model.ScrollTo(0) }
 
 // Data is what the page shows now.
 func (d *AgentDetails) Data() AgentDetailsData { return d.data }
@@ -98,14 +115,14 @@ func (d *AgentDetails) Data() AgentDetailsData { return d.data }
 // PreferredFocus is the page itself, so the keyboard can scroll it.
 func (d *AgentDetails) PreferredFocus() ui.ComponentID { return AgentDetailsID }
 
-// FocusOrder is the page, Back, then Open agent.
+// FocusOrder is the page, then its footer.
 func (d *AgentDetails) FocusOrder() []ui.ComponentID {
-	return []ui.ComponentID{AgentDetailsID, agentBackID, agentOpenID}
+	return []ui.ComponentID{AgentDetailsID, AgentDetailsActionsID}
 }
 
-// Children are the two buttons and the scrollbar.
+// Children are the footer and the scrollbar.
 func (d *AgentDetails) Children() []ui.Component {
-	children := []ui.Component{d.back, d.open}
+	children := []ui.Component{d.actions}
 	if !d.scroll.bar.Bounds().Empty() {
 		children = append(children, d.scroll.bar)
 	}
@@ -117,25 +134,23 @@ func (d *AgentDetails) Measure(_ ui.LayoutContext, constraints ui.Constraints) u
 	return constraints.ClampSize(ui.Size{W: constraints.MaxW, H: constraints.MaxH})
 }
 
-// Layout puts Back at the start of the first row and Open agent at its end.
+// Layout scrolls the page above a footer that stays at the bottom, as on
+// the Memory details. A narrow page wraps the footer onto more rows.
 func (d *AgentDetails) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	d.SetBounds(bounds)
-	d.back.Layout(ctx, ui.Rect{})
-	d.open.Layout(ctx, ui.Rect{})
 	d.scroll.bar.Layout(ctx, ui.Rect{})
 	if bounds.Empty() {
+		d.actions.Layout(ctx, ui.Rect{})
 		return
 	}
-	d.scroll.layout(ctx, bounds, d.contentHeight)
-	if d.scroll.model.Offset() == 0 {
-		w := d.back.Measure(ctx, ui.Loose(d.scroll.width, 1)).W
-		d.back.Layout(ctx, ui.Rect{W: min(w, d.scroll.width), H: 1})
-		d.scroll.placeAction(ctx, d.open, 0, w+1)
-	}
+	footer := min(bounds.H, d.actions.PreferredHeightAtWidth(bounds.W))
+	d.actions.SetRuleBleed(ctx.DockRule(bounds.W))
+	d.actions.Layout(ctx, ui.Rect{Y: bounds.H - footer, W: bounds.W, H: footer})
+	d.scroll.layout(ctx, ui.Rect{W: bounds.W, H: bounds.H - footer}, d.contentHeight)
 }
 
 func (d *AgentDetails) contentHeight(width int) int {
-	return d.paint(pen{width: width}) + 1
+	return d.paint(pen{width: width})
 }
 
 // Paint draws the page.

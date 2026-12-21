@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -111,6 +112,8 @@ type Screen struct {
 	models             map[string][]setting.ModelEntry
 	snapshot           *snapshot
 	pickerBreadcrumb   *ui.Breadcrumbs
+	scrollbar          *ui.ScrollbarControl
+	filterEditing      bool
 	modelFilter        *ui.FilterField
 	modelList          *ui.List
 	modelQuery         string
@@ -135,6 +138,9 @@ func New(th *theme.Theme, effective, base setting.Settings, overrides map[string
 		models: make(map[string][]setting.ModelEntry),
 	}
 	s.form = ui.NewDockedForm(FormID, nil, "", "", s.tokens)
+	s.form.SetStackBelow(1 << 16)
+	s.form.SetHideDescriptions(true)
+	s.scrollbar = ui.NewScrollbarControl(ui.NewID(ScreenID, "scroll"), s.form.Scroll(), s.tokens)
 	s.localBase = setting.SessionPreferencesOf(s.effective)
 	s.localBase.Overrides = copyCategoryMap(overrides)
 	s.pickerBreadcrumb = ui.NewBreadcrumbs(ui.NewID(ScreenID, "picker-breadcrumb"))
@@ -149,6 +155,7 @@ func New(th *theme.Theme, effective, base setting.Settings, overrides map[string
 		s.syncPickerList()
 	})
 	s.modelList = ui.NewList(ListID, s.tokens)
+	s.modelList.SetFlushRows(true)
 	s.modelList.SetActivateAction("session-settings.model.select")
 	s.modelList.SetActivateOnClick(true)
 	s.modelList.SetDefaultRowBackground(ui.ColorBg)
@@ -189,6 +196,7 @@ func (s *Screen) accountLabel(id string) string {
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.form.SetTokens(tokens)
+	s.scrollbar.SetTokens(tokens)
 	s.actions.SetTokens(tokens)
 	if s.modelFilter != nil {
 		s.modelFilter.SetTokens(tokens)
@@ -206,7 +214,10 @@ func (s *Screen) SetRuleBleed(offsetX, width int) { s.ruleBleedX, s.ruleBleedW =
 
 func (s *Screen) Children() []ui.Component {
 	if s.pickerPage() {
-		return []ui.Component{s.pickerBreadcrumb, s.actions}
+		return []ui.Component{s.pickerBreadcrumb, s.scrollbar, s.actions}
+	}
+	if ui.CompactWidth(s.Bounds().W) {
+		return []ui.Component{s.pickerBreadcrumb, s.form, s.scrollbar, s.actions}
 	}
 	return []ui.Component{s.form, s.actions}
 }
@@ -217,42 +228,137 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 var _ ui.PreferredHeightComponent = (*Screen)(nil)
 
-func (s *Screen) PreferredHeight(_, maxHeight int) int {
-	chrome := s.actionChrome()
+func (s *Screen) PreferredHeight(width, maxHeight int) int {
+	if ui.CompactWidth(width) {
+		return maxHeight
+	}
+	const chrome = 2 // Dock divider and buttons.
 	if s.pickerPage() {
-		return min(maxHeight, 2+1+8+chrome)
+		rows := 2 + 1 + 8 + chrome
+		if s.page == modelPage {
+			rows++
+		}
+		return min(maxHeight, rows)
 	}
-	return min(maxHeight, s.form.PreferredHeight(max(0, maxHeight-chrome))+chrome)
-}
-
-func (s *Screen) actionChrome() int {
-	if s.actions == nil {
-		return 2
-	}
-	return max(1, s.actions.PreferredHeight())
+	return min(maxHeight, s.form.PreferredHeightAtWidth(width, max(0, maxHeight-chrome))+chrome)
 }
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	chrome := s.actionChrome()
+	narrow := ui.CompactWidth(r.W)
+	const chrome = 2
 	bodyH := max(1, r.H-chrome)
 	if s.pickerPage() {
-		parts := s.breadcrumbParts()
-		s.pickerBreadcrumb.SetTrail(parts, ui.TitleBreadcrumbSeparator, "session-settings.breadcrumb", len(parts)-1)
-		s.pickerBreadcrumb.SetAppearance(s.tokens, ui.ColorBg, ui.ColorFg, false)
-		s.pickerBreadcrumb.Layout(ctx, ui.Rect{W: r.W, H: min(1, r.H)})
-		s.modelFilter.Layout(ctx, ui.Rect{X: 0, Y: 2, W: r.W, H: 1})
-		listH := max(1, bodyH-3)
-		s.modelList.Layout(ctx, ui.Rect{X: 0, Y: 3, W: r.W, H: listH})
-	} else {
-		s.form.SetBreadcrumb(s.breadcrumbParts(), "session-settings.breadcrumb")
-		s.form.Layout(ctx, ui.Rect{X: 0, Y: 0, W: r.W, H: bodyH})
+		short := bodyH < 6 || narrow && r.H < 12
+		s.actions.SetShowRule(!short)
+		filter := ui.Rect{Y: 2, W: r.W, H: 1}
+		actions := ui.Rect{Y: bodyH, W: r.W, H: chrome}
+		if short {
+			// A short session deck can leave only two rows for this picker.
+			// Share the first row and keep the rest for selectable results.
+			s.pickerBreadcrumb.Layout(ctx, ui.Rect{})
+			back := s.actions.Measure(ctx, ui.Constraints{MaxW: r.W, MaxH: 1})
+			actions = ui.Rect{W: back.W, H: min(1, r.H)}
+			filter = ui.Rect{X: back.W + 1, W: max(0, r.W-back.W-1), H: actions.H}
+			bodyH = r.H
+		} else {
+			s.layoutTrail(ctx, r.W)
+		}
+		s.actions.Layout(ctx, actions)
+		s.modelFilter.Layout(ctx, filter)
+		listY := filter.Y + filter.H
+		if s.modelList.HasModelHeader() && bodyH-listY >= 4 {
+			listY++
+		}
+		list := ui.Rect{Y: listY, W: r.W, H: max(0, bodyH-listY)}
+		stride := 1
+		if list.H >= 4 && (ctx.Touch || s.modelList.ModelDetailsBelow(list.W)) {
+			stride = 2
+		}
+		scroll := s.modelList.Scroll()
+		prev := scroll.Viewport()
+		s.modelList.SetRowStride(stride)
+		s.scrollbar.SetScroll(scroll)
+		viewport := list.H / stride
+		list = s.scrollbar.LayoutRightIf(ctx, list, 0, scroll.Content() > viewport)
+		// Keep the table still when filtering hides the scrollbar. The
+		// blank cell before the track is outside the selectable rows.
+		if !s.scrollbar.Bounds().Empty() {
+			list.W = max(1, list.W-1)
+		} else if s.modelList.HasModelHeader() && s.modelQuery != "" {
+			key := sessionModelKey(s.currentProviderID(), s.currentAccountID())
+			if len(s.models[key]) > viewport {
+				list.W = max(0, list.W-ui.ScrollbarWidth-1)
+			}
+		}
+		s.modelList.Layout(ctx, list)
+		if prev != scroll.Viewport() {
+			scroll.EnsureVisible(s.modelList.Selection().Index())
+		}
+		return
 	}
+	s.form.SetCompact(!narrow)
+	s.actions.SetWrap(narrow)
+	s.actions.SetShowRule(!narrow || r.H >= 9)
+	if narrow {
+		s.layoutNarrowForm(ctx, r)
+		return
+	}
+	s.actions.SetLabel("session-settings.role.inherit-main", "Inherit from main")
+	s.actions.SetLabel("session-settings.role.inherit-workspace", "Inherit from workspace")
+	s.pickerBreadcrumb.Layout(ctx, ui.Rect{})
+	s.form.SetBreadcrumb(s.breadcrumbParts(), "session-settings.breadcrumb")
+	s.form.Layout(ctx, ui.Rect{X: 0, Y: 0, W: r.W, H: bodyH})
 	s.actions.Layout(ctx, ui.Rect{X: 0, Y: max(0, r.H-chrome), W: r.W, H: chrome})
 }
 
+// layoutTrail keeps navigation outside the scrollable phone form and picker.
+func (s *Screen) layoutTrail(ctx ui.LayoutContext, width int) {
+	parts := s.breadcrumbParts()
+	if titleW := rendering.VisibleWidth(ui.TitleBreadcrumb(parts...)); titleW > width && titleW-rendering.VisibleWidth("Session ") <= width {
+		parts[0] = "Settings"
+	}
+	s.pickerBreadcrumb.SetTrail(parts, ui.TitleBreadcrumbSeparator, "session-settings.breadcrumb", len(parts)-1)
+	s.pickerBreadcrumb.SetAppearance(s.tokens, ui.ColorBg, ui.ColorFg, false)
+	s.pickerBreadcrumb.Layout(ctx, ui.Rect{W: width, H: 1})
+}
+
+func (s *Screen) layoutNarrowForm(ctx ui.LayoutContext, r ui.Rect) {
+	s.actions.SetLabel("session-settings.role.inherit-main", "From main")
+	s.actions.SetLabel("session-settings.role.inherit-workspace", "From workspace")
+	actions := min(s.actions.PreferredHeightAtWidth(r.W), max(1, r.H-2))
+	s.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-actions), W: r.W, H: actions})
+	height := max(0, r.H-actions)
+	header := 0
+	if height >= 3 {
+		s.layoutTrail(ctx, r.W)
+		header = 1
+		if height >= 7 {
+			header++
+		}
+	} else {
+		s.pickerBreadcrumb.Layout(ctx, ui.Rect{})
+	}
+	s.form.SetBreadcrumb(nil, "")
+	body := ui.Rect{Y: header, W: r.W, H: height - header}
+	overflow := s.form.PreferredHeightAtWidth(body.W, body.H+1) > body.H
+	s.scrollbar.SetScroll(s.form.Scroll())
+	s.form.Layout(ctx, s.scrollbar.LayoutRightIf(ctx, body, 0, overflow))
+}
+
+// AcceptsText requests the touch keyboard only for deliberate filter edits.
+func (s *Screen) AcceptsText() bool { return s.pickerPage() && s.filterEditing }
+
+// InitialFocus returns the mounted input owner when a retained page reopens.
+func (s *Screen) InitialFocus() ui.ComponentID {
+	if s.pickerPage() {
+		return ScreenID
+	}
+	return FormID
+}
+
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
-	if !s.pickerPage() {
+	if !s.pickerPage() && s.form.Bounds().Y != 2 {
 		return
 	}
 	r := s.Bounds()
@@ -263,8 +369,16 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 	if s.ruleBleedW-s.ruleBleedX > r.W {
 		divX, divW = x-s.ruleBleedX, s.ruleBleedW
 	}
-	buf.WriteString(divX, y+1, strings.Repeat(string(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '─')), max(0, divW)), divider, bg, 0)
+	if !s.pickerBreadcrumb.Bounds().Empty() {
+		buf.WriteString(divX, y+1, strings.Repeat(string(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '─')), max(0, divW)), divider, bg, 0)
+	}
+	if !s.pickerPage() {
+		return
+	}
 	s.modelFilter.Paint(buf, x, y, ctx)
+	if headerY := s.modelList.Bounds().Y - 1; s.page == modelPage && headerY > s.modelFilter.Bounds().Y {
+		s.modelList.PaintModelHeader(buf, x, y+headerY)
+	}
 	s.modelList.Paint(buf, x, y, ctx)
 }
 
@@ -275,6 +389,9 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.Kind == ui.EventMouseClick || evt.Kind == ui.EventMouseMotion || evt.Kind == ui.EventMouseWheel {
 		fr := s.modelFilter.Bounds()
 		if fr.Contains(ctx.LocalX, ctx.LocalY) {
+			if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
+				s.filterEditing = true
+			}
 			return s.modelFilter.Handle(ui.EventContext{
 				Theme: ctx.Theme, Focused: true,
 				LocalX: ctx.LocalX - fr.X, LocalY: ctx.LocalY - fr.Y,
@@ -405,8 +522,8 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	case "session-settings.breadcrumb":
 		index, ok := action.Payload.(int)
 		if ok && index == 0 && s.page != rootPage {
-			if s.page == rolePage {
-				s.applyRoleForm()
+			if !s.stageRoleBeforePicker() {
+				return focusFormResult(ui.InvalidateLayout)
 			}
 			s.openRoot()
 			return focusFormResult(ui.InvalidateLayout)
@@ -417,10 +534,17 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		}
 		return ui.EventResult{Handled: true}
 	case "session-settings.role.open":
+		if !s.validForm() {
+			return focusFormResult(ui.InvalidateLayout)
+		}
+		s.applyRootForm()
 		role, _ := action.Payload.(string)
 		s.openRole(role)
 		return focusFormResult(ui.InvalidateLayout)
 	case "session-settings.agent.open":
+		if !s.validForm() {
+			return focusFormResult(ui.InvalidateLayout)
+		}
 		s.openAgentPicker()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint, Action: &ui.Action{ID: "ui.focus", Payload: ScreenID}}
 	case "session-settings.agent.select":
@@ -475,9 +599,15 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		s.form.FocusFirst()
 		return focusFormResult(0)
 	case "session-settings.save":
+		if !s.validForm() {
+			return focusFormResult(ui.InvalidateLayout)
+		}
 		msg := SaveMsg{Target: s, Settings: s.ToSettings()}
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }, Invalidate: ui.InvalidatePaint}
 	case "session-settings.save-workspace":
+		if !s.validForm() {
+			return focusFormResult(ui.InvalidateLayout)
+		}
 		msg := SaveAsWorkspaceMsg{Target: s, Settings: s.ToSettings()}
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }, Invalidate: ui.InvalidatePaint}
 	case "session-settings.cancel":
@@ -527,6 +657,14 @@ func (s *Screen) stageRoleBeforePicker() bool {
 	if s.page != rolePage {
 		return true
 	}
+	if !s.validForm() {
+		return false
+	}
+	s.applyRoleForm()
+	return true
+}
+
+func (s *Screen) validForm() bool {
 	s.formModel.ValidateAll()
 	for _, field := range s.formModel.Fields() {
 		if field.HasErrors() {
@@ -534,11 +672,14 @@ func (s *Screen) stageRoleBeforePicker() bool {
 			return false
 		}
 	}
-	s.applyRoleForm()
 	return true
 }
 
 func (s *Screen) openRoot() {
+	from := s.role
+	if s.page == agentPage {
+		from = fieldMainAgent
+	}
 	s.page, s.role = rootPage, ""
 	model := ui.NewFormModel()
 	for _, role := range agentRoles {
@@ -576,7 +717,7 @@ func (s *Screen) openRoot() {
 	model.AddField(ui.SpacerFieldState("roles-gap"))
 	model.AddField(&ui.FieldState{
 		ID: fieldMainAgent, Label: "Default agent", Type: ui.FieldNav,
-		Value: ui.StringValue(s.effective.SessionMainAgent), Description: s.mainAgentLabel(),
+		Value: ui.StringValue(s.effective.SessionMainAgent), Description: s.mainAgentLabel(), Columns: []string{s.mainAgentLabel()},
 		Target: "session-settings.agent.open",
 	})
 	multi := ui.BoolFieldState(fieldMultiAgent, "Multi Agent", s.effective.Agents.Enabled,
@@ -617,6 +758,9 @@ func (s *Screen) openRoot() {
 	model.AddField(limit)
 	s.formModel = model
 	s.form.SetForm(model, s.title(), "")
+	if from != "" && ui.CompactWidth(s.Bounds().W) {
+		s.form.FocusField(from)
+	}
 	s.actions = s.rootActions()
 	s.actions.SetEnabled("session-settings.save-workspace", s.effective.SessionMainAgent == "")
 }
@@ -675,6 +819,7 @@ func (s *Screen) rootActions() *ui.ActionBar {
 }
 
 func (s *Screen) openRole(role string) {
+	from := s.page
 	name := ""
 	for _, candidate := range agentRoles {
 		if candidate.Key == role {
@@ -699,7 +844,7 @@ func (s *Screen) openRole(role string) {
 	model := ui.NewFormModel()
 	model.AddField(&ui.FieldState{
 		ID: fieldProvider, Label: "Account", Type: ui.FieldNav,
-		Value: ui.StringValue(cfg.AccountID), Description: s.accountLabel(cfg.AccountID),
+		Value: ui.StringValue(cfg.AccountID), Description: s.accountLabel(cfg.AccountID), Columns: []string{s.accountLabel(cfg.AccountID)},
 		Target: "session-settings.provider.open",
 	})
 	model.AddField(&ui.FieldState{
@@ -765,6 +910,14 @@ func (s *Screen) openRole(role string) {
 	model.Commit()
 	s.formModel = model
 	s.form.SetForm(model, s.title(name), "")
+	if ui.CompactWidth(s.Bounds().W) {
+		switch from {
+		case modelPage:
+			s.form.FocusField(fieldModel)
+		case providerPage:
+			s.form.FocusField(fieldProvider)
+		}
+	}
 	buttons := []ui.ActionBarButton{
 		{ID: ui.NewID(ActionsID, "apply"), Label: "Apply", Action: "session-settings.role.apply", Variant: ui.VariantPrimary, Enabled: true},
 		{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "session-settings.role.back", Variant: ui.VariantSecondary, Enabled: true},
@@ -778,7 +931,7 @@ func (s *Screen) openRole(role string) {
 	// Named agents already follow their workspace profile. Reset removes that
 	// profile's session pins, so a second "inherit" button would do the same.
 	if !strings.HasPrefix(role, "profile/") {
-		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "inherit-workspace"), Label: "Inherit from workspace", Action: "session-settings.role.inherit-workspace", Variant: ui.VariantSecondary, Enabled: true})
+		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "inherit-workspace"), Label: "Inherit from workspace", Action: "session-settings.role.inherit-workspace", Variant: ui.VariantSecondary, Enabled: true, KeepWithNext: true})
 	}
 	buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "reset-workspace"), Label: "Reset", Action: "session-settings.role.reset-workspace", Variant: ui.VariantDanger, Enabled: true})
 	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
@@ -842,6 +995,7 @@ func (s *Screen) openModelPicker() tea.Cmd {
 		s.openRole("default")
 	}
 	s.page = modelPage
+	s.filterEditing = false
 	s.modelQuery = ""
 	if s.modelFilter != nil {
 		s.modelFilter.SetValue("")
@@ -862,6 +1016,7 @@ func (s *Screen) openProviderPicker() tea.Cmd {
 		s.openRole("default")
 	}
 	s.page = providerPage
+	s.filterEditing = false
 	s.modelQuery = ""
 	if s.modelFilter != nil {
 		s.modelFilter.SetValue("")
@@ -880,6 +1035,7 @@ func (s *Screen) openProviderPicker() tea.Cmd {
 func (s *Screen) openAgentPicker() {
 	s.applyRootForm()
 	s.page, s.role, s.modelQuery = agentPage, "", ""
+	s.filterEditing = false
 	s.modelFilter.SetValue("")
 	s.modelFilter.SetPlaceholder("Filter agents…")
 	s.modelList.SetActivateAction("session-settings.agent.select")
@@ -951,7 +1107,7 @@ func (s *Screen) syncModelList() {
 		if query != "" && !match.Match(option.Label, option.ID, option.Detail) {
 			continue
 		}
-		items = append(items, ui.ListItem{ID: option.ID, Label: option.Label, Detail: option.Detail, Payload: option.ID})
+		items = append(items, option.ListItem())
 	}
 	if len(items) == 0 {
 		label := "No matching models"
@@ -1146,6 +1302,9 @@ func (s *Screen) roleName() string {
 }
 
 func (s *Screen) title(parts ...string) string {
+	if ui.CompactWidth(s.Bounds().W) {
+		return "" // The fixed trail is outside the scrolling phone form.
+	}
 	return ui.TitleBreadcrumb(append([]string{"Session Settings"}, parts...)...)
 }
 

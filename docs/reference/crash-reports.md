@@ -79,6 +79,12 @@ notices and issues record their owner and detail; identical repeated notices are
 sampled at powers of two. Recovered panics retain their original stack in the
 process log without stopping recoverable agent/tool work.
 
+For a New Session problem, the shell log distinguishes the user's request
+(`new_session_requested`) from dispatch (`open_requested`) and the reply
+(`open_received` or `open_failed`). The reply records elapsed time and
+whether the agent had reached the shell, or common reasons for refusal.
+These entries omit prompts, paths and account identifiers.
+
 A retained core command that exceeds fifteen seconds records its method and a
 bounded goroutine dump. Dumps are rate-limited to one per ten minutes. The watch
 belongs to the command, not its carrier, and records final completion even after

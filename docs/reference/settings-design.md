@@ -151,6 +151,24 @@ through the core instead of re-deriving cards in the catalog-less shell.
 The shared Model dropdown filters the selected account’s catalog. Typing or pasting
 an unlisted ID adds a **Use …** choice, even if the catalog is empty. Enter commits
 the highlighted choice; filtering alone never changes the saved model.
+Session Settings and Model dropdowns use the same aligned model rows.
+In the session picker, the header or status message starts directly below
+the filter at its left edge. Keep one cell for the last Nerd Font icon's
+overhang inside the highlight and a blank cell outside it before the
+scrollbar. Filtering can hide the track without moving the columns.
+With prices available, the narrow session picker puts **In/1M** and
+**Out/1M** beside each name. Both are dollar rates per million tokens.
+Keep fractional cents and leave missing prices blank. Use the second
+line of the same selectable row for context, maximum output when it fits
+and capabilities. A very short picker puts **Back** beside the filter and
+keeps the input/output price pair on one line before other details.
+Wide rows reserve both prices before optional token limits. Image, PDF, Video, Audio,
+Tools and Decision have fixed slots. If the names would no longer fit,
+short text labels share one aligned column without empty slots. Nerd Fonts
+replace the labels with icons, including the music note for Audio. Searching
+still uses the words. An empty slot makes no claim of
+support. Video means model input, not a local preview or a hosted app.
+
 The model page puts Speed beside Account, Model and Thinking. Named agents label
 the inherited Speed Role. **Enabled** is the first row of every agent's Model
 page (Main Agent has none), because it decides whether the rest applies. An

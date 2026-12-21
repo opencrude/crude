@@ -64,6 +64,10 @@ grants no permission to overwrite an external disk conflict. See [private shared
 
 The core document owns the decision state; the shell only asks.
 
+The Workspace panel header shows **Unsaved documents (N)** when the workspace has
+unsaved changes. Select it to open all of them without saving or discarding
+anything. It uses the same live documents as the workspace row menu.
+
 **Unsaved documents** in the workspace row menu includes dirty shared
 documents without a visible tab, including unnamed buffers. The selection
 uses `document.open_unsaved` to check the retained identity and dirty state
@@ -368,7 +372,12 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
 - Esc clears a selection first, then leaves live editing without closing
   the tab or throwing away edits. Ctrl+Z undoes an edit. Ctrl+W closes the
   tab. A text click anchors the hit grapheme's row across layout changes.
-- Typing in a formula, a Mermaid diagram or a Typst part keeps its last
+- In Markdown and Typst, drag across an inline drawing to select it with
+  the surrounding text. The drawing stays visible. Every row of a tall
+  drawing takes the highlight, but only its baseline is a keyboard stop.
+  Click and release to edit one formula. Esc returns to the drawing.
+  Copy uses the original source, including the formula delimiters.
+- Typing in a block formula, a Mermaid diagram or a Typst part keeps its last
   drawing in place until the new one is ready; there is no loading block per
   keystroke. Only the newest source is drawn. A failure waits for a pause in
   typing before it shows. See [first drawing](rich-content.md#pictures).

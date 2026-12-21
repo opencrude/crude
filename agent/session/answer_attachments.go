@@ -32,7 +32,7 @@ func (s *Session) answerAttachments(ctx context.Context, ids []string, policy *t
 	out := make([]provider.ContentPart, 0, len(parts))
 	for _, part := range parts {
 		modality := mediaPartModality(part)
-		if modality == "" {
+		if modality == "" || policy.CanReadVideo(part) {
 			out = append(out, part)
 			continue
 		}

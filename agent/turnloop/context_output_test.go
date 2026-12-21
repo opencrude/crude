@@ -302,6 +302,22 @@ func TestCompactionUsesFullRemainingGenerationCapacityWithReasoning(t *testing.T
 	}
 }
 
+func TestCompactionCalibrationDoesNotRoundWholeTokensUp(t *testing.T) {
+	p := provider.FromPreset("openai-chat", "key", "https://example.invalid")
+	p.Model = "calibration"
+	p.SetContextWindow(128_000)
+	a := newTestAgent(t, p, p.Model)
+	a.MaxOutputTokens = 128_000
+	limits := a.extractionLimits()
+	limits.observe(26, 27) // (27.0 / 26.0) * 26.0 rounds just above 27.
+	for estimate, counted := range map[int]int{26: 27, 52: 54, 27: 29} {
+		want := 128_000 - contextSafetyReserve(128_000) - counted
+		if got, ok := limits.response(estimate); !ok || got != want {
+			t.Errorf("estimate=%d output=%d want=%d", estimate, got, want)
+		}
+	}
+}
+
 // The stages of one compaction start together once the first request shows
 // output, before its usage arrives, so which request comes after the
 // provider's count depends on scheduling (the race build showed two before

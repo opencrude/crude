@@ -127,6 +127,11 @@ func (store *Store) RegisterAgent(ctx context.Context, registration AgentRegistr
 		} else if len(registration.Admissions) != 0 {
 			return fmt.Errorf("%w: receipts require a new attachment", ErrConflict)
 		}
+		// A recovered child's spec records its name at launch. Reattaching
+		// must not undo a later rename in the workspace.
+		if existing.ParentID != "" {
+			registration.Name = existing.Name
+		}
 		notify = newAttachment || existing.Name != registration.Name ||
 			existing.Category != registration.Category || existing.Presence != presence
 		if _, err := tx.ExecContext(ctx, `UPDATE collaboration_agents SET

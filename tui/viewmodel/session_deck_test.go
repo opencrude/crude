@@ -183,6 +183,120 @@ func TestSessionDeckReservesNativeRegionBelowMessages(t *testing.T) {
 	}
 }
 
+func TestPhoneSessionSettingsOwnsPaneWithoutLosingDraft(t *testing.T) {
+	app, projection := setupSessionDeckApp(t)
+	app.composer.input.SetInput("keep this draft")
+	app.setFocusInput()
+	app.Update(tea.WindowSizeMsg{Width: 42, Height: 20})
+	useFinger(t, app, true)
+	runAppCommand(t, app, app.executeSlashCommandWithRefs("/settings", nil))
+	app.paintShellFrame()
+	if !app.composer.rect.Empty() || !app.chat.rect.Empty() || app.sessions.deckRect.Empty() || app.softKeyboardWanted() {
+		t.Fatalf("settings must have the pane, not a keyboard: chat=%+v composer=%+v deck=%+v keyboard=%v",
+			app.chat.rect, app.composer.rect, app.sessions.deckRect, app.softKeyboardWanted())
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "Main Agent")
+	app.paintShellFrame()
+	if !strings.Contains(shellText(app), "Apply") || app.softKeyboardWanted() {
+		t.Fatalf("role page not ready: %s", shellText(app))
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "Account")
+	if app.softKeyboardWanted() {
+		t.Fatal("opening the picker covered the choices with the keyboard")
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "Filter accounts")
+	if !app.softKeyboardWanted() {
+		t.Fatal("tapping the filter did not request the keyboard")
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "Back")
+	if app.softKeyboardWanted() {
+		t.Fatal("Back left the keyboard open")
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "Compact context at")
+	if !app.softKeyboardWanted() {
+		t.Fatal("the focused settings editor did not request the keyboard")
+	}
+	app.Update(tea.WindowSizeMsg{Width: 42, Height: 14})
+	app.paintShellFrame()
+	if !strings.Contains(shellText(app), "Compact context at") {
+		t.Fatalf("keyboard covered the field: %s", shellText(app))
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "Back")
+	app.paintShellFrame()
+	questionDockClickText(t, app, app.sessions.deckRect, "Cancel")
+	app.paintShellFrame()
+	if projection.deck.IsOpen() || app.composer.rect.Empty() || app.composer.input.Value() != "keep this draft" {
+		t.Fatal("Cancel did not return to the original draft")
+	}
+}
+
+func TestPhoneDrawerSessionSettingsRetainsEdits(t *testing.T) {
+	app, projection := setupSessionDeckApp(t)
+	app.registerOverlayHandlers()
+	app.Update(tea.WindowSizeMsg{Width: 42, Height: 32})
+	useFinger(t, app, true)
+	menu := app.headerScreen.ActionBounds("navigation.open")
+	rowJourneyClick(t, app, menu.X+1, menu.Y, tea.MouseLeft)
+	if !app.drawerOpen() {
+		t.Fatal("menu did not open")
+	}
+	settleDrawer(t, app)
+	entry := drawerRow(t, app, "Session Settings")
+	rowJourneyClick(t, app, entry.X+2, entry.Y+1, tea.MouseLeft)
+	if app.drawerOpen() || !projection.deckFocused || projection.deck.Active().ID != sessionSettingsPanelID {
+		t.Fatal("a tap did not open this session's settings")
+	}
+	questionDockClickText(t, app, app.sessions.deckRect, "Main Agent")
+	questionDockClickText(t, app, app.sessions.deckRect, "Keep older input")
+	questionDockSend(t, app, tea.PasteMsg{Content: "13700"})
+	app.openSessionSettings()
+	questionDockPaint(app)
+	if !strings.Contains(shellText(app), "13700") {
+		t.Fatalf("reopening settings replaced the edit:\n%s", shellText(app))
+	}
+}
+
+func TestPhoneSessionSettingsSaveReachesConnectedSession(t *testing.T) {
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	sh := newRemoteJourneyShell(t, runtime, t.TempDir())
+	id := remoteJourneyCreate(t, sh)
+	app := sh.app
+	app.onboarding.trust.askedOwner = app.ws
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
+	app.Update(tea.WindowSizeMsg{Width: 42, Height: 32})
+	useFinger(t, app, true)
+	runAppCommand(t, app, app.executeSlashCommandWithRefs("/settings", nil))
+	questionDockPaint(app)
+	tap := func(label string) {
+		t.Helper()
+		questionDockClickText(t, app, app.sessions.deckRect, label)
+	}
+	tap("Main Agent")
+	tap("Keep older input")
+	questionDockSend(t, app, tea.PasteMsg{Content: "999"})
+	tap("Apply")
+	if !strings.Contains(shellText(app), "1,000") || !app.softKeyboardWanted() {
+		t.Fatalf("invalid value not available for correction:\n%s", shellText(app))
+	}
+	questionDockSend(t, app, tea.PasteMsg{Content: "9"})
+	tap("Apply")
+	tap("Save")
+	remoteJourneyUntil(t, []remoteJourneyShell{sh}, func() bool {
+		owner := app.ws.SessionForAgent(id)
+		if owner == nil || owner.Settings == nil || app.sessionDeckFocused() {
+			return false
+		}
+		value := owner.Settings.Effective.Agents.Categories["default"].ContextRetentionTokens
+		return value != nil && *value == 9999
+	})
+	app.openSessionSettings()
+	questionDockPaint(app)
+	tap("Main Agent")
+	if !strings.Contains(shellText(app), "9999") {
+		t.Fatalf("the saved value did not reopen:\n%s", shellText(app))
+	}
+}
+
 func TestSettingsProjectionLookupTargetsInactiveSession(t *testing.T) {
 	app := newFullTestApp(t)
 	first := &workspace.Session{SessionID: "first", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}

@@ -46,7 +46,8 @@ Rules:
 - Return plain text only. No XML/JSON wrapper, preamble, conclusion, or fenced block; use section marker lines only when the instruction asks for them.
 - Do not call any tool, even when tools are declared. Write the requested text only.
 - Telegraphic technical notation. Prefer bullets, tables, "key: value", "path: state", and "decision: reason". Complete sentences only for exact quotations.
-- Accuracy over prose. Never abbreviate paths, identifiers, commands, error text, IDs, numbers, or unresolved choices.
+- Copy exact values character for character: paths, identifiers, commands, error text, IDs, numbers and phrases to remember. Preserve case, spaces and punctuation. Never replace ASCII hyphens or quotes with typographic look-alikes. Never abbreviate unresolved choices.
+- A media preview or an unavailable input is not the original. Preserve prior observations with their source; do not infer missing content.
 - Preserve useful facts; compress language, not evidence. Record each fact once in its owning extraction stage.
 - Clearly distinguish completed, current, pending, failed, cancelled, and merely proposed work.
 - Do not claim product code changed when only a mock, plan, or external file changed.

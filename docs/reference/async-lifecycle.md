@@ -19,6 +19,10 @@ workspace storage closes. Event delivery is separately fenced and never joined
 while holding Update. Switch bootstrap tree/catalog/source-control reads use this
 same owner. Catalog SQL deadlines remain cooperative: returning a timeout never
 abandons a detached SQLite opener that can create WAL/SHM files after teardown.
+The [picture cache writer](rich-content.md#pictures) belongs to one workspace's
+`Sources`. A switch cancels the old writer without blocking Update. It cannot
+publish to the new view. Shutdown cancels picture work before joining detached
+command bodies, including any retiring writers.
 Same-folder promotion runs on this attachment's client-I/O owner. Only its
 reply can update the shell; a workspace switch drops the old completion.
 The Notices replica queues durable entry notifications through its existing

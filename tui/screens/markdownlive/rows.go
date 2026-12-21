@@ -24,16 +24,17 @@ type vcell struct {
 	link string
 	// pic is a picture that this cell starts; the cell covers width columns
 	// of its row picRow.
-	pic     *ui.Picture
-	picRow  int16
-	loading bool
+	pic         *ui.Picture
+	picRow      int16
+	offBaseline bool // part of a drawing, selectable but not a keyboard stop
+	loading     bool
 	// task marks the box of a task list item; a click toggles it.
 	task       bool
 	inlineCode bool
 	prefix     int8 // width of a reader gutter, negative at the right edge
 }
 
-func (c *vcell) stop() bool { return c.src >= 0 }
+func (c *vcell) stop() bool { return c.src >= 0 && !c.offBaseline }
 
 // row is one screen row of a laid-out block.
 type row struct {

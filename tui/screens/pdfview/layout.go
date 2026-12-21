@@ -164,10 +164,18 @@ const maxTileCells = 240
 
 func (l docLayout) grid() tileGrid {
 	cw, ch := max(1, l.cellW), max(1, l.cellH)
-	// Use a stable row grid across height changes, so
-	// scrolling brings in few new tiles and each is quick to draw.
+	// Divide a viewport evenly. An almost empty last tile must not
+	// force a decode of another half page on open.
 	rows := min(16, max(4, 512/ch))
+	height := max(1, l.viewH/ch)
+	count := (height + rows - 1) / rows
+	rows = max(4, (height+count-1)/count)
 	cols := min(maxTileCells-1, max(8, min(l.viewW/cw, 1536/cw)))
+	// On a wide page, a photograph in one column must not delay the
+	// text in the other. Keep both halves on whole cell boundaries.
+	if cols*cw >= 800 {
+		cols = (cols + 1) / 2
+	}
 	g := tileGrid{w: cols * cw, h: rows * ch}
 	g.cols = max(1, (l.width+g.w-1)/g.w)
 	g.rows = max(1, (l.height+g.h-1)/g.h)

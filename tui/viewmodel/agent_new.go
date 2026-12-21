@@ -29,11 +29,12 @@ type newAgentRequest struct {
 
 // startNewAgent creates a root agent; the focused pane shows it.
 func (m *App) startNewAgent(r newAgentRequest) tea.Cmd {
+	if log := m.ws.Logger(); log != nil {
+		log.Info("SESSION", "new_session_requested", "opening", m.sessions.lifecyclePending,
+			"errand_opening", m.errand.ensureInFlight, "switching", m.workspaces.attachPending)
+	}
 	if _, connected := m.ws.(shellport.Replica); connected {
 		return m.remoteLifecycleCommand("", r)
-	}
-	if m.ws.Logger() != nil {
-		m.ws.Logger().Info("SESSION", "new_session_from_launcher")
 	}
 	result := newAgentSession(m.ws, r)
 	if result != nil && result.Error != "" {

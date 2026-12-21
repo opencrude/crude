@@ -192,7 +192,7 @@ func TerminalResource(canvas image.Image, protocol tea.ImageProtocol) (*tea.Term
 	switch protocol {
 	case tea.ImageKitty:
 		var encoded bytes.Buffer
-		if err := fastPNG.Encode(&encoded, canvas); err == nil {
+		if err := encodePicture(&encoded, canvas); err == nil {
 			return tea.NewTerminalImage(encoded.Bytes(), canvas), encoded.Len()
 		}
 	case tea.ImageSixel:
@@ -202,6 +202,36 @@ func TerminalResource(canvas image.Image, protocol tea.ImageProtocol) (*tea.Term
 }
 
 var fastPNG = png.Encoder{CompressionLevel: png.BestSpeed}
+
+// The PNG encoder retains its last image and writer as well as deflate
+// scratch space. Reuse only small, in-memory drawings, never large source
+// images, cancellable writers or arbitrary subimages.
+type pngBuffers chan *png.EncoderBuffer
+
+func (p pngBuffers) Get() *png.EncoderBuffer {
+	select {
+	case b := <-p:
+		return b
+	default:
+		return nil
+	}
+}
+
+func (p pngBuffers) Put(b *png.EncoderBuffer) {
+	select {
+	case p <- b:
+	default:
+	}
+}
+
+var smallPNG = png.Encoder{CompressionLevel: png.BestSpeed, BufferPool: make(pngBuffers, 2)}
+
+func encodePicture(dst *bytes.Buffer, canvas image.Image) error {
+	if p, ok := canvas.(*image.NRGBA); ok && p.Rect.Min == (image.Point{}) && cap(p.Pix) <= 64<<10 {
+		return smallPNG.Encode(dst, p)
+	}
+	return fastPNG.Encode(dst, canvas)
+}
 
 // adaptPicture adapts a drawn picture to a dark page, before the terminal
 // copy is made. Dark Reader's analysis of the source decides: a raster

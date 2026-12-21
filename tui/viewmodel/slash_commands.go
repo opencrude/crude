@@ -66,7 +66,6 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 	case "/mcps":
 		return m.openCapabilityPickerTab(captypes.KindMCP, remainder)
 	case "/settings":
-		m.ws.Logger().Info("INPUT", "slash", "command", "settings")
 		m.openSessionSettings()
 	case "/history":
 		cmds = append(cmds, m.openPromptHistory())

@@ -69,6 +69,11 @@ type ChatHistory interface {
 	ReadEarlierChat(context.Context, coreprotocol.ChatHistoryRequest) (coreprotocol.ChatHistoryPage, error)
 }
 
+// AgentRenamer changes a live or saved agent's durable name.
+type AgentRenamer interface {
+	RenameAgent(context.Context, coreprotocol.AgentRenameRequest) error
+}
+
 // SessionCleaner exposes the core's reviewed session removal operation.
 type SessionCleaner interface {
 	PreviewSessionClear(context.Context, string) (coreprotocol.SessionClearPlan, error)

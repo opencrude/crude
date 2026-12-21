@@ -753,10 +753,7 @@ func renderCompactionMessage(msg conversation.ChatMessage, ctx renderContext) me
 	case "compaction_failed":
 		title.Action, title.Failed = "Compaction failed", true
 		status, active = conversation.ToolStatusError, false
-		detail, _, _ = strings.Cut(strings.TrimSpace(msg.Content), "\n")
-		if detail == "" {
-			detail = "original context kept"
-		}
+		detail = "original context kept"
 	case "compaction_cancelling":
 		title.Action = "Stopping compaction"
 	case "compaction_retrying":
@@ -825,7 +822,15 @@ func renderCompactionMessage(msg conversation.ChatMessage, ctx renderContext) me
 			body = rest
 		}
 		if msg.LifecycleBeforeTokens > 0 {
-			body += fmt.Sprintf("\nSource: %d tokens\nKept: %d tokens", msg.LifecycleBeforeTokens, msg.LifecycleAfterTokens)
+			body += fmt.Sprintf("\nSource: %d tokens", msg.LifecycleBeforeTokens)
+		}
+		// AfterTokens measures a committed replacement, not how much of
+		// the source survived a failed, interrupted or cancelled attempt.
+		if msg.LifecyclePhase == "compaction_completed" && msg.LifecycleAfterTokens > 0 {
+			body += fmt.Sprintf("\nAfter: %d tokens", msg.LifecycleAfterTokens)
+		}
+		if msg.LifecycleRetryAttempt > 0 {
+			body += fmt.Sprintf("\nRetries: %d", msg.LifecycleRetryAttempt)
 		}
 		if msg.ModelID != "" {
 			body += "\nModel: " + msg.ModelID

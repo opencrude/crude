@@ -315,9 +315,13 @@ func (s ProtocolSettings) ResolveReasoningSummaries(dflt bool) bool {
 
 // ModelInfo is a minimal model descriptor returned by a model listing.
 type ModelInfo struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	ContextWindow int    `json:"context_window"`
+	// InputSupport holds the account's declared inputs, narrowed by known
+	// connection limits. A missing key is unknown, not negative evidence.
+	InputSupport  map[string]bool `json:"input_support,omitempty"`
+	ToolSupport   *bool           `json:"tool_support,omitempty"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	ContextWindow int             `json:"context_window"`
 	// MaxContextWindow is an advertised upper bound, not a requested window.
 	MaxContextWindow int `json:"max_context_window,omitempty"`
 	// MaxOutput is the listing's output token limit, or 0 when unpublished.

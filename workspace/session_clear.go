@@ -164,7 +164,7 @@ func validClearID(id string) bool {
 // PrepareSessionClear does not stop or otherwise change the captured owner.
 func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
 	if !validClearID(id) || w.WorkspaceDB == nil || w.WorkspaceDir == "" {
-		return nil, errors.New("choose a saved session to clear")
+		return nil, errors.New("choose a saved agent to delete")
 	}
 	op := &SessionClear{db: w.WorkspaceDB, history: w.LocalHistory, status: w.Status, root: w.RootPath, dir: filepath.Join(w.WorkspaceDir, "sessions"), id: id, keep: w.AppDefaults().UI.SessionClear}
 	if w.Executions != nil {
@@ -175,7 +175,7 @@ func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
 			return nil, errors.New("terminate the Incognito agent to remove its conversation")
 		}
 		if SessionIsErrand(owner) {
-			return nil, errors.New("you cannot clear Workspace Errand")
+			return nil, errors.New("you cannot delete Workspace Errand")
 		}
 		if owner.backend == nil {
 			return nil, errors.New("the session is still opening. Try again when it is open")
@@ -183,7 +183,7 @@ func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
 		activity := owner.backend.Activity()
 		goals, loops := owner.backend.AutonomousWork()
 		if owner.backend.IsTurnActive() || activity.Children+activity.AsyncCommands+activity.Compaction > 0 || goals+loops > 0 || len(owner.backend.QueuedInputs()) > 0 {
-			return nil, errors.New("stop the session’s work and remove queued input before clearing it")
+			return nil, errors.New("stop the agent’s work and remove its queued input before you delete it")
 		}
 		root := w.AgentMgr.Node(owner.AgentID)
 		if root == nil {
@@ -194,7 +194,7 @@ func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
 			op.ownedAgentIDs = append(op.ownedAgentIDs, node.ID)
 			if node.State != nil {
 				if _, pending := node.State.ActionableRecovery(); pending {
-					return errors.New("settle the stopped run before clearing this session")
+					return errors.New("continue or cancel the stopped run before you delete this agent")
 				}
 				if node.State.Messages != nil {
 					op.stamp += fmt.Sprintf("%s:%d;", node.ID, node.State.Messages.Version())
@@ -231,7 +231,7 @@ func (op *SessionClear) Preview(ctx context.Context) (label, token string, keep 
 		return
 	}
 	if errand != 0 {
-		err = errors.New("you cannot clear Workspace Errand")
+		err = errors.New("you cannot delete Workspace Errand")
 		return
 	}
 	agentIDs, sessionIDs, familyErr := collaboration.SessionFamily(ctx, op.db.DB, op.id)
@@ -260,7 +260,7 @@ func (op *SessionClear) Preview(ctx context.Context) (label, token string, keep 
 				return
 			}
 			if len(checkpoints) > 0 {
-				err = errors.New("open this session and settle the stopped run before clearing it")
+				err = errors.New("open this agent and continue or cancel the stopped run before you delete it")
 				return
 			}
 		} else if !os.IsNotExist(statErr) {
@@ -294,7 +294,7 @@ func (op *SessionClear) checkExecutions(agentIDs []string) error {
 			continue
 		}
 		if ids[execution.Owner.AgentID] {
-			return errors.New("review and close this session’s managed worktrees before clearing it")
+			return errors.New("review and close this agent’s managed worktrees before you delete it")
 		}
 		for _, pin := range execution.Pins {
 			if ids[pin.AgentID] {
@@ -313,7 +313,7 @@ func (op *SessionClear) Run(ctx context.Context, token string, clearPrompts func
 		return err
 	}
 	if token == "" || token != expected {
-		return errors.New("the session or settings changed. Review Clear session again")
+		return errors.New("the agent or the delete settings changed. Review Delete agent again")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -327,13 +327,13 @@ func (op *SessionClear) Run(ctx context.Context, token string, clearPrompts func
 		defer cancel()
 		for attempt := 1; ; attempt++ {
 			if backend.IsTurnActive() {
-				return errors.New("this session started work after the preview. Stop it and review again")
+				return errors.New("this agent started work after the review opened. Stop it and review again")
 			}
 			if err := backend.CloseIdle(deadline); err == nil {
 				break
 			}
 			if err := retry.Wait(deadline, retry.Exponential(attempt, 10*time.Millisecond, 200*time.Millisecond)); err != nil {
-				return errors.New("the session is still finishing its work. Try Clear session again")
+				return errors.New("the agent is still finishing its work. Try Delete agent again")
 			}
 		}
 		op.close.Run()
@@ -379,7 +379,7 @@ func (op *SessionClear) commit(ctx context.Context) error {
 			return errors.New("the Incognito session marker changed")
 		}
 	} else if !slices.Equal(sessions, op.sessionIDs) {
-		return errors.New("the session’s agents changed. Review Clear session again")
+		return errors.New("the agent’s subagents changed. Review Delete agent again")
 	}
 	if err := collaboration.ClearSession(ctx, tx, op.id, op.keep.KeepBoard); err != nil {
 		return err

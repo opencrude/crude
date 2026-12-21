@@ -1635,7 +1635,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		command.result <- rpccall.Fault(request, "restore_busy", "history restore owns admission; input and work are retained")
 		return true
 	}
-	lifecycle := request.Method == coreprotocol.SessionIncognito || request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.TerminateAgent
+	lifecycle := request.Method == coreprotocol.AgentRename || request.Method == coreprotocol.SessionIncognito || request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.TerminateAgent
 	input := request.Method == coreprotocol.SubmitInput
 	service, serviceKnown := a.prepareService(request)
 	resource, resourceKnown := a.prepareClientResource(request, command.client)
@@ -1761,6 +1761,29 @@ func (a *actor) startJob(command actorCommand) bool {
 					a.announceSettings(request.Method)
 				}
 				return result
+			}
+		}
+	} else if request.Method == coreprotocol.AgentRename {
+		var input coreprotocol.AgentRenameRequest
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return fail(rpccall.Fault(request, "invalid_request", err.Error()))
+		}
+		op, err := a.ws.PrepareAgentRename(input.SessionID, input.ChildID, input.Previous, input.Name)
+		if err != nil {
+			return fail(rpccall.Fault(request, "rename_failed", err.Error()))
+		}
+		a.lifecycle = true
+		run = func() func() coreprotocol.Response {
+			err := op.Run(jobCtx)
+			return func() coreprotocol.Response {
+				if err != nil {
+					return rpccall.Fault(request, "rename_failed", err.Error())
+				}
+				ids := a.ws.ApplyAgentRename(op)
+				a.broadcast(coreprotocol.Change{Agents: ids, Sessions: true})
+				a.queueState(coreprotocol.TopicRegistry)
+				a.queueState(coreprotocol.TopicBoard)
+				return rpccall.Respond(request, coreprotocol.Empty{})
 			}
 		}
 	} else if request.Method == coreprotocol.SessionIncognito {

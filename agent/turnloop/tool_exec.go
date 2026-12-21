@@ -681,7 +681,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 	var result tools.ToolResult
 	var toolErr error
 	if tc.Function.Name == "multi_tool_use.parallel" {
-		result, toolErr = a.executeParallel(ctx, tc, params, emit, blockResolveCh)
+		result, toolErr = a.executeParallel(ctx, tc, emit, blockResolveCh)
 	} else if fileCheck && filePath != "" {
 		mu := a.fileMutex(filePath)
 		func() {

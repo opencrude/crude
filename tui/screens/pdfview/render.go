@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -63,18 +64,24 @@ type tile struct {
 	err     error
 	image   *tea.TerminalImage
 	pixels  *image.RGBA // the picture, for Sixel and the cell preview
+	paper   *image.RGBA // unfiltered original for highlighting without PDFium
+	clean   *tile       // a native highlight covers only part of this tile
+	offset  image.Point // highlight origin in the clean tile's cells
 }
 
 // tileJob is everything a worker needs to draw a tile.
 type tileJob struct {
-	cells    image.Point
-	key      tileKey
-	rect     image.Rectangle // in document pixels, with the extra cell
-	scale    float64
-	pages    []pagePart
-	marks    []mark
-	colors   palette
-	protocol tea.ImageProtocol
+	bottomFirst bool // start a crossing tile on the second page, without changing its cache key
+	clean       *tile
+	cells       image.Point
+	key         tileKey
+	rect        image.Rectangle // in document pixels, with the extra cell
+	band        image.Rectangle // viewport-aligned group of tiles
+	scale       float64
+	pages       []pagePart
+	marks       []mark
+	colors      palette
+	protocol    tea.ImageProtocol
 }
 
 // pagePart is a page that meets a tile, in document pixels.
@@ -101,6 +108,8 @@ type measureResult struct {
 
 // job is a tile or a page's text to read.
 type job struct {
+	cancel  context.CancelFunc
+	wanted  bool
 	tile    *tileJob
 	text    *textJob
 	measure *measureJob
@@ -118,7 +127,7 @@ type renderer struct {
 
 	mu      sync.Mutex
 	queue   []job
-	running map[any]bool
+	running map[any]*job
 	workers int
 	library *Library
 	content string
@@ -127,10 +136,10 @@ type renderer struct {
 func newRenderer(owner *Screen, doc *pdfdoc.Document, post func(tea.Msg), content string) *renderer {
 	ctx, stop := context.WithCancel(context.Background())
 	return &renderer{owner: owner, doc: doc, post: post, ctx: ctx, stop: stop,
-		running: make(map[any]bool), library: owner.library, content: content}
+		running: make(map[any]*job), library: owner.library, content: content}
 }
 
-// close stops the workers. Work in progress ends at the next page.
+// close cancels the queued and in-flight work of this document.
 func (r *renderer) close() {
 	r.stop()
 	r.mu.Lock()
@@ -138,7 +147,7 @@ func (r *renderer) close() {
 	r.mu.Unlock()
 }
 
-func jobKey(j job) any {
+func (j *job) key() any {
 	if j.tile != nil {
 		return j.tile.key
 	}
@@ -156,60 +165,84 @@ func (r *renderer) want(jobs []job) {
 		return
 	}
 	for _, queued := range r.queue {
-		delete(r.running, jobKey(queued))
+		delete(r.running, queued.key())
 	}
 	clear(r.queue)
 	r.queue = r.queue[:0]
+	for _, active := range r.running {
+		active.wanted = false
+	}
 	for _, j := range jobs {
-		if !r.running[jobKey(j)] {
-			r.running[jobKey(j)] = true
+		key := j.key()
+		if active, ok := r.running[key]; !ok {
+			r.running[key] = nil // queued, not yet assigned to a worker
 			r.queue = append(r.queue, j)
+		} else if active != nil {
+			active.wanted = true
 		}
 	}
-	for r.workers < pdfdoc.Workers() && r.workers < len(r.queue) {
+	// A distant jump must not wait behind a speculative image decode.
+	// Retire by identity: returning to the same tile can start a new job
+	// before the interrupted one has unwound.
+	for key, active := range r.running {
+		if active != nil && active.tile != nil && !active.wanted {
+			delete(r.running, key)
+			active.cancel()
+		}
+	}
+	for r.workers < min(pdfdoc.Workers(), len(r.running)) {
 		r.workers++
 		go r.work()
 	}
 }
 
-func (r *renderer) next() (job, bool) {
+func (r *renderer) next() (*job, context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.queue) == 0 || r.ctx.Err() != nil {
 		r.workers--
-		return job{}, false
+		return nil, nil
 	}
 	j := r.queue[0]
+	r.queue[0] = job{}
 	r.queue = r.queue[1:]
-	return j, true
+	ctx, cancel := context.WithCancel(r.ctx)
+	j.cancel = cancel
+	r.running[j.key()] = &j
+	return &j, ctx
 }
 
-func (r *renderer) done(j job) {
+func (r *renderer) done(j *job) bool {
 	r.mu.Lock()
-	delete(r.running, jobKey(j))
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	j.cancel()
+	key := j.key()
+	if r.running[key] != j {
+		return false
+	}
+	delete(r.running, key)
+	return true
 }
 
 func (r *renderer) work() {
 	for {
-		j, ok := r.next()
-		if !ok {
+		j, ctx := r.next()
+		if j == nil {
 			return
 		}
 		var msg Msg
 		if j.measure != nil {
 			start := j.measure.start
-			pages, err := r.doc.Measure(r.ctx, start, min(start+64, len(r.doc.Info().Pages)))
+			pages, err := r.doc.Measure(r.ctx, start, min(start+pdfdoc.PageWindow, len(r.doc.Info().Pages)))
 			msg = Msg{owner: r.owner, doc: r.doc, measured: &measureResult{start, pages, err}}
 		} else if j.tile != nil {
-			if t := r.drawTile(j.tile); t != nil {
+			if t := r.drawTile(ctx, j.tile); t != nil {
 				msg = Msg{owner: r.owner, doc: r.doc, tile: t}
 			}
 		} else {
 			msg = Msg{owner: r.owner, doc: r.doc, text: r.readText(j.text.page)}
 		}
-		r.done(j)
-		if (msg.tile != nil || msg.text != nil || msg.measured != nil) && r.ctx.Err() == nil {
+		if r.done(j) && (msg.tile != nil || msg.text != nil || msg.measured != nil) && r.ctx.Err() == nil {
 			r.post(msg)
 		}
 	}
@@ -236,36 +269,51 @@ func (r *renderer) readText(page int) *pageText {
 
 // drawTile draws the pages of a tile over the background, adds its
 // highlights and prepares the picture for the terminal.
-func (r *renderer) drawTile(j *tileJob) *tile {
+func (r *renderer) drawTile(ctx context.Context, j *tileJob) *tile {
 	if j.rect.Empty() || j.rect.Dx() > pdfdoc.MaxBitmapPixels/j.rect.Dy() {
 		return &tile{key: j.key, err: pdfdoc.ErrDamaged}
 	}
-	key := j.rasterKey(r.content)
-	base, err := r.library.tiles.Load(r.ctx, key, func(ctx context.Context) (*raster, error) {
-		pixels, err := r.paintTile(ctx, j, nil)
-		return &raster{pixels: pixels}, err
-	})
-	if err != nil {
-		r.library.tiles.Forget(key)
-		return &tile{key: j.key, err: err}
+	var base *raster
+	var offset, source image.Point
+	var err error
+	if j.clean != nil {
+		// Crop before filtering and quantization. Both the clean tile
+		// and its marker coordinates stay unchanged around the patch.
+		patch, origin := j.highlightPatch()
+		source = patch.rect.Min.Sub(j.rect.Min)
+		base, offset, j = &raster{paper: j.clean.paper}, origin, &patch
+	} else {
+		key := j.rasterKey(r.content)
+		base, err = r.library.tiles.Load(ctx, key, func(ctx context.Context) (*raster, error) {
+			return r.paintTile(ctx, j)
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			r.library.tiles.Forget(key)
+			return &tile{key: j.key, err: err}
+		}
 	}
-	pixels := base.pixels
 	if len(j.marks) > 0 {
-		// Highlights go on the paper before it adapts to the theme, so a
-		// match keeps its color and the text over it stays readable.
-		if pixels, err = r.paintTile(r.ctx, j, j.marks); err != nil {
+		pixels := image.NewRGBA(image.Rectangle{Max: j.rect.Size()})
+		draw.Draw(pixels, pixels.Rect, base.paper, source, draw.Src)
+		if err := r.finishTile(ctx, j, pixels, j.marks); err != nil {
 			return &tile{key: j.key, err: err}
 		}
 		base = &raster{pixels: pixels}
 	}
-	resource := base.resource(j.protocol)
-	if r.ctx.Err() != nil {
+	resource, err := base.resource(ctx, j.protocol)
+	if ctx.Err() != nil {
 		return nil
 	}
-	t := &tile{key: j.key, image: resource, pixels: pixels, stride: j.cells.X}
-	// Generate only the actual tile grid, off Update. Only the image ID
-	// changes on a marked copy; the shared pixels stay immutable.
+	if err != nil {
+		return &tile{key: j.key, err: err}
+	}
+	t := &tile{key: j.key, image: resource, pixels: base.pixels, stride: j.cells.X, clean: j.clean, offset: offset}
 	if resource != nil {
+		t.paper = base.paper
+		// Generate only the actual tile grid, off Update.
 		t.markers = make([]string, j.cells.X*j.cells.Y)
 		for row := range j.cells.Y {
 			for col := range j.cells.X {
@@ -276,12 +324,31 @@ func (r *renderer) drawTile(j *tileJob) *tile {
 	return t
 }
 
-// paintTile draws the tile's pages on paper, adds the highlights and
-// adapts the pages to a dark theme. Photographs keep their colors.
-func (r *renderer) paintTile(ctx context.Context, j *tileJob, marks []mark) (*image.RGBA, error) {
+// highlightPatch aligns the marked rectangle to whole terminal cells.
+func (j tileJob) highlightPatch() (tileJob, image.Point) {
+	var rect image.Rectangle
+	for _, m := range j.marks {
+		rect = rect.Union(image.Rect(m.x0, m.y0, m.x1, m.y1))
+	}
+	rect = rect.Intersect(j.rect).Sub(j.rect.Min)
+	cw, ch := j.rect.Dx()/j.cells.X, j.rect.Dy()/j.cells.Y
+	start := image.Pt(rect.Min.X/cw, rect.Min.Y/ch)
+	end := image.Pt((rect.Max.X+cw-1)/cw, (rect.Max.Y+ch-1)/ch)
+	j.rect = image.Rect(start.X*cw, start.Y*ch, end.X*cw, end.Y*ch).Add(j.rect.Min)
+	j.cells = end.Sub(start)
+	return j, start
+}
+
+// paintTile keeps the original paper for highlights. A light or original
+// page already is its paper and needs no copy.
+func (r *renderer) paintTile(ctx context.Context, j *tileJob) (*raster, error) {
 	clean := image.NewRGBA(image.Rectangle{Max: j.rect.Size()})
 	fill(clean, clean.Rect, j.colors.bg)
-	for _, part := range j.pages {
+	for i := range j.pages {
+		if j.bottomFirst {
+			i = len(j.pages) - 1 - i
+		}
+		part := j.pages[i]
 		box := part.box.Intersect(j.rect)
 		if box.Empty() {
 			continue
@@ -291,10 +358,39 @@ func (r *renderer) paintTile(ctx context.Context, j *tileJob, marks []mark) (*im
 		fill(clean, edge.Sub(j.rect.Min), j.colors.edge)
 		fill(clean, box.Sub(j.rect.Min), paper)
 		clip := box.Sub(part.box.Min)
-		if err := r.renderPart(ctx, part, j.scale, clip, clean, box.Min.Sub(j.rect.Min)); err != nil {
+		var pictures []photo
+		if j.colors.page.Dark() || clip.Dx() < part.box.Dx() {
+			objects, err := r.photos(ctx, part.page)
+			if err != nil && (j.colors.page.Dark() || ctx.Err() != nil) {
+				return nil, err
+			}
+			pictures = objects
+		}
+		sheet, err := r.renderPart(ctx, part, j, clip, pictures)
+		if err != nil {
+			return nil, err
+		}
+		draw.Draw(clean, box.Sub(j.rect.Min), sheet, clip.Min, draw.Src)
+		if j.colors.page.Dark() {
+			for i := range pictures {
+				pictures[i].sample(sheet, j.scale)
+			}
+		}
+	}
+	base := &raster{paper: clean, pixels: clean}
+	if j.colors.page.Dark() {
+		base.pixels = image.NewRGBA(clean.Rect)
+		copy(base.pixels.Pix, clean.Pix)
+		if err := r.finishTile(ctx, j, base.pixels, nil); err != nil {
 			return nil, err
 		}
 	}
+	return base, nil
+}
+
+// Highlights go on paper before the theme adapts it. Photographs keep
+// their colors.
+func (r *renderer) finishTile(ctx context.Context, j *tileJob, clean *image.RGBA, marks []mark) error {
 	for _, m := range marks {
 		c := j.colors.match
 		switch m.kind {
@@ -307,27 +403,30 @@ func (r *renderer) paintTile(ctx context.Context, j *tileJob, marks []mark) (*im
 	}
 	filter := j.colors.page.Filter()
 	if !filter.Active() {
-		return clean, nil
+		return nil
 	}
 	for _, part := range j.pages {
 		box := part.box.Intersect(j.rect)
 		if box.Empty() {
 			continue
 		}
-		photos, err := r.photos(ctx, part.page, part.box.Size(), j.scale)
+		photos, err := r.photos(ctx, part.page)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		var keep, backdrops []image.Rectangle
-		for _, p := range photos {
-			b := p.box
-			whole := image.Rect(int(math.Floor(b.X0*j.scale)), int(math.Floor(b.Y0*j.scale)),
-				int(math.Ceil(b.X1*j.scale)), int(math.Ceil(b.Y1*j.scale))).Add(part.box.Min).Sub(j.rect.Min)
+		for i := range photos {
+			p := &photos[i]
+			whole := p.bounds(j.scale).Add(part.box.Min).Sub(j.rect.Min)
 			if whole.Intersect(box.Sub(j.rect.Min)).Empty() {
 				continue
 			}
+			treatment := p.treatment.Load()
+			if treatment == uint32(recolor.Adapt) {
+				continue
+			}
 			keep = append(keep, whole)
-			if p.backdrop {
+			if treatment == uint32(recolor.Backdrop) {
 				backdrops = append(backdrops, whole)
 			}
 		}
@@ -370,82 +469,81 @@ func (r *renderer) paintTile(ctx context.Context, j *tileJob, marks []mark) (*im
 			filter.Backdrop(clean, whole.Intersect(area), whole)
 		}
 	}
-	return clean, nil
+	return nil
 }
 
-// photoSheetWidth is the width of the page drawing that tells photographs
-// from drawings: large enough for each image to show what it is, small
-// enough to draw quickly. Every zoom and tile reads the same answer.
-const photoSheetWidth = 800
-
-// photo is a raster image of a page that keeps its colors on a dark page,
-// in points. backdrop marks one whose white backdrop takes the page color.
+// Each image is classified once, from the unmarked pixels of the first
+// sheet that shows it. No second PDFium render is needed for dark mode.
 type photo struct {
-	box      pdfdoc.Box
-	backdrop bool
+	box       pdfdoc.Box
+	once      sync.Once
+	treatment atomic.Uint32
 }
 
-// photos returns the raster images of a page that look like photographs.
-// A dark page keeps them as they are; drawings, plots and scans made for
-// paper adapt with the rest of the page.
-func (r *renderer) photos(ctx context.Context, page int, size image.Point, scale float64) ([]photo, error) {
+func (p *photo) bounds(scale float64) image.Rectangle {
+	return image.Rect(int(math.Floor(p.box.X0*scale)), int(math.Floor(p.box.Y0*scale)),
+		int(math.Ceil(p.box.X1*scale)), int(math.Ceil(p.box.Y1*scale)))
+}
+
+func (p *photo) sample(sheet *image.RGBA, scale float64) {
+	rect := p.bounds(scale).Intersect(sheet.Rect)
+	if !rect.Empty() {
+		p.once.Do(func() {
+			if rect.Dx() >= 4 && rect.Dy() >= 4 {
+				p.treatment.Store(uint32(recolor.Analyze(sheet, rect).Treatment(false)))
+			}
+		})
+	}
+}
+
+func (r *renderer) photos(ctx context.Context, page int) ([]photo, error) {
 	key := r.content + "/photos/" + strconv.Itoa(page)
 	got, err := r.library.photos.Load(ctx, key, func(ctx context.Context) ([]photo, error) {
 		images, err := r.doc.Images(ctx, page)
 		if err != nil || len(images) == 0 {
 			return nil, err
 		}
-		w, h := float64(size.X)/scale, float64(size.Y)/scale
-		s := math.Min(4, photoSheetWidth/math.Max(1, w))
-		sheet := image.NewRGBA(image.Rect(0, 0, max(1, int(math.Ceil(w*s))), max(1, int(math.Ceil(h*s)))))
-		var out []photo
-		if sheet.Rect.Dx() > pdfdoc.MaxBitmapPixels/sheet.Rect.Dy() {
-			for _, b := range images {
-				out = append(out, photo{box: b})
-			}
-			return out, nil
-		}
-		if err := r.doc.Render(ctx, page, s, sheet.Rect, sheet, image.Point{}); err != nil {
-			return nil, err
-		}
-		for _, b := range images {
-			rect := image.Rect(int(b.X0*s), int(b.Y0*s), int(math.Ceil(b.X1*s)), int(math.Ceil(b.Y1*s))).Intersect(sheet.Rect)
-			// An image too small to judge stays as it is.
-			treatment := recolor.Keep
-			if rect.Dx() >= 4 && rect.Dy() >= 4 {
-				treatment = recolor.Analyze(sheet, rect).Treatment(false)
-			}
-			if treatment != recolor.Adapt {
-				out = append(out, photo{box: b, backdrop: treatment == recolor.Backdrop})
-			}
+		out := make([]photo, len(images))
+		for i, b := range images {
+			out[i].box = b
 		}
 		return out, nil
 	})
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		r.library.photos.Forget(key)
 	}
 	return got, err
 }
 
-// A scan is often one compressed image spanning many tiles. For a page
-// within the working set, decode it once and copy the requested windows.
-// High zoom and posters must never allocate a page-sized bitmap.
-func (r *renderer) renderPart(ctx context.Context, part pagePart, scale float64, clip image.Rectangle, dst *image.RGBA, at image.Point) error {
-	size := part.box.Size()
-	if size.Y <= 0 || size.X > (2<<20)/size.Y {
-		return r.doc.Render(ctx, part.page, scale, clip, dst, at)
+// One clipped page strip serves every tile it covers. A sliver of the
+// next page never forces PDFium to render all its off-screen images.
+func (r *renderer) renderPart(ctx context.Context, part pagePart, j *tileJob, clip image.Rectangle, pictures []photo) (*image.RGBA, error) {
+	area := part.box.Intersect(j.band).Sub(part.box.Min)
+	// Decode independent columns in parallel. If a scan crosses the
+	// column boundary, both tiles should instead share the same decode.
+	column := area.Intersect(image.Rect(clip.Min.X, area.Min.Y, clip.Max.X, area.Max.Y))
+	shared := false
+	for i := range pictures {
+		if rect := pictures[i].bounds(j.scale).Intersect(area); rect.Overlaps(column) && !rect.In(column) {
+			shared = true
+			break
+		}
 	}
-	key := fmt.Sprintf("%s/%d/%x/%dx%d", r.content, part.page, scale, size.X, size.Y)
+	if !shared {
+		area = column
+	}
+	if !clip.In(area) || area.Empty() || area.Dx() > (2<<20)/area.Dy() {
+		area = clip
+	}
+	key := fmt.Sprintf("%s/%d/%x/%v", r.content, part.page, j.scale, area)
 	sheet, err := r.library.sheets.Load(ctx, key, func(ctx context.Context) (*image.RGBA, error) {
-		page := image.NewRGBA(image.Rectangle{Max: size})
-		return page, r.doc.Render(ctx, part.page, scale, page.Rect, page, image.Point{})
+		page := image.NewRGBA(area)
+		return page, r.doc.Render(ctx, part.page, j.scale, area, page, area.Min)
 	})
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		r.library.sheets.Forget(key)
-		return err
 	}
-	draw.Draw(dst, image.Rectangle{Min: at, Max: at.Add(clip.Size())}, sheet, clip.Min, draw.Src)
-	return nil
+	return sheet, err
 }
 
 var paper = color.RGBAModel.Convert(color.White).(color.RGBA)

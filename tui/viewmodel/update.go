@@ -61,6 +61,7 @@ import (
 	"crude/tui/screens/statusoverview"
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/textoverlay"
+	"crude/tui/screens/updatework"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -312,7 +313,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	coalescePresentation := false
 	switch msg.(type) {
 	case tea.MouseMotionMsg, interactiveFrameMsg, TickMsg:
-	case AgentMsg, turnloop.AgentEvent, terminalruntime.ChangedMsg, terminalProjectionMsg, shellport.TerminalFrameMsg:
+	case AgentMsg, turnloop.AgentEvent, terminalruntime.ChangedMsg, terminalProjectionMsg, shellport.TerminalFrameMsg, markdownlive.PictureMsg:
 		coalescePresentation = true
 	default:
 		m.presentImmediateFrame()
@@ -541,14 +542,14 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyPastedText(msg)
 	case attachmentRenamedMsg:
 		m.applyAttachmentRename(msg)
+	case agentRenamedMsg:
+		m.applyAgentRename(msg)
 	case paneImageLoadedMsg:
 		m.applyPaneImageLoaded(msg)
 	case markdownview.RenderedMsg:
 		m.applyMarkdownRendered(msg)
 	case markdownlive.PictureMsg:
-		if !m.applyLargePicture(msg) {
-			m.applyLivePicture(msg)
-		}
+		m.applyLivePicture(msg)
 	case largeview.Msg:
 		return m, m.applyLargeMsg(msg)
 	case sceneview.FrameMsg:
@@ -587,6 +588,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyBugReportOpened(msg)
 	case updateRestartRecheckMsg:
 		return m, m.syncUpdate()
+	case updateWorkTickMsg:
+		return m, m.applyUpdateWorkTick(msg)
+	case updatework.ActionMsg:
+		return m, m.handleUpdateWorkAction(msg)
 	case shellport.PresenceChangedMsg:
 		return m, m.applyDesktopElection(msg)
 	case hostterm.ViewerMsg:
@@ -956,8 +961,8 @@ func (m *App) invalidateMessageRegions(msg tea.Msg) {
 		}
 	}
 	switch msg := msg.(type) {
-	case interactiveFrameMsg, workspaceActivityResultMsg, gitRepositoryCatalogMsg, gitRepositoryStatesMsg:
-		return // the result owner marks its changed catalog surfaces
+	case interactiveFrameMsg, workspaceActivityResultMsg, gitRepositoryCatalogMsg, gitRepositoryStatesMsg, markdownlive.PictureMsg:
+		return // the result owner marks its changed surfaces
 	case tea.KeyPressMsg:
 		if m.terminalOwnsKeys() {
 			// The focused terminal Host owns selection, blink and prediction
@@ -1290,6 +1295,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyWorkspaceActivityResult(msg)
 	case workspaceResourcesMsg:
 		m.applyWorkspaceResources(msg)
+	case unsavedDocumentsMsg:
+		cmds = append(cmds, m.applyUnsavedDocuments(msg))
 	case launcherWorkspacesMsg:
 		// Async workspace listing. Apply only the newest kick, and only if
 		// the launcher is still mounted (a session may have opened in the
@@ -1521,7 +1528,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.sessions.modelName = string(msg)
 		m.ws.Logger().Debug("UI", "model_update", "model", string(msg))
 	case OpenSettingsMsg:
-		m.ws.Logger().Info("UI", "open_session_settings")
+		if log := m.ws.Logger(); log != nil {
+			log.Info("UI", "open_session_settings")
+		}
 		m.openSessionSettings()
 	case selectedSessionSettingsResult:
 		m.applySelectedSessionSettings(msg)
@@ -2077,7 +2086,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case settingsui.ChatGPTSignOutMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case sessionsettings.SaveMsg:
-		m.ws.Logger().Info("CONFIG", "session_settings_save")
+		if log := m.ws.Logger(); log != nil {
+			log.Info("CONFIG", "session_settings_save")
+		}
 		cmd, err := m.prepareSessionSettingsSave(msg)
 		if err != nil {
 			m.Feedback.NotifyFailure("Could not save the session settings", err)
@@ -2095,7 +2106,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 		// Promote the current agent settings to workspace defaults so every
 		// future agent (and new session) inherits them.
-		m.ws.Logger().Info("CONFIG", "session_settings_save_as_workspace")
+		if log := m.ws.Logger(); log != nil {
+			log.Info("CONFIG", "session_settings_save_as_workspace")
+		}
 		edits := promotedSessionEdits(msg.Settings)
 		cmds = append(cmds, m.saveSettingsShortcut(setting.ScopeWorkspace, edits, "Agent settings saved as workspace defaults", nil, 0))
 	case sessionSettingsSaveResultMsg:
@@ -2104,7 +2117,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 		session, projection := m.sessions.projections.projectionForSettings(msg.target)
 		if msg.result.Err != nil {
-			m.ws.Logger().Error("CONFIG", "save_error", "error", msg.result.Err.Error())
+			if log := m.ws.Logger(); log != nil {
+				log.Error("CONFIG", "save_error", "error", msg.result.Err.Error())
+			}
 			m.Feedback.NotifyFailure("Could not save the session settings", msg.result.Err)
 		} else if m.ws.ApplySessionSettingsResult(msg.result) && projection != nil {
 			current := msg.result.Snapshot.Effective
@@ -2120,7 +2135,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.Feedback.NotifyInfo("Session settings saved")
 		}
 	case sessionsettings.CancelMsg:
-		m.ws.Logger().Info("CONFIG", "session_settings_cancel")
+		if log := m.ws.Logger(); log != nil {
+			log.Info("CONFIG", "session_settings_cancel")
+		}
 		_, projection := m.sessions.projections.projectionForSettings(msg.Target)
 		if msg.Target != nil {
 			msg.Target.RestoreSnapshot()

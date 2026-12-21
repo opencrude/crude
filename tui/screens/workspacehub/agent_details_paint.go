@@ -3,6 +3,7 @@ package workspacehub
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"crude/tui/cell"
@@ -27,10 +28,10 @@ func (d *AgentDetails) nerd() bool { return d.tokens != nil && d.tokens.NerdFont
 
 // glyph returns the Nerd Font icon and its gap, or nothing in plain mode.
 func (d *AgentDetails) glyph(nerd string) string {
-	if !d.nerd() {
+	if nerd == "" || !d.nerd() {
 		return ""
 	}
-	return nerd + " "
+	return nerd + "  "
 }
 
 // inner is the pen of a section at col, width cells wide.
@@ -40,86 +41,112 @@ func inner(p pen, col, width int) pen {
 	return p
 }
 
-// paintHeading draws a section's title with its icon, and its note at the
-// right end.
-func (d *AgentDetails) paintHeading(p pen, row int, c card) {
-	x := 0
-	if icon := d.glyph(c.icon); icon != "" {
-		x = p.text(0, row, p.width, icon, ui.ColorAccent, 0)
-	}
-	x = p.text(x, row, p.width-x, c.title, ui.ColorFg, cell.AttrBold)
-	if c.note != "" && x+rendering.VisibleWidth(c.note)+2 <= p.width {
-		p.right(0, row, p.width, c.note, ui.ColorMuted, 0)
-	}
-}
-
-// paintCards lays sections out in rows of one or two, with a blank row after
-// each, and returns the next row.
-func (d *AgentDetails) paintCards(p pen, row int, cards []card, columns int) int {
-	gap := 4
-	for start := 0; start < len(cards); start += columns {
-		group := cards[start:min(len(cards), start+columns)]
-		width := (p.width - (len(group)-1)*gap) / len(group)
-		bottom := row + 1
-		for i, c := range group {
-			col := i * (width + gap)
-			w := width
-			if i == len(group)-1 {
-				w = p.width - col
+// flow uses the same word and grapheme boundaries for measurement and paint.
+// Explicit line breaks in a prompt or summary also start a new row.
+func (p pen) flow(row int, text string, role ui.SemanticColor, attr cell.Attrs) int {
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\t", "    "), "\n") {
+		for _, part := range rendering.WordWrap(line, p.width) {
+			if p.visible(row) {
+				p.text(0, row, p.width, part, role, attr)
 			}
-			section := inner(p, col, w)
-			d.paintHeading(section, row, c)
-			bottom = max(bottom, c.body(section, row+1))
+			row++
 		}
-		row = bottom + 1
 	}
 	return row
+}
+
+// pair keeps a short value on the right, or moves it below the label.
+func (p pen) pair(row int, label, value string, role ui.SemanticColor, attr cell.Attrs) int {
+	next := p.flow(row, label, role, attr)
+	if value == "" {
+		return next
+	}
+	if next == row+1 && rendering.VisibleWidth(label)+2+rendering.VisibleWidth(value) <= p.width {
+		p.right(0, row, p.width, value, ui.ColorActivityText, 0)
+		return next
+	}
+	return p.flow(next, value, ui.ColorActivityText, 0)
+}
+
+// Sections have a common scan line: icon, title, quiet rule, then a summary.
+func (d *AgentDetails) paintCards(p pen, row int, cards ...card) int {
+	for _, c := range cards {
+		x := p.text(0, row, p.width, d.glyph(c.icon), ui.ColorAccent, 0)
+		title := inner(p, x, p.width-x)
+		next := title.pair(row, c.title, c.note, ui.ColorFg, cell.AttrBold)
+		end := p.width
+		if c.note != "" && next == row+1 {
+			end -= rendering.VisibleWidth(c.note) + 1
+		}
+		if p.visible(row) {
+			for i := x + rendering.VisibleWidth(c.title) + 1; i < end; i++ {
+				p.glyph(i, row, '─', ui.ColorBorder)
+			}
+		}
+		row = c.body(p, next) + 1
+	}
+	return row
+}
+
+// Keep the two timelines aligned. Events and disk use together balance the
+// taller hourly and daily charts. Long tool and model names get the full page.
+func (d *AgentDetails) paintActivity(p pen, row int) int {
+	if p.width >= 96 {
+		const gap = 4
+		w := (p.width - gap) / 2
+		left, right := inner(p, 0, w), inner(p, w+gap, p.width-w-gap)
+		row = max(d.paintCards(left, row, d.spendCard()), d.paintCards(right, row, d.contextCard()))
+		row = max(d.paintCards(left, row, d.workCard()), d.paintCards(right, row, d.eventsCard(), d.diskCard()))
+	} else {
+		row = d.paintCards(p, row, d.spendCard(), d.contextCard(), d.workCard(), d.eventsCard(), d.diskCard())
+	}
+	return d.paintCards(p, row, d.toolsCard(), d.modelsCard())
 }
 
 // paint draws the page and returns the rows used. A zero viewport measures.
 func (d *AgentDetails) paint(p pen) int {
 	data := d.data
-	row := 2
+	// The actions are in the footer, so the title starts the page.
+	if p.width <= 0 {
+		return 0
+	}
 	x := 0
 	if glyph := data.Icon.ForFont(d.nerd()); glyph != "" {
-		x = p.text(0, row, p.width, glyph, data.IconRole, cell.AttrBold) + 1
+		x = p.text(0, 0, p.width, glyph, data.IconRole, cell.AttrBold) + 2
 	}
-	p.text(x, row, p.width-x, data.Title, ui.ColorFg, cell.AttrBold)
-	if data.State != "" && x+rendering.VisibleWidth(data.Title)+rendering.VisibleWidth(data.State)+4 <= p.width {
-		p.right(0, row, p.width, data.State, data.IconRole, cell.AttrBold)
+	header := inner(p, x, p.width-x)
+	row := header.flow(0, data.Title, ui.ColorFg, cell.AttrBold)
+	if data.State != "" {
+		if row == 1 && rendering.VisibleWidth(data.Title)+rendering.VisibleWidth(data.State)+2 <= header.width {
+			header.right(0, 0, header.width, data.State, data.IconRole, cell.AttrBold)
+		} else {
+			row = header.flow(row, data.State, data.IconRole, cell.AttrBold)
+		}
 	}
-	row++
 	if data.Subtitle != "" {
-		p.text(x, row, p.width-x, data.Subtitle, ui.ColorMuted, 0)
-		row++
+		row = header.flow(row, data.Subtitle, ui.ColorActivityText, 0)
 	}
 	row++
+	ready := !data.Read.IsZero() && data.Problem == ""
 	switch {
 	case data.Problem != "":
-		p.text(0, row, p.width, data.Problem, ui.ColorError, 0)
-		row += 2
+		row = p.flow(row, data.Problem, ui.ColorError, 0) + 1
 	case data.Loading && data.Read.IsZero():
-		p.text(0, row, p.width, "Reading this agent's history…", ui.ColorMuted, 0)
-		row += 2
-	case !data.Read.IsZero():
+		row = p.flow(row, "Reading this agent's history…", ui.ColorMuted, 0) + 1
+	case ready:
 		row = d.paintStats(p, row)
-		columns := 1
-		if p.width >= 96 {
-			columns = 2
-		}
-		row = d.paintCards(p, row, []card{
-			d.spendCard(), d.contextCard(),
-			d.workCard(), d.eventsCard(),
-			d.toolsCard(), d.diskCard(),
-		}, columns)
-		row = d.paintCards(p, row, []card{d.modelsCard()}, 1)
 		if unreadable := data.Report.Unreadable; unreadable > 0 {
-			p.text(0, row, p.width, fmt.Sprintf("Crude could not read %d of this agent's files. Their numbers are not shown.", unreadable), ui.ColorWarning, 0)
-			row += 2
+			row = p.flow(row, fmt.Sprintf("Crude could not read %d of this agent's files. Their numbers are not shown.", unreadable), ui.ColorWarning, 0) + 1
 		}
 	}
 	if len(data.Facts) > 0 {
-		row = d.paintCards(p, row, []card{{icon: "\uf05a", title: "Details", body: d.paintFacts}}, 1)
+		row = d.paintCards(p, row, factsCard("\uf2bb", "Details", data.Facts))
+	}
+	if ready {
+		row = d.paintActivity(p, row)
+	}
+	if len(data.Usage) > 0 {
+		row = d.paintCards(p, row, factsCard("\uf080", "Usage by scope", data.Usage))
 	}
 	return row
 }
@@ -135,28 +162,30 @@ func (d *AgentDetails) paintStats(p pen, row int) int {
 	type stat struct{ icon, label, value, caption string }
 	stats := []stat{
 		{"\uf155", "Spent", USD(r.CostUSD), priced},
-		{"\uf0e4", "Tokens", Tokens(r.InputTokens + r.OutputTokens), Tokens(r.CachedTokens) + " from cache"},
+		{"\uf0ec", "Tokens", Tokens(r.InputTokens + r.OutputTokens), Tokens(r.CachedTokens) + " from cache"},
 		{"\uf086", "Messages", Count(int64(r.Prompts + r.Steering)), plural(r.Steering, "steer")},
 		{"\uf0a0", "On disk", rendering.FormatBytes(disk), plural(r.Subagents, "subagent")},
 	}
+	const gap = 2
 	columns := tileColumns(p.width)
-	gap := 2
-	tileW := max(8, (p.width-(columns-1)*gap)/columns)
-	for index, t := range stats {
-		col := (index % columns) * (tileW + gap)
-		top := row + (index/columns)*4
-		for line := range 3 {
-			p.glyph(col, top+line, '▎', ui.ColorAccent)
+	tileW := (p.width - (columns-1)*gap) / columns
+	for start := 0; start < len(stats); start += columns {
+		bottom := row
+		for i, t := range stats[start : start+columns] {
+			col := i * (tileW + gap)
+			tile := inner(p, col+2, tileW-2)
+			x := tile.text(0, row, tile.width, d.glyph(t.icon), ui.ColorAccent, 0)
+			next := inner(tile, x, tile.width-x).flow(row, t.label, ui.ColorActivityText, 0)
+			next = tile.flow(next, t.value, ui.ColorFg, cell.AttrBold)
+			next = tile.flow(next, t.caption, ui.ColorActivityText, 0)
+			for y := row; y < next; y++ {
+				p.glyph(col, y, '▎', ui.ColorAccent)
+			}
+			bottom = max(bottom, next)
 		}
-		x := col + 2
-		if icon := d.glyph(t.icon); icon != "" {
-			x = p.text(x, top, tileW-2, icon, ui.ColorAccent, 0)
-		}
-		p.text(x, top, col+tileW-x, t.label, ui.ColorMuted, 0)
-		p.text(col+2, top+1, tileW-2, t.value, ui.ColorFg, cell.AttrBold)
-		p.text(col+2, top+2, tileW-2, t.caption, ui.ColorMuted, 0)
+		row = bottom + 1
 	}
-	return row + ((len(stats)+columns-1)/columns)*4
+	return row
 }
 
 // brailleDots are the braille bits of a cell's left and right columns, top
@@ -199,6 +228,9 @@ func brailleArea(values []float64, peak float64, width, height int) [][]rune {
 func (d *AgentDetails) paintArea(p pen, row, height int, values []float64, peak float64, top string, role ui.SemanticColor) int {
 	gutter := max(rendering.VisibleWidth(top), 2) + 1
 	width := max(4, p.width-gutter)
+	if row+height < p.offset || row >= p.offset+p.viewport {
+		return row + height + 1
+	}
 	grid := brailleArea(values, peak, width, height)
 	p.right(0, row, gutter-1, top, ui.ColorMuted, 0)
 	p.right(0, row+height-1, gutter-1, "0", ui.ColorMuted, 0)
@@ -239,15 +271,33 @@ func (d *AgentDetails) paintBars(p pen, row, height int, values []float64, peak 
 	return row + height
 }
 
-// paintTimeAxis labels the first and last time under a chart.
-func (d *AgentDetails) paintTimeAxis(p pen, row, offset int, first, last int64) {
+// Give the legend a separate line when it would collide with either date.
+func (d *AgentDetails) paintTimeAxis(p pen, row, offset int, first, last int64, legend string) int {
 	now := d.now()
-	if first > 0 {
-		p.text(offset, row, p.width-offset, Day(time.Unix(0, first), now)+" "+time.Unix(0, first).Format("15:04"), ui.ColorMuted, 0)
+	stamp := func(at int64) string {
+		if at <= 0 {
+			return ""
+		}
+		t := time.Unix(0, at)
+		return Day(t, now) + " " + t.Format("15:04")
 	}
-	if last > 0 {
-		p.right(0, row, p.width, Day(time.Unix(0, last), now)+" "+time.Unix(0, last).Format("15:04"), ui.ColorMuted, 0)
+	left, right := stamp(first), stamp(last)
+	if left == right {
+		right = ""
 	}
+	lw, rw := rendering.VisibleWidth(left), rendering.VisibleWidth(right)
+	if offset+lw+rw+2 > p.width {
+		offset = 0
+	}
+	if legend != "" {
+		w := rendering.VisibleWidth(legend)
+		if lw+rw+w+4 <= p.width {
+			p.text(lw+(p.width-lw-rw-w)/2, row, w, legend, ui.ColorFg, 0)
+		} else {
+			row = p.flow(row, legend, ui.ColorFg, 0)
+		}
+	}
+	return inner(p, offset, p.width-offset).pair(row, left, right, ui.ColorActivityText, 0)
 }
 
 func (d *AgentDetails) spendCard() card {
@@ -255,8 +305,7 @@ func (d *AgentDetails) spendCard() card {
 	c := card{icon: "\uf201", title: "Spend over time"}
 	if len(spend) == 0 {
 		c.body = func(p pen, row int) int {
-			p.text(0, row, p.width, "No priced requests yet.", ui.ColorMuted, 0)
-			return row + 1
+			return p.flow(row, "No priced requests yet.", ui.ColorMuted, 0)
 		}
 		return c
 	}
@@ -265,12 +314,11 @@ func (d *AgentDetails) spendCard() card {
 		values[i] = point.Value
 	}
 	total := values[len(values)-1]
-	c.note = plural(len(spend), "priced request")
+	c.note = plural(d.data.Report.Requests-d.data.Report.UnknownCost, "priced request")
 	c.body = func(p pen, row int) int {
 		top := USD(total)
 		next := d.paintArea(p, row, 5, values, total, top, ui.ColorAccent)
-		d.paintTimeAxis(p, next, rendering.VisibleWidth(top)+1, spend[0].At, spend[len(spend)-1].At)
-		return next + 1
+		return d.paintTimeAxis(p, next, rendering.VisibleWidth(top)+1, spend[0].At, spend[len(spend)-1].At, "")
 	}
 	return c
 }
@@ -289,11 +337,10 @@ func contextRole(share float64) ui.SemanticColor {
 
 func (d *AgentDetails) contextCard() card {
 	points := d.data.Report.Context
-	c := card{icon: "\uf2db", title: "Context use"}
+	c := card{icon: "\uf0e4", title: "Context use"}
 	if len(points) == 0 {
 		c.body = func(p pen, row int) int {
-			p.text(0, row, p.width, "No context use is recorded.", ui.ColorMuted, 0)
-			return row + 1
+			return p.flow(row, "No context use is recorded.", ui.ColorMuted, 0)
 		}
 		return c
 	}
@@ -329,9 +376,10 @@ func (d *AgentDetails) contextCard() card {
 		if window == 0 {
 			legend = "peak " + Tokens(int64(peak))
 		}
-		d.paintTimeAxis(p, next, 0, points[0].At, last.At)
-		p.text(max(0, p.width/2-rendering.VisibleWidth(legend)/2), next, rendering.VisibleWidth(legend), legend, ui.ColorMuted, 0)
-		return next + 1
+		for x := range p.width {
+			p.glyph(x, next, '─', ui.ColorBorder)
+		}
+		return d.paintTimeAxis(p, next+1, 0, points[0].At, last.At, legend)
 	}
 	return c
 }
@@ -361,14 +409,13 @@ func columnsOf(values []float64, width int, peak bool) []float64 {
 func (d *AgentDetails) workCard() card {
 	r := d.data.Report
 	total := r.Prompts + r.Steering
-	c := card{icon: "\uf14e", title: "How you worked"}
+	c := card{icon: "\uf073", title: "How you worked"}
 	if total > 0 {
 		c.note = fmt.Sprintf("%d%% steering", r.Steering*100/total)
 	}
 	c.body = func(p pen, row int) int {
 		if total == 0 {
-			p.text(0, row, p.width, "You have not sent a prompt to this agent.", ui.ColorMuted, 0)
-			return row + 1
+			return p.flow(row, "You have not sent a prompt to this agent.", ui.ColorMuted, 0)
 		}
 		busiest, busiestCount := 0, 0
 		hours := make([]float64, 24)
@@ -390,23 +437,28 @@ func (d *AgentDetails) workCard() card {
 			}
 			p.glyph(i, row, '▆', role)
 		}
-		p.text(0, row+1, p.width, fmt.Sprintf("%s · %s", plural(r.Prompts, "prompt"), plural(r.Steering, "steer")), ui.ColorMuted, 0)
-		row += 3
-		p.text(0, row, p.width, fmt.Sprintf("By hour · busiest %02d:00", busiest), ui.ColorFg, 0)
-		next := d.paintBars(p, row+1, 3, hours, float64(busiestCount), func(i int, _ float64) ui.SemanticColor {
-			if i == busiest {
-				return ui.ColorAccent2
+		row = inner(p, 0, barW).pair(row+1, plural(r.Prompts, "prompt"), plural(r.Steering, "steer"), ui.ColorFg, 0) + 1
+		row = p.flow(row, fmt.Sprintf("By hour · busiest %02d:00", busiest), ui.ColorFg, 0)
+		// At the minimum pane width the scrollbar takes the 24th cell.
+		// Split at noon rather than losing the last hour of the day.
+		span := 24
+		if p.width < span {
+			span = 12
+		}
+		for start := 0; start < len(hours); start += span {
+			axis := d.paintBars(p, row, 3, hours[start:start+span], float64(busiestCount), func(i int, _ float64) ui.SemanticColor {
+				if start+i == busiest {
+					return ui.ColorAccent2
+				}
+				return ui.ColorAccent
+			})
+			step := min(2, max(1, p.width/span))
+			for hour := 0; hour < span; hour += 6 {
+				p.text(hour*step, axis, 2, fmt.Sprintf("%02d", start+hour), ui.ColorMuted, 0)
 			}
-			return ui.ColorAccent
-		})
-		step := 1
-		if 48 <= p.width {
-			step = 2
+			row = axis + 1
 		}
-		for _, hour := range []int{0, 6, 12, 18} {
-			p.text(hour*step, next, 2, fmt.Sprintf("%02d", hour), ui.ColorMuted, 0)
-		}
-		row = next + 2
+		row++
 		days := r.PromptDays
 		if len(days) == 0 {
 			return row
@@ -419,68 +471,78 @@ func (d *AgentDetails) workCard() card {
 		}
 		p.text(0, row, p.width, fmt.Sprintf("Last %d days", len(days)), ui.ColorFg, 0)
 		if peak == 0 {
-			p.text(0, row+1, p.width, "No messages in this period.", ui.ColorMuted, 0)
-			return row + 2
+			return p.flow(row+1, "No messages in this period.", ui.ColorMuted, 0)
 		}
-		next = d.paintBars(p, row+1, 3, values, peak, func(i int, _ float64) ui.SemanticColor {
+		next := d.paintBars(p, row+1, 3, values, peak, func(i int, _ float64) ui.SemanticColor {
 			if i == len(values)-1 {
 				return ui.ColorAccent2
 			}
 			return ui.ColorAccent
 		})
-		step = 1
-		if len(values)*2 <= p.width {
-			step = 2
-		}
+		step := min(2, max(1, p.width/len(values)))
 		first, _ := time.ParseInLocation("2006-01-02", days[0].Day, time.Local)
-		p.text(0, next, p.width, Day(first, d.now()), ui.ColorMuted, 0)
-		p.right(0, next, (len(values)-1)*step+1, "today", ui.ColorMuted, 0)
-		return next + 1
+		axis := inner(p, 0, min(p.width, len(values)*step))
+		return axis.pair(next, Day(first, d.now()), "today", ui.ColorActivityText, 0)
 	}
 	return c
 }
 
-// shareRow is one labelled bar of a ranked list.
+// shareRow keeps the same reading order for events, tools and models.
 type shareRow struct {
-	label  string
-	value  int
-	note   string
-	role   ui.SemanticColor
-	symbol string
+	label, amount, note string
+	share               float64
+	role, noteRole      ui.SemanticColor
 }
 
-// paintRanked draws labelled bars against the largest value: label, bar,
-// count, then an optional note in the error color.
-func (d *AgentDetails) paintRanked(p pen, row int, rows []shareRow) int {
-	peak, labelW, countW, noteW := 0, 0, 0, 0
+// Size the columns from the data, not a sample string. A narrow table moves
+// names above their bars, then notes below them. All bars keep the same scale.
+func paintShares(p pen, row int, rows []shareRow) int {
+	labelW, amountW, noteW := 0, 0, 0
 	for _, r := range rows {
-		peak = max(peak, r.value)
-		labelW = max(labelW, rendering.VisibleWidth(d.glyph(r.symbol)+r.label))
-		countW = max(countW, rendering.VisibleWidth(Count(int64(r.value))))
+		labelW = max(labelW, rendering.VisibleWidth(r.label))
+		amountW = max(amountW, rendering.VisibleWidth(r.amount))
 		if r.note != "" {
-			noteW = max(noteW, rendering.VisibleWidth(r.note)+1)
+			noteW = max(noteW, 2+rendering.VisibleWidth(r.note))
 		}
 	}
-	labelW = min(labelW, max(8, p.width/2))
-	barW := max(3, min(28, p.width-labelW-countW-3-noteW))
+	const minBar = 5
+	barX := labelW + 2
+	if barX+minBar+2+amountW+noteW > p.width {
+		barX = 0
+	}
+	if minBar+2+amountW+noteW > p.width {
+		noteW = 0
+	}
+	barW := min(48, p.width-barX-2-amountW-noteW)
 	for _, r := range rows {
-		x := 0
-		if icon := d.glyph(r.symbol); icon != "" {
-			x = p.text(0, row, labelW, icon, r.role, 0)
+		if barX == 0 {
+			row = p.flow(row, r.label, ui.ColorFg, cell.AttrBold)
+		} else {
+			p.text(0, row, labelW, r.label, ui.ColorFg, 0)
 		}
-		p.text(x, row, labelW-x, r.label, ui.ColorFg, 0)
-		share := 0.0
-		if peak > 0 {
-			share = float64(r.value) / float64(peak)
+		if barW < 1 {
+			p.bar(0, row, p.width, r.share, r.role)
+			row = p.flow(row+1, r.amount, ui.ColorFg, 0)
+		} else {
+			amountX := barX + barW + 2
+			if p.visible(row) {
+				p.bar(barX, row, barW, r.share, r.role)
+				p.right(amountX, row, amountW, r.amount, ui.ColorFg, 0)
+				if noteW > 0 {
+					p.text(amountX+amountW+2, row, noteW-2, r.note, r.noteRole, 0)
+				}
+			}
+			row++
 		}
-		p.bar(labelW+1, row, barW, share, r.role)
-		p.right(labelW+2+barW, row, countW, Count(int64(r.value)), ui.ColorMuted, 0)
-		if r.note != "" {
-			p.text(labelW+3+barW+countW, row, noteW, r.note, ui.ColorError, 0)
+		if noteW == 0 && r.note != "" {
+			row = p.flow(row, r.note, r.noteRole, 0)
 		}
-		row++
 	}
 	return row
+}
+
+func countShare(label string, count, peak int, role ui.SemanticColor) shareRow {
+	return shareRow{label: label, amount: Count(int64(count)), share: float64(count) / float64(max(1, peak)), role: role}
 }
 
 func (d *AgentDetails) eventsCard() card {
@@ -489,33 +551,38 @@ func (d *AgentDetails) eventsCard() card {
 	for _, e := range r.Errors {
 		failed += e.Count
 	}
-	return card{icon: "\uf0e7", title: "Events", note: requests(r.Requests), body: func(p pen, row int) int {
-		return d.paintRanked(p, row, []shareRow{
-			{label: "Prompts", value: r.Prompts, role: ui.ColorAccent, symbol: "\uf007"},
-			{label: "Steering", value: r.Steering, role: ui.ColorAccent2, symbol: "\uf14e"},
-			{label: "Replies", value: r.Replies, role: ui.ColorAccent, symbol: "\uf27a"},
-			{label: "Tool calls", value: r.ToolCalls, role: ui.ColorAccent, symbol: "\uf0ad"},
-			{label: "Tool errors", value: r.ToolErrors, role: ui.ColorError, symbol: "\uf071"},
-			{label: "Failed requests", value: failed, role: ui.ColorError, symbol: "\uf00d"},
+	peak := max(r.Prompts, r.Steering, r.Replies, r.ToolCalls, r.ToolErrors, failed)
+	return card{icon: ui.PerformanceIcon.Nerd, title: "Events", note: requests(r.Requests), body: func(p pen, row int) int {
+		return paintShares(p, row, []shareRow{
+			countShare("Prompts", r.Prompts, peak, ui.ColorAccent),
+			countShare("Steering", r.Steering, peak, ui.ColorAccent2),
+			countShare("Replies", r.Replies, peak, ui.ColorAccent),
+			countShare("Tool calls", r.ToolCalls, peak, ui.ColorAccent2),
+			countShare("Tool errors", r.ToolErrors, peak, ui.ColorError),
+			countShare("Failed requests", failed, peak, ui.ColorError),
 		})
 	}}
 }
 
 func (d *AgentDetails) toolsCard() card {
 	tools := d.data.Report.Tools
-	return card{icon: "\uf0ad", title: "Tools", body: func(p pen, row int) int {
+	return card{icon: "\uf0ad", title: "Tools", note: plural(d.data.Report.ToolCalls, "call"), body: func(p pen, row int) int {
 		if len(tools) == 0 {
-			p.text(0, row, p.width, "This agent has not used a tool.", ui.ColorMuted, 0)
-			return row + 1
+			return p.flow(row, "This agent has not used a tool.", ui.ColorMuted, 0)
+		}
+		peak := 0
+		for _, tool := range tools {
+			peak = max(peak, tool.Calls)
 		}
 		rows := make([]shareRow, len(tools))
 		for i, tool := range tools {
-			rows[i] = shareRow{label: tool.Name, value: tool.Calls, role: ui.ColorAccent}
+			rows[i] = countShare(tool.Name, tool.Calls, peak, seriesColor(i))
 			if tool.Errors > 0 {
-				rows[i].note = fmt.Sprintf("%d failed", tool.Errors)
+				rows[i].note = Count(int64(tool.Errors)) + " failed"
+				rows[i].noteRole = ui.ColorError
 			}
 		}
-		return d.paintRanked(p, row, rows)
+		return paintShares(p, row, rows)
 	}}
 }
 
@@ -524,8 +591,7 @@ func (d *AgentDetails) diskCard() card {
 	total := r.DatabaseBytes + r.SubagentBytes + r.FolderBytes
 	return card{icon: "\uf0a0", title: "Disk use", note: rendering.FormatBytes(total), body: func(p pen, row int) int {
 		if total <= 0 {
-			p.text(0, row, p.width, "Nothing is saved on disk yet.", ui.ColorMuted, 0)
-			return row + 1
+			return p.flow(row, "Nothing is saved on disk yet.", ui.ColorMuted, 0)
 		}
 		parts := []struct {
 			label string
@@ -552,65 +618,77 @@ func (d *AgentDetails) diskCard() card {
 				continue
 			}
 			p.glyph(0, row, '●', part.role)
-			p.text(2, row, p.width-2, part.label, ui.ColorFg, 0)
-			p.right(0, row, p.width, fmt.Sprintf("%s  %3.0f%%", rendering.FormatBytes(part.bytes), float64(part.bytes)*100/float64(total)), ui.ColorMuted, 0)
-			row++
+			size := fmt.Sprintf("%s  %3.0f%%", rendering.FormatBytes(part.bytes), float64(part.bytes)*100/float64(total))
+			row = inner(p, 2, p.width-2).pair(row, part.label, size, ui.ColorFg, 0)
 		}
 		return row
 	}}
+}
+
+// Alternating ink separates adjacent bars without adding spacer rows.
+func seriesColor(index int) ui.SemanticColor {
+	if index%2 == 1 {
+		return ui.ColorAccent2
+	}
+	return ui.ColorAccent
 }
 
 func (d *AgentDetails) modelsCard() card {
 	r := d.data.Report
-	return card{icon: "\uf085", title: "Models", note: plural(len(r.Models), "model"), body: func(p pen, row int) int {
+	return card{icon: "\uf1b3", title: "Models", note: plural(len(r.Models), "model"), body: func(p pen, row int) int {
 		if len(r.Models) == 0 {
-			p.text(0, row, p.width, "No model requests are recorded.", ui.ColorMuted, 0)
-			return row + 1
+			return p.flow(row, "No model requests are recorded.", ui.ColorMuted, 0)
 		}
-		nameW := 8
-		for _, model := range r.Models {
-			nameW = max(nameW, rendering.VisibleWidth(modelName(model)))
-		}
-		nameW = min(nameW, max(8, p.width/2))
-		barW := max(4, min(24, p.width-nameW-28))
-		for _, model := range r.Models {
-			p.text(0, row, nameW, modelName(model), ui.ColorFg, 0)
-			share := 0.0
-			if r.CostUSD > 0 {
-				share = model.CostUSD / r.CostUSD
+		rows := make([]shareRow, len(r.Models))
+		for i, model := range r.Models {
+			name := modelName(model)
+			if model.ProviderID != "" {
+				name = model.ProviderID + " / " + name
 			}
-			p.bar(nameW+2, row, barW, share, ui.ColorAccent)
-			p.text(nameW+3+barW, row, p.width, fmt.Sprintf("%s · %s · %s in", USD(model.CostUSD), requests(model.Requests), Tokens(model.InputTokens)), ui.ColorMuted, 0)
-			row++
+			rows[i] = shareRow{label: name, amount: USD(model.CostUSD), role: seriesColor(i),
+				note: requests(model.Requests) + " · " + Tokens(model.InputTokens) + " in · " + Tokens(model.OutputTokens) + " out", noteRole: ui.ColorActivityText}
+			if r.CostUSD > 0 {
+				rows[i].share = model.CostUSD / r.CostUSD
+			}
 		}
-		return row
+		return paintShares(p, row, rows)
 	}}
 }
 
-func (d *AgentDetails) paintFacts(p pen, row int) int {
-	labelW := 0
-	for _, fact := range d.data.Facts {
-		if fact.Label != "" {
-			labelW = max(labelW, rendering.VisibleWidth(fact.Label))
-		}
-	}
-	labelW = min(labelW, max(10, p.width/3))
-	first := true
-	for _, fact := range d.data.Facts {
-		switch {
-		case fact.Label == "" && fact.Value == "":
-		case fact.Label == "":
-			if !first {
-				row++
+// Short facts share a value column. Put long labels and prose above the
+// value on small screens rather than squeezing the reader into a gutter.
+func factsCard(icon, title string, facts []DetailFact) card {
+	return card{icon: icon, title: title, body: func(p pen, row int) int {
+		labelW := 0
+		for _, fact := range facts {
+			if w := rendering.VisibleWidth(fact.Label); w <= p.width/3 {
+				labelW = max(labelW, w)
 			}
-			p.text(0, row, p.width, fact.Value, ui.ColorAccent2, cell.AttrBold)
-			row++
-		default:
-			p.text(0, row, labelW, fact.Label, ui.ColorMuted, 0)
-			p.text(labelW+2, row, p.width-labelW-2, fact.Value, fact.Role, 0)
-			row++
 		}
-		first = false
-	}
-	return row
+		for i, fact := range facts {
+			if fact.Heading {
+				if i > 0 {
+					row++
+				}
+				row = p.flow(row, fact.Value, ui.ColorAccent2, cell.AttrBold)
+				continue
+			}
+			role := fact.Role
+			if role == ui.ColorMuted {
+				role = ui.ColorActivityText
+			}
+			indent := labelW + 2
+			switch {
+			case fact.Label == "":
+				indent = 0
+			case rendering.VisibleWidth(fact.Label) > labelW || (p.width-indent < 36 && rendering.VisibleWidth(fact.Value) > p.width-indent):
+				row = p.flow(row, fact.Label, ui.ColorAccent, cell.AttrBold)
+				indent = 0
+			default:
+				p.text(0, row, labelW, fact.Label, ui.ColorMuted, 0)
+			}
+			row = inner(p, indent, min(96, p.width-indent)).flow(row, fact.Value, role, 0)
+		}
+		return row
+	}}
 }

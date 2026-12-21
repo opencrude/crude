@@ -67,6 +67,9 @@ func (header *sectionHeader) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.Pai
 	if r.Empty() {
 		return
 	}
+	head, rest := s.list.list.SelectionHeader().Split(r, 12)
+	s.list.list.SelectionHeader().Paint(buf, ox, oy, head, s.tokens)
+	r = rest
 	title := "Recent workspaces"
 	meta := fmt.Sprintf("%d", len(s.filtered))
 	if s.Query() != "" {
@@ -87,11 +90,13 @@ func (header *sectionHeader) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.Pai
 		buf.WriteString(tx+left, ty, rendering.TruncateVisual(meta, r.W-left, "…"), s.tokens.Color(ui.ColorMuted), cell.NoColor, 0)
 	}
 }
-func (header *sectionHeader) Handle(_ ui.EventContext, event ui.Event) ui.EventResult {
+func (header *sectionHeader) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	if event.Kind == ui.EventMouseWheel {
 		return header.owner.search.forwardWheel(event.MouseWheel)
 	}
-	return ui.EventResult{}
+	selection := header.owner.list.list.SelectionHeader()
+	head, _ := selection.Split(ui.Rect{W: header.Bounds().W, H: 1}, 12)
+	return selection.Handle(ctx, event, head)
 }
 func (header *sectionHeader) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleLabel, Label: "Recent workspaces"}

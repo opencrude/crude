@@ -31,6 +31,9 @@ func TestBuiltinFetchUsesOrdinaryMCPPathWithPagesAndActionableFailures(t *testin
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
+		if r.URL.RawQuery != "" {
+			t.Error("local find term left the client")
+		}
 		if r.URL.Path == "/blocked" {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -64,6 +67,14 @@ func TestBuiltinFetchUsesOrdinaryMCPPathWithPagesAndActionableFailures(t *testin
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("paging refetched %d times", calls.Load())
+	}
+	found, err := manager.Call(t.Context(), fetch, map[string]any{"url": server.URL, "find": "CONTENT", "offset": 200001, "limit": 100})
+	if err != nil || found.IsError || len(found.Content) != 1 || !strings.Contains(found.Content[0].Text, "Match at character 200007") || len(found.Content[0].Text) > 450 {
+		t.Fatalf("targeted source read failed: %v", err)
+	}
+	missing, err := manager.Call(t.Context(), fetch, map[string]any{"url": server.URL, "find": "absent-symbol"})
+	if err != nil || missing.IsError || !strings.Contains(missing.Content[0].Text, "No match") || calls.Load() != 1 {
+		t.Fatal("missing symbol returned the document or repeated a network read")
 	}
 	result, err := manager.Call(t.Context(), fetch, map[string]any{"url": server.URL + "/blocked"})
 	if err != nil || !result.IsError || len(result.Content) != 1 || !strings.Contains(result.Content[0].Text, "HTTP 403") {

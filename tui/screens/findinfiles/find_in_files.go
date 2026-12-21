@@ -103,6 +103,7 @@ type Screen struct {
 	wordToggle     *ui.ToggleButton
 	regexToggle    *ui.ToggleButton
 	status         *ui.Label
+	selectionRow   ui.Rect
 	list           *findList
 	scrollbar      *ui.ScrollbarControl
 	preview        *previewPane
@@ -774,7 +775,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.replaceActions.Layout(ctx, ui.Rect{X: fieldW + 1, Y: row, W: max(0, r.W-fieldW-1), H: 1})
 		row++
 	}
-	s.status.Layout(ctx, ui.Rect{X: 0, Y: row, W: r.W, H: 1})
+	status := ui.Rect{Y: row, W: r.W, H: 1}
+	s.selectionRow, status = s.list.list.SelectionHeader().Split(status, 12)
+	s.status.Layout(ctx, status)
 	row++
 
 	s.listY0 = row
@@ -820,9 +823,12 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 	if !bar.IsDefault() && toolbarH > 0 {
 		ui.FillRect(buf, originX, originY, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: toolbarH}, cell.BlankCell(bar))
 	}
+	s.list.list.SelectionHeader().Paint(buf, originX+r.X, originY+r.Y, s.selectionRow, s.tokens)
 }
 
-func (s *Screen) Handle(_ ui.EventContext, _ ui.Event) ui.EventResult { return ui.EventResult{} }
+func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	return s.list.list.SelectionHeader().Handle(ctx, event, s.selectionRow)
+}
 
 func (s *Screen) handleSearchKey(ctx ui.EventContext, key tea.KeyPressMsg) (ui.EventResult, bool) {
 	if ui.IsReplaceAllChord(key) && s.mode == ModeReplace {

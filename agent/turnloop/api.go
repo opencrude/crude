@@ -58,6 +58,11 @@ type completionResult struct {
 	ResponseReference          *provider.ResponseReference
 	ResponseContinuationReason string
 	nativeReplayRecovered      bool
+	videoDelivery              provider.VideoDelivery
+	audioOmitted               bool
+	imagesOmitted              bool
+	pdfOmitted                 bool
+	videoOmitted               bool
 }
 
 func (r completionResult) hasOutput() bool {
@@ -125,6 +130,7 @@ func (a *Agent) completeStream(
 }
 
 type completionRequestOptions struct {
+	codexVideo      *provider.CodexVideo
 	boundary        provider.ClientOption
 	toolChoice      any
 	maxOutputTokens int
@@ -215,6 +221,11 @@ func (a *Agent) completeStreamWithOptions(
 		return completionResult{}, err
 	}
 
+	provider.WithMediaSource(canonical, a.MediaReadPolicy.ReplayPreview, func(hash string) { prefixHash = hash })(client)
+	if !requestOptions.compaction && len(tools) > 0 {
+		provider.WithLocalVideoReads(a.MediaReadPolicy.CanReadVideo)(client)
+		provider.WithCodexVideo(requestOptions.codexVideo)(client)
+	}
 	if requestOptions.boundary != nil {
 		requestOptions.boundary(client)
 	}
@@ -222,7 +233,7 @@ func (a *Agent) completeStreamWithOptions(
 	a.logger.Info("LLM", "prompt", "model", a.Model, "protocol", a.Provider.ProtocolID(), "msgs", len(msgs), "tools", len(tools))
 
 	result, consumeErr := a.consumeStream(
-		ctx, client, &req, prefixHash, streamStart,
+		ctx, client, &req, &prefixHash, streamStart,
 		emit, emitThinking, onToolCallStart, onToolCallDelta,
 	)
 	if requestOptions.boundary == nil && consumeErr != nil && !result.hasOutput() && ctx.Err() == nil {
@@ -332,7 +343,7 @@ func (a *Agent) consumeStream(
 	ctx context.Context,
 	client *provider.Client,
 	req *provider.ChatRequest,
-	prefixHash string,
+	prefixHash *string,
 	streamStart time.Time,
 	emit func(string),
 	emitThinking func(reasoning.Delta),
@@ -373,9 +384,14 @@ func (a *Agent) consumeStream(
 
 	firstTokenLogged := false
 	finish := func() {
+		result.videoDelivery = stream.VideoDelivery()
+		result.audioOmitted = stream.OmittedInput(provider.ModalityAudio)
+		result.imagesOmitted = stream.OmittedInput(provider.ModalityImage)
+		result.pdfOmitted = stream.OmittedInput(provider.ModalityPDF)
+		result.videoOmitted = stream.OmittedInput(provider.ModalityVideo)
 		result.Content = content.String()
 		result.ReasoningContent = trace
-		result.ProviderItems = provider.StampProviderItems(provider.CanonicalizeProviderItems(result.ProviderItems), a.Provider, a.Model, prefixHash)
+		result.ProviderItems = provider.StampProviderItems(provider.CanonicalizeProviderItems(result.ProviderItems), a.Provider, a.Model, *prefixHash)
 		result.ToolCalls = finalizeToolCalls(toolCalls)
 		if a.Provider.ProtocolID() == "openai" {
 			for i := range result.ToolCalls {
@@ -428,7 +444,7 @@ func (a *Agent) consumeStream(
 		if req.ResponseContinuationScope != "" {
 			if update.ContinuationID != "" {
 				result.ResponseReference = &provider.ResponseReference{ID: update.ContinuationID, Scope: req.ResponseContinuationScope,
-					InputHash: prefixHash}
+					InputHash: *prefixHash}
 			}
 			if update.ContinuationReason != "" {
 				result.ResponseContinuationReason = update.ContinuationReason

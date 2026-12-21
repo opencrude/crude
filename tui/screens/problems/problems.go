@@ -172,6 +172,7 @@ type Screen struct {
 	wrapRoom      int
 	query         textsearch.Filter
 	inset         int
+	ruleInset     int
 	link, refresh *statusLinkControl
 	focus         func(ui.ComponentID)
 }
@@ -576,6 +577,7 @@ func filterWidth(width int) int {
 }
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	s.ruleInset = ctx.DockInset
 	changed := s.Bounds().W != r.W || s.Bounds().H != r.H
 	s.SetBounds(r)
 	top := s.contentStart()
@@ -602,7 +604,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	ruleY := s.contentStart() - 1
 	if ruleY < r.H {
 		rule := ui.FirstRune(t.Glyphs().BorderH, '-')
-		for x := 0; x < r.W; x++ {
+		for x := -s.ruleInset; x < r.W+s.ruleInset; x++ {
 			buf.Set(ox+r.X+x, oy+r.Y+ruleY, cell.NewCell(rule, t.Color(ui.ColorBorder), bg, 0))
 		}
 	}

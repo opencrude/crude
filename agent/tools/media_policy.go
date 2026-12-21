@@ -109,6 +109,7 @@ type MediaReadPolicy struct {
 	// Modalities is the exact per-turn override. Nil inherits the catalog;
 	// an explicit empty slice disables every media modality.
 	Modalities []string
+	replay     previewCache
 }
 
 // mediaRefusal renders the explicit, actionable refusal for a binary the
@@ -147,6 +148,15 @@ func (p *MediaReadPolicy) tryMediaAttachment(ctx context.Context, path string, l
 			data, err := readMediaBounded(path, provider.MaxImageFileSizeFor(p.Model))
 			if err != nil {
 				return true, fmt.Sprintf("Error: reading %s: %v", path, err), nil
+			}
+			// Keep the immutable source for interval reads. Only the outgoing
+			// request substitutes frames on an image-only transport. Explicit
+			// previews and disabled video inputs never retain a recording.
+			if !preview && start == 0 && modality == provider.ModalityVideo {
+				part := provider.ContentPart{Type: modality, MimeType: mime, Filename: baseNameOf(path), Data: data}
+				if p.CanReadVideo(part) {
+					return true, fmt.Sprintf("%s: local video for frame inspection (%s, %d bytes).", path, mime, len(data)), []provider.ContentPart{part}
+				}
 			}
 			summary, parts, err := p.Preview(ctx, mime, data, start)
 			if err != nil && !supported {

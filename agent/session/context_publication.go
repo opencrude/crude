@@ -94,7 +94,7 @@ func independentlyAdmittedContext(messages []provider.ChatMessage) (required, ad
 	for _, message := range messages {
 		independent := message.Collaboration != nil && message.Collaboration.Kind == string(collaboration.EventLifecycleControl) || steering[message.InternalID]
 		if !independent && message.EffectiveOrigin() == provider.OriginRuntimeContext && message.EffectiveVisibility() == provider.VisibilityContextOnly {
-			for _, suffix := range []string{"-references", "-context"} {
+			for _, suffix := range []string{provider.InputReferencesSuffix, "-context"} {
 				if strings.HasSuffix(message.InternalID, suffix) && steering[strings.TrimSuffix(message.InternalID, suffix)] {
 					independent = true
 				}

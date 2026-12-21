@@ -886,7 +886,7 @@ func (m *App) statusTabItems() []statusoverview.Item {
 		}
 		var actions []statuscenter.Action
 		if session := m.ws.SessionsByAgent()[node.ID]; session != nil && !workspace.SessionIsErrand(session) {
-			actions = append(actions, statuscenter.Action{ID: "session:clear:" + session.SessionID, Label: "Clear agent…", Enabled: true})
+			actions = append(actions, statuscenter.Action{ID: "session:clear:" + session.SessionID, Label: "Delete agent…", Enabled: true})
 		}
 		items = append(items, statusoverview.Item{
 			Actions: actions,
@@ -1410,6 +1410,11 @@ func (m *App) statusItemMenu(item statusoverview.Item) *ui.ContextMenuState {
 	menuItems := make([]ui.ContextMenuItem, 0, len(item.Actions)+2)
 	if item.PrimaryEnabled && item.PrimaryAction != "" {
 		menuItems = append(menuItems, ui.ContextMenuItem{Label: item.PrimaryLabel, Action: navigate(item.PrimaryAction)})
+	}
+	if id, ok := strings.CutPrefix(item.ID, "agent:"); ok {
+		if rename := m.liveRenameItem(id); rename.Action != nil {
+			menuItems = append(menuItems, rename)
+		}
 	}
 	menuItems = append(menuItems, ui.ContextMenuItem{Label: "Copy summary", Action: func() { m.copyToClipboard(statusSummaryText(item)) }})
 	if item.NotificationID != "" {

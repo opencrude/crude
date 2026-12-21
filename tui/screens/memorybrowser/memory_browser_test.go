@@ -638,6 +638,40 @@ func TestBrowserEditorUsesPanelWidthAndCompactEvidence(t *testing.T) {
 	}
 }
 
+func TestMemorySelectionHeaderTogglesOnlyResults(t *testing.T) {
+	s, host := browserHost(t, testRecords())
+	paint := func() string { return bufferText(paintHost(host, 68, 16)) }
+	click := func(label string) {
+		t.Helper()
+		text := paint()
+		for y, line := range strings.Split(text, "\n") {
+			if x := strings.Index(line, label); x >= 0 {
+				host.Handle(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+				host.Handle(tea.MouseReleaseMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+				return
+			}
+		}
+		t.Fatalf("no %q in:\n%s", label, text)
+	}
+	if text := paint(); strings.Contains(text, "[ ]") || strings.Contains(text, "0 selected") {
+		t.Fatal(text)
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeySpace})
+	click("[-] 1 selected")
+	if text := paint(); !strings.Contains(text, "[+] 2 selected") || strings.Count(text, "[x]") != 2 || !strings.Contains(text, "Delete 2") {
+		t.Fatal(text)
+	}
+	click("[x]")
+	if s.page != pageBrowse || s.marks().Count() != 1 {
+		t.Fatal("check opened the row or cleared the group")
+	}
+	click("[-] 1 selected")
+	click("[+] 2 selected")
+	if text := paint(); strings.Contains(text, "[ ]") || strings.Contains(text, "[x]") || strings.Contains(text, "Delete 2") {
+		t.Fatal(text)
+	}
+}
+
 func TestCheckedRowsShareOneReview(t *testing.T) {
 	for _, mode := range []string{ModeKnowledge, ModeEpisodes, ModePrompts} {
 		t.Run(mode, func(t *testing.T) {

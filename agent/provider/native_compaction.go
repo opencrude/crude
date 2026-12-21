@@ -229,6 +229,7 @@ func (p *Provider) NativeCheckpoint(ctx context.Context, r NativeCheckpointReque
 		return fallback("This route did not support native compaction at its last check.", false)
 	}
 	req := &ChatRequest{Model: r.Model, Messages: FilterReplayMessages(r.Messages, p), Tools: r.Tools, MaxOutputTokens: r.Limit, ResponseContinuationScope: p.ResponseContinuationScope(r.Model)}
+	req = c.compatibleRequest(ctx, req)
 	// A small proven delta is safe as the first real attempt. A stale anchor
 	// rejection must never trigger an automatic full-history upload.
 	anchored := false

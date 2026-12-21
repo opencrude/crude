@@ -89,6 +89,17 @@ func (m *App) navigationDestinations() []navDestination {
 		work("terminal", "Terminal", "\uf120", "", func() tea.Cmd { m.openTerminalPicker(); return nil }),
 		git,
 		work("palette", "Command Palette", "\uf0e7", "", func() tea.Cmd { _, cmd := m.toggleCommandPalette(); return cmd }))
+	if owner := m.activeSessionDeck(); owner != nil && m.ActiveSession != nil {
+		session := work("session-settings", "Session Settings", "\uf1de", "", func() tea.Cmd {
+			if owner == m.activeSessionDeck() {
+				m.openSessionSettings()
+			}
+			return nil
+		})
+		panel := owner.deck.Active()
+		session.active = panel != nil && panel.ID == sessionSettingsPanelID && owner.deckFocused && !m.sidebarHostVisible()
+		list = append(list, session)
+	}
 	if len(m.Win.GroupIDs()) > 1 {
 		list = append(list, work("panes", "Panes", "\uf0db", "", m.openMainPaneMenu))
 	}

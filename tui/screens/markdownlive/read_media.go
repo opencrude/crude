@@ -103,7 +103,15 @@ func (m *ReadMedia) Paint(buf *surface.CellBuffer, x, y, width int, ctx ui.Paint
 			paintTide(buf, x+part.x, y, w, bg, tokens, ctx.Frame)
 			continue
 		}
-		part.picture.PaintRow(buf, x+part.x, y, part.row, w, ctx.Images.Native(part.picture), bg)
+		if ctx.Images.Native(part.picture) {
+			for j := range w {
+				col := x + part.x + j
+				g := buf.Get(col, y)
+				part.picture.PaintCell(buf, col, y, j, part.row, g.BG, g.Link)
+			}
+		} else {
+			part.picture.PaintRow(buf, x+part.x, y, part.row, w, false, bg)
+		}
 	}
 }
 
@@ -119,7 +127,7 @@ func (m *ReadMedia) Pictures(visit func(*ui.Picture)) {
 	}
 }
 
-// Loading reports a pending inline or block drawing on this row.
+// Loading reports a visible block placeholder that needs animation.
 func (m *ReadMedia) Loading() bool {
 	for _, part := range m.parts {
 		if part.loading {

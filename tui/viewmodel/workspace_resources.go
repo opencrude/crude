@@ -37,6 +37,46 @@ type workspaceResourceTarget struct {
 	items []projectstore.Resource
 }
 
+type unsavedDocumentsMsg struct {
+	owner                shellport.Workspace
+	generation, sequence uint64
+	items                projectstore.Resources
+	err                  error
+}
+
+// Read identities only on activation. The activity badge can be older than
+// the latest edit, and a document need not have a tab in this window.
+func (m *App) openUnsavedDocuments() tea.Cmd {
+	reader, ok := m.ws.(workspaceResourceReader)
+	if !ok {
+		return nil
+	}
+	root := m.ws.RootPath()
+	m.panes.fileOpenSeq++
+	msg := unsavedDocumentsMsg{owner: m.ws, generation: m.workspaces.switchGen.Load(), sequence: m.panes.fileOpenSeq}
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		msg.items, msg.err = reader.ReadWorkspaceResources(ctx, projectstore.IDFromAbsolute(root), root)
+		return msg
+	})
+}
+
+func (m *App) applyUnsavedDocuments(msg unsavedDocumentsMsg) tea.Cmd {
+	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() || msg.sequence != m.panes.fileOpenSeq || m.asyncIOStopped.Load() {
+		return nil
+	}
+	if msg.err != nil || msg.items.DocumentsBusy {
+		m.Feedback.NotifyError("Cannot read unsaved documents. Try again.")
+		return nil
+	}
+	if len(msg.items.Documents) == 0 {
+		m.Feedback.NotifyInfo("All documents are saved.")
+		return nil
+	}
+	return m.revealWorkspaceResources(&workspaceResourceTarget{unsavedDocuments, msg.items.Documents})
+}
+
 type workspaceResourcesMsg struct {
 	owner      shellport.Workspace
 	generation uint64

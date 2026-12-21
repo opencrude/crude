@@ -109,7 +109,8 @@ func (m *App) coreRestartBlocked() string {
 	if m.workspaces.attachPending || m.workspaces.switchIntent != nil {
 		return "finish switching workspaces"
 	}
-	if m.windowManager != nil && m.windowManager.Focused() != nil {
+	// The restart's own list of running work closes before the window does.
+	if m.windowManager != nil && m.windowManager.Focused() != nil && (m.overlayHost == nil || m.windowManager.Focused() != m.overlayHost.Window(updateWorkOverlay)) {
 		return "close the open dialog"
 	}
 	if m.composer.input.HasPendingPastes() {

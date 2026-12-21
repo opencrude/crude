@@ -3,12 +3,15 @@ package markdownlive
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/surface"
 	"crude/tui/ui"
 )
 
@@ -67,6 +70,147 @@ func (h *heldPictures) Image(ctx context.Context, dest string, cols, rows int) (
 	h.started <- struct{}{}
 	<-h.release
 	return h.fakePictures.Image(ctx, dest, cols, rows)
+}
+
+// Neither the live tab nor a read-only reply may queue inline math behind
+// two large pictures and a third waiting to enter the workspace cache.
+func TestInlineMathWhilePicturesBlocked(t *testing.T) {
+	for _, reader := range []bool{false, true} {
+		t.Run(map[bool]string{true: "reply", false: "file"}[reader], func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				src := &heldPictures{fakePictures: fakePictures{graphics: true}, started: make(chan struct{}, 4), release: make(chan struct{})}
+				defer close(src.release)
+				var lookup func(pictureRequest) pictureResult
+				msgs := make(chan tea.Msg, 8)
+				var live *pictureCache
+				if reader {
+					r := NewReadPictures(src, "", false, nil)
+					defer r.Close()
+					lookup = r.lookup
+				} else {
+					live = newPictureCache(func(m tea.Msg) { msgs <- m })
+					live.setSource(src)
+					defer live.close()
+					lookup = live.lookup
+				}
+				for i := range maxPictureWorkers {
+					lookup(pictureRequest{source: fmt.Sprintf("%d.png", i), maxCols: 20})
+				}
+				synctest.Wait()
+				req := pictureRequest{kind: kindMath, source: "x^2", maxCols: 20}
+				lookup(req)
+				synctest.Wait()
+				if live != nil && len(msgs) != 0 {
+					live.apply((<-msgs).(PictureMsg))
+				}
+				if got := lookup(req); got.picture == nil || got.baseline != 1 {
+					t.Fatal("an unrelated picture stalled inline math")
+				}
+			})
+		})
+	}
+}
+
+func TestPictureArrivalOnlyReflowsItsParagraph(t *testing.T) {
+	v, _ := testView(t, "Start\n\nOne $a$.\n\nTwo $b$.\n\nThree $c$.", 64, 18)
+	defer v.Close()
+	msgs := make(chan tea.Msg, 8)
+	v.pics.deliver = func(m tea.Msg) { msgs <- m }
+	v.SetPictures(fakePictures{graphics: true})
+	first := strings.Join(screen(v), "\n")
+	if !v.PicturesPending() || v.NeedsFrame() || strings.Contains(first, "▒") {
+		t.Fatalf("expected static inline text while waiting: %q", first)
+	}
+	before := append([]*blockLayout(nil), v.layouts...)
+	v.Apply((<-msgs).(PictureMsg))
+	partial := strings.Join(screen(v), "\n")
+	changed, pending := 0, 0
+	for i, l := range before {
+		if l != nil && l.pending {
+			if l != v.layouts[i] {
+				changed++
+			}
+			if v.layouts[i].pending {
+				pending++
+			}
+		}
+	}
+	if changed != 1 || pending != 2 || !v.PicturesPending() || v.NeedsFrame() || strings.Contains(partial, "▒") {
+		t.Fatalf("one arrival changed %d paragraphs, %d still pending, animated=%v: %q", changed, pending, v.NeedsFrame(), partial)
+	}
+	settle(t, v, msgs)
+	last := strings.Join(screen(v), "\n")
+	if v.PicturesPending() || v.NeedsFrame() || strings.Count(last, "▀▀▀") != 6 {
+		t.Fatalf("expected three completed two-row formulas: %q", last)
+	}
+}
+
+func TestInlineFormulaSurvivesResize(t *testing.T) {
+	for _, syntax := range []Syntax{Markdown, Typst} {
+		v, _ := testView(t, "Start\n\nA value $a^2$ here.", 90, 12)
+		defer v.Close()
+		msgs := make(chan tea.Msg, 8)
+		v.pics.deliver = func(m tea.Msg) { msgs <- m }
+		v.SetSyntax(syntax, "")
+		v.SetPictures(fakePictures{graphics: true})
+		settle(t, v, msgs)
+		picture := func() *ui.Picture {
+			screen(v)
+			for _, row := range v.rows(1) {
+				for _, c := range row.cells {
+					if c.pic != nil {
+						return c.pic
+					}
+				}
+			}
+			return nil
+		}
+		first := picture()
+		for _, cols := range []int{44, 104} {
+			v.Layout(ui.LayoutContext{}, ui.Rect{W: cols, H: 10})
+			if first == nil || picture() != first || v.PicturesPending() || v.NeedsFrame() {
+				t.Fatalf("width %d restarted an inline formula that still fits", cols)
+			}
+		}
+	}
+}
+
+func TestInlineFormulaRefitsWhenTooWide(t *testing.T) {
+	for _, kind := range []pictureKind{kindMath, kindTypst} {
+		c := layoutCtx{graphics: true, pics: func(r pictureRequest) pictureResult {
+			return pictureResult{picture: ui.NewPicture(min(r.maxCols, 48), 2, nil, nil), baseline: 1}
+		}}
+		got := c.picture(pictureRequest{kind: kind, maxCols: 18})
+		if got.picture.Cols != 18 || got.baseline != 1 {
+			t.Fatal("a wide formula overflowed the narrow paragraph or lost its baseline")
+		}
+	}
+}
+
+// Include real completion, caret anchoring, reflow and paint, but not the
+// compiler. Deliver results one at a time to expose quadratic invalidation.
+func BenchmarkInlineArrivals(b *testing.B) {
+	var text strings.Builder
+	for i := range 12 {
+		fmt.Fprintf(&text, "Case %d: $x_%d$ and $y_%d$ give $z_%d$ and $p_%d$.\n\n", i, i, i, i, i)
+	}
+	v, _ := testView(b, text.String(), 110, 40)
+	defer v.Close()
+	buf := surface.NewCellBuffer(110, 40)
+	msgs := make(chan tea.Msg, 64)
+	v.pics.deliver = func(m tea.Msg) { msgs <- m }
+	b.ReportAllocs()
+	for b.Loop() {
+		v.SetPictures(&fakePictures{graphics: true})
+		v.Paint(buf, 0, 0, ui.PaintContext{})
+		for range 48 {
+			v.Apply((<-msgs).(PictureMsg))
+			v.Paint(buf, 0, 0, ui.PaintContext{})
+		}
+		if v.PicturesPending() {
+			b.Fatal("not all formulas were drawn")
+		}
+	}
 }
 
 func TestLivePictureChangeWithAllWorkersBusy(t *testing.T) {

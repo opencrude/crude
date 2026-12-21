@@ -53,7 +53,11 @@ func (p *ReadPictures) lookup(r pictureRequest) pictureResult {
 	if got, ok, _ := p.cache.Lookup(key); ok {
 		return got
 	}
-	p.cache.Start(key, func(ctx context.Context) (pictureResult, error) { return draw(ctx, p.source, r), nil }, p.ready)
+	start := p.cache.Start
+	if r.inlineFormula() {
+		start = p.cache.StartInline
+	}
+	start(key, func(ctx context.Context) (pictureResult, error) { return draw(ctx, p.source, r), nil }, p.ready)
 	return pictureResult{pending: true}
 }
 
@@ -330,7 +334,7 @@ func (c *layoutCtx) readRow(r *row) ReadRow {
 			bg = r.fill
 		}
 		a, b := int(g.src), int(g.end)
-		if g.pic != nil || g.loading || r.heading != nil && r.heading.lower || a < 0 || a == b && g.text != " " {
+		if g.offBaseline || g.loading || r.heading != nil && r.heading.lower || a < 0 || a == b && g.text != " " {
 			a, b = -1, -1
 		}
 		linear := a >= 0 && b-a == len(value)

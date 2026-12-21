@@ -310,6 +310,34 @@ func TestSixelTerminalFileUsesNativeImages(t *testing.T) {
 	}
 }
 
+func TestSixelRectangleCopyRequiresDirectWindowsTerminal(t *testing.T) {
+	app := newTranscriptAttachmentApp(t)
+	for _, name := range []string{"WT_SESSION", "STY", "TMUX", "SSH_CONNECTION"} {
+		t.Setenv(name, "")
+	}
+	probe := func(want bool, attrs ...int) {
+		t.Helper()
+		app.probeTerminalImages()
+		app.handleTerminalImageMessage(uv.PrimaryDeviceAttributesEvent(attrs))
+		app.handleTerminalImageMessage(uv.CellSizeEvent{Width: 10, Height: 20})
+		if got := app.View().SixelCopy; got != want {
+			t.Fatalf("attributes %v: rectangle copy = %v, want %v", attrs, got, want)
+		}
+	}
+	probe(false, 61, 4, 28)
+	t.Setenv("WT_SESSION", "test")
+	probe(false, 61, 28)
+	probe(false, 61, 4)
+	probe(false, 65, 4, 28)
+	probe(true, 61, 4, 6, 28)
+	app.handleTerminalImageMessage(tea.ResumeMsg{})
+	if app.View().SixelCopy {
+		t.Fatal("resumed with a previous terminal's rectangle support")
+	}
+	t.Setenv("TMUX", "test")
+	probe(false, 61, 4, 28)
+}
+
 func TestSixelNegotiationTimeoutRejectionAndKittyPreference(t *testing.T) {
 	app := newTranscriptAttachmentApp(t)
 	app.handleTerminalImageMessage(uv.PrimaryDeviceAttributesEvent{65, 4})

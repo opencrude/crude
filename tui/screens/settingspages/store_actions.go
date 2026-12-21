@@ -50,7 +50,7 @@ func (s *WorkspaceSettingsSurface) storeMenu(msg RowMenuMsg, apply func(ui.Event
 	if len(entries) == 1 {
 		open := func(label, id string) {
 			add(label, func(i int) ui.EventResult {
-				view.marks.Clear()
+				// A row action keeps the checks, like every other list.
 				view.SelectIndex(i)
 				return c.HandleAction(ui.EventContext{}, ui.Action{ID: id})
 			})

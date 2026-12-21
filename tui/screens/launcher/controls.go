@@ -207,6 +207,8 @@ func (l *workspaceList) paintEntry(buf *surface.CellBuffer, x, y, width, row, in
 		if ctx.Focused || l.owner.focused == SearchID {
 			fg = tokens.Color(ui.ColorAccent)
 		}
+	} else if l.list.Marks().Has(ws.Path) {
+		bg = tokens.Color(ui.ColorSelection)
 	} else if ctx.Hovered && l.hovered == index {
 		bg = tokens.Color(ui.ColorHover)
 	}

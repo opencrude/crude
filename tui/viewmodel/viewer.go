@@ -120,6 +120,11 @@ func (m *App) softKeyboardWanted() bool {
 	if m.termDockOwnsKeys() {
 		return true
 	}
+	if projection := m.activeSessionDeck(); projection != nil && projection.deckFocused {
+		if panel := projection.deck.Active(); panel != nil && panel.ID == sessionSettingsPanelID {
+			return projection.deckHost.FocusAcceptsText()
+		}
+	}
 	switch m.focusTarget() {
 	case FocusEditor:
 		if m.markdownPreviewOwnsKeys() {

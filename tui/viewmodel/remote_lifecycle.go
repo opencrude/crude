@@ -107,6 +107,9 @@ func (m *App) startRemoteLifecycle(sessionID string, request newAgentRequest, de
 	m.sessions.lifecycleSequence++
 	sequence, owner := m.sessions.lifecycleSequence, m.ws
 	m.sessions.lifecyclePending = true
+	if log := owner.Logger(); log != nil {
+		log.Info("SESSION", "open_requested", "sequence", sequence, "new", sessionID == "")
+	}
 	return func() tea.Msg {
 		var result *workspace.NewSessionResult
 		if sessionID == "" {
@@ -191,6 +194,16 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		return nil
 	}
 	if !msg.errand {
+		if log := msg.owner.Logger(); log != nil && !m.sessions.requestedAt.IsZero() {
+			elapsed := time.Since(m.sessions.requestedAt).Milliseconds()
+			if r := msg.result; r != nil && r.Error == "" {
+				log.Info("SESSION", "open_received", "sequence", msg.sequence, "elapsed_ms", elapsed,
+					"inventory_ready", m.ws.AgentMgr().Node(r.OrchID) != nil)
+			} else {
+				log.Warn("SESSION", "open_failed", "sequence", msg.sequence, "elapsed_ms", elapsed,
+					"busy", r != nil && r.Busy, "needs_account", r != nil && r.NeedsAccount, "needs_model", r != nil && r.NeedsModel)
+			}
+		}
 		m.sessions.requestedAt = time.Time{}
 	}
 	if msg.plan != nil {

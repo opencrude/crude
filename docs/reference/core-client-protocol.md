@@ -574,6 +574,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 | References | create/import/list, content/media reads, exact content save, rename/delete |
 | Prompt history | `history.list` and `.delete` are application calls; `.record`, `.restore`, `.import-attachment` and `.read-media` keep their exact attachment/session routing. |
 | Clear session | `session.clear-preview` and `session.clear` use the same reviewed session owner as semantic control. |
+| Agent name | `agent.rename` is a journaled lifecycle change. It checks the root session, optional child ID and previous name. The agent and registry topics publish the result. |
 | Git | snapshot/comparison/annotation, reviewed stage/unstage and hunks, staged commit, commit inspection, checkout and reviewed discard |
 | Memory/Board | search/episodes/inspect, revision-fenced pin/forget/correct; Board snapshot/read acknowledgement |
 | Settings | redacted fetch, session read/save/reset/delegation toggle, account change/models, application preference save; `workspace.overrides`, `.overrides_save`, `.startup`. Presentation layout is client-private, never a core method |

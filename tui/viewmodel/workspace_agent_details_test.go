@@ -24,8 +24,8 @@ func hubFixtureAgentReport(now time.Time, session string) projectstore.AgentRepo
 		Prompts: 23, Steering: 9, Replies: 41, ToolCalls: 318, ToolErrors: 12, Subagents: 3,
 		PromptHours: make([]int, 24),
 		Models: []projectstore.ModelCost{
-			{ModelID: "claude-opus-5-5", Requests: 120, CostUSD: 11.40},
-			{ModelID: "gpt-6.1-terra", Requests: 66, CostUSD: 3.22},
+			{ModelID: "claude-opus-5-5", ProviderID: "anthropic", Requests: 120, CostUSD: 5, InputTokens: 6_000_000, OutputTokens: 302_000},
+			{ModelID: "gpt-6.1-terra", ProviderID: "openai", Requests: 66, CostUSD: 3.22, InputTokens: 3_400_000, OutputTokens: 110_000},
 		},
 		Tools:  []projectstore.ToolCount{{Name: "execute_command", Calls: 140, Errors: 9}, {Name: "read_file", Calls: 96}, {Name: "edit_file", Calls: 61, Errors: 3}, {Name: "grep_files", Calls: 21}},
 		Errors: []projectstore.ErrorCount{{Outcome: "failed", Count: 4}},
@@ -61,6 +61,10 @@ func TestWorkspaceAgentDetailsFromTheRowMenu(t *testing.T) {
 			t.Cleanup(wsOf(app).Close)
 			app.width, app.height = size[0], size[1]
 			seedSavedAgent(t, app, "saved-session", "Fix compiler warnings")
+			prompt := strings.Repeat("Inspect the build output. ", 25) + "\nKeep the final diagnostic."
+			if err := wsOf(app).WorkspaceDB.UpdateSessionMeta("saved-session", 3, 6, prompt, "last prompt", 0); err != nil {
+				t.Fatal(err)
+			}
 			now := time.Now()
 			app.ws = &hubFixtureWorkspace{Workspace: app.ws, agents: map[string]projectstore.AgentReport{"saved-session": hubFixtureAgentReport(now, "saved-session")}}
 			app.toggleWorkspacePanel(termdock.PanelWorkspace)
@@ -100,7 +104,8 @@ func TestWorkspaceAgentDetailsFromTheRowMenu(t *testing.T) {
 			app.paintShellFrame()
 			var painted strings.Builder
 			for row := 0; row < app.height; row++ {
-				painted.WriteString(rowText(app, row) + "\n")
+				painted.WriteString(rowText(app, row))
+				painted.WriteByte('\n')
 			}
 			for _, want := range []string{"Fix compiler warnings", "Back", "Open agent", "Spent", "$8.22"} {
 				if !strings.Contains(painted.String(), want) {
@@ -111,13 +116,14 @@ func TestWorkspaceAgentDetailsFromTheRowMenu(t *testing.T) {
 			var all strings.Builder
 			for range 40 {
 				for row := 0; row < app.height; row++ {
-					all.WriteString(rowText(app, row) + "\n")
+					all.WriteString(rowText(app, row))
+					all.WriteByte('\n')
 				}
 				_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
 				runAppCommand(t, app, cmd)
 				app.paintShellFrame()
 			}
-			for _, want := range []string{"Spend over time", "Context use", "peak", "Disk use", "Events", "Steering", "How you worked", "Tools", "execute_command", "9 failed", "Models", "Details", "First prompt"} {
+			for _, want := range []string{"Spend over time", "Context use", "peak", "Disk use", "Events", "Steering", "How you worked", "Tools", "execute_command", "9 failed", "Models", "Details", "First prompt", "Keep the final diagnostic.", "110k out"} {
 				if !strings.Contains(all.String(), want) {
 					t.Fatalf("details page has no %q", want)
 				}

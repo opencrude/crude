@@ -169,9 +169,44 @@ func TestCompactionTerminalFormsStayCompactAndDiscloseEvidence(t *testing.T) {
 		}
 		expanded := renderCompactionMessage(msg, renderContext{contentWidth: 76, innerW: 92, disclosure: DisclosureExpanded})
 		joined := strings.Join(expanded.lines, "\n")
-		for _, want := range []string{"network connection stalled", "155955", "10476"} {
+		for _, want := range []string{"network connection stalled", "155955"} {
 			if !strings.Contains(joined, want) {
 				t.Fatalf("%s lost %q: %s", phase, want, joined)
+			}
+		}
+		if phase == "compaction_completed" {
+			if !strings.Contains(joined, "10476") {
+				t.Fatalf("missing checkpoint size: %s", joined)
+			}
+		} else if !strings.Contains(joined, "original context kept") || strings.Contains(joined, "10476") {
+			t.Fatalf("%s presented an uncommitted checkpoint: %s", phase, joined)
+		}
+	}
+}
+
+func TestCompactionFailureKeepsSourceWithoutReportingAnEmptyCheckpoint(t *testing.T) {
+	for _, trigger := range []string{"automatic", "requested", "manual"} {
+		msg := conversation.ChatMessage{
+			Role: conversation.RoleStatus, LifecyclePhase: "compaction_failed",
+			LifecycleTrigger: trigger, LifecycleProvider: "errand", LifecycleOperationID: "one",
+			LifecycleBeforeTokens: 902823, LifecycleRetryAttempt: 3, ModelID: "errand/model",
+			Content: "intent stage: request failed after 1 attempts: read tcp: connection reset",
+		}
+		for _, width := range []int{38, 112} {
+			ctx := renderContext{innerW: width, contentWidth: width}
+			closed := strings.Join(renderCompactionMessage(msg, ctx).lines, " ")
+			if !strings.Contains(closed, "original context kept") || strings.Contains(closed, "read tcp") {
+				t.Errorf("%s unexpected failure title: %s", trigger, closed)
+			}
+			ctx.disclosure = DisclosureExpanded
+			body := strings.Join(renderCompactionMessage(msg, ctx).lines, "\n")
+			for _, want := range []string{"Source: 902823 tokens", "Retries: 3", "errand/model", "read tcp"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("%s missing %q in %s", trigger, want, body)
+				}
+			}
+			if strings.Contains(body, "Kept:") || strings.Contains(body, "0 tokens") {
+				t.Errorf("%s reported a missing checkpoint as lost context: %s", trigger, body)
 			}
 		}
 	}
@@ -197,7 +232,7 @@ func TestAutomaticCompactionPaintsAsOneToolRow(t *testing.T) {
 		{phase: "compaction_completed", trigger: "decay", before: 155955, after: 90000, want: "│ ● Compacted context (Auto) 156.0K → ~90K · older tool output trimmed"},
 		{phase: "compaction_completed", want: "│ ● Compacted context (Auto)"},
 		{phase: "compaction_cancelled", want: "│ ○ Compaction cancelled (Auto) · original context kept"},
-		{phase: "compaction_failed", reason: "download stalled", want: "│ × Compaction failed (Auto) · download stalled"},
+		{phase: "compaction_failed", reason: "download stalled", want: "│ × Compaction failed (Auto) · original context kept"},
 		{phase: "compaction_failed", want: "│ × Compaction failed (Auto) · original context kept"},
 		{phase: "compaction_interrupted", want: "│ ○ Compaction interrupted (Auto) · original context kept"},
 	}

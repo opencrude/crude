@@ -1210,6 +1210,9 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 		subCancel()
 		return parkResume(turnloop.RecoveryFailureStorage, err)
 	}
+	if registered.Name != "" {
+		spec.Name, handle.Spec.Name = registered.Name, registered.Name
+	}
 	handle.RuntimeEpoch = registered.RuntimeEpoch
 	if store := r.session.CollaborationStore(); store != nil && handle.RuntimeEpoch > 0 {
 		run, runErr := store.StartRun(context.Background(), collaboration.StartRunRequest{

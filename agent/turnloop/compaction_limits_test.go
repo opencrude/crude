@@ -306,6 +306,7 @@ func TestHumanCompactThroughALimitedErrandKeepsPromptToolsAndTask(t *testing.T) 
 	p.SetContextWindow(400_000)
 	a := newTestAgent(t, p, p.Model)
 	e := newLimitedErrand(t, nil, providersim.WithProxyBodyLimit(96<<10))
+	e.connection.SetInputModalities([]string{})
 	a.CompactionProvider = e.connection
 	a.ContextCompactionPercent = CompactionOff
 	a.FilteredTools = FilterTools(tools.AgentTools, []string{"read_file", "edit_file"}, nil, "", false)
@@ -320,6 +321,14 @@ func TestHumanCompactThroughALimitedErrandKeepsPromptToolsAndTask(t *testing.T) 
 	var commits []CompactionCommit
 	a.CommitCompaction = func(c CompactionCommit) error { commits = append(commits, c); return nil }
 	history := factHistory(80, 300)
+	history[len(history)-1].InternalID = "active"
+	const capturedPNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	selection := provider.NewMultiPartMessage("user", []provider.ContentPart{
+		{Type: "text", Text: "Reference [trace.png] (ref1): screenshot"},
+		{Type: "image_url", ImageURL: &provider.ImageURL{URL: capturedPNG}},
+	})
+	selection.InternalID, selection.Origin, selection.Visibility = "active-references", provider.OriginRuntimeContext, provider.VisibilityContextOnly
+	history = append(history, selection)
 	a.Run(t.Context(), history, "SYSTEM PROMPT MARKER", func(AgentEvent) {}, nil, "", nil)
 
 	if a.RunFailure() != nil || len(commits) != 1 || commits[0].ModelID != e.connection.Model {
@@ -330,6 +339,14 @@ func TestHumanCompactThroughALimitedErrandKeepsPromptToolsAndTask(t *testing.T) 
 	}
 	if len(main) != 1 {
 		t.Fatalf("main requests=%d, want only the continuation", len(main))
+	}
+	if strings.Count(string(main[0].Raw), capturedPNG) != 1 {
+		t.Fatal("the continuation did not receive the active attachment exactly once")
+	}
+	for _, request := range e.server.Requests() {
+		if strings.Contains(string(request.Raw), capturedPNG) {
+			t.Fatal("text-only Errand received the original image")
+		}
 	}
 	sent := conversationText(main[0].Conversation)
 	for _, want := range []string{"SYSTEM PROMPT MARKER", "context_checkpoint", "Continue with the parser fix.", "fact-000", "fact-079"} {

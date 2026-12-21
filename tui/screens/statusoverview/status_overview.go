@@ -113,6 +113,7 @@ type Surface struct {
 	utilityActions *ui.ActionBar
 	primaryActions *ui.ActionBar
 	listScroll     *ui.ScrollbarControl
+	ruleInset      int
 	focus          func(ui.ComponentID)
 	projection     Projection
 	activeView     ViewID
@@ -620,6 +621,7 @@ func (s *Surface) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (s *Surface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	s.ruleInset = ctx.DockInset
 	innerX := 0
 	if !s.docked {
 		innerX = min(2, max(0, r.W/2))
@@ -688,11 +690,17 @@ func (s *Surface) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) 
 		return
 	}
 	y := oy + r.Y + s.search.Bounds().Y + 1
-	if n := s.list.list.Marks().Count(); s.docked && n > 0 {
-		buf.WriteString(ox+r.X, y, rendering.TruncateLine(strconv.Itoa(n)+" selected", r.W), s.tokens.Color(ui.ColorMuted), bg, 0)
-		return
+	start := s.search.Bounds().X
+	if s.docked {
+		header := s.list.list.SelectionHeader()
+		head, rest := header.Split(ui.Rect{W: r.W, H: 1}, 0)
+		header.Paint(buf, ox+r.X, y, head, s.tokens)
+		start = rest.X
+		if start == 0 {
+			start -= s.ruleInset
+		}
 	}
-	for x := ox + r.X + s.search.Bounds().X; x < ox+r.X+r.W-s.search.Bounds().X; x++ {
+	for x := ox + r.X + start; x < ox+r.X+r.W-s.search.Bounds().X+s.ruleInset; x++ {
 		buf.Set(x, y, cell.NewCell(ui.FirstRune(s.tokens.Glyphs().BorderH, '-'), divider, bg, 0))
 	}
 }
@@ -846,6 +854,11 @@ func expandedLabelWidth(width int) int {
 
 // Handle routes screen-level navigation and dismissal.
 func (s *Surface) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if s.docked && evt.Kind == ui.EventMouseClick {
+		header := s.list.list.SelectionHeader()
+		head, _ := header.Split(ui.Rect{Y: s.search.Bounds().Y + 1, W: s.Bounds().W, H: 1}, 0)
+		return header.Handle(ctx, evt, head)
+	}
 	if !evt.IsKey() {
 		return ui.EventResult{}
 	}

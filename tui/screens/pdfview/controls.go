@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/pdfdoc"
 	"crude/tui/rendering"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
@@ -31,7 +32,7 @@ func (s *Screen) cancelLabel() {
 
 func (s *Screen) resolveLabel(name string) {
 	name = strings.TrimSpace(name)
-	if name == "" || len(s.info.Pages) <= 64 {
+	if name == "" || len(s.info.Pages) <= pdfdoc.PageWindow {
 		s.notice = "Page not found. Enter a page number or label."
 		return
 	}

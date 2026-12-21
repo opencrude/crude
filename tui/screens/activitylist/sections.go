@@ -94,7 +94,6 @@ func newSection(id string, listID, scrollbarID ui.ComponentID, tokens *ui.TokenS
 	inner.SetActivateAction(ActionActivate)
 	inner.SetSelectionAnchorsScroll(false)
 	inner.SetOpaqueRowFill(false)
-	inner.SetRowActionInset(true)
 	inner.SetRowPainter(painter)
 	bar := ui.NewScrollbarControl(scrollbarID, inner.Scroll(), tokens)
 	bar.SetPointerTargetSize(ui.ScrollbarWidth)
@@ -169,9 +168,7 @@ type sidebarList struct {
 	hoverFold       bool
 	lastClickID     string
 	lastClickAt     time.Time
-	// rowActions and compact place the touch menu mark in each row's last
-	// cell, so trailing details keep one gap before it.
-	rowActions, compact bool
+	rowActions      bool
 	// inset is the leading blank of every row: panelchrome.PadLeft beside
 	// the activity rail, none in a panel page.
 	inset int
@@ -320,7 +317,6 @@ func (l *sidebarList) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // browsing preserve the row-based viewport, including a clipped path row.
 func (l *sidebarList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	l.SetBounds(r)
-	l.compact = ctx.Compact
 	for _, sec := range l.sections {
 		if sec.open && sec.body == nil {
 			sec.list.Layout(ctx, ui.Rect{Y: sec.bodyY, W: r.W, H: sec.bodyH})
@@ -421,7 +417,7 @@ func (l *sidebarList) place(width, height int) {
 // hitAt resolves a list-local row to a section and whether it is the header.
 func (l *sidebarList) hitAt(localY int) (int, bool) {
 	for index, sec := range l.sections {
-		if l.sectionHeader(sec).Contains(0, localY) {
+		if sec.titled() && localY >= 0 && localY < l.Bounds().H && localY == sec.headerY {
 			return index, true
 		}
 		if sec.open && localY >= sec.bodyY && localY < sec.bodyY+sec.bodyH {
@@ -457,11 +453,14 @@ func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 			case ctx.Hovered && l.hoverHeader == index:
 				state = ui.StateHovered
 			}
-			header := l.sectionHeader(sec)
+			header, check := l.sectionHeader(sec)
 			if body, ok := sec.body.(interface{ HeaderDetail() string }); ok && header.Expanded {
 				header.Detail = body.HeaderDetail()
 			}
 			header.Paint(buf, ox+r.X, oy+r.Y, l.tokens, state)
+			if !check.Empty() {
+				sec.list.SelectionHeader().Paint(buf, ox+r.X, oy+r.Y, check, l.tokens)
+			}
 		}
 		if !sec.open || sec.bodyH <= 0 || sec.body != nil {
 			continue
@@ -495,12 +494,23 @@ func (l *sidebarList) emptyText(sec *section) string {
 	return emptyStateText
 }
 
-func (l *sidebarList) sectionHeader(sec *section) ui.DisclosureRow {
+// The check starts in the same column as the row checks. Only the title
+// and chevron toggle the section. Browsing uses the entire header.
+func (l *sidebarList) sectionHeader(sec *section) (ui.DisclosureRow, ui.Rect) {
 	r := l.Bounds()
 	if !sec.titled() || sec.headerY < 0 || sec.headerY >= r.H {
-		return ui.DisclosureRow{}
+		return ui.DisclosureRow{}, ui.Rect{}
 	}
-	return ui.DisclosureRow{Y: sec.headerY, W: r.W, H: 1, Inset: l.inset, Label: sec.title, Count: sec.count, Expanded: sec.open && sec.bodyH > 0}
+	header := ui.DisclosureRow{Y: sec.headerY, W: r.W, H: 1, Inset: l.inset, Label: sec.title, Count: sec.count, Expanded: sec.open && sec.bodyH > 0}
+	if !l.rowActions || !header.Expanded || sec.body != nil || sec.list.Marks().Count() == 0 {
+		return header, ui.Rect{}
+	}
+	keep := rendering.VisibleWidth(sec.title) + 2*l.inset + ui.DisclosureMarkWidth
+	check, rest := sec.list.SelectionHeader().Split(header.Rect, min(keep, max(5, r.W-7)))
+	if !check.Empty() {
+		header.Rect, header.Count = rest, 0
+	}
+	return header, check
 }
 
 func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.VirtItem, localRow int, cursor ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
@@ -530,6 +540,9 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 	fg, bg, attr := panelchrome.RowColors(tokens, state)
 	if state == ui.StateFocused && !item.Command && !l.pickerFocus {
 		fg, bg, attr = tokens.Color(ui.ColorFg), tokens.Color(ui.ColorBg), cell.AttrBold
+	}
+	if row.Marked() {
+		bg, attr = tokens.Color(ui.ColorSelection), cell.AttrBold
 	}
 	// Commands remain recognizable as controls after focus/hover moves to a
 	// resource or the main pane. They are not a selected-resource highlight.
@@ -625,12 +638,8 @@ type rowParts struct {
 func (l *sidebarList) rowParts(item ui.ListItem, w int) rowParts {
 	parts := rowParts{iconX: -1}
 	iconW := rendering.VisibleWidth(item.Icon)
-	// pad is the row's right edge: one blank cell, or a gap and the touch
-	// menu mark that the list paints in the last cell.
-	pad := 1
-	if l.rowActions && l.compact {
-		pad = 2
-	}
+	// The virtual list has already reserved the checkbox and compact menu.
+	const pad = 1
 	cx := l.inset
 	remain := w - l.inset - pad
 	if prefixW := treePrefixWidth(item, w, iconW); prefixW > 0 {
@@ -782,6 +791,12 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		l.pointerHeader = header
 		if header {
+			sec := l.sections[index]
+			_, check := l.sectionHeader(sec)
+			if result := sec.list.SelectionHeader().Handle(ctx, evt, check); result.Handled {
+				l.cursor, l.onHeader = index, false
+				return result
+			}
 			l.cursor, l.onHeader = index, true
 			return l.toggle(index)
 		}
@@ -840,11 +855,12 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			for index >= 0 && index < len(sec.list.Items()) && !sec.list.SelectIndex(index) {
 				index += direction
 			}
-			if evt.Key.Mod.Contains(tea.ModShift) {
-				sec.list.ExtendGroup(before)
-			}
 			sec.list.EnsureSelectedVisible()
 			sec.list.Scroll().SetAutoScroll(false)
+			if evt.Key.Mod.Contains(tea.ModShift) {
+				sec.list.ExtendGroup(before)
+				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+			}
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
 		// Left folds and Right unfolds the selected subtree owner, as in the
@@ -876,7 +892,8 @@ func (l *sidebarList) foldItemAt(sec *section, x, y int) (ui.ListItem, bool) {
 	if !ok || item.Disabled {
 		return ui.ListItem{}, false
 	}
-	return item, item.Foldable && l.rowParts(item, sec.list.Bounds().W).foldHit.Contains(x, 0)
+	g := sec.list.RowGutters()
+	return item, item.Foldable && l.rowParts(item, sec.list.Bounds().W-g.Left-g.Right).foldHit.Contains(x-g.Left, 0)
 }
 
 // wheelSection is the section a wheel step scrolls: the one under the

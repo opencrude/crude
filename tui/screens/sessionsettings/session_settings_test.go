@@ -460,6 +460,125 @@ func TestModelPickerEnterCommitsToRolePage(t *testing.T) {
 	}
 }
 
+func TestModelPickerPaddingDuringFetchAndOverflow(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		st := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
+			"default": {Provider: "chatgpt", AccountID: "one", Model: "model-a"},
+		}}}
+		s := New(th, st, st, nil)
+		s.ConfigureAccounts(map[string]provider.Account{"one": {ID: "one", ProviderID: "chatgpt", Connection: provider.DefaultTemplates()["chatgpt"]}})
+		req := s.OpenModelPicker("default")().(FetchModelsMsg)
+		host := ui.NewHost(th, s)
+		host.Resize(104, 14)
+		paint := func() *surface.CellBuffer {
+			host.MarkLayout()
+			buf := surface.NewCellBuffer(104, 14)
+			host.Paint(buf)
+			return buf
+		}
+		loading := paint()
+		first := s.modelFilter.Bounds()
+		checkFirst := func(buf *surface.CellBuffer, text string) {
+			t.Helper()
+			row := strings.Split(bufferString(buf), "\n")[first.Y+first.H]
+			if colOf(row, text) != first.X {
+				t.Errorf("want %q right below the filter at column %d: %q", text, first.X, row)
+			}
+		}
+		checkFirst(loading, "Fetching models")
+		var models []setting.ModelEntry
+		for c := 'a'; c <= 'z'; c++ {
+			models = append(models, setting.ModelEntry{ID: "model-" + string(c), SupportsTools: true, ContextWindow: 128000})
+		}
+		s.ApplyModelsForAccount("chatgpt", "one", req.Generation, models)
+		buf := paint()
+		checkFirst(buf, "Model")
+		bar := s.scrollbar.Bounds()
+		if bar.Empty() {
+			t.Fatal("expected scrollbar on the long list")
+		}
+		last, inkRoom := "Tools", 0
+		if nerd {
+			last, inkRoom = "\uf0ad", 1
+		}
+		row := rowContaining(buf, "model-a")
+		end := colOf(row, last) + rendering.VisibleWidth(last) + inkRoom
+		if colOf(row, "model-a") != first.X || colOf(row, last) < 0 || end != bar.X-1 {
+			t.Fatalf("want room for the entire glyph and a blank column before scrollbar at %d: %q", bar.X, row)
+		}
+		selected := buf.Get(first.X, bar.Y).BG
+		if !buf.Get(end-1, bar.Y).BG.Equal(selected) || buf.Get(end, bar.Y).BG.Equal(selected) {
+			t.Fatalf("selection must cover the icon's ink but not the scrollbar gap: %q", row)
+		}
+		host.Handle(tea.MouseClickMsg{X: bar.X - 1, Y: bar.Y + 1, Button: tea.MouseLeft})
+		if s.page != modelPage {
+			t.Fatal("click in the scrollbar gap selected a model")
+		}
+		host.Focus(ScreenID)
+		host.Handle(tea.KeyPressMsg{Code: 'z', Text: "z"})
+		if filtered := rowContaining(paint(), "model-z"); colOf(filtered, last) != colOf(row, last) || !s.scrollbar.Bounds().Empty() {
+			t.Errorf("columns moved when filtering hid the scrollbar: %q", filtered)
+		}
+		host.Handle(tea.KeyPressMsg{Code: '!', Text: "!"})
+		checkFirst(paint(), "No matching models")
+		if !s.scrollbar.Bounds().Empty() {
+			t.Fatal("empty results kept a scrollbar")
+		}
+	}
+}
+
+func TestModelPickerAlignedCapabilities(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		st := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
+			"default": {Provider: "chatgpt", AccountID: "one", Model: "gpt-6.3-astra"},
+		}}}
+		s := New(th, st, st, nil)
+		s.ConfigureAccounts(map[string]provider.Account{"one": {ID: "one", ProviderID: "chatgpt", Connection: provider.DefaultTemplates()["chatgpt"]}})
+		request := s.OpenModelPicker("default")().(FetchModelsMsg)
+		s.ApplyModelsForAccount("chatgpt", "one", request.Generation, []setting.ModelEntry{
+			{ID: "gpt-6.2-astra", ContextWindow: 1100000, InputPrice: 2e-6, OutputPrice: 10e-6, Modalities: []string{"image", "pdf"}, SupportsTools: true},
+			{ID: "gpt-6.3-astra", ContextWindow: 1000000, InputPrice: 8e-6, OutputPrice: 40e-6, Modalities: []string{"image", "audio", "video"}, SupportsTools: true},
+			{ID: "image-only", InputPrice: 5e-6, OutputPrice: 10e-6, Modalities: []string{"image"}},
+			{ID: "unknown"},
+		})
+		host := ui.NewHost(th, s)
+		host.Resize(112, 14)
+		buf := surface.NewCellBuffer(112, 14)
+		host.Paint(buf)
+		a, b, c := rowContaining(buf, "gpt-6.2"), rowContaining(buf, "gpt-6.3"), rowContaining(buf, "image-only")
+		image, pdf, video, audio, tools := "Image", "PDF", "Video", "Audio", "Tools"
+		if nerd {
+			image, pdf, video, audio, tools = "\uf03e", "\uf1c1", "\uf03d", "\uf001", "\uf0ad"
+		}
+		if a == "" || b == "" || c == "" || colOf(a, image) < 0 || colOf(a, image) != colOf(b, image) ||
+			colOf(a, image) != colOf(c, image) || colOf(a, tools) != colOf(b, tools) || colOf(a, tools) < 0 ||
+			!strings.Contains(a, pdf) || !strings.Contains(b, video) || !strings.Contains(b, audio) || strings.Contains(a, audio) ||
+			colOf(a, "$2.00") != colOf(b, "$8.00") || colOf(a, "$2.00") != colOf(c, "$5.00") ||
+			!strings.Contains(bufferString(buf), "Context") || strings.Contains(a, "|") {
+			t.Fatalf("misaligned model rows (nerd=%t):\n%s", nerd, bufferString(buf))
+		}
+		s.modelFilter.SetValue("audio")
+		s.modelQuery = "audio"
+		s.syncModelList()
+		if items := s.modelList.Items(); len(items) != 1 || items[0].ID != "gpt-6.3-astra" {
+			t.Fatal("filter must still use words in icon mode")
+		}
+		host.Resize(38, 9)
+		buf = surface.NewCellBuffer(38, 9)
+		host.Paint(buf)
+		rows := strings.Split(bufferString(buf), "\n")
+		start := s.modelList.Bounds().Y
+		if !strings.Contains(rows[start], "gpt-6.3-astra") || !strings.Contains(rows[start], "$40") ||
+			!strings.Contains(rows[start+1], map[bool]string{true: audio, false: "Aud"}[nerd]) {
+			t.Fatalf("missing price or audio on a narrow grid:\n%s", bufferString(buf))
+		}
+	}
+}
+
 func TestModelPickerClickCommitsToRolePage(t *testing.T) {
 	settings := setting.Settings{ProviderID: "openrouter", Agents: setting.Agents{Categories: map[string]setting.Category{
 		"default": {Provider: "openrouter", AccountID: "router", Model: "workspace-main"},
@@ -484,6 +603,33 @@ func TestModelPickerClickCommitsToRolePage(t *testing.T) {
 	}
 	if cfg := categoryFor(screen.effective, screen.base, "default"); cfg.Model != "model-c" {
 		t.Fatalf("effective model=%q, want model-c", cfg.Model)
+	}
+}
+
+func TestShortDeckModelPickerKeepsSelectionFilterAndBack(t *testing.T) {
+	st := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
+		"default": {Provider: "chatgpt", AccountID: "one", Model: "gpt-6.3-astra"},
+	}}}
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	s := New(th, st, st, nil)
+	s.ConfigureAccounts(map[string]provider.Account{"one": {ID: "one", ProviderID: "chatgpt", Connection: provider.DefaultTemplates()["chatgpt"]}})
+	req := s.OpenModelPicker("default")().(FetchModelsMsg)
+	s.ApplyModelsForAccount("chatgpt", "one", req.Generation, []setting.ModelEntry{
+		{ID: "first", Decision: true}, {ID: "gpt-6.2-astra"},
+		{ID: "gpt-6.3-astra", Modalities: []string{"image", "pdf", "audio"}, SupportsTools: true},
+		{ID: "all-media", Modalities: []string{"image", "pdf", "audio", "video"}, SupportsTools: true},
+	})
+	deck := ui.NewPanelDeck("deck", ui.NewTokenSet(th))
+	deck.Open(ui.PanelEntry{ID: "settings", Content: s, Closable: true, Policy: ui.PanelInteractive})
+	host := ui.NewHost(th, deck)
+	for _, h := range []int{14, 3, 5, 14} {
+		host.Resize(37, h)
+		buf := surface.NewCellBuffer(37, h)
+		host.Paint(buf)
+		if !bufferContains(buf, "gpt-6.3-astra") || !bufferContains(buf, "Aud") || !bufferContains(buf, "Back") || !bufferContains(buf, "Filter") {
+			t.Fatalf("deck height %d lost controls or selection:\n%s", h, bufferString(buf))
+		}
 	}
 }
 

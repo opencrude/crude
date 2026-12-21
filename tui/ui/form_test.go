@@ -54,6 +54,14 @@ func TestFormRoutesPasteAndMouseToRetainedFields(t *testing.T) {
 	if got := model.Field("cycle").Value.String(); got != "two" {
 		t.Fatalf("mouse cycle value=%q, want two", got)
 	}
+	replacement := NewFormModel()
+	replacement.AddField(TextFieldState("text", "Text", "", ""))
+	form.SetForm(replacement, "Form", "")
+	form.FocusFirst()
+	target.PasteText("late")
+	if target.PasteActive() || replacement.Field("text").Value.String() != "" {
+		t.Fatal("late paste reached a replacement field at the same index")
+	}
 }
 
 func TestFormHideDescriptionsPreservesTextareaAndErrors(t *testing.T) {

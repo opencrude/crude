@@ -78,6 +78,7 @@ type Screen struct {
 	prompts          *promptTable
 	scrollbar        *ui.ScrollbarControl
 	status           *ui.Label
+	selectionRow     ui.Rect
 	empty            *ui.Label
 	reader           *readingArea
 	form             *ui.Form
@@ -345,8 +346,6 @@ func (s *Screen) syncStatus() {
 		text, role = "Save failed: "+s.mutationError.Error(), ui.ColorError
 	case s.discardArmed:
 		text, role = "You have unsaved changes. Press Esc again to discard them, or Ctrl+S to save.", ui.ColorWarning
-	case s.page == pageBrowse && s.marks().Count() > 0 && !s.loading && s.searchError == nil:
-		text = fmt.Sprintf("%d selected", s.marks().Count())
 	case s.notice != "":
 		text = s.notice
 	case s.page == pageDetail && s.detailError != nil:
@@ -459,6 +458,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	s.selectionRow = ui.Rect{}
 	width, height := max(0, r.W), max(0, r.H)
 	headerW := max(0, width-s.dockHeaderInset)
 	actionWidth := s.actions.Measure(ctx, ui.Loose(1000, 2)).W
@@ -472,7 +472,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	s.actions.SetShowRule(!shared)
 	s.actions.SetAlignEnd(shared)
-	s.actions.SetRuleBleed(0, width)
+	s.actions.SetRuleBleed(ctx.DockRule(width))
 	s.compactActions = !shared && (actionWidth > width || height < s.actions.PreferredHeight())
 	actionHeight := s.actions.PreferredHeight()
 	if s.compactActions {
@@ -507,7 +507,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	if s.page == pageBrowse {
 		s.tabs.SetRuleFullBleed(true)
-		s.tabs.SetRuleBleed(0, width)
+		s.tabs.SetRuleBleed(ctx.DockRule(width))
 		s.tabs.Layout(ctx, ui.Rect{W: headerW, H: min(ui.StripHeight, footerY)})
 		if s.tabs.Bounds().H < ui.StripHeight {
 			s.tabs.Layout(ctx, ui.Rect{})
@@ -518,6 +518,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			layoutRow(s.search, ui.StripHeight, 1)
 		}
 		layoutRow(s.status, ui.StripHeight+1, 1)
+		if s.mode != ModePrompts && !s.loading && !s.mutating && s.searchError == nil && s.mutationError == nil {
+			var status ui.Rect
+			s.selectionRow, status = s.list.list.SelectionHeader().Split(s.status.Bounds(), 0)
+			s.status.Layout(ctx, status)
+		}
 		bodyY := min(ui.StripHeight+2, footerY)
 		bodyH := max(0, footerY-bodyY)
 		header := 0
@@ -561,10 +566,16 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
 	ui.FillRect(buf, originX, originY, s.Bounds(), cell.BlankCell(s.tokens.Color(ui.ColorBg)))
+	if !s.selectionRow.Empty() {
+		s.list.list.SelectionHeader().Paint(buf, originX+s.Bounds().X, originY+s.Bounds().Y, s.selectionRow, s.tokens)
+	}
 }
 
 // Handle routes screen-level navigation and editing shortcuts.
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if !s.selectionRow.Empty() && evt.Kind == ui.EventMouseClick {
+		return s.afterRowEvent(s.list.list.SelectionHeader().Handle(ctx, evt, s.selectionRow))
+	}
 	if !evt.IsKey() {
 		return ui.EventResult{}
 	}

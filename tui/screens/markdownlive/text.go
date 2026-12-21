@@ -23,6 +23,9 @@ func (v *View) BindText(t textsource.Text) {
 	if v.ed == t {
 		return
 	}
+	if v.ed != nil {
+		v.pics.close()
+	}
 	v.ed = t
 	v.editing = false
 	v.tree, v.src, v.srcBytes, v.layouts, v.cached = nil, "", nil, nil, 0

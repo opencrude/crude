@@ -233,6 +233,27 @@ func TestFetchPaginatesFromCacheAndFallsBackToReader(t *testing.T) {
 	}
 }
 
+func TestFetchAroundKeepsUnicodeMatchWithinResultBudget(t *testing.T) {
+	const needle = "x.*[1]"
+	body := strings.Repeat("界", 3000) + needle + "🌊" + needle + strings.Repeat("界", 3000)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	client := New(nil)
+	client.SetResultBudget(512)
+	for _, tc := range []struct {
+		offset int
+		want   string
+	}{{1, "Match at character 3001."}, {3007, "Match at character 3008."}, {3014, "No match"}} {
+		got, err := client.FetchAround(t.Context(), server.URL, needle, tc.offset, 2048)
+		if err != nil || !strings.Contains(got, tc.want) || encodedLen(got) > 512 || tc.offset < 3014 && !strings.Contains(got, needle) {
+			t.Fatalf("find from %d: %.600s %v", tc.offset, got, err)
+		}
+	}
+}
+
 func TestPageCacheEvictsLeastRecentlyUsedWithinBytes(t *testing.T) {
 	cache := newPageCache(10)
 	cache.put("a", WebPage{Content: "aaaa"})

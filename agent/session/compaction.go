@@ -479,7 +479,7 @@ func (s *Session) runPreparedCompaction(
 		extractor = main
 	}
 	usageModel = extractor.Model
-	compactAgent := s.newAgent(extractor, effectiveCfg.IsMultiAgentEnabled(), activeCfg.ModelModalities)
+	compactAgent := s.newAgent(extractor, effectiveCfg.IsMultiAgentEnabled(), extractor.InputModalities(extractor.Model))
 	compactAgent.NativeCompactionProvider = main
 	if configErr == nil {
 		compactAgent.UseErrandCheckpointWriter()
@@ -601,10 +601,11 @@ func (s *Session) finishManualCompactionError(
 		emit(turnloop.AgentEvent{Type: "context_compaction_cancelled", Data: data})
 		return conversation.CompactResultMsg{OperationID: operationID, Cancelled: true}
 	}
-	data["error"] = compactLifecycleError(err)
+	reason := turnloop.CompactionErrorText(err)
+	data["error"] = reason
 	emit(turnloop.AgentEvent{Type: "context_compaction_failed", Data: data})
 	return conversation.CompactResultMsg{
-		Error:       "Compaction failed: " + err.Error() + ". The original context is kept.",
+		Error:       "Compaction failed. Crude kept the original context. " + reason,
 		OperationID: operationID,
 	}
 }
@@ -723,17 +724,6 @@ func compactionLifecycleData(operationID, trigger, role string, stage, completed
 		"stage": stage, "completed_stages": completed, "stage_count": compactionStageCount,
 		"retry_limit": compactionRetryLimit, "before_tokens": before, "after_tokens": after,
 	}
-}
-
-func compactLifecycleError(err error) string {
-	if err == nil {
-		return ""
-	}
-	text := err.Error()
-	if runes := []rune(text); len(runes) > 240 {
-		text = string(runes[:240]) + "…"
-	}
-	return text
 }
 
 func compactionEventString(data map[string]any, key string) string {

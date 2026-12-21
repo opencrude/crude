@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// typstWorker owns idle, exclusively leased compilers. The same two lanes
-// that prepare pictures bound compilation. Retention has a separate byte
-// limit and expires; it never creates workers or starts speculative work.
+// typstWorker owns idle, exclusively leased compilers. The vector cache
+// bounds compilation. The extra inline lane does not increase idle capacity.
+// Retention expires and never creates workers or starts speculative work.
 type typstWorker struct {
 	mu     sync.Mutex
 	idle   []*idlePart

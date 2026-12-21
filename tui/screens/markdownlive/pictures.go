@@ -61,6 +61,10 @@ func (r pictureRequest) places() [2]string {
 	return [2]string{prefix + "<" + strconv.Itoa(r.head), prefix + ">" + strconv.Itoa(r.tail)}
 }
 
+func (r pictureRequest) inlineFormula() bool {
+	return !r.display && (r.kind == kindMath || r.kind == kindTypst)
+}
+
 func boolByte(b bool) byte {
 	if b {
 		return 'd'
@@ -164,28 +168,20 @@ type pictureCache struct {
 	use    uint64
 	ctx    context.Context
 	cancel context.CancelFunc
-	// A cold diagram compiler must not strand headings or
-	// other pictures behind it.
-	mu              sync.Mutex
-	quick, diagrams pictureQueue
+	// File reads and cold block compilers must not strand inline math.
+	mu                      sync.Mutex
+	quick, inline, diagrams pictureQueue
 	// version counts the pictures that arrived, so layouts that waited
 	// for one lay out again.
 	version uint64
 	// mathText caches the Unicode text of formulas.
 	mathText map[string][]string
-	// drawn maps each place to its newest finished drawing.
-	drawn map[string]drawnPlace
-	seq   uint64
+	// drawn maps each place to the last drawing used there by layout.
+	drawn map[string]string
 	// wanted maps each place to the key asked for there last. A worker
 	// skips a queued job that a newer request at its place replaced.
 	// Guarded by mu.
 	wanted map[string]string
-}
-
-// drawnPlace is the newest drawing of a place; seq orders the requests.
-type drawnPlace struct {
-	key string
-	seq uint64
 }
 
 type pictureQueue struct {
@@ -196,8 +192,6 @@ type pictureQueue struct {
 type pictureEntry struct {
 	res     pictureResult
 	lastUse uint64
-	seq     uint64
-	places  [2]string
 }
 
 type pictureJob struct {
@@ -209,12 +203,12 @@ type pictureJob struct {
 	places [2]string
 }
 
-// maxPictureWorkers bounds the pictures drawn at once.
+// maxPictureWorkers bounds general work, separate from inline and diagram jobs.
 const maxPictureWorkers = 3
 
 func newPictureCache(deliver func(tea.Msg)) *pictureCache {
 	return &pictureCache{deliver: deliver, entries: map[string]*pictureEntry{}, mathText: map[string][]string{},
-		drawn: map[string]drawnPlace{}, wanted: map[string]string{}}
+		drawn: map[string]string{}, wanted: map[string]string{}}
 }
 
 // setSource starts over with a new picture source.
@@ -224,21 +218,22 @@ func (p *pictureCache) setSource(source Pictures) bool {
 	}
 	p.close()
 	p.source = source
-	p.version++
-	clear(p.entries)
-	clear(p.drawn)
 	return true
 }
 
-// close stops all work.
+// close retires the document generation and its position-based stand-ins.
 func (p *pictureCache) close() {
 	p.gen++
+	p.version++
+	clear(p.entries)
+	clear(p.drawn)
+	clear(p.mathText)
 	if p.cancel != nil {
 		p.cancel()
 		p.cancel = nil
 	}
 	p.mu.Lock()
-	p.quick.jobs, p.diagrams.jobs = nil, nil
+	p.quick.jobs, p.inline.jobs, p.diagrams.jobs = nil, nil, nil
 	clear(p.wanted)
 	p.mu.Unlock()
 }
@@ -272,14 +267,22 @@ func (p *pictureCache) lookup(r pictureRequest) pictureResult {
 	if e := p.entries[key]; e != nil {
 		e.lastUse = p.use
 		if !e.res.pending {
+			// A drawing can appear at several positions. Only a lookup at
+			// the current position may change its stand-in, not a late
+			// result from an earlier edit at the same byte offset.
+			if e.res.picture != nil && places[0] != "" {
+				if len(p.drawn) > 4*maxPictureEntries {
+					clear(p.drawn)
+				}
+				p.drawn[places[0]], p.drawn[places[1]] = key, key
+			}
 			return e.res
 		}
 		p.want(places, key)
 		return p.standIn(r, places, e.res)
 	}
 	res := pictureResult{pending: true}
-	p.seq++
-	p.entries[key] = &pictureEntry{res: res, lastUse: p.use, seq: p.seq, places: places}
+	p.entries[key] = &pictureEntry{res: res, lastUse: p.use}
 	p.trim()
 	p.want(places, key)
 	p.start(pictureJob{gen: p.gen, key: key, req: r, places: places})
@@ -306,11 +309,11 @@ func (p *pictureCache) standIn(r pictureRequest, places [2]string, pending pictu
 		if place == "" {
 			continue
 		}
-		d, ok := p.drawn[place]
+		key, ok := p.drawn[place]
 		if !ok {
 			continue
 		}
-		e := p.entries[d.key]
+		e := p.entries[key]
 		if e == nil || e.res.picture == nil || e.res.picture.Cols > r.maxCols || r.maxRows > 0 && e.res.picture.Rows > r.maxRows {
 			continue
 		}
@@ -379,7 +382,7 @@ func (p *pictureCache) trim() {
 		}
 	}
 	p.mu.Lock()
-	for _, q := range []*pictureQueue{&p.quick, &p.diagrams} {
+	for _, q := range []*pictureQueue{&p.quick, &p.inline, &p.diagrams} {
 		q.jobs = slices.DeleteFunc(q.jobs, func(j pictureJob) bool { return p.entries[j.key] == nil })
 	}
 	p.mu.Unlock()
@@ -394,7 +397,9 @@ func (p *pictureCache) start(job pictureJob) {
 	job.ctx, job.source = p.ctx, p.source
 	deliver := p.deliver
 	q, limit := &p.quick, maxPictureWorkers
-	if job.req.kind == kindMermaid {
+	if job.req.inlineFormula() {
+		q, limit = &p.inline, 2
+	} else if job.req.kind == kindMermaid {
 		q, limit = &p.diagrams, 1
 	}
 	p.mu.Lock()
@@ -524,16 +529,6 @@ func (p *pictureCache) apply(msg PictureMsg) bool {
 	}
 	e.res = msg.res
 	p.version++
-	if msg.res.picture != nil {
-		if len(p.drawn) > 4*maxPictureEntries {
-			clear(p.drawn)
-		}
-		for _, place := range e.places {
-			if d, ok := p.drawn[place]; place != "" && (!ok || d.seq <= e.seq) {
-				p.drawn[place] = drawnPlace{key: msg.key, seq: e.seq}
-			}
-		}
-	}
 	return true
 }
 

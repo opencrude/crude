@@ -89,7 +89,7 @@ func TestTextFieldCutChordCutsSelectionThenWholeValue(t *testing.T) {
 	})
 }
 
-// A masked field refuses every clipboard command: the rewritten value must not
+// A masked field refuses copy and cut: the rewritten value must not
 // travel through the clipboard, and Cut must not empty it either.
 func TestTextFieldPasswordRefusesClipboard(t *testing.T) {
 	field, copied := newClipboardTextField(t, "sk-secret")

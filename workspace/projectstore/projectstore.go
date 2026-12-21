@@ -34,7 +34,13 @@ func ID(projectDir string) string {
 	if err != nil {
 		abs = projectDir
 	}
-	h := sha256.Sum256([]byte(abs))
+	return IDFromAbsolute(abs)
+}
+
+// IDFromAbsolute identifies an already canonical core path without resolving
+// it on the shell's host, which can use a different operating system.
+func IDFromAbsolute(root string) string {
+	h := sha256.Sum256([]byte(root))
 	return fmt.Sprintf("%x", h[:8]) // 16 hex chars
 }
 

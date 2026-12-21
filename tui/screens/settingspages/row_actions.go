@@ -179,7 +179,8 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 					break
 				}
 			}
-			table.Marks().Clear()
+			// The checked rows stay checked. Only the person clears them,
+			// or a row leaves when its resource is removed.
 			a := ui.Action{ID: id}
 			switch table {
 			case s.remote.table:
@@ -301,7 +302,8 @@ type addRowAction func(string, func() ui.EventResult)
 
 // toolGroupActions offers the tool page's actions for every selected row:
 // Start, Stop, Restart, Enable, Disable and Delete. Each acts only on the
-// tools it applies to and reports one result for the whole selection.
+// tools it applies to and reports one result for the whole selection. The
+// selection stays checked; rows that leave the list leave it too.
 func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addRowAction, flush func()) {
 	c := s.lsp
 	var tools []languageToolRow
@@ -346,7 +348,6 @@ func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addR
 				for _, tool := range acting {
 					requests = append(requests, c.runtimeRequests(tool, action.id)...)
 				}
-				c.table.Marks().Clear()
 				return c.controlResult(subject(acting), requests...)
 			})
 		}
@@ -367,7 +368,6 @@ func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addR
 					servers = append(servers, tool.servers...)
 				}
 				c.setEnabled(servers, enable)
-				c.table.Marks().Clear()
 				return c.reported(c.switchedText(subject(acting), len(acting), enable))
 			})
 		}
@@ -381,6 +381,7 @@ func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addR
 			if !unchanged() {
 				return ui.EventResult{Handled: true}
 			}
+			// The removed tools leave the list now, so their checks go too.
 			c.table.Marks().Clear()
 			text := c.removeTools(acting)
 			if skipped := len(tools) - len(acting); skipped > 0 {
@@ -394,7 +395,6 @@ func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addR
 			if !unchanged() {
 				return ui.EventResult{Handled: true}
 			}
-			c.table.Marks().Clear()
 			return c.reviewUninstall(acting)
 		})
 	}
@@ -432,7 +432,6 @@ func (s *WorkspaceSettingsSurface) agentGroupActions(rows []ui.TableRow, add add
 				p.Enabled = &enable
 				current[name] = p
 			}
-			s.agents.table.Marks().Clear()
 			s.agents.refreshRows()
 			s.model.changed(false)
 			return ui.EventResult{Handled: true}

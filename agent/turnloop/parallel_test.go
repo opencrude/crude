@@ -76,6 +76,44 @@ func TestNativeParallelReportsChildFailure(t *testing.T) {
 	}
 }
 
+func TestParallelUnavailableToolDoesNotDiscardIndependentReads(t *testing.T) {
+	a := newTestAgent(t, provider.FromPreset("openai", "key", ""), "gpt-test")
+	a.FilteredTools = FilterToolsForModel(tools.AgentTools, []string{"read_file"}, nil, "", false, a.Model)
+	a.configureModelTools()
+	a.ToolFn = func(_ context.Context, name string, _ map[string]any) (tools.ToolResult, error) {
+		if name != "read_file" {
+			t.Errorf("dispatched unavailable tool: %s", name)
+		}
+		return tools.ToolResult{Content: "file evidence"}, nil
+	}
+	args := `{"tool_uses":[{"recipient_name":"functions.absent","parameters":{}},{"recipient_name":"functions.read_file","parameters":{"path":"a.go"}}]}`
+	r := a.executeOneToolCall(t.Context(), provider.ToolCall{ID: "batch", Type: "function", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: args}}, func(AgentEvent) {}, nil)
+	var batch tools.ParallelOutput
+	if !r.toolError || json.Unmarshal([]byte(r.result.Content), &batch) != nil || len(batch.Results) != 2 ||
+		!batch.Results[0].Error || !strings.Contains(batch.Results[0].Result, "not available") ||
+		batch.Results[1].Error || batch.Results[1].Result != "file evidence" {
+		t.Fatal(r.result.Content)
+	}
+}
+
+func TestParallelMalformedAndNestedLeavesStayLocal(t *testing.T) {
+	a := newTestAgent(t, provider.FromPreset("openai", "key", ""), "gpt-test")
+	a.configureModelTools()
+	a.ToolFn = func(_ context.Context, name string, params map[string]any) (tools.ToolResult, error) {
+		if name != "read_file" || params["path"] != "a.go" {
+			t.Errorf("unexpected dispatch: %s %v", name, params)
+		}
+		return tools.ToolResult{Content: "file evidence"}, nil
+	}
+	args := `{"tool_uses":[{"recipient_name":"multi_tool_use.parallel","parameters":{"tool_uses":[{"recipient_name":"read_file","parameters":{"path":"nested.go"}}]}},{"recipient_name":"read_file","parameters":"bad shape"},{"recipient_name":"read_file","parameters":{"path":"a.go"}}]}`
+	r := a.executeOneToolCall(t.Context(), provider.ToolCall{ID: "batch", Type: "function", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: args}}, func(AgentEvent) {}, nil)
+	var batch tools.ParallelOutput
+	if !r.toolError || json.Unmarshal([]byte(r.result.Content), &batch) != nil || len(batch.Results) != 3 ||
+		!batch.Results[0].Error || !batch.Results[1].Error || batch.Results[2].Error || batch.Results[2].Result != "file evidence" {
+		t.Fatal(r.result.Content)
+	}
+}
+
 func TestParallelProgressPublishesOrderedPartialResults(t *testing.T) {
 	a := newTestAgent(t, provider.FromPreset("openai", "key", ""), "gpt-test")
 	a.Yolo = true

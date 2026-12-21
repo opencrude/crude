@@ -211,6 +211,12 @@ type preparedSubAgent struct {
 func prepareSubAgentViews(ctx context.Context, snapshots []session.SubAgentSnapshot, board *collaboration.Store, log Logger) []preparedSubAgent {
 	prepared := make([]preparedSubAgent, 0, len(snapshots))
 	for _, snapshot := range snapshots {
+		// The result is historical evidence. The Board owns the current name.
+		if board != nil {
+			if child, err := board.Agent(ctx, string(snapshot.Result.AgentID)); err == nil {
+				snapshot.Result.Name = child.Name
+			}
+		}
 		views := ConvertMessagesForDisplay(snapshot.Messages)
 		for _, record := range snapshot.Compactions {
 			views = append(views, compactionRecordView(record))
@@ -1149,10 +1155,10 @@ func retainedAttachmentIdentities(msgs []sessiondb.MessageWithMeta) map[string][
 	out := make(map[string][]attachment.Target)
 	for _, mm := range msgs {
 		m := mm.Msg
-		if m.Role != "user" || m.EffectiveOrigin() != provider.OriginRuntimeContext || m.EffectiveVisibility() != provider.VisibilityContextOnly || !strings.HasSuffix(m.InternalID, "-references") {
+		inputID := m.ReferenceInputID()
+		if inputID == "" {
 			continue
 		}
-		inputID := strings.TrimSuffix(m.InternalID, "-references")
 		for _, part := range m.Content.Parts() {
 			if part.Type != "text" || !strings.HasPrefix(part.Text, "Reference [") {
 				continue

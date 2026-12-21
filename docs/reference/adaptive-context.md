@@ -287,8 +287,12 @@ without provider, tool or child replay.
    when deciding whether the request was answered; the standalone path uses
    message-order evidence only when that state is unavailable. An answered
    request is represented by the checkpoint rather than appended as new-looking
-   user input. Pending human input remains verbatim within the configured retention
-   budget. A child's latest assignment is not reduced to that recent-input limit:
+   user input. Retain the active request and steering text first, then their
+   captured attachments, newest bundles first within the remaining budget.
+   Keep each bundle whole, in source order and with its original hidden identity.
+   Never reload the file, infer an attachment from a label or restore old
+   turn context. Oversized bundles remain in the archive.
+   A child's latest assignment is not reduced to that recent-input limit:
    it may use all available continuation space, but still falls back to extraction
    when it cannot fit safely.
 10. Runtime owners are sampled again after extraction. The handoff carries the
@@ -525,6 +529,17 @@ agent state and with every Compaction setting. Errand writes it from the
 complete context; the serving model is not probed and does not receive the
 history. Only when Errand cannot run with its settings does the automatic rule
 below choose the writer, and Notices say why.
+
+**Media follows the writer.** A portable checkpoint uses its writer's
+configured input types, not the main agent's. Apply these limits before
+the first request, including background preparation. A text-only writer
+receives text, notices for unavailable inputs and, when available, local
+measurements, not the original media. It can summarize observations already
+in the conversation; a notice is not an image description, PDF extraction
+or transcript. Responses video references require a client tool round, so
+no-tools extraction uses a labeled preview or notice instead. A writer
+switch also switches preview policy. None of these substitutions changes
+the archive or the active attachment bundles retained for the next turn.
 
 Automatic, child and loop-end checkpoints choose by cost. A provider checkpoint
 is worth its price only while the provider has the conversation in its cache:

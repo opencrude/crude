@@ -607,10 +607,9 @@ func BenchmarkDrawTile(b *testing.B) {
 	}
 	j := s.tileJob(0, 0)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+	for b.Loop() {
 		s.library.tiles.Forget(j.rasterKey(s.renderer.content))
-		if t := s.renderer.drawTile(j); t == nil {
+		if t := s.renderer.drawTile(b.Context(), j); t == nil {
 			b.Fatal(fmt.Errorf("no tile"))
 		}
 	}

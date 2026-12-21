@@ -30,6 +30,22 @@ func DefaultModelSources() []ModelSource {
 	}
 }
 
+// inputSupport interprets the same declaration in public and authenticated
+// model lists. Generic file input does not establish native PDF support.
+func inputSupport(input []string) map[string]bool {
+	if input == nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, modality := range KnownModalities() {
+		out[modality] = slices.Contains(input, modality)
+	}
+	if slices.Contains(input, "file") && !slices.Contains(input, ModalityPDF) {
+		delete(out, ModalityPDF)
+	}
+	return out
+}
+
 func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) {
 	models := map[string]ModelMeta{}
 	add := func(id string, meta ModelMeta) {
@@ -43,20 +59,6 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 			}
 		}
 		models[id] = meta
-	}
-	inputSupport := func(input []string) map[string]bool {
-		if input == nil {
-			return nil
-		}
-		out := map[string]bool{}
-		for _, modality := range KnownModalities() {
-			out[modality] = slices.Contains(input, modality)
-		}
-		// Generic file input does not establish native PDF support.
-		if slices.Contains(input, "file") && !slices.Contains(input, ModalityPDF) {
-			delete(out, ModalityPDF)
-		}
-		return out
 	}
 	switch format {
 	case "models.dev":
@@ -75,8 +77,22 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 		if err := json.Unmarshal(body, &data); err != nil {
 			return nil, err
 		}
-		// Sorting keeps duplicate provider entries deterministic. Differing
-		// endpoint variants remain separate and ambiguous aliases are rejected.
+		// Many resellers list the same bare ID with different inputs. The
+		// OpenRouter section names publishers as publisher/id. Use a unique
+		// publisher's own bare card for capabilities, not a reseller chosen
+		// by alphabetical order. Do not mix endpoint limits or prices.
+		publishers := make(map[string]string)
+		for qualified := range data["openrouter"].Models {
+			publisher, id, ok := strings.Cut(qualified, "/")
+			if !ok || publisher == "" || strings.Contains(id, "/") {
+				continue
+			}
+			if _, exists := publishers[id]; exists {
+				publisher = ""
+			}
+			publishers[id] = publisher
+		}
+		// Sorting keeps duplicate provider entries deterministic.
 		providers := make([]string, 0, len(data))
 		for id := range data {
 			providers = append(providers, id)
@@ -84,6 +100,19 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 		slices.Sort(providers)
 		for _, providerID := range providers {
 			for id, entry := range data[providerID].Models {
+				if _, exists := models[strings.ToLower(id)]; exists {
+					continue
+				}
+				if publisher := publishers[id]; publisher != "" {
+					if direct, ok := data[publisher].Models[id]; ok {
+						if direct.Modalities.Input != nil {
+							entry.Modalities = direct.Modalities
+						}
+						if direct.Tools != nil {
+							entry.Tools = direct.Tools
+						}
+					}
+				}
 				meta := ModelMeta{ContextWindow: entry.Limit.Context, MaxOutput: entry.Limit.Output, ModalitySupport: inputSupport(entry.Modalities.Input)}
 				if entry.Cost != nil {
 					meta.InputPrice, meta.OutputPrice, meta.CacheReadPrice, meta.PricingKnown = entry.Cost.Input/1e6, entry.Cost.Output/1e6, entry.Cost.CacheRead/1e6, true
@@ -94,9 +123,7 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 				if entry.Tools != nil {
 					meta.ToolsKnown, meta.SupportsTools = true, *entry.Tools
 				}
-				if _, exists := models[strings.ToLower(id)]; !exists {
-					add(id, meta)
-				}
+				add(id, meta)
 			}
 		}
 	case "openrouter":

@@ -28,6 +28,7 @@ type sixelScreen struct {
 	last           rune
 	parser         *ansi.Parser
 	payloads       []image.Image
+	copies         int
 	frames         int
 	check          func(*sixelScreen)
 }
@@ -145,6 +146,24 @@ func (s *sixelScreen) csi(cmd ansi.Cmd, params ansi.Params) {
 			return def
 		}
 		return v
+	}
+	if cmd.Prefix() == 0 && cmd.Intermediate() == '$' && cmd.Final() == 'v' {
+		// DECCRA copies both the text and the pixels, even on overlap.
+		src := image.Rect(n(1, 1)-1, n(0, 1)-1, n(3, s.width), n(2, s.height))
+		dst := src.Sub(src.Min).Add(image.Pt(n(6, 1)-1, n(5, 1)-1))
+		bounds := image.Rect(0, 0, s.width, s.height)
+		if !src.In(bounds) || !dst.In(bounds) || n(4, 1) != 1 || n(7, 1) != 1 {
+			s.t.Fatalf("invalid rectangle copy: %v to %v", src, dst)
+		}
+		pixels, text := append([]sixelScreenCell(nil), s.pixels...), append([]string(nil), s.text...)
+		for y := range dst.Dy() {
+			from := (y+src.Min.Y)*s.width + src.Min.X
+			to := (y+dst.Min.Y)*s.width + dst.Min.X
+			copy(s.pixels[to:to+dst.Dx()], pixels[from:])
+			copy(s.text[to:to+dst.Dx()], text[from:])
+		}
+		s.copies++
+		return
 	}
 	if cmd.Prefix() != 0 || cmd.Intermediate() != 0 {
 		return // private modes, queries, cursor style and keyboard flags

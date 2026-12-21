@@ -365,7 +365,8 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 						m.runDetachedAsyncCmd(m.openPreviousAgent(id))
 					}
 				}},
-				{Label: "Clear agent…", Disabled: meta.ID == "", Action: func() {
+				m.renameAgentItem(meta.ID, "", name),
+				{Label: "Delete agent…", Disabled: meta.ID == "", Action: func() {
 					if valid() {
 						m.runDetachedAsyncCmd(m.previewSessionClear(id))
 					}
@@ -388,6 +389,7 @@ func (m *App) previousChildMenu(item ui.ListItem, target previousChildTarget) *u
 					m.runDetachedAsyncCmd(m.openPreviousAgent(target.rootSession))
 				}
 			}},
+			m.renameAgentItem(target.rootSession, strings.TrimPrefix(item.ID, sidebarItemSavedChildPrefix), item.Label),
 			{Label: "Copy agent name", Action: func() { m.copyToClipboard(item.Label) }},
 		}},
 		m.agentViewActions(),

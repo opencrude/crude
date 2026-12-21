@@ -544,6 +544,8 @@ func (m *App) handleWorkspaceHubAction(action *ui.Action) (tea.Cmd, bool) {
 		m.hub.lastSecond = 0
 		m.syncWorkspacePanels()
 		return m.refreshWorkspaceHub(true), true
+	case workspacehub.ActionUnsaved:
+		return m.openUnsavedDocuments(), true
 	case workspacehub.ActionRefreshUsage:
 		m.hub.reads.usageBusy = false
 		return m.readWorkspaceUsage(), true

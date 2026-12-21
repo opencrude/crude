@@ -617,9 +617,7 @@ func (t *TextField) TextValue() string { return t.edit.Value() }
 // TextEditable reports whether edits are allowed (TextClipboardTarget).
 func (t *TextField) TextEditable() bool { return !t.readOnly && !t.disabled }
 
-// TextSecret reports a masked field: clipboard commands are refused so a
-// rewritten key can never be exfiltrated through the clipboard
-// (TextClipboardTarget).
+// TextSecret reports a masked field. It accepts paste but refuses copy and cut.
 func (t *TextField) TextSecret() bool { return t.password }
 
 // ReplaceTextValue replaces the entire value, parking the cursor at the end

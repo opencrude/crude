@@ -108,6 +108,10 @@ replace github.com/modelcontextprotocol/go-sdk => ./third_party/go-sdk
 // Keep the Windows close request when reporting a watch error. See third_party/fsnotify/CRUDE.md.
 replace github.com/fsnotify/fsnotify => ./third_party/fsnotify
 
+// Interruptible compiled loops without a host call per iteration (wazero/wazero#2533).
+// Version-specific so a future runtime release is not silently overridden.
+replace github.com/tetratelabs/wazero v1.12.0 => github.com/mpoindexter/wazero v0.0.0-20261022235904-bd5e8c576760
+
 require (
 	charm.land/bubbletea/v2 v2.0.6
 	charm.land/glamour/v2 v2.0.0

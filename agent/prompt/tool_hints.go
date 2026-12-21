@@ -8,7 +8,21 @@ import (
 // ToolHint is appended only while composing provider input, never display data.
 func ToolHint(hint string) string { return "Hint: " + hint }
 
+// UnavailableInput marks an omitted attachment in its original position.
+func UnavailableInput(kind string) string {
+	return fmt.Sprintf("Native %s input is unavailable on this connection.", kind)
+}
+
+// VideoOverview identifies the immutable recording behind a sampled preview.
+func VideoOverview(id string) string {
+	return " Local video_id: " + id + ". The overview is not the full recording."
+}
+
+// HintHostedVideo describes a discovered app without granting consent.
+const HintHostedVideo = "Codex Video Understanding is available with upload approval."
+
 const (
+	HintCrudeDiagnosis    = `Use web_fetch with find to check the relevant source, not entire files. If you confirm a Crude defect, end your answer by asking "Would you like me to draft a bug report?" unless the user already decided. Offer text if bug.report is unavailable. Do not send it.`
 	HintDenied            = "Do not retry variants to bypass this decision. Use an allowed approach."
 	HintReviewBlocked     = "Do not retry variants to get around this block. Use a safer approach. If this exact action is necessary, ask the user for it and say why."
 	HintUncertain         = "Inspect authoritative state before another effect. Do not replay an operation that may have committed."

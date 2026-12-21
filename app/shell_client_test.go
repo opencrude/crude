@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -51,6 +52,12 @@ func TestShellPDFReaderUsesPrivateCache(t *testing.T) {
 		t.Fatalf("missing private cache: %q", dir)
 	}
 	pdfdoc.SetCacheDir(dir)
+	warm, cancel := context.WithCancel(t.Context())
+	err := pdfdoc.Warm(warm)
+	cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
 	doc, err := pdfdoc.Open(t.Context(), bytes.NewReader(testpdf.Book(1).Bytes()), "")
 	if err != nil {
 		t.Fatal(err)

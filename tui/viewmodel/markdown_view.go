@@ -231,11 +231,12 @@ func (m *App) applyLivePicture(msg markdownlive.PictureMsg) {
 		return
 	}
 	for _, v := range m.panes.layout.views {
+		if v.large != nil && v.large.Live().Apply(msg) {
+			m.markScenePaint(v.large.Live().ID())
+			return
+		}
 		if v.markdown != nil && v.markdown.ApplyPicture(msg) {
-			if m.rootHost != nil {
-				m.rootHost.MarkComponentPaint(v.markdown.Live().ID())
-			}
-			m.forceFrame()
+			m.markScenePaint(v.markdown.Live().ID())
 			return
 		}
 	}

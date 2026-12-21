@@ -107,6 +107,9 @@ func (m *App) resetPictures() {
 	p := &m.images.pictures
 	p.pdfs = pdfview.NewLibrary()
 	p.sources = imagepreview.NewSources()
+	if write := p.sources.RenderWriter(); write != nil {
+		m.runDetachedAsyncCmd(func() tea.Msg { write(); return nil })
+	}
 	p.headings = markdownlive.NewHeadingCache()
 	p.cache = imagepreview.NewCache(pictureCacheBytes, cachedPictureBytes)
 	p.ctx, p.cancel = context.WithCancel(context.Background())
@@ -185,9 +188,7 @@ func (m *App) refreshPictures() {
 				bus.Send(picturesReadyMsg{generation: generation})
 			}
 		}}
-	options := p.chat.options
-	mermaid := m.mermaidTheme(options.Dark)
-	source := &livePictures{cache: p.cache, headings: p.headings, options: options, files: p.chat.files, graphics: look.graphics, mermaid: mermaid, look: mermaid.Key()}
+	source := m.newLivePictures(p.chat.options, p.chat.files)
 	p.chat.markdown = markdownlive.NewReadPictures(source, look.headings, look.sized, p.chat.ready)
 	if m.subPaneProjections != nil {
 		m.subPaneProjections.SetPictures(p.chat)

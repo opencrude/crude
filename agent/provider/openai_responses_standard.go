@@ -275,7 +275,7 @@ func encodeResponsesInput(messages []ChatMessage, start int) ([]any, error) {
 					// Acknowledge every sibling before the attributed evidence message.
 					label := fmt.Sprintf("Tool output for call %q, not human input:", msg.ToolCallID)
 					content = append([]any{map[string]string{"type": "input_text", "text": label}}, content...)
-					evidence = append(evidence, map[string]any{"role": "user", "content": content})
+					evidence = append(evidence, map[string]any{"type": "message", "role": "user", "content": content})
 					output = "The media evidence follows the tool outputs."
 				} else {
 					output = content
@@ -311,10 +311,13 @@ func encodeResponsesInput(messages []ChatMessage, start int) ([]any, error) {
 						return nil, err
 					}
 				}
-				input = append(input, map[string]any{
-					"role":    msg.Role,
-					"content": content,
-				})
+				item := map[string]any{"role": msg.Role, "content": content}
+				if msg.Role != "assistant" && !msg.Content.IsText() {
+					// Use the explicit message envelope for multipart evidence on
+					// gateways that translate Responses to subscription requests.
+					item["type"] = "message"
+				}
+				input = append(input, item)
 			}
 		default:
 			if msg.ContentString() != "" {
@@ -791,6 +794,9 @@ func (d *openAIResponsesStreamDecoder) Decode(event StreamEvent) (StreamUpdate, 
 		if envelope.Response == nil {
 			return StreamUpdate{}, fmt.Errorf("%s event is missing response", typ)
 		}
+		if typ == "response.in_progress" && envelope.Response.gatewayHeartbeat() {
+			return StreamUpdate{}, nil
+		}
 		if err := d.observeResponse(envelope.Response); err != nil {
 			return StreamUpdate{}, err
 		}
@@ -1065,6 +1071,15 @@ func (d *openAIResponsesStreamDecoder) decodeTerminalResponse(response *openAIRe
 	update.ContentDelta = unseenStreamSuffix(d.content.String(), terminalContent.String())
 	d.content.WriteString(update.ContentDelta)
 	return update, nil
+}
+
+// OmniRoute sends an empty in-progress frame while waiting for the
+// upstream response. Its synthetic ID (fixed or per request) is neither
+// a continuation anchor nor a change to the actual stream's identity.
+func (r *openAIResponse) gatewayHeartbeat() bool {
+	const id = "resp_keepalive_omniroute"
+	return (r.ID == id || strings.HasPrefix(r.ID, id+"_")) && r.Status == "in_progress" &&
+		len(r.Output) == 0 && r.Store == nil && r.Usage == nil && r.Error == nil && r.IncompleteDetails == nil
 }
 
 func (d *openAIResponsesStreamDecoder) observeResponse(response *openAIResponse) error {

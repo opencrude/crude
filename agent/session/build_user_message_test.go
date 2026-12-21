@@ -2,6 +2,7 @@ package session
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,59 @@ func TestBuildUserMessageDeliversFileAttachments(t *testing.T) {
 		if strings.ContainsRune(part.Text, 0x00) {
 			t.Fatalf("raw NUL byte leaked into a content part")
 		}
+	}
+}
+
+func TestPreparedAttachmentsDescribeDeliveredContentAcrossProtocols(t *testing.T) {
+	dir := t.TempDir()
+	db, err := openTestRefDB(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	seedPromptReferenceSession(t, db, "s", dir)
+	const marker = "notes-only-in-the-capture"
+	for _, ref := range []sessiondb.Reference{
+		{SessionID: "s", ID: "notes", Kind: sessiondb.KindSelectedFile, Label: "[notes.txt]", SourcePath: "src/notes.txt", FilePath: filepath.Join(dir, "snapshot.txt")},
+		{SessionID: "s", ID: "shot", Kind: sessiondb.KindPastedImage, Label: "[Screenshot]", FilePath: filepath.Join(dir, "private.png"), Mime: "image/png"},
+	} {
+		data := []byte(marker)
+		if ref.ID == "shot" {
+			data = mediaPNG.content
+		}
+		if err := os.WriteFile(ref.FilePath, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := sessiondb.InsertPromptReference(db, ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Session{db: db, sessionID: "s"}
+	input := provider.InputWithRefs("Compare [Screenshot] and [notes.txt]", []string{"shot", "notes", "shot"})
+	input.InternalID = "test-input"
+	cfg := mediaAttributionConfig("http://fixture.invalid", "attachment-model", "openai", provider.ModalityImage)
+	prepared, err := s.prepareInput(t.Context(), input, cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := append([]provider.ChatMessage{prepared.Message}, prepared.Enrichment...)
+	for _, id := range []string{"openai", "openai-responses", "codex", "anthropic", "ollama", "gemini", "gemini-interactions"} {
+		t.Run(id, func(t *testing.T) {
+			proto, ok := provider.ProtocolByID(id)
+			if !ok {
+				t.Fatal("missing protocol")
+			}
+			body, err := proto.EncodeRequest(&provider.ChatRequest{Model: "attachment-model", Messages: messages})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{input.Text, marker, base64.StdEncoding.EncodeToString(mediaPNG.content),
+				"[Screenshot] (shot): image/png attachment", "[notes.txt] (notes): text attachment", "src/notes.txt"} {
+				if strings.Count(string(body), want) != 1 {
+					t.Errorf("expected exactly one %q in provider input", want)
+				}
+			}
+		})
 	}
 }
 

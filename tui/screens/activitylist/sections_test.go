@@ -176,6 +176,51 @@ func TestOpenSectionsShareTheHeightAndScrollAlone(t *testing.T) {
 	}
 }
 
+func TestAgentSelectionStartsAboveTheRowChecks(t *testing.T) {
+	for _, width := range []int{38, 28} {
+		s, host := newAccordion(t, agentSections(currentRows(2), previousRows(19), true, true))
+		s.EnableRowActions(true)
+		host.Resize(width, accordionH)
+		draw := func() []string { return paintedRows(paintFrame(host, width, accordionH)) }
+		click := func(x, y int, mod tea.KeyMod) ui.EventResult {
+			result := host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft, Mod: mod})
+			host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft, Mod: mod})
+			return result
+		}
+		idle := draw()
+		current, previous := findRow(t, idle, "Current agents"), findRow(t, idle, "Previous agents")
+		if !strings.HasPrefix(idle[current], " Current agents ") || !strings.HasPrefix(idle[previous], " Previous agents ") ||
+			!strings.Contains(idle[current], " 2 ▴") || !strings.Contains(idle[previous], " 19 ▴") ||
+			strings.Contains(strings.Join(idle, "\n"), "selected") {
+			t.Fatalf("idle headings at %d:\n%s", width, strings.Join(idle, "\n"))
+		}
+		click(6, previous+1, tea.ModCtrl)
+		rows := draw()
+		if rows[current] != idle[current] || !strings.Contains(rows[previous], "Previous agents") || !strings.HasPrefix(rows[previous], "[-] 1") || !strings.HasPrefix(rows[previous+1], "[x]") {
+			t.Fatalf("selection does not line up with the checks:\n%s", strings.Join(rows, "\n"))
+		}
+		if action := click(strings.Index(rows[previous], "Previous agents"), previous, 0).Action; action == nil || action.ID != ActionToggleSection || action.Payload != "previous" {
+			t.Fatal("clicking the title must still fold the section")
+		}
+		for _, step := range []struct {
+			mark string
+			want int
+		}{{"[-]", 19}, {"[+]", 0}} {
+			line := draw()[previous]
+			if !strings.HasPrefix(line, step.mark) {
+				t.Fatalf("missing %s in %q", step.mark, line)
+			}
+			click(1, previous, 0)
+			if n := len(s.MarkedItems()); n != step.want {
+				t.Fatalf("selected %d, want %d", n, step.want)
+			}
+		}
+		if got := draw()[previous]; got != idle[previous] {
+			t.Fatalf("cleared header %q, want %q", got, idle[previous])
+		}
+	}
+}
+
 func TestHeaderClickAsksTheOwnerAndNeverActivatesARow(t *testing.T) {
 	_, host := newAccordion(t, agentSections(currentRows(2), previousRows(5), true, false))
 	rows := paintedRows(paintFrame(host, accordionW, accordionH))

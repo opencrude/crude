@@ -450,6 +450,34 @@ satisfy a replacement collaboration run's deliverable.
 
 ## Provider failure classification
 
+Before output, a 400/422 or equivalent typed stream rejection can identify
+an unsupported optional feature. This is not permission to repeat the same
+request. `agent/provider` re-encodes the typed request on the same connection
+within its deadline and the shared five-change limit. A model-wide refusal
+must match a part in the submitted request. Each change starts with the
+original messages and retains all previous exclusions. An unsupported
+image, PDF, audio or video becomes a labeled local sample or an explicit
+unavailability note. This is not context overflow and never requests
+compaction. An explicit model-wide text-only refusal can replace all media
+in one change. A file-part refusal applies only to a matching PDF input
+on that wire. Ignore a trailing `(ref: …)` in an Ollama Cloud refusal
+only when it matches the HTTP request ID. Keep the full diagnostic.
+An unrelated tool, parameter or generic 400 is not evidence that a model
+rejects media. A repeated refusal after the part is gone cannot authorize
+another change. The permanent-verdict rules above apply, and a new message
+can continue with a compatible model. For eligible videos the same request offers a function to read
+other intervals from the captured bytes. Only the offer on the accepted
+request permits dispatch. A name collision, overridden tool list or rejected
+function declaration cannot grant access. See [media settings](settings.md).
+A rejected custom tool uses the ordinary JSON function form. An exact
+indexed function schema rejection can omit the offending declaration for
+that request, never a forced tool, the last tool or `publish_report`.
+Previous calls and results keep their identities. The agent never re-executes
+a tool to repair the request. This adaptation does not apply to a paid
+checkpoint boundary, retry veto, quota, cancellation, generic validation
+failure or previously accepted output. The original classification applies
+when no safe, different encoding is available.
+
 - **Provider failure classification requires positive evidence of permanence,
   never of transience.** `provider.Classify` is the one authority:
   `FailurePermanent` (auth/permission/quota/validation/unknown-model status or

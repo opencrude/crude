@@ -2005,10 +2005,11 @@ func (s *WorkspaceSettingsSurface) reviewAccountRows(rows []ui.TableRow) ui.Even
 	case 0:
 		return ui.EventResult{Handled: true}
 	case 1:
+		// The check stays until the account is gone: Keep account returns
+		// to the same selection.
 		s.model.selectAccount(ids[0])
-		s.accounts.table.Marks().Clear()
 		s.syncAccountControls()
-		return s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.remove"})
+		return s.requestPrompt(PromptMsg{Kind: PromptRemoveAccount, ID: ids[0], Label: setting.AccountName(s.model.accounts, ids[0])})
 	}
 	return s.requestPrompt(PromptMsg{Kind: PromptRemoveAccount, IDs: ids, Label: fmt.Sprintf("%d accounts", len(ids))})
 }

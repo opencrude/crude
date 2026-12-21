@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"crude/tui/cell"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
@@ -41,11 +42,16 @@ const (
 // ActionTab reports the shown page so its owner can refresh it.
 const ActionTab = "workspacehub.tab"
 
+// ActionUnsaved opens the workspace's unsaved documents.
+const ActionUnsaved = "workspacehub.unsaved"
+
 // Hub owns the tab strip and mounts only the selected page.
 type Hub struct {
 	ui.Base
 	tokens          *ui.TokenSet
 	strip           *ui.Tabs
+	unsaved         *ui.ActionLink
+	unsavedCount    int
 	unread          int
 	active          Tab
 	pages           map[Tab]ui.Component
@@ -60,6 +66,10 @@ func New(tokens *ui.TokenSet, pages map[Tab]ui.Component) *Hub {
 	h.strip = ui.NewTabs(StripID, tokens)
 	h.strip.SetChrome(ui.TabsShell)
 	h.strip.SetRuleFullBleed(true)
+	h.unsaved = ui.NewActionLink("workspace-hub/unsaved", "", ActionUnsaved)
+	h.unsaved.SetInline(true)
+	h.unsaved.SetVariant(ui.VariantSecondary)
+	h.unsaved.SetTokens(tokens)
 	h.syncStrip()
 	return h
 }
@@ -98,6 +108,18 @@ func (h *Hub) SetUnreadCount(count int) {
 	}
 }
 
+// SetUnsavedCount reports whether the header needs a new layout.
+func (h *Hub) SetUnsavedCount(count int) bool {
+	if count == h.unsavedCount {
+		return false
+	}
+	h.unsavedCount = count
+	if count == 0 && h.focused != nil && h.focused() == h.unsaved.ID() && h.focus != nil {
+		h.focus(StripID)
+	}
+	return true
+}
+
 // SetTokens applies a theme to the strip and every page.
 func (h *Hub) SetTokens(tokens *ui.TokenSet) {
 	if tokens == nil {
@@ -105,6 +127,7 @@ func (h *Hub) SetTokens(tokens *ui.TokenSet) {
 	}
 	h.tokens = tokens
 	h.strip.SetTokens(tokens)
+	h.unsaved.SetTokens(tokens)
 	for _, page := range h.pages {
 		if themed, ok := page.(interface{ SetTokens(*ui.TokenSet) }); ok {
 			themed.SetTokens(tokens)
@@ -166,9 +189,12 @@ func within(id, root ui.ComponentID) bool {
 	return id == root || strings.HasPrefix(string(id), string(root)+"/")
 }
 
-// Children are the strip and the shown page.
+// Children are the header and the shown page.
 func (h *Hub) Children() []ui.Component {
 	children := []ui.Component{h.strip}
+	if !h.unsaved.Bounds().Empty() {
+		children = append(children, h.unsaved)
+	}
 	if page := h.pages[h.active]; page != nil {
 		children = append(children, page)
 	}
@@ -186,8 +212,28 @@ func (h *Hub) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	width, height := bounds.W, bounds.H
 	top := min(ui.StripHeight, height)
 	stripW := max(0, width-h.dockHeaderInset)
-	h.strip.SetRuleBleed(0, width)
-	h.strip.Layout(ctx, ui.Rect{W: stripW, H: top})
+	var link ui.Rect
+	if h.unsavedCount > 0 && height > 0 {
+		count := "(" + strconv.Itoa(h.unsavedCount) + ")"
+		label := "Unsaved documents " + count
+		if rendering.VisibleWidth(label) > width {
+			label = "Unsaved " + count
+		}
+		h.unsaved.SetLabel(label)
+		w := rendering.VisibleWidth(label)
+		// Leave a whole tab and its scroll arrows beside the link. On a
+		// phone the link gets its own row so neither target is clipped.
+		if stripW >= 16+2+w {
+			link = ui.Rect{X: stripW - w - 1, W: w, H: 1}
+			stripW = link.X - 2
+		} else if height > top {
+			link = ui.Rect{Y: top, W: min(w, width), H: 1}
+			top++
+		}
+	}
+	h.unsaved.Layout(ctx, link)
+	h.strip.SetRuleBleed(ctx.DockRule(width))
+	h.strip.Layout(ctx, ui.Rect{W: stripW, H: min(ui.StripHeight, height)})
 	for tab, page := range h.pages {
 		if tab != h.active && !page.Bounds().Empty() {
 			page.Layout(ctx, ui.Rect{})
@@ -206,6 +252,9 @@ func (h *Hub) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintCon
 // focusOrder cycles through the strip and the current page.
 func (h *Hub) focusOrder() []ui.ComponentID {
 	order := []ui.ComponentID{StripID}
+	if !h.unsaved.Bounds().Empty() {
+		order = append(order, h.unsaved.ID())
+	}
 	if page, ok := h.pages[h.active].(interface{ FocusOrder() []ui.ComponentID }); ok {
 		order = append(order, page.FocusOrder()...)
 	} else {
@@ -255,8 +304,7 @@ func (h *Hub) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 		}
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionTab, Payload: h.active}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	case "tabs.enter":
-		// Tab, Down or Enter on the strip enters the page at its first
-		// control, so Tab visits every control in turn.
+		// Visit the trailing header link, if present, before the page.
 		if h.focus != nil {
 			target := h.PreferredFocus()
 			if order := h.focusOrder(); len(order) > 1 {

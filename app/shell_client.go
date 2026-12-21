@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -232,14 +233,17 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 	// Overlap compilation with core connection and startup, not the user's
 	// first click. This process-wide renderer sees no workspace or document.
 	warmCtx, stopWarm := context.WithCancel(context.Background())
+	pdfdoc.SetCacheDir(compiledCacheDirectory(home, "pdf-cache"))
 	warmed := make(chan struct{})
 	go func() {
 		defer close(warmed)
-		_ = imagepreview.WarmSVG(warmCtx, svgCacheDirectory(home))
+		var first sync.WaitGroup
+		first.Go(func() { _ = pdfdoc.Warm(warmCtx) })
+		svgDir := svgCacheDirectory(home)
+		_ = imagepreview.WarmSVG(warmCtx, svgDir)
+		first.Wait()
+		imagepreview.PrimeCodecs(warmCtx, svgDir)
 	}()
-	// The PDF reader compiles when the first PDF opens; its cache makes
-	// later runs start at once.
-	pdfdoc.SetCacheDir(compiledCacheDirectory(home, "pdf-cache"))
 	imagepreview.SetRenderCacheDir(compiledCacheDirectory(home, "render-cache"))
 	defer func() { stopWarm(); <-warmed }()
 	for attempt := 0; ; attempt++ {

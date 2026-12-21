@@ -78,3 +78,28 @@ func TestNativeOrderedMediaLimits(t *testing.T) {
 		t.Fatalf("Ollama lost positional image reference: %#v %v", ollama, err)
 	}
 }
+
+func TestResponsesUsesExplicitMultimodalMessageType(t *testing.T) {
+	image := ContentPart{Type: "image_url", ImageURL: &ImageURL{URL: testPNGDataURL()}}
+	msgs := []ChatMessage{
+		NewMultiPartMessage("user", []ContentPart{{Type: "text", Text: "inspect"}, image}),
+		{Role: "assistant", ToolCalls: []ToolCall{{ID: "read", Type: "function", Function: FunctionCall{Name: "read_file", Arguments: `{}`}}}},
+		{Role: "tool", ToolCallID: "read", Content: PartsContent([]ContentPart{image, {Type: "audio", MimeType: "audio/wav", Data: []byte("audio")}})},
+	}
+	b, err := (&OpenAIResponsesStandard{}).EncodeRequest(&ChatRequest{Messages: msgs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct{ Input []struct{ Type, Role string } }
+	if json.Unmarshal(b, &wire) != nil || len(wire.Input) != 4 {
+		t.Fatal("missing tool evidence")
+	}
+	for _, i := range []int{0, 3} {
+		if wire.Input[i].Type != "message" || wire.Input[i].Role != "user" {
+			t.Errorf("item %d is not an explicit user message", i)
+		}
+	}
+	if strings.Count(string(b), image.ImageURL.URL) != 2 {
+		t.Fatal("image data changed")
+	}
+}

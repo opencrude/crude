@@ -42,3 +42,63 @@ func (w *Workspace) ActiveWork() ActiveWork {
 	}
 	return out
 }
+
+// BusyAgent is one open conversation with work that a core stop would
+// interrupt. AgentID is its root agent; it is empty for an Incognito agent,
+// whose identity is never advertised.
+type BusyAgent struct {
+	AgentID string
+	Name    string
+	Work    ActiveWork
+}
+
+// BusyAgents names the conversations that ActiveWork counts, in session
+// order. Callers serialize it like ActiveWork.
+func (w *Workspace) BusyAgents() []BusyAgent {
+	if w == nil {
+		return nil
+	}
+	var out []BusyAgent
+	for _, frontend := range w.Sessions {
+		if frontend == nil || frontend.backend == nil {
+			continue
+		}
+		a := frontend.backend.Activity()
+		goals, loops := frontend.backend.AutonomousWork()
+		work := ActiveWork{Turns: a.Turns, Children: a.Children, AsyncCommands: a.AsyncCommands,
+			Compaction: a.Compaction, MemoryJobs: a.MemoryJobs, Goals: goals, Loops: loops}
+		if work.Any() {
+			out = append(out, w.busyAgent(frontend, frontend.AgentID, work))
+		}
+	}
+	if len(out) != 0 || w.AgentMgr == nil || !w.AgentMgr.AnyActive() {
+		return out
+	}
+	// ActiveWork's fallback: a streaming agent whose session counters lag.
+	for _, root := range w.AgentMgr.Orchestrators() {
+		for _, node := range w.AgentMgr.AllNodes() {
+			if node.IsActive() && w.AgentMgr.OrchestratorFor(node.ID) == root {
+				out = append(out, w.busyAgent(w.SessionsByAgent[root.ID], root.ID, ActiveWork{Turns: 1}))
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (w *Workspace) busyAgent(frontend *Session, agentID string, work ActiveWork) BusyAgent {
+	if frontend != nil && frontend.Incognito {
+		return BusyAgent{Name: "Incognito agent", Work: work}
+	}
+	name := ""
+	if w.AgentMgr != nil {
+		name = AgentDisplayLabel(w.AgentMgr.Node(agentID))
+	}
+	if SessionIsErrand(frontend) {
+		name = "Errand"
+	}
+	if name == "" {
+		name = "Agent"
+	}
+	return BusyAgent{AgentID: agentID, Name: name, Work: work}
+}

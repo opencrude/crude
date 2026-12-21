@@ -45,7 +45,7 @@ func (a *actor) errandOwnsSetting(caller control.Caller, scope, path string) boo
 
 func (a *actor) prepareControlSettings(in control.Request, owner coreprotocol.Owner) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
 	if in.CommandID == "settings.get" {
-		return a.prepareSettingsRead(in)
+		return a.prepareSettingsRead(in, false)
 	}
 	var input controlSettingsInput
 	if err := controlDecode(in.Input, &input); err != nil {

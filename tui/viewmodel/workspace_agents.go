@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -45,6 +46,9 @@ func (m *App) newWorkspaceAgentsPage() *workspaceAgentsPage {
 	p.list = activitylist.NewPanel(m.Theme, ui.NewID(workspaceAgentsID, "list"))
 	p.details = workspacehub.NewAgentDetails(ui.NewTokenSet(m.Theme))
 	p.list.SetHeading("Agents")
+	// One click on a row opens its details, as Enter does. The details
+	// page and the row menu open the agent itself.
+	p.list.SetActivateOnClick(true)
 	p.list.EnableRowActions(true)
 	selection := ui.NewSelectionBar(ui.NewID(workspaceAgentsID, "selection"), ui.NewTokenSet(m.Theme))
 	p.list.SetSelectionBar(selection, func(rows []ui.ListItem) []ui.ActionBarButton {
@@ -112,7 +116,8 @@ func (p *workspaceAgentsPage) HandleAction(_ ui.EventContext, a ui.Action) ui.Ev
 		return p.list.ClearMarks()
 	case a.ID == activitylist.ActionActivate, a.ID == activitylist.ActionRowMenu, a.ID == activitylist.ActionToggleFold,
 		a.ID == ui.SelectionMore, strings.HasPrefix(a.ID, resourceGroupPrefix),
-		a.ID == workspacehub.ActionAgentDetailsBack, a.ID == workspacehub.ActionAgentDetailsOpen:
+		a.ID == workspacehub.ActionAgentDetailsBack, a.ID == workspacehub.ActionAgentDetailsOpen,
+		a.ID == workspacehub.ActionAgentDetailsDelete:
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: actionWorkspaceAgent, Payload: a}}
 	}
 	return ui.EventResult{Action: &a}
@@ -137,9 +142,16 @@ func (m *App) syncWorkspaceAgents() {
 	}
 	if p.detail != nil {
 		p.details.SetTokens(m.rootHost.Tokens())
+		before := p.details.Data()
 		m.syncWorkspaceAgentDetails()
 		if host := m.hostOf(p.details.ID()); host != nil {
-			host.MarkComponentPaint(p.details.ID())
+			after := p.details.Data()
+			if before.Title != after.Title || before.State != after.State || before.Subtitle != after.Subtitle ||
+				before.Icon != after.Icon || !slices.Equal(before.Facts, after.Facts) || !slices.Equal(before.Usage, after.Usage) {
+				host.MarkLayout()
+			} else {
+				host.MarkComponentPaint(p.details.ID())
+			}
 		}
 	}
 }
@@ -186,13 +198,13 @@ func (m *App) workspaceAgentItems() []ui.ListItem {
 }
 
 // shortAgentTooltip keeps the first line of a row's hover text and its
-// state word, and points to the details.
+// state word, and says what a click and a right-click do.
 func shortAgentTooltip(text string) string {
 	if text == "" {
 		return ""
 	}
 	first, _, _ := strings.Cut(text, "\n")
-	return first + "\nRight-click for details and actions"
+	return first + "\nClick for details. Right-click for actions."
 }
 
 // withAgentFacts adds what the panel has room for to a main agent's row:
@@ -223,8 +235,9 @@ func (m *App) withAgentFacts(item ui.ListItem, costs map[string]projectstore.Ses
 }
 
 // handleWorkspaceAgentChoice runs a row action of the Agents page through
-// the sidebar's owners. Opening a saved agent from the panel returns the
-// keyboard to its composer.
+// the sidebar's owners. A click or Enter on a row opens its details; Open
+// agent there, or in the row menu, opens the agent and returns the keyboard
+// to its composer.
 func (m *App) handleWorkspaceAgentChoice(a ui.Action) tea.Cmd {
 	p := m.hub.agents
 	if p == nil {
@@ -237,6 +250,9 @@ func (m *App) handleWorkspaceAgentChoice(a ui.Action) tea.Cmd {
 	}
 	switch {
 	case a.ID == activitylist.ActionActivate:
+		if m.agentSessionOf(item) != "" {
+			return m.openWorkspaceAgentDetails(item)
+		}
 		return m.activateAgentRow(item, m.openWorkspaceAgent)
 	case a.ID == activitylist.ActionToggleFold:
 		if item.Foldable {
@@ -254,6 +270,13 @@ func (m *App) handleWorkspaceAgentChoice(a ui.Action) tea.Cmd {
 	case a.ID == workspacehub.ActionAgentDetailsOpen:
 		if detail := p.detail; detail != nil {
 			return m.activateAgentRow(detail.item, m.openWorkspaceAgent)
+		}
+	case a.ID == workspacehub.ActionAgentDetailsDelete:
+		// The review names what goes; the details close when it is gone.
+		if detail := p.detail; detail != nil {
+			if session := m.agentDeleteSession(detail.item); session != "" {
+				return m.previewSessionClear(session)
+			}
 		}
 	case a.ID == ui.SelectionMore:
 		rows := p.list.MarkedItems()

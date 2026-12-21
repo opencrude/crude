@@ -550,8 +550,11 @@ the model appears in the expanded result. When the agent's own model writes, its
 name is the writer label. Historical rows without a recorded writer keep just
 their trigger. Do not infer native support from a model name. Do not show part
 names or an elapsed timer. A completed row shows
-the token result; a failed or stopped row shows its outcome. Live and
-restored rows use the same renderer.
+the token result. A failed, cancelled or interrupted row says **original
+context kept**. Expand it for the reason, source size, retries and model
+when known. Only a completed operation has an **After** size. A missing
+checkpoint is not a zero-token context. Live and restored rows use the
+same renderer.
 
 A model change has its own trigger label: `Compacting context (Model change -
 Errand)` while Errand writes and `Compacted context (Model change - Errand) …
@@ -831,7 +834,10 @@ repeating those hints on every frame.
   `chatprojection` maps those fragments to native rows. It retains complete
   paragraphs for bidi, isolates inline code and uses the grid's column map
   for tables. Pending media uses bounded workers and the shell's picture
-  generation. Only a visible placeholder needs animation. The streaming
+  generation. Only a visible block placeholder needs animation. Inline
+  formulas keep readable text until ready. Their drawings preserve the
+  link, the selection background and one copy of the formula content
+  without the delimiters. The streaming
   prefix shares this path with completed and hydrated replies. The opening
   code rule carries the language and optional file icon, outside copy ranges. The unfinished
   line remains literal until its block is known.
