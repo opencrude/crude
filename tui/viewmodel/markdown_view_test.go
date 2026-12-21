@@ -634,6 +634,14 @@ func TestInlinePreviewSelectionAndEdit(t *testing.T) {
 			app.terminals.images = terminalImageState{started: true, sixel: true, cellWidth: 10, cellHeight: 20}
 			app.refreshPaneImageGraphics()
 			initTestSVGRenderer(t)
+			if strings.HasSuffix(file, ".typ") {
+				// Compile the Typst engine first, as the other Typst tests
+				// do. Under the race detector the first compile takes far
+				// longer than the wait for one rendering.
+				if err := imagepreview.WarmTypst(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			const src = "Left $a^2$ and $b_i$ end."
 			md, sink := openMarkdownFile(t, app, ws.RootPath, file, src)
 			pictures := func() []tea.ImagePlacement {
