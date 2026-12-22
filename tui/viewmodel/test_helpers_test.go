@@ -51,13 +51,12 @@ import (
 	"crude/workspace"
 )
 
-// journeySettleTime bounds one app command journey. The race detector makes
-// decode and encode work many times slower: a large raster that settles in
-// under a second can need more than eight seconds in a race build. Only the
-// race build gets more time, so a real hang still shows fast in other builds.
-func journeySettleTime() time.Duration {
+// appCommandSettleLimit bounds one command journey. Opening a 23-megapixel
+// picture takes under a second, but its pixel loops run about ten times
+// slower under the race detector, so that build gets a longer bound.
+func appCommandSettleLimit() time.Duration {
 	if raceDetector {
-		return 45 * time.Second
+		return 40 * time.Second
 	}
 	return 8 * time.Second
 }
@@ -96,7 +95,7 @@ func runAppCommand(t *testing.T, app *App, command tea.Cmd, observers ...func(te
 		go func() { results <- commandResult{id, cmd()} }()
 	}
 	launch(command)
-	deadline := time.NewTimer(journeySettleTime())
+	deadline := time.NewTimer(appCommandSettleLimit())
 	defer deadline.Stop()
 	for pending > 0 {
 		var message tea.Msg
