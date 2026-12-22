@@ -18,17 +18,68 @@ import (
 	"crude/types/setting"
 )
 
-type diskPullFixtureRuntime struct{ *lspclienttest.Runtime }
-type diskPullFixtureClient struct{ *lspclienttest.Client }
-
-func (r diskPullFixtureRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
-	return &diskPullFixtureClient{r.Runtime.NewClient(spec, root, admit).(*lspclienttest.Client)}
+type diskPullFixtureRuntime struct {
+	*lspclienttest.Runtime
+	gate *pullGate
+}
+type diskPullFixtureClient struct {
+	*lspclienttest.Client
+	gate *pullGate
 }
 
-func (*diskPullFixtureClient) PullDiskDiagnostics(_ context.Context, _, _ string) (insight.DiagnosticPublication, error) {
+func (r diskPullFixtureRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
+	return &diskPullFixtureClient{r.Runtime.NewClient(spec, root, admit).(*lspclienttest.Client), r.gate}
+}
+
+func (c *diskPullFixtureClient) PullDiskDiagnostics(ctx context.Context, _, _ string) (insight.DiagnosticPublication, error) {
+	if err := c.gate.wait(ctx); err != nil {
+		return insight.DiagnosticPublication{}, err
+	}
 	return insight.DiagnosticPublication{Diagnostics: []insight.LSPDiagnostic{
 		{Message: "Closed file analyzer warning", Severity: insight.DiagWarning},
 	}}, nil
+}
+
+// pullGate holds disk pulls while a test reads a state that a fast pull
+// would replace. A nil gate, or an open one, lets every pull answer.
+type pullGate struct {
+	mu   sync.Mutex
+	held chan struct{}
+}
+
+func (g *pullGate) wait(ctx context.Context) error {
+	if g == nil {
+		return nil
+	}
+	g.mu.Lock()
+	held := g.held
+	g.mu.Unlock()
+	if held == nil {
+		return nil
+	}
+	select {
+	case <-held:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g *pullGate) hold() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.held == nil {
+		g.held = make(chan struct{})
+	}
+}
+
+func (g *pullGate) open() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.held != nil {
+		close(g.held)
+		g.held = nil
+	}
 }
 
 // useDiskPullCatalog declares the fixture server a project reporter with
@@ -85,7 +136,8 @@ func TestProjectReporterWithoutWatchSupportChecksOnlyWrittenFiles(t *testing.T) 
 func TestCatalogDiskPullDoesNotOpenFilesOrLoseItsReportToAPush(t *testing.T) {
 	useDiskPullCatalog(t)
 	m, base, root := probeManager(t)
-	m.SetRuntime(diskPullFixtureRuntime{base})
+	gate := &pullGate{}
+	m.SetRuntime(diskPullFixtureRuntime{base, gate})
 	s := m.Settings()
 	s.ProjectCheck = setting.ProjectCheckAlways
 	m.SetSettings(s)
@@ -120,7 +172,10 @@ func TestCatalogDiskPullDoesNotOpenFilesOrLoseItsReportToAPush(t *testing.T) {
 	// Another file of the project changes, as when an agent renames a
 	// function that this file calls. The server's next report describes the
 	// newer project, so it replaces the older pull, and the file is pulled
-	// again for its analyzer findings.
+	// again for its analyzer findings. The gate holds that new pull until the
+	// push is checked: a fast pull would otherwise replace the push before
+	// the check reads it, and the check would fail on correct behavior.
+	gate.hold()
 	dependency := filepath.Join(root, "lib", "renamed-local.fxl")
 	writeTree(t, dependency, "renamed")
 	m.NotifyWatchedFilesChanged(t.Context(), dependency, lspFileChanged)
@@ -128,6 +183,7 @@ func TestCatalogDiskPullDoesNotOpenFilesOrLoseItsReportToAPush(t *testing.T) {
 	if batch, ok := m.FileDiagnostics(path); !ok || len(batch.Diagnostics) != 1 || batch.Diagnostics[0].Message != "undefined: VisibleWidth" {
 		t.Fatalf("a pull from before the project changed hid the server's newer report: %+v", batch)
 	}
+	gate.open()
 	awaitLSP(t, func() bool {
 		batch, ok := m.FileDiagnostics(path)
 		return ok && len(batch.Diagnostics) == 1 && batch.Diagnostics[0].Message == "Closed file analyzer warning"

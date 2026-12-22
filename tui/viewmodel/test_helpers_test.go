@@ -51,6 +51,17 @@ import (
 	"crude/workspace"
 )
 
+// journeySettleTime bounds one app command journey. The race detector makes
+// decode and encode work many times slower: a large raster that settles in
+// under a second can need more than eight seconds in a race build. Only the
+// race build gets more time, so a real hang still shows fast in other builds.
+func journeySettleTime() time.Duration {
+	if raceDetector {
+		return 45 * time.Second
+	}
+	return 8 * time.Second
+}
+
 // runAppCommand drives a command through the same message/update loop used by
 // Bubble Tea: commands run off Update, and the owning shell can install pushed
 // publications while a command is waiting for their application. Product-result
@@ -85,7 +96,7 @@ func runAppCommand(t *testing.T, app *App, command tea.Cmd, observers ...func(te
 		go func() { results <- commandResult{id, cmd()} }()
 	}
 	launch(command)
-	deadline := time.NewTimer(8 * time.Second)
+	deadline := time.NewTimer(journeySettleTime())
 	defer deadline.Stop()
 	for pending > 0 {
 		var message tea.Msg
