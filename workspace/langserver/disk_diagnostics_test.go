@@ -18,14 +18,37 @@ import (
 	"crude/types/setting"
 )
 
-type diskPullFixtureRuntime struct{ *lspclienttest.Runtime }
-type diskPullFixtureClient struct{ *lspclienttest.Client }
-
-func (r diskPullFixtureRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
-	return &diskPullFixtureClient{r.Runtime.NewClient(spec, root, admit).(*lspclienttest.Client)}
+// diskPullFixtureRuntime answers every disk pull at once, unless a test
+// holds the pulls to fix the order of a pull and a push.
+type diskPullFixtureRuntime struct {
+	*lspclienttest.Runtime
+	hold *diskPullHold
+}
+type diskPullFixtureClient struct {
+	*lspclienttest.Client
+	hold *diskPullHold
 }
 
-func (*diskPullFixtureClient) PullDiskDiagnostics(_ context.Context, _, _ string) (insight.DiagnosticPublication, error) {
+// diskPullHold makes pulls that start after Hold wait for Release.
+type diskPullHold struct {
+	held    atomic.Bool
+	release chan struct{}
+}
+
+func newDiskPullHold() *diskPullHold { return &diskPullHold{release: make(chan struct{})} }
+
+func (r diskPullFixtureRuntime) NewClient(spec setting.LSPServerSpec, root string, admit func() error) lspclient.Client {
+	return &diskPullFixtureClient{r.Runtime.NewClient(spec, root, admit).(*lspclienttest.Client), r.hold}
+}
+
+func (c *diskPullFixtureClient) PullDiskDiagnostics(ctx context.Context, _, _ string) (insight.DiagnosticPublication, error) {
+	if c.hold != nil && c.hold.held.Load() {
+		select {
+		case <-c.hold.release:
+		case <-ctx.Done():
+			return insight.DiagnosticPublication{}, ctx.Err()
+		}
+	}
 	return insight.DiagnosticPublication{Diagnostics: []insight.LSPDiagnostic{
 		{Message: "Closed file analyzer warning", Severity: insight.DiagWarning},
 	}}, nil
@@ -85,7 +108,8 @@ func TestProjectReporterWithoutWatchSupportChecksOnlyWrittenFiles(t *testing.T) 
 func TestCatalogDiskPullDoesNotOpenFilesOrLoseItsReportToAPush(t *testing.T) {
 	useDiskPullCatalog(t)
 	m, base, root := probeManager(t)
-	m.SetRuntime(diskPullFixtureRuntime{base})
+	hold := newDiskPullHold()
+	m.SetRuntime(diskPullFixtureRuntime{base, hold})
 	s := m.Settings()
 	s.ProjectCheck = setting.ProjectCheckAlways
 	m.SetSettings(s)
@@ -120,7 +144,9 @@ func TestCatalogDiskPullDoesNotOpenFilesOrLoseItsReportToAPush(t *testing.T) {
 	// Another file of the project changes, as when an agent renames a
 	// function that this file calls. The server's next report describes the
 	// newer project, so it replaces the older pull, and the file is pulled
-	// again for its analyzer findings.
+	// again for its analyzer findings. Hold that pull until the push is
+	// seen: a pull that answers first describes the newer project too.
+	hold.held.Store(true)
 	dependency := filepath.Join(root, "lib", "renamed-local.fxl")
 	writeTree(t, dependency, "renamed")
 	m.NotifyWatchedFilesChanged(t.Context(), dependency, lspFileChanged)
@@ -128,6 +154,7 @@ func TestCatalogDiskPullDoesNotOpenFilesOrLoseItsReportToAPush(t *testing.T) {
 	if batch, ok := m.FileDiagnostics(path); !ok || len(batch.Diagnostics) != 1 || batch.Diagnostics[0].Message != "undefined: VisibleWidth" {
 		t.Fatalf("a pull from before the project changed hid the server's newer report: %+v", batch)
 	}
+	close(hold.release)
 	awaitLSP(t, func() bool {
 		batch, ok := m.FileDiagnostics(path)
 		return ok && len(batch.Diagnostics) == 1 && batch.Diagnostics[0].Message == "Closed file analyzer warning"
