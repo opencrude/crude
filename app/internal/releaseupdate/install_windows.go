@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -155,7 +156,7 @@ func installProgram(bin, source, payload string, addPath func(string) error) (pi
 			if marker, err := root.Lstat(filepath.Join(entry.Name(), "finished")); err != nil || !marker.Mode().IsRegular() {
 				return pins, fmt.Errorf("inspect the interrupted setup in %s before installing", entry.Name())
 			}
-			cleanFinishedInstall(root, entry.Name())
+			cleanFinishedInstall(root, entry.Name(), true)
 		}
 	}
 	work, err := os.MkdirTemp(bin, ".crude-install-")
@@ -169,9 +170,13 @@ func installProgram(bin, source, payload string, addPath func(string) error) (pi
 			return
 		}
 		if err == nil {
-			cleanFinishedInstall(root, stage)
+			// The replaced executable can still be running. Leave a busy
+			// backup with its marker; the next setup removes it.
+			cleanFinishedInstall(root, stage, false)
 		} else {
-			_ = root.RemoveAll(stage)
+			// A stage without its marker stops every later setup, so wait
+			// out a short lock on a program that verifyProgram just ran.
+			_ = removeSettled(root, stage, true)
 		}
 	}()
 	var files []string
@@ -269,7 +274,8 @@ func installProgram(bin, source, payload string, addPath func(string) error) (pi
 
 // A running image can keep its backup open. Remove the completion marker
 // last so another setup never mistakes an in-use backup for a failed commit.
-func cleanFinishedInstall(root *os.Root, stage string) {
+// With settle, a short lock is waited out (see removeSettled).
+func cleanFinishedInstall(root *os.Root, stage string, settle bool) {
 	dir, err := root.Open(stage)
 	if err != nil {
 		return
@@ -281,13 +287,34 @@ func cleanFinishedInstall(root *os.Root, stage string) {
 	}
 	for _, item := range entries {
 		if item.Name() != "finished" {
-			if err := root.RemoveAll(filepath.Join(stage, item.Name())); err != nil {
+			if err := removeSettled(root, filepath.Join(stage, item.Name()), settle); err != nil {
 				return
 			}
 		}
 	}
 	_ = root.Remove(filepath.Join(stage, "finished"))
 	_ = root.Remove(stage)
+}
+
+// removeSettled removes path below root. Windows can refuse to delete a
+// program for a short time after its process exits, while the system or an
+// antivirus scanner still holds the file. With settle, such a refusal is
+// tried again for about one second before it is returned.
+func removeSettled(root *os.Root, path string, settle bool) error {
+	delay := 10 * time.Millisecond
+	for {
+		err := root.RemoveAll(path)
+		if err == nil || !settle || delay > 640*time.Millisecond || !shortFileLock(err) {
+			return err
+		}
+		time.Sleep(delay)
+		delay *= 2
+	}
+}
+
+func shortFileLock(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_ACCESS_DENIED) ||
+		errors.Is(err, windows.ERROR_DIR_NOT_EMPTY) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
 }
 
 func writeStaged(root *os.Root, path string, reader io.Reader) error {
