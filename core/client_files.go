@@ -172,6 +172,9 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 			if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 				return rpccall.Fault(request, fault.Code, fault.Message)
 			}
+			if request.Method == coreprotocol.ClientFilesReadRange && errors.Is(err, os.ErrNotExist) {
+				return rpccall.Fault(request, coreprotocol.FaultFileNotFound, "The file no longer exists.")
+			}
 			if request.Method == coreprotocol.ClientFilesSplice || request.Method == coreprotocol.ClientFilesReadRange {
 				if reason := usertext.Reason(err); reason != "" {
 					return rpccall.Fault(request, coreprotocol.FaultOpenFile, reason)

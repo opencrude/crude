@@ -385,10 +385,11 @@ func TestChatFileMissingReferenceCreatesNoDocument(t *testing.T) {
 	if len(app.Win.GroupTabs(app.Win.ActiveGroup())) != tabs || app.EditorState.Editor != editorBefore {
 		t.Fatal("a missing reference opened an editor")
 	}
-	missingImage := "missing.png"
-	runAppCommand(t, app, app.openChatFile(missingImage))
-	if app.find.inFiles == nil || app.find.inFiles.Query() != missingImage || len(app.Win.GroupTabs(app.Win.ActiveGroup())) != tabs {
-		t.Fatal("a missing image did not use the same file chooser")
+	for _, missing := range []string{"missing.png", "missing.glb", "missing.pdf", "figures/missing.png"} {
+		runAppCommand(t, app, app.openChatFile(missing))
+		if app.find.inFiles == nil || app.find.inFiles.Query() != missing || len(app.Win.GroupTabs(app.Win.ActiveGroup())) != tabs {
+			t.Fatalf("missing %s did not use the same file chooser", missing)
+		}
 	}
 	// The checked opener is the last fence: a file deleted after it was
 	// chosen is reported, and the core never creates a document.

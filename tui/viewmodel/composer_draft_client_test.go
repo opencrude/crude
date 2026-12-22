@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"crude/core/shellport"
 	"crude/internal/clientstate"
 	"crude/workspace"
 )
@@ -20,7 +21,11 @@ func configureComposerDraftTest(t *testing.T, app *App) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.ConfigureComposerDrafts(store, attachment, "workspace"); err != nil {
+	id := "workspace"
+	if connection, ok := app.ws.(shellport.Connection); ok {
+		id = connection.WorkspaceID() // a return to this workspace reads the same record
+	}
+	if err := app.ConfigureComposerDrafts(store, attachment, id); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
