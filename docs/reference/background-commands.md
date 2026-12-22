@@ -233,6 +233,20 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   not a request to resume. Never make agents poll or `wait` for completion.
   Explicit kills, exits already returned inline or by an exec-session call, and
   `RetainSettled` output retention are not reported again.
+- `exec_command` registers the same completion observer before returning a
+  running session. An empty or omitted `chars` in `write_stdin` takes an
+  immediate snapshot of new bytes, even with a long `yield_time_ms`. It
+  never waits for process exit, another input call or event publication.
+  Cancelling that read cannot stop the process. The native output cursor,
+  explicit byte-page cursor and viewer remain independent. Output alone
+  does not send a model request for every write.
+- The initial launch and a real input write still have a bounded response
+  wait. Human steering and manual compaction return a running handle early;
+  cancelling an active launch or write still stops its exact process tree.
+  Publication and an inline exit share one claim, including a fast exit
+  during promotion. The agent can continue work or go idle without polling.
+  Plan investigations treat Ctrl+C as an exact stop request, not stdin or
+  proof of process exit.
 - Initial results and later settlements carry the same process lifetime ID
   (PID plus start instant). The transcript joins a settlement to that exact
   originating call and keeps both results in disclosure. A reused handle never

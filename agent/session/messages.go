@@ -65,10 +65,13 @@ func (t *displayMetaTracker) updateToolCall(toolID, internalID, name, args strin
 		m = &sessiondb.DisplayMeta{}
 		t.metas[key] = m
 	}
+	snapshot := ensureToolSnapshot(m)
+	if name == "write_stdin" {
+		args, snapshot.ToolInput = tools.StdinOperands(args)
+	}
 	m.ToolName = name
 	m.ToolArgs = args
 	m.ToolStatus = "calling"
-	snapshot := ensureToolSnapshot(m)
 	snapshot.Role = "tool"
 	snapshot.ToolID = toolID
 	snapshot.ToolName = name
@@ -323,6 +326,10 @@ func applyTurnIdentity(snapshot *conversation.Message, meta sessiondb.DisplayMet
 
 func applyCanonicalToolOperands(snapshot *conversation.Message, rawArgs string) {
 	if snapshot == nil || rawArgs == "" {
+		return
+	}
+	if snapshot.ToolName == "write_stdin" {
+		snapshot.ToolArgs, snapshot.ToolInput = tools.StdinOperands(rawArgs)
 		return
 	}
 	if tools.RetainsStructuredToolInput(snapshot.ToolName) {

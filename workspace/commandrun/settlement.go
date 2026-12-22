@@ -139,25 +139,22 @@ func (m *Manager) notifySettled(state *asyncCmdState) {
 			// An exec-session call that is returning this exit already reports
 			// it. Wait for that call; its snapshot marks the outcome observed.
 			state.interactionLease <- struct{}{}
-			defer func() { <-state.interactionLease }()
+			<-state.interactionLease
 		}
-		state.settleOnce.Do(func() {
-			state.mu.Lock()
-			info := state.info
+		// Claim before publication, not around it. A later output read must
+		// never wait for the journal or for the owner to handle its event.
+		state.mu.Lock()
+		if state.settleClaimed {
 			state.mu.Unlock()
-			state.outputMu.Lock()
-			info.OutputBytes = state.output.Len()
-			state.outputMu.Unlock()
-			info.computeDuration()
-			result := state.outputExcerpt(info)
-			info.SettledOutput = &result
-			observe(info)
-		})
+			return
+		}
+		state.settleClaimed = true
+		info := state.info
+		state.mu.Unlock()
+		info.computeDuration()
+		result := state.outputExcerpt(info)
+		info.OutputBytes = result.OutputDescriptor.TotalBytes
+		info.SettledOutput = &result
+		observe(info)
 	}()
-}
-
-// markSettleObserved records that a caller already returned this command's
-// terminal state, so the owner is not told the same outcome twice.
-func (st *asyncCmdState) markSettleObserved() {
-	st.settleOnce.Do(func() {})
 }

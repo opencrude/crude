@@ -174,8 +174,10 @@ whether to wait again. The bound applies at the next wait after a change.
 same journal for unadmitted human steering addressed to its agent, including a
 message sent just before the command started. It then hands the command back as
 a background handle at once instead of at the promotion threshold; the command
-keeps running and the message is admitted at the next safe boundary. Peer
-traffic does not shorten a command.
+keeps running and the message is admitted at the next safe boundary. The
+same signal ends the response wait for `exec_command` and nonempty
+`write_stdin`. Empty input reads available bytes immediately. Peer traffic
+does not shorten a command.
 
 ## Work requests
 

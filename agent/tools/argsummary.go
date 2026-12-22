@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"crude/agent/codexio"
@@ -74,6 +75,30 @@ func ExtractArg(str, key string) string {
 	return ""
 }
 
+// StdinRead and StdinWrite keep only the direction in the display's ToolInput.
+const (
+	StdinRead  = "output"
+	StdinWrite = "input"
+)
+
+// StdinOperands returns the command identity and the operation, if known.
+// Only complete arguments can establish that chars was empty or omitted.
+func StdinOperands(raw string) (target, operation string) {
+	var args map[string]any
+	if json.Unmarshal([]byte(raw), &args) != nil {
+		return "", ""
+	}
+	id, chars, err := StdinParams(args)
+	if err != nil {
+		return "", ""
+	}
+	target = "command " + strconv.Itoa(id)
+	if chars != "" {
+		return target, StdinWrite
+	}
+	return target, StdinRead
+}
+
 // SummarizeArgs produces the compact label a tool row shows for its operands:
 // the file, command, pattern, query, or handle the call acted on, never the raw
 // argument payload when a known operand exists.
@@ -94,10 +119,8 @@ func SummarizeArgs(tool, argsStr string) string {
 		return ExtractArg(argsStr, "cmd")
 	}
 	if tool == "write_stdin" {
-		if session := ExtractArg(argsStr, "session_id"); session != "" {
-			return "session " + session
-		}
-		return ""
+		target, _ := StdinOperands(argsStr)
+		return target
 	}
 	if tool == "apply_patch" {
 		input := argsStr

@@ -23,6 +23,23 @@ func interactiveContractCommand(mode string) (string, command.Shell) {
 	return fmt.Sprintf("CRUDE_INTERACTIVE_CONTRACT_HELPER=%s %q -test.run=^TestInteractiveContractHelperProcess$", mode, os.Args[0]), shTestShell
 }
 
+func BenchmarkInteractiveSnapshot(b *testing.B) {
+	for _, size := range []int{0, 8 << 20} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			state := &asyncCmdState{info: Info{Status: AsyncRunning}}
+			state.output.WriteString(strings.Repeat("data", size/4))
+			b.ReportAllocs()
+			for b.Loop() {
+				state.outputCursor = 0
+				result := interactiveResultSnapshot(1, state, time.Now(), 1000)
+				if result.OutputDescriptor.TotalBytes != size || len(result.Output) > 4100 {
+					b.Fatalf("bad snapshot: %+v", result.OutputDescriptor)
+				}
+			}
+		})
+	}
+}
+
 func TestInteractiveContractHelperProcess(t *testing.T) {
 	switch os.Getenv("CRUDE_INTERACTIVE_CONTRACT_HELPER") {
 	case "large-fail":
@@ -37,6 +54,92 @@ func TestInteractiveContractHelperProcess(t *testing.T) {
 		fmt.Fprint(os.Stdout, "partial stdout before cancellation\n")
 		fmt.Fprint(os.Stderr, "partial stderr before cancellation\n")
 		time.Sleep(30 * time.Second)
+	}
+}
+
+func TestInteractiveReadDoesNotWaitOrStopTheJob(t *testing.T) {
+	m := New()
+	defer m.CloseAndWait()
+	line, shell := interactiveContractCommand("partial-block")
+	first, err := m.StartInteractive(t.Context(), InteractiveOptions{Command: line, Shell: shell}, time.Millisecond, 1000)
+	if err != nil || first.SessionID == 0 {
+		t.Fatalf("start: %+v %v", first, err)
+	}
+	info, ok := m.Check(first.OutputDescriptor.Handle)
+	if !ok {
+		t.Fatal("missing job")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for {
+		raw, _, _, changed, err := m.ObserveOutput(info.Ref(), 0, 1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "partial stderr before cancellation") {
+			break
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			t.Fatal("helper never produced output")
+		}
+	}
+	cancelled, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := m.WriteInteractive(cancelled, first.SessionID, "", time.Hour, 1000, nil); !errors.Is(err, context.Canceled) || !m.Running() {
+		t.Fatalf("cancelled observation stopped its job: %v", err)
+	}
+	bound, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	seen := first.Output
+	for range 2 {
+		next, err := m.WriteInteractive(bound, first.SessionID, "", time.Hour, 1000, nil)
+		if err != nil || next.SessionID != first.SessionID || next.ExitCode != nil || next.ExecutionID != first.ExecutionID {
+			t.Fatalf("output check waited or lost ownership: %+v %v", next, err)
+		}
+		seen += next.Output
+	}
+	if strings.Count(seen, "partial stdout") != 1 || strings.Count(seen, "partial stderr") != 1 {
+		t.Fatalf("output lost or repeated: %q", seen)
+	}
+}
+
+func TestInteractiveReadDuringOutcomePublication(t *testing.T) {
+	m := New()
+	defer m.CloseAndWait()
+	publishing := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	m.SetSettleObserver(func(Info) {
+		close(publishing)
+		<-release
+	})
+	line, shell := interactiveContractCommand("running-empty")
+	first, err := m.StartInteractive(t.Context(), InteractiveOptions{Command: line, Shell: shell}, time.Millisecond, 1000)
+	if err != nil || first.SessionID == 0 {
+		t.Fatalf("start: %+v %v", first, err)
+	}
+	if err := m.Kill(first.OutputDescriptor.Handle); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-publishing:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no settlement")
+	}
+	read := make(chan command.Result, 1)
+	go func() {
+		result, _ := m.WriteInteractive(t.Context(), first.SessionID, "", time.Hour, 1000, nil)
+		read <- result
+	}()
+	select {
+	case result := <-read:
+		if !result.Cancelled || result.ExitCode != nil || result.ExecutionID != first.ExecutionID {
+			t.Fatalf("wrong command outcome: %+v", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("read waited for the owner to finish handling the event")
 	}
 }
 

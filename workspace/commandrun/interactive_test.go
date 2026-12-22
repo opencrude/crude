@@ -21,19 +21,9 @@ func TestInteractiveExecPipesAndPTY(t *testing.T) {
 				t.Fatalf("start %+v %v", result, err)
 			}
 			output := result.Output
-			for !strings.Contains(output, "ready") {
-				if result.SessionID == 0 {
-					t.Fatalf("child exited before readiness: %+v", result)
-				}
-				result, err = mgr.WriteInteractive(ctx, result.SessionID, "", time.Millisecond, 1000)
-				if err != nil {
-					t.Fatal(err)
-				}
-				output += result.Output
-			}
 			// Completion, not a one-second scheduling budget, owns the result.
-			result, err = mgr.WriteInteractive(ctx, result.SessionID, "hello\n", time.Hour, 1000)
-			if err != nil || result.ExitCode == nil || *result.ExitCode != 0 || !strings.Contains(result.Output, "reply:hello") {
+			result, err = mgr.WriteInteractive(ctx, result.SessionID, "hello\n", time.Hour, 1000, nil)
+			if err != nil || result.ExitCode == nil || *result.ExitCode != 0 || !strings.Contains(output+result.Output, "ready") || !strings.Contains(result.Output, "reply:hello") {
 				t.Fatalf("continue %+v %v", result, err)
 			}
 		})
@@ -48,7 +38,7 @@ func TestInteractiveExecCancellationAndShutdown(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := mgr.WriteInteractive(ctx, result.SessionID, "", time.Second, 1000); err == nil {
+	if _, err := mgr.WriteInteractive(ctx, result.SessionID, "", time.Second, 1000, nil); err == nil {
 		t.Fatal("cancel not observed")
 	}
 	mgr.CloseAndWait()
@@ -57,6 +47,52 @@ func TestInteractiveExecCancellationAndShutdown(t *testing.T) {
 	}
 	if _, err := mgr.StartInteractive(t.Context(), InteractiveOptions{Command: "echo no"}, time.Millisecond, 10); err == nil {
 		t.Fatal("closed manager launched a process")
+	}
+}
+
+func TestInteractiveReadWhileWriterAwaitsExit(t *testing.T) {
+	m := New()
+	defer m.CloseAndWait()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	first, err := m.StartInteractive(ctx, InteractiveOptions{
+		Command: `read line; printf 'received:%s' "$line"; read more`, Shell: shTestShell,
+	}, time.Millisecond, 1000)
+	if err != nil || first.SessionID == 0 {
+		t.Fatalf("launch: %+v %v", first, err)
+	}
+	job, ok := m.Check(first.OutputDescriptor.Handle)
+	if !ok {
+		t.Fatal("lost job")
+	}
+	writer, stop := context.WithCancel(ctx)
+	defer stop()
+	reply := make(chan error, 1)
+	go func() {
+		_, err := m.WriteInteractive(writer, first.SessionID, "hello\n", time.Hour, 1000, nil)
+		reply <- err
+	}()
+	for {
+		raw, _, _, changed, err := m.ObserveOutput(job.Ref(), 0, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(raw) == "received:hello" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("writer did not reach command")
+		case <-changed:
+		}
+	}
+	read, err := m.WriteInteractive(ctx, first.SessionID, "", time.Hour, 1000, nil)
+	if err != nil || read.Output != "received:hello" || read.SessionID != first.SessionID {
+		t.Fatalf("read waited behind input: %+v %v", read, err)
+	}
+	stop()
+	if err := <-reply; err != context.Canceled || m.Running() {
+		t.Fatalf("cancelling the actual write did not stop its process: %v", err)
 	}
 }
 

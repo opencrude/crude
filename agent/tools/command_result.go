@@ -2,9 +2,25 @@ package tools
 
 import (
 	"encoding/json"
+	"errors"
 
 	"crude/types/command"
 )
+
+// StdinParams decodes the same target and input for command dispatch and
+// display. Never round a fractional ID to a different process or turn a
+// non-string value (notably null) into text sent to its stdin.
+func StdinParams(params map[string]any) (int, string, error) {
+	id := IntArgAny(params, "session_id", 0)
+	if n, numeric := params["session_id"].(float64); id <= 0 || numeric && n != float64(id) {
+		return 0, "", errors.New("write_stdin requires a positive integer session_id")
+	}
+	chars, text := params["chars"].(string)
+	if _, present := params["chars"]; present && !text {
+		return 0, "", errors.New("write_stdin requires text for chars")
+	}
+	return id, chars, nil
+}
 
 func IsCommandTool(name string) bool {
 	switch name {

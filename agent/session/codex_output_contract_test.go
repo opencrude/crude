@@ -66,7 +66,8 @@ func TestExecuteCodexCommandCancellationReturnsPartialEvidenceWithoutSyntheticEx
 			}
 		}
 	}()
-	toolResult, err := executeCodexCommand(ctx, mgr, t.TempDir(), "exec_command", map[string]any{
+	s := &Session{}
+	toolResult, err := s.executeCodexCommand(ctx, mgr, t.TempDir(), "exec_command", map[string]any{
 		"cmd": commandLine, "shell": shell, "login": false, "yield_time_ms": 5000,
 	}, safety.DefaultCommandPolicy())
 	if readyErr := <-ready; readyErr != nil {

@@ -108,7 +108,7 @@ func (s *Session) buildToolFnAtRoot(turnProvider *provider.Provider, modalities 
 		}
 		switch tool {
 		case "exec_command", "write_stdin":
-			return executeCodexCommand(ctx, s.asyncMgr, root, tool, params, s.commandPolicy(tool, params))
+			return s.executeCodexCommand(ctx, s.asyncMgr, root, tool, params, s.commandPolicy(tool, params))
 		case "update_plan", "get_plan":
 			return s.executePlanTool(ctx, tool, params)
 		case "get_goal", "create_goal", "update_goal":

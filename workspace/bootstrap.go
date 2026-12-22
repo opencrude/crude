@@ -1167,6 +1167,12 @@ func canonicalizeToolSnapshotForDisplay(snapshot *conversation.Message) {
 	if snapshot == nil || snapshot.Role != "tool" || snapshot.ToolArgs == "" {
 		return
 	}
+	if snapshot.ToolName == "write_stdin" {
+		if snapshot.ToolInput == "" {
+			snapshot.ToolArgs, snapshot.ToolInput = tools.StdinOperands(snapshot.ToolArgs)
+		}
+		return
+	}
 	if tools.RetainsStructuredToolInput(snapshot.ToolName) && snapshot.ToolInput == "" {
 		snapshot.ToolInput = snapshot.ToolArgs
 	}

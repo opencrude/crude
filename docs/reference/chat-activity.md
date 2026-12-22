@@ -140,6 +140,13 @@ can succeed while the process is running or failed; grouping and title treatment
 must use those facts. Native exec's documented output/exit/session envelope is
 decoded by the same tool-layer reader.
 
+For `write_stdin`, the command number and direction come from the complete
+call. Empty or omitted text reads output; only nonempty text sends input.
+An unfinished call stays neutral. The display retains the direction in
+`ToolInput`, never the characters in an interaction leaf. Live, parallel and
+reopened rows keep the same direction, including in group counts. Cancelling
+an output check does not imply that the command stopped.
+
 Command bodies are literal audit logs, never Markdown or search-result parsers.
 The existing x/ansi decoder strips CSI/OSC/DCS metadata before text hygiene;
 CRLF is one line break and bare carriage-return progress updates become separate
