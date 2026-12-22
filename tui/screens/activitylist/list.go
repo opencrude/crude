@@ -140,6 +140,7 @@ func NewNavigator(th *theme.Theme, id ui.ComponentID, footer ui.Component) *Scre
 		// previous row, offset, hover or double-click target.
 		s.list.cursor, s.list.onHeader = 0, false
 		s.list.lastClickID, s.list.lastClickAt, s.list.hoverID, s.list.hoverHeader = "", time.Time{}, "", -1
+		s.list.openedAt = time.Time{}
 		for _, sec := range s.list.sections {
 			sec.closedInSearch = false
 			sec.list.Selection().ClearSelection()
@@ -287,6 +288,7 @@ func (s *Screen) ViewState() ViewState {
 // selection may be in any section.
 func (s *Screen) RestoreViewState(state ViewState) {
 	s.list.lastClickID, s.list.lastClickAt, s.list.hoverID, s.list.hoverHeader = "", time.Time{}, "", -1
+	s.list.openedAt = time.Time{}
 	s.filter.field.SetValue(state.Filter)
 	s.applyFilter()
 	s.list.cursor, s.list.onHeader = 0, false

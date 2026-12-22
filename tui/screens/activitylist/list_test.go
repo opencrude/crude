@@ -705,6 +705,33 @@ func TestSingleClickNavigationTargetsNameAndPathWithoutChangingPickerPolicy(t *t
 	}
 }
 
+// A list that opens on one click still gets double clicks. The first click
+// opens its row, and the list can change before the second click arrives,
+// as when an opened agent moves to Current agents. The second click must not
+// open the row that is now under the pointer.
+func TestSingleClickListIgnoresTheSecondClickOfADoubleClick(t *testing.T) {
+	items := []ui.ListItem{{ID: "new", Label: "New Agent", Command: true}, {ID: "newer", Label: "Andrew"}, {ID: "older", Label: "Carmen"}}
+	s, host := newTestScreen(t, items)
+	s.SetActivateOnClick(true)
+	click := func(row int) *ui.Action {
+		result := host.Handle(tea.MouseClickMsg{X: 2, Y: row, Button: tea.MouseLeft})
+		host.Handle(tea.MouseReleaseMsg{X: 2, Y: row, Button: tea.MouseLeft})
+		return result.Action
+	}
+	if action := click(listTop + 1); action == nil || action.Payload.(ui.ListItem).ID != "newer" {
+		t.Fatal("one click did not open the agent")
+	}
+	// The opened agent leaves this list before the second click.
+	s.SetItems([]ui.ListItem{items[0], items[2]})
+	host.Layout()
+	if action := click(listTop + 1); action != nil {
+		t.Fatalf("the second click of a double click opened %+v", action.Payload)
+	}
+	if action := click(listTop + 1); action == nil || action.Payload.(ui.ListItem).ID != "older" {
+		t.Fatal("a later click did not open the row under the pointer")
+	}
+}
+
 func TestLoadingUsesLauncherProgressRuleWithoutMovingItems(t *testing.T) {
 	items := []ui.ListItem{{ID: "new", Label: "New Workspace…", Command: true}, {ID: "current", Label: "ox", Subtitle: "/projects/ox", Active: true}}
 	s, host := newTestScreen(t, items)
