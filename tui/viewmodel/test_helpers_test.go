@@ -51,6 +51,16 @@ import (
 	"crude/workspace"
 )
 
+// appCommandSettleLimit bounds one command journey. Opening a 23-megapixel
+// picture takes under a second, but its pixel loops run about ten times
+// slower under the race detector, so that build gets a longer bound.
+func appCommandSettleLimit() time.Duration {
+	if raceDetector {
+		return 40 * time.Second
+	}
+	return 8 * time.Second
+}
+
 // runAppCommand drives a command through the same message/update loop used by
 // Bubble Tea: commands run off Update, and the owning shell can install pushed
 // publications while a command is waiting for their application. Product-result
@@ -85,7 +95,7 @@ func runAppCommand(t *testing.T, app *App, command tea.Cmd, observers ...func(te
 		go func() { results <- commandResult{id, cmd()} }()
 	}
 	launch(command)
-	deadline := time.NewTimer(8 * time.Second)
+	deadline := time.NewTimer(appCommandSettleLimit())
 	defer deadline.Stop()
 	for pending > 0 {
 		var message tea.Msg
