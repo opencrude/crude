@@ -45,11 +45,14 @@ func (w *PictureWatch) Picture(image rendering.MarkdownImage, maxCols int) (*ui.
 // cells wide. The first row describes the picture beside it when there is
 // room. open is what a click on the picture opens; nil opens nothing.
 func PictureRows(picture *ui.Picture, caption string, open *cell.Link, x, width int) []PaintLine {
+	return pictureRows(picture, caption, open, ui.LinkAction(open), x, width)
+}
+
+func pictureRows(picture *ui.Picture, caption string, open *cell.Link, action *ui.Action, x, width int) []PaintLine {
 	if picture == nil || picture.Rows <= 0 || picture.Cols <= 0 {
 		return nil
 	}
 	x = max(0, min(x, width-picture.Cols))
-	action := ui.LinkAction(open)
 	caption = strings.Join(strings.Fields(caption), " ")
 	room := width - x - picture.Cols - 2
 	rows := make([]PaintLine, picture.Rows)
@@ -80,7 +83,12 @@ func MarkdownBlockContent(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, d
 			if picture == nil || picture.Cols > width {
 				return false
 			}
-			lifted = append(lifted, PictureRows(picture, md.ImageCaption(image), pictureLink(image), 0, width)...)
+			link := pictureLink(image)
+			action := ui.LinkAction(link)
+			if image.Link == "" && link == nil {
+				action = &ui.Action{ID: ui.ImageLinkActionID, Payload: ui.ImageLink{Destination: image.Destination}}
+			}
+			lifted = append(lifted, pictureRows(picture, md.ImageCaption(image), link, action, 0, width)...)
 			return true
 		})
 	}
@@ -105,8 +113,8 @@ func MarkdownRows(md *rendering.MarkdownRenderer, tokens *ui.TokenSet, source st
 	return rows
 }
 
-// pictureLink is what a click on a picture opens: the enclosing link of a
-// badge, or the image's own file or address. An embedded image opens nothing.
+// pictureLink keeps the enclosing link of a badge or the image file address.
+// Embedded bytes belong only in the viewer action.
 func pictureLink(image rendering.MarkdownImage) *cell.Link {
 	target := image.Link
 	if target == "" && (len(image.Destination) <= 5 || !strings.EqualFold(image.Destination[:5], "data:")) {

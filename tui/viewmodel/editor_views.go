@@ -180,9 +180,7 @@ func (m *App) closeLinkedView(v *EditorView) {
 	delete(m.lsp.inlays, closing)
 	delete(m.EditorState.Views, v.Tab)
 	m.plans.forgetEditor(v.Editor)
-	if m.Win.IndexOf(v.Tab) >= 0 {
-		m.Win.CloseTabByID(v.Tab)
-	}
+	m.closeDocumentTab(v.Tab)
 	closing.Close()
 	m.handleTabSwitch()
 }

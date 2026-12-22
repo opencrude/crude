@@ -1,8 +1,8 @@
 {
   "mason": {
-    "release": "2026-12-07-real-elbow",
-    "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-07-real-elbow/registry.json.zip",
-    "sha256": "a23e828a64fdffc75f16afe5d11e5a967377f2748875179599fd8be2cd31b132",
+    "release": "2026-12-21-stiff-dress",
+    "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-21-stiff-dress/registry.json.zip",
+    "sha256": "95a0b59cc06ae54cf93ed4063be2c56375b06cb038327c4dd4402e1e5ce7409b",
     "license": "Apache-2.0"
   },
   "helix": {

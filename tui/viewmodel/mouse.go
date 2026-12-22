@@ -687,7 +687,7 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 			}
 		}
 	}
-	if m.headerActionRect(errandHeaderAction).Contains(mouse.X, mouse.Y) {
+	if m.errandRect().Contains(mouse.X, mouse.Y) {
 		return m, m.openErrandMenu()
 	}
 	if st := m.settingsMenuAt(m.rootHost, mouse.X, mouse.Y); st != nil {

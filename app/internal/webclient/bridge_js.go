@@ -84,6 +84,7 @@ func (p pageEvents) Graphics(c browsersession.GraphicsChange) {
 }
 
 func (p pageEvents) Clipboard(text string) { p.send("clipboard", text) }
+func (p pageEvents) Drop(fields string)    { p.send("drop", fields) }
 
 // A link preview and a handshake must show the same symbols for the same pin.
 func hostIdentity(pin string) map[string]any {

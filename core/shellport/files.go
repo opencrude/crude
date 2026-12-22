@@ -16,6 +16,12 @@ type ProjectFormatter interface {
 	FormatProject(context.Context) (workspace.FormatProjectResult, error)
 }
 
+// FileImporter copies a client file or terminal-supplied bytes to a new
+// workspace file. Only directory and name are interpreted on the core host.
+type FileImporter interface {
+	ImportFile(ctx context.Context, directory, name, source string, data []byte, progress func(sent, total int64)) (string, error)
+}
+
 // Files is the filesystem mutation and project-search surface.
 type Files interface {
 	// Documents is the editor save scheduler; nil until EnsureDocuments.

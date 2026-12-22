@@ -35,6 +35,14 @@ type parsed struct {
 }
 
 func (t *tile) cost() int {
+	n := t.tilePixels.cost()
+	for i := range t.patches {
+		n += t.patches[i].cost()
+	}
+	return n
+}
+
+func (t *tilePixels) cost() int {
 	if t.pixels == nil {
 		return 0
 	}
@@ -43,12 +51,6 @@ func (t *tile) cost() int {
 		n *= 2
 	} else if t.image.Supports(tea.ImageSixel) {
 		n += n/4 + 1024 // palette index per pixel and up to 256 RGBA entries
-	}
-	if t.paper != nil && t.paper != t.pixels {
-		n += cap(t.paper.Pix)
-	}
-	if t.clean != nil {
-		n += t.clean.cost()
 	}
 	return n + cap(t.markers)*32
 }
@@ -75,11 +77,7 @@ func NewLibrary() *Library {
 		tiles: imagepreview.NewCache(64<<20, func(r *raster) int64 {
 			// Pixels, a lazily encoded PNG and the Sixel palette indices.
 			n := cap(r.pixels.Pix)
-			cost := int64(2*n + n/4 + 4096)
-			if r.paper != r.pixels {
-				cost += int64(cap(r.paper.Pix))
-			}
-			return cost
+			return int64(2*n + n/4 + 4096)
 		}),
 		photos: imagepreview.NewCache(1<<20, func(b []photo) int64 { return int64(cap(b)*64 + 64) }),
 	}
@@ -108,7 +106,7 @@ func (l *Library) open(ctx context.Context, src pdfdoc.Source, password string) 
 	// Do not download a huge document just to identify it. A range version,
 	// path, length or first-block hash is NOT proof of equal contents.
 	if src == nil || src.Size() <= 0 || src.Size() > 8<<20 || password != "" {
-		doc, err := pdfdoc.Open(ctx, src, password)
+		doc, err := pdfdoc.OpenPreview(ctx, src, password)
 		return doc, "private:" + strconv.FormatUint(privateID.Add(1), 10), err
 	}
 	data := make([]byte, src.Size())
@@ -117,7 +115,7 @@ func (l *Library) open(ctx context.Context, src pdfdoc.Source, password string) 
 	}
 	key := "snapshot:" + imagepreview.ContentKey(data)
 	p, err := l.documents.Load(ctx, key, func(ctx context.Context) (*parsed, error) {
-		doc, err := pdfdoc.Open(ctx, bytes.NewReader(data), "")
+		doc, err := pdfdoc.OpenPreview(ctx, bytes.NewReader(data), "")
 		if err != nil {
 			return nil, err
 		}
@@ -133,7 +131,7 @@ func (l *Library) open(ctx context.Context, src pdfdoc.Source, password string) 
 		return nil, "", err
 	}
 	if !bytes.Equal(p.data, data) {
-		doc, err := pdfdoc.Open(ctx, bytes.NewReader(data), "")
+		doc, err := pdfdoc.OpenPreview(ctx, bytes.NewReader(data), "")
 		return doc, "private:" + strconv.FormatUint(privateID.Add(1), 10), err
 	}
 	return p.snapshot.View(), key, nil
@@ -152,7 +150,6 @@ func (j *tileJob) rasterKey(content string) string {
 }
 
 type raster struct {
-	paper   *image.RGBA
 	pixels  *image.RGBA
 	once    sync.Once
 	kitty   *tea.TerminalImage

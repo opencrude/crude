@@ -19,6 +19,7 @@ func retentionSession(t *testing.T, home, id string, store *collaboration.Store)
 		t.Fatal(err)
 	}
 	s.SetWorkDir(t.TempDir())
+	t.Cleanup(s.Close)
 	s.SetCollaboration(store, "retention-owner")
 	o, err := s.NewOrchestrator(newMockEventSender())
 	if err != nil {
@@ -52,7 +53,9 @@ func TestEmptySessionRetentionHasOneOwner(t *testing.T) {
 
 	empty, _ := retentionSession(t, home, "retention-empty", store)
 	emptyID, emptyDB := empty.SessionID(), empty.dbPath
-	empty.Close()
+	if err := empty.CloseUnused(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if !empty.Pruned() {
 		t.Fatal("an unreferenced empty session was kept")
 	}
@@ -70,6 +73,9 @@ func TestEmptySessionRetentionHasOneOwner(t *testing.T) {
 	}
 	if _, err := store.Publish(context.Background(), collaboration.PublishRequest{SenderID: "peer", RecipientIDs: []string{agentID}, Origin: collaboration.OriginPeer, Kind: collaboration.EventPeerNote, Body: "please review", IdempotencyKey: "retention"}); err != nil {
 		t.Fatal(err)
+	}
+	if err := addressed.CloseUnused(t.Context()); err == nil || addressed.closing.Load() != 0 {
+		t.Fatal("automatic close ended a session with a peer delivery")
 	}
 	addressed.Close()
 	if addressed.Pruned() {

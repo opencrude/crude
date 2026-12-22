@@ -52,9 +52,10 @@ const (
 	photoGradual  = 0.62
 )
 
-// Analyze samples the part r of img.
-func Analyze(img image.Image, r image.Rectangle) Analysis {
-	r = r.Intersect(img.Bounds())
+// Analyze samples the visible part of a picture. Only the picture's own
+// edges count as border evidence, not the edge of a cropped PDF strip.
+func Analyze(img image.Image, box image.Rectangle) Analysis {
+	r := box.Intersect(img.Bounds())
 	sw, sh := r.Dx(), r.Dy()
 	if sw <= 0 || sh <= 0 {
 		return Analysis{}
@@ -84,6 +85,9 @@ func Analyze(img image.Image, r image.Rectangle) Analysis {
 			steps++
 		}
 	}
+	// A smooth gradient can change by less than one level per pixel.
+	// Measure across a fraction of a sample cell, not just the next pixel.
+	dx, dy := max(1, sw/96), max(1, sh/96)
 	for y := range h {
 		sy := r.Min.Y + min(sh-1, int(float64(y)*float64(sh)/float64(h)))
 		for x := range w {
@@ -92,15 +96,16 @@ func Analyze(img image.Image, r image.Rectangle) Analysis {
 			if ca != 255 {
 				allOpaque = false
 			}
-			if sx+1 < r.Max.X {
-				neighbor(cr, cg, cb, ca, sx+1, sy)
+			if sx+dx < r.Max.X {
+				neighbor(cr, cg, cb, ca, sx+dx, sy)
 			}
-			if sy+1 < r.Max.Y {
-				neighbor(cr, cg, cb, ca, sx, sy+1)
+			if sy+dy < r.Max.Y {
+				neighbor(cr, cg, cb, ca, sx, sy+dy)
 			}
-			if x == 0 || y == 0 || x == w-1 || y == h-1 {
+			if x == 0 && r.Min.X == box.Min.X || y == 0 && r.Min.Y == box.Min.Y ||
+				x == w-1 && r.Max.X == box.Max.X || y == h-1 && r.Max.Y == box.Max.Y {
 				border++
-				if ca == 255 && backdropWeight(cr, cg, cb) >= 0.5 {
+				if ca == 255 && whitePaper(cr, cg, cb) {
 					white++
 				}
 			}

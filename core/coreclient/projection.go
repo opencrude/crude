@@ -310,6 +310,7 @@ func (v *WorkspaceView) installChanges(changes coreprotocol.AgentChangesResult) 
 				return nil, err
 			}
 			node.Label, node.Model, node.Category = a.Label, a.Model, a.Category
+			node.PendingConnection = a.PendingConnection
 			node.State.InstallSnapshot(a)
 			pane := v.PaneMgr.Ensure(a.ID, subpane.PaneAgent, a.Label)
 			pane.Messages = node.State.Messages
@@ -399,6 +400,14 @@ func (v *WorkspaceView) AgentModelIdentity(id string) conversation.TurnIdentity 
 func (v *WorkspaceView) AgentTurnActive(id string) bool {
 	node := v.AgentMgr.Node(id)
 	return node != nil && node.IsActive()
+}
+
+// ReviewOverrideForAgent follows the session root even after a child-only delta.
+func (v *WorkspaceView) ReviewOverrideForAgent(id string) string {
+	if root := v.AgentMgr.OrchestratorFor(id); root != nil {
+		return v.agents[root.ID].ReviewOverride
+	}
+	return ""
 }
 
 // YoloForAgent reads the session root even when a child's last delta predates

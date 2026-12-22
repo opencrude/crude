@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/screens/gitdiff"
 	"crude/types/conversation"
@@ -25,6 +26,11 @@ import (
 	"crude/tui/window"
 	"crude/workspace"
 )
+
+// Bind the copy action to the commit displayed when the menu opened.
+func (m *App) copyBlameCommitItem(hash string) ui.ContextMenuItem {
+	return ui.ContextMenuItem{Label: "Copy blame commit", Action: func() { m.copyToClipboard(hash) }}
+}
 
 func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if m.activeNotebook() != nil {
@@ -194,10 +200,8 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			},
 		})
 	}
-	blame, hasBlame := ed.BlameAtLine(ed.CursorLine())
-	blameHash := blame.Hash
-	if hasBlame && blameHash != "" && !blame.Uncommitted {
-		direct = append(direct, ui.ContextMenuItem{Label: "Copy blame commit", Action: func() { m.copyToClipboard(blameHash) }})
+	if blame, ok := ed.BlameAtLine(ed.CursorLine()); ok && !blame.Uncommitted && blame.Hash != "" {
+		direct = append(direct, m.copyBlameCommitItem(blame.Hash))
 	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: append(direct, ask, m.fileLanguageItem(ed))})
 	line := ed.CursorLine()
@@ -1155,10 +1159,17 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 					sessionID, messageID := m.ActiveSession.SessionID, row.ID
 					agentID := m.AgentView.ActiveID()
 					active := agentID != "" && m.ws.AgentTurnActive(agentID)
+					prompt := canonical.Origin == "" || canonical.Origin == provider.OriginHuman
+					previewLabel, revertLabel := "Preview file edits", "Revert files…"
+					if name := m.agentLabel(m.ws.AgentMgr().Node(agentID)); name != "" {
+						previewLabel = "Preview " + name + "'s changes"
+						revertLabel = "Revert " + name + "'s files…"
+					}
 					open := func() { cmd := m.openLocalHistoryForMessage(sessionID, messageID, agentID); m.runDetachedAsyncCmd(cmd) }
 					st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Local history", Items: []ui.ContextMenuItem{
-						{Label: "Preview this agent's changes", Action: func() { m.runDetachedAsyncCmd(m.openAgentReceipts(sessionID, agentID)) }},
-						{Label: "Revert this agent's files", Disabled: active, Action: open},
+						{Label: "Review this turn", Disabled: !prompt || canonical.PendingSteering || canonical.LifecyclePhase == conversation.InputCancelled, Action: func() { m.runDetachedAsyncCmd(m.openPromptEdits(sessionID, agentID, messageID)) }},
+						{Label: previewLabel, Action: func() { m.runDetachedAsyncCmd(m.openAgentReceipts(sessionID, agentID)) }},
+						{Label: revertLabel, Disabled: active, Action: open},
 						{Label: "Open Local History", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistory()) }},
 					}})
 				}

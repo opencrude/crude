@@ -56,6 +56,78 @@ func testPNGData(t *testing.T) string {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(richTestPNG(t, 32, 32))
 }
 
+// Hit the painted lower row, not the Markdown label or the first caret stop.
+func clickRenderedPicture(t *testing.T, app *App, rect ui.Rect) {
+	t.Helper()
+	app.paintShellFrame()
+	buf := app.mainSurf.Buffer()
+	for y := rect.Y + rect.H - 1; y >= rect.Y; y-- {
+		for x := rect.X; x < rect.X+rect.W; x++ {
+			g := buf.Get(x, y)
+			if g.Char != '▀' && g.Content != "▀" && g.Char != '▄' && g.Content != "▄" {
+				continue
+			}
+			_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+			runAppCommand(t, app, cmd)
+			if app.activeImageView() != nil {
+				t.Fatal("image opened before release")
+			}
+			_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+			runAppCommand(t, app, cmd)
+			if app.activeImageView() == nil {
+				t.Fatalf("click at %d,%d did not open the rendered image", x, y)
+			}
+			return
+		}
+	}
+	t.Fatal("no painted image cell")
+}
+
+func TestMarkdownPictureClickOpensOriginalAndZooms(t *testing.T) {
+	for _, embedded := range []bool{false, true} {
+		app, ws := newRealShellApp(t)
+		paneJourneySize(app, 120, 32)
+		dir := filepath.Join(ws.RootPath, "guide")
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		png := richTestPNG(t, 800, 400)
+		target, file := "full%20size.png", filepath.Join(dir, "full size.png")
+		if embedded {
+			target = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+		} else if err := os.WriteFile(file, png, 0600); err != nil {
+			t.Fatal(err)
+		}
+		src := "Introduction\n\n![Map](" + target + ")\n\nEnd."
+		md, sink := openMarkdownFile(t, app, dir, "guide.md", src)
+		pumpMarkdown(t, app, sink, func() bool { return strings.ContainsAny(liveText(app, md), "▀▄") })
+		ed := app.EditorState.Editor
+		a, b := ed.CaretOffsets()
+		clickRenderedPicture(t, app, app.mainScreenRect(md.PreviewRect()))
+		tab := app.Win.ActiveTab()
+		if !app.Win.IsFloating(tab.Group) {
+			t.Fatal("image did not use the normal image window")
+		}
+		if embedded && (!isAttachmentWindowPath(tab.Resource.ID) || strings.Contains(tab.Title, "base64")) || !embedded && tab.Resource.ID != file {
+			t.Fatal("the viewer lost the source identity")
+		}
+		_ = app.View()
+		before := app.activeImageView().Status()
+		if !strings.Contains(before, "800 × 400") {
+			t.Fatalf("viewer used a thumbnail: %q", before)
+		}
+		_, cmd := app.Update(tea.KeyPressMsg{Code: '+', Text: "+"})
+		runAppCommand(t, app, cmd)
+		if app.activeImageView().Status() == before {
+			t.Fatal("zoom did not change")
+		}
+		runAppCommand(t, app, app.closePopupWindowByID(string(paneWindowID(tab.Group))))
+		if x, y := ed.CaretOffsets(); x != a || y != b || ed.Value() != src || app.activeMarkdown() != md {
+			t.Fatal("opening the image changed its document, caret or tab")
+		}
+	}
+}
+
 // linkCell finds the cell that links to target in buf.
 func linkCell(buf *surface.CellBuffer, target string) (int, int, bool) {
 	for y := range buf.Height() {
@@ -216,6 +288,21 @@ func TestChatRepliesShowEmbeddedImagesAsPictures(t *testing.T) {
 	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
 	app.refreshPaneImageGraphics()
 	pumpMarkdown(t, app, sink, func() bool { app.paintShellFrame(); return len(app.View().Images) == 1 })
+}
+
+func TestChatRenderedPictureOpensWithoutExposingData(t *testing.T) {
+	app := newTranscriptAttachmentApp(t)
+	sink := make(markdownSink, 64)
+	app.eventBus = eventbus.New()
+	app.eventBus.SetSink(sink)
+	app.resetPictures()
+	app.appendActiveMessage(conversation.ChatMessage{InternalID: "picture", Role: conversation.RoleAssistant,
+		Content: "Chart:\n\n![Weekly chart](" + testPNGData(t) + ")"})
+	pumpMarkdown(t, app, sink, func() bool { return chatPictureCells(app) > 0 })
+	clickRenderedPicture(t, app, app.chat.rect)
+	if !isAttachmentWindowPath(app.Win.ActiveTab().Resource.ID) || strings.Contains(frameText(app), "base64") {
+		t.Fatal("the embedded image was treated as a file or web address")
+	}
 }
 
 // A Markdown file shows the images beside it as pictures.

@@ -139,11 +139,9 @@ func (m *App) gitLogRangeItem(label string, owner, seq uint64, root, include, ex
 
 func (m *App) gitTrackingLogItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
 	s := m.git.panel.Snapshot()
-	for _, b := range s.Branches {
-		if b.Remote && b.Name == s.Upstream && b.Tip != "" && s.Head != "" {
-			return []ui.ContextMenuItem{m.gitLogRangeItem("Incoming commits", msg.owner, msg.sequence, s.RepositoryRoot, b.Tip, s.Head),
-				m.gitLogRangeItem("Outgoing commits", msg.owner, msg.sequence, s.RepositoryRoot, s.Head, b.Tip)}
-		}
+	if tip := s.TrackingTip(); tip != "" {
+		return []ui.ContextMenuItem{m.gitLogRangeItem("Incoming commits", msg.owner, msg.sequence, s.RepositoryRoot, tip, s.Head),
+			m.gitLogRangeItem("Outgoing commits", msg.owner, msg.sequence, s.RepositoryRoot, s.Head, tip)}
 	}
 	return nil
 }

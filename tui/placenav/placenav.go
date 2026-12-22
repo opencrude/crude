@@ -4,6 +4,7 @@ package placenav
 
 import (
 	"crude/tui/editor"
+	"crude/tui/textsource"
 	"crude/tui/window"
 	"slices"
 )
@@ -20,6 +21,7 @@ type Location struct {
 	Path    string
 	Caret   editor.SourcePosition
 	ScrollY int
+	Window  textsource.Place
 }
 
 // History coalesces nearby places and retains bounded Back and Forward paths.
@@ -93,7 +95,7 @@ func appendBounded(stack []Location, loc Location) []Location {
 }
 
 func same(l, o Location) bool {
-	return l.Tab == o.Tab && l.Record == o.Record && l.Section == o.Section && l.Path == o.Path && lineDistance(l.Caret.Line, o.Caret.Line) < jumpLines
+	return l.Tab == o.Tab && l.Record == o.Record && l.Section == o.Section && l.Path == o.Path && l.Window == o.Window && lineDistance(l.Caret.Line, o.Caret.Line) < jumpLines
 }
 
 func lineDistance(a, b int) int {

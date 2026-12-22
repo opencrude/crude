@@ -60,3 +60,22 @@ func BenchmarkRender200kMotionFrame(b *testing.B) {
 		r.Render(s, cam, opt)
 	}
 }
+
+func BenchmarkMillionTriangleCamera(b *testing.B) {
+	scene := &Scene{Meshes: []*Mesh{sphereMesh(707, 707, false)}}
+	scene.measureFile()
+	for b.Loop() {
+		_ = NewCamera(scene)
+	}
+}
+
+func BenchmarkMillionTriangleMotion(b *testing.B) {
+	scene := &Scene{Meshes: []*Mesh{sphereMesh(707, 707, false)}}
+	r := NewRenderer()
+	cam := NewCamera(scene)
+	opt := Options{Width: 1280, Height: 800, MaxPixels: 320 * 200}
+	for b.Loop() {
+		cam.Orbit(.01, 0)
+		r.Render(scene, cam, opt)
+	}
+}

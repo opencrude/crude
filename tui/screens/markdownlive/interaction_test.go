@@ -70,6 +70,36 @@ func TestInlineReaderKeepsCopyLinkAndHighlight(t *testing.T) {
 	})
 }
 
+func TestLivePictureClickRequiresSameDrawingWithoutDrag(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		x, y int
+	}{
+		{"![A](one.png) ![B](two.png)\n\nEnd", 9, 2},
+		{"Left ![B](two.png) end.\n\nEnd", 7, 1},
+	} {
+		v, ed := testView(t, tc.src, 40, 12)
+		defer v.Close()
+		msgs := make(chan tea.Msg, 8)
+		v.pics.deliver = func(m tea.Msg) { msgs <- m }
+		v.SetPictures(fakePictures{graphics: true})
+		ed.PlaceCaret(len(tc.src), false)
+		settle(t, v, msgs)
+		ctx := ui.EventContext{LocalX: v.pad + tc.x, LocalY: tc.y}
+		down := ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft})
+		up := ui.Event{Kind: ui.EventMouseRelease, MouseRelease: tea.MouseReleaseMsg{Button: tea.MouseLeft}}
+		v.Handle(ctx, down)
+		result := v.Handle(ctx, up)
+		if result.Action == nil || result.Action.ID != ui.ImageLinkActionID || result.Action.Payload.(ui.ImageLink).Destination != "two.png" {
+			t.Fatalf("wrong picture at %d,%d: %+v", tc.x, tc.y, result.Action)
+		}
+		v.Handle(ui.EventContext{LocalX: ctx.LocalX - 2, LocalY: ctx.LocalY}, down)
+		if got := v.Handle(ctx, up); got.Action != nil || !ed.HasSelection() {
+			t.Fatal("a drag opened the picture or lost the selection")
+		}
+	}
+}
+
 func TestInlineReleaseWithoutMotionAndCancellation(t *testing.T) {
 	const src = "One $a^2$ and $b_i$ end."
 	v, ed := testView(t, src, 38, 8)

@@ -4,7 +4,10 @@
 // time. A view written against these interfaces works on both.
 package textsource
 
-import "crude/workspace/document"
+import (
+	"crude/text/fileindex"
+	"crude/workspace/document"
+)
 
 // Text is an editable text with a caret. Offsets are bytes.
 type Text interface {
@@ -36,6 +39,10 @@ type Window interface {
 	// Reach asks for a part that holds offset, far enough from the
 	// part's edges for the view to scroll on. The part may move later.
 	Reach(offset int64)
+	// CancelReach retires a pending navigation without dropping an edit.
+	CancelReach()
+	// Loading reports an uncommitted window change.
+	Loading() bool
 	// Jump puts the caret at offset in the document. The caret moves when
 	// the part that holds offset is ready.
 	Jump(offset int64)
@@ -49,4 +56,15 @@ type Window interface {
 	// starts, when it is known: an edit before the part, or a part that a
 	// far jump placed before the file was read that far, leaves it unknown.
 	StartLine() (line int64, ok bool)
+	// Definitions are the reference links or setup rules of the indexed document.
+	Definitions() []fileindex.Definition
+}
+
+// Place locates a displayed window within one disk revision. It never stores text.
+type Place struct {
+	Prefix  string `json:"prefix,omitempty"`
+	Length  int64  `json:"length,omitempty"`
+	Version string `json:"version"`
+	Top     int64  `json:"top"`
+	Caret   int64  `json:"caret"`
 }

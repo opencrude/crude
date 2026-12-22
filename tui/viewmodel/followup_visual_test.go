@@ -17,7 +17,7 @@ import (
 )
 
 // Use sequential tuishot captures with CRUDE_VISUAL_FOLLOWUP set to questions,
-// answers, thinking, thinking-raw, tabs or sessions. F2 simulates an outside
+// answers, thinking, thinking-raw, details or agents. F2 simulates an outside
 // answer update. F4 observes the last presented frame and writes the exact
 // line "READY phase=N" for await, then a GRID line with the drag cells; F9
 // exits. A thinking capture drags from "Paragraph 39" to the end of
@@ -64,12 +64,13 @@ func TestFollowupVisualAcceptance(t *testing.T) {
 		}
 		model.stream(trace.String() + "selectable tokens stay here")
 		app.chat.screen.SetClipboardCopy(func(text string) tea.Cmd { model.copied = text; return nil })
-	case "tabs", "sessions":
+	case "details", "agents":
 		for index := range 30 {
 			app.AddOrchestrator(fmt.Sprintf("agent-%02d", index))
 		}
-		if mode == "tabs" {
-			runAppCommand(t, app, app.openWorkspaceTabs("agent:agent-29"))
+		if mode == "details" {
+			bindDetailFixture(app, "agent-29")
+			runAppCommand(t, app, app.showAgentDetails("agent-29"))
 		}
 	default:
 		t.Fatalf("unknown visual mode %q", mode)
@@ -90,8 +91,8 @@ func TestFollowupVisualAcceptance(t *testing.T) {
 		"answers":      {"What should the demo open with?", "A clean question window", "[Pasted IMG1]", "Select thinking text", "Expand for full text"},
 		"thinking":     {"Paragraph 39", "selectable tokens"},
 		"thinking-raw": {"Paragraph 39", "selectable tokens"},
-		"tabs":         {"Activity"},
-		"sessions":     {"No previous sessions yet"},
+		"details":      {"Activity"},
+		"agents":       {"Open agents (30)", "Previous agents"},
 	}[mode]
 	if model.outside {
 		want = append(want, "[Pasted IMG2]")

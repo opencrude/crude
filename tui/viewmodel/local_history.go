@@ -93,16 +93,25 @@ func (m *App) openLocalHistoryForPath(path string) tea.Cmd {
 
 // openAgentReceipts shows one agent's recorded file edits.
 func (m *App) openAgentReceipts(session, agent string) tea.Cmd {
-	if m.history.panel == nil {
+	return m.openHistoryEdits(historyscreen.AgentRef{SessionID: session, AgentID: agent, Name: m.historyAgentNames()[agent]})
+}
+
+// openPromptEdits reopens an earlier prompt without changing undo scope.
+func (m *App) openPromptEdits(session, agent, message string) tea.Cmd {
+	if message == "" {
 		return nil
 	}
-	name := "Agent"
-	if node := m.ws.AgentMgr().Node(agent); node != nil {
-		name = m.agentLabel(node)
+	return m.openHistoryEdits(historyscreen.AgentRef{SessionID: session, AgentID: agent, MessageID: message, Name: m.historyAgentNames()[agent]})
+}
+
+func (m *App) openHistoryEdits(ref historyscreen.AgentRef) tea.Cmd {
+	if m.history.panel == nil || ref.AgentID == "" || ref.SessionID == "" {
+		return nil
 	}
 	m.history.panel.SetMode(historyscreen.ModeAgent)
-	m.history.panel.SetAgent(historyscreen.AgentRef{SessionID: session, AgentID: agent, Name: name})
-	return tea.Batch(m.openWorkspaceHub(workspacehub.TabHistory), m.readHistoryReceipts(localhistory.AgentReceiptQuery{SessionID: session, AgentID: agent}))
+	m.history.panel.SetAgent(ref)
+	// Opening the page refreshes its current scope, including the first diff.
+	return m.openWorkspaceHub(workspacehub.TabHistory)
 }
 
 // openLatestHistoryCmd previews undoing the agent's latest changes in
@@ -149,10 +158,7 @@ func overlappingLatestScopes(scopes []localhistory.MessageScope) []localhistory.
 func (m *App) openLocalHistoryForMessage(sessionID, messageID, agentID string) tea.Cmd {
 	heading := "Undo the changes of this message?"
 	if agentID != "" {
-		name := "the agent"
-		if node := m.ws.AgentMgr().Node(agentID); node != nil {
-			name = m.agentLabel(node)
-		}
+		name := firstNonempty(m.historyAgentNames()[agentID], "the agent")
 		heading = "Undo " + name + "'s latest changes?"
 	}
 	return m.openRestorePreview(historyscreen.PreviewRequest{SessionID: sessionID, MessageID: messageID, AgentID: agentID, Heading: heading})

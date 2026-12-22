@@ -50,22 +50,22 @@ func (s *Screen) presentPages(rows, cols []span, x, y int) {
 			if t == nil || t.image == nil {
 				continue
 			}
-			if t.clean != nil {
-				f.pictures = append(f.pictures, s.picture(t.clean, r, c))
-			}
-			if pic := s.picture(t, r, c); !pic.source.Empty() {
-				f.pictures = append(f.pictures, pic)
+			f.pictures = append(f.pictures, s.picture(&t.tilePixels, r, c))
+			for i := range t.patches {
+				if pic := s.picture(&t.patches[i], r, c); !pic.source.Empty() {
+					f.pictures = append(f.pictures, pic)
+				}
 			}
 		}
 	}
 }
 
-func (s *Screen) placement(t *tile) tea.ImagePlacement {
+func (s *Screen) placement(t *tilePixels) tea.ImagePlacement {
 	return tea.ImagePlacement{KeepUpload: true, Image: t.image, Columns: t.stride, Rows: t.pixels.Rect.Dy() / s.cellHeight,
 		Protocol: s.graphics, CellWidth: s.cellWidth, CellHeight: s.cellHeight}
 }
 
-func (s *Screen) picture(t *tile, row, col span) pagePicture {
+func (s *Screen) picture(t *tilePixels, row, col span) pagePicture {
 	cw, ch := s.cellWidth, s.cellHeight
 	size := image.Pt(t.stride, t.pixels.Rect.Dy()/ch)
 	start := image.Pt(col.offset/cw, row.offset/ch).Sub(t.offset)

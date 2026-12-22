@@ -323,10 +323,10 @@ func preferencesSaveError(err error, waiting string) error {
 // newer pushed settings value. The authoritative topic announces the save.
 func (w *Workspace) ApplyPreferencesSave(workspace.PreferencesSaveResult) {}
 
-func (w *Workspace) models(request coreprotocol.AccountModelsRequest) func() ([]setting.ModelEntry, error) {
+func (w *Workspace) models(request coreprotocol.AccountModelsRequest) func(context.Context) ([]setting.ModelEntry, error) {
 	rpc := w.rpc()
-	return func() ([]setting.ModelEntry, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*callTimeout)
+	return func(ctx context.Context) ([]setting.ModelEntry, error) {
+		ctx, cancel := context.WithTimeout(ctx, 2*callTimeout)
 		defer cancel()
 		result, err := rpc.QueryAccountModels(ctx, request)
 		return result.Models, err
@@ -334,13 +334,15 @@ func (w *Workspace) models(request coreprotocol.AccountModelsRequest) func() ([]
 }
 
 // PrepareAccountModels returns a function that fetches the models of a saved account.
-func (w *Workspace) PrepareAccountModels(templateID string, accountID, baseURL, standardID string) func() ([]setting.ModelEntry, error) {
+func (w *Workspace) PrepareAccountModels(templateID string, accountID, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error) {
 	before, exists := w.settingsBase().Accounts[accountID]
 	if !exists {
-		return func() ([]setting.ModelEntry, error) { return nil, errors.New("account is not configured") }
+		return func(context.Context) ([]setting.ModelEntry, error) {
+			return nil, errors.New("account is not configured")
+		}
 	}
 	if templateID != "" && templateID != before.ProviderID {
-		return func() ([]setting.ModelEntry, error) {
+		return func(context.Context) ([]setting.ModelEntry, error) {
 			return nil, errors.New("account does not belong to the selected connection")
 		}
 	}
@@ -360,9 +362,9 @@ func (w *Workspace) PrepareAccountModels(templateID string, accountID, baseURL, 
 }
 
 // PrepareDraftAccountModels returns a function that fetches models for an account draft.
-func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func() ([]setting.ModelEntry, error) {
+func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error) {
 	if account.ID == "" || account.ProviderID == "" {
-		return func() ([]setting.ModelEntry, error) {
+		return func(context.Context) ([]setting.ModelEntry, error) {
 			return nil, errors.New("select an account before fetching models")
 		}
 	}

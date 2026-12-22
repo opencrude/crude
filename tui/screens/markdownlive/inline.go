@@ -445,13 +445,14 @@ func (in *inliner) inlineImage(n *mdsyntax.Node, st style) {
 func (in *inliner) drawing(n *mdsyntax.Node, st style, p *ui.Picture, baseline int) {
 	c := in.c
 	a, b := n.Start, n.End
+	image := n.Kind == mdsyntax.Image && n.Link != nil && st.link == ""
+	if image {
+		st.link = n.Link.Destination
+	}
 	if c.reader != nil {
 		a, b = n.Content.Start, n.Content.End
-		if st.link == "" && n.Link != nil {
-			st.link = n.Link.Destination
-		}
 	}
-	g := vcell{width: uint8(min(p.Cols, 255)), pic: p, link: st.link, bg: st.bg,
+	g := vcell{width: uint8(min(p.Cols, 255)), pic: p, link: st.link, image: image, bg: st.bg,
 		src: int32(c.rel(a)), end: int32(c.rel(b))}
 	in.items = append(in.items, item{c: g, rows: p.Rows, base: baseline})
 }

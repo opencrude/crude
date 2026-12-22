@@ -20,15 +20,15 @@ func errandToolReply(name string, arguments any, round int) providersim.Turn {
 	return simulatedTool(fmt.Sprintf("errand-call-%d", round), name, arguments)
 }
 
-// Click the actually painted header link, not a direct restore helper.
-func openErrandHeader(t *testing.T, app *App) {
+// Click the actually painted rail button, not a direct restore helper.
+func openErrandRail(t *testing.T, app *App) {
 	t.Helper()
 	assertErrandMenu(t, app, app.visibleSuggestionEditor())
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 }
 
-// Errand opens from its header link as a normal agent tab, with the normal composer, and
+// Errand opens from its rail button as a normal agent tab, with the normal composer, and
 // runs real commands and settings changes through the connected core. The
 // session's system prompt carries the workspace-agent contract.
 func TestErrandOpensAsAgentTabAndRunsTools(t *testing.T) {
@@ -93,7 +93,7 @@ func TestErrandOpensAsAgentTabAndRunsTools(t *testing.T) {
 				t.Fatal("the background Errand took a tab before the user opened it")
 			}
 
-			openErrandHeader(t, app)
+			openErrandRail(t, app)
 			if app.ws.YoloForAgent(errand) {
 				t.Fatal("opening Errand enabled YOLO")
 			}

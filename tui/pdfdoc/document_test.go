@@ -275,6 +275,28 @@ func BenchmarkOpenLargeDocument(b *testing.B) {
 	}
 }
 
+// Measure an actual sequential open and first paint, with compiled code
+// already available. A new snapshot on every iteration rules out a tile hit.
+func BenchmarkOpenFirstTile(b *testing.B) {
+	data := testpdf.Book(2000).Bytes()
+	dst := image.NewRGBA(image.Rect(0, 0, 600, 300))
+	render := func() {
+		doc, err := OpenPreview(b.Context(), source(data), "")
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer doc.Close()
+		if err := doc.Render(b.Context(), 0, 1, dst.Bounds(), dst, image.Point{}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	render()
+	b.ReportAllocs()
+	for b.Loop() {
+		render()
+	}
+}
+
 func BenchmarkPageText(b *testing.B) {
 	doc := open(b, testpdf.Book(50))
 	ctx := context.Background()

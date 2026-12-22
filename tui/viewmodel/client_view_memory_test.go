@@ -51,10 +51,16 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	attachViewMemoryProfile(t, store, right, "right-terminal")
 	shells := []remoteJourneyShell{left, right}
 	remoteJourneyUntil(t, shells, func() bool { return right.app.ws.AgentMgr().Node(kept) != nil })
+	if agentTabPresent(right.app, minimized) || agentTabPresent(right.app, kept) {
+		t.Fatal("the new profile opened the first window's agents without a request")
+	}
+	right.app.restoreAgent(minimized)
+	assertAgentIsPaintedView(t, right.app, minimized)
 
 	_, cmd := left.app.Update(tea.KeyPressMsg{Code: tea.KeyRight}) // any input ends the frame
 	runAppCommand(t, left.app, cmd)
-	left.app.minimizeAgent(minimized)
+	tab := left.app.Win.TabByTitle(left.app.agentTabTitle(minimized))
+	runAppCommand(t, left.app, left.app.handleAgentTabClose(left.app.Win.IndexOf(tab.ID)))
 	left.app.restoreAgent(kept)
 	left.app.tree.screen.SetShowHidden(false) // what the tree's Ctrl+. does
 	_, cmd = left.app.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
@@ -90,7 +96,7 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	back.app.restoreAgent(minimized)
 	assertAgentIsPaintedView(t, back.app, minimized)
 
-	raw, _, err := store.LoadViewMemory(t.Context(), mustProfile(t, store, "right-terminal"), back.app.composer.draftClient.workspaceID)
+	raw, err := store.LoadViewMemory(t.Context(), mustProfile(t, store, "right-terminal"), back.app.composer.draftClient.workspaceID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +106,54 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	}
 	if len(memory.MinimizedAgents) != 0 || memory.ShowHiddenFiles != nil {
 		t.Fatalf("the other terminal stored this terminal's choices: %+v", memory)
+	}
+}
+
+func TestClosedFileStaysClosedAcrossProfileReturnAndLateRead(t *testing.T) {
+	store, err := clientstate.Open(filepath.Join(t.TempDir(), "clients.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	root := t.TempDir()
+	path := writePaneFile(t, root, "closed.txt", "original")
+	other := writePaneFile(t, root, "stay.txt", "still open")
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	first := newRemoteJourneyShell(t, runtime, root)
+	a := attachViewMemoryProfile(t, store, first, "first")
+	m := first.app
+	runAppCommand(t, m, m.openPaneFiles([]string{path}, m.Win.ActiveGroup()))
+	if !editorTabPresent(m, path) {
+		t.Fatal("file did not open")
+	}
+	m.flushViewMemory()
+	late := m.openPaneFiles([]string{path, other}, m.Win.ActiveGroup())()
+	_, closeCmd := m.Update(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
+	runAppCommand(t, m, closeCmd)
+	if editorTabPresent(m, path) {
+		t.Fatal("Ctrl+W did not close the file")
+	}
+	_, finish := m.Update(late)
+	runAppCommand(t, m, finish)
+	if editorTabPresent(m, path) || !editorTabPresent(m, other) {
+		t.Errorf("late open did not respect the close or lost an unrelated file: %+v", m.Win.Tabs())
+	}
+	m.StopAsyncIO()
+	if err := store.Release(t.Context(), a.ClientID, a.Epoch); err != nil {
+		t.Fatal(err)
+	}
+	m.composer.draftClient, m.savedViews.store = nil, nil
+	for _, profile := range []string{"web-fresh", "first"} {
+		next := newRemoteJourneyShell(t, runtime, root)
+		attachViewMemoryProfile(t, store, next, profile)
+		runAppCommand(t, next.app, next.app.drainLiveEditorCommands())
+		if editorTabPresent(next.app, path) || editorTabPresent(next.app, other) != (profile == "first") {
+			t.Errorf("wrong restored tabs for %s: %+v", profile, next.app.Win.Tabs())
+		}
+		runAppCommand(t, next.app, next.app.openPaneFiles([]string{path}, next.app.Win.ActiveGroup()))
+		if !editorTabPresent(next.app, path) {
+			t.Fatal("explicitly opening a closed file failed")
+		}
 	}
 }
 

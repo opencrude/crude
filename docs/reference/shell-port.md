@@ -30,6 +30,7 @@ Unavailable document and terminal samples are not empty inventories.
 | `sessions.go` | `Sessions` | session registry replica, create/open, per-session settings |
 | `settings.go` | `Settings` | app/workspace settings, accounts |
 | `files.go` | `Files` | file mutations, project search; carries `Documents()` and `LSPMgr()` accessors |
+| `large_files.go` | `LargeFiles` | Versioned reads, host-side index and literal search batches, and atomic splices. The same range authority serves PDF blocks and large image and model snapshots. |
 | `documents.go` | `DocumentService` | checked snapshot save infrastructure |
 | `live_documents.go`, `live_document_commands.go` | `LiveDocuments`, `ProtectedSaver`, formatter/receipts/command interfaces | connected editor lifecycle, per-open topic, recovery sync, exact-owner commands and local human permission retries |
 | `insight.go` | `DocumentInsightMsg` | Independent canonical syntax projection, exact-open validity and applied ACK; not a text mutation or semantic guarantee |
@@ -165,6 +166,9 @@ Agents is the agent inventory, turn control and blocking-prompt surface.
 | `UsageSummary` | 4 | reads | yes | replica: coreclient.WorkspaceView.UsageSummary |
 | `YoloForAgent` | 6 | reads | yes | replica: coreclient.WorkspaceView.YoloForAgent |
 | `SetYoloForAgent` | 1 | mutates | yes | agent.yolo |
+| `ReviewOverrideForAgent` | session access | reads | yes | owning root in the agent replica |
+| `PrepareAgentReview` | session access | mutates | captured worker | `agent.review` |
+| `PrepareChildConnection` | child selectors | mutates | captured worker | `agent.child_connection` |
 | `ApplyAgentEvent` | 3 | mutates | no: core-side reducer with effects | none; core-side reducer. Replica preflights and installs workspace publications |
 | `ApplyAgentStatusEvent` | 1 | mutates | no: core-side reducer | none; core-side reducer |
 | `AppendAgentMessages` | 3 | mutates | partial: bulk message payload | agent.append_messages (explicit restore/control operation; ordinary ingress is core-owned) |
@@ -173,6 +177,7 @@ Agents is the agent inventory, turn control and blocking-prompt surface.
 | `SyncAgentStatusInventory` | 1 | mutates | yes | none; core-side |
 | `CancelAgent` | 1 | mutates | yes | agent.cancel |
 | `CloseAgent` | 1 | mutates | yes | agent.terminate |
+| `PrepareUnusedAgentClose` | 1 | conditional mutation | no: worker and local apply closures | agent.close_unused; the connected shell waits for the owner's removal publication |
 | `BeginAgentCancellation` | 2 | mutates | yes | agent.cancel |
 | `SteerAgent` | 1 | mutates | yes | agent.steer |
 | `ResolveQuestion` | 2 | mutates | yes | agent.decide |
@@ -233,8 +238,8 @@ trust or report presence. Neither read changes trust, settings, or the election.
 | `AccountName` | 2 | reads | yes | settings.fetch (one label from the replica; copies no account, so a frame may read it) |
 | `PreparePreferencesSave` | 1 | mutates | no: returns closure capturing scope and explicit field edits | settings.application.save / workspace.overrides_save |
 | `ApplyPreferencesSave` | 1 | mutates | yes (data) | settings.application.save (result applied to replica) |
-| `PrepareAccountModels` | 1 | mutates | no: returns closure | settings.account.models |
-| `PrepareDraftAccountModels` | 1 | mutates | no: returns closure | settings.account.models |
+| `PrepareAccountModels` | 2 | reads | no: returns cancellable closure | settings.account.models |
+| `PrepareDraftAccountModels` | 1 | reads | no: returns cancellable closure | settings.account.models |
 | `PreparePlanUsage` | 2 | reads | no: returns closure | settings.account.plan_usage (background, menu summary or Settings details; the saved sign-in owns shared reads) |
 | `PreparePlanReset` | 1 | mutates | no: returns closure | settings.account.plan_reset (one confirmed offer and idempotency key) |
 
@@ -288,6 +293,12 @@ refused because an unsaved notebook has no identity.
 ### `Files`
 
 Files is the filesystem mutation and project-search surface.
+
+`FileImporter.ImportFile` is the optional connected, create-only desktop
+transfer port. The client supplies a local source or bytes, never both.
+Only the directory and leaf are server names. The operation reports bytes
+written on its worker and returns the core's published path. A file drop
+does not require an open agent session. See [desktop file drops](text-input.md#desktop-file-drops).
 
 `ReadTypstPackage(ctx, spec)` is a connected preview capability. The shell
 requests one exact public package through `files.typst_package` on a bulk
@@ -502,7 +513,11 @@ over stdin to native Git, not a potentially oversized argv or expanded pathspec.
 The host streams the native log to find a page in graph order. The shell
 continues with the returned `NextOffset`, which counts examined candidates and
 can exceed the number of matches. A new search or repository replaces the old
-read; stale pages cannot add rows to the replacement list.
+read; stale pages cannot add rows to the replacement list. The default tracked
+walk pins `Ref` and `TrackingTip` to full hashes. It includes both tips;
+`LogEntry.Tracking` is local, incoming or shared. An upstream change resets
+the walk even if the current branch has not moved. Explicit revision ranges
+and all-ref searches keep their own scope.
 Amend reviews the exact branch, commit and effective index delta. It does not
 walk working files or submodules to prepare that review. The write rechecks
 the reviewed index before it replaces the commit.

@@ -1,6 +1,7 @@
 package markdownlive
 
 import (
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -40,29 +41,26 @@ var formats = [...]formatCommand{
 
 const formatPrefix = "markdown.format."
 
+type formatTool struct {
+	*panelchrome.ViewerButton
+	command formatCommand
+}
+
 // FormatButtons returns the actions for the current editing context. The
 // same controls keep their IDs when a table replaces the block actions.
-func (v *View) FormatButtons() []ui.Component {
+func (v *View) FormatButtons() []panelchrome.ViewerTool {
 	if v.syntax != Markdown || !v.ready() || v.ed.ReadOnly() {
 		return nil
 	}
 	v.sync()
-	_, at := v.ed.CaretOffsets()
-	var table bool
-	if i := v.blockOf(at); i < v.tree.Len() && v.tree.Start(i) <= at {
-		n := v.tree.Block(i)
-		switch n.Kind {
-		case mdsyntax.Table:
-			table = true
-		case mdsyntax.List, mdsyntax.BlockQuote:
-			t, _ := innermost(v.pathAt(at), mdsyntax.Table)
-			table = t != nil
-		}
-	}
+	lo, hi, _ := v.selection()
+	path := v.formatPath(lo, hi)
+	table, _ := innermost(path, mdsyntax.Table)
+	protected, _ := innermost(path, mdsyntax.CodeBlock, mdsyntax.MathBlock, mdsyntax.FrontMatter)
 	if v.tools == nil {
 		for _, cmd := range formats {
 			id := ui.NewID(ui.NewID(v.ID(), "format"), cmd.id)
-			b := panelchrome.NewViewerButton(id, v.ID(), formatPrefix+cmd.id, cmd.name, "Alt+Shift+"+strings.ToUpper(string(cmd.key)), cmd.icon, cmd.plain)
+			b := &formatTool{panelchrome.NewViewerButton(id, v.ID(), formatPrefix+cmd.id, cmd.name, "Alt+Shift+"+strings.ToUpper(string(cmd.key)), cmd.icon, cmd.plain), cmd}
 			if cmd.kind == mdsyntax.TableRow || cmd.kind == mdsyntax.TableCell {
 				v.tableTools = append(v.tableTools, b)
 			} else {
@@ -76,11 +74,27 @@ func (v *View) FormatButtons() []ui.Component {
 		}
 	}
 	buttons := v.tools
-	if table {
+	if table != nil {
 		buttons = v.tableTools
 	}
 	for _, b := range buttons {
-		b.(*panelchrome.ViewerButton).SetTokens(v.tokens)
+		tool := b.(*formatTool)
+		tool.SetTokens(v.tokens)
+		cmd := tool.command
+		n, _ := innermost(path, cmd.kind)
+		active := n != nil
+		switch cmd.kind {
+		case mdsyntax.TableCell, mdsyntax.TableRow, mdsyntax.Table, mdsyntax.CodeBlock:
+			active = false
+		case mdsyntax.ListItem:
+			active = n != nil && (n.Task != 0 && cmd.id == "task" || n.Task == 0 && (n.Ordered && cmd.id == "number" || !n.Ordered && cmd.id == "bullet"))
+		default:
+			if !cmd.kind.IsBlock() {
+				active = n != nil && n.Content.Contains(lo) && n.Content.Contains(hi)
+			}
+		}
+		tool.SetSelected(active && protected == nil)
+		tool.SetDisabled(protected != nil || table != nil && hi > table.End)
 	}
 	return buttons
 }
@@ -227,26 +241,32 @@ func (v *View) prefixEdit(cmd formatCommand, path []*mdsyntax.Node, ls, le int) 
 	return e
 }
 
+// Only descend into the branch under the selection. The strip and the
+// edit use the same path, even for nested or alternate delimiters.
+func (v *View) formatPath(lo, hi int) []*mdsyntax.Node {
+	path := v.pathAt(lo)
+	if len(path) == 0 {
+		return nil
+	}
+	n := path[len(path)-1]
+	for len(n.Children) > 0 {
+		i := sort.Search(len(n.Children), func(i int) bool { return n.Children[i].Start > lo }) - 1
+		if i < 0 || n.Children[i].End < hi {
+			break
+		}
+		n = n.Children[i]
+		path = append(path, n)
+	}
+	return path
+}
+
 func (v *View) inlineFormat(cmd formatCommand, lo, hi, caret int) {
-	// A pressed style inside a formatted run removes its real delimiters,
-	// including alternate spellings such as __strong__ and _emphasis_.
-	i := v.blockOf(lo)
-	if i < v.tree.Len() {
-		for n := v.tree.Block(i); n != nil; {
-			if n.Kind == cmd.kind && n.Content.Contains(lo) && n.Content.Contains(hi) {
-				edits := []document.Edit{{Start: n.Start, End: n.Content.Start}, {Start: n.Content.End, End: n.End}}
-				delta := n.Content.Start - n.Start
-				v.applyFormat(edits, lo-delta, hi-delta, caret == lo)
-				return
-			}
-			var next *mdsyntax.Node
-			for _, ch := range n.Children {
-				if ch.Start <= lo && hi <= ch.End {
-					next = ch
-					break
-				}
-			}
-			n = next
+	for _, n := range v.formatPath(lo, hi) {
+		if n.Kind == cmd.kind && n.Content.Contains(lo) && n.Content.Contains(hi) {
+			edits := []document.Edit{{Start: n.Start, End: n.Content.Start}, {Start: n.Content.End, End: n.End}}
+			delta := n.Content.Start - n.Start
+			v.applyFormat(edits, lo-delta, hi-delta, caret == lo)
+			return
 		}
 	}
 	if lo == hi {

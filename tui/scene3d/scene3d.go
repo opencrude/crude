@@ -17,7 +17,7 @@ import (
 
 // Input bounds shared by every loader.
 const (
-	// MaxBytes is the largest input a loader reads.
+	// MaxBytes bounds in-memory input. File snapshots use the decoded limits.
 	MaxBytes = 64 << 20
 	// MaxVertices is the largest number of vertices in one scene.
 	MaxVertices = 16 << 20
@@ -197,6 +197,8 @@ type CameraHint struct {
 // Scene is everything one view draws.
 type Scene struct {
 	Title string
+	// Only immutable file scenes have their geometry measured on the loader.
+	fileBounds *Box
 	// AxisLabels names the X, Y and Z axes.
 	AxisLabels [3]string
 	Meshes     []*Mesh
@@ -216,6 +218,9 @@ func (s *Scene) Bounds() Box {
 	var b Box
 	if s == nil {
 		return b
+	}
+	if s.fileBounds != nil {
+		return *s.fileBounds
 	}
 	for _, m := range s.Meshes {
 		for _, p := range m.Positions {

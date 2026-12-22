@@ -84,7 +84,7 @@ row; **Missing** is not in Crude.
 
 | OpenIDEA | Crude | Status |
 |---|---|---|
-| Log with graph, filters (text, branch, user, date, path), go to hash | History draws direct parent links between loaded commits. Fuzzy search includes commit hashes. The Filters dialog combines filters, and browsing to the end continues the same query. | Implemented; painted merge, paging and filter tests |
+| Log with graph, filters (text, branch, user, date, path), go to hash | History draws colored parent lanes in text or Kitty/Sixel, with local, incoming and shared commits relative to the fetched upstream. Both tips are pinned per walk. Fuzzy search includes commit hashes. The Filters dialog combines filters, and browsing to the end continues the same query. | Implemented; painted merge, paging and filter tests |
 | Commit actions: cherry-pick, revert, reset (soft, mixed, hard, keep), new branch or tag here, undo commit, patch, compare versions | Cherry-pick, revert, amend, interactive rebase, branch or tag here, checkout and **Undo last commit**. **Compare with revision…** compares the selected commit with a branch, tag or commit without switching. Undo keeps the index and working bytes, creates a recovery branch, and refuses commits present on a fetched remote branch. | Partial: arbitrary resets and exporting a commit as a patch |
 | Rewrite: edit message, fixup, squash, drop, extract or drop selected changes | Fix up keeps the previous message; squash preserves both messages. Reorder and drop are also available. | Partial: reword older commits and extract or drop selected changes |
 | File history, history for selection, annotate options, show repository at revision | Line history; blame | Partial |
@@ -145,7 +145,7 @@ staging, stale review refusal, and the independent child file list.
 3. **Local branches verified.** `TestGitGroupCheckoutRestoresEarlierBranchOnFailure` and `TestGitGroupSmartCheckoutPreservesIndexAndLocalEdits` cover rollback, stale preimages and staged versus unstaged content.
 4. **Clone and Init verified** from the Repository actions menu. `TestGitRepositorySetupFromEmptyWorkspace` checks that the new repository opens and existing files survive.
 5. Commit options and staged warnings implemented. Blank message editors read the Git template. Automatic checks and persistent signing settings still need work.
-6. History supports a graph, incoming/outgoing ranges, pinned file comparisons, ref creation, detached checkout, a recoverable undo and linear fixup/squash. Arbitrary resets, commit patch export and repository-at-revision browsing remain open.
+6. History supports a two-tip tracking graph, incoming/outgoing ranges, pinned file comparisons, ref creation, detached checkout, a recoverable undo and linear fixup/squash. Arbitrary resets, commit patch export and repository-at-revision browsing remain open.
 7. Daily task switching and team recovery include selected-file stashes, restore on a new branch, autostash updates and typed push with lease. `TestGitPushLeaseJourneyRequiresExactDestination` checks the remote ref after both an incorrect and an exact destination.
 8. Repository actions check pasted patches without creating an intermediate file. File and clipboard patches use the same keyboard confirmation and safety snapshot.
 

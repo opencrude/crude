@@ -74,20 +74,22 @@ the reader does not choose Allow, Always allow, or Deny. If the prompt has a
 
 ## Mode strips
 
-Dialogs that switch modes (Status Overview's Tabs/Workspace/Activity/
-Notifications, Workspace Settings' Application/Workspace scope) use the shared
-`ui.Tabs` strip — no bespoke segmented switch, no local painter. The strip
+Dialogs that switch modes, such as the Application and Workspace scopes
+in Settings, use the shared `ui.Tabs` strip. Do not build a separate switch
+or painter. The strip
 reserves its own two rows: labels on the first, baseline rule on the second,
 active mode in accent + accent underline, heavy accent baseline while the strip
-holds focus. In a dialog footer the strip's rule and the command row follow the
-Status Overview layout exactly: labels, one rule, then the command row flush on
-the bottom row — never a blank row between them. Full contract:
+holds focus. In a dialog footer, place the command row directly below the
+strip's rule, with no blank row between them. Full contract:
 [`docs/reference/control-usage.md`](./control-usage.md) Tab bar contract.
 
 ## Buttons
 
 - Sized to their labels, packed left with gap 2 (`Stack` with expand-last
-  **off** — the default). A full-width accent slab in a dialog is a bug.
+  **off** — the default). Confirm frames and action bars use `packActionRows`:
+  wrap complete actions in focus order, not one row per button. Confirm
+  frames reduce the gap to one cell if this saves a row. A full-width
+  accent slab in a dialog is a bug.
 - **Variant by action semantics** (`actionVariant`), not dialog severity alone:
   - Save / Allow / affirmative → `VariantPrimary` (accent fill on focus)
   - Discard / Deny / Delete / destructive → `VariantDanger` (error fill)

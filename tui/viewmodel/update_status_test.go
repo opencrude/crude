@@ -15,6 +15,7 @@ import (
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
+	"crude/workspace"
 )
 
 // Only the core's update status is injected; the popover, footer and
@@ -276,6 +277,19 @@ func TestUpdateRestartClosesAndReopensTheWindow(t *testing.T) {
 	app.Quit = false
 	if cmd := app.syncUpdate(); cmd != nil {
 		t.Fatal("one restart closed the window twice")
+	}
+}
+
+func TestUpdateRestartDoesNotResumeClosedAgent(t *testing.T) {
+	restart := coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Program: "crude",
+		Restart: coreprotocol.UpdateRestartNow, RestartID: "restart"}
+	app, _ := newUpdateApp(t, restart)
+	app.ConfigureUpdateRelaunch(true)
+	app.ActiveSession = &workspace.Session{SessionID: "last-composer", AgentID: "owner"}
+	app.handleAgentTabClose(app.Win.ActiveIndex())
+	app.syncUpdate()
+	if _, session, _, ok := app.UpdateRelaunch(); !ok || session != "" {
+		t.Fatalf("restart would resume a closed agent: %q, restarting=%v", session, ok)
 	}
 }
 

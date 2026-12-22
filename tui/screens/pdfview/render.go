@@ -9,8 +9,6 @@ import (
 	"math"
 	"strconv"
 	"sync"
-	"sync/atomic"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -27,6 +25,7 @@ type Msg struct {
 
 	tile     *tile
 	measured *measureResult
+	outline  *outlineResult
 	label    *labelResult
 	text     *pageText
 	opened   *openResult
@@ -58,21 +57,29 @@ type tileKey struct {
 
 // tile is a finished picture of part of the document.
 type tile struct {
-	markers []string
-	stride  int
+	tilePixels
 	key     tileKey
 	err     error
+	clean   *tile
+	patches []tilePixels // disjoint native highlights over the clean tile
+}
+
+// tilePixels is immutable after publication. A worker can reuse a finished
+// band without holding a reference to any of the previous selection's peers.
+type tilePixels struct {
+	markers []string
+	stride  int
 	image   *tea.TerminalImage
-	pixels  *image.RGBA // the picture, for Sixel and the cell preview
-	paper   *image.RGBA // unfiltered original for highlighting without PDFium
-	clean   *tile       // a native highlight covers only part of this tile
-	offset  image.Point // highlight origin in the clean tile's cells
+	pixels  *image.RGBA
+	offset  image.Point // origin in the clean tile's cells
+	marks   uint64
 }
 
 // tileJob is everything a worker needs to draw a tile.
 type tileJob struct {
 	bottomFirst bool // start a crossing tile on the second page, without changing its cache key
 	clean       *tile
+	previous    []tilePixels
 	cells       image.Point
 	key         tileKey
 	rect        image.Rectangle // in document pixels, with the extra cell
@@ -100,6 +107,10 @@ type palette struct {
 
 type textJob struct{ page int }
 type measureJob struct{ start int }
+type outlineResult struct {
+	entries []pdfdoc.OutlineItem
+	err     error
+}
 type measureResult struct {
 	start int
 	pages []pdfdoc.Page
@@ -113,6 +124,7 @@ type job struct {
 	tile    *tileJob
 	text    *textJob
 	measure *measureJob
+	outline bool
 }
 
 // renderer draws tiles and reads page text on worker goroutines. want
@@ -125,12 +137,13 @@ type renderer struct {
 	ctx   context.Context
 	stop  context.CancelFunc
 
-	mu      sync.Mutex
-	queue   []job
-	running map[any]*job
-	workers int
-	library *Library
-	content string
+	mu             sync.Mutex
+	queue          []job
+	running        map[any]*job
+	workers        int
+	outlineStarted bool
+	library        *Library
+	content        string
 }
 
 func newRenderer(owner *Screen, doc *pdfdoc.Document, post func(tea.Msg), content string) *renderer {
@@ -148,6 +161,9 @@ func (r *renderer) close() {
 }
 
 func (j *job) key() any {
+	if j.outline {
+		return "outline"
+	}
 	if j.tile != nil {
 		return j.tile.key
 	}
@@ -173,6 +189,9 @@ func (r *renderer) want(jobs []job) {
 		active.wanted = false
 	}
 	for _, j := range jobs {
+		if j.outline && r.outlineStarted {
+			continue
+		}
 		key := j.key()
 		if active, ok := r.running[key]; !ok {
 			r.running[key] = nil // queued, not yet assigned to a worker
@@ -204,6 +223,9 @@ func (r *renderer) next() (*job, context.Context) {
 		return nil, nil
 	}
 	j := r.queue[0]
+	if j.outline {
+		r.outlineStarted = true
+	}
 	r.queue[0] = job{}
 	r.queue = r.queue[1:]
 	ctx, cancel := context.WithCancel(r.ctx)
@@ -231,7 +253,10 @@ func (r *renderer) work() {
 			return
 		}
 		var msg Msg
-		if j.measure != nil {
+		if j.outline {
+			entries, err := r.doc.ReadOutline(ctx)
+			msg = Msg{owner: r.owner, doc: r.doc, outline: &outlineResult{entries, err}}
+		} else if j.measure != nil {
 			start := j.measure.start
 			pages, err := r.doc.Measure(r.ctx, start, min(start+pdfdoc.PageWindow, len(r.doc.Info().Pages)))
 			msg = Msg{owner: r.owner, doc: r.doc, measured: &measureResult{start, pages, err}}
@@ -242,7 +267,7 @@ func (r *renderer) work() {
 		} else {
 			msg = Msg{owner: r.owner, doc: r.doc, text: r.readText(j.text.page)}
 		}
-		if r.done(j) && (msg.tile != nil || msg.text != nil || msg.measured != nil) && r.ctx.Err() == nil {
+		if r.done(j) && (msg.tile != nil || msg.text != nil || msg.measured != nil || msg.outline != nil) && r.ctx.Err() == nil {
 			r.post(msg)
 		}
 	}
@@ -250,9 +275,25 @@ func (r *renderer) work() {
 
 // pageText is a page's text, or why it could not be read.
 type pageText struct {
-	page int
-	text *pdfdoc.PageText
-	err  error
+	page   int
+	text   *pdfdoc.PageText
+	err    error
+	blocks []pdfdoc.Box
+}
+
+// Coarse bounds let pointer events skip distant characters. Build once on
+// the text worker, independently of zoom and the terminal's cell size.
+const hitBlock = 32
+
+func (pt *pageText) indexBoxes() {
+	if pt.text == nil {
+		return
+	}
+	pt.blocks = make([]pdfdoc.Box, (len(pt.text.Boxes)+hitBlock-1)/hitBlock)
+	for i, b := range pt.text.Boxes {
+		block := &pt.blocks[i/hitBlock]
+		*block = block.Union(b)
+	}
 }
 
 func (r *renderer) readText(page int) *pageText {
@@ -264,7 +305,9 @@ func (r *renderer) readText(page int) *pageText {
 	if r.ctx.Err() != nil {
 		return nil
 	}
-	return &pageText{page: page, text: text, err: err}
+	pt := &pageText{page: page, text: text, err: err}
+	pt.indexBoxes()
+	return pt
 }
 
 // drawTile draws the pages of a tile over the background, adds its
@@ -273,53 +316,112 @@ func (r *renderer) drawTile(ctx context.Context, j *tileJob) *tile {
 	if j.rect.Empty() || j.rect.Dx() > pdfdoc.MaxBitmapPixels/j.rect.Dy() {
 		return &tile{key: j.key, err: pdfdoc.ErrDamaged}
 	}
-	var base *raster
-	var offset, source image.Point
-	var err error
 	if j.clean != nil {
-		// Crop before filtering and quantization. Both the clean tile
-		// and its marker coordinates stay unchanged around the patch.
-		patch, origin := j.highlightPatch()
-		source = patch.rect.Min.Sub(j.rect.Min)
-		base, offset, j = &raster{paper: j.clean.paper}, origin, &patch
-	} else {
-		key := j.rasterKey(r.content)
-		base, err = r.library.tiles.Load(ctx, key, func(ctx context.Context) (*raster, error) {
-			return r.paintTile(ctx, j)
-		})
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			r.library.tiles.Forget(key)
-			return &tile{key: j.key, err: err}
+		return j.drawHighlights(ctx)
+	}
+	key := j.rasterKey(r.content)
+	base, err := r.library.tiles.Load(ctx, key, func(ctx context.Context) (*raster, error) {
+		return r.paintTile(ctx, j)
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
 		}
+		r.library.tiles.Forget(key)
+		return &tile{key: j.key, err: err}
 	}
 	if len(j.marks) > 0 {
-		pixels := image.NewRGBA(image.Rectangle{Max: j.rect.Size()})
-		draw.Draw(pixels, pixels.Rect, base.paper, source, draw.Src)
-		if err := r.finishTile(ctx, j, pixels, j.marks); err != nil {
-			return &tile{key: j.key, err: err}
-		}
-		base = &raster{pixels: pixels}
+		// The cell preview has no separate native highlight layer.
+		base = j.tinted(base.pixels, image.Point{})
 	}
-	resource, err := base.resource(ctx, j.protocol)
+	pic, err := base.prepare(ctx, j.protocol, j.cells)
 	if ctx.Err() != nil {
 		return nil
 	}
+	return &tile{key: j.key, tilePixels: pic, err: err}
+}
+
+func (r *raster) prepare(ctx context.Context, protocol tea.ImageProtocol, cells image.Point) (tilePixels, error) {
+	resource, err := r.resource(ctx, protocol)
 	if err != nil {
-		return &tile{key: j.key, err: err}
+		return tilePixels{}, err
 	}
-	t := &tile{key: j.key, image: resource, pixels: base.pixels, stride: j.cells.X, clean: j.clean, offset: offset}
+	pic := tilePixels{image: resource, pixels: r.pixels, stride: cells.X}
 	if resource != nil {
-		t.paper = base.paper
-		// Generate only the actual tile grid, off Update.
-		t.markers = make([]string, j.cells.X*j.cells.Y)
-		for row := range j.cells.Y {
-			for col := range j.cells.X {
-				t.markers[row*t.stride+col] = rendering.ImagePlaceholder(resource.ID(), row, col)
+		pic.markers = make([]string, cells.X*cells.Y)
+		for row := range cells.Y {
+			for col := range cells.X {
+				pic.markers[row*cells.X+col] = rendering.ImagePlaceholder(resource.ID(), row, col)
 			}
 		}
+	}
+	return pic, nil
+}
+
+func (j *tileJob) tinted(clean *image.RGBA, source image.Point) *raster {
+	pixels := image.NewRGBA(image.Rectangle{Max: j.rect.Size()})
+	draw.Draw(pixels, pixels.Rect, clean, source, draw.Src)
+	dark := j.colors.page.Dark()
+	for _, m := range j.marks {
+		c := j.colors.match
+		switch m.kind {
+		case markCurrent:
+			c = j.colors.current
+		case markSelection:
+			c = j.colors.selection
+		}
+		highlight(pixels, clean, source, image.Rect(m.x0, m.y0, m.x1, m.y1).Sub(j.rect.Min), c, dark)
+	}
+	return &raster{pixels: pixels}
+}
+
+// Keep short highlights in one placement. For a longer selection, stripe
+// on fixed cell boundaries so only the moving end needs quantization and
+// transmission. All bands commit together under the same tile key.
+func (j *tileJob) drawHighlights(ctx context.Context) *tile {
+	t := &tile{key: j.key, clean: j.clean, tilePixels: j.clean.tilePixels}
+	full, _ := j.highlightPatch()
+	ch := j.rect.Dy() / j.cells.Y
+	step := j.rect.Dy()
+	if full.cells.Y > 3 {
+		step = 2 * ch
+	}
+	var clipped []mark
+	for y := j.rect.Min.Y; y < j.rect.Max.Y; y += step {
+		if ctx.Err() != nil {
+			return nil
+		}
+		part := *j
+		if step < j.rect.Dy() {
+			band := image.Rect(j.rect.Min.X, y, j.rect.Max.X, min(y+step, j.rect.Max.Y))
+			clipped = clipMarks(clipped[:0], j.marks, band)
+			if len(clipped) == 0 {
+				continue
+			}
+			part.marks = clipped
+		}
+		patch, at := part.highlightPatch()
+		hash := hashMarks(patch.marks)
+		var pic tilePixels
+		for _, old := range j.previous {
+			if old.marks == hash && old.offset == at && old.pixels.Rect.Size() == patch.rect.Size() {
+				pic = old
+				break
+			}
+		}
+		if pic.image == nil {
+			base := patch.tinted(j.clean.pixels, patch.rect.Min.Sub(j.rect.Min))
+			var err error
+			pic, err = base.prepare(ctx, j.protocol, patch.cells)
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err != nil {
+				return &tile{key: j.key, err: err}
+			}
+			pic.offset, pic.marks = at, hash
+		}
+		t.patches = append(t.patches, pic)
 	}
 	return t
 }
@@ -339,8 +441,8 @@ func (j tileJob) highlightPatch() (tileJob, image.Point) {
 	return j, start
 }
 
-// paintTile keeps the original paper for highlights. A light or original
-// page already is its paper and needs no copy.
+// paintTile assembles immutable page strips. No second copy of the page
+// or extraction of the text layer is needed for a selection.
 func (r *renderer) paintTile(ctx context.Context, j *tileJob) (*raster, error) {
 	clean := image.NewRGBA(image.Rectangle{Max: j.rect.Size()})
 	fill(clean, clean.Rect, j.colors.bg)
@@ -371,105 +473,50 @@ func (r *renderer) paintTile(ctx context.Context, j *tileJob) (*raster, error) {
 			return nil, err
 		}
 		draw.Draw(clean, box.Sub(j.rect.Min), sheet, clip.Min, draw.Src)
-		if j.colors.page.Dark() {
-			for i := range pictures {
-				pictures[i].sample(sheet, j.scale)
-			}
-		}
 	}
-	base := &raster{paper: clean, pixels: clean}
-	if j.colors.page.Dark() {
-		base.pixels = image.NewRGBA(clean.Rect)
-		copy(base.pixels.Pix, clean.Pix)
-		if err := r.finishTile(ctx, j, base.pixels, nil); err != nil {
-			return nil, err
-		}
-	}
-	return base, nil
+	return &raster{pixels: clean}, nil
 }
 
-// Highlights go on paper before the theme adapts it. Photographs keep
-// their colors.
-func (r *renderer) finishTile(ctx context.Context, j *tileJob, clean *image.RGBA, marks []mark) error {
-	for _, m := range marks {
-		c := j.colors.match
-		switch m.kind {
-		case markCurrent:
-			c = j.colors.current
-		case markSelection:
-			c = j.colors.selection
-		}
-		highlight(clean, image.Rect(m.x0, m.y0, m.x1, m.y1).Sub(j.rect.Min), c)
-	}
-	filter := j.colors.page.Filter()
-	if !filter.Active() {
-		return nil
-	}
-	for _, part := range j.pages {
-		box := part.box.Intersect(j.rect)
-		if box.Empty() {
+// Adapt the unmarked strip once, before cutting it into terminal tiles. In
+// particular, the edge of a highlight patch is never the edge of a picture.
+func adaptSheet(sheet *image.RGBA, images []photo, scale float64, theme recolor.Theme) {
+	filter := theme.Filter()
+	var keep, backdrops []image.Rectangle
+	for i := range images {
+		p := &images[i]
+		box := p.bounds(scale)
+		if !box.Overlaps(sheet.Rect) {
 			continue
 		}
-		photos, err := r.photos(ctx, part.page)
-		if err != nil {
-			return err
+		treatment := p.sample(sheet, box)
+		if treatment != recolor.Adapt {
+			keep = append(keep, box)
 		}
-		var keep, backdrops []image.Rectangle
-		for i := range photos {
-			p := &photos[i]
-			whole := p.bounds(j.scale).Add(part.box.Min).Sub(j.rect.Min)
-			if whole.Intersect(box.Sub(j.rect.Min)).Empty() {
-				continue
-			}
-			treatment := p.treatment.Load()
-			if treatment == uint32(recolor.Adapt) {
-				continue
-			}
-			keep = append(keep, whole)
-			if treatment == uint32(recolor.Backdrop) {
-				backdrops = append(backdrops, whole)
-			}
-		}
-		area := box.Sub(j.rect.Min)
-		filter.RGBAExcept(clean, area, keep)
-		if len(backdrops) == 0 {
-			continue
-		}
-		// Text drawn over a cut-out, such as a figure's label, takes the
-		// page's ink first; then the backdrop around it adapts.
-		text, err := r.library.pages.Load(ctx, r.content+"/"+strconv.Itoa(part.page), func(ctx context.Context) (*pdfdoc.PageText, error) {
-			return r.doc.Text(ctx, part.page)
-		})
-		if err != nil {
-			r.library.pages.Forget(r.content + "/" + strconv.Itoa(part.page))
-			text = nil
-		}
-		// Loose character boxes overlap, and so may pictures: filter each
-		// pixel once.
-		mask := make([]bool, area.Dx()*area.Dy())
-		for _, whole := range backdrops {
-			inside := whole.Intersect(area)
-			for i := 0; text != nil && i < len(text.Boxes); i++ {
-				b := text.Boxes[i]
-				if b.Empty() || unicode.IsSpace(text.Text[i]) {
-					continue
-				}
-				glyph := image.Rect(int(math.Floor(b.X0*j.scale)), int(math.Floor(b.Y0*j.scale)),
-					int(math.Ceil(b.X1*j.scale)), int(math.Ceil(b.Y1*j.scale))).Add(part.box.Min).Sub(j.rect.Min).Intersect(inside)
-				for y := glyph.Min.Y; y < glyph.Max.Y; y++ {
-					row := mask[(y-area.Min.Y)*area.Dx():]
-					for x := glyph.Min.X; x < glyph.Max.X; x++ {
-						row[x-area.Min.X] = true
-					}
-				}
-			}
-		}
-		filter.RGBAMask(clean, area, mask)
-		for _, whole := range backdrops {
-			filter.Backdrop(clean, whole.Intersect(area), whole)
+		if treatment == recolor.Backdrop {
+			backdrops = append(backdrops, box)
 		}
 	}
-	return nil
+	filter.RGBAExcept(sheet, sheet.Rect, keep)
+	for _, box := range backdrops {
+		// Layered artwork is already composited by PDFium. Never recolor
+		// a second picture through the first picture's white matte.
+		if !overlappingImage(box, keep) {
+			filter.Backdrop(sheet, sheet.Rect, box)
+		}
+	}
+}
+
+func overlappingImage(box image.Rectangle, images []image.Rectangle) bool {
+	seen := false
+	for _, other := range images {
+		if box.Overlaps(other) {
+			if seen || box != other {
+				return true
+			}
+			seen = true
+		}
+	}
+	return false
 }
 
 // Each image is classified once, from the unmarked pixels of the first
@@ -477,7 +524,7 @@ func (r *renderer) finishTile(ctx context.Context, j *tileJob, clean *image.RGBA
 type photo struct {
 	box       pdfdoc.Box
 	once      sync.Once
-	treatment atomic.Uint32
+	treatment recolor.Treatment
 }
 
 func (p *photo) bounds(scale float64) image.Rectangle {
@@ -485,15 +532,21 @@ func (p *photo) bounds(scale float64) image.Rectangle {
 		int(math.Ceil(p.box.X1*scale)), int(math.Ceil(p.box.Y1*scale)))
 }
 
-func (p *photo) sample(sheet *image.RGBA, scale float64) {
-	rect := p.bounds(scale).Intersect(sheet.Rect)
-	if !rect.Empty() {
-		p.once.Do(func() {
-			if rect.Dx() >= 4 && rect.Dy() >= 4 {
-				p.treatment.Store(uint32(recolor.Analyze(sheet, rect).Treatment(false)))
-			}
-		})
-	}
+func (p *photo) sample(sheet *image.RGBA, box image.Rectangle) recolor.Treatment {
+	p.once.Do(func() {
+		rect := box.Intersect(sheet.Rect)
+		if rect.Dx() < 4 || rect.Dy() < 4 {
+			return
+		}
+		analysis := recolor.Analyze(sheet, box)
+		// Never infer that a whole figure is flat paper from a sliver of
+		// empty margin in the first visible strip.
+		if analysis.Solid && rect != box {
+			return
+		}
+		p.treatment = analysis.Treatment(false)
+	})
+	return p.treatment
 }
 
 func (r *renderer) photos(ctx context.Context, page int) ([]photo, error) {
@@ -535,10 +588,16 @@ func (r *renderer) renderPart(ctx context.Context, part pagePart, j *tileJob, cl
 	if !clip.In(area) || area.Empty() || area.Dx() > (2<<20)/area.Dy() {
 		area = clip
 	}
-	key := fmt.Sprintf("%s/%d/%x/%v", r.content, part.page, j.scale, area)
+	key := fmt.Sprintf("%s/%d/%x/%v/%s", r.content, part.page, j.scale, area, j.colors.page.Key())
 	sheet, err := r.library.sheets.Load(ctx, key, func(ctx context.Context) (*image.RGBA, error) {
 		page := image.NewRGBA(area)
-		return page, r.doc.Render(ctx, part.page, j.scale, area, page, area.Min)
+		if err := r.doc.Render(ctx, part.page, j.scale, area, page, area.Min); err != nil {
+			return nil, err
+		}
+		if j.colors.page.Dark() {
+			adaptSheet(page, pictures, j.scale, j.colors.page)
+		}
+		return page, ctx.Err()
 	})
 	if err != nil && ctx.Err() == nil {
 		r.library.sheets.Forget(key)
@@ -563,16 +622,24 @@ func fill(img *image.RGBA, r image.Rectangle, c color.RGBA) {
 	}
 }
 
-// highlight multiplies the pixels by c, as a highlighter pen does: paper
-// takes the color and dark text stays dark.
-func highlight(img *image.RGBA, r image.Rectangle, c color.RGBA) {
+// Read each tint from the clean displayed pixels. Overlaps (including
+// outward rounding to pixels) apply the last mark exactly once. Light paper
+// uses multiply; dark paper gets a translucent wash, never a second inversion.
+func highlight(img, clean *image.RGBA, origin image.Point, r image.Rectangle, c color.RGBA, dark bool) {
 	r = r.Intersect(img.Rect)
 	for y := r.Min.Y; y < r.Max.Y; y++ {
-		row := img.Pix[img.PixOffset(r.Min.X, y):][:r.Dx()*4]
-		for i := 0; i < len(row); i += 4 {
-			row[i] = uint8(uint16(row[i]) * uint16(c.R) / 255)
-			row[i+1] = uint8(uint16(row[i+1]) * uint16(c.G) / 255)
-			row[i+2] = uint8(uint16(row[i+2]) * uint16(c.B) / 255)
+		dst := img.Pix[img.PixOffset(r.Min.X, y):][:r.Dx()*4]
+		src := clean.Pix[clean.PixOffset(origin.X+r.Min.X, origin.Y+y):][:len(dst)]
+		for i := 0; i < len(dst); i += 4 {
+			if dark {
+				dst[i] = uint8((5*uint16(src[i]) + 3*uint16(c.R)) >> 3)
+				dst[i+1] = uint8((5*uint16(src[i+1]) + 3*uint16(c.G)) >> 3)
+				dst[i+2] = uint8((5*uint16(src[i+2]) + 3*uint16(c.B)) >> 3)
+			} else {
+				dst[i] = uint8(uint16(src[i]) * uint16(c.R) / 255)
+				dst[i+1] = uint8(uint16(src[i+1]) * uint16(c.G) / 255)
+				dst[i+2] = uint8(uint16(src[i+2]) * uint16(c.B) / 255)
+			}
 		}
 	}
 }

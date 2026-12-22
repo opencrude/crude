@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -35,6 +36,60 @@ func diagnosticModelResult(t *testing.T, request providersim.Request, id string)
 	}
 	t.Fatalf("actual model request missing result for %s", id)
 	return control.Result{}
+}
+
+func TestCrudeDiagnosisGuidanceIsOnDemand(t *testing.T) {
+	root := t.TempDir()
+	const failure = "TestCartTotal: got 19, want 21"
+	if err := os.WriteFile(filepath.Join(root, "failure.txt"), []byte(failure), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"command": "diagnostics.crude", "arguments": map[string]any{}}
+	server := simulatedChat(t,
+		simulatedTool("project", "read_file", map[string]any{"path": "failure.txt"}),
+		simulatedAnswer("The cart total is two short."),
+		simulatedTool("build", "crude_control", args),
+		simulatedTool("recheck", "crude_control", args),
+		simulatedAnswer("Checked the source links."),
+	)
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, server.BaseURL(providersim.Chat)), root)
+	id := remoteJourneyCreate(t, shell)
+	submit := func(query string, count int) []providersim.Request {
+		t.Helper()
+		shell.app.composer.input.SetInput(query)
+		runAppCommand(t, shell.app, shell.app.submitInput(id, query, nil))
+		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+			return !shell.app.ws.AgentActivity(id).Active && len(server.Requests()) >= count
+		})
+		return server.Requests()
+	}
+	project := submit("Check the bug in my shop's test output in failure.txt.", 2)
+	if !strings.Contains(string(project[1].Raw), failure) {
+		t.Fatal("the model did not receive the project failure")
+	}
+	for _, request := range project {
+		for _, unwanted := range []string{"bug.report", "bug report", "offer a draft"} {
+			if strings.Contains(string(request.Raw), unwanted) {
+				t.Errorf("project debugging request %d contains %q", request.Index, unwanted)
+			}
+		}
+	}
+	requests := submit("Investigate a separate Crude IDE crash. Check the build twice.", 5)
+	for i, call := range []string{"build", "recheck"} {
+		request := requests[i+3]
+		result := diagnosticModelResult(t, request, call)
+		if result.State != control.Committed || !strings.Contains(string(result.Output), "https://github.com/opencrude/crude") {
+			t.Fatalf("%s: missing Crude build evidence: %+v", call, result)
+		}
+		// Each request includes prior results. A second lookup must not add another hint.
+		raw := string(request.Raw)
+		if strings.Count(raw, "bug.report") != 1 || strings.Contains(raw, "Would you like me to draft") {
+			t.Errorf("%s: missing, repeated or compulsory report prompt", call)
+		}
+	}
+	if shell.app.bugReport != nil {
+		t.Fatal("a build lookup opened a report without a request")
+	}
 }
 
 func TestDiagnosticShellLateCompletionRejectsSwitchAndShutdown(t *testing.T) {

@@ -41,7 +41,7 @@ var ringGlyphs = sync.OnceValue(func() *[2][101][3]string {
 
 // paint draws the ring over a label of width cells at (x, y) with the
 // label's colors. outline selects the activity clock's alternate star.
-func (r ProgressRing) paint(buf *surface.CellBuffer, x, y, width int, t *TokenSet, fg, bg cell.Color, attr cell.Attrs, outline bool, ctx PaintContext) *Picture {
+func (r ProgressRing) paint(buf *surface.CellBuffer, x, y, width int, room Size, t *TokenSet, fg, bg cell.Color, attr cell.Attrs, outline bool, ctx PaintContext) *Picture {
 	if width < 3 {
 		return nil
 	}
@@ -50,22 +50,28 @@ func (r ProgressRing) paint(buf *surface.CellBuffer, x, y, width int, t *TokenSe
 	if low && !ctx.Focused {
 		fg = t.Color(ColorWarning)
 	}
-	if width == 3 {
-		g := ctx.Images
-		if r.Pictures != nil && g.CellWidth > 0 && g.CellHeight > 0 && !fg.IsDefault() {
-			star := fg
-			if !ctx.Focused {
-				star = fg.Blend(t.Color(ColorFg), .35)
-			}
-			p := r.Pictures.RingPicture(RingImage{Graphics: g, Ink: fg, Star: star, Percent: percent, Outline: outline})
-			if g.Native(p) {
-				p.PaintRow(buf, x, y, 0, 3, true, bg)
-				return p
+	g := ctx.Images
+	if room.W >= RingColumns && room.H >= RingRows && r.Pictures != nil && g.CellWidth > 0 && g.CellHeight > 0 && !fg.IsDefault() {
+		star := fg
+		if !ctx.Focused {
+			star = fg.Blend(t.Color(ColorFg), .35)
+		}
+		center := float64(width-2) / 2
+		if t.NerdFont() && width == 3 {
+			if measured := fileicons.RailIconCenter(); measured > 0 {
+				center = measured
 			}
 		}
-		if t.CrudeFont() && r.paintCircle(buf, x, y, fg, bg, attr, outline) {
-			return nil
+		p := r.Pictures.RingPicture(RingImage{Graphics: g, Ink: fg, Star: star, Percent: percent, Outline: outline, IconCenter: center})
+		if g.Native(p) && p.Cols == RingColumns && p.Rows == RingRows {
+			for row := range p.Rows {
+				p.PaintRow(buf, x, y-p.Rows/2+row, row, p.Cols, true, bg)
+			}
+			return p
 		}
+	}
+	if width == 3 && t.CrudeFont() && r.paintCircle(buf, x, y, fg, bg, attr, outline) {
+		return nil
 	}
 	// The two Braille cells trace a circle clockwise, starting at the top
 	// right. Use a muted arc for an empty half, not an absent measurement.

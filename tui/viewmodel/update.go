@@ -18,6 +18,7 @@ import (
 	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"crude/agent/provider"
 	"crude/agent/turnloop"
@@ -75,6 +76,12 @@ import (
 )
 
 func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if raw, ok := msg.(uv.UnknownOscEvent); ok && strings.HasPrefix(string(raw), dropPrefix) {
+		return m, m.desktopCommand(m.receiveTerminalDrop(string(raw)))
+	}
+	if m.outgoingInput(msg) {
+		return m, nil
+	}
 	defer m.syncSoftKeyboard(msg)
 	if frame, ok := msg.(drawerFrameMsg); ok {
 		if frame.screen != m.drawer.screen {
@@ -155,6 +162,9 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousEditor := m.logicalEditorFocus()
 	previousMode := m.editor.settings.AutoSave
 	model, command := m.updateWithPixelMotion(msg)
+	if _, moving := msg.(tea.MouseMotionMsg); moving && (m.viewer.measureDropGrid || m.viewer.kittyOffer) {
+		command = tea.Batch(command, m.followOutgoing())
+	}
 	command = tea.Batch(priorInput, command, m.menus.command, m.drawer.nextFrame())
 	m.menus.command = nil
 	command = tea.Batch(command, m.readEarlierChatOnScroll(msg))
@@ -216,10 +226,16 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		command = tea.Batch(command, m.requestEditorSave(previousEditor, docsave.FocusOut, false))
 	}
 	command = tea.Batch(command, m.finishCoreRestartUpdate(), m.syncImageResidency())
-	return model, command
+	if m.viewer.ready != nil {
+		command = tea.Batch(command, m.acceptDesktopWindow())
+	}
+	return model, m.desktopCommand(command)
 }
 
 func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.placeDesktopDrop(msg) {
+		return m, nil
+	}
 	if notebookview.IsMessage(msg) {
 		// Kernel answers and events, pictures and figures of a notebook tab.
 		m.applyNotebookMessage(msg)
@@ -242,6 +258,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if top := m.overlayHost.Top(); top != nil {
+			if top.ID == desktopDropOverlay {
+				_, cmd := m.confirmModalInput(top.ID, key, false, m.chooseDesktopDrop)
+				return m, cmd
+			}
 			if activate := m.oneShotConfirms[top.ID]; activate != nil {
 				_, cmd := m.confirmModalInput(top.ID, key, false, activate)
 				return m, cmd
@@ -332,6 +352,12 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// retain source damage until a frame actually paints it.
 
 	switch msg := msg.(type) {
+	case windowHandoffMsg:
+		return m, m.finishDesktopWindow(msg)
+	case dragCrossedMsg:
+		return m, m.takeOutgoing(msg.drag)
+	case dragFinishedMsg:
+		return m, m.finishOutgoing(msg)
 	case entryFolderOpenedMsg:
 		if msg.owner == m.ws && m.workspaces.openingEntry == msg.owner {
 			m.workspaces.openingEntry = nil
@@ -537,6 +563,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, m.applyCleanRoomApplied(msg))
 	case agentSessionsMsg:
 		return m, m.applyAgentSessions(msg)
+	case unusedAgentClosedMsg:
+		m.applyUnusedAgentClose(msg)
+		return m, nil
 	case askReferenceMsg:
 		return m, m.applyAskReference(msg)
 	case statuscenter.OperationIssueMsg:
@@ -636,9 +665,6 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.refreshProblems()
 		}
 		return m, m.handleStatusOverviewNavigate(statusoverview.NavigateMsg{Action: msg.Action})
-	case statusoverview.CopySummaryMsg:
-		m.copyToClipboard(statusSummaryText(msg.Item))
-		return m, nil
 	case statusoverview.MoreMsg:
 		if msg.Target == nil {
 			return m, nil
@@ -663,18 +689,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		rect, _ := m.screenRectOf(msg.Target.CollectionID())
 		return m, m.openRowMenu(rect, func(y int) bool { row, ok := msg.Target.RowMenuAt(y); return ok && row.ID == msg.ID }, m.memoryRowMenu(msg))
-	case statusoverview.ViewChangedMsg:
-		m.syncWorkspacePanels()
-		return m, nil
 	case statusoverview.MarkReadMsg:
 		if m.ws != nil && m.ws.Status() != nil {
 			m.ws.Status().MarkRead(msg.ID, true)
-			m.syncStatusOverview()
-		}
-		return m, nil
-	case statusoverview.DismissMsg:
-		if m.ws != nil && m.ws.Status() != nil {
-			m.ws.Status().Dismiss(msg.ID)
 			m.syncStatusOverview()
 		}
 		return m, nil
@@ -682,21 +699,23 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.overlayHost != nil {
 			m.overlayHost.Close(ui.OverlayPromptHistory)
 		}
-		if m.terminals.dock != nil {
-			m.terminals.dock.ClosePanel()
-			m.setTermDockFocused(false)
-		}
 		return m, nil
 	case connectionpopover.ActionMsg:
 		return m, m.handleConnectionHealthAction(msg)
+	case headerModelsMsg:
+		m.applyHeaderModels(msg)
+		return m, nil
+	case agentChoiceMsg:
+		m.applyAgentChoice(msg)
+		return m, nil
 	case shellheader.ActionMsg:
 		switch msg.Action {
+		case shellheader.UsageAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
+			return m, m.openAgentSelector(msg)
 		case "navigation.open":
 			m.openNavigationMenu()
 		case "navigation.back":
 			m.leaveCompactNavigator()
-		case errandHeaderAction:
-			return m, m.openErrandMenu()
 		case shellheader.ConnectionAction, shellheader.ConnectionSignalAction:
 			m.openConnectionHover(msg.Action)
 		case "remotes":
@@ -705,12 +724,33 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.openMainPaneMenu()
 		case "nav.back", "nav.forward":
 			return m, m.navigateHistory(msg.Action == "nav.back")
-		case "workspace", "activity":
-			return m, m.openWorkspaceTabs(msg.TargetID)
 		case "notifications":
 			return m, m.showWorkspacePage(workspacehub.TabNotices)
-		case "tabs":
-			return m, m.openWorkspaceTabs(msg.TargetID)
+		case "agent.details":
+			if id, ok := strings.CutPrefix(msg.TargetID, "agent:"); ok && id == m.activeAgentTabID() {
+				return m, m.showAgentDetails(id)
+			}
+		case "terminal-controls":
+			if _, _, current := m.activeHeaderContext(); current == msg.TargetID {
+				if id, ok := strings.CutPrefix(current, "terminal:"); ok {
+					return m, m.openMenuFor(m.headerActionRect(msg.Action), m.terminalContextMenu(id))
+				}
+			}
+		case "editor-position", "editor-problems", "editor-blame":
+			if ed := m.EditorState.Editor; ed != nil && msg.TargetID == "editor:"+m.EditorState.ActiveView {
+				switch msg.Action {
+				case "editor-position":
+					m.openGoToLine()
+				case "editor-problems":
+					m.toggleWorkspacePanel(termdock.PanelProblems)
+				case "editor-blame":
+					if blame, ok := ed.BlameAtLine(ed.CursorLine()); ok && !blame.Uncommitted && blame.Hash != "" {
+						copyCommit := m.copyBlameCommitItem(blame.Hash)
+						copyCommit.Detail = blame.Hash
+						return m, m.openMenuFor(m.headerActionRect(msg.Action), ui.QuickMenu(ed.CursorBlameSummary(), copyCommit))
+					}
+				}
+			}
 		case "editor-indentation":
 			if m.EditorState.Editor != nil && msg.TargetID == "editor:"+m.EditorState.ActiveView {
 				return m, m.openIndentationMenu(m.EditorState.Editor)
@@ -753,9 +793,6 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.toggleActivity(activityFiles)
 		case "phone.agents":
 			return m, m.toggleActivity(activityAgents)
-		case "phone.tabs":
-			m.leaveCompactNavigator()
-			return m, m.openWorkspaceTabs("")
 		case "phone.edit", "phone.save", "phone.send", "phone.stop":
 			return m, m.runCompactAction(msg.Action, msg.TargetID)
 		case settingsFieldHelpAction:
@@ -790,6 +827,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.width = msg.Width
 		m.height = msg.Height
+		if d := m.viewer.drop; d != nil && !d.placing {
+			m.reviewDesktopDrop(d)
+		}
 		if m.compositor != nil {
 			m.compositor.Resize(msg.Width, msg.Height)
 		}
@@ -893,6 +933,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.dispatchKeyPress(m.keyWithSymbolFallback(msg, ui.SymbolShortcutFallback(rawKey)))
 
 	case tea.PasteMsg:
+		if m.offerDesktopPaths(msg) {
+			return m, nil
+		}
 		return m.dispatchPasteMsg(msg)
 
 	case tea.MouseClickMsg:
@@ -1030,6 +1073,10 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	m.SpinFrame = spinFrame
 	m.noticeSlowSessionStart(now)
 	m.drainTreeDeleteProgress()
+	m.tickDesktopDrop(now)
+	if large := m.activeLargeView(); large != nil {
+		large.CheckDisk(now)
+	}
 	m.composer.input.SetSpinFrame(spinFrame)
 	m.refreshSessionBackgroundJobs(now)
 	m.drainLSPDiagnostics()
@@ -1124,7 +1171,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 func (m *App) wantsFastTick() bool {
 	// File operations own the footer's progress rule independently of agents.
 	// Waiting for disk or the core must not put a visible animation on idle ticks.
-	if m.treeDeleteProgress() != "" {
+	if m.treeDeleteProgress() != "" || m.viewer.drop != nil && (m.viewer.drop.cancel != nil || m.viewer.drop.probing) {
 		return true
 	}
 	if m.headerScreen != nil {
@@ -1665,6 +1712,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case fileAttachmentsStoredMsg:
 		m.applyFileAttachments(msg)
+	case desktopFileResult:
+		cmds = append(cmds, m.applyDesktopFile(msg))
+	case desktopPointMsg:
+		m.applyDesktopPoint(msg)
+	case desktopOpenResult:
+		cmds = append(cmds, m.applyDesktopOpen(msg))
 	case mentionStoredMsg:
 		m.applyStoredMention(msg)
 	case capabilityRevealMsg:
@@ -1751,9 +1804,11 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case viewMemorySavedMsg:
 		if msg.generation == m.workspaces.switchGen.Load() {
 			m.savedViews.saving = false
-			m.savedViews.savedVersion = msg.version
 			if msg.err != nil {
+				m.savedViews.failedVersion = msg.version
 				m.Feedback.NotifyFailure("Could not save your layout and view choices", msg.err)
+			} else {
+				m.savedViews.savedVersion = msg.version
 			}
 		}
 	case capabilityPollMsg:
@@ -2002,13 +2057,13 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 		request := msg
 		fetch := m.ws.PrepareDraftAccountModels(request.Account, request.BaseURL, request.StandardID)
-		cmds = append(cmds, func() tea.Msg {
-			models, err := fetch()
+		cmds = append(cmds, m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+			models, err := fetch(ctx)
 			if err != nil {
 				return settingsui.ModelsErrorMsg{Target: request.Target, ProviderID: request.ProviderID, AccountID: request.AccountID, Generation: request.Generation, Error: modelListProblem(err)}
 			}
 			return settingsui.ModelsMsg{Target: request.Target, ProviderID: request.ProviderID, AccountID: request.AccountID, Generation: request.Generation, Models: models}
-		})
+		}))
 	case settingsui.ModelsMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.ModelsErrorMsg:
@@ -2033,6 +2088,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case historyPreviewMsg:
 		m.applyHistoryPreview(msg)
+	case turnReviewMsg:
+		m.applyTurnReview(msg)
 	case historyReceiptsMsg:
 		if cmd := m.applyHistoryReceipts(msg); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -2179,10 +2236,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		// Resolve the selected account, including its endpoint/protocol overrides.
 		// Template defaults must not overwrite the account during discovery.
 		fetch := m.ws.PrepareAccountModels(request.ProviderID, request.AccountID, "", "")
-		cmds = append(cmds, func() tea.Msg {
-			models, err := fetch()
+		cmds = append(cmds, m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+			models, err := fetch(ctx)
 			return sessionSettingsModelsResultMsg{target: target, providerID: request.ProviderID, accountID: request.AccountID, generation: request.Generation, models: models, err: err}
-		})
+		}))
 	case sessionSettingsModelsResultMsg:
 		_, projection := m.sessions.projections.projectionForSettings(msg.target)
 		if projection != nil {
@@ -2495,18 +2552,10 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 
 	if m.isAgentTabTitle(tab.Title) {
 		agentID := m.agentIDFromTabTitle(tab.Title)
-		m.Win.CloseTab(index)
-		// Closing an agent tab minimizes it: the orchestrator keeps
-		// running and the conversation survives. Terminating is an
-		// explicit action from the tab or Agents-panel context menu.
-		if batch {
-			m.minimizeAgentView(agentID, false)
-		} else {
-			m.minimizeAgent(agentID)
-		}
+		cmd := m.closeAgentTab(agentID, !batch)
 		m.handleTabSwitch()
 		m.showLauncherIfEmpty()
-		return nil
+		return cmd
 	}
 
 	if m.isEditorTabTitle(tab.Title) {

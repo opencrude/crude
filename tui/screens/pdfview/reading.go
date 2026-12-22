@@ -30,6 +30,7 @@ func (s *Screen) wantsText() bool {
 }
 
 func (s *Screen) toggleText() ui.EventResult {
+	s.hand = false
 	if s.wantsText() {
 		s.reading.choice = pageImage
 	} else {

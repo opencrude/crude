@@ -7,14 +7,14 @@ import (
 	"crude/types/setting"
 )
 
-// fieldUsageRing turns the header's plan usage ring on or off.
+// fieldUsageRing turns the Errand star's plan usage ring on or off.
 const fieldUsageRing = "usage-ring"
 
 // usageRingField is application-only: the ring reads account usage for the
 // whole window, like the pinned account.
 func (m *Model) usageRingField(current setting.UI) *ui.FieldState {
 	return m.applicationToggle(fieldUsageRing, "Usage ring", current.ShowUsageRingOrDefault(),
-		"Show the plan usage that is left as a ring around the Errand star. When off, Crude does not read usage for the header.")
+		"Show the plan usage that is left as a ring around the Errand star. When off, Crude does not read usage for the star.")
 }
 
 func appearanceForm(appearance setting.Theme, uiSettings setting.UI, usageRing *ui.FieldState) *ui.FormModel {

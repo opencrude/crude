@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -8,8 +9,77 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/internal/clientstate"
 	"crude/internal/providersim"
 )
+
+func TestRemoteCloseUnusedAgent(t *testing.T) {
+	store, err := clientstate.Open(filepath.Join(t.TempDir(), "clients.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	root := t.TempDir()
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	one := newRemoteJourneyShell(t, runtime, root)
+	attachViewMemoryProfile(t, store, one, "owner")
+	app := one.app
+	draft := remoteJourneyCreate(t, one)
+	app.composer.input.SetInput("do not send this")
+	empty := remoteJourneyCreate(t, one)
+	session := app.ActiveSession.SessionID
+	registered := func() bool {
+		for _, row := range app.ws.ListSessions() {
+			if row.ID == session {
+				return true
+			}
+		}
+		return false
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{one}, registered)
+	// Closing a background tab checks its own retained draft, not the
+	// currently focused empty composer.
+	runAppCommand(t, app, app.handleAgentTabClose(app.Win.IndexOf(app.Win.TabByTitle(app.agentTabTitle(draft)).ID)))
+	if agentTabPresent(app, draft) || app.ws.AgentMgr().Node(draft) == nil {
+		t.Fatal("closing a draft did not minimize it")
+	}
+	clickLastTabClose(t, app)
+	if agentTabPresent(app, empty) {
+		t.Fatal("clicking Close did not close the empty tab")
+	}
+	// Live inventory and the saved registry are independent publications.
+	// Even between them the old metadata must never create a Previous row.
+	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool {
+		rows, _ := app.savedAgentRows(&app.agents.previousRows, &app.agents.accordion, false)
+		for _, row := range rows {
+			if row.ID == sidebarItemPreviousPrefix+session {
+				t.Fatal("the empty agent appeared in Previous agents")
+			}
+		}
+		return app.ws.AgentMgr().Node(empty) == nil && app.ws.SessionsByID()[session] == nil && !registered()
+	})
+	app.restoreAgent(draft)
+	assertAgentIsPaintedView(t, app, draft)
+	if app.composer.input.Value() != "do not send this" {
+		t.Fatal("closing another agent lost the retained draft")
+	}
+}
+
+func TestRemoteCloseProtectsPeerDraft(t *testing.T) {
+	root := t.TempDir()
+	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1")
+	one := newRemoteJourneyShell(t, runtime, root)
+	id := remoteJourneyCreate(t, one)
+	two := newRemoteJourneyShell(t, runtime, root)
+	shells := []remoteJourneyShell{one, two}
+	remoteJourneyUntil(t, shells, func() bool { return two.app.activeAgentTabID() == id })
+	two.app.composer.input.SetInput("peer draft")
+	runAppCommand(t, one.app, one.app.handleAgentTabClose(one.app.Win.ActiveIndex()))
+	if agentTabPresent(one.app, id) || one.app.ws.AgentMgr().Node(id) == nil ||
+		two.app.activeAgentTabID() != id || two.app.composer.input.Value() != "peer draft" {
+		t.Fatal("a tab close ended a shared agent or changed the other window")
+	}
+}
 
 // Termination moves a running agent's saved conversation into Previous agents
 // for every shell. Reopening hydrates the conversation without restarting work.

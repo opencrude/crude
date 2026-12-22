@@ -52,6 +52,7 @@ type Panel struct {
 	filter          *ui.Button
 	selection       *ui.ActionBar
 	undoAgent       *ui.Button
+	back            *ui.Button
 	activity        []float64 // changes per day, oldest first
 	pendingMessage  [2]string // session and message to select when they arrive
 
@@ -86,9 +87,10 @@ const (
 
 // AgentRef names the agent whose edits the list shows in ModeAgent.
 type AgentRef struct {
-	SessionID string
-	AgentID   string
-	Name      string
+	SessionID        string
+	AgentID          string
+	RunID, MessageID string
+	Name             string
 }
 
 // Component IDs of the panel and its controls, for focus and tests.
@@ -172,6 +174,7 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 	p.kept = ui.NewButton(KeptID, "Kept for review", ActionKept)
 	p.selection = ui.NewSelectionBar(ui.NewID(PanelID, "selection"), tokens)
 	p.filter = ui.NewButton(FilterID, "All changes ▾", ActionFilter)
+	p.back = ui.NewButton(ui.NewID(PanelID, "back"), "Back", "historypanel.back")
 	p.undoAgent = ui.NewButton(UndoAgentID, "Undo latest changes…", ActionUndoAgent)
 	p.more = ui.NewButton(MoreFilesID, "More files", ActionSelectEvent)
 	for _, button := range p.buttons() {
@@ -194,7 +197,7 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 }
 
 func (p *Panel) buttons() []*ui.Button {
-	return []*ui.Button{p.filter, p.undo, p.restore, p.showAll, p.kept, p.undoAgent, p.more}
+	return []*ui.Button{p.filter, p.undo, p.restore, p.showAll, p.kept, p.undoAgent, p.more, p.back}
 }
 
 // SetTokens applies a theme to every child.
@@ -241,6 +244,9 @@ func (p *Panel) SetMode(mode Mode) {
 
 // PreferredFocus is where keyboard focus lands when the panel appears.
 func (p *Panel) PreferredFocus() ui.ComponentID {
+	if p.previewOnly && !p.wide {
+		return PanelPreviewID
+	}
 	if p.mode == ModeAgent {
 		return ReceiptsID
 	}
@@ -297,6 +303,10 @@ func (p *Panel) SetSafetyAvailable(available bool) { p.safetyShown = available; 
 // SetAgentNames resolves agent IDs to the names that rows show.
 func (p *Panel) SetAgentNames(names map[string]string) {
 	p.names = names
+	if name := names[p.agent.AgentID]; name != "" && p.agent.Name != name {
+		p.agent.Name = name
+		p.sync()
+	}
 	p.syncEvents()
 }
 
@@ -439,6 +449,9 @@ func (p *Panel) Agent() AgentRef { return p.agent }
 func (p *Panel) SetAgent(agent AgentRef) {
 	if agent != p.agent {
 		p.agent = agent
+		p.previewOnly = false
+		p.previewTitle, p.previewMeta = "", ""
+		p.receipts.Marks().Clear()
 		p.receipts.SetItems(nil)
 		p.receiptsAfter, p.coverage, p.receiptsErr = 0, "", ""
 		if p.mode == ModeAgent {
@@ -457,10 +470,17 @@ func agentLabel(agent AgentRef) string {
 	return "Agent"
 }
 
+// Query keeps refresh, paging and preview on the same recorded scope.
+func (a AgentRef) Query() localhistory.AgentReceiptQuery {
+	return localhistory.AgentReceiptQuery{SessionID: a.SessionID, AgentID: a.AgentID, RunID: a.RunID, MessageID: a.MessageID}
+}
+
+func (a AgentRef) turn() bool { return a.RunID != "" || a.MessageID != "" }
+
 // SetReceipts adds one page of the agent's receipts. A query with After
 // continues the list; otherwise the list starts again.
 func (p *Panel) SetReceipts(q localhistory.AgentReceiptQuery, page localhistory.RunChangePage, err string) {
-	if q.SessionID != p.agent.SessionID || q.AgentID != p.agent.AgentID {
+	if q.SessionID != p.agent.SessionID || q.AgentID != p.agent.AgentID || q.RunID != p.agent.RunID || q.MessageID != p.agent.MessageID {
 		return
 	}
 	p.receiptsLoading, p.receiptsErr = false, err
@@ -480,16 +500,21 @@ func (p *Panel) SetReceipts(q localhistory.AgentReceiptQuery, page localhistory.
 	first := len(rows)
 	now := time.Now()
 	for _, change := range page.Changes {
-		exact := localhistory.AgentReceiptQuery{SessionID: q.SessionID, AgentID: q.AgentID, OperationID: change.OperationID, Path: change.Path}
+		exact := p.agent.Query()
+		exact.OperationID, exact.Path = change.OperationID, change.Path
 		rows = append(rows, ui.ListItem{ID: change.OperationID + ":" + change.Path, Label: change.Path, FilePath: change.Path,
 			Detail: receiptSource(change.Source) + "  " + ui.RelativeAge(time.Unix(0, change.CreatedAt), now), Payload: exact})
 	}
 	if page.After > 0 {
-		next := localhistory.AgentReceiptQuery{SessionID: q.SessionID, AgentID: q.AgentID, After: page.After}
+		next := p.agent.Query()
+		next.After = page.After
 		rows = append(rows, ui.ListItem{ID: "more", Label: "Show more changes", Command: true, Payload: next})
 	}
 	p.receiptsAfter = page.After
 	p.receipts.SetItemsStable(rows)
+	if p.agent.turn() && q.After == 0 && !p.wide && len(rows) == 1 && page.After == 0 {
+		p.previewOnly = true
+	}
 	if q.After != 0 {
 		p.receipts.SelectIndex(first)
 	}
@@ -530,7 +555,7 @@ func EventTitle(event localhistory.Event, name func(string) string) string {
 			who = append(who, name(id))
 		}
 		if len(who) == 0 {
-			return "Agent turn changed " + files
+			return "Changed during a turn · " + files
 		}
 		return strings.Join(who, ", ") + " changed " + files
 	case "before_message", "external_change", "reconcile", "automatic":
@@ -612,6 +637,12 @@ func (p *Panel) viewButtons() []*ui.Button {
 // in their own row above the list when the preview is not beside it.
 func (p *Panel) rowButtons() []*ui.Button {
 	if p.mode == ModeAgent {
+		if p.agent.turn() {
+			if p.previewOnly && !p.wide {
+				return []*ui.Button{p.back}
+			}
+			return nil
+		}
 		return []*ui.Button{p.undoAgent}
 	}
 	return []*ui.Button{p.undo, p.restore}
@@ -752,6 +783,7 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	bodyH := max(0, height-top)
 	p.wide = width >= panelWideWidth && bodyH >= 4
+	p.receipts.SetActivateOnClick(!p.wide && p.agent.turn())
 	leftW := width
 	right := ui.Rect{Y: top, W: width, H: bodyH}
 	if p.wide {
@@ -767,7 +799,7 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		// item in place rather than jumping up to replace the header.
 		p.selection.LayoutSelection(ctx, ui.Rect{Y: y, W: leftW, H: 1}, 0, marked)
 		y++
-	} else if marked == 0 && leftW > 0 && !p.wide && bodyH > 2 {
+	} else if marked == 0 && leftW > 0 && !p.wide && bodyH > 2 && len(p.rowButtons()) > 0 {
 		// Wrap whole actions instead of dropping Undo on a narrow panel.
 		p.actionRow = ui.Rect{Y: y, W: leftW, H: 1}
 		buttons := p.rowButtons()
@@ -885,7 +917,13 @@ func (p *Panel) statusText() (string, ui.SemanticColor) {
 		case p.receiptsLoading:
 			return "Reading " + agentLabel(p.agent) + "'s file edits…", ui.ColorMuted
 		case len(p.receipts.Items()) == 0:
+			if p.agent.turn() {
+				return "No changes remain for this turn.", ui.ColorMuted
+			}
 			return agentLabel(p.agent) + " has no recorded file edits in this session.", ui.ColorMuted
+		}
+		if p.agent.turn() {
+			return p.coverage, ui.ColorMuted
 		}
 		return agentLabel(p.agent) + " · " + p.coverage, ui.ColorMuted
 	}
@@ -978,6 +1016,11 @@ func (p *Panel) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResu
 		return p.RowList().Marks().ClearSelection(p.PreferredFocus())
 	case ui.SelectionCopy:
 		return ui.EventResult{Handled: true, Cmd: ctx.CopyText(CopyRows(p.RowList().MarkedRows()))}
+	case "historypanel.back":
+		p.previewOnly = false
+		p.focusID(p.PreferredFocus())
+		result.Invalidate |= ui.InvalidateFocus
+		return result
 	case actionEventMoved, actionReceiptMoved:
 		p.sync()
 		result.Action = p.selectionAction()
@@ -1014,7 +1057,7 @@ func (p *Panel) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResu
 		}
 		return result
 	case ActionUndoAgent:
-		if p.agent.AgentID != "" {
+		if p.agent.AgentID != "" && !p.agent.turn() {
 			result.Action = &ui.Action{ID: ActionUndoAgent, Payload: p.agent}
 		}
 		return result
@@ -1037,7 +1080,7 @@ func (p *Panel) Semantics() ui.Semantics {
 }
 
 func receiptKey(q localhistory.AgentReceiptQuery) string {
-	return "receipt:" + q.OperationID + ":" + q.Path
+	return "receipt:" + q.RunID + ":" + q.MessageID + ":" + q.OperationID + ":" + q.Path
 }
 
 // ReceiptKey is the preview key of one receipt.

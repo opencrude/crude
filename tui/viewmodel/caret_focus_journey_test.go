@@ -76,8 +76,10 @@ func TestMainComposerHintFollowsFocusAndRecipient(t *testing.T) {
 	// drops words, never cuts one, when it has less.
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	check("To Tomasz · Ctrl+P to attach", "…")
+	// At 100 columns the composer also keeps a column for its Send button,
+	// so the short hint is still the one that fits whole.
 	app.Update(tea.WindowSizeMsg{Width: 100, Height: 26})
-	check("Write a message to Tomasz. Enter to send. Ctrl+P to attach.", "…")
+	check("To Tomasz · Ctrl+P to attach", "…")
 	app.Update(tea.WindowSizeMsg{Width: 160, Height: 26})
 	check("Write a message to Tomasz. Enter to send. Ctrl+P or right-click to attach files.", "a note")
 	node.State.Running = true
@@ -91,7 +93,7 @@ func TestMainComposerHintFollowsFocusAndRecipient(t *testing.T) {
 	app.OverlayState.SetBlocking(false)
 	node.State.Running = false
 	node.Label = "Malia"
-	check("Write a message to Malia.", "Tomasz")
+	check("To Malia · Ctrl+P to attach", "Tomasz")
 	app.composer.input.SetInput("my actual draft")
 	check("my actual draft", "Write a message")
 }

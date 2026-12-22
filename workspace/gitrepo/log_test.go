@@ -12,6 +12,48 @@ import (
 	"time"
 )
 
+func TestTrackingLogUsesReachabilityAcrossPagesAndFilters(t *testing.T) {
+	root := gitLogFixture(t)
+	base := gitLogCommit(t, root, "Alice", "2024-01-02", "shared", "one.txt")
+	gitLogRun(t, root, "switch", "-c", "upstream")
+	remote := gitLogCommit(t, root, "Bob", "2024-01-04", "incoming", "two.txt")
+	gitLogRun(t, root, "switch", "main")
+	head := gitLogCommit(t, root, "Alice", "2024-01-03", "local", "one.txt")
+	s := New(root)
+	query := LogQuery{Ref: head, TrackingTip: remote, Limit: 1}
+	want := map[string]string{head: "local", remote: "incoming", base: "shared"}
+	for {
+		page, err := s.Log(t.Context(), query)
+		if err != nil || len(page.Entries) != 1 {
+			t.Fatalf("page %d: %+v, %v", query.Offset, page, err)
+		}
+		entry := page.Entries[0]
+		if want[entry.Hash] == "" || entry.Tracking != want[entry.Hash] {
+			t.Fatalf("wrong side: %+v", entry)
+		}
+		delete(want, entry.Hash)
+		if !page.HasMore {
+			break
+		}
+		query.Offset = page.NextOffset
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing commits: %v", want)
+	}
+	query.Offset, query.Search = 0, "incoming"
+	if p, err := s.Log(t.Context(), query); err != nil || len(p.Entries) != 1 || p.Entries[0].Tracking != "incoming" {
+		t.Fatalf("filtered incoming: %+v %v", p, err)
+	}
+	query.Search, query.TrackingTip = "", head
+	if p, err := s.Log(t.Context(), query); err != nil || len(p.Entries) != 1 || p.Entries[0].Tracking != "shared" {
+		t.Fatalf("same tip: %+v %v", p, err)
+	}
+	query.TrackingTip = "--all"
+	if _, err := s.Log(t.Context(), query); err == nil {
+		t.Fatal("accepted a non-commit tracking tip")
+	}
+}
+
 func TestGitLogGraphAndFilters(t *testing.T) {
 	root := gitLogFixture(t)
 	initial := gitLogCommit(t, root, "Alice", "2024-01-02", "initial [review]", "files/[a].txt")

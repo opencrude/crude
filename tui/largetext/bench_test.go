@@ -1,10 +1,12 @@
 package largetext
 
 import (
+	"bytes"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/tui/screens/markdownlive"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -122,5 +124,25 @@ func BenchmarkLargeSaveApply(b *testing.B) {
 		if err := pending.Saved(save, res, nil); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// BenchmarkUnbrokenJump measures a jump into one long minified source line.
+func BenchmarkUnbrokenJump(b *testing.B) {
+	f := &disk{data: bytes.Repeat([]byte("1234567890,"), 2<<20)}
+	first, _ := f.ReadFileRange(b.Context(), coreprotocol.FileRangeRequest{Limit: PageSize})
+	d := Open(first, false, Plain)
+	v := markdownlive.New(theme.DefaultDark(), "live", nil)
+	defer v.Close()
+	v.SetSyntax(markdownlive.Source, "")
+	v.BindText(d)
+	v.Layout(ui.LayoutContext{}, ui.Rect{W: 80, H: 24})
+	buf := surface.NewCellBuffer(80, 24)
+	var at int64
+	for b.Loop() {
+		at = (at + 915633) % d.Len()
+		d.Jump(at)
+		settle(b, d, f)
+		v.Paint(buf, 0, 0, ui.PaintContext{})
 	}
 }

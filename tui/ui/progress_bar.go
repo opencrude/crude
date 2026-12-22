@@ -38,6 +38,11 @@ func (p *ProgressBar) SetMeasurement(done, total int64) { p.done, p.total = done
 // SetFrame advances the moving segment; the host owns the frame clock.
 func (p *ProgressBar) SetFrame(frame int) { p.frame = frame }
 
+// Measure lets a progress bar share a vertical stack with text and actions.
+func (p *ProgressBar) Measure(_ LayoutContext, cs Constraints) Size {
+	return cs.ClampSize(Size{W: cs.MaxW, H: 1})
+}
+
 // NeedsFrame reports whether the bar animates.
 func (p *ProgressBar) NeedsFrame() bool { return p.total <= 0 }
 

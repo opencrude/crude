@@ -79,7 +79,7 @@ func TestDockSearchSharesHeaderWithPanelActions(t *testing.T) {
 			th := theme.DefaultDark()
 			th.Tree.Config.UseNerdFont = new(false)
 			dock := New(th)
-			panel := statusoverview.NewDocked(th, statusoverview.Projection{Active: statusoverview.ViewTabs})
+			panel := statusoverview.NewDocked(th, nil)
 			dock.SetPanel(panelID, panel)
 			dock.ShowPanel(panelID)
 			host := ui.NewHost(th, dock)
@@ -100,7 +100,7 @@ func TestDockSearchSharesHeaderWithPanelActions(t *testing.T) {
 				buf := surface.NewCellBuffer(width, 12)
 				host.Paint(buf)
 				row := readCellsRange(buf, search.Y, 0, width)
-				for _, want := range []string{"Search agents", "T", "W", "_"} {
+				for _, want := range []string{"Search notices", "T", "W", "_"} {
 					if !strings.Contains(row, want) {
 						t.Fatalf("dock header missing %q: %q", want, row)
 					}

@@ -11,7 +11,11 @@ import (
 // Workspace-owner operations a connected shell requests. Each names its exact
 // agent/session target; none depends on which tab a shell has selected.
 const (
-	AgentYolo           = "agent.yolo"
+	AgentYolo = "agent.yolo"
+	// AgentReview changes the session's opt-in to bounded review, not its limits.
+	AgentReview = "agent.review"
+	// ChildConnection selects a connection for one live or stopped child.
+	ChildConnection     = "agent.child_connection"
 	AgentPlanMode       = "agent.plan_mode"
 	AgentPlanEvidence   = "agent.plan_evidence"
 	AgentPlanReviewOpen = "agent.plan_review_open"
@@ -47,6 +51,20 @@ type CancelRequestPayload struct {
 type AgentYoloRequest struct {
 	AgentID string `json:"agent_id"`
 	Enabled bool   `json:"enabled"`
+}
+
+// AgentReviewRequest chooses manual (off), automatic (on) or inherited (empty) review.
+type AgentReviewRequest struct {
+	AgentID   string `json:"agent_id"`
+	SessionID string `json:"session_id"`
+	Mode      string `json:"mode"`
+}
+
+// ChildConnectionRequest fences the child's requested change by turn generation.
+type ChildConnectionRequest struct {
+	AgentID   string                    `json:"agent_id"`
+	SessionID string                    `json:"session_id"`
+	Choice    conversation.TurnIdentity `json:"choice"`
 }
 
 // AgentPlanModeRequest sets Plan mode for the session that owns AgentID.

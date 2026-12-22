@@ -89,8 +89,8 @@ image; Shift+wheel and horizontal wheel pan sideways. The shell header shows pix
 interaction hints. The whole area beside the strip belongs to the image.
 A font preference change remeasures the toolbar, not the image viewport or zoom.
 A palette-only change keeps the existing button widths and padding.
-Clicking a zoom or Fit action returns keys to the image; it does not select the
-action. Esc or Ctrl+W closes the tab.
+Clicking Zoom or Fit returns keys to the image. Only Fit is highlighted,
+and only while the zoom matches Fit. Esc or Ctrl+W closes the tab.
 Zoom steps are Fit times powers of √2 and stop where a step would no longer
 change the picture: zoom in stops at 16 terminal pixels per image pixel (or at
 Fit, when Fit already magnifies more) and zoom out stops at Fit (or at actual
@@ -111,8 +111,10 @@ The connected core reads project bytes and explicitly external paths through
 their respective read authorities. The shell never interprets a remote path as
 a local file or retries a denied project read with external authority.
 Reads and bounded decoding run off Update, one image at a time across file
-tabs. Inputs are limited to 64 MiB and 33,554,432 decoded pixels; malformed and
-oversized files do not enter the text editor. An open accepts the original
+tabs. A raster has at most 33,554,432 decoded pixels. A file larger than
+64 MiB streams through checked ranges into a private snapshot, mapped
+read-only during decode. A mapped source never escapes in a terminal resource.
+Unsupported images do not enter the text editor. An open accepts the original
 compressed bytes into a private client temporary file. Selecting a tab whose
 pixels are not in memory loads that exact snapshot, not the current project
 file. A bad header prevents the tab from opening. A later decoding error
@@ -175,7 +177,7 @@ the per-vertex `COLOR_0` colors. Textures, skins, morph targets and
 animations are not drawn; the shell header names them. A buffer comes from
 the GLB binary chunk, from a base64 `data:` URI, or from a file in the
 model's folder or a folder below it. Crude reads such a file with the same
-file authority and size limit as the model. It never reads a buffer from
+file authority as the model. It never reads a buffer from
 the network or from a path that leaves the model's folder. A model that
 needs a required extension (for example Draco or meshopt compression) or a
 sparse accessor opens no tab; the notice says that the model uses a feature
@@ -193,9 +195,11 @@ Ctrl+W closes the tab; Tab switching, the palette and other shell commands
 work as in every tab.
 
 The read uses the same file authorities and the same single work slot as
-image files, off Update. A file is limited to 64 MiB, 16,777,216 vertices,
-8,388,608 triangles and 8,388,608 points; the buffer files of a glTF model
-are limited to 64 MiB together. A file that is too large, that has no shapes
+image files, off Update. Models and external glTF buffers larger than 64 MiB
+use private disk-backed snapshots. Only decoded geometry survives loading.
+An exact binary STL count can reject impossible geometry before staging.
+Decoded budgets include 16,777,216 vertices, 8,388,608 triangles and
+8,388,608 points. Embedded base64 buffers retain their 64 MiB limit. A file that is too large, that has no shapes
 or that is not a valid model opens no tab; a notice says why.
 
 The tab keeps the parsed scene, not a copy of the file. When the project's
@@ -228,8 +232,12 @@ tab title is `pdf:` and the file path, and the tab shows the file's icon and
 name.
 
 The page view fits the width at first. The left tool strip has Find,
-Contents, zoom, Fit width, Fit page, Go to page, previous and next page,
-text or image, Copy selection and Reload. The status shows the page,
+Contents, zoom, Drag to pan, Show original colors, Fit width, Fit page, Go to page, previous and next page,
+text or image, Copy selection and Reload. Pan, theme colors and text show
+what the next click does. Fit width and Fit page use distinct icons. The
+first and last pages disable the corresponding arrow. Copy requires a selection.
+PDF and 3D views show status in the pane, not again above the tabs. The PDF
+status shows the page,
 its printed label when available, and the zoom or text mode. See the
 [interaction matrix](interaction-matrix.md#pdf-view).
 
@@ -251,7 +259,11 @@ It cannot activate an unseen link. Replacing the document, cell geometry,
 viewport size or theme drops it. A failed tile offers a retry. On a dark theme, pages
 take the theme's colors (see [document colors](rich-content.md#document-colors)):
 paper becomes the pane background and black ink the text color, while
-photographs keep their colors. On a text terminal,
+photographs keep their colors. Press **I** to compare the original in this
+pane without changing the saved preference. **P** switches to the hand tool
+for panning over text. In selection mode, drag a margin or figure to pan.
+The release position counts even on terminals that combine mouse motions.
+On a text terminal,
 selectable text wraps at the pane width. Press T to switch between the page
 image and text. Pages with no text, including scans, keep their image, with a
 half-block preview where native graphics are unavailable.
@@ -276,11 +288,20 @@ three instances each have a 512 MiB memory ceiling and three document handles.
 Idle instances retire after two minutes without an open document. Only compiled
 code can enter the private `pdf-cache`, under the same rules as `svg-cache`.
 
+The viewer reads the first eight bookmarks and checks for a ninth before
+showing the pages. A long contents list finishes on an existing renderer
+worker after the visible tiles arrive, or when the reader opens **Contents**.
+The first entries remain usable. Completion keeps the current selection
+and cannot replace the outline of a reloaded document. `pdfdoc.Open` still
+returns the whole bounded outline to callers that need it at once.
+
 Local and core-served files use version-checked 256 KiB blocks. A core without
 range reads sends the whole file, up to 64 MiB. The reader measures the first
 eight pages, then eight-page windows around the viewport. It uses page one for estimated
 geometry until the exact dimensions arrive. A watched change reopens the file
 at the same page fraction and zoom, without reusing stale selections or images.
+Returning to an open PDF in the same profile restores its page and vertical
+fraction only when its range version matches and the pane has geometry.
 A tree rename retargets the tab; deleting the file closes it. Each pane has an
 independent viewport. Close, workspace change and shutdown cancel reads and
 retire results by owner and generation. See [picture caches](rich-content.md#pictures).
@@ -496,6 +517,9 @@ editor/chat facts. Workspace status remains workspace-owned.
   or body middle opens it in that pane, an outer quarter opens it in a new
   split on that side; a pane too small to split takes the file itself. Release
   opens exactly the previewed destination.
+- An [external file drop](text-input.md#desktop-file-drops) has different
+  semantics: open in the receiving pane without splitting it, attach in
+  its composer or copy into Files. The desktop source stays unchanged.
 - The one-cell outer body rim selects a containing layout rather than only
   the leaf: left/right/bottom boundaries, and the first body row below that
   layout's tab strip for above. Where several scopes share a boundary, the
@@ -506,7 +530,22 @@ editor/chat facts. Workspace status remains workspace-owned.
 - Drop into the body center to move into the existing group. Drop onto
   another group's tab strip to insert before the hit tab, or append when no
   tab is hit. A center drop is a tab move, not Merge All.
-- Esc cancels the preview and captured drag. Release outside a valid main-pane
+- Drag a tab or a file row to the top header to open a separate window.
+  Windows Terminal can also report a physical crossing: a tab released
+  outside detaches, while a file row offers a desktop copy. **Alt+drag**
+  offers the saved file from a file tab or Files in Windows Terminal or
+  Kitty with OSC 72 drag support. The terminal must pass the gesture
+  through. The desktop can never move the original.
+- A saved local document or an agent without an unsent draft can open
+  in a new local shell. A private, single-use request names the workspace
+  and resource. It carries the selection, not the file contents. The
+  receiving shell must activate that resource within 30 seconds. Only then
+  can the source close the same unchanged tab through the normal close
+  policy. A failed launch, late result, changed selection or new edit keeps
+  the original. The tree does not close an existing view. Remote, hosted,
+  unsaved and other shell-local views use the existing floating window
+  instead. Desktop export never treats a remote path as a local one.
+- Esc cancels the preview and captured drag. Release outside a valid drop
   target, or over a floating window, leaves membership/topology unchanged.
   A sole tab cannot edge-split its own group through a drag.
 - A drag retains the pressed tab, original group, Window and workspace
@@ -583,8 +622,8 @@ submenu so the current document stays in place.
 The final unsplit, tabless main area shows workspace home
 without a Close pane action. Closing an empty split does not quit Crude.
 Editor closes retain the dirty-safe Save/Discard/Cancel path.
-Closing an agent tab minimizes it, not terminates its orchestrator; explicit
-Terminate remains a separate action.
+Closing an agent tab preserves its work. Only an unused new agent can end
+automatically. Explicit Terminate remains a separate action.
 
 ### Exact tab context ownership
 
@@ -716,7 +755,7 @@ composer path.
   the main tab strip as an ordinary main tab (`moveWindowToMainTabs`). The tab
   menu's **Move to main area** moves one tab (`moveTabToMainTabs`). The window **x** closes
   its tabs, each under its own close policy (`closePaneWindowTabs`): an agent tab
-  minimizes, a workspace surface hides, and a file with unsaved edits still asks
+  follows the same close rule, a workspace surface hides, and a file with unsaved edits still asks
   first; the window disappears with its last tab. Esc is never a window close
   for pane windows; it belongs to the editor or composer.
 - Entry points: tab context menu **Open in window** (in a window: **Move to Main
@@ -730,12 +769,22 @@ composer path.
   must be exact from the first frame. Windows are process-local like the split
   layout and are not restored on restart.
 
-## Agent tab close is minimize, not terminate
+## Closing an agent tab
 
-Closing an agent tab **minimizes** it: the shell's `AgentView` hides it, the window
-tab goes away, and nothing else changes. The orchestrator keeps streaming,
-the conversation, panes, chat projections, scroll offsets, and session
-ownership are all retained. A stray click must never destroy work in flight.
+Close removes the tab from this window immediately. An agent with work
+keeps running. Its conversation, draft, panes, projections and scroll offsets
+stay available through **Agents**. **Minimize agent** and moving a tab to
+another window never end the agent.
+
+An unused new main agent ends instead of accumulating in **Current agents**
+or **Previous agents**. The creating window checks that agent's own composer,
+including unsent text, references, pending uploads and submissions. The core
+refuses automatic close if another attachment could hold a private draft.
+It checks the actual context and reserves idle admission before closing.
+Any work, child, recovery, schedule, goal, review or collaboration record
+protects the agent. So do an unknown owner and a failed check. The shell
+never substitutes **Terminate agent** for a refused close. Workspace Errand,
+subagents, forks and resumed sessions do not qualify.
 
 - `App.MinimizeAgent` / `RestoreAgent` change only that shell's exact-node
   visibility map; `AgentView.IsHidden()` also checks
@@ -784,7 +833,7 @@ ownership are all retained. A stray click must never destroy work in flight.
   take seconds (`tui/viewmodel/remote_lifecycle.go` `sessionLifecycleBusy`).
   It is not an ordinary Agents row
   and does not count toward that sidebar badge or the Workspace panel's agent
-  list. The Errand icon at the top right opens a menu. **Open workspace Errand**
+  list. The Errand star above Settings opens a menu. On phones, use Menu → Errand. **Open workspace Errand**
   opens its existing agent tab and composer. Workspace has no second Errand link.
   If the core has not returned the agent yet, the action opens the tab when it
   arrives; a failed start opens Errand's settings. Errand is permanent, so it has
@@ -821,8 +870,7 @@ investigate with Crude first and ask the user once before it changes anything.
   main agent, the core joins its work, saves the final session metadata, and
   removes the live session. It appears under **Previous agents** in every
   connected shell as soon as the core publishes the change. Open it again to
-  read the saved conversation without restarting the stopped turn. Closing
-  a tab still only minimizes it. Terminating the only docked agent returns the
+  read the saved conversation without restarting the stopped turn. Terminating the only docked agent returns the
   main area to the workspace launcher, consistent with closing the last tab;
   terminating the last tab in a window closes that window.
 - Guarded by `tui/viewmodel/agent_minimize_test.go` and
@@ -842,8 +890,8 @@ One click or Enter on an Agents row opens **Details**. The row menu
 agent's actions. The menu for checked rows offers group actions. Returning
 to the list keeps its cursor and checks.
 
-**Rename agent…** is on the agent tab, sidebar, Workspace Agents and
-Workspace Tabs row menus. It edits the clicked agent, not the active tab.
+**Rename agent…** is on the agent tab, sidebar and Workspace Agents row
+menus. It edits the clicked agent, not the active tab.
 The name is shared across windows and persists on reopen. A child keeps
 its family suffix. Errand is reserved. Names do not change routing IDs,
 conversation titles, past messages or reports.
@@ -912,7 +960,7 @@ reads or changes them, so concurrent users do not disturb each other.
   of the same profile cannot write. Remote backends namespace the workspace ID
   (`DraftWorkspaceID`), so two hosts never share a record.
 - **Contents** (`viewMemory`, `tui/viewmodel/client_view_memory.go`):
-  minimized agents and opened sub-agents (by durable agent ID), the selected
+  minimized and explicitly opened agents (by durable agent ID), the selected
   agent, folded Agents-list rows, the tree's hidden-files toggle (only when it
   differs from the setting), sidebar visibility, the active rail destination,
   and the layout: rail order, per-destination width/filter/selection/offset,
@@ -925,7 +973,7 @@ reads or changes them, so concurrent users do not disturb each other.
   attachment is prepared, off Update. `installViewMemory` runs before the
   replica's first inventory, so an agent adopts its remembered choice the first
   time it appears. A minimized agent never opens by itself: the first focus goes
-  to the remembered agent, else the first one this client did not minimize,
+  to the remembered agent, else the first one this client left open,
   else the workspace home. Defaults (completed review children closed) never
   override a remembered choice.
 - **Editor work survives a switch.** A workspace switch clears the window and
@@ -933,7 +981,9 @@ reads or changes them, so concurrent users do not disturb each other.
   open per pane before the first frame. A remembered path outside the current
   workspace is dropped; a missing file is skipped without a notice because the
   user did not ask to open it now. Existing work always wins, and a deliberate
-  open during restoration cancels the rest. A record that names a pane twice,
+  open during restoration cancels the rest. Closing a file rejects older
+  pending reads of that file, not unrelated files in the same batch.
+  A record that names a pane twice,
   nests too deep or exceeds the bounds is ignored as a whole.
 - **One save trigger.** `noteViewMemoryChange` compares cheap marks once per
   Update (agent-view revision, selection, folds, tree toggle, sidebar, rail
@@ -942,10 +992,11 @@ reads or changes them, so concurrent users do not disturb each other.
   `viewMemoryStore` serializes writes and drops a version older than the last
   stored one. The workspace switch stores the old workspace's record before
   reading the next one; `StopAsyncIO` flushes the latest record before the
-  profile is released.
-- **New clients.** A profile with no record for a workspace starts from a copy
-  of the most recently stored record of any client for that workspace, so a new
-  terminal does not reopen everything; the copy is never written back.
+  profile is released. Failed writes are not marked saved.
+- **New clients.** A profile with no record for a workspace starts without
+  another window's tabs, selection or layout. Live agents remain available
+  in **Agents**. Inventory updates alone do not open a tab. An explicit
+  file, resume request or desktop handoff still opens the requested item.
 - **Settings stay explicit.** Changing **Show hidden files** in Settings
   replaces this client's quick toggle; other settings are not view memory.
 - Guarded by `internal/clientstate/view_memory_test.go`,
@@ -1301,6 +1352,13 @@ workspace database, so its cost grows with the number of saved workspaces.
   pointers itself. Crude never writes the live index to read status.
 - A shallow worktree offers **Fetch Full History** in Repository actions.
   It uses the configured upstream and leaves working files and the index alone.
+- Git History draws colored lanes between loaded parents. The visible range
+  determines lane space. The same geometry supplies the cell fallback and
+  transparent Kitty and Sixel row tiles. The shared picture workers prepare
+  a tile once per shape, palette and terminal grid, not once per commit.
+  The default history includes both the current and fetched tips. Git's
+  symmetric difference, not a row count, marks outgoing and incoming commits.
+  Fetch refreshes the comparison. A missing upstream is not a synced branch.
 - Git panel sync and merge: the status row offers Fetch, Pull (`--no-rebase`),
   ordinary Push (never forced; publishes an upstream when missing), and during a merge
   Resolve n / Abort / Complete. A branch row's menu offers Switch and Merge into

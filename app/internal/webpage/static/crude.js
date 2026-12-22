@@ -4,7 +4,7 @@
 // mouse, keyboard helpers, Kitty images, notifications, the clipboard and the
 // pairing screens.
 
-import { fitGrid, softKey } from './input.js';
+import { FileOffer, fitGrid, gridPoint, softKey } from './input.js';
 import { init, Terminal } from './ghostty-web.js';
 import { pairingFingerprint, socketURL } from './pairing.js';
 
@@ -405,13 +405,10 @@ class TerminalView {
     this.onInput(this.applyModifiers(data));
   }
 
-  // Cell coordinates of a point on the page, 1-based, clamped to the grid.
-  cellAt(clientX, clientY) {
+  // Cell coordinates on the page, 1-based. Only captured input can clamp.
+  cellAt(clientX, clientY, clamp = true) {
     const rect = this.term.renderer?.getCanvas().getBoundingClientRect() || this.element.getBoundingClientRect();
-    const m = this.metrics();
-    const col = Math.min(this.term.cols, Math.max(1, Math.floor((clientX - rect.left) / m.width) + 1));
-    const row = Math.min(this.term.rows, Math.max(1, Math.floor((clientY - rect.top) / m.height) + 1));
-    return { col, row };
+    return gridPoint(clientX - rect.left, clientY - rect.top, this.metrics(), this.term, clamp);
   }
 
   // mouse sends one report in the encoding the shell turned on.
@@ -878,6 +875,40 @@ class App {
     this.connected = false;
     this.view.onInput = (data) => { if (this.connected) this.handle?.input(data); };
     this.view.onResize = (size) => { if (this.connected) this.handle?.resize(size); };
+    this.files = new FileOffer((data) => this.view.onInput(data), toast);
+    let hover = '';
+    const leaveFiles = () => {
+      if (hover) this.view.onInput('\x1b]72;t=m:x=-1:y=-1\x1b\\');
+      hover = '';
+    };
+    this.view.wrapper.addEventListener('dragleave', (e) => {
+      if (!this.view.wrapper.contains(e.relatedTarget)) leaveFiles();
+    }, true);
+    this.view.wrapper.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      const point = this.view.cellAt(e.clientX, e.clientY, false);
+      e.dataTransfer.dropEffect = this.connected && !this.files.active && point ? 'copy' : 'none';
+      if (e.dataTransfer.dropEffect !== 'copy') return leaveFiles();
+      const {col, row} = point;
+      const cell = `x=${col - 1}:y=${row - 1}`;
+      if (hover === cell) return;
+      hover = cell;
+      this.view.onInput(`\x1b]72;t=m:o=1:${cell};text/uri-list\x1b\\`);
+    }, true);
+    this.view.wrapper.addEventListener('drop', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      leaveFiles();
+      if (!this.connected || !e.isTrusted || !e.dataTransfer) return;
+      if (Array.from(e.dataTransfer.items).some((i) => i.webkitGetAsEntry?.()?.isDirectory)) {
+        toast('Drop files, not folders.');
+        return;
+      }
+      const point = this.view.cellAt(e.clientX, e.clientY, false);
+      if (point) this.files.offer(Array.from(e.dataTransfer.files), point.col - 1, point.row - 1);
+    }, true);
     this.installKeys();
     this.installPage();
     notifications.install((key) => this.handle?.event('activated', key));
@@ -997,6 +1028,7 @@ class App {
   }
 
   stop() {
+    this.files.clear();
     clearTimeout(this.retryTimer);
     this.retryTimer = 0;
     this.connected = false;
@@ -1045,6 +1077,9 @@ class App {
       case 'output':
         this.view.write(data);
         break;
+      case 'drop':
+        this.files.request(data);
+        break;
       case 'image':
         this.view.images.add(data);
         break;
@@ -1073,6 +1108,7 @@ class App {
   }
 
   closed(handle, end) {
+    this.files.clear();
     handle.close();
     this.handle = null;
     this.connected = false;

@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/session"
+	"crude/tui/screens/shellheader"
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
 	"crude/workspace"
@@ -77,7 +78,7 @@ func TestConnectedHeaderNamesTheSessionAccount(t *testing.T) {
 	headerAccountBeforeModel(t, rowText(shell.app, 0), "Team proxy")
 }
 
-func TestConnectedHeaderAndTabsShowReasoningLevel(t *testing.T) {
+func TestConnectedHeaderAndAgentDetailsShowReasoningLevel(t *testing.T) {
 	runtime := remoteJourneyRuntimeConfig(t, "http://127.0.0.1:1", func(cfg *session.Config) {
 		profile := cfg.Agents.Profiles[cfg.Agents.ActiveProfile]
 		role := profile.Categories[session.CategoryDefault]
@@ -93,30 +94,26 @@ func TestConnectedHeaderAndTabsShowReasoningLevel(t *testing.T) {
 	app.Update(tea.WindowSizeMsg{Width: 140, Height: 42})
 	app.paintShellFrame()
 	const label = "test-model xhigh"
-	if got := rowText(app, app.frameTopRow()); !strings.Contains(got, label) {
-		t.Errorf("header = %q, want %q", got, label)
+	for action, want := range map[string]string{shellheader.ModelAction: "test-model", shellheader.EffortAction: "xhigh"} {
+		r := app.headerActionRect(action)
+		if r.Empty() || !strings.Contains(paneJourneyText(app, r), want) {
+			t.Fatalf("missing %s: %s", action, rowText(app, app.frameTopRow()))
+		}
 	}
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
 	app.setTermDockHeight(28)
-	x, y, ok := findOnScreen(t, app, label)
-	if !ok || y != app.frameTopRow() {
-		t.Fatal("model is not on the active header")
+	app.paintShellFrame()
+	r := app.headerActionRect(shellheader.ModelAction)
+	rowJourneyClick(t, app, r.X, r.Y, tea.MouseLeft)
+	if app.LastContextMenu == nil || app.LastContextMenu.Title != "Model" {
+		t.Fatal("model did not open its dropdown")
 	}
-	_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-	runAppCommand(t, app, cmd)
-	_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
-	runAppCommand(t, app, cmd)
-	if app.hub.screen.Active() != workspacehub.TabTabs || !app.hub.tabs.IsExpanded("agent:"+id) {
-		t.Fatal("model click did not reveal the owning agent in Tabs")
+	chooseMenuItem(t, app, "Agent details")
+	if app.hub.screen.Active() != workspacehub.TabAgents || app.hub.agents.detail == nil || app.hub.agents.detail.item.ID != "agent:"+id {
+		t.Fatal("wrong Agent details target")
 	}
 	app.paintShellFrame()
-	matches := 0
-	for y := app.terminals.dockRect.Y; y < app.height; y++ {
-		if strings.Contains(rowText(app, y), label) {
-			matches++
-		}
-	}
-	if matches != 2 {
-		t.Fatalf("expected %q in the Tabs row and expanded subtitle, found %d", label, matches)
+	if !strings.Contains(app.hub.agents.details.Data().Subtitle, label) || !strings.Contains(shellText(app), label) {
+		t.Fatalf("details missing %q", label)
 	}
 }

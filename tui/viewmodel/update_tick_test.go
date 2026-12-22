@@ -56,6 +56,7 @@ func TestOnlyMountedRunningJobsRequestArcCadence(t *testing.T) {
 	if app.wantsFastTick() || app.nextTickDelay(onBoundary) != agentstate.IdleTickInterval {
 		t.Fatal("an ordinary shell command should use the shared blink cadence")
 	}
+	app.toggleJobs()
 	job.TaskID, job.Handle, job.Command = "fixture", "auto-1", "Tool"
 	job.Progress = command.Progress{Phase: "Downloading skill"}
 	show()

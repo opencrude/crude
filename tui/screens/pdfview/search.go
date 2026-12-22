@@ -1,7 +1,9 @@
 package pdfview
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -212,24 +214,54 @@ func (s *Screen) matchBoxes(m match) []pdfdoc.Box {
 	return runBoxes(pt.text, m.start, m.end)
 }
 
-// runBoxes merges the boxes of runes start..end into one box per line.
+// runBoxes joins adjacent ink in either direction. A bidi run may jump
+// across a word and return to it later. Join those fragments in visual
+// order without reordering the logical text or filling a column gutter.
 func runBoxes(t *pdfdoc.PageText, start, end int) []pdfdoc.Box {
 	var out []pdfdoc.Box
+	line := 0
+	flush := func() {
+		if len(out)-line > 1 {
+			parts := out[line:]
+			slices.SortFunc(parts, func(a, b pdfdoc.Box) int { return cmp.Compare(a.X0, b.X0) })
+			out = out[:line+1]
+			for _, b := range parts[1:] {
+				last := &out[len(out)-1]
+				if adjacent(*last, b) {
+					*last = last.Union(b)
+				} else {
+					out = append(out, b)
+				}
+			}
+		}
+		line = len(out)
+	}
 	end = min(end, len(t.Boxes))
 	for i := max(0, start); i < end; i++ {
 		b := t.Boxes[i]
 		if b.Empty() {
+			if i < len(t.Text) && (t.Text[i] == '\n' || t.Text[i] == '\r') {
+				flush()
+			}
 			continue
 		}
-		if n := len(out); n > 0 {
+		if n := len(out); n > line {
 			last := out[n-1]
-			mid := (b.Y0 + b.Y1) / 2
-			if mid >= last.Y0 && mid <= last.Y1 && b.X0 >= last.X0-1 {
+			overlap := min(last.Y1, b.Y1) - max(last.Y0, b.Y0)
+			if overlap < .4*min(last.Y1-last.Y0, b.Y1-b.Y0) {
+				flush()
+			} else if adjacent(last, b) {
 				out[n-1] = last.Union(b)
 				continue
 			}
 		}
 		out = append(out, b)
 	}
+	flush()
 	return out
+}
+
+func adjacent(a, b pdfdoc.Box) bool {
+	gap := max(a.X0-b.X1, b.X0-a.X1)
+	return gap <= .7*max(a.Y1-a.Y0, b.Y1-b.Y0)
 }

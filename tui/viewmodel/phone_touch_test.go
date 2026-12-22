@@ -107,14 +107,14 @@ func TestPhoneTouchChromeGivesTheScreenToContent(t *testing.T) {
 		t.Fatalf("phone content %+v did not get the margins and rules of %+v", touch, mouse)
 	}
 	var shares []ui.Rect
-	for _, action := range []string{"phone.files", "phone.agents", "phone.tabs", "footer-more"} {
+	for _, action := range []string{"phone.files", "phone.agents", "footer-more"} {
 		r, ok := app.footerSegmentRect(action)
 		if !ok || r.Y != 26 || r.H != 2 || r.W < 7 {
 			t.Fatalf("dock destination %s: %+v (mounted %v)", action, r, ok)
 		}
 		shares = append(shares, r)
 	}
-	if save, ok := app.footerSegmentRect("phone.save"); !ok || save.X < shares[3].X+shares[3].W {
+	if save, ok := app.footerSegmentRect("phone.save"); !ok || save.X < shares[2].X+shares[2].W {
 		t.Fatalf("Save is not at the end of the dock: %+v", save)
 	}
 	paint := app.View().RenderContent()
@@ -165,7 +165,7 @@ func TestPhoneDrawerSlidesAndNavigates(t *testing.T) {
 		t.Fatalf("settled drawer at x=%d, pending frame %v", x, app.drawer.framePending)
 	}
 	paint := app.View().RenderContent()
-	for _, label := range []string{filepath.Base(root), "Files", "Agents", "Open tabs", "Terminal", "Git", "Command Palette", "Settings"} {
+	for _, label := range []string{filepath.Base(root), "Files", "Agents", "Errand", "Terminal", "Git", "Command Palette", "Settings"} {
 		if !strings.Contains(paint, label) {
 			t.Fatalf("drawer is missing %q:\n%s", label, paint)
 		}
@@ -292,9 +292,7 @@ func TestPhoneKeyboardOpensForLiveMarkdown(t *testing.T) {
 	}
 }
 
-// On a phone, Tabs in the dock shows the workspace overview across the
-// screen like any tab, not in a window that hides the header.
-func TestPhoneTabsFillTheScreen(t *testing.T) {
+func TestPhoneWorkspaceWithoutRetiredPage(t *testing.T) {
 	root := t.TempDir()
 	app := newEditorPaintApp(t, root)
 	wsOf(app).RootPath = root
@@ -303,23 +301,58 @@ func TestPhoneTabsFillTheScreen(t *testing.T) {
 	openEditorTabs(t, app, "sample.txt")
 	app.Update(tea.WindowSizeMsg{Width: 44, Height: 28})
 	useFinger(t, app, true)
-	tabs, ok := app.footerSegmentRect("phone.tabs")
+	if strings.Contains(app.View().RenderContent(), "Tabs") {
+		t.Fatal("obsolete shortcut on the touch dock")
+	}
+	app.openNavigationDrawer()
+	settleDrawer(t, app)
+	if strings.Contains(app.View().RenderContent(), "Open tabs") {
+		t.Fatal("obsolete drawer entry")
+	}
+	app.closeDrawerNow()
+	app.View()
+	more, ok := app.footerSegmentRect("footer-more")
 	if !ok {
-		t.Fatal("no Tabs in the dock")
+		t.Fatal("More is missing")
 	}
-	rowJourneyClick(t, app, tabs.X+1, tabs.Y, tea.MouseLeft)
-	if len(app.Win.FloatingGroupIDs()) != 0 {
-		t.Fatal("Tabs opened a window on a phone")
+	rowJourneyClick(t, app, more.X+more.W/2, more.Y, tea.MouseLeft)
+	// More dispatches the same message as a direct footer press.
+	messages := make(chan tea.Msg, 8)
+	t.Cleanup(installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg }))
+	chooseMenuItem(t, app, "Workspace")
+	select {
+	case msg := <-messages:
+		_, cmd := app.Update(msg)
+		runAppCommand(t, app, cmd)
+	case <-time.After(3 * time.Second):
+		t.Fatal("Workspace was not dispatched")
 	}
-	tab := app.panelTab(termdock.PanelWorkspace)
-	if tab == nil || app.Win.ActiveTab() == nil || app.Win.ActiveTab().ID != tab.ID {
-		t.Fatal("the workspace overview is not the shown tab")
+	app.View()
+	if len(app.Win.FloatingGroupIDs()) != 0 || app.mainPaneBounds().W != 44 {
+		t.Fatal("Workspace does not fill the phone")
 	}
-	paint := app.View().RenderContent()
-	if !strings.Contains(paint, "sample.txt") || app.headerScreen.ActionBounds("navigation.open").Empty() {
-		t.Fatalf("the overview does not list the open file under the header:\n%s", paint)
+	if app.hub.screen.Page("tabs") != nil || !strings.Contains(app.View().RenderContent(), "Notices") {
+		t.Fatal("wrong workspace pages")
 	}
-	if pane := app.mainPaneBounds(); pane.W != 44 {
-		t.Fatalf("the overview does not span the phone: %+v", pane)
+}
+
+func TestPhoneAgentDetailsFromHeader(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).Logger = stubLogger{}
+	id := addBackendTestOrchestrator(t, app)
+	t.Cleanup(wsOf(app).CloseAllSessions)
+	app.switchToAgentView(id)
+	hostOnBrowser(t, app)
+	paneJourneySize(app, 44, 28)
+	useFinger(t, app, true)
+	clickAgentSelector(t, app, shellheader.AgentAction)
+	chooseMenuItem(t, app, "Agent details")
+	app.View()
+	if len(app.Win.FloatingGroupIDs()) != 0 || !app.panelShown(termdock.PanelWorkspace) || app.hub.agents.detail == nil || app.hub.agents.detail.item.ID != "agent:"+id {
+		t.Fatal("phone details did not open in the Workspace panel")
+	}
+	rowJourneyKey(t, app, tea.KeyEsc)
+	if app.hub.agents.detail != nil || !app.panelShown(termdock.PanelWorkspace) {
+		t.Fatal("Back did not restore the Agents list")
 	}
 }

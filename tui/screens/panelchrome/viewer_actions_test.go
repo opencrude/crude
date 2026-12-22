@@ -9,10 +9,10 @@ import (
 	"testing"
 )
 
-func TestViewerStripUsesOneDisclosureAndPages(t *testing.T) {
+func TestViewerStripUsesOneDisclosureAndOverflow(t *testing.T) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	var strip ViewerStrip
-	var buttons []ui.Component
+	var buttons []ViewerTool
 	for i := range 15 {
 		b := NewViewerButton(ui.ComponentID(fmt.Sprint("b", i)), "pane", "act", "Zoom in", "+", "\uf00e", "+")
 		b.SetTokens(tokens)
@@ -33,10 +33,17 @@ func TestViewerStripUsesOneDisclosureAndPages(t *testing.T) {
 		t.Fatal("expected one disclosure and bare icons")
 	}
 	click := ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft})
-	strip.more.Handle(ui.EventContext{}, click)
-	layout()
-	if buttons[14].Bounds().Empty() || !buttons[0].Bounds().Empty() {
+	res := strip.more.Handle(ui.EventContext{}, click)
+	if res.Action == nil || res.Action.ID != MoreTools || res.Action.Payload != &strip || len(strip.hidden) != 11 || strip.hidden[10].ID() != buttons[14].ID() {
 		t.Fatal("last action unreachable")
+	}
+	for _, button := range strip.Children()[1:] {
+		if button.Bounds().H < 2 {
+			t.Fatal("crowded rail", button.Bounds())
+		}
+	}
+	if strip.NextFocus(buttons[3].ID(), "pane", false) != strip.more.ID() || strip.NextFocus(strip.more.ID(), "pane", false) != "pane" || strip.NextFocus("pane", "pane", true) != strip.more.ID() {
+		t.Fatal("focus left the visible rail")
 	}
 	strip.divider.Handle(ui.EventContext{}, click)
 	if layout().W != 33 || len(strip.Children()) != 1 {

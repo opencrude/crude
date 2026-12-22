@@ -74,6 +74,30 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			}
 			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
+	case coreprotocol.AgentReview, coreprotocol.ChildConnection:
+		var run func(context.Context) error
+		if request.Method == coreprotocol.AgentReview {
+			var in coreprotocol.AgentReviewRequest
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
+				return bad(err)
+			}
+			run = ws.PrepareAgentReview(in.AgentID, in.SessionID, in.Mode)
+		} else {
+			var in coreprotocol.ChildConnectionRequest
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
+				return bad(err)
+			}
+			run = ws.PrepareChildConnection(in.AgentID, in.SessionID, in.Choice)
+		}
+		if run == nil {
+			return done(coreprotocol.BoolResult{Error: "The agent changed. Open the menu again."})
+		}
+		return func(ctx context.Context) coreprotocol.Response {
+			if err := run(ctx); err != nil {
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
+			}
+			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
+		}, true
 	case coreprotocol.AgentPlanMode:
 		var in coreprotocol.AgentPlanModeRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -340,7 +364,7 @@ func ownerMutation(method string) bool {
 		return method != coreprotocol.CoreRestartInspect
 	}
 	switch method {
-	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
+	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentReview, coreprotocol.ChildConnection, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
 		coreprotocol.AgentPlanReviewOpen, coreprotocol.AgentPlanComment, coreprotocol.AgentPlanSettle,
 		coreprotocol.WorkspaceOverridesSet,
 		coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths:
@@ -354,7 +378,7 @@ func ownerOperation(method string) bool {
 		return true
 	}
 	switch method {
-	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
+	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentReview, coreprotocol.ChildConnection, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
 		coreprotocol.AgentPlanReviewOpen, coreprotocol.AgentPlanComment, coreprotocol.AgentPlanSettle,
 		coreprotocol.HistoryUndoScopes, coreprotocol.CommandViewOpen, coreprotocol.AgentPlanEvidence,
 		coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths, coreprotocol.GitCommitModel, coreprotocol.GitCommitMessage:

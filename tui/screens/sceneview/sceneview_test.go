@@ -148,6 +148,13 @@ func TestDragOrbitsAndRequestsMotionThenFullDetail(t *testing.T) {
 	if m = f.next(t); !m.frame.detail {
 		t.Fatal("release did not request full detail")
 	}
+	// A coalesced drag can arrive as just press and release.
+	cam := s.Camera()
+	host.Handle(tea.MouseClickMsg{X: 18, Y: 10, Button: tea.MouseMiddle})
+	host.Handle(tea.MouseReleaseMsg{X: 11, Y: 10, Button: tea.MouseMiddle})
+	if s.Camera().Target == cam.Target || s.Camera().Yaw != cam.Yaw || host.HasPointerCapture() {
+		t.Fatal("horizontal pan lost its release position")
+	}
 	// Right drag and Shift+left drag pan.
 	for _, click := range []tea.MouseClickMsg{{X: 10, Y: 10, Button: tea.MouseRight}, {X: 10, Y: 10, Button: tea.MouseLeft, Mod: tea.ModShift}, {X: 10, Y: 10, Button: tea.MouseMiddle}} {
 		cam := s.Camera()

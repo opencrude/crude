@@ -21,6 +21,8 @@ type Snapshot struct {
 	ReasoningMode                                       reasoning.Kind
 	Recovery                                            recovery.Status
 	Yolo                                                bool
+	ReviewOverride                                      string
+	PendingConnection                                   conversation.TurnIdentity
 	PlanMode                                            bool
 	// Goal is the main agent's session goal; children have none.
 	Goal *conversation.Goal

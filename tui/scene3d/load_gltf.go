@@ -16,7 +16,7 @@ import (
 // ReadResource reads a file that a 3D file refers to, such as the buffer of
 // a glTF file. rel is a slash-separated path relative to the folder of the 3D
 // file. The loader cleans rel and never asks for a path that leaves that
-// folder or names another host. ReadResource returns at most MaxBytes.
+// folder or names another host. The file viewer can supply a read-only mapping.
 type ReadResource func(rel string) ([]byte, error)
 
 // glbMagic starts every binary glTF file.
@@ -127,7 +127,11 @@ func LoadGLTF(data []byte, read ReadResource) (*Scene, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%w: %d bytes", ErrTooLarge, len(data))
 	}
-	l := &gltfLoader{read: read}
+	return loadGLTF(data, read, false)
+}
+
+func loadGLTF(data []byte, read ReadResource, file bool) (*Scene, error) {
+	l := &gltfLoader{read: read, file: file}
 	text := data
 	if bytes.HasPrefix(data, []byte(glbMagic)) {
 		var err error
@@ -193,6 +197,7 @@ type gltfLoader struct {
 	glb  bool
 	bin  []byte
 	read ReadResource
+	file bool
 
 	buffers  [][]byte
 	resolved []bool
@@ -367,7 +372,7 @@ func (l *gltfLoader) buffer(i int) ([]byte, error) {
 			return nil, fmt.Errorf("%w: buffer %d in %q: %w", ErrResource, i, rel, err)
 		}
 		l.external += len(data)
-		if len(data) > MaxBytes || l.external > MaxBytes {
+		if !l.file && (len(data) > MaxBytes || l.external > MaxBytes) {
 			return nil, fmt.Errorf("%w: the files that the model uses are larger than %d bytes", ErrTooLarge, MaxBytes)
 		}
 	}

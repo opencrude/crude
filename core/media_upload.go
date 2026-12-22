@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"crude/workspace/promptrefs"
@@ -21,11 +22,12 @@ type uploadOwner struct {
 	workspace string
 }
 type referenceUpload struct {
-	owner uploadOwner
-	input coreprotocol.ReferenceUploadCommand
-	store promptrefs.SessionStore
-	file  *os.File
-	next  int64
+	owner  uploadOwner
+	input  coreprotocol.ReferenceUploadCommand
+	store  promptrefs.SessionStore
+	file   *os.File
+	next   int64
+	expiry *time.Timer
 }
 
 // ReferenceUploads is the sole staging lifetime owner. Every call performs I/O
@@ -95,8 +97,38 @@ func (m *ReferenceUploads) remove(id string) {
 		return
 	}
 	delete(m.open, id)
+	if u.expiry != nil {
+		u.expiry.Stop()
+	}
 	_ = u.file.Close()
 	_ = os.Remove(u.file.Name())
+}
+
+// takeWorkspaceFile consumes the stage once. The durable files.import receipt,
+// not the staging token, owns any replay. Never read a caller-supplied path.
+func (m *ReferenceUploads) takeWorkspaceFile(owner uploadOwner, in coreprotocol.FileImportRequest) ([]byte, error) {
+	m.mu.Lock()
+	u := m.open[in.UploadID]
+	if u == nil || u.owner != owner || u.input.Purpose != coreprotocol.WorkspaceUpload ||
+		u.next != u.input.Size || u.input.Digest != in.Digest {
+		m.mu.Unlock()
+		return nil, errors.New("upload is incomplete or no longer available")
+	}
+	delete(m.open, in.UploadID)
+	u.expiry.Stop()
+	m.mu.Unlock()
+	defer func() {
+		_ = u.file.Close()
+		_ = os.Remove(u.file.Name())
+	}()
+	data := make([]byte, u.next)
+	if _, err := u.file.ReadAt(data, 0); err != nil {
+		return nil, err
+	}
+	if contentDigest(data) != in.Digest {
+		return nil, errors.New("file changed during upload")
+	}
+	return data, nil
 }
 
 // Detach is also the admission fence for delayed workers. An old epoch cannot
@@ -136,10 +168,13 @@ func (m *ReferenceUploads) run(ctx context.Context, owner coreprotocol.Owner, wo
 		}
 		return nil, err
 	}
-	if in.SessionID == "" {
+	if in.SessionID == "" && store != nil || in.SessionID != "" && store == nil {
 		return nil, errors.New("session is required")
 	}
 	if method == coreprotocol.ReferenceUploadBegin {
+		if (in.Purpose == coreprotocol.WorkspaceUpload) != (store == nil) {
+			return nil, errors.New("invalid upload destination")
+		}
 		if in.UploadID != "" || len(in.Data) != 0 || in.Offset != 0 || in.Size < 0 || in.Size > coreprotocol.ReferenceMaxBytes || !validDigest(in.Digest) {
 			return nil, errors.New("invalid upload size or digest")
 		}
@@ -155,6 +190,10 @@ func (m *ReferenceUploads) run(ctx context.Context, owner coreprotocol.Owner, wo
 			return nil, errors.New("upload quota is occupied")
 		}
 		switch in.Purpose {
+		case coreprotocol.WorkspaceUpload:
+			if in.Create != nil || in.ID != "" || in.Revision != "" || in.OriginalDigest != "" {
+				return nil, errors.New("workspace upload cannot carry reference metadata")
+			}
 		case coreprotocol.ReferenceUploadCreate:
 			if in.Create == nil || len(in.Create.Data) != 0 || in.Create.ServerPath != "" && !referenceCanNameSource(in.Create.Kind) ||
 				in.ID != "" || in.Revision != "" || in.OriginalDigest != "" {
@@ -185,6 +224,13 @@ func (m *ReferenceUploads) run(ctx context.Context, owner coreprotocol.Owner, wo
 		}
 		id := NewClientID()
 		m.open[id] = &referenceUpload{owner: key, input: in, store: store, file: file}
+		// The peer can vanish after verification, before sending a commit.
+		// A staged upload must not reserve its quota for the life of the shell.
+		m.open[id].expiry = time.AfterFunc(2*bulkTimeout, func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			m.remove(id)
+		})
 		return coreprotocol.ReferenceUploadResult{UploadID: id}, nil
 	}
 	u := m.open[in.UploadID]
@@ -210,6 +256,9 @@ func (m *ReferenceUploads) run(ctx context.Context, owner coreprotocol.Owner, wo
 		u.next += int64(n)
 		return coreprotocol.ReferenceUploadResult{UploadID: in.UploadID, Next: u.next}, nil
 	case coreprotocol.ReferenceUploadCommit:
+		if u.store == nil {
+			return nil, errors.New("workspace upload requires a file import")
+		}
 		if len(in.Data) != 0 || in.Offset != 0 || u.next != u.input.Size {
 			return nil, errors.New("upload is incomplete")
 		}

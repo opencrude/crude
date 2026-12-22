@@ -18,13 +18,13 @@ a message, because agent programs have their own commands ([ACP](acp.md)). The c
 (Ctrl+Alt+P) lists global commands with their live shortcuts; there is no
 Help window and no `/model` (model choice lives in `/settings`). The palette adds Nerd Font icons when enabled. Otherwise it shows
 command names without extra icons. Like the palettes of other IDEs, it follows
-the context. **Recently used** lists the last five commands run from the
+the context. **Background Jobs** opens the workspace job list when there is running or recent work. **Recently used** lists the last five commands run from the
 palette in this window, newest first; they are not repeated in their own
 group, and a query ranks equal matches in the same order. The **Editor** group
 (`paletteEditorCommands`: Save, Find, Replace, Go to Line, formatting, Go to
 Definition and the other language commands, Ask Crude, plan comments and
 Editor actions) appears only while the active tab is an open editor, and acts
-on that editor through the same owner as its keys. Groups keep a deliberate
+on that editor through the same owner as its keys. Paged files also offer Go to Line through the same prompt as Ctrl+G. Groups keep a deliberate
 order (`paletteOrder`) with common commands first, and search ranks an exact
 label, then a prefix, then a word. A command that cannot act now is not
 listed: Attach File, Compose Prompt, Copy Last Reply and the session's skills
@@ -464,7 +464,13 @@ general cron service; a bare `/loop` inspects rather than invents a task.
 
 ## Status rows
 
-Plan mode, YOLO, goal and loop changes are transcript rows owned by the session,
+The agent header calls YOLO **Full Access**. It uses the `/yolo` confirmation,
+including for pending approvals. The palette's **Agent Controls** opens the
+same choices from the keyboard. Disabling `/yolo` returns to the preceding
+review choice. **Manual** and **Auto Review** leave Full Access and select a
+review choice for this live session only.
+
+Plan mode, access, goal and loop changes are transcript rows owned by the session,
 never by a shell: the session stores each in `session_status_rows` and sends
 it as a `status_row` event (`recordStatusRow`), so every shell shows it and a
 reopened session hydrates the same rows in time order (`statusRowView` serves

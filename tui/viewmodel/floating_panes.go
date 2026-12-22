@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -110,8 +111,7 @@ func (m *App) openTabInWindow(id window.TabID) {
 		return
 	}
 	if m.phoneChrome() {
-		// A phone has no room for windows: the tab fills the screen, and
-		// Tabs or the drawer brings back the others.
+		// A phone has no room for windows. Show the tab at full width.
 		m.Win.SwitchTo(m.Win.IndexOf(id))
 		m.handleTabSwitch()
 		m.forceFrame()
@@ -143,32 +143,10 @@ func (m *App) openAgentInWindow(agentID string) {
 // openFileInWindow opens a file's editor tab in its own window. A live
 // (core-backed) document lands asynchronously and floats when it lands.
 func (m *App) openFileInWindow(path string) tea.Cmd {
-	if viewerFilePath(path) {
-		cmd := m.openPaneFiles([]string{path}, m.Win.DockedGroup())
-		if cmd == nil {
-			return nil
-		}
-		return func() tea.Msg {
-			msg := cmd().(paneFilesOpenedMsg)
-			msg.window = true
-			return msg
-		}
-	}
-	if _, connected := m.ws.(shellport.LiveDocuments); connected {
-		if tab := m.EditorState.Tabs[path]; tab == nil || !tab.Editor.IsOpen() {
-			cmd := m.openPaneFiles([]string{path}, m.Win.DockedGroup())
-			if cmd == nil {
-				return nil
-			}
-			return func() tea.Msg {
-				msg, ok := cmd().(paneFilesOpenedMsg)
-				if !ok {
-					return nil
-				}
-				msg.window = true
-				return msg
-			}
-		}
+	_, connected := m.ws.(shellport.LiveDocuments)
+	tab := m.EditorState.Tabs[path]
+	if viewerFilePath(path) || connected && (tab == nil || !tab.Editor.IsOpen()) {
+		return m.openPaneWindow(path, paneFileOptions{})
 	}
 	cmd, err := m.openEditorTab(path)
 	if err != nil {
@@ -179,6 +157,11 @@ func (m *App) openFileInWindow(path string) tea.Cmd {
 		m.openTabInWindow(tab.ID)
 	}
 	return cmd
+}
+
+func (m *App) openPaneWindow(path string, options paneFileOptions) tea.Cmd {
+	options.window = true
+	return m.preparePaneFiles(context.Background(), []string{path}, m.Win.DockedGroup(), options)
 }
 
 // windowSurface is the workspace surface a window holds alone, if any.

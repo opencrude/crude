@@ -8,10 +8,19 @@
 output. Workspace and session code admit exact calls; `workspace/fileio` owns
 files and does not launch agent commands.
 
-- The background-jobs session deck opens passively; each running row has a
-  native Output and Stop buttons. Output remains available on retained
-  finished rows. Explicit button interaction retains keyboard focus;
-  Esc returns it to the composer. Finished rows have no termination target.
+- The activity line shows **Jobs** and the running count. A notice never opens
+  the deck or interrupts typing. Click the count to show or hide the workspace
+  list in this chat. **Background Jobs** in the command palette focuses it,
+  including from a file tab. One screen aggregates the complete inventories
+  of open sessions. Each update replaces only its session. Show agent names
+  when the rows have different owners. Keep the start order as jobs settle.
+- Short decks keep whole rows and page by wheel, Page Up/Down, row navigation
+  or the two arrows. The page range replaces the column headings. Select all
+  includes the other pages. Stop acts only on a running job. Output and the
+  conversation link stay available for 15 seconds after settlement. Esc clears
+  selection before it closes the list. Neither closing the list nor switching
+  tabs stops a job. **Stop** on the activity line acts on the agent run, not
+  on a command row.
 - A successful turn with live commands shows **Background** instead of a
   completion check. The terminal icon is steady: the agent can accept input
   and a command result can wake it. The last job restores the check only if

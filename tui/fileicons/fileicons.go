@@ -15,6 +15,8 @@ import (
 const (
 	Folder     = "\uf07b"
 	OpenFolder = "\uf07c"
+	// SettingsGear is the other fixed reference for the rail's painted icon axis.
+	SettingsGear = "\ueb51"
 )
 
 // NerdFont applies an explicit choice or uses the process-wide font probe.
@@ -54,6 +56,16 @@ func CrudeFont(choice *bool) bool {
 func SixelCellAspect() float64 {
 	if f := detected.Load(); f != nil {
 		return f.sixelAspect
+	}
+	return 0
+}
+
+// RailIconCenter returns the optical center of the terminal's rail icons,
+// measured from their origin in cell units. Zero means no measured face.
+// This affects only pixel artwork, never text width or hit geometry.
+func RailIconCenter() float64 {
+	if f := detected.Load(); f != nil {
+		return f.railCenter
 	}
 	return 0
 }
@@ -98,6 +110,7 @@ func Warm() { warm() }
 type fontSupport struct {
 	nerd, crude bool
 	sixelAspect float64
+	railCenter  float64
 }
 
 // probeFonts reads the terminal's profile once for both. A terminal name or

@@ -258,3 +258,22 @@ func TestRenderIsDeterministicAcrossBands(t *testing.T) {
 		}
 	}
 }
+
+// The solid shortcut must retain even a subpixel triangle if it covers
+// a pixel center. Wireframe edges are not subject to that test.
+func TestSubpixelSampleCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		a, b, c float64
+		want    bool
+	}{{.49, .51, .5, true}, {.5, .5, .5, true}, {.52, 1, 1.49, false}, {-.5, -.51, -.4, false}, {7.49, 7.51, 7.6, true}, {8.5, 9, 10, false}} {
+		if coversSample(tc.a, tc.b, tc.c, 8) != tc.want {
+			t.Fatalf("sample test failed for %+v", tc)
+		}
+	}
+	m := &Mesh{Positions: []Vec3{{-.01, -.01, 0}, {.01, -.01, 0}, {0, .01, 0}}, Triangles: [][3]uint32{{0, 1, 2}}, Color: red}
+	scene := &Scene{Meshes: []*Mesh{m}}
+	img := NewRenderer().Render(scene, frontCamera(2), Options{Width: 101, Height: 101, Light: flatLight, Background: bg})
+	if got := img.RGBAAt(50, 50); got != red {
+		t.Fatalf("missed subpixel face %v", got)
+	}
+}

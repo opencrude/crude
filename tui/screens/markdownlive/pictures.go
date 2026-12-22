@@ -50,26 +50,24 @@ type pictureRequest struct {
 	editing bool
 }
 
+type picturePlace struct {
+	offset           int
+	kind             pictureKind
+	display, fromEnd bool
+}
+
 // places names where a request is in its document, by the bytes before it
 // and by the bytes after it. Headings have none: their pictures are their
 // text, so an old one is never a stand-in.
-func (r pictureRequest) places() [2]string {
+func (r pictureRequest) places() [2]picturePlace {
 	if r.kind == kindHeading || r.head == 0 {
-		return [2]string{}
+		return [2]picturePlace{}
 	}
-	prefix := string([]byte{byte('0' + r.kind), boolByte(r.display)})
-	return [2]string{prefix + "<" + strconv.Itoa(r.head), prefix + ">" + strconv.Itoa(r.tail)}
+	return [2]picturePlace{{r.head, r.kind, r.display, false}, {r.tail, r.kind, r.display, true}}
 }
 
 func (r pictureRequest) inlineFormula() bool {
 	return !r.display && (r.kind == kindMath || r.kind == kindTypst)
-}
-
-func boolByte(b bool) byte {
-	if b {
-		return 'd'
-	}
-	return 'i'
 }
 
 // errorSettle is how long a failure of a drawing being typed in waits. An
@@ -95,9 +93,10 @@ func (r pictureRequest) key() string {
 		b.WriteByte(':')
 		b.WriteString(imagepreview.TextKey(r.preamble))
 	}
-	b.WriteString(strconv.Itoa(r.maxCols))
+	var digits [24]byte
+	b.Write(strconv.AppendInt(digits[:0], int64(r.maxCols), 10))
 	b.WriteByte('x')
-	b.WriteString(strconv.Itoa(r.maxRows))
+	b.Write(strconv.AppendInt(digits[:0], int64(r.maxRows), 10))
 	b.WriteByte('|')
 	b.WriteString(imagepreview.TextKey(r.source))
 	return b.String()
@@ -118,6 +117,7 @@ type pictureResult struct {
 	text    []string
 	err     string
 	pending bool
+	waitKey string // the actual cache key, including any narrower refit
 	// stale marks the last drawing of the same place, shown while the
 	// changed source draws. It is never a loading animation.
 	stale bool
@@ -177,11 +177,11 @@ type pictureCache struct {
 	// mathText caches the Unicode text of formulas.
 	mathText map[string][]string
 	// drawn maps each place to the last drawing used there by layout.
-	drawn map[string]string
+	drawn map[picturePlace]string
 	// wanted maps each place to the key asked for there last. A worker
 	// skips a queued job that a newer request at its place replaced.
 	// Guarded by mu.
-	wanted map[string]string
+	wanted map[picturePlace]string
 }
 
 type pictureQueue struct {
@@ -200,7 +200,7 @@ type pictureJob struct {
 	gen    uint64
 	key    string
 	req    pictureRequest
-	places [2]string
+	places [2]picturePlace
 }
 
 // maxPictureWorkers bounds general work, separate from inline and diagram jobs.
@@ -208,7 +208,7 @@ const maxPictureWorkers = 3
 
 func newPictureCache(deliver func(tea.Msg)) *pictureCache {
 	return &pictureCache{deliver: deliver, entries: map[string]*pictureEntry{}, mathText: map[string][]string{},
-		drawn: map[string]string{}, wanted: map[string]string{}}
+		drawn: map[picturePlace]string{}, wanted: map[picturePlace]string{}}
 }
 
 // setSource starts over with a new picture source.
@@ -270,7 +270,7 @@ func (p *pictureCache) lookup(r pictureRequest) pictureResult {
 			// A drawing can appear at several positions. Only a lookup at
 			// the current position may change its stand-in, not a late
 			// result from an earlier edit at the same byte offset.
-			if e.res.picture != nil && places[0] != "" {
+			if e.res.picture != nil && places[0].offset != 0 {
 				if len(p.drawn) > 4*maxPictureEntries {
 					clear(p.drawn)
 				}
@@ -281,7 +281,7 @@ func (p *pictureCache) lookup(r pictureRequest) pictureResult {
 		p.want(places, key)
 		return p.standIn(r, places, e.res)
 	}
-	res := pictureResult{pending: true}
+	res := pictureResult{pending: true, waitKey: key}
 	p.entries[key] = &pictureEntry{res: res, lastUse: p.use}
 	p.trim()
 	p.want(places, key)
@@ -290,8 +290,8 @@ func (p *pictureCache) lookup(r pictureRequest) pictureResult {
 }
 
 // want records the newest key asked for at each place.
-func (p *pictureCache) want(places [2]string, key string) {
-	if places[0] == "" {
+func (p *pictureCache) want(places [2]picturePlace, key string) {
+	if places[0].offset == 0 {
 		return
 	}
 	p.mu.Lock()
@@ -304,9 +304,9 @@ func (p *pictureCache) want(places [2]string, key string) {
 
 // standIn returns the newest drawing of the same place while r draws, so
 // an edit never swaps the drawing for a loading block. It must still fit.
-func (p *pictureCache) standIn(r pictureRequest, places [2]string, pending pictureResult) pictureResult {
+func (p *pictureCache) standIn(r pictureRequest, places [2]picturePlace, pending pictureResult) pictureResult {
 	for _, place := range places {
-		if place == "" {
+		if place.offset == 0 {
 			continue
 		}
 		key, ok := p.drawn[place]
@@ -318,7 +318,7 @@ func (p *pictureCache) standIn(r pictureRequest, places [2]string, pending pictu
 			continue
 		}
 		e.lastUse = p.use
-		return pictureResult{picture: e.res.picture, reverse: e.res.reverse, baseline: e.res.baseline, stale: true}
+		return pictureResult{picture: e.res.picture, reverse: e.res.reverse, baseline: e.res.baseline, stale: true, waitKey: pending.waitKey}
 	}
 	return pending
 }
@@ -327,7 +327,7 @@ func (p *pictureCache) standIn(r pictureRequest, places [2]string, pending pictu
 // Called with mu held.
 func (p *pictureCache) superseded(job pictureJob) bool {
 	for _, place := range job.places {
-		if want, ok := p.wanted[place]; place != "" && ok && want != job.key {
+		if want, ok := p.wanted[place]; place.offset != 0 && ok && want != job.key {
 			return true
 		}
 	}

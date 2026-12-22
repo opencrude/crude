@@ -86,12 +86,12 @@ text/emoji variation pairs, BMP media/control and geometric symbols, persistent
 Nerd Font rail glyphs, and complex language graphemes. Other private-use
 glyphs, such as dynamic file icons and the Errand ring cells of Crude RTL, take
 the measured ambiguous width of their class; they are not added to the corpus.
-Without a native picture, the header paints the font ring only while each of
+Without a native picture, the rail paints the font ring only while each of
 its three cells measures one column. Otherwise it keeps the Braille ring.
-The native ring uses ordinary picture placeholders. Unqualified `⏺` is an
-important exact probe: some terminal/font grids render it in one cell despite
-Unicode's default two-cell emoji presentation; an unmeasured mismatch leaves a
-one-cell stale tail on every changed editor or chat row containing it.
+The native ring uses ordinary picture placeholders. The probe measures `⏺`
+and `🛡` separately from their explicit text and emoji forms. A one-column
+overestimate moves the rest of the row left on the terminal and can leave an
+old character in the scrollbar column.
 Supporting terminals never display the scratch writes because synchronized
 output brackets them; save/erase/restore protects legacy terminals.
 
@@ -146,30 +146,33 @@ line per caret; both input forms use the same profile and grapheme boundaries.
 | VS15 text presentation | terminal/profile dependent |
 | CJK and fullwidth text | 2 |
 | `☰` and U+2630-U+2637 trigrams | measured, initial guess 2 |
-| Emoji, VS16 emoji, flags, ZWJ emoji | normally 2; measured legacy grids may be wider |
+| Text-default pictographs, such as `🛡` and `🛠` | normally 1 |
+| Emoji-default symbols, VS16 emoji, skin-tone sequences, flags, ZWJ emoji | normally 2; measured legacy grids may be wider |
 | Nonspacing mark attached to a base | 0 additional cells |
 
 Unicode 16 changed U+2630-U+2637 from neutral to wide. This is exactly why OS,
 `TERM`, `TERM_PROGRAM`, and `WT_SESSION` are hints rather than width contracts.
 The terminal or multiplexer measurement wins.
 
-Unqualified emoji can intentionally remain narrow. Use a fully-qualified
-emoji with U+FE0F when a two-cell emoji presentation is required, for example
-`♻️` rather than `♻`.
+Use the Unicode width table for bare pictographs. Do not mark an entire
+block as wide: `🛡` and `🛫` are in the same block but have different default
+widths. U+FE0F requests emoji presentation (`🛡️`). Preserve the original
+cluster in messages, selection and copy.
 
 ## Rendering Pipeline
 
 ```
-Widget ANSI string
+Widget text or styled spans
     -> VisibleWidth / FirstGrapheme
     -> surface cells (multi-column cells have Width-1 continuations)
-    -> compositor ANSI output
-    -> Bubble Tea / ultraviolet with GraphemeWidth
+    -> compositor direct cells with measured widths
+    -> Bubble Tea / ultraviolet
     -> terminal
 ```
 
-Cell metadata is lost when the compositor emits ANSI. Ultraviolet parses the
-bytes again, so all layers must call the same `x/ansi` grapheme path.
+The main frame preserves cell widths through `PresentSurface`. Explicit ANSI
+consumers must parse the bytes again, so both paths use the same `x/ansi`
+grapheme method.
 
 Right-to-left text reaches this pipeline already arranged
 ([bidi](bidi.md)): cells move as whole blocks and joined Arabic letters are
@@ -226,6 +229,8 @@ Key coverage:
 | Test | Protects |
 |------|----------|
 | `tui/rendering/TestEmojiGraphemeWidth` | basic grapheme widths |
+| `third_party/xansi/TestPictographPresentationWidths` | narrow symbols, wide emoji sequences and measured overrides in strings and bytes |
+| `tui/viewmodel/TestNativeStreamingAssistantMatchesPresentedFrame` | emitted chat text and scrollbar cells match the terminal during streaming and after completion |
 | `third_party/bubbletea/TestTerminalWidthProbeBuildsMeasuredProfile` | CPR measurements become one shared profile |
 | `third_party/bubbletea/TestTerminalWidthProbePreservesMeasurementsAfterClassFallback` | class fallbacks cannot override exact measurements or shift rendered row sentinels |
 | `third_party/xansi/TestTrigramWidthUsesModernGuessThenTerminalMeasurement` | runtime correction replaces OS policy |

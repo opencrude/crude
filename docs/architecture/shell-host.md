@@ -134,7 +134,7 @@ content. A finger on a phone-width screen (`App.phoneChrome`) also gets:
   Back moves to the leading edge, the title takes the centre and Menu moves
   to the other edge. Files and the activity lists have no split handle;
   selectable activity rows have two lines;
-- a touch dock (`footerRows`): Files, Agents, Tabs and More, plus Edit and
+- a touch dock (`footerRows`): Files, Agents and More, plus Edit and
   Save for a file. The actions divide the whole width into equal targets.
   On tall screens the three-row hit area holds a selection mark, an icon
   and a label. A notice takes the first row. A narrow strip uses icons only.

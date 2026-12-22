@@ -27,10 +27,10 @@ func TestBackgroundJobsPaintsCommandDetailsAcrossThemesAndSizes(t *testing.T) {
 			buf := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buf)
 			painted := bufferText(buf)
-			if title, _, _ := strings.Cut(painted, "\n"); strings.TrimSpace(title) != "Background jobs" {
-				t.Fatalf("idle jobs title: %q", title)
+			if strings.Contains(painted, "Background jobs") {
+				t.Fatal("the activity title was repeated")
 			}
-			for _, want := range []string{"Background jobs", "JOB", "Output"} {
+			for _, want := range []string{"JOB", "Output"} {
 				if !strings.Contains(painted, want) {
 					t.Fatalf("size=%#v missing %q:\n%s", size, want, painted)
 				}
@@ -151,7 +151,7 @@ func TestActivationHasProgressAndExactControlsWithoutProcessTelemetry(t *testing
 		host.Resize(width, 8)
 		buf := surface.NewCellBuffer(width, 8)
 		host.Paint(buf)
-		row := strings.Split(bufferText(buf), "\n")[4]
+		row := strings.Split(bufferText(buf), "\n")[2]
 		// Connecting never suggests measurable progress, even with room.
 		if strings.Contains(row, "──") || !strings.Contains(row, "◜ Connecting") || !strings.Contains(row, "Output") || (!strings.Contains(row, "Stop") && !strings.Contains(row, string(ui.FirstRune(screen.tokens.Glyphs().Close, 'x')))) {
 			t.Fatalf("%d missing controls or progress: %s", width, row)
@@ -166,7 +166,7 @@ func TestActivationHasProgressAndExactControlsWithoutProcessTelemetry(t *testing
 		screen.SetJobs([]Job{job}, now)
 		host.MarkLayout()
 		host.Paint(buf)
-		row = strings.Split(bufferText(buf), "\n")[4]
+		row = strings.Split(bufferText(buf), "\n")[2]
 		if strings.Contains(row, "──") || strings.Contains(row, "Stop") || !strings.Contains(row, "Output") {
 			t.Fatalf("settled controls: %s", row)
 		}
@@ -212,19 +212,19 @@ func TestJobAnimationsFollowPhaseWithoutMovingLabels(t *testing.T) {
 			return strings.Split(bufferText(buf), "\n")
 		}
 		first := paint(0)
-		status := strings.Index(first[2], "STATUS")
+		status := strings.Index(first[0], "STATUS")
 		for _, step := range []struct {
 			frame    int
 			arc, dot rune
 		}{{0, '◜', '●'}, {160, '◝', '●'}, {320, '◞', '●'}, {400, '◞', '○'}, {480, '◟', '○'}, {800, '◝', '●'}} {
 			lines := paint(step.frame)
 			for y, want := range []rune{step.dot, step.arc, step.arc, step.arc, step.dot, step.dot, step.dot, []rune(ui.SuccessIcon.ForFont(screen.tokens.NerdFont()))[0]} {
-				y += 4
+				y += 2
 				row, baseline := []rune(lines[y]), []rune(first[y])
 				if row[status] != want || string(row[status+1:]) != string(baseline[status+1:]) {
 					t.Fatalf("%d: frame %d: want %c and the same label and controls: %s", width, step.frame, want, lines[y])
 				}
-				if y != 6 && (strings.Contains(lines[y], "──") || strings.ContainsRune(lines[y], '%')) {
+				if y != 4 && (strings.Contains(lines[y], "──") || strings.ContainsRune(lines[y], '%')) {
 					t.Fatalf("%d: row without a measured download painted progress: %s", width, lines[y])
 				}
 			}
@@ -236,8 +236,8 @@ func TestJobAnimationsFollowPhaseWithoutMovingLabels(t *testing.T) {
 		after := paint(0)
 		jobs[2].Progress.Current = 9
 		for _, operand := range []string{"STATUS", "TIME", "HANDLE"} {
-			if strings.Index(before[2], operand) != strings.Index(after[2], operand) {
-				t.Fatalf("%d: %s jumped when progress crossed 10%%:\n%s\n%s", width, operand, before[2], after[2])
+			if strings.Index(before[0], operand) != strings.Index(after[0], operand) {
+				t.Fatalf("%d: %s jumped when progress crossed 10%%:\n%s\n%s", width, operand, before[0], after[0])
 			}
 		}
 		barColumn := func(line string) int {
@@ -247,13 +247,13 @@ func TestJobAnimationsFollowPhaseWithoutMovingLabels(t *testing.T) {
 			}
 			return rendering.VisibleWidth(text)
 		}
-		if !strings.Contains(after[6], "48%") || barColumn(before[6]) != barColumn(after[6]) || width >= 160 && barColumn(after[6]) < 0 {
-			t.Fatalf("%d: measured progress was lost or moved the bar:\n%s\n%s", width, before[6], after[6])
+		if !strings.Contains(after[4], "48%") || barColumn(before[4]) != barColumn(after[4]) || width >= 160 && barColumn(after[4]) < 0 {
+			t.Fatalf("%d: measured progress was lost or moved the bar:\n%s\n%s", width, before[4], after[4])
 		}
 		if w := screen.columns.barW; w > 0 {
 			filled := 0
 			for x := screen.columns.barX; x < screen.columns.barX+w; x++ {
-				if buf.Get(x, 6).FG == screen.tokens.Color(ui.ColorAccent2) {
+				if buf.Get(x, 4).FG == screen.tokens.Color(ui.ColorAccent2) {
 					filled++
 				}
 			}

@@ -680,9 +680,16 @@ func (r *Runtime) workspaceForEntry(ctx context.Context, id, root string, fileOn
 	}
 }
 
+// A peer can retain a private draft even after it disconnects. Once a
+// second attachment has seen the session, a tab close is only a local hide.
+type sessionCreator struct {
+	owner  coreprotocol.Owner
+	shared bool
+}
+
 type actor struct {
 	// Session creators are exact transport epochs, never the focused shell.
-	creators       map[string]coreprotocol.Owner
+	creators       map[string]sessionCreator
 	privateClosing []string
 	// activity is the last activity this actor's goroutine sampled for the
 	// workspace overview. A read that finds the actor busy reports it instead
@@ -1158,6 +1165,12 @@ func (a *actor) runCommand(command actorCommand) (retired bool) {
 			a.ws.LiveDocuments.SetFileOnlyOwner(document.Owner{ClientID: command.attach.Owner.ClientID, Epoch: command.attach.Owner.Epoch})
 		}
 		a.fileWatch.Attach(command.attach.Owner)
+		for id, creator := range a.creators {
+			if creator.owner != command.attach.Owner && !creator.shared {
+				creator.shared = true
+				a.creators[id] = creator
+			}
+		}
 		a.subscribers[command.attach] = struct{}{}
 		a.evaluateAttention(time.Now())
 		command.view <- a.snapshot()
@@ -1548,7 +1561,7 @@ func (a *actor) sessionSnapshots() []coreprotocol.SessionSnapshot {
 		s := coreprotocol.SessionSnapshot{ID: owner.SessionID, AgentID: owner.AgentID, CreatedAt: owner.CreatedAt, HistoryBefore: owner.HistoryBefore}
 		s.Incognito = owner.Incognito
 		if owner.CanIncognito && owner.AgentState != nil && owner.AgentState.TurnIdentity.Generation == 0 {
-			s.Creator = a.creators[owner.SessionID]
+			s.Creator = a.creators[owner.SessionID].owner
 		}
 		if owner.Settings != nil {
 			effective := owner.Settings.Effective
@@ -1635,7 +1648,8 @@ func (a *actor) startJob(command actorCommand) bool {
 		command.result <- rpccall.Fault(request, "restore_busy", "history restore owns admission; input and work are retained")
 		return true
 	}
-	lifecycle := request.Method == coreprotocol.AgentRename || request.Method == coreprotocol.SessionIncognito || request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.TerminateAgent
+	closeAgent := request.Method == coreprotocol.TerminateAgent || request.Method == coreprotocol.CloseUnusedAgent
+	lifecycle := request.Method == coreprotocol.AgentRename || request.Method == coreprotocol.SessionIncognito || request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || closeAgent
 	input := request.Method == coreprotocol.SubmitInput
 	service, serviceKnown := a.prepareService(request)
 	resource, resourceKnown := a.prepareClientResource(request, command.client)
@@ -1788,7 +1802,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		}
 	} else if request.Method == coreprotocol.SessionIncognito {
 		var input coreprotocol.IncognitoRequest
-		if err := rpccall.DecodeRequest(request, &input); err != nil || request.Owner.Epoch == 0 || a.creators[input.SessionID] != request.Owner {
+		if err := rpccall.DecodeRequest(request, &input); err != nil || request.Owner.Epoch == 0 || a.creators[input.SessionID].owner != request.Owner {
 			return fail(rpccall.Fault(request, "incognito_unavailable", "Use a new empty agent in this window."))
 		}
 		id := input.SessionID
@@ -1814,13 +1828,13 @@ func (a *actor) startJob(command actorCommand) bool {
 				}
 				a.ws.ApplyIncognito(id, input.Enabled)
 				a.broadcast(coreprotocol.Change{Sessions: true, Agents: []string{a.ws.SessionsByID[id].AgentID}})
-				if a.creators[id] != request.Owner {
+				if a.creators[id].owner != request.Owner {
 					a.retireIncognito(id)
 				}
 				return rpccall.Respond(request, coreprotocol.Empty{})
 			}
 		}
-	} else if request.Method == coreprotocol.TerminateAgent {
+	} else if closeAgent {
 		var input coreprotocol.AgentRequest
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return fail(rpccall.Fault(request, "invalid_request", err.Error()))
@@ -1829,28 +1843,45 @@ func (a *actor) startJob(command actorCommand) bool {
 		if node == nil || node.State == nil || node.State.TurnIdentity.Generation != input.Generation {
 			return fail(rpccall.Fault(request, "stale_generation", "agent generation changed"))
 		}
-		if workspace.SessionIsErrand(a.ws.SessionForAgent(input.AgentID)) {
+		owner := a.ws.SessionForAgent(input.AgentID)
+		if workspace.SessionIsErrand(owner) {
 			return fail(rpccall.Fault(request, "agent_permanent", "Workspace Errand cannot be terminated"))
 		}
-		if node.Parent == nil {
-			if owner := a.ws.SessionForAgent(input.AgentID); owner != nil {
-				if owner.Incognito {
-					for c := range a.subscribers {
-						if c.Owner == a.creators[owner.SessionID] {
-							c.forgetPrivate(owner.SessionID)
-						}
-					}
-				}
-				delete(a.creators, owner.SessionID)
+		unused := request.Method == coreprotocol.CloseUnusedAgent
+		var op *workspace.AgentCloseOperation
+		if unused {
+			if owner != nil && request.Owner.Epoch != 0 && a.validClient(command.client) &&
+				a.creators[owner.SessionID] == (sessionCreator{owner: request.Owner}) {
+				op = a.ws.PrepareUnusedAgentClose(input.AgentID)
 			}
+			if op == nil {
+				return fail(rpccall.Respond(request, coreprotocol.DecisionResult{}))
+			}
+		} else {
+			op = a.ws.PrepareAgentClose(input.AgentID)
 		}
-		op := a.ws.PrepareAgentClose(input.AgentID)
 		a.lifecycle = true
 		run = func() func() coreprotocol.Response {
-			op.Run()
+			if unused {
+				if !op.RunIfUnused(jobCtx) {
+					return func() coreprotocol.Response { return rpccall.Respond(request, coreprotocol.DecisionResult{}) }
+				}
+			} else {
+				op.Run()
+			}
 			return func() coreprotocol.Response {
 				if !a.ws.ApplyAgentClose(op) {
 					return rpccall.Fault(request, "stale_generation", "agent owner changed during close")
+				}
+				if node.Parent == nil && owner != nil {
+					if owner.Incognito {
+						for c := range a.subscribers {
+							if c.Owner == a.creators[owner.SessionID].owner {
+								c.forgetPrivate(owner.SessionID)
+							}
+						}
+					}
+					delete(a.creators, owner.SessionID)
 				}
 				a.ws.ForgetAgentInventory(input.AgentID)
 				a.broadcast(coreprotocol.Change{Agents: []string{input.AgentID}, Sessions: node.Parent == nil})
@@ -1895,9 +1926,9 @@ func (a *actor) startJob(command actorCommand) bool {
 				}
 				if request.Method == coreprotocol.NewSession && a.validClient(command.client) {
 					if a.creators == nil {
-						a.creators = make(map[string]coreprotocol.Owner)
+						a.creators = make(map[string]sessionCreator)
 					}
-					a.creators[out.SessionID] = request.Owner
+					a.creators[out.SessionID] = sessionCreator{owner: request.Owner, shared: len(a.subscribers) > 1}
 				}
 				retire := false
 				if private != nil {

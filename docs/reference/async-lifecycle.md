@@ -45,6 +45,17 @@ status worker, not an RPC on Update.
   Only a current owner/generation result changes tabs or tree rows. Connected
   success explicitly reloads the affected parent through the core browse port,
   including dot-folders; it never relies on watcher delivery or client disk.
+- Desktop drops retain one window, pane, workspace generation and draft
+  owner. Terminal offers have an inactivity deadline. File reads and bulk
+  transfers run on joined workers. Update samples byte counts and accepts
+  only the current item. Stop and teardown cancel the transfer. Each
+  successful file has its own commit; a late completion never opens in a
+  new workspace or inserts an attachment into another draft.
+- An outgoing gesture belongs to the captured tree row or tab. Only a
+  matching live drag may hand the pointer to the OS. Native work runs on
+  the client I/O lifetime, not Update. A desktop window request uses a
+  separate acknowledgement and rechecks the original pane, resource and
+  unsaved state before going through ordinary close.
 - **Clipboard and picker I/O never run in `Update`.** Clipboard requests use
   the App-owned FIFO worker and carry the initiating control and workspace
   generation. Bubble Tea can deliver command notifications out of order; the
@@ -317,7 +328,12 @@ not keep writing caller-owned result memory after the caller has returned.
   `collaboration.RetireUnreferencedSession` proves no run/event/delivery/
   artifact/claim/child refers to its agents (it then removes those directory
   rows). The workspace forgets a `Pruned()` session's registry row and name;
-  it never re-registers a deleted DB. The legacy file journal is removed: undo
+  it never re-registers a deleted DB. Automatic close of an unused new tab
+  uses `CloseUnused` on a worker. It takes the idle admission lease, checks
+  retained context and collaboration, then sets closing before releasing
+  admission. It never uses the explicit Stop path. Normal shutdown joins
+  optional memory maintenance and rechecks durable references before pruning.
+  The legacy file journal is removed: undo
   is Local History operation receipts only.
 - **Launcher workspace scans are bounded and leak nothing.**
   `projectstore.ReadInfo` cancels queries and joins their actual SQL handles

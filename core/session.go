@@ -164,7 +164,7 @@ func (c *Connection) unbind(conn corewire.Conn) {
 	for id, a := range private {
 		select {
 		case a.commands <- actorCommand{inspect: func() {
-			if a.creators[id] == c.Owner {
+			if a.creators[id].owner == c.Owner {
 				delete(a.creators, id)
 				a.retireIncognito(id)
 			}

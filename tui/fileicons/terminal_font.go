@@ -13,19 +13,43 @@ import (
 // installedNerdFont reports whether family is an installed Nerd Font with
 // the version 3 glyph layout that Crude's icons use. Version 3 moved the
 // Material Design icons, so an older Nerd Font would show wrong symbols.
-func installedNerdFont(family string, files func(string) []string, pixels int) fontSupport {
+func installedNerdFont(family string, files func(string) []string, virtualPixels bool) fontSupport {
 	var found fontSupport
 	found.nerd = installedFont(family, files, func(face *sfnt.Font) bool {
-		if pixels > 0 {
-			// Windows Terminal reports virtual Sixel pixels. Estimate the
-			// actual line box from the already selected primary face.
-			var buf sfnt.Buffer
-			em := fixed.I(pixels)
-			m, err := face.Metrics(&buf, em, font.HintingNone)
-			index, lookup := face.GlyphIndex(&buf, '0')
-			advance, width := face.GlyphAdvance(&buf, index, em, font.HintingNone)
-			if err == nil && lookup == nil && width == nil && index != 0 && advance.Round() > 0 {
-				found.sixelAspect = float64(m.Height.Round()) / float64(advance.Round())
+		// Measure ink, not terminal advance. Some patched faces draw icons
+		// beyond a single cell; their Mono variants fit the exact same symbols
+		// inside it. Measure the two fixed ends of the rail at the font's em.
+		var buf sfnt.Buffer
+		em := fixed.I(int(face.UnitsPerEm()))
+		zero, lookup := face.GlyphIndex(&buf, '0')
+		advance, width := face.GlyphAdvance(&buf, zero, em, font.HintingNone)
+		if lookup == nil && width == nil && zero != 0 && advance > 0 {
+			if virtualPixels {
+				// Virtual Sixel pixels scale with the display cell. Do not round
+				// both dimensions to an arbitrary point size before taking the ratio.
+				if m, err := face.Metrics(&buf, em, font.HintingNone); err == nil {
+					found.sixelAspect = float64(m.Height) / float64(advance)
+				}
+			}
+			var sum float64
+			var count int
+			for _, r := range Folder + SettingsGear {
+				index, err := face.GlyphIndex(&buf, r)
+				if err != nil || index == 0 {
+					continue
+				}
+				bounds, _, err := face.GlyphBounds(&buf, index, em, font.HintingNone)
+				if err != nil || bounds.Max.X <= bounds.Min.X {
+					continue
+				}
+				center := float64(bounds.Min.X+bounds.Max.X) / (2 * float64(advance))
+				if center >= .45 && center <= 1 {
+					sum += center
+					count++
+				}
+			}
+			if count > 0 {
+				found.railCenter = sum / float64(count)
 			}
 		}
 		version, _ := face.Name(nil, sfnt.NameIDVersion)

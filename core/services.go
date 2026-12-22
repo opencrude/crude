@@ -359,6 +359,13 @@ func (a *actor) applyService(request coreprotocol.Request, result coreprotocol.R
 	// Session controls are state every shell paints.
 	if result.Error == nil {
 		switch request.Method {
+		case coreprotocol.AgentReview:
+			var in coreprotocol.AgentReviewRequest
+			if rpccall.DecodeRequest(request, &in) == nil {
+				if root := a.ws.AgentMgr.OrchestratorFor(in.AgentID); root != nil {
+					a.changed([]string{root.ID})
+				}
+			}
 		case coreprotocol.AgentPlanMode:
 			var in coreprotocol.AgentPlanModeRequest
 			if rpccall.DecodeRequest(request, &in) == nil {

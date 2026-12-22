@@ -10,10 +10,13 @@ import (
 // MarshalMsg implements msgp.Marshaler
 func (z *AgentReceiptQuery) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 5
-	o = append(o, 0x95)
+	// array header, size 8
+	o = append(o, 0x98)
 	o = msgp.AppendString(o, z.SessionID)
 	o = msgp.AppendString(o, z.AgentID)
+	o = msgp.AppendString(o, z.RunID)
+	o = msgp.AppendString(o, z.MessageID)
+	o = msgp.AppendBool(o, z.SummaryOnly)
 	o = msgp.AppendInt64(o, z.After)
 	o = msgp.AppendString(o, z.OperationID)
 	o = msgp.AppendString(o, z.Path)
@@ -32,8 +35,8 @@ func (z *AgentReceiptQuery) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 5 {
-		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
+	if zb0001 != 8 {
+		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
 		return
 	}
 	z.SessionID, bts, err = msgp.ReadStringBytes(bts)
@@ -44,6 +47,21 @@ func (z *AgentReceiptQuery) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.AgentID, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "AgentID")
+		return
+	}
+	z.RunID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RunID")
+		return
+	}
+	z.MessageID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "MessageID")
+		return
+	}
+	z.SummaryOnly, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SummaryOnly")
 		return
 	}
 	z.After, bts, err = msgp.ReadInt64Bytes(bts)
@@ -67,7 +85,7 @@ func (z *AgentReceiptQuery) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *AgentReceiptQuery) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.SessionID) + msgp.StringPrefixSize + len(z.AgentID) + msgp.Int64Size + msgp.StringPrefixSize + len(z.OperationID) + msgp.StringPrefixSize + len(z.Path)
+	s = 1 + msgp.StringPrefixSize + len(z.SessionID) + msgp.StringPrefixSize + len(z.AgentID) + msgp.StringPrefixSize + len(z.RunID) + msgp.StringPrefixSize + len(z.MessageID) + msgp.BoolSize + msgp.Int64Size + msgp.StringPrefixSize + len(z.OperationID) + msgp.StringPrefixSize + len(z.Path)
 	return
 }
 
@@ -433,8 +451,8 @@ func (z EntryType) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Event) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 9
-	o = append(o, 0x99)
+	// array header, size 10
+	o = append(o, 0x9a)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.BaseID)
 	o = msgp.AppendInt64(o, z.CreatedAt)
@@ -450,12 +468,20 @@ func (z *Event) MarshalMsg(b []byte) (o []byte, err error) {
 			o = msgp.AppendString(o, z.AgentIDs[za0001])
 		}
 	}
+	if z.AgentNames == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.AgentNames)))
+		for za0002 := range z.AgentNames {
+			o = msgp.AppendString(o, z.AgentNames[za0002])
+		}
+	}
 	if z.Paths == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
 		o = msgp.AppendArrayHeader(o, uint32(len(z.Paths)))
-		for za0002 := range z.Paths {
-			o = msgp.AppendString(o, z.Paths[za0002])
+		for za0003 := range z.Paths {
+			o = msgp.AppendString(o, z.Paths[za0003])
 		}
 	}
 	return
@@ -473,8 +499,8 @@ func (z *Event) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 9 {
-		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
+	if zb0001 != 10 {
+		err = msgp.ArrayError{Wanted: 10, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -541,27 +567,54 @@ func (z *Event) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	}
 	if msgp.IsNil(bts) {
 		bts = bts[1:]
-		z.Paths = nil
+		z.AgentNames = nil
 	} else {
 		var zb0003 uint32
 		zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
 		if err != nil {
-			err = msgp.WrapError(err, "Paths")
+			err = msgp.WrapError(err, "AgentNames")
 			return
 		}
 		if uint64(zb0003)*1 > uint64(len(bts)) {
 			err = msgp.ErrShortBytes
 			return
 		}
-		if z.Paths != nil && cap(z.Paths) >= int(zb0003) {
-			z.Paths = (z.Paths)[:zb0003]
+		if z.AgentNames != nil && cap(z.AgentNames) >= int(zb0003) {
+			z.AgentNames = (z.AgentNames)[:zb0003]
 		} else {
-			z.Paths = make([]string, zb0003)
+			z.AgentNames = make([]string, zb0003)
 		}
-		for za0002 := range z.Paths {
-			z.Paths[za0002], bts, err = msgp.ReadStringBytes(bts)
+		for za0002 := range z.AgentNames {
+			z.AgentNames[za0002], bts, err = msgp.ReadStringBytes(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Paths", za0002)
+				err = msgp.WrapError(err, "AgentNames", za0002)
+				return
+			}
+		}
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Paths = nil
+	} else {
+		var zb0004 uint32
+		zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Paths")
+			return
+		}
+		if uint64(zb0004)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Paths != nil && cap(z.Paths) >= int(zb0004) {
+			z.Paths = (z.Paths)[:zb0004]
+		} else {
+			z.Paths = make([]string, zb0004)
+		}
+		for za0003 := range z.Paths {
+			z.Paths[za0003], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Paths", za0003)
 				return
 			}
 		}
@@ -577,8 +630,12 @@ func (z *Event) Msgsize() (s int) {
 		s += msgp.StringPrefixSize + len(z.AgentIDs[za0001])
 	}
 	s += msgp.ArrayHeaderSize
-	for za0002 := range z.Paths {
-		s += msgp.StringPrefixSize + len(z.Paths[za0002])
+	for za0002 := range z.AgentNames {
+		s += msgp.StringPrefixSize + len(z.AgentNames[za0002])
+	}
+	s += msgp.ArrayHeaderSize
+	for za0003 := range z.Paths {
+		s += msgp.StringPrefixSize + len(z.Paths[za0003])
 	}
 	return
 }
@@ -1732,8 +1789,8 @@ func (z *RunChange) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *RunChangePage) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 4
-	o = append(o, 0x94)
+	// array header, size 8
+	o = append(o, 0x98)
 	o = msgp.AppendString(o, z.RunID)
 	if z.Changes == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
@@ -1749,6 +1806,10 @@ func (z *RunChangePage) MarshalMsg(b []byte) (o []byte, err error) {
 	}
 	o = msgp.AppendInt64(o, z.After)
 	o = msgp.AppendString(o, z.Coverage)
+	o = msgp.AppendInt(o, z.Files)
+	o = msgp.AppendInt(o, z.Added)
+	o = msgp.AppendInt(o, z.Removed)
+	o = msgp.AppendBool(o, z.Partial)
 	return
 }
 
@@ -1764,8 +1825,8 @@ func (z *RunChangePage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 4 {
-		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+	if zb0001 != 8 {
+		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
 		return
 	}
 	z.RunID, bts, err = msgp.ReadStringBytes(bts)
@@ -1810,6 +1871,26 @@ func (z *RunChangePage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Coverage")
 		return
 	}
+	z.Files, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Files")
+		return
+	}
+	z.Added, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Added")
+		return
+	}
+	z.Removed, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Removed")
+		return
+	}
+	z.Partial, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Partial")
+		return
+	}
 	o = bts
 	return
 }
@@ -1820,7 +1901,7 @@ func (z *RunChangePage) Msgsize() (s int) {
 	for za0001 := range z.Changes {
 		s += z.Changes[za0001].Msgsize()
 	}
-	s += msgp.Int64Size + msgp.StringPrefixSize + len(z.Coverage)
+	s += msgp.Int64Size + msgp.StringPrefixSize + len(z.Coverage) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.BoolSize
 	return
 }
 

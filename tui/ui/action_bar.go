@@ -282,13 +282,19 @@ func (ab *ActionBar) wrappedRows(width int) []actionBarRow {
 	if !ab.wrap || width < 1 || len(ab.buttons) < 2 {
 		return nil
 	}
+	buttonWidth := func(i int) int { return min(width, ab.labelWidth(ab.buttons[i].label)) }
+	return packActionRows(width, ab.gap, len(ab.buttons), buttonWidth, func(i int) bool { return ab.buttons[i].keepWithNext })
+}
+
+// Keep controls intact and in focus order. Both the action bar and confirm
+// frames measure the same groups that their pointer targets use.
+func packActionRows(width, spacing, count int, buttonWidth func(int) int, keep func(int) bool) []actionBarRow {
 	var rows []actionBarRow
 	row := actionBarRow{}
-	buttonWidth := func(i int) int { return min(width, ab.labelWidth(ab.buttons[i].label)) }
-	for i := 0; i < len(ab.buttons); {
+	for i := 0; i < count; {
 		end, w := i+1, buttonWidth(i)
-		for end < len(ab.buttons) && ab.buttons[end-1].keepWithNext {
-			combined := w + ab.gap + buttonWidth(end)
+		for end < count && keep != nil && keep(end-1) {
+			combined := w + spacing + buttonWidth(end)
 			if combined > width {
 				break
 			}
@@ -296,7 +302,7 @@ func (ab *ActionBar) wrappedRows(width int) []actionBarRow {
 		}
 		gap := 0
 		if row.end > row.start {
-			gap = ab.gap
+			gap = spacing
 			if row.width+gap+w > width {
 				rows = append(rows, row)
 				row, gap = actionBarRow{start: i}, 0

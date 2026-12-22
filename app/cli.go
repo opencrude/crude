@@ -53,6 +53,8 @@ type CLIFlags struct {
 	ClientProfile        string
 	Workspace            string
 	Path                 string
+	windowTicket         string
+	arrival              *windowArrival
 	handoverEntry        coreprotocol.EntryIntent // from the verified private manifest only
 	// olderCoreRestarting makes startup wait for an older core that stops
 	// for an update restart, instead of opening a fallback shell.
@@ -98,6 +100,7 @@ func ParseFlags() CLIFlags {
 	coreHandoverIdentityFlag := flag.Bool("core-handover-identity", false, "Print bounded read-only handover image identity as JSON")
 	clientProfileFlag := flag.String("client-profile", "", "Private durable composer profile (exclusive while this shell is running)")
 	workspaceFlag := flag.String("workspace", "", "Workspace folder to open")
+	windowFlag := flag.String("window-ticket", "", "Internal: open a tab from another local window")
 	acpFlag := flag.Bool("acp", false, "Run Crude as an Agent Client Protocol agent on standard input and output, for editors and other agent programs (no interactive shell)")
 	performanceReportFlag := flag.Bool("performance-report", false, "Save a performance report from this computer's saved history, print its path and exit")
 	diagnosticsReportFlag := flag.Bool("diagnostics-report", false, "Save a diagnostics report for a bug report: logs, crash reports and the running core's state. Print its path and exit")
@@ -135,6 +138,7 @@ func ParseFlags() CLIFlags {
 		ClientProfile:        *clientProfileFlag,
 		Workspace:            *workspaceFlag,
 		Path:                 flag.Arg(0),
+		windowTicket:         *windowFlag,
 		extraPaths:           flag.NArg() > 1,
 		ACP:                  *acpFlag,
 		PerformanceReport:    *performanceReportFlag,
@@ -313,6 +317,10 @@ func Main() int {
 		return code
 	}
 	flags := ParseFlags()
+	if flags.windowTicket != "" && (len(os.Args) != 3 || os.Args[1] != "--window-ticket") {
+		fmt.Fprintln(os.Stderr, "Use --window-ticket only with the ticket from Crude.")
+		return 2
+	}
 	if flags.Version {
 		fmt.Println(buildinfo.VersionString())
 		return 0
@@ -420,6 +428,17 @@ func Main() int {
 	if homeErr != nil {
 		reportCLIFailure(os.Stderr, "Could not find the Crude data folder", homeErr)
 		return 1
+	}
+	if flags.windowTicket != "" {
+		arrival, err := claimWindow(home, flags.windowTicket)
+		if err != nil {
+			reportCLIFailure(os.Stderr, "Could not open the new window", err)
+			return 1
+		}
+		flags.arrival, flags.Path = arrival, arrival.Target.Root
+		if arrival.Target.FileOnly {
+			flags.Path = arrival.Target.File
+		}
 	}
 	if flags.CoreHandover != "" {
 		startup, err := ReadCoreRestartStartup(home, flags.CoreHandover)

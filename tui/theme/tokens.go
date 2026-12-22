@@ -120,7 +120,7 @@ func WithFontGlyphs(g Glyphs, nerdFont bool) Glyphs {
 	g.AccordionClosed, g.AccordionOpen = def.AccordionClosed, def.AccordionOpen
 	if nerdFont {
 		g.Close = "\uea76"
-		// nf-md-star_four_points and its outline occupy the same header slot.
+		// nf-md-star_four_points and its outline occupy the same rail slot.
 		g.Errand, g.ErrandWorking = "\U000f0ae2", "\U000f0ae3"
 		g.FoldExpanded, g.FoldCollapsed = nerdFoldExpanded, nerdFoldCollapsed
 		g.AccordionClosed, g.AccordionOpen = nerdFoldExpanded, nerdChevronUp

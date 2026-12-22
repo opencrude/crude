@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,46 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
 )
+
+func TestGitHistoryTracksFetchWithoutMovingHead(t *testing.T) {
+	root := divergedClone(t, true)
+	app := gitSyncApp(t, root)
+	page := openTestGitLog(t, app)().(gitLogResultMsg)
+	if page.err != nil {
+		t.Fatal(page.err)
+	}
+	app.applyGitLogResult(page)
+	app.paintShellFrame()
+	paint := bufferPlain(app.mainSurf.Buffer())
+	for _, label := range []string{"↑1", "↓1", "Local", "Incoming", "ours", "theirs"} {
+		if !strings.Contains(paint, label) {
+			t.Fatalf("missing %q:\n%s", label, paint)
+		}
+	}
+	old := app.refreshGitLog()().(gitLogResultMsg)
+	s := app.git.panel.Snapshot()
+	s.Branches = append([]gitrepo.BranchSummary(nil), s.Branches...)
+	for i := range s.Branches {
+		if s.Branches[i].Name == s.Upstream {
+			s.Branches[i].Tip = s.Head
+		}
+	}
+	s.Ahead, s.Behind = 0, 0
+	app.git.panel.SetSnapshot(s)
+	next := app.syncGitLog()
+	if next == nil {
+		t.Fatal("tracking ref moved but History did not refresh")
+	}
+	app.applyGitLogResult(old)
+	if len(app.git.log.entries) != 0 {
+		t.Fatal("old comparison was accepted after a fetch")
+	}
+	app.applyGitLogResult(next().(gitLogResultMsg))
+	app.paintShellFrame()
+	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "Synced") || strings.Contains(text, "theirs") {
+		t.Fatalf("stale comparison after fetch:\n%s", text)
+	}
+}
 
 func openTestGitLog(t *testing.T, app *App) tea.Cmd {
 	t.Helper()
@@ -174,6 +215,27 @@ func TestGitIncomingOutgoingReaderShowsOnlyUnsharedCommits(t *testing.T) {
 		commit, ok := app.git.panel.SelectedCommit()
 		if !ok || app.git.panel.Mode() != gitpanel.ModeHistory || len(app.git.log.entries) != 1 || commit.Subject != choice.want {
 			t.Fatalf("%s showed %+v, want only %s", choice.label, app.git.log.entries, choice.want)
+		}
+	}
+}
+
+func TestConnectedTrackingHistoryFollowsFetchedTip(t *testing.T) {
+	root := divergedClone(t, false)
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
+	app := shell.app
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.git.panel.Snapshot().TrackingTip() != "" })
+	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeHistory))
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.git.log.entries) == 2 })
+	head := app.git.panel.Snapshot().Head
+	syncGit(t, root, "fetch")
+	runAppCommand(t, app, app.refreshSourceControl())
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.git.log.entries) == 3 })
+	if app.git.panel.Snapshot().Head != head {
+		t.Fatal("fetch moved the local branch")
+	}
+	for _, entry := range app.git.log.entries {
+		if side := map[string]string{"ours": "local", "theirs": "incoming", "base": "shared"}[entry.Subject]; entry.Tracking != side || side == "" {
+			t.Fatalf("wrong connected tracking label: %+v", entry)
 		}
 	}
 }

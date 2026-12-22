@@ -41,6 +41,7 @@ type subPaneProjection struct {
 	// initial owns a detached build while a dense, new transcript projects.
 	initial *initialChatProjection
 	history earlierChatProjection
+	review  *turnReviewRead
 	// A local thought renderer is a filtered projection of a canonical agent
 	// conversation; generic embedded sync must not replace it with all messages.
 	localThinking bool
@@ -157,6 +158,9 @@ func (reg *subPaneProjectionRegistry) Has(paneID string) bool {
 
 // Remove deletes the projection for paneID. Safe to call when missing.
 func (reg *subPaneProjectionRegistry) Remove(paneID string) {
+	if p := reg.projections[paneID]; p != nil {
+		p.clearTurnReview()
+	}
 	delete(reg.projections, paneID)
 	for _, child := range reg.owners {
 		child.Remove(paneID)

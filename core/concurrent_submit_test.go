@@ -21,6 +21,12 @@ import (
 
 var concurrentPromptToken = regexp.MustCompile(`concurrent-agent-(\d+)`)
 
+// concurrentPromptWait bounds admission and arrival. A normal run lands
+// every prompt in about 1.5 seconds. The race detector on a two-core runner
+// makes the same work up to 20 times slower, and a lost prompt never
+// arrives at all, so a generous bound still finds a loss.
+const concurrentPromptWait = 75 * time.Second
+
 // Many agents in one workspace each get a prompt at the same moment. Every
 // Enter must be accepted and reach the model. The workspace actor refused
 // work past 16 jobs, so prompts sent together failed with "busy", and the
@@ -87,7 +93,7 @@ func TestManyAgentsAcceptEveryPromptAtOnce(t *testing.T) {
 	start := time.Now()
 	for i := range agents {
 		wg.Go(func() {
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), concurrentPromptWait)
 			defer cancel()
 			var result coreprotocol.InputResult
 			request := &coreprotocol.InputRequest{AgentID: ids[i], Text: fmt.Sprintf("Say ok. concurrent-agent-%d", i), DraftRevision: 1}
@@ -109,7 +115,7 @@ func TestManyAgentsAcceptEveryPromptAtOnce(t *testing.T) {
 	}
 	select {
 	case <-allArrived:
-	case <-time.After(30 * time.Second):
+	case <-time.After(concurrentPromptWait):
 		mu.Lock()
 		reached := len(arrived)
 		mu.Unlock()

@@ -6,6 +6,11 @@ Base version: v2.0.6 (the version required in Crude's `go.mod`). The root
 
 ## Local changes
 
+- `View.FileDrops` registers OSC 72 URI-list drops with the renderer lifecycle.
+  Local terminals also register as drag sources. On SSH, `RemoteFileDrops`
+  disables source offers and requests bytes without exposing a machine ID.
+  Disable registration on terminal release and restore it on resume.
+
 - `WithRawOutput` in `options.go` and `tea.go`: the hosted browser shell
   uses a stream without a PTY. Its renderer must not assume a line feed also
   returns the cursor to column one. Keep the console defaults unchanged.

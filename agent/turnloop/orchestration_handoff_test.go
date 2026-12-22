@@ -11,7 +11,7 @@ import (
 func TestDelegationHasBoundedHandoffAndSingleVerificationOwner(t *testing.T) {
 	main := rootprompt.BuildRoot(rootprompt.RootOptions{MultiAgent: true})
 	child, _ := rootprompt.BuildChild(rootprompt.ChildOptions{Category: CatCrafter})
-	for _, phrase := range []string{"stopping condition", "parent owns consolidated", "Completion notifications replace routine polling"} {
+	for _, phrase := range []string{"stopping condition", "Consolidate build, lint and cross-layer checks after integration", "never as routine polling"} {
 		if !strings.Contains(main, phrase) {
 			t.Errorf("main lacks %q", phrase)
 		}

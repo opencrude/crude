@@ -148,8 +148,8 @@ func TestImagesWithoutPicturesStayLinks(t *testing.T) {
 	}
 }
 
-// A badge opens the page its link names; an embedded image alone opens
-// nothing; a picture that is too wide stays a link.
+// A badge opens its page, an embedded image opens in the viewer, and
+// a picture that is too wide stays a link.
 func TestPictureLinksFollowTheDocument(t *testing.T) {
 	badge, embedded := "data:image/png;base64,QkFER0U=", "data:image/png;base64,SUNPTg=="
 	pictures := fixedPictures{badge: testPicture(4, 1), embedded: testPicture(3, 1), "wide.png": testPicture(80, 1)}
@@ -166,8 +166,8 @@ func TestPictureLinksFollowTheDocument(t *testing.T) {
 			actions = append(actions, picked)
 		}
 	}
-	if len(actions) != 2 || actions[0] == nil || actions[0].ID != ui.WebLinkActionID || actions[0].Payload != "https://ci.example.test/run" || actions[1] != nil {
-		t.Fatalf("picture actions = %+v, want the badge's page, then nothing", actions)
+	if len(actions) != 2 || actions[0] == nil || actions[0].ID != ui.WebLinkActionID || actions[0].Payload != "https://ci.example.test/run" || actions[1] == nil || actions[1].ID != ui.ImageLinkActionID {
+		t.Fatalf("picture actions = %+v, want the badge's page, then the image viewer", actions)
 	}
 	text := rowsText(rows)
 	if !strings.Contains(text, "wide") || strings.Contains(text, "QkFER0U") || strings.Contains(text, "ci.example.test/run") {

@@ -393,7 +393,6 @@ func TestNewHubShowsNoticesByDefault(t *testing.T) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	hub := New(tokens, map[Tab]ui.Component{
 		TabNotices: ui.NewButton("notices-page", "Notices page", "noop"),
-		TabTabs:    ui.NewButton("tabs-page", "Tabs page", "noop"),
 		TabAgents:  ui.NewButton("agents-page", "Agents page", "noop"),
 	})
 	if got := hub.Active(); got != TabNotices {
@@ -447,10 +446,13 @@ func TestWorkspaceUnsavedLink(t *testing.T) {
 func TestHubSwitchesPagesFromItsStrip(t *testing.T) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	overview, storage := NewOverview(tokens), NewStorage(tokens)
-	hub := New(tokens, map[Tab]ui.Component{TabOverview: overview, TabTabs: ui.NewButton("tabs-page", "Tabs page", "noop"), TabStorage: storage})
+	hub := New(tokens, map[Tab]ui.Component{TabOverview: overview, TabStorage: storage})
 	hub.SetActive(TabOverview)
 	screen := paint(t, hub, 140, 20)
-	for _, want := range []string{"Overview", "Tabs", "Agents", "Local History", "Storage", "Cost and use"} {
+	if strings.Contains(screen, "Tabs") || hub.Page(Tab("tabs")) != nil {
+		t.Fatalf("retired page remains reachable:\n%s", screen)
+	}
+	for _, want := range []string{"Overview", "Agents", "Local History", "Storage", "Cost and use"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("hub is missing %q:\n%s", want, screen)
 		}
@@ -468,7 +470,7 @@ func TestHubSwitchesPagesFromItsStrip(t *testing.T) {
 }
 
 // Scroll the real shared strip at phone width. Every page remains reachable
-// and none of the strip or page controls duplicate the header's Errand action.
+// and none of the strip or page controls duplicate the rail's Errand action.
 func TestWorkspaceStripNavigatesEveryPageAtPhoneWidth(t *testing.T) {
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	pages := map[Tab]ui.Component{}

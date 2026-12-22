@@ -184,6 +184,8 @@ type Panel struct {
 	haveSnapshot     bool
 	logEntries       []gitrepo.LogEntry
 	graph            HistoryGraph
+	graphPaint       graphPaint
+	trackingTip      string
 	logLabel         string
 	logLoading       bool
 	logHasMore       bool
@@ -485,6 +487,7 @@ func (panel *Panel) SetSnapshot(snapshot gitrepo.Snapshot) {
 	}
 	changed := !panel.haveSnapshot || !gitrepo.SameSnapshot(panel.snapshot, snapshot)
 	panel.snapshot, panel.haveSnapshot = snapshot, true
+	panel.trackingTip = snapshot.TrackingTip()
 	if changed {
 		panel.repos.current = RepositoryStateOf(snapshot)
 	}
@@ -1158,6 +1161,14 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		// from the left of the group first.
 		end := panel.statusRow.X + panel.statusRow.W
 		minText := 12
+		if panel.mode == ModeHistory {
+			// Long branch names must not push the comparison off a small screen.
+			ahead, behind := trackingCounts(panel.snapshot)
+			minText = max(minText, rendering.VisibleWidth(ahead+behind)+5)
+			if panel.snapshot.Upstream == "" {
+				minText = max(minText, 16)
+			}
+		}
 		if panel.remoteErr != "" {
 			minText = max(minText, rendering.VisibleWidth(ui.ErrorIcon.ForFont(panel.tokens.NerdFont())+" "+firstStatusSentence(panel.remoteErr)))
 		}
@@ -1284,6 +1295,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 }
 
 func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
+	panel.beginGraphPaint()
 	bounds := panel.Bounds()
 	tokens := panel.tokens
 	bg := tokens.Color(ui.ColorBg)
@@ -1306,6 +1318,16 @@ func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.
 		right := div.X + div.W
 		panel.paintCommitHeader(buf, x+right, y+panel.statusRow.Y, bounds.W-right)
 	}
+}
+
+func trackingCounts(s gitrepo.Snapshot) (ahead, behind string) {
+	if s.Ahead > 0 {
+		ahead = fmt.Sprintf("  ↑%d", s.Ahead)
+	}
+	if s.Behind > 0 {
+		behind = fmt.Sprintf("  ↓%d", s.Behind)
+	}
+	return ahead, behind
 }
 
 // paintStatus draws branch identity and tracking, or the running operation.
@@ -1362,6 +1384,24 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		return
 	}
 	branch := panel.snapshot.Branch
+	ahead, behind := trackingCounts(panel.snapshot)
+	var tracking string
+	if panel.mode == ModeHistory && !panel.statusStale && panel.snapshot.Head != "" {
+		switch {
+		case panel.snapshot.Detached:
+			tracking = "Detached"
+		case panel.snapshot.Upstream == "":
+			tracking = "No upstream"
+		case panel.trackingTip == "" && ahead+behind == "":
+			tracking = "Not fetched"
+		case panel.trackingTip == panel.snapshot.Head && ahead+behind == "":
+			tracking = "Synced"
+		}
+	}
+	reserve := rendering.VisibleWidth(ahead + behind)
+	if tracking != "" && rendering.VisibleWidth(tracking)+5 <= end-col {
+		reserve += rendering.VisibleWidth(tracking) + 2
+	}
 	noRepository := panel.haveSnapshot && panel.snapshot.RepositoryRoot == "" && branch == ""
 	if branch == "" {
 		branch = "—"
@@ -1372,18 +1412,21 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		write("No repository open", ui.ColorMuted, 0)
 	default:
 		// With more than one repository, the row names the one every tab shows.
-		if label := panel.repos.label(panel.snapshot.RepositoryRoot); label != "" && rendering.VisibleWidth(label)+3+rendering.VisibleWidth(branch) <= end-col {
+		if label := panel.repos.label(panel.snapshot.RepositoryRoot); label != "" && rendering.VisibleWidth(label)+3+rendering.VisibleWidth(branch)+reserve <= end-col {
 			write(label, ui.ColorFg, cell.AttrBold)
 			write("  ", ui.ColorMuted, 0)
 		}
 		write(gitdiff.BranchIcon(panelchrome.NerdFont(panel.th))+" ", ui.ColorAccent, 0)
-		write(branch, ui.ColorFg, cell.AttrBold)
+		write(rendering.TruncateVisual(branch, max(1, end-col-reserve), "…"), ui.ColorFg, cell.AttrBold)
 	}
-	if panel.snapshot.Ahead > 0 {
-		write(fmt.Sprintf("  ↑%d", panel.snapshot.Ahead), ui.ColorSuccess, 0)
-	}
-	if panel.snapshot.Behind > 0 {
-		write(fmt.Sprintf("  ↓%d", panel.snapshot.Behind), ui.ColorWarning, 0)
+	write(ahead, ui.ColorSuccess, 0)
+	write(behind, ui.ColorWarning, 0)
+	if tracking != "" && panel.remoteBusy == "" && panel.snapshot.Operation == "" && panel.busy == "" && !panel.loading {
+		role := ui.ColorMuted
+		if tracking == "Synced" {
+			role = ui.ColorSuccess
+		}
+		optional("  "+tracking, role)
 	}
 	switch {
 	case panel.remoteBusy != "":

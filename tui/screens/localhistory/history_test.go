@@ -410,3 +410,44 @@ func TestRestorePreviewDropsAPlanForAnEarlierPreview(t *testing.T) {
 		t.Fatalf("the current plan is not shown:\n%s", screen)
 	}
 }
+
+func TestNarrowTurnReviewOpensSingleDiffAndKeepsScope(t *testing.T) {
+	th := theme.DefaultDark()
+	p := NewPanel(ui.NewTokenSet(th))
+	host := ui.NewHost(th, p)
+	p.SetMode(ModeAgent)
+	ref := AgentRef{SessionID: "session", AgentID: "worker", RunID: "attempt", Name: "June"}
+	p.SetAgent(ref)
+	paint(t, host, 44, 10)
+	page := model.RunChangePage{Changes: []model.RunChange{{OperationID: "edit", Path: "one.go"}}}
+	p.SetReceipts(ref.Query(), page, "")
+	action := p.SelectionAction()
+	if action == nil || action.ID != ActionSelectReceipt {
+		t.Fatal("review did not request the first diff")
+	}
+	q := action.Payload.(model.AgentReceiptQuery)
+	if q.RunID != ref.RunID || q.Path != "one.go" || q.OperationID != "edit" {
+		t.Fatal(q)
+	}
+	p.BeginPreview(ReceiptKey(q), q.Path, "This turn", false)
+	p.SetPreview(ReceiptKey(q), gitdiff.PrepareComparisons([]gitrepo.Comparison{{Path: q.Path, After: []byte("new code\n"), AfterPresent: true, Historical: true}}), "", "")
+	screen := paint(t, host, 44, 10)
+	if !strings.Contains(screen, "new code") || p.back.Bounds().Empty() || strings.Contains(screen, "Undo latest") {
+		t.Fatal(screen)
+	}
+	back := p.back.Bounds()
+	host.Handle(tea.MouseClickMsg{X: back.X + 1, Y: back.Y, Button: tea.MouseLeft})
+	if screen = paint(t, host, 44, 10); !strings.Contains(screen, "one.go") || !p.preview.Bounds().Empty() {
+		t.Fatalf("Back did not show the file list: %s", screen)
+	}
+	list := p.receipts.Bounds()
+	host.Handle(tea.MouseClickMsg{X: list.X + 3, Y: list.Y, Button: tea.MouseLeft})
+	if screen = paint(t, host, 44, 10); !strings.Contains(screen, "new code") {
+		t.Fatalf("tap did not reopen the diff: %s", screen)
+	}
+	p.SetAgent(AgentRef{SessionID: ref.SessionID, AgentID: ref.AgentID, RunID: "next", Name: ref.Name})
+	p.SetReceipts(ref.Query(), page, "")
+	if len(p.receipts.Items()) != 0 || len(p.PreviewFiles()) != 0 {
+		t.Fatal("another turn's result survived")
+	}
+}

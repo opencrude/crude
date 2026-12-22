@@ -60,7 +60,7 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 		t.Fatalf("the editor does not say that it reads plan usage: %q", got)
 	}
 	runAppCommand(t, app, open.Cmd)
-	if seg, _ := app.errandHeaderSegment(); !seg.Ring.Known || seg.Ring.Percent != 58 {
+	if seg, _ := app.errandStyle(); !seg.Ring.Known || seg.Ring.Percent != 58 {
 		t.Fatal("the star did not pick up the account editor's reading")
 	}
 	// The plan rows follow Authentication; the keyboard scrolls the form to
@@ -112,7 +112,7 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 	if reads != 2 {
 		t.Fatalf("plan usage reads = %d, want a read after the reset", reads)
 	}
-	if seg, _ := app.errandHeaderSegment(); !seg.Ring.Known || seg.Ring.Percent != 100 {
+	if seg, _ := app.errandStyle(); !seg.Ring.Known || seg.Ring.Percent != 100 {
 		t.Fatal("the star still shows the pre-reset quota")
 	}
 	screen = paint()
@@ -212,7 +212,7 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 	app.Update(tea.WindowSizeMsg{Width: 132, Height: 38})
 	app.paintShellFrame()
 	click := func() {
-		r := app.headerActionRect(errandHeaderAction)
+		r := app.errandRect()
 		if r.Empty() {
 			t.Fatal("missing star")
 		}
@@ -229,7 +229,7 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 	if len(rows) < 2 || !strings.Contains(rows[0].Label, "Home") || !strings.Contains(rows[0].Detail, "58%") || !strings.Contains(rows[0].Detail, "88%") || !strings.Contains(rows[1].Label, "Work") || !strings.Contains(rows[1].Detail, "20%") {
 		t.Fatalf("wrong account order or windows: %+v", rows)
 	}
-	before := paneJourneyText(app, app.headerActionRect(errandHeaderAction))
+	before := paneJourneyText(app, app.errandRect())
 	if len([]rune(strings.TrimSpace(before))) < 3 {
 		t.Fatalf("no ring: %q", before)
 	}
@@ -250,7 +250,7 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 	if saved, _ := owner.ReadStartupSettings(t.Context()); saved.UI.UsageAccount != "a" || app.ws.AppDefaults().UI.UsageAccount != "a" {
 		t.Fatal("pin not saved")
 	}
-	if seg, _ := app.errandHeaderSegment(); !seg.Ring.Known || seg.Ring.Percent != 20 {
+	if seg, _ := app.errandStyle(); !seg.Ring.Known || seg.Ring.Percent != 20 {
 		t.Fatalf("expected Work's remaining usage, got %+v", seg)
 	}
 	click()
@@ -261,7 +261,7 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 	if saved, _ := owner.ReadStartupSettings(t.Context()); saved.UI.UsageAccount != "" {
 		t.Fatal("unpin not saved")
 	}
-	if seg, _ := app.errandHeaderSegment(); !seg.Ring.Known || seg.Ring.Percent != 58 {
+	if seg, _ := app.errandStyle(); !seg.Ring.Known || seg.Ring.Percent != 58 {
 		t.Fatalf("expected the first account again, got %+v", seg)
 	}
 	for _, server := range []*providersim.Server{one, two} {
@@ -302,7 +302,7 @@ func TestErrandUsageFollowsSignInsAndIgnoresOldResults(t *testing.T) {
 	wsOf(app).SetAppDefaults(cfg)
 	app.syncHeaderUsage()
 	app.applyHeaderUsage(headerUsageResult{account: old, usage: accounting.PlanUsage{LimitReached: true}})
-	if seg, _ := app.errandHeaderSegment(); !cancelled || seg.Ring.Known || len(app.usageSection().Items) != 0 || old.remaining != -1 {
+	if seg, _ := app.errandStyle(); !cancelled || seg.Ring.Known || len(app.usageSection().Items) != 0 || old.remaining != -1 {
 		t.Fatal("removed sign-in still affected the header")
 	}
 	cfg.Accounts["new"] = provider.Account{ID: "new", Label: "New provider", OAuth: &provider.OAuthCredentials{}}
@@ -342,7 +342,7 @@ func TestUsageRingOffStopsEveryHeaderUsageRead(t *testing.T) {
 	if !app.errand.usage.initialized || len(app.errand.usage.accounts) != 0 {
 		t.Fatal("disabled usage was not retained as an empty roster")
 	}
-	r := app.headerActionRect(errandHeaderAction)
+	r := app.errandRect()
 	if r.Empty() {
 		t.Fatal("missing star")
 	}
@@ -358,7 +358,7 @@ func TestUsageRingOffStopsEveryHeaderUsageRead(t *testing.T) {
 			}
 		}
 	}
-	if seg, _ := app.errandHeaderSegment(); seg.Ring.Known || strings.Contains(seg.Tooltip, "Home") {
+	if seg, _ := app.errandStyle(); seg.Ring.Known || strings.Contains(seg.Tooltip, "Home") {
 		t.Fatalf("the star shows usage with the ring off: %+v", seg)
 	}
 	for _, request := range server.Requests() {

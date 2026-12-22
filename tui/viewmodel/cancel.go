@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"encoding/json"
+	"fmt"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -28,6 +29,13 @@ func (p stopPrompt) panelID() string { return "stop-agent/" + p.target.agent }
 type stopTarget struct {
 	agent, operation, incident, block string
 	workspace, turn, recovery         uint64
+}
+
+func (target stopTarget) key() string {
+	if target.agent == "" {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d:%d:%q:%q:%q:%q", target.workspace, target.turn, target.recovery, target.agent, target.operation, target.incident, target.block)
 }
 
 func (m *App) currentStopTarget(id string) stopTarget {

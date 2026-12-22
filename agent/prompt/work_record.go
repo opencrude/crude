@@ -120,7 +120,7 @@ func WorkRecord(view WorkRecordView) string {
 		for _, action := range view.Actions {
 			fmt.Fprintf(&text, "\n- %s", XMLText(action.Tool))
 			if action.Operand != "" {
-				fmt.Fprintf(&text, ": %s", XMLText(action.Operand))
+				fmt.Fprintf(&text, ": %s", xmlBody(action.Operand))
 			}
 			fmt.Fprintf(&text, " -> %s", XMLText(action.Outcome))
 		}

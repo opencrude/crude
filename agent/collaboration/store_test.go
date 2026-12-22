@@ -721,3 +721,18 @@ func TestConcurrentPublicationDeduplicatesAcrossConnections(t *testing.T) {
 		t.Fatalf("original publications = %d", originals)
 	}
 }
+
+func TestHistoryNamesUseDurableAgentIdentity(t *testing.T) {
+	store, _ := openTestStore(t)
+	root, child := registerTestAgents(t, store)
+	if err := store.DetachAgent(t.Context(), child.ID, child.OwnerInstance, child.RuntimeEpoch); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{root.ID: "", child.ID: "", "absent": ""}
+	if err := store.HistoryNames(t.Context(), names); err != nil {
+		t.Fatal(err)
+	}
+	if names[root.ID] != root.Name || names[child.ID] != child.Name || names["absent"] != "" {
+		t.Fatalf("wrong authors: %v", names)
+	}
+}

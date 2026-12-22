@@ -156,7 +156,11 @@ func (m *App) beginUserTreeReveal(path string, owner paneMenuOwner) tea.Cmd {
 	state.mu.Lock()
 	sequence := state.treeControlSequence
 	state.mu.Unlock()
-	tabTitle := m.editorTabTitle(path)
+	// A copy from the desktop belongs to the pane, not a document tab.
+	tabTitle := ""
+	if owner.tab != 0 {
+		tabTitle = m.editorTabTitle(path)
+	}
 	if tab := m.Win.TabByID(owner.tab); tab != nil && isViewerTab(tab) {
 		tabTitle = tab.Title
 	}
@@ -204,7 +208,7 @@ func (m *App) treeRevealCurrent(intent *treeRevealIntent) bool {
 		return false
 	}
 	tab := m.Win.TabByID(intent.owner.tab)
-	if tab == nil || tab.Title != intent.tabTitle {
+	if intent.owner.tab != 0 && (tab == nil || tab.Title != intent.tabTitle) {
 		return false
 	}
 	state := asyncIOStateFor(m)

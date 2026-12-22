@@ -46,7 +46,7 @@ func TestPhoneWorkspaceNavigation(t *testing.T) {
 		}
 		settleDrawer(t, app)
 		paint := app.View().RenderContent()
-		for _, label := range []string{"Files", "Agents", "Settings", "Terminal", "Git", "Open tabs"} {
+		for _, label := range []string{"Files", "Agents", "Settings", "Terminal", "Git", "Errand"} {
 			if !strings.Contains(paint, label) {
 				t.Fatalf("missing %s: %s", label, paint)
 			}
@@ -135,5 +135,33 @@ func checkCompactDraft(t *testing.T, touch bool) {
 	rowJourneyClick(t, app, send.X+1, send.Y, tea.MouseLeft)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		return !app.ws.AgentTurnActive(id) && app.composer.input.Value() == "" && strings.Contains(app.View().RenderContent(), "PHONE REPLY")
+	})
+}
+
+func TestDesktopSendUsesCurrentDraft(t *testing.T) {
+	server := simulatedChat(t, simulatedAnswer("DESKTOP REPLY"))
+	rt := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat), func(w *workspace.Workspace) { restrictFixture(t, w) })
+	shell := newRemoteJourneyShell(t, rt, t.TempDir())
+	id := remoteJourneyCreate(t, shell)
+	app := shell.app
+	app.setFocusInput()
+	app.composer.input.SetInput("Old text")
+	old := app.compactPrimary()
+	app.composer.input.SetInput("Desktop message")
+	app.View()
+	if app.runCompactAction(old.Action, old.TargetID) != nil || app.composer.input.Value() != "Desktop message" {
+		t.Fatal("stale Send changed a newer draft")
+	}
+	controls := app.composer.screen.Children()
+	if len(controls) != 1 || controls[0].Semantics().Label != "Send" {
+		t.Fatal("desktop send not available")
+	}
+	r, ok := app.rootHost.ScreenRect(controls[0].ID())
+	if !ok || r.Empty() {
+		t.Fatal("send outside composer")
+	}
+	rowJourneyClick(t, app, r.X+1, r.Y, tea.MouseLeft)
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		return !app.ws.AgentTurnActive(id) && app.composer.input.Value() == "" && strings.Contains(app.View().RenderContent(), "DESKTOP REPLY")
 	})
 }

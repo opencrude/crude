@@ -144,6 +144,18 @@ func (s *cursedRenderer) setOptimizations(hardTabs, backspace, mapnl bool) {
 	s.mu.Unlock()
 }
 
+const stopFileDrops = "\x1b]72;t=A\x1b\\\x1b]72;t=o:x=2\x1b\\"
+
+func startFileDrops(remote bool) string {
+	const accept = "\x1b]72;t=a;text/uri-list\x1b\\"
+	if remote {
+		// Unknown machine ID versions request remote transfer. Never send
+		// this machine's hardware identity to a terminal.
+		return accept + "\x1b]72;t=a:x=1;0:remote\x1b\\\x1b]72;t=o:x=2\x1b\\"
+	}
+	return accept + "\x1b]72;t=o:x=1\x1b\\"
+}
+
 // start implements renderer.
 func (s *cursedRenderer) start() {
 	s.mu.Lock()
@@ -187,6 +199,9 @@ func (s *cursedRenderer) start() {
 	}
 	if !s.lastView.DisableBracketedPasteMode {
 		_, _ = s.scr.WriteString(ansi.SetModeBracketedPaste)
+	}
+	if s.lastView.FileDrops {
+		_, _ = s.scr.WriteString(startFileDrops(s.lastView.RemoteFileDrops))
 	}
 	if s.lastView.ReportFocus {
 		_, _ = s.scr.WriteString(ansi.SetModeFocusEvent)
@@ -272,6 +287,9 @@ func (s *cursedRenderer) close() (err error) {
 		}
 		if !lv.DisableBracketedPasteMode {
 			_, _ = s.scr.WriteString(ansi.ResetModeBracketedPaste)
+		}
+		if lv.FileDrops {
+			_, _ = s.scr.WriteString(stopFileDrops)
 		}
 		if lv.ReportFocus {
 			_, _ = s.scr.WriteString(ansi.ResetModeFocusEvent)
@@ -412,6 +430,14 @@ func (s *cursedRenderer) flush(closing bool) error {
 			_, _ = s.scr.WriteString(ansi.SetModeBracketedPaste)
 		} else if s.lastView != nil {
 			_, _ = s.scr.WriteString(ansi.ResetModeBracketedPaste)
+		}
+	}
+
+	if s.lastView == nil || view.FileDrops != s.lastView.FileDrops || view.RemoteFileDrops != s.lastView.RemoteFileDrops {
+		if view.FileDrops {
+			_, _ = s.scr.WriteString(startFileDrops(view.RemoteFileDrops))
+		} else if s.lastView != nil && s.lastView.FileDrops {
+			_, _ = s.scr.WriteString(stopFileDrops)
 		}
 	}
 
@@ -1242,6 +1268,7 @@ func viewEquals(a, b *View) bool {
 		a.surfaceFrame != b.surfaceFrame ||
 		a.AltScreen != b.AltScreen ||
 		a.DisableBracketedPasteMode != b.DisableBracketedPasteMode ||
+		a.FileDrops != b.FileDrops || a.RemoteFileDrops != b.RemoteFileDrops ||
 		a.ReportFocus != b.ReportFocus ||
 		a.MouseMode != b.MouseMode ||
 		a.WindowTitle != b.WindowTitle ||

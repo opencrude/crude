@@ -10,9 +10,6 @@ import (
 const (
 	ActionSelection = "status.selection"
 	CopySummaries   = "status.copy-summaries"
-	CopyPaths       = "status.copy-paths"
-	ShowDetails     = "status.show-details"
-	HideDetails     = "status.hide-details"
 	MarkRead        = "status.mark-read"
 	MarkUnread      = "status.mark-unread"
 	Dismiss         = "status.dismiss"
@@ -54,34 +51,23 @@ func (s *Surface) SelectionButtons() []ui.ActionBarButton {
 	button := ui.SelectionButton
 	clear := button(ui.SelectionClear, "Clear")
 	copyRows := button(CopySummaries, "Copy")
-	switch s.activeView {
-	case ViewNotifications:
-		buttons := []ui.ActionBarButton{button(Dismiss, "Dismiss "+count)}
-		read, unread := false, false
-		for id := range s.list.list.Marks().IDs() {
-			if s.items[id].NotificationUnread {
-				unread = true
-			} else {
-				read = true
-			}
-			if read && unread {
-				break
-			}
+	buttons := []ui.ActionBarButton{button(Dismiss, "Dismiss "+count)}
+	read, unread := false, false
+	for id := range s.list.list.Marks().IDs() {
+		if s.items[id].NotificationUnread {
+			unread = true
+		} else {
+			read = true
 		}
-		if unread {
-			buttons = append(buttons, button(MarkRead, "Mark read"))
+		if read && unread {
+			break
 		}
-		if read {
-			buttons = append(buttons, button(MarkUnread, "Mark unread"))
-		}
-		return append(buttons, copyRows, clear)
-	default:
-		buttons := []ui.ActionBarButton{button(ShowDetails, "Show details"), button(HideDetails, "Hide details"), button(CopySummaries, "Copy "+count)}
-		for id := range s.list.list.Marks().IDs() {
-			if s.items[id].FilePath == "" {
-				return append(buttons, clear)
-			}
-		}
-		return append(buttons, button(CopyPaths, "Copy paths"), clear)
 	}
+	if unread {
+		buttons = append(buttons, button(MarkRead, "Mark read"))
+	}
+	if read {
+		buttons = append(buttons, button(MarkUnread, "Mark unread"))
+	}
+	return append(buttons, copyRows, clear)
 }

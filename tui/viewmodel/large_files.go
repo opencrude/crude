@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/insight/catalog"
+	"crude/text/fileindex"
 	"crude/tui/largetext"
 	"crude/tui/rendering"
 	"crude/tui/screens/largeview"
@@ -40,7 +40,7 @@ func isLargeTab(tab *window.Tab) bool {
 
 // largeSyntax is how a large file reads, and the name of the lexer that
 // colors it when it is source code.
-func largeSyntax(path string) (largetext.Syntax, string) {
+func largeSyntax(path string) (fileindex.Syntax, string) {
 	switch catalog.Current().PreviewForPath(path) {
 	case catalog.PreviewMarkdown:
 		return largetext.Markdown, ""
@@ -53,18 +53,16 @@ func largeSyntax(path string) (largetext.Syntax, string) {
 	return largetext.Plain, ""
 }
 
-// prepareLargeFile reads the first page of a file that the editor refused.
-// It returns the page when the file is text, too large for the editor, and
-// the core can read it in parts. A NUL byte in the first page marks a
-// binary file, which keeps the editor's error.
-func prepareLargeFile(ctx context.Context, ws any, root, path string, openErr error) (*coreprotocol.FileRange, bool, bool) {
+// prepareLargeFile replaces only the document-size fault. The first page
+// determines whether a paged edit is possible; never mask a read failure.
+func prepareLargeFile(ctx context.Context, ws any, root, path string, openErr error) (*coreprotocol.FileRange, bool, error) {
 	fault, ok := errors.AsType[*coreprotocol.Fault](openErr)
 	if !ok || fault.Code != coreprotocol.FaultFileTooLarge {
-		return nil, false, false
+		return nil, false, openErr
 	}
 	files, ok := ws.(shellport.LargeFiles)
 	if !ok {
-		return nil, false, false
+		return nil, false, openErr
 	}
 	external := false
 	if cf, ok := ws.(shellport.ClientFiles); ok {
@@ -72,10 +70,16 @@ func prepareLargeFile(ctx context.Context, ws any, root, path string, openErr er
 		path = cf.CanonicalClientPath(path)
 	}
 	first, err := files.ReadFileRange(ctx, coreprotocol.FileRangeRequest{Path: path, External: external, Limit: largetext.PageSize})
-	if err != nil || first.Total <= document.MaxBytes || bytes.IndexByte(first.Data, 0) >= 0 {
-		return nil, false, false
+	if err != nil {
+		return nil, false, err
 	}
-	return &first, external, true
+	if err := largetext.CheckFirstPage(first); err != nil {
+		return nil, false, err
+	}
+	if first.Total <= document.MaxBytes || len(first.Data) != largetext.PageSize || first.Version == "" {
+		return nil, false, &coreprotocol.Fault{Code: coreprotocol.FaultFileChanged, Message: "The file changed while opening. Open it again."}
+	}
+	return &first, external, nil
 }
 
 func (p *panesFeature) largeView(id window.TabID) *largeview.Screen {
@@ -283,7 +287,7 @@ func (m *App) releaseLargeTab(id window.TabID) {
 func (m *App) closeLargeTab(id window.TabID) {
 	delete(m.panes.largeCloseAfterSave, id)
 	m.releaseLargeTab(id)
-	m.Win.CloseTabByID(id)
+	m.closeDocumentTab(id)
 	m.handleTabSwitch()
 	if m.Win.TabCount() == 0 && m.AgentView.VisibleCount() == 0 {
 		m.openLauncher()

@@ -66,7 +66,7 @@ func (v *View) paintScrollbar(buf *surface.CellBuffer, x, y int, end bool) {
 		return
 	}
 	end = end && v.winStart+int64(len(v.src)) == v.docLen()
-	if end && v.top == (viewPos{}) && v.winStart == 0 {
+	if !v.wantTop && end && v.top == (viewPos{}) && v.winStart == 0 {
 		return
 	}
 	var total, offset int
@@ -83,6 +83,10 @@ func (v *View) paintScrollbar(buf *surface.CellBuffer, x, y int, end bool) {
 		base := v.base(v.top.block)
 		span := v.blockEnd(v.top.block) - base
 		at := v.winStart + int64(base) + int64(span)*int64(v.top.row)/int64(max(1, len(v.rows(v.top.block))))
+		if v.wantTop {
+			at = v.requestedTop
+			end = at == size
+		}
 		offset = int(float64(at) / float64(size) * float64(total))
 	}
 	if total <= v.height {

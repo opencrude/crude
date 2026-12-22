@@ -14,7 +14,6 @@ type hubFeature struct {
 	// The Workspace panel and its pages; hubReads fences their reads.
 	screen   *workspacehub.Hub
 	notices  *statusoverview.Surface
-	tabs     *statusoverview.Surface
 	agents   *workspaceAgentsPage
 	overview *workspacehub.Overview
 	storage  *workspacehub.Storage

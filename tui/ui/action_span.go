@@ -237,7 +237,7 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		outline := text == style.ActivityText
 		width := min(r.W-style.PadLeft, rendering.VisibleWidth(text))
 		c.ringGraphics = ctx.Images
-		c.ringPicture = style.Ring.paint(buf, x, y, width, t, fg, bg, attr, outline, ctx)
+		c.ringPicture = style.Ring.paint(buf, x, y, width, Size{W: r.W - style.PadLeft, H: r.H}, t, fg, bg, attr, outline, ctx)
 	}
 	if style.AccentSuffix != "" && !ctx.Focused && !ctx.Hovered {
 		if prefix, ok := strings.CutSuffix(text, style.AccentSuffix); ok {

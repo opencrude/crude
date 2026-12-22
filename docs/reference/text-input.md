@@ -232,7 +232,41 @@ selectors.
   replacement field at the same position. **Masked controls (`TextSecret`)**
   accept paste but refuse Copy and Cut.
 
+## Desktop file drops
+
+Drop on a **pane** to open a file, on **Files** to copy into the folder
+under the pointer, or on a **composer** to attach. A file row names its
+parent; space below the rows names the workspace root. An open file keeps
+its regular editor or viewer. A single local folder can open as a workspace
+through the normal switch and trust flow. A remote pane offers **Upload and
+open**. Uploading to a draft stores a private attachment, not a workspace file.
+
+- The paired browser and Kitty's [OSC 72](https://sw.kovidgoyal.net/kitty/dnd-protocol/)
+  report cells. The shell checks the mounted tree, pane and composer at release,
+  not the last hover. A drag offers copy only, never move. For a terminal across
+  SSH, the terminal must supply the bytes. A path on the other computer is not
+  a path on this one.
+- Other terminals can forward a drop as a bracketed paste. Crude recognizes
+  whole lists of absolute native paths, terminal quoting, escaped spaces and
+  local `file:` URIs. It never evaluates shell syntax. Windows Terminal can
+  also supply a pointer hint from the focused text grid. Because a paste is
+  indistinguishable from a drop, review the target first. **Paste text**
+  keeps the original text. **Place…** lets you point at a different destination.
+  Settings fields, other popups and embedded terminals keep their paste behavior.
+  A terminal that sends only keystrokes does not identify a drop.
+- Choose at most 128 regular files, up to 64 MiB per transfer. Links, directory
+  uploads and remote URI authorities are not file transfers. Existing names
+  are not overwritten. **Stop** cancels remaining work; completed files stay.
+  The desktop source is never removed. Approval to attach is not Send.
+
 ## Composer
+
+- On desktop a nonempty main draft offers **Send**, or **Note** while the
+  agent accepts steering. Text, chips and suggestions share the same reserved
+  width. The action uses the same draft receipt and dispatch as Enter. It
+  cannot submit a newer draft. The activity line keeps **Stop** separate
+  while you type. A compact composer with an empty draft shows Stop only
+  once, in its existing action slot.
 
 - On touch phones the main composer is an inset field above the dock. Its
   recipient hint stays visible while empty, including during focus. The

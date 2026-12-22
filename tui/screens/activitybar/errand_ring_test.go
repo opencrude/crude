@@ -1,4 +1,4 @@
-package shellheader
+package activitybar
 
 import (
 	"testing"
@@ -11,27 +11,26 @@ import (
 	"crude/tui/ui"
 )
 
-// paintErrandRing paints the header with the Errand star and its usage ring,
+// paintErrandRing paints the rail with the Errand star and its usage ring,
 // and returns the three cells of the star's action.
 func paintErrandRing(t *testing.T, crudeFont bool, percent, frame int) (*Screen, [3]rune, ui.Rect, *surface.CellBuffer) {
 	t.Helper()
 	th := theme.DefaultDark()
 	th.Tree.Config.UseCrudeFont = &crudeFont
+	th.Tree.Config.UseNerdFont = new(false)
 	s := New(th)
-	s.SetProjection(Projection{RightSegments: []Segment{{
-		Text: " ✦ ", Short: "✦", Role: ui.ColorAccent2, Action: "workspace-errand", Activity: "✧",
+	s.SetErrand(ui.SpanStyle{
+		Tooltip: "Workspace Errand", Ink: ui.ColorAccent2, ActivityText: " ✧ ",
 		Ring: ui.ProgressRing{Known: true, Percent: percent},
-	}}})
-	host := ui.NewHost(th, s)
-	host.Resize(40, 2)
-	host.Layout()
+	})
+	host := mountRail(s, Width, 20)
 	host.SetFrame(frame)
-	buf := surface.NewCellBuffer(40, 2)
+	buf := surface.NewCellBuffer(Width, 20)
 	host.Paint(buf)
-	r := s.ActionBounds("workspace-errand")
-	if r.W != 3 {
-		t.Fatalf("star action is %d cells wide", r.W)
+	if r := s.ErrandBounds(); r.Y+r.H != s.settings.Bounds().Y || r.H != RowStride {
+		t.Fatalf("star is not immediately above Settings: %v", r)
 	}
+	r := ui.Rect{X: iconCol - 1, Y: s.ErrandBounds().Y + iconRow, W: 3, H: 1}
 	var cells [3]rune
 	for i := range cells {
 		cells[i] = buf.Get(r.X+i, r.Y).Char
@@ -85,7 +84,7 @@ func TestErrandRingKeepsBrailleWithoutCrudeFont(t *testing.T) {
 }
 
 // A terminal that measures private-use glyphs two cells wide would shift the
-// rest of the header. The ring then stays Braille even with Crude RTL.
+// rest of the rail. The ring then stays Braille even with Crude RTL.
 func TestErrandRingKeepsBrailleWhenTheTerminalWidensPrivateUse(t *testing.T) {
 	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{AmbiguousWidth: 2})
 	t.Cleanup(func() { ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{}) })

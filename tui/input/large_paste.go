@@ -88,6 +88,17 @@ func (m Model) PasteCurrent(event PasteAttachmentEvent) bool {
 
 func (m Model) DraftEpoch() uint64 { return m.draftEpoch }
 
+// BeginAttachment reserves the draft's Send barrier until CompletePaste or
+// a draft replacement. Files, large text and clipboard fragments share IDs.
+func (m *Model) BeginAttachment() PasteAttachmentEvent {
+	m.pasteSequence++
+	if m.pendingPastes == nil {
+		m.pendingPastes = make(map[uint64]bool)
+	}
+	m.pendingPastes[m.pasteSequence] = true
+	return PasteAttachmentEvent{ID: m.pasteSequence, Epoch: m.draftEpoch}
+}
+
 // HasPendingPastes is the semantic Send barrier for attachment persistence.
 // Only exact-current completions or an explicit draft replacement release it.
 func (m Model) HasPendingPastes() bool { return len(m.pendingPastes) != 0 }

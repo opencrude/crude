@@ -63,6 +63,9 @@ type Info struct {
 	Title   string
 	Pages   []Page
 	Outline []OutlineItem
+	// MoreOutline means the view has only the first entries. ReadOutline
+	// returns the complete bounded tree without changing this snapshot.
+	MoreOutline bool
 }
 
 // Document is an open PDF. Its methods are safe for concurrent use and
@@ -96,6 +99,16 @@ const maxPlainBytes = 64 << 20
 // returns ErrPassword when the file needs a password that was not given or
 // is wrong.
 func Open(ctx context.Context, src Source, password string) (*Document, error) {
+	return openWithOutline(ctx, src, password, maxOutline)
+}
+
+// OpenPreview reads enough metadata to display the first viewport. The
+// viewer schedules remaining bookmarks behind visible tiles and text.
+func OpenPreview(ctx context.Context, src Source, password string) (*Document, error) {
+	return openWithOutline(ctx, src, password, PageWindow)
+}
+
+func openWithOutline(ctx context.Context, src Source, password string, entries int) (*Document, error) {
 	if src == nil || src.Size() <= 0 {
 		return nil, ErrDamaged
 	}
@@ -104,7 +117,7 @@ func Open(ctx context.Context, src Source, password string) (*Document, error) {
 	}
 	d := (&Snapshot{src: src, password: password}).View()
 	err := d.with(ctx, func(inst *instance, od *openDoc) error {
-		info, err := readInfo(inst, od.handle)
+		info, err := readInfo(inst, od.handle, entries)
 		d.info = info
 		return err
 	})
@@ -207,7 +220,7 @@ func pageRef(od *openDoc, page int) requests.Page {
 	return requests.Page{ByIndex: &requests.PageByIndex{Document: od.handle, Index: page}}
 }
 
-func readInfo(inst *instance, doc references.FPDF_DOCUMENT) (Info, error) {
+func readInfo(inst *instance, doc references.FPDF_DOCUMENT, entries int) (Info, error) {
 	count, err := inst.api.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc})
 	if err != nil {
 		return Info{}, err
@@ -224,8 +237,26 @@ func readInfo(inst *instance, doc references.FPDF_DOCUMENT) (Info, error) {
 	if title, err := inst.api.FPDF_GetMetaText(&requests.FPDF_GetMetaText{Document: doc, Tag: "Title"}); err == nil {
 		info.Title = cleanLine(title.Value, 200)
 	}
-	info.Outline = readOutline(inst, doc, len(info.Pages))
+	info.Outline = readOutline(inst, doc, len(info.Pages), min(entries+1, maxOutline))
+	if len(info.Outline) > entries {
+		info.MoreOutline = true
+		info.Outline = info.Outline[:entries:entries]
+	}
 	return info, nil
+}
+
+// ReadOutline resolves every bookmark on one exclusive PDFium instance.
+// PDFium handles cannot cross instances, so a preview restarts at the root.
+func (d *Document) ReadOutline(ctx context.Context) ([]OutlineItem, error) {
+	if !d.info.MoreOutline {
+		return d.info.Outline, nil
+	}
+	var result []OutlineItem
+	err := d.with(ctx, func(inst *instance, od *openDoc) error {
+		result = readOutline(inst, od.handle, len(d.info.Pages), maxOutline)
+		return nil
+	})
+	return result, err
 }
 
 // Measure reads a small window of page boxes and printed labels. A broken
@@ -287,13 +318,13 @@ func (d *Document) FindLabel(ctx context.Context, name string) (int, error) {
 	return -1, nil
 }
 
-// readOutline walks the bookmark tree depth first. It stops at maxOutline
+// readOutline walks the bookmark tree depth first. It stops at limit
 // entries, which also ends a tree that loops.
-func readOutline(inst *instance, doc references.FPDF_DOCUMENT, pages int) []OutlineItem {
+func readOutline(inst *instance, doc references.FPDF_DOCUMENT, pages, limit int) []OutlineItem {
 	var out []OutlineItem
 	var walk func(parent *references.FPDF_BOOKMARK, depth int)
 	walk = func(parent *references.FPDF_BOOKMARK, depth int) {
-		if depth > maxOutlineDepth {
+		if depth > maxOutlineDepth || len(out) >= limit {
 			return
 		}
 		child, err := inst.api.FPDFBookmark_GetFirstChild(&requests.FPDFBookmark_GetFirstChild{Document: doc, Bookmark: parent})
@@ -301,7 +332,7 @@ func readOutline(inst *instance, doc references.FPDF_DOCUMENT, pages int) []Outl
 			return
 		}
 		current := *child.Bookmark
-		for len(out) < maxOutline {
+		for len(out) < limit {
 			item := OutlineItem{Depth: depth, Page: -1, Y: -1}
 			if title, err := inst.api.FPDFBookmark_GetTitle(&requests.FPDFBookmark_GetTitle{Bookmark: current}); err == nil {
 				item.Title = cleanLine(title.Title, 300)
@@ -311,6 +342,9 @@ func readOutline(inst *instance, doc references.FPDF_DOCUMENT, pages int) []Outl
 			}
 			out = append(out, item)
 			walk(&current, depth+1)
+			if len(out) >= limit {
+				return
+			}
 			next, err := inst.api.FPDFBookmark_GetNextSibling(&requests.FPDFBookmark_GetNextSibling{Document: doc, Bookmark: current})
 			if err != nil || next.Bookmark == nil {
 				return

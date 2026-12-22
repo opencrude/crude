@@ -88,12 +88,11 @@ type Screen struct {
 	drag         dragMode
 	dragX, dragY int
 
-	status string
-	// statusRow and statusRoom place the status: beside the toolbar, or on
-	// its own row below it when the toolbar leaves too little room.
+	status, tabTitle string
+	// The scene status scrolls with the figure in a notebook.
 	statusRow, statusRoom int
 	buttons               [4]*sceneButton
-	children              []ui.Component
+	children              []panelchrome.ViewerTool
 	strip                 panelchrome.ViewerStrip
 }
 
@@ -213,7 +212,11 @@ func (s *Screen) Close() {
 	s.worker.close()
 }
 
-// Status describes the scene for the shell header.
+// SetTabTitle keeps the file name out of the status line when its tab
+// already shows it. Embedded notebook figures retain their own titles.
+func (s *Screen) SetTabTitle(title string) { s.tabTitle = title }
+
+// Status describes the scene in its pane.
 func (s *Screen) Status() string { return s.status }
 
 // SetTokens applies theme tokens. A new background draws a new frame; the
@@ -239,7 +242,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-// Layout places the toolbar on the first row and the view below it. A new
+// Layout places the status above the scene beside the tool strip. A new
 // size draws a new frame; a burst of sizes, as in a divider drag, draws
 // motion frames until it settles.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
@@ -366,7 +369,11 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	pad += s.viewport.X
 	muted := s.tokens.Color(ui.ColorMuted)
 	if s.statusRoom > 0 && s.scene != nil && s.statusRow >= 0 && s.statusRow < r.H {
-		buf.WriteString(ox+pad, oy+s.statusRow, rendering.TruncateVisual(s.status, s.statusRoom, "…"), muted, bg, 0)
+		text := s.status
+		if s.tabTitle != "" && s.tabTitle == s.scene.Title {
+			text = strings.TrimPrefix(text, s.tabTitle+" · ")
+		}
+		buf.WriteString(ox+pad, oy+s.statusRow, rendering.TruncateVisual(text, s.statusRoom, "…"), muted, bg, 0)
 	}
 	v := s.viewport
 	if v.Empty() {
@@ -422,6 +429,22 @@ func (s *Screen) refreshStatus() {
 	}
 	s.status = strings.Join(parts, " · ")
 	s.setButtons(true)
+	home := s.camera
+	home.Reset()
+	s.buttons[0].SetDisabled(home == s.camera)
+	for i, factor := range []float64{1 / zoomStep, zoomStep} {
+		next := s.camera
+		next.Zoom(factor)
+		s.buttons[i+1].SetDisabled(next.Distance == s.camera.Distance)
+	}
+	switch s.style.Next() {
+	case scene3d.Solid:
+		s.buttons[3].SetPresentation("Show solid faces", "\uf1b2", "S")
+	case scene3d.SolidAndWireframe:
+		s.buttons[3].SetPresentation("Show faces and edges", "\uf1b3", "E")
+	case scene3d.Wireframe:
+		s.buttons[3].SetPresentation("Show wireframe", "\uf0ce", "W")
+	}
 }
 
 func (s *Screen) setButtons(enabled bool) {
@@ -516,24 +539,23 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		// other buttons too, so a drag that ends outside the pane still
 		// ends.
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.capture"}}
-	case ui.EventMouseMotion:
+	case ui.EventMouseMotion, ui.EventMouseRelease:
 		if s.drag == dragNone {
 			return ui.EventResult{}
 		}
 		dx, dy := ctx.LocalX-s.dragX, ctx.LocalY-s.dragY
 		s.dragX, s.dragY = ctx.LocalX, ctx.LocalY
-		if dx == 0 && dy == 0 {
+		if (dx != 0 || dy != 0) && (evt.Kind == ui.EventMouseMotion || s.viewport.Contains(ctx.LocalX, ctx.LocalY)) {
+			if s.drag == dragOrbit {
+				s.orbitBy(dx, dy)
+			} else {
+				s.panBy(dx, dy)
+			}
+		} else if evt.Kind == ui.EventMouseMotion {
 			return ui.EventResult{Handled: true}
 		}
-		if s.drag == dragOrbit {
-			s.orbitBy(dx, dy)
-		} else {
-			s.panBy(dx, dy)
-		}
-		return s.changed(true)
-	case ui.EventMouseRelease:
-		if s.drag == dragNone {
-			return ui.EventResult{}
+		if evt.Kind == ui.EventMouseMotion {
+			return s.changed(true)
 		}
 		s.CancelPointerCapture()
 		// Draw the final view at full detail now, not after the settle delay.
@@ -573,14 +595,7 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 	case "esc":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: CloseAction}}
 	case "tab", "shift+tab":
-		if s.buttons[0].Bounds().Empty() {
-			return ui.EventResult{}
-		}
-		index := 0
-		if key.Mod.Contains(tea.ModShift) {
-			index = len(s.buttons) - 1
-		}
-		return focusResult(s.buttons[index].ID())
+		return s.strip.Tab(s.ID(), key.Mod.Contains(tea.ModShift))
 	case "+", "=":
 		return s.HandleAction(ctx, ui.Action{ID: zoomInAction})
 	case "-", "_":
@@ -627,11 +642,6 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 // CancelPointerCapture ends a drag.
 func (s *Screen) CancelPointerCapture() { s.drag = dragNone }
 
-func focusResult(id ui.ComponentID) ui.EventResult {
-	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: id},
-		Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-}
-
 // Semantics describes the pane and how to use it.
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "3D scene", Value: s.status,
@@ -650,19 +660,7 @@ type sceneButton struct {
 func (b *sceneButton) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.IsKey() {
 		if evt.Key.Code == tea.KeyTab {
-			for i, button := range b.owner.buttons {
-				if button != b {
-					continue
-				}
-				next := i + 1
-				if evt.Key.Mod.Contains(tea.ModShift) {
-					next = i - 1
-				}
-				if next < 0 || next >= len(b.owner.buttons) {
-					return focusResult(b.owner.ID())
-				}
-				return focusResult(b.owner.buttons[next].ID())
-			}
+			return b.owner.strip.Tab(b.ID(), evt.Key.Mod.Contains(tea.ModShift))
 		}
 		if evt.Key.Code != tea.KeyEnter && evt.Key.Code != tea.KeySpace {
 			if result := b.owner.Handle(ctx, evt); result.Handled {

@@ -166,6 +166,33 @@ func (store *Store) Agent(ctx context.Context, id string) (Agent, error) {
 	return result, err
 }
 
+// HistoryNames resolves only the requested authors, including closed agents.
+// One snapshot keeps renamed agents consistent across a history page.
+func (store *Store) HistoryNames(ctx context.Context, ids map[string]string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return store.readTransaction(ctx, func(tx *sql.Tx) error {
+		stmt, err := tx.PrepareContext(ctx, `SELECT name FROM collaboration_agents WHERE workspace_id=? AND id=?`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for id := range ids {
+			var name string
+			err := stmt.QueryRowContext(ctx, store.workspaceID, id).Scan(&name)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			ids[id] = name
+		}
+		return nil
+	})
+}
+
 // SessionChild is a saved collaboration identity below a root session. A
 // direct child's ParentID is empty, even if the session has several root IDs.
 type SessionChild struct {
@@ -637,6 +664,30 @@ func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	return run, nil
 }
 
+// SessionHasWork checks for durable references while the agent is still
+// attached. Retirement checks again in the transaction removing the rows.
+func (store *Store) SessionHasWork(ctx context.Context, sessionID string) (bool, error) {
+	var used bool
+	err := store.readTransaction(ctx, func(tx *sql.Tx) error {
+		var err error
+		used, err = sessionHasWork(ctx, tx, sessionID)
+		return err
+	})
+	return used, err
+}
+
+func sessionHasWork(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
+	var used bool
+	err := tx.QueryRowContext(ctx, `WITH owned(id) AS (SELECT id FROM collaboration_agents WHERE session_id = ?)
+		SELECT EXISTS(SELECT 1 FROM collaboration_runs WHERE agent_id IN owned)
+		    OR EXISTS(SELECT 1 FROM collaboration_events WHERE sender_id IN owned)
+		    OR EXISTS(SELECT 1 FROM collaboration_deliveries WHERE recipient_id IN owned)
+		    OR EXISTS(SELECT 1 FROM collaboration_artifacts WHERE author_id IN owned)
+		    OR EXISTS(SELECT 1 FROM collaboration_claims WHERE agent_id IN owned)
+		    OR EXISTS(SELECT 1 FROM collaboration_agents WHERE parent_id IN owned AND session_id != ?)`, id, id).Scan(&used)
+	return used, err
+}
+
 // RetireUnreferencedSession removes the directory entries of a session that
 // never took part in collaboration, so a pruned empty session leaves no agent
 // behind. It fails closed: when any of the session's agents is still attached,
@@ -656,18 +707,8 @@ func (store *Store) RetireUnreferencedSession(ctx context.Context, sessionID str
 		if attached > 0 {
 			return nil
 		}
-		var references int
-		if err := tx.QueryRowContext(ctx, `WITH owned(id) AS (SELECT id FROM collaboration_agents WHERE session_id = ?)
-			SELECT (SELECT COUNT(*) FROM collaboration_runs WHERE agent_id IN owned)
-			     + (SELECT COUNT(*) FROM collaboration_events WHERE sender_id IN owned)
-			     + (SELECT COUNT(*) FROM collaboration_deliveries WHERE recipient_id IN owned)
-			     + (SELECT COUNT(*) FROM collaboration_artifacts WHERE author_id IN owned)
-			     + (SELECT COUNT(*) FROM collaboration_claims WHERE agent_id IN owned)
-			     + (SELECT COUNT(*) FROM collaboration_agents WHERE parent_id IN owned AND session_id != ?)`, sessionID, sessionID).Scan(&references); err != nil {
+		if used, err := sessionHasWork(ctx, tx, sessionID); err != nil || used {
 			return err
-		}
-		if references > 0 {
-			return nil
 		}
 		if agents > 0 {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM collaboration_agents WHERE session_id = ?`, sessionID); err != nil {

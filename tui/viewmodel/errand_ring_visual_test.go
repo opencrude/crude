@@ -15,9 +15,9 @@ import (
 )
 
 // Dedicated tuishot fixture for the Errand usage ring. Only the usage reading
-// is fixed; the terminal font probe, header layout and paint are the product's.
+// is fixed; the terminal font probe, rail layout and paint are the product's.
 // F2 to F6 show 72, 100, 15, 0 and 38 percent. F7 switches theme.
-// F9 checks the painted header.
+// F9 checks the painted rail.
 func TestErrandRingVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_ERRAND_RING") != "1" {
 		t.Skip("dedicated sequential native capture")
@@ -132,7 +132,7 @@ func (m *errandRingVisual) keepReading() {
 // check reads the last painted frame, never View, so the capture keeps the
 // frame it photographed.
 func (m *errandRingVisual) check() {
-	r := m.App.headerActionRect(errandHeaderAction)
+	r := m.App.errandGlyphRect()
 	if r.W != 3 {
 		m.failure = fmt.Sprintf("the Errand star is %d cells wide", r.W)
 		return
@@ -145,18 +145,20 @@ func (m *errandRingVisual) check() {
 			return
 		}
 		p := m.App.images.placements[0]
-		if p.Columns != 3 || p.Rows != 1 || p.Protocol != g.Protocol || !p.Image.Supports(g.Protocol) {
+		if p.Columns != 4 || p.Rows != 3 || p.Protocol != g.Protocol || !p.Image.Supports(g.Protocol) {
 			m.failure = fmt.Sprintf("wrong ring placement %+v", p)
 			return
 		}
-		for i := range 3 {
-			c := buf.Get(r.X+i, r.Y+(r.H-1)/2)
-			if c.Content != rendering.ImagePlaceholder(p.Image.ID(), 0, i) || c.Width != 1 {
-				m.failure = fmt.Sprintf("wrong native ring cell %d: %q", i, c.Content)
-				return
+		for y := range p.Rows {
+			for i := range p.Columns {
+				c := buf.Get(r.X+i, r.Y-1+y)
+				if c.Content != rendering.ImagePlaceholder(p.Image.ID(), y, i) || c.Width != 1 {
+					m.failure = fmt.Sprintf("wrong native ring cell %d: %q", i, c.Content)
+					return
+				}
 			}
 		}
-		m.painted = fmt.Sprintf("native %dx%d pixels, %d%%, display aspect %.3f", 3*p.CellWidth, p.CellHeight, m.percent, m.App.images.pictures.ringSpec.DisplayAspect)
+		m.painted = fmt.Sprintf("native %dx%d pixels, %d%%, display aspect %.3f", p.Columns*p.CellWidth, p.Rows*p.CellHeight, m.percent, m.App.images.pictures.ringSpec.DisplayAspect)
 		return
 	}
 	var cells [3]rune
@@ -171,7 +173,7 @@ func (m *errandRingVisual) check() {
 	}
 	if !crude {
 		if cells[0] < 0x2800 || cells[0] > 0x28ff || cells[2] < 0x2800 || cells[2] > 0x28ff {
-			m.failure = fmt.Sprintf("header cells %U have no Braille fallback", cells)
+			m.failure = fmt.Sprintf("rail cells %U have no Braille fallback", cells)
 		}
 		return
 	}
@@ -182,6 +184,6 @@ func (m *errandRingVisual) check() {
 		return want
 	}
 	if cells != ring(0) && cells != ring(1) {
-		m.failure = fmt.Sprintf("header cells %U are not the %d%% ring %U", cells, m.percent, ring(0))
+		m.failure = fmt.Sprintf("rail cells %U are not the %d%% ring %U", cells, m.percent, ring(0))
 	}
 }

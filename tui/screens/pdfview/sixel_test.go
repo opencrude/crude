@@ -178,8 +178,12 @@ func checkHighlight(t *testing.T, protocol tea.ImageProtocol) {
 	if len(after) != len(before)+1 {
 		t.Fatalf("expected one highlight, got %d", len(after)-len(before))
 	}
-	patch := s.shownTile(0, 0)
-	if patch.clean == nil || patch.pixels.Rect.Dy() >= patch.clean.pixels.Rect.Dy() {
+	marked := s.shownTile(0, 0)
+	if marked.clean == nil || len(marked.patches) != 1 {
+		t.Fatal("expected a single overlay on clean paper")
+	}
+	patch := marked.patches[0]
+	if patch.pixels.Rect.Dy() >= marked.clean.pixels.Rect.Dy() {
 		t.Fatal("a single line repainted an entire tile")
 	}
 	box := s.matchBoxes(s.matches[0])[0]
@@ -192,14 +196,14 @@ func checkHighlight(t *testing.T, protocol tea.ImageProtocol) {
 	changed := false
 	for y := range patch.pixels.Rect.Dy() {
 		for x := range patch.pixels.Rect.Dx() {
-			changed = changed || patch.pixels.RGBAAt(x, y) != patch.clean.pixels.RGBAAt(start.X+x, start.Y+y)
+			changed = changed || patch.pixels.RGBAAt(x, y) != marked.clean.pixels.RGBAAt(start.X+x, start.Y+y)
 		}
 	}
 	if !changed {
 		t.Fatal("the word did not change color")
 	}
 	h.key("esc")
-	s.Apply(Msg{owner: s, doc: s.doc, tile: patch})
+	s.Apply(Msg{owner: s, doc: s.doc, tile: marked})
 	h.paint()
 	clear := visible()
 	if len(clear) != len(before) || clear[0].Image != before[0].Image {
@@ -285,8 +289,49 @@ func BenchmarkSixelHighlight(b *testing.B) {
 		if result == nil || result.err != nil {
 			b.Fatal("selection was not drawn")
 		}
-		area += result.pixels.Rect.Dx() * result.pixels.Rect.Dy()
+		for _, patch := range result.patches {
+			area += patch.pixels.Rect.Dx() * patch.pixels.Rect.Dy()
+		}
 		i++
 	}
 	b.ReportMetric(float64(area)/float64(b.N), "pixels/op")
+}
+
+// Extend a selection across a fifth line while the previous four lines
+// stay selected. Use real page text, raster, mark hashes and Sixel resources.
+func BenchmarkSixelMultilineDrag(b *testing.B) {
+	in := make(inbox, 256)
+	s := New(nil, "pdf", "book.pdf", bytesOpener(testpdf.Book(1).Bytes()), in.post)
+	defer s.Close()
+	host := ui.NewHost(nil, s)
+	host.Resize(150, 40)
+	host.Layout()
+	s.SetImageGraphics(tea.ImageSixel, 10, 20)
+	for s.tiles[tileKey{layout: s.layoutID}] == nil || s.texts[0] == nil {
+		s.Apply((<-in).(Msg))
+		if s.openErr != nil {
+			b.Fatal(s.openErr)
+		}
+	}
+	pt := s.texts[0].text
+	start := strings.Index(string(pt.Text), "Line 4")
+	if start < 0 {
+		b.Fatal("missing fourth line")
+	}
+	slot := tileKey{layout: s.layoutID}
+	s.hasSel = true
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		s.selTo = textPos{0, start + 5 + i%23}
+		s.marksVersion++
+		job := s.tileJob(0, 0)
+		if job == nil {
+			b.Fatal("end point did not change")
+		}
+		result := s.renderer.drawTile(b.Context(), job)
+		if result == nil || result.err != nil {
+			b.Fatal("selection was not drawn")
+		}
+		s.tiles[slot] = result
+	}
 }

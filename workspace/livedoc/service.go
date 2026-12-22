@@ -374,6 +374,8 @@ func (s *Service) openUntitledLocked(owner document.Owner, id string) (document.
 // ErrNotText identifies a file that cannot be edited as Unicode source.
 var ErrNotText = errors.New("not editable text")
 
+var errBinary = fmt.Errorf("%w: %w", ErrNotText, usertext.InputError("Crude does not support this binary file."))
+
 // ErrFileTooLarge distinguishes one document's byte limit from workspace capacity.
 var ErrFileTooLarge = fmt.Errorf("%w: %w", document.ErrLimit, usertext.InputError(
 	fmt.Sprintf("This file exceeds the editor limit of %d MiB.", document.MaxBytes>>20)))
@@ -386,7 +388,7 @@ type documentDiskSource struct {
 }
 
 func readLiveDocument(path string) (documentDiskSource, error) {
-	raw, info, err := readSourceBytes(path)
+	raw, info, err := readDiskBytes(path, true)
 	if errors.Is(err, os.ErrNotExist) {
 		return documentDiskSource{Hash: sha256.Sum256(nil)}, nil
 	}
@@ -396,12 +398,17 @@ func readLiveDocument(path string) (documentDiskSource, error) {
 	if err != nil {
 		return documentDiskSource{}, err
 	}
+	if enc, _ := textencoding.DetectBOM(raw); enc == textencoding.UTF8 || enc == textencoding.UTF8BOM {
+		if bytes.IndexByte(raw, 0) >= 0 {
+			return documentDiskSource{}, errBinary
+		}
+	}
 	text, encoding, err := textencoding.DecodeText(raw)
 	if err != nil {
 		return documentDiskSource{}, fmt.Errorf("%w: %w: %w", ErrNotText, err, usertext.InputError("Crude cannot decode this file as text."))
 	}
-	if bytes.IndexByte(text, 0) >= 0 {
-		return documentDiskSource{}, fmt.Errorf("%w: %w", ErrNotText, usertext.InputError("Crude cannot edit this binary file."))
+	if (encoding == textencoding.UTF16LE || encoding == textencoding.UTF16BE) && bytes.IndexByte(text, 0) >= 0 {
+		return documentDiskSource{}, errBinary
 	}
 	if len(text) > document.MaxBytes {
 		err = ErrFileTooLarge
@@ -783,7 +790,7 @@ func (s *Service) save(ctx context.Context, owner document.Owner, id string, rev
 	if err != nil {
 		return cloneDocument(d.snapshot), err
 	}
-	if len(data) > document.MaxBytes {
+	if len(data) > maxEncodedBytes {
 		return cloneDocument(d.snapshot), document.ErrLimit
 	}
 	intent := stageDocument(d)

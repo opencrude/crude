@@ -150,6 +150,7 @@ type Model struct {
 	// in the chat column and session decks, the popup fill in a dialog.
 	surface               ui.SemanticColor
 	phone                 bool // framed shell draft with an inline trailing action
+	inlineSend            bool
 	input                 *ui.TextArea
 	history               []prompthistory.Entry
 	histIdx               int
@@ -738,9 +739,14 @@ func (m *Model) SetPhoneComposer(phone bool) {
 	}
 }
 
-// PhoneActionBounds is the action slot inside a touch draft. Text, chips,
-// and suggestions use the remaining width, even as the draft wraps.
-func (m Model) PhoneActionBounds(width, height int) ui.Rect {
+// SetInlineSend reserves a desktop submit target without changing the draft.
+func (m *Model) SetInlineSend(show bool) { m.inlineSend = show }
+
+// ComposerActionBounds shares one width budget with text, chips and suggestions.
+func (m Model) ComposerActionBounds(width, height int) ui.Rect {
+	if !m.phone && m.inlineSend && width >= 24 {
+		return ui.Rect{X: width - 9, Y: max(0, height-1), W: 8, H: min(1, height)}
+	}
 	if !m.phone || width < 12 {
 		return ui.Rect{}
 	}
@@ -775,10 +781,11 @@ func (m Model) inputGeometry(width int) (pad, areaWidth int) {
 		// The deck's pane already supplies the reading inset.
 		return 0, max(0, width)
 	}
+	pad = m.theme.Spacing.PadLR
 	if m.phone {
-		return ui.ContentInset(width-m.PhoneActionBounds(width, 1).W, 2)
+		pad = 2
 	}
-	return ui.ContentInset(width, m.theme.Spacing.PadLR)
+	return ui.ContentInset(width-m.ComposerActionBounds(width, 1).W, pad)
 }
 
 // separatorRows is the docked composer's top rule. A question write-in sits

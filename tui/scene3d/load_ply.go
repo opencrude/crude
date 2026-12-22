@@ -155,6 +155,10 @@ func LoadPLY(data []byte) (*Scene, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%w: %d bytes", ErrTooLarge, len(data))
 	}
+	return loadPLY(data)
+}
+
+func loadPLY(data []byte) (*Scene, error) {
 	elements, format, body, err := plyHeader(data)
 	if err != nil {
 		return nil, err

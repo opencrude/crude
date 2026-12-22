@@ -47,11 +47,11 @@ type Settings interface {
 	// PrepareAccountModels captures the connection on the UI owner thread; only
 	// the returned operation performs I/O. A settings save or tab switch cannot
 	// race a background read of sessionCfg's maps.
-	PrepareAccountModels(templateID string, accountID, baseURL, standardID string) func() ([]setting.ModelEntry, error)
+	PrepareAccountModels(templateID string, accountID, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error)
 	// PrepareDraftAccountModels lets a newly added/reconnected account discover
 	// models before Save without activating or persisting that draft. Unchanged
 	// saved accounts use their durable token manager, including refresh.
-	PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func() ([]setting.ModelEntry, error)
+	PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error)
 	// PreparePlanUsage captures a saved subscription account; only the
 	// returned operation reads its usage. Only Settings needs reset offers.
 	PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error)

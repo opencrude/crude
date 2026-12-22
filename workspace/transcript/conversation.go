@@ -103,6 +103,27 @@ func (c *Conversation) attributeTurn(message *conversation.Message) {
 	message.ExecutionID = c.turnIdentity.ExecutionID
 }
 
+// LastPromptID returns the durable input of a restored turn without copying
+// the transcript. Steering and cancelled drafts never start a history scope.
+func (c *Conversation) LastPromptID() string {
+	if c == nil {
+		return ""
+	}
+	for _, msg := range slices.Backward(c.messages) {
+		if msg.Role != conversation.RoleUser || msg.PendingSteering || msg.LifecyclePhase == conversation.InputCancelled || msg.Origin == provider.OriginHumanSteering {
+			continue
+		}
+		if msg.Collaboration != nil {
+			return msg.Collaboration.HistoryMessageID
+		}
+		if msg.Origin == "" || msg.Origin == provider.OriginHuman {
+			return msg.InternalID
+		}
+		return ""
+	}
+	return ""
+}
+
 // Messages returns detached copies of the transcript messages.
 func (c *Conversation) Messages() []conversation.Message {
 	if c == nil {

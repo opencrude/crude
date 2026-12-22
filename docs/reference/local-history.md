@@ -232,7 +232,7 @@ Local History is the **Local History** tab of the Workspace panel
 `tui/viewmodel/workspace_hub.go`). Like every movable panel it docks, opens as
 a main tab or opens in its own window. Entry points that are not the panel
 itself (the palette, **Show Local History of this item** in the file tree,
-**Preview this agent's changes** and **Open Local History** in chat) show the
+**Review**, **Preview Bisi's changes** and **Open Local History** in chat) show the
 tab where the panel already is, or open it in a window.
 
 - The top row holds the filter (**All changes ▾**, or one agent's file edits),
@@ -288,7 +288,22 @@ focus when the plan arrives, and the buttons take it after a restore.
 - `/undo` always opens preview. Conflicts require an explicit exact choice;
   non-conflicting later text edits may use the all-hunks-applied reverse merge.
   Esc, close, or an empty selection never changes files.
-- **Preview this agent’s changes** shows the agent's file edits in the Local History tab: every retained direct edit across the agent's session, including active and already-undone work. Select an entry to read its recorded diff. Preview does not prepare a restore. Shell and external-tool changes without receipts are not attributed to an agent.
+- **Review** on the chat activity line opens just the finished turn. The
+  session, agent and run identify the recorded edits. A restored conversation
+  without a runtime run uses the original prompt ID. Each uninterrupted series
+  of committed edits to one path compares its first before state with its last
+  after state. Equal states drop out. A different preimage starts a new diff,
+  so another writer's work is not included. Line totals use the same review
+  hunks as the diff. Binary and non-text changes still open for inspection.
+  Counts are partial when stored text is unavailable or exceeds the comparison
+  budget. Refresh, paging and preview stay in scope. This view does not offer
+  **Undo latest changes** for a potentially different turn. On a narrow panel a
+  single changed file opens directly on its diff. **Back** and Esc show the
+  file list. Select a file to reopen it. The original prompt's **Review this
+  turn** menu item also works after another turn has finished.
+- Closed authors resolve through the workspace's durable agent registry, by
+  exact ID. Live labels take precedence. Names never authorize a read or undo.
+- **Preview Bisi's changes** (using the agent's name) shows the agent's file edits in the Local History tab: every retained direct edit across the agent's session, including active and already-undone work. Select an entry to read its recorded diff. Preview does not prepare a restore. Shell and external-tool changes without receipts are not attributed to an agent.
 - Agent undo is operation-scoped, not a message-wide workspace reset. Direct
   file tools durably record exact preimages and intended postimages before the
   first mutation; failure to persist aborts the tool. Watcher-only, editor,

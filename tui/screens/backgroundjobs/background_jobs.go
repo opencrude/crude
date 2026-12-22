@@ -1,8 +1,9 @@
-// Package backgroundjobs provides the session background-command detail panel.
+// Package backgroundjobs provides the workspace background-command list.
 package backgroundjobs
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -49,40 +50,45 @@ const (
 const completedRetention = 15 * time.Second
 
 type Job struct {
-	TaskID    string
-	Progress  command.Progress
-	OwnerID   string
-	Handle    string
-	Command   string
-	PID       int
-	Status    string
-	StartedAt time.Time
-	EndedAt   time.Time
-	Duration  time.Duration
-	ExitCode  int
-	Error     string
+	SessionID, OwnerName string
+	TaskID               string
+	Progress             command.Progress
+	OwnerID              string
+	Handle               string
+	Command              string
+	PID                  int
+	Status               string
+	StartedAt            time.Time
+	EndedAt              time.Time
+	Duration             time.Duration
+	ExitCode             int
+	Error                string
 }
 
 type Screen struct {
 	ui.Base
-	tokens     *ui.TokenSet
-	jobs       []Job
-	marks      ui.RowMarks
-	visible    int
-	attention  bool
-	lastNow    time.Time
-	nextExpiry time.Time
-	running    bool
-	visibleArc bool
-	ruleBleedX int
-	ruleBleedW int
-	rules      map[string]*ui.ProgressRule
-	rows       []Job
-	statuses   []rowStatus
-	columns    columnLayout
-	controls   map[ui.ComponentID]*rowControl
-	buttonJobs map[ui.ComponentID]Job
-	children   []ui.Component
+	multipleOwners            bool
+	tokens                    *ui.TokenSet
+	jobs                      []Job
+	marks                     ui.RowMarks
+	visible                   int
+	attention                 bool
+	lastNow                   time.Time
+	nextExpiry                time.Time
+	running                   int
+	first, capacity, rowStart int
+	page                      ui.ActionSpans
+	mounted                   []ui.Component
+	visibleArc                bool
+	ruleBleedX                int
+	ruleBleedW                int
+	rules                     map[string]*ui.ProgressRule
+	rows                      []Job
+	statuses                  []rowStatus
+	columns                   columnLayout
+	controls                  map[ui.ComponentID]*rowControl
+	buttonJobs                map[ui.ComponentID]Job
+	children                  []ui.Component
 }
 
 func New(th *theme.Theme) *Screen {
@@ -94,16 +100,62 @@ func New(th *theme.Theme) *Screen {
 	return s
 }
 
+// RunningCount excludes the short-lived finished rows.
+func (s *Screen) RunningCount() int { return s.running }
+
+// FirstOwner identifies the conversation to show when opening Jobs from a file.
+func (s *Screen) FirstOwner() string {
+	if len(s.rows) == 0 {
+		return ""
+	}
+	return s.rows[0].OwnerID
+}
+
+// ReplaceSession accepts a complete notice for just one owner. An empty notice
+// retires only that owner's rows; an identical notice needs no re-layout.
+func (s *Screen) ReplaceSession(session string, jobs []Job, now time.Time) bool {
+	start := slices.IndexFunc(s.jobs, func(j Job) bool { return j.SessionID == session })
+	if start < 0 {
+		start = len(s.jobs)
+	}
+	end := start
+	for end < len(s.jobs) && s.jobs[end].SessionID == session {
+		end++
+	}
+	if slices.Equal(s.jobs[start:end], jobs) {
+		return false
+	}
+	s.jobs = slices.Replace(s.jobs, start, end, jobs...)
+	s.rebuild(now)
+	return true
+}
+
+// ContainsJob validates a delayed action against the actual retained execution.
+func (s *Screen) ContainsJob(job Job) bool {
+	for _, current := range s.jobs {
+		if current.SessionID == job.SessionID && current.OwnerID == job.OwnerID &&
+			current.Handle == job.Handle && current.TaskID == job.TaskID && current.PID == job.PID && current.StartedAt.Equal(job.StartedAt) {
+			return current.Status == job.Status
+		}
+	}
+	return false
+}
+
 func (s *Screen) SetJobs(jobs []Job, now time.Time) {
 	s.jobs = append(s.jobs[:0], jobs...)
 	s.rebuild(now)
 }
 
 func (s *Screen) Refresh(now time.Time) bool {
-	if (s.nextExpiry.IsZero() || !now.After(s.nextExpiry)) && (!s.running || now.Unix() == s.lastNow.Unix()) {
+	if !s.nextExpiry.IsZero() && now.After(s.nextExpiry) {
+		s.rebuild(now)
+		return true
+	}
+	// Time alone changes the label, not the membership or sort order.
+	if s.running == 0 || now.Unix() == s.lastNow.Unix() {
 		return false
 	}
-	s.rebuild(now)
+	s.lastNow = now
 	return true
 }
 
@@ -113,6 +165,9 @@ func (s *Screen) NeedsActivityArc() bool { return s.visibleArc }
 func (s *Screen) VisibleCount() int { return s.visible }
 
 func (s *Screen) ActionFocused(id ui.ComponentID) bool {
+	if id == s.ID() {
+		return true
+	}
 	_, ok := s.controls[id]
 	return ok
 }
@@ -132,7 +187,8 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 // so the title rule can span the deck row edge to edge.
 func (s *Screen) SetRuleBleed(offsetX, width int) { s.ruleBleedX, s.ruleBleedW = offsetX, width }
 
-func (s *Screen) Children() []ui.Component { return s.children }
+// Children returns only the current rows and any page controls.
+func (s *Screen) Children() []ui.Component { return s.mounted }
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: s.PreferredHeight(cs.MaxW, cs.MaxH)})
 }
@@ -143,17 +199,33 @@ func (s *Screen) PreferredHeight(_, maxHeight int) int {
 	if s.visible == 0 {
 		return 0
 	}
-	// title + rule + header + rule + rows (the deck adds its own chrome).
-	return min(maxHeight, 4+s.visible)
+	return min(maxHeight, s.headerRows(maxHeight)+s.visible)
 }
+
+// The activity row already names Jobs. Keep only the aligned headings and
+// one divider, dropping the divider first if it would cost a job row.
+func (s *Screen) headerRows(height int) int {
+	if height < 5 || s.visible+2 > height {
+		return 1
+	}
+	return 2
+}
+
 func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	s.SetBounds(rect)
-	jobs := s.rows[:min(len(s.rows), max(0, rect.H-4))]
+	s.rowStart = s.headerRows(rect.H)
+	s.capacity = max(0, rect.H-s.rowStart)
+	if s.capacity > 0 {
+		s.first = min(s.first/s.capacity, max(0, len(s.rows)-1)/s.capacity) * s.capacity
+	} else {
+		s.first = 0
+	}
+	jobs := s.rows[s.first:min(len(s.rows), s.first+s.capacity)]
 	s.statuses = s.statuses[:0]
 	for _, job := range jobs {
 		s.statuses = append(s.statuses, describeStatus(job))
 	}
-	s.marks.Retain(len(jobs), func(i int) string { return jobKey(jobs[i]) })
+	s.marks.Retain(len(s.rows), func(i int) string { return jobKey(s.rows[i]) })
 	s.columns = s.columnWidths(rect.W, jobs)
 	s.children = s.children[:0]
 	s.buttonJobs = make(map[ui.ComponentID]Job)
@@ -162,13 +234,23 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		if r.W <= 0 {
 			return
 		}
-		id := ui.NewID(ScreenID, controlName(kind)+"/"+job.OwnerID+"/"+job.Handle+"/"+fmt.Sprint(job.PID)+"/"+fmt.Sprint(job.StartedAt.UnixNano()))
+		id := ui.NewID(ScreenID, controlName(kind)+"/"+jobKey(job))
 		control := s.controls[id]
 		if control == nil {
 			control = newRowControl(id, kind)
 		}
 		control.owner = s
 		control.row, control.column, control.job = row, column, job
+		if control.button != nil {
+			compact := r.W < 5
+			control.button.SetStripIcon(compact)
+			if compact && kind == controlOutput {
+				label = ui.ActionIcon{Nerd: "\uf120", Text: ">_"}.ForFont(s.tokens.NerdFont())
+			}
+			if compact && kind == controlTerminate {
+				label = ui.ActionIcon{Nerd: "\uf04d", Text: "X"}.ForFont(s.tokens.NerdFont())
+			}
+		}
 		control.setLabel(label)
 		control.setTokens(s.tokens)
 		control.Layout(ctx, r)
@@ -180,21 +262,21 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	s.visibleArc = false
 	var rules map[string]*ui.ProgressRule
 	for index, job := range jobs {
-		y := 4 + index
+		y := s.rowStart + index
 		s.visibleArc = s.visibleArc || showsArc(job) && cols.statusW >= cols.glyphW
 		if cols.barW > 0 && hasBar(job) {
 			if rules == nil {
 				rules = make(map[string]*ui.ProgressRule)
 			}
-			bar := s.rules[job.TaskID]
+			bar := s.rules[jobKey(job)]
 			if bar == nil {
-				bar = ui.NewProgressRule(ui.NewID(ScreenID, "progress/"+job.TaskID), s.tokens)
+				bar = ui.NewProgressRule(ui.NewID(ScreenID, "progress/"+jobKey(job)), s.tokens)
 			}
 			bar.SetTokens(s.tokens)
 			bar.SetActive(true)
 			bar.SetMeasurement(job.Progress.Current, job.Progress.Total)
 			bar.Layout(ctx, ui.Rect{X: cols.barX, Y: y, W: cols.barW, H: 1})
-			rules[job.TaskID] = bar
+			rules[jobKey(job)] = bar
 		}
 		// The link's one-cell padding sits in the column gap so its text
 		// aligns with the JOB header.
@@ -215,6 +297,18 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	}
 	s.controls = controls
 	s.rules = rules
+	s.page.Begin(s.ID(), s.tokens)
+	if s.capacity > 0 && len(s.rows) > s.capacity && rect.W >= 8 {
+		for i, spec := range []struct {
+			label, tip, id string
+			disabled       bool
+		}{{"<", "Previous jobs", "jobs.previous", s.first == 0}, {">", "Next jobs", "jobs.next", s.first+s.capacity >= len(s.rows)}} {
+			s.page.Place(ctx, ui.Rect{X: rect.W - 8 + 4*i, W: 4, H: 1}, spec.label, spec.id, "", ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorAccent, PadLeft: 1, Bold: true, Disabled: spec.disabled, Tooltip: spec.tip})
+		}
+	}
+	s.page.End()
+	s.mounted = append(s.mounted[:0], s.children...)
+	s.mounted = append(s.mounted, s.page.Children()...)
 }
 
 func showsArc(job Job) bool {
@@ -225,9 +319,17 @@ func hasBar(job Job) bool {
 	return job.Status == "running" && job.Progress.Phase == command.PhaseDownloading && job.Progress.Total > 0
 }
 
+func (s *Screen) jobLabel(job Job) string {
+	text := rendering.SanitizeForTerminal(job.Command)
+	if s.multipleOwners && job.OwnerName != "" {
+		return rendering.SanitizeForTerminal(job.OwnerName) + " · " + text
+	}
+	return text
+}
+
 // commandText is the single linked label for a shell command or capability.
 func (s *Screen) commandText(job Job) string {
-	return rendering.TruncateVisual(rendering.SanitizeForTerminal(job.Command), s.columns.commandW, "…")
+	return rendering.TruncateVisual(s.jobLabel(job), s.columns.commandW, "…")
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
@@ -245,37 +347,40 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 	hBorder := string(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '─'))
 
 	header := s.selectionHeader()
-	head, title := header.Split(ui.Rect{W: r.W, H: 1}, 10)
+	head, title := header.Split(ui.Rect{W: s.titleWidth(), H: 1}, 10)
 	header.Paint(buf, x, y, head, s.tokens)
-	buf.WriteString(x+title.X, y, rendering.TruncateLine("Background jobs", title.W), fg, bg, cell.AttrBold)
+	cols := s.columns
+	switch {
+	case len(s.page.Children()) > 0:
+		region := fmt.Sprintf("%d-%d of %d", s.first+1, s.first+len(s.statuses), len(s.rows))
+		buf.WriteString(x+title.X, y, rendering.TruncateLine(region, title.W), muted, bg, 0)
+	case !head.Empty():
+		buf.WriteString(x+title.X, y, rendering.TruncateLine("Jobs", title.W), fg, bg, cell.AttrBold)
+	default:
+		s.paintHeader(buf, x, y, cols, muted, bg)
+	}
 
 	// Full-bleed rule under the title (same mechanism as the settings picker).
 	divX, divW := x, r.W
 	if s.ruleBleedW-s.ruleBleedX > r.W {
 		divX, divW = x-s.ruleBleedX, s.ruleBleedW
 	}
-	if r.H > 1 {
+	if s.rowStart > 1 && r.H > 1 {
 		buf.WriteString(divX, y+1, strings.Repeat(hBorder, max(0, divW)), divider, bg, 0)
 	}
 
-	cols := s.columns
-	headerY := y + 2
-	if r.H > 2 {
-		s.paintHeader(buf, x, headerY, r.W, cols, muted, divider, bg, hBorder, r.H > 3)
-	}
-
 	for i, status := range s.statuses {
-		job := s.rows[i]
+		job := s.rows[s.first+i]
 		checked := s.marks.Has(jobKey(job))
 		rowBG := bg
 		if checked {
 			rowBG = s.tokens.Color(ui.ColorSelection)
-			ui.FillRect(buf, x, headerY+2+i, ui.Rect{W: r.W, H: 1}, cell.BlankCell(rowBG))
+			ui.FillRect(buf, x, y+s.rowStart+i, ui.Rect{W: r.W, H: 1}, cell.BlankCell(rowBG))
 		}
-		s.paintRow(buf, x, headerY+2+i, cols, job, status.text, ctx.Frame, rowBG)
-		s.jobGutters(r.W).Paint(buf, s.tokens, x, headerY+2+i, r.W, checked, false, rowBG)
+		s.paintRow(buf, x, y+s.rowStart+i, cols, job, status.text, ctx.Frame, rowBG)
+		s.jobGutters(r.W).Paint(buf, s.tokens, x, y+s.rowStart+i, r.W, checked, false, rowBG)
 		if hasBar(job) {
-			if bar := s.rules[job.TaskID]; bar != nil {
+			if bar := s.rules[jobKey(job)]; bar != nil {
 				bar.Paint(buf, x, y, ctx)
 			}
 		}
@@ -324,7 +429,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	handleW, timeW := len("HANDLE"), len("TIME")
 	for i, job := range jobs {
 		stop = stop || job.Status == "running"
-		jobNat = max(jobNat, rendering.VisibleWidth(rendering.SanitizeForTerminal(job.Command)))
+		jobNat = max(jobNat, rendering.VisibleWidth(s.jobLabel(job)))
 		status := s.statuses[i]
 		leadMax = max(leadMax, status.leadWidth)
 		statusNat = max(statusNat, rendering.VisibleWidth(status.text))
@@ -354,9 +459,14 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		if total < 72 {
 			w = rendering.VisibleWidth(s.tokens.Glyphs().Close) + 4
 		}
+		if total < 40 || s.tokens.NerdFont() {
+			w = 3
+		}
 		c.terminateX, c.terminateW = reserve(w)
 	}
-	if right >= outputButtonW || !stop {
+	if total < 40 || s.tokens.NerdFont() {
+		c.outputX, c.outputW = reserve(4)
+	} else if right >= outputButtonW || !stop {
 		c.outputX, c.outputW = reserve(outputButtonW)
 	}
 	c.commandX = min(1+g.Left, max(0, right))
@@ -404,15 +514,12 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	return c
 }
 
-func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y, total int, c columnLayout, muted, divider, bg cell.Color, border string, rule bool) {
+func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y int, c columnLayout, muted, bg cell.Color) {
 	for _, h := range [...]struct {
 		label string
 		x, w  int
 	}{{"JOB", c.commandX, c.commandW}, {"STATUS", c.statusX, c.statusW}, {"HANDLE", c.handleX, c.handleW}, {"TIME", c.durationX, c.durationW}} {
 		s.paintCell(buf, x+h.x, y, h.w, h.label, muted, bg, cell.AttrBold, ui.TableAlignLeft)
-	}
-	if rule {
-		buf.WriteString(x, y+1, strings.Repeat(border, max(0, total)), divider, bg, 0)
 	}
 }
 
@@ -539,7 +646,24 @@ type OutputRequest struct {
 	Job    Job
 }
 
+func (s *Screen) titleWidth() int { return max(0, s.Bounds().W-4*len(s.page.Children())) }
+
+func (s *Screen) changePage(delta int) ui.EventResult {
+	next := s.first + delta*s.capacity
+	if next < 0 || next >= len(s.rows) || next == s.first {
+		return ui.EventResult{Handled: true}
+	}
+	s.first = next
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint, Action: &ui.Action{ID: "ui.focus", Payload: s.ID()}}
+}
+
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
+	switch action.ID {
+	case "jobs.next":
+		return s.changePage(1)
+	case "jobs.previous":
+		return s.changePage(-1)
+	}
 	if move, ok := action.Payload.(focusMove); ok && action.ID == actionFocusMove {
 		return s.moveFocus(move)
 	}
@@ -576,6 +700,12 @@ func (s *Screen) moveFocus(move focusMove) ui.EventResult {
 	}
 	current := s.children[from].(*rowControl)
 	target := -1
+	if (move.kind == moveDown && current.row == len(s.statuses)-1 || move.kind == moveNext && from == len(s.children)-1) && s.first+s.capacity < len(s.rows) {
+		return s.changePage(1)
+	}
+	if (move.kind == moveUp && current.row == 0 || move.kind == movePrevious && from == 0) && s.first > 0 {
+		return s.changePage(-1)
+	}
 	switch move.kind {
 	case moveNext, movePrevious:
 		step := 1
@@ -623,9 +753,25 @@ func abs(v int) int {
 
 // Handle routes selection and job actions without opening output on a mark.
 func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	if event.Kind == ui.EventMouseWheel {
+		switch event.MouseWheel.Button {
+		case tea.MouseWheelUp:
+			return s.changePage(-1)
+		case tea.MouseWheelDown:
+			return s.changePage(1)
+		}
+	}
+	if event.IsKey() {
+		switch event.Key.Code {
+		case tea.KeyPgUp:
+			return s.changePage(-1)
+		case tea.KeyPgDown:
+			return s.changePage(1)
+		}
+	}
 	if event.Kind == ui.EventMouseClick {
 		header := s.selectionHeader()
-		head, _ := header.Split(ui.Rect{W: s.Bounds().W, H: 1}, 10)
+		head, _ := header.Split(ui.Rect{W: s.titleWidth(), H: 1}, 10)
 		if result := header.Handle(ctx, event, head); result.Handled {
 			return result
 		}
@@ -666,12 +812,17 @@ func (s *Screen) Semantics() ui.Semantics {
 func (s *Screen) rebuild(now time.Time) {
 	s.rows = s.visibleJobs(now)
 	s.visible = len(s.rows)
+	if s.visible == 0 {
+		s.first = 0
+		s.marks.Clear()
+	}
+	s.multipleOwners = slices.ContainsFunc(s.rows, func(j Job) bool { return j.SessionID != s.rows[0].SessionID })
 	s.lastNow = now
-	s.attention, s.running = false, false
+	s.attention, s.running = false, 0
 	s.nextExpiry = time.Time{}
 	for _, job := range s.rows {
 		if job.Status == "running" {
-			s.running = true
+			s.running++
 		} else if !job.EndedAt.IsZero() {
 			expires := job.EndedAt.Add(completedRetention)
 			if s.nextExpiry.IsZero() || expires.Before(s.nextExpiry) {
@@ -693,7 +844,11 @@ func (s *Screen) visibleJobs(now time.Time) []Job {
 		visible = append(visible, job)
 	}
 	sort.Slice(visible, func(i, j int) bool {
+		// Never move another job under the pointer just because one finished.
 		if visible[i].StartedAt.Equal(visible[j].StartedAt) {
+			if visible[i].Handle == visible[j].Handle {
+				return jobKey(visible[i]) < jobKey(visible[j])
+			}
 			return visible[i].Handle < visible[j].Handle
 		}
 		return visible[i].StartedAt.Before(visible[j].StartedAt)
@@ -762,7 +917,11 @@ func newRowControl(id ui.ComponentID, kind int) *rowControl {
 		return control
 	}
 	control.button = ui.NewButton(id, "", string(id))
+	control.button.SetRegularWeight(true)
 	control.button.SetVariant(ui.VariantSecondary)
+	if kind == controlTerminate {
+		control.button.SetVariant(ui.VariantDanger)
+	}
 	control.Component = control.button
 	return control
 }
@@ -784,10 +943,13 @@ func (c *rowControl) setTokens(tokens *ui.TokenSet) {
 	c.base().SetSurfaceBackground(bg)
 }
 
+// WheelTarget keeps the list reachable over command links and buttons.
+func (c *rowControl) WheelTarget() ui.ComponentID { return c.owner.ID() }
+
 func (c *rowControl) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	if c.owner != nil && (event.IsKey() || event.Kind == ui.EventMouseClick && event.MouseClick.Mod != 0) {
 		local := ctx
-		local.LocalY = c.row + 4
+		local.LocalY = c.row + c.owner.rowStart
 		local.LocalX += c.Bounds().X
 		if res, ok := c.owner.jobGroup(c.row).Handle(local, event); ok {
 			return res
@@ -833,6 +995,16 @@ func (c *rowControl) HandleControl(ctx ui.EventContext, op ui.ControlOperation) 
 	return c.base().HandleControl(ctx, op)
 }
 
+// Tooltip identifies the command behind compact row actions.
+func (c *rowControl) Tooltip() (string, ui.Rect, bool) {
+	r := c.Bounds()
+	tip := c.Semantics().Label
+	if c.kind == controlReveal {
+		tip = c.job.Command
+	}
+	return tip, ui.Rect{W: r.W, H: r.H}, !r.Empty()
+}
+
 func (c *rowControl) Semantics() ui.Semantics {
 	semantics := c.Component.Semantics()
 	switch c.kind {
@@ -851,22 +1023,22 @@ func (c *rowControl) Semantics() ui.Semantics {
 
 // JobAtRow resolves a painted job in the viewport without selecting another job.
 func (s *Screen) JobAtRow(y int) (Job, bool) {
-	i := y - 4
-	if i < 0 || i >= len(s.statuses) {
+	i := y - s.rowStart
+	if i < 0 || i >= len(s.statuses) || s.first+i >= len(s.rows) {
 		return Job{}, false
 	}
-	return s.rows[i], true
+	return s.rows[s.first+i], true
 }
 
 func jobKey(job Job) string {
-	return fmt.Sprintf("%s/%s/%s/%d/%d", job.OwnerID, job.TaskID, job.Handle, job.PID, job.StartedAt.UnixNano())
+	return fmt.Sprintf("%q/%q/%q/%q/%d/%d", job.SessionID, job.OwnerID, job.TaskID, job.Handle, job.PID, job.StartedAt.UnixNano())
 }
 func (s *Screen) jobGutters(width int) ui.RowGutters {
 	return ui.ResourceGutters(width, true, &s.marks, false)
 }
 
 func (s *Screen) selectionHeader() ui.SelectionHeader {
-	return ui.SelectionHeader{Marks: &s.marks, Total: min(len(s.rows), len(s.statuses)), SelectAll: s.markAll}
+	return ui.SelectionHeader{Marks: &s.marks, Total: len(s.rows), SelectAll: s.markAll}
 }
 
 func (s *Screen) markAll() {
@@ -877,17 +1049,25 @@ func (s *Screen) markAll() {
 // MenuAnchor locates the original job, not a later process with its handle.
 func (s *Screen) MenuAnchor(job Job) ui.Rect {
 	for i, current := range s.jobGroup(-1).Rows {
-		if jobKey(job) == jobKey(current) {
-			return ui.Rect{X: s.columns.statusX, Y: 4 + i, W: 1, H: 1}
+		if i >= s.first && i < s.first+len(s.statuses) && jobKey(job) == jobKey(current) {
+			return ui.Rect{X: s.columns.statusX, Y: s.rowStart + i - s.first, W: 1, H: 1}
 		}
 	}
 	return ui.Rect{}
 }
 
 func (s *Screen) jobGroup(index int) ui.RowGroup[Job] {
-	rows := s.rows[:min(len(s.rows), len(s.statuses))]
+	rows := s.rows
+	if index >= 0 {
+		index += s.first
+	}
 	w := s.Bounds().W
-	return ui.RowGroup[Job]{Marks: &s.marks, Rows: rows, Key: func(i int) string { return jobKey(rows[i]) }, Index: index, Width: w, Gutters: s.jobGutters(w), At: func(y int) int { return y - 4 }, Select: func(int) bool { return false }, Action: ActionRowMenu}
+	return ui.RowGroup[Job]{Marks: &s.marks, Rows: rows, Key: func(i int) string { return jobKey(rows[i]) }, Index: index, Width: w, Gutters: s.jobGutters(w), At: func(y int) int {
+		if y < s.rowStart || y >= s.rowStart+len(s.statuses) {
+			return -1
+		}
+		return s.first + y - s.rowStart
+	}, Select: func(int) bool { return false }, Action: ActionRowMenu}
 }
 
 // ActionJobs resolves the original command identities, including start time.

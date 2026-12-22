@@ -487,7 +487,8 @@ func FirstGraphemeCluster[T string | []byte](b T, m Method) (T, int) {
 //  1. Measure extended grapheme clusters (UAX #29), not code points.
 //  2. Modern grapheme mode defaults to 0, 1, or 2 cells; a measured legacy
 //     terminal or multiplexer may retain a larger codepoint-sum width.
-//  3. Real emoji (emoji presentation / ZWJ sequences / VS16) stay 2.
+//  3. Use Unicode widths for bare symbols, not entire pictograph blocks.
+//     Emoji sequences (VS16, modifiers, ZWJ and flags) stay 2.
 //  4. Text presentation (VS15) forces 1.
 //
 // This runs for every FirstGraphemeCluster call, so Crude layout and
@@ -505,6 +506,7 @@ func correctClusterWidth(cluster string, w int, method Method) int {
 		hasVS16 bool // U+FE0F emoji presentation
 		hasZWJ  bool // U+200D zero-width joiner
 		hasRI   bool // regional indicator (flags)
+		hasTone bool // emoji with a skin tone
 		base    rune
 		runes   int
 	)
@@ -522,6 +524,8 @@ func correctClusterWidth(cluster string, w int, method Method) int {
 			hasZWJ = true
 		case r >= 0x1F1E6 && r <= 0x1F1FF:
 			hasRI = true
+		case i > 0 && r >= 0x1F3FB && r <= 0x1F3FF:
+			hasTone = true
 		}
 	}
 	if measured, ok := terminalAmbiguousWidth(base); ok {
@@ -542,12 +546,9 @@ func correctClusterWidth(cluster string, w int, method Method) int {
 	if hasVS15 && !hasVS16 {
 		return 1
 	}
-	// Emoji presentation / ZWJ sequences / flag pairs → wide.
-	if hasVS16 || hasZWJ && !unicode.IsLetter(base) || hasRI {
-		return 2
-	}
-	// Emoji & pictographic blocks (default emoji presentation).
-	if isEmojiBase(base) {
+	// The Unicode table already distinguishes text-default pictographs
+	// (🛡) from wide emoji (🛫). Only sequences need a presentation override.
+	if hasVS16 || hasRI || (hasZWJ || hasTone) && !unicode.IsLetter(base) {
 		return 2
 	}
 	// CJK / fullwidth / Hangul / kana — always wide.
@@ -574,68 +575,6 @@ func codePointWidthSum(cluster string) int {
 		width += max(0, dwOptions.Rune(r))
 	}
 	return width
-}
-
-// isEmojiBase reports code points that default to emoji presentation or live
-// in the main emoji blocks (UTS #51). Not exhaustive of every pictograph,
-// but covers the ranges terminals treat as 2-cell emoji.
-func isEmojiBase(r rune) bool {
-	switch {
-	case r >= 0x1F300 && r <= 0x1F9FF: // Misc Symbols and Pictographs … Supplemental Symbols and Pictographs
-		return true
-	case r >= 0x1FA00 && r <= 0x1FAFF: // Chess, symbols extended-A, etc.
-		return true
-	case r >= 0x1F600 && r <= 0x1F64F: // Emoticons
-		return true
-	case r >= 0x1F680 && r <= 0x1F6FF: // Transport and Map
-		return true
-	case r >= 0x2600 && r <= 0x26FF: // Misc symbols (☀⚡ etc.) — many are emoji-default
-		// Subset: only those with Emoji_Presentation tend to be 2; ⚡ is 2,
-		// ⚠ without VS16 is often 1. Keep table width for this block.
-		return false
-	case r >= 0x2700 && r <= 0x27BF: // Dingbats
-		return false
-	case r >= 0x231A && r <= 0x231B: // watch, hourglass
-		return true
-	case r >= 0x23E9 && r <= 0x23F3:
-		return true
-	case r >= 0x23F8 && r <= 0x23FA:
-		return true
-	case r == 0x25AA || r == 0x25AB || r == 0x25B6 || r == 0x25C0:
-		return false
-	case r >= 0x25FB && r <= 0x25FE:
-		return true
-	case r == 0x2614 || r == 0x2615: // umbrella, hot beverage
-		return true
-	case r >= 0x2648 && r <= 0x2653: // zodiac
-		return true
-	case r == 0x267F || r == 0x2693 || r == 0x26A1 || r == 0x26AA || r == 0x26AB:
-		return true
-	case r >= 0x26BD && r <= 0x26BE:
-		return true
-	case r >= 0x26C4 && r <= 0x26C5:
-		return true
-	case r == 0x26CE || r == 0x26D4 || r == 0x26EA || r == 0x26F2 || r == 0x26F3 || r == 0x26F5 || r == 0x26FA || r == 0x26FD:
-		return true
-	case r >= 0x2702 && r <= 0x27B0:
-		// dingbats — mixed; leave to table
-		return false
-	case r >= 0x2B05 && r <= 0x2B07:
-		return true
-	case r >= 0x2B1B && r <= 0x2B1C:
-		return true
-	case r == 0x2B50 || r == 0x2B55:
-		return true
-	case r >= 0x2934 && r <= 0x2935:
-		return true
-	case r >= 0x3297 && r <= 0x3299:
-		return true
-	case r >= 0x1F000 && r <= 0x1F02F: // Mahjong / domino
-		return true
-	case r >= 0x1F0A0 && r <= 0x1F0FF: // Playing cards
-		return true
-	}
-	return false
 }
 
 func isEastAsianWide(r rune) bool {

@@ -103,8 +103,8 @@ func (a *actor) prepareClearControl(in control.Request) (func(context.Context) c
 }
 
 func (a *actor) endPrivateSessions(client *Connection) {
-	for id, owner := range a.creators {
-		if owner == client.Owner {
+	for id, creator := range a.creators {
+		if creator.owner == client.Owner {
 			client.forgetPrivate(id)
 			delete(a.creators, id)
 			a.retireIncognito(id)

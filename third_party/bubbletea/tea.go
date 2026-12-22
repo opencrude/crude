@@ -216,6 +216,10 @@ type View struct {
 	// DisableBracketedPasteMode disables bracketed paste mode for this view.
 	DisableBracketedPasteMode bool
 
+	// FileDrops registers this view for OSC 72 URI-list offers. When the
+	// process is across SSH, ask for a byte transfer rather than local paths.
+	FileDrops, RemoteFileDrops bool
+
 	// MouseMode sets the mouse mode for this view. It can be one of
 	// [MouseModeNone], [MouseModeCellMotion], or [MouseModeAllMotion].
 	MouseMode MouseMode

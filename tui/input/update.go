@@ -198,12 +198,9 @@ func (m Model) handlePaste(content string) (Model, tea.Cmd, Event) {
 		return m, nil, nil
 	}
 
-	m.pasteSequence++
-	if m.pendingPastes == nil {
-		m.pendingPastes = make(map[uint64]bool)
-	}
-	m.pendingPastes[m.pasteSequence] = true
-	return m, nil, PasteAttachmentEvent{ID: m.pasteSequence, Epoch: m.draftEpoch, Content: content}
+	pending := m.BeginAttachment()
+	pending.Content = content
+	return m, nil, pending
 }
 
 // slashToken is a command name being typed at the caret: "/" at the start of

@@ -8,6 +8,7 @@ import (
 // agentsFeature is the shell state of the agent list: open agent prompts, the
 // list sections and folded agents. AgentView keeps the selection.
 type agentsFeature struct {
+	headerMenu     *agentHeaderMenu
 	privacyPending string
 	prompt         *agentPromptState
 	prompts        []*agentPromptState
@@ -18,6 +19,7 @@ type agentsFeature struct {
 	folded               map[string]bool // explicit fold decisions; absent follows descendant activity
 	foldRevision         uint64
 	pendingOrchestrators map[string]paneMenuOwner
+	closing              map[string]*unusedAgentClose
 	previousRows         previousAgentRows
 	stopping             map[*decision.Screen]stopPrompt
 }

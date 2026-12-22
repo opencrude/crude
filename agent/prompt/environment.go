@@ -56,9 +56,19 @@ func stableEnvironment(workDir, tempDir string, resolvedShell command.Shell) str
 // data such as a plan, a diff or a guidance file stays readable to the model
 // and costs no extra tokens. An XML parser reads both forms the same way.
 func XMLText(value string) string {
+	return escapeXML(value, "\n\t")
+}
+
+// xmlBody leaves quotes readable in element text (not attributes). Encoding
+// each JSON quote as a numeric entity costs several tokens per field.
+func xmlBody(value string) string {
+	return escapeXML(value, "\n\t\"'")
+}
+
+func escapeXML(value, literal string) string {
 	var escaped bytes.Buffer
 	for len(value) > 0 {
-		cut := strings.IndexAny(value, "\n\t")
+		cut := strings.IndexAny(value, literal)
 		if cut < 0 {
 			cut = len(value)
 		}

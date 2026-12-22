@@ -104,6 +104,7 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 		m.ActiveSession = nil
 	}
 	if applied.SessionsChanged {
+		m.finishUnusedAgentCloses()
 		for id, draft := range m.composer.draftOwners {
 			session := m.ws.SessionsByID()[id]
 			if session == nil && draft.private {
@@ -135,13 +136,7 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 		// Background session/reference publications cannot rebuild a retained
 		// editable deck. Opening or explicit save/reset owns draft installation.
 		projection := m.activeSessionProjection()
-		editorOpen := false
-		if projection != nil {
-			for _, panel := range projection.deck.Panels() {
-				editorOpen = editorOpen || panel.ID == sessionSettingsPanelID
-			}
-		}
-		if !editorOpen {
+		if !projection.editingSettings() {
 			m.refreshSessionSettingsProjection(m.ActiveSession)
 		}
 	}

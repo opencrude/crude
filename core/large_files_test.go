@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"crude/core/coreprotocol"
+	"crude/text/fileindex"
 )
 
 func TestLargeFileSameSizeRewrite(t *testing.T) {
@@ -115,5 +116,50 @@ func TestLargeFileRangeAndSplice(t *testing.T) {
 	}
 	if r, err := readFileRange(t.Context(), root, coreprotocol.FileRangeRequest{Path: outside, Limit: 1, External: true}); err != nil || string(r.Data) != "x" {
 		t.Fatalf("external read: %q %v", r.Data, err)
+	}
+}
+
+func TestHostIndexTransmitsPositionsNotPages(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "large.md")
+	line := []byte("# Heading\n\nText \xe2\x98\x85\n\n")
+	data := bytes.Repeat(line, (18<<20)/len(line))
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := readFileRange(t.Context(), root, coreprotocol.FileRangeRequest{Path: path, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := coreprotocol.FileRangeRequest{Path: path, Version: first.Version, Index: fileindex.NewScanner(fileindex.Markdown)}
+	var calls int
+	for req.Offset < first.Total {
+		got, err := readFileRange(t.Context(), root, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls++
+		if got.Index == nil || len(got.Data) != 0 || len(got.Index.Points) == 0 || got.Msgsize() > 128<<10 {
+			t.Fatalf("unexpected index payload: %d bytes", got.Msgsize())
+		}
+		for _, cp := range got.Index.Points {
+			if !bytes.HasPrefix(data[cp.Offset:], []byte("# Heading")) && !bytes.HasPrefix(data[cp.Offset:], []byte("Text")) {
+				t.Fatalf("bad block at %d", cp.Offset)
+			}
+		}
+		for _, end := range got.Index.Ends {
+			req.Offset = min(first.Total, req.Offset+coreprotocol.MaxRangeRead)
+			if end != int64(bytes.Count(data[:req.Offset], []byte("\n"))) {
+				t.Fatalf("bad cumulative lines at %d", req.Offset)
+			}
+		}
+		req.Index = &got.Index.Next
+	}
+	if calls != 2 {
+		t.Fatalf("got %d calls", calls)
+	}
+	req.Offset = 0
+	if _, err := readFileRange(t.Context(), root, req); err == nil {
+		t.Fatal("accepted an unrelated continuation")
 	}
 }

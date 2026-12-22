@@ -9,6 +9,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/tui/rendering"
+	"crude/tui/screens/activitybar"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/tui/wm"
@@ -16,13 +17,21 @@ import (
 	"crude/types/setting"
 )
 
-func TestErrandHeaderFollowsLiveFont(t *testing.T) {
+func (m *App) errandGlyphRect() ui.Rect {
+	r := m.errandRect()
+	if r.Empty() {
+		return r
+	}
+	return ui.Rect{X: r.X + 1, Y: r.Y + r.H/2, W: 3, H: 1}
+}
+
+func TestErrandRailFollowsLiveFont(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).RootPath = t.TempDir()
 	app.AddOrchestrator("active-agent")
 	seedNamedErrandPanel(t, app)
 	helper := app.ws.AgentMgr().Node("workspace-agent").State
-	for _, size := range [][2]int{{132, 40}, {50, 22}} {
+	for _, size := range [][2]int{{132, 40}, {80, 18}} {
 		app.width, app.height = size[0], size[1]
 		for _, tc := range []struct {
 			nerd          bool
@@ -34,7 +43,10 @@ func TestErrandHeaderFollowsLiveFont(t *testing.T) {
 				helper.Running = active
 				app.SpinFrame = ui.ActivityBlinkPhaseMillis
 				app.paintShellFrame()
-				r := app.headerActionRect(errandHeaderAction)
+				r := app.errandRect()
+				if r.H != activitybar.RowStride || r.Y+r.H*2 != app.height-app.chromeBottomRows() || !app.headerActionRect(activitybar.ActionErrand).Empty() {
+					t.Fatalf("Errand must be directly above Settings, not in the header: %+v", r)
+				}
 				want := tc.idle
 				if active {
 					want = tc.working
@@ -44,14 +56,14 @@ func TestErrandHeaderFollowsLiveFont(t *testing.T) {
 				}
 			}
 			menu := app.buildActivitySettingsContextMenu()
-			if (tc.nerd && !strings.HasPrefix(menu.Title, "\uf085 ")) || (!tc.nerd && menu.Title != "Settings") {
+			if (tc.nerd && !strings.HasPrefix(menu.Title, "\ueb51 ")) || (!tc.nerd && menu.Title != "Settings") {
 				t.Fatalf("settings menu title %q", menu.Title)
 			}
 		}
 	}
 }
 
-func TestErrandHeaderChangesMenuWithVisibleSource(t *testing.T) {
+func TestErrandRailChangesMenuWithVisibleSource(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).RootPath = t.TempDir()
 	app.AddOrchestrator("active-agent")
@@ -60,22 +72,22 @@ func TestErrandHeaderChangesMenuWithVisibleSource(t *testing.T) {
 	app.errand.suggest.mode = setting.PredictionAsk
 	app.width, app.height = 132, 40
 	app.paintShellFrame()
-	if _, present := app.footerSegmentRect(errandHeaderAction); present {
+	if _, present := app.footerSegmentRect(activitybar.ActionErrand); present {
 		t.Fatal("Errand appeared as a footer panel")
 	}
-	anchor := app.headerActionRect(errandHeaderAction)
+	anchor := app.errandRect()
 	if anchor.Empty() {
 		t.Fatal("no Errand control in an agent-only view")
 	}
 	helper := app.ws.AgentMgr().Node("workspace-agent").State
 	helper.Running = true
 	app.paintShellFrame()
-	if !app.headerScreen.NeedsAnimation() || app.headerActionRect(errandHeaderAction) != anchor {
-		t.Fatal("workspace Errand did not animate the existing header control")
+	if !app.activity.bar.NeedsAnimation() || app.errandRect() != anchor {
+		t.Fatal("workspace Errand did not animate the existing rail control")
 	}
 	helper.Running = false
 	app.paintShellFrame()
-	if app.headerScreen.NeedsAnimation() {
+	if app.activity.bar.NeedsAnimation() {
 		t.Fatal("workspace Errand kept animating after work finished")
 	}
 	assertErrandMenu(t, app, false)
@@ -114,11 +126,21 @@ func TestErrandHeaderChangesMenuWithVisibleSource(t *testing.T) {
 func assertErrandMenu(t *testing.T, app *App, editorVisible bool) {
 	t.Helper()
 	app.paintShellFrame()
-	anchor := app.headerActionRect(errandHeaderAction)
-	if anchor.Empty() {
+	anchor := app.errandRect()
+	if app.compactShell() {
+		if !anchor.Empty() || !app.headerActionRect(activitybar.ActionErrand).Empty() {
+			t.Fatal("compact shell duplicated the star")
+		}
+		app.openNavigationDrawer()
+		settleDrawer(t, app)
+		anchor = drawerRow(t, app, "Errand")
+		if anchor.Y+anchor.H != drawerRow(t, app, "Settings").Y {
+			t.Fatal("Errand is not above Settings")
+		}
+	} else if anchor.Empty() {
 		t.Fatal("Errand control is not mounted")
 	}
-	x, y := anchor.X, anchor.Y
+	x, y := anchor.X+1, anchor.Y+anchor.H/2
 	_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -128,8 +150,8 @@ func assertErrandMenu(t *testing.T, app *App, editorVisible bool) {
 		t.Fatal("click did not open the Errand menu")
 	}
 	_, menuY := menu.Position()
-	if menuY <= y {
-		t.Fatalf("menu %d did not open below header %d", menuY, y)
+	if menuY >= y {
+		t.Fatalf("menu %d did not open above Errand %d", menuY, y)
 	}
 	menu.Render(&wm.RenderContext{Theme: app.Theme})
 	text := bufferPlain(menu.Surface().Children()[0].Buffer())
@@ -209,10 +231,10 @@ func TestErrandUsageMenuAlignsPinAndAccountColumns(t *testing.T) {
 	}
 }
 
-// TestErrandHeaderNativeCapture expects a real click on the header icon.
+// TestErrandRailNativeCapture expects a real click on the rail icon.
 // F9 exits after the capture driver has opened its menu.
-func TestErrandHeaderNativeCapture(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_ERRAND_HEADER") != "1" {
+func TestErrandRailNativeCapture(t *testing.T) {
+	if os.Getenv("CRUDE_VISUAL_ERRAND_RAIL") != "1" {
 		t.Skip("requires tuishot")
 	}
 	app := newFullTestApp(t)
@@ -228,7 +250,7 @@ func TestErrandHeaderNativeCapture(t *testing.T) {
 	app.Win.SwitchTo(app.Win.IndexOf(chat))
 	app.handleTabSwitch()
 	app.errand.suggest.mode = setting.PredictionAsk
-	fixture := &errandHeaderVisual{App: app, chat: chat, source: source}
+	fixture := &errandRailVisual{App: app, chat: chat, source: source}
 	program := tea.NewProgram(fixture)
 	app.SetProgram(program)
 	defer app.SetProgram(nil)
@@ -240,16 +262,16 @@ func TestErrandHeaderNativeCapture(t *testing.T) {
 	}
 }
 
-type errandHeaderVisual struct {
+type errandRailVisual struct {
 	captureShell
 	chat, source window.TabID
 	preset       int
 	menuOpened   bool
 }
 
-func (*errandHeaderVisual) Init() tea.Cmd { return tickCmd() }
+func (*errandRailVisual) Init() tea.Cmd { return tickCmd() }
 
-func (m *errandHeaderVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m *errandRailVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:

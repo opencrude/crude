@@ -21,9 +21,9 @@
     },
     {
       "id": "mason-registry",
-      "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-07-real-elbow/registry.json.zip",
-      "revision": "2026-12-07-real-elbow",
-      "digest": "sha256:a23e828a64fdffc75f16afe5d11e5a967377f2748875179599fd8be2cd31b132",
+      "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-21-stiff-dress/registry.json.zip",
+      "revision": "2026-12-21-stiff-dress",
+      "digest": "sha256:95a0b59cc06ae54cf93ed4063be2c56375b06cb038327c4dd4402e1e5ce7409b",
       "license": "Apache-2.0"
     }
   ],
@@ -11932,7 +11932,7 @@
         "Astro"
       ],
       "source": {
-        "id": "pkg:npm/%40astrojs/language-server@2.17.3"
+        "id": "pkg:npm/%40astrojs/language-server@2.17.4"
       },
       "bin": {
         "astro-ls": "npm:astro-ls"
@@ -12308,7 +12308,7 @@
         "CodeQL"
       ],
       "source": {
-        "id": "pkg:github/github/codeql-cli-binaries@v2.27.6",
+        "id": "pkg:github/github/codeql-cli-binaries@v2.27.7",
         "assets": [
           {
             "targets": [
@@ -12395,7 +12395,7 @@
         "C#"
       ],
       "source": {
-        "id": "pkg:nuget/csharp-ls@0.24.0"
+        "id": "pkg:nuget/csharp-ls@0.30.0"
       },
       "bin": {
         "csharp-ls": "nuget:csharp-ls"
@@ -12437,7 +12437,7 @@
         "Cue"
       ],
       "source": {
-        "id": "pkg:golang/cuelang.org/go@v0.18.0#cmd/cue"
+        "id": "pkg:golang/cuelang.org/go@v0.18.1#cmd/cue"
       },
       "bin": {
         "cue": "golang:cue"
@@ -12730,7 +12730,7 @@
         "Erlang"
       ],
       "source": {
-        "id": "pkg:github/WhatsApp/erlang-language-platform@2026-11-30",
+        "id": "pkg:github/WhatsApp/erlang-language-platform@2026-12-14",
         "assets": [
           {
             "targets": [
@@ -12841,7 +12841,7 @@
         "Elixir"
       ],
       "source": {
-        "id": "pkg:github/elixir-lang/expert@v0.2.4",
+        "id": "pkg:github/elixir-lang/expert@v0.2.6",
         "assets": [
           {
             "targets": [
@@ -12958,7 +12958,7 @@
         "F#"
       ],
       "source": {
-        "id": "pkg:nuget/fsautocomplete@0.83.0"
+        "id": "pkg:nuget/fsautocomplete@0.88.3"
       },
       "bin": {
         "fsautocomplete": "nuget:fsautocomplete"
@@ -13062,7 +13062,7 @@
         "Go"
       ],
       "source": {
-        "id": "pkg:golang/golang.org/x/tools/gopls@v0.24.0"
+        "id": "pkg:golang/golang.org/x/tools/gopls@v0.25.0"
       },
       "bin": {
         "gopls": "golang:gopls"
@@ -13082,7 +13082,7 @@
         "GraphQL"
       ],
       "source": {
-        "id": "pkg:npm/graphql-language-service-cli@4.0.1"
+        "id": "pkg:npm/graphql-language-service-cli@5.0.0"
       },
       "bin": {
         "graphql-lsp": "npm:graphql-lsp"
@@ -13167,7 +13167,7 @@
         "Java"
       ],
       "source": {
-        "id": "pkg:generic/eclipse/eclipse.jdt.ls@v1.63.0"
+        "id": "pkg:generic/eclipse/eclipse.jdt.ls@v1.64.0"
       },
       "bin": {
         "jdtls": "python:bin/jdtls"
@@ -13247,7 +13247,7 @@
         "Jsonnet"
       ],
       "source": {
-        "id": "pkg:golang/github.com/grafana/jsonnet-language-server@v0.17.0"
+        "id": "pkg:golang/github.com/grafana/jsonnet-language-server@v0.18.0"
       },
       "bin": {
         "jsonnet-language-server": "golang:jsonnet-language-server"
@@ -13267,7 +13267,7 @@
         "Just"
       ],
       "source": {
-        "id": "pkg:github/terror/just-lsp@0.13.0",
+        "id": "pkg:github/terror/just-lsp@0.13.1",
         "assets": [
           {
             "targets": [
@@ -13366,7 +13366,7 @@
         "KCL"
       ],
       "source": {
-        "id": "pkg:github/kcl-lang/kcl@v0.13.3"
+        "id": "pkg:github/kcl-lang/kcl@v0.13.4"
       },
       "bin": {
         "kcl": "{{source.asset.bin.kcl}}",
@@ -13423,7 +13423,7 @@
         "Lua"
       ],
       "source": {
-        "id": "pkg:github/LuaLS/lua-language-server@3.19.2",
+        "id": "pkg:github/LuaLS/lua-language-server@3.19.4",
         "assets": [
           {
             "targets": [
@@ -13480,7 +13480,7 @@
         "Luau"
       ],
       "source": {
-        "id": "pkg:github/JohnnyMorganz/luau-lsp@1.70.1",
+        "id": "pkg:github/JohnnyMorganz/luau-lsp@1.71.0",
         "assets": [
           {
             "targets": [
@@ -13588,7 +13588,7 @@
         "Markdown"
       ],
       "source": {
-        "id": "pkg:github/artempyanykh/marksman@2026-02-08",
+        "id": "pkg:github/artempyanykh/marksman@2026-12-18",
         "assets": [
           {
             "targets": [
@@ -14091,7 +14091,7 @@
         "Pkl"
       ],
       "source": {
-        "id": "pkg:github/apple/pkl-lsp@0.9.0"
+        "id": "pkg:github/apple/pkl-lsp@0.10.0"
       },
       "bin": {
         "pkl-lsp": "java-jar:{{source.asset.file}}"
@@ -14355,7 +14355,7 @@
         "Robot Framework"
       ],
       "source": {
-        "id": "pkg:pypi/robotcode@2.8.0?extra=all"
+        "id": "pkg:pypi/robotcode@2.9.0?extra=all"
       },
       "bin": {
         "robotcode": "pypi:robotcode"
@@ -14395,7 +14395,7 @@
         "C#"
       ],
       "source": {
-        "id": "pkg:nuget/roslyn-language-server@5.12.0-1.26426.8"
+        "id": "pkg:nuget/roslyn-language-server@5.12.0-1.26475.2"
       },
       "bin": {
         "roslyn-language-server": "nuget:roslyn-language-server"
@@ -14507,7 +14507,7 @@
         "Python"
       ],
       "source": {
-        "id": "pkg:github/astral-sh/ruff@0.17.6",
+        "id": "pkg:github/astral-sh/ruff@0.17.8",
         "assets": [
           {
             "targets": [
@@ -14606,7 +14606,7 @@
         "Markdown"
       ],
       "source": {
-        "id": "pkg:github/rvben/rumdl@v0.3.11",
+        "id": "pkg:github/rvben/rumdl@v0.4.2",
         "assets": [
           {
             "targets": [
@@ -14678,7 +14678,7 @@
         "Rust"
       ],
       "source": {
-        "id": "pkg:github/rust-lang/rust-analyzer@2026-11-30",
+        "id": "pkg:github/rust-lang/rust-analyzer@2026-12-14",
         "assets": [
           {
             "targets": [
@@ -14749,7 +14749,7 @@
         "VHDL"
       ],
       "source": {
-        "id": "pkg:github/vhdl-ls/rust_hdl@v0.88.0",
+        "id": "pkg:github/vhdl-ls/rust_hdl@v0.89.0",
         "assets": [
           {
             "targets": [
@@ -14843,7 +14843,7 @@
         "Slang"
       ],
       "source": {
-        "id": "pkg:github/shader-slang/slang@v2026.23.1"
+        "id": "pkg:github/shader-slang/slang@v2026.24.2"
       },
       "bin": {
         "slangc": "{{source.asset.bin.slangc}}",
@@ -14909,7 +14909,7 @@
         "Ruby"
       ],
       "source": {
-        "id": "pkg:gem/solargraph@0.62.2"
+        "id": "pkg:gem/solargraph@0.63.0"
       },
       "bin": {
         "solargraph": "gem:solargraph"
@@ -14929,7 +14929,7 @@
         "Solidity"
       ],
       "source": {
-        "id": "pkg:github/ethereum/solidity@v0.8.39",
+        "id": "pkg:github/ethereum/solidity@v0.9.0",
         "assets": [
           {
             "targets": [
@@ -15076,7 +15076,7 @@
         "Svelte"
       ],
       "source": {
-        "id": "pkg:npm/svelte-language-server@0.18.8"
+        "id": "pkg:npm/svelte-language-server@0.19.2"
       },
       "bin": {
         "svelteserver": "npm:svelteserver"
@@ -15612,7 +15612,7 @@
         "TOML"
       ],
       "source": {
-        "id": "pkg:github/tombi-toml/tombi@v1.11.4",
+        "id": "pkg:github/tombi-toml/tombi@v1.12.1",
         "assets": [
           {
             "targets": [
@@ -15740,7 +15740,7 @@
         "Typespec"
       ],
       "source": {
-        "id": "pkg:npm/%40typespec/compiler@1.18.0"
+        "id": "pkg:npm/%40typespec/compiler@1.19.0"
       },
       "bin": {
         "tsp-server": "npm:tsp-server"
@@ -15760,7 +15760,7 @@
         "Python"
       ],
       "source": {
-        "id": "pkg:pypi/ty@1.2.0"
+        "id": "pkg:pypi/ty@1.5.0"
       },
       "bin": {
         "ty": "pypi:ty"
@@ -15871,7 +15871,7 @@
         "SystemVerilog"
       ],
       "source": {
-        "id": "pkg:github/chipsalliance/verible@v0.0-4306-g230db676"
+        "id": "pkg:github/chipsalliance/verible@v0.0-4318-g18044dc8"
       },
       "bin": {
         "verible-verilog-diff": "{{source.asset.bin.diff}}",
@@ -15899,7 +15899,7 @@
         "Vue"
       ],
       "source": {
-        "id": "pkg:npm/%40vue/language-server@3.3.14"
+        "id": "pkg:npm/%40vue/language-server@3.4.3"
       },
       "bin": {
         "vue-language-server": "npm:vue-language-server"
@@ -16095,7 +16095,7 @@
         "Zig"
       ],
       "source": {
-        "id": "pkg:github/zigtools/zls@0.17.0",
+        "id": "pkg:github/zigtools/zls@0.17.1",
         "assets": [
           {
             "targets": [
@@ -16166,7 +16166,7 @@
         "Python"
       ],
       "source": {
-        "id": "pkg:pypi/zuban@0.11.1"
+        "id": "pkg:pypi/zuban@0.11.2"
       },
       "bin": {
         "zuban": "pypi:zuban"

@@ -70,7 +70,21 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 	if m.activity.bar != nil {
 		m.activity.bar.SetOrder(layout.Rail)
 	}
-	m.AgentView.Remember(memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs)
+	// A selected agent is also an open tab. Explicit close choices win over
+	// selection, including in records written while an editor had focus.
+	opened := memory.OpenedAgents
+	if memory.SelectedAgent != "" {
+		opened = append(opened, memory.SelectedAgent)
+	}
+	if m.Win != nil {
+		// A profile can bind after startup. Do not lose tabs already mounted.
+		for _, tab := range m.Win.Tabs() {
+			if id := m.agentIDFromTabTitle(tab.Title); id != "" {
+				opened = append(opened, id)
+			}
+		}
+	}
+	m.AgentView.Remember(memory.MinimizedAgents, opened, memory.MinimizedAgentTabs)
 	m.savedViews.agent = memory.SelectedAgent
 	m.agents.folded = make(map[string]bool, len(memory.FoldedAgents))
 	for _, id := range memory.FoldedAgents {
@@ -119,7 +133,7 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 	if m.settings.last == nil || m.isSettingsWindow(m.settings.window.group) {
 		m.restoreSettingsSidebar()
 	}
-	m.savedViews.version, m.savedViews.savedVersion = 0, 0
+	m.savedViews.version, m.savedViews.savedVersion, m.savedViews.failedVersion = 0, 0, 0
 	m.savedViews.saveQueued, m.savedViews.saving = false, false
 	m.savedViews.marked = m.viewMemoryMarks()
 }
@@ -177,7 +191,7 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	memory.GitBranchFavorites = m.git.branchFavorites.capture()
 	memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs = m.AgentView.Choices()
 	memory.SelectedAgent = m.AgentView.ActiveID()
-	if memory.SelectedAgent == "" {
+	if memory.SelectedAgent == "" && slices.Contains(memory.OpenedAgents, m.savedViews.agent) && !m.AgentView.IsHidden(m.savedViews.agent) {
 		memory.SelectedAgent = m.savedViews.agent
 	}
 	memory.MinimizedAgents = slices.DeleteFunc(memory.MinimizedAgents, m.incognitoAgent)
@@ -225,15 +239,21 @@ func (m *App) noteViewMemoryChange() tea.Cmd {
 	if m.Tree != nil && m.Tree.Visible {
 		m.savedViews.sidebarHidden = nil
 	}
+	m.observeViewMemory()
+	// A shell without a client profile has nowhere to store choices.
+	if m.savedViews.store != nil && m.savedViews.version > max(m.savedViews.savedVersion, m.savedViews.failedVersion) && !m.savedViews.saving {
+		return m.queueViewMemorySave()
+	}
+	return nil
+}
+
+// A switch can capture the departing view before the end of Update, and
+// shutdown need not receive another Update after a close.
+func (m *App) observeViewMemory() {
 	if marks := m.viewMemoryMarks(); marks != m.savedViews.marked {
 		m.savedViews.marked = marks
 		m.savedViews.version++
 	}
-	// A shell without a client profile has nowhere to store choices.
-	if m.savedViews.store != nil && m.savedViews.version > m.savedViews.savedVersion && !m.savedViews.saving {
-		return m.queueViewMemorySave()
-	}
-	return nil
 }
 
 func (m *App) queueViewMemorySave() tea.Cmd {
@@ -255,6 +275,9 @@ func (m *App) saveViewMemoryCmd() tea.Cmd {
 // viewMemoryWrite captures the snapshot on Update; the returned write runs
 // off Update and is safe to call after the App moved to another workspace.
 func (m *App) viewMemoryWrite() func() error {
+	if m.savedViews.store != nil {
+		m.observeViewMemory()
+	}
 	store, version := m.savedViews.store, m.savedViews.version
 	if store == nil || version <= m.savedViews.savedVersion {
 		return func() error { return nil }

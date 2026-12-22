@@ -441,6 +441,7 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		}
 	case isModelTab(tab):
 		if g.view != nil && g.view.scene != nil {
+			g.view.scene.SetTabTitle(tab.DisplayTitle)
 			g.view.scene.SetTokens(m.rootHost.Tokens())
 			g.add(g.view.scene, body)
 		}
@@ -506,12 +507,21 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	v.deck.projection = proj
 	model := m.paneComposer(sess)
 	inputH, inputW, inset := 0, body.W, 0
-	phone := m.phoneChrome() && id == m.activeAgentTabID()
+	active := id == m.activeAgentTabID()
+	phone := m.phoneChrome() && active
+	var action, target string
+	if active && (phone || !m.compactShell()) && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
+		primary := m.compactPrimary()
+		if phone || primary.Action == "phone.send" {
+			action, target = primary.Action, primary.TargetID
+		}
+	}
 	if (node.State == nil || !node.State.Completed) && model != nil && (sess == nil || p.ownsSessionComposer(g.id, sess)) {
 		if phone {
 			inset, inputW = ui.ContentInset(body.W, 1)
 		}
 		model.SetPhoneComposer(phone)
+		model.SetInlineSend(!m.compactShell())
 		inputH = min(model.ShellHeight(inputW), max(0, body.H/3))
 	}
 	deckH := 0
@@ -523,7 +533,12 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 			// composer and transcript owners for Back, Cancel and resize.
 			inputH, deckH = 0, body.H
 		} else {
-			deckH = proj.deck.PreferredHeight(body.W, max(0, body.H-inputH-1))
+			limit := max(0, body.H-inputH-1)
+			if panel != nil && panel.ID == sessionBackgroundJobsPanelID {
+				// Keep the activity line and the composer reachable above and below Jobs.
+				limit = min(max(0, limit-1), max(4, body.H/2))
+			}
+			deckH = proj.deck.PreferredHeight(body.W, limit)
 		}
 	}
 	chatH := max(0, body.H-inputH-deckH)
@@ -538,12 +553,7 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	if inputH > 0 {
 		model.SetSpinFrame(m.SpinFrame)
 		v.input.Bind(model)
-		var action, target string
-		if phone && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
-			primary := m.compactPrimary()
-			action, target = primary.Action, primary.TargetID
-		}
-		if v.input.SetPhoneAction(phone, action, target) {
+		if v.input.SetComposerAction(phone, action, target) {
 			m.rootHost.MarkComponentPaint(v.input.ID())
 		}
 		steering, blocking, parked := m.composerRunMode(node)

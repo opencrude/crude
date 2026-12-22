@@ -232,7 +232,7 @@ handle.answer(match); handle.close();
 ```
 
 `on(type, data)` gets `pairing`, `paired` (seed, core, device), `connected`,
-`output`, `image`, `place`, `delete`, `clipboard`, `notify`, `withdraw`,
+`output`, `image`, `place`, `delete`, `clipboard`, `drop`, `notify`, `withdraw`,
 `keyboard` (show) and `closed` (reason, code, message). After `close`, the handle's methods do
 nothing.
 
@@ -243,6 +243,13 @@ The client takes out of the output what a canvas terminal cannot do itself:
   placeholder cells after each frame. Limits keep a hostile stream from
   holding memory.
 - **OSC 52**: copies to the browser clipboard (reads are refused).
+- **OSC 72**: the page offers files from a trusted browser drop, with the
+  zero-based cell at release. The shell requests the URI list, then the
+  selected files by index after review. The browser adds an offer ID, offset
+  and length. It supplies at most 192 KiB per request in 4096-byte encoded
+  chunks. Only the next window of the active file is readable. Cancel,
+  expiry and disconnect release those objects. No local browser path is
+  opened on the server. See [desktop file drops](text-input.md#desktop-file-drops).
 - **XTWINOPS 14t, 16t, 18t**: answered from the real cell and pixel size.
 
 The hosted TUI uses raw output. No PTY driver converts line feeds to CRLF.

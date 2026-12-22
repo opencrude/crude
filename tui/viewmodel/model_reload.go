@@ -96,6 +96,10 @@ func (m *App) reloadModelTabs(changed func(string) bool) tea.Cmd {
 	var cmds []tea.Cmd
 	for id, view := range m.panes.layout.views {
 		tab := m.Win.TabByID(id)
+		if view.large != nil && isLargeTab(tab) && changed(tab.Resource.ID) {
+			view.large.Refresh()
+			continue
+		}
 		if view.pdf != nil && isPDFTab(tab) && changed(tab.Resource.ID) {
 			view.modelReload++
 			cmds = append(cmds, schedulePDFReload(pdfReloadDueMsg{tab: id, screen: view.pdf, seq: view.modelReload,

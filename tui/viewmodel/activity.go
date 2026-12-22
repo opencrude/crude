@@ -14,6 +14,7 @@ import (
 	"crude/tui/screens/backgroundjobs"
 	"crude/tui/screens/confirmation"
 	"crude/tui/screens/imageviewer"
+	"crude/tui/screens/largeview"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/panelchrome"
@@ -21,6 +22,7 @@ import (
 	"crude/tui/screens/question"
 	"crude/tui/screens/sceneview"
 	settingsui "crude/tui/screens/settingspages"
+	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shelltree"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
@@ -184,6 +186,11 @@ func (m *App) refreshActivityList() {
 		// The rail's accent marker tracks whether the panel is actually
 		// mounted, so a collapsed sidebar reads as collapsed.
 		m.activity.bar.SetPanelOpen(m.sidebarContentVisible())
+		m.reconcileErrandMenu()
+		style, _ := m.errandStyle()
+		if m.activity.bar.SetErrand(style) || m.activity.bar.NeedsAnimation() {
+			m.rootHost.MarkComponentPaint(m.activity.bar.ID())
+		}
 	}
 	if m.activity.list == nil {
 		return
@@ -554,6 +561,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return nil
 	case chatprojection.ChatWebSearchMethodsActionID:
 		return m.openSearchMethodsSettings()
+	case ui.ImageLinkActionID:
+		if image, ok := action.Payload.(ui.ImageLink); ok {
+			return m.openRenderedImage(image)
+		}
+		return nil
 	case ui.FileLinkActionID:
 		if ref, ok := action.Payload.(chatprojection.FileReference); ok {
 			return m.openExecutionChatFile(ref)
@@ -569,6 +581,16 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return nil
 	case markdownview.ActionMode:
 		m.markdownModeChanged()
+		return nil
+	case largeview.CompareAction:
+		if s := m.activeLargeView(); s != nil && action.Payload == s.ID() {
+			return m.compareLargeSection(s)
+		}
+		return nil
+	case largeview.GoToAction:
+		if s := m.activeLargeView(); s != nil && action.Payload == s.ID() {
+			m.openGoToLine()
+		}
 		return nil
 	case imageviewer.CloseAction:
 		if m.activeImageView() != nil {
@@ -605,8 +627,22 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		id, _ := action.Payload.(string)
 		m.closeAgentPromptTab(id)
 		return nil
+	case "chat.stop":
+		target := m.currentStopTarget(m.activeAgentTabID())
+		if key, ok := action.Payload.(string); ok && key != "" && key == target.key() {
+			m.requestStopAgent(target.agent)
+		}
+		return nil
+	case "chat.jobs":
+		if id, ok := action.Payload.(string); ok && id == m.activeAgentTabID() {
+			m.toggleJobs()
+		}
+		return nil
 	case backgroundjobs.ActionBlur:
-		m.setSessionDeckFocused(false)
+		if p := m.activeSessionDeck(); p != nil && p == m.sessions.projections.jobsDock {
+			m.closeProjectionPanel(p, sessionBackgroundJobsPanelID)
+			m.forceFrame()
+		}
 		return nil
 	case backgroundjobs.ActionRowMenu:
 		screen, ok := m.activePanelTabContent().(*backgroundjobs.Screen)
@@ -705,6 +741,8 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return m.toggleActivity(view)
 		}
 		return nil
+	case activitybar.ActionErrand:
+		return m.openErrandMenu()
 	case activitybar.ActionOverflow:
 		m.openNavigationMenu()
 		return nil
@@ -767,7 +805,12 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return nil
 		}
 		return m.retryAgentRecovery(payload.AgentID)
-	case "shellchat.incognito":
+	case shellchat.ReviewAction:
+		if review, ok := action.Payload.(shellchat.TurnReview); ok {
+			return m.openTurnReview(review)
+		}
+		return nil
+	case shellchat.IncognitoAction:
 		id, _ := action.Payload.(string)
 		return m.toggleIncognito(id)
 	case chatprojection.ChatToggleActionID:

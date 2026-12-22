@@ -29,42 +29,99 @@ func sessionBackgroundJobsPanel(screen *backgroundjobs.Screen, ownerID string) u
 	}
 }
 
+// A command notice replaces the complete inventory of its owning session.
+// Background work never opens a panel or changes focus on its own.
 func (m *App) updateSessionBackgroundJobs(agentID string, commands []commandrun.Info, now time.Time) {
-	_, projection := m.sessionProjectionForAgent(agentID)
-	if projection == nil || projection.backgroundJobs == nil {
+	owner, projection := m.sessionProjectionForAgent(agentID)
+	if projection == nil {
 		return
 	}
+	r := m.sessions.projections
+	name := m.agentLabel(m.ws.AgentMgr().Node(agentID))
 	jobs := make([]backgroundjobs.Job, 0, len(commands))
-	for _, command := range commands {
+	for _, c := range commands {
 		jobs = append(jobs, backgroundjobs.Job{
-			TaskID: command.TaskID, Progress: command.Progress, OwnerID: agentID, Handle: command.Handle, Command: command.Command, PID: command.PID, Status: string(command.Status),
-			StartedAt: command.StartedAt, EndedAt: command.EndedAt, Duration: command.Duration,
-			ExitCode: command.ExitCode, Error: command.Error,
+			SessionID: owner.SessionID, OwnerID: agentID, OwnerName: name,
+			TaskID: c.TaskID, Progress: c.Progress, Handle: c.Handle, Command: c.Command,
+			PID: c.PID, Status: string(c.Status), StartedAt: c.StartedAt, EndedAt: c.EndedAt,
+			Duration: c.Duration, ExitCode: c.ExitCode, Error: c.Error,
 		})
 	}
-	projection.backgroundJobs.SetJobs(jobs, now)
-	if projection.backgroundJobs.VisibleCount() == 0 {
-		m.closeProjectionPanel(projection, sessionBackgroundJobsPanelID)
-		return
+	if r.jobs.ReplaceSession(owner.SessionID, jobs, now) {
+		m.jobsChanged()
 	}
-	projection.deck.Open(sessionBackgroundJobsPanel(projection.backgroundJobs, agentID))
-	projection.deckHost.MarkLayout()
+}
+
+func (m *App) jobsChanged() {
+	r := m.sessions.projections
+	if p := r.jobsDock; p != nil {
+		if r.jobs.VisibleCount() == 0 {
+			m.closeProjectionPanel(p, sessionBackgroundJobsPanelID)
+		} else {
+			p.deckHost.MarkLayout()
+		}
+	}
+	m.rootHost.MarkLayout()
 }
 
 func (m *App) refreshSessionBackgroundJobs(now time.Time) {
-	if m.sessions.projections == nil {
+	r := m.sessions.projections
+	if r == nil {
 		return
 	}
-	for _, projection := range m.sessions.projections.items {
-		if projection == nil || projection.backgroundJobs == nil || !projection.backgroundJobs.Refresh(now) {
-			continue
-		}
-		if projection.backgroundJobs.VisibleCount() == 0 {
-			m.closeProjectionPanel(projection, sessionBackgroundJobsPanelID)
-			continue
-		}
-		projection.deckHost.MarkLayout()
+	before := r.jobs.VisibleCount()
+	changed := r.jobs.Refresh(now)
+	if before != r.jobs.VisibleCount() || r.jobsDock != nil && (changed || before == 0) {
+		m.jobsChanged()
 	}
+}
+
+// A palette command enters the list. A click on the activity line only
+// discloses it, leaving the composer available for a follow-up.
+func (m *App) focusWorkspaceJobs() {
+	r := m.sessions.projections
+	if r == nil || r.jobs.VisibleCount() == 0 {
+		return
+	}
+	if m.activeAgentTabID() == "" {
+		m.switchToAgentView(r.jobs.FirstOwner())
+	}
+	p := m.activeSessionDeck()
+	if p == nil || m.sessionDeckBlocking() {
+		return
+	}
+	if p != r.jobsDock || p.deck.Active() == nil || p.deck.Active().Content != r.jobs {
+		m.toggleJobs()
+	}
+	if p.deck.Active() == nil || p.deck.Active().Content != r.jobs {
+		return
+	}
+	m.setTermDockFocused(false)
+	m.FocusStack.Clear()
+	p.deckFocused, p.deckFocus = true, r.jobs.ID()
+	p.deckHost.MarkLayout()
+	m.forceFrame()
+}
+
+func (m *App) toggleJobs() {
+	p := m.activeSessionDeck()
+	r := m.sessions.projections
+	if p == nil || r.jobs.VisibleCount() == 0 || m.sessionDeckBlocking() {
+		return
+	}
+	if old := r.jobsDock; old != nil {
+		closing := old == p && old.deck.Active() != nil && old.deck.Active().Content == r.jobs
+		m.closeProjectionPanel(old, sessionBackgroundJobsPanelID)
+		if closing {
+			m.forceFrame()
+			return
+		}
+	}
+	r.jobsDock = p
+	p.deck.Open(sessionBackgroundJobsPanel(r.jobs, m.activeAgentTabID()))
+	p.deck.Activate(sessionBackgroundJobsPanelID)
+	p.deckHost.MarkLayout()
+	m.forceFrame()
 }
 
 type sessionSettingsModelsResultMsg struct {
@@ -164,7 +221,7 @@ func (m *App) tickSessionDecision() {
 
 func (m *App) openSessionYoloPanel() {
 	m.openSessionDecision(m.AgentView.ActiveID(), "YOLO", decision.Spec{
-		Purpose: "yolo", Title: "Enable YOLO for this session?", Hint: "Use /yolo to restore approvals.",
+		Purpose: "yolo", Title: "Enable Full Access (YOLO) for this session?", Hint: "Use /yolo to restore the previous approval mode.",
 		Facts: []decision.Fact{
 			{Label: "Approval prompts", Value: "Allow pending and future requests"},
 			{Label: "Commands / edits", Value: "No confirmation"},
@@ -215,6 +272,9 @@ func (m *App) openSessionAccountPicker() tea.Cmd {
 }
 
 func (m *App) closeProjectionPanel(projection *sessionProjection, id string) {
+	if id == sessionBackgroundJobsPanelID && projection != nil && m.sessions.projections.jobsDock == projection {
+		m.sessions.projections.jobsDock = nil
+	}
 	if projection == nil || !projection.deck.Close(id) {
 		return
 	}
@@ -332,7 +392,7 @@ func (m *App) normalizeSessionDeckFocus(projection *sessionProjection) {
 		return
 	}
 	if panel != nil && panel.ID == sessionBackgroundJobsPanelID && projection.deckFocused &&
-		projection.backgroundJobs.ActionFocused(projection.deckHost.Focused()) {
+		m.sessions.projections.jobs.ActionFocused(projection.deckHost.Focused()) {
 		return
 	}
 	projection.deckFocused = false

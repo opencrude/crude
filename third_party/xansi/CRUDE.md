@@ -7,8 +7,11 @@ module names). Base version: v0.11.7 (the version required in Crude's
 
 ## Local changes
 
-- `terminal_width.go`: string width follows the shared width profile probed by
-  `bubbletea` ([terminal width](../../docs/reference/terminal-width.md)).
+- `terminal_width.go` and `parser_decode.go`: string and byte-slice measurement
+  follow the shared width profile probed by `bubbletea`
+  ([terminal width](../../docs/reference/terminal-width.md)). Keep the Unicode
+  table width of bare pictographs. Emoji sequences can be wide even when their
+  first symbol is narrow. Exact terminal measurements take precedence.
 
 - `Wrap` and `AppendWrapLineRanges` use the same grapheme and breakpoint
   logic. Punctuation, pending blanks and styled words must fit the line before

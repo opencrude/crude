@@ -69,7 +69,7 @@ func (c *Console) Start(spec Process) (windows.ProcessInformation, error) {
 	if err != nil {
 		return info, fmt.Errorf("encode ConPTY working directory: %w", err)
 	}
-	env, err := environmentBlock(spec.Environment)
+	env, err := EnvironmentBlock(spec.Environment)
 	if err != nil {
 		return info, fmt.Errorf("encode ConPTY environment: %w", err)
 	}
@@ -126,7 +126,9 @@ func optionalString(value string) (*uint16, error) {
 	return windows.UTF16PtrFromString(value)
 }
 
-func environmentBlock(env []string) (*uint16, error) {
+// EnvironmentBlock encodes a Windows process environment. Nil inherits the
+// parent environment; an empty slice starts with no environment variables.
+func EnvironmentBlock(env []string) (*uint16, error) {
 	if env == nil {
 		return nil, nil
 	}

@@ -2,6 +2,20 @@ package gitrepo
 
 import "slices"
 
+// TrackingTip returns the fetched tip for this branch. A missing upstream
+// is not evidence that the branch is in sync.
+func (s Snapshot) TrackingTip() string {
+	if s.Detached || s.Upstream == "" || s.Head == "" {
+		return ""
+	}
+	for _, branch := range s.Branches {
+		if branch.Remote && branch.Name == s.Upstream {
+			return branch.Tip
+		}
+	}
+	return ""
+}
+
 // SameSnapshot compares user-visible repository evidence. Read identities
 // advance even when that evidence did not change, and must not rebuild readers.
 func SameSnapshot(a, b Snapshot) bool {

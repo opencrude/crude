@@ -23,6 +23,18 @@ result and uses short paragraphs or a few bullets, with more detail when needed
 for a decision, risk or requested explanation. These rules refine the existing
 contracts rather than adding repeated checklists or provider-specific overlays.
 
+Keep the shared rules in short, direct sentences. Put command details in
+discovery and recovery advice at the failure that needs it. `TestRootPolicyFootprint`
+checks the size of the fixed policy, not the environment, project files or
+user input. It measures bytes, not provider tokens. Check prompt changes on
+the [live diagnostic journey](../guides/validation.md#live-diagnostic-acceptance)
+as well: extra calls from a missed instruction can cost more than the saving.
+
+For XML element bodies such as command outcomes, checkpoints and guidance,
+`xmlBody` leaves quotes literal so JSON and code stay readable. It escapes
+markup and ampersands. Quoted attributes use `XMLText`, which also escapes
+quotes. Both preserve line feeds and tabs. Do not rewrite accepted input.
+
 Progress updates are ordinary assistant text in the same response as the tool
 calls that start the work, as with Codex preambles and Claude Code text beside
 tool use. No tool exists only to talk to the user: a separate progress tool made
@@ -135,11 +147,23 @@ live-running broadcast is rare and peer-note-only.
 Diagnostics add only a short relevance/discovery/narrowing rule here. Detailed
 selectors, range/expiry errors, next-page requests and coverage facts live in the
 offered command schemas/results, not a permanent metrics manual in every prompt.
-Every role knows the official Crude repository and can discover
-`diagnostics.crude` for the build and source links and `diagnostics.sqlite`
-for a bounded query. A successful build lookup reminds the root to offer a
-bug report for a confirmed Crude defect. Only the user chooses attachments
-or sends the report. Ordinary work does not sample diagnostics.
+Debug project failures in the project. The common prompt names
+`diagnostics.sqlite` for bounded queries and `diagnostics.crude` for cases
+where the user or evidence points to Crude itself. It includes the official
+source URL to prevent guessing, not the bug reporting workflow.
+
+`diagnostics.crude` returns build and source links. Its first successful
+use in a user-facing root turn adds `HintCrudeDiagnosis` to model input.
+Discovery, other diagnostics, child agents and the workspace Errand do not
+get that hint. A build lookup alone is not evidence of a defect.
+Offer a draft once, as a statement rather than a question, only for a
+confirmed, unresolved Crude IDE defect that needs maintainer action.
+Skip project and dependency failures, work in Crude's own repository,
+local fixes and existing reports. Do not repeat an offer, even if ignored.
+On request or acceptance, `bug.report` opens a draft for review. If the
+command is unavailable, the agent can provide the text instead. Only the
+user chooses attachments, includes logs or sends the report.
+
 Capability guidance asks for concise name/keyword discovery and exact returned
 identity activation; reading catalog files is not a durable installation. The
 tool descriptions own installed-path resolution, workspace persistence, explicit
