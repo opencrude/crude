@@ -400,8 +400,8 @@ func (z *AccountDraft) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *AccountModelsRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 3
+	o = append(o, 0x93)
 	o = msgp.AppendString(o, z.AccountID)
 	if z.Draft == nil {
 		o = msgp.AppendNil(o)
@@ -411,6 +411,11 @@ func (z *AccountModelsRequest) MarshalMsg(b []byte) (o []byte, err error) {
 			err = msgp.WrapError(err, "Draft")
 			return
 		}
+	}
+	if z.OpenRouterModel == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendString(o, *z.OpenRouterModel)
 	}
 	return
 }
@@ -427,8 +432,8 @@ func (z *AccountModelsRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
 	}
 	z.AccountID, bts, err = msgp.ReadStringBytes(bts)
@@ -452,6 +457,22 @@ func (z *AccountModelsRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.OpenRouterModel = nil
+	} else {
+		if z.OpenRouterModel == nil {
+			z.OpenRouterModel = new(string)
+		}
+		*z.OpenRouterModel, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "OpenRouterModel")
+			return
+		}
+	}
 	o = bts
 	return
 }
@@ -464,14 +485,19 @@ func (z *AccountModelsRequest) Msgsize() (s int) {
 	} else {
 		s += z.Draft.Msgsize()
 	}
+	if z.OpenRouterModel == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.StringPrefixSize + len(*z.OpenRouterModel)
+	}
 	return
 }
 
 // MarshalMsg implements msgp.Marshaler
 func (z *AccountModelsResult) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 1
-	o = append(o, 0x91)
+	// array header, size 2
+	o = append(o, 0x92)
 	if z.Models == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -482,6 +508,15 @@ func (z *AccountModelsResult) MarshalMsg(b []byte) (o []byte, err error) {
 				err = msgp.WrapError(err, "Models", za0001)
 				return
 			}
+		}
+	}
+	if z.Directory == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o, err = z.Directory.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Directory")
+			return
 		}
 	}
 	return
@@ -499,8 +534,8 @@ func (z *AccountModelsResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 1 {
-		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
 		return
 	}
 	if msgp.IsNil(bts) {
@@ -530,6 +565,22 @@ func (z *AccountModelsResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			}
 		}
 	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.Directory = nil
+	} else {
+		if z.Directory == nil {
+			z.Directory = new(provider.OpenRouterDirectory)
+		}
+		bts, err = z.Directory.UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Directory")
+			return
+		}
+	}
 	o = bts
 	return
 }
@@ -539,6 +590,11 @@ func (z *AccountModelsResult) Msgsize() (s int) {
 	s = 1 + msgp.ArrayHeaderSize
 	for za0001 := range z.Models {
 		s += z.Models[za0001].Msgsize()
+	}
+	if z.Directory == nil {
+		s += msgp.NilSize
+	} else {
+		s += z.Directory.Msgsize()
 	}
 	return
 }

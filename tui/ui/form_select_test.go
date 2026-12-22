@@ -459,6 +459,39 @@ func TestModelDropdownComparesRatesAndCommitsOnDetailTap(t *testing.T) {
 	}
 }
 
+func TestEndpointMultiSelectKeepsRegionalSuffixBesideRates(t *testing.T) {
+	options := EndpointOptions([]EndpointChoice{
+		{ID: "baseten/fp4", Detail: "Includes variants", Input: new(0.077e-6), Output: new(0.385e-6), CacheRead: new(0.077e-6)},
+		{ID: "baseten/fp4/us", Detail: "100% uptime (5 min)", Input: new(0.077e-6), Output: new(0.385e-6), CacheRead: new(0.077e-6)},
+	})
+	for _, w := range []int{44, 94} {
+		model := NewFormModel()
+		model.AddField(&FieldState{ID: "only", Label: "Allowed providers", Type: FieldMultiSelect, Options: options})
+		form := NewForm("form", model, "", "", NewTokenSet(theme.DefaultDark()))
+		bounds := Rect{W: w, H: 13}
+		ctx := LayoutContext{Touch: true}
+		form.Layout(ctx, bounds)
+		form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+		form.Layout(ctx, bounds)
+		buf := surface.NewCellBuffer(w, bounds.H)
+		form.Paint(buf, 0, 0, PaintContext{})
+		text := formBufferPlain(buf)
+		for _, want := range []string{"[ ] baseten/fp4/us", "In/1M", "Cache/1M", "$0.077", "$0.385", "100% uptime"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("width %d: missing %q:\n%s", w, want, text)
+			}
+		}
+		field := form.Field("only")
+		rows := field.selectList.Bounds()
+		x := field.Bounds().X + rows.X + 2
+		y := field.Bounds().Y + rows.Y + 2*field.selectList.stride() - 1
+		form.Handle(EventContext{LocalX: x, LocalY: y}, MouseClickEvent(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}))
+		if got := field.field.Value.Strings(); len(got) != 1 || got[0] != "baseten/fp4/us" || !field.SelectOpen() {
+			t.Fatalf("detail tap selected the wrong variant: %v", got)
+		}
+	}
+}
+
 func BenchmarkModelPickerCursor(b *testing.B) {
 	models := make([]setting.ModelEntry, 500)
 	for i := range models {

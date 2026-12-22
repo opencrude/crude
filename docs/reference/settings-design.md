@@ -174,6 +174,12 @@ replace the labels with icons, including the music note for Audio. Searching
 still uses the words. An empty slot makes no claim of
 support. Video means model input, not a local preview or a hosted app.
 
+OpenRouter's provider multi-selects use the same price columns for model
+endpoints. Reserve the checkbox width for the header and every detail line.
+Keep the exact routing ID separate from uptime, quantization and rates.
+An incoming list must not clear a filter, change the selected IDs or reorder
+a draft. Account defaults offer the provider directory, not endpoint quotes.
+
 The model page puts Speed beside Account, Model and Thinking. Named agents label
 the inherited Speed Role. **Enabled** is the first row of every agent's Model
 page (Main Agent has none), because it decides whether the rest applies. An

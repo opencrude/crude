@@ -338,12 +338,11 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			return bad("invalid_request", err.Error())
 		}
 		before, exists := a.ws.AllAccounts()[in.AccountID]
-		var operation func(context.Context) ([]setting.ModelEntry, error)
+		account := before
 		if in.Draft == nil {
 			if !exists {
 				return bad("account_missing", "selected account is unavailable")
 			}
-			operation = a.ws.PrepareAccountModels("", in.AccountID, "", "")
 		} else {
 			if in.Draft.ID != in.AccountID {
 				return bad("invalid_request", "draft account identity differs from query owner")
@@ -352,7 +351,26 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			if err != nil {
 				return bad("invalid_request", err.Error())
 			}
-			operation = a.ws.PrepareDraftAccountModels(draft, "", "")
+			account = draft
+		}
+		if in.OpenRouterModel != nil {
+			if !account.SupportsOpenRouter() {
+				return bad("invalid_request", "Select an OpenRouter account.")
+			}
+			fetch := a.ws.PrepareOpenRouterDirectory(account, *in.OpenRouterModel)
+			return func(ctx context.Context) coreprotocol.Response {
+				directory, err := fetch(ctx)
+				if err != nil {
+					return rpccall.Fault(request, "directory_failed", "Could not list providers. Check the account connection.")
+				}
+				return rpccall.Respond(request, coreprotocol.AccountModelsResult{Directory: &directory})
+			}, nil, true
+		}
+		var operation func(context.Context) ([]setting.ModelEntry, error)
+		if in.Draft == nil {
+			operation = a.ws.PrepareAccountModels("", in.AccountID, "", "")
+		} else {
+			operation = a.ws.PrepareDraftAccountModels(account, "", "")
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			if ctx.Err() != nil {

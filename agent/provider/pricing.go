@@ -338,36 +338,37 @@ func LookupPriceKnown(model string) (ModelPrice, bool, string) {
 	return ModelPrice{}, false, ""
 }
 
-// listedPrices decodes the gateway's USD-per-token rates. Some gateways
-// send numbers, others strings. Variable rates (-1), incomplete pairs and
-// unrelated extensions must not be shown as free or break model discovery.
+// A missing or variable rate (-1) is not free. Both model and endpoint
+// listings can encode a USD-per-token rate as a number or a string.
+func listedRate(raw json.RawMessage) *float64 {
+	var n json.Number
+	if len(raw) == 0 || json.Unmarshal(raw, &n) != nil {
+		return nil
+	}
+	value, err := n.Float64()
+	if err != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+		return nil
+	}
+	return &value
+}
+
 func listedPrices(raw json.RawMessage) *ModelPrice {
-	if len(raw) == 0 {
-		return nil
-	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil {
+	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil {
 		return nil
 	}
-	price := func(key string) (float64, bool) {
-		var n json.Number
-		if json.Unmarshal(fields[key], &n) != nil {
-			return 0, false
-		}
-		value, err := n.Float64()
-		if err != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
-			return 0, false
-		}
-		return value, true
-	}
-	in, okIn := price("prompt")
-	out, okOut := price("completion")
-	if !okIn || !okOut {
+	in, out := listedRate(fields["prompt"]), listedRate(fields["completion"])
+	if in == nil || out == nil {
 		return nil
 	}
-	read, _ := price("input_cache_read")
-	write, known := price("input_cache_write")
-	return &ModelPrice{InputPricePerToken: in, OutputPricePerToken: out, InputCachedPricePerToken: read, CacheWritePricePerToken: write, CacheWriteKnown: known}
+	result := &ModelPrice{InputPricePerToken: *in, OutputPricePerToken: *out}
+	if read := listedRate(fields["input_cache_read"]); read != nil {
+		result.InputCachedPricePerToken = *read
+	}
+	if write := listedRate(fields["input_cache_write"]); write != nil {
+		result.CacheWritePricePerToken, result.CacheWriteKnown = *write, true
+	}
+	return result
 }
 
 // premiumServiceTier reports whether a processing tier bills above the

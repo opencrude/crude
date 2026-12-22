@@ -11,7 +11,7 @@ func openRouterCatalog() []Descriptor {
 		"max_input_price":{"type":"number"},"max_output_price":{"type":"number"},"max_request_price":{"type":"number"},"max_image_price":{"type":"number"}
 	}}`
 	return []Descriptor{
-		catalogCommand("openrouter.inspect", Domain, Read, "List OpenRouter accounts without credentials. Use id to read the saved rules for one account. Add model to read its saved rule and effective routing limits.", `{`+account+`,"providers":{"type":"boolean","description":"Include the provider ID suggestions from Settings. These are not a list of eligible endpoints for a model."}}`),
+		catalogCommand("openrouter.inspect", Domain, Read, "List OpenRouter accounts without credentials. Use id to read the saved rules for one account. Add model to read its saved rule and effective routing limits.", `{`+account+`,"providers":{"type":"boolean","description":"Look up provider IDs at the account gateway (public directory without id). With model, include endpoint tags, USD per token and recent uptime. Check stale or directory_error before relying on results. Suggestions do not guarantee eligibility."}}`),
 		catalogCommand("openrouter.save_rule", Domain, Write, "Replace one OpenRouter provider routing rule. Omit model for the account default. Provide only the rule to save; other rules and connection settings stay the same.", `{`+account+revision+rule+`}`, "id", "expected_revision", "rule"),
 		catalogCommand("openrouter.remove_rule", Domain, Delete, "Remove one OpenRouter provider routing rule. Omit model to remove the account default. The account and other rules stay the same.", `{`+account+revision+`}`, "id", "expected_revision"),
 	}

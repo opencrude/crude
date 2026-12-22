@@ -193,6 +193,7 @@ type Workspace struct {
 
 	// sessionCfg is the session config derived from app config.
 	sessionCfg *session.Config
+	openRouter openRouterCache
 
 	// appDefaults is the application-layer settings snapshot supplied by
 	// app/ from ~/.crude/config.json. Workspace overrides layer on top.

@@ -235,3 +235,98 @@ func TestOpenRouterRoutingFitsShortAndNarrowAccountPage(t *testing.T) {
 		t.Fatal("Esc did not return to the account editor")
 	}
 }
+
+func TestOpenRouterDirectoryFollowsTheOpenDraft(t *testing.T) {
+	const w, h = 118, 36
+	m, s, host := routingAccount(t, "openrouter", "https://studio.example/v1", "anthropic", w, h)
+	request := func(result ui.EventResult, model string) FetchOpenRouterMsg {
+		t.Helper()
+		if result.Cmd == nil {
+			t.Fatalf("no provider request for %q", model)
+		}
+		req, ok := result.Cmd().(FetchOpenRouterMsg)
+		if !ok || req.ModelID != model || req.Target != m || req.Account.Connection.ProviderURL != "https://studio.example/v1" {
+			t.Fatalf("provider request did not capture the draft and scope %q", model)
+		}
+		return req
+	}
+	switchTo := func(id string) FetchOpenRouterMsg {
+		t.Helper()
+		routingFocus(t, s, host, openRouterScope)
+		routingKey(host, tea.KeyEnter)
+		host.Handle(tea.PasteMsg{Content: id})
+		return request(routingKey(host, tea.KeyEnter), id)
+	}
+	deliver := func(req FetchOpenRouterMsg, directory provider.OpenRouterDirectory, failed bool) {
+		m.Update(OpenRouterDirectoryMsg{Target: m, Generation: req.Generation, Directory: directory, Failed: failed})
+		s.SetModel(m)
+	}
+	start := request(routingAction(s, openRouterOpen), "")
+	deliver(start, provider.OpenRouterDirectory{Providers: []string{"new-host", "other-host"}}, false)
+	for _, field := range providerFields {
+		opts := m.accountView().Field(field).Options
+		if len(opts) != 2 || opts[0].ID != "new-host" {
+			t.Fatalf("%s did not use the fetched directory: %+v", field, opts)
+		}
+	}
+	previous := switchTo("studio/first")
+	current := switchTo("studio/second")
+	if previous.Context.Err() == nil {
+		t.Fatal("model change left the old request running")
+	}
+	deliver(previous, provider.OpenRouterDirectory{Providers: []string{"wrong-host"}}, false)
+	only := m.accountView().Field("openrouter-only")
+	if !only.Loading || len(only.Options) != 0 {
+		t.Fatalf("wrong scope filled the list: %+v", only.Options)
+	}
+	routingFocus(t, s, host, only.ID)
+	routingKey(host, tea.KeyEnter)
+	host.Handle(tea.PasteMsg{Content: "host/eu"})
+	directory := provider.OpenRouterDirectory{
+		Providers: []string{"host", "host/eu", "host/us"},
+		Endpoints: []provider.OpenRouterEndpoint{
+			{Tag: "host/eu", Uptime: new(99.5), Input: new(1.2e-6), Output: new(3e-6), CacheRead: new(0.)},
+			{Tag: "host/us", Input: new(2e-6), Output: new(6e-6)},
+		},
+	}
+	deliver(current, directory, false)
+	paint := routingPaint(host, w, h)
+	for _, want := range []string{"host/eu", "99.5% uptime", "Provider", "$1.20", "$3", "$0", "Cache/1M", "[ ]"} {
+		if !strings.Contains(paint, want) || strings.Contains(paint, "host/us") {
+			t.Fatalf("refresh lost the filter or %q:\n%s", want, paint)
+		}
+	}
+	routingKey(host, tea.KeyEnter)
+	if !slices.Equal(only.Value.Strings(), []string{"host/eu"}) || !strings.Contains(routingPaint(host, w, h), "[x]") {
+		t.Fatalf("did not select the priced endpoint: %v", only.Value.Strings())
+	}
+	routingKey(host, tea.KeyEsc)
+	routingKey(host, tea.KeyEsc)
+	retry := request(routingKey(host, tea.KeyEnter), "studio/second")
+	directory.Stale = true
+	deliver(retry, directory, false)
+	if paint := routingPaint(host, w, h); !strings.Contains(paint, "saved provider IDs") || strings.Contains(paint, "$1.20") {
+		t.Fatalf("stale rates visible or offline notice missing:\n%s", paint)
+	}
+	routingKey(host, tea.KeyEsc)
+	retry = request(routingKey(host, tea.KeyEnter), "studio/second")
+	deliver(retry, provider.OpenRouterDirectory{}, true)
+	if paint := routingPaint(host, w, h); !strings.Contains(paint, "Could not list providers") || !strings.Contains(paint, "host/eu") {
+		t.Fatalf("failure lost selection or recovery guidance:\n%s", paint)
+	}
+	host.Handle(tea.PasteMsg{Content: "private/site"})
+	routingKey(host, tea.KeyEnter)
+	routingKey(host, tea.KeyEsc)
+	routingKey(host, tea.KeyEsc)
+	pending := request(routingKey(host, tea.KeyEnter), "studio/second")
+	routingKey(host, tea.KeyEsc)
+	routingAction(s, "settings.cancel")
+	if pending.Context.Err() == nil {
+		t.Fatal("leaving the routing page did not cancel its request")
+	}
+	deliver(pending, provider.OpenRouterDirectory{Providers: []string{"unexpected"}}, false)
+	saved := routingCommit(t, s).After.Connection.OpenRouter
+	if saved == nil || !slices.Equal(saved.Models["studio/second"].Only, []string{"host/eu", "private/site"}) || len(saved.Models) != 1 {
+		t.Fatalf("provider discovery changed the submitted routing rules: %+v", saved)
+	}
+}

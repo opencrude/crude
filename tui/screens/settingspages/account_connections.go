@@ -344,6 +344,7 @@ func (m *Model) storeAccountEditorForm() {
 	if before.APIKey != draft.APIKey || before.Connection.ProviderURL != connection.ProviderURL || before.Connection.APIStandard != connection.APIStandard ||
 		before.Connection.AuthType != connection.AuthType || before.Connection.AuthHeader != connection.AuthHeader || !maps.Equal(before.Connection.Headers, connection.Headers) {
 		m.accountEditor.check = accountCheck{}
+		m.CancelOpenRouter()
 		m.syncAccountCheckField()
 		m.accountEditor.syncOpenRouterModels()
 	}
@@ -371,6 +372,7 @@ func (m *Model) chooseAccountConnection(id string) bool {
 		edit.draft.Label = edit.suggestedLabel
 	}
 	edit.check = accountCheck{}
+	m.CancelOpenRouter()
 	edit.routing = nil
 	for _, field := range m.categories[catAccounts].Form.Fields() {
 		field.Expanded = false

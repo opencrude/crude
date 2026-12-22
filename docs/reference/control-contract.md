@@ -85,8 +85,14 @@ OpenRouter provider routing uses the account owner, not ordinary settings:
   and revision. Pass `id` for that account's saved default and model rules.
   Add `model` to see the rule for that exact model and its effective routing
   limits, including limits inherited from the account default. Set `providers`
-  to true for the same provider ID suggestions as Settings. These suggestions
-  do not restrict private or new endpoint IDs.
+  to true to query the same directory as Settings. With `id`, this reads the
+  selected account's API; without `id`, it reads the public directory without
+  account credentials. With `id` and `model`, `providers` lists the base IDs
+  and exact tags for the model. `endpoints` includes the gateway status code,
+  five-minute uptime percentage and USD-per-token rates when reported.
+  `stale` marks cached results after a failed refresh. `directory_error`
+  reports a failed lookup without hiding the routing rules. Neither suggestions
+  nor availability observations restrict private or new endpoint IDs.
 - `openrouter.save_rule` (`write`) replaces one rule. Pass `id`, the account's
   `revision` as `expected_revision`, and the complete `rule`. Omit `model` for
   the account default. Use exact model IDs and provider slugs. Set `sort` to
@@ -100,7 +106,8 @@ OpenRouter provider routing uses the account owner, not ordinary settings:
 Writes use the existing permission policies and account save checks. If the
 account changed, inspect it again before saving or removing a rule. The
 commands do not change other rules or connection settings. They do not expose
-credentials, headers or endpoints, and do not send a provider request.
+credentials, headers or private account URLs. Only `providers: true` requests
+directory data. No command sends an inference request.
 
 Session settings are session-owned fields of the same settings catalog. Besides
 model, thinking and permission fields they include `multi_agent`,

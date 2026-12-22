@@ -312,18 +312,7 @@ func ModelOptions(models []setting.ModelEntry) []FormOption {
 			details = append(details, row.output+" output")
 		}
 		for i, rate := range [...]float64{model.InputPrice, model.OutputPrice, model.CacheReadPrice} {
-			price := modelRate(rate)
-			if model.ListedPrices && i < 2 && rate == 0 {
-				price = "$0.00"
-			}
-			if price != "" {
-				row.prices[i] = price
-				label := strings.ToLower(modelRateLabels[i])
-				if i == 2 {
-					label = "cached read"
-				}
-				details = append(details, label+" "+price+" per 1M")
-			}
+			details = row.addRate(details, i, rate, model.ListedPrices && i < 2)
 		}
 		details = append(details, row.setCapabilities(model)...)
 		columns.measure(label, row)

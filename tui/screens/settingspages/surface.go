@@ -594,6 +594,7 @@ func (s *WorkspaceSettingsSurface) SetModel(model *Model) {
 	if s.model != nil && s.model != model {
 		s.finder = nil
 		s.CancelSignIn()
+		s.model.CancelOpenRouter()
 		s.model.cancelCodeTools()
 		s.remote.detail = ""
 		s.remote.pairing = pairingLayout{}
@@ -1211,6 +1212,8 @@ func (s *WorkspaceSettingsSurface) footer() pageFooter {
 			footer.notice, footer.ink = s.model.accountError, ui.ColorError
 		case s.model.accountBusy:
 			footer.notice, footer.ink = "Saving account…", ui.ColorMuted
+		case s.model.accountEditor.routingOpen():
+			footer.notice, footer.ink = s.model.accountEditor.routing.directoryNotice, ui.ColorMuted
 		}
 
 	}
@@ -1646,8 +1649,12 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 				changed = true
 			}
 			if changed {
+				var cmd tea.Cmd
+				if fieldID == openRouterScope {
+					cmd = s.model.fetchOpenRouterDirectory()
+				}
 				s.refreshForm()
-				return ui.EventResult{Handled: true, Invalidate: invalidate | ui.InvalidateFocus}
+				return ui.EventResult{Handled: true, Invalidate: invalidate | ui.InvalidateFocus, Cmd: cmd}
 			}
 		}
 		return ui.EventResult{Handled: true, Invalidate: invalidate}
@@ -1670,21 +1677,23 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		}
 		edit.initOpenRouterEditor()
 		edit.routing.open = true
+		cmd := s.model.fetchOpenRouterDirectory()
 		s.refreshForm()
 		s.form.FocusField(openRouterScope)
 		s.FocusForm()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus, Cmd: cmd}
 	case openRouterRemove:
 		edit := s.model.accountEditor
 		if !s.accountsOpen() || !edit.routingOpen() || s.model.accountBusy {
 			return ui.EventResult{Handled: true}
 		}
 		edit.removeOpenRouterModel()
+		cmd := s.model.fetchOpenRouterDirectory()
 		s.model.accountError = ""
 		s.refreshForm()
 		s.form.FocusField(openRouterScope)
 		s.FocusForm()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus, Cmd: cmd}
 	case "settings.account.begin-add":
 		return s.openAccountEditor(true, "")
 	case "settings.account.clone":
@@ -1702,6 +1711,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 			s.model.accountError = err.Error()
 			if edit := s.model.accountEditor; edit != nil {
 				if edit.routingOpen() && s.model.categories[catAccounts].Form.AnyErrors() {
+					s.model.CancelOpenRouter()
 					edit.routing.open = false
 				}
 				s.refreshForm()
@@ -2319,6 +2329,7 @@ func (s *WorkspaceSettingsSurface) cancelSettings() ui.EventResult {
 	if s.accountsOpen() {
 		if edit := s.model.accountEditor; edit != nil {
 			if edit.routingOpen() {
+				s.model.CancelOpenRouter()
 				edit.routing.open = false
 				s.model.storeAccountForm()
 				if !edit.routingAvailable() {

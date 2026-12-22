@@ -64,6 +64,63 @@ type modelChoice struct {
 	packedWidth         int
 }
 
+// EndpointChoice describes one selectable routing ID. A nil rate is unknown.
+type EndpointChoice struct {
+	ID, Detail                           string
+	Input, Output, CacheRead, CacheWrite *float64
+}
+
+// EndpointOptions uses the model picker's price columns and compact layouts.
+// The ID remains the selection and filter key, separate from price and uptime.
+func EndpointOptions(choices []EndpointChoice) []FormOption {
+	columns := &modelColumns{heading: "Provider", exactNames: true}
+	options := make([]FormOption, 0, len(choices))
+	for _, choice := range choices {
+		row := modelChoice{columns: columns, id: choice.Detail}
+		var details []string
+		for i, rate := range []*float64{choice.Input, choice.Output, choice.CacheRead} {
+			if rate != nil {
+				details = row.addRate(details, i, *rate, true)
+			}
+		}
+		if choice.CacheWrite != nil {
+			rate := listedModelRate(*choice.CacheWrite, true)
+			if rate != "" {
+				if row.id != "" {
+					row.id += TableSep
+				}
+				row.id += "Write " + rate + "/1M"
+			}
+		}
+		if row.id != "" {
+			details = append(details, row.id)
+		}
+		columns.measure(choice.ID, row)
+		options = append(options, FormOption{ID: choice.ID, Label: choice.ID, Detail: strings.Join(details, TableSep), model: &row})
+	}
+	return options
+}
+
+func listedModelRate(rate float64, known bool) string {
+	if known && rate == 0 {
+		return "$0.00"
+	}
+	return modelRate(rate)
+}
+
+func (r *modelChoice) addRate(details []string, index int, rate float64, known bool) []string {
+	price := listedModelRate(rate, known)
+	if price == "" {
+		return details
+	}
+	r.prices[index] = price
+	label := strings.ToLower(modelRateLabels[index])
+	if index == 2 {
+		label = "cached read"
+	}
+	return append(details, label+" "+price+" per 1M")
+}
+
 func (r *modelChoice) setCapabilities(model setting.ModelEntry) []string {
 	var labels []string
 	var packedWidth int
@@ -92,6 +149,8 @@ func (r *modelChoice) setCapabilities(model setting.ModelEntry) []string {
 // The full catalog sets column widths once. Filtering, focus and scroll never
 // change those widths. A missing value leaves its own slot empty.
 type modelColumns struct {
+	heading                                string
+	exactNames                             bool
 	name, id, context, output, packedWidth int
 	prices, shortPrices                    [len(modelRateLabels)]int
 	enabled                                [len(modelIcons)]bool
@@ -159,7 +218,11 @@ func (l *List) layoutModelRows(width, height int, touch bool, right int) (int, b
 	}
 	l.modelLayout = modelLayout{}
 	if c := l.modelColumns(); c != nil {
-		contentW := max(0, width-l.itemIndent()-right)
+		inset := 0
+		if icon := l.items[0].Icon; icon != "" {
+			inset = rendering.VisibleWidth(icon) + 1
+		}
+		contentW := max(0, width-l.itemIndent()-right-inset)
 		nerd := l.tokens.NerdFont()
 		l.modelLayout = c.layout(contentW, height, nerd)
 		if l.modelLayout.header && stride >= height {
@@ -167,6 +230,8 @@ func (l *List) layoutModelRows(width, height int, touch bool, right int) (int, b
 			// last line. Use the same labelled rates as the short layout.
 			l.modelLayout = c.layout(contentW, 1, nerd)
 		}
+		l.modelLayout.inset = inset
+		l.modelLayout.heading = mapNonEmpty(c.heading, "Model")
 		stride = max(stride, l.modelLayout.height)
 	}
 	l.SetRowStride(stride)
@@ -179,7 +244,7 @@ func (l *List) PaintModelHeader(buf *surface.CellBuffer, x, y int) {
 		return
 	}
 	ink := l.tokens.Color(ColorMuted)
-	l.modelLayout.paintColumns(buf, x+l.itemIndent(), y, nil, "Model", ink, ink, l.rowBg(), cell.AttrBold, true)
+	l.modelLayout.paintColumns(buf, x+l.itemIndent()+l.modelLayout.inset, y, nil, l.modelLayout.heading, ink, ink, l.rowBg(), cell.AttrBold, true)
 }
 
 type modelCapabilities struct {
@@ -228,6 +293,8 @@ func (r *modelChoice) paintCapabilities(buf *surface.CellBuffer, x, y, width int
 }
 
 type modelLayout struct {
+	heading                              string
+	inset                                int
 	width, height, name, context, output int
 	prices                               [len(modelRateLabels)]int
 	inline, header, wide                 bool
@@ -249,7 +316,12 @@ func (c *modelColumns) layout(width, available int, nerd bool) modelLayout {
 		wideWidth += wideCapWidth + TableMinGap
 	}
 	priced := modelWidth(c.prices[:]) > 0
-	if !CompactWidth(width) && width >= wideWidth {
+	// A routing ID can differ only at the end. Unlike a display name it
+	// has no second ID line, so move the prices before clipping its suffix.
+	fitsName := func(priceWidth int) bool {
+		return !c.exactNames || c.name+priceWidth <= width
+	}
+	if !CompactWidth(width) && width >= wideWidth && fitsName(modelWidth(c.prices[:])) {
 		p.wide, p.caps, p.capWidth, p.prices = true, wideCaps, wideCapWidth, c.prices
 		p.name -= wideWidth - minModelLabel
 		for i, n := range []int{c.context, c.output} {
@@ -270,7 +342,7 @@ func (c *modelColumns) layout(width, available int, nerd bool) modelLayout {
 			p.capWidth = min(c.packedWidth, width)
 		}
 		priceWidth := modelWidth(c.shortPrices[:])
-		if priced && priceWidth+10 <= width && available >= 4 {
+		if priced && priceWidth+10 <= width && available >= 4 && fitsName(priceWidth) {
 			p.prices = c.shortPrices
 			p.name -= priceWidth
 		} else if priced && available >= 2 && priceWidth <= width {

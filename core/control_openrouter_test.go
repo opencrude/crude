@@ -3,6 +3,8 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -33,9 +35,29 @@ func TestControlGatewayOpenRouterRules(t *testing.T) {
 			Headers: map[string]string{"X-Private": "fixture-private-header-value"}, ExtraBody: map[string]any{"fixture_extra": "fixture-private-body-value"},
 		},
 	}
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer fixture-private-key" {
+			t.Errorf("incorrect directory method or auth")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/providers":
+			fmt.Fprint(w, `{"data":[{"slug":"new-studio"}]}`)
+		case "/v1/models/author/chat:free/endpoints":
+			fmt.Fprint(w, `{"data":{"id":"author/chat:free","endpoints":[{"tag":"new-studio/eu","pricing":{"prompt":"0","completion":"0"},"uptime_last_5m":98}]}}`)
+		default:
+			http.Error(w, "fixture-private-http-body", http.StatusBadGateway)
+		}
+	}))
+	defer server.Close()
+	preset := provider.DefaultTemplates()["openrouter"]
+	preset.APIStandard, preset.ProviderURL = "anthropic", server.URL+"/v1"
 	stored := setting.App{Accounts: map[string]provider.Account{
 		accountID:   account,
-		"preset":    {ID: "preset", ProviderID: "openrouter", Label: "Preset", Connection: provider.Template{APIStandard: "anthropic", ProviderURL: "https://router.example.test/v1"}},
+		"preset":    {ID: "preset", ProviderID: "openrouter", Label: "Preset", APIKey: "fixture-private-key", Connection: preset},
 		"unrelated": {ID: "unrelated", ProviderID: "custom", Label: "Unrelated", Connection: provider.Template{APIStandard: "openai", ProviderURL: "https://openrouter.ai.example.test/api/v1"}},
 	}}
 	var commits atomic.Int32
@@ -148,10 +170,25 @@ func TestControlGatewayOpenRouterRules(t *testing.T) {
 	if len(list.Providers) != 0 {
 		t.Fatal("account overview included an unsolicited provider directory")
 	}
-	var directory openRouterAccountList
-	success(readOnly, "openrouter.inspect", map[string]any{"providers": true}, &directory)
-	if !slices.Equal(directory.Providers, provider.OpenRouterProviders()) || !slices.Contains(directory.Providers, "openai") {
-		t.Fatal("control did not return the Settings provider suggestions")
+	var directory openRouterAccountRules
+	success(readOnly, "openrouter.inspect", map[string]any{"id": "preset", "providers": true}, &directory)
+	if !slices.Equal(directory.Providers, []string{"new-studio"}) || reads.Load() != 1 {
+		t.Fatalf("control did not read the selected gateway: %d requests, %d suggestions", reads.Load(), len(directory.Providers))
+	}
+	var endpoints openRouterAccountRules
+	success(readOnly, "openrouter.inspect", map[string]any{"id": "preset", "providers": true, "model": model}, &endpoints)
+	if len(endpoints.Endpoints) != 1 || endpoints.Endpoints[0].Tag != "new-studio/eu" || *endpoints.Endpoints[0].Input != 0 || *endpoints.Endpoints[0].Uptime != 98 {
+		t.Fatalf("missing endpoint data: %+v", endpoints)
+	}
+	var catalogResult coreprotocol.AccountModelsResult
+	if err := client.Call(ctx, wsID, coreprotocol.AccountModels, &coreprotocol.AccountModelsRequest{AccountID: "preset", OpenRouterModel: new(model)}, &catalogResult); err != nil ||
+		!reflect.DeepEqual(&endpoints.OpenRouterDirectory, catalogResult.Directory) || reads.Load() != 2 {
+		t.Fatalf("Settings and control did not share the directory: %+v, %v, %d requests", catalogResult, err, reads.Load())
+	}
+	var unavailable openRouterAccountRules
+	success(readOnly, "openrouter.inspect", map[string]any{"id": "preset", "providers": true, "model": "another/model"}, &unavailable)
+	if unavailable.DirectoryError == "" || unavailable.Revision == "" || len(unavailable.Providers) != 0 {
+		t.Fatalf("directory error hid the account or showed unrelated providers: %+v", unavailable)
 	}
 	defaultArgs := map[string]any{"id": accountID, "expected_revision": revision, "rule": map[string]any{"only": []string{"groq", "together"}, "allow_fallbacks": false}}
 	fail(readOnly, "openrouter.save_rule", "", defaultArgs, control.Denied)

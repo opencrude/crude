@@ -584,7 +584,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Agent name | `agent.rename` is a journaled lifecycle change. It checks the root session, optional child ID and previous name. The agent and registry topics publish the result. |
 | Git | snapshot/comparison/annotation, paged history with pinned tracking tips and reachability labels, reviewed stage/unstage and hunks, staged commit, commit inspection, checkout and reviewed discard |
 | Memory/Board | search/episodes/inspect, revision-fenced pin/forget/correct; Board snapshot/read acknowledgement |
-| Settings | redacted fetch, session read/save/reset/delegation toggle, account change/models, application preference save; `workspace.overrides`, `.overrides_save`, `.startup`. Presentation layout is client-private, never a core method |
+| Settings | redacted fetch, session read/save/reset/delegation toggle, account change/models (including optional OpenRouter provider or model endpoint discovery), application preference save; `workspace.overrides`, `.overrides_save`, `.startup`. Presentation layout is client-private, never a core method |
 | Capabilities | runtime/snapshot/action, acquisition preview and exact skill-input preparation |
 | Remote host administration | `remote.access.read`, `remote.access.watch`, `remote.pairing.show`, `remote.pairing.hide` (session-owned sidebar), `remote.pairing.open`, `remote.pairing.close`, `remote.pairing.decide`, `remote.device.revoke` (authenticated local host only) |
 

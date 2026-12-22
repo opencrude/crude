@@ -884,6 +884,7 @@ func (m *Model) cancelAccountEdit() {
 		return
 	}
 	m.stopSignIn()
+	m.CancelOpenRouter()
 	m.accountEditor = nil
 	m.resetPlanUsage()
 	m.accountError = ""
@@ -973,6 +974,7 @@ func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 	}
 	m.accountError = ""
 	m.stopSignIn()
+	m.CancelOpenRouter()
 	m.accountEditor = nil
 	m.resetPlanUsage()
 	if result.Change.Before != nil {
@@ -2245,6 +2247,8 @@ func (m *Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if msg.Target == m {
 			m.applyAccountChange(msg)
 		}
+	case OpenRouterDirectoryMsg:
+		m.applyOpenRouterDirectory(msg)
 	case ModelsMsg:
 		m.settleAccountCheck(msg.ProviderID, msg.AccountID, msg.Generation, msg.Models, "")
 		if account, ok := m.accounts[msg.AccountID]; ok && account.ProviderID == msg.ProviderID && msg.Generation > 0 && m.fetchGeneration[accountModelKey(msg.ProviderID, msg.AccountID)] == msg.Generation {
@@ -2323,6 +2327,9 @@ func (m *Model) resolvedAccount(category int) (string, string) {
 func (m *Model) OpenSelect(fieldID string) tea.Cmd {
 	if m.selected == catAccounts && fieldID == openRouterScope {
 		return m.openRouterModels()
+	}
+	if m.selected == catAccounts && slices.Contains(providerFields[:], fieldID) {
+		return m.fetchOpenRouterDirectory()
 	}
 	if fieldID != fieldModel || m.currentForm() == nil {
 		return nil

@@ -198,6 +198,18 @@ endpoint ID that is not in the suggestions. Select several providers in one
 list. **Update account** applies all the rules. Back keeps the draft;
 **Remove model rule** restores the account choices for just that model.
 
+- The account lists providers from its own OpenRouter API. Selecting a model
+  loads its endpoint tags instead. The picker shows listed input, output and
+  cache-read prices in USD per million tokens, cache-write rates when supplied,
+  and recent uptime when available. A blank rate is unknown. A base ID can
+  match several endpoints with different prices. These figures are not a
+  guarantee of eligibility, final charges or a cache hit.
+- Discovery runs in the background. The workspace keeps recent lists in
+  memory for the same connection and credentials. It checks again on use
+  after ten minutes for providers or one minute for model endpoints.
+  If a refresh fails, the picker identifies saved suggestions and hides old
+  rates. Reopen the list to retry. You can still enter IDs and edit or remove
+  existing choices, even with no previous list.
 - **Allowed providers** is a hard limit. Choose a single provider to pin it.
   A base ID includes its variants. A regional ID such as
   `google-vertex/us-east5` selects just that endpoint. **Excluded providers**

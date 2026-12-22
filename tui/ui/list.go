@@ -586,7 +586,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		}
 		if continued {
 			if item.model != nil {
-				l.modelLayout.paint(buf, x+l.itemIndent(), y, row%l.stride(), item.model, item.Label, fg, muted, bg, 0)
+				l.modelLayout.paint(buf, x+l.itemIndent()+l.modelLayout.inset, y, row%l.stride(), item.model, item.Label, fg, muted, bg, 0)
 			}
 			continue
 		}

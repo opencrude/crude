@@ -1,6 +1,7 @@
 package settingspages
 
 import (
+	"context"
 	"maps"
 	"math"
 	"slices"
@@ -29,13 +30,17 @@ const (
 // for the life of the enclosing account draft. Selecting another model only
 // changes which fields the form shows; only Update account writes settings.
 type openRouterEditor struct {
-	open      bool
-	picker    *ui.FieldState
-	rules     map[string]*ui.FormModel // empty key is the account default
-	revision  uint64
-	options   []ui.FormOption
-	view      *ui.FormModel
-	viewModel string
+	open                bool
+	picker              *ui.FieldState
+	rules               map[string]*ui.FormModel // empty key is the account default
+	revision            uint64
+	options             []ui.FormOption
+	directoryModel      string
+	directoryNotice     string
+	directoryGeneration uint64
+	cancelDirectory     context.CancelFunc
+	view                *ui.FormModel
+	viewModel           string
 }
 
 func (e *accountEdit) routingAvailable() bool {
@@ -58,9 +63,8 @@ func (e *accountEdit) initOpenRouterEditor() {
 		return
 	}
 	r := &openRouterEditor{
-		picker:  ui.ModelFieldState(openRouterScope, "Rules for", openRouterDefaults, nil, openRouterPickHelp),
-		rules:   make(map[string]*ui.FormModel),
-		options: slugOptions(provider.OpenRouterProviders()),
+		picker: ui.ModelFieldState(openRouterScope, "Rules for", openRouterDefaults, nil, openRouterPickHelp),
+		rules:  make(map[string]*ui.FormModel),
 	}
 	var defaults provider.OpenRouterRule
 	if saved := e.draft.Connection.OpenRouter; saved != nil {
@@ -82,6 +86,9 @@ func (r *openRouterEditor) modelID() string {
 }
 
 func (r *openRouterEditor) selectModel(id string) {
+	if id != r.directoryModel {
+		r.resetDirectory()
+	}
 	value := id
 	if id == "" {
 		value = openRouterDefaults
@@ -92,6 +99,7 @@ func (r *openRouterEditor) selectModel(id string) {
 	if r.rules[id] == nil {
 		r.rules[id] = r.ruleForm(id, provider.OpenRouterRule{})
 	}
+	r.syncProviderFields()
 }
 
 func (e *accountEdit) syncOpenRouterModels() {

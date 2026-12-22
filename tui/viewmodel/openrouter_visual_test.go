@@ -61,6 +61,18 @@ func TestOpenRouterRoutingNativeCapture(t *testing.T) {
 
 type openRouterRoutingVisualPort struct{ shellport.Workspace }
 
+func (openRouterRoutingVisualPort) PrepareOpenRouterDirectory(_ provider.Account, model string) func(context.Context) (provider.OpenRouterDirectory, error) {
+	return func(context.Context) (provider.OpenRouterDirectory, error) {
+		if model == "" {
+			return provider.OpenRouterDirectory{Providers: []string{"deepinfra", "novita", "studio"}}, nil
+		}
+		return provider.OpenRouterDirectory{Providers: []string{"deepinfra", "novita"}, Endpoints: []provider.OpenRouterEndpoint{
+			{Tag: "deepinfra", Input: new(0.5e-6), Output: new(1.5e-6), CacheRead: new(0.1e-6), Uptime: new(99.9)},
+			{Tag: "novita", Input: new(0.7e-6), Output: new(1.8e-6), Uptime: new(100.0)},
+		}}, nil
+	}
+}
+
 func (openRouterRoutingVisualPort) PrepareDraftAccountModels(provider.Account, string, string) func(context.Context) ([]setting.ModelEntry, error) {
 	return func(context.Context) ([]setting.ModelEntry, error) { return modelPickerFixtureModels(), nil }
 }
@@ -75,8 +87,9 @@ func (v *openRouterRoutingVisual) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF2, tea.KeyF3:
 			body, _ := v.App.openSettingsAt(setting.ScopeApplication, settingsui.PageAccounts, "openrouter-demo")
 			if body != nil && key.Code == tea.KeyF3 {
-				body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.openrouter"})
+				open := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.openrouter"})
 				v.App.markSettingsChanged(body)
+				return v, tea.Batch(open.Cmd, v.App.settings.drainSurfaceCommands())
 			}
 			return v, v.App.settings.drainSurfaceCommands()
 		case tea.KeyF9:

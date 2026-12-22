@@ -382,6 +382,26 @@ func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL,
 	return w.models(request)
 }
 
+// PrepareOpenRouterDirectory uses the model query's account and secret handling.
+func (w *Workspace) PrepareOpenRouterDirectory(account provider.Account, model string) func(context.Context) (provider.OpenRouterDirectory, error) {
+	before, exists := w.settingsBase().Accounts[account.ID]
+	value := draft(account, before, exists)
+	request := coreprotocol.AccountModelsRequest{AccountID: account.ID, Draft: &value, OpenRouterModel: &model}
+	rpc := w.rpc()
+	return func(ctx context.Context) (provider.OpenRouterDirectory, error) {
+		ctx, cancel := context.WithTimeout(ctx, 2*callTimeout)
+		defer cancel()
+		result, err := rpc.QueryAccountModels(ctx, request)
+		if err != nil {
+			return provider.OpenRouterDirectory{}, err
+		}
+		if result.Directory == nil {
+			return provider.OpenRouterDirectory{}, errors.New("missing provider directory")
+		}
+		return *result.Directory, nil
+	}
+}
+
 // PreparePlanUsage returns a function that reads a saved account's plan usage
 // in the core, which holds the account's sign-in.
 func (w *Workspace) PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error) {

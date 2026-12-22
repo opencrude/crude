@@ -53,13 +53,30 @@ type openRouterAccount struct {
 }
 
 type openRouterAccountList struct {
-	Accounts  []openRouterAccount `json:"accounts"`
-	Providers []string            `json:"providers,omitempty"`
+	Accounts []openRouterAccount `json:"accounts"`
+	openRouterSuggestions
+}
+
+type openRouterSuggestions struct {
+	provider.OpenRouterDirectory
+	DirectoryError string `json:"directory_error,omitempty"`
+}
+
+func (s *openRouterSuggestions) load(ctx context.Context, fetch func(context.Context) (provider.OpenRouterDirectory, error)) {
+	if fetch == nil {
+		return
+	}
+	directory, err := fetch(ctx)
+	if err != nil {
+		s.DirectoryError = "Could not list providers. Check the connection or enter an exact provider ID."
+		return
+	}
+	s.OpenRouterDirectory = directory
 }
 
 type openRouterAccountRules struct {
 	openRouterAccount
-	Providers      []string                           `json:"providers,omitempty"`
+	openRouterSuggestions
 	Model          string                             `json:"model,omitempty"`
 	Default        *provider.OpenRouterRule           `json:"default,omitempty"`
 	Models         map[string]provider.OpenRouterRule `json:"models,omitempty"`
@@ -71,7 +88,7 @@ func (a *actor) prepareControlOpenRouter(in control.Request, owner coreprotocol.
 	var id, revision string
 	var model openRouterModel
 	var rule *provider.OpenRouterRule
-	var providers []string
+	var providers bool
 	inspect := in.CommandID == "openrouter.inspect"
 	switch in.CommandID {
 	case "openrouter.inspect":
@@ -80,9 +97,7 @@ func (a *actor) prepareControlOpenRouter(in control.Request, owner coreprotocol.
 			return controlFailure(in, control.Invalid, err.Error())
 		}
 		id, model = input.ID, input.Model
-		if input.Providers {
-			providers = provider.OpenRouterProviders()
-		}
+		providers = input.Providers
 	case "openrouter.save_rule":
 		var input openRouterSaveRuleRequest
 		if err := controlDecode(in.Input, &input); err != nil {
@@ -112,15 +127,20 @@ func (a *actor) prepareControlOpenRouter(in control.Request, owner coreprotocol.
 	}
 	modelID := string(model)
 	accounts := a.ws.AllAccounts()
+	var fetch func(context.Context) (provider.OpenRouterDirectory, error)
 	if id == "" {
-		view := openRouterAccountList{Accounts: []openRouterAccount{}, Providers: providers}
+		view := openRouterAccountList{Accounts: []openRouterAccount{}}
 		for _, id := range slices.Sorted(maps.Keys(accounts)) {
 			account := accounts[id]
 			if account.SupportsOpenRouter() {
 				view.Accounts = append(view.Accounts, openRouterAccountIdentity(account))
 			}
 		}
-		return wrapControlOperation(in, func(context.Context) coreprotocol.Response {
+		if providers {
+			fetch = a.ws.PublicOpenRouterDirectory
+		}
+		return wrapControlOperation(in, func(ctx context.Context) coreprotocol.Response {
+			view.load(ctx, fetch)
 			return coreprotocol.Response{ID: in.ID, Value: view}
 		}, nil)
 	}
@@ -132,8 +152,11 @@ func (a *actor) prepareControlOpenRouter(in control.Request, owner coreprotocol.
 	routing := account.Connection.OpenRouter
 	if inspect {
 		view := projectOpenRouterRules(identity, routing, modelID, true)
-		view.Providers = providers
-		return wrapControlOperation(in, func(context.Context) coreprotocol.Response {
+		if providers {
+			fetch = a.ws.PrepareOpenRouterDirectory(account, modelID)
+		}
+		return wrapControlOperation(in, func(ctx context.Context) coreprotocol.Response {
+			view.load(ctx, fetch)
 			return coreprotocol.Response{ID: in.ID, Value: view}
 		}, nil)
 	}

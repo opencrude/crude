@@ -2059,6 +2059,17 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if m.settingsOwner(msg.Target) != nil {
 			m.applyFramePreview(msg)
 		}
+	case settingsui.FetchOpenRouterMsg:
+		if m.settingsOwner(msg.Target) == nil || msg.Context.Err() != nil {
+			break
+		}
+		fetch := m.ws.PrepareOpenRouterDirectory(msg.Account, msg.ModelID)
+		cmds = append(cmds, m.clientIOCommand(msg.Context, func(ctx context.Context) tea.Msg {
+			directory, err := fetch(ctx)
+			return settingsui.OpenRouterDirectoryMsg{Target: msg.Target, Generation: msg.Generation, Directory: directory, Failed: err != nil}
+		}))
+	case settingsui.OpenRouterDirectoryMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.FetchModelsMsg:
 		if m.settingsOwner(msg.Target) == nil {
 			break

@@ -228,6 +228,7 @@ func (m *App) releaseSettingsPage(body *settingsui.WorkspaceSettingsSurface) {
 	}
 	body.CancelRemoteAccess()
 	body.CancelSignIn()
+	body.Model().CancelOpenRouter()
 	body.CancelCodeTools()
 	m.settings.pages = slices.DeleteFunc(m.settings.pages, func(page *settingsui.WorkspaceSettingsSurface) bool { return page == body })
 	if m.settings.last == body {

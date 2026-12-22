@@ -1,7 +1,6 @@
 package provider
 
 import (
-	_ "embed"
 	"fmt"
 	"maps"
 	"math"
@@ -13,16 +12,6 @@ import (
 
 	"crude/types/usertext"
 )
-
-// Suggested provider slugs from https://openrouter.ai/api/v1/providers,
-// 2026-12-22. Never use this snapshot to validate user choices: new, private
-// and region-specific endpoint IDs need not appear in the public directory.
-//
-//go:embed openrouter_providers.txt
-var openRouterProviders string
-
-// OpenRouterProviders returns a fresh list of suggestions for the route picker.
-func OpenRouterProviders() []string { return strings.Fields(openRouterProviders) }
 
 // IsOpenRouterURL recognizes the public and regional OpenRouter API bases.
 // A custom proxy, lookalike host or unrelated Chat Completions server must
@@ -189,6 +178,10 @@ func validRouteName(name string) bool {
 	})
 }
 
+func validProviderSlug(name string) bool {
+	return validRouteName(name) && !strings.Contains(name, "//") && strings.Trim(name, "/") == name
+}
+
 // A provider slug includes its endpoint variants, but not a different
 // provider with the same prefix (e.g. "foo" does not cover "foo-ai").
 func coversSlug(list []string, name string) bool {
@@ -204,7 +197,7 @@ func (r OpenRouterRule) validate() error {
 	for _, list := range [][]string{r.Only, r.Ignore, r.Order, r.Quantizations} {
 		seen := make(map[string]bool, len(list))
 		for _, name := range list {
-			if !validRouteName(name) || strings.Contains(name, "//") || strings.Trim(name, "/") != name {
+			if !validProviderSlug(name) {
 				return usertext.InputError("Use provider or quantization IDs without spaces.")
 			}
 			if seen[name] {

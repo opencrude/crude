@@ -626,7 +626,11 @@ func (ff *FormField) selectPanel(width int) (int, int) {
 		if ff.compact {
 			baseX = ff.controlX(width)
 		}
-		panelW := min(width, max(ff.boxWidth(width), columns.preferredWidth(ff.tokens.NerdFont())+2*selectOverlayChrome+1))
+		preferred := columns.preferredWidth(ff.tokens.NerdFont()) + 2*selectOverlayChrome + 1
+		if ff.field.Type == FieldMultiSelect {
+			preferred += rendering.VisibleWidth(ff.selectIcon("")) + 1
+		}
+		panelW := min(width, max(ff.boxWidth(width), preferred))
 		return min(baseX, width-panelW), panelW
 	}
 	if ff.compact {
