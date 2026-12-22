@@ -1,8 +1,8 @@
 {
   "mason": {
-    "release": "2026-12-07-real-elbow",
-    "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-07-real-elbow/registry.json.zip",
-    "sha256": "a23e828a64fdffc75f16afe5d11e5a967377f2748875179599fd8be2cd31b132",
+    "release": "2026-12-22-zippy-price",
+    "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-22-zippy-price/registry.json.zip",
+    "sha256": "d268139ff046a3889bfeafd69de0bd6e96f2160fd085e6b05d838353acff312d",
     "license": "Apache-2.0"
   },
   "helix": {
