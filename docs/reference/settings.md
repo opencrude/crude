@@ -71,7 +71,9 @@ entries: an exact path plus the new value, or removal to inherit. The storage
 owner applies those entries to its latest file/row. Untouched siblings are not
 replayed. An explicit `false`, zero, empty collection or parent-equal value stays
 stored according to the field's declared semantics; it is not re-diffed away
-against the parent. Arrays are one field, not separately merged items.
+against the parent. Arrays are one field, not separately merged items. Maps
+merge by key, including the first entry. Creating a group or editing a
+neighbor must not turn an absent map into an explicit empty one.
 In **Appearance → File tree**, **Hidden files**, **File icons**, **Git status**,
 and **Problems** are on by default. An explicit Off stays distinct from the default and from workspace
 inheritance. The Git status and Problems switches hide marks in the file tree

@@ -42,7 +42,16 @@ func TestOpenRouterRuleDurableChangeRejectsStaleAccount(t *testing.T) {
 	if !reflect.DeepEqual(LoadFileConfig().Accounts[account.ID], after) {
 		t.Fatal("stale save overwrote the rule")
 	}
-	change.Before, change.After = &after, &before
+	reopened := LoadFileConfig().Accounts[account.ID]
+	tuned := provider.CloneAccount(reopened)
+	rule := tuned.Connection.OpenRouter.Models["vendor/name.v1"]
+	rule.MaxLatency = map[string]float64{"p50": 0.5, "p99": 2}
+	tuned.Connection.OpenRouter = tuned.Connection.OpenRouter.SetRule("vendor/name.v1", rule)
+	change.Before, change.After = &reopened, &tuned
+	if _, err := a.commitCoreAccount(change); err != nil || !reflect.DeepEqual(LoadFileConfig().Accounts[account.ID], tuned) {
+		t.Fatalf("could not update the saved model rule after reopening: %v", err)
+	}
+	change.Before, change.After = &tuned, &before
 	if _, err := a.commitCoreAccount(change); err != nil || !reflect.DeepEqual(LoadFileConfig().Accounts[account.ID], before) {
 		t.Fatalf("could not restore the original account: %v", err)
 	}
