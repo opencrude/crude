@@ -246,6 +246,14 @@ open**. Uploading to a draft stores a private attachment, not a workspace file.
   not the last hover. A drag offers copy only, never move. For a terminal across
   SSH, the terminal must supply the bytes. A path on the other computer is not
   a path on this one.
+- For a local file, **Alt+drag** from the tree or a named file tab offers a
+  copy to Kitty. The window manager must pass Alt+drag to the terminal.
+  Kitty can report the first movement cell rather than the press cell; the
+  captured tree row or tab still determines the file. A terminal request
+  alone does not authorize an export. On Linux X11, Kitty 0.50 can show the
+  incoming hover without delivering a drop. The same GTK drop completed
+  with Kitty 0.51.1+nightly.2026-12-21.9775db3406. If a drop does not
+  arrive, use the path paste below or open the file in Ghostty.
 - Other terminals can forward a drop as a bracketed paste. Crude recognizes
   whole lists of absolute native paths, terminal quoting, escaped spaces and
   local `file:` URIs. It never evaluates shell syntax. Windows Terminal can

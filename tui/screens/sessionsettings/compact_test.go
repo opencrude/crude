@@ -72,6 +72,42 @@ func TestPhoneModelPickerComparesPricesBeforeDetails(t *testing.T) {
 	}
 }
 
+func TestPhoneModelPickerCachedRatesPreservePartialPrices(t *testing.T) {
+	st := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
+		"default": {Provider: "chatgpt", AccountID: "one", Model: "unpriced"},
+	}}}
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
+	s := New(th, st, st, nil)
+	s.ConfigureAccounts(map[string]provider.Account{"one": {ID: "one", ProviderID: "chatgpt", Connection: provider.DefaultTemplates()["chatgpt"]}})
+	req := s.OpenModelPicker("default")().(FetchModelsMsg)
+	s.ApplyModelsForAccount("chatgpt", "one", req.Generation, []setting.ModelEntry{
+		{ID: "unpriced"},
+		{ID: "studio/large-preview", Name: "Studio Catalog Preview", InputPrice: 1.125e-6, OutputPrice: 20e-6, CacheReadPrice: 0.000125e-6, Modalities: []string{"pdf"}},
+		{ID: "cache-only", CacheReadPrice: 0.005e-6},
+	})
+	host := ui.NewHost(th, s)
+	host.SetCoarsePointer(true)
+	host.Resize(32, 16)
+	buf := surface.NewCellBuffer(32, 16)
+	host.Paint(buf)
+	text := bufferString(buf)
+	for _, want := range []string{"In/1M", "Out/1M", "Cache/1M", "Studio Catalog Preview", "studio/large-preview", "$1.125", "$20", "$0.000125", "$0.005", "PDF"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q:\n%s", want, text)
+		}
+	}
+	rows := strings.Split(text, "\n")
+	for i, row := range rows {
+		if strings.Contains(row, "unpriced") && strings.Contains(rows[i+1], "$") {
+			t.Fatalf("model with no known prices shows a price:\n%s", text)
+		}
+		if strings.Contains(row, "$0.005") && (strings.Count(row, "$") != 1 || strings.Index(row, "$0.005")+len("$0.005") != strings.Index(rowContaining(buf, "$0.000125"), "$0.000125")+len("$0.000125")) {
+			t.Fatalf("partial prices claimed a second rate or shifted the cache column:\n%s", text)
+		}
+	}
+}
+
 func TestPhoneSessionSettingsJourney(t *testing.T) {
 	st := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
 		"default": {Provider: "chatgpt", AccountID: "private-account-id", Model: "gpt-6.3-astra"},

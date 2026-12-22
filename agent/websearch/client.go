@@ -151,13 +151,22 @@ func formatResults(query string, results []SearchResult, succeeded []string, fai
 	writeSearchMethods(&sb, succeeded, failed)
 	sb.WriteString("\n")
 	for i, r := range results {
-		fmt.Fprintf(&sb, "%d. %s\n   %s\n", i+1, r.Title, r.URL)
+		title := strings.Join(strings.Fields(r.Title), " ")
+		fmt.Fprintf(&sb, "%d. %s\n   %s\n", i+1, title, r.URL)
 		if r.Description != "" {
 			desc := strings.Join(strings.Fields(r.Description), " ")
+			if desc == title || desc == r.URL {
+				desc = ""
+			}
+			if rest, ok := strings.CutPrefix(desc, title+" - "); ok {
+				desc = rest
+			}
 			if runes := []rune(desc); len(runes) > 300 {
 				desc = string(runes[:300]) + "…"
 			}
-			fmt.Fprintf(&sb, "   %s\n", desc)
+			if desc != "" {
+				fmt.Fprintf(&sb, "   %s\n", desc)
+			}
 		}
 		sb.WriteString("\n")
 	}
@@ -225,8 +234,9 @@ func postJSON(ctx context.Context, provider, method, endpoint string, headers ma
 	if err != nil {
 		return redactRequestURL(err)
 	}
+	hasKey := req.Header.Get("Authorization") != "" || req.Header.Get("X-Subscription-Token") != "" || req.Header.Get("X-Api-Key") != ""
 	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+	case hasKey && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden):
 		return fmt.Errorf("%s rejected the configured key (HTTP %d); update it in Settings → MCP → Web", provider, resp.StatusCode)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return fmt.Errorf("%s rate limit or quota reached (HTTP 429)", provider)

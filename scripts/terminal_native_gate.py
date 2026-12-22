@@ -28,6 +28,21 @@ import tempfile
 import time
 
 
+def flood_frame(frame):
+    """One 200x50 DEC 2026 redraw. The three color channels repeat after 256 frames."""
+    rows = ["\x1b[?2026h\x1b[H"]
+    # Every cell changes truecolor, not only a counter or cursor.
+    for y in range(50):
+        rows.append(f"\x1b[{y + 1};1H")
+        for x in range(200):
+            r = (x * 3 + frame * 7) % 256
+            g = (y * 5 + frame * 11) % 256
+            b = (x + y + frame * 13) % 256
+            rows.append(f"\x1b[48;2;{r};{g};{b}m ")
+    rows.append("\x1b[0m\x1b[?2026l")
+    return "".join(rows).encode("ascii")
+
+
 def child():
     """Real raw PTY workload; synchronized full 200x50 redraws at 60 Hz."""
     import tty
@@ -40,23 +55,18 @@ def child():
     tty.setraw(sys.stdin.fileno())
     oracle = Path(os.environ["CRUDE_TERMINAL_GATE_ORACLE"]).open("w", buffering=1)
     frames = Path(os.environ["CRUDE_TERMINAL_GATE_FRAMES"]).open("w", buffering=1)
+    # Prepare the exact cycle before entering the alternate screen. Python
+    # formatting 10,000 colors on every tick can starve the load generator.
+    # The PTY still receives every byte at the original rate and the oracle
+    # still timestamps only the completion of a whole redraw.
+    payloads = [flood_frame(n) for n in range(256)]
     os.write(1, b"\x1b[?1049h\x1b[?25l")
     frame = 0
     deadline = time.monotonic()
     while True:
         now = time.monotonic()
         if now >= deadline:
-            rows = ["\x1b[?2026h\x1b[H"]
-            # Every cell changes truecolor, not only a counter or cursor.
-            for y in range(50):
-                rows.append(f"\x1b[{y + 1};1H")
-                for x in range(200):
-                    r = (x * 3 + frame * 7) % 256
-                    g = (y * 5 + frame * 11) % 256
-                    b = (x + y + frame * 13) % 256
-                    rows.append(f"\x1b[48;2;{r};{g};{b}m ")
-            rows.append("\x1b[0m\x1b[?2026l")
-            data = "".join(rows).encode("ascii")
+            data = memoryview(payloads[frame % len(payloads)])
             while data:
                 data = data[os.write(1, data):]
             frame += 1
@@ -127,9 +137,17 @@ def summarize(result, writes):
 
 
 def self_test():
+    import hashlib
     import unittest
 
     class Checks(unittest.TestCase):
+        def test_flood_matches_original_full_cycle(self):
+            digest = hashlib.sha256()
+            for i in range(256):
+                digest.update(flood_frame(i))
+            self.assertEqual(digest.hexdigest(), "0eb05209ea9cf4a528d345001c7951f57a8ceb4b1caf3feb23b8c6491746a9e4")
+            self.assertEqual(flood_frame(256), flood_frame(0))
+
         def test_exact_master_only(self):
             self.assertIsNotNone(WRITE.match('1790000000.123456 write(9</dev/pts/ptmx>, "j", 1) = 1\n'))
             for line in ['1790000000.123456 write(1</dev/pts/5>, "j", 1) = 1',

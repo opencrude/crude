@@ -1010,7 +1010,7 @@ attachment identity with a cold reopen. Neither fixture uses an external model.
 
 `TestFollowupVisualAcceptance` uses `CRUDE_VISUAL_FOLLOWUP=questions`,
 `answers`, `thinking`, `thinking-raw`, `details` or `agents` with a compiled
-viewmodel test binary. Run sequential `scripts/tuishot.ps1` captures at 160×40
+viewmodel test binary. Run sequential `scripts/tuishot.sh` (Linux) or `scripts/tuishot.ps1` (Windows) captures at 160×40
 and 80×24, with `CRUDE_FOLLOWUP_PROOF` set to a new result path and
 `CRUDE_CAPTURE_EVIDENCE` to `<result>.ready`. F4 observes the last presented
 frame without calling View and writes the exact line `READY phase=N` (the
@@ -1019,8 +1019,8 @@ F2 simulates an outside question-answer update. The answers mode includes a
 long question and answer, shown bounded until opened. In both thinking modes,
 first observe the grid, then capture again with `drag:` from the reported
 `from` cell (**Paragraph 39**) to the `to` cell (the end of **selectable
-tokens**): the fixture appends text during the native held motion. In `thinking` press
-Ctrl+C after release (`thinking-raw` still copies on release). The fixture
+tokens**): the fixture appends text during the native held motion. In both modes press
+Ctrl+C after release. Releasing alone must not write the clipboard. The fixture
 checks the thought text between the endpoints, with its blank line and no rail. In agents mode, open **Workspace → Agents** and scroll to **Previous agents**. In details mode, check the last agent’s activity. F9 exits; require
 `failures=[]` and clean exit independently of the screenshots. These local
 fixtures use no hosted model and do not open synthetic attachments.
@@ -1549,7 +1549,11 @@ at the sampled bands, not atomicity or independent equality of every source pixe
 The opt-in `scripts/terminal_native_gate.py` uses a separate core process, a
 real shell App/Program and a 200×50 PTY. The disposable folder stays
 restricted. The fixture keeps the trust dialog out of the input path and
-requires terminal keyboard focus before measurement. Its strace correlation measures key
+requires terminal keyboard focus before measurement. The raw child prepares
+one repeating cycle of 256 full-color redraws before entering the alternate
+screen. `--self-test` verifies the original byte sequence. The 60 Hz check
+counts only complete writes in the measurement window, not prepared frames.
+Its strace correlation measures key
 enqueue to a successful PTY-master write; shell runtime metrics exclude the
 core's GC. In-kernel seccomp filtering traces only writes, avoiding ptrace stops
 on unrelated reads/futexes; write tracing overhead remains included and every

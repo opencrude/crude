@@ -187,20 +187,20 @@ func rankContextMenuRows(rows []ListItem, query textsearch.ListQuery) {
 func contextMenuRow(id string, item ContextMenuItem, payload ContextMenuPayload) ListItem {
 	return ListItem{
 		ID: id, Label: item.Label, Detail: item.Detail, SearchText: item.SearchText, Trailing: item.Trailing,
-		FilePath: item.FilePath, Disabled: item.Disabled, Active: item.Active, Payload: payload,
+		FilePath: item.FilePath, Disabled: item.Disabled, Active: item.Active, Payload: payload, model: item.model,
 	}
 }
 
 func setContextMenuColumns(list *List, columns contextMenuColumns) {
 	list.headerInset = list.itemIndent() + columns.markWidth
-	list.SetRowPainter(contextMenuRowPainter(columns))
+	list.SetRowPainter(contextMenuRowPainter(columns, list))
 }
 
 // contextMenuRowPainter paints one level's rows on fixed columns: a choice
 // mark, the label (after the submenu path of a search result), badges, the
 // detail and the submenu chevron. Every row of the level reserves the same
 // columns, so labels, details and chevrons align.
-func contextMenuRowPainter(columns contextMenuColumns) ListRowPainter {
+func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainter {
 	return func(buf *surface.CellBuffer, x, y, width int, item ListItem, st ControlState, _ PaintContext, tokens *TokenSet) {
 		payload, _ := item.Payload.(ContextMenuPayload)
 		menuItem, _ := payload.Item()
@@ -255,6 +255,10 @@ func contextMenuRowPainter(columns contextMenuColumns) ListRowPainter {
 		}
 		available := right - left
 		if available <= 0 {
+			return
+		}
+		if item.model != nil {
+			list.modelLayout.paint(buf, x+left, y, 0, item.model, item.Label, fg, muted, bg, attr)
 			return
 		}
 		const minLabel = 5
@@ -344,14 +348,49 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 		listY = max(filterH, min(contextMenuSearchHeight(true), r.H-m.list.stride()))
 		m.filter.Layout(ctx, Rect{W: r.W, H: filterH})
 	}
+	listW := r.W
+	modelRows := m.list.ModelRows()
+	if modelRows {
+		// The check and the scrollbar each have their own fixed column.
+		listW = max(0, r.W-ScrollbarWidth-1)
+		available := max(1, r.H-listY)
+		if m.filter != nil && listY > 1 {
+			available++ // The existing gap can hold the column captions.
+		}
+		m.list.layoutModelRows(listW, available, m.state.Touch, m.modelCheckWidth())
+	} else {
+		m.list.modelLayout = modelLayout{}
+		m.list.SetRowStride(m.state.rowStride())
+	}
 	listH := max(0, r.H-listY)
 	viewport := m.list.scrollableHeight(listH)
 	gutter := 0
 	if r.W > 1 && viewport > 0 && len(m.list.Items())*m.list.stride() > listH {
 		gutter = m.scrollbar.Measure(ctx, Constraints{MaxW: r.W - 1, MaxH: viewport}).W
 	}
-	m.list.Layout(ctx, Rect{Y: listY, W: r.W - gutter, H: listH})
+	if !modelRows {
+		listW -= gutter
+	}
+	previous := m.list.Scroll().Viewport()
+	m.list.Layout(ctx, Rect{Y: listY, W: listW, H: listH})
+	if modelRows && previous != m.list.Scroll().Viewport() {
+		m.list.ensureVisible(m.list.SelectedIndex())
+	}
 	m.scrollbar.Layout(ctx, Rect{X: r.W - gutter, Y: listY, W: gutter, H: viewport})
+}
+
+func (m *contextMenuBody) modelCheckWidth() int {
+	if m.state.CheckRight {
+		return rendering.VisibleWidth(CheckIcon.ForFont(m.list.tokens.NerdFont())) + 1
+	}
+	return 0
+}
+
+func (m *contextMenuBody) Paint(buf *surface.CellBuffer, x, y int, _ PaintContext) {
+	list := m.list.Bounds()
+	if list.Y >= 2 {
+		m.list.PaintModelHeader(buf, x+m.Bounds().X+list.X, y+m.Bounds().Y+list.Y-1)
+	}
 }
 
 func (m *contextMenuBody) refresh(stable bool) {
@@ -392,6 +431,11 @@ func SearchableContextMenuHeight(cw *ComponentWidget, available int) int {
 		return 0
 	}
 	stride := list.stride()
+	if columns := list.modelColumns(); columns != nil {
+		// Before the frame is placed, use its preferred width to estimate
+		// row height. Actual layout uses the space the shell gives it.
+		stride = max(stride, columns.layout(max(0, cw.preferW-8), available, list.tokens.NerdFont()).height)
+	}
 	fixed := contextMenuHeight(list.pinnedBottomRows*stride, true)
 	// At short heights prefer room for the first selectable resource (which
 	// can be below both a section label and the disabled current workspace).

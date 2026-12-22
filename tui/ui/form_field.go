@@ -31,6 +31,7 @@ type FormField struct {
 	selectFilter    *FilterField
 	selectQuery     string
 	overlayY        int
+	modelOverlayH   int
 	surfaceRole     SemanticColor
 	surfaceSet      bool
 	darkQR          bool
@@ -115,11 +116,6 @@ func NewBoundFormField(id ComponentID, model *FormModel, f *FieldState, tokens *
 		ff.selectFilter = NewFilterField(NewID(id, "filter"), tokens)
 		ff.selectFilter.SetPrompt(SearchGlyphEnd(tokens))
 		ff.selectFilter.SetPromptPlacement(PromptEnd)
-		if f.AllowCustomValue {
-			ff.selectFilter.SetPlaceholder(mapNonEmpty(f.Placeholder, "Filter or enter a value…"))
-		} else {
-			ff.selectFilter.SetPlaceholder("Filter…")
-		}
 		ff.selectFilter.SetSubmitAction("form.select.commit")
 		ff.selectFilter.OnChanged(func(q string) { ff.applySelectFilter(q) })
 		ff.syncSelectItems(false)
@@ -625,6 +621,14 @@ func (ff *FormField) isStepper(width int) bool {
 
 // selectPanel returns the field-relative x and width of the open dropdown.
 func (ff *FormField) selectPanel(width int) (int, int) {
+	if columns := ff.selectModelColumns(); columns != nil {
+		baseX := ff.valueX(width)
+		if ff.compact {
+			baseX = ff.controlX(width)
+		}
+		panelW := min(width, max(ff.boxWidth(width), columns.preferredWidth(ff.tokens.NerdFont())+2*selectOverlayChrome+1))
+		return min(baseX, width-panelW), panelW
+	}
 	if ff.compact {
 		return ff.controlX(width), ff.controlWidth(width)
 	}
@@ -638,6 +642,15 @@ func (ff *FormField) selectPanel(width int) (int, int) {
 	return vx, max(1, min(width-vx, max(ff.boxWidth(width), panelW)))
 }
 
+func (ff *FormField) selectModelColumns() *modelColumns {
+	for _, option := range ff.field.Options {
+		if option.model != nil {
+			return option.model.columns
+		}
+	}
+	return nil
+}
+
 // layoutOverlay places an open dropdown inside the form-local row range
 // [top, bottom). It opens below the control when it fits, otherwise above.
 func (ff *FormField) layoutOverlay(ctx LayoutContext, top, bottom int) {
@@ -645,24 +658,59 @@ func (ff *FormField) layoutOverlay(ctx LayoutContext, top, bottom int) {
 		return
 	}
 	r := ff.Bounds()
-	rows := ff.selectPanelHeight()
-	ff.overlayY = ff.valueRow() + 1
-	if r.Y+ff.overlayY+rows > bottom && r.Y+ff.valueRow()-rows >= top {
-		ff.overlayY = ff.valueRow() - rows
-	}
 	controlX, controlW := ff.selectPanel(r.W)
 	innerX := controlX + selectOverlayChrome
 	innerW := max(1, controlW-2*selectOverlayChrome)
+	listH := max(1, min(len(ff.selectList.Items()), 5))
+	ff.modelOverlayH = 0
+	modelRows := ff.selectModelColumns() != nil
+	header := false
+	if modelRows {
+		// In a short form the control can divide the space into two halves
+		// too small to compare even two models. Use the form's overlay room.
+		available := max(1, bottom-top-2*selectOverlayChrome-1)
+		stride, showHeader := ff.selectList.ModelRowLayout(innerW, available, ctx.Touch)
+		header = showHeader
+		if header {
+			available--
+		}
+		listH = max(1, min(listH, available/stride)) * stride
+		ff.modelOverlayH = 2*selectOverlayChrome + 1 + listH
+		if header {
+			ff.modelOverlayH++
+		}
+	} else {
+		ff.selectList.ModelRowLayout(innerW, 0, false)
+	}
+	rows := ff.selectPanelHeight()
+	ff.overlayY = ff.valueRow() + 1
+	if r.Y+ff.overlayY+rows > bottom {
+		if r.Y+ff.valueRow()-rows >= top {
+			ff.overlayY = ff.valueRow() - rows
+		} else if modelRows {
+			ff.overlayY = max(top, bottom-rows) - r.Y
+		}
+	}
+	listY := ff.overlayY + selectOverlayChrome + 1
 	if ff.selectFilter != nil {
 		ff.selectFilter.Layout(ctx, Rect{X: innerX, Y: ff.overlayY + selectOverlayChrome, W: innerW, H: 1})
 	}
-	listH := max(ff.selectRows()-1, 1)
-	ff.selectList.Layout(ctx, Rect{X: innerX, Y: ff.overlayY + selectOverlayChrome + 1, W: innerW, H: listH})
+	if header {
+		listY++
+	}
+	previous := ff.selectList.Scroll().Viewport()
+	ff.selectList.Layout(ctx, Rect{X: innerX, Y: listY, W: innerW, H: listH})
+	if modelRows && previous != ff.selectList.Scroll().Viewport() {
+		ff.selectList.ensureVisible(ff.selectList.SelectedIndex())
+	}
 }
 
 func (ff *FormField) selectPanelHeight() int {
 	if !ff.selectOpen {
 		return 0
+	}
+	if ff.modelOverlayH > 0 {
+		return ff.modelOverlayH
 	}
 	return ff.selectRows() + 2*selectOverlayChrome
 }
@@ -1356,6 +1404,7 @@ func (ff *FormField) PaintOverlay(buf *surface.CellBuffer, originX, originY int,
 		buf.WriteString(contentX, y+ff.overlayY+selectOverlayChrome+1, rendering.TruncateVisual(message, contentW, "…"), mutedFG, panelBG, 0)
 		return
 	}
+	ff.selectList.PaintModelHeader(buf, contentX, y+ff.selectList.Bounds().Y-1)
 	ff.selectList.Paint(buf, originX+r.X, originY+r.Y, ctx)
 	_ = form
 }
@@ -2031,8 +2080,8 @@ func (ff *FormField) handleSelect(ctx EventContext, evt Event) EventResult {
 			// swallow the click so it cannot act on anything underneath.
 			ff.closeSelect()
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
-		case ctx.LocalY == ff.valueRow():
-			// Control row while open toggles the dropdown shut.
+		case ctx.LocalY == ff.valueRow() && (ctx.LocalY < ff.overlayY || ctx.LocalY >= ff.overlayY+ff.selectPanelHeight()):
+			// Only the uncovered control row toggles the dropdown shut.
 			ff.closeSelect()
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
 		case ff.selectFilter != nil && ff.filterContains(ctx.LocalX, ctx.LocalY):
@@ -2132,6 +2181,7 @@ func (ff *FormField) commitSelect() EventResult {
 // clean list. Called on Esc-close.
 func (ff *FormField) resetSelectPopup() {
 	ff.selectQuery = ""
+	ff.modelOverlayH = 0
 	if ff.selectFilter != nil {
 		ff.selectFilter.SetValue("")
 	}
@@ -2151,13 +2201,8 @@ func (ff *FormField) selectPanelContains(x, y int) bool {
 		return false
 	}
 	controlX, controlW := ff.selectPanel(ff.Bounds().W)
-	y0, y1 := 0, 1
-	if ff.overlayY < 0 {
-		y0 = ff.overlayY
-	} else {
-		y1 = ff.overlayY + ff.selectPanelHeight()
-	}
-	return x >= controlX && x < controlX+controlW && y >= y0 && y < y1
+	return x >= controlX && x < controlX+controlW &&
+		(y == ff.valueRow() || y >= ff.overlayY && y < ff.overlayY+ff.selectPanelHeight())
 }
 
 func (ff *FormField) filterContains(x, y int) bool {
@@ -2263,6 +2308,14 @@ func (ff *FormField) syncSelectItems(preserveCursor bool) {
 	if ff.selectList == nil {
 		return
 	}
+	switch {
+	case ff.field.AllowCustomValue && ff.field.Type == FieldMultiSelect:
+		ff.selectFilter.SetPlaceholder("Filter or enter an ID…")
+	case ff.field.AllowCustomValue:
+		ff.selectFilter.SetPlaceholder(mapNonEmpty(ff.field.Placeholder, "Filter or enter a value…"))
+	default:
+		ff.selectFilter.SetPlaceholder("Filter…")
+	}
 	selectedID := ""
 	if selected, ok := ff.selectList.Selected(); ok && selected.Selectable() {
 		selectedID = selected.ID
@@ -2344,6 +2397,10 @@ func sameFormOptions(current, next []ListItem) bool {
 	}
 	for index := range current {
 		if current[index].ID != next[index].ID || current[index].Label != next[index].Label || current[index].Detail != next[index].Detail || current[index].Icon != next[index].Icon || current[index].Disabled != next[index].Disabled {
+			return false
+		}
+		a, b := current[index].model, next[index].model
+		if (a == nil) != (b == nil) || a != nil && *a.columns != *b.columns {
 			return false
 		}
 	}

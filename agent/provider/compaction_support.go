@@ -148,7 +148,11 @@ func (p *Provider) requestScope(purpose, model string) string {
 		credential = p.APIKey
 		p.authMu.RUnlock()
 	}
-	raw, err := json.Marshal([]any{purpose, p.ReplayScope(), p.AccountID, model, credential, p.headers, p.extraBody, protocolHeaders(p.Protocol()), p.authType, p.authHeader})
+	extras, err := p.routeScopeExtras(model, p.extraBody)
+	if err != nil {
+		return ""
+	}
+	raw, err := json.Marshal([]any{purpose, p.ReplayScope(), p.AccountID, model, credential, p.headers, extras, protocolHeaders(p.Protocol()), p.authType, p.authHeader})
 	if err != nil {
 		return ""
 	}

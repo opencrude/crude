@@ -54,6 +54,9 @@ func (x *compactExchange) post(ctx context.Context, q *ChatRequest, directive, l
 	if err != nil {
 		return empty, err
 	}
+	if err := x.provider.applyOpenRouter(q.Model, body); err != nil {
+		return empty, err
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return empty, err

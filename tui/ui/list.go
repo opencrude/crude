@@ -76,6 +76,7 @@ type ListRowPainter func(buf *surface.CellBuffer, x, y, width int, item ListItem
 // List is a uniform-height selectable list with shared Selection + Scroll models.
 type List struct {
 	Base
+	modelLayout      modelLayout
 	compact          bool
 	items            []ListItem
 	marks            RowMarks
@@ -584,9 +585,8 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
 		}
 		if continued {
-			if item.model != nil && l.stride() == 2 {
-				inset := l.itemIndent()
-				item.model.paintDetails(buf, x+inset, y, r.W-inset, muted, bg, l.tokens.NerdFont())
+			if item.model != nil {
+				l.modelLayout.paint(buf, x+l.itemIndent(), y, row%l.stride(), item.model, item.Label, fg, muted, bg, 0)
 			}
 			continue
 		}
@@ -629,7 +629,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			available -= badgeW + TableMinGap
 		}
 		if item.model != nil {
-			item.model.paint(buf, x+prefixW, y, available, item.Label, fg, muted, bg, attr, l.tokens.NerdFont(), false, l.stride())
+			l.modelLayout.paint(buf, x+prefixW, y, 0, item.model, item.Label, fg, muted, bg, attr)
 		} else {
 			paintMenuDetail(buf, x+prefixW, y, available, item.Label, item.Detail, fg, muted, bg, attr)
 		}

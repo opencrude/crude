@@ -189,6 +189,42 @@ explicit changes; unrelated preferences never replay the account map. Ordinary
 account edits do not require a configuration revision. Credential rotation still
 cannot revive a removed/reconnected account. Accounts remain application-only.
 
+**OpenRouter routing.** In **Application Settings → Accounts**, edit the
+OpenRouter account and choose **OpenRouter routing**. Choose **Account
+defaults** or an exact model under **Rules for**. You can enter a model or
+endpoint ID that is not in the suggestions. Select several providers in one
+list. **Update account** applies all the rules. Back keeps the draft;
+**Remove model rule** restores the account choices for just that model.
+
+- **Allowed providers** is a hard limit. Choose a single provider to pin it.
+  A base ID includes its variants. A regional ID such as
+  `google-vertex/us-east5` selects just that endpoint. **Excluded providers**
+  removes providers. Model rules can narrow account limits, not relax them.
+- **Provider order** is a preference, not an allowlist. It takes precedence
+  over [automatic cache routing](https://openrouter.ai/docs/guides/best-practices/prompt-caching).
+  Leave the order empty for automatic routing. Crude sends a stable, opaque
+  conversation ID to OpenRouter unless the account already specifies a
+  session or cache key. It sends neither the local ID nor the folder name.
+  A change of provider, a fallback or cache expiry can still increase costs.
+- **Advanced** includes sorting, quantizations, required parameters, privacy,
+  price limits, throughput and latency. Prices are maximum USD per million
+  input or output tokens, per request or per image. Zero is a limit, not a
+  blank field. A per-request cap does not cap token charges. Use **Group by
+  model** with a sort order to group or rank endpoints together. Performance
+  targets support P50 (median), P75, P90 and P99. A model's throughput or
+  latency targets replace the account targets for that metric. OpenRouter
+  prefers endpoints that meet all targets, but does not guarantee response
+  times. These are [request-level
+  controls](https://openrouter.ai/docs/guides/routing/provider-selection),
+  not edits to OpenRouter's hosted account, billing plan or API keys.
+- The OpenRouter preset (including a proxy) and the official public and
+  regional API addresses support routing independently of the chat format.
+  A routing edit checks the reviewed account again before writing. A stale
+  editor cannot silently replace a newer rule. Do not mix a provider rule
+  with model or provider overrides in Extra JSON. The same rules apply to
+  agent requests and the selected OpenRouter search model. See [semantic
+  control](control-contract.md#one-api-and-its-owners).
+
 **Compaction** in the account editor selects **Auto** (default), **Provider only**, or
 **Errand only** for automatic compaction; `/compact` is always written by Errand.
 Auto checks the selected wire and model at first need. It skips the provider

@@ -221,7 +221,11 @@ func draft(after provider.Account, before coreprotocol.AccountView, exists bool)
 func (w *Workspace) SaveAccountChange(change setting.AccountChange) error {
 	before, exists := w.settingsBase().Accounts[change.ID]
 	request := coreprotocol.AccountChangeRequest{ID: change.ID, RemovalPreview: change.RemovalPreview, ForgetCompaction: change.ForgetCompaction}
-	if (change.After == nil || change.ForgetCompaction || change.DisconnectsChatGPT()) && exists {
+	if change.Before != nil && (!exists || !reflect.DeepEqual(change.Before.Connection.OpenRouter, before.Connection.OpenRouter)) {
+		return setting.ErrAccountChanged
+	}
+	if exists && (change.After == nil || change.ForgetCompaction || change.DisconnectsChatGPT() ||
+		!reflect.DeepEqual(change.After.Connection.OpenRouter, before.Connection.OpenRouter)) {
 		request.BeforeRevision = before.Revision
 	}
 	if change.After != nil {

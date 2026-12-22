@@ -28,8 +28,8 @@ func (a *App) commitCoreAccount(change setting.AccountChange) (setting.App, erro
 			if change.Before != nil && change.Before.ID != change.ID {
 				return fmt.Errorf("invalid account precondition")
 			}
-			if (change.ForgetCompaction || change.DisconnectsChatGPT()) && (change.Before == nil || !reflect.DeepEqual(current.Accounts[change.ID], *change.Before)) {
-				return fmt.Errorf("the account changed; review it and try again")
+			if (change.RequireMatch || change.ForgetCompaction || change.DisconnectsChatGPT()) && (change.Before == nil || !reflect.DeepEqual(current.Accounts[change.ID], *change.Before)) {
+				return setting.ErrAccountChanged
 			}
 			if change.After == nil {
 				latest, exists := current.Accounts[change.ID]
@@ -52,6 +52,9 @@ func (a *App) commitCoreAccount(change setting.AccountChange) (setting.App, erro
 				return fmt.Errorf("invalid account identity or name")
 			}
 			resolved := change.After.Connection
+			if resolved.OpenRouter != nil && !change.After.SupportsOpenRouter() {
+				return fmt.Errorf("check the OpenRouter account address or remove its routing rules")
+			}
 			if err := resolved.Validate(); err != nil {
 				return fmt.Errorf("invalid account connection: %w", err)
 			}

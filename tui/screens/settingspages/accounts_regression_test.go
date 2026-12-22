@@ -82,7 +82,10 @@ func TestAccountNoticeStaysAboveActionsAtBothWidths(t *testing.T) {
 		host.Layout()
 		buf := surface.NewCellBuffer(size.W, size.H)
 		host.Paint(buf)
-		noticeY := min(s.accountAdd.Bounds().Y, s.accountBar.Bounds().Y) - 1
+		noticeY := min(s.accountAdd.Bounds().Y, s.accountBar.Bounds().Y) - 2
+		if gap := strings.TrimSpace(settingsRow(buf, noticeY+1, size.W)); gap != "" {
+			t.Fatalf("size=%+v expected an empty row above actions, got %q", size, gap)
+		}
 		if notice := settingsRow(buf, noticeY, size.W); !strings.Contains(notice, "Account could not be saved") {
 			t.Fatalf("size=%+v notice missing from reserved row: %q", size, notice)
 		}
@@ -131,8 +134,12 @@ func TestCatalogActionsShareBottomAnchorAndMeasuredGaps(t *testing.T) {
 				t.Fatalf("%s at %+v: actions lack shared bottom/left anchors: %+v, %+v", catalog, size, groups[0].Bounds(), groups[len(groups)-1].Bounds())
 			}
 			first := groups[0].Bounds().Y + yOffset
-			if table.Y+yOffset+table.H >= first-1 {
-				t.Fatalf("%s at %+v: table overlaps action/notice area: table=%+v actions=%+v", catalog, size, table, groups[0].Bounds())
+			end := first - 1
+			if catalog == "agents" && s.agents.collectionSummary() != "" {
+				end--
+			}
+			if table.Y+yOffset+table.H != end {
+				t.Fatalf("%s at %+v: table must end at %d before the summary and action gap: %+v", catalog, size, end, table)
 			}
 			for i, group := range groups {
 				r := group.Bounds()

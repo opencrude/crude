@@ -315,6 +315,8 @@ func (s ProtocolSettings) ResolveReasoningSummaries(dflt bool) bool {
 
 // ModelInfo is a minimal model descriptor returned by a model listing.
 type ModelInfo struct {
+	// Prices is the price pair reported by this account, not a global override.
+	Prices *ModelPrice `json:"prices,omitempty"`
 	// Persistent is the account catalog’s explicit support for persistent reasoning.
 	Persistent bool `json:"persistent,omitempty"`
 	// InputSupport holds the account's declared inputs, narrowed by known

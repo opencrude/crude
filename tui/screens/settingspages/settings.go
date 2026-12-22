@@ -84,6 +84,7 @@ type PromptMsg struct {
 	nextOpen           *capabilityNavigation
 	accountEditor      *accountEdit
 	accountDraft       *provider.Account
+	routingRevision    uint64
 	agentEditor        *ui.FormModel
 	agentDraft         []byte
 	serverEditor       *ui.FormModel
@@ -289,6 +290,7 @@ type accountEdit struct {
 	connecting       bool
 	choose           *ui.FormModel
 	check            accountCheck
+	routing          *openRouterEditor
 	cancelSignIn     context.CancelFunc
 	suggestedLabel   string
 	forgetCompaction bool
@@ -302,7 +304,7 @@ type accountEdit struct {
 type accountCheck struct {
 	generation    uint64
 	running, done bool
-	models        int
+	entries       []setting.ModelEntry
 	err           string
 }
 
@@ -571,8 +573,11 @@ func (m *Model) accountEditorDirty() bool {
 	}
 	m.storeAccountForm()
 	edit := m.accountEditor
+	if edit.routing != nil && edit.routing.invalidNumber() {
+		return true
+	}
 	if edit.isNew {
-		return m.categories[catAccounts].Form.AnyDirty() || edit.draft.Label != edit.suggestedLabel || edit.draft.APIKey != "" || edit.draft.OAuth != nil
+		return m.categories[catAccounts].Form.AnyDirty() || edit.draft.Label != edit.suggestedLabel || edit.draft.APIKey != "" || edit.draft.OAuth != nil || edit.draft.Connection.OpenRouter != nil
 	}
 	return edit.forgetCompaction || edit.original != nil && !reflect.DeepEqual(*edit.original, edit.draft)
 }
@@ -915,6 +920,9 @@ func (m *Model) accountEditChange() (setting.AccountChange, error) {
 	if a.ProviderID == "" || a.ID == "" {
 		return setting.AccountChange{}, fmt.Errorf("choose a starting connection")
 	}
+	if err := m.validateOpenRouterEditor(); err != nil {
+		return setting.AccountChange{}, err
+	}
 	if err := a.Connection.Validate(); err != nil {
 		return setting.AccountChange{}, err
 	}
@@ -991,12 +999,33 @@ func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 
 // AdoptAccounts installs the account roster that another page changed, so
 // account choices on this page offer it at once. The Accounts page with an
-// open account editor keeps its own roster until the editor closes.
-func (m *Model) AdoptAccounts(accounts map[string]provider.Account) {
-	if m == nil || m.accountEditor != nil {
-		return
+// open account editor keeps its own roster until the editor closes. It
+// returns true only when the page needs to refresh its controls.
+func (m *Model) AdoptAccounts(accounts map[string]provider.Account) bool {
+	if m == nil || m.accountEditor != nil || maps.EqualFunc(m.accounts, accounts, func(a, b provider.Account) bool {
+		return reflect.DeepEqual(a, b)
+	}) {
+		return false
+	}
+	// Model lists and pending replies belong to the saved connection, not
+	// just its ID. An account can change endpoints without changing its ID.
+	previous := m.accounts
+	for id, old := range previous {
+		if !reflect.DeepEqual(old, accounts[id]) {
+			key := accountModelKey(old.ProviderID, id)
+			delete(m.models, key)
+			delete(m.fetchGeneration, key)
+		}
 	}
 	m.accounts = cloneAccounts(accounts)
+	m.capabilityRevision++
+	m.syncWebRouteAccount()
+	if draft := m.capabilityDraft; draft != nil && draft.Field(webRouteAccount) != nil {
+		selected := draft.Field(webRouteAccount).Value.String()
+		if !reflect.DeepEqual(previous[selected], m.accounts[selected]) {
+			m.syncWebRouteModel()
+		}
+	}
 	if _, ok := m.accounts[m.accountID]; !ok {
 		m.accountID = ""
 		for _, row := range m.accountRows() {
@@ -1006,6 +1035,7 @@ func (m *Model) AdoptAccounts(accounts map[string]provider.Account) {
 	}
 	m.rebuildAccountsForm()
 	m.refreshAgentConnectionFields()
+	return true
 }
 
 func (m *Model) refreshAgentConnectionFields() {
@@ -2209,12 +2239,12 @@ func (m *Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.applyAccountChange(msg)
 		}
 	case ModelsMsg:
-		m.settleAccountCheck(msg.ProviderID, msg.AccountID, msg.Generation, len(msg.Models), "")
+		m.settleAccountCheck(msg.ProviderID, msg.AccountID, msg.Generation, msg.Models, "")
 		if account, ok := m.accounts[msg.AccountID]; ok && account.ProviderID == msg.ProviderID && msg.Generation > 0 && m.fetchGeneration[accountModelKey(msg.ProviderID, msg.AccountID)] == msg.Generation {
 			m.setModelsForAccount(msg.ProviderID, msg.AccountID, msg.Models)
 		}
 	case ModelsErrorMsg:
-		m.settleAccountCheck(msg.ProviderID, msg.AccountID, msg.Generation, 0, msg.Error)
+		m.settleAccountCheck(msg.ProviderID, msg.AccountID, msg.Generation, nil, msg.Error)
 		if account, ok := m.accounts[msg.AccountID]; ok && account.ProviderID == msg.ProviderID && msg.Generation > 0 && m.fetchGeneration[accountModelKey(msg.ProviderID, msg.AccountID)] == msg.Generation {
 			m.setModelsErrorForAccount(msg.ProviderID, msg.AccountID, msg.Error)
 		}
@@ -2284,6 +2314,9 @@ func (m *Model) resolvedAccount(category int) (string, string) {
 	}
 }
 func (m *Model) OpenSelect(fieldID string) tea.Cmd {
+	if m.selected == catAccounts && fieldID == openRouterScope {
+		return m.openRouterModels()
+	}
 	if fieldID != fieldModel || m.currentForm() == nil {
 		return nil
 	}

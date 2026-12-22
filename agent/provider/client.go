@@ -837,7 +837,7 @@ func (c *Client) encodeChatRequest(req *ChatRequest) ([]byte, error) {
 		return nil, fmt.Errorf("encode request: %w", err)
 	}
 	learner, learns := c.proto.(ModelLimitLearner)
-	if len(c.requestExtras) > 0 || learns {
+	if len(c.requestExtras) > 0 || learns || c.connection != nil && c.connection.openRouter != nil {
 		merged, err := decodeJSONObject(body)
 		if err != nil {
 			return nil, fmt.Errorf("merge request extras: %w", err)
@@ -850,6 +850,9 @@ func (c *Client) encodeChatRequest(req *ChatRequest) ([]byte, error) {
 		}
 		if learns {
 			learner.FinalizeRequest(c.base.String(), req, merged)
+		}
+		if err := c.connection.applyOpenRouter(req.Model, merged); err != nil {
+			return nil, err
 		}
 		if body, err = json.Marshal(merged); err != nil {
 			return nil, fmt.Errorf("marshal request extras: %w", err)

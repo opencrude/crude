@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/surface"
 	"crude/tui/theme"
+	"crude/types/setting"
 )
 
 // newSelectForm builds a form with one FieldSelect over the supplied options
@@ -411,6 +413,47 @@ func TestModelDropdownAcceptsUnlistedIDWithoutCatalog(t *testing.T) {
 		field.Handle(EventContext{}, enter)
 		if f.Value.String() != "Vendor/Exact:27b" || field.SelectOpen() {
 			t.Fatalf("manual ID not committed; loading=%t got %q", loading, f.Value.String())
+		}
+	}
+}
+
+func TestModelDropdownComparesRatesAndCommitsOnDetailTap(t *testing.T) {
+	for _, w := range []int{34, 100} {
+		options := ModelOptions([]setting.ModelEntry{
+			{ID: "saved", Name: "Unpriced model"},
+			{ID: "lab/long-preview", Name: "Long Model Preview for Documents and Video", InputPrice: 1.125e-6, OutputPrice: 20e-6, CacheReadPrice: 0.000125e-6, Modalities: []string{"video"}, SupportsTools: true},
+		})
+		form, field := newSelectForm(t, options)
+		ctx := LayoutContext{Touch: w < 40}
+		bounds := Rect{W: w, H: 10}
+		form.Layout(ctx, bounds)
+		field.field.AllowCustomValue = true
+		form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+		form.Layout(ctx, bounds)
+		buf := surface.NewCellBuffer(w, bounds.H)
+		form.Paint(buf, 0, 0, PaintContext{})
+		text := formBufferPlain(buf)
+		if top := field.Bounds().Y + field.overlayY; top < 0 || top+field.selectPanelHeight() > bounds.H {
+			t.Fatalf("width %d: model picker outside the form:\n%s", w, text)
+		}
+		for _, want := range []string{"Unpriced model", "Long Model", "lab/long-preview", "In/1M", "Out/1M", "Cache/1M", "$1.125", "$20", "$0.000125", "Vid"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("width %d: missing %q in\n%s", w, want, text)
+			}
+		}
+		rows := field.selectList.Bounds()
+		if text := tableRowText(buf, field.Bounds().Y+rows.Y, rows.X, rows.W); strings.Contains(text, "$") {
+			t.Fatalf("width %d: unknown model claims a price: %q", w, text)
+		}
+		if got := field.field.Value.String(); got != "saved" {
+			t.Fatalf("opening changed the model to %q", got)
+		}
+		// Capabilities and ID share the model's tap target, not a second choice.
+		x := field.Bounds().X + rows.X + 2
+		y := field.Bounds().Y + rows.Y + 2*field.selectList.stride() - 1
+		form.Handle(EventContext{LocalX: x, LocalY: y}, MouseClickEvent(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}))
+		if got := field.field.Value.String(); got != "lab/long-preview" || field.SelectOpen() {
+			t.Fatalf("tap committed %q; dropdown still open: %t", got, field.SelectOpen())
 		}
 	}
 }

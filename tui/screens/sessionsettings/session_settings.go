@@ -268,29 +268,33 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.actions.Layout(ctx, actions)
 		s.modelFilter.Layout(ctx, filter)
 		listY := filter.Y + filter.H
-		if s.modelList.HasModelHeader() && bodyH-listY >= 4 {
+		maxRows := bodyH - listY
+		modelRows := s.modelList.ModelRows()
+		modelW := r.W
+		if modelRows {
+			// Keep model columns aligned when filtering hides the scrollbar.
+			modelW = max(0, modelW-ui.ScrollbarWidth-1)
+		}
+		available := maxRows
+		if short && maxRows <= 2 {
+			available = 1
+		}
+		stride, header := s.modelList.ModelRowLayout(modelW, available, ctx.Touch && maxRows >= 4)
+		if header {
 			listY++
 		}
 		list := ui.Rect{Y: listY, W: r.W, H: max(0, bodyH-listY)}
-		stride := 1
-		if list.H >= 4 && (ctx.Touch || s.modelList.ModelDetailsBelow(list.W)) {
-			stride = 2
-		}
 		scroll := s.modelList.Scroll()
 		prev := scroll.Viewport()
-		s.modelList.SetRowStride(stride)
 		s.scrollbar.SetScroll(scroll)
 		viewport := list.H / stride
 		list = s.scrollbar.LayoutRightIf(ctx, list, 0, scroll.Content() > viewport)
 		// Keep the table still when filtering hides the scrollbar. The
 		// blank cell before the track is outside the selectable rows.
-		if !s.scrollbar.Bounds().Empty() {
+		if modelRows {
+			list.W = modelW
+		} else if !s.scrollbar.Bounds().Empty() {
 			list.W = max(1, list.W-1)
-		} else if s.modelList.HasModelHeader() && s.modelQuery != "" {
-			key := sessionModelKey(s.currentProviderID(), s.currentAccountID())
-			if len(s.models[key]) > viewport {
-				list.W = max(0, list.W-ui.ScrollbarWidth-1)
-			}
 		}
 		s.modelList.Layout(ctx, list)
 		if prev != scroll.Viewport() {

@@ -34,10 +34,14 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		if in.ID == "" {
 			return bad("invalid_request", "account identity is required")
 		}
-		if (in.After == nil || in.ForgetCompaction) && (!exists || in.BeforeRevision != "" && in.BeforeRevision != entityRevision(before)) {
+		if in.BeforeRevision != "" && (!exists || in.BeforeRevision != entityRevision(before)) {
+			return bad("stale_revision", setting.ErrAccountChanged.Error())
+		}
+		if (in.After == nil || in.ForgetCompaction) && !exists {
 			return bad("account_changed", "The account changed. Review it and try again.")
 		}
 		change := setting.AccountChange{ID: in.ID, ProviderID: before.ProviderID, RemovalPreview: in.RemovalPreview, ForgetCompaction: in.ForgetCompaction}
+		change.RequireMatch = in.BeforeRevision != ""
 		if exists {
 			copy := provider.CloneAccount(before)
 			change.Before = &copy
@@ -52,6 +56,9 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 			}
 			change.After = &after
 			change.ProviderID = after.ProviderID
+			if exists && !reflect.DeepEqual(before.Connection.OpenRouter, after.Connection.OpenRouter) && !change.RequireMatch {
+				return bad("stale_revision", setting.ErrAccountChanged.Error())
+			}
 			if change.DisconnectsChatGPT() && in.BeforeRevision != entityRevision(before) {
 				return bad("account_changed", "The sign-in changed. Open the account again.")
 			}
@@ -204,7 +211,9 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 			var err error
 			retained, value, err = operation(ctx)
 			if err != nil {
-				if capabilityFailure != nil {
+				if errors.Is(err, setting.ErrAccountChanged) {
+					out = rpccall.Fault(request, "stale_revision", err.Error())
+				} else if capabilityFailure != nil {
 					out = rpccall.Fault(request, "capability_failed", capabilityFailure(err))
 				} else {
 					out = rpccall.Fault(request, "settings_failed", err.Error())

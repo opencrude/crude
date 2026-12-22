@@ -898,6 +898,14 @@ measured 115.6–118.6 µs before and 15.0–16.5 µs after. A regression checks
 wide-span integrity, styles and link removal at both edges. These are paint
 stages, not terminal write or screen latency. No earlier ceiling was raised.
 
+`BenchmarkFillTerminalArea` covers the shared UI helper with a 200×50 terminal
+inside a 208×65 shell. It used to write the whole background cell by cell
+even though the surface already handles clipped fills and repairs crossing
+graphemes. On Linux amd64 (i7-10750H, `GOMAXPROCS=2`, three 1,000-iteration
+runs) the same fill took 70.6–84.8 µs before and 14.1–14.2 µs using the
+surface operation. Both used zero allocations. This isolates the background
+fill, not end-to-end keyboard latency.
+
 ## Whole-file search previews (2026-11-24)
 
 `BenchmarkWholeFilePreviewViewport` paints a mounted 120×40 search window with
@@ -2167,6 +2175,26 @@ only agreeing tags is not a claim of atomicity for its incomplete raster states.
 The longer input/GC sample is 20 seconds; capture rate and writer flush rate are
 not substituted for the observed source-frame identities. Three agreeing tags
 are not independent verification of every pixel between them.
+
+### Linux redraw and presentation recheck (2026-12-22)
+
+The raw source used to format 10,000 color changes on every tick. Two of
+three Linux runs completed only 478 and 473 of the required 480 redraws.
+Preparing its exact 256-frame cycle before entering the alternate screen
+preserves the byte stream (47,993,184 bytes per cycle, pinned by `--self-test`).
+The oracle still counts only completed writes. On an i7-10750H, three
+eight-second runs with `scripts/terminal_native_gate.py` completed all 480
+redraws and all 100 keys each. Enqueue to PTY-write p99 was 2.186, 1.298
+and 1.214 ms; active shell GC CPU was 3.45%, 1.94% and 2.00%.
+
+With `mpv` 0.41.0, Alacritty on NVIDIA X11, a 200×50 terminal and the
+60 Hz three-band test video, the 20-second trace measured 2.458 ms p99
+and 1.65% shell GC CPU. The lossless eight-second window recording had
+365 actual samples, 11 mixed and one ambiguous. It showed 324 distinct
+agreeing tags (40.5/s; one-second counts 34, 38, 39, 41, 44, 43, 44, 41).
+This is not a result for all emulators or players. Software-rendered Xvfb
+was below 30/s even with about 50 shell flushes/s. The older `mpv` 0.37.0
+also lacked synchronized output and frequently showed mixed bands.
 
 ## Performance dashboard and dense-session freezes (2026-10-22)
 

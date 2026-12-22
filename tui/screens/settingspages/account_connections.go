@@ -83,6 +83,9 @@ func (m *Model) accountView() *ui.FormModel {
 		}
 		return edit.choose
 	}
+	if edit.routingOpen() {
+		return m.openRouterView()
+	}
 	return full
 }
 
@@ -106,6 +109,8 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	}
 	custom := account.ProviderID == "custom"
 	endpoint := ui.TextFieldState(accountFieldEndpoint, "Server address", connection.ProviderURL, "Enter the address with http:// or https://, for example http://localhost:11434/v1.")
+	// A Custom account can gain or lose routing when its address changes.
+	endpoint.Live = custom
 	if custom {
 		endpoint.Placeholder = "http://localhost:11434/v1"
 	} else if connection.AuthType != provider.AuthNone {
@@ -169,6 +174,12 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	if connection.AuthType != provider.AuthChatGPT {
 		fields = append(fields, m.accountCheckField())
 	}
+	if edit.routingAvailable() {
+		fields = append(fields, &ui.FieldState{
+			ID: openRouterNav, Type: ui.FieldNav, Target: openRouterOpen, Label: openRouterTitle,
+			Description: "Set provider and price limits for this account or one model.",
+		})
+	}
 	if m.accountError != "" {
 		fields = append(fields, &ui.FieldState{ID: "account-error", Label: "Status", Type: ui.FieldText, Value: ui.StringValue(m.accountError), ReadOnly: true, Errors: []string{m.accountError}})
 	}
@@ -216,10 +227,10 @@ func describeAccountCheck(field *ui.FieldState, check accountCheck) {
 		field.Label = "Checking…"
 	case check.err != "":
 		field.Errors = []string{check.err}
-	case check.done && check.models == 1:
+	case check.done && len(check.entries) == 1:
 		field.Description, field.DescriptionImportant = "Connected · 1 model", true
 	case check.done:
-		field.Description, field.DescriptionImportant = fmt.Sprintf("Connected · %d models", check.models), true
+		field.Description, field.DescriptionImportant = fmt.Sprintf("Connected · %d models", len(check.entries)), true
 	default:
 		field.Label = "Check connection"
 	}
@@ -306,6 +317,9 @@ func (m *Model) storeAccountEditorForm() {
 	connection.Protocol = m.protocolSettingsFromForm(catAccounts)
 	connection.Dialer = dialerFromForm(m.value(catAccounts, fieldDialTimeout), m.value(catAccounts, fieldDialConnect), m.value(catAccounts, fieldDialAttempts), m.value(catAccounts, fieldDialBackoff), m.value(catAccounts, fieldDialProgressStartup), m.value(catAccounts, fieldDialProgressFloor), m.value(catAccounts, fieldDialProgressCeiling))
 	connection.ExtraBody = extraBodyFromForm(m.value(catAccounts, fieldExtraBody))
+	if r := m.accountEditor.routing; r != nil {
+		connection.OpenRouter = r.value()
+	}
 	draft.Connection = connection
 	before := m.accountEditor.draft
 	if oldAuth != connection.AuthType || (oldAuth == provider.AuthChatGPT && oldEndpoint != connection.ProviderURL) {
@@ -331,6 +345,7 @@ func (m *Model) storeAccountEditorForm() {
 		before.Connection.AuthType != connection.AuthType || before.Connection.AuthHeader != connection.AuthHeader || !maps.Equal(before.Connection.Headers, connection.Headers) {
 		m.accountEditor.check = accountCheck{}
 		m.syncAccountCheckField()
+		m.accountEditor.syncOpenRouterModels()
 	}
 	m.accountEditor.draft = draft
 }
@@ -356,6 +371,7 @@ func (m *Model) chooseAccountConnection(id string) bool {
 		edit.draft.Label = edit.suggestedLabel
 	}
 	edit.check = accountCheck{}
+	edit.routing = nil
 	for _, field := range m.categories[catAccounts].Form.Fields() {
 		field.Expanded = false
 	}
@@ -371,7 +387,15 @@ func (m *Model) chooseAccountConnection(id string) bool {
 // path that agents use.
 func (m *Model) checkAccountConnection() tea.Cmd {
 	edit := m.accountEditor
-	if edit == nil || edit.connecting || edit.check.running || m.accountBusy || edit.draft.Connection.AuthType == provider.AuthChatGPT {
+	if edit == nil || edit.draft.Connection.AuthType == provider.AuthChatGPT {
+		return nil
+	}
+	return m.fetchAccountEditorModels()
+}
+
+func (m *Model) fetchAccountEditorModels() tea.Cmd {
+	edit := m.accountEditor
+	if edit == nil || edit.connecting || edit.check.running || m.accountBusy {
 		return nil
 	}
 	m.storeAccountForm()
@@ -382,18 +406,20 @@ func (m *Model) checkAccountConnection() tea.Cmd {
 	}
 	edit.check = accountCheck{running: true, generation: m.fetchGeneration[accountModelKey(draft.ProviderID, draft.ID)]}
 	m.syncAccountCheckField()
+	edit.syncOpenRouterModels()
 	return cmd
 }
 
 // settleAccountCheck records a model list for the open draft. A result for
 // an older address or key is dropped.
-func (m *Model) settleAccountCheck(providerID, accountID string, generation uint64, models int, failure string) {
+func (m *Model) settleAccountCheck(providerID, accountID string, generation uint64, models []setting.ModelEntry, failure string) {
 	edit := m.accountEditor
 	if edit == nil || !edit.check.running || edit.check.generation != generation || edit.draft.ID != accountID || edit.draft.ProviderID != providerID {
 		return
 	}
-	edit.check = accountCheck{done: true, models: models, err: failure}
+	edit.check = accountCheck{done: true, entries: models, err: failure}
 	m.syncAccountCheckField()
+	edit.syncOpenRouterModels()
 }
 
 func authTypeOptions() []ui.FormOption {

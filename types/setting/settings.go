@@ -3,6 +3,7 @@ package setting
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -25,6 +26,8 @@ const (
 // AccountChange is one identity-scoped application account mutation.
 // Removal also releases the application settings that use the account.
 type AccountChange struct {
+	// RequireMatch checks the same reviewed account again under the file lock.
+	RequireMatch     bool
 	ForgetCompaction bool
 	ID               string
 	ProviderID       string
@@ -33,6 +36,9 @@ type AccountChange struct {
 	// RemovalPreview binds the confirmation to the consequences shown in Settings.
 	RemovalPreview string
 }
+
+// ErrAccountChanged rejects stale edits without replacing newer account settings.
+var ErrAccountChanged = errors.New("the account changed; review it and try again")
 
 // DisconnectsChatGPT identifies a sign-out, not a new or redirected connection
 // with missing credentials. The account ID and its references stay in place.

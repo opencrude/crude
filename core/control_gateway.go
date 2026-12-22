@@ -557,7 +557,10 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		}()
 		return true
 	}
-	if strings.HasPrefix(in.CommandID, "settings.") && a.settingsBusy {
+	// Routing edits and the Accounts page commit the same application entity.
+	// Read and validate the revision only when the settings lane is free.
+	settings := strings.HasPrefix(in.CommandID, "settings.") || strings.HasPrefix(in.CommandID, "openrouter.")
+	if settings && a.settingsBusy {
 		if len(a.controlQueue) >= 16 {
 			command.result <- failedControl(in, control.Unavailable, "control settings queue is full")
 		} else {
@@ -636,7 +639,6 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 			a.historyBusy = false
 		}
 	}
-	settings := strings.HasPrefix(in.CommandID, "settings.")
 	if settings {
 		a.holdSettings(in.CommandID)
 	}

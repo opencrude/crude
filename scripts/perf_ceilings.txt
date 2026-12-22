@@ -25,6 +25,7 @@ BenchmarkDenseChildPaneUpdate/TextDelta 10400 71
 BenchmarkDenseChildPaneUpdate/ToolResult 272000 120
 BenchmarkDenseChildPaneUpdate/OffscreenToolResult 318000 197
 BenchmarkFillRectDenseSpans 8 0
+BenchmarkFillTerminalArea 0 0
 BenchmarkWriteString_Line 0 0
 # Every label passes the bidi check; right-to-left labels hit the arranged-line cache.
 BenchmarkWriteStringLeftToRight 0 0

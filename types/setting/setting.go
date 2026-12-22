@@ -1035,6 +1035,8 @@ type ModelEntry struct {
 	InputPrice       float64
 	OutputPrice      float64
 	CacheReadPrice   float64
+	// ListedPrices distinguishes a reported zero input/output rate from missing data.
+	ListedPrices bool
 	// Modalities lists accepted input types beyond text.
 	Modalities            []string
 	SupportsTools         bool
@@ -1100,6 +1102,10 @@ func ModelEntriesFromInfos(models []provider.ModelInfo) []ModelEntry {
 			entry.ModalitySupport = meta.ModalitySupport
 			entry.CapabilitySources = meta.Sources
 			entry.ConflictingModalities = meta.ConflictingModalities
+		}
+		if rates := model.Prices; rates != nil {
+			entry.ListedPrices = true
+			entry.InputPrice, entry.OutputPrice, entry.CacheReadPrice = rates.InputPricePerToken, rates.OutputPricePerToken, rates.InputCachedPricePerToken
 		}
 		if model.ToolSupport != nil {
 			entry.SupportsTools = *model.ToolSupport

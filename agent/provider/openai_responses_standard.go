@@ -61,13 +61,20 @@ func (s *OpenAIResponsesStandard) EncodeWebSearch(model, query string, _ int) ma
 }
 
 func (s *OpenAIResponsesStandard) DecodeWebSearch(body []byte, limit int) ([]WebSearchSource, error) {
+	return decodeResponsesWebSearch(body, limit, false)
+}
+
+// decodeResponsesWebSearch accepts the standard native search item. Only
+// OpenRouter can add its namespaced server tool item to the same Responses shape.
+func decodeResponsesWebSearch(body []byte, limit int, openRouter bool) ([]WebSearchSource, error) {
 	var response struct {
 		Status            string                  `json:"status"`
 		Error             *struct{}               `json:"error"`
 		IncompleteDetails openAIIncompleteDetails `json:"incomplete_details"`
 		Output            []struct {
-			Type   string `json:"type"`
-			Status string `json:"status"`
+			Type   string          `json:"type"`
+			Status string          `json:"status"`
+			Error  json.RawMessage `json:"error"`
 			Action struct {
 				Type    string `json:"type"`
 				Sources []struct {
@@ -78,9 +85,10 @@ func (s *OpenAIResponsesStandard) DecodeWebSearch(body []byte, limit int) ([]Web
 			Content []struct {
 				Type        string `json:"type"`
 				Annotations []struct {
-					Type  string `json:"type"`
-					URL   string `json:"url"`
-					Title string `json:"title"`
+					Type    string `json:"type"`
+					URL     string `json:"url"`
+					Title   string `json:"title"`
+					Content string `json:"content"`
 				} `json:"annotations"`
 			} `json:"content"`
 		} `json:"output"`
@@ -94,7 +102,7 @@ func (s *OpenAIResponsesStandard) DecodeWebSearch(body []byte, limit int) ([]Web
 		(response.Status != "incomplete" || response.IncompleteDetails.Reason != "max_output_tokens")) {
 		return nil, errWebSearchNoSources
 	}
-	titles := make(map[string]string)
+	annotations := make(map[string]WebSearchSource)
 	for _, output := range response.Output {
 		if output.Type != "message" {
 			continue
@@ -105,24 +113,41 @@ func (s *OpenAIResponsesStandard) DecodeWebSearch(body []byte, limit int) ([]Web
 			}
 			for _, annotation := range part.Annotations {
 				if annotation.Type == "url_citation" {
-					titles[annotation.URL] = annotation.Title
+					source := WebSearchSource{Title: annotation.Title}
+					if openRouter {
+						source.Snippet = annotation.Content
+					}
+					annotations[annotation.URL] = source
 				}
 			}
 		}
 	}
 	var sources []WebSearchSource
-	observed, hadEntries := false, false
+	observed, hadEntries, failed := false, false, false
 	for _, output := range response.Output {
-		if output.Type != "web_search_call" || output.Status != "completed" ||
+		if output.Type != "web_search_call" && (!openRouter || output.Type != openRouterSearchTool) {
+			continue
+		}
+		reportedError := len(output.Error) != 0 && !bytes.Equal(output.Error, []byte("null"))
+		if openRouter && (output.Status == "failed" || reportedError) {
+			failed = true
+			continue
+		}
+		if output.Status != "completed" ||
 			output.Action.Type != "search" || output.Action.Sources == nil {
 			continue
 		}
 		observed, hadEntries = true, hadEntries || len(output.Action.Sources) != 0
 		for _, source := range output.Action.Sources {
 			if source.Type == "url" {
-				sources = append(sources, WebSearchSource{URL: source.URL, Title: titles[source.URL]})
+				entry := annotations[source.URL]
+				entry.URL = source.URL
+				sources = append(sources, entry)
 			}
 		}
+	}
+	if failed && len(sources) == 0 {
+		return nil, webSearchError("The search service could not complete the search. Check the account in Settings or try again.")
 	}
 	if !observed || (hadEntries && len(sources) == 0) {
 		return nil, errWebSearchNoSources

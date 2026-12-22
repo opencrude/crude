@@ -88,6 +88,9 @@ func (p *Provider) CompleteFIMOnce(ctx context.Context, req FIMOnceRequest) (res
 	if req.Dialect != FIMCodestral {
 		wire["stream_options"] = map[string]bool{"include_usage": true}
 	}
+	if err := p.applyOpenRouter(req.Model, wire); err != nil {
+		return result, err
+	}
 	body, err := json.Marshal(wire)
 	if err != nil {
 		return result, err

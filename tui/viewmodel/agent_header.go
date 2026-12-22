@@ -451,16 +451,11 @@ func (m *App) applyHeaderModels(msg headerModelsMsg) {
 		if option.ID == "" {
 			continue
 		}
-		detail := ""
-		if option.Label != option.ID {
-			detail = option.ID
-		}
 		model, account := option.ID, msg.account
-		items = append(items, ui.ContextMenuItem{
-			ID: model, Label: option.Label, Detail: detail, SearchText: model + " " + option.Detail,
-			Checked: account == c.identity.AccountID && model == c.identity.ModelID,
-			Action:  func() { m.menus.command = c.selectModel(m, account, model) },
-		})
+		item := option.ModelMenuItem()
+		item.Checked = account == c.identity.AccountID && model == c.identity.ModelID
+		item.Action = func() { m.menus.command = c.selectModel(m, account, model) }
+		items = append(items, item)
 	}
 	if len(items) == 0 {
 		label := "No models found"

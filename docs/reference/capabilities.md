@@ -129,7 +129,8 @@ protocol responses and bounded evidence still apply.
 - Every search method starts at the same time under one 24-second operation
   deadline inside the ordinary MCP call: configured provider keys (Exa, Brave
   Search API, Tavily, SearXNG), the user's account search methods and the
-  keyless engines (Brave, DuckDuckGo, Startpage, Exa's public MCP). Crude waits
+  keyless engines (Brave, DuckDuckGo, Startpage, Exa's public MCP and Mwmbl).
+  All start concurrently. Crude waits
   for each configured method (keys and account methods) until it answers or
   the deadline passes, keeping free-engine results that arrive meanwhile. When
   every configured method has finished, still-running free engines get at most
@@ -137,6 +138,11 @@ protocol responses and bounded evidence still apply.
   keyless rule applies: return once enough unique destinations arrive, or
   150 ms after the first partial answer. Every request is cancelled and joined
   before the result returns; a stalled engine cannot hold useful results.
+  The HTML requests identify Crude and do not treat challenges as empty
+  results. Brave's link confirmations resolve in parallel on Brave, without
+  visiting the destinations. Mwmbl's smaller index must match the query words
+  and site restrictions before a hit can end the race. No engine changes
+  the configured network policy or automatically tries a paid connection.
   Exa's public endpoint uses the shared MCP SDK rather than a second JSON/SSE
   parser.
 - Results merge by agreement with reciprocal rank fusion (k = 60) over each
@@ -150,25 +156,36 @@ protocol responses and bounded evidence still apply.
 - **Application Settings → MCP → Web search and fetch → Search methods** lists
   account search methods (`capabilities.web_search_routes`, at most 8). Each
   method stores a generated ID, an account ID, a model ID when the protocol
-  needs one, and an Off flag; never a secret. Support is read only from the
-  account's protocol declaration (`ProtocolInfo.WebSearch`), never from a host
-  or vendor list: Ollama declares an account endpoint (`WebSearchPath`
+  needs one, and an Off flag; never a secret. The provider layer checks
+  support from the saved account and its protocol declaration
+  (`ProtocolInfo.WebSearch`). Ollama declares an account endpoint (`WebSearchPath`
   `web_search`, resolved against the account base like `DecisionPath`, no
   model); OpenAI Responses, Anthropic Messages and Gemini declare a hosted
-  search tool on the chat endpoint and need a model. Codex, Chat Completions
-  and OAuth accounts cannot search. A workspace cannot add, change or redirect
-  search methods; Workspace Settings shows them read-only.
-- An account method sends only the query and result limit in one stateless
-  POST (no retry, redirect, replay header, extras, transcript or files;
-  `store: false` where the protocol has it). Results come only from typed
-  search records (Ollama `results`, Responses `web_search_call.action.sources`,
-  Anthropic `web_search_tool_result`, Gemini `groundingMetadata`), never from
-  links in generated prose; a reply without search records is a failure, not
+  search tool on the chat endpoint and need a model. An OpenRouter account
+  (by preset identity or official API base) uses the `openrouter:web_search`
+  server tool on the saved base's `responses` endpoint. It needs a model but
+  does not depend on or change the account's chat protocol. Generic Chat
+  Completions and Codex do not declare search, and OAuth accounts cannot use
+  account search methods. The open account picker follows account changes
+  without replacing the draft or running a search. A removed selection stays
+  unavailable until you choose another account. A model list from an old
+  connection cannot populate its replacement.
+  A workspace cannot add, change or redirect search methods; Workspace Settings shows
+  them read-only.
+- An account method sends the query with bounded search settings in one
+  stateless POST (no retry, redirect, replay header, generic extras, transcript or files;
+  `store: false` where the protocol has it). OpenRouter search also applies
+  the account's provider routing limits to the chosen search model. Results
+  come only from typed search records (Ollama `results`, Responses
+  `web_search_call.action.sources`, OpenRouter `openrouter:web_search`
+  actions, Anthropic `web_search_tool_result`, Gemini `groundingMetadata`),
+  never from links in generated prose; a reply without search records is a failure, not
   an empty success, because some gateways accept a search tool and do not
   search. Charges can apply. **Test** runs one search with a fixed query and
   saves nothing. The latest outcome of each method (working, sources, latency
-  or a short reason) is kept in memory per account and model and shown in the
-  list; caller cancellation records nothing. Saves and observation never start
+  or a short reason) is kept in memory per account and model. OpenRouter
+  observations also follow the effective provider rule for that model.
+  Caller cancellation records nothing. Saves and observation never start
   a search. Built-in and session/tool disable still apply. Only a total outage
   offers a row link to **Search methods**; empty, cancelled, denied and
   disabled calls do not.

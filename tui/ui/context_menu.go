@@ -34,6 +34,7 @@ type ContextMenuItem struct {
 	// Submenu is the next level. Activating the row opens it beside the row
 	// instead of running Action. Detail can name the current choice inside.
 	Submenu *ContextMenuState
+	model   *modelChoice
 }
 
 // ContextMenuSection groups related items separated by a thin
@@ -261,6 +262,14 @@ func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, 
 // contextMenuPopupWidth includes exactly the glyphs this frame can show.
 func contextMenuPopupWidth(st *ContextMenuState, tokens *TokenSet) int {
 	_, _, cw := st.contentWidth(tokens)
+	for _, section := range st.Sections {
+		for _, item := range section.Items {
+			if item.model != nil {
+				cw = max(cw, item.model.columns.preferredWidth(tokens.NerdFont())+5)
+				return min(max(cw+6, 26), ContextMenuMaxWidth)
+			}
+		}
+	}
 	w := min(max(cw+6, 26), ContextMenuMaxWidth)
 	return w
 }

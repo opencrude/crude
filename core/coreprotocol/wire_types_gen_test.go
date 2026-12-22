@@ -79,6 +79,8 @@ var wireTypes = []any{
 	new(p2.ListedTiers),
 	new(p2.MessageOrigin),
 	new(p2.OAuthCredentials),
+	new(p2.OpenRouterRouting),
+	new(p2.OpenRouterRule),
 	new(p2.ProtocolSettings),
 	new(p2.Template),
 	new(p2.TierRoster),

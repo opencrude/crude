@@ -212,6 +212,7 @@ func TestTerminalGateWriterExcludesIdleAndDuplicateOutput(t *testing.T) {
 type terminalGateModel struct {
 	captureShell
 	ready        chan terminalruntime.Info
+	flood        bool
 	id           string
 	once         bool
 	terminalRect [4]int
@@ -246,6 +247,11 @@ func (m *terminalGateModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 		}
 		p := frame.Projection
+		// The raw source enters the alternate screen only after preparing
+		// its full cycle. Never count generator startup as active load.
+		if m.flood && !p.Grid.Modes.AltScreen {
+			return m, cmd
+		}
 		if p.Grid.Cols == 200 && p.Grid.GridRows == 50 && p.Info.Alive && p.Generation > 0 && m.App.terminalOwnsKeys() {
 			b, ok := m.App.rootHost.ScreenRect(m.App.terminals.screens[m.id].ID())
 			if !ok {
@@ -356,7 +362,8 @@ func TestTerminalNativeGate(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	model := &terminalGateModel{App: app, ready: make(chan terminalruntime.Info, 1)}
+	workload := os.Getenv("CRUDE_TERMINAL_GATE_WORKLOAD")
+	model := &terminalGateModel{App: app, ready: make(chan terminalruntime.Info, 1), flood: workload == "flood"}
 	output := io.Writer(io.Discard)
 	var programOptions []tea.ProgramOption
 	native := os.Getenv("CRUDE_TERMINAL_GATE_NATIVE_OUTPUT") == "1"
@@ -373,7 +380,7 @@ func TestTerminalNativeGate(t *testing.T) {
 	programOptions = append(programOptions, tea.WithObserver(writer), tea.WithColorProfile(colorprofile.TrueColor), tea.WithWidthMethod(ansi.GraphemeWidth), tea.WithEnvironment([]string{"TERM=xterm-256color", "COLORTERM=truecolor"}))
 	program := tea.NewProgram(model, programOptions...)
 	app.SetProgram(program)
-	result := terminalGateResult{Schema: 1, Cohort: buildinfo.ProtocolBuild, Workload: os.Getenv("CRUDE_TERMINAL_GATE_WORKLOAD"), ShellPID: os.Getpid(), Cols: 200, Rows: 50,
+	result := terminalGateResult{Schema: 1, Cohort: buildinfo.ProtocolBuild, Workload: workload, ShellPID: os.Getpid(), Cols: 200, Rows: 50,
 		Boundary: "content-bearing distinct renderer writer flushes; NOT outer-emulator displayed fps; key origin is immediately before Program.Send"}
 	done := make(chan error, 1)
 	go func() {

@@ -69,6 +69,41 @@ func BenchmarkHostStableLayout(b *testing.B) {
 	}
 }
 
+func BenchmarkFillTerminalArea(b *testing.B) {
+	buf := surface.NewCellBuffer(208, 65)
+	blank := cell.BlankCell(cell.NewPaletteColor(2))
+	b.ReportAllocs()
+	for b.Loop() {
+		FillRect(buf, 7, 2, Rect{X: 1, Y: 10, W: 200, H: 50}, blank)
+	}
+}
+
+func TestFillRectAtOffsetMatchesIndividualCells(t *testing.T) {
+	for _, fill := range []cell.Cell{cell.BlankCell(cell.Blue), cell.TransparentBlank(), cell.NewWideCell('界', cell.Red, cell.Blue, 0)} {
+		for _, rect := range []Rect{{X: 1, Y: 1, W: 4, H: 2}, {X: -4, Y: -2, W: 5, H: 4}, {X: 4, W: 8, H: 8}} {
+			got, want := surface.NewCellBuffer(10, 4), surface.NewCellBuffer(10, 4)
+			for y := range got.Height() {
+				for _, buf := range []*surface.CellBuffer{got, want} {
+					buf.WriteString(0, y, "界界界界界", cell.White, cell.Green, cell.AttrBold)
+				}
+			}
+			FillRect(got, 2, 1, rect, fill)
+			for y := range rect.H {
+				for x := range rect.W {
+					want.Set(2+rect.X+x, 1+rect.Y+y, fill)
+				}
+			}
+			for y := range got.Height() {
+				for x := range got.Width() {
+					if got.Get(x, y) != want.Get(x, y) {
+						t.Fatalf("rect %+v, width %d: changed cell (%d,%d)", rect, fill.Width, x, y)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestHostStableLayoutDoesNotAllocateRegistryMaps(t *testing.T) {
 	h, _, _, _, _ := regionHostFixture()
 	h.Layout()

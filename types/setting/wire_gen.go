@@ -3158,8 +3158,8 @@ func (z *MemoryRanker) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *ModelEntry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 16
-	o = append(o, 0xdc, 0x0, 0x10)
+	// array header, size 17
+	o = append(o, 0xdc, 0x0, 0x11)
 	o = msgp.AppendBool(o, z.Persistent)
 	if z.Tiers == nil {
 		o = msgp.AppendNil(o)
@@ -3177,6 +3177,7 @@ func (z *ModelEntry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendFloat64(o, z.InputPrice)
 	o = msgp.AppendFloat64(o, z.OutputPrice)
 	o = msgp.AppendFloat64(o, z.CacheReadPrice)
+	o = msgp.AppendBool(o, z.ListedPrices)
 	if z.Modalities == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -3228,8 +3229,8 @@ func (z *ModelEntry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 16 {
-		err = msgp.ArrayError{Wanted: 16, Got: zb0001}
+	if zb0001 != 17 {
+		err = msgp.ArrayError{Wanted: 17, Got: zb0001}
 		return
 	}
 	z.Persistent, bts, err = msgp.ReadBoolBytes(bts)
@@ -3286,6 +3287,11 @@ func (z *ModelEntry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.CacheReadPrice, bts, err = msgp.ReadFloat64Bytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "CacheReadPrice")
+		return
+	}
+	z.ListedPrices, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ListedPrices")
 		return
 	}
 	if msgp.IsNil(bts) {
@@ -3434,7 +3440,7 @@ func (z *ModelEntry) Msgsize() (s int) {
 	} else {
 		s += z.Tiers.Msgsize()
 	}
-	s += msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Name) + msgp.IntSize + msgp.IntSize + msgp.Float64Size + msgp.Float64Size + msgp.Float64Size + msgp.ArrayHeaderSize
+	s += msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Name) + msgp.IntSize + msgp.IntSize + msgp.Float64Size + msgp.Float64Size + msgp.Float64Size + msgp.BoolSize + msgp.ArrayHeaderSize
 	for za0001 := range z.Modalities {
 		s += msgp.StringPrefixSize + len(z.Modalities[za0001])
 	}

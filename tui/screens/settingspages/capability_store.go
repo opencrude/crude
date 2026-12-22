@@ -700,8 +700,8 @@ func (catalog *capabilityCatalog) layoutStoreBrowse(ctx ui.LayoutContext, top, h
 	catalog.searchRule.SetActive(catalog.searching())
 	catalog.searchRule.Layout(ctx, ui.Rect{Y: row, W: width, H: 1})
 	row++
-	// One breathing row above the results and one below, before the status.
-	catalog.layoutStore(ctx, ui.Rect{Y: row + 1, W: width, H: max(0, top+height-row-2)})
+	// One breathing row follows the rule. The catalog sets the bottom edge.
+	catalog.layoutStore(ctx, ui.Rect{Y: row + 1, W: width, H: max(0, top+height-row-1)})
 }
 
 func mapStateInt(condition bool, first, second int) int {

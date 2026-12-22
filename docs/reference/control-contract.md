@@ -79,6 +79,29 @@ in approval prompts. Testing opens a detached client without calling a tool or s
 exact connection inspection includes its original tool names and stored rules.
 The session permission mode governs actual tool calls, not the connection editor.
 
+OpenRouter provider routing uses the account owner, not ordinary settings:
+
+- `openrouter.inspect` lists accounts that support routing, with each ID, label
+  and revision. Pass `id` for that account's saved default and model rules.
+  Add `model` to see the rule for that exact model and its effective routing
+  limits, including limits inherited from the account default. Set `providers`
+  to true for the same provider ID suggestions as Settings. These suggestions
+  do not restrict private or new endpoint IDs.
+- `openrouter.save_rule` (`write`) replaces one rule. Pass `id`, the account's
+  `revision` as `expected_revision`, and the complete `rule`. Omit `model` for
+  the account default. Use exact model IDs and provider slugs. Set `sort` to
+  `price`, `latency` or `throughput`, with optional `sort_partition` of
+  `model` or `none`. `preferred_min_throughput` (tokens per second) and
+  `preferred_max_latency` (seconds) take cutoffs such as `{"p50":1,"p99":4}`.
+- `openrouter.remove_rule` (`delete`) takes the same arguments without `rule`.
+  It removes only the named model rule or, if `model` is absent, only the
+  default. Removing a model rule leaves the account default in effect.
+
+Writes use the existing permission policies and account save checks. If the
+account changed, inspect it again before saving or removing a rule. The
+commands do not change other rules or connection settings. They do not expose
+credentials, headers or endpoints, and do not send a provider request.
+
 Session settings are session-owned fields of the same settings catalog. Besides
 model, thinking and permission fields they include `multi_agent`,
 `code_intelligence` (the agent `lsp` tool) and `max_sub_agents` (0 = inherit the

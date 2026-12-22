@@ -1,9 +1,10 @@
 package provider
 
 import (
+	"encoding/json"
 	"maps"
+	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -337,31 +338,36 @@ func LookupPriceKnown(model string) (ModelPrice, bool, string) {
 	return ModelPrice{}, false, ""
 }
 
-// ParseModelPricing parses pricing from the OpenRouter Models API format
-// (map[string]string where values are already in USD per token).  This is
-// kept for future OpenRouter-specific integrations; the primary pricing
-// source is now models.dev.
-func ParseModelPricing(modelID string, pricing map[string]string) {
-	if pricing == nil {
-		return
+// listedPrices decodes the gateway's USD-per-token rates. Some gateways
+// send numbers, others strings. Variable rates (-1), incomplete pairs and
+// unrelated extensions must not be shown as free or break model discovery.
+func listedPrices(raw json.RawMessage) *ModelPrice {
+	if len(raw) == 0 {
+		return nil
 	}
-	promptStr, hasPrompt := pricing["prompt"]
-	completionStr, hasCompletion := pricing["completion"]
-	if !hasPrompt || !hasCompletion {
-		return
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return nil
 	}
-	promptPrice, err := strconv.ParseFloat(promptStr, 64)
-	if err != nil {
-		return
+	price := func(key string) (float64, bool) {
+		var n json.Number
+		if json.Unmarshal(fields[key], &n) != nil {
+			return 0, false
+		}
+		value, err := n.Float64()
+		if err != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+			return 0, false
+		}
+		return value, true
 	}
-	completionPrice, err := strconv.ParseFloat(completionStr, 64)
-	if err != nil {
-		return
+	in, okIn := price("prompt")
+	out, okOut := price("completion")
+	if !okIn || !okOut {
+		return nil
 	}
-	SetModelPrice(modelID, ModelPrice{
-		InputPricePerToken:  promptPrice, // already per token
-		OutputPricePerToken: completionPrice,
-	})
+	read, _ := price("input_cache_read")
+	write, known := price("input_cache_write")
+	return &ModelPrice{InputPricePerToken: in, OutputPricePerToken: out, InputCachedPricePerToken: read, CacheWritePricePerToken: write, CacheWriteKnown: known}
 }
 
 // premiumServiceTier reports whether a processing tier bills above the

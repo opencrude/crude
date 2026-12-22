@@ -628,10 +628,12 @@ func (s *OpenAIStandard) ModelsURL(base *url.URL, cursor string) *url.URL {
 func (s *OpenAIStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 	var result struct {
 		Data []struct {
-			ID            string   `json:"id"`
-			Name          string   `json:"name"`
-			ContextLength int      `json:"context_length"`
-			Parameters    []string `json:"supported_parameters"`
+			ID            string          `json:"id"`
+			Name          string          `json:"name"`
+			ContextLength int             `json:"context_length"`
+			Pricing       json.RawMessage `json:"pricing"`
+			TopProvider   json.RawMessage `json:"top_provider"`
+			Parameters    []string        `json:"supported_parameters"`
 			Architecture  struct {
 				Inputs []string `json:"input_modalities"`
 			} `json:"architecture"`
@@ -647,7 +649,16 @@ func (s *OpenAIStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 			ID:            m.ID,
 			Name:          m.Name,
 			ContextWindow: m.ContextLength,
+			Prices:        listedPrices(m.Pricing),
 			InputSupport:  inputSupport(m.Architecture.Inputs),
+		}
+		if len(m.TopProvider) != 0 {
+			var top struct {
+				Output int `json:"max_completion_tokens"`
+			}
+			if json.Unmarshal(m.TopProvider, &top) == nil && top.Output > 0 {
+				info.MaxOutput = top.Output
+			}
 		}
 		if m.Parameters != nil {
 			info.ToolSupport = new(slices.Contains(m.Parameters, "tools"))

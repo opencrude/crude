@@ -504,6 +504,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applySuggestionSettings(effective.Prediction)
 		m.applyTextDirectionSettings(effective)
 		m.applySettingsShellInventory(effective)
+		m.refreshSettingsAccounts(nil, effective.Accounts)
 		m.refreshCleanSettings(nil)
 		treeCmd := m.applyTreeHiddenSetting()
 		// Auto Review may have been turned on or off: waiting confirmations
@@ -1922,13 +1923,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			}
 		}
 		if msg.Err == nil {
-			// Every other page offers the changed account roster at once.
-			for _, page := range m.settings.pages {
-				if page != body {
-					page.Model().AdoptAccounts(msg.Settings.Accounts)
-					m.markSettingsChanged(page)
-				}
-			}
+			m.refreshSettingsAccounts(body, msg.Settings.Accounts)
 			m.refreshCleanSettings(body)
 		}
 		cmds = append(cmds, m.continueOnboardingAccount(msg))

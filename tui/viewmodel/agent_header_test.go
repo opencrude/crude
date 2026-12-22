@@ -348,6 +348,53 @@ func TestAgentHeaderDismissedCatalogAndCustomModel(t *testing.T) {
 	}
 }
 
+func TestAgentHeaderModelRatesAndCapabilityFilter(t *testing.T) {
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), t.TempDir())
+	app := shell.app
+	app.onboarding.trust.askedOwner = app.ws
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
+	id := remoteJourneyCreate(t, shell)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
+	app.rootHost.SetTheme(app.Theme)
+	for _, w := range []int{38, 120} {
+		paneJourneySize(app, w, 26)
+		app.openAgentSelector(shellheader.ActionMsg{Action: shellheader.ModelAction, TargetID: "agent:" + id})
+		menu := app.agents.headerMenu
+		if menu == nil || app.LastContextMenu == nil || app.LastContextMenu.Title != "Model" {
+			t.Fatalf("width %d: model picker did not open", w)
+		}
+		// Supply the account response at the real completion boundary, with
+		// no live request and no changes to the saved connection.
+		_, _ = app.Update(headerModelsMsg{target: menu, menu: app.LastContextMenu, account: menu.identity.AccountID, models: modelPickerFixtureModels()})
+		paint := ansi.Strip(app.View().RenderContent())
+		for _, want := range []string{"Studio Reasoner", "test-model", "Cache/1M", "$0.20"} {
+			if !strings.Contains(paint, want) {
+				t.Fatalf("width %d: missing %q in\n%s", w, want, paint)
+			}
+		}
+		_, cmd := app.Update(tea.PasteMsg{Content: "audio"})
+		runAppCommand(t, app, cmd)
+		paint = ansi.Strip(app.View().RenderContent())
+		for _, want := range []string{"Northstar", "$8", "$40", "$0.025", "Aud"} {
+			if !strings.Contains(paint, want) {
+				t.Fatalf("width %d: filtered model missing %q in\n%s", w, want, paint)
+			}
+		}
+		if strings.Contains(paint, "Studio Reasoner") || app.ws.AgentModelIdentity(id).ModelID != "test-model" {
+			t.Fatalf("width %d: filtering did not isolate the visible choice or changed the saved model", w)
+		}
+		if w == 38 {
+			rowJourneyKey(t, app, tea.KeyEsc)
+			rowJourneyKey(t, app, tea.KeyEsc)
+			continue
+		}
+		rowJourneyKey(t, app, tea.KeyEnter)
+		if got := app.ws.AgentModelIdentity(id).ModelID; got != "northstar/northstar-multimodal-instruct-2026-12" {
+			t.Fatalf("selected model ID = %q", got)
+		}
+	}
+}
+
 func TestAgentHeaderShieldsAndCheckedModel(t *testing.T) {
 	models := []string{"beam"}
 	for i := range 34 {

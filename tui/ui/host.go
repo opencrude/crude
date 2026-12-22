@@ -1169,6 +1169,14 @@ func (h *Host) MarkLayout() {
 
 // FillRect is a paint helper: fills a rect in buf with a cell.
 func FillRect(buf *surface.CellBuffer, originX, originY int, r Rect, c cell.Cell) {
+	if c.Width == 1 {
+		// The surface handles clipping and repairs wide cells at both edges.
+		// Repeat ordinary backgrounds by row, not by individual cell writes.
+		r.X += originX
+		r.Y += originY
+		buf.FillRect(r.ToSurfaceRect(), c)
+		return
+	}
 	for y := 0; y < r.H; y++ {
 		for x := 0; x < r.W; x++ {
 			buf.Set(originX+r.X+x, originY+r.Y+y, c)

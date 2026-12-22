@@ -297,9 +297,8 @@ func ModelOptions(models []setting.ModelEntry) []FormOption {
 		}
 		row := modelChoice{columns: columns}
 		var details []string
-		if model.Decision {
-			details = append(details, "decision model")
-			columns.decision = true
+		if label != model.ID {
+			row.id = model.ID
 		}
 		if model.ContextWindow > 0 && model.MaxContextWindow > model.ContextWindow {
 			details = append(details, rendering.FormatTokens(model.ContextWindow)+" default", rendering.FormatTokens(model.MaxContextWindow)+" max")
@@ -312,16 +311,22 @@ func ModelOptions(models []setting.ModelEntry) []FormOption {
 			row.output = rendering.FormatTokens(model.MaxOutput)
 			details = append(details, row.output+" output")
 		}
-		if model.InputPrice > 0 || model.OutputPrice > 0 {
-			row.inputPrice = modelRate(model.InputPrice)
-			row.outputPrice = modelRate(model.OutputPrice)
-			details = append(details, row.inputPrice+"/"+strings.TrimPrefix(row.outputPrice, "$")+" per M")
+		for i, rate := range [...]float64{model.InputPrice, model.OutputPrice, model.CacheReadPrice} {
+			price := modelRate(rate)
+			if model.ListedPrices && i < 2 && rate == 0 {
+				price = "$0.00"
+			}
+			if price != "" {
+				row.prices[i] = price
+				label := strings.ToLower(modelRateLabels[i])
+				if i == 2 {
+					label = "cached read"
+				}
+				details = append(details, label+" "+price+" per 1M")
+			}
 		}
-		row.setCapabilities(model)
-		columns.measure(row)
-		if row.summary != "" {
-			details = append(details, strings.ToLower(row.summary))
-		}
+		details = append(details, row.setCapabilities(model)...)
+		columns.measure(label, row)
 		hasDetails = hasDetails || len(details) != 0
 		options = append(options, FormOption{
 			ID: model.ID, Label: label, Detail: strings.Join(details, TableSep), model: &row,
