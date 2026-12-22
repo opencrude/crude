@@ -197,7 +197,7 @@ func (m *App) openSessionYoloPanel() {
 	m.openSessionDecision(m.AgentView.ActiveID(), "YOLO", decision.Spec{
 		Purpose: "yolo", Title: warning + " Enable Full Access (YOLO) for this session?", Hint: "Use /yolo to restore the previous approval mode.",
 		Facts: []decision.Fact{
-			{Label: "Approval prompts", Value: "Allow pending and future requests"},
+			{Label: "Approval prompts", Value: "Allow current and future requests"},
 			{Label: "Commands / edits", Value: "No confirmation"},
 			{Label: "Hard blocks", Value: "Enforced"},
 			{Label: "Restore safeguards", Value: "Enforced"},

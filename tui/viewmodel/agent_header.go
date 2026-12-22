@@ -278,7 +278,7 @@ const fullAccessOverlay ui.OverlayID = "session-full-access"
 func (c *agentHeaderMenu) confirmFullAccess(m *App) {
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
 		Title: "Session access", Question: "Enable Full Access for this session?",
-		Detail:   "Allow pending and future commands and edits without asking. Hard blocks and restore safeguards still apply.",
+		Detail:   "Allow commands and edits without asking. This includes requests waiting for approval. Hard blocks and restore safeguards still apply.",
 		Severity: ui.ConfirmPromptWarning, Width: min(60, m.width-2), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{
 			{Label: "Enable Full Access", ActionID: ui.ConfirmActionYes},
