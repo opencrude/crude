@@ -532,7 +532,7 @@ its edits work the same on both.
   writes: an interior rewrite during growth can make line counts inaccurate.
   They never authorize a save against changed bytes. Markdown and Typst
   rebuild their context after the writer pauses.
-- **Go to line.** Ctrl+G, the viewer strip, the status row and the command
+- **Go to line.** Ctrl+G, the viewer strip, the position in the header and the command
   palette open the shared prompt. Enter a line, `line:column`, or a position
   such as `65%`. A line jump waits for the relevant counts. Percentages,
   Ctrl+Home and Ctrl+End do not wait for indexing. Back and Forward retain

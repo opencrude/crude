@@ -730,6 +730,17 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, m.openMenuFor(m.headerActionRect(msg.Action), m.terminalContextMenu(id))
 				}
 			}
+		case "viewer-position":
+			if _, _, current := m.activeHeaderContext(); current != msg.TargetID {
+				return m, nil
+			}
+			if pdf := m.activePDFView(); pdf != nil {
+				pdf.AskPage()
+				m.unfocus()
+				m.rootHost.MarkLayout()
+			} else if m.activeLargeView() != nil {
+				m.openGoToLine()
+			}
 		case "editor-position", "editor-problems", "editor-blame":
 			if ed := m.EditorState.Editor; ed != nil && msg.TargetID == "editor:"+m.EditorState.ActiveView {
 				switch msg.Action {
@@ -803,6 +814,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.showWorkspacePage(workspacehub.TabTools)
 		case "problems":
 			m.toggleWorkspacePanel(termdock.PanelProblems)
+		case readerGuestAction:
+			return m, m.visitGuest(nil)
 		case problemsChecksAction:
 			m.openProblemChecks()
 		case "terminals":

@@ -729,8 +729,8 @@ func (z *Requirements) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Result) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 8
-	o = append(o, 0x98)
+	// array header, size 9
+	o = append(o, 0x99)
 	o = msgp.AppendString(o, z.RequestID)
 	o = msgp.AppendString(o, z.OperationID)
 	o = msgp.AppendString(o, string(z.State))
@@ -766,6 +766,14 @@ func (z *Result) MarshalMsg(b []byte) (o []byte, err error) {
 			return
 		}
 	}
+	if z.Attachments == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Attachments)))
+		for za0002 := range z.Attachments {
+			o = msgp.AppendString(o, z.Attachments[za0002])
+		}
+	}
 	return
 }
 
@@ -781,8 +789,8 @@ func (z *Result) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 8 {
-		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
 		return
 	}
 	z.RequestID, bts, err = msgp.ReadStringBytes(bts)
@@ -896,6 +904,33 @@ func (z *Result) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Attachments = nil
+	} else {
+		var zb0005 uint32
+		zb0005, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Attachments")
+			return
+		}
+		if uint64(zb0005)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Attachments != nil && cap(z.Attachments) >= int(zb0005) {
+			z.Attachments = (z.Attachments)[:zb0005]
+		} else {
+			z.Attachments = make([]string, zb0005)
+		}
+		for za0002 := range z.Attachments {
+			z.Attachments[za0002], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Attachments", za0002)
+				return
+			}
+		}
+	}
 	o = bts
 	return
 }
@@ -921,6 +956,10 @@ func (z *Result) Msgsize() (s int) {
 		s += msgp.NilSize
 	} else {
 		s += z.Fault.Msgsize()
+	}
+	s += msgp.ArrayHeaderSize
+	for za0002 := range z.Attachments {
+		s += msgp.StringPrefixSize + len(z.Attachments[za0002])
 	}
 	return
 }

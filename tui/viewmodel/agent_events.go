@@ -392,6 +392,7 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 	if change.Effects.Done != nil || change.Effects.Error != nil {
 		m.dismissAgentPromptFor(change.AgentID)
 		m.handleSubPaneCompletion(change.AgentID)
+		m.endGuest(change.AgentID)
 	}
 	m.syncAgentWindowTabs()
 	if done := change.Effects.Done; done != nil {

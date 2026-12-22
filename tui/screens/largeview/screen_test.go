@@ -115,6 +115,7 @@ func (h *harness) frame() string {
 
 func (h *harness) paint() string {
 	b := h.s.Bounds()
+	h.s.Layout(ui.LayoutContext{}, b)
 	buf := surface.NewCellBuffer(b.W, b.H)
 	h.s.Paint(buf, 0, 0, ui.PaintContext{})
 	h.s.Live().Paint(buf, 0, 0, ui.PaintContext{})
@@ -168,11 +169,11 @@ func TestLargeScreenEditsFindsAndSaves(t *testing.T) {
 	data := bigDoc(60000)
 	h := newHarness(t, data)
 	text := h.frame()
-	if !strings.Contains(text, "Part 0") || !strings.Contains(text, "big.md") {
+	if !strings.Contains(text, "Part 0") || strings.Contains(text, "big.md") || h.s.Live().Bounds().H != h.s.Bounds().H {
 		t.Fatalf("the first screen is wrong:\n%s", text)
 	}
 	h.typeText("Hello ")
-	if text := h.frame(); !strings.Contains(text, "Hello") || !strings.Contains(text, "Unsaved") {
+	if text := h.frame(); !strings.Contains(text, "Hello") || !strings.Contains(h.s.Status(), "Unsaved") {
 		t.Fatalf("typing did not show:\n%s", text)
 	}
 	h.key(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
@@ -184,7 +185,7 @@ func TestLargeScreenEditsFindsAndSaves(t *testing.T) {
 	h.key(tea.KeyPressMsg{Code: tea.KeyEsc})
 	h.key(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	text = h.frame()
-	if strings.Contains(text, "Unsaved") || !strings.Contains(text, "Saved") {
+	if notice, attention := h.s.Notice(); strings.Contains(h.s.Status(), "Unsaved") || notice != "Saved" || attention {
 		t.Fatalf("save did not finish:\n%s", text)
 	}
 	h.files.mu.Lock()
@@ -195,7 +196,7 @@ func TestLargeScreenEditsFindsAndSaves(t *testing.T) {
 	}
 	// Undo after the save works over the new file.
 	h.key(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	if text := h.frame(); !strings.Contains(text, "Unsaved") {
+	if text := h.frame(); !strings.Contains(h.s.Status(), "Unsaved") {
 		t.Fatalf("undo after the save did nothing:\n%s", text)
 	}
 }

@@ -240,6 +240,17 @@ func (w *Window) GroupTabCount(group GroupID) int {
 	return count
 }
 
+// LastUsed returns the most recently selected tab that match accepts, or nil.
+func (w *Window) LastUsed(match func(Tab) bool) *Tab {
+	var found *Tab
+	for i := range w.tabs {
+		if tab := &w.tabs[i]; tab.activated > 0 && (found == nil || tab.activated > found.activated) && match(*tab) {
+			found = tab
+		}
+	}
+	return found
+}
+
 func (w *Window) GroupTabs(group GroupID) []Tab {
 	w.ensureGroups()
 	var tabs []Tab

@@ -37,4 +37,6 @@ type panesFeature struct {
 	// largeCloseAfterSave holds the large tabs that close when their
 	// save ends.
 	largeCloseAfterSave map[window.TabID]bool
+	// guests are the agents that work in documents now (reader_guest.go).
+	guests map[window.TabID]*readerGuest
 }

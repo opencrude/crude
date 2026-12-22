@@ -110,6 +110,7 @@ func (f *entryField) Paint(buf *surface.CellBuffer, x, y int, ctx ui.PaintContex
 
 func (s *Screen) initControls() {
 	id := func(part string) ui.ComponentID { return ui.NewID(s.ID(), part) }
+	s.initInk()
 	s.noteField = &entryField{ui.NewTextField(id("annotation-text"), s.tokens), s}
 	s.find = &entryField{ui.NewSearchInput(id("query"), s.tokens), s}
 	s.find.SetPlaceholder("Find in PDF")
@@ -208,6 +209,15 @@ func (s *Screen) layoutControls() {
 	}
 	area.H = min(1, area.H)
 	field.Layout(ctx, area)
+}
+
+// AskPage opens the row that takes a page number.
+func (s *Screen) AskPage() {
+	if s.doc != nil && len(s.info.Pages) > 0 && s.editing == nil {
+		s.stopPlacing()
+		s.openJump("")
+		s.refreshStatus()
+	}
 }
 
 func (s *Screen) openJump(value string) {

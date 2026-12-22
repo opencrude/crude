@@ -27,6 +27,7 @@
 # Environment:
 #   COLS ROWS PAINT_WAIT STEP_WAIT CRUDE_ARGS CRUDE_CWD CRUDE_BIN
 #   WT_PROFILE KEEP_OPEN NIRCMD CRUDE_CAPTURE_EVIDENCE
+#   AWAIT_SECONDS (how long await: waits, 30 by default)
 
 [CmdletBinding()]
 param(
@@ -1017,7 +1018,8 @@ ping -n 900 127.0.0.1 >nul
             Stop-CaptureVideo
         } elseif ($step -match "^await:(.*)$") {
             $marker = $Matches[1]
-            Wait-CaptureBoundary -WindowHandle $CaptureHwnd -LogPath $Log -Marker $marker
+            $patience = if ($env:AWAIT_SECONDS) { [int]$env:AWAIT_SECONDS } else { 30 }
+            Wait-CaptureBoundary -WindowHandle $CaptureHwnd -LogPath $Log -Marker $marker -TimeoutMilliseconds ($patience * 1000)
             Wait-Seconds $StepWait
             Save-Shot "await-$marker"
         } elseif ($step -match "^quit:(.*)$") {

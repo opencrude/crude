@@ -121,6 +121,10 @@ func TestStructuredToolArgumentsNeverBecomeTitlePayloads(t *testing.T) {
 	for _, tc := range []struct{ name, tool, args, want string }{
 		{"wait JSON", "agent_wait", `{"run_id":"run-8f21","extra":{"state":"running"}}`, "run-8f21"},
 		{"wait nested JSON string is not an identity", "agent_wait", `{"run_id":"{\"private\":\"not a run\"}"}`, ""},
+		{"reader picture", "crude_control", `{"command":"reader.picture","arguments":{"page":3}}`, "look at page 3"},
+		{"reader changes", "crude_control", `{"command":"reader.annotate","arguments":{"edits":[{"page":2,"svg":"<svg/>"},{"typst":"$x$"}]}}`, "write on page 2 · 2 changes"},
+		{"reader lines", "crude_control", `{"command":"reader.picture","arguments":{"line":1,"end_line":11}}`, "look at lines 1–11"},
+		{"other control", "crude_control", `{"command":"terminal.open","arguments":{"page":3}}`, "terminal.open"},
 		{"control JSON", "agent_control", `{"operation":"cancel","agent_id":"agent-8f21"}`, "cancel · agent-8f21"},
 		{"spawn normalized snapshot", "agent_start", "Inspect renderer", "Inspect renderer"},
 		{"spawn category", "agent_start", `{"category":"researcher","description":"Inspect renderer"}`, "Researcher · Inspect renderer"},

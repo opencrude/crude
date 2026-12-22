@@ -562,6 +562,36 @@ client profile. Use B to bookmark the page. Select text and press M. Check that
 C and X place a comment and a text box. A opens the list. Check the mark at
 both zoom levels. Closing the viewer must leave the source file unchanged.
 
+## Agent work on a page
+
+`TestLiveReaderAgent` in `./app` is a real model in the real interface. It has
+only Crude's own commands, a private home and a scanned exam of two pages that
+is made for the test, so a model must look at the page to read it. Build
+`go test -c ./app` and select it with `-CrudeBin`. Pass
+`-CrudeArgs '-test.run=^TestLiveReaderAgent$ -test.v -test.timeout=16m'` and set:
+
+- `CRUDE_READER_CONFIG`: the absolute path of a Crude `config.json`. The test
+  copies one account into memory, without its refresh token.
+- `CRUDE_READER_ACCOUNT`, `CRUDE_READER_MODEL` and, when the model has levels,
+  `CRUDE_READER_THINKING`.
+- `CRUDE_READER_TRACE`: a file for the commands and results as JSON lines. It is
+  written after a clean exit.
+- `AWAIT_SECONDS=300`, because `await:` waits for an answer.
+
+For a text document set `CRUDE_READER_FILE_TOOLS=1`, open `homework.typ` and ask
+for its answer and a correct formula. The model then has the file tools and no
+Full Access, so answer each request yourself. The live view must show the
+changes.
+
+Press Enter to trust the folder, open `exam.pdf`, return to the chat, ask and
+wait for `await:turn 1`. Try a strong and a small vision model. Check that the
+page opens beside the chat, that the note names the agent and its page, that
+the answer is on the page in the right place, and that the note and the frame
+go when the answer ends. Ask for a drawing on page 2: the view must go there.
+At 60×30 the chat stays and the footer has the note. Without a question, press
+D in the page for the ink palette and draw with each tool at 170×46, 60×30 and
+44×20. Each run uses the account's quota.
+
 ## Native image acceptance
 
 Windows Terminal 1.22+ can use Sixel for Crude's file-image tabs and native

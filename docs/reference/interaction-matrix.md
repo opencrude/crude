@@ -166,20 +166,24 @@ switching, palette, Ctrl+W, quit) work as in every tab.
 | Next or previous page | `]` / `[`; Ctrl+Page Down / Ctrl+Page Up; strip arrows | |
 | Text or page image | T; strip Text | The text view wraps the current page. Scans without text stay in image mode. Zoom and Fit show the page image. |
 | Reload | R or F5; strip Reload | Read the file again, including after a failed open |
-| Go to page | `:`, Ctrl+G or a digit, then a page number or label and Enter | Esc cancels. A page that does not exist says so |
+| Go to page | `:`, Ctrl+G or a digit, or click the page in the header; then a page number or label and Enter | Esc cancels. A page that does not exist says so |
 | Zoom | Ctrl+wheel at the pointer; `+`/`=` and `-`/`_`; strip Zoom in / Zoom out | `0` shows the actual size. The point under the pointer stays in place |
 | Fit | W fits the width (also the strip); F fits the page | |
 | Find | Ctrl+F or `/`; strip Find | Typing searches at once. Enter / Shift+Enter or F3 / Shift+F3 step; Alt+C match case, Alt+W whole word, Alt+R regular expression; Esc clears the find. The row also has previous, submit and close controls |
 | Select and copy | Drag from text; double-click a word; triple-click a line; Ctrl+A the page; Ctrl+C or Ctrl+Y copies | Drag past any edge to scroll. Both drag directions copy in document order. Esc clears the selection |
+| Ask Crude | Ctrl+K or strip **Ask Crude**; **Explain** and **Solve on the page** in Annotations | Asks about the selected text. Without a selection, drag over a part, or click two opposite corners. Enter takes all that shows. Esc cancels. The chat opens beside the page. |
 | Annotations | A or Annotations | Search, revisit, edit, move or delete marks. Ctrl+Z undoes a change. Ctrl+Shift+Z redoes it. The original PDF stays read-only. |
 | Bookmark | B or Bookmark page | Toggle a page bookmark. Rename it in Annotations. |
 | Highlight | M or Highlight selection | Mark a selection in text or page mode. Selection and Find remain independent. |
+| Draw | D or Draw; P pen, H marker, L line, A arrow, R box, O ellipse, E eraser; 1 to 7 color; S width | Drag on the page. A marker that starts on words highlights them. Scroll and zoom keys still work, but P, H, L, A, O and digits choose tools. Tab moves along the palette. Ctrl+K asks about what you drew around. Esc drops the stroke in progress, then closes the palette. |
+| Drawing | Draw it, or ask an agent for it | Click it to go to, rename, move, delete or ask about it. Drag over it to pan. Ctrl+Z undoes one stroke, or all the changes of one agent request. |
+| Agent at work | Click the note over the page or in the footer | Goes to the place where the agent works. The pages also follow the agent when you have not used the view for five seconds. |
 | Comment or text box | C or X, or use Annotations | Click a page or press Enter to place the note. Type and press Enter to save. Esc cancels. A comment on selected text uses the selection. |
 | Pan | Drag a margin, figure or scan. **P** or **Drag to pan** lets you drag anywhere, even over text and links. | **P** or Esc leaves Pan. Alt+drag, right-drag and middle-drag also pan. A right press with selected text offers Copy selection. Zoom past Fit width to move sideways. |
 | Check figure colors | **I** or **Show original colors** | Compare the printed page with the dark view. Press **I** again to return. Keeps the same position, zoom and selection. Only affects this pane. |
 | Follow a link | Click | An internal link scrolls to its place; a web link opens with the shell's link policy |
 | Contents | O; strip Contents | Up/Down or J/K select, Enter or a click opens, Esc closes. Drag the panel edge to change its width. "This PDF has no contents" when it has no outline |
-| Password | Type it in the status row, then Enter | Shown as dots |
+| Password | Type it in the row above the page, then Enter | Shown as dots |
 | Scrollbar | Click or drag | |
 | Tool strip | Tab / Shift+Tab move along the buttons; Enter or Space presses | View keys still work while a button has focus |
 | Close | Esc or Ctrl+W | Esc first clears a selection |

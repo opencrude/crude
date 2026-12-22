@@ -58,7 +58,7 @@ func TestAnnotationsInTextAndImage(t *testing.T) {
 			t.Fatal("box is not visible")
 		}
 		menu := h.key("a").Action.Payload.(NotesMenu)
-		if !menu.Current() || len(menu.Menu.Sections) != 2 || len(menu.Menu.Sections[1].Items) != 4 {
+		if !menu.Current() || len(menu.Menu.Sections) != 3 || len(menu.Menu.Sections[2].Items) != 4 {
 			t.Fatal("menu does not include every mark")
 		}
 		h.send(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})

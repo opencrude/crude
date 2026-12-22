@@ -486,6 +486,7 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 			g.add(view.screen, body)
 		}
 	}
+	m.addGuestNote(g, tab)
 }
 
 func paneHasNode(n *window.PaneNode, id uint64) bool {

@@ -271,6 +271,19 @@ func (e *Editor) TopLine() float64 {
 	return float64(line) + float64(min(max(0, e.wrapOffset), count-1))/float64(count)
 }
 
+// VisibleLines are the first and last source lines in the view, from zero.
+func (e *Editor) VisibleLines() (first, last int) {
+	rows := max(1, e.bodyHeight())
+	if !e.usesRows() {
+		first = max(0, e.scrollY)
+		return first, max(first, min(e.LineCount(), first+rows)-1)
+	}
+	p := e.prepareRows()
+	first, _ = p.at(e.scrollRow())
+	last, _ = p.at(e.scrollRow() + rows - 1)
+	return first, last
+}
+
 // ScrollToLine puts a source line, which may be fractional, at the top of
 // the view without moving the caret, as TopLine reads it back.
 func (e *Editor) ScrollToLine(line float64) {

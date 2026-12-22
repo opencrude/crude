@@ -89,7 +89,8 @@ type Screen struct {
 	dragX, dragY int
 
 	status, tabTitle string
-	// The scene status scrolls with the figure in a notebook.
+	// The status row stands above a figure in a notebook and scrolls with it.
+	// The shell's header shows the status of a scene in a tab.
 	statusRow, statusRoom int
 	buttons               [4]*sceneButton
 	children              []panelchrome.ViewerTool
@@ -212,12 +213,21 @@ func (s *Screen) Close() {
 	s.worker.close()
 }
 
-// SetTabTitle keeps the file name out of the status line when its tab
-// already shows it. Embedded notebook figures retain their own titles.
+// SetTabTitle tells the scene that a tab shows it under this title. The
+// status then has no row and does not repeat the title. Notebook figures keep
+// both.
 func (s *Screen) SetTabTitle(title string) { s.tabTitle = title }
 
-// Status describes the scene in its pane.
-func (s *Screen) Status() string { return s.status }
+// Status describes the scene.
+func (s *Screen) Status() string {
+	if s.tabTitle != "" && s.scene != nil && s.tabTitle == s.scene.Title {
+		return strings.TrimPrefix(s.status, s.tabTitle+" · ")
+	}
+	return s.status
+}
+
+// Notice returns no message: a scene's actions show their own result.
+func (s *Screen) Notice() (text string, attention bool) { return "", false }
 
 // SetTokens applies theme tokens. A new background draws a new frame; the
 // same tokens again, as a shell sets them on every layout, draw nothing.
@@ -242,7 +252,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-// Layout places the status above the scene beside the tool strip. A new
+// Layout places the scene beside the tool strip. A new
 // size draws a new frame; a burst of sizes, as in a divider drag, draws
 // motion frames until it settles.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
@@ -260,8 +270,11 @@ func (s *Screen) LayoutSlice(ctx ui.LayoutContext, r ui.Rect, first, height int)
 	s.SetBounds(r)
 	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: r.H}, s.children)
 	_, inner := ui.ContentInset(body.W, s.tokens.PadLR())
-	s.statusRow, s.statusRoom = -first, inner
-	s.viewport = ui.Rect{X: body.X, Y: min(1, height) - first, W: body.W, H: max(0, height-1)}
+	top := 0
+	if s.statusRow, s.statusRoom = -first, 0; s.tabTitle == "" {
+		top, s.statusRoom = min(1, height), inner
+	}
+	s.viewport = ui.Rect{X: body.X, Y: top - first, W: body.W, H: max(0, height-top)}
 	if s.key() != s.requested {
 		s.request(s.step())
 	}
@@ -355,7 +368,7 @@ func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlac
 	return out
 }
 
-// Paint draws the toolbar row's status, the frame and the empty or loading
+// Paint draws a figure's status row, the frame and the empty or loading
 // message.
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := s.Bounds()
@@ -369,11 +382,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	pad += s.viewport.X
 	muted := s.tokens.Color(ui.ColorMuted)
 	if s.statusRoom > 0 && s.scene != nil && s.statusRow >= 0 && s.statusRow < r.H {
-		text := s.status
-		if s.tabTitle != "" && s.tabTitle == s.scene.Title {
-			text = strings.TrimPrefix(text, s.tabTitle+" · ")
-		}
-		buf.WriteString(ox+pad, oy+s.statusRow, rendering.TruncateVisual(text, s.statusRoom, "…"), muted, bg, 0)
+		buf.WriteString(ox+pad, oy+s.statusRow, rendering.TruncateVisual(s.status, s.statusRoom, "…"), muted, bg, 0)
 	}
 	v := s.viewport
 	if v.Empty() {

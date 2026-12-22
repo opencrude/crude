@@ -232,14 +232,21 @@ tab title is `pdf:` and the file path, and the tab shows the file's icon and
 name.
 
 The page view fits the width at first. The left tool strip has Find,
-Contents, Annotations, Bookmark page, Highlight selection, zoom, Drag to pan, Show original colors, Fit width, Fit page, Go to page, previous and next page,
+Contents, Ask Crude, Draw, Annotations, Bookmark page, Highlight selection, zoom, Drag to pan, Show original colors, Fit width, Fit page, Go to page, previous and next page,
 text or image, Copy selection and Reload. Pan, theme colors and text show
 what the next click does. Fit width and Fit page use distinct icons. The
 first and last pages disable the corresponding arrow. Copy requires a selection.
-PDF and 3D views show status in the pane, not again above the tabs. The PDF
-status shows the page,
-its printed label when available, and the zoom or text mode. See the
-[interaction matrix](interaction-matrix.md#pdf-view).
+See the [interaction matrix](interaction-matrix.md#pdf-view).
+
+A file view keeps its pane for content and tools. This applies to PDF, 3D,
+picture and large text tabs. Its status is at the right of the shell's header,
+as the caret position of a text file is. For a PDF this is the page, its
+printed label when available, and the zoom or text mode; click it to go to a
+page. Results, instructions and failures are at the left of the footer
+(`documentViewer` in `tui/viewmodel/status_overview.go`). The pane gives a row
+to a search, a page number, a password or a note only while the user types in
+it. The pages under that row do not move. A figure in a notebook keeps its
+status row, because it is one of many.
 
 Kitty and Sixel use full-resolution image tiles. The view moves the window of
 visible placeholder cells, not the size of the image. The tiles in view are
@@ -276,6 +283,36 @@ Without a private profile or stable range version, the viewer says **This tab
 only**. A replacement version starts with its own notes. The page view places
 comments and boxes in PDF points. Use **Annotations** to revisit them in text
 mode. See [PDF view](interaction-matrix.md#pdf-view) for the controls.
+
+An agent can also annotate, with the
+[reader commands](control-contract.md#reader-commands). Its drawings are SVG,
+such as a sketch, or typeset Typst, such as a worked solution. They stay sharp
+at each zoom and take the theme's colors as printed ink does. A drawing keeps
+its Typst source, so an agent can correct it later. Click a drawing for its
+menu, or drag over it to move the page. One drawing can use 2 MiB, and the
+annotations of one PDF 12 MiB.
+
+**Draw** opens the ink palette under the page (`ink_palette.go`): pen, marker,
+line, arrow, box, ellipse and eraser, seven crayons, three widths, Undo, Redo
+and Ask Crude. The crayon in use stands higher, and the tool in use has its
+color. A wide pane has the palette in three rows, a narrow one stacks it, and a
+short one keeps one row in which the color and the width step. The strokes of
+one visit join one drawing for each page, so a word or a sketch moves, deletes
+and answers as one thing, while Undo and the eraser take one stroke. A marker
+that starts on words highlights exactly those words in its color. Crayon colors
+are in `tui/theme/ink.go`. They adapt to a dark page as printed ink does. An
+agent's illustration whose colors are its subject keeps its colors.
+
+**An agent at work** is a guest in the document (`reader_guest.go`,
+`pdfview/guest.go`). Thin corners frame the place, and a one-row note over the
+top right of the page names the agent, its action and the page. When the
+agent's own chat covers the document, the document opens beside that chat, one
+time for each question and only where both have room. The chat keeps the
+keyboard. When no pane shows the document, the same words are in the footer;
+click them to go to the place. The pages follow the agent only while the user
+rests: not in the five seconds after input, and not during a selection, a
+search, a drawing or an open field. The note and the frame end with the
+agent's turn.
 
 Find searches the text layer in the background, starting at the current page.
 It supports case, whole words and regular expressions. The image shows all
@@ -1072,7 +1109,14 @@ the layout is cached between asks.
   `finishAskChat`). Chips wait while the chat's saved draft is still loading,
   because a draft that changes first would discard its saved text
   (`flushAskChips` runs from `applyComposerDraft`).
-- Guarded by `tui/viewmodel/ask_crude_test.go`.
+- **PDF pages.** Ctrl+K takes the selected text. Without a selection the user
+  marks a part with a drag or two clicks, or presses Enter for all that shows.
+  Text goes to the chat as text with its place, a marked part as a picture in
+  the printed colors. **Annotations** adds **Explain** and **Solve on the
+  page**, which are prepared prompts. `reader.inspect` lists the parts that
+  were asked about, so the agent can answer beside them.
+- Guarded by `tui/viewmodel/ask_crude_test.go`, `ask_pdf_test.go` and
+  `tui/screens/pdfview/ask_test.go`.
 
 ## Git and local comparisons
 

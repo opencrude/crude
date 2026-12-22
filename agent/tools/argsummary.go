@@ -214,7 +214,7 @@ func SummarizeArgs(tool, argsStr string) string {
 	case "crude_commands":
 		return ExtractArg(argsStr, "query")
 	case "crude_control":
-		return ExtractArg(argsStr, "command")
+		return controlOperand(argsStr)
 	case "agent_update_claims", "agent_configure":
 		return ExtractArg(argsStr, "agent_id")
 	case "agent_narrow_claims":
@@ -424,4 +424,57 @@ func truncateLabel(value string, limit int) string {
 		return value
 	}
 	return string(runes[:limit-1]) + "…"
+}
+
+// controlOperand names a Crude operation. An agent that works in the user's
+// document says what it does there and where.
+func controlOperand(args string) string {
+	command := ExtractArg(args, "command")
+	action, reader := strings.CutPrefix(command, "reader.")
+	if !reader {
+		return command
+	}
+	var in struct {
+		Arguments struct {
+			Page  int    `json:"page"`
+			Line  int    `json:"line"`
+			Last  int    `json:"end_line"`
+			Find  string `json:"find"`
+			Edits []struct {
+				Page int `json:"page"`
+			} `json:"edits"`
+		} `json:"arguments"`
+	}
+	_ = json.Unmarshal([]byte(args), &in)
+	at := "the open document"
+	if in.Arguments.Page > 0 {
+		at = fmt.Sprintf("page %d", in.Arguments.Page)
+	} else if in.Arguments.Last > in.Arguments.Line {
+		at = fmt.Sprintf("lines %d–%d", max(1, in.Arguments.Line), in.Arguments.Last)
+	} else if in.Arguments.Line > 0 {
+		at = fmt.Sprintf("line %d", in.Arguments.Line)
+	}
+	switch action {
+	case "inspect", "picture":
+		return "look at " + at
+	case "text":
+		if in.Arguments.Find != "" {
+			return "find \"" + in.Arguments.Find + "\""
+		}
+		return "read " + at
+	case "annotations":
+		return "list annotations"
+	case "go":
+		return "show " + at
+	case "annotate":
+		edits := in.Arguments.Edits
+		if len(edits) > 0 && edits[0].Page > 0 {
+			at = fmt.Sprintf("page %d", edits[0].Page)
+		}
+		if len(edits) > 1 {
+			at += fmt.Sprintf(" · %d changes", len(edits))
+		}
+		return "write on " + at
+	}
+	return command
 }

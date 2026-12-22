@@ -42,7 +42,7 @@ func (s *Screen) annotationAction(action string) ui.EventResult {
 		s.notice = "Wait for annotations to load."
 		return painted
 	}
-	s.placing = ""
+	s.stopPlacing()
 	s.outlineOpen = false
 	s.jumping = false
 	s.finding = false
@@ -65,6 +65,11 @@ func (s *Screen) annotationAction(action string) ui.EventResult {
 			return painted
 		}
 		s.ClearCopySelection()
+		if s.ink.on {
+			for _, n := range notes {
+				n.Color = uint8(s.ink.color) + 1
+			}
+		}
 		b.change(nil, notes...)
 		s.notice = "Text highlighted"
 	case commentAction, boxAction:
@@ -92,6 +97,14 @@ func (s *Screen) annotationAction(action string) ui.EventResult {
 	return noteLayoutResult()
 }
 
+func (s *Screen) menuAction(action string) {
+	if action == inkAction {
+		s.toggleInk()
+		return
+	}
+	s.annotationAction(action)
+}
+
 func noteLayoutResult() ui.EventResult {
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 }
@@ -99,6 +112,7 @@ func noteLayoutResult() ui.EventResult {
 func (s *Screen) placeNote(kind noteKind, old *annotation) {
 	s.clearSelection()
 	s.hand = false
+	s.stopPlacing()
 	s.placing = kind
 	s.moving = old
 	s.reading.choice = pageImage
@@ -122,8 +136,10 @@ func (s *Screen) dropNote(x, y int) ui.EventResult {
 	s.placing = ""
 	s.moving = nil
 	if old != nil {
-		n.Text = old.Text
-		if s.notes.change(old, n) {
+		moved := *old
+		moved.Page, moved.X, moved.Y = n.Page, n.X, n.Y
+		moved.moveInk(n.X-old.X, n.Y-old.Y)
+		if s.notes.change(old, &moved) {
 			s.notice = "Annotation moved"
 		} else {
 			s.notice = "This note changed. Open Annotations again."
@@ -138,7 +154,7 @@ func (s *Screen) editNote(n, old *annotation) {
 	s.selectedPages = nil
 	s.editing = n
 	s.originalNote = old
-	s.placing = ""
+	s.stopPlacing()
 	s.finding = false
 	s.outlineOpen = false
 	s.jumping = false
@@ -183,8 +199,8 @@ func (s *Screen) revealNote(n *annotation) {
 	s.outlineOpen = false
 	s.finding = false
 	s.jumping = false
-	s.placing = ""
-	if n.Kind == comment || n.Kind == textBox || n.Kind == highlightNote {
+	s.stopPlacing()
+	if n.Kind != bookmark {
 		s.reading.choice = pageImage
 	}
 	x, y := s.layout.toDoc(n.Page, n.X, n.Y)
@@ -245,12 +261,16 @@ func (s *Screen) noteMenu(only *annotation) ui.EventResult {
 			disabled           bool
 		}{
 			{label, "B", bookmarkAction, false}, {"Highlight selection", "M", markAction, !s.HasActiveSelection()},
-			{"Add comment", "C", commentAction, false}, {"Add text box", "X", boxAction, false},
+			{"Draw", "D", inkAction, false}, {"Add comment", "C", commentAction, false}, {"Add text box", "X", boxAction, false},
 			{"Undo annotation", "Ctrl+Z", "ctrl+z", len(b.undo) == 0}, {"Redo annotation", "Ctrl+Shift+Z", "ctrl+shift+z", len(b.redo) == 0},
 		} {
-			actions = append(actions, ui.ContextMenuItem{Label: spec.label, Detail: spec.key, Disabled: !b.ready || spec.disabled, Action: func() { s.annotationAction(spec.action) }})
+			actions = append(actions, ui.ContextMenuItem{Label: spec.label, Detail: spec.key, Disabled: !b.ready || spec.disabled, Action: func() { s.menuAction(spec.action) }})
 		}
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: actions})
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
+			{Label: "Ask Crude", Detail: ui.FormatShortcut(ui.AskCrudeKey), Action: func() { s.askFrom(AskChat) }},
+			{Label: "Explain", Action: func() { s.askFrom(AskExplain) }},
+			{Label: "Solve on the page", Action: func() { s.askFrom(AskSolve) }},
+		}}, ui.ContextMenuSection{Items: actions})
 	}
 	notes := slices.Clone(b.items)
 	if only != nil {
@@ -270,7 +290,7 @@ func (s *Screen) noteMenu(only *annotation) ui.EventResult {
 		}
 		edit := "Edit"
 		switch n.Kind {
-		case bookmark:
+		case bookmark, drawing:
 			edit = "Rename"
 		case highlightNote:
 			edit = "Edit comment"
@@ -279,8 +299,11 @@ func (s *Screen) noteMenu(only *annotation) ui.EventResult {
 			}
 		}
 		opts := []ui.ContextMenuItem{{Label: "Go to page", Action: func() { s.revealNote(n) }}, {Label: edit, Action: func() { s.revealNote(n); s.editNote(n, n) }}}
-		if (n.Kind == textBox || n.Kind == comment) && len(n.Boxes) == 0 {
+		if (n.Kind == textBox || n.Kind == comment || n.Kind == drawing) && len(n.Boxes) == 0 {
 			opts = append(opts, ui.ContextMenuItem{Label: "Move", Action: func() { s.revealNote(n); s.placeNote(n.Kind, n) }})
+		}
+		if n.Kind == drawing || len(n.Boxes) > 0 {
+			opts = append(opts, ui.ContextMenuItem{Label: "Ask Crude", Action: func() { s.askNote(n) }})
 		}
 		opts = append(opts, ui.ContextMenuItem{Label: "Delete", Action: func() { b.change(n); s.notice = "Annotation removed. Ctrl+Z to undo." }})
 		sub := ui.QuickMenu(label, opts...)

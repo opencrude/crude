@@ -158,6 +158,9 @@ budget, and it shows a trace, not a document.
   geometry and background distinguish pixels. Highlights never change the
   clean raster. Private PDF highlights use the same patches, with a separate
   page index and lazy scale projection. Text mode uses flat rune style runs.
+  A drawing (`imagepreview.Artwork`) is a normalized SVG. Each tile draws only
+  its own part at the current scale, before the page takes the theme's colors.
+  `TypesetArtwork` compiles Typst once, when the drawing is made.
   The private profile stores versioned JSON in `document_notes_v1` with an
   attachment check and revision comparison. The writer coalesces pending edits
   and joins the shell I/O lifetime. Only committed annotations enter this store.
@@ -488,8 +491,10 @@ read: its Preview is the live editor (`markdownlive.View`, see
   `TestFindHighlightsEveryMatchAndSteps`, `TestSelectCopyAndWordClick`,
   `TestAnnotationsInTextAndImage`, `TestNotesSaveAcrossCloseAndRejectReplacement`,
   `TestNativePageContinuity`, `TestNativeHighlightKeepsCleanPage`,
-  `TestSixelScrollAndDragSelection`
-  (`tui/screens/pdfview`), `TestPDFFileTreeJourneyOpensReadOnlyPageTab`,
+  `TestSixelScrollAndDragSelection`, `TestAgentReadsAnswersAndChecksThePage`,
+  `TestAgentBatchIsAllOrNothing` and `TestAskMarksAPartWithADragOrTwoClicks`
+  (`tui/screens/pdfview`), `TestConnectedAgentAnswersOnThePDFTheUserReads`,
+  `TestReaderPicturesShowHowTextDocumentsDraw`, `TestPDFFileTreeJourneyOpensReadOnlyPageTab`,
   `TestPDFFileGraphicsFollowTheTerminal` (`tui/viewmodel`) and the engine,
   range source and fuzz tests in `tui/pdfdoc`.
 - `TestFilterMapsPaperAndInkToTheTheme`, `TestAnalysisChoosesHowAPictureAdapts`,

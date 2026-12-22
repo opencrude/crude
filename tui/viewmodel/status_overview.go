@@ -18,7 +18,6 @@ import (
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/panelchrome"
-	"crude/tui/screens/pdfview"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/shellheader"
@@ -267,6 +266,8 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 			action = "editor-position"
 		case strings.HasPrefix(target, "terminal:"):
 			action = "terminal-controls"
+		case m.activePDFView() != nil || m.activeLargeView() != nil:
+			action = "viewer-position"
 		}
 		if context != "" {
 			segments = append(segments, shellheader.Segment{Text: context, Role: ui.ColorMuted, Action: action, TargetID: target, Priority: 1})
@@ -430,13 +431,8 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 	if screen := m.mainTerminalOwnsKeys(); screen != nil {
 		return m.terminalHeaderContext(screen.TermID())
 	}
-	if img := m.activeImageView(); img != nil {
-		return img.Status(), "", m.Win.ActiveTab().Title
-	}
-	// PDF and scene status belongs to the pane, including split and floating
-	// views. Keep the target but do not repeat it above the file tab.
-	if m.activeSceneView() != nil || m.activePDFView() != nil {
-		return "", "", m.Win.ActiveTab().Title
+	if viewer := m.activeViewer(); viewer != nil {
+		return viewer.Status(), "", "viewer:" + m.Win.ActiveTab().Title
 	}
 	if path := m.EditorState.ActiveView; path != "" && m.EditorState.Editor != nil {
 		ed := m.EditorState.Editor
@@ -458,6 +454,30 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 		return "", "", "agent:" + id
 	}
 	return "", "", ""
+}
+
+// documentViewer is a file tab that shows more than text. Its pane keeps the
+// tools and the content: the header has its status and the footer its notices,
+// as they do for a text file.
+type documentViewer interface {
+	Status() string
+	Notice() (text string, attention bool)
+}
+
+func (m *App) activeViewer() documentViewer {
+	if v := m.activePDFView(); v != nil {
+		return v
+	}
+	if v := m.activeLargeView(); v != nil {
+		return v
+	}
+	if v := m.activeSceneView(); v != nil {
+		return v
+	}
+	if v := m.activeImageView(); v != nil {
+		return v
+	}
+	return nil
 }
 
 func (m *App) terminalHeaderContext(id string) (context, metrics, target string) {
@@ -534,8 +554,16 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	} else if working > 0 {
 		workspaceHue = ui.ColorAccent2
 	}
-	// Five destinations and up to three Workspace counts.
-	segments := append(make([]shellfooter.Segment, 0, 8), []shellfooter.Segment{
+	// Five destinations and the Workspace counts that are not zero. Every
+	// frame builds this list, so it reserves no unused segment.
+	servers := len(m.capabilities.activity.servers)
+	size := 5
+	for _, count := range [...]int{unread, running, servers} {
+		if count != 0 {
+			size++
+		}
+	}
+	segments := append(make([]shellfooter.Segment, 0, size), []shellfooter.Segment{
 		{Text: problemText, Icon: problemIcon, FillRole: problemRole, Attention: problemAttention, Pill: true, Active: active == termdock.PanelProblems, Action: "problems", Priority: 1},
 		{Text: terminalText, Icon: terminalIcon, FillRole: mapBool(terminalCount > 0, ui.ColorSuccess, ui.ColorDiffHunk), Attention: terminalCount > 0, Pill: true, Active: active == termdock.PanelTerminal, Action: "terminals", Priority: 1},
 		{Text: "Git", Icon: gitIcon, FillRole: ui.ColorStatusGit, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
@@ -568,7 +596,7 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	}
 	indicator(unread, "Notices", "\uf0f3", "workspace.notices", -3)
 	indicator(running, "Jobs", "\uf0ae", "workspace.jobs", -4)
-	indicator(len(m.capabilities.activity.servers), "MCP servers", "@", "workspace.tools", -2)
+	indicator(servers, "MCP servers", "@", "workspace.tools", -2)
 	return segments
 }
 
@@ -580,6 +608,16 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 	// An update the user can act on leads the guidance group.
 	if update, ok := m.updateFooterSegment(); ok {
 		segments = append(segments, update)
+	}
+	// The document that the user works in answers first.
+	if viewer := m.activeViewer(); viewer != nil && m.focusTarget() == FocusInput && m.focusedPopup() == nil && !m.terminalOwnsKeys() {
+		if text, attention := viewer.Notice(); text != "" {
+			role := ui.ColorMuted
+			if attention {
+				role = ui.ColorWarning
+			}
+			return append(segments, shellfooter.Segment{Text: text, Role: role, Priority: 0})
+		}
 	}
 	// A completed action takes precedence over instructions for doing it.
 	// This also gives a notice first claim on the narrow left rail.
@@ -609,6 +647,9 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 		}
 		segments = append(segments, shellfooter.Segment{Text: strings.TrimSuffix(status.Text, ":"), Role: role, Action: problemsChecksAction, Priority: 0})
 		return segments
+	}
+	if note, ok := m.guestFooter(); ok {
+		return append(segments, note)
 	}
 	if len(segments) == 0 {
 		if hint := m.settingsFooterHint(); hint.Text != "" && m.keyHintsShown() {
@@ -724,8 +765,8 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 	if m.activeSceneView() != nil && m.focusTarget() == FocusInput {
 		return modelViewerHelpSegments()
 	}
-	if m.activePDFView() != nil && m.focusTarget() == FocusInput {
-		return pdfview.HelpSegments()
+	if pdf := m.activePDFView(); pdf != nil && m.focusTarget() == FocusInput {
+		return pdf.HelpSegments()
 	}
 	if m.activeLargeView() != nil && m.focusTarget() == FocusInput {
 		return largeHelpSegments()

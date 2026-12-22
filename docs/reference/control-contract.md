@@ -146,6 +146,62 @@ Inspection of a masked text field must not expose its value.
   Admission is not completion. Read status and then the new document revision.
   These actions do not install kernels or authorize sending code to a server.
 
+## Reader commands
+
+An agent works in the document that the user reads, in the shell that sent the
+request. `tui/viewmodel/control_reader.go` picks the tab and checks the fences.
+The view does the work (`tui/screens/pdfview/agent.go` for a PDF).
+
+- `reader.inspect` reports the document, its visible part, the selection, the
+  caret of a text file and the parts that the user asked about, newest last.
+  Without `tab_id`, a document that a pane shows comes first, then the one used
+  last: in a narrow window the chat covers the page. The other commands follow
+  the same rule. It also lists the open documents.
+- `reader.text` reads the lines of a PDF page with their places, or finds text
+  from a page to the end. Case and line breaks do not matter.
+- `reader.picture` returns a page or a part of it in the printed colors, at up
+  to 1568 pixels a side, with the selection and all annotations. `grid` adds
+  lines that are labeled in points. For Markdown it draws the formulas and
+  diagrams of the lines and names each one that has an error. For Typst it
+  compiles the lines after the rules before them; from line 1 the document
+  keeps its own pages. SVG files draw whole.
+- `reader.annotations` lists marks with their IDs, places, text and Typst
+  source.
+- `reader.go` shows a page, an area or a line. It opens a document that the
+  agent's chat covers beside that chat, or selects the tab in its own pane when
+  there is no room. It keeps the selection, the caret and the focus of other
+  panes. It does not move a page on which the user is selecting or writing. A
+  zoom that would cut the sides of the area gives way to the pane.
+- `reader.annotate` adds, updates and deletes private annotations. The PDF
+  file never changes. A batch of up to 64 edits is checked and drawn off Update
+  first, then applied or refused as one, and is one Undo for the user. Each
+  mark keeps the name of its agent, and the footer says what changed. When the
+  batch writes or draws, the reply has a picture of the place, so the agent
+  sees a wrong place or an overlap without another request. A text box is a
+  short note; mathematics and longer text are drawings with Typst. A refused
+  SVG names the line and the mistake.
+
+`reader.text` with a page, `reader.picture`, `reader.go` and `reader.annotate`
+show the user where the agent works; see
+[an agent at work](main-view-panes.md#pdf-files). An agent does not need
+`reader.go` before it writes.
+
+Places are points from the page's top left: `[left, top, right, bottom]`.
+Pages and lines count from 1. `reader.go` and `reader.annotate` need the
+revision and open epoch from `reader.inspect`, not from `shell.inspect`. The
+epoch includes the tab, so the fence of one document cannot open another. An
+annotation that the user changed or is changing meanwhile refuses the batch.
+Text files have no annotations: agents edit them with their file tools, which
+share the open document, its Undo and its saves.
+
+A picture is stored as an attachment of the calling agent's session, and the
+result carries only its identity in `attachments`, at most four. The session
+sends the content under the model's own media rules, and the user can open it
+from the chat. A caller without a session in the workspace gets no picture.
+
+Every shell command accepts the session identity that an agent's request always
+carries, also when the command has no session of its own.
+
 ## Exact identity and admission
 
 Targets retain logical workspace, optional execution/session/resource identities

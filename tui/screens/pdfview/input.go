@@ -65,6 +65,9 @@ func (s *Screen) scrollBy(dx, dy float64, animate bool) {
 
 // scrollTo moves the view to document pixel (x, y).
 func (s *Screen) scrollTo(x, y float64, animate bool) {
+	if s.entryRow() != (s.entryRows > 0) {
+		s.layoutViewport() // a jump that closes its own row
+	}
 	s.targetX, s.targetY = x, y
 	s.clampTarget()
 	if animate && s.graphics == tea.ImageSixel && s.sixelCopy && s.targetX == s.scrollX &&
@@ -222,16 +225,22 @@ func (s *Screen) revealMatch(i int) {
 func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
 	s.cancelLabel()
 	if s.placing != "" {
-		s.placing = ""
-		s.moving = nil
+		s.stopPlacing()
 		s.notice = ""
 	}
 	if s.editing != nil && action.ID != submitAction && action.ID != backAction {
 		return painted
 	}
+	if strings.HasPrefix(action.ID, inkAction+".") {
+		return s.inkCommand(action.ID)
+	}
 	switch action.ID {
 	case NotesAction, bookmarkAction, markAction, commentAction, boxAction:
 		return s.annotationAction(action.ID)
+	case askPartAction:
+		return s.ask(AskChat)
+	case inkAction:
+		return s.toggleInk()
 	case textAction:
 		return s.toggleText()
 	case nextPageAction, prevPageAction:
@@ -333,13 +342,16 @@ func (s *Screen) PasteText(text string) {
 }
 
 // Handle takes keys, the pointer and pastes. Opening or closing an entry
-// row repaints the status row it takes over.
+// row gives or takes the first row of the pages.
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.IsKey() || evt.Kind == ui.EventMouseClick || evt.Kind == ui.EventMouseWheel {
 		s.cancelLabel()
 	}
 	rows := s.entryRow()
 	res := s.handle(ctx, evt)
+	if res.Handled && evt.Kind != ui.EventMouseMotion || s.selecting || s.panning {
+		s.touched = s.now()
+	}
 	if res.Handled {
 		s.updateTools()
 	}
@@ -391,7 +403,7 @@ func (s *Screen) handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 				return painted
 			}
 		case tea.BlurMsg:
-			if s.selecting || s.panning {
+			if s.selecting || s.panning || s.asking.marking || s.ink.drawing() {
 				s.CancelPointerCapture()
 				return painted
 			}
@@ -403,23 +415,34 @@ func (s *Screen) handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 // CancelPointerCapture ends a drag.
 func (s *Screen) CancelPointerCapture() {
 	s.reading.area.CancelPointerCapture()
-	s.selecting, s.panning = false, false
+	s.selecting, s.panning, s.pressed = false, false, nil
+	s.asking.marking = false
+	s.ink.cancel()
 }
 
 func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
+	drawing := s.ink.drawing()
 	s.CancelPointerCapture()
+	if drawing && k.String() == "esc" {
+		return s.moved() // the first Esc drops the stroke, not the palette
+	}
 	if s.placing != "" {
 		switch k.String() {
 		case "esc":
-			s.placing = ""
-			s.moving = nil
+			s.stopPlacing()
 			s.notice = ""
 			return s.moved()
 		case "ctrl+f", "/", "ctrl+g", ":", "o", "t", "p", "a", "1", "2", "3", "4", "5", "6", "7", "8", "9":
-			s.placing = ""
-			s.moving = nil
+			s.stopPlacing()
 			s.notice = ""
-		case "enter":
+		case "enter", ui.AskCrudeKey:
+			if s.placing == askArea {
+				return s.askShown()
+			}
+			if k.String() != "enter" {
+				s.stopPlacing()
+				break
+			}
 			return s.dropNote(s.viewport.X+s.viewport.W/2, s.viewport.Y+s.viewport.H/2)
 		}
 	} else {
@@ -453,6 +476,13 @@ func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResul
 		}
 		return ui.EventResult{}
 	}
+	if s.ink.on && s.placing == "" && !s.outlineOpen && !s.entryRow() {
+		if res, ok := s.inkKey(k.String()); ok {
+			return res
+		}
+	} else if k.String() == "d" {
+		return s.toggleInk()
+	}
 	if s.reading.page != nil {
 		if res := s.readKey(ctx, k); res.Handled {
 			return res
@@ -466,6 +496,8 @@ func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResul
 	page := float64(max(1, s.viewport.H-2) * l.cellH)
 	cx, cy := float64(s.viewport.W)/2, float64(s.viewport.H)/2
 	switch key := k.String(); key {
+	case ui.AskCrudeKey:
+		return s.ask(AskChat)
 	case "a":
 		return s.annotationAction(NotesAction)
 	case "b":
@@ -615,8 +647,16 @@ func (s *Screen) handleClick(ctx ui.EventContext, click tea.MouseClickMsg) ui.Ev
 	if s.editing != nil {
 		return painted
 	}
+	if s.placing == askArea {
+		return s.askCorner(x, y)
+	}
 	if s.placing != "" {
 		return s.dropNote(x, y)
+	}
+	if s.ink.on {
+		if res, done := s.inkPress(x, y); done {
+			return res
+		}
 	}
 	for _, hit := range slices.Backward(s.noteHits) {
 		if hit.rect.Contains(x, y) {
@@ -632,7 +672,7 @@ func (s *Screen) handleClick(ctx ui.EventContext, click tea.MouseClickMsg) ui.Ev
 	s.lastClick, s.clickAt = now, [2]int{x, y}
 	px, py := s.viewPoint(x, y)
 	page, ux, uy, ok := s.layout.toPage(px, py)
-	if s.clicks == 1 && ok {
+	if s.clicks == 1 && ok && !s.ink.on {
 		if res, hit := s.followLink(page, ux, uy); hit {
 			return res
 		}
@@ -647,6 +687,9 @@ func (s *Screen) handleClick(ctx ui.EventContext, click tea.MouseClickMsg) ui.Ev
 	if i < 0 {
 		s.clearSelection()
 		s.request()
+		if ok {
+			s.pressed = s.drawingAt(page, ux, uy)
+		}
 		return pan()
 	}
 	s.anchor = textPos{page, i}
@@ -704,7 +747,11 @@ func (s *Screen) followLink(page int, x, y float64) (ui.EventResult, bool) {
 }
 
 func (s *Screen) handleMotion(ctx ui.EventContext) ui.EventResult {
-	if !s.selecting && !s.panning {
+	if s.ink.drawing() {
+		return s.inkMove(ctx.LocalX, ctx.LocalY)
+	}
+	marking := s.asking.marking
+	if !s.selecting && !s.panning && !marking {
 		return ui.EventResult{}
 	}
 	x, y := ctx.LocalX, ctx.LocalY
@@ -713,11 +760,12 @@ func (s *Screen) handleMotion(ctx ui.EventContext) ui.EventResult {
 	if dx == 0 && dy == 0 && (s.panning || s.viewport.Contains(x, y)) {
 		return ui.EventResult{Handled: true}
 	}
+	s.pressed = nil
 	if s.panning {
 		s.scrollBy(-float64(dx*s.layout.cellW), -float64(dy*s.layout.cellH), false)
 		return s.moved()
 	}
-	if s.viewport.Empty() || s.texts[s.anchor.page] == nil {
+	if s.viewport.Empty() || !marking && s.texts[s.anchor.page] == nil {
 		s.CancelPointerCapture()
 		return painted
 	}
@@ -727,6 +775,10 @@ func (s *Screen) handleMotion(ctx ui.EventContext) ui.EventResult {
 	cy := min(max(y, s.viewport.Y), s.viewport.Y+s.viewport.H-1)
 	if x != cx || y != cy {
 		s.scrollBy(float64(2*s.layout.cellW*sign(x-cx)), float64(2*s.layout.cellH*sign(y-cy)), false)
+	}
+	if marking {
+		s.askTo(cx, cy)
+		return s.moved()
 	}
 	px, py := s.viewPoint(cx, cy)
 	page, ux, uy, _ := s.layout.toPage(px, py)
@@ -747,6 +799,17 @@ func (s *Screen) handleMotion(ctx ui.EventContext) ui.EventResult {
 func sign(v int) int { return min(1, max(-1, v)) }
 
 func (s *Screen) handleRelease(ctx ui.EventContext) ui.EventResult {
+	if s.asking.marking {
+		s.handleMotion(ctx) // a terminal can send only the press and the release
+		return s.askEnd()
+	}
+	if s.ink.drawing() {
+		s.inkMove(ctx.LocalX, ctx.LocalY)
+		return s.inkEnd()
+	}
+	if s.selecting && s.ink.on {
+		return s.markWords(ctx)
+	}
 	if !s.selecting && !s.panning {
 		return ui.EventResult{}
 	}
@@ -754,6 +817,10 @@ func (s *Screen) handleRelease(ctx ui.EventContext) ui.EventResult {
 	// Some terminals coalesce the last motion, or send only press/release.
 	if (s.selecting || s.viewport.Contains(ctx.LocalX, ctx.LocalY)) && (ctx.LocalX != s.dragX || ctx.LocalY != s.dragY) {
 		return s.handleMotion(ctx)
+	}
+	if s.pressed != nil {
+		// A click opens a drawing; a drag over it still moves the page.
+		return s.noteMenu(s.pressed)
 	}
 	return painted
 }

@@ -52,6 +52,9 @@ func decodeShellInput(raw json.RawMessage, dst any) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(dst); err != nil {
+		if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+			return fmt.Errorf("unknown argument %s; send only the arguments that the command lists, without a wrapper", name)
+		}
 		return err
 	}
 	if err := d.Decode(new(any)); err != io.EOF {

@@ -188,7 +188,7 @@ func checkHighlight(t *testing.T, protocol tea.ImageProtocol) {
 	}
 	box := s.matchBoxes(s.matches[0])[0]
 	x, y := s.layout.toDoc(0, (box.X0+box.X1)/2, (box.Y0+box.Y1)/2)
-	c, r := int(x)/10, int(y)/20
+	c, r := int(x-s.scrollX)/10, int(y-s.scrollY)/20
 	if got := h.paint().Get(s.viewport.X+c, s.viewport.Y+r); got.FG != rendering.ImagePlaceholderColor(patch.image.ID()) {
 		t.Fatal("the patch did not cover the found word")
 	}
@@ -282,7 +282,7 @@ func BenchmarkSixelHighlight(b *testing.B) {
 	var area, i int
 	b.ReportAllocs()
 	for b.Loop() {
-		s.pageMarks = map[int][]mark{0: {{100, 110, 250 + i%400, 140, markSelection}}}
+		s.pageMarks = map[int][]mark{0: {{100, 110, 250 + i%400, 140, markSelection, nil, 0}}}
 		s.marksAt = [2]uint64{s.layoutID, s.marksVersion}
 		job := s.tileJob(0, 0)
 		result := s.renderer.drawTile(b.Context(), job)

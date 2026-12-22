@@ -170,6 +170,10 @@ type Result struct {
 	FrameRevision *uint64         `json:"frame_revision,omitempty"`
 	Output        json.RawMessage `json:"output,omitempty"`
 	Fault         *Fault          `json:"fault,omitempty"`
+	// Attachments are references that the owner stored in the calling agent's
+	// session, such as a picture of a page. The agent receives their content
+	// with this result; the values here are identities only.
+	Attachments []string `json:"attachments,omitempty"`
 }
 
 type Role string

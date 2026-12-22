@@ -414,13 +414,13 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-// Layout gives the view all rows but the status row.
+// Layout gives the view all rows but the open find row.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	// A child rect is relative to this screen.
-	tools := s.tools[:3]
+	tools, rows := s.tools[:3], r.H
 	if s.finding {
-		tools = s.tools[3:]
+		tools, rows = s.tools[3:], max(0, r.H-1)
 		s.syncFindTools()
 	}
 	var format []panelchrome.ViewerTool
@@ -433,66 +433,38 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		actions = append(actions, b)
 	}
 	actions = append(actions, format...)
-	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: max(0, r.H-1)}, actions)
+	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: rows}, actions)
 	s.live.Layout(ctx, body)
 }
 
-// Paint draws the status row; the view paints itself.
+// Paint draws the find row; the view paints itself. The shell's header shows
+// Status and its footer shows Notice.
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := s.Bounds()
-	if r.H <= 0 {
+	if r.H <= 0 || !s.finding {
 		return
 	}
 	bg := s.tokens.Color(ui.ColorSubPaneBg)
-	y := r.H - 1
-	ui.FillRect(buf, ox, oy, ui.Rect{X: r.X, Y: r.Y + y, W: r.W, H: 1}, cell.BlankCell(bg))
+	row := ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}
+	ui.FillRect(buf, ox, oy, row, cell.BlankCell(bg))
 	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
-	left, right := s.statusText()
-	muted, fg := s.tokens.Color(ui.ColorMuted), s.tokens.Color(ui.ColorFg)
-	rightFg := muted
-	if s.noticeErr || s.doc.Err() != nil {
-		rightFg = s.tokens.Color(ui.ColorError)
-	} else if s.doc.Dirty() {
-		rightFg = s.tokens.Color(ui.ColorWarning)
+	text := "Find: " + s.query + "▏"
+	if s.findNote != "" {
+		text += "  " + s.findNote
 	}
-	rw := min(rendering.VisibleWidth(right), inner)
-	right = rendering.TruncateVisual(right, rw, "…")
-	leftW := max(0, inner-rw-2)
-	leftFg := muted
-	if s.finding {
-		leftFg = fg
-	}
-	buf.WriteString(ox+r.X+pad, oy+r.Y+y, rendering.TruncateVisual(left, leftW, "…"), leftFg, bg, 0)
-	buf.WriteString(ox+r.X+pad+inner-rendering.VisibleWidth(right), oy+r.Y+y, right, rightFg, bg, 0)
+	buf.WriteString(ox+row.X+pad, oy+row.Y, rendering.TruncateVisual(text, inner, "…"), s.tokens.Color(ui.ColorFg), bg, 0)
 }
 
-// statusText is the text of the status row: where the view is and what
-// runs on the left, and the state of the file on the right.
-func (s *Screen) statusText() (string, string) {
+// Status is the size of the file, the place in it and the work on it.
+func (s *Screen) Status() string {
 	d := s.doc
-	var right string
+	parts := []string{rendering.FormatBytes(d.Len())}
 	switch {
-	case s.conflict != "" && d.Dirty():
-		right = "File changed on disk. Compare this section."
-	case d.Err() != nil:
-		right = usertext.ReasonOr(d.Err(), "The file cannot be read")
 	case d.Saving():
-		right = "Saving…"
-	case s.noticeErr:
-		right = s.notice
+		parts = append(parts, "Saving…")
 	case d.Dirty():
-		right = "● Unsaved"
-	case s.notice != "":
-		right = s.notice
+		parts = append(parts, "● Unsaved")
 	}
-	if s.finding {
-		left := "Find: " + s.query + "▏"
-		if s.findNote != "" {
-			left += "  " + s.findNote
-		}
-		return left, right
-	}
-	parts := []string{filepath.Base(d.Path()), rendering.FormatBytes(d.Len())}
 	if total := d.Len(); total > 0 {
 		parts = append(parts, fmt.Sprintf("%d%%", min(100, int(float64(s.live.WindowTop())/float64(total)*100))))
 	}
@@ -504,7 +476,19 @@ func (s *Screen) statusText() (string, string) {
 	case !s.indexDone && d.Len() > 0:
 		parts = append(parts, fmt.Sprintf("Indexing %d%%", min(99, s.scanned*100/max(1, d.Len()))))
 	}
-	return strings.Join(parts, " · "), right
+	return strings.Join(parts, " · ")
+}
+
+// Notice is a message for the shell's footer. attention marks a problem with
+// the file.
+func (s *Screen) Notice() (text string, attention bool) {
+	switch {
+	case s.conflict != "" && s.doc.Dirty():
+		return "File changed on disk. Compare this section.", true
+	case s.doc.Err() != nil:
+		return usertext.ReasonOr(s.doc.Err(), "The file cannot be read"), true
+	}
+	return s.notice, s.noticeErr
 }
 
 // FocusID keeps the caret in the focused document except during Find.
@@ -542,10 +526,6 @@ func (s *Screen) Semantics() ui.Semantics {
 // Handle takes keys and pastes; the view takes the pointer.
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	paint := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalY == s.Bounds().H-1 && !s.finding {
-		paint.Action = &ui.Action{ID: GoToAction, Payload: s.ID()}
-		return paint
-	}
 	switch evt.Kind {
 	case ui.EventKey:
 		res := s.key(ctx, evt.Key)

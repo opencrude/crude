@@ -91,11 +91,11 @@ func TestPDFFileTreeJourneyOpensReadOnlyPageTab(t *testing.T) {
 		t.Fatalf("tooltip = %q", got)
 	}
 	status, _, target := app.activeHeaderContext()
-	if status != "" || target != tab.Title || strings.Count(rendering.StripAnsi(app.View().RenderContent()), "Page 1 of 12") != 1 {
+	if !strings.HasPrefix(status, "Page 1 of 12 · ") || target != "viewer:"+tab.Title || strings.Count(rendering.StripAnsi(app.View().RenderContent()), "Page 1 of 12") != 1 {
 		t.Fatalf("PDF header = %q %q", status, target)
 	}
 	hints := app.compactContextHelpSegments()
-	if len(hints) == 0 || hints[0].Key != pdfview.HelpSegments()[0].Key {
+	if len(hints) == 0 || hints[0].Key != view.HelpSegments()[0].Key {
 		t.Fatalf("PDF focus displayed unrelated hints: %+v", hints)
 	}
 	images := app.View()

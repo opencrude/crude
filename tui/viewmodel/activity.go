@@ -607,6 +607,13 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return m.openPDFNotes(request)
 		}
 		return nil
+	case pdfview.AskAction:
+		if part, ok := action.Payload.(pdfview.AskRequest); ok {
+			return m.askPDF(part)
+		}
+		return nil
+	case readerGuestAction:
+		return m.visitGuest(action.Payload)
 	case pdfview.CloseAction:
 		if m.activePDFView() != nil {
 			return m.handleAgentTabClose(m.Win.ActiveIndex())

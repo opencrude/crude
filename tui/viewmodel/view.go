@@ -18,7 +18,6 @@ import (
 	"crude/tui/screens/activitylist"
 	"crude/tui/screens/launcher"
 	"crude/tui/screens/panelchrome"
-	"crude/tui/screens/pdfview"
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/shelltree"
@@ -870,8 +869,8 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 	if m.activeSceneView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", modelViewerHelpSegments()
 	}
-	if m.activePDFView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
-		return "", pdfview.HelpSegments()
+	if pdf := m.activePDFView(); pdf != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
+		return "", pdf.HelpSegments()
 	}
 	if m.activeLargeView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", largeHelpSegments()

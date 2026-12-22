@@ -331,6 +331,9 @@ func (m *App) openPDFNotes(request pdfview.NotesMenu) tea.Cmd {
 						host.MarkLayout()
 						host.Focus(s.ID())
 					}
+					if part, ok := s.TakeAsk(); ok {
+						m.runDetachedAsyncCmd(m.askPDF(part))
+					}
 					m.forceFrame()
 				})
 			}

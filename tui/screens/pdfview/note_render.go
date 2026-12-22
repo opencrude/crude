@@ -1,11 +1,14 @@
 package pdfview
 
 import (
+	"image"
 	"math"
 	"slices"
 	"strings"
 
 	"crude/tui/cell"
+	"crude/tui/imagepreview"
+	"crude/tui/pdfdoc"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
@@ -35,14 +38,51 @@ func (s *Screen) savedMarks(page int) []mark {
 	}
 	var out []mark
 	for _, n := range s.notes.pages[page] {
+		if n.Kind == drawing {
+			left, top := s.layout.toDoc(page, n.X, n.Y)
+			out = append(out, placeDrawing(n, left, top, s.layout.scale))
+			continue
+		}
 		for _, box := range n.Boxes {
 			left, top := s.layout.toDoc(page, box.X0, box.Y0)
 			right, bottom := s.layout.toDoc(page, box.X1, box.Y1)
-			out = append(out, mark{int(math.Floor(left)), int(math.Floor(top)), int(math.Ceil(right)), int(math.Ceil(bottom)), markSaved})
+			out = append(out, mark{int(math.Floor(left)), int(math.Floor(top)), int(math.Ceil(right)), int(math.Ceil(bottom)), markSaved, nil, n.Color})
 		}
 	}
 	s.noteMarks[page] = out
 	return out
+}
+
+// artwork is a drawing at the current zoom. box is all of it in document
+// pixels, even when a mark or a tile shows only a part.
+type artwork struct {
+	imagepreview.Artwork
+	key  string
+	box  image.Rectangle
+	own  bool // keeps its colors on a dark page
+	live bool // changes under the pointer
+}
+
+// placeDrawing puts a drawing's corner at a pixel, at scale pixels a point.
+func placeDrawing(n *annotation, left, top, scale float64) mark {
+	x, y := int(math.Round(left)), int(math.Round(top))
+	box := image.Rect(x, y, x+max(1, int(math.Round(n.W*scale))), y+max(1, int(math.Round(n.H*scale))))
+	art := &artwork{key: n.art, box: box, own: n.Own}
+	art.SVG, art.W, art.H = n.SVG, n.W, n.H
+	return mark{box.Min.X, box.Min.Y, box.Max.X, box.Max.Y, markDrawing, art, 0}
+}
+
+// drawingAt returns the top drawing under a page point.
+func (s *Screen) drawingAt(page int, x, y float64) *annotation {
+	if s.notes == nil {
+		return nil
+	}
+	for _, n := range slices.Backward(s.notes.pages[page]) {
+		if n.Kind == drawing && x >= n.X && x < n.X+n.W && y >= n.Y && y < n.Y+n.H {
+			return n
+		}
+	}
+	return nil
 }
 
 func (s *Screen) styleNotes() {
@@ -112,7 +152,7 @@ func (s *Screen) paintNotes(buf *surface.CellBuffer, ox, oy int) {
 	first, last := l.visiblePages(float64(vy), float64(vy+l.viewH))
 	for p := first; p <= last; p++ {
 		for _, n := range s.notes.pages[p] {
-			if n.Kind == bookmark || n.Kind == highlightNote && n.Text == "" {
+			if n.Kind == bookmark || n.Kind == drawing || n.Kind == highlightNote && n.Text == "" {
 				continue
 			}
 			px, py := l.toDoc(p, n.X, n.Y)
@@ -187,16 +227,24 @@ func (s *Screen) selectedNotes() []*annotation {
 		if p == to.page {
 			end = to.index
 		}
-		if start < 0 || end > len(text) || start >= end {
-			continue
+		if n := highlightRange(p, pt.text, start, end); n != nil {
+			out = append(out, n)
 		}
-		boxes := runBoxes(pt.text, start, end)
-		if len(boxes) == 0 {
-			continue
-		}
-		a := start - strings.Count(string(text[:start]), "\r\n")
-		z := a + end - start - strings.Count(string(text[start:end]), "\r\n")
-		out = append(out, &annotation{Kind: highlightNote, Page: p, X: boxes[0].X0, Y: boxes[0].Y0, Boxes: boxes, Start: a, End: z})
 	}
 	return out
+}
+
+// highlightRange marks runes start to end of a page's text, or returns nil
+// when they have no place on it.
+func highlightRange(page int, t *pdfdoc.PageText, start, end int) *annotation {
+	if start < 0 || end > len(t.Text) || start >= end {
+		return nil
+	}
+	boxes := runBoxes(t, start, end)
+	if len(boxes) == 0 {
+		return nil
+	}
+	a := start - strings.Count(string(t.Text[:start]), "\r\n")
+	z := a + end - start - strings.Count(string(t.Text[start:end]), "\r\n")
+	return &annotation{Kind: highlightNote, Page: page, X: boxes[0].X0, Y: boxes[0].Y0, Boxes: boxes, Start: a, End: z}
 }

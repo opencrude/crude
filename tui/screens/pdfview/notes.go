@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/imagepreview"
 	"crude/tui/pdfdoc"
 )
 
@@ -34,6 +37,7 @@ const (
 	highlightNote noteKind = "Highlight"
 	comment       noteKind = "Comment"
 	textBox       noteKind = "Text box"
+	drawing       noteKind = "Drawing"
 )
 
 // Positions are in PDF points. Start and End index the reflowed text, not
@@ -45,6 +49,22 @@ type annotation struct {
 	Text       string       `json:",omitempty"`
 	Boxes      []pdfdoc.Box `json:",omitempty"`
 	Start, End int          `json:",omitempty"`
+	// W and H size a drawing, and SVG is its finished vector picture. Typst
+	// keeps the markup of a typeset one, so it opens without the compiler.
+	W, H       float64 `json:",omitempty"`
+	SVG, Typst string  `json:",omitempty"`
+	// Own marks an illustration that keeps its colors on a dark page. Ink is
+	// what the user drew; SVG is made from it.
+	Own bool        `json:",omitempty"`
+	Ink []inkStroke `json:",omitempty"`
+	// Color is the crayon of a highlight, from one. Zero follows the theme.
+	Color uint8 `json:",omitempty"`
+	// Author is the agent that made the annotation, or empty for the user.
+	Author string `json:",omitempty"`
+	// ID names the annotation in its book. Edits and moves keep it.
+	ID string `json:",omitempty"`
+
+	art string // content key of SVG, set before the note is published
 }
 
 type noteEdit struct {
@@ -62,6 +82,7 @@ type notebook struct {
 	pages          map[int][]*annotation
 	undo, redo     []noteEdit
 	version, saved uint64
+	lastID         int
 	writer         noteWriter
 }
 
@@ -118,7 +139,9 @@ func (s *Screen) detachNotes() {
 	}
 	s.editing, s.originalNote, s.moving = nil, nil, nil
 	s.noteField.SetValue("")
-	s.placing = ""
+	s.placing, s.asking, s.asked, s.queued = "", asking{}, nil, nil
+	s.ink.cancel()
+	s.ink.id = ""
 	s.noteMarks = nil
 	s.noteHits = nil
 	s.noteBoxes = nil
@@ -140,7 +163,7 @@ func (b *notebook) load(pages int) {
 		if err == nil && len(data) > 0 {
 			r.err = json.Unmarshal(data, &r.items)
 			for _, n := range r.items {
-				if n == nil || n.Page < 0 || n.Page >= pages || n.Start < 0 || n.End < n.Start || len(n.Text) > 8192 || (n.Kind != bookmark && n.Kind != highlightNote && n.Kind != comment && n.Kind != textBox) {
+				if n == nil || n.Page < 0 || n.Page >= pages || n.Start < 0 || n.End < n.Start || len(n.Text) > 8192 || !n.valid() {
 					r.err = errors.New("invalid annotation")
 					break
 				}
@@ -162,6 +185,7 @@ func (l *Library) ApplyNotes(r NoteResult) bool {
 		if !b.ready {
 			b.ready = true
 			b.items = r.items
+			b.name(b.items...)
 			b.writer.revision = r.revision
 			b.indexPages()
 		}
@@ -219,6 +243,35 @@ func (b *notebook) write() tea.Msg {
 	}
 }
 
+func (n *annotation) valid() bool {
+	switch n.Kind {
+	case bookmark, highlightNote, comment, textBox:
+		return n.SVG == ""
+	case drawing:
+		return n.W > 0 && n.H > 0 && strings.HasPrefix(n.SVG, "<svg ") && len(n.SVG) <= imagepreview.MaxArtworkBytes
+	}
+	return false
+}
+
+// name gives new notes an ID and a drawing its picture key. Call it before
+// the notes are published; a worker may read them after that.
+func (b *notebook) name(notes ...*annotation) {
+	for _, n := range notes {
+		if i, err := strconv.Atoi(strings.TrimPrefix(n.ID, "n")); err == nil {
+			b.lastID = max(b.lastID, i)
+		}
+	}
+	for _, n := range notes {
+		if n.ID == "" {
+			b.lastID++
+			n.ID = "n" + strconv.Itoa(b.lastID)
+		}
+		if n.SVG != "" && n.art == "" {
+			n.art = imagepreview.TextKey(n.SVG)
+		}
+	}
+}
+
 func (b *notebook) indexPages() {
 	b.pages = make(map[int][]*annotation)
 	for _, n := range b.items {
@@ -265,14 +318,23 @@ func (b *notebook) change(old *annotation, replacements ...*annotation) bool {
 			return false
 		}
 		e.before = []*annotation{old}
+		if len(replacements) > 0 && replacements[0].ID == "" {
+			replacements[0].ID = old.ID
+		}
 	}
+	b.name(replacements...)
+	b.record(e)
+	return true
+}
+
+// record applies a new edit and makes it the next Undo.
+func (b *notebook) record(e noteEdit) {
 	b.undo = append(b.undo, e)
 	if len(b.undo) > 100 {
 		b.undo = slices.Clone(b.undo[len(b.undo)-100:])
 	}
 	b.redo = nil
 	b.apply(e)
-	return true
 }
 
 func (b *notebook) history(redo bool) {
