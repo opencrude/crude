@@ -18,6 +18,7 @@ import (
 	"crude/internal/providersim"
 	"crude/internal/testpdf"
 	"crude/tui/filetree"
+	"crude/tui/imagepreview"
 	"crude/types/control"
 )
 
@@ -25,10 +26,16 @@ import (
 // what is on screen, gets the page as a picture that it can see, writes a
 // typeset answer on it and looks again. The user keeps one Undo and the file.
 func TestConnectedAgentAnswersOnThePDFTheUserReads(t *testing.T) {
+	// Compile the drawing engines before the timed control exchange. A
+	// race-instrumented first compile alone can outlast the command pump.
+	// The page, its pictures and the answer are still created by the journey.
+	if err := imagepreview.WarmTypst(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	initTestSVGRenderer(t)
 	provider.SetModelCap("test-model", true, true)
-	var calls atomic.Int32
-	var state readerInspection
-	images := make([]int, 8)
+	var inspected atomic.Pointer[readerInspection]
+	var checked atomic.Bool
 	results := make(chan string, 16)
 	server := providersim.New(t)
 	control := func(id, command string, arguments any, extra string) providersim.ToolCall {
@@ -36,10 +43,7 @@ func TestConnectedAgentAnswersOnThePDFTheUserReads(t *testing.T) {
 		return providersim.ToolCall{ID: id, Name: "crude_control", Arguments: fmt.Sprintf(`{"command":%q,"arguments":%s%s}`, command, raw, extra)}
 	}
 	server.Respond(func(request providersim.Request) providersim.Turn {
-		n := int(calls.Add(1))
-		if n < len(images) {
-			images[n] = strings.Count(string(request.Raw), "data:image/png")
-		}
+		n := request.Index
 		last := request.Messages[len(request.Messages)-1]
 		for i := len(request.Messages) - 1; i >= 0 && last.Role != "tool"; i-- {
 			last = request.Messages[i]
@@ -57,15 +61,18 @@ func TestConnectedAgentAnswersOnThePDFTheUserReads(t *testing.T) {
 			if err := json.Unmarshal([]byte(simulatedText(last.Parts)), &got); err != nil {
 				return simulatedAnswer("bad inspection: " + err.Error())
 			}
-			state = got.Output
+			inspected.Store(&got.Output)
 			return simulatedCalls(control("look", "reader.picture", map[string]any{"page": 1, "grid": true}, ""))
 		case 3:
+			state := inspected.Load()
 			return simulatedCalls(control("write", "reader.annotate", map[string]any{"edits": []map[string]any{
 				{"action": "add", "kind": "highlight", "page": 1, "quote": "Solve x^2 = 9"},
 				{"action": "add", "kind": "drawing", "page": 1, "x": 60, "y": 300, "text": "Answer", "typst": "$ x = plus.minus 3 $"},
 			}}, fmt.Sprintf(`,"preconditions":{"revision":%d,"open_epoch":%d}`, state.Revision, state.OpenEpoch)))
 		case 4:
 			return simulatedCalls(control("check", "reader.picture", map[string]any{"page": 1, "area": []int{40, 280, 300, 360}}, ""))
+		case 5:
+			checked.Store(true)
 		}
 		return simulatedAnswer("x is 3 or -3.")
 	})
@@ -91,9 +98,16 @@ func TestConnectedAgentAnswersOnThePDFTheUserReads(t *testing.T) {
 	})
 	view := app.activePDFView()
 	runAppCommand(t, app, app.submitInput(id, "Solve this exercise.", nil))
-	remoteJourneyUntilWithin(t, shells, 90*time.Second, func() bool { return calls.Load() >= 5 })
-	if state.PDF == nil || state.PDF.Page != 1 || state.PDF.Pages != 2 || !strings.HasSuffix(state.Path, "exam.pdf") || !state.Shown {
+	remoteJourneyUntilWithin(t, shells, 90*time.Second, checked.Load)
+	state := inspected.Load()
+	if state == nil || state.PDF == nil || state.PDF.Page != 1 || state.PDF.Pages != 2 || !strings.HasSuffix(state.Path, "exam.pdf") || !state.Shown {
 		t.Fatalf("the agent does not know what the user reads: %+v %s", state, <-results)
+	}
+	// Read immutable journal entries, not a counter advanced before the
+	// provider goroutine finished counting pictures in the last request.
+	var images [6]int
+	for _, request := range server.Requests()[:5] {
+		images[request.Index] = strings.Count(string(request.Raw), "data:image/png")
 	}
 	if images[2] != 0 || images[3] != 1 || images[4] != 2 || images[5] != 3 { // the page, the answer, the check
 		for len(results) > 0 {

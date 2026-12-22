@@ -90,6 +90,8 @@ BenchmarkReplyDocumentLayout 1020000 3350
 # Markdown editing: one typed character in a 2 MiB Markdown text and the
 # incremental tree update (measured 4,263,196 B / 32).
 BenchmarkTreeTyping 6400000 48
+BenchmarkNestedLists 4130000 21700
+BenchmarkUnclosedLinks 72700000 37800
 BenchmarkLiveLongListMotion 512 6
 BenchmarkLiveLongListVertical 5400 22
 # Large Markdown (62 MB, 60x40). Linux, five iterations: a far jump and
@@ -153,6 +155,11 @@ BenchmarkMainPane/Presentation 48000 670
 BenchmarkMainPane/TwoAgentsPresentation 56000 590
 BenchmarkMainPane/DividerMutation 11750 54
 BenchmarkLargeDiffPreview 3200000 9000
+BenchmarkLargeDiffPreview linux 2850000 3950
+# Rebuild an expanded ten-line edit across widths, retaining syntax but not bands.
+BenchmarkSmallDiffReflow 97000 230
+# First 40-row viewport after loading 128 tall messages. Excludes sync.
+BenchmarkHistoryPageFirstFrame 1660000 13000
 # 2,000 exact command start/settlement pairs and one active command; source
 # indexing is excluded from this steady-state presented-frame budget.
 BenchmarkDenseCommandSettlementPresentedFrame 27000 72

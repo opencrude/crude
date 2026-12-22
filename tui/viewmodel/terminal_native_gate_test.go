@@ -246,7 +246,7 @@ func (m *terminalGateModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 		}
 		p := frame.Projection
-		if p.Grid.Cols == 200 && p.Grid.GridRows == 50 && p.Info.Alive && p.Generation > 0 {
+		if p.Grid.Cols == 200 && p.Grid.GridRows == 50 && p.Info.Alive && p.Generation > 0 && m.App.terminalOwnsKeys() {
 			b, ok := m.App.rootHost.ScreenRect(m.App.terminals.screens[m.id].ID())
 			if !ok {
 				return m, cmd
@@ -345,6 +345,10 @@ func TestTerminalNativeGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := NewApp(port, nil)
+	// This private folder stays restricted. Do not start a measurement
+	// with the onboarding dialog consuming the terminal's keystrokes.
+	app.onboarding.trust.askedOwner = app.ws
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	app.SetPromptHistory(prompthistory.New())
 	t.Cleanup(func() {
 		app.StopAsyncIO()

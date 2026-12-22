@@ -19,6 +19,39 @@ amortizes; cold/width-change workloads remain separate gates.
 
 Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 
+## Chat history on Linux (2026-12-22)
+
+Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=2`. Three samples under
+concurrent validation. These are projection costs, not terminal scanout.
+
+| Work | Before | After |
+|---|---:|---:|
+| `BenchmarkSmallDiffReflow`, expanded ten-line edit across two widths, 100 iterations | 1.87–2.65 ms, 5,344 allocations | 78–115 µs, 191 allocations |
+| `BenchmarkHistoryPageFirstFrame`, 128 tall replies at 40 rows, 12 iterations | 7.50–9.03 ms, 6.43–6.44 MB | 2.58–3.10 ms, 1.36–1.39 MB |
+
+The first benchmark reuses the same lexer input. Each new row still owns its
+colored spans and full-width band. The second excludes source sync and uses a
+controlled clock to isolate the visible work. When one message fills the pane,
+the first export used to render 25 messages from the top or 53 when following
+the tail. It now renders that message and the same four overscan items. The
+rest still materialize nearest first. Both workloads have allocation gates.
+
+## Deep and unfinished Markdown (2026-12-22)
+
+`TestPathological` exceeded its two-second per-input limit under the Linux
+race detector. The parser now remembers the indentation of an uninterrupted
+list prefix and checks it against the next line's leading spaces. It no longer
+writes an unused blank-line flag on every ancestor. List tightness still comes
+from the final source line ranges. Unmatched brackets allocate no link node,
+and inline HTML and autolinks need a possible closing `>`.
+
+Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=3`, three six-iteration
+samples without race instrumentation, with concurrent validation:
+`BenchmarkNestedLists` (2,000 levels) took 129–139 ms before and 13–17 ms
+after. `BenchmarkUnclosedLinks` (30,000 incomplete destinations) took
+94–108 ms before and 59–74 ms after, with about 31,400 allocations instead
+of 151,800. These are whole-document parses, not per-key timings.
+
 ## Offline Typst plots (2026-12-17)
 
 `BenchmarkTypstOfflinePlot` in `tui/imagepreview` compiles a Lilaq 0.6.0
@@ -488,6 +521,10 @@ stop on each move accounted for 122 MB in a 100-step allocation profile.
 Reusing independent layouts and looking up the nearby rows took 26–28 µs
 and 333–358 B per movement and paint in two 60,000-step Linux runs with
 two Go processors. The fixed sample amortizes background syntax work.
+On 2026-12-22, a Linux allocation profile found three key-string conversions
+per motion. Sharing the decoded key dropped three 60,000-step samples from
+6–7 allocations per step to 4–5 with the same background syntax work. The
+six-allocation ceiling is unchanged.
 `BenchmarkLiveLongListVertical` moves between two styled items. Rewrapping
 all 1,200 siblings took 3.19 ms and 2.94 MB per move. Retaining paragraph
 inputs and rewrapping just the old and new items took 21–32 µs, about

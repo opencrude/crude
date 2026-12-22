@@ -13,7 +13,7 @@ import (
 
 // TestLanguageToolActionsVisualAcceptance drives Language Tools in a real
 // terminal. F4 checks the list actions and focuses the tool rows. Shift+F10
-// opens the first tool's menu; Enter chooses Disable. F5 checks the footer
+// opens the first suggestion's menu; Enter chooses Remove. F5 checks the footer
 // feedback. Enter opens the tool; F6 checks its page. F9 exits.
 func TestLanguageToolActionsVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_LANGUAGE_TOOL_ACTIONS") != "1" {
@@ -87,12 +87,12 @@ func (m *languageToolActionsVisual) observe() error {
 		m.disabled = row.Cells[0].Text
 		j.host.Focus(j.body.ControlID(languageToolRowsID))
 	case 1:
-		want := m.disabled + " is off for this workspace."
+		want := "Removed " + m.disabled + ". To use it again, choose All, then Enable."
 		if footer := footerText(m.App); !strings.Contains(footer, want) {
 			return fmt.Errorf("footer %q does not report %q", footer, want)
 		}
 		if _, ok := j.body.LanguageToolsTableBounds(j.host); !ok {
-			return fmt.Errorf("Disable left the tool list")
+			return fmt.Errorf("Remove left the tool list")
 		}
 	case 2:
 		if _, ok := j.body.LanguageToolsTableBounds(j.host); ok || !strings.Contains(frame, "Details") {

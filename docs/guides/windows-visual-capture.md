@@ -192,8 +192,9 @@ For Language Tools actions, use a viewmodel test binary with
 `CRUDE_VISUAL_LANGUAGE_TOOL_ACTIONS=1` and
 `-test.run=^TestLanguageToolActionsVisualAcceptance$`. Use F4 to check that
 the collection has no Workspace servers or Server limit button and to focus
-the tools. Press Shift+F10 to open the selected tool's menu and Enter to
-choose Disable. Use F5 to check the footer feedback, then Enter to open the
+the tools. Press Shift+F10 to open the selected suggestion's menu and Enter to
+choose Remove. This suggestion has no installed program. Use F5 to check
+the removal and recovery instructions, then Enter to open the
 tool and F6 to check that its page has no tabs and has Enable on its action
 bar. Finish with `quit:F9`. The evidence
 file reads `PASS language tool actions`. Capture 160×40 and 80×24.

@@ -1110,11 +1110,17 @@ implementation is copied or depended on.
   worker lexes them (`tui/chatprojection/diff_syntax.go`, a bounded cache keyed
   by lexer and text); the waiting row is frame-sensitive, repaints on the next
   activity phase and stops once colored. Colors never change a row's text or
-  height. Live and hydrated rows take the same path.
+  height. Live and hydrated rows take the same path. Small edits keep their
+  first-frame colors. Both paths reuse immutable tokens only for the same
+  lexer and ordered, wrapped text. Each row owns its gutter, role, band and
+  padding, so a resize or an earlier history page cannot recolor another row.
 - Offscreen history materializes nearest-first within a per-frame budget
   (`chatprojection.DefaultMaterializeBudget`); unrendered items keep estimated
   heights and the line under the viewport top stays fixed while they settle. The
-  visible range is never budgeted, and a width-only reflow leaves offscreen
+  visible range is never budgeted. Measure from the bottom when following the
+  newest message, or from the current scroll offset otherwise. Stop at the
+  measured viewport plus overscan, not the end of the estimated range.
+  A width-only reflow leaves offscreen
   items at their previous heights until exposed.
 - Hydration projects explicit display snapshots first, then excludes context-only
   provider envelopes using visibility/metadata. Recalled memory without a display

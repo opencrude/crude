@@ -12,12 +12,21 @@ work=$(mktemp -d "${CRUDE_TEMP_DIR:-/tmp}/markdown-copy-XXXXXX")
 # Core sockets need a real short profile path. Never attach to the live profile.
 CRUDE_HOME=$(mktemp -d /tmp/crude-copy-XXXXXX)
 export CRUDE_HOME
+# A command launched inside Crude can inherit the parent core's helper
+# environment. It must not be used to start or stop this private core.
+unset CRUDE_EXPECT_CORE_OWNER CRUDE_PROGRAM
 cleanup() {
-  "$CRUDE_BIN" --core-stop >/dev/null 2>&1 || true
+  local status=$?
   for pid in "${watcher:-}" "${wm:-}" "${display:-}"; do
     if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
   done
-  rm -rf -- "$work" "$CRUDE_HOME"
+  rm -rf -- "$work"
+  if [[ -S "$CRUDE_HOME/.crude/corewire/core.sock" ]] && ! "$CRUDE_BIN" --core-stop; then
+    echo "Could not stop the test core. Kept its profile: $CRUDE_HOME" >&2
+    exit 1
+  fi
+  rm -rf -- "$CRUDE_HOME"
+  exit "$status"
 }
 trap cleanup EXIT
 
@@ -64,10 +73,15 @@ capture_copy() {
   export CRUDE_CAPTURE_EVIDENCE="$dest/ready"
   printf sentinel | xclip -selection clipboard -i >/dev/null 2>&1
   (
+    # Do not send Return or drag in a blank terminal during a cold start.
+    # The shell publishes its workspace title with the first mounted view.
+    timeout 30 xdotool search --sync --onlyvisible --name "^${cols}x${rows} - Crude( dev)?$" >/dev/null
+    echo mounted >> "$CRUDE_CAPTURE_EVIDENCE"
     for phase in release command copy_menu code; do
       # Read from X11 while the writer is alive, after the corresponding
       # screenshot. Signal the driver so it doesn't close the clipboard owner.
       for _ in {1..240}; do compgen -G "$dest/*-$phase.png" >/dev/null && break; sleep .05; done
+      compgen -G "$dest/*-$phase.png" >/dev/null || exit 1
       timeout 2 xclip -selection clipboard -o > "$dest/$phase.bytes"
       printf '%s\n' "$phase" >> "$CRUDE_CAPTURE_EVIDENCE"
     done
@@ -75,7 +89,7 @@ capture_copy() {
   # The fixture overflows at both widths. These are zero-based painted cells,
   # not Markdown columns; drag backwards through the second block.
   COLS="$cols" ROWS="$rows" FONT_SIZE="$font" "$repo/scripts/tuishot.sh" "$dest" \
-    key:Return "drag:15,8,24,$shell_last" shot:release await:release \
+    await:mounted key:Return "drag:15,8,24,$shell_last" shot:release await:release \
     key:ctrl+c shot:command await:command "drag:30,$code_last,15,$code_first" \
     "click:16,$code_first,3" shot:copy_menu await:copy_menu key:Return shot:code await:code \
     key:ctrl+q quit:ctrl+q

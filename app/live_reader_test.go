@@ -217,16 +217,11 @@ func TestLiveReaderAgent(t *testing.T) {
 			continue
 		}
 		call := calls[row.Msg.ToolCallID]
-		var in struct {
-			Command string `json:"command"`
+		if call.Function.Name == "crude_control" {
+			written, seen := readerEvidence(call.Function.Arguments, row.Msg.ContentString())
+			edits += written
+			pictures += seen
 		}
-		_ = json.Unmarshal([]byte(call.Function.Arguments), &in)
-		var result control.Result
-		_ = json.Unmarshal([]byte(row.Msg.ContentString()), &result)
-		if result.State == control.Applied && in.Command == "reader.annotate" {
-			edits++
-		}
-		pictures += len(result.Attachments)
 		traceLiveReader(row, call.Function.Name, call.Function.Arguments, row.Msg.ContentString())
 	}
 	t.Logf("%d annotation requests, %d pictures", edits, pictures)
@@ -235,6 +230,39 @@ func TestLiveReaderAgent(t *testing.T) {
 	}
 	if after, err := os.ReadFile(path); err != nil || string(after) != string(exam) {
 		t.Error("the PDF file changed")
+	}
+}
+
+func readerEvidence(arguments, text string) (edits, pictures int) {
+	var in struct {
+		Command string `json:"command"`
+	}
+	// A picture's receipt is followed by its reference and snapshot
+	// description. Only the leading JSON value is the control result.
+	var result control.Result
+	if json.Unmarshal([]byte(arguments), &in) != nil ||
+		json.NewDecoder(strings.NewReader(text)).Decode(&result) != nil || result.State != control.Applied {
+		return 0, 0
+	}
+	switch in.Command {
+	case "reader.annotate":
+		return 1, 0 // The optional verification picture is not a page read.
+	case "reader.picture":
+		return 0, len(result.Attachments)
+	}
+	return 0, 0
+}
+
+func TestReaderEvidenceWithSnapshotDescription(t *testing.T) {
+	const result = `{"state":"applied","attachments":["ref-page"]}` + "\nReference [exam.pdf page 1] (ref-page): image/png attachment."
+	if edits, pictures := readerEvidence(`{"command":"reader.picture"}`, result); edits != 0 || pictures != 1 {
+		t.Fatal("a page read with an attachment was not counted")
+	}
+	if edits, pictures := readerEvidence(`{"command":"reader.annotate"}`, result); edits != 1 || pictures != 0 {
+		t.Fatal("a verification picture must not substitute for reading the page")
+	}
+	if edits, pictures := readerEvidence(`{"command":"reader.annotate"}`, `{"state":"pending"}`); edits != 0 || pictures != 0 {
+		t.Fatal("a pending request is not a completed edit")
 	}
 }
 

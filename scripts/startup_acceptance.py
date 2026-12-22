@@ -14,7 +14,6 @@ import http.server
 import json
 import os
 from pathlib import Path
-import re
 import shlex
 import signal
 import subprocess
@@ -150,15 +149,15 @@ class Profile:
         return text
 
     def visible(self, name, label, *present, absent=()):
-        # The selection-page explanation also says "Choose a project folder";
-        # its text is not proof that the native picker is mounted yet.
-        if "Choose a project folder" in present:
-            present = (*present, "Ctrl+L")
         def check():
             text = self.capture(name)
             return all(p in text for p in present) and all(p not in text for p in absent)
         until(self.name + "/" + name + ": " + label, check, timeout=30)
         return self.capture(name, label)
+
+    def picker(self, name, label, *present):
+        # "New workspace" alone also matches the button on the chooser.
+        return self.visible(name, label, "New workspace", "Search folders", "Open Workspace", *present)
 
     def dismiss_workspace_trust(self, name):
         # A newly opened workspace asks about project tools before the account
@@ -188,17 +187,13 @@ class Profile:
         self.text(name, path)
         self.keys(name, "Enter")
         if error:
-            return self.visible(name, label, "Choose a project folder", error)
-        # The typed field is not evidence of navigation. Require the last
-        # rendered breadcrumb segment and its completed folder count.
-        def completed():
-            text = self.capture(name)
-            return any("⌂" in row and Path(path).name in row.split("▸")[-1]
-                       and re.search(r"\d+ folders?\s*│", row)
-                       for row in text.splitlines()) and not any(
-                           error in text for error in ("Loading", "not a directory", "no such file"))
-        until(self.name + ": completed path navigation " + str(path), completed, timeout=30)
-        return self.capture(name, label)
+            return self.picker(name, label, error)
+        # The typed field is not evidence of navigation. Check the actual
+        # breadcrumb and the folder-only listing of the disposable fixture.
+        breadcrumb = " ▸ ".join(path.parts)
+        listing = "Empty folder" if path == self.project else "▸ " + self.project.name
+        return self.visible(name, label, "Open Workspace", breadcrumb, listing,
+                            absent=("Loading", "not a directory", "no such file"))
 
     def disconnect(self):
         if self.observer is not None:
@@ -336,7 +331,7 @@ class Harness:
         p.connect()
         p.no_project("introduction-no-workspace")
         p.keys(n, "Enter")
-        p.visible(n, "lets-go-picker", "Choose a project folder", "Ctrl+L")
+        p.picker(n, "lets-go-picker")
         p.no_project("picker-no-home-workspace")
         p.navigate(n, p.project, "direct-project-path")
         p.keys(n, "C-o")
@@ -344,14 +339,25 @@ class Harness:
         p.visible(n, "account-reminder", "No AI account is configured.", "Do not show this again", "OK")
         p.no_sessions("reminder-no-session")
         p.keys(n, "Enter")
-        p.visible(n, "native-add-account", "Application Settings", "Add account", "Authentication", "API key")
+        choices = ("Accounts ▸ Add account", "Sign in with your browser", "Use an API key")
+        p.visible(n, "native-add-account", *choices)
+        p.click_text(n, "OpenRouter")
+        p.visible(n, "account-key-draft", "OpenRouter", "API key", "Check connection",
+                  absent=("Sign in with your browser",))
         p.keys(n, "Escape")
-        p.visible(n, "account-draft-cancelled", "No accounts yet", absent=("API key", "Set up AI"))
+        p.visible(n, "account-back-to-choices", *choices, absent=("Check connection",))
+        p.keys(n, "Escape")
+        p.visible(n, "account-draft-cancelled", "No accounts yet", absent=("Use an API key", "Set up AI"))
         p.no_sessions("account-draft-cancel-no-session")
-        p.keys(n, "Escape")
-        p.visible(n, "account-cancelled", "New Session", absent=("Set up AI", "Application Settings"))
+        p.keys(n, "C-w")
+        p.visible(n, "account-cancelled", "New Session", absent=("Set up AI", "Search settings"))
         p.no_sessions("account-cancel-no-session")
-        p.stop_shell(n)
+        # Finish saving the closed Settings tab before the established-user
+        # launch. The separate lock-takeover scenario still kills its shell.
+        p.keys(n, "C-q")
+        target, owned = p.shells[n]
+        until("account setup shell exited", lambda: not alive(owned), timeout=15)
+        assert p.tmux("display-message", "-p", "-t", target, "#{pane_dead_status}") == "0"
 
     def established(self):
         p = self.fresh_profile
@@ -378,7 +384,7 @@ class Harness:
         p.connect()
         p.no_project("implicit-home")
         p.keys(n, "Enter")
-        p.visible(n, "home-picker", "Choose a project folder")
+        p.picker(n, "home-picker")
         p.navigate(n, p.sample, "typed-file-error", error="not a directory")
         p.no_project("typed-file-no-parent-fallback")
         missing = p.home / "missing-project"
@@ -388,13 +394,13 @@ class Harness:
         p.navigate(n, desktop, "typed-error-recovery")
         p.keys(n, "C-o")
         p.dismiss_workspace_trust(n)
-        p.visible(n, "desktop-editor", "New Session", absent=("Choose a project folder",))
+        p.visible(n, "desktop-editor", "New Session", absent=("Open Workspace",))
         assert str(desktop) in [w["root"] for w in p.no_sessions("desktop-attached")["workspaces"]]
         assert not list((p.data / "workspaces").glob("*/local-history"))
         p.stop_shell(n)
         n = p.launch("explicit-home", workspace=p.home)
         p.dismiss_workspace_trust(n)
-        p.visible(n, "home-editor", "New Session", absent=("Choose a project folder",))
+        p.visible(n, "home-editor", "New Session", absent=("Open Workspace",))
         assert str(p.home) in [w["root"] for w in p.no_sessions("home-attached")["workspaces"]]
         assert not list((p.data / "workspaces").glob("*/local-history"))
         p.stop_shell(n)
@@ -406,11 +412,11 @@ class Harness:
             status = p.no_sessions(name + "-no-parent-fallback")
             assert str(path) not in [w["root"] for w in status["workspaces"]], status
             p.keys(n, "Enter")
-            p.visible(n, name + "-picker", "Choose a project folder")
+            p.picker(n, name + "-picker")
             p.navigate(n, p.project, name + "-recovered-path")
             p.keys(n, "C-o")
             p.dismiss_workspace_trust(n)
-            p.visible(n, name + "-recovered-editor", "New Session", absent=("Choose a project folder",))
+            p.visible(n, name + "-recovered-editor", "New Session", absent=("Open Workspace",))
             p.no_sessions(name + "-recovered-no-session")
             p.stop_shell(n)
 
@@ -453,8 +459,12 @@ class Harness:
         original = b'{"onboarding": {BROKEN STARTUP CONFIG\n'
         p = self.profile("corrupt", original)
         n = p.launch("corrupt")
-        text = p.visible(n, "top-level-config-issue", "Configuration needs repair", "configuration must contain one JSON object", "New workspace")
+        text = p.visible(n, "top-level-config-issue", "Configuration needs repair", "config.json", "New workspace")
         assert "Welcome to Crude" not in text
+        # The issue reader scrolls independently of the workspace actions.
+        p.keys(n, "Tab", "Tab", "C-End")
+        p.visible(n, "config-error-detail", "configuration must contain one JSON object", "New workspace")
+        p.keys(n, "C-Home", "Tab")
         p.connect()
         p.no_project("corrupt-config-no-workspace")
         inspected = p.observe("startup.inspect", {"root": str(p.home)})
@@ -462,16 +472,16 @@ class Harness:
         assert inspected.get("issues") and "configuration must contain one JSON object" in json.dumps(inspected["issues"]), inspected
         assert p.config.read_bytes() == original
         p.keys(n, "Enter")
-        p.visible(n, "corrupt-config-browse", "Choose a project folder", "Configuration needs repair")
+        p.picker(n, "corrupt-config-browse", "Configuration needs repair")
         p.navigate(n, p.project, "corrupt-config-project")
         p.keys(n, "C-o")
         p.visible(n, "attached-config-issue", "Configuration needs repair", "Edit config file", "Close")
         p.keys(n, "Escape")
         p.dismiss_workspace_trust(n)
-        p.visible(n, "config-issue-dismissed", "New Session", absent=("Edit config file", "Application Settings"))
+        p.visible(n, "config-issue-dismissed", "New Session", absent=("Edit config file", "Search settings"))
         # Dismiss any subsequent reminder instead of accepting forced setup.
         p.keys(n, "Escape")
-        p.visible(n, "editor-accessible-without-setup", "New Session", absent=("Application Settings",))
+        p.visible(n, "editor-accessible-without-setup", "New Session", absent=("Search settings", "Set up AI"))
         self.open_sample(p, n)
         assert p.config.read_bytes() == original, "corrupt config changed without consent"
         p.info["original_config_sha256"] = hashlib.sha256(original).hexdigest()
@@ -492,7 +502,7 @@ class Harness:
         p.visible(n, "before-crash-selection", "New workspace")
         core = p.connect()
         p.keys(n, "Enter")
-        p.visible(n, "before-core-crash-picker", "Choose a project folder")
+        p.picker(n, "before-core-crash-picker")
         p.no_project("before-core-crash")
         before = p.config.read_bytes()
         sample = p.sample.read_bytes()
