@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -501,14 +502,7 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 		problemRole = ui.ColorError
 	}
 
-	unread := 0
-	if m.ws.Status() != nil {
-		unread = m.ws.Status().UnreadCount()
-	}
-	workspaceText := "Workspace"
-	if unread > 0 {
-		workspaceText = fmt.Sprintf("Workspace (%d)", unread)
-	}
+	unread, running := m.workspaceCounts()
 	terminalCount := 0
 	if manager := m.termMgr(); manager != nil {
 		terminalCount = len(manager.List())
@@ -540,9 +534,8 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	} else if working > 0 {
 		workspaceHue = ui.ColorAccent2
 	}
-	// Sized for the fixed pills, the Performance pill and Workspace: the
-	// footer is built every frame, so an append must not reallocate.
-	segments := append(make([]shellfooter.Segment, 0, 5), []shellfooter.Segment{
+	// Five destinations and up to three Workspace counts.
+	segments := append(make([]shellfooter.Segment, 0, 8), []shellfooter.Segment{
 		{Text: problemText, Icon: problemIcon, FillRole: problemRole, Attention: problemAttention, Pill: true, Active: active == termdock.PanelProblems, Action: "problems", Priority: 1},
 		{Text: terminalText, Icon: terminalIcon, FillRole: mapBool(terminalCount > 0, ui.ColorSuccess, ui.ColorDiffHunk), Attention: terminalCount > 0, Pill: true, Active: active == termdock.PanelTerminal, Action: "terminals", Priority: 1},
 		{Text: "Git", Icon: gitIcon, FillRole: ui.ColorStatusGit, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
@@ -550,7 +543,33 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	performance := m.performanceFooterSegment(active)
 	performance.Icon = performanceIcon
 	segments = append(segments, performance)
-	return append(segments, shellfooter.Segment{Text: workspaceText, Icon: workspaceIcon, FillRole: workspaceHue, Attention: unread > 0 || needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace", Priority: 0})
+	workspace := shellfooter.Segment{Text: "Workspace", Icon: workspaceIcon, FillRole: workspaceHue,
+		Attention: unread > 0 || running > 0 || needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace"}
+	segments = append(segments, workspace)
+	// The counts share Workspace's fill but each opens its own page. Keep
+	// the full labels for accessibility, plain terminals and the More menu.
+	indicator := func(count int, label, icon, action string, priority int) {
+		if count == 0 {
+			return
+		}
+		value := strconv.Itoa(count)
+		text := label + " " + value
+		var compact string
+		switch {
+		case icon == "@":
+			compact = icon + value
+		case !nerd && m.compactShell():
+			icon = label[:1]
+		case !nerd:
+			icon = ""
+		}
+		segments = append(segments, shellfooter.Segment{Text: text, Icon: icon, Indicator: value, Compact: compact, FillRole: workspaceHue, Attention: true,
+			Pill: true, Active: workspace.Active, Action: action, Priority: priority})
+	}
+	indicator(unread, "Notices", "\uf0f3", "workspace.notices", -3)
+	indicator(running, "Jobs", "\uf0ae", "workspace.jobs", -4)
+	indicator(len(m.capabilities.activity.servers), "MCP servers", "@", "workspace.tools", -2)
+	return segments
 }
 
 // footerHelpSegments is the footer's guidance group: unread Notices when

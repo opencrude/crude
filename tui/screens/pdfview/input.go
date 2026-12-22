@@ -2,6 +2,7 @@ package pdfview
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -220,7 +221,17 @@ func (s *Screen) revealMatch(i int) {
 // HandleAction runs the toolbar actions.
 func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
 	s.cancelLabel()
+	if s.placing != "" {
+		s.placing = ""
+		s.moving = nil
+		s.notice = ""
+	}
+	if s.editing != nil && action.ID != submitAction && action.ID != backAction {
+		return painted
+	}
 	switch action.ID {
+	case NotesAction, bookmarkAction, markAction, commentAction, boxAction:
+		return s.annotationAction(action.ID)
 	case textAction:
 		return s.toggleText()
 	case nextPageAction, prevPageAction:
@@ -308,7 +319,7 @@ func (s *Screen) openFind() {
 }
 
 // AcceptsText lets a phone open its keyboard for the find, page and
-// password rows.
+// password rows and for annotation text.
 func (s *Screen) AcceptsText() bool { return s.entryRow() }
 
 // PasteActive reports whether a paste has somewhere to go.
@@ -340,7 +351,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 }
 
 // entryRow reports whether the top row is a row being typed in.
-func (s *Screen) entryRow() bool { return s.finding || s.jumping || s.askPassword }
+func (s *Screen) entryRow() bool { return s.finding || s.jumping || s.askPassword || s.editing != nil }
 
 func (s *Screen) handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if s.reading.page != nil && !s.outlineOpen && !evt.IsKey() {
@@ -397,9 +408,25 @@ func (s *Screen) CancelPointerCapture() {
 
 func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
 	s.CancelPointerCapture()
-	s.notice = ""
+	if s.placing != "" {
+		switch k.String() {
+		case "esc":
+			s.placing = ""
+			s.moving = nil
+			s.notice = ""
+			return s.moved()
+		case "ctrl+f", "/", "ctrl+g", ":", "o", "t", "p", "a", "1", "2", "3", "4", "5", "6", "7", "8", "9":
+			s.placing = ""
+			s.moving = nil
+			s.notice = ""
+		case "enter":
+			return s.dropNote(s.viewport.X+s.viewport.W/2, s.viewport.Y+s.viewport.H/2)
+		}
+	} else {
+		s.notice = ""
+	}
 	if field := s.entry(); field != nil {
-		if res := s.entryKey(ctx, k, field); res.Handled {
+		if res := s.entryKey(ctx, k, field); res.Handled || field == s.noteField {
 			return res
 		}
 	} else if s.outlineOpen {
@@ -439,6 +466,18 @@ func (s *Screen) handleKey(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResul
 	page := float64(max(1, s.viewport.H-2) * l.cellH)
 	cx, cy := float64(s.viewport.W)/2, float64(s.viewport.H)/2
 	switch key := k.String(); key {
+	case "a":
+		return s.annotationAction(NotesAction)
+	case "b":
+		return s.annotationAction(bookmarkAction)
+	case "m":
+		return s.annotationAction(markAction)
+	case "x":
+		return s.annotationAction(boxAction)
+	case "c":
+		return s.annotationAction(commentAction)
+	case "ctrl+z", "ctrl+shift+z":
+		return s.annotationAction(key)
 	case "p":
 		return s.HandleAction(ctx, ui.Action{ID: panAction})
 	case "i":
@@ -572,6 +611,17 @@ func (s *Screen) handleClick(ctx ui.EventContext, click tea.MouseClickMsg) ui.Ev
 	if s.holdingPages() {
 		// Moving a zoom in progress is safe, activating unseen text is not.
 		return pan()
+	}
+	if s.editing != nil {
+		return painted
+	}
+	if s.placing != "" {
+		return s.dropNote(x, y)
+	}
+	for _, hit := range slices.Backward(s.noteHits) {
+		if hit.rect.Contains(x, y) {
+			return s.noteMenu(hit.note)
+		}
 	}
 	now := s.now()
 	if now.Sub(s.lastClick) < doubleClick && s.clickAt == [2]int{x, y} {

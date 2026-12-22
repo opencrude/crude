@@ -9,6 +9,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/tui/screens/panelchrome"
+	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/conversation"
@@ -42,6 +43,8 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 	agentID := m.AgentView.ActiveID()
 
 	switch cmdName {
+	case "/persistent":
+		return m.openAgentSelector(shellheader.ActionMsg{Action: persistentAction, TargetID: "agent:" + agentID})
 	case "/incognito":
 		return m.toggleIncognito(agentID)
 	case "/retry":

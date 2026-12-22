@@ -20,6 +20,7 @@ import (
 // Library shares immutable PDF work, not viewports, terminal IDs, passwords
 // or access rights. A workspace change drops this library.
 type Library struct {
+	books     map[string]*notebook
 	documents *imagepreview.Cache[*parsed]
 	pages     *imagepreview.Cache[*pdfdoc.PageText]
 	sheets    *imagepreview.Cache[*image.RGBA]

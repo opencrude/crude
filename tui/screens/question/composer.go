@@ -139,12 +139,15 @@ func (a *answerComposer) update(msg tea.Msg) ui.EventResult {
 // route turns a composer event into the deck's next step, its way back to
 // the choices, or an attachment request for the shell.
 func (a *answerComposer) route(result ui.EventResult, event input.Event) ui.EventResult {
-	switch event.(type) {
+	switch e := event.(type) {
 	case nil:
 		return result
 	case input.AnswerNextEvent:
 		result.Action = &ui.Action{ID: "question.next"}
 	case input.AnswerLeaveEvent:
+		if e.Down {
+			return focusTargetResult(ActionsID, true)
+		}
 		result.Action = &ui.Action{ID: lastChoiceAction}
 		result.Invalidate |= ui.InvalidateFocus
 	default:

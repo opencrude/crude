@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/workspace/agentstate"
 )
@@ -59,16 +60,19 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 	if m.wantsFastTick() {
 		return 16 * time.Millisecond
 	}
+	if m.workspacePageShown(workspacehub.TabJobs) && m.sessions.projections.jobs.NeedsActivityArc() {
+		return ui.ActivityArcDelay(int(now.UnixMilli()))
+	}
 	if m.panes.layout != nil {
 		for _, group := range m.panes.layout.groups {
 			if group.view == nil || group.deck.Empty() || group.view.deck == nil {
 				continue
 			}
 			deck := group.view.deck.projection
-			if deck == nil || m.sessions.projections == nil || m.sessions.projections.jobsDock != deck || !m.sessions.projections.jobs.NeedsActivityArc() {
+			if deck == nil || deck.backgroundJobs == nil || !deck.backgroundJobs.NeedsActivityArc() {
 				continue
 			}
-			if panel := deck.deck.Active(); panel != nil && panel.Content == m.sessions.projections.jobs {
+			if panel := deck.deck.Active(); panel != nil && panel.Content == deck.backgroundJobs {
 				return ui.ActivityArcDelay(int(now.UnixMilli()))
 			}
 		}
@@ -88,6 +92,11 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 // retain the conservative containing-region invalidation contract.
 func (m *App) invalidateClockContent(now time.Time) {
 	m.tickRemoteHost(now)
+	if m.workspacePageShown(workspacehub.TabJobs) && m.sessions.projections.jobs.RunningCount() > 0 {
+		// Pane windows repaint in syncPaneWindows. The dock and main
+		// tabs use the root Host's retained surface.
+		m.rootHost.MarkComponentPaint(m.sessions.projections.jobs.ID())
+	}
 	for _, body := range m.settings.pages {
 		if !body.TickPairing(now) && !body.NeedsAnimation() {
 			continue

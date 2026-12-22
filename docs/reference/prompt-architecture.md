@@ -54,6 +54,7 @@ ends the turn (`ActivityCommunication`).
 | `agent/prompt/recovery.go` | Typed, code-authored continuations for preserved unfinished work; never new human input |
 | `agent/prompt/plan_mode.go` | Plan mode contract and its ended notice ([session commands](session-commands.md)) |
 | `agent/prompt/goal.go` | Goal continuation, objective-updated notice, goal verifier contract and assignment |
+| `agent/prompt/persistent.go` | Per-request continuation guidance for a main agent using Persistent. It changes no permissions and never becomes a history message. |
 | `agent/prompt/loop.go` | Escaped, attributed context-only input for an explicit scheduled task |
 | `agent/prompt/execution.go` | Quiet context-only inventory and post-child disposition reminders; escaped execution facts |
 | `agent/` | Model requests, admission budgets, guidance compilation/verification execution, tool-batch deferral, checkpoint validation |

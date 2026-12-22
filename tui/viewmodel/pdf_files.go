@@ -15,6 +15,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/insight/catalog"
+	"crude/internal/clientstate"
 	"crude/tui/pdfdoc"
 	"crude/tui/screens/pdfview"
 	"crude/tui/ui"
@@ -165,7 +166,7 @@ func localRangeReader(path string) (pdfdoc.RangeReader, func(), error) {
 // through the event bus; applyPDFMsg installs them on Update.
 func (m *App) newPDFScreen(id window.TabID, path string) *pdfview.Screen {
 	bus := m.eventBus
-	return m.images.pictures.pdfs.NewScreen(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/pdf-%d", id)), filepath.Base(path),
+	screen := m.images.pictures.pdfs.NewScreen(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/pdf-%d", id)), filepath.Base(path),
 		m.pdfOpener(path), func(msg tea.Msg) {
 			if bus != nil {
 				bus.Send(msg)
@@ -173,6 +174,10 @@ func (m *App) newPDFScreen(id window.TabID, path string) *pdfview.Screen {
 				m.Discard()
 			}
 		})
+	if c := m.composer.draftClient; c != nil {
+		screen.BindNotes(path, clientstate.DocumentNotes{Store: c.store, Attachment: c.attachment, Workspace: c.workspaceID}, m.runDetachedAsyncCmd)
+	}
+	return screen
 }
 
 // showPanePDF selects the pane's tab for path, or adds one that opens the
@@ -291,4 +296,46 @@ func (m *App) startPDFReload(msg pdfReloadDueMsg) {
 // writes several times opens the file once.
 func schedulePDFReload(due pdfReloadDueMsg) tea.Cmd {
 	return tea.Tick(modelReloadDelay, func(time.Time) tea.Msg { return due })
+}
+
+func (m *App) openPDFNotes(request pdfview.NotesMenu) tea.Cmd {
+	s := request.Target
+	if !request.Current() || m.activePDFView() != s {
+		return nil
+	}
+	anchor, ok := m.screenRectOf(s.ID())
+	if !ok {
+		return nil
+	}
+	anchor.W, anchor.H = min(3, anchor.W), min(1, anchor.H)
+	owner := m.paneOwner(m.Win.ActiveTab().ID, m.Win.ActiveGroup())
+	var bind func(*ui.ContextMenuState)
+	bind = func(menu *ui.ContextMenuState) {
+		for _, section := range menu.Sections {
+			for i := range section.Items {
+				item := &section.Items[i]
+				if item.Submenu != nil {
+					bind(item.Submenu)
+					continue
+				}
+				run := item.Action
+				if run == nil {
+					continue
+				}
+				item.Action = owner.action(m, func() {
+					if !request.Current() || m.activePDFView() != s {
+						return
+					}
+					run()
+					if host := m.hostFor(s.ID()); host != nil {
+						host.MarkLayout()
+						host.Focus(s.ID())
+					}
+					m.forceFrame()
+				})
+			}
+		}
+	}
+	bind(request.Menu)
+	return m.openMenuFor(anchor, request.Menu)
 }

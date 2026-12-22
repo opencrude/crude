@@ -89,6 +89,16 @@ window before using the shared presentation clock, then 0.40 ms and 401
 allocations. All bytes are decoded in order. This measures shell input and
 view preparation, not browser, network or file transfer throughput.
 
+## PDF annotations (2026-12-21)
+
+Windows amd64, i7-9850H, `GOMAXPROCS=3`, two runs of 100 iterations in
+`tui/screens/pdfview`. `BenchmarkSavedHighlightViewport` looks up and clips
+one visible highlight in a 10,000-page index: 192–393 ns, 51 B, one allocation.
+This measures lookup, not drawing, storage or terminal latency. The existing
+warm `BenchmarkScrollFrame` took 158–162 µs before and 160–166 µs after,
+with one allocation. `BenchmarkSixelMultilineDrag` took 2.45–2.47 ms before
+and 2.50–2.57 ms after. No budget or quality setting changed.
+
 ## PDF figure colors and drag selection (2026-12-21)
 
 Windows amd64, i7-9850H, `GOMAXPROCS=3`, three runs of 140 iterations

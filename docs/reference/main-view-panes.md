@@ -232,7 +232,7 @@ tab title is `pdf:` and the file path, and the tab shows the file's icon and
 name.
 
 The page view fits the width at first. The left tool strip has Find,
-Contents, zoom, Drag to pan, Show original colors, Fit width, Fit page, Go to page, previous and next page,
+Contents, Annotations, Bookmark page, Highlight selection, zoom, Drag to pan, Show original colors, Fit width, Fit page, Go to page, previous and next page,
 text or image, Copy selection and Reload. Pan, theme colors and text show
 what the next click does. Fit width and Fit page use distinct icons. The
 first and last pages disable the corresponding arrow. Copy requires a selection.
@@ -267,6 +267,15 @@ On a text terminal,
 selectable text wraps at the pane width. Press T to switch between the page
 image and text. Pages with no text, including scans, keep their image, with a
 half-block preview where native graphics are unavailable.
+
+Annotations belong to the private client profile, workspace, file path and
+range version. Crude never rewrites the PDF or its built-in contents. Split
+views share saved marks, not zoom, selection or unfinished edits. Reopening
+that version restores bookmarks, highlight rectangles, comments and text boxes.
+Without a private profile or stable range version, the viewer says **This tab
+only**. A replacement version starts with its own notes. The page view places
+comments and boxes in PDF points. Use **Annotations** to revisit them in text
+mode. See [PDF view](interaction-matrix.md#pdf-view) for the controls.
 
 Find searches the text layer in the background, starting at the current page.
 It supports case, whole words and regular expressions. The image shows all
@@ -1412,7 +1421,7 @@ workspace database, so its cost grows with the number of saved workspaces.
   like a file; closing returns it to the dock) and **W** opens it in a pane
   window; **⌄** hides the dock. The footer pill reveals the surface wherever it
   is placed instead of opening a second copy. The Workspace pill opens the
-  Notices page unless an action names another page. Its unread count is visible on the Workspace pill. Board and Memory are pages of the same movable panel. A surface is mounted in
+  Notices page unless an action names another page. The counts beside Workspace open Notices, Jobs or Tools directly. The `@` count shows connected MCP servers. **Tools** lists these connections and loaded skills. Board and Memory are pages of the same movable panel. A surface is mounted in
   exactly one place.
 
 ## Navigation history

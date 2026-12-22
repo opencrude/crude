@@ -401,11 +401,17 @@ func TestQuestionDockJourneyCapturesSurviveAndTrueModalsShield(t *testing.T) {
 			updates := &updateTestWorkspace{connectionHealthWorkspace: &connectionHealthWorkspace{Workspace: original}, update: coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Latest: "v1.1.0"}}
 			app.ws = updates
 			t.Cleanup(func() { app.ws = original })
-			if cmd := app.runUpdateAction(coreprotocol.UpdateRestartMethod); cmd != nil || len(updates.actions) != 0 {
+			if cmd := app.runUpdateAction(coreprotocol.UpdateRestartMethod); cmd == nil || !app.overlayHost.IsOpen(updateWorkOverlay) {
+				t.Fatal("restart did not open the list of unfinished work")
+			}
+			// The returned command schedules a check, not a restart. Exercise
+			// that check while the decision is still unanswered.
+			app.Update(updateWorkTickMsg{owner: app.updateUI.restart.owner})
+			if app.updateUI.restart.requested || len(updates.actions) != 0 {
 				t.Fatal("update restart passed an unanswered decision")
 			}
-			if notice := newestNotice(t, app); notice.Summary != "Crude cannot restart yet: "+reason+"." {
-				t.Fatalf("update restart did not explain the decision: %q", notice.Summary)
+			if _, _, ok := presentedTextAt(app, "A question or decision is waiting for your answer."); !ok {
+				t.Fatal("restart did not show the decision in the waiting list")
 			}
 			if panel := projection.deck.Active(); panel == nil || panel.ID != sessionDecisionPanelID || projection.decisionAgentID == "" {
 				t.Fatal("update restart consumed the unanswered decision")

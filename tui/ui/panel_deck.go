@@ -262,7 +262,8 @@ func (d *PanelDeck) PreferredHeight(width, maxHeight int) int {
 	if provider, ok := panel.Content.(PreferredHeightComponent); ok {
 		contentH = provider.PreferredHeight(d.contentWidth(width), max(0, maxHeight-chrome))
 	}
-	if contentH < 4 {
+	// Passive tables need only the rows they report, unlike an interactive form.
+	if panel.Policy != PanelPassive && contentH < 4 {
 		contentH = 4
 	}
 	return min(maxHeight, contentH+chrome)

@@ -103,6 +103,13 @@ func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err er
 		return
 	}
 	m.capabilities.snapshot = snapshot
+	m.capabilities.activity = observedTools(snapshot)
+	if m.rootHost != nil {
+		m.rootHost.MarkLayout()
+	}
+	if m.workspaceHubShown() {
+		m.syncToolPage()
+	}
 	m.syncComposerMentions()
 	if m.capabilities.picker != nil {
 		m.capabilities.picker.screen.SetSnapshot(snapshot)
@@ -159,10 +166,14 @@ func (m *App) launcherCapabilitiesCmd(now time.Time) tea.Cmd {
 }
 
 func (m *App) capabilityObservationVisible() bool {
+	// The Workspace count also needs live connections while a file is active.
+	if m.footerScreen != nil && !m.footerScreen.Bounds().Empty() {
+		return true
+	}
 	if m.launcherHostVisible() || m.activeSettingsPage() != nil || m.activeSettingsDeck() != nil || m.capabilities.picker != nil {
 		return true
 	}
-	return m.composer.input.MentionActive()
+	return m.composer.input.MentionActive() || m.activeAgentTabID() != "" || m.workspaceHubShown()
 }
 
 func (m *App) applyLauncherCapabilities(msg launcherCapabilitiesMsg) {

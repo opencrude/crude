@@ -8,19 +8,23 @@
 output. Workspace and session code admit exact calls; `workspace/fileio` owns
 files and does not launch agent commands.
 
-- The activity line shows **Jobs** and the running count. A notice never opens
-  the deck or interrupts typing. Click the count to show or hide the workspace
-  list in this chat. **Background Jobs** in the command palette focuses it,
-  including from a file tab. One screen aggregates the complete inventories
-  of open sessions. Each update replaces only its session. Show agent names
-  when the rows have different owners. Keep the start order as jobs settle.
-- Short decks keep whole rows and page by wheel, Page Up/Down, row navigation
+- The session's **Background jobs** table appears automatically between the
+  conversation and the composer. It shares the deck with settings, questions
+  and approvals. An update does not take focus or change the selected panel.
+- The footer groups unread notices, running jobs and live MCP connections
+  with **Workspace**. Select the job count or use **Background Jobs** in the
+  palette to open **Workspace → Jobs** without visiting Notices. This page
+  uses the same table in the dock, a tab or a window. Its rows include other
+  sessions, even when their chats are minimized. Each notice replaces only
+  its own session's rows. Keep start order as jobs settle.
+- Short tables keep whole rows and page by wheel, Page Up/Down, row navigation
   or the two arrows. The page range replaces the column headings. Select all
-  includes the other pages. Stop acts only on a running job. Output and the
-  conversation link stay available for 15 seconds after settlement. Esc clears
-  selection before it closes the list. Neither closing the list nor switching
-  tabs stops a job. **Stop** on the activity line acts on the agent run, not
-  on a command row.
+  includes the other pages of that table. Only running jobs count and offer
+  **Stop**. Output and the conversation link stay available for 15 seconds
+  after settlement. Esc clears selection first. In the session deck, Esc then
+  returns focus to the composer and leaves the table visible. Closing Workspace
+  or switching tabs does not stop jobs. **Stop** on the activity line acts on
+  the agent run, not on a command row.
 - A successful turn with live commands shows **Background** instead of a
   completion check. The terminal icon is steady: the agent can accept input
   and a command result can wake it. The last job restores the check only if
@@ -46,9 +50,12 @@ files and does not launch agent commands.
   failure adds the first line of its error, which is its summary. Column widths
   are decided from all visible rows together, so every column has one width and
   one position for the whole table. Space goes, in order, to a recognizable job
-  name and every row's state, the elapsed time, about 32 cells of status detail,
-  the handle, and then to the full job name and status text. The job column is
+  name and every row's state, the agent on the Workspace page, the elapsed
+  time, about 32 cells of status detail,
+  the handle, and then to the full job name and status text. Short tables
+  end at the last job. Output and Stop follow the metadata. The job column is
   never wider than its longest name; spare width trails the status column.
+  On small screens, tap the status to see the agent and job actions.
   Running commands, installation, verification, and tool discovery use the
   shared blinking activity dot. Only a download or a connection handshake
   shows the four-step arc. Both use the shell clock and keep the label in place.

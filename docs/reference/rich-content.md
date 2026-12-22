@@ -156,7 +156,12 @@ budget, and it shows a trace, not a document.
   and boxes, 24 MiB for sheets up to two megapixels and 64 MiB for tiles.
   Larger sheets render as clipped tiles only. Page, scale, clip, placement
   geometry and background distinguish pixels. Highlights never change the
-  clean raster. Each pane retains up to 96 recent tiles with a 48 MiB target.
+  clean raster. Private PDF highlights use the same patches, with a separate
+  page index and lazy scale projection. Text mode uses flat rune style runs.
+  The private profile stores versioned JSON in `document_notes_v1` with an
+  attachment check and revision comparison. The writer coalesces pending edits
+  and joins the shell I/O lifetime. Only committed annotations enter this store.
+  Each pane retains up to 96 recent tiles with a 48 MiB target.
   Only compiled code, never documents, enters the private `pdf-cache`.
 - **Cache.** The workspace keeps a 64 MiB fitted picture cache with two
   general slots and one reserved for inline formulas. A full queue of
@@ -481,6 +486,7 @@ read: its Preview is the live editor (`markdownlive.View`, see
   (`third_party/bubbletea`).
 - `TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll`,
   `TestFindHighlightsEveryMatchAndSteps`, `TestSelectCopyAndWordClick`,
+  `TestAnnotationsInTextAndImage`, `TestNotesSaveAcrossCloseAndRejectReplacement`,
   `TestNativePageContinuity`, `TestNativeHighlightKeepsCleanPage`,
   `TestSixelScrollAndDragSelection`
   (`tui/screens/pdfview`), `TestPDFFileTreeJourneyOpensReadOnlyPageTab`,

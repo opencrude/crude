@@ -1033,9 +1033,13 @@ choice. Root choices use the same session overrides as `/settings`. A running
 child changes its own connection at the next request, not the parent's.
 A completed child keeps its producing identity.
 
+**Persistent** is a [session choice](session-commands.md#persistent-mode-persistent)
+for the main agent, not a permission mode. It preserves the ordinary effort.
+
 **Manual** asks the user when approval is required. **Auto Review** uses the
 configured reviewer, restrictions and limits. **Full Access** requires the
-same confirmation as `/yolo` and bypasses ordinary approval only. These are
+standard warning confirmation from the header. `/yolo` asks in the session deck.
+Both bypass ordinary approval only. These are
 live choices for the whole session tree. They do not change another session.
 **Use workspace setting** clears the session review choice. Turning off
 `/yolo` restores the previous review choice. Closing the session clears both.

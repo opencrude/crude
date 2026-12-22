@@ -312,7 +312,12 @@ func (m *App) cleanupAgent(agentID string) {
 			m.clearThinkingPresentationOwner(node.State)
 		}
 	}
+	owner := m.ws.SessionsByAgent()[agentID]
 	m.ws.CloseAgent(agentID)
+	if _, remote := m.ws.(shellport.Replica); !remote && owner != nil {
+		m.sessions.projections.Remove(owner)
+		m.jobsChanged()
+	}
 	if m.ws.AgentMgr() != nil {
 		if _, remote := m.ws.(shellport.Replica); remote {
 			// A connected shell keeps the replica node until the core publishes

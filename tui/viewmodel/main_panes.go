@@ -507,6 +507,7 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	v.deck.projection = proj
 	model := m.paneComposer(sess)
 	inputH, inputW, inset := 0, body.W, 0
+	showDeck := proj != nil && proj.deck.IsOpen() && p.ownsSessionChrome(g.id, sess)
 	active := id == m.activeAgentTabID()
 	phone := m.phoneChrome() && active
 	var action, target string
@@ -522,12 +523,17 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 		}
 		model.SetPhoneComposer(phone)
 		model.SetInlineSend(!m.compactShell())
-		inputH = min(model.ShellHeight(inputW), max(0, body.H/3))
+		limit := body.H / 3
+		if model.SlashActive() && !showDeck {
+			// Let short panes show adjacent commands without crowding a session deck.
+			limit = body.H / 2
+		}
+		inputH = min(model.ShellHeight(inputW), max(0, limit))
 	}
 	deckH := 0
 	// Session decks have one exact owner even when root and child are both
 	// visible. Prefer the focused family member, otherwise its first pane.
-	if proj != nil && proj.deck.IsOpen() && p.ownsSessionChrome(g.id, sess) {
+	if showDeck {
 		if panel := proj.deck.Active(); panel != nil && panel.ID == sessionSettingsPanelID && proj.deckFocused && ui.CompactWidth(body.W) {
 			// A focused settings page takes the narrow pane. Keep the same
 			// composer and transcript owners for Back, Cancel and resize.
@@ -535,8 +541,19 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 		} else {
 			limit := max(0, body.H-inputH-1)
 			if panel != nil && panel.ID == sessionBackgroundJobsPanelID {
-				// Keep the activity line and the composer reachable above and below Jobs.
-				limit = min(max(0, limit-1), max(4, body.H/2))
+				// Leave space for the activity line and a usable draft when a
+				// second surface, such as Workspace, takes most of the pane.
+				if inputH == 1 && body.H >= 4 {
+					inputH = 2
+				}
+				minimum := 3 // top rule, heading and one whole command
+				if proj.deck.Count() > 1 {
+					minimum += ui.StripHeight
+				}
+				limit = min(body.H-inputH-shellchat.ActivityHeight, max(minimum, body.H/2))
+				if limit < minimum {
+					limit = 0
+				}
 			}
 			deckH = proj.deck.PreferredHeight(body.W, limit)
 		}

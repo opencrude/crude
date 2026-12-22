@@ -7,21 +7,42 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/backgroundjobs"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/command"
 	"crude/types/statuscenter"
 	"crude/workspace/commandrun"
 )
 
+func (m *App) workspaceCounts() (unread, running int) {
+	if center := m.ws.Status(); center != nil {
+		unread = center.UnreadCount()
+	}
+	if r := m.sessions.projections; r != nil {
+		running = r.jobs.RunningCount()
+	}
+	return unread, running
+}
+
+func (m *App) jobsChanged() {
+	if m.rootHost != nil {
+		m.rootHost.MarkLayout()
+	}
+	if m.workspaceHubShown() {
+		m.hub.screen.SetCounts(m.workspaceCounts())
+	}
+}
+
 // A workspace-wide list can show jobs from other tabs. Never retarget a
 // button from a previous workspace or a replaced owner, even by handle.
 func (m *App) currentJob(screen *backgroundjobs.Screen, job backgroundjobs.Job) bool {
 	r := m.sessions.projections
-	if r == nil || r.jobs != screen || !screen.ContainsJob(job) {
+	if r == nil || screen == nil || !screen.ContainsJob(job) {
 		return false
 	}
 	owner := m.ws.SessionForAgent(job.OwnerID)
-	return owner != nil && owner.SessionID == job.SessionID
+	p := r.items[owner]
+	return owner != nil && owner.SessionID == job.SessionID && p != nil && (p.backgroundJobs == screen || r.jobs == screen)
 }
 
 func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) tea.Cmd {
@@ -77,22 +98,53 @@ func (m *App) revealBackgroundJob(request backgroundjobs.RevealRequest) {
 	m.forceFrame()
 }
 
+// The session deck paints through a nested Host. The Workspace page uses
+// the Host of its dock, tab or pane window directly.
+func (m *App) jobsRect(screen *backgroundjobs.Screen) (ui.Rect, bool) {
+	if screen == nil || m.sessions.projections == nil {
+		return ui.Rect{}, false
+	}
+	if screen == m.sessions.projections.jobs && m.workspacePageShown(workspacehub.TabJobs) {
+		return m.mountedRowRect(screen)
+	}
+	p := m.activeSessionDeck()
+	if p == nil || p.backgroundJobs != screen || p.deck.Active() == nil || p.deck.Active().Content != screen {
+		return ui.Rect{}, false
+	}
+	r, ok := p.deckHost.ScreenRect(screen.ID())
+	r.X += m.sessions.deckRect.X
+	r.Y += m.sessions.deckRect.Y
+	return r, ok && !m.sessions.deckRect.Empty()
+}
+
 func (m *App) jobsRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
-	screen, ok := m.activePanelTabContent().(*backgroundjobs.Screen)
-	if !ok {
+	if m.sessions.projections == nil {
 		return nil
 	}
-	rect, ok := m.mountedRowRect(screen)
+	screen := m.sessions.projections.jobs
+	if m.sessions.deckRect.Contains(mouse.X, mouse.Y) {
+		if p := m.activeSessionDeck(); p != nil {
+			screen = p.backgroundJobs
+		}
+	}
+	rect, ok := m.jobsRect(screen)
 	if !ok || !rect.Contains(mouse.X, mouse.Y) {
 		return nil
 	}
 	job, ok := screen.JobAtRow(mouse.Y - rect.Y)
-	if !ok {
+	if !ok || !m.currentJob(screen, job) {
 		return nil
 	}
 	return m.jobMenu(screen, job)
 }
+
 func (m *App) jobMenu(screen *backgroundjobs.Screen, job backgroundjobs.Job) *ui.ContextMenuState {
+	title := func(j backgroundjobs.Job) string {
+		if screen == m.sessions.projections.jobs && j.OwnerName != "" {
+			return j.Handle + " · " + j.OwnerName
+		}
+		return j.Handle
+	}
 	jobs, selection := screen.ActionJobs(job)
 	if len(jobs) == 0 {
 		return nil
@@ -107,10 +159,10 @@ func (m *App) jobMenu(screen *backgroundjobs.Screen, job backgroundjobs.Job) *ui
 			}
 		}
 		items := []ui.ContextMenuItem{{Label: "Copy commands", Action: func() { m.copyToClipboard(strings.Join(commands, "\n")) }}, {Label: "Stop running jobs…", Disabled: len(running) == 0, Action: func() {
-			if m.activePanelTabContent() != screen {
+			if _, mounted := m.jobsRect(screen); !mounted {
 				return
 			}
-			reviewBatch(m, "stop-selected-jobs", "Stop", "job", "Each selected command and its child processes will stop.", running, func(j backgroundjobs.Job) string { return j.Handle + "\n" + j.Command }, func(rows []backgroundjobs.Job) tea.Cmd {
+			reviewBatch(m, "stop-selected-jobs", "Stop", "job", "Each selected command and its child processes will stop.", running, func(j backgroundjobs.Job) string { return title(j) + "\n" + j.Command }, func(rows []backgroundjobs.Job) tea.Cmd {
 				var cmds []tea.Cmd
 				for _, j := range rows {
 					cmds = append(cmds, m.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: screen, Job: j}))
@@ -120,7 +172,7 @@ func (m *App) jobMenu(screen *backgroundjobs.Screen, job backgroundjobs.Job) *ui
 		}}}
 		return &ui.ContextMenuState{Title: fmt.Sprintf("%d jobs", len(jobs)), Sections: []ui.ContextMenuSection{{Items: items}, {Items: selection}}}
 	}
-	return &ui.ContextMenuState{Title: job.Handle, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
+	return &ui.ContextMenuState{Title: title(job), Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 		{Label: "Open output", Action: func() {
 			m.runDetachedAsyncCmd(m.openCommandOutput(backgroundjobs.OutputRequest{Target: screen, Job: job}))
 		}},

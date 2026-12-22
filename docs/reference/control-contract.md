@@ -276,7 +276,9 @@ Controls from a retired reader or another floating host never acquire a new one.
 `panel.show` is navigation only. Showing an empty terminal panel does not launch
 a PTY; creation requires `terminal.open`/`terminal.create` and its Execute
 authorization. Performance navigation reuses the existing dashboard lifecycle.
-The `notices`, `board` and `memory` destinations select pages of Workspace in its current placement. Board navigation mounts its page even while its first data is loading. The
+The `notices`, `jobs`, `board` and `memory` destinations select pages of
+Workspace in its current placement. Opening Jobs does not read Notices or
+authorize stopping a command. Board navigation mounts its page even while its first data is loading. The
 receipt confirms navigation, not a loaded snapshot. Explicit Board actions
 still report the result of their own work.
 

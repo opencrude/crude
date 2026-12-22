@@ -22,6 +22,8 @@ type Category struct {
 	APIStandard    string
 	Model          string
 	ThinkingEffort string
+	// PersistentFor is a session root choice, independent of inherited effort.
+	PersistentFor string `json:"persistent_for,omitempty"`
 	// Inherit is the session-level live-inheritance marker: "main" follows
 	// this session's main agent, "workspace" follows the workspace's main
 	// agent. Empty means an explicit (manual) category. Never set on
@@ -1024,6 +1026,7 @@ func (s UI) AttachmentOpenOrDefault() string {
 }
 
 type ModelEntry struct {
+	Persistent       bool
 	Tiers            *provider.ListedTiers
 	ID               string
 	Name             string
@@ -1077,10 +1080,10 @@ func ModelEntriesFromInfos(models []provider.ModelInfo) []ModelEntry {
 		entry := ModelEntry{
 			ID: model.ID, Name: model.Name, ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput,
 			MaxContextWindow: model.MaxContextWindow,
-			Decision:         model.Decision,
+			Decision:         model.Decision, Persistent: model.Persistent,
 		}
 		if model.TiersListed {
-			entry.Tiers = &provider.ListedTiers{Offered: model.ServiceTiers, Default: model.DefaultServiceTier}
+			entry.Tiers = &provider.ListedTiers{Offered: model.ServiceTiers, Default: model.DefaultServiceTier, Persistent: model.Persistent}
 		}
 		if meta, ok := provider.ModelCard(model.ID); ok {
 			if entry.ContextWindow == 0 {

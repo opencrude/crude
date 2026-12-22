@@ -585,6 +585,12 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.applyNotebookFrame(msg) {
 			m.applySceneFrame(msg)
 		}
+	case pdfview.NoteResult:
+		if m.images.pictures.pdfs.ApplyNotes(msg) {
+			m.rootHost.MarkLayout()
+			m.forceFrame()
+		}
+		return m, nil
 	case pdfview.Msg:
 		return m, m.applyPDFMsg(msg)
 	case pdfReloadDueMsg:
@@ -698,7 +704,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellheader.ActionMsg:
 		switch msg.Action {
-		case shellheader.UsageAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
+		case sessionSkills, shellheader.UsageAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
 			return m, m.openAgentSelector(msg)
 		case "navigation.open":
 			m.openNavigationMenu()
@@ -789,6 +795,12 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "workspace":
 			m.toggleWorkspacePanel(termdock.PanelWorkspace)
+		case "workspace.notices":
+			return m, m.showWorkspacePage(workspacehub.TabNotices)
+		case "workspace.jobs":
+			return m, m.showWorkspacePage(workspacehub.TabJobs)
+		case "workspace.tools":
+			return m, m.showWorkspacePage(workspacehub.TabTools)
 		case "problems":
 			m.toggleWorkspacePanel(termdock.PanelProblems)
 		case problemsChecksAction:

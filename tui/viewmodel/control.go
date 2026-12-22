@@ -685,6 +685,8 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			return tea.Batch(cmd, m.replyShellControl(msg, result))
 		case string(workspacehub.TabNotices), termdock.PanelWorkspace:
 			return tea.Batch(m.showWorkspacePage(workspacehub.TabNotices), m.replyShellControl(msg, result))
+		case string(workspacehub.TabJobs):
+			return tea.Batch(m.showWorkspacePage(workspacehub.TabJobs), m.replyShellControl(msg, result))
 		case termdock.PanelProblems:
 			m.toggleWorkspacePanel(in.ID)
 		default:

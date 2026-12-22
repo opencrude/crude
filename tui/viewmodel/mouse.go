@@ -698,7 +698,7 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	// the panel's own controls (question write-ins), never to the message rows
 	// painted behind it.
 	if m.sessions.deckRect.Contains(mouse.X, mouse.Y) {
-		var st *ui.ContextMenuState
+		st := m.jobsRowMenuAt(mouse)
 		if hit, ok := m.deckTextClipboardHit(mouse); ok {
 			st = m.textClipboardMenu("", hit)
 		}

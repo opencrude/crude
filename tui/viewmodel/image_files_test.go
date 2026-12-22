@@ -454,6 +454,7 @@ func TestImageFileVisualAcceptance(t *testing.T) {
 	}
 	var path string
 	if pdf := os.Getenv("CRUDE_VISUAL_PDF"); pdf != "" {
+		usePDFProfile(t, app)
 		data, err := os.ReadFile(pdf)
 		if err != nil {
 			t.Fatal(err)

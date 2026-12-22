@@ -461,8 +461,8 @@ func (z *DialSettings) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *ListedTiers) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 3
+	o = append(o, 0x93)
 	if z.Offered == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -472,6 +472,7 @@ func (z *ListedTiers) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendString(o, z.Default)
+	o = msgp.AppendBool(o, z.Persistent)
 	return
 }
 
@@ -487,8 +488,8 @@ func (z *ListedTiers) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
 	}
 	if msgp.IsNil(bts) {
@@ -523,6 +524,11 @@ func (z *ListedTiers) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Default")
 		return
 	}
+	z.Persistent, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Persistent")
+		return
+	}
 	o = bts
 	return
 }
@@ -533,7 +539,7 @@ func (z *ListedTiers) Msgsize() (s int) {
 	for za0001 := range z.Offered {
 		s += msgp.StringPrefixSize + len(z.Offered[za0001])
 	}
-	s += msgp.StringPrefixSize + len(z.Default)
+	s += msgp.StringPrefixSize + len(z.Default) + msgp.BoolSize
 	return
 }
 
@@ -993,93 +999,46 @@ func (z TierRoster) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendMapHeader(o, uint32(len(z)))
 	for za0001, za0002 := range z {
 		o = msgp.AppendString(o, za0001)
-		// array header, size 2
-		o = append(o, 0x92)
-		if za0002.Offered == nil { // allownil: if nil
-			o = msgp.AppendNil(o)
-		} else {
-			o = msgp.AppendArrayHeader(o, uint32(len(za0002.Offered)))
-			for za0003 := range za0002.Offered {
-				o = msgp.AppendString(o, za0002.Offered[za0003])
-			}
+		o, err = za0002.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, za0001)
+			return
 		}
-		o = msgp.AppendString(o, za0002.Default)
 	}
 	return
 }
 
 // UnmarshalMsg implements msgp.Unmarshaler
 func (z *TierRoster) UnmarshalMsg(bts []byte) (o []byte, err error) {
-	var zb0004 uint32
-	zb0004, bts, err = msgp.ReadMapHeaderBytes(bts)
+	var zb0003 uint32
+	zb0003, bts, err = msgp.ReadMapHeaderBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err)
 		return
 	}
-	if uint64(zb0004)*2 > uint64(len(bts)) {
+	if uint64(zb0003)*2 > uint64(len(bts)) {
 		err = msgp.ErrShortBytes
 		return
 	}
 	if (*z) == nil {
-		(*z) = make(TierRoster, zb0004)
+		(*z) = make(TierRoster, zb0003)
 	} else if len((*z)) > 0 {
 		clear((*z))
 	}
 	var field []byte
 	_ = field
-	for zb0004 > 0 {
+	for zb0003 > 0 {
 		var zb0002 ListedTiers
-		zb0004--
+		zb0003--
 		var zb0001 string
 		zb0001, bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err)
 			return
 		}
-		var zb0005 uint32
-		zb0005, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		bts, err = zb0002.UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, zb0001)
-			return
-		}
-		if uint64(zb0005)*1 > uint64(len(bts)) {
-			err = msgp.ErrShortBytes
-			return
-		}
-		if zb0005 != 2 {
-			err = msgp.ArrayError{Wanted: 2, Got: zb0005}
-			return
-		}
-		if msgp.IsNil(bts) {
-			bts = bts[1:]
-			zb0002.Offered = nil
-		} else {
-			var zb0006 uint32
-			zb0006, bts, err = msgp.ReadArrayHeaderBytes(bts)
-			if err != nil {
-				err = msgp.WrapError(err, zb0001, "Offered")
-				return
-			}
-			if uint64(zb0006)*1 > uint64(len(bts)) {
-				err = msgp.ErrShortBytes
-				return
-			}
-			if zb0002.Offered != nil && cap(zb0002.Offered) >= int(zb0006) {
-				zb0002.Offered = (zb0002.Offered)[:zb0006]
-			} else {
-				zb0002.Offered = make([]string, zb0006)
-			}
-			for zb0003 := range zb0002.Offered {
-				zb0002.Offered[zb0003], bts, err = msgp.ReadStringBytes(bts)
-				if err != nil {
-					err = msgp.WrapError(err, zb0001, "Offered", zb0003)
-					return
-				}
-			}
-		}
-		zb0002.Default, bts, err = msgp.ReadStringBytes(bts)
-		if err != nil {
-			err = msgp.WrapError(err, zb0001, "Default")
 			return
 		}
 		(*z)[zb0001] = zb0002
@@ -1092,13 +1051,9 @@ func (z *TierRoster) UnmarshalMsg(bts []byte) (o []byte, err error) {
 func (z TierRoster) Msgsize() (s int) {
 	s = msgp.MapHeaderSize
 	if z != nil {
-		for zb0007, zb0008 := range z {
-			_ = zb0008
-			s += msgp.StringPrefixSize + len(zb0007) + 1 + msgp.ArrayHeaderSize
-			for zb0009 := range zb0008.Offered {
-				s += msgp.StringPrefixSize + len(zb0008.Offered[zb0009])
-			}
-			s += msgp.StringPrefixSize + len(zb0008.Default)
+		for zb0004, zb0005 := range z {
+			_ = zb0005
+			s += msgp.StringPrefixSize + len(zb0004) + zb0005.Msgsize()
 		}
 	}
 	return

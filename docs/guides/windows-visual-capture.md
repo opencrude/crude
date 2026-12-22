@@ -533,9 +533,34 @@ the visible paths and scroll position stay the same.
 
 Run `TestRunControlsVisualAcceptance` with `CRUDE_VISUAL_RUN_CONTROLS=1`
 at 110×32 and 44×18. Check the activity line, draft and seven synthetic
-jobs. F2 toggles the list. Check the page arrows when the list is short.
+jobs in the automatic deck. Check the two counts beside Workspace. F2 or
+the job count opens Workspace → Jobs. Check that the notice stays unread.
+Use Esc to return. Check the page arrows when the list is short.
 Click Stop on the activity line. Keep the run and its draft. Use `quit:F9`.
 The fixture does not start commands or contact a provider.
+
+Set `CRUDE_VISUAL_SINGLE_JOB=1` for the one-job case. The bottom rule
+belongs directly below the command. F3 opens Tools. Check that **Skills**
+opens the session switches and `@1` beside the job count opens Tools.
+The header must not repeat the server count. Selecting Full Access in the
+header opens a warning window with Cancel focused, not a second deck tab.
+
+Use the following fixture at 114×29 and 40×18 to check slash suggestions.
+Type `check this /`. The list spans the composer. Press Down, type `sett`,
+then press Escape. Check that the full draft stays in the composer.
+
+For `TestPersistentVisualAcceptance`, set `CRUDE_VISUAL_PERSISTENT=1`.
+Type `/persistent` and press Enter. Only `test-model` offers Persistent in
+this simulated catalog. Press Enter to enable it. Check the infinity mark at
+102×25 and 40×18. Run `/persistent` again to restore the previous effort.
+The window uses a test account. The separate opt-in live test sends only a
+synthetic timer request to the selected ChatGPT account.
+
+For `TestImageFileVisualAcceptance`, set `CRUDE_VISUAL_IMAGE_FILE=1` and
+`CRUDE_VISUAL_PDF` to an absolute PDF path. F2 opens a copy with a temporary
+client profile. Use B to bookmark the page. Select text and press M. Check that
+C and X place a comment and a text box. A opens the list. Check the mark at
+both zoom levels. Closing the viewer must leave the source file unchanged.
 
 ## Native image acceptance
 

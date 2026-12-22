@@ -431,3 +431,30 @@ func TestDockSharesTheStripAsWidePressAreas(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneWorkspaceCountsStayWholeBesideEditorActions(t *testing.T) {
+	dock := []Segment{
+		{Text: "Files", Icon: "F", Action: "phone.files"},
+		{Text: "Agents", Icon: "A", Action: "phone.agents"},
+		{Text: "More", Icon: "M", Action: "footer-more"},
+		{Text: "Notices 231", Icon: "N", Indicator: "231", Action: "workspace.notices"},
+		{Text: "Jobs 1234", Icon: "J", Indicator: "1234", Action: "workspace.jobs"},
+		{Text: "MCP servers 12", Icon: "@", Indicator: "12", Compact: "@12", Action: "workspace.tools"},
+		{Text: "Edit", Icon: "E", Action: "phone.edit"},
+		{Text: "Save", Icon: "S", Action: "phone.save"},
+	}
+	screen, host, buf := paintFooterBuffer(theme.DefaultDark(), Projection{Dock: dock, Phone: true}, 32)
+	for action, want := range map[string]string{"workspace.notices": "231", "workspace.jobs": "1234", "workspace.tools": "12"} {
+		r, ok := screen.SegmentBounds(action)
+		if !ok || !strings.Contains(string([]rune(rowText(buf, 1))[r.X:r.X+r.W]), want) {
+			t.Fatalf("%s count clipped: %s / %s", action, rowText(buf, 0), rowText(buf, 1))
+		}
+		if action == "workspace.tools" && !strings.Contains(string([]rune(rowText(buf, 0))[r.X:r.X+r.W]), "@") {
+			t.Fatal("MCP count lost its marker")
+		}
+		res := host.Handle(tea.MouseClickMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
+		if res.Cmd == nil || res.Cmd().(ActionMsg).Action != action {
+			t.Fatal("wrong indicator action")
+		}
+	}
+}

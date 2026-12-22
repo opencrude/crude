@@ -14,5 +14,6 @@ type capabilitiesFeature struct {
 	snapshotCancel   context.CancelFunc
 	snapshotSequence uint64
 	snapshot         captypes.Snapshot
+	activity         toolActivity
 	revealSequence   uint64
 }

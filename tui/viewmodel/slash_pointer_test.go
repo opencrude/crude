@@ -68,6 +68,27 @@ func slashAppEvent(t *testing.T, app *App, event tea.Msg) {
 	runAppCommand(t, app, command)
 }
 
+func TestSlashListShowsChoicesInShortPane(t *testing.T) {
+	app := setupChatInputApp(t, 40, 18, false)
+	for _, r := range "check this /" {
+		slashAppEvent(t, app, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	app.paintShellFrame()
+	for _, name := range []string{"plan", "goal", "persistent"} {
+		if _, _, found := renderedSlashPoint(t, app, name); !found {
+			t.Fatalf("missing /%s in short pane:\n%s", name, bufferPlain(app.mainSurf.Buffer()))
+		}
+	}
+	if app.chat.rect.H < app.composer.rect.H {
+		t.Fatal("command list took more than half the pane")
+	}
+	slashAppEvent(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	app.paintShellFrame()
+	if app.composer.input.Value() != "check this /" || app.composer.rect.H != 2 || app.composer.input.SlashActive() {
+		t.Fatalf("Escape did not restore the draft:\n%s", bufferPlain(app.mainSurf.Buffer()))
+	}
+}
+
 func TestSlashPointerThroughAppActivatesExactRenderedCommand(t *testing.T) {
 	for _, test := range []struct {
 		name, query, label, visible string

@@ -253,6 +253,15 @@ protocol responses and bounded evidence still apply.
 - Skills/MCP settings deep-links retain the Settings frame and explicitly mark
   its Host layout. Async capability results target the owning Model directly,
   not the focused text control, which can consume unrelated custom events.
+- The agent header counts loaded skills for this agent. Click the count for
+  session switches. **Agent Controls** offers both the skills and MCP server
+  switches. The `@` count beside **Workspace** shows live MCP connections,
+  even while editing a file. It excludes cached connections and pending sign-ins.
+  Click it to open **Workspace → Tools**. This page shows connections
+  across the workspace and each loaded skill with its owning agent. Choose an
+  entry for its Settings controls, including **Disconnect** on a live server.
+  Turning a session switch off does not disconnect another session's server
+  or remove instructions already delivered in a conversation.
 - `/skills` and `/mcps` open separate Skills / MCP servers views (no tabs) of
   the session capability modal: quick, temporary per-session control. A padded
   body heading names the view and session (no border title), search, a one-column list of

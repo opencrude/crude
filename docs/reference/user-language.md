@@ -25,7 +25,7 @@ Text follows the writing rules in
   shown: **Trust folder**, **Workspace settings**.
 - Use **New workspace** on the welcome button, Home card, Recent Workspaces
   row and picker title. The picker confirmation is **Open Workspace** because
-  it opens the selected folder. Show the unread notice count on **Workspace** and its **Notices** tab, for example **Workspace (2)**. Omit a zero count.
+  it opens the selected folder. Show separate counts for unread notices and running jobs beside **Workspace** and on the corresponding tabs. Use **Notices 2** and **Jobs 3**, without parentheses. Use `@1` for one connected MCP server beside these counts. Omit a zero count.
 
 ## What to say
 

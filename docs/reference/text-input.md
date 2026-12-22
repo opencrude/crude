@@ -280,8 +280,9 @@ open**. Uploading to a draft stores a private attachment, not a workspace file.
   none is cut. It disappears when the composer owns focus,
   even while the caret blinks, and never enters the draft. A blocking decision
   leaves space to draft but does not promise that Enter will send.
-- Type `/` at the start of a word anywhere in a draft. If the token at the
-  caret matches a command, the list shows name prefixes first, then matches in
+- Type `/` at the start of a word anywhere in a draft to open the full-width
+  list immediately. While it is open, Send gives its space to the list.
+  The list shows up to eight rows, with name prefixes first, then matches in
   descriptions. For example, `/model` offers **settings** before or after prose.
   Click a choice or press Enter to run it. Esc closes the list without changing
   the draft. Tab completes a whole command line
@@ -309,8 +310,9 @@ open**. Uploading to a draft stores a private attachment, not a workspace file.
   while this shell's admission is pending (`AgentSending`, shell-local) and
   "Preparing" within a frame of the receipt.
 - Composer height is a viewport, never the draft's total row count: grow from
-  one to six text rows, apply the host's tighter one-third-column budget on short
-  grids, and scroll internally without trimming text. Paint a quiet visible-row
+  one to six text rows and scroll internally without trimming text. The composer
+  can use a third of the pane height, or half while the slash list is open
+  without a session deck. Paint a quiet visible-row
   range when clipped. Unchanged layout must not reset wheel scroll; cursor
   navigation/edits and real geometry changes alone reveal the caret.
 - Composer pastes attach at 4 KiB, or eight logical lines with at least 512 bytes
@@ -428,7 +430,7 @@ open**. Uploading to a draft stores a private attachment, not a workspace file.
   chips, large-paste promotion, copied fragments with attachments, Ctrl+V
   image-first paste, empty-paste image capture and Attach files have one
   implementation. Answer mode only changes the deck keys (Enter → next step,
-  Up on the first line → choices) and removes prompt history, slash commands
+  Up on the first line → choices, Down on the last line → actions) and removes prompt history, slash commands
   and the top rule. The shell's attachment handlers take a `composerTarget`
   (the session composer or one question answer) instead of `App.Input`; each
   asynchronous result carries its target and draft epoch and is dropped when

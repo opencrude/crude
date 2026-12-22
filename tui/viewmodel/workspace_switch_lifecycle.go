@@ -265,6 +265,7 @@ func (m *App) finishWorkspaceSwitch() {
 	m.terminals.dock.SetPanel(termdock.PanelWorkspace, m.hub.screen)
 	m.issues.pending = nil
 	m.capabilities.snapshot = captypes.Snapshot{}
+	m.capabilities.activity = toolActivity{}
 	m.resetWorkspaceNavigation()
 	// This client's own choices for the destination; a switch without a
 	// prepared arrival (a local project switch) starts from the default view.

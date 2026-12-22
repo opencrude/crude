@@ -16,6 +16,8 @@ type Model struct {
 	// ContextWindow is the context size on Codex or the maximum input tokens
 	// on Messages and Gemini. Zero leaves the wire's default unchanged.
 	ContextWindow int
+	// Persistent adds the Codex-only persistent reasoning level.
+	Persistent bool
 	// ServiceTiers lists native Codex tiers. Nil omits the field.
 	ServiceTiers       []string
 	DefaultServiceTier string

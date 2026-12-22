@@ -40,6 +40,7 @@ const (
 	markMatch markKind = iota
 	markCurrent
 	markSelection
+	markSaved
 )
 
 // mark is a highlight rectangle in document pixels.
@@ -101,8 +102,8 @@ type pagePart struct {
 // dark page that pages made for paper adapt to; it does not adapt when the
 // theme is light or the user keeps the original colors.
 type palette struct {
-	bg, edge, match, current, selection color.RGBA
-	page                                recolor.Theme
+	bg, edge, match, current, selection, saved color.RGBA
+	page                                       recolor.Theme
 }
 
 type textJob struct{ page int }
@@ -365,6 +366,8 @@ func (j *tileJob) tinted(clean *image.RGBA, source image.Point) *raster {
 	for _, m := range j.marks {
 		c := j.colors.match
 		switch m.kind {
+		case markSaved:
+			c = j.colors.saved
 		case markCurrent:
 			c = j.colors.current
 		case markSelection:

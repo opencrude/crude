@@ -84,6 +84,19 @@ type Screen struct {
 	post   func(tea.Msg)
 	now    func() time.Time
 
+	notePath                      string
+	noteStore                     NoteStorage
+	noteRun                       func(tea.Cmd)
+	notes                         *notebook
+	noteMarks                     map[int][]mark
+	noteLayout                    uint64
+	noteHits                      []noteHit
+	noteBoxes                     map[*annotation]boxLayout
+	selectedPages                 []*annotation
+	editing, originalNote, moving *annotation
+	placing                       noteKind
+	noteField                     *entryField
+
 	name           string
 	opener         Opener
 	doc            *pdfdoc.Document
@@ -258,6 +271,9 @@ func newScreen(th *theme.Theme, id ui.ComponentID, name string, open Opener, pos
 	for _, spec := range []struct{ segment, label, shortcut, icon, fallback, action string }{
 		{"find", "Find", "Ctrl+F", "", "/", findAction},
 		{"outline", "Contents", "O", "", "≡", outlineAction},
+		{"annotations", "Annotations", "A", "\uf044", "A", NotesAction},
+		{"bookmark", "Bookmark page", "B", "\uf097", "B", bookmarkAction},
+		{"highlight", "Highlight selection", "M", "\uf040", "M", markAction},
 		{"zoom-out", "Zoom out", "-", "", "-", zoomOutAction},
 		{"zoom-in", "Zoom in", "+", "", "+", zoomInAction},
 		{"pan", "Drag to pan", "P", "\uf256", "P", panAction},
@@ -558,6 +574,7 @@ func (s *Screen) applyOpen(res *openResult) bool {
 	s.doc, s.release, s.info = res.doc, res.release, res.doc.Info()
 	s.info.Pages = slices.Clone(s.info.Pages)
 	s.version = res.version
+	s.attachNotes()
 	if place := s.remembered; place.Valid() && place.Version == s.version && place.Page < len(s.info.Pages) {
 		s.resumePage, s.resumeFraction, s.hasPosition = place.Page, place.Fraction, true
 	}
@@ -577,6 +594,7 @@ func (s *Screen) applyOpen(res *openResult) bool {
 }
 
 func (s *Screen) closeDoc() {
+	s.detachNotes()
 	s.cancelLabel()
 	s.info = pdfdoc.Info{}
 	s.layout = docLayout{}
@@ -678,7 +696,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	for _, b := range []*panelchrome.ViewerButton{s.submit, s.back, s.previous} {
 		b.SetTokens(tokens)
 	}
-	for _, f := range []*entryField{s.secret, s.jump, s.find} {
+	for _, f := range []*entryField{s.secret, s.jump, s.find, s.noteField} {
 		f.SetTokens(tokens)
 	}
 	if s.currentInputs() != s.inputs {
@@ -707,7 +725,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	// The tools stand in a strip on the left; the status row and the pages
 	// share the rest.
 	s.body = s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: r.H}, s.children)
-	s.mounted = append(append(s.mounted[:0], s.strip.Children()...), s.outlineEdge, s.bar, s.find, s.jump, s.secret, s.previous, s.submit, s.back)
+	s.mounted = append(append(s.mounted[:0], s.strip.Children()...), s.outlineEdge, s.bar, s.find, s.jump, s.secret, s.noteField, s.previous, s.submit, s.back)
 	b := s.body
 	top := min(1, b.H)
 	s.viewport = ui.Rect{X: b.X, Y: b.Y + top, W: max(0, b.W-1), H: max(0, b.H-top)}
@@ -821,6 +839,7 @@ func (s *Screen) colors() palette {
 		p.page = recolor.NewTheme(p.bg, rendering.CellPixelColor(s.tokens.Color(ui.ColorFg)))
 	}
 	m, c, sel := rgba(soften(ui.ColorWarning, .45)), rgba(soften(ui.ColorAccent, .25)), rgba(soften(ui.ColorTextSelection, .35))
+	p.saved = rendering.CellPixelColor(s.tokens.Color(ui.ColorWarning))
 	p.match.R, p.match.G, p.match.B, p.match.A = m[0], m[1], m[2], m[3]
 	p.current.R, p.current.G, p.current.B, p.current.A = c[0], c[1], c[2], c[3]
 	p.selection.R, p.selection.G, p.selection.B, p.selection.A = sel[0], sel[1], sel[2], sel[3]
@@ -1255,6 +1274,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		s.reading.area.Paint(buf, ox, oy, ctx)
 	} else if !s.outlineCovers() {
 		s.paintPages(buf, ox+v.X, oy+v.Y, ctx.Frame)
+		s.paintNotes(buf, ox, oy)
 	}
 
 	if s.outlineOpen {
@@ -1353,7 +1373,12 @@ func (s *Screen) paintTopRow(buf *surface.CellBuffer, ox, oy int) {
 	} else if s.info.Title == s.name || rendering.VisibleWidth(text) > inner {
 		text = strings.TrimPrefix(text, s.info.Title+" · ")
 	}
-	if s.notice != "" {
+	if s.notes != nil && s.notes.failed {
+		text = "Notes not saved. Open Annotations to retry."
+		if !s.notes.ready {
+			text = "Cannot load notes. Open Annotations to retry."
+		}
+	} else if s.notice != "" {
 		text = s.notice
 	} else if s.doc != nil && rendering.VisibleWidth(text) > inner {
 		page, count := s.layout.currentPage(s.scrollY)+1, len(s.info.Pages)
@@ -1458,6 +1483,18 @@ func (s *Screen) updateTools() {
 		switch b.action {
 		case findAction:
 			disabled, selected = !ready && (!s.opening || s.askPassword), s.finding
+		case bookmarkAction:
+			selected = s.pageBookmark() != nil
+			disabled = !ready || s.notes == nil || !s.notes.ready
+			if selected {
+				b.SetPresentation("Remove bookmark", "\uf02e", "B")
+			} else {
+				b.SetPresentation("Bookmark page", "\uf097", "B")
+			}
+		case markAction:
+			disabled = !s.HasActiveSelection() || s.notes == nil || !s.notes.ready
+		case NotesAction:
+			selected = s.placing != "" || s.editing != nil
 		case copyAction:
 			disabled = !s.HasActiveSelection()
 		case reloadAction:
@@ -1500,6 +1537,7 @@ func (s *Screen) updateTools() {
 				b.SetPresentation("Show text", "\uf031", "T")
 			}
 		}
+		disabled = disabled || s.editing != nil
 		b.SetDisabled(disabled)
 		b.SetSelected(selected && !disabled)
 	}
@@ -1581,12 +1619,13 @@ func (s *Screen) tileMarks(rect image.Rectangle) []mark {
 	if s.marksAt != [2]uint64{s.layoutID, s.marksVersion} {
 		s.refreshMarks()
 	}
-	if len(s.pageMarks) == 0 {
+	if len(s.pageMarks) == 0 && (s.notes == nil || len(s.notes.pages) == 0) {
 		return nil
 	}
 	var out []mark
 	first, last := s.layout.visiblePages(float64(rect.Min.Y), float64(rect.Max.Y))
 	for p := first; p <= last; p++ {
+		out = clipMarks(out, s.savedMarks(p), rect)
 		out = clipMarks(out, s.pageMarks[p], rect)
 	}
 	return out
@@ -1615,11 +1654,11 @@ func (s *Screen) Semantics() ui.Semantics {
 		Description: "Wheel, arrows, Page Up and Page Down scroll. Plus and minus zoom; W fits the width, F fits the page. " +
 			"Ctrl+F finds text; Enter and " + ui.FormatShortcut(ui.PreviousMatchChord) +
 			" go to the next and previous match. Drag to select text and Ctrl+C copies it. " +
-			"P switches between pan and select. I shows the original colors. Type a page number to go to that page. O shows the contents."}
+			"P switches between pan and select. I shows the original colors. Type a page number to go to that page. O shows the contents. A opens Annotations. B bookmarks the page. M highlights selected text. C adds a comment. X adds a text box."}
 }
 
 // HelpSegments are the footer hints of a focused PDF.
 func HelpSegments() []ui.HintSegment {
-	return []ui.HintSegment{ui.ChordSeg("Ctrl+F", "find"), ui.ChordSeg("+/-", "zoom"), ui.ChordSeg("W", "fit width"),
+	return []ui.HintSegment{ui.ChordSeg("Ctrl+F", "find"), ui.ChordSeg("+/-", "zoom"), ui.ChordSeg("A", "annotations"), ui.ChordSeg("W", "fit width"),
 		ui.ChordSeg("P", "pan"), ui.ChordSeg("I", "colors"), ui.ChordSeg("O", "contents"), ui.ChordSeg("Ctrl+C", "copy")}
 }

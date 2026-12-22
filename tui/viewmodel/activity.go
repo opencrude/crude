@@ -602,6 +602,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return m.handleAgentTabClose(m.Win.ActiveIndex())
 		}
 		return nil
+	case pdfview.NotesAction:
+		if request, ok := action.Payload.(pdfview.NotesMenu); ok {
+			return m.openPDFNotes(request)
+		}
+		return nil
 	case pdfview.CloseAction:
 		if m.activePDFView() != nil {
 			return m.handleAgentTabClose(m.Win.ActiveIndex())
@@ -633,29 +638,24 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			m.requestStopAgent(target.agent)
 		}
 		return nil
-	case "chat.jobs":
-		if id, ok := action.Payload.(string); ok && id == m.activeAgentTabID() {
-			m.toggleJobs()
-		}
-		return nil
 	case backgroundjobs.ActionBlur:
-		if p := m.activeSessionDeck(); p != nil && p == m.sessions.projections.jobsDock {
-			m.closeProjectionPanel(p, sessionBackgroundJobsPanelID)
+		if p := m.activeSessionDeck(); p != nil && p.backgroundJobs == action.Payload {
+			m.setSessionDeckFocused(false)
 			m.forceFrame()
 		}
 		return nil
 	case backgroundjobs.ActionRowMenu:
-		screen, ok := m.activePanelTabContent().(*backgroundjobs.Screen)
-		job, valid := action.Payload.(backgroundjobs.Job)
-		if ok && valid {
-			rect, visible := m.mountedRowRect(screen)
-			anchor := screen.MenuAnchor(job)
-			if !visible || anchor.Empty() {
-				return nil
+		if request, ok := action.Payload.(backgroundjobs.MenuRequest); ok {
+			screen, job := request.Target, request.Job
+			rect, visible := m.jobsRect(screen)
+			if visible && m.currentJob(screen, job) {
+				anchor := screen.MenuAnchor(job)
+				if !anchor.Empty() {
+					anchor.X += rect.X
+					anchor.Y += rect.Y
+					return m.openMenuFor(anchor, m.jobMenu(screen, job))
+				}
 			}
-			anchor.X += rect.X
-			anchor.Y += rect.Y
-			return m.openMenuFor(anchor, m.jobMenu(screen, job))
 		}
 		return nil
 	case backgroundjobs.ActionTerminate:

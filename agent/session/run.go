@@ -682,7 +682,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	}
 
 	// Use per-orchestrator effective config from runtime profile.
-	activeCfg := effectiveCfg.ActiveDefaultCategory()
+	activeCfg := effectiveCfg.rootInferenceCategory()
 	provider.MergeModelCap(activeCfg.Model, slices.Contains(activeCfg.ModelModalities, provider.ModalityImage), activeCfg.ModelSupportsTools)
 	provider.MergeModelModalities(activeCfg.Model, activeCfg.ModelModalities)
 
@@ -910,7 +910,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		if err := effectiveCfg.ValidateSelectedAgent(); err != nil {
 			return err
 		}
-		activeCfg = effectiveCfg.ActiveDefaultCategory()
+		activeCfg = effectiveCfg.rootInferenceCategory()
 		var err error
 		turnProvider, err = effectiveCfg.providerForCategory(activeCfg)
 		if err != nil {
@@ -1097,7 +1097,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	ag.RequestBoundary = func() bool {
 		cfg, changed := s.runtimeProfile.configAndRouteWake(o.ID)
 		ag.RetryRouteChanged = changed
-		next := cfg.ActiveDefaultCategory()
+		next := cfg.rootInferenceCategory()
 		if connectionSelection(next) == installed {
 			return false
 		}
@@ -1199,7 +1199,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	prompt := s.rootBase(rootOptions(effectiveCfg))
 
 	ag.Ctx = historyCtx
-	activeCfg = effectiveCfg.ActiveDefaultCategory()
+	activeCfg = effectiveCfg.rootInferenceCategory()
 
 	steeringCtx, stopSteering := context.WithCancel(historyCtx)
 	runtimeMessages, runtimeMessagesDone, flushRuntime := s.humanSteeringMessages(
@@ -1300,7 +1300,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		if err := current.ValidateSelectedAgent(); err != nil {
 			return "", err
 		}
-		category := current.ActiveDefaultCategory()
+		category := current.rootInferenceCategory()
 		currentProvider, err := current.providerForCategory(category)
 		if err != nil {
 			return "", err

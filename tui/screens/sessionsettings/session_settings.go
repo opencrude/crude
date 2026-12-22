@@ -1497,12 +1497,15 @@ func (s *Screen) applyRoleForm() {
 	override := s.overrides[key]
 	if !s.formModel.Field(fieldProvider).Value.Equal(s.formModel.Field(fieldProvider).Initial) {
 		override.AccountID = cfg.AccountID
+		override.PersistentFor = ""
 	}
 	if !s.formModel.Field(fieldModel).Value.Equal(s.formModel.Field(fieldModel).Initial) {
 		override.Model = cfg.Model
+		override.PersistentFor = ""
 	}
 	if !s.formModel.Field(fieldThinking).Value.Equal(s.formModel.Field(fieldThinking).Initial) {
 		override.ThinkingEffort = cfg.ThinkingEffort
+		override.PersistentFor = ""
 	}
 	if !s.formModel.Field(fieldServiceTier).Value.Equal(s.formModel.Field(fieldServiceTier).Initial) {
 		override.ServiceTier = s.formModel.Field(fieldServiceTier).Value.String()

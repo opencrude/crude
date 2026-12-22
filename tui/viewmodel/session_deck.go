@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,7 +32,7 @@ func sessionBackgroundJobsPanel(screen *backgroundjobs.Screen, ownerID string) u
 }
 
 // A command notice replaces the complete inventory of its owning session.
-// Background work never opens a panel or changes focus on its own.
+// The passive entry joins the existing deck, never selecting over a prompt.
 func (m *App) updateSessionBackgroundJobs(agentID string, commands []commandrun.Info, now time.Time) {
 	owner, projection := m.sessionProjectionForAgent(agentID)
 	if projection == nil {
@@ -40,6 +42,10 @@ func (m *App) updateSessionBackgroundJobs(agentID string, commands []commandrun.
 	name := m.agentLabel(m.ws.AgentMgr().Node(agentID))
 	jobs := make([]backgroundjobs.Job, 0, len(commands))
 	for _, c := range commands {
+		// Elapsed time is painted from the shared clock, not a row change.
+		if c.Status == commandrun.AsyncRunning && !c.StartedAt.IsZero() {
+			c.Duration = 0
+		}
 		jobs = append(jobs, backgroundjobs.Job{
 			SessionID: owner.SessionID, OwnerID: agentID, OwnerName: name,
 			TaskID: c.TaskID, Progress: c.Progress, Handle: c.Handle, Command: c.Command,
@@ -47,21 +53,27 @@ func (m *App) updateSessionBackgroundJobs(agentID string, commands []commandrun.
 			Duration: c.Duration, ExitCode: c.ExitCode, Error: c.Error,
 		})
 	}
-	if r.jobs.ReplaceSession(owner.SessionID, jobs, now) {
-		m.jobsChanged()
+	// The manager lists a map. Its iteration order alone must not churn
+	// the workspace table or the shared deck on every poll.
+	slices.SortFunc(jobs, func(a, b backgroundjobs.Job) int { return strings.Compare(a.Handle, b.Handle) })
+	if !r.jobs.ReplaceSession(owner.SessionID, jobs, now) {
+		return
 	}
+	if projection.backgroundJobs == nil {
+		projection.backgroundJobs = backgroundjobs.New(r.theme)
+	}
+	projection.backgroundJobs.SetJobs(jobs, now)
+	m.syncJobPanel(projection, agentID)
+	m.jobsChanged()
 }
 
-func (m *App) jobsChanged() {
-	r := m.sessions.projections
-	if p := r.jobsDock; p != nil {
-		if r.jobs.VisibleCount() == 0 {
-			m.closeProjectionPanel(p, sessionBackgroundJobsPanelID)
-		} else {
-			p.deckHost.MarkLayout()
-		}
+func (m *App) syncJobPanel(p *sessionProjection, agentID string) {
+	if p.backgroundJobs.VisibleCount() == 0 {
+		m.closeProjectionPanel(p, sessionBackgroundJobsPanelID)
+		return
 	}
-	m.rootHost.MarkLayout()
+	p.deck.Open(sessionBackgroundJobsPanel(p.backgroundJobs, agentID))
+	p.deckHost.MarkLayout()
 }
 
 func (m *App) refreshSessionBackgroundJobs(now time.Time) {
@@ -70,58 +82,19 @@ func (m *App) refreshSessionBackgroundJobs(now time.Time) {
 		return
 	}
 	before := r.jobs.VisibleCount()
-	changed := r.jobs.Refresh(now)
-	if before != r.jobs.VisibleCount() || r.jobsDock != nil && (changed || before == 0) {
-		m.jobsChanged()
-	}
-}
-
-// A palette command enters the list. A click on the activity line only
-// discloses it, leaving the composer available for a follow-up.
-func (m *App) focusWorkspaceJobs() {
-	r := m.sessions.projections
-	if r == nil || r.jobs.VisibleCount() == 0 {
-		return
-	}
-	if m.activeAgentTabID() == "" {
-		m.switchToAgentView(r.jobs.FirstOwner())
-	}
-	p := m.activeSessionDeck()
-	if p == nil || m.sessionDeckBlocking() {
-		return
-	}
-	if p != r.jobsDock || p.deck.Active() == nil || p.deck.Active().Content != r.jobs {
-		m.toggleJobs()
-	}
-	if p.deck.Active() == nil || p.deck.Active().Content != r.jobs {
-		return
-	}
-	m.setTermDockFocused(false)
-	m.FocusStack.Clear()
-	p.deckFocused, p.deckFocus = true, r.jobs.ID()
-	p.deckHost.MarkLayout()
-	m.forceFrame()
-}
-
-func (m *App) toggleJobs() {
-	p := m.activeSessionDeck()
-	r := m.sessions.projections
-	if p == nil || r.jobs.VisibleCount() == 0 || m.sessionDeckBlocking() {
-		return
-	}
-	if old := r.jobsDock; old != nil {
-		closing := old == p && old.deck.Active() != nil && old.deck.Active().Content == r.jobs
-		m.closeProjectionPanel(old, sessionBackgroundJobsPanelID)
-		if closing {
-			m.forceFrame()
-			return
+	r.jobs.Refresh(now)
+	for session, p := range r.items {
+		if jobs := p.backgroundJobs; jobs != nil && jobs.VisibleCount() > 0 {
+			count := jobs.VisibleCount()
+			jobs.Refresh(now)
+			if count != jobs.VisibleCount() {
+				m.syncJobPanel(p, session.AgentID)
+			}
 		}
 	}
-	r.jobsDock = p
-	p.deck.Open(sessionBackgroundJobsPanel(r.jobs, m.activeAgentTabID()))
-	p.deck.Activate(sessionBackgroundJobsPanelID)
-	p.deckHost.MarkLayout()
-	m.forceFrame()
+	if before != r.jobs.VisibleCount() {
+		m.jobsChanged()
+	}
 }
 
 type sessionSettingsModelsResultMsg struct {
@@ -220,17 +193,18 @@ func (m *App) tickSessionDecision() {
 }
 
 func (m *App) openSessionYoloPanel() {
+	warning := ui.ConfirmPromptWarning.Icon(m.rootHost.Tokens().NerdFont())
 	m.openSessionDecision(m.AgentView.ActiveID(), "YOLO", decision.Spec{
-		Purpose: "yolo", Title: "Enable Full Access (YOLO) for this session?", Hint: "Use /yolo to restore the previous approval mode.",
+		Purpose: "yolo", Title: warning + " Enable Full Access (YOLO) for this session?", Hint: "Use /yolo to restore the previous approval mode.",
 		Facts: []decision.Fact{
 			{Label: "Approval prompts", Value: "Allow pending and future requests"},
 			{Label: "Commands / edits", Value: "No confirmation"},
 			{Label: "Hard blocks", Value: "Enforced"},
 			{Label: "Restore safeguards", Value: "Enforced"},
 		},
-		Confirm:       decision.Answer{Label: "Enable YOLO", Shortcut: "y"},
-		Cancel:        decision.Answer{Label: "Cancel", Shortcut: "n"},
-		ConfirmDanger: true, SemanticsLabel: "YOLO mode confirmation",
+		Confirm:        decision.Answer{Label: "Enable YOLO", Shortcut: "y"},
+		Cancel:         decision.Answer{Label: "Cancel", Shortcut: "n"},
+		SemanticsLabel: "YOLO mode confirmation",
 	}, true)
 }
 
@@ -272,9 +246,6 @@ func (m *App) openSessionAccountPicker() tea.Cmd {
 }
 
 func (m *App) closeProjectionPanel(projection *sessionProjection, id string) {
-	if id == sessionBackgroundJobsPanelID && projection != nil && m.sessions.projections.jobsDock == projection {
-		m.sessions.projections.jobsDock = nil
-	}
 	if projection == nil || !projection.deck.Close(id) {
 		return
 	}
@@ -392,7 +363,7 @@ func (m *App) normalizeSessionDeckFocus(projection *sessionProjection) {
 		return
 	}
 	if panel != nil && panel.ID == sessionBackgroundJobsPanelID && projection.deckFocused &&
-		m.sessions.projections.jobs.ActionFocused(projection.deckHost.Focused()) {
+		projection.backgroundJobs.ActionFocused(projection.deckHost.Focused()) {
 		return
 	}
 	projection.deckFocused = false

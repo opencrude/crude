@@ -214,6 +214,13 @@ func TestWorkspacePagesUseTheEntireStripWidth(t *testing.T) {
 			switch tab {
 			case workspacehub.TabNotices:
 				id = statusoverview.SearchID
+			case workspacehub.TabTools:
+				id = "workspace-hub/tools"
+			case workspacehub.TabJobs:
+				id = app.sessions.projections.jobs.ID()
+				if !strings.Contains(paneJourneyText(app, hub), "No background jobs") {
+					t.Fatal("empty Jobs page did not explain its state")
+				}
 			case workspacehub.TabAgents:
 				id = app.hub.agents.filterID()
 			case workspacehub.TabBoard:
@@ -257,7 +264,7 @@ func TestWorkspacePagesReturnKeyboardToStrip(t *testing.T) {
 	app.syncWorkspacePanels()
 	app.paintShellFrame()
 	strip, ok := app.screenRectOf(workspacehub.StripID)
-	if !ok || !strings.Contains(rowText(app, strip.Y), "Notices (1)") || !app.memoryBrowserVisible() {
+	if !ok || !strings.Contains(rowText(app, strip.Y), "Notices 1") || !app.memoryBrowserVisible() {
 		t.Fatal("an unread notice did not update the tab count while leaving Memory open")
 	}
 	clickHubTab(t, app, "Notices")

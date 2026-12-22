@@ -315,6 +315,8 @@ func (s ProtocolSettings) ResolveReasoningSummaries(dflt bool) bool {
 
 // ModelInfo is a minimal model descriptor returned by a model listing.
 type ModelInfo struct {
+	// Persistent is the account catalog’s explicit support for persistent reasoning.
+	Persistent bool `json:"persistent,omitempty"`
 	// InputSupport holds the account's declared inputs, narrowed by known
 	// connection limits. A missing key is unknown, not negative evidence.
 	InputSupport  map[string]bool `json:"input_support,omitempty"`

@@ -130,13 +130,22 @@ func TestAgentHeaderAccessScopedAndConfirmed(t *testing.T) {
 		t.Fatal("session choice affected other agents")
 	}
 	selectMode("Full Access")
-	if app.ws.YoloForAgent(id) || !app.sessionDecisionPending() {
-		t.Fatal("Full Access did not wait for confirmation")
+	if app.ws.YoloForAgent(id) || app.sessionDecisionPending() || app.overlayHost.Window(fullAccessOverlay) == nil {
+		t.Fatal("Full Access must wait in a modal, not the session deck")
+	}
+	app.forceFrame()
+	warning := ui.ConfirmPromptWarning.Icon(app.rootHost.Tokens().NerdFont())
+	if frame := ansi.Strip(app.View().RenderContent()); !strings.Contains(frame, warning+" Session access") {
+		t.Fatalf("Full Access should show a warning, not an error:\n%s", frame)
 	}
 	rowJourneyKey(t, app, tea.KeyEsc)
 	check("Auto Review")
 	selectMode("Full Access")
-	_, cmd := app.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	rowJourneyKey(t, app, tea.KeyEnter)
+	check("Auto Review")
+	selectMode("Full Access")
+	rowJourneyKey(t, app, tea.KeyLeft)
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	check("Full Access")
 	selectMode("Manual")

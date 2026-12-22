@@ -219,9 +219,11 @@ Rules:
   (`ui.VirtualList.SetBottomGravity(true)`, set by `shellchat.New`) so the
   transcript remains attached to the input prompt. Guarded by
   `TestAgentView_ShortChatAnchorsToBottom`.
-- **Input shell is clamped to the footer:** `computeContentLayout`
-  caps the full composer at one third of its available column, with the text
-  viewport growing from one to at most six rows. The remaining footer/deck/tab
+- **Input shell is clamped to the footer:** `mainPaneLayout.configureAgent`
+  caps the composer at one third of its available column, with the text
+  viewport growing from one to at most six rows. When the slash list opens
+  without a session deck, the composer can use half the column to show
+  neighboring commands. The remaining footer/deck/tab
   clamp still applies on tiny grids (one chat row minimum). The old layer
   surfaces masked oversized inputs with the status surface's higher z-order; the root host
   paints status FIRST in tree order, so an unclamped shell painted its rows

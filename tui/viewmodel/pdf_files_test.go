@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi/kitty"
 
+	"crude/internal/clientstate"
 	"crude/internal/testpdf"
 	"crude/tui/filetree"
 	"crude/tui/rendering"
@@ -365,5 +366,125 @@ func TestShortPDFMenuUsesOriginalActions(t *testing.T) {
 	next.Action()
 	if app.activePDFView() != nil {
 		t.Fatal("stale popup reopened a closed tab")
+	}
+}
+
+func TestPDFAnnotationMenuAndTextBox(t *testing.T) {
+	for _, width := range []int{120, 38} {
+		app, ws := newRealShellApp(t)
+		app.Tree.Visible = false
+		paneJourneySize(app, width, 22)
+		path := writePDFFixture(t, ws.RootPath, "reader.pdf", 3)
+		sink := openPDFFromTree(t, app, path)
+		s := app.activePDFView()
+		pumpPDF(t, app, sink, func() bool { return len(s.Info().Pages) == 3 })
+		pdfKey(t, app, tea.KeyPressMsg{Code: 'a', Text: "a"})
+		if app.LastContextMenu == nil {
+			t.Fatal("A did not open the annotation menu")
+		}
+		chooseMenuItem(t, app, "Add text box")
+		pdfKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+		if !s.AcceptsText() {
+			t.Fatal("keyboard placement did not open a field")
+		}
+		for _, c := range "Caption" {
+			pdfKey(t, app, tea.KeyPressMsg{Code: c, Text: string(c)})
+		}
+		pdfKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+		if s.AcceptsText() || !strings.Contains(shellText(app), "Caption") {
+			t.Fatal(shellText(app))
+		}
+		pdfKey(t, app, tea.KeyPressMsg{Code: 'a', Text: "a"})
+		item, ok := contextMenuItem(app.LastContextMenu, "1 · Text box · Caption")
+		if !ok || item.Submenu == nil {
+			t.Fatal("box missing from list")
+		}
+		remove, ok := contextMenuItem(item.Submenu, "Delete")
+		if !ok {
+			t.Fatal("Delete missing")
+		}
+		app.closeContextMenu()
+		remove.Action()
+		app.View()
+		if strings.Contains(shellText(app), "Caption") {
+			t.Fatal("box still visible")
+		}
+		pdfKey(t, app, tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
+		if !strings.Contains(shellText(app), "Caption") {
+			t.Fatal("Undo did not restore the box")
+		}
+		app.closeViewerTab(app.Win.ActiveTab().ID)
+		remove.Action()
+		if app.activePDFView() != nil {
+			t.Fatal("stale action")
+		}
+	}
+}
+
+func usePDFProfile(t *testing.T, app *App) {
+	t.Helper()
+	store, err := clientstate.Open(filepath.Join(t.TempDir(), "reader.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		app.StopAsyncIO()
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	a, err := store.Acquire(t.Context(), "reader", clientstate.AcquireOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.ConfigureComposerDrafts(store, a, "documents"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPDFAnnotationsReopenFromTreeWithoutRewritingSource(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	app.Tree.Visible = false
+	usePDFProfile(t, app)
+	paneJourneySize(app, 92, 28)
+	path := writePDFFixture(t, ws.RootPath, "reader.pdf", 4)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan pdfview.NoteResult, 8)
+	restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) {
+		if r, ok := msg.(pdfview.NoteResult); ok {
+			results <- r
+		}
+	})
+	defer restore()
+	finish := func() {
+		t.Helper()
+		select {
+		case r := <-results:
+			app.Update(r)
+			app.View()
+		case <-time.After(5 * time.Second):
+			t.Fatal("no profile response")
+		}
+	}
+	open := func() {
+		sink := openPDFFromTree(t, app, path)
+		pumpPDF(t, app, sink, func() bool { return len(app.activePDFView().Info().Pages) == 4 })
+		finish()
+	}
+	open()
+	pdfKey(t, app, tea.KeyPressMsg{Code: 'b', Text: "b"})
+	app.closeViewerTab(app.Win.ActiveTab().ID)
+	finish()
+	open()
+	pdfKey(t, app, tea.KeyPressMsg{Code: 'a', Text: "a"})
+	if _, ok := contextMenuItem(app.LastContextMenu, "Remove bookmark"); !ok {
+		t.Fatal("bookmark not restored from private profile")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != string(before) {
+		t.Fatal("PDF bytes changed")
 	}
 }
