@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +24,21 @@ func (m *App) errandGlyphRect() ui.Rect {
 		return r
 	}
 	return ui.Rect{X: r.X + 1, Y: r.Y + r.H/2, W: 3, H: 1}
+}
+
+func TestSettingsIconMatchesRail(t *testing.T) {
+	action := ui.DefaultRegistry().Get("settings.open")
+	if action == nil {
+		t.Fatal("Application Settings is missing from the command palette")
+	}
+	for _, nerd := range []bool{false, true} {
+		if got, want := action.Icon.ForFont(nerd), activitybar.SettingsIcon(nerd); got != want {
+			t.Errorf("nerd=%t: Settings palette icon %q differs from rail %q", nerd, got, want)
+		}
+	}
+	if !slices.Contains(rendering.TerminalWidthProbeCorpus(), activitybar.SettingsIcon(true)) {
+		t.Error("startup does not measure the Settings rail icon")
+	}
 }
 
 func TestErrandRailFollowsLiveFont(t *testing.T) {
@@ -56,7 +72,7 @@ func TestErrandRailFollowsLiveFont(t *testing.T) {
 				}
 			}
 			menu := app.buildActivitySettingsContextMenu()
-			if (tc.nerd && !strings.HasPrefix(menu.Title, "\ueb51 ")) || (!tc.nerd && menu.Title != "Settings") {
+			if (tc.nerd && !strings.HasPrefix(menu.Title, activitybar.SettingsIcon(true)+" ")) || (!tc.nerd && menu.Title != "Settings") {
 				t.Fatalf("settings menu title %q", menu.Title)
 			}
 		}

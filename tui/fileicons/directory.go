@@ -33,7 +33,7 @@ func Directory(name string, expanded bool) string {
 	case "assets", "packages", "node_modules", "vendor":
 		return "\uf1b2"
 	case "etc", "config", ".config", "settings":
-		return "\uf013"
+		return SettingsGear
 	case "bin", "scripts":
 		return "\uf120"
 	case "build", "dist", "out", "target":

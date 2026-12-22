@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/fileicons"
 )
 
 // ActionID is a namespaced identifier for a user-invokable action.
@@ -706,7 +708,7 @@ var defaultActions = []*ActionDef{
 	{
 		ID:          "settings.open",
 		Label:       "Application Settings",
-		Icon:        ActionIcon{Text: "S", Nerd: "\ueb51"},
+		Icon:        ActionIcon{Text: "S", Nerd: fileicons.SettingsGear},
 		Description: "theme, editor, language servers, fonts and accounts for every workspace",
 		Category:    "App",
 		Bindings:    []KeyBinding{{Key: "ctrl+,"}},
