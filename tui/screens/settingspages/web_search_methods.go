@@ -212,19 +212,19 @@ func (catalog *capabilityCatalog) openWebRouteEditor(route captypes.WebSearchRou
 
 // Update the choices in place. Replacing the form would discard the draft,
 // the live filter and the list cursor when another Settings page saves.
-func (model *Model) syncWebRouteAccount() {
-	if model.capabilityDraft == nil {
+func (m *Model) syncWebRouteAccount() {
+	if m.capabilityDraft == nil {
 		return
 	}
-	account := model.capabilityDraft.Field(webRouteAccount)
+	account := m.capabilityDraft.Field(webRouteAccount)
 	if account == nil {
 		return
 	}
 	selected := account.Value.String()
-	options := make([]ui.FormOption, 0, len(model.accounts))
-	for id, account := range model.accounts {
+	options := make([]ui.FormOption, 0, len(m.accounts))
+	for id, account := range m.accounts {
 		if supported, _ := provider.WebSearchSupport(account); supported {
-			options = append(options, ui.FormOption{ID: id, Label: setting.AccountName(model.accounts, id)})
+			options = append(options, ui.FormOption{ID: id, Label: setting.AccountName(m.accounts, id)})
 		}
 	}
 	sort.Slice(options, func(i, j int) bool {
@@ -235,31 +235,31 @@ func (model *Model) syncWebRouteAccount() {
 	})
 	hasAccounts := len(options) != 0
 	if selected != "" && !slices.ContainsFunc(options, func(option ui.FormOption) bool { return option.ID == selected }) {
-		options = append(options, ui.FormOption{ID: selected, Label: setting.AccountName(model.accounts, selected) + " (unavailable)", Disabled: true})
+		options = append(options, ui.FormOption{ID: selected, Label: setting.AccountName(m.accounts, selected) + " (unavailable)", Disabled: true})
 	}
 	accountHelp := "Crude sends each search query to this account. Charges can apply."
 	if !hasAccounts {
 		accountHelp = "No account can search the web. Add an account that supports web search in Accounts."
 	}
 	account.Options = options
-	if supported, _ := provider.WebSearchSupport(model.accounts[selected]); !supported {
+	if supported, _ := provider.WebSearchSupport(m.accounts[selected]); !supported {
 		account.Description = accountHelp
 	}
 }
 
 // syncWebRouteModel follows the chosen account: a protocol that searches
 // without a model shows Not used; other protocols list the account's models.
-func (model *Model) syncWebRouteModel() {
-	form := model.capabilityDraft
+func (m *Model) syncWebRouteModel() {
+	form := m.capabilityDraft
 	if form == nil || form.Field(webRouteModel) == nil {
 		return
 	}
 	accountID := form.Field(webRouteAccount).Value.String()
-	entry := model.accounts[accountID]
+	entry := m.accounts[accountID]
 	supported, needsModel := provider.WebSearchSupport(entry)
 	field := form.Field(webRouteModel)
 	field.Options = nil
-	field.Disabled = !supported || !needsModel || model.capabilityScope() != captypes.ScopeApplication
+	field.Disabled = !supported || !needsModel || m.capabilityScope() != captypes.ScopeApplication
 	field.Loading, field.LoadMessage = false, ""
 	// The help row shows only the focused field, and a disabled Model row
 	// cannot take focus, so the account help also states the model choice.
@@ -276,10 +276,10 @@ func (model *Model) syncWebRouteModel() {
 	default:
 		field.Placeholder = "Choose or enter a model ID"
 		field.Description = "Choose a model that can search the web, or enter its exact ID."
-		field.Options = ui.ModelOptions(model.models[accountModelKey(entry.ProviderID, accountID)])
+		field.Options = ui.ModelOptions(m.models[accountModelKey(entry.ProviderID, accountID)])
 		account.Description = "This account uses a model for search. Choose the model next. Charges can apply."
 	}
-	model.capabilityRevision++
+	m.capabilityRevision++
 }
 
 func (catalog *capabilityCatalog) prefetchWebRouteModels() tea.Cmd {

@@ -98,7 +98,17 @@ func TestOpenRouterWebSearchMethodsAccountPicker(t *testing.T) {
 	}
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	// The same listing also updates service tiers on the Settings topic.
+	// That publication can arrive before the list response itself.
+	roster := provider.CloneAccounts(model.accounts)
+	account := roster[accountID]
+	account.ModelTiers = provider.TierRoster{modelID: {Offered: []string{"standard"}}}
+	roster[accountID] = account
+	model.AdoptAccounts(roster)
 	model.Update(ModelsMsg{ProviderID: load.ProviderID, AccountID: load.AccountID, Generation: load.Generation, Models: []setting.ModelEntry{{ID: modelID}}})
+	if got := paint(); !strings.Contains(got, modelID) {
+		t.Fatalf("service tier refresh discarded the pending model list:\n%s", got)
+	}
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	request := capabilityRequest(t, click("[ Update method ]"))
 	route := request.Action.WebSearchRoute

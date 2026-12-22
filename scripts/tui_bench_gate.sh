@@ -117,7 +117,7 @@ if (( $# )); then
 fi
 
 echo "== TUI bench regression gate ($BENCH_GOOS) =="
-run_bench 'Benchmark(DemoGallery|Blit|WriteString|Flatten|FullRender|GenerateANSI|FillTerminalArea)' ./tui/ui ./tui/surface ./tui/compositor
+run_bench 'Benchmark(DemoGallery|Blit|WriteString|Flatten|FullRender|GenerateANSI|FillTerminalArea|ModelPickerCursor)' ./tui/ui ./tui/surface ./tui/compositor
 run_bench '^BenchmarkDirectAnimationFrame$' ./tui/compositor
 run_bench '^BenchmarkFillRectDenseSpans$' ./tui/surface
 run_bench 'Benchmark(EditorPaint|EditorScrollRepaint)' ./tui/screens/shelleditor

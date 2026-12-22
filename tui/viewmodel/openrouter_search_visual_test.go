@@ -46,7 +46,7 @@ func TestOpenRouterSearchNativeCapture(t *testing.T) {
 	app.ws = openRouterSearchVisualPort{shellport.Local(ws)}
 	app.onboarding.trust.askedOwner = app.ws
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
-	model := &openRouterSearchVisual{captureShell: captureShell{App: app}, original: settings}
+	model := &openRouterSearchVisual{App: app, original: settings}
 	program := tea.NewProgram(model)
 	app.SetProgram(program)
 	defer app.SetProgram(nil)

@@ -2325,21 +2325,14 @@ func (ff *FormField) syncSelectItems(preserveCursor bool) {
 		selectedID = ff.field.Value.String()
 	}
 	options := ff.filteredOptions()
-	items := make([]ListItem, 0, len(options))
-	for _, option := range options {
-		icon := ""
-		if ff.field.Type == FieldMultiSelect {
-			icon = "[ ]"
-			if slices.Contains(ff.field.Value.Strings(), option.ID) {
-				icon = "[x]"
-			}
+	// Compare the published choices before allocating the list and boxing
+	// every ID. Forms sync their fields even on a single cursor movement.
+	if !ff.sameFormOptions(options) {
+		items := make([]ListItem, len(options))
+		for i, option := range options {
+			items[i] = option.ListItem()
+			items[i].Icon = ff.selectIcon(option.ID)
 		}
-		item := option.ListItem()
-		item.Icon = icon
-		items = append(items, item)
-	}
-	changed := !sameFormOptions(ff.selectList.Items(), items)
-	if changed {
 		ff.selectList.SetItems(items)
 		for index, item := range items {
 			if item.ID == selectedID {
@@ -2391,16 +2384,29 @@ func (ff *FormField) applySelectFilter(query string) {
 	ff.syncSelectItems(true)
 }
 
-func sameFormOptions(current, next []ListItem) bool {
+func (ff *FormField) selectIcon(id string) string {
+	if ff.field.Type != FieldMultiSelect {
+		return ""
+	}
+	if slices.Contains(ff.field.Value.Strings(), id) {
+		return "[x]"
+	}
+	return "[ ]"
+}
+
+func (ff *FormField) sameFormOptions(next []FormOption) bool {
+	current := ff.selectList.Items()
 	if len(current) != len(next) {
 		return false
 	}
-	for index := range current {
-		if current[index].ID != next[index].ID || current[index].Label != next[index].Label || current[index].Detail != next[index].Detail || current[index].Icon != next[index].Icon || current[index].Disabled != next[index].Disabled {
+	for i, option := range next {
+		item := &current[i]
+		if item.ID != option.ID || item.Label != option.Label || item.Detail != option.Detail || item.Disabled != option.Disabled || item.Icon != ff.selectIcon(option.ID) {
 			return false
 		}
-		a, b := current[index].model, next[index].model
-		if (a == nil) != (b == nil) || a != nil && *a.columns != *b.columns {
+		// An equivalent catalog refresh must not reset the scroll position.
+		a, b := item.model, option.model
+		if a != b && (a == nil || b == nil || *a.columns != *b.columns) {
 			return false
 		}
 	}
@@ -2411,7 +2417,7 @@ func (ff *FormField) selectRows() int {
 	if !ff.selectOpen {
 		return 0
 	}
-	return 1 /* filter row */ + max(1, min(len(ff.filteredOptions()), 5))
+	return 1 /* filter row */ + max(1, min(len(ff.selectList.Items()), 5))
 }
 
 func (ff *FormField) controlContext(ctx EventContext) EventContext {

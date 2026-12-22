@@ -906,6 +906,13 @@ runs) the same fill took 70.6–84.8 µs before and 14.1–14.2 µs using the
 surface operation. Both used zero allocations. This isolates the background
 fill, not end-to-end keyboard latency.
 
+`BenchmarkModelPickerCursor` moves the selection and paints the shared
+92×15 model dropdown with 500 priced models. The form now compares the
+choices with its retained rows before building a replacement list. Three
+250-iteration Linux runs on the same machine measured 126–131 µs, 204,688–9 B
+and 508 allocations before, and 92–94 µs, 73,808 B and seven allocations
+after. The gate covers cursor movement, not filtering or fetching the catalog.
+
 ## Whole-file search previews (2026-11-24)
 
 `BenchmarkWholeFilePreviewViewport` paints a mounted 120×40 search window with

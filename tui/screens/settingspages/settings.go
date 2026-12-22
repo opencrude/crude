@@ -997,6 +997,13 @@ func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 	m.refreshAgentConnectionFields()
 }
 
+// A listing can publish service tiers before its own model reply arrives.
+// Neither that projection nor a new display name changes the connection.
+func sameModelConnection(a, b provider.Account) bool {
+	return a.ID == b.ID && a.ProviderID == b.ProviderID && a.APIKey == b.APIKey &&
+		reflect.DeepEqual(a.OAuth, b.OAuth) && reflect.DeepEqual(a.Connection, b.Connection)
+}
+
 // AdoptAccounts installs the account roster that another page changed, so
 // account choices on this page offer it at once. The Accounts page with an
 // open account editor keeps its own roster until the editor closes. It
@@ -1011,7 +1018,7 @@ func (m *Model) AdoptAccounts(accounts map[string]provider.Account) bool {
 	// just its ID. An account can change endpoints without changing its ID.
 	previous := m.accounts
 	for id, old := range previous {
-		if !reflect.DeepEqual(old, accounts[id]) {
+		if !sameModelConnection(old, accounts[id]) {
 			key := accountModelKey(old.ProviderID, id)
 			delete(m.models, key)
 			delete(m.fetchGeneration, key)
@@ -1022,7 +1029,7 @@ func (m *Model) AdoptAccounts(accounts map[string]provider.Account) bool {
 	m.syncWebRouteAccount()
 	if draft := m.capabilityDraft; draft != nil && draft.Field(webRouteAccount) != nil {
 		selected := draft.Field(webRouteAccount).Value.String()
-		if !reflect.DeepEqual(previous[selected], m.accounts[selected]) {
+		if !sameModelConnection(previous[selected], m.accounts[selected]) {
 			m.syncWebRouteModel()
 		}
 	}

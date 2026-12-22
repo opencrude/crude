@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -455,5 +456,32 @@ func TestModelDropdownComparesRatesAndCommitsOnDetailTap(t *testing.T) {
 		if got := field.field.Value.String(); got != "lab/long-preview" || field.SelectOpen() {
 			t.Fatalf("tap committed %q; dropdown still open: %t", got, field.SelectOpen())
 		}
+	}
+}
+
+func BenchmarkModelPickerCursor(b *testing.B) {
+	models := make([]setting.ModelEntry, 500)
+	for i := range models {
+		models[i] = setting.ModelEntry{ID: fmt.Sprintf("models/choice-%d", i), Name: fmt.Sprintf("Choice %d", i), InputPrice: 0.4e-6, OutputPrice: 1.6e-6, CacheReadPrice: 0.1e-6, SupportsTools: true}
+	}
+	model := NewFormModel()
+	model.AddField(ModelFieldState("model", "Model", models[0].ID, ModelOptions(models), ""))
+	form := NewForm("form", model, "", "", NewTokenSet(theme.DefaultDark()))
+	bounds := Rect{W: 92, H: 15}
+	buf := surface.NewCellBuffer(bounds.W, bounds.H)
+	form.Layout(LayoutContext{}, bounds)
+	form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	form.Layout(LayoutContext{}, bounds)
+	if !form.Field("model").SelectOpen() {
+		b.Fatal("model picker is closed")
+	}
+	moves := [2]Event{KeyEvent(tea.KeyPressMsg{Code: tea.KeyDown}), KeyEvent(tea.KeyPressMsg{Code: tea.KeyUp})}
+	b.ReportAllocs()
+	n := 0
+	for b.Loop() {
+		form.Handle(EventContext{}, moves[n%2])
+		form.Layout(LayoutContext{}, bounds)
+		form.Paint(buf, 0, 0, PaintContext{})
+		n++
 	}
 }
