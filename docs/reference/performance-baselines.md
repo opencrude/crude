@@ -913,6 +913,14 @@ choices with its retained rows before building a replacement list. Three
 and 508 allocations before, and 92–94 µs, 73,808 B and seven allocations
 after. The gate covers cursor movement, not filtering or fetching the catalog.
 
+`BenchmarkModelPickerNarrowCursor` uses the same 500 choices with long names
+at 46×15. Preserve the beginning and end of clipped identifiers. On Linux
+amd64 with `GOMAXPROCS=2`, keeping every grapheme in a temporary slice took
+61,872 B and 68 allocations per move. Finding the two byte boundaries in one
+forward walk after measuring width used 41,208 B and 13 allocations in three
+1,000-iteration runs. The gate allows 49,450 B and 16 allocations. The
+92×15 case still uses 73,808 B and seven allocations.
+
 ## Whole-file search previews (2026-11-24)
 
 `BenchmarkWholeFilePreviewViewport` paints a mounted 120×40 search window with

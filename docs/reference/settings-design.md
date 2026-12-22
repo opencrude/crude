@@ -80,8 +80,10 @@ unfinished item editors require a discard decision when closing.
 Every editable value control is a box that starts on the form's value column; text inside a box
 starts one cell in. Rows are never filled: focus uses an accent bold label and,
 only in two-column forms, an accent `▎` edge. Hover and focus light only the control's own box. Inputs,
-dropdowns, steppers, tables and text areas share one width (capped at
-60 columns), so their right edges line up; numbers are short boxes that reserve
+dropdowns, steppers, tables and text areas share a normal width of 60 columns.
+Let long values, navigation summaries and data tables use spare columns before
+clipping. Respect an explicit field width. Do not grow a password box with
+its contents. Numbers are short boxes that reserve
 space for their complete unit caption before shrinking the input; switches and
 segments are content-sized. Multi-line editors start on their label's row.
 
@@ -155,7 +157,13 @@ The shared Model dropdown filters the selected account’s catalog. Typing or pa
 an unlisted ID adds a **Use …** choice, even if the catalog is empty. Enter commits
 the highlighted choice; filtering alone never changes the saved model.
 Session Settings, the agent header and Model dropdowns use the same model
-rows. In the session picker, the header or status message starts directly below
+rows. Size the open picker from the whole catalog, including the widest name,
+ID or detail, the measured data columns and the control gutters. Keep the
+columns still when filtering. Leave any extra width after the data.
+Use spare height for more whole choices without moving the form's other
+fields. If a name or ID still does not fit, shorten the middle to keep
+variant names and regional suffixes visible. Only shorten the display.
+In the session picker, the header or status message starts directly below
 the filter at its left edge. Keep one cell for the last Nerd Font icon's
 overhang inside the highlight and a blank cell outside it before the
 scrollbar. Filtering can hide the track without moving the columns.

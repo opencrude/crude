@@ -357,7 +357,7 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 		if m.filter != nil && listY > 1 {
 			available++ // The existing gap can hold the column captions.
 		}
-		m.list.layoutModelRows(listW, available, m.state.Touch, m.modelCheckWidth())
+		m.list.layoutModelRows(listW, available, m.state.Touch, m.state.modelCheckWidth(m.list.tokens))
 	} else {
 		m.list.modelLayout = modelLayout{}
 		m.list.SetRowStride(m.state.rowStride())
@@ -379,9 +379,9 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 	m.scrollbar.Layout(ctx, Rect{X: r.W - gutter, Y: listY, W: gutter, H: viewport})
 }
 
-func (m *contextMenuBody) modelCheckWidth() int {
-	if m.state.CheckRight {
-		return rendering.VisibleWidth(CheckIcon.ForFont(m.list.tokens.NerdFont())) + 1
+func (s *ContextMenuState) modelCheckWidth(tokens *TokenSet) int {
+	if s.CheckRight {
+		return rendering.VisibleWidth(CheckIcon.ForFont(tokens.NerdFont())) + 1
 	}
 	return 0
 }

@@ -25,6 +25,7 @@ import (
 	"crude/internal/retry"
 	"crude/types/conversation"
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace/fileio"
 	"crude/workspace/localhistory"
 )
@@ -98,7 +99,7 @@ func setIncognito(ctx context.Context, db *sql.DB, backend *session.Session, id 
 			return err
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
-			return errors.New("the Incognito session marker changed")
+			return usertext.InputError("Incognito changed. Check the session before you continue.")
 		}
 	}
 	backend.SetIncognito(enabled)
@@ -162,9 +163,10 @@ func validClearID(id string) bool {
 }
 
 // PrepareSessionClear does not stop or otherwise change the captured owner.
-func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
+// Only the creating connection can request a private review.
+func (w *Workspace) PrepareSessionClear(id string, creator bool) (*SessionClear, error) {
 	if !validClearID(id) || w.WorkspaceDB == nil || w.WorkspaceDir == "" {
-		return nil, errors.New("choose a saved agent to delete")
+		return nil, usertext.InputError("Select an agent to delete.")
 	}
 	op := &SessionClear{db: w.WorkspaceDB, history: w.LocalHistory, status: w.Status, root: w.RootPath, dir: filepath.Join(w.WorkspaceDir, "sessions"), id: id, keep: w.AppDefaults().UI.SessionClear}
 	if w.Executions != nil {
@@ -172,29 +174,35 @@ func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
 	}
 	if owner := w.SessionsByID[id]; owner != nil {
 		if owner.Incognito {
-			return nil, errors.New("terminate the Incognito agent to remove its conversation")
+			if !creator {
+				return nil, usertext.InputError("Use /clear in the window that created this Incognito agent.")
+			}
+			// Never inherit a saved agent's retention policy. The cleanup
+			// marker and the reviewed family both have to match at commit.
+			op.incognito = true
+			op.keep = setting.SessionClear{KeepPrompts: true}
 		}
 		if SessionIsErrand(owner) {
-			return nil, errors.New("you cannot delete Workspace Errand")
+			return nil, usertext.InputError("Workspace Errand is permanent. Select a different agent.")
 		}
 		if owner.backend == nil {
-			return nil, errors.New("the session is still opening. Try again when it is open")
+			return nil, usertext.InputError("Wait for the session to open.")
 		}
 		activity := owner.backend.Activity()
 		goals, loops := owner.backend.AutonomousWork()
 		if owner.backend.IsTurnActive() || activity.Children+activity.AsyncCommands+activity.Compaction > 0 || goals+loops > 0 || len(owner.backend.QueuedInputs()) > 0 {
-			return nil, errors.New("stop the agent’s work and remove its queued input before you delete it")
+			return nil, usertext.InputError("Stop the agent’s work and remove its queued input first.")
 		}
 		root := w.AgentMgr.Node(owner.AgentID)
 		if root == nil {
-			return nil, errors.New("the session is still opening. Try again when it is open")
+			return nil, usertext.InputError("Wait for the session to open.")
 		}
 		var scan func(*agentstate.Node) error
 		scan = func(node *agentstate.Node) error {
 			op.ownedAgentIDs = append(op.ownedAgentIDs, node.ID)
 			if node.State != nil {
 				if _, pending := node.State.ActionableRecovery(); pending {
-					return errors.New("continue or cancel the stopped run before you delete this agent")
+					return usertext.InputError("Continue or cancel the stopped run first.")
 				}
 				if node.State.Messages != nil {
 					op.stamp += fmt.Sprintf("%s:%d;", node.ID, node.State.Messages.Version())
@@ -215,6 +223,9 @@ func (w *Workspace) PrepareSessionClear(id string) (*SessionClear, error) {
 	return op, nil
 }
 
+// Incognito reports the privacy policy captured for the review.
+func (op *SessionClear) Incognito() bool { return op.incognito }
+
 // Preview returns the saved label, the application choices and an immutable
 // token which becomes stale when the session or those choices change.
 func (op *SessionClear) Preview(ctx context.Context) (label, token string, keep setting.SessionClear, err error) {
@@ -225,13 +236,13 @@ func (op *SessionClear) Preview(ctx context.Context) (label, token string, keep 
  EXISTS(SELECT 1 FROM workspace_metadata WHERE key=? AND value=s.session_id) FROM workspace_sessions s
  LEFT JOIN workspace_agent_names n ON n.session_id=s.session_id WHERE s.session_id=?`, workspaceErrandSessionKey, op.id).Scan(&name, &created, &closed, &turns, &messages, &errand)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = errors.New("this saved session is not available")
+		err = usertext.InputError("This session is no longer available. Select another agent.")
 	}
 	if err != nil {
 		return
 	}
 	if errand != 0 {
-		err = errors.New("you cannot delete Workspace Errand")
+		err = usertext.InputError("Workspace Errand is permanent. Select a different agent.")
 		return
 	}
 	agentIDs, sessionIDs, familyErr := collaboration.SessionFamily(ctx, op.db.DB, op.id)
@@ -260,7 +271,7 @@ func (op *SessionClear) Preview(ctx context.Context) (label, token string, keep 
 				return
 			}
 			if len(checkpoints) > 0 {
-				err = errors.New("open this agent and continue or cancel the stopped run before you delete it")
+				err = usertext.InputError("Open this agent and continue or cancel the stopped run first.")
 				return
 			}
 		} else if !os.IsNotExist(statErr) {
@@ -273,8 +284,8 @@ func (op *SessionClear) Preview(ctx context.Context) (label, token string, keep 
 		label = "Session"
 	}
 	op.sessionIDs = sessionIDs
-	token = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q:%q:%d:%d:%d:%d:%q:%q:%q:%+v",
-		op.root, op.id, created, closed, turns, messages, op.stamp, agentIDs, sessionIDs, op.keep)))
+	token = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q:%q:%d:%d:%d:%d:%q:%q:%q:%+v:%t",
+		op.root, op.id, created, closed, turns, messages, op.stamp, agentIDs, sessionIDs, op.keep, op.incognito)))
 	return
 }
 
@@ -294,11 +305,11 @@ func (op *SessionClear) checkExecutions(agentIDs []string) error {
 			continue
 		}
 		if ids[execution.Owner.AgentID] {
-			return errors.New("review and close this agent’s managed worktrees before you delete it")
+			return usertext.InputError("Review and close this agent’s managed worktrees first.")
 		}
 		for _, pin := range execution.Pins {
 			if ids[pin.AgentID] {
-				return errors.New("a managed worktree still uses this session. Release it first")
+				return usertext.InputError("A managed worktree still uses this session. Release it first.")
 			}
 		}
 	}
@@ -313,7 +324,7 @@ func (op *SessionClear) Run(ctx context.Context, token string, clearPrompts func
 		return err
 	}
 	if token == "" || token != expected {
-		return errors.New("the agent or the delete settings changed. Review Delete agent again")
+		return usertext.InputError("The agent or the delete settings changed. Review the conversation again.")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -327,16 +338,20 @@ func (op *SessionClear) Run(ctx context.Context, token string, clearPrompts func
 		defer cancel()
 		for attempt := 1; ; attempt++ {
 			if backend.IsTurnActive() {
-				return errors.New("this agent started work after the review opened. Stop it and review again")
+				return usertext.InputError("This agent started work after the review opened. Stop it and review again.")
 			}
 			if err := backend.CloseIdle(deadline); err == nil {
 				break
 			}
 			if err := retry.Wait(deadline, retry.Exponential(attempt, 10*time.Millisecond, 200*time.Millisecond)); err != nil {
-				return errors.New("the agent is still finishing its work. Try Delete agent again")
+				return usertext.InputError("Wait for the agent to finish its work.")
 			}
 		}
-		op.close.Run()
+		// CloseIdle already joined the backend. A private conversation
+		// must never be published as a saved agent, even briefly.
+		if !op.incognito {
+			op.close.Run()
+		}
 		op.closed = true
 	}
 	// Do not cancel once we have joined the captured owner. Each committed
@@ -366,6 +381,9 @@ func (op *SessionClear) commit(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if (!op.incognito || op.close != nil) && !slices.Equal(sessions, op.sessionIDs) {
+		return usertext.InputError("The subagents changed. Review the conversation again.")
+	}
 	if op.incognito {
 		// Private prompts never enter application history. Do not touch unrelated
 		// historical entries or require the optional global history service.
@@ -376,10 +394,8 @@ func (op *SessionClear) commit(ctx context.Context) error {
 			return err
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
-			return errors.New("the Incognito session marker changed")
+			return usertext.InputError("Incognito changed. Check the session before you continue.")
 		}
-	} else if !slices.Equal(sessions, op.sessionIDs) {
-		return errors.New("the agent’s subagents changed. Review Delete agent again")
 	}
 	if err := collaboration.ClearSession(ctx, tx, op.id, op.keep.KeepBoard); err != nil {
 		return err

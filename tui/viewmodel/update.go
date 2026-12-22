@@ -849,7 +849,11 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.windowManager != nil {
 			m.windowManager.ConstrainViewport(msg.Width, msg.Height)
-			m.fitWorkspaceSwitcher()
+			// A constrained menu keeps its preferred size. Refit it at its
+			// anchor when the shell grows, without rebuilding its filter.
+			if m.LastContextMenu != nil {
+				m.fitContextMenuResults(0)
+			}
 			m.refreshUsageMenu()
 		}
 		if initialSize && m.ActiveSession != nil {

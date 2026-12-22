@@ -30,8 +30,9 @@ type FormField struct {
 	selectList      *List
 	selectFilter    *FilterField
 	selectQuery     string
-	overlayY        int
-	modelOverlayH   int
+	overlay         Rect
+	optionWidth     int
+	optionProfile   uint64
 	surfaceRole     SemanticColor
 	surfaceSet      bool
 	darkQR          bool
@@ -48,8 +49,8 @@ type FormField struct {
 
 // Spacious control geometry. Every control is a box that starts on the form's
 // value column; text inside a box starts one cell in. Inputs, dropdowns,
-// steppers, drill-ins, tables and text areas share one width, so their right
-// edges line up too; it is capped at a comfortable reading measure.
+// steppers, drill-ins, tables and text areas start at one reading measure.
+// Grow data that would otherwise be clipped, not switches or short inputs.
 const (
 	wideControlW  = 60
 	shortControlW = 12
@@ -573,8 +574,8 @@ func (ff *FormField) valueX(width int) int {
 }
 
 // boxWidth is the spacious control width by kind: short boxes for numbers
-// with units, content-sized switches and segments, and one shared wide box
-// for everything else.
+// with units, content-sized switches and segments, and a shared reading
+// measure that can grow for long values.
 func (ff *FormField) boxWidth(width int) int {
 	available := max(1, width-ff.valueX(width))
 	switch {
@@ -597,7 +598,28 @@ func (ff *FormField) boxWidth(width int) int {
 	case ff.field.Width > 0:
 		return min(available, ff.field.Width)
 	}
-	return min(available, wideControlW)
+	if available <= wideControlW {
+		return available
+	}
+	want := wideControlW
+	switch ff.field.Type {
+	case FieldText:
+		// Two insets and room for the caret at the end of the value.
+		want = rendering.VisibleWidth(ff.field.Value.String()) + 3
+	case FieldSelect, FieldMultiSelect:
+		want = rendering.VisibleWidth(ff.selectionText()) + 4
+	case FieldNav:
+		want = rendering.VisibleWidth(ff.navigationSummary()) + 4
+	case FieldCycle:
+		want = ff.maxOptionWidth() + 6
+	case FieldKeyValues:
+		return available
+	case FieldTextArea:
+		if ff.field.FitValue && ff.field.ReadOnly {
+			return available
+		}
+	}
+	return min(available, max(wideControlW, want))
 }
 
 func (ff *FormField) maxOptionWidth() int {
@@ -619,40 +641,31 @@ func (ff *FormField) isStepper(width int) bool {
 	return ff.cycleSegments(max(1, width-ff.valueX(width))) == nil
 }
 
-// selectPanel returns the field-relative x and width of the open dropdown.
-func (ff *FormField) selectPanel(width int) (int, int) {
-	if columns := ff.selectModelColumns(); columns != nil {
-		baseX := ff.valueX(width)
-		if ff.compact {
-			baseX = ff.controlX(width)
-		}
-		preferred := columns.preferredWidth(ff.tokens.NerdFont()) + 2*selectOverlayChrome + 1
-		if ff.field.Type == FieldMultiSelect {
-			preferred += rendering.VisibleWidth(ff.selectIcon("")) + 1
-		}
-		panelW := min(width, max(ff.boxWidth(width), preferred))
-		return min(baseX, width-panelW), panelW
-	}
+// Size the popup from the unfiltered choices. Moving it left over the
+// label column is preferable to clipping values or losing a detail column.
+func (ff *FormField) selectPanel(width, content int) (int, int) {
+	x, box := ff.valueX(width), ff.boxWidth(width)
 	if ff.compact {
-		return ff.controlX(width), ff.controlWidth(width)
+		x, box = ff.controlX(width), ff.controlWidth(width)
 	}
-	vx := ff.valueX(width)
-	panelW := 32
-	if ff.field.Width > 0 {
-		// A sized select drops down as wide as its box, like a combo box,
-		// widened only when the box cannot show an option row.
-		panelW = max(ff.boxWidth(width), ff.maxOptionWidth()+2*selectOverlayChrome+2)
-	}
-	return vx, max(1, min(width-vx, max(ff.boxWidth(width), panelW)))
-}
-
-func (ff *FormField) selectModelColumns() *modelColumns {
-	for _, option := range ff.field.Options {
-		if option.model != nil {
-			return option.model.columns
+	if content == 0 {
+		if generation := rendering.WidthProfileGeneration(); ff.optionWidth == 0 || ff.optionProfile != generation {
+			ff.optionWidth, ff.optionProfile = 1, generation
+			for _, o := range ff.field.Options {
+				w := rendering.VisibleWidth(o.Label)
+				if o.Detail != "" {
+					w += TableMinGap + rendering.VisibleWidth(o.Detail)
+				}
+				ff.optionWidth = max(ff.optionWidth, w)
+			}
 		}
+		content = ff.optionWidth
 	}
-	return nil
+	if ff.field.Type == FieldMultiSelect {
+		content += rendering.VisibleWidth(ff.selectIcon("")) + 1
+	}
+	panel := min(width, max(box, content+ff.selectList.itemIndent()+2*selectOverlayChrome))
+	return min(x, width-panel), panel
 }
 
 // layoutOverlay places an open dropdown inside the form-local row range
@@ -662,61 +675,44 @@ func (ff *FormField) layoutOverlay(ctx LayoutContext, top, bottom int) {
 		return
 	}
 	r := ff.Bounds()
-	controlX, controlW := ff.selectPanel(r.W)
-	innerX := controlX + selectOverlayChrome
-	innerW := max(1, controlW-2*selectOverlayChrome)
-	listH := max(1, min(len(ff.selectList.Items()), 5))
-	ff.modelOverlayH = 0
-	modelRows := ff.selectModelColumns() != nil
-	header := false
-	if modelRows {
-		// In a short form the control can divide the space into two halves
-		// too small to compare even two models. Use the form's overlay room.
-		available := max(1, bottom-top-2*selectOverlayChrome-1)
-		stride, showHeader := ff.selectList.ModelRowLayout(innerW, available, ctx.Touch)
-		header = showHeader
-		if header {
-			available--
-		}
-		listH = max(1, min(listH, available/stride)) * stride
-		ff.modelOverlayH = 2*selectOverlayChrome + 1 + listH
-		if header {
-			ff.modelOverlayH++
-		}
-	} else {
-		ff.selectList.ModelRowLayout(innerW, 0, false)
-	}
-	rows := ff.selectPanelHeight()
-	ff.overlayY = ff.valueRow() + 1
-	if r.Y+ff.overlayY+rows > bottom {
-		if r.Y+ff.valueRow()-rows >= top {
-			ff.overlayY = ff.valueRow() - rows
-		} else if modelRows {
-			ff.overlayY = max(top, bottom-rows) - r.Y
-		}
-	}
-	listY := ff.overlayY + selectOverlayChrome + 1
-	if ff.selectFilter != nil {
-		ff.selectFilter.Layout(ctx, Rect{X: innerX, Y: ff.overlayY + selectOverlayChrome, W: innerW, H: 1})
-	}
+	modelWidth := ModelPickerWidth(ff.field.Options, ff.tokens)
+	x, width := ff.selectPanel(r.W, modelWidth)
+	innerX, innerW := x+selectOverlayChrome, max(1, width-2*selectOverlayChrome)
+	const chrome = 2*selectOverlayChrome + 1 // Frame and filter.
+	available := max(1, bottom-top-chrome)
+	stride, header := ff.selectList.ModelRowLayout(innerW, available, modelWidth > 0 && ctx.Touch)
+	fixed := chrome
 	if header {
-		listY++
+		fixed++
 	}
+	// Use whole choices on the roomier side of the control. Only cover it
+	// when neither side has room for a useful comparison. Anchor the filter
+	// to the full catalog, so typing does not move it across the field.
+	row := r.Y + ff.valueRow()
+	below, above := bottom-row-1, row-top
+	count := max(1, len(ff.field.Options), len(ff.selectList.Items()))
+	room := max(above, below)
+	if room < fixed+min(count, 5)*stride {
+		room = bottom - top
+	}
+	capacity := max(1, (room-fixed)/stride)
+	full := fixed + min(count, capacity)*stride
+	height := fixed + max(1, min(len(ff.selectList.Items()), capacity))*stride
+	y := row + 1
+	if full > below {
+		y = row - full
+		if full > above {
+			y = bottom - full
+		}
+	}
+	ff.overlay = Rect{X: x, Y: max(top, y) - r.Y, W: width, H: height}
+	filterY := ff.overlay.Y + selectOverlayChrome
+	ff.selectFilter.Layout(ctx, Rect{X: innerX, Y: filterY, W: innerW, H: 1})
 	previous := ff.selectList.Scroll().Viewport()
-	ff.selectList.Layout(ctx, Rect{X: innerX, Y: listY, W: innerW, H: listH})
-	if modelRows && previous != ff.selectList.Scroll().Viewport() {
+	ff.selectList.Layout(ctx, Rect{X: innerX, Y: ff.overlay.Y + fixed - selectOverlayChrome, W: innerW, H: height - fixed})
+	if previous != ff.selectList.Scroll().Viewport() {
 		ff.selectList.ensureVisible(ff.selectList.SelectedIndex())
 	}
-}
-
-func (ff *FormField) selectPanelHeight() int {
-	if !ff.selectOpen {
-		return 0
-	}
-	if ff.modelOverlayH > 0 {
-		return ff.modelOverlayH
-	}
-	return ff.selectRows() + 2*selectOverlayChrome
 }
 
 func (ff *FormField) labelIndent() int {
@@ -1008,7 +1004,7 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 // paintSpacious renders one settings row. The row itself is never filled:
 // focus is an accent label and, in a two-column form, an edge, and each control is its own
 // box on the shared value column, so stacked rows never fuse into one slab
-// and every box edge lines up with the boxes above and below it.
+// and text stays aligned when a long value needs extra space.
 func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int, ctx PaintContext, focused, hovered bool, bg cell.Color) {
 	r := ff.Bounds()
 	x, y := originX+r.X, originY+r.Y
@@ -1133,16 +1129,7 @@ func (ff *FormField) paintSelectBox(buf *surface.CellBuffer, x, y, w int, focuse
 	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(box))
 	// The same down/up mark as accordion headers: a codicon with a Nerd Font.
 	indicator := AccordionChevron(ff.tokens, ff.selectOpen)
-	text, ink, attr := "", fg, cell.Attrs(0)
-	if ff.field.Type == FieldMultiSelect {
-		labels := make([]string, 0, len(ff.field.Value.Strings()))
-		for _, id := range ff.field.Value.Strings() {
-			labels = append(labels, ff.optionLabel(id))
-		}
-		text = strings.Join(labels, ", ")
-	} else if value := ff.field.Value.String(); value != "" {
-		text = ff.optionLabel(value)
-	}
+	text, ink, attr := ff.selectionText(), fg, cell.Attrs(0)
 	if text == "" {
 		text, ink, attr = ff.field.Placeholder, muted, cell.AttrItalic
 		if text == "" {
@@ -1152,7 +1139,7 @@ func (ff *FormField) paintSelectBox(buf *surface.CellBuffer, x, y, w int, focuse
 			text = mapNonEmpty(ff.field.LoadMessage, "Loading…")
 		}
 	}
-	buf.WriteString(x+1, y, rendering.TruncateVisual(text, max(1, w-4), "…"), ink, box, attr)
+	buf.WriteString(x+1, y, rendering.TruncateMiddleVisual(text, max(1, w-4), "…"), ink, box, attr)
 	arrow := muted
 	if focused || ff.selectOpen {
 		arrow = accent
@@ -1160,6 +1147,20 @@ func (ff *FormField) paintSelectBox(buf *surface.CellBuffer, x, y, w int, focuse
 	if w >= 3 {
 		buf.WriteString(x+w-2, y, indicator, arrow, box, 0)
 	}
+}
+
+func (ff *FormField) selectionText() string {
+	if ff.field.Type == FieldMultiSelect {
+		labels := make([]string, 0, len(ff.field.Value.Strings()))
+		for _, id := range ff.field.Value.Strings() {
+			labels = append(labels, ff.optionLabel(id))
+		}
+		return strings.Join(labels, ", ")
+	}
+	if value := ff.field.Value.String(); value != "" {
+		return ff.optionLabel(value)
+	}
+	return ""
 }
 
 func (ff *FormField) optionLabel(id string) string {
@@ -1184,22 +1185,26 @@ func (ff *FormField) rowButton(width int) RowButton {
 		Label: ff.field.Label, Action: ff.field.Target, Variant: ff.field.Variant, Disabled: ff.field.Disabled || ff.field.ReadOnly}
 }
 
+func (ff *FormField) navigationSummary() string {
+	if len(ff.field.Columns) == 0 {
+		return strings.TrimSpace(ff.field.Value.String())
+	}
+	sep := "  "
+	if ff.stacked {
+		sep = TableSep
+	}
+	return strings.Join(ff.field.Columns, sep)
+}
+
 // Only a destination gets a chevron. Its summary is text, not an input.
 func (ff *FormField) paintNavigation(buf *surface.CellBuffer, x, y, w int, active bool, muted, accent, bg cell.Color) {
-	summary := strings.TrimSpace(ff.field.Value.String())
-	if len(ff.field.Columns) > 0 {
-		sep := "  "
-		if ff.stacked {
-			sep = TableSep
-		}
-		summary = strings.Join(ff.field.Columns, sep)
-	}
+	summary := ff.navigationSummary()
 	arrow := muted
 	if active {
 		arrow = accent
 	}
 	if w > 4 {
-		buf.WriteString(x+1, y, rendering.TruncateVisual(summary, w-4, "…"), muted, bg, 0)
+		buf.WriteString(x+1, y, rendering.TruncateMiddleVisual(summary, w-4, "…"), muted, bg, 0)
 	}
 	if w >= 3 && !ff.field.ReadOnly && !ff.field.Disabled {
 		buf.WriteString(x+w-2, y, ff.navigationGlyph(), arrow, bg, 0)
@@ -1381,16 +1386,14 @@ func (ff *FormField) PaintOverlay(buf *surface.CellBuffer, originX, originY int,
 	if ctx.Focused {
 		borderFG = ff.tokensColor(ColorPopupBorderFocused, borderFG)
 	}
-	panelX, controlW := ff.selectPanel(r.W)
-	controlX := x + panelX
-	contentX := controlX + selectOverlayChrome
-	contentW := max(1, controlW-2*selectOverlayChrome)
-	rows := ff.selectPanelHeight()
-	panel := Rect{X: controlX, Y: y + ff.overlayY, W: controlW, H: rows}
+	panel := ff.overlay
+	panel.X, panel.Y = x+panel.X, y+panel.Y
+	contentX := panel.X + selectOverlayChrome
+	contentW := max(1, panel.W-2*selectOverlayChrome)
 	FillRect(buf, 0, 0, panel, cell.BlankCell(panelBG))
 	PaintOutline(buf, panel, ff.tokens, borderFG, panelBG)
 	if ff.selectFilter != nil {
-		filterRow := Rect{X: contentX, Y: y + ff.overlayY + selectOverlayChrome, W: contentW, H: 1}
+		filterRow := Rect{X: contentX, Y: panel.Y + selectOverlayChrome, W: contentW, H: 1}
 		FillRect(buf, 0, 0, filterRow, cell.BlankCell(filterBG))
 		filterCtx := ctx
 		filterCtx.Focused = ctx.Focused
@@ -1405,7 +1408,7 @@ func (ff *FormField) PaintOverlay(buf *surface.CellBuffer, originX, originY int,
 				message = "Loading..."
 			}
 		}
-		buf.WriteString(contentX, y+ff.overlayY+selectOverlayChrome+1, rendering.TruncateVisual(message, contentW, "…"), mutedFG, panelBG, 0)
+		buf.WriteString(contentX, panel.Y+selectOverlayChrome+1, rendering.TruncateVisual(message, contentW, "…"), mutedFG, panelBG, 0)
 		return
 	}
 	ff.selectList.PaintModelHeader(buf, contentX, y+ff.selectList.Bounds().Y-1)
@@ -1687,7 +1690,11 @@ func (ff *FormField) paintTableCells(buf *surface.CellBuffer, x, y, width int, p
 		if inherited && i == last {
 			fg = muted
 		}
-		buf.WriteString(x+col, y, rendering.TruncateVisual(text, min(w, width-col), "…"), fg, bg, 0)
+		truncate := rendering.TruncateVisual
+		if ff.field.Type == FieldNav && (!inherited || i != last) {
+			truncate = rendering.TruncateMiddleVisual
+		}
+		buf.WriteString(x+col, y, truncate(text, min(w, width-col), "…"), fg, bg, 0)
 		col += w
 	}
 }
@@ -2084,7 +2091,7 @@ func (ff *FormField) handleSelect(ctx EventContext, evt Event) EventResult {
 			// swallow the click so it cannot act on anything underneath.
 			ff.closeSelect()
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
-		case ctx.LocalY == ff.valueRow() && (ctx.LocalY < ff.overlayY || ctx.LocalY >= ff.overlayY+ff.selectPanelHeight()):
+		case ctx.LocalY == ff.valueRow() && !ff.overlay.Contains(ctx.LocalX, ctx.LocalY):
 			// Only the uncovered control row toggles the dropdown shut.
 			ff.closeSelect()
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
@@ -2185,7 +2192,7 @@ func (ff *FormField) commitSelect() EventResult {
 // clean list. Called on Esc-close.
 func (ff *FormField) resetSelectPopup() {
 	ff.selectQuery = ""
-	ff.modelOverlayH = 0
+	ff.overlay = Rect{}
 	if ff.selectFilter != nil {
 		ff.selectFilter.SetValue("")
 	}
@@ -2204,9 +2211,17 @@ func (ff *FormField) selectPanelContains(x, y int) bool {
 	if !ff.selectOpen {
 		return false
 	}
-	controlX, controlW := ff.selectPanel(ff.Bounds().W)
-	return x >= controlX && x < controlX+controlW &&
-		(y == ff.valueRow() || y >= ff.overlayY && y < ff.overlayY+ff.selectPanelHeight())
+	if ff.overlay.Contains(x, y) {
+		return true
+	}
+	if y != ff.valueRow() {
+		return false
+	}
+	width := ff.Bounds().W
+	if ff.compact {
+		return x >= ff.controlX(width) && x < width
+	}
+	return x >= ff.valueX(width) && x < ff.valueX(width)+ff.boxWidth(width)
 }
 
 func (ff *FormField) filterContains(x, y int) bool {
@@ -2332,6 +2347,7 @@ func (ff *FormField) syncSelectItems(preserveCursor bool) {
 	// Compare the published choices before allocating the list and boxing
 	// every ID. Forms sync their fields even on a single cursor movement.
 	if !ff.sameFormOptions(options) {
+		ff.optionWidth = 0
 		items := make([]ListItem, len(options))
 		for i, option := range options {
 			items[i] = option.ListItem()
@@ -2415,13 +2431,6 @@ func (ff *FormField) sameFormOptions(next []FormOption) bool {
 		}
 	}
 	return true
-}
-
-func (ff *FormField) selectRows() int {
-	if !ff.selectOpen {
-		return 0
-	}
-	return 1 /* filter row */ + max(1, min(len(ff.selectList.Items()), 5))
 }
 
 func (ff *FormField) controlContext(ctx EventContext) EventContext {

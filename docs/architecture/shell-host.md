@@ -319,9 +319,10 @@ Rules:
   do it by default; floating popups keep rules bounded. The Form paints into a
   buffer that reserves the left spill (`off = -min(0, ruleX)`) and blits shifted,
   so rules can start in the left padding without moving field geometry.
-- **Readable-width panels:** `PanelEntry.Width = PanelReadableWidth` (session
-  settings) clamps content via `ui.ReadableWidth` (≥200 → 1/3, ≥110 → 1/2, else
-  full), left-aligned in the padded column; the parent enforces it.
+- **Panel widths:** Session Settings uses the padded pane, not a fraction of
+  it. Compact tables size columns to their content and leave extra room before
+  the last control. The model picker measures the full catalog, not just
+  filtered matches. `PanelReadableWidth` remains an opt-in for reading panels.
 - **Compact form tables:** `planCompactTable` caps the label→value bonus
   (`TableMaxLabelGapBonus`) and spends the rest before the trailing meta column;
   a `TableMinGap` gutter always separates the last column from the nav chevron.

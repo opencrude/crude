@@ -187,8 +187,33 @@ func modelWidth(widths []int) (w int) {
 }
 
 func (c *modelColumns) preferredWidth(nerd bool) int {
-	return max(min(c.name, 42)+modelWidth(c.shortPrices[:]), min(c.id, 56),
-		minModelLabel+c.capabilities(nerd, false).width+modelWidth(c.prices[:])+modelWidth([]int{c.context, c.output}))
+	_, _, fixed := c.wideColumns(nerd)
+	// Do not make a short catalog choose its compact layout when the
+	// parent has room for all its labelled columns.
+	return max(compactWidthLimit+1, c.id, max(minModelLabel, c.name)+fixed+modelWidth([]int{c.context, c.output}))
+}
+
+// ModelPickerWidth measures the full catalog, excluding the host's gutters.
+// A plain list without model columns uses the host's normal list width.
+func ModelPickerWidth(options []FormOption, tokens *TokenSet) int {
+	for _, option := range options {
+		if option.model != nil {
+			return option.model.columns.preferredWidth(tokens.NerdFont())
+		}
+	}
+	return 0
+}
+
+// The name and the ID use separate lines. The first line always reserves
+// the same prices and capability slots in the menu, dropdown and dock.
+func (c *modelColumns) wideColumns(nerd bool) (caps modelCapabilities, capWidth, fixed int) {
+	caps = c.capabilities(nerd, false)
+	fixed = modelWidth(c.prices[:])
+	if caps.width > 0 {
+		capWidth = max(caps.width, len("Capabilities"))
+		fixed += capWidth + TableMinGap
+	}
+	return
 }
 
 func (l *List) modelColumns() *modelColumns {
@@ -306,24 +331,16 @@ type modelLayout struct {
 
 func (c *modelColumns) layout(width, available int, nerd bool) modelLayout {
 	p := modelLayout{width: width, name: width, height: 1}
-	wideCaps := c.capabilities(nerd, false)
-	wideCapWidth := wideCaps.width
-	if wideCapWidth > 0 {
-		wideCapWidth = max(wideCapWidth, len("Capabilities"))
-	}
-	wideWidth := minModelLabel + modelWidth(c.prices[:])
-	if wideCapWidth > 0 {
-		wideWidth += wideCapWidth + TableMinGap
-	}
+	wideCaps, wideCapWidth, fixed := c.wideColumns(nerd)
 	priced := modelWidth(c.prices[:]) > 0
 	// A routing ID can differ only at the end. Unlike a display name it
 	// has no second ID line, so move the prices before clipping its suffix.
 	fitsName := func(priceWidth int) bool {
 		return !c.exactNames || c.name+priceWidth <= width
 	}
-	if !CompactWidth(width) && width >= wideWidth && fitsName(modelWidth(c.prices[:])) {
+	if !CompactWidth(width) && width >= minModelLabel+fixed && fitsName(modelWidth(c.prices[:])) {
 		p.wide, p.caps, p.capWidth, p.prices = true, wideCaps, wideCapWidth, c.prices
-		p.name -= wideWidth - minModelLabel
+		p.name -= fixed
 		for i, n := range []int{c.context, c.output} {
 			if n > 0 && p.name-n-TableMinGap >= minModelLabel {
 				p.name -= n + TableMinGap
@@ -342,7 +359,9 @@ func (c *modelColumns) layout(width, available int, nerd bool) modelLayout {
 			p.capWidth = min(c.packedWidth, width)
 		}
 		priceWidth := modelWidth(c.shortPrices[:])
-		if priced && priceWidth+10 <= width && available >= 4 && fitsName(priceWidth) {
+		// Keep a short model ID beside a price pair. With a third rate
+		// a tiny fragment of the name is less useful than another line.
+		if priced && priceWidth+min(14, c.name) <= width && available >= 4 && fitsName(priceWidth) {
 			p.prices = c.shortPrices
 			p.name -= priceWidth
 		} else if priced && available >= 2 && priceWidth <= width {
@@ -396,7 +415,7 @@ func (p modelLayout) paintColumns(buf *surface.CellBuffer, x, y int, r *modelCho
 		// rather than displaying a stray ellipsis in the remaining cell.
 		label = ""
 	}
-	buf.WriteString(x, y, rendering.TruncateVisual(label, p.name, "…"), fg, bg, attr)
+	buf.WriteString(x, y, rendering.TruncateMiddleVisual(label, p.name, "…"), fg, bg, attr)
 	x += p.name
 	write := func(width int, value string) {
 		if width == 0 {
@@ -446,10 +465,10 @@ func (p modelLayout) paint(buf *surface.CellBuffer, x, y, line int, r *modelChoi
 				caps, packed = min(caps, r.packedWidth), true
 			}
 			caps = min(caps, max(0, p.width-minModelLabel-1))
-			buf.WriteString(x, y, rendering.TruncateVisual(label, max(0, p.width-caps-1), "…"), fg, bg, attr)
+			buf.WriteString(x, y, rendering.TruncateMiddleVisual(label, max(0, p.width-caps-1), "…"), fg, bg, attr)
 			r.paintCapabilities(buf, x+p.width-caps, y, caps, muted, bg, p.caps, packed)
 		case p.priceBelow > 0:
-			buf.WriteString(x, y, rendering.TruncateVisual(label, p.width, "…"), fg, bg, attr)
+			buf.WriteString(x, y, rendering.TruncateMiddleVisual(label, p.width, "…"), fg, bg, attr)
 		case p.inline:
 			r.paintInlineRates(buf, x, y, p.width, label, fg, muted, bg, attr)
 		default:
@@ -499,7 +518,13 @@ func (r *modelChoice) paintInlineRates(buf *surface.CellBuffer, x, y, width int,
 			break
 		}
 	}
-	buf.WriteString(x, y, rendering.TruncateVisual(label, width, "…"), fg, bg, attr)
+	// With only a few cells left beside inline prices, a recognizable
+	// prefix is more useful than two letters and a single trailing glyph.
+	truncate := rendering.TruncateMiddleVisual
+	if width < 6 {
+		truncate = rendering.TruncateVisual
+	}
+	buf.WriteString(x, y, truncate(label, width, "…"), fg, bg, attr)
 }
 
 func (r *modelChoice) paintNamedRates(buf *surface.CellBuffer, x, y, width, line int, ink, bg cell.Color) {
@@ -536,7 +561,7 @@ func (p modelLayout) paintDetails(buf *surface.CellBuffer, x, y int, r *modelCho
 		right--
 	}
 	if r.id != "" {
-		buf.WriteString(x, y, rendering.TruncateVisual(r.id, max(0, right-x), "…"), ink, bg, 0)
+		buf.WriteString(x, y, rendering.TruncateMiddleVisual(r.id, max(0, right-x), "…"), ink, bg, 0)
 		x += rendering.VisibleWidth(r.id) + TableMinGap
 	}
 	if !p.wide {

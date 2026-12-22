@@ -236,6 +236,23 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 	}
 	if msg.result == nil || msg.result.Error != "" {
 		m.workspaces.resumeID = ""
+		if msg.newAgent.afterClear {
+			issue := statuscenter.OperationIssue{Title: "Conversation cleared", Summary: "Crude could not start the new agent."}
+			if msg.newAgent.incognito {
+				issue.Summary = "Crude could not start the new Incognito agent."
+			}
+			if msg.result != nil {
+				issue.Detail = msg.result.Error
+				switch {
+				case msg.result.NeedsAccount:
+					issue.Target = statuscenter.RepairAccounts
+				case msg.result.NeedsModel:
+					issue.Target = statuscenter.RepairMainAgent
+				}
+			}
+			m.presentOperationIssue(issue)
+			return nil
+		}
 		if msg.result != nil && msg.result.Missing && msg.sessionID != "" && !msg.forked && msg.plan == nil {
 			m.Feedback.NotifyErrorDetail("The saved session was not found. Choose another session or start a new one.", msg.result.Error)
 			return nil
@@ -556,6 +573,7 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 	m.composer.firstInputs = nil
 	m.sessions.lifecycleSequence++
 	m.sessions.lifecyclePending = false
+	m.sessions.replacingTab = 0
 	m.ws.SetEventBus(m.eventBus)
 	m.applyThemePreset(themePresetFromSettings(m.ws.LoadAppSettings()))
 	// Retire the old attachment's editor state before installing the new view:

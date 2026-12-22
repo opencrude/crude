@@ -432,6 +432,33 @@ func TestModelPickerQueryStartsAtFirstResultAndRefreshKeepsPosition(t *testing.T
 	}
 }
 
+func TestModelPickerTallPaneKeepsGeometryAcrossFiltering(t *testing.T) {
+	st := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
+		"default": {Provider: "chatgpt", AccountID: "one", Model: "model-a"},
+	}}}
+	s := New(theme.DefaultDark(), st, st, nil)
+	s.ConfigureAccounts(map[string]provider.Account{"one": {ID: "one", ProviderID: "chatgpt", Connection: provider.DefaultTemplates()["chatgpt"]}})
+	req := s.OpenModelPicker("default")().(FetchModelsMsg)
+	var models []setting.ModelEntry
+	for c := 'a'; c <= 'z'; c++ {
+		models = append(models, setting.ModelEntry{ID: "model-" + string(c), Name: "Model " + string(c), InputPrice: 1e-6})
+	}
+	models[0].Name = "First choice with an unusually long name in the catalog"
+	s.ApplyModelsForAccount("chatgpt", "one", req.Generation, models)
+	layout := func() ui.Rect {
+		s.Layout(ui.LayoutContext{}, ui.Rect{W: 160, H: s.PreferredHeight(160, 64)})
+		return s.modelList.Bounds()
+	}
+	before := layout()
+	if s.modelList.Scroll().Viewport() <= 4 || before.W >= 158 {
+		t.Fatalf("long catalog did not fit its data in a tall pane: %+v", before)
+	}
+	s.Handle(ui.EventContext{Focused: true}, ui.NormalizeEvent(tea.KeyPressMsg{Code: 'z', Text: "z"}))
+	if after := layout(); after != before || len(s.modelList.Items()) != 1 {
+		t.Fatalf("filter moved the table: %+v -> %+v", before, after)
+	}
+}
+
 func TestModelPickerEnterCommitsToRolePage(t *testing.T) {
 	settings := setting.Settings{ProviderID: "openrouter", Agents: setting.Agents{Categories: map[string]setting.Category{
 		"default": {Provider: "openrouter", AccountID: "router", Model: "workspace-main"},

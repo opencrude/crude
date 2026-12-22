@@ -912,7 +912,11 @@ through the collaboration journal (sender **Crude**, body
 At most three notices go out at once. Crude never starts Errand for a notice; the
 shell's Errand ensure stays the one start owner. Errand's contract makes it
 investigate with Crude first and ask the user once before it changes anything.
-- **Terminate agent** in the tab or Agents-panel menu stops the agent. For a
+- **Terminate agent** in the tab or Agents-panel menu stops the agent.
+  Incognito removes the private conversation instead of saving it. The
+  composer's **/clear** review also reserves the departing tab's pane for a
+  fresh agent. Deleting a row or terminating from a menu does not replace it.
+  For a saved
   main agent, the core joins its work, saves the final session metadata, and
   removes the live session. It appears under **Previous agents** in every
   connected shell as soon as the core publishes the change. Open it again to

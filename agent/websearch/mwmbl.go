@@ -34,41 +34,49 @@ func searchMwmbl(ctx context.Context, endpoint, query string, limit int) ([]Sear
 		}
 		return strings.Join(strings.Fields(out.String()), " ")
 	}
-	terms := strings.Fields(strings.ToLower(query))
+	scope := searchScopeFor(query)
+	title := strings.Join(scope.titleTerms(), " ")
 	results := make([]SearchResult, 0, min(limit, len(items)))
+	foundTitle := false
 	for _, item := range items {
-		result := SearchResult{URL: item.URL, Title: text(item.Title), Description: text(item.Extract)}
-		if !matchesMwmbl(terms, result) {
+		result := SearchResult{URL: item.URL, Title: text(item.Title)}
+		exact := !foundTitle && strings.EqualFold(result.Title, title)
+		if len(results) == limit && !exact {
 			continue
 		}
-		results = append(results, result)
-		if len(results) == limit {
+		result.Description = text(item.Extract)
+		if !scope.matchesMwmbl(result) {
+			continue
+		}
+		// Prefer the work itself over similarly named derivatives, even
+		// when the requested limit is one. Preserve all other relative ranks.
+		if len(results) < limit {
+			results = append(results, result)
+		}
+		if exact {
+			copy(results[1:], results)
+			results[0], foundTitle = result, true
+		}
+		if len(results) == limit && foundTitle {
 			break
 		}
 	}
 	return results, nil
 }
 
-func matchesMwmbl(terms []string, result SearchResult) bool {
-	u, err := url.Parse(result.URL)
-	if err != nil || result.Title == "" || u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+func (s searchScope) matchesMwmbl(result SearchResult) bool {
+	if s.destination(result) == nil {
 		return false
 	}
-	host := strings.ToLower(u.Hostname())
 	// Test whole words, not substrings: 'go' in 'Google' is not a match.
 	words := make(map[string]bool)
 	split := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r) }
 	for _, word := range strings.FieldsFunc(strings.ToLower(result.Title+" "+result.Description), split) {
 		words[word] = true
 	}
-	for _, token := range terms {
+	for _, token := range s.terms {
 		term, exclude := strings.CutPrefix(token, "-")
-		if name, site := strings.CutPrefix(term, "site:"); site {
-			domain, path, _ := strings.Cut(name, "/")
-			matches := (host == domain || strings.HasSuffix(host, "."+domain)) && (path == "" || strings.HasPrefix(strings.ToLower(u.Path), "/"+path))
-			if matches == exclude {
-				return false
-			}
+		if strings.HasPrefix(term, "site:") {
 			continue
 		}
 		for _, word := range strings.FieldsFunc(term, split) {

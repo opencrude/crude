@@ -29,6 +29,33 @@ func issueBufferText(buf *surface.CellBuffer) string {
 	return s.String()
 }
 
+func TestDetailOnlyFailureNeverShowsAnEmptyDialog(t *testing.T) {
+	for _, width := range []int{28, 72} {
+		s := New(theme.DefaultDark(), statuscenter.OperationIssue{Title: "The agent cannot be deleted", Detail: "session_clear_failed: technical diagnostic"}, "", nil)
+		host := ui.NewHost(theme.DefaultDark(), s)
+		host.Resize(width, 6)
+		host.Layout()
+		host.Focus(ActionsID)
+		paint := func() string {
+			buf := surface.NewCellBuffer(width, 6)
+			host.Paint(buf)
+			return issueBufferText(buf)
+		}
+		if text := paint(); !strings.Contains(text, "Select Details") || strings.Contains(text, "session_clear_failed") {
+			t.Fatalf("width %d: blank or unsafe body:\n%s", width, text)
+		}
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyLeft})
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if text := paint(); !strings.Contains(text, "session_clear_failed") || strings.Contains(text, "Select Details") {
+			t.Fatalf("width %d: missing diagnostic:\n%s", width, text)
+		}
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if text := paint(); !strings.Contains(text, "Select Details") || strings.Contains(text, "session_clear_failed") {
+			t.Fatalf("width %d: collapsed into empty body:\n%s", width, text)
+		}
+	}
+}
+
 func TestRecoveryScreenPaintInteractionAndCompleteEvidence(t *testing.T) {
 	for _, width := range []int{28, 72} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

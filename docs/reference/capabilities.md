@@ -136,20 +136,29 @@ protocol responses and bounded evidence still apply.
   every configured method has finished, still-running free engines get at most
   150 ms more if a usable result exists. Without configured methods, the
   keyless rule applies: return once enough unique destinations arrive, or
-  150 ms after the first partial answer. Every request is cancelled and joined
+  150 ms after the first partial answer. If only Mwmbl's smaller index has
+  matches, give the broader indexes up to one second to answer. They are
+  already running. A full answer ends that wait immediately, and a partial
+  one can shorten it but never extend it. Every request is cancelled and joined
   before the result returns; a stalled engine cannot hold useful results.
   The HTML requests identify Crude and do not treat challenges as empty
   results. Brave's link confirmations resolve in parallel on Brave, without
-  visiting the destinations. Mwmbl's smaller index must match the query words
-  and site restrictions before a hit can end the race. No engine changes
+  visiting the destinations. Mwmbl must match the query words and prefers an
+  exact title. Simple `site:` and `-site:` scopes apply to the host, its
+  subdomains and any path prefix before hits count toward the limit. Leave
+  complex Boolean syntax to the provider. No engine changes
   the configured network policy or automatically tries a paid connection.
   Exa's public endpoint uses the shared MCP SDK rather than a second JSON/SSE
   parser.
 - Results merge by agreement with reciprocal rank fusion (k = 60) over each
-  method's deduplicated list (HTTP(S) only, host case and fragment ignored), so
-  a page that more methods found ranks above a single top hit. `(Sources: …)`
+  method's deduplicated list. Prefer broader indexes on a tie. Scoped searches
+  rank bare links without query evidence after more relevant hits. Count
+  HTTP(S) links only. Ignore host case, fragments and empty AMP markers for
+  identity. Prefer a returned HTTPS link to the same unported HTTP destination;
+  never fabricate a link. Preserve path case and other query parameters.
+  Show an identical excerpt once, retaining distinct URLs. `(Sources: …)`
   names the methods that answered, in completion order; `(Unavailable: …)`
-  names failed or late ones with their reasons. Total failure of every method
+  names failed or late ones. Total failure of every method
   is an error with the `web_search_outage` result code; a completed empty
   search is a normal "No results" answer. Generic MCP failure projection
   retains the actual cause for every connection, not a web-only exception.

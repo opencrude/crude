@@ -71,23 +71,27 @@ history, operational receipts, copies already made elsewhere, or provider data.
 
 ## Clear a session (`/clear`)
 
-Type `/clear` in the session, or use **Clear session** on a saved session's
-row in Workspace. Review the removal list. Cancel is the default choice.
+Type `/clear` in the main agent's composer. Review the removal list.
+Cancel is the default choice. After a successful clear, this window opens a
+fresh agent in the same pane with the same root role. An Incognito agent
+stays Incognito. Only the creating window can clear its private conversation.
+The new agent starts with no conversation or draft. If creation fails,
+Crude reports the completed removal and the separate startup failure.
+**Delete agent** on an Agents row removes the agent without starting another.
 The preview becomes stale if the session or the application choices change.
 Clear closes the conversation and removes its saved session, attachments,
 agent inventory, notices and session undo links. This includes data owned by
 the session’s child agents. It does not undo work or remove project files,
 shared restore points or other sessions' copies.
 
-In **Application settings → General → Clear session**, choose whether to
+In **Application settings → General → Delete agent**, choose whether to
 keep this session's saved prompts, memory and learning, or Board history.
 The switches are off by default. Memory removal includes shared memories that
 cite this session in their immutable evidence; use **Keep learning**
 if you want to keep those records. Prompts saved before Crude recorded their
 origin can be removed individually in **Memory → Prompts**.
 
-Check saved sessions and choose **Clear N sessions…** in the header or
-**Clear sessions…** in the actions menu to review them as a group.
+Check saved agents and choose **Delete agents…** to review them as a group.
 **Deselect all** only removes the checks. **Review each** lets you clear
 or skip each one. Cancel discards
 all decisions before the last one. Every session has its own preview token.

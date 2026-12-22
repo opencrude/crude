@@ -104,7 +104,7 @@ var availableCmds = []CmdInfo{
 	{Name: "ultrafast", Label: "ultrafast", Desc: "Toggle the provider's fastest tier for this session's main agent"},
 	{Name: "flex", Label: "flex", Desc: "Toggle the slower, cheaper flex tier (slow mode) for this session's main agent"},
 	{Name: "yolo", Label: "yolo", Desc: "Skip approval prompts for permitted actions. Blocked actions stay blocked."},
-	{Name: "clear", Label: "clear", Desc: "Review and permanently remove this session"},
+	{Name: "clear", Label: "clear", Desc: "Review and remove this conversation, then start a new agent"},
 }
 
 // hiddenCmds are commands the shell runs but does not list.

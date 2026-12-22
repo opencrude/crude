@@ -580,7 +580,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Local History | timeline/file/stats, `history.events` (points with changed paths and saved author names in agent ID order) and `.event_changes` (one point's file versions, paged), `.agent_receipts` (individual edits, or net changes and line totals for one run or restored prompt, with exact recorded versions), operation/path/message/agent plans, apply/verify/prune/capture |
 | References | create/import/list, content/media reads, exact content save, rename/delete |
 | Prompt history | `history.list` and `.delete` are application calls; `.record`, `.restore`, `.import-attachment` and `.read-media` keep their exact attachment/session routing. |
-| Clear session | `session.clear-preview` and `session.clear` use the same reviewed session owner as semantic control. |
+| Clear session | `session.clear-preview` and `session.clear` use the same reviewed session owner as semantic control. The token binds privacy and the session family. An Incognito review and commit require the creating connection. Known refusals carry safe user text; other errors stay diagnostic. Only the composer starts a replacement with `session.new` after successful removal. |
 | Agent name | `agent.rename` is a journaled lifecycle change. It checks the root session, optional child ID and previous name. The agent and registry topics publish the result. |
 | Git | snapshot/comparison/annotation, paged history with pinned tracking tips and reachability labels, reviewed stage/unstage and hunks, staged commit, commit inspection, checkout and reviewed discard |
 | Memory/Board | search/episodes/inspect, revision-fenced pin/forget/correct; Board snapshot/read acknowledgement |

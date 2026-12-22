@@ -81,7 +81,9 @@ close this Crude window.” Offer **Copy draft text** only if it can copy the af
 draft. Do not state where the text is visible, or imply that it is saved.
 Keep the diagnostic reason in Notices without including the draft text.
 Error dialogs keep diagnostic text behind **Details**. Show the failed action
-and any safe recovery step before the user opens Details.
+and any safe recovery step before the user opens Details. If the diagnostic
+is the only explanation, direct the user to **Details** instead of showing
+an empty dialog.
 
 ## One owner for each message
 

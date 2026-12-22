@@ -39,7 +39,7 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 		return run, apply, true
 	}
 	if in.CommandID == "session.clear_preview" || in.CommandID == "session.clear" {
-		return a.prepareClearControl(in)
+		return a.prepareClearControl(in, owner)
 	}
 	if in.CommandID == "history.saved_prompts" || in.CommandID == "history.remove_saved_prompt" {
 		return a.prepareSavedPromptControl(in)

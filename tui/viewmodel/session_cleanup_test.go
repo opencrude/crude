@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,10 +24,118 @@ import (
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/fileio"
 	"crude/workspace/localhistory"
 )
+
+func TestIncognitoClearAfterBillingFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = w.Write([]byte(`{"error":{"message":"Add usage credits.","type":"api_error"}}`))
+	}))
+	defer server.Close()
+	root := t.TempDir()
+	var dir string
+	runtime := remoteJourneyRuntime(t, server.URL, func(w *workspace.Workspace) {
+		dir = w.WorkspaceDir
+		config := w.AppDefaults()
+		config.UI.SessionClear.KeepBoard = true
+		config.UI.SessionClear.KeepMemory = true
+		w.SetAppDefaults(config)
+	})
+	shell := newRemoteJourneyShell(t, runtime, root)
+	app := shell.app
+	other := remoteJourneyCreate(t, shell)
+	originalGroup := app.Win.ActiveGroup()
+	agent := remoteJourneyCreate(t, shell)
+	id := app.ActiveSession.SessionID
+	group := app.Win.SplitGroup(app.Win.ActiveGroup(), ui.Horizontal, false)
+	tab := app.Win.TabByTitle(app.agentTabTitle(agent))
+	if group == 0 || tab == nil || !app.Win.MoveTabToGroup(tab.ID, group, 0) {
+		t.Fatal("could not move the agent into its own split")
+	}
+	app.focusMainGroup(group)
+	send := func(text string) {
+		app.setFocusInput()
+		app.composer.input.SetInput(text)
+		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		runAppCommand(t, app, cmd)
+	}
+	send("/incognito")
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.incognitoAgent(agent) })
+	send("private test")
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		return !app.ws.AgentTurnActive(agent) && strings.Contains(ansi.Strip(app.View().RenderContent()), "Turn failed")
+	})
+	peer := newRemoteJourneyShell(t, runtime, root)
+	_, err := peer.app.ws.(shellport.SessionCleaner).PreviewSessionClear(t.Context(), id)
+	if err == nil || !strings.Contains(usertext.Reason(err), "Incognito") {
+		t.Errorf("a different window must get an actionable refusal: %v, %q", err, usertext.Reason(err))
+	}
+	peer.app.showSessionClearPreview(sessionClearPreviewMsg{owner: peer.app.ws, generation: peer.app.workspaces.switchGen.Load(), err: err})
+	if text := paintedOperationIssue(t, peer.app); !strings.Contains(text, "Use /clear in the window") || strings.Contains(text, "session_clear_") {
+		t.Fatalf("private refusal was blank or showed technical text:\n%s", text)
+	}
+	for _, w := range []int{171, 40} {
+		paneJourneySize(app, w, 24)
+		send("/clear")
+		view := ansi.Strip(app.View().RenderContent())
+		if !app.overlayHost.IsOpen(sessionClearOverlay) || !strings.Contains(view, "Incognito agent") ||
+			!strings.Contains(view, "Cancel") || !strings.Contains(view, "Clear") || strings.Contains(view, "Keep:") {
+			t.Fatalf("width %d: missing private review:\n%s", w, view)
+		}
+		if w == 171 {
+			paneJourneyKey(app, tea.KeyEnter, 0)
+			if app.overlayHost.IsOpen(sessionClearOverlay) || !app.incognitoAgent(agent) {
+				t.Fatal("default choice must cancel and preserve the private agent")
+			}
+		}
+	}
+	paneJourneyKey(app, tea.KeyRight, 0)
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd, func(msg tea.Msg) {
+		if result, ok := msg.(sessionClearedMsg); ok && result.err != nil {
+			t.Fatal(result.err)
+		}
+	})
+	remoteJourneyUntil(t, []remoteJourneyShell{shell, peer}, func() bool {
+		return app.ws.SessionsByID()[id] == nil && peer.app.ws.SessionsByID()[id] == nil &&
+			app.ActiveSession != nil && app.ActiveSession.SessionID != id && app.ActiveSession.AgentID != other
+	})
+	fresh := app.ActiveSession
+	if !fresh.Incognito || fresh.AgentID == agent || fresh.RetainPrompts() || app.Win.ActiveGroup() != group ||
+		app.Win.ActiveTab() == nil || app.Win.ActiveTab().Title != app.agentTabTitle(fresh.AgentID) ||
+		strings.Contains(ansi.Strip(app.View().RenderContent()), "private test") || app.composer.input.Value() != "" {
+		t.Fatal("clear did not replace the private agent with a blank Incognito agent in its pane")
+	}
+	if app.Win.GroupTabByTitle(originalGroup, app.agentTabTitle(other)) == nil || app.Win.GroupTabCount(group) != 1 {
+		t.Fatal("clear removed the other pane or left the old agent tab open")
+	}
+	for _, suffix := range []string{"", ".db", ".db-wal", ".db-shm"} {
+		if _, err := os.Stat(filepath.Join(dir, "sessions", id+suffix)); !os.IsNotExist(err) {
+			t.Errorf("private session storage %q survived: %v", suffix, err)
+		}
+	}
+}
+
+func TestClearReplacementFailureIsNotASecondDelete(t *testing.T) {
+	app := newTestAppWithLauncher(t)
+	app.sessions.lifecyclePending = true
+	app.applyRemoteSession(remoteSessionReadyMsg{
+		owner: app.ws, sequence: app.sessions.lifecycleSequence,
+		newAgent: newAgentRequest{incognito: true, afterClear: true},
+		result:   &workspace.NewSessionResult{Error: "technical-create-failure", NeedsAccount: true},
+	})
+	text := paintedOperationIssue(t, app)
+	if !strings.Contains(text, "Conversation cleared") || !strings.Contains(text, "new Incognito agent") ||
+		!strings.Contains(text, "Add account") || strings.Contains(text, "technical-create-failure") ||
+		app.sessions.lifecyclePending || app.overlayHost.IsOpen(sessionClearOverlay) {
+		t.Fatalf("replacement failure lost the outcome or the safe next step:\n%s", text)
+	}
+}
 
 func TestSessionClearConnectedComposerJourney(t *testing.T) {
 	server := providersim.New(t)
@@ -69,7 +179,13 @@ func TestSessionClearConnectedComposerJourney(t *testing.T) {
 			t.Fatal(clear.err)
 		}
 	})
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.ws.SessionsByID()[id] == nil && app.ActiveSession == nil })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		return app.ws.SessionsByID()[id] == nil && app.ActiveSession != nil && app.ActiveSession.SessionID != id
+	})
+	if app.ActiveSession.Incognito || app.ActiveSession.AgentID == agent || app.composer.input.Value() != "" ||
+		strings.Contains(ansi.Strip(app.View().RenderContent()), "disposable answer") {
+		t.Fatal("clear did not open a fresh ordinary agent")
+	}
 	entries, err := app.ws.(shellport.PromptHistory).ListPromptHistory(t.Context())
 	if err != nil {
 		t.Fatal(err)

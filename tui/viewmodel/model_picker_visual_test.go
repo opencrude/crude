@@ -62,6 +62,37 @@ func TestModelPickerFixtureOpensSettings(t *testing.T) {
 	}
 }
 
+func TestModelPickerUsesAvailablePaneBeforeClipping(t *testing.T) {
+	for _, screen := range []string{"session", "header", "settings"} {
+		t.Run(screen, func(t *testing.T) {
+			model := newModelPickerCapture(t, "nerd", screen, false)
+			for _, w := range []int{160, 80, 200} {
+				if !model.opened {
+					_, cmd := model.Update(tea.WindowSizeMsg{Width: w, Height: 38})
+					if model.failure != nil {
+						t.Fatal(model.failure)
+					}
+					runAppCommand(t, model.App, cmd)
+				} else {
+					paneJourneySize(model.App, w, 38)
+				}
+				display := ansi.Strip(model.App.View().RenderContent())
+				want := []string{"Cache/1M", "$0.025"}
+				if w > 80 {
+					want = append(want, "Northstar Multimodal Instruct Preview", "northstar/northstar-multimodal-instruct-2026-12")
+				} else {
+					want = append(want, "2026-12")
+				}
+				for _, label := range want {
+					if !strings.Contains(display, label) {
+						t.Fatalf("width %d missing %q:\n%s", w, label, display)
+					}
+				}
+			}
+		})
+	}
+}
+
 func newModelPickerCapture(t *testing.T, mode, screen string, hold bool) *modelPickerCapture {
 	t.Helper()
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:1", func(w *workspace.Workspace) {

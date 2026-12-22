@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
+	"crude/tui/window"
 	"crude/types/setting"
 )
 
@@ -14,6 +15,7 @@ import (
 type sessionsFeature struct {
 	lifecycleSequence uint64
 	lifecyclePending  bool
+	replacingTab      window.TabID
 	// sessionLifecycleAfterErrand is the user's latest session request made
 	// while the automatic Errand open held the slot; it starts when that open
 	// settles. A new attachment discards it with the Errand state.

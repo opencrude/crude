@@ -651,6 +651,13 @@ func TestInlinePreviewSelectionAndEdit(t *testing.T) {
 			app.terminals.images = terminalImageState{started: true, sixel: true, cellWidth: 10, cellHeight: 20}
 			app.refreshPaneImageGraphics()
 			initTestSVGRenderer(t)
+			// Keep cold compiler setup outside the interaction deadline.
+			// Neither formula has been rendered before opening the file.
+			if file == "math.typ" {
+				if err := imagepreview.WarmTypst(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			const src = "Left $a^2$ and $b_i$ end."
 			md, sink := openMarkdownFile(t, app, ws.RootPath, file, src)
 			pictures := func() []tea.ImagePlacement {

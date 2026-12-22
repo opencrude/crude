@@ -54,7 +54,7 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 			m.Feedback.NotifyInfo("Open a session to clear it.")
 			return nil
 		}
-		return m.previewSessionClear(m.ActiveSession.SessionID)
+		return m.previewAgentReplacement()
 	case "/fork":
 		return m.forkSessionCommand()
 	case "/goal":

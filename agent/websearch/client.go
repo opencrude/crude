@@ -73,6 +73,9 @@ type Method struct {
 	// what arrives in time.
 	Configured bool
 	Search     func(ctx context.Context, query string, limit int) ([]SearchResult, error)
+	// A small index can supplement a broader match, but should not win
+	// solely because it returned its much smaller candidate set first.
+	supplemental bool
 }
 
 // ProvidersFailed distinguishes an outage from a search that completed empty.
@@ -150,6 +153,7 @@ func formatResults(query string, results []SearchResult, succeeded []string, fai
 	fmt.Fprintf(&sb, "Web search results for: %s\n", query)
 	writeSearchMethods(&sb, succeeded, failed)
 	sb.WriteString("\n")
+	excerpts := make(map[string]bool)
 	for i, r := range results {
 		title := strings.Join(strings.Fields(r.Title), " ")
 		fmt.Fprintf(&sb, "%d. %s\n   %s\n", i+1, title, r.URL)
@@ -164,7 +168,10 @@ func formatResults(query string, results []SearchResult, succeeded []string, fai
 			if runes := []rune(desc); len(runes) > 300 {
 				desc = string(runes[:300]) + "…"
 			}
-			if desc != "" {
+			// Different versions can have the same extract. Keep every
+			// destination, but do not spend the context on identical text.
+			if desc != "" && !excerpts[desc] {
+				excerpts[desc] = true
 				fmt.Fprintf(&sb, "   %s\n", desc)
 			}
 		}

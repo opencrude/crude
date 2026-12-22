@@ -152,6 +152,12 @@ func New(th *theme.Theme, effective, base setting.Settings, overrides map[string
 		s.modelQuery = q
 		s.modelList.Selection().ClearSelection()
 		s.modelList.Scroll().ScrollTo(0)
+		if s.page == modelPage {
+			// Filtering projects the same choices the form measures. Only
+			// account or catalog changes need to rebuild their metadata.
+			s.syncModelList()
+			return
+		}
 		s.syncPickerList()
 	})
 	s.modelList = ui.NewList(ListID, s.tokens)
@@ -235,11 +241,20 @@ func (s *Screen) PreferredHeight(width, maxHeight int) int {
 	}
 	const chrome = 2 // Dock divider and buttons.
 	if s.pickerPage() {
-		rows := 2 + 1 + 8 + chrome
-		if s.page == modelPage {
-			rows++
+		fixed := 2 + 1 + chrome // Breadcrumb, rule, filter and actions.
+		choices := len(s.accounts)
+		switch s.page {
+		case modelPage:
+			fixed++ // Column headings.
+			// Budget for two-line choices from the complete catalog. A
+			// filter must not move the picker as matches come and go.
+			choices = 2 * len(s.modelOptions())
+		case agentPage:
+			choices = len(s.effective.Agents.AgentProfiles) + 1
 		}
-		return min(maxHeight, rows)
+		// Keep the normal eight result lines on a short desktop and
+		// share extra space on a tall one with the transcript.
+		return min(maxHeight, max(fixed+8, min(fixed+choices, maxHeight/2)))
 	}
 	return min(maxHeight, s.form.PreferredHeightAtWidth(width, max(0, maxHeight-chrome))+chrome)
 }
@@ -250,6 +265,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	const chrome = 2
 	bodyH := max(1, r.H-chrome)
 	if s.pickerPage() {
+		if s.page == modelPage {
+			if w := ui.ModelPickerWidth(s.modelOptions(), s.tokens); w > 0 {
+				r.W = min(r.W, w+ui.ScrollbarWidth+1)
+			}
+		}
 		short := bodyH < 6 || narrow && r.H < 12
 		s.actions.SetShowRule(!short)
 		filter := ui.Rect{Y: 2, W: r.W, H: 1}
@@ -1061,10 +1081,8 @@ func (s *Screen) fetchModelsCmd() tea.Cmd {
 		return nil
 	}
 	if _, loaded := s.models[sessionModelKey(providerID, accountID)]; loaded {
-		s.syncPickerList()
 		return nil
 	}
-	s.syncPickerList()
 	key := sessionModelKey(providerID, accountID)
 	s.fetchGeneration[key]++
 	generation := s.fetchGeneration[key]
@@ -1096,7 +1114,17 @@ func (s *Screen) syncPickerList() {
 		s.syncProviderList()
 		return
 	}
+	if field := s.formModel.Field(fieldModel); field != nil {
+		field.Options = ui.ModelOptions(s.models[sessionModelKey(s.currentProviderID(), s.currentAccountID())])
+	}
 	s.syncModelList()
+}
+
+func (s *Screen) modelOptions() []ui.FormOption {
+	if field := s.formModel.Field(fieldModel); field != nil {
+		return field.Options
+	}
+	return nil
 }
 
 func (s *Screen) syncModelList() {
@@ -1104,7 +1132,7 @@ func (s *Screen) syncModelList() {
 		return
 	}
 	providerID := s.currentProviderID()
-	options := ui.ModelOptions(s.models[sessionModelKey(providerID, s.currentAccountID())])
+	options := s.modelOptions()
 	query := strings.TrimSpace(s.modelQuery)
 	match := textsearch.CompileFilter(query)
 	items := make([]ui.ListItem, 0, len(options))
@@ -1263,7 +1291,9 @@ func (s *Screen) ApplyModelsForAccount(providerID, accountID string, generation 
 		}
 	}
 	switch s.page {
-	case modelPage, providerPage:
+	case modelPage:
+		s.syncModelList()
+	case providerPage:
 		s.syncPickerList()
 	case rolePage:
 		s.form.SetForm(s.formModel, s.title(s.roleName()), "")

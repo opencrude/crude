@@ -37,3 +37,17 @@ func TestTruncateMiddleVisualPreservesIdentityAndSuffix(t *testing.T) {
 		t.Fatalf("middle elision lost useful context: %q", got)
 	}
 }
+
+func TestMiddleElisionKeepsWholeGraphemes(t *testing.T) {
+	const prefix, suffix = "e\u0301界", "👩‍💻x"
+	input := prefix + strings.Repeat("middle", 200) + suffix
+	width := VisibleWidth(prefix + "…" + suffix)
+	if got := TruncateMiddleVisual(input, width, "…"); got != prefix+"…"+suffix {
+		t.Fatalf("split cluster: %q", got)
+	}
+	for w := range 24 {
+		if got := TruncateMiddleVisual(input, w, "…"); VisibleWidth(got) > w {
+			t.Fatalf("width %d overflowed with %q", w, got)
+		}
+	}
+}

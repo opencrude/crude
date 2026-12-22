@@ -54,13 +54,18 @@ func keylessMethods() []Method {
 		{Name: "exa-mcp", Search: func(ctx context.Context, query string, limit int) ([]SearchResult, error) {
 			return searchExaMCP(ctx, "https://mcp.exa.ai/mcp", query, limit)
 		}},
-		{Name: "mwmbl", Search: func(ctx context.Context, query string, limit int) ([]SearchResult, error) {
+		{Name: "mwmbl", supplemental: true, Search: func(ctx context.Context, query string, limit int) ([]SearchResult, error) {
 			return searchMwmbl(ctx, "https://api.mwmbl.org/search/", query, limit)
 		}},
 	}
 }
 
-const searchGrace = 150 * time.Millisecond
+const (
+	searchGrace = 150 * time.Millisecond
+	// The smaller index often finishes several hundred milliseconds ahead
+	// of the main indexes. Only spend this budget while it is the sole hit.
+	supplementalGrace = time.Second
+)
 
 type methodAnswer struct {
 	index    int
@@ -97,6 +102,8 @@ func runSearch(parent context.Context, methods []Method, query string, limit int
 	var answers []completion
 	answered := make([]bool, len(methods))
 	unique := make(map[string]bool)
+	scope := searchScopeFor(query)
+	primary := false
 	record := func(answer methodAnswer) {
 		answered[answer.index] = true
 		if methods[answer.index].Configured {
@@ -104,7 +111,10 @@ func runSearch(parent context.Context, methods []Method, query string, limit int
 		}
 		done := completion{methodAnswer: answer}
 		if answer.err == nil {
-			done.hits = uniqueSearchHits(answer.results)
+			done.hits = scope.uniqueHits(answer.results)
+			if len(done.hits) > 0 && !methods[answer.index].supplemental {
+				primary = true
+			}
 			for _, hit := range done.hits {
 				unique[hit.key] = true
 			}
@@ -144,14 +154,21 @@ race:
 				// method finished. Give free engines grace even at the limit.
 				fillLimit = false
 			}
-			if fillLimit && len(unique) >= limit {
+			if fillLimit && primary && len(unique) >= limit {
 				break race
 			}
-			if timer == nil {
-				if end := time.Now().Add(searchGrace); end.Before(deadline) {
-					cutoff = end
+			wait := searchGrace
+			if fillLimit && !primary {
+				wait = supplementalGrace
+			}
+			// A broader response can shorten the wait, never extend it.
+			if end := time.Now().Add(wait); end.Before(cutoff) {
+				cutoff = end
+				if timer == nil {
 					timer = time.NewTimer(time.Until(end))
 					grace = timer.C
+				} else {
+					timer.Reset(time.Until(end))
 				}
 			}
 		}
@@ -178,7 +195,7 @@ race:
 	sort.SliceStable(answers, func(i, j int) bool { return answers[i].finished.Before(answers[j].finished) })
 	var succeeded []string
 	var failed []methodFailure
-	var rankedLists [][]searchHit
+	var rankedLists, supplements [][]searchHit
 	for _, answer := range answers {
 		name := methods[answer.index].Name
 		if answer.err != nil {
@@ -190,7 +207,11 @@ race:
 			continue
 		}
 		succeeded = append(succeeded, name)
-		rankedLists = append(rankedLists, answer.hits)
+		if methods[answer.index].supplemental {
+			supplements = append(supplements, answer.hits)
+		} else {
+			rankedLists = append(rankedLists, answer.hits)
+		}
 	}
 	if timeCutoff && cutoff.Equal(deadline) {
 		for index, method := range methods {
@@ -199,35 +220,11 @@ race:
 			}
 		}
 	}
-	return fuseSearchHits(rankedLists, limit), succeeded, failed
-}
-
-type searchHit struct {
-	SearchResult
-	key string
-}
-
-func uniqueSearchHits(results []SearchResult) []searchHit {
-	seen := make(map[string]bool)
-	var hits []searchHit
-	for _, r := range results {
-		parsed, err := url.Parse(strings.TrimSpace(r.URL))
-		if strings.TrimSpace(r.Title) == "" || err != nil || parsed.Host == "" || parsed.Scheme != "https" && parsed.Scheme != "http" || parsed.User != nil {
-			continue
-		}
-		parsed.Fragment, parsed.RawFragment = "", ""
-		parsed.Host = strings.ToLower(parsed.Host)
-		key := parsed.String()
-		if !seen[key] {
-			seen[key] = true
-			hits = append(hits, searchHit{SearchResult: r, key: key})
-		}
-	}
-	return hits
+	return fuseSearchHits(append(rankedLists, supplements...), limit), succeeded, failed
 }
 
 // fuseSearchHits applies reciprocal rank fusion with k=60. Visit methods in
-// completion order so equal-ranked occurrences keep the earlier metadata.
+// completion order within each tier, with supplemental indexes breaking ties last.
 func fuseSearchHits(lists [][]searchHit, limit int) []SearchResult {
 	type fused struct {
 		SearchResult
@@ -251,7 +248,12 @@ func fuseSearchHits(lists [][]searchHit, limit int) []SearchResult {
 			entry.ranks = append(entry.ranks, rank)
 			if entry.bestRank == 0 || rank < entry.bestRank {
 				entry.bestRank, entry.bestMethod = rank, method
-				entry.Title, entry.URL = hit.Title, hit.URL
+				entry.Title = hit.Title
+				if entry.URL == "" || !secureResult(entry.URL) || secureResult(hit.URL) {
+					entry.URL = hit.URL
+				}
+			} else if secureResult(hit.URL) && !secureResult(entry.URL) {
+				entry.URL = hit.URL
 			}
 			if strings.TrimSpace(hit.Description) != "" && (entry.descriptionRank == 0 || rank < entry.descriptionRank) {
 				entry.descriptionRank, entry.Description = rank, hit.Description
@@ -480,6 +482,15 @@ type exaSessionTransport struct {
 }
 
 func (transport exaSessionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// The SDK may start a best-effort cancellation POST on a detached
+	// context. Closing the session waits for it, even after another engine
+	// has won. Do not start new I/O for a search that has already ended.
+	if err := transport.search.Err(); err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
 	if req.Method != http.MethodDelete {
 		return transport.RoundTripper.RoundTrip(req)
 	}

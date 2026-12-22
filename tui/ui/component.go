@@ -181,8 +181,10 @@ type Semantics struct {
 	Value       string
 }
 
+const compactWidthLimit = 60
+
 // CompactWidth identifies the phone presentation from usable terminal cells.
-func CompactWidth(width int) bool { return width > 0 && width <= 60 }
+func CompactWidth(width int) bool { return width > 0 && width <= compactWidthLimit }
 
 // LayoutContext is passed to Measure/Layout.
 type LayoutContext struct {
