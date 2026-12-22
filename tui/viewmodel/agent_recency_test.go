@@ -89,7 +89,8 @@ func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
 	check(oldSession, oldName, newName)
 	shell.app.showPreviousAgents()
 	rows := agentsPanel(t, shell.app)
-	clickAgentsPanel(t, shell.app, rows, newName)
+	// One click opens a previous agent. A second click could land on the
+	// row that moved under the pointer once the agent opened.
 	clickAgentsPanel(t, shell.app, rows, newName)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		return shell.app.ActiveSession != nil && shell.app.ActiveSession.SessionID == newSession
