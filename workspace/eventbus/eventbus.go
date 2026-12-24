@@ -4,6 +4,7 @@
 package eventbus
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -57,14 +58,31 @@ func (b *Bus) SetSink(sink Sink) {
 // Send logs a message and synchronously delivers it to the captured sink, if
 // attached. Delivery happens outside the bus lock so sinks may reenter the bus.
 func (b *Bus) Send(msg any) {
+	b.SendContext(context.Background(), msg)
+}
+
+// SendContext lets a producer retire a pending handoff to a cancellable
+// sink. A synchronous sink without SendContext must finish its own Send.
+// The return value reports whether a sink accepted the message.
+func (b *Bus) SendContext(ctx context.Context, msg any) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	b.mu.Lock()
 	sink := b.sink
 	b.appendLog(msg)
 	b.mu.Unlock()
 
-	if sink != nil {
-		sink.Send(msg)
+	if sink == nil {
+		return false
 	}
+	if s, ok := sink.(interface {
+		SendContext(context.Context, any) bool
+	}); ok {
+		return s.SendContext(ctx, msg)
+	}
+	sink.Send(msg)
+	return true
 }
 
 // RecentEvents returns a summary of the last n messages that passed through
