@@ -3,11 +3,13 @@ package provider
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,7 +29,7 @@ func retirementCatalog(t *testing.T, path string) *ModelCatalog {
 	return c
 }
 
-func retirementClient(t *testing.T, m *AccountManager, a Account) *Client {
+func retirementProvider(t *testing.T, m *AccountManager, a Account) *Provider {
 	t.Helper()
 	p := &Provider{ID: a.ProviderID, Model: "fixture"}
 	if err := a.Connection.Apply(p); err != nil {
@@ -36,12 +38,170 @@ func retirementClient(t *testing.T, m *AccountManager, a Account) *Client {
 	if err := m.Bind(p, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	c, err := p.Client(WithMaxAttempts(1))
+	return p
+}
+
+func retirementClient(t *testing.T, m *AccountManager, a Account) *Client {
+	t.Helper()
+	c, err := retirementProvider(t, m, a).Client(WithMaxAttempts(1))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.CloseIdleConnections)
 	return c
+}
+
+func TestAccountRebindRequiresCurrentTemplate(t *testing.T) {
+	for name, edit := range map[string]func(*Template){
+		"header":   func(c *Template) { c.Headers["X-Project"] = "two" },
+		"body":     func(c *Template) { c.ExtraBody["route"].(map[string]any)["project"] = "two" },
+		"dial":     func(c *Template) { c.Dialer = &DialSettings{MaxAttempts: 2} },
+		"protocol": func(c *Template) { c.Protocol = &ProtocolSettings{ZeroDataRetention: true} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := Account{ID: t.Name(), ProviderID: "custom", APIKey: "before", Connection: Template{
+				Name: "gateway", ProviderURL: "https://gateway.invalid/v1", APIStandard: "responses", AuthType: AuthBearer,
+				Headers: map[string]string{"X-Project": "one"}, ExtraBody: map[string]any{"route": map[string]any{"project": "one"}},
+			}}
+			m := NewAccountManager(map[string]Account{a.ID: a}, nil)
+			old := retirementProvider(t, m, a)
+			a.APIKey = "after"
+			edit(&a.Connection)
+			m.Replace(map[string]Account{a.ID: a})
+			if err := m.Bind(old, a.ID); err == nil {
+				t.Fatal("bound a new credential to stale request settings")
+			}
+			if _, err := old.RequestHeaders(t.Context()); !errors.Is(err, errAccountChanged) {
+				t.Fatalf("old connection can still resolve credentials: %v", err)
+			}
+			fresh := retirementProvider(t, m, a)
+			h, err := fresh.RequestHeaders(t.Context())
+			if err != nil || h.Get("Authorization") != "Bearer after" || h.Get("X-Project") != a.Connection.Headers["X-Project"] ||
+				fresh.ProtocolID() != "openai-responses" {
+				t.Fatalf("current connection did not use the updated account and canonical protocol: %v", err)
+			}
+		})
+	}
+}
+
+func TestAccountRevocationSkipsTransportRetries(t *testing.T) {
+	a := Account{ID: t.Name(), ProviderID: "custom", APIKey: "before",
+		Connection: Template{Name: "gateway", ProviderURL: "https://gateway.invalid/v1", APIStandard: "openai", AuthType: AuthBearer}}
+	m := NewAccountManager(map[string]Account{a.ID: a}, nil)
+	p := retirementProvider(t, m, a)
+	var calls, retries int
+	c, err := p.Client(WithHTTPClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, errors.New("unexpected request")
+	})}), WithMaxAttempts(3), OnRetry(func(int, time.Duration, error) { retries++ }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := c.Stream(t.Context(), &ChatRequest{Model: p.Model, Messages: []ChatMessage{NewTextMessage("user", "Hi")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	m.Replace(nil)
+	_, err = stream.Next()
+	if calls != 0 || retries != 0 || !errors.Is(err, errAccountChanged) || Retryable(err) || Classify(err) != FailureTransient ||
+		!strings.Contains(ErrorSummary(err), "account changed") {
+		t.Fatalf("expected a fresh connection, not a transport retry: calls=%d retries=%d err=%v summary=%q", calls, retries, err, ErrorSummary(err))
+	}
+}
+
+func TestAccountGeminiThinkingEvidenceLifetime(t *testing.T) {
+	var calls atomic.Int32
+	m := NewAccountManager(nil, nil)
+	server := geminiRejectingServer(t, func(providersim.Request) string {
+		switch calls.Add(1) {
+		case 1:
+			return "Thinking level is not supported for this model."
+		case 5:
+			m.Replace(nil)
+			return "Thinking level is not supported for this model."
+		}
+		return ""
+	})
+	a := Account{ID: t.Name(), ProviderID: "google", APIKey: "key", Connection: DefaultTemplates()["google"]}
+	a.Connection.ProviderURL = server.BaseURL(providersim.Gemini)
+	b := CloneAccount(a)
+	b.ID += "-other"
+	m.Replace(map[string]Account{a.ID: a, b.ID: b})
+	t.Cleanup(func() { m.Replace(nil) })
+	bind := func(a Account) *Provider {
+		p := retirementProvider(t, m, a)
+		p.SetThinkingEffort("medium")
+		return p
+	}
+	streamGeminiText(t, bind(a)) // MEDIUM rejected, LOW accepted.
+	a.Label = "Renamed"
+	m.Replace(map[string]Account{a.ID: a, b.ID: b})
+	streamGeminiText(t, bind(a))
+	streamGeminiText(t, bind(b))
+	a.APIKey = "new"
+	m.Replace(map[string]Account{a.ID: a})
+	p := bind(a)
+	c, err := p.Client(WithMaxAttempts(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseIdleConnections()
+	s, err := c.Stream(t.Context(), &ChatRequest{Model: p.Model, Messages: []ChatMessage{NewTextMessage("user", "Hi")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Next(); err == nil || !strings.Contains(err.Error(), "was removed") {
+		t.Errorf("late rejection should require a new connection: %v", err)
+	}
+	m.Replace(map[string]Account{a.ID: a})
+	streamGeminiText(t, bind(a))
+	var got []string
+	for _, request := range server.Requests() {
+		got = append(got, thinkingLevelOf(request))
+	}
+	if !slices.Equal(got, []string{"MEDIUM", "LOW", "LOW", "MEDIUM", "MEDIUM", "MEDIUM"}) {
+		t.Fatalf("thinking levels across rename, different account, reconnect and late rejection: %v", got)
+	}
+}
+
+func TestAccountSearchObservationLifetime(t *testing.T) {
+	m := NewAccountManager(nil, nil)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 2 {
+			m.Replace(nil)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, responsesWebSearchWire)
+	}))
+	defer server.Close()
+	a := Account{ID: t.Name(), ProviderID: "custom", APIKey: "key",
+		Connection: Template{Name: "gateway", ProviderURL: server.URL, APIStandard: "responses", AuthType: AuthBearer}}
+	m.Replace(map[string]Account{a.ID: a})
+	bind := func() *Provider { return retirementProvider(t, m, a) }
+	if _, err := bind().SearchWeb(t.Context(), "model", "query", 1); err != nil {
+		t.Fatal(err)
+	}
+	a.Label = "Renamed"
+	m.Replace(map[string]Account{a.ID: a})
+	if got, ok := bind().WebSearchObservation("model"); !ok || !got.Working {
+		t.Fatal("rename lost the working search method")
+	}
+	a.APIKey = "new"
+	m.Replace(map[string]Account{a.ID: a})
+	if got, ok := bind().WebSearchObservation("model"); ok {
+		t.Errorf("prior result survived reconnect: %+v", got)
+	}
+	if _, err := bind().SearchWeb(t.Context(), "model", "query", 1); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected the old request to report its refusal: %v", err)
+	}
+	m.Replace(map[string]Account{a.ID: a})
+	if got, ok := bind().WebSearchObservation("model"); ok {
+		t.Fatalf("late refusal survived removal and re-addition: %+v", got)
+	}
 }
 
 func TestAccountRemovalFencesDelayedStreams(t *testing.T) {

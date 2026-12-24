@@ -193,8 +193,6 @@ func (c *supportCache) end(key string, f *supportFlight) {
 	close(f.done)
 }
 
-var errAccountChanged = errors.New("the account changed. Try the new connection")
-
 func (c *supportCache) record(key string, flight *supportFlight, p *Provider, model, state, method string) error {
 	return c.recordWithDelay(key, flight, p, model, state, method, 0)
 }

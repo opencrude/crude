@@ -350,7 +350,8 @@ func TestWebSearchRespectsAccountRevocation(t *testing.T) {
 		_, _ = io.WriteString(w, `{"results":[]}`)
 	})
 	account := Account{ID: p.AccountID, ProviderID: p.ID, APIKey: "bound-key",
-		Connection: Template{APIStandard: p.StandardName, ProviderURL: p.BaseURL, AuthType: AuthProtocol}}
+		Connection: Template{APIStandard: p.StandardName, ProviderURL: p.BaseURL, AuthType: AuthProtocol,
+			Headers: p.headers, ExtraBody: p.ExtraBody(), Dialer: &p.dial, Protocol: p.ProtocolSettings()}}
 	manager := NewAccountManager(map[string]Account{account.ID: account}, nil)
 	if err := manager.Bind(p, account.ID); err != nil {
 		t.Fatal(err)

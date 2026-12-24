@@ -248,6 +248,9 @@ without provider, tool or child replay.
    records. Existing callers, including waiters, share the same gate until
    the last one leaves. The next use starts with fresh capacity.
    A delayed response cannot restore a retired gate's feature limits.
+   The same account, route and model checks apply to rejected Gemini
+   thinking levels. A request can adjust to the rejection without teaching
+   another account to use a different level.
    A threshold receipt belongs to the exact compaction check that issued
    it. Removing and recreating an account does not revive old receipts.
 

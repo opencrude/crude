@@ -134,7 +134,11 @@ pools whose owner can issue further requests.
 An account-bound client keeps the original binding. It must still be current
 when the client joins the request queue and when it sends a request, even
 when the endpoint uses no authentication. Replacing the account cannot
-redirect a queued request to the new account.
+redirect a queued request to the new account. Crude checks the connection
+settings before binding credentials, including headers and extra request
+fields. A revoked client stops without transport retries. This does not
+mark the provider as permanently unavailable. Search results from the old
+connection do not change the new account's web search status.
 
 Dead pooled connections are detected for every protocol: HTTP/2 connections
 are pinged after the configured read silence and closed when the ping goes

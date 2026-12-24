@@ -399,7 +399,7 @@ func (p *Provider) resolveAuth(ctx context.Context) (AuthContext, error) {
 			return AuthContext{}, err
 		}
 		if p.boundAccount() != binding {
-			return AuthContext{}, fmt.Errorf("account connection changed during request; retry with the new connection")
+			return AuthContext{}, errAccountChanged
 		}
 		return auth, nil
 	}

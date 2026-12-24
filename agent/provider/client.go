@@ -350,6 +350,9 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			statusErr := readStatusError(resp, c.dial.MaxResponseBytes)
+			if err := c.checkBinding(); err != nil {
+				return nil, err
+			}
 			if next, replacement, ok := c.adaptRejected(ctx, req, body, statusErr, reencodes, responseSlot(resp)); ok {
 				req, body, reencodes = next, replacement, reencodes+1
 				attempt--
@@ -696,6 +699,9 @@ func (s *ChatStream) establish() error {
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			statusErr := readStatusError(resp, c.dial.MaxResponseBytes)
+			if err := c.checkBinding(); err != nil {
+				return err
+			}
 			if s.adaptRejected(statusErr, responseSlot(resp)) {
 				continue
 			}
@@ -863,7 +869,11 @@ func (c *Client) encodeChatRequest(req *ChatRequest) ([]byte, error) {
 			}
 		}
 		if learns {
-			learner.FinalizeRequest(c.base.String(), req, merged)
+			key := c.modelLimitKey(learner, req.Model)
+			learner.FinalizeRequest(merged, func(kind LearnedLimit) bool {
+				key.kind = kind
+				return slices.Contains(req.projection.limits, kind) || key.scope != "" && activeLearnedLimits().get(key) != 0
+			})
 		}
 		if err := c.connection.applyOpenRouter(req.Model, merged); err != nil {
 			return nil, err
@@ -962,24 +972,6 @@ func decodeJSONObject(body []byte) (map[string]any, error) {
 	return object, nil
 }
 
-// learnRejection asks the protocol whether a rejected request proves a model
-// limitation that a new encoding avoids. It returns the new body on success.
-// The caller bounds how often one request may be re-encoded.
-func (c *Client) learnRejection(req *ChatRequest, body []byte, cause *StatusError) ([]byte, bool) {
-	learner, ok := c.proto.(ModelLimitLearner)
-	if c.boundary || !ok || req == nil || cause == nil || !learner.LearnRejection(c.base.String(), req, body, cause) {
-		return nil, false
-	}
-	next, err := c.encodeChatRequest(req)
-	if err != nil || bytes.Equal(next, body) {
-		return nil, false
-	}
-	if c.onRetry != nil {
-		c.onRetry(1, 0, cause)
-	}
-	return next, true
-}
-
 // maxLearnedReencodes bounds the re-encodes one request may make while it
 // learns limits. It is shared by all schema and feature adaptations.
 const maxLearnedReencodes = 5
@@ -1075,13 +1067,9 @@ func (c *Client) do(ctx context.Context, method string, endpoint *url.URL, body 
 	}
 	// A slot wait or header callback may outlive this client's binding.
 	// Check even for anonymous endpoints and custom header sources.
-	if err := c.binding.check(); err != nil {
+	if err := c.checkBinding(); err != nil {
 		watch.stop()
 		return nil, err
-	}
-	if c.connection != nil && c.connection.boundAccount() != c.binding {
-		watch.stop()
-		return nil, errAccountChanged
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
@@ -1101,9 +1089,22 @@ func (c *Client) do(ctx context.Context, method string, endpoint *url.URL, body 
 	return resp, nil
 }
 
+func (c *Client) checkBinding() error {
+	if err := c.binding.check(); err != nil {
+		return err
+	}
+	if c.connection != nil && c.connection.boundAccount() != c.binding {
+		return errAccountChanged
+	}
+	return nil
+}
+
 // backoff waits before the next attempt, firing the retry callback.
 func (c *Client) backoff(ctx context.Context, attempt int, resp *http.Response, cause error) error {
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := c.checkBinding(); err != nil {
 		return err
 	}
 	// Some APIs advise the delay in the error body (google.rpc.RetryInfo),

@@ -200,13 +200,13 @@ type NestedRequestExtras interface {
 
 // ModelLimitLearner is implemented by protocols whose models accept different
 // subsets of a request option that no listing publishes (Gemini thinking
-// levels). LearnRejection records the limitation a rejection of body proves
-// and reports whether a new encoding avoids it; FinalizeRequest applies what
-// was learned to a merged request body. Scope is the API base, so one gateway
-// does not teach another.
+// levels). The protocol identifies a restriction proved by the rejected
+// body and applies known restrictions to the merged request. The client
+// owns the account, route and lifetime of that evidence.
 type ModelLimitLearner interface {
-	FinalizeRequest(scope string, req *ChatRequest, body map[string]any)
-	LearnRejection(scope string, req *ChatRequest, body []byte, err *StatusError) bool
+	LimitModel(model string) string
+	FinalizeRequest(body map[string]any, limited func(LearnedLimit) bool)
+	RejectedLimit(body []byte, err *StatusError) LearnedLimit
 }
 
 // ProtocolHeaders is implemented by protocols that require static request

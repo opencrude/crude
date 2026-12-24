@@ -5,14 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -151,60 +149,27 @@ func geminiThinkingLevel(effort string) string {
 	return ""
 }
 
-// geminiModelLimits holds what a model rejected, learned from the API's own
-// rejection. Each model accepts a different subset of thinking levels (Gemma
-// takes MINIMAL and HIGH only; Flash has no XHIGH) and some models do not
-// think at all. The list endpoint does not publish the levels.
-type geminiModelLimits struct {
-	noThinking  bool
-	unsupported map[string]bool
+// LimitModel treats the resource name and its short form as one model.
+func (geminiCommon) LimitModel(model string) string {
+	return strings.ToLower(geminiModelID(model))
 }
 
-var geminiLearnedLimits = struct {
-	sync.Mutex
-	entries map[string]geminiModelLimits
-}{entries: map[string]geminiModelLimits{}}
+const geminiNoThinking LearnedLimit = "gemini_no_thinking"
 
-func geminiLimitKey(scope, model string) string {
-	return scope + "\x00" + strings.ToLower(geminiModelID(model))
-}
-
-func geminiLimitsFor(scope, model string) geminiModelLimits {
-	geminiLearnedLimits.Lock()
-	defer geminiLearnedLimits.Unlock()
-	entry := geminiLearnedLimits.entries[geminiLimitKey(scope, model)]
-	return geminiModelLimits{noThinking: entry.noThinking, unsupported: maps0Clone(entry.unsupported)}
-}
-
-func maps0Clone(in map[string]bool) map[string]bool {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make(map[string]bool, len(in))
-	maps.Copy(out, in)
-	return out
-}
-
-func geminiLearn(scope, model string, update func(*geminiModelLimits)) {
-	geminiLearnedLimits.Lock()
-	defer geminiLearnedLimits.Unlock()
-	key := geminiLimitKey(scope, model)
-	entry := geminiLearnedLimits.entries[key]
-	entry.unsupported = maps0Clone(entry.unsupported)
-	update(&entry)
-	geminiLearnedLimits.entries[key] = entry
+func geminiUnsupportedLevel(level string) LearnedLimit {
+	return LearnedLimit("gemini_no_level_" + level)
 }
 
 // geminiNearestLevel returns the accepted level closest to the requested one,
 // preferring the lower level on a tie, or "" when no level is left.
-func geminiNearestLevel(level string, unsupported map[string]bool) string {
+func geminiNearestLevel(level string, limited func(LearnedLimit) bool) string {
 	start := slices.Index(geminiThinkingLevels, level)
-	if start < 0 || !unsupported[level] {
+	if start < 0 || !limited(geminiUnsupportedLevel(level)) {
 		return level
 	}
 	for distance := 1; distance < len(geminiThinkingLevels); distance++ {
 		for _, index := range []int{start - distance, start + distance} {
-			if index >= 0 && index < len(geminiThinkingLevels) && !unsupported[geminiThinkingLevels[index]] {
+			if index >= 0 && index < len(geminiThinkingLevels) && !limited(geminiUnsupportedLevel(geminiThinkingLevels[index])) {
 				return geminiThinkingLevels[index]
 			}
 		}
@@ -217,13 +182,11 @@ var (
 	geminiThinkingDisabled = regexp.MustCompile(`(?i)^thinking is not enabled for models/`)
 )
 
-// geminiLearnThinkingRejection records the limitation an INVALID_ARGUMENT
-// rejection proves about the thinking request that was sent, and reports
-// whether a new encoding avoids it. sentLevel is the level in the rejected
-// body ("" when none was sent).
-func geminiLearnThinkingRejection(scope, model, sentLevel string, sentThinking bool, err *StatusError) bool {
+// geminiThinkingRejection identifies only a restriction proved by the
+// thinking configuration and level in the rejected request.
+func geminiThinkingRejection(sentLevel string, sentThinking bool, err *StatusError) LearnedLimit {
 	if err == nil || err.StatusCode != http.StatusBadRequest || !sentThinking {
-		return false
+		return ""
 	}
 	message := err.Message
 	if _, detail, found := strings.Cut(message, "INVALID_ARGUMENT: "); found {
@@ -233,23 +196,16 @@ func geminiLearnThinkingRejection(scope, model, sentLevel string, sentThinking b
 	}
 	message = strings.TrimSpace(message)
 	if geminiThinkingDisabled.MatchString(message) {
-		geminiLearn(scope, model, func(limits *geminiModelLimits) { limits.noThinking = true })
-		return true
+		return geminiNoThinking
 	}
 	match := geminiLevelRejected.FindStringSubmatch(message)
-	if match == nil || sentLevel == "" {
-		return false
+	if match == nil || !slices.Contains(geminiThinkingLevels, sentLevel) {
+		return ""
 	}
 	if named := strings.ToUpper(match[1]); named != "" && named != sentLevel {
-		return false
+		return ""
 	}
-	geminiLearn(scope, model, func(limits *geminiModelLimits) {
-		if limits.unsupported == nil {
-			limits.unsupported = map[string]bool{}
-		}
-		limits.unsupported[sentLevel] = true
-	})
-	return true
+	return geminiUnsupportedLevel(sentLevel)
 }
 
 // geminiFunctionSchema converts a tool's JSON Schema to what Gemini enforces

@@ -86,19 +86,14 @@ func (c *Config) SuggestionCompleter() (EditorPredictionCompleter, error) {
 	if settings.Format != setting.SuggestionFormatChat && settings.EndpointPath == "" {
 		return EditorPredictionCompleter{}, errors.New("enter the endpoint path for the fill-in-the-middle format")
 	}
-	accounts := map[string]provider.Account{account.ID: provider.CloneAccount(account)}
 	manager := c.AccountManager
 	if manager == nil {
-		manager = provider.NewAccountManager(accounts, nil)
+		manager = provider.NewAccountManager(map[string]provider.Account{account.ID: account}, nil)
 	}
-	// Build detached, then bind the exact live manager for revocation.
-	snapshot := &Config{Accounts: accounts}
-	p, err := snapshot.providerForCategory(role)
+	// Bind the snapshot used for consent before applying the role's tier.
+	p, err := (&Config{AccountManager: manager}).providerForAccount(account, role)
 	if err != nil {
 		return EditorPredictionCompleter{}, errors.New("the connection for Errand suggestions is not valid")
-	}
-	if err := manager.Bind(p, account.ID); err != nil {
-		return EditorPredictionCompleter{}, errors.New("the account for Errand suggestions is not available")
 	}
 	timeout := settings.TimeoutSeconds
 	p.SetDialSettings(provider.DialSettings{MaxAttempts: 1, RequestTimeoutSeconds: timeout, ConnectTimeoutSeconds: timeout})

@@ -387,14 +387,13 @@ func (s *GeminiStandard) RequestExtras(modelID, thinkingEffort string, settings 
 // FinalizeRequest implements ModelLimitLearner: it removes thinking from a
 // model that does not think and moves a rejected level to the nearest level
 // the model accepts.
-func (s *GeminiStandard) FinalizeRequest(scope string, req *ChatRequest, body map[string]any) {
+func (s *GeminiStandard) FinalizeRequest(body map[string]any, limited func(LearnedLimit) bool) {
 	generation, _ := body["generationConfig"].(map[string]any)
 	thinking, _ := generation["thinkingConfig"].(map[string]any)
-	if thinking == nil || req == nil {
+	if thinking == nil {
 		return
 	}
-	limits := geminiLimitsFor(scope, req.Model)
-	if limits.noThinking {
+	if limited(geminiNoThinking) {
 		delete(generation, "thinkingConfig")
 		if len(generation) == 0 {
 			delete(body, "generationConfig")
@@ -402,7 +401,7 @@ func (s *GeminiStandard) FinalizeRequest(scope string, req *ChatRequest, body ma
 		return
 	}
 	if level, _ := thinking["thinkingLevel"].(string); level != "" {
-		if nearest := geminiNearestLevel(level, limits.unsupported); nearest != "" {
+		if nearest := geminiNearestLevel(level, limited); nearest != "" {
 			thinking["thinkingLevel"] = nearest
 		} else {
 			delete(thinking, "thinkingLevel")
@@ -410,8 +409,8 @@ func (s *GeminiStandard) FinalizeRequest(scope string, req *ChatRequest, body ma
 	}
 }
 
-// LearnRejection implements ModelLimitLearner.
-func (s *GeminiStandard) LearnRejection(scope string, req *ChatRequest, body []byte, err *StatusError) bool {
+// RejectedLimit implements ModelLimitLearner.
+func (s *GeminiStandard) RejectedLimit(body []byte, err *StatusError) LearnedLimit {
 	var sent struct {
 		GenerationConfig struct {
 			ThinkingConfig *struct {
@@ -419,10 +418,10 @@ func (s *GeminiStandard) LearnRejection(scope string, req *ChatRequest, body []b
 			} `json:"thinkingConfig"`
 		} `json:"generationConfig"`
 	}
-	if req == nil || json.Unmarshal(body, &sent) != nil || sent.GenerationConfig.ThinkingConfig == nil {
-		return false
+	if json.Unmarshal(body, &sent) != nil || sent.GenerationConfig.ThinkingConfig == nil {
+		return ""
 	}
-	return geminiLearnThinkingRejection(scope, req.Model, sent.GenerationConfig.ThinkingConfig.ThinkingLevel, true, err)
+	return geminiThinkingRejection(sent.GenerationConfig.ThinkingConfig.ThinkingLevel, true, err)
 }
 
 func (s *GeminiStandard) DecodeResponse(body []byte) (*ChatResponse, error) {

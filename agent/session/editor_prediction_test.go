@@ -29,6 +29,7 @@ func TestSuggestionCompleterUsesErrandAndSendsNoThinking(t *testing.T) {
 	server := providersim.New(t)
 	server.Script(providersim.Text("<|editable_region_start|>\nx\n<|editable_region_end|>").WithUsage(providersim.Usage{Input: 10, Output: 5}))
 	cfg := suggestionConfig(server.BaseURL(providersim.Chat))
+	cfg.Agents.Suggestions.ServiceTier = "fast"
 	completer, err := cfg.SuggestionCompleter()
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +59,9 @@ func TestSuggestionCompleterUsesErrandAndSendsNoThinking(t *testing.T) {
 	}
 	var body map[string]json.RawMessage
 	_ = json.Unmarshal(request.Raw, &body)
+	if string(body["service_tier"]) != `"fast"` {
+		t.Fatalf("suggestions lost the selected speed: %s", request.Raw)
+	}
 	if effort, exists := body["reasoning_effort"]; exists && string(effort) != `"none"` {
 		t.Fatalf("suggestions sent thinking %s, want none", effort)
 	}
