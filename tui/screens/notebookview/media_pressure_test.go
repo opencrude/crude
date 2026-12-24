@@ -245,6 +245,7 @@ func pressureOutputs(t testing.TB) map[string]*nbformat.Output {
 	}
 	return map[string]*nbformat.Output{
 		"json":   doc,
+		"error":  {Type: nbformat.OutputError, EName: "ValueError", EValue: strings.Repeat("bad\n", 16<<10)},
 		"stream": {Type: nbformat.OutputStream, Text: strings.Repeat("a", 64<<10) + "z"},
 		"rtl":    {Type: nbformat.OutputStream, Text: strings.Repeat("שלום עולם\n", 128)},
 		"sgr":    {Type: nbformat.OutputStream, Text: strings.Repeat("\x1b[1mx", 4096)},
@@ -286,6 +287,10 @@ func TestNarrowOutputWork(t *testing.T) {
 			}
 			last := rows[len(rows)-1].line
 			switch name {
+			case "error":
+				if len(rows) <= maxOutputRows || rows[0].line.Spans[0].Attr&cell.AttrBold == 0 || strings.Join(texts(rows[maxOutputRows:]), " ") != "15884 more lines are hidden." {
+					t.Errorf("wrong exception window or style (%d rows)", len(rows))
+				}
 			case "json":
 				if got := strings.Join(texts(rows[maxOutputRows:]), " "); got != "7948 more lines are hidden." || rows[0].line.PlainText() != "[" {
 					t.Errorf("wrong JSON window: %q", got)
@@ -304,6 +309,50 @@ func TestNarrowOutputWork(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLongErrorKeepsTraceAndFullCopy(t *testing.T) {
+	hs := newHarness(t, 120, 24)
+	value := strings.Repeat("bad\n", maxOutputLines) + "last diagnostic"
+	hs.open(notebook(testCell{typ: "code", source: "check(data)", outputs: []map[string]any{
+		{"output_type": "error", "ename": "ValueError", "evalue": value, "traceback": []string{"Traceback line"}},
+	}}))
+	for _, w := range []int{120, 40, 41} {
+		hs.w = w
+		hs.host.Resize(w, hs.h)
+		hs.layout()
+		if !containsRow(hs.paint(), "ValueError: bad") {
+			t.Fatalf("width %d lost the exception", w)
+		}
+		hs.s.scrollBy(len(hs.s.visible[0].render.rows))
+		hs.layout()
+		rows := hs.paint()
+		if !containsRow(rows, "1 more line is hidden.") || !containsRow(rows, "Traceback line") || containsRow(rows, "last diagnostic") {
+			t.Errorf("width %d lost the count or trace:\n%s", w, joinRows(rows))
+		}
+		hs.s.scrollToOffset(0)
+		hs.layout()
+	}
+	var copied string
+	hs.host.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	hs.choose(cmdCopyOutput)
+	if copied != "ValueError: "+value+"\nTraceback line" {
+		t.Error("Copy output lost the exception or its traceback")
+	}
+}
+
+func TestEmptyErrorTitleKeepsTrace(t *testing.T) {
+	hs := newHarness(t, 40, 12)
+	hs.open(notebook(testCell{typ: "code", source: "run()", outputs: []map[string]any{
+		{"output_type": "error", "ename": "", "evalue": "", "traceback": []string{"No result"}},
+		{"output_type": "error", "ename": "Error", "evalue": "bad", "traceback": []string{"\x1b[31mError: bad\x1b[0m"}},
+	}}))
+	var copied string
+	hs.host.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	hs.choose(cmdCopyOutput)
+	if !containsRow(hs.paint(), "No result") || copied != "No result\nError: bad" {
+		t.Fatal("empty error name hid the trace or Copy output repeated the exception")
 	}
 }
 

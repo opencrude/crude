@@ -23,6 +23,7 @@ type paintRow struct {
 	x     int
 	bg    ui.SemanticColor
 	bgSet bool
+	note  bool // control or status text, not part of the output
 	// scene is set on the rows that an embedded 3D figure covers.
 	scene    *figureRow
 	sceneRow int
@@ -130,6 +131,7 @@ func (s *Screen) invalidateRenders() {
 // pruneMeta forgets the caches of cells and outputs that left the notebook.
 func (s *Screen) pruneMeta() {
 	if s.nb == nil {
+		clear(s.find.cells)
 		clear(s.meta)
 		clear(s.outVer)
 		return
@@ -148,6 +150,7 @@ func (s *Screen) pruneMeta() {
 	for c := range s.meta {
 		if !live[c] {
 			delete(s.meta, c)
+			delete(s.find.cells, c)
 		}
 	}
 	for o := range s.outVer {
@@ -222,7 +225,7 @@ func textLine(text string, role ui.SemanticColor) chatprojection.PaintLine {
 func noteRows(text string, width int) []paintRow {
 	var rows []paintRow
 	for _, line := range rendering.WrapText(text, max(1, width)) {
-		rows = append(rows, paintRow{line: textLine(line, ui.ColorMuted)})
+		rows = append(rows, paintRow{line: textLine(line, ui.ColorMuted), note: true})
 	}
 	return rows
 }
@@ -283,14 +286,16 @@ func (s *Screen) renderOutput(o *nbformat.Output, old *outRender, sceneRows int)
 			}
 		}
 	case nbformat.OutputError:
-		head := o.EName
-		if o.EValue != "" {
-			head += ": " + o.EValue
+		// An exception can contain thousands of diagnostics. Give the
+		// traceback its own window so the message cannot displace it.
+		head, hidden := outputWindow(errorTitle(o.EName, o.EValue), false)
+		text := outputLines(head)
+		lines := make([]chatprojection.PaintLine, len(text))
+		for i, line := range text {
+			lines[i] = textLine(line, ui.ColorError)
+			lines[i].Spans[0].Attr = cell.AttrBold
 		}
-		for _, line := range rendering.WrapText(head, max(1, w)) {
-			r.rows = append(r.rows, paintRow{line: chatprojection.PaintLine{Spans: []chatprojection.RowSpan{
-				{Text: line, Role: ui.ColorError, Attr: cell.AttrBold}}}})
-		}
+		r.rows = wrapOutput(lines, w, false, hidden)
 		if len(o.Traceback) > 0 {
 			r.rows = append(r.rows, s.ansiRows(strings.Join(o.Traceback, "\n"), w, false)...)
 		}
@@ -307,6 +312,13 @@ func (s *Screen) renderOutput(o *nbformat.Output, old *outRender, sceneRows int)
 		r.rows = noteRows("This output has a type that Crude cannot show.", w)
 	}
 	return r
+}
+
+func errorTitle(name, value string) string {
+	if value == "" {
+		return nbformat.StripANSI(name)
+	}
+	return nbformat.StripANSI(name + ": " + value)
 }
 
 // ansiRows wraps text that may hold ANSI colors. tail keeps the end of a
@@ -337,14 +349,22 @@ func outputWindow(text string, tail bool) (string, int) {
 	return text[:len(text)-len(rest)-1], hidden
 }
 
-func (s *Screen) outputRows(text string, width int, tail bool, hidden int) []paintRow {
+func outputLines(text string) []string {
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		if strings.IndexByte(line, '\t') >= 0 {
 			lines[i] = expandTabs(line)
 		}
 	}
-	pls, cut := chatprojection.ReflowReaderWindow(sourcedLines(chatprojection.BridgeAnsiLines(lines, s.tokens)), max(1, width), maxOutputRows, tail)
+	return lines
+}
+
+func (s *Screen) outputRows(text string, width int, tail bool, hidden int) []paintRow {
+	return wrapOutput(chatprojection.BridgeAnsiLines(outputLines(text), s.tokens), width, tail, hidden)
+}
+
+func wrapOutput(lines []chatprojection.PaintLine, width int, tail bool, hidden int) []paintRow {
+	pls, cut := chatprojection.ReflowReaderWindow(sourcedLines(lines), max(1, width), maxOutputRows, tail)
 	rows := make([]paintRow, 0, len(pls)+1)
 	note := ""
 	switch {

@@ -412,8 +412,14 @@ muted line stays, and editing the cell shows the input again.
 
 The first run of a code cell starts the notebook's kernel in the core (see
 [Kernels](#notebook-kernels)). Outputs come back as events and change the
-editor text like any other edit, so they are saved with the notebook. A
-plain-text output shows its last 500 lines; a picture output uses the [shared image codecs](rich-content.md#pictures); a Plotly figure with `mesh3d`, `surface`
+editor text like any other edit, so they are saved with the notebook.
+Stream previews show the end, and plain results and errors show the start
+(up to 500 physical lines and 1,000 wrapped rows). A traceback has its own
+window. Find searches the shown output range, including across soft wraps.
+**Copy output** and **Open output as text** use the complete text of the
+selected cell. The latter opens a separate unnamed document for reading,
+Find and Save As. Later kernel events cannot change that copy.
+A picture output uses the [shared image codecs](rich-content.md#pictures); a Plotly figure with `mesh3d`, `surface`
 or `scatter3d` traces is an interactive 3D figure in the cell. F focuses
 the selected cell's figure, where the 3D view keys work, and Esc gives the
 keys back to the notebook. Other MIME types show their text form, and the

@@ -52,6 +52,10 @@ func (s *Screen) SetDocument(path, text string, revision uint64) {
 		return
 	}
 	s.lastText = text
+	// A parse replaces the cells even when their keys stay the same.
+	clear(s.find.cells)
+	clear(s.meta)
+	clear(s.outVer)
 	var nb *nbformat.Notebook
 	var err error
 	if text == "" {
@@ -82,8 +86,6 @@ func (s *Screen) SetDocument(path, text string, revision uint64) {
 func (s *Screen) adopt(old, nb *nbformat.Notebook) {
 	s.nb, s.keyIndex = nb, nil
 	s.dirty = true
-	clear(s.meta)
-	clear(s.outVer)
 	s.deleted = nil
 	if old == nil {
 		if len(nb.Cells) > 0 && s.selected == "" {

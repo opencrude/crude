@@ -206,7 +206,7 @@ command mode.
 | Cut, copy, paste | X; C or Ctrl+C; V below, Shift+V above | |
 | Cell type | M Markdown; Y code; R raw | |
 | Move or merge | Shift+Up/Down or Shift+K/Shift+J; Shift+M merges with the cell below | |
-| Outputs | O shows or hides; Shift+O clears | Commands has Clear all outputs |
+| Outputs | O shows or hides; Shift+O clears | The cell menu has Copy output and Open output as text for the full text. Commands has Clear all outputs |
 | Cell input | Shift+H hides or shows the selected cell's input | Edit mode shows the input again |
 | Line numbers | L shows or hides the line numbers of all code cells | Also in the editor |
 | Commands | P, the toolbar Commands button, a right click or a long press opens the menu of the cell; Enter or click runs a row; Esc closes | Run, edit, add, change, move, cut and copy the cell; run all, all above or all below; Restart kernel, then all cells; kernel and output commands. A restart asks in the shared dialog |

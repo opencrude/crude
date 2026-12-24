@@ -1,6 +1,7 @@
 package notebookview
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,6 +17,9 @@ import (
 // MenuAction asks the shell to open the menu of the notebook (Menu).
 const MenuAction = "notebookview.menu"
 
+// OpenOutputAction asks the shell to open an OutputRequest in its own editor.
+const OpenOutputAction = "notebookview.open-output"
+
 const (
 	commandsAction       = "notebookview.commands"
 	cmdCopyText          = "copy-text"
@@ -28,6 +32,7 @@ const (
 	cmdCopyCell          = "copy-cell"
 	cmdPasteCell         = "paste-cell"
 	cmdCopyOutput        = "copy-output"
+	cmdOpenOutput        = "open-output"
 	cmdRestoreCell       = "restore-cell"
 	cmdDeleteCell        = "delete-cell"
 	cmdAddCodeAbove      = "add-code-above"
@@ -140,6 +145,7 @@ func (s *Screen) Menu(deliver func(tea.Msg)) *ui.ContextMenuState {
 	}
 	noCell, noService, noKernel := c == nil, s.kernels == nil, s.kernel.id == ""
 	noOutput := !code || len(c.Outputs) == 0
+	noText := noOutput || !slices.ContainsFunc(c.Outputs, hasOutputText)
 	kernels := item(cmdKernel, "Choose kernel…", "", noService)
 	if s.phone {
 		kernels = s.kernelGroup(deliver)
@@ -180,7 +186,8 @@ func (s *Screen) Menu(deliver func(tea.Msg)) *ui.ContextMenuState {
 	clip := []ui.ContextMenuItem{
 		item(cmdCutCell, "Cut cell", "X", noCell), item(cmdCopyCell, "Copy cell", "C", noCell),
 		item(cmdPasteCell, "Paste cell below", "V", len(s.clipboard) == 0),
-		item(cmdCopyOutput, "Copy output", "", noOutput || outputText(c) == ""),
+		item(cmdCopyOutput, "Copy output", "", noText),
+		item(cmdOpenOutput, "Open output as text", "", noText),
 	}
 	if len(s.deleted) > 0 {
 		clip = append(clip, item(cmdRestoreCell, "Put back deleted cell", "Z", false))
@@ -325,8 +332,30 @@ func (s *Screen) runCommand(ctx ui.EventContext, cmd command) ui.EventResult {
 		}
 	case cmdPasteCell:
 		s.paste(false)
-	case cmdCopyOutput:
-		if text := outputText(c); text != "" {
+	case cmdCopyOutput, cmdOpenOutput:
+		if c == nil || c.Type != nbformat.CellCode {
+			break
+		}
+		request := OutputRequest{Owner: s, Name: "Cell " + itoa(i+1) + " output.txt"}
+		for _, o := range c.Outputs {
+			part := outputPart{kind: o.Type}
+			switch o.Type {
+			case nbformat.OutputStream:
+				part.text = o.Text
+			case nbformat.OutputError:
+				part.name, part.text, part.trace = o.EName, o.EValue, slices.Clone(o.Traceback)
+			default:
+				part.text, _ = o.DataText(mimePlain)
+				if part.text == "" {
+					part.text, _ = o.DataText(mimeMarkdown)
+				}
+			}
+			request.parts = append(request.parts, part)
+		}
+		if cmd.id == cmdOpenOutput {
+			return ui.EventResult{Handled: true, Action: &ui.Action{ID: OpenOutputAction, Payload: request}}
+		}
+		if text := request.Text(); text != "" {
 			result := focusResult(s.ID())
 			result.Cmd = ctx.CopyText(text)
 			return result
@@ -379,24 +408,47 @@ func (s *Screen) interrupt() {
 	s.control(controlInterrupt)
 }
 
-// outputText is the whole output of a code cell as text, without colors. A
-// picture has the text that the kernel gave with it.
-func outputText(c *nbformat.Cell) string {
-	if c == nil || c.Type != nbformat.CellCode {
-		return ""
+// OutputRequest captures the selected cell's text at the time of the command.
+// The worker must not read mutable kernel outputs or lazy MIME entries.
+type OutputRequest struct {
+	Owner *Screen
+	Name  string
+	parts []outputPart
+}
+
+type outputPart struct {
+	kind       nbformat.OutputType
+	name, text string
+	trace      []string
+}
+
+func hasOutputText(o *nbformat.Output) bool {
+	switch o.Type {
+	case nbformat.OutputStream:
+		return o.Text != ""
+	case nbformat.OutputError:
+		return o.EName != "" || o.EValue != "" || len(o.Traceback) > 0
 	}
+	_, ok := o.PreferredMIME([]string{mimePlain, mimeMarkdown})
+	return ok
+}
+
+// Text returns the full plain output, not just the visible rows.
+func (request OutputRequest) Text() string {
 	var parts []string
-	for _, o := range c.Outputs {
-		text := ""
-		switch o.Type {
+	for _, part := range request.parts {
+		text := part.text
+		switch part.kind {
 		case nbformat.OutputStream:
-			text = nbformat.ResolveCarriageReturns(o.Text)
+			text = nbformat.ResolveCarriageReturns(text)
 		case nbformat.OutputError:
-			if text = strings.Join(o.Traceback, "\n"); text == "" {
-				text = strings.TrimSuffix(o.EName+": "+o.EValue, ": ")
+			// A traceback often repeats the exception, but need not. Copy
+			// the full message even when only its first rows fit the view.
+			title := strings.TrimRight(errorTitle(part.name, text), "\n")
+			text = nbformat.StripANSI(strings.Join(part.trace, "\n"))
+			if title != "" && !strings.Contains(text, title) {
+				parts = append(parts, title)
 			}
-		default:
-			text, _ = o.DataText(mimePlain)
 		}
 		if text = strings.TrimRight(nbformat.StripANSI(text), "\n"); text != "" {
 			parts = append(parts, text)

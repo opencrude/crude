@@ -146,3 +146,79 @@ func TestFindFollowsEdits(t *testing.T) {
 		t.Fatalf("bad pattern: %+v", state)
 	}
 }
+
+func TestFindFollowsWrappedOutputWindow(t *testing.T) {
+	long := strings.Repeat("item ", 8000)
+	for name, out := range map[string][]map[string]any{
+		"stream": streamOutput("MARKER " + long + "\nlast"),
+		"plain":  {displayOutput(mimePlain, "first\n"+long+"MARKER")},
+		"error":  {{"output_type": "error", "ename": "ValueError", "evalue": long + "MARKER", "traceback": []string{"Traceback"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hs := newHarness(t, 120, 24)
+			hs.open(notebook(testCell{typ: "code", source: "check(data)", outputs: out}))
+			hs.s.SetFind(ui.FindQuery{Text: "MARKER"})
+			for _, w := range []int{120, 40, 120} {
+				hs.w = w
+				hs.host.Resize(w, hs.h)
+				hs.layout()
+				hs.s.StepFind(true)
+				got, state := hs.marked(true), hs.s.FindState()
+				if w == 40 {
+					if state.Count != 0 || state.Current != -1 || len(got) != 0 {
+						t.Errorf("narrow Find reports an omitted row: %+v, marks=%q", state, got)
+					}
+				} else if state.Count != 1 || state.Current != 0 || !slices.Equal(got, []string{"MARKER"}) {
+					t.Errorf("wide Find lost its visible result: %+v, marks=%q", state, got)
+				}
+			}
+			hs.key("o")
+			if state := hs.s.FindState(); state.Count != 0 || state.Current != -1 {
+				t.Fatalf("collapsed output kept its match: %+v", state)
+			}
+			hs.key("o")
+			hs.s.StepFind(false)
+			if got := hs.marked(true); !slices.Equal(got, []string{"MARKER"}) {
+				t.Fatalf("expanded output lost its match: %q", got)
+			}
+		})
+	}
+}
+
+func TestFindReleasesReplacedNotebookCells(t *testing.T) {
+	hs := newHarness(t, 80, 24)
+	hs.open(searchedNotebook())
+	hs.s.SetFind(ui.FindQuery{Text: "marker"})
+	for i := 2; i <= 10; i++ {
+		data := notebook(testCell{typ: "code", source: "run()", outputs: streamOutput(strings.Repeat("x", 64<<10) + strings.Repeat(" marker", i))})
+		hs.s.SetDocument(hs.path, data, uint64(i))
+		hs.layout()
+		if state := hs.s.FindState(); state.Count != i {
+			t.Fatalf("revision %d: %+v", i, state)
+		}
+	}
+	if n := len(hs.s.find.cells); n != 1 {
+		t.Fatalf("one cell in the current revision, Find still holds %d cells", n)
+	}
+}
+
+func TestFindRenderedOutputAcrossRows(t *testing.T) {
+	for _, tt := range []struct {
+		name, query string
+		outputs     []map[string]any
+	}{
+		{"wrapped", strings.Repeat("w", 54), streamOutput(strings.Repeat("w", 54) + " next\n")},
+		{"markdown", "MARKER", []map[string]any{displayOutput(mimeMarkdown, strings.Repeat("data\n\n", 300)+"MARKER")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			hs := newHarness(t, 40, 24)
+			hs.open(notebook(testCell{typ: "code", source: "run()", outputs: tt.outputs}))
+			hs.s.SetFind(ui.FindQuery{Text: tt.query})
+			hs.s.StepFind(true)
+			got := strings.Join(hs.marked(true), "")
+			if state := hs.s.FindState(); state.Count != 1 || got != tt.query {
+				t.Fatalf("Find %+v, highlighted %q, want %q", state, got, tt.query)
+			}
+		})
+	}
+}

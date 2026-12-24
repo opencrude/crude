@@ -645,6 +645,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return m.openNotebookMenu(nb)
 		}
 		return nil
+	case notebookview.OpenOutputAction:
+		if output, ok := action.Payload.(notebookview.OutputRequest); ok && output.Owner != nil && output.Owner == m.activeNotebook() {
+			return m.createPaneText(m.Win.ActiveGroup(), &output)
+		}
+		return nil
 	case pdfview.CopyAction:
 		if text, ok := action.Payload.(string); ok {
 			m.copyToClipboard(text)

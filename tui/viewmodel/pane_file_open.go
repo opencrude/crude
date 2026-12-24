@@ -21,6 +21,7 @@ import (
 	"crude/tui/placenav"
 	"crude/tui/scene3d"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/notebookview"
 	"crude/tui/screens/pdfview"
 	"crude/tui/textsource"
 	"crude/tui/window"
@@ -74,6 +75,7 @@ type paneFilesOpenedMsg struct {
 	filePosition      *editor.Position       // model-authored one-based source reference, converted to zero-based
 	restore           *placenav.Location     // Go Back/Forward place of a reopened file
 	attachment        *attachmentOpenState
+	notebook          *notebookview.Screen // source of an output copy
 	attachmentCaption bool // editable paste media uses its chip caption as a title
 	// attachmentCopy names the captured attachment that an unnamed copy shows.
 	attachmentCopy string
@@ -293,6 +295,10 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 // createPaneUntitled captures the target pane and attachment before asking the
 // core to create a document. A late result cannot retarget a replacement pane.
 func (m *App) createPaneUntitled(group window.GroupID) tea.Cmd {
+	return m.createPaneText(group, nil)
+}
+
+func (m *App) createPaneText(group window.GroupID, output *notebookview.OutputRequest) tea.Cmd {
 	m.panes.fileOpenSeq++
 	live, ok := m.ws.(shellport.LiveDocuments)
 	if !ok || m.Win == nil || m.editor.buffers == nil || !m.Win.HasGroup(group) {
@@ -311,10 +317,21 @@ func (m *App) createPaneUntitled(group window.GroupID) tea.Cmd {
 		m.editor.openRefs = &liveDocumentRefs{owner: m.ws, live: live, counts: make(map[string]int)}
 	}
 	msg.refs = m.editor.openRefs
-	return m.clientIOCommand(context.Background(), func(owner context.Context) tea.Msg {
+	parent := context.Background()
+	if output != nil {
+		msg.notebook, parent = output.Owner, output.Owner.Context()
+	}
+	return m.clientIOCommand(parent, func(owner context.Context) tea.Msg {
+		var name, text string
+		if output != nil {
+			name, text = output.Name, output.Text()
+			if text == "" || owner.Err() != nil {
+				return nil
+			}
+		}
 		ctx, cancel := context.WithTimeout(owner, 30*time.Second)
 		defer cancel()
-		snapshot, err := msg.refs.createUntitled(ctx, "", "")
+		snapshot, err := msg.refs.createUntitled(ctx, name, text)
 		msg.files = []paneFilePrepared{{path: documentEditorKey(snapshot), snapshot: &snapshot, err: err}}
 		return msg
 	})
@@ -386,6 +403,9 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 		currentTab = tab.ID
 	}
 	foreground := currentGroup == msg.initiated && currentTab == msg.selected
+	if msg.notebook != nil && (!foreground || m.activeNotebook() != msg.notebook || msg.notebook.Context().Err() != nil) {
+		return releasePaneDocuments(msg)
+	}
 	if msg.window {
 		if !foreground {
 			return releasePaneDocuments(msg)

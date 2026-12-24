@@ -600,3 +600,77 @@ func TestNotebookRestartAsksInADialog(t *testing.T) {
 		t.Fatalf("Restart restarted the kernel %d times or left the dialog", restarts)
 	}
 }
+
+func TestNotebookOpenFullOutputAsText(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "diagnostics.ipynb")
+	text := strings.Repeat("α failure\n", 1200) + "last diagnostic"
+	data := strings.Replace(oneCellNotebook, `"outputs": []`, `"outputs": [{"output_type":"error","ename":"Error","evalue":"`+strings.ReplaceAll(text, "\n", `\n`)+`","traceback":["trace"]}]`, 1)
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), root)
+	app := shell.app
+	paneJourneySize(app, 120, 34)
+	openNotebookFromTree(t, app, path)
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.activeNotebook() != nil })
+	nb := app.activeNotebook()
+	original := app.EditorState.Editor
+	menu, ok := app.notebookMenu(nb, func(deliver func(tea.Msg)) (*ui.ContextMenuState, bool) { return nb.Menu(deliver), true })
+	if !ok || menu == nil {
+		t.Fatal("missing notebook menu")
+	}
+	var open func()
+	for _, section := range menu.Sections {
+		for _, item := range section.Items {
+			if item.Label == "Open output as text" && !item.Disabled {
+				open = item.Action
+			}
+		}
+	}
+	if open == nil {
+		t.Fatal("the cell has no way to view the complete diagnostic as text")
+	}
+	// A completed read must not open another tab over the user's new view.
+	group := app.Win.ActiveGroup()
+	tabs := app.Win.GroupTabCount(group)
+	open()
+	if app.menus.command == nil {
+		t.Fatal("the output action did not request a document")
+	}
+	late, ok := app.menus.command().(paneFilesOpenedMsg)
+	if !ok || len(late.files) != 1 || late.files[0].err != nil || late.files[0].snapshot == nil {
+		t.Fatal("the core did not prepare the output copy")
+	}
+	id := late.files[0].snapshot.ID
+	if !app.toggleNotebookSource() {
+		t.Fatal("could not switch to the JSON source")
+	}
+	_, cmd := app.Update(late)
+	runAppCommand(t, app, cmd)
+	if app.Win.GroupTabCount(group) != tabs || len(app.documentViews(id)) != 0 {
+		t.Fatal("a stale notebook result opened over the JSON source")
+	}
+	if !app.toggleNotebookSource() {
+		t.Fatal("could not return to the notebook")
+	}
+	app.View()
+	open()
+	runAppCommand(t, app, app.menus.command)
+	ed := app.EditorState.Editor
+	if ed == nil || ed == original || !document.IsUntitledID(ed.DocumentState().DocumentID) || ed.Value() != "Error: "+text+"\ntrace" {
+		t.Fatal("the full output did not open in a separate unnamed editor")
+	}
+	if original.Value() != data || original.Modified() {
+		t.Fatal("opening output changed the notebook")
+	}
+	target := bufferTarget{ed}
+	target.SetFind(ui.FindQuery{Text: "last diagnostic"})
+	if got := target.FindState(); got.Count != 1 {
+		t.Fatalf("cannot search past the preview: %+v", got)
+	}
+	target.StepFind(true)
+	if ed.CursorLine() != 1200 {
+		t.Fatalf("Find reached line %d instead of the last diagnostic", ed.CursorLine()+1)
+	}
+}
