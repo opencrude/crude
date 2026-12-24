@@ -214,18 +214,28 @@ func TestLoadModelCaps_Overwrite(t *testing.T) {
 
 func TestSupportsVision_ConcurrentAccess(t *testing.T) {
 	resetDynamicCaps()
+	t.Cleanup(resetDynamicCaps)
+	SetModelCap("model", true, false)
+	SetModelCap("vision", true, false)
+	SetModelCap("text", false, true)
 
 	var wg sync.WaitGroup
 	for i := range 100 {
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			SupportsVision("model")
-		}()
-		go func(id int) {
-			defer wg.Done()
-			SetModelCap("model", id%2 == 0, id%2 == 1)
-		}(i)
+		wg.Go(func() {
+			if !SupportsVision("openai/Vision") || SupportsVision("text") {
+				t.Error("concurrent update changed a different model")
+			}
+			// Read one snapshot: two separate getters can legitimately
+			// straddle an update.
+			caps, ok := lookupCaps("MODEL")
+			if !ok || (caps != capVisionKnown|capToolsKnown|CapTools && caps != capVisionKnown|capToolsKnown|CapVision) {
+				t.Errorf("partial capability snapshot: %b, found=%v", caps, ok)
+			}
+		})
+		wg.Go(func() { SetModelCap("model", i%2 == 0, i%2 == 1) })
 	}
 	wg.Wait()
+	if SupportsVision("model") == SupportsTools("model") {
+		t.Fatal("final model does not match either writer")
+	}
 }

@@ -39,6 +39,42 @@ func TestRedactionCoversOverlappingCredentials(t *testing.T) {
 	}
 }
 
+func TestRedactionCoversSelfOverlappingCredentials(t *testing.T) {
+	config := captypes.ConnectionConfig{Headers: map[string]string{"Authorization": "Bearer abcabc"}}
+	got := redactSecrets(config, nil, nil, "value: abcabcabc / abcabczabcabc")
+	if got != "value: [redacted] / [redacted]z[redacted]" {
+		t.Fatalf("a repeated credential exposed its overlapping suffix: %q", got)
+	}
+}
+
+func FuzzRedactionOverlaps(f *testing.F) {
+	f.Add("aaaaaaa", "aaa")
+	f.Add("abababab", "abab")
+	f.Add("abcdabcd", "abcd")
+	f.Add("x界界界", "界界")
+	f.Fuzz(func(t *testing.T, source, value string) {
+		if value == "" || strings.Contains(source, "[") || len(source) > 1024 {
+			return
+		}
+		var expected strings.Builder
+		end := 0
+		for i := 0; i < len(source); i++ {
+			if strings.HasPrefix(source[i:], value) {
+				if i >= end {
+					expected.WriteString("[redacted]")
+				}
+				end = i + len(value)
+			}
+			if i >= end {
+				expected.WriteByte(source[i])
+			}
+		}
+		if got := maskSecrets(source, "", map[string]struct{}{value: {}}); got != expected.String() {
+			t.Fatalf("got %q, want %q", got, expected.String())
+		}
+	})
+}
+
 func BenchmarkShortConnectionValueRedaction(b *testing.B) {
 	config := captypes.ConnectionConfig{Environment: map[string]string{"MODE": "e"}}
 	source := strings.Repeat("e: ok\n", 20000)

@@ -766,6 +766,18 @@ func maskSecrets(text, endpoint string, forms map[string]struct{}) string {
 				mask[i] = kind
 			}
 			offset = i + len(value)
+			// A repeated prefix can begin another copy inside this one.
+			// Extend to the rightmost overlapping copy each time. That
+			// covers a whole run without rescanning a long value at every
+			// byte; two extensions must advance by at least len(value).
+			for len(value) > 1 && offset < len(text) {
+				window := text[offset-len(value)+1 : offset+min(len(value)-1, len(text)-offset)]
+				last := strings.LastIndex(window, value)
+				if last < 0 {
+					break
+				}
+				offset += last + 1
+			}
 			for j := i + 1; j < offset; j++ {
 				mask[j] = covered
 			}
