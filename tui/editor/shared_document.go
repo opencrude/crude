@@ -275,6 +275,8 @@ func (e *Editor) detachDocument() {
 	// carry source ranges or a landing highlight across this boundary.
 	e.SetSearchOpen(false)
 	e.landing = nil
+	e.cursorHistory = cursorUndoStack{}
+	e.sourceCaret = sourceCaretCache{}
 	e.ClearSemanticTokens()
 	e.clearSecondary()
 	e.DismissGhostText()

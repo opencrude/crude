@@ -1,7 +1,9 @@
 package editor
 
 import (
+	"runtime"
 	"testing"
+	"weak"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -63,6 +65,28 @@ func TestCursorUndoWalksCaretMovesWithoutEditing(t *testing.T) {
 	if e.Revision() != revision || e.Value() != "alpha\nbeta\ngamma" {
 		t.Fatal("cursor undo changed the source")
 	}
+}
+
+func TestCursorHistoryReleasesReplacedDocument(t *testing.T) {
+	ed, snapshot := projectionEditor(t, "first\nsecond")
+	old := weak.Make(ed.buf)
+	press(ed, tea.KeyPressMsg{Code: tea.KeyDown})
+	press(ed, tea.KeyPressMsg{Code: tea.KeyEnd})
+	if at, _ := ed.Caret(); at.Line != 1 || at.Byte != 6 {
+		t.Fatal("the editor did not reach the second line")
+	}
+	paintEditor(ed, 80, 20)
+	snapshot.Revision++
+	if err := ed.InstallDocument(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	if old.Value() != nil {
+		t.Fatalf("replaced table still held: cursor undo=%t, caret=%t, diagnostics=%t",
+			ed.cursorHistory.buffer == old.Value(), ed.sourceCaret.buffer == old.Value(), ed.diagPaintBuffer == old.Value())
+	}
+	cursorUndoKey(ed)
+	assertCursor(t, ed, 1, 1)
 }
 
 // VS Code's Add Cursors to Line Ends (Shift+Alt+I): every selected line gets a
