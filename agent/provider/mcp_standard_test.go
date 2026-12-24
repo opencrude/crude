@@ -2,16 +2,18 @@ package provider
 
 import (
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 )
 
 func TestDrivenAddressRoundTrip(t *testing.T) {
-	address, err := ParseDrivenAddress("mcp:serve?listen=100.64.0.7:7341&url=https://box.tailnet.ts.net/&folder=/home/me/project")
+	folder := t.TempDir()
+	address, err := ParseDrivenAddress("mcp:serve?listen=100.64.0.7:7341&url=https://box.tailnet.ts.net/&folder=" + url.QueryEscape(folder))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := DrivenAddress{Listen: "100.64.0.7:7341", PublicURL: "https://box.tailnet.ts.net", Folder: "/home/me/project"}
+	want := DrivenAddress{Listen: "100.64.0.7:7341", PublicURL: "https://box.tailnet.ts.net", Folder: folder}
 	if address != want {
 		t.Fatalf("address = %+v", address)
 	}
