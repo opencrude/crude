@@ -177,6 +177,11 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 			place("More", "footer-more", "\uf141", false),
 		}
 		dock[len(dock)-1].Attention = more.Attention
+		for _, p := range panels {
+			if p.Indicator != "" {
+				dock = append(dock, p)
+			}
+		}
 		if path := m.EditorState.ActiveView; path != "" && !m.sidebarHostVisible() && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
 			edit, save := place("Edit", "phone.edit", "\uf040", false), place("Save", "phone.save", "\uf0c7", false)
 			edit.TargetID, save.TargetID = path, path
@@ -185,11 +190,16 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 		}
 		return dock, nil // Send and Stop belong to the composer, not the dock.
 	}
-	right = make([]shellfooter.Segment, 0, 6)
+	right = make([]shellfooter.Segment, 0, 8)
 	if m.usableWidth() >= 40 {
 		right = append(right, pill("Files", "phone.files"), pill("Agents", "phone.agents"))
 	}
 	right = append(right, more)
+	for _, p := range panels {
+		if p.Indicator != "" {
+			right = append(right, p)
+		}
+	}
 	if m.sidebarHostVisible() || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
 		return dock, right
 	}
@@ -200,6 +210,9 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 		right = append(right, edit)
 	}
 	if primary := m.compactPrimary(); primary.Text != "" {
+		if primary.Compact != "" && (m.usableWidth() < 40 || len(right) > 3) {
+			primary.Text = primary.Compact
+		}
 		right = append(right, primary)
 	}
 	return dock, right
@@ -229,7 +242,7 @@ func (m *App) compactPrimary() shellfooter.Segment {
 		}
 	} else if !blocked && !draft.Sending() && !draft.SlashActive() && !draft.MentionActive() {
 		if steering {
-			s.Text = "Send follow-up"
+			s.Text, s.Compact = "Send follow-up", "Note"
 		}
 		s.Action = "phone.send"
 		s.TargetID = fmt.Sprintf("%d:%q:%d:%d:%t:%s", m.workspaces.switchGen.Load(), id, draft.DraftEpoch(), draft.DraftRevision(), steering, m.currentStopTarget(id).key())

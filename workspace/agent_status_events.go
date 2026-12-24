@@ -169,6 +169,9 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 		snapshot.Phase, snapshot.Detail = statuscenter.AgentResponding, "Receiving response"
 	case "tool_call_streaming", "tool_call", "tool_update", "tool_result":
 		snapshot.Phase, snapshot.Detail = statuscenter.AgentTool, AgentToolDetail(evt.Data)
+		if evt.Type == "tool_call" && agentstate.EventString(evt.Data, "name") == "wait" {
+			snapshot.Detail = "Resting"
+		}
 	case "blocking", "confirmation":
 		operation := ""
 		switch data := evt.Data.(type) {

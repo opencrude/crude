@@ -87,6 +87,9 @@ func ApplyEdits(dst any, edits []Edit) error {
 		return fmt.Errorf("settings destination must be a pointer")
 	}
 	tree := settingsTree(v.Elem())
+	if root, ok := tree.(map[string]any); ok && root == nil && len(edits) > 0 {
+		tree = make(map[string]any)
+	}
 	if err := editSettingsTree(tree, edits); err != nil {
 		return err
 	}
@@ -134,7 +137,7 @@ func editSettingsTree(tree any, edits []Edit) error {
 		parents := []map[string]any{object}
 		for _, key := range edit.Path[:len(edit.Path)-1] {
 			next, ok := object[key].(map[string]any)
-			if !ok {
+			if !ok || next == nil {
 				next = make(map[string]any)
 				object[key] = next
 			}
@@ -194,6 +197,11 @@ func settingsTree(v reflect.Value) any {
 		}
 		return out
 	case reflect.Map:
+		// Keep the map type so the first edit still merges by key. Preserve
+		// nil so writing a parent or a neighbor cannot turn absence into {}.
+		if v.IsNil() {
+			return map[string]any(nil)
+		}
 		out := make(map[string]any, v.Len())
 		iter := v.MapRange()
 		for iter.Next() {

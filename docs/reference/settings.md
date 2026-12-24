@@ -71,7 +71,9 @@ entries: an exact path plus the new value, or removal to inherit. The storage
 owner applies those entries to its latest file/row. Untouched siblings are not
 replayed. An explicit `false`, zero, empty collection or parent-equal value stays
 stored according to the field's declared semantics; it is not re-diffed away
-against the parent. Arrays are one field, not separately merged items.
+against the parent. Arrays are one field, not separately merged items. Maps
+merge by key, including the first entry. Creating a group or editing a
+neighbor must not turn an absent map into an explicit empty one.
 In **Appearance → File tree**, **Hidden files**, **File icons**, **Git status**,
 and **Problems** are on by default. An explicit Off stays distinct from the default and from workspace
 inheritance. The Git status and Problems switches hide marks in the file tree
@@ -188,6 +190,54 @@ never copying API-key or OAuth credentials. Account Save writes that identity's
 explicit changes; unrelated preferences never replay the account map. Ordinary
 account edits do not require a configuration revision. Credential rotation still
 cannot revive a removed/reconnected account. Accounts remain application-only.
+
+**OpenRouter routing.** In **Application Settings → Accounts**, edit the
+OpenRouter account and choose **OpenRouter routing**. Choose **Account
+defaults** or an exact model under **Rules for**. You can enter a model or
+endpoint ID that is not in the suggestions. Select several providers in one
+list. **Update account** applies all the rules. Back keeps the draft;
+**Remove model rule** restores the account choices for just that model.
+
+- The account lists providers from its own OpenRouter API. Selecting a model
+  loads its endpoint tags instead. The picker shows listed input, output and
+  cache-read prices in USD per million tokens, cache-write rates when supplied,
+  and recent uptime when available. A blank rate is unknown. A base ID can
+  match several endpoints with different prices. These figures are not a
+  guarantee of eligibility, final charges or a cache hit.
+- Discovery runs in the background. The workspace keeps recent lists in
+  memory for the same connection and credentials. It checks again on use
+  after ten minutes for providers or one minute for model endpoints.
+  If a refresh fails, the picker identifies saved suggestions and hides old
+  rates. Reopen the list to retry. You can still enter IDs and edit or remove
+  existing choices, even with no previous list.
+- **Allowed providers** is a hard limit. Choose a single provider to pin it.
+  A base ID includes its variants. A regional ID such as
+  `google-vertex/us-east5` selects just that endpoint. **Excluded providers**
+  removes providers. Model rules can narrow account limits, not relax them.
+- **Provider order** is a preference, not an allowlist. It takes precedence
+  over [automatic cache routing](https://openrouter.ai/docs/guides/best-practices/prompt-caching).
+  Leave the order empty for automatic routing. Crude sends a stable, opaque
+  conversation ID to OpenRouter unless the account already specifies a
+  session or cache key. It sends neither the local ID nor the folder name.
+  A change of provider, a fallback or cache expiry can still increase costs.
+- **Advanced** includes sorting, quantizations, required parameters, privacy,
+  price limits, throughput and latency. Prices are maximum USD per million
+  input or output tokens, per request or per image. Zero is a limit, not a
+  blank field. A per-request cap does not cap token charges. Use **Group by
+  model** with a sort order to group or rank endpoints together. Performance
+  targets support P50 (median), P75, P90 and P99. A model's throughput or
+  latency targets replace the account targets for that metric. OpenRouter
+  prefers endpoints that meet all targets, but does not guarantee response
+  times. These are [request-level
+  controls](https://openrouter.ai/docs/guides/routing/provider-selection),
+  not edits to OpenRouter's hosted account, billing plan or API keys.
+- The OpenRouter preset (including a proxy) and the official public and
+  regional API addresses support routing independently of the chat format.
+  A routing edit checks the reviewed account again before writing. A stale
+  editor cannot silently replace a newer rule. Do not mix a provider rule
+  with model or provider overrides in Extra JSON. The same rules apply to
+  agent requests and the selected OpenRouter search model. See [semantic
+  control](control-contract.md#one-api-and-its-owners).
 
 **Compaction** in the account editor selects **Auto** (default), **Provider only**, or
 **Errand only** for automatic compaction; `/compact` is always written by Errand.
@@ -1033,9 +1083,13 @@ choice. Root choices use the same session overrides as `/settings`. A running
 child changes its own connection at the next request, not the parent's.
 A completed child keeps its producing identity.
 
+**Persistent** is a [session choice](session-commands.md#persistent-mode-persistent)
+for the main agent, not a permission mode. It preserves the ordinary effort.
+
 **Manual** asks the user when approval is required. **Auto Review** uses the
 configured reviewer, restrictions and limits. **Full Access** requires the
-same confirmation as `/yolo` and bypasses ordinary approval only. These are
+standard warning confirmation from the header. `/yolo` asks in the session deck.
+Both bypass ordinary approval only. These are
 live choices for the whole session tree. They do not change another session.
 **Use workspace setting** clears the session review choice. Turning off
 `/yolo` restores the previous review choice. Closing the session clears both.

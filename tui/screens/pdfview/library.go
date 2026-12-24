@@ -20,12 +20,15 @@ import (
 // Library shares immutable PDF work, not viewports, terminal IDs, passwords
 // or access rights. A workspace change drops this library.
 type Library struct {
+	books     map[string]*notebook
 	documents *imagepreview.Cache[*parsed]
 	pages     *imagepreview.Cache[*pdfdoc.PageText]
 	sheets    *imagepreview.Cache[*image.RGBA]
 	tiles     *imagepreview.Cache[*raster]
 	// photos keeps each page's photographs, which a dark page keeps.
 	photos *imagepreview.Cache[[]photo]
+	// art keeps drawn annotations at the zooms in use.
+	art *imagepreview.Cache[*image.NRGBA]
 }
 
 type parsed struct {
@@ -80,6 +83,7 @@ func NewLibrary() *Library {
 			return int64(2*n + n/4 + 4096)
 		}),
 		photos: imagepreview.NewCache(1<<20, func(b []photo) int64 { return int64(cap(b)*64 + 64) }),
+		art:    imagepreview.NewCache(32<<20, func(p *image.NRGBA) int64 { return int64(cap(p.Pix)) }),
 	}
 }
 
@@ -98,6 +102,7 @@ func (l *Library) Close() {
 	l.sheets.Close()
 	l.tiles.Close()
 	l.photos.Close()
+	l.art.Close()
 }
 
 var privateID atomic.Uint64

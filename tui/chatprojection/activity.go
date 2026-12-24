@@ -328,7 +328,19 @@ func activityLabel(name string, count int) string {
 	case "read_async_output":
 		return "Read background output " + plural("time", "times")
 	case "write_stdin":
-		return "Checked command output " + plural("time", "times")
+		return "Used " + plural("command session", "command sessions")
+	case "command_output":
+		if count == 1 {
+			return "Read command output"
+		}
+		return "Read command output " + plural("time", "times")
+	case "command_input":
+		if count == 1 {
+			return "Sent input"
+		}
+		return "Sent input " + plural("time", "times")
+	case "command_stop_requested":
+		return "Requested " + plural("command stop", "command stops")
 	default:
 		return fmt.Sprintf("%s ×%d", rendering.PascalCaseTool(name), count)
 	}
@@ -349,6 +361,17 @@ func (g *activityGroup) title() string {
 			continue
 		}
 		name := msg.ToolName
+		if name == "write_stdin" {
+			switch msg.ToolInput {
+			case toolargs.StdinRead:
+				name = "command_output"
+			case toolargs.StdinWrite:
+				name = "command_input"
+			}
+			if msg.ToolOutcome.Code == "command_stop_requested" {
+				name = msg.ToolOutcome.Code
+			}
+		}
 		if tools.IsMCPTool(name) {
 			name = "mcp"
 		}

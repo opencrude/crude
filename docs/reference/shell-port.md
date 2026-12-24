@@ -240,6 +240,7 @@ trust or report presence. Neither read changes trust, settings, or the election.
 | `ApplyPreferencesSave` | 1 | mutates | yes (data) | settings.application.save (result applied to replica) |
 | `PrepareAccountModels` | 2 | reads | no: returns cancellable closure | settings.account.models |
 | `PrepareDraftAccountModels` | 1 | reads | no: returns cancellable closure | settings.account.models |
+| `PrepareOpenRouterDirectory` | 1 | reads | no: returns cancellable closure | settings.account.models (provider IDs or model endpoints) |
 | `PreparePlanUsage` | 2 | reads | no: returns closure | settings.account.plan_usage (background, menu summary or Settings details; the saved sign-in owns shared reads) |
 | `PreparePlanReset` | 1 | mutates | no: returns closure | settings.account.plan_reset (one confirmed offer and idempotency key) |
 

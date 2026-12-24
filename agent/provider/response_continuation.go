@@ -33,8 +33,8 @@ func (p *Provider) ResponseContinuationScope(model string) string {
 	if p.protocolSettings != nil && !p.protocolSettings.ResolveStore(true) {
 		return ""
 	}
-	extras := p.requestExtras()
-	if extras["store"] == false || extras["truncation"] == "auto" {
+	extras, err := p.routeScopeExtras(model, p.requestExtras())
+	if err != nil || extras["store"] == false || extras["truncation"] == "auto" {
 		return ""
 	}
 	for _, key := range []string{"input", "instructions", "model", "conversation", "previous_response_id"} {

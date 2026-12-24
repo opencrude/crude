@@ -7,6 +7,26 @@ import (
 	"crude/agent/provider"
 )
 
+func TestModelEntryUsesListingRatesBeforeCatalogRefresh(t *testing.T) {
+	const listing = `{"data":[
+		{"id":"studio/priced","pricing":{"prompt":"0.0000008","completion":0.0000016,"input_cache_read":"0.0000002"},"top_provider":{"max_completion_tokens":32768}},
+		{"id":"studio/variable","pricing":{"prompt":"-1","completion":"-1"}},
+		{"id":"studio/standard","pricing":"not a price table"}
+	]}`
+	page, err := (&provider.OpenAIResponsesStandard{}).DecodeModelsPage([]byte(listing))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := ModelEntriesFromInfos(page.Models)
+	if len(rows) != 3 || rows[0].InputPrice != 8e-7 || rows[0].OutputPrice != 1.6e-6 ||
+		rows[0].CacheReadPrice != 2e-7 || rows[0].MaxOutput != 32768 {
+		t.Fatalf("model list lost price or output information: %+v", rows)
+	}
+	if rows[1].InputPrice != 0 || rows[1].OutputPrice != 0 {
+		t.Fatal("variable prices displayed as fixed rates")
+	}
+}
+
 func TestModelEntriesRetainFullDiscoveredCard(t *testing.T) {
 	const model = "settings-card-round-trip"
 	provider.LoadModelMetas(map[string]provider.ModelMeta{model: {

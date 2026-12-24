@@ -23,7 +23,7 @@ placement uses the main content background.
 
 With **Open Settings in → Window**, one modal frame names the active page.
 Put search and the category list on the left and the selected form on the right.
-Align the first content row with search and the last with the scope switch.
+Align the first content row with search. The scope row sets the page's bottom edge.
 Leave exactly one empty row after a page title or breadcrumb, including
 before in-page tabs. Back goes up one level, never to a sibling or another
 category. Hide it when unavailable. Align the plain Back arrow with the first
@@ -55,6 +55,9 @@ compact windows, **Categories** returns from the form to the same navigator.
   Do not reserve a help row on the page. Put validation beside the field and
   keep operation notices on their page.
 - **Actions:** collections and item editors place actions at the bottom left.
+  Leave one blank row between the content (including any notice) and the first
+  row of bottom buttons. If there are no buttons, leave only one blank row at
+  the bottom of the content.
   Keep creation, Cancel and choices with independent effects. Do not repeat Back. Close belongs to
   the shared tab, window, or deck. Do not add a page-wide Save or dirty footer.
 - **Phone widths:** at 60 usable columns or less, show the navigator or the
@@ -77,8 +80,10 @@ unfinished item editors require a discard decision when closing.
 Every editable value control is a box that starts on the form's value column; text inside a box
 starts one cell in. Rows are never filled: focus uses an accent bold label and,
 only in two-column forms, an accent `▎` edge. Hover and focus light only the control's own box. Inputs,
-dropdowns, steppers, tables and text areas share one width (capped at
-60 columns), so their right edges line up; numbers are short boxes that reserve
+dropdowns, steppers, tables and text areas share a normal width of 60 columns.
+Let long values, navigation summaries and data tables use spare columns before
+clipping. Respect an explicit field width. Do not grow a password box with
+its contents. Numbers are short boxes that reserve
 space for their complete unit caption before shrinking the input; switches and
 segments are content-sized. Multi-line editors start on their label's row.
 
@@ -151,23 +156,37 @@ through the core instead of re-deriving cards in the catalog-less shell.
 The shared Model dropdown filters the selected account’s catalog. Typing or pasting
 an unlisted ID adds a **Use …** choice, even if the catalog is empty. Enter commits
 the highlighted choice; filtering alone never changes the saved model.
-Session Settings and Model dropdowns use the same aligned model rows.
+Session Settings, the agent header and Model dropdowns use the same model
+rows. Size the open picker from the whole catalog, including the widest name,
+ID or detail, the measured data columns and the control gutters. Keep the
+columns still when filtering. Leave any extra width after the data.
+Use spare height for more whole choices without moving the form's other
+fields. If a name or ID still does not fit, shorten the middle to keep
+variant names and regional suffixes visible. Only shorten the display.
 In the session picker, the header or status message starts directly below
 the filter at its left edge. Keep one cell for the last Nerd Font icon's
 overhang inside the highlight and a blank cell outside it before the
 scrollbar. Filtering can hide the track without moving the columns.
-With prices available, the narrow session picker puts **In/1M** and
-**Out/1M** beside each name. Both are dollar rates per million tokens.
-Keep fractional cents and leave missing prices blank. Use the second
-line of the same selectable row for context, maximum output when it fits
-and capabilities. A very short picker puts **Back** beside the filter and
-keeps the input/output price pair on one line before other details.
-Wide rows reserve both prices before optional token limits. Image, PDF, Video, Audio,
+**In/1M**, **Out/1M** and **Cache/1M** are USD per million input, output and
+cached input tokens. Show fractional cents. An account's reported price pair
+wins over the public catalog, including an explicit zero. A missing price is
+blank, not a free offer. These are listed rates, not a quote for a particular
+upstream endpoint. Reserve price columns before optional context and output
+limits. Put the model ID, capabilities or rates on additional lines inside
+the same selectable row where needed. Keep **Back** and the active choice
+visible in a short picker; show units even when there is no header.
+Image, PDF, Video, Audio,
 Tools and Decision have fixed slots. If the names would no longer fit,
 short text labels share one aligned column without empty slots. Nerd Fonts
 replace the labels with icons, including the music note for Audio. Searching
 still uses the words. An empty slot makes no claim of
 support. Video means model input, not a local preview or a hosted app.
+
+OpenRouter's provider multi-selects use the same price columns for model
+endpoints. Reserve the checkbox width for the header and every detail line.
+Keep the exact routing ID separate from uptime, quantization and rates.
+An incoming list must not clear a filter, change the selected IDs or reorder
+a draft. Account defaults offer the provider directory, not endpoint quotes.
 
 The model page puts Speed beside Account, Model and Thinking. Named agents label
 the inherited Speed Role. **Enabled** is the first row of every agent's Model

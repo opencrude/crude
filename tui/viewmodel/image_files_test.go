@@ -85,7 +85,7 @@ func TestImageFileTreeJourneyUsesReadOnlyPaneAndZoom(t *testing.T) {
 		t.Fatalf("the image pane did not paint Kitty graphics: placements=%d", len(view.Images))
 	}
 	status, _, target := app.activeHeaderContext()
-	if !strings.Contains(status, "80 × 40") || target != tab.Title {
+	if !strings.Contains(status, "80 × 40") || target != "viewer:"+tab.Title {
 		t.Fatalf("image header = %q %q", status, target)
 	}
 	body, ok := app.screenRectOf(app.activeImageView().ID())
@@ -454,6 +454,7 @@ func TestImageFileVisualAcceptance(t *testing.T) {
 	}
 	var path string
 	if pdf := os.Getenv("CRUDE_VISUAL_PDF"); pdf != "" {
+		usePDFProfile(t, app)
 		data, err := os.ReadFile(pdf)
 		if err != nil {
 			t.Fatal(err)

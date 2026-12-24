@@ -101,7 +101,7 @@ func yoloSpec() Spec {
 	return Spec{
 		Purpose: "yolo", Title: "Enable YOLO for this session?", Hint: "Use /yolo to restore approvals.",
 		Facts:   []Fact{{"Approval prompts", "Skipped"}, {"Commands / edits", "No confirmation"}, {"Hard blocks", "Enforced"}, {"Restore safeguards", "Enforced"}},
-		Confirm: Answer{Label: "Enable YOLO", Shortcut: "y"}, Cancel: Answer{Label: "Cancel", Shortcut: "n"}, ConfirmDanger: true,
+		Confirm: Answer{Label: "Enable YOLO", Shortcut: "y"}, Cancel: Answer{Label: "Cancel", Shortcut: "n"},
 	}
 }
 

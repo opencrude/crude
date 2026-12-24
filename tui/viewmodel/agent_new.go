@@ -25,6 +25,9 @@ type newAgentRequest struct {
 	// incognito turns Incognito on before the agent appears, so a first
 	// prompt can never reach the saved history.
 	incognito bool
+	// afterClear reports creation failure without implying that cleanup
+	// can be retried or that the old conversation is still available.
+	afterClear bool
 }
 
 // startNewAgent creates a root agent; the focused pane shows it.

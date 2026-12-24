@@ -651,10 +651,9 @@ func TestInlinePreviewSelectionAndEdit(t *testing.T) {
 			app.terminals.images = terminalImageState{started: true, sixel: true, cellWidth: 10, cellHeight: 20}
 			app.refreshPaneImageGraphics()
 			initTestSVGRenderer(t)
+			// Keep cold compiler setup outside the interaction deadline.
+			// Neither formula has been rendered before opening the file.
 			if strings.HasSuffix(file, ".typ") {
-				// Compile the Typst engine first, as the other Typst tests
-				// do. Under the race detector the first compile takes far
-				// longer than the wait for one rendering.
 				if err := imagepreview.WarmTypst(t.Context()); err != nil {
 					t.Fatal(err)
 				}

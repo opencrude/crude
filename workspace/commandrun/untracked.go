@@ -15,7 +15,9 @@ import (
 // handle. The blocking call already returned its outcome, so the settle
 // observer does not report it again.
 func (m *Manager) RetainSettled(uc *Untracked, handle string) (*Info, error) {
-	uc.state.markSettleObserved()
+	uc.state.mu.Lock()
+	uc.state.settleClaimed = true
+	uc.state.mu.Unlock()
 	return m.Promote(uc, handle)
 }
 

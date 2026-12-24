@@ -3,7 +3,6 @@ package commandrun
 import (
 	"errors"
 	"fmt"
-	"unicode/utf8"
 
 	"crude/types/command"
 )
@@ -52,11 +51,8 @@ func (st *asyncCmdState) outputExcerpt(info Info) command.Result {
 		d.ShownRanges = []command.OutputRange{{StartByte: 0, EndByte: len(raw)}}
 	}
 	if len(raw) > DefaultOutputChunkBytes {
-		head := utf8PrefixBoundary(string(raw[:DefaultOutputChunkBytes/2+utf8.UTFMax]), DefaultOutputChunkBytes/2)
-		tail := len(raw) - DefaultOutputChunkBytes/2
-		for tail < len(raw) && !utf8.RuneStart(raw[tail]) {
-			tail++
-		}
+		head := utf8PrefixBoundary(raw, DefaultOutputChunkBytes/2)
+		tail := utf8SuffixBoundary(raw, len(raw)-DefaultOutputChunkBytes/2)
 		d.OmittedBytes = tail - head
 		d.ShownRanges = []command.OutputRange{{StartByte: 0, EndByte: head}, {StartByte: tail, EndByte: len(raw)}}
 		output = string(raw[:head]) + fmt.Sprintf("\n\n... %d output bytes omitted ...\n\n", d.OmittedBytes) + string(raw[tail:])

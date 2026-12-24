@@ -95,6 +95,9 @@ func (p *Provider) Decide(ctx context.Context, state string, questions map[strin
 		}
 		wire[key] = v
 	}
+	if err := p.applyOpenRouter(p.Model, wire); err != nil {
+		return nil, err
+	}
 	body, err := json.Marshal(wire)
 	if err != nil {
 		return nil, err

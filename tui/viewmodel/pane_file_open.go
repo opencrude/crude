@@ -231,6 +231,10 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 					if file.err == nil && file.modelTab == 0 {
 						file.model, file.modelFiles, file.err = preparePaneModel(ctx, readFiles, file.path, external, imageLane)
 					}
+				case options.existing && file.err == nil:
+					// The PDF pane reads the file later. A reference to a
+					// missing file must not open that pane.
+					file.err = missingViewerFile(ctx, readFiles, file.path, external)
 				}
 				msg.files = append(msg.files, file)
 				continue

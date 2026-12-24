@@ -109,8 +109,14 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 	m.history.panel.SetSafetyAvailable(safety)
 	m.hub.overview = workspacehub.NewOverview(tokens)
 	m.hub.storage = workspacehub.NewStorage(tokens)
+	tools := ui.NewList("workspace-hub/tools", tokens)
+	tools.SetActivateAction(workspaceTool)
+	tools.SetActivateOnClick(true)
+	tools.SetDefaultRowBackground(ui.ColorBg)
 	hub := workspacehub.New(tokens, map[workspacehub.Tab]ui.Component{
 		workspacehub.TabNotices:  m.hub.notices,
+		workspacehub.TabJobs:     m.sessions.projections.jobs,
+		workspacehub.TabTools:    tools,
 		workspacehub.TabBoard:    m.ensureBoardBrowser(),
 		workspacehub.TabMemory:   m.newMemoryPage(),
 		workspacehub.TabOverview: m.hub.overview,
@@ -209,8 +215,9 @@ func (m *App) syncHubPages() {
 		return
 	}
 	tab := m.hub.screen.Active()
-	if center := m.ws.Status(); center != nil {
-		m.hub.screen.SetUnreadCount(center.UnreadCount())
+	m.hub.screen.SetCounts(m.workspaceCounts())
+	if tab == workspacehub.TabTools {
+		m.syncToolPage()
 	}
 	if tab == workspacehub.TabNotices {
 		m.hub.notices.SetItems(m.statusNotificationItems())
@@ -523,6 +530,8 @@ func (m *App) handleWorkspaceHubAction(action *ui.Action) (tea.Cmd, bool) {
 	case statusoverview.ActionSelection:
 		selection, _ := action.Payload.(statusoverview.Selection)
 		return m.handleStatusSelection(selection), true
+	case workspaceTool:
+		return m.manageTool(action), true
 	case workspacehub.ActionTab:
 		m.hub.lastSecond = 0
 		m.syncWorkspacePanels()

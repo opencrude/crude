@@ -27,10 +27,6 @@ const (
 	// ReadableWidth (left-aligned), so compact forms stay orderly on wide
 	// decks.
 	PanelReadableWidth
-	// PanelWideReadable clamps content to a wider-than-readable column
-	// (WideReadableWidth) so trailing detail columns (e.g. "inherited from
-	// workspace") stay visible without spanning the whole deck row.
-	PanelWideReadable
 )
 
 // ReadableWidth adapts a content column to the available deck width: ultra
@@ -42,20 +38,6 @@ func ReadableWidth(avail int) int {
 		return avail / 3
 	case avail >= 110:
 		return avail / 2
-	default:
-		return avail
-	}
-}
-
-// WideReadableWidth is a looser clamp than ReadableWidth for panels that carry
-// trailing detail columns (e.g. "inherited from workspace"): two thirds on
-// ultra-wide decks, three quarters on wide decks, full width otherwise.
-func WideReadableWidth(avail int) int {
-	switch {
-	case avail >= 200:
-		return avail * 2 / 3
-	case avail >= 110:
-		return avail * 3 / 4
 	default:
 		return avail
 	}
@@ -262,7 +244,8 @@ func (d *PanelDeck) PreferredHeight(width, maxHeight int) int {
 	if provider, ok := panel.Content.(PreferredHeightComponent); ok {
 		contentH = provider.PreferredHeight(d.contentWidth(width), max(0, maxHeight-chrome))
 	}
-	if contentH < 4 {
+	// Passive tables need only the rows they report, unlike an interactive form.
+	if panel.Policy != PanelPassive && contentH < 4 {
 		contentH = 4
 	}
 	return min(maxHeight, contentH+chrome)
@@ -300,13 +283,8 @@ func (d *PanelDeck) contentPad(width int) int {
 // measurement and layout use the same column.
 func (d *PanelDeck) contentWidth(width int) int {
 	innerW := max(0, width-2*d.contentPad(width))
-	if panel := d.Active(); panel != nil {
-		switch panel.Width {
-		case PanelReadableWidth:
-			return min(innerW, ReadableWidth(innerW))
-		case PanelWideReadable:
-			return min(innerW, WideReadableWidth(innerW))
-		}
+	if panel := d.Active(); panel != nil && panel.Width == PanelReadableWidth {
+		return min(innerW, ReadableWidth(innerW))
 	}
 	return innerW
 }

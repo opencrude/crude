@@ -152,7 +152,7 @@ func commandOutputJourney(t *testing.T, logs ...string) (remoteJourneyShell, net
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		app.View()
 		p := app.activeSessionProjection()
-		return p != nil && app.sessions.projections.jobs.VisibleCount() == 1
+		return p != nil && p.backgroundJobs != nil && p.backgroundJobs.VisibleCount() == 1 && p.deck.IsOpen()
 	})
 	select {
 	case conn := <-accepted:
@@ -178,10 +178,7 @@ func clickCommandDeck(t *testing.T, shell remoteJourneyShell, label string, obse
 	app := shell.app
 	app.View()
 	projection := app.activeSessionProjection()
-	if app.sessions.projections.jobsDock != projection {
-		clickActivityControl(t, app, "Background jobs")
-	}
-	for _, child := range app.sessions.projections.jobs.Children() {
+	for _, child := range app.activeSessionProjection().backgroundJobs.Children() {
 		if child.Semantics().Label != label {
 			continue
 		}
@@ -216,9 +213,9 @@ func TestConnectedCommandOutputAndChatReveal(t *testing.T) {
 	// An exact link action captured before a tab switch must restore its
 	// owner, even if that owner's tab was minimized in the meantime.
 	var reveal backgroundjobs.RevealRequest
-	for _, child := range app.sessions.projections.jobs.Children() {
+	for _, child := range app.activeSessionProjection().backgroundJobs.Children() {
 		if child.Semantics().Label == "Show build in the conversation" {
-			result := app.sessions.projections.jobs.HandleAction(ui.EventContext{}, ui.Action{ID: string(child.ID())})
+			result := app.activeSessionProjection().backgroundJobs.HandleAction(ui.EventContext{}, ui.Action{ID: string(child.ID())})
 			reveal = result.Action.Payload.(backgroundjobs.RevealRequest)
 		}
 	}
@@ -391,5 +388,54 @@ func TestCommandOutputGivesTheWholeBodyToTheTerminal(t *testing.T) {
 	}
 	if got := output.Bounds(); got.Y != 1 || got.H != 19 || got.W != 72 {
 		t.Fatalf("terminal bounds = %+v; want every row below the heading", got)
+	}
+}
+
+func TestConnectedCommandWorkspaceJobsWhileOwnerMinimized(t *testing.T) {
+	shell, process, owner := commandOutputJourney(t)
+	app := shell.app
+	other := remoteJourneyCreate(t, shell)
+	app.MinimizeAgent(owner)
+	app.syncAgentWindowTabs()
+	app.forceFrame()
+	clickWorkspaceCount(t, app, "workspace.jobs", "1")
+	jobs := app.sessions.projections.jobs
+	click := func(label string) {
+		t.Helper()
+		app.View()
+		for _, c := range jobs.Children() {
+			if c.Semantics().Label == label {
+				r, ok := app.screenRectOf(c.ID())
+				if !ok || r.Empty() {
+					t.Fatal("unmounted action", label)
+				}
+				rowJourneyClick(t, app, r.X+r.W/2, r.Y, tea.MouseLeft)
+				return
+			}
+		}
+		t.Fatalf("no %s: %s", label, shellText(app))
+	}
+	click("Show output of build")
+	if _, err := fmt.Fprintln(process, "live"); err != nil {
+		t.Fatal(err)
+	}
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		return strings.Contains(rendering.StripAnsi(app.View().RenderContent()), "LIVE_MARKER")
+	})
+	rowJourneyKey(t, app, tea.KeyEsc)
+	if app.activeAgentTabID() != other || !app.AgentView.IsHidden(owner) || len(app.commandOutputs) != 0 {
+		t.Fatal("inspecting output switched conversations or left the reader open")
+	}
+	click("Stop build")
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		app.View()
+		return jobs.RunningCount() == 0 && strings.Contains(shellText(app), "Stopped")
+	})
+	if _, ok := app.footerSegmentRect("workspace.jobs"); ok || app.activeAgentTabID() != other {
+		t.Fatal("stopped job left the count or changed conversations")
+	}
+	click("Show build in the conversation")
+	if app.activeAgentTabID() != owner {
+		t.Fatal("the link did not return to the owning agent")
 	}
 }

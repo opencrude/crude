@@ -155,11 +155,7 @@ func (catalog *capabilityCatalog) actionBars() []*ui.ActionBar {
 	return bars
 }
 
-func (catalog *capabilityCatalog) layoutActions(buttons []ui.ActionBarButton) {
-	width := catalog.Bounds().W
-	if width == 0 {
-		width = 80
-	}
+func (catalog *capabilityCatalog) layoutActions(buttons []ui.ActionBarButton, width int) {
 	rows := [][]ui.ActionBarButton{{}}
 	used := 0
 	for _, button := range buttons {

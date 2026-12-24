@@ -140,6 +140,13 @@ can succeed while the process is running or failed; grouping and title treatment
 must use those facts. Native exec's documented output/exit/session envelope is
 decoded by the same tool-layer reader.
 
+For `write_stdin`, the command number and direction come from the complete
+call. Empty or omitted text reads output; only nonempty text sends input.
+An unfinished call stays neutral. The display retains the direction in
+`ToolInput`, never the characters in an interaction leaf. Live, parallel and
+reopened rows keep the same direction, including in group counts. Cancelling
+an output check does not imply that the command stopped.
+
 Command bodies are literal audit logs, never Markdown or search-result parsers.
 The existing x/ansi decoder strips CSI/OSC/DCS metadata before text hygiene;
 CRLF is one line break and bare carriage-return progress updates become separate
@@ -640,8 +647,8 @@ not change table widths, wrapping, selection text, or the painted transcript.
 - While a turn can stop, the right side offers **Stop**. It uses the same
   exact-run decision as **Stop current run** and never clears a draft. Do not
   repeat the button when the compact primary action already shows Stop.
-  **Jobs** opens [workspace background jobs](background-commands.md). Neither
-  control takes an extra transcript row.
+  The [background jobs](background-commands.md) table opens in the shared
+  session deck. The footer shows the running count for the whole workspace.
 - After a turn, the right side offers **Review** with file and line counts
   for retained direct edits. The mounted action belongs to that pane's agent
   and run. It opens the [Local History](local-history.md) comparison, not
@@ -1110,11 +1117,17 @@ implementation is copied or depended on.
   worker lexes them (`tui/chatprojection/diff_syntax.go`, a bounded cache keyed
   by lexer and text); the waiting row is frame-sensitive, repaints on the next
   activity phase and stops once colored. Colors never change a row's text or
-  height. Live and hydrated rows take the same path.
+  height. Live and hydrated rows take the same path. Small edits keep their
+  first-frame colors. Both paths reuse immutable tokens only for the same
+  lexer and ordered, wrapped text. Each row owns its gutter, role, band and
+  padding, so a resize or an earlier history page cannot recolor another row.
 - Offscreen history materializes nearest-first within a per-frame budget
   (`chatprojection.DefaultMaterializeBudget`); unrendered items keep estimated
   heights and the line under the viewport top stays fixed while they settle. The
-  visible range is never budgeted, and a width-only reflow leaves offscreen
+  visible range is never budgeted. Measure from the bottom when following the
+  newest message, or from the current scroll offset otherwise. Stop at the
+  measured viewport plus overscan, not the end of the estimated range.
+  A width-only reflow leaves offscreen
   items at their previous heights until exposed.
 - Hydration projects explicit display snapshots first, then excludes context-only
   provider envelopes using visibility/metadata. Recalled memory without a display

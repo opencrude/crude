@@ -189,6 +189,52 @@ func TestQuestionReviewIsMandatoryEditableAndComplete(t *testing.T) {
 	}
 }
 
+func TestQuestionArrowPathAfterPointer(t *testing.T) {
+	for _, width := range []int{118, 36} {
+		s, h := questionHost(t, []Item{{Question: "Use the primary monitor?", Options: []string{"Yes", "No"}}}, width, 16)
+		key := func(code rune, want ui.ComponentID) {
+			t.Helper()
+			h.Handle(tea.KeyPressMsg{Code: code})
+			h.Layout()
+			if got := h.Focused(); got != want {
+				t.Fatalf("width %d key %d: focus %s, want %s", width, code, got, want)
+			}
+		}
+		key(tea.KeyEnter, OptionsID)
+		key(tea.KeyEnter, OptionsID) // edit the answer
+		r, _ := h.ScreenRect(OptionsID)
+		y := r.Y + s.options.ItemStartRow(3)
+		h.Handle(tea.MouseMotionMsg{X: r.X + 2, Y: y})
+		key(tea.KeyDown, OptionsID)
+		key(tea.KeyDown, InputID)
+		buf := paintQuestion(h, width, 16)
+		for _, row := range []int{y, y + 1} {
+			if buf.Get(r.X+2, row).BG != s.tokens.Color(ui.ColorBg) {
+				t.Errorf("stale choice focus while typing at width %d, row %d", width, row)
+			}
+		}
+		key(tea.KeyDown, ActionsID)
+		key(tea.KeyDown, ActionsID)
+		key(tea.KeyUp, InputID)
+		key(tea.KeyUp, OptionsID)
+		if s.options.SelectedIndex() != 4 || s.Answer(0) != "Yes" {
+			t.Fatal("arrows changed the answer or skipped a choice")
+		}
+	}
+}
+
+func TestQuestionArrowScrollOnlyRevealsNextRow(t *testing.T) {
+	s, h := questionHost(t, []Item{{Question: "Pick one", Options: []string{"A", "B", "C", "D", "E", "F", "G", "H"}}}, 42, 10)
+	for range 6 {
+		before := s.options.Scroll().Offset()
+		h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
+		h.Layout()
+		if after := s.options.Scroll().Offset(); after-before > 1 {
+			t.Fatalf("one Down jumped from %d to %d", before, after)
+		}
+	}
+}
+
 func TestQuestionReviewArrowsReachSubmit(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

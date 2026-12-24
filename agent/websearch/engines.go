@@ -1,10 +1,10 @@
 package websearch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -54,10 +54,18 @@ func keylessMethods() []Method {
 		{Name: "exa-mcp", Search: func(ctx context.Context, query string, limit int) ([]SearchResult, error) {
 			return searchExaMCP(ctx, "https://mcp.exa.ai/mcp", query, limit)
 		}},
+		{Name: "mwmbl", supplemental: true, Search: func(ctx context.Context, query string, limit int) ([]SearchResult, error) {
+			return searchMwmbl(ctx, "https://api.mwmbl.org/search/", query, limit)
+		}},
 	}
 }
 
-const searchGrace = 150 * time.Millisecond
+const (
+	searchGrace = 150 * time.Millisecond
+	// The smaller index often finishes several hundred milliseconds ahead
+	// of the main indexes. Only spend this budget while it is the sole hit.
+	supplementalGrace = time.Second
+)
 
 type methodAnswer struct {
 	index    int
@@ -94,6 +102,8 @@ func runSearch(parent context.Context, methods []Method, query string, limit int
 	var answers []completion
 	answered := make([]bool, len(methods))
 	unique := make(map[string]bool)
+	scope := searchScopeFor(query)
+	primary := false
 	record := func(answer methodAnswer) {
 		answered[answer.index] = true
 		if methods[answer.index].Configured {
@@ -101,7 +111,10 @@ func runSearch(parent context.Context, methods []Method, query string, limit int
 		}
 		done := completion{methodAnswer: answer}
 		if answer.err == nil {
-			done.hits = uniqueSearchHits(answer.results)
+			done.hits = scope.uniqueHits(answer.results)
+			if len(done.hits) > 0 && !methods[answer.index].supplemental {
+				primary = true
+			}
 			for _, hit := range done.hits {
 				unique[hit.key] = true
 			}
@@ -141,14 +154,21 @@ race:
 				// method finished. Give free engines grace even at the limit.
 				fillLimit = false
 			}
-			if fillLimit && len(unique) >= limit {
+			if fillLimit && primary && len(unique) >= limit {
 				break race
 			}
-			if timer == nil {
-				if end := time.Now().Add(searchGrace); end.Before(deadline) {
-					cutoff = end
+			wait := searchGrace
+			if fillLimit && !primary {
+				wait = supplementalGrace
+			}
+			// A broader response can shorten the wait, never extend it.
+			if end := time.Now().Add(wait); end.Before(cutoff) {
+				cutoff = end
+				if timer == nil {
 					timer = time.NewTimer(time.Until(end))
 					grace = timer.C
+				} else {
+					timer.Reset(time.Until(end))
 				}
 			}
 		}
@@ -175,7 +195,7 @@ race:
 	sort.SliceStable(answers, func(i, j int) bool { return answers[i].finished.Before(answers[j].finished) })
 	var succeeded []string
 	var failed []methodFailure
-	var rankedLists [][]searchHit
+	var rankedLists, supplements [][]searchHit
 	for _, answer := range answers {
 		name := methods[answer.index].Name
 		if answer.err != nil {
@@ -187,7 +207,11 @@ race:
 			continue
 		}
 		succeeded = append(succeeded, name)
-		rankedLists = append(rankedLists, answer.hits)
+		if methods[answer.index].supplemental {
+			supplements = append(supplements, answer.hits)
+		} else {
+			rankedLists = append(rankedLists, answer.hits)
+		}
 	}
 	if timeCutoff && cutoff.Equal(deadline) {
 		for index, method := range methods {
@@ -196,35 +220,11 @@ race:
 			}
 		}
 	}
-	return fuseSearchHits(rankedLists, limit), succeeded, failed
-}
-
-type searchHit struct {
-	SearchResult
-	key string
-}
-
-func uniqueSearchHits(results []SearchResult) []searchHit {
-	seen := make(map[string]bool)
-	var hits []searchHit
-	for _, r := range results {
-		parsed, err := url.Parse(strings.TrimSpace(r.URL))
-		if strings.TrimSpace(r.Title) == "" || err != nil || parsed.Host == "" || parsed.Scheme != "https" && parsed.Scheme != "http" || parsed.User != nil {
-			continue
-		}
-		parsed.Fragment, parsed.RawFragment = "", ""
-		parsed.Host = strings.ToLower(parsed.Host)
-		key := parsed.String()
-		if !seen[key] {
-			seen[key] = true
-			hits = append(hits, searchHit{SearchResult: r, key: key})
-		}
-	}
-	return hits
+	return fuseSearchHits(append(rankedLists, supplements...), limit), succeeded, failed
 }
 
 // fuseSearchHits applies reciprocal rank fusion with k=60. Visit methods in
-// completion order so equal-ranked occurrences keep the earlier metadata.
+// completion order within each tier, with supplemental indexes breaking ties last.
 func fuseSearchHits(lists [][]searchHit, limit int) []SearchResult {
 	type fused struct {
 		SearchResult
@@ -248,7 +248,12 @@ func fuseSearchHits(lists [][]searchHit, limit int) []SearchResult {
 			entry.ranks = append(entry.ranks, rank)
 			if entry.bestRank == 0 || rank < entry.bestRank {
 				entry.bestRank, entry.bestMethod = rank, method
-				entry.Title, entry.URL = hit.Title, hit.URL
+				entry.Title = hit.Title
+				if entry.URL == "" || !secureResult(entry.URL) || secureResult(hit.URL) {
+					entry.URL = hit.URL
+				}
+			} else if secureResult(hit.URL) && !secureResult(entry.URL) {
+				entry.URL = hit.URL
 			}
 			if strings.TrimSpace(hit.Description) != "" && (entry.descriptionRank == 0 || rank < entry.descriptionRank) {
 				entry.descriptionRank, entry.Description = rank, hit.Description
@@ -280,102 +285,62 @@ func fuseSearchHits(lists [][]searchHit, limit int) []SearchResult {
 	return results
 }
 
-// Search Engine Implementations
+// Do not claim to be a particular browser or OS. Engines can reject a
+// stale browser signature before they even process the query.
+const searchUserAgent = "Crude-WebSearch/1 (https://github.com/opencrude/crude)"
 
-func searchBrave(ctx context.Context, query string, limit int) ([]SearchResult, error) {
-	encodedQuery := url.QueryEscape(query)
-	reqURL := fmt.Sprintf("https://search.brave.com/search?q=%s&source=web", encodedQuery)
-
-	req, err := http.NewRequestWithContext(ctx, "GET", reqURL, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/112.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-
+func searchHTML(ctx context.Context, name, endpoint string) (*goquery.Document, error) {
 	client := network.NewClient(15 * time.Second)
 	defer client.CloseIdleConnections()
+	return getSearchHTML(ctx, client, name, endpoint, maxResponseBytes)
+}
+
+func getSearchHTML(ctx context.Context, client *http.Client, name, endpoint string, limit int) (*goquery.Document, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", searchUserAgent)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redactRequestURL(err)
 	}
 	defer resp.Body.Close()
-
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("brave returned status %d", resp.StatusCode)
+		return nil, fmt.Errorf("%s returned HTTP %d", name, resp.StatusCode)
 	}
-
-	doc, err := goquery.NewDocumentFromReader(io.LimitReader(resp.Body, maxResponseBytes))
+	body, err := readResponse(resp.Body, limit)
 	if err != nil {
 		return nil, err
 	}
+	return goquery.NewDocumentFromReader(bytes.NewReader(body))
+}
 
-	var results []SearchResult
-	seen := make(map[string]bool)
+// A consent, block or challenge page is not evidence of an empty index.
+func checkedHTMLResults(doc *goquery.Document, results []SearchResult) ([]SearchResult, error) {
+	if len(results) > 0 {
+		return results, nil
+	}
+	if doc.Find(".no-results, .no-results__message, #no-results, .no-results-message").Length() > 0 {
+		return nil, nil
+	}
+	return nil, errors.New("the search page did not contain readable results")
+}
 
-	doc.Find(".result, .snippet").Each(func(i int, s *goquery.Selection) {
-		if len(results) >= limit {
-			return
-		}
-
-		titleEl := s.Find("a.title, .result-header a, a[href]").First()
-		title := strings.TrimSpace(titleEl.Text())
-		href, _ := titleEl.Attr("href")
-
-		if title == "" || len(title) < 3 || href == "" || !strings.HasPrefix(href, "http") {
-			return
-		}
-
-		if seen[href] {
-			return
-		}
-		seen[href] = true
-
-		description := strings.TrimSpace(s.Find(".snippet-description, .result-description, p.description, p.snippet").First().Text())
-
-		results = append(results, SearchResult{
-			Title:       title,
-			URL:         href,
-			Description: description,
-		})
-	})
-
-	return results, nil
+func searchBrave(ctx context.Context, query string, limit int) ([]SearchResult, error) {
+	return braveResults(ctx, "https://search.brave.com", query, limit)
 }
 
 func searchDuckDuckGo(ctx context.Context, query string, limit int) ([]SearchResult, error) {
-	encodedQuery := url.QueryEscape(query)
-	urlStr := fmt.Sprintf("https://html.duckduckgo.com/html/?q=%s", encodedQuery)
-
-	req, err := http.NewRequestWithContext(ctx, "GET", urlStr, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/112.0.0.0 Safari/537.36")
-
-	client := network.NewClient(15 * time.Second)
-	defer client.CloseIdleConnections()
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("duckduckgo returned status %d", resp.StatusCode)
-	}
-
-	doc, err := goquery.NewDocumentFromReader(io.LimitReader(resp.Body, maxResponseBytes))
+	doc, err := searchHTML(ctx, "DuckDuckGo", "https://html.duckduckgo.com/html/?q="+url.QueryEscape(query))
 	if err != nil {
 		return nil, err
 	}
 
 	var results []SearchResult
 
-	doc.Find(".result").Each(func(i int, s *goquery.Selection) {
+	doc.Find(".result:not(.result--ad)").Each(func(i int, s *goquery.Selection) {
 		if len(results) >= limit {
 			return
 		}
@@ -398,7 +363,7 @@ func searchDuckDuckGo(ctx context.Context, query string, limit int) ([]SearchRes
 		})
 	})
 
-	return results, nil
+	return checkedHTMLResults(doc, results)
 }
 
 func decodeDDGURL(rawURL string) string {
@@ -416,31 +381,7 @@ func decodeDDGURL(rawURL string) string {
 }
 
 func searchStartpage(ctx context.Context, query string, limit int) ([]SearchResult, error) {
-	encodedQuery := url.QueryEscape(query)
-	reqURL := fmt.Sprintf("https://www.startpage.com/do/search?query=%s", encodedQuery)
-
-	req, err := http.NewRequestWithContext(ctx, "GET", reqURL, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-
-	client := network.NewClient(15 * time.Second)
-	defer client.CloseIdleConnections()
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("startpage returned status %d", resp.StatusCode)
-	}
-
-	doc, err := goquery.NewDocumentFromReader(io.LimitReader(resp.Body, maxResponseBytes))
+	doc, err := searchHTML(ctx, "Startpage", "https://www.startpage.com/do/search?query="+url.QueryEscape(query))
 	if err != nil {
 		return nil, err
 	}
@@ -501,7 +442,7 @@ func searchStartpage(ctx context.Context, query string, limit int) ([]SearchResu
 		})
 	}
 
-	return results, nil
+	return checkedHTMLResults(doc, results)
 }
 
 // Exa's hosted keyless service uses the SDK; configured keys use exaSearch.
@@ -541,6 +482,15 @@ type exaSessionTransport struct {
 }
 
 func (transport exaSessionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// The SDK may start a best-effort cancellation POST on a detached
+	// context. Closing the session waits for it, even after another engine
+	// has won. Do not start new I/O for a search that has already ended.
+	if err := transport.search.Err(); err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
 	if req.Method != http.MethodDelete {
 		return transport.RoundTripper.RoundTrip(req)
 	}

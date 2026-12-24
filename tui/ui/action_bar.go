@@ -50,6 +50,7 @@ type ActionBar struct {
 	exitForward   string
 	exitBackward  string
 	bubbleTab     bool
+	boundedArrows bool
 	showRule      bool
 	hint          string
 	hintWidth     int
@@ -239,6 +240,9 @@ func (ab *ActionBar) ButtonLabelsForTest() []string {
 	}
 	return out
 }
+
+// SetBoundedArrows keeps arrows at the sides and bottom of a form. Tab still cycles.
+func (ab *ActionBar) SetBoundedArrows(enabled bool) { ab.boundedArrows = enabled }
 
 func (ab *ActionBar) FocusFirst() { ab.focused = 0 }
 
@@ -632,12 +636,12 @@ func (ab *ActionBar) Handle(ctx EventContext, evt Event) EventResult {
 			ab.focused++
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyLeft:
-			if n := len(ab.buttons); n > 0 {
+			if n := len(ab.buttons); n > 0 && (!ab.boundedArrows || ab.focused > 0) {
 				ab.focused = (ab.focused - 1 + n) % n
 			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyRight:
-			if n := len(ab.buttons); n > 0 {
+			if n := len(ab.buttons); n > 0 && (!ab.boundedArrows || ab.focused+1 < n) {
 				ab.focused = (ab.focused + 1) % n
 			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
@@ -647,7 +651,7 @@ func (ab *ActionBar) Handle(ctx EventContext, evt Event) EventResult {
 			}
 			return EventResult{Handled: true, Action: &Action{ID: ab.exitBackward}, Invalidate: InvalidateFocus | InvalidatePaint}
 		case tea.KeyDown:
-			if ab.focusInAdjacentRow(1) {
+			if ab.focusInAdjacentRow(1) || ab.boundedArrows {
 				return EventResult{Handled: true, Invalidate: InvalidatePaint}
 			}
 			return EventResult{Handled: true, Action: &Action{ID: ab.exitForward}, Invalidate: InvalidateFocus | InvalidatePaint}

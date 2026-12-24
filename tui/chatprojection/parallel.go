@@ -28,7 +28,11 @@ func parallelMessages(msg *conversation.ChatMessage) []*conversation.ChatMessage
 			use := input.Uses[i]
 			child.ToolName = strings.TrimPrefix(use.Name, "functions.")
 			args := string(use.Parameters)
-			child.ToolArgs = toolargs.SummarizeArgs(child.ToolName, args)
+			if child.ToolName == "write_stdin" {
+				child.ToolArgs, child.ToolInput = toolargs.StdinOperands(args)
+			} else {
+				child.ToolArgs = toolargs.SummarizeArgs(child.ToolName, args)
+			}
 			if toolargs.RetainsStructuredToolInput(child.ToolName) {
 				child.ToolInput = args
 			}

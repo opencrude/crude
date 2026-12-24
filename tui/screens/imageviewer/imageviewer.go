@@ -610,6 +610,9 @@ func (s *Screen) CancelPointerCapture() { s.dragging = false }
 // Status describes the current image for the shell header.
 func (s *Screen) Status() string { return s.status }
 
+// Notice returns no message: a picture's actions show their own result.
+func (s *Screen) Notice() (text string, attention bool) { return "", false }
+
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Image", Value: s.status,
 		Description: "Read-only image. Wheel or plus and minus zoom. 0 fits. Arrows and drag pan. Shift+wheel pans horizontally."}

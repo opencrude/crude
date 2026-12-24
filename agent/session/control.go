@@ -198,6 +198,14 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 		}
 		encoded, encodeErr := json.Marshal(result)
 		out := tools.ToolResult{Content: string(encoded)}
+		if len(result.Attachments) > 0 && result.Fault == nil {
+			// The shell stored the picture in this session. Send it like an
+			// answer's attachment: the model's own media rules apply and the
+			// transcript keeps it as an attachment that opens.
+			out.References = s.answerReferences(result.Attachments)
+			out.ContentParts = append([]provider.ContentPart{{Type: "text", Text: out.Content}},
+				s.answerAttachments(callCtx, result.Attachments, live.MediaReadPolicy)...)
+		}
 		if result.Fault != nil {
 			state := toolresult.Failed
 			if result.Fault.Code == control.Denied {

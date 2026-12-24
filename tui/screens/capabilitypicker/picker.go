@@ -70,6 +70,7 @@ type Screen struct {
 
 	// Session gate: whether a session owns this modal, the IDs it turned off
 	// and optimistic targets of toggles still being saved.
+	agentID  string
 	session  bool
 	disabled map[string]bool
 	pending  map[string]bool
@@ -162,6 +163,9 @@ func (s *Screen) SetQuery(query string) {
 	s.rebuild()
 }
 
+// SetAgent identifies the agent whose loaded skills the picker marks.
+func (s *Screen) SetAgent(id string) { s.agentID = id; s.rebuild() }
+
 func (s *Screen) SetSnapshot(snapshot captypes.Snapshot) {
 	s.snapshot = snapshot
 	s.generation++
@@ -204,6 +208,12 @@ func (s *Screen) toggleable(value item) bool {
 }
 
 func (s *Screen) rebuild() {
+	loaded := make(map[string]bool)
+	for _, b := range s.snapshot.Bindings {
+		if b.AgentID == s.agentID && b.Kind == captypes.KindSkill && !s.disabled[b.ID] {
+			loaded[b.ID] = true
+		}
+	}
 	entries := make(map[string]captypes.Entry)
 	for _, entry := range s.snapshot.Entries {
 		if entry.Kind == s.category {
@@ -226,6 +236,8 @@ func (s *Screen) rebuild() {
 			value.meta, value.tone = firstNonEmpty(entry.Reason, "Unavailable"), ui.ColorWarning
 		case entry.State == "setup required":
 			value.meta, value.tone = firstNonEmpty(entry.Reason, "Setup required"), ui.ColorWarning
+		case loaded[value.id]:
+			value.meta, value.tone = "Loaded · "+strings.Join(summary, " · "), ui.ColorSuccess
 		case value.meta == "":
 			value.meta, value.tone = strings.Join(summary, " · "), ui.ColorMuted
 		}
@@ -279,6 +291,9 @@ func (s *Screen) rebuild() {
 		}
 	}
 	sort.Slice(items, func(i, j int) bool {
+		if (items[i].tone == ui.ColorSuccess) != (items[j].tone == ui.ColorSuccess) {
+			return items[i].tone == ui.ColorSuccess
+		}
 		first, second := strings.ToLower(items[i].name), strings.ToLower(items[j].name)
 		if first == second {
 			return items[i].id < items[j].id

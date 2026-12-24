@@ -2482,7 +2482,7 @@ func (r *SubAgentRunner) buildProxiedToolFn(spec turnloop.SubAgentSpec, handle *
 			if handle == nil || handle.Agent == nil {
 				return tools.ToolResult{}, fmt.Errorf("child command manager unavailable")
 			}
-			return executeCodexCommand(ctx, handle.Agent.AsyncMgr, root, tool, params, handle.Agent.CommandPolicy)
+			return r.session.executeCodexCommand(ctx, handle.Agent.AsyncMgr, root, tool, params, handle.Agent.CommandPolicy)
 		}
 		if isAsyncCommandTool(tool) {
 			return r.executeSubAgentAsyncCommand(handle, tool, params)

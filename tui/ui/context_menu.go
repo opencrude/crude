@@ -34,6 +34,7 @@ type ContextMenuItem struct {
 	// Submenu is the next level. Activating the row opens it beside the row
 	// instead of running Action. Detail can name the current choice inside.
 	Submenu *ContextMenuState
+	model   *modelChoice
 }
 
 // ContextMenuSection groups related items separated by a thin
@@ -221,7 +222,7 @@ func (s *ContextMenuState) columns() contextMenuColumns {
 const (
 	contextMenuChevron  = "›"
 	contextMenuChevronW = 2
-	// ContextMenuMaxWidth limits a menu level, including its frame.
+	// ContextMenuMaxWidth limits command menus, including their frames.
 	ContextMenuMaxWidth = 60
 )
 
@@ -260,9 +261,18 @@ func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, 
 
 // contextMenuPopupWidth includes exactly the glyphs this frame can show.
 func contextMenuPopupWidth(st *ContextMenuState, tokens *TokenSet) int {
+	for _, section := range st.Sections {
+		for _, item := range section.Items {
+			if item.model != nil {
+				// This is a table, not a command menu. The frame clamps
+				// its measured columns to the available shell width.
+				gutters := tokens.FormIndent() + ScrollbarWidth + 1 + st.modelCheckWidth(tokens)
+				return max(26, item.model.columns.preferredWidth(tokens.NerdFont())+gutters+6)
+			}
+		}
+	}
 	_, _, cw := st.contentWidth(tokens)
-	w := min(max(cw+6, 26), ContextMenuMaxWidth)
-	return w
+	return min(max(cw+6, 26), ContextMenuMaxWidth)
 }
 
 // ContextMenuPopupHeight returns the floating window total height.

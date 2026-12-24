@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alecthomas/chroma/v2"
+
+	"crude/tui/rendering"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/conversation"
@@ -77,6 +80,67 @@ func TestSmallDiffStaysSynchronous(t *testing.T) {
 	rows, pending := buildBandedDiffRows(raw, 100, 104, true, ui.FileLabels{})
 	if pending || !syntaxColored(rows) {
 		t.Fatalf("small diff was not colored synchronously (pending=%v)", pending)
+	}
+}
+
+type countingDiffLexer struct {
+	chroma.Lexer
+	calls int
+}
+
+func (l *countingDiffLexer) Tokenise(options *chroma.TokeniseOptions, text string) (chroma.Iterator, error) {
+	l.calls++
+	return l.Lexer.Tokenise(options, text)
+}
+
+func TestSmallDiffReflowReusesOnlyMatchingSyntax(t *testing.T) {
+	lexer := &countingDiffLexer{Lexer: rendering.MatchLexer("reflow.go")}
+	text := fmt.Sprintf("func reflowHelper%d() {}", time.Now().UnixNano())
+	paint := func(source string, role ui.SemanticColor) []RowSpan {
+		t.Helper()
+		cache := make(map[diffSyntaxKey][]RowSpan)
+		budget := diffSyntaxSyncBytes
+		if !prepareDiffSyntax(lexer, []string{source}, cache, &budget) {
+			t.Fatal("small edit did not paint immediately")
+		}
+		return syntaxDiffSpans(lexer, source, role, cache)
+	}
+	first := paint(text, ui.ColorDiffDeletion)
+	if !syntaxColored([]PaintLine{{Spans: first}}) {
+		t.Fatal("missing initial syntax colors")
+	}
+	first[0].Text = "changed"
+	again := paint(text, ui.ColorDiffAddition)
+	if got := (PaintLine{Spans: again}).PlainText(); got != text || !syntaxColored([]PaintLine{{Spans: again}}) {
+		t.Fatalf("reflow lost text or syntax colors: %q", got)
+	}
+	for _, span := range again {
+		if span.Role != ui.ColorDiffAddition {
+			t.Fatal("reflow reused the deletion role")
+		}
+	}
+	if lexer.calls != 1 {
+		t.Fatalf("the same edit was lexed %d times", lexer.calls)
+	}
+	edited := text + " // updated"
+	if got := (PaintLine{Spans: paint(edited, ui.ColorDiffAddition)}).PlainText(); got != edited || lexer.calls != 2 {
+		t.Fatalf("stale edit: %q, lexer calls %d", got, lexer.calls)
+	}
+}
+
+// A history page is projected again after an older page arrives or the pane
+// width changes. Short source lines still fit, but the bands must be rebuilt.
+func BenchmarkSmallDiffReflow(b *testing.B) {
+	raw := strings.TrimSuffix(strings.TrimPrefix(largeGoPatch("Reflow", 10), "```diff\n"), "```\n")
+	BuildBandedDiffRows(raw, 100, 104, true)
+	b.ReportAllocs()
+	width := 100
+	for b.Loop() {
+		width = 220 - width
+		rows := BuildBandedDiffRows(raw, width, width+4, true)
+		if len(rows) != 10 || !syntaxColored(rows) || rows[0].VisibleWidth() != width+4 {
+			b.Fatal("reflow lost colored rows or band width")
+		}
 	}
 }
 

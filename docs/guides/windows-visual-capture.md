@@ -192,8 +192,9 @@ For Language Tools actions, use a viewmodel test binary with
 `CRUDE_VISUAL_LANGUAGE_TOOL_ACTIONS=1` and
 `-test.run=^TestLanguageToolActionsVisualAcceptance$`. Use F4 to check that
 the collection has no Workspace servers or Server limit button and to focus
-the tools. Press Shift+F10 to open the selected tool's menu and Enter to
-choose Disable. Use F5 to check the footer feedback, then Enter to open the
+the tools. Press Shift+F10 to open the selected suggestion's menu and Enter to
+choose Remove. This suggestion has no installed program. Use F5 to check
+the removal and recovery instructions, then Enter to open the
 tool and F6 to check that its page has no tabs and has Enable on its action
 bar. Finish with `quit:F9`. The evidence
 file reads `PASS language tool actions`. Capture 160×40 and 80×24.
@@ -533,9 +534,64 @@ the visible paths and scroll position stay the same.
 
 Run `TestRunControlsVisualAcceptance` with `CRUDE_VISUAL_RUN_CONTROLS=1`
 at 110×32 and 44×18. Check the activity line, draft and seven synthetic
-jobs. F2 toggles the list. Check the page arrows when the list is short.
+jobs in the automatic deck. Check the two counts beside Workspace. F2 or
+the job count opens Workspace → Jobs. Check that the notice stays unread.
+Use Esc to return. Check the page arrows when the list is short.
 Click Stop on the activity line. Keep the run and its draft. Use `quit:F9`.
 The fixture does not start commands or contact a provider.
+
+Set `CRUDE_VISUAL_SINGLE_JOB=1` for the one-job case. The bottom rule
+belongs directly below the command. F3 opens Tools. Check that **Skills**
+opens the session switches and `@1` beside the job count opens Tools.
+The header must not repeat the server count. Selecting Full Access in the
+header opens a warning window with Cancel focused, not a second deck tab.
+
+Use the following fixture at 114×29 and 40×18 to check slash suggestions.
+Type `check this /`. The list spans the composer. Press Down, type `sett`,
+then press Escape. Check that the full draft stays in the composer.
+
+For `TestPersistentVisualAcceptance`, set `CRUDE_VISUAL_PERSISTENT=1`.
+Type `/persistent` and press Enter. Only `test-model` offers Persistent in
+this simulated catalog. Press Enter to enable it. Check the infinity mark at
+102×25 and 40×18. Run `/persistent` again to restore the previous effort.
+The window uses a test account. The separate opt-in live test sends only a
+synthetic timer request to the selected ChatGPT account.
+
+For `TestImageFileVisualAcceptance`, set `CRUDE_VISUAL_IMAGE_FILE=1` and
+`CRUDE_VISUAL_PDF` to an absolute PDF path. F2 opens a copy with a temporary
+client profile. Use B to bookmark the page. Select text and press M. Check that
+C and X place a comment and a text box. A opens the list. Check the mark at
+both zoom levels. Closing the viewer must leave the source file unchanged.
+
+## Agent work on a page
+
+`TestLiveReaderAgent` in `./app` is a real model in the real interface. It has
+only Crude's own commands, a private home and a scanned exam of two pages that
+is made for the test, so a model must look at the page to read it. Build
+`go test -c ./app` and select it with `-CrudeBin`. Pass
+`-CrudeArgs '-test.run=^TestLiveReaderAgent$ -test.v -test.timeout=16m'` and set:
+
+- `CRUDE_READER_CONFIG`: the absolute path of a Crude `config.json`. The test
+  copies one account into memory, without its refresh token.
+- `CRUDE_READER_ACCOUNT`, `CRUDE_READER_MODEL` and, when the model has levels,
+  `CRUDE_READER_THINKING`.
+- `CRUDE_READER_TRACE`: a file for the commands and results as JSON lines. It is
+  written after a clean exit.
+- `AWAIT_SECONDS=300`, because `await:` waits for an answer.
+
+For a text document set `CRUDE_READER_FILE_TOOLS=1`, open `homework.typ` and ask
+for its answer and a correct formula. The model then has the file tools and no
+Full Access, so answer each request yourself. The live view must show the
+changes.
+
+Press Enter to trust the folder, open `exam.pdf`, return to the chat, ask and
+wait for `await:turn 1`. Try a strong and a small vision model. Check that the
+page opens beside the chat, that the note names the agent and its page, that
+the answer is on the page in the right place, and that the note and the frame
+go when the answer ends. Ask for a drawing on page 2: the view must go there.
+At 60×30 the chat stays and the footer has the note. Without a question, press
+D in the page for the ink palette and draw with each tool at 170×46, 60×30 and
+44×20. Each run uses the account's quota.
 
 ## Native image acceptance
 

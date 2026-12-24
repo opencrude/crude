@@ -331,7 +331,7 @@ func TestBackgroundJobsUpdateOwningInactiveSessionWithoutStealingFocus(t *testin
 	if app.ActiveSession != second || secondProjection.deck.IsOpen() {
 		t.Fatal("inactive background update changed the active session projection")
 	}
-	if firstProjection.deck.Count() != 1 || firstProjection.deck.Active().ID != sessionSettingsPanelID {
+	if firstProjection.deck.Count() != 2 || firstProjection.deck.Active().ID != sessionSettingsPanelID {
 		t.Fatalf("passive update displaced active panel: count=%d active=%#v", firstProjection.deck.Count(), firstProjection.deck.Active())
 	}
 	if !firstProjection.deckFocused || app.sessions.projections.jobs.VisibleCount() != 1 {
@@ -350,10 +350,6 @@ func TestBackgroundJobsPanelClosesAfterCompletedRowsExpire(t *testing.T) {
 		Handle: "done", Command: "true", Status: commandrun.AsyncCompleted, EndedAt: now,
 	}}, now)
 	projection := app.activeSessionProjection()
-	if projection.deck.IsOpen() {
-		t.Fatal("a notice opened the jobs panel")
-	}
-	app.toggleJobs()
 	if !projection.deck.IsOpen() || projection.deckFocused {
 		t.Fatal("the jobs panel did not open without focus")
 	}
@@ -374,14 +370,13 @@ func TestBackgroundJobsDoesNotRetainFocusAfterBlockingPanelCloses(t *testing.T) 
 		Handle: "running", Command: "go test ./...", Status: commandrun.AsyncRunning, StartedAt: now,
 	}}, now)
 	projection := app.activeSessionProjection()
-	app.toggleJobs()
 	prompt := openTestAgentPrompt(t, app, projection, agentPromptRequest{question: "Proceed?", tool: "bash"})
 	if !projection.deckFocused || projection.deck.Active().ID != prompt.panelID() {
 		t.Fatal("blocking panel did not take deck focus")
 	}
 
 	app.closeProjectionPanel(projection, prompt.panelID())
-	if projection.deck.Active().ID != sessionBackgroundJobsPanelID || projection.deckFocused {
+	if projection.deck.Active() == nil || projection.deck.Active().ID != sessionBackgroundJobsPanelID || projection.deckFocused {
 		t.Fatal("passive panel retained focus after the blocker closed")
 	}
 }

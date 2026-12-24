@@ -21,6 +21,7 @@ type AgentSettingOverride struct {
 	// main agent, "workspace" follows the workspace's main agent.
 	Inherit                  string
 	ThinkingEffort           string
+	PersistentFor            string
 	ContextCompactionPercent *int
 	ContextRetentionTokens   *int
 	ServiceTier              string
@@ -64,11 +65,13 @@ func LoadAgentSettingOverrides(db *sql.DB, sessionID string) (map[string]AgentSe
 			SkillModes             map[string]string
 			ContextRetentionTokens *int   `json:"context_retention_tokens,omitempty"`
 			ServiceTier            string `json:"service_tier,omitempty"`
+			PersistentFor          string `json:"persistent_for,omitempty"`
 		}
 		_ = setting.DecodeStored([]byte(selection), &capabilities)
 		override.AllowedTools, override.DeniedTools, override.SkillModes = capabilities.AllowedTools, capabilities.DeniedTools, capabilities.SkillModes
 		override.ContextRetentionTokens = capabilities.ContextRetentionTokens
 		override.ServiceTier = capabilities.ServiceTier
+		override.PersistentFor = capabilities.PersistentFor
 		if !conversation.ValidThinkingLevel(override.ThinkingEffort) {
 			override.ThinkingEffort = ""
 		}
@@ -106,7 +109,7 @@ func saveAgentSettingOverrides(tx *sql.Tx, sessionID string, overrides map[strin
 	}
 	for category, override := range overrides {
 		if override.Provider == "" && override.AccountID == "" && override.Model == "" &&
-			override.APIStandard == "" && override.ThinkingEffort == "" &&
+			override.APIStandard == "" && override.ThinkingEffort == "" && override.PersistentFor == "" &&
 			override.ContextCompactionPercent == nil && override.ContextRetentionTokens == nil && override.ServiceTier == "" && override.Inherit == "" && override.AllowedTools == nil && override.DeniedTools == nil && override.SkillModes == nil {
 			continue
 		}
@@ -116,7 +119,8 @@ func saveAgentSettingOverrides(tx *sql.Tx, sessionID string, overrides map[strin
 			SkillModes             map[string]string
 			ContextRetentionTokens *int   `json:"context_retention_tokens,omitempty"`
 			ServiceTier            string `json:"service_tier,omitempty"`
-		}{override.AllowedTools, override.DeniedTools, override.SkillModes, override.ContextRetentionTokens, override.ServiceTier})
+			PersistentFor          string `json:"persistent_for,omitempty"`
+		}{override.AllowedTools, override.DeniedTools, override.SkillModes, override.ContextRetentionTokens, override.ServiceTier, override.PersistentFor})
 		if err != nil {
 			return err
 		}

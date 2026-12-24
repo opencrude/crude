@@ -91,7 +91,7 @@ func (f *Fault) UserText() string {
 		return "Crude cannot tell if it finished. Check the result before you try again."
 	case FaultFileNotFound:
 		return "Crude cannot find the file."
-	case FaultPlanReviewRefused, FaultLanguageServerControlRefused, FaultOpenFile, FaultFileNotEditable, FaultFileTooLarge, FaultFileChanged:
+	case FaultSessionClearRefused, FaultPlanReviewRefused, FaultLanguageServerControlRefused, FaultOpenFile, FaultFileNotEditable, FaultFileTooLarge, FaultFileChanged:
 		return f.Message // The owner supplied user text, not a raw cause.
 	case FaultBackupUnavailable:
 		return localhistory.ErrBackupUnavailable.UserText()
@@ -119,6 +119,9 @@ const FaultFileNotEditable = "file_not_editable"
 
 // FaultPlanReviewRefused carries a user-facing refusal from the plan review owner.
 const FaultPlanReviewRefused = "plan_review_refused"
+
+// FaultSessionClearRefused carries only the clear owner's safe instructions.
+const FaultSessionClearRefused = "session_clear_refused"
 
 // FaultBackupUnavailable means Crude refused the operation before changing files.
 const FaultBackupUnavailable = "backup_unavailable"
@@ -317,6 +320,7 @@ type SessionClearPlan struct {
 	Label     string               `json:"label"`
 	Token     string               `json:"token"`
 	Keep      setting.SessionClear `json:"keep"`
+	Incognito bool                 `json:"incognito,omitempty"`
 }
 
 // AgentRenameRequest targets the root of SessionID unless ChildID is set.

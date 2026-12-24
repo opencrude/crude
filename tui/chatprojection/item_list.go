@@ -330,16 +330,6 @@ func (vl *itemList) VisibleRange() (firstItem, lastItem, skipLines int) {
 	return firstItem, lastItem, skipLines
 }
 
-func (vl *itemList) RenderRange() (firstItem, lastItem, skipLines int) {
-	first, last, skip := vl.VisibleRange()
-	firstAdj := max(first-vl.overscan, 0)
-	lastAdj := last + vl.overscan
-	if lastAdj >= len(vl.items) {
-		lastAdj = len(vl.items) - 1
-	}
-	return firstAdj, lastAdj, skip
-}
-
 func (vl *itemList) ScrollBy(lines int) {
 	vl.scrollY += lines
 	vl.ClampScroll()
@@ -406,58 +396,46 @@ func (vl *itemList) SetBottomPadding(n int) {
 	vl.bottomPadding = n
 }
 
-// RenderVisible renders dirty items within the visible range and returns
-// the visible lines. Heights are recalculated during rendering.
-func (vl *itemList) RenderVisible(renderFn func(idx int, item *renderItem, width int) []string, width int) []string {
+// RenderVisible measures from the anchored edge until the viewport is full.
+// A newly loaded item is estimated at two lines but can fill the whole pane.
+// Do not use estimates to decide the far edge of the synchronous work.
+func (vl *itemList) RenderVisible(renderFn func(idx int, item *renderItem, width int) []string, width int, follow bool) {
 	vl.lastRenderFn = renderFn
 	vl.lastRenderW = width
 	vl.BuildIndex()
-
 	if len(vl.items) == 0 || vl.viewportH <= 0 {
-		result := make([]string, vl.viewportH)
-		return result
+		return
 	}
 
-	renderFirst, renderLast, _ := vl.RenderRange()
-
-	for i := renderFirst; i <= renderLast; i++ {
+	start, step, remaining := len(vl.items)-1, -1, max(1, vl.viewportH-vl.bottomPadding)
+	if !follow {
+		first, _ := vl.index.ItemAtLine(vl.scrollY)
+		start, step = max(0, first-vl.overscan), 1
+		remaining = vl.scrollY - vl.index.LineOfItem(start) + vl.viewportH
+	}
+	extra := vl.overscan
+	changed := false
+	for i := start; i >= 0 && i < len(vl.items); i += step {
+		if remaining <= 0 {
+			if extra == 0 {
+				break
+			}
+			extra--
+		}
 		item := &vl.items[i]
 		if item.Dirty {
-			rendered := renderFn(i, item, width)
-			item.Rendered = rendered
-			item.Height = len(rendered)
+			item.Rendered = renderFn(i, item, width)
+			item.Height = len(item.Rendered)
 			item.Dirty = false
 		}
+		height := max(item.Height, 1)
+		remaining -= height
+		changed = changed || height != vl.index.prefixSums[i+1]-vl.index.prefixSums[i]
 	}
-
-	heightsChanged := false
-	for i := renderFirst; i <= renderLast; i++ {
-		h := max(vl.items[i].Height, 1)
-		idxH := vl.index.prefixSums[i+1] - vl.index.prefixSums[i]
-		if h != idxH {
-			heightsChanged = true
-			break
-		}
-	}
-
-	if heightsChanged {
+	if changed {
 		vl.indexDirty = true
 		vl.BuildIndex()
-		renderFirst, renderLast, _ = vl.RenderRange()
-		for i := renderFirst; i <= renderLast; i++ {
-			item := &vl.items[i]
-			if item.Dirty {
-				rendered := renderFn(i, item, width)
-				item.Rendered = rendered
-				item.Height = len(rendered)
-				item.Dirty = false
-				vl.indexDirty = true
-			}
-		}
 	}
-
-	firstItem, lastItem, skipLines := vl.VisibleRange()
-	return vl.assembleOutput(firstItem, lastItem, skipLines)
 }
 
 // ExtractVisible re-extracts visible lines from already-rendered items

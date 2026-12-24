@@ -20,6 +20,8 @@ type Segment struct {
 	Text string
 	// Icon is painted before the label but is not part of the destination name.
 	Icon string
+	// Indicator holds the digits of a count. Text names the full action.
+	Indicator string
 	// Compact is a complete action label for a rail too narrow for Text.
 	// Detail is the unabridged text that action opens.
 	Compact, Detail string
@@ -205,7 +207,7 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 		ranked := s.ranked
 		for index := range ranked {
 			if ranked[index].Active || ranked[index].Attention {
-				ranked[index].Priority = -2
+				ranked[index].Priority = min(-2, ranked[index].Priority)
 			} else if ranked[index].Action == "workspace" {
 				ranked[index].Priority = -1
 			}
@@ -260,7 +262,7 @@ func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 	area := width - x
 	labels := true
 	for _, segment := range dock {
-		if rendering.VisibleWidth(segment.Text)+1 > area/len(dock) {
+		if segment.Indicator == "" && rendering.VisibleWidth(segment.Text)+1 > area/len(dock) {
 			labels = false
 			break
 		}
@@ -271,7 +273,14 @@ func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 			w++
 		}
 		text, icon := segment.Text, segment.Icon
-		if !labels {
+		if segment.Indicator != "" {
+			// Stack the count below its icon on a touch dock. Keep the
+			// digits even when the navigation labels no longer fit.
+			text = segment.Indicator
+			if h == 1 {
+				text, icon = icon+text, ""
+			}
+		} else if !labels {
 			text, icon = dockIcon(segment), ""
 		}
 		ink := segment.Role
@@ -334,6 +343,9 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 		} else {
 			style := ui.SpanStyle{Ink: segment.Role, Surface: s.surface, Fill: segment.FillRole,
 				Pill: segment.Pill, Active: segment.Active, Attention: segment.Attention, PadLeft: pad}
+			if segment.Indicator != "" {
+				style.Tooltip = segment.Text
+			}
 			h := 1
 			if s.projection.Phone && len(s.projection.Dock) == 0 {
 				h = s.Bounds().H - s.row
@@ -475,17 +487,31 @@ func segmentsWidth(segments []Segment, separator string) int {
 	return width
 }
 
+// A count can have a joined inline label (@2) while keeping its icon and
+// digits separate for the two-row touch dock.
+func (s Segment) inlineParts() (icon, label string) {
+	if s.Indicator != "" && s.Icon != "" {
+		if s.Compact != "" {
+			return "", s.Compact
+		}
+		return s.Icon, s.Indicator
+	}
+	return s.Icon, s.Text
+}
+
 func segmentWidth(segment Segment) int {
-	width := rendering.VisibleWidth(segment.Text)
-	if segment.Icon != "" {
-		width += rendering.VisibleWidth(segment.Icon) + 1
+	icon, label := segment.inlineParts()
+	width := rendering.VisibleWidth(label)
+	if icon != "" {
+		width += rendering.VisibleWidth(icon) + 1
 	}
 	return width
 }
 
 func segmentLabel(segment Segment) string {
-	if segment.Icon == "" {
-		return segment.Text
+	icon, label := segment.inlineParts()
+	if icon == "" {
+		return label
 	}
-	return segment.Icon + " " + segment.Text
+	return icon + " " + label
 }

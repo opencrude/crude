@@ -352,13 +352,15 @@ func buildBandedDiffContentRows(r tools.DiffRow, lexer chroma.Lexer, syntaxCache
 			sign = " "
 			blankNum = strings.Repeat(" ", len(paddedNum))
 		}
-		spans := []RowSpan{
-			{Text: "│ ", Role: ui.ColorMuted},
-			{Text: blankNum, Role: ui.ColorMuted},
-			{Text: " ", Role: ui.ColorMuted},
-			{Text: sign + " ", Role: indicatorRole},
-		}
-		spans = append(spans, syntaxDiffSpans(lexer, seg, contentRole, syntaxCache)...)
+		content := syntaxDiffSpans(lexer, seg, contentRole, syntaxCache)
+		// Copy the shared syntax once into this row, including room for
+		// the four gutter spans and the trailing band.
+		spans := make([]RowSpan, 4, 5+len(content))
+		spans[0] = RowSpan{Text: "│ ", Role: ui.ColorMuted}
+		spans[1] = RowSpan{Text: blankNum, Role: ui.ColorMuted}
+		spans[2] = RowSpan{Text: " ", Role: ui.ColorMuted}
+		spans[3] = RowSpan{Text: sign + " ", Role: indicatorRole}
+		spans = append(spans, content...)
 		pl := PaintLine{Spans: spans}
 		if bandSet {
 			pl = bandPaintLine(pl, band, totalWidth)
@@ -411,7 +413,7 @@ func pretokenizeDiffSegments(lexer chroma.Lexer, texts []string, cache map[diffS
 		return
 	}
 	pending := pendingDiffSegments(texts, cache)
-	for i, tokens := range lexDiffLines(lexer, pending) {
+	for i, tokens := range lexDiffLines(lexer, strings.Join(pending, "\n"), len(pending)) {
 		cache[diffSyntaxKey{text: pending[i], role: tokensRole}] = tokens
 	}
 }
@@ -433,12 +435,12 @@ func pendingDiffSegments(texts []string, cache map[diffSyntaxKey][]RowSpan) []st
 
 // lexDiffLines lexes lines joined in one pass and returns each line's colored
 // tokens. It touches no shared state, so it may run off the UI goroutine.
-func lexDiffLines(lexer chroma.Lexer, pending []string) [][]RowSpan {
-	out := make([][]RowSpan, len(pending))
-	if lexer == nil || len(pending) == 0 {
+func lexDiffLines(lexer chroma.Lexer, text string, count int) [][]RowSpan {
+	out := make([][]RowSpan, count)
+	if lexer == nil || count == 0 {
 		return out
 	}
-	iterator, err := chroma.Coalesce(lexer).Tokenise(nil, strings.Join(pending, "\n"))
+	iterator, err := chroma.Coalesce(lexer).Tokenise(nil, text)
 	if err != nil {
 		return out
 	}
@@ -449,7 +451,7 @@ func lexDiffLines(lexer chroma.Lexer, pending []string) [][]RowSpan {
 	colors := make(map[chroma.TokenType]RowSpan)
 	line, current := 0, []RowSpan(nil)
 	flush := func() {
-		if line < len(pending) {
+		if line < count {
 			out[line] = current
 		}
 		line, current = line+1, nil
@@ -477,31 +479,25 @@ func lexDiffLines(lexer chroma.Lexer, pending []string) [][]RowSpan {
 			value = rest
 		}
 	}
-	for line < len(pending) {
+	for line < count {
 		flush()
 	}
 	return out
 }
 
-// bandPaintLine pads a PaintLine with the band background so the tint spans
-// the full painted row width (stopping at the scrollbar gutter like pane bg).
+// bandPaintLine takes ownership of a newly built row's spans. Extend the tint
+// to the scrollbar gutter without copying the row again.
 func bandPaintLine(pl PaintLine, band ui.SemanticColor, totalWidth int) PaintLine {
-	spans := append([]RowSpan{}, pl.Spans...)
 	// Keep the outer Crude gutter untinted; number/sign/content and trailing
 	// cells share one semantic band.
-	for i := 1; i < len(spans); i++ {
-		spans[i].BgRole = band
-		spans[i].BgSet = true
+	for i := 1; i < len(pl.Spans); i++ {
+		pl.Spans[i].BgRole = band
+		pl.Spans[i].BgSet = true
 	}
-	pl.Spans = spans
-	used := pl.VisibleWidth()
-	if used >= totalWidth {
-		return pl
+	if pad := totalWidth - pl.VisibleWidth(); pad > 0 {
+		pl.Spans = append(pl.Spans, RowSpan{Text: strings.Repeat(" ", pad), Role: ui.ColorFg, BgRole: band, BgSet: true})
 	}
-	pad := totalWidth - used
-	spans = append([]RowSpan{}, pl.Spans...)
-	spans = append(spans, RowSpan{Text: strings.Repeat(" ", pad), Role: ui.ColorFg, BgRole: band, BgSet: true})
-	return PaintLine{Spans: spans}
+	return pl
 }
 
 // buildDiffGutterBlank returns the inter-file blank row.

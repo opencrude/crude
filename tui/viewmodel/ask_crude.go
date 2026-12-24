@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/editor"
+	"crude/tui/screens/pdfview"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/insight"
@@ -46,6 +48,7 @@ const (
 	askExplain                // send the prepared Explain prompt
 	askFix                    // send the prepared Fix prompt
 	askFinish                 // send the prepared Finish this change prompt
+	askSolve                  // send the prepared Solve prompt
 )
 
 // askRequest is one Ask Crude invocation, captured from the editor that asked.
@@ -60,6 +63,8 @@ type askRequest struct {
 	kind         askKind
 	newChat      bool
 	problem      string // the diagnostic for askFix
+	// create makes the attachment of a page part off Update. Code has none.
+	create func(context.Context) (sessiondb.CreateRequest, error)
 	// saving is the editor whose save a prepared prompt waits for; want is
 	// the text the user saw and before the file's saved text at the ask.
 	// Agent tools read the saved file, so a prepared prompt is sent only
@@ -76,6 +81,14 @@ const askSaveWait = 30 * time.Second
 type askPendingSend struct {
 	request *askRequest
 	send    func() tea.Cmd
+}
+
+// subject names what the request attaches.
+func (r *askRequest) subject() string {
+	if r.create != nil {
+		return "page"
+	}
+	return "code"
 }
 
 // askReferenceMsg returns a created code-selection reference to Update.
@@ -128,15 +141,58 @@ func (m *App) askCrude(kind askKind, newChat bool, problem string) []tea.Cmd {
 		req.line, req.column = line+1, utf8.RuneCountInString(sourceLine[:offset])+1
 	}
 	// Agent tools read the saved file. The chip keeps the exact text either way.
-	cmds := m.askSave(ed, req)
-	if !newChat {
-		if group, agentID := m.askVisibleChat(req.group, kind != askAttach); agentID != "" {
+	return append(m.askSave(ed, req), m.askChat(req))
+}
+
+// askChat gives a request to the chat beside it, or to a new one.
+func (m *App) askChat(req *askRequest) tea.Cmd {
+	if !req.newChat {
+		if group, agentID := m.askVisibleChat(req.group, req.kind != askAttach); agentID != "" {
 			m.focusMainGroup(group)
 			m.setFocusInput()
-			return append(cmds, m.askAttachTo(agentID, req))
+			return m.askAttachTo(agentID, req)
 		}
 	}
-	return append(cmds, m.askNewChat(req))
+	return m.askNewChat(req)
+}
+
+// askPDF asks about a part of a page: selected text as text, a marked part
+// as a picture. The agent's reader commands work in the same tab.
+func (m *App) askPDF(part pdfview.AskRequest) tea.Cmd {
+	if part.Target == nil || m.activePDFView() != part.Target {
+		return nil
+	}
+	path := m.Win.ActiveTab().Resource.ID
+	title := fmt.Sprintf("%s page %d", filepath.Base(path), part.Page)
+	req := &askRequest{generation: m.workspaces.switchGen.Load(), group: m.Win.ActiveGroup(), path: path, name: title}
+	switch part.Task {
+	case pdfview.AskExplain:
+		req.kind = askExplain
+	case pdfview.AskSolve:
+		req.kind = askSolve
+	}
+	create := sessiondb.CreateRequest{Label: sessiondb.NamedReferenceLabel(title), Title: title}
+	if part.Text != "" {
+		create.Kind, create.Mime = sessiondb.KindPastedText, "text/plain"
+		create.Content = prompt.AskPageText(path, part.Page, part.Area, part.Text)
+		req.create = func(context.Context) (sessiondb.CreateRequest, error) { return create, nil }
+		return m.askChat(req)
+	}
+	paint, err := part.Target.Picture(part.Page, part.Area, false)
+	if err != nil {
+		m.Feedback.NotifyFailure("Crude could not attach the page", err)
+		return nil
+	}
+	req.create = func(ctx context.Context) (sessiondb.CreateRequest, error) {
+		pic, _, err := paint(ctx)
+		if err != nil {
+			return create, err
+		}
+		create.Kind, create.Mime = sessiondb.KindPastedImage, "image/png"
+		create.Data, err = encodePicture(pic)
+		return create, err
+	}
+	return m.askChat(req)
 }
 
 // askSave starts the save of unsaved text and records, for a prepared prompt,
@@ -501,10 +557,22 @@ func (m *App) askAttachTo(agentID string, req *askRequest) tea.Cmd {
 		return func() tea.Msg { return askReferenceMsg{request: req, session: sess, agentID: agentID} }
 	}
 	if sess == nil || sess.RefStore == nil {
-		m.Feedback.NotifyError("Crude could not attach the code: the chat is not ready.")
+		m.Feedback.NotifyError("Crude could not attach the " + req.subject() + ": the chat is not ready.")
 		return nil
 	}
 	store := sess.RefStore
+	if req.create != nil {
+		return func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), readerTimeout)
+			defer cancel()
+			msg := askReferenceMsg{request: req, session: sess, agentID: agentID}
+			create, err := req.create(ctx)
+			if msg.err = err; err == nil {
+				msg.ref, msg.err = store.CreateReference(create)
+			}
+			return msg
+		}
+	}
 	create := sessiondb.CreateRequest{
 		Kind:  sessiondb.KindCodeSelection,
 		Label: sessiondb.CodeSelectionLabel(req.name, req.start, req.end),
@@ -535,7 +603,7 @@ func (m *App) applyAskReference(msg askReferenceMsg) tea.Cmd {
 		return nil
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyFailure("Crude could not attach the code", msg.err)
+		m.Feedback.NotifyFailure("Crude could not attach the "+msg.request.subject(), msg.err)
 		return nil
 	}
 	label := msg.ref.DisplayName()
@@ -546,6 +614,8 @@ func (m *App) applyAskReference(msg askReferenceMsg) tea.Cmd {
 		input = provider.InputWithRefs(msg.request.text, nil)
 	case askExplain:
 		input = provider.InputWithRefs(prompt.AskExplain(label), []string{msg.ref.ID})
+	case askSolve:
+		input = provider.InputWithRefs(prompt.AskSolve(label), []string{msg.ref.ID})
 	case askFix:
 		input = provider.InputWithRefs(prompt.AskFix(label, msg.request.problem), []string{msg.ref.ID})
 	default:

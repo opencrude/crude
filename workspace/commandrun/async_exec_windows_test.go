@@ -31,20 +31,13 @@ func TestWindowsInteractiveConsoleStreamsAreCaptured(t *testing.T) {
 	result, err := manager.StartInteractive(ctx, InteractiveOptions{
 		Command: "echo INTERACTIVE_STDOUT_READY&echo INTERACTIVE_STDERR_READY 1>&2",
 		Shell:   SystemShell(), TTY: true, CWD: t.TempDir(),
-	}, 100*time.Millisecond, 1000)
+	}, time.Hour, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}
 	output := result.Output
-	for result.ExitCode == nil {
-		result, err = manager.WriteInteractive(ctx, result.SessionID, "", 100*time.Millisecond, 1000)
-		if err != nil {
-			t.Fatalf("interactive console never completed: output=%q error=%v", output, err)
-		}
-		output += result.Output
-	}
-	if *result.ExitCode != 0 || !strings.Contains(output, "INTERACTIVE_STDOUT_READY") || !strings.Contains(output, "INTERACTIVE_STDERR_READY") {
-		t.Fatalf("interactive console output escaped capture: exit=%d output=%q", *result.ExitCode, output)
+	if result.ExitCode == nil || *result.ExitCode != 0 || !strings.Contains(output, "INTERACTIVE_STDOUT_READY") || !strings.Contains(output, "INTERACTIVE_STDERR_READY") {
+		t.Fatalf("interactive console output escaped capture: %+v", result)
 	}
 }
 
@@ -66,7 +59,7 @@ func TestWindowsInteractiveConsoleHonorsCommandEnvironment(t *testing.T) {
 			defer cancel()
 			result, err := m.StartInteractive(ctx, InteractiveOptions{
 				Command: "command environment fixture", CWD: t.TempDir(), TTY: tty,
-			}, time.Second, 1000, &Options{
+			}, time.Hour, 1000, &Options{
 				DirectArgv:  []string{exe, "-test.run=^TestWindowsInteractiveConsoleHonorsCommandEnvironment$", "--", "crude-tty-environment-fixture"},
 				Environment: []string{"SystemRoot=" + os.Getenv("SystemRoot"), "CRUDE_TTY_CHILD=child-value"},
 			})
@@ -74,15 +67,8 @@ func TestWindowsInteractiveConsoleHonorsCommandEnvironment(t *testing.T) {
 				t.Fatal(err)
 			}
 			output := result.Output
-			for result.ExitCode == nil {
-				result, err = m.WriteInteractive(ctx, result.SessionID, "", 100*time.Millisecond, 1000)
-				if err != nil {
-					t.Fatal(err)
-				}
-				output += result.Output
-			}
-			if *result.ExitCode != 0 || !strings.Contains(output, "CHILD=child-value PARENT=") || strings.Contains(output, "parent-value") {
-				t.Fatalf("explicit environment was not honored: exit=%d, output=%q", *result.ExitCode, output)
+			if result.ExitCode == nil || *result.ExitCode != 0 || !strings.Contains(output, "CHILD=child-value PARENT=") || strings.Contains(output, "parent-value") {
+				t.Fatalf("explicit environment was not honored: %+v", result)
 			}
 		})
 	}

@@ -54,7 +54,7 @@ func TestComposerAndQuestionCaretFollowInputOwnerAndTerminalFocus(t *testing.T) 
 
 func TestMainComposerHintFollowsFocusAndRecipient(t *testing.T) {
 	app, _ := newRealShellApp(t)
-	app.Update(tea.WindowSizeMsg{Width: 100, Height: 26})
+	app.Update(tea.WindowSizeMsg{Width: 110, Height: 26})
 	app.AddOrchestrator("hint-agent")
 	node := app.AgentView.ActiveNode()
 	node.Label = "Tomasz"
@@ -72,19 +72,17 @@ func TestMainComposerHintFollowsFocusAndRecipient(t *testing.T) {
 		}
 	}
 	app.setFocusTabBar()
-	// The hint names both ways to attach when the composer has room, and
-	// drops words, never cuts one, when it has less.
+	// The hint names both ways to attach when the composer has room beside
+	// its action, and drops words, never cuts one, when it has less.
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	check("To Tomasz · Ctrl+P to attach", "…")
-	// At 100 columns the composer also keeps a column for its Send button,
-	// so the short hint is still the one that fits whole.
-	app.Update(tea.WindowSizeMsg{Width: 100, Height: 26})
-	check("To Tomasz · Ctrl+P to attach", "…")
+	app.Update(tea.WindowSizeMsg{Width: 110, Height: 26})
+	check("Write a message to Tomasz. Enter to send. Ctrl+P to attach.", "…")
 	app.Update(tea.WindowSizeMsg{Width: 160, Height: 26})
 	check("Write a message to Tomasz. Enter to send. Ctrl+P or right-click to attach files.", "a note")
 	node.State.Running = true
 	check("Write a note for Tomasz. Ctrl+P or right-click to attach files.", "Enter to send")
-	app.Update(tea.WindowSizeMsg{Width: 100, Height: 26})
+	app.Update(tea.WindowSizeMsg{Width: 110, Height: 26})
 	app.setFocusInput()
 	check("", "Write a note")
 	app.setFocusTabBar()
@@ -93,7 +91,7 @@ func TestMainComposerHintFollowsFocusAndRecipient(t *testing.T) {
 	app.OverlayState.SetBlocking(false)
 	node.State.Running = false
 	node.Label = "Malia"
-	check("To Malia · Ctrl+P to attach", "Tomasz")
+	check("Write a message to Malia.", "Tomasz")
 	app.composer.input.SetInput("my actual draft")
 	check("my actual draft", "Write a message")
 }

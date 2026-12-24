@@ -57,6 +57,21 @@ func readViewerFile(ctx context.Context, files shellport.ClientFiles, path strin
 	return stageViewerFile(ctx, read, opts)
 }
 
+// missingViewerFile returns an error only when the file does not exist. The
+// viewer explains every other failure in its pane.
+func missingViewerFile(ctx context.Context, files shellport.ClientFiles, path string, external bool) error {
+	var err error
+	if ranges, ok := files.(shellport.LargeFiles); ok {
+		_, _, _, err = coreRangeReader(ranges, path, external)(ctx, 0, 1, "")
+	} else if files == nil {
+		_, err = os.Stat(path)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 func stageViewerFile(ctx context.Context, read pdfdoc.RangeReader, opts viewerInput) (*viewerFile, error) {
 	const chunk = coreprotocol.MaxRangeRead
 	first, total, version, err := read(ctx, 0, chunk, "")

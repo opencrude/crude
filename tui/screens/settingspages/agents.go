@@ -786,15 +786,19 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		if c.stackActions {
 			firstAction--
 		}
+		tableBottom := firstAction - footerGap
+		if c.collectionSummary() != "" {
+			tableBottom--
+		}
 		// The table spans the search width unless it needs the scrollbar,
 		// like every other Settings collection.
-		tableH := max(1, firstAction-4)
+		tableH := max(0, tableBottom-2)
 		tableW := w
 		if c.listScroll.NeededForViewport(tableH - 1) {
 			tableW = max(1, w-2)
 		}
 		c.table.Layout(ctx, ui.Rect{Y: 2, W: tableW, H: tableH})
-		c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: 3, W: ui.ScrollbarWidth, H: max(1, firstAction-5)})
+		c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: 3, W: ui.ScrollbarWidth, H: max(0, tableH-1)})
 		if !c.listScroll.Needed() {
 			c.listScroll.Layout(ctx, ui.Rect{})
 		}
@@ -808,25 +812,27 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 }
 func (c *agentCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := c.Bounds()
-	if r.Empty() {
+	if r.Empty() || c.draft != nil {
 		return
 	}
-	if c.draft == nil && c.notice == "" && len(c.table.Columns()) == 1 {
+	if text, y := c.collectionSummary(), c.bar.Bounds().Y-footerGap-1; text != "" && y >= c.table.Bounds().Y {
+		buf.WriteString(ox+r.X, oy+r.Y+y, rendering.TruncateVisual(text, r.W, "…"), c.owner.tokens.Color(ui.ColorMuted), c.owner.tokens.Color(pageSurface), 0)
+	}
+}
+
+func (c *agentCatalog) collectionSummary() string {
+	if c.notice != "" {
+		return c.notice
+	}
+	if len(c.table.Columns()) == 1 {
 		if row, ok := c.table.Selected(); ok && len(row.Cells) >= 3 {
-			detail := row.Cells[1].Text + " · " + row.Cells[2].Text
 			if row.Cells[1].Text == "Not chosen" {
-				detail = "Choose an account in Edit."
+				return "Choose an account in Edit."
 			}
-			buf.WriteString(ox+r.X, oy+r.Y+c.table.Bounds().Y+c.table.Bounds().H, rendering.TruncateVisual(detail, r.W, "…"), c.owner.tokens.Color(ui.ColorMuted), c.owner.tokens.Color(pageSurface), 0)
+			return row.Cells[1].Text + " · " + row.Cells[2].Text
 		}
 	}
-	if c.notice != "" && c.draft == nil {
-		row := r.H - 2
-		if c.stackActions {
-			row--
-		}
-		buf.WriteString(ox+r.X, oy+r.Y+row, rendering.TruncateVisual(c.notice, r.W, "…"), c.owner.tokens.Color(ui.ColorMuted), c.owner.tokens.Color(pageSurface), 0)
-	}
+	return ""
 }
 func (c *agentCatalog) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if c.owner != nil && c.owner.model != nil && c.owner.model.locked() {

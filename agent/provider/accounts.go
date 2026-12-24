@@ -145,6 +145,9 @@ func (m *AccountManager) replaceLocked(accounts map[string]Account) {
 }
 
 func sameAccountCredentials(a, b Account) bool {
+	if !reflect.DeepEqual(a.Connection.OpenRouter, b.Connection.OpenRouter) {
+		return false
+	}
 	if a.ProviderID != b.ProviderID || a.APIKey != b.APIKey || (a.OAuth == nil) != (b.OAuth == nil) || a.Connection.ProviderURL != b.Connection.ProviderURL || a.Connection.AuthType != b.Connection.AuthType || a.Connection.AuthHeader != b.Connection.AuthHeader || a.Connection.APIStandard != b.Connection.APIStandard || !reflect.DeepEqual(a.Connection.Headers, b.Connection.Headers) || !reflect.DeepEqual(a.Connection.ExtraBody, b.Connection.ExtraBody) {
 		return false
 	}
@@ -191,6 +194,10 @@ func (m *AccountManager) Bind(p *Provider, accountID string) error {
 	}
 	// Never lend credentials to a provider constructed for another endpoint or
 	// authentication contract after the account connection changed.
+	if !reflect.DeepEqual(p.openRouter, slot.account.Connection.OpenRouter) {
+		m.mu.RUnlock()
+		return fmt.Errorf("account %q routing changed. Try again with the current settings", accountID)
+	}
 	protocol, _ := canonicalProtocolID(slot.account.Connection.APIStandard)
 	if slot.account.Connection.ProviderURL != "" && (p.BaseURL != slot.account.Connection.ProviderURL || p.authType != slot.account.Connection.AuthType || p.authHeader != slot.account.Connection.AuthHeader || p.ProtocolID() != protocol) {
 		m.mu.RUnlock()

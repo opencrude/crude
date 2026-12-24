@@ -219,50 +219,32 @@ func TruncateMiddleVisual(s string, maxW int, marker string) string {
 	if maxW <= 0 {
 		return ""
 	}
-	if VisibleWidth(plain) <= maxW {
+	total := PlainWidth(plain)
+	if total <= maxW {
 		return plain
 	}
 	markerW := VisibleWidth(marker)
 	if markerW >= maxW {
 		return TruncateVisual(marker, maxW, "")
 	}
-	type segment struct {
-		text  string
-		width int
-	}
-	var segments []segment
-	rest := plain
-	var state byte
-	for len(rest) > 0 {
-		cluster, width, _, nextState := ansi.DecodeSequence(rest, state, nil)
+	// Find both byte boundaries in one forward walk. Holding every cluster
+	// in a slice made clipping a long ID allocate in proportion to its size.
+	available := maxW - markerW
+	leftBudget := (available + 1) / 2
+	rightColumn := total - (available - leftBudget)
+	leftEnd, rightStart, col := 0, 0, 0
+	for rightStart < len(plain) && col < rightColumn {
+		cluster, width := FirstGrapheme(plain[rightStart:])
 		if cluster == "" {
 			break
 		}
-		segments = append(segments, segment{text: cluster, width: width})
-		rest = rest[len(cluster):]
-		state = nextState
+		rightStart += len(cluster)
+		col += width
+		if col <= leftBudget {
+			leftEnd = rightStart
+		}
 	}
-	available := maxW - markerW
-	leftBudget := (available + 1) / 2
-	rightBudget := available - leftBudget
-	var left, right strings.Builder
-	leftWidth := 0
-	leftEnd := 0
-	for leftEnd < len(segments) && leftWidth+segments[leftEnd].width <= leftBudget {
-		left.WriteString(segments[leftEnd].text)
-		leftWidth += segments[leftEnd].width
-		leftEnd++
-	}
-	rightStart := len(segments)
-	rightWidth := 0
-	for rightStart > leftEnd && rightWidth+segments[rightStart-1].width <= rightBudget {
-		rightStart--
-		rightWidth += segments[rightStart].width
-	}
-	for i := rightStart; i < len(segments); i++ {
-		right.WriteString(segments[i].text)
-	}
-	return left.String() + marker + right.String()
+	return plain[:leftEnd] + marker + plain[rightStart:]
 }
 
 func ApplySelection(line string, startCol, endCol int) string {

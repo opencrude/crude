@@ -1738,7 +1738,7 @@ func (a *actor) startJob(command actorCommand) bool {
 	if clearMethod {
 		service, finish, err := a.prepareClearService(request)
 		if err != nil {
-			return fail(rpccall.Fault(request, "session_clear_failed", err.Error()))
+			return fail(sessionClearFault(request, err))
 		}
 		if finish != nil {
 			historyFinish = func() { a.clearingSession = false }
@@ -1874,14 +1874,7 @@ func (a *actor) startJob(command actorCommand) bool {
 					return rpccall.Fault(request, "stale_generation", "agent owner changed during close")
 				}
 				if node.Parent == nil && owner != nil {
-					if owner.Incognito {
-						for c := range a.subscribers {
-							if c.Owner == a.creators[owner.SessionID].owner {
-								c.forgetPrivate(owner.SessionID)
-							}
-						}
-					}
-					delete(a.creators, owner.SessionID)
+					a.forgetSessionCreator(owner.SessionID)
 				}
 				a.ws.ForgetAgentInventory(input.AgentID)
 				a.broadcast(coreprotocol.Change{Agents: []string{input.AgentID}, Sessions: node.Parent == nil})

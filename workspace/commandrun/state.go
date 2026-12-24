@@ -10,7 +10,7 @@ import (
 
 type asyncCmdState struct {
 	cmd              *exec.Cmd
-	output           bytes.Buffer
+	output           bytes.Buffer // append-only: snapshots may read a fixed prefix after unlocking
 	cancel           context.CancelFunc
 	info             Info
 	logs             *jobLogs
@@ -28,6 +28,6 @@ type asyncCmdState struct {
 	noticeBytes    int
 	tree           *ownedCommandTree
 	settleObserver func(Info)
-	settleOnce     sync.Once
+	settleClaimed  bool // under mu: reported inline or claimed for publication
 	processSettled bool
 }

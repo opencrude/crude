@@ -1,19 +1,20 @@
 # Show every agent's work in the Background jobs deck
 
-> Status: Current open user request. The cross-agent view is not implemented.
+> Status: Current follow-up. [Workspace → Jobs](../reference/background-commands.md)
+> shows commands across sessions. The automatic table remains in the session
+> deck. Search and collapsible groups are still open.
 
 ## Report and reproduction
 
 Start a long command in one agent and an MCP activation in another. Switch
 to a third agent with no jobs. The deck follows the agent's own projection.
-There is no single place to find both jobs, see who owns them and inspect
-their progress. Switching conversations to look for work does not scale to
-thousands of jobs.
+The footer job count now opens both jobs in Workspace. A long list still
+needs search and grouping to avoid paging through unrelated work.
 
 ## Required outcome
 
-Extend the existing **Background jobs** deck, not a second dashboard. Give
-it two independently collapsible sections:
+Keep the shared session deck. Extend the **Workspace → Jobs** table with
+two independently collapsible sections:
 
 - **Current agent** — the selected agent's jobs.
 - **Other agents** — all remaining jobs visible to this shell in the
@@ -31,7 +32,7 @@ Use the retained job inventory, not just mounted conversations. Offer one
 search across both sections by agent, job name, command or handle. Keep
 progress and counts accurate while collapsed. Preserve each section's
 disclosure state, the query, focus and scroll anchor during updates.
-Opening the deck must not switch agents or take focus from the composer.
+Automatic deck updates must not switch agents or take focus from the composer.
 
 ## Acceptance tests
 

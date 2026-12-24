@@ -991,6 +991,26 @@ func (v *View) TopOffset() int {
 	return base
 }
 
+// VisibleOffsets is the part of the text that the view shows.
+func (v *View) VisibleOffsets() (first, last int) {
+	first = v.TopOffset()
+	if !v.ready() || v.tree == nil || v.height <= 0 {
+		return first, first
+	}
+	p := v.normalize(v.top)
+	for range v.height - 1 {
+		next, ok := v.next(p)
+		if !ok {
+			return first, len(v.src)
+		}
+		p = next
+	}
+	if rows := v.rows(p.block); p.row < len(rows) && rows[p.row].stops {
+		return first, v.base(p.block) + int(rows[p.row].start)
+	}
+	return first, v.blockEnd(p.block)
+}
+
 // ScrollToOffset puts the row that shows offset at the top, as far as the
 // end of the document allows. The caret does not move.
 func (v *View) ScrollToOffset(offset int) {

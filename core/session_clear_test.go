@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,41 @@ import (
 	"crude/types/statuscenter"
 	"crude/workspace"
 )
+
+func TestSessionClearReviewBindsPrivacyAndCreator(t *testing.T) {
+	r := newInvocationRuntime(t)
+	t.Cleanup(func() { _ = r.Close() })
+	root := t.TempDir()
+	c, ws := resourceConnection(t, r, root, "creator")
+	var agent workspace.NewSessionResult
+	decodeResource(t, callCore(t, c, "new", ws, coreprotocol.NewSession, coreprotocol.InvocationSessionRequest{Incognito: true}), &agent)
+	input := coreprotocol.SessionClearRequest{SessionID: agent.SessionID}
+	var plan coreprotocol.SessionClearPlan
+	decodeResource(t, callCore(t, c, "preview", ws, coreprotocol.SessionClearPreview, input), &plan)
+	if !plan.Incognito || plan.Token == "" || plan.Keep.KeepMemory || plan.Keep.KeepBoard {
+		t.Fatalf("wrong private review: %+v", plan)
+	}
+	input.Token = plan.Token
+	payload, err := testPayload(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(client *Connection, id, want string) {
+		t.Helper()
+		out := client.Call(t.Context(), coreprotocol.Request{Owner: client.Owner, ID: id, WorkspaceID: ws, Method: coreprotocol.SessionClearApply, Payload: payload})
+		if out.Error == nil || !strings.Contains(out.Error.UserText(), want) {
+			t.Fatalf("expected refusal %q, got %v", want, out.Error)
+		}
+	}
+	peer, _ := resourceConnection(t, r, root, "other")
+	refused(peer, "different-window", "Incognito")
+	callCore(t, c, "ordinary", ws, coreprotocol.SessionIncognito, coreprotocol.IncognitoRequest{SessionID: agent.SessionID})
+	refused(c, "changed", "changed")
+	decodeResource(t, callCore(t, c, "verify", ws, coreprotocol.SessionClearPreview, coreprotocol.SessionClearRequest{SessionID: agent.SessionID}), &plan)
+	if plan.Incognito || plan.Token == input.Token {
+		t.Fatal("privacy change did not invalidate the clear review")
+	}
+}
 
 func TestSessionClearCommitsExactReviewedCleanup(t *testing.T) {
 	for _, keep := range []bool{false, true} {

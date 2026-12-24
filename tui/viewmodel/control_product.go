@@ -44,8 +44,20 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 	if !reflect.DeepEqual(d, msg.Envelope.Descriptor) {
 		return fail(control.Stale, "product descriptor changed")
 	}
+	target := port.ControlIdentity()
+	if r.Target.SessionID != "" {
+		// An agent's request always carries its session. The shell has no
+		// session of its own, so check that this one is still here.
+		if m.ws.SessionsByID()[r.Target.SessionID] == nil {
+			return fail(control.Unavailable, "bound session unavailable")
+		}
+		target.SessionID = r.Target.SessionID
+	}
+	if strings.HasPrefix(r.CommandID, "reader.") {
+		return m.handleReaderControl(msg, d, target), true
+	}
 	s := m.inspectShell()
-	current := control.Current{Target: port.ControlIdentity(), Preconditions: control.Preconditions{Revision: &s.Revision, OpenEpoch: &s.OpenEpoch}}
+	current := control.Current{Target: target, Preconditions: control.Preconditions{Revision: &s.Revision, OpenEpoch: &s.OpenEpoch}}
 	composer := strings.HasPrefix(r.CommandID, "composer.") || r.CommandID == "capability.picker"
 	if composer {
 		if err := m.productComposerOwner(r); err != nil {
@@ -339,6 +351,8 @@ func (m *App) finishProductControl(done shellControlDoneMsg) (tea.Cmd, bool) {
 		result.State = control.Admitted
 	case inputAdmissionMsg:
 		return m.finishComposerProduct(done, completion), true
+	case readerWork:
+		return m.finishReader(done, completion), true
 	default:
 		return nil, false
 	}

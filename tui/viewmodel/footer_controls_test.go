@@ -182,7 +182,7 @@ func TestBoardAndMemoryLiveInsideWorkspace(t *testing.T) {
 	app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Unread before opening Workspace"})
 	app.View()
 	r, ok := app.footerSegmentRect("workspace")
-	if !ok || !strings.Contains(rowText(app, r.Y), "Workspace (1)") {
+	if _, mounted := app.footerSegmentRect("workspace.notices"); !ok || !mounted || strings.Contains(rowText(app, r.Y), "Workspace (") {
 		t.Fatal("no unread count on Workspace")
 	}
 	rowJourneyClick(t, app, r.X+1, r.Y, tea.MouseLeft)

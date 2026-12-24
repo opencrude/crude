@@ -219,9 +219,11 @@ Rules:
   (`ui.VirtualList.SetBottomGravity(true)`, set by `shellchat.New`) so the
   transcript remains attached to the input prompt. Guarded by
   `TestAgentView_ShortChatAnchorsToBottom`.
-- **Input shell is clamped to the footer:** `computeContentLayout`
-  caps the full composer at one third of its available column, with the text
-  viewport growing from one to at most six rows. The remaining footer/deck/tab
+- **Input shell is clamped to the footer:** `mainPaneLayout.configureAgent`
+  caps the composer at one third of its available column, with the text
+  viewport growing from one to at most six rows. When the slash list opens
+  without a session deck, the composer can use half the column to show
+  neighboring commands. The remaining footer/deck/tab
   clamp still applies on tiny grids (one chat row minimum). The old layer
   surfaces masked oversized inputs with the status surface's higher z-order; the root host
   paints status FIRST in tree order, so an unclamped shell painted its rows
@@ -317,9 +319,10 @@ Rules:
   do it by default; floating popups keep rules bounded. The Form paints into a
   buffer that reserves the left spill (`off = -min(0, ruleX)`) and blits shifted,
   so rules can start in the left padding without moving field geometry.
-- **Readable-width panels:** `PanelEntry.Width = PanelReadableWidth` (session
-  settings) clamps content via `ui.ReadableWidth` (≥200 → 1/3, ≥110 → 1/2, else
-  full), left-aligned in the padded column; the parent enforces it.
+- **Panel widths:** Session Settings uses the padded pane, not a fraction of
+  it. Compact tables size columns to their content and leave extra room before
+  the last control. The model picker measures the full catalog, not just
+  filtered matches. `PanelReadableWidth` remains an opt-in for reading panels.
 - **Compact form tables:** `planCompactTable` caps the label→value bonus
   (`TableMaxLabelGapBonus`) and spends the rest before the trailing meta column;
   a `TableMinGap` gutter always separates the last column from the nav chevron.

@@ -255,9 +255,6 @@ func TestAgentsIconIsRobotNotCogs(t *testing.T) {
 	if got := ViewAgents.Icon(true); got != "\U000f06a9" {
 		t.Fatalf("nerd-font agents icon=%q want nf-md-robot", got)
 	}
-	if got := SettingsIcon(true); got != "\ueb51" {
-		t.Fatalf("nerd-font settings icon=%q want nf-cod-gear", got)
-	}
 }
 
 func TestCountBadgesAreReadableAndRaised(t *testing.T) {
@@ -473,6 +470,9 @@ func TestRailSwitchesWithTheHostFont(t *testing.T) {
 			want := rune("FAWRS"[i])
 			if nerd {
 				want = []rune(v.Icon(true))[0]
+				if v == ViewSettings {
+					want = '\uf013' // filled nf-fa-gear, like the folder and briefcase
+				}
 			}
 			if got := buf.Get(iconCol, y).Char; got != want {
 				t.Fatalf("nerd=%t %s=%q want %q", nerd, v.Label(), got, want)

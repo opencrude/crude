@@ -160,6 +160,10 @@ func (l *local) PrepareDraftAccountModels(account provider.Account, baseURL, sta
 	return l.ws.PrepareDraftAccountModels(account, baseURL, standardID)
 }
 
+func (l *local) PrepareOpenRouterDirectory(account provider.Account, model string) func(context.Context) (provider.OpenRouterDirectory, error) {
+	return l.ws.PrepareOpenRouterDirectory(account, model)
+}
+
 func (l *local) PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error) {
 	return l.ws.PreparePlanUsage(accountID, read)
 }

@@ -396,7 +396,11 @@ func (s *Screen) fitRight(width int, separator string) []Segment {
 	for i, seg := range all {
 		if i == first {
 			mark := ui.DropdownChevron(s.tokens)
-			folded = append(folded, Segment{Text: "Agent " + mark, Short: "⋯", Role: ui.ColorMuted, Tooltip: "Agent settings", Action: AgentAction, TargetID: seg.TargetID, Priority: -1})
+			label, short := "Agent "+mark, "⋯"
+			if slices.ContainsFunc(all, func(s Segment) bool { return s.Action == EffortAction && s.Short == "∞" }) {
+				label, short = "∞ Agent "+mark, "∞"
+			}
+			folded = append(folded, Segment{Text: label, Short: short, Role: ui.ColorMuted, Tooltip: "Agent settings", Action: AgentAction, TargetID: seg.TargetID, Priority: -1})
 		}
 		if !isChoice(seg) {
 			folded = append(folded, seg)

@@ -66,7 +66,7 @@ func FormatCommandPage(page commandrun.OutputPage) string {
 	}
 	if page.Output == "" {
 		if page.Descriptor.Status == commandrun.AsyncRunning {
-			result.Retrieval += "No new bytes yet; the command is still running, so wait for natural progress before one later read."
+			result.Retrieval += "No new bytes yet; the command is still running. Its outcome arrives automatically. Do not poll."
 		} else {
 			result.Retrieval += "Output is complete; no bytes exist in this range."
 		}

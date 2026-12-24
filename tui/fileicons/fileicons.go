@@ -15,8 +15,9 @@ import (
 const (
 	Folder     = "\uf07b"
 	OpenFolder = "\uf07c"
-	// SettingsGear is the other fixed reference for the rail's painted icon axis.
-	SettingsGear = "\ueb51"
+	// SettingsGear is the filled Font Awesome gear, paired with Folder
+	// when measuring the activity rail's painted icon axis.
+	SettingsGear = "\uf013"
 )
 
 // NerdFont applies an explicit choice or uses the process-wide font probe.

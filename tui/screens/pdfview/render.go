@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -15,6 +16,7 @@ import (
 	"crude/tui/pdfdoc"
 	"crude/tui/recolor"
 	"crude/tui/rendering"
+	"crude/tui/theme"
 )
 
 // Msg carries a worker's result, or a step of a scroll animation, to the
@@ -40,12 +42,17 @@ const (
 	markMatch markKind = iota
 	markCurrent
 	markSelection
+	markSaved
+	markGuest // the frame of an agent's place
+	markDrawing
 )
 
 // mark is a highlight rectangle in document pixels.
 type mark struct {
 	x0, y0, x1, y1 int
 	kind           markKind
+	art            *artwork // the picture of a markDrawing
+	tint           uint8    // the crayon of a saved highlight, from one
 }
 
 // tileKey names one picture: a tile of one layout with its highlights.
@@ -83,6 +90,7 @@ type tileJob struct {
 	cells       image.Point
 	key         tileKey
 	rect        image.Rectangle // in document pixels, with the extra cell
+	whole       image.Rectangle // the tile, when rect is one of its bands
 	band        image.Rectangle // viewport-aligned group of tiles
 	scale       float64
 	pages       []pagePart
@@ -101,8 +109,9 @@ type pagePart struct {
 // dark page that pages made for paper adapt to; it does not adapt when the
 // theme is light or the user keeps the original colors.
 type palette struct {
-	bg, edge, match, current, selection color.RGBA
-	page                                recolor.Theme
+	bg, edge, match, current, selection, saved, guest color.RGBA
+	inks                                              [theme.InkCount]color.RGBA
+	page                                              recolor.Theme
 }
 
 type textJob struct{ page int }
@@ -317,7 +326,7 @@ func (r *renderer) drawTile(ctx context.Context, j *tileJob) *tile {
 		return &tile{key: j.key, err: pdfdoc.ErrDamaged}
 	}
 	if j.clean != nil {
-		return j.drawHighlights(ctx)
+		return r.drawHighlights(ctx, j)
 	}
 	key := j.rasterKey(r.content)
 	base, err := r.library.tiles.Load(ctx, key, func(ctx context.Context) (*raster, error) {
@@ -332,7 +341,9 @@ func (r *renderer) drawTile(ctx context.Context, j *tileJob) *tile {
 	}
 	if len(j.marks) > 0 {
 		// The cell preview has no separate native highlight layer.
-		base = j.tinted(base.pixels, image.Point{})
+		if base, err = r.tinted(ctx, j, base.pixels, image.Point{}); err != nil {
+			return nil
+		}
 	}
 	pic, err := base.prepare(ctx, j.protocol, j.cells)
 	if ctx.Err() != nil {
@@ -358,27 +369,138 @@ func (r *raster) prepare(ctx context.Context, protocol tea.ImageProtocol, cells 
 	return pic, nil
 }
 
-func (j *tileJob) tinted(clean *image.RGBA, source image.Point) *raster {
+// maxWholeDrawing is the largest drawing kept in one piece for every tile.
+// Closer zooms draw only the part that each tile shows.
+const maxWholeDrawing = 4 << 20
+
+func (r *renderer) artPixels(ctx context.Context, a *artwork, tile image.Rectangle, page recolor.Theme) (*image.NRGBA, error) {
+	size := a.box.Size()
+	region := image.Rectangle{Max: size}
+	if a.live || size.X > maxWholeDrawing/size.Y {
+		region = region.Intersect(tile.Sub(a.box.Min))
+	}
+	if a.live {
+		// The stroke under the pointer changes with each motion.
+		pic, err := a.Draw(ctx, size, region)
+		if err == nil {
+			page.Filter().NRGBA(pic, pic.Rect)
+		}
+		return pic, err
+	}
+	key := fmt.Sprintf("%s/%v/%v/%s", a.key, size, region, page.Key())
+	pic, err := r.library.art.Load(ctx, key, func(ctx context.Context) (*image.NRGBA, error) {
+		pic, err := a.Draw(ctx, size, region)
+		if err == nil {
+			// Drawings are ink on paper, like the page they lie on.
+			page.Filter().NRGBA(pic, pic.Rect)
+		}
+		return pic, err
+	})
+	if err != nil && ctx.Err() == nil {
+		r.library.art.Forget(key)
+	}
+	return pic, err
+}
+
+// artTheme is how a drawing adapts to a dark page. It follows the paper that
+// it lies on: a scan or a photograph that keeps its own colors keeps those of
+// the ink on it. A colorful illustration always keeps its own.
+func (r *renderer) artTheme(ctx context.Context, j *tileJob, a *artwork) recolor.Theme {
+	if !j.colors.page.Dark() || a.own {
+		return recolor.Theme{}
+	}
+	center := a.box.Min.Add(a.box.Size().Div(2))
+	for _, part := range j.pages {
+		if !center.In(part.box) {
+			continue
+		}
+		pictures, err := r.photos(ctx, part.page)
+		if err != nil {
+			break
+		}
+		for i := range pictures {
+			p := &pictures[i]
+			if center.Sub(part.box.Min).In(p.bounds(j.scale)) && p.treat(nil, image.Rectangle{}, r.wholePicture(ctx, part.page)) == recolor.Keep {
+				return recolor.Theme{}
+			}
+		}
+	}
+	return j.colors.page
+}
+
+// wholePicture returns how to draw all of one picture of a page, small.
+func (r *renderer) wholePicture(ctx context.Context, page int) func(pdfdoc.Box) *image.RGBA {
+	return func(b pdfdoc.Box) *image.RGBA {
+		const side = 256
+		scale := min(1, side/max(1, b.X1-b.X0, b.Y1-b.Y0))
+		box := (&photo{box: b}).bounds(scale)
+		if box.Empty() {
+			return nil
+		}
+		out := image.NewRGBA(image.Rectangle{Max: box.Size()})
+		fill(out, out.Rect, paper)
+		if r.doc.Render(ctx, page, scale, box, out, image.Point{}) != nil {
+			return nil
+		}
+		return out
+	}
+}
+
+// tinted adds a tile's marks to clean pixels. Drawings go on the paper
+// first, so a highlight or selection tints them like printed ink. An error
+// means the work was cancelled.
+func (r *renderer) tinted(ctx context.Context, j *tileJob, clean *image.RGBA, source image.Point) (*raster, error) {
 	pixels := image.NewRGBA(image.Rectangle{Max: j.rect.Size()})
 	draw.Draw(pixels, pixels.Rect, clean, source, draw.Src)
+	drawn := false
+	for _, m := range j.marks {
+		if m.art == nil {
+			continue
+		}
+		pic, err := r.artPixels(ctx, m.art, j.whole, r.artTheme(ctx, j, m.art))
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			continue // a damaged drawing never hides its page
+		}
+		part := image.Rect(m.x0, m.y0, m.x1, m.y1)
+		draw.Draw(pixels, part.Sub(j.rect.Min), pic, part.Min.Sub(m.art.box.Min), draw.Over)
+		drawn = true
+	}
+	if drawn {
+		clean, source = &image.RGBA{Pix: slices.Clone(pixels.Pix), Stride: pixels.Stride, Rect: pixels.Rect}, image.Point{}
+	}
 	dark := j.colors.page.Dark()
 	for _, m := range j.marks {
+		if m.art != nil {
+			continue
+		}
 		c := j.colors.match
 		switch m.kind {
+		case markSaved:
+			c = j.colors.saved
+			if m.tint > 0 && m.tint <= theme.InkCount {
+				c = j.colors.inks[m.tint-1]
+			}
 		case markCurrent:
 			c = j.colors.current
 		case markSelection:
 			c = j.colors.selection
+		case markGuest:
+			at := image.Rect(m.x0, m.y0, m.x1, m.y1).Sub(j.rect.Min)
+			draw.Draw(pixels, at, image.NewUniform(j.colors.guest), image.Point{}, draw.Src)
+			continue
 		}
 		highlight(pixels, clean, source, image.Rect(m.x0, m.y0, m.x1, m.y1).Sub(j.rect.Min), c, dark)
 	}
-	return &raster{pixels: pixels}
+	return &raster{pixels: pixels}, nil
 }
 
 // Keep short highlights in one placement. For a longer selection, stripe
 // on fixed cell boundaries so only the moving end needs quantization and
 // transmission. All bands commit together under the same tile key.
-func (j *tileJob) drawHighlights(ctx context.Context) *tile {
+func (r *renderer) drawHighlights(ctx context.Context, j *tileJob) *tile {
 	t := &tile{key: j.key, clean: j.clean, tilePixels: j.clean.tilePixels}
 	full, _ := j.highlightPatch()
 	ch := j.rect.Dy() / j.cells.Y
@@ -410,8 +532,10 @@ func (j *tileJob) drawHighlights(ctx context.Context) *tile {
 			}
 		}
 		if pic.image == nil {
-			base := patch.tinted(j.clean.pixels, patch.rect.Min.Sub(j.rect.Min))
-			var err error
+			base, err := r.tinted(ctx, &patch, j.clean.pixels, patch.rect.Min.Sub(j.rect.Min))
+			if err != nil {
+				return nil
+			}
 			pic, err = base.prepare(ctx, j.protocol, patch.cells)
 			if ctx.Err() != nil {
 				return nil
@@ -479,8 +603,8 @@ func (r *renderer) paintTile(ctx context.Context, j *tileJob) (*raster, error) {
 
 // Adapt the unmarked strip once, before cutting it into terminal tiles. In
 // particular, the edge of a highlight patch is never the edge of a picture.
-func adaptSheet(sheet *image.RGBA, images []photo, scale float64, theme recolor.Theme) {
-	filter := theme.Filter()
+func adaptSheet(sheet *image.RGBA, images []photo, scale float64, page recolor.Theme, whole func(pdfdoc.Box) *image.RGBA) {
+	filter := page.Filter()
 	var keep, backdrops []image.Rectangle
 	for i := range images {
 		p := &images[i]
@@ -488,7 +612,7 @@ func adaptSheet(sheet *image.RGBA, images []photo, scale float64, theme recolor.
 		if !box.Overlaps(sheet.Rect) {
 			continue
 		}
-		treatment := p.sample(sheet, box)
+		treatment := p.treat(sheet, box, whole)
 		if treatment != recolor.Adapt {
 			keep = append(keep, box)
 		}
@@ -519,11 +643,13 @@ func overlappingImage(box image.Rectangle, images []image.Rectangle) bool {
 	return false
 }
 
-// Each image is classified once, from the unmarked pixels of the first
-// sheet that shows it. No second PDFium render is needed for dark mode.
+// Each image is classified once, from the unmarked pixels of the first sheet
+// that shows it. A second, small PDFium render is needed only when that sheet
+// shows too little of it, such as the blank margin of a scan.
 type photo struct {
 	box       pdfdoc.Box
-	once      sync.Once
+	mu        sync.Mutex
+	decided   bool
 	treatment recolor.Treatment
 }
 
@@ -532,20 +658,35 @@ func (p *photo) bounds(scale float64) image.Rectangle {
 		int(math.Ceil(p.box.X1*scale)), int(math.Ceil(p.box.Y1*scale)))
 }
 
-func (p *photo) sample(sheet *image.RGBA, box image.Rectangle) recolor.Treatment {
-	p.once.Do(func() {
-		rect := box.Intersect(sheet.Rect)
-		if rect.Dx() < 4 || rect.Dy() < 4 {
-			return
+// treat decides how a picture adapts. A failed read decides nothing: the
+// picture keeps its colors until another sheet shows it.
+func (p *photo) treat(sheet *image.RGBA, box image.Rectangle, whole func(pdfdoc.Box) *image.RGBA) recolor.Treatment {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.decided {
+		return p.treatment
+	}
+	var analysis recolor.Analysis
+	enough := false
+	if sheet != nil {
+		if rect := box.Intersect(sheet.Rect); rect.Dx() >= 4 && rect.Dy() >= 4 {
+			analysis = recolor.Analyze(sheet, box)
+			// Never infer that a whole figure is flat paper from a sliver
+			// of empty margin in the first visible strip.
+			enough = !analysis.Solid || rect == box
 		}
-		analysis := recolor.Analyze(sheet, box)
-		// Never infer that a whole figure is flat paper from a sliver of
-		// empty margin in the first visible strip.
-		if analysis.Solid && rect != box {
-			return
+	}
+	if !enough {
+		if whole == nil {
+			return recolor.Keep
 		}
-		p.treatment = analysis.Treatment(false)
-	})
+		all := whole(p.box)
+		if all == nil {
+			return recolor.Keep
+		}
+		analysis = recolor.Analyze(all, all.Rect)
+	}
+	p.decided, p.treatment = true, analysis.Treatment(false)
 	return p.treatment
 }
 
@@ -595,7 +736,7 @@ func (r *renderer) renderPart(ctx context.Context, part pagePart, j *tileJob, cl
 			return nil, err
 		}
 		if j.colors.page.Dark() {
-			adaptSheet(page, pictures, j.scale, j.colors.page)
+			adaptSheet(page, pictures, j.scale, j.colors.page, r.wholePicture(ctx, part.page))
 		}
 		return page, ctx.Err()
 	})

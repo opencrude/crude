@@ -902,6 +902,7 @@ func (c *lspCatalog) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	shortActions := c.shortListActions()
 	c.SetBounds(r)
+	c.status = ui.Rect{}
 	if r.Empty() {
 		for _, child := range []ui.Component{c.filter, c.project, c.installed, c.all, c.rule, c.table, c.listScroll, c.form, c.formScroll, c.bar} {
 			child.Layout(ctx, ui.Rect{})
@@ -972,16 +973,22 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		gap = 1
 	}
 	c.table.SetColumnGap(gap)
-	statusY := max(0, h-actionRows-1)
-	c.status = ui.Rect{Y: statusY, W: w, H: 1}
-	tableH := max(1, h-actionRows-1-tableY)
+	tableBottom := h - actionRows
+	if actionRows > 0 {
+		tableBottom -= footerGap
+	}
+	if text, _ := c.collectionStatus(); text != "" && tableBottom > tableY {
+		tableBottom--
+		c.status = ui.Rect{Y: tableBottom, W: w, H: 1}
+	}
+	tableH := max(0, tableBottom-tableY)
 	// The table spans the toolbar's width unless it needs the scrollbar.
 	tableW := w
 	if c.listScroll.NeededForViewport(tableH - 1) {
 		tableW = max(1, w-2)
 	}
 	c.table.Layout(ctx, ui.Rect{Y: tableY, W: tableW, H: tableH})
-	c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: tableY + 1, W: ui.ScrollbarWidth, H: max(1, tableH-1)})
+	c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: tableY + 1, W: ui.ScrollbarWidth, H: max(0, tableH-1)})
 	if !c.listScroll.Needed() {
 		c.listScroll.Layout(ctx, ui.Rect{})
 	}
@@ -1008,12 +1015,12 @@ func (c *lspCatalog) columns(compact bool) []ui.TableColumn {
 
 func (c *lspCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := c.Bounds()
-	if r.Empty() {
+	if r.Empty() || c.inDetail() {
 		return
 	}
 	tokens := c.owner.tokens
 	bg := tokens.Color(pageSurface)
-	if c.draft == nil && c.detail == nil && len(c.table.Rows()) == 0 {
+	if len(c.table.Rows()) == 0 {
 		message := "Clear the search, or add a server for another language."
 		if c.installed.Checked() {
 			message = "Crude found no matching installed tools. Clear Installed to see all tools."
@@ -1023,17 +1030,26 @@ func (c *lspCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContex
 				message = "Crude has not finished checking this project. Choose Refresh."
 			}
 		}
-		c.owner.paintEmptyState(buf, ox+r.X, oy+r.Y+c.table.Bounds().Y+1, r.W, "No matching tools", message, bg)
+		table := c.table.Bounds()
+		c.owner.paintEmptyState(buf, ox+r.X+table.X, oy+r.Y+table.Y+1, table.W, table.H-1, "No matching tools", message, bg)
 	}
-	statusY, statusW := c.status.Y, c.status.W
-	if c.notice != "" && c.draft == nil {
-		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(c.notice, statusW, "…"), tokens.Color(ui.ColorError), bg, 0)
-	} else if notice := c.model().codeTools.notice; notice != "" && c.draft == nil && c.detail == nil {
-		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(notice, statusW, "…"), tokens.Color(ui.ColorMuted), bg, 0)
-	} else if inventory := c.model().codeTools.inventory; len(inventory.Tools) > 0 && c.draft == nil && c.detail == nil {
-		text := "Crude tools use " + codeToolSize(inventory.TotalBytes) + "."
-		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(text, statusW, "…"), tokens.Color(ui.ColorMuted), bg, 0)
+	if !c.status.Empty() {
+		text, ink := c.collectionStatus()
+		buf.WriteString(ox+r.X, oy+r.Y+c.status.Y, rendering.TruncateVisual(text, c.status.W, "…"), tokens.Color(ink), bg, 0)
 	}
+}
+
+func (c *lspCatalog) collectionStatus() (string, ui.SemanticColor) {
+	if c.notice != "" {
+		return c.notice, ui.ColorError
+	}
+	if notice := c.model().codeTools.notice; notice != "" {
+		return notice, ui.ColorMuted
+	}
+	if inventory := c.model().codeTools.inventory; len(inventory.Tools) > 0 {
+		return "Crude tools use " + codeToolSize(inventory.TotalBytes) + ".", ui.ColorMuted
+	}
+	return "", ui.ColorMuted
 }
 
 func (c *lspCatalog) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {

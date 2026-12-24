@@ -25,7 +25,7 @@ Text follows the writing rules in
   shown: **Trust folder**, **Workspace settings**.
 - Use **New workspace** on the welcome button, Home card, Recent Workspaces
   row and picker title. The picker confirmation is **Open Workspace** because
-  it opens the selected folder. Show the unread notice count on **Workspace** and its **Notices** tab, for example **Workspace (2)**. Omit a zero count.
+  it opens the selected folder. Show separate counts for unread notices and running jobs beside **Workspace** and on the corresponding tabs. Use **Notices 2** and **Jobs 3**, without parentheses. Use `@1` for one connected MCP server beside these counts. Omit a zero count.
 
 ## What to say
 
@@ -81,7 +81,9 @@ close this Crude window.” Offer **Copy draft text** only if it can copy the af
 draft. Do not state where the text is visible, or imply that it is saved.
 Keep the diagnostic reason in Notices without including the draft text.
 Error dialogs keep diagnostic text behind **Details**. Show the failed action
-and any safe recovery step before the user opens Details.
+and any safe recovery step before the user opens Details. If the diagnostic
+is the only explanation, direct the user to **Details** instead of showing
+an empty dialog.
 
 ## One owner for each message
 

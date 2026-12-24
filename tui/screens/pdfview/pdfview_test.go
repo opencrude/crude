@@ -188,14 +188,14 @@ func TestOpensAndShowsPagesAndStatus(t *testing.T) {
 	if h.s.openErr != nil {
 		t.Fatal(h.s.openErr)
 	}
-	if got := h.s.Status(); !strings.HasPrefix(got, "Test book · Page 1 of 30 · ") {
+	if got := h.s.Status(); !strings.HasPrefix(got, "Page 1 of 30 · ") || h.s.Title() != "Test book" {
 		t.Fatalf("status %q", got)
 	}
 	h.until("readable text", func() bool { return strings.Contains(screenText(h.paint()), "the quick brown fox") })
 	h.key("t")
 	h.until("tiles", h.visibleTilesDrawn)
 	got := screenText(h.paint())
-	if !strings.ContainsRune(got, '▀') || !strings.Contains(got, "Page 1 of 30") {
+	if !strings.ContainsRune(got, '▀') || strings.Contains(got, "Page 1 of 30") || h.s.viewport.Y != 0 {
 		t.Fatalf("drawn pane:\n%s", got)
 	}
 }
@@ -527,7 +527,7 @@ func TestPhoneSizedPaneKeepsStatusAndButtons(t *testing.T) {
 	h := mount(t, testpdf.Book(3).Bytes(), 36, 40)
 	h.opened()
 	got := screenText(h.paint())
-	if !strings.Contains(got, "Page 1 of 3") {
+	if !strings.Contains(h.s.Status(), "Page 1 of 3") || h.s.viewport.Y != 0 || h.s.viewport.H != 40 {
 		t.Fatalf("narrow pane:\n%s", got)
 	}
 	// Touch drag in the browser client arrives as wheel steps.

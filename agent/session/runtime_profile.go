@@ -322,6 +322,7 @@ func mergeCategoryConfig(base, override CategoryConfig) CategoryConfig {
 func copyConfig(src *Config) *Config {
 	dst := &Config{
 		SelectedAgent:   src.SelectedAgent,
+		persistentFor:   src.persistentFor,
 		AccountManager:  src.AccountManager,
 		Accounts:        src.Accounts,
 		TurnLogsEnabled: src.TurnLogsEnabled,

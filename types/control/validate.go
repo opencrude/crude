@@ -7,6 +7,9 @@ import (
 	"unicode/utf8"
 )
 
+// maxAttachments bounds the media that one result adds to a model request.
+const maxAttachments = 4
+
 func invalid(field, message string) *Fault {
 	return &Fault{Code: Invalid, Field: field, Message: message}
 }
@@ -275,6 +278,14 @@ func (r Result) Validate() *Fault {
 	}
 	for _, value := range r.ResourceIDs {
 		if f := id("resource_id", value, true); f != nil {
+			return f
+		}
+	}
+	if len(r.Attachments) > maxAttachments {
+		return invalid("attachments", "too many attachments")
+	}
+	for _, value := range r.Attachments {
+		if f := id("attachment", value, true); f != nil {
 			return f
 		}
 	}

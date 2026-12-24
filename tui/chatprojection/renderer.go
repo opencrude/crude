@@ -1436,7 +1436,7 @@ func (r *Renderer) prepareRender(width int) {
 	// The shellchat ScrollModel is authoritative. Apply the latest wheel/drag
 	// offset before selecting the retained items that need rendering.
 	r.syncScrollToVL()
-	_ = r.vl.RenderVisible(r.renderItem, width)
+	r.vl.RenderVisible(r.renderItem, width, r.autoScroll())
 
 	if r.extScroll == nil && r.paneScroll != nil {
 		r.paneScroll.SetContent(r.vl.TotalHeight())
@@ -2120,11 +2120,10 @@ func (r *Renderer) materializeOffscreen(width int) {
 	// estimates), settling in a few passes.
 	for range 4 {
 		before := r.vl.Revision()
-		_ = r.vl.RenderVisible(r.renderItem, width)
+		r.vl.RenderVisible(r.renderItem, width, r.autoScroll())
 		if r.autoScroll() {
 			r.vl.BuildIndex()
 			r.vl.ScrollToBottom()
-			_ = r.vl.RenderVisible(r.renderItem, width)
 		}
 		if r.vl.Revision() == before && !r.vl.indexDirty {
 			break

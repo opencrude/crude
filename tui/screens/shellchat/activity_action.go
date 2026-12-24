@@ -118,52 +118,24 @@ func (s *Screen) layoutReview(ctx ui.LayoutContext, width int) int {
 	return width - w - 1
 }
 
-// RunControls binds the activity row to a specific turn and workspace jobs view.
-type RunControls struct {
-	StopTarget      string
-	Jobs, Running   int
-	Open, Attention bool
-}
+// SetStopTarget binds the activity row to the exact turn it can stop.
+func (s *Screen) SetStopTarget(target string) { s.stopTarget = target }
 
-// SetRunControls updates the controls without adding a transcript row.
-func (s *Screen) SetRunControls(run RunControls) { s.run = run }
-
-func (s *Screen) layoutRunActions(ctx ui.LayoutContext, width int) int {
-	r := s.run
+func (s *Screen) layoutStop(ctx ui.LayoutContext, width int) int {
+	if s.stopTarget == "" {
+		return width
+	}
+	icon := ui.ActionIcon{Nerd: "\uf04d", Text: "Stop"}
 	nerd := s.tokens.NerdFont()
-	place := func(label, short, tip, id, target string, ink ui.SemanticColor, active bool) {
-		if rendering.VisibleWidth(label)+8 > width {
-			label = short
-		}
-		w := rendering.VisibleWidth(label) + 2
-		if w+2 > width {
-			return
-		}
-		style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ink, PadLeft: 1, Bold: true, Tooltip: tip}
-		if active {
-			style.Surface = ui.ColorSelection
-		}
-		s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, id, target, style)
-		width -= w + 1
+	label := icon.Prefix(nerd, "Stop")
+	if rendering.VisibleWidth(label)+8 > width {
+		label = icon.ForFont(nerd)
 	}
-	if r.StopTarget != "" {
-		icon := ui.ActionIcon{Nerd: "\uf04d", Text: "Stop"}
-		place(icon.Prefix(nerd, "Stop"), icon.ForFont(nerd), "Stop current run", "chat.stop", r.StopTarget, ui.ColorError, false)
+	w := rendering.VisibleWidth(label) + 2
+	if w+2 > width {
+		return width
 	}
-	if r.Jobs > 0 {
-		count := r.Running
-		if count == 0 {
-			count = r.Jobs
-		}
-		label := fmt.Sprintf("Jobs %d", count)
-		if r.Running == 0 {
-			label = fmt.Sprintf("Recent jobs %d", count)
-		}
-		ink := ui.ColorAccent2
-		if r.Attention {
-			ink = ui.ColorWarning
-		}
-		place(ui.TerminalIcon.Prefix(nerd, label), fmt.Sprintf("Jobs %d", count), "Background jobs", "chat.jobs", s.agentID, ink, r.Open)
-	}
-	return width
+	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorError, PadLeft: 1, Bold: true, Tooltip: "Stop current run"}
+	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, "chat.stop", s.stopTarget, style)
+	return width - w - 1
 }

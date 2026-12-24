@@ -8,6 +8,33 @@ import (
 	"crude/types/conversation"
 )
 
+func TestParallelCommandReadsAndWrites(t *testing.T) {
+	input := `{"tool_uses":[{"recipient_name":"functions.write_stdin","parameters":{"session_id":37,"chars":""}},{"recipient_name":"functions.write_stdin","parameters":{"session_id":41,"chars":"private text\n"}}]}`
+	body := `{"results":[{"recipient_name":"write_stdin","result":"{\"output\":\"first line\",\"exit_code\":0}"},{"recipient_name":"write_stdin","result":"{\"output\":\"ok\",\"exit_code\":0}"}]}`
+	for _, width := range []int{38, 160} {
+		r := newActivityRenderer()
+		r.SyncMessages([]conversation.ChatMessage{{InternalID: "batch", Role: "tool", ToolName: "multi_tool_use.parallel", ToolInput: input, Content: body, ToolStatus: "success", ToolPreviewPhase: "done"}}, 1, 0)
+		rows, _, _ := r.ExportMessageRows(width)
+		if len(rows) != 1 {
+			t.Fatalf("missing group at %d", width)
+		}
+		if width == 160 {
+			text := strings.Join(rows[0].Lines, "\n")
+			if !strings.Contains(text, "Sent input") || !strings.Contains(text, "Read command output") {
+				t.Errorf("group confused input with output: %s", text)
+			}
+		}
+		r.ToggleDisclosure(rows[0].ID)
+		r.ToggleDisclosure("batch:0")
+		rows, _, _ = r.ExportMessageRows(width)
+		text := strings.Join(rows[0].Lines, "\n")
+		if !strings.Contains(text, "Read output from command 37") || !strings.Contains(text, "Sent input to command 41") ||
+			!strings.Contains(text, "first line") || strings.Contains(text, "private text") || strings.Contains(text, "chars") {
+			t.Errorf("wrong command leaves at %d: %s", width, text)
+		}
+	}
+}
+
 func TestParallelUsesSameTreeAsIndividualTools(t *testing.T) {
 	input := `{"tool_uses":[{"recipient_name":"functions.execute_command","parameters":{"command":"git status --short"}},{"recipient_name":"functions.read_file","parameters":{"path":"a.go"}}]}`
 	body := `{"results":[{"recipient_name":"execute_command","result":"first line\nlast line","error":false},{"recipient_name":"read_file","result":"package main","error":false}]}`

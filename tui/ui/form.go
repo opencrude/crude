@@ -823,9 +823,17 @@ func (f *Form) NeedsFrame() bool {
 
 func (f *Form) handleField(index int, ctx EventContext, evt Event) EventResult {
 	height := f.contentHeight()
-	result := f.fields[index].Handle(ctx, evt)
+	field := f.fields[index]
+	// A pasted path can outgrow the reading measure without changing
+	// the row count. The clipboard target also comes through here.
+	resizable := field.control != nil && !field.compact && !field.field.ReadOnly
+	box := 0
+	if resizable {
+		box = field.boxWidth(field.Bounds().W)
+	}
+	result := field.Handle(ctx, evt)
 	f.syncFields()
-	if height != f.contentHeight() {
+	if height != f.contentHeight() || resizable && box != field.boxWidth(field.Bounds().W) {
 		// A validator can grow/shrink preceding siblings while typing. Keep the
 		// actual focused input visible, without snapping wheel-only scrolling.
 		f.ensureFocusedVisible()

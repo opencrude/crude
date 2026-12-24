@@ -20,12 +20,13 @@ type answerList struct {
 	*ui.VirtualList
 	bar *ui.ScrollbarControl
 	// surface is the fill of rows that are not selected or hovered.
-	surface ui.SemanticColor
-	items   []ui.ListItem
-	width   int
-	dirty   bool
-	reset   bool
-	offset  int
+	surface  ui.SemanticColor
+	items    []ui.ListItem
+	width    int
+	dirty    bool
+	reset    bool
+	offset   int
+	hoverRow int
 }
 
 type wrappedAnswer struct {
@@ -39,7 +40,7 @@ func newAnswerList(id ui.ComponentID, tokens *ui.TokenSet) *answerList {
 	list := ui.NewVirtualList(id, tokens)
 	list.SetSelectionAnchorsScroll(false)
 	list.SetOpaqueRowFill(false)
-	a := &answerList{VirtualList: list, surface: ui.ColorBg, width: -1, dirty: true}
+	a := &answerList{VirtualList: list, surface: ui.ColorBg, width: -1, hoverRow: -1, dirty: true}
 	list.SetRowPainter(a.paintRow)
 	a.bar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), list.Scroll(), tokens)
 	a.bar.SetPointerTargetSize(1)
@@ -68,6 +69,7 @@ func (a *answerList) SetItems(items []ui.ListItem) {
 	if !a.dirty {
 		a.offset = a.Scroll().Offset()
 	}
+	a.hoverRow = -1
 	a.items = items
 	a.dirty = true
 	if a.width > 0 {
@@ -169,7 +171,7 @@ func (a *answerList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 }
 
 func (a *answerList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	a.VirtualList.Paint(buf, ox, oy, ctx)
+	a.PaintWithHover(buf, ox, oy, ctx, a.hoverRow)
 	a.bar.Paint(buf, ox, oy, ctx)
 }
 
@@ -179,6 +181,14 @@ func (a *answerList) CancelPointerCapture() { a.bar.CancelPointerCapture() }
 func (a *answerList) PointerTextSelectable(x, _ int) bool { return x < a.bar.Bounds().X }
 
 func (a *answerList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.Kind == ui.EventMouseMotion {
+		a.hoverRow = ctx.LocalY
+		if a.bar.Bounds().Contains(ctx.LocalX, ctx.LocalY) {
+			a.hoverRow = -1
+		}
+	} else if evt.IsKey() || evt.Kind == ui.EventMouseWheel {
+		a.hoverRow = -1
+	}
 	if a.bar.IsDragging() || (evt.IsMouse() && a.bar.Bounds().Contains(ctx.LocalX, ctx.LocalY)) {
 		return a.bar.Handle(ui.ChildEventContext(ctx, a.bar.Bounds()), evt)
 	}
@@ -205,7 +215,7 @@ func (a *answerList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		case tea.KeyDown:
 			// Follow Tab past the last row: the write-in while answering,
 			// or the action bar when review hides the write-in.
-			if last := a.lastSelectable(); last < 0 || a.SelectedIndex() != last {
+			if last := a.lastSelectable(); last >= 0 && a.SelectedIndex() != last {
 				goto delegate
 			}
 			return focusTargetResult(InputID, true)
@@ -271,8 +281,13 @@ func (a *answerList) revealSelectionStart() {
 		// EnsureSelectedVisible's end alignment for a whole oversized item.
 		start := a.ItemStartRow(index)
 		scroll := a.Scroll()
-		if start < scroll.Offset() || start >= scroll.Offset()+scroll.Viewport() {
-			scroll.ScrollTo(start)
+		if start >= scroll.Offset()+scroll.Viewport() {
+			// Bring the next row in at the bottom, not the top. Fit as many
+			// wrapped lines as possible without hiding the start of the row.
+			height := min(a.VirtualList.Items()[index].Height, scroll.Viewport())
+			scroll.EnsureVisible(start + height - 1)
+		} else {
+			scroll.EnsureVisible(start)
 		}
 	}
 }
@@ -281,6 +296,11 @@ func (a *answerList) paintRow(buf *surface.CellBuffer, x, y, width int, item ui.
 	row, ok := item.Payload.(wrappedAnswer)
 	if !ok || tokens == nil || width <= 0 {
 		return
+	}
+	// The choice glyph records the answer. A highlight only denotes current
+	// focus or a live pointer, never the old cursor behind the write-in.
+	if state == ui.StateSelected {
+		state = ui.StateDefault
 	}
 	fg, bg := tokens.Color(ui.ColorFg), tokens.Color(a.surface)
 	if row.source.Selectable() && state != ui.StateDefault && state != ui.StateDisabled && (row.source.Detail == "" || localRow < row.labelRows) {

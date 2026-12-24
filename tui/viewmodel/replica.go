@@ -68,6 +68,15 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 	if arrival != nil && arrival.kind == runningAgents {
 		commands = append(commands, m.revealWorkspaceResources(arrival))
 	}
+	// Retire removed owners before installing notices for replacement sessions.
+	if applied.SessionsChanged {
+		for session := range m.sessions.projections.items {
+			if m.ws.SessionsByID()[session.SessionID] != session {
+				m.sessions.projections.Remove(session)
+				m.jobsChanged()
+			}
+		}
+	}
 	for _, notice := range applied.Notices {
 		commands = append(commands, m.presentAgentNotice(notice))
 	}

@@ -137,8 +137,8 @@ func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, emit 
 	return result, err
 }
 
-// Permission-producing calls stay serial. Native read-only commands and empty
-// polls can run concurrently without sharing the confirmation response channel.
+// Permission-producing calls stay serial. Read-only commands and output
+// snapshots can run concurrently without sharing the confirmation response channel.
 func (a *Agent) parallelCommandAllowed(call provider.ToolCall) bool {
 	if call.Function.Name != "exec_command" && call.Function.Name != "write_stdin" {
 		return false

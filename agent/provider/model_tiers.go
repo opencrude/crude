@@ -12,8 +12,9 @@ import (
 // ListedTiers describes one model in the authenticated Codex listing. A missing
 // entry means unknown; a present entry with no offered tiers means Standard only.
 type ListedTiers struct {
-	Offered []string
-	Default string
+	Offered    []string
+	Default    string
+	Persistent bool `json:"persistent,omitempty"`
 }
 
 // TierRoster is a read-only projection of an account listing, keyed by model ID.
@@ -123,8 +124,8 @@ func (s *tierStore) replace(ctx context.Context, key string, models []ModelInfo)
 	}
 	roster := TierRoster{}
 	for _, model := range models {
-		if model.TiersListed {
-			roster[model.ID] = ListedTiers{slices.Clone(model.ServiceTiers), model.DefaultServiceTier}
+		if model.TiersListed || model.Persistent {
+			roster[model.ID] = ListedTiers{Offered: slices.Clone(model.ServiceTiers), Default: model.DefaultServiceTier, Persistent: model.Persistent}
 		}
 	}
 	expires := time.Now().Add(24 * time.Hour).Unix()

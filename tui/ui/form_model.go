@@ -201,8 +201,8 @@ type FieldState struct {
 	StoredValue string
 	// Width is the preferred spacious control box width in cells; 0 uses the
 	// shared reading measure. Dialog forms use it so a short choice (an
-	// encoding) reads as a compact dropdown, not a pane-wide slab. A select
-	// with a Width opens a dropdown of the same width as its box.
+	// encoding) reads as a compact dropdown, not a pane-wide slab. The open
+	// list can grow beyond the box when an option needs more room.
 	Width int
 	// Progress, on a read-only text field, paints the shared ProgressBar at
 	// the start of the value box; the value then says what it measures

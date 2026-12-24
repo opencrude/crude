@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 
@@ -108,10 +109,17 @@ func (w *documentWatch) run() {
 	defer close(w.done)
 	var events <-chan fsnotify.Event
 	var failures <-chan error
+	// An in-place save can notify twice: first O_TRUNC, then the write.
+	// Confirm only apparent whole-file erasures. The worker owns a single
+	// timer and rereads the file without sleeping under the document lock.
+	truncations := make(map[string]pendingTruncation)
+	var confirm <-chan time.Time
 	for {
 		select {
 		case <-w.stop:
 			return
+		case <-confirm:
+			confirm = w.confirmTruncations(truncations)
 		case event, ok := <-events:
 			if !ok {
 				events = nil
@@ -122,7 +130,10 @@ func (w *documentWatch) run() {
 				if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
 					w.forget(path)
 				}
-				w.s.reconcilePath(path)
+				w.s.reconcilePath(path, truncations)
+				if confirm == nil && len(truncations) != 0 {
+					confirm = time.After(truncationWindow)
+				}
 			}
 		case _, ok := <-failures:
 			if !ok {
@@ -170,6 +181,49 @@ func (s *Service) reconcile(id string) {
 
 // reconcileLocked is shared by watcher ingress and checked file transactions.
 func (s *Service) reconcileLocked(id string) error {
+	return s.reconcileObservedLocked(id, nil)
+}
+
+// Limit confirmation to one presentation interval. Explicit disk barriers
+// and transactions always reconcile the bytes they read immediately.
+const truncationWindow = 16 * time.Millisecond
+
+type pendingTruncation struct {
+	doc  *liveDocument
+	path string
+	due  time.Time
+}
+
+// A rename or close can retire the file before this observation is due.
+// Never carry its notification to a new owner or read a replacement path.
+func (w *documentWatch) confirmTruncations(pending map[string]pendingTruncation) <-chan time.Time {
+	now := time.Now()
+	var next time.Time
+	for id, check := range pending {
+		if now.Before(check.due) {
+			if next.IsZero() || check.due.Before(next) {
+				next = check.due
+			}
+			continue
+		}
+		delete(pending, id)
+		w.s.mu.Lock()
+		current := !w.s.closed && w.s.docs[id] == check.doc && check.doc.snapshot.Path == check.path
+		if current {
+			_ = w.s.reconcileLocked(id)
+		}
+		w.s.mu.Unlock()
+		if current {
+			w.s.changed(id)
+		}
+	}
+	if next.IsZero() {
+		return nil
+	}
+	return time.After(time.Until(next))
+}
+
+func (s *Service) reconcileObservedLocked(id string, truncations map[string]pendingTruncation) error {
 	d := s.docs[id]
 	if d == nil || s.closed {
 		return nil
@@ -180,7 +234,8 @@ func (s *Service) reconcileLocked(id string) error {
 		return nil
 	}
 	original := d
-	d = stageDocument(d)
+	check := truncations[id]
+	delete(truncations, id)
 	if d.relocation != nil {
 		if err := s.recoverRelocationsLocked(); err != nil {
 			original.snapshot.Conflict = true
@@ -189,6 +244,14 @@ func (s *Service) reconcileLocked(id string) error {
 		return nil
 	}
 	disk, err := readLiveDocument(d.snapshot.Path)
+	if truncations != nil && err == nil && disk.Exists && len(disk.Text) == 0 && len(d.snapshot.Saved) > 0 && d.diskIntent == nil {
+		if check.doc != d || check.path != d.snapshot.Path {
+			check = pendingTruncation{doc: d, path: d.snapshot.Path, due: time.Now().Add(truncationWindow)}
+		}
+		truncations[id] = check
+		return nil
+	}
+	d = stageDocument(d)
 	if err != nil {
 		d.snapshot.Conflict = true
 		persistErr := s.persistDocument(d)
@@ -312,14 +375,17 @@ func (s *Service) ReconcileDisk(ctx context.Context, id string) error {
 	return ctx.Err()
 }
 
-func (s *Service) reconcilePath(path string) {
+func (s *Service) reconcilePath(path string, truncations map[string]pendingTruncation) {
 	s.mu.Lock()
 	var changed []string
 	for id, d := range s.docs {
 		// A directory event invalidates every retained descendant, not just a
 		// document whose exact path happens to equal the event's name.
 		if PathUnder(path, d.snapshot.Path) {
-			_ = s.reconcileLocked(id) // Failure is retained as a conflict fence.
+			_ = s.reconcileObservedLocked(id, truncations) // Failure is retained as a conflict fence.
+			if _, pending := truncations[id]; pending {
+				continue
+			}
 			changed = append(changed, id)
 		}
 	}

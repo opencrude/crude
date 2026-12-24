@@ -18,7 +18,6 @@ import (
 	"crude/tui/screens/activitylist"
 	"crude/tui/screens/launcher"
 	"crude/tui/screens/panelchrome"
-	"crude/tui/screens/pdfview"
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/shelltree"
@@ -675,18 +674,12 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	}
 	screen.SetProjectPaths(m.fileLabels().Paths)
 	screen.SetActivity(activity, m.SpinFrame)
-	var run shellchat.RunControls
-	if agentID == m.activeAgentTabID() {
-		if r := m.sessions.projections; r != nil && !m.sessionDeckBlocking() {
-			run.Jobs, run.Running, run.Attention = r.jobs.VisibleCount(), r.jobs.RunningCount(), r.jobs.NeedsAttention()
-			run.Open = r.jobsDock != nil && r.jobsDock == m.activeSessionProjection() && r.jobsDock.deck.Active() != nil && r.jobsDock.deck.Active().Content == r.jobs
-		}
-		// An empty compact composer already has one Stop target.
-		if !m.compactShell() || m.compactPrimary().Action != "phone.stop" {
-			run.StopTarget = m.currentStopTarget(agentID).key()
-		}
+	// An empty compact composer already has one Stop target.
+	stop := ""
+	if agentID == m.activeAgentTabID() && (!m.compactShell() || m.compactPrimary().Action != "phone.stop") {
+		stop = m.currentStopTarget(agentID).key()
 	}
-	screen.SetRunControls(run)
+	screen.SetStopTarget(stop)
 	screen.SetTurnReview(m.turnReview(projection, agentID, activity.Active))
 	owner := m.ws.SessionForAgent(agentID)
 	available := owner != nil && owner.AgentID == agentID && owner.CanIncognito && !activity.Active && activity.Status.TurnGeneration == 0
@@ -876,8 +869,8 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 	if m.activeSceneView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", modelViewerHelpSegments()
 	}
-	if m.activePDFView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
-		return "", pdfview.HelpSegments()
+	if pdf := m.activePDFView(); pdf != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
+		return "", pdf.HelpSegments()
 	}
 	if m.activeLargeView() != nil && m.focusTarget() == FocusInput && !m.terminalOwnsKeys() {
 		return "", largeHelpSegments()

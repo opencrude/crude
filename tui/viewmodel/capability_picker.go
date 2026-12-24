@@ -51,6 +51,7 @@ func (m *App) openCapabilityPickerTab(kind captypes.Kind, query string) tea.Cmd 
 		m.overlayHost.Close(ui.OverlayCapabilityPicker)
 	}
 	owner := &capabilityPickerOwner{screen: capabilitypicker.New(m.Theme, m.capabilities.snapshot), session: m.ActiveSession, runtime: m.ws, generation: m.workspaces.switchGen.Load()}
+	owner.screen.SetAgent(m.activeAgentTabID())
 	owner.screen.SetCategory(kind)
 	owner.screen.SetQuery(query)
 	m.syncCapabilityPickerSession(owner)

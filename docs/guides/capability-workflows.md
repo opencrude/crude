@@ -247,14 +247,16 @@ use. Choose **Add method**, then:
 
 - **Use this method**: On or Off. A method that is Off stays in the list but
   does not search.
-- **Account**: only accounts whose protocol can search the web are listed.
+- **Account**: choose an account that supports search.
   Accounts that use the Ollama protocol search with the account alone, so
-  **Model** shows **Not used**. OpenAI Responses, Anthropic and Gemini accounts
-  search through a model.
+  **Model** shows **Not used**. OpenAI Responses, Anthropic, Gemini and
+  OpenRouter accounts search through a model. OpenRouter uses its server
+  search tool without changing your chat format. Removing an account removes
+  its saved methods. Add a new method to use the replacement account.
 - **Model**: choose a model from the account's list or enter its exact ID.
   Choose a model that can search the web.
 
-Choose **Test** to run one search and see the result, then **Save method**.
+Choose **Test** to run one search and see the result, then **Update method**.
 Add more methods to improve results: every method that is on runs with each
 search, and pages that more methods find rank first. Charges can apply. Each
 row shows the last result, for example **On · Working · 1.4 s** or

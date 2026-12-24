@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/surface"
 	"crude/tui/theme"
+	"crude/types/setting"
 )
 
 // newSelectForm builds a form with one FieldSelect over the supplied options
@@ -412,5 +415,173 @@ func TestModelDropdownAcceptsUnlistedIDWithoutCatalog(t *testing.T) {
 		if f.Value.String() != "Vendor/Exact:27b" || field.SelectOpen() {
 			t.Fatalf("manual ID not committed; loading=%t got %q", loading, f.Value.String())
 		}
+	}
+}
+
+func TestModelDropdownComparesRatesAndCommitsOnDetailTap(t *testing.T) {
+	for _, w := range []int{34, 100} {
+		options := ModelOptions([]setting.ModelEntry{
+			{ID: "saved", Name: "Unpriced model"},
+			{ID: "lab/long-preview", Name: "Long Model Preview for Documents and Video", InputPrice: 1.125e-6, OutputPrice: 20e-6, CacheReadPrice: 0.000125e-6, Modalities: []string{"video"}, SupportsTools: true},
+		})
+		form, field := newSelectForm(t, options)
+		ctx := LayoutContext{Touch: w < 40}
+		bounds := Rect{W: w, H: 10}
+		form.Layout(ctx, bounds)
+		field.field.AllowCustomValue = true
+		form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+		form.Layout(ctx, bounds)
+		buf := surface.NewCellBuffer(w, bounds.H)
+		form.Paint(buf, 0, 0, PaintContext{})
+		text := formBufferPlain(buf)
+		if top := field.Bounds().Y + field.overlay.Y; top < 0 || top+field.overlay.H > bounds.H {
+			t.Fatalf("width %d: model picker outside the form:\n%s", w, text)
+		}
+		for _, want := range []string{"Unpriced model", "Long Model", "lab/long-preview", "In/1M", "Out/1M", "Cache/1M", "$1.125", "$20", "$0.000125", "Vid"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("width %d: missing %q in\n%s", w, want, text)
+			}
+		}
+		rows := field.selectList.Bounds()
+		if text := tableRowText(buf, field.Bounds().Y+rows.Y, rows.X, rows.W); strings.Contains(text, "$") {
+			t.Fatalf("width %d: unknown model claims a price: %q", w, text)
+		}
+		if got := field.field.Value.String(); got != "saved" {
+			t.Fatalf("opening changed the model to %q", got)
+		}
+		// Capabilities and ID share the model's tap target, not a second choice.
+		x := field.Bounds().X + rows.X + 2
+		y := field.Bounds().Y + rows.Y + 2*field.selectList.stride() - 1
+		form.Handle(EventContext{LocalX: x, LocalY: y}, MouseClickEvent(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}))
+		if got := field.field.Value.String(); got != "lab/long-preview" || field.SelectOpen() {
+			t.Fatalf("tap committed %q; dropdown still open: %t", got, field.SelectOpen())
+		}
+	}
+}
+
+func TestEndpointMultiSelectKeepsRegionalSuffixBesideRates(t *testing.T) {
+	options := EndpointOptions([]EndpointChoice{
+		{ID: "baseten/fp4", Detail: "Includes variants", Input: new(0.077e-6), Output: new(0.385e-6), CacheRead: new(0.077e-6)},
+		{ID: "baseten/fp4/us", Detail: "100% uptime (5 min)", Input: new(0.077e-6), Output: new(0.385e-6), CacheRead: new(0.077e-6)},
+	})
+	for _, w := range []int{44, 94} {
+		model := NewFormModel()
+		model.AddField(&FieldState{ID: "only", Label: "Allowed providers", Type: FieldMultiSelect, Options: options})
+		form := NewForm("form", model, "", "", NewTokenSet(theme.DefaultDark()))
+		bounds := Rect{W: w, H: 13}
+		ctx := LayoutContext{Touch: true}
+		form.Layout(ctx, bounds)
+		form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+		form.Layout(ctx, bounds)
+		buf := surface.NewCellBuffer(w, bounds.H)
+		form.Paint(buf, 0, 0, PaintContext{})
+		text := formBufferPlain(buf)
+		for _, want := range []string{"[ ] baseten/fp4/us", "In/1M", "Cache/1M", "$0.077", "$0.385", "100% uptime"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("width %d: missing %q:\n%s", w, want, text)
+			}
+		}
+		field := form.Field("only")
+		rows := field.selectList.Bounds()
+		x := field.Bounds().X + rows.X + 2
+		y := field.Bounds().Y + rows.Y + 2*field.selectList.stride() - 1
+		form.Handle(EventContext{LocalX: x, LocalY: y}, MouseClickEvent(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}))
+		if got := field.field.Value.Strings(); len(got) != 1 || got[0] != "baseten/fp4/us" || !field.SelectOpen() {
+			t.Fatalf("detail tap selected the wrong variant: %v", got)
+		}
+	}
+}
+
+func TestSelectUsesSpareRoomWithoutMovingOnFilter(t *testing.T) {
+	long := strings.Repeat("long-", 13) + "regional"
+	options := []FormOption{{ID: "saved", Label: long, Detail: "Only this region"}}
+	for i := range 12 {
+		options = append(options, FormOption{ID: fmt.Sprint(i), Label: fmt.Sprintf("Option %d", i)})
+	}
+	form, field := newSelectForm(t, options)
+	bounds := Rect{W: 120, H: 28}
+	paint := func() string {
+		form.Layout(LayoutContext{}, bounds)
+		buf := surface.NewCellBuffer(bounds.W, bounds.H)
+		form.Paint(buf, 0, 0, PaintContext{})
+		return formBufferPlain(buf)
+	}
+	if text := paint(); !strings.Contains(text, long) {
+		t.Fatalf("closed select clipped the saved value:\n%s", text)
+	}
+	form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if text := paint(); !strings.Contains(text, long) || !strings.Contains(text, "Only this region") || !strings.Contains(text, "Option 8") {
+		t.Fatalf("dropdown did not use the available rows and columns:\n%s", text)
+	}
+	before := field.selectFilter.Bounds()
+	form.Handle(EventContext{}, CustomEvent(tea.PasteMsg{Content: "Option 8"}))
+	if text := paint(); !strings.Contains(text, "Option 8") || field.selectFilter.Bounds() != before {
+		t.Fatalf("filter moved: %+v -> %+v:\n%s", before, field.selectFilter.Bounds(), text)
+	}
+	row := field.selectList.Bounds()
+	x, y := row.X+row.W-2, field.Bounds().Y+row.Y
+	form.Handle(EventContext{LocalX: x, LocalY: y}, MouseClickEvent(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}))
+	if got := field.field.Value.String(); got != "8" {
+		t.Fatalf("click near expanded edge committed %q", got)
+	}
+}
+
+func TestModelVariantSuffixReadableWhenNarrow(t *testing.T) {
+	var models []setting.ModelEntry
+	for _, suffix := range []string{"batch", "tee"} {
+		models = append(models, setting.ModelEntry{ID: "example/long-instruct-flash-1214:" + suffix,
+			Name: "Example: Long instruct flash 1214 " + suffix, InputPrice: 1e-6, OutputPrice: 2e-6, CacheReadPrice: .02e-6, SupportsTools: true})
+	}
+	form, field := newSelectForm(t, ModelOptions(models))
+	form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	for _, width := range []int{39, 130, 39} {
+		form.Layout(LayoutContext{}, Rect{W: width, H: 14})
+		buf := surface.NewCellBuffer(width, 14)
+		form.Paint(buf, 0, 0, PaintContext{})
+		text := formBufferPlain(buf)
+		if !strings.Contains(text, ":batch") || !strings.Contains(text, ":tee") || !strings.Contains(text, "$0.02") ||
+			width == 130 && (!strings.Contains(text, models[1].Name) || !strings.Contains(text, models[1].ID)) {
+			t.Fatalf("indistinguishable options at %d:\n%s", width, text)
+		}
+	}
+	form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyDown}))
+	form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if got := field.field.Value.String(); got != models[1].ID {
+		t.Fatalf("committed %q instead of exact ID", got)
+	}
+}
+
+func BenchmarkModelPickerCursor(b *testing.B) {
+	benchmarkPickerCursor(b, 92, "Choice %d")
+}
+
+func BenchmarkModelPickerNarrowCursor(b *testing.B) {
+	benchmarkPickerCursor(b, 46, "Studio: Long instruct preview with vision and tools 2026-12-%d")
+}
+
+func benchmarkPickerCursor(b *testing.B, width int, name string) {
+	models := make([]setting.ModelEntry, 500)
+	for i := range models {
+		models[i] = setting.ModelEntry{ID: fmt.Sprintf("models/choice-%d", i), Name: fmt.Sprintf(name, i), InputPrice: 0.4e-6, OutputPrice: 1.6e-6, CacheReadPrice: 0.1e-6, SupportsTools: true}
+	}
+	model := NewFormModel()
+	model.AddField(ModelFieldState("model", "Model", models[0].ID, ModelOptions(models), ""))
+	form := NewForm("form", model, "", "", NewTokenSet(theme.DefaultDark()))
+	bounds := Rect{W: width, H: 15}
+	buf := surface.NewCellBuffer(bounds.W, bounds.H)
+	form.Layout(LayoutContext{}, bounds)
+	form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	form.Layout(LayoutContext{}, bounds)
+	if !form.Field("model").SelectOpen() {
+		b.Fatal("model picker is closed")
+	}
+	moves := [2]Event{KeyEvent(tea.KeyPressMsg{Code: tea.KeyDown}), KeyEvent(tea.KeyPressMsg{Code: tea.KeyUp})}
+	b.ReportAllocs()
+	n := 0
+	for b.Loop() {
+		form.Handle(EventContext{}, moves[n%2])
+		form.Layout(LayoutContext{}, bounds)
+		form.Paint(buf, 0, 0, PaintContext{})
+		n++
 	}
 }

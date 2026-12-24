@@ -187,7 +187,10 @@ func (m *App) kittyDragRequest(meta map[string]string) tea.Cmd {
 	press := v.exportPress
 	x, ex := strconv.Atoi(meta["x"])
 	y, ey := strconv.Atoi(meta["y"])
-	if !v.nativeDrops || v.ssh || v.hosted != nil || press == nil || ex != nil || ey != nil || x != press.X || y != press.Y {
+	// Kitty reports the drag start (after its movement threshold), not
+	// necessarily the press cell. The Alt+left capture and active tree/tab
+	// drag own the file identity. Never resolve a path from the OSC position.
+	if !v.nativeDrops || v.ssh || v.hosted != nil || press == nil || ex != nil || ey != nil || x < 0 || y < 0 || x >= m.width || y >= m.height {
 		return nil
 	}
 	v.kittyOffer = true

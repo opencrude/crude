@@ -317,6 +317,14 @@ func (catalog *capabilityCatalog) editLabel() string {
 }
 
 func (catalog *capabilityCatalog) actions() {
+	width := catalog.Bounds().W
+	if width == 0 {
+		width = 80
+	}
+	catalog.actionsAtWidth(width)
+}
+
+func (catalog *capabilityCatalog) actionsAtWidth(width int) {
 	button := func(label, action string) ui.ActionBarButton {
 		return ui.ActionBarButton{ID: ui.NewID(catalog.ID(), action), Label: label, Action: "settings.capability." + action, Enabled: true}
 	}
@@ -406,7 +414,7 @@ func (catalog *capabilityCatalog) actions() {
 		}
 		catalog.bar.SetExitActions("settings.capability.decision-next", "settings.capability.decision-prev")
 	}
-	catalog.layoutActions(append(primary, secondary...))
+	catalog.layoutActions(append(primary, secondary...), width)
 }
 
 // footerDecisions reports whether this page's decision bar lives in the
@@ -414,6 +422,14 @@ func (catalog *capabilityCatalog) actions() {
 // their actions in the body.
 func (catalog *capabilityCatalog) footerDecisions() bool {
 	return catalog.edit != "" || catalog.detail
+}
+
+// hasBodyActions reports whether the catalog supplies its own bottom action rows.
+func (catalog *capabilityCatalog) hasBodyActions() bool {
+	if !catalog.footerDecisions() && !catalog.bar.Empty() || !catalog.more.Empty() {
+		return true
+	}
+	return slices.ContainsFunc(catalog.extraBars, func(bar *ui.ActionBar) bool { return !bar.Empty() })
 }
 
 // statusText is the operation progress or result message for the footer.
@@ -438,9 +454,35 @@ func (catalog *capabilityCatalog) statusText() string {
 func (catalog *capabilityCatalog) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui.Size {
 	return constraints.ClampSize(ui.Size{W: constraints.MaxW, H: constraints.MaxH})
 }
+
+// prepareLayout publishes current actions and status before the page measures
+// the footer. A completed operation can change both on the same frame.
+func (catalog *capabilityCatalog) prepareLayout(width int) {
+	catalog.consumeResult()
+	if catalog.seen != catalog.owner.model.capabilityRevision {
+		catalog.saveListState()
+		if catalog.edit == webRouteEditor {
+			for _, id := range []string{webRouteAccount, webRouteModel} {
+				if field := catalog.form.Field(id); field != nil {
+					field.Sync()
+					if field.SelectOpen() && field.FieldState().Disabled {
+						catalog.form.CloseOpenSelects()
+						catalog.form.FocusField(webRouteAccount)
+					}
+				}
+			}
+		} else if catalog.detail {
+			catalog.syncDetailRows()
+		} else if catalog.edit == "" {
+			catalog.syncRows()
+		}
+		catalog.seen = catalog.owner.model.capabilityRevision
+	}
+	catalog.actionsAtWidth(width)
+}
+
 func (catalog *capabilityCatalog) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	catalog.SetBounds(rect)
-	catalog.syncModel()
 	if rect.Empty() {
 		for _, child := range []ui.Component{catalog.tabs, catalog.filter, catalog.storeFilters, catalog.installed, catalog.searchRule, catalog.choices, catalog.choiceScroll, catalog.store, catalog.browse, catalog.tree, catalog.form, catalog.reader, catalog.storeScroll, catalog.formScroll, catalog.browseScroll, catalog.treeScroll, catalog.bar, catalog.more} {
 			child.Layout(ctx, ui.Rect{})
@@ -450,17 +492,6 @@ func (catalog *capabilityCatalog) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		}
 		return
 	}
-	catalog.consumeResult()
-	if catalog.seen != catalog.owner.model.capabilityRevision {
-		catalog.saveListState()
-		if catalog.detail {
-			catalog.syncDetailRows()
-		} else if catalog.edit == "" {
-			catalog.syncRows()
-		}
-		catalog.seen = catalog.owner.model.capabilityRevision
-	}
-	catalog.actions()
 	if catalog.edit != "" || !catalog.detail {
 		catalog.tabs.Layout(ctx, ui.Rect{})
 	}
@@ -493,36 +524,32 @@ func (catalog *capabilityCatalog) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	catalog.formScroll.Layout(ctx, ui.Rect{})
 	bars := catalog.actionBars()
 	actionHeight := min(len(bars), max(0, rect.H-2))
-	bottom := max(1, rect.H-actionHeight)
-	catalog.statusY = max(0, bottom-1)
-	if catalog.footerDecisions() {
-		// Status reads in the footer; operations sit flush above it.
-		catalog.statusY = bottom
-		if actionHeight > 0 {
-			catalog.statusY = bottom - 1
-		}
+	actionY := rect.H - actionHeight
+	contentBottom := actionY
+	if actionHeight > 0 {
+		contentBottom -= footerGap
+	}
+	catalog.statusY = -1
+	if (!catalog.footerDecisions() || catalog.hasBodyActions() && catalog.statusText() != "") && contentBottom > 0 {
+		contentBottom--
+		catalog.statusY = contentBottom
 	}
 	for index, bar := range bars {
 		if index < actionHeight {
-			bar.Layout(ctx, ui.Rect{Y: bottom + index, W: rect.W, H: 1})
+			bar.Layout(ctx, ui.Rect{Y: actionY + index, W: rect.W, H: 1})
 		} else {
 			bar.Layout(ctx, ui.Rect{})
 		}
 	}
 	contentY := 0
 	if catalog.edit == "" && catalog.detail {
-		catalog.tabs.Layout(ctx, ui.Rect{Y: 0, W: rect.W, H: min(ui.StripHeight, max(0, catalog.statusY))})
+		catalog.tabs.Layout(ctx, ui.Rect{Y: 0, W: rect.W, H: min(ui.StripHeight, max(0, contentBottom))})
 		contentY = ui.StripHeight
 	}
-	height := max(0, catalog.statusY-contentY)
+	height := max(0, contentBottom-contentY)
 	if catalog.edit != "" {
 		// Field help reads in the shared settings footer.
-		if catalog.edit == webRouteEditor {
-			if model := catalog.form.Field(webRouteModel); model != nil {
-				model.Sync()
-			}
-		}
-		catalog.layoutForm(ctx, ui.Rect{Y: contentY, W: rect.W, H: max(1, height)})
+		catalog.layoutForm(ctx, ui.Rect{Y: contentY, W: rect.W, H: height})
 	} else if catalog.detail {
 		catalog.layoutDetail(ctx, contentY, height)
 	} else {
@@ -562,11 +589,14 @@ func (catalog *capabilityCatalog) Paint(buffer *surface.CellBuffer, originX, ori
 			if catalog.filter.Value() != "" {
 				title, body = "No matches", "Clear the search to see every item."
 			}
-			catalog.owner.paintEmptyState(buffer, originX+rect.X+table.X, originY+rect.Y+table.Y+1, table.W, title, body, catalog.tokens.Color(pageSurface))
+			catalog.owner.paintEmptyState(buffer, originX+rect.X+table.X, originY+rect.Y+table.Y+1, table.W, table.H-1, title, body, catalog.tokens.Color(pageSurface))
 		}
+	} else {
+		catalog.paintStoreEmpty(buffer, originX+rect.X, originY+rect.Y)
+	}
+	if catalog.statusY < 0 {
 		return
 	}
-	catalog.paintStoreEmpty(buffer, originX+rect.X, originY+rect.Y)
 	message := catalog.statusText()
 	if message == "" {
 		message = catalog.storeStatus()
@@ -627,7 +657,14 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 			}
 		}
 		if catalog.edit == webRouteEditor && action.Payload == webRouteAccount {
-			catalog.syncWebRouteModel(true)
+			model := catalog.owner.model
+			form := model.capabilityDraft
+			if selected := form.Field(webRouteAccount).Value.String(); selected != catalog.webRouteAccount {
+				form.SetValue(webRouteModel, ui.StringValue(""))
+				catalog.webRouteAccount = selected
+				model.syncWebRouteAccount()
+				model.syncWebRouteModel()
+			}
 			result.Cmd = catalog.prefetchWebRouteModels()
 		}
 		catalog.actions()

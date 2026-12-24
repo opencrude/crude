@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/provider"
 	"crude/tui/screens/activitylist"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
@@ -227,6 +228,7 @@ func (m *App) releaseSettingsPage(body *settingsui.WorkspaceSettingsSurface) {
 	}
 	body.CancelRemoteAccess()
 	body.CancelSignIn()
+	body.Model().CancelOpenRouter()
 	body.CancelCodeTools()
 	m.settings.pages = slices.DeleteFunc(m.settings.pages, func(page *settingsui.WorkspaceSettingsSurface) bool { return page == body })
 	if m.settings.last == body {
@@ -507,6 +509,16 @@ func (m *App) layoutSettingsFocus() {
 		m.rootHost.MarkLayout()
 		m.rootHost.Layout()
 		m.syncRootFocus()
+	}
+}
+
+// A settings publication can come from another shell or self-control. Keep
+// pickers current even on pages with unsaved drafts that cannot be rebuilt.
+func (m *App) refreshSettingsAccounts(except *settingsui.WorkspaceSettingsSurface, accounts map[string]provider.Account) {
+	for _, page := range m.settings.pages {
+		if page != except && page.Model().AdoptAccounts(accounts) {
+			m.markSettingsChanged(page)
+		}
 	}
 }
 

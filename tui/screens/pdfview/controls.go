@@ -110,6 +110,8 @@ func (f *entryField) Paint(buf *surface.CellBuffer, x, y int, ctx ui.PaintContex
 
 func (s *Screen) initControls() {
 	id := func(part string) ui.ComponentID { return ui.NewID(s.ID(), part) }
+	s.initInk()
+	s.noteField = &entryField{ui.NewTextField(id("annotation-text"), s.tokens), s}
 	s.find = &entryField{ui.NewSearchInput(id("query"), s.tokens), s}
 	s.find.SetPlaceholder("Find in PDF")
 	s.secret = &entryField{ui.NewTextField(id("password"), s.tokens), s}
@@ -138,6 +140,8 @@ func (s *Screen) entry() *entryField {
 	switch {
 	case s.askPassword:
 		return s.secret
+	case s.editing != nil:
+		return s.noteField
 	case s.jumping:
 		return s.jump
 	case s.finding:
@@ -159,7 +163,7 @@ func (s *Screen) layoutControls() {
 	}
 	s.bar.Layout(ctx, track)
 	field := s.entry()
-	for _, f := range []*entryField{s.secret, s.jump, s.find} {
+	for _, f := range []*entryField{s.secret, s.jump, s.find, s.noteField} {
 		if f != field && !f.Bounds().Empty() {
 			f.Layout(ctx, ui.Rect{})
 		}
@@ -184,6 +188,12 @@ func (s *Screen) layoutControls() {
 	switch field {
 	case s.secret:
 		s.submit.SetPresentation("Open PDF", "\uf09c", "OK")
+	case s.noteField:
+		s.submit.SetPresentation("Save annotation", "\uf00c", "OK")
+		note = string(s.editing.Kind)
+		if len(field.Value()) > 8192 {
+			note = "Shorten the text"
+		}
 	case s.jump:
 		s.submit.SetPresentation("Go to page", "\uf061", ">")
 		note = fmt.Sprintf("1 to %d", len(s.info.Pages))
@@ -201,6 +211,15 @@ func (s *Screen) layoutControls() {
 	field.Layout(ctx, area)
 }
 
+// AskPage opens the row that takes a page number.
+func (s *Screen) AskPage() {
+	if s.doc != nil && len(s.info.Pages) > 0 && s.editing == nil {
+		s.stopPlacing()
+		s.openJump("")
+		s.refreshStatus()
+	}
+}
+
 func (s *Screen) openJump(value string) {
 	s.outlineOpen, s.finding, s.jumping = false, false, true
 	s.jump.SetValue(value)
@@ -208,6 +227,15 @@ func (s *Screen) openJump(value string) {
 }
 
 func (s *Screen) entryKey(ctx ui.EventContext, k tea.KeyPressMsg, f *entryField) ui.EventResult {
+	if f == s.noteField {
+		switch k.String() {
+		case "enter":
+			return s.endNote(true)
+		case "esc":
+			return s.endNote(false)
+		}
+		return f.editEvent(ctx, ui.KeyEvent(k))
+	}
 	switch k.String() {
 	case "esc":
 		if f == s.secret {

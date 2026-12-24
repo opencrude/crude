@@ -48,6 +48,9 @@ func (s *Server) listCodexModels(w http.ResponseWriter, r *http.Request) {
 			"support_verbosity": false, "truncation_policy": responseObject{"mode": "tokens", "limit": 4096},
 			"experimental_supported_tools": []string{},
 		}
+		if m.Persistent {
+			row["supported_reasoning_levels"] = []responseObject{{"effort": "persistent"}}
+		}
 		if m.ServiceTiers != nil {
 			tiers := make([]responseObject, 0, len(m.ServiceTiers))
 			for _, id := range m.ServiceTiers {

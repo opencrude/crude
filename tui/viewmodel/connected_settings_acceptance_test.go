@@ -2,6 +2,9 @@ package viewmodel
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -9,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/agent/provider"
+	"crude/agent/session"
 	"crude/core"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
@@ -18,6 +24,50 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 )
+
+func TestConnectedOpenRouterDirectoryUsesStoredAccount(t *testing.T) {
+	const secret = "private-directory-credential"
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != "GET" || r.URL.Path != "/studio/providers" || r.Header.Get("X-Private") != secret || r.Header.Get("X-Tenant") != "private-tenant" {
+			t.Error("the draft did not use the saved directory connection")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"slug":"live-studio"}]}`)
+	}))
+	defer server.Close()
+	runtime := remoteJourneyRuntimeConfig(t, server.URL, func(cfg *session.Config) {
+		connection := provider.DefaultTemplates()["openrouter"]
+		connection.ProviderURL, connection.APIStandard = server.URL+"/studio", "gemini"
+		connection.AuthType, connection.AuthHeader = provider.AuthCustomHeader, "X-Private"
+		connection.Headers = map[string]string{"X-Tenant": "private-tenant"}
+		cfg.Accounts["studio"] = provider.Account{ID: "studio", ProviderID: "openrouter", Label: "Studio", APIKey: secret, Connection: connection}
+		cfg.AccountManager = provider.NewAccountManager(cfg.Accounts, nil)
+	})
+	app := newRemoteJourneyShell(t, runtime, t.TempDir()).app
+	app.openApplicationAccounts()
+	body := app.activeSettingsPage()
+	body.ShowAccounts()
+	body.Model().SelectAccountForTest("studio")
+	body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
+	open := body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.openrouter"})
+	var seen bool
+	runAppCommand(t, app, open.Cmd, func(msg tea.Msg) {
+		switch v := msg.(type) {
+		case settingsui.FetchOpenRouterMsg:
+			if v.Account.APIKey == secret || v.Account.Connection.Headers["X-Tenant"] == "private-tenant" {
+				t.Fatal("shell received stored credentials")
+			}
+		case settingsui.OpenRouterDirectoryMsg:
+			seen = !v.Failed && len(v.Directory.Providers) == 1 && v.Directory.Providers[0] == "live-studio"
+		}
+	})
+	if !seen || calls.Load() != 1 {
+		t.Fatalf("the connected picker did not receive the live directory: %d calls", calls.Load())
+	}
+}
 
 // Use the actual framed net.Pipe remote App, not an in-process Workspace port.
 func TestConnectedSettingsAccountKeepAndFailedPreferenceDraft(t *testing.T) {

@@ -86,7 +86,11 @@ editor recovery is separate.
   (`livedoc.Service.reconcileLocked`), never at the next Save or close:
   - Saved text follows the file with the smallest exact edits
     (`worktree.TextEdits`), so carets, selections and folds away from the
-    changed lines stay where they were.
+    changed lines stay where they were. An in-place writer can truncate a
+    file before writing its replacement. For a watch notification that would
+    erase all saved text, recheck the file after 16 ms. A nonempty write
+    supersedes the pending check immediately. A lasting empty file is a real
+    edit. Explicit reloads and transaction checks never wait for the timer.
   - Unsaved text takes the external changes when they touch no unsaved edit: a
     strict three-way merge (base = saved text, ours = document, theirs = file;
     `mergeDiskEdits` with `document.Rebase`, which refuses touching edits). A
@@ -532,7 +536,7 @@ its edits work the same on both.
   writes: an interior rewrite during growth can make line counts inaccurate.
   They never authorize a save against changed bytes. Markdown and Typst
   rebuild their context after the writer pauses.
-- **Go to line.** Ctrl+G, the viewer strip, the status row and the command
+- **Go to line.** Ctrl+G, the viewer strip, the position in the header and the command
   palette open the shared prompt. Enter a line, `line:column`, or a position
   such as `65%`. A line jump waits for the relevant counts. Percentages,
   Ctrl+Home and Ctrl+End do not wait for indexing. Back and Forward retain

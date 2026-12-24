@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/internal/logger"
 	"crude/types/reasoning"
@@ -162,6 +163,12 @@ func (a *Agent) completeStreamWithOptions(
 	}
 	if a.Provider == nil {
 		return completionResult{}, fmt.Errorf("agent provider is nil")
+	}
+	// Project the mode at the same request boundary as model/effort. Never
+	// persist it as user input or leave it on a later non-Persistent route.
+	if !requestOptions.compaction && a.Provider.ProtocolID() == "codex" && a.Provider.ThinkingEffort() == provider.PersistentEffort && len(msgs) > 0 && msgs[0].Role == "system" {
+		msgs = append([]provider.ChatMessage(nil), msgs...)
+		msgs[0].Content = provider.TextContent(msgs[0].ContentString() + "\n" + rootprompt.Persistent)
 	}
 	canonical := msgs
 	msgs, prefixHash := provider.ProjectReplayMessages(msgs, a.Provider)

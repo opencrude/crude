@@ -64,6 +64,59 @@ func TestFormRoutesPasteAndMouseToRetainedFields(t *testing.T) {
 	}
 }
 
+func TestSpaciousFormUsesRoomOnlyWhereNeeded(t *testing.T) {
+	value := strings.Repeat("path/", 14) + "terminal"
+	model := NewFormModel()
+	model.AddField(TextFieldState("path", "Folder", value, ""))
+	model.AddField(&FieldState{ID: "nav", Label: "Destination", Type: FieldNav, Columns: []string{value, "Regional"}})
+	model.AddField(&FieldState{ID: "secret", Label: "Secret", Type: FieldPassword, Value: StringValue(value)})
+	model.AddField(&FieldState{ID: "short", Label: "Code", Type: FieldText, Width: 12, Value: StringValue("42")})
+	form := NewForm("form", model, "", "", NewTokenSet(theme.DefaultDark()))
+	for _, w := range []int{160, 45, 160} {
+		form.Layout(LayoutContext{}, Rect{W: w, H: 10})
+		buf := surface.NewCellBuffer(w, 10)
+		form.Paint(buf, 0, 0, PaintContext{Focused: true})
+		text := formBufferPlain(buf)
+		if w == 160 && strings.Count(text, value) != 2 || !strings.Contains(text, "Regional") {
+			t.Fatalf("width %d: public values clipped or password exposed:\n%s", w, text)
+		}
+		if form.Field("secret").boxWidth(w) > wideControlW || form.Field("short").boxWidth(w) != 12 {
+			t.Fatalf("width %d: masked or explicitly sized box expanded", w)
+		}
+	}
+}
+
+func TestSpaciousEditRefitsImmediately(t *testing.T) {
+	model := NewFormModel()
+	model.AddField(TextFieldState("path", "Path", "", ""))
+	th := theme.DefaultDark()
+	form := NewForm("form", model, "", "", NewTokenSet(th))
+	host := NewHost(th, form)
+	host.Resize(144, 9)
+	host.Focus(form.ID())
+	buf := surface.NewCellBuffer(144, 9)
+	host.Paint(buf)
+	start := form.Field("path").Control().Bounds()
+	value := strings.Repeat("long/", 16) + "target"
+	for _, clipboard := range []bool{false, true} {
+		if clipboard {
+			request := host.Handle(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+			request.Action.Payload.(ClipboardPasteTarget).PasteText(value)
+		} else {
+			host.Handle(tea.PasteMsg{Content: value})
+		}
+		host.Paint(buf)
+		if !strings.Contains(formRowText(buf, 0), value) {
+			t.Fatalf("paste clipped the new value: %s", formRowText(buf, 0))
+		}
+		host.Handle(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
+		host.Paint(buf)
+		if control := form.Field("path").Control(); control.Bounds() != start || control.Value() != "" {
+			t.Fatalf("undo did not restore the original box and value: %+v %q", control.Bounds(), control.Value())
+		}
+	}
+}
+
 func TestFormHideDescriptionsPreservesTextareaAndErrors(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	model := NewFormModel()

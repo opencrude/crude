@@ -105,10 +105,10 @@ func lineEnd(src string, start int) (end, next int) {
 type blockState struct {
 	open                  bool
 	startLine, endLine    int
-	lastLineBlank         bool
 	fenceLength, fenceCol int
 	htmlType              int
 	markerOffset, padding int
+	listPrefix            int // columns to continue a root-to-item chain of lists only
 	// lines collects a paragraph's lines before inline parsing.
 	lines []Line
 }
@@ -167,17 +167,27 @@ func (p *parser) incorporate(start, end int) {
 	p.line = p.src[start:end]
 	p.lineStart = start
 	p.opened = false
-	p.firstNonspace, p.tabIndent = 0, false
-	for p.firstNonspace < len(p.line) && (p.line[p.firstNonspace] == ' ' || p.line[p.firstNonspace] == '\t') {
-		p.tabIndent = p.tabIndent || p.line[p.firstNonspace] == '\t'
-		p.firstNonspace++
+	first, tabs := 0, false
+	for first < len(p.line) && (p.line[first] == ' ' || p.line[first] == '\t') {
+		tabs = tabs || p.line[first] == '\t'
+		first++
 	}
+	p.firstNonspace, p.tabIndent = first, tabs
 	p.offset, p.column = 0, 0
 	p.blank, p.partiallyConsumedTab = false, false
 
 	allMatched := true
 	container := p.doc
 	p.oldtip = p.tip
+	// If spaces alone continue every enclosing item, the whole prefix is
+	// matched. Blank lines, tabs, outdents and quotes still use the ordinary
+	// container walk. The tip's parent is always on the current open path.
+	if item := p.tip.Parent; item != nil && item.Kind == ListItem && !tabs && first < len(p.line) {
+		if prefix := item.st().listPrefix; prefix > 0 && first >= prefix {
+			container = item
+			p.offset, p.column = prefix, prefix
+		}
+	}
 	for {
 		last := lastChild(container)
 		if last == nil || !last.st().open {
@@ -229,15 +239,7 @@ func (p *parser) incorporate(start, end int) {
 		p.addLine()
 	} else {
 		p.closeUnmatched()
-		if p.blank && lastChild(container) != nil {
-			lastChild(container).st().lastLineBlank = true
-		}
 		t := container.Kind
-		lastLineBlank := p.blank && t != BlockQuote && (t != CodeBlock || !container.Fenced) &&
-			t != MathBlock && (t != ListItem || len(container.Children) > 0 || container.st().startLine != p.lineNumber)
-		for c := container; c != nil; c = c.Parent {
-			c.st().lastLineBlank = lastLineBlank
-		}
 		switch {
 		case acceptsLines(t):
 			if !p.opened {
@@ -910,6 +912,12 @@ func startListItem(p *parser, container *Node) int {
 	item.Marker = Span{p.abs(markerStart), p.abs(markerStart + markerLen)}
 	item.Ordered, item.Number, item.Delimiter = ordered, number, delim
 	item.st().markerOffset, item.st().padding = markerOffset, padding
+	parent := item.Parent.Parent
+	if parent == p.doc {
+		item.st().listPrefix = markerOffset + padding
+	} else if parent.Kind == ListItem && parent.st().listPrefix > 0 {
+		item.st().listPrefix = parent.st().listPrefix + markerOffset + padding
+	}
 	if p.options.TaskLists {
 		p.taskBox(item)
 	}

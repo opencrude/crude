@@ -39,7 +39,7 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 		return run, apply, true
 	}
 	if in.CommandID == "session.clear_preview" || in.CommandID == "session.clear" {
-		return a.prepareClearControl(in)
+		return a.prepareClearControl(in, owner)
 	}
 	if in.CommandID == "history.saved_prompts" || in.CommandID == "history.remove_saved_prompt" {
 		return a.prepareSavedPromptControl(in)
@@ -61,6 +61,9 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	}
 	if strings.HasPrefix(in.CommandID, "capabilities.") {
 		return a.prepareControlCapabilities(in, owner)
+	}
+	if strings.HasPrefix(in.CommandID, "openrouter.") {
+		return a.prepareControlOpenRouter(in, owner)
 	}
 	if in.CommandID == "settings.fields" {
 		return a.prepareControlSettingsFields(in)

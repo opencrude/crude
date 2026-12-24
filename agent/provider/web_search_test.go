@@ -175,8 +175,9 @@ func TestWebSearchSupportByProtocol(t *testing.T) {
 	for _, protocol := range ModelAPIProtocols() {
 		id := protocol.Info().ID
 		wantModel, wantSupported := want[id]
-		// Neither the host nor the auth type is evidence about the protocol.
-		gotSupported, gotModel := WebSearchSupport(Template{APIStandard: id, ProviderURL: "https://gateway.example/custom", AuthType: AuthChatGPT})
+		gotSupported, gotModel := WebSearchSupport(Account{ID: "test", Connection: Template{
+			APIStandard: id, ProviderURL: "https://gateway.example/custom", AuthType: AuthProtocol,
+		}})
 		if gotSupported != wantSupported || gotModel != wantModel {
 			t.Errorf("protocol %s: support=%t, model=%t; want %t, %t", id, gotSupported, gotModel, wantSupported, wantModel)
 		}

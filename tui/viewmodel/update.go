@@ -504,6 +504,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applySuggestionSettings(effective.Prediction)
 		m.applyTextDirectionSettings(effective)
 		m.applySettingsShellInventory(effective)
+		m.refreshSettingsAccounts(nil, effective.Accounts)
 		m.refreshCleanSettings(nil)
 		treeCmd := m.applyTreeHiddenSetting()
 		// Auto Review may have been turned on or off: waiting confirmations
@@ -587,6 +588,12 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.applyNotebookFrame(msg) {
 			m.applySceneFrame(msg)
 		}
+	case pdfview.NoteResult:
+		if m.images.pictures.pdfs.ApplyNotes(msg) {
+			m.rootHost.MarkLayout()
+			m.forceFrame()
+		}
+		return m, nil
 	case pdfview.Msg:
 		return m, m.applyPDFMsg(msg)
 	case pdfReloadDueMsg:
@@ -700,7 +707,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellheader.ActionMsg:
 		switch msg.Action {
-		case shellheader.UsageAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
+		case sessionSkills, shellheader.UsageAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
 			return m, m.openAgentSelector(msg)
 		case "navigation.open":
 			m.openNavigationMenu()
@@ -725,6 +732,17 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if id, ok := strings.CutPrefix(current, "terminal:"); ok {
 					return m, m.openMenuFor(m.headerActionRect(msg.Action), m.terminalContextMenu(id))
 				}
+			}
+		case "viewer-position":
+			if _, _, current := m.activeHeaderContext(); current != msg.TargetID {
+				return m, nil
+			}
+			if pdf := m.activePDFView(); pdf != nil {
+				pdf.AskPage()
+				m.unfocus()
+				m.rootHost.MarkLayout()
+			} else if m.activeLargeView() != nil {
+				m.openGoToLine()
 			}
 		case "editor-position", "editor-problems", "editor-blame":
 			if ed := m.EditorState.Editor; ed != nil && msg.TargetID == "editor:"+m.EditorState.ActiveView {
@@ -791,8 +809,16 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "workspace":
 			m.toggleWorkspacePanel(termdock.PanelWorkspace)
+		case "workspace.notices":
+			return m, m.showWorkspacePage(workspacehub.TabNotices)
+		case "workspace.jobs":
+			return m, m.showWorkspacePage(workspacehub.TabJobs)
+		case "workspace.tools":
+			return m, m.showWorkspacePage(workspacehub.TabTools)
 		case "problems":
 			m.toggleWorkspacePanel(termdock.PanelProblems)
+		case readerGuestAction:
+			return m, m.visitGuest(nil)
 		case problemsChecksAction:
 			m.openProblemChecks()
 		case "terminals":
@@ -825,7 +851,11 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.windowManager != nil {
 			m.windowManager.ConstrainViewport(msg.Width, msg.Height)
-			m.fitWorkspaceSwitcher()
+			// A constrained menu keeps its preferred size. Refit it at its
+			// anchor when the shell grows, without rebuilding its filter.
+			if m.LastContextMenu != nil {
+				m.fitContextMenuResults(0)
+			}
 			m.refreshUsageMenu()
 		}
 		if initialSize && m.ActiveSession != nil {
@@ -1899,13 +1929,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			}
 		}
 		if msg.Err == nil {
-			// Every other page offers the changed account roster at once.
-			for _, page := range m.settings.pages {
-				if page != body {
-					page.Model().AdoptAccounts(msg.Settings.Accounts)
-					m.markSettingsChanged(page)
-				}
-			}
+			m.refreshSettingsAccounts(body, msg.Settings.Accounts)
 			m.refreshCleanSettings(body)
 		}
 		cmds = append(cmds, m.continueOnboardingAccount(msg))
@@ -2041,6 +2065,17 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if m.settingsOwner(msg.Target) != nil {
 			m.applyFramePreview(msg)
 		}
+	case settingsui.FetchOpenRouterMsg:
+		if m.settingsOwner(msg.Target) == nil || msg.Context.Err() != nil {
+			break
+		}
+		fetch := m.ws.PrepareOpenRouterDirectory(msg.Account, msg.ModelID)
+		cmds = append(cmds, m.clientIOCommand(msg.Context, func(ctx context.Context) tea.Msg {
+			directory, err := fetch(ctx)
+			return settingsui.OpenRouterDirectoryMsg{Target: msg.Target, Generation: msg.Generation, Directory: directory, Failed: err != nil}
+		}))
+	case settingsui.OpenRouterDirectoryMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.FetchModelsMsg:
 		if m.settingsOwner(msg.Target) == nil {
 			break

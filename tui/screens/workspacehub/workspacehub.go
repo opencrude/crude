@@ -17,6 +17,8 @@ type Tab string
 // The hub's pages.
 const (
 	TabNotices  Tab = "notices"
+	TabJobs     Tab = "jobs"
+	TabTools    Tab = "tools"
 	TabBoard    Tab = "board"
 	TabMemory   Tab = "memory"
 	TabOverview Tab = "overview"
@@ -26,7 +28,7 @@ const (
 )
 
 // Tabs lists the pages in strip order.
-var Tabs = []Tab{TabNotices, TabOverview, TabAgents, TabBoard, TabMemory, TabHistory, TabStorage}
+var Tabs = []Tab{TabNotices, TabJobs, TabTools, TabOverview, TabAgents, TabBoard, TabMemory, TabHistory, TabStorage}
 
 // DefaultTab is the page shown when the footer or another unqualified entry
 // point opens the Workspace panel.
@@ -52,6 +54,7 @@ type Hub struct {
 	unsaved         *ui.ActionLink
 	unsavedCount    int
 	unread          int
+	running         int
 	active          Tab
 	pages           map[Tab]ui.Component
 	dockHeaderInset int
@@ -76,6 +79,8 @@ func New(tokens *ui.TokenSet, pages map[Tab]ui.Component) *Hub {
 func (h *Hub) syncStrip() {
 	labels := map[Tab][2]string{
 		TabNotices:  {"Notices", "Notices"},
+		TabJobs:     {"Jobs", "Jobs"},
+		TabTools:    {"Tools", "Tools"},
 		TabBoard:    {"Board", "Board"},
 		TabMemory:   {"Memory", "Memory"},
 		TabOverview: {"Overview", "Overview"},
@@ -89,7 +94,11 @@ func (h *Hub) syncStrip() {
 		if h.unread == 1 {
 			short = "1 Notice"
 		}
-		labels[TabNotices] = [2]string{"Notices (" + count + ")", short}
+		labels[TabNotices] = [2]string{"Notices " + count, short}
+	}
+	if h.running > 0 {
+		count := strconv.Itoa(h.running)
+		labels[TabJobs] = [2]string{"Jobs " + count, "Jobs " + count}
 	}
 	items := make([]ui.TabItem, 0, len(Tabs))
 	for _, tab := range Tabs {
@@ -98,10 +107,10 @@ func (h *Hub) syncStrip() {
 	h.strip.SetItems(items, string(h.active))
 }
 
-// SetUnreadCount shows unread notices without changing the selected tab.
-func (h *Hub) SetUnreadCount(count int) {
-	if count != h.unread {
-		h.unread = count
+// SetCounts updates unread notices and running jobs without switching pages.
+func (h *Hub) SetCounts(unread, running int) {
+	if unread != h.unread || running != h.running {
+		h.unread, h.running = unread, running
 		h.syncStrip()
 	}
 }

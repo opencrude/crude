@@ -18,6 +18,7 @@ import (
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
@@ -228,7 +229,7 @@ func (m *App) paletteCommandAvailable(id string) bool {
 	case "git.review", "git.history", "git.lfs.install", "git.lfs.pull":
 		return m.git.panel != nil && m.git.panel.Snapshot().RepositoryRoot != ""
 	case "view.jobs":
-		return m.sessions.projections != nil && m.sessions.projections.jobs.VisibleCount() > 0 && !m.sessionDeckBlocking()
+		return m.sessions.projections != nil && m.sessions.projections.jobs.VisibleCount() > 0
 	case "view.activity.git":
 		return m.git.panel != nil
 	case "terminal.menu":
@@ -752,8 +753,7 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	case shellheader.AgentAction:
 		return m.openAgentSelector(shellheader.ActionMsg{Action: shellheader.AgentAction, TargetID: "agent:" + m.activeAgentTabID()})
 	case "view.jobs":
-		m.focusWorkspaceJobs()
-		return nil
+		return m.showWorkspacePage(workspacehub.TabJobs)
 	case "composer.toggle":
 		m.toggleComposer()
 		return nil

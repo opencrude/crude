@@ -29,6 +29,18 @@ const (
 	codexBackgroundFamily = "-terra"
 )
 
+// PersistentEffort identifies the local Codex Persistent reasoning mode.
+const PersistentEffort = "persistent"
+
+// PersistentRoute binds an opt-in to a specific account and model, without
+// pinning inherited connection fields or overwriting ordinary effort.
+func PersistentRoute(account, model string) string {
+	if account == "" || model == "" {
+		return ""
+	}
+	return account + "\x00" + model
+}
+
 // IsCodexAccount reports an account that uses the ChatGPT (Codex) backend.
 func IsCodexAccount(account Account) bool {
 	return account.ProviderID != "" && account.Connection.StandardForModel("", account.ProviderID) == "codex"
@@ -73,6 +85,11 @@ func (s *CodexStandard) NewStreamDecoder() StreamDecoder {
 var codexServiceTiers = []string{"default", "priority", "flex", "ultrafast"}
 
 func (s *CodexStandard) RequestExtras(modelID, thinkingEffort string, settings ProtocolSettings) map[string]any {
+	// Codex calls the local Persistent choice "disabled" on Responses.
+	// See openai/codex, protocol/src/openai_models/reasoning_effort.rs.
+	if thinkingEffort == PersistentEffort {
+		thinkingEffort = "disabled"
+	}
 	if settings.ServiceTier == "standard" {
 		settings.ServiceTier = "default"
 	}
@@ -246,7 +263,10 @@ func (s *CodexStandard) ModelsURL(base *url.URL, cursor string) *url.URL {
 func (s *CodexStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 	var result struct {
 		Models []struct {
-			Slug             string   `json:"slug"`
+			Slug   string `json:"slug"`
+			Levels []struct {
+				Effort string `json:"effort"`
+			} `json:"supported_reasoning_levels"`
 			DisplayName      string   `json:"display_name"`
 			ContextWindow    int      `json:"context_window"`
 			MaxContextWindow int      `json:"max_context_window"`
@@ -284,6 +304,11 @@ func (s *CodexStandard) DecodeModelsPage(body []byte) (ModelPage, error) {
 			name = id
 		}
 		info := ModelInfo{ID: id, Name: name, ContextWindow: m.ContextWindow, MaxContextWindow: m.MaxContextWindow}
+		for _, level := range m.Levels {
+			if level.Effort == PersistentEffort {
+				info.Persistent = true
+			}
+		}
 		// Lack of parallel calls says nothing about sequential calls.
 		if m.ParallelTools {
 			info.ToolSupport = new(true)

@@ -60,6 +60,8 @@ func (s *Screen) updateReader() {
 	}
 	if s.showDetails {
 		parts = append(parts, issue.Detail)
+	} else if len(parts) == 0 && strings.TrimSpace(issue.Detail) != "" {
+		parts = append(parts, "Select Details to see the error.")
 	}
 	s.reader.TextArea().SetLinkedValue(strings.Join(parts, "\n\n"), s.paths)
 	s.reader.TextArea().SetCursorFlat(0)

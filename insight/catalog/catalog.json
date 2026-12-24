@@ -21,9 +21,9 @@
     },
     {
       "id": "mason-registry",
-      "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-21-stiff-dress/registry.json.zip",
-      "revision": "2026-12-21-stiff-dress",
-      "digest": "sha256:95a0b59cc06ae54cf93ed4063be2c56375b06cb038327c4dd4402e1e5ce7409b",
+      "url": "https://github.com/mason-org/mason-registry/releases/download/2026-12-22-zippy-price/registry.json.zip",
+      "revision": "2026-12-22-zippy-price",
+      "digest": "sha256:d268139ff046a3889bfeafd69de0bd6e96f2160fd085e6b05d838353acff312d",
       "license": "Apache-2.0"
     }
   ],
@@ -14606,7 +14606,7 @@
         "Markdown"
       ],
       "source": {
-        "id": "pkg:github/rvben/rumdl@v0.4.2",
+        "id": "pkg:github/rvben/rumdl@v0.4.3",
         "assets": [
           {
             "targets": [

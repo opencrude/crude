@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -127,46 +126,22 @@ func parseModelSource(format string, body []byte) (map[string]ModelMeta, error) 
 			}
 		}
 	case "openrouter":
-		var data struct {
-			Data []struct {
-				ID           string
-				Context      int `json:"context_length"`
-				Architecture struct {
-					Input []string `json:"input_modalities"`
-				}
-				Pricing  map[string]json.RawMessage
-				Provider struct {
-					Output int `json:"max_completion_tokens"`
-				} `json:"top_provider"`
-				Parameters []string `json:"supported_parameters"`
-			}
-		}
-		if err := json.Unmarshal(body, &data); err != nil {
+		// Public and account model lists use the same gateway schema. A
+		// signed-in account listing must never populate the global catalog.
+		page, err := (&OpenAIStandard{}).DecodeModelsPage(body)
+		if err != nil {
 			return nil, err
 		}
-		for _, entry := range data.Data {
-			meta := ModelMeta{ContextWindow: entry.Context, MaxOutput: entry.Provider.Output, ModalitySupport: inputSupport(entry.Architecture.Input), ToolsKnown: entry.Parameters != nil, SupportsTools: slices.Contains(entry.Parameters, "tools")}
-			parsePrice := func(raw json.RawMessage) (float64, error) {
-				text := string(raw)
-				if len(raw) > 0 && raw[0] == '"' {
-					if err := json.Unmarshal(raw, &text); err != nil {
-						return 0, err
-					}
-				}
-				return strconv.ParseFloat(text, 64)
+		for _, model := range page.Models {
+			meta := ModelMeta{ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput, ModalitySupport: model.InputSupport}
+			if model.ToolSupport != nil {
+				meta.ToolsKnown, meta.SupportsTools = true, *model.ToolSupport
 			}
-			input, inErr := parsePrice(entry.Pricing["prompt"])
-			output, outErr := parsePrice(entry.Pricing["completion"])
-			if inErr == nil && outErr == nil && input >= 0 && output >= 0 {
-				meta.InputPrice, meta.OutputPrice, meta.PricingKnown = input, output, true
+			if price := model.Prices; price != nil {
+				meta.InputPrice, meta.OutputPrice, meta.PricingKnown = price.InputPricePerToken, price.OutputPricePerToken, true
+				meta.CacheReadPrice, meta.CacheWritePrice, meta.CacheWriteKnown = price.InputCachedPricePerToken, price.CacheWritePricePerToken, price.CacheWriteKnown
 			}
-			meta.CacheReadPrice, _ = parsePrice(entry.Pricing["input_cache_read"])
-			if raw, ok := entry.Pricing["input_cache_write"]; ok {
-				if write, err := parsePrice(raw); err == nil && write >= 0 {
-					meta.CacheWritePrice, meta.CacheWriteKnown = write, true
-				}
-			}
-			add(entry.ID, meta)
+			add(model.ID, meta)
 		}
 	case "litellm":
 		var data map[string]json.RawMessage

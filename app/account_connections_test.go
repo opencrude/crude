@@ -4,9 +4,58 @@ import (
 	"crude/agent/provider"
 	"crude/types/setting"
 	"crude/workspace"
+	"errors"
 	"reflect"
 	"testing"
 )
+
+func TestOpenRouterRuleDurableChangeRejectsStaleAccount(t *testing.T) {
+	defer setTestHome(t, t.TempDir())()
+	account := provider.Account{ID: "route", ProviderID: "openrouter", Label: "Research", APIKey: "stored", Connection: provider.DefaultTemplates()["openrouter"]}
+	fc := FileConfig{Accounts: map[string]provider.Account{account.ID: account}}
+	if err := SaveFileConfig(fc); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(Opts{FC: LoadFileConfig()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := LoadFileConfig().Accounts[account.ID]
+	after := provider.CloneAccount(before)
+	after.Connection.OpenRouter = &provider.OpenRouterRouting{
+		Default: provider.OpenRouterRule{Ignore: []string{"one"}, MaxRequestPrice: new(0.0)},
+		Models:  map[string]provider.OpenRouterRule{"vendor/name.v1": {Only: []string{"two"}, AllowFallbacks: new(false)}},
+	}
+	change := setting.AccountChange{Before: &before, After: &after, ID: after.ID, ProviderID: after.ProviderID, RequireMatch: true}
+	if _, err := a.commitCoreAccount(change); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadFileConfig().Accounts[account.ID]; !reflect.DeepEqual(got, after) {
+		t.Fatal("routing did not survive reload with the rest of the account intact")
+	}
+	stale := provider.CloneAccount(before)
+	stale.Label = "stale"
+	change.After = &stale
+	if _, err := a.commitCoreAccount(change); !errors.Is(err, setting.ErrAccountChanged) {
+		t.Fatalf("stale editor: %v", err)
+	}
+	if !reflect.DeepEqual(LoadFileConfig().Accounts[account.ID], after) {
+		t.Fatal("stale save overwrote the rule")
+	}
+	reopened := LoadFileConfig().Accounts[account.ID]
+	tuned := provider.CloneAccount(reopened)
+	rule := tuned.Connection.OpenRouter.Models["vendor/name.v1"]
+	rule.MaxLatency = map[string]float64{"p50": 0.5, "p99": 2}
+	tuned.Connection.OpenRouter = tuned.Connection.OpenRouter.SetRule("vendor/name.v1", rule)
+	change.Before, change.After = &reopened, &tuned
+	if _, err := a.commitCoreAccount(change); err != nil || !reflect.DeepEqual(LoadFileConfig().Accounts[account.ID], tuned) {
+		t.Fatalf("could not update the saved model rule after reopening: %v", err)
+	}
+	change.Before, change.After = &tuned, &before
+	if _, err := a.commitCoreAccount(change); err != nil || !reflect.DeepEqual(LoadFileConfig().Accounts[account.ID], before) {
+		t.Fatalf("could not restore the original account: %v", err)
+	}
+}
 
 func TestAccountConnectionChangesAreAtomicAndIndependent(t *testing.T) {
 	defer setTestHome(t, t.TempDir())()

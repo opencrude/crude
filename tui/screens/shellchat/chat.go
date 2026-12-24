@@ -72,7 +72,7 @@ type Screen struct {
 	reasoning         *activityAction[chatprojection.ChatTogglePayload]
 	review            *activityAction[TurnReview]
 	reviewData        TurnReview
-	run               RunControls
+	stopTarget        string
 	runActions        ui.ActionSpans
 	activityWidth     int
 	agentID           string
@@ -472,7 +472,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	defer s.runActions.End()
 	if s.activitySet && ActivityRows(r.H) > 0 {
 		width := max(0, r.W-2*s.layout.padLR)
-		width = s.layoutRunActions(ctx, width)
+		width = s.layoutStop(ctx, width)
 		if s.showPrivacy && width >= 20 {
 			s.privacy.SetTokens(s.tokens)
 			s.privacy.SetSurfaceBackground(s.surface)

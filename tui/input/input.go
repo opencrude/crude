@@ -70,9 +70,8 @@ type AnswerNextEvent struct{}
 
 func (AnswerNextEvent) event() {}
 
-// AnswerLeaveEvent is Up on the first line of a question write-in: the deck
-// returns to the choices above it.
-type AnswerLeaveEvent struct{}
+// AnswerLeaveEvent moves from the first or last visual line to its neighbor.
+type AnswerLeaveEvent struct{ Down bool }
 
 func (AnswerLeaveEvent) event() {}
 
@@ -89,23 +88,24 @@ type CmdInfo struct {
 var availableCmds = []CmdInfo{
 	{Name: "plan", Label: "plan", Desc: "Plan mode: investigate and review a plan before implementation", Args: true},
 	{Name: "goal", Label: "goal", Desc: "Set or view a goal the agent pursues until a verifier confirms it", Args: true},
-	{Name: "clear", Label: "clear", Desc: "Review and permanently remove this session"},
-	{Name: "fork", Label: "fork", Desc: "Continue this conversation in a new session; this one stays as it is"},
-	{Name: "compact", Label: "compact", Desc: "Summarize older conversation history to free context"},
-	{Name: "retry", Label: "retry", Desc: "Continue this agent's pending recovery without replaying completed work"},
-	{Name: "undo", Label: "undo", Desc: "Revert this agent's files; retain conversation history"},
-	{Name: "history", Label: "history", Desc: "Search and reuse prompts with their attachments"},
+	{Name: "persistent", Label: "persistent", Desc: "Keep working through feedback and waits with Codex"},
 	{Name: "loop", Label: "loop", Desc: "Schedule and manage recurring session prompts in the core", Args: true},
+	{Name: "history", Label: "history", Desc: "Search and reuse prompts with their attachments"},
+	{Name: "compact", Label: "compact", Desc: "Summarize older conversation history to free context"},
+	{Name: "fork", Label: "fork", Desc: "Continue this conversation in a new session; this one stays as it is"},
 	{Name: "memory", Label: "memory", Desc: "Browse durable workspace memory"},
 	{Name: "import", Label: "import", Desc: "Continue a session from another agent program, such as Claude Code or Codex"},
-	{Name: "incognito", Label: "incognito", Desc: "Turn Incognito on or off before the first message"},
 	{Name: "skills", Label: "skills", Desc: "Search and activate or deactivate skills", Args: true},
 	{Name: "mcps", Label: "mcps", Desc: "Search and activate or deactivate MCPs", Args: true},
 	{Name: "settings", Label: "settings", Desc: "Open session AI settings (models and multi-agent)"},
+	{Name: "retry", Label: "retry", Desc: "Continue this agent's pending recovery without replaying completed work"},
+	{Name: "undo", Label: "undo", Desc: "Revert this agent's files; retain conversation history"},
+	{Name: "incognito", Label: "incognito", Desc: "Turn Incognito on or off before the first message"},
 	{Name: "fast", Label: "fast", Desc: "Toggle the provider's fast tier for this session's main agent"},
 	{Name: "ultrafast", Label: "ultrafast", Desc: "Toggle the provider's fastest tier for this session's main agent"},
 	{Name: "flex", Label: "flex", Desc: "Toggle the slower, cheaper flex tier (slow mode) for this session's main agent"},
 	{Name: "yolo", Label: "yolo", Desc: "Skip approval prompts for permitted actions. Blocked actions stay blocked."},
+	{Name: "clear", Label: "clear", Desc: "Review and remove this conversation, then start a new agent"},
 }
 
 // hiddenCmds are commands the shell runs but does not list.
@@ -232,6 +232,7 @@ func (m *Model) SetActionRegistry(r ActionRegistry) {
 func NewModel(t *theme.Theme) Model {
 	tokens := ui.NewTokenSet(t)
 	slashList := ui.NewList("input/slash", tokens)
+	slashList.SetFlushRows(true)
 	slashList.SetActivateAction("slash.select")
 	slashList.SetActivateOnClick(true)
 	slashList.SetItems(cmdsToItems(availableCmds))
@@ -743,6 +744,10 @@ func (m *Model) SetInlineSend(show bool) { m.inlineSend = show }
 
 // ComposerActionBounds shares one width budget with text, chips and suggestions.
 func (m Model) ComposerActionBounds(width, height int) ui.Rect {
+	// Choosing a command and sending the draft are mutually exclusive.
+	if m.slashActive {
+		return ui.Rect{}
+	}
 	if !m.phone && m.inlineSend && width >= 24 {
 		return ui.Rect{X: width - 9, Y: max(0, height-1), W: 8, H: min(1, height)}
 	}
@@ -831,15 +836,20 @@ func (m *Model) LayoutShell(width, height int) {
 	if len(m.activePromptRefs()) > 0 {
 		y++
 	}
-	inputH := min(m.inputVisualHeight(width), max(0, height-y))
+	available := max(0, height-y)
+	if m.slashActive && available > 1 {
+		// Keep a choice reachable even when a wrapped draft fills a short pane.
+		available--
+	}
+	inputH := min(m.inputVisualHeight(width), available)
 	m.input.Layout(ui.LayoutContext{}, ui.Rect{X: pad, Y: y, W: innerW, H: inputH})
+	var slash ui.Rect
 	if m.slashActive {
 		slashY := y + inputH
-		slashH := min(max(0, height-slashY), slashPageSize)
-		m.slashList.Layout(ui.LayoutContext{}, ui.Rect{X: pad, Y: slashY, W: innerW, H: slashH})
-	} else {
-		m.slashList.Layout(ui.LayoutContext{}, ui.Rect{})
+		slashH := min(max(0, height-slashY), slashPageSize, len(m.slashList.Items()))
+		slash = ui.Rect{X: pad, Y: slashY, W: innerW, H: slashH}
 	}
+	m.slashList.Layout(ui.LayoutContext{}, slash)
 }
 
 // Keep the bottom edge only when the text still has at least one row.
@@ -857,8 +867,6 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 	}
 	bg := m.tokens.Color(m.surface)
 	border := m.tokens.Color(ui.ColorBorder)
-	pad, innerW := m.inputGeometry(width)
-
 	top := m.mentionOffset()
 	if top > 0 {
 		m.mention.list.Paint(buf, ox, oy, ctx)
@@ -866,32 +874,16 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 	if draftH := m.draftHeight(height); draftH < height {
 		_, _, border = m.tokens.InputColors(ui.ResolveControlState(false, ctx.Focused, false, false, ctx.Hovered))
 		ui.PaintOutline(buf, ui.Rect{X: ox, Y: oy + top, W: width, H: height - top}, m.tokens, border, bg)
-		height = draftH
 	} else if m.separatorRows() > 0 && top < height {
 		sep := strings.Repeat("─", max(0, width))
 		buf.WriteString(ox, oy+top, sep, border, bg, 0)
 	}
 
-	y := top + m.separatorRows()
-	refs := m.activePromptRefs()
-	if len(refs) > 0 && y < height {
+	if len(m.activePromptRefs()) > 0 && top+m.separatorRows() < height {
 		m.paintRefChips(buf, ox, oy, width)
-		y++
 	}
-	if y >= height {
-		return
-	}
-	inputH := m.inputVisualHeight(width)
-	remain := height - y
-	if inputH > remain {
-		inputH = remain
-	}
-	m.input.Layout(ui.LayoutContext{}, ui.Rect{X: pad, Y: y, W: innerW, H: inputH})
 	m.input.Paint(buf, ox, oy, ui.PaintContext{Focused: ctx.Focused, Frame: m.spinFrame})
-	y += inputH
-	if m.slashActive && y < height {
-		slashH := min(height-y, slashPageSize)
-		m.slashList.Layout(ui.LayoutContext{}, ui.Rect{X: pad, Y: y, W: innerW, H: slashH})
+	if m.slashVisible() {
 		m.slashList.Paint(buf, ox, oy, ctx)
 	}
 }

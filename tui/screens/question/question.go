@@ -607,6 +607,9 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	case InspectAgentAction:
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: InspectAgentAction, Payload: s}}
 	case "actionbar.exit.backward":
+		if !s.reviewing {
+			return s.focusResult(InputID, false)
+		}
 		return s.focusResult(OptionsID, false)
 	case "actionbar.exit.forward":
 		return s.focusResult(s.entryFocusID(), true)
@@ -722,6 +725,7 @@ func (s *Screen) newActions(buttons ...ui.ActionBarButton) *ui.ActionBar {
 	actions := ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
 	actions.SetSurfaceBackground(s.surface)
 	actions.SetWrap(true)
+	actions.SetBoundedArrows(true)
 	actions.SetHint(s.actionHint())
 	return actions
 }

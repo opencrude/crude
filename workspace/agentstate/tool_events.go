@@ -179,8 +179,20 @@ func (a *State) handleToolCall(evt Event, target *transcript.Conversation, effec
 			return
 		}
 		args, _ := data["args"].(string)
-		argsCompact := SummarizeToolArgs(name, args)
-		effects.setStatus(ToolLabel(name, argsCompact))
+		var argsCompact, direction string
+		if name == "write_stdin" {
+			argsCompact, direction = tools.StdinOperands(args)
+		} else {
+			argsCompact = SummarizeToolArgs(name, args)
+		}
+		switch direction {
+		case tools.StdinRead:
+			effects.setStatus("Reading output from " + argsCompact)
+		case tools.StdinWrite:
+			effects.setStatus("Sending input to " + argsCompact)
+		default:
+			effects.setStatus(ToolLabel(name, argsCompact))
+		}
 		target.UpdateToolCall(toolID, internalID, name, argsCompact)
 		if round, _ := data["request_id"].(string); round != "" {
 			target.SetToolRound(toolID, internalID, round)
@@ -192,6 +204,8 @@ func (a *State) handleToolCall(evt Event, target *transcript.Conversation, effec
 			target.SetToolCommand(toolID, internalID, ExtractArg(args, "cmd"))
 		}
 		switch name {
+		case "write_stdin":
+			target.SetToolInput(toolID, internalID, direction, "")
 		case "multi_tool_use.parallel":
 			target.SetToolInput(toolID, internalID, args, "")
 		case "grep_files":
@@ -283,6 +297,16 @@ func (a *State) handleToolResult(evt Event, target *transcript.Conversation, eff
 }
 
 func toolOperationStatus(name, phase string) string {
+	if name == "write_stdin" {
+		switch phase {
+		case "preparing":
+			return "Preparing command"
+		case "failed":
+			return "Command request failed"
+		default:
+			return "Command request finished"
+		}
+	}
 	if name == "multi_tool_use.parallel" {
 		switch phase {
 		case "preparing":

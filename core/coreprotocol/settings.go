@@ -180,9 +180,13 @@ type AccountChangeRequest struct {
 type AccountModelsRequest struct {
 	AccountID string        `json:"account_id"`
 	Draft     *AccountDraft `json:"draft,omitempty"`
+	// Nil lists models. An empty string lists providers; an exact model
+	// requests only that model's endpoint directory.
+	OpenRouterModel *string `json:"openrouter_model,omitempty"`
 }
 type AccountModelsResult struct {
-	Models []setting.ModelEntry `json:"models"`
+	Models    []setting.ModelEntry          `json:"models"`
+	Directory *provider.OpenRouterDirectory `json:"directory,omitempty"`
 }
 
 // AccountAgentSessionsRequest lists the sessions that the agent program of a

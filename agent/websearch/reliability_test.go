@@ -86,6 +86,68 @@ func TestSearchConfiguredGraceKeepsReadyFreeResultsAndJoinsStalls(t *testing.T) 
 	})
 }
 
+func TestSmallIndexDoesNotDisplaceBroaderResults(t *testing.T) {
+	for _, limit := range []int{1, 3} {
+		synctest.Test(t, func(t *testing.T) {
+			client := New(nil)
+			var small Method
+			for _, m := range client.keyless {
+				if m.Name == "mwmbl" {
+					small = m
+				}
+			}
+			small.Search = searchReply("", false, 0, []SearchResult{
+				{Title: "Related work", URL: "https://papers.example/related"},
+			}, nil).Search
+			const arrival = 850 * time.Millisecond
+			client.keyless = []Method{
+				small,
+				searchReply("broad", false, arrival, []SearchResult{
+					{Title: "Original paper", URL: "https://papers.example/original"},
+					{Title: "Reference", URL: "https://papers.example/reference"},
+				}, nil),
+				searchReply("stall", false, time.Minute, nil, nil),
+			}
+			start := time.Now()
+			text, err := client.Search(t.Context(), "paper", limit)
+			if err != nil || !strings.Contains(text, "1. Original paper") || time.Since(start) != arrival ||
+				limit == 3 && (!strings.Contains(text, "Related work") || !strings.Contains(text, "Reference")) {
+				t.Fatalf("limit %d after %v: %s (%v)", limit, time.Since(start), text, err)
+			}
+			client.keyless = append(client.keyless[:1], client.keyless[2])
+			start = time.Now()
+			text, err = client.Search(t.Context(), "paper", limit)
+			if err != nil || !strings.Contains(text, "Related work") || time.Since(start) > time.Second {
+				t.Fatalf("usable fallback held for %v: %s (%v)", time.Since(start), text, err)
+			}
+		})
+	}
+}
+
+func TestSearchSiteScopeBeforeEarlyReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := New(nil)
+		c.keyless = []Method{
+			searchReply("fast", false, 0, []SearchResult{
+				{Title: "Wrong path", URL: "https://go.dev/learn/"},
+				{Title: "Wrong host", URL: "https://notgo.dev/doc/"},
+				{Title: "Excluded", URL: "https://old.go.dev/doc/"},
+			}, nil),
+			searchReply("slower", false, 400*time.Millisecond, []SearchResult{
+				{Title: "Tutorial", URL: "https://go.dev/doc/tutorial/"},
+			}, nil),
+		}
+		text, err := c.Search(t.Context(), "site:go.dev/doc -site:old.go.dev generics", 1)
+		if err != nil || !strings.Contains(text, "1. Tutorial") || strings.Contains(text, "Wrong") {
+			t.Fatalf("unrelated result ended the race: %s, %v", text, err)
+		}
+		text, err = c.Search(t.Context(), "site:go.dev OR site:notgo.dev", 2)
+		if err != nil || !strings.Contains(text, "https://notgo.dev/doc/") {
+			t.Fatalf("complex query narrowed to one host: %s, %v", text, err)
+		}
+	})
+}
+
 func TestSearchWaitsForFreeResultAfterConfiguredCompletedEmpty(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client := New(nil)
@@ -321,5 +383,30 @@ func TestSearchCancellationInterruptsExaSessionClose(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("Exa session close blocked search cancellation")
+	}
+}
+
+func TestExaDetachedNotificationCannotOutliveSearch(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	// The MCP SDK sends a best-effort POST with the parent cancellation
+	// removed. It must not start another network trip after the race ends.
+	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodPost, server.URL, strings.NewReader("cancelled"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: exaSessionTransport{server.Client().Transport, ctx}}
+	resp, err := client.Do(req)
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if !errors.Is(err, context.Canceled) || calls.Load() != 0 {
+		t.Fatalf("cancelled search sent a detached request: calls=%d err=%v", calls.Load(), err)
 	}
 }

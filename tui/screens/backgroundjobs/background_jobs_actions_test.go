@@ -185,7 +185,7 @@ func TestJobUsesStatusForActionsWithoutTrailingMenu(t *testing.T) {
 	}
 	a := s.MenuAnchor(s.rows[0])
 	r := host.Handle(tea.MouseClickMsg{X: a.X, Y: a.Y, Button: tea.MouseLeft})
-	if r.Action == nil || r.Action.ID != ActionRowMenu || r.Action.Payload.(Job).TaskID != "test" {
+	if r.Action == nil || r.Action.ID != ActionRowMenu || r.Action.Payload.(MenuRequest).Job.TaskID != "test" || r.Action.Payload.(MenuRequest).Target != s {
 		t.Fatalf("tap did not address this status: %+v", r)
 	}
 }

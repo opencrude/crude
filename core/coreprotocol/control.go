@@ -85,6 +85,11 @@ func ValidateControlResult(r control.Result) error {
 			return errors.New("invalid control resource identity")
 		}
 	}
+	for _, id := range r.Attachments {
+		if !controlID(id, false) {
+			return errors.New("invalid control attachment identity")
+		}
+	}
 	b, err := Marshal(&r)
 	if err != nil {
 		return err

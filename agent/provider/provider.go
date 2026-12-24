@@ -60,6 +60,7 @@ type Provider struct {
 
 	dial             DialSettings
 	extraBody        map[string]any
+	openRouter       *OpenRouterRouting
 	thinkingEffort   string
 	contextWindow    int
 	inputModel       string
@@ -264,7 +265,7 @@ func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
 func (p *Provider) ForConversation(owner string) ClientOption {
 	return func(c *Client) {
 		scope, ok := c.proto.(SessionScope)
-		if !ok || owner == "" {
+		if owner == "" || !ok && !p.SupportsOpenRouter() {
 			return
 		}
 		hash := sha256.Sum256([]byte("crude-route-v1\x00" + p.ReplayScope() + "\x00" + p.AccountID + "\x00" + owner))
@@ -272,9 +273,11 @@ func (p *Provider) ForConversation(owner string) ClientOption {
 		hash[8] = hash[8]&0x3f | 0x80
 		id := fmt.Sprintf("%x-%x-%x-%x-%x", hash[:4], hash[4:6], hash[6:8], hash[8:10], hash[10:16])
 		c.headerSource = p.headerSource(c.proto, id)
-		if extras := scope.SessionRequestExtras(id); len(extras) != 0 {
-			maps.Insert(extras, maps.All(c.requestExtras)) // the explicit account choice wins
-			c.requestExtras = extras
+		if ok {
+			if extras := scope.SessionRequestExtras(id); len(extras) != 0 {
+				maps.Insert(extras, maps.All(c.requestExtras)) // the explicit account choice wins
+				c.requestExtras = extras
+			}
 		}
 	}
 }
@@ -365,6 +368,12 @@ func (p *Provider) headerSource(proto Protocol, routeID string) func(ctx context
 					headers.Set(key, value)
 				}
 			}
+		}
+		// OpenRouter can keep the same upstream cache even if the opening
+		// messages change during compaction. Preserve explicit routing keys.
+		if routeID != "" && p.SupportsOpenRouter() && headers.Get("X-Session-Id") == "" &&
+			p.extraBody["session_id"] == nil && p.extraBody["prompt_cache_key"] == nil {
+			headers.Set("X-Session-Id", routeID)
 		}
 		return headers, nil
 	}

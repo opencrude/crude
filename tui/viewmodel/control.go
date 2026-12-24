@@ -52,6 +52,9 @@ func decodeShellInput(raw json.RawMessage, dst any) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if err := d.Decode(dst); err != nil {
+		if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+			return fmt.Errorf("unknown argument %s; send only the arguments that the command lists, without a wrapper", name)
+		}
 		return err
 	}
 	if err := d.Decode(new(any)); err != io.EOF {
@@ -685,6 +688,8 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 			return tea.Batch(cmd, m.replyShellControl(msg, result))
 		case string(workspacehub.TabNotices), termdock.PanelWorkspace:
 			return tea.Batch(m.showWorkspacePage(workspacehub.TabNotices), m.replyShellControl(msg, result))
+		case string(workspacehub.TabJobs):
+			return tea.Batch(m.showWorkspacePage(workspacehub.TabJobs), m.replyShellControl(msg, result))
 		case termdock.PanelProblems:
 			m.toggleWorkspacePanel(in.ID)
 		default:
@@ -1229,7 +1234,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 			return m.failShellControl(msg, control.Stale, "settings owner changed")
 		}
 		_, follow = m.Update(completion)
-	case settingsui.FetchModelsMsg:
+	case settingsui.FetchModelsMsg, settingsui.FetchOpenRouterMsg:
 		if !valid {
 			return m.failShellControl(msg, control.Stale, "settings model selector owner changed")
 		}
