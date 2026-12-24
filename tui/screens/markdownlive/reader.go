@@ -42,10 +42,6 @@ func (p *ReadPictures) Close() {
 	}
 }
 
-func (p *ReadPictures) lookup(r pictureRequest) pictureResult {
-	return p.measure(r, nil)
-}
-
 // ReadRun retains the source of a styled fragment, independent of wrapping.
 type ReadRun struct {
 	code   bool

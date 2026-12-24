@@ -125,7 +125,7 @@ func TestInlineMathWhilePicturesBlocked(t *testing.T) {
 				if reader {
 					r := NewReadPictures(src, "", false, nil)
 					defer r.Close()
-					lookup = r.lookup
+					lookup = func(req pictureRequest) pictureResult { return r.measure(req, nil) }
 				} else {
 					live = newPictureCache(func(m tea.Msg) { msgs <- m })
 					live.setSource(src)
