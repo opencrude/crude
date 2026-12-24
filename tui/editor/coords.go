@@ -1,9 +1,11 @@
 package editor
 
 import (
-	"crude/tui/rendering"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
+
+	"crude/tui/rendering"
 )
 
 // DefaultTabWidth is the editor tab-stop width when none is configured.
@@ -88,6 +90,25 @@ func (w *visualColumnWalker[T]) advance(byteOff int) int {
 func ByteOffsetToVisualCol[T string | []byte](line T, byteOff, tabW int) int {
 	w := visualColumnWalker[T]{line: line, tabWidth: tabW}
 	return w.advance(byteOff)
+}
+
+// RuneColumnMapper maps successive rune indices on one source line to visual
+// columns. Ordered ranges share a single walk. A backwards jump (for example
+// after relocating a search hit in an edited line) restarts from the left.
+func RuneColumnMapper(line string, tabW int) func(int) int {
+	w := visualColumnWalker[string]{line: line, tabWidth: tabW}
+	index, offset := 0, 0
+	return func(target int) int {
+		if target < index {
+			index, offset, w.offset, w.column = 0, 0, 0, 0
+		}
+		for index < target && offset < len(line) {
+			_, size := utf8.DecodeRuneInString(line[offset:])
+			offset += size
+			index++
+		}
+		return w.advance(offset)
+	}
 }
 
 // VisualColToByteOffset converts a visual column to a byte offset within

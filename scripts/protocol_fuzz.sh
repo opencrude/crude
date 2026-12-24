@@ -29,11 +29,12 @@ echo "Evidence: $out"
 inventory=(
   './agent/session:FuzzCompactionQueue=256'
   './agent/turnloop:FuzzToolArgumentSnapshots'
+  './text/textsearch:FuzzStreamingMatches'
   './agent/mcpclient:FuzzRedactionOverlaps'
   './workspace/commandrun:FuzzCaptureText'
   './tui/screens/markdownlive:FuzzReadProgress=1024'
   './tui/scene3d:FuzzPlotlySurfaceShape FuzzFrameSizeBudget'
-  './core/coreprotocol:FuzzEveryWireDecoder FuzzWireTimestampMessage'
+  './core/coreprotocol:FuzzEveryWireDecoder FuzzWireTimestampMessage FuzzSearchLineSharing'
   './core/corewire:FuzzMessageReader FuzzMessageFragmentation FuzzReaderLimitTransitions FuzzCompressedStream FuzzMuxFrames FuzzMuxStateMachine'
   './core/coreclient:FuzzBulkReceiver FuzzTerminalInputAdmissionOrdering FuzzWorkspaceTopicReplicaState'
   './core/shellport/remote:FuzzRemoteStateTopicFences=64 FuzzSearchDeliveryLifetime=256'

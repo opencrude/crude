@@ -837,6 +837,9 @@ owner, exact matcher (`textsearch`) and case/whole-word/regex controls. Selected
 editor source seeds either command. Re-invocation focuses/selects the query;
 mode changes preserve results and replacement text. Every exact occurrence is
 separate, with source-byte ownership through planning and multiline end ranges.
+Hits in one source line share its text through transport and preview. **Copy
+matching lines** copies that line once, keeping equal text at distinct locations.
+Selection and replacement still operate on individual occurrences.
 
 Project discovery additionally uses fzf V2 (bounded V1 path for large inputs)
 with fzf's extended-search term rule: whitespace separates terms, every term

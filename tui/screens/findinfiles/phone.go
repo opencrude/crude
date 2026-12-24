@@ -150,8 +150,7 @@ func (s *Screen) paintPhoneRow(buf *surface.CellBuffer, x, y, width int, item ui
 		name, positions := nameOnlyRowText(r)
 		writeHighlightedClipped(buf, x+phoneTextX, end, y, name, positions, fg, accent, bg, 0, cell.AttrBold)
 	default:
-		text, positions := trimLeadingWhitespace(strings.TrimRight(r.LineText, "\r\n"), r.TextMatches)
-		writeHighlightedClipped(buf, x+phoneTextX, end, y, text, positions, fg, accent, bg, 0, cell.AttrBold)
+		writeHighlightedFrom(buf, x+phoneTextX, end, y, item.Detail, lineHighlights(r), row.indent, fg, accent, bg, 0, cell.AttrBold)
 	}
 }
 

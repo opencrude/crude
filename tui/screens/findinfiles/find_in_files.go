@@ -533,9 +533,9 @@ func (s *Screen) rebuildPreview() {
 		}
 	}
 	line = min(line, ed.LineCount()-1)
-	raw := ed.LineText(line)
-	col = editor.RuneIndexToVisualColumn(ed.TabWidth(), raw, col)
-	end = editor.RuneIndexToVisualColumn(ed.TabWidth(), raw, end)
+	column := editor.RuneColumnMapper(ed.LineText(line), ed.TabWidth())
+	col = column(col)
+	end = column(end)
 	ed.ClearSelection()
 	ed.SetCursorPosition(line, col)
 	ed.SetLandingRange(line, col, max(col+1, end))
@@ -568,6 +568,8 @@ func (s *Screen) syncList() {
 	}
 	s.listGeneration = s.rowsGeneration
 	items := make([]ui.VirtItem, 0, len(s.rows))
+	var previous, detail string
+	var indent int
 	for _, row := range s.rows {
 		if row.kind == rowHeader {
 			g := s.groups[row.group]
@@ -585,11 +587,19 @@ func (s *Screen) syncList() {
 		if !result.NameOnly {
 			label += fmt.Sprintf(":%d", result.Line)
 		}
+		// Adjacent occurrences share one source line. Trim its ends once,
+		// not on every paint or for every occurrence.
+		if previous != result.LineText {
+			previous = result.LineText
+			detail = strings.TrimRight(previous, "\r\n")
+			indent = len(detail) - len(strings.TrimLeft(detail, " \t"))
+		}
+		row.indent = indent
 		items = append(items, ui.VirtItem{
 			ID:      matchID(result),
 			Height:  s.rowHeight(),
 			Label:   label,
-			Detail:  strings.TrimRight(result.LineText, "\r\n"),
+			Detail:  detail,
 			Payload: row,
 		})
 	}

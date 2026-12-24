@@ -6,10 +6,129 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestProjectSearchRetainsOnlyMatchingLines(t *testing.T) {
+	const n = 24
+	files := make([]ProjectFile, n)
+	for i := range files {
+		files[i] = ProjectFile{Rel: fmt.Sprintf("part%d", i), Text: []byte("hwe hwe\nHandleWorkspaceEvent\n" + strings.Repeat("x", 256<<10))}
+	}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	hits, err := SearchProjectFiles(t.Context(), files, "hwe", ProjectSearchOptions{})
+	if err != nil || len(hits) != n*3 {
+		t.Fatalf("got %d hits: %v", len(hits), err)
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(files)
+	for _, hit := range hits {
+		if hit.FuzzyOnly && hit.LineText != "HandleWorkspaceEvent" || !hit.FuzzyOnly && hit.LineText != "hwe hwe" {
+			t.Fatalf("lost line %d in %s", hit.Line, hit.RelativePath)
+		}
+	}
+	if retained := int64(after.HeapAlloc) - int64(before.HeapAlloc); retained > 2<<20 {
+		t.Fatalf("short exact and fuzzy hits retained %d bytes from %d larger files", retained, n)
+	}
+}
+
+func TestProjectSearchDistinctLineBudget(t *testing.T) {
+	root := t.TempDir()
+	line := strings.Repeat("x", 4096) + " hwe hwe"
+	if err := os.WriteFile(filepath.Join(root, "first"), []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := SearchProjectWithin(t.Context(), root, "hwe", ProjectSearchOptions{}, len(line))
+	if err != nil || len(hits) != 2 || hits[0].LineText != line || hits[1].LineText != line {
+		t.Fatalf("repeated hits did not share one line: %d %v", len(hits), err)
+	}
+	for _, another := range []string{"HandleWorkspaceEvent", line} {
+		if err := os.WriteFile(filepath.Join(root, "second"), []byte(another), 0600); err != nil {
+			t.Fatal(err)
+		}
+		hits, err := SearchProjectWithin(t.Context(), root, "hwe", ProjectSearchOptions{}, len(line))
+		if err == nil || !strings.Contains(err.Error(), "Narrow") || len(hits) != 0 {
+			t.Errorf("returned %d hits beyond a %d-byte result budget: %v", len(hits), len(line), err)
+		}
+	}
+}
+
+func TestProjectSearchOverBudgetSuggestionCannotHideExactHits(t *testing.T) {
+	root := t.TempDir()
+	for file, data := range map[string]string{
+		"a": "HandleWorkspaceEvent " + strings.Repeat("x", 8192),
+		"z": strings.Repeat("hwe\n", MaxProjectSearchResults),
+	} {
+		if err := os.WriteFile(filepath.Join(root, file), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hits, err := SearchProjectWithin(t.Context(), root, "hwe", ProjectSearchOptions{}, 6*MaxProjectSearchResults)
+	if err != nil || len(hits) != MaxProjectSearchResults {
+		t.Fatalf("got %d hits: %v", len(hits), err)
+	}
+	for _, hit := range hits {
+		if hit.RelativePath != "z" || hit.LineText != "hwe" || !ReplaceableMatch(hit) {
+			t.Fatalf("lost an exact result: %+v", hit)
+		}
+	}
+}
+
+func TestProjectSearchLongLinePositions(t *testing.T) {
+	line := "é" + strings.Repeat("界", 32<<10)
+	files := []ProjectFile{{Rel: "one.txt", Text: []byte(line + "\nend")}}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	hits, err := SearchProjectFiles(t.Context(), files, `界+\nen`, ProjectSearchOptions{Regex: true})
+	runtime.ReadMemStats(&after)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("got %d hits: %v", len(hits), err)
+	}
+	h := hits[0]
+	from, to, ok := h.SourceColumns(line)
+	if h.LineText != line || h.Column != 1 || h.EndLine != 2 || h.EndColumn != 2 || !ok || from != 1 || to != 1+32<<10 || len(h.TextMatches) != 0 {
+		t.Fatal("expected a single multiline Unicode range without a position per rune")
+	}
+	// The source and matcher fit without a per-rune index.
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+		t.Fatalf("one multiline match allocated %d bytes", allocated)
+	}
+}
+
+func TestProjectSearchChangedLineAllocations(t *testing.T) {
+	prefix := strings.Repeat("x", 128<<10)
+	match := ProjectSearchMatch{Column: len(prefix), EndColumn: len(prefix) + 2, LineText: prefix + "界字"}
+	line := "é" + match.LineText
+	if allocs := testing.AllocsPerRun(8, func() {
+		start, end, ok := match.SourceColumns(line)
+		if !ok || start != match.Column+1 || end != match.EndColumn+1 {
+			t.Fatal("lost the unique match after a UTF-8 insertion")
+		}
+	}); allocs != 0 {
+		t.Fatalf("changed-line lookup allocated %g times per occurrence", allocs)
+	}
+	if _, _, valid := match.SourceColumns(line + "界字"); valid {
+		t.Fatal("relocated an ambiguous match")
+	}
+}
+
+func BenchmarkProjectSearchLongMatch(b *testing.B) {
+	files := []ProjectFile{{Rel: "one.txt", Text: []byte(strings.Repeat("界", 16<<10))}}
+	b.ReportAllocs()
+	for b.Loop() {
+		hits, err := SearchProjectFiles(b.Context(), files, `界+`, ProjectSearchOptions{Regex: true})
+		if err != nil || len(hits) != 1 || hits[0].EndColumn != 16<<10 {
+			b.Fatal(len(hits), err)
+		}
+	}
+}
 
 func TestSearchProjectFindsLiteralContentsAndFuzzyNames(t *testing.T) {
 	root := t.TempDir()

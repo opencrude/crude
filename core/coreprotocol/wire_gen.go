@@ -9628,18 +9628,26 @@ func (z *FileSearchRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *FileSearchResult) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 1
-	o = append(o, 0x91)
-	if z.Matches == nil { // allownil: if nil
+	// array header, size 2
+	o = append(o, 0x92)
+	if z.Hits == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
-		o = msgp.AppendArrayHeader(o, uint32(len(z.Matches)))
-		for za0001 := range z.Matches {
-			o, err = z.Matches[za0001].MarshalMsg(o)
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Hits)))
+		for za0001 := range z.Hits {
+			o, err = z.Hits[za0001].MarshalMsg(o)
 			if err != nil {
-				err = msgp.WrapError(err, "Matches", za0001)
+				err = msgp.WrapError(err, "Hits", za0001)
 				return
 			}
+		}
+	}
+	if z.LineRefs == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.LineRefs)))
+		for za0002 := range z.LineRefs {
+			o = msgp.AppendInt(o, z.LineRefs[za0002])
 		}
 	}
 	return
@@ -9657,33 +9665,60 @@ func (z *FileSearchResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 1 {
-		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
 		return
 	}
 	if msgp.IsNil(bts) {
 		bts = bts[1:]
-		z.Matches = nil
+		z.Hits = nil
 	} else {
 		var zb0002 uint32
 		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
 		if err != nil {
-			err = msgp.WrapError(err, "Matches")
+			err = msgp.WrapError(err, "Hits")
 			return
 		}
 		if uint64(zb0002)*1 > uint64(len(bts)) {
 			err = msgp.ErrShortBytes
 			return
 		}
-		if z.Matches != nil && cap(z.Matches) >= int(zb0002) {
-			z.Matches = (z.Matches)[:zb0002]
+		if z.Hits != nil && cap(z.Hits) >= int(zb0002) {
+			z.Hits = (z.Hits)[:zb0002]
 		} else {
-			z.Matches = make([]fileio.ProjectSearchMatch, zb0002)
+			z.Hits = make([]fileio.ProjectSearchMatch, zb0002)
 		}
-		for za0001 := range z.Matches {
-			bts, err = z.Matches[za0001].UnmarshalMsg(bts)
+		for za0001 := range z.Hits {
+			bts, err = z.Hits[za0001].UnmarshalMsg(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Matches", za0001)
+				err = msgp.WrapError(err, "Hits", za0001)
+				return
+			}
+		}
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.LineRefs = nil
+	} else {
+		var zb0003 uint32
+		zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "LineRefs")
+			return
+		}
+		if uint64(zb0003)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.LineRefs != nil && cap(z.LineRefs) >= int(zb0003) {
+			z.LineRefs = (z.LineRefs)[:zb0003]
+		} else {
+			z.LineRefs = make([]int, zb0003)
+		}
+		for za0002 := range z.LineRefs {
+			z.LineRefs[za0002], bts, err = msgp.ReadIntBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "LineRefs", za0002)
 				return
 			}
 		}
@@ -9695,9 +9730,10 @@ func (z *FileSearchResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *FileSearchResult) Msgsize() (s int) {
 	s = 1 + msgp.ArrayHeaderSize
-	for za0001 := range z.Matches {
-		s += z.Matches[za0001].Msgsize()
+	for za0001 := range z.Hits {
+		s += z.Hits[za0001].Msgsize()
 	}
+	s += msgp.ArrayHeaderSize + (len(z.LineRefs) * (msgp.IntSize))
 	return
 }
 
@@ -20278,17 +20314,10 @@ func (z *ProjectReplaceRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 4
 	o = append(o, 0x94)
-	if z.Matches == nil { // allownil: if nil
-		o = msgp.AppendNil(o)
-	} else {
-		o = msgp.AppendArrayHeader(o, uint32(len(z.Matches)))
-		for za0001 := range z.Matches {
-			o, err = z.Matches[za0001].MarshalMsg(o)
-			if err != nil {
-				err = msgp.WrapError(err, "Matches", za0001)
-				return
-			}
-		}
+	o, err = z.Search.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "Search")
+		return
 	}
 	o = msgp.AppendString(o, z.Query)
 	o = msgp.AppendString(o, z.Replacement)
@@ -20316,32 +20345,10 @@ func (z *ProjectReplaceRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
 		return
 	}
-	if msgp.IsNil(bts) {
-		bts = bts[1:]
-		z.Matches = nil
-	} else {
-		var zb0002 uint32
-		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
-		if err != nil {
-			err = msgp.WrapError(err, "Matches")
-			return
-		}
-		if uint64(zb0002)*1 > uint64(len(bts)) {
-			err = msgp.ErrShortBytes
-			return
-		}
-		if z.Matches != nil && cap(z.Matches) >= int(zb0002) {
-			z.Matches = (z.Matches)[:zb0002]
-		} else {
-			z.Matches = make([]fileio.ProjectSearchMatch, zb0002)
-		}
-		for za0001 := range z.Matches {
-			bts, err = z.Matches[za0001].UnmarshalMsg(bts)
-			if err != nil {
-				err = msgp.WrapError(err, "Matches", za0001)
-				return
-			}
-		}
+	bts, err = z.Search.UnmarshalMsg(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Search")
+		return
 	}
 	z.Query, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
@@ -20364,11 +20371,7 @@ func (z *ProjectReplaceRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *ProjectReplaceRequest) Msgsize() (s int) {
-	s = 1 + msgp.ArrayHeaderSize
-	for za0001 := range z.Matches {
-		s += z.Matches[za0001].Msgsize()
-	}
-	s += msgp.StringPrefixSize + len(z.Query) + msgp.StringPrefixSize + len(z.Replacement) + z.Options.Msgsize()
+	s = 1 + z.Search.Msgsize() + msgp.StringPrefixSize + len(z.Query) + msgp.StringPrefixSize + len(z.Replacement) + z.Options.Msgsize()
 	return
 }
 

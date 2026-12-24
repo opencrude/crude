@@ -28,6 +28,7 @@ type displayRow struct {
 	kind   rowKind
 	group  int
 	result int
+	indent int // leading spaces and tabs skipped in the line label
 }
 
 // resultGroup collects the result indices of one file, ordered for display.
@@ -293,8 +294,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 	if r.FuzzyOnly {
 		cx = writeClipped(buf, cx, xMax, y, "≈ ", muted, bg, 0)
 	}
-	text, positions := trimLeadingWhitespace(strings.TrimRight(r.LineText, "\r\n"), r.TextMatches)
-	writeHighlightedClipped(buf, cx, xMax, y, text, positions, fg, matchFG, bg, 0, matchAttr)
+	writeHighlightedFrom(buf, cx, xMax, y, item.Detail, lineHighlights(r), row.indent, fg, matchFG, bg, 0, matchAttr)
 }
 
 // nameOnlyRowText renders a filename-only match as its base name with the
@@ -312,26 +312,6 @@ func baseName(rel string) string {
 	return rel
 }
 
-// trimLeadingWhitespace strips indentation from a match line and shifts the
-// match rune positions to stay aligned with the trimmed text.
-func trimLeadingWhitespace(text string, positions []int) (string, []int) {
-	runes := []rune(text)
-	n := 0
-	for n < len(runes) && (runes[n] == ' ' || runes[n] == '\t') {
-		n++
-	}
-	if n == 0 {
-		return text, positions
-	}
-	shifted := make([]int, 0, len(positions))
-	for _, p := range positions {
-		if p >= n {
-			shifted = append(shifted, p-n)
-		}
-	}
-	return string(runes[n:]), shifted
-}
-
 // writeClipped writes one label, stopping before xMax. Returns the next x
 // position.
 func writeClipped(buf *surface.CellBuffer, x, xMax, y int, text string, fg, bg cell.Color, attr cell.Attrs) int {
@@ -343,8 +323,34 @@ func writeClipped(buf *surface.CellBuffer, x, xMax, y int, text string, fg, bg c
 // of its runes matched. The label is arranged as one paragraph, so a
 // right-to-left path or line keeps its reading order and its highlights.
 func writeHighlightedClipped(buf *surface.CellBuffer, x, xMax, y int, text string, positions []int, fg, matchFG, bg cell.Color, attr, matchAttr cell.Attrs) int {
-	start, pi, ri := x, 0, 0
-	for rest := text; len(rest) > 0; {
+	return writeHighlightedFrom(buf, x, xMax, y, text, highlights{positions: positions}, 0, fg, matchFG, bg, attr, matchAttr)
+}
+
+type highlights struct {
+	positions []int
+	from, to  int
+}
+
+func lineHighlights(r fileio.ProjectSearchMatch) highlights {
+	if r.FuzzyOnly {
+		return highlights{positions: r.TextMatches}
+	}
+	to := r.EndColumn
+	if r.EndLine > r.Line {
+		// All remaining graphemes on this line match. The byte length is
+		// an upper bound; don't scan a minified line to count its runes.
+		to = len(r.LineText)
+	}
+	return highlights{from: r.Column, to: to}
+}
+
+// Indentation is ASCII, so its byte and rune offsets coincide. Keep the
+// original match positions even when the visible label starts past them.
+func writeHighlightedFrom(buf *surface.CellBuffer, x, xMax, y int, text string, hits highlights, indent int, fg, matchFG, bg cell.Color, attr, matchAttr cell.Attrs) int {
+	positions := hits.positions
+	start, pi, ri := x, sort.SearchInts(positions, indent), indent
+	rest := text[indent:]
+	for len(rest) > 0 {
 		cluster, w := rendering.FirstGrapheme(rest)
 		if cluster == "" || x+w > xMax {
 			break
@@ -353,7 +359,8 @@ func writeHighlightedClipped(buf *surface.CellBuffer, x, xMax, y int, text strin
 		for pi < len(positions) && positions[pi] < ri {
 			pi++
 		}
-		if pi < len(positions) && positions[pi] < ri+runes {
+		inRange := hits.from < hits.to && ri < hits.to && ri+runes > hits.from
+		if inRange || pi < len(positions) && positions[pi] < ri+runes {
 			x = buf.WriteLogical(x, y, cluster, matchFG, bg, attr|matchAttr)
 		} else {
 			x = buf.WriteLogical(x, y, cluster, fg, bg, attr)
@@ -361,7 +368,13 @@ func writeHighlightedClipped(buf *surface.CellBuffer, x, xMax, y int, text strin
 		ri += runes
 		rest = rest[len(cluster):]
 	}
-	buf.ArrangeLabel(start, y, x, text)
+	// Only the painted graphemes form the paragraph. Do not index or retain
+	// a whole minified source line as the bidi cache key.
+	label := text[indent : len(text)-len(rest)]
+	if len(label) != len(text) {
+		label = strings.Clone(label)
+	}
+	buf.ArrangeLabel(start, y, x, label)
 	return x
 }
 

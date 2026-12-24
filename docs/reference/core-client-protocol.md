@@ -134,6 +134,13 @@ retries the excluded branches. Status identifies the affected folder. Ranking
 remains usable; neither the index nor project diagnostics claim full coverage
 while folders are missing. Reopen the workspace after its root is replaced.
 
+`files.search` and `files.replace_plan` use the same ordered hit list.
+Hits on the same path and line can refer to an earlier identical line instead
+of copying its text once per match. A receiver validates each reference and
+restores the full line before display or replacement checks. Empty lines,
+match positions, ranking and selection order are preserved. Exact hits use
+their start and end coordinates. Only fuzzy text needs sparse rune positions.
+
 | Operation | Contract |
 |---|---|
 | `startup.inspect` | Return the resolved folder, optional positional file, chooser requirement, introduction eligibility, theme, profile choices, issues, and relevant previous-workspace metadata. No workspace creation. |

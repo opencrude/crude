@@ -86,16 +86,25 @@ func (m *App) searchResultMenu(open findinfiles.OpenMsg) *ui.ContextMenuState {
 		}},
 	}
 	if len(matches) > 1 {
+		type location struct {
+			path string
+			line int
+		}
 		var paths, lines []string
-		seen := map[string]bool{}
+		seenPaths := map[string]bool{}
+		seenLines := map[location]bool{}
 		replaceable := false
 		for _, match := range matches {
-			if !seen[match.Path] {
+			if !seenPaths[match.Path] {
 				paths = append(paths, match.Path)
-				seen[match.Path] = true
+				seenPaths[match.Path] = true
 			}
-			if match.LineText != "" {
+			// Copy source lines, not one copy of the line per occurrence.
+			// Replacement still uses all selected spans.
+			at := location{match.Path, match.Line}
+			if match.LineText != "" && !seenLines[at] {
 				lines = append(lines, strings.TrimRight(match.LineText, "\r\n"))
+				seenLines[at] = true
 			}
 			replaceable = replaceable || fileio.ReplaceableMatch(match)
 		}

@@ -33,6 +33,9 @@ func DecodeJSON(raw []byte, value any) error {
 	return nil
 }
 
+// MaxResultBytes reserves the response envelope inside the wire message.
+const MaxResultBytes = corewire.MaxMessage - 1024
+
 // Respond encodes a result value. Any value whose pointer has a generated
 // codec is accepted, so callers pass values as they hold them.
 func Respond[T any, P interface {
@@ -52,7 +55,7 @@ func respond(request coreprotocol.Request, value coreprotocol.Value, retained an
 	if err != nil {
 		return Fault(request, "encode_failed", err.Error())
 	}
-	if len(data) > corewire.MaxMessage-1024 {
+	if len(data) > MaxResultBytes {
 		return Fault(request, "payload_limit", "result exceeds the message size limit")
 	}
 	return coreprotocol.Response{ID: request.ID, Payload: data, Value: retained}

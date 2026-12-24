@@ -108,7 +108,7 @@ func searchDeliveryFixture(t testing.TB) (*Workspace, *stalledSearchSink) {
 		if err := coreprotocol.Decode(payload, &request); err != nil {
 			t.Error(err)
 		}
-		return &coreprotocol.FileSearchResult{Matches: []fileio.ProjectSearchMatch{{LineText: request.Query}}}
+		return &coreprotocol.FileSearchResult{Hits: []fileio.ProjectSearchMatch{{LineText: request.Query}}}
 	})
 	client, err := coreclient.Dial(t.Context(), coreclient.SingleCarrier(b), "search")
 	if err != nil {
