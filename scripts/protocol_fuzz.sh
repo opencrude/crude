@@ -34,6 +34,7 @@ inventory=(
   './agent/mcpclient:FuzzRedactionOverlaps'
   './workspace/commandrun:FuzzCaptureText'
   './tui/screens/markdownlive:FuzzReadProgress=1024'
+  './tui/screens/shellchat:FuzzChatViewport=512'
   './tui/rendering:FuzzWordWrapWindow'
   './tui/scene3d:FuzzPlotlySurfaceShape FuzzFrameSizeBudget'
   './core/coreprotocol:FuzzEveryWireDecoder FuzzWireTimestampMessage FuzzSearchLineSharing'

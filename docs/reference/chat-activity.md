@@ -1159,7 +1159,10 @@ implementation is copied or depended on.
   heights and the line under the viewport top stays fixed while they settle. The
   visible range is never budgeted. Measure from the bottom when following the
   newest message, or from the current scroll offset otherwise. Stop at the
-  measured viewport plus overscan, not the end of the estimated range.
+  measured viewport plus overscan, not the end of the estimated range. The
+  screen's scroll offset is authoritative: read it again after each measuring
+  pass, because an estimated end can clamp the renderer to an earlier line than
+  the screen paints.
   A width-only reflow leaves offscreen
   items at their previous heights until exposed.
 - Hydration projects explicit display snapshots first, then excludes context-only
@@ -1277,6 +1280,12 @@ rebuilds its item heights from the rows, which is integer work. Applying a
 delta across a gap kept the old height of a reply that grew while unseen: the
 reply stopped at its old last row and the rest of the viewport stayed blank
 until an unrelated structure change.
+
+An export compares row identities and heights with the last published rows, not
+only the row count. A regrouping can replace rows and keep the same count; the
+rows of removed items must not stay in the export. `FuzzChatViewport` checks
+that the export matches the renderer and that every row in view is rendered
+while offscreen work has no time budget.
 
 Message comparisons include display/attribution metadata (model, provider,
 account, thinking, tool facts and canonical outcome), not only stable ID and text.

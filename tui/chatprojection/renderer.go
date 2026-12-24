@@ -98,26 +98,26 @@ type Renderer struct {
 	// Retained activity build state (see syncActivityItems): the canonical
 	// list it was built from, the flattened rows with each canonical row's
 	// start, each item's first flat row, and the recent-round window start.
-	activityCanon        []*conversation.ChatMessage
-	activityFlat         []*conversation.ChatMessage
-	activityFlatStart    []int
-	activityItemStart    []int
-	activityParallel     map[string]bool
-	activityRecentStart  int
-	activityRecentRounds map[string]bool
-	activityRoundFirst   map[string]int
-	commandOrigins       map[string]commandOrigin
-	commandSettlements   map[string]commandSettlement
-	commandRefs          map[string][]string
-	exportSnapshot       MessageRowsSnapshot
-	exportHeights        []int // reused scratch: heights of dirty items before render
-	exportRevision       uint64
-	exportWidth          int
-	exportScrollbarW     int
-	exportGeneration     uint64
-	exportScrollY        int
-	exportViewportH      int
-	lazyWidthReflow      bool
+	activityCanon          []*conversation.ChatMessage
+	activityFlat           []*conversation.ChatMessage
+	activityFlatStart      []int
+	activityItemStart      []int
+	activityParallel       map[string]bool
+	activityRecentStart    int
+	activityRecentRounds   map[string]bool
+	activityRoundFirst     map[string]int
+	commandOrigins         map[string]commandOrigin
+	commandSettlements     map[string]commandSettlement
+	commandRefs            map[string][]string
+	exportSnapshot         MessageRowsSnapshot
+	exportStructureChanged bool // activity identities changed since the last export
+	exportRevision         uint64
+	exportWidth            int
+	exportScrollbarW       int
+	exportGeneration       uint64
+	exportScrollY          int
+	exportViewportH        int
+	lazyWidthReflow        bool
 	// materializing is set while offscreen items still await their first
 	// render at this width; each export advances them within a time budget.
 	materializing  bool
@@ -234,14 +234,11 @@ func (r *Renderer) ScrollToTop() {
 }
 
 func (r *Renderer) syncScrollToVL() {
-	off := r.vl.ScrollY()
-	auto := true
 	if scroll := r.authoritativeScroll(); scroll != nil {
-		off = scroll.Offset()
-		auto = scroll.AutoScroll()
+		r.vl.ScrollTo(scroll.Offset())
+	} else {
+		r.vl.ClampScroll()
 	}
-	r.vl.ScrollTo(off)
-	_ = auto
 }
 
 func (r *Renderer) syncScrollFromVL() {
@@ -1287,18 +1284,14 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 		return r.exportSnapshot
 	}
 	geometryChanged := r.exportSnapshot.Generation == 0 || r.exportWidth != width || r.exportScrollbarW != scrollbarW
-	replaceRows := geometryChanged || len(r.exportSnapshot.Rows) != r.vl.ItemCount()
-	// dirty is ascending; oldHeights[k] is the height of item dirty[k].
+	replaceRows := geometryChanged || r.exportStructureChanged || len(r.exportSnapshot.Rows) != r.vl.ItemCount()
 	dirty := make([]int, 0)
-	oldHeights := r.exportHeights[:0]
 	for i := 0; i < r.vl.ItemCount(); i++ {
 		item := r.vl.Item(i)
 		if item != nil && (item.Dirty || item.Rendered == nil) {
 			dirty = append(dirty, i)
-			oldHeights = append(oldHeights, item.Height)
 		}
 	}
-	r.exportHeights = oldHeights[:0]
 	r.prepareRender(width)
 	r.applyCommandReveal(width)
 	r.placeHeld()
@@ -1318,15 +1311,19 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	heightChanged := false
 	renderedDirty := dirty[:0]
 	wasDirty := slices.Clone(dirty)
-	for k, i := range wasDirty {
+	for _, i := range wasDirty {
 		item := r.vl.Item(i)
-		if item == nil || item.Dirty {
+		if item == nil {
+			continue
+		}
+		// Compare with the last publication, not an intermediate estimate.
+		// Offscreen rows may already have changed before this render pass.
+		if !replaceRows && (len(r.exportSnapshot.Rows[i].Lines) != max(1, item.Height) || r.exportSnapshot.Rows[i].ID != item.ID) {
+			heightChanged = true
+		} else if item.Dirty {
 			continue
 		}
 		renderedDirty = append(renderedDirty, i)
-		if oldHeights[k] != item.Height {
-			heightChanged = true
-		}
 	}
 	r.vl.BuildIndex()
 	if r.autoScroll() {
@@ -1400,6 +1397,7 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	base := r.exportSnapshot.Generation
 	r.exportGeneration++
 	r.exportRevision = r.vl.Revision()
+	r.exportStructureChanged = false
 	r.exportWidth = width
 	r.exportScrollbarW = r.ScrollbarWidth()
 	r.exportScrollY = r.effectiveScrollY()
@@ -2197,13 +2195,17 @@ func (r *Renderer) materializeOffscreen(width int) {
 	// position (following the bottom can move it as real heights replace
 	// estimates), settling in a few passes.
 	for range 4 {
-		before := r.vl.Revision()
+		before, top := r.vl.Revision(), r.vl.ScrollY()
 		r.vl.RenderVisible(r.renderItem, width, r.autoScroll())
 		if r.autoScroll() {
 			r.vl.BuildIndex()
 			r.vl.ScrollToBottom()
+		} else {
+			// Newly measured rows can move the estimated end. Revisit the
+			// reader's requested offset before publishing the viewport.
+			r.syncScrollToVL()
 		}
-		if r.vl.Revision() == before && !r.vl.indexDirty {
+		if r.vl.Revision() == before && !r.vl.indexDirty && r.vl.ScrollY() == top {
 			break
 		}
 		r.vl.BuildIndex()
@@ -2227,7 +2229,7 @@ func (r *Renderer) materializeOffscreen(width int) {
 	}
 	r.vl.BuildIndex()
 	line := r.vl.LineOfItem(anchor) + local
-	if line != r.vl.ScrollY() {
+	if line != r.vl.ScrollY() || line != r.effectiveScrollY() {
 		if scroll := r.authoritativeScroll(); scroll != nil {
 			scroll.SetContent(r.vl.TotalHeight())
 		}

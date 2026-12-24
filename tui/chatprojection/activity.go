@@ -654,6 +654,8 @@ func (r *Renderer) deriveActivityItems(flatFrom, from int, changed map[string]bo
 		// have its actual height before scroll-to-bottom or pane hit testing.
 		r.lazyWidthReflow = false
 		r.vl.ReplaceFrom(keep, items)
+		// A regrouping can replace rows without changing their count.
+		r.exportStructureChanged = true
 	} else {
 		for i := range items {
 			if items[i].Dirty {
