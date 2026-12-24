@@ -53,8 +53,6 @@ const (
 	maxUploadBytes = 48 << 20 // base64 of one image across its chunks
 )
 
-type imageInfo struct{ width, height int }
-
 type upload struct {
 	id, number uint32
 	quiet      int
@@ -70,14 +68,14 @@ type upload struct {
 }
 
 type imageDecoder struct {
-	images  map[uint32]imageInfo
+	images  map[uint32]uint32 // stored id to its image number, or zero
 	numbers map[uint32]uint32 // image number to the id this terminal chose
 	nextID  uint32
 	pending *upload
 }
 
 func newImageDecoder() imageDecoder {
-	return imageDecoder{images: map[uint32]imageInfo{}, numbers: map[uint32]uint32{}, nextID: 1 << 31}
+	return imageDecoder{images: map[uint32]uint32{}, numbers: map[uint32]uint32{}, nextID: 1 << 31}
 }
 
 // graphicsKeys holds a command's control data, as key=value pairs.
@@ -189,14 +187,8 @@ func (d *imageDecoder) chunk(keys graphicsKeys, payload []byte) ([]GraphicsChang
 }
 
 func (d *imageDecoder) finish(u *upload) ([]GraphicsChange, []byte) {
-	if u.failed == "" && u.id == 0 && u.number == 0 && !u.query {
-		// An image with neither id nor number is still shown; the
-		// terminal chooses its id, and nobody hears a response.
+	if u.failed == "" && u.id == 0 && !u.query {
 		u.id = d.newID()
-	}
-	if u.failed == "" && u.number != 0 && !u.query {
-		u.id = d.newID()
-		d.numbers[u.number] = u.id
 	}
 	var image GraphicsChange
 	if u.failed == "" {
@@ -209,10 +201,17 @@ func (d *imageDecoder) finish(u *upload) ([]GraphicsChange, []byte) {
 	if u.failed != "" || u.query {
 		return nil, response(u.id, u.number, u.keys['p'], u.quiet, u.failed)
 	}
-	if _, known := d.images[u.id]; !known && len(d.images) >= maxImages {
-		return nil, response(u.id, u.number, u.keys['p'], u.quiet, "ENOSPC:too many images")
+	if _, known := d.images[u.id]; !known {
+		if len(d.images) >= maxImages {
+			return nil, response(u.id, u.number, u.keys['p'], u.quiet, "ENOSPC:too many images")
+		}
+		// Publish a number only once its image is stored. Replacing
+		// pixels by explicit id keeps the image's existing number.
+		d.images[u.id] = u.number
+		if u.number != 0 {
+			d.numbers[u.number] = u.id
+		}
 	}
-	d.images[u.id] = imageInfo{image.Width, image.Height}
 	changes := []GraphicsChange{image}
 	if u.place {
 		place, failed := d.placement(u.id, u.keys)
@@ -308,6 +307,9 @@ func (d *imageDecoder) remove(keys graphicsKeys) []GraphicsChange {
 			return nil
 		}
 		if !keep {
+			if number := d.images[id]; number != 0 && d.numbers[number] == id {
+				delete(d.numbers, number)
+			}
 			delete(d.images, id)
 		}
 		return []GraphicsChange{{Kind: ChangeDelete, ID: id, KeepImage: keep}}

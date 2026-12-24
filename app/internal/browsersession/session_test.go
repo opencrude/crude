@@ -353,6 +353,29 @@ func TestSessionCloseEndsQuietStream(t *testing.T) {
 	}
 }
 
+func TestSessionInputBacklog(t *testing.T) {
+	s := New(Config{}, newPageLog())
+	size := termstream.Size{Rows: 10, Cols: 20}
+	key := []byte{'a'}
+	for range termstream.MaxPayload + 1 {
+		s.Input(key)
+	}
+	key[0] = 'b'
+	s.Resize(size)
+	s.Input(key)
+	if len(s.queue) != 4 {
+		t.Errorf("%d frames retained for %d bytes; want two input frames, resize and final key", len(s.queue), s.queued)
+	} else if !bytes.Equal(s.queue[0].payload, bytes.Repeat([]byte{'a'}, termstream.MaxPayload)) ||
+		string(s.queue[1].payload) != "a" || s.queue[2].kind != termstream.KindResize || string(s.queue[3].payload) != "b" {
+		t.Error("queued input lost its bytes or crossed the resize")
+	}
+	s.Close()
+	s.Input(key)
+	if s.queue != nil || s.queued != 0 {
+		t.Errorf("closed session retained %d queued bytes", s.queued)
+	}
+}
+
 // A shell that takes no input ends the session once the queue is full,
 // instead of letting the page grow without limit.
 func TestSessionInputOverflowEndsSession(t *testing.T) {

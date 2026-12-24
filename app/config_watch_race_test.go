@@ -10,8 +10,7 @@ import (
 	"crude/types/setting"
 )
 
-// TestWatchConfigConcurrentStopAndReload exercises fsnotify callback + stop
-// teardown under -race without flake (deterministic barrier after first reload).
+// Hold an admitted callback across concurrent writes and watcher shutdown.
 func TestWatchConfigConcurrentStopAndReload(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
@@ -26,11 +25,23 @@ func TestWatchConfigConcurrentStopAndReload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ch := make(chan FileConfig, 64)
-	stop, err := watchFileConfig(func(msg FileConfig) { ch <- msg })
+	ch := make(chan FileConfig, 1)
+	release := make(chan struct{})
+	finished := make(chan struct{})
+	var first sync.Once
+	stop, err := watchFileConfig(func(msg FileConfig) {
+		first.Do(func() {
+			ch <- msg
+			<-release
+			close(finished)
+		})
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(stop)
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
 
 	// One deterministic valid write so strict load emits before concurrent churn.
 	fc.Theme = &setting.Theme{Preset: "light"}
@@ -38,36 +49,49 @@ func TestWatchConfigConcurrentStopAndReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case <-ch:
+	case msg := <-ch:
+		if msg.Theme == nil || msg.Theme.Preset != "light" {
+			t.Fatalf("reload returned theme %+v", msg.Theme)
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for initial config reload")
 	}
 
 	var wg sync.WaitGroup
 	const writers = 8
-	wg.Add(writers)
 	for i := range writers {
-		go func(n int) {
-			defer wg.Done()
+		wg.Go(func() {
 			cfg := LoadFileConfig()
 			if cfg.Theme == nil {
 				cfg.Theme = &setting.Theme{}
 			}
-			if n%2 == 0 {
+			if i%2 == 0 {
 				cfg.Theme.Preset = "light"
 			} else {
 				cfg.Theme.Preset = "high-contrast"
 			}
-			_ = SaveFileConfig(cfg)
-		}(i)
+			if err := SaveFileConfig(cfg); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 
-	wg.Wait()
-
 	var stopWG sync.WaitGroup
-	stopWG.Go(func() {
-		stop()
-	})
+	for range 2 {
+		stopWG.Go(func() {
+			stop()
+			select {
+			case <-finished:
+			default:
+				t.Error("stop returned before the admitted reload finished")
+			}
+		})
+	}
 	wg.Wait()
+	unblock()
 	stopWG.Wait()
+	cfg, err := loadFileConfigFrom(cfgPath)
+	if err != nil || cfg.Theme == nil || cfg.Theme.Preset != "light" && cfg.Theme.Preset != "high-contrast" {
+		t.Fatalf("last committed theme=%+v, err=%v", cfg.Theme, err)
+	}
 }

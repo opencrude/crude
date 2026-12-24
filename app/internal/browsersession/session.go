@@ -273,32 +273,48 @@ func (s *Session) pump(ctx context.Context, stream *termstream.Writer) error {
 	}
 }
 
-func (s *Session) enqueue(kind termstream.Kind, payload []byte) {
+func (s *Session) enqueue(kind termstream.Kind, payload []byte) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.failure != nil {
-		return
+		return false
 	}
-	if s.queued+len(payload) > maxQueuedInput {
+	if len(payload) > maxQueuedInput-s.queued {
 		s.failure = errors.New("the shell is not taking input")
+		s.queue, s.queued = nil, 0
 		if s.cancel != nil {
 			s.cancel()
 		}
-		return
+		return false
+	}
+	s.queued += len(payload)
+	if kind == termstream.KindInput {
+		// Input is a byte stream. Pack consecutive keystrokes while
+		// the link is busy, without crossing resize or event frames.
+		if n := len(s.queue); n != 0 {
+			last := &s.queue[n-1]
+			if last.kind == kind && len(last.payload)+len(payload) <= termstream.MaxPayload {
+				last.payload = append(last.payload, payload...)
+				return true // the queue already has a wake
+			}
+		}
+		payload = append([]byte(nil), payload...)
 	}
 	s.queue = append(s.queue, queuedFrame{kind, payload})
-	s.queued += len(payload)
 	select {
 	case s.wake <- struct{}{}:
 	default:
 	}
+	return true
 }
 
 // Input sends keyboard, mouse and paste bytes to the shell.
 func (s *Session) Input(p []byte) {
 	for len(p) > 0 {
 		n := min(len(p), termstream.MaxPayload)
-		s.enqueue(termstream.KindInput, append([]byte(nil), p[:n]...))
+		if !s.enqueue(termstream.KindInput, p[:n]) {
+			return
+		}
 		p = p[n:]
 	}
 }
@@ -324,6 +340,7 @@ func (s *Session) Event(e termstream.Event) {
 func (s *Session) Close() {
 	s.mu.Lock()
 	s.closed = true
+	s.queue, s.queued = nil, 0
 	cancel := s.cancel
 	s.mu.Unlock()
 	if cancel != nil {
