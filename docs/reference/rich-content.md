@@ -183,6 +183,14 @@ budget, and it shows a trace, not a document.
   destination lookup and old work, not the immutable content cache.
   Workspace switches drop these caches. Reply layout retains a parse across
   widths only while the exact text remains unchanged.
+- **Reader lifetime.** A read-only layout retains the measured dimensions,
+  baseline and source of each drawing, not its pixels. The 32 MiB reader
+  cache can evict a picture without reopening layout. Visible rows resolve
+  the drawing and pin it through placement collection. Scrolling back to an
+  evicted drawing asks only for those pixels. Preparation includes completion
+  delivery in its worker budget. A generation change cancels pending sends.
+  The shell coalesces ready notices per surface through the existing frame
+  scheduler. A cache miss at paint does not invalidate the reply's text.
 - **Finished renders on disk.** The shell's private `render-cache` holds fitted
   PNG pixels, their dimensions and the inline baseline, not document source.
   A hash binds each picture to all input bytes, compiler build, theme, cell

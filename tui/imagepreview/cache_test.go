@@ -131,6 +131,29 @@ func TestCacheInlineAdmissionAndClose(t *testing.T) {
 	})
 }
 
+func TestCacheBlockedDeliveryOwnsWorker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewCache(1, func(int) int64 { return 1 })
+		release := make(chan struct{})
+		defer close(release)
+		defer cache.Close()
+		var prepared atomic.Int32
+		for i := range 3 * cacheQueued {
+			cache.Start(string(rune(i)), func(context.Context) (int, error) {
+				prepared.Add(1)
+				return i, nil
+			}, func() { <-release })
+			synctest.Wait()
+		}
+		if got := prepared.Load(); got != cacheWorkers {
+			t.Fatalf("%d results retained behind a stopped consumer; want %d workers", got, cacheWorkers)
+		}
+		if _, ok, _ := cache.Lookup(string(rune(cacheWorkers - 1))); !ok {
+			t.Fatal("blocked delivery hid a completed picture")
+		}
+	})
+}
+
 func TestCacheEvictsTheLeastRecentlyUsedOverItsLimit(t *testing.T) {
 	cache := NewCache(2, func(int) int64 { return 1 })
 	defer cache.Close()

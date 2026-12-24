@@ -9,6 +9,7 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/theme"
 	"crude/tui/tools"
 	"crude/tui/ui"
@@ -84,8 +85,9 @@ type renderContext struct {
 	projectPaths  *rendering.ProjectPaths
 	// pictures prepares the images that a message names; notePictures
 	// records the message, so it renders again when its pictures change.
-	pictures     PictureSource
-	notePictures func(id string, pending bool)
+	pictures      PictureSource
+	notePictures  func(id string, state pictureMessage)
+	pictureLayout *markdownlive.ReadLayout
 	// disclosure is the resolved expand/collapse mode for this message
 	// (see disclosure.go). Deterministic defaults keep live and hydrated
 	// sessions rendering the same shape.
@@ -119,7 +121,7 @@ func (c renderContext) renderMarkdown(source, id string) ([]PaintLine, bool) {
 	if c.mdRenderer == nil || !strings.Contains(source, "![") || plainMarkdown(source) {
 		return c.markdownReflow.render(source, id, c.mdRenderer, c.contentWidth, c.tokens)
 	}
-	watch := &PictureWatch{Source: c.pictures}
+	watch := &PictureWatch{Source: c.pictures, Layout: c.pictureLayout}
 	var rows []PaintLine
 	ok := true
 	if c.pictures != nil {
@@ -129,7 +131,7 @@ func (c renderContext) renderMarkdown(source, id string) ([]PaintLine, bool) {
 	}
 	if c.notePictures != nil && id != "" {
 		// Recorded without pictures too, so a source set later shows them.
-		c.notePictures(id, watch.Pending)
+		c.notePictures(id, pictureMessage{watch.Layout, watch.Pending})
 	}
 	return rows, ok
 }

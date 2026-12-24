@@ -348,7 +348,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	coalescePresentation := false
 	switch msg.(type) {
 	case tea.MouseMotionMsg, interactiveFrameMsg, TickMsg:
-	case AgentMsg, turnloop.AgentEvent, terminalruntime.ChangedMsg, terminalProjectionMsg, shellport.TerminalFrameMsg, markdownlive.PictureMsg:
+	case AgentMsg, turnloop.AgentEvent, terminalruntime.ChangedMsg, terminalProjectionMsg, shellport.TerminalFrameMsg, markdownlive.PictureMsg, picturesReadyMsg:
 		coalescePresentation = true
 	default:
 		m.presentImmediateFrame()

@@ -55,7 +55,7 @@ type Renderer struct {
 	// the messages that named images, mapped to whether one was still being
 	// prepared; only they render again when pictures change.
 	pictures        PictureSource
-	pictureMessages map[string]bool
+	pictureMessages map[string]pictureMessage
 
 	lastScrollbarW   int
 	subPaneContentFn SubPaneContentFn
@@ -379,12 +379,17 @@ func (r *Renderer) invalidatePictureMessages(pendingOnly bool) bool {
 		return false
 	}
 	changed := false
-	for id, pending := range r.pictureMessages {
+	for id, state := range r.pictureMessages {
 		msg := r.MessageByID(id)
 		if msg == nil {
 			delete(r.pictureMessages, id)
-		} else if pending || !pendingOnly {
-			delete(r.pictureMessages, id)
+		} else if state.pending || !pendingOnly {
+			if pendingOnly {
+				state.pending = false
+				r.pictureMessages[id] = state
+			} else {
+				delete(r.pictureMessages, id)
+			}
 			if r.streamCache.id == id {
 				r.streamCache = streamBodyCache{}
 			}
@@ -399,11 +404,14 @@ func (r *Renderer) invalidatePictureMessages(pendingOnly bool) bool {
 }
 
 // notePictures records a message that named images.
-func (r *Renderer) notePictures(id string, pending bool) {
+func (r *Renderer) notePictures(id string, state pictureMessage) {
 	if r.pictureMessages == nil {
-		r.pictureMessages = make(map[string]bool)
+		r.pictureMessages = make(map[string]pictureMessage)
 	}
-	r.pictureMessages[id] = pending
+	if !state.pending {
+		state.layout = nil
+	}
+	r.pictureMessages[id] = state
 }
 
 func (r *Renderer) SetSize(w, h int) {
@@ -866,6 +874,7 @@ func (r *Renderer) RemoveActiveThinking() string {
 		if msg.Role == conversation.RoleThinking && msg.ThinkingActive {
 			content = msg.Content
 			delete(r.sync.MsgByID, msg.InternalID)
+			delete(r.pictureMessages, msg.InternalID)
 			continue
 		}
 		keep = append(keep, msg)
@@ -1158,6 +1167,7 @@ func (r *Renderer) restoreThinkingOriginals() string {
 func (r *Renderer) applySyncResult(result SyncResult, cursorOwnerID string) {
 	for _, id := range result.ChangedIDs {
 		delete(r.markdownReflow.entries, id)
+		delete(r.pictureMessages, id)
 	}
 	if cursorOwnerID != "" && result.PureAppend {
 		if previous := r.sync.MsgByID[cursorOwnerID]; previous != nil {
@@ -1183,6 +1193,7 @@ func (r *Renderer) RemoveMessage(idx int) {
 	}
 	msg := r.sync.Messages[idx]
 	delete(r.sync.MsgByID, msg.InternalID)
+	delete(r.pictureMessages, msg.InternalID)
 	delete(r.markdownReflow.entries, msg.InternalID)
 	r.sync.Messages = append(r.sync.Messages[:idx], r.sync.Messages[idx+1:]...)
 	r.bumpVersion()
@@ -1816,6 +1827,7 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage) renderConte
 		projectPaths:     r.projectPaths,
 		pictures:         r.pictures,
 		notePictures:     r.notePictures,
+		pictureLayout:    r.pictureMessages[msg.InternalID].layout,
 		disclosure:       r.disclosureState(msg),
 		thinkingBodyOnly: r.thinkingBodyOnly,
 		planSuperseded:   r.planMessageSuperseded(msg),

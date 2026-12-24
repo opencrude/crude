@@ -297,6 +297,7 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 		if surface.IsDefault() {
 			surface = tokens.Color(s.surface)
 		}
+		picture = picture.Visible()
 		native := s.images.Native(picture)
 		picture.PaintRow(buf, lineX+px, y, pictureRow, layout.ContentMax-px, native, surface)
 	}
@@ -364,6 +365,7 @@ func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlac
 				continue
 			}
 			picture, _, px := lines[local].Picture()
+			picture = picture.Visible()
 			if picture != nil && previous != picture && s.images.Native(picture) && px < s.width {
 				out = append(out, s.images.Placement(picture))
 			}

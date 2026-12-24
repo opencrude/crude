@@ -8,6 +8,7 @@ import (
 	"crude/tui/bidi"
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/ui"
 )
 
@@ -31,12 +32,24 @@ type PictureSource interface {
 // pictures are ready.
 type PictureWatch struct {
 	Source  PictureSource
+	Layout  *markdownlive.ReadLayout
 	Pending bool
 }
 
 // Picture implements PictureSource.
 func (w *PictureWatch) Picture(image rendering.MarkdownImage, maxCols int) (*ui.Picture, bool) {
-	picture, pending := w.Source.Picture(image, maxCols)
+	var picture *ui.Picture
+	var pending bool
+	if p, ok := w.Source.(interface {
+		PictureWithLayout(rendering.MarkdownImage, int, *markdownlive.ReadLayout) (*ui.Picture, bool)
+	}); ok {
+		if w.Layout == nil {
+			w.Layout = &markdownlive.ReadLayout{}
+		}
+		picture, pending = p.PictureWithLayout(image, maxCols, w.Layout)
+	} else {
+		picture, pending = w.Source.Picture(image, maxCols)
+	}
 	w.Pending = w.Pending || pending
 	return picture, pending
 }

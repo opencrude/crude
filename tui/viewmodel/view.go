@@ -123,6 +123,9 @@ func (m *App) captureTerminalImages() {
 			placements = windowContentHost(fw).AppendImagePlacements(placements)
 		}
 	}
+	if chat := m.images.pictures.chat; chat != nil {
+		chat.markdown.FinishFrame()
+	}
 	// Map iteration order must not turn an unchanged set into a new terminal
 	// publication. Sort by immutable resource ID; one picture shown twice is
 	// one placement.

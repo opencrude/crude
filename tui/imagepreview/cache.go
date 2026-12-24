@@ -189,11 +189,15 @@ func (c *Cache[V]) run(ctx context.Context, e *cacheEntry[V], prepare func(conte
 	if err == nil {
 		value, err = prepare(ctx)
 	}
-	<-lane
 	if err == nil {
 		err = ctx.Err()
 	}
+	// Delivery is part of the job. A stopped UI must not leave one worker
+	// and its result on the stack per completion while new draws run.
+	// Publish before notifying (so the receiver can look up the result),
+	// but don't admit another draw on this lane until the callback returns.
 	c.finish(e, value, err)
+	<-lane
 	return value, err
 }
 

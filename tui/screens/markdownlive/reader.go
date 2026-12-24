@@ -1,7 +1,6 @@
 package markdownlive
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +21,9 @@ type ReadPictures struct {
 	headings string
 	cache    *imagepreview.Cache[pictureResult]
 	ready    func()
+	mu       sync.Mutex
+	visible  map[string]*visiblePicture
+	repaint  bool
 }
 
 // NewReadPictures uses the shared bounded image worker and completion path.
@@ -39,26 +41,14 @@ func NewReadPictures(source Pictures, choice string, sized bool, ready func()) *
 func (p *ReadPictures) Close() {
 	if p != nil {
 		p.cache.Close()
+		p.mu.Lock()
+		p.visible = nil
+		p.mu.Unlock()
 	}
 }
 
 func (p *ReadPictures) lookup(r pictureRequest) pictureResult {
-	if r.kind == kindMath && (p == nil || !nativeGraphics(p.source)) {
-		return mathAsText(r)
-	}
-	if p == nil || p.source == nil {
-		return pictureResult{}
-	}
-	key := r.key()
-	if got, ok, _ := p.cache.Lookup(key); ok {
-		return got
-	}
-	start := p.cache.Start
-	if r.inlineFormula() {
-		start = p.cache.StartInline
-	}
-	start(key, func(ctx context.Context) (pictureResult, error) { return draw(ctx, p.source, r), nil }, p.ready)
-	return pictureResult{pending: true}
+	return p.measure(r, nil)
 }
 
 // ReadRun retains the source of a styled fragment, independent of wrapping.
@@ -87,7 +77,10 @@ type ReadRow struct {
 type Reader struct {
 	Labels   ui.FileLabels
 	Pictures *ReadPictures
-	Images   func(destination string, cols int) (*ui.Picture, bool)
+	// Layout carries measurements across retries if the caller reparses
+	// the document. Otherwise the parsed document owns them.
+	Layout *ReadLayout
+	Images func(destination string, cols int) (*ui.Picture, bool)
 }
 
 // ReadDocument is parsed Markdown that does not depend on width. Layout
@@ -95,7 +88,12 @@ type Reader struct {
 type ReadDocument struct {
 	src    string
 	blocks []*mdsyntax.Node
+	layout ReadLayout
 }
+
+// Layout returns this document's measurement pass. The projection can retain
+// it across parse-cache eviction while waiting for the last pictures.
+func (d *ReadDocument) Layout() *ReadLayout { return &d.layout }
 
 // ParseRead parses src once for later reads at any width.
 func ParseRead(src string) *ReadDocument {
@@ -147,13 +145,21 @@ func (reader Reader) Read(doc *ReadDocument, width int) (out []ReadRow, used, pe
 		c.headings = pictures.headings
 		c.graphics = nativeGraphics(pictures.source)
 	}
+	var measurements *readMeasurements
 	c.pics = func(req pictureRequest) pictureResult {
 		used = true
 		if req.kind == kindImage && reader.Images != nil {
 			pic, wait := reader.Images(req.source, req.maxCols)
 			return pictureResult{picture: pic, pending: wait}
 		}
-		return pictures.lookup(req)
+		if measurements == nil && pictures != nil {
+			layout := reader.Layout
+			if layout == nil {
+				layout = &doc.layout
+			}
+			measurements = layout.forRead(pictures, src, width)
+		}
+		return pictures.measure(req, measurements)
 	}
 	blocks := doc.blocks
 	block := 0

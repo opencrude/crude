@@ -19,6 +19,7 @@ type Picture struct {
 	Cols, Rows int
 	Pixels     image.Image
 	Resource   *tea.TerminalImage
+	visible    func() *Picture
 
 	preview   []cell.Color // top and bottom colour of each cell
 	previewBG cell.Color
@@ -28,6 +29,20 @@ type Picture struct {
 // NewPicture returns a picture of pixels for a cols × rows grid.
 func NewPicture(cols, rows int, pixels image.Image, resource *tea.TerminalImage) *Picture {
 	return &Picture{Cols: max(0, cols), Rows: max(0, rows), Pixels: pixels, Resource: resource}
+}
+
+// MeasuredPicture keeps layout independent of raster residency. Only the
+// visible rows ask for pixels, not copy, search or off-screen reflow.
+func MeasuredPicture(cols, rows int, visible func() *Picture) *Picture {
+	return &Picture{Cols: cols, Rows: rows, visible: visible}
+}
+
+// Visible returns the drawing for a visible row, or nil while it reloads.
+func (p *Picture) Visible() *Picture {
+	if p != nil && p.visible != nil {
+		return p.visible()
+	}
+	return p
 }
 
 // ImageGraphics is how the terminal draws images: its confirmed protocol and
