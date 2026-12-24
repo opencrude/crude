@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -37,7 +38,9 @@ const (
 	// this is not a usable notebook output; the bound protects the core from
 	// a peer that announces a huge frame.
 	zmtpMaxMessage = 256 << 20
-	zmtpInboxSize  = 64
+	// Each socket already has a reader and a consumer. Hand off directly:
+	// do not queue multiple full-size notebook outputs behind a stalled UI.
+	zmtpInboxSize = 0
 )
 
 var (
@@ -411,10 +414,17 @@ func zmtpCommandName(body []byte) (string, []byte) {
 	return string(body[1 : 1+n]), body[1+n:]
 }
 
-// zmtpReadMessage reads one message or command. limit bounds the total size.
+// zmtpReadMessage reads one message or command. Bound the total payload and
+// the list of frame descriptors separately: even an empty frame costs three
+// words, and a single full-size payload must still fit.
 func zmtpReadMessage(reader *bufio.Reader, limit int) (frames [][]byte, command bool, err error) {
+	const frameBytes = 3 * (strconv.IntSize / 8)
+	maxFrames := max(1, limit/frameBytes)
 	remaining := limit
 	for {
+		if len(frames) >= maxFrames {
+			return nil, false, errMessageTooLarge
+		}
 		flags, err := reader.ReadByte()
 		if err != nil {
 			return nil, false, err
@@ -440,8 +450,8 @@ func zmtpReadMessage(reader *bufio.Reader, limit int) (frames [][]byte, command 
 			return nil, false, errMessageTooLarge
 		}
 		remaining -= int(size)
-		body := make([]byte, size)
-		if _, err := io.ReadFull(reader, body); err != nil {
+		body, err := zmtpReadBody(reader, int(size))
+		if err != nil {
 			return nil, false, err
 		}
 		if flags&zmtpFlagCommand != 0 {
@@ -455,6 +465,23 @@ func zmtpReadMessage(reader *bufio.Reader, limit int) (frames [][]byte, command 
 			return frames, false, nil
 		}
 	}
+}
+
+func zmtpReadBody(reader *bufio.Reader, size int) ([]byte, error) {
+	// A length header alone must not reserve a large output. Wait for
+	// the socket's existing read buffer to fill before allocating the
+	// final slice. Read the rest straight into it, without a second copy.
+	if size > reader.Size() {
+		if prefix, err := reader.Peek(reader.Size()); err != nil {
+			if err == io.EOF && len(prefix) != 0 {
+				err = io.ErrUnexpectedEOF
+			}
+			return nil, err
+		}
+	}
+	body := make([]byte, size)
+	_, err := io.ReadFull(reader, body)
+	return body, err
 }
 
 // zmtpStripEnvelope removes a REQ reply's envelope: the frames up to and
