@@ -3,6 +3,7 @@ package mcphost
 import (
 	"context"
 	"net"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -220,5 +221,32 @@ func TestModelNameKeepsOnlySafeCharacters(t *testing.T) {
 		if got := modelName(in); got != want {
 			t.Errorf("modelName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestServerAnswersABrowserPreflight(t *testing.T) {
+	_, address := newTestHost(t)
+	request, err := http.NewRequest(http.MethodOptions, address.Endpoint(testKey), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", "https://app.example")
+	request.Header.Set("Access-Control-Request-Method", "POST")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusNoContent || response.Header.Get("Access-Control-Allow-Origin") != "*" ||
+		!strings.Contains(response.Header.Get("Access-Control-Allow-Headers"), "Mcp-Session-Id") {
+		t.Fatalf("preflight = %d %v", response.StatusCode, response.Header)
+	}
+	other, err := http.Get(strings.Replace(address.Endpoint(testKey), "/mcp/", "/other/", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = other.Body.Close()
+	if other.StatusCode != http.StatusNotFound {
+		t.Fatalf("a path outside /mcp = %d", other.StatusCode)
 	}
 }

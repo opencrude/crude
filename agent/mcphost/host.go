@@ -243,6 +243,19 @@ func (h *Host) Issues() []error {
 // serve finds the account of a request by its access key: in the path,
 // /mcp/<key>, or as a bearer token on /mcp.
 func (h *Host) serve(address string, w http.ResponseWriter, r *http.Request) {
+	// An app that runs in a browser calls the server from its own origin.
+	// The access key, not the origin, guards the server.
+	if r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/") {
+		header := w.Header()
+		header.Set("Access-Control-Allow-Origin", "*")
+		header.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		header.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Last-Event-ID, Mcp-Session-Id, Mcp-Protocol-Version")
+		header.Set("Access-Control-Expose-Headers", "Mcp-Session-Id, Mcp-Protocol-Version, WWW-Authenticate")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	key := ""
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/mcp/"):

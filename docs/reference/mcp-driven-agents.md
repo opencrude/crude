@@ -113,7 +113,9 @@ Rules that keep the agent the same:
 - Every request needs the access key. The key has at least 16 characters;
   Crude makes 32-character random keys.
 - A listener on `127.0.0.1` accepts requests whose `Host` header names
-  another host, so that a tunnel works. The access key guards the server.
+  another host, so that a tunnel works, and answers browser preflight
+  requests from any origin, so that an app that runs in a browser works. The
+  access key guards the server.
 - A driven agent has the person's access level. Use Ask or Auto Review for an
   app that you reach from other devices, and answer approvals in Crude or in
   the app's forms.
