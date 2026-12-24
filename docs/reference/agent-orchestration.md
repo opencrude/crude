@@ -69,6 +69,11 @@ The authoritative [run recovery contract](run-recovery.md) separates bounded
 request attempts from owned unfinished tasks, defines actionable attention states,
 safe continuation/checkpoint/resume and the shared five-minute cooldown ceiling.
 
+Parking or completing a child ends the attempt's context. A finished child
+keeps its inventory and result, not a runnable agent or its command manager.
+An unsuccessful launch releases its provisional connection, subscriptions
+and plan binding. A failed Continue leaves the existing recovery available.
+
 ## Completion delivery
 
 Workspace collaboration events update the UI and enter the exact recipient at a

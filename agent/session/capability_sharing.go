@@ -37,6 +37,15 @@ func (sharing *capabilitySharing) join(actor captypes.RuntimeActor, name string)
 	sharing.agents[actor.ID] = sharingAgent{name: name, parentID: actor.ParentID, actor: actor}
 }
 
+// A rejected launch has no next request. Parked agents, by contrast, must
+// still receive queued notices when they continue.
+func (sharing *capabilitySharing) forgetLaunch(agentID string) {
+	sharing.mu.Lock()
+	defer sharing.mu.Unlock()
+	delete(sharing.agents, agentID)
+	delete(sharing.inbox, agentID)
+}
+
 func (sharing *capabilitySharing) actorForRun(agentID, runID string) (captypes.RuntimeActor, bool) {
 	sharing.mu.Lock()
 	defer sharing.mu.Unlock()

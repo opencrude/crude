@@ -359,7 +359,6 @@ func (r *SubAgentRunner) StartAgent(ctx context.Context, params map[string]any) 
 	}
 	r.session.delegationMu.Unlock()
 	locked = false
-	r.watchLaunched(handle)
 	runID, runVersion := handle.RunIdentity()
 	resultJSON, _ := json.Marshal(map[string]any{
 		"agent_id": string(handle.Spec.ID), "name": handle.Spec.Name, "category": handle.Spec.Category,
@@ -449,16 +448,6 @@ func (r *SubAgentRunner) admitAndLaunch(ctx context.Context, spec turnloop.SubAg
 	return handle, tools.ToolResult{}, nil
 }
 
-func (r *SubAgentRunner) watchLaunched(handle *turnloop.SubAgentHandle) {
-	go func() {
-		select {
-		case <-r.sessionCtx.Done():
-			handle.Cancel()
-		case <-handle.ResultCh:
-		}
-	}()
-}
-
 // goalVerifierDeniedTools keep a verifier judging, not fixing or delegating.
 var goalVerifierDeniedTools = []string{"write_file", "edit_file", "apply_patch", "delete_file", "move_file", "copy_file", "agent_start", "update_plan"}
 
@@ -501,7 +490,6 @@ func (r *SubAgentRunner) StartGoalVerifier(ctx context.Context, instructions str
 		}
 		return "", err
 	}
-	r.watchLaunched(handle)
 	return handle.Spec.ID, nil
 }
 
@@ -634,6 +622,14 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		_ = sessiondb.Close(subDB)
 		return nil, fmt.Errorf("restore child plan: %w", err)
 	}
+	launched := false
+	defer func() {
+		if !launched {
+			r.session.childPlans.Delete(subSessionID)
+			r.session.capabilitySharing.forgetLaunch(subSessionID)
+			r.forgetConnection(spec.ID)
+		}
+	}()
 	if r.session.db == nil {
 		_ = sessiondb.Close(subDB)
 		return nil, errors.New("parent session database is unavailable")
@@ -722,7 +718,6 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		return nil, fmt.Errorf("register workspace child: %w", err)
 	}
 	handle.RuntimeEpoch = registered.RuntimeEpoch
-	launched := false
 	defer func() {
 		if launched {
 			return
@@ -1126,6 +1121,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 		return parentErr
 	}
 	parkResume := func(kind turnloop.RecoveryFailureKind, cause error) error {
+		r.forgetConnection(spec.ID)
 		r.session.finishRecovery(string(spec.ID), supervisor.IncidentID(), parentCheckpoint.Status.Generation)
 		status := supervisor.Park(turnloop.AttentionRecovery(kind, cause))
 		parent := recoveryState.checkpoint(status)
@@ -1307,13 +1303,6 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 		defer r.finishTurnChild(spec.ParentTurn)
 		r.runSubAgentLoop(subCtx, handle, systemPrompt, userPrompt, supervisor, recoveryState, true)
 	}()
-	go func() {
-		select {
-		case <-r.sessionCtx.Done():
-			handle.Cancel()
-		case <-handle.ResultCh:
-		}
-	}()
 	return nil
 }
 
@@ -1359,6 +1348,10 @@ func (r *SubAgentRunner) runSubAgentLoop(
 	// (claims, manager, connection, runtime attachment and DB) has unwound.
 	var parked *sessiondb.RecoveryCheckpoint
 	defer func() {
+		// Both launch and Continue derive the attempt from sessionCtx.
+		// A parked attempt never sends a terminal result, so no additional
+		// session watcher should hold its handle while awaiting a result.
+		handle.Cancel()
 		if handle.Agent != nil && handle.Agent.AsyncMgr != nil {
 			handle.Agent.AsyncMgr.CloseAndWait()
 		}
