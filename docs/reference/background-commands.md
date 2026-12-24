@@ -49,10 +49,13 @@ files and does not launch agent commands.
   exact call. **Status** shows its state or activation phase and progress; a
   failure adds the first line of its error, which is its summary. Column widths
   are decided from all visible rows together, so every column has one width and
-  one position for the whole table. Space goes, in order, to a recognizable job
-  name and every row's state, the agent on the Workspace page, the elapsed
-  time, about 32 cells of status detail,
-  the handle, and then to the full job name and status text. Short tables
+  one position for the whole table. Space goes, in order, to a short job name
+  and every row's state, the agent on the Workspace page, the elapsed time,
+  a recognizable job name, about 32 cells of status detail, the handle, and
+  then to the full job name and status text. The time is whole or absent,
+  never cut. When space is spare, a running job has room for `59m 59s` from
+  its first second, so Output and Stop do not move while it counts. A time
+  that outgrows its column lays the table out again. Short tables
   end at the last job. Output and Stop follow the metadata. The job column is
   never wider than its longest name; spare width trails the status column.
   On small screens, tap the status to see the agent and job actions.

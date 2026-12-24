@@ -83,16 +83,20 @@ func (m *App) refreshSessionBackgroundJobs(now time.Time) {
 	}
 	before := r.jobs.VisibleCount()
 	r.jobs.Refresh(now)
+	relayout := r.jobs.TimeOutgrown()
 	for session, p := range r.items {
 		if jobs := p.backgroundJobs; jobs != nil && jobs.VisibleCount() > 0 {
 			count := jobs.VisibleCount()
 			jobs.Refresh(now)
 			if count != jobs.VisibleCount() {
 				m.syncJobPanel(p, session.AgentID)
+			} else if jobs.TimeOutgrown() {
+				p.deckHost.MarkLayout()
+				relayout = true
 			}
 		}
 	}
-	if before != r.jobs.VisibleCount() {
+	if relayout || before != r.jobs.VisibleCount() {
 		m.jobsChanged()
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"crude/types/setting"
 
 	"crude/tui/screens/question"
+	"crude/tui/surface"
 	"crude/workspace"
 	"crude/workspace/commandrun"
 )
@@ -374,6 +375,39 @@ func TestBackgroundJobsUpdateOwningInactiveSessionWithoutStealingFocus(t *testin
 	}
 	if !firstProjection.deckFocused || app.sessions.projections.jobs.VisibleCount() != 1 {
 		t.Fatal("passive update stole focus or failed to update its owning screen")
+	}
+}
+
+func TestBackgroundJobTimeStaysWholeOnTheClock(t *testing.T) {
+	app := newFullTestApp(t)
+	session := &workspace.Session{SessionID: "session", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}
+	wsOf(app).SessionsByAgent = make(map[string]*workspace.Session)
+	app.ws.SessionsByAgent()["agent"] = session
+	selectDeckSession(t, app, session, "agent")
+	start := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	app.updateSessionBackgroundJobs("agent", []commandrun.Info{{
+		Handle: "ifevariants", Command: "bash variants.sh", Status: commandrun.AsyncRunning, StartedAt: start,
+	}}, start)
+	host := app.activeSessionProjection().deckHost
+	for _, step := range []struct {
+		age  time.Duration
+		want string
+	}{{0, "0s"}, {4*time.Minute + 3*time.Second, "4m 03s"}, {time.Hour, "1h 00m 00s"}, {10 * time.Hour, "10h 00m 00s"}} {
+		app.refreshSessionBackgroundJobs(start.Add(step.age))
+		host.Resize(110, 8)
+		host.Layout()
+		buf := surface.NewCellBuffer(110, 8)
+		host.Paint(buf)
+		var painted strings.Builder
+		for y := range 8 {
+			for x := range 110 {
+				painted.WriteRune(max(' ', buf.Get(x, y).Char))
+			}
+			painted.WriteByte('\n')
+		}
+		if !strings.Contains(painted.String(), step.want) {
+			t.Fatalf("age=%s: the deck does not show %q:\n%s", step.age, step.want, painted.String())
+		}
 	}
 }
 

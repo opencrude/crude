@@ -163,6 +163,20 @@ func (s *Screen) Refresh(now time.Time) bool {
 	return true
 }
 
+// TimeOutgrown reports that a shown time needs a wider column than the last
+// layout gave it. The host then lays the table out again.
+func (s *Screen) TimeOutgrown() bool {
+	if s.columns.durationW == 0 {
+		return false
+	}
+	for _, job := range s.rows[min(s.first, len(s.rows)):min(len(s.rows), s.first+len(s.statuses))] {
+		if rendering.VisibleWidth(s.durationLabel(job)) > s.columns.durationW {
+			return true
+		}
+	}
+	return false
+}
+
 // NeedsActivityArc reports whether a visible row shows a download or connection arc.
 func (s *Screen) NeedsActivityArc() bool { return s.visibleArc }
 
@@ -435,6 +449,8 @@ const (
 	barWidth, barMinWidth = 18, 6
 	// jobFloor keeps a recognizable job name when space is short.
 	jobFloor = 16
+	// jobShort is the job name that a tight row keeps beside its time.
+	jobShort = 8
 	// detailFloor is the error or phase detail a status earns before the
 	// optional handle column is shown.
 	detailFloor = 32
@@ -442,9 +458,11 @@ const (
 
 // columnWidths sizes every column from all visible rows together, so each
 // column has one width and one position for the whole table. Output and Stop
-// follow the metadata. Space goes, in order, to a recognizable job name and
-// each row's state, the elapsed time, some status detail, the handle, and
-// then to the job name and status up to their full text. PID and exit evidence belong to the expanded result.
+// follow the metadata. Space goes, in order, to a short job name and each
+// row's state, the elapsed time, a recognizable job name, some status detail,
+// the handle, and then to the job name and status up to their full text. The
+// time is whole or absent, never cut. PID and exit evidence belong to the
+// expanded result.
 func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	gap := ui.TableMinGap
 	var c columnLayout
@@ -518,7 +536,12 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		c.ownerW = width
 		flex -= width + gap
 	}
-	if flex-(timeW+gap) >= jobMin+leadMax {
+	// A running time gets room for its first hour when that is spare, so that
+	// Output and Stop do not move while it counts.
+	if hour := max(timeW, len("59m 59s")); stop && flex-(hour+gap) >= jobMin+leadMax {
+		timeW = hour
+	}
+	if flex-(timeW+gap) >= min(jobNat, jobShort)+leadMax {
 		c.durationX, c.durationW = reserve(timeW)
 		flex -= timeW + gap
 	}
@@ -530,7 +553,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	switch {
 	case flex < jobMin+leadMax:
 		// Too narrow for both: keep a short job name, then the state.
-		c.commandW = min(jobNat, max(min(jobNat, 8), flex-leadMax))
+		c.commandW = min(jobNat, max(min(jobNat, jobShort), flex-leadMax))
 		c.statusW = max(0, flex-c.commandW)
 	case flex >= jobNat+statusNat:
 		c.commandW, c.statusW = jobNat, statusNat
@@ -635,7 +658,7 @@ func (s *Screen) paintRow(buf *surface.CellBuffer, x, y int, c columnLayout, job
 		s.paintCell(buf, x+c.handleX, y, c.handleW, "["+job.Handle+"]", muted, bg, 0, ui.TableAlignLeft)
 	}
 	if c.durationW > 0 {
-		s.paintCell(buf, x+c.durationX, y, c.durationW, s.durationLabel(job), muted, bg, 0, ui.TableAlignRight)
+		s.paintCell(buf, x+c.durationX, y, c.durationW, s.durationLabel(job), muted, bg, 0, ui.TableAlignLeft)
 	}
 }
 
