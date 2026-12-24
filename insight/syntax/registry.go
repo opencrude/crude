@@ -87,7 +87,7 @@ var grammars = map[syntaxdata.LanguageID]grammarSpec{
 	"make":       {module: "github.com/tree-sitter-grammars/tree-sitter-make", version: "v1.1.1", language: tsmake.Language, queries: []string{"make"}},
 	"nix":        {module: "github.com/numtide/tree-sitter-nix", version: "v0.5.0", language: tsnix.Language, queries: []string{"nix"}},
 	"objc":       {module: "github.com/tree-sitter-grammars/tree-sitter-objc", version: "v1.2.1-0.20250131075517-181a81b8f23a", language: tsobjc.Language, queries: []string{"c", "objc"}, track: "master"},
-	"php":        {module: "github.com/tree-sitter/tree-sitter-php", version: "v0.25.2", language: tsphp.LanguagePHP, queries: []string{"php"}},
+	"php":        {module: "github.com/tree-sitter/tree-sitter-php", version: "v0.26.0", language: tsphp.LanguagePHP, queries: []string{"php"}},
 	"powershell": {module: "github.com/wharflab/tree-sitter-powershell", version: "v0.38.1", language: tspowershell.Language, queries: []string{"powershell"}},
 	"r":          {module: "github.com/r-lib/tree-sitter-r", version: "v1.3.0", language: tsr.Language, queries: []string{"r"}},
 	"ruby":       {module: "github.com/tree-sitter/tree-sitter-ruby", version: "v0.23.1", language: tsruby.Language, queries: []string{"ruby"}},
