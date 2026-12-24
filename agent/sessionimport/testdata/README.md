@@ -31,3 +31,6 @@ The agents' own system instructions, tool descriptions and notices were
 replaced with `[Removed from this fixture: the agent's own instructions.]`,
 because they are the vendors' text and not part of a person's session. The
 fixtures hold no keys: the test server took any key.
+
+The repository's ignore rules match `.claude/`, `.gemini/` and `tmp/`, so
+files here are added with `git add -f`. Once added, Git tracks them.
