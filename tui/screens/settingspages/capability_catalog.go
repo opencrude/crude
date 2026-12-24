@@ -156,6 +156,7 @@ func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
 	c.items = c.newTable("settings/capabilities/items", "settings.capability.inspect-item")
 
 	c.store = &capabilityStoreView{VirtualList: ui.NewVirtualList(owner.controlID(capabilityStoreID), t), owner: c}
+	c.store.SetRowActions(rowMenuAction)
 	c.store.SetSelectionAnchorsScroll(false)
 	c.store.SetOpaqueRowFill(false)
 	c.store.SetActivateAction("settings.capability.inspect")
@@ -799,10 +800,7 @@ func (c *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui
 		}
 		return result
 	case rowMenuAction:
-		if row, ok := action.Payload.(ui.TableRow); ok {
-			return c.owner.requestRowMenu(row.ID)
-		}
-		return ui.EventResult{Handled: true}
+		return c.owner.HandleAction(ui.EventContext{}, action)
 	case "form.exit.forward":
 		if c.item != "" || c.edit == "" && c.detailPage == pageOverview {
 			c.owner.focusID(c.readerID())

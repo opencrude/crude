@@ -409,7 +409,7 @@ func (c *capabilityCatalog) layoutPhoneList(ctx ui.LayoutContext, r ui.Rect) {
 		return
 	}
 	body.Y, body.H = body.Y+1, max(0, body.H-1)
-	c.measureCards(r.W)
+	c.measureCards(ctx, r.W)
 	c.scrolled(ctx, c.store, c.storeScroll, body, 0, false)
 	if strings.TrimSpace(c.filter.Value()) == "" {
 		c.layoutIdeas(ctx, body)

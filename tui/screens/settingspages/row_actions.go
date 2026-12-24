@@ -467,6 +467,9 @@ func (s *WorkspaceSettingsSurface) activeMarks() *ui.RowMarks {
 	if t := s.activeTable(); t != nil {
 		return t.Marks()
 	}
+	if s.capabilitiesOpen() && s.capCatalog.browsing() {
+		return s.capCatalog.store.Marks()
+	}
 	return nil
 }
 
@@ -488,6 +491,12 @@ func (s *WorkspaceSettingsSurface) firstMarked() string {
 				return r.ID
 			}
 		}
+	} else {
+		for _, item := range s.capCatalog.store.Items() {
+			if marks.Has(item.ID) {
+				return item.ID
+			}
+		}
 	}
 	return ""
 }
@@ -498,6 +507,8 @@ func (s *WorkspaceSettingsSurface) clearGroup() ui.EventResult {
 		s.syncAccountControls()
 		if table := s.activeTable(); table != nil {
 			s.focusID(table.ID())
+		} else {
+			s.focusID(s.capCatalog.store.ID())
 		}
 	}
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidateFocus | ui.InvalidatePaint}

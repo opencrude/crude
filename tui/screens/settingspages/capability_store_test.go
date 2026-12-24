@@ -273,3 +273,67 @@ func TestCapabilityStoreWheelAndThumbMovePaintedCardsWithoutSnapback(t *testing.
 		t.Fatal("theme change lost retained store state")
 	}
 }
+
+func TestCatalogCheckedCardsCopyTheExactGroup(t *testing.T) {
+	model, root, host := capabilityFixture(t, captypes.KindMCP)
+	c := root.capCatalog
+	capabilityAction(c, "show-browse")
+	c.setQuery("guide")
+	request := capabilityRequest(t, capabilityAction(c, "search"))
+	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Entries: []captypes.Entry{
+		{ID: "vendor:a", Kind: captypes.KindMCP, Name: "Guide A", Source: "vendor"},
+		{ID: "vendor:b", Kind: captypes.KindMCP, Name: "Guide B", Source: "vendor"},
+	}})
+	c.consumeResult()
+	paintCapabilityStore(host, 130, 36)
+	host.Focus(c.store.ID())
+	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	buf := paintCapabilityStore(host, 130, 36)
+	if root.selectionCount() != 2 || !strings.Contains(bufferPlain(buf), "Actions for 2") {
+		t.Fatalf("Ctrl+A did not expose both results: %d checked", root.selectionCount())
+	}
+	open := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if open.Cmd == nil {
+		t.Fatal("Enter on a checked result must open the group menu")
+	}
+	msg, ok := open.Cmd().(RowMenuMsg)
+	if !ok || !root.current(msg) {
+		t.Fatal("menu targeted another collection")
+	}
+	var copied string
+	menu := root.RowMenu(msg, func(ui.EventResult) {}, func(text string) tea.Cmd { copied = text; return nil })
+	if menu == nil {
+		t.Fatal("checked cards have no menu")
+	}
+	var copyIDs func()
+	for _, section := range menu.Sections {
+		for _, item := range section.Items {
+			if item.Label == "Install…" {
+				t.Fatal("one review cannot install a group")
+			}
+			if strings.HasPrefix(item.Label, "Copy") && strings.HasSuffix(item.Label, "IDs") {
+				copyIDs = item.Action
+			}
+		}
+	}
+	if copyIDs == nil {
+		t.Fatal("no group ID copy")
+	}
+	copyIDs()
+	if copied != "vendor:a\nvendor:b" {
+		t.Fatalf("copied %q", copied)
+	}
+	copied = ""
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
+	copyIDs()
+	if copied != "" || root.selectionCount() != 0 || !c.browsing() {
+		t.Fatal("a stale menu survived clearing the group or Esc left Browse")
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeySpace})
+	buf = paintCapabilityStore(host, 130, 36)
+	x, y := storeTextPoint(t, buf, "Guide B")
+	host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	if !c.detail || c.id != "vendor:b" || !c.store.Marks().Has("vendor:a") {
+		t.Fatal("opening a neighbor lost the checked result or used the wrong card")
+	}
+}

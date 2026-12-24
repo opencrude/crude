@@ -156,7 +156,7 @@ func (c *capabilityCatalog) layoutStore(ctx ui.LayoutContext, r ui.Rect) {
 	filtersW := min(r.W, c.storeFilters.Measure(ctx, ui.Loose(1024, 1)).W)
 	c.place(ctx, c.storeFilters, ui.Rect{X: r.W - filtersW, Y: r.Y, W: filtersW, H: min(1, r.H)})
 	list := ui.Rect{Y: r.Y + 2, W: r.W, H: max(0, r.H-2)}
-	c.measureCards(r.W - ui.ScrollbarWidth - 1)
+	c.measureCards(ctx, r.W-ui.ScrollbarWidth-1)
 	c.scrolled(ctx, c.store, c.storeScroll, list, 0, c.storeScroll.NeededForViewport(list.H))
 	if strings.TrimSpace(c.filter.Value()) == "" {
 		c.layoutIdeas(ctx, list)
@@ -281,7 +281,7 @@ func (c *capabilityCatalog) paintStoreRow(buf *surface.CellBuffer, x, y, width i
 	buf.WriteString(x+2, y, c.kindIcon().ForFont(tokens.NerdFont()), tokens.Color(ui.ColorMuted), bg, 0)
 	button, view := c.storeButton(card.entry, width), c.store
 	hovered := false
-	if ctx.Hovered && view.pointerKnown && button.Contains(view.pointerX, 0) {
+	if ctx.Hovered && view.pointerKnown && button.Contains(view.pointerX-view.RowGutters().Left, 0) {
 		_, under, row, ok := view.rowAt(view.pointerY)
 		hovered = ok && row == 0 && under.ID == item.ID
 	}
@@ -419,8 +419,9 @@ func wrapFacts(text string, width int) []string {
 	return rows
 }
 
-func (c *capabilityCatalog) measureCards(width int) {
-	width = max(1, width)
+func (c *capabilityCatalog) measureCards(ctx ui.LayoutContext, width int) {
+	g := ui.ResourceGutters(width, true, c.store.Marks(), ctx.Compact && !ctx.Touch)
+	width = max(1, width-g.Left-g.Right)
 	if c.cardW == width && c.touchRows == c.owner.finger {
 		return
 	}
@@ -465,15 +466,11 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 	c := view.owner
 	if event.IsKey() {
 		switch event.Key.Code {
-		case tea.KeyF10:
-			if item, ok := view.Selected(); ok && event.Key.Mod == tea.ModShift {
-				return c.owner.requestRowMenu(item.ID)
-			}
 		case tea.KeyRight, tea.KeyLeft:
 			view.actionFocus = event.Key.Code == tea.KeyRight
 			return c.changed()
 		case tea.KeyEnter:
-			if entry, ok := c.selectedEntry(); ok && view.actionFocus {
+			if entry, ok := c.selectedEntry(); ok && view.actionFocus && !view.Marks().Has(entry.ID) {
 				return view.activate(entry)
 			}
 		}
@@ -487,13 +484,17 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 		if !ok || localRow == item.Height-1 {
 			return ui.EventResult{Handled: true}
 		}
+		if result, handled := view.HandleGroup(ctx, event); handled {
+			return result
+		}
 		entry := card.entry
 		view.SelectIndex(index)
 		buttonRows := 1
 		if c.owner.finger {
 			buttonRows = ui.PhoneTargetRows // the pill alone is too small for a finger
 		}
-		view.actionFocus = localRow < buttonRows && c.storeButton(entry, view.Bounds().W).Contains(ctx.LocalX, 0)
+		g := view.RowGutters()
+		view.actionFocus = localRow < buttonRows && c.storeButton(entry, view.Bounds().W-g.Left-g.Right).Contains(ctx.LocalX-g.Left, 0)
 		if view.actionFocus {
 			return view.activate(entry)
 		}
@@ -530,34 +531,66 @@ func (view *capabilityStoreView) activate(entry captypes.Entry) ui.EventResult {
 	return result
 }
 
-// storeMenu is the menu of one search result.
+// A menu addresses the checked results in display order, or one unmarked
+// card. Recheck the entries, not the wrapped lines, when the action runs.
+func (view *capabilityStoreView) targets(id string) []captypes.Entry {
+	rows := view.ActionRows(id)
+	entries := make([]captypes.Entry, 0, len(rows))
+	for _, row := range rows {
+		card, ok := row.Payload.(storeCard)
+		if !ok {
+			return nil
+		}
+		entries = append(entries, card.entry)
+	}
+	return entries
+}
+
 func (s *WorkspaceSettingsSurface) storeMenu(msg RowMenuMsg, apply func(ui.EventResult), copyText func(string) tea.Cmd) *ui.ContextMenuState {
 	c := s.capCatalog
-	index := slices.IndexFunc(c.store.Items(), func(item ui.VirtItem) bool { return item.ID == msg.ID })
-	if index < 0 {
+	view := c.store
+	entries := view.targets(msg.ID)
+	if len(entries) == 0 {
 		return nil
 	}
-	card, ok := c.store.Items()[index].Payload.(storeCard)
-	if !ok {
-		return nil
-	}
-	entry := card.entry
 	item := func(label string, run func() ui.EventResult) ui.ContextMenuItem {
 		return ui.ContextMenuItem{Label: label, Action: func() {
-			if i := slices.IndexFunc(c.store.Items(), func(item ui.VirtItem) bool { return item.ID == msg.ID }); i >= 0 && s.current(msg) && !s.Busy() {
-				c.store.SelectIndex(i)
+			if s.current(msg) && !s.Busy() && slices.Equal(entries, view.targets(msg.ID)) {
 				apply(run())
 			}
 		}}
 	}
-	first := []ui.ContextMenuItem{item("Open details", func() ui.EventResult { return c.operate("inspect", nil) })}
-	if button := c.storeButton(entry, c.store.Bounds().W); button.Variant == ui.VariantPrimary && !button.Disabled && button.W > 0 {
-		first = append(first, item("Install…", func() ui.EventResult { return c.operate("install", nil) }))
+	menu := &ui.ContextMenuState{}
+	if len(entries) == 1 {
+		entry := entries[0]
+		menu.Title = entry.Name
+		open := func(op string) ui.EventResult {
+			view.SelectIndex(slices.IndexFunc(view.Items(), func(row ui.VirtItem) bool { return row.ID == msg.ID }))
+			return c.operate(op, nil)
+		}
+		first := []ui.ContextMenuItem{item("Open details", func() ui.EventResult { return open("inspect") })}
+		if button := c.storeButton(entry, view.Bounds().W); button.Variant == ui.VariantPrimary && !button.Disabled && button.W > 0 {
+			first = append(first, item("Install…", func() ui.EventResult { return open("install") }))
+		}
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: first})
+	} else {
+		menu.Title = countLabel("", "%d selected", len(entries))
 	}
-	return &ui.ContextMenuState{Title: entry.Name, Sections: []ui.ContextMenuSection{{Items: first}, {Items: []ui.ContextMenuItem{
-		item("Copy name", func() ui.EventResult { return ui.EventResult{Cmd: copyText(entry.Name)} }),
-		item("Copy ID", func() ui.EventResult { return ui.EventResult{Cmd: copyText(entry.ID)} }),
-	}}}}
+	var names, ids []string
+	for _, entry := range entries {
+		names = append(names, entry.Name)
+		ids = append(ids, entry.ID)
+	}
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
+		item(countLabel("Copy name", "Copy %d names", len(entries)), func() ui.EventResult { return ui.EventResult{Cmd: copyText(strings.Join(names, "\n"))} }),
+		item(countLabel("Copy ID", "Copy %d IDs", len(entries)), func() ui.EventResult { return ui.EventResult{Cmd: copyText(strings.Join(ids, "\n"))} }),
+	}})
+	selection := view.SelectionItems(msg.ID)
+	for i, command := range selection {
+		selection[i].Action = item(command.Label, func() ui.EventResult { command.Action(); return c.changed() }).Action
+	}
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
+	return menu
 }
 
 // capabilitySearchInput is the search of the page. In Browse, typing arms a

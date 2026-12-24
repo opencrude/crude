@@ -1581,7 +1581,10 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 	case "settings.find.back":
 		return s.endFind(false)
 	case rowMenuAction:
-		if row, ok := action.Payload.(ui.TableRow); ok {
+		switch row := action.Payload.(type) {
+		case ui.VirtItem:
+			return s.requestRowMenu(row.ID)
+		case ui.TableRow:
 			return s.requestRowMenu(row.ID)
 		}
 		return ui.EventResult{Handled: true}

@@ -344,7 +344,8 @@ is a change to both (`TestSkillsAndMCPShareOnePageAnatomy`).
 - **Browse** shows what the sources offer as cards, because a result is chosen
   by its description. Without a search it offers a few searches to start with.
   The search text stays when the person switches between Installed and Browse.
-  **Installed** never uses the network.
+  **Installed** never uses the network. The shared list tracks checked cards
+  by ID. Copy names or IDs as a group. Open and Install address one card only.
 - **Live search.** Typing arms a 350 ms quiet period (`capabilitySearchInput`,
   `CapabilitySearchTickMsg`); only the newest generation for the exact settings
   model may search. A newer live search replaces a running one

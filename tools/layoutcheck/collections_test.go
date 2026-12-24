@@ -32,9 +32,8 @@ func TestCollectionRoles(t *testing.T) {
 		"screens/updatework/update_work.go": 1, // Inspect opens one blocker; Force and Cancel apply to the update.
 		// Reading surfaces, not independently actionable resources.
 		"screens/planpopover/plan.go": 1, "screens/question/reading.go": 1, "screens/question/question.go": 1, "screens/shellchat/chat.go": 1,
-		// Browse opens or installs one result, and the files of a skill are a
-		// read-only tree. The installed items join through newTable.
-		"screens/settingspages/capability_catalog.go": 2,
+		// Skill files are read-only. Browse and Installed use shared row actions.
+		"screens/settingspages/capability_catalog.go": 1,
 	}
 	// These owners also handle specialized row layout or checked review state.
 	custom := map[string]string{
