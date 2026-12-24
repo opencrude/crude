@@ -1,6 +1,7 @@
 package docsave
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -15,8 +16,9 @@ type Due struct {
 }
 
 type deadline struct {
-	timer *time.Timer
-	due   Due
+	timer  *time.Timer
+	cancel context.CancelFunc
+	due    Due
 }
 
 // Scheduler retains one replaceable deadline per open buffer. It is shared
@@ -25,17 +27,17 @@ type Scheduler struct {
 	mu        sync.Mutex
 	deadlines map[string]*deadline
 	epoch     uint64
-	deliver   func(Due)
+	deliver   func(context.Context, Due)
 	closed    bool
 }
 
 // NewScheduler delivers due notifications from timer goroutines.
-func NewScheduler(deliver func(Due)) *Scheduler {
+func NewScheduler(deliver func(context.Context, Due)) *Scheduler {
 	return &Scheduler{deadlines: make(map[string]*deadline), deliver: deliver}
 }
 
 // SetDelivery replaces the destination for later timer notifications.
-func (s *Scheduler) SetDelivery(deliver func(Due)) {
+func (s *Scheduler) SetDelivery(deliver func(context.Context, Due)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.deliver = deliver
@@ -53,10 +55,15 @@ func (s *Scheduler) Schedule(bufferID, path string, revision uint64, delay time.
 	}
 	s.epoch++
 	due := Due{BufferID: bufferID, Path: path, Revision: revision, Epoch: s.epoch}
-	if current := s.deadlines[bufferID]; current != nil && current.timer.Stop() {
-		current.due = due
-		current.timer.Reset(delay)
-		return
+	if current := s.deadlines[bufferID]; current != nil {
+		if current.timer.Stop() {
+			current.due = due
+			current.timer.Reset(delay)
+			return
+		}
+		if current.cancel != nil {
+			current.cancel()
+		}
 	}
 	record := &deadline{due: due}
 	record.timer = time.AfterFunc(delay, func() { s.publish(bufferID, record) })
@@ -65,12 +72,24 @@ func (s *Scheduler) Schedule(bufferID, path string, revision uint64, delay time.
 
 func (s *Scheduler) publish(bufferID string, record *deadline) {
 	s.mu.Lock()
-	valid := !s.closed && s.deadlines[bufferID] == record
+	if s.closed || s.deadlines[bufferID] != record || s.deliver == nil {
+		s.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	record.cancel = cancel
 	deliver, due := s.deliver, record.due
 	s.mu.Unlock()
-	if valid && deliver != nil {
-		// AcceptDue fences replacement or cancellation after this check.
-		deliver(due)
+	defer cancel()
+	// Cancellation releases a blocked handoff. AcceptDue still checks the
+	// epoch if the old handoff had already reached the UI.
+	deliver(ctx, due)
+}
+
+func (d *deadline) stop() {
+	d.timer.Stop()
+	if d.cancel != nil {
+		d.cancel()
 	}
 }
 
@@ -82,7 +101,7 @@ func (s *Scheduler) AcceptDue(due Due) bool {
 	if s.closed || record == nil || record.due != due {
 		return false
 	}
-	record.timer.Stop()
+	record.stop()
 	delete(s.deadlines, due.BufferID)
 	return true
 }
@@ -95,7 +114,7 @@ func (s *Scheduler) Cancel(bufferID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if record := s.deadlines[bufferID]; record != nil {
-		record.timer.Stop()
+		record.stop()
 		delete(s.deadlines, bufferID)
 	}
 }
@@ -123,7 +142,7 @@ func (s *Scheduler) Close() {
 	defer s.mu.Unlock()
 	s.closed = true
 	for id, record := range s.deadlines {
-		record.timer.Stop()
+		record.stop()
 		delete(s.deadlines, id)
 	}
 }

@@ -912,19 +912,31 @@ func (a *actor) enqueue(event agentstate.Event) {
 // Send receives service evidence independently of every shell. Only neutral
 // typed facts are projected; PTY bytes remain in TerminalService.
 func (a *actor) Send(message any) {
+	a.SendContext(context.Background(), message)
+}
+
+// SendContext lets a service abandon a blocked handoff when its generation
+// ends. Successfully enqueued messages remain ordered in the actor mailbox.
+func (a *actor) SendContext(ctx context.Context, message any) bool {
 	// Grid state has its own topic and pacing. PTY ingress must never wait on
 	// the workspace actor or invalidate unrelated replicas for every read.
 	if _, grid := message.(terminalruntime.ChangedMsg); grid {
-		return
+		return true
 	}
 	select {
 	case <-a.stop:
-		return
+		return false
+	case <-ctx.Done():
+		return false
 	default:
 	}
 	select {
 	case a.serviceEvents <- message:
+		return true
 	case <-a.stop:
+		return false
+	case <-ctx.Done():
+		return false
 	}
 }
 

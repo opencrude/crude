@@ -208,6 +208,64 @@ func TestMuxPeerCloseFailsStreams(t *testing.T) {
 	}
 }
 
+func TestStreamDoneTracksResetAndDrain(t *testing.T) {
+	for _, carrier := range []Carrier{CarrierLocal, CarrierWeb} {
+		t.Run(string(carrier), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a, b := net.Pipe()
+				client, server := NewMux(a, carrier, true), NewMux(b, carrier, false)
+				defer client.Close()
+				defer server.Close()
+				for _, end := range []string{"reset", "drain", "disconnect"} {
+					s, err := client.OpenStream(t.Context(), ClassInteractive)
+					if err != nil {
+						t.Fatal(err)
+					}
+					peer := accept(t, server)
+					done := peer.Done()
+					switch end {
+					case "reset":
+						_ = s.Close()
+					case "disconnect":
+						_ = client.Close()
+					case "drain":
+						want := bytes.Repeat([]byte("row"), 200)
+						if _, err := s.Write(want); err != nil {
+							t.Fatal(err)
+						}
+						if err := s.CloseWrite(); err != nil {
+							t.Fatal(err)
+						}
+						if err := peer.CloseWrite(); err != nil {
+							t.Fatal(err)
+						}
+						synctest.Wait()
+						select {
+						case <-done:
+							t.Fatal("stream ended before draining its unread data")
+						default:
+						}
+						if got, err := io.ReadAll(peer); err != nil || !bytes.Equal(got, want) {
+							t.Fatal("missing bytes before FIN", err)
+						}
+					}
+					synctest.Wait()
+					select {
+					case <-done:
+					default:
+						t.Fatal("missing stream completion", end)
+					}
+					if peer.Done() != done {
+						t.Fatal("completion channel changed", end)
+					}
+					_ = peer.Close()
+					_ = s.Close()
+				}
+			})
+		})
+	}
+}
+
 func TestMuxDetectsSilentPeer(t *testing.T) {
 	oldPing, oldLive := pingInterval, livenessLimit
 	pingInterval, livenessLimit = 10*time.Millisecond, 50*time.Millisecond

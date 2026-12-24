@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -219,7 +220,7 @@ func TestStartupBrowseRecoversWhenNavigationDiscoversSessionLoss(t *testing.T) {
 
 // holdingCore speaks the session protocol and never answers the held method,
 // leaving that command awaiting delivery while the others are served.
-func holdingCore(t *testing.T, conn net.Conn, held string, reached chan struct{}, answer func(coreprotocol.Open, []byte) coreprotocol.Value) {
+func holdingCore(t testing.TB, conn net.Conn, held string, reached chan struct{}, answer func(coreprotocol.Open, []byte) coreprotocol.Value) {
 	t.Helper()
 	ch := reached
 	var once sync.Once
@@ -239,6 +240,13 @@ func holdingCore(t *testing.T, conn net.Conn, held string, reached chan struct{}
 		welcome := coreprotocol.Welcome{Owner: coreprotocol.Owner{ClientID: hello.ClientID, Epoch: 1}, SessionID: "held", Secret: "held", Schema: coreprotocol.Schema, Build: hello.Build, Grace: time.Second}
 		reply, _ := coreprotocol.Marshal(&welcome)
 		_ = corewire.WriteMessage(control, reply)
+		go func() {
+			if _, err := control.Read(make([]byte, 1)); errors.Is(err, io.EOF) {
+				end, _ := coreprotocol.Marshal(&coreprotocol.SessionEnd{Reason: "closed"})
+				_ = corewire.WriteMessage(control, end)
+				_ = control.CloseWrite()
+			}
+		}()
 		for {
 			s, err := m.AcceptStream(context.Background())
 			if err != nil {
@@ -264,6 +272,10 @@ func holdingCore(t *testing.T, conn net.Conn, held string, reached chan struct{}
 				value, _ := coreprotocol.Marshal(answer(open, rest))
 				_ = corewire.WriteMessage(s, append(out, value...))
 				_ = s.CloseWrite()
+				// Consume the client's final ACK and FIN. Unread bytes keep a
+				// mux slot even when both directions have sent their FIN.
+				_, _ = io.Copy(io.Discard, s)
+				_ = s.Close()
 			}()
 		}
 	}()

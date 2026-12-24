@@ -830,6 +830,12 @@ cancelled or superseded results cannot replace newer success or cancel a newer p
 
 ## Shared resources and private state
 
+An idle topic sender observes stream reset and carrier loss even when no
+new revision arrives. This signal is not a data acknowledgement or a normal
+half-close. A reset retires the sender, not the underlying resource. Explicit
+close releases the matching saved document views or the closed terminal's
+per-peer delta bases, even when its tab was already unmounted.
+
 `livedoc.Service` is the universal connected editor text/revision,
 savepoint, author-specific undo and LSP authority. `shellport.LiveDocuments`
 provides Open/Edit/Close/Save and optional Format/receipt/topic interfaces; Sync

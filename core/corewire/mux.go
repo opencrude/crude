@@ -94,6 +94,7 @@ type muxStream struct {
 
 	readable sync.Cond
 	writable sync.Cond
+	done     chan struct{} // lazy: only idle producers need a separate wake
 
 	recv        []byte
 	recvOff     int
@@ -175,6 +176,9 @@ func (m *Mux) failLocked(err error) {
 	m.closed, m.err = true, err
 	close(m.done)
 	for _, s := range m.streams {
+		if s.done != nil {
+			close(s.done)
+		}
 		s.readable.Broadcast()
 		s.writable.Broadcast()
 	}
@@ -240,6 +244,9 @@ func (m *Mux) release(s *muxStream) {
 		return
 	}
 	s.released = true
+	if !m.closed && s.done != nil {
+		close(s.done)
+	}
 	m.unschedule(s)
 	delete(m.streams, s.id)
 	if m.peerStream(s.id) {
@@ -619,6 +626,18 @@ func printable(b []byte) string {
 }
 
 func (s *muxStream) Class() Class { return s.class }
+
+func (s *muxStream) Done() <-chan struct{} {
+	s.m.mu.Lock()
+	defer s.m.mu.Unlock()
+	if s.done == nil {
+		s.done = make(chan struct{})
+		if s.released || s.m.closed {
+			close(s.done)
+		}
+	}
+	return s.done
+}
 
 func (s *muxStream) Read(p []byte) (int, error) {
 	if len(p) == 0 {

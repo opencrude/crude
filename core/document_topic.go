@@ -35,6 +35,10 @@ func (c *Connection) serveDocumentTopic(ctx context.Context, stream corewire.Str
 	}
 	defer unsubscribe()
 	c.topicMu.Lock()
+	if ctx.Err() != nil {
+		c.topicMu.Unlock()
+		return // explicit close cancelled this claim after SubscribeDocument
+	}
 	if c.documentTopicViews == nil {
 		c.documentTopicViews = make(map[string]*documentTopicView)
 	}
@@ -57,6 +61,7 @@ func (c *Connection) serveDocumentTopic(ctx context.Context, stream corewire.Str
 	}
 	revision, saved, previous := base.revision, base.saved, base.state
 	seq := max(view.current.seq, open.Since)
+	done := stream.Done()
 	for {
 		result, savepoint, err := service.TopicDocument(owner, open.Key, revision, saved)
 		if err != nil {
@@ -107,6 +112,8 @@ func (c *Connection) serveDocumentTopic(ctx context.Context, stream corewire.Str
 		}
 		select {
 		case <-dirty:
+		case <-done:
+			return
 		case <-ctx.Done():
 			return
 		case <-c.done:

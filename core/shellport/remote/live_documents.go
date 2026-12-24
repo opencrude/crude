@@ -215,6 +215,9 @@ func (w *Workspace) startDocumentTopics(client *coreclient.Client) {
 }
 
 func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path string, reopen bool) {
+	if w.ctx.Err() != nil {
+		return
+	}
 	ctx, cancel := context.WithCancel(w.ctx)
 	token := &liveDocumentTopic{path: path, client: client, cancel: cancel}
 	w.liveDocumentTopics[id] = token
@@ -247,7 +250,7 @@ func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path
 				}
 				done := make(chan error, 1)
 				var once sync.Once
-				w.send(shellport.DocumentInsightMsg{Owner: w, View: update.View,
+				if !w.sendContext(ctx, shellport.DocumentInsightMsg{Owner: w, View: update.View,
 					Valid: func() bool {
 						w.liveDocumentMu.Lock()
 						defer w.liveDocumentMu.Unlock()
@@ -255,7 +258,9 @@ func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path
 						return ctx.Err() == nil && w.liveDocumentTopics[id] == token && current == client
 					},
 					Done: func(err error) { once.Do(func() { done <- err }) },
-				})
+				}) {
+					return context.Canceled
+				}
 				select {
 				case err := <-done:
 					return err
@@ -292,7 +297,9 @@ func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path
 						done <- err
 					})
 				}}
-			w.send(msg)
+			if !w.sendContext(ctx, msg) {
+				return context.Canceled
+			}
 			select {
 			case err := <-done:
 				if err != nil {

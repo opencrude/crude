@@ -77,7 +77,7 @@ func (w *Workspace) startControlLocked(client *coreclient.Client, id string) {
 				if !ok {
 					return
 				}
-				w.send(shellport.ControlRequestMsg{Owner: w, Envelope: envelope, Reply: func(ctx context.Context, result control.Result) error {
+				w.sendContext(readerCtx, shellport.ControlRequestMsg{Owner: w, Envelope: envelope, Reply: func(ctx context.Context, result control.Result) error {
 					ctx, cancel := context.WithCancel(ctx)
 					defer cancel()
 					stop := context.AfterFunc(readerCtx, cancel)

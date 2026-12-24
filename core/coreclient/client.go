@@ -802,14 +802,14 @@ func (c *Client) callWith(ctx context.Context, workspaceID, method string, in co
 func (c *Client) attempt(ctx context.Context, conn corewire.Conn, class corewire.Class, framed []byte, out coreprotocol.Target, progress func(string), boundary commandBoundary) (revision uint64, written, retry, released bool, err error) {
 	s, err := conn.OpenStream(ctx, class)
 	if err != nil {
-		return 0, false, ctx.Err() == nil && carrierLost(conn), false, err
+		return 0, false, carrierLost(ctx, conn), false, err
 	}
 	defer s.Close()
 	stop := joinedAfterFunc(ctx, func() { _ = s.Close() })
 	defer stop()
 	_, err = s.Write(framed)
 	if err != nil {
-		return 0, true, ctx.Err() == nil && carrierLost(conn), false, err
+		return 0, true, carrierLost(ctx, conn), false, err
 	}
 	reader := corewire.NewReader(s, corewire.MaxMessage)
 	admitted := false
@@ -819,7 +819,7 @@ func (c *Client) attempt(ctx context.Context, conn corewire.Conn, class corewire
 			if ctx.Err() != nil {
 				return 0, true, false, false, ctx.Err()
 			}
-			return 0, true, carrierLost(conn), false, err
+			return 0, true, carrierLost(ctx, conn), false, err
 		}
 		var reply coreprotocol.Reply
 		rest, err := coreprotocol.DecodePrefix(body, &reply)
@@ -873,9 +873,15 @@ func (c *Client) attempt(ctx context.Context, conn corewire.Conn, class corewire
 }
 
 // carrierLost waits briefly for a failing stream's carrier to report its
-// end, distinguishing carrier loss from a stream-level failure.
-func carrierLost(conn corewire.Conn) bool {
+// end, distinguishing carrier loss from a stream-level failure. A cancelled
+// owner no longer needs to classify this stream for reattachment.
+func carrierLost(ctx context.Context, conn corewire.Conn) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	select {
+	case <-ctx.Done():
+		return false
 	case <-conn.Done():
 		return true
 	case <-time.After(250 * time.Millisecond):
@@ -906,6 +912,17 @@ func (s *Subscription) Close() { s.cancel(); <-s.done }
 // Done closes when the subscription ended (Close or a lost session).
 func (s *Subscription) Done() <-chan struct{} { return s.done }
 
+// admitStream serializes worker admission against the closing client's join.
+func (c *Client) admitStream() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return c.err
+	}
+	c.wg.Add(1)
+	return nil
+}
+
 // Subscribe follows a topic. handle runs on the subscription's goroutine for
 // each update in order; header.Reset marks a full snapshot. After a carrier
 // change it resubscribes from the last applied sequence. An error from
@@ -913,18 +930,15 @@ func (s *Subscription) Done() <-chan struct{} { return s.done }
 func (c *Client) Subscribe(ctx context.Context, workspaceID, topic, key string, handle func(header coreprotocol.TopicHeader, body []byte) error) *Subscription {
 	ctx, cancel := context.WithCancel(ctx)
 	sub := &Subscription{cancel: cancel, done: make(chan struct{})}
-	c.mu.Lock()
-	if c.err != nil {
-		c.mu.Unlock()
+	if c.admitStream() != nil {
 		cancel()
 		close(sub.done)
 		return sub
 	}
-	c.wg.Add(1)
-	c.mu.Unlock()
 	go func() {
 		defer c.wg.Done()
 		defer close(sub.done)
+		defer cancel()
 		var since uint64
 		for {
 			conn, err := c.current(ctx)
@@ -933,7 +947,7 @@ func (c *Client) Subscribe(ctx context.Context, workspaceID, topic, key string, 
 			}
 			s, err := conn.OpenStream(ctx, corewire.ClassInteractive)
 			if err != nil {
-				if !carrierLost(conn) {
+				if !carrierLost(ctx, conn) {
 					return
 				}
 				continue
@@ -950,7 +964,7 @@ func (c *Client) Subscribe(ctx context.Context, workspaceID, topic, key string, 
 				since = 0
 				continue
 			}
-			if ctx.Err() != nil || !carrierLost(conn) {
+			if !carrierLost(ctx, conn) {
 				if err != nil && ctx.Err() == nil {
 					metrics.Note(metrics.GroupRPC, "Topic subscription ended", topic, err.Error(), "warn")
 				}

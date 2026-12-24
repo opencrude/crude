@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"crude/workspace/fileops"
 	"crude/workspace/gitrepo"
@@ -638,36 +637,15 @@ func (w *Workspace) ApplyWorkspaceEdit(edits []fileops.Edit) fileops.ResultMsg {
 // StartProjectSearch runs a cancellable core search and publishes the shell's
 // usual completion message; a newer search supersedes an older one.
 func (w *Workspace) StartProjectSearch(query string, opts fileio.ProjectSearchOptions) uint64 {
-	w.searchMu.Lock()
-	if w.searchCancel != nil {
-		w.searchCancel()
-	}
-	w.searchSeq++
-	id := w.searchSeq
-	ctx, cancel := context.WithCancel(context.Background())
-	w.searchCancel = cancel
-	w.searchMu.Unlock()
-	rpc := w.rpc()
-	go func() {
-		started := time.Now()
-		matches, err := rpc.SearchProject(ctx, query, opts)
-		w.searchMu.Lock()
-		current := w.searchSeq == id
-		w.searchMu.Unlock()
-		if !current || ctx.Err() != nil {
-			return
-		}
-		w.send(workspace.ProjectSearchCompletedMsg{Result: workspace.ProjectSearchResult{RequestID: id, Matches: matches, Err: err, Duration: time.Since(started)}})
-	}()
-	return id
+	// Pin the connection at admission, without retaining a whole replica
+	// receiver for every query superseded before its scan starts.
+	client, id := w.conn()
+	return w.search.Start(query, opts, func(ctx context.Context, query string, opts fileio.ProjectSearchOptions) ([]fileio.ProjectSearchMatch, error) {
+		rpc := coreclient.WorkspaceView{Client: client, ID: id}
+		return rpc.SearchProject(ctx, query, opts)
+	}, w.sendContext)
 }
 
 func (w *Workspace) CancelProjectSearch() {
-	w.searchMu.Lock()
-	defer w.searchMu.Unlock()
-	if w.searchCancel != nil {
-		w.searchCancel()
-		w.searchCancel = nil
-	}
-	w.searchSeq++
+	w.search.Cancel()
 }
