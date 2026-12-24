@@ -24,7 +24,7 @@ type paintRow struct {
 	bg    ui.SemanticColor
 	bgSet bool
 	// scene is set on the rows that an embedded 3D figure covers.
-	scene    *sceneSlotView
+	scene    *figureRow
 	sceneRow int
 }
 
@@ -57,25 +57,14 @@ type cellRender struct {
 	// pending reports a picture or a 3D figure that is still prepared.
 	pending  bool
 	mediaGen uint64
-	slots    []*sceneSlotView
 	// found are the matches of query foundGen on the rendered rows (marks).
 	found    []rowMark
 	foundGen uint64
 }
 
-// live reports that every embedded 3D figure of the cell is open.
-func (r *cellRender) live() bool {
-	for _, slot := range r.slots {
-		if slot.closed {
-			return false
-		}
-	}
-	return true
-}
-
 // valid reports that r shows the cell as key describes it.
 func (r *cellRender) valid(key renderKey, mediaGen uint64) bool {
-	return r != nil && r.key == key && (!r.pending || r.mediaGen == mediaGen) && r.live()
+	return r != nil && r.key == key && (!r.pending || r.mediaGen == mediaGen)
 }
 
 // outRender is the rows of one output.
@@ -86,14 +75,12 @@ type outRender struct {
 	mediaGen         uint64
 	rows             []paintRow
 	pending          bool
-	slot             *sceneSlotView
+	progress         mediaProgress
 }
-
-// live reports that the output's embedded 3D figure, if any, is open.
-func (r *outRender) live() bool { return r.slot == nil || !r.slot.closed }
 
 // srcRender is the source rows of a cell.
 type srcRender struct {
+	progress  mediaProgress
 	editorRev uint64
 	editing   bool
 	srcVer    uint64
@@ -257,9 +244,6 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 			or := s.renderOutput(o, m.outs[o], r.key.sceneRows)
 			outs[o] = or
 			r.pending = r.pending || or.pending
-			if or.slot != nil {
-				r.slots = append(r.slots, or.slot)
-			}
 			r.rows = append(r.rows, or.rows...)
 		}
 		m.outs = outs
@@ -281,8 +265,9 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 // changed.
 func (s *Screen) renderOutput(o *nbformat.Output, old *outRender, sceneRows int) *outRender {
 	ver := s.outVer[o]
-	if old != nil && old.ver == ver && old.width == s.contentW && old.sceneRows == sceneRows &&
-		old.themeGen == s.themeGen && old.picGen == s.picGen && (!old.pending || old.mediaGen == s.mediaGen) && old.live() {
+	same := old != nil && old.ver == ver && old.width == s.contentW && old.sceneRows == sceneRows &&
+		old.themeGen == s.themeGen && old.picGen == s.picGen
+	if same && (!old.pending || old.mediaGen == s.mediaGen) {
 		return old
 	}
 	r := &outRender{ver: ver, width: s.contentW, sceneRows: sceneRows, themeGen: s.themeGen, picGen: s.picGen,
@@ -310,9 +295,14 @@ func (s *Screen) renderOutput(o *nbformat.Output, old *outRender, sceneRows int)
 			r.rows = append(r.rows, s.ansiRows(strings.Join(o.Traceback, "\n"), w, false)...)
 		}
 	case nbformat.OutputDisplayData, nbformat.OutputExecuteResult:
-		s.lastSlot = nil
-		r.rows, r.pending = s.bundleRows(o, w, sceneRows)
-		r.slot, s.lastSlot = s.lastSlot, nil
+		pics := cellMedia{s: s}
+		if same {
+			pics.mediaProgress = old.progress
+		}
+		r.rows, r.pending = pics.bundleRows(o, w, sceneRows)
+		if r.pending {
+			r.progress = pics.mediaProgress
+		}
 	default:
 		r.rows = noteRows("This output has a type that Crude cannot show.", w)
 	}
@@ -445,13 +435,15 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool, key re
 	}
 	numbers := !markdown && s.lineNumbers && c.Type == nbformat.CellCode
 	hidden := !markdown && s.inputHiddenFor(c)
-	if sr := m.src; sr != nil && sr.srcVer == m.srcVer && sr.width == w && sr.themeGen == s.themeGen &&
-		sr.editing == key.editing && sr.editorRev == key.editorRev && sr.typ == c.Type && sr.markdown == markdown && sr.numbers == numbers && sr.hidden == hidden &&
-		(!sr.pending || sr.mediaGen == s.mediaGen) {
+	sr := m.src
+	same := sr != nil && sr.srcVer == m.srcVer && sr.width == w && sr.themeGen == s.themeGen &&
+		sr.editing == key.editing && sr.editorRev == key.editorRev && sr.typ == c.Type && sr.markdown == markdown && sr.numbers == numbers && sr.hidden == hidden
+	if same && (!sr.pending || sr.mediaGen == s.mediaGen) {
 		return sr.rows
 	}
 	var rows []paintRow
 	pending := false
+	var progress mediaProgress
 	src := c.Source()
 	switch {
 	case hidden:
@@ -464,9 +456,15 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool, key re
 			}
 			rows = noteRows(hint, w)
 		} else {
-			pics := &notebookPictures{s: s, cell: c}
+			pics := &cellMedia{s: s, cell: c}
+			if same {
+				pics.mediaProgress = sr.progress
+			}
 			rows = s.markdownRows(src, w, pics)
 			pending = pics.pending
+			if pending {
+				progress = pics.mediaProgress
+			}
 		}
 	default:
 		view := s.sourceFor(c)
@@ -479,7 +477,7 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool, key re
 			rows[i].bg, rows[i].bgSet = ui.ColorSubPaneBg, true
 		}
 	}
-	m.src = &srcRender{editing: key.editing, editorRev: key.editorRev, srcVer: m.srcVer, width: w, themeGen: s.themeGen, typ: c.Type, markdown: markdown,
+	m.src = &srcRender{progress: progress, editing: key.editing, editorRev: key.editorRev, srcVer: m.srcVer, width: w, themeGen: s.themeGen, typ: c.Type, markdown: markdown,
 		numbers: numbers, hidden: hidden, rows: rows, pending: pending, mediaGen: s.mediaGen}
 	return rows
 }

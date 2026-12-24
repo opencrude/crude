@@ -178,6 +178,7 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, ox, oy int, vc visibleCell, 
 			ctx.Images = s.graphics
 			media.Paint(buf, ox+x, oy+y, w, ctx, s.tokens, rowBg)
 		} else if p, prow, px := pr.line.Picture(); p != nil {
+			p = p.Visible()
 			p.PaintRow(buf, ox+x+px, oy+y, prow, max(0, w-px), s.native[p], rowBg)
 		}
 	}

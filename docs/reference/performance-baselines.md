@@ -38,6 +38,23 @@ review reads. On the same store:
 `TestOpenReadsNoProjectFilesOfSavedWorktrees` guards the open and the pin. The
 one-time conversion of that store took 24 s in the startup data update.
 
+## Oversubscribed picture readers and worker delivery (2026-12-24)
+
+`TestReadProgressExceedsCache` uses 54 unique images in a 38-image cache,
+then exceeds the 512-entry limit. With the old reader the first case was
+still pending at 2,920 draws. It now measures each image once. Four visible
+images also stay stable with a one-image reuse cache, including scroll-back
+(`TestVisiblePicturesSurviveEvictionAndScroll`). `TestCacheBlockedDeliveryOwnsWorker`
+held 192 completed jobs before the fix and now holds just the two general
+workers. The reserved inline lane is independent.
+
+A Linux amd64 replay through the shell and core used a copied 108-message
+session and a 165×47 grid with 20×40 pixel cells. The previous binary hit the
+experiment cutoff at 2,230 goroutines, 2,111 blocked delivering pictures.
+The corrected frame-scheduled replay peaked at 155 and settled at 97. The
+warm reopen, 11×24 cell and 86×23 grid cases also settled. These observations
+include the test core. They are not RSS measurements or CI timing ceilings.
+
 ## Compact chat view (2026-12-23)
 
 Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=2`, three samples under

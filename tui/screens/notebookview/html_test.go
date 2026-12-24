@@ -61,7 +61,7 @@ func htmlText(t *testing.T, src string, width int) []string {
 	t.Helper()
 	s := New(nil, "pane/test", func(tea.Msg) {})
 	t.Cleanup(s.Close)
-	rows, pending := s.htmlRows(parseHTML(src), width)
+	rows, pending := (&cellMedia{s: s}).htmlRows(parseHTML(src), width)
 	if pending {
 		t.Fatal("rows are pending")
 	}
@@ -93,7 +93,7 @@ func TestHTMLPandasTable(t *testing.T) {
 func TestHTMLHeaderCellsAreBold(t *testing.T) {
 	s := New(nil, "pane/test", func(tea.Msg) {})
 	defer s.Close()
-	rows, _ := s.htmlRows(parseHTML(pandasHTML), 60)
+	rows, _ := (&cellMedia{s: s}).htmlRows(parseHTML(pandasHTML), 60)
 	bold := false
 	for _, sp := range rows[0].line.Spans {
 		if strings.TrimSpace(sp.Text) == "name" && sp.Attr&1 != 0 {
@@ -192,7 +192,7 @@ func TestHTMLLinksAreSafe(t *testing.T) {
 	doc := parseHTML(`<p><a href="https://example.com/x">site</a> <a href="javascript:alert(1)">bad</a></p>`)
 	s := New(nil, "pane/test", func(tea.Msg) {})
 	defer s.Close()
-	rows, _ := s.htmlRows(doc, 40)
+	rows, _ := (&cellMedia{s: s}).htmlRows(doc, 40)
 	var links []string
 	for _, sp := range rows[0].line.Spans {
 		if sp.Link != nil {

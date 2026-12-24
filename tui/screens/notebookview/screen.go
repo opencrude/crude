@@ -141,14 +141,16 @@ type Screen struct {
 	sized, loading        bool
 	projectPaths          *rendering.ProjectPaths
 	pictures              markdownview.Pictures
-	picCache              map[pictureKey]*pictureState
-	picSlots              chan struct{}
-	plotly                map[uint64]*plotlyState
-	htmlDocs              map[uint64]*htmlState
+	picCache              mediaEntries
+	rasters               map[mediaKey]visibleRaster
+	plotly                mediaEntries
+	htmlDocs              mediaEntries
+	mediaJobs             map[*mediaState]bool
+	lifetime              context.Context
+	cancel                context.CancelFunc
 	scenes                map[sceneKey]*sceneSlotView
 	sceneSeq              uint64
-	lastSlot              *sceneSlotView // the figure the last bundleRows call made
-	placed                []*ui.Picture  // pictures in view that the terminal draws
+	placed                []*ui.Picture // pictures in view that the terminal draws
 	native                map[*ui.Picture]bool
 	layoutSeq             uint64
 	clickAt               *clickPoint // a click to place the editor caret at
@@ -227,15 +229,16 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 	s := &Screen{
 		Base: ui.NewBase(id), th: th, tokens: ui.NewTokenSet(th), post: post, now: time.Now,
 		collapsed: map[string]bool{}, stale: map[string]bool{}, runs: map[string]*runRecord{},
-		inputHidden: map[string]bool{}, htmlDocs: map[uint64]*htmlState{},
+		inputHidden: map[string]bool{}, htmlDocs: mediaEntries{},
 		early: map[string][]kernelruntime.Event{}, touched: map[string]bool{},
 		owner: newOwnerToken(), rebuilt: map[string]bool{},
 		meta: map[*nbformat.Cell]*cellMeta{}, outVer: map[*nbformat.Output]uint64{},
-		picCache: map[pictureKey]*pictureState{}, picSlots: make(chan struct{}, 2),
-		plotly: map[uint64]*plotlyState{}, scenes: map[sceneKey]*sceneSlotView{},
+		picCache: mediaEntries{}, rasters: map[mediaKey]visibleRaster{}, mediaJobs: map[*mediaState]bool{},
+		plotly: mediaEntries{}, scenes: map[sceneKey]*sceneSlotView{},
 		scroll: ui.NewScrollModel(), dirty: true, native: map[*ui.Picture]bool{},
 		sources: map[string]*cellEditor{},
 	}
+	s.lifetime, s.cancel = context.WithCancel(context.Background())
 	s.k = s.newSession(0)
 	s.scrollbar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), s.scroll, s.tokens)
 	s.scrollbar.OnScroll(func(_, offset int) { s.scrollToOffset(offset) })
@@ -313,6 +316,7 @@ func (s *Screen) SetPictures(p markdownview.Pictures) {
 	}
 	s.pictures = p
 	clear(s.picCache)
+	clear(s.rasters)
 	s.picGen++
 	s.invalidateRenders()
 }
@@ -416,6 +420,10 @@ func (s *Screen) Editor() *shelleditor.Screen {
 // Host again.
 func (s *Screen) NeedsLayout() bool { return s.dirty }
 
+// Context is cancelled at Close. A worker can use it for delivery even if
+// the notebook changes kernels during the handoff.
+func (s *Screen) Context() context.Context { return s.lifetime }
+
 // Close stops the poller and every worker of the screen. Kernel output that
 // is not yet in the document goes to the change handler first. The kernel
 // keeps running. Messages that arrive later are dropped.
@@ -425,6 +433,8 @@ func (s *Screen) Close() {
 	}
 	s.flushOutputs()
 	s.closed = true
+	s.cancel()
+	clear(s.mediaJobs)
 	s.markdown.Close()
 	s.closeSources()
 	s.retireSession()

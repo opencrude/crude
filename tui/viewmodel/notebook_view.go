@@ -25,9 +25,10 @@ import (
 func (p *mainPaneLayout) notebookScreen(tab *window.Tab) *notebookview.Screen {
 	m := p.app
 	bus := m.eventBus
-	screen := notebookview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/notebook-%d", tab.ID)), func(msg tea.Msg) {
+	var screen *notebookview.Screen
+	screen = notebookview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/notebook-%d", tab.ID)), func(msg tea.Msg) {
 		if bus != nil {
-			bus.Send(msg)
+			bus.SendContext(screen.Context(), msg)
 		}
 	})
 	if _, ok := m.ws.(shellport.NotebookKernels); ok {

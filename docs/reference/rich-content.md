@@ -191,6 +191,11 @@ budget, and it shows a trace, not a document.
   delivery in its worker budget. A generation change cancels pending sends.
   The shell coalesces ready notices per surface through the existing frame
   scheduler. A cache miss at paint does not invalidate the reply's text.
+- **Notebook outputs.** A notebook admits two media jobs through delivery,
+  including HTML and Plotly. The screen tracks pending work separately from
+  reusable results. Picture rows preserve geometry after eviction. Only visible
+  drawings pin pixels, and only visible figures mount interactive scenes.
+  Closing the screen cancels delivery even when the shell is busy.
 - **Finished renders on disk.** The shell's private `render-cache` holds fitted
   PNG pixels, their dimensions and the inline baseline, not document source.
   A hash binds each picture to all input bytes, compiler build, theme, cell

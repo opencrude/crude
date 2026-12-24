@@ -47,14 +47,8 @@ func (s *Screen) Apply(msg tea.Msg) bool {
 			s.dirty = true
 		}
 		return true
-	case pictureMsg:
-		s.applyPicture(m)
-		return true
-	case plotlyMsg:
-		s.applyPlotly(m)
-		return true
-	case htmlMsg:
-		s.applyHTML(m)
+	case mediaMsg:
+		s.applyMedia(m)
 		return true
 	}
 	if epoch != s.k.epoch {
@@ -110,11 +104,7 @@ func messageOwner(msg tea.Msg) (ui.ComponentID, uint64, bool) {
 		return m.id, 0, true
 	case markdownReadyMsg:
 		return m.id, 0, true
-	case pictureMsg:
-		return m.id, 0, true
-	case plotlyMsg:
-		return m.id, 0, true
-	case htmlMsg:
+	case mediaMsg:
 		return m.id, 0, true
 	}
 	return "", 0, false

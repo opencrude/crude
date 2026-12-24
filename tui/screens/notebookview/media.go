@@ -3,7 +3,6 @@ package notebookview
 import (
 	"bytes"
 	"encoding/json"
-	"hash/fnv"
 	"slices"
 	"strings"
 
@@ -41,46 +40,131 @@ var mimeOrder = slices.Concat([]string{scene3d.PlotlyMIME, mimeWidget}, attachme
 const (
 	// svgRows is the most rows an SVG output takes.
 	svgRows = 20
-	// maxPictures and maxFigures bound the drawn pictures and read 3D
-	// figures the screen keeps. A full cache drops the finished ones; the
-	// cells in view draw theirs again.
-	maxPictures = 256
-	maxFigures  = 64
+	// These are reuse caches. The rows under construction also keep their
+	// own dependencies until they settle, even if a cache is smaller.
+	maxPictures  = 256
+	maxFigures   = 64
+	maxHTMLDocs  = 128
+	mediaWorkers = 2
 )
 
-// pictureKey names one drawn picture: its data and its size limit.
-type pictureKey struct {
+// A media key identifies the data, format and (for pictures) width.
+type mediaKey struct {
 	hash string
 	mime string
 	cols int
 }
 
-// pictureState is a picture that a worker draws or drew.
-type pictureState struct {
-	pending bool
+type mediaEntries map[mediaKey]*mediaState
+
+type mediaData struct {
 	picture *ui.Picture
-}
-
-// plotlyState is a Plotly figure that a worker reads or read.
-type plotlyState struct {
-	pending bool
+	raster  *ui.Picture
 	scene   *scene3d.Scene
+	doc     *htmlDoc
 }
 
-// Worker results for pictures and 3D figures.
-type (
-	pictureMsg struct {
-		id      ui.ComponentID
-		gen     uint64
-		key     pictureKey
-		picture *ui.Picture
+type visibleRaster struct {
+	picture *ui.Picture
+	frame   uint64
+}
+
+type mediaState struct {
+	mediaData
+	pending bool
+	used    uint64
+}
+
+type mediaMsg struct {
+	id     ui.ComponentID
+	key    mediaKey
+	job    *mediaState
+	result mediaData
+}
+
+func (s *Screen) mediaCache(key mediaKey) (mediaEntries, int) {
+	switch key.mime {
+	case mimeHTML:
+		return s.htmlDocs, maxHTMLDocs
+	case scene3d.PlotlyMIME:
+		return s.plotly, maxFigures
+	default:
+		return s.picCache, maxPictures
 	}
-	plotlyMsg struct {
-		id    ui.ComponentID
-		key   uint64
-		scene *scene3d.Scene
+}
+
+// lookup admits work on the UI goroutine. A job keeps its slot until Apply,
+// including while post is blocked. No goroutine or closure queues behind it:
+// the next result revisits pending rows at the then-current geometry.
+func (p *cellMedia) lookup(key mediaKey, inline bool, load func() mediaData) *mediaState {
+	if st := p.refs[key]; st != nil {
+		return st
 	}
-)
+	s := p.s
+	cache, limit := s.mediaCache(key)
+	st := cache[key]
+	if st == nil {
+		if s.closed || !inline && len(s.mediaJobs) >= mediaWorkers {
+			return &mediaState{pending: true}
+		}
+		if len(cache) >= limit {
+			// Pending jobs are fewer than the smallest cache.
+			var victim mediaKey
+			var oldest *mediaState
+			for k, entry := range cache {
+				if !entry.pending && (oldest == nil || entry.used < oldest.used) {
+					victim, oldest = k, entry
+				}
+			}
+			oldest.raster = nil // unfinished rows need only its measurements
+			delete(cache, victim)
+		}
+		st = &mediaState{pending: !inline}
+		cache[key] = st
+		if inline {
+			st.mediaData = load()
+		} else {
+			s.mediaJobs[st] = true
+			post, id, done := s.post, s.ID(), s.Context().Done()
+			go func() {
+				result := load()
+				select {
+				case <-done:
+				default:
+					post(mediaMsg{id: id, key: key, job: st, result: result})
+				}
+			}()
+		}
+	}
+	st.used = s.layoutSeq
+	if p.refs == nil {
+		p.refs = make(mediaEntries)
+	}
+	p.refs[key] = st
+	return st
+}
+
+func (s *Screen) applyMedia(msg mediaMsg) {
+	if !s.mediaJobs[msg.job] {
+		return
+	}
+	delete(s.mediaJobs, msg.job)
+	cache, _ := s.mediaCache(msg.key)
+	if cache[msg.key] == msg.job {
+		msg.job.pending = false
+		msg.job.mediaData = msg.result
+	}
+	// A replaced picture source also frees a slot for the new source.
+	s.mediaGen++
+	s.dirty = true
+}
+
+// Rows keep only the output and its content identity, not a view, worker
+// or decoded mesh after it has left the cache.
+type figureRow struct {
+	out *nbformat.Output
+	key mediaKey
+}
 
 // sceneKey names the embedded 3D figure of one output.
 type sceneKey struct {
@@ -92,7 +176,7 @@ type sceneKey struct {
 type sceneSlotView struct {
 	*sceneview.Screen
 	owner   *Screen
-	scene   *scene3d.Scene
+	figure  mediaKey
 	lastUse uint64
 	mounted bool
 	closed  bool
@@ -114,15 +198,10 @@ func (v *sceneSlotView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 	return v.Screen.Handle(ctx, evt)
 }
 
-func hashString(text string) uint64 {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(text))
-	return h.Sum64()
-}
-
 // bundleRows renders the preferred MIME type of a display_data or
 // execute_result output.
-func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRow, bool) {
+func (pics *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRow, bool) {
+	s := pics.s
 	// wait reports a richer form that a worker still prepares while a
 	// simpler form shows.
 	wait := false
@@ -141,18 +220,18 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 			if !ok {
 				continue
 			}
-			st := s.plotlyFor(raw)
+			key := mediaKey{hash: imagepreview.ContentKey(raw), mime: mime}
+			st := pics.plotlyFor(key, raw)
 			if st.pending {
 				return noteRows("Reading the 3D figure…", width), true
 			}
 			if st.scene == nil {
 				continue
 			}
-			slot := s.sceneFor(o, st.scene)
-			s.lastSlot = slot
+			figure := &figureRow{out: o, key: key}
 			rows := make([]paintRow, sceneRows)
 			for i := range rows {
-				rows[i] = paintRow{line: blankLine(), scene: slot, sceneRow: i}
+				rows[i] = paintRow{line: blankLine(), scene: figure, sceneRow: i}
 			}
 			return rows, false
 		case mime == mimeWidget:
@@ -166,7 +245,7 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 			if !ok || s.pictures == nil {
 				continue
 			}
-			st := s.pictureFor(data, mime, width)
+			st := pics.pictureFor(data, mime, width)
 			if st.pending {
 				return noteRows("Drawing the image…", width), true
 			}
@@ -183,7 +262,6 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 			if !ok {
 				continue
 			}
-			pics := &notebookPictures{s: s}
 			rows := s.markdownRows(text, width, pics)
 			return rows, pics.pending
 		case mime == mimeLaTeX || mime == mimeTypst:
@@ -219,7 +297,7 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 			if !ok {
 				continue
 			}
-			rows, pending, use := s.htmlBundleRows(text, width, has[mimePlain])
+			rows, pending, use := pics.htmlBundleRows(text, width, has[mimePlain])
 			wait = wait || pending
 			if !use {
 				continue
@@ -250,14 +328,17 @@ func (s *Screen) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRo
 // htmlBundleRows shows an HTML output. use is false when the bundle's
 // text/plain form shows instead: the HTML is plain text in one paragraph,
 // it has no text, or a worker still parses it (pending is then true).
-func (s *Screen) htmlBundleRows(text string, width int, hasPlain bool) (rows []paintRow, pending, use bool) {
+func (pics *cellMedia) htmlBundleRows(text string, width int, hasPlain bool) (rows []paintRow, pending, use bool) {
 	if len(text) > maxHTMLBytes {
 		if hasPlain {
 			return nil, false, false
 		}
 		return noteRows("This HTML output is too large to show.", width), false, true
 	}
-	st := s.htmlFor(text)
+	key := mediaKey{hash: imagepreview.TextKey(text), mime: mimeHTML}
+	st := pics.lookup(key, len(text) <= htmlInlineBytes, func() mediaData {
+		return mediaData{doc: parseHTML(text)}
+	})
 	if st.pending {
 		if hasPlain {
 			return nil, true, false
@@ -274,33 +355,59 @@ func (s *Screen) htmlBundleRows(text string, width int, hasPlain bool) (rows []p
 	if hasPlain && !doc.structured() {
 		return nil, false, false
 	}
-	rows, pending = s.htmlRows(doc, width)
+	rows, pending = pics.htmlRows(doc, width)
 	return rows, pending, true
 }
 
 // pictureFor returns the picture of image data, and asks a worker to draw
 // it the first time.
-func (s *Screen) pictureFor(data, mime string, cols int) *pictureState {
-	key := pictureKey{hash: imagepreview.TextKey(data), mime: mime, cols: cols}
-	if st := s.picCache[key]; st != nil {
-		return st
+func (p *cellMedia) pictureFor(data, mime string, cols int) *mediaState {
+	key := mediaKey{hash: imagepreview.TextKey(data), mime: mime, cols: cols}
+	s := p.s
+	pictures, gen := s.pictures, s.picGen
+	return p.lookup(key, false, func() mediaData {
+		pic := drawPicture(pictures, data, mime, cols)
+		if pic == nil || pic.Cols <= 0 || pic.Rows <= 0 {
+			return mediaData{}
+		}
+		// Rows retain dimensions and the source, not the decoded pixels.
+		// Only the UI calls Visible, during placement and paint.
+		measured := ui.MeasuredPicture(pic.Cols, pic.Rows, func() *ui.Picture {
+			return s.visibleRaster(key, data, gen)
+		})
+		return mediaData{picture: measured, raster: pic}
+	})
+}
+
+// visibleRaster keeps placement and paint on one image, even when the
+// visible set is larger than the reuse cache. Only a visible miss reloads.
+func (s *Screen) visibleRaster(key mediaKey, data string, gen uint64) *ui.Picture {
+	if gen != s.picGen || s.closed {
+		return nil
 	}
-	if len(s.picCache) >= maxPictures {
-		for k, old := range s.picCache {
-			if !old.pending {
-				delete(s.picCache, k)
-			}
+	pin := s.rasters[key]
+	if pin.picture == nil {
+		st := s.picCache[key]
+		if st == nil {
+			st = (&cellMedia{s: s}).pictureFor(data, key.mime, key.cols)
+		}
+		if st.raster == nil {
+			return nil
+		}
+		pin.picture = st.raster
+	}
+	pin.frame = s.layoutSeq
+	s.rasters[key] = pin
+	return pin.picture
+}
+
+func (s *Screen) finishPictures() {
+	s.markdown.FinishFrame()
+	for key, pin := range s.rasters {
+		if pin.frame != s.layoutSeq {
+			delete(s.rasters, key)
 		}
 	}
-	st := &pictureState{pending: true}
-	s.picCache[key] = st
-	pictures, slots, post, id, gen := s.pictures, s.picSlots, s.post, s.ID(), s.picGen
-	go func() {
-		slots <- struct{}{}
-		defer func() { <-slots }()
-		post(pictureMsg{id: id, gen: gen, key: key, picture: drawPicture(pictures, data, mime, cols)})
-	}()
-	return st
 }
 
 // drawPicture draws image data on a worker. It returns nil when the image
@@ -323,77 +430,41 @@ func drawPicture(pictures markdownview.Pictures, data, mime string, cols int) (p
 	return picture
 }
 
-func (s *Screen) applyPicture(msg pictureMsg) {
-	if msg.gen != s.picGen {
-		return
-	}
-	st := s.picCache[msg.key]
-	if st == nil {
-		return
-	}
-	st.pending, st.picture = false, msg.picture
-	if st.picture != nil && (st.picture.Cols <= 0 || st.picture.Rows <= 0) {
-		st.picture = nil
-	}
-	s.mediaGen++
-	s.dirty = true
-}
-
-// plotlyFor returns the 3D scene of a Plotly figure, and asks a worker to
-// read it the first time.
-func (s *Screen) plotlyFor(raw json.RawMessage) *plotlyState {
-	key := hashString(string(raw))
-	if st := s.plotly[key]; st != nil {
-		return st
-	}
-	if len(s.plotly) >= maxFigures {
-		for k, old := range s.plotly {
-			if !old.pending {
-				delete(s.plotly, k)
-			}
+func (p *cellMedia) plotlyFor(key mediaKey, raw json.RawMessage) *mediaState {
+	// Output.JSON returns an independent encoding owned by the worker.
+	return p.lookup(key, false, func() mediaData {
+		defer func() { _ = recover() }()
+		if sc, err := scene3d.FromPlotly(raw); err == nil && sc != nil && sc.Drawable() {
+			return mediaData{scene: sc}
 		}
-	}
-	st := &plotlyState{pending: true}
-	s.plotly[key] = st
-	post, id := s.post, s.ID()
-	fig := append([]byte(nil), raw...)
-	go func() {
-		var scene *scene3d.Scene
-		func() {
-			defer func() { _ = recover() }()
-			if sc, err := scene3d.FromPlotly(fig); err == nil && sc != nil && sc.Drawable() {
-				scene = sc
-			}
-		}()
-		post(plotlyMsg{id: id, key: key, scene: scene})
-	}()
-	return st
+		return mediaData{}
+	})
 }
 
-func (s *Screen) applyPlotly(msg plotlyMsg) {
-	st := s.plotly[msg.key]
-	if st == nil {
-		return
-	}
-	st.pending, st.scene = false, msg.scene
-	s.mediaGen++
-	s.dirty = true
-}
-
-// sceneFor returns the embedded 3D figure of an output.
-func (s *Screen) sceneFor(o *nbformat.Output, scene *scene3d.Scene) *sceneSlotView {
-	key := sceneKey{out: o}
-	if slot := s.scenes[key]; slot != nil && slot.scene == scene && !slot.closed {
+// sceneFor mounts a figure only when one of its rows is in view. A
+// previously measured figure may need to reload after cache eviction.
+func (s *Screen) sceneFor(figure *figureRow) *sceneSlotView {
+	key := sceneKey{out: figure.out}
+	if slot := s.scenes[key]; slot != nil && slot.figure == figure.key && !slot.closed {
 		return slot
 	} else if slot != nil {
 		slot.close()
+		delete(s.scenes, key)
+	}
+	st := s.plotly[figure.key]
+	if st == nil {
+		raw, _ := figure.out.JSON(scene3d.PlotlyMIME)
+		st = (&cellMedia{s: s}).plotlyFor(figure.key, raw)
+	}
+	if st.scene == nil {
+		return nil
 	}
 	s.sceneSeq++
 	view := sceneview.New(s.th, ui.NewID(s.ID(), "scene-"+itoa(int(s.sceneSeq))), s.post)
 	view.SetTokens(s.tokens)
 	view.SetImageGraphics(s.graphics.Protocol, s.graphics.CellWidth, s.graphics.CellHeight)
-	view.SetScene(scene)
-	slot := &sceneSlotView{Screen: view, owner: s, scene: scene}
+	view.SetScene(st.scene)
+	slot := &sceneSlotView{Screen: view, owner: s, figure: figure.key}
 	s.scenes[key] = slot
 	return slot
 }

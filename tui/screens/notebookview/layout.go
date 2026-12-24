@@ -99,6 +99,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.placed = s.placed[:0]
 	clear(s.native)
 	s.visible = s.visible[:0]
+	defer s.finishPictures()
 	if s.nb == nil || s.body.Empty() {
 		s.boxes = s.boxes[:0]
 		s.layoutPopups()
@@ -470,15 +471,19 @@ func (s *Screen) layoutControls() {
 				media.Pictures(s.placePicture)
 			}
 			if p, prow, _ := pr.line.Picture(); p != nil && prow == 0 && y < s.body.H && y+p.Rows > 0 {
-				s.placePicture(p)
+				s.placePicture(p.Visible())
 			}
 			if pr.scene != nil && pr.sceneRow == 0 {
 				h := cr.key.sceneRows
 				if start, end := max(y, 0), min(y+h, s.body.H); start < end {
-					pr.scene.mounted = true
-					pr.scene.lastUse = s.layoutSeq
-					pr.scene.LayoutSlice(s.ctx, ui.Rect{X: s.contentX, Y: s.body.Y + start, W: s.contentW, H: end - start}, start-y, h)
-					s.children = append(s.children, pr.scene)
+					slot := s.sceneFor(pr.scene)
+					if slot == nil {
+						continue
+					}
+					slot.mounted = true
+					slot.lastUse = s.layoutSeq
+					slot.LayoutSlice(s.ctx, ui.Rect{X: s.contentX, Y: s.body.Y + start, W: s.contentW, H: end - start}, start-y, h)
+					s.children = append(s.children, slot)
 				}
 			}
 		}
