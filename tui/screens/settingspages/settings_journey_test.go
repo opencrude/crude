@@ -427,11 +427,13 @@ func TestAgentAccountWizardJourney(t *testing.T) {
 	s := NewSurface(theme.DefaultDark(), m)
 	h := ui.NewHost(theme.DefaultDark(), s)
 	s.SetFocusHandler(func(id ui.ComponentID) { h.Focus(id) })
-	h.Resize(120, 40)
+	// The choice step lists every key site before the agent programs, so
+	// give it the height of a tall window.
+	h.Resize(120, 70)
 	paint := func() string {
 		h.MarkLayout()
 		h.Layout()
-		buf := newTestBuffer(120, 40)
+		buf := newTestBuffer(120, 70)
 		h.Paint(buf)
 		return bufferPlain(buf)
 	}
