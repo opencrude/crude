@@ -55,6 +55,26 @@ The corrected frame-scheduled replay peaked at 155 and settled at 97. The
 warm reopen, 11×24 cell and 86×23 grid cases also settled. These observations
 include the test core. They are not RSS measurements or CI timing ceilings.
 
+## Cross-system pressure regressions (2026-12-24)
+
+Linux amd64, isolated profiles. The measurements below are different quantities:
+bytes allocated per operation, the encoder's reservation estimate and resident
+pixel references. They are not process RSS or changes to the performance gates.
+
+| Work | Before | After |
+|---|---:|---:|
+| `BenchmarkToolArgumentStream`, 64 KiB in 4,096 fragments | 144.4 MB/op | 286 KB/op |
+| `BenchmarkCaptureStream`, 8 MiB of pageable output | 16.7 MB/op | 36 KB/op |
+| `TestRepeatedSearchLineWireSize`, 1,000 hits on one 4 MiB line, result reservation | 4,194,384,006 B | 4,292,315 B |
+| `BenchmarkRestorePathsPreview`, one 4 MiB target and 24 unrelated changes | 46.9 MB/op | 0.95 MB/op |
+| One 1920×1080 notebook PNG after nine one-column resizes, offscreen pixel references | 74,649,600 B | 8,294,400 B |
+
+The original search reservation was measured without making a multi-gigabyte
+allocation. The test also checks the replacement request and decoded offsets.
+`TestNotebookResizeReleasesOffscreenPixels` uses smaller images and checks that
+the native placement survives resize and return. `TestDocumentMinimalEditsRetainOnlyChangedText`
+checks the journal after repeated small changes and exercises undo and redo.
+
 ## Compact chat view (2026-12-23)
 
 Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=2`, three samples under

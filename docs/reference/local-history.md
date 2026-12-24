@@ -282,6 +282,13 @@ dialog offers **Undo this restore**; an unknown outcome offers only **Check the
 result**. **Kept for review** uses the same dialog for the reviewed-edit safety
 list.
 
+A request for specific paths saves only its returned plan. For full and
+subtree snapshots the scan still observes the covered files to identify moves.
+Only selected paths produce diffs or count toward a safe directory deletion.
+If either side exceeds the 256 KiB text preview limit, the preview shows the
+large-file note without loading the file into a diff. This does not bypass
+identity, object or chunk checks when restoring the file.
+
 Each preview has a generation. The plan read for it carries that generation
 back, and the dialog drops a plan for an earlier preview, so a slow read can
 never fill a later question with other files. Plans and restore outcomes go to
