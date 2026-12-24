@@ -191,7 +191,7 @@ func (s *WorkspaceSettingsSurface) HasParent() bool {
 
 // LocalBack reports transient steps that must unwind before moving in history.
 func (s *WorkspaceSettingsSurface) LocalBack() bool {
-	return s.remoteDetail() || s.finder != nil || s.accountsOpen() && s.model.accountEditor != nil && s.model.accountEditor.isNew ||
+	return s.remoteDetail() || s.finder != nil || s.capabilitiesOpen() && (s.capCatalog.item != "" || s.capCatalog.detail && s.capCatalog.detailPage == pageReview) || s.accountsOpen() && s.model.accountEditor != nil && s.model.accountEditor.isNew ||
 		s.agentsOpen() && s.agents.draft != nil && !s.agents.autoApply() ||
 		s.capabilitiesOpen() && s.capCatalog.edit != "" ||
 		s.lspServersOpen() && (s.lsp.adding || s.model.codeTools.preview != nil)

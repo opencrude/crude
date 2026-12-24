@@ -294,8 +294,8 @@ func (ff *FormField) paintPhone(buf *surface.CellBuffer, originX, originY int, c
 		attr = cell.AttrBold
 	case ff.field.Disabled:
 		ink = muted
-	case ff.phoneBoxed() && s.box.Y > 0:
-		ink = muted // the text in the box below is the content
+	case ff.phoneBoxed() && s.box.Y > 0, ff.area != nil && ff.meter == nil && s.value.Y > s.label.Y:
+		ink = muted // the text below is the content
 	}
 	labelW := s.label.W
 	if ff.field.IsSection() {
@@ -332,10 +332,12 @@ func (ff *FormField) paintPhone(buf *surface.CellBuffer, originX, originY int, c
 	if mark := ff.phoneChevron(); mark != "" {
 		buf.WriteString(x+r.W-1, y+s.label.Y, mark, muted, bg, 0)
 	}
-	below := s.label.H > 0 && s.value.H == 1 && s.value.Y == s.label.Y+s.label.H
+	below := s.label.H > 0 && (s.value.H == 1 || ff.area != nil && s.value.H > 0) && s.value.Y == s.label.Y+s.label.H
 	if below { // the value is too long to stand beside its label
 		LeadTitle(buf, x, y+s.label.Y, x+r.W)
-		LeadNote(buf, x+s.value.X, y+s.value.Y, x+r.W)
+		for i := range min(s.value.H, r.H-s.value.Y) {
+			LeadNote(buf, x+s.value.X, y+s.value.Y+i, x+r.W)
+		}
 	}
 	room := r.W
 	if ff.phoneSwitch() {

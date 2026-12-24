@@ -10,6 +10,7 @@ import (
 
 	"crude/tui/ui"
 	"crude/types/insight"
+	"crude/types/setting"
 )
 
 const rowMenuAction = "settings.row-menu"
@@ -41,8 +42,10 @@ func (s *WorkspaceSettingsSurface) activeTable() *ui.Table {
 		return s.agents.table
 	case s.lspServersOpen() && !s.lsp.inDetail():
 		return s.lsp.table
-	case s.capabilitiesOpen() && s.capCatalog.detail && s.capCatalog.edit == "" && s.capCatalog.detailCollection():
-		return s.capCatalog.browse
+	case s.capabilitiesOpen() && s.capCatalog.collection():
+		return s.capCatalog.items
+	case s.capabilitiesOpen() && !s.capCatalog.inItem() && !s.capCatalog.browsing():
+		return s.capCatalog.table
 	}
 	return nil
 }
@@ -60,7 +63,7 @@ func (s *WorkspaceSettingsSurface) rowTarget(id string) RowMenuMsg {
 	}
 	if s.capabilitiesOpen() {
 		msg.View = s.capCatalog.viewKey()
-		if !s.capCatalog.detail && s.capCatalog.edit == "" {
+		if s.capCatalog.browsing() {
 			msg.Control = s.capCatalog.store.ID()
 		}
 	}
@@ -214,8 +217,11 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 		case s.agents.table:
 			action("Edit agent", "agents.edit")
 			action("Clone agent", "agents.duplicate")
-		case s.capCatalog.browse:
-			action("Open details", "settings.capability.inspect-item")
+		case s.capCatalog.items:
+			action("Open", "settings.capability.inspect-item")
+			if s.capCatalog.detailPage == webSearchPage && s.model.Scope() == setting.ScopeApplication {
+				action("Test", "settings.capability.test-route")
+			}
 		case s.lsp.table:
 			tools := s.LanguageToolActions(LanguageToolActionsMsg{Target: msg.Target, ToolID: msg.ID}, apply)
 			if tools == nil {
@@ -226,8 +232,13 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 	} else if table == s.lsp.table {
 		s.toolGroupActions(rows, add, flush)
 	}
-	if table == s.agents.table {
+	switch table {
+	case s.agents.table:
 		s.agentGroupActions(rows, add)
+	case s.capCatalog.table:
+		s.capCatalog.itemRowActions(rows, add, flush)
+	case s.capCatalog.items:
+		s.capCatalog.toolRowActions(rows, add)
 	}
 	flush()
 	names := make([]string, 0, len(rows))
@@ -242,6 +253,13 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 	}
 	add("Copy names", func() ui.EventResult { return ui.EventResult{Cmd: copyText(strings.Join(names, "\n"))} })
 	add("Copy rows", func() ui.EventResult { return ui.EventResult{Cmd: copyText(strings.Join(lines, "\n"))} })
+	if table == s.capCatalog.table {
+		ids := make([]string, len(rows))
+		for i, row := range rows {
+			ids[i] = row.ID
+		}
+		add(countLabel("Copy ID", "Copy %d IDs", len(rows)), func() ui.EventResult { return ui.EventResult{Cmd: copyText(strings.Join(ids, "\n"))} })
+	}
 	flush()
 	marks := table.Marks()
 	if len(rows) == 1 {
@@ -271,6 +289,10 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 	}
 	// Remove acts on the row, or on every selected row it applies to.
 	switch {
+	case table == s.capCatalog.table:
+		s.capCatalog.removalRowActions(rows, add)
+	case table == s.capCatalog.items && len(rows) == 1 && s.capCatalog.detailPage == webSearchPage && s.model.Scope() == setting.ScopeApplication:
+		action("Remove method…", "settings.capability.remove-route")
 	case table == s.accounts.table && len(rows) == 1 && marks.Count() == 0:
 		action("Remove account…", "settings.account.remove")
 	case table == s.accounts.table:
@@ -445,9 +467,6 @@ func (s *WorkspaceSettingsSurface) activeMarks() *ui.RowMarks {
 	if t := s.activeTable(); t != nil {
 		return t.Marks()
 	}
-	if s.capabilitiesOpen() && !s.capCatalog.detail && s.capCatalog.edit == "" {
-		return &s.capCatalog.store.marks
-	}
 	return nil
 }
 
@@ -469,12 +488,6 @@ func (s *WorkspaceSettingsSurface) firstMarked() string {
 				return r.ID
 			}
 		}
-	} else {
-		for _, r := range s.capCatalog.store.Items() {
-			if marks.Has(r.ID) {
-				return r.ID
-			}
-		}
 	}
 	return ""
 }
@@ -485,8 +498,6 @@ func (s *WorkspaceSettingsSurface) clearGroup() ui.EventResult {
 		s.syncAccountControls()
 		if table := s.activeTable(); table != nil {
 			s.focusID(table.ID())
-		} else {
-			s.focusID(s.capCatalog.store.ID())
 		}
 	}
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidateFocus | ui.InvalidatePaint}

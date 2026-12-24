@@ -75,29 +75,34 @@ type PromptMsg struct {
 	// IDs names every account or agent of a group removal. ID is empty then.
 	IDs []string
 	// PlanReset is the usage reset a PromptPlanReset spends.
-	PlanReset          *PlanResetPrompt
-	beforeAccount      *provider.Account
-	beforeAccounts     map[string]provider.Account
-	beforeAgent        []byte
-	beforeAgents       map[string][]byte
-	scope              setting.Scope
-	nextOpen           *capabilityNavigation
-	accountEditor      *accountEdit
-	accountDraft       *provider.Account
-	routingRevision    uint64
-	agentEditor        *ui.FormModel
-	agentDraft         []byte
-	serverEditor       *ui.FormModel
-	serverDraft        []byte
-	capabilityEditor   *capabilityCatalog
-	capabilityForm     *ui.FormModel
-	capabilityDraft    []byte
-	CapabilityAction   *capability.Action
-	remoteReview       *ui.BatchReview[coreprotocol.RemoteDevice]
-	DeviceIndex        int // one-based position in a removal review
-	remoteGeneration   uint64
-	CodeToolPreview    *insight.CodeToolRemovalPreview
-	codeToolGeneration uint64
+	PlanReset        *PlanResetPrompt
+	beforeAccount    *provider.Account
+	beforeAccounts   map[string]provider.Account
+	beforeAgent      []byte
+	beforeAgents     map[string][]byte
+	scope            setting.Scope
+	nextOpen         *capabilityNavigation
+	accountEditor    *accountEdit
+	accountDraft     *provider.Account
+	routingRevision  uint64
+	agentEditor      *ui.FormModel
+	agentDraft       []byte
+	serverEditor     *ui.FormModel
+	serverDraft      []byte
+	capabilityEditor *capabilityCatalog
+	capabilityForm   *ui.FormModel
+	capabilityDraft  []byte
+	CapabilityAction *capability.Action
+	// CapabilityActions remove several items one after another, with the
+	// words of their confirmation. Each preimage voids a late decision.
+	CapabilityActions                []capability.Action
+	Title, Question, Detail, Confirm string
+	capabilityPreimages              map[string][]byte
+	remoteReview                     *ui.BatchReview[coreprotocol.RemoteDevice]
+	DeviceIndex                      int // one-based position in a removal review
+	remoteGeneration                 uint64
+	CodeToolPreview                  *insight.CodeToolRemovalPreview
+	codeToolGeneration               uint64
 }
 
 // Compare the saved form of one profile. A newly added profile can have

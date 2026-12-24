@@ -20,9 +20,19 @@ type CapabilityRequestMsg struct {
 	Target   *Model
 	Action   capability.Action
 	Sequence uint64
-	// Supersedes is a still-running live search this request replaces; the
-	// host cancels it so only the newest query reaches the network.
+	// Supersedes is a running read this request replaces. With no new
+	// sequence this only cancels the read, e.g. Back from a public result.
 	Supersedes uint64
+}
+
+// CurrentDetails reports whether an asynchronously delivered request still
+// belongs to the selected card. Back can arrive before its command runs.
+func (msg CapabilityRequestMsg) CurrentDetails() bool {
+	if msg.Target == nil {
+		return false
+	}
+	action, ok := msg.Target.capabilityRequests[msg.Sequence]
+	return ok && action.Operation == "details" && action.Kind == msg.Action.Kind && action.ID == msg.Action.ID
 }
 
 // CapabilitySearchTickMsg fires after the live-search quiet period. Only the
@@ -34,6 +44,7 @@ type CapabilitySearchTickMsg struct {
 
 type CapabilityResultMsg struct {
 	Target              *Model
+	Layout              *CatalogLayout
 	Snapshot            capability.Snapshot
 	Entries             []capability.Entry
 	Content             string
@@ -104,7 +115,7 @@ func (m *Model) applyCapabilityResult(result CapabilityResultMsg) {
 	if result.Snapshot.Generation >= m.capabilitySnapshot.Generation && result.Snapshot.Generation != 0 {
 		m.SetCapabilitySnapshot(result.Snapshot)
 	}
-	if (result.Err == nil || len(result.Entries) > 0) && (action.Operation == "search" || action.Operation == "discover") {
+	if (result.Err == nil || len(result.Entries) > 0) && action.Operation == "discover" && action.Arguments["for"] == "" {
 		m.capabilityDiscovery[action.Kind] = slices.Clone(result.Entries)
 		if m.capabilityDiscoveryQuery == nil {
 			m.capabilityDiscoveryQuery = make(map[capability.Kind]capability.Action)
@@ -121,17 +132,35 @@ func (m *Model) applyCapabilityResult(result CapabilityResultMsg) {
 	m.capabilityResult = &result
 }
 
+// auxiliaryCapability reports a request that runs beside another one.
+func auxiliaryCapability(operation string) bool {
+	return operation == "snapshot" || operation == "auth-return" || operation == "open-auth-url"
+}
+
+// supersedes reports a request that replaces the running one: only the newest
+// search and the newest file matter.
+func (m *Model) supersedesCapability(operation string) bool {
+	if m.capabilityPending != nil && m.capabilityPending.Operation == "details" && operation != "cancel" && !auxiliaryCapability(operation) {
+		return true // publisher information never delays an install or a newer search
+	}
+	return m.capabilityPending != nil && m.capabilityPending.Operation == operation && (operation == "discover" || operation == "read-file")
+}
+
+// capabilityBusy reports that operation has to wait for the running request.
+func (m *Model) capabilityBusy(operation string) bool {
+	return m.capabilityPending != nil && operation != "cancel" && !auxiliaryCapability(operation) && !m.supersedesCapability(operation)
+}
+
 func (m *Model) requestCapability(action capability.Action) (uint64, tea.Cmd) {
-	auxiliary := action.Operation == "snapshot" || action.Operation == "auth-return" || action.Operation == "open-auth-url"
-	// A newer live search replaces an older one instead of queueing behind it.
+	auxiliary := auxiliaryCapability(action.Operation)
+	if m.capabilityBusy(action.Operation) {
+		return 0, nil
+	}
 	supersedes := uint64(0)
-	if m.capabilityPending != nil && m.capabilityPending.Operation == "discover" && action.Operation == "discover" {
+	if m.supersedesCapability(action.Operation) {
 		supersedes = m.capabilitySequence
 		delete(m.capabilityRequests, supersedes)
 		m.capabilityPending = nil
-	}
-	if m.capabilityPending != nil && action.Operation != "cancel" && !auxiliary {
-		return 0, nil
 	}
 	encoded, err := json.Marshal(action)
 	if err != nil {

@@ -2,6 +2,7 @@ package settingspages
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -61,101 +62,189 @@ func capabilityAction(catalog *capabilityCatalog, operation string) ui.EventResu
 	return catalog.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.capability." + operation})
 }
 
+func openCapabilityTab(catalog *capabilityCatalog, page string) ui.EventResult {
+	return catalog.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: page})
+}
+
 func completeCapability(model *Model, catalog *capabilityCatalog, request CapabilityRequestMsg, content string) {
 	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Snapshot: model.capabilitySnapshot, Content: content})
 	catalog.consumeResult()
 }
 
-func TestSkillDetailPagesBoundPreviewAndRetainCatalog(t *testing.T) {
+func TestSkillPagesLoadTheirTextAndKeepTheList(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindSkill)
 	catalog := root.capCatalog
-	catalog.filter.SetValue("guide")
-	catalog.views[catalog.viewKey()] = capabilityListState{query: "guide", selected: "vendor:guide"}
-	catalog.syncRows()
+	catalog.setQuery("guide")
 	capabilityAction(catalog, "inspect")
 	if model.capabilityPending != nil {
-		t.Fatal("inspection started I/O")
+		t.Fatal("opening a skill started a request")
 	}
-	catalog.detailForm("instructions")
-	request := capabilityRequest(t, capabilityAction(catalog, "read-file"))
-	if request.Action.Content != "SKILL.md" || request.Action.ID != "vendor:guide" {
+	// Instructions load on their own, and only once.
+	request := capabilityRequest(t, openCapabilityTab(catalog, pageInstructions))
+	if request.Action.Operation != "read-file" || request.Action.Content != "SKILL.md" || request.Action.ID != "vendor:guide" {
 		t.Fatalf("incorrect skill read: %+v", request.Action)
 	}
 	completeCapability(model, catalog, request, strings.Repeat("界", capabilityPreviewLimit))
-	preview := catalog.forms[catalog.viewKey()].Field("preview")
-	if !preview.ReadOnly || !utf8.ValidString(preview.Value.String()) || len(preview.Value.String()) > capabilityPreviewLimit+60 || !strings.Contains(preview.Value.String(), "truncated") {
-		t.Fatal("preview is not bounded read-only UTF-8")
+	text := catalog.document.text
+	if !utf8.ValidString(text) || len(text) > capabilityPreviewLimit+80 || !strings.Contains(text, "first 128 KiB") {
+		t.Fatal("the text is not bounded read-only UTF-8")
 	}
-	for _, page := range []string{"overview", "instructions", "files", "access"} {
-		catalog.detailForm(page)
-		if catalog.tabs.ActiveID() != page {
-			t.Fatalf("detail tab lost %s", page)
+	// The file list opens on SKILL.md, which is already here.
+	request = capabilityRequest(t, openCapabilityTab(catalog, pageFiles))
+	if request.Action.Operation != "list-files" {
+		t.Fatalf("Files asked for %+v", request.Action)
+	}
+	completeCapability(model, catalog, request, `["references/notes.md","SKILL.md"]`)
+	if len(catalog.tree.Items()) != 2 || root.ContinueCapabilities() != nil {
+		t.Fatal("the file list is missing, or it read a file again")
+	}
+	index := slices.IndexFunc(catalog.tree.Items(), func(item ui.TreeItem) bool { return item.ID == "references/notes.md" })
+	catalog.tree.SelectIndex(index)
+	request = capabilityRequest(t, catalog.HandleAction(ui.EventContext{}, ui.Action{ID: "tree.select"}))
+	if request.Action.Content != "references/notes.md" {
+		t.Fatalf("selected file=%q", request.Action.Content)
+	}
+	completeCapability(model, catalog, request, "# Notes")
+	if catalog.document.text != "# Notes" {
+		t.Fatal("the selected file is not in the reader")
+	}
+	for _, page := range []string{pageOverview, pageInstructions, pageFiles} {
+		if result := openCapabilityTab(catalog, page); result.Cmd != nil || catalog.tabs.ActiveID() != page {
+			t.Fatalf("%s loaded again or lost its tab", page)
 		}
-	}
-	catalog.detailForm("files")
-	request = capabilityRequest(t, capabilityAction(catalog, "list-files"))
-	completeCapability(model, catalog, request, `["SKILL.md","references/notes.md"]`)
-	if len(catalog.tree.Items()) != 2 {
-		t.Fatal("file tree was not populated by the service listing")
-	}
-	catalog.tree.SelectIndex(1)
-	catalog.selectFile()
-	if got := catalog.forms[catalog.viewKey()].Field("file").Value.String(); got != "references/notes.md" {
-		t.Fatalf("selected file=%q", got)
 	}
 	catalog.back()
 	if catalog.detail || catalog.filter.Value() != "guide" {
-		t.Fatal("Back lost retained catalog query")
+		t.Fatal("Back lost the search of the list")
 	}
 	host.MarkLayout()
 	host.Layout()
 }
 
-func TestSkillManualModeAndManagedCopyUseExactIdentity(t *testing.T) {
+// A newer file replaces the read of an older one; its late text must not
+// appear under the newer name.
+func TestSkillFileSelectionSupersedesTheRunningRead(t *testing.T) {
 	model, root, _ := capabilityFixture(t, captypes.KindSkill)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("access")
-	model.capabilityDraft.SetValue("mode", ui.StringValue("manual"))
-	if !catalog.dirty() {
-		t.Fatal("invocation mode has no dirty guard")
+	catalog.files["vendor:guide"] = []string{"SKILL.md", "notes.md"}
+	first := capabilityRequest(t, openCapabilityTab(catalog, pageFiles))
+	catalog.tree.SelectIndex(1)
+	second := capabilityRequest(t, catalog.HandleAction(ui.EventContext{}, ui.Action{ID: "tree.select"}))
+	if first.Action.Content != "SKILL.md" || second.Action.Content != "notes.md" || second.Supersedes != first.Sequence {
+		t.Fatalf("the newer read waits behind the older one: %+v then %+v", first, second)
 	}
-	request := capabilityRequest(t, capabilityAction(catalog, "save-mode"))
-	if request.Action.Skill == nil || request.Action.Skill.Mode != "manual" || !request.Action.Skill.Managed || request.Action.Skill.Digest != "digest-1" {
-		t.Fatal("mode save dropped immutable artifact identity")
+	completeCapability(model, catalog, first, "old text")
+	if strings.Contains(catalog.document.text, "old text") {
+		t.Fatal("a replaced read filled the reader")
 	}
-	completeCapability(model, catalog, request, "")
-	if catalog.dirty() {
-		t.Fatal("acknowledged mode remains dirty")
+	completeCapability(model, catalog, second, "notes")
+	if catalog.document.text != "notes" {
+		t.Fatal("the selected file did not arrive")
 	}
-	for _, bar := range catalog.actionBars() {
-		if slices.Contains(bar.ButtonLabels(), "Use in session") {
-			t.Fatal("removed skill invocation remains available")
-		}
+}
+
+func TestSkillUseAppliesAtOnceAndCopyKeepsExactIdentity(t *testing.T) {
+	model, root, host := capabilityFixture(t, captypes.KindSkill)
+	catalog := root.capCatalog
+	capabilityAction(catalog, "inspect")
+	paintCapabilityStore(host, 130, 36)
+	if host.Focused() != catalog.form.ID() {
+		t.Fatal("the keyboard is not on the first switch of the skill")
+	}
+	request := capabilityRequest(t, host.Handle(tea.KeyPressMsg{Code: tea.KeyRight}))
+	if skill := request.Action.Skill; request.Action.Operation != "save-skill" || skill == nil || skill.Mode != "manual" || !skill.Managed || skill.Digest != "digest-1" {
+		t.Fatalf("the choice dropped the identity of the skill: %+v", request.Action)
+	}
+	if text := bufferPlain(paintCapabilityStore(host, 130, 36)); strings.Contains(text, "[ Save ]") || root.Unfinished() {
+		t.Fatalf("a switch waits for Save:\n%s", text)
+	}
+	// A save that failed shows the saved choice again.
+	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Snapshot: model.capabilitySnapshot, Err: errors.New("the disk is full")})
+	text := bufferPlain(paintCapabilityStore(host, 130, 36))
+	if got := catalog.form.Field("mode").FieldState().Value.String(); got != "automatic" || !strings.Contains(text, "The disk is full.") {
+		t.Fatalf("a failed save shows %q:\n%s", got, text)
 	}
 	capabilityAction(catalog, "make-local-copy")
-	for id, value := range map[string]string{"id": "local:guide-copy", "name": "guide-copy", "path": "skills/guide-copy"} {
-		model.capabilityDraft.SetValue(id, ui.StringValue(value))
-	}
+	model.capabilityDraft.SetValue("name", ui.StringValue("guide-copy"))
 	request = capabilityRequest(t, capabilityAction(catalog, "save"))
-	if request.Action.Operation != "make-local-copy" || request.Action.ID != "vendor:guide" || request.Action.Skill.ID != "local:guide-copy" || request.Action.Skill.Managed {
+	if skill := request.Action.Skill; request.Action.Operation != "make-local-copy" || request.Action.ID != "vendor:guide" || skill.ID != "local:guide-copy" || skill.Path != "skills/guide-copy" || skill.Managed {
 		t.Fatalf("unsafe copy contract: %+v", request.Action)
+	}
+}
+
+// A second quick change waits for the first one and is not lost.
+func TestQuickCapabilityChangesRunInOrder(t *testing.T) {
+	model, root, host := capabilityFixture(t, captypes.KindMCP)
+	catalog := root.capCatalog
+	capabilityAction(catalog, "inspect")
+	paintCapabilityStore(host, 130, 36)
+	first := capabilityRequest(t, host.Handle(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}))
+	if first.Action.Operation != "disable" {
+		t.Fatalf("the switch sent %+v", first.Action)
+	}
+	paintCapabilityStore(host, 130, 36)
+	if result := host.Handle(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}); result.Cmd != nil {
+		t.Fatal("two changes ran at the same time")
+	}
+	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: first.Sequence, Snapshot: model.capabilitySnapshot})
+	next := root.ContinueCapabilities()
+	if next == nil {
+		t.Fatal("the second change was lost")
+	}
+	if second := next().(CapabilityRequestMsg); second.Action.Operation != "enable" || second.Action.ID != "docs" {
+		t.Fatalf("the second change sent %+v", second.Action)
+	}
+}
+
+// A new local server says what it runs, and one command approves exactly that
+// and connects. A failed approval does not connect.
+func TestMCPApprovalSavesThenConnects(t *testing.T) {
+	model, root, host := capabilityFixture(t, captypes.KindMCP)
+	connection := model.capabilities.Connections["docs"]
+	connection.Transport, connection.URL, connection.Auth, connection.Command, connection.PackageID, connection.Version = "stdio", "", "", "npx", "docs-server", "1.2.3"
+	model.capabilities.Connections["docs"] = connection
+	model.capabilitySnapshot.Entries[1].State = "approval required"
+	model.capabilityRevision++
+	catalog := root.capCatalog
+	if text := bufferPlain(paintCapabilityStore(host, 130, 36)); !strings.Contains(text, "Needs approval") || !strings.Contains(text, "npx docs-server 1.2.3") {
+		t.Fatalf("the list does not say what waits for approval:\n%s", text)
+	}
+	capabilityAction(catalog, "inspect")
+	x, y := storeTextPoint(t, paintCapabilityStore(host, 130, 36), "[ Approve and connect ]")
+	save := capabilityRequest(t, host.Handle(tea.MouseClickMsg{X: x + 2, Y: y, Button: tea.MouseLeft}))
+	if save.Action.Operation != "save-connection" || !save.Action.Connection.LaunchApproved || save.Action.Connection.PackageID != "docs-server" {
+		t.Fatalf("approval sent %+v", save.Action)
+	}
+	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: save.Sequence, Snapshot: model.capabilitySnapshot, Err: errors.New("not saved")})
+	if root.ContinueCapabilities() != nil {
+		t.Fatal("a server connects although its approval failed")
+	}
+	save = capabilityRequest(t, capabilityAction(catalog, "approve"))
+	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: save.Sequence, Snapshot: model.capabilitySnapshot})
+	next := root.ContinueCapabilities()
+	if next == nil {
+		t.Fatal("the approved server does not connect")
+	}
+	if connect := next().(CapabilityRequestMsg); connect.Action.Operation != "connect" || connect.Action.ID != "docs" {
+		t.Fatalf("approval continued with %+v", connect.Action)
 	}
 }
 
 func TestSourceRemovalAndResetAreConfirmedAndPreimageBound(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindSkill)
-	model.SetScope(setting.ScopeWorkspace)
 	model.SelectCategory(catSources)
-	root.capCatalog.switchKind("source")
 	host.MarkLayout()
 	host.Layout()
 	catalog := root.capCatalog
-	for _, operation := range []string{"remove-source", "reset-inherited"} {
-		result := capabilityAction(catalog, operation)
+	check := func(result ui.EventResult, operation string) {
+		t.Helper()
+		if result.Cmd == nil {
+			t.Fatalf("%s does not ask", operation)
+		}
 		prompt, ok := result.Cmd().(PromptMsg)
-		if !ok || prompt.CapabilityAction.Operation != operation || !root.PromptRelevant(prompt) {
-			t.Fatalf("missing source confirmation for %s", operation)
+		if !ok || len(prompt.CapabilityActions) != 1 || prompt.CapabilityActions[0].Operation != operation || prompt.CapabilityActions[0].ID != "vendor" || !root.PromptRelevant(prompt) {
+			t.Fatalf("missing source confirmation for %s: %+v", operation, prompt)
 		}
 		before := model.capabilities.Sources["vendor"]
 		changed := before
@@ -166,24 +255,82 @@ func TestSourceRemovalAndResetAreConfirmedAndPreimageBound(t *testing.T) {
 		}
 		model.capabilities.Sources["vendor"] = before
 	}
+	capabilityAction(catalog, "inspect")
+	if !slices.Contains(catalog.bar.ButtonLabels(), "Remove") {
+		t.Fatalf("an open source has no Remove: %q", catalog.bar.ButtonLabels())
+	}
+	check(capabilityAction(catalog, "remove"), "remove-source")
+	catalog.back()
+	// A workspace does not hide an item of the Application Settings: nothing
+	// could show it again. Its own choice for that item can go.
+	model.SetScope(setting.ScopeWorkspace)
+	if catalog.requestRemoval("remove", []string{"vendor"}).Cmd != nil {
+		t.Fatal("a workspace can hide an Application source")
+	}
+	source := model.capabilities.Sources["vendor"]
+	source.Scope = captypes.ScopeWorkspace
+	model.capabilities.Sources["vendor"] = source
+	check(catalog.requestRemoval("reset-inherited", []string{"vendor"}), "reset-inherited")
 }
 
-func TestMCPGrantRequiresExplicitEffectScopeAndCurrentFingerprint(t *testing.T) {
-	model, root, _ := capabilityFixture(t, captypes.KindMCP)
+func TestRemovingSeveralSkillsAsksOnceAndRunsInOrder(t *testing.T) {
+	model, root, host := capabilityFixture(t, captypes.KindSkill)
+	model.capabilities.Skills["local:notes"] = captypes.SkillConfig{ID: "local:notes", Name: "notes", Path: "/skills/notes", Scope: captypes.ScopeApplication}
+	model.capabilitySnapshot.Entries = append(model.capabilitySnapshot.Entries, captypes.Entry{ID: "local:notes", Kind: captypes.KindSkill, Name: "notes", Installed: true, State: "available", Origin: captypes.ScopeApplication})
+	model.capabilityRevision++
+	host.MarkLayout()
+	host.Layout()
+	table := root.capCatalog.table
+	table.Marks().Toggle("vendor:guide")
+	table.Marks().Toggle("local:notes")
+	msg, ok := root.capCatalog.owner.requestRowMenu("local:notes").Cmd().(RowMenuMsg)
+	if !ok {
+		t.Fatal("the row has no menu")
+	}
+	var result ui.EventResult
+	menu := root.RowMenu(msg, func(r ui.EventResult) { result = r }, func(string) tea.Cmd { return nil })
+	for _, section := range menu.Sections {
+		for _, item := range section.Items {
+			if item.Label == "Remove 2 skills…" {
+				item.Action()
+			}
+		}
+	}
+	if result.Cmd == nil {
+		t.Fatalf("the menu cannot remove the selected skills: %+v", menu.Sections)
+	}
+	prompt := result.Cmd().(PromptMsg)
+	if prompt.Question != "Remove 2 skills?" || len(prompt.CapabilityActions) != 2 || !root.PromptRelevant(prompt) {
+		t.Fatalf("the question is %+v", prompt)
+	}
+	request := capabilityRequest(t, root.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.capability.confirm-remove", Payload: prompt.CapabilityActions}))
+	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Snapshot: model.capabilitySnapshot})
+	next := root.ContinueCapabilities()
+	if next == nil || next().(CapabilityRequestMsg).Action.ID == request.Action.ID {
+		t.Fatal("the second skill was not removed")
+	}
+}
+
+func TestMCPToolChoiceNeedsExplicitEffectScopeAndCurrentDefinition(t *testing.T) {
+	model, root, host := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("tools")
+	openCapabilityTab(catalog, pageTools)
 	capabilityAction(catalog, "inspect-item")
-	if !strings.Contains(catalog.forms[catalog.viewKey()].Field("schema").Value.String(), "lookup-schema") {
-		t.Fatal("tool inspection omitted exact schema identity")
-	}
-	capabilityAction(catalog, "review-grant")
 	form := model.capabilityDraft
-	form.SetValue("grant-enabled", ui.BoolValue(true))
+	if form == nil || form.Field("grant-fingerprint").Value.String() != "lookup-schema" {
+		t.Fatal("the tool does not show its exact definition")
+	}
+	if text := bufferPlain(paintCapabilityStore(host, 130, 36)); !strings.Contains(text, "Look up a record") || !strings.Contains(text, "query (optional)") || strings.Contains(text, "lookup-schema") {
+		t.Fatalf("a tool shows what it does and asks for, and keeps its definition under Advanced:\n%s", text)
+	}
 	if action, err := catalog.draftAction(); err != nil || action.Connection.Grants["lookup"] != (captypes.ToolGrant{}) {
 		t.Fatalf("default tool use fabricated a permanent effect rule: %+v %v", action, err)
 	}
 	form.SetValue("grant-effect", ui.StringValue("read"))
+	if _, err := catalog.draftAction(); err == nil {
+		t.Fatal("an effect without what it works on was accepted")
+	}
 	form.SetValue("grant-scope", ui.StringValue("workspace/docs"))
 	request := capabilityRequest(t, capabilityAction(catalog, "save"))
 	grant := request.Action.Connection.Grants["lookup"]
@@ -194,19 +341,22 @@ func TestMCPGrantRequiresExplicitEffectScopeAndCurrentFingerprint(t *testing.T) 
 		t.Fatal("grant save dropped other tools")
 	}
 	completeCapability(model, catalog, request, "")
+	if catalog.edit != "" || catalog.detailPage != pageTools {
+		t.Fatal("a saved tool does not return to the tools")
+	}
+	capabilityAction(catalog, "inspect-item")
 	model.capabilitySnapshot.Connections[0].Tools[0].Fingerprint = "changed-schema"
 	if _, err := catalog.draftAction(); err == nil {
 		t.Fatal("changed fingerprint accepted the old access draft")
 	}
 }
 
-func TestMCPPromptResourcePreviewRequiresExplicitCurrentStage(t *testing.T) {
+func TestMCPPromptAndResourceReachTheChatOnlyWhenCurrent(t *testing.T) {
 	model, root, _ := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("prompts")
-	capabilityAction(catalog, "inspect-item")
-	if capabilityAction(catalog, "prompt").Cmd != nil {
+	openCapabilityTab(catalog, pagePrompts)
+	if capabilityAction(catalog, "inspect-item").Cmd != nil || capabilityAction(catalog, "prompt").Cmd != nil {
 		t.Fatal("missing required prompt argument was fetched")
 	}
 	form := catalog.forms[catalog.viewKey()]
@@ -216,7 +366,7 @@ func TestMCPPromptResourcePreviewRequiresExplicitCurrentStage(t *testing.T) {
 		t.Fatal("prompt arguments lost exact identity")
 	}
 	completeCapability(model, catalog, request, `{"Content":[{"Type":"prompt","Text":"assistant: explanation"}]}`)
-	if !strings.Contains(form.Field("preview").Value.String(), "explanation") {
+	if !strings.Contains(catalog.reader.Value(), "explanation") {
 		t.Fatal("prompt result was not rendered")
 	}
 	request = capabilityRequest(t, capabilityAction(catalog, "stage-context"))
@@ -228,28 +378,31 @@ func TestMCPPromptResourcePreviewRequiresExplicitCurrentStage(t *testing.T) {
 	if capabilityAction(catalog, "stage-context").Cmd != nil {
 		t.Fatal("old preview staged after argument edit")
 	}
-	catalog.detailForm("resources")
-	capabilityAction(catalog, "inspect-item")
-	request = capabilityRequest(t, capabilityAction(catalog, "resource"))
+	catalog.back()
+	openCapabilityTab(catalog, pageResources)
+	// A resource needs no input, so it opens with its text.
+	request = capabilityRequest(t, capabilityAction(catalog, "inspect-item"))
+	if request.Action.Operation != "resource" || request.Action.Content != "docs://guide" {
+		t.Fatalf("opening a resource sent %+v", request.Action)
+	}
 	completeCapability(model, catalog, request, `{"Content":[{"Type":"resource","Text":"failed"}],"IsError":true}`)
 	if capabilityAction(catalog, "stage-context").Cmd != nil {
 		t.Fatal("failed resource response staged context")
 	}
 }
 
-func TestMCPPreviewRejectsLateChangedInputsAndDetachedDraftTest(t *testing.T) {
+func TestMCPLateAnswersNeverStandForNewerInput(t *testing.T) {
 	model, root, _ := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("resources")
-	capabilityAction(catalog, "inspect-item")
-	request := capabilityRequest(t, capabilityAction(catalog, "resource"))
-	form := catalog.forms[catalog.viewKey()]
-	form.SetValue("uri", ui.StringValue("docs://other"))
+	openCapabilityTab(catalog, pageResources)
+	request := capabilityRequest(t, capabilityAction(catalog, "inspect-item"))
+	catalog.forms[catalog.viewKey()].SetValue("uri", ui.StringValue("docs://other"))
 	completeCapability(model, catalog, request, `{"Content":[{"Text":"old resource"}]}`)
-	if strings.Contains(form.Field("preview").Value.String(), "old resource") {
+	if strings.Contains(catalog.reader.Value(), "old resource") {
 		t.Fatal("late resource overwrote newer URI")
 	}
+	catalog.back()
 	capabilityAction(catalog, "edit")
 	model.capabilityDraft.SetValue("name", ui.StringValue("Edited docs"))
 	request = capabilityRequest(t, capabilityAction(catalog, "test"))
@@ -257,8 +410,8 @@ func TestMCPPreviewRejectsLateChangedInputsAndDetachedDraftTest(t *testing.T) {
 		t.Fatal("detached test mutated saved definition")
 	}
 	model.capabilityDraft.SetValue("name", ui.StringValue("Newer docs"))
-	completeCapability(model, catalog, request, "detached result")
-	if !strings.Contains(catalog.message, "Test them again") || strings.Contains(catalog.message, "Test passed") || !catalog.dirty() {
+	completeCapability(model, catalog, request, "The connection works.")
+	if !strings.Contains(catalog.message, "Test it again") || strings.Contains(catalog.message, "works") || !catalog.dirty() {
 		t.Fatal("old detached test certified newer edits")
 	}
 }
@@ -267,16 +420,19 @@ func TestMCPAuthorizationReturnAndCancelKeepOperationOwnership(t *testing.T) {
 	model, root, _ := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("connection")
+	model.capabilitySnapshot.Connections[0].State, model.capabilitySnapshot.Entries[1].State = "needs sign-in", "needs sign-in"
 	signIn := capabilityRequest(t, capabilityAction(catalog, "sign-in"))
-	form := catalog.forms[catalog.viewKey()]
-	form.SetValue("auth-return", ui.StringValue("http://localhost/return?code=private&state=exact"))
+	model.capabilitySnapshot.Connections[0].AuthPending, model.capabilitySnapshot.Connections[0].AuthURL = true, "https://example.test/signin"
+	model.capabilityRevision++
+	catalog.refresh()
+	const private = "http://localhost/return?code=private&state=exact"
+	catalog.form.Field("auth-return").FieldState().Value = ui.StringValue(private)
 	callback := capabilityRequest(t, capabilityAction(catalog, "auth-return"))
-	if callback.Action.Content != form.Field("auth-return").Value.String() || model.capabilitySequence != signIn.Sequence {
+	if callback.Action.Content != private || model.capabilitySequence != signIn.Sequence {
 		t.Fatal("auth callback replaced the sign-in owner")
 	}
 	completeCapability(model, catalog, callback, "")
-	if model.capabilityPending == nil || form.Field("auth-return").Value.String() != "" {
+	if model.capabilityPending == nil || catalog.form.Field("auth-return").FieldState().Value.String() != "" {
 		t.Fatal("auth return did not preserve pending sign-in or clear private callback")
 	}
 	cancel := capabilityRequest(t, capabilityAction(catalog, "cancel"))
@@ -298,7 +454,7 @@ func TestCapabilityDirtyScopeAndDeepLinkRetainDraftUntilDiscard(t *testing.T) {
 	model, root, _ := capabilityFixture(t, captypes.KindSkill)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "add-local")
-	model.capabilityDraft.SetValue("name", ui.StringValue("changed"))
+	model.capabilityDraft.SetValue("path", ui.StringValue("/changed"))
 	result := root.OpenCapabilities(captypes.KindMCP, "docs", "docs")
 	prompt := result.Cmd().(PromptMsg)
 	if !root.PromptRelevant(prompt) || model.SelectedCategory() != catSkills || model.capabilityDraft == nil {
@@ -321,8 +477,8 @@ func TestCapabilityNativePagesStayBoundedAtNarrowWidths(t *testing.T) {
 		model, root, host := capabilityFixture(t, captypes.KindMCP)
 		catalog := root.capCatalog
 		capabilityAction(catalog, "inspect")
-		for _, page := range []string{"overview", "connection", "tools", "resources", "prompts", "access", "activity"} {
-			catalog.detailForm(page)
+		for _, page := range []string{pageOverview, pageTools, pageResources, pagePrompts, pageLog} {
+			openCapabilityTab(catalog, page)
 			host.Resize(size.W, size.H)
 			host.MarkLayout()
 			host.Layout()
@@ -339,9 +495,6 @@ func TestCapabilityNativePagesStayBoundedAtNarrowWidths(t *testing.T) {
 				if rect.X < 0 || rect.Y < 0 || rect.X+rect.W > bounds.W || rect.Y+rect.H > bounds.H {
 					t.Fatalf("%s at %+v: %s escapes %+v with %+v", page, size, child.ID(), bounds, rect)
 				}
-				if rect.Y <= catalog.statusY && rect.Y+rect.H > catalog.statusY {
-					t.Fatalf("%s overlays status row", child.ID())
-				}
 			}
 			buffer := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buffer)
@@ -355,52 +508,48 @@ func TestCapabilityNativePagesStayBoundedAtNarrowWidths(t *testing.T) {
 	}
 }
 
-func TestCapabilityCatalogInstalledDiscoverOperationsAndScroll(t *testing.T) {
+func TestCapabilityListKeepsItsPlaceAndInstallNeedsItsReview(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindSkill)
 	catalog := root.capCatalog
-	for _, operation := range []string{"disable", "enable", "update"} {
-		request := capabilityRequest(t, capabilityAction(catalog, operation))
-		want := operation
-		if operation == "update" {
-			want = "preview-update"
-		}
-		if request.Action.Operation != want || request.Action.ID != "vendor:guide" {
-			t.Fatalf("catalog operation changed identity: %+v", request.Action)
-		}
-		completeCapability(model, catalog, request, "")
-	}
 	for index := range 40 {
 		model.capabilitySnapshot.Entries = append(model.capabilitySnapshot.Entries, captypes.Entry{ID: fmt.Sprintf("local:%02d", index), Name: fmt.Sprintf("Local %02d", index), Kind: captypes.KindSkill, Installed: true})
 	}
 	model.capabilityRevision++
 	host.MarkLayout()
 	host.Layout()
-	catalog.store.SelectIndex(30)
-	catalog.store.Scroll().ScrollTo(20)
-	row, _ := catalog.store.Selected()
-	offset := catalog.store.Scroll().Offset()
+	for _, operation := range []string{"disable", "enable"} {
+		request := capabilityRequest(t, capabilityAction(catalog, operation))
+		if request.Action.Operation != operation || request.Action.ID != "vendor:guide" {
+			t.Fatalf("catalog operation changed identity: %+v", request.Action)
+		}
+		completeCapability(model, catalog, request, "")
+	}
+	catalog.table.SelectIndex(30)
+	catalog.table.Scroll().ScrollTo(20)
+	row, _ := catalog.table.Selected()
+	offset := catalog.table.Scroll().Offset()
 	capabilityAction(catalog, "inspect")
 	catalog.back()
 	host.MarkLayout()
 	host.Layout()
-	selected, _ := catalog.store.Selected()
-	if selected.ID != row.ID || catalog.store.Scroll().Offset() != offset {
-		t.Fatal("detail navigation or layout clamped retained store scroll")
+	selected, _ := catalog.table.Selected()
+	if selected.ID != row.ID || catalog.table.Scroll().Offset() != offset {
+		t.Fatal("opening an item lost the place in the list")
 	}
-	catalog.filter.SetValue("new")
-	catalog.views[catalog.viewKey()] = capabilityListState{query: "new"}
+	capabilityAction(catalog, "show-browse")
+	catalog.setQuery("new")
 	request := capabilityRequest(t, capabilityAction(catalog, "search"))
 	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Entries: []captypes.Entry{{ID: "vendor:new", Kind: captypes.KindSkill, Name: "New guide", Version: "pinned", Source: "vendor"}}})
 	catalog.consumeResult()
 	catalog.syncRows()
 	request = capabilityRequest(t, capabilityAction(catalog, "install"))
 	if request.Action.Operation != "preview-install" || request.Action.ID != "vendor:new" || request.Action.Scope != captypes.ScopeApplication {
-		t.Fatal("Discover install lost explicit identity/scope")
+		t.Fatal("Install lost explicit identity/scope")
 	}
 	preview := captypes.AcquisitionPreview{ID: "vendor:new", Kind: captypes.KindSkill, Scope: captypes.ScopeApplication, Operation: "install", Candidate: captypes.Entry{ID: "vendor:new", Version: "pinned"}, Token: "exact-preimage"}
 	encoded, _ := json.Marshal(preview)
 	completeCapability(model, catalog, request, string(encoded))
-	if catalog.detailPage != "acquisition" || !strings.Contains(catalog.forms[catalog.viewKey()].Field("acquisition").Value.String(), "pinned") {
+	if catalog.detailPage != pageReview || catalog.form.Field("version") == nil || catalog.form.Field("version").FieldState().Value.String() != "pinned" {
 		t.Fatal("Install skipped the exact revision preview")
 	}
 	request = capabilityRequest(t, capabilityAction(catalog, "confirm-acquisition"))
@@ -409,28 +558,51 @@ func TestCapabilityCatalogInstalledDiscoverOperationsAndScroll(t *testing.T) {
 	}
 }
 
+// An update looks at the source first and then reviews the exact change.
+func TestCapabilityUpdateChecksTheSourceBeforeItsReview(t *testing.T) {
+	model, root, _ := capabilityFixture(t, captypes.KindSkill)
+	catalog := root.capCatalog
+	capabilityAction(catalog, "inspect")
+	request := capabilityRequest(t, capabilityAction(catalog, "update"))
+	if request.Action.Operation != "discover" || request.Action.Arguments["source_id"] != "vendor" {
+		t.Fatalf("an update starts with %+v", request.Action)
+	}
+	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Snapshot: model.capabilitySnapshot})
+	next := root.ContinueCapabilities()
+	if next == nil {
+		t.Fatal("the review did not follow the check")
+	}
+	review := next().(CapabilityRequestMsg)
+	existing := captypes.Entry{ID: "vendor:guide", Version: "revision-1"}
+	preview := captypes.AcquisitionPreview{ID: "vendor:guide", Kind: captypes.KindSkill, Scope: captypes.ScopeApplication, Operation: "update", Candidate: captypes.Entry{ID: "vendor:guide", Version: "revision-1"}, Existing: &existing, Token: "t"}
+	encoded, _ := json.Marshal(preview)
+	completeCapability(model, catalog, review, string(encoded))
+	if review.Action.Operation != "preview-update" || catalog.detailPage != pageOverview || catalog.message != "You have the latest version." {
+		t.Fatalf("the same version opened a review: %q", catalog.message)
+	}
+}
+
 func TestCapabilityReaderUsesNativeReadOnlyScrollAndCopyTarget(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindSkill)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("instructions")
-	request := capabilityRequest(t, capabilityAction(catalog, "read-file"))
+	request := capabilityRequest(t, openCapabilityTab(catalog, pageInstructions))
 	completeCapability(model, catalog, request, strings.Repeat("instruction row\n", 100))
 	host.MarkLayout()
 	host.Layout()
-	host.Focus(catalog.reader.ID())
-	before := catalog.reader.Value()
+	host.Focus(catalog.document.ID())
+	before := catalog.document.TextValue()
 	host.Handle(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if catalog.reader.Value() != before {
+	if catalog.document.TextValue() != before {
 		t.Fatal("preview reader modified managed instructions")
 	}
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyPgDown})
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyPgDown})
-	if catalog.reader.ScrollOffset() == 0 {
+	if catalog.document.ScrollModel().Offset() == 0 {
 		t.Fatal("long instruction result cannot be scrolled")
 	}
-	catalog.reader.SetSelection(0, 11)
-	if selected, ok := catalog.reader.TextSelection(); !ok || selected == "" {
+	host.Handle(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+	if selected, ok := catalog.document.TextSelection(); !ok || selected == "" {
 		t.Fatal("preview lacks native selection/copy target")
 	}
 }
@@ -439,7 +611,6 @@ func TestCapabilitySnapshotRefreshDoesNotCompleteSignIn(t *testing.T) {
 	model, root, _ := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("connection")
 	signIn := capabilityRequest(t, capabilityAction(catalog, "sign-in"))
 	refresh := capabilityRequest(t, capabilityAction(catalog, "snapshot"))
 	snapshot := model.capabilitySnapshot
@@ -450,9 +621,12 @@ func TestCapabilitySnapshotRefreshDoesNotCompleteSignIn(t *testing.T) {
 	if model.capabilityPending == nil || model.capabilitySequence != signIn.Sequence {
 		t.Fatal("status refresh stole pending sign-in ownership")
 	}
-	catalog.syncDetailRows()
-	if got := catalog.forms[catalog.viewKey()].Field("auth-url").Value.String(); got != "https://example.test/signin" {
-		t.Fatal("pending authorization URL did not arrive in retained connection page")
+	catalog.refresh()
+	if field := catalog.form.Field("auth-url"); field == nil || field.FieldState().Value.String() != "https://example.test/signin" {
+		t.Fatal("pending authorization URL did not arrive on the open page")
+	}
+	if labels := catalog.bar.ButtonLabels(); !slices.Contains(labels, "Open sign-in page") || !slices.Contains(labels, "Finish sign-in") {
+		t.Fatalf("the person cannot continue the sign-in: %q", labels)
 	}
 }
 
@@ -460,16 +634,16 @@ func TestCapabilityRetainedSelectorsSurviveLayoutAndSnapshot(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("prompts")
+	openCapabilityTab(catalog, pagePrompts)
 	capabilityAction(catalog, "inspect-item")
 	host.MarkLayout()
 	host.Layout()
 	control := catalog.form.Field("argument/topic")
-	form := catalog.inputForms[catalog.viewKey()]
-	catalog.forms[catalog.viewKey()].SetValue("argument/topic", ui.StringValue("keep this text"))
+	form := catalog.forms[catalog.viewKey()]
+	form.SetValue("argument/topic", ui.StringValue("keep this text"))
 	host.MarkLayout()
 	host.Layout()
-	if catalog.form.Field("argument/topic") != control || catalog.inputForms[catalog.viewKey()] != form {
+	if catalog.form.Field("argument/topic") != control || catalog.forms[catalog.viewKey()] != form {
 		t.Fatal("layout rebuilt a retained prompt argument editor")
 	}
 	model.SelectCategory(catAgents)
@@ -520,7 +694,7 @@ func TestCapabilityDeepLinkCanFocusRetainedHiddenCatalog(t *testing.T) {
 	host.MarkLayout()
 	host.Layout()
 	root.OpenCapabilities(captypes.KindMCP, "", "docs")
-	if host.Focused() != root.capCatalog.reader.ID() {
+	if host.Focused() != root.capCatalog.form.ID() {
 		t.Fatal("deep link could not focus the newly visible retained capability owner")
 	}
 }
@@ -575,13 +749,13 @@ func TestWebSearchMethodsChooseOnAccountAndModelExplicitly(t *testing.T) {
 	}
 
 	buffer := paint()
-	if got := bufferPlain(buffer); !strings.Contains(got, "Search methods  Free engines and provider keys") || strings.Contains(got, "fallback") {
+	if got := bufferPlain(buffer); !strings.Contains(got, "Search methods") || !strings.Contains(got, "Provider keys") {
 		t.Fatalf("overview does not name the search methods:\n%s", got)
 	}
-	if result := click(buffer, "[ Search methods ]"); result.Cmd != nil {
+	if result := click(buffer, "Search methods"); result.Cmd != nil {
 		t.Fatal("opening Search methods made a request")
 	}
-	if got := bufferPlain(paint()); !strings.Contains(got, "There are no account methods") || !strings.Contains(got, "[ Add method ]") {
+	if got := bufferPlain(paint()); !strings.Contains(got, "No account methods yet") || !strings.Contains(got, "[ Add method ]") {
 		t.Fatalf("empty Search methods page is unclear:\n%s", got)
 	}
 	if result := click(paint(), "[ Add method ]"); result.Cmd != nil {
@@ -629,7 +803,7 @@ func TestWebSearchMethodsChooseOnAccountAndModelExplicitly(t *testing.T) {
 		t.Fatalf("Test result is missing or Test saved the draft:\n%s", got)
 	}
 
-	request = capabilityRequest(t, click(paint(), "[ Update method ]"))
+	request = capabilityRequest(t, click(paint(), "[ Save ]"))
 	saved := request.Action.WebSearchRoute
 	if action := request.Action; action.Operation != captypes.SaveWebSearchRoute || action.Scope != captypes.ScopeApplication || saved == nil ||
 		saved.ID == "" || saved.Account != "example-account" || saved.Model != "" || saved.Disabled || action.Connection != nil || len(action.Arguments) != 0 {
@@ -678,7 +852,7 @@ func TestWebSearchMethodsChooseOnAccountAndModelExplicitly(t *testing.T) {
 	if ui.BoolFieldValue(form.Field(webRouteOn)) {
 		t.Fatal("the On switch did not turn the method off")
 	}
-	request = capabilityRequest(t, click(paint(), "[ Update method ]"))
+	request = capabilityRequest(t, click(paint(), "[ Save ]"))
 	second := request.Action.WebSearchRoute
 	if second == nil || second.ID == saved.ID || second.Account != "gateway" || second.Model != "search-model-1" || !second.Disabled {
 		t.Fatalf("second method saved the wrong route: %+v", second)
@@ -818,12 +992,11 @@ func TestBuiltinWebConnectionEditsWriteOnlyProviderKeys(t *testing.T) {
 	snapshot.Settings, snapshot.StoredSecrets = settings, []string{"EXA_API_KEY"}
 	model.SetCapabilitySnapshot(snapshot)
 	catalog := root.capCatalog
-	catalog.detail, catalog.id = true, captypes.WebConnectionID
-	catalog.detailForm("connection")
+	catalog.openItem(captypes.WebConnectionID, pageOverview)
 	capabilityAction(catalog, "edit")
 	form := model.capabilityDraft
 	exa, brave := form.Field("secret/EXA_API_KEY"), form.Field("secret/BRAVE_SEARCH_API_KEY")
-	if exa == nil || exa.Type != ui.FieldPassword || exa.Placeholder != "Stored" || brave == nil || brave.Placeholder != "Not set" {
+	if exa == nil || exa.Type != ui.FieldPassword || !strings.HasPrefix(exa.Placeholder, "Stored.") || brave == nil || brave.Placeholder != "Not set" {
 		t.Fatalf("provider key fields: exa=%+v brave=%+v", exa, brave)
 	}
 	if form.Field("transport") != nil || form.Field("command") != nil {

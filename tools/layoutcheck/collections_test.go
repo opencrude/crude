@@ -32,16 +32,16 @@ func TestCollectionRoles(t *testing.T) {
 		"screens/updatework/update_work.go": 1, // Inspect opens one blocker; Force and Cancel apply to the update.
 		// Reading surfaces, not independently actionable resources.
 		"screens/planpopover/plan.go": 1, "screens/question/reading.go": 1, "screens/question/question.go": 1, "screens/shellchat/chat.go": 1,
-		// Settings has an option chooser and a read-only source tree.
-		"screens/settingspages/capability_catalog.go": 1,
+		// Browse opens or installs one result, and the files of a skill are a
+		// read-only tree. The installed items join through newTable.
+		"screens/settingspages/capability_catalog.go": 2,
 	}
 	// These owners also handle specialized row layout or checked review state.
 	custom := map[string]string{
-		"screens/activitylist/sections.go":            "screens/activitylist/list.go:EnableRowActions",
-		"screens/localhistory/history.go":             "screens/localhistory/history.go:toggleSelected",
-		"screens/filepicker/file_picker.go":           "screens/filepicker/file_picker.go:SetSelectionMarks",
-		"screens/shelltree/tree.go":                   "screens/shelltree/tree.go:RowGroup",
-		"screens/settingspages/capability_catalog.go": "screens/settingspages/capability_store.go:RowMarks",
+		"screens/activitylist/sections.go":  "screens/activitylist/list.go:EnableRowActions",
+		"screens/localhistory/history.go":   "screens/localhistory/history.go:toggleSelected",
+		"screens/filepicker/file_picker.go": "screens/filepicker/file_picker.go:SetSelectionMarks",
+		"screens/shelltree/tree.go":         "screens/shelltree/tree.go:RowGroup",
 	}
 	root := filepath.Join("..", "..", "tui")
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

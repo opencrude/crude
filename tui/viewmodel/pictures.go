@@ -23,6 +23,7 @@ import (
 	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/pdfview"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/setting"
@@ -199,6 +200,12 @@ func (m *App) refreshPictures() {
 	p.ringReady = notice(picturesReadyMsg{ring: true})
 	source := m.newLivePictures(m.pictureOptions(chatPictureRows), m.pictureFiles("", false))
 	p.chat = &chatPictures{markdown: markdownlive.NewReadPictures(source, look.headings, look.sized, notice(picturesReadyMsg{}))}
+	for _, page := range m.settings.pages {
+		switch page.Model().Page() {
+		case settingsui.PageSkills, settingsui.PageMCP:
+			page.SetCatalogPictures(p.chat)
+		}
+	}
 	if m.subPaneProjections != nil {
 		m.subPaneProjections.SetPictures(p.chat)
 	}
@@ -240,6 +247,11 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 		return
 	}
 	repaint := m.images.pictures.chat != nil && m.images.pictures.chat.markdown.TakeRepaint()
+	for _, page := range m.settings.pages {
+		if page.CatalogPicturesReady() {
+			m.markSettingsChanged(page)
+		}
+	}
 	changed := m.subPaneProjections != nil && m.subPaneProjections.PicturesReady()
 	if completion := m.lsp.completion; completion != nil && completion.screen != nil && (completion.screen.PicturesReady() || repaint) {
 		m.markCompletionDirty(completion)

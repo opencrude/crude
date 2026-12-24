@@ -225,7 +225,7 @@ Account editors use **Server and authentication**, **API requests** and
 
 ## Collections (list → detail)
 
-Accounts, Agents, Language Tools and the Skills/MCP/Sources store share one
+Accounts, Agents, Language Tools and Skills/MCP/Sources share one
 rhythm: header, toolbar row (search first, then filters), the collection, a
 status row, then a left-aligned action row (`[ Add … ]` primary first,
 destructive last). Opening an item replaces only the right pane and adds a
@@ -328,29 +328,58 @@ page's action bar; the body has no action buttons.
 Removal always uses an exact review and the shared Cancel-default confirmation.
 Loading and errors retain the page; stale reads cannot replace a newer reader.
 
-## Skills and MCP store
+## Skills, MCP and Sources
 
-- **Connection editor:** show the selected transport's fields and only the
-  authentication options that apply. Preserve inactive input in the draft
-  but exclude it from tests and saves.
+`capabilityCatalog` is one page for all three. Skills and MCP put the same part
+in the same place and use the same words for the same action; a change to one
+is a change to both (`TestSkillsAndMCPShareOnePageAnatomy`).
+
+- **List.** **Installed** is a table, like every other collection: Skill, Use and
+  Source, or Server, Status, Tools and Runs on. Rows have checks, a menu and
+  group actions (**Turn on**, **Turn off**, **Remove…**).
+- **Never cut a text off.** No column holds free text. The caption below the last
+  row (`capability_caption.go`) shows the whole text of the selected row: what a
+  skill or tool does, or how a server is and the next step. Its height fits the
+  longest text, so the table does not move with the selection.
+- **Browse** shows what the sources offer as cards, because a result is chosen
+  by its description. Without a search it offers a few searches to start with.
+  The search text stays when the person switches between Installed and Browse.
+  **Installed** never uses the network.
 - **Live search.** Typing arms a 350 ms quiet period (`capabilitySearchInput`,
   `CapabilitySearchTickMsg`); only the newest generation for the exact settings
-  model may search. A newer live search supersedes an in-flight one
-  (`CapabilityRequestMsg.Supersedes`), so results always match the query. Enter
-  still searches immediately. Changing the Source filter or turning Installed off
-  re-arms the search; Installed-only never touches the network.
-- **Loading** uses the shared `ui.ProgressRule` beneath the toolbar — the same
-  ink tide as the launcher — and the empty state reads "Searching your sources…".
-  While that search runs the surface reports `NeedsAnimation`, which moves the
-  shell to frame-rate ticks (`wantsFastTick`); a caret blink alone never does.
-- **Toolbar**: search field, then the `Installed` filter chip (`ToggleButton.SetChip`)
-  and `[ All sources ▾ ]  [ Most relevant ▾ ]` choice buttons on the same row
-  when wide, wrapped below when narrow.
-- **Cards**: selection is a quiet selection fill with the `FocusEdge` glyph and
-  accent title; the card's own `[ Install ]`/`[ Manage ]` stays legible. One
-  breathing row separates the results from the toolbar and from the status row.
-- **Detail pages**: read-only text aligns each run of `Key: value` lines on one
-  value column; an empty Tools/Resources/Prompts collection says why it is empty.
+  model may search. A newer live search replaces a running one
+  (`CapabilityRequestMsg.Supersedes`), so results always match the search. Enter
+  searches at once. Another source searches again.
+- **Loading** uses the shared `ui.ProgressRule` below the toolbar. While a search
+  runs the surface reports `NeedsAnimation`, which moves the shell to frame-rate
+  ticks (`wantsFastTick`); a caret blink alone never does.
+- **One item** replaces the list, with tabs only for what it has. An installed
+  item starts with a short form. Its first field is the switch, which applies at once. Status says
+  what is wrong and what to do. The first button is that one next step
+  (`nextStep`): Approve and connect, Set up, Sign in, Try again or Connect. The
+  list menu offers the same step.
+- **Overview** uses the document reader below those controls, or the whole
+  body for a Browse result. A public result can request publisher details on
+  open, never on hover or selection. The immediate **Install** command
+  supersedes that read. The exact review stays a literal form.
+- **Instructions and files** load when their tab opens. Markdown files
+  and descriptions use `markdownlive.Reader` and the read-only chat screen.
+  Layout reuses one parse through resizes. Above 16 KiB, the shell's worker
+  runs one projection per reader at a time. Only the current page, width,
+  theme and document can accept it.
+  Images use the shell's data-only picture source. Web links keep their
+  confirmation; publisher text cannot open workspace files. Installed pages
+  start no connection or network request.
+- **Editors** cover the item until Save or Cancel. They show only the fields of
+  the chosen type and keep the other input in the draft. Rare fields are under
+  **Advanced**. An ID comes from the name.
+- **Notices** are one line above the buttons. Only a request that a person waits
+  for has one, with **Stop**. A quick change shows its result at once; a second
+  one waits for it (`submit`, `ContinueCapabilities`).
+- **Remove** asks once, also for several items. A workspace turns an Application
+  item off and does not hide it, because nothing could show it again.
+- **Phone.** A row is a title and its facts, a tap opens it, and only the one
+  next step is a button. The other commands are in the app bar's menu.
 
 ## Removed on purpose
 

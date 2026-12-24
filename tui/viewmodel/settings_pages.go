@@ -97,6 +97,13 @@ func (m *App) newSettingsPage(page settingsui.Page) *settingsui.WorkspaceSetting
 		}
 	})
 	body.SetSaveScheduler(m.scheduleSettingsSave)
+	if page == settingsui.PageSkills || page == settingsui.PageMCP {
+		m.bindCatalogLayout(body)
+		body.SetCatalogClipboard(m.clipboardCopyCommand)
+		if chat := m.images.pictures.chat; chat != nil {
+			body.SetCatalogPictures(chat)
+		}
+	}
 	m.settings.pages = append(m.settings.pages, body)
 
 	m.bindSettingsServices(body)

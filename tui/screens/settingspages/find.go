@@ -34,7 +34,7 @@ func (s *WorkspaceSettingsSurface) activeForm() *ui.Form {
 		return s.agents.form
 	case s.lspServersOpen() && s.lsp.inDetail():
 		return s.lsp.form
-	case s.capabilitiesOpen() && (s.capCatalog.edit != "" || s.capCatalog.detail && !s.capCatalog.detailCollection()):
+	case s.capabilitiesOpen() && (s.capCatalog.edit != "" || s.capCatalog.factsPage() && len(s.capCatalog.facts) > 0):
 		return s.capCatalog.form
 	}
 	return nil

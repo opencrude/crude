@@ -2,13 +2,13 @@ package settingspages
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	captypes "crude/types/capability"
 	"crude/types/setting"
 )
 
@@ -291,12 +291,7 @@ func (c *lspCatalog) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 	c.rebuildBar()
 	body.Y, body.H = c.owner.phoneList(ctx, body, c.filter, c.bar)
 	// The scope is a row of chips under the search bar.
-	x := 0
-	for _, scope := range c.scopes() {
-		chipW := scope.Measure(ctx, ui.Loose(r.W, 1)).W
-		scope.Layout(ctx, ui.Rect{X: x, Y: body.Y, W: chipW, H: ui.PhoneTargetRows})
-		x += chipW + 1
-	}
+	c.scope.chips(ctx, body.Y, r.W)
 	body.Y, body.H = body.Y+ui.PhoneTargetRows, max(0, body.H-ui.PhoneTargetRows)
 	c.rule.SetActive(c.loading())
 	if c.loading() {
@@ -312,182 +307,111 @@ func (c *lspCatalog) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 	c.owner.phoneScrollbar(ctx, c.listScroll, body)
 }
 
-// phoneStore reports the page that browses skills, connections or sources.
-func (catalog *capabilityCatalog) phoneStore() bool {
-	return catalog.owner.finger && catalog.edit == "" && !catalog.detail
+// phoneCommands keeps the one command that the open page is about in view. The
+// others are in the app bar's menu, which also has Back.
+func (c *capabilityCatalog) phoneCommands(buttons []ui.ActionBarButton) []ui.ActionBarButton {
+	buttons = slices.DeleteFunc(buttons, func(b ui.ActionBarButton) bool { return b.Action == "settings.capability.back" })
+	if c.edit != "" {
+		return buttons
+	}
+	lead := slices.IndexFunc(buttons, func(b ui.ActionBarButton) bool {
+		return b.Action == "settings.capability.cancel" || b.Variant == ui.VariantPrimary && b.Enabled
+	})
+	if lead < 0 && len(buttons) == 1 && buttons[0].Variant != ui.VariantDanger {
+		return buttons
+	}
+	if lead < 0 {
+		c.owner.phoneMenu = append(c.owner.phoneMenu[:0], buttons...)
+		return nil
+	}
+	return c.owner.listCommands(append([]ui.ActionBarButton{buttons[lead]}, slices.Delete(slices.Clone(buttons), lead, lead+1)...))
 }
 
-// layoutPhoneDetail places the pages of one skill or connection: the tabs, a
-// search bar over a list, or the text on the page's own surface. The caller
-// already hid the parts of the other capability pages.
-func (catalog *capabilityCatalog) layoutPhoneDetail(ctx ui.LayoutContext, r ui.Rect) {
-	catalog.more.Layout(ctx, ui.Rect{})
-	for _, bar := range catalog.extraBars {
-		bar.Layout(ctx, ui.Rect{})
-	}
-	catalog.statusY = -1
-	layoutPhoneTabs(ctx, catalog.tabs, r.W)
-	body := ui.Rect{Y: 2 + ui.StripHeight, W: r.W}
-	body.H = max(0, r.H-body.Y)
-	catalog.reader.SetBackgroundColor(catalog.tokens.Color(pageSurface))
-	if !catalog.detailCollection() {
-		catalog.layoutDetail(ctx, body.Y, body.H)
+// paintPhoneCard paints one line of a search result: its name with Install
+// when it is not installed yet, then what it is. A tap on the card opens it.
+func (c *capabilityCatalog) paintPhoneCard(buf *surface.CellBuffer, x, y, width int, card storeCard, localRow int, tokens *ui.TokenSet) {
+	bg, room := tokens.Color(pageSurface), width
+	if localRow > 0 {
+		c.paintCardLine(buf, x, y, room, card, localRow, bg, tokens)
+		ui.LeadNote(buf, x, y, x+room)
 		return
 	}
-	catalog.filter.SetPlaceholder(catalog.detailSearchLabel())
-	catalog.filter.Layout(ctx, ui.Rect{Y: body.Y, W: r.W, H: min(ui.PhoneTargetRows, body.H)})
-	body.Y, body.H = body.Y+ui.PhoneTargetRows, max(0, body.H-ui.PhoneTargetRows)
-	// The list takes what its rows need, at most half the page; the rest is
-	// for the text about the selected row.
-	list := min(body.H/2, max(2, len(catalog.browse.Rows()))*ui.PhoneTargetRows)
-	table := ui.Rect{Y: body.Y, W: r.W, H: list}
-	catalog.browse.Layout(ctx, table)
-	catalog.owner.phoneScrollbar(ctx, catalog.browseScroll, table)
-	catalog.layoutDetailBody(ctx, ui.Rect{Y: body.Y + list + 1, W: r.W, H: max(0, body.H-list-1)})
-}
-
-// paintPhoneCard paints one line of a skill, connection or source: its name
-// with Install when it is not installed yet, then what it is. A tap on the
-// card opens it. The check boxes come with a selection, which starts in the
-// card's menu.
-func (catalog *capabilityCatalog) paintPhoneCard(buffer *surface.CellBuffer, x, y, width int, entry captypes.Entry, localRow int, tokens *ui.TokenSet) {
-	bg := tokens.Color(pageSurface)
-	marked := catalog.store.marks.Has(entry.ID)
-	if marked {
-		bg = tokens.Color(ui.ColorSelection)
-		ui.FillRect(buffer, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
+	if button := c.storeButton(card.entry, width); button.W > 0 {
+		button.Paint(buf, x, y, tokens, bg, ui.StateDefault)
+		room = max(0, room-button.W-1)
 	}
-	left, room := x, width
-	if catalog.store.marks.Count() > 0 {
-		if localRow == 0 {
-			role := ui.ColorMuted
-			if marked {
-				role = ui.ColorAccent
-			}
-			ui.RowCheckbox{W: ui.CheckboxWidth, H: 1, Checked: marked}.Paint(buffer, x, y, tokens, bg, role, ui.StateDefault)
-		}
-		left, room = x+ui.CheckboxWidth+1, max(0, width-ui.CheckboxWidth-1)
-	}
-	if localRow == 0 {
-		button := catalog.storeButton(entry, width)
-		if button.W > 0 {
-			button.Paint(buffer, x, y, tokens, bg, ui.StateDefault)
-			room = max(0, room-button.W-1)
-		}
-		buffer.WriteString(left, y, rendering.TruncateVisual(entry.Name, room, "…"), tokens.Color(ui.ColorFg), bg, cell.AttrBold)
-		ui.LeadTitle(buffer, left, y, left+room)
-		return
-	}
-	catalog.paintCardLine(buffer, left, y, room, entry, localRow-1, bg, tokens)
-	ui.LeadNote(buffer, left, y, left+room)
-}
-
-// cardHeight is the height of a card with the space below it. A card is as
-// tall as its text, so the space between two cards is always the same.
-func (catalog *capabilityCatalog) cardHeight(entry captypes.Entry) int {
-	gap := 1
-	if catalog.owner.finger {
-		gap = ui.PhoneGroupGap
-	}
-	return 1 + len(catalog.cardLines(entry, max(1, catalog.cardW))) + gap
-}
-
-// measureCards sizes the cards for text of width columns.
-func (catalog *capabilityCatalog) measureCards(width int) {
-	if catalog.cardW == width {
-		return
-	}
-	catalog.cardW = width
-	for i, item := range catalog.store.Items() {
-		if entry, ok := item.Payload.(captypes.Entry); ok {
-			item.Height = catalog.cardHeight(entry)
-			catalog.store.UpdateItem(i, item)
-		}
-	}
-}
-
-// cardLines are the lines under a card's name: at most three.
-func (catalog *capabilityCatalog) cardLines(entry captypes.Entry, width int) []string {
-	const wrapped = 2 // rows for the description
-	wrap := func(text string) []string {
-		lines := rendering.WordWrap(strings.Join(strings.Fields(text), " "), max(1, width))
-		if len(lines) > wrapped {
-			lines = append(lines[:wrapped-1], strings.Join(lines[wrapped-1:], " "))
-		}
-		return lines
-	}
-	if catalog.kind == "source" {
-		facts := []string{catalog.sourceCoverage(entry.Transport)}
-		if entry.State == "disabled" {
-			facts = []string{"Off", facts[0]}
-		}
-		return []string{strings.Join(facts, " · "), entry.Path}
-	}
-	return append([]string{catalog.storeEntryMeta(entry)}, wrap(mapDefault(entry.Reason, entry.Description))...)
+	buf.WriteString(x, y, rendering.TruncateVisual(card.lines[0], room, "…"), tokens.Color(ui.ColorFg), bg, cell.AttrBold)
+	ui.LeadTitle(buf, x, y, x+room)
 }
 
 // PhoneFiltersMsg asks the shell to open the filters of the page's list
 // (PhoneFilters) as a sheet.
 type PhoneFiltersMsg struct{ Page *WorkspaceSettingsSurface }
 
-// PhoneFilters are the settings of the list behind its filter icon. A row
-// that opens more choices says the current one.
+// PhoneFilters are the settings of the search results behind its filter icon.
+// Each opens more choices and says the current one.
 func (s *WorkspaceSettingsSurface) PhoneFilters() []ui.ActionBarButton {
-	if !s.capabilitiesOpen() || !s.capCatalog.phoneStore() {
+	if !s.finger || !s.capabilitiesOpen() || !s.capCatalog.browsing() {
 		return nil
 	}
 	return s.capCatalog.phoneFilters()
 }
 
-func (catalog *capabilityCatalog) phoneFilters() []ui.ActionBarButton {
-	state := catalog.views[catalog.viewKey()]
-	choice := func(label, value, action string, on bool) ui.ActionBarButton {
-		return ui.ActionBarButton{Label: label + ": " + value, Action: "settings.capability." + action, Enabled: true, On: on}
-	}
-	if catalog.kind == "source" {
-		return []ui.ActionBarButton{choice("Type", storeFilterLabel(state.entryType), "filter-type", state.entryType != "")}
+func (c *capabilityCatalog) phoneFilters() []ui.ActionBarButton {
+	state := c.views[c.viewKey()]
+	choice := func(label, value, operation string, on bool) ui.ActionBarButton {
+		return ui.ActionBarButton{Label: label + ": " + value, Action: "settings.capability." + operation, Enabled: true, On: on}
 	}
 	return []ui.ActionBarButton{
-		{Label: "Installed only", Action: "settings.capability.installed-only", Enabled: true, On: state.show == "installed"},
-		choice("Source", catalog.sourceFilterLabel(state.source), "filter-source", state.source != ""),
-		choice("Sort by", storeFilterLabel(state.sort), "filter-sort", false),
+		choice("Source", c.sourceFilterLabel(state.source), "filter-source", state.source != ""),
+		choice("Sort by", storeSortLabel(state.sort), "filter-sort", false),
 	}
 }
 
-// layoutPhoneStore places the search row and the results. The
-// caller already hid the parts of the other capability pages.
-func (catalog *capabilityCatalog) layoutPhoneStore(ctx ui.LayoutContext, r ui.Rect) {
-	catalog.syncStoreFilters(nil, catalog.views[catalog.viewKey()])
-	on := 0
-	for _, filter := range catalog.phoneFilters() {
-		if filter.On {
-			on++
+// layoutPhoneList places the search, the Installed or Browse choice and the
+// rows of the collection.
+func (c *capabilityCatalog) layoutPhoneList(ctx ui.LayoutContext, r ui.Rect) {
+	var filters []*ui.Button
+	if c.browsing() {
+		on := 0
+		for _, filter := range c.phoneFilters() {
+			if filter.On {
+				on++
+			}
 		}
+		c.phoneFilter.SetIcon(ui.FilterIcon, on)
+		filters = append(filters, c.phoneFilter)
+		c.placed = append(c.placed, c.phoneFilter)
 	}
-	catalog.phoneFilter.SetIcon(ui.FilterIcon, on)
+	c.placed = append(c.placed, c.filter)
 	body := ui.Rect{W: r.W, H: r.H}
-	body.Y, body.H = catalog.owner.phoneList(ctx, body, catalog.filter, catalog.bar, catalog.phoneFilter)
-	for _, c := range []ui.Component{catalog.more, catalog.installed, catalog.storeFilters} {
-		c.Layout(ctx, ui.Rect{})
+	body.Y, body.H = c.owner.phoneList(ctx, body, c.filter, c.bar, filters...)
+	if c.kind != kindSource {
+		c.scope.chips(ctx, body.Y, r.W)
+		c.placed = append(c.placed, c.installed, c.browse)
+		body.Y, body.H = body.Y+ui.PhoneTargetRows, max(0, body.H-ui.PhoneTargetRows)
 	}
-	for _, bar := range catalog.extraBars {
-		bar.Layout(ctx, ui.Rect{})
+	if c.searching() {
+		c.searchRule.SetActive(true)
+		c.place(ctx, c.searchRule, ui.Rect{Y: body.Y, W: r.W, H: 1})
 	}
-	catalog.searchRule.SetActive(catalog.searching())
-	if catalog.searching() {
-		catalog.searchRule.Layout(ctx, ui.Rect{Y: body.Y, W: r.W, H: 1})
-	} else {
-		catalog.searchRule.Layout(ctx, ui.Rect{})
+	if text, _ := c.notice(); text != "" && body.H > 2*ui.PhoneTargetRows {
+		body.H -= 2
+		c.status = ui.Rect{Y: body.Y + body.H, W: r.W, H: 1}
 	}
-	// The results speak for themselves; the line is for progress and errors.
-	catalog.statusY = -1
-	if catalog.statusText() != "" && body.H > 2*ui.PhoneTargetRows {
-		body.H--
-		catalog.statusY = body.Y + body.H
+	if !c.browsing() {
+		if c.tableW != 0 || !c.touchRows {
+			// The second line of a row has every column of the wide table.
+			c.tableW = 0
+			c.syncRows()
+		}
+		c.scrolledTable(ctx, c.table, c.tableScroll, body)
+		return
 	}
 	body.Y, body.H = body.Y+1, max(0, body.H-1)
-	catalog.measureCards(r.W)
-	catalog.store.Layout(ctx, body)
-	catalog.storeScroll.SetPointerTargetSize(ui.ScrollbarWidth)
-	catalog.owner.phoneScrollbar(ctx, catalog.storeScroll, body)
+	c.measureCards(r.W)
+	c.scrolled(ctx, c.store, c.storeScroll, body, 0, false)
+	if strings.TrimSpace(c.filter.Value()) == "" {
+		c.layoutIdeas(ctx, body)
+	}
 }

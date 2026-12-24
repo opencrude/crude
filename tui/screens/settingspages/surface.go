@@ -16,7 +16,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	captypes "crude/types/capability"
 	"crude/types/insight"
 	"crude/types/setting"
 )
@@ -611,8 +610,8 @@ func (s *WorkspaceSettingsSurface) SetModel(model *Model) {
 		s.accounts.table.Marks().Clear()
 		s.lsp.table.Marks().Clear()
 		s.agents.table.Marks().Clear()
-		s.capCatalog.browse.Marks().Clear()
-		s.capCatalog.store.marks.Clear()
+		s.capCatalog.table.Marks().Clear()
+		s.capCatalog.items.Marks().Clear()
 		s.lsp.detail = nil
 		s.lsp.filterTouched = false
 		s.lsp.project.SetChecked(false)
@@ -677,16 +676,7 @@ func (s *WorkspaceSettingsSurface) paneTitleParts() []string {
 		return []string{s.pageName(), label}
 	}
 	if s.capabilitiesOpen() {
-		parts := []string{s.capCatalog.title()}
-		if s.capCatalog.id != "" && (s.capCatalog.detail || s.capCatalog.edit != "") {
-			parts = append(parts, mapDefault(s.capCatalog.entry().Name, s.capCatalog.id))
-		}
-		if s.capCatalog.edit == webRouteEditor {
-			parts = append(parts, "Search method")
-		} else if s.capCatalog.edit != "" && len(parts) == 1 {
-			parts = append(parts, s.capCatalog.editLabel())
-		}
-		return parts
+		return s.capCatalog.trail()
 	}
 	if s.lspServersOpen() {
 		if s.model.codeTools.preview != nil {
@@ -792,27 +782,10 @@ func (s *WorkspaceSettingsSurface) pageHint() string {
 	case s.lspServersOpen() && s.lsp.installed.Checked():
 		return "Shows Crude tools and external tools found for this project."
 
-	case s.capabilitiesOpen() && s.capCatalog.edit == "create-skill":
-		return "Create a folder with a SKILL.md file."
-	case s.capabilitiesOpen() && s.capCatalog.edit == "add-local":
-		return "Choose a folder that contains SKILL.md."
-	case s.capabilitiesOpen() && s.capCatalog.edit == "import":
-		return "Paste your MCP server definitions."
-	case s.capabilitiesOpen() && s.capCatalog.edit == webRouteEditor:
-		return "Save the method to use it in new searches."
-	case s.capabilitiesOpen() && s.capCatalog.edit != "":
-		noun := map[captypes.Kind]string{captypes.KindSkill: "skill", captypes.KindMCP: "connection"}[s.capCatalog.kind]
-		return "Changes apply when you save this " + mapDefault(noun, "source") + "."
-	case s.capabilitiesOpen() && s.capCatalog.detail:
-		entry := s.capCatalog.entry()
-		state := "Installed"
-		if !entry.Installed {
-			state = "Not installed"
+	case s.capabilitiesOpen():
+		if hint := s.capCatalog.hint(); hint != "" {
+			return hint
 		}
-		if entry.Description != "" {
-			return state + " · " + entry.Description
-		}
-		return state
 	}
 	if s.model.selected < 0 || s.model.selected >= len(s.model.categories) {
 		return ""
@@ -929,7 +902,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			s.capCatalog.switchKind("source")
 		}
 		if !r.Empty() && s.finder == nil {
-			s.capCatalog.prepareLayout(formW)
+			s.capCatalog.prepareLayout()
 		}
 	}
 	if s.finger {
@@ -1202,9 +1175,7 @@ func (s *WorkspaceSettingsSurface) footer() pageFooter {
 		}
 	case s.capabilitiesOpen() && (s.capCatalog.edit != "" || s.capCatalog.detail):
 		footer.bar, footer.origin = s.capCatalog.bar, s.capCatalog.Bounds()
-		if !s.capCatalog.hasBodyActions() {
-			footer.notice, footer.ink = s.capCatalog.statusText(), ui.ColorMuted
-		}
+		footer.notice, footer.ink = s.capCatalog.notice()
 	case s.accountsOpen():
 		if s.model.accountEditor != nil {
 			footer.bar = s.accountEditorBar
@@ -1237,7 +1208,7 @@ func (s *WorkspaceSettingsSurface) hasLocalActions() bool {
 	case s.lspServersOpen() && !s.lsp.inDetail():
 		return !s.lsp.bar.Empty()
 	case s.capabilitiesOpen():
-		return s.capCatalog.hasBodyActions()
+		return !s.capCatalog.inItem()
 	}
 	return false
 }
@@ -1421,7 +1392,7 @@ func (s *WorkspaceSettingsSurface) headerLine() (string, ui.SemanticColor) {
 		return railWorkspaceMarker.Prefix(s.tokens.NerdFont(), "This workspace changes some of these values."), ui.ColorMuted
 	}
 	// Keep changing state in the page, not instructions next to the breadcrumb.
-	if s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.project.Checked() && s.lsp.draft == nil && (s.model.codeTools.inventory.Project.Limited || s.model.codeTools.inventory.Project.State != insight.AssemblyReady)) || s.capabilitiesOpen() && s.capCatalog.detail && s.capCatalog.edit == "" {
+	if s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.project.Checked() && s.lsp.draft == nil && (s.model.codeTools.inventory.Project.Limited || s.model.codeTools.inventory.Project.State != insight.AssemblyReady)) {
 		return s.pageHint(), ui.ColorMuted
 	}
 	return "", ui.ColorMuted
@@ -1931,9 +1902,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		if msg.agentEditor != nil {
 			s.agents.closeDraft()
 		} else if s.model.capabilityDraft != nil {
-			s.capCatalog.closeEditor()
-			s.capCatalog.detail = false
-			s.capCatalog.syncRows()
+			s.capCatalog.leaveEditor()
 		} else {
 			s.model.cancelAccountEdit()
 		}
@@ -2239,11 +2208,11 @@ func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
 	case PromptDiscardSettings:
 		return msg.Label != "" && s.unfinishedEditor() == msg.Label && s.closeDraftsRelevant(msg)
 	case PromptRemoveCapability:
-		return s.capabilitiesOpen() && msg.capabilityEditor == s.capCatalog && msg.ID == s.capCatalog.id && msg.CapabilityAction != nil && reflect.DeepEqual(msg.capabilityDraft, s.capCatalog.entityBytes()) && s.model.capabilityPending == nil
+		return s.capabilitiesOpen() && s.capCatalog.removalRelevant(msg)
 	case PromptRemoveSearchMethod:
 		_, saved := s.capCatalog.savedWebSearchRoute(msg.ID)
 		return s.capabilitiesOpen() && msg.capabilityEditor == s.capCatalog && s.capCatalog.builtinWebOpen() && saved && msg.CapabilityAction != nil &&
-			reflect.DeepEqual(msg.capabilityDraft, s.capCatalog.entityBytes()) && s.model.capabilityPending == nil
+			reflect.DeepEqual(msg.capabilityDraft, s.capCatalog.entityBytes(s.capCatalog.id)) && s.model.capabilityPending == nil
 	}
 	return false
 }

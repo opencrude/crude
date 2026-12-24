@@ -43,11 +43,25 @@ func storeTextPoint(t *testing.T, buffer *surface.CellBuffer, text string) (int,
 	return 0, 0
 }
 
-func TestCapabilityStoreHasExplicitInstalledFilterAndInlineExactInstall(t *testing.T) {
+func TestCapabilityStoreInstallsExactlyTheReviewedCard(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindSkill)
+	model.capabilities.Sources["community"] = captypes.SourceConfig{ID: "community", Name: "Community", Kind: "skill-registry", Trusted: true, Scope: captypes.ScopeApplication}
 	catalog := root.capCatalog
-	catalog.filter.SetValue("guide")
-	catalog.views[catalog.viewKey()] = capabilityListState{query: "guide"}
+	x, y := storeTextPoint(t, paintCapabilityStore(host, 130, 36), "Browse")
+	if result := host.Handle(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft}); result.Cmd != nil || !catalog.browsing() {
+		t.Fatal("Browse without a search made a request or did not open")
+	}
+	host.Handle(tea.MouseReleaseMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+	if text := bufferPlain(paintCapabilityStore(host, 130, 36)); !strings.Contains(text, "Find a skill") || !strings.Contains(text, "[ testing ]") {
+		t.Fatalf("an empty store does not say how to start:\n%s", text)
+	}
+	x, y = storeTextPoint(t, paintCapabilityStore(host, 130, 36), "[ testing ]")
+	idea := capabilityRequest(t, host.Handle(tea.MouseClickMsg{X: x + 2, Y: y, Button: tea.MouseLeft}))
+	host.Handle(tea.MouseReleaseMsg{X: x + 2, Y: y, Button: tea.MouseLeft})
+	if idea.Action.Operation != "discover" || idea.Action.Query != "testing" || catalog.filter.Value() != "testing" {
+		t.Fatalf("a suggested search did not start: %+v", idea.Action)
+	}
+	catalog.setQuery("guide")
 	request := capabilityRequest(t, capabilityAction(catalog, "search"))
 	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Entries: []captypes.Entry{
 		{ID: "vendor:guide", Kind: captypes.KindSkill, Name: "Guide", Source: "vendor"},
@@ -55,11 +69,12 @@ func TestCapabilityStoreHasExplicitInstalledFilterAndInlineExactInstall(t *testi
 	}})
 	catalog.consumeResult()
 	buffer := paintCapabilityStore(host, 130, 36)
-	if len(catalog.store.Items()) != 2 || !catalog.tabs.Bounds().Empty() || strings.Contains(bufferPlain(buffer), "Discover") {
-		t.Fatal("catalog duplicates installed identities or retained the old Installed/Discover tab flow")
+	if len(catalog.store.Items()) != 2 || !catalog.tabs.Bounds().Empty() {
+		t.Fatal("the store does not have one card for each skill")
 	}
 	storeTextPoint(t, buffer, "Review and improve a working application")
-	x, y := storeTextPoint(t, buffer, "[ Install ]")
+	storeTextPoint(t, buffer, "2 results")
+	x, y = storeTextPoint(t, buffer, "[ Install ]")
 	for i, item := range catalog.store.Items() {
 		if item.ID == "community:new" {
 			catalog.store.SelectIndex(i)
@@ -88,8 +103,8 @@ func TestCapabilityStoreHasExplicitInstalledFilterAndInlineExactInstall(t *testi
 		t.Fatal(err)
 	}
 	completeCapability(model, catalog, request, string(encoded))
-	if catalog.detailPage != "acquisition" {
-		t.Fatal("inline install bypassed its immutable preview")
+	if text := bufferPlain(paintCapabilityStore(host, 130, 36)); catalog.detailPage != pageReview || !strings.Contains(text, "Install New guide") || !strings.Contains(text, "exact-revision") {
+		t.Fatalf("inline install bypassed its immutable preview:\n%s", text)
 	}
 	request = capabilityRequest(t, capabilityAction(catalog, "confirm-acquisition"))
 	if request.Action.Preview == nil || request.Action.Preview.Token != "reviewed-preimage" {
@@ -102,25 +117,47 @@ func TestCapabilityStoreHasExplicitInstalledFilterAndInlineExactInstall(t *testi
 	snapshot.Entries = append(snapshot.Entries, captypes.Entry{ID: "community:new", Kind: captypes.KindSkill, Name: "New guide", Description: "Review and improve a working application", Source: "community", Installed: true, Origin: captypes.ScopeApplication})
 	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Snapshot: snapshot})
 	catalog.consumeResult()
+	// The new skill opens with its switch and says that it works.
+	if text := bufferPlain(paintCapabilityStore(host, 130, 36)); catalog.detailPage != pageOverview || !strings.Contains(text, "Installed. Agents can use it now.") || !strings.Contains(text, "When asked") {
+		t.Fatalf("an installed skill does not open:\n%s", text)
+	}
+	catalog.back()
 	buffer = paintCapabilityStore(host, 130, 36)
-	if catalog.detail || catalog.filter.Value() != "guide" || strings.Contains(bufferPlain(buffer), "[ Install ]") {
-		t.Fatal("installation failed to return to retained results with installed status")
+	if !catalog.browsing() || catalog.filter.Value() != "guide" || strings.Contains(bufferPlain(buffer), "[ Install ]") {
+		t.Fatal("Back did not return to the search with both skills installed")
 	}
 	x, y = storeTextPoint(t, buffer, "Installed")
 	result = host.Handle(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
-	if result.Cmd != nil || model.capabilityPending != nil || catalog.views[catalog.viewKey()].show != "installed" {
-		t.Fatal("Installed-only filter initiated external activity")
+	if result.Cmd != nil || model.capabilityPending != nil || catalog.browsing() || len(catalog.table.Rows()) != 2 {
+		t.Fatal("Installed made a request or lost the search")
 	}
 	if capabilityAction(catalog, "search").Cmd != nil {
 		t.Fatal("installed search made a network request")
 	}
 }
 
+// Registries name servers by a domain written backwards. A card shows the name
+// and the publisher as people write them.
+func TestCapabilityCardNamesThePublisher(t *testing.T) {
+	for publisher, want := range map[string]string{
+		"com.example.docs/search": "docs.example.com",
+		"io.github.octocat/tools": "octocat.github.io",
+		"vendor/plain":            "vendor/plain",
+	} {
+		if got := captypes.PublisherName(captypes.Entry{Kind: captypes.KindMCP, Publisher: publisher}); got != want {
+			t.Errorf("%s is shown as %s, want %s", publisher, got, want)
+		}
+	}
+	if got := captypes.PublisherName(captypes.Entry{Kind: captypes.KindSkill, Publisher: "my.team/skills"}); got != "my.team/skills" {
+		t.Errorf("a skill repository is shown as %s", got)
+	}
+}
+
 func TestCapabilityStoreKeepsFuzzyResultsAndExposesPartialSourceFailure(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
-	catalog.filter.SetValue("git")
-	catalog.views[catalog.viewKey()] = capabilityListState{query: "git"}
+	capabilityAction(catalog, "show-browse")
+	catalog.setQuery("git")
 	request := capabilityRequest(t, capabilityAction(catalog, "search"))
 	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Entries: []captypes.Entry{
 		{ID: "registry:fuzzy", Kind: captypes.KindMCP, Name: "Repository service", Source: "vendor", Description: "Inspect repository history"},
@@ -130,7 +167,7 @@ func TestCapabilityStoreKeepsFuzzyResultsAndExposesPartialSourceFailure(t *testi
 	buffer := paintCapabilityStore(host, 130, 36)
 	storeTextPoint(t, buffer, "Repository service")
 	storeTextPoint(t, buffer, "Source community is unavailable")
-	storeTextPoint(t, buffer, "[ Details ]")
+	storeTextPoint(t, buffer, "[ Open ]")
 	for index, item := range catalog.store.Items() {
 		if item.ID == "registry:unsupported" {
 			catalog.store.SelectIndex(index)
@@ -155,6 +192,7 @@ func TestCapabilityStoreFiltersOfferChoicesAndSearchExactSelectedSource(t *testi
 	model.capabilities.Sources["disabled"] = captypes.SourceConfig{ID: "disabled", Name: "Disabled source", Kind: "skill-registry", Disabled: true}
 	model.capabilityRevision++
 	catalog := root.capCatalog
+	capabilityAction(catalog, "show-browse")
 	menu, ok := capabilityAction(catalog, "filter-source").Cmd().(ListMenuMsg)
 	if !ok || menu.Page != root || menu.Title != "Source" {
 		t.Fatalf("the source filter opened %+v", menu)
@@ -175,8 +213,7 @@ func TestCapabilityStoreFiltersOfferChoicesAndSearchExactSelectedSource(t *testi
 	if text := bufferPlain(paintCapabilityStore(host, 130, 36)); !strings.Contains(text, "Community") {
 		t.Fatalf("the filter does not say its source:\n%s", text)
 	}
-	catalog.filter.SetValue("workflow")
-	catalog.views[catalog.viewKey()] = capabilityListState{query: "workflow", source: "community"}
+	catalog.setQuery("workflow")
 	request := capabilityRequest(t, capabilityAction(catalog, "search"))
 	if request.Action.Arguments["source_id"] != "community" {
 		t.Fatal("source filter only filtered the first page instead of querying its source")
@@ -190,7 +227,7 @@ func TestCapabilityStoreChromeIsBoundedAndAbsentOnOtherSettingsPages(t *testing.
 			model.SelectCategory(category)
 			buffer := paintCapabilityStore(host, width, 24)
 			plain := bufferPlain(buffer)
-			if category != catSkills && category != catMCP && category != catSources && (strings.Contains(plain, "Installed only") || strings.Contains(plain, "[ Source:") || strings.Contains(plain, "[ Sort:")) {
+			if category != catSkills && category != catMCP && category != catSources && (strings.Contains(plain, "Browse") || strings.Contains(plain, "All sources") || strings.Contains(plain, "Most relevant")) {
 				t.Fatalf("hidden catalog chrome paints over category %d at %d columns", category, width)
 			}
 			if !root.capabilitiesOpen() {
@@ -209,11 +246,16 @@ func TestCapabilityStoreChromeIsBoundedAndAbsentOnOtherSettingsPages(t *testing.
 
 func TestCapabilityStoreWheelAndThumbMovePaintedCardsWithoutSnapback(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindSkill)
-	for index := range 40 {
-		model.capabilitySnapshot.Entries = append(model.capabilitySnapshot.Entries, captypes.Entry{ID: fmt.Sprint(index), Name: fmt.Sprintf("Skill card %02d", index), Kind: captypes.KindSkill, Installed: true})
-	}
-	model.capabilityRevision++
 	catalog := root.capCatalog
+	capabilityAction(catalog, "show-browse")
+	catalog.setQuery("card")
+	request := capabilityRequest(t, capabilityAction(catalog, "search"))
+	var entries []captypes.Entry
+	for index := range 40 {
+		entries = append(entries, captypes.Entry{ID: fmt.Sprint(index), Name: fmt.Sprintf("Skill card %02d", index), Kind: captypes.KindSkill})
+	}
+	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Entries: entries})
+	catalog.consumeResult()
 	buffer := paintCapabilityStore(host, 130, 36)
 	before := bufferPlain(buffer)
 	rect, _ := host.ScreenRect(catalog.store.ID())
@@ -227,30 +269,7 @@ func TestCapabilityStoreWheelAndThumbMovePaintedCardsWithoutSnapback(t *testing.
 	// Theme re-projection preserves query, offset and the direct row action.
 	host.SetTheme(theme.DefaultLight())
 	buffer = paintCapabilityStore(host, 130, 36)
-	if catalog.store.Scroll().Offset() != offset || !strings.Contains(bufferPlain(buffer), "[ Manage ]") {
+	if catalog.store.Scroll().Offset() != offset || !strings.Contains(bufferPlain(buffer), "[ Install ]") {
 		t.Fatal("theme change lost retained store state")
-	}
-}
-
-// A plain click on another card opens it and keeps the checked cards, like
-// every other list with checks.
-func TestCapabilityStorePlainClickKeepsCheckedCards(t *testing.T) {
-	model, root, host := capabilityFixture(t, captypes.KindSkill)
-	catalog := root.capCatalog
-	catalog.filter.SetValue("guide")
-	catalog.views[catalog.viewKey()] = capabilityListState{query: "guide"}
-	request := capabilityRequest(t, capabilityAction(catalog, "search"))
-	model.applyCapabilityResult(CapabilityResultMsg{Target: model, Sequence: request.Sequence, Entries: []captypes.Entry{
-		{ID: "vendor:guide", Kind: captypes.KindSkill, Name: "Guide", Source: "vendor"},
-		{ID: "community:new", Kind: captypes.KindSkill, Name: "New guide", Description: "Review and improve a working application", Source: "community"},
-	}})
-	catalog.consumeResult()
-	catalog.store.marks.Toggle("vendor:guide")
-	buffer := paintCapabilityStore(host, 130, 36)
-	x, y := storeTextPoint(t, buffer, "New guide")
-	host.Focus(catalog.store.ID())
-	host.Handle(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
-	if !catalog.store.marks.Has("vendor:guide") || catalog.store.marks.Count() != 1 {
-		t.Fatal("a plain click cleared the checked card")
 	}
 }

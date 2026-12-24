@@ -110,7 +110,7 @@ func TestOpenRouterWebSearchMethodsAccountPicker(t *testing.T) {
 		t.Fatalf("service tier refresh discarded the pending model list:\n%s", got)
 	}
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
-	request := capabilityRequest(t, click("[ Update method ]"))
+	request := capabilityRequest(t, click("[ Save ]"))
 	route := request.Action.WebSearchRoute
 	if request.Action.Operation != captypes.SaveWebSearchRoute || request.Action.Scope != captypes.ScopeApplication ||
 		route == nil || route.Account != accountID || route.Model != modelID || route.Disabled {

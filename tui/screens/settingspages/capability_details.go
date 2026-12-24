@@ -1,565 +1,928 @@
 package settingspages
 
 import (
-	"crude/text/textsearch"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"crude/tui/rendering"
+	tea "charm.land/bubbletea/v2"
+
+	"crude/insight/catalog"
+	"crude/text/textsearch"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
+	"crude/types/setting"
 )
 
 const capabilityPreviewLimit = 128 << 10
 
-func (catalog *capabilityCatalog) viewKey() string {
-	if catalog.detail {
-		return string(catalog.kind) + "/" + catalog.id + "/" + catalog.detailPage
+// openItem opens a skill or server in place of the collection.
+func (c *capabilityCatalog) openItem(id, page string) ui.EventResult {
+	c.saveListState()
+	c.closeEditor()
+	c.id, c.detail, c.item, c.acquisition = id, true, "", nil
+	result := c.openPage(page)
+	c.focusContent()
+	return result
+}
+
+// openPage shows one page of the open item. Instructions and files load on
+// their own; nothing else starts because a person looks at it.
+func (c *capabilityCatalog) openPage(page string) ui.EventResult {
+	c.saveListState()
+	c.detailPage, c.item, c.facts = page, "", nil
+	c.setMessage("", ui.ColorMuted)
+	c.restoreFilter()
+	c.form.Scroll().ScrollTo(0)
+	c.syncDetail()
+	if c.factsPage() {
+		c.form.FocusFirst()
 	}
-	return string(catalog.kind) + "/catalog"
-}
-
-func (catalog *capabilityCatalog) saveListState() {
-	state := catalog.views[catalog.viewKey()]
-	state.query = catalog.filter.Value()
-	if catalog.detail {
-		if row, ok := catalog.browse.Selected(); ok {
-			state.selected = row.ID
-		}
-		state.offset = catalog.browse.Scroll().Offset()
-	} else {
-		if entry, ok := catalog.selectedStoreEntry(); ok {
-			state.selected = entry.ID
-		}
-		state.offset = catalog.store.Scroll().Offset()
-	}
-	catalog.views[catalog.viewKey()] = state
-}
-
-func (catalog *capabilityCatalog) restoreFilter() {
-	catalog.filter.SetValue(catalog.views[catalog.viewKey()].query)
-}
-
-func (catalog *capabilityCatalog) switchKind(kind captypes.Kind) {
-	if kind == catalog.kind {
-		return
-	}
-	catalog.saveListState()
-	catalog.closeEditor()
-	catalog.kind, catalog.id, catalog.edit, catalog.detail = kind, "", "", false
-	catalog.message = ""
-	catalog.setTabs()
-	catalog.restoreFilter()
-	catalog.syncRows()
-}
-
-func (catalog *capabilityCatalog) syncModel() {
-	if catalog.model == catalog.owner.model {
-		return
-	}
-	catalog.model = catalog.owner.model
-	catalog.id, catalog.edit, catalog.detail = "", "", false
-	catalog.forms = make(map[string]*ui.FormModel)
-	catalog.inputForms = make(map[string]*ui.FormModel)
-	catalog.requests = make(map[uint64]capabilityViewRequest)
-	catalog.preview = make(map[string]CapabilityResultMsg)
-	catalog.files = make(map[string][]string)
-	catalog.resultSeen, catalog.seen = 0, 0
-	catalog.message = ""
-	catalog.acquisition = nil
-	catalog.setTabs()
-	catalog.restoreFilter()
-	catalog.syncRows()
-}
-
-func (catalog *capabilityCatalog) setTabs() {
-	var items []ui.TabItem
-	active := ""
-	if catalog.detail {
-		active = catalog.detailPage
-		if catalog.kind == captypes.KindSkill {
-			items = []ui.TabItem{{ID: "overview", Label: "Overview"}, {ID: "instructions", Label: "Instructions"}, {ID: "files", Label: "Files"}, {ID: "access", Label: "Access & use"}}
-			if entry := catalog.entry(); entry.Managed && entry.Version != "" {
-				items = append(items, ui.TabItem{ID: "versions", Label: "Versions"})
+	c.actions()
+	if _, installed := c.model.capabilities.Skills[c.id]; c.kind == captypes.KindSkill && installed {
+		switch page {
+		case pageInstructions:
+			return c.readFile("SKILL.md")
+		case pageFiles:
+			if c.files[c.id] == nil {
+				return c.later(captypes.Action{Operation: "list-files", Kind: c.kind, ID: c.id})
 			}
-		} else {
-			items = []ui.TabItem{{ID: "overview", Label: "Overview"}, {ID: "connection", Label: "Connection"}, {ID: "tools", Label: "Tools"}, {ID: "resources", Label: "Resources"}, {ID: "prompts", Label: "Prompts"}, {ID: "access", Label: "Access"}, {ID: "activity", Label: "Activity"}}
-			if catalog.builtinWebOpen() {
-				items = slices.Insert(items, 1, ui.TabItem{ID: webSearchPage, Label: "Search methods"})
-			}
-		}
-		if catalog.acquisition != nil {
-			items = append(items, ui.TabItem{ID: "acquisition", Label: "Review install"})
+			return c.readFile(c.tree.ActiveID())
 		}
 	}
-	catalog.tabs.SetItems(items, active)
+	return c.changed()
 }
 
-func (catalog *capabilityCatalog) closeEditor() {
-	catalog.edit = ""
-	if catalog.owner.model.capabilityDraft != nil {
-		catalog.owner.model.capabilityDraft.Reset()
-	}
-	catalog.owner.model.capabilityDraft = nil
-	catalog.baseline = nil
-}
-
-func (catalog *capabilityCatalog) focusContent() {
-	if catalog.edit != "" {
-		catalog.owner.focusID(catalog.form.ID())
+// syncDetail projects the current registration and connection into the open
+// page. An unfinished input keeps its text and its focus.
+func (c *capabilityCatalog) syncDetail() {
+	if !c.detail || c.edit != "" {
 		return
 	}
-	if catalog.detail && !catalog.detailCollection() {
-		catalog.focusDetailInput()
-		return
+	c.syncTabs()
+	switch {
+	case c.item != "":
+	case c.factsPage():
+		c.syncFacts()
+	case c.collection():
+		c.syncItems()
+	case c.detailPage == pageFiles:
+		c.syncFiles()
 	}
-	catalog.owner.focusID(catalog.filter.ID())
+	c.syncReader()
 }
 
-func (catalog *capabilityCatalog) focusDetailInput() {
-	if form := catalog.forms[catalog.viewKey()]; form != nil {
-		for _, field := range form.Fields() {
-			if !field.ReadOnly {
-				catalog.owner.focusID(catalog.form.ID())
-				return
-			}
+// tabbed reports a strip of tabs above the content. An item with one page,
+// an editor and an open resource have none.
+func (c *capabilityCatalog) tabbed() bool {
+	return c.detail && c.edit == "" && c.item == "" && c.detailPage != pageReview && len(c.pages()) > 1
+}
+
+// pages are the tabs of the open item. A server shows Resources and Prompts
+// only when it offers some.
+func (c *capabilityCatalog) pages() []ui.TabItem {
+	counted := func(id, label string, n int) ui.TabItem {
+		if n > 0 {
+			label = fmt.Sprintf("%s %d", label, n)
 		}
+		return ui.TabItem{ID: id, Label: label}
 	}
-	catalog.owner.focusID(catalog.reader.ID())
-}
-
-func (catalog *capabilityCatalog) detailCollection() bool {
-	return catalog.kind == captypes.KindMCP && (slices.Contains([]string{"tools", "resources", "prompts", "access"}, catalog.detailPage) ||
-		catalog.detailPage == webSearchPage && catalog.builtinWebOpen())
-}
-
-func (catalog *capabilityCatalog) actionBars() []*ui.ActionBar {
-	bars := []*ui.ActionBar{catalog.bar}
-	if catalog.footerDecisions() {
-		bars = nil // the decision bar is laid out in the settings footer
-	}
-	if len(catalog.more.ButtonLabels()) > 0 {
-		bars = append(bars, catalog.more)
-	}
-	for _, bar := range catalog.extraBars {
-		if len(bar.ButtonLabels()) > 0 {
-			bars = append(bars, bar)
+	overview := ui.TabItem{ID: pageOverview, Label: "Overview"}
+	if c.kind == captypes.KindSkill {
+		if _, installed := c.model.capabilities.Skills[c.id]; !installed {
+			return []ui.TabItem{overview}
 		}
+		return []ui.TabItem{overview, {ID: pageInstructions, Label: "Instructions"}, {ID: pageFiles, Label: "Files"}}
 	}
-	return bars
+	if _, installed := c.model.capabilities.Connections[c.id]; !installed {
+		return []ui.TabItem{overview}
+	}
+	state := c.connectionState()
+	pages := []ui.TabItem{overview, counted(pageTools, "Tools", len(state.Tools))}
+	if c.builtinWebOpen() {
+		pages = append(pages, ui.TabItem{ID: webSearchPage, Label: "Search methods"})
+	}
+	if len(state.Resources) > 0 || c.detailPage == pageResources {
+		pages = append(pages, counted(pageResources, "Resources", len(state.Resources)))
+	}
+	if len(state.Prompts) > 0 || c.detailPage == pagePrompts {
+		pages = append(pages, counted(pagePrompts, "Prompts", len(state.Prompts)))
+	}
+	return append(pages, ui.TabItem{ID: pageLog, Label: "Log"})
 }
 
-func (catalog *capabilityCatalog) layoutActions(buttons []ui.ActionBarButton, width int) {
-	rows := [][]ui.ActionBarButton{{}}
-	used := 0
-	for _, button := range buttons {
-		if rendering.VisibleWidth(button.Label)+4 > width && width >= 8 {
-			button.Label = rendering.TruncateVisual(button.Label, width-4, "…")
-		}
-		buttonWidth := rendering.VisibleWidth(button.Label) + 4
-		if used > 0 && used+2+buttonWidth > width {
-			rows = append(rows, nil)
-			used = 0
-		}
-		if used > 0 {
-			used += 2
-		}
-		rows[len(rows)-1] = append(rows[len(rows)-1], button)
-		used += buttonWidth
-	}
-	capacity := 2 // bar and more before any extra rows
-	if catalog.footerDecisions() {
-		capacity = 1
-	}
-	for len(catalog.extraBars)+capacity < len(rows) {
-		bar := ui.NewActionBar(ui.NewID(catalog.ID(), "actions-"+strconv.Itoa(len(catalog.extraBars)+2)), catalog.tokens)
-		onPage(bar)
-		bar.SetAlignEnd(false)
-		bar.SetCancelAction("settings.capability.back")
-		bar.SetExitActions("settings.capability.actions-next", "settings.capability.actions-prev")
-		catalog.extraBars = append(catalog.extraBars, bar)
-	}
-	bars := append([]*ui.ActionBar{catalog.bar, catalog.more}, catalog.extraBars...)
-	if catalog.footerDecisions() {
-		// Operations fill the body rows; the first bar is the footer's.
-		bars = bars[1:]
-	}
-	for index, bar := range bars {
-		bar.SetExitActions("settings.capability.actions-next/"+strconv.Itoa(index), "settings.capability.actions-prev/"+strconv.Itoa(index))
-		if index < len(rows) {
-			bar.SetButtons(rows[index]...)
-		} else {
-			bar.SetButtons()
-			bar.SetBounds(ui.Rect{})
-		}
-	}
-}
+func (c *capabilityCatalog) syncTabs() { c.tabs.SetItems(c.pages(), c.detailPage) }
 
-func (catalog *capabilityCatalog) moveActionFocus(index int, forward bool) {
-	bars := catalog.actionBars()
-	if forward && index+1 < len(bars) {
-		catalog.owner.focusID(bars[index+1].ID())
-		return
-	}
-	if !forward && index > 0 {
-		catalog.owner.focusID(bars[index-1].ID())
-		return
-	}
-	if forward {
-		catalog.owner.FocusActions()
-	} else {
-		catalog.focusContent()
-	}
-}
-
-// moveDecisionFocus leaves the footer decision bar: forward to Close,
-// backward to the last operation row or the page content.
-func (catalog *capabilityCatalog) moveDecisionFocus(forward bool) {
-	if forward {
-		catalog.owner.focusAfterDetail()
-		return
-	}
-	if bars := catalog.actionBars(); len(bars) > 0 {
-		catalog.owner.focusID(bars[len(bars)-1].ID())
-		return
-	}
-	catalog.focusContent()
-}
-
-func (catalog *capabilityCatalog) layoutTable(ctx ui.LayoutContext, table *ui.Table, scrollbar *ui.ScrollbarControl, rect ui.Rect) {
-	barWidth := 0
-	stroke := 0
-	if scrollbar.NeededForViewport(max(0, rect.H-1)) {
-		barWidth = min(ui.ScrollbarWidth+1, rect.W)
-		stroke = min(ui.ScrollbarWidth, barWidth)
-	}
-	table.Layout(ctx, ui.Rect{X: rect.X, Y: rect.Y, W: max(0, rect.W-barWidth), H: rect.H})
-	// Only the painted stroke registers; the reserved gutter column stays
-	// inert so clicks over the content never reach the scrollbar.
-	scrollbar.Layout(ctx, ui.Rect{X: rect.X + rect.W - stroke, Y: rect.Y, W: stroke, H: rect.H})
-}
-
-func (catalog *capabilityCatalog) layoutForm(ctx ui.LayoutContext, rect ui.Rect) {
-	catalog.form.Layout(ctx, rect)
-	if catalog.formScroll.Needed() {
-		barWidth := min(ui.ScrollbarWidth+1, rect.W)
-		stroke := min(ui.ScrollbarWidth, barWidth)
-		catalog.form.Layout(ctx, ui.Rect{X: rect.X, Y: rect.Y, W: max(0, rect.W-barWidth), H: rect.H})
-		catalog.formScroll.Layout(ctx, ui.Rect{X: rect.X + rect.W - stroke, Y: rect.Y, W: stroke, H: rect.H})
-	}
-}
-
-func (catalog *capabilityCatalog) layoutDetailBody(ctx ui.LayoutContext, rect ui.Rect) {
-	model := catalog.forms[catalog.viewKey()]
-	if model == nil {
-		return
-	}
-	var inputs []*ui.FieldState
-	var body strings.Builder
-	for _, field := range model.Fields() {
-		if field.ReadOnly {
-			if body.Len() > 0 {
-				body.WriteString("\n")
-			}
-			body.WriteString(field.Label)
-			body.WriteString("\n\n")
-			body.WriteString(alignKeyValues(field.Value.String()))
-			body.WriteString("\n")
-			if field.Description != "" {
-				body.WriteString("\n")
-				body.WriteString(field.Description)
-				body.WriteString("\n")
-			}
-		} else {
-			inputs = append(inputs, field)
-		}
-	}
-	text := boundedCapabilityText(body.String())
-	if catalog.reader.Value() != text {
-		catalog.reader.SetValue(text)
-		catalog.reader.SetCursorFlat(0)
-		catalog.reader.EnsureCursorVisible()
-	}
-	inputHeight := 0
-	if len(inputs) > 0 {
-		form := catalog.inputForms[catalog.viewKey()]
-		if form == nil {
-			form = formModel(inputs...)
-			catalog.inputForms[catalog.viewKey()] = form
-		}
-		catalog.form.SetForm(form, "", "")
-		inputHeight = min(max(0, rect.H/2), catalog.form.PreferredHeight(rect.H))
-		catalog.layoutForm(ctx, ui.Rect{X: rect.X, Y: rect.Y, W: rect.W, H: inputHeight})
-	} else {
-		catalog.form.Layout(ctx, ui.Rect{})
-	}
-	catalog.reader.Layout(ctx, ui.Rect{X: rect.X, Y: rect.Y + inputHeight, W: rect.W, H: max(0, rect.H-inputHeight)})
-}
-
-// alignKeyValues lines up each run of "Key: value" lines on one value column
-// so a read-only detail reads as a table instead of a ragged list.
-func alignKeyValues(text string) string {
-	lines := strings.Split(text, "\n")
-	keyOf := func(line string) (string, string, bool) {
-		key, value, ok := strings.Cut(line, ": ")
-		if !ok || key == "" || len(key) > 24 || strings.Count(key, " ") > 2 {
-			return "", "", false
-		}
-		return key, value, true
-	}
-	for start := 0; start < len(lines); {
-		end, width := start, 0
-		for end < len(lines) {
-			key, _, ok := keyOf(lines[end])
-			if !ok {
+func (c *capabilityCatalog) entry() captypes.Entry {
+	if c.id != "" {
+		var found captypes.Entry
+		for _, entry := range c.model.capabilityDiscovery[c.kind] {
+			if entry.ID == c.id {
+				if detail := c.publicDetail; detail.ID == entry.ID && detail.Source == entry.Source && detail.Repository == entry.Repository && detail.Version == entry.Version {
+					entry.Picture, entry.Document = detail.Picture, detail.Document
+				}
+				found = entry
 				break
 			}
-			width = max(width, len(key))
-			end++
 		}
-		for index := start; index < end; index++ {
-			key, value, _ := keyOf(lines[index])
-			lines[index] = key + strings.Repeat(" ", width-len(key)+2) + value
+		for _, entry := range c.installedEntries() {
+			if entry.ID == c.id {
+				return withListing(entry, found)
+			}
 		}
-		start = max(end, start+1)
+		if found.ID != "" {
+			return found
+		}
+		if builtin, ok := captypes.Builtin(c.id); ok && c.kind == captypes.KindMCP {
+			// The page can open before the core looked at the servers.
+			return captypes.Entry{ID: c.id, Kind: c.kind, Name: builtin.Name, Description: builtin.Description, Installed: true, Transport: captypes.TransportBuiltin}
+		}
 	}
-	return strings.Join(lines, "\n")
+	return captypes.Entry{ID: c.id}
 }
 
-func (catalog *capabilityCatalog) detailSearchLabel() string {
-	return mapState(catalog.detailPage == webSearchPage, "Filter search methods", "Search "+catalog.detailPage)
+// withListing keeps the registration authoritative. Enrich it only with
+// matching source information that the person already chose to read.
+func withListing(installed, listing captypes.Entry) captypes.Entry {
+	if installed.ID != listing.ID || installed.Source != listing.Source || installed.Kind != listing.Kind || installed.Source == "" {
+		return installed
+	}
+	installed.Popularity, installed.Stars = listing.Popularity, listing.Stars
+	installed.Publisher = mapDefault(installed.Publisher, listing.Publisher)
+	installed.Website = mapDefault(installed.Website, listing.Website)
+	installed.Repository = mapDefault(installed.Repository, listing.Repository)
+	if installed.Version == listing.Version || listing.Version == "" {
+		installed.Description = mapDefault(installed.Description, listing.Description)
+		installed.Updated, installed.Picture = listing.Updated, listing.Picture
+	}
+	return installed
 }
 
-func (catalog *capabilityCatalog) layoutDetail(ctx ui.LayoutContext, top, height int) {
-	width := catalog.Bounds().W
-	if catalog.detailCollection() {
-		catalog.filter.SetPlaceholder(catalog.detailSearchLabel())
-		catalog.filter.Layout(ctx, ui.Rect{Y: top, W: width, H: min(1, height)})
-		// The list is the page's main content: keep its header and two rows
-		// before the detail body takes space on short terminals.
-		tableHeight := min(6, max(0, min(3, height-2), (height-2)/2))
-		catalog.layoutTable(ctx, catalog.browse, catalog.browseScroll, ui.Rect{Y: top + 2, W: width, H: tableHeight})
-		catalog.layoutDetailBody(ctx, ui.Rect{Y: top + 2 + tableHeight, W: width, H: max(0, height-2-tableHeight)})
-	} else if catalog.kind == captypes.KindSkill && catalog.detailPage == "files" {
-		treeHeight := min(6, max(0, height/3))
-		barWidth, stroke := 0, 0
-		if catalog.treeScroll.NeededForViewport(treeHeight) {
-			barWidth = min(ui.ScrollbarWidth+1, width)
-			stroke = min(ui.ScrollbarWidth, barWidth)
-		}
-		catalog.tree.Layout(ctx, ui.Rect{Y: top, W: max(0, width-barWidth), H: treeHeight})
-		catalog.treeScroll.Layout(ctx, ui.Rect{X: width - stroke, Y: top, W: stroke, H: treeHeight})
-		catalog.layoutDetailBody(ctx, ui.Rect{Y: top + treeHeight, W: width, H: max(0, height-treeHeight)})
-	} else {
-		catalog.layoutDetailBody(ctx, ui.Rect{Y: top, W: width, H: height})
-	}
-}
+func (c *capabilityCatalog) connectionState() captypes.ConnectionState { return c.stateOf(c.id) }
 
-func (catalog *capabilityCatalog) entry() captypes.Entry {
-	for _, entry := range catalog.owner.model.capabilitySnapshot.Entries {
-		if entry.ID == catalog.id && entry.Kind == catalog.kind {
-			return entry
-		}
-	}
-	for _, entry := range catalog.owner.model.capabilityDiscovery[catalog.kind] {
-		if entry.ID == catalog.id {
-			return entry
-		}
-	}
-	if builtin, ok := captypes.Builtin(catalog.id); ok && catalog.kind == captypes.KindMCP {
-		// The built-in editor can open before the first live MCP snapshot.
-		return captypes.Entry{ID: catalog.id, Kind: captypes.KindMCP, Name: builtin.Name, Installed: true, Transport: captypes.TransportBuiltin}
-	}
-	return captypes.Entry{ID: catalog.id}
-}
-
-func (catalog *capabilityCatalog) connectionState() captypes.ConnectionState {
-	for _, state := range catalog.owner.model.capabilitySnapshot.Connections {
-		if state.ID == catalog.id {
+func (c *capabilityCatalog) stateOf(id string) captypes.ConnectionState {
+	for _, state := range c.model.capabilitySnapshot.Connections {
+		if state.ID == id {
 			return state
 		}
 	}
-	return captypes.ConnectionState{ID: catalog.id, State: "not started", Cached: true}
+	return captypes.ConnectionState{ID: id, State: "not started", Cached: true}
 }
 
-func (catalog *capabilityCatalog) inheritedAvailable() bool {
-	model := catalog.owner.model
-	if model.capabilityScope() != captypes.ScopeWorkspace {
-		return false
+// ---- Overview and review -------------------------------------------------
+
+// syncFacts rebuilds the form of facts when one of them changed. A rebuilt
+// form keeps its focus by field.
+func (c *capabilityCatalog) syncFacts() {
+	fields := c.overviewFields()
+	if c.detailPage == pageReview {
+		fields = c.reviewFields()
 	}
-	id := catalog.id
-	if !catalog.detail {
-		if entry, ok := catalog.selectedStoreEntry(); ok {
-			id = entry.ID
-		}
-	}
-	switch catalog.kind {
-	case captypes.KindSkill:
-		_, exists := model.appDefaults.Capabilities.Skills[id]
-		return exists
-	case captypes.KindMCP:
-		_, exists := model.appDefaults.Capabilities.Connections[id]
-		return exists
-	default:
-		_, exists := model.appDefaults.Capabilities.Sources[id]
-		return exists
+	if !reflect.DeepEqual(c.facts, fields) {
+		c.facts = fields
+		c.form.SetForm(formModel(fields...), "", "")
 	}
 }
 
-func (catalog *capabilityCatalog) entityBytes() []byte {
-	model := catalog.owner.model
-	var entity any
-	switch catalog.kind {
-	case captypes.KindSkill:
-		entity = model.capabilities.Skills[catalog.id]
-	case captypes.KindMCP:
-		entity = model.capabilities.Connections[catalog.id]
-	default:
-		entity = model.capabilities.Sources[catalog.id]
+// fact is a line of read-only text. A fact that has no value has no line.
+func fact(id, label, value string) []*ui.FieldState {
+	if value = strings.TrimSpace(value); value == "" {
+		return nil
 	}
-	encoded, _ := json.Marshal(struct {
-		Scope  captypes.Scope
-		Kind   captypes.Kind
-		Entity any
-	}{model.capabilityScope(), catalog.kind, entity})
-	return encoded
+	return []*ui.FieldState{ui.ReadOnlyFieldState(id, label, value, "")}
 }
 
-// detailActions splits a detail page's buttons into its footer decision
-// (the install or review step) and the page's own
-// operations, which stay above the footer.
-func (catalog *capabilityCatalog) detailActions(button func(string, string) ui.ActionBarButton) (decision, primary, secondary []ui.ActionBarButton) {
-	decide := func(label, operation string) []ui.ActionBarButton {
-		main := button(label, operation)
-		main.Variant = ui.VariantPrimary
-		return []ui.ActionBarButton{main}
+func (c *capabilityCatalog) overviewFields() []*ui.FieldState {
+	entry := c.entry()
+	if !entry.Installed {
+		return nil
 	}
-	if catalog.detailPage == "acquisition" && catalog.acquisition != nil {
-		label := "Install reviewed"
-		if catalog.acquisition.Operation == "update" {
-			label = "Update reviewed"
-		}
-		return decide(label, "confirm-acquisition"), nil, nil
-	}
-	entry := catalog.entry()
-	if !entry.Installed && entry.State == "unsupported" {
-		return decision, nil, nil
-	}
-	model := catalog.owner.model
-	if catalog.kind == captypes.KindSkill {
-		skill, installed := model.capabilities.Skills[catalog.id]
-		if !installed {
-			return decide("Install", "install"), nil, nil
-		}
-		switch catalog.detailPage {
-		case "instructions":
-			primary = append(primary, button("Read instructions", "read-file"))
-		case "files":
-			primary = append(primary, button("List files", "list-files"), button("Read file", "read-file"))
-			if !skill.Managed {
-				secondary = append(secondary, button("Open file", "open-file"))
-			}
-		case "access":
-			primary = append(primary, button("Save mode", "save-mode"))
-		default:
-			primary = append(primary, button("Edit registration", "edit"))
-		}
-		if skill.Managed {
-			secondary = append(secondary, button("Make local copy", "make-local-copy"))
-		}
-		if skill.Source != "" {
-			secondary = append(secondary, button("Update", "update"))
-		}
-		disabled := skill.Disabled || skill.Mode == "disabled"
-		secondary = append(secondary, button(mapState(disabled, "Enable", "Disable"), mapState(disabled, "enable", "disable")), button("Remove", "remove"))
-		if catalog.inheritedAvailable() {
-			secondary = append(secondary, button("Reset inherited", "reset-inherited"))
+	var fields []*ui.FieldState
+	if c.kind == captypes.KindSkill {
+		fields = c.skillControls(entry)
+		if !entry.Managed {
+			fields = append(fields, fact("path", "Folder", entry.Path)...)
 		}
 	} else {
-		connection, installed := model.capabilities.Connections[catalog.id]
-		if !installed {
-			return decide("Install", "install"), nil, nil
-		}
-		state := catalog.connectionState()
-		switch catalog.detailPage {
-		case "tools", "access":
-			primary = append(primary, button("Inspect schema", "inspect-item"), button("Tool access", "review-grant"))
-		case "resources":
-			primary = append(primary, button("Fetch preview", "resource"), button("Stage context", "stage-context"))
-		case "prompts":
-			primary = append(primary, button("Fetch preview", "prompt"), button("Stage context", "stage-context"))
-		case webSearchPage:
-			if model.capabilityScope() == captypes.ScopeApplication {
-				_, selected := catalog.selectedWebSearchRoute()
-				add := button("Add method", "add-route")
-				add.Enabled = len(catalog.savedWebSearchRoutes()) < captypes.MaxWebSearchRoutes
-				edit, test, remove := button("Edit", "edit-route"), button("Test", "test-route"), button("Remove", "remove-route")
-				edit.Enabled, test.Enabled, remove.Enabled = selected, selected, selected
-				remove.Variant = ui.VariantDanger
-				primary = append(primary, add, edit, test, remove)
-			}
-			// The page acts on its methods only. Connection actions stay on
-			// the other pages, so Remove cannot be read as removing the
-			// connection.
-			return decision, primary, nil
-		case "connection":
-			if connection.IsBuiltinWeb() {
-				primary = append(primary, button("Edit provider keys", "edit"))
-			} else {
-				primary = append(primary, button("Edit connection", "edit"))
-			}
-			if connection.Auth == "oauth" {
-				secondary = append(secondary, button("Sign in", "sign-in"), button("Sign out", "sign-out"), button("Auth return", "auth-return"))
-				if state.AuthPending && state.AuthURL != "" {
-					secondary = append(secondary, button("Open browser", "open-auth-url"))
-				}
-			}
-		default:
-			if connection.IsBuiltinWeb() {
-				primary = append(primary, button("Search methods", "open-search-methods"), button("Edit provider keys", "edit"))
-			} else {
-				primary = append(primary, button("Edit", "edit"))
-			}
-		}
-		if state.State == "connected" {
-			secondary = append(secondary, button("Disconnect", "disconnect"), button("Refresh tools", "refresh-tools"))
-		} else if !connection.Disabled {
-			secondary = append(secondary, button("Connect", "connect"))
-		}
-		if state.AuthPending || model.capabilityPending != nil && model.capabilityPending.Operation == "sign-in" {
-			secondary = append(secondary, button("Check sign-in", "snapshot"))
-		}
-		if entry.Source != "" {
-			secondary = append(secondary, button("Update", "update"))
-		}
-		secondary = append(secondary, button(mapState(connection.Disabled, "Enable", "Disable"), mapState(connection.Disabled, "enable", "disable")))
-		if !connection.IsBuiltin() {
-			secondary = append(secondary, button("Remove", "remove"))
-		}
-		if catalog.inheritedAvailable() {
-			secondary = append(secondary, button("Reset inherited", "reset-inherited"))
-		}
-		for index := range primary {
-			op := strings.TrimPrefix(primary[index].Action, "settings.capability.")
-			if op == "stage-context" {
-				preview, exists := catalog.preview[catalog.viewKey()]
-				primary[index].Enabled = exists && capabilityPreviewUsable(preview) && reflect.DeepEqual(catalog.requests[preview.Sequence].draft, formDraftBytes(catalog.forms[catalog.viewKey()]))
-			}
-		}
+		fields = c.serverControls(entry)
 	}
-	return decision, primary, secondary
+	if c.model.Scope() == setting.ScopeWorkspace {
+		fields = append(fields, fact("origin", "Set in", mapState(entry.Origin == captypes.ScopeWorkspace, "This workspace", "Application Settings"))...)
+	}
+	return fields
 }
 
-func capabilityReadOnly(id, label, body, description string) *ui.FieldState {
-	field := ui.TextAreaFieldState(id, label, boundedCapabilityText(body), description)
-	field.ReadOnly, field.Rows = true, 8
-	return field
+// skillUse are the choices for when agents load a skill.
+var skillUse = []ui.FormOption{{ID: "automatic", Label: "Automatic"}, {ID: "manual", Label: "When asked"}, {ID: "disabled", Label: "Off"}}
+
+const skillUseHelp = "Automatic: when a task fits it. When asked: only after you name the skill."
+
+func (c *capabilityCatalog) skillControls(entry captypes.Entry) []*ui.FieldState {
+	mode := mapDefault(c.model.capabilities.Skills[c.id].Mode, "automatic")
+	if c.turnedOff(c.id) {
+		mode = "disabled"
+	}
+	if pending := c.pendingHere(); pending != nil {
+		switch {
+		case pending.Operation == "disable":
+			mode = "disabled"
+		case pending.Operation == "save-skill" && pending.Skill != nil:
+			mode = pending.Skill.Mode
+		}
+	}
+	fields := []*ui.FieldState{ui.SegmentedFieldState("mode", "Use", skillUse, mode, skillUseHelp)}
+	switch entry.State {
+	case "setup required":
+		return append(fields, fact("status", "Status", "Needs setup. "+sentence(entry.Reason))...)
+	case "unavailable":
+		return append(fields, fact("status", "Status", "Failed. "+sentence(entry.Reason))...)
+	}
+	return fields
+}
+
+func (c *capabilityCatalog) serverControls(entry captypes.Entry) []*ui.FieldState {
+	connection := c.model.capabilities.Connections[c.id]
+	on := !connection.Disabled
+	if pending := c.pendingHere(); pending != nil && (pending.Operation == "enable" || pending.Operation == "disable") {
+		on = pending.Operation == "enable"
+	}
+	fields := []*ui.FieldState{ui.BoolFieldState("use", "Use this server", on, "Agents can use the tools of a server that is on.")}
+	fields = append(fields, fact("status", "Status", c.serverStatus(entry))...)
+	if c.signingIn() {
+		fields = append(fields, fact("auth-url", "Sign-in page", c.connectionState().AuthURL)...)
+		back := ui.TextFieldState("auth-return", "Return address", "", "If the browser cannot open Crude, paste the address that it shows here.")
+		for _, field := range c.facts {
+			if field.ID == back.ID {
+				back = field // the person can be typing in it
+			}
+		}
+		fields = append(fields, back)
+	}
+	link := func(id, label, value, operation, help string) *ui.FieldState {
+		return &ui.FieldState{ID: id, Label: label, Type: ui.FieldNav, Target: "settings.capability." + operation, Columns: []string{value}, Description: help}
+	}
+	if connection.IsBuiltinWeb() {
+		return append(fields,
+			link("methods", "Search methods", c.webMethodsSummary(), "open-search-methods", "Also search with an account that you have."),
+			link("connection", "Provider keys", c.storedKeysSummary(connection), "edit", "Optional keys give better results."))
+	}
+	return append(fields, link("connection", "Connection", launchSummary(connection), "edit", "The address or program, its values and its limits."))
+}
+
+// launchSummary says what Crude opens or runs for a server. A shell receives
+// the arguments of a program only as a marker: they can hold secrets.
+func launchSummary(connection captypes.ConnectionConfig) string {
+	if connection.Transport != "stdio" {
+		return connection.URL
+	}
+	switch {
+	case connection.PackageID != "":
+		return connection.Command + " " + connection.PackageID + mapState(connection.Version != "", " "+connection.Version, "")
+	case storedArguments(connection.Args):
+		return connection.Command + " with saved arguments"
+	}
+	return strings.TrimSpace(connection.Command + " " + joinShellWords(connection.Args))
+}
+
+func (c *capabilityCatalog) storedKeysSummary(connection captypes.ConnectionConfig) string {
+	builtin, _ := captypes.Builtin(connection.Command)
+	stored := 0
+	for _, secret := range builtin.Secrets {
+		if slices.Contains(c.model.capabilitySnapshot.StoredSecrets, secret.Name) {
+			stored++
+		}
+	}
+	if stored == 0 {
+		return "None"
+	}
+	return fmt.Sprintf("%d stored", stored)
+}
+
+// serverStatus says how an installed server is and what to do next.
+func (c *capabilityCatalog) serverStatus(entry captypes.Entry) string {
+	connection, state := c.model.capabilities.Connections[entry.ID], c.stateOf(entry.ID)
+	if pending := c.pendingFor(entry.ID); pending != nil {
+		switch pending.Operation {
+		case "connect":
+			return "Connecting…"
+		case "sign-in":
+			return "Waiting for you to sign in…"
+		}
+	}
+	switch entry.State {
+	case "disabled":
+		return "Off. Agents cannot use it."
+	case "connected":
+		if count := len(state.Tools); count > 0 {
+			return "Connected. " + countLabel("It has 1 tool.", "It has %d tools.", count)
+		}
+		return "Connected."
+	case "approval required":
+		return "Needs approval. Crude did not run " + launchSummary(connection) + " yet. It runs with your permissions, so approve only a program that you trust."
+	case "setup required":
+		return "Needs setup. Enter these values in Connection: " + sentence(missingInputs(entry.Reason))
+	case "needs sign-in":
+		return "Needs sign-in. Choose Sign in and continue in your browser."
+	case "failed", "unavailable":
+		return "Failed. " + sentence(mapDefault(entry.Reason, state.Error))
+	}
+	return "Ready. It starts when an agent needs it."
+}
+
+// missingInputs keeps the names from the core's list of missing values.
+func missingInputs(reason string) string {
+	names := strings.TrimPrefix(reason, "Configure required inputs: ")
+	return strings.NewReplacer("environment ", "", "header ", "").Replace(names)
+}
+
+// pendingHere is the running request of the open item.
+func (c *capabilityCatalog) pendingHere() *captypes.Action { return c.pendingFor(c.id) }
+
+func (c *capabilityCatalog) pendingFor(id string) *captypes.Action {
+	if pending := c.model.capabilityPending; pending != nil && pending.ID == id && pending.Kind == c.kind {
+		return pending
+	}
+	return nil
+}
+
+func (c *capabilityCatalog) signingIn() bool {
+	state := c.connectionState()
+	return state.AuthPending && state.AuthURL != ""
+}
+
+// applyFact sends a switch of the overview at once.
+func (c *capabilityCatalog) applyFact(id string) ui.EventResult {
+	field := c.form.Field(id)
+	if field == nil {
+		return c.changed()
+	}
+	value := field.FieldState().Value.String()
+	switch id {
+	case "use":
+		return c.submit(captypes.Action{Operation: mapState(value == "on", "enable", "disable"), Kind: c.kind, ID: c.id})
+	case "mode":
+		if value == "disabled" {
+			return c.submit(captypes.Action{Operation: "disable", Kind: c.kind, ID: c.id})
+		}
+		skill, installed := c.model.capabilities.Skills[c.id]
+		if !installed {
+			return c.changed()
+		}
+		skill.Mode, skill.Disabled = value, false
+		return c.submit(captypes.Action{Operation: "save-skill", Kind: c.kind, ID: c.id, Skill: &skill})
+	}
+	return c.changed()
+}
+
+// capabilityStep is the one thing to do next for a server.
+type capabilityStep struct{ label, operation string }
+
+func (c *capabilityCatalog) nextStep(entry captypes.Entry) capabilityStep {
+	if c.kind != captypes.KindMCP || !entry.Installed {
+		return capabilityStep{}
+	}
+	switch entry.State {
+	case "connected", "disabled":
+		return capabilityStep{}
+	case "approval required":
+		return capabilityStep{"Approve and connect", "approve"}
+	case "setup required", "unavailable":
+		return capabilityStep{"Set up", "edit"}
+	case "needs sign-in":
+		return capabilityStep{"Sign in", "sign-in"}
+	case "failed":
+		return capabilityStep{"Try again", "connect"}
+	}
+	return capabilityStep{"Connect", "connect"}
+}
+
+// approve lets a local program run and connects to it. The page shows the
+// exact program beside this command.
+func (c *capabilityCatalog) approve() ui.EventResult {
+	connection, ok := captypes.Clone(c.model.capabilities).Connections[c.id]
+	if !ok {
+		return c.changed()
+	}
+	connection.LaunchApproved = true
+	return c.submit(
+		captypes.Action{Operation: "save-connection", Kind: c.kind, ID: c.id, Connection: &connection},
+		captypes.Action{Operation: "connect", Kind: c.kind, ID: c.id})
+}
+
+func (c *capabilityCatalog) finishSignIn() ui.EventResult {
+	address := ""
+	if field := c.form.Field("auth-return"); field != nil {
+		address = strings.TrimSpace(field.FieldState().Value.String())
+	}
+	if address == "" {
+		c.setMessage("Paste the return address first.", ui.ColorWarning)
+		c.form.FocusField("auth-return")
+		c.owner.focusID(c.form.ID())
+		return c.changed()
+	}
+	return c.submit(captypes.Action{Operation: "auth-return", Kind: c.kind, ID: c.id, Content: address})
+}
+
+func (c *capabilityCatalog) detailActions() []ui.ActionBarButton {
+	entry := c.entry()
+	if c.detailPage == pageReview {
+		return []ui.ActionBarButton{primaryButton(c.reviewCommand(), "confirm-acquisition"), capabilityButton("Cancel", "back")}
+	}
+	if !entry.Installed {
+		if entry.State == "unsupported" {
+			return nil
+		}
+		return []ui.ActionBarButton{primaryButton("Install", "install")}
+	}
+	if c.kind == captypes.KindSkill {
+		return c.skillActions(entry)
+	}
+	return c.serverActions(entry)
+}
+
+// reviewCommand is what the open review leads to.
+func (c *capabilityCatalog) reviewCommand() string {
+	return mapState(c.acquisition != nil && c.acquisition.Operation == "update", "Update", "Install")
+}
+
+func (c *capabilityCatalog) skillActions(entry captypes.Entry) []ui.ActionBarButton {
+	if c.detailPage != pageOverview {
+		if entry.Managed {
+			return []ui.ActionBarButton{capabilityButton("Make a copy to edit", "make-local-copy")}
+		}
+		return []ui.ActionBarButton{capabilityButton("Open in editor", "open-file")}
+	}
+	var buttons []ui.ActionBarButton
+	if c.updatable(entry) {
+		buttons = append(buttons, capabilityButton("Check for update", "update"))
+	}
+	if entry.Managed {
+		buttons = append(buttons, capabilityButton("Make a copy", "make-local-copy"))
+	} else {
+		buttons = append(buttons, capabilityButton("Change folder", "edit"))
+	}
+	return append(buttons, c.removeButton()...)
+}
+
+func (c *capabilityCatalog) serverActions(entry captypes.Entry) []ui.ActionBarButton {
+	var buttons []ui.ActionBarButton
+	if c.item != "" {
+		add := capabilityButton("Add to chat", "stage-context")
+		add.Enabled = c.itemReady()
+		return []ui.ActionBarButton{primaryButton("Read", mapState(c.detailPage == pagePrompts, "prompt", "resource")), add}
+	}
+	if c.detailPage == webSearchPage {
+		return c.webSearchActions()
+	}
+	if c.signingIn() && c.detailPage == pageOverview {
+		buttons = append(buttons, primaryButton("Open sign-in page", "open-auth-url"), capabilityButton("Finish sign-in", "auth-return"))
+	} else if step := c.nextStep(entry); step.operation != "" {
+		buttons = append(buttons, primaryButton(step.label, step.operation))
+	}
+	connected := entry.State == "connected"
+	switch c.detailPage {
+	case pageTools:
+		if connected {
+			buttons = append(buttons, capabilityButton("Refresh", "refresh-tools"))
+		}
+		return buttons
+	case pageOverview:
+	default:
+		return buttons
+	}
+	if connected {
+		buttons = append(buttons, capabilityButton("Disconnect", "disconnect"))
+		if c.model.capabilities.Connections[c.id].Auth == "oauth" {
+			buttons = append(buttons, capabilityButton("Sign out", "sign-out"))
+		}
+	}
+	if c.updatable(entry) {
+		buttons = append(buttons, capabilityButton("Check for update", "update"))
+	}
+	return append(buttons, c.removeButton()...)
+}
+
+func (c *capabilityCatalog) removeButton() []ui.ActionBarButton {
+	switch {
+	case c.inherited(c.id):
+		return []ui.ActionBarButton{capabilityButton("Use Application settings", "reset-inherited")}
+	case !c.removable(c.id):
+		return nil
+	}
+	return []ui.ActionBarButton{dangerButton("Remove", "remove")}
+}
+
+// updatable reports an item whose source can have a newer version under the
+// same identity. A package has its version in its identity, and a pinned
+// repository changes only with its pin.
+func (c *capabilityCatalog) updatable(entry captypes.Entry) bool {
+	source, ok := c.model.capabilities.Sources[entry.Source]
+	switch {
+	case !ok || source.Disabled:
+		return false
+	case source.Kind == "repository":
+		return source.Revision != entry.Version
+	}
+	return entry.PackageType == "" && source.Kind != "local"
+}
+
+// ---- Tools, resources and prompts ----------------------------------------
+
+// syncItems projects what the server offered on the open tab.
+func (c *capabilityCatalog) syncItems() {
+	state := c.connectionState()
+	c.filter.SetPlaceholder(mapState(c.detailPage == webSearchPage, "Search methods", "Search "+c.detailPage))
+	match := textsearch.CompileFilter(c.filter.Value())
+	var rows []ui.TableRow
+	add := func(id string, payload any, about, name string, facts ...string) {
+		if !match.MatchRow(append(facts, id, name, about)...) {
+			return
+		}
+		cells := []ui.TableCell{{Text: name}}
+		for _, text := range facts {
+			cells = append(cells, ui.TableCell{Text: strings.Join(strings.Fields(text), " "), Role: ui.ColorMuted})
+		}
+		rows = append(rows, ui.TableRow{ID: id, Payload: payload, Cells: cells})
+	}
+	var labels []string
+	switch c.detailPage {
+	case pageTools:
+		labels = []string{"Tool", "Use"}
+		if slices.ContainsFunc(state.Tools, func(tool captypes.Tool) bool { return effectLabel(tool.Effect) != "" }) {
+			labels = append(labels, "Can")
+		}
+		grants := c.model.capabilities.Connections[c.id].Grants
+		for _, tool := range state.Tools {
+			facts := []string{mapState(grants[tool.OriginalName].Disabled, "Off", "On"), effectLabel(tool.Effect)}
+			add(tool.OriginalName, tool, tool.Description, tool.OriginalName, facts[:len(labels)-1]...)
+		}
+	case pageResources:
+		labels = []string{"Resource", "Type"}
+		for _, resource := range state.Resources {
+			add(resource.URI, resource, resource.Description, mapDefault(resource.Name, resource.URI), resource.MIMEType)
+		}
+	case pagePrompts:
+		labels = []string{"Prompt", "Asks for"}
+		for _, prompt := range state.Prompts {
+			var names []string
+			for _, argument := range prompt.Arguments {
+				names = append(names, argument.Name)
+			}
+			add(prompt.Name, prompt, prompt.Description, prompt.Name, strings.Join(names, ", "))
+		}
+	case webSearchPage:
+		labels = []string{"Account", "Model", "Status"}
+		for _, route := range c.savedWebSearchRoutes() {
+			add(route.ID, route, "", c.webRouteAccountLabel(route), c.webRouteModelLabel(route), c.webRouteStatus(route))
+		}
+	}
+	columns := make([]ui.TableColumn, len(labels))
+	for i, label := range labels {
+		columns[i] = ui.TableColumn{ID: strings.ToLower(label), Label: label}
+	}
+	c.items.SetColumns(columns)
+	c.items.SetRows(rows)
+	c.caption.width = 0
+	c.restoreRow(c.items, c.views[c.viewKey()])
+}
+
+var toolEffects = []ui.FormOption{{ID: "", Label: "Not set"}, {ID: "read", Label: "Read"}, {ID: "write", Label: "Change"}, {ID: "delete", Label: "Delete"}, {ID: "execute", Label: "Run programs"}, {ID: "communication", Label: "Send messages"}}
+
+// effectLabel says what a tool can do. It is empty until a person set it.
+func effectLabel(effect captypes.Effect) string {
+	for _, option := range toolEffects[1:] {
+		if option.ID == string(effect) {
+			return option.Label
+		}
+	}
+	return ""
+}
+
+func (c *capabilityCatalog) emptyItems() (title, body string) {
+	noun := c.detailPage
+	switch {
+	case c.filter.Value() != "":
+		return "No matches", "Clear the search to see everything."
+	case c.detailPage == webSearchPage:
+		return "No account methods yet", "Free engines and provider keys search already. Choose Add method to also search with an account."
+	case c.entry().State == "connected":
+		return "No " + noun, "This server has none."
+	}
+	return "No " + noun + " yet", "Connect this server to see its " + noun + "."
+}
+
+// openRow opens the selected row of a tab.
+func (c *capabilityCatalog) openRow() ui.EventResult {
+	row, ok := c.items.Selected()
+	if !ok || !c.collection() {
+		return c.changed()
+	}
+	switch value := row.Payload.(type) {
+	case captypes.WebSearchRoute:
+		return c.webRouteOperation("edit-route", nil)
+	case captypes.Tool:
+		return c.beginGrant(value)
+	case captypes.Resource, captypes.Prompt:
+		c.saveListState()
+		c.item = row.ID
+		c.setMessage("", ui.ColorMuted)
+		c.form.SetForm(c.itemForm(), "", "")
+		c.form.Scroll().ScrollTo(0)
+		c.form.FocusFirst()
+		c.syncReader()
+		c.actions()
+		c.focusContent()
+		// Reading needs no input here. Anything else waits for Read.
+		if prompt, asks := value.(captypes.Prompt); c.entry().State == "connected" && (!asks || len(prompt.Arguments) == 0) {
+			return c.fetchItem()
+		}
+	}
+	return c.changed()
+}
+
+// toolRowActions adds the commands of tools to their menu.
+func (c *capabilityCatalog) toolRowActions(rows []ui.TableRow, add addRowAction) {
+	for _, on := range []bool{true, false} {
+		var names []string
+		for _, row := range rows {
+			if tool, ok := row.Payload.(captypes.Tool); ok && c.model.capabilities.Connections[c.id].Grants[tool.OriginalName].Disabled == on {
+				names = append(names, tool.OriginalName)
+			}
+		}
+		if len(names) > 0 {
+			add(mapState(on, "Turn on", "Turn off"), func() ui.EventResult { return c.switchTools(names, on) })
+		}
+	}
+}
+
+// switchTools turns tools of the open server on or off in one save.
+func (c *capabilityCatalog) switchTools(names []string, on bool) ui.EventResult {
+	connection, ok := captypes.Clone(c.model.capabilities).Connections[c.id]
+	if !ok {
+		return c.changed()
+	}
+	if connection.Grants == nil {
+		connection.Grants = make(map[string]captypes.ToolGrant)
+	}
+	for _, name := range names {
+		grant := connection.Grants[name]
+		grant.Disabled = !on
+		if grant == (captypes.ToolGrant{}) {
+			delete(connection.Grants, name)
+		} else {
+			connection.Grants[name] = grant
+		}
+	}
+	return c.submit(captypes.Action{Operation: "save-connection", Kind: c.kind, ID: c.id, Connection: &connection})
+}
+
+func (c *capabilityCatalog) openResource() (captypes.Resource, bool) {
+	for _, resource := range c.connectionState().Resources {
+		if c.detailPage == pageResources && resource.URI == c.item {
+			return resource, true
+		}
+	}
+	return captypes.Resource{URI: c.item}, false
+}
+
+func (c *capabilityCatalog) openPrompt() (captypes.Prompt, bool) {
+	for _, prompt := range c.connectionState().Prompts {
+		if c.detailPage == pagePrompts && prompt.Name == c.item {
+			return prompt, true
+		}
+	}
+	return captypes.Prompt{Name: c.item}, false
+}
+
+func (c *capabilityCatalog) itemName() string {
+	if resource, ok := c.openResource(); ok {
+		return mapDefault(resource.Name, resource.URI)
+	}
+	return c.item
+}
+
+// itemForm holds the inputs of the open resource or prompt. It stays while
+// the server refreshes, so typed text is never lost.
+func (c *capabilityCatalog) itemForm() *ui.FormModel {
+	key := c.viewKey()
+	if form := c.forms[key]; form != nil {
+		return form
+	}
+	var fields []*ui.FieldState
+	if c.detailPage == pagePrompts {
+		prompt, _ := c.openPrompt()
+		for _, argument := range prompt.Arguments {
+			field := ui.TextFieldState("argument/"+argument.Name, sentenceLabel(argument.Name), "", mapDefault(argument.Description, "A value for this prompt."))
+			field.Required = argument.Required
+			fields = append(fields, field)
+		}
+	} else {
+		field := ui.TextFieldState("uri", "Address", c.item, "Change it to read another resource of this server.")
+		field.Required = true
+		fields = append(fields, field)
+	}
+	form := formModel(fields...)
+	c.forms[key] = form
+	return form
+}
+
+func (c *capabilityCatalog) itemInputs() []*ui.FieldState {
+	if form := c.forms[c.viewKey()]; form != nil {
+		return form.Fields()
+	}
+	return nil
+}
+
+// sentenceLabel writes a parameter name as a label: "repo_name" is "Repo name".
+func sentenceLabel(name string) string {
+	words := strings.Join(strings.FieldsFunc(name, func(r rune) bool { return r == '_' || r == '-' }), " ")
+	if words == "" {
+		return name
+	}
+	return strings.ToUpper(words[:1]) + words[1:]
+}
+
+func (c *capabilityCatalog) fetchItem() ui.EventResult {
+	form := c.forms[c.viewKey()]
+	if c.item == "" || form == nil {
+		return c.changed()
+	}
+	form.ValidateAll()
+	if form.AnyErrors() {
+		c.setMessage("Enter the marked values first.", ui.ColorWarning)
+		return c.changed()
+	}
+	action := captypes.Action{Operation: "resource", Kind: c.kind, ID: c.id}
+	if c.detailPage == pagePrompts {
+		action.Operation, action.Content, action.Arguments = "prompt", c.item, make(map[string]string)
+		for _, field := range form.Fields() {
+			action.Arguments[strings.TrimPrefix(field.ID, "argument/")] = field.Value.String()
+		}
+	} else {
+		action.Content = form.Field("uri").Value.String()
+	}
+	return c.submit(action)
+}
+
+// itemReady reports a fetched text that belongs to the current inputs.
+func (c *capabilityCatalog) itemReady() bool {
+	preview, ok := c.preview[c.viewKey()]
+	return ok && preview.usable() && reflect.DeepEqual(preview.draft, formDraftBytes(c.forms[c.viewKey()])) &&
+		reflect.DeepEqual(preview.entity, c.entityBytes(c.id))
+}
+
+func (c *capabilityCatalog) addToChat() ui.EventResult {
+	if !c.itemReady() {
+		c.setMessage("Choose Read first. The text must match these values.", ui.ColorWarning)
+		return c.changed()
+	}
+	preview := c.preview[c.viewKey()]
+	return c.submit(captypes.Action{Operation: "stage-context", Kind: c.kind, ID: c.id, Content: preview.content,
+		Arguments: map[string]string{"operation": preview.action.Operation, "source": preview.action.Content, "sequence": fmt.Sprint(preview.sequence)}})
+}
+
+// ---- Text: instructions, files, log and results --------------------------
+
+// capabilityTree is the file list of a skill. Tab continues to the file.
+type capabilityTree struct {
+	*ui.Tree
+	owner *capabilityCatalog
+}
+
+func (tree *capabilityTree) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	c := tree.owner
+	if event.IsKey() && event.Key.Code == tea.KeyTab {
+		if event.Key.Mod.Contains(tea.ModShift) {
+			c.beforeContent()
+		} else {
+			c.owner.focusID(c.reader.ID())
+		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	}
+	return tree.Tree.Handle(ctx, event)
+}
+
+func (c *capabilityCatalog) syncFiles() {
+	paths := c.files[c.id]
+	items := make([]ui.TreeItem, 0, len(paths))
+	selected := 0
+	for i, path := range paths {
+		items = append(items, ui.TreeItem{ID: path, Label: path, Payload: path})
+		if path == c.openPath() {
+			selected = i
+		}
+	}
+	c.tree.SetItems(items)
+	if len(items) > 0 {
+		c.tree.SelectIndex(selected)
+	}
+}
+
+// openPath is the file that the reader shows.
+func (c *capabilityCatalog) openPath() string {
+	if c.detailPage == pageFiles {
+		return mapDefault(c.views[c.viewKey()].selected, "SKILL.md")
+	}
+	return "SKILL.md"
+}
+
+// readFile shows a file of the open skill and reads it when it is not here.
+func (c *capabilityCatalog) readFile(path string) ui.EventResult {
+	if path == "" {
+		return c.changed()
+	}
+	key := c.viewKey()
+	if c.detailPage == pageFiles {
+		state := c.views[key]
+		state.selected = path
+		c.views[key] = state
+	}
+	c.syncReader()
+	if _, ok := c.preview[c.fileKey(path)]; ok {
+		return c.changed()
+	}
+	return c.later(captypes.Action{Operation: "read-file", Kind: c.kind, ID: c.id, Content: path})
+}
+
+func (c *capabilityCatalog) fileKey(path string) string { return "file/" + c.id + "/" + path }
+
+// syncReader shows the text of the open page. Text that refreshes in place
+// keeps the reader's scroll.
+func (c *capabilityCatalog) syncReader() {
+	key, text := c.viewKey(), ""
+	switch {
+	case c.detailPage == pageOverview:
+		c.showOverview(c.entry())
+		return
+	case c.item != "":
+		text = "Choose Read to see the text here."
+		if preview, ok := c.preview[key]; ok {
+			text = preview.text()
+		} else if c.pendingHere() != nil {
+			text = "Reading…"
+		}
+	case c.detailPage == pageInstructions || c.detailPage == pageFiles:
+		path := c.openPath()
+		key += "/" + path
+		text = "Reading " + path + "…"
+		if preview, ok := c.preview[c.fileKey(path)]; ok {
+			text = preview.text()
+		}
+		if c.markdownFile() {
+			c.document.show(key, text, "", "", "")
+			return
+		}
+	case c.detailPage == pageLog:
+		text = c.logText()
+	case c.detailPage == webSearchPage:
+		text = c.webSearchText()
+	default:
+		return
+	}
+	if c.readerKey == key && c.reader.Value() == text {
+		return
+	}
+	offset := 0
+	if c.readerKey == key {
+		offset = c.reader.ScrollOffset()
+	}
+	c.readerKey = key
+	c.reader.SetValue(text)
+	c.reader.SetCursorFlat(0)
+	c.reader.SetScrollOffset(offset)
+}
+
+func (c *capabilityCatalog) markdownFile() bool {
+	return c.detailPage == pageInstructions || c.detailPage == pageFiles && catalog.Current().PreviewForPath(c.openPath()) == catalog.PreviewMarkdown
+}
+
+func (c *capabilityCatalog) readerID() ui.ComponentID {
+	if c.markdownFile() || c.detailPage == pageOverview {
+		return c.document.ID()
+	}
+	return c.reader.ID()
+}
+
+// logText is what the server reported since Crude started.
+func (c *capabilityCatalog) logText() string {
+	state := c.connectionState()
+	var parts []string
+	if state.Error != "" {
+		parts = append(parts, "Last problem\n"+sentence(state.Error))
+	}
+	if len(state.Logs) > 0 {
+		parts = append(parts, "Messages\n"+strings.Join(state.Logs, "\n"))
+	}
+	if output := strings.TrimSpace(state.Stderr); output != "" {
+		parts = append(parts, "Program output\n"+output)
+	}
+	if len(parts) == 0 {
+		return "Nothing yet. Messages appear here after this server connects."
+	}
+	return boundedCapabilityText(strings.Join(parts, "\n\n"))
 }
 
 func boundedCapabilityText(body string) string {
@@ -570,607 +933,48 @@ func boundedCapabilityText(body string) string {
 	for end > 0 && !utf8.RuneStart(body[end]) {
 		end--
 	}
-	return body[:end] + "\n[Preview truncated at 128 KiB]"
+	return body[:end] + "\n[The text continues. Crude shows the first 128 KiB.]"
 }
 
-func (catalog *capabilityCatalog) buildDetailForm() *ui.FormModel {
-	model, entry := catalog.owner.model, catalog.entry()
-	if catalog.detailPage == "acquisition" && catalog.acquisition != nil {
-		preview := catalog.acquisition
-		body := fmt.Sprintf("Operation: %s\nIdentity: %s\nPublisher: %s\nSource: %s\nSource location: %s\nRevision: %s\nDigest: %s\nScope: %s\n\nRequirements\n%s\n\nAccess\n%s\n\nInstallation never starts a server, executes scripts or grants tool access. Removal keeps authored files and other workspaces. Changed source, revision or binding requires a new review.", preview.Operation, preview.ID, preview.Candidate.Publisher, preview.Source.Name, preview.Source.Location, preview.Candidate.Version, preview.Candidate.Digest, preview.Scope, strings.Join(preview.Requirements, "\n"), strings.Join(preview.RequestedAccess, "\n"))
-		if preview.Existing != nil {
-			body += fmt.Sprintf("\n\nPrevious binding\nRevision: %s\nDigest: %s\nOrigin: %s", preview.Existing.Version, preview.Existing.Digest, preview.Existing.Origin)
-		}
-		return formModel(capabilityReadOnly("acquisition", "Exact installation preview", body, "Review all details before confirming. Back cancels without installation."))
-	}
-	if catalog.kind == captypes.KindSkill {
-		skill := model.capabilities.Skills[catalog.id]
-		switch catalog.detailPage {
-		case "instructions":
-			return formModel(capabilityReadOnly("preview", "Instructions", "Choose Read instructions to open SKILL.md.", "Installed instructions are read-only."))
-		case "files":
-			return formModel(ui.TextFieldState("file", "Relative file", "SKILL.md", "Enter a path inside the skill folder."), capabilityReadOnly("preview", "File preview", "List files, select a file, then Read file. No scripts run while browsing.", "Managed artifacts require Make local copy before editing."))
-		case "access":
-			return formModel(ui.SelectFieldState("mode", "Invocation", mapDefault(skill.Mode, "automatic"), []ui.FormOption{{ID: "automatic", Label: "Automatic"}, {ID: "manual", Label: "Manual only"}, {ID: "disabled", Label: "Disabled"}}, "This changes the selected scope's default, not execution permission."), capabilityReadOnly("access", "Effective access", fmt.Sprintf("Scope: %s\nState: %s\nReason: %s\n\nSkills load instructions, not executable authority. Scripts still require normal command permissions. Disabling cannot remove instructions already loaded by an agent. /skills opens the searchable activation modal.", model.capabilityScope(), entry.State, entry.Reason), ""))
-		case "versions":
-			return formModel(capabilityReadOnly("versions", "Selected immutable version", fmt.Sprintf("Identity: %s\nSource: %s\nRevision: %s\nDigest: %s\nScope: %s\n\nRefresh Discover explicitly before reviewing a source update. Update previews the exact new source revision and current binding before publication. Existing agent context keeps its attributed loaded version; disabling does not erase it.", skill.ID, skill.Source, skill.Version, skill.Digest, model.capabilityScope()), ""))
-		default:
-			return formModel(capabilityReadOnly("overview", "Provenance and availability", fmt.Sprintf("Identity: %s\nName: %s\nDescription: %s\nSource: %s\nPublisher: %s\nRevision: %s\nDigest: %s\nOrigin: %s\nSelected scope: %s\nDirectory: %s\nManaged: %t\nInvocation: %s\nState: %s\nReason: %s\n\nRemoval unregisters this identity; authored files and other workspaces remain intact.", entry.ID, entry.Name, entry.Description, entry.Source, entry.Publisher, entry.Version, entry.Digest, entry.Origin, model.capabilityScope(), entry.Path, entry.Managed, skill.Mode, entry.State, entry.Reason), ""))
-		}
-	}
-	connection, state := model.capabilities.Connections[catalog.id], catalog.connectionState()
-	switch catalog.detailPage {
-	case "connection":
-		if connection.IsBuiltinWeb() {
-			return formModel(capabilityReadOnly("connection", "Search options", catalog.builtinWebSummary(), ""))
-		}
-		fields := []*ui.FieldState{capabilityReadOnly("connection", "Saved connection", fmt.Sprintf("Transport: %s\nEndpoint: %s\nExecutable: %s\nArguments: %q\nWorking directory: %s\nAuthentication: %s\nTimeout: %d seconds\nState: %s\nCached discovery: %t\n\nChoose Test to check your changes. Choose Save connection to keep them.", connection.Transport, connection.URL, connection.Command, connection.Args, connection.Directory, connection.Auth, connection.TimeoutSeconds, state.State, state.Cached), "")}
-		if connection.Auth == "oauth" {
-			fields = append(fields, capabilityReadOnly("auth-url", "Sign-in URL", state.AuthURL, "Open this link to sign in. Paste the return URL below."), ui.TextFieldState("auth-return", "Authorization return", "", "Consumed only by Auth return; never copied to logs or previews."))
-		}
-		return formModel(fields...)
-	case webSearchPage:
-		if connection.IsBuiltinWeb() {
-			return catalog.webSearchPageForm()
-		}
-		return formModel(capabilityReadOnly("schema", "Search methods", "Only Crude's built-in web connection has search methods.", ""))
-	case "tools", "access":
-		return formModel(capabilityReadOnly("schema", "Tool schema and effective access", "Select a tool. Choose Tool access to switch it off or set its effect.", "MCP writes are outside native file ownership and undo unless explicitly integrated."))
-	case "resources":
-		return formModel(ui.TextFieldState("uri", "Resource URI", "", "Select a resource or enter its exact URI."), capabilityReadOnly("preview", "Resource preview", "Fetch preview reads explicitly. Stage context attaches only a successfully fetched preview to the owning composer.", ""))
-	case "prompts":
-		return formModel(capabilityReadOnly("preview", "Prompt preview", "Select a prompt to enter its arguments, then Fetch preview. It is never executed or submitted by browsing.", ""))
-	case "activity":
-		return formModel(capabilityReadOnly("activity", "Redacted activity", catalog.activityText(), "Read-only logs. Credentials and authorization return payloads are never shown here."))
-	default:
-		if connection.IsBuiltinWeb() {
-			return formModel(capabilityReadOnly("overview", "Search options", catalog.builtinWebSummary(), ""))
-		}
-		return formModel(capabilityReadOnly("overview", "Connection identity and availability", fmt.Sprintf("Identity: %s\nName: %s\nDescription: %s\nSource: %s\nPublisher: %s\nRevision: %s\nOrigin: %s\nSelected scope: %s\nConnection: %s\nCached discovery: %t\nReason: %s\n\nCoverage: managed stdio and Streamable HTTP; endpoint-bound OAuth; bounded tools/resources/prompts discovery; schema-change review; text, structured and image tool results; progress, timeouts and cancellation. Resource/prompt composer previews are text-only. A supported tool can ask you to fill in a form. You choose whether to send the answers. Crude does not offer URL forms, sampling, task extensions, remote channels or rich MCP apps.\n\nSelection is not approval. Unknown effects or changed schemas fail closed. External writes are outside native file ownership and undo.", entry.ID, entry.Name, entry.Description, entry.Source, entry.Publisher, entry.Version, entry.Origin, model.capabilityScope(), state.State, state.Cached, entry.Reason), ""))
-	}
+// capabilityPreview is a text that the person asked for, with the inputs and
+// the registration it was read from.
+type capabilityPreview struct {
+	action        captypes.Action
+	content       string
+	sequence      uint64
+	draft, entity []byte
 }
 
-func (catalog *capabilityCatalog) builtinWebSummary() string {
-	summary := "Search the web and read pages. Free engines work without an account."
-	if catalog.owner.model.capabilities.Connections[catalog.id].Disabled {
-		summary = "Web search and fetch is off. Choose Enable to use it."
-	}
-	var on []string
-	off := 0
-	for _, route := range catalog.savedWebSearchRoutes() {
-		if route.Disabled {
-			off++
-			continue
-		}
-		label := catalog.webRouteAccountLabel(route)
-		if route.Model != "" {
-			label += " · " + route.Model
-		}
-		on = append(on, label)
-	}
-	methods := "Free engines and provider keys"
-	if len(on) > 0 {
-		methods += ", " + strings.Join(on, ", ")
-	}
-	if off > 0 {
-		methods += fmt.Sprintf(" (%d off)", off)
-	}
-	return "Search methods: " + methods + "\n\n" + summary + " Every search method runs at the same time. Pages that more methods find rank first. Choose Search methods to add an account."
-}
-
-func (catalog *capabilityCatalog) activityText() string {
-	state := catalog.connectionState()
-	return boundedCapabilityText(fmt.Sprintf("State: %s\nCached: %t\nFailure: %s\nObserved fingerprint: %s\n\n%s", state.State, state.Cached, state.Error, state.Fingerprint, strings.Join(state.Logs, "\n")))
-}
-
-func (catalog *capabilityCatalog) syncDetailRows() {
-	if !catalog.detail || catalog.edit != "" {
-		return
-	}
-	state := catalog.connectionState()
-	if catalog.kind == captypes.KindSkill {
-		if catalog.detailPage == "overview" {
-			if form := catalog.forms[catalog.viewKey()]; form != nil {
-				fresh := catalog.buildDetailForm()
-				form.Field("overview").Value = fresh.Field("overview").Value
-			}
-		}
-		if catalog.detailPage == "files" {
-			items := make([]ui.TreeItem, 0, len(catalog.files[catalog.id]))
-			for _, path := range catalog.files[catalog.id] {
-				items = append(items, ui.TreeItem{ID: path, Label: path, Depth: strings.Count(path, "/"), Payload: path})
-			}
-			catalog.tree.SetItems(items)
-		}
-		return
-	}
-	if form := catalog.forms[catalog.viewKey()]; form != nil {
-		if slices.Contains([]string{"overview", "connection", "activity"}, catalog.detailPage) {
-			fresh := catalog.buildDetailForm()
-			for _, field := range form.Fields() {
-				if field.ReadOnly {
-					if updated := fresh.Field(field.ID); updated != nil {
-						field.Value = updated.Value
-					}
-				}
-			}
-		}
-		if field := form.Field("activity"); field != nil {
-			field.Value = ui.StringValue(catalog.activityText())
-			if control := catalog.form.Field(field.ID); control != nil {
-				control.Sync()
-			}
-		}
-		if field := form.Field("auth-url"); field != nil {
-			field.Value = ui.StringValue(state.AuthURL)
-			if control := catalog.form.Field(field.ID); control != nil {
-				control.Sync()
-			}
-		}
-	}
-	query := catalog.filter.Value()
-	match := textsearch.CompileFilter(query)
-	var rows []ui.TableRow
-	add := func(id, name, description, status string, payload any) {
-		if !match.MatchRow(id, name, description, status) {
-			return
-		}
-		rows = append(rows, ui.TableRow{ID: id, Payload: payload, Cells: []ui.TableCell{{Text: name}, {Text: description, Role: ui.ColorMuted}, {Text: status, Role: ui.ColorMuted}}})
-	}
-	switch catalog.detailPage {
-	case "tools", "access":
-		for _, tool := range state.Tools {
-			add(tool.Name, tool.OriginalName, tool.Description, mapDefault(tool.Reason, string(tool.Effect)+" · "+tool.Scope), tool)
-		}
-	case "resources":
-		for _, resource := range state.Resources {
-			add(resource.URI, resource.Name, resource.URI, resource.MIMEType, resource)
-		}
-	case "prompts":
-		for _, prompt := range state.Prompts {
-			add(prompt.Name, prompt.Name, prompt.Description, fmt.Sprintf("%d arguments", len(prompt.Arguments)), prompt)
-		}
-	case webSearchPage:
-		if !catalog.builtinWebOpen() {
-			return
-		}
-		catalog.syncWebSearchRows(add)
-	default:
-		return
-	}
-	stored := catalog.views[catalog.viewKey()]
-	if catalog.detailPage != webSearchPage {
-		catalog.browse.SetColumns([]ui.TableColumn{{ID: "name", Label: "Name"}, {ID: "description", Label: "Description"}, {ID: "access", Label: mapState(state.Cached, "Cached / unverified", "Access / type")}})
-	}
-	catalog.browse.SetRows(rows)
-	for index, row := range rows {
-		if row.ID == stored.selected {
-			catalog.browse.SelectIndex(index)
-			break
-		}
-	}
-	catalog.browse.Scroll().ScrollTo(stored.offset)
-	if catalog.detailPage == webSearchPage {
-		catalog.refreshWebSearchDetail()
-		if control := catalog.form.Field("search-method"); control != nil {
-			control.Sync()
-		}
-		return
-	}
-	if (catalog.detailPage == "tools" || catalog.detailPage == "access") && stored.inspected != "" {
-		form := catalog.forms[catalog.viewKey()]
-		if form == nil || form.Field("schema") == nil {
-			return
-		}
-		body := fmt.Sprintf("Tool %s is no longer observed on this connection. Refresh live discovery before reviewing access; an earlier schema or grant is not current evidence.", stored.inspected)
-		for _, tool := range state.Tools {
-			if tool.Name == stored.inspected {
-				body = capabilityToolDetail(tool)
-				break
-			}
-		}
-		// This is a read-only projection, not a user edit. FormModel.SetValue
-		// deliberately refuses read-only fields.
-		form.Field("schema").Value = ui.StringValue(body)
-		if control := catalog.form.Field("schema"); control != nil {
-			control.Sync()
-		}
-	}
-}
-
-func capabilityToolDetail(tool captypes.Tool) string {
-	var schema any
-	text := string(tool.InputSchema)
-	if json.Unmarshal(tool.InputSchema, &schema) == nil {
-		encoded, _ := json.MarshalIndent(schema, "", "  ")
-		text = string(encoded)
-	}
-	return fmt.Sprintf("Stable name: %s\nOriginal: %s\nDescription: %s\nEffect: %s\nScope: %s\nFingerprint: %s\nEffective: %s\n\n%s", tool.Name, tool.OriginalName, tool.Description, tool.Effect, tool.Scope, tool.Fingerprint, mapDefault(tool.Reason, "On. Calls follow the current permission mode."), text)
-}
-
-func (catalog *capabilityCatalog) inspectItem() {
-	row, ok := catalog.browse.Selected()
-	if !ok {
-		catalog.message = "No cached items. Connect, then Refresh tools."
-		return
-	}
-	form := catalog.forms[catalog.viewKey()]
-	switch value := row.Payload.(type) {
-	case captypes.WebSearchRoute:
-		stored := catalog.views[catalog.viewKey()]
-		stored.inspected = value.ID
-		catalog.views[catalog.viewKey()] = stored
-		catalog.refreshWebSearchDetail()
-		if control := catalog.form.Field("search-method"); control != nil {
-			control.Sync()
-		}
-		return
-	case captypes.Tool:
-		stored := catalog.views[catalog.viewKey()]
-		stored.inspected = value.Name
-		catalog.views[catalog.viewKey()] = stored
-		form = formModel(capabilityReadOnly("schema", "Schema and tool access", capabilityToolDetail(value), "The permission mode applies to each call. A changed tool cannot use an old effect rule."))
-	case captypes.Resource:
-		form.SetValue("uri", ui.StringValue(value.URI))
-	case captypes.Prompt:
-		fields := []*ui.FieldState{capabilityReadOnly("prompt-name", "Prompt", value.Name, value.Description)}
-		for _, argument := range value.Arguments {
-			field := ui.TextFieldState("argument/"+argument.Name, argument.Name, "", argument.Description)
-			field.Required = argument.Required
-			fields = append(fields, field)
-		}
-		fields = append(fields, capabilityReadOnly("preview", "Prompt preview", "Fetch preview after entering arguments. Nothing is submitted automatically.", ""))
-		form = formModel(fields...)
-	}
-	catalog.forms[catalog.viewKey()] = form
-	delete(catalog.inputForms, catalog.viewKey())
-	catalog.form.SetForm(form, "", "")
-	delete(catalog.preview, catalog.viewKey())
-}
-
-func (catalog *capabilityCatalog) selectFile() {
-	if form := catalog.forms[catalog.viewKey()]; form != nil {
-		form.SetValue("file", ui.StringValue(catalog.tree.ActiveID()))
-	}
-}
-
-func (catalog *capabilityCatalog) detailOperation(operation string) ui.EventResult {
-	form := catalog.forms[catalog.viewKey()]
-	value := func(id string) string {
-		if form != nil {
-			if field := form.Field(id); field != nil {
-				return field.Value.String()
-			}
-		}
-		return ""
-	}
-	request := captypes.Action{Operation: operation, Kind: catalog.kind, ID: catalog.id}
-	switch operation {
-	case "read-file", "open-file":
-		request.Content = value("file")
-		if catalog.detailPage == "instructions" {
-			request.Content = "SKILL.md"
-		}
-	case "resource":
-		request.Content = value("uri")
-	case "prompt":
-		request.Content = value("prompt-name")
-		request.Arguments = make(map[string]string)
-		if form != nil {
-			form.ValidateAll()
-			if form.AnyErrors() {
-				catalog.message = "Enter required prompt arguments."
-				return catalog.changed()
-			}
-			for _, field := range form.Fields() {
-				if after, ok := strings.CutPrefix(field.ID, "argument/"); ok {
-					request.Arguments[after] = field.Value.String()
-				}
-			}
-		}
-	case "stage-context":
-		preview, ok := catalog.preview[catalog.viewKey()]
-		if !ok || !capabilityPreviewUsable(preview) || !reflect.DeepEqual(catalog.requests[preview.Sequence].draft, formDraftBytes(form)) {
-			catalog.message = "Fetch the current URI or arguments before staging context."
-			return catalog.changed()
-		}
-		request.Content = preview.Content
-		request.Arguments = map[string]string{"operation": preview.Action.Operation, "source": preview.Action.Content, "sequence": strconv.FormatUint(preview.Sequence, 10)}
-		if !reflect.DeepEqual(catalog.requests[preview.Sequence].entity, catalog.entityBytes()) {
-			catalog.message = "Connection changed; fetch a fresh preview before staging."
-			return catalog.changed()
-		}
-	case "auth-return":
-		request.Content = value("auth-return")
-	case "save-mode":
-		skill, exists := catalog.owner.model.capabilities.Skills[catalog.id]
-		if !exists {
-			catalog.message = "Install the skill before changing invocation."
-			return catalog.changed()
-		}
-		skill.Mode, skill.Disabled = value("mode"), value("mode") == "disabled"
-		request.Operation, request.Skill = "save-skill", &skill
-	}
-	if slices.Contains([]string{"resource", "prompt", "read-file", "open-file", "auth-return"}, operation) && request.Content == "" {
-		catalog.message = "Select an item or enter its exact identity first."
-		return catalog.changed()
-	}
-	return catalog.submit(request)
-}
-
-func (catalog *capabilityCatalog) submit(action captypes.Action) ui.EventResult {
-	sequence, command := catalog.owner.model.requestCapability(action)
-	if command == nil {
-		catalog.message = "Another capability operation is running; cancel it first."
-		return catalog.changed()
-	}
-	form := catalog.forms[catalog.viewKey()]
-	if catalog.edit != "" || action.Operation == "save-skill" {
-		form = catalog.owner.model.capabilityDraft
-	}
-	if action.Operation != "snapshot" {
-		catalog.requests[sequence] = capabilityViewRequest{key: catalog.viewKey(), draft: formDraftBytes(form), action: action, form: form, entity: catalog.entityBytes()}
-	}
-	catalog.actions()
-	result := catalog.changed()
-	result.Cmd = command
-	return result
-}
-
-func (catalog *capabilityCatalog) consumeResult() {
-	result := catalog.owner.model.capabilityResult
-	if result == nil || result.Sequence == catalog.resultSeen {
-		return
-	}
-	catalog.resultSeen = result.Sequence
-	request, owned := catalog.requests[result.Sequence]
-	if !owned {
-		return
-	}
-	keepRequest := false
-	defer func() {
-		if !keepRequest {
-			delete(catalog.requests, result.Sequence)
-		}
-	}()
-	if result.Err != nil {
-		catalog.message = result.Err.Error()
-		if request.action.WebSearchRoute != nil {
-			catalog.message = sentence(catalog.message)
-		}
-		if (request.action.Operation == "discover" || request.action.Operation == "search") && len(result.Entries) > 0 {
-			catalog.syncRows()
-		}
-		return
-	}
-	catalog.message = request.action.Operation + " completed"
-	switch request.action.Operation {
-	case captypes.SaveWebSearchRoute:
-		catalog.message = "Search method saved. New searches use it."
-		if catalog.edit == webRouteEditor && request.form == catalog.owner.model.capabilityDraft &&
-			reflect.DeepEqual(request.draft, formDraftBytes(catalog.owner.model.capabilityDraft)) {
-			// The saved method returns to the list, selected and shown.
-			catalog.closeEditor()
-			stored := catalog.views[string(catalog.kind)+"/"+catalog.id+"/"+webSearchPage]
-			stored.selected, stored.inspected = request.action.WebSearchRoute.ID, request.action.WebSearchRoute.ID
-			catalog.views[string(catalog.kind)+"/"+catalog.id+"/"+webSearchPage] = stored
-			catalog.detailForm(webSearchPage)
-			catalog.owner.focusID(catalog.browse.ID())
-		}
-		catalog.actions()
-		return
-	case captypes.RemoveWebSearchRoute:
-		catalog.message = "Search method removed."
-		catalog.syncDetailRows()
-		catalog.actions()
-		return
-	case captypes.TestWebSearchRoute:
-		catalog.message = result.Content
-		catalog.syncDetailRows()
-		catalog.actions()
-		return
-	}
-	if request.action.Operation == "discover" || request.action.Operation == "search" {
-		catalog.syncRows()
-		catalog.message = ""
-		if !catalog.detail && catalog.discoveryCurrent(catalog.views[catalog.viewKey()]) {
-			catalog.owner.focusID(catalog.store.ID())
-		}
-	}
-	if strings.HasPrefix(request.action.Operation, "preview-") {
-		var preview captypes.AcquisitionPreview
-		if json.Unmarshal([]byte(result.Content), &preview) != nil || preview.Token == "" || preview.ID != request.action.ID || catalog.id != preview.ID || preview.Scope != catalog.owner.model.capabilityScope() {
-			catalog.message = "Could not show the preview. Open it again before you install."
-			return
-		}
-		catalog.saveListState()
-		catalog.acquisition = &preview
-		catalog.detail = true
-		delete(catalog.forms, string(catalog.kind)+"/"+catalog.id+"/acquisition")
-		catalog.detailForm("acquisition")
-		catalog.focusDetailInput()
-		catalog.message = "Review the changes before you install."
-		return
-	}
-	if request.action.Operation == "install" || request.action.Operation == "update" {
-		catalog.acquisition = nil
-		if catalog.acquisitionReturnToStore {
-			catalog.detail, catalog.id = false, ""
-			catalog.setTabs()
-			catalog.restoreFilter()
-			catalog.syncRows()
-			catalog.owner.focusID(catalog.store.ID())
-			catalog.message = "Installed. Choose Manage to open its settings."
-		} else {
-			catalog.detailForm("overview")
-		}
-	}
-	if request.action.Operation == "test" {
-		if request.form != catalog.owner.model.capabilityDraft || !reflect.DeepEqual(request.draft, formDraftBytes(catalog.owner.model.capabilityDraft)) {
-			catalog.message = "The connection settings changed. Test them again."
-			return
-		}
-		catalog.message = "Test passed. Choose Save connection to keep these settings."
-		return
-	}
-	if request.action.Operation == "list-files" {
-		var paths []string
-		if json.Unmarshal([]byte(result.Content), &paths) != nil {
-			catalog.message = "Could not show the file list."
-			return
-		}
-		sort.Strings(paths)
-		catalog.files[request.action.ID] = paths
-		catalog.syncDetailRows()
-	}
-	if slices.Contains([]string{"read-file", "resource", "prompt"}, request.action.Operation) {
-		form := catalog.forms[request.key]
-		if form == nil || form != request.form || !reflect.DeepEqual(request.draft, formDraftBytes(form)) {
-			catalog.message = "The preview is for the earlier inputs. Choose Fetch preview again."
-			return
-		}
-		if request.key == catalog.viewKey() && !reflect.DeepEqual(request.entity, catalog.entityBytes()) {
-			catalog.message = "The connection or skill changed. Fetch the preview again."
-			return
-		}
-		catalog.preview[request.key] = *result
-		keepRequest = true
-		for sequence, prior := range catalog.requests {
-			if sequence != result.Sequence && prior.key == request.key && slices.Contains([]string{"read-file", "resource", "prompt"}, prior.action.Operation) {
-				delete(catalog.requests, sequence)
-			}
-		}
-		if field := form.Field("preview"); field != nil {
-			field.Value = ui.StringValue(capabilityResultText(*result))
-			if request.key == catalog.viewKey() {
-				if control := catalog.form.Field("preview"); control != nil {
-					control.Sync()
-				}
-			}
-		}
-		catalog.message = "Preview ready."
-		if (request.action.Operation == "resource" || request.action.Operation == "prompt") && !capabilityPreviewUsable(*result) {
-			catalog.message = "Crude cannot add this result to the conversation. Check the preview."
-		}
-	}
-	if slices.Contains([]string{"save-connection", "set-secrets", "save-skill", "save-source", "create-skill", "add-local", "import", "make-local-copy"}, request.action.Operation) {
-		if request.form != nil && catalog.owner.model.capabilityDraft == request.form && reflect.DeepEqual(request.draft, formDraftBytes(catalog.owner.model.capabilityDraft)) {
-			catalog.baseline = slices.Clone(request.draft)
-			catalog.owner.model.capabilityDraft.Commit()
-			if request.action.Connection != nil {
-				catalog.draftOriginal.Connection = request.action.Connection
-			}
-		}
-		if form := catalog.forms[request.key]; form != nil && form == request.form && reflect.DeepEqual(request.draft, formDraftBytes(form)) {
-			form.Commit()
-		}
-	}
-	if request.action.Operation == "auth-return" {
-		if form := catalog.forms[request.key]; form != nil {
-			form.SetValue("auth-return", ui.StringValue(""))
-		}
-	}
-	if request.action.Operation == "cancel" {
-		catalog.message = "Stopping this request. Changes already made will stay."
-		for sequence := range catalog.requests {
-			if _, pending := catalog.owner.model.capabilityRequests[sequence]; !pending {
-				delete(catalog.requests, sequence)
-			}
-		}
-	}
-	catalog.actions()
-}
-
-func capabilityPreviewUsable(result CapabilityResultMsg) bool {
+// usable reports a complete answer that can become part of a chat.
+func (p capabilityPreview) usable() bool {
 	var response captypes.Result
-	return result.Err == nil && json.Unmarshal([]byte(result.Content), &response) == nil && !response.IsError && !response.Unknown && len(result.Content) <= 1<<20
+	return json.Unmarshal([]byte(p.content), &response) == nil && !response.IsError && !response.Unknown && len(p.content) <= 1<<20
 }
 
-func capabilityResultText(result CapabilityResultMsg) string {
-	if result.Action.Operation == "read-file" {
-		return boundedCapabilityText(result.Content)
+func (p capabilityPreview) text() string {
+	if p.action.Operation == "read-file" {
+		return boundedCapabilityText(p.content)
 	}
 	var response captypes.Result
-	if json.Unmarshal([]byte(result.Content), &response) != nil {
-		return boundedCapabilityText(result.Content)
+	if json.Unmarshal([]byte(p.content), &response) != nil {
+		return boundedCapabilityText(p.content)
 	}
 	var body strings.Builder
 	if response.IsError {
-		body.WriteString("The server returned an error. Crude cannot add this result to the conversation.\n")
+		body.WriteString("The server returned an error. You cannot add this to a chat.\n")
 	}
 	if response.Unknown {
 		body.WriteString("Crude cannot tell if the request finished. Check the result before you try again.\n")
 	}
 	for _, content := range response.Content {
-		if content.URI != "" {
-			fmt.Fprintf(&body, "Source: %s\n", content.URI)
-		}
 		body.WriteString(content.Text)
 		if content.Data != "" {
-			fmt.Fprintf(&body, "\n[Binary content: %s; %d encoded bytes]", content.MIMEType, len(content.Data))
+			fmt.Fprintf(&body, "[A file: %s]", mapDefault(content.MIMEType, "unknown type"))
 		}
 		body.WriteString("\n")
 	}
 	if len(response.Structured) > 0 {
 		body.Write(response.Structured)
 	}
-	return boundedCapabilityText(body.String())
-}
-
-func (catalog *capabilityCatalog) beginGrant() ui.EventResult {
-	row, ok := catalog.browse.Selected()
-	tool, valid := row.Payload.(captypes.Tool)
-	if !ok || !valid || tool.Fingerprint == "" {
-		catalog.message = "Select an observed tool with a fingerprint first."
-		return catalog.changed()
-	}
-	connection := captypes.Clone(catalog.owner.model.capabilities).Connections[catalog.id]
-	grant := connection.Grants[tool.OriginalName]
-	fields := []*ui.FieldState{capabilityReadOnly("grant-tool", "Tool", tool.Name, tool.Description), capabilityReadOnly("grant-original", "Server name", tool.OriginalName, ""), capabilityReadOnly("grant-fingerprint", "Definition", tool.Fingerprint, "A changed definition cannot use this effect rule."), ui.CheckboxFieldState("grant-enabled", "Use this tool", !grant.Disabled, "Turn this tool off for this connection."), ui.SelectFieldState("grant-effect", "Tool effect", string(grant.Effect), []ui.FormOption{{ID: "", Label: "Review the call"}, {ID: "read", Label: "Read"}, {ID: "write", Label: "Write"}, {ID: "delete", Label: "Delete"}, {ID: "execute", Label: "Execute"}, {ID: "communication", Label: "Communication"}}, "Leave unclassified tools on Review the call. Choose Read only if the tool cannot make changes."), ui.TextFieldState("grant-scope", "Resource scope", grant.Scope, "For a classified tool, name the resources it can use. This does not limit the server itself.")}
-
-	catalog.edit = "grant"
-	catalog.draftOriginal = captypes.Action{Kind: captypes.KindMCP, ID: catalog.id, Connection: &connection}
-	catalog.owner.model.capabilityDraft = formModel(fields...)
-	catalog.baseline = formDraftBytes(catalog.owner.model.capabilityDraft)
-	catalog.form.SetForm(catalog.owner.model.capabilityDraft, "", "")
-	catalog.owner.focusID(catalog.form.ID())
-	catalog.actions()
-	return catalog.changed()
-}
-
-func (catalog *capabilityCatalog) grantAction() (captypes.Action, error) {
-	form := catalog.owner.model.capabilityDraft
-	value := func(id string) string { return form.Field(id).Value.String() }
-	connection := catalog.draftOriginal.Connection
-	if connection == nil || !reflect.DeepEqual(*connection, catalog.owner.model.capabilities.Connections[catalog.id]) {
-		return captypes.Action{}, fmt.Errorf("connection changed; reopen access review")
-	}
-	observed := false
-	for _, tool := range catalog.connectionState().Tools {
-		if tool.OriginalName == value("grant-original") && tool.Fingerprint == value("grant-fingerprint") {
-			observed = true
-		}
-	}
-	if !observed {
-		return captypes.Action{}, fmt.Errorf("schema changed; inspect the current fingerprint before granting")
-	}
-	effect := captypes.Effect(value("grant-effect"))
-	enabled := form.Field("grant-enabled").Value.Bool()
-	if effect != "" && (!slices.Contains([]captypes.Effect{captypes.EffectRead, captypes.EffectWrite, captypes.EffectDelete, captypes.EffectExecute, captypes.EffectCommunication}, effect) || strings.TrimSpace(value("grant-scope")) == "") {
-		return captypes.Action{}, fmt.Errorf("choose an explicit effect and non-empty resource scope")
-	}
-	copy := captypes.Clone(captypes.Settings{Connections: map[string]captypes.ConnectionConfig{catalog.id: *connection}}).Connections[catalog.id]
-	if copy.Grants == nil {
-		copy.Grants = make(map[string]captypes.ToolGrant)
-	}
-	rule := captypes.ToolGrant{Disabled: !enabled}
-	if effect != "" {
-		rule.Effect, rule.Scope, rule.Fingerprint = effect, strings.TrimSpace(value("grant-scope")), value("grant-fingerprint")
-	}
-	if rule == (captypes.ToolGrant{}) {
-		delete(copy.Grants, value("grant-original"))
-	} else {
-		copy.Grants[value("grant-original")] = rule
-	}
-	return captypes.Action{Operation: "save-connection", Kind: captypes.KindMCP, ID: catalog.id, Connection: &copy}, nil
+	return boundedCapabilityText(strings.TrimRight(body.String(), "\n"))
 }

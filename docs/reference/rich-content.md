@@ -26,8 +26,9 @@ terminal owns the grid its program paints (see [in-app terminals](in-app-termina
 | Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
 | Parameter information | Signature, then Markdown or plain documentation | `viewmodel.richReader` | Yes | Yes |
 | Problem readers (hover and **Show diagnostics**) | Plain text | `viewmodel.richReader` | Yes | — |
+| Skills and MCP overview, skill instructions and Markdown files | Publisher or installed Markdown | `shellchat.Screen` in document mode | Web links only in publisher documents | Embedded pictures from the reader or catalog |
 | Completion documentation | Markdown or plain text | `shellchat.Screen` in document mode | Yes | Yes, prepared on workers |
-| Read-only prose: operation issues, tool setup, tooltips, connection details, Board, Memory, capability catalog, code actions, navigation, inlay hints, Local History safety, remote status | Plain text | `ui.TextArea` with `SetLinks(true)` (`ui.TextReader` by default) | Yes | — |
+| Read-only prose: operation issues, tool setup, tooltips, connection details, Board, Memory, code actions, navigation, inlay hints, Local History safety, remote status | Plain text | `ui.TextArea` with `SetLinks(true)` (`ui.TextReader` by default) | Yes | — |
 | Code, diff and path views (Git review, Local History preview, replace and reviewed-edit previews, draft recovery, file picker folder name) | Source | `ui.TextArea` or `gitdiff` | No | — |
 
 Reasoning keeps images as links because it streams on a worker under a time
@@ -191,10 +192,20 @@ budget, and it shows a trace, not a document.
   delivery in its worker budget. A generation change cancels pending sends.
   The shell coalesces ready notices per surface through the existing frame
   scheduler. A cache miss at paint does not invalidate the reply's text.
+- **Live previews.** Each unfinished Markdown block keeps the measurements
+  already delivered. Visible drawings pin their pixels. Reuse is bounded by
+  32 MiB and 512 entries; a single larger result can stay until consumed.
+  Inline, diagram and general jobs include delivery in their queue budgets.
+  The SVG preview holds one worker through delivery and keeps only the
+  newest waiting edit. Replacing the drawing generation or closing the tab
+  retires stale deliveries.
 - **Notebook outputs.** A notebook admits two media jobs through delivery,
   including HTML and Plotly. The screen tracks pending work separately from
-  reusable results. Picture rows preserve geometry after eviction. Only visible
-  drawings pin pixels, and only visible figures mount interactive scenes.
+  reusable results. Picture rows, including standalone MIME formulas,
+  preserve geometry after eviction. Notebook image reuse follows the same
+  32 MiB drawing budget as live previews, across all widths, with at most
+  256 entries. Only visible drawings pin pixels, and only visible figures
+  mount interactive scenes.
   Closing the screen cancels delivery even when the shell is busy.
 - **Finished renders on disk.** The shell's private `render-cache` holds fitted
   PNG pixels, their dimensions and the inline baseline, not document source.
@@ -454,6 +465,13 @@ read: its Preview is the live editor (`markdownlive.View`, see
   without dropping the link or copy ranges. Completion renders Markdown up to 16 KiB on
   the UI goroutine and longer documentation as plain text.
 
+Catalog readers use the same picture generation as chat. Their image resolver
+accepts embedded data only. Ordinary Markdown does not fetch remote images or
+read a local path from a publisher. On explicit inspection of a public result,
+the [catalog](capabilities.md) can supply publisher metadata and an embedded
+image. Large descriptions are projected off the UI thread, with one active
+layout per reader. Width, theme and item changes invalidate old results.
+
 ## Ownership
 
 | Part | Code |
@@ -466,6 +484,7 @@ read: its Preview is the live editor (`markdownlive.View`, see
 | Image pipeline and cache | `tui/imagepreview/` |
 | Picture sources, policy and generations | `tui/viewmodel/pictures.go` |
 | Editor popover reader | `tui/viewmodel/rich_reader.go` |
+| Skills and MCP documentation | `tui/screens/settingspages/capability_document.go` |
 | Completion documentation | `tui/screens/completion/documentation.go` |
 | Markdown, Typst and SVG tab layout | `tui/screens/markdownview/` |
 | Live Markdown view | `tui/screens/markdownlive/` |

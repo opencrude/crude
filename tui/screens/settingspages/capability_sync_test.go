@@ -4,51 +4,51 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/surface"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 )
 
-func TestMCPDetailRefreshesLiveFingerprintAndGrantWithoutLosingFilterFocus(t *testing.T) {
+func TestMCPToolsRefreshInPlaceAndKeepTheSearch(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("tools")
-	catalog.filter.SetValue("lookup")
-	catalog.syncDetailRows()
-	capabilityAction(catalog, "inspect-item")
+	openCapabilityTab(catalog, pageTools)
 	host.Focus(catalog.filter.ID())
-	filter := catalog.filter
+	for _, char := range "lookup" {
+		host.Handle(tea.KeyPressMsg{Code: char, Text: string(char)})
+	}
 
 	snapshot := model.capabilitySnapshot
 	snapshot.Generation++
 	snapshot.Settings = captypes.Clone(snapshot.Settings)
 	connection := snapshot.Settings.Connections["docs"]
-	connection.Grants["lookup"] = captypes.ToolGrant{
-		Effect:      captypes.EffectRead,
-		Scope:       "workspace/docs",
-		Fingerprint: "lookup-schema-v2",
-	}
+	connection.Grants["lookup"] = captypes.ToolGrant{Disabled: true, Effect: captypes.EffectRead, Scope: "workspace/docs", Fingerprint: "lookup-schema-v2"}
 	snapshot.Settings.Connections["docs"] = connection
-	snapshot.Connections[0].Fingerprint = "connection-fingerprint-v2"
 	snapshot.Connections[0].Tools[0].Fingerprint = "lookup-schema-v2"
 	snapshot.Connections[0].Tools[0].Effect = captypes.EffectRead
-	snapshot.Connections[0].Tools[0].Scope = "workspace/docs"
-	snapshot.Connections[0].Tools[0].Reason = ""
+	snapshot.Connections[0].Tools[0].Description = "Look up a newer record"
 	model.SetCapabilitySnapshot(snapshot)
 
 	painted := paintCapabilitySync(t, host, 160, 40)
-	if catalog.filter != filter || catalog.filter.Value() != "lookup" {
-		t.Fatalf("live MCP refresh replaced or cleared the retained filter: %q", catalog.filter.Value())
+	if catalog.filter.Value() != "lookup" || host.Focused() != catalog.filter.ID() || len(catalog.items.Rows()) != 1 {
+		t.Fatalf("a refresh changed the search %q or its focus %q", catalog.filter.Value(), host.Focused())
 	}
-	if host.Focused() != catalog.filter.ID() {
-		t.Fatalf("live MCP refresh stole focus: got %q want %q", host.Focused(), catalog.filter.ID())
+	x, y := 0, 0
+	for row, line := range strings.Split(painted, "\n") {
+		if index := strings.Index(line, "] lookup"); index >= 0 {
+			x, y = index, row
+		}
 	}
-	if !strings.Contains(painted, "lookup-schema-v2") || strings.Contains(painted, "lookup-schema\n") {
-		t.Fatalf("open MCP tool detail did not replace the observed fingerprint in place:\n%s", painted)
+	line := strings.Split(painted, "\n")[y]
+	if x == 0 || !strings.Contains(line, "Off") || !strings.Contains(line, "Read") || !strings.Contains(painted, "Look up a newer record") {
+		t.Fatalf("the list does not show the new state of the tool:\n%s", painted)
 	}
-	if !strings.Contains(painted, "On. Calls follow the current permission mode.") {
-		t.Fatalf("open MCP tool detail did not paint the new grant state:\n%s", painted)
+	capabilityAction(catalog, "inspect-item")
+	if catalog.tool.Fingerprint != "lookup-schema-v2" {
+		t.Fatal("the tool opened with its old definition")
 	}
 }
 
@@ -56,15 +56,16 @@ func TestMCPPromptDraftAndFocusSurviveConstrainedLiveSnapshot(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("prompts")
+	openCapabilityTab(catalog, pagePrompts)
 	capabilityAction(catalog, "inspect-item")
 	paintCapabilitySync(t, host, 80, 24)
 	form := catalog.forms[catalog.viewKey()]
-	form.SetValue("argument/topic", ui.StringValue("keep this harmless draft"))
-	host.MarkLayout()
-	host.Layout()
-	host.Focus(catalog.form.ID())
-	catalog.form.FocusField("argument/topic")
+	if host.Focused() != catalog.form.ID() {
+		t.Fatal("an open prompt does not start at its first value")
+	}
+	for _, char := range "keep this harmless draft" {
+		host.Handle(tea.KeyPressMsg{Code: char, Text: string(char)})
+	}
 	control := catalog.form.Field("argument/topic")
 
 	snapshot := model.capabilitySnapshot
@@ -91,19 +92,22 @@ func TestMCPPromptDraftAndFocusSurviveConstrainedLiveSnapshot(t *testing.T) {
 	}
 }
 
-func TestMCPInspectedToolRemovalClearsObsoleteSchemaAndGrant(t *testing.T) {
+func TestMCPRemovedToolCannotKeepAnOpenChoice(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
 	capabilityAction(catalog, "inspect")
-	catalog.detailForm("tools")
+	openCapabilityTab(catalog, pageTools)
 	capabilityAction(catalog, "inspect-item")
-	paintCapabilitySync(t, host, 160, 40)
+	model.capabilityDraft.SetValue("grant-enabled", ui.BoolValue(false))
 	model.capabilitySnapshot.Generation++
 	model.capabilitySnapshot.Connections[0].Tools = nil
 	model.SetCapabilitySnapshot(model.capabilitySnapshot)
-	painted := paintCapabilitySync(t, host, 160, 40)
-	if !strings.Contains(painted, "is no longer observed") || strings.Contains(painted, "Fingerprint: lookup-schema") {
-		t.Fatalf("removed tool retained an obsolete inspection:\n%s", painted)
+	paintCapabilitySync(t, host, 160, 40)
+	if result := capabilityAction(catalog, "save"); result.Cmd != nil {
+		t.Fatal("a choice for a removed tool was saved")
+	}
+	if painted := paintCapabilitySync(t, host, 160, 40); !strings.Contains(painted, "This tool changed. Go back and open it again.") {
+		t.Fatalf("the page does not say why it cannot save:\n%s", painted)
 	}
 }
 
