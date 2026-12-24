@@ -168,11 +168,14 @@ func TestStartupResumeMissingSessionShowsPromptWithoutLeavingShell(t *testing.T)
 	wsOf(app).RootPath = t.TempDir()
 	wsOf(app).SetBackendConfig(testAccountConfig(), t.TempDir())
 	app.ws.SetEventSender(noopEventSender{})
-	app.Update(statuscenter.ResumeStartupMsg{SessionID: "missing-session"})
-	text := paintedOperationIssue(t, app)
-	if !strings.Contains(text, "Session could not be resumed") || strings.Contains(text, "session database unavailable") ||
-		!strings.Contains(text, "Details") || !strings.Contains(app.issues.owner.screen.Issue().Detail, "missing-session") {
-		t.Fatal(text)
+	// The resume runs off Update; its failure returns as a message. A local
+	// and a connected shell now tell the same thing: the saved session is
+	// gone, with the reason in the details.
+	_, cmd := app.Update(statuscenter.ResumeStartupMsg{SessionID: "missing-session"})
+	runAppCommand(t, app, cmd)
+	notes := strings.Join(notificationSummaries(app), "\n")
+	if !strings.Contains(notes, "The saved session was not found") || strings.Contains(notes, "session database unavailable") {
+		t.Fatalf("missing session notice: %s", notes)
 	}
 	if app.launcher.screen == nil || app.ws.AgentMgr().Count() != 0 {
 		t.Fatal("startup resume failure left unusable shell")

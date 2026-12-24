@@ -307,8 +307,11 @@ func TestMainPaneJourneyOverflowKeepsNewSessionReachable(t *testing.T) {
 		t.Fatal("overflowing strip must retain a painted plus alongside scrollable tabs")
 	}
 	before := app.Win.TabCount()
-	_, _ = app.Update(tea.MouseClickMsg{X: plus, Y: r.Y, Button: tea.MouseLeft})
-	_, _ = app.Update(tea.MouseReleaseMsg{X: plus, Y: r.Y, Button: tea.MouseLeft})
+	// A new session starts off Update and is installed by its result.
+	_, cmd := app.Update(tea.MouseClickMsg{X: plus, Y: r.Y, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.MouseReleaseMsg{X: plus, Y: r.Y, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
 	_ = app.View()
 	if app.Win.TabCount() != before+1 || app.Win.GroupOf(app.Win.ActiveTab().ID) != g.id || app.focusTarget() != FocusInput {
 		t.Fatal("overflow plus did not create and focus a session in its owning pane")

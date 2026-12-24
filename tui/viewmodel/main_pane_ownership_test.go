@@ -394,7 +394,10 @@ func TestMainPaneOwnershipKeyboardNewSessionAndCancelledPicker(t *testing.T) {
 	paneJourneySize(app, 160, 40)
 	openEditorTabs(t, app, "existing.go")
 	target := paneJourneyEmptySplit(t, app, ui.Horizontal)
-	paneJourneyKey(app, 'n', 0)
+	// A new session starts off Update and is installed by its result.
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	runAppCommand(t, app, cmd)
+	_ = app.View()
 	if tab := app.Win.ActiveTab(); tab == nil || !app.isAgentTabTitle(tab.Title) || tab.Group != target || app.focusTarget() != FocusInput {
 		t.Fatal("N did not create session in empty pane")
 	}
@@ -402,7 +405,7 @@ func TestMainPaneOwnershipKeyboardNewSessionAndCancelledPicker(t *testing.T) {
 	paneJourneyKey(app, 'o', 0)
 	runAppCommand(t, app, app.beginDirectoryAsyncLoad(app.FilePicker, app.ws.RootPath()))
 	app.FilePicker.FocusTree()
-	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	selection := paneOwnershipResult(t, cmd)
 	if _, ok := selection.(filepickerscreen.SelectMsg); !ok {
 		t.Fatalf("file selection=%T", selection)
