@@ -398,20 +398,22 @@ func (vl *itemList) SetBottomPadding(n int) {
 
 // RenderVisible measures from the anchored edge until the viewport is full.
 // A newly loaded item is estimated at two lines but can fill the whole pane.
-// Do not use estimates to decide the far edge of the synchronous work.
-func (vl *itemList) RenderVisible(renderFn func(idx int, item *renderItem, width int) []string, width int, follow bool) {
+// Return the height correction above the first visible item. Overscan above
+// it must neither consume the viewport nor move the line the reader chose.
+func (vl *itemList) RenderVisible(renderFn func(idx int, item *renderItem, width int) []string, width int, follow bool) int {
 	vl.lastRenderFn = renderFn
 	vl.lastRenderW = width
 	vl.BuildIndex()
 	if len(vl.items) == 0 || vl.viewportH <= 0 {
-		return
+		return 0
 	}
 
 	start, step, remaining := len(vl.items)-1, -1, max(1, vl.viewportH-vl.bottomPadding)
+	first, shift := 0, 0
 	if !follow {
-		first, _ := vl.index.ItemAtLine(vl.scrollY)
+		first, _ = vl.index.ItemAtLine(vl.scrollY)
 		start, step = max(0, first-vl.overscan), 1
-		remaining = vl.scrollY - vl.index.LineOfItem(start) + vl.viewportH
+		remaining = vl.scrollY - vl.index.LineOfItem(first) + vl.viewportH
 	}
 	extra := vl.overscan
 	changed := false
@@ -429,13 +431,19 @@ func (vl *itemList) RenderVisible(renderFn func(idx int, item *renderItem, width
 			item.Dirty = false
 		}
 		height := max(item.Height, 1)
-		remaining -= height
-		changed = changed || height != vl.index.prefixSums[i+1]-vl.index.prefixSums[i]
+		delta := height - (vl.index.prefixSums[i+1] - vl.index.prefixSums[i])
+		if i < first {
+			shift += delta
+		} else {
+			remaining -= height
+		}
+		changed = changed || delta != 0
 	}
 	if changed {
 		vl.indexDirty = true
 		vl.BuildIndex()
 	}
+	return shift
 }
 
 // ExtractVisible re-extracts visible lines from already-rendered items

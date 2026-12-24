@@ -1482,6 +1482,21 @@ func (r *Renderer) messageRow(item *renderItem) MessageRow {
 	}
 }
 
+func (r *Renderer) measureViewport(width int) {
+	shift := r.vl.RenderVisible(r.renderItem, width, r.autoScroll())
+	if shift != 0 && r.vl.ScrollY() == r.effectiveScrollY() {
+		r.placeMeasuredLine(r.vl.ScrollY() + shift)
+	}
+}
+
+func (r *Renderer) placeMeasuredLine(line int) {
+	if scroll := r.authoritativeScroll(); scroll != nil {
+		scroll.SetContent(r.vl.TotalHeight())
+	}
+	r.vl.ScrollTo(line)
+	r.syncScrollFromVL()
+}
+
 func (r *Renderer) prepareRender(width int) {
 	sbW := r.ScrollbarWidth()
 	if sbW != r.lastScrollbarW {
@@ -1498,7 +1513,7 @@ func (r *Renderer) prepareRender(width int) {
 	// The shellchat ScrollModel is authoritative. Apply the latest wheel/drag
 	// offset before selecting the retained items that need rendering.
 	r.syncScrollToVL()
-	r.vl.RenderVisible(r.renderItem, width, r.autoScroll())
+	r.measureViewport(width)
 
 	if r.extScroll == nil && r.paneScroll != nil {
 		r.paneScroll.SetContent(r.vl.TotalHeight())
@@ -2196,7 +2211,7 @@ func (r *Renderer) materializeOffscreen(width int) {
 	// estimates), settling in a few passes.
 	for range 4 {
 		before, top := r.vl.Revision(), r.vl.ScrollY()
-		r.vl.RenderVisible(r.renderItem, width, r.autoScroll())
+		r.measureViewport(width)
 		if r.autoScroll() {
 			r.vl.BuildIndex()
 			r.vl.ScrollToBottom()
@@ -2230,11 +2245,7 @@ func (r *Renderer) materializeOffscreen(width int) {
 	r.vl.BuildIndex()
 	line := r.vl.LineOfItem(anchor) + local
 	if line != r.vl.ScrollY() || line != r.effectiveScrollY() {
-		if scroll := r.authoritativeScroll(); scroll != nil {
-			scroll.SetContent(r.vl.TotalHeight())
-		}
-		r.vl.ScrollTo(line)
-		r.syncScrollFromVL()
+		r.placeMeasuredLine(line)
 	}
 }
 

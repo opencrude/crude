@@ -1162,7 +1162,9 @@ implementation is copied or depended on.
   measured viewport plus overscan, not the end of the estimated range. The
   screen's scroll offset is authoritative: read it again after each measuring
   pass, because an estimated end can clamp the renderer to an earlier line than
-  the screen paints.
+  the screen paints. When rows above a scroll target grow or shrink during
+  measurement, move the offset by that difference. Those rows do not count
+  toward the visible height.
   A width-only reflow leaves offscreen
   items at their previous heights until exposed.
 - Hydration projects explicit display snapshots first, then excludes context-only

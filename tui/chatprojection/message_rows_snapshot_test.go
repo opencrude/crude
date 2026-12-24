@@ -222,6 +222,44 @@ func TestRenderVisibleIndexesRowsExposedByHeightCorrection(t *testing.T) {
 	}
 }
 
+// Measuring previously unseen messages above the viewport must not move
+// the reader on the frame after a scroll jump.
+func TestHistoryJumpKeepsTheFirstPaintedLine(t *testing.T) {
+	const width, height = 68, 13
+	r := NewRenderer(theme.DefaultDark())
+	r.SetChatAreaBounds(0, height)
+	r.SetSize(width+4, height)
+	r.MaterializeClock = steppingClock(time.Second)
+	scroll := ui.NewScrollModel()
+	scroll.SetViewport(height)
+	scroll.SetAutoScroll(true)
+	r.BindScroll(scroll)
+	messages := make([]conversation.ChatMessage, 90)
+	for i := range messages {
+		messages[i] = conversation.ChatMessage{InternalID: fmt.Sprint(i), Role: conversation.RoleAssistant,
+			Content: strings.Repeat(fmt.Sprintf("Answer %d. ", i), 18+i%16), Time: time.Unix(1000, 0)}
+	}
+	r.SyncMessages(messages, 1, 0)
+	frame := func() string {
+		export := r.ExportMessageRowsSnapshot(width)
+		scroll.SetContent(export.ContentHeight)
+		scroll.ApplyAutoScroll()
+		index, line := r.vl.ItemAtLine(scroll.Offset())
+		row := export.Rows[index]
+		if row.Version == 0 || line >= len(row.Lines) {
+			t.Fatalf("no visible answer at %d:%d", index, line)
+		}
+		return fmt.Sprintf("%s:%d %s", row.ID, line, row.Lines[line])
+	}
+	frame()
+	scroll.SetAutoScroll(false)
+	scroll.ScrollTo(scroll.MaxOffset() / 2)
+	first := frame()
+	if next := frame(); next != first {
+		t.Fatalf("the chat moved without input: %q -> %q", first, next)
+	}
+}
+
 // A long transcript must not render all of its history in one export: the
 // visible rows render first and the rest settle within a per-export budget
 // across later frames, with rows always matching the height index.
