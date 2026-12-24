@@ -99,6 +99,12 @@ func (s *Service) attachState(db *sql.DB) error {
 	if err := s.createDocumentDeltaTables(); err != nil {
 		return err
 	}
+	// No document can have an empty ID. Keep one high-water mark, not a
+	// tombstone for every path ever browsed. A reopened path must never
+	// accept an edit based on its previous (possibly different) disk text.
+	if err := db.QueryRow(`SELECT COALESCE(MAX(revision),0) FROM workspace_document_heads WHERE id=''`).Scan(&s.retiredRevision); err != nil {
+		return err
+	}
 	rows, err := db.Query(`SELECT id, checkpoint FROM workspace_documents`)
 	if err != nil {
 		return err
@@ -224,6 +230,70 @@ func encodeDocument(d *liveDocument) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Closed documents stay available for reconnect and workspace restore until
+// another open needs their slot or checkpoint bytes. This also covers stores
+// filled before retirement was implemented. Only drop reproducible disk reads.
+func (s *Service) admitDocumentLocked(d *liveDocument) error {
+	var data []byte
+	if s.stateDB != nil {
+		var err error
+		data, err = encodeDocument(d)
+		if err != nil {
+			return err
+		}
+	}
+	total := len(data)
+	for _, size := range s.stateSizes {
+		total += size
+	}
+	var retired []string
+	floor := s.retiredRevision
+	if len(s.docs) >= documentCountLimit || total > documentTotalBytes {
+		for id, old := range s.docs {
+			snap := old.snapshot
+			if len(old.owners) != 0 || old.lspOpen || snap.Path != id || !snap.DiskExists ||
+				snap.Dirty || snap.Conflict || snap.Removed || old.diskIntent != nil || old.relocation != nil ||
+				len(old.journal) != 0 || len(old.undo) != 0 || len(old.redo) != 0 ||
+				(s.stateDB == nil && len(old.requests) != 0) || snap.ContentDirty() {
+				continue
+			}
+			// A removal or replacement may still be queued on the watcher.
+			disk, err := readLiveDocument(snap.Path)
+			if err != nil || !disk.Exists || disk.Hash != snap.DiskHash || disk.Encoding != snap.Encoding || !bytes.Equal(disk.Text, snap.Text) {
+				continue
+			}
+			retired = append(retired, id)
+			floor = max(floor, snap.Revision)
+			total -= s.stateSizes[id]
+			if total <= documentTotalBytes {
+				break
+			}
+		}
+	}
+	if len(s.docs)-len(retired) >= documentCountLimit {
+		return errDocumentCapacity
+	}
+	if total > documentTotalBytes {
+		return document.ErrLimit
+	}
+	if s.stateDB != nil {
+		if err := s.writeCheckpoints([]*liveDocument{d}, map[string][]byte{d.snapshot.ID: data}, retired, floor); err != nil {
+			return err
+		}
+		s.stateSizes[d.snapshot.ID] = len(data)
+	}
+	s.docs[d.snapshot.ID] = d
+	s.retiredRevision = floor
+	for _, id := range retired {
+		delete(s.docs, id)
+		delete(s.stateSizes, id)
+	}
+	if len(retired) != 0 {
+		s.watch.pruneLocked()
+	}
+	return nil
+}
+
 // Directory relocation publishes every checkpoint in one SQLite transaction.
 func (s *Service) persistDocuments(docs []*liveDocument) error {
 	if s.stateErr != nil {
@@ -233,8 +303,7 @@ func (s *Service) persistDocuments(docs []*liveDocument) error {
 		return nil
 	}
 	payloads := make(map[string][]byte, len(docs))
-	sizes := make(map[string]int, len(s.stateSizes))
-	maps.Copy(sizes, s.stateSizes)
+	sizes := maps.Clone(s.stateSizes)
 	for _, d := range docs {
 		data, err := encodeDocument(d)
 		if err != nil {
@@ -250,11 +319,38 @@ func (s *Service) persistDocuments(docs []*liveDocument) error {
 	if total > documentTotalBytes {
 		return document.ErrLimit
 	}
+	if err := s.writeCheckpoints(docs, payloads, nil, 0); err != nil {
+		return err
+	}
+	s.stateSizes = sizes
+	return nil
+}
+
+func (s *Service) writeCheckpoints(docs []*liveDocument, payloads map[string][]byte, retired []string, floor uint64) error {
 	tx, err := s.stateDB.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	for _, id := range retired {
+		result, err := tx.Exec(`DELETE FROM workspace_document_heads WHERE id=? AND revision=?
+			AND NOT EXISTS (SELECT 1 FROM workspace_document_deltas WHERE id=?)`, id, s.docs[id].snapshot.Revision, id)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return document.ErrRevision
+		}
+		if _, err := tx.Exec(`DELETE FROM workspace_documents WHERE id=?`, id); err != nil {
+			return err
+		}
+	}
+	if floor > s.retiredRevision {
+		if _, err := tx.Exec(`INSERT INTO workspace_document_heads(id,revision) VALUES('',?)
+			ON CONFLICT(id) DO UPDATE SET revision=excluded.revision`, floor); err != nil {
+			return err
+		}
+	}
 	for id, data := range payloads {
 		if _, err = tx.Exec(`INSERT INTO workspace_documents(id, checkpoint) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET checkpoint=excluded.checkpoint`, id, data); err != nil {
 			return err
@@ -266,11 +362,7 @@ func (s *Service) persistDocuments(docs []*liveDocument) error {
 			return err
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	s.stateSizes = sizes
-	return nil
+	return tx.Commit()
 }
 
 // Rolling drops whole old undo units, never part of a group. Sync detects the

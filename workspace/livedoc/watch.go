@@ -49,6 +49,10 @@ func (w *documentWatch) add(dir string) error {
 		default:
 		}
 	}
+	return w.walkDirectories(dir, w.watcher.Add)
+}
+
+func (w *documentWatch) walkDirectories(dir string, visit func(string) error) error {
 	// Watch ancestors as well: ReadDirectoryChangesW reports a directory rename
 	// to its parent, not to a handle watching only the directory's contents.
 	// fsnotify owns registration identity and repeated Add is idempotent.
@@ -57,7 +61,7 @@ func (w *documentWatch) add(dir string) error {
 		root = filepath.Dir(dir)
 	}
 	for {
-		if err := w.watcher.Add(dir); err != nil {
+		if err := visit(dir); err != nil {
 			return err
 		}
 		parent := filepath.Dir(dir)
@@ -65,6 +69,30 @@ func (w *documentWatch) add(dir string) error {
 			return nil
 		}
 		dir = parent
+	}
+}
+
+// pruneLocked releases directories no retained document needs. The caller
+// holds the service lock, including across shared ancestor registration.
+func (w *documentWatch) pruneLocked() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.watcher == nil {
+		return
+	}
+	needed := make(map[string]bool)
+	for _, d := range w.s.docs {
+		if d.snapshot.Path != "" {
+			_ = w.walkDirectories(filepath.Dir(d.snapshot.Path), func(dir string) error {
+				needed[dir] = true
+				return nil
+			})
+		}
+	}
+	for _, dir := range w.watcher.WatchList() {
+		if !needed[dir] {
+			_ = w.watcher.Remove(dir)
+		}
 	}
 }
 

@@ -74,6 +74,7 @@ type Service struct {
 	stateDB           *sql.DB
 	stateErr          error
 	stateSizes        map[string]int
+	retiredRevision   uint64
 	root              string
 	saves             *docsave.Service
 	lsp               *langserver.Manager
@@ -206,9 +207,6 @@ func (s *Service) openPathLocked(owner document.Owner, path string, existingOnly
 		if s.docs[path] != nil {
 			return document.Snapshot{}, errors.New("document identity is retained at another path")
 		}
-		if len(s.docs) >= documentCountLimit {
-			return document.Snapshot{}, errDocumentCapacity
-		}
 		disk, err := readLiveDocument(path)
 		if err != nil {
 			return document.Snapshot{}, err
@@ -216,11 +214,10 @@ func (s *Service) openPathLocked(owner document.Owner, path string, existingOnly
 		if existingOnly && !disk.Exists {
 			return document.Snapshot{}, os.ErrNotExist
 		}
-		d = &liveDocument{snapshot: document.Snapshot{ID: path, Path: path, Revision: 1, Text: disk.Text, Saved: bytes.Clone(disk.Text), Encoding: disk.Encoding, SavedEncoding: disk.Encoding, DiskHash: disk.Hash, DiskExists: disk.Exists}, owners: make(map[document.Owner]bool), undo: make(map[document.Owner][]documentUndoUnit), redo: make(map[document.Owner][]documentUndoUnit), requests: make(map[string]documentRequest)}
-		if err := s.persistDocument(d); err != nil {
+		d = &liveDocument{snapshot: document.Snapshot{ID: path, Path: path, Revision: s.retiredRevision + 1, Text: disk.Text, Saved: bytes.Clone(disk.Text), Encoding: disk.Encoding, SavedEncoding: disk.Encoding, DiskHash: disk.Hash, DiskExists: disk.Exists}, owners: make(map[document.Owner]bool), undo: make(map[document.Owner][]documentUndoUnit), redo: make(map[document.Owner][]documentUndoUnit), requests: make(map[string]documentRequest)}
+		if err := s.admitDocumentLocked(d); err != nil {
 			return document.Snapshot{}, err
 		}
-		s.docs[path] = d
 	}
 	if missingParent {
 		trial := stageDocument(d)
@@ -287,9 +284,6 @@ func (s *Service) CreateUntitled(owner document.Owner, encoding textencoding.Enc
 	if !s.admitOwner(owner) {
 		return document.Snapshot{}, document.ErrOwner
 	}
-	if len(s.docs) >= documentCountLimit {
-		return document.Snapshot{}, errDocumentCapacity
-	}
 	names := make(map[string]bool)
 	for _, existing := range s.docs {
 		if existing.snapshot.Path == "" {
@@ -302,10 +296,9 @@ func (s *Service) CreateUntitled(owner document.Owner, encoding textencoding.Enc
 		Text: []byte(text), Saved: []byte(text),
 	}, owners: make(map[document.Owner]bool), undo: make(map[document.Owner][]documentUndoUnit),
 		redo: make(map[document.Owner][]documentUndoUnit), requests: make(map[string]documentRequest)}
-	if err := s.persistDocument(d); err != nil {
+	if err := s.admitDocumentLocked(d); err != nil {
 		return document.Snapshot{}, err
 	}
-	s.docs[id] = d
 	if err := s.attachDocumentOwnerLocked(owner, d); err != nil {
 		return document.Snapshot{}, err
 	}

@@ -913,7 +913,11 @@ project file. If the OS refuses a manual write, the local user can
 window, like a sudo timestamp, until it is not used for five minutes.
 
 File-open errors distinguish the 16 MiB text limit from the workspace limit
-of 128 documents. Large text opens in a [paged tab](#large-files). For a file that cannot be edited as text,
+of 128 documents. When another open needs room, the workspace can release
+closed files that still match the saved text on disk. It keeps open views,
+drafts, conflicts, pending saves and edit history. A reopened file gets a
+new revision so a delayed edit cannot apply to different text.
+Large text opens in a [paged tab](#large-files). For a file that cannot be edited as text,
 the dialog offers **Reveal in Explorer**, **Reveal in Finder**, or **Show in
 file manager**. This selects the file or opens its folder, never the file
 itself. For a different host, **Copy path** avoids downloading the file.
