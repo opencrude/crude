@@ -3,9 +3,11 @@ package session
 import (
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
@@ -124,6 +126,23 @@ func TestEverySubAgentTerminalPathPublishesOneEventAndResult(t *testing.T) {
 	if err := sessiondb.BeginAgentTurn(childDB, "crashed-child", "crashed-child", 1, "assignment"); err != nil {
 		t.Fatal(err)
 	}
+	// A terminal child leaves its context on disk, not in the live cache
+	// under a database handle that no future attempt will use.
+	payload := func() weak.Pointer[byte] {
+		message := provider.NewTextMessage("assistant", "child reply")
+		message.InternalID = "reply"
+		message.ProviderItems = []provider.Item{{Type: "reasoning", Data: []byte(`"` + strings.Repeat("x", 64<<10) + `"`)}}
+		state, err := sessiondb.PublishContext(childDB, sessiondb.ContextPublication{
+			SessionID: "crashed-child", AgentID: "crashed-child",
+			Mutation: sessiondb.ContextMutation{Replace: &sessiondb.ContextReplacement{
+				Generation: 1, Reason: "child_terminal", Messages: []provider.ChatMessage{message},
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return weak.Make(&state.Messages[0].ProviderItems[0].Data[0])
+	}()
 	s := &Session{db: parentDB, sessionID: "parent"}
 	runner := NewSubAgentRunner(s, 1)
 	t.Cleanup(runner.SessionCancel)
@@ -159,6 +178,10 @@ func TestEverySubAgentTerminalPathPublishesOneEventAndResult(t *testing.T) {
 	}
 	if _, ok := runner.Manager().Active(handle.Spec.ID); ok {
 		t.Fatal("terminal child remained active")
+	}
+	runtime.GC()
+	if payload.Value() != nil {
+		t.Error("closed child still retains its provider replay payload")
 	}
 }
 

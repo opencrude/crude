@@ -546,6 +546,14 @@ func OpenAndMigrate(dbPath string) (*sql.DB, error) {
 	return db, nil
 }
 
+// Close releases the session database and the context and recovery messages
+// cached under this exact handle. The owner must first join its users.
+func Close(db *sql.DB) error {
+	err := db.Close()
+	ForgetDatabase(db)
+	return err
+}
+
 // OpenAndMigrateAt opens (or creates) a session DB at an explicit directory
 // path derived from a test root directory. It exists outside _test.go so other
 // packages' tests can build fixture stores against a real session DB.

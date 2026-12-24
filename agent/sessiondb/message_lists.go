@@ -624,6 +624,9 @@ func approxMessagesBytes(messages []provider.ChatMessage) int {
 		for _, detail := range message.ReasoningDetails {
 			size += len(detail)
 		}
+		for _, item := range message.ProviderItems {
+			size += len(item.Data)
+		}
 	}
 	return size
 }

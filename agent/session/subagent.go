@@ -622,7 +622,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 				AgentName:       toNullString(spec.Name),
 				Depth:           spec.Depth,
 			}); err != nil {
-				_ = subDB.Close()
+				_ = sessiondb.Close(subDB)
 				return nil, fmt.Errorf("create sub-agent session: %w", err)
 			}
 		}
@@ -631,11 +631,11 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		return nil, errors.New("sub-agent database is unavailable")
 	}
 	if err := r.session.bindChildPlanStore(string(spec.ID), subSessionID, subDB); err != nil {
-		_ = subDB.Close()
+		_ = sessiondb.Close(subDB)
 		return nil, fmt.Errorf("restore child plan: %w", err)
 	}
 	if r.session.db == nil {
-		_ = subDB.Close()
+		_ = sessiondb.Close(subDB)
 		return nil, errors.New("parent session database is unavailable")
 	}
 
@@ -685,7 +685,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	if err := a.AsyncMgr.SetTempDir(childTempDir); err != nil {
 		if subDB != nil {
 			_ = sessiondb.CloseSession(subDB, subSessionID)
-			_ = subDB.Close()
+			_ = sessiondb.Close(subDB)
 		}
 		return nil, fmt.Errorf("create child temp directory: %w", err)
 	}
@@ -716,7 +716,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		r.FileOwnership().Release(spec.ID)
 		if subDB != nil {
 			_ = sessiondb.CloseSession(subDB, subSessionID)
-			_ = subDB.Close()
+			_ = sessiondb.Close(subDB)
 		}
 		subCancel()
 		return nil, fmt.Errorf("register workspace child: %w", err)
@@ -739,7 +739,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		}
 		r.releaseExecutionPin(spec, handle)
 		r.FileOwnership().Release(spec.ID)
-		_ = subDB.Close()
+		_ = sessiondb.Close(subDB)
 		r.session.detachCollaborator(context.Background(), string(spec.ID))
 	}()
 	if store := r.session.CollaborationStore(); store != nil && handle.RuntimeEpoch > 0 {
@@ -752,7 +752,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 			r.FileOwnership().Release(spec.ID)
 			if subDB != nil {
 				_ = sessiondb.CloseSession(subDB, subSessionID)
-				_ = subDB.Close()
+				_ = sessiondb.Close(subDB)
 			}
 			subCancel()
 			return nil, fmt.Errorf("start workspace child run: %w", runErr)
@@ -776,7 +776,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 			if err != nil {
 				r.FileOwnership().Release(spec.ID)
 				if subDB != nil {
-					_ = subDB.Close()
+					_ = sessiondb.Close(subDB)
 				}
 				if errors.Is(err, collaboration.ErrConflict) {
 					return nil, fmt.Errorf("reserve workspace child ownership: %w. Nothing was launched; choose file_ownership paths no other agent holds, or coordinate with the holder first", err)
@@ -823,7 +823,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	})
 	ownerData, err := json.Marshal(childRecoveryOwner{Spec: spec, ProfileInstructions: profileInstructions})
 	if err != nil {
-		_ = subDB.Close()
+		_ = sessiondb.Close(subDB)
 		subCancel()
 		return nil, fmt.Errorf("encode child recovery owner: %w", err)
 	}
@@ -852,7 +852,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		subDB, subSessionID, string(spec.ID), 1, recoveryState, nil, r.sender,
 	)
 	if err != nil {
-		_ = subDB.Close()
+		_ = sessiondb.Close(subDB)
 		subCancel()
 		return nil, fmt.Errorf("create child recovery supervisor: %w", err)
 	}
@@ -880,7 +880,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	if err := supervisor.Persist(supervisor.CheckpointStatus()); err != nil {
 		_ = supervisor.Cancel()
 		r.session.finishRecovery(string(spec.ID), supervisor.IncidentID(), 1)
-		_ = subDB.Close()
+		_ = sessiondb.Close(subDB)
 		subCancel()
 		return nil, fmt.Errorf("persist child assignment: %w", err)
 	}
@@ -907,7 +907,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		r.FileOwnership().Release(spec.ID)
 		if subDB != nil {
 			_ = sessiondb.CloseSession(subDB, subSessionID)
-			_ = subDB.Close()
+			_ = sessiondb.Close(subDB)
 		}
 		subCancel()
 		return nil, err
@@ -916,7 +916,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		r.FileOwnership().Release(spec.ID)
 		if subDB != nil {
 			_ = sessiondb.CloseSession(subDB, subSessionID)
-			subDB.Close()
+			sessiondb.Close(subDB)
 		}
 		return nil, fmt.Errorf("register: %w", err)
 	}
@@ -1028,7 +1028,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 		if recoveryAsync != nil {
 			recoveryAsync.CloseAndWait()
 		}
-		_ = subDB.Close()
+		_ = sessiondb.Close(subDB)
 		return err
 	}
 	if err := sessiondb.InterruptActiveRecoveries(subDB, string(spec.ID)); err != nil {
@@ -1417,7 +1417,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 				handle.Agent.AsyncMgr.CloseAndWait()
 			}
 			if handle.DB != nil {
-				_ = handle.DB.Close()
+				_ = sessiondb.Close(handle.DB)
 			}
 			return
 		}
@@ -1443,7 +1443,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 					handle.Agent.AsyncMgr.CloseAndWait()
 				}
 				if handle.DB != nil {
-					_ = handle.DB.Close()
+					_ = sessiondb.Close(handle.DB)
 				}
 				return
 			}
@@ -1475,7 +1475,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 				handle.Agent.AsyncMgr.CloseAndWait()
 			}
 			if handle.DB != nil {
-				_ = handle.DB.Close()
+				_ = sessiondb.Close(handle.DB)
 			}
 			return
 		}
@@ -1889,7 +1889,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		r.mgr.MarkInterrupted(handle.Spec.ID)
 		done = true
 		if handle.DB != nil {
-			_ = handle.DB.Close()
+			_ = sessiondb.Close(handle.DB)
 		}
 		return
 	}
@@ -2267,7 +2267,7 @@ func (r *SubAgentRunner) finalizeSubAgent(
 		}
 	}
 	if handle.DB != nil {
-		if err := handle.DB.Close(); err != nil {
+		if err := sessiondb.Close(handle.DB); err != nil {
 			return err
 		}
 	}

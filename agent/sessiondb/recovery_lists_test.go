@@ -7,11 +7,59 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"crude/agent/provider"
 	recoverytypes "crude/types/recovery"
 )
+
+func TestFinishedRecoveryCacheCountsReplayPayload(t *testing.T) {
+	memory := newRecoveryListMemory(1024)
+	key := recoveryListKey{listID: 1}
+	message := provider.NewTextMessage("assistant", "reply")
+	message.ProviderItems = []provider.Item{{Type: "reasoning", Data: []byte(`"` + strings.Repeat("x", 4096) + `"`)}}
+	memory.remember(key, recoveryListEntry{list: storedList{messages: []provider.ChatMessage{message}}}, "incident", true)
+	if _, ok := memory.get(key); !ok {
+		t.Fatal("unfinished checkpoint lost the current run's replay")
+	}
+	memory.finish(key.db, "incident")
+	if entry, ok := memory.get(key); ok {
+		t.Fatalf("finished cache with %d-byte budget retained %d-byte replay item", memory.finished.limit, len(entry.list.messages[0].ProviderItems[0].Data))
+	}
+}
+
+func TestCloseReleasesOpenRecoveryListsWithoutLosingCheckpoint(t *testing.T) {
+	dir := t.TempDir()
+	db := OpenAndMigrateAt(dir)
+	t.Cleanup(func() { _ = Close(db) })
+	if err := CreateSessionRow(db, "session"); err != nil {
+		t.Fatal(err)
+	}
+	history := extend(nil, "first")
+	f := &recoveryListFixture{t: t, db: db}
+	f.save("incident", "", history, history)
+	var id int64
+	if err := db.QueryRow(`SELECT list_id FROM agent_message_lists WHERE field='archive'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	key := recoveryListKey{db, id}
+	if _, ok := recoveryLists.get(key); !ok {
+		t.Fatal("live session did not remember its archive")
+	}
+	if err := Close(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := recoveryLists.get(key); ok {
+		t.Fatal("closed database retained its unfinished archive")
+	}
+	if _, ok := contextCache.get(contextCacheKey{db, "session", "session"}); ok {
+		t.Fatal("closed database retained its context")
+	}
+	f.db = OpenAndMigrateAt(dir)
+	defer Close(f.db)
+	f.expectLists("incident", history, history)
+}
 
 // recoveryListFixture is one session database whose list rows are counted as
 // they are written.
