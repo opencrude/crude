@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -223,16 +224,40 @@ func TestClientStreamSurfacesUnexpectedEOFAfterOutput(t *testing.T) {
 	}
 }
 
+func TestNDJSONRecordBudget(t *testing.T) {
+	const limit = 64
+	event := `"` + strings.Repeat("a", limit-2) + `"`
+	body := "\n" + event + "\n\r\n" + event
+	r := ndjsonEventReader{reader: bufio.NewReaderSize(strings.NewReader(body), 16)}
+	for range 2 {
+		got, err := r.nextWithin(limit)
+		if err != nil || string(got.Data) != event {
+			t.Fatalf("complete event: %q, %v", got.Data, err)
+		}
+	}
+	if _, err := r.nextWithin(limit); !errors.Is(err, io.EOF) {
+		t.Fatalf("after final record: %v", err)
+	}
+	for _, pad := range []string{" ", "x"} {
+		input := strings.NewReader(strings.Repeat(pad, 4096) + event)
+		r.reader.Reset(input)
+		got, err := r.nextWithin(limit)
+		if !errors.Is(err, ErrResponseTooLarge) || len(got.Data) != 0 || input.Len() < 4000 {
+			t.Fatalf("oversize record: err=%v returned=%d unread=%d", err, len(got.Data), input.Len())
+		}
+	}
+}
+
 func TestLooksLikeNDJSONDetectsMultipleValues(t *testing.T) {
 	cases := []struct {
 		name   string
 		peeked string
 		want   bool
 	}{
-		{"two values", `{"a":1}\n{"a":2}\n`, true},
-		{"value plus whitespace", `{"a":1}\n  \n`, true},
+		{"two values", `{"a":1}` + "\n" + `{"a":2}` + "\n", true},
+		{"value plus whitespace", `{"a":1}` + "\n  \n", false},
 		{"single value", `{"a":1}`, false},
-		{"pretty-printed single doc", `{\n\t"a": 1\n}`, false},
+		{"pretty-printed single doc", "{\n\t\"a\": 1\n}", false},
 		{"empty", "", false},
 	}
 	for _, tc := range cases {
@@ -245,7 +270,7 @@ func TestLooksLikeNDJSONDetectsMultipleValues(t *testing.T) {
 func TestNewStreamEventReaderSniffsNDJSONUnderJSONHeader(t *testing.T) {
 	// A gateway that labels an NDJSON stream "application/json" must still
 	// stream per-line; trusting the header folds the turn into one decode.
-	body := io.NopCloser(strings.NewReader(`{"a":1}\n{"a":2}\n`))
+	body := io.NopCloser(strings.NewReader(`{"a":1}` + "\n" + `{"a":2}` + "\n"))
 	resp := &http.Response{Header: http.Header{"Content-Type": []string{"application/json"}}, Body: body}
 	reader, _, err := newStreamEventReader(resp, FramingNDJSON)
 	if err != nil {

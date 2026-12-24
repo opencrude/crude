@@ -1435,18 +1435,39 @@ type ndjsonEventReader struct {
 }
 
 func (r *ndjsonEventReader) next() (StreamEvent, error) {
+	return r.nextWithin(DefaultMaxResponseBytes)
+}
+
+// A streamed record is one buffered JSON response, not the entire turn.
+// Check fragments before joining them. ReadBytes would first collect the
+// entire line, then copy it again, even if a provider never sent a newline.
+func (r *ndjsonEventReader) nextWithin(limit int) (StreamEvent, error) {
+	var line []byte
+	remaining := limit
 	for {
-		line, err := r.reader.ReadBytes('\n')
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) > 0 {
-			return StreamEvent{Data: trimmed}, nil
+		part, err := r.reader.ReadSlice('\n')
+		part = bytes.TrimSuffix(part, []byte{'\n'})
+		if len(part) > remaining {
+			return StreamEvent{}, fmt.Errorf("%w: JSON event exceeds %d bytes", ErrResponseTooLarge, limit)
 		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return StreamEvent{}, io.EOF
-			}
+		remaining -= len(part)
+		if len(line) == 0 {
+			part = bytes.TrimLeft(part, " \t\r")
+		}
+		line = append(line, part...)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
 			return StreamEvent{}, err
 		}
+		if data := bytes.TrimSpace(line); len(data) != 0 {
+			return StreamEvent{Data: data}, nil
+		}
+		if err != nil {
+			return StreamEvent{}, err
+		}
+		line, remaining = nil, limit
 	}
 }
 

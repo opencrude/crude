@@ -121,6 +121,11 @@ header/stream silence. An explicit provider/account Connect timeout overrides
 both its TCP and TLS establishment budgets. An unset provider Connect timeout
 inherits the separate Network budgets.
 
+For streaming chat, each NDJSON record has the same 64 MiB limit as a
+buffered JSON response. A partial record is checked as it arrives, before
+joining its fragments. Neither record framing nor SSE event limits impose a
+byte limit on the whole conversation.
+
 Dead pooled connections are detected for every protocol: HTTP/2 connections
 are pinged after the configured read silence and closed when the ping goes
 unanswered; TCP keep-alive probes (idle, interval, count) close dead HTTP/1.1
