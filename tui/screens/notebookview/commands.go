@@ -1,12 +1,14 @@
 package notebookview
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/text/nbformat"
+	"crude/tui/scene3d"
 	"crude/tui/ui"
 )
 
@@ -345,9 +347,13 @@ func (s *Screen) runCommand(ctx ui.EventContext, cmd command) ui.EventResult {
 			case nbformat.OutputError:
 				part.name, part.text, part.trace = o.EName, o.EValue, slices.Clone(o.Traceback)
 			default:
-				part.text, _ = o.DataText(mimePlain)
-				if part.text == "" {
-					part.text, _ = o.DataText(mimeMarkdown)
+				for _, mime := range outputTextFormats {
+					if part.text, _ = o.DataText(mime); part.text != "" {
+						break
+					}
+					if part.json = o.Data.JSONSource(mime); part.json != nil {
+						break
+					}
 				}
 			}
 			request.parts = append(request.parts, part)
@@ -420,7 +426,12 @@ type outputPart struct {
 	kind       nbformat.OutputType
 	name, text string
 	trace      []string
+	json       func() json.RawMessage
 }
+
+// Prefer the kernel's plain alternative. When it supplies only rich text,
+// offer the complete source, not a truncated or executable presentation.
+var outputTextFormats = []string{mimePlain, mimeMarkdown, mimeLaTeX, mimeTypst, mimeHTML, mimeJSON, scene3d.PlotlyMIME, mimeSVG}
 
 func hasOutputText(o *nbformat.Output) bool {
 	switch o.Type {
@@ -429,7 +440,7 @@ func hasOutputText(o *nbformat.Output) bool {
 	case nbformat.OutputError:
 		return o.EName != "" || o.EValue != "" || len(o.Traceback) > 0
 	}
-	_, ok := o.PreferredMIME([]string{mimePlain, mimeMarkdown})
+	_, ok := o.PreferredMIME(outputTextFormats)
 	return ok
 }
 
@@ -438,6 +449,9 @@ func (request OutputRequest) Text() string {
 	var parts []string
 	for _, part := range request.parts {
 		text := part.text
+		if part.json != nil {
+			text = string(part.json())
+		}
 		switch part.kind {
 		case nbformat.OutputStream:
 			text = nbformat.ResolveCarriageReturns(text)

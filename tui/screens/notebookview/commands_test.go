@@ -1,6 +1,7 @@
 package notebookview
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -318,4 +319,41 @@ func TestCopyOutputHasTheWholeText(t *testing.T) {
 	if copied != long+"\n42" {
 		t.Fatalf("copied %q", copied)
 	}
+}
+
+func TestOutputActionsKeepRichTextWithoutAPlainAlternative(t *testing.T) {
+	items := make([]string, 600)
+	items[0], items[599] = "first", "last"
+	hs := newHarness(t, 72, 17)
+	hs.open(notebook(testCell{typ: "code", source: "data()", outputs: []map[string]any{
+		displayOutput(mimeJSON, items), displayOutput(mimeHTML, "<p>Example</p>"),
+		displayOutput(mimeLaTeX, `x^2`), displayOutput(mimeTypst, `$ x $`),
+	}}))
+	want, err := json.Marshal(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := string(want) + "\n<p>Example</p>\nx^2\n$ x $"
+	var copied string
+	hs.host.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	hs.choose(cmdCopyOutput)
+	if copied != full {
+		t.Fatal("Copy output omitted a rich value or copied the truncated preview")
+	}
+	menu := hs.s.Menu(func(msg tea.Msg) {
+		result := hs.host.Deliver(hs.s.ID(), msg)
+		if result.Action == nil || result.Action.ID != OpenOutputAction {
+			t.Fatal("no output action")
+		}
+		request := result.Action.Payload.(OutputRequest)
+		hs.s.clearAllOutputs()
+		if request.Text() != full {
+			t.Fatal("the output snapshot changed after Clear")
+		}
+	})
+	item := menuItem(menu, cmdOpenOutput)
+	if item == nil || item.Disabled {
+		t.Fatal("Open output as text unavailable")
+	}
+	item.Action()
 }

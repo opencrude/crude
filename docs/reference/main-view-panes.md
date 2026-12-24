@@ -420,7 +420,9 @@ For laid-out outputs, the same rows supply the count and the highlighting.
 Offscreen Find does not start image workers. Clearing or replacing outputs
 retires their cached rows, including a deferred clear on the next output.
 **Copy output** and **Open output as text** use the complete text of the
-selected cell. The latter opens a separate unnamed document for reading,
+selected cell. If an output has no plain alternative, use its Markdown,
+formula, HTML, compact JSON or SVG source as text. No code runs.
+**Open output as text** opens a separate unnamed document for reading,
 Find and Save As. Later kernel events cannot change that copy.
 A picture output uses the [shared image codecs](rich-content.md#pictures); a Plotly figure with `mesh3d`, `surface`
 or `scatter3d` traces is an interactive 3D figure in the cell. F focuses
