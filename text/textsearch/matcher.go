@@ -115,7 +115,7 @@ func (m *Matcher) scan(text string, captures bool) iter.Seq[Match] {
 			}
 			// As in regexp.FindAll, ignore an empty match immediately
 			// following any other match, before whole-word filtering.
-			if !(start == end && start == prevEnd) && (!m.options.WholeWord || wholeWord(text, start, end)) {
+			if (start != end || start != prevEnd) && (!m.options.WholeWord || wholeWord(text, start, end)) {
 				if !captures {
 					indices = nil
 				} else if literal {

@@ -49,7 +49,7 @@ func (c *capabilityCatalog) captionLines(table *ui.Table, width int) int {
 
 func wrapLines(text string, width int) []string {
 	var lines []string
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		lines = append(lines, rendering.WordWrap(line, max(1, width))...)
 	}
 	return lines

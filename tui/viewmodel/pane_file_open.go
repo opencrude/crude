@@ -76,7 +76,7 @@ type paneFilesOpenedMsg struct {
 	restore           *placenav.Location     // Go Back/Forward place of a reopened file
 	attachment        *attachmentOpenState
 	notebook          *notebookview.Screen // source of an output copy
-	attachmentCaption bool // editable paste media uses its chip caption as a title
+	attachmentCaption bool                 // editable paste media uses its chip caption as a title
 	// attachmentCopy names the captured attachment that an unnamed copy shows.
 	attachmentCopy string
 	navigation     *paneNavigation

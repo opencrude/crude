@@ -49,7 +49,9 @@ func newCatalogDocument(c *capabilityCatalog) *catalogDocument {
 	s := shellchat.NewWithID(c.tokens.Theme(), c.owner.controlID("settings/capabilities/document"))
 	s.SetDocument(true)
 	s.SetSurfaceBackground(pageSurface)
-	return &catalogDocument{Screen: s, catalogProjection: catalogProjection{tokens: c.tokens}, themeVersion: c.tokens.Version}
+	d := &catalogDocument{Screen: s, themeVersion: c.tokens.Version}
+	d.tokens = c.tokens
+	return d
 }
 
 // SetCatalogScheduler binds expensive projections to the shell's joined workers.
@@ -113,7 +115,7 @@ func (d *catalogDocument) SetTokens(tokens *ui.TokenSet) {
 	}
 	d.tokens, d.themeVersion = tokens, tokens.Version
 	d.invalidate()
-	d.Screen.SetTheme(tokens.Theme())
+	d.SetTheme(tokens.Theme())
 	d.Screen.SetTokens(tokens)
 }
 

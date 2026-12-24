@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crude/text/textencoding"
 	"crude/text/textsearch"
-	"errors"
+	"crude/types/usertext"
 	"fmt"
 	"os"
 )
@@ -12,7 +12,7 @@ import (
 // MaxWorkspaceEditBytes is the transaction limit for original and replacement bytes combined.
 const MaxWorkspaceEditBytes = 256 << 20
 
-var errReplacementSize = errors.New("The replacement is too large. Narrow the search or use a shorter replacement.")
+const errReplacementSize = usertext.InputError("The replacement is too large. Narrow the search or use a shorter replacement.")
 
 // ProjectFileReplacement is one file's planned content after project replace.
 type ProjectFileReplacement struct {

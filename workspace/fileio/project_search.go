@@ -4,7 +4,7 @@ import (
 	"context"
 	"crude/text/textencoding"
 	"crude/text/textsearch"
-	"errors"
+	"crude/types/usertext"
 	"fmt"
 	"io/fs"
 	"math"
@@ -404,7 +404,7 @@ func fileDiscoveryMatchClass(rel, query string, matchCase bool) int {
 	return 2
 }
 
-var errSearchResultSize = errors.New("The search results are too large. Narrow the search.")
+const errSearchResultSize = usertext.InputError("The search results are too large. Narrow the search.")
 
 // Later exact hits can displace any suggestion. Only a ranked prefix can
 // survive the result limit; once its bytes exceed the remaining budget we

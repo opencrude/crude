@@ -221,8 +221,8 @@ func (v *sceneSlotView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 
 // bundleRows renders the preferred MIME type of a display_data or
 // execute_result output.
-func (pics *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRow, bool) {
-	s := pics.s
+func (p *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]paintRow, bool) {
+	s := p.s
 	// wait reports a richer form that a worker still prepares while a
 	// simpler form shows.
 	wait := false
@@ -242,7 +242,7 @@ func (pics *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]p
 				continue
 			}
 			key := mediaKey{hash: imagepreview.ContentKey(raw), mime: mime}
-			st := pics.plotlyFor(key, raw)
+			st := p.plotlyFor(key, raw)
 			if st.pending {
 				return noteRows("Reading the 3D figure…", width), true
 			}
@@ -266,7 +266,7 @@ func (pics *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]p
 			if !ok || s.pictures == nil {
 				continue
 			}
-			st := pics.pictureFor(data, mime, width)
+			st := p.pictureFor(data, mime, width)
 			if st.pending {
 				return noteRows("Drawing the image…", width), true
 			}
@@ -283,15 +283,15 @@ func (pics *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]p
 			if !ok {
 				continue
 			}
-			rows := s.markdownRows(text, width, pics)
-			return rows, pics.pending
+			rows := s.markdownRows(text, width, p)
+			return rows, p.pending
 		case mime == mimeLaTeX || mime == mimeTypst:
 			text, ok := o.DataText(mime)
 			if !ok {
 				continue
 			}
 			if formula := singleFormula(text, mime); formula != "" {
-				if rows, pending := s.markdown.FormulaRows(formula, width, mime == mimeTypst, pics.measurements()); len(rows) != 0 {
+				if rows, pending := s.markdown.FormulaRows(formula, width, mime == mimeTypst, p.measurements()); len(rows) != 0 {
 					return s.documentRows(rows, width), pending
 				}
 			}
@@ -318,7 +318,7 @@ func (pics *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]p
 			if !ok {
 				continue
 			}
-			rows, pending, use := pics.htmlBundleRows(text, width, has[mimePlain])
+			rows, pending, use := p.htmlBundleRows(text, width, has[mimePlain])
 			wait = wait || pending
 			if !use {
 				continue
@@ -344,7 +344,7 @@ func (pics *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]p
 // htmlBundleRows shows an HTML output. use is false when the bundle's
 // text/plain form shows instead: the HTML is plain text in one paragraph,
 // it has no text, or a worker still parses it (pending is then true).
-func (pics *cellMedia) htmlBundleRows(text string, width int, hasPlain bool) (rows []paintRow, pending, use bool) {
+func (p *cellMedia) htmlBundleRows(text string, width int, hasPlain bool) (rows []paintRow, pending, use bool) {
 	if len(text) > maxHTMLBytes {
 		if hasPlain {
 			return nil, false, false
@@ -352,7 +352,7 @@ func (pics *cellMedia) htmlBundleRows(text string, width int, hasPlain bool) (ro
 		return noteRows("This HTML output is too large to show.", width), false, true
 	}
 	key := mediaKey{hash: imagepreview.TextKey(text), mime: mimeHTML}
-	st := pics.lookup(key, len(text) <= htmlInlineBytes, func() mediaData {
+	st := p.lookup(key, len(text) <= htmlInlineBytes, func() mediaData {
 		return mediaData{doc: parseHTML(text)}
 	})
 	if st.pending {
@@ -371,7 +371,7 @@ func (pics *cellMedia) htmlBundleRows(text string, width int, hasPlain bool) (ro
 	if hasPlain && !doc.structured() {
 		return nil, false, false
 	}
-	rows, pending = pics.htmlRows(doc, width)
+	rows, pending = p.htmlRows(doc, width)
 	return rows, pending, true
 }
 
