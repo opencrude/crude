@@ -79,6 +79,19 @@ notices and issues record their owner and detail; identical repeated notices are
 sampled at powers of two. Recovered panics retain their original stack in the
 process log without stopping recoverable agent/tool work.
 
+The existing one-second runtime sampler logs `runtime_pressure` in the shell
+and core process logs at 512 goroutines or 512 MiB live after GC, then when
+one count doubles. A low sample at least a minute after the last capture
+rearms it. These thresholds only trigger evidence collection. They do not
+limit workloads. Counts come first, followed by `runtime_pressure_stacks`:
+the most frequent goroutine stack and the allocation site with the largest
+sampled in-use byte count. Both use bounded runtime records without forcing
+a collection. Heap samples can lag by two collections and are not RSS. A
+missing or oversized profile is not proof of no leak. A stack is a lead to
+reproduce, not an OS kill reason. `image_geometry` records changes to the
+shell's cell pixel size and graphics protocol without the document contents.
+Normal log rotation, queue loss and abrupt-exit limits still apply.
+
 For a New Session problem, the shell log distinguishes the user's request
 (`new_session_requested`) from dispatch (`open_requested`) and the reply
 (`open_received` or `open_failed`). The reply records elapsed time and
