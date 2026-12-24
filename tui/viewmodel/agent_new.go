@@ -12,7 +12,6 @@ import (
 	"crude/tui/window"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -41,31 +40,7 @@ func (m *App) startNewAgent(r newAgentRequest) tea.Cmd {
 	if r.draft == nil {
 		r.draft = m.waitingDraft(r.incognito)
 	}
-	if _, connected := m.ws.(shellport.Replica); connected {
-		return m.remoteLifecycleCommand("", r)
-	}
-	result := newAgentSession(m.ws, r)
-	if result != nil && result.Error != "" {
-		if result.NeedsAccount {
-			return m.openAISetup()
-		}
-		if result.NeedsModel {
-			return m.openApplicationMainAgent()
-		}
-		m.showOperationFailure("Session could not be created", result.Error)
-		return nil
-	}
-	if result != nil {
-		r.draft.deliver(result.OrchID)
-		m.AddOrchestrator(result.OrchID)
-	}
-	if err := m.ws.LastRegistryError(); err != nil && m.Feedback != nil {
-		m.Feedback.NotifyErrorDetail(usertext.Join("The session is open. Crude could not add it to the session list", usertext.Reason(err)), usertext.Detail(err))
-	}
-	if r.incognito && result != nil {
-		m.reportIncognito()
-	}
-	return nil
+	return m.remoteLifecycleCommand("", r)
 }
 
 // newAgentSession never substitutes a saved agent for an Incognito request.

@@ -495,16 +495,31 @@ func TestPhoneNotebookSelectsAndOpensTheCellMenu(t *testing.T) {
 	f.selected("alpha beta gamma delta epsilon zeta eta theta", "a drag over two rows")
 	messages := make(chan tea.Msg, 16)
 	t.Cleanup(installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg }))
+	before := len(app.ws.Sessions())
+	received := false
+	checkPublication := func(msg tea.Msg) {
+		if _, ready := msg.(remoteSessionReadyMsg); ready {
+			received = true
+			if len(app.ws.Sessions()) != before {
+				t.Fatal("the worker published the chat before Update received it")
+			}
+		}
+	}
 	f.command("Ask Crude")
 	for len(app.composerAttachments()) == 0 {
 		select {
 		case msg := <-messages:
+			checkPublication(msg)
 			_, cmd := app.Update(msg)
-			runAppCommand(t, app, cmd)
+			runAppCommand(t, app, cmd, checkPublication)
 			app.View()
 		case <-time.After(5 * time.Second):
 			t.Fatal("Ask Crude gave the chat nothing")
 		}
+	}
+	if !received || app.ActiveSession == nil || len(app.ws.Sessions()) != before+1 ||
+		app.ws.SessionsByAgent()[app.AgentView.ActiveID()] != app.ActiveSession {
+		t.Fatal("the selected chat does not own the new session")
 	}
 	if ref := askComposerRef(t, app); !strings.HasSuffix(ref.Content, "\nalpha beta gamma delta epsilon zeta eta theta") {
 		t.Fatalf("the chat got %q", ref.Content)

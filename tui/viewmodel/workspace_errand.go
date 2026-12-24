@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"context"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -153,13 +152,8 @@ func (m *App) ensureWorkspaceErrand() tea.Cmd {
 		return nil
 	}
 	m.errand.ensureScheduled = false
-	m.sessions.lifecycleSequence++
-	sequence, owner := m.sessions.lifecycleSequence, m.ws
-	m.sessions.lifecyclePending = true
 	m.errand.ensureInFlight = true
-	return m.clientIOCommand(context.Background(), func(context.Context) tea.Msg {
-		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: owner.EnsureErrandSession(), errand: true}
-	})
+	return m.sessionCommand(remoteSessionReadyMsg{errand: true})
 }
 
 // applyErrandEnsure settles one ensure result. Busy admission tries again later.

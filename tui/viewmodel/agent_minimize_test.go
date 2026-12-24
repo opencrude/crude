@@ -285,9 +285,7 @@ func TestRestoreNestedReviewRevealsOnlyItsAncestors(t *testing.T) {
 func TestResumeSessionWithManyCompletedChildrenOnlyOpensMainAgent(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	defer ws.Close()
-	if cmd := app.launcherNewSession(); cmd != nil {
-		_ = cmd()
-	}
+	runAppCommand(t, app, app.launcherNewSession())
 	rootID := app.AgentView.ActiveID()
 	if rootID == "" || app.ActiveSession == nil {
 		t.Fatal("failed to create session for resume")

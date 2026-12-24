@@ -393,6 +393,9 @@ func (m *App) SwitchProject(projectDir string) error {
 	if sameWorkspaceRoot(m.ws.RootPath(), projectDir) {
 		return nil
 	}
+	if m.sessions.lifecyclePending {
+		return errors.New("wait for the session to open before switching workspaces")
+	}
 	if name := m.largeFilePending(); name != "" {
 		return fmt.Errorf("save or close %s before switching workspaces", name)
 	}

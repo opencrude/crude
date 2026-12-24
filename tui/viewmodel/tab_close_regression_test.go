@@ -201,10 +201,7 @@ func TestRealSessionLastTabCloseSwitchesToLauncher(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	t.Cleanup(func() { ws.Close() })
 
-	cmd := app.launcherNewSession()
-	if cmd != nil {
-		_ = cmd
-	}
+	runAppCommand(t, app, app.launcherNewSession())
 	if app.Win.TabCount() != 1 {
 		t.Fatalf("agent tab count=%d want 1 after launcherNewSession", app.Win.TabCount())
 	}

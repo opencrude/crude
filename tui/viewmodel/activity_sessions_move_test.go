@@ -176,18 +176,14 @@ func TestWorkspaceResumeAfterNewSessionPaintsHydratedHistoryImmediately(t *testi
 		t.Fatal(err)
 	}
 
-	if cmd := app.launcherNewSession(); cmd != nil {
-		_ = cmd()
-	}
+	runAppCommand(t, app, app.launcherNewSession())
 	_ = app.View()
 	if text := chatAreaText(app); strings.Contains(text, "hydrated workspace session is visible") {
 		t.Fatalf("precondition: new session already shows saved history: %q", text)
 	}
 
 	app.refreshWorkspaceSessions(true)
-	if cmd := app.openWorkspaceAgent("saved-session"); cmd != nil {
-		_ = cmd()
-	}
+	runAppCommand(t, app, app.openWorkspaceAgent("saved-session"))
 	_ = app.View()
 
 	if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-session" {

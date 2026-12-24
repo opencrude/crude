@@ -101,6 +101,39 @@ func TestAskCrudeSplitsBesideTheCodeAndAttachesTheSelection(t *testing.T) {
 	}
 }
 
+func TestAskCrudeShutdownBeforePublication(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	cmd := app.askText(textPick{text: "selected text", name: "notes"}, askAttach)
+	if cmd == nil {
+		t.Fatal("Ask Crude did not start a chat")
+	}
+	if err := app.SwitchProject(t.TempDir()); err == nil {
+		t.Fatal("a workspace switch overtook the opening session")
+	}
+	msg := cmd()
+	if _, ok := msg.(localSessionPreparedMsg); ok {
+		_, cmd = app.Update(msg)
+		if cmd == nil {
+			t.Fatal("Ask Crude did not schedule the session worker")
+		}
+		msg = cmd()
+	}
+	ready, ok := msg.(remoteSessionReadyMsg)
+	if !ok || ready.local == nil || ready.local.Err != nil {
+		t.Fatalf("no prepared chat: %T, %+v", msg, ready.result)
+	}
+	saved, err := ws.WorkspaceDB.ListSessions()
+	if err != nil || len(saved) != 1 || len(ws.Sessions) != 0 {
+		t.Fatalf("before delivery: saved=%d installed=%d error=%v", len(saved), len(ws.Sessions), err)
+	}
+	app.StopAsyncIO()
+	app.applyRemoteSession(ready)
+	saved, err = ws.WorkspaceDB.ListSessions()
+	if err != nil || len(saved) != 0 || len(ws.Sessions) != 0 || ws.AgentMgr.Count() != 0 {
+		t.Fatalf("shutdown left a new chat: saved=%d installed=%d error=%v", len(saved), len(ws.Sessions), err)
+	}
+}
+
 func TestAskCrudeChipJumpsToTheOpenEditorInAnotherPane(t *testing.T) {
 	app := askCrudeApp(t, 160, 40, map[string]string{
 		"store.go": "package store\n" + strings.Repeat("// filler\n", 70) + "// target\n",

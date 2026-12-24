@@ -744,7 +744,10 @@ func TestMarkdownTabSwitchKeepsPreparedDrawing(t *testing.T) {
 func TestFirstChatReturnKeepsSettledTypst(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 130, 38)
-	app.launcherNewSession()
+	runAppCommand(t, app, app.launcherNewSession())
+	if app.Win.ActiveTab() == nil || app.activeAgentTabID() == "" {
+		t.Fatal("the launcher did not open a chat before the Typst tab")
+	}
 	chat := app.Win.ActiveTab().ID
 	app.terminals.images = terminalImageState{started: true, supported: true, placeholders: true, cellWidth: 10, cellHeight: 20}
 	app.refreshPaneImageGraphics()

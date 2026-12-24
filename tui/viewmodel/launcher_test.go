@@ -48,13 +48,13 @@ func newTestAppWithLauncher(t *testing.T) *App {
 func TestLauncher_NewSession_NoBackendConfig(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 
-	cmd := app.launcherNewSession()
+	runAppCommand(t, app, app.launcherNewSession())
 
 	if app.launcher.screen == nil {
 		t.Fatal("launcher should still be present when no backend config")
 	}
-	if cmd != nil {
-		t.Fatal("expected nil cmd from launcherNewSession")
+	if app.sessions.lifecyclePending || app.ws.AgentMgr().Count() != 0 {
+		t.Fatal("failed launcher request left a pending or active agent")
 	}
 	app.width, app.height = 100, 28
 	app.showNextOperationIssue()
@@ -131,13 +131,15 @@ func TestLauncher_ResumeSession(t *testing.T) {
 
 	app.launcher.screen.SetData(".", nil)
 
-	cmd := app.launcherResumeSession("ses_test_1", &sessiondb.SessionMeta{ID: "ses_test_1", ProjectName: "test-project"})
+	runAppCommand(t, app, app.launcherResumeSession("ses_test_1", &sessiondb.SessionMeta{ID: "ses_test_1", ProjectName: "test-project"}))
 
 	// Without a real backend the resume fails gracefully but must not quit.
 	if app.Quit {
 		t.Fatal("launcherResumeSession must not quit for in-place resume")
 	}
-	_ = cmd
+	if app.sessions.lifecyclePending || app.launcher.screen == nil || app.ws.AgentMgr().Count() != 0 {
+		t.Fatal("failed resume did not return to the launcher")
+	}
 }
 
 // TestSubAgentStarted_SubAgentWithParent verifies that sub_agent_started

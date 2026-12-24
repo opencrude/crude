@@ -442,12 +442,7 @@ func (m *App) askNewChat(req *askRequest) tea.Cmd {
 		}
 		return nil
 	}
-	m.sessions.lifecycleSequence++
-	sequence, owner := m.sessions.lifecycleSequence, m.ws
-	m.sessions.lifecyclePending = true
-	return func() tea.Msg {
-		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: owner.NewAgentSession(), ask: req}
-	}
+	return m.sessionCommand(remoteSessionReadyMsg{ask: req})
 }
 
 // finishAskChat places a new Ask Crude chat once its agent and tab exist in

@@ -565,6 +565,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case goalActionResultMsg:
 		m.applyGoalActionResult(msg)
 		return m, nil
+	case localSessionPreparedMsg:
+		return m, m.openLocalSession(msg)
 	case remoteSessionReadyMsg:
 		return m, m.applyRemoteSession(msg)
 	case unusedAgentClosedMsg:

@@ -199,6 +199,14 @@ Agents is the agent inventory, turn control and blocking-prompt surface.
 
 Sessions is the session registry, lifecycle and per-session settings surface.
 
+When a command opens a session, only the workspace owner can install it.
+The connected core does this on its actor. The in-process adapter exposes
+`SessionOwner` for the same prepare, run and apply steps. The worker opens
+the backend without changing the session list or the agent tree. Update
+installs the result for the original request. If the shell exits before
+delivery, shutdown joins the worker and closes its uninstalled backend.
+It does not close an existing session that the worker reused.
+
 | Member | Sites | TUI | RPC-able as-is | coreprotocol |
 |--------|------:|-----|----------------|--------------|
 | `Sessions` | 1 | reads | no: returns live *Session | replica: coreclient.WorkspaceView.Sessions |

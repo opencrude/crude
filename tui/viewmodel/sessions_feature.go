@@ -8,6 +8,7 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/setting"
+	"crude/workspace"
 )
 
 // sessionsFeature is the shell state of sessions: lifecycle requests, the
@@ -15,7 +16,10 @@ import (
 type sessionsFeature struct {
 	lifecycleSequence uint64
 	lifecyclePending  bool
-	replacingTab      window.TabID
+	// The worker writes this private result. Only Update or post-join
+	// shutdown can take it, even when the ready message is never delivered.
+	localOpening *workspace.SessionLifecycleResult
+	replacingTab window.TabID
 	// sessionLifecycleAfterErrand is the user's latest session request made
 	// while the automatic Errand open held the slot; it starts when that open
 	// settles. A new attachment discards it with the Errand state.
