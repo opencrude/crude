@@ -1458,6 +1458,11 @@ func tallDelimiter(d string, h, base int, left bool) mathBox {
 }
 
 func layoutGrid(n *texNode, ctx layoutCtx) (mathBox, error) {
+	// Each row occupies at least one display line. Reject a grid that
+	// cannot fit before padding every short row out to its widest row.
+	if ctx.stacked() && len(n.rows) > maxMathRows {
+		return mathBox{}, errMath
+	}
 	cells := make([][]mathBox, len(n.rows))
 	cols := 0
 	for i, row := range n.rows {

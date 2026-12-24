@@ -81,6 +81,9 @@ func FrameSize(opt Options) (w, h int) {
 	if float64(w)*float64(h) > float64(limit) {
 		s := math.Sqrt(float64(limit) / (float64(w) * float64(h)))
 		w, h = max(1, int(float64(w)*s)), max(1, int(float64(h)*s))
+		// A subpixel side rounds up to one. The long side must then fit
+		// the budget on its own, even for an extreme aspect ratio.
+		w, h = min(w, limit), min(h, limit)
 	}
 	return w, h
 }

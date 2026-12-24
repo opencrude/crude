@@ -225,7 +225,9 @@ func plotlyMatrix(raw json.RawMessage) ([][]float64, error) {
 		if !ok {
 			return [][]float64{values}, nil
 		}
-		if rows*cols != len(values) || cols == 0 && rows > 0 {
+		// Check the shape against the decoded data before multiplying. The
+		// supplied dimensions can each fit an int while their product wraps.
+		if rows > 0 && (cols == 0 || cols > len(values)/rows) || rows*cols != len(values) {
 			return nil, fmt.Errorf("%w: typed array shape %d × %d does not match %d values", ErrFormat, rows, cols, len(values))
 		}
 		out := make([][]float64, rows)
