@@ -416,6 +416,32 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			return rpccall.Respond(request, out)
 		}, nil, true
+	case coreprotocol.HistoryPage:
+		var in coreprotocol.HistoryPageRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		ws := a.ws
+		return func(ctx context.Context) coreprotocol.Response {
+			page, err := ws.HistoryPage(ctx, in.Query)
+			if err != nil {
+				return rpccall.Fault(request, "history_page_failed", err.Error())
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryPageResult{Page: page})
+		}, nil, true
+	case coreprotocol.HistoryRead:
+		var in coreprotocol.HistoryReadRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		ws := a.ws
+		return func(ctx context.Context) coreprotocol.Response {
+			preview, err := ws.HistoryRead(ctx, in.Entry)
+			if err != nil {
+				return rpccall.Fault(request, "history_read_failed", err.Error())
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryReadResult{Preview: preview})
+		}, nil, true
 	case coreprotocol.AccountPlanUsage:
 		var in coreprotocol.AccountPlanUsageRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -496,7 +522,7 @@ func settingsMutation(method string) bool {
 // save behind an endpoint that does not answer.
 func serializedSettings(method string) bool {
 	switch method {
-	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
+	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.HistoryPage, coreprotocol.HistoryRead, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
 		return false
 	}
 	return strings.HasPrefix(method, "settings.") || method == coreprotocol.WorkspaceOverridesSet

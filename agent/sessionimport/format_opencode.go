@@ -353,11 +353,11 @@ func opencodeFiles(dir string) []opencodeRow {
 
 func opencodeSavedOutput(text string) string {
 	const marker = "Full output saved to: "
-	i := strings.Index(text, marker)
-	if i < 0 {
+	_, after, ok := strings.Cut(text, marker)
+	if !ok {
 		return ""
 	}
-	rest := text[i+len(marker):]
+	rest := after
 	if j := strings.IndexAny(rest, "\n\r"); j >= 0 {
 		rest = rest[:j]
 	}

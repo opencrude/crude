@@ -1,7 +1,6 @@
 package acp
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -336,7 +335,8 @@ const maxLoggedPeerBytes = 1024
 
 // peerText returns s, text that the peer controls, for a log attribute: whole
 // up to maxLoggedPeerBytes, else cut there at a rune start and followed by
-// its length. One input line can be 10 MiB, and a record must not carry it.
+// its length. One input line can be as long as the byte budget, and a record
+// must not carry it.
 func peerText[T ~string | ~[]byte](s T) string {
 	if len(s) <= maxLoggedPeerBytes {
 		return string(s)
@@ -581,17 +581,23 @@ func formatCanonicalJSONRPCNumericID(negative bool, digits string, exp10 int) (s
 }
 
 func (c *Connection) receive() {
-	const (
-		initialBufSize = 1024 * 1024
-		maxBufSize     = 10 * 1024 * 1024
-	)
-
-	scanner := bufio.NewScanner(c.r)
-	buf := make([]byte, 0, initialBufSize)
-	scanner.Buffer(buf, maxBufSize)
-
-	for scanner.Scan() {
-		line := scanner.Bytes()
+	// A line of any length is read. One longer than the byte budget, the
+	// most that the connection holds of one kind of message, is not kept:
+	// it is answered from its first bytes.
+	lines := newLineReader(c.r, c.budget.maxBytes)
+	var readErr error
+	for {
+		line, size, err := lines.next()
+		if err != nil {
+			readErr = err
+			break
+		}
+		if size > c.budget.maxBytes {
+			if !c.oversized(line, size) {
+				return
+			}
+			continue
+		}
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
@@ -725,10 +731,38 @@ func (c *Connection) receive() {
 	}
 
 	cause := errors.New("peer connection closed")
-	if err := scanner.Err(); err != nil {
-		cause = err
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		cause = readErr
 	}
 	c.shutdownReceive(cause)
+}
+
+// oversized answers a message whose line is longer than the byte budget: a
+// request gets a -32603 reply, a response fails the call that waits for it,
+// and a notification, or a message that its first bytes do not name, closes
+// the connection, as a notification over the budget does. It reports
+// whether the connection is still open.
+func (c *Connection) oversized(prefix []byte, size int) bool {
+	id, method := oversizedMessage(prefix)
+	switch {
+	case id != nil && method != "":
+		msg := anyMessage{JSONRPC: "2.0", ID: id, Method: method}
+		c.log(slog.LevelWarn, "rejected request from the peer", "method", method, "err", errInboundRequestOverBudget, "size", size, "budget", c.budget.maxBytes)
+		if !c.queueRejection(&msg, errInboundRequestOverBudget) {
+			c.log(slog.LevelError, "the peer does not read the rejections of its requests; closing connection", "err", errRejectionQueueOverflow, "method", method, "queued", len(c.rejections))
+			c.shutdownReceive(errRejectionQueueOverflow)
+			return false
+		}
+		return true
+	case id != nil:
+		c.log(slog.LevelError, "response does not fit the byte budget", "size", size, "budget", c.budget.maxBytes)
+		c.handleResponse(&anyMessage{JSONRPC: "2.0", ID: id, Error: NewInternalError(map[string]any{"error": "the response exceeds the byte budget", "size": size, "budget": c.budget.maxBytes})})
+		return true
+	default:
+		c.log(slog.LevelError, "notification does not fit the byte budget; closing connection", "err", errByteBudgetExceeded, "method", method, "size", size, "budget", c.budget.maxBytes)
+		c.shutdownReceive(errByteBudgetExceeded)
+		return false
+	}
 }
 
 func (c *Connection) shutdownReceive(cause error) {

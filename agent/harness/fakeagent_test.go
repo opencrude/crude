@@ -1,9 +1,11 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +28,14 @@ const (
 	// fakeSlowInitEnv makes the fake agent hold its initialize answer, so a
 	// test can close Crude while the agent starts.
 	fakeSlowInitEnv = "CRUDE_FAKE_SLOW_INIT"
+	// fakeWireEnv names a folder where each fake agent writes every line
+	// that it reads from Crude and writes to Crude, for the client
+	// conformance test.
+	fakeWireEnv = "CRUDE_FAKE_ACP_WIRE"
+	// fakeAuthEnv makes the fake agent ask for a sign-in before its first
+	// session: "agent" offers a sign-in through authenticate, "terminal"
+	// only one in a terminal.
+	fakeAuthEnv = "CRUDE_FAKE_ACP_AUTH"
 )
 
 func TestMain(m *testing.M) {
@@ -80,12 +90,51 @@ type fakeAgent struct {
 	sessions map[acp.SessionId]string
 	mu       sync.Mutex
 	next     int
+	signedIn bool
 }
 
 func runFakeAgent() {
 	agent := &fakeAgent{logPath: os.Getenv(fakeLogEnv), sessions: map[acp.SessionId]string{}}
-	agent.conn = acp.NewAgentSideConnection(agent, os.Stdout, os.Stdin)
+	var in io.Reader = os.Stdin
+	var out io.Writer = os.Stdout
+	if dir := os.Getenv(fakeWireEnv); dir != "" {
+		if file, err := os.CreateTemp(dir, "wire-*.log"); err == nil {
+			defer file.Close()
+			wire := &wireLog{file: file}
+			in = io.TeeReader(os.Stdin, &wireSide{log: wire, prefix: "C "})
+			// The log comes first, so an answer is never logged before its request.
+			out = io.MultiWriter(&wireSide{log: wire, prefix: "A "}, os.Stdout)
+		}
+	}
+	agent.conn = acp.NewAgentSideConnection(agent, out, in)
 	<-agent.conn.Done()
+}
+
+// wireLog keeps the lines of both directions of one agent's connection.
+type wireLog struct {
+	mu   sync.Mutex
+	file *os.File
+}
+
+// wireSide writes one direction's complete lines, each with its prefix.
+type wireSide struct {
+	log     *wireLog
+	prefix  string
+	partial []byte
+}
+
+func (w *wireSide) Write(data []byte) (int, error) {
+	w.partial = append(w.partial, data...)
+	for {
+		i := bytes.IndexByte(w.partial, '\n')
+		if i < 0 {
+			return len(data), nil
+		}
+		w.log.mu.Lock()
+		_, _ = w.log.file.Write(append([]byte(w.prefix), w.partial[:i+1]...))
+		w.log.mu.Unlock()
+		w.partial = w.partial[i+1:]
+	}
 }
 
 func (f *fakeAgent) log(entry fakeLogEntry) {
@@ -132,12 +181,42 @@ func (f *fakeAgent) Initialize(ctx context.Context, _ acp.InitializeRequest) (ac
 			PromptCapabilities:  acp.PromptCapabilities{Image: true, EmbeddedContext: true},
 			SessionCapabilities: acp.SessionCapabilities{Resume: &acp.SessionResumeCapabilities{}, Close: &acp.SessionCloseCapabilities{}, List: &acp.SessionListCapabilities{}},
 		},
-		AuthMethods: []acp.AuthMethod{},
+		AuthMethods: fakeAuthMethods(),
 	}, nil
 }
 
-func (f *fakeAgent) Authenticate(context.Context, acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {
+func fakeAuthMethods() []acp.AuthMethod {
+	switch os.Getenv(fakeAuthEnv) {
+	case "agent":
+		return []acp.AuthMethod{{Agent: &acp.AuthMethodAgent{Id: "fake-login", Name: "Sign in"}}}
+	case "terminal":
+		return []acp.AuthMethod{{Terminal: &acp.AuthMethodTerminalInline{Id: "fake-terminal", Name: "Sign in", Type: "terminal", Args: []string{"login"}}}}
+	}
+	return []acp.AuthMethod{}
+}
+
+func (f *fakeAgent) Authenticate(_ context.Context, params acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {
+	f.log(fakeLogEntry{Method: "authenticate", Value: string(params.MethodId)})
+	if params.MethodId != "fake-login" {
+		return acp.AuthenticateResponse{}, acp.NewInvalidParams(map[string]string{"methodId": "unknown"})
+	}
+	f.mu.Lock()
+	f.signedIn = true
+	f.mu.Unlock()
 	return acp.AuthenticateResponse{}, nil
+}
+
+// needsSignIn refuses a session until the person signed in.
+func (f *fakeAgent) needsSignIn() error {
+	if os.Getenv(fakeAuthEnv) == "" {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.signedIn {
+		return nil
+	}
+	return acp.NewAuthRequired(map[string]string{"reason": "sign in first"})
 }
 
 func (f *fakeAgent) Logout(context.Context, acp.LogoutRequest) (acp.LogoutResponse, error) {
@@ -145,6 +224,10 @@ func (f *fakeAgent) Logout(context.Context, acp.LogoutRequest) (acp.LogoutRespon
 }
 
 func (f *fakeAgent) NewSession(_ context.Context, params acp.NewSessionRequest) (acp.NewSessionResponse, error) {
+	if err := f.needsSignIn(); err != nil {
+		f.log(fakeLogEntry{Method: "new-refused"})
+		return acp.NewSessionResponse{}, err
+	}
 	f.mu.Lock()
 	f.next++
 	id := acp.SessionId(fmt.Sprintf("fake-%d", f.next))
@@ -160,8 +243,11 @@ const fakePastSession = "past-1"
 
 func (f *fakeAgent) LoadSession(ctx context.Context, params acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
 	f.log(fakeLogEntry{Method: "load", Session: string(params.SessionId)})
-	if params.SessionId == fakePastSession {
+	switch params.SessionId {
+	case fakePastSession:
 		f.replayPast(ctx, params.SessionId)
+	case fakeReviewSession:
+		f.replayReview(ctx, params.SessionId)
 	}
 	return acp.LoadSessionResponse{}, nil
 }
@@ -185,6 +271,48 @@ func (f *fakeAgent) replayPast(ctx context.Context, session acp.SessionId) {
 	f.update(ctx, session, acp.UpdatePlan(acp.PlanEntry{Content: "Fix it", Priority: acp.PlanEntryPriorityHigh, Status: acp.PlanEntryStatusPending}))
 	f.update(ctx, session, acp.UpdateUserMessageText("Thanks"))
 	f.update(ctx, session, acp.UpdateAgentMessageText("You are welcome."))
+}
+
+// fakeReviewSession replays what a review of the import found lost: two user
+// messages streamed back to back, an image of the second one, a tool result
+// longer than any display limit, and an assistant message whose tool output
+// has raw metadata beside the text that the agent shows.
+const fakeReviewSession = "past-review"
+
+// fakePNG is a 1x1 PNG.
+const fakePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
+// fakeBigOutput is 65,530 x and THEEND: 65,536 bytes.
+var fakeBigOutput = strings.Repeat("x", 65530) + "THEEND"
+
+func withMessageID(update acp.SessionUpdate, id string) acp.SessionUpdate {
+	message := acp.MessageId(id)
+	switch {
+	case update.UserMessageChunk != nil:
+		update.UserMessageChunk.MessageId = &message
+	case update.AgentMessageChunk != nil:
+		update.AgentMessageChunk.MessageId = &message
+	}
+	return update
+}
+
+func (f *fakeAgent) replayReview(ctx context.Context, session acp.SessionId) {
+	f.update(ctx, session, withMessageID(acp.UpdateUserMessageText("First."), "u1"))
+	f.update(ctx, session, withMessageID(acp.UpdateUserMessageText("Second."), "u2"))
+	f.update(ctx, session, withMessageID(acp.UpdateUserMessage(acp.ImageBlock(fakePNG, "image/png")), "u2"))
+	f.update(ctx, session, withMessageID(acp.UpdateAgentMessageText("Reading it."), "a1"))
+	f.update(ctx, session, acp.StartToolCall("big-1", "Print the file",
+		acp.WithStartKind(acp.ToolKindExecute),
+		acp.WithStartStatus(acp.ToolCallStatusPending),
+		acp.WithStartRawInput(map[string]any{"command": "cat big.txt"}),
+	))
+	f.update(ctx, session, acp.UpdateToolCall("big-1",
+		acp.WithUpdateStatus(acp.ToolCallStatusCompleted),
+		acp.WithUpdateContent([]acp.ToolCallContent{acp.ToolContent(acp.TextBlock("Printed big.txt"))}),
+		acp.WithUpdateRawOutput(map[string]any{"output": fakeBigOutput, "metadata": map[string]any{"exit": 0, "truncated": false}}),
+	))
+	f.update(ctx, session, withMessageID(acp.UpdateAgentMessageText("Done."), "a2"))
+	f.update(ctx, session, acp.UpdatePlan(acp.PlanEntry{Content: "Check the file", Priority: acp.PlanEntryPriorityHigh, Status: acp.PlanEntryStatusCompleted}))
 }
 
 func (f *fakeAgent) ResumeSession(_ context.Context, params acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {

@@ -176,7 +176,7 @@ func (c *Catalog) Read(ctx context.Context, entry Entry) (*Session, error) {
 	}
 	r, ok := readers[source.Format]
 	if !ok {
-		return nil, fmt.Errorf("Crude cannot read the %s format", source.Format)
+		return nil, fmt.Errorf("no reader for the %s format", source.Format)
 	}
 	if !c.located(source, entry.Locator) {
 		return nil, errors.New("the session is not in a folder of its source")

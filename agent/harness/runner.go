@@ -41,6 +41,9 @@ type openedSession struct {
 	from int
 	// fresh is a new agent session that holds none of the conversation.
 	fresh bool
+	// lost is why the agent could not open the session that this Crude
+	// agent used before, when a new session replaces it.
+	lost error
 	// imported is an agent session that the Crude session adopted from the
 	// agent's own history and that no turn used yet.
 	imported bool
@@ -73,9 +76,17 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 	sink := newTurnSink(ctx, turn, proc, session.route)
 	session.route.setSink(sink)
 	defer session.route.setSink(nil)
+	if session.lost != nil {
+		// Not silent: the person sees that the agent started over with the
+		// conversation that Crude gives it.
+		turn.Thinking(fmt.Sprintf("\n%s could not open its earlier session (%v). Crude started a new session and gave it the whole conversation.\n", proc.command.displayName(), session.lost))
+	}
 	r.applyOptions(ctx, proc, session, a)
 
-	blocks := promptBlocks(turn.Messages, session.from, session.fresh, proc.init.AgentCapabilities.PromptCapabilities)
+	blocks := promptBlocks(turn.Messages, session.from, session.fresh, proc.init.AgentCapabilities.PromptCapabilities, promptHistory{
+		window: session.route.contextWindow(),
+		spill:  func(text string) (string, error) { return r.spillConversation(turn.SessionID, crudeAgent, text) },
+	})
 	// Messages that the agent holds after this prompt: everything given now
 	// and the turn's own output, which the turn loop records after RunTurn.
 	turn.Recorded = func(last string) error {
@@ -168,6 +179,7 @@ func (r *Runner) open(ctx context.Context, proc *process, address provider.Agent
 		binding, ok = r.Bindings.Get(turn.SessionID, "", address.ID())
 		imported = ok
 	}
+	var lost error
 	if ok && binding.Cwd == cwd {
 		from := -1
 		if binding.Synced == "" {
@@ -195,18 +207,21 @@ func (r *Runner) open(ctx context.Context, proc *process, address provider.Agent
 				if err := authenticate(ctx, proc, err); err != nil {
 					return openedSession{}, err
 				}
-				if route, err := r.attach(ctx, proc, id, cwd); err == nil {
+				route, retry := r.attach(ctx, proc, id, cwd)
+				if retry == nil {
 					route.setCost(binding.Cost, binding.CostKnown)
 					return openedSession{id: id, route: route, from: from, imported: imported}, nil
 				}
+				err = retry
 			}
+			lost = err
 		}
 	}
 	id, err := r.create(ctx, proc, cwd)
 	if err != nil {
 		return openedSession{}, err
 	}
-	return openedSession{id: id, route: proc.client.route(id), from: 0, fresh: true}, nil
+	return openedSession{id: id, route: proc.client.route(id), from: 0, fresh: true, lost: lost}, nil
 }
 
 // attach makes a known agent session ready in this process. A session that
@@ -386,6 +401,47 @@ func (r *sessionRoute) option(category acp.SessionConfigOptionCategory) (*acp.Se
 		}
 	}
 	return nil, false
+}
+
+func (r *sessionRoute) setContextWindow(tokens int) {
+	r.mu.Lock()
+	r.window = tokens
+	r.mu.Unlock()
+}
+
+// contextWindow is the session's context window in tokens, as the agent
+// last reported it, or 0.
+func (r *sessionRoute) contextWindow() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.window
+}
+
+// spillConversation saves the complete conversation that an agent did not
+// see, for a prompt that links to it. Each agent of a Crude session has one
+// file, which the next such prompt replaces.
+func (r *Runner) spillConversation(crudeSession, agent, text string) (string, error) {
+	if r.Bindings == nil || r.Bindings.Path == "" {
+		return "", errors.New("the harness has no data folder")
+	}
+	name := sanitizeFileName(crudeSession + "-" + agent)
+	path := filepath.Join(filepath.Dir(r.Bindings.Path), "conversations", name+".md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func sanitizeFileName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '_'
+	}, name)
 }
 
 func (r *sessionRoute) setCost(cost float64, known bool) {
@@ -605,6 +661,7 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 		s.mu.Lock()
 		s.usageSeen = true
 		s.usage.ContextUsed, s.usage.ContextWindow = int(usage.Used), int(usage.Size)
+		s.route.setContextWindow(int(usage.Size))
 		if usage.Cost != nil && strings.EqualFold(usage.Cost.Currency, "USD") {
 			s.usage.Cost += s.route.costDelta(usage.Cost.Amount)
 			s.usage.CostKnown = true
@@ -660,10 +717,10 @@ func (s *turnSink) finishIfDone(id string, status acp.ToolCallStatus, content []
 	})
 }
 
-// maxToolResult bounds the text of one tool result in the transcript. The
-// agent keeps the whole result in its own context.
-const maxToolResult = 32 << 10
-
+// toolContent is the complete text of a tool result, as the transcript
+// keeps it. Nothing is cut: what the person and later turns see is what the
+// agent reported. When the raw output holds more than the content that the
+// agent shows, the raw output is the result.
 func (s *turnSink) toolContent(content []acp.ToolCallContent, output json.RawMessage) (string, int, int) {
 	var parts []string
 	added, removed := 0, 0
@@ -686,7 +743,7 @@ func (s *turnSink) toolContent(content []acp.ToolCallContent, output json.RawMes
 				parts = append(parts, fmt.Sprintf("Edited %s (+%d -%d)", item.Diff.Path, plus, minus))
 			}
 		case item.Terminal != nil:
-			if term, err := s.proc.client.terminals.get(s.route.id, item.Terminal.TerminalId); err == nil {
+			if term, ok := s.proc.client.terminals.output(s.route.id, item.Terminal.TerminalId); ok {
 				output, truncated, status := term.snapshot()
 				if truncated {
 					output = "…\n" + output
@@ -698,17 +755,11 @@ func (s *turnSink) toolContent(content []acp.ToolCallContent, output json.RawMes
 			}
 		}
 	}
-	if len(parts) == 0 && len(output) > 0 && string(output) != "null" {
-		var text string
-		if json.Unmarshal(output, &text) != nil {
-			text = string(output)
-		}
-		parts = append(parts, text)
-	}
 	text := strings.Join(parts, "\n")
-	if len(text) > maxToolResult {
-		text = text[:maxToolResult] + "\n… (cut)"
-		text = strings.ToValidUTF8(text, "")
+	if raw := rawOutputText(output); len(raw) > len(text) {
+		text = raw
+	} else if len(parts) == 0 && len(output) > 0 && string(output) != "null" {
+		text = string(output)
 	}
 	return text, added, removed
 }

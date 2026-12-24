@@ -335,6 +335,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if handled, cmd := m.handleEditorRecoveryBrowserMessage(msg); handled {
 		return m, cmd
 	}
+	if handled, cmd := m.handleHistoryImportMessage(msg); handled {
+		return m, cmd
+	}
 	if handled, cmd := m.handleWorkspaceSwitchInput(msg); handled {
 		return m, cmd
 	}

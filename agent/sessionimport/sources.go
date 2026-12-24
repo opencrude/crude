@@ -26,6 +26,9 @@ type Source struct {
 	// Maps names what the reader takes from the agent's files, for the
 	// person's information.
 	Maps []string `json:"maps"`
+	// Agents lists the ACP registry names of the agent program, so that a
+	// saved session can continue in it.
+	Agents []string `json:"agents"`
 }
 
 // Environment is what a reader needs from the computer. Tests give their own.

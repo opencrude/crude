@@ -203,8 +203,8 @@ func (claudeReader) read(ctx context.Context, entry Entry) (*Session, error) {
 	}
 	if agents, err := os.ReadDir(filepath.Join(sessionDir, "subagents")); err == nil {
 		for _, agent := range agents {
-			if strings.HasSuffix(agent.Name(), ".jsonl") {
-				session.Children = append(session.Children, Child{ID: strings.TrimSuffix(agent.Name(), ".jsonl")})
+			if before, ok := strings.CutSuffix(agent.Name(), ".jsonl"); ok {
+				session.Children = append(session.Children, Child{ID: before})
 				session.Files = append(session.Files, filepath.Join(sessionDir, "subagents", agent.Name()))
 			}
 		}

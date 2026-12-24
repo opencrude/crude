@@ -4,21 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	rand2 "math/rand/v2"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"crude/agent/provider"
+	"crude/agent/sessionimport"
 	"crude/agent/turnloop"
 
 	acp "github.com/coder/acp-go-sdk"
 )
-
-// maxListedSessions bounds one session list, so an agent with a very long
-// history cannot make Crude page without end.
-const maxListedSessions = 1000
 
 // AgentSession is a session that an agent program keeps in its own history.
 type AgentSession struct {
@@ -51,7 +48,11 @@ func (h *Harness) Sessions(ctx context.Context, p *provider.Provider, cwd string
 	}
 	var sessions []AgentSession
 	var cursor *string
-	for len(sessions) < maxListedSessions {
+	// An agent with a long history pages until its last page. A cursor that
+	// comes back a second time would page without end, so it stops the list
+	// with an error, not with a silently short list.
+	seen := map[string]bool{}
+	for {
 		request := acp.ListSessionsRequest{Cwd: &cwd, Cursor: cursor}
 		response, err := proc.conn.ListSessions(ctx, request)
 		if err != nil && isAuthRequired(err) {
@@ -83,18 +84,25 @@ func (h *Harness) Sessions(ctx context.Context, p *provider.Provider, cwd string
 			}
 			sessions = append(sessions, session)
 		}
-		if response.NextCursor == nil || *response.NextCursor == "" || (cursor != nil && *cursor == *response.NextCursor) {
+		if response.NextCursor == nil || *response.NextCursor == "" {
 			break
 		}
+		if seen[*response.NextCursor] {
+			return nil, fmt.Errorf("%s returned the same page of sessions again; Crude stopped the list", proc.command.displayName())
+		}
+		seen[*response.NextCursor] = true
 		cursor = response.NextCursor
 	}
 	sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].UpdatedAt.After(sessions[j].UpdatedAt) })
 	return sessions, nil
 }
 
-// History opens a session of an agent program and returns its conversation
-// as Crude transcript messages. model is the model that the messages name.
-func (h *Harness) History(ctx context.Context, p *provider.Provider, model, sessionID, cwd string) ([]provider.ChatMessage, error) {
+// History opens a session of an agent program and returns all that the
+// agent replays of it as a source record, the same record that Crude reads
+// from an agent's own files. Loading a session can change the agent's own
+// files, so only a person's choice to continue the session in the agent
+// calls it: reading history for import uses the agent's files.
+func (h *Harness) History(ctx context.Context, p *provider.Provider, sessionID, cwd string) (*sessionimport.Session, error) {
 	if !filepath.IsAbs(cwd) {
 		return nil, errors.New("the folder must be an absolute path")
 	}
@@ -122,7 +130,12 @@ func (h *Harness) History(ctx context.Context, p *provider.Provider, model, sess
 	}
 	id := acp.SessionId(sessionID)
 	route := proc.client.route(id)
-	sink := &historySink{ctx: ctx, proc: proc, route: route, agent: &turnloop.Agent{Provider: p, Model: model}}
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		name = proc.command.displayName()
+	}
+	sink := &historySink{route: route, source: address.ID(), name: name, id: sessionID, cwd: cwd}
+	sink.reset()
 	route.setSink(sink)
 	defer route.setSink(nil)
 	request := acp.LoadSessionRequest{SessionId: id, Cwd: cwd, McpServers: []acp.McpServer{}}
@@ -157,70 +170,33 @@ func (h *Harness) Adopt(crudeSession string, p *provider.Provider, agentSession,
 	})
 }
 
-// historySink turns a replayed agent session into transcript messages. The
-// agent's output between two user messages goes through a recording turn,
-// so it becomes the same messages as a live turn makes.
+// historySink records a replayed agent session.
 type historySink struct {
-	ctx   context.Context
-	proc  *process
-	route *sessionRoute
-	agent *turnloop.Agent
-
-	out  []provider.ChatMessage
-	user strings.Builder
-	turn *turnSink
+	route                 *sessionRoute
+	source, name, id, cwd string
+	mu                    sync.Mutex
+	record                *historyRecord
 }
 
 func (s *historySink) reset() {
-	s.out, s.turn = nil, nil
-	s.user.Reset()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.record = newHistoryRecord(s.source, s.name, s.id, s.cwd)
 }
 
 func (s *historySink) update(update acp.SessionUpdate) {
-	switch {
-	case update.UserMessageChunk != nil:
-		s.endTurn()
-		s.user.WriteString(blockText(update.UserMessageChunk.Content))
-	case update.AgentMessageChunk != nil, update.AgentThoughtChunk != nil,
-		update.ToolCall != nil, update.ToolCallUpdate != nil, update.Notice != nil:
-		s.endUser()
-		if s.turn == nil {
-			s.turn = newTurnSink(s.ctx, turnloop.NewRecordingTurn(s.agent), s.proc, s.route)
-		}
-		s.turn.update(update)
-	case update.ConfigOptionUpdate != nil:
+	if update.ConfigOptionUpdate != nil {
 		s.route.setConfig(update.ConfigOptionUpdate.ConfigOptions)
 	}
-	// A plan, usage and mode belong to the agent's past turns. Crude shows
-	// the plan and usage of the turns that it runs.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.record.add(update)
 }
 
-func (s *historySink) endUser() {
-	text := s.user.String()
-	s.user.Reset()
-	if strings.TrimSpace(text) == "" {
-		return
-	}
-	message := provider.NewTextMessage("user", text)
-	message.Origin = provider.OriginHuman
-	message.InternalID = fmt.Sprintf("msg-%016x%016x", rand2.Uint64(), rand2.Uint64())
-	s.out = append(s.out, message)
-}
-
-func (s *historySink) endTurn() {
-	if s.turn == nil {
-		return
-	}
-	s.out = append(s.out, s.turn.turn.Close()...)
-	s.turn = nil
-}
-
-func (s *historySink) close() []provider.ChatMessage {
-	s.endUser()
-	s.endTurn()
-	out := s.out
-	s.out = nil
-	return out
+func (s *historySink) close() *sessionimport.Session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.record.close()
 }
 
 // permission refuses: a replay asks nothing.

@@ -531,17 +531,31 @@ state the agent's turn is in.
 
 ## Import (`/import`)
 
-- `/import` continues a session that another agent program keeps, such as a
-  Claude Code or Codex session, in Crude. The person chooses the agent
-  program account (when there is more than one), then one of the sessions
-  that the agent keeps for this folder, newest first.
-- The new session holds the agent session's conversation: messages,
-  reasoning and tool calls, with their turns. The next message continues the
-  same agent session in the agent program, so the agent keeps its own context
-  and nothing is sent twice. See [ACP](acp.md#history-import).
-- An agent session goes into Crude one time. The list marks a session that a
-  Crude session already holds with "(in Crude)", and choosing it opens that
-  Crude session. When the Crude session is removed, the agent session can be
-  imported again. The agent program's own history does not change.
-- The core methods are `settings.account.agent_sessions` (the list) and
-  `session.new` with `agent_session` (the import).
+- `/import` opens Import Agent Sessions. It lists the sessions that Claude
+  Code, Codex, Cursor, Gemini CLI, OpenCode, Kimi Code, Droid and Pi keep on
+  the computer of the Crude core, newest first, read from their own files. It
+  starts no agent and changes none of their files.
+- The list shows this folder's sessions; All folders shows the others, More
+  shows the next page, and Enter in the search box searches titles, folders
+  and agent names. A source that Crude could not read is named under the
+  list with the reason.
+- Preview reads one session whole and shows every message, attachment with
+  its size, tool call and result, what Crude could not read, and the source
+  files. Import is on only after a preview, and it saves the previewed
+  session, the one that the preview shows, as a new Crude session. If the
+  source changed after the preview, nothing is saved.
+- A session that is already in Crude says so: Open opens it, and Import
+  again saves another copy. Saved sessions show "from" and the agent's name
+  in the session list, and the list finds them by that name.
+- Continue in (the agent) is a separate choice. It saves the session and
+  binds it to the agent program of an account, so the next message goes on
+  in that agent. That agent can then change its own files. It is offered for
+  a session of this folder when an agent program account runs that agent.
+- Ask an agent program lists the sessions that an agent program account
+  keeps (ACP `session/list`) and continues the chosen one in that program,
+  for agents whose files Crude does not read. See
+  [ACP](acp.md#history-import).
+- The core methods are `settings.history.page` (the list),
+  `settings.history.read` (the preview), `session.new` with `history` (the
+  import), `settings.account.agent_sessions` and `session.new` with
+  `agent_session` (Ask an agent program).

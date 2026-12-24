@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -109,22 +110,16 @@ func (r geminiReader) read(ctx context.Context, entry Entry) (*Session, error) {
 			}
 			switch {
 			case record["$set"] != nil:
-				for key, value := range obj(record, "$set") {
-					doc.fields[key] = value
-				}
+				maps.Copy(doc.fields, obj(record, "$set"))
 			case record["$patch"] != nil:
 				for _, item := range list(obj(record, "$patch"), "updates") {
 					update, _ := item.(map[string]any)
 					if message, ok := doc.messages[str(update, "id")]; ok {
-						for key, value := range update {
-							message[key] = value
-						}
+						maps.Copy(message, update)
 					}
 				}
 			case record["sessionId"] != nil && record["type"] == nil:
-				for key, value := range record {
-					doc.fields[key] = value
-				}
+				maps.Copy(doc.fields, record)
 			case record["type"] != nil:
 				doc.put(record)
 			default:
@@ -277,11 +272,11 @@ func (Message) textOf(parts []Part) string { return Message{Parts: parts}.Text()
 // geminiSavedOutput finds the path in "For full output see: <path>".
 func geminiSavedOutput(text string) string {
 	const marker = "For full output see: "
-	i := strings.Index(text, marker)
-	if i < 0 {
+	_, after, ok := strings.Cut(text, marker)
+	if !ok {
 		return ""
 	}
-	rest := text[i+len(marker):]
+	rest := after
 	if j := strings.IndexAny(rest, "\n\r"); j >= 0 {
 		rest = rest[:j]
 	}

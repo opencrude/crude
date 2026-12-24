@@ -316,8 +316,8 @@ func (z *SavedSubagent) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *SessionMeta) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 23
-	o = append(o, 0xdc, 0x0, 0x17)
+	// array header, size 24
+	o = append(o, 0xdc, 0x0, 0x18)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.ProjectPath)
 	o = msgp.AppendString(o, z.ProjectName)
@@ -380,6 +380,7 @@ func (z *SessionMeta) MarshalMsg(b []byte) (o []byte, err error) {
 			}
 		}
 	}
+	o = msgp.AppendString(o, z.ImportedFrom)
 	return
 }
 
@@ -395,8 +396,8 @@ func (z *SessionMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 23 {
-		err = msgp.ArrayError{Wanted: 23, Got: zb0001}
+	if zb0001 != 24 {
+		err = msgp.ArrayError{Wanted: 24, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -536,6 +537,11 @@ func (z *SessionMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			}
 		}
 	}
+	z.ImportedFrom, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ImportedFrom")
+		return
+	}
 	o = bts
 	return
 }
@@ -546,6 +552,7 @@ func (z *SessionMeta) Msgsize() (s int) {
 	for za0001 := range z.HistoryChildren {
 		s += z.HistoryChildren[za0001].Msgsize()
 	}
+	s += msgp.StringPrefixSize + len(z.ImportedFrom)
 	return
 }
 

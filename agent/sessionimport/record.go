@@ -9,6 +9,9 @@ import (
 type Session struct {
 	// Source is the id of the source in sources.json, such as "codex".
 	Source string `json:"source"`
+	// SourceName names a source that sources.json does not list, such as
+	// an agent program that replayed the session over ACP.
+	SourceName string `json:"source_name,omitempty"`
 	// ID is the agent's own id of the session.
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`

@@ -9,7 +9,6 @@ import (
 
 	"crude/agent/harness"
 	"crude/agent/provider"
-	"crude/agent/sessiondb"
 	"crude/types/setting"
 	"crude/types/usertext"
 )
@@ -23,11 +22,13 @@ func init() { harness.Install() }
 // person chose none: the agent keeps its own choice.
 const AgentDefaultModel = harness.DefaultModel
 
-// ImportAgentSession makes a saved Crude session from a session that an agent
-// program keeps in its own history. cfg's main category names the agent's
-// account and model. The new session holds the agent session's conversation,
-// and its first turn continues the agent session in the agent program, so the
-// person goes on where they stopped. It returns the new session's id.
+// ImportAgentSession continues a session from an agent program's own
+// history in Crude. It asks the agent to load the session, so the agent can
+// change its own files: this is the person's choice to go on in that agent,
+// not a read-only import. cfg's main category names the agent's account and
+// model. The new session holds all that the agent replayed, and its first turn
+// continues the agent session in the agent program. It returns the new
+// session's id.
 func ImportAgentSession(ctx context.Context, cfg *Config, home, dir, workDir, agentSession string) (string, error) {
 	if cfg == nil {
 		return "", errors.New("session configuration is unavailable")
@@ -44,109 +45,51 @@ func ImportAgentSession(ctx context.Context, cfg *Config, home, dir, workDir, ag
 	if existing := heldBy(agents, p, dir, agentSession); existing != "" {
 		return "", usertext.InputError("This session is already in Crude. Open it from the session list.")
 	}
-	messages, err := agents.History(ctx, p, main.Model, agentSession, workDir)
+	record, err := agents.History(ctx, p, agentSession, workDir)
 	if err != nil {
 		return "", err
 	}
-	if len(messages) == 0 {
+	if len(record.Messages) == 0 {
 		return "", errors.New("the agent session has no messages")
 	}
-	s, err := NewWithSessionDir("", cfg, home, dir)
+	id, err := ImportHistory(ctx, cfg, home, dir, workDir, record, HistoryDigest(record), true)
 	if err != nil {
 		return "", err
 	}
-	s.SetWorkDir(workDir)
-	if err := s.appendImported(messages, p, main.Model); err != nil {
-		s.Close()
-		return "", err
-	}
-	settings := s.SettingsSnapshot()
-	settings.SessionOverrides = map[string]setting.Category{CategoryDefault: {AccountID: main.AccountID, Model: main.Model}}
-	if _, err := s.SaveSettingsSnapshot(settings); err != nil {
-		s.Close()
-		return "", err
-	}
-	id := s.SessionID()
-	last := messages[len(messages)-1].InternalID
-	s.Close()
-	if err := agents.Adopt(id, p, agentSession, workDir, last); err != nil {
-		return "", err
-	}
-	return id, nil
+	return id, ContinueInAgent(ctx, cfg, home, dir, id, main.AccountID, main.Model, agentSession, workDir)
 }
 
-// appendImported records imported messages in a new session's transcript.
-// Each human message starts a turn, as it did in the agent program.
-func (s *Session) appendImported(messages []provider.ChatMessage, p *provider.Provider, model string) error {
-	if !s.turnGate.TryLock() {
-		return errors.New("stop the active turn before importing")
+// ContinueInAgent makes a saved imported Crude session that no window has
+// open go on in the agent program of an account: the session uses that
+// account, and its next turn resumes agentSession and sends only what
+// follows the imported messages.
+func ContinueInAgent(ctx context.Context, cfg *Config, home, dir, crudeSession, accountID, model, agentSession, workDir string) error {
+	if cfg == nil {
+		return errors.New("session configuration is unavailable")
 	}
-	defer s.turnGate.Unlock()
-	s.msgsMu.Lock()
-	defer s.msgsMu.Unlock()
-	if len(s.msgs) > 0 {
-		return errors.New("only a new session can hold an imported conversation")
-	}
-	names := make(map[string]string)
-	rawArgs := toolCallArgsIndex(messages)
-	for _, message := range messages {
-		for _, call := range message.ToolCalls {
-			names[call.ID] = call.Function.Name
-		}
-	}
-	turn := max(s.turnNumber, 1)
-	started := false
-	now := time.Now()
-	deltas := make([]sessiondb.ContextMessageDelta, 0, len(messages))
-	metas := make([]sessiondb.DisplayMeta, 0, len(messages))
-	turns := make([]int, 0, len(messages))
-	for i := range messages {
-		message := &messages[i]
-		if message.InternalID == "" {
-			message.InternalID = newMessageID()
-		}
-		var meta sessiondb.DisplayMeta
-		switch message.Role {
-		case "user":
-			if started {
-				turn++
-			}
-			meta.DisplayRole = "user"
-			meta.DisplayContent = message.DisplayContent
-		case "assistant":
-			meta.DisplayRole = "assistant"
-			if message.ReasoningContent != "" || message.Reasoning != "" {
-				meta.DisplayRole = "thinking"
-			}
-		case "tool":
-			meta.ToolName = names[message.ToolCallID]
-			meta.ToolStatus = persistedToolStatus(*message, "")
-		default:
-			return errors.New("an imported message has an unknown role")
-		}
-		started = true
-		if message.Role != "user" {
-			meta.ProviderID, meta.AccountID, meta.ModelID = p.ID, p.AccountID, model
-		}
-		// Keep the order of the agent's history: each message is one
-		// nanosecond after the one before it.
-		createdAt := now.Add(time.Duration(i))
-		meta = canonicalizeDisplayMeta(*message, meta, rawArgs[toolResultKey(*message)], i, createdAt)
-		deltas = append(deltas, contextDelta(*message, meta, turn, createdAt, s.sessionID))
-		metas = append(metas, meta)
-		turns = append(turns, turn)
-	}
-	if _, err := s.publishRootContext(sessiondb.ContextPublication{Mutation: sessiondb.ContextMutation{Append: deltas}}); err != nil {
+	p, err := cfg.providerForCategory(CategoryConfig{AccountID: accountID, Model: model})
+	if err != nil {
 		return err
 	}
-	for i, message := range messages {
-		s.msgs = append(s.msgs, message)
-		s.msgTurns = append(s.msgTurns, turns[i])
-		s.displayMetas = append(s.displayMetas, metas[i])
-		s.createdAts = append(s.createdAts, now.Add(time.Duration(i)).UnixNano())
+	if !p.IsExternalAgent() {
+		return errors.New("select an agent program account to continue the session in")
 	}
-	s.turnNumber = turn
-	return nil
+	last, err := importedLastMessage(ctx, dir, crudeSession)
+	if err != nil {
+		return err
+	}
+	s, err := ResumeSessionWithDir(filepath.Join(dir, crudeSession+".db"), cfg, home, dir)
+	if err != nil {
+		return err
+	}
+	settings := s.SettingsSnapshot()
+	settings.SessionOverrides = map[string]setting.Category{CategoryDefault: {AccountID: accountID, Model: model}}
+	_, err = s.SaveSettingsSnapshot(settings)
+	s.Close()
+	if err != nil {
+		return err
+	}
+	return harness.Default().Adopt(crudeSession, p, agentSession, workDir, last)
 }
 
 // AgentSession is a session in an agent program's own history, as a shell

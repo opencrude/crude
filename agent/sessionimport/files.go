@@ -199,13 +199,11 @@ func fileTime(path string) (time.Time, int64) {
 	return info.ModTime(), info.Size()
 }
 
-func int64p(v int64) *int64 { return &v }
-
 // number reads a JSON number field, or nil when it is absent.
 func number(m map[string]any, key string) *int64 {
 	switch v := m[key].(type) {
 	case float64:
-		return int64p(int64(v))
+		return new(int64(v))
 	case json.Number:
 		if n, err := v.Int64(); err == nil {
 			return &n

@@ -58,7 +58,7 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 	case "/fork":
 		return m.forkSessionCommand()
 	case "/import":
-		return m.importAgentSessionCommand()
+		return m.OpenHistoryImportBrowser()
 	case "/goal":
 		return m.goalCommand(agentID, remainder)
 	case "/loop":

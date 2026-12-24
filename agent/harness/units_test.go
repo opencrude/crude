@@ -117,20 +117,65 @@ func TestPromptBlocksSendOnlyWhatTheAgentDoesNotHold(t *testing.T) {
 		}
 		return strings.Join(out, "\n")
 	}
-	delta := text(promptBlocks(messages, 2, false, acp.PromptCapabilities{}))
+	delta := text(promptBlocks(messages, 2, false, acp.PromptCapabilities{}, promptHistory{}))
 	if delta != "second" {
 		t.Fatalf("delta prompt %q", delta)
 	}
-	fresh := text(promptBlocks(messages, 0, true, acp.PromptCapabilities{}))
+	fresh := text(promptBlocks(messages, 0, true, acp.PromptCapabilities{}, promptHistory{}))
 	if !strings.Contains(fresh, "first") || !strings.Contains(fresh, "answer") || !strings.HasSuffix(fresh, "second") {
 		t.Fatalf("fresh prompt %q", fresh)
 	}
-	gap := text(promptBlocks(messages, 1, false, acp.PromptCapabilities{}))
+	gap := text(promptBlocks(messages, 1, false, acp.PromptCapabilities{}, promptHistory{}))
 	if strings.Contains(gap, "first") || !strings.Contains(gap, "answer") || !strings.HasSuffix(gap, "second") {
 		t.Fatalf("prompt with unseen messages %q", gap)
 	}
-	if got := text(promptBlocks(messages[:2], 2, false, acp.PromptCapabilities{})); got != "Continue." {
+	if got := text(promptBlocks(messages[:2], 2, false, acp.PromptCapabilities{}, promptHistory{})); got != "Continue." {
 		t.Fatalf("prompt with no new input %q", got)
+	}
+}
+
+// The conversation that an agent did not see goes whole: a long tool result
+// and long tool input are not cut, images go as images, and only a reported
+// window that the conversation does not fit makes the prompt link to the
+// complete text.
+func TestPromptHistoryIsComplete(t *testing.T) {
+	png := []byte("\x89PNG\r\n\x1a\nimage")
+	big := strings.Repeat("x", 65530) + "THEEND"
+	messages := []provider.ChatMessage{
+		{Role: "user", Content: provider.PartsContent([]provider.ContentPart{{Type: "text", Text: "look"}, {Type: "image", MimeType: "image/png", Data: png}}), InternalID: "u1", Origin: provider.OriginHuman},
+		{Role: "assistant", InternalID: "a1", ToolCalls: []provider.ToolCall{{ID: "c1", Function: provider.FunctionCall{Name: "run", Arguments: `{"command":"` + strings.Repeat("y", 5000) + `END"}`}}}},
+		{Role: "tool", ToolCallID: "c1", Content: provider.TextContent(big), InternalID: "t1"},
+		{Role: "user", Content: provider.TextContent("next"), InternalID: "u2", Origin: provider.OriginHuman},
+	}
+	blocks := promptBlocks(messages, 0, true, acp.PromptCapabilities{Image: true}, promptHistory{})
+	whole := ""
+	images := 0
+	for _, block := range blocks {
+		whole += blockText(block)
+		if block.Image != nil {
+			images++
+		}
+	}
+	if !strings.Contains(whole, big) || !strings.Contains(whole, "yEND") || images != 1 {
+		t.Fatalf("history was cut or lost its image: %d bytes, image blocks %d", len(whole), images)
+	}
+	var spilled string
+	small := promptBlocks(messages, 0, true, acp.PromptCapabilities{}, promptHistory{window: 1000, spill: func(text string) (string, error) {
+		spilled = text
+		return "/data/conversation.md", nil
+	}})
+	if !strings.Contains(spilled, big) {
+		t.Fatal("the saved conversation is not complete")
+	}
+	link := false
+	for _, block := range small {
+		link = link || (block.ResourceLink != nil && block.ResourceLink.Uri == "file:///data/conversation.md")
+	}
+	if !link || !strings.Contains(blockText(small[0]), "/data/conversation.md") {
+		t.Fatalf("a conversation larger than the window has no link to its complete text: %+v", small)
+	}
+	if text := blockText(small[0]); len(text) > 1000*bytesPerToken {
+		t.Fatalf("the inline part is %d bytes, more than the window", len(text))
 	}
 }
 

@@ -464,6 +464,7 @@ func (op *SessionClear) finish(ctx context.Context, clearPrompts func(context.Co
 	// again. A link that stays is harmless: import checks that its Crude
 	// session exists, and old links are pruned.
 	_ = session.ForgetAgentSessions(op.id)
+	_ = session.ForgetImportedHistory(op.dir, op.id)
 	for _, suffix := range []string{".db-wal", ".db-shm", ".db-journal"} {
 		if err := os.Remove(filepath.Join(op.dir, op.id+suffix)); err != nil && !os.IsNotExist(err) {
 			return err

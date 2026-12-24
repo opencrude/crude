@@ -26,6 +26,9 @@ type remoteSessionReadyMsg struct {
 	forked    bool
 	// imported names the agent program of an imported session.
 	imported string
+	// readOnly marks an import read from the agent's own files: its next
+	// message goes to this session's own agent, not to that program.
+	readOnly bool
 	// Keep the receiving split through both the receipt and replica delivery.
 	destination paneMenuOwner
 	// plan hands a reviewed revision to this exact new session.
@@ -371,7 +374,11 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		m.Feedback.NotifyInfo("Opened the new session. The original is unchanged.")
 	}
 	if msg.imported != "" {
-		m.Feedback.NotifyInfo("Opened the session from " + msg.imported + ". Your next message continues it in " + msg.imported + ".")
+		if msg.readOnly {
+			m.Feedback.NotifyInfo("Saved the session from " + msg.imported + " as a Crude session and opened it. The files of " + msg.imported + " did not change.")
+		} else {
+			m.Feedback.NotifyInfo("Opened the session from " + msg.imported + ". Your next message continues it in " + msg.imported + ".")
+		}
 	}
 	return nil
 }

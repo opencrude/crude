@@ -2,6 +2,7 @@
   "sources": [
     {
       "id": "claude-code",
+      "agents": ["claude-acp"],
       "name": "Claude Code",
       "format": "claude-jsonl",
       "roots": {"all": ["$CLAUDE_CONFIG_DIR/projects", "~/.claude/projects"]},
@@ -9,6 +10,7 @@
     },
     {
       "id": "codex",
+      "agents": ["codex-acp"],
       "name": "Codex",
       "format": "codex-rollout",
       "roots": {"all": ["$CODEX_HOME/sessions", "$CODEX_HOME/archived_sessions", "~/.codex/sessions", "~/.codex/archived_sessions"]},
@@ -16,6 +18,7 @@
     },
     {
       "id": "cursor",
+      "agents": ["cursor"],
       "name": "Cursor",
       "format": "cursor-vscdb",
       "roots": {
@@ -27,6 +30,7 @@
     },
     {
       "id": "gemini-cli",
+      "agents": ["gemini"],
       "name": "Gemini CLI",
       "format": "gemini-chat",
       "roots": {"all": ["$GEMINI_CLI_HOME/.gemini/tmp", "~/.gemini/tmp"]},
@@ -34,6 +38,7 @@
     },
     {
       "id": "opencode",
+      "agents": ["opencode"],
       "name": "OpenCode",
       "format": "opencode-sqlite",
       "roots": {"all": ["$XDG_DATA_HOME/opencode", "~/.local/share/opencode"]},
@@ -41,6 +46,7 @@
     },
     {
       "id": "kimi",
+      "agents": ["kimi-code"],
       "name": "Kimi Code",
       "format": "kimi-wire",
       "roots": {"all": ["$KIMI_CODE_HOME/sessions", "~/.kimi-code/sessions"]},
@@ -48,6 +54,7 @@
     },
     {
       "id": "droid",
+      "agents": ["factory-droid"],
       "name": "Droid",
       "format": "droid-jsonl",
       "roots": {"all": ["~/.factory/sessions"]},
@@ -55,6 +62,7 @@
     },
     {
       "id": "pi",
+      "agents": ["pi-acp"],
       "name": "Pi",
       "format": "pi-jsonl",
       "roots": {"all": ["$PI_CODING_AGENT_DIR/sessions", "~/.pi/agent/sessions"]},

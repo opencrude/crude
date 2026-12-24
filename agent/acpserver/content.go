@@ -15,10 +15,6 @@ import (
 	"crude/workspace/agentstate"
 )
 
-// maxToolOutput bounds the tool output that one update carries. The full
-// output stays in the Crude session.
-const maxToolOutput = 64 << 10
-
 // promptText turns ACP content blocks into the text of one Crude input.
 // Crude reads files by itself, so a resource link names the path and an
 // embedded resource gives its text.
@@ -170,13 +166,6 @@ func toolOutput(m conversation.Message) []acp.ToolCallContent {
 	text := m.Content
 	if text == "" {
 		return nil
-	}
-	if len(text) > maxToolOutput {
-		cut := maxToolOutput
-		for cut > 0 && text[cut]&0xC0 == 0x80 {
-			cut--
-		}
-		text = text[:cut] + "\n[Output shortened. The full output is in the Crude session.]"
 	}
 	return []acp.ToolCallContent{acp.ToolContent(acp.TextBlock(text))}
 }

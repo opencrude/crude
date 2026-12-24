@@ -303,10 +303,15 @@ func (wdb *DB) ForgetSession(sessionID string) error {
 
 const sessionOpenedPrefix = "session_opened_at:"
 
+// importedFromPrefix keys the name of the agent whose session a Crude session
+// holds. The session's own database is the record; this is the session
+// list's copy.
+const importedFromPrefix = "session_imported_from:"
+
 // RemoveSessionRegistration deletes a registry row and its open record within
 // the caller's existing removal transaction.
 func RemoveSessionRegistration(ctx context.Context, tx *sql.Tx, id string) (sql.Result, error) {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_metadata WHERE key = ?`, sessionOpenedPrefix+id); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_metadata WHERE key IN (?, ?)`, sessionOpenedPrefix+id, importedFromPrefix+id); err != nil {
 		return nil, err
 	}
 	return tx.ExecContext(ctx, `DELETE FROM workspace_sessions WHERE session_id = ?`, id)
@@ -399,16 +404,18 @@ func ReadSessionRegistry(ctx context.Context, db *sql.DB) ([]sessiondb.SessionMe
 		       s.created_at, s.closed_at, s.message_count, s.turn_count,
 		       s.first_prompt, s.last_prompt, n.name,
 		       COALESCE(h.title, ''), COALESCE(h.summary, ''), COALESCE(h.outcome, ''),
-		       MAX(s.created_at, COALESCE(o.updated_at, 0), `+journalActivity+`) AS last_used_at
+		       MAX(s.created_at, COALESCE(o.updated_at, 0), `+journalActivity+`) AS last_used_at,
+		       COALESCE(im.value, '')
 		FROM workspace_sessions s
 		LEFT JOIN workspace_agent_names n ON n.session_id = s.session_id
 		LEFT JOIN memory_session_summaries h ON h.session_id = s.session_id
 		LEFT JOIN workspace_metadata o ON o.key = ? || s.session_id
+		LEFT JOIN workspace_metadata im ON im.key = ? || s.session_id
 		WHERE s.db_missing = 0
 		  AND NOT EXISTS (SELECT 1 FROM workspace_metadata WHERE key = ? || s.session_id)
 		  AND s.session_id != COALESCE((SELECT value FROM workspace_metadata WHERE key = ?), '')
 		ORDER BY last_used_at DESC, s.created_at DESC, s.session_id
-	`, sessionOpenedPrefix, incognitoPrefix, workspaceErrandSessionKey)
+	`, sessionOpenedPrefix, importedFromPrefix, incognitoPrefix, workspaceErrandSessionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -422,6 +429,7 @@ func ReadSessionRegistry(ctx context.Context, db *sql.DB) ([]sessiondb.SessionMe
 			&m.CreatedAt, &m.ClosedAt, &m.MessageCount, &m.TurnCount,
 			&m.FirstPrompt, &m.LastPrompt, &m.AgentName,
 			&m.HistoryTitle, &m.HistorySummary, &m.HistoryOutcome, &m.LastUsedAt,
+			&m.ImportedFrom,
 		); err != nil {
 			return nil, err
 		}
@@ -491,6 +499,13 @@ func (wdb *DB) syncSessionMetaFromDB(sdb *sql.DB, sessionID string) error {
 	}
 	if err := wdb.SetAgentName(sessionID, meta.AgentName.String); err != nil {
 		return err
+	}
+	if source, ok, err := sessiondb.LoadImported(context.Background(), sdb); err != nil {
+		return err
+	} else if ok {
+		if err := wdb.SetSetting(importedFromPrefix+sessionID, source.SourceName); err != nil {
+			return err
+		}
 	}
 	return wdb.UpdateSessionMeta(sessionID, meta.TurnCount, meta.MessageCount,
 		nullStr(&meta.FirstPrompt), nullStr(&meta.LastPrompt), totalCost)

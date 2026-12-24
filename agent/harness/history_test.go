@@ -1,12 +1,15 @@
 package harness
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"strings"
 	"testing"
 	"time"
 
 	"crude/agent/provider"
+	"crude/agent/sessionimport"
 )
 
 // A session from the agent's own history becomes Crude transcript messages,
@@ -29,47 +32,48 @@ func TestImportedAgentSessionContinuesInTheAgent(t *testing.T) {
 		t.Fatal("a relative folder was accepted")
 	}
 
-	messages, err := run.harness.History(ctx, account, "deep", fakePastSession, run.workDir)
+	record, err := run.harness.History(ctx, account, fakePastSession, run.workDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var shape []string
-	for _, message := range messages {
-		part := message.Role
-		switch {
-		case message.Role == "user":
-			part += ":" + message.Content.String()
-		case len(message.ToolCalls) > 0:
-			part += ":" + message.ToolCalls[0].Function.Name
-		case message.Role == "assistant":
-			part += ":" + message.Content.String()
-		case message.Role == "tool":
-			part += ":" + message.Content.String()
+	for _, message := range record.Messages {
+		part := string(message.Role)
+		for _, p := range message.Parts {
+			part += ":" + string(p.Kind)
+			switch p.Kind {
+			case sessionimport.PartToolCall, sessionimport.PartToolResult:
+				part += "=" + p.ToolName + "/" + p.Text
+			case sessionimport.PartPlan:
+				part += "=" + p.Plan[0].Step
+			default:
+				part += "=" + p.Text
+			}
 		}
 		shape = append(shape, part)
-		if message.InternalID == "" {
-			t.Fatalf("message without an identity: %+v", message)
-		}
 	}
 	want := []string{
-		"user:Find the login bug",
-		"assistant:acp_read",
-		"tool:func login() {}",
-		"assistant:The bug is in login.go.",
-		"user:Thanks",
-		"assistant:You are welcome.",
+		"user:text=Find the login bug",
+		"assistant:thinking=Read the handler.:tool_call=read/",
+		"tool:tool_result=read/func login() {}",
+		"assistant:text=The bug is in login.go.:plan=Fix it",
+		"user:text=Thanks",
+		"assistant:text=You are welcome.",
 	}
 	if strings.Join(shape, "|") != strings.Join(want, "|") {
 		t.Fatalf("imported transcript\n got %q\nwant %q", shape, want)
 	}
-	if messages[1].ReasoningContent != "Read the handler." {
-		t.Fatalf("the agent's thought is missing: %+v", messages[1])
+	if record.Source != mustAddress(t, account) || record.SourceName != "Fake agent" || record.ID != fakePastSession || record.Workspace != run.workDir {
+		t.Fatalf("record source %q %q %q %q", record.Source, record.SourceName, record.ID, record.Workspace)
 	}
-	if messages[1].ReplayAccount != account.AccountID || messages[1].ReplaySourceModel != "deep" {
-		t.Fatalf("imported reply names the wrong account or model: %+v", messages[1])
+	for _, message := range record.Messages {
+		if !message.Time.IsZero() || message.Model != "" || message.Usage != nil {
+			t.Fatalf("ACP gives no time, model or usage; the record invented one: %+v", message)
+		}
 	}
-	if outcome := messages[2].ToolOutcome; outcome == nil || outcome.State == "" || messages[2].ToolError {
-		t.Fatalf("tool result outcome: %+v", messages[2])
+	messages := []provider.ChatMessage{
+		{Role: "user", Content: provider.TextContent("Find the login bug"), InternalID: "imported-1", Origin: "human"},
+		{Role: "assistant", Content: provider.TextContent("You are welcome."), InternalID: "imported-last"},
 	}
 
 	// The Crude session adopts the agent session.
@@ -125,7 +129,90 @@ func TestImportNeedsAnAccountOfAnAgent(t *testing.T) {
 	if _, err := h.Sessions(t.Context(), model, t.TempDir()); err == nil {
 		t.Fatal("a model account listed agent sessions")
 	}
-	if _, err := h.History(t.Context(), model, "", "x", t.TempDir()); err == nil {
+	if _, err := h.History(t.Context(), model, "x", t.TempDir()); err == nil {
 		t.Fatal("a model account loaded an agent session")
+	}
+}
+
+// The replay keeps what an earlier import lost: the boundary and id of each
+// message, an image with its bytes, a tool result of 65,536 bytes whole, the
+// raw output beside the text that the agent shows, and the plan.
+func TestAReplayedSessionKeepsEverythingTheAgentSent(t *testing.T) {
+	run := newFakeRun(t, "")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	record, err := run.harness.History(ctx, run.agent.Provider, fakeReviewSession, run.workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := record.Messages
+	if len(m) != 5 {
+		t.Fatalf("got %d messages, want 2 user, assistant, tool, assistant: %+v", len(m), m)
+	}
+	if m[0].Role != "user" || m[0].ID != "u1" || m[0].Text() != "First." || len(m[0].Parts) != 1 {
+		t.Fatalf("first user message %+v", m[0])
+	}
+	if m[1].Role != "user" || m[1].ID != "u2" || m[1].Text() != "Second." || len(m[1].Parts) != 2 {
+		t.Fatalf("second user message %+v", m[1])
+	}
+	image := m[1].Parts[1]
+	png, _ := base64.StdEncoding.DecodeString(fakePNG)
+	if image.Kind != sessionimport.PartImage || image.MimeType != "image/png" || !bytes.Equal(image.Data, png) {
+		t.Fatalf("image %+v", image)
+	}
+	if m[2].Role != "assistant" || m[2].ID != "a1" || m[2].Text() != "Reading it." || m[2].Parts[1].Kind != sessionimport.PartToolCall || string(m[2].Parts[1].Input) != `{"command":"cat big.txt"}` {
+		t.Fatalf("assistant message %+v", m[2])
+	}
+	result := m[3].Parts[0]
+	if m[3].Role != "tool" || result.ToolID != "big-1" || result.Text != fakeBigOutput || result.Shown != "Printed big.txt" {
+		t.Fatalf("tool result: %d bytes, ends %q, shown %q", len(result.Text), result.Text[max(0, len(result.Text)-10):], result.Shown)
+	}
+	evidence := string(bytes.Join(func() [][]byte {
+		var out [][]byte
+		for _, r := range m[3].Raw {
+			out = append(out, r)
+		}
+		return out
+	}(), nil))
+	if !strings.Contains(evidence, `"metadata":{"exit":0,"truncated":false}`) || !strings.Contains(evidence, "THEEND") {
+		t.Fatalf("raw output metadata is missing from the evidence")
+	}
+	if m[4].ID != "a2" || m[4].Text() != "Done." || m[4].Parts[1].Kind != sessionimport.PartPlan || m[4].Parts[1].Plan[0].Status != "completed" {
+		t.Fatalf("last assistant message %+v", m[4])
+	}
+}
+
+// An agent that asks for a sign-in that it does itself is signed in once,
+// and the turn goes on. An agent that only offers a sign-in in a terminal
+// gets the person the command to run.
+func TestAnAgentThatAsksForASignIn(t *testing.T) {
+	for _, mode := range []string{"agent", "terminal"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv(fakeAuthEnv, mode)
+			run := newFakeRun(t, "")
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			result := run.turn(ctx, nil, "hello", "")
+			var methods []string
+			for _, entry := range readFakeLog(t, run.logPath) {
+				methods = append(methods, entry.Method)
+			}
+			switch mode {
+			case "agent":
+				if reason := result.doneReason(); reason != "completed" {
+					t.Fatalf("done reason %q, events %+v", reason, result.events)
+				}
+				if got := strings.Join(methods, ","); got != "initialize,new-refused,authenticate,new,config,prompt" {
+					t.Fatalf("agent log %s", got)
+				}
+			case "terminal":
+				if result.doneReason() == "completed" {
+					t.Fatal("a turn ran without a sign-in")
+				}
+				if !strings.Contains(result.errorText(), "login") || !strings.Contains(result.errorText(), "sign in") {
+					t.Fatalf("the error does not give the sign-in command: %q", result.errorText())
+				}
+			}
+		})
 	}
 }

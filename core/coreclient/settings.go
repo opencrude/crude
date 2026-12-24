@@ -92,3 +92,18 @@ func (v *WorkspaceView) PrepareSkillInput(ctx context.Context, input coreprotoco
 	err := v.Client.Call(ctx, v.ID, coreprotocol.SkillInput, input, &out)
 	return out, err
 }
+
+// HistoryPage lists, in the core, the sessions that other agents keep.
+func (v *WorkspaceView) HistoryPage(ctx context.Context, input coreprotocol.HistoryPageRequest) (coreprotocol.HistoryPageResult, error) {
+	var out coreprotocol.HistoryPageResult
+	err := v.Client.Call(ctx, v.ID, coreprotocol.HistoryPage, &input, &out)
+	return out, err
+}
+
+// HistoryRead reads, in the core, one session of another agent for its
+// preview.
+func (v *WorkspaceView) HistoryRead(ctx context.Context, input coreprotocol.HistoryReadRequest) (coreprotocol.HistoryReadResult, error) {
+	var out coreprotocol.HistoryReadResult
+	err := v.Client.Call(ctx, v.ID, coreprotocol.HistoryRead, &input, &out)
+	return out, err
+}

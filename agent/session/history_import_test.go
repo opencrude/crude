@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -205,11 +206,9 @@ func TestConcurrentImportsMakeOneSession(t *testing.T) {
 	ids := make([]string, 4)
 	errs := make([]error, 4)
 	for i := range ids {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			ids[i], errs[i] = ImportHistory(context.Background(), testConfig(), t.TempDir(), dir, t.TempDir(), record, HistoryDigest(record), false)
-		}()
+		})
 	}
 	wg.Wait()
 	made := 0
@@ -309,5 +308,71 @@ func TestAMessageWithoutASourceTimeIsMarkedUnknown(t *testing.T) {
 	source, _, _ := sessiondb.LoadImported(context.Background(), resumed.DB())
 	if source.CreatedAt != 0 || source.UpdatedAt != 0 {
 		t.Errorf("the session claims times that the source did not record: %+v", source)
+	}
+}
+
+// A session that an agent replays over ACP keeps, after a restart, the two
+// user messages that it streamed back to back, the image of the second one,
+// a tool result of 65,536 bytes, and the raw output beside the shown text.
+// The record is the one that the ACP replay recorder makes of the replay in
+// the harness test TestAReplayedSessionKeepsEverythingTheAgentSent.
+func TestAReplayedSessionKeepsItsMessagesAfterARestart(t *testing.T) {
+	png, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+	big := strings.Repeat("x", 65530) + "THEEND"
+	evidence := json.RawMessage(`{"sessionUpdate":"tool_call_update","toolCallId":"big-1","rawOutput":{"metadata":{"exit":0},"output":"` + big + `"}}`)
+	record := &sessionimport.Session{Source: "acp:opencode", SourceName: "OpenCode", ID: "ses_1", Workspace: "/work", Messages: []sessionimport.Message{
+		{ID: "u1", Role: sessionimport.RoleUser, Parts: []sessionimport.Part{{Kind: sessionimport.PartText, Text: "First."}}},
+		{ID: "u2", Role: sessionimport.RoleUser, Parts: []sessionimport.Part{{Kind: sessionimport.PartText, Text: "Second."}, {Kind: sessionimport.PartImage, MimeType: "image/png", Data: png}}},
+		{ID: "a1", Role: sessionimport.RoleAssistant, Parts: []sessionimport.Part{{Kind: sessionimport.PartText, Text: "Reading it."}, {Kind: sessionimport.PartToolCall, ToolID: "big-1", ToolName: "execute", Name: "Print the file", Input: json.RawMessage(`{"command":"cat big.txt"}`)}}},
+		{Role: sessionimport.RoleTool, Raw: []json.RawMessage{evidence}, Parts: []sessionimport.Part{{Kind: sessionimport.PartToolResult, ToolID: "big-1", ToolName: "execute", Text: big, Shown: "Printed big.txt"}}},
+		{ID: "a2", Role: sessionimport.RoleAssistant, Parts: []sessionimport.Part{{Kind: sessionimport.PartText, Text: "Done."}}},
+	}}
+	dir := t.TempDir()
+	id, err := importFixture(t, record, dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := ResumeSessionWithDir(filepath.Join(dir, id+".db"), testConfig(), t.TempDir(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(resumed.Close)
+	rows := resumed.MessagesWithMeta()
+	var shape []string
+	for _, row := range rows {
+		shape = append(shape, row.Msg.Role+":"+row.Msg.Content.String()[:min(len(row.Msg.Content.String()), 12)])
+	}
+	if len(rows) != 5 || rows[0].Msg.Content.String() != "First." || !strings.HasPrefix(rows[1].Msg.Content.String(), "Second.") {
+		t.Fatalf("rows %q", shape)
+	}
+	image := false
+	for _, part := range rows[1].Msg.Content.Parts() {
+		image = image || (part.Type == "image" && bytes.Equal(part.Data, png))
+	}
+	if !image {
+		t.Fatal("the image of the second user message is missing")
+	}
+	if out := rows[3].Msg.Content.String(); out != big {
+		t.Fatalf("tool result %d bytes, want 65536", len(out))
+	}
+	saved, err := sessiondb.LoadImportedRecord(context.Background(), resumed.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(saved, []byte(`"metadata":{"exit":0}`)) || !bytes.Contains(saved, []byte(`"id":"a1"`)) {
+		t.Fatal("the saved record lost the raw output metadata or the message id")
+	}
+	links, err := sessiondb.LoadImportedMessages(context.Background(), resumed.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"u1", "u2", "a1", "", "a2"} {
+		if links[i].SourceMessageID != want || links[i].TimeKnown {
+			t.Fatalf("link %d %+v: want source id %q and an unknown time", i, links[i], want)
+		}
+	}
+	source, _, _ := sessiondb.LoadImported(context.Background(), resumed.DB())
+	if source.Source != "acp:opencode" || source.SourceName != "OpenCode" {
+		t.Fatalf("source %+v", source)
 	}
 }

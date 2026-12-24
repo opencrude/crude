@@ -56,10 +56,6 @@ var defaultTiming = timing{
 	toolsWait:      30 * time.Second,
 }
 
-// noteLimit bounds one message of the person or of Crude that goes to the
-// client with a tool result.
-const noteLimit = 8000
-
 // call is one tool call of a client.
 type call struct {
 	id   string
@@ -506,7 +502,7 @@ func (c *client) deliverLocked(messages []provider.ChatMessage) {
 			if message.IsGenuineUserInput() {
 				prefix = "The person in Crude wrote: "
 			}
-			c.notes = append(c.notes, prefix+clip(text, noteLimit))
+			c.notes = append(c.notes, prefix+text)
 		}
 	}
 	if len(c.notes) > 0 && len(results) > 0 {

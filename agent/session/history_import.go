@@ -220,7 +220,11 @@ func ImportHistory(ctx context.Context, cfg *Config, home, dir, workDir string, 
 	}
 	source, ok := sessionimport.SourceByID(record.Source)
 	if !ok {
-		return "", fmt.Errorf("unknown source %q", record.Source)
+		// An agent program that replayed the session over ACP names itself.
+		if record.SourceName == "" {
+			return "", fmt.Errorf("unknown source %q", record.Source)
+		}
+		source = sessionimport.Source{ID: record.Source, Name: record.SourceName}
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
@@ -584,6 +588,11 @@ func historyToolCall(id, name string, input json.RawMessage, diffs []sessionimpo
 // that Crude labels it like the tools of an ACP agent.
 func historyToolKind(name string) string {
 	n := strings.ToLower(name)
+	switch n {
+	case "read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other":
+		// An ACP tool kind, as an agent program names it.
+		return n
+	}
 	switch {
 	case n == "plan" || strings.Contains(n, "todo") || strings.Contains(n, "plan"):
 		return "think"
@@ -747,4 +756,28 @@ func placeholderTimes(times []time.Time, base time.Time) []time.Time {
 		out[i] = last
 	}
 	return out
+}
+
+// importedLastMessage returns the transcript identity of the last message of
+// an imported session.
+func importedLastMessage(ctx context.Context, dir, id string) (string, error) {
+	db, err := sessiondb.OpenReader(filepath.Join(dir, id+".db"), 1)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = db.Close() }()
+	links, err := sessiondb.LoadImportedMessages(ctx, db)
+	if err != nil {
+		return "", err
+	}
+	last, position := "", -1
+	for _, link := range links {
+		if link.Position > position {
+			last, position = link.InternalID, link.Position
+		}
+	}
+	if last == "" {
+		return "", errors.New("the imported session has no messages")
+	}
+	return last, nil
 }

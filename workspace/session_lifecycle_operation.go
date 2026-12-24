@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"crude/agent/sessiondb"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -376,6 +377,13 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		owner.installSettings(backend.SettingsSnapshots())
 		result.cold = true
 		result.registryErr = op.database.RegisterSession(owner.SessionID, op.root, filepath.Base(op.root), backend.ModelName(), backend.SettingsSnapshot().ProviderID)
+		if source, ok, err := sessiondb.LoadImported(context.Background(), backend.DB()); err == nil && ok {
+			// The session holds a session of another agent: the session list
+			// marks it and finds it by that agent's name.
+			if err := op.database.SetSetting(importedFromPrefix+owner.SessionID, source.SourceName); err != nil {
+				result.registryErr = errors.Join(result.registryErr, fmt.Errorf("record the source of an imported session: %w", err))
+			}
+		}
 		if op.rememberErrand {
 			if err := op.database.SetSetting(workspaceErrandSessionKey, owner.SessionID); err != nil {
 				result.registryErr = errors.Join(result.registryErr, fmt.Errorf("remember workspace Errand: %w", err))
