@@ -16,6 +16,7 @@ import (
 
 	"crude/tui/imagepreview"
 	"crude/tui/pdfdoc"
+	"crude/workspace/fileio"
 )
 
 // NoteStorage is the private client profile, never a writer to the source PDF.
@@ -110,7 +111,9 @@ type NoteResult struct {
 }
 
 func (s *Screen) attachNotes() {
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(s.notePath+"\x00"+s.version)))
+	// A version made soon after a write carries a digest that a later read
+	// of the same revision lacks. Key the notes by what both share.
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(s.notePath+"\x00"+fileio.ChangeVersionIdentity(s.version))))
 	persistent := s.noteStore != nil && s.noteRun != nil && s.version != "" && s.notePath != ""
 	if !persistent {
 		key = fmt.Sprintf("temporary:%p:%d", s, s.openGen)
