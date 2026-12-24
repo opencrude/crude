@@ -244,6 +244,9 @@ without provider, tool or child replay.
    still decides whether replay is safe. Single-attempt operations are not
    replayed by the admission layer. Native checkpoint bytes and stored-response
    IDs remain bound to the producing wire; they never travel with this limit.
+   Removing an account or forgetting its learned limits releases idle capacity
+   records. Existing callers, including waiters, share the same gate until
+   the last one leaves. The next use starts with fresh capacity.
 
    Rate limits and overloads are retried with the provider's advice, not
    shrunk. A compaction makes at most 16 adaptations; each makes the next

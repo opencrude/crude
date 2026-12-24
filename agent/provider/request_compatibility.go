@@ -128,7 +128,7 @@ func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byt
 	}
 	if key := c.featureKey(req.Model); kind != "" && key.scope != "" {
 		key.kind = kind
-		if err := activeLearnedLimits().record(key, 1, StatedLimitLifetime); err != nil {
+		if _, err := activeLearnedLimits().record(key, 1, StatedLimitLifetime); err != nil {
 			logIf(func(l *logger.Logger) { l.Warn("PROVIDER", "feature_limit_not_saved", "error", err.Error()) })
 		}
 	}

@@ -17,7 +17,7 @@ func TestCapacitySharesAnAccountAcrossWiresButNeverSharesReplay(t *testing.T) {
 	}
 	store := &learnedLimitStore{}
 	key := capacityKey(a)
-	if err := store.record(key, 1, time.Hour); err != nil {
+	if _, err := store.record(key, 1, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	slot, err := store.acquire(t.Context(), key, nil)
@@ -41,6 +41,58 @@ func TestCapacitySharesAnAccountAcrossWiresButNeverSharesReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	next.release()
+}
+
+func TestForgetAccountRetiresCapacity(t *testing.T) {
+	store := &learnedLimitStore{}
+	key := capacityKey(&Provider{AccountID: "one", BaseURL: "https://example.test"})
+	acquire := func() *modelSlot {
+		t.Helper()
+		slot, err := store.acquire(t.Context(), key, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(slot.release)
+		return slot
+	}
+	first := acquire()
+	first.accepted()
+	first.release()
+	if err := store.forget(key.account); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.gates) != 0 {
+		t.Error("removed account still owns its idle gate")
+	}
+	// Reusing the name must not carry over the previous account's width.
+	active := acquire()
+	if err := store.forget(key.account); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
+	defer cancel()
+	if extra, err := store.acquire(ctx, key, nil); !errors.Is(err, context.DeadlineExceeded) {
+		if extra != nil {
+			extra.release()
+		}
+		t.Errorf("a new request bypassed the active slot: %v", err)
+	}
+	active.release()
+	if len(store.gates) != 0 {
+		t.Fatal("last release retained a forgotten gate")
+	}
+	next := acquire()
+	if next.gate == active.gate {
+		t.Fatal("reopening a removed account reused old capacity")
+	}
+	next.accepted()
+	overlap := acquire()
+	if err := store.forget(key.account); err != nil {
+		t.Fatal(err)
+	}
+	if overlap.refused(&StatusError{StatusCode: 429, Message: "Too many concurrent requests"}) || store.get(key) != 0 {
+		t.Fatal("a late refusal signalled another retry or restored a forgotten limit")
+	}
 }
 
 func TestOnlyExplicitConcurrencyRefusalsChangeCapacity(t *testing.T) {

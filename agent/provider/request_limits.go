@@ -385,7 +385,8 @@ func RecordRequestLimit(agentProfile string, connection *Provider, model string,
 	if kind == LearnedConcurrency {
 		key = capacityKey(connection)
 	}
-	return activeLearnedLimits().record(key, value, lifetime)
+	_, err := activeLearnedLimits().record(key, value, lifetime)
+	return err
 }
 
 func (s *learnedLimitStore) get(key learnedLimitKey) int {
@@ -398,12 +399,16 @@ func (s *learnedLimitStore) get(key learnedLimitKey) int {
 	return 0
 }
 
-func (s *learnedLimitStore) record(key learnedLimitKey, value int, lifetime time.Duration) error {
+// record reports an actual reduction in memory even if persistence fails.
+func (s *learnedLimitStore) record(key learnedLimitKey, value int, lifetime time.Duration) (bool, error) {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if gate := s.gates[key]; gate != nil && gate.retiring {
+		return false, nil // a reply from the old account cannot restore its limit
+	}
 	if current, ok := s.entries[key]; ok && now.Before(current.expires) && current.value <= value {
-		return nil
+		return false, nil
 	}
 	entry := learnedLimitValue{value: value, expires: now.Add(lifetime)}
 	if s.entries == nil {
@@ -411,15 +416,15 @@ func (s *learnedLimitStore) record(key learnedLimitKey, value int, lifetime time
 	}
 	s.entries[key] = entry
 	if s.db == nil {
-		return nil
+		return true, nil
 	}
 	if _, err := s.db.Exec(`INSERT INTO learned_request_limits(agent_profile,provider_scope,account_id,model_id,kind,value,expires)
  VALUES(?,?,?,?,?,?,?) ON CONFLICT(agent_profile,provider_scope,account_id,model_id,kind) DO UPDATE SET value=excluded.value, expires=excluded.expires`,
 		key.profile, key.scope, key.account, key.model, string(key.kind), value, entry.expires.Unix()); err != nil {
-		return err
+		return true, err
 	}
 	_, err := s.db.Exec(`DELETE FROM learned_request_limits WHERE expires<=?`, now.Unix())
-	return err
+	return true, err
 }
 
 // forget removes every limit learned for account, so the next request
@@ -427,6 +432,15 @@ func (s *learnedLimitStore) record(key learnedLimitKey, value int, lifetime time
 func (s *learnedLimitStore) forget(account string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for key, gate := range s.gates {
+		if key.account == account {
+			if gate.users == 0 {
+				delete(s.gates, key)
+			} else {
+				gate.retiring = true
+			}
+		}
+	}
 	for key := range s.entries {
 		if key.account == account {
 			delete(s.entries, key)

@@ -59,6 +59,11 @@ func SerializesWith(writer, serving *Provider) bool {
 }
 
 type concurrencyGate struct {
+	// The store lock protects membership, including callers waiting for
+	// capacity. Never open a second gate while the first has users.
+	users    int
+	retiring bool
+
 	mu sync.Mutex
 	// Start with one request. Successful admission earns the next place;
 	// do not probe a cold endpoint with every part of a long checkpoint.
@@ -69,7 +74,7 @@ type concurrencyGate struct {
 	optional       *modelSlot
 }
 
-func (s *learnedLimitStore) gate(key learnedLimitKey) *concurrencyGate {
+func (s *learnedLimitStore) retainGate(key learnedLimitKey) *concurrencyGate {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.gates == nil {
@@ -80,8 +85,19 @@ func (s *learnedLimitStore) gate(key learnedLimitKey) *concurrencyGate {
 		g = &concurrencyGate{width: 1, changed: make(chan struct{})}
 		s.gates[key] = g
 	}
+	g.users++
 	return g
 }
+
+func (s *learnedLimitStore) releaseGate(key learnedLimitKey, g *concurrencyGate) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g.users--
+	if g.users == 0 && g.retiring {
+		delete(s.gates, key)
+	}
+}
+
 func (g *concurrencyGate) wake() { close(g.changed); g.changed = make(chan struct{}) }
 
 type modelSlot struct {
@@ -94,10 +110,15 @@ type modelSlot struct {
 	yield    context.CancelFunc
 }
 
-func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey, yield context.CancelFunc) (*modelSlot, error) {
-	g := s.gate(key)
+func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey, yield context.CancelFunc) (slot *modelSlot, err error) {
+	g := s.retainGate(key)
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	defer func() {
+		g.mu.Unlock()
+		if slot == nil {
+			s.releaseGate(key, g)
+		}
+	}()
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -118,7 +139,7 @@ func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey, yi
 		}
 		if g.running < width && (yield == nil || g.optional == nil) {
 			g.running++
-			slot := &modelSlot{gate: g, key: key, store: s, width: g.running, releases: g.releases, yield: yield}
+			slot = &modelSlot{gate: g, key: key, store: s, width: g.running, releases: g.releases, yield: yield}
 			if yield != nil {
 				g.optional = slot
 			}
@@ -150,6 +171,7 @@ func (s *modelSlot) accepted() {
 func (s *modelSlot) release() {
 	s.once.Do(func() {
 		g := s.gate
+		defer s.store.releaseGate(s.key, g)
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		if g.optional == s {
@@ -176,15 +198,14 @@ func (s *modelSlot) refused(err error) bool {
 	if bound < 1 {
 		return false
 	}
-	old := s.store.get(s.key)
-	if old > 0 && old <= bound {
-		return false
-	}
-	if e := s.store.record(s.key, bound, InferredLimitLifetime); e != nil {
+	adjusted, e := s.store.record(s.key, bound, InferredLimitLifetime)
+	if e != nil {
 		logIf(func(l *logger.Logger) { l.Warn("PROVIDER", "capacity_not_saved", "error", e.Error()) })
 	}
-	g.wake()
-	return true
+	if adjusted {
+		g.wake()
+	}
+	return adjusted
 }
 
 type modelResponseBody struct {

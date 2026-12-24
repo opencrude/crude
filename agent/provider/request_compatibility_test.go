@@ -269,7 +269,7 @@ func TestAccountInputEvidenceSurvivesRestartAndRefresh(t *testing.T) {
 	check(c, true, 3)
 	key := c.featureKey(req.Model)
 	key.kind = noAudio
-	if err := activeLearnedLimits().record(key, 1, time.Hour); err != nil {
+	if _, err := activeLearnedLimits().record(key, 1, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	response = `{"models":[{"slug":"fixture","input_modalities":["text","audio"]}]}`
