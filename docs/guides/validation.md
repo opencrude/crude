@@ -157,6 +157,22 @@ make bench-gate                       # allocation ceilings and work budgets
 make test-race-tui                    # exhaustive repository race suite
 ```
 
+The [AgentsView readers](../../third_party/agentsview/CRUDE.md) are a separate
+Go module. Root package globs do not exercise them. When changing the pin,
+patch or extraction, use native cgo and a fresh destination. From the repository
+root on Linux:
+
+```bash
+go -C third_party/agentsview test -mod=readonly -race -count=1 ./...
+go -C third_party/agentsview vet -mod=readonly ./...
+tmp=$(mktemp -d)
+python3 scripts/agentsview/extract.py "$tmp/agentsview"
+diff -qr third_party/agentsview "$tmp/agentsview"
+```
+
+Compare the generated files before replacing the checked-in copy. The reader
+tests do not replace the [end-to-end import checks](../issues/2026-12-24-external-session-import.md#acceptance).
+
 CI and the Make targets share `python scripts/test_go.py` (normal) and
 `python scripts/test_go.py --race`. They run every package. App, core,
 projectpath, session, turnloop, viewmodel, workspace and gitrepo use groups

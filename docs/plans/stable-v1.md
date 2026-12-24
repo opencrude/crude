@@ -151,7 +151,15 @@ use, read them inside Crude, and keep working from them.
 
 **Shape.** A visual browser in the product, in the spirit of
 [agent-dump](https://github.com/xingkaixin/agent-dump): list, search, preview,
-then import the chosen sessions. Imports are read-only against the source.
+then import the chosen sessions. It is a design reference, not a runtime
+dependency. Imports are read-only against the source.
+
+**Decision.** Use the [pinned AgentsView Go readers](../../third_party/agentsview/CRUDE.md)
+for local discovery and parsing. Crude owns the review, durable evidence,
+session storage, search and continuation. A reader's normalized rows are not
+the complete source. Keep original evidence for the selected sessions. Do not
+start an agent, require an account or load a live ACP session to browse or
+import. See the [implementation assignment](../issues/2026-12-24-external-session-import.md).
 
 **Sources for the first cohort.** Codex, Claude Code, Cursor, Gemini CLI,
 OpenCode, Kimi, Droid, Pi. The set is data, not code: a provider entry names the
@@ -169,19 +177,23 @@ Unknown fields are kept as raw evidence instead of being dropped.
   contain secrets.
 - Mark imported sessions as imported. They do not silently join the live agent
   history.
-- Repeat import does not duplicate.
+- Repeat import does not duplicate, even after restart or concurrent requests.
+- Continue in Crude from a reviewed copy without adopting external permissions,
+  active work or billing. Resuming the original agent is a separate Gate 4 action.
 
 **Acceptance.**
 
 - One real fixture per provider, taken from that tool's own export.
-- Round trip counts: messages, tool calls and results match the source.
+- After restart, compare counts, order, identities, complete tool inputs and
+  results, attachments and metadata against the source, not a display preview.
 - Search finds text across imported and native sessions with the same behavior.
-- Large session, corrupt file, missing workspace and unknown format each fail
-  clearly without touching the source.
+- Large valid sessions remain usable through paging and bounded work, not
+  arbitrary content limits. A failed large import, corrupt file, missing
+  workspace or unknown format leaves no partial import and explains the next step.
 - Source tree checksum is unchanged after every one of these cases.
 
-**Status: open.** Crude has its own session store and resume; it has no import
-from other tools.
+**Status: open.** The standalone readers and regeneration tests are in the
+repository. The product workflow and eight-source acceptance are not complete.
 
 ## Gate 4: native ACP
 
@@ -199,6 +211,12 @@ program, which authenticates with the person's own account the same way it does
 in its own terminal. Crude does not extract, store, replay or share a
 subscription credential, and it does not proxy one person's account to another.
 The vendor's limits, login flow and terms stay with the vendor.
+
+**History boundary.** ACP owns live execution and explicit resume with the
+original agent. A live binding is not an import ID. A successful replay does
+not prove source integrity or completeness. Reuse Gate 3's history workflow
+rather than offering another importer. The [PR #20 review](https://github.com/opencrude/crude/pull/20#pullrequestreview-6499228684)
+records the replay failures to test.
 
 **Product integration.**
 
@@ -223,7 +241,8 @@ between people. Bypassing a vendor limit or a login.
 - A short written terms review that names what Crude does and does not do with
   the credential.
 
-**Status: open.** Nothing is implemented.
+**Status: open.** [PR #20](https://github.com/opencrude/crude/pull/20) is a
+proposal, not release evidence. Gate 3 must work independently of it.
 
 ## Gate 5: bidirectional text stays a release gate
 

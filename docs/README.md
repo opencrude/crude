@@ -232,6 +232,8 @@ documents to read before changing each area.
 
 ### Issues (open user reports and requested work)
 
+- [Import external agent sessions](issues/2026-12-24-external-session-import.md)
+  covers the AgentsView readers, read-only preview, saved history and continuation.
 - [Show every agent's work in the Background jobs deck](issues/2026-12-17-workspace-background-jobs.md)
   requests collapsible Current agent and Other agents sections for all job types.
 - [Collapse and reopen panes from their dividers](issues/2026-12-16-pane-disclosure-triangles.md)

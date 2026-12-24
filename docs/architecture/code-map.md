@@ -222,6 +222,13 @@ non-blocking LSP transport hook; `jsonrpc2` retains original request/notificatio
 params and atomic envelope validation ([fork provenance](../../third_party/jsonrpc2/CRUDE.md));
 `fastwalk` is the internal directory walker. Each folder's `CRUDE.md` states
 its upstream, base version, local changes and update steps.
+
+The [AgentsView reader module](../../third_party/agentsview/CRUDE.md) is staged
+for [history import](../plans/stable-v1.md#gate-3-history-import). It is not
+linked into Crude yet. The [extractor](../../scripts/agentsview/extract.py)
+publishes the upstream parser package without the AgentsView app or archive.
+Change the extraction inputs, not the generated copy.
+
 `bubbletea` also exposes a narrow `WithPanicHandler` observation hook in both
 existing recovery paths. Crude writes the original panic and stack before
 terminal cleanup; the framework keeps its normal restoration and error outcome.
