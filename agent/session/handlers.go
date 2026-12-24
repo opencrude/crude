@@ -624,6 +624,7 @@ func listBoundProviderModels(p *provider.Provider) ([]provider.ModelInfo, error)
 	if err != nil {
 		return nil, err
 	}
+	defer client.CloseIdleConnections()
 	models, err := client.ListModels(context.Background())
 	if err != nil {
 		switch {

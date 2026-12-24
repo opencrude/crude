@@ -227,7 +227,7 @@ func (p *Provider) SearchWeb(ctx context.Context, model, query string, limit int
 	if err != nil {
 		return nil, errWebSearchConnection
 	}
-	defer c.hc.CloseIdleConnections()
+	defer c.CloseIdleConnections()
 	hc := *c.hc
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.hc = &hc

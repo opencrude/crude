@@ -74,6 +74,7 @@ func (p *Provider) CompleteFIMOnce(ctx context.Context, req FIMOnceRequest) (res
 	if err != nil {
 		return result, err
 	}
+	defer c.CloseIdleConnections()
 	hc := *c.hc
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.hc = &hc

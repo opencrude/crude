@@ -53,7 +53,7 @@ func (p *Provider) FetchOpenRouterDirectory(ctx context.Context, model string) (
 	if err != nil {
 		return empty, errDirectory
 	}
-	defer c.hc.CloseIdleConnections()
+	defer c.CloseIdleConnections()
 	base, err := resolveAPIBase(p.BaseURL, "")
 	if err != nil {
 		return empty, errDirectory

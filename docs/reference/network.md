@@ -126,6 +126,11 @@ buffered JSON response. A partial record is checked as it arrives, before
 joining its fragments. Neither record framing nor SSE event limits impose a
 byte limit on the whole conversation.
 
+An operation that creates a private provider client closes its idle connections
+when it finishes, after consuming the response and any retries. It does not
+flush a shared HTTP client. The configured idle lifetime continues to apply to
+pools whose owner can issue further requests.
+
 Dead pooled connections are detected for every protocol: HTTP/2 connections
 are pinged after the configured read silence and closed when the ping goes
 unanswered; TCP keep-alive probes (idle, interval, count) close dead HTTP/1.1

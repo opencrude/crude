@@ -103,6 +103,7 @@ func accountModelOperation(p *provider.Provider) func(context.Context) ([]settin
 		if err != nil {
 			return nil, err
 		}
+		defer client.CloseIdleConnections()
 		models, err := client.ListModels(ctx)
 		if err != nil {
 			return nil, err

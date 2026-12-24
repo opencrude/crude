@@ -44,15 +44,16 @@ import (
 // A Client is cheap to build per turn; it holds no conversation state beyond
 // a stable session ID for protocols that require one.
 type Client struct {
-	connection *Provider
-	media      mediaSource
-	tierScope  string
-	capacity   learnedLimitKey
-	yield      context.CancelFunc // optional scorer only; serving requests never yield
-	proto      Protocol
-	base       *url.URL
-	hc         *http.Client
-	dial       DialConfig
+	connection   *Provider
+	media        mediaSource
+	tierScope    string
+	capacity     learnedLimitKey
+	yield        context.CancelFunc // optional scorer only; serving requests never yield
+	proto        Protocol
+	base         *url.URL
+	hc           *http.Client
+	borrowedHTTP bool
+	dial         DialConfig
 
 	// headerSource resolves the full request header set for an attempt,
 	// including credential refresh.
@@ -87,7 +88,18 @@ func WithHeaderSource(source func(ctx context.Context) (http.Header, error)) Cli
 
 // WithHTTPClient overrides the underlying *http.Client (test injection).
 func WithHTTPClient(hc *http.Client) ClientOption {
-	return func(c *Client) { c.hc = hc }
+	return func(c *Client) {
+		c.hc = hc
+		c.borrowedHTTP = true
+	}
+}
+
+// CloseIdleConnections retires the pool when the client owner is done.
+// A client supplied by WithHTTPClient retains its own lifetime.
+func (c *Client) CloseIdleConnections() {
+	if !c.borrowedHTTP {
+		c.hc.CloseIdleConnections()
+	}
 }
 
 // WithResponseLimit bounds buffered response and error bodies for small,

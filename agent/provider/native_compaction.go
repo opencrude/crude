@@ -158,6 +158,7 @@ func (p *Provider) NativeCheckpoint(ctx context.Context, r NativeCheckpointReque
 	if err != nil {
 		return zero, err
 	}
+	defer c.CloseIdleConnections()
 	c = withoutRedirects(c)
 	responses := path == "responses/compact"
 	if proto.Info().ID == "anthropic" {

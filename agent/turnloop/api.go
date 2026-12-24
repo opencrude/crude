@@ -227,6 +227,7 @@ func (a *Agent) completeStreamWithOptions(
 	if err != nil {
 		return completionResult{}, err
 	}
+	defer client.CloseIdleConnections()
 
 	provider.WithMediaSource(canonical, a.MediaReadPolicy.ReplayPreview, func(hash string) { prefixHash = hash })(client)
 	if !requestOptions.compaction && len(tools) > 0 {
