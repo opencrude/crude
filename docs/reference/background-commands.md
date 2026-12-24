@@ -123,6 +123,9 @@ files and does not launch agent commands.
 - A background command whose tree could not be stopped settles as failed with
   that error, even when cancellation or a timeout was requested. A stop request
   is not evidence that its process tree stopped.
+- Unix interactive commands use a pollable PTY master. Closing it after the
+  output grace period interrupts a pending read even if another process
+  inherited the slave. It does not signal that other process.
 - Interactive ConPTY commands explicitly invalidate their initial standard
   handles under `STARTF_USESTDHANDLES`, with inheritance disabled, so redirected
   host streams cannot replace the pseudoconsole's captured console streams.

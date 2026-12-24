@@ -9,7 +9,10 @@ import (
 	"syscall"
 	"time"
 
+	"crude/workspace/commandrun"
+
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 )
 
 type unixPTY struct {
@@ -28,7 +31,7 @@ func startTerminalIO(command string, args, env []string, cwd string, cols, rows 
 	cmd.Dir = cwd
 	cmd.Env = env
 	ws := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)}
-	file, err := pty.StartWithSize(cmd, ws)
+	file, err := commandrun.StartPTY(cmd, ws)
 	if err != nil {
 		return nil, fmt.Errorf("open pty: %w", err)
 	}
@@ -52,10 +55,21 @@ func (p *unixPTY) Read(b []byte) (int, error)  { return p.file.Read(b) }
 func (p *unixPTY) Write(b []byte) (int, error) { return p.file.Write(b) }
 
 func (p *unixPTY) SetSize(cols, rows int) error {
-	return pty.Setsize(p.file, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)})
+	// Never switch the master back to blocking mode by calling Fd.
+	raw, err := p.file.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var resizeErr error
+	if err := raw.Control(func(fd uintptr) {
+		resizeErr = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, &unix.Winsize{Row: uint16(rows), Col: uint16(cols)})
+	}); err != nil {
+		return err
+	}
+	return resizeErr
 }
 
-// Close tears down the PTY child and its process group. pty.Start makes the
+// Close tears down the PTY child and its process group. StartPTY makes the
 // child a session leader (Setsid+Setctty), so its pgid equals its pid and a
 // negative-pid kill reaches descendants that stayed in that group (sh -c
 // pipelines, non-job-control children). SIGHUP first for normal terminal

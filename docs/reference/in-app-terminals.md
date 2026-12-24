@@ -13,6 +13,11 @@ not Ghostty. Emulation is **libghostty-vt** at the commit in
 `CGO_ENABLED=0` builds compile a stub that returns an error from
 `terminalvt.New`; they do not keep a hand-written parser.
 
+On Unix, terminals and interactive commands share the same pollable PTY
+setup. Resizing through the raw connection keeps the master nonblocking.
+An explicit close can interrupt its reader even when a detached process
+still has the slave open.
+
 Crude uses Go 1.27.4 and retains its local cgo adapter. The toolchain upgrade
 does not change the pinned native library or adopt `go.mitchellh.com/libghostty`.
 
