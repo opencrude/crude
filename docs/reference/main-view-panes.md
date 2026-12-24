@@ -416,6 +416,9 @@ editor text like any other edit, so they are saved with the notebook.
 Stream previews show the end, and plain results and errors show the start
 (up to 500 physical lines and 1,000 wrapped rows). A traceback has its own
 window. Find searches the shown output range, including across soft wraps.
+For laid-out outputs, the same rows supply the count and the highlighting.
+Offscreen Find does not start image workers. Clearing or replacing outputs
+retires their cached rows, including a deferred clear on the next output.
 **Copy output** and **Open output as text** use the complete text of the
 selected cell. The latter opens a separate unnamed document for reading,
 Find and Save As. Later kernel events cannot change that copy.

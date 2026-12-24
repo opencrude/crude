@@ -55,8 +55,9 @@ func (p *mediaProgress) measurements() *markdownlive.ReadLayout {
 // from cell attachments and data: addresses, never files or the network.
 type cellMedia struct {
 	mediaProgress
-	s    *Screen
-	cell *nbformat.Cell // nil for an output
+	s        *Screen
+	cell     *nbformat.Cell // nil for an output
+	textOnly bool           // offscreen Find must not start picture workers
 	// pending reports an image that a worker still draws.
 	pending bool
 }

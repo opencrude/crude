@@ -222,3 +222,38 @@ func TestFindRenderedOutputAcrossRows(t *testing.T) {
 		})
 	}
 }
+
+func TestFindUsesDisplayedOutputFormat(t *testing.T) {
+	for name, data := range map[string]map[string]any{
+		"HTML":          {mimeHTML: "<h3>Results</h3><p><strong>needle</strong> here</p>", mimePlain: "alternate"},
+		"JSON":          {mimeJSON: map[string]any{"result": "needle"}},
+		"ImageFallback": {mimePNG: "AAAA", mimePlain: "needle"},
+		"Plain":         {mimePlain: "needle"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hs := newHarness(t, 118, 30)
+			hs.open(notebook(testCell{typ: "code", source: "results()", outputs: []map[string]any{{"output_type": "display_data", "metadata": map[string]any{}, "data": data}}}))
+			for _, w := range []int{118, 38} {
+				hs.w, hs.h = w, w/3
+				hs.host.Resize(w, hs.h)
+				hs.layout()
+				if !containsRow(hs.paint(), "needle") {
+					t.Fatalf("invalid fixture %s", joinRows(hs.paint()))
+				}
+				for _, q := range []string{"needle", "alternate"} {
+					hs.s.SetFind(ui.FindQuery{Text: q})
+					hs.s.StepFind(true)
+					marks := strings.Join(hs.marked(true), "")
+					st := hs.s.FindState()
+					want := 0
+					if q == "needle" {
+						want = 1
+					}
+					if st.Count != want || want == 1 && marks != q {
+						t.Errorf("%d cols q=%s count=%d current=%d marks=%q; painted %q", w, q, st.Count, st.Current, marks, hs.paint()[:min(hs.h, 9)])
+					}
+				}
+			}
+		})
+	}
+}

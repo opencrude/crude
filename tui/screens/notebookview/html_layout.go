@@ -73,7 +73,7 @@ func sameList(a, b *htmlBlock) bool {
 // htmlImageRows shows a picture of an HTML output, or its description.
 func (p *cellMedia) htmlImageRows(img htmlImage, width, indent int) ([]paintRow, bool) {
 	room := max(1, width-indent)
-	if img.data != "" && p.s.pictures != nil {
+	if img.data != "" && p.s.pictures != nil && !p.textOnly {
 		st := p.pictureFor(img.data, img.mime, room)
 		if st.pending {
 			return noteRows("Drawing the image…", width), true

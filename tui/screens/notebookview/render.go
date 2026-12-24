@@ -61,6 +61,8 @@ type cellRender struct {
 	// found are the matches of query foundGen on the rendered rows (marks).
 	found    []rowMark
 	foundGen uint64
+	countGen uint64
+	count    int
 }
 
 // valid reports that r shows the cell as key describes it.

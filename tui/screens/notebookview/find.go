@@ -49,7 +49,9 @@ type cellMatches struct {
 	collapsed           bool
 	source              textsearch.Index
 	outputs             int
-	width               int // zero unless a matching output can overflow the row window
+	width               int // width of a wrapped output window
+	pending             bool
+	mediaGen            uint64
 }
 
 func (m *cellMatches) len() int { return m.source.Len() + m.outputs }
@@ -170,25 +172,39 @@ func (s *Screen) matchesOf(c *nbformat.Cell) *cellMatches {
 	width := max(1, s.contentW)
 	m := f.cells[c]
 	if m == nil || m.srcVer != meta.srcVer || m.gen != f.gen {
-		m = &cellMatches{srcVer: meta.srcVer, gen: f.gen}
+		m = &cellMatches{srcVer: meta.srcVer, gen: f.gen, collapsed: true}
 		f.cells[c] = m
 		if f.query.Text != "" && f.matcher != nil {
 			m.source = f.matcher.Index(c.Source())
 		}
-	} else if m.outVer == meta.outVer && m.collapsed == collapsed && (m.width == 0 || m.width == width) {
+	}
+	if f.query.Text == "" || f.matcher == nil || c.Type != nbformat.CellCode || collapsed || len(c.Outputs) == 0 {
+		m.outputs, m.collapsed = 0, true
 		return m
 	}
-	m.outVer, m.collapsed, m.outputs, m.width = meta.outVer, collapsed, 0, 0
-	if f.query.Text != "" && f.matcher != nil && c.Type == nbformat.CellCode && !collapsed {
-		for _, o := range c.Outputs {
-			m.countOutput(f.matcher, o, width)
+	// Use the very rows that own highlighting once layout has selected
+	// the representation. A completed media job replaces this render.
+	if r := meta.render; r != nil && r.valid(s.keyFor(c, meta), s.mediaGen) {
+		if r.countGen != f.gen {
+			r.countGen, r.count = f.gen, r.searchRows(f.matcher, false)
 		}
+		m.outputs, m.width = r.count, width
+		return m
+	}
+	if m.outVer == meta.outVer && !m.collapsed && (m.width == 0 || m.width == width) && (!m.pending || m.mediaGen == s.mediaGen) {
+		return m
+	}
+	m.outVer, m.collapsed, m.outputs, m.width = meta.outVer, false, 0, 0
+	m.pending, m.mediaGen = false, s.mediaGen
+	for _, o := range c.Outputs {
+		m.countOutput(s, o, width)
 	}
 	return m
 }
 
 // Search only the text the output shows, without rendering offscreen cells.
-func (m *cellMatches) countOutput(matcher *textsearch.Matcher, o *nbformat.Output, width int) {
+func (m *cellMatches) countOutput(s *Screen, o *nbformat.Output, width int) {
+	matcher := s.find.matcher
 	count := func(text string, tail bool) {
 		text, _ = outputWindow(text, tail)
 		if strings.Contains(text, "\t") {
@@ -220,7 +236,7 @@ func (m *cellMatches) countOutput(matcher *textsearch.Matcher, o *nbformat.Outpu
 		return
 	}
 	for _, mime := range o.MIMETypes() {
-		if mime == scene3d.PlotlyMIME || slices.Contains(attachmentImages, mime) {
+		if mime == scene3d.PlotlyMIME || s.pictures != nil && slices.Contains(attachmentImages, mime) {
 			return
 		}
 	}
@@ -229,8 +245,23 @@ func (m *cellMatches) countOutput(matcher *textsearch.Matcher, o *nbformat.Outpu
 		for range matcher.Spans(rendering.StripAnsi(text)) {
 			m.outputs++
 		}
-	} else if text, ok := o.DataText(mimePlain); ok {
+		return
+	}
+	plain, hasPlain := o.DataText(mimePlain)
+	if html, ok := o.DataText(mimeHTML); ok {
+		pics := cellMedia{s: s, textOnly: true}
+		rows, pending, use := pics.htmlBundleRows(html, width, hasPlain)
+		m.width, m.pending = width, m.pending || pending
+		if use {
+			preview := cellRender{rows: rows, inputRow: -1}
+			m.outputs += preview.searchRows(matcher, false)
+			return
+		}
+	}
+	if text, _, ok := o.Data.JSONPreview(mimeJSON, maxOutputLines); ok {
 		count(text, false)
+	} else if hasPlain {
+		count(plain, false)
 	}
 }
 
@@ -439,6 +470,12 @@ func (r *cellRender) marks(f *notebookFind) []rowMark {
 		return r.found
 	}
 	r.found, r.foundGen = nil, f.gen
+	r.countGen, r.count = f.gen, r.searchRows(f.matcher, true)
+	return r.found
+}
+
+// Counting an offscreen match needs no display columns or highlight storage.
+func (r *cellRender) searchRows(matcher *textsearch.Matcher, mark bool) int {
 	ordinal := 0
 	var scratch [2]bidi.ColumnRange
 	for row := r.srcRows; row < len(r.rows); {
@@ -450,7 +487,11 @@ func (r *cellRender) marks(f *notebookFind) []rowMark {
 		block := pr.copyRange()
 		if block.Text == nil {
 			plain := pr.line.PlainText()
-			for hit := range f.matcher.Spans(plain) {
+			for hit := range matcher.Spans(plain) {
+				if !mark {
+					ordinal++
+					continue
+				}
 				start := pr.x + rendering.VisibleWidth(plain[:hit.Start])
 				end := pr.x + rendering.VisibleWidth(plain[:hit.End])
 				r.found = append(r.found, rowMark{row, start, max(start+1, end), ordinal})
@@ -467,7 +508,11 @@ func (r *cellRender) marks(f *notebookFind) []rowMark {
 			}
 			block.End = part.End
 		}
-		for hit := range f.matcher.Spans(block.Text.Value[block.Start:block.End]) {
+		for hit := range matcher.Spans(block.Text.Value[block.Start:block.End]) {
+			if !mark {
+				ordinal++
+				continue
+			}
 			selection := rendering.CopyRange{Text: block.Text, Start: block.Start + hit.Start, End: block.Start + hit.End}
 			for row < next && r.rows[row].copyRange().End <= selection.Start {
 				row++
@@ -482,7 +527,7 @@ func (r *cellRender) marks(f *notebookFind) []rowMark {
 		}
 		row = next
 	}
-	return r.found
+	return ordinal
 }
 
 // currentMark is the index of the current match in the marks of a cell, or -1.
