@@ -1,8 +1,11 @@
 package notebookview
 
 import (
+	"runtime"
+	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"crude/text/nbformat"
 	"crude/workspace/kernelruntime"
@@ -104,6 +107,42 @@ func TestClearOutputWaitAndError(t *testing.T) {
 	rows := hs.paint()
 	if !containsRow(rows, "ZeroDivisionError: division by zero") {
 		t.Fatalf("the error is not shown:\n%s", joinRows(rows))
+	}
+}
+
+func TestClearedOutputsLeaveTheLiveScreen(t *testing.T) {
+	hs := runningCell(t, "r1")
+	var discarded []weak.Pointer[nbformat.Output]
+	for range 24 {
+		hs.deliver(event("r1", "c0", "clear_output", map[string]any{"wait": true}),
+			event("r1", "c0", "stream", map[string]any{"name": "stdout", "text": strings.Repeat("x", 64<<10) + strings.Repeat("\n", 501) + "last value\n"}))
+		outputs := hs.s.nb.Cells[0].Outputs
+		if len(outputs) != 1 {
+			t.Fatalf("expected one replacement, got %d outputs", len(outputs))
+		}
+		discarded = append(discarded, weak.Make(outputs[0]))
+	}
+	hs.deliver(event("r1", "c0", kernelruntime.MsgRunState, map[string]any{"state": kernelruntime.RunDone}))
+	hs.s.scrollBy(1000)
+	hs.layout()
+	if !containsRow(hs.paint(), "last value") {
+		t.Fatal("the last output never appeared")
+	}
+	hs.key("O")
+	hs.layout()
+	if len(hs.doc().Cells[0].Outputs) != 0 || containsRow(hs.paint(), "last value") {
+		t.Fatal("Clear output left text on screen or in the notebook")
+	}
+	runtime.GC()
+	retained := 0
+	for _, ref := range discarded {
+		if ref.Value() != nil {
+			retained++
+		}
+	}
+	runtime.KeepAlive(hs)
+	if retained != 0 {
+		t.Fatalf("the open notebook retained %d discarded outputs", retained)
 	}
 }
 

@@ -70,7 +70,6 @@ func (r *cellRender) valid(key renderKey, mediaGen uint64) bool {
 
 // outRender is the rows of one output.
 type outRender struct {
-	ver              uint64
 	width, sceneRows int
 	themeGen, picGen uint64
 	mediaGen         uint64
@@ -128,35 +127,15 @@ func (s *Screen) invalidateRenders() {
 	s.dirty = true
 }
 
-// pruneMeta forgets the caches of cells and outputs that left the notebook.
-func (s *Screen) pruneMeta() {
-	if s.nb == nil {
-		clear(s.find.cells)
-		clear(s.meta)
-		clear(s.outVer)
-		return
-	}
-	if len(s.meta) <= 2*len(s.nb.Cells)+32 && len(s.outVer) < 4096 {
-		return
-	}
-	live := make(map[*nbformat.Cell]bool, len(s.nb.Cells))
-	outs := make(map[*nbformat.Output]bool)
-	for _, c := range s.nb.Cells {
-		live[c] = true
-		for _, o := range c.Outputs {
-			outs[o] = true
-		}
-	}
-	for c := range s.meta {
-		if !live[c] {
-			delete(s.meta, c)
-			delete(s.find.cells, c)
-		}
-	}
-	for o := range s.outVer {
-		if !outs[o] {
-			delete(s.outVer, o)
-		}
+// invalidateOutput removes the changed output's render, or the whole set
+// after a clear. No global pointer index can keep discarded outputs alive.
+func (m *cellMeta) invalidateOutput(changed *nbformat.Output) {
+	m.outVer++
+	m.render = nil
+	if changed == nil {
+		m.outs = nil
+	} else {
+		delete(m.outs, changed)
 	}
 }
 
@@ -267,13 +246,12 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 // renderOutput returns the rows of one output, from the cache when nothing
 // changed.
 func (s *Screen) renderOutput(o *nbformat.Output, old *outRender, sceneRows int) *outRender {
-	ver := s.outVer[o]
-	same := old != nil && old.ver == ver && old.width == s.contentW && old.sceneRows == sceneRows &&
+	same := old != nil && old.width == s.contentW && old.sceneRows == sceneRows &&
 		old.themeGen == s.themeGen && old.picGen == s.picGen
 	if same && (!old.pending || old.mediaGen == s.mediaGen) {
 		return old
 	}
-	r := &outRender{ver: ver, width: s.contentW, sceneRows: sceneRows, themeGen: s.themeGen, picGen: s.picGen,
+	r := &outRender{width: s.contentW, sceneRows: sceneRows, themeGen: s.themeGen, picGen: s.picGen,
 		mediaGen: s.mediaGen}
 	w := s.contentW
 	switch o.Type {

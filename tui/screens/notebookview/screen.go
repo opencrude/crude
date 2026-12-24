@@ -131,7 +131,6 @@ type Screen struct {
 
 	// Rendering.
 	meta                  map[*nbformat.Cell]*cellMeta
-	outVer                map[*nbformat.Output]uint64
 	themeGen              uint64
 	picGen                uint64
 	markdown              *markdownlive.ReadPictures
@@ -233,7 +232,7 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 		inputHidden: map[string]bool{}, htmlDocs: mediaEntries{},
 		early: map[string][]kernelruntime.Event{}, touched: map[string]bool{},
 		owner: newOwnerToken(), rebuilt: map[string]bool{},
-		meta: map[*nbformat.Cell]*cellMeta{}, outVer: map[*nbformat.Output]uint64{},
+		meta:     map[*nbformat.Cell]*cellMeta{},
 		picCache: mediaEntries{}, rasters: map[mediaKey]visibleRaster{}, mediaJobs: map[*mediaState]bool{},
 		plotly: mediaEntries{}, scenes: map[sceneKey]*sceneSlotView{},
 		scroll: ui.NewScrollModel(), dirty: true, native: map[*ui.Picture]bool{},

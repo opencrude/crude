@@ -99,6 +99,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	clear(s.placed)
 	s.placed = s.placed[:0]
 	clear(s.native)
+	clear(s.visible)
 	s.visible = s.visible[:0]
 	defer s.finishPictures()
 	if s.nb == nil || s.body.Empty() {
@@ -108,16 +109,15 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	s.syncLanguage()
 	s.dirty = false
-	s.pruneMeta()
 	s.layoutCells()
 	s.layoutControls()
 	s.pruneSources()
 	s.layoutPopups()
-	s.pruneScenes(func(o *nbformat.Output) bool { return s.outVerKnown(o) })
+	s.pruneScenes(s.hasOutput)
 }
 
-// outVerKnown reports that o is still an output of the notebook.
-func (s *Screen) outVerKnown(o *nbformat.Output) bool {
+// hasOutput reports that o is still an output of the notebook.
+func (s *Screen) hasOutput(o *nbformat.Output) bool {
 	for _, c := range s.nb.Cells {
 		if slices.Contains(c.Outputs, o) {
 			return true
