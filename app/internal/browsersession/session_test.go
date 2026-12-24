@@ -397,8 +397,12 @@ func TestBlockedInputStaysChargedUntilWritten(t *testing.T) {
 		t.Error("a blocked batch freed credit for another paste")
 	}
 	s.Close()
-	r.Close()
-	wait(t, done, "input writer shutdown")
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := wait(t, done, "input writer shutdown"); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("blocked write ended with %v", err)
+	}
 	if s.queued != 0 || s.queue != nil {
 		t.Fatal("the closed writer retained queued input")
 	}

@@ -57,7 +57,7 @@ func TestCloseReleasesOpenRecoveryListsWithoutLosingCheckpoint(t *testing.T) {
 		t.Fatal("closed database retained its context")
 	}
 	f.db = OpenAndMigrateAt(dir)
-	defer Close(f.db)
+	t.Cleanup(func() { _ = Close(f.db) })
 	f.expectLists("incident", history, history)
 }
 
@@ -72,7 +72,7 @@ type recoveryListFixture struct {
 func newRecoveryListFixture(t *testing.T, history int) *recoveryListFixture {
 	t.Helper()
 	db := OpenAndMigrateAt(t.TempDir())
-	t.Cleanup(func() { _ = db.Close() })
+	t.Cleanup(func() { _ = Close(db) })
 	if err := CreateSessionRow(db, "session"); err != nil {
 		t.Fatal(err)
 	}

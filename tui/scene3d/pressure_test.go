@@ -25,7 +25,7 @@ func TestGLTFInstancedTriangles(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	scene, err := LoadFile("instances.gltf", doc, nil)
 	runtime.ReadMemStats(&after)
-	if err != nil || scene.TriangleCount() != n || scene.Meshes[0].Triangles[n-1] != [3]uint32{3*n - 3, 3*n - 2, 3*n - 1} {
+	if err != nil || scene.TriangleCount() != n || len(scene.Meshes) == 0 || len(scene.Meshes[0].Triangles) < n || scene.Meshes[0].Triangles[n-1] != [3]uint32{3*n - 3, 3*n - 2, 3*n - 1} {
 		t.Fatalf("missing or misplaced triangles: %v", err)
 	}
 	// Reallocating the entire triangle slice per instance takes over 6 MiB.
@@ -51,7 +51,7 @@ func TestGLTFIndexedLineBudget(t *testing.T) {
 		if room == 15 && !errors.Is(err, ErrTooLarge) {
 			t.Errorf("loaded 16 line vertices with room for 15: %v", err)
 		}
-		if room == 16 && (err != nil || len(s.Lines[0].Segments) != 14) {
+		if room == 16 && (err != nil || len(s.Lines) == 0 || len(s.Lines[0].Segments) != 14) {
 			t.Errorf("lost segments at the limit: %v", err)
 		}
 	}
@@ -69,7 +69,7 @@ func TestPlotlyNestedCoordinates(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	s, err := FromPlotly(fig)
 	runtime.ReadMemStats(&after)
-	if err != nil || s.PointCount() != 2 || s.Points[0].Positions[1] != (Vec3{0, 1, 1}) {
+	if err != nil || s.PointCount() != 2 || len(s.Points) == 0 || len(s.Points[0].Positions) < 2 || s.Points[0].Positions[1] != (Vec3{0, 1, 1}) {
 		t.Fatalf("lost flattened coordinates: %v", err)
 	}
 	if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
@@ -93,7 +93,7 @@ func TestPlotlyFlatSurfaceAxis(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	s, err := FromPlotly(fig)
 	runtime.ReadMemStats(&after)
-	if err != nil || s.Meshes[0].Positions[3] != (Vec3{1, 1, 0}) {
+	if err != nil || len(s.Meshes) == 0 || len(s.Meshes[0].Positions) < 4 || s.Meshes[0].Positions[3] != (Vec3{1, 1, 0}) {
 		t.Fatalf("lost flat surface axis: %v", err)
 	}
 	if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
@@ -139,7 +139,9 @@ func BenchmarkPlotlyNestedCoordinates(b *testing.B) {
 	fig := nestedCoordinates()
 	b.ReportAllocs()
 	for b.Loop() {
-		FromPlotly(fig)
+		if _, err := FromPlotly(fig); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -147,7 +149,9 @@ func BenchmarkGLTFInstancedTriangles(b *testing.B) {
 	doc := instancedTriangles(1024)
 	b.ReportAllocs()
 	for b.Loop() {
-		LoadFile("instances.gltf", doc, nil)
+		if _, err := LoadFile("instances.gltf", doc, nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -180,6 +184,8 @@ func BenchmarkGLTFInstancedEmptyPrimitives(b *testing.B) {
 	doc := mixedInstances(256)
 	b.ReportAllocs()
 	for b.Loop() {
-		LoadFile("mixed.gltf", doc, nil)
+		if _, err := LoadFile("mixed.gltf", doc, nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
