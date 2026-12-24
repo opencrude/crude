@@ -103,7 +103,7 @@ func TestSharedPreviewLineChecksEachChangedRange(t *testing.T) {
 		{Path: "a", Line: 1, Column: 9, EndColumn: 13, LineText: old},
 	}, nil, 0)
 	mountPreview(t, s, "\tblue red gold gold")
-	hits := s.SyntaxEditor().Search().Matches
+	hits := s.SyntaxEditor().Search().PreviewMatches
 	if len(hits) != 2 || hits[0].Start.Col != 9 || hits[1].Start.Col != 4 {
 		t.Fatalf("changed preview matched the wrong ranges: %+v", hits)
 	}

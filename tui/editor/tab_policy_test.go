@@ -73,7 +73,7 @@ func TestTabPolicyReprojectsSemanticAndInlineGeometry(t *testing.T) {
 		if line != 0 || col != 2 {
 			t.Fatal("wire coordinate used tab width", line, col)
 		}
-		match := e.Search().Matches[0]
+		match := e.Search().matchAt(0)
 		if match.Start.Col != width || match.End.Col != width+3 {
 			t.Fatal("search retained old display columns", match)
 		}
@@ -158,9 +158,9 @@ func BenchmarkTabPolicyStableNavigation(b *testing.B) {
 func TestTabPolicyExternalHighlightsAndPointerUseSameGeometry(t *testing.T) {
 	e := loadEditorText(t, "pointer.txt", "\t界é\tword")
 	e.Search().Open = true
-	e.Search().Matches = []SearchMatch{{Start: Position{Col: 8}, End: Position{Col: 12}}}
+	e.Search().PreviewMatches = []SearchMatch{{Start: Position{Col: 8}, End: Position{Col: 12}}}
 	e.SetPresentation(setting.Editor{TabSize: 2, LineNumbers: true})
-	if m := e.Search().Matches[0]; m.Start.Col != 6 || m.End.Col != 10 {
+	if m := e.Search().matchAt(0); m.Start.Col != 6 || m.End.Col != 10 {
 		t.Fatal("preview match was not reprojected", m)
 	}
 	paintEditor(e, 80, 10)

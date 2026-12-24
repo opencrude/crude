@@ -76,6 +76,16 @@ func (m *Matcher) FindAll(text string, limit int) []Match {
 // at a requested result or discard non-whole words without materializing
 // all occurrences and capture indices in a dense file.
 func (m *Matcher) Matches(text string) iter.Seq[Match] {
+	return m.scan(text, true)
+}
+
+// Spans yields the same source ranges as Matches without capture indices.
+// Expand and AppendExpansion can recover captures from the original text.
+func (m *Matcher) Spans(text string) iter.Seq[Match] {
+	return m.scan(text, false)
+}
+
+func (m *Matcher) scan(text string, captures bool) iter.Seq[Match] {
 	return func(yield func(Match) bool) {
 		if m == nil || m.re == nil {
 			return
@@ -97,7 +107,7 @@ func (m *Matcher) Matches(text string) iter.Seq[Match] {
 				}
 				start, end = offset+len(before), len(text)-len(after)
 			} else {
-				indices = m.findFrom(text, offset)
+				indices = m.findFrom(text, offset, captures)
 				if indices == nil {
 					return
 				}
@@ -106,7 +116,9 @@ func (m *Matcher) Matches(text string) iter.Seq[Match] {
 			// As in regexp.FindAll, ignore an empty match immediately
 			// following any other match, before whole-word filtering.
 			if !(start == end && start == prevEnd) && (!m.options.WholeWord || wholeWord(text, start, end)) {
-				if literal {
+				if !captures {
+					indices = nil
+				} else if literal {
 					indices = []int{start, end}
 				}
 				if !yield(Match{Start: start, End: end, Indices: indices}) {
@@ -125,14 +137,19 @@ func (m *Matcher) Matches(text string) iter.Seq[Match] {
 	}
 }
 
-func (m *Matcher) findFrom(text string, offset int) []int {
+func (m *Matcher) findFrom(text string, offset int, captures bool) []int {
 	re := m.re
 	if offset > 0 && m.continuation != nil {
 		_, width := utf8.DecodeLastRuneInString(text[:offset])
 		offset -= width
 		re = m.continuation
 	}
-	indices := re.FindStringSubmatchIndex(text[offset:])
+	var indices []int
+	if captures {
+		indices = re.FindStringSubmatchIndex(text[offset:])
+	} else {
+		indices = re.FindStringIndex(text[offset:])
+	}
 	if indices == nil {
 		return nil
 	}
@@ -156,10 +173,19 @@ var numberedGroup = regexp.MustCompile(`\$\$|\$\d+`)
 // also before a letter: regexp alone reads $1st as a group with the name 1st,
 // which is empty.
 func (m *Matcher) Expand(text string, match Match, replacement string) string {
-	if m == nil || !m.options.Regex {
+	if m == nil || !m.options.Regex || !strings.Contains(replacement, "$") {
 		return replacement
 	}
-	return string(m.re.ExpandString(nil, groupTemplate(replacement), text, match.Indices))
+	return string(m.re.ExpandString(nil, groupTemplate(replacement), text, m.captures(text, match)))
+}
+
+func (m *Matcher) captures(text string, match Match) []int {
+	if match.Indices != nil {
+		return match.Indices
+	}
+	// Restart on the exact hit, not a sliced match: anchors, boundaries
+	// and alternatives can depend on both surrounding runes.
+	return m.findFrom(text, match.Start, true)
 }
 
 func groupTemplate(replacement string) string {
@@ -185,6 +211,7 @@ func (m *Matcher) AppendExpansion(dst []byte, text string, match Match, replacem
 		}
 		return append(dst, replacement...), true
 	}
+	indices := m.captures(text, match)
 	for rest := groupTemplate(replacement); rest != ""; {
 		n := 1
 		if strings.HasPrefix(rest, "$$") {
@@ -195,7 +222,7 @@ func (m *Matcher) AppendExpansion(dst []byte, text string, match Match, replacem
 		} else {
 			n = len(rest)
 		}
-		dst = m.re.ExpandString(dst, rest[:n], text, match.Indices)
+		dst = m.re.ExpandString(dst, rest[:n], text, indices)
 		if len(dst) > limit {
 			return nil, false
 		}

@@ -601,7 +601,7 @@ func TestProjectDiscoveryPreviewHighlightsOnlyMatchedRunes(t *testing.T) {
 	if s.previewSrc == nil {
 		t.Fatal("missing discovery preview")
 	}
-	hits := s.previewSrc.Search().Matches
+	hits := s.previewSrc.Search().PreviewMatches
 	if len(hits) != 3 {
 		t.Fatalf("discovery became one misleading contiguous match: %+v", hits)
 	}

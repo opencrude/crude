@@ -821,6 +821,12 @@ source revision, tab width and immutable selection identity.
   in the actual popup status and cannot mutate text. Replace advances beyond
   the replaced source rather than matching its own output. Replace All is one
   exact-source undo group, including capture expansion and zero-width matches.
+  Dense Find keeps a compact index of byte ranges and resolves captures only
+  for replacement. Find in Files supplies display marks separately. If a
+  replacement needs more than one document command's edit count, group hits
+  into source ranges, preserving linked caret and selection boundaries. The
+  unchanged gaps in a grouped edit are part of its conflict range. A shared
+  replacement that cannot fit fails before changing any text.
 - Diagnostic spans belong to the editor revision at installation. Editing or
   Undo/Redo cannot keep painting/hovering spans from the previous text, and
   history keys and new diagnostic publications dismiss the old tooltip.

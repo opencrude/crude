@@ -187,6 +187,39 @@ func TestRegexExpansionUsesOriginalContext(t *testing.T) {
 	}
 }
 
+func TestIndexSpansAndExpansion(t *testing.T) {
+	for _, tc := range []struct{ query, source string }{
+		{`^(\w*)|(\b)|(\B)`, "aé word\na\n\n界 x"},
+		{`(\A)|(?P<word>k)|(\b\w+)$`, "Kk\nK K\nk\n"},
+		{`(x*)`, "éxxxxx中x\nx"},
+		{`(x)|(z+)`, strings.Repeat("x", 300) + strings.Repeat(".", 70<<10) + "x" + strings.Repeat("z", 70<<10) + strings.Repeat("x", 512)},
+	} {
+		m, err := Compile(tc.query, Options{Regex: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		index := m.Index(tc.source)
+		full := m.FindAll(tc.source, 0)
+		if index.Len() != len(full) || index.Len() == 0 {
+			t.Fatalf("%q: got %d spans, want %d", tc.query, index.Len(), len(full))
+		}
+		for i, hit := range full {
+			span := index.At(i)
+			if span.Start != hit.Start || span.End != hit.End || span.Indices != nil {
+				t.Fatalf("%q at %d: span %+v for hit %+v", tc.query, i, span, hit)
+			}
+			const template = "$0:$1st:$2:${word}:$$"
+			want := m.Expand(tc.source, hit, template)
+			if got := m.Expand(tc.source, span, template); got != want {
+				t.Fatalf("%q at %d: expanded %q, want %q", tc.query, i, got, want)
+			}
+			if got, ok := m.AppendExpansion(nil, tc.source, span, template, len(want)); !ok || string(got) != want {
+				t.Fatalf("%q at %d: bounded expansion differs", tc.query, i)
+			}
+		}
+	}
+}
+
 func TestExpandNumberedGroupBeforeText(t *testing.T) {
 	m, err := Compile(`(\w+)-(\w+)`, Options{Regex: true})
 	if err != nil {
@@ -230,8 +263,16 @@ func FuzzStreamingMatches(f *testing.F) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("matches %v; want %v", got, want)
 		}
-		for _, hit := range got {
+		index := m.Index(text)
+		if min(index.Len(), limit) != len(want) {
+			t.Fatalf("indexed %d hits, want %d up to %d", index.Len(), len(want), limit)
+		}
+		for i, hit := range got {
 			expansion := m.Expand(text, hit, template)
+			span := index.At(i)
+			if span.Start != hit.Start || span.End != hit.End || m.Expand(text, span, template) != expansion {
+				t.Fatalf("indexed span %v differs from %v", span, hit)
+			}
 			if out, ok := m.AppendExpansion(nil, text, hit, template, len(expansion)); !ok || string(out) != expansion {
 				t.Fatalf("got %q; want %q", out, expansion)
 			}

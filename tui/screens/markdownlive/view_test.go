@@ -449,7 +449,7 @@ func TestLivePreviewShowsSearchMatches(t *testing.T) {
 			t.Fatal("editing restored closed search colors")
 		}
 		if state.HasMatches() || !state.LastCompute.Equal(last) {
-			t.Fatalf("paint rebuilt %d matches after closing Find", len(state.Matches))
+			t.Fatalf("paint rebuilt %d matches after closing Find", state.MatchCount())
 		}
 	}
 	ed.ConfigureSearch(ed.Search().Query, "", editor.SearchOptions{})

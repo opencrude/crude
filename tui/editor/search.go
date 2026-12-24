@@ -1,11 +1,13 @@
 package editor
 
 import (
+	"math"
 	"slices"
 	"sort"
 	"time"
 
 	"crude/text/textsearch"
+	"crude/workspace/document"
 )
 
 // SearchOptions controls how a query is matched. Defaults are case-
@@ -19,13 +21,12 @@ type SearchOptions struct {
 // SearchMatch is a single hit within the buffer. Start and End are
 // line/col positions; the match is the half-open range [Start, End).
 type SearchMatch struct {
-	Start, End  Position
-	Matched     string
-	sourceMatch textsearch.Match
+	Start, End Position
+	Matched    string
 }
 
 // SearchState holds the live find/replace UI state for one tab. The
-// editor widget reads Matches and CurrentIdx to render highlights and
+// editor widget reads MatchCount and CurrentIdx to render highlights and
 // the floating popup reads Query, Replace, Options, and CurrentIdx to
 // show its UI.
 type SearchState struct {
@@ -34,17 +35,21 @@ type SearchState struct {
 	Replace string
 	Options SearchOptions
 
-	// Computed matches for the current Query + Options. Updated
-	// whenever the user types a character in the find input. Matches
-	// are in buffer order; CurrentIdx is an index into this slice.
-	Matches     []SearchMatch
-	CurrentIdx  int
-	LastCompute time.Time
+	// PreviewMatches holds only marks supplied by Find in Files. Document
+	// Find uses compact, ordered source spans, not preview coordinates.
+	PreviewMatches []SearchMatch
+	spans          textsearch.Index
+	source         string
+	lines          []int
+	columns        [][2]int
+	CurrentIdx     int
+	LastCompute    time.Time
 
 	// True when the search UI is open (Ctrl+F or Ctrl+H pressed).
 	// The editor render path checks this to draw highlights.
 	Open    bool
 	Error   string
+	Status  string
 	matcher *textsearch.Matcher
 }
 
@@ -53,12 +58,12 @@ type SearchState struct {
 // (textsource.Searched).
 func (e *Editor) ShownMatches() func(start, end int) (found, current bool) {
 	s := e.Search()
-	if s == nil || !s.Open || len(s.Matches) == 0 {
+	if s == nil || !s.Open || s.spans.Len() == 0 {
 		return nil
 	}
 	return func(start, end int) (found, current bool) {
-		i := sort.Search(len(s.Matches), func(i int) bool { return s.Matches[i].sourceMatch.End > start })
-		found = i < len(s.Matches) && s.Matches[i].sourceMatch.Start < end
+		i := sort.Search(s.MatchCount(), func(i int) bool { return s.spans.At(i).End > start })
+		found = i < s.MatchCount() && s.spans.At(i).Start < end
 		return found, found && i == s.CurrentIdx
 	}
 }
@@ -70,50 +75,85 @@ func NewSearchState() *SearchState {
 	}
 }
 
+// MatchCount returns the exact number of hits in this document or preview.
+func (s *SearchState) MatchCount() int {
+	if s.matcher == nil {
+		return len(s.PreviewMatches)
+	}
+	return s.spans.Len()
+}
+
 // HasMatches reports whether the last search found anything.
 func (s *SearchState) HasMatches() bool {
-	return len(s.Matches) > 0
+	return s.MatchCount() > 0
 }
 
 // CurrentMatch returns the match under the cursor, or false if none.
 func (s *SearchState) CurrentMatch() (SearchMatch, bool) {
-	if s.CurrentIdx < 0 || s.CurrentIdx >= len(s.Matches) {
+	if s.CurrentIdx < 0 || s.CurrentIdx >= s.MatchCount() {
 		return SearchMatch{}, false
 	}
-	return s.Matches[s.CurrentIdx], true
+	return s.matchAt(s.CurrentIdx), true
+}
+
+func (s *SearchState) matchAt(i int) SearchMatch {
+	if s.matcher == nil {
+		return s.PreviewMatches[i]
+	}
+	hit := s.spans.At(i)
+	return SearchMatch{
+		Start: s.position(i, 0, hit.Start), End: s.position(i, 1, hit.End),
+		Matched: s.source[hit.Start:hit.End],
+	}
+}
+
+func (s *SearchState) position(i, endpoint, offset int) Position {
+	line := sort.Search(len(s.lines), func(j int) bool { return s.lines[j] > offset }) - 1
+	return Position{Line: line, Col: s.column(i, endpoint, offset-s.lines[line])}
+}
+
+func (s *SearchState) column(i, endpoint, col int) int {
+	if s.columns != nil {
+		col += s.columns[i][endpoint]
+	}
+	return col
 }
 
 // Next advances the cursor to the next match (wrapping around).
 func (s *SearchState) Next() {
-	if len(s.Matches) == 0 {
+	s.Status = ""
+	if s.MatchCount() == 0 {
 		s.CurrentIdx = -1
 		return
 	}
-	s.CurrentIdx = (s.CurrentIdx + 1) % len(s.Matches)
+	s.CurrentIdx = (s.CurrentIdx + 1) % s.MatchCount()
 }
 
 // Prev moves the cursor to the previous match (wrapping around).
 func (s *SearchState) Prev() {
-	if len(s.Matches) == 0 {
+	s.Status = ""
+	if s.MatchCount() == 0 {
 		s.CurrentIdx = -1
 		return
 	}
 	s.CurrentIdx--
 	if s.CurrentIdx < 0 {
-		s.CurrentIdx = len(s.Matches) - 1
+		s.CurrentIdx = s.MatchCount() - 1
 	}
 }
 
 // Reset clears matches and resets the cursor. Called when the query
 // changes or the buffer mutates.
 func (s *SearchState) Reset() {
-	s.Matches = nil
+	s.PreviewMatches = nil
+	s.spans = textsearch.Index{}
+	s.source, s.lines, s.columns = "", nil, nil
 	s.CurrentIdx = -1
 	s.matcher = nil
+	s.Status = ""
 }
 
-// computeMatches keeps original byte spans for replacement. Project the
-// ordered match endpoints as they arrive, without a second list of hits.
+// computeMatches indexes the original UTF-8 bytes for navigation and replacement.
 func (s *SearchState) computeMatches(buf *PieceTable) {
 	s.Reset()
 	s.Error = ""
@@ -127,13 +167,31 @@ func (s *SearchState) computeMatches(buf *PieceTable) {
 		s.Error = err.Error()
 		return
 	}
-	position := buf.orderedPositions()
+	buf.ensureCache()
 	text := string(buf.cachedBytes)
-	for hit := range matcher.Matches(text) {
-		s.Matches = append(s.Matches, SearchMatch{
-			Start: position(hit.Start), End: position(hit.End),
-			Matched: text[hit.Start:hit.End], sourceMatch: hit,
-		})
+	s.spans = matcher.Index(text)
+	if s.spans.Len() > 0 {
+		s.source, s.lines = text, buf.lineOffsets
+		s.projectColumns(buf)
+	}
+}
+
+// projectColumns only stores corrections where byte columns cannot represent
+// the display geometry. Walk ordered endpoints once, including when several
+// hits fall inside one grapheme. Tab changes reuse the same storage.
+func (s *SearchState) projectColumns(buf *PieceTable) {
+	position := buf.orderedPositions()
+	for i := range s.spans.Len() {
+		hit := s.spans.At(i)
+		start, end := position(hit.Start), position(hit.End)
+		delta := [2]int{start.Col - (hit.Start - s.lines[start.Line]), end.Col - (hit.End - s.lines[end.Line])}
+		if s.columns == nil {
+			if delta == [2]int{} {
+				continue
+			}
+			s.columns = make([][2]int, s.spans.Len())
+		}
+		s.columns[i] = delta
 	}
 }
 
@@ -144,8 +202,8 @@ func (e *Editor) reprojectSearch(old, width int) {
 	}
 	if s.matcher == nil {
 		// Project previews supply only display positions, not byte offsets.
-		for i := range s.Matches {
-			m := &s.Matches[i]
+		for i := range s.PreviewMatches {
+			m := &s.PreviewMatches[i]
 			m.Start.Col = reprojectColumn(e.LineText(m.Start.Line), m.Start.Col, old, width)
 			m.End.Col = reprojectColumn(e.LineText(m.End.Line), m.End.Col, old, width)
 		}
@@ -154,15 +212,11 @@ func (e *Editor) reprojectSearch(old, width int) {
 	if e.searchRevision != e.Revision() {
 		return // The next search read rebuilds stale matches at the new width.
 	}
-	position := e.buf.orderedPositions()
-	for i := range s.Matches {
-		m := &s.Matches[i]
-		m.Start, m.End = position(m.sourceMatch.Start), position(m.sourceMatch.End)
-	}
+	s.projectColumns(e.buf)
 }
 
 // Search returns the editor's SearchState. Callers can read Query,
-// Options, Matches, CurrentIdx, etc. and call SetQuery/SetOptions to
+// Options, MatchCount, CurrentIdx, etc. and call SetQuery/SetOptions to
 // trigger a recompute.
 func (e *Editor) Search() *SearchState {
 	e.ensureSearchCurrent()
@@ -179,7 +233,7 @@ func (e *Editor) SetQuery(q string) int {
 	e.search.Query = q
 	e.search.Open = true
 	e.recomputeMatches()
-	return len(e.search.Matches)
+	return e.search.MatchCount()
 }
 
 // SetOptions updates match options and recomputes matches. The
@@ -198,7 +252,9 @@ func (e *Editor) SetReplace(r string) {
 	if e.search == nil {
 		e.search = NewSearchState()
 	}
-	e.search.Replace = r
+	if e.search.Replace != r {
+		e.search.Replace, e.search.Status = r, ""
+	}
 }
 
 // ConfigureSearch publishes one query/options generation. Replacement edits do
@@ -209,17 +265,16 @@ func (e *Editor) ConfigureSearch(query, replacement string, options SearchOption
 		e.search = NewSearchState()
 	}
 	changed := e.search.Query != query || e.search.Options != options || !e.search.Open
-	e.search.Query, e.search.Replace, e.search.Options, e.search.Open = query, replacement, options, true
+	e.SetReplace(replacement)
+	e.search.Query, e.search.Options, e.search.Open = query, options, true
 	if changed || e.searchRevision != e.Revision() {
 		e.recomputeMatches()
-		if changed && len(e.search.Matches) > 0 {
-			e.search.CurrentIdx = 0
-			for i, m := range e.search.Matches {
-				if !positionBefore(m.End, e.cursor) {
-					e.search.CurrentIdx = i
-					break
-				}
-			}
+		if changed && e.search.MatchCount() > 0 {
+			s := e.search
+			i := sort.Search(s.MatchCount(), func(i int) bool {
+				return !positionBefore(s.position(i, 1, s.spans.At(i).End), e.cursor)
+			})
+			s.CurrentIdx = i % s.MatchCount()
 		}
 	}
 }
@@ -250,7 +305,7 @@ func (e *Editor) NextMatch() (int, bool) {
 	if m, ok := e.search.CurrentMatch(); ok {
 		e.SetCursorPosition(m.Start.Line, m.Start.Col)
 		e.ScrollToCursor()
-		return len(e.search.Matches), true
+		return e.search.MatchCount(), true
 	}
 	return 0, false
 }
@@ -265,7 +320,7 @@ func (e *Editor) PrevMatch() (int, bool) {
 	if m, ok := e.search.CurrentMatch(); ok {
 		e.SetCursorPosition(m.Start.Line, m.Start.Col)
 		e.ScrollToCursor()
-		return len(e.search.Matches), true
+		return e.search.MatchCount(), true
 	}
 	return 0, false
 }
@@ -278,20 +333,20 @@ func (e *Editor) ReplaceCurrent() int {
 		return 0
 	}
 	e.ensureSearchCurrent()
-	if e.search == nil || e.search.CurrentIdx < 0 {
+	if e.search == nil || e.search.CurrentIdx < 0 || e.search.CurrentIdx >= e.search.spans.Len() {
 		return 0
 	}
-	if e.search.CurrentIdx >= len(e.search.Matches) {
-		return 0
+	edits := e.searchEdits(e.search.CurrentIdx, 1)
+	if len(edits) == 0 {
+		return -1
 	}
-	m := e.search.Matches[e.search.CurrentIdx]
-	repl := e.search.matcher.Expand(e.Value(), m.sourceMatch, e.search.Replace)
-
 	e.beginUndoGroup()
 	defer e.endUndoGroup()
-	cursor := e.cursor
-	e.replaceSearchMatch(m, repl, cursor)
-	after := m.sourceMatch.Start + len(repl)
+	if err := e.spliceRecordedBatch(edits, e.cursor); err != nil {
+		return -1
+	}
+	edit := edits[0]
+	after := edit.Start + len(edit.Text)
 	e.cursor = e.buf.positionAtOffset(after)
 	e.notifyContentChanged()
 	e.markDocumentWidthAll()
@@ -300,20 +355,19 @@ func (e *Editor) ReplaceCurrent() int {
 	// Advance past the replaced source, not back to match zero. In particular,
 	// replacement text that itself matches must not trap repeated Replace.
 	e.recomputeMatches()
-	if len(e.search.Matches) > 0 {
-		e.search.CurrentIdx = 0
-		for i, hit := range e.search.Matches {
-			if hit.sourceMatch.Start >= after && (m.sourceMatch.Start != m.sourceMatch.End || hit.sourceMatch.Start > after) {
-				e.search.CurrentIdx = i
-				break
-			}
-		}
+	if e.search.MatchCount() > 0 {
+		s := e.search
+		i := sort.Search(s.MatchCount(), func(i int) bool {
+			start := s.spans.At(i).Start
+			return start >= after && (edit.Start != edit.End || start > after)
+		})
+		s.CurrentIdx = i % s.MatchCount()
 	}
 	if m, ok := e.search.CurrentMatch(); ok {
 		e.SetCursorPosition(m.Start.Line, m.Start.Col)
 		e.ScrollToCursor()
 	}
-	return len(e.search.Matches)
+	return e.search.MatchCount()
 }
 
 // ReplaceAll replaces every match in the buffer. Returns the number
@@ -323,21 +377,18 @@ func (e *Editor) ReplaceAll() int {
 		return 0
 	}
 	e.ensureSearchCurrent()
-	if e.search == nil || !e.search.HasMatches() {
+	if e.search == nil || e.search.spans.Len() == 0 {
+		return 0
+	}
+	count := e.search.spans.Len()
+	edits := e.searchEdits(0, count)
+	if len(edits) == 0 {
 		return 0
 	}
 	e.beginUndoGroup()
 	defer e.endUndoGroup()
-	cursor := e.cursor
-	count := 0
-	source := e.Value()
-	// Iterate from the end so earlier offsets stay valid as we
-	// mutate the buffer.
-	for _, m := range slices.Backward(e.search.Matches) {
-
-		repl := e.search.matcher.Expand(source, m.sourceMatch, e.search.Replace)
-		e.replaceSearchMatch(m, repl, cursor)
-		count++
+	if err := e.spliceRecordedBatch(edits, e.cursor); err != nil {
+		return 0
 	}
 	e.notifyContentChanged()
 	e.markDocumentWidthAll()
@@ -359,10 +410,10 @@ func (e *Editor) recomputeMatches() {
 	e.search.LastCompute = time.Now()
 	// Try to preserve the cursor position. If the new list is
 	// shorter, clamp.
-	if prevIdx >= len(e.search.Matches) {
-		prevIdx = len(e.search.Matches) - 1
+	if prevIdx >= e.search.MatchCount() {
+		prevIdx = e.search.MatchCount() - 1
 	}
-	if prevIdx < 0 && len(e.search.Matches) > 0 {
+	if prevIdx < 0 && e.search.MatchCount() > 0 {
 		prevIdx = 0
 	}
 	e.search.CurrentIdx = prevIdx
@@ -374,9 +425,82 @@ func (e *Editor) ensureSearchCurrent() {
 	}
 }
 
-func (e *Editor) replaceSearchMatch(m SearchMatch, replacement string, cursor Position) {
-	if m.Matched == replacement {
-		return
+// searchEdits builds one original-coordinate vector before any mutation.
+// Both local Undo and shared documents must fit one document.MaxEdits vector.
+// Keep sparse hits separate when possible. For larger sets, group nearby
+// hits by source range, splitting again at linked selection boundaries.
+func (e *Editor) searchEdits(first, count int) []document.Edit {
+	s := e.search
+	s.Status = ""
+	limit := math.MaxInt
+	if e.documentProjection != nil {
+		limit = document.MaxBytes
 	}
-	e.spliceRecorded(m.sourceMatch.Start, m.sourceMatch.End, replacement, cursor)
+	var cuts []int
+	width := 1
+	if count > document.MaxEdits {
+		protect := func(offset int) {
+			// Start a new edit at the next hit, or the one containing
+			// this caret. Never absorb a linked caret into a copied gap.
+			i := sort.Search(count, func(i int) bool {
+				hit := s.spans.At(i)
+				return hit.Start >= offset || hit.End > offset
+			})
+			if i > 0 && i < count {
+				cuts = append(cuts, s.spans.At(i).Start)
+			}
+		}
+		e.eachView(func(v *Editor) {
+			for _, sel := range v.SourceSelections() {
+				protect(sel.Anchor)
+				protect(sel.Cursor)
+			}
+		})
+		slices.Sort(cuts)
+		cuts = slices.Compact(cuts)
+		slots := document.MaxEdits - len(cuts)
+		if slots < 1 {
+			s.Status = "Too many selections. Remove some carets."
+			return nil
+		}
+		width = len(s.source)/slots + 1
+	}
+
+	edits := make([]document.Edit, 0, min(count, document.MaxEdits))
+	size := len(s.source)
+	var out []byte
+	for i := first; i < first+count; {
+		start := s.spans.At(i).Start
+		boundary := (start/width + 1) * width
+		for len(cuts) > 0 && cuts[0] <= start {
+			cuts = cuts[1:]
+		}
+		if len(cuts) > 0 {
+			boundary = min(boundary, cuts[0])
+		}
+		end := start
+		out = out[:0]
+		for i < first+count {
+			hit := s.spans.At(i)
+			if hit.Start >= boundary {
+				break
+			}
+			out = append(out, s.source[end:hit.Start]...)
+			var ok bool
+			out, ok = s.matcher.AppendExpansion(out, s.source, hit, s.Replace, limit)
+			if !ok {
+				s.Status = "File too large. Use shorter text."
+				return nil
+			}
+			i++
+			end = hit.End
+		}
+		size += len(out) - (end - start)
+		if size > limit {
+			s.Status = "File too large. Use shorter text."
+			return nil
+		}
+		edits = append(edits, document.Edit{Start: start, End: end, Text: string(out)})
+	}
+	return edits
 }

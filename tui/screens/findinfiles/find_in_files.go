@@ -338,7 +338,7 @@ func (s *Screen) SetFilePreview(file *FilePreview, line, column int, notice stri
 	s.previewSrc = file.document.Open(s.th, s.SelectedFilePath())
 	s.previewHits = file.hits
 	st := s.previewSrc.Search()
-	st.Matches = file.matches
+	st.PreviewMatches = file.matches
 	st.Open = len(file.matches) > 0
 	s.rebuildPreview()
 }
@@ -523,7 +523,7 @@ func (s *Screen) rebuildPreview() {
 		}
 		if idx, ok := s.previewHits[s.selected]; ok {
 			st.CurrentIdx = idx
-			hit := st.Matches[idx]
+			hit := st.PreviewMatches[idx]
 			ed.SetCursorPosition(hit.Start.Line, hit.Start.Col)
 			if hit.Start.Line == hit.End.Line {
 				ed.SetLandingRange(hit.Start.Line, hit.Start.Col, hit.End.Col)

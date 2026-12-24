@@ -161,8 +161,8 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		searchIndices = searchIndices[:0]
 		// Only external preview marks can arrive out of source order.
 		if e.search != nil && e.search.Open && e.search.matcher == nil {
-			for i := range e.search.Matches {
-				m := &e.search.Matches[i]
+			for i := range e.search.PreviewMatches {
+				m := &e.search.PreviewMatches[i]
 				if m.Start.Line <= lineIdx && lineIdx <= m.End.Line {
 					searchIndices = append(searchIndices, i)
 				}
@@ -673,18 +673,33 @@ func (e *Editor) searchHighlightAt(line, col int, indices []int) (int, bool) {
 	if e.search == nil || !e.search.Open {
 		return -1, false
 	}
-	matches := e.search.Matches
-	current := e.search.CurrentIdx
+	s := e.search
+	current := s.CurrentIdx
 	pos := Position{Line: line, Col: col}
-	if e.search.matcher != nil {
-		i := sort.Search(len(matches), func(i int) bool { return positionBefore(pos, matches[i].End) })
-		if i < len(matches) && !positionBefore(pos, matches[i].Start) {
+	if s.matcher != nil {
+		if line < 0 || line >= len(s.lines) {
+			return -1, false
+		}
+		// The row is known. Compare byte offsets to its boundaries before
+		// applying visual column corrections, without a line lookup per hit.
+		first, next := s.lines[line], len(s.source)+1
+		if line+1 < len(s.lines) {
+			next = s.lines[line+1]
+		}
+		after := func(i, endpoint, offset int) bool {
+			if offset < first || offset >= next {
+				return offset >= next
+			}
+			return col < s.column(i, endpoint, offset-first)
+		}
+		i := sort.Search(s.spans.Len(), func(i int) bool { return after(i, 1, s.spans.At(i).End) })
+		if i < s.spans.Len() && !after(i, 0, s.spans.At(i).Start) {
 			return i, i == current
 		}
 		return -1, false
 	}
 	for _, i := range indices {
-		m := &matches[i]
+		m := &s.PreviewMatches[i]
 		if !positionBefore(pos, m.Start) && positionBefore(pos, m.End) {
 			return i, i == current
 		}

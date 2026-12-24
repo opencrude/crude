@@ -196,17 +196,17 @@ func TestPreviewHighlightsAllMatchesOnPreviewedLines(t *testing.T) {
 	if !st.Open {
 		t.Fatal("preview search highlighting should be enabled")
 	}
-	if len(st.Matches) != 2 {
-		t.Fatalf("preview matches=%d want 2 (both a.go hits inside the excerpt)", len(st.Matches))
+	if len(st.PreviewMatches) != 2 {
+		t.Fatalf("preview matches=%d want 2 (both a.go hits inside the excerpt)", len(st.PreviewMatches))
 	}
 	if st.CurrentIdx != 0 {
 		t.Fatalf("current match=%d want 0", st.CurrentIdx)
 	}
-	if st.Matches[0].Start.Line != 0 || st.Matches[1].Start.Line != 2 {
-		t.Fatalf("match lines=%d,%d want 0,2", st.Matches[0].Start.Line, st.Matches[1].Start.Line)
+	if st.PreviewMatches[0].Start.Line != 0 || st.PreviewMatches[1].Start.Line != 2 {
+		t.Fatalf("match lines=%d,%d want 0,2", st.PreviewMatches[0].Start.Line, st.PreviewMatches[1].Start.Line)
 	}
-	if st.Matches[1].Start.Col != 0 || st.Matches[1].End.Col != 6 {
-		t.Fatalf("second match cols=%d..%d want 0..6", st.Matches[1].Start.Col, st.Matches[1].End.Col)
+	if st.PreviewMatches[1].Start.Col != 0 || st.PreviewMatches[1].End.Col != 6 {
+		t.Fatalf("second match cols=%d..%d want 0..6", st.PreviewMatches[1].Start.Col, st.PreviewMatches[1].End.Col)
 	}
 }
 

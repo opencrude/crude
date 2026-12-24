@@ -35,7 +35,7 @@ func (t bufferTarget) StepFind(forward bool) {
 
 func (t bufferTarget) FindState() ui.FindState {
 	s := t.ed.Search()
-	return ui.FindState{Count: len(s.Matches), Current: s.CurrentIdx, Error: s.Error}
+	return ui.FindState{Count: s.MatchCount(), Current: s.CurrentIdx, Error: s.Error, Status: s.Status}
 }
 
 // SelectedText starts a search with what the person selected.
