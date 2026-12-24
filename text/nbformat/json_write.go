@@ -79,9 +79,18 @@ type writer struct {
 	b      []byte
 	st     *style
 	breaks []string // newline plus indentation, by depth
+	// Only a preview limits lines. File and compact writers always use zero.
+	lineLimit, hidden int
 }
 
-func (w *writer) lineBreak(depth int) {
+func (w *writer) lineBreak(depth int) bool {
+	if w.lineLimit > 0 {
+		if w.lineLimit == 1 {
+			w.hidden++
+			return false
+		}
+		w.lineLimit--
+	}
 	for len(w.breaks) <= depth {
 		if len(w.breaks) == 0 {
 			w.breaks = append(w.breaks, w.st.newline)
@@ -90,6 +99,24 @@ func (w *writer) lineBreak(depth int) {
 		w.breaks = append(w.breaks, w.breaks[len(w.breaks)-1]+w.st.indent)
 	}
 	w.b = append(w.b, w.breaks[depth]...)
+	return true
+}
+
+// Each non-empty container adds a line for every child and one for the
+// closing delimiter. Count hidden lines without writing keys, values or
+// indentation, even for wide arrays deep in a document.
+func prettyBreaks(n *node) int {
+	count := len(n.items) + len(n.pairs)
+	if count == 0 {
+		return 0
+	}
+	for _, item := range n.items {
+		count += prettyBreaks(item)
+	}
+	for _, p := range n.pairs {
+		count += prettyBreaks(p.val)
+	}
+	return count + 1
 }
 
 func (w *writer) value(n *node, depth int) {
@@ -115,17 +142,18 @@ func (w *writer) value(n *node, depth int) {
 		}
 		w.b = append(w.b, '[')
 		for i, it := range n.items {
-			if i > 0 {
+			if i > 0 && w.hidden == 0 {
 				w.b = append(w.b, ',')
 				w.b = append(w.b, w.st.trail...)
 			}
-			if w.st.pretty {
-				w.lineBreak(depth + 1)
+			if w.st.pretty && !w.lineBreak(depth+1) {
+				w.hidden += prettyBreaks(it)
+				continue
 			}
 			w.value(it, depth+1)
 		}
-		if w.st.pretty {
-			w.lineBreak(depth)
+		if w.st.pretty && !w.lineBreak(depth) {
+			return
 		}
 		w.b = append(w.b, ']')
 	case kindObject:
@@ -140,12 +168,13 @@ func (w *writer) value(n *node, depth int) {
 		}
 		w.b = append(w.b, '{')
 		for i, p := range pairs {
-			if i > 0 {
+			if i > 0 && w.hidden == 0 {
 				w.b = append(w.b, ',')
 				w.b = append(w.b, w.st.trail...)
 			}
-			if w.st.pretty {
-				w.lineBreak(depth + 1)
+			if w.st.pretty && !w.lineBreak(depth+1) {
+				w.hidden += prettyBreaks(p.val)
+				continue
 			}
 			if p.keyRaw != "" {
 				w.b = append(w.b, p.keyRaw...)
@@ -155,8 +184,8 @@ func (w *writer) value(n *node, depth int) {
 			w.b = append(w.b, w.st.keySep...)
 			w.value(p.val, depth+1)
 		}
-		if w.st.pretty {
-			w.lineBreak(depth)
+		if w.st.pretty && !w.lineBreak(depth) {
+			return
 		}
 		w.b = append(w.b, '}')
 	}

@@ -365,7 +365,7 @@ Alt+V (the Markdown view key) shows the JSON source in the editor, and again
 shows the cells. Save keeps its editor key in both views.
 
 Ctrl+K attaches the selected cell source, or selected text inside the cell,
-through Ask Crude. Commands also offers Ask Crude. The chip names the cell
+through Ask Crude. The menu also offers Ask Crude. The chip names the cell
 number and cell-local lines. It opens the referenced cell by key, not the
 same line of JSON. It never includes a kernel input draft.
 
@@ -376,12 +376,24 @@ command mode. The keys are in the
 Esc and the shell chords work as in every tab. The shell footer shows the
 hints of the mode. The left strip has Run, Run all, Interrupt, Restart, Clear
 outputs, Commands and Kernel (pick the kernel); the first content row shows
-the kernel and its state. Commands (P) opens a list of all notebook commands:
-Run all cells, Run all cells above (the selected cell does not run), Run
-selected and all below, Restart kernel and run all (after a confirmation),
-the kernel commands, Clear cell outputs, Clear all outputs, and the switches
-for outputs, cell input and line numbers. The run commands add the cells to
-the same run queue as Run all. L shows or hides the line numbers of all code
+the kernel and its state, with a message under it when there is one.
+
+A code cell shows its count (`[3]`) before its first line. The count turns
+into Run under the pointer, and into Stop while the cell runs
+(`run_mark.go`). An output has no count of its own: it stands below its cell.
+
+Commands (P), a right click and a long press open one menu for the selected
+cell (`Menu`): the commands of the cell first, then Run more, Kernel and All
+cells. The run commands add the cells to the same run queue as Run all. A
+restart asks first in the shared dialog (`confirmKernelRestart`).
+
+On a phone the cells start on the page's margin. The count stands on a row
+above its cell, and Run ends that row on the other margin. Tools in the app
+bar has the commands of the whole notebook (`PageMenu`). The kernel list is a
+sheet, and an answer to the kernel has touch rows. A tap that opens a cell to
+write in it brings up the keyboard; a long press selects and does not.
+
+L shows or hides the line numbers of all code
 cells, also in the editor. Both modes use the same pathless `tui/editor` projection and
 `shelleditor` viewport for each visible source. The editor owns typing,
 selection, wrapping, indentation, syntax jobs and line operations. Notebook
@@ -400,8 +412,19 @@ muted line stays, and editing the cell shows the input again.
 
 The first run of a code cell starts the notebook's kernel in the core (see
 [Kernels](#notebook-kernels)). Outputs come back as events and change the
-editor text like any other edit, so they are saved with the notebook. A
-plain-text output shows its last 500 lines; a picture output uses the [shared image codecs](rich-content.md#pictures); a Plotly figure with `mesh3d`, `surface`
+editor text like any other edit, so they are saved with the notebook.
+Stream previews show the end, and plain results and errors show the start
+(up to 500 physical lines and 1,000 wrapped rows). A traceback has its own
+window. Find searches the shown output range, including across soft wraps.
+For laid-out outputs, the same rows supply the count and the highlighting.
+Offscreen Find does not start image workers. Clearing or replacing outputs
+retires their cached rows, including a deferred clear on the next output.
+**Copy output** and **Open output as text** use the complete text of the
+selected cell. If an output has no plain alternative, use its Markdown,
+formula, HTML, compact JSON or SVG source as text. No code runs.
+**Open output as text** opens a separate unnamed document for reading,
+Find and Save As. Later kernel events cannot change that copy.
+A picture output uses the [shared image codecs](rich-content.md#pictures); a Plotly figure with `mesh3d`, `surface`
 or `scatter3d` traces is an interactive 3D figure in the cell. F focuses
 the selected cell's figure, where the 3D view keys work, and Esc gives the
 keys back to the notebook. Other MIME types show their text form, and the
@@ -486,9 +509,10 @@ keeps the previous destination and visibility alongside the per-tool layout.
 
 **Appearance → Layout → Open Settings in** offers **Tabs** and **Window**.
 The next open uses the selected mode. Window groups the same page owners in
-one modal frame. A searchable category list and its bottom scope switch sit
-beside the selected form. Narrow windows alternate between list and form.
-Its content starts on the search row and ends on the scope row. A detail
+one modal frame. The category list and its scope switch sit beside the
+selected form. The switch is below search, as in Tabs. Narrow windows
+alternate between list and form.
+Both panes start on the search row and end on the same row. A detail
 shows Back, never Forward, in the window header. In tabs and windows, Back
 goes to the parent and stops at the category root. Forward can reopen a
 record with its selected subpage, not draft values or disclosure clicks.
@@ -644,8 +668,9 @@ editor/chat facts. Workspace status remains workspace-owned.
 While a session the user asked for is opening (including a request that
 waits for the automatic Errand open), the launcher's New Session action shows
 **Starting session** with an activity dot and "Please wait. The session opens
-when it is ready." Another request in that time says that a session is already
-starting; it is never dropped silently. Away from the launcher, a start that
+when it is ready." A phone shows **Starting session** on its New session card.
+Another request in that time says that a session is already starting; it is
+never dropped silently. Away from the launcher, a start that
 takes more than a second shows one "Starting the session. Please wait." notice.
 This holds however the user reached the launcher: first start, every agent
 hidden, or a restarted shell.
@@ -907,7 +932,7 @@ through the collaboration journal (sender **Crude**, body
 - Errand was not told about this cause (the journal's idempotency key is the
   issue and its detail; a new detail is a new cause);
 - a shell is attached, Errand runs, has no turn and waits for no answer;
-- **When a server has a problem** is **Ask Errand** (`lsp.ask_errand`).
+- **If a tool fails** is **Ask Errand** (`lsp.ask_errand`).
 
 At most three notices go out at once. Crude never starts Errand for a notice; the
 shell's Errand ensure stays the one start owner. Errand's contract makes it
@@ -1384,16 +1409,15 @@ workspace database, so its cost grows with the number of saved workspaces.
 - With several worktrees, Changes opens on every repository: one collapsible
   group per worktree with changes, until the user picks a scope.
   Opening the Git dock folds the sidebar if it would leave fewer than 30
-  columns. The rail can reopen it. Narrow controls read **All**, **Stage**
-  and **Unstage**. A failed read retains the rows for reference, not for
-  staging, discarding or committing.
+  columns. The rail can reopen it. A failed read retains the rows for
+  reference, not for staging, discarding or committing.
   **Current repository** (or `Alt+A`) returns to the single-worktree list;
   **All repositories** comes back. Each group and file has a left checkbox;
   Space checks a row, a group's checkbox checks its files, Ctrl+A checks every
-  unstaged file. **Stage selected** and **Unstage selected** act on the exact
-  checked files of each worktree in one action. D (or `d`) on a working change
+  unstaged file. **Stage N** and **Unstage N** act on the exact checked files
+  of each worktree in one action. D (or `d`) on a working change
   opens the same reviewed Discard for its own worktree. The commit message and
-  **Commit N in K repositories** commit what each worktree has staged: Crude
+  **Commit N files in K repositories** commit what each worktree has staged: Crude
   reads every staged index, shows the files per repository, asks once, checks
   each index again at use, and stops on failure without undoing completed
   commits. Enter or double-click a file to open its worktree at that change.
@@ -1440,11 +1464,19 @@ workspace database, so its cost grows with the number of saved workspaces.
   remote operation succeeds. The moved `.git` refs reach the header and the Git
   panel through the core file watch. Both paint only non-zero `↑n`/`↓n` counts
   from the same snapshot.
+- Changes has one thing in a row: the branch with Fetch, Pull and Push, the
+  message, Commit with its helpers, then the actions of the list with **Review
+  all** at the end. Blank rows part the groups and go first in a short dock.
+  The list gives up columns (to 46) to keep the diff beside it. Without room
+  for the diff, the list has the whole width.
 - In Changes, check files individually or use the checkbox in a section header.
   Empty, partial, and full checks share the same column. **Select all** checks
   working changes and untracked files, including those in folded sections.
-  **Stage selected** stages those checks; the Staged section has a separate
-  checked set for **Unstage selected**. Checking and folding never change the
+  **Stage N** stages those checks; the Staged section has a separate checked
+  set for **Unstage N**. Both show only while they can act, in the row of
+  Select all, which stays in place. The row under the pointer or the cursor has
+  its own **Stage** or **Unstage**, and a section title does it for all of its
+  files, so one file never needs a check. Checking and folding never change the
   index. Resolve conflicts separately. A refresh drops checks for disappeared
   rows and does not check new rows; a repository switch clears all checks.
 - Stage/Unstage and **Commit all** send exact selected paths as literal

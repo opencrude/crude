@@ -5,6 +5,7 @@ import (
 	"crude/tui/bidi"
 	"crude/tui/rendering"
 	"crude/tui/theme"
+	"crude/tui/ui"
 	"crude/types/setting"
 	"sort"
 	"strings"
@@ -23,7 +24,8 @@ func (e *Editor) SetPresentation(settings setting.Editor) {
 	}
 	e.eachView(func(view *Editor) {
 		view.SetLineNumbers(settings.LineNumbers)
-		view.setWrapping(settings.WordWrap, settings.WordWrapColumn)
+		view.wrapChosen, view.wrapColumnChosen = settings.WordWrap, settings.WordWrapColumn
+		view.applyWrapping()
 		if view.syntaxColors != settings.SyntaxTheme {
 			view.syntaxColors = settings.SyntaxTheme
 			view.refreshSyntaxPalette()
@@ -37,6 +39,33 @@ func (e *Editor) SetPresentation(settings setting.Editor) {
 		}
 		view.SetTextDirection(direction)
 	})
+}
+
+// SetPhone presents the editor for a phone: long lines wrap whatever the
+// setting says, since a finger's sideways swipe opens the drawer, and the
+// scroll position is a thumb over the margin.
+func (e *Editor) SetPhone(phone bool) {
+	if e.phone != phone {
+		e.phone = phone
+		e.applyWrapping()
+	}
+}
+
+// SetWrapMarks shows or hides the mark at the end of a row that goes on in the
+// next one. A phone wraps most lines, so there the marks are only noise.
+func (e *Editor) SetWrapMarks(shown bool) { e.wrapMarksHidden = !shown }
+
+func (e *Editor) applyWrapping() {
+	if e.phone && !e.wrapChosen {
+		e.setWrapping(true, 0)
+		return
+	}
+	e.setWrapping(e.wrapChosen, e.wrapColumnChosen)
+}
+
+// chromeContext is the layout context of the editor's own scrollbars.
+func (e *Editor) chromeContext() ui.LayoutContext {
+	return ui.LayoutContext{Touch: e.phone, Compact: e.phone}
 }
 
 func (e *Editor) refreshSyntaxPalette() {

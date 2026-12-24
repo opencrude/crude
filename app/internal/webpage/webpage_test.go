@@ -216,6 +216,37 @@ func TestEmbeddedPageReferencesExist(t *testing.T) {
 	}
 }
 
+// A browser reuses a decoded font for the same URL after a reload, so a new
+// font must arrive under a new URL or the page draws its new icons as boxes.
+func TestPageStyleNamesFontsByContent(t *testing.T) {
+	load := func(font string) string {
+		static := fstest.MapFS{
+			"index.html":               {Data: []byte("<!doctype html>")},
+			"crude.css":                {Data: []byte(`@font-face { src: url("crude-mono-regular.woff2") format("woff2"); }`)},
+			"crude-mono-regular.woff2": {Data: []byte(font)},
+		}
+		s := loadSite(static, fstest.MapFS{})
+		w := get(s, http.MethodGet, "/crude.css", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("crude.css: status %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	before, after := load("old glyphs"), load("new glyphs")
+	if before == after {
+		t.Fatalf("a changed font keeps its URL, so a browser keeps the old one:\n%s", after)
+	}
+	start := strings.Index(after, `url("`) + len(`url("`)
+	ref := after[start : start+strings.Index(after[start:], `"`)]
+	if !strings.HasPrefix(ref, "crude-mono-regular.woff2?v=") {
+		t.Fatalf("font reference %q does not name the font file with a version", ref)
+	}
+	static := fstest.MapFS{"crude-mono-regular.woff2": {Data: []byte("new glyphs")}}
+	if w := get(loadSite(static, fstest.MapFS{}), http.MethodGet, "/"+ref, nil); w.Code != http.StatusOK || w.Body.String() != "new glyphs" {
+		t.Fatalf("versioned font URL %q: status %d body %q", ref, w.Code, w.Body.String())
+	}
+}
+
 // The page draws Kitty Unicode placeholders with its own copy of the row and
 // column diacritics. It must be the table that Crude's renderer writes.
 func TestPagePlaceholderDiacriticsMatchRenderer(t *testing.T) {

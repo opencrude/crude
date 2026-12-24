@@ -251,7 +251,10 @@ func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
 		return nil, fmt.Errorf("provider %s: no protocol registered", p.ID)
 	}
 	all := append([]ClientOption{
-		func(c *Client) { c.capacity = capacityKey(p); c.tierScope = p.tierScope(); c.connection = p },
+		func(c *Client) {
+			c.connection, c.binding = p, p.boundAccount()
+			c.capacity, c.tierScope = capacityKey(p), p.tierScope()
+		},
 		WithRequestExtras(p.requestExtras()),
 		WithMediaReplayRecovery(p.MediaReplayRecoveryEnabled()),
 		WithHeaderSource(p.headerSource(proto, "")),
@@ -323,7 +326,11 @@ func (p *Provider) headerSource(proto Protocol, routeID string) func(ctx context
 			authType = AuthProtocol
 		}
 		var auth AuthContext
-		if authType != AuthNone {
+		if authType == AuthNone {
+			if err := p.boundAccount().check(); err != nil {
+				return nil, err
+			}
+		} else {
 			var err error
 			auth, err = p.resolveAuth(ctx)
 			if err != nil {
@@ -389,19 +396,14 @@ func (p *Provider) RequestHeaders(ctx context.Context) (http.Header, error) {
 // resolveAuth obtains a consistent bearer/session-identity pair. For bound
 // providers the manager is the only credential authority.
 func (p *Provider) resolveAuth(ctx context.Context) (AuthContext, error) {
-	p.authMu.RLock()
-	binding := p.binding
-	p.authMu.RUnlock()
+	binding := p.boundAccount()
 	if binding != nil {
 		auth, err := binding.auth(ctx)
 		if err != nil {
 			return AuthContext{}, err
 		}
-		p.authMu.RLock()
-		unchanged := p.binding == binding
-		p.authMu.RUnlock()
-		if !unchanged {
-			return AuthContext{}, fmt.Errorf("account connection changed during request; retry with the new connection")
+		if p.boundAccount() != binding {
+			return AuthContext{}, errAccountChanged
 		}
 		return auth, nil
 	}

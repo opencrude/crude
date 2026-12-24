@@ -19,6 +19,82 @@ amortizes; cold/width-change workloads remain separate gates.
 
 Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 
+## Core memory and workspace open (2026-12-23)
+
+The core of a workspace with 24 saved worktrees held 3 GB from its first minute
+and needed 15 to 16 seconds to open the workspace, at every start. The chat was
+not the owner: a resumed session of 9,000 messages needs 30 MB. Each worktree
+record held a copy of the project (up to 188 MB of JSON), and the open parsed,
+checked and kept all of them. The records now name their files, which only a
+review reads. On the same store:
+
+| | before | after |
+|---|---:|---:|
+| read when the workspace opens | 3.0 GB | 352 KB |
+| memory that stays | 3 GB | under 1 MB |
+| one pin of a worktree | writes 168 MB | writes 1 KB |
+| load for one review (8,500 files) | in memory | 1.4 s |
+
+`TestOpenReadsNoProjectFilesOfSavedWorktrees` guards the open and the pin. The
+one-time conversion of that store took 24 s in the startup data update.
+
+## Oversubscribed picture readers and worker delivery (2026-12-24)
+
+`TestReadProgressExceedsCache` uses 54 unique images in a 38-image cache,
+then exceeds the 512-entry limit. With the old reader the first case was
+still pending at 2,920 draws. It now measures each image once. Four visible
+images also stay stable with a one-image reuse cache, including scroll-back
+(`TestVisiblePicturesSurviveEvictionAndScroll`). `TestCacheBlockedDeliveryOwnsWorker`
+held 192 completed jobs before the fix and now holds just the two general
+workers. The reserved inline lane is independent.
+
+A Linux amd64 replay through the shell and core used a copied 108-message
+session and a 165×47 grid with 20×40 pixel cells. The previous binary hit the
+experiment cutoff at 2,230 goroutines, 2,111 blocked delivering pictures.
+The corrected frame-scheduled replay peaked at 155 and settled at 97. The
+warm reopen, 11×24 cell and 86×23 grid cases also settled. These observations
+include the test core. They are not RSS measurements or CI timing ceilings.
+
+## Cross-system pressure regressions (2026-12-24)
+
+Linux amd64, isolated profiles. The measurements below are different quantities:
+bytes allocated per operation, the encoder's reservation estimate and resident
+pixel references. They are not process RSS or changes to the performance gates.
+
+| Work | Before | After |
+|---|---:|---:|
+| `BenchmarkToolArgumentStream`, 64 KiB in 4,096 fragments | 144.4 MB/op | 286 KB/op |
+| `BenchmarkCaptureStream`, 8 MiB of pageable output | 16.7 MB/op | 36 KB/op |
+| `TestRepeatedSearchLineWireSize`, 1,000 hits on one 4 MiB line, result reservation | 4,194,384,006 B | 4,297,315 B |
+| `BenchmarkRestorePathsPreview`, one 4 MiB target and 24 unrelated changes | 46.9 MB/op | 0.95 MB/op |
+| One 1920×1080 notebook PNG after nine one-column resizes, offscreen pixel references | 74,649,600 B | 8,294,400 B |
+
+The original search reservation was measured without making a multi-gigabyte
+allocation. The test also checks the replacement request and decoded offsets.
+The current estimate includes the empty digest field on single-line hits.
+Only multiline matches need the digest of the complete selected text.
+`TestNotebookResizeReleasesOffscreenPixels` uses smaller images and checks that
+the native placement survives resize and return. `TestDocumentMinimalEditsRetainOnlyChangedText`
+checks the journal after repeated small changes and exercises undo and redo.
+
+## Compact chat view (2026-12-23)
+
+Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=2`, three samples under
+concurrent validation. The conversation has 1,000 turns and 14,000 messages.
+Each cost includes the row export of a 100-column view, not terminal scanout.
+
+| Work | Full view | Compact view |
+|---|---:|---:|
+| `BenchmarkBriefStream`, one streamed token | 145–161 µs, 76.4 KB | 92–104 µs, 39.4 KB |
+| `BenchmarkBriefCall`, a call starts and settles, two frames | 0.71–0.91 ms, 317 KB | 0.52–0.58 ms, 195 KB |
+| `BenchmarkBriefToggleTurn`, open or close an old turn | – | 7.2–8.7 ms, 3.05 MB |
+| `BenchmarkBriefSwitch`, full to compact and its first frame | – | 51–57 ms, 33 MB |
+
+A token and a call do not depend on the length of the conversation. Opening a
+turn derives the items again and stays inside one frame. The switch derives
+every message once; it is a choice in a menu, not a step of reading. All four
+have allocation gates with about 20% headroom.
+
 ## Chat history on Linux (2026-12-22)
 
 Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=2`. Three samples under

@@ -29,9 +29,6 @@ func TestSameChangeVersionIgnoresAMissingDigest(t *testing.T) {
 	if !SameChangeVersion(fresh, meta) || !SameChangeVersion(meta, fresh) {
 		t.Fatal("a digest alone made the same revision differ")
 	}
-	if ChangeVersionIdentity(fresh) != meta || ChangeVersionIdentity(meta) != meta {
-		t.Fatal("the identity of one revision depends on its digest")
-	}
 	if SameChangeVersion(fresh, meta+digestSeparator+"00") {
 		t.Fatal("two different digests matched")
 	}

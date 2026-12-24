@@ -3,6 +3,7 @@ package pdfview
 import (
 	"image"
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,10 +16,14 @@ import (
 	"crude/tui/ui"
 )
 
-// The ink palette is a box of crayons under the page. The crayon in use
-// stands higher, the tool in use wears its color, and the widths show in it.
-// It takes rows of its own, so it never covers the page. A narrow pane
-// stacks it, and a short one keeps one row.
+// The ink palette is a bar of tools, crayons and widths under the page. It
+// takes rows of its own, so it never covers the page. A wide pane shows
+// everything. A narrow one, such as a phone, shows the tools, and the shapes,
+// crayons and widths open in a bar above it (inkState.open).
+//
+// A terminal with pictures draws the bar as one (ink_picture.go). Another one
+// gets the glyphs of Paint. The controls are the same: they own the places,
+// the pointer, the keys and the meaning.
 
 const (
 	inkAction   = "pdfview.ink"
@@ -28,10 +33,13 @@ const (
 	inkUndoID   = inkAction + ".undo"
 	inkRedoID   = inkAction + ".redo"
 	inkAskID    = inkAction + ".ask"
-	inkCycleID  = inkAction + ".next-color"
-	inkWeightID = inkAction + ".next-size"
+	inkShapesID = inkAction + ".shapes"
+	inkColorsID = inkAction + ".colors"
+	inkSizesID  = inkAction + ".sizes"
 
-	inkCell = 3 // columns of each control
+	inkRows = 3  // of a bar; a short view gives it one
+	inkTall = 14 // rows of a view that can give the bar all its rows
+	inkGap  = 2  // columns between two groups
 )
 
 var inkToolSpecs = [inkTools]struct{ name, key, nerd, plain string }{
@@ -49,12 +57,24 @@ var inkSizeNames = [3]string{"Thin", "Medium", "Thick"}
 type inkPart uint8
 
 const (
-	partTool inkPart = iota
+	partNone inkPart = iota
+	partTool
 	partColor
 	partSize
 	partCommand
-	partCurrentColor
-	partCurrentSize
+	// A narrow bar has one button for each of these groups. It shows the
+	// choice and opens the group.
+	partShapes
+	partColors
+	partSizes
+)
+
+// The commands, by their index.
+const (
+	inkUndo = iota
+	inkRedo
+	inkAsk
+	inkClose
 )
 
 // inkControl is one tool, crayon or command. Paint gives it its look; the
@@ -70,17 +90,18 @@ type inkControl struct {
 	disabled    bool
 }
 
-// inkDock is where the palette stands. standing is false for one row.
+// inkDock is where the palette stands. rect has the rows that it takes, bar
+// the tools and options an open group. standing is false for bars of one row.
 type inkDock struct {
-	rect     ui.Rect
-	toolY    int
-	crayonY  int // the row of a raised tip
-	standing bool
+	rect, bar, options ui.Rect
+	cell               int // columns of each control
+	standing           bool
 }
 
 func (s *Screen) initInk() {
 	s.ink.size = 1
 	s.ink.color = 1
+	s.ink.shape = inkArrow
 	add := func(part inkPart, index int, id, name, key, nerd, plain string) {
 		c := &inkControl{Button: ui.NewButton(ui.NewID(s.ID(), strings.ReplaceAll(strings.TrimPrefix(id, "pdfview."), ".", "-")), name, id),
 			s: s, part: part, index: index, name: name, key: key, nerd: nerd, plain: plain}
@@ -95,12 +116,42 @@ func (s *Screen) initInk() {
 	for i, name := range inkSizeNames {
 		add(partSize, i, inkSizeID+strconv.Itoa(i), name, "S", "", "")
 	}
-	add(partCommand, 0, inkUndoID, "Undo", "Ctrl+Z", "\uf0e2", "<")
-	add(partCommand, 1, inkRedoID, "Redo", "Ctrl+Shift+Z", "\uf01e", ">")
-	add(partCommand, 2, inkAskID, "Ask about the drawing", ui.FormatShortcut(ui.AskCrudeKey), "\uf075", "Q")
-	add(partCommand, 3, inkAction, "Close the palette", "Esc", "\uf00d", "×")
-	add(partCurrentColor, 0, inkCycleID, "Next color", "1-7", "", "")
-	add(partCurrentSize, 0, inkWeightID, "Next width", "S", "", "")
+	add(partCommand, inkUndo, inkUndoID, "Undo", "Ctrl+Z", "\uf0e2", "<")
+	add(partCommand, inkRedo, inkRedoID, "Redo", "Ctrl+Shift+Z", "\uf01e", ">")
+	add(partCommand, inkAsk, inkAskID, "Ask about the drawing", ui.FormatShortcut(ui.AskCrudeKey), "\uf075", "Q")
+	add(partCommand, inkClose, inkAction, "Close the palette", "Esc", "\uf00d", "×")
+	add(partShapes, 0, inkShapesID, "Shapes", "L, A, R, O", "", "")
+	add(partColors, 0, inkColorsID, "Colors", "1-7", "", "")
+	add(partSizes, 0, inkSizesID, "Widths", "S", "", "")
+}
+
+func (k *inkState) part(part inkPart) (out []*inkControl) {
+	for _, c := range k.controls {
+		if c.part == part {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func inkShape(tool inkTool) bool { return tool >= inkLine && tool <= inkEllipse }
+
+// shapes are the tools that a narrow bar keeps behind one button.
+func (k *inkState) shapes() []*inkControl {
+	return slices.DeleteFunc(k.part(partTool), func(c *inkControl) bool { return !inkShape(inkTool(c.index)) })
+}
+
+// opened has the controls of the group that is open above a narrow bar.
+func (k *inkState) opened() []*inkControl {
+	switch k.open {
+	case partShapes:
+		return k.shapes()
+	case partColors:
+		return k.part(partColor)
+	case partSizes:
+		return k.part(partSize)
+	}
+	return nil
 }
 
 // layoutInk takes the palette's rows from the foot of the page view.
@@ -114,53 +165,63 @@ func (s *Screen) layoutInk(ctx ui.LayoutContext) {
 	if !k.on || v.W < 8 || v.H < 5 {
 		return
 	}
-	area := ui.Rect{X: v.X, W: s.body.X + s.body.W - v.X}
-	find := func(part inkPart) (out []*inkControl) {
-		for _, c := range k.controls {
-			if c.part == part {
-				out = append(out, c)
+	area := ui.Rect{X: v.X, W: s.body.X + s.body.W - v.X, H: 1}
+	d := inkDock{cell: 3, standing: v.H >= inkTall}
+	if ctx.Touch {
+		d.cell = 4
+	}
+	if d.standing {
+		area.H = inkRows
+	}
+	width := func(groups [][]*inkControl) int {
+		w := (len(groups) - 1) * inkGap
+		for _, group := range groups {
+			w += len(group) * d.cell
+		}
+		return w
+	}
+	// place centers a bar on row y with a column of air at its ends.
+	place := func(groups [][]*inkControl, y int) ui.Rect {
+		w := width(groups)
+		x := area.X + max(0, (area.W-w)/2)
+		bar := ui.Rect{X: max(area.X, x-1), Y: y, H: area.H}
+		bar.W = min(area.X+area.W, x+w+1) - bar.X
+		for _, group := range groups {
+			for _, c := range group {
+				if x+d.cell <= area.X+area.W {
+					c.Layout(ctx, ui.Rect{X: x, Y: y, W: d.cell, H: area.H})
+				}
+				x += d.cell
+			}
+			x += inkGap
+		}
+		return bar
+	}
+	tools, commands := k.part(partTool), k.part(partCommand)
+	groups := [][]*inkControl{tools, k.part(partColor), k.part(partSize), commands}
+	y := v.Y + v.H - area.H
+	if width(groups)+2 > area.W {
+		choices := slices.Concat(k.part(partColors), k.part(partSizes))
+		groups = [][]*inkControl{{tools[inkPen], tools[inkMarker], k.part(partShapes)[0], tools[inkEraser]}, choices, commands}
+		if width(groups)+2 > area.W { // one row of controls, without gaps
+			groups = [][]*inkControl{slices.Concat(groups...)}
+		}
+		// What a narrower view leaves out has a key, or a place in the menu.
+		for _, c := range []*inkControl{commands[inkAsk], commands[inkRedo], choices[1], k.part(partShapes)[0]} {
+			if width(groups) > area.W {
+				groups[0] = slices.DeleteFunc(groups[0], func(other *inkControl) bool { return other == c })
 			}
 		}
-		return out
-	}
-	place := func(controls []*inkControl, x, y, h int) int {
-		for _, c := range controls {
-			if x+inkCell <= area.X+area.W {
-				c.Layout(ctx, ui.Rect{X: x, Y: y, W: inkCell, H: h})
-			}
-			x += inkCell
+		if options := k.opened(); len(options) > 0 && len(options)*d.cell <= area.W && v.H >= 3*area.H {
+			d.options = place([][]*inkControl{options}, y-area.H)
 		}
-		return x
+	} else {
+		k.open = partNone
 	}
-	center := func(width int) int { return area.X + max(0, (area.W-width)/2) }
-	tools, colors, sizes, commands := find(partTool), find(partColor), find(partSize), find(partCommand)
-	const gap = 2
-	first := (len(tools) + len(sizes)) * inkCell
-	second := (len(colors)+len(commands))*inkCell + gap
-	switch wide := first + second + 2*gap; {
-	case area.W >= wide+2 && v.H >= 14:
-		area.Y, area.H = v.Y+v.H-3, 3
-		k.dock = inkDock{area, area.Y + 1, area.Y, true}
-		x := place(tools, center(wide), area.Y, 3) + gap
-		x = place(colors, x, area.Y, 3) + gap
-		x = place(sizes, x, area.Y, 3) + gap
-		place(commands, x, area.Y, 3)
-	case area.W >= second && v.H >= 16:
-		area.Y, area.H = v.Y+v.H-5, 5
-		k.dock = inkDock{area, area.Y + 1, area.Y + 2, true}
-		x := place(tools, center(first+gap), area.Y, 2) + gap
-		place(sizes, x, area.Y, 2)
-		x = place(colors, center(second), area.Y+2, 3) + gap
-		place(commands, x, area.Y+2, 3)
-	default:
-		area.Y, area.H = v.Y+v.H-1, 1
-		k.dock = inkDock{area, area.Y, area.Y, false}
-		x := place(tools, center((len(tools)+2+len(commands))*inkCell), area.Y, 1)
-		x = place(find(partCurrentColor), x, area.Y, 1)
-		x = place(find(partCurrentSize), x, area.Y, 1)
-		place(commands, x, area.Y, 1)
-	}
-	v.H -= area.H
+	d.bar = place(groups, y)
+	d.rect = ui.Rect{X: area.X, Y: y - d.options.H, W: area.W, H: area.H + d.options.H}
+	k.dock = d
+	v.H -= d.rect.H
 }
 
 // updateInk keeps each control in step with the drawing state.
@@ -175,11 +236,15 @@ func (s *Screen) updateInk() {
 			c.selected = k.color == c.index
 		case partSize:
 			c.selected = k.size == c.index
+		case partShapes:
+			c.selected = inkShape(k.tool)
+			spec := inkToolSpecs[k.shape]
+			c.nerd, c.plain = spec.nerd, spec.plain
 		case partCommand:
 			switch c.index {
-			case 0:
+			case inkUndo:
 				c.disabled = s.notes == nil || len(s.notes.undo) == 0
-			case 1:
+			case inkRedo:
 				c.disabled = s.notes == nil || len(s.notes.redo) == 0
 			}
 		}
@@ -195,8 +260,12 @@ func (s *Screen) inkCommand(id string) ui.EventResult {
 		n, err := strconv.Atoi(text)
 		return n, ok && err == nil && n >= 0 && n < count
 	}
+	open := partNone // a choice closes its group
 	if n, ok := number(inkToolID, int(inkTools)); ok {
 		k.tool = inkTool(n)
+		if inkShape(k.tool) {
+			k.shape = k.tool
+		}
 	} else if n, ok := number(inkColorID, theme.InkCount); ok {
 		k.color = n
 		if k.tool == inkEraser {
@@ -214,15 +283,24 @@ func (s *Screen) inkCommand(id string) ui.EventResult {
 			return s.annotationAction("ctrl+shift+z")
 		case inkAskID:
 			return s.askInk(AskChat)
-		case inkCycleID:
-			k.color = (k.color + 1) % theme.InkCount
-		case inkWeightID:
-			k.size = (k.size + 1) % len(inkWidths)
+		case inkShapesID:
+			k.tool, open = k.shape, partShapes
+		case inkColorsID:
+			open = partColors
+		case inkSizesID:
+			open = partSizes
 		default:
 			return ui.EventResult{}
 		}
+		if k.open == open {
+			open = partNone
+		}
 	}
 	s.updateInk()
+	if k.open != open {
+		k.open = open
+		return noteLayoutResult()
+	}
 	return painted
 }
 
@@ -235,7 +313,7 @@ func (s *Screen) inkKey(key string) (ui.EventResult, bool) {
 	case ui.AskCrudeKey:
 		return s.askInk(AskChat), true
 	case "s":
-		return s.inkCommand(inkWeightID), true
+		return s.inkCommand(inkSizeID + strconv.Itoa((s.ink.size+1)%len(inkWidths))), true
 	}
 	if len(key) == 1 && key[0] >= '1' && int(key[0]-'1') < theme.InkCount {
 		return s.inkCommand(inkColorID + strconv.Itoa(int(key[0]-'1'))), true
@@ -261,28 +339,27 @@ func (s *Screen) inkColor(i int) cell.Color {
 	return theme.CellInk(ink)
 }
 
-// paintInk paints the box that the controls stand in.
+// paintInk paints the bars that the controls stand in.
 func (s *Screen) paintInk(buf *surface.CellBuffer, ox, oy int) {
 	d := s.ink.dock
 	if d.rect.Empty() {
 		return
 	}
 	bg, box := s.tokens.Color(ui.ColorBg), s.tokens.Color(ui.ColorPopupBg)
-	ui.FillRect(buf, ox, oy, d.rect, cell.BlankCell(box))
-	if !d.standing {
+	ui.FillRect(buf, ox, oy, d.rect, cell.BlankCell(bg))
+	if s.paintInkPicture(buf, ox, oy, d.rect) {
 		return
 	}
-	// Half a row of air above the box lets the raised crayon stand out.
-	for x := range d.rect.W {
-		buf.Set(ox+d.rect.X+x, oy+d.rect.Y, cell.NewCell('▄', box, bg, 0))
-	}
-	name := inkToolSpecs[s.ink.tool].name
-	if s.ink.tool != inkEraser {
-		name += " · " + theme.Inks[s.ink.color].Name
-	}
-	if d.crayonY == d.rect.Y {
-		if first := s.ink.controls[0].Bounds(); !first.Empty() {
-			buf.WriteString(ox+first.X+1, oy+d.toolY+1, name, s.tokens.Color(ui.ColorMuted), box, 0)
+	for _, bar := range []ui.Rect{d.options, d.bar} {
+		if bar.Empty() {
+			continue
+		}
+		ui.FillRect(buf, ox, oy, bar, cell.BlankCell(box))
+		if d.standing {
+			// Half a row of air above the box lets the raised crayon stand out.
+			for x := range bar.W {
+				buf.Set(ox+bar.X+x, oy+bar.Y, cell.NewCell('▄', box, bg, 0))
+			}
 		}
 	}
 }
@@ -348,15 +425,14 @@ func (c *inkControl) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCont
 		return
 	}
 	s, d := c.s, c.s.ink.dock
-	bg, box, ink := s.tokens.Color(ui.ColorBg), s.tokens.Color(ui.ColorPopupBg), s.inkColor(s.ink.color)
-	x := ox + r.X
-	if c.part == partColor {
-		c.paintCrayon(buf, x, oy+r.Y, bg, box, ctx)
+	if s.notePointer(c, ctx); s.paintInkPicture(buf, ox, oy, r) {
 		return
 	}
-	y := oy + d.toolY
-	if c.part == partCommand && d.standing {
-		y = oy + r.Y + 1
+	bg, box, ink := s.tokens.Color(ui.ColorBg), s.tokens.Color(ui.ColorPopupBg), s.inkColor(s.ink.color)
+	x, y := ox+r.X, oy+r.Y+r.H/2
+	if c.part == partColor && d.standing {
+		c.paintCrayon(buf, x+(r.W-2)/2, oy+r.Y, bg, box, ctx)
+		return
 	}
 	fg, back, attr := s.tokens.Color(ui.ColorFg), box, cell.Attrs(0)
 	glyph := c.plain
@@ -364,7 +440,7 @@ func (c *inkControl) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCont
 		glyph = c.nerd
 	}
 	switch c.part {
-	case partTool:
+	case partTool, partShapes:
 		if c.selected {
 			back, attr = ink, cell.AttrBold
 			if inkTool(c.index) == inkEraser {
@@ -372,17 +448,19 @@ func (c *inkControl) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCont
 			}
 			fg = cell.ContrastColor(back)
 		}
-	case partSize, partCurrentSize:
+	case partSize, partSizes:
 		size := c.index
-		if c.part == partCurrentSize {
+		if c.part == partSizes {
 			size = s.ink.size
 		}
 		glyph = [3]string{"▁▁", "▂▂", "▄▄"}[size] // strokes that get thicker
-		if fg = s.tokens.Color(ui.ColorMuted); c.selected || c.part == partCurrentSize {
+		if fg = s.tokens.Color(ui.ColorMuted); c.selected || c.part == partSizes {
 			fg, attr = ink, cell.AttrBold
 		}
-	case partCurrentColor:
-		glyph, fg = "█", ink
+	case partColor:
+		glyph, fg = "█", s.inkColor(c.index)
+	case partColors:
+		glyph, fg = "██", ink
 	}
 	switch {
 	case c.disabled:

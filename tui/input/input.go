@@ -147,8 +147,11 @@ type Model struct {
 	tokens *ui.TokenSet
 	// surface is the fill role the composer sits on: the shell background
 	// in the chat column and session decks, the popup fill in a dialog.
-	surface               ui.SemanticColor
-	phone                 bool // framed shell draft with an inline trailing action
+	surface ui.SemanticColor
+	phone   bool // framed shell draft with an inline trailing action
+	// padded reports a phone field laid out with its top padding row
+	// (LayoutShell); the chips and the text sit below it.
+	padded                bool
 	inlineSend            bool
 	input                 *ui.TextArea
 	history               []prompthistory.Entry
@@ -276,7 +279,8 @@ func (m Model) NewDraft() Model {
 
 // NewAnswerDraft creates a question write-in with this composer's shell
 // configuration: the same editor, attachments, chips, paste promotion and
-// copy memory, without prompt history or commands.
+// copy memory, without commands. It has no prompt history until its owner
+// sets one (SetHistory).
 func (m Model) NewAnswerDraft() Model {
 	next := NewModel(m.theme)
 	next.answer = true
@@ -526,7 +530,7 @@ func (m Model) InputTextWidth() int {
 // MouseToInputPos maps shellinput-local Y against this row so a mouse hit
 // lands on the same text position the shellinput screen paints.
 func (m Model) textAreaY() int {
-	y := m.mentionOffset() + m.separatorRows()
+	y := m.chipRow() // includes a phone field's top padding
 	if len(m.activePromptRefs()) > 0 {
 		y++
 	}
@@ -596,6 +600,11 @@ func (m *Model) SetSelection(anchor, end int) {
 
 func (m *Model) recordDraftEdit(before ui.TextAreaState) {
 	after := m.input.EditState()
+	if after.ContentRevision != before.ContentRevision {
+		// An edited prompt from the history is a new draft: Down must not
+		// replace it with the next one.
+		m.histIdx = -1
+	}
 	if after != before {
 		m.draftRevision++
 		m.syncMention()
@@ -733,10 +742,20 @@ func (m *Model) SetPhoneComposer(phone bool) {
 	}
 	m.phone = phone
 	if phone {
-		m.SetSurfaceBackground(ui.ColorPopupBg)
+		m.SetSurfaceBackground(ui.ColorPopupSubtleBg) // the fill of every field (ui.FilterSurface)
 	} else {
 		m.SetSurfaceBackground(ui.ColorBg)
 	}
+}
+
+// SendControl is Send as every composer for a mouse and keys shows it. label
+// is another word for the same action, or empty.
+func SendControl(tokens *ui.TokenSet, label string) (string, ui.SpanStyle) {
+	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorAccent, PadLeft: 1, Bold: true, Tooltip: "Send"}
+	if label == "" {
+		label = "Send"
+	}
+	return ui.ActionIcon{Nerd: "\uf1d8"}.Prefix(tokens.NerdFont(), label), style
 }
 
 // SetInlineSend reserves a desktop submit target without changing the draft.
@@ -754,14 +773,50 @@ func (m Model) ComposerActionBounds(width, height int) ui.Rect {
 	if !m.phone || width < 12 {
 		return ui.Rect{}
 	}
-	return ui.Rect{X: width - 8, Y: max(0, height-3), W: 7, H: min(height, 3)}
+	bottom := max(0, height-phoneBottomRows)
+	return ui.Rect{X: width - ui.PhoneMargin - phoneSendWidth, Y: max(0, bottom-ui.PhoneTargetRows), W: phoneSendWidth, H: min(bottom, ui.PhoneTargetRows)}
+}
+
+// Phone composer geometry: a rounded draft field on the phone margin with
+// Attach inside its leading edge, and a separate Send button on the right
+// margin, one column apart.
+const (
+	phoneSendWidth   = 6 // the size of every filled icon button, with the icon in its middle
+	phoneAttachWidth = 5
+	phoneFieldPad    = 2 // columns between the draft and the field's right edge
+	phoneBottomRows  = 1 // a blank row between the field and the dock below
+)
+
+// PhoneFieldBounds is the draft field of a phone composer.
+func (m Model) PhoneFieldBounds(width, height int) ui.Rect {
+	if !m.phone || width < 12 {
+		return ui.Rect{}
+	}
+	top := m.mentionOffset() + m.separatorRows()
+	w := width - 2*ui.PhoneMargin
+	if !m.slashActive {
+		w -= phoneSendWidth + 1 // Send steps aside while a command is chosen
+	}
+	return ui.Rect{X: ui.PhoneMargin, Y: top, W: max(0, w), H: max(0, height-top-phoneBottomRows)}
+}
+
+// AttachBounds is the Attach control inside a phone composer's field: one
+// touch target at its leading edge. It stands on the last rows, level with
+// Send, however tall the text makes the field.
+func (m Model) AttachBounds(width, height int) ui.Rect {
+	field := m.PhoneFieldBounds(width, height)
+	if field.Empty() || m.slashActive {
+		return ui.Rect{}
+	}
+	h := min(field.H, ui.PhoneTargetRows)
+	return ui.Rect{X: field.X, Y: field.Y + field.H - h, W: min(phoneAttachWidth, field.W), H: h}
 }
 
 // ShellHeight returns the draft and visible suggestion height for width.
 func (m Model) ShellHeight(width int) int {
 	h := m.separatorRows()
 	if m.phone {
-		h++
+		h += 2 + phoneBottomRows // the field's padding rows and the bottom margin
 	}
 	if len(m.activePromptRefs()) > 0 {
 		h++
@@ -787,9 +842,23 @@ func (m Model) inputGeometry(width int) (pad, areaWidth int) {
 	}
 	pad = m.theme.Spacing.PadLR
 	if m.phone {
+		field := m.PhoneFieldBounds(width, 3)
+		if !field.Empty() {
+			return field.X + phoneAttachWidth, max(0, field.W-phoneAttachWidth-phoneFieldPad)
+		}
 		pad = 2
 	}
 	return ui.ContentInset(width-m.ComposerActionBounds(width, 1).W, pad)
+}
+
+// chipRow is the row of the attachment chips: below the top rule, and on a
+// phone inside the rounded field, below its top padding (LayoutShell).
+func (m Model) chipRow() int {
+	row := m.mentionOffset() + m.separatorRows()
+	if m.padded {
+		row++
+	}
+	return row
 }
 
 // separatorRows is the docked composer's top rule. A question write-in sits
@@ -833,6 +902,13 @@ func (m *Model) LayoutShell(width, height int) {
 	pad, innerW := m.inputGeometry(width)
 	height = m.draftHeight(height)
 	y := m.layoutMentions(pad, innerW, height) + m.separatorRows()
+	// The phone field's top padding row, unless a short pane would then
+	// leave no row for the commands being chosen.
+	m.padded = m.phone && !m.PhoneFieldBounds(width, height).Empty() &&
+		(!m.slashActive || height-y-1-len(m.activePromptRefs()) >= m.inputVisualHeight(width)+1)
+	if m.padded {
+		y++
+	}
 	if len(m.activePromptRefs()) > 0 {
 		y++
 	}
@@ -848,6 +924,10 @@ func (m *Model) LayoutShell(width, height int) {
 		slashY := y + inputH
 		slashH := min(max(0, height-slashY), slashPageSize, len(m.slashList.Items()))
 		slash = ui.Rect{X: pad, Y: slashY, W: innerW, H: slashH}
+		if m.phone {
+			// The commands fill the field from margin to margin.
+			slash.X, slash.W = ui.PhoneMargin, max(0, width-2*ui.PhoneMargin)
+		}
 	}
 	m.slashList.Layout(ui.LayoutContext{}, slash)
 }
@@ -855,7 +935,7 @@ func (m *Model) LayoutShell(width, height int) {
 // Keep the bottom edge only when the text still has at least one row.
 func (m Model) draftHeight(height int) int {
 	if m.phone && height >= 3 && (height >= 4 || len(m.activePromptRefs()) == 0) {
-		return height - 1
+		return max(1, height-1-phoneBottomRows)
 	}
 	return height
 }
@@ -871,7 +951,13 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 	if top > 0 {
 		m.mention.list.Paint(buf, ox, oy, ctx)
 	}
-	if draftH := m.draftHeight(height); draftH < height {
+	if field := m.PhoneFieldBounds(width, height); !field.Empty() {
+		// The phone field is one rounded raised surface; the attach icon
+		// and the Send button are mounted controls.
+		field.X += ox
+		field.Y += oy
+		ui.PaintRoundedRect(buf, 0, 0, field, bg, m.tokens.Color(ui.ColorBg))
+	} else if draftH := m.draftHeight(height); draftH < height {
 		_, _, border = m.tokens.InputColors(ui.ResolveControlState(false, ctx.Focused, false, false, ctx.Hovered))
 		ui.PaintOutline(buf, ui.Rect{X: ox, Y: oy + top, W: width, H: height - top}, m.tokens, border, bg)
 	} else if m.separatorRows() > 0 && top < height {
@@ -882,7 +968,7 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 	if len(m.activePromptRefs()) > 0 && top+m.separatorRows() < height {
 		m.paintRefChips(buf, ox, oy, width)
 	}
-	m.input.Paint(buf, ox, oy, ui.PaintContext{Focused: ctx.Focused, Frame: m.spinFrame})
+	m.input.Paint(buf, ox, oy, ui.PaintContext{Focused: ctx.Focused, Frame: m.spinFrame, CaretHidden: ctx.CaretHidden})
 	if m.slashVisible() {
 		m.slashList.Paint(buf, ox, oy, ctx)
 	}
@@ -908,7 +994,7 @@ func (m *Model) HandleShell(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		return res
 	}
-	if ctx.LocalY == m.mentionOffset()+m.separatorRows() && len(m.activePromptRefs()) > 0 {
+	if ctx.LocalY == m.chipRow() && len(m.activePromptRefs()) > 0 {
 		if evt.Kind == ui.EventMouseWheel {
 			delta := 1
 			if evt.MouseWheel.Button == tea.MouseWheelUp || evt.MouseWheel.Button == tea.MouseWheelLeft {
@@ -953,4 +1039,37 @@ func (m *Model) HandleShell(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 	}
 	return ui.EventResult{}
+}
+
+var _ ui.PickableText = (*Model)(nil)
+
+// PickText implements ui.PickableText for the draft, in cells of the composer.
+func (m *Model) PickText(x, y int) bool {
+	pad, top := m.textPlace()
+	r := m.input.Bounds()
+	return y >= top && y < top+r.H && m.input.PickText(x-pad, y-top)
+}
+
+// MovePicked implements ui.PickableText.
+func (m *Model) MovePicked(x, y int, last, words bool) bool {
+	pad, top := m.textPlace()
+	return m.input.MovePicked(x-pad, y-top, last, words)
+}
+
+// PickedEnds implements ui.PickableText.
+func (m *Model) PickedEnds() (ui.PickedEnds, bool) {
+	ends, ok := m.input.PickedEnds()
+	return ends.Moved(m.textPlace()), ok
+}
+
+// PickedText implements ui.PickableText.
+func (m *Model) PickedText() string { return m.input.PickedText() }
+
+// ClearPicked implements ui.PickableText.
+func (m *Model) ClearPicked() { m.ClearInputSelection() }
+
+// textPlace is where the text of the draft starts in the composer.
+func (m *Model) textPlace() (x, y int) {
+	pad, _ := m.inputGeometry(m.width)
+	return pad, m.textAreaY()
 }

@@ -19,9 +19,11 @@ import (
 	"crude/core/projectpath"
 	"crude/core/shellport"
 	"crude/internal/elevation"
+	"crude/internal/termstream"
 	"crude/tui/cell"
 	"crude/tui/compositor"
 	"crude/tui/filetree"
+	"crude/tui/hostterm"
 	"crude/tui/screens/filepicker"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -44,9 +46,15 @@ type Selection struct {
 
 // Run returns a freshly inspected project root, or an empty root on Quit.
 // Every accepted read is cancelled and joined before the caller attaches.
-// Options run the page on a terminal other than this process's console.
-func Run(ctx context.Context, service shellport.Startup, initial coreprotocol.StartupSnapshot, options ...tea.ProgramOption) (Selection, error) {
-	m := NewModel(ctx, service, initial)
+// A hosted viewer (a paired browser) runs the page on its terminal, with
+// its icons, its pointing device and its on-screen keyboard; nil is this
+// process's console.
+func Run(ctx context.Context, service shellport.Startup, initial coreprotocol.StartupSnapshot, viewer *hostterm.Terminal) (Selection, error) {
+	m := newModel(ctx, service, initial, viewer)
+	var options []tea.ProgramOption
+	if viewer != nil {
+		options = viewer.ProgramOptions()
+	}
 	_, err := tea.NewProgram(m, append(options, tea.WithContext(ctx), tea.WithWidthMethod(ansi.GraphemeWidth))...).Run()
 	return m.finish(), err
 }
@@ -172,12 +180,25 @@ type Model struct {
 	pageExpand    bool
 	retained      int
 	pageEntries   []filepicker.Entry
+	// viewer is the hosted terminal of a paired browser, or nil.
+	viewer   *hostterm.Terminal
+	keyboard hostterm.KeyboardPolicy
+	screen   ui.PhoneScreen // tells a phone on its side from a tablet
 }
 
 func NewModel(ctx context.Context, service shellport.Startup, initial coreprotocol.StartupSnapshot) *Model {
+	return newModel(ctx, service, initial, nil)
+}
+
+func newModel(ctx context.Context, service shellport.Startup, initial coreprotocol.StartupSnapshot, viewer *hostterm.Terminal) *Model {
 	saveParent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	th := theme.FromPreset(initial.Theme.Preset)
+	if viewer != nil && viewer.NerdFont {
+		// The browser ships a font with Nerd Font icons.
+		nerdFont := true
+		th.Tree.Config.UseNerdFont = &nerdFont
+	}
 	m := &Model{service: service, ctx: ctx, cancel: cancel, saveParent: saveParent, initial: initial, browseRoot: initial.Root, nextOffset: -1}
 	m.picker = filepicker.New(th)
 	m.root = newScreen(th, m.picker, initial)
@@ -191,12 +212,22 @@ func NewModel(ctx context.Context, service shellport.Startup, initial coreprotoc
 	if initial.ShowIntroduction {
 		m.host.Focus(goID)
 	} else {
-		m.host.Focus(openID)
+		m.focusFirstChoice()
+	}
+	if m.viewer = viewer; viewer != nil {
+		m.host.SetCoarsePointer(viewer.Touch())
+		m.keyboard.SetShown(viewer.KeyboardShown())
+		m.host.SetCaretHidden(viewer.Touch() && !m.keyboard.Shown())
 	}
 	return m
 }
 
 func (m *Model) Init() tea.Cmd { return tick() }
+
+// syncPhoneScreen gives a phone on its side the phone layout.
+func (m *Model) syncPhoneScreen() {
+	m.host.SetPhoneScreen(m.viewer != nil && m.viewer.Touch() && m.screen.Sideways())
+}
 func tick() tea.Cmd {
 	return tea.Tick(400*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} })
 }
@@ -302,6 +333,41 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	msg = ui.NormalizeKeyMsg(msg)
+	if m.viewer != nil {
+		switch v := msg.(type) {
+		case hostterm.ViewerMsg:
+			m.host.SetCoarsePointer(v.Touch)
+			m.syncPhoneScreen()
+			m.keyboard.Reset()
+			m.host.SetCaretHidden(v.Touch && !m.keyboard.Shown())
+			m.layout()
+			return m, nil
+		case hostterm.KeyboardMsg:
+			m.keyboard.SetShown(v.Shown)
+			m.host.SetCaretHidden(m.viewer.Touch() && !m.keyboard.Shown())
+			return m, nil
+		case hostterm.GestureMsg:
+			// Back leaves the folder picker or the search. The list of
+			// workspaces is the first screen: Back never ends it, which Esc
+			// does.
+			switch {
+			case v.Name != termstream.GestureBack:
+			case m.root.mode == picking:
+				return m, func() tea.Msg { return tea.KeyPressMsg{Code: tea.KeyEsc} }
+			case m.root.searching:
+				m.root.search.SetValue("")
+				m.root.listWorkspaces()
+				m.focusFirstChoice()
+				m.syncSearch()
+			}
+			return m, nil
+		case tea.MouseClickMsg:
+			if v.Button == tea.MouseLeft && m.viewer.Touch() {
+				m.keyboard.Press(m.host.TextAt(v.X, v.Y))
+			}
+		}
+		defer m.syncKeyboard(msg)
+	}
 	if m.root.mode == picking {
 		if cmd, ok := m.folderMenuInput(msg); ok {
 			return m, cmd
@@ -317,6 +383,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.WindowSizeMsg:
 		w, h := max(0, v.Width), max(0, v.Height)
+		m.screen.Resize(w, h, m.keyboard.Shown())
+		m.syncPhoneScreen()
 		m.host.Resize(w, h)
 		m.comp.Resize(w, h)
 		m.surf.Resize(w, h)
@@ -511,6 +579,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.root.mode == selection && v.Mod == 0 && (v.Code == tea.KeyUp || v.Code == tea.KeyDown) && m.moveChooserFocus(v.Code == tea.KeyUp) {
 			return m, nil
 		}
+		if m.root.mode == selection && m.root.hasSearch() {
+			switch focused := m.host.Focused(); {
+			case focused == searchID && v.Code == tea.KeyEsc && m.root.search.Value() == "":
+				m.focusFirstChoice()
+				return m, nil
+			case focused != searchID && strings.TrimSpace(v.Text) != "":
+				m.host.Focus(searchID) // typing searches from anywhere on the page
+			}
+		}
 	}
 	previousFocus := m.host.Focused()
 	r := m.host.Handle(msg)
@@ -556,11 +633,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.nextOffset >= 0 {
 				return m, m.browse(m.pagePath, m.nextOffset, m.pageExpand, filepicker.IntentToken{Epoch: m.picker.OpenEpoch(), Sequence: m.picker.IntentSequence()})
 			}
-		case "startup.workspace":
-			if item, ok := r.Action.Payload.(ui.ListItem); ok {
-				if path, ok := item.Payload.(string); ok {
-					return m, m.inspect(path, nil, filepicker.IntentToken{})
+		case "startup.search":
+			// Enter in the search opens the first match.
+			for _, item := range m.root.previous.Items() {
+				if item.Selectable() {
+					return m, m.inspect(item.ID, nil, filepicker.IntentToken{})
 				}
+			}
+			return m, nil
+		case openWorkspaceAction:
+			if item, ok := r.Action.Payload.(ui.ListItem); ok {
+				return m, m.inspect(item.ID, nil, filepicker.IntentToken{})
 			}
 		case "window.close":
 			m.leavePicker()
@@ -571,6 +654,44 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, r.Cmd
 }
 
+// syncKeyboard applies the shared touch keyboard policy to this page: the
+// path field asks for the keyboard only when the person taps into it.
+func (m *Model) syncKeyboard(msg tea.Msg) {
+	defer m.syncSearch()
+	if m.closed || !m.viewer.Touch() {
+		return
+	}
+	mode := termstream.KeyboardHidden
+	if m.host.FocusAcceptsText() {
+		mode = termstream.KeyboardText
+	}
+	release, tapped := msg.(tea.MouseReleaseMsg)
+	if next, send := m.keyboard.Next(mode, tapped && release.Button == tea.MouseLeft, false); send {
+		m.viewer.ShowKeyboard(next)
+	}
+}
+
+// syncSearch gives the page of a phone to the search while the person types in
+// it, and gives it back when the search is empty again.
+func (m *Model) syncSearch() {
+	r := m.root
+	searching := r.mode == selection && m.viewer.Touch() && r.hasSearch() && (m.host.Focused() == searchID && m.keyboard.Shown() || r.search.Value() != "")
+	if searching != r.searching {
+		r.searching = searching
+		m.layout()
+	}
+}
+
+// focusFirstChoice focuses what most people want: the workspace to continue,
+// or New workspace when there is none.
+func (m *Model) focusFirstChoice() {
+	if m.root.hasLast() {
+		m.host.Focus(continueID)
+	} else {
+		m.host.Focus(openID)
+	}
+}
+
 func (m *Model) quit() tea.Cmd { m.closed = true; m.stopRequest(); m.cancel(); return tea.Quit }
 
 // moveChooserFocus lets arrows traverse the vertical page without requiring a
@@ -578,7 +699,7 @@ func (m *Model) quit() tea.Cmd { m.closed = true; m.stopRequest(); m.cancel(); r
 // keeps owning movement until the user reaches its first/last selectable row.
 func (m *Model) moveChooserFocus(back bool) bool {
 	focused := m.host.Focused()
-	if focused != openID && focused != quitID && focused != previousID {
+	if focused == issuesID {
 		return false // read-only issue text keeps its own scroll keys
 	}
 	if focused == previousID {
@@ -608,7 +729,7 @@ func (m *Model) cycleFocus(back bool) {
 	ids := []ui.ComponentID{goID}
 	switch m.root.mode {
 	case selection:
-		ids = []ui.ComponentID{openID, previousID, quitID}
+		ids = []ui.ComponentID{continueID, searchID, previousID, openID, quitID}
 	case picking:
 		ids = []ui.ComponentID{pathID, pathGoID, moreID, filepicker.DrivesID, filepicker.FilterID, filepicker.NewFolderID, filepicker.ListID, filepicker.ActionsID}
 	}
@@ -684,7 +805,7 @@ func (m *Model) leavePicker() {
 	m.root.mode = selection
 	m.root.pickerNotice = ""
 	m.layout()
-	m.host.Focus(openID)
+	m.focusFirstChoice()
 }
 func (m *Model) browse(path string, offset int, expand bool, intent filepicker.IntentToken) tea.Cmd {
 	ctx, gen := m.request()

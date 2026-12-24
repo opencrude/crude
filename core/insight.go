@@ -30,6 +30,7 @@ func (c *Connection) serveInsightTopic(ctx context.Context, stream corewire.Stre
 	// never replays mutations or resurrects source from a cached text snapshot.
 	version := uint64(0)
 	seq := open.Since
+	done := stream.Done()
 	for {
 		view, err := service.Snapshot(owner, open.Key)
 		if err != nil {
@@ -51,6 +52,8 @@ func (c *Connection) serveInsightTopic(ctx context.Context, stream corewire.Stre
 		}
 		select {
 		case <-dirty:
+		case <-done:
+			return
 		case <-ctx.Done():
 			return
 		case <-c.done:

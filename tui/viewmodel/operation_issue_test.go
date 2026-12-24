@@ -45,7 +45,7 @@ func TestOperationFailurePromptExplainsReasonWithoutLauncherAnnotation(t *testin
 		wsOf(app).Status = workstatus.New(nil, &testLogger{})
 		t.Cleanup(wsOf(app).Status.Close)
 		app.registerOverlayHandlers()
-		app.launcherNewSession() // the real failure entry point, no configured backend
+		runAppCommand(t, app, app.launcherNewSession()) // no configured backend
 		painted := paintedOperationIssue(t, app)
 		for _, want := range []string{"Session could not be created", "Session configuration is unavailable", "Close"} {
 			if !strings.Contains(painted, want) {
@@ -191,7 +191,7 @@ func TestNetworkRecoveryOpensPaintedNetworkForm(t *testing.T) {
 	w, h := app.width, app.height
 	buf := surface.NewCellBuffer(w, h)
 	frame.Paint(buf)
-	if text := bufferPlain(buf); !strings.Contains(text, "Connect timeout") {
+	if text := bufferPlain(buf); !strings.Contains(text, "Stop connecting after") {
 		t.Fatalf("network recovery opened blank/wrong form:\n%s", text)
 	}
 }

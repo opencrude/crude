@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"image"
-	"image/color"
 	"image/png"
 	"strings"
 	"sync"
@@ -176,12 +175,15 @@ func TestStderrIsTinted(t *testing.T) {
 		{"output_type": "stream", "name": "stderr", "text": "careful\n"}}}))
 	for _, vc := range hs.s.visible {
 		for _, row := range vc.render.rows {
-			if row.line.PlainText() == "careful" && (!row.bgSet || row.bg != ui.ColorDiffDeletionBg) {
-				t.Fatal("stderr is not tinted")
+			if row.line.PlainText() == "careful" {
+				if !row.bgSet || row.bg != ui.ColorDiffDeletionBg {
+					t.Fatal("stderr is not tinted")
+				}
+				return
 			}
 		}
 	}
-	_ = color.White
+	t.Fatal("stderr is not visible")
 }
 
 // kittyPictures draws every image as a picture the terminal can place.
@@ -231,6 +233,11 @@ func TestNativePictureKeepsVisibleRows(t *testing.T) {
 	hs.layout()
 	if got := hs.s.AppendImagePlacements(nil); len(got) != 0 {
 		t.Fatalf("a cut picture is placed: %+v", got)
+	}
+	for _, old := range hs.s.placed[:cap(hs.s.placed)] {
+		if old != nil {
+			t.Fatal("an invisible placement still pins the scrolled-away picture")
+		}
 	}
 }
 

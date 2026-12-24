@@ -10,6 +10,9 @@ import (
 const (
 	minScale = 0.1
 	maxScale = 12
+	// A page that fits the pane may be smaller than a person can zoom out: the
+	// cell preview has one pixel for each column.
+	minFitScale = 0.02
 	// pointsPerInch over the 96 dots per inch that a zoom of 100% means.
 	actualSize = 96.0 / 72.0
 )
@@ -78,7 +81,7 @@ func fitScale(pages []pdfdoc.Page, mode fitMode, cellW, cellH, viewW, viewH int)
 	if mode == fitPage {
 		s = math.Min(s, float64(max(1, viewH-2*max(cellH/2, 4)))/tall)
 	}
-	return clampScale(s)
+	return math.Max(minFitScale, math.Min(s, maxScale))
 }
 
 func clampScale(s float64) float64 {

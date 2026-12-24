@@ -2,6 +2,7 @@ package diffview
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"crude/text/textsearch"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -287,17 +288,29 @@ func (s *Screen) revealChange() {
 	s.scroll.ScrollTo(max(0, rows[s.hunkIndex]-1))
 }
 
-func (s *Screen) SetQuery(q string) {
-	s.query = q
+// SetQuery finds text in the diff and shows its matches.
+func (s *Screen) SetQuery(q string) { s.SetFind(ui.FindQuery{Text: q}) }
+
+// SetFind marks the matches of a search in both versions.
+func (s *Screen) SetFind(q ui.FindQuery) {
+	s.query = q.Text
+	s.search.Options = textsearch.Options{CaseSensitive: q.CaseSensitive, WholeWord: q.WholeWord, Regex: q.Regex}
 	s.rebuildMatches()
 	if len(s.search.Matches) > 0 {
 		s.search.Active = 0
 		s.revealMatch()
 	}
 }
-func (s *Screen) SearchStatus() string {
-	return s.search.Status()
+
+// FindQuery is the search that marks the comparison.
+func (s *Screen) FindQuery() ui.FindQuery {
+	o := s.search.Options
+	return ui.FindQuery{Text: s.query, CaseSensitive: o.CaseSensitive, WholeWord: o.WholeWord, Regex: o.Regex}
 }
+
+// FindState is the count of its matches.
+func (s *Screen) FindState() ui.FindState { return s.search.FindState() }
+
 func (s *Screen) rebuildMatches() {
 	s.matchIndex = -1
 	if s.geometryStatus() != "" {
@@ -826,13 +839,13 @@ func (p *pane) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 			if e.MouseWheel.Mod.Contains(tea.ModShift) {
 				p.horizontal.ScrollBy(-4)
 			} else {
-				s.scroll.ScrollBy(-3)
+				s.scroll.ScrollBy(e.WheelDelta())
 			}
 		case tea.MouseWheelDown:
 			if e.MouseWheel.Mod.Contains(tea.ModShift) {
 				p.horizontal.ScrollBy(4)
 			} else {
-				s.scroll.ScrollBy(3)
+				s.scroll.ScrollBy(e.WheelDelta())
 			}
 		}
 	case ui.EventMouseClick:

@@ -393,15 +393,6 @@ func TestAgentPromptsDoNotTakeKeysWhileTheUserTypes(t *testing.T) {
 				if !app.sessionDeckFocused() {
 					t.Fatal("Enter did not move focus to the pending deck")
 				}
-				app.toggleComposer()
-				app.paintShellFrame()
-				app.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
-				_, commit := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl})
-				runAppCommand(t, app, commit)
-				if len(app.composer.admissions) != 0 || !app.overlayHost.IsOpen(ui.OverlayComposer) {
-					t.Fatal("the floating composer bypassed its family's permission")
-				}
-				app.overlayHost.Close(ui.OverlayComposer)
 				app.setFocusInput()
 				app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 				app.paintShellFrame()

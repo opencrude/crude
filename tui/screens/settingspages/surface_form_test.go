@@ -46,7 +46,7 @@ func TestSettingsScrollbarReachesBottomAcrossResize(t *testing.T) {
 			if s.form.Scroll().Offset() != s.form.Scroll().MaxOffset() {
 				t.Fatalf("drag clamped before bottom: %d/%d", s.form.Scroll().Offset(), s.form.Scroll().MaxOffset())
 			}
-			if !strings.Contains(immediate, "Max backoff") {
+			if !strings.Contains(immediate, "Longest pause") {
 				t.Fatalf("final field not painted:\n%s", immediate)
 			}
 			host.MarkLayout()

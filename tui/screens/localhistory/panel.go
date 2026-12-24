@@ -68,6 +68,7 @@ type Panel struct {
 	previewOnly    bool
 
 	wide          bool
+	phone         bool // setPhone
 	statusRow     ui.Rect
 	headerRow     ui.Rect
 	actionRow     ui.Rect
@@ -156,7 +157,7 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 	p.events.SetActivateAction(actionOpenPreview)
 	p.events.SetDefaultRowBackground(ui.ColorBg)
 	p.events.SetFlushRows(true)
-	p.eventsBox = &selectList{list: p.events, onMove: func() *ui.Action { return &ui.Action{ID: actionEventMoved} }}
+	p.eventsBox = &selectList{owner: p, list: p.events, onMove: func() *ui.Action { return &ui.Action{ID: actionEventMoved} }}
 	p.eventsBar = ui.NewScrollbarControl(ui.NewID(EventsID, "scrollbar"), p.events.Scroll(), tokens)
 	p.eventsBar.SetSurfaceBackground(ui.ColorBg)
 	p.receipts = ui.NewList(ReceiptsID, tokens)
@@ -165,7 +166,7 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 	p.receipts.SetActivateAction(actionOpenPreview)
 	p.receipts.SetDefaultRowBackground(ui.ColorBg)
 	p.receipts.SetFlushRows(true)
-	p.receiptsBox = &selectList{list: p.receipts, onMove: func() *ui.Action { return &ui.Action{ID: actionReceiptMoved} }}
+	p.receiptsBox = &selectList{owner: p, list: p.receipts, onMove: func() *ui.Action { return &ui.Action{ID: actionReceiptMoved} }}
 	p.receiptsBar = ui.NewScrollbarControl(ui.NewID(ReceiptsID, "scrollbar"), p.receipts.Scroll(), tokens)
 	p.receiptsBar.SetSurfaceBackground(ui.ColorBg)
 	p.undo = ui.NewButton(UndoButtonID, "Undo changes…", ActionUndoEvent)
@@ -596,18 +597,28 @@ func (p *Panel) syncEvents() {
 	now := time.Now()
 	rows := make([]ui.ListItem, 0, len(p.timeline))
 	for _, event := range p.timeline {
-		rows = append(rows, ui.ListItem{ID: event.ID, Label: EventTitle(event, p.agentName), Detail: ui.RelativeAge(time.Unix(0, event.CreatedAt), now),
-			Tooltip: snapshotTime(time.Unix(0, event.CreatedAt), now), Payload: event})
+		row := ui.ListItem{ID: event.ID, Label: EventTitle(event, p.agentName), Detail: ui.RelativeAge(time.Unix(0, event.CreatedAt), now),
+			Tooltip: snapshotTime(time.Unix(0, event.CreatedAt), now), Payload: event}
+		if p.phone {
+			row = p.phoneEvent(row, event)
+		}
+		rows = append(rows, row)
 	}
 	p.events.SetItemsStable(rows)
 }
 
 func (p *Panel) sync() {
-	chevron := " " + ui.DropdownChevron(p.tokens)
+	chevron, only := " "+ui.DropdownChevron(p.tokens), 0
 	p.filter.SetLabel("All changes" + chevron)
 	if p.mode == ModeAgent {
 		p.filter.SetLabel(agentLabel(p.agent) + "'s edits" + chevron)
+		only = 1
 	}
+	icon := ui.ActionIcon{}
+	if p.phone { // a desktop has room for the name of what the list shows
+		icon = ui.FilterIcon
+	}
+	p.filter.SetIcon(icon, only)
 	event, selected := p.SelectedEvent()
 	p.undo.SetDisabled(!selected || len(event.Paths) == 0 || event.BaseID == "" && event.MessageID == "")
 	p.restore.SetDisabled(!selected)
@@ -615,6 +626,11 @@ func (p *Panel) sync() {
 		p.restore.SetLabel("Restore this version…")
 	} else {
 		p.restore.SetLabel("Restore to here…")
+	}
+	if p.phone {
+		p.undo.SetLabel("Undo…") // the title above it names the change
+	} else {
+		p.undo.SetLabel("Undo changes…")
 	}
 	p.undoAgent.SetDisabled(p.agent.AgentID == "")
 	p.more.SetDisabled(p.previewLoading)
@@ -638,7 +654,7 @@ func (p *Panel) viewButtons() []*ui.Button {
 func (p *Panel) rowButtons() []*ui.Button {
 	if p.mode == ModeAgent {
 		if p.agent.turn() {
-			if p.previewOnly && !p.wide {
+			if p.previewOnly && !p.wide && !p.phone {
 				return []*ui.Button{p.back}
 			}
 			return nil
@@ -755,6 +771,11 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	// The top row spans the tab: the filter, what the list holds, the
 	// activity chart and the list-wide action.
 	p.statusRow, p.headerRow, p.actionRow = ui.Rect{}, ui.Rect{}, ui.Rect{}
+	p.setPhone(ctx.Phone())
+	if p.phone {
+		p.layoutPhone(ctx, width, height)
+		return
+	}
 	top := min(1, height)
 	marked := p.RowList().Marks().Count()
 	if top > 0 && marked > 0 && !p.previewOnly && (width >= panelWideWidth || height < 4) {
@@ -849,6 +870,10 @@ func (p *Panel) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintC
 	bg := p.tokens.Color(ui.ColorBg)
 	ui.FillRect(buf, originX, originY, bounds, cell.BlankCell(bg))
 	x, y := originX+bounds.X, originY+bounds.Y
+	if p.phone {
+		p.paintPhone(buf, x, y, bg)
+		return
+	}
 	if row := p.statusRow; row.W > 0 && row.H > 0 {
 		text, role := p.statusText()
 		if !p.previewOnly || p.wide {
@@ -906,6 +931,26 @@ func (p *Panel) paintActivity(buf *surface.CellBuffer, x, y int, bg cell.Color) 
 	}
 }
 
+// emptyState is what the list shows in place of its rows, once it is read.
+func (p *Panel) emptyState() (ui.EmptyState, bool) {
+	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf1da"}}
+	switch {
+	case len(p.RowList().Items()) > 0 || p.loadErr != "" || p.loading:
+		return state, false
+	case p.mode == ModeAgent && (p.agent.AgentID == "" || p.receiptsErr != "" || p.receiptsLoading):
+		return state, false
+	case p.mode == ModeAgent && p.agent.turn():
+		state.Title = "No changes remain for this turn"
+	case p.mode == ModeAgent:
+		state.Title, state.Hint = "No recorded file edits", agentLabel(p.agent)+" did not edit a file in this session."
+	case p.path != "":
+		state.Title, state.Hint = "No recorded changes", "Crude has no earlier version of "+p.path+"."
+	default:
+		state.Title, state.Hint = "No changes recorded yet", "Crude records each agent turn and outside change."
+	}
+	return state, true
+}
+
 // statusText states what the list shows, or why it shows nothing.
 func (p *Panel) statusText() (string, ui.SemanticColor) {
 	if p.mode == ModeAgent {
@@ -917,10 +962,7 @@ func (p *Panel) statusText() (string, ui.SemanticColor) {
 		case p.receiptsLoading:
 			return "Reading " + agentLabel(p.agent) + "'s file edits…", ui.ColorMuted
 		case len(p.receipts.Items()) == 0:
-			if p.agent.turn() {
-				return "No changes remain for this turn.", ui.ColorMuted
-			}
-			return agentLabel(p.agent) + " has no recorded file edits in this session.", ui.ColorMuted
+			return agentLabel(p.agent), ui.ColorMuted // emptyState says the rest
 		}
 		if p.agent.turn() {
 			return p.coverage, ui.ColorMuted
@@ -932,10 +974,8 @@ func (p *Panel) statusText() (string, ui.SemanticColor) {
 		return p.loadErr, ui.ColorError
 	case p.loading:
 		return "Reading Local History…", ui.ColorMuted
-	case len(p.timeline) == 0 && p.path != "":
-		return "No recorded changes to " + p.path + ".", ui.ColorMuted
 	case len(p.timeline) == 0:
-		return "No changes recorded yet. Crude records each agent turn and outside change.", ui.ColorMuted
+		return "", ui.ColorMuted // emptyState says it
 	case p.path != "":
 		return "History of " + p.path, ui.ColorFg
 	}
@@ -944,7 +984,7 @@ func (p *Panel) statusText() (string, ui.SemanticColor) {
 
 // Handle owns the panel's keyboard shortcuts; children handle the rest.
 func (p *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if evt.Kind == ui.EventMouseClick && (!p.previewOnly || p.wide) {
+	if evt.Kind == ui.EventMouseClick && !p.phone && (!p.previewOnly || p.wide) {
 		header := p.RowList().SelectionHeader()
 		head, _ := header.Split(p.statusRow, 0)
 		return header.Handle(ctx, evt, head)
@@ -960,8 +1000,7 @@ func (p *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return p.RowList().Marks().ClearSelection(p.PreferredFocus())
 		}
 		if p.previewOnly {
-			p.previewOnly = false
-			p.focusID(p.PreferredFocus())
+			p.closePreview()
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 		}
 	case "[", "]":
@@ -980,6 +1019,12 @@ func (p *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 	}
 	return ui.EventResult{}
+}
+
+// closePreview goes from the preview in place of the list back to the list.
+func (p *Panel) closePreview() {
+	p.previewOnly = false
+	p.focusID(p.PreferredFocus())
 }
 
 // selectionAction asks for the preview of the highlighted row.
@@ -1017,8 +1062,7 @@ func (p *Panel) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResu
 	case ui.SelectionCopy:
 		return ui.EventResult{Handled: true, Cmd: ctx.CopyText(CopyRows(p.RowList().MarkedRows()))}
 	case "historypanel.back":
-		p.previewOnly = false
-		p.focusID(p.PreferredFocus())
+		p.closePreview()
 		result.Invalidate |= ui.InvalidateFocus
 		return result
 	case actionEventMoved, actionReceiptMoved:
@@ -1067,7 +1111,7 @@ func (p *Panel) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResu
 		}
 		return ui.EventResult{Action: &action}
 	}
-	if strings.HasPrefix(action.ID, "historypanel.") || action.ID == gitdiff.ActionFile {
+	if strings.HasPrefix(action.ID, "historypanel.") || action.ID == gitdiff.ActionFile || action.ID == gitdiff.ActionMore {
 		result.Action = &action
 		return result
 	}
@@ -1095,6 +1139,7 @@ var _ ui.ActionHandler = (*Panel)(nil)
 type selectList struct {
 	list   *ui.List
 	onMove func() *ui.Action
+	owner  *Panel // paints its emptyState in place of the rows
 }
 
 func (box *selectList) ID() ui.ComponentID                     { return box.list.ID() }
@@ -1106,6 +1151,10 @@ func (box *selectList) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size 
 }
 func (box *selectList) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
 	box.list.Paint(buf, originX, originY, ctx)
+	if state, empty := box.owner.emptyState(); empty {
+		tokens := box.owner.tokens
+		state.Paint(buf, originX, originY, box.Bounds(), tokens, tokens.Color(ui.ColorBg), box.owner.phone)
+	}
 }
 func (box *selectList) Semantics() ui.Semantics { return box.list.Semantics() }
 

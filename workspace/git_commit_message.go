@@ -12,6 +12,7 @@ import (
 
 	"crude/agent/prompt"
 	"crude/agent/session"
+	"crude/types/setting"
 )
 
 const (
@@ -28,6 +29,7 @@ type CommitMessageWriter struct {
 	Model     string
 	completer session.TextCompleter
 	git       *gitrepo.Service
+	system    string
 }
 
 // ForRepository binds this writer's reads to the selected worktree.
@@ -50,7 +52,11 @@ func (w *Workspace) PrepareCommitMessageWriter() (CommitMessageWriter, error) {
 	if service == nil {
 		service = gitrepo.New(w.RootPath)
 	}
-	return CommitMessageWriter{Model: completer.Model, completer: completer, git: service}, nil
+	settings := w.EffectiveAppSettings().Git
+	form := settings.CommitMessagesOrDefault()
+	return CommitMessageWriter{Model: completer.Model, completer: completer, git: service, system: prompt.CommitMessageSystem(prompt.CommitMessageForm{
+		Conventional: form == setting.GitMessagesConventional, SubjectOnly: form == setting.GitMessagesSubject, Rules: settings.MessageRules,
+	})}, nil
 }
 
 // Write describes exactly what the commit would record: the staged set, or
@@ -92,7 +98,7 @@ func (writer CommitMessageWriter) Write(ctx context.Context, stageAll bool, emit
 		subjects = append(subjects, commit.Subject)
 	}
 	request := prompt.CommitMessageRequest(snapshot.Branch, subjects, commitMessageDiff(comparisons))
-	text, err := writer.completer.Complete(ctx, prompt.CommitMessageSystem(), request, emit)
+	text, err := writer.completer.Complete(ctx, writer.system, request, emit)
 	if err != nil {
 		return "", err
 	}

@@ -107,6 +107,10 @@ func (m *App) askCrude(kind askKind, newChat bool, problem string) []tea.Cmd {
 	if ed == nil || !ed.IsOpen() || m.Win == nil {
 		return nil
 	}
+	if reader := m.activeTranscriptSelection(); reader != nil {
+		// The rendered document has the selection, not its source.
+		return []tea.Cmd{m.askText(textPick{text: reader.SelectedText(), name: filepath.Base(ed.FilePath()), path: ed.FilePath()}, kind)}
+	}
 	if isAttachmentWindowPath(ed.FilePath()) {
 		m.Feedback.NotifyInfo("Open the source file to ask about its location.")
 		return nil
@@ -117,6 +121,9 @@ func (m *App) askCrude(kind askKind, newChat bool, problem string) []tea.Cmd {
 	}
 	req := &askRequest{generation: m.workspaces.switchGen.Load(), group: m.Win.ActiveGroup(), path: ed.FilePath(), name: filepath.Base(ed.FilePath()), kind: kind, newChat: newChat, problem: problem}
 	if nb := m.activeNotebook(); nb != nil {
+		if text, ok := m.hostFor(nb.ID()).PointerTextSelectionOf(nb.ID()); ok {
+			return []tea.Cmd{m.askText(textPick{text: text, name: req.name, path: req.path}, kind)}
+		}
 		sel, ok := nb.AskSelection()
 		if !ok {
 			m.Feedback.NotifyInfo("Select a notebook cell first.")
@@ -164,6 +171,12 @@ func (m *App) askPDF(part pdfview.AskRequest) tea.Cmd {
 	}
 	path := m.Win.ActiveTab().Resource.ID
 	title := fmt.Sprintf("%s page %d", filepath.Base(path), part.Page)
+	switch {
+	case part.Text != "":
+		title = quoted(filepath.Base(path), part.Text)
+	case part.Marked:
+		title = fmt.Sprintf("%s part of page %d", filepath.Base(path), part.Page)
+	}
 	req := &askRequest{generation: m.workspaces.switchGen.Load(), group: m.Win.ActiveGroup(), path: path, name: title}
 	switch part.Task {
 	case pdfview.AskExplain:
@@ -429,12 +442,7 @@ func (m *App) askNewChat(req *askRequest) tea.Cmd {
 		}
 		return nil
 	}
-	m.sessions.lifecycleSequence++
-	sequence, owner := m.sessions.lifecycleSequence, m.ws
-	m.sessions.lifecyclePending = true
-	return func() tea.Msg {
-		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: owner.NewAgentSession(), ask: req}
-	}
+	return m.sessionCommand(remoteSessionReadyMsg{ask: req})
 }
 
 // finishAskChat places a new Ask Crude chat once its agent and tab exist in

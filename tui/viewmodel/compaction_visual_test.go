@@ -16,7 +16,8 @@ import (
 )
 
 // The capture driver sends /compact and the queued prompt through the composer.
-// F5 finishes the first step, F6 releases extraction, F7 closes the live shell, and F9 verifies
+// F5 finishes the first step, F6 releases extraction, F8 toggles the audit,
+// F7 closes the live shell, and F9 verifies
 // the cold-resumed session and exits. Each stage signals its painted evidence.
 func TestCompactionVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_COMPACTION") != "1" {
@@ -124,6 +125,15 @@ func (m *compactionVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyF7:
 			if !m.revived {
 				return m, tea.Quit
+			}
+		case tea.KeyF8:
+			for y := m.App.chat.rect.Y; y < m.App.chat.rect.Y+m.App.chat.rect.H; y++ {
+				if strings.Contains(shellBufferRow(m.App, y), "Compacted context (Manual") {
+					x := m.App.chat.rect.X + 8
+					_, press := m.App.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+					_, release := m.App.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+					return m, tea.Batch(press, release)
+				}
 			}
 		case tea.KeyF9:
 			if m.revived {

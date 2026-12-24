@@ -14,4 +14,5 @@ type chatFeature struct {
 	rect                  ui.Rect
 	screen                *shellchat.Screen
 	fileSeq               uint64 // latest chat file reference request
+	view                  string // the saved chat view (chatBrief resolves it)
 }

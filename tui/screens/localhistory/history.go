@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -94,6 +92,8 @@ type Screen struct {
 	requestID   string
 	generation  uint64
 	divider     *ui.SplitDivider
+	phone       bool // setPhone
+	diffTitleY  int  // the row of the name of the file above its changes on a phone, or 0
 }
 
 // New builds an empty dialog body that shows it is reading the plan.
@@ -180,7 +180,10 @@ func (s *Screen) Children() []ui.Component {
 }
 
 // Measure prefers room for the list and a readable diff.
-func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
+func (s *Screen) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
+	if ctx.Phone() {
+		return s.measurePhone(ctx, cs)
+	}
 	return cs.ClampSize(ui.Size{W: 100, H: 30})
 }
 
@@ -192,6 +195,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	for _, child := range []ui.Component{s.list, s.listBar, s.diff, s.diff.bar, s.divider, s.bar} {
 		child.Layout(ctx, ui.Rect{})
+	}
+	s.diffTitleY = 0
+	s.setPhone(ctx.Phone())
+	if s.phone {
+		s.layoutPhone(ctx, r.W, r.H)
+		return
 	}
 	barH := min(r.H, s.bar.PreferredHeightAtWidth(r.W))
 	s.bar.Layout(ctx, ui.Rect{Y: r.H - barH, W: r.W, H: barH})
@@ -224,6 +233,10 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	bg := s.tokens.Color(ui.ColorPopupBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	x, y := ox+r.X, oy+r.Y
+	if s.phone {
+		s.paintPhone(buf, x, y, r.W, bg)
+		return
+	}
 	question, detail, role := s.text()
 	buf.WriteString(x, y, truncate(question, r.W), s.tokens.Color(ui.ColorFg), bg, cell.AttrBold)
 	if r.H > 1 {
@@ -405,7 +418,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionCheck, Payload: s.requestID}, Invalidate: ui.InvalidatePaint}
 	case toggleRow:
 		s.toggleSelected()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	case "actionbar.exit.forward":
 		if s.list.Bounds().Empty() {
 			return ui.EventResult{Handled: true}
@@ -489,17 +502,24 @@ func (s *Screen) rebuildPlan() {
 		if s.selected[c.Path] {
 			mark = "[x]"
 		}
-		items = append(items, ui.ListItem{ID: c.Path, Label: mark + " " + c.Path, FilePath: c.Path, Detail: changeDetail(c, s.exact[c.Path]), Disabled: c.UnsafeReason != "", Payload: c})
+		row := ui.ListItem{ID: c.Path, Label: mark + " " + c.Path, FilePath: c.Path, Detail: s.changeDetail(c), Disabled: c.UnsafeReason != "", Payload: c}
+		if s.phone {
+			row = s.phoneRow(row, c)
+		}
+		items = append(items, row)
 	}
 	s.list.SetItemsStable(items)
 }
 
-func changeDetail(c localhistory.Change, exact bool) string {
+func (s *Screen) changeDetail(c localhistory.Change) string {
+	exact := s.exact[c.Path]
 	switch {
 	case c.UnsafeReason != "":
 		return "cannot restore: " + c.UnsafeReason
 	case c.ConflictReason != "" && exact:
 		return "replace · later edits are lost"
+	case c.ConflictReason != "" && c.ExactAllowed && s.phone:
+		return "changed later"
 	case c.ConflictReason != "" && c.ExactAllowed:
 		return "changed later · e to replace"
 	case c.ConflictReason != "":
@@ -544,6 +564,10 @@ func (s *Screen) showSelected() {
 func (s *Screen) toggleSelected() {
 	c, ok := s.selectedChange()
 	if !ok || c.UnsafeReason != "" || s.applying {
+		return
+	}
+	if s.phone && c.ConflictReason != "" && c.ExactAllowed {
+		s.toggleExact() // the detail line then says that later edits are lost
 		return
 	}
 	if c.ConflictReason != "" && !s.exact[c.Path] {
@@ -608,6 +632,9 @@ func (l *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	before := l.SelectedIndex()
 	result := l.List.Handle(ctx, evt)
+	if l.owner.phone && evt.Kind == ui.EventMouseClick && ctx.LocalX >= phoneCheckCols {
+		result.Action = nil // the row shows its changes; the check box chooses the file
+	}
 	if l.SelectedIndex() != before {
 		l.owner.showSelected()
 		result.Handled = true
@@ -625,6 +652,41 @@ type diffText struct {
 	empty  string
 	scroll *ui.ScrollModel
 	bar    *ui.ScrollbarControl
+	// A phone wraps the lines at wrap columns; 0 cuts them.
+	wrap int
+	rows []diffRow
+}
+
+// diffRow is one screen row of the diff: a line, or a part of a long one.
+type diffRow struct {
+	text string
+	sign byte // the first character of the line
+}
+
+// setWrap breaks the lines for a width, or cuts them at the edge for 0.
+func (d *diffText) setWrap(width int) {
+	if d.wrap == width && d.rows != nil {
+		return
+	}
+	d.wrap = width
+	d.rows = make([]diffRow, 0, len(d.lines))
+	for _, line := range d.lines {
+		sign := byte(' ')
+		if line != "" {
+			sign = line[0]
+		}
+		if width <= 1 || sign == '@' || rendering.VisibleWidth(line) <= width {
+			d.rows = append(d.rows, diffRow{line, sign})
+			continue
+		}
+		for i, part := range rendering.WordWrap(line[1:], width-1) {
+			mark := " "
+			if i == 0 {
+				mark = line[:1]
+			}
+			d.rows = append(d.rows, diffRow{mark + part, sign})
+		}
+	}
 }
 
 func newDiffText(id ui.ComponentID, tokens *ui.TokenSet) *diffText {
@@ -642,13 +704,15 @@ func (d *diffText) SetTokens(tokens *ui.TokenSet) {
 // SetText shows a unified diff from its first line; empty explains a change
 // without text.
 func (d *diffText) SetText(diff, empty string) {
-	d.lines, d.empty = nil, empty
+	d.lines, d.rows, d.empty = nil, nil, empty
 	for line := range strings.SplitSeq(strings.TrimRight(diff, "\n"), "\n") {
 		if strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ ") || line == "" && len(d.lines) == 0 {
 			continue
 		}
 		d.lines = append(d.lines, strings.ReplaceAll(line, "\t", "    "))
 	}
+	d.setWrap(d.wrap)
+	d.scroll.SetContent(len(d.rows))
 	d.scroll.ScrollTo(0)
 }
 
@@ -658,8 +722,13 @@ func (d *diffText) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (d *diffText) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	d.SetBounds(r)
+	wrap := 0
+	if ctx.Phone() && r.W > 0 {
+		wrap = r.W - 1 - ui.ScrollbarWidth
+	}
+	d.setWrap(wrap)
 	d.scroll.SetViewport(r.H)
-	d.scroll.SetContent(len(d.lines))
+	d.scroll.SetContent(len(d.rows))
 	d.bar.Layout(ctx, ui.Rect{})
 	if !r.Empty() && d.bar.NeededForViewport(r.H) {
 		d.bar.Layout(ctx, ui.Rect{X: r.X + r.W - ui.ScrollbarWidth, Y: r.Y, W: ui.ScrollbarWidth, H: r.H})
@@ -681,17 +750,17 @@ func (d *diffText) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContex
 	}
 	for row := 0; row < r.H; row++ {
 		index := d.scroll.Offset() + row
-		if index >= len(d.lines) {
+		if index >= len(d.rows) {
 			break
 		}
-		line := d.lines[index]
+		line, sign := d.rows[index].text, d.rows[index].sign
 		fg, lineBg, attr := d.tokens.Color(ui.ColorDiffContext), bg, cell.Attrs(0)
-		switch {
-		case strings.HasPrefix(line, "@@"):
+		switch sign {
+		case '@':
 			fg, attr = d.tokens.Color(ui.ColorDiffHunk), cell.AttrBold
-		case strings.HasPrefix(line, "+"):
+		case '+':
 			fg, lineBg = d.tokens.Color(ui.ColorDiffAddition), d.tokens.Color(ui.ColorDiffAdditionBg)
-		case strings.HasPrefix(line, "-"):
+		case '-':
 			fg, lineBg = d.tokens.Color(ui.ColorDiffDeletion), d.tokens.Color(ui.ColorDiffDeletionBg)
 		}
 		if lineBg != bg {
@@ -707,10 +776,8 @@ func (d *diffText) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContex
 func (d *diffText) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	before := d.scroll.Offset()
 	switch {
-	case evt.Kind == ui.EventMouseWheel && evt.MouseWheel.Button == tea.MouseWheelUp:
-		d.scroll.ScrollBy(-3)
-	case evt.Kind == ui.EventMouseWheel && evt.MouseWheel.Button == tea.MouseWheelDown:
-		d.scroll.ScrollBy(3)
+	case evt.Kind == ui.EventMouseWheel:
+		d.scroll.ScrollBy(evt.WheelDelta())
 	case evt.IsKey():
 		switch evt.Key.String() {
 		case "tab":

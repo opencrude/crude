@@ -25,14 +25,16 @@ import (
 func (p *mainPaneLayout) notebookScreen(tab *window.Tab) *notebookview.Screen {
 	m := p.app
 	bus := m.eventBus
-	screen := notebookview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/notebook-%d", tab.ID)), func(msg tea.Msg) {
+	var screen *notebookview.Screen
+	screen = notebookview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/notebook-%d", tab.ID)), func(msg tea.Msg) {
 		if bus != nil {
-			bus.Send(msg)
+			bus.SendContext(screen.Context(), msg)
 		}
 	})
 	if _, ok := m.ws.(shellport.NotebookKernels); ok {
 		screen.SetKernelActionHandler(func(action notebookview.KernelAction) { m.configureKernel(screen, action) })
 	}
+	screen.SetRestartHandler(func(runAll bool, restart func()) { m.confirmKernelRestart(screen, runAll, restart) })
 	id := tab.ID
 	screen.SetAskHandler(func() {
 		if screen == m.activeNotebook() {
@@ -114,6 +116,68 @@ func (m *App) activeNotebook() *notebookview.Screen {
 	return nil
 }
 
+// notebookMenu binds the menu of a notebook to the tab that shows it.
+func (m *App) notebookMenu(nb *notebookview.Screen, open func(deliver func(tea.Msg)) (*ui.ContextMenuState, bool)) (*ui.ContextMenuState, bool) {
+	owner := m.paneOwner(m.Win.ActiveTab().ID, m.Win.ActiveGroup())
+	menu, ok := open(func(command tea.Msg) {
+		owner.action(m, func() {
+			host := m.hostFor(nb.ID())
+			if m.activeNotebook() != nb || host == nil {
+				return
+			}
+			host.Focus(nb.ID())
+			result := host.Deliver(nb.ID(), command)
+			m.menus.command = tea.Batch(result.Cmd, m.handleHostAction(result.Action))
+			m.afterNotebookInput(nb)
+		})()
+	})
+	if ok && m.touchViewer() {
+		dropMenuKeys(menu)
+	}
+	return menu, ok
+}
+
+// dropMenuKeys takes the keys out of a menu for a finger.
+func dropMenuKeys(menu *ui.ContextMenuState) {
+	if menu == nil {
+		return
+	}
+	for _, section := range menu.Sections {
+		for i := range section.Items {
+			section.Items[i].Detail = ""
+			dropMenuKeys(section.Items[i].Submenu)
+		}
+	}
+}
+
+// notebookMenuAt is the menu of a press on the cells of a notebook that a host
+// shows.
+func (m *App) notebookMenuAt(host *ui.Host, x, y int) (*ui.ContextMenuState, bool) {
+	nb := m.activeNotebook()
+	if nb == nil || host == nil || host.Component(nb.ID()) != ui.Component(nb) {
+		return nil, false
+	}
+	r, _ := host.ScreenRect(nb.ID())
+	if !r.Contains(x, y) {
+		return nil, false
+	}
+	menu, ok := m.notebookMenu(nb, func(deliver func(tea.Msg)) (*ui.ContextMenuState, bool) { return nb.MenuAt(x-r.X, y-r.Y, deliver) })
+	m.markNotebookChanged(nb)
+	return menu, ok
+}
+
+// openNotebookMenu opens the menu at the notebook's Commands button.
+func (m *App) openNotebookMenu(nb *notebookview.Screen) tea.Cmd {
+	at, ok := m.screenRectOf(nb.ID())
+	if !ok || m.activeNotebook() != nb {
+		return nil
+	}
+	menu, _ := m.notebookMenu(nb, func(deliver func(tea.Msg)) (*ui.ContextMenuState, bool) { return nb.Menu(deliver), true })
+	anchor := nb.MenuAnchor()
+	anchor.X, anchor.Y = anchor.X+at.X, anchor.Y+at.Y
+	return m.openMenuFor(anchor, menu)
+}
+
 // notebookOwnsKeys reports a focused notebook tab that shows its cells. Its
 // keys go to the notebook; the hidden editor receives no edits.
 func (m *App) notebookOwnsKeys() bool {
@@ -143,11 +207,22 @@ func (m *App) toggleNotebookSource() bool {
 // Save and the view switch keep their editor bindings; every other key goes
 // to the notebook, which runs Jupyter's command and edit modes.
 func (m *App) dispatchNotebookKey(nb *notebookview.Screen, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.findKey(msg) {
+		return m, nil
+	}
 	if m.actionRegistry != nil {
 		if match := m.actionRegistry.MatchContext("editor", msg); match != nil {
 			switch match.ID {
 			case "file.save":
 				return m, m.requestActiveEditorSave(docsave.Manual)
+			case "edit.undo", "edit.redo":
+				// An open cell has its own history. Outside of one, the keys
+				// go through the changes of the notebook.
+				if nb.Mode() == "command" {
+					cmd, _ := m.runEditorContextAction(match.ID)
+					m.rootHost.MarkLayout()
+					return m, cmd
+				}
 			case "ai.ask":
 				return m, tea.Batch(m.askCrude(askAttach, false, "")...)
 			case "markdown.cycle":

@@ -21,6 +21,9 @@ type CommandPolicy struct {
 	ScriptExecutionRisk CommandRisk
 	Rules               []CommandRule
 	NotifyDangerous     bool
+	// Commits and Pushes say who decides about an agent's commits and pushes
+	// (setting.AgentGitUsual, AgentGitAsk or AgentGitNever).
+	Commits, Pushes string
 	// Syntax is the language of the shell that will run the command. The
 	// checker parses bash; other syntaxes add the checks that bash parsing
 	// cannot see. Empty is POSIX.
@@ -52,6 +55,7 @@ func CommandPolicyFromSettings(settings setting.Safety) CommandPolicy {
 	if settings.NotifyDangerous != "" {
 		policy.NotifyDangerous = settings.NotifyDangerous != "off"
 	}
+	policy.Commits, policy.Pushes = settings.AgentCommits, settings.AgentPushes
 	for _, rule := range settings.CommandRules {
 		risk, ok := ParseCommandRisk(rule.Risk)
 		if ok && strings.TrimSpace(rule.Pattern) != "" {
@@ -121,7 +125,7 @@ func CheckCommandSafetyWithPolicy(cmd string, lg *logger.Logger, policy CommandP
 		result.MatchedRule = ""
 		result.Reason = "Crude could not read the whole command, so it cannot check what it does."
 	}
-	result.ConfirmationRequired = result.Unreadable || riskRank(result.Risk) >= riskRank(policy.ConfirmAt) && result.Risk != RiskSafe
+	result.ConfirmationRequired = result.Unreadable || result.PersonDecides || riskRank(result.Risk) >= riskRank(policy.ConfirmAt) && result.Risk != RiskSafe
 	return result
 }
 

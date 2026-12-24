@@ -258,6 +258,50 @@ func TestFormatClassifiesUnversionedAndRefusesNewerSessionDatabases(t *testing.T
 	}
 }
 
+// Build old fixtures forward from frozen DDL. Adding a new column to the
+// current schema must not silently add it to an older migration's input.
+func openSessionVersion(t *testing.T, version int) (*sql.DB, string) {
+	t.Helper()
+	db, path := openFormatFixture(t, formatTwoSchema)
+	f := Format
+	f.Current, f.Steps = version, f.Steps[:version-1]
+	if _, err := f.Update(t.Context(), db, path, filepath.Join(t.TempDir(), "old.db"), nil); err != nil {
+		t.Fatal(err)
+	}
+	return db, path
+}
+
+func TestFormatPreservesPreAuditCompactionsAndUsage(t *testing.T) {
+	db, path := openSessionVersion(t, 6)
+	if err := CreateSessionRow(db, "session"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO context_compactions
+		(operation_id,session_id,agent_id,trigger_kind,agent_role,state,started_at,updated_at,writer,after_tokens)
+		VALUES ('one','session','root','automatic','root','completed',1,2,'native',8450);
+		INSERT INTO usage_requests(request_id,session_id,agent_id,context_used,created_at,updated_at)
+		VALUES ('request','session','root',9001,3,3)`); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(t.TempDir(), "pre-audit.db")
+	if from, err := Format.Update(t.Context(), db, path, backup, nil); err != nil || from != 6 {
+		t.Fatalf("update from %d: %v", from, err)
+	}
+	var ok bool
+	if err := db.QueryRow(`SELECT writer='native' AND after_tokens=8450 AND audit IS NULL AND
+		context_used=9001 AND context_projected=0 FROM context_compactions,usage_requests`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("lost prior evidence or invented a measurement: %v", err)
+	}
+	before, err := Open(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer before.Close()
+	if v, err := dataformat.Version(t.Context(), before); err != nil || v != 6 {
+		t.Fatalf("backup version %d: %v", v, err)
+	}
+}
+
 // Maintenance used to archive memories only for the size of the store or for
 // their age. The update returns exactly those to recall, as new revisions.
 func TestFormatReturnsMemoriesArchivedByRetiredMaintenance(t *testing.T) {

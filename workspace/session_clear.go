@@ -266,7 +266,7 @@ func (op *SessionClear) Preview(ctx context.Context) (label, token string, keep 
 				return
 			}
 			checkpoints, readErr := sessiondb.LoadOpenRecoveryCheckpoints(db, op.id)
-			err = errors.Join(readErr, db.Close())
+			err = errors.Join(readErr, sessiondb.Close(db))
 			if err != nil {
 				return
 			}

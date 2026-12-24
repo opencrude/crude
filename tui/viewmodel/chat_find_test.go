@@ -92,7 +92,7 @@ func shellText(app *App) string {
 // row. The timeout is only a deadlock guard, never evidence of readiness.
 func settleChatFind(t *testing.T, app *App) {
 	t.Helper()
-	if app.find.chat == nil {
+	if !app.find.inChat() {
 		t.Fatal("no chat search is open")
 	}
 	renderer := app.activeMessageList()
@@ -102,12 +102,12 @@ func settleChatFind(t *testing.T, app *App) {
 	defer cancel()
 	for {
 		app.paintShellFrame()
-		if !renderer.Materializing() && app.find.chat != nil &&
-			!app.find.chat.FindPending() && app.find.chat.FindStatusText() == "" {
+		if !renderer.Materializing() && app.find.inChat() &&
+			!app.find.transcript().FindPending() && app.find.transcript().FindStatusText() == "" {
 			return
 		}
 		if ctx.Err() != nil {
-			t.Fatalf("chat search did not settle: %q", app.find.chat.FindStatusText())
+			t.Fatalf("chat search did not settle: %q", app.find.transcript().FindStatusText())
 		}
 	}
 }
@@ -122,12 +122,16 @@ func TestChatFindUsesTheEditorFindWindow(t *testing.T) {
 	if app.windowManager.Window("find-replace") != fw {
 		t.Fatal("the chat search must use the shared find window")
 	}
-	labels := ui.FindReplaceButtonLabels(cw)
-	if strings.Join(labels, ",") != "↑,↓" {
-		t.Fatalf("action row labels %v, want the shared ↑/↓ pair", labels)
+	for _, action := range []string{"find.prev", "find.next"} {
+		if _, ok := ui.FindReplaceActionBounds(cw, action); !ok {
+			t.Fatalf("the window has no %s", action)
+		}
 	}
-	for i, want := range []string{"Aa", "ab", ".*"} {
-		r, ok := ui.FindReplaceFrameToggleBounds(cw, i)
+	if _, ok := ui.FindReplaceActionBounds(cw, "find.toggle-replace"); ok {
+		t.Fatal("a chat offers Replace")
+	}
+	for _, want := range []string{"find.toggle-case", "find.toggle-word", "find.toggle-regex"} {
+		r, ok := ui.FindReplaceActionBounds(cw, want)
 		if !ok || r.Empty() {
 			t.Fatalf("filter pill %q is missing", want)
 		}

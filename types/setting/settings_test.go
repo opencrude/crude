@@ -481,3 +481,16 @@ func TestWebSearchRoutesRemainApplicationOwned(t *testing.T) {
 		t.Fatalf("a workspace diff stored search methods: %s", delta)
 	}
 }
+
+// A workspace changes one Git choice and keeps the others of the application.
+// Only a workspace has repositories that it leaves out.
+func TestWorkspaceGitChoicesRemainFieldLevel(t *testing.T) {
+	app := App{Git: Git{Pull: GitPullRebase, MessageRules: "Write in German.", Excluded: map[string]bool{"forged": true}}}
+	merged := MergeAppWorkspace(app, WorkspaceOverrides{Git: json.RawMessage(`{"pull":"merge","excluded":{"vendor":true}}`)})
+	if merged.Git.Pull != GitPullMerge || merged.Git.MessageRules != "Write in German." || merged.Git.Excluded["forged"] || !merged.Git.Excluded["vendor"] {
+		t.Fatalf("merged %+v", merged.Git)
+	}
+	if stored := OverridesFromDiff(app, merged).Git; string(stored) != `{"excluded":{"vendor":true},"pull":"merge"}` {
+		t.Fatalf("the workspace stores %s", stored)
+	}
+}

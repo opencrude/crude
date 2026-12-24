@@ -412,12 +412,20 @@ open**. Uploading to a draft stores a private attachment, not a workspace file.
   versioned file; older entries are not relabeled by guessing from text.
   Deleting one entry updates the same store as `/history` and removes unused
   history assets, not the original conversation or imported attachment copies.
+- An answer draft browses a history only when its owner sets one
+  (`SetHistory`).
+- An edit of a recalled prompt ends the walk through the history. This includes
+  a new line, a paste and a cut. Down then never replaces the edited text.
+- `input.SendControl` is the one definition of Send for a mouse and keys. The
+  chat composer shows it only when there is something to send.
 - Composer session activation owns reference binding and draft restoration,
   never Paint. Warm sessions retain their complete editor; cold loads are
   activation/revision-fenced and cannot overwrite explicit history recall.
   Bind the destination store before installing exact spans. Typing a chip
   label does not attach it. Send, queued input and steering keep each chip's
   identity and rune offsets through admission and transcript reload.
+  A cleared conversation gives its unsent prompt to the agent that replaces it
+  (see [Clear a session](session-commands.md#clear-a-session-clear)).
   Flush inactive queued drafts, and never let a stale paste completion consume
   another session's numeric paste ID or release its Send barrier.
 - Permission, question and tool-projection lifecycle events never own the chat

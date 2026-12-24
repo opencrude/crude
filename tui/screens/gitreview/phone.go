@@ -1,0 +1,101 @@
+package gitreview
+
+import (
+	"crude/tui/cell"
+	"crude/tui/rendering"
+	"crude/tui/screens/gitdiff"
+	"crude/tui/surface"
+	"crude/tui/ui"
+)
+
+// Tool is one command of a review in a phone's Tools sheet, where the
+// desktop has header buttons and keys. The screen runs its Action
+// (HandleAction).
+type Tool struct {
+	Label  string
+	Icon   ui.ActionIcon
+	Action string
+}
+
+// Tools lists the review's commands, the most used first.
+func (screen *Screen) Tools() []Tool {
+	tools := []Tool{
+		{Label: "Find", Icon: ui.ActionIcon{Nerd: "\uf002"}, Action: ui.ActionOpenFind},
+		{Label: "Refresh", Icon: ui.ActionIcon{Nerd: "\uf021"}, Action: ActionRefresh},
+	}
+	if screen.scope != "" && screen.source == SourceChanges {
+		tools = append(tools, Tool{Label: "All changes", Icon: ui.ActionIcon{Nerd: "\uf0ca"}, Action: ActionOpenAll})
+	}
+	if files, _, _ := screen.document.Stats(); files > 1 {
+		tools = append(tools,
+			Tool{Label: "Collapse all files", Icon: ui.ActionIcon{Nerd: "\uf066"}, Action: actionCollapseAll},
+			Tool{Label: "Expand all files", Icon: ui.ActionIcon{Nerd: "\uf065"}, Action: actionExpandAll})
+	}
+	return tools
+}
+
+// summaryShown reports whether a phone needs the row above the files. The
+// header of one changed file says it all; a commit, several files, an error
+// and an empty review need the row.
+func (screen *Screen) summaryShown() bool {
+	files, _, _ := screen.document.Stats()
+	return files != 1 || screen.errText != "" || screen.source != SourceChanges
+}
+
+// layoutPhone gives the whole width to the files, below one touch row of
+// summary. Commands are in the app bar's Tools sheet.
+func (screen *Screen) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
+	for _, child := range []ui.Component{screen.present, screen.refresh, screen.clear, screen.navigator, screen.divider} {
+		child.Layout(ctx, ui.Rect{})
+	}
+	top := 0
+	screen.statusY = bounds.H
+	if screen.summaryShown() && bounds.H > 2*ui.PhoneTargetRows {
+		screen.statusY, top = ui.PhoneTargetRows/2, ui.PhoneTargetRows
+	}
+	screen.bodyTop = top
+	screen.document.Layout(ctx, ui.Rect{Y: top, W: bounds.W, H: max(0, bounds.H-top)})
+}
+
+// paintPhone draws the summary row: the text on the left margin and the
+// changed lines on the right one.
+func (screen *Screen) paintPhone(buf *surface.CellBuffer, x, y int) {
+	bounds, tokens := screen.Bounds(), screen.tokens
+	if screen.statusY >= bounds.H {
+		return
+	}
+	y += screen.statusY
+	bg := tokens.Color(ui.ColorBg)
+	end := bounds.W - ui.PhoneMargin
+	files, added, removed := screen.document.Stats()
+	if text, role := screen.status(); text != "" && (files == 0 || screen.errText != "") {
+		buf.WriteString(x+ui.PhoneMargin, y, rendering.TruncateVisual(text, max(0, end-ui.PhoneMargin), "…"), tokens.Color(role), bg, 0)
+		return
+	}
+	if files > 0 {
+		plus, minus := gitdiff.ChangedLines(added, removed)
+		end -= rendering.VisibleWidth(plus) + 1 + rendering.VisibleWidth(minus)
+		buf.WriteString(x+end, y, plus, tokens.Color(ui.ColorDiffAddition), bg, 0)
+		buf.WriteString(x+end+rendering.VisibleWidth(plus)+1, y, minus, tokens.Color(ui.ColorDiffDeletion), bg, 0)
+		end -= 2
+	}
+	col := ui.PhoneMargin
+	write := func(text string, role ui.SemanticColor, attr cell.Attrs) {
+		text = rendering.TruncateVisual(text, max(0, end-col), "…")
+		buf.WriteString(x+col, y, text, tokens.Color(role), bg, attr)
+		col += rendering.VisibleWidth(text)
+	}
+	switch screen.source {
+	case SourceRevisions:
+		write(screen.branch, ui.ColorFg, cell.AttrBold)
+	case SourceCommit:
+		write(screen.commit.Subject, ui.ColorFg, cell.AttrBold)
+	default:
+		if files > 0 {
+			write(fileCount(files), ui.ColorFg, cell.AttrBold)
+		}
+		if screen.branch != "" {
+			write("  "+gitdiff.BranchIcon(tokens.NerdFont())+" "+screen.branch, ui.ColorMuted, 0)
+		}
+	}
+}

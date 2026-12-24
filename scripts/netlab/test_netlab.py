@@ -36,9 +36,9 @@ class AcceptancePredicates(unittest.TestCase):
                           "Round trip": "[Reconnecting] 32 ms · last sample"})
 
     def test_pairing_requires_the_complete_ordered_proof_on_both_screens(self):
-        symbols = list("🐶🔑🌵🎸🚲🍋⚓")
+        symbols = list("🐶🔑🌵🎸")
         def frame(code):
-            return "│ Pairing code │\n│ " + " ".join(code) + " │\n│ Host identity │"
+            return "│ Pair Phone? │\n│  " + "    ".join(code) + "  │ other pane │\n│ Dog  Key │"
         check_comparison(frame(symbols), frame(symbols), symbols)
         for bad in (symbols[:-1], symbols[::-1], symbols + symbols[:1]):
             with self.assertRaises(AssertionError):

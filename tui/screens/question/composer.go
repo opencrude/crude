@@ -182,6 +182,14 @@ func (a *answerComposer) TextEditor() ui.TextClipboardTarget {
 	return a.model.TextEditor()
 }
 
+// PickableText is the draft, for a finger (ui.PickableTextProvider).
+func (a *answerComposer) PickableText() ui.PickableText {
+	if a.model == nil {
+		return nil
+	}
+	return a.model
+}
+
 // PointerTextSelectable follows the draft editor.
 func (a *answerComposer) PointerTextSelectable(x, y int) bool {
 	if a.model == nil {

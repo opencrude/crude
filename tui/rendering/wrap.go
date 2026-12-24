@@ -1,6 +1,7 @@
 package rendering
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -210,10 +211,10 @@ func ExpandTabs(s string, tabWidth int) string {
 type WrapRange struct{ Start, End int }
 
 func WordWrap(s string, maxWidth int) []string {
-	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
+	ranges, _ := WordWrapBreaks(s, maxWidth, 0, false)
+	if ranges == nil {
 		return []string{s}
 	}
-	ranges := wordWrapRanges(s, maxWidth)
 	lines := make([]string, len(ranges))
 	for i, r := range ranges {
 		lines[i] = s[r.Start:r.End]
@@ -225,29 +226,55 @@ func WordWrap(s string, maxWidth int) []string {
 // source slices instead of rebuilding strings. Text, copy offsets and composer
 // rune starts all derive from this one segmentation.
 func WordWrapRanges(s string, maxWidth int) []WrapRange {
-	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
-		return []WrapRange{{0, len(s)}}
-	}
-	return wordWrapRanges(s, maxWidth)
+	rows, _ := WordWrapWindow(s, maxWidth, 0, false)
+	return rows
 }
 
-func wordWrapRanges(s string, maxWidth int) []WrapRange {
+// WordWrapWindow returns the first or last limit ranges of WordWrapRanges
+// without allocating the ranges outside that window. A nonpositive limit
+// keeps every range. The second result reports omitted rows.
+func WordWrapWindow(s string, maxWidth, limit int, tail bool) ([]WrapRange, bool) {
+	ranges, cut := WordWrapBreaks(s, maxWidth, limit, tail)
+	if ranges == nil {
+		return []WrapRange{{0, len(s)}}, false
+	}
+	return ranges, cut
+}
+
+// WordWrapBreaks is WordWrapWindow for callers that can reuse a fitting
+// line. It returns nil in that case, without allocating a single-row slice.
+func WordWrapBreaks(s string, maxWidth, limit int, tail bool) ([]WrapRange, bool) {
+	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
+		return nil, false
+	}
 	var ranges []WrapRange
+	cut, next := false, 0
 	walkWordWrap(s, maxWidth, nil, func(start, end, _ int) {
-		ranges = append(ranges, WrapRange{start, end})
+		if limit <= 0 || len(ranges) < limit {
+			ranges = append(ranges, WrapRange{start, end})
+			return
+		}
+		cut = true
+		if tail {
+			ranges[next] = WrapRange{start, end}
+			next = (next + 1) % limit
+		}
 	})
-	return ranges
+	if next != 0 {
+		ranges = slices.Concat(ranges[next:], ranges[:next])
+	}
+	return ranges, cut
 }
 
 // walkWordWrap emits source boundaries and their display widths from the
-// same segmentation. Callers need not measure the wrapped rows again.
+// same segmentation. Only the last space and the text after it can affect
+// the next break. Keep those offsets, not a cluster table for the input.
 func walkWordWrap(s string, maxWidth int, objects []WrapRange, emit func(start, end, cells int)) {
-	type cluster struct{ end, width int }
-	clusters := make([]cluster, 0, len(s))
 	var state byte
-	remainingW := 0
+	start, cells := 0, 0
+	space, before, after := -1, 0, 0
 	for pos := 0; pos < len(s); {
-		limit := len(s)
+		at, limit := pos, len(s)
 		if len(objects) > 0 {
 			limit = objects[0].Start
 		}
@@ -263,57 +290,28 @@ func walkWordWrap(s string, maxWidth int, objects []WrapRange, emit func(start, 
 			width = cw
 			state = next
 		}
-		clusters = append(clusters, cluster{end: pos, width: width})
-		remainingW += width
+		// An oversized grapheme or object still takes one whole row.
+		for at > start && cells+width > maxWidth {
+			if space < 0 {
+				emit(start, at, cells)
+				start, cells = at, 0
+			} else {
+				emit(start, space, before)
+				start, cells, space = space+1, cells-after, -1
+			}
+		}
+		if s[at:pos] == " " {
+			if at > start {
+				space, before, after = at, cells, cells+width
+			} else if start != 0 {
+				start = pos // discard spaces only at a continuation boundary
+				continue
+			}
+		}
+		cells += width
 	}
-	begin := func(i int) int {
-		if i == 0 {
-			return 0
-		}
-		return clusters[i-1].end
-	}
-	isSpace := func(i int) bool { return s[begin(i):clusters[i].end] == " " }
-	n := len(clusters)
-	if n == 0 {
-		emit(0, 0, 0)
-		return
-	}
-	for i := 0; i < n; {
-		if i > 0 {
-			for i < n && isSpace(i) {
-				remainingW -= clusters[i].width
-				i++
-			}
-			if i >= n {
-				break
-			}
-		}
-		if remainingW <= maxWidth {
-			emit(begin(i), len(s), remainingW)
-			break
-		}
-		lineEnd, lastSpace, spaceWidth := i+1, -1, 0
-		width := clusters[i].width
-		for j := i + 1; j < n; j++ {
-			if width+clusters[j].width > maxWidth {
-				break
-			}
-			width += clusters[j].width
-			lineEnd = j + 1
-			if isSpace(j) {
-				lastSpace, spaceWidth = j, width-clusters[j].width
-			}
-		}
-		end, next := lineEnd, lineEnd
-		if lastSpace >= i {
-			end, next = lastSpace, lastSpace+1
-			width = spaceWidth
-		}
-		emit(begin(i), begin(end), width)
-		for k := i; k < next; k++ {
-			remainingW -= clusters[k].width
-		}
-		i = next
+	if start < len(s) || s == "" {
+		emit(start, len(s), cells)
 	}
 }
 

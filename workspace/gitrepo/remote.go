@@ -311,11 +311,14 @@ func (s *Service) Fetch(ctx context.Context) error {
 	return err
 }
 
-// Pull merges the upstream into the current branch. Merge (not rebase) is
-// used regardless of pull.rebase so a conflict always leaves the same
-// resolvable state; conflicts are reported in the result.
+// Pull brings the commits of the upstream into the current branch, in the way
+// of Preferences.Pull, whatever pull.rebase says. The result has the conflicts.
 func (s *Service) Pull(ctx context.Context) (SyncResult, error) {
-	return s.runGitSync(ctx, "pull", "--no-rebase", "--no-edit")
+	args, err := s.Preferences().Pull.pullArgs()
+	if err != nil {
+		return SyncResult{}, err
+	}
+	return s.runGitSync(ctx, append([]string{"pull"}, args...)...)
 }
 
 // Merge merges ref into the current branch.
@@ -414,8 +417,10 @@ func (s *Service) Push(ctx context.Context) error {
 }
 
 type gitPushPlan struct {
-	root, upstream string
-	args           []string
+	root, branch, remote string
+	upstream             string // the remote to fetch from, "" before the first push
+	target               string // the remote branch, for example origin/main
+	args                 []string
 }
 
 // planPush reads repository metadata under the gate. Git owns the actual
@@ -436,7 +441,7 @@ func (s *Service) planPush(ctx context.Context) (gitPushPlan, error) {
 		return gitPushPlan{}, errors.New("push needs a checked-out branch with commits")
 	}
 	if snapshot.Upstream != "" {
-		return gitPushPlan{root: root, upstream: upstream, args: []string{"push"}}, nil
+		return gitPushPlan{root: root, branch: snapshot.Branch, remote: upstream, upstream: upstream, target: snapshot.Upstream, args: []string{"push"}}, nil
 	}
 	remotes := gitRemotes(repo)
 	remote := ""
@@ -450,7 +455,8 @@ func (s *Service) planPush(ctx context.Context) (gitPushPlan, error) {
 	default:
 		return gitPushPlan{}, fmt.Errorf("%s has no upstream and the repository has several remotes (%s); set one with git push -u <remote> %s", snapshot.Branch, strings.Join(remotes, ", "), snapshot.Branch)
 	}
-	return gitPushPlan{root: root, args: []string{"push", "--set-upstream", "--", remote, "refs/heads/" + snapshot.Branch}}, nil
+	return gitPushPlan{root: root, branch: snapshot.Branch, remote: remote, target: remote + "/" + snapshot.Branch,
+		args: []string{"push", "--set-upstream", "--", remote, "refs/heads/" + snapshot.Branch}}, nil
 }
 
 func containsString(values []string, want string) bool {

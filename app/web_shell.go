@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"crude/internal/termstream"
@@ -70,15 +72,15 @@ func RunWebShell(home, device string) error {
 	input := hostterm.NewInput()
 	// The page draws with the font it ships, which has the Nerd Font icons.
 	terminal := &hostterm.Terminal{Input: input, Output: out.OutputWriter(), Env: os.Environ(), Cols: size.Cols, Rows: size.Rows, Context: ctx, NerdFont: true}
-	// The shell asks for the on-screen keyboard when the focus moves into
+	// The shell asks for the on-screen keyboard when the person taps into
 	// text and puts it away when the focus leaves text.
-	terminal.Keyboard = func(show bool) {
-		state := byte(0)
-		if show {
-			state = 1
-		}
-		_ = out.Write(termstream.KindKeyboard, []byte{state})
+	terminal.Keyboard = func(mode byte) { _ = out.Write(termstream.KindKeyboard, []byte{mode}) }
+	// The composer's Attach opens the device's own file chooser.
+	terminal.PickFiles = func(x, y int) {
+		_ = out.Write(termstream.KindPickFiles, termstream.EncodeCell(termstream.Cell{X: x, Y: y}))
 	}
+	// The page follows fingers itself, so it must know what they can move.
+	terminal.TouchState = func(state termstream.Touch) { _ = out.Write(termstream.KindTouch, termstream.EncodeTouch(state)) }
 	notifier := newWebNotifier(out)
 	// The pixel size reaches the shell as a terminal would report it, so
 	// images know the cell size from the first frame.
@@ -145,6 +147,12 @@ func pumpWebShellInput(frames *termstream.Reader, terminal *hostterm.Terminal, n
 				terminal.SetTouch(event.Key == termstream.PointerTouch)
 			case termstream.EventGesture:
 				terminal.Gesture(event.Key)
+			case termstream.EventKeyboard:
+				terminal.SetKeyboardShown(event.Key == termstream.KeyboardShown)
+			case termstream.EventLink:
+				if micros, err := strconv.ParseInt(event.Key, 10, 64); err == nil && micros > 0 {
+					terminal.SetRoundTrip(time.Duration(micros) * time.Microsecond)
+				}
 			default:
 				notifier.viewerEvent(event)
 			}

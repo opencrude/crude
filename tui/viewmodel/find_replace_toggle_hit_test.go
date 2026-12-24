@@ -30,19 +30,19 @@ func TestFindReplaceToggleHitTargets(t *testing.T) {
 
 	// The Aa/ab/.* toggles sit right-aligned in one 4-cell pill each; a
 	// click at each pill's PAINTED center must resolve to that toggle.
-	for want := range 3 {
-		r, ok := ui.FindReplaceFrameToggleBounds(cw, want)
+	for _, want := range []string{"find.toggle-case", "find.toggle-word", "find.toggle-regex"} {
+		r, ok := ui.FindReplaceActionBounds(cw, want)
 		if !ok {
-			t.Fatalf("toggle %d has no bounds", want)
+			t.Fatalf("%s has no bounds", want)
 		}
 		lx := r.X + r.W/2
 		ly := r.Y + r.H/2
-		if got := app.findReplaceToggleAt(lx, ly); got != want {
-			t.Fatalf("findReplaceToggleAt(%d,%d) = %d, want %d", lx, ly, got, want)
+		if got := app.findReplaceButtonAt(lx, ly); got != want {
+			t.Fatalf("a press at (%d,%d) = %q, want %q", lx, ly, got, want)
 		}
 	}
 	// Points off the toggles must not resolve.
-	if got := app.findReplaceToggleAt(0, 0); got != -1 {
-		t.Fatalf("findReplaceToggleAt(0,0) = %d, want -1", got)
+	if got := app.findReplaceButtonAt(0, 0); got != "" {
+		t.Fatalf("a press at (0,0) = %q", got)
 	}
 }

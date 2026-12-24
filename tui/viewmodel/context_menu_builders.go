@@ -42,8 +42,9 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		preview := md.Preview()
 		if rect, ok := m.screenRectOf(preview.ID()); ok && rect.Contains(mouse.X, mouse.Y) {
 			if item := m.transcriptSelectionItem(preview); !item.Disabled {
+				name, path := m.readerSource(mouse.X, mouse.Y)
 				return &ui.ContextMenuState{Title: "Preview", Sections: []ui.ContextMenuSection{
-					{Items: []ui.ContextMenuItem{item}},
+					{Items: append([]ui.ContextMenuItem{item}, m.askTextItems(textPick{preview.SelectedText(), name, path})...)},
 				}}
 			}
 			return nil
@@ -115,7 +116,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		{Label: "Format project", Disabled: ed.ReadOnly(), Action: func() {
 			m.runDetachedAsyncCmd(m.requestProjectFormat())
 		}},
-		{Label: "Discard unsaved changes", Disabled: ed.ReadOnly() || !ed.Modified(), Action: func() {
+		{Label: "Discard unsaved changes", Danger: true, Disabled: ed.ReadOnly() || !ed.Modified(), Action: func() {
 			m.runDetachedAsyncCmd(m.discardEditorChanges(ed))
 		}},
 	}
@@ -463,7 +464,7 @@ func (m *App) workspaceResourceMenu(entry launcher.WorkspaceEntry) *ui.ContextMe
 	st.Title = entry.Name
 	m.addWorkspaceResources(st, entry)
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
-		{Label: "Delete workspace", Disabled: m.workspaceRootMatches(entry.Path), Action: func() {
+		{Label: "Delete workspace", Danger: true, Disabled: m.workspaceRootMatches(entry.Path), Action: func() {
 			if valid() {
 				m.openWorkspaceDelete(entry)
 			}
@@ -533,7 +534,7 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 		// Delete removes the main agent's whole conversation after a review.
 		if session := m.agentDeleteSession(item); session != "" {
 			owner, generation := m.ws, m.workspaces.switchGen.Load()
-			items = append(items, ui.ContextMenuItem{Label: "Delete agent…", Action: func() {
+			items = append(items, ui.ContextMenuItem{Label: "Delete agent…", Danger: true, Action: func() {
 				if m.ws == owner && generation == m.workspaces.switchGen.Load() {
 					m.runDetachedAsyncCmd(m.previewSessionClear(session))
 				}
@@ -666,7 +667,7 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 		editItems = append(editItems,
 			ui.ContextMenuItem{Label: "Duplicate", Detail: "Ctrl+D", Action: treeAction(shelltree.ActionDuplicate)},
 			ui.ContextMenuItem{Label: "Rename", Detail: "F2", Action: treeAction(shelltree.ActionRename)},
-			ui.ContextMenuItem{Label: "Delete", Detail: "Delete", Action: treeAction(shelltree.ActionDelete)},
+			ui.ContextMenuItem{Label: "Delete", Danger: true, Detail: "Delete", Action: treeAction(shelltree.ActionDelete)},
 			ui.ContextMenuItem{Label: "Copy path", Action: guard(func() { m.copyToClipboard(path) })},
 			ui.ContextMenuItem{Label: "Copy relative path", Action: guard(func() { m.copyToClipboard(m.treeRel(path)) })},
 		)
@@ -795,9 +796,13 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	if hitIndex < 0 || hitIndex >= m.Win.TabCount() {
 		return m.paneContextMenu(group)
 	}
-	tabs := m.Win.Tabs()
-	tab := tabs[hitIndex]
-	owner := m.paneOwner(tab.ID, tab.Group)
+	return m.tabContextMenu(m.Win.Tabs()[hitIndex])
+}
+
+// tabContextMenu is the menu of one tab, on the tab strip or in the phone
+// drawer.
+func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
+	owner, group := m.paneOwner(tab.ID, tab.Group), tab.Group
 
 	st := &ui.ContextMenuState{Title: "Tab"}
 	st.Sections = append(st.Sections, m.paneTabCloseSection(owner))
@@ -876,8 +881,7 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 					m.Win.SwitchTo(index)
 					m.handleTabSwitch()
 				}
-				view.screen.OpenFind()
-				m.forceFrame()
+				m.openFindReplace(false)
 			}},
 			{Label: presentation, Action: func() { view.screen.TogglePresentation(); m.forceFrame() }},
 			{Label: "Open the file", Disabled: !m.localDiffSourceLive(view), Action: func() {
@@ -974,10 +978,6 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		Items: []ui.ContextMenuItem{
 			{Label: "Prompt history", Action: func() {
 				m.runDetachedAsyncCmd(m.openPromptHistory())
-			}},
-			{Label: "Compose prompt", Detail: m.menuShortcut("composer.toggle"), Action: func() {
-				_, cmd := m.toggleComposer()
-				m.runDetachedAsyncCmd(cmd)
 			}},
 			{Label: "Clear input", Disabled: empty && len(attachments) == 0, Action: func() {
 				m.composer.input.ClearDraft()
@@ -1117,7 +1117,7 @@ func (c *composerFeature) replaceRefSpans(spans []input.RefRange, newLabel strin
 // buildChatContextMenu creates the menu for right-click in the
 // message list. (For now: clipboard + a copy-all option.)
 func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
-	st := &ui.ContextMenuState{Title: "Chat"}
+	st := &ui.ContextMenuState{Title: "Chat", CheckRight: true}
 	agentID := m.AgentView.ActiveID()
 	if m.canRetryAgentRecovery(agentID) {
 		status := m.ws.AgentMgr().Node(agentID).State.RecoveryStatus()
@@ -1130,9 +1130,12 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			},
 		})
 	}
+	if m.chat.screen != nil && m.chat.screen.HasActiveSelection() {
+		pick := textPick{text: m.chat.screen.SelectedText(), name: m.agentName(m.AgentView.ActiveNode())}
+		st.Sections = append(st.Sections, ui.ContextMenuSection{Items: append([]ui.ContextMenuItem{m.transcriptSelectionItem(m.chat.screen)}, m.askTextItems(pick)...)})
+	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{
 		Items: []ui.ContextMenuItem{
-			m.transcriptSelectionItem(m.chat.screen),
 			{Label: "Copy last response", Action: func() {
 				m.runDetachedAsyncCmd(m.copyLastChatText(false))
 			}},
@@ -1140,7 +1143,7 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 				m.runDetachedAsyncCmd(m.copyLastChatText(true))
 			}},
 		},
-	})
+	}, m.chatReadingSection(false))
 	if m.chat.screen != nil && m.rootHost != nil && m.ActiveSession != nil && m.ws.HistoryService() != nil {
 		if rect, ok := m.screenRectOf(m.chat.screen.VirtualList().ID()); ok {
 			if row, ok := m.chat.screen.MessageAtLocalY(mouse.Y - rect.Y); ok {
@@ -1180,7 +1183,7 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 }
 
 func (m *App) showContextMenuAt(x, y int) {
-	msg := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight}
-	_, cmd := m.dispatchMouseRightClick(msg)
-	m.runDetachedAsyncCmd(cmd)
+	_, press := m.dispatchMouseRightClick(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
+	_, release := m.dispatchMouseRelease(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseRight})
+	m.runDetachedAsyncCmd(tea.Batch(press, release))
 }

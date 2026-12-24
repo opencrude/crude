@@ -227,6 +227,7 @@ func (a *Agent) completeStreamWithOptions(
 	if err != nil {
 		return completionResult{}, err
 	}
+	defer client.CloseIdleConnections()
 
 	provider.WithMediaSource(canonical, a.MediaReadPolicy.ReplayPreview, func(hash string) { prefixHash = hash })(client)
 	if !requestOptions.compaction && len(tools) > 0 {
@@ -340,6 +341,7 @@ func (a *Agent) newClient(
 
 type toolCallAccumulator struct {
 	call    provider.ToolCall
+	args    strings.Builder
 	started bool
 }
 
@@ -556,10 +558,12 @@ func (a *Agent) accumulateToolCall(
 		acc.call.Function.Name = delta.Name
 	}
 	if delta.ReplaceArguments {
-		acc.call.Function.Arguments = delta.Arguments
-	} else {
-		acc.call.Function.Arguments += delta.Arguments
+		acc.args.Reset()
 	}
+	// Published prefixes can still be queued for display. Builder snapshots
+	// share their immutable bytes until growth or a full provider replacement.
+	acc.args.WriteString(delta.Arguments)
+	acc.call.Function.Arguments = acc.args.String()
 	if !acc.started && acc.call.Function.Name != "" {
 		acc.started = true
 		if onToolCallStart != nil {

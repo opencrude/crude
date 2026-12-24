@@ -391,7 +391,7 @@ func (a *State) handleBlocking(evt Event, target *transcript.Conversation, effec
 	if operation == "questions" || operation == "question" {
 		effects.Prompt = &Prompt{BlockID: a.PendingBlockID, QuestionsJSON: questionsJSON, IsQuestion: true}
 	} else {
-		effects.Prompt = &Prompt{BlockID: a.PendingBlockID, Question: question, Operation: operation, Tool: tool, Target: tgt, Risk: risk, Reason: reason, Suggestion: suggestion, AutoReview: autoReview, InvestigationPath: data["plan_investigation_path"] == "true", Directory: data["directory"], Choices: splitChoices(data["choices"])}
+		effects.Prompt = &Prompt{BlockID: a.PendingBlockID, Question: question, Operation: operation, Tool: tool, Target: tgt, Risk: risk, Reason: reason, Suggestion: suggestion, AutoReview: autoReview, InvestigationPath: data["plan_investigation_path"] == "true", Directory: data["directory"], Choices: splitChoices(data["choices"]), PersonDecides: data["person_decides"] == "true"}
 	}
 
 	a.PendingPermTool = tool

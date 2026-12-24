@@ -1,10 +1,10 @@
 package markdownview
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -69,16 +69,20 @@ type RenderedMsg struct {
 	doc       *Document
 }
 
+// Context retires a blocked result delivery when the tab closes.
+func (m RenderedMsg) Context() context.Context { return m.projector.ctx }
+
 // Projector draws the SVG preview on a worker. Only the newest request
 // waits behind the one in progress.
 type Projector struct {
 	deliver func(tea.Msg)
+	ctx     context.Context
+	cancel  context.CancelFunc
 
 	mu      sync.Mutex
 	seq     uint64
 	running bool
 	waiting *Request
-	closed  atomic.Bool
 
 	// Only the running worker writes the drawing and row version.
 	version uint64
@@ -96,14 +100,15 @@ type lastDrawing struct {
 // NewProjector returns a projector that hands finished documents to deliver,
 // from a worker goroutine.
 func NewProjector(deliver func(tea.Msg)) *Projector {
-	return &Projector{deliver: deliver}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Projector{deliver: deliver, ctx: ctx, cancel: cancel}
 }
 
 // Request starts rendering r, or makes it the next rendering.
 func (p *Projector) Request(r Request) uint64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed.Load() {
+	if p.ctx.Err() != nil {
 		return 0
 	}
 	p.seq++
@@ -120,7 +125,7 @@ func (p *Projector) Request(r Request) uint64 {
 // delivered.
 func (p *Projector) Close() {
 	p.mu.Lock()
-	p.closed.Store(true)
+	p.cancel()
 	p.waiting = nil
 	p.mu.Unlock()
 }
@@ -131,7 +136,7 @@ func (p *Projector) run(r Request, seq uint64) {
 			if fast, ok := r.Pictures.(interface {
 				QuickDrawing([]byte, int, int) (Drawing, bool)
 			}); ok {
-				if quick, ready := fast.QuickDrawing([]byte(r.Text), r.Width, max(1, r.Height-1)); ready && !p.closed.Load() {
+				if quick, ready := fast.QuickDrawing([]byte(r.Text), r.Width, max(1, r.Height-1)); ready && p.ctx.Err() == nil {
 					doc := p.drawingDocument(r, r.Width, quick, nil, true)
 					p.deliver(RenderedMsg{projector: p, seq: seq, doc: doc})
 				}
@@ -140,17 +145,19 @@ func (p *Projector) run(r Request, seq uint64) {
 		start := time.Now()
 		doc := p.renderDrawing(r, max(1, r.Width))
 		drawingTime.Since(start)
+		// Delivery still owns the worker. Keep just the newest edit while
+		// waiting for the UI, the same as while drawing.
+		if p.ctx.Err() == nil && doc != nil && p.deliver != nil {
+			p.deliver(RenderedMsg{projector: p, seq: seq, doc: doc})
+		}
 		p.mu.Lock()
-		closed, next := p.closed.Load(), p.waiting
+		closed, next := p.ctx.Err() != nil, p.waiting
 		p.waiting = nil
 		if next == nil || closed {
 			p.running = false
 		}
 		nextSeq := p.seq
 		p.mu.Unlock()
-		if !closed && doc != nil && p.deliver != nil {
-			p.deliver(RenderedMsg{projector: p, seq: seq, doc: doc})
-		}
 		if next == nil || closed {
 			return
 		}

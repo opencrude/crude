@@ -105,6 +105,12 @@ func (m *App) agentSections(items []ui.ListItem) []activitylist.Section {
 		{ID: agentSectionCurrent, Title: "Current agents", Items: items[1:], Expanded: state.current},
 		{ID: agentSectionPrevious, Title: "Previous agents", Items: previous, Expanded: state.previous, CountRoots: true, Empty: empty},
 	}
+	if len(items) == 1 && m.phoneChrome() {
+		// A phone shows no empty section: Current agents comes back with
+		// the first agent.
+		m.agents.sectionSpecs[1] = m.agents.sectionSpecs[2]
+		return m.agents.sectionSpecs[:2]
+	}
 	return m.agents.sectionSpecs[:]
 }
 
@@ -366,7 +372,7 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 					}
 				}},
 				m.renameAgentItem(meta.ID, "", name),
-				{Label: "Delete agent…", Disabled: meta.ID == "", Action: func() {
+				{Label: "Delete agent…", Danger: true, Disabled: meta.ID == "", Action: func() {
 					if valid() {
 						m.runDetachedAsyncCmd(m.previewSessionClear(id))
 					}

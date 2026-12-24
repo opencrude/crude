@@ -63,6 +63,7 @@ func (p *Provider) CompleteTextOnce(ctx context.Context, r TextOnceRequest) (res
 	if err != nil {
 		return result, err
 	}
+	defer c.CloseIdleConnections()
 	if err = validateTextOnceExtras(p, c, r.Model); err != nil {
 		return result, err
 	}

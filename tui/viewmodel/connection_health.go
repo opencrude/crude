@@ -27,7 +27,8 @@ type connectionHealth struct {
 	name       string
 	status     shellport.RemoteStatus
 	brand      shellheader.ConnectionState
-	remote     bool
+	remote     bool // the shell works on another computer's core
+	paired     bool // a paired device shows this shell, for example a phone
 	tuiBuildID string
 	tuiVersion string
 	tuiStarted time.Time
@@ -50,6 +51,20 @@ func (m *App) connectionHealth() connectionHealth {
 	if m.remotes != nil && m.remotes.current != "" && m.remotes.current != remoteconn.Local {
 		h.remote = true
 	}
+	if hosted := m.viewer.hosted; hosted != nil {
+		// The person feels the way to this device too. The shell itself runs
+		// beside a core, so its own link adds what little it measures.
+		h.paired = true
+		if !h.remote && m.viewer.computer != "" {
+			h.name = m.viewer.computer // "Local" is the other side of this link
+		}
+		h.status.Carrier = "web"
+		if rtt := hosted.RoundTrip(); rtt > 0 {
+			h.status.RTT += rtt
+		} else {
+			h.status.RTT = 0 // no sample yet
+		}
+	}
 	switch h.status.State {
 	case "connected":
 		if h.status.RTT >= slowCoreRoundTrip {
@@ -68,6 +83,10 @@ func (m *App) connectionHealth() connectionHealth {
 	return h
 }
 
+// away reports a connection that leaves this computer: the header shows its
+// signal and the remote color.
+func (h connectionHealth) away() bool { return h.remote || h.paired }
+
 func (h connectionHealth) signal(nerdFont bool) shellheader.Segment {
 	level, role := 0, ui.ColorMuted
 	switch {
@@ -80,7 +99,7 @@ func (h connectionHealth) signal(nerdFont bool) shellheader.Segment {
 	case h.status.RTT >= slowCoreRoundTrip:
 		level, role = 1, ui.ColorWarning
 	case h.status.RTT >= fastCoreRoundTrip:
-		level = 2
+		level, role = 2, ui.ColorFg
 	default:
 		level, role = 3, ui.ColorSuccess
 	}
@@ -88,7 +107,7 @@ func (h connectionHealth) signal(nerdFont bool) shellheader.Segment {
 	if nerdFont {
 		glyphs = [...]string{"\U000f08bf", "\U000f08bc", "\U000f08bd", "\U000f08be"}
 	}
-	return shellheader.Segment{Text: glyphs[level], Role: role, Action: shellheader.ConnectionSignalAction, Priority: -1}
+	return shellheader.Segment{Text: glyphs[level], Role: role, Tooltip: "Connection", Action: shellheader.ConnectionSignalAction, Priority: -1}
 }
 
 func (h connectionHealth) projection() connectionpopover.Projection {
@@ -251,8 +270,8 @@ func (m *App) routeConnectionHoverMotion(msg tea.MouseMotionMsg) bool {
 }
 
 func (m *App) openConnectionHover(action string) {
-	anchor := m.headerActionRect(action)
-	if anchor.Empty() || m.width < 24 || m.height-anchor.Y < 9 {
+	anchor, sheet := m.headerActionRect(action), m.phoneChrome()
+	if !sheet && (anchor.Empty() || m.width < 24 || m.height-anchor.Y < 9) {
 		return
 	}
 	body := connectionpopover.New(m.Theme, m.connectionProjection())
@@ -267,6 +286,13 @@ func (m *App) openConnectionHover(action string) {
 	fw.SetPosition(x, y)
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = true
+	if sheet {
+		// A finger has no hover: a tap opens the details as a sheet, and a
+		// tap beside it only closes it.
+		policy = ui.OverlayPolicy{Modal: true, Focusable: true, Outside: ui.OutsideCloseAndConsume}
+		content, frame := phoneSheetFrame(fw)
+		m.placePhoneSheet(fw, content, frame)
+	}
 	m.overlayHost.Open(ui.OverlayConnectionHealth, fw, policy, func() { m.connectionHover = nil })
 	m.connectionHover = &connectionHoverState{owner: m.ws, generation: m.workspaces.switchGen.Load(), body: body, widget: widget, action: action, anchor: anchor, width: m.width, height: m.height}
 }
@@ -278,8 +304,11 @@ func (m *App) syncConnectionHover() {
 	}
 	anchor := m.headerActionRect(h.action)
 	fw := m.overlayHost.Window(ui.OverlayConnectionHealth)
-	if fw == nil || h.owner != m.ws || h.generation != m.workspaces.switchGen.Load() || anchor.Empty() ||
-		(m.windowManager.TopWindow() != fw && !m.readerCoveredByMenu(ui.OverlayConnectionHealth)) || m.width < 24 || m.height-anchor.Y < 9 {
+	content, frame := phoneSheetFrame(fw)
+	sheet := frame != nil && frame.IsSheet()
+	if fw == nil || sheet != m.phoneChrome() || h.owner != m.ws || h.generation != m.workspaces.switchGen.Load() ||
+		!sheet && (anchor.Empty() || m.width < 24 || m.height-anchor.Y < 9) ||
+		m.windowManager.TopWindow() != fw && !m.readerCoveredByMenu(ui.OverlayConnectionHealth) {
 		m.clearConnectionHover()
 		return
 	}
@@ -292,10 +321,14 @@ func (m *App) syncConnectionHover() {
 		return
 	}
 	h.body.SetTokens(m.rootHost.Tokens())
-	size := h.body.PreferredSize(m.width-2, m.height-anchor.Y-1)
-	fw.SetSize(size.W, size.H)
-	x, y := clampPopupPosition(anchor.X, anchor.Y+1, size.W, size.H, m.width, m.height)
-	fw.SetPosition(x, y)
+	if sheet {
+		m.placePhoneSheet(fw, content, frame)
+	} else {
+		size := h.body.PreferredSize(m.width-2, m.height-anchor.Y-1)
+		fw.SetSize(size.W, size.H)
+		x, y := clampPopupPosition(anchor.X, anchor.Y+1, size.W, size.H, m.width, m.height)
+		fw.SetPosition(x, y)
+	}
 	h.widget.Host().MarkLayout()
 	fw.MarkContentDirty()
 	h.anchor, h.width, h.height = anchor, m.width, m.height

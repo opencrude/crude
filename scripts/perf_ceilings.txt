@@ -168,6 +168,14 @@ BenchmarkHistoryPageFirstFrame 1660000 13000
 BenchmarkDenseCommandSettlementPresentedFrame 27000 72
 # Expand/reveal and collapse a call in 4,000 fully hydrated transcript rows.
 BenchmarkDenseCommandReveal 1500000 175
+# Compact chat view, 14,000 messages: a streamed token; a call that starts and
+# settles; opening or closing an old turn; the first frame after the switch.
+BenchmarkBriefStream/full 92000 75
+BenchmarkBriefStream/compact 48000 60
+BenchmarkBriefCall/full 385000 460
+BenchmarkBriefCall/compact 240000 88
+BenchmarkBriefToggleTurn 3700000 20300
+BenchmarkBriefSwitch 40000000 74000
 BenchmarkDenseSyntaxDiffPaint 180000 375
 BenchmarkDenseDiffPaint 173000 650
 BenchmarkGitDiffLongLinePaint/short 800 22

@@ -101,6 +101,16 @@ func BenchmarkRecoveryCheckpoint_560Msgs(b *testing.B) { benchmarkRecoveryCheckp
 // 560-message case.
 func BenchmarkRecoveryCheckpoint_2000Msgs(b *testing.B) { benchmarkRecoveryCheckpoint(b, 2000) }
 
+// BenchmarkRecoveryCheckpointPastCacheLimit_2000Msgs is a round of a run whose
+// history is larger than the memory for finished lists. It costs what a round
+// below the limit costs. Such a run encoded and read back its whole history
+// each round: 250 ms at 166 MB.
+func BenchmarkRecoveryCheckpointPastCacheLimit_2000Msgs(b *testing.B) {
+	recoveryLists = newRecoveryListMemory(1 << 20)
+	b.Cleanup(forgetRecoveryLists)
+	benchmarkRecoveryCheckpoint(b, 2000)
+}
+
 func benchmarkRecoveryCheckpoint(b *testing.B, history int) {
 	bench := newCheckpointBench(b, history)
 	bench.recoveryRound()

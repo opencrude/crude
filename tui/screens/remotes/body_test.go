@@ -109,14 +109,14 @@ func TestPairingGridAndControlsSurviveResize(t *testing.T) {
 		p.w, p.h = size[0], size[1]
 		p.host.Resize(p.w, p.h)
 		text := p.text()
-		if !strings.Contains(text, "Copy link") || !strings.Contains(text, "Stop") || !strings.Contains(text, "5:00") || p.pair.Link() != link {
+		if !strings.Contains(text, "Copy link") || !strings.Contains(text, "Cancel") || !strings.Contains(text, "5:00") || p.pair.Link() != link {
 			t.Fatalf("missing action or timer at %v:\n%s", size, text)
 		}
 		if p.w >= 42 && p.h >= 27 {
 			if !strings.Contains(text, "Dark QR") || !strings.Contains(text, strings.Repeat("█", 41)) || !strings.Contains(text, "▄") || !strings.Contains(text, "▀") {
 				t.Fatalf("incomplete code at %v:\n%s", size, text)
 			}
-		} else if strings.Contains(text, "Dark QR") || strings.Contains(text, "██") || !strings.Contains(text, "192.168.1.20") {
+		} else if strings.Contains(text, "Dark QR") || strings.Contains(text, "██") || !strings.Contains(text, "Details") {
 			t.Fatalf("incomplete link fallback:\n%s", text)
 		}
 	}
@@ -129,6 +129,9 @@ func TestPairingScanColorsNeverRestartPairing(t *testing.T) {
 	state := PairState{Local: true, Loaded: true, View: coreprotocol.RemoteAccessView{Config: coreprotocol.RemoteAccessConfig{Enabled: true}, URL: link, Pairing: coreprotocol.RemotePairing{Open: true, ExpiresAt: now.Add(time.Minute)}}}
 	p.pair.SetState(state, now)
 	grid := p.pair.qr
+	if grid == nil || !grid.FieldState().ReadOnly {
+		t.Fatal("missing read-only QR code")
+	}
 	for _, label := range []string{"Dark QR", "Light QR"} {
 		rows := strings.Split(p.text(), "\n")
 		var clicked bool
@@ -149,14 +152,14 @@ func TestPairingScanColorsNeverRestartPairing(t *testing.T) {
 
 func TestBothScreensShowTheSameOrderedCode(t *testing.T) {
 	now := time.Now()
-	emoji := []string{"🐶", "🐱", "🦁", "🐻", "🐼", "🐨", "🐯"}
-	names := []string{"Dog", "Cat", "Lion", "Bear", "Panda", "Koala", "Tiger"}
+	emoji := []string{"🐶", "🐱", "🦁", "🐻"}
+	names := []string{"Dog", "Cat", "Lion", "Bear"}
 	for _, section := range []string{"add", "pair"} {
 		p := newRemotesPanel(t, 32, 24, map[string]bool{section: true})
-		p.add.ShowComparison(testPin, emoji, names)
+		p.add.ShowComparison(testPin, emoji, names, true)
 		p.pair.SetState(PairState{Local: true, Loaded: true, View: coreprotocol.RemoteAccessView{URL: "https://studio", Fingerprint: testPin, Config: coreprotocol.RemoteAccessConfig{Enabled: true}, Pairing: coreprotocol.RemotePairing{Open: true, ExpiresAt: now.Add(time.Minute), Requests: []coreprotocol.RemotePairingRequest{{ID: "first", Name: "Laptop", Emoji: emoji, EmojiNames: names}}}}}, now)
 		text := p.text()
-		if !strings.Contains(text, strings.Join(emoji, " ")) || !strings.Contains(text, "Tiger") || !strings.Contains(text, "Host identity") || !strings.Contains(text, map[string]string{"add": "They match", "pair": "Accept"}[section]) {
+		if !strings.Contains(strings.Join(strings.Fields(text), " "), strings.Join(emoji, " ")) || !strings.Contains(text, "Bear") || !strings.Contains(text, "Details") || !strings.Contains(text, "They match") || !strings.Contains(text, "They don't match") {
 			t.Fatalf("%s obscured a decision or its proof:\n%s", section, text)
 		}
 	}
@@ -166,14 +169,14 @@ func TestPairingShowsOnlyTheDeviceItWillDecide(t *testing.T) {
 	p := newRemotesPanel(t, 35, 24, map[string]bool{"pair": true})
 	now := time.Now()
 	requests := []coreprotocol.RemotePairingRequest{
-		{ID: "one", Name: "Phone", Emoji: strings.Fields("🐶 🐱 🦁 🐴 🐷 🐘 🐰")},
-		{ID: "two", Name: "Laptop", Emoji: strings.Fields("🍎 🍓 🌽 🍕 🎂 🍩 🍇")},
+		{ID: "one", Name: "Phone", Emoji: strings.Fields("🐶 🐱 🦁 🐴")},
+		{ID: "two", Name: "Laptop", Emoji: strings.Fields("🍎 🍓 🌽 🍕")},
 	}
 	p.pair.SetState(PairState{Local: true, Loaded: true, View: coreprotocol.RemoteAccessView{Config: coreprotocol.RemoteAccessConfig{Enabled: true}, URL: "https://studio", Pairing: coreprotocol.RemotePairing{Open: true, ExpiresAt: now.Add(time.Minute), Requests: requests}}}, now)
 	for i, shown := range requests {
 		other := requests[1-i]
 		frame := p.text()
-		if !strings.Contains(frame, shown.Name) || !strings.Contains(frame, strings.Join(shown.Emoji, " ")) || strings.Contains(frame, other.Name) || strings.Contains(frame, other.Emoji[0]) || !strings.Contains(frame, "Next device") {
+		if !strings.Contains(frame, shown.Name) || !strings.Contains(strings.Join(strings.Fields(frame), " "), strings.Join(shown.Emoji, " ")) || strings.Contains(frame, other.Name) || strings.Contains(frame, other.Emoji[0]) || !strings.Contains(frame, "Next device") {
 			t.Fatal(frame)
 		}
 		if _, ok := p.pair.actions.ButtonBounds(ActionHostAccept + shown.ID); !ok {

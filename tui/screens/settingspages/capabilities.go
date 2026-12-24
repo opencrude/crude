@@ -20,9 +20,19 @@ type CapabilityRequestMsg struct {
 	Target   *Model
 	Action   capability.Action
 	Sequence uint64
-	// Supersedes is a still-running live search this request replaces; the
-	// host cancels it so only the newest query reaches the network.
+	// Supersedes is a running read this request replaces. With no new
+	// sequence this only cancels the read, e.g. Back from a public result.
 	Supersedes uint64
+}
+
+// CurrentDetails reports whether an asynchronously delivered request still
+// belongs to the selected card. Back can arrive before its command runs.
+func (msg CapabilityRequestMsg) CurrentDetails() bool {
+	if msg.Target == nil {
+		return false
+	}
+	action, ok := msg.Target.capabilityRequests[msg.Sequence]
+	return ok && action.Operation == "details" && action.Kind == msg.Action.Kind && action.ID == msg.Action.ID
 }
 
 // CapabilitySearchTickMsg fires after the live-search quiet period. Only the
@@ -34,6 +44,7 @@ type CapabilitySearchTickMsg struct {
 
 type CapabilityResultMsg struct {
 	Target              *Model
+	Layout              *CatalogLayout
 	Snapshot            capability.Snapshot
 	Entries             []capability.Entry
 	Content             string
@@ -104,7 +115,7 @@ func (m *Model) applyCapabilityResult(result CapabilityResultMsg) {
 	if result.Snapshot.Generation >= m.capabilitySnapshot.Generation && result.Snapshot.Generation != 0 {
 		m.SetCapabilitySnapshot(result.Snapshot)
 	}
-	if (result.Err == nil || len(result.Entries) > 0) && (action.Operation == "search" || action.Operation == "discover") {
+	if (result.Err == nil || len(result.Entries) > 0) && action.Operation == "discover" && action.Arguments["for"] == "" {
 		m.capabilityDiscovery[action.Kind] = slices.Clone(result.Entries)
 		if m.capabilityDiscoveryQuery == nil {
 			m.capabilityDiscoveryQuery = make(map[capability.Kind]capability.Action)
@@ -121,17 +132,35 @@ func (m *Model) applyCapabilityResult(result CapabilityResultMsg) {
 	m.capabilityResult = &result
 }
 
+// auxiliaryCapability reports a request that runs beside another one.
+func auxiliaryCapability(operation string) bool {
+	return operation == "snapshot" || operation == "auth-return" || operation == "open-auth-url"
+}
+
+// supersedes reports a request that replaces the running one: only the newest
+// search and the newest file matter.
+func (m *Model) supersedesCapability(operation string) bool {
+	if m.capabilityPending != nil && m.capabilityPending.Operation == "details" && operation != "cancel" && !auxiliaryCapability(operation) {
+		return true // publisher information never delays an install or a newer search
+	}
+	return m.capabilityPending != nil && m.capabilityPending.Operation == operation && (operation == "discover" || operation == "read-file")
+}
+
+// capabilityBusy reports that operation has to wait for the running request.
+func (m *Model) capabilityBusy(operation string) bool {
+	return m.capabilityPending != nil && operation != "cancel" && !auxiliaryCapability(operation) && !m.supersedesCapability(operation)
+}
+
 func (m *Model) requestCapability(action capability.Action) (uint64, tea.Cmd) {
-	auxiliary := action.Operation == "snapshot" || action.Operation == "auth-return" || action.Operation == "open-auth-url"
-	// A newer live search replaces an older one instead of queueing behind it.
+	auxiliary := auxiliaryCapability(action.Operation)
+	if m.capabilityBusy(action.Operation) {
+		return 0, nil
+	}
 	supersedes := uint64(0)
-	if m.capabilityPending != nil && m.capabilityPending.Operation == "discover" && action.Operation == "discover" {
+	if m.supersedesCapability(action.Operation) {
 		supersedes = m.capabilitySequence
 		delete(m.capabilityRequests, supersedes)
 		m.capabilityPending = nil
-	}
-	if m.capabilityPending != nil && action.Operation != "cancel" && !auxiliary {
-		return 0, nil
 	}
 	encoded, err := json.Marshal(action)
 	if err != nil {
@@ -171,18 +200,18 @@ func (m *Model) capabilityScope() capability.Scope {
 
 func (m *Model) buildAcquisitionForm() *ui.FormModel {
 	settings := m.capabilities.Acquisition
-	selection := ui.SegmentedFieldState("capability-automatic-selection", "Use installed", []ui.FormOption{{ID: "on", Label: "When relevant"}, {ID: "off", Label: "Only when asked"}}, settings.AutomaticSelection,
-		"Use relevant installed capabilities; never installs or grants new access.")
-	mode := ui.SegmentedFieldState("capability-acquisition-mode", "Install new", []ui.FormOption{{ID: "manual", Label: "Never"}, {ID: "ask", Label: "Ask first"}, {ID: "automatic", Label: "Within approved sources"}}, settings.Mode,
-		"Agent installs only. Manual installs still work. No new access is granted.")
+	selection := ui.SegmentedFieldState("capability-automatic-selection", "Use installed ones", []ui.FormOption{{ID: "on", Label: "When relevant"}, {ID: "off", Label: "Only when asked"}}, settings.AutomaticSelection,
+		"An agent can start using a skill or MCP server that you have.")
+	mode := ui.SegmentedFieldState("capability-acquisition-mode", "Install new ones", []ui.FormOption{{ID: "manual", Label: "Never"}, {ID: "ask", Label: "Ask first"}, {ID: "automatic", Label: "Approved sources"}}, settings.Mode,
+		"For installs that an agent asks for. You can always install one yourself.")
 	return formModel(
-		ui.SeparatorFieldState("capability-selection", "Selection and approval"), selection, mode,
+		ui.SeparatorFieldState("capability-selection", "What agents may do"), selection, mode,
 		&ui.FieldState{ID: "capability-sources", Label: "Sources and trust", Type: ui.FieldNav, Target: "settings.capability.sources", Columns: []string{"Registries and repositories"}, Description: "Where Skills and MCP search, and which sources are trusted."},
-		ui.SeparatorFieldState("capability-budgets", "Optional limits"),
-		capabilityIntField("capability-timeout", "Install timeout", "seconds", int64(settings.TimeoutSeconds), 0, math.MaxInt64/int64(time.Second), "Time allowed for a skill download. Use 0 for no limit."),
-		capabilityIntField("capability-download-bytes", "Skill download", "MiB", settings.MaxDownloadBytes/mebibyte, 0, math.MaxInt64/mebibyte, "Limit skill downloads and extracted files. Use 0 for no limit."),
-		capabilityIntField("capability-max-tools", "Tools per request", "max", int64(settings.MaxTools), 0, math.MaxInt, "Limit the MCP tools in each request. Use 0 for no limit."),
-		capabilityIntField("capability-schema-bytes", "Tool schema size", "KiB", int64(settings.MaxSchemaBytes)/1024, 0, math.MaxInt/1024, "Limit the MCP input schemas in each request. Use 0 for no limit."),
+		ui.SeparatorFieldState("capability-budgets", "Limits"),
+		capabilityIntField("capability-timeout", "Time per install", "seconds", int64(settings.TimeoutSeconds), 0, math.MaxInt64/int64(time.Second), "0 is no limit."),
+		capabilityIntField("capability-download-bytes", "Largest skill", "MiB", settings.MaxDownloadBytes/mebibyte, 0, math.MaxInt64/mebibyte, "With the files in it. 0 is no limit."),
+		capabilityIntField("capability-max-tools", "Tools per request", "max", int64(settings.MaxTools), 0, math.MaxInt, "More tools cost more tokens. 0 is no limit."),
+		capabilityIntField("capability-schema-bytes", "Tool text per request", "KiB", int64(settings.MaxSchemaBytes)/1024, 0, math.MaxInt/1024, "The descriptions of MCP tools in each request. 0 is no limit."),
 	)
 }
 

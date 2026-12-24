@@ -50,17 +50,26 @@ func TestFilePickerKeyboardFilterPasteAndTypedResults(t *testing.T) {
 
 func TestFilePickerFilterNeverUsesStaleTextSelectionAfterMouseEdit(t *testing.T) {
 	screen, host := pickerHost(t, ModeFile)
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			t.Fatalf("picker filter panicked after mouse selection edit: %v", recovered)
-		}
-	}()
 	host.Handle(tea.KeyPressMsg{Code: 'a', Text: "a"})
-	host.Handle(tea.MouseClickMsg{X: 2, Y: 0, Button: tea.MouseLeft})
+	// A press just past the letter starts a zero-width drag selection.
+	r := screen.filter.Bounds()
+	host.Handle(tea.MouseClickMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
+	edit := screen.filter.field.Edit()
+	if host.Focused() != FilterID || !host.HasPointerCapture() || edit.Cursor() != 1 || edit.HasSelection() {
+		t.Fatalf("filter press: focus=%q capture=%v cursor=%d selection=%q", host.Focused(), host.HasPointerCapture(), edit.Cursor(), edit.SelectedText())
+	}
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyBackspace})
-	host.Handle(tea.KeyPressMsg{Code: 'p', Text: "p"})
-	if screen == nil {
-		t.Fatal("picker screen unexpectedly nil")
+	if edit.Value() != "" || edit.Cursor() != 0 || edit.HasSelection() {
+		t.Fatalf("after backspace: value=%q cursor=%d selection=%q", edit.Value(), edit.Cursor(), edit.SelectedText())
+	}
+	host.Handle(tea.KeyPressMsg{Code: 'b', Text: "b"})
+	host.Handle(tea.MouseReleaseMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
+	if edit.Value() != "b" || edit.Cursor() != 1 || edit.HasSelection() || host.HasPointerCapture() || screen.VisibleCount() != 1 {
+		t.Fatalf("after retyping: value=%q cursor=%d selection=%q capture=%v visible=%d", edit.Value(), edit.Cursor(), edit.SelectedText(), host.HasPointerCapture(), screen.VisibleCount())
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if selected := screen.SelectedPaths(); len(selected) != 1 || selected[0] != pickerPath("b.txt") {
+		t.Fatalf("activation used a stale filter: selected=%v", selected)
 	}
 }
 
@@ -373,5 +382,44 @@ func TestPickerFollowsLiveIconPreferenceWithoutResettingNavigation(t *testing.T)
 				t.Fatalf("width %d: changed location or lost controls:\n%s", width, text)
 			}
 		}
+	}
+}
+
+// A finger on a phone gets the phone picker: the search bar and the
+// folders as touch rows with no Places, Sort or New folder controls (they
+// are in the list's menu), and a tap goes into a folder at once.
+func TestFolderPickerOnAPhoneDrillsDownWithTouchRows(t *testing.T) {
+	th := theme.DefaultDark()
+	screen := New(th)
+	screen.Open(pickerPath(""), ModeFolder, pickerEntries())
+	component := ui.NewComponentWidget(th, screen, 44, 40)
+	screen.SetFocusHandler(component.Focus)
+	host := component.Host()
+	host.SetCoarsePointer(true)
+	host.Resize(44, 40)
+	host.Layout()
+	if got := screen.tree.tree.Pitch(); got != ui.PhoneTargetRows {
+		t.Fatalf("a folder takes %d rows on a phone, want %d", got, ui.PhoneTargetRows)
+	}
+	for _, c := range []ui.Component{screen.sort, screen.newFolder, screen.drives} {
+		if !c.Bounds().Empty() {
+			t.Fatalf("%s shows on a phone at %+v", c.ID(), c.Bounds())
+		}
+	}
+	if filter := screen.filter.Bounds(); filter.H != ui.PhoneTargetRows || filter.W != 44 {
+		t.Fatalf("the search bar is %+v, want the width and a touch target's height", filter)
+	}
+	list, ok := host.ScreenRect(ListID)
+	if !ok || list.Empty() {
+		t.Fatal("the folder list is not on screen")
+	}
+	first := screen.model.VisibleNodeAt(screen.model.ScrollOffset())
+	if first == nil || !first.IsDir {
+		t.Fatal("the list has no folder to tap")
+	}
+	// Any line of the touch row goes into the folder.
+	result := host.Handle(tea.MouseClickMsg{X: list.X + 4, Y: list.Y + ui.PhoneTargetRows - 1, Button: tea.MouseLeft})
+	if nav := commandMessage[NavigateMsg](t, result); nav.Path != first.Path {
+		t.Fatalf("the tap went to %q, want %q", nav.Path, first.Path)
 	}
 }

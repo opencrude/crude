@@ -3,6 +3,7 @@ package workspace
 import (
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -303,5 +304,20 @@ func TestAutomaticCompactionBoundaryFieldsMatchLiveAndResumed(t *testing.T) {
 		live.LifecycleCompleted != resumed.LifecycleCompleted ||
 		live.Content != resumed.Content || live.Role != resumed.Role {
 		t.Fatalf("live=%+v resumed=%+v", live, resumed)
+	}
+	const audit = `{"reason":"context reached the configured 90%","configured_percent":90,"input_limit":930368,"peak_growth":5110,"peak_correction":177628,"summary_tokens":2000,"runtime_tokens":300,"settled_commands":398}`
+	data["after_tokens"], data["audit"] = 2300, audit
+	state.ApplyEvent(agentstate.Event{Type: "context_compacted", Data: data})
+	live = state.Messages.Messages()[0]
+	resumed = compactionRecordView(sessiondb.CompactionRecord{
+		OperationID: "compact-auto", State: sessiondb.CompactionCompleted, AfterTokens: 2300, Audit: audit,
+	})
+	for _, want := range []string{"configured 90%", "930368", "5110", "+177628", "Summary: 2000", "398"} {
+		if !strings.Contains(live.Content, want) || live.Content != resumed.Content {
+			t.Fatalf("missing %q: live=%q resumed=%q", want, live.Content, resumed.Content)
+		}
+	}
+	if strings.Contains(live.Content, "peak_growth") || strings.Contains(live.Content, "Tools: 0") {
+		t.Fatal("exposed raw or empty diagnostics", live.Content)
 	}
 }

@@ -9,6 +9,13 @@ import (
 	"crude/tui/ui"
 )
 
+// Keep the measurement pass only until this message has finished layout.
+// A cache eviction cannot undo a completed measurement.
+type pictureMessage struct {
+	layout  *markdownlive.ReadLayout
+	pending bool
+}
+
 // replyRows uses the same block layout for completed stream prefixes,
 // finished replies and hydrated messages. Thinking has its own budgeted path.
 func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
@@ -46,10 +53,13 @@ func (c renderContext) replyRows(source, id string) ([]PaintLine, bool) {
 	if entry.read == nil {
 		entry.read = markdownlive.ParseRead(presentPlan(replyBody(source), true))
 	}
-	reader := markdownlive.Reader{Labels: labels, Pictures: pictures}
+	reader := markdownlive.Reader{Labels: labels, Pictures: pictures, Layout: c.pictureLayout}
+	if reader.Layout == nil {
+		reader.Layout = entry.read.Layout()
+	}
 	rows, used, pending := reader.Read(entry.read, c.contentWidth)
 	if used && c.notePictures != nil && id != "" {
-		c.notePictures(id, pending)
+		c.notePictures(id, pictureMessage{reader.Layout, pending})
 	}
 	result := documentRows(rows, c.contentWidth, rendering.MarkdownLinks{}, entry.reply)
 	if cached {

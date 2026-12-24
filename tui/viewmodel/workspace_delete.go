@@ -100,7 +100,7 @@ func (p *workspaceDeletePrompt) Children() []ui.Component {
 func (p *workspaceDeletePrompt) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
 	p.title.Layout(ctx, ui.Rect{W: r.W, H: min(1, r.H)})
-	h := min(r.H, p.actions.PreferredHeightAtWidth(r.W))
+	h := min(r.H, p.actions.HeightAt(ctx, r.W, r.H))
 	p.detail.Layout(ctx, ui.Rect{Y: min(2, r.H), W: r.W, H: max(0, r.H-3-h)})
 	// A destructive action must not be reachable when its label cannot fit.
 	p.actions.SetEnabled("delete", p.deleteReady && !p.busy && r.W >= rendering.VisibleWidth("[ Delete workspace ]  [ Cancel ]"))

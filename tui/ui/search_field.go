@@ -26,6 +26,7 @@ type SearchField struct {
 	field      *TextField
 	debounce   time.Duration
 	generation uint64
+	bar        searchBar
 }
 
 // TextEditor returns the single-line editor this search field owns
@@ -41,6 +42,7 @@ func NewSearchField(id ComponentID, tokens *TokenSet) *SearchField {
 		Base:     NewBase(id),
 		field:    NewSearchInput(id, tokens),
 		debounce: 120 * time.Millisecond,
+		bar:      searchBar{},
 	}
 	s.field.SetBackgroundColor(FilterSurface(tokens))
 	return s
@@ -53,7 +55,7 @@ func (s *SearchField) SetTokens(tokens *TokenSet) {
 }
 
 // SetPrompt configures the visual prompt.
-func (s *SearchField) SetPrompt(prompt string) { s.field.SetPrompt(prompt) }
+func (s *SearchField) SetPrompt(prompt string) { s.bar.setPrompt(s.field, prompt) }
 
 // SetPromptPlacement puts the prompt at the start or end of the field.
 func (s *SearchField) SetPromptPlacement(p PromptPlacement) { s.field.SetPromptPlacement(p) }
@@ -118,19 +120,23 @@ func (s *SearchField) Measure(ctx LayoutContext, cs Constraints) Size {
 	return s.field.Measure(ctx, cs)
 }
 
+// Layout gives a finger a search bar when the owner grants a touch
+// target's height (searchBar).
 func (s *SearchField) Layout(ctx LayoutContext, r Rect) {
 	s.SetBounds(r)
-	s.field.Layout(ctx, Rect{W: r.W, H: r.H})
+	s.bar.layout(ctx, s.field, r)
 }
 
+// Paint draws the bar's shape, then the field.
 func (s *SearchField) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
 	r := s.Bounds()
+	s.bar.paint(buf, originX, originY, r, s.field)
 	s.field.Paint(buf, originX+r.X, originY+r.Y, ctx)
 }
 
 func (s *SearchField) Handle(ctx EventContext, evt Event) EventResult {
 	before := s.Value()
-	result := s.field.Handle(ctx, evt)
+	result := s.field.Handle(s.bar.local(ctx, evt), evt)
 	if s.Value() != before {
 		result.Cmd = combineCmd(result.Cmd, s.Schedule())
 	}

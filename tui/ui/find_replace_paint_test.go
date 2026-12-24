@@ -55,137 +55,78 @@ func TestFindReplaceFramePaintsValueViaNativeTextField(t *testing.T) {
 	}
 }
 
-// TestFindReplaceFramePaintsVSCodeLayout pins the chrome-clean composition:
-// no in-field "Find: "/"Replace: " labels, no chevron affordances, no hint
-// row, no bordered filter row; the find value leads its line ("needle ×
-// Aa ab .*": input first, glyph + pills at the trailing edge), the replace
-// input is full width, and replace mode gives the counter its own row above
-// the action bar.
-func TestFindReplaceFramePaintsVSCodeLayout(t *testing.T) {
+// findRows paints the window at width and returns its rows.
+func findRows(spec FindReplaceFrameSpec, width int) (*ComponentWidget, []string) {
 	th := theme.DefaultDark()
 	th.Tree.Config.UseNerdFont = new(false)
-	cw := BuildFindReplaceFrame(th, FindReplaceFrameSpec{
-		FindValue:    "trimmed",
-		ReplaceValue: "re",
-		ReplaceMode:  true,
-		MatchCount:   7,
-		CurrentIdx:   1,
-		Width:        60,
-	})
-
-	w, h := cw.Measure(60, 12)
-	surf := surface.NewSurface("fr-vscode", w, h, cell.TransparentBlank())
+	spec.Width = width
+	cw := BuildFindReplaceFrame(th, spec)
+	w, h := cw.Measure(width, 24)
+	surf := surface.NewSurface("find", w, h, cell.TransparentBlank())
 	cw.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
-	got := plainAll(surf)
+	return cw, strings.Split(strings.TrimRight(plainAll(surf), "\n"), "\n")
+}
 
-	for _, banned := range []string{"Find:", "Replace:", "›", "⌄", "enter next", "esc close", "type to search"} {
-		if strings.Contains(got, banned) {
-			t.Fatalf("VSCode layout must not paint %q:\n%s", banned, got)
-		}
+// Find has one row: the text, the filters, the count and the steps. Replace
+// adds a row with the same columns, so that the window grows down and nothing
+// in it moves. A narrow pane puts the controls below their field.
+func TestFindWindowRows(t *testing.T) {
+	spec := FindReplaceFrameSpec{FindValue: "trimmed", ReplaceValue: "other", CanReplace: true, MatchCount: 7, CurrentIdx: 1}
+	find, rows := findRows(spec, 90)
+	if len(rows) != 3 || !inOrder(rows[1], "trimmed", "Aa", "ab", ".*", "->", "2 of 7", "↑", "↓") {
+		t.Fatalf("Find:\n%s", strings.Join(rows, "\n"))
 	}
-	for _, want := range []string{"trimmed", "re", "Aa", "ab", ".*", "2 of 7", "[ Replace ]", "[ Replace All ]", "[ ↑ ]", "[ ↓ ]", "×", "->"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("VSCode layout missing %q:\n%s", want, got)
-		}
+	spec.ReplaceMode = true
+	replace, both := findRows(spec, 90)
+	if len(both) != 5 || both[1] != rows[1] || !inOrder(both[3], "other", "[ Replace ]", "[ Replace all ]") {
+		t.Fatalf("Replace:\n%s", strings.Join(both, "\n"))
 	}
-
-	// Structural pins: the find value leads its line with the ⌕ glyph and
-	// Aa/ab/.* pills at the trailing edge; the replace value starts the
-	// next content line (full width); the counter has its own row above
-	// the action bar in replace mode.
-	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
-	if len(lines) < 8 {
-		t.Fatalf("replace form too short:\n%s", got)
-	}
-	findLine := lines[1]
-	if !strings.Contains(findLine, "Aa") || !strings.Contains(findLine, "trimmed") {
-		t.Fatalf("find row must paint the Aa/ab/.* pills after the find value:\n%s", got)
-	}
-	if i, j := strings.Index(findLine, "trimmed"), strings.Index(findLine, "Aa"); j < i {
-		t.Fatalf("pills must trail the find value on the same line:\n%s", got)
-	}
-	replaceLine := lines[3]
-	if !strings.Contains(replaceLine, "re") || strings.Contains(replaceLine, "Aa") {
-		t.Fatalf("replace input must be full width (no pills on its line):\n%s", got)
-	}
-	// Counter row: its own line above the bar (two rows above the border).
-	counterLine := lines[len(lines)-4]
-	if !strings.Contains(counterLine, "2 of 7") {
-		t.Fatalf("replace mode counter must own its row:\n%s", got)
-	}
-	if strings.Contains(counterLine, "[ Replace ]") || strings.Contains(counterLine, "[ ↑ ]") {
-		t.Fatalf("counter row must not carry buttons:\n%s", got)
-	}
-	buttonsLine := lines[len(lines)-2]
-	if !strings.Contains(buttonsLine, "[ Replace ]") || !strings.Contains(buttonsLine, "[ ↑ ]") {
-		t.Fatalf("replace mode action bar must paint below the counter row:\n%s", got)
+	if a, _ := FindReplaceActionBounds(find, "find.next"); a.Empty() {
+		t.Fatal("no Next")
+	} else if b, _ := FindReplaceActionBounds(replace, "find.next"); a != b {
+		t.Fatalf("Next moved from %+v to %+v", a, b)
 	}
 
-	// Find mode drops the replace field, its buttons, and the counter row
-	// (the counter shares the action row there).
-	findOnly := BuildFindReplaceFrame(th, FindReplaceFrameSpec{
-		FindValue: "x", MatchCount: 1, CurrentIdx: 0, Width: 44,
-	})
-	w2, h2 := findOnly.Measure(44, 12)
-	surf2 := surface.NewSurface("fr-find", w2, h2, cell.TransparentBlank())
-	findOnly.Render(surf2, &wm.RenderContext{Theme: th, Focused: true})
-	gotFind := plainAll(surf2)
-	if h2 != 5 {
-		t.Fatalf("find form measured h=%d, want 5 for find-row+gap+buttons", h2)
+	_, narrow := findRows(spec, 50)
+	if len(narrow) != 7 || !strings.Contains(narrow[1], "trimmed") || !inOrder(narrow[2], "Aa", "ab", ".*", "2 of 7", "↑", "↓") ||
+		!strings.Contains(narrow[4], "other") || !inOrder(narrow[5], "[ Replace ]", "[ Replace all ]") {
+		t.Fatalf("narrow:\n%s", strings.Join(narrow, "\n"))
 	}
-	for _, banned := range []string{"Replace", "[ Replace All ]"} {
-		if strings.Contains(gotFind, banned) {
-			t.Fatalf("find mode must not paint %q:\n%s", banned, gotFind)
+	for name, form := range map[string][]string{"find": rows, "replace": both, "narrow": narrow} {
+		if !strings.HasPrefix(form[len(form)-1], "╰") {
+			t.Fatalf("the last row of %s is not its border", name)
 		}
-	}
-	if !strings.Contains(gotFind, "[ ↑ ]") || !strings.Contains(gotFind, "[ ↓ ]") {
-		t.Fatalf("find mode must keep the ↑/↓ pair:\n%s", gotFind)
-	}
-	// The find-mode counter shares the action row (compact bar leaves room).
-	if !strings.Contains(gotFind, "1 of 1") {
-		t.Fatalf("find mode counter must share the action row:\n%s", gotFind)
 	}
 }
 
-// TestFindReplaceFrameMeasuresHeightPerMode pins the smooth Ctrl+F ↔ Ctrl+H
-// transform: the frame measures its own height from the tree, so replace
-// is exactly four rows taller than find (the replace row and the dedicated
-// counter row, each with its gap). The window must adopt the measured
-// height, never clip the button row or leave blank rows.
-func TestFindReplaceFrameMeasuresHeightPerMode(t *testing.T) {
-	th := theme.DefaultDark()
-	th.Tree.Config.UseNerdFont = new(false)
-	find := BuildFindReplaceFrame(th, FindReplaceFrameSpec{
-		FindValue: "x", MatchCount: 1, CurrentIdx: 0, Width: 60,
-	})
-	replace := BuildFindReplaceFrame(th, FindReplaceFrameSpec{
-		FindValue: "x", ReplaceValue: "y", ReplaceMode: true,
-		MatchCount: 1, CurrentIdx: 0, Width: 60,
-	})
-	fw, fh := find.Measure(60, 14)
-	rw, rh := replace.Measure(60, 14)
-	if fw != rw {
-		t.Fatalf("widths differ across transform: find=%d replace=%d", fw, rw)
+// A document that cannot change offers no Replace. A long message has a row of
+// its own, and the steps wait for a match.
+func TestFindWindowStates(t *testing.T) {
+	cw, rows := findRows(FindReplaceFrameSpec{FindValue: "(", Error: "missing closing )", CurrentIdx: -1}, 90)
+	if len(rows) != 4 || strings.Contains(rows[1], "->") || !strings.Contains(rows[2], "Not a valid pattern: missing closing )") {
+		t.Fatalf("a bad pattern:\n%s", strings.Join(rows, "\n"))
 	}
-	if rh-fh != 4 {
-		t.Fatalf("replace must be 4 rows taller than find (replace+gap, counter+gap): find=%d replace=%d", fh, rh)
+	if FindReplaceButtonEnabled(cw, "find.next") {
+		t.Fatal("Next works without a match")
 	}
+	if _, rows := findRows(FindReplaceFrameSpec{FindValue: "x", CurrentIdx: -1}, 90); !strings.Contains(rows[1], "No results") {
+		t.Fatalf("no match:\n%s", rows[1])
+	}
+	if _, rows := findRows(FindReplaceFrameSpec{CurrentIdx: -1}, 90); strings.Contains(rows[1], "No results") {
+		t.Fatalf("an empty search has a result:\n%s", rows[1])
+	}
+}
 
-	// Both painted surfaces end on the button row: no clipped border text,
-	// no trailing blank row.
-	for name, cw := range map[string]*ComponentWidget{"find": find, "replace": replace} {
-		w, h := cw.Measure(60, 14)
-		surf := surface.NewSurface("fr-"+name, w, h, cell.TransparentBlank())
-		cw.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
-		got := plainAll(surf)
-		if !strings.Contains(got, "[ ↓ ]") {
-			t.Fatalf("%s form clipped its button row:\n%s", name, got)
+// inOrder reports that row has the words one after the other.
+func inOrder(row string, words ...string) bool {
+	for _, word := range words {
+		i := strings.Index(row, word)
+		if i < 0 {
+			return false
 		}
-		lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
-		if last := lines[len(lines)-1]; !strings.HasPrefix(last, "╰") {
-			t.Fatalf("%s form last row is not the border (blank-row leak):\n%s", name, got)
-		}
+		row = row[i+len(word):]
 	}
+	return true
 }
 
 // plainAll joins every row of the surface into one plain-text blob.

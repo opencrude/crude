@@ -1,9 +1,14 @@
 package editor
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
+	"crude/tui/cell"
+	"crude/tui/surface"
 	"crude/tui/theme"
+	"crude/tui/ui"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,13 +21,13 @@ func TestSearch_LiteralSubstring(t *testing.T) {
 	ed.buf.invalidateCache()
 
 	ed.SetQuery("hello")
-	if got := len(ed.Search().Matches); got != 2 {
+	if got := ed.Search().MatchCount(); got != 2 {
 		t.Fatalf("want 2 matches, got %d", got)
 	}
-	if got := ed.Search().Matches[0].Start; got != (Position{Line: 0, Col: 0}) {
+	if got := ed.Search().matchAt(0).Start; got != (Position{Line: 0, Col: 0}) {
 		t.Errorf("first match start = %v, want {0 0}", got)
 	}
-	if got := ed.Search().Matches[1].Start; got != (Position{Line: 0, Col: 12}) {
+	if got := ed.Search().matchAt(1).Start; got != (Position{Line: 0, Col: 12}) {
 		t.Errorf("second match start = %v, want {0 12}", got)
 	}
 }
@@ -30,7 +35,7 @@ func TestSearch_LiteralSubstring(t *testing.T) {
 func TestSearchUnicodeCaseFoldKeepsOriginalByteOffsets(t *testing.T) {
 	ed := opsEditor(t, "unicode.txt", "Kelvin İST x éx")
 	require.Equal(t, 1, ed.SetQuery("kelvin"))
-	require.Equal(t, "Kelvin", ed.Search().Matches[0].Matched)
+	require.Equal(t, "Kelvin", ed.Search().matchAt(0).Matched)
 	ed.SetReplace("temperature")
 	ed.ReplaceCurrent()
 	require.Equal(t, "temperature İST x éx", ed.Value())
@@ -74,8 +79,8 @@ func TestSearchWholeWordUsesUnicodeAndCombiningCharacters(t *testing.T) {
 	ed := opsEditor(t, "search.txt", "é xé éx x")
 	ed.SetQuery("x")
 	ed.SetOptions(SearchOptions{WholeWord: true})
-	require.Len(t, ed.Search().Matches, 1)
-	require.Equal(t, Position{Col: 8}, ed.Search().Matches[0].Start)
+	require.Equal(t, 1, ed.Search().MatchCount())
+	require.Equal(t, Position{Col: 8}, ed.Search().matchAt(0).Start)
 }
 
 func TestSearch_CaseSensitive(t *testing.T) {
@@ -88,12 +93,12 @@ func TestSearch_CaseSensitive(t *testing.T) {
 
 	ed.SetQuery("hello")
 	// case-insensitive (default): all three match
-	if got := len(ed.Search().Matches); got != 3 {
+	if got := ed.Search().MatchCount(); got != 3 {
 		t.Fatalf("case-insensitive: want 3, got %d", got)
 	}
 	ed.SetOptions(SearchOptions{CaseSensitive: true})
 	// case-sensitive: only the lowercase "hello" matches
-	if got := len(ed.Search().Matches); got != 1 {
+	if got := ed.Search().MatchCount(); got != 1 {
 		t.Fatalf("case-sensitive: want 1, got %d", got)
 	}
 }
@@ -108,7 +113,7 @@ func TestSearch_WholeWord(t *testing.T) {
 
 	ed.SetQuery("foo")
 	ed.SetOptions(SearchOptions{WholeWord: true})
-	if got := len(ed.Search().Matches); got != 2 {
+	if got := ed.Search().MatchCount(); got != 2 {
 		t.Fatalf("whole word: want 2, got %d", got)
 	}
 }
@@ -123,7 +128,7 @@ func TestSearch_Regex(t *testing.T) {
 
 	ed.SetQuery(`[a-z]\d+`)
 	ed.SetOptions(SearchOptions{Regex: true})
-	if got := len(ed.Search().Matches); got != 4 {
+	if got := ed.Search().MatchCount(); got != 4 {
 		t.Fatalf("regex: want 4, got %d", got)
 	}
 }
@@ -137,7 +142,7 @@ func TestSearch_NextPrevWraps(t *testing.T) {
 	ed.buf.invalidateCache()
 
 	ed.SetQuery("x")
-	if got := len(ed.Search().Matches); got != 3 {
+	if got := ed.Search().MatchCount(); got != 3 {
 		t.Fatalf("want 3, got %d", got)
 	}
 	ed.Search().Next() // 0->1
@@ -163,7 +168,7 @@ func TestSearch_ReplaceCurrent(t *testing.T) {
 	ed.SetQuery("foo")
 	ed.SetReplace("BAZ")
 
-	if got := len(ed.Search().Matches); got != 2 {
+	if got := ed.Search().MatchCount(); got != 2 {
 		t.Fatalf("want 2 matches, got %d", got)
 	}
 	ed.Search().CurrentIdx = 0
@@ -179,7 +184,7 @@ func TestSearch_ReplaceCurrent(t *testing.T) {
 	if !ed.Modified() {
 		t.Errorf("editor should be modified after replace")
 	}
-	if got := len(ed.Search().Matches); got != 1 {
+	if got := ed.Search().MatchCount(); got != 1 {
 		t.Errorf("expected 1 remaining match, got %d", got)
 	}
 }
@@ -213,10 +218,10 @@ func TestSearch_MultilineMatches(t *testing.T) {
 	ed.buf.invalidateCache()
 
 	ed.SetQuery("line one")
-	if got := len(ed.Search().Matches); got != 2 {
+	if got := ed.Search().MatchCount(); got != 2 {
 		t.Fatalf("want 2, got %d", got)
 	}
-	if got := ed.Search().Matches[1].Start; got != (Position{Line: 2, Col: 0}) {
+	if got := ed.Search().matchAt(1).Start; got != (Position{Line: 2, Col: 0}) {
 		t.Errorf("second match line: got %v, want {2 0}", got)
 	}
 }
@@ -247,7 +252,107 @@ func TestSearchReplaceCurrentAdvancesFromChosenHit(t *testing.T) {
 	require.Equal(t, "x xx x", ed.Value())
 	m, ok := ed.Search().CurrentMatch()
 	require.True(t, ok)
-	require.Equal(t, 5, m.startOffset, "must advance beyond the replacement, not reset or match its own output")
+	require.Equal(t, 5, m.Start.Col, "must advance beyond the replacement, not reset or match its own output")
 	ed.Undo()
 	require.Equal(t, "x x x", ed.Value())
+}
+
+func TestSearchClosedReadsAndReopen(t *testing.T) {
+	ed := opsEditor(t, "find.txt", "a x x")
+	ed.ConfigureSearch("(x)", "$1!", SearchOptions{Regex: true})
+	ed.SetSearchOpen(false)
+	last := ed.Search().LastCompute
+	ed.InsertRune('x')
+	state := ed.Search()
+	require.False(t, state.Open)
+	require.Zero(t, state.MatchCount())
+	require.Equal(t, last, state.LastCompute)
+	require.Equal(t, "(x)", state.Query)
+	require.Equal(t, "$1!", state.Replace)
+	require.True(t, state.Options.Regex)
+	ed.ConfigureSearch(state.Query, state.Replace, state.Options)
+	require.Equal(t, 3, state.MatchCount())
+	require.Equal(t, 1, ed.CursorCol())
+	count, found := ed.PrevMatch()
+	require.True(t, found)
+	require.Equal(t, 3, count)
+	require.Equal(t, 5, ed.CursorCol())
+	ed.NextMatch()
+	require.Equal(t, 0, ed.CursorCol())
+	ed.ReplaceCurrent()
+	require.Equal(t, "x!a x x", ed.Value())
+	ed.Undo()
+	require.Equal(t, "xa x x", ed.Value())
+	require.Equal(t, 3, ed.Search().MatchCount())
+	ed.SetSearchOpen(false)
+	ed.SetSearchOpen(true)
+	require.Equal(t, 3, ed.Search().MatchCount(), "reopen without editing must restore the matches")
+}
+
+func TestSearchOrderedSourceEndpoints(t *testing.T) {
+	const source = "\t界e\u0301\u0308👨‍👩‍👧\r\n\n\tKx\n"
+	ed := opsEditor(t, "find.txt", source)
+	for _, query := range []string{`(?s).`, `^|$`, `\r\n\n\t(k)`, `\pM`} {
+		ed.ConfigureSearch(query, "", SearchOptions{Regex: true})
+		require.True(t, ed.Search().HasMatches())
+		for _, width := range []int{4, 8} {
+			ed.setTabWidth(width)
+			for i := range ed.Search().MatchCount() {
+				hit := ed.Search().matchAt(i)
+				span := ed.Search().spans.At(i)
+				require.Equal(t, source[span.Start:span.End], hit.Matched)
+				require.Equal(t, ed.buf.positionAtOffset(span.Start), hit.Start)
+				require.Equal(t, ed.buf.positionAtOffset(span.End), hit.End)
+			}
+		}
+	}
+}
+
+func BenchmarkSearchDense(b *testing.B) {
+	for _, hits := range []int{512, 4096} {
+		source := strings.Repeat("x,", hits) + "x"
+		b.Run(fmt.Sprint(hits), func(b *testing.B) {
+			ed := NewPreview(theme.DefaultDark(), "find.txt", source, 1)
+			defer ed.Close()
+			b.Run("open", func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					ed.ConfigureSearch(",", "", SearchOptions{})
+					if ed.Search().MatchCount() != hits {
+						b.Fatal("incomplete search")
+					}
+					ed.SetSearchOpen(false)
+				}
+			})
+			ed.ConfigureSearch(",", "", SearchOptions{})
+			b.Run("tab-width", func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					if ed.TabWidth() == 4 {
+						ed.setTabWidth(2)
+					} else {
+						ed.setTabWidth(4)
+					}
+				}
+			})
+			b.Run("paint", func(b *testing.B) {
+				surf := surface.NewSurface("ed", 80, 24, cell.TransparentBlank())
+				ed.Render(surf, ui.PaintContext{})
+				ed.PrevMatch()
+				ed.Render(surf, ui.PaintContext{})
+				b.ReportAllocs()
+				for b.Loop() {
+					ed.Render(surf, ui.PaintContext{})
+				}
+			})
+		})
+	}
+	b.Run("one-grapheme", func(b *testing.B) {
+		ed := NewPreview(theme.DefaultDark(), "find.txt", "a"+strings.Repeat("\u0301", 512), 1)
+		defer ed.Close()
+		b.ReportAllocs()
+		for b.Loop() {
+			ed.SetQuery("\u0301")
+		}
+	})
 }

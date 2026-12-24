@@ -104,6 +104,19 @@ func loadSite(static, dist fs.FS) siteFiles {
 	walk(dist, true)
 	add("icon.svg", assets.IconSVG, false)
 	add("icon-512.png", assets.IconPNG, false)
+	// A browser keeps the font it decoded for a URL across reloads, even
+	// after the file at that URL changes, and then draws icons the new
+	// build uses as empty boxes. The style sheet names each font with its
+	// content tag, so the font of a new build has a new URL.
+	if css, ok := s.files["crude.css"]; ok && !css.gzipped {
+		body := css.body
+		for name, file := range s.files {
+			if path.Ext(name) == ".woff2" {
+				body = bytes.ReplaceAll(body, []byte(`url("`+name+`")`), []byte(`url("`+name+`?v=`+file.etag+`")`))
+			}
+		}
+		add("crude.css", body, false)
+	}
 	s.complete = true
 	for _, name := range bundleFiles {
 		if _, ok := s.files[name]; !ok {

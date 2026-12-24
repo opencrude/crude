@@ -13,6 +13,24 @@ const (
 	resourceBarMinW    = 56
 )
 
+// rowsBlock lists resources, one below the other.
+func rowsBlock(rows []resourceRow, width int) block {
+	blk := block{kind: blockRows, rows: rows}
+	for _, row := range rows {
+		blk.h += resourceRowHeight(row, width)
+	}
+	return blk
+}
+
+// resourceRowHeight gives the context of a name its own line on a narrow page,
+// which has no room for it beside the values.
+func resourceRowHeight(row resourceRow, width int) int {
+	if row.detail != "" && width < resourceBarMinW {
+		return 2
+	}
+	return 1
+}
+
 func resourceColumnsWidth(w int, extra bool) int {
 	width := resourceValueWidth
 	if extra {
@@ -45,7 +63,9 @@ func paintResourceRow(p *painter, row resourceRow, x, y, w int, extra bool) {
 		labelFg = p.sevColor(row.sev)
 	}
 	end := p.text(x, y, left, row.label, labelFg, 0)
-	if row.detail != "" && end-x+3 < left {
+	if resourceRowHeight(row, w) > 1 {
+		p.text(x+2, y+1, w-2, row.detail, muted, 0)
+	} else if row.detail != "" && end-x+3 < left {
 		p.text(end, y, left-(end-x), "  "+row.detail, muted, 0)
 	}
 	cx := x + w - columns

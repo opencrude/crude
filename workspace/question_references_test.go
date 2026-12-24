@@ -13,7 +13,7 @@ import (
 // opens prompt attachments, before the session is ever reopened.
 func TestLiveQuestionResultKeepsAnswerAttachments(t *testing.T) {
 	state := agentstate.New("root", nil, nil)
-	state.ApplyEvent(agentstate.Event{Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1}})
+	state.ApplyEvent(agentstate.Event{Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "test-model"}})
 	state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{"internal_id": "call-1", "tool_id": "tool-1", "name": "question"}})
 	result := "Q1: Which window?\nA1: this one [Pasted IMG1]"
 	state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{
@@ -26,8 +26,8 @@ func TestLiveQuestionResultKeepsAnswerAttachments(t *testing.T) {
 			row = &message
 		}
 	}
-	if row == nil {
-		t.Fatal("the question has no tool row")
+	if row == nil || row.TurnGeneration != 1 {
+		t.Fatal("the question has no tool row for this turn")
 	}
 	if len(row.Attachments) != 1 || row.Attachments[0].ReferenceID != "ref-1" || !row.Attachments[0].Valid(row.Content) {
 		t.Fatalf("live row attachments = %+v in %q", row.Attachments, row.Content)

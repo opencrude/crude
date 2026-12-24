@@ -16,16 +16,18 @@ import (
 
 	"crude/tui/imagepreview"
 	"crude/tui/pdfdoc"
-	"crude/workspace/fileio"
 )
 
 // NoteStorage is the private client profile, never a writer to the source PDF.
 type NoteStorage interface {
 	Load(context.Context, string) ([]byte, int64, error)
 	Save(context.Context, string, int64, []byte) error
+	// Move gives a set another key, in place of a set that has it.
+	Move(ctx context.Context, from, to string) error
 }
 
-// BindNotes scopes saved annotations to the path and the version that opens.
+// BindNotes scopes saved annotations to the file's path. They stay with the
+// file when its contents change (followNotes) and when it moves (Rename).
 // The shell owns and joins I/O, including a save still in flight on tab close.
 func (s *Screen) BindNotes(path string, store NoteStorage, run func(tea.Cmd)) {
 	s.notePath, s.noteStore, s.noteRun = path, store, run
@@ -64,6 +66,12 @@ type annotation struct {
 	Author string `json:",omitempty"`
 	// ID names the annotation in its book. Edits and moves keep it.
 	ID string `json:",omitempty"`
+	// Print is the fingerprint of the marked words, Seen the version of the
+	// file where Boxes hold them, and Lost says that this version does not
+	// have them (note_follow.go).
+	Print string `json:",omitempty"`
+	Seen  string `json:",omitempty"`
+	Lost  bool   `json:",omitempty"`
 
 	art string // content key of SVG, set before the note is published
 }
@@ -75,6 +83,7 @@ type noteEdit struct {
 
 type notebook struct {
 	key            string
+	file           string // the version of the file that is open
 	views          map[*Screen]bool
 	store          NoteStorage
 	run            func(tea.Cmd)
@@ -91,12 +100,14 @@ type notebook struct {
 // runs and one newest immutable snapshot waits, even during rapid Undo.
 type noteWriter struct {
 	mu       sync.Mutex
+	key      string // where the set is saved
 	running  bool
 	revision int64
 	pending  *noteSnapshot
 }
 
 type noteSnapshot struct {
+	key     string
 	version uint64
 	items   []*annotation
 }
@@ -110,13 +121,22 @@ type NoteResult struct {
 	err      error
 }
 
+// noteKey names the set of a file. Sets were once filed by path and version;
+// the set of the version that opens moves to its file (load).
+func noteKey(path, version string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(path+"\x00"+version)))
+}
+
+// attachNotes joins the notes of the file that opened. A reload finds the
+// notes it left, with an unfinished edit.
 func (s *Screen) attachNotes() {
-	// A version made soon after a write carries a digest that a later read
-	// of the same revision lacks. Key the notes by what both share.
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(s.notePath+"\x00"+fileio.ChangeVersionIdentity(s.version))))
+	key := noteKey(s.notePath, "")
 	persistent := s.noteStore != nil && s.noteRun != nil && s.version != "" && s.notePath != ""
 	if !persistent {
-		key = fmt.Sprintf("temporary:%p:%d", s, s.openGen)
+		key = fmt.Sprintf("temporary:%p", s)
+	}
+	if s.notes != nil && s.notes.key != key {
+		s.detachNotes()
 	}
 	if s.library.books == nil {
 		s.library.books = make(map[string]*notebook)
@@ -124,14 +144,48 @@ func (s *Screen) attachNotes() {
 	b := s.library.books[key]
 	if b == nil {
 		b = &notebook{key: key, views: make(map[*Screen]bool), ready: !persistent}
+		b.writer.key = key
 		s.library.books[key] = b
 		if persistent {
 			b.store, b.run = s.noteStore, s.noteRun
-			b.load(len(s.info.Pages))
+			b.load(noteKey(s.notePath, s.version))
 		}
 	}
+	b.file = s.version
 	b.views[s] = true
 	s.notes = b
+	if n := s.editing; n != nil && n.Page >= len(s.info.Pages) {
+		n.Page = len(s.info.Pages) - 1 // the page is gone, not what was written
+	}
+	s.followNotes()
+}
+
+// renameNotes moves the set with its file. Another view of the file can have
+// moved it already.
+func (s *Screen) renameNotes(path string) {
+	s.notePath = path
+	b, key := s.notes, noteKey(path, "")
+	if b == nil || b.store == nil || b.key == key {
+		return
+	}
+	delete(s.library.books, b.key)
+	b.key = key
+	s.library.books[key] = b
+	if b.ready {
+		b.version++
+		b.save()
+	}
+}
+
+// pauseNotes drops what depends on the open document. The notes, and what the
+// person writes in one, wait for the next version of the file.
+func (s *Screen) pauseNotes() {
+	s.asking, s.asked, s.queued = asking{}, nil, nil
+	if s.placing == askArea {
+		s.placing = ""
+	}
+	s.ink.cancel()
+	s.noteMarks, s.noteHits, s.noteBoxes = nil, nil, nil
 }
 
 func (s *Screen) detachNotes() {
@@ -142,13 +196,8 @@ func (s *Screen) detachNotes() {
 	}
 	s.editing, s.originalNote, s.moving = nil, nil, nil
 	s.noteField.SetValue("")
-	s.placing, s.asking, s.asked, s.queued = "", asking{}, nil, nil
-	s.ink.cancel()
-	s.ink.id = ""
-	s.noteMarks = nil
-	s.noteHits = nil
-	s.noteBoxes = nil
-	s.selectedPages = nil
+	s.pauseNotes()
+	s.placing, s.ink.id, s.selectedPages = "", "", nil
 }
 
 func (l *Library) forgetNotes(b *notebook) {
@@ -157,16 +206,24 @@ func (l *Library) forgetNotes(b *notebook) {
 	}
 }
 
-func (b *notebook) load(pages int) {
+// load reads the set. versioned is where the notes of this exact version were
+// saved before a set belonged to its file.
+func (b *notebook) load(versioned string) {
+	key := b.key
 	b.run(func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		data, rev, err := b.store.Load(ctx, b.key)
+		data, rev, err := b.store.Load(ctx, key)
+		if err == nil && rev == 0 {
+			if err = b.store.Move(ctx, versioned, key); err == nil {
+				data, rev, err = b.store.Load(ctx, key)
+			}
+		}
 		r := NoteResult{book: b, revision: rev, err: err}
 		if err == nil && len(data) > 0 {
 			r.err = json.Unmarshal(data, &r.items)
 			for _, n := range r.items {
-				if n == nil || n.Page < 0 || n.Page >= pages || n.Start < 0 || n.End < n.Start || len(n.Text) > 8192 || !n.valid() {
+				if n == nil || n.Page < 0 || n.Page >= pdfdoc.MaxPages || n.Start < 0 || n.End < n.Start || len(n.Text) > 8192 || !n.valid() {
 					r.err = errors.New("invalid annotation")
 					break
 				}
@@ -191,12 +248,18 @@ func (l *Library) ApplyNotes(r NoteResult) bool {
 			b.name(b.items...)
 			b.writer.revision = r.revision
 			b.indexPages()
+			if b.writer.key != b.key { // the file moved during the load
+				b.version++
+				r.version = b.version - 1
+				b.save()
+			}
 		}
 		b.saved = r.version
 	}
 	for s := range b.views {
 		if r.version == 0 && !b.failed {
 			s.notesChanged()
+			s.followNotes()
 		}
 		s.refreshStatus()
 	}
@@ -211,7 +274,7 @@ func (b *notebook) save() {
 	}
 	w := &b.writer
 	w.mu.Lock()
-	w.pending = &noteSnapshot{b.version, b.items}
+	w.pending = &noteSnapshot{b.key, b.version, b.items}
 	start := !w.running
 	w.running = true
 	w.mu.Unlock()
@@ -230,7 +293,14 @@ func (b *notebook) write() tea.Msg {
 		data, err := json.Marshal(next.items)
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			err = b.store.Save(ctx, b.key, w.revision, data)
+			if next.key != w.key {
+				if err = b.store.Move(ctx, w.key, next.key); err == nil {
+					w.key = next.key
+				}
+			}
+			if err == nil {
+				err = b.store.Save(ctx, w.key, w.revision, data)
+			}
 			cancel()
 			if err == nil {
 				w.revision++
@@ -271,6 +341,9 @@ func (b *notebook) name(notes ...*annotation) {
 		}
 		if n.SVG != "" && n.art == "" {
 			n.art = imagepreview.TextKey(n.SVG)
+		}
+		if n.marksText() && n.Seen == "" {
+			n.Seen = b.file
 		}
 	}
 }

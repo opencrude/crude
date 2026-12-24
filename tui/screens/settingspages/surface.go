@@ -16,7 +16,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	captypes "crude/types/capability"
 	"crude/types/insight"
 	"crude/types/setting"
 )
@@ -87,6 +86,10 @@ type WorkspaceSettingsSurface struct {
 	statusRect       ui.Rect // reserved for operation notices, not field hints
 	focus            func(ui.ComponentID)
 	saveScheduler    func(target *Model, change uint64, delay time.Duration)
+	// finger is a phone page (phone.go); phoneMenu holds the list commands
+	// that its app bar menu shows.
+	finger    bool
+	phoneMenu []ui.ActionBarButton
 }
 
 // bottomPad keeps one quiet row between the page and the shell's frame.
@@ -208,6 +211,7 @@ func newSurface(th *theme.Theme, model *Model, id ui.ComponentID) *WorkspaceSett
 	s.accountAuthBar = ui.NewActionBar(s.controlID(WorkspaceSettingsAuthBarID), tokens)
 	s.accountAuthBar.SetAlignEnd(false)
 	s.accountAuthBar.SetWrap(true)
+	s.accountAuthBar.SetQuiet(true) // Update account leads the editor
 	s.accountAuthBar.SetExitActions("account.auth.forward", "account.auth.backward")
 	s.accountAuthBar.SetCancelAction("settings.cancel")
 	onPage(s.accounts.table, s.accountScroll, s.formScroll, s.accountAdd, s.accountBar, s.accountMoreBar, s.accountEditorBar, s.accountAuthBar)
@@ -334,8 +338,8 @@ func (s *WorkspaceSettingsSurface) Children() []ui.Component {
 	children := []ui.Component{s.form, s.agents, s.capCatalog, s.lsp, s.breadcrumb, s.backButton, s.categoriesLink, s.findLink, s.groupLink, s.clearLink}
 	if s.remoteAdmin() {
 		children = append(children, s.remote.tabs, s.remote.search, s.remote.table, s.remote.actions, s.remote.scroll)
-		if qr := s.remote.pairing.qr; s.pairingPage() && qr != nil {
-			children = append(children, qr)
+		if s.pairingPage() {
+			children = append(children, s.remote.pair)
 		}
 	}
 	if s.showReset() {
@@ -368,9 +372,7 @@ func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
 	s.remote.search.SetTokens(tokens)
 	s.remote.actions.SetTokens(tokens)
 	s.remote.scroll.SetTokens(tokens)
-	if qr := s.remote.pairing.qr; qr != nil {
-		qr.SetTokens(tokens)
-	}
+	s.remote.pair.SetTokens(tokens)
 	if s.agents != nil {
 		s.agents.SetTokens(tokens)
 	}
@@ -441,8 +443,7 @@ func (s *WorkspaceSettingsSurface) PreferredFocus() ui.ComponentID { return s.fo
 // FocusStart focuses the first stop of the page.
 func (s *WorkspaceSettingsSurface) FocusStart() {
 	if s.pairingPage() {
-		s.form.FocusFirst()
-		s.FocusForm()
+		s.focusID(s.remote.pair.EnterFocus(false))
 		return
 	}
 	if s.remoteAdmin() {
@@ -471,6 +472,10 @@ func (s *WorkspaceSettingsSurface) focusBeforeContent() {
 }
 
 func (s *WorkspaceSettingsSurface) FocusForm() {
+	if s.finder == nil && s.pairingPage() {
+		s.focusID(s.remote.pair.EnterFocus(false))
+		return
+	}
 	if s.finder == nil && s.remoteList() {
 		s.focusID(s.remote.search.ID())
 		return
@@ -597,7 +602,7 @@ func (s *WorkspaceSettingsSurface) SetModel(model *Model) {
 		s.model.CancelOpenRouter()
 		s.model.cancelCodeTools()
 		s.remote.detail = ""
-		s.remote.pairing = pairingLayout{}
+		s.remote.pair.Clear()
 		s.remote.files = nil
 		s.remote.setTab("access", s.phone())
 		s.remote.table.SetRows(nil)
@@ -605,8 +610,8 @@ func (s *WorkspaceSettingsSurface) SetModel(model *Model) {
 		s.accounts.table.Marks().Clear()
 		s.lsp.table.Marks().Clear()
 		s.agents.table.Marks().Clear()
-		s.capCatalog.browse.Marks().Clear()
-		s.capCatalog.store.marks.Clear()
+		s.capCatalog.table.Marks().Clear()
+		s.capCatalog.items.Marks().Clear()
 		s.lsp.detail = nil
 		s.lsp.filterTouched = false
 		s.lsp.project.SetChecked(false)
@@ -671,16 +676,7 @@ func (s *WorkspaceSettingsSurface) paneTitleParts() []string {
 		return []string{s.pageName(), label}
 	}
 	if s.capabilitiesOpen() {
-		parts := []string{s.capCatalog.title()}
-		if s.capCatalog.id != "" && (s.capCatalog.detail || s.capCatalog.edit != "") {
-			parts = append(parts, mapDefault(s.capCatalog.entry().Name, s.capCatalog.id))
-		}
-		if s.capCatalog.edit == webRouteEditor {
-			parts = append(parts, "Search method")
-		} else if s.capCatalog.edit != "" && len(parts) == 1 {
-			parts = append(parts, s.capCatalog.editLabel())
-		}
-		return parts
+		return s.capCatalog.trail()
 	}
 	if s.lspServersOpen() {
 		if s.model.codeTools.preview != nil {
@@ -750,13 +746,7 @@ func (s *WorkspaceSettingsSurface) pageHint() string {
 	}
 	switch {
 	case s.pairingPage():
-		if len(s.model.remoteAccess.view.Pairing.Requests) > 0 {
-			return "Check the host identity and all seven emoji in order."
-		}
-		if qr := s.remote.pairing.qr; qr != nil && !qr.Bounds().Empty() {
-			return "Scan the code or open the link, then choose Pair."
-		}
-		return "Open the link on your device. Choose Pair."
+		return "" // the page says it
 	case s.accountsOpen() && s.model.accountEditor != nil:
 		edit := s.model.accountEditor
 		switch {
@@ -792,29 +782,10 @@ func (s *WorkspaceSettingsSurface) pageHint() string {
 	case s.lspServersOpen() && s.lsp.installed.Checked():
 		return "Shows Crude tools and external tools found for this project."
 
-	case s.capabilitiesOpen() && s.capCatalog.choosing != "":
-		return "Choose " + strings.TrimPrefix(s.capCatalog.choosing, "filter-") + " · Enter applies · Esc returns"
-	case s.capabilitiesOpen() && s.capCatalog.edit == "create-skill":
-		return "Create a folder with a SKILL.md file."
-	case s.capabilitiesOpen() && s.capCatalog.edit == "add-local":
-		return "Choose a folder that contains SKILL.md."
-	case s.capabilitiesOpen() && s.capCatalog.edit == "import":
-		return "Paste your MCP server definitions."
-	case s.capabilitiesOpen() && s.capCatalog.edit == webRouteEditor:
-		return "Save the method to use it in new searches."
-	case s.capabilitiesOpen() && s.capCatalog.edit != "":
-		noun := map[captypes.Kind]string{captypes.KindSkill: "skill", captypes.KindMCP: "connection"}[s.capCatalog.kind]
-		return "Changes apply when you save this " + mapDefault(noun, "source") + "."
-	case s.capabilitiesOpen() && s.capCatalog.detail:
-		entry := s.capCatalog.entry()
-		state := "Installed"
-		if !entry.Installed {
-			state = "Not installed"
+	case s.capabilitiesOpen():
+		if hint := s.capCatalog.hint(); hint != "" {
+			return hint
 		}
-		if entry.Description != "" {
-			return state + " · " + entry.Description
-		}
-		return state
 	}
 	if s.model.selected < 0 || s.model.selected >= len(s.model.categories) {
 		return ""
@@ -886,22 +857,13 @@ func (s *WorkspaceSettingsSurface) refreshForm() {
 		if s.accountsOpen() {
 			form = s.model.accountView()
 		}
-		request := false
 		switch s.model.selected {
 		case catNetworkRemoteAccess:
 			form = s.remoteContent(form)
-			if s.pairingPage() && len(form.Fields()) > 0 {
-				first := form.Fields()[0].ID
-				request = strings.HasPrefix(first, "remote-request/") && s.form.Field(first) == nil
-			}
 		case catNetworkCertificates:
 			form = s.certificatePage(form)
 		}
 		s.form.SetForm(form, "", "")
-		if request {
-			// Start at the device, never on a decision after a live update.
-			s.form.FocusFirst()
-		}
 	}
 	if s.accountsOpen() {
 		s.accounts.syncRows()
@@ -913,8 +875,18 @@ func (s *WorkspaceSettingsSurface) refreshForm() {
 func (s *WorkspaceSettingsSurface) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
+
+// Layout places the open page: its header, its content and its actions.
 func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	if finger := s.phonePage(ctx); finger != s.finger {
+		s.finger = finger
+		if s.agents != nil {
+			s.agents.refreshRows()
+		}
+	}
+	s.phoneMenu = s.phoneMenu[:0]
+	s.form.Prepare(ctx)
 	formX, formW := workspaceSettingsInset, max(1, r.W-workspaceSettingsInset*2)
 	// Reconcile the capability page before choosing form-help versus collection
 	// geometry. A detail -> different catalog transition must not borrow the
@@ -930,8 +902,12 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			s.capCatalog.switchKind("source")
 		}
 		if !r.Empty() && s.finder == nil {
-			s.capCatalog.prepareLayout(formW)
+			s.capCatalog.prepareLayout()
 		}
+	}
+	if s.finger {
+		s.layoutPhone(ctx, r)
+		return
 	}
 	topPad := s.topPad()
 	footer := s.footer()
@@ -940,7 +916,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	// On the shortest phone editors, keep the content above the actions.
 	// The row before the buttons is enough; another below would hide a
 	// decision in the pairing comparison or the last account control.
-	flushActions := s.windowed || s.phone() && r.H <= 16 && footer.bar != nil
+	flushActions := s.windowed || s.phone() && r.H <= shortPageRows && footer.bar != nil
 	if !flushActions || s.finder != nil || footer.bar == nil && !localActions {
 		bottom = max(0, bottom-bottomPad)
 	}
@@ -952,10 +928,9 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	contentY := s.bodyStart()
 	bodyY := contentY
-	stackBelow, gap := settingsStackBelow, 1
+	gap := 1
 	if s.pairingPage() {
 		s.remote.tabs.Layout(ctx, ui.Rect{})
-		stackBelow = formW + 1
 	} else if s.remoteAdmin() {
 		s.remote.setTab(s.remoteTab(), s.phone())
 		s.remote.tabs.Layout(ctx, ui.Rect{X: formX, Y: bodyY, W: formW, H: ui.StripHeight})
@@ -967,15 +942,14 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.remoteAdmin() && r.H < 20 {
 		gap = 0
 	}
-	s.form.SetStackBelow(stackBelow)
-	s.form.SetFillWidth(s.pairingPage())
+	s.form.SetStackBelow(settingsStackBelow)
 	s.form.SetFieldGap(gap)
 	// Editors reserve room for operation notices. Ordinary
 	// forms use that space for content; field hints belong to the shell.
 	bodyBottom := bottom
 	barH, barY := 0, bottom
 	if footer.bar != nil {
-		barH = min(max(0, bottom-bodyY), footer.bar.PreferredHeightAtWidth(formW))
+		barH = min(max(0, bottom-bodyY), footer.bar.HeightAt(ctx, formW, r.H))
 		barY -= barH
 		bodyBottom = barY
 		if !localActions {
@@ -996,7 +970,8 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.remote.actions.Layout(ctx, ui.Rect{})
 		s.remote.scroll.Layout(ctx, ui.Rect{})
 		if s.pairingPage() {
-			formRect = s.layoutPairing(ctx, formRect, barY)
+			s.remote.pair.Layout(ctx, formRect)
+			formRect = ui.Rect{}
 		}
 	}
 	if s.accountsOpen() {
@@ -1184,9 +1159,9 @@ func (s *WorkspaceSettingsSurface) footer() pageFooter {
 		footer.bar = s.remote.actions
 		state := &s.model.remoteAccess
 		if s.pairingPage() {
-			footer.notice = state.notice
+			footer.bar = nil // the page has its own buttons, below the question
 		} else if state.listening() && state.view.Pairing.Open {
-			footer.notice, footer.ink = s.pairingTime(), ui.ColorMuted
+			footer.notice, footer.ink = s.remote.pair.Clock(), ui.ColorMuted
 		}
 	case s.remoteDetail():
 		footer.bar = s.remote.actions
@@ -1200,9 +1175,7 @@ func (s *WorkspaceSettingsSurface) footer() pageFooter {
 		}
 	case s.capabilitiesOpen() && (s.capCatalog.edit != "" || s.capCatalog.detail):
 		footer.bar, footer.origin = s.capCatalog.bar, s.capCatalog.Bounds()
-		if !s.capCatalog.hasBodyActions() {
-			footer.notice, footer.ink = s.capCatalog.statusText(), ui.ColorMuted
-		}
+		footer.notice, footer.ink = s.capCatalog.notice()
 	case s.accountsOpen():
 		if s.model.accountEditor != nil {
 			footer.bar = s.accountEditorBar
@@ -1235,7 +1208,7 @@ func (s *WorkspaceSettingsSurface) hasLocalActions() bool {
 	case s.lspServersOpen() && !s.lsp.inDetail():
 		return !s.lsp.bar.Empty()
 	case s.capabilitiesOpen():
-		return s.capCatalog.hasBodyActions()
+		return !s.capCatalog.inItem()
 	}
 	return false
 }
@@ -1300,11 +1273,13 @@ func (s *WorkspaceSettingsSurface) Paint(buf *surface.CellBuffer, originX, origi
 	if s.finder != nil {
 		return
 	}
-	s.paintPageHeader(buf, ox, oy, bg)
+	if s.finger {
+		s.paintPhoneHeader(buf, ox, oy, bg)
+	} else {
+		s.paintPageHeader(buf, ox, oy, bg)
+	}
 	if s.remoteList() {
 		s.paintRemoteList(buf, ox, oy)
-	} else if s.pairingPage() {
-		s.paintPairing(buf, ox, oy, bg)
 	}
 	if s.accountsOpen() {
 		table := s.accounts.Bounds()
@@ -1417,24 +1392,29 @@ func (s *WorkspaceSettingsSurface) headerLine() (string, ui.SemanticColor) {
 		return railWorkspaceMarker.Prefix(s.tokens.NerdFont(), "This workspace changes some of these values."), ui.ColorMuted
 	}
 	// Keep changing state in the page, not instructions next to the breadcrumb.
-	if s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.project.Checked() && s.lsp.draft == nil && (s.model.codeTools.inventory.Project.Limited || s.model.codeTools.inventory.Project.State != insight.AssemblyReady)) || s.capabilitiesOpen() && s.capCatalog.detail && s.capCatalog.edit == "" {
+	if s.lspServersOpen() && (s.lsp.detail != nil || s.lsp.project.Checked() && s.lsp.draft == nil && (s.model.codeTools.inventory.Project.Limited || s.model.codeTools.inventory.Project.State != insight.AssemblyReady)) {
 		return s.pageHint(), ui.ColorMuted
 	}
 	return "", ui.ColorMuted
 }
 
-// paintEmptyState draws a bold line and a wrapped explanation inside the viewport.
+// paintEmptyState draws the state of a collection without rows (ui.EmptyState).
 func (s *WorkspaceSettingsSurface) paintEmptyState(buf *surface.CellBuffer, x, y, w, h int, title, body string, bg cell.Color) {
 	if w <= 0 || h <= 0 {
 		return
 	}
-	buf.WriteString(x, y, rendering.TruncateVisual(title, w, "…"), s.tokens.Color(ui.ColorFg), bg, cell.AttrBold)
-	for index, line := range rendering.WordWrap(body, max(1, w)) {
-		if index >= min(2, h-1) {
-			break
-		}
-		buf.WriteString(x, y+1+index, line, s.tokens.Color(ui.ColorMuted), bg, 0)
+	ui.EmptyState{Icon: s.emptyIcon(title), Title: title, Hint: body}.Paint(buf, 0, 0, ui.Rect{X: x, Y: y, W: w, H: h}, s.tokens, bg, s.finger)
+}
+
+// emptyIcon is a magnifier while a search hides the rows, else the page's own.
+func (s *WorkspaceSettingsSurface) emptyIcon(title string) ui.ActionIcon {
+	if strings.HasPrefix(title, "No match") || strings.HasPrefix(title, "Search") || strings.HasPrefix(title, "Find ") || strings.Contains(title, " matches") {
+		return ui.NoMatches.Icon
 	}
+	if s.capCatalog != nil && s.capabilitiesOpen() {
+		return s.capCatalog.kindIcon()
+	}
+	return ui.ActionIcon{Nerd: pageIcons[PageAccounts]}
 }
 
 // FieldHint is the current form's help for the shared shell footer. Invalid
@@ -1550,14 +1530,6 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 	}
 	if s.remoteAdmin() {
 		switch action.ID {
-		case ui.ActionQRColors:
-			return s.remote.pairing.qr.ToggleQRColors(s.remote.actions)
-		case "settings.remote.copy-link":
-			r := &s.model.remoteAccess
-			if s.pairingPage() && r.listening() && r.view.Pairing.Open && len(r.view.Pairing.Requests) == 0 && !r.busy && s.remote.pairing.seconds > 0 {
-				return ui.EventResult{Handled: true, Cmd: ctx.CopyText(r.view.URL)}
-			}
-			return ui.EventResult{Handled: true}
 		case "tabs.activate":
 			if s.pairingPage() {
 				return ui.EventResult{Handled: true}
@@ -1568,7 +1540,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 			s.FocusForm()
 			return remoteChanged(nil)
 		case "form.exit.backward", "form.exit.forward":
-			if s.pairingPage() || s.footer().bar != nil && action.ID == "form.exit.forward" {
+			if s.footer().bar != nil && action.ID == "form.exit.forward" {
 				s.FocusActions()
 			} else {
 				s.focusID(s.remote.tabs.ID())
@@ -1609,7 +1581,10 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 	case "settings.find.back":
 		return s.endFind(false)
 	case rowMenuAction:
-		if row, ok := action.Payload.(ui.TableRow); ok {
+		switch row := action.Payload.(type) {
+		case ui.VirtItem:
+			return s.requestRowMenu(row.ID)
+		case ui.TableRow:
 			return s.requestRowMenu(row.ID)
 		}
 		return ui.EventResult{Handled: true}
@@ -1930,9 +1905,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		if msg.agentEditor != nil {
 			s.agents.closeDraft()
 		} else if s.model.capabilityDraft != nil {
-			s.capCatalog.closeEditor()
-			s.capCatalog.detail = false
-			s.capCatalog.syncRows()
+			s.capCatalog.leaveEditor()
 		} else {
 			s.model.cancelAccountEdit()
 		}
@@ -2238,11 +2211,11 @@ func (s *WorkspaceSettingsSurface) PromptRelevant(msg PromptMsg) bool {
 	case PromptDiscardSettings:
 		return msg.Label != "" && s.unfinishedEditor() == msg.Label && s.closeDraftsRelevant(msg)
 	case PromptRemoveCapability:
-		return s.capabilitiesOpen() && msg.capabilityEditor == s.capCatalog && msg.ID == s.capCatalog.id && msg.CapabilityAction != nil && reflect.DeepEqual(msg.capabilityDraft, s.capCatalog.entityBytes()) && s.model.capabilityPending == nil
+		return s.capabilitiesOpen() && s.capCatalog.removalRelevant(msg)
 	case PromptRemoveSearchMethod:
 		_, saved := s.capCatalog.savedWebSearchRoute(msg.ID)
 		return s.capabilitiesOpen() && msg.capabilityEditor == s.capCatalog && s.capCatalog.builtinWebOpen() && saved && msg.CapabilityAction != nil &&
-			reflect.DeepEqual(msg.capabilityDraft, s.capCatalog.entityBytes()) && s.model.capabilityPending == nil
+			reflect.DeepEqual(msg.capabilityDraft, s.capCatalog.entityBytes(s.capCatalog.id)) && s.model.capabilityPending == nil
 	}
 	return false
 }

@@ -40,6 +40,9 @@ func (r *ProgressRule) SetActive(active bool) {
 // SetMeasurement selects a determinate fill when the producer knows a total.
 func (r *ProgressRule) SetMeasurement(current, total int64) { r.current, r.total = current, total }
 
+// Active reports whether the rule shows work in progress.
+func (r *ProgressRule) Active() bool { return r.active }
+
 // NeedsFrame reports whether the active rule has indeterminate motion.
 func (r *ProgressRule) NeedsFrame() bool { return r.active && r.total <= 0 }
 

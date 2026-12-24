@@ -96,14 +96,17 @@ type Availability struct {
 }
 
 type Descriptor struct {
-	ID           string       `json:"id"`
-	Scope        Scope        `json:"scope"`
-	Effect       Effect       `json:"effect"`
-	HumanOnly    bool         `json:"human_only"`
-	Input        Schema       `json:"input"`
-	Output       Schema       `json:"output"`
-	Requires     Requirements `json:"requires"`
-	Availability Availability `json:"availability"`
+	ID        string `json:"id"`
+	Scope     Scope  `json:"scope"`
+	Effect    Effect `json:"effect"`
+	HumanOnly bool   `json:"human_only"`
+	// PersonDecides means that the person answers for this call in every
+	// permission mode. The owner resolves it from their settings.
+	PersonDecides bool         `json:"person_decides,omitempty"`
+	Input         Schema       `json:"input"`
+	Output        Schema       `json:"output"`
+	Requires      Requirements `json:"requires"`
+	Availability  Availability `json:"availability"`
 }
 
 // Revision is optional, allowing an explicit zero revision to be fenced.

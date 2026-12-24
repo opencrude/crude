@@ -149,8 +149,20 @@ func TestSettingsCollectionFooterSpacing(t *testing.T) {
 					statusRows = func() int { return 0 }
 				case "skills", "MCP", "sources":
 					model.SelectCategory(map[string]int{"skills": catSkills, "MCP": catMCP, "sources": catSources}[name])
-					viewport, firstAction = page.capCatalog.store, func() *ui.ActionBar { return page.capCatalog.bar }
-					statusRows = func() int { return 1 } // The result count.
+					page.refreshForm()
+					catalog := page.capCatalog
+					catalog.switchKind(map[string]captypes.Kind{"skills": captypes.KindSkill, "MCP": captypes.KindMCP, "sources": kindSource}[name])
+					capabilityAction(catalog, "show-browse")
+					viewport, firstAction = catalog.store, func() *ui.ActionBar { return catalog.bar }
+					statusRows = func() int { return 0 }
+					if name == "sources" {
+						// Its table ends at the last row. The text about the
+						// selected row is below it.
+						viewport = catalog.table
+						statusRows = func() int {
+							return max(0, catalog.bar.Bounds().Y-footerGap-catalog.table.Bounds().Y-catalog.table.Bounds().H)
+						}
+					}
 				case "paired devices":
 					_, page, _ = remoteSettingsFixture(t)
 					page.switchRemoteTab("devices", false)
@@ -189,12 +201,11 @@ func TestSettingsCapabilityOperationsAndDecisionsUseOneFooterGap(t *testing.T) {
 		buffer := surface.NewCellBuffer(size.W, size.H)
 		host.Paint(buffer)
 		form, _ := host.ScreenRect(catalog.form.ID())
-		testDraft := bufferRow(buffer, "Test draft")
-		save := bufferRow(buffer, "Update connection")
-		if form.Empty() || testDraft != form.Y+form.H+1 || save != testDraft+1 {
-			t.Fatalf("%+v: operation and decisions must follow one gap: form=%+v\n%s", size, form, bufferPlain(buffer))
+		save, test := bufferRow(buffer, "Save"), bufferRow(buffer, "Test")
+		if form.Empty() || save != form.Y+form.H+1 || test != save {
+			t.Fatalf("%+v: the commands must follow one gap: form=%+v\n%s", size, form, bufferPlain(buffer))
 		}
-		assertSettingsBlankRow(t, buffer, page.Bounds(), testDraft-1)
+		assertSettingsBlankRow(t, buffer, page.Bounds(), save-1)
 	}
 }
 

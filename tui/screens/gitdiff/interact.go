@@ -8,6 +8,7 @@ import (
 
 	"crude/workspace/gitrepo"
 
+	"crude/text/textsearch"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/screens/diffview"
@@ -108,13 +109,18 @@ func (document *Document) hunkAllowed(fileIndex int, op Op) bool {
 }
 
 func (document *Document) hunkLayout(fileIndex, width int) []headerAction {
+	actions, _ := layoutTrailingActions(document.hunkActions(fileIndex), width, min(16, width/2))
+	return actions
+}
+
+// hunkActions are the actions that each hunk of a file allows.
+func (document *Document) hunkActions(fileIndex int) []headerAction {
 	var actions []headerAction
 	for _, candidate := range []headerAction{{op: OpStageHunk, label: "Stage hunk"}, {op: OpUnstageHunk, label: "Unstage hunk"}, {op: OpDiscardHunk, label: "Discard hunk"}} {
 		if document.hunkAllowed(fileIndex, candidate.op) {
 			actions = append(actions, candidate)
 		}
 	}
-	actions, _ = layoutTrailingActions(actions, width, min(16, width/2))
 	return actions
 }
 
@@ -138,7 +144,8 @@ func (document *Document) paintHunk(buf *surface.CellBuffer, x, y, index int) {
 	document.paintActions(buf, x, y, actions, bg, hovered)
 }
 
-func (action headerAction) button() ui.RowButton {
+// button is the action's row button; touch gives it the touch shape.
+func (action headerAction) button(touch bool) ui.RowButton {
 	variant := ui.VariantPrimary
 	switch action.op {
 	case OpDiscard, OpDiscardHunk:
@@ -146,12 +153,12 @@ func (action headerAction) button() ui.RowButton {
 	case OpOpen:
 		variant = ui.VariantSecondary
 	}
-	return ui.RowButton{X: action.x, W: action.w, H: 1, Label: action.label, Action: string(action.op), Variant: variant}
+	return ui.RowButton{X: action.x, W: action.w, H: 1, Label: action.label, Action: string(action.op), Variant: variant, Touch: touch}
 }
 
 func (document *Document) paintActions(buf *surface.CellBuffer, x, y int, actions []headerAction, bg cell.Color, hovered bool) {
 	for _, action := range actions {
-		button := action.button()
+		button := action.button(document.touch)
 		state := ui.ResolveControlState(false, false, false, false, hovered && button.Contains(document.hoverX, 0))
 		button.Paint(buf, x, y, document.tokens, bg, state)
 	}
@@ -162,7 +169,7 @@ func (document *Document) paintActions(buf *surface.CellBuffer, x, y int, action
 func (document *Document) currentHunk() (int, int, bool) {
 	start := document.scroll.Offset()
 	if document.stickyFile() >= 0 {
-		start++
+		start += document.controlRows()
 	}
 	for index := start; index < document.rows.Len() && index < start+max(1, document.body.H); index++ {
 		r := document.rows.At(index)
@@ -218,15 +225,30 @@ func (document *Document) columnAt(rowIndex, localX, side int) int {
 	x := localX - document.sourceRect(side).X
 	// A right-to-left run is arranged on screen; the pointer addresses the
 	// source column painted under it.
-	if source, number, width := document.sourceAt(rowIndex, side); x >= 0 && x < width {
-		x = source.Window(number, document.hscroll, width).Logical(x)
+	width := document.sourceRect(side).W
+	from, to := document.hscroll, document.hscroll+width
+	if rowIndex >= 0 && rowIndex < document.rows.Len() {
+		from, to = document.columnsOf(document.rows.At(rowIndex), width)
 	}
-	return max(0, x+document.hscroll)
+	if source, number := document.sourceLine(rowIndex, side); x >= 0 && x < to-from {
+		x = source.Window(number, from, to-from).Logical(x)
+	}
+	return max(0, min(x+from, to))
+}
+
+// pointAt is the source position under a screen row: a wrapped line is one
+// row of a selection, however many screen rows it takes.
+func (document *Document) pointAt(rowIndex, localX, side int) point {
+	at := point{row: rowIndex, column: document.columnAt(rowIndex, localX, side)}
+	if rowIndex >= 0 && rowIndex < document.rows.Len() {
+		at.row -= document.rows.At(rowIndex).sub
+	}
+	return at
 }
 
 func (document *Document) beginDrag(ctx ui.EventContext, rowIndex int) {
 	side := document.sideAt(ctx.LocalX)
-	at := point{row: rowIndex, column: document.columnAt(rowIndex, ctx.LocalX, side)}
+	at := document.pointAt(rowIndex, ctx.LocalX, side)
 	document.selection = selection{anchor: at, end: at, side: side, active: true, dragging: true}
 }
 
@@ -238,7 +260,7 @@ func (document *Document) dragTo(ctx ui.EventContext) {
 		document.scroll.ScrollBy(1)
 	}
 	rowIndex := max(0, min(document.rows.Len()-1, document.scroll.Offset()+max(0, y)))
-	document.selection.end = point{row: rowIndex, column: document.columnAt(rowIndex, ctx.LocalX, document.selection.side)}
+	document.selection.end = document.pointAt(rowIndex, ctx.LocalX, document.selection.side)
 }
 
 func (document *Document) clearSelection() { document.selection = selection{} }
@@ -292,7 +314,7 @@ func (document *Document) SelectedText() string {
 	var parts []string
 	for rowIndex := a.row; rowIndex <= b.row && rowIndex < document.rows.Len(); rowIndex++ {
 		_, ok := document.lineText(rowIndex, document.selection.side)
-		if !ok {
+		if !ok || document.rows.At(rowIndex).sub > 0 {
 			continue
 		}
 		from, to := 0, 1<<30
@@ -319,7 +341,7 @@ func (document *Document) SelectedText() string {
 
 func (document *Document) nextLineRow(from, direction int) int {
 	for index := from; index >= 0 && index < document.rows.Len(); index += direction {
-		if document.rows.At(index).kind == rowLine {
+		if r := document.rows.At(index); r.kind == rowLine && r.sub == 0 {
 			return index
 		}
 	}
@@ -362,7 +384,7 @@ func (document *Document) selectCurrentFile() {
 	}
 	first, last := -1, -1
 	for index, r := range document.rows.All() {
-		if r.file == current && r.kind == rowLine {
+		if r.file == current && r.kind == rowLine && r.sub == 0 {
 			if first < 0 {
 				first = index
 			}
@@ -383,8 +405,13 @@ func (document *Document) selectCurrentFile() {
 
 // SetQuery finds every case-insensitive occurrence in the shown lines and
 // reveals the first.
-func (document *Document) SetQuery(query string) {
-	document.search.Query = query
+func (document *Document) SetQuery(query string) { document.SetFind(ui.FindQuery{Text: query}) }
+
+// SetFind marks the matches of a search in the shown lines and reveals the
+// first.
+func (document *Document) SetFind(q ui.FindQuery) {
+	document.search.Query = q.Text
+	document.search.Options = textsearch.Options{CaseSensitive: q.CaseSensitive, WholeWord: q.WholeWord, Regex: q.Regex}
 	document.rebuildMatches()
 	if len(document.search.Matches) > 0 {
 		document.search.Active = 0
@@ -392,7 +419,11 @@ func (document *Document) SetQuery(query string) {
 	}
 }
 
-func (document *Document) Query() string { return document.search.Query }
+// FindQuery is the search that marks the document.
+func (document *Document) FindQuery() ui.FindQuery {
+	o := document.search.Options
+	return ui.FindQuery{Text: document.search.Query, CaseSensitive: o.CaseSensitive, WholeWord: o.WholeWord, Regex: o.Regex}
+}
 
 func (document *Document) rebuildMatches() {
 	if document.geometryState != "" {
@@ -412,7 +443,7 @@ func (document *Document) rebuildMatches() {
 	}
 	document.search.Reset(document.search.Query, func(yield func(diffview.SearchLine) bool) {
 		for rowIndex, r := range rows.All() {
-			if r.kind != rowLine {
+			if r.kind != rowLine || r.sub > 0 {
 				continue
 			}
 			for _, side := range sides {
@@ -467,19 +498,24 @@ func (document *Document) revealMatch() {
 		return
 	}
 	m := document.search.Matches[document.search.Active]
-	offset := document.scroll.Offset()
-	if m.Row <= offset || m.Row >= offset+document.body.H {
-		document.scroll.ScrollTo(max(0, m.Row-2))
+	offset, target := document.scroll.Offset(), m.Row
+	for target+1 < document.rows.Len() {
+		// The part of a wrapped line that shows the match.
+		if r := document.rows.At(target); r.to == 0 || r.to > m.Start {
+			break
+		}
+		target++
+	}
+	if target < offset+document.controlRows() || target >= offset+document.body.H {
+		document.scroll.ScrollTo(max(0, target-document.controlRows()-1))
 	}
 	if width := document.sourceRect(m.Side).W; m.Start < document.hscroll || m.End > document.hscroll+width {
 		document.scrollHorizontal(m.Start - 4 - document.hscroll)
 	}
 }
 
-// SearchStatus summarizes the find state for the owner's status line.
-func (document *Document) SearchStatus() string {
-	return document.search.Status()
-}
+// FindState is the count of the matches.
+func (document *Document) FindState() ui.FindState { return document.search.FindState() }
 
 func (document *Document) SearchCommand() tea.Cmd {
 	return document.search.Command(document.revealMatch)

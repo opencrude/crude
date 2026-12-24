@@ -224,5 +224,8 @@ func (p *Provider) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The client serves this one listing. Its idle connections would
+	// otherwise stay open after the caller is done.
+	defer client.CloseIdleConnections()
 	return client.ListModels(ctx)
 }

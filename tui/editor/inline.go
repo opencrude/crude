@@ -65,7 +65,7 @@ func (e *Editor) Inline() bool { return e.inline }
 // InlineRows measures the same visual rows as Render. A small cell needs
 // exact geometry on its first click. Large sources retain the row worker.
 func (e *Editor) InlineRows(width, height int) int {
-	e.viewW, e.viewH = max(1, width), max(1, height)
+	e.viewW, e.viewH, e.excerpt = max(1, width), max(1, height), false
 	e.finishRows()
 	e.buf.ensureCache()
 	if e.wordWrap && e.rows.needsCold(e) && e.rowJob == nil && len(e.buf.cachedBytes) <= 4096 {
@@ -78,7 +78,40 @@ func (e *Editor) InlineRows(width, height int) int {
 }
 
 // SetInlineSlice positions a passive excerpt; active editors scroll themselves.
-func (e *Editor) SetInlineSlice(row int) { e.pendingReveal = false; e.setScrollRow(row) }
+// The parent scrolls an excerpt, so it shows no scrollbar of its own.
+func (e *Editor) SetInlineSlice(row int) {
+	e.pendingReveal, e.excerpt = false, true
+	e.setScrollRow(row)
+}
+
+// InlineText is the source that the view shows from one cell to another.
+func (e *Editor) InlineText(firstX, firstY, lastX, lastY int) string {
+	at := func(x, y int) Position {
+		pos, _ := e.positionOnRow(e.scrollRow()+y, max(0, x-e.gutterWidth()))
+		return pos
+	}
+	start, end := at(firstX, firstY), at(lastX, lastY)
+	if end.Col < e.lineVisualWidth(end.Line) {
+		end = e.buf.nextPosition(end)
+	}
+	if !positionBefore(start, end) {
+		return ""
+	}
+	return e.buf.Text(start, end)
+}
+
+// InlineRowAt is the visual row, from the first one, of a byte of the source.
+func (e *Editor) InlineRowAt(offset int) int {
+	row, _ := e.visualPosition(e.buf.positionAtOffset(offset), false)
+	return row
+}
+
+// SetCursorOffset puts the caret on a byte of the source and shows it.
+func (e *Editor) SetCursorOffset(offset int) {
+	p := e.buf.positionAtOffset(offset)
+	e.SetCursorPosition(p.Line, p.Col)
+	e.ScrollToCursor()
+}
 
 // CursorRunes is the source offset used by the Jupyter completion protocol.
 func (e *Editor) CursorRunes() int {

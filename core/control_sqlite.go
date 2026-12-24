@@ -49,6 +49,22 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 		return controlFailure(in, control.Invalid, "Use a shorter path or query and at most 64 parameters.")
 	}
 	journal, dir := a.ws.Collaboration, a.ws.WorkspaceDir
+	// A session path selects an open owner, never a raw SQL connection to
+	// private storage. Capture its identity on the actor before worker I/O.
+	var usageDB *sql.DB
+	var sessionID, agentID string
+	agentCaller := in.Caller.Kind == control.AgentCaller
+	if agentCaller && dir != "" && filepath.IsAbs(q.Path) && filepath.Dir(q.Path) == filepath.Join(dir, "sessions") && filepath.Ext(q.Path) == ".db" {
+		sessionID = strings.TrimSuffix(filepath.Base(q.Path), ".db")
+		s := a.ws.SessionsByID[sessionID]
+		if s == nil || s.Incognito || s.DB == nil {
+			return controlFailure(in, control.Denied, "Select an open, non-Incognito session in this workspace.")
+		}
+		usageDB, agentID = s.DB, s.AgentID
+		if agentID == "" {
+			agentID = sessionID
+		}
+	}
 	key := semanticInspectionOwner(owner, in) + "/checkout:" + in.Target.ExecutionID
 	return func(ctx context.Context) control.Result {
 		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
@@ -61,9 +77,9 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 			var obs inspect.Observation
 			dsn := ":memory:"
 			var verify func() error
-			if q.Path != "" {
+			if q.Path != "" && usageDB == nil {
 				var err error
-				dsn, verify, err = projectDatabase(root, q.Path)
+				dsn, verify, err = inspectionDatabase(root, q.Path, agentCaller)
 				if err != nil {
 					return obs, err
 				}
@@ -79,7 +95,14 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 			}
 			defer conn.Close()
 			source := map[string]any{}
-			if q.Path != "" {
+			if usageDB != nil {
+				obs.Notes, err = sessiondb.CopyDiagnosticTables(ctx, usageDB, conn, agentID, sessionID, true)
+				if err != nil {
+					return obs, err
+				}
+				source["path"], source["agent_id"], source["session_id"] = q.Path, agentID, sessionID
+				obs.Notes = append(obs.Notes, "Named session: usage_requests and context_compactions only.")
+			} else if q.Path != "" {
 				source["path"] = q.Path
 			} else {
 				if journal == nil || dir == "" {
@@ -93,7 +116,7 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 				if err != nil {
 					return obs, err
 				}
-				obs.Notes, err = sessiondb.CopyDiagnosticTables(ctx, db, conn, agent.ID, transcriptOwner(agent))
+				obs.Notes, err = sessiondb.CopyDiagnosticTables(ctx, db, conn, agent.ID, transcriptOwner(agent), false)
 				closeDB()
 				if err != nil {
 					return obs, err
@@ -119,11 +142,20 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 
 // Use a checked path and the native read-only pager, not an arbitrary DSN or
 // a copy of the main file. A committed transaction may exist only in the WAL.
-func projectDatabase(root, name string) (string, func() error, error) {
-	if !filepath.IsLocal(name) || strings.ContainsAny(name, ":\x00") {
-		return "", nil, usertext.InputError("Use a relative path inside the project.")
+func inspectionDatabase(root, name string, agentCaller bool) (string, func() error, error) {
+	volume := filepath.VolumeName(name)
+	if strings.ContainsAny(name[len(volume):], ":\x00") || strings.HasPrefix(volume, `\\`) || volume != "" && !filepath.IsAbs(name) {
+		return "", nil, usertext.InputError("Use a local file path, not a database URL or device name.")
 	}
-	path, err := controlCheckedPath(root, name, false)
+	// Only an explicit absolute agent path requests a same-user external
+	// read. Relative paths and project-scoped control clients stay rooted.
+	check := func() (string, error) {
+		if agentCaller && filepath.IsAbs(name) {
+			return externalReadPath(name)
+		}
+		return controlCheckedPath(root, name, false)
+	}
+	path, err := check()
 	if err != nil {
 		return "", nil, err
 	}
@@ -148,7 +180,7 @@ func projectDatabase(root, name string) (string, func() error, error) {
 		flags += "&immutable=1"
 	}
 	verify := func() error {
-		if _, err := controlCheckedPath(root, name, false); err != nil {
+		if _, err := check(); err != nil {
 			return err
 		}
 		after, err := os.Lstat(path)

@@ -125,20 +125,31 @@ content. A finger on a phone-width screen (`App.phoneChrome`) also gets:
 - no floating windows: **Open in window** (`openTabInWindow`) shows the tab
   across the screen instead, so Tabs in the dock opens the workspace
   overview like a page;
-- menus with two lines for each row (`ContextMenuState.Touch`,
-  `List.SetRowStride`): the label is on the first line and a press on
-  either line chooses the row;
-- a tinted header with full-height actions (`headerRows`). The leading menu
-  owns the one blank cell before Crude. In the browser font the icon extends
-  into that cell, leaving about half a column of visible space. On a navigator,
-  Back moves to the leading edge, the title takes the centre and Menu moves
-  to the other edge. Files and the activity lists have no split handle;
-  selectable activity rows have two lines;
-- a touch dock (`footerRows`): Files, Agents and More, plus Edit and
-  Save for a file. The actions divide the whole width into equal targets.
-  On tall screens the three-row hit area holds a selection mark, an icon
-  and a label. A notice takes the first row. A narrow strip uses icons only.
-  Short screens collapse the bars instead of hiding content;
+- menus and dialogs as bottom sheets (`ContextMenuState.Sheet`,
+  `presentPhoneSheet`): as wide as the screen, over a scrim, each row one
+  touch target (`ui.PhoneTargetRows`) with a large icon and its label at
+  `ui.PhoneLabelCol` on the middle line. A menu that a finger opens has no
+  keyboard cursor. The file and folder picker is a sheet too: its path, a
+  search bar and touch rows, and a tap goes into a folder
+  (`filepicker.Screen.layoutPhone`);
+- an app bar (`phoneBar`, `headerRows`): one leading control (Menu on a
+  tab's list, Back on a page), the place's name, at most two commands (Save,
+  New terminal, More) and the connection signal, which is the last item of
+  every page (`shellheader.ConnectionSignalAction`);
+- Back that lets a page go (`phone_places.go`): it returns to the list, panel,
+  chat or file that a file, a picture or a review was opened from and closes
+  its tab. Only a file with unsaved changes stays open; the drawer lists it.
+  `phoneTrail` records where each page was opened from, after every update.
+  The device's Back does the same;
+- a tab bar (`footerRows`): Agents, Files, Changes and Terminal as large
+  icons that divide the width, the active one on a pill and a count as a
+  badge. Short screens collapse the bars instead of hiding content;
+- viewers (Markdown, notebook, PDF, picture, 3D model, large file) give the
+  document the whole width on the phone margins: no tool rail
+  (`panelchrome.ViewerStrip.InAppBar`). Tools in the app bar opens one sheet
+  (`openPhoneFileTools`): Undo, Redo, Find and Editor actions for an open
+  file, then the viewer's tools through the rail's own activation route.
+  Find is a bar as wide as the screen;
 - a [framed composer](../reference/text-input.md#composer). Send or Stop
   sits inside the field, not in the navigation strip;
 - the navigation drawer (`drawerFeature`, `screens/navdrawer`): Menu or a
@@ -149,10 +160,12 @@ content. A finger on a phone-width screen (`App.phoneChrome`) also gets:
   the left slide it out. A screen wider than a phone closes it. A moving
   drawer requests a frame every 16 ms, bound to that sheet. It does not
   wait for or accelerate the shell's idle maintenance clock;
-- the on-screen keyboard follows text focus: after each message the shell
-  asks the viewer to show the keyboard when the focus is on an editable file,
-  the composer, a terminal or a text field (`ui.TextEntry`), and to hide it
-  otherwise. A tap into text asks again.
+- the on-screen keyboard comes up only for a tap into text (an editable
+  file, the composer, a terminal or a `ui.TextEntry` field) or for a popup
+  made for typing, such as Find or a palette (`hostterm.KeyboardPolicy`).
+  A menu row runs on the press, so a press that opens such a popup keeps
+  the keyboard through its release. Navigation never summons it, a tap
+  elsewhere puts it away, and moving the focus out of text hides it.
 
 Rules:
 
@@ -261,7 +274,13 @@ Rules:
   Workspace names and paths share a two-row hit target with a non-interactive
   blank separator between entries. The Recent-workspaces guide is pinned to the
   pane bottom regardless of resource count. Retry lives beside the heading,
-  never inside the search row.
+  never inside the search row. A finger gets the phone page instead: a New
+  session card, a card for the last chat, the other workspaces as touch rows
+  with a search, and New workspace as a quiet button on the bottom margin. Both
+  pages share one catalog, one filtered index, one search query and one focus
+  owner. Desktop home ranks typed case across names and paths. Touch home and
+  startup rank name matches first. Changing the pointer type preserves the
+  selected workspace and checked paths, not their positions.
   Named Skills distinguish enabled modes from live Loaded bindings; MCP shows
   actual connected or attention states, never cached discovery as connected.
   Runtime observation is cancellable and off-UI, with no transport startup or
@@ -327,7 +346,7 @@ Rules:
   (`TableMaxLabelGapBonus`) and spends the rest before the trailing meta column;
   a `TableMinGap` gutter always separates the last column from the nav chevron.
   `FieldState.Columns` are also accepted by `FieldCycle` as spacer slots so a
-  cycle control can align with a specific shared value column (Multi Agent sits
+  cycle control can align with a specific shared value column (Use sub-agents sits
   under · provider). Zero-width leading columns must never abort row painting —
   `paintTableCells` skips blank cells before the width guard. Single-line
   editor rows (`FieldText`/`FieldPassword`) participate in the same table:

@@ -167,7 +167,8 @@ func TestGitReviewMakesRoomOnShortTerminals(t *testing.T) {
 	}
 }
 
-// The review owns Ctrl+F, copy and hunk keys through the real key router.
+// Ctrl+F in a review opens the shared Find window over it, and Esc gives the
+// keys back.
 func TestGitReviewKeysReachTheReviewThroughTheShell(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 140, 44
@@ -182,8 +183,16 @@ func TestGitReviewKeysReachTheReviewThroughTheShell(t *testing.T) {
 	}
 	app.Update(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 	app.paintShellFrame()
-	if !review.FindOpen() || app.rootHost.Focused() != review.FindID() {
-		t.Fatalf("Ctrl+F did not open the review find bar (focus=%s)", app.rootHost.Focused())
+	if app.find.target != ui.FindTarget(review) || app.windowManager.Window(string(ui.OverlayFindReplace)) == nil {
+		t.Fatalf("Ctrl+F searches %T", app.find.target)
+	}
+	typeText(app, "b")
+	if review.FindQuery().Text != "b" {
+		t.Fatalf("the review searches %q", review.FindQuery().Text)
+	}
+	pressKey(app, tea.KeyEsc, "", 0)
+	if app.find.target != nil || app.rootHost.Focused() != review.DocumentID() {
+		t.Fatalf("Esc left the search open or the focus on %q", app.rootHost.Focused())
 	}
 }
 

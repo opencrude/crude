@@ -24,6 +24,10 @@ type PaintConfig struct {
 	UseNerdFont     bool
 	Background      cell.Color
 	BackgroundSet   bool
+	// Phone lays rows out for a finger: the item's icon large on the phone
+	// grid, children indented to their parent's label, no tree lines, and
+	// no cursor or hover fill (the page answers a press with a ripple).
+	Phone bool
 }
 
 // PaintConfigFromTheme extracts paint config from a theme.
@@ -80,8 +84,8 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		if cfg.BackgroundSet {
 			bg = cfg.Background
 		}
-		hovered := st.Hovered
-		if !hovered && model != nil && model.Hover.Index >= 0 {
+		hovered := st.Hovered && !cfg.Phone
+		if !hovered && !cfg.Phone && model != nil && model.Hover.Index >= 0 {
 			if model.VisibleNodeAt(model.Hover.Index) == node {
 				hovered = true
 			}
@@ -89,7 +93,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		// Explicit checks survive focus and hover changes. Only the keyboard
 		// cursor gets the stronger, focus-dependent cursor fill.
 		switch {
-		case st.Cursor:
+		case st.Cursor && !cfg.Phone:
 			bg = tokens.TreeCursorBg()
 		case st.Selected:
 			bg = tokens.Color(ui.ColorSelection)
@@ -111,7 +115,15 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		if cfg.PlainRoot {
 			base = max(1, base)
 		}
-		for d := base; d < node.Depth; d++ {
+		if cfg.Phone {
+			// One label column per level: a child's icon sits under its
+			// parent's name.
+			step := ui.PhoneLabelCol - ui.PhoneMargin
+			for range min(max(0, node.Depth-base), max(0, (width-12)/step)) {
+				x = buf.WriteString(x, y, strings.Repeat(" ", step), cell.NoColor, bg, 0)
+			}
+		}
+		for d := base; d < node.Depth && !cfg.Phone; d++ {
 			colW := 1 + indentWidth
 			if remainingHOff >= colW {
 				remainingHOff -= colW
@@ -131,7 +143,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		// Depth 0 is a child of the hidden workspace root. Those rows still
 		// get the first branch rail (├/└) so top-level folders look like
 		// they did under the old root row.
-		if node.Depth >= 0 && (!cfg.PlainRoot || node.Depth > 0) && remainingHOff < 4 {
+		if node.Depth >= 0 && (!cfg.PlainRoot || node.Depth > 0) && remainingHOff < 4 && !cfg.Phone {
 			if node.hasVisibleSiblingAfter {
 				buf.Set(x, y, cell.NewCell('├', indentFG, bg, 0))
 			} else {
@@ -171,9 +183,14 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 						iconFG = c
 					}
 				}
-				x = buf.WriteString(x, y, iconRes.Icon, iconFG, bg, 0)
-				buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
-				x++
+				if cfg.Phone {
+					ui.PaintIcon(buf, x, y, iconRes.Icon, iconFG, bg, true, false)
+					x += ui.PhoneLabelCol - ui.PhoneMargin
+				} else {
+					x = buf.WriteString(x, y, iconRes.Icon, iconFG, bg, 0)
+					buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
+					x++
+				}
 			}
 		}
 
@@ -198,6 +215,11 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		}
 		if cfg.ShowGitStatus && displayGit != GitNone {
 			if gitStr := StatusString(displayGit); gitStr != "" {
+				if cfg.Phone {
+					// A phone marks a changed file with a dot in the
+					// status color, as phone apps do, not a Git letter.
+					gitStr = "●"
+				}
 				indicators = append(indicators, indicatorSegment{text: gitStr, fg: gitColor(tokens, displayGit)})
 			}
 		}
@@ -220,13 +242,17 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			indicatorW += rendering.VisibleWidth(indicator.text)
 		}
 		// Keep the same end inset with or without status indicators.
-		indicatorX := ox + width - 1
+		inset := 1
+		if cfg.Phone {
+			inset = ui.PhoneMargin
+		}
+		indicatorX := ox + width - inset
 		nameMax := indicatorX - x
 		if indicatorW > 0 {
-			indicatorX = ox + width - indicatorW - 1
+			indicatorX = ox + width - indicatorW - inset
 			if indicatorX-x < 2 {
 				indicators = nil
-				indicatorX = ox + width - 1
+				indicatorX = ox + width - inset
 			} else {
 				nameMax = indicatorX - x - 1
 			}
@@ -242,13 +268,17 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		}
 		nameFG := tokens.TreeFileFg()
 		nameAttr := cell.Attrs(0)
-		if node.IsDir {
+		switch {
+		case cfg.Phone:
+			// One name style on a phone: the large icon tells a folder
+			// from a file, and a finger leaves no cursor.
+		case node.IsDir:
 			nameFG = tokens.TreeDirFg()
 			nameAttr = cell.AttrBold
-		} else if node.IsSymlink {
+		case node.IsSymlink:
 			nameFG = tokens.TreeSymlinkFg()
 		}
-		if st.Cursor {
+		if st.Cursor && !cfg.Phone {
 			if fg := tokens.TreeCursorFg(); !fg.IsDefault() {
 				nameFG = fg
 			}

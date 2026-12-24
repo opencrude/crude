@@ -84,6 +84,8 @@ func TestTreeDeletePaintsProgressUntilCompletion(t *testing.T) {
 			if strings.Contains(rowText(app, app.height-1), "Keeping safety copy") || app.treeDeleteProgress() != "" {
 				t.Fatal("completed delete retained running progress")
 			}
+			app.SpinFrame += 1000 // the name of the project has appeared
+			app.paintShellFrame()
 			if app.wantsFastTick() {
 				t.Fatal("completed delete retained the fast animation clock")
 			}

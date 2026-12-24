@@ -705,64 +705,6 @@ func TestPreparedInputLostReplyDoesNotClaimMessageWasNotSent(t *testing.T) {
 	}
 }
 
-func TestPreparedInputStopFloatingComposerKeepsSeparateAndNewerDrafts(t *testing.T) {
-	for _, change := range []string{"unchanged", "cursor", "selection", "scroll", "edit-undo", "reopened"} {
-		t.Run(change, func(t *testing.T) {
-			app := newFullTestApp(t)
-			agentID := addBackendTestOrchestrator(t, app)
-			app.ActiveSession = app.ws.SessionsByAgent()[agentID]
-			app.composer.input.SetInput("separate shell draft")
-			_, _ = app.toggleComposer()
-			screen := app.sessionComposer()
-			screen.SetValue("submitted text\nline\nline\nline\nline\nline\nline\nline\n")
-			var editor *ui.TextArea
-			for _, child := range screen.Children() {
-				if provider, ok := child.(ui.TextEditorProvider); ok {
-					editor, _ = provider.TextEditor().(*ui.TextArea)
-					break
-				}
-			}
-			if editor == nil {
-				t.Fatal("composer editor missing")
-			}
-			editor.Layout(ui.LayoutContext{}, ui.Rect{W: 40, H: 3})
-			command := app.submitComposerInput(agentID, screen.Value())
-			if command == nil {
-				t.Fatal("composer did not schedule durable admission")
-			}
-			app.ws.CancelAgent(agentID)
-			switch change {
-			case "cursor":
-				editor.SetCursorFlat(2)
-			case "selection":
-				editor.SetSelection(1, 4)
-			case "scroll":
-				editor.SetScrollOffset(0)
-			case "edit-undo":
-				editor.InsertString("!")
-				editor.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl}))
-			case "reopened":
-				app.overlayHost.Close(ui.OverlayComposer)
-				_, _ = app.toggleComposer()
-				screen.SetValue("new unsubmitted floating draft")
-			}
-			before := editor.EditState()
-			text := screen.Value()
-			_ = app.applyInputAdmission(command().(inputAdmissionMsg))
-			if app.composer.input.Value() != "separate shell draft" {
-				t.Fatal("floating composer receipt consumed the separate shell draft")
-			}
-			if change == "unchanged" {
-				if app.overlayHost.IsOpen(ui.OverlayComposer) {
-					t.Fatal("receipt did not close its unchanged submitted composer")
-				}
-			} else if !app.overlayHost.IsOpen(ui.OverlayComposer) || editor.EditState() != before || screen.Value() != text {
-				t.Fatal("receipt closed or changed a newer/reopened floating draft")
-			}
-		})
-	}
-}
-
 func TestSubmitSteering_NonexistentAgent(t *testing.T) {
 	app := newTestApp(t)
 	cmd := app.submitSteering("nonexistent", "hello", nil)
@@ -905,7 +847,13 @@ func TestHandleAgentEventDropsUnknownOrchestrator(t *testing.T) {
 
 func TestHandleSubPaneCompletionIgnoresRemovedAgent(t *testing.T) {
 	app := newFullTestApp(t)
+	selectDeckSession(t, app, app.ActiveSession, "agent")
+	app.composer.input.SetReferenceDraft("keep my message", nil)
+	before := app.AgentView.ActiveID()
 	app.handleSubPaneCompletion("removed")
+	if app.AgentView.ActiveID() != before || app.ws.AgentMgr().Node("removed") != nil || app.composer.input.Value() != "keep my message" {
+		t.Fatal("late completion changed the active agent or draft")
+	}
 }
 
 func TestHandleCancelConfirmationStopsTurnWithoutDenyingPermission(t *testing.T) {
@@ -945,8 +893,11 @@ func TestHandleCancelConfirmationStopsTurnWithoutDenyingPermission(t *testing.T)
 
 func TestSyncAgentWindowTabs_Empty(t *testing.T) {
 	app := newTestApp(t)
-	// Should not panic
+	app.launcher.screen = nil
 	app.syncAgentWindowTabs()
+	if app.Win.TabCount() != 0 || app.launcher.screen == nil {
+		t.Fatal("empty agent inventory must open the launcher without a tab")
+	}
 }
 
 // classifyShellRegion tests
@@ -988,7 +939,7 @@ func TestLauncherState_HitTest(t *testing.T) {
 	screen := launcher.New(theme.DefaultDark())
 	screen.SetData(".", nil)
 	host := ui.NewHost(theme.DefaultDark(), screen)
-	screen.SetFocusHandler(host.Focus)
+	screen.SetFocusHost(host)
 	host.Resize(80, 24)
 	host.Layout()
 
@@ -1122,8 +1073,13 @@ func TestHandleInputEvent_SettingsOpen(t *testing.T) {
 }
 
 func TestCloseEditorTab_NoEditorOpen(t *testing.T) {
-	app := newTestApp(t)
+	app := newFullTestApp(t)
+	app.openApplicationSettings()
+	before := app.activeSettingsPage()
 	app.closeEditorTab()
+	if before == nil || app.activeSettingsPage() != before || app.editor.dirtyPromptPath != "" {
+		t.Fatal("closing a nonexistent editor disturbed the Settings tab")
+	}
 }
 
 func TestDispatchChatKey_Escape(t *testing.T) {

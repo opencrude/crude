@@ -1,13 +1,18 @@
 package fileio
 
 import (
+	"bytes"
 	"crude/text/textencoding"
 	"crude/text/textsearch"
+	"crude/types/usertext"
 	"fmt"
 	"os"
-	"sort"
-	"strings"
 )
+
+// MaxWorkspaceEditBytes is the transaction limit for original and replacement bytes combined.
+const MaxWorkspaceEditBytes = 256 << 20
+
+const errReplacementSize = usertext.InputError("The replacement is too large. Narrow the search or use a shorter replacement.")
 
 // ProjectFileReplacement is one file's planned content after project replace.
 type ProjectFileReplacement struct {
@@ -46,6 +51,16 @@ func PlanProjectReplace(matches []ProjectSearchMatch, query, replacement string,
 // canonical live documents. The caller supplies an immutable bounded read; a
 // stale match never edits a different range just because its coordinates fit.
 func PlanProjectReplaceWithReader(matches []ProjectSearchMatch, query, replacement string, opts ProjectSearchOptions, read func(string) ([]byte, error)) ([]ProjectFileReplacement, int, error) {
+	return PlanProjectReplaceWithin(matches, query, replacement, opts, read, MaxWorkspaceEditBytes)
+}
+
+// PlanProjectReplaceWithin checks the caller's budget for all changed files'
+// old and new content. A smaller transport budget can apply before commit.
+func PlanProjectReplaceWithin(matches []ProjectSearchMatch, query, replacement string, opts ProjectSearchOptions, read func(string) ([]byte, error), maxBytes int) ([]ProjectFileReplacement, int, error) {
+	remaining := min(maxBytes, MaxWorkspaceEditBytes)
+	if remaining < 0 {
+		return nil, 0, errReplacementSize
+	}
 	if query == "" {
 		return nil, 0, nil
 	}
@@ -87,22 +102,31 @@ func PlanProjectReplaceWithReader(matches []ProjectSearchMatch, query, replaceme
 		if err != nil {
 			return out, skipped, fmt.Errorf("decode %s: %w", g.rel, err)
 		}
-		old := string(text)
 		total += len(data)
 		if total > 16<<20 {
 			return nil, skipped, fmt.Errorf("replacement review exceeds 16 MiB; narrow the search")
 		}
-		next, n, err := applyReplacements(old, g.hits, replacement, matcher)
-		if err != nil {
-			return out, skipped, err
+		limit := max(0, remaining-len(data))
+		if encoding == textencoding.UTF16LE || encoding == textencoding.UTF16BE {
+			// One two-byte UTF-16 code unit can need three UTF-8 bytes.
+			limit += limit / 2
 		}
-		if n == 0 || next == old {
+		// A no-op needs no output budget. Check actual disk bytes below.
+		next, n, err := applyReplacements(text, g.hits, replacement, matcher, max(limit, len(text)))
+		if err != nil {
+			return nil, skipped, err
+		}
+		if n == 0 || bytes.Equal(next, text) {
 			continue
 		}
-		encoded, err := textencoding.EncodeText([]byte(next), encoding)
+		encoded, err := textencoding.EncodeText(next, encoding)
 		if err != nil {
-			return out, skipped, fmt.Errorf("encode %s: %w", g.rel, err)
+			return nil, skipped, fmt.Errorf("encode %s: %w", g.rel, err)
 		}
+		if len(encoded) > remaining-len(data) {
+			return nil, skipped, errReplacementSize
+		}
+		remaining -= len(data) + len(encoded)
 		out = append(out, ProjectFileReplacement{
 			Path:         path,
 			RelativePath: g.rel,
@@ -114,103 +138,64 @@ func PlanProjectReplaceWithReader(matches []ProjectSearchMatch, query, replaceme
 	return out, skipped, nil
 }
 
-type byteSpan struct {
-	start, end int
-	match      textsearch.Match
-}
-
-func applyReplacements(content string, hits []ProjectSearchMatch, replacement string, matcher *textsearch.Matcher) (string, int, error) {
-	exact := make(map[[2]int]textsearch.Match)
-	for _, m := range matcher.FindAll(content, 0) {
-		exact[[2]int{m.Start, m.End}] = m
-	}
-	seen := make(map[[2]int]bool)
-	spans := make([]byteSpan, 0, len(hits))
+// Revalidate the selected coordinates in one forward scan of the immutable
+// source. Never collect every match in a dense file to replace a few of them.
+func applyReplacements(text []byte, hits []ProjectSearchMatch, replacement string, matcher *textsearch.Matcher, limit int) ([]byte, int, error) {
+	content := string(text)
+	type span struct{ line, column, endLine, endColumn int }
+	selected := make(map[span]string, len(hits))
+	lines := make(map[int]string)
 	for _, m := range hits {
-		start, end, ok := matchByteSpan(content, m)
-		if !ok {
-			return "", 0, fmt.Errorf("%s changed; search again before replacing", m.RelativePath)
+		if line, ok := lines[m.Line]; ok && line != m.LineText {
+			return nil, 0, fmt.Errorf("%s changed; search again before replacing", m.RelativePath)
 		}
-		key := [2]int{start, end}
-		match, ok := exact[key]
-		if !ok {
-			return "", 0, fmt.Errorf("%s no longer matches the exact query", m.RelativePath)
+		lines[m.Line] = m.LineText
+		key := span{m.Line, m.Column, max(m.Line, m.EndLine), m.EndColumn}
+		if prior, ok := selected[key]; ok && prior != m.MultilineDigest {
+			return nil, 0, fmt.Errorf("%s changed; search again before replacing", m.RelativePath)
 		}
-		if seen[key] {
+		selected[key] = m.MultilineDigest
+	}
+	count := len(selected)
+	var cursor sourceCursor
+	var next []byte
+	offset := 0
+	for hit := range matcher.Matches(content) {
+		m := cursor.locate(content, hit)
+		key := span{m.Line, m.Column, m.EndLine, m.EndColumn}
+		digest, found := selected[key]
+		if !found {
 			continue
 		}
-		seen[key] = true
-		spans = append(spans, byteSpan{start: start, end: end, match: match})
-	}
-	if len(spans) == 0 {
-		return content, 0, nil
-	}
-	sort.Slice(spans, func(i, j int) bool {
-		if spans[i].start != spans[j].start {
-			return spans[i].start > spans[j].start
+		if m.EndLine > m.Line && digest != matchDigest(text, hit) {
+			return nil, 0, fmt.Errorf("%s changed; search again before replacing", hits[0].RelativePath)
 		}
-		return spans[i].end > spans[j].end
-	})
-	next := content
-	count := 0
-	for _, sp := range spans {
-		if sp.start < 0 || sp.end > len(next) || sp.start > sp.end {
-			continue
+		if line, ok := lines[m.Line]; ok {
+			if line != m.LineText {
+				return nil, 0, fmt.Errorf("%s changed; search again before replacing", hits[0].RelativePath)
+			}
+			delete(lines, m.Line)
 		}
-		seg := matcher.Expand(content, sp.match, replacement)
-		next = next[:sp.start] + seg + next[sp.end:]
-		count++
-	}
-	return next, count, nil
-}
-
-func matchByteSpan(content string, m ProjectSearchMatch) (int, int, bool) {
-	off := 0
-	line := 1
-	for line < m.Line {
-		i := strings.IndexByte(content[off:], '\n')
-		if i < 0 {
-			return 0, 0, false
+		delete(selected, key)
+		if hit.Start-offset > limit-len(next) {
+			return nil, 0, errReplacementSize
 		}
-		off += i + 1
-		line++
-	}
-	lineText := content[off:]
-	if j := strings.IndexByte(lineText, '\n'); j >= 0 {
-		lineText = lineText[:j]
-	}
-	if lineText != m.LineText {
-		return 0, 0, false
-	}
-	runes := []rune(lineText)
-	if m.Column < 0 || m.Column > len(runes) {
-		return 0, 0, false
-	}
-	start := off + len(string(runes[:m.Column]))
-	endLine := m.EndLine
-	if endLine == 0 {
-		endLine = m.Line
-	}
-	endOff := off
-	for line < endLine {
-		i := strings.IndexByte(content[endOff:], '\n')
-		if i < 0 {
-			return 0, 0, false
+		next = append(next, content[offset:hit.Start]...)
+		var ok bool
+		next, ok = matcher.AppendExpansion(next, content, hit, replacement, limit)
+		if !ok {
+			return nil, 0, errReplacementSize
 		}
-		endOff += i + 1
-		line++
+		offset = hit.End
+		if len(selected) == 0 {
+			break
+		}
 	}
-	endText := content[endOff:]
-	if j := strings.IndexByte(endText, '\n'); j >= 0 {
-		endText = endText[:j]
+	if len(selected) != 0 {
+		return nil, 0, fmt.Errorf("%s no longer matches the exact query", hits[0].RelativePath)
 	}
-	endRunes := []rune(endText)
-	if m.EndColumn > len(endRunes) {
-		return 0, 0, false
+	if len(content)-offset > limit-len(next) {
+		return nil, 0, errReplacementSize
 	}
-	end := endOff + len(string(endRunes[:m.EndColumn]))
-	if start < 0 || end > len(content) || start > end {
-		return 0, 0, false
-	}
-	return start, end, true
+	return append(next, content[offset:]...), count, nil
 }

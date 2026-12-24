@@ -201,7 +201,7 @@ func (m *App) thinkingPreviewWidth(id string) int {
 			}
 			for _, group := range m.panes.layout.groups {
 				if group.view == view && group.chat.W > 0 {
-					_, width := ui.ContentInset(group.chat.W, m.Theme.Spacing.PadLR)
+					_, width := ui.ContentInset(group.chat.W, m.contentPad())
 					return width
 				}
 			}
@@ -213,7 +213,7 @@ func (m *App) thinkingPreviewWidth(id string) int {
 			return 0
 		}
 	}
-	_, inner := ui.ContentInset(m.mainPaneBounds().W, m.Theme.Spacing.PadLR)
+	_, inner := ui.ContentInset(m.mainPaneBounds().W, m.contentPad())
 	return inner
 }
 

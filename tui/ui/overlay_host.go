@@ -33,7 +33,6 @@ const (
 	OverlaySettingsFieldHelp OverlayID = "settings-field-help"
 	OverlayCapabilityPicker  OverlayID = "capability-picker"
 	OverlayLocalHistory      OverlayID = "local-history"
-	OverlayComposer          OverlayID = "composer"
 	OverlayTextOverlay       OverlayID = "textoverlay"
 	OverlayCommandPalette    OverlayID = "command-palette"
 	OverlayFindInFiles       OverlayID = "find-in-files"
@@ -48,6 +47,8 @@ const (
 	OverlayDiagContext       OverlayID = "diag-context"
 	OverlayDiagHover         OverlayID = "diag-hover"
 	OverlayTooltip           OverlayID = "tooltip"
+	OverlaySnackbar          OverlayID = "snackbar"
+	OverlayPickBar           OverlayID = "pick-bar"
 	OverlayPlanHover         OverlayID = "plan-hover"
 	OverlayConnectionHealth  OverlayID = "connection-health"
 	OverlayTerminalPrefix    OverlayID = "terminal/"
@@ -383,7 +384,7 @@ func (h *OverlayHost) HandleClickOutside(x, y int) bool {
 		return false
 	}
 	for _, fw := range slices.Backward(h.wm.StackedWindows()) {
-		if !fw.Visible() || !fw.Focusable() {
+		if !fw.Visible() || !fw.TakesPointer() {
 			continue
 		}
 		if fw.ContainsPoint(x, y) {

@@ -189,6 +189,45 @@ func TestSettingsScopeClickWaitsForWriteWithoutLosingLatestValue(t *testing.T) {
 	}
 }
 
+// A 38-row desktop has room for the same three group breaks as the sidebar,
+// without scrolling the last category out of view.
+func TestWindowedSettingsKeepsCategorySpacing(t *testing.T) {
+	app, _, _ := newSettingsPromptApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 171, Height: 38})
+	cfg := app.ws.AppDefaults()
+	cfg.UI.SettingsWindow = new(true)
+	wsOf(app).SetAppDefaults(cfg)
+	app.openSettingsRail()
+	app.paintShellFrame()
+	frame := app.panes.layout.windows[app.Win.ActiveGroup()].fw
+	for _, pair := range [][2]string{{"Local History", "AI"}, {"Installs", "Security"}, {"Auto Review Policy", "Network"}} {
+		_, last := windowTextCell(t, frame, pair[0])
+		_, heading := windowTextCell(t, frame, pair[1])
+		if heading != last+2 {
+			t.Errorf("expected a blank row between %s (row %d) and %s (row %d)", pair[0], last, pair[1], heading)
+		}
+	}
+	windowTextCell(t, frame, "Remote access")
+	// A smaller window scrolls. Its groups should not run together as
+	// soon as the last category moves below the bottom edge.
+	w, _ := frame.Size()
+	frame.SetSize(w, 22)
+	app.syncPaneWindows()
+	_, last := windowTextCell(t, frame, "Local History")
+	_, heading := windowTextCell(t, frame, "AI")
+	if heading != last+2 {
+		t.Errorf("resizing removed the space above AI (rows %d and %d)", last, heading)
+	}
+	app.mainHost().Focus(windowListID)
+	rowJourneyKey(t, app, tea.KeyEnd)
+	col, row := windowTextCell(t, frame, "Remote access")
+	x, y := frame.Position()
+	rowJourneyClick(t, app, x+col, y+row, tea.MouseLeft)
+	if got := app.activeSettingsPage().Model().Page(); got != settingsui.PageRemoteAccess {
+		t.Fatalf("click on the last category opened %q", got)
+	}
+}
+
 func TestWindowedSettingsCategoryNavigation(t *testing.T) {
 	for _, size := range []ui.Size{{W: 152, H: 38}, {W: 52, H: 20}} {
 		app, _, _ := newSettingsPromptApp(t)
@@ -216,12 +255,12 @@ func TestWindowedSettingsCategoryNavigation(t *testing.T) {
 			t.Fatalf("%v: no focused category search in the window: %v %q", size, search, host.Focused())
 		}
 		scope, ok := host.ScreenRect(ui.NewID(windowScopeID, "workspace"))
-		if !ok || scope.Empty() || scope.Y <= search.Y+5 {
-			t.Fatal("missing scope below categories")
+		if !ok || scope.Empty() || scope.Y != search.Y+2 {
+			t.Fatalf("the scope is not between the search and the pages: %v %v", search, scope)
 		}
 		if size.W > 60 {
 			form, ok := host.ScreenRect(appearance.ID())
-			if !ok || form.X < search.X+search.W || form.Y != search.Y || scope.Y != form.Y+form.H-1 {
+			if !ok || form.X < search.X+search.W || form.Y != search.Y {
 				t.Fatalf("not a two-pane window: search=%v scope=%v form=%v", search, scope, form)
 			}
 		} else if host.Component(appearance.ID()) != nil {

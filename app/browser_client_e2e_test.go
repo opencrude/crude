@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -177,7 +178,7 @@ func TestBrowserClientEndToEnd(t *testing.T) {
 		Symbols, Names  []string
 		Core, HostEmoji string
 	}
-	if err := json.Unmarshal(client.expect(t, "pairing", nil), &shown); err != nil || len(shown.Symbols) != 7 || shown.Core != h.access.Fingerprint() {
+	if err := json.Unmarshal(client.expect(t, "pairing", nil), &shown); err != nil || len(shown.Symbols) != remotelink.SASLength || shown.Core != h.access.Fingerprint() {
 		t.Fatalf("pairing event %+v: %v", shown, err)
 	}
 	if shown.HostEmoji == "" || shown.HostEmoji != remotelink.HostEmoji(h.access.Fingerprint()) {
@@ -336,7 +337,7 @@ func TestBrowserPairingPage(t *testing.T) {
 	}
 	const script = `import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer-core';
-const [executablePath, userDataDir, url, pin, emoji] = process.argv.slice(1);
+const [executablePath, userDataDir, url, pin, emoji, codeLength] = process.argv.slice(1);
 // Chrome on Windows cannot start with the synthetic USERPROFILE from
 // testhome. Keep its browser data isolated in the explicit test profile.
 if (process.platform === 'win32') delete process.env.USERPROFILE;
@@ -355,17 +356,21 @@ try {
   await page.goto(bare, {waitUntil: 'domcontentloaded'});
   await page.waitForSelector('#card-actions button', {visible: true});
   const text = () => page.$eval('#card-text', row => row.innerText);
-  assert.match(await text(), /Settings.*Remote access.*Pair a device/);
-  assert.match(await text(), /QR code.*link/);
+  // A device without a link gets the way to the code first.
+  assert.match(await text(), /Remotes.*Pair a device.*(scan|link)/);
   assert.equal(await page.$eval('#card-identity', row => row.hidden), true);
-  assert.equal(await page.$eval('#card-actions button', button => button.innerText), 'Pair manually');
+  assert.equal(await page.$eval('#card-actions button', button => button.innerText), 'Pair without the code');
   assert.equal(sockets.length, 0);
   // Opening the full link in this tab changes only its fragment.
   await page.goto(bare + '#pair=truncated');
-  await page.waitForFunction(() => document.getElementById('card-title').innerText.includes('incomplete'));
-  assert.equal(await page.$eval('#card-field-label', row => row.hidden), true);
+  await page.waitForFunction(() => document.getElementById('card-title').innerText.includes('missing'));
+  assert.equal(await page.$$eval('#card-actions button', buttons => buttons.length), 0);
   await page.goto(url);
+  // The identity is for a person who opens Details. It never leads a page.
   const checkHost = async () => {
+    assert.equal(await page.$eval('#card-details', row => row.open || row.hidden), false);
+    assert.equal(await page.$eval('#card-pin', row => row.checkVisibility()), false);
+    await page.click('#card-details summary');
     const shown = await page.evaluate(() => {
       const pin = document.getElementById('card-pin');
       const emoji = document.getElementById('card-host-emoji');
@@ -374,21 +379,60 @@ try {
     });
     assert.deepEqual(shown, [pin, emoji, true]);
   };
-  await page.waitForSelector('#card-field', {visible: true});
-  await page.waitForSelector('#card-pin', {visible: true});
+  const buttons = () => page.$$eval('#card-actions button', all => all.map(button => button.innerText));
+  await page.waitForSelector('#card-actions .primary', {visible: true});
   assert.equal(sockets.length, 0);
+  assert.deepEqual(await buttons(), ['Pair']);
   await checkHost();
-  assert.equal(await page.$eval('#card-emoji', row => row.hidden), true);
+  assert.equal(await page.$eval('#card-code', row => row.hidden), true);
   await page.click('#card-actions .primary');
-  await page.waitForSelector('#card-emoji span:nth-child(7)', {visible: true});
+  const checkCode = async () => {
+    await page.waitForSelector('#card-code figure', {visible: true});
+    assert.equal(await page.$$eval('#card-code figure', tiles => tiles.length), Number(codeLength));
+  };
+  await checkCode();
+  // The link proved the computer, so this device asks nothing more.
+  assert.deepEqual(await buttons(), ['Cancel']);
   await checkHost();
   // A plain address still supports an explicit, two-screen comparison.
   await page.reload({waitUntil: 'domcontentloaded'});
-  await page.waitForSelector('#card-field', {visible: true});
+  await page.waitForSelector('#card-actions button', {visible: true});
   assert.equal(await page.$eval('#card-identity', row => row.hidden), true);
-  await page.click('#card-actions .primary');
-  await page.waitForSelector('#card-emoji span:nth-child(7)', {visible: true});
+  await page.click('#card-actions button');
+  await checkCode();
+  assert.deepEqual(await buttons(), ['They match', 'They don\u2019t match']);
   await checkHost();
+
+  // Exercise the page's clipboard event without a real clipboard or
+  // admitting a browser to a shell. Only this test page gets the stub.
+  await page.reload({waitUntil: 'domcontentloaded'});
+  await page.waitForSelector('#card-actions button', {visible: true});
+  await page.evaluate(() => {
+    globalThis.crudeClient.connect = ({on}) => {
+      globalThis.sendToPage = on;
+      on('connected');
+      return {event() {}, resize() {}, input() {}, close() {}};
+    };
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => { globalThis.copied = text; }}});
+  });
+  await page.click('#card-actions button');
+  await page.waitForFunction(() => document.getElementById('card-title').innerText === 'Paired');
+  await page.waitForSelector('#overlay', {hidden: true});
+  await page.evaluate(() => sendToPage('clipboard', 'first'));
+  await page.waitForFunction(() => globalThis.copied === 'first' && document.getElementById('toast').textContent === 'Copied');
+  const multiline = '  selected <strong>text</strong>\nsecond line  ';
+  await page.evaluate(text => {
+    navigator.clipboard.writeText = async () => { throw new Error('denied'); };
+    sendToPage('clipboard', text);
+  }, multiline);
+  await page.waitForSelector('#toast button', {visible: true});
+  assert.equal(await page.evaluate(() => document.body.innerText.includes('second line')), false);
+  await page.click('#toast button');
+  const selected = await page.$eval('#card textarea', field =>
+    field.readOnly && field.value.slice(field.selectionStart, field.selectionEnd));
+  assert.equal(selected, multiline);
+  await page.click('#card-actions button');
+  assert.equal(await page.$('#card textarea'), null);
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
@@ -398,7 +442,7 @@ try {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "--input-type=module", "-e", script, chrome, t.TempDir(), view.URL,
-		remoteconn.DisplayFingerprint(view.Fingerprint), remotelink.HostEmoji(view.Fingerprint))
+		remoteconn.DisplayFingerprint(view.Fingerprint), remotelink.HostEmoji(view.Fingerprint), strconv.Itoa(remotelink.SASLength))
 	cmd.Dir = driver
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("browser pairing page: %v\n%s", err, out)
@@ -434,7 +478,69 @@ func TestBrowserPageScripts(t *testing.T) {
 
 	keys := `import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
-const {fitGrid, gridPoint, softKey, FileOffer} = await import(pathToFileURL(process.argv[1]));
+const {fitGrid, gridPoint, softKey, BackSteps, FileOffer, Finger, SoftKeyboard} = await import(pathToFileURL(process.argv[1]));
+// touch plays one finger from (100, 300): [dx, dy, ms] steps, 90 ms by
+// default between press and release. It returns what the finger did.
+const touch = (steps, up = 90) => {
+  const f = new Finger(100, 300, 0, {width:8.73, height:15.27});
+  const did = {rows:0, columns:0, drags:0};
+  for (const [dx, dy, at] of steps) {
+    const moved = f.move(100 + dx, 300 + dy, at);
+    if (moved?.rows) did.rows += moved.rows;
+    if (moved && 'columns' in moved) { did.columns = moved.columns; did.drags++; }
+  }
+  return {...did, axis: f.axis, ...f.end(up)};
+};
+// A real tap rolls. It stays a tap until something on the screen moved.
+for (const slip of [[], [[4, 11, 60]], [[13, 3, 60]], [[-15, 4, 60]], [[3, 14, 80]], [[6, -12, 80]]]) {
+  const did = touch(slip);
+  assert.ok(did.tap && !did.rows && !did.drags, 'a tap that slipped ' + JSON.stringify(slip) + ' did ' + JSON.stringify(did));
+}
+// A drag keeps the content under the finger from its first row.
+let did = touch([[2, -12, 30], [3, -31, 60], [4, -62, 90]], 200);
+assert.ok(!did.tap && did.rows === 4 && did.vy === 0, JSON.stringify(did));
+did = touch([[2, -40, 30], [3, -20, 60]]);
+assert.equal(did.rows, 1);
+// A short throw is no tap; it leaves with its speed.
+did = touch([[0, -7, 10], [0, -14, 20]], 25);
+assert.ok(!did.tap && did.vy < -0.4, JSON.stringify(did));
+// A thumb's arc stays a scroll; a sideways drag starts without a jump.
+assert.equal(touch([[6, -11, 20], [60, -40, 60]]).axis, 'y');
+did = touch([[17, 2, 40]]);
+assert.ok(!did.tap && did.axis === 'x' && did.drags === 0, JSON.stringify(did));
+did = touch([[17, 2, 40], [52, 4, 80]]);
+assert.ok(did.columns === 4 && did.vx > 0.25, JSON.stringify(did));
+// Back stays in Crude however often it is pressed between two touches, and
+// leaves the page only after the last step. The browser skips steps that were
+// added without the person, so Back alone never adds one.
+const pages = {
+  entries: [null], at: 0, touched: false,
+  get state() { return this.entries[this.at]; },
+  pushState(state) {
+    assert.ok(this.touched, 'a step was added without a touch');
+    this.entries = [...this.entries.slice(0, this.at + 1), state]; this.at++;
+  },
+};
+const steps = new BackSteps(pages);
+const person = act => { pages.touched = true; act(); pages.touched = false; };
+person(() => steps.refill());
+for (let round = 0; round < 20; round++) {
+  for (let i = 0; i < 4; i++) { pages.at--; assert.ok(steps.moved(), 'Back ' + i); }
+  assert.ok(pages.at > 0, 'Back left the page');
+  pages.at++; assert.ok(!steps.moved(), 'Forward went back');
+  person(() => steps.refill());
+  assert.equal(pages.entries.length, 1 + BackSteps.count, 'the history grew');
+}
+assert.equal(new BackSteps(pages).step, BackSteps.count, 'a reload lost the steps');
+// Back closes the keyboard and ends the focus of the text; a page that moves
+// the focus itself, or turns, does not.
+const soft = new SoftKeyboard();
+assert.equal(soft.follow(true, 755, 851), null);
+assert.deepEqual(soft.follow(true, 397, 851), {state:'shown', release:false});
+assert.equal(soft.follow(true, 397, 851), null);
+assert.deepEqual(soft.follow(true, 755, 851), {state:'gone', release:true});
+soft.follow(true, 397, 851);
+assert.deepEqual(soft.follow(false, 397, 851), {state:'gone', release:false});
 const cellAt = (x, y, clamp = false) => gridPoint(x, y, {width:8.5, height:16}, {cols:40, rows:12}, clamp);
 assert.deepEqual(cellAt(339.9, 191.5), {col:40, row:12});
 assert.equal(cellAt(340, 191), null);
@@ -486,6 +592,11 @@ for (const h of [731, 851, 821, 354, 312, 731]) {
   if (h < 400) assert.ok(grid.top >= 9);
   else assert.equal(grid.rows, Math.floor(h/cell.height));
 }
+// The keyboard takes rows from the bottom; the header does not move.
+const tall = fitGrid({width:392.72729, height:755}, cell, 2.75, true);
+const typing = fitGrid({width:392.72729, height:397.09}, cell, 2.75, true, tall.top);
+assert.ok(tall.top > 0 && Math.abs(typing.top - tall.top) < 0.01, 'the keyboard moved the grid from ' + tall.top + ' to ' + typing.top);
+assert.ok(typing.top + typing.rows * cell.height <= 397.09 + 0.19);
 assert.deepEqual(fitGrid({width:320,height:144}, {width:8,height:16}, 1, false), {cols:40,rows:9,top:0});
 const edits = [
   {inputType:'insertText', data:'a'}, {inputType:'insertText', data:'s'},
@@ -498,6 +609,50 @@ const edits = [
 assert.equal(edits.map(softKey).join(''), 'as\x7fسلام\r\x1b[3~\r');`
 	if out, err := exec.Command(node, "--input-type=module", "-e", keys, filepath.Join(dir, "input.mjs")).CombinedOutput(); err != nil {
 		t.Fatalf("input.js: %v\n%s", err, out)
+	}
+
+	// The terminal draws a title and its note a quarter of a row apart from
+	// their rows (ui.LeadTitle), and the row beside them with them.
+	leads := `import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+globalThis.window = {devicePixelRatio: 1};
+const {CanvasRenderer} = await import(pathToFileURL(process.argv[1]));
+const cols = 12, height = 16, texts = new Map(), filled = new Set();
+const ctx = new Proxy({}, {get: (o, k) => k in o ? o[k] : (...a) => {
+  if (k === 'fillText') texts.set(a[0], a[2] - 12);
+  if (k === 'fillRect' && a[0] === 0 && a[2] === cols * 8) filled.add(a[1] / height);
+}, set: (o, k, v) => (o[k] = v, true)});
+globalThis.document = {createElement: () => ({getContext: () => ({measureText: () => ({width: 8, actualBoundingBoxAscent: 11, actualBoundingBoxDescent: 3})})})};
+const cell = (codepoint, bg = 1) => ({codepoint, width: 1, flags: 0, grapheme_len: 0, hyperlink_id: 0, fg_r: 9, fg_g: 9, fg_b: 9, bg_r: bg, bg_g: 0, bg_b: 0});
+const line = (text, mark = 32) => [cell(mark), ...text.padEnd(cols - 1).split('').map((c) => cell(c.codePointAt(0)))];
+const rows = [line(''), line('A', 0x10f100 + 4), line('b', 0x10f200 + 4), line(''), line('c'), line('')];
+rows[1][3] = cell(0x58, 2); // another surface on the title's row
+let dirty = new Set();
+const buffer = {getCursor: () => ({x: 0, y: 5, visible: false}), getDimensions: () => ({cols, rows: rows.length}), getViewport: () => rows.flat(), isRowDirty: (y) => dirty.has(y), clearDirty() {}};
+const canvas = {width: cols * 8, height: rows.length * height, getContext: () => ctx};
+const renderer = new CanvasRenderer(canvas, {});
+assert.equal(renderer.metrics.height, height);
+renderer.render(buffer, true);
+assert.deepEqual([texts.get('A'), texts.get('b'), texts.get('c')], [16 - 4, 32 + 4, 64]);
+assert.equal(texts.get('X'), 16, 'text on another surface moved with the title');
+filled.clear();
+dirty = new Set([5]);
+renderer.render(buffer);
+assert.deepEqual([...filled].sort(), [4, 5]);
+filled.clear();
+dirty = new Set([4]); // draws row 3 again, where the note reaches
+renderer.render(buffer);
+assert.deepEqual([...filled].sort(), [2, 3, 4, 5]);`
+	bundle, err := os.ReadFile(filepath.Join("..", "third_party", "ghostty-web", "ghostty-web.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := filepath.Join(dir, "ghostty-web.mjs")
+	if err := os.WriteFile(module, bundle, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(node, "--input-type=module", "-e", leads, module).CombinedOutput(); err != nil {
+		t.Fatalf("ghostty-web.js: %v\n%s", err, out)
 	}
 
 	identity, err := remotelink.NewIdentity()
@@ -543,5 +698,91 @@ console.log(JSON.stringify(out));`
 		if got[k] != v {
 			t.Errorf("%s: got %q, want %q", k, got[k], v)
 		}
+	}
+}
+
+// TestBrowserTerminalDrawsOnlyChanges renders the page's terminal at the cell
+// size and pixel ratio of a real phone, where the canvas size in device
+// pixels is a fraction. A frame with no change must draw nothing, a changed
+// row must not draw the screen, and a full frame must read the screen once:
+// the page once drew every row on every animation frame, so each slide,
+// scroll and tap on the phone waited for it.
+func TestBrowserTerminalDrawsOnlyChanges(t *testing.T) {
+	if os.Getenv("CRUDE_BROWSER_E2E") != "1" {
+		t.Skip("set CRUDE_BROWSER_E2E=1 to check the page's terminal with Node")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal("TestBrowserTerminalDrawsOnlyChanges needs Node 22 or later on PATH")
+	}
+	source, err := os.ReadFile(filepath.Join("..", "third_party", "ghostty-web", "ghostty-web.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := filepath.Join(t.TempDir(), "ghostty-web.mjs")
+	if err := os.WriteFile(module, source, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+globalThis.self = globalThis;
+globalThis.window = globalThis;
+globalThis.devicePixelRatio = 2.75;
+let calls = [], sized = 0;
+const newCanvas = () => {
+  let width = 300, height = 150;
+  const state = {measureText: () => ({width: 8.4, actualBoundingBoxAscent: 10.5, actualBoundingBoxDescent: 2.2})};
+  const ctx = new Proxy(state, {
+    get: (own, key) => key in own ? own[key] : (...args) => { calls.push([key, ...args]); },
+    set: (own, key, value) => { own[key] = value; return true; },
+  });
+  return {
+    style: {}, getContext: () => ctx,
+    get width() { return width; }, set width(v) { width = Math.trunc(v); sized++; },
+    get height() { return height; }, set height(v) { height = Math.trunc(v); sized++; },
+  };
+};
+globalThis.document = {createElement: newCanvas};
+const {CanvasRenderer, Ghostty} = await import(pathToFileURL(process.argv[1]));
+const ghostty = await Ghostty.load();
+const cols = 45, rows = 47;
+const term = ghostty.createTerminal(cols, rows, {});
+const renderer = new CanvasRenderer(newCanvas(), {fontSize: 14, fontFamily: 'mono', cursorBlink: true});
+clearInterval(renderer.cursorBlinkInterval); // the test blinks the cursor itself
+renderer.cursorVisible = true;
+renderer.resize(cols, rows);
+assert.equal(rows * renderer.metrics.height * 2.75, 1974.0000000000002, 'this size no longer has the fraction that the test is about');
+const draw = (force = false) => {
+  calls = []; sized = 0; let reads = 0;
+  const read = term.getViewport;
+  term.getViewport = function () { reads++; return read.call(this); };
+  const drew = renderer.render(term, force, 0, null, 0);
+  term.getViewport = read;
+  return {drew, calls: calls.length, texts: calls.filter(([name]) => name === 'fillText').map(([, text]) => text).join(''), sized, reads};
+};
+for (let row = 1; row <= rows; row++) term.write('\x1b[' + row + ';1Hrow\x1b[44m  \x1b[0m' + String.fromCharCode(64 + row));
+const full = draw(true);
+assert.equal(full.reads, 1, 'a full frame read the screen again for each row');
+assert.equal(full.sized, 0, 'a frame changed the size of the canvas');
+assert.equal(full.texts.length, rows * 4, 'blank cells drew text');
+draw();
+const idle = draw();
+assert.deepEqual(idle, {drew: false, calls: 0, texts: '', sized: 0, reads: 0}, 'a frame without a change drew');
+// A blink draws the cursor's row, once.
+renderer.cursorVisible = false;
+assert.equal(draw().texts.length, 4);
+assert.equal(draw().calls, 0);
+renderer.cursorVisible = true;
+assert.equal(draw().texts.length, 4);
+assert.equal(draw().calls, 0);
+// One changed row draws with its neighbors, where tall glyphs may reach.
+term.write('\x1b[?25l\x1b[10;1H');
+draw(); draw();
+term.write('ROW');
+const one = draw();
+assert.ok(one.drew && one.texts.includes('ROW') && one.texts.length <= 12, 'one row drew ' + one.texts);
+`
+	if out, err := exec.Command(node, "--input-type=module", "-e", script, module).CombinedOutput(); err != nil {
+		t.Fatalf("terminal frames: %v\n%s", err, out)
 	}
 }

@@ -40,6 +40,7 @@ type mediaSource struct {
 type requestProjection struct {
 	messages           []ChatMessage
 	tools              []ToolDef
+	limits             []LearnedLimit
 	excluded           modelCap
 	noCustom, noReader bool
 }
@@ -72,11 +73,19 @@ func (c *Client) featureKey(model string) learnedLimitKey {
 	return learnedLimitKey{scope: c.connection.requestScope("features-v1", model), account: c.connection.AccountID, model: model}
 }
 
-func (s *ChatStream) adaptRejected(err error) bool {
+func (c *Client) modelLimitKey(learner ModelLimitLearner, model string) learnedLimitKey {
+	// A gateway may have distinct routing rules for two spellings.
+	if c.connection != nil && c.connection.openRouter == nil {
+		model = learner.LimitModel(model)
+	}
+	return c.featureKey(model)
+}
+
+func (s *ChatStream) adaptRejected(err error, slot *modelSlot) bool {
 	if s.yielded {
 		return false
 	}
-	req, body, ok := s.client.adaptRejected(s.ctx, s.request, s.body, err, s.reencodes)
+	req, body, ok := s.client.adaptRejected(s.ctx, s.request, s.body, err, s.reencodes, slot)
 	if ok {
 		s.request, s.body = req, body
 		s.attempt--
@@ -85,21 +94,31 @@ func (s *ChatStream) adaptRejected(err error) bool {
 	return ok
 }
 
-func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byte, cause error, count int) (*ChatRequest, []byte, bool) {
+func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byte, cause error, count int, slot *modelSlot) (*ChatRequest, []byte, bool) {
 	if c.boundary || count >= maxLearnedReencodes || ctx.Err() != nil || RejectedAccount(cause) != nil || AdvisedRetryDelay(cause) > 0 {
 		return nil, nil, false
 	}
-	if status, ok := errors.AsType[*StatusError](cause); ok {
-		if next, learned := c.learnRejection(req, body, status); learned {
-			return req, next, true
+	var kind LearnedLimit
+	learner, learns := c.proto.(ModelLimitLearner)
+	if learns {
+		if status, ok := errors.AsType[*StatusError](cause); ok {
+			kind = learner.RejectedLimit(body, status)
 		}
 	}
-	if c.overridesInputOrTools() {
-		return nil, nil, false
+	protocolLimit := kind != ""
+	index := -1
+	if !protocolLimit {
+		if c.overridesInputOrTools() {
+			return nil, nil, false
+		}
+		kind, index = rejectedFeature(c.proto.Info().ID, req, cause)
 	}
-	kind, index := rejectedFeature(c.proto.Info().ID, req, cause)
+	var key learnedLimitKey
 	next := *req
 	switch {
+	case protocolLimit:
+		key = c.modelLimitKey(learner, req.Model)
+		next.projection.limits = append(slices.Clone(req.projection.limits), kind)
 	case index >= 0:
 		// An indexed rejection describes this particular schema, not every
 		// future tool with this name. Never relax its validation instead.
@@ -115,6 +134,7 @@ func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byt
 			next.projection.tools = slices.Delete(slices.Clone(next.projection.tools), index, index+1)
 		}
 	case kind != "":
+		key = c.featureKey(req.Model)
 		next = *c.projectFeatures(ctx, req, kind)
 	default:
 		return nil, nil, false
@@ -126,9 +146,9 @@ func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byt
 	if err != nil || bytes.Equal(body, replacement) {
 		return nil, nil, false
 	}
-	if key := c.featureKey(req.Model); kind != "" && key.scope != "" {
+	if key.scope != "" {
 		key.kind = kind
-		if err := activeLearnedLimits().record(key, 1, StatedLimitLifetime); err != nil {
+		if _, err := activeLearnedLimits().record(key, 1, StatedLimitLifetime, slot); err != nil {
 			logIf(func(l *logger.Logger) { l.Warn("PROVIDER", "feature_limit_not_saved", "error", err.Error()) })
 		}
 	}

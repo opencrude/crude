@@ -32,6 +32,42 @@ func projectionEditor(t *testing.T, text string) (*Editor, document.Snapshot) {
 	return e, s
 }
 
+func TestFindUsesOnlyTheInstalledBuffer(t *testing.T) {
+	for _, action := range []string{"install", "adopt"} {
+		t.Run(action, func(t *testing.T) {
+			original, snapshot := projectionEditor(t, "hello world")
+			original.ConfigureSearch("hello", "there", SearchOptions{})
+			if original.Search().MatchCount() != 1 {
+				t.Fatal("missing initial match")
+			}
+			ed := original
+			if action == "install" {
+				snapshot.Revision++
+				snapshot.Text = []byte("earth world")
+				snapshot.Saved = snapshot.Text
+				snapshot.DiskHash = sha256.Sum256(snapshot.Text)
+				if err := ed.InstallDocument(snapshot); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				ed, _ = projectionEditor(t, "earth world")
+				ed.AdoptView(original)
+			}
+			ed.ConfigureSearch("hello", "there", SearchOptions{})
+			buf := paintEditor(ed, 38, 10)
+			if ed.Search().HasMatches() || buf.Get(ed.gutterWidth(), 0).BG.Equal(ed.searchHighlightBg(true)) {
+				t.Error("Find highlighted the old match on new text")
+			}
+			if n := ed.ReplaceAll(); n != 0 || ed.Value() != "earth world" {
+				t.Fatalf("Replace All edited unrelated text: %q", ed.Value())
+			}
+			if original != ed && original.Search().MatchCount() != 1 {
+				t.Fatal("adopting a view changed Find in the original")
+			}
+		})
+	}
+}
+
 func TestDocumentProjectionUnicodeReceiptRetainsNewerTyping(t *testing.T) {
 	e, s := projectionEditor(t, "é🙂 end")
 	notifications, exports := 0, 0

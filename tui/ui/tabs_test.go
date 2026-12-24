@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 )
@@ -400,5 +401,85 @@ func TestTabsPulsingStatus(t *testing.T) {
 	plain.SetItems([]TabItem{{ID: "a", Label: "Agent", Status: TabStatus{NerdIcon: "\U000f06a9", Color: ColorAccent, Pulse: true}}}, "a")
 	if !plain.Pulsing() {
 		t.Fatal("without a Nerd font the label pulses instead of the icon")
+	}
+}
+
+// A phone's strip fades out where more tabs follow, and only there: a label
+// that the edge cuts must not look like a word that ends.
+func TestPhoneTabsFadeWhereMoreFollow(t *testing.T) {
+	th := theme.DefaultDark()
+	items := []TabItem{{ID: "a", Label: "Notices"}, {ID: "b", Label: "Overview"}, {ID: "c", Label: "Agents"}, {ID: "d", Label: "Storage"}}
+	tabs := NewTabs("tabs", NewTokenSet(th))
+	host := NewHost(th, tabs)
+	host.SetCoarsePointer(true)
+	ink := func(width int, active string) (first, last cell.Color, text string) {
+		tabs.SetItems(items, active)
+		host.Resize(width, StripHeight)
+		host.MarkLayout()
+		host.Layout()
+		buffer := surface.NewCellBuffer(width, StripHeight)
+		host.Paint(buffer)
+		var line strings.Builder
+		found := false
+		for x := range width {
+			c := buffer.Get(x, 0)
+			line.WriteString(string(max(' ', c.Char)))
+			if c.Char > ' ' {
+				if !found {
+					first, found = c.FG, true
+				}
+				last = c.FG
+			}
+		}
+		return first, last, line.String()
+	}
+	muted, accent := NewTokenSet(th).Color(ColorMuted), NewTokenSet(th).Color(ColorAccent)
+	if first, last, text := ink(28, "a"); !first.Equal(accent) || last.Equal(muted) {
+		t.Fatalf("the cut end does not fade, or the start does: %q", text)
+	}
+	if first, last, text := ink(28, "d"); first.Equal(muted) || !last.Equal(accent) {
+		t.Fatalf("the hidden start does not fade, or the end does: %q", text)
+	}
+	if first, last, text := ink(60, "b"); !first.Equal(muted) || !last.Equal(muted) {
+		t.Fatalf("a strip that fits fades: %q", text)
+	}
+}
+
+// A phone's tabs start on the margin of the page and run from edge to edge, as
+// their rule does: a scrolled label is not cut at the margin.
+func TestPhoneTabsRunFromEdgeToEdge(t *testing.T) {
+	th := theme.DefaultDark()
+	tabs := NewTabs("tabs", NewTokenSet(th))
+	tabs.SetItems([]TabItem{{ID: "a", Label: "Notices"}, {ID: "b", Label: "Overview"}, {ID: "c", Label: "Agents"}, {ID: "d", Label: "Storage"}}, "a")
+	const width, margin = 27, PhoneMargin
+	paint := func() []rune {
+		tabs.SetRuleFullBleed(true)
+		tabs.SetRuleBleed(margin, width)
+		tabs.Layout(LayoutContext{Theme: th, Touch: true, Compact: true}, Rect{X: margin, W: width - 2*margin, H: StripHeight})
+		buffer := surface.NewCellBuffer(width, StripHeight)
+		tabs.Paint(buffer, 0, 0, PaintContext{Theme: th})
+		line := make([]rune, width)
+		for x := range line {
+			line[x] = max(' ', buffer.Get(x, 0).Char)
+		}
+		return line
+	}
+	if line := paint(); string(line[:margin+7]) != "  Notices" || line[width-1] == ' ' {
+		t.Fatalf("the first tab does not start on the margin, or the row stops at the other one: %q", string(line))
+	}
+	if !tabs.GrabSideways(-1) || !tabs.DragSideways(-4) {
+		t.Fatal("the strip does not follow a finger to the left")
+	}
+	if line := paint(); string(line[:5]) != "tices" {
+		t.Fatalf("four columns to the left the row shows %q", string(line))
+	}
+	if tabs.DragSideways(0); tabs.GrabSideways(1) {
+		t.Fatal("the strip keeps a finger to the right though its first tab shows")
+	}
+	// The last label ends on the margin.
+	tabs.GrabSideways(-1)
+	tabs.DragSideways(-200)
+	if line := paint(); string(line[width-margin-7:]) != "Storage  " {
+		t.Fatalf("the end of the row shows %q", string(line))
 	}
 }

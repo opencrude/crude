@@ -248,7 +248,9 @@ must not append the final response or its continuation suffix a second time. See
   rewrites a whole row on any update, so no list may live inline there.
 - A recovery list belongs to the runtime agent (`agent_message_lists`), not to
   one incident. Indexed roots store an accepted archive cut in the checkpoint
-  and only the unsealed suffix in its list. Older unindexed roots and children
+  and only the unsealed suffix in its list. The active context can still hold
+  steering of earlier turns; the suffix never repeats a message of the cut. A
+  resume drops such repeats, which earlier builds wrote, after it verifies them. Older unindexed roots and children
   can have a complete archive list. An agent has one unfinished run at a time: a new
   incident takes over the newest list of its agent that no other unfinished
   incident holds, and writes only what it adds

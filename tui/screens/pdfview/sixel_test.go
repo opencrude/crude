@@ -125,7 +125,8 @@ func checkPageContinuity(t *testing.T, protocol tea.ImageProtocol) {
 		if h.visibleTilesDrawn() {
 			return true
 		}
-		if frame() != before {
+		// The zoomed pages have a scrollbar on the last row.
+		if !strings.HasPrefix(before, frame()) {
 			t.Fatal("mixed two different scales")
 		}
 		return false
@@ -159,8 +160,7 @@ func checkHighlight(t *testing.T, protocol tea.ImageProtocol) {
 		return s.AppendImagePlacements(nil)[:len(s.presented.pictures)]
 	}
 	before := visible()
-	h.key("ctrl+f")
-	h.typeText("Chapter 1")
+	h.search(ui.FindQuery{Text: "Chapter 1"})
 	h.until("highlight", func() bool {
 		h.paint()
 		return s.searchDone && len(s.matches) == 1 && s.shownTile(0, 0).key.marks != 0
@@ -202,7 +202,7 @@ func checkHighlight(t *testing.T, protocol tea.ImageProtocol) {
 	if !changed {
 		t.Fatal("the word did not change color")
 	}
-	h.key("esc")
+	s.CloseFind()
 	s.Apply(Msg{owner: s, doc: s.doc, tile: marked})
 	h.paint()
 	clear := visible()

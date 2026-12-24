@@ -87,6 +87,7 @@ type Surface struct {
 	tokens *ui.TokenSet
 
 	search         *searchControl
+	phone          bool // a phone: a search bar and touch rows (phone.go)
 	list           *listControl
 	utilityActions *ui.ActionBar
 
@@ -95,6 +96,7 @@ type Surface struct {
 	focus      func(ui.ComponentID)
 	source     []Item
 
+	empty    ui.EmptyState // SetEmptyState
 	query    string
 	items    map[string]Item
 	expanded map[string]bool
@@ -223,6 +225,9 @@ func (s *Surface) focusID(id ui.ComponentID) {
 	}
 }
 
+// SetEmptyState names what the list shows while it has no rows.
+func (s *Surface) SetEmptyState(state ui.EmptyState) { s.empty = state }
+
 // SetItems refreshes this list without changing the filter or surviving selections.
 func (s *Surface) SetItems(items []Item) { s.source = items; s.syncItems(true) }
 
@@ -308,6 +313,10 @@ func (s *Surface) syncItems(stable bool) {
 			continue
 		}
 		s.items[item.ID] = item
+		if s.phone {
+			rows = append(rows, phoneRow(item))
+			continue
+		}
 		rows = append(rows, ui.ListItem{ID: item.ID, Label: item.Label, Detail: item.Summary, Icon: item.Icon, Payload: statusRow{ItemID: item.ID}})
 		if s.expanded[item.ID] {
 			rows = s.appendExpandedRows(rows, item)
@@ -434,6 +443,9 @@ func itemText(item Item) string {
 }
 
 func (s *Surface) toggleSelected(expandOnly, collapseOnly bool) (bool, tea.Cmd) {
+	if s.phone {
+		return true, s.openPhoneItem()
+	}
 	if row, ok := s.list.list.Selected(); ok {
 		if payload, ok := row.Payload.(statusRow); ok && payload.Action != "" && !expandOnly && !collapseOnly {
 			item := s.items[payload.ItemID]
@@ -470,6 +482,10 @@ func (s *Surface) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Surface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.ruleInset = ctx.DockInset
+	if phone := ctx.Phone(); phone != s.phone {
+		s.phone = phone
+		s.syncItems(true)
+	}
 	innerX := 0
 	if !s.docked {
 		innerX = min(2, max(0, r.W/2))
@@ -486,6 +502,10 @@ func (s *Surface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		n := s.list.list.Marks().Count()
 		s.list.list.SetFlatRows(n == 0)
 		searchW = s.utilityActions.LayoutSelection(ctx, ui.Rect{W: searchW, H: min(1, contentH)}, 12, n, s.SelectionButtons()...)
+	}
+	if s.phone {
+		s.layoutPhone(ctx, r)
+		return
 	}
 	s.search.Layout(ctx, ui.Rect{X: innerX, W: searchW, H: min(1, contentH)})
 	area := ui.Rect{X: innerX, Y: min(listOffset, contentH), W: innerW, H: listH}
@@ -514,7 +534,7 @@ func (s *Surface) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) 
 		bg, divider = s.tokens.Color(ui.ColorBg), s.tokens.Color(ui.ColorBorder)
 	}
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	if s.search.Bounds().Y+1 >= r.H {
+	if s.search.Bounds().Y+1 >= r.H || s.phone {
 		return
 	}
 	y := oy + r.Y + s.search.Bounds().Y + 1
@@ -803,6 +823,16 @@ func (l *listControl) Layout(ctx ui.LayoutContext, r ui.Rect) {
 }
 func (l *listControl) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	l.list.Paint(buf, ox+l.Bounds().X, oy+l.Bounds().Y, ctx)
+	if state := l.owner.empty; len(l.owner.items) == 0 && state.Title != "" {
+		if strings.TrimSpace(l.owner.query) != "" {
+			state = ui.NoMatches
+		}
+		bg := ui.ColorBg
+		if !l.owner.docked {
+			bg = ui.ColorPopupBg
+		}
+		state.Paint(buf, ox, oy, l.Bounds(), l.owner.tokens, l.owner.tokens.Color(bg), l.owner.phone)
+	}
 }
 
 // handleDockedCopy copies the selected row text. It does not activate the row.

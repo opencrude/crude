@@ -564,6 +564,10 @@ func parseCompactionStatus(phase string, data any) transcript.TurnStatus {
 	status.RetryLimit = int(phaseInt64(values["retry_limit"]))
 	status.ContextWindow = int(phaseInt64(values["context_window"]))
 	status.Detail, _ = values["error"].(string)
+	if phase == "compaction_completed" && status.Detail == "" {
+		audit, _ := values["audit"].(string)
+		status.Detail = transcript.CompactionDetail(audit, status.AfterTokens)
+	}
 	status.AccountID, _ = values["account_id"].(string)
 	status.ProviderID, _ = values["provider_id"].(string)
 	status.ModelID, _ = values["model_id"].(string)

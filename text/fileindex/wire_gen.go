@@ -460,13 +460,14 @@ func (z *Scanner) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
-func (z Search) MarshalMsg(b []byte) (o []byte, err error) {
+func (z *Search) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 3
-	o = append(o, 0x93)
+	// array header, size 4
+	o = append(o, 0x94)
 	o = msgp.AppendString(o, z.Query)
 	o = msgp.AppendInt64(o, z.End)
 	o = msgp.AppendBool(o, z.Backward)
+	o = msgp.AppendBool(o, z.MatchCase)
 	return
 }
 
@@ -482,8 +483,8 @@ func (z *Search) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 3 {
-		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
 		return
 	}
 	z.Query, bts, err = msgp.ReadStringBytes(bts)
@@ -501,13 +502,18 @@ func (z *Search) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Backward")
 		return
 	}
+	z.MatchCase, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "MatchCase")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z Search) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Query) + msgp.Int64Size + msgp.BoolSize
+func (z *Search) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Query) + msgp.Int64Size + msgp.BoolSize + msgp.BoolSize
 	return
 }
 

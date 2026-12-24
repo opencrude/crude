@@ -2,6 +2,8 @@ package gitpanel
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"crude/workspace/gitrepo"
@@ -25,6 +27,9 @@ const (
 	sectionCount
 )
 
+// sectionTitles name the sections in their order.
+var sectionTitles = [sectionCount]string{"Merge Conflicts", "Staged", "Changes", "Untracked"}
+
 type entry struct {
 	header  bool
 	section section
@@ -35,6 +40,7 @@ type entry struct {
 // changeList keeps the preview cursor separate from the checked file sets.
 type changeList struct {
 	ui.Base
+	wheel    ui.WheelRest
 	owner    *Panel
 	entries  []entry
 	groups   [sectionCount][]gitrepo.Change
@@ -48,6 +54,9 @@ type changeList struct {
 	hovered  bool
 	lastRow  int
 	lastAt   time.Time
+	// phone lays the list out for a finger (Layout): every entry is one
+	// touch target, PhoneTargetRows high.
+	phone bool
 }
 
 func newChangeList(owner *Panel) *changeList {
@@ -230,7 +239,8 @@ func (list *changeList) toggleCheck(index int) ui.EventResult {
 	}
 	list.selected, list.lastRow = index, -1
 	list.owner.syncSelection()
-	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus, Action: &ui.Action{ID: actionSelect}}
+	// A phone shows the selection actions only while files are checked.
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus | ui.InvalidateLayout, Action: &ui.Action{ID: actionSelect}}
 }
 
 func (list *changeList) Children() []ui.Component {
@@ -242,46 +252,116 @@ func (list *changeList) Children() []ui.Component {
 
 func (list *changeList) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	list.SetBounds(bounds)
-	list.scroll.SetViewport(bounds.H)
+	list.phone = ctx.Phone()
+	viewport := bounds.H / list.pitch()
+	list.scroll.SetViewport(viewport)
 	list.scroll.SetContent(len(list.entries))
 	barW := 0
-	if list.bar.NeededForViewport(bounds.H) {
+	if list.bar.NeededForViewport(viewport) {
 		barW = min(ui.ScrollbarWidth, bounds.W)
 	}
 	list.bar.Layout(ctx, ui.Rect{X: bounds.W - barW, W: barW, H: bounds.H})
 }
 
-func (list *changeList) rowWidth() int { return list.Bounds().W - list.bar.Bounds().W }
+// pitch is the height of one entry: one row, or one touch target on a
+// phone. The scroll model counts entries, so paint, pointing and scrolling
+// all go through pitch and entryAt.
+func (list *changeList) pitch() int {
+	if list.phone {
+		return ui.PhoneTargetRows
+	}
+	return 1
+}
+
+// entryAt is the entry at list-local row localY, or -1.
+func (list *changeList) entryAt(localY int) int {
+	if localY < 0 {
+		return -1
+	}
+	index := list.scroll.Offset() + localY/list.pitch()
+	if index >= len(list.entries) {
+		return -1
+	}
+	return index
+}
+
+// anyChecked reports checked files in any section: a phone list is then in
+// selection mode, and a tap changes a check instead of opening the file.
+func (list *changeList) anyChecked() bool {
+	for _, checked := range list.checked {
+		if len(checked) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// rowWidth is the width of a row beside the scrollbar. A phone's scroll
+// position stands on the margin, so its rows never move for it.
+func (list *changeList) rowWidth() int {
+	if list.phone {
+		return list.Bounds().W
+	}
+	return list.Bounds().W - list.bar.Bounds().W
+}
 
 func (panel *Panel) discardButton(action string) ui.RowButton {
 	label := ui.ActionIcon{Text: "D", Nerd: "\uf0e2"}.ForFont(panel.tokens.NerdFont())
 	return ui.RowButton{Action: action, Label: label, Variant: ui.VariantDanger}
 }
 
-func (list *changeList) rowAction(index int) ui.RowButton {
+// rowActions are what one row offers under the pointer or the cursor: a
+// file goes to the next commit or leaves it, a section does that for all of
+// its files, and an edit can be undone.
+func (list *changeList) rowActions(index int) []ui.RowButton {
 	item := list.entries[index]
-	if item.header {
-		return ui.RowButton{}
+	stage := ui.RowButton{Action: ActionStage, Label: "Stage", Variant: ui.VariantSecondary}
+	if item.section == sectionStaged {
+		stage.Action, stage.Label = ActionUnstage, "Unstage"
 	}
-	var action ui.RowButton
-	switch item.section {
-	case sectionChanges:
-		action = list.owner.discardButton(ActionDiscard)
-	case sectionConflicts:
-		action = ui.RowButton{Action: ActionStage, Label: "Mark resolved", Variant: ui.VariantSecondary}
+	var actions []ui.RowButton
+	switch {
+	case item.section == sectionConflicts && item.header:
+		return nil
+	case item.section == sectionConflicts:
+		stage.Label = "Mark resolved"
+		actions = []ui.RowButton{stage}
+	case item.header:
+		stage.Label += " all"
+		actions = []ui.RowButton{stage}
+	case item.section == sectionChanges:
+		actions = []ui.RowButton{stage, list.owner.discardButton(ActionDiscard)}
 	default:
-		return ui.RowButton{}
+		actions = []ui.RowButton{stage}
 	}
-	// Reserve the same trailing cells with or without overflow, so folding a
-	// section or changing the viewport height does not move row actions.
-	track := ui.Rect{X: list.Bounds().W - ui.ScrollbarWidth, W: ui.ScrollbarWidth}
-	w := ui.ButtonWidth(action.Label)
-	x := list.bar.PointerHitBounds(track).X - w - 1
-	if x < changeTextX+4 {
-		return ui.RowButton{}
+	return list.owner.placeRowActions(list.Bounds().W, list.bar, actions...)
+}
+
+// placeRowActions puts the actions of a row at the end of a list of width
+// columns. They reserve the same trailing cells with or without overflow, so
+// folding a section or changing the viewport height does not move them.
+func (panel *Panel) placeRowActions(width int, bar *ui.ScrollbarControl, actions ...ui.RowButton) []ui.RowButton {
+	track := ui.Rect{X: width - ui.ScrollbarWidth, W: ui.ScrollbarWidth}
+	end := bar.PointerHitBounds(track).X - 1
+	for i := len(actions) - 1; i >= 0; i-- {
+		w := ui.ButtonWidth(actions[i].Label)
+		if end-w < changeTextX+minNameCols {
+			return actions[i+1:] // a narrow row keeps its name
+		}
+		end -= w
+		actions[i].Rect = ui.Rect{X: end, W: w, H: 1}
+		actions[i].Disabled = panel.selectionBlocked()
+		end--
 	}
-	action.Rect = ui.Rect{X: x, W: w, H: 1}
-	return action
+	return actions
+}
+
+// minNameCols is the least room of a file name before the actions of its row.
+const minNameCols = 16
+
+// actionsShown reports a row whose actions are on the screen.
+func (list *changeList) actionsShown(index int) bool {
+	return index == list.selected || list.hovered && index == list.hover
 }
 
 const (
@@ -323,12 +403,109 @@ func (list *changeList) Paint(buf *surface.CellBuffer, originX, originY int, ctx
 		}
 		return
 	}
-	for local := 0; local < bounds.H; local++ {
-		index := list.scroll.Offset() + local
-		if index >= len(list.entries) {
+	for local := 0; local+list.pitch() <= bounds.H; local += list.pitch() {
+		index := list.entryAt(local)
+		if index < 0 {
 			break
 		}
+		if list.phone {
+			list.paintPhoneRow(buf, x, y+local, width, index)
+			continue
+		}
 		list.paintRow(buf, x, y+local, width, index, ctx.Focused)
+	}
+}
+
+// paintPhoneRow draws entry index as a phone row from row y, the way Files
+// draws a file: the large file icon on the margin, the name and its folder,
+// and at the end the Git status, after a check when the file is selected.
+// A section is a phone section title on the row's last line, close to its
+// files. A finger leaves no cursor.
+func (list *changeList) paintPhoneRow(buf *surface.CellBuffer, x, y, width, index int) {
+	tokens := list.owner.tokens
+	item := list.entries[index]
+	bg, muted := tokens.Color(ui.ColorBg), tokens.Color(ui.ColorMuted)
+	buf.FillRect(surface.Rect{X: x, Y: y, W: width, H: ui.PhoneTargetRows}, cell.BlankCell(bg))
+	if item.header {
+		title := ui.DisclosureRow{Y: ui.PhoneTargetRows - 1, W: width, H: 1, Label: sectionTitles[item.section],
+			Count: item.count, Expanded: !list.folded[item.section], Phone: true}
+		title.Paint(buf, x, y, tokens, ui.StateDefault)
+		return
+	}
+	mid := y + ui.PhoneTargetRows/2
+	name, dir := gitdiff.SplitPath(item.change.Path)
+	col := x
+	if icon, ink := tokens.FileIcon(name); icon != "" {
+		ui.PaintIcon(buf, col, mid, icon, ink, bg, true, false)
+		col = x + ui.PhoneLabelCol - ui.PhoneMargin
+	}
+	end := x + width
+	code := strings.TrimSpace(item.change.Code)
+	end -= rendering.VisibleWidth(code)
+	buf.WriteString(end, mid, code, tokens.Color(gitdiff.CodeRole(item.change.Code, item.change.Area)), bg, cell.AttrBold)
+	if list.checkbox(item).Checked {
+		check := ui.CheckIcon.ForFont(tokens.NerdFont())
+		end -= rendering.VisibleWidth(check) + 1
+		buf.WriteString(end, mid, check, tokens.Color(ui.ColorAccent), bg, cell.AttrBold)
+	}
+	limit := end - 2
+	if limit <= col {
+		return
+	}
+	col = buf.WriteString(col, mid, rendering.TruncateVisual(name, limit-col, "…"), tokens.Color(ui.ColorFg), bg, 0)
+	if dir != "" && col+2 < limit {
+		buf.WriteString(col+2, mid, rendering.TruncateVisual(dir, limit-col-2, "…"), muted, bg, 0)
+	}
+}
+
+// tap is a finger's press on entry index. A section title folds or opens
+// the section. A file opens its review; while files are checked, a tap
+// changes the file's check instead, as a phone list in selection mode does.
+func (list *changeList) tap(index int) ui.EventResult {
+	item := list.entries[index]
+	if item.header {
+		return list.toggleSection(index)
+	}
+	if list.anyChecked() && item.section != sectionConflicts {
+		return list.toggleCheck(index)
+	}
+	list.selected, list.lastRow = index, -1
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus,
+		Action: &ui.Action{ID: ActionReview, Payload: list.selectedKey()}}
+}
+
+// ChangeAt reports the changed file at row localY of the change list, for
+// the file's context menu. A section title is not a file.
+func (panel *Panel) ChangeAt(localY int) (gitrepo.Change, bool) {
+	index := panel.list.entryAt(localY)
+	if index < 0 || panel.list.entries[index].header {
+		return gitrepo.Change{}, false
+	}
+	return panel.list.entries[index].change, true
+}
+
+// ChangeChecked reports whether the change is checked for staging.
+func (panel *Panel) ChangeChecked(change gitrepo.Change) bool {
+	for sec, group := range panel.list.groups {
+		for _, c := range group {
+			if c.Path == change.Path && c.Area == change.Area {
+				return panel.list.checked[sec][c.Path]
+			}
+		}
+	}
+	return false
+}
+
+// SetChangeChecked checks or clears the change for staging, as its check
+// box does.
+func (panel *Panel) SetChangeChecked(change gitrepo.Change, on bool) {
+	for index, item := range panel.list.entries {
+		if !item.header && item.change.Path == change.Path && item.change.Area == change.Area {
+			if panel.list.checked[item.section][item.change.Path] != on {
+				panel.list.toggleCheck(index)
+			}
+			return
+		}
 	}
 }
 
@@ -346,10 +523,13 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 		state = ui.StateHovered
 	}
 	fill, ink, muted := paintRowFrame(buf, x, y, width, tokens, state)
-	action := list.rowAction(index)
+	var actions []ui.RowButton
+	if list.actionsShown(index) {
+		actions = list.rowActions(index)
+	}
 	limit := width
-	if !action.Empty() {
-		limit = action.X - 1
+	if len(actions) > 0 {
+		limit = actions[0].X - 1
 	}
 	box := list.checkbox(item)
 	role := ui.ColorMuted
@@ -359,7 +539,7 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 	atCheck := hovered && box.Contains(list.hoverX, 0)
 	box.Paint(buf, x, y, tokens, fill, role, ui.ResolveControlState(false, index == list.selected && focused, false, false, atCheck))
 	if item.header {
-		label := [...]string{"Merge Conflicts", "Staged", "Changes", "Untracked"}[item.section]
+		label := sectionTitles[item.section]
 		mark := ui.DisclosureMark{X: changeCodeX, W: min(ui.DisclosureMarkWidth, max(0, width-changeCodeX)), H: 1, Expanded: !list.folded[item.section]}
 		mark.Paint(buf, x, y, tokens, muted, fill, ui.StateDefault)
 		text := fmt.Sprintf("%s  %d", label, item.count)
@@ -385,7 +565,7 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 			buf.WriteString(x+col, y, rendering.TruncateVisual(dir, limit-col, "…"), muted, fill, 0)
 		}
 	}
-	if !action.Empty() && (hovered || index == list.selected) {
+	for _, action := range actions {
 		hoveredAction := hovered && action.ActionAt(list.hoverX, 0) != ""
 		action.Paint(buf, x, y, tokens, fill, ui.ResolveControlState(false, false, false, false, hoveredAction))
 	}
@@ -398,39 +578,36 @@ func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 	}
 	switch evt.Kind {
 	case ui.EventMouseMotion:
-		index := list.scroll.Offset() + ctx.LocalY
-		if ctx.LocalY < 0 || index >= len(list.entries) {
-			index = -1
-		}
+		index := list.entryAt(ctx.LocalY)
 		if index != list.hover || ctx.LocalX != list.hoverX {
 			list.hover, list.hoverX = index, ctx.LocalX
 			return paint
 		}
 		return ui.EventResult{Handled: true}
 	case ui.EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			list.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			list.scroll.ScrollBy(3)
-		}
+		list.scroll.ScrollBy(list.wheel.Items(evt, list.pitch()))
 		return paint
 	case ui.EventMouseClick:
 		if evt.MouseClick.Button != tea.MouseLeft {
 			return ui.EventResult{}
 		}
-		index := list.scroll.Offset() + ctx.LocalY
-		if ctx.LocalY < 0 || index >= len(list.entries) {
+		index := list.entryAt(ctx.LocalY)
+		if index < 0 {
 			return ui.EventResult{Handled: true}
+		}
+		if list.phone {
+			return list.tap(index)
 		}
 		paint.Invalidate |= ui.InvalidateFocus
 		if list.checkbox(list.entries[index]).Contains(ctx.LocalX, 0) {
 			return list.toggleCheck(index)
 		}
-		if index == list.selected || list.hovered && index == list.hover {
-			if id := list.rowAction(index).ActionAt(ctx.LocalX, 0); id != "" {
-				paint.Action = list.intent(id, index)
-				return paint
+		if list.actionsShown(index) {
+			for _, action := range list.rowActions(index) {
+				if id := action.ActionAt(ctx.LocalX, 0); id != "" {
+					paint.Action = list.intent(id, index)
+					return paint
+				}
 			}
 		}
 		if list.entries[index].header {
@@ -449,9 +626,12 @@ func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 	return ui.EventResult{}
 }
 
-// intent builds an action for a single file row.
+// intent builds an action for one row: a file, or every file of a section.
 func (list *changeList) intent(id string, index int) *ui.Action {
 	item := list.entries[index]
+	if item.header {
+		return &ui.Action{ID: id, Payload: slices.Clone(list.groups[item.section])}
+	}
 	if id == ActionDiscard || id == ActionOpenFile {
 		return &ui.Action{ID: id, Payload: item.change}
 	}

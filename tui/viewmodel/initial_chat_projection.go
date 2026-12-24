@@ -41,13 +41,13 @@ func (m *App) queueInitialChatProjection(agent string, p *subPaneProjection, sou
 	if len(seed.Messages) != source.Len() {
 		seed = shellport.ConversationSeed{Messages: source.Messages()}
 	}
-	request, command := prepareInitialChatProjection(agent, p, source, reg.Theme(), m.ws.Username(), reg.projectRoot, scroll, seed)
+	request, command := prepareInitialChatProjection(agent, p, source, reg.Theme(), m.ws.Username(), reg.projectRoot, scroll, m.chatBrief(), seed)
 	p.initial = request
 	m.runDetachedAsyncCmd(command)
 	return true
 }
 
-func prepareInitialChatProjection(agent string, owner *subPaneProjection, source *transcript.Conversation, th *theme.Theme, username, root string, scroll bool, seed shellport.ConversationSeed) (*initialChatProjection, tea.Cmd) {
+func prepareInitialChatProjection(agent string, owner *subPaneProjection, source *transcript.Conversation, th *theme.Theme, username, root string, scroll, brief bool, seed shellport.ConversationSeed) (*initialChatProjection, tea.Cmd) {
 	request := &initialChatProjection{
 		source: source, generation: source.SourceGeneration(), version: source.Version(), scroll: scroll,
 	}
@@ -63,6 +63,7 @@ func prepareInitialChatProjection(agent string, owner *subPaneProjection, source
 		renderer := chatprojection.NewRenderer(th)
 		renderer.SetUsername(username)
 		renderer.SetProjectRoot(root)
+		renderer.SetBrief(brief)
 		renderer.SyncMessages(initialChatMessages(seed), version, generation)
 		ready.renderer = renderer
 		return ready

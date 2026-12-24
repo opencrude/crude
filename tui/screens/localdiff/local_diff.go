@@ -10,6 +10,8 @@
 package localdiff
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -29,14 +31,14 @@ const (
 
 type Screen struct {
 	ui.Base
-	tokens              *ui.TokenSet
-	viewer              *diffview.Screen
-	search              *ui.FilterField
-	focus               func(ui.ComponentID) bool
-	searchOpen, loading bool
-	refreshDisabled     bool
-	resolving           bool
-	notice, errText     string
+	tokens          *ui.TokenSet
+	viewer          *diffview.Screen
+	query           ui.FindQuery // the last search (FindTarget)
+	focus           func(ui.ComponentID) bool
+	loading         bool
+	refreshDisabled bool
+	resolving       bool
+	notice, errText string
 }
 
 func New(th *theme.Theme) *Screen { return NewWithID(th, "localdiff") }
@@ -45,10 +47,7 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 		th = theme.DefaultDark()
 	}
 	t := ui.NewTokenSet(th)
-	s := &Screen{Base: ui.NewBase(id), tokens: t, viewer: diffview.NewWithID(th, ui.NewID(id, "comparison")), search: ui.NewFilterField(ui.NewID(id, "search"), t)}
-	s.search.SetPlaceholder("Find in comparison")
-	s.search.SetSubmitAction("localdiff.match")
-	s.search.OnChanged(s.viewer.SetQuery)
+	s := &Screen{Base: ui.NewBase(id), tokens: t, viewer: diffview.NewWithID(th, ui.NewID(id, "comparison"))}
 	return s
 }
 func (s *Screen) SetPrepared(p diffview.Prepared) {
@@ -94,7 +93,6 @@ func (s *Screen) SetTokens(t *ui.TokenSet) {
 	}
 	s.tokens = t
 	s.viewer.SetTokens(t)
-	s.search.SetTokens(t)
 }
 func (s *Screen) SetTheme(th *theme.Theme) {
 	if th != nil {
@@ -102,7 +100,7 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 	}
 }
 func (s *Screen) Children() []ui.Component {
-	return []ui.Component{s.viewer, s.search}
+	return []ui.Component{s.viewer}
 }
 
 // SetRefreshEnabled distinguishes immutable evidence from refreshable sources.
@@ -119,16 +117,14 @@ func (s *Screen) SetResolvable(enabled bool, initial diffview.Choice) {
 // Resolvable reports whether the page saves chosen changes.
 func (s *Screen) Resolvable() bool { return s.resolving }
 
-// status is the page state for the one status line: an error, preparing, the
-// search result, the owner's notice, then the changes.
+// status is the page state for the one status line: an error, preparing, then
+// the owner's notice.
 func (s *Screen) status() (string, ui.SemanticColor) {
 	switch {
 	case s.errText != "":
 		return s.errText, ui.ColorError
 	case s.loading:
 		return "Updating the comparison…", ui.ColorMuted
-	case s.searchOpen && s.viewer.SearchStatus() != "":
-		return s.viewer.SearchStatus(), ui.ColorMuted
 	case s.notice != "":
 		return s.notice, ui.ColorMuted
 	}
@@ -149,12 +145,6 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.syncState()
 	y := 0
-	s.search.Layout(ctx, ui.Rect{})
-	if s.searchOpen {
-		h := min(1, r.H)
-		s.search.Layout(ctx, ui.Rect{Y: y, W: r.W, H: h})
-		y += h
-	}
 	if !s.resolving {
 		y += min(1, max(0, r.H-y)) // the status row
 	}
@@ -189,14 +179,6 @@ func (s *Screen) Handle(_ ui.EventContext, e ui.Event) ui.EventResult {
 	}
 	switch e.Key.String() {
 	case "esc":
-		if s.searchOpen {
-			s.searchOpen = false
-			s.syncState()
-			if s.focus != nil {
-				s.focus(s.DocumentID())
-			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-		}
 		return s.action(ActionClose)
 	case "ctrl+r":
 		return s.action(ActionRefresh)
@@ -211,16 +193,11 @@ func (s *Screen) Handle(_ ui.EventContext, e ui.Event) ui.EventResult {
 		s.viewer.NextMatch(e.Key.Mod.Contains(tea.ModShift))
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	case "ctrl+f":
-		return s.OpenFind()
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ui.ActionOpenFind}}
 	case "tab":
 		if s.resolving && s.focus != nil {
 			s.focus(s.viewer.BarID())
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus}
-		}
-	case "enter":
-		if s.searchOpen {
-			s.viewer.NextMatch(e.Key.Mod.Contains(tea.ModShift))
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
 	}
 	return ui.EventResult{}
@@ -229,14 +206,40 @@ func (s *Screen) action(id string) ui.EventResult {
 	return ui.EventResult{Handled: true, Action: &ui.Action{ID: id, Payload: s}}
 }
 
-// OpenFind shows the find field and focuses it (Ctrl+F, the tab menu).
-func (s *Screen) OpenFind() ui.EventResult {
-	s.searchOpen = true
-	s.syncState()
-	if s.focus != nil {
-		s.focus(s.search.ID())
+var _ ui.FindTarget = (*Screen)(nil)
+
+// FindTitle names the compared file.
+func (s *Screen) FindTitle() string { return pathBase(s.Comparison().Path) }
+
+// FindQuery is the last search of the comparison.
+func (s *Screen) FindQuery() ui.FindQuery { return s.query }
+
+// SetFind marks the matches in both versions and shows the first.
+func (s *Screen) SetFind(q ui.FindQuery) {
+	if q != s.viewer.FindQuery() {
+		s.viewer.SetFind(q)
 	}
-	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidateFocus | ui.InvalidatePaint}
+	s.query = q
+}
+
+// StepFind shows the next or the previous match.
+func (s *Screen) StepFind(forward bool) { s.viewer.NextMatch(!forward) }
+
+// FindState is the count of the matches.
+func (s *Screen) FindState() ui.FindState { return s.viewer.FindState() }
+
+// CloseFind removes the marks and gives the keys back to the comparison. The
+// text of the search stays for the next one.
+func (s *Screen) CloseFind() {
+	s.viewer.SetFind(ui.FindQuery{})
+	if s.focus != nil {
+		s.focus(s.DocumentID())
+	}
+}
+
+// pathBase is the last part of a path with either kind of separator.
+func pathBase(path string) string {
+	return path[strings.LastIndexAny(path, `/\\`)+1:]
 }
 
 // TogglePresentation switches between side by side and unified (tab menu).
@@ -256,8 +259,6 @@ func (s *Screen) HandleAction(_ ui.EventContext, a ui.Action) ui.EventResult {
 			return ui.EventResult{Handled: true}
 		}
 		return s.action(a.ID)
-	case "localdiff.match":
-		s.viewer.NextMatch(false)
 	case "actionbar.exit.forward", "actionbar.exit.backward", "actionbar.exit.down", "actionbar.exit.up":
 		if s.focus != nil {
 			s.focus(s.DocumentID())

@@ -64,7 +64,8 @@ func pushUntil(t *testing.T, w *Workspace, ch <-chan any, condition func() bool)
 	}
 }
 
-func TestWorkspacePreferencesCommitSurvivesUnavailableReplica(t *testing.T) {
+func settingsTestOptions(t *testing.T) Options {
+	t.Helper()
 	server, err := core.New(func(root string) (*workspace.Workspace, error) {
 		ws := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, nil)
 		ws.SetAppDefaults(setting.App{LSP: setting.LSP{MaxServers: 2}, LocalHistory: setting.LocalHistory{Enabled: "off"}})
@@ -73,14 +74,18 @@ func TestWorkspacePreferencesCommitSurvivesUnavailableReplica(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer server.Close()
+	t.Cleanup(func() { _ = server.Close() })
 	dial := func(ctx context.Context, id string) (*coreclient.Client, error) {
 		a, b := net.Pipe()
 		go func() { _ = core.ServeConnection(t.Context(), server, a) }()
 		return coreclient.Dial(ctx, coreclient.SingleCarrier(b), id)
 	}
-	root := t.TempDir()
-	shell, err := Attach(t.Context(), Options{Root: root, Dial: dial})
+	return Options{Root: t.TempDir(), Dial: dial}
+}
+
+func TestWorkspacePreferencesCommitSurvivesUnavailableReplica(t *testing.T) {
+	options := settingsTestOptions(t)
+	shell, err := Attach(t.Context(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +119,7 @@ func TestWorkspacePreferencesCommitSurvivesUnavailableReplica(t *testing.T) {
 	result := shell.PreparePreferencesSave(setting.ScopeWorkspace, []setting.Edit{
 		{Path: []string{"lsp", "max_servers"}, After: []byte("3")},
 	})()
-	other, err := Attach(t.Context(), Options{Root: root, Dial: dial})
+	other, err := Attach(t.Context(), options)
 	if err != nil {
 		t.Fatal(err)
 	}

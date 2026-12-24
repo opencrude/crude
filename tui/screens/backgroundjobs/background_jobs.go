@@ -48,6 +48,9 @@ const (
 	columnTerminate
 )
 
+// stopIcon is Stop where the row has no room for the word.
+var stopIcon = ui.ActionIcon{Nerd: "\uf04d", Text: "X"}
+
 const completedRetention = 15 * time.Second
 
 type Job struct {
@@ -68,6 +71,7 @@ type Job struct {
 
 type Screen struct {
 	ui.Base
+	wheel                     ui.WheelRest
 	tokens                    *ui.TokenSet
 	jobs                      []Job
 	marks                     ui.RowMarks
@@ -77,6 +81,8 @@ type Screen struct {
 	nextExpiry                time.Time
 	running                   int
 	first, capacity, rowStart int
+	pitch                     int  // the rows of one job
+	phone                     bool // touch rows (layoutPhone)
 	page                      ui.ActionSpans
 	mounted                   []ui.Component
 	visibleArc                bool
@@ -157,6 +163,20 @@ func (s *Screen) Refresh(now time.Time) bool {
 	return true
 }
 
+// TimeOutgrown reports that a shown time needs a wider column than the last
+// layout gave it. The host then lays the table out again.
+func (s *Screen) TimeOutgrown() bool {
+	if s.columns.durationW == 0 {
+		return false
+	}
+	for _, job := range s.rows[min(s.first, len(s.rows)):min(len(s.rows), s.first+len(s.statuses))] {
+		if rendering.VisibleWidth(s.durationLabel(job)) > s.columns.durationW {
+			return true
+		}
+	}
+	return false
+}
+
 // NeedsActivityArc reports whether a visible row shows a download or connection arc.
 func (s *Screen) NeedsActivityArc() bool { return s.visibleArc }
 
@@ -197,6 +217,9 @@ func (s *Screen) PreferredHeight(_, maxHeight int) int {
 	if s.visible == 0 {
 		return 0
 	}
+	if s.phone {
+		return min(maxHeight, s.visible*phonePitch)
+	}
 	height := min(maxHeight, 2+s.visible)
 	return min(height, s.headerRows(height)+s.visible)
 }
@@ -209,8 +232,40 @@ func (s *Screen) headerRows(height int) int {
 	return 2
 }
 
+// controlID identifies a control of a job across layouts.
+func (s *Screen) controlID(kind int, job Job) ui.ComponentID {
+	return ui.NewID(s.ID(), controlName(kind)+"/"+jobKey(job))
+}
+
+// placeControl mounts a control of a job at r and records it in controls.
+func (s *Screen) placeControl(ctx ui.LayoutContext, controls map[ui.ComponentID]*rowControl, kind, column, row int, job Job, label string, r ui.Rect) *rowControl {
+	id := s.controlID(kind, job)
+	control := s.controls[id]
+	if control == nil {
+		control = newRowControl(id, kind)
+	}
+	control.owner = s
+	control.row, control.column, control.job = row, column, job
+	control.setLabel(label)
+	control.setTokens(s.tokens)
+	control.Layout(ctx, r)
+	controls[id] = control
+	s.buttonJobs[id] = job
+	s.children = append(s.children, control)
+	return control
+}
+
+// Layout places the rows and their controls. A narrow table keeps the command
+// and its state, and a phone has touch rows (layoutPhone).
 func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	s.SetBounds(rect)
+	s.phone, s.rowStart, s.pitch = ctx.Phone(), 0, 1
+	if s.phone {
+		s.pitch = phonePitch
+		s.marks.Retain(len(s.rows), func(i int) string { return jobKey(s.rows[i]) })
+		s.layoutPhone(ctx, rect)
+		return
+	}
 	s.rowStart = s.headerRows(rect.H)
 	s.capacity = max(0, rect.H-s.rowStart)
 	if s.capacity > 0 {
@@ -232,29 +287,18 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		if r.W <= 0 {
 			return
 		}
-		id := ui.NewID(s.ID(), controlName(kind)+"/"+jobKey(job))
-		control := s.controls[id]
-		if control == nil {
-			control = newRowControl(id, kind)
+		compact := r.W < 5
+		if compact && kind == controlOutput {
+			label = ui.ActionIcon{Nerd: "\uf120", Text: ">_"}.ForFont(s.tokens.NerdFont())
 		}
-		control.owner = s
-		control.row, control.column, control.job = row, column, job
+		if compact && kind == controlTerminate {
+			label = stopIcon.ForFont(s.tokens.NerdFont())
+		}
+		control := s.placeControl(ctx, controls, kind, column, row, job, label, r)
 		if control.button != nil {
-			compact := r.W < 5
+			control.button.SetIcon(ui.ActionIcon{}, 0)
 			control.button.SetStripIcon(compact)
-			if compact && kind == controlOutput {
-				label = ui.ActionIcon{Nerd: "\uf120", Text: ">_"}.ForFont(s.tokens.NerdFont())
-			}
-			if compact && kind == controlTerminate {
-				label = ui.ActionIcon{Nerd: "\uf04d", Text: "X"}.ForFont(s.tokens.NerdFont())
-			}
 		}
-		control.setLabel(label)
-		control.setTokens(s.tokens)
-		control.Layout(ctx, r)
-		controls[id] = control
-		s.buttonJobs[id] = job
-		s.children = append(s.children, control)
 	}
 	cols := s.columns
 	s.visibleArc = false
@@ -340,7 +384,11 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 
 	x, y := originX+r.X, originY+r.Y
 	if s.visible == 0 {
-		buf.WriteString(x, y, rendering.TruncateLine("No background jobs", r.W), muted, bg, 0)
+		noJobs.Paint(buf, originX, originY, r, s.tokens, bg, s.phone)
+		return
+	}
+	if s.phone {
+		s.paintPhone(buf, x, y, ctx.Frame, bg)
 		return
 	}
 	hBorder := string(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '─'))
@@ -401,6 +449,8 @@ const (
 	barWidth, barMinWidth = 18, 6
 	// jobFloor keeps a recognizable job name when space is short.
 	jobFloor = 16
+	// jobShort is the job name that a tight row keeps beside its time.
+	jobShort = 8
 	// detailFloor is the error or phase detail a status earns before the
 	// optional handle column is shown.
 	detailFloor = 32
@@ -408,9 +458,11 @@ const (
 
 // columnWidths sizes every column from all visible rows together, so each
 // column has one width and one position for the whole table. Output and Stop
-// follow the metadata. Space goes, in order, to a recognizable job name and
-// each row's state, the elapsed time, some status detail, the handle, and
-// then to the job name and status up to their full text. PID and exit evidence belong to the expanded result.
+// follow the metadata. Space goes, in order, to a short job name and each
+// row's state, the elapsed time, a recognizable job name, some status detail,
+// the handle, and then to the job name and status up to their full text. The
+// time is whole or absent, never cut. PID and exit evidence belong to the
+// expanded result.
 func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	gap := ui.TableMinGap
 	var c columnLayout
@@ -484,7 +536,12 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		c.ownerW = width
 		flex -= width + gap
 	}
-	if flex-(timeW+gap) >= jobMin+leadMax {
+	// A running time gets room for its first hour when that is spare, so that
+	// Output and Stop do not move while it counts.
+	if hour := max(timeW, len("59m 59s")); stop && flex-(hour+gap) >= jobMin+leadMax {
+		timeW = hour
+	}
+	if flex-(timeW+gap) >= min(jobNat, jobShort)+leadMax {
 		c.durationX, c.durationW = reserve(timeW)
 		flex -= timeW + gap
 	}
@@ -496,7 +553,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	switch {
 	case flex < jobMin+leadMax:
 		// Too narrow for both: keep a short job name, then the state.
-		c.commandW = min(jobNat, max(min(jobNat, 8), flex-leadMax))
+		c.commandW = min(jobNat, max(min(jobNat, jobShort), flex-leadMax))
 		c.statusW = max(0, flex-c.commandW)
 	case flex >= jobNat+statusNat:
 		c.commandW, c.statusW = jobNat, statusNat
@@ -601,7 +658,7 @@ func (s *Screen) paintRow(buf *surface.CellBuffer, x, y int, c columnLayout, job
 		s.paintCell(buf, x+c.handleX, y, c.handleW, "["+job.Handle+"]", muted, bg, 0, ui.TableAlignLeft)
 	}
 	if c.durationW > 0 {
-		s.paintCell(buf, x+c.durationX, y, c.durationW, s.durationLabel(job), muted, bg, 0, ui.TableAlignRight)
+		s.paintCell(buf, x+c.durationX, y, c.durationW, s.durationLabel(job), muted, bg, 0, ui.TableAlignLeft)
 	}
 }
 
@@ -792,12 +849,18 @@ func abs(v int) int {
 
 // Handle routes selection and job actions without opening output on a mark.
 func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	if s.phone {
+		if result, done := s.handlePhone(ctx, event); done {
+			return result
+		}
+	}
 	if event.Kind == ui.EventMouseWheel {
-		switch event.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			return s.changePage(-1)
-		case tea.MouseWheelDown:
-			return s.changePage(1)
+		if delta := event.WheelDelta(); delta != 0 {
+			page := s.wheel.Notches(event)
+			if page == 0 {
+				return ui.EventResult{Handled: true} // the finger has not moved a page yet
+			}
+			return s.changePage(page)
 		}
 	}
 	if event.IsKey() {
@@ -1074,8 +1137,8 @@ func (c *rowControl) Semantics() ui.Semantics {
 
 // JobAtRow resolves a painted job in the viewport without selecting another job.
 func (s *Screen) JobAtRow(y int) (Job, bool) {
-	i := y - s.rowStart
-	if i < 0 || i >= len(s.statuses) || s.first+i >= len(s.rows) {
+	i := (y - s.rowStart) / max(1, s.pitch)
+	if y < s.rowStart || i >= len(s.statuses) || s.first+i >= len(s.rows) {
 		return Job{}, false
 	}
 	return s.rows[s.first+i], true
@@ -1101,7 +1164,7 @@ func (s *Screen) markAll() {
 func (s *Screen) MenuAnchor(job Job) ui.Rect {
 	for i, current := range s.jobGroup(-1).Rows {
 		if i >= s.first && i < s.first+len(s.statuses) && jobKey(job) == jobKey(current) {
-			return ui.Rect{X: s.columns.statusX, Y: s.rowStart + i - s.first, W: 1, H: 1}
+			return ui.Rect{X: s.columns.statusX, Y: s.rowStart + (i-s.first)*max(1, s.pitch), W: 1, H: 1}
 		}
 	}
 	return ui.Rect{}

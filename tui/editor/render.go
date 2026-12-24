@@ -2,6 +2,7 @@ package editor
 
 import (
 	"image/color"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,33 @@ import (
 	"crude/types/insight"
 )
 
+// reading is where the view stands in the text.
+func (e *Editor) reading() ui.Reading {
+	return ui.Reading{Top: e.scrollY, Row: e.wrapOffset, Left: e.scrollX, Caret: [2]int{e.cursor.Line, e.cursor.Col}, Revision: e.Revision()}
+}
+
+// resize gives the view a new size. The same text stays at the top, and a
+// caret that was in view stays in view.
+func (e *Editor) resize(w, h int) bool {
+	if w == e.viewW && h == e.viewH {
+		return false
+	}
+	e.CancelPointerCapture()
+	if e.viewW <= 0 || e.viewH <= 0 {
+		e.viewW, e.viewH = w, h
+		return false
+	}
+	home, reveal, same := e.place.Resize(e.reading(), e.inlayCaretVisible(), e.viewW, e.viewH, w, h)
+	e.viewW, e.viewH = w, h
+	e.scrollY, e.wrapOffset, e.scrollX = home.Top, home.Row, home.Left
+	if !same {
+		e.pendingReveal = e.pendingReveal || reveal
+		e.setScrollRow(min(e.scrollRow(), max(0, e.visualRowCount()-e.bodyHeight())))
+	}
+	e.place.Settle(e.reading())
+	return true
+}
+
 func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 	if !e.open {
 		return
@@ -20,14 +48,7 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		e.ensureSearchCurrent()
 	}
 	w, h := surf.Width(), surf.Height()
-	if w != e.viewW || h != e.viewH {
-		e.CancelPointerCapture()
-	}
-	if (w != e.viewW || h != e.viewH) && e.inlayCaretVisible() {
-		e.pendingReveal = true
-	}
-	e.viewW = w
-	e.viewH = h
+	placed := e.resize(w, h) || e.place.Holds(e.reading())
 	if (w < 10 || h < 4) && !e.inline || w < 1 || h < 1 {
 		return
 	}
@@ -63,6 +84,9 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		e.revealJump()
 	}
 	e.revealReviewRows()
+	if placed {
+		e.place.Settle(e.reading())
+	}
 
 	infoColor := e.cellColor(e.th.Colors.Muted)
 	diagAttrs := map[int]cell.Attrs{
@@ -135,9 +159,10 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		}
 		guideAt := func(col int) bool { return col < guideTo && col%indentSize == 0 }
 		searchIndices = searchIndices[:0]
-		if e.search != nil && e.search.Open {
-			for i := range e.search.Matches {
-				m := &e.search.Matches[i]
+		// Only external preview marks can arrive out of source order.
+		if e.search != nil && e.search.Open && e.search.matcher == nil {
+			for i := range e.search.PreviewMatches {
+				m := &e.search.PreviewMatches[i]
 				if m.Start.Line <= lineIdx && lineIdx <= m.End.Line {
 					searchIndices = append(searchIndices, i)
 				}
@@ -427,7 +452,7 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 			start := max(sw, min(sw+lineVisW-startCol, sbX-rendering.VisibleWidth(label)))
 			buf.WriteString(start, bufY, rendering.TruncateVisual(label, max(0, sbX-start), "…"), infoColor, bgColor, 0)
 		}
-		if row.continues {
+		if row.continues && !e.wrapMarksHidden {
 			buf.Set(sbX-1, bufY, cell.NewCell(ui.FirstRune(e.tokens.Glyphs().WrapContinuation, '↩'), infoColor, bgColor, 0))
 		}
 		// A caret past the text can sit on chrome (the wrap mark, a fold
@@ -639,9 +664,8 @@ func (e *Editor) paintGrapheme(
 // -1 if no match covers that position. The second return value is
 // true when the match is the current selection in the search state.
 //
-// Matches that span multiple lines have a Start and End with
-// different line numbers; the highlight extends from Start to
-// EndCol on Start.Line, and from Col=0 to EndCol on End.Line.
+// Document matches are ordered and disjoint. A direct lookup also works
+// when displayed cells visit the source out of order on a bidi line.
 func (e *Editor) searchHighlightAt(line, col int, indices []int) (int, bool) {
 	if e.landing != nil && e.landingRevision == e.Revision() && line == e.landing.Start.Line && col >= e.landing.Start.Col && col < e.landing.End.Col {
 		return 0, true
@@ -649,31 +673,36 @@ func (e *Editor) searchHighlightAt(line, col int, indices []int) (int, bool) {
 	if e.search == nil || !e.search.Open {
 		return -1, false
 	}
-	matches := e.search.Matches
-	current := e.search.CurrentIdx
+	s := e.search
+	current := s.CurrentIdx
+	pos := Position{Line: line, Col: col}
+	if s.matcher != nil {
+		if line < 0 || line >= len(s.lines) {
+			return -1, false
+		}
+		// The row is known. Compare byte offsets to its boundaries before
+		// applying visual column corrections, without a line lookup per hit.
+		first, next := s.lines[line], len(s.source)+1
+		if line+1 < len(s.lines) {
+			next = s.lines[line+1]
+		}
+		after := func(i, endpoint, offset int) bool {
+			if offset < first || offset >= next {
+				return offset >= next
+			}
+			return col < s.column(i, endpoint, offset-first)
+		}
+		i := sort.Search(s.spans.Len(), func(i int) bool { return after(i, 1, s.spans.At(i).End) })
+		if i < s.spans.Len() && !after(i, 0, s.spans.At(i).Start) {
+			return i, i == current
+		}
+		return -1, false
+	}
 	for _, i := range indices {
-		m := &matches[i]
-		if line == m.Start.Line && line == m.End.Line {
-			// Single-line match
-			if col >= m.Start.Col && col < m.End.Col {
-				return i, i == current
-			}
-			continue
+		m := &s.PreviewMatches[i]
+		if !positionBefore(pos, m.Start) && positionBefore(pos, m.End) {
+			return i, i == current
 		}
-		if line == m.Start.Line {
-			if col >= m.Start.Col {
-				return i, i == current
-			}
-			continue
-		}
-		if line == m.End.Line {
-			if col < m.End.Col {
-				return i, i == current
-			}
-			continue
-		}
-		// Multi-line interior: all columns match.
-		return i, i == current
 	}
 	return -1, false
 }

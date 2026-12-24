@@ -2,14 +2,11 @@ package viewmodel
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	_ "modernc.org/sqlite"
 
 	"crude/agent/memory"
 	"crude/core/shellport"
@@ -23,18 +20,12 @@ import (
 
 func memoryBrowserTestStore(t *testing.T) *workspace.DB {
 	t.Helper()
-	database, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "memory.db"))
+	database, err := workspace.OpenWorkspaceDB(t.TempDir())
 	if err != nil {
-		t.Fatal(err)
-	}
-	database.SetMaxOpenConns(1)
-	store, err := memory.Attach(database)
-	if err != nil {
-		_ = database.Close()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	return &workspace.DB{DB: database, Memory: store}
+	return database
 }
 
 func memoryBrowserTestRecord(t *testing.T, database *workspace.DB, title string) memory.Record {

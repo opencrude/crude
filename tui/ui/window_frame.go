@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
@@ -70,7 +72,31 @@ type WindowFrame struct {
 	// the content is fully visible. Product code ramps this over a few
 	// frames for a top-to-bottom slide-in on open (see OverlayHost).
 	reveal float64
+	// sheet presents a dialog or menu as a phone bottom sheet: rounded top
+	// corners, a grab handle, the title on the phone margin and no box
+	// border. The shell asks for it (SetSheet) when it places the window
+	// at the bottom of a phone screen.
+	sheet bool
+	// edgeless drops the edge line of a FrameSheet for a finger.
+	edgeless bool
 }
+
+// Bottom-sheet geometry: the grab handle row, then the title row, then one
+// blank row before the content; one blank row below the content.
+const (
+	sheetHandleRow = 0
+	sheetTitleRow  = 1
+	sheetTop       = 3
+	sheetBottom    = 1
+)
+
+// IsSheet reports whether the frame is laid out as a phone bottom sheet.
+func (f *WindowFrame) IsSheet() bool { return f.sheet }
+
+// SetSheet presents the frame as a phone bottom sheet, or as a window
+// again. The shell decides, because only it knows where it placed the
+// window: a wide touch screen keeps centred windows.
+func (f *WindowFrame) SetSheet(on bool) { f.sheet = on }
 
 // NewWindowFrame creates a framed container. Content starts fully revealed;
 // SetReveal(0) collapses it for a slide-in animation.
@@ -83,6 +109,9 @@ func NewWindowFrame(id ComponentID, role FrameRole, tokens *TokenSet) *WindowFra
 		reveal:   1,
 	}
 }
+
+// Role reports the frame's chrome role.
+func (f *WindowFrame) Role() FrameRole { return f.role }
 
 // SetTitle sets the title text.
 func (f *WindowFrame) SetTitle(s string) { f.title = s }
@@ -105,6 +134,18 @@ func (f *WindowFrame) SetClosable(v bool) { f.closable = v }
 
 // SetCloseGlyph identifies a destructive resource action instead of dismissal.
 func (f *WindowFrame) SetCloseGlyph(glyph string) { f.closeGlyph = glyph }
+
+// closeMark is the frame's close glyph: its own, else the theme's, else a
+// plain x.
+func (f *WindowFrame) closeMark(theme string) string {
+	switch {
+	case f.closeGlyph != "":
+		return f.closeGlyph
+	case theme != "":
+		return theme
+	}
+	return "x"
+}
 
 // SetBorderAccent tints the border with a severity role, for example the
 // error color of a delete dialog.
@@ -225,6 +266,13 @@ func (f *WindowFrame) Children() []Component {
 
 // Measure: content + chrome (title row + borders + optional pad).
 func (f *WindowFrame) Measure(ctx LayoutContext, cs Constraints) Size {
+	if f.sheet {
+		inner := Size{}
+		if f.content != nil {
+			inner = f.content.Measure(ctx, Constraints{MaxW: max(1, cs.MaxW-2*PhoneMargin), MaxH: max(1, cs.MaxH-sheetTop-sheetBottom)})
+		}
+		return cs.ClampSize(Size{W: cs.MaxW, H: inner.H + sheetTop + sheetBottom})
+	}
 	if f.role == FrameSheet {
 		inner := Size{W: max(1, cs.MaxW-1), H: cs.MaxH}
 		if f.content != nil {
@@ -254,8 +302,30 @@ func (f *WindowFrame) Measure(ctx LayoutContext, cs Constraints) Size {
 // Layout assigns chrome and content rectangles.
 func (f *WindowFrame) Layout(ctx LayoutContext, r Rect) {
 	f.SetBounds(r)
+	if f.sheet {
+		// Content sits on the phone margin. Close, when the dialog has one,
+		// takes the whole top-right corner as its target.
+		f.contentR = Rect{X: PhoneMargin, Y: sheetTop, W: max(0, r.W-2*PhoneMargin), H: max(0, r.H-sheetTop-sheetBottom)}
+		f.closeR = Rect{}
+		if f.closable && r.W >= 8 {
+			f.closeR = Rect{X: r.W - 2*PhoneMargin - 2, Y: 0, W: 2*PhoneMargin + 2, H: sheetTop}
+		}
+		f.titleActionRs, f.titleActionR = f.titleActionRs[:0], Rect{}
+		if f.content != nil {
+			ctx.DockInset = PhoneMargin
+			f.content.Layout(ctx, f.contentR)
+		}
+		return
+	}
 	if f.role == FrameSheet {
-		f.contentR = Rect{W: max(0, r.W-1), H: r.H}
+		// A finger's drawer has no edge line: the dimmed workspace beside
+		// it is the edge, as on a native phone.
+		f.edgeless = ctx.Touch
+		edge := 1
+		if f.edgeless {
+			edge = 0
+		}
+		f.contentR = Rect{W: max(0, r.W-edge), H: r.H}
 		f.closeR = Rect{}
 		f.titleActionRs, f.titleActionR = f.titleActionRs[:0], Rect{}
 		if f.content != nil {
@@ -327,7 +397,14 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 		FillRect(buf, 0, 0, Rect{X: ox, Y: oy, W: r.W, H: r.H}, cell.BlankCell(bg))
 	}
 	g := DefaultGlyphsFromTokens(f.tokens)
+	if f.sheet {
+		f.paintSheet(buf, ox, oy, r, bg)
+		return
+	}
 	if f.role == FrameSheet {
+		if f.edgeless {
+			return
+		}
 		edge := FirstRune(g.BorderV, '│')
 		for y := range r.H {
 			buf.Set(ox+r.W-1, oy+y, cell.NewCell(edge, borderFG, bg, 0))
@@ -453,14 +530,7 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 	// Close button
 	if f.closable && !f.closeR.Empty() {
 		cx := ox + f.closeR.X
-		closeGlyph := f.closeGlyph
-		if closeGlyph == "" {
-			closeGlyph = g.Close
-		}
-		if closeGlyph == "" {
-			closeGlyph = "x"
-		}
-		buf.WriteString(cx, oy, " "+closeGlyph+" ", titleFG, bg, 0)
+		buf.WriteString(cx, oy, " "+f.closeMark(g.Close)+" ", titleFG, bg, 0)
 	}
 	// Title-bar buttons (left of close).
 	for index, rect := range f.titleActionRs {
@@ -468,6 +538,45 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 	}
 	// Content is painted by Host via Children(); frame only draws chrome.
 	// When used without Host, callers should PaintTree(frame) or use ComponentWidget.
+}
+
+// paintSheet draws the bottom-sheet chrome: the fill with rounded top
+// corners over the dimmed screen, a centred grab handle, the icon and title
+// on the phone margin and a close mark in its corner target.
+func (f *WindowFrame) paintSheet(buf *surface.CellBuffer, ox, oy int, r Rect, bg cell.Color) {
+	if f.tokens == nil {
+		return
+	}
+	PaintTopRounded(buf, 0, 0, Rect{X: ox, Y: oy, W: r.W, H: r.H}, bg, f.tokens.Color(ColorBg))
+	handleW := min(6, max(0, r.W-4))
+	buf.WriteString(ox+(r.W-handleW)/2, oy+sheetHandleRow, strings.Repeat("━", handleW), f.tokens.Color(ColorPopupBorder), bg, 0)
+	x := ox + PhoneMargin
+	end := ox + r.W - PhoneMargin
+	if !f.closeR.Empty() {
+		end = ox + f.closeR.X
+	}
+	if f.icon != "" {
+		accent := f.tokens.Color(ColorAccent)
+		if f.hasBorderAccent {
+			accent = f.tokens.Color(f.borderAccent)
+		}
+		buf.WriteString(x, oy+sheetTitleRow, f.icon, accent, bg, 0)
+		x += rendering.VisibleWidth(f.icon) + 2
+	}
+	if f.title != "" && end > x {
+		buf.WriteString(x, oy+sheetTitleRow, rendering.TruncateVisual(f.title, end-x-1, "…"), f.tokens.Color(ColorFg), bg, cell.AttrBold)
+	}
+	if !f.closeR.Empty() {
+		mark := f.closeGlyph
+		if mark == "" {
+			mark = CloseIcon.ForFont(f.tokens.NerdFont())
+		}
+		w := rendering.VisibleWidth(mark)
+		if IsLargeIcon(mark) {
+			w = LargeIconCols
+		}
+		PaintIcon(buf, ox+r.W-PhoneMargin-w, oy+sheetTitleRow, mark, f.tokens.Color(ColorMuted), bg, true, false)
+	}
 }
 
 // Handle: close click emits action; otherwise forwards to content.

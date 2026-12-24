@@ -134,14 +134,17 @@ func TestGitAutoFetchSkipsUntrackedAndUnsafeRemotes(t *testing.T) {
 }
 
 func TestGitAutoFetchBackoffIsBounded(t *testing.T) {
-	if got := gitAutoFetchDelay(0); got != gitAutoFetchInterval {
+	if got := gitAutoFetchDelay(gitAutoFetchInterval, 0); got != gitAutoFetchInterval {
 		t.Fatalf("healthy delay = %v", got)
 	}
-	if got := gitAutoFetchDelay(1); got != 2*gitAutoFetchInterval {
+	if got := gitAutoFetchDelay(gitAutoFetchInterval, 1); got != 2*gitAutoFetchInterval {
 		t.Fatalf("first backoff = %v", got)
 	}
-	if got := gitAutoFetchDelay(50); got != gitAutoFetchMaxBackoff {
+	if got := gitAutoFetchDelay(gitAutoFetchInterval, 50); got != gitAutoFetchMaxBackoff {
 		t.Fatalf("backoff ceiling = %v", got)
+	}
+	if got := gitAutoFetchDelay(time.Hour, 3); got != time.Hour {
+		t.Fatalf("an hourly fetch comes back after %v", got)
 	}
 }
 

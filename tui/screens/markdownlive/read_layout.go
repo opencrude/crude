@@ -1,0 +1,165 @@
+package markdownlive
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+
+	"crude/tui/ui"
+)
+
+// ReadLayout holds measurements for one read-only document, not its pixels.
+// A reply can have more pictures than the raster cache can ever hold at once.
+// Its next pass must only wait for the requests it has not yet measured.
+type ReadLayout struct {
+	current atomic.Pointer[readMeasurements]
+}
+
+type readMeasurements struct {
+	owner *ReadPictures
+	src   string
+	width int
+	mu    sync.Mutex
+	items map[string]pictureResult
+}
+
+func (l *ReadLayout) forRead(p *ReadPictures, src string, width int) *readMeasurements {
+	m := l.current.Load()
+	if m == nil || m.owner != p || m.width != width || m.src != src {
+		m = &readMeasurements{owner: p, src: src, width: width, items: make(map[string]pictureResult)}
+		l.current.Store(m)
+	}
+	return m
+}
+
+// Image measures a picture in the block-based transcript and completion
+// readers using the same worker, layout and viewport as a document.
+func (p *ReadPictures) Image(destination string, cols, rows int, layout *ReadLayout) (*ui.Picture, bool) {
+	var m *readMeasurements
+	if layout != nil {
+		// A document can contain several image widths, including its icon.
+		// Each individual fit already includes the width in its request key.
+		m = layout.forRead(p, "", 0)
+	}
+	result := p.measure(pictureRequest{kind: kindImage, source: destination, maxCols: cols, maxRows: rows}, m)
+	return result.picture, result.pending
+}
+
+func (m *readMeasurements) record(key string, req pictureRequest, result pictureResult) pictureResult {
+	if pic := result.picture; pic != nil {
+		p := m.owner
+		result.picture = ui.MeasuredPicture(pic.Cols, pic.Rows, func() *ui.Picture {
+			return p.show(key, req)
+		})
+		result.reverse = nil
+	}
+	m.mu.Lock()
+	m.items[key] = result
+	m.mu.Unlock()
+	return result
+}
+
+func (p *ReadPictures) measure(r pictureRequest, m *readMeasurements) pictureResult {
+	if r.kind == kindMath && (p == nil || !nativeGraphics(p.source)) {
+		return mathAsText(r)
+	}
+	if p == nil || p.source == nil {
+		return pictureResult{}
+	}
+	key := r.key()
+	if m != nil {
+		m.mu.Lock()
+		got, ok := m.items[key]
+		m.mu.Unlock()
+		if ok {
+			return got
+		}
+	}
+	if got, ok, _ := p.cache.Lookup(key); ok {
+		if m != nil {
+			return m.record(key, r, got)
+		}
+		return got
+	}
+	p.start(key, r, m)
+	return pictureResult{pending: true}
+}
+
+func (p *ReadPictures) start(key string, r pictureRequest, m *readMeasurements) {
+	start := p.cache.Start
+	if r.inlineFormula() {
+		start = p.cache.StartInline
+	}
+	start(key, func(ctx context.Context) (pictureResult, error) {
+		got := draw(ctx, p.source, r)
+		if ctx.Err() == nil {
+			if m != nil {
+				m.record(key, r, got)
+			}
+			p.mu.Lock()
+			if v := p.visible[key]; v != nil && !v.done {
+				v.picture, v.done = got.picture, true
+			}
+			p.mu.Unlock()
+		}
+		return got, nil
+	}, p.ready)
+}
+
+// Visible pixels outlive eviction but only for the lifetime of the viewport.
+// A placement and its painted cells must refer to the same drawing.
+type visiblePicture struct {
+	picture *ui.Picture
+	seen    bool
+	done    bool
+}
+
+func (p *ReadPictures) show(key string, req pictureRequest) *ui.Picture {
+	p.mu.Lock()
+	if p.visible == nil {
+		p.visible = make(map[string]*visiblePicture)
+	}
+	v := p.visible[key]
+	if v == nil {
+		v = &visiblePicture{}
+		p.visible[key] = v
+	}
+	v.seen = true
+	if !v.done {
+		if got, ok, _ := p.cache.Lookup(key); ok {
+			v.picture, v.done = got.picture, true
+		}
+	}
+	pic, pending := v.picture, !v.done
+	p.repaint = p.repaint || pending
+	p.mu.Unlock()
+	if pending {
+		p.start(key, req, nil)
+	}
+	return pic
+}
+
+// FinishFrame retires pictures no longer on screen after visible placement
+// collection. Retained rows keep their dimensions and can scroll back in.
+func (p *ReadPictures) FinishFrame() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	for key, v := range p.visible {
+		if !v.seen {
+			delete(p.visible, key)
+		}
+		v.seen = false
+	}
+	p.mu.Unlock()
+}
+
+// TakeRepaint reports a visible raster miss, which needs paint, not reflow.
+func (p *ReadPictures) TakeRepaint() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	repaint := p.repaint
+	p.repaint = false
+	return repaint
+}

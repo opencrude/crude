@@ -13,60 +13,17 @@ import (
 	"crude/workspace/commandrun"
 )
 
-const fullInventoryPrefix = "command-inventory-"
-
-// Refer only to a full inventory still in the accepted prefix. Never chain
-// deltas or take a baseline from an archive, summary, tool or user message.
-func (a *Agent) retainedCommands() map[string]bool {
-	for _, m := range slices.Backward(a.FrozenPrefix) {
-		if m.Role != "user" || m.Origin != provider.OriginRuntimeContext || m.Visibility != provider.VisibilityContextOnly ||
-			!strings.HasPrefix(m.InternalID, fullInventoryPrefix) {
-			continue
-		}
-		var previous struct {
-			AgentID       AgentID           `json:"agent_id"`
-			AsyncCommands []json.RawMessage `json:"async_commands"`
-		}
-		data := rootprompt.ReadLiveState(m.ContentString())
-		if json.Unmarshal([]byte(data), &previous) != nil || previous.AgentID != a.AgentID {
-			return nil
-		}
-		seen := make(map[string]bool, len(previous.AsyncCommands))
-		for _, raw := range previous.AsyncCommands {
-			seen[string(raw)] = true
-		}
-		return seen
-	}
-	return nil
-}
-
-func (a *Agent) commandInventory(compacted bool) ([]commandrun.ContextSnapshot, []string) {
+// A checkpoint and a fresh turn must stand alone. The command owner keeps
+// the results; the transcript keeps the calls. Only outstanding work needs
+// its identity, command and cursor repeated in the handoff.
+func (a *Agent) commandInventory() ([]commandrun.ContextSnapshot, int) {
 	if a.AsyncMgr == nil {
-		return []commandrun.ContextSnapshot{}, nil
+		return []commandrun.ContextSnapshot{}, 0
 	}
 	jobs := a.AsyncMgr.ContextSnapshot()
-	slices.SortFunc(jobs, func(l, r commandrun.ContextSnapshot) int { return strings.Compare(l.Handle, r.Handle) })
-	if compacted || len(jobs) == 0 {
-		return jobs, nil
-	}
-	seen := a.retainedCommands()
-	if len(seen) == 0 {
-		return jobs, nil
-	}
-	full := jobs[:0]
-	var unchanged []string
-	for _, job := range jobs {
-		if job.Status != commandrun.AsyncRunning && job.ReadCursor != nil &&
-			max(*job.ReadCursor, job.NoticeOutputBytes) >= job.OutputBytes {
-			// Compare every field, including lifetime, exit and cursor.
-			if raw, err := json.Marshal(job); err == nil && seen[string(raw)] {
-				unchanged = append(unchanged, job.Handle)
-				continue
-			}
-		}
-		full = append(full, job)
-	}
-	return full, unchanged
+	active := slices.DeleteFunc(jobs, commandrun.ContextSnapshot.SettledAndRead)
+	slices.SortFunc(active, func(l, r commandrun.ContextSnapshot) int { return strings.Compare(l.Handle, r.Handle) })
+	return active, len(jobs) - len(active)
 }
 
 func (a *Agent) continuityMessage(ctx context.Context, compacted bool) (provider.ChatMessage, error) {
@@ -82,7 +39,7 @@ func (a *Agent) continuityMessage(ctx context.Context, compacted bool) (provider
 		TurnGeneration      uint64                       `json:"turn_generation"`
 		WorkDir             string                       `json:"working_directory"`
 		AsyncCommands       []commandrun.ContextSnapshot `json:"async_commands"`
-		UnchangedSettled    []string                     `json:"unchanged_settled_handles,omitempty"`
+		SettledCommands     int                          `json:"settled_commands,omitempty"`
 		Children            []SubAgentStatusEntry        `json:"children"`
 		FinalReportRequired bool                         `json:"final_report_required"`
 	}{
@@ -92,7 +49,7 @@ func (a *Agent) continuityMessage(ctx context.Context, compacted bool) (provider
 		Children:            []SubAgentStatusEntry{},
 		FinalReportRequired: a.Depth > 0 && !a.reportPublished,
 	}
-	state.AsyncCommands, state.UnchangedSettled = a.commandInventory(compacted)
+	state.AsyncCommands, state.SettledCommands = a.commandInventory()
 	if a.SubAgentMgr != nil {
 		state.Children = a.SubAgentMgr.ListStatus(true)
 		slices.SortFunc(state.Children, func(left, right SubAgentStatusEntry) int {
@@ -110,12 +67,9 @@ func (a *Agent) continuityMessage(ctx context.Context, compacted bool) (provider
 			return provider.ChatMessage{}, fmt.Errorf("read authoritative session continuity: %w", err)
 		}
 	}
-	session.HasUnchangedJobs = len(state.UnchangedSettled) > 0
+	session.HasSettledJobs = state.SettledCommands > 0
 	message := provider.NewTextMessage("user", rootprompt.RuntimeContinuity(string(data), compacted, session))
 	message.InternalID = provider.NewMessageID()
-	if !session.HasUnchangedJobs {
-		message.InternalID = fullInventoryPrefix + message.InternalID
-	}
 	message.Origin, message.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
 	return message, ctx.Err()
 }

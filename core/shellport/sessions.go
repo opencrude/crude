@@ -17,6 +17,26 @@ type IncognitoSessions interface {
 	NewIncognitoSession(role string) *workspace.NewSessionResult
 }
 
+// SessionOwner is the in-process counterpart of the core's session actor.
+// Only service initialization and the captured operation's Run run off-owner.
+type SessionOwner interface {
+	EnsureSessionResources(context.Context) error
+	PrepareInvocationSession(string, workspace.InvocationSelection) (*workspace.InvocationLifecycleOperation, error)
+	PrepareInvocationFork(string) (*workspace.InvocationLifecycleOperation, error)
+	PrepareErrandSession() (*workspace.InvocationLifecycleOperation, error)
+	ApplyAgentSession(workspace.SessionLifecycleResult) *workspace.NewSessionResult
+	DiscardAgentSession(workspace.SessionLifecycleResult)
+}
+
+// LocalSessionOwner returns the in-process owner, or nil when the core
+// already serializes session operations behind the port.
+func LocalSessionOwner(w Workspace) SessionOwner {
+	if l, ok := w.(*local); ok {
+		return l.ws
+	}
+	return nil
+}
+
 // Sessions is the session registry, lifecycle and per-session settings surface.
 type Sessions interface {
 	// Sessions is the canonical list of frontend sessions.

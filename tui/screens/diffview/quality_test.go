@@ -49,7 +49,7 @@ func TestFindRevealsExactPaintedSubstringAndClearsStaleQuery(t *testing.T) {
 	}
 	s.SetQuery("absent")
 	settleSearch(t, s)
-	if s.NextMatch(false) || s.matchIndex != -1 || s.SearchStatus() != "No matches" {
+	if s.NextMatch(false) || s.matchIndex != -1 || s.FindState() != (ui.FindState{Current: -1}) {
 		t.Fatal("stale target survived changed query")
 	}
 	h.Paint(buf)

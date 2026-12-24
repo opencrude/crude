@@ -6,12 +6,88 @@ import (
 	"net"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/buildinfo"
 )
+
+type observedCarrier struct {
+	corewire.Conn
+	retries atomic.Int32
+	resume  chan struct{}
+}
+
+func (c *observedCarrier) OpenStream(ctx context.Context, class corewire.Class) (corewire.Stream, error) {
+	select {
+	case <-c.Done():
+		// Cap the reproduction even if every retry finds the same dead link.
+		if c.retries.Add(1) >= 64 {
+			<-c.resume
+		}
+	default:
+	}
+	return c.Conn.OpenStream(ctx, class)
+}
+
+func TestCarrierLossDuringSwitchParksWaiters(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeCore{t: t, handle: func(_ coreprotocol.Open, _ []byte, s corewire.Stream) {
+			reply(s, &coreprotocol.BoolResult{OK: true})
+		}}
+		old := &observedCarrier{resume: make(chan struct{})}
+		c, err := Dial(t.Context(), func(ctx context.Context) (corewire.Conn, error) {
+			old.Conn, _ = f.dialer()(ctx)
+			return old, nil
+		}, "switch")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		switched := make(chan error, 1)
+		go func() {
+			switched <- c.SwitchCarrier(t.Context(), func(ctx context.Context) (corewire.Conn, error) {
+				<-old.resume
+				return f.dialer()(ctx)
+			}, f.dialer())
+		}()
+		synctest.Wait()
+		f.dropCarriers()
+		<-old.Done()
+		var out coreprotocol.BoolResult
+		result := make(chan error, 1)
+		go func() {
+			result <- c.Call(t.Context(), "workspace", "during-switch", &coreprotocol.Empty{}, &out)
+		}()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancelled := make(chan error, 1)
+		go func() {
+			cancelled <- c.Call(ctx, "workspace", "cancelled", &coreprotocol.Empty{}, nil)
+		}()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		attempts := old.retries.Load()
+		if len(cancelled) == 0 {
+			t.Error("cancellation waited for the replacement carrier")
+		}
+		close(old.resume)
+		if err := <-cancelled; !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled command survived carrier loss: %v", err)
+		}
+		if err := <-switched; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-result; err != nil || !out.OK {
+			t.Fatalf("command did not resume: %+v %v", out, err)
+		}
+		if attempts != 0 {
+			t.Fatalf("%d stream opens on the lost carrier while the replacement was dialing", attempts)
+		}
+	})
+}
 
 func TestCarrierSwitchRetainsOwnerAndDoesNotReplayCommands(t *testing.T) {
 	f := &fakeCore{t: t, handle: func(_ coreprotocol.Open, _ []byte, s corewire.Stream) {

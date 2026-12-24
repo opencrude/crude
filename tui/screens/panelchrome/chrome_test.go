@@ -104,3 +104,23 @@ func rowText(buf *surface.CellBuffer, y int) string {
 	}
 	return b.String()
 }
+
+// A phone's search bar always spans the phone margins: a badge never
+// shortens it or paints beside it, so every page's search bar lines up.
+func TestPhoneTitleKeepsTheSearchBarWhole(t *testing.T) {
+	for _, title := range []Title{{Phone: true}, {Phone: true, Badge: "12"}, {Phone: true, BadgeParts: []BadgePart{{Text: "U"}, {Text: "✕2"}}}} {
+		r := title.FieldRect(45)
+		if r != (ui.Rect{X: ui.PhoneMargin, W: 45 - 2*ui.PhoneMargin, H: ui.PhoneTargetRows}) {
+			t.Fatalf("%+v: field %+v", title, r)
+		}
+		buf := surface.NewCellBuffer(45, ui.PhoneTargetRows)
+		PaintTitle(buf, 0, 0, ui.Rect{W: 45, H: ui.PhoneTargetRows}, ui.NewTokenSet(theme.DefaultDark()), title)
+		for y := range ui.PhoneTargetRows {
+			for x := range 45 {
+				if c := buf.Get(x, y); c.Char != 0 && c.Char != ' ' {
+					t.Fatalf("%+v: the title painted %q at %d,%d", title, c.Char, x, y)
+				}
+			}
+		}
+	}
+}

@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"math"
 	"path/filepath"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -11,6 +12,7 @@ import (
 	"crude/tui/screens/navdrawer"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
+	"crude/tui/window"
 	"crude/tui/wm"
 )
 
@@ -25,12 +27,7 @@ func (m *App) openNavigationDrawer() {
 		return
 	}
 	if m.drawer.window != nil {
-		// Reopen a drawer that is sliding out from where it is now.
-		if m.drawer.closing {
-			m.drawer.closing = false
-			m.drawer.startedAt = time.Now().Add(-time.Duration(m.drawer.progress * float64(drawerSlide)))
-			m.forceFrame()
-		}
+		m.slideDrawer(true) // it may be sliding out
 		return
 	}
 	screen := navdrawer.New(m.Theme)
@@ -67,9 +64,61 @@ func (m *App) closeNavigationDrawer() {
 	if !m.drawerOpen() {
 		return
 	}
-	m.drawer.closing = true
-	m.drawer.startedAt = time.Now().Add(-time.Duration((1 - m.drawer.progress) * float64(drawerSlide)))
+	m.slideDrawer(false)
+}
+
+// slideDrawer slides the drawer in or out from where it is now.
+func (m *App) slideDrawer(open bool) {
+	d := &m.drawer
+	done := d.progress
+	if !open {
+		done = 1 - d.progress
+	}
+	d.dragging, d.closing = false, !open
+	d.startedAt = time.Now().Add(-time.Duration(done * float64(drawerSlide)))
 	m.forceFrame()
+}
+
+// drawerCanOpen reports whether a finger may pull the drawer in: a phone
+// with no sheet or menu open.
+func (m *App) drawerCanOpen() bool {
+	return m.compactShell() && m.focusedPopup() == nil
+}
+
+// dragDrawer keeps the drawer under a finger that is columns away from
+// where it started. A drag to the right pulls a closed drawer in.
+func (m *App) dragDrawer(columns int) {
+	if m.drawer.window == nil {
+		if columns <= 0 || !m.drawerCanOpen() {
+			return
+		}
+		m.openNavigationDrawer()
+		if m.drawer.window == nil {
+			return
+		}
+		m.drawer.progress = 0
+	}
+	d := &m.drawer
+	if !d.dragging {
+		d.dragging, d.closing, d.dragFrom = true, false, d.shown()
+	}
+	d.setShown(d.dragFrom + float64(columns)/float64(m.drawerWidth()))
+	m.placeDrawer()
+	m.forceFrame()
+}
+
+// releaseDrawer settles a drawer that the finger left without a flick: it
+// goes on when the finger moved it far enough, else back.
+func (m *App) releaseDrawer() {
+	d := &m.drawer
+	if d.window == nil || !d.dragging {
+		return
+	}
+	need := drawerSettle
+	if d.dragFrom >= 0.5 {
+		need = 1 - drawerSettle
+	}
+	m.slideDrawer(d.shown() >= need)
 }
 
 // closeDrawerNow removes the drawer at once, for a choice that opens
@@ -91,7 +140,18 @@ func (m *App) runDrawerChoice(msg navdrawer.ActionMsg) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	if d.active {
+	if msg.Close {
+		// The drawer stays open: the person may close several files.
+		// syncDrawer drops the row when its tab is gone.
+		if d.close == nil {
+			return nil
+		}
+		return d.close()
+	}
+	if d.stay {
+		return d.run()
+	}
+	if d.active && !d.inside {
 		m.closeNavigationDrawer()
 		return nil
 	}
@@ -106,18 +166,22 @@ func (m *App) refreshDrawer() {
 	}
 	destinations := m.navigationDestinations()
 	m.drawer.destinations = make(map[string]navDestination, len(destinations))
-	var places, work []navdrawer.Item
+	var tabs, places, work, session []navdrawer.Item
 	var pinned []navdrawer.Item
 	for _, d := range destinations {
 		m.drawer.destinations[d.id] = d
-		item := navdrawer.Item{ID: d.id, Icon: d.icon, Label: d.label, Badge: d.badge, Active: d.active, Danger: d.danger}
+		item := navdrawer.Item{ID: d.id, Icon: d.icon, Label: d.label, Badge: d.badge, Active: d.active, Danger: d.danger, Alert: d.alert, Closable: d.close != nil}
 		switch d.group {
 		case navPlaces:
 			places = append(places, item)
 		case navWork:
 			work = append(work, item)
+		case navSession:
+			session = append(session, item)
 		case navPinned:
 			pinned = append(pinned, item)
+		case navTabs:
+			tabs = append(tabs, item)
 		}
 	}
 	nerdFont := panelchrome.NerdFont(m.Theme)
@@ -128,14 +192,59 @@ func (m *App) refreshDrawer() {
 			subtitle = gitdiff.BranchIcon(nerdFont) + " " + snapshot.Branch
 		}
 	}
-	m.drawer.screen.SetTokens(m.rootHost.Tokens())
-	m.drawer.screen.SetProjection(navdrawer.Projection{
+	projection := navdrawer.Projection{
 		Title: title, Subtitle: subtitle,
-		Sections: []navdrawer.Section{{Items: places}, {Items: work}},
+		Sections: []navdrawer.Section{{Items: places}, {Items: append(work, session...)}},
 		Pinned:   pinned,
 		Touch:    m.touchViewer(),
 		Icons:    nerdFont,
-	})
+	}
+	if m.phoneChrome() {
+		projection.Sections = []navdrawer.Section{{Title: "Open", Items: tabs}, {Title: "Session", Items: session}, {Title: "Tools", Items: append(work, places...)}}
+		// The workspace name opens the workspaces, as the account or team
+		// name at the top of a phone app's drawer does.
+		header := navDestination{id: "workspaces", run: func() tea.Cmd { return m.toggleActivity(activityWorkspaces) }}
+		m.drawer.destinations[header.id] = header
+		projection.Header = navdrawer.Item{ID: header.id, Label: "Switch workspace", Icon: ui.ActionIcon{Text: "▾", Nerd: "\U000f054f"}.ForFont(nerdFont)}
+	}
+	m.drawer.tabs = m.openTabIDs()
+	m.drawer.screen.SetTokens(m.rootHost.Tokens())
+	m.drawer.screen.SetProjection(projection)
+	if m.drawer.window != nil {
+		m.drawer.window.MarkContentDirty()
+	}
+}
+
+// openTabIDs lists the open tabs in order.
+func (m *App) openTabIDs() []window.TabID {
+	if m.Win == nil {
+		return nil
+	}
+	tabs := m.Win.Tabs()
+	ids := make([]window.TabID, len(tabs))
+	for i, tab := range tabs {
+		ids[i] = tab.ID
+	}
+	return ids
+}
+
+// drawerRowMenu is the menu of a long press on an open tab in the drawer:
+// the same commands as a right-click on the tab in the tab strip.
+func (m *App) drawerRowMenu(x, y int) *ui.ContextMenuState {
+	if m.drawer.screen == nil || m.drawer.closing {
+		return nil
+	}
+	pressed := m.drawer.screen.ItemAt(x, y)
+	for _, tab := range m.Win.Tabs() {
+		if drawerTabID(tab.ID) == pressed {
+			menu := m.tabContextMenu(tab)
+			if menu != nil {
+				menu.Title = m.drawer.destinations[pressed].label // what the finger pressed
+			}
+			return menu
+		}
+	}
+	return nil
 }
 
 // drawerWidth leaves a strip of the darkened workspace visible to tap.
@@ -187,6 +296,9 @@ func (m *App) syncDrawer() {
 		m.closeDrawerNow()
 		return
 	}
+	if !m.drawer.closing && !slices.Equal(m.drawer.tabs, m.openTabIDs()) {
+		m.refreshDrawer()
+	}
 	m.placeDrawer()
 }
 
@@ -201,13 +313,12 @@ func (m *App) placeDrawer() {
 	if fwidth, fheight := fw.Size(); fwidth != w || fheight != m.height {
 		fw.SetSize(w, m.height)
 	}
-	remaining := 1 - m.drawer.progress
-	eased := 1 - remaining*remaining*remaining
-	x := -w + int(math.Round(float64(w)*eased))
+	shown := m.drawer.shown()
+	x := -w + int(math.Round(float64(w)*shown))
 	if fx, fy := fw.Position(); fx != x || fy != 0 {
 		fw.SetPosition(x, 0)
 		fw.MarkContentDirty()
 	}
 	edge := max(0, x+w)
-	fw.SetScrim(edge, 0, m.width-edge, m.height, m.rootHost.Tokens().Color(ui.ColorBg), float32(drawerScrim*eased))
+	fw.SetScrim(edge, 0, m.width-edge, m.height, m.rootHost.Tokens().Color(ui.ColorBg), float32(drawerScrim*shown))
 }

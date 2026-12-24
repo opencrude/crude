@@ -57,7 +57,7 @@ func TestWebSearchOutageHintOpensSearchMethods(t *testing.T) {
 	if app.activeSettingsPage() == nil {
 		t.Fatal("click did not open Settings")
 	}
-	if got := paintCapabilitySettings(t, app); !strings.Contains(got, "Web search and fetch") || !strings.Contains(got, "There are no account methods") ||
+	if got := paintCapabilitySettings(t, app); !strings.Contains(got, "Web search and fetch") || !strings.Contains(got, "No account methods yet") ||
 		!strings.Contains(got, "[ Add method ]") || strings.Contains(got, "fallback") {
 		t.Fatalf("opened the wrong Settings page:\n%s", got)
 	}

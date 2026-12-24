@@ -325,7 +325,7 @@ selection, history, the savepoint or dirty state.
   enter copy, search, save, snippet text, inlays or ghost suggestions. Per-line
   whitespace geometry is cached with the exact source line, not rebuilt per frame.
 
-- **Word wrap** fits long source lines to the text viewport. **Word wrap column**
+- **Word wrap** fits long source lines to the text viewport. **Wrap at column**
   uses the full viewport at 0 (the default). A positive value caps the width in
   terminal columns, and narrower panes still wrap sooner. The column has no effect
   when Word wrap is off. Continuations show a muted mark. Up/Down and page keys
@@ -350,7 +350,7 @@ as `.md` or `.markdown`), a Typst file (`"preview": "typst"`: `.typ`) or an
 `.svg` file opens in an ordinary editor tab with the same left tool strip as image files: **Preview**,
 **Side by side** and **Source**. The active mode stays highlighted when the pointer
 leaves. Hover over an icon for its name. The
-**Markdown, Typst and SVG files** setting (`editor.markdown_view`) chooses how a tab opens;
+**Open documents in** setting (`editor.markdown_view`) chooses how a tab opens;
 Preview is the default. The toolbar, Alt+V (next view) and the palette's Markdown
 Preview, Markdown Side by Side and Markdown Source commands change one tab.
 
@@ -809,6 +809,9 @@ source revision, tab width and immutable selection identity.
   or display-column ranges. Unicode case folding cannot shift a match, and a
   match inside a grapheme can be replaced and undone exactly. Search projections
   refresh by buffer revision before navigation/replacement or visible paint.
+  Closing Find releases its matches. A read or paint does not run the retained
+  query again until Find opens. Ordered hits share one walk of the source for
+  their display positions, including when the tab width changes.
 - Document Find is verbatim (case-insensitive by default); whole-word and regex
   are explicit options. It never uses fuzzy discovery. Ctrl+F/H seeds the
   selected source, quoting it when regex is retained; tabs/newlines use escaped
@@ -818,6 +821,12 @@ source revision, tab width and immutable selection identity.
   in the actual popup status and cannot mutate text. Replace advances beyond
   the replaced source rather than matching its own output. Replace All is one
   exact-source undo group, including capture expansion and zero-width matches.
+  Dense Find keeps a compact index of byte ranges and resolves captures only
+  for replacement. Find in Files supplies display marks separately. If a
+  replacement needs more than one document command's edit count, group hits
+  into source ranges, preserving linked caret and selection boundaries. The
+  unchanged gaps in a grouped edit are part of its conflict range. A shared
+  replacement that cannot fit fails before changing any text.
 - Diagnostic spans belong to the editor revision at installation. Editing or
   Undo/Redo cannot keep painting/hovering spans from the previous text, and
   history keys and new diagnostic publications dismiss the old tooltip.
@@ -837,6 +846,9 @@ owner, exact matcher (`textsearch`) and case/whole-word/regex controls. Selected
 editor source seeds either command. Re-invocation focuses/selects the query;
 mode changes preserve results and replacement text. Every exact occurrence is
 separate, with source-byte ownership through planning and multiline end ranges.
+Hits in one source line share its text through transport and preview. **Copy
+matching lines** copies that line once, keeping equal text at distinct locations.
+Selection and replacement still operate on individual occurrences.
 
 Project discovery additionally uses fzf V2 (bounded V1 path for large inputs)
 with fzf's extended-search term rule: whitespace separates terms, every term
@@ -901,7 +913,12 @@ project file. If the OS refuses a manual write, the local user can
 window, like a sudo timestamp, until it is not used for five minutes.
 
 File-open errors distinguish the 16 MiB text limit from the workspace limit
-of 128 documents. Large text opens in a [paged tab](#large-files). For a file that cannot be edited as text,
+of 128 documents. When another open needs room, the workspace can release
+closed files that still match the saved text on disk. It keeps open views,
+drafts, conflicts, pending saves and authored edit history. External disk
+updates alone do not keep an unused file open. A reopened file gets a
+new revision so a delayed edit cannot apply to different text.
+Large text opens in a [paged tab](#large-files). For a file that cannot be edited as text,
 the dialog offers **Reveal in Explorer**, **Reveal in Finder**, or **Show in
 file manager**. This selects the file or opens its folder, never the file
 itself. For a different host, **Copy path** avoids downloading the file.
@@ -1430,7 +1447,7 @@ carets suspend occurrences.
 
 ### Read-only inlay hints
 
-Code Intelligence's **Inlay hints** feature defaults **Off**. When explicitly
+Code Intelligence's **Hints in the code** feature defaults **Off**. When explicitly
 enabled under the existing master and workspace Trust gates, visible connected
 editors request debounced, acknowledged-source line ranges with a small row
 margin. **Show Inlay Hints**, **Hide Inlay Hints** and **Refresh Inlay Hints**
@@ -2315,10 +2332,10 @@ change while Crude watched them (`facts.ContextSummary.SetupSuspects`).
 
 **Pacing.** The file the user edits (the active file) goes to its server
 `activeUpdateDelay` (50 ms) after the last change, which joins key repeat,
-pastes and the several edits of one completion. **Update delay** (default
+pastes and the several edits of one completion. **Send changes after** (default
 300 ms) paces changes made elsewhere (agents, other views). A change also moves
 the context of the other open files under the same server; those are sent again
-once typing pauses for the Update delay, not after every key. VS Code sends
+once typing pauses for that delay, not after every key. VS Code sends
 incremental changes at once and Zed debounces its diagnostic pull by 50 ms;
 the servers' own analysis pacing applies after this.
 
@@ -2505,7 +2522,7 @@ Code's language client (`vscode-languageserver-node`,
   csharp-ls reports only the files that have problems, and a file fixed
   through a file it uses kept its error as current. When the server ends the
   request, Crude asks again after 2 seconds; after six errors in a row the
-  project check covers the server. **Check closed files** governs it: Off starts
+  project check covers the server. **Check unopened files** governs it: Off starts
   no request, When idle starts and repeats it only when the project check's gate
   allows, Always whenever the server runs. A running request is not cancelled
   for typing. Refresh, Stop and settings changes cancel it.
@@ -2662,7 +2679,7 @@ just files that happen to be closed when the pass starts:
   results stay out of date until the server replaces them. Losing the root or
   its watcher never turns an old error into a clean answer.
 
-**Check closed files** is the existing When idle / Always / Off control. There
+**Check unopened files** is the existing When idle / Always / Off control. There
 is no protocol preference. For the isolated forced-fallback load test, see
 [validation](../guides/validation.md#project-analysis-under-load).
 
@@ -2886,7 +2903,7 @@ Resting the pointer on source text for 300 ms asks the file's server for
 records the identifier (or the single grapheme) under the pointer, and only a new
 target starts a new delay. Whitespace, the gutter, inlay hints, scrollbars,
 review rows, wrap continuation cells and space past the end of a line are not
-targets. **Documentation on hover** (`lsp.hover`) turns the pointer path off;
+targets. **Help on hover** (`lsp.hover`) turns the pointer path off;
 **Alt+K** at the caret is an explicit question and always asks. A resting caret
 never opens the card, as in VS Code and JetBrains.
 

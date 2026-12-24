@@ -198,12 +198,13 @@ func saveRecoveryCheckpointTx(tx *sql.Tx, db *sql.DB, sessionID string, checkpoi
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: save recovery checkpoint: %w", err)
 	}
+	running := !checkpoint.Status.State.Settled()
 	archiveOwned := activeOwned && sameMessageArray(checkpoint.Archive, checkpoint.ActiveContext)
-	recordArchive, err := writeRecoveryListTx(tx, db, incidentID, agentID, recoveryArchiveField, refs[recoveryArchiveField], archiveTarget, archiveStored, archive, archiveOwned)
+	recordArchive, err := writeRecoveryListTx(tx, db, incidentID, agentID, recoveryArchiveField, refs[recoveryArchiveField], archiveTarget, archiveStored, archive, archiveOwned, running)
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: save recovery archive: %w", err)
 	}
-	recordActive, err := writeRecoveryListTx(tx, db, incidentID, agentID, recoveryActiveField, refs[recoveryActiveField], activeTarget, activeStored, active, activeOwned)
+	recordActive, err := writeRecoveryListTx(tx, db, incidentID, agentID, recoveryActiveField, refs[recoveryActiveField], activeTarget, activeStored, active, activeOwned, running)
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: save recovery context: %w", err)
 	}
@@ -496,7 +497,11 @@ func DeleteRecoveryCheckpoint(db *sql.DB, incidentID string) error {
 		AND list_id NOT IN (SELECT max(list_id) FROM agent_message_lists GROUP BY agent_id, field)`); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	recoveryLists.finish(db, incidentID)
+	return nil
 }
 
 type recoveryScanner interface {

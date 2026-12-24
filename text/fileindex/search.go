@@ -36,11 +36,13 @@ func FoldInto(dst, text []byte) []byte {
 	return dst
 }
 
-// Search describes one bounded literal scan, forward or backward.
+// Search describes one bounded literal scan, forward or backward. Without
+// MatchCase, capital and small letters are equal.
 type Search struct {
-	Query    string
-	End      int64
-	Backward bool
+	Query     string
+	End       int64
+	Backward  bool
+	MatchCase bool
 }
 
 // SearchBytes bounds the main span. Reads overlap by one less than the
@@ -53,7 +55,9 @@ func Find(ctx context.Context, r io.ReaderAt, start, size int64, s Search) (int6
 	if start < 0 || s.End < start || s.End > size || s.End-start > SearchBytes+int64(len(q)) || len(q) == 0 || len(q) > 64<<10 {
 		return -1, errors.New("invalid file search range")
 	}
-	fold := bytes.Equal(FoldInto(nil, q), q)
+	if !s.MatchCase {
+		q = FoldInto(nil, q)
+	}
 	width := int64(PageSize + len(q) - 1)
 	buf := make([]byte, min(width, s.End-start))
 	var folded []byte
@@ -69,7 +73,7 @@ func Find(ctx context.Context, r io.ReaderAt, start, size int64, s Search) (int6
 		if _, err := r.ReadAt(chunk, at); err != nil {
 			return -1, err
 		}
-		if fold {
+		if !s.MatchCase {
 			folded = FoldInto(folded, chunk)
 			chunk = folded
 		}

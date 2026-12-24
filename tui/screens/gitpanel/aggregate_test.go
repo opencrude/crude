@@ -83,9 +83,8 @@ func TestGroupedChangesNarrowCommitAndStaleRows(t *testing.T) {
 	if result := host.Handle(key('d', "d")); result.Action != nil {
 		t.Fatalf("stale working change offered Discard: %+v", result.Action)
 	}
-	if result := clickChangeControl(t, host, StageSelectedID); result.Action != nil {
-		t.Fatalf("stale working change offered Stage: %+v", result.Action)
-	}
+	repaint(host, 30, 15)
+	assertNoChangeControl(t, host, StageSelectedID)
 }
 
 func BenchmarkGroupedChanges(b *testing.B) {

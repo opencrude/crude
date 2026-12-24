@@ -37,6 +37,30 @@ func WorkspaceBadges(summary projectstore.Activity, nerd bool) ui.RowBadges {
 	return badges
 }
 
+// WorkspaceActivityWords is WorkspaceBadges for a finger, which has no
+// tooltip to explain an icon: "2 agents · 1 terminal", or only the first
+// count when the row would lose its name to the rest.
+func WorkspaceActivityWords(summary projectstore.Activity) ui.RowBadges {
+	const room = 21
+	words := ""
+	for i, count := range [3]projectstore.ActivityCount{summary.Agents, summary.Terminals, summary.Unsaved} {
+		if !count.Observed || count.Value <= 0 {
+			continue
+		}
+		word := strconv.Itoa(count.Value) + [...]string{" agent", " terminal", " unsaved"}[i]
+		if count.Value > 1 && i < 2 {
+			word += "s"
+		}
+		switch {
+		case words == "":
+			words = word
+		case rendering.VisibleWidth(words+" · "+word) <= room:
+			words += " · " + word
+		}
+	}
+	return ui.RowBadges{words}
+}
+
 // WorkspaceTooltip disambiguates shortened paths and names the exact counts.
 // A cold or busy workspace makes no cleanliness or inactivity claim.
 func WorkspaceTooltip(path string, summary projectstore.Activity) string {
@@ -73,7 +97,7 @@ func (header *sectionHeader) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.Pai
 	title := "Recent workspaces"
 	meta := fmt.Sprintf("%d", len(s.filtered))
 	if s.Query() != "" {
-		meta = fmt.Sprintf("%d of %d", len(s.filtered), len(s.workspaces))
+		meta = fmt.Sprintf("%d of %d", len(s.filtered), len(s.infos))
 	}
 	if s.loading {
 		meta = "Loading…"
@@ -112,16 +136,7 @@ func (e *workspaceEmpty) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintCo
 	if r.Empty() {
 		return
 	}
-	title, detail := "No recent workspaces", "Open a workspace to get started."
-	role := ui.ColorMuted
-	switch {
-	case s.loading:
-		title, detail = "Loading recent workspaces…", "You can start a session while we look."
-	case s.loadError != "":
-		title, detail, role = "Couldn’t load recent workspaces", s.loadError, ui.ColorError
-	case s.Query() != "":
-		title, detail = "No matching workspaces", "Try another name or path, or clear the search."
-	}
+	title, detail, role := s.emptyText()
 	buf.WriteString(ox+r.X, oy+r.Y, rendering.TruncateVisual(title, r.W, "…"), s.tokens.Color(role), cell.NoColor, 0)
 	if r.H > 1 {
 		buf.WriteString(ox+r.X, oy+r.Y+1, rendering.TruncateVisual(detail, r.W, "…"), s.tokens.Color(ui.ColorMuted), cell.NoColor, 0)
@@ -129,6 +144,30 @@ func (e *workspaceEmpty) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintCo
 }
 func (e *workspaceEmpty) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleLabel, Label: "Workspace results", Value: e.owner.loadError}
+}
+
+// emptyText says why the list has no rows, in the words of the page that
+// shows it. The phone page lists the other workspaces; a search without a
+// match says so in a row of the list.
+func (s *Screen) emptyText() (title, detail string, role ui.SemanticColor) {
+	if s.phone {
+		switch {
+		case s.loading:
+			return "Loading workspaces…", "You can start a session now.", ui.ColorMuted
+		case s.loadError != "":
+			return "Couldn’t load workspaces", s.loadError, ui.ColorError
+		}
+		return "No other workspaces", "Open another project folder to add one.", ui.ColorMuted
+	}
+	switch {
+	case s.loading:
+		return "Loading recent workspaces…", "You can start a session while we look.", ui.ColorMuted
+	case s.loadError != "":
+		return "Couldn’t load recent workspaces", s.loadError, ui.ColorError
+	case s.Query() != "":
+		return "No matching workspaces", "Try another name or path, or clear the search.", ui.ColorMuted
+	}
+	return "No recent workspaces", "Open a workspace to get started.", ui.ColorMuted
 }
 
 // LoadErrorText is the user-facing reason a workspace catalog read failed. The

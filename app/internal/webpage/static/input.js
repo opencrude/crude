@@ -22,23 +22,177 @@ export function gridPoint(x, y, cell, grid, clamp = true) {
 
 // The terminal and the image layer share whole device-pixel cells. Fit
 // the actual viewport, including fractional CSS pixels. A short grid has
-// a one-line header: keep a small tap inset above it even with the IME up.
-export function fitGrid(rect, cell, ratio, touch) {
+// a one-line header: keep a small tap inset above it. An on-screen keyboard
+// makes the screen shorter, but the header stays: `keep` is the top of the
+// grid without the keyboard, so nothing moves when it comes up.
+export function fitGrid(rect, cell, ratio, touch, keep) {
   const width = Math.round(rect.width * ratio), height = Math.round(rect.height * ratio);
   const cw = Math.max(1, Math.round(cell.width * ratio));
   const ch = Math.max(1, Math.round(cell.height * ratio));
-  const inset = touch && height < 28 * ch ? Math.round(10 * ratio) : 0;
+  const kept = touch && keep !== undefined ? Math.round(keep * ratio) : -1;
+  const inset = kept >= 0 ? Math.min(kept, height - ch) : touch && height < 28 * ch ? Math.round(10 * ratio) : 0;
   const cols = Math.max(2, Math.floor(width / cw));
   const rows = Math.max(1, Math.floor((height - inset) / ch));
   // When short, the inset is part of the header's tap target (cellAt
   // clamps the gutter to the first row). Leave the rest under the dock.
-  const top = touch ? Math.max(0, Math.min(height - rows * ch, inset || Math.floor((height - rows * ch) / 2))) / ratio : 0;
+  const top = touch ? Math.max(0, Math.min(height - rows * ch, kept >= 0 ? kept : inset || Math.floor((height - rows * ch) / 2))) / ratio : 0;
   return { cols, rows, top };
 }
 
-// The page can read only File objects in this user gesture. The shell can
-// request the next window of the next item, not an arbitrary path. Keep each
-// response well below the terminal link's input queue, even on a slow link.
+// Finger reads one finger from its press to its release. A finger is never
+// still: it rolls while it taps. So a press that slips a little stays a tap,
+// or a long press, until something on the screen moved. A drag up or down
+// scrolls whole rows; a clearly sideways drag is reported in columns from
+// where it became one, so what follows the finger does not jump. On an area
+// that follows fingers (a page, picture or scene) both are a pan: parts of
+// cells, each way that the area can move. On an area to draw in every step is
+// a point of a stroke. The stroke starts with the first step, not the press,
+// so that a second finger can still come to move the page.
+const SCROLL_SLIP = 10; // CSS pixels up or down before a press is a drag
+const SIDE_SLIP = 16; // sideways: a thumb slips further that way
+const PEN_SLIP = 2; // a pen draws small letters
+const FLICK = 0.4; // pixels per ms: a finger this fast throws, it does not tap
+
+export class Finger {
+  constructor(x, y, at, cell, area) {
+    Object.assign(this, { x, y, cell, area, axis: '', rows: 0, columns: 0, held: false });
+    this.track = [{ x, y, at }];
+  }
+
+  // move returns the rows to scroll now, or the columns of a sideways drag
+  // when they changed, or the way of a pan; null when nothing moves yet.
+  move(x, y, at) {
+    this.track.push({ x, y, at });
+    while (this.track.length > 2 && at - this.track[0].at > 90) this.track.shift();
+    const dx = x - this.x, dy = y - this.y;
+    if (this.area?.draws) {
+      if (!this.axis && Math.hypot(dx, dy) < PEN_SLIP) return null;
+      const first = !this.axis;
+      this.axis = 'draw';
+      return { draw: first ? [[this.x, this.y], [x, y]] : [[x, y]] };
+    }
+    if (!this.axis) {
+      // A thumb scrolls in an arc: only a clearly sideways start is one.
+      if (Math.abs(dx) > 1.3 * Math.abs(dy)) {
+        if (Math.abs(dx) < SIDE_SLIP) return null;
+        this.axis = 'x';
+        this.from = x;
+      } else {
+        if (Math.abs(dy) < SCROLL_SLIP) return null;
+        this.axis = 'y';
+      }
+      if (this.area && (this.axis === 'x' ? this.area.columns : this.area.rows)) {
+        this.axis = 'pan';
+        this.start = { x, y };
+      }
+    }
+    if (this.axis === 'pan') return { pan: this.panned(x - this.start.x, y - this.start.y) };
+    if (this.axis === 'x') {
+      const columns = Math.round((x - this.from) / this.cell.width);
+      if (columns === this.columns) return null;
+      this.columns = columns;
+      return { columns };
+    }
+    const total = Math.trunc(-dy / this.cell.height);
+    const rows = total - this.rows;
+    if (!rows) return null;
+    this.rows = total;
+    this.scrolled = true;
+    return { rows };
+  }
+
+  // panned is a way in cells, only where the area can move.
+  panned(dx, dy) {
+    return { columns: this.area.columns ? dx / this.cell.width : 0, rows: this.area.rows ? dy / this.cell.height : 0 };
+  }
+
+  // end tells what the release means: a tap, or the speed the finger left
+  // with in pixels per ms, right and down positive. A finger that rested
+  // first has no speed.
+  end(at) {
+    const from = this.track[0], to = this.track[this.track.length - 1];
+    const time = to.at - from.at;
+    const speed = (distance) => (time > 0 && at - to.at < 50 ? distance / time : 0);
+    const vx = speed(to.x - from.x), vy = speed(to.y - from.y);
+    const tap = !this.held && this.axis !== 'x' && this.axis !== 'pan' && this.axis !== 'draw' && !this.scrolled && Math.abs(vy) < FLICK;
+    return { tap, vx, vy };
+  }
+}
+
+// inArea returns the area that holds the zero-based cell, or undefined.
+export function inArea(areas, x, y) {
+  return areas?.find((a) => x >= a.x && y >= a.y && x < a.x + a.w && y < a.y + a.h);
+}
+
+// Picks follows the fingers that select text: the one of a long press, a
+// second one that comes to help, and fingers on the handles. Each has a place
+// (0 or 1) that Crude knows it by.
+export class Picks {
+  constructor() { this.fingers = new Map(); }
+  get size() { return this.fingers.size; }
+  // add takes a finger, or returns undefined when two are down. aim is from
+  // the finger to the text that it moves: a handle hangs below its text.
+  add(id, aim = { x: 0, y: 0 }) {
+    if (this.fingers.size > 1) return undefined;
+    const taken = [...this.fingers.values()].some((f) => f.place === 0);
+    const finger = { place: taken ? 1 : 0, aim, at: '' };
+    this.fingers.set(id, finger);
+    return finger;
+  }
+  // moved reports a finger that reached another cell.
+  moved(finger, cell) {
+    const at = `${cell.col},${cell.row}`;
+    if (finger.at === at) return false;
+    finger.at = at;
+    return true;
+  }
+  // remove lets a finger go. It reports the last one.
+  remove(id) { return this.fingers.delete(id) && this.fingers.size === 0; }
+}
+
+// SoftKeyboard follows the on-screen keyboard of a touch screen. The browser
+// tells only the focus and the height that is left.
+export class SoftKeyboard {
+  constructor() { this.up = false; }
+  // follow returns null while nothing changed, else the new state. When the
+  // person closed the keyboard (Back), the text still has the focus and would
+  // bring the keyboard up again at the next tap, wherever that tap lands:
+  // release asks the page to end the focus.
+  follow(focused, height, screenHeight) {
+    const up = focused && height < screenHeight * 0.72;
+    if (up === this.up) return null;
+    this.up = up;
+    return { state: up ? 'shown' : 'gone', release: !up && focused };
+  }
+}
+
+// BackSteps keeps steps in the browser's history, so that Back goes to Crude
+// instead of leaving the page. A browser skips the steps that a page adds
+// without the person, so the page adds them during a touch or a key (refill).
+// Several steps let Back be pressed again and again. They run out only when
+// nothing else is touched, and then Back leaves the page.
+export class BackSteps {
+  static count = 5;
+  constructor(history) {
+    this.history = history;
+    this.step = history.state?.crude || 0;
+  }
+  refill() {
+    while (this.step < BackSteps.count) this.history.pushState({ crude: ++this.step }, '');
+  }
+  // moved reads the place after a popstate event. It reports a step back;
+  // Forward does nothing.
+  moved() {
+    const before = this.step;
+    this.step = this.history.state?.crude || 0;
+    return this.step < before;
+  }
+}
+
+// FileOffer gives files to Crude. The page can read only File objects in this
+// user gesture. The shell can request the next window of the next item, not an
+// arbitrary path. Keep each response well below the terminal link's input
+// queue, even on a slow link.
 export class FileOffer {
   constructor(send, notify) {
     this.send = send;

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"time"
 
-	"crude/internal/logger"
 	"crude/types/command"
 )
 
@@ -15,17 +15,13 @@ import (
 // handle. The blocking call already returned its outcome, so the settle
 // observer does not report it again.
 func (m *Manager) RetainSettled(uc *Untracked, handle string) (*Info, error) {
-	uc.state.mu.Lock()
-	uc.state.settleClaimed = true
-	uc.state.mu.Unlock()
-	return m.Promote(uc, handle)
+	return m.promote(uc, handle, true)
 }
 
 // Untracked owns a started command before it receives a retained handle.
 type Untracked struct {
 	state  *asyncCmdState
-	cancel context.CancelFunc
-	logger *logger.Logger
+	inline *command.Result // immutable after done, independent of the manager's scratch file
 }
 
 // StartUntracked runs an agent command line in the manager's agent shell.
@@ -79,6 +75,7 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 	}()
 
 	state := &asyncCmdState{
+		store: &m.captures, tempDir: tempDir,
 		settleObserver: observe,
 		cmd:            c,
 		cancel:         cancel,
@@ -149,10 +146,12 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 		return nil, err
 	}
 
-	lg := m.logger
+	uc := &Untracked{state: state}
+	m.mu.Lock()
+	m.ownProcessLocked(state)
+	m.mu.Unlock()
 	go func() {
-		defer m.notifySettled(state)
-		defer close(state.done)
+		defer m.finishProcess(state)
 		defer state.cleanup()
 		waitErr := tree.wait()
 		err := state.settle(waitErr)
@@ -166,9 +165,16 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 			}
 		}
 		state.publishOutcome(ctx.Err(), err, complete, errors.Is(waitErr, exec.ErrWaitDelay))
+		// The blocking caller may still need its result after shutdown
+		// closes retained output and refuses late promotion. Only that
+		// caller, not the manager's job table, needs this bounded copy.
+		if info := uc.Info(); info.Handle == "" && info.OutputBytes > DefaultOutputChunkBytes {
+			result := state.outputExcerpt(info)
+			uc.inline = &result
+		}
 	}()
 
-	return &Untracked{state: state, cancel: cancel, logger: lg}, nil
+	return uc, nil
 }
 
 // PID returns the child process ID.
@@ -195,6 +201,20 @@ func (uc *Untracked) Done() <-chan struct{} { return uc.state.done }
 
 // OutputResult returns bounded immutable evidence without advancing a cursor.
 func (uc *Untracked) OutputResult() command.Result {
+	select {
+	case <-uc.Done():
+		if uc.inline != nil {
+			result := *uc.inline
+			result.OutputDescriptor.Handle = uc.Info().Handle
+			result.OutputDescriptor.ShownRanges = slices.Clone(result.OutputDescriptor.ShownRanges)
+			if result.ExitCode != nil {
+				code := *result.ExitCode
+				result.ExitCode = &code
+			}
+			return result
+		}
+	default:
+	}
 	return uc.state.outputExcerpt(uc.Info())
 }
 
@@ -204,7 +224,7 @@ func (uc *Untracked) Info() Info {
 	info := uc.state.info
 	uc.state.mu.Unlock()
 	uc.state.outputMu.Lock()
-	info.OutputBytes = uc.state.output.Len()
+	info.OutputBytes = uc.state.captureLocked().size
 	uc.state.outputMu.Unlock()
 	info.computeDuration()
 	return info
@@ -212,6 +232,10 @@ func (uc *Untracked) Info() Info {
 
 // Promote registers a started command under a new retained handle.
 func (m *Manager) Promote(uc *Untracked, handle string) (*Info, error) {
+	return m.promote(uc, handle, false)
+}
+
+func (m *Manager) promote(uc *Untracked, handle string, reported bool) (*Info, error) {
 	m.mu.Lock()
 	if m.closing {
 		m.mu.Unlock()
@@ -219,18 +243,20 @@ func (m *Manager) Promote(uc *Untracked, handle string) (*Info, error) {
 		<-uc.Done()
 		return nil, errors.New("async command manager is closing")
 	}
-	if _, ok := m.commands[handle]; ok {
+	if _, ok := m.commands[handle]; ok || m.reserved[handle] {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("async command handle %q already in use; kill it first or use a different handle", handle)
 	}
 	uc.state.mu.Lock()
 	uc.state.info.Handle = handle
+	uc.state.settleClaimed = uc.state.settleClaimed || reported
+	pid := uc.state.info.PID
 	uc.state.mu.Unlock()
 	m.commands[handle] = uc.state
 	m.mu.Unlock()
 
 	if m.logger != nil {
-		m.logger.Info("ASYNC", "promote", "handle", handle, "pid", uc.state.info.PID)
+		m.logger.Info("ASYNC", "promote", "handle", handle, "pid", pid)
 	}
 
 	// A command can settle between the caller's running check and registration;
@@ -241,7 +267,7 @@ func (m *Manager) Promote(uc *Untracked, handle string) (*Info, error) {
 	info := uc.state.info
 	uc.state.mu.Unlock()
 	uc.state.outputMu.Lock()
-	info.OutputBytes = uc.state.output.Len()
+	info.OutputBytes = uc.state.captureLocked().size
 	uc.state.outputMu.Unlock()
 	info.computeDuration()
 	return &info, nil

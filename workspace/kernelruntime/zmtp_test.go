@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -216,6 +218,91 @@ func TestZMTPRejectsOversizedFrame(t *testing.T) {
 	}
 	if _, _, err := zmtpReadMessage(bufio.NewReader(bytes.NewReader([]byte{0x80, 0})), 10); err == nil {
 		t.Fatal("reserved flag bits accepted")
+	}
+}
+
+func TestZMTPBoundsEmptyFrameStorage(t *testing.T) {
+	// Exercise the message budget at a small scale. Empty envelopes are
+	// valid, but the list of frame descriptors must fit the budget too.
+	const budget = 1 << 10
+	multi := bytes.Repeat([]byte{zmtpFlagMore, 0}, budget)
+	multi = zmtpAppendFrame(multi, 0, []byte("reply"))
+	frames, _, err := zmtpReadMessage(bufio.NewReader(bytes.NewReader(multi)), budget)
+	if !errors.Is(err, errMessageTooLarge) {
+		t.Fatalf("accepted %d frames under a %d-byte budget: %v", len(frames), budget, err)
+	}
+	payload := bytes.Repeat([]byte("x"), budget)
+	multi = zmtpAppendFrame([]byte{zmtpFlagMore, 0}, 0, payload)
+	frames, _, err = zmtpReadMessage(bufio.NewReader(bytes.NewReader(multi)), budget)
+	if err != nil || len(frames) != 2 || len(frames[0]) != 0 || !bytes.Equal(frames[1], payload) {
+		t.Fatalf("lost a full-size payload with an empty envelope: %v", err)
+	}
+}
+
+func TestZMTPPartialLargeFrame(t *testing.T) {
+	data := binary.BigEndian.AppendUint64([]byte{zmtpFlagLong}, 4<<20)
+	data = append(data, 1)
+	frames, _, err := zmtpReadMessage(bufio.NewReader(bytes.NewReader(data)), zmtpMaxMessage)
+	if !errors.Is(err, io.ErrUnexpectedEOF) || len(frames) != 0 {
+		t.Fatalf("partial frame yielded %d frames: %v", len(frames), err)
+	}
+}
+
+func TestZMTPReadWaitsForConsumer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &zsocket{kind: zmtpSub, inbox: make(chan [][]byte, zmtpInboxSize), closing: make(chan struct{})}
+		var data []byte
+		body := make([]byte, 64<<10)
+		const count = 64
+		for i := range count {
+			body[0] = byte(i)
+			data = zmtpAppendFrame(data, 0, body)
+		}
+		input := bytes.NewReader(data)
+		reader := bufio.NewReader(input)
+		done := make(chan error, 1)
+		go func() { done <- s.read(nil, reader) }()
+		synctest.Wait()
+		if consumed := len(data) - input.Len() - reader.Buffered(); consumed > len(data)/count {
+			t.Errorf("read %d bytes (%d outputs) before the first delivery", consumed, consumed/(len(data)/count))
+		}
+		for i := range count {
+			frames, err := s.Recv()
+			if err != nil || len(frames) != 1 || len(frames[0]) != len(body) || frames[0][0] != byte(i) {
+				t.Fatalf("output %d lost or reordered: %v", i, err)
+			}
+		}
+		if err := <-done; !errors.Is(err, io.EOF) {
+			t.Fatalf("read: %v", err)
+		}
+	})
+}
+
+func BenchmarkZMTPCompleteFrame(b *testing.B) {
+	for _, size := range []int{64 << 10, 4 << 20} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			data := zmtpAppendFrame(nil, 0, make([]byte, size))
+			b.SetBytes(int64(size))
+			b.ReportAllocs()
+			for b.Loop() {
+				frames, _, err := zmtpReadMessage(bufio.NewReader(bytes.NewReader(data)), zmtpMaxMessage)
+				if err != nil || len(frames) != 1 || len(frames[0]) != size {
+					b.Fatalf("read full frame: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkZMTPTruncatedFrame(b *testing.B) {
+	// A kernel stopped just after announcing a large output.
+	data := binary.BigEndian.AppendUint64([]byte{zmtpFlagLong}, 4<<20)
+	b.ReportAllocs()
+	for b.Loop() {
+		_, _, err := zmtpReadMessage(bufio.NewReader(bytes.NewReader(data)), zmtpMaxMessage)
+		if !errors.Is(err, io.EOF) {
+			b.Fatal(err)
+		}
 	}
 }
 

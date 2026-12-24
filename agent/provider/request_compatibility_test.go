@@ -73,7 +73,7 @@ func TestLocalVideoOfferIsRequestScoped(t *testing.T) {
 			}
 			if tc.owned {
 				reject := &StatusError{StatusCode: 400, Param: "tools[1].parameters", Code: "invalid_function_parameters", Message: "Invalid schema for function 'video_read'"}
-				final, _, ok := c.adaptRejected(t.Context(), next, nil, reject, 1)
+				final, _, ok := c.adaptRejected(t.Context(), next, nil, reject, 1, nil)
 				if !ok || final.videoDelivery.Handles(call) || !final.videoDelivery.PreviewOnly || len(final.Tools) != 1 {
 					t.Fatal("rejected local function kept execution authority")
 				}
@@ -269,7 +269,7 @@ func TestAccountInputEvidenceSurvivesRestartAndRefresh(t *testing.T) {
 	check(c, true, 3)
 	key := c.featureKey(req.Model)
 	key.kind = noAudio
-	if err := activeLearnedLimits().record(key, 1, time.Hour); err != nil {
+	if _, err := activeLearnedLimits().record(key, 1, time.Hour, nil); err != nil {
 		t.Fatal(err)
 	}
 	response = `{"models":[{"slug":"fixture","input_modalities":["text","audio"]}]}`
@@ -529,13 +529,13 @@ func TestUndeclaredTextOnlyWriterAdaptsOnce(t *testing.T) {
 		t.Fatalf("file rejection = %q", kind)
 	}
 	denied := &StatusError{StatusCode: 400, Message: reason, Param: "messages"}
-	after, _, ok := c.adaptRejected(t.Context(), before, nil, denied, 0)
+	after, _, ok := c.adaptRejected(t.Context(), before, nil, denied, 0, nil)
 	if !ok || !after.Messages[0].Content.IsText() || !strings.Contains(after.Messages[0].ContentString(), "keep me") ||
 		!hasInputPart(q.Messages, "document") || !hasInputPart(q.Messages, "audio") {
 		t.Fatal("text-only reply lost input or changed the source")
 	}
 	for _, reason := range []error{denied, file} {
-		if _, _, again := c.adaptRejected(t.Context(), after, nil, reason, 1); again {
+		if _, _, again := c.adaptRejected(t.Context(), after, nil, reason, 1, nil); again {
 			t.Fatal("repeated rejection authorized another change")
 		}
 	}

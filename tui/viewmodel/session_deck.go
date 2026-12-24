@@ -83,16 +83,20 @@ func (m *App) refreshSessionBackgroundJobs(now time.Time) {
 	}
 	before := r.jobs.VisibleCount()
 	r.jobs.Refresh(now)
+	relayout := r.jobs.TimeOutgrown()
 	for session, p := range r.items {
 		if jobs := p.backgroundJobs; jobs != nil && jobs.VisibleCount() > 0 {
 			count := jobs.VisibleCount()
 			jobs.Refresh(now)
 			if count != jobs.VisibleCount() {
 				m.syncJobPanel(p, session.AgentID)
+			} else if jobs.TimeOutgrown() {
+				p.deckHost.MarkLayout()
+				relayout = true
 			}
 		}
 	}
-	if before != r.jobs.VisibleCount() {
+	if relayout || before != r.jobs.VisibleCount() {
 		m.jobsChanged()
 	}
 }
@@ -116,7 +120,7 @@ type sessionSettingsSaveResultMsg struct {
 func sessionSettingsPanel(screen *sessionsettings.Screen) ui.PanelEntry {
 	return ui.PanelEntry{
 		ID: sessionSettingsPanelID, Title: "Session Settings", Content: screen, FocusID: screen.InitialFocus(),
-		Closable: true, Policy: ui.PanelInteractive, PreferredHeight: 12,
+		Closable: true, Policy: ui.PanelInteractive, PreferredHeight: 12, PhonePage: true,
 	}
 }
 

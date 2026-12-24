@@ -120,7 +120,7 @@ func TestSearchAdmissionDoesNotWaitForWorkerAndRejectsCancelledResult(t *testing
 	s := New(nil)
 	s.SetPrepared(Prepared{})
 	s.SetQuery("queued")
-	if s.SearchStatus() != "Searching comparison…" {
+	if s.FindState().Status != "Searching…" {
 		t.Fatal("search was not admitted asynchronously")
 	}
 	command := s.SearchCommand()

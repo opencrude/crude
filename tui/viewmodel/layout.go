@@ -102,31 +102,55 @@ func (m *App) frameBottomRow() int { return m.frameInsets().Bottom }
 // Legacy value: 0. The viewmodel folds it into the sidebar/content origin.
 func (m *App) frameLeftCol() int { return m.frameInsets().Left }
 
+// contentPad is the side padding of the main content: the theme's, or the
+// phone margin on a phone, so text there lines up with the phone grid. It
+// is the one owner of that padding; wrap widths and paint use it alike.
+func (m *App) contentPad() int {
+	if m.phoneChrome() {
+		return ui.PhoneMargin
+	}
+	return m.Theme.Spacing.PadLR
+}
+
 // shellTopRow is the first row beneath the global header.
 func (m *App) shellTopRow() int { return m.frameTopRow() + m.headerRows() }
 
-// A tall touch header centres its controls in a three-row tap area. On a
-// short grid the browser supplies the small inset above a single line.
+// The phone app bar keeps one height, a three-row tap area, on every
+// screen and while the keyboard is up, as a native app bar does. A grid too
+// short for content below it folds it to one line, and a phone on its side
+// gives it to the text while the keyboard is up.
 func (m *App) headerRows() int {
 	if !m.phoneChrome() {
 		return 2
 	}
-	if m.height < 28 {
+	if m.phoneSideways() {
+		if m.viewer.keyboard.Shown() {
+			return 0
+		}
+		return 3
+	}
+	if m.height < phoneShortGrid {
 		return 1
 	}
 	return 3
 }
 
-// A touch dock stacks icons over labels unless the keyboard leaves too
-// little room. The desktop uses its second row for the progress rule.
+// phoneShortGrid is the grid height below which the phone bars fold to a
+// single line each.
+const phoneShortGrid = 18
+
+// The phone tab bar centres its icons in a three-row tap area. While the
+// on-screen keyboard is up it gives its rows to the content, as a native
+// tab bar does. The desktop uses its second row for the progress rule.
 func (m *App) footerRows() int {
 	if m.phoneChrome() {
 		switch {
-		case m.height >= 32:
-			return 3 // about 46 px at the default phone text size
-		case m.height < 18:
+		case m.viewer.keyboard.Shown(), m.phoneSideways():
+			return 0
+		case m.height < phoneShortGrid:
 			return 1
 		}
+		return ui.PhoneTargetRows
 	}
 	return 2
 }
@@ -153,7 +177,7 @@ func (m *App) computeLayout() LayoutInfo {
 	}
 
 	contentW := m.width - frame.Right - sidebarW
-	padLR := m.Theme.Spacing.PadLR
+	padLR := m.contentPad()
 	innerW := max(contentW-padLR*2, 20)
 	editorW := max(contentW-padLR*2, 20)
 
@@ -162,7 +186,7 @@ func (m *App) computeLayout() LayoutInfo {
 	// shell content column. Sidebar hit policy has its own geometry owner.
 	if m.isEditorActive() && !m.editor.rect.Empty() {
 		r := m.editor.rect
-		padLR, innerW = ui.ContentInset(r.W, m.Theme.Spacing.PadLR)
+		padLR, innerW = ui.ContentInset(r.W, m.contentPad())
 		return LayoutInfo{SidebarW: r.X, ContentW: r.W, InnerW: innerW, EditorW: innerW, ChatAreaTop: r.Y, ChatH: r.H, PadLR: padLR}
 	}
 

@@ -92,7 +92,14 @@ type WebSearchObservation struct {
 	At      time.Time
 }
 
-type webSearchObservationKey struct{ scope, account, model string }
+// A distinct, non-zero-sized token keeps observations separate after removal
+// and re-addition without retaining a slot or its credentials in the cache.
+type webSearchGeneration struct{ _ byte }
+
+type webSearchObservationKey struct {
+	scope, account, model string
+	generation            *webSearchGeneration
+}
 
 type webSearchRecord struct {
 	observation WebSearchObservation
@@ -113,17 +120,19 @@ func (p *Provider) webSearchObservationKey(model string) webSearchObservationKey
 		model = ""
 	}
 	p.authMu.RLock()
-	account := p.AccountID
+	key := webSearchObservationKey{account: p.AccountID, model: model}
+	if p.binding != nil {
+		key.generation = p.binding.slot.search
+	}
 	p.authMu.RUnlock()
 	// A successful search on a different upstream route is not evidence that
 	// the newly permitted providers can search with this model.
-	var scope string
 	if router {
-		scope = p.requestScope("web-search-v1", model)
+		key.scope = p.requestScope("web-search-v1", model)
 	} else {
-		scope = p.ReplayScope()
+		key.scope = p.ReplayScope()
 	}
-	return webSearchObservationKey{scope: scope, account: account, model: model}
+	return key
 }
 
 // WebSearchObservation returns the last outcome in this process. Endpoint
@@ -227,7 +236,7 @@ func (p *Provider) SearchWeb(ctx context.Context, model, query string, limit int
 	if err != nil {
 		return nil, errWebSearchConnection
 	}
-	defer c.hc.CloseIdleConnections()
+	defer c.CloseIdleConnections()
 	hc := *c.hc
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.hc = &hc

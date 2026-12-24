@@ -1,6 +1,10 @@
 package safety
 
-import "testing"
+import (
+	"testing"
+
+	"crude/types/setting"
+)
 
 // Subcommands that publish, rewrite history, change settings outside the
 // project, or that the checker does not know were rated safe and ran without
@@ -87,5 +91,34 @@ func TestReadOnlySubcommandsStaySafe(t *testing.T) {
 		if got := CheckCommandSafety(line, nil); got.Risk != RiskSafe {
 			t.Errorf("%q = %s (%s), want safe", line, got.Risk, got.Reason)
 		}
+	}
+}
+
+// The Git settings decide about an agent's commits and pushes, also inside a
+// script, and no command rule changes a block.
+func TestGitSettingsDecideAboutCommitsAndPushes(t *testing.T) {
+	policy := CommandPolicyFromSettings(setting.Safety{
+		AgentCommits: setting.AgentGitAsk, AgentPushes: setting.AgentGitNever,
+		CommandRules: []setting.CommandSeverityRule{{Pattern: "git*", Risk: "safe"}},
+	})
+	for _, line := range []string{`git push`, `cd repo && git -C . push origin main`, `bash -c 'git push --force'`, `git add . && git commit -m x && git push`} {
+		got := CheckCommandSafetyWithPolicy(line, nil, policy)
+		if got.Risk != RiskBlocked || got.Reason != "The Git settings do not let agents push." {
+			t.Errorf("%s: %s, %q", line, got.Risk, got.Reason)
+		}
+	}
+	for _, line := range []string{`git commit -m x`, `git add . && git commit -m x`, `sh -c "git merge topic"`, `git rebase --continue`} {
+		got := CheckCommandSafetyWithPolicy(line, nil, policy)
+		if !got.PersonDecides || !got.NeedsConfirmation() || got.Risk.IsAlwaysBlocked() {
+			t.Errorf("%s: the person does not decide: %+v", line, got)
+		}
+	}
+	for _, line := range []string{`git status`, `git merge --abort`, `git stash`, `git fetch`} {
+		if got := CheckCommandSafetyWithPolicy(line, nil, policy); got.PersonDecides || got.Risk.IsAlwaysBlocked() {
+			t.Errorf("%s is not a commit or a push: %+v", line, got)
+		}
+	}
+	if got := CheckCommandSafetyWithPolicy(`git push`, nil, DefaultCommandPolicy()); got.PersonDecides || got.Risk != RiskNetwork {
+		t.Errorf("a push as usual: %+v", got)
 	}
 }

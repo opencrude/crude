@@ -11,66 +11,6 @@ import (
 	"crude/tui/ui"
 )
 
-// htmlState is an HTML output that a worker parses or parsed.
-type htmlState struct {
-	pending bool
-	doc     *htmlDoc
-}
-
-// htmlMsg is a worker's parsed HTML output.
-type htmlMsg struct {
-	id  ui.ComponentID
-	key uint64
-	doc *htmlDoc
-}
-
-// maxHTMLDocs bounds the parsed HTML outputs that the screen keeps. A full
-// cache drops the finished ones; the cells in view parse theirs again.
-const maxHTMLDocs = 128
-
-// htmlKey names the text of an HTML output.
-func htmlKey(text string) uint64 { return hashString(text)*31 + uint64(len(text)) }
-
-// htmlFor returns the parsed form of an HTML output. A short output is
-// parsed at once; a longer one goes to a worker the first time.
-func (s *Screen) htmlFor(text string) *htmlState {
-	key := htmlKey(text)
-	if st := s.htmlDocs[key]; st != nil {
-		return st
-	}
-	if len(s.htmlDocs) >= maxHTMLDocs {
-		for k, old := range s.htmlDocs {
-			if !old.pending {
-				delete(s.htmlDocs, k)
-			}
-		}
-	}
-	if len(text) <= htmlInlineBytes {
-		st := &htmlState{doc: parseHTML(text)}
-		s.htmlDocs[key] = st
-		return st
-	}
-	st := &htmlState{pending: true}
-	s.htmlDocs[key] = st
-	slots, post, id := s.picSlots, s.post, s.ID()
-	go func() {
-		slots <- struct{}{}
-		defer func() { <-slots }()
-		post(htmlMsg{id: id, key: key, doc: parseHTML(text)})
-	}()
-	return st
-}
-
-func (s *Screen) applyHTML(msg htmlMsg) {
-	st := s.htmlDocs[msg.key]
-	if st == nil || !st.pending {
-		return
-	}
-	st.pending, st.doc = false, msg.doc
-	s.mediaGen++
-	s.dirty = true
-}
-
 // Table layout.
 const (
 	// maxColumnWidth is the widest a table column grows; longer cell text
@@ -81,7 +21,7 @@ const (
 
 // htmlRows lays out a parsed HTML output for width columns. pending
 // reports a picture that a worker still draws.
-func (s *Screen) htmlRows(doc *htmlDoc, width int) ([]paintRow, bool) {
+func (p *cellMedia) htmlRows(doc *htmlDoc, width int) ([]paintRow, bool) {
 	var rows []paintRow
 	pending := false
 	var prev *htmlBlock
@@ -108,7 +48,7 @@ func (s *Screen) htmlRows(doc *htmlDoc, width int) ([]paintRow, bool) {
 			rows = append(rows, paintRow{line: textLine(strings.Repeat("─", max(1, width-b.indent)), ui.ColorMuted),
 				x: b.indent})
 		case blockImage:
-			imgRows, wait := s.htmlImageRows(b.image, width, b.indent)
+			imgRows, wait := p.htmlImageRows(b.image, width, b.indent)
 			pending = pending || wait
 			rows = append(rows, imgRows...)
 		}
@@ -131,10 +71,10 @@ func sameList(a, b *htmlBlock) bool {
 }
 
 // htmlImageRows shows a picture of an HTML output, or its description.
-func (s *Screen) htmlImageRows(img htmlImage, width, indent int) ([]paintRow, bool) {
+func (p *cellMedia) htmlImageRows(img htmlImage, width, indent int) ([]paintRow, bool) {
 	room := max(1, width-indent)
-	if img.data != "" && s.pictures != nil {
-		st := s.pictureFor(img.data, img.mime, room)
+	if img.data != "" && p.s.pictures != nil && !p.textOnly {
+		st := p.pictureFor(img.data, img.mime, room)
 		if st.pending {
 			return noteRows("Drawing the image…", width), true
 		}
@@ -176,6 +116,7 @@ func spanRows(spans []htmlSpan, width, indent, hang int, marker string, attr cel
 	var rows []paintRow
 	first := true
 	lineStart := 0
+	firstSpan := 0
 	for line := range strings.SplitSeq(full, "\n") {
 		for _, r := range rendering.WordWrapRanges(line, avail) {
 			start, end := lineStart+r.Start, lineStart+r.End
@@ -188,7 +129,13 @@ func spanRows(spans []htmlSpan, width, indent, hang int, marker string, attr cel
 				out = append(out, chatprojection.RowSpan{Text: prefix, Role: ui.ColorMuted})
 			}
 			first = false
-			for i, sp := range spans {
+			// WordWrapRanges visits disjoint source intervals in order.
+			// A narrow paragraph must not rescan all spans for every row.
+			for firstSpan < len(bounds) && bounds[firstSpan].end <= start {
+				firstSpan++
+			}
+			for i := firstSpan; i < len(bounds) && bounds[i].start < end; i++ {
+				sp := spans[i]
 				lo, hi := max(start, bounds[i].start), min(end, bounds[i].end)
 				if lo >= hi {
 					continue
@@ -216,6 +163,9 @@ func spanRows(spans []htmlSpan, width, indent, hang int, marker string, attr cel
 				out = []chatprojection.RowSpan{{Text: "", Role: role}}
 			}
 			rows = append(rows, paintRow{line: chatprojection.PaintLine{Spans: out}, x: indent})
+			if len(rows) > maxOutputRows {
+				return rows // one extra row signals the existing cut notice
+			}
 		}
 		lineStart += len(line) + 1
 	}
@@ -224,17 +174,20 @@ func spanRows(spans []htmlSpan, width, indent, hang int, marker string, attr cel
 
 // preRows shows preformatted text with its spaces, wrapped at width.
 func preRows(text string, width, indent int) []paintRow {
-	lines := strings.Split(text, "\n")
-	hidden := 0
-	if len(lines) > maxOutputLines {
-		hidden = len(lines) - maxOutputLines
-		lines = lines[:maxOutputLines]
-	}
+	hidden := strings.Count(text, "\n") + 1 - maxOutputLines
 	var rows []paintRow
-	for _, line := range lines {
+	lines := 0
+	for line := range strings.SplitSeq(text, "\n") {
+		if lines == maxOutputLines {
+			break
+		}
+		lines++
 		line = expandTabs(line)
 		for _, part := range rendering.WrapCode(line, max(1, width-indent)) {
 			rows = append(rows, paintRow{line: textLine(part, ui.ColorFg), x: indent})
+			if len(rows) > maxOutputRows {
+				return rows
+			}
 		}
 	}
 	if hidden > 0 {

@@ -7,11 +7,59 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"crude/agent/provider"
 	recoverytypes "crude/types/recovery"
 )
+
+func TestFinishedRecoveryCacheCountsReplayPayload(t *testing.T) {
+	memory := newRecoveryListMemory(1024)
+	key := recoveryListKey{listID: 1}
+	message := provider.NewTextMessage("assistant", "reply")
+	message.ProviderItems = []provider.Item{{Type: "reasoning", Data: []byte(`"` + strings.Repeat("x", 4096) + `"`)}}
+	memory.remember(key, recoveryListEntry{list: storedList{messages: []provider.ChatMessage{message}}}, "incident", true)
+	if _, ok := memory.get(key); !ok {
+		t.Fatal("unfinished checkpoint lost the current run's replay")
+	}
+	memory.finish(key.db, "incident")
+	if entry, ok := memory.get(key); ok {
+		t.Fatalf("finished cache with %d-byte budget retained %d-byte replay item", memory.finished.limit, len(entry.list.messages[0].ProviderItems[0].Data))
+	}
+}
+
+func TestCloseReleasesOpenRecoveryListsWithoutLosingCheckpoint(t *testing.T) {
+	dir := t.TempDir()
+	db := OpenAndMigrateAt(dir)
+	t.Cleanup(func() { _ = Close(db) })
+	if err := CreateSessionRow(db, "session"); err != nil {
+		t.Fatal(err)
+	}
+	history := extend(nil, "first")
+	f := &recoveryListFixture{t: t, db: db}
+	f.save("incident", "", history, history)
+	var id int64
+	if err := db.QueryRow(`SELECT list_id FROM agent_message_lists WHERE field='archive'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	key := recoveryListKey{db, id}
+	if _, ok := recoveryLists.get(key); !ok {
+		t.Fatal("live session did not remember its archive")
+	}
+	if err := Close(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := recoveryLists.get(key); ok {
+		t.Fatal("closed database retained its unfinished archive")
+	}
+	if _, ok := contextCache.get(contextCacheKey{db, "session", "session"}); ok {
+		t.Fatal("closed database retained its context")
+	}
+	f.db = OpenAndMigrateAt(dir)
+	t.Cleanup(func() { _ = Close(f.db) })
+	f.expectLists("incident", history, history)
+}
 
 // recoveryListFixture is one session database whose list rows are counted as
 // they are written.
@@ -24,7 +72,7 @@ type recoveryListFixture struct {
 func newRecoveryListFixture(t *testing.T, history int) *recoveryListFixture {
 	t.Helper()
 	db := OpenAndMigrateAt(t.TempDir())
-	t.Cleanup(func() { _ = db.Close() })
+	t.Cleanup(func() { _ = Close(db) })
 	if err := CreateSessionRow(db, "session"); err != nil {
 		t.Fatal(err)
 	}
@@ -186,8 +234,57 @@ func TestFinishedMirrorTakesItsListsAlong(t *testing.T) {
 	}
 }
 
+// The lists of a run stay in memory while it is unfinished, whatever their
+// size: a round then writes what it adds. When the run ends, they get no more
+// memory than the lists of other finished runs.
+func TestRunKeepsItsListsInMemoryUntilItEnds(t *testing.T) {
+	recoveryLists = newRecoveryListMemory(1)
+	t.Cleanup(forgetRecoveryLists)
+	f := newRecoveryListFixture(t, 40)
+	remembered := func() int {
+		rows, err := f.db.Query(`SELECT list_id,version FROM agent_message_lists`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		n := 0
+		for rows.Next() {
+			var id, version int64
+			if err := rows.Scan(&id, &version); err != nil {
+				t.Fatal(err)
+			}
+			if entry, ok := recoveryLists.get(recoveryListKey{f.db, id}); ok && entry.version == version {
+				n++
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	history := f.history
+	for _, next := range []string{"one", "two"} {
+		history = extend(history, next)
+		f.save("incident", "", history, history)
+		if got := remembered(); got != 2 {
+			t.Fatalf("a running incident has %d of its 2 lists in memory", got)
+		}
+		f.expectLists("incident", history, history)
+	}
+	if err := DeleteRecoveryCheckpoint(f.db, "incident"); err != nil {
+		t.Fatal(err)
+	}
+	if got := remembered(); got != 0 {
+		t.Fatalf("%d lists above the limit stay in memory after the run", got)
+	}
+	f.save("settled", recoverytypes.Recovered, history, history)
+	if got := remembered(); got != 0 {
+		t.Fatalf("%d lists above the limit stay in memory after a settled checkpoint", got)
+	}
+}
+
 func forgetRecoveryLists() {
-	recoveryLists = newByteLRU[recoveryListKey, recoveryListEntry](messageCacheBytes)
+	recoveryLists = newRecoveryListMemory(messageCacheBytes)
 }
 
 // An unfinished incident keeps its lists. Another incident of the same agent

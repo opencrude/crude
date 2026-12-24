@@ -361,16 +361,11 @@ func (p *Provider) RecoverNativeReplay(messages []ChatMessage, cause error) ([]C
 		}
 		// Fence this late rejection against account removal with the same lock
 		// order as account replacement (account, then evidence).
-		p.authMu.RLock()
-		binding := p.binding
-		p.authMu.RUnlock()
-		if binding != nil {
-			binding.manager.mu.RLock()
-			defer binding.manager.mu.RUnlock()
-			if binding.manager.accounts[binding.id] != binding.slot {
-				return nil, false
-			}
+		binding := p.boundAccount()
+		if err := binding.lockCurrent(); err != nil {
+			return nil, false
 		}
+		defer binding.unlock()
 		out := append([]ChatMessage(nil), messages...)
 		out[i].ProviderItems = nil
 		out[i].nativeReplay = false

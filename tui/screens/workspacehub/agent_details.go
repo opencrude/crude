@@ -58,6 +58,7 @@ type AgentDetails struct {
 	data    AgentDetailsData
 	actions *ui.ActionBar
 	scroll  pageScroll
+	phone   bool // the app bar has the title and Back
 	now     func() time.Time
 }
 
@@ -79,11 +80,15 @@ func (d *AgentDetails) syncActions() {
 	button := func(label, action string, variant ui.ButtonVariant, enabled bool) ui.ActionBarButton {
 		return ui.ActionBarButton{ID: ui.NewID(AgentDetailsActionsID, action), Label: label, Action: action, Variant: variant, Enabled: enabled}
 	}
-	d.actions.SetButtons(
+	buttons := []ui.ActionBarButton{
 		button("Back", ActionAgentDetailsBack, ui.VariantSecondary, true),
 		button("Open agent", ActionAgentDetailsOpen, ui.VariantPrimary, true),
 		button("Delete", ActionAgentDetailsDelete, ui.VariantSecondary, d.data.CanDelete),
-	)
+	}
+	if d.phone {
+		buttons = buttons[1:] // Back is in the app bar
+	}
+	d.actions.SetButtons(buttons...)
 }
 
 // SetTokens applies a theme.
@@ -141,6 +146,18 @@ func (d *AgentDetails) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	d.scroll.bar.Layout(ctx, ui.Rect{})
 	if bounds.Empty() {
 		d.actions.Layout(ctx, ui.Rect{})
+		return
+	}
+	if d.phone != ctx.Phone() {
+		d.phone = ctx.Phone()
+		d.actions.SetShowRule(!d.phone)
+		d.syncActions()
+	}
+	if d.phone {
+		footer := min(bounds.H, d.actions.HeightAt(ctx, bounds.W, bounds.H))
+		top := max(0, bounds.H-1-footer)
+		d.actions.Layout(ctx, ui.Rect{Y: top, W: bounds.W, H: footer})
+		d.scroll.layout(ctx, ui.Rect{W: bounds.W, H: max(0, top-1)}, d.contentHeight)
 		return
 	}
 	footer := min(bounds.H, d.actions.PreferredHeightAtWidth(bounds.W))

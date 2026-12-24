@@ -245,7 +245,7 @@ func TestRepositoriesTabNarrowDockKeepsFilterAndNames(t *testing.T) {
 	panel.SetRepositories(repositoryRows(5), "")
 	panel.SetMode(ModeRepositories)
 	host, text := mount(t, panel, 44, 9)
-	if !strings.Contains(text, "Find repository") || !strings.Contains(text, "Repository  Branch") || !strings.Contains(text, "site-0003") {
+	if !strings.Contains(text, "Search repositories") || !strings.Contains(text, "Repository  Branch") || !strings.Contains(text, "site-0003") {
 		t.Fatalf("narrow dock lost the filter or the names:\n%s", text)
 	}
 	if _, ok := host.ScreenRect(RepositoryActionsID); ok {

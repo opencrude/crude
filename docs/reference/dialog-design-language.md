@@ -31,6 +31,25 @@ and the choice shortcuts work. A click on a choice works directly. Typing in
 the reader does not choose Allow, Always allow, or Deny. If the prompt has a
 **Do not ask again** check box, Tab reaches it before the choice buttons.
 
+## Questions, forms and menus
+
+- **A menu offers things to do. It never asks.** A decision is a dialog that
+  says what happens, to what, and the answers. A menu has no Cancel row: Esc
+  and a click outside close it.
+- **Ask only when the answer changes something.** An action that Git or Undo
+  can take back runs at once and reports in the status row; **Push** to the
+  branch's own remote is such a click. Crude asks before it takes something
+  away, sends commits to a new place, or cannot do what was asked (a branch
+  switch that would overwrite edits).
+- **Values that belong together are one form,** not one prompt after another.
+- **Never ask a person to type a name to confirm.** The dialog shows the exact
+  target, a dangerous answer names its effect, and the focus starts on Cancel.
+- **A control that cannot act is not on the screen,** unless its absence would
+  move the others. It never waits there in gray for a later step.
+
+Git owns the reference: `askGit`, `openGitForm` and `openGitMenu` in
+`tui/viewmodel/git_questions.go`.
+
 ## Chrome — WindowFrame only
 
 - Transient editor aids are popovers, not confirmation dialogs. They use

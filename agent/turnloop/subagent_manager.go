@@ -76,7 +76,18 @@ func (m *SubAgentManager) MarkFinished(id AgentID, result SubAgentResult) {
 	defer m.mu.Unlock()
 	if handle, ok := m.active[id]; ok {
 		handle.Finished = true
-		m.finished[id] = handle
+		// As on passive resume, keep only the non-runnable inventory.
+		// The live handle owns the entire request and replay history through
+		// its agent, checkpoint callbacks and command manager.
+		summary := &SubAgentHandle{
+			Spec: SubAgentSpec{
+				ID: id, Name: handle.Spec.Name, Category: handle.Spec.Category,
+				Model: handle.Spec.Model, FileOwnership: handle.Spec.FileOwnership,
+			},
+			SessionID: handle.SessionID, StartedAt: handle.StartedAt, Finished: true,
+		}
+		summary.StepCount.Store(handle.StepCount.Load())
+		m.finished[id] = summary
 		delete(m.active, id)
 	}
 	if _, exists := m.completedMap[id]; !exists {

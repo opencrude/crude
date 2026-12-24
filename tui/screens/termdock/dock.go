@@ -447,15 +447,32 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.header.Layout(ctx, ui.Rect{})
 		return
 	}
-	s.divider.Layout(ctx, ui.Rect{X: 0, Y: 0, W: r.W, H: dividerH})
-	bodyY, bodyH := dividerH, max(0, r.H-dividerH)
+	// A phone shows the panel as a whole screen of its tab bar: no resize
+	// edge, and no controls that move, float or hide it, which the tab bar
+	// and the app bar already do.
+	phone := ctx.Phone()
+	divider, bodyY := dividerH, dividerH
+	if phone {
+		divider, bodyY = 0, 1 // a blank row: the tabs do not touch the app bar
+	}
+	s.divider.Layout(ctx, ui.Rect{X: 0, Y: 0, W: r.W, H: divider})
+	bodyH := max(0, r.H-bodyY)
 	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
+	if phone {
+		pad, inner = ui.ContentInset(r.W, ui.PhoneMargin)
+	}
 	nerd := s.tokens.NerdFont()
 	iconTab, iconFloat := MoveToTab.ForFont(nerd), MoveToWindow.ForFont(nerd)
 	iconHide := ui.ActionIcon{Text: "_", Nerd: "\ueab4"}.ForFont(nerd)
 
+	if s.TerminalActive() && phone {
+		s.layoutPhoneTerminal(ctx, r)
+		return
+	}
 	if s.TerminalActive() {
-		glyphs := []headerAction{{id: "terminal.picker", glyph: ui.ActionIcon{Text: "=", Nerd: "\ueb94"}.ForFont(nerd)}, {id: ActionOpenAsTab, glyph: iconTab}, {id: shellterm.ActionPromote, glyph: iconFloat}, {id: shellterm.ActionClose, glyph: KillTerminal.ForFont(nerd)}, {id: ActionHide, glyph: iconHide}}
+		// First what acts on this terminal, then the list of all terminals,
+		// then what moves or hides the panel, as in other editors.
+		glyphs := []headerAction{{id: shellterm.ActionClose, glyph: KillTerminal.ForFont(nerd)}, {id: "terminal.picker", glyph: ui.ActionIcon{Text: "=", Nerd: "\ueb94"}.ForFont(nerd)}, {id: ActionOpenAsTab, glyph: iconTab}, {id: shellterm.ActionPromote, glyph: iconFloat}, {id: ActionHide, glyph: iconHide}}
 		s.layoutHeader(ctx, r.W-pad, bodyY, glyphs)
 		s.tabs.SetRuleBleed(pad, r.W)
 		available := max(0, inner-s.header.Bounds().W-1)
@@ -475,6 +492,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.header.Layout(ctx, ui.Rect{})
 	if child := s.activeContent(); child != nil {
 		glyphs := []headerAction{{id: ActionOpenAsTab, glyph: iconTab}, {id: ActionOpenAsWindow, glyph: iconFloat}, {id: ActionHide, glyph: iconHide}}
+		if phone {
+			glyphs = glyphs[:0]
+		}
 		if _, ok := child.(interface{ RequestClose() ui.EventResult }); ok {
 			glyphs = append(glyphs, headerAction{id: ActionClosePanel, glyph: ui.ActionIcon{Text: "x", Nerd: "\uea76"}.ForFont(nerd)})
 		}
@@ -491,6 +511,35 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			panel.SetDockHeaderInset(s.header.Bounds().W)
 		}
 		child.Layout(ctx, ui.Rect{X: pad, Y: bodyY, W: inner, H: bodyH})
+	}
+}
+
+// phoneTerminalShort is a phone's screen with so few rows, as above its
+// keyboard on its side, that the terminal's text needs them all.
+const phoneTerminalShort = 12
+
+// layoutPhoneTerminal gives a phone's screen to the terminal: its text runs
+// from edge to edge, as code and pictures do, for every column counts. A blank
+// row keeps it from touching the bar above and the bar below. New terminal and
+// the terminal's menu are in the app bar, so the row above the text has only
+// tabs, and one terminal needs no row.
+func (s *Screen) layoutPhoneTerminal(ctx ui.LayoutContext, r ui.Rect) {
+	s.actions = s.actions[:0]
+	s.header.Layout(ctx, ui.Rect{})
+	s.newButton.Layout(ctx, ui.Rect{})
+	tabs, top := ui.Rect{}, 0
+	if len(s.order) > 1 {
+		pad, inner := ui.ContentInset(r.W, ui.PhoneMargin)
+		tabs, top = ui.Rect{X: pad, Y: 1, W: inner, H: ui.StripHeight}, 1+ui.StripHeight
+		s.tabs.SetRuleBleed(pad, r.W)
+	}
+	s.tabs.Layout(ctx, tabs)
+	room := 0
+	if r.H > phoneTerminalShort {
+		room = 1
+	}
+	if child := s.Active(); child != nil {
+		child.Layout(ctx, ui.Rect{Y: top + room, W: r.W, H: max(0, r.H-top-2*room)})
 	}
 }
 

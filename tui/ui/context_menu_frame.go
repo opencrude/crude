@@ -71,6 +71,9 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 	list.SetWrap(true)
 	list.SetActivateAction(ContextMenuActivate)
 	list.SetFollowPointer(true)
+	// A phone sheet puts its rows on the sheet's margin, under its title.
+	list.flushRows = st.Sheet
+	list.centredRows = st.Sheet
 	setContextMenuColumns(list, st.columns())
 	list.pinnedBottomRows = pinned
 	list.SetRowStride(st.rowStride())
@@ -108,7 +111,8 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 	}
 	flatIdx, searchEnd := 0, -1
 	for si, sec := range st.Sections {
-		if si > 0 {
+		start := len(items)
+		if si > 0 && !st.Sheet {
 			items = append(items, ListItem{Separator: true, Label: "─"})
 		}
 		if sec.SectionLabel != "" {
@@ -137,6 +141,9 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 		}
 		if sec.Searchable {
 			searchEnd = len(items)
+		}
+		if si > 0 && st.Sheet && len(items) > start {
+			items[start].RuleAbove = true
 		}
 	}
 	if st.Searchable() && searchEnd >= 0 {
@@ -214,8 +221,22 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 			attr = cell.AttrBold
 		}
 		left := max(0, tokens.FormIndent())
-		if item.Active {
+		if list.flushRows {
+			left = 0
+		}
+		detail := item.Detail
+		if payload.Menu != nil && payload.Menu.Touch && IsShortcutLabel(detail) {
+			detail = "" // a finger has no keyboard to press it with
+		}
+		// A sheet has no column for a check beside the prices of a model:
+		// the accent marks the current one.
+		currentModel := menuItem.Checked && item.model != nil && payload.Menu != nil && payload.Menu.Sheet
+		if item.Active || currentModel {
 			fg, attr = tokens.ResourceLabel(fg, st == StateFocused)
+		}
+		calm := st != StateFocused && st != StateSelected && st != StateDisabled
+		if menuItem.Danger && calm {
+			fg = tokens.Color(ColorError)
 		}
 		right := width
 		if columns.chevrons && right-left > contextMenuChevronW {
@@ -225,10 +246,12 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 			}
 		}
 		glyph, mark := menuItem.Mark, muted
-		if menuItem.MarkTone != ColorFg && st != StateFocused && st != StateSelected && st != StateDisabled {
+		if menuItem.MarkTone != ColorFg && calm {
 			mark = tokens.Color(menuItem.MarkTone)
+		} else if menuItem.Danger {
+			mark = fg
 		}
-		if menuItem.Checked {
+		if menuItem.Checked && !currentModel {
 			check := CheckIcon.ForFont(tokens.NerdFont())
 			ink := tokens.Color(ColorAccent)
 			if st == StateFocused || st == StateSelected {
@@ -249,7 +272,11 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 		}
 		if columns.markWidth > 0 && right-left > columns.markWidth {
 			if glyph != "" {
-				buf.WriteString(x+left, y, glyph, mark, bg, attr)
+				if payload.Menu != nil && payload.Menu.Sheet {
+					PaintIcon(buf, x+left, y, glyph, mark, bg, true, false)
+				} else {
+					buf.WriteString(x+left, y, glyph, mark, bg, attr)
+				}
 			}
 			left += columns.markWidth
 		}
@@ -268,7 +295,7 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 		}
 		if payload.Path != "" {
 			// A result keeps its own label whole; the path gives way first.
-			room := available - tokens.fileIconWidth(item.FilePath) - rendering.VisibleWidth(item.Label) - TableMinGap - rendering.VisibleWidth(item.Detail) - rendering.VisibleWidth(contextMenuPathSeparator)
+			room := available - tokens.fileIconWidth(item.FilePath) - rendering.VisibleWidth(item.Label) - TableMinGap - rendering.VisibleWidth(detail) - rendering.VisibleWidth(contextMenuPathSeparator)
 			if room > 1 {
 				prefix := rendering.TruncateVisual(payload.Path, room, "…") + contextMenuPathSeparator
 				written := rendering.VisibleWidth(prefix)
@@ -286,7 +313,7 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 			left += advance
 			available -= advance
 		}
-		paintMenuDetail(buf, x+left, y, available, item.Label, item.Detail, fg, muted, bg, attr)
+		paintMenuDetail(buf, x+left, y, available, item.Label, detail, fg, muted, bg, attr)
 	}
 }
 
@@ -331,6 +358,12 @@ func newContextMenuBody(st *ContextMenuState, tokens *TokenSet, list *List) *con
 	return body
 }
 
+// Measure asks for the menu's rows, for a sheet as tall as its content;
+// a popover takes the size the shell measured for it.
+func (m *contextMenuBody) Measure(_ LayoutContext, cs Constraints) Size {
+	return cs.ClampSize(Size{W: cs.MaxW, H: ContextMenuPopupHeight(m.state) - 2})
+}
+
 func (m *contextMenuBody) Children() []Component {
 	if m.filter == nil {
 		return []Component{m.list, m.scrollbar}
@@ -343,16 +376,25 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 	listY := 0
 	if m.filter != nil {
 		filterH := min(r.H, 1)
+		if m.state.Sheet && r.H >= m.state.searchHeight()+2*PhoneTargetRows {
+			filterH = PhoneTargetRows // a search bar
+		}
 		// Give up the gap only if a whole result would no longer fit.
 		// At short heights the list already unpins its command rows.
-		listY = max(filterH, min(contextMenuSearchHeight(true), r.H-m.list.stride()))
+		listY = max(filterH, min(filterH+1, r.H-m.list.stride()))
+		if filterH > 1 && m.list.ModelRows() {
+			listY++ // the captions of the columns, below the gap
+		}
 		m.filter.Layout(ctx, Rect{W: r.W, H: filterH})
 	}
 	listW := r.W
 	modelRows := m.list.ModelRows()
 	if modelRows {
-		// The check and the scrollbar each have their own fixed column.
-		listW = max(0, r.W-ScrollbarWidth-1)
+		// The check and the scrollbar each have their own fixed column. On a
+		// sheet the scrollbar stands in the margin.
+		if !m.state.Sheet {
+			listW = max(0, r.W-ScrollbarWidth-1)
+		}
 		available := max(1, r.H-listY)
 		if m.filter != nil && listY > 1 {
 			available++ // The existing gap can hold the column captions.
@@ -368,7 +410,7 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 	if r.W > 1 && viewport > 0 && len(m.list.Items())*m.list.stride() > listH {
 		gutter = m.scrollbar.Measure(ctx, Constraints{MaxW: r.W - 1, MaxH: viewport}).W
 	}
-	if !modelRows {
+	if !modelRows && !m.state.Sheet {
 		listW -= gutter
 	}
 	previous := m.list.Scroll().Viewport()
@@ -380,7 +422,7 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 }
 
 func (s *ContextMenuState) modelCheckWidth(tokens *TokenSet) int {
-	if s.CheckRight {
+	if s.CheckRight && !s.Sheet {
 		return rendering.VisibleWidth(CheckIcon.ForFont(tokens.NerdFont())) + 1
 	}
 	return 0
@@ -430,17 +472,18 @@ func SearchableContextMenuHeight(cw *ComponentWidget, available int) int {
 	if list == nil || available <= 0 {
 		return 0
 	}
+	popoverHeight := func(rows int) int { return max(1, rows) + 2 + 2 } // the frame, the field and its gap
 	stride := list.stride()
 	if columns := list.modelColumns(); columns != nil {
 		// Before the frame is placed, use its preferred width to estimate
 		// row height. Actual layout uses the space the shell gives it.
 		stride = max(stride, columns.layout(max(0, cw.preferW-8), available, list.tokens.NerdFont()).height)
 	}
-	fixed := contextMenuHeight(list.pinnedBottomRows*stride, true)
+	fixed := popoverHeight(list.pinnedBottomRows * stride)
 	// At short heights prefer room for the first selectable resource (which
 	// can be below both a section label and the disabled current workspace).
 	budget := fixed + max(3*stride, (available-fixed)/2)
-	return min(min(available, budget), contextMenuHeight(len(list.Items())*stride, true))
+	return min(min(available, budget), popoverHeight(len(list.Items())*stride))
 }
 
 // RefreshContextMenu publishes changed source rows without
@@ -531,9 +574,8 @@ func contextMenuRowIndex(cw *ComponentWidget, x, y int) (*List, int, int, bool) 
 	if index < 0 || index >= len(list.items) {
 		return nil, 0, 0, false
 	}
-	for list.continuesRow(y - r.Y) {
-		y--
-	}
+	// The anchor is the item's first line, wherever its label sits.
+	y -= list.lineOf(y - r.Y)
 	return list, index, y, true
 }
 

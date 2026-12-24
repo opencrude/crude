@@ -44,6 +44,11 @@ type tooltipDueMsg struct{ seq uint64 }
 func (m *App) syncPointerTooltip(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.MouseMotionMsg:
+		if m.touchViewer() {
+			// A finger does not hover: a tap's motion would open a tooltip
+			// over what it just pressed.
+			return m.setTooltipTarget(nil)
+		}
 		return m.setTooltipTarget(m.tooltipTargetAt(msg.Mouse().X, msg.Mouse().Y))
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg, tea.BlurMsg:
 		m.dismissTooltip()

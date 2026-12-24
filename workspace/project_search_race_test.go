@@ -74,11 +74,11 @@ func TestWorkspaceProjectSearchConcurrentPublish(t *testing.T) {
 	}
 	wg.Wait()
 
-	_ = ws.StartProjectSearch("Needle", fileio.ProjectSearchOptions{})
+	last := ws.StartProjectSearch("Needle", fileio.ProjectSearchOptions{})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		for _, event := range bus.RecentEvents(32) {
-			if strings.Contains(event, "ProjectSearchCompletedMsg") {
+			if strings.Contains(event, "ProjectSearchCompletedMsg") && strings.Contains(event, fmt.Sprintf("request=%d", last)) {
 				return
 			}
 		}

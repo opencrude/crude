@@ -28,6 +28,14 @@ reply can update the shell; a workspace switch drops the old completion.
 The Notices replica queues durable entry notifications through its existing
 status worker, not an RPC on Update.
 
+- **Cancellation covers delivery.** `eventbus.Bus.SendContext` hands a
+  producer's lifetime through to the shell program or core actor. A retiring
+  producer can leave a stalled handoff without a helper goroutine. For a sink
+  that implements only `Send`, completion remains the sink's responsibility.
+  Find in Files uses the same latest-request owner locally and over RPC. A new
+  search can start while its predecessor retires. One pending request replaces
+  older work. Replacing an autosave deadline cancels delivery as well as the
+  timer; the buffer and epoch still fence already delivered messages.
 - **`eventbus.Bus.Send` is synchronous.** Never call it from a command that is
   already executing on Bubble Tea's `Update` goroutine. File mutations return
   `fileops.ResultMsg` directly, terminal close is command-owned, and OSC

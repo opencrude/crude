@@ -100,6 +100,9 @@ func (m *App) openErrandMenu() tea.Cmd {
 	if withEditor {
 		menu.Sections = append(menu.Sections, m.suggestionMenuSections()...)
 	}
+	if m.phoneChrome() && len(menu.Sections) == 1 {
+		return m.openWorkspaceErrand() // a sheet with one row is only one more tap
+	}
 	open := m.openContextMenuPlaced(menu, func(w, h int) (int, int) {
 		// Grow up beside the rail. Never cover Settings, even for a short menu.
 		x, bottom := m.frameLeftCol(), m.height-m.chromeBottomRows()

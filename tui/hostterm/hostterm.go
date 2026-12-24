@@ -9,12 +9,15 @@ import (
 	"context"
 	"io"
 	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/cancelreader"
+
+	"crude/internal/termstream"
 )
 
 // Terminal is one hosted terminal. Programs run on it one after another (the
@@ -32,33 +35,81 @@ type Terminal struct {
 	// NerdFont reports that the viewer draws Nerd Font icons.
 	NerdFont bool
 	// Keyboard, when set, asks the viewer to show or hide its on-screen
-	// keyboard. ShowKeyboard calls it off the program's goroutine.
-	Keyboard func(show bool)
+	// keyboard in one of the termstream keyboard modes. ShowKeyboard calls
+	// it off the program's goroutine.
+	Keyboard func(mode byte)
+	// PickFiles, when set, asks the viewer to let the person choose files
+	// on the device and offer them as a drop at the zero-based cell.
+	PickFiles func(x, y int)
+	// TouchState, when set, tells the viewer what fingers can do on the
+	// screen now. ShowTouch calls it off the program's goroutine.
+	TouchState func(termstream.Touch)
 
 	mu      sync.Mutex
 	program *tea.Program // the newest program on this terminal
 	touch   bool
-	viewer  chan tea.Msg // viewer reports, delivered in order
-	// keyboard holds the newest keyboard request not yet sent.
-	keyboard chan bool
+	// keyboardShown is the viewer's own report: the keyboard covers part
+	// of the screen. The person can put it away without asking the shell.
+	keyboardShown bool
+	roundTrip     time.Duration // to the viewer's device; 0 until measured
+	viewer        chan tea.Msg  // viewer reports, delivered in order
+	// moves has the newest step of each moving gesture that a moveReport in
+	// viewer stands for.
+	moves map[moveReport]termstream.Gesture
+	// keyboard and touchState hold the newest request not yet sent.
+	keyboard   chan byte
+	touchState chan termstream.Touch
+	touchShown *termstream.Touch // the last one, for the next viewer (Redraw)
 }
 
-// ShowKeyboard asks the viewer to show or hide its on-screen keyboard. It
-// never blocks the caller: only the newest request is sent.
-func (t *Terminal) ShowKeyboard(show bool) {
+// ShowKeyboard asks the viewer to show (in mode) or hide (KeyboardHidden)
+// its on-screen keyboard. It never blocks the caller: only the newest
+// request is sent.
+func (t *Terminal) ShowKeyboard(mode byte) {
 	if t.Keyboard == nil {
 		return
 	}
-	t.mu.Lock()
-	if t.keyboard == nil {
-		t.keyboard = make(chan bool, 1)
-		go t.sendKeyboard(t.keyboard)
+	sendNewest(t, &t.keyboard, mode, t.Keyboard)
+}
+
+// ShowTouch tells the viewer what fingers can do on the screen now. It never
+// blocks the caller: only the newest state is sent.
+func (t *Terminal) ShowTouch(state termstream.Touch) {
+	if t.TouchState == nil {
+		return
 	}
-	requests := t.keyboard
+	t.mu.Lock()
+	t.touchShown = &state
+	t.mu.Unlock()
+	sendNewest(t, &t.touchState, state, t.TouchState)
+}
+
+// sendNewest gives value to send on a goroutine of its own, which starts with
+// the first value. A value that waits is replaced by a newer one.
+func sendNewest[T any](t *Terminal, box *chan T, value T, send func(T)) {
+	t.mu.Lock()
+	if *box == nil {
+		*box = make(chan T, 1)
+		go func(requests <-chan T) {
+			var gone <-chan struct{}
+			if t.Context != nil {
+				gone = t.Context.Done()
+			}
+			for {
+				select {
+				case <-gone:
+					return
+				case value := <-requests:
+					send(value)
+				}
+			}
+		}(*box)
+	}
+	requests := *box
 	t.mu.Unlock()
 	for {
 		select {
-		case requests <- show:
+		case requests <- value:
 			return
 		default:
 		}
@@ -69,19 +120,58 @@ func (t *Terminal) ShowKeyboard(show bool) {
 	}
 }
 
-func (t *Terminal) sendKeyboard(requests <-chan bool) {
-	var gone <-chan struct{}
-	if t.Context != nil {
-		gone = t.Context.Done()
+// CanPickFiles reports whether the viewer can offer files from its device.
+func (t *Terminal) CanPickFiles() bool { return t.PickFiles != nil }
+
+// RequestFiles asks the viewer to open its file chooser. The chosen files
+// arrive as a drop at the zero-based cell x, y. It never blocks.
+func (t *Terminal) RequestFiles(x, y int) {
+	if t.PickFiles != nil {
+		go t.PickFiles(x, y)
 	}
-	for {
-		select {
-		case <-gone:
-			return
-		case show := <-requests:
-			t.Keyboard(show)
-		}
+}
+
+// KeyboardMsg reports that the viewer's on-screen keyboard came up or went
+// away, whoever asked for it.
+type KeyboardMsg struct{ Shown bool }
+
+// KeyboardShown reports the viewer's last keyboard report.
+func (t *Terminal) KeyboardShown() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.keyboardShown
+}
+
+// SetKeyboardShown records the viewer's keyboard report and tells the
+// running program.
+func (t *Terminal) SetKeyboardShown(shown bool) {
+	t.mu.Lock()
+	changed := t.keyboardShown != shown
+	t.keyboardShown = shown
+	t.mu.Unlock()
+	if changed {
+		t.post(KeyboardMsg{Shown: shown})
 	}
+}
+
+// RoundTripMsg reports a new round trip between this shell and the device
+// that shows it.
+type RoundTripMsg struct{ RoundTrip time.Duration }
+
+// RoundTrip is the last measured round trip to the viewer's device, 0 until
+// there is one.
+func (t *Terminal) RoundTrip() time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.roundTrip
+}
+
+// SetRoundTrip records the round trip and tells the running program.
+func (t *Terminal) SetRoundTrip(d time.Duration) {
+	t.mu.Lock()
+	t.roundTrip = d
+	t.mu.Unlock()
+	t.post(RoundTripMsg{RoundTrip: d})
 }
 
 // ViewerMsg reports how the person views the terminal. The running program
@@ -91,9 +181,16 @@ type ViewerMsg struct {
 	Touch bool
 }
 
-// GestureMsg is a swipe that the viewer recognized, for example
-// "swipe-right". The program decides what the swipe does.
-type GestureMsg struct{ Name string }
+// GestureMsg is what fingers do, or Back, named by a termstream.Gesture
+// constant. The program decides what it does.
+type GestureMsg termstream.Gesture
+
+// moveReport stands in the viewer queue for the newest step of a gesture that
+// moves: a drag, a pan, a zoom, or one finger of a pick.
+type moveReport struct {
+	name   string
+	finger int
+}
 
 // Touch reports whether the person uses a touch screen now.
 func (t *Terminal) Touch() bool {
@@ -113,12 +210,38 @@ func (t *Terminal) SetTouch(touch bool) {
 	}
 }
 
-// Gesture passes a swipe to the running program.
-func (t *Terminal) Gesture(name string) { t.post(GestureMsg{Name: name}) }
+// Gesture passes a gesture to the running program; key is the key of a
+// termstream.EventGesture. A program that is behind gets only the newest step
+// of a gesture that moves, so the end of it never waits in a queue. A finger
+// that draws loses no point: the steps join.
+func (t *Terminal) Gesture(key string) {
+	gesture := termstream.ParseGesture(key)
+	switch gesture.Name {
+	case termstream.GestureDrag, termstream.GesturePan, termstream.GestureZoom, termstream.GesturePickMove, termstream.GestureDraw:
+	default:
+		t.post(GestureMsg(gesture))
+		return
+	}
+	move := moveReport{gesture.Name, gesture.Finger}
+	t.mu.Lock()
+	if t.moves == nil {
+		t.moves = make(map[moveReport]termstream.Gesture)
+	}
+	before, queued := t.moves[move]
+	gesture.Path = append(before.Path, gesture.Path...)
+	t.moves[move] = gesture
+	t.mu.Unlock()
+	if !queued && !t.post(move) {
+		t.mu.Lock()
+		delete(t.moves, move)
+		t.mu.Unlock()
+	}
+}
 
 // post hands a viewer report to the newest program, in order, without
-// blocking the stream. A flood of reports drops the newest.
-func (t *Terminal) post(msg tea.Msg) {
+// blocking the stream. A flood of reports drops the newest; post reports
+// whether it kept msg.
+func (t *Terminal) post(msg tea.Msg) bool {
 	t.mu.Lock()
 	if t.viewer == nil {
 		t.viewer = make(chan tea.Msg, 16)
@@ -128,7 +251,9 @@ func (t *Terminal) post(msg tea.Msg) {
 	t.mu.Unlock()
 	select {
 	case reports <- msg:
+		return true
 	default:
+		return false
 	}
 }
 
@@ -146,6 +271,10 @@ func (t *Terminal) deliver(reports <-chan tea.Msg) {
 		case msg := <-reports:
 			t.mu.Lock()
 			p := t.program
+			if move, ok := msg.(moveReport); ok {
+				msg = GestureMsg(t.moves[move])
+				delete(t.moves, move)
+			}
 			t.mu.Unlock()
 			if p != nil {
 				p.Send(msg)
@@ -192,8 +321,11 @@ func (t *Terminal) Resize(cols, rows, width, height int) {
 // A viewer's size arrives separately, as an in-band resize report.
 func (t *Terminal) Redraw() {
 	t.mu.Lock()
-	p := t.program
+	p, touch := t.program, t.touchShown
 	t.mu.Unlock()
+	if touch != nil {
+		t.ShowTouch(*touch)
+	}
 	if p == nil {
 		return
 	}

@@ -756,7 +756,7 @@ func TestCompactTextEditorAlignsWithSharedValueColumn(t *testing.T) {
 		Columns: []string{"glm-5.3-flash", "Ollama Cloud"},
 	})
 	model.AddField(ThinkingFieldState("thinking", "max", ""))
-	model.AddField(TextFieldState("compact-at", "Compact context at", "85", "Percent of this agent's context window."))
+	model.AddField(TextFieldState("compact-at", "Summarize a chat at", "85", "Percent of this agent's context window."))
 	form := NewDockedForm("form", model, "Session Settings · Main Agent", "", tokens)
 	form.Layout(LayoutContext{}, Rect{W: 80, H: 8})
 	buf := surface.NewCellBuffer(80, 8)
@@ -771,7 +771,7 @@ func TestCompactTextEditorAlignsWithSharedValueColumn(t *testing.T) {
 		if strings.Contains(row, "Thinking level") {
 			thinkY = y
 		}
-		if strings.Contains(row, "Compact context at") {
+		if strings.Contains(row, "Summarize a chat at") {
 			textY = y
 		}
 	}
@@ -789,7 +789,7 @@ func TestCompactTextEditorAlignsWithSharedValueColumn(t *testing.T) {
 	if text != value || cycle != value {
 		t.Fatalf("second column misaligned: nav=%d cycle=%d text=%d\n%s", value, cycle, text, formBufferPlain(buf))
 	}
-	labelEnd := formColOf(buf, textY, "Compact context at") + rendering.VisibleWidth("Compact context at")
+	labelEnd := formColOf(buf, textY, "Summarize a chat at") + rendering.VisibleWidth("Summarize a chat at")
 	if text-labelEnd < TableMinGap {
 		t.Fatalf("label/value gap=%d, want at least %d", text-labelEnd, TableMinGap)
 	}

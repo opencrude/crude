@@ -64,7 +64,7 @@ func (m *App) applyIncognito(msg incognitoMsg) {
 		return
 	}
 	if msg.enabled {
-		m.Feedback.NotifyInfo("Incognito: chat clears on disconnect.")
+		m.reportIncognito()
 	} else {
 		m.Feedback.NotifyInfo("Incognito is off.")
 	}
@@ -75,5 +75,18 @@ func (m *App) forgetPrivateDraft(record *composerDraftRecord) tea.Cmd {
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		return incognitoMsg{owner: owner, generation: generation, draftErr: record.clearPrevious()}
+	}
+}
+
+// incognitoNotice says what Incognito does, in the words of the phone's
+// Incognito empty state.
+const incognitoNotice = "Incognito: this chat clears when you disconnect."
+
+// reportIncognito confirms that a chat is Incognito. A phone shows it on
+// the chat itself (its empty state and app bar), so only a wider screen
+// gets the notice.
+func (m *App) reportIncognito() {
+	if m.Feedback != nil && !m.phoneChrome() {
+		m.Feedback.NotifyInfo(incognitoNotice)
 	}
 }

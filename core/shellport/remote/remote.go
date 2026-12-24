@@ -67,6 +67,8 @@ type Workspace struct {
 	profileID      string
 	controlEnabled bool
 	controlClient  *coreclient.Client
+	hostEnabled    bool
+	hostReader     *capabilityHostReader
 	ctx            context.Context
 	cancel         context.CancelFunc
 
@@ -96,21 +98,19 @@ type Workspace struct {
 	// commands carries agent lifecycle and input in typed order, so Stop never
 	// overtakes the steer typed before it. services carries status, language
 	// server and terminal housekeeping; it never delays an agent command.
-	commands     commandQueue
-	services     commandQueue
-	stops        stopFence
-	status       *statusReplica
-	terminals    *terminalReplica
-	settings     *settingsReplica
-	settingsMu   sync.RWMutex
-	lsp          *lspReplica
-	documents    *documentService
-	startup      coreprotocol.StartupResult
-	registryMu   sync.RWMutex
-	registry     []sessiondb.SessionMeta
-	searchMu     sync.Mutex
-	searchSeq    uint64
-	searchCancel context.CancelFunc
+	commands   commandQueue
+	services   commandQueue
+	stops      stopFence
+	status     *statusReplica
+	terminals  *terminalReplica
+	settings   *settingsReplica
+	settingsMu sync.RWMutex
+	lsp        *lspReplica
+	documents  *documentService
+	startup    coreprotocol.StartupResult
+	registryMu sync.RWMutex
+	registry   []sessiondb.SessionMeta
+	search     workspace.ProjectSearchService
 
 	// admissions holds submitted input between Prepare (Update goroutine) and
 	// Commit (a command goroutine).
@@ -283,6 +283,7 @@ func (w *Workspace) Close() error {
 		w.connMu.Unlock()
 		close(w.stop)
 		w.CancelProjectSearch()
+		w.FenceDocumentTopics()
 		w.documents.Close()
 	})
 	w.connMu.Lock()
@@ -292,6 +293,7 @@ func (w *Workspace) Close() error {
 	if client != nil {
 		err = client.Close()
 	}
+	w.search.Close()
 	w.wg.Wait()
 	return err
 }
@@ -352,17 +354,23 @@ func (w *Workspace) post(batch any) {
 }
 
 func (w *Workspace) send(msg any) {
+	w.sendContext(w.ctx, msg)
+}
+
+// sendContext keeps both sink installation and FIFO admission inside the
+// producer's lifetime. Neither step acknowledges application by Update.
+func (w *Workspace) sendContext(ctx context.Context, msg any) bool {
 	select {
 	case <-w.busSet:
+	case <-ctx.Done():
+		return false
 	case <-w.stop:
-		return
+		return false
 	}
 	w.busMu.Lock()
 	bus := w.bus
 	w.busMu.Unlock()
-	if bus != nil {
-		bus.Send(msg)
-	}
+	return bus != nil && bus.SendContext(ctx, msg)
 }
 
 // SetEventBus connects the shell's FIFO. Replica batches wait for it.
@@ -428,6 +436,11 @@ func (w *Workspace) reconnect() (*coreclient.Client, bool) {
 			if err == nil {
 				cancel()
 				w.connMu.Lock()
+				if w.ctx.Err() != nil {
+					w.connMu.Unlock()
+					_ = client.Close()
+					return nil, false
+				}
 				if entry != w.EntryIntent() {
 					w.connMu.Unlock()
 					_ = client.Close()
@@ -518,14 +531,16 @@ func (w *Workspace) followTopic(client *coreclient.Client, name string) {
 				err = coreprotocol.Decode(body, &batch.state)
 			}
 			if err != nil {
-				w.reportFailure("Decode "+name, err)
+				w.reportFailure(ctx, "Decode "+name, err)
 				failures++
 				if failures > 1 {
 					return fmt.Errorf("repeated malformed %s: %v", name, err)
 				}
 				return coreclient.ErrTopicReset
 			}
-			w.post(batch)
+			if !w.sendContext(ctx, shellport.ReplicaChangesMsg{Owner: w, Batch: batch}) {
+				return context.Canceled
+			}
 			select {
 			case err := <-batch.done:
 				if errors.Is(err, coreclient.ErrTopicReset) {

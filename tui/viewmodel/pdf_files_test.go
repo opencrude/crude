@@ -282,7 +282,9 @@ func TestPDFFileConnectedRangeJump(t *testing.T) {
 	}
 }
 
-func TestPDFRestoresVersionedPageBeforeLayout(t *testing.T) {
+// A PDF opens again at the page where it was, also when it changed in the
+// meantime: a new build of a paper is still the same paper.
+func TestPDFRestoresPageBeforeLayout(t *testing.T) {
 	root := t.TempDir()
 	path := writePDFFixture(t, root, "pinned.pdf", 2200)
 	runtime := remoteJourneyRuntime(t, "http://127.0.0.1:9")
@@ -321,12 +323,8 @@ func TestPDFRestoresVersionedPageBeforeLayout(t *testing.T) {
 			t.Fatal("PDF was not restored")
 		}
 		pumpPDF(t, app, in, func() bool { return len(view.Info().Pages) > 0 })
-		want := 1999
-		if changed {
-			want = 0
-		}
-		if got := view.Place(); got.Page != want {
-			t.Fatalf("changed %t: %+v, want page index %d", changed, got, want)
+		if got := view.Place(); got.Page != 1999 {
+			t.Fatalf("changed %t: %+v, want page index 1999", changed, got)
 		}
 	}
 }

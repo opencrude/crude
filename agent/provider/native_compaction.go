@@ -47,7 +47,7 @@ func (p *Provider) nativeReady(ctx context.Context, model string) error {
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
-	if err := p.currentBinding(); err != nil {
+	if err := p.boundAccount().check(); err != nil {
 		return errAccountChanged
 	}
 	if model == "" || p.Model != "" && p.Model != model {
@@ -158,6 +158,7 @@ func (p *Provider) NativeCheckpoint(ctx context.Context, r NativeCheckpointReque
 	if err != nil {
 		return zero, err
 	}
+	defer c.CloseIdleConnections()
 	c = withoutRedirects(c)
 	responses := path == "responses/compact"
 	if proto.Info().ID == "anthropic" {
@@ -168,7 +169,13 @@ func (p *Provider) NativeCheckpoint(ctx context.Context, r NativeCheckpointReque
 	cache := currentSupport()
 	var flight *supportFlight
 	for {
+		// A waiter can wake after removal. Do not start a new generation
+		// for its old binding, even if the same ID has already returned.
+		if err := c.binding.lockCurrent(); err != nil {
+			return zero, errAccountChanged
+		}
 		f, owner := cache.begin(ctx, key, p.AccountID)
+		c.binding.unlock()
 		if owner {
 			flight = f
 			break

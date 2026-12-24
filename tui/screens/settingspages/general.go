@@ -9,7 +9,6 @@ import (
 
 const (
 	fieldUpdatesMode            = "updates-mode"
-	fieldLFSConfirm             = "lfs-track-confirm"
 	fieldWorkspaceSwitchConfirm = "workspace-switch-confirm"
 	fieldModelSwitchContext     = "model-switch-context"
 	fieldAgentStopConfirm       = "agent-stop-confirm"
@@ -23,27 +22,25 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		m.updatesModeField(updates),
 		ui.SeparatorFieldState("workspace-navigation", "Workspace"),
 		m.workspaceSwitchField(uiSettings),
-		ui.SeparatorFieldState("git", "Git"),
-		m.lfsConfirmField(uiSettings),
 		ui.SeparatorFieldState("model-switching", "Conversations"),
 		m.modelSwitchContextField(uiSettings),
 		m.agentStopField(uiSettings),
-		ui.SeparatorFieldState("session-clear", "Delete agent"),
-		m.applicationToggle("clear-keep-prompts", "Keep prompts", uiSettings.SessionClear.KeepPrompts, "Keep the agent’s prompts in the Prompts tab and composer history."),
-		m.applicationToggle("clear-keep-memory", "Keep learning", uiSettings.SessionClear.KeepMemory, "Keep memories, episodes and search entries from the agent."),
-		m.applicationToggle("clear-keep-board", "Keep Board log", uiSettings.SessionClear.KeepBoard, "Keep messages and reports that the agent and its subagents sent on the Board."),
+		ui.SeparatorFieldState("session-clear", "When you delete an agent"),
+		m.applicationToggle("clear-keep-prompts", "Keep its prompts", uiSettings.SessionClear.KeepPrompts, "They stay in Prompts and in the history of the prompt field."),
+		m.applicationToggle("clear-keep-memory", "Keep what it learned", uiSettings.SessionClear.KeepMemory, "Its memories stay for the other agents."),
+		m.applicationToggle("clear-keep-board", "Keep its Board messages", uiSettings.SessionClear.KeepBoard, "What it and its sub-agents wrote on the Board."),
 		ui.SeparatorFieldState("attachments", "Attachments"),
 		ui.SegmentedFieldState("attachment-open", "Open attachments in", []ui.FormOption{
 			{ID: setting.AttachmentOpenSystem, Label: "System app"},
 			{ID: setting.AttachmentOpenFileManager, Label: "File manager"},
 			{ID: setting.AttachmentOpenCrude, Label: "Crude"},
-		}, uiSettings.AttachmentOpenOrDefault(), "Crude uses terminal graphics when supported; otherwise a low-resolution preview."),
+		}, uiSettings.AttachmentOpenOrDefault(), "Without pictures in your terminal, Crude shows a low-resolution preview."),
 	)
 }
 
 func (m *Model) agentStopField(current setting.UI) *ui.FieldState {
-	return m.applicationToggle(fieldAgentStopConfirm, "Confirm stopping agents", !current.SkipAgentStopConfirmation,
-		"Ask before stopping a run with Esc or Stop current run.")
+	return m.applicationToggle(fieldAgentStopConfirm, "Ask before stopping", !current.SkipAgentStopConfirmation,
+		"Ask when Esc or Stop would end the work of an agent.")
 }
 
 func (m *Model) applicationToggle(id, label string, value bool, description string) *ui.FieldState {
@@ -53,35 +50,27 @@ func (m *Model) applicationToggle(id, label string, value bool, description stri
 	return ui.BoolFieldState(id, label, value, description)
 }
 
-func (m *Model) lfsConfirmField(current setting.UI) *ui.FieldState {
-	const label = "Confirm Git LFS tracking"
-	if m.Scope() != setting.ScopeApplication {
-		return &ui.FieldState{ID: fieldLFSConfirm, Label: label, Type: ui.FieldText, ReadOnly: true, Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
-	}
-	return ui.BoolFieldState(fieldLFSConfirm, label, !current.SkipLFSTrackConfirmation, "Ask before adding a file to Git LFS.")
-}
-
 func (m *Model) workspaceSwitchField(current setting.UI) *ui.FieldState {
-	const label = "Confirm switches"
+	const label = "Ask before switching"
 	if m.Scope() != setting.ScopeApplication {
 		return &ui.FieldState{ID: fieldWorkspaceSwitchConfirm, Label: label, Type: ui.FieldText, ReadOnly: true,
 			Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
 	}
 	return ui.BoolFieldState(fieldWorkspaceSwitchConfirm, label, !current.SkipWorkspaceSwitchConfirmation,
-		"Ask before opening another workspace. Crude still checks for unsaved work.")
+		"Crude always asks about unsaved work.")
 }
 
 func (m *Model) modelSwitchContextField(current setting.UI) *ui.FieldState {
-	const label = "Context when switching models"
+	const label = "When you change the model"
 	if m.Scope() != setting.ScopeApplication {
 		return &ui.FieldState{ID: fieldModelSwitchContext, Label: label, Type: ui.FieldText, ReadOnly: true,
 			Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
 	}
 	return ui.SegmentedFieldState(fieldModelSwitchContext, label, []ui.FormOption{
 		{ID: string(setting.ModelSwitchAsk), Label: "Ask first"},
-		{ID: string(setting.ModelSwitchCompact), Label: "Compact"},
-		{ID: string(setting.ModelSwitchKeep), Label: "Keep context"},
-	}, string(current.ModelSwitchContext.OrDefault()), "Choose what context to send after a model or connection change.")
+		{ID: string(setting.ModelSwitchCompact), Label: "Send a summary"},
+		{ID: string(setting.ModelSwitchKeep), Label: "Send the whole chat"},
+	}, string(current.ModelSwitchContext.OrDefault()), "What the new model gets to read of the chat. A summary uses fewer tokens.")
 }
 
 func (m *Model) updatesModeField(current setting.Updates) *ui.FieldState {
@@ -96,7 +85,7 @@ func (m *Model) updatesModeField(current setting.Updates) *ui.FieldState {
 		{ID: setting.UpdatesAutomatic, Label: "Automatically"},
 		{ID: setting.UpdatesNotify, Label: "Ask first"},
 		{ID: setting.UpdatesOff, Label: "Off"},
-	}, current.ModeOrDefault(), "Installed releases only. Off stops automatic checks. Restart when you choose.")
+	}, current.ModeOrDefault(), "You choose when to restart. Off stops the checks.")
 }
 
 // collectUpdates stores only a choice other than the default. A workspace can
@@ -120,7 +109,7 @@ func (m *Model) syncUpdatesScope() {
 	if confirm := m.fieldAt(catUI, fieldWorkspaceSwitchConfirm); confirm != nil {
 		*confirm = *m.workspaceSwitchField(m.layerBase.UI)
 	}
-	if lf := m.fieldAt(catUI, fieldLFSConfirm); lf != nil {
+	if lf := m.fieldAt(catGit, fieldLFSConfirm); lf != nil {
 		*lf = *m.lfsConfirmField(m.layerBase.UI)
 	}
 	if field := m.fieldAt(catUI, fieldModelSwitchContext); field != nil {

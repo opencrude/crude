@@ -363,19 +363,16 @@ func (m *Model) handleMouseClick(msg tea.MouseClickMsg) tea.Cmd {
 // The wheel browses the viewport, not the selection. The cursor may be
 // offscreen after a drag, and in a picker it is the confirmation target.
 func (m *Model) handleMouseWheel(msg tea.MouseWheelMsg) tea.Cmd {
-	delta := 3
-	switch msg.Button {
-	case tea.MouseWheelUp:
-		delta = -delta
-	case tea.MouseWheelDown:
-	default:
-		return nil
-	}
-	m.mu.Lock()
-	m.scrollOffset += delta
-	m.clampScrollRangeLocked(m.visibleHeight)
-	m.mu.Unlock()
+	m.ScrollBy(ui.MouseWheelEvent(msg).WheelDelta())
 	return nil
+}
+
+// ScrollBy moves the viewport by rows files without moving the cursor.
+func (m *Model) ScrollBy(rows int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.scrollOffset += rows
+	m.clampScrollRangeLocked(m.visibleHeight)
 }
 
 // ---------------------------------------------------------------------------

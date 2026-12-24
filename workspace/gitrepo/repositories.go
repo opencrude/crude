@@ -159,7 +159,7 @@ func (s *Service) exactRepository(path string, containing bool) *Service {
 		return service.(*Service)
 	}
 	service := New(path)
-	service.exact = true
+	service.exact, service.preferences = true, s.preferences
 	if containing {
 		// Default and explicit operations on the containing worktree must
 		// still serialize against each other (including background fetch).

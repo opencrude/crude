@@ -32,6 +32,8 @@ type Msg struct {
 	text     *pageText
 	opened   *openResult
 	found    *searchBatch
+	followed *followed
+	palette  *inkPictureResult
 	frame    uint64 // animation step, when not zero
 }
 
@@ -359,14 +361,20 @@ func (r *raster) prepare(ctx context.Context, protocol tea.ImageProtocol, cells 
 	}
 	pic := tilePixels{image: resource, pixels: r.pixels, stride: cells.X}
 	if resource != nil {
-		pic.markers = make([]string, cells.X*cells.Y)
-		for row := range cells.Y {
-			for col := range cells.X {
-				pic.markers[row*cells.X+col] = rendering.ImagePlaceholder(resource.ID(), row, col)
-			}
-		}
+		pic.markers = placeholders(resource, cells)
 	}
 	return pic, nil
+}
+
+// placeholders has the text of the cells that show a picture.
+func placeholders(resource *tea.TerminalImage, cells image.Point) []string {
+	markers := make([]string, cells.X*cells.Y)
+	for row := range cells.Y {
+		for col := range cells.X {
+			markers[row*cells.X+col] = rendering.ImagePlaceholder(resource.ID(), row, col)
+		}
+	}
+	return markers
 }
 
 // maxWholeDrawing is the largest drawing kept in one piece for every tile.

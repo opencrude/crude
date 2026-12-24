@@ -24,10 +24,11 @@ type ListItem struct {
 	Trailing    RowBadges
 	Icon        string
 	FilePath    string        // typed file identity for the default row's file icon
-	IconTone    SemanticColor // optional icon color in feature-owned row painters
+	IconTone    SemanticColor // optional icon color in touch rows and feature-owned row painters
 	Disabled    bool          // not activatable; skipped by keyboard nav
 	Header      bool          // section label; not selectable
 	Separator   bool          // divider row; not selectable
+	RuleAbove   bool          // the first touch row of a new group: a hairline stands on its top edge
 	Spacer      bool          // empty gap row; not selectable
 	Command     bool          // button-like row: activates on a single click, not a double
 	Active      bool          // resource currently open; independent of the browsing cursor
@@ -76,6 +77,7 @@ type ListRowPainter func(buf *surface.CellBuffer, x, y, width int, item ListItem
 // List is a uniform-height selectable list with shared Selection + Scroll models.
 type List struct {
 	Base
+	wheel            WheelRest
 	modelLayout      modelLayout
 	compact          bool
 	items            []ListItem
@@ -84,8 +86,14 @@ type List struct {
 	sel              *SelectionModel
 	scroll           *ScrollModel
 	pinnedBottomRows int // trailing items stay visible when the viewport can fit them
-	// rowStride is the lines each item takes (SetRowStride); 0 means 1.
-	rowStride        int
+	// rowStride is the lines each item takes (SetRowStride); 0 means 1, or
+	// touch rows for a finger.
+	rowStride int
+	// touch gives a finger native rows (LayoutContext.Touch): one touch
+	// target per item with the label centred and the detail below it.
+	touch            bool
+	touchFlush       bool // the list already stands on the phone margins
+	withDetail       bool
 	tokens           *TokenSet
 	activate         string // action ID on Enter/click
 	hoverIdx         int
@@ -98,14 +106,17 @@ type List struct {
 	headerInset      int // context menu section titles use the item label column
 	flatRows         bool
 	flushRows        bool
-	markStyle        RowMarkStyle
-	markable         int
-	defaultBgRole    SemanticColor
-	defaultBgSet     bool
-	contentWidth     int
-	widthGeneration  uint64
-	metricVersion    uint64
-	measured         bool
+	// centredRows paints each label on the middle line of its stride, so
+	// a touch row's press area is centred on its label (a phone sheet).
+	centredRows     bool
+	markStyle       RowMarkStyle
+	markable        int
+	defaultBgRole   SemanticColor
+	defaultBgSet    bool
+	contentWidth    int
+	widthGeneration uint64
+	metricVersion   uint64
+	measured        bool
 }
 
 // NewList creates a list (clamp navigation, not wrap).
@@ -218,6 +229,13 @@ func (l *List) replaceItems(items []ListItem) {
 	l.measured = false
 	l.itemsPublication++
 	l.items = items
+	l.withDetail = false
+	for _, item := range items {
+		if item.Detail != "" && !item.Header {
+			l.withDetail = true
+			break
+		}
+	}
 	l.markable = -1
 	l.marks.Retain(len(items), l.rowID)
 	l.sel.SetCount(len(items))
@@ -346,8 +364,55 @@ func (l *List) SetRowStride(rows int) {
 	}
 }
 
-// stride is the lines each item takes.
-func (l *List) stride() int { return max(1, l.rowStride) }
+// ClearRowStride gives the rows their own height again: one line, or a touch
+// target for a finger.
+func (l *List) ClearRowStride() {
+	if l.rowStride != 0 {
+		l.rowStride, l.measured = 0, false
+	}
+}
+
+// stride is the lines each item takes. Without an explicit stride a finger
+// gets one touch target per item: three lines, or four when items carry a
+// detail line.
+func (l *List) stride() int {
+	switch {
+	case l.rowStride > 0:
+		return l.rowStride
+	case l.touchRows() && l.withDetail:
+		return PhoneNotedRows
+	case l.touchRows():
+		return PhoneTargetRows
+	}
+	return 1
+}
+
+// touchRows reports native touch rows: a finger and no explicit stride.
+func (l *List) touchRows() bool { return l.touch && l.rowStride == 0 }
+
+// lineOf is the line of its item that a viewport row shows.
+func (l *List) lineOf(row int) int {
+	stride := l.stride()
+	if viewport := l.scroll.Viewport() * stride; row >= viewport {
+		return (row - viewport) % stride
+	}
+	return row % stride
+}
+
+func (l *List) paintGroupRules(buf *surface.CellBuffer, x, y int) {
+	if l.tokens == nil {
+		return
+	}
+	r := l.Bounds()
+	for row := 1; row < r.H; row++ {
+		if i := l.indexAtRow(row); i < 0 || i >= len(l.items) || !l.items[i].RuleAbove || l.lineOf(row) != 0 {
+			continue
+		}
+		for col := range r.W {
+			buf.WriteString(x+col, y+row, ruleTop, l.tokens.Color(ColorPopupDivider), buf.Get(x+col, y+row).BG, 0)
+		}
+	}
+}
 
 // SetRowPainter replaces the default label/detail painter for selectable rows.
 func (l *List) SetRowPainter(fn ListRowPainter) { l.rowPainter = fn }
@@ -435,7 +500,8 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 
 // Layout sets the scrollable row count and reserves room for pinned actions.
 func (l *List) Layout(ctx LayoutContext, r Rect) {
-	l.compact = ctx.Compact
+	l.compact = ctx.Compact && !ctx.Touch // a finger long-presses a row for its menu
+	l.touch, l.touchFlush = ctx.Touch, ctx.Phone() && ctx.DockInset > 0
 	l.SetBounds(r)
 	if l.pinnedBottomRows > 0 {
 		l.syncScrollGeometry()
@@ -489,21 +555,38 @@ func (l *List) indexAtRow(row int) int {
 
 // continuesRow reports a line below the first line of its item.
 func (l *List) continuesRow(row int) bool {
-	stride := l.stride()
-	if stride == 1 {
+	if l.stride() == 1 {
 		return false
 	}
-	if viewport := l.scroll.Viewport() * stride; row >= viewport {
-		return (row-viewport)%stride != 0
-	}
-	return row%stride != 0
+	return l.lineOf(row) != l.labelLine()
 }
 
+// labelLine is the line of an item's stride that carries its label: the
+// first, or the middle one with centred rows. A model row keeps its own
+// lines from the first.
+func (l *List) labelLine() int {
+	if l.centredRows && l.modelLayout.height == 0 {
+		return (l.stride() - 1) / 2
+	}
+	return 0
+}
+
+// headingLine is the line of a heading's stride that shows it. A touch row
+// puts it last, close to the rows it names.
+func (l *List) headingLine() int {
+	if l.touchRows() {
+		return l.stride() - 1
+	}
+	return l.labelLine()
+}
+
+// Paint draws the rows, then the hairlines between groups of touch rows.
 func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
 	r := l.Bounds()
 	if r.Empty() {
 		return
 	}
+	defer l.paintGroupRules(buf, originX+r.X, originY+r.Y)
 	for row := range r.H {
 		idx := l.indexAtRow(row)
 		y := originY + r.Y + row
@@ -517,6 +600,9 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		}
 		item := l.items[idx]
 		continued := l.continuesRow(row)
+		if item.Header {
+			continued = l.stride() > 1 && l.lineOf(row) != l.headingLine()
+		}
 		if continued && (item.Spacer || item.Separator || item.Header) {
 			if l.tokens != nil {
 				FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(l.rowBg()))
@@ -551,8 +637,22 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			if !bg.IsDefault() {
 				FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
 			}
-			inset := min(l.headerInset, max(0, r.W-1))
-			buf.WriteString(x+inset, y, rendering.TruncateVisual(item.Label, r.W-inset, "…"), fg, bg, 0)
+			inset, attr := min(l.headerInset, max(0, r.W-1)), cell.Attrs(0)
+			if l.touchRows() {
+				attr = cell.AttrBold // a phone section title
+				inset = 1
+				if l.touchFlush {
+					inset = 0
+				}
+			}
+			label := item.Label
+			if count := rendering.VisibleWidth(item.Detail); count > 0 && l.touchRows() {
+				// A phone has the count at the end, as its other lists do.
+				buf.WriteString(x+r.W-inset-count, y, item.Detail, fg, bg, 0)
+			} else if count > 0 {
+				label += " (" + item.Detail + ")"
+			}
+			buf.WriteString(x+inset, y, rendering.TruncateVisual(label, r.W-inset, "…"), fg, bg, attr)
 			continue
 		}
 		st := StateDefault
@@ -568,6 +668,13 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			st = StateSelected
 		} else if idx == l.hoverIdx {
 			st = StateHovered
+		}
+		if l.touchRows() {
+			l.paintTouchLine(buf, x, y, r.W, l.lineOf(row), item, st)
+			continue
+		}
+		if l.touch && item.model != nil && st != StateDisabled && !l.marks.Has(item.ID) {
+			st = StateDefault // a finger has no cursor to show
 		}
 		fg, bg := cell.NoColor, cell.NoColor
 		muted := cell.NoColor
@@ -629,6 +736,12 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			available -= badgeW + TableMinGap
 		}
 		if item.model != nil {
+			if l.touch {
+				attr = 0
+				if item.Active {
+					fg, attr = l.tokens.ResourceLabel(fg, false)
+				}
+			}
 			l.modelLayout.paint(buf, x+prefixW, y, 0, item.model, item.Label, fg, muted, bg, attr)
 		} else {
 			paintMenuDetail(buf, x+prefixW, y, available, item.Label, item.Detail, fg, muted, bg, attr)
@@ -636,22 +749,103 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	}
 }
 
-func (l *List) Handle(ctx EventContext, evt Event) EventResult {
-	if l.context == "" {
-		return l.handleRow(ctx, evt)
+// paintTouchLine paints one line of a touch row. The item is one touch
+// target: a rounded fill when marked, its label centred on the second line
+// and its detail, muted, on the third. A finger has no focus ring, so the
+// keyboard selection is not painted; marks still are.
+func (l *List) paintTouchLine(buf *surface.CellBuffer, x, y, w, line int, item ListItem, st ControlState) {
+	if l.tokens == nil {
+		return
 	}
-	before := l.sel.Index()
-	group := RowGroup[ListItem]{Marks: &l.marks, Action: l.context, Width: l.Bounds().W, Gutters: l.RowGutters(l.Bounds().W), Index: before, Rows: l.items, Key: l.rowID, At: l.indexAtRow, Select: l.SelectIndex}
-	if result, ok := group.Handle(ctx, evt); ok {
+	behind := l.rowBg()
+	bg := behind
+	if st == StateSelected && l.marks.Has(item.ID) {
+		bg = l.tokens.Color(ColorSelection)
+	}
+	stride := l.stride()
+	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(behind))
+	if bg != behind {
+		PaintRoundedRow(buf, x, y, w, line, stride, bg, behind)
+	}
+	fg, muted := l.tokens.Color(ColorFg), l.tokens.Color(ColorMuted)
+	if st == StateDisabled {
+		fg = muted
+	}
+	textX, textW := x+1, max(0, w-2)
+	if l.touchFlush {
+		textX, textW = x, w
+	}
+	icon, ink := item.Icon, muted
+	if icon == "" && item.FilePath != "" {
+		icon, ink = l.tokens.FileIcon(item.FilePath)
+	} else if item.IconTone != ColorFg {
+		ink = l.tokens.Color(item.IconTone)
+	}
+	prefixW := 0
+	if icon != "" {
+		prefixW = max(LargeIconCols, rendering.VisibleWidth(icon)) + 2 // the phone label column
+	}
+	explained := item.Detail != "" && stride > PhoneTargetRows
+	switch line {
+	case 1:
+		if icon != "" {
+			PaintIcon(buf, textX, y, icon, ink, bg, true, explained)
+		}
+		available := textW - prefixW
+		if badges, badgeW := item.Trailing.Fit(available - 5 - TableMinGap); badgeW > 0 {
+			buf.WriteString(textX+textW-badgeW, y, badges, muted, bg, 0)
+			available -= badgeW + TableMinGap
+		}
+		attr := cell.Attrs(0)
+		if item.Detail != "" {
+			attr = cell.AttrBold
+		}
+		if item.Active {
+			fg, attr = l.tokens.ResourceLabel(fg, false)
+		}
+		buf.WriteString(textX+prefixW, y, rendering.TruncateVisual(item.Label, max(0, available), "…"), fg, bg, attr)
+		if explained {
+			LeadTitle(buf, textX+prefixW, y, textX+textW)
+		}
+	case 2:
+		if explained {
+			buf.WriteString(textX+prefixW, y, rendering.TruncateVisual(item.Detail, max(0, textW-prefixW), "…"), muted, bg, 0)
+			LeadNote(buf, textX+prefixW, y, textX+textW)
+		}
+	}
+}
+
+// Handle processes the checks and the menu of a row first (SetRowActions),
+// then the browsing cursor.
+func (l *List) Handle(ctx EventContext, evt Event) EventResult {
+	if result, ok := l.HandleGroup(ctx, evt); ok {
 		return result
 	}
+	before := l.sel.Index()
 	result := l.handleRow(ctx, evt)
-	if evt.IsKey() && evt.Key.Mod.Contains(tea.ModShift) && before != l.sel.Index() {
-		l.marks.Extend(len(l.items), before, l.sel.Index(), l.rowID)
+	if l.context != "" && evt.IsKey() && evt.Key.Mod.Contains(tea.ModShift) && before != l.sel.Index() {
+		l.ExtendGroup(before)
 		result.Invalidate |= InvalidateLayout
 	}
 	return result
 }
+
+// HandleGroup lets an owner that moves the cursor itself process the checks
+// and the row menu first.
+func (l *List) HandleGroup(ctx EventContext, evt Event) (EventResult, bool) {
+	if l.context == "" {
+		return EventResult{}, false
+	}
+	return RowGroup[ListItem]{Marks: &l.marks, Action: l.context, Width: l.Bounds().W, Gutters: l.RowGutters(l.Bounds().W), Index: l.sel.Index(), Rows: l.items, Key: l.rowID, At: l.indexAtRow, Select: l.SelectIndex}.Handle(ctx, evt)
+}
+
+// ExtendGroup applies Shift navigation from the row before to the cursor.
+func (l *List) ExtendGroup(before int) {
+	if l.context != "" {
+		l.marks.Extend(len(l.items), before, l.sel.Index(), l.rowID)
+	}
+}
+
 func (l *List) handleRow(ctx EventContext, evt Event) EventResult {
 	switch evt.Kind {
 	case EventKey:
@@ -759,12 +953,8 @@ func (l *List) handleRow(ctx EventContext, evt Event) EventResult {
 			}
 		}
 	case EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			l.scroll.ScrollBy(-l.scroll.wheelStep())
-		case tea.MouseWheelDown:
-			l.scroll.ScrollBy(l.scroll.wheelStep())
-		}
+		step := l.scroll.wheelStep()
+		l.scroll.ScrollBy(min(step, max(-step, l.wheel.Items(evt, l.stride()))))
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	}
 	return EventResult{}

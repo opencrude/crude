@@ -28,6 +28,16 @@ type ApprovalRequired struct {
 	Request    Request
 	Descriptor Descriptor
 	Token      string
+	Prompt     ApprovalPrompt
+}
+
+// ApprovalPrompt is what the owner wants the person to read instead of the
+// bare arguments. It is not part of the authorized intent.
+type ApprovalPrompt struct {
+	Operation string // one word, for example Push
+	Question  string
+	Subject   string // what the person decides about
+	Reason    string
 }
 
 func NewApproval(request Request, descriptor Descriptor) *ApprovalRequired {
@@ -49,8 +59,15 @@ func (a *ApprovalRequired) CapabilityApproval() (string, string) {
 }
 
 func (a *ApprovalRequired) Evidence() map[string]any {
-	return map[string]any{"phase": "control", "token": a.Token, "command": a.Request.CommandID,
+	evidence := map[string]any{"phase": "control", "token": a.Token, "command": a.Request.CommandID,
 		"effect": a.Descriptor.Effect, "target": a.Request.Target, "preconditions": a.Request.Preconditions, "input": a.Request.Input}
+	if a.Descriptor.PersonDecides {
+		evidence["person_decides"] = true
+	}
+	if a.Prompt != (ApprovalPrompt{}) {
+		evidence["prompt"] = a.Prompt
+	}
+	return evidence
 }
 
 func (a *ApprovalRequired) CapabilityApprovalContext(ctx context.Context) context.Context {
@@ -65,5 +82,6 @@ func (a *ApprovalRequired) CapabilityApprovalContextFor(ctx context.Context, ori
 // attributed caller current or replace the owner's effect-time fences.
 func (a *ApprovalRequired) Authorized(ctx context.Context) (string, bool) {
 	value, ok := ctx.Value(authorizationKey{}).(authorization)
-	return value.origin, ok && value.token == a.Token && (value.origin == "human" || value.origin == "reviewer" || value.origin == "yolo")
+	automatic := !a.Descriptor.PersonDecides && (value.origin == "reviewer" || value.origin == "yolo")
+	return value.origin, ok && value.token == a.Token && (value.origin == "human" || automatic)
 }

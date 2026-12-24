@@ -57,7 +57,7 @@ func TestFollowupVisualAcceptance(t *testing.T) {
 		app.syncAgentMessages("agent", false)
 	case "thinking", "thinking-raw":
 		app.AddOrchestrator("agent")
-		app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1}})
+		app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "test-model"}})
 		var trace strings.Builder
 		for i := range 40 {
 			fmt.Fprintf(&trace, "Paragraph %02d holds evidence.\n\n", i)

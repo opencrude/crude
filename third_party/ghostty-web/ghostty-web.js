@@ -841,7 +841,12 @@ class P {
    * @returns true if printable character
    */
   isPrintableCharacter(A) {
-    return A.ctrlKey && !A.altKey || A.altKey && !A.ctrlKey || A.metaKey ? !1 : A.key.length === 1;
+    if (A.key.length !== 1 || A.metaKey)
+      return !1;
+    if (A.getModifierState && A.getModifierState("AltGraph"))
+      return !0;
+    // Ctrl+Alt is AltGr on some systems: a sign that is not ASCII is text.
+    return A.ctrlKey && A.altKey ? A.key > "~" && !/Mac|iPhone|iPad/.test(navigator.platform) : !A.ctrlKey && !A.altKey;
   }
   /**
    * Handle keydown event
@@ -945,7 +950,7 @@ class P {
         const w = this.getModeCallback(1);
         this.encoder.setOption(H.CURSOR_KEY_APPLICATION, w);
       }
-      const C = A.key.length === 1 && A.key.charCodeAt(0) < 128 ? A.key.toLowerCase() : void 0, I = this.encoder.encode({
+      const C = A.key.length === 1 && A.key.charCodeAt(0) < 128 ? A.key.toLowerCase() : /^Key[A-Z]$/.test(A.code) ? A.code[3].toLowerCase() : void 0, I = this.encoder.encode({
         action: E,
         key: B,
         mods: g,
@@ -1364,7 +1369,8 @@ class $ {
     const B = document.createElement("canvas").getContext("2d");
     B.font = `${this.fontSize}px ${this.fontFamily}`;
     const g = B.measureText("M"), r = window.devicePixelRatio || 1, E = Math.ceil(g.width * r) / r, C = g.actualBoundingBoxAscent || this.fontSize * 0.8, I = g.actualBoundingBoxDescent || this.fontSize * 0.2, D = Math.ceil((Math.ceil(C + I) + 2) * r) / r, i = Math.ceil(C) + 1;
-    return { width: E, height: D, baseline: i };
+    // Crude: a pill is as tall as a row, but centred on the capitals.
+    return { width: E, height: D, baseline: i, pillShift: Math.round((i - C / 2 - D / 2) * r) / r };
   }
   /**
    * Remeasure font metrics (call after font loads or changes)
@@ -1382,11 +1388,19 @@ class $ {
   // Canvas Sizing
   // ==========================================================================
   /**
+   * Crude: a CSS length as whole device pixels, the only size a canvas can
+   * have. A fraction such as 1974.0000000000002 never equals the canvas size,
+   * and render would resize and redraw everything on every frame.
+   */
+  devicePixels(A) {
+    return Math.round(A * this.devicePixelRatio);
+  }
+  /**
    * Resize canvas to fit terminal dimensions
    */
   resize(A, B) {
     const g = A * this.metrics.width, E = B * this.metrics.height;
-    this.canvas.style.width = `${g}px`, this.canvas.style.height = `${E}px`, this.canvas.width = g * this.devicePixelRatio, this.canvas.height = E * this.devicePixelRatio, this.ctx.scale(this.devicePixelRatio, this.devicePixelRatio), this.ctx.textBaseline = "alphabetic", this.ctx.textAlign = "left", this.ctx.fillStyle = this.theme.background, this.ctx.fillRect(0, 0, g, E);
+    this.canvas.style.width = `${g}px`, this.canvas.style.height = `${E}px`, this.canvas.width = this.devicePixels(g), this.canvas.height = this.devicePixels(E), this.ctx.scale(this.devicePixelRatio, this.devicePixelRatio), this.ctx.textBaseline = "alphabetic", this.ctx.textAlign = "left", this.ctx.fillStyle = this.theme.background, this.ctx.fillRect(0, 0, g, E);
   }
   // ==========================================================================
   // Main Rendering
@@ -1398,18 +1412,17 @@ class $ {
     var U;
     this.currentBuffer = A;
     const I = A.getCursor(), D = A.getDimensions(), i = E ? E.getScrollbackLength() : 0;
-    (U = A.needsFullRedraw) != null && U.call(A) && (B = !0), (this.canvas.width !== D.cols * this.metrics.width * this.devicePixelRatio || this.canvas.height !== D.rows * this.metrics.height * this.devicePixelRatio) && (this.resize(D.cols, D.rows), B = !0), g !== this.lastViewportY && (B = !0, this.lastViewportY = g);
-    const s = I.x !== this.lastCursorPosition.x || I.y !== this.lastCursorPosition.y;
-    if (s || this.cursorBlink) {
-      if (!B && !A.isRowDirty(I.y)) {
-        const t = A.getLine(I.y);
-        t && this.renderLine(t, I.y, D.cols);
-      }
-      if (s && this.lastCursorPosition.y !== I.y && !B && !A.isRowDirty(this.lastCursorPosition.y)) {
-        const t = A.getLine(this.lastCursorPosition.y);
-        t && this.renderLine(t, this.lastCursorPosition.y, D.cols);
-      }
-    }
+    (U = A.needsFullRedraw) != null && U.call(A) && (B = !0), (this.canvas.width !== this.devicePixels(D.cols * this.metrics.width) || this.canvas.height !== this.devicePixels(D.rows * this.metrics.height)) && (this.resize(D.cols, D.rows), B = !0), g !== this.lastViewportY && (B = !0, this.lastViewportY = g);
+    // Crude: read the screen once for each frame that draws; getLine reads all
+    // of it for every row. The font of the context is unknown after a resize.
+    let V;
+    const R = [], L = (t) => t < 0 || t >= D.rows ? null : R[t] ??= (V ??= A.getViewport()).slice(t * D.cols, (t + 1) * D.cols);
+    this.fontStyle = -1;
+    // Crude: draw the cursor's row again only when the cursor moved, blinked
+    // or appeared. Upstream draws it on every frame while blinking is on.
+    const l = g === 0 && I.visible && this.cursorVisible;
+    const s = I.x !== this.lastCursorPosition.x || I.y !== this.lastCursorPosition.y, u = s || l !== this.lastCursorShown;
+    this.lastCursorShown = l;
     const N = this.selectionManager && this.selectionManager.hasSelection(), k = /* @__PURE__ */ new Set();
     if (this.currentSelectionCoords = N ? this.selectionManager.getSelectionCoords() : null, this.currentSelectionCoords) {
       const t = this.currentSelectionCoords;
@@ -1460,6 +1473,19 @@ class $ {
     const G = /* @__PURE__ */ new Set();
     for (let t = 0; t < D.rows; t++)
       (g > 0 ? !0 : B || A.isRowDirty(t) || k.has(t) || M.has(t)) && (G.add(t), t > 0 && G.add(t - 1), t < D.rows - 1 && G.add(t + 1));
+    // Crude: how many rows changed; the cursor's rows do not count.
+    this.drawnRows = G.size;
+    u && (G.add(I.y), G.add(this.lastCursorPosition.y));
+    // Crude: text with a lead reaches into the row beside it (leadOf), so
+    // both rows draw together.
+    if (g === 0 && G.size > 0 && G.size < D.rows) {
+      const F = [], S = (t) => F[t] ??= this.rowLeads(L(t));
+      for (let t = 0; t < D.rows - 1; t++)
+        G.has(t) && !G.has(t + 1) && (S(t) & 2 || S(t + 1) & 1) && G.add(t + 1);
+      for (let t = D.rows - 1; t > 0; t--)
+        G.has(t) && !G.has(t - 1) && (S(t) & 1 || S(t - 1) & 2) && G.add(t - 1);
+    }
+    const T = [];
     for (let t = 0; t < D.rows; t++) {
       if (!G.has(t))
         continue;
@@ -1470,13 +1496,20 @@ class $ {
           c = E.getScrollbackLine(F);
         } else {
           const F = g > 0 ? t - Math.floor(g) : t;
-          c = A.getLine(F);
+          c = L(F);
         }
       else
-        c = A.getLine(t);
-      c && this.renderLine(c, t, D.cols);
+        c = L(t);
+      // Crude: every background comes before every text, so that text with a
+      // lead shows on the row beside it.
+      c && (this.renderLineBackground(c, t, D.cols), T.push([c, t]));
     }
-    g === 0 && I.visible && this.cursorVisible && this.renderCursor(I.x, I.y), E && C > 0 && this.renderScrollbar(g, i, D.rows, C), this.lastCursorPosition = { x: I.x, y: I.y }, A.clearDirty();
+    for (const [t, c] of T)
+      this.renderLineText(t, c);
+    l && (u || G.has(I.y)) && this.renderCursor(I.x, I.y), E && C > 0 && this.renderScrollbar(g, i, D.rows, C), this.lastCursorPosition = { x: I.x, y: I.y }, A.clearDirty();
+    // Crude: report whether any row changed, so the terminal can fire
+    // onRender.
+    return this.drawnRows > 0;
   }
   /**
    * Render a single line using two-pass approach:
@@ -1489,31 +1522,90 @@ class $ {
    * and text in a single pass (cell by cell), the background of cell N would
    * cover any left-extending portions of graphemes from cell N-1.
    */
-  renderLine(A, B, g) {
+  renderLineBackground(A, B, g) {
     const E = B * this.metrics.height;
     this.ctx.fillStyle = this.theme.background, this.ctx.fillRect(0, E, g * this.metrics.width, this.metrics.height);
-    for (let C = 0; C < A.length; C++) {
+    // Crude: one rectangle for each run of cells with the same background.
+    let D = 0, i = -1;
+    for (let C = 0; C <= A.length; C++) {
       const I = A[C];
-      I.width !== 0 && this.renderCellBackground(I, C, B);
+      if (I && I.width === 0) continue;
+      const w = I ? this.cellBackground(I, C, B) : -1;
+      if (w === i) continue;
+      i !== -1 && (this.ctx.fillStyle = i === -2 ? this.theme.selectionBackground : this.rgbToCSS(i >> 16, i >> 8 & 255, i & 255), this.ctx.fillRect(D * this.metrics.width, E, (C - D) * this.metrics.width, this.metrics.height));
+      D = C, i = w;
     }
+  }
+  renderLineText(A, B) {
+    this.drawPills(A, B * this.metrics.height);
+    let lead = null;
     for (let C = 0; C < A.length; C++) {
       const I = A[C];
-      I.width !== 0 && this.renderCellText(I, C, B);
+      if (I.codepoint >= 0x10f100 && I.codepoint <= 0x10f2ff) {
+        lead = this.leadOf(I, C);
+        continue;
+      }
+      this.lead = lead && C <= lead.end && I.codepoint < 0x10f000 && I.bg_r === lead.r && I.bg_g === lead.g && I.bg_b === lead.b ? lead.shift : 0;
+      // Crude: a large icon mark (U+10F010-U+10F01F) after a glyph means
+      // the page draws that glyph large over both cells; draw neither.
+      const N = A[C + 1];
+      I.width !== 0 && !this.pillEnds?.has(C) && !(N && N.codepoint >= 0x10f010 && N.codepoint <= 0x10f01f) && this.renderCellText(I, C, B);
+    }
+    this.lead = 0;
+  }
+  /**
+   * Crude: a lead mark (U+10F100 + n, U+10F200 + n) in the blank cell before a
+   * text moves the text of the next n cells on its background a quarter of a
+   * row up or down. A title and the line that explains it so get half a row
+   * between them, a step that whole rows do not have.
+   */
+  leadOf(A, B) {
+    const up = A.codepoint < 0x10f200;
+    return { end: B + (A.codepoint & 255), r: A.bg_r, g: A.bg_g, b: A.bg_b, shift: (up ? -1 : 1) * Math.round(this.metrics.height * this.devicePixelRatio / 4) / this.devicePixelRatio };
+  }
+  /** Crude: 1 when a row has text that is moved up, 2 for down, 3 for both. */
+  rowLeads(A) {
+    let f = 0;
+    if (A) for (const c of A) c.codepoint >= 0x10f100 && c.codepoint <= 0x10f2ff && (f |= c.codepoint < 0x10f200 ? 1 : 2);
+    return f;
+  }
+  /**
+   * Crude: draw each one-row pill of a row (U+25D6, cells on the pill's
+   * color, U+25D7) as one shape around its text. The row's own box is not
+   * centred on the text: it leaves room for descenders.
+   */
+  drawPills(A, y) {
+    this.pillEnds = null;
+    const ctx = this.ctx, w = this.metrics.width, h = this.metrics.height;
+    const css = (r, g, b) => (r | g | b) ? this.rgbToCSS(r, g, b) : this.theme.background;
+    for (let a = 0; a < A.length; a++) {
+      const I = A[a];
+      if (I.codepoint !== 0x25d6) continue;
+      let b = a + 1;
+      while (b < A.length && A[b].codepoint !== 0x25d7 && (A[b].width === 0 || A[b].bg_r === I.fg_r && A[b].bg_g === I.fg_g && A[b].bg_b === I.fg_b)) b++;
+      if (b >= A.length || A[b].codepoint !== 0x25d7) continue;
+      const N = A[b];
+      ctx.fillStyle = css(I.bg_r, I.bg_g, I.bg_b), ctx.fillRect(a * w, y, (b - a) * w, h);
+      ctx.fillStyle = css(N.bg_r, N.bg_g, N.bg_b), ctx.fillRect(b * w, y, w, h);
+      ctx.fillStyle = this.rgbToCSS(I.fg_r, I.fg_g, I.fg_b);
+      ctx.beginPath();
+      ctx.roundRect(a * w, y + this.metrics.pillShift, (b + 1 - a) * w, h, h / 2);
+      ctx.fill();
+      (this.pillEnds ??= new Set()).add(a).add(b);
+      a = b;
     }
   }
   /**
-   * Render a cell's background only (Pass 1 of two-pass rendering)
-   * Selection highlighting is integrated here to avoid z-order issues with
-   * complex glyphs (like Devanagari) that extend outside their cell bounds.
+   * A cell's background for pass 1: 0xRRGGBB, -1 for the terminal's own
+   * background and -2 for the selection. Selection highlighting is integrated
+   * here to avoid z-order issues with complex glyphs (like Devanagari) that
+   * extend outside their cell bounds.
    */
-  renderCellBackground(A, B, g) {
-    const E = B * this.metrics.width, C = g * this.metrics.height, I = this.metrics.width * A.width;
-    if (this.isInSelection(B, g)) {
-      this.ctx.fillStyle = this.theme.selectionBackground, this.ctx.fillRect(E, C, I, this.metrics.height);
-      return;
-    }
-    let i = A.bg_r, w = A.bg_g, s = A.bg_b;
-    A.flags & e.INVERSE && (i = A.fg_r, w = A.fg_g, s = A.fg_b), i === 0 && w === 0 && s === 0 || (this.ctx.fillStyle = this.rgbToCSS(i, w, s), this.ctx.fillRect(E, C, I, this.metrics.height));
+  cellBackground(A, B, g) {
+    if (this.isInSelection(B, g))
+      return -2;
+    const E = A.flags & e.INVERSE;
+    return ((E ? A.fg_r : A.bg_r) << 16 | (E ? A.fg_g : A.bg_g) << 8 | (E ? A.fg_b : A.bg_b)) || -1;
   }
   /**
    * Render a cell's text and decorations (Pass 2 of two-pass rendering)
@@ -1521,12 +1613,16 @@ class $ {
    */
   renderCellText(A, B, g) {
     var k;
-    const E = B * this.metrics.width, C = g * this.metrics.height, I = this.metrics.width * A.width;
+    const E = B * this.metrics.width, C = g * this.metrics.height + (this.lead || 0), I = this.metrics.width * A.width;
     if (A.flags & e.INVISIBLE)
       return;
+    // Crude: a blank cell without a line under or through it draws nothing.
+    if ((A.codepoint === 0 || A.codepoint === 32) && A.grapheme_len === 0 && !(A.flags & (e.UNDERLINE | e.STRIKETHROUGH)) && A.hyperlink_id === 0 && !this.hoveredLinkRange)
+      return;
     const D = this.isInSelection(B, g);
-    let i = "";
-    if (A.flags & e.ITALIC && (i += "italic "), A.flags & e.BOLD && (i += "bold "), this.ctx.font = `${i}${this.fontSize}px ${this.fontFamily}`, D)
+    // Crude: set the font only when it changes; the browser parses each one.
+    const f0 = A.flags & (e.ITALIC | e.BOLD);
+    if (f0 !== this.fontStyle && (this.fontStyle = f0, this.ctx.font = `${f0 & e.ITALIC ? "italic " : ""}${f0 & e.BOLD ? "bold " : ""}${this.fontSize}px ${this.fontFamily}`), D)
       this.ctx.fillStyle = this.theme.selectionForeground;
     else {
       let M = A.fg_r, a = A.fg_g, h = A.fg_b;
@@ -1535,7 +1631,7 @@ class $ {
     A.flags & e.FAINT && (this.ctx.globalAlpha = 0.5);
     const w = E, s = C + this.metrics.baseline;
     let N;
-    if (A.grapheme_len > 0 && ((k = this.currentBuffer) != null && k.getGraphemeString) ? N = this.currentBuffer.getGraphemeString(g, B) : N = String.fromCodePoint(A.codepoint || 32), this.ctx.fillText(N, w, s), A.flags & e.FAINT && (this.ctx.globalAlpha = 1), A.flags & e.UNDERLINE) {
+    if (A.grapheme_len > 0 && ((k = this.currentBuffer) != null && k.getGraphemeString) ? N = this.currentBuffer.getGraphemeString(g, B) : N = String.fromCodePoint(A.codepoint || 32), (this.drawShape(A, E, C, I) || this.ctx.fillText(N, w, s)), A.flags & e.FAINT && (this.ctx.globalAlpha = 1), A.flags & e.UNDERLINE) {
       const M = C + this.metrics.baseline + 2;
       this.ctx.strokeStyle = this.ctx.fillStyle, this.ctx.lineWidth = 1, this.ctx.beginPath(), this.ctx.moveTo(E, M), this.ctx.lineTo(E + I, M), this.ctx.stroke();
     }
@@ -1554,6 +1650,161 @@ class $ {
         this.ctx.strokeStyle = "#4A90E2", this.ctx.lineWidth = 1, this.ctx.beginPath(), this.ctx.moveTo(E, h), this.ctx.lineTo(E + I, h), this.ctx.stroke();
       }
     }
+  }
+  /**
+   * Crude: draw block elements, box drawing, half circles and Crude's
+   * rounded-corner pieces as exact shapes on whole device pixels, as native
+   * Ghostty does. Font glyphs leave seams between cells and rows.
+   * Returns true when the cell was drawn here.
+   */
+  drawShape(A, x, y, w) {
+    const cp = A.codepoint;
+    // A large icon mark, or a Kitty image placeholder with its row and column
+    // marks: the page draws both over the terminal. Drawing the placeholder
+    // here would leave boxes and combining marks around the picture.
+    if (cp >= 0x10f010 && cp <= 0x10f2ff || cp === 0x10eeee) return !0;
+    if (!(cp >= 0x2500 && cp <= 0x259f) && cp !== 0x25d6 && cp !== 0x25d7 && !(cp >= 0x10f000 && cp <= 0x10f003) && cp !== 0x10f006) return !1;
+    if (A.grapheme_len > 0) return !1;
+    const ctx = this.ctx, h = this.metrics.height, r = this.devicePixelRatio || 1;
+    const px = (v) => Math.round(v * r) / r;
+    const fill = (fx, fy, fw, fh) => {
+      const x0 = px(x + fx), y0 = px(y + fy);
+      ctx.fillRect(x0, y0, px(x + fx + fw) - x0, px(y + fy + fh) - y0);
+    };
+    if (cp >= 0x2580 && cp <= 0x259f) return this.drawBlock(cp, w, h, fill);
+    if (cp === 0x10f006) return fill(0, 0, w, Math.max(1, Math.round(r)) / r), !0; // a hairline on the top edge
+    if (cp === 0x25d6 || cp === 0x25d7) {
+      ctx.beginPath();
+      ctx.ellipse(cp === 0x25d6 ? px(x + w) : px(x), y + h / 2, w, h / 2, 0, cp === 0x25d6 ? Math.PI / 2 : -Math.PI / 2, cp === 0x25d6 ? Math.PI * 1.5 : Math.PI / 2);
+      ctx.closePath();
+      ctx.fill();
+      return !0;
+    }
+    if (cp >= 0x10f000) {
+      // A rounded corner: the cell is the shape's color except outside a
+      // quarter circle of one cell width at the named corner.
+      const rad = Math.min(w, h);
+      const left = cp === 0x10f000 || cp === 0x10f002, top = cp === 0x10f000 || cp === 0x10f001;
+      const x0 = px(x), y0 = px(y), x1 = px(x + w), y1 = px(y + h);
+      const cx = left ? x0 + rad : x1 - rad, cy = top ? y0 + rad : y1 - rad;
+      ctx.beginPath();
+      if (top) {
+        ctx.moveTo(left ? x1 : x0, y0);
+        ctx.lineTo(cx, y0);
+        ctx.arc(cx, cy, rad, -Math.PI / 2, left ? Math.PI : 0, left);
+        ctx.lineTo(left ? x0 : x1, y1);
+        ctx.lineTo(left ? x1 : x0, y1);
+      } else {
+        ctx.moveTo(left ? x1 : x0, y1);
+        ctx.lineTo(cx, y1);
+        ctx.arc(cx, cy, rad, Math.PI / 2, left ? Math.PI : 0, !left);
+        ctx.lineTo(left ? x0 : x1, y0);
+        ctx.lineTo(left ? x1 : x0, y0);
+      }
+      ctx.closePath();
+      ctx.fill();
+      return !0;
+    }
+    return this.drawBox(cp, x, y, w, h, px);
+  }
+  drawBlock(cp, w, h, fill) {
+    const ctx = this.ctx;
+    if (cp === 0x2580) fill(0, 0, w, h / 2);
+    else if (cp >= 0x2581 && cp <= 0x2588) { const n = cp - 0x2580; fill(0, h - h * n / 8, w, h * n / 8); }
+    else if (cp >= 0x2589 && cp <= 0x258f) fill(0, 0, w * (0x2590 - cp) / 8, h);
+    else if (cp === 0x2590) fill(w / 2, 0, w / 2, h);
+    else if (cp >= 0x2591 && cp <= 0x2593) {
+      const a = ctx.globalAlpha;
+      ctx.globalAlpha = a * (cp - 0x2590) / 4;
+      fill(0, 0, w, h);
+      ctx.globalAlpha = a;
+    } else if (cp === 0x2594) fill(0, 0, w, h / 8);
+    else if (cp === 0x2595) fill(w - w / 8, 0, w / 8, h);
+    else {
+      // Quadrants: upper left, upper right, lower left, lower right.
+      const q = { 0x2596: 4, 0x2597: 8, 0x2598: 1, 0x2599: 13, 0x259a: 9, 0x259b: 7, 0x259c: 11, 0x259d: 2, 0x259e: 6, 0x259f: 14 }[cp] || 0;
+      if (q & 1) fill(0, 0, w / 2, h / 2);
+      if (q & 2) fill(w / 2, 0, w / 2, h / 2);
+      if (q & 4) fill(0, h / 2, w / 2, h / 2);
+      if (q & 8) fill(w / 2, h / 2, w / 2, h / 2);
+    }
+    return !0;
+  }
+  drawBox(cp, x, y, w, h, px) {
+    // Weights of the four arms (up, right, down, left): 1 light, 2 heavy,
+    // 3 double. Rounded corners and dashes have their own drawing.
+    const ctx = this.ctx, r = this.devicePixelRatio || 1;
+    const light = Math.max(1, Math.round(r)) / r, heavy = light * 2;
+    const cx = px(x + w / 2), cy = px(y + h / 2);
+    const L = { 0x2500: '0101', 0x2501: '0202', 0x2502: '1010', 0x2503: '2020', 0x250c: '0110', 0x250d: '0120', 0x250e: '0210', 0x250f: '0220',
+      0x2510: '0011', 0x2511: '0012', 0x2512: '0021', 0x2513: '0022', 0x2514: '1100', 0x2515: '1200', 0x2516: '2100', 0x2517: '2200',
+      0x2518: '1001', 0x2519: '1002', 0x251a: '2001', 0x251b: '2002', 0x251c: '1110', 0x251d: '1210', 0x251e: '2110', 0x251f: '1120',
+      0x2520: '2120', 0x2521: '2210', 0x2522: '1220', 0x2523: '2220', 0x2524: '1011', 0x2525: '1012', 0x2526: '2011', 0x2527: '1021',
+      0x2528: '2021', 0x2529: '2012', 0x252a: '1022', 0x252b: '2022', 0x252c: '0111', 0x252d: '0112', 0x252e: '0211', 0x252f: '0212',
+      0x2530: '0121', 0x2531: '0122', 0x2532: '0221', 0x2533: '0222', 0x2534: '1101', 0x2535: '1102', 0x2536: '1201', 0x2537: '1202',
+      0x2538: '2101', 0x2539: '2102', 0x253a: '2201', 0x253b: '2202', 0x253c: '1111', 0x253d: '1112', 0x253e: '1211', 0x253f: '1212',
+      0x2540: '2111', 0x2541: '1121', 0x2542: '2121', 0x2543: '2112', 0x2544: '2211', 0x2545: '1122', 0x2546: '1221', 0x2547: '2212',
+      0x2548: '1222', 0x2549: '2122', 0x254a: '2221', 0x254b: '2222', 0x2550: '0303', 0x2551: '3030', 0x2552: '0130', 0x2553: '0310',
+      0x2554: '0330', 0x2555: '0013', 0x2556: '0031', 0x2557: '0033', 0x2558: '1300', 0x2559: '3100', 0x255a: '3300', 0x255b: '1003',
+      0x255c: '3001', 0x255d: '3003', 0x255e: '1310', 0x255f: '3130', 0x2560: '3330', 0x2561: '1013', 0x2562: '3031', 0x2563: '3033',
+      0x2564: '0313', 0x2565: '0131', 0x2566: '0333', 0x2567: '1303', 0x2568: '3101', 0x2569: '3303', 0x256a: '1313', 0x256b: '3131',
+      0x256c: '3333', 0x2574: '0001', 0x2575: '1000', 0x2576: '0100', 0x2577: '0010', 0x2578: '0002', 0x2579: '2000', 0x257a: '0200',
+      0x257b: '0020', 0x257c: '0201', 0x257d: '1020', 0x257e: '0102', 0x257f: '2010' }[cp];
+    if (L) {
+      const arms = L.split('').map(Number);
+      const any = (k) => arms.includes(k);
+      const thick = (k) => (k === 2 ? heavy : light);
+      // A crossing reaches the far edge of the widest crossing stroke.
+      const vw = Math.max(arms[0] === 3 || arms[2] === 3 ? light * 3 : thick(Math.max(arms[0], arms[2])), 0);
+      const hw = Math.max(arms[1] === 3 || arms[3] === 3 ? light * 3 : thick(Math.max(arms[1], arms[3])), 0);
+      const seg = (k, x0, y0, x1, y1, vertical) => {
+        if (!k) return;
+        if (k === 3) {
+          const o = light;
+          if (vertical) { ctx.fillRect(px(x0 - o - light / 2), y0, light, y1 - y0); ctx.fillRect(px(x0 + o - light / 2), y0, light, y1 - y0); }
+          else { ctx.fillRect(x0, px(y0 - o - light / 2), x1 - x0, light); ctx.fillRect(x0, px(y0 + o - light / 2), x1 - x0, light); }
+          return;
+        }
+        // An odd number of device pixels cannot be centred on a pixel edge:
+        // a line starts on a whole pixel, or its edges blur.
+        const t = thick(k);
+        if (vertical) ctx.fillRect(px(x0 - t / 2), y0, t, y1 - y0);
+        else ctx.fillRect(x0, px(y0 - t / 2), x1 - x0, t);
+      };
+      seg(arms[0], cx, px(y), cx, cy + (arms[2] || any(1) || any(2) || any(3) ? hw / 2 : 0), !0);
+      seg(arms[2], cx, cy - (arms[0] || any(1) || any(2) || any(3) ? hw / 2 : 0), cx, px(y + h), !0);
+      seg(arms[3], px(x), cy, cx + (arms[1] || arms[0] || arms[2] ? vw / 2 : 0), cy, !1);
+      seg(arms[1], cx - (arms[3] || arms[0] || arms[2] ? vw / 2 : 0), cy, px(x + w), cy, !1);
+      return !0;
+    }
+    if (cp >= 0x256d && cp <= 0x2570) {
+      // Rounded corners: an arc that meets the straight lines at the cell centre.
+      const rad = Math.min(w, h) / 2;
+      ctx.save();
+      ctx.lineWidth = light;
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.beginPath();
+      const right = cp === 0x256d || cp === 0x2570, down = cp === 0x256d || cp === 0x256e;
+      const ex = right ? px(x + w) : px(x), ey = down ? px(y + h) : px(y);
+      const mx = px(cx - light / 2) + light / 2, my = px(cy - light / 2) + light / 2; // the middle of the lines it joins
+      ctx.moveTo(ex, my);
+      ctx.arcTo(mx, my, mx, ey, rad);
+      ctx.lineTo(mx, ey);
+      ctx.stroke();
+      ctx.restore();
+      return !0;
+    }
+    const D = { 0x2504: [3, 0, 1], 0x2505: [3, 0, 2], 0x2506: [3, 1, 1], 0x2507: [3, 1, 2], 0x2508: [4, 0, 1], 0x2509: [4, 0, 2],
+      0x250a: [4, 1, 1], 0x250b: [4, 1, 2], 0x254c: [2, 0, 1], 0x254d: [2, 0, 2], 0x254e: [2, 1, 1], 0x254f: [2, 1, 2] }[cp];
+    if (D) {
+      const [n, vertical, k] = D, t = k === 2 ? heavy : light;
+      for (let i = 0; i < n; i++) {
+        if (vertical) { const a = px(y + h * i / n), b = px(y + h * (i + 0.5) / n); ctx.fillRect(cx - t / 2, a, t, b - a); }
+        else { const a = px(x + w * i / n), b = px(x + w * (i + 0.5) / n); ctx.fillRect(a, cy - t / 2, b - a, t); }
+      }
+      return !0;
+    }
+    return !1;
   }
   /**
    * Render cursor
@@ -1597,7 +1848,7 @@ class $ {
    * Update theme colors
    */
   setTheme(A) {
-    this.theme = { ...f, ...A }, this.palette = [
+    this.lastCursorShown = void 0, this.theme = { ...f, ...A }, this.palette = [
       this.theme.black,
       this.theme.red,
       this.theme.green,
@@ -1632,7 +1883,7 @@ class $ {
    * Update cursor style
    */
   setCursorStyle(A) {
-    this.cursorStyle = A;
+    this.cursorStyle = A, this.lastCursorShown = void 0;
   }
   /**
    * Enable/disable cursor blinking
@@ -2639,7 +2890,9 @@ class IA {
   startRenderLoop() {
     const A = () => {
       if (!this.isDisposed && this.isOpen) {
-        this.renderer.render(this.wasmTerm, !1, this.viewportY, this, this.scrollbarOpacity);
+        // Crude: upstream declares onRender but never fires it; the page's
+        // image layer follows the terminal through it.
+        this.renderer.render(this.wasmTerm, !1, this.viewportY, this, this.scrollbarOpacity) && this.renderEmitter.fire();
         const B = this.wasmTerm.getCursor();
         B.y !== this.lastCursorY && (this.lastCursorY = B.y, this.cursorMoveEmitter.fire()), this.animationFrameId = requestAnimationFrame(A);
       }

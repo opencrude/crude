@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,26 +181,49 @@ func TestContextMenuTouchOpensNeutralSearchableSubmenu(t *testing.T) {
 		t.Fatal("pointer-opened root already has a selection")
 	}
 	px, py := parent.Position()
-	rows, _ := body.Host().ScreenRect(ui.ContextMenuListID)
-	trigger := py + rows.Y + 2
-	tap(px+rows.X, trigger+1) // second line of More, without any hover
+	col, more := menuRowLines(t, body, px, py, "More")
+	if len(more) < 2 {
+		t.Fatalf("More is not a touch row: lines %v", more)
+	}
+	tap(col, more[len(more)-1]) // the last line of More, without any hover
 	_, win, frame := app.contextMenuLevel(1)
 	if frame == nil {
 		t.Fatal("tap did not open More")
 	}
 	x, y := win.Position()
-	rows, _ = frame.Host().ScreenRect(ui.ContextMenuListID)
-	if y+rows.Y != trigger || rows.H != 2 {
-		t.Fatalf("child rows %+v at %d, want a two-line row at %d", rows, y, trigger)
+	col, inner := menuRowLines(t, frame, x, y, "Inner")
+	if len(inner) < 2 {
+		t.Fatalf("Inner is not a touch row: lines %v", inner)
 	}
-	tap(x+rows.X, trigger-1) // gap below search
+	rows, _ := frame.Host().ScreenRect(ui.ContextMenuListID)
+	tap(col, y+rows.Y-1) // gap below search
 	if _, _, selected := ui.ContextMenuSelection(frame); selected || ran != "" {
 		t.Fatal("opening the submenu or tapping the gap chose an action")
 	}
-	tap(x+rows.X, trigger+1)
+	tap(col, inner[len(inner)-1])
 	if ran != "Inner" || levelWindowOpen(app, 0) {
-		t.Fatalf("tap on second line ran %q, menu still open: %v", ran, levelWindowOpen(app, 0))
+		t.Fatalf("tap on the last line ran %q, menu still open: %v", ran, levelWindowOpen(app, 0))
 	}
+}
+
+// menuRowLines is the screen column inside a menu's rows and the screen
+// lines of the row labelled label: one line with a mouse, a touch row's
+// lines with a finger. wx, wy is the menu window's position.
+func menuRowLines(t *testing.T, frame *ui.ComponentWidget, wx, wy int, label string) (int, []int) {
+	t.Helper()
+	rows, _ := frame.Host().ScreenRect(ui.ContextMenuListID)
+	var lines []int
+	for y := rows.Y; y < rows.Y+rows.H; y++ {
+		if row, _, ok := ui.ContextMenuRowAt(frame, rows.X+1, y); ok {
+			if item, valid := row.Item(); valid && item.Label == label {
+				lines = append(lines, wy+y)
+			}
+		}
+	}
+	if len(lines) == 0 {
+		t.Fatalf("the menu has no %q row", label)
+	}
+	return wx + rows.X + 1, lines
 }
 
 // The keyboard walks every level: Right or Enter enters a submenu, Left and
@@ -446,5 +470,54 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 	awaitSaved("")
 	if _, ok := ws.LoadAppSettings().Editor.FileLanguages[key]; ok || reopened.LanguageName() != automatic {
 		t.Fatalf("Automatic kept the choice: %q", reopened.LanguageName())
+	}
+}
+
+// A searchable sheet stands on the bottom edge of a phone. It stays there
+// when its rows arrive later and while the person types in its search bar.
+func TestPhoneMenuSheetKeepsItsPlace(t *testing.T) {
+	app := newEditorPaintApp(t, t.TempDir())
+	app.registerOverlayHandlers()
+	hostOnBrowser(t, app)
+	app.Update(tea.WindowSizeMsg{Width: 45, Height: 40})
+	useFinger(t, app, true)
+	menu := &ui.ContextMenuState{Title: "Model", SearchPlaceholder: "Find a model…", Sections: []ui.ContextMenuSection{
+		{Searchable: true, Items: []ui.ContextMenuItem{{Label: "Loading…", Disabled: true}}},
+	}}
+	app.openContextMenuState(tea.Mouse{X: 1, Y: 3, Button: tea.MouseRight}, menu)
+	t.Cleanup(app.closeContextMenu)
+	place := func() (top, height int) {
+		t.Helper()
+		_, win, _ := app.contextMenuLevel(0)
+		x, y := win.Position()
+		w, h := win.Size()
+		if x != 0 || w != app.width || y+h != app.height {
+			t.Fatalf("the sheet is at %d,%d with %dx%d on a %dx%d phone", x, y, w, h, app.width, app.height)
+		}
+		return y, h
+	}
+	place()
+
+	menu.Sections[0].Items = nil
+	for i := range 6 {
+		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: fmt.Sprint("choice ", i)})
+	}
+	_, _, frame := app.contextMenuLevel(0)
+	menu.Build()
+	ui.RefreshContextMenu(frame)
+	app.fitContextMenuResults(0)
+	top, height := place()
+
+	bar, _ := frame.Host().ScreenRect(ui.ContextMenuFilterID)
+	if bar.H != ui.PhoneTargetRows {
+		t.Fatalf("the search bar has %d rows", bar.H)
+	}
+	frame.Focus(ui.ContextMenuFilterID)
+	typeText(app, "choice 4")
+	if rows := ui.ContextMenuList(frame).Items(); len(rows) != 1 || rows[0].Label != "choice 4" {
+		t.Fatalf("the search did not narrow the rows: %+v", rows)
+	}
+	if y, h := place(); y != top || h != height {
+		t.Fatalf("typing moved the sheet from %d (%d rows) to %d (%d rows)", top, height, y, h)
 	}
 }

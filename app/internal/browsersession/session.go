@@ -36,8 +36,14 @@ type Events interface {
 	Connected()
 	Notify(n termstream.Notification)
 	Withdraw(key string)
-	// Keyboard asks the page to show or hide the on-screen keyboard.
-	Keyboard(show bool)
+	// Keyboard asks the page to show the on-screen keyboard in a
+	// termstream keyboard mode, or to hide it (termstream.KeyboardHidden).
+	Keyboard(mode byte)
+	// PickFiles asks the page to open the device's file chooser and offer
+	// the chosen files as a drop at the zero-based cell.
+	PickFiles(cell termstream.Cell)
+	// Touch tells the page what fingers can do on the screen now.
+	Touch(state termstream.Touch)
 }
 
 // maxQueuedInput bounds input that the link has not yet taken. A paste
@@ -173,7 +179,22 @@ func (s *Session) Run(parent context.Context, carrier remotelink.Carrier) (terms
 		case termstream.KindWithdraw:
 			s.events.Withdraw(string(frame.Data))
 		case termstream.KindKeyboard:
-			s.events.Keyboard(len(frame.Data) == 1 && frame.Data[0] == 1)
+			if len(frame.Data) != 1 {
+				return termstream.Close{}, fmt.Errorf("%w: keyboard frame of %d bytes", termstream.ErrFrame, len(frame.Data))
+			}
+			s.events.Keyboard(frame.Data[0])
+		case termstream.KindPickFiles:
+			cell, err := termstream.DecodeCell(frame.Data)
+			if err != nil {
+				return termstream.Close{}, err
+			}
+			s.events.PickFiles(cell)
+		case termstream.KindTouch:
+			state, err := termstream.DecodeTouch(frame.Data)
+			if err != nil {
+				return termstream.Close{}, err
+			}
+			s.events.Touch(state)
 		case termstream.KindClose:
 			c, err := termstream.DecodeClose(frame.Data)
 			if err != nil {
@@ -233,16 +254,27 @@ func (s *Session) pump(ctx context.Context, stream *termstream.Writer) error {
 	for {
 		s.mu.Lock()
 		frames := s.queue
-		s.queue, s.queued = nil, 0
+		s.queue = nil
 		failure := s.failure
 		s.mu.Unlock()
 		if failure != nil {
 			return failure
 		}
-		for _, f := range frames {
+		for i, f := range frames {
 			if err := stream.Write(f.kind, f.payload); err != nil {
 				return err
 			}
+			// A blocked write still owns every unsent frame in this batch.
+			// Return capacity only as the link accepts each frame.
+			frames[i] = queuedFrame{}
+			s.mu.Lock()
+			if s.closed || s.failure != nil {
+				err := s.failure
+				s.mu.Unlock()
+				return err
+			}
+			s.queued -= len(f.payload)
+			s.mu.Unlock()
 		}
 		select {
 		case <-s.wake:
@@ -252,32 +284,48 @@ func (s *Session) pump(ctx context.Context, stream *termstream.Writer) error {
 	}
 }
 
-func (s *Session) enqueue(kind termstream.Kind, payload []byte) {
+func (s *Session) enqueue(kind termstream.Kind, payload []byte) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.failure != nil {
-		return
+		return false
 	}
-	if s.queued+len(payload) > maxQueuedInput {
+	if len(payload) > maxQueuedInput-s.queued {
 		s.failure = errors.New("the shell is not taking input")
+		s.queue, s.queued = nil, 0
 		if s.cancel != nil {
 			s.cancel()
 		}
-		return
+		return false
+	}
+	s.queued += len(payload)
+	if kind == termstream.KindInput {
+		// Input is a byte stream. Pack consecutive keystrokes while
+		// the link is busy, without crossing resize or event frames.
+		if n := len(s.queue); n != 0 {
+			last := &s.queue[n-1]
+			if last.kind == kind && len(last.payload)+len(payload) <= termstream.MaxPayload {
+				last.payload = append(last.payload, payload...)
+				return true // the queue already has a wake
+			}
+		}
+		payload = append([]byte(nil), payload...)
 	}
 	s.queue = append(s.queue, queuedFrame{kind, payload})
-	s.queued += len(payload)
 	select {
 	case s.wake <- struct{}{}:
 	default:
 	}
+	return true
 }
 
 // Input sends keyboard, mouse and paste bytes to the shell.
 func (s *Session) Input(p []byte) {
 	for len(p) > 0 {
 		n := min(len(p), termstream.MaxPayload)
-		s.enqueue(termstream.KindInput, append([]byte(nil), p[:n]...))
+		if !s.enqueue(termstream.KindInput, p[:n]) {
+			return
+		}
 		p = p[n:]
 	}
 }
@@ -303,6 +351,7 @@ func (s *Session) Event(e termstream.Event) {
 func (s *Session) Close() {
 	s.mu.Lock()
 	s.closed = true
+	s.queue, s.queued = nil, 0
 	cancel := s.cancel
 	s.mu.Unlock()
 	if cancel != nil {

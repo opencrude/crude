@@ -18,7 +18,7 @@ import (
 func TestSettingsHelpStaysConciseAndReadable(t *testing.T) {
 	model, body, _ := capabilityFixture(t, "mcp")
 	forms := []*ui.FormModel{model.buildAgentForm(model.agents.Categories["default"], true), model.buildAutoReviewerForm(), model.buildLSPForm(setting.LSP{}), model.buildAcquisitionForm()}
-	forms = append(forms, formModel(mcpConnectionFields(model.capabilities.Connections["docs"])...))
+	forms = append(forms, formModel(mcpConnectionFields(model.capabilities.Connections["docs"], false)...))
 	forms = append(forms, formModel(builtinConnectionFields(captypes.DefaultConnections()[captypes.WebConnectionID], nil)...))
 	if err := model.beginAccountEdit(true, "openai"); err != nil {
 		t.Fatal(err)
@@ -28,9 +28,17 @@ func TestSettingsHelpStaysConciseAndReadable(t *testing.T) {
 		forms = append(forms, buildLSPServerForm(server))
 	}
 	for _, kind := range []string{"skill", "source"} {
-		body.capCatalog.kind, body.capCatalog.edit = captypes.Kind(kind), "add"
-		body.capCatalog.editForm()
-		forms = append(forms, model.capabilityDraft)
+		catalog := body.capCatalog
+		catalog.switchKind(captypes.Kind(kind))
+		operations := []string{"add"}
+		if kind == "skill" {
+			operations = []string{"create-skill", "add-local"}
+		}
+		for _, operation := range operations {
+			catalog.beginEdit(operation)
+			forms = append(forms, model.capabilityDraft)
+			catalog.leaveEditor()
+		}
 	}
 	for _, form := range forms {
 		for _, field := range form.Fields() {
@@ -102,8 +110,7 @@ func TestEverySettingsCatalogActionsSitOnTheLastPageRow(t *testing.T) {
 func TestCapabilityDetailToOtherCatalogDropsHelpRowsOnFirstLayout(t *testing.T) {
 	for _, category := range []int{catMCP, catSources} {
 		model, body, host := capabilityFixture(t, "skill")
-		body.capCatalog.id, body.capCatalog.detail = "vendor:guide", true
-		body.capCatalog.detailForm("overview")
+		body.capCatalog.openItem("vendor:guide", pageOverview)
 		paintCapabilityStore(host, 130, 36)
 		model.SelectCategory(category)
 		buffer := paintCapabilityStore(host, 130, 36)

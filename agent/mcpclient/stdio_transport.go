@@ -30,7 +30,7 @@ const stderrTailBytes = 4 << 10
 // stderrTail keeps the last bytes a local server wrote to stderr. The write end
 // is a real file handle, so exec.Cmd.Wait never waits on a copier goroutine
 // that a surviving grandchild (npx → node) could hold open indefinitely; the
-// reader simply ends at EOF once every holder has exited.
+// transport joins the reader even if a detached descendant keeps its copy.
 type stderrTail struct {
 	mu   sync.Mutex
 	data []byte
@@ -42,15 +42,21 @@ func newStderrTail() *stderrTail { return &stderrTail{done: make(chan struct{})}
 func (t *stderrTail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.data = append(t.data, p...)
-	if excess := len(t.data) - stderrTailBytes; excess > 0 {
-		t.data = append(t.data[:0:0], t.data[excess:]...)
+	if t.data == nil {
+		t.data = make([]byte, 0, stderrTailBytes)
+	}
+	if len(p) >= stderrTailBytes {
+		t.data = append(t.data[:0], p[len(p)-stderrTailBytes:]...)
+	} else {
+		if excess := len(t.data) + len(p) - stderrTailBytes; excess > 0 {
+			t.data = t.data[:copy(t.data, t.data[excess:])]
+		}
+		t.data = append(t.data, p...)
 	}
 	return len(p), nil
 }
 
-// ended reports that every holder of the server's stderr closed it: the
-// server process and its children are gone.
+// ended reports EOF or a reader closed after the owned server exited.
 func (t *stderrTail) ended() bool {
 	if t == nil {
 		return false
@@ -118,16 +124,17 @@ func (t *boundedCommandTransport) Connect(ctx context.Context) (mcp.Connection, 
 		}
 		return nil, err
 	}
+	owner := &commandPipeOwner{stop: stop, wait: wait, stdout: stdout, stdin: stdin, done: make(chan struct{})}
 	if stderrWrite != nil {
 		// The child owns its copy; keeping ours would prevent EOF forever.
 		_ = stderrWrite.Close()
+		owner.stderr, owner.stderrDone = stderrRead, t.stderr.done
 		go func(tail *stderrTail) {
 			defer close(tail.done)
 			defer func() { _ = stderrRead.Close() }()
 			_, _ = io.Copy(tail, stderrRead)
 		}(t.stderr)
 	}
-	owner := &commandPipeOwner{stop: stop, wait: wait, stdout: stdout, stdin: stdin, done: make(chan struct{})}
 	if t.lifetime != nil {
 		go func() {
 			select {
@@ -144,6 +151,8 @@ type commandPipeOwner struct {
 	stop, wait func() error
 	stdout     io.ReadCloser
 	stdin      io.WriteCloser
+	stderr     *os.File
+	stderrDone <-chan struct{}
 	once       sync.Once
 	err        error
 	done       chan struct{}
@@ -172,6 +181,16 @@ func (p *commandPipeOwner) Close() error {
 		p.err = p.wait()
 		close(exited)
 		<-timerDone
+		if p.stderr != nil {
+			// Drain final diagnostics. A detached process may still own a
+			// writer, but it must not keep this reader alive across restarts.
+			select {
+			case <-p.stderrDone:
+			case <-time.After(250 * time.Millisecond):
+				_ = p.stderr.Close()
+				<-p.stderrDone
+			}
+		}
 		if stopErr != nil && !errors.Is(stopErr, os.ErrProcessDone) {
 			p.err = errors.Join(p.err, &commandrun.CommandTreeUnverifiedError{Err: stopErr})
 		}

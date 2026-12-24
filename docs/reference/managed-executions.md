@@ -47,8 +47,23 @@ The service verifies the durable baseline again before disposal and publishes
 any result as separate checked evidence before changing or removing the checkout.
 It retains these files after disposal for exact inspection. Files left by an
 interrupted publication do not create a runnable checkout; startup does not
-delete them. This storage contract is only for Plan investigations. Ordinary
-managed manifests and archives keep their existing format.
+delete them.
+
+## Records and project files
+
+`<id>.json` is the record of an execution: its identity, owner, pins, readiness,
+Keep and integration receipt. It holds no file data. The accepted baseline of an
+ordinary execution is in `<id>.files` and the result that a cleanup archives is
+in `<id>.result`; the record has the SHA-256 of each. They are written once.
+Opening a workspace reads only the records. A review, a merge, a cleanup or an
+exact inspection loads the files, checks them against the record and fails for
+that execution alone when they are missing or changed. A pin writes only the
+record. A removed execution moves both files into its archive.
+
+Before format 2 the record held the files. Each open workspace then parsed and
+kept a copy of the project for every saved worktree: 24 of them cost 3 GB of
+memory and 16 seconds at each start. The startup data update converts those
+records (`agent/worktree/format.go`), with the old record in the update backup.
 
 ## Faithful baseline
 
@@ -100,7 +115,7 @@ review, integration and Local History, even when ordinary ignore filtering is of
 There is no execution-count admission or reopen limit, and no retained-count,
 age or storage threshold. Snapshot safety bounds remain 20,000 baseline files, 256 MiB
 total and 32 MiB per file. They bound one isolated capture, not a pool of launch
-slots, and never forcibly prune work. The core updates known session and Local History formats before attachment.
+slots, and never forcibly prune work. The core updates known session, Local History and execution record formats before attachment.
 Execution manifests have one current reader; never guess an unknown layout.
 
 ## Review, apply, undo and crash recovery

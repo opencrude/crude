@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"crude/workspace/gitrepo"
@@ -11,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
+	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 )
 
@@ -93,7 +93,7 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 			})
 		}})
 	}
-	m.openGitPushMenu("Push to", items)
+	m.openGitMenu("Push to", items)
 }
 
 func (m *App) openGitFetchRemotes(msg gitPushRemotesMsg) {
@@ -108,11 +108,11 @@ func (m *App) openGitFetchRemotes(msg gitPushRemotesMsg) {
 			return gitrepo.SyncResult{}, service.(shellport.GitRemoteSelection).FetchRemote(ctx, remote)
 		}))
 	}
-	items := []ui.ContextMenuItem{{Label: "All remotes in this repository", Action: func() { fetch("") }}}
+	items := []ui.ContextMenuItem{{Label: "All remotes", Action: func() { fetch("") }}}
 	for _, remote := range msg.remotes {
 		items = append(items, ui.ContextMenuItem{Label: remote.Name, Detail: remote.FetchURL, Action: func() { fetch(remote.Name) }})
 	}
-	m.openGitPushMenu("Fetch from", items)
+	m.openGitMenu("Fetch from", items)
 }
 
 func (m *App) openGitPullBranches(msg gitPushRemotesMsg) {
@@ -147,7 +147,7 @@ func (m *App) openGitPullBranches(msg gitPushRemotesMsg) {
 						}))
 					}})
 				}
-				m.openGitPushMenu("Pull from "+prefix+branch, items)
+				m.openGitMenu("Pull from "+prefix+branch, items)
 			}})
 		}
 		if len(branches) > 0 {
@@ -155,11 +155,10 @@ func (m *App) openGitPullBranches(msg gitPushRemotesMsg) {
 		}
 	}
 	if len(sections) == 0 {
-		m.openGitPushMenu("Pull from", []ui.ContextMenuItem{{Label: "No remote branches found. Fetch and try again.", Disabled: true}})
+		m.openGitMenu("Pull from", []ui.ContextMenuItem{{Label: "No remote branches found. Fetch and try again.", Disabled: true}})
 		return
 	}
-	sections = append([]ui.ContextMenuSection{{Items: []ui.ContextMenuItem{{Label: "Cancel"}}}}, sections...)
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{Title: "Pull from", Sections: sections})
+	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Pull from", Sections: sections})
 }
 
 func (m *App) readGitPushPreview(remote, branch string, setUpstream bool) tea.Cmd {
@@ -213,52 +212,86 @@ func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
 		m.openLeasePushReview(msg)
 		return
 	}
-	label := "Push " + preview.LocalBranch + " to " + preview.Remote + "/" + preview.Branch
-	items := []ui.ContextMenuItem{{Label: preview.PushURL, Detail: preview.Head, Disabled: true}, {Label: label, Action: func() {
-		if !m.gitPushCurrent(msg.owner, msg.root) {
-			return
+	target := preview.Remote + "/" + preview.Branch
+	push := func(setUpstream bool) func() tea.Cmd {
+		return func() tea.Cmd {
+			return m.runGitRemote("Push", "Pushed "+preview.LocalBranch+" to "+target, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
+				remotes, reviewed := service.(shellport.GitRemoteSelection), preview
+				if setUpstream != preview.SetUpstream {
+					var err error
+					if reviewed, err = remotes.PreviewPush(ctx, preview.Remote, preview.Branch, setUpstream); err != nil {
+						return gitrepo.SyncResult{}, err
+					}
+					if reviewed.Head != preview.Head || reviewed.PushURL != preview.PushURL {
+						return gitrepo.SyncResult{}, gitrepo.ErrPushPreviewStale
+					}
+				}
+				return gitrepo.SyncResult{}, remotes.PushReviewed(ctx, reviewed)
+			})
 		}
-		m.runDetachedAsyncCmd(m.runGitRemote("Push", "Pushed "+preview.LocalBranch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
-			return gitrepo.SyncResult{}, service.(shellport.GitRemoteSelection).PushReviewed(ctx, preview)
-		}))
-	}}}
+	}
+	q := gitQuestion{title: "Push to " + target, current: func() bool { return m.gitPushCurrent(msg.owner, msg.root) },
+		answers: []gitAnswer{{label: "Push", run: push(preview.SetUpstream)}}}
 	if preview.SetUpstream {
-		items = append(items, ui.ContextMenuItem{Label: "Push without setting upstream…", Action: func() {
-			if m.gitPushCurrent(msg.owner, msg.root) {
-				m.runDetachedAsyncCmd(m.readGitPushPreview(preview.Remote, preview.Branch, false))
-			}
+		q.answers = append(q.answers, gitAnswer{label: "Push without following", run: push(false)})
+		q.note = "After this, Pull and Push of " + preview.LocalBranch + " use " + target + "."
+	}
+	comparison := msg.comparison
+	switch {
+	case comparison == nil:
+		q.question = "Push " + preview.LocalBranch + " as a new branch?"
+		q.facts = []string{preview.PushURL}
+	case comparison.Behind > 0:
+		m.askGitPushBehind(msg, q, target)
+		return
+	case comparison.Ahead == 0:
+		if m.Feedback != nil {
+			m.Feedback.NotifyInfo(target + " already has every commit of " + preview.LocalBranch)
+		}
+		return
+	default:
+		q.question = "Push " + gitCountNoun(comparison.Ahead, "commit") + " to " + target + "?"
+		q.facts, q.total = gitCommitFacts(comparison.TargetCommits), comparison.Ahead
+	}
+	m.askGit(q)
+}
+
+// askGitPushBehind asks about a remote branch with commits that the local one
+// does not have. Git refuses a normal push then.
+func (m *App) askGitPushBehind(msg gitPushPreviewMsg, q gitQuestion, target string) {
+	preview, behind := msg.preview, msg.comparison.Behind
+	q.question = "Pull " + gitCountNoun(behind, "new commit") + " first?"
+	q.facts, q.total = gitCommitFacts(msg.comparison.BaseCommits), behind
+	q.note = target + " has commits that " + preview.LocalBranch + " does not have, so Git refuses the push."
+	q.answers = nil
+	if m.git.panel.Snapshot().Upstream == target {
+		q.answers = append(q.answers, gitAnswer{label: "Pull", run: func() tea.Cmd {
+			cmd, _ := m.handleGitSyncAction(ui.Action{ID: gitpanel.ActionPull})
+			return cmd
 		}})
 	}
-	if comparison := msg.comparison; comparison != nil {
-		if comparison.Behind != 0 && preview.Branch == preview.LocalBranch {
-			items = append(items, ui.ContextMenuItem{Label: "Review force-with-lease…", Action: func() {
-				if m.gitPushCurrent(msg.owner, msg.root) {
-					m.runDetachedAsyncCmd(m.readGitPushMode(preview.Remote, preview.Branch, false, true))
-				}
-			}})
-		}
-		items = append(items, ui.ContextMenuItem{Label: "Changes since last fetch", Disabled: true})
-		for _, commit := range comparison.TargetCommits {
-			items = append(items, ui.ContextMenuItem{Label: commit.ShortHash + " " + commit.Subject, Disabled: true})
-		}
-		for _, change := range comparison.Changes {
-			items = append(items, ui.ContextMenuItem{Label: change.Path, FilePath: change.Path, Detail: change.Code, Disabled: true})
-		}
-	} else {
-		items = append(items, ui.ContextMenuItem{Label: "No local tracking history for this destination.", Disabled: true})
+	if preview.Branch == preview.LocalBranch {
+		q.answers = append(q.answers, gitAnswer{label: "Replace " + target + "…", danger: true, run: func() tea.Cmd {
+			return m.readGitPushMode(preview.Remote, preview.Branch, false, true)
+		}})
 	}
-	m.openGitPushMenu("Review Push", items)
+	if len(q.answers) == 0 {
+		m.reportGitRefError(errors.New(target + " has commits that " + preview.LocalBranch + " does not have. Pull them first"))
+		return
+	}
+	m.askGit(q)
+}
+
+func gitCommitFacts(commits []gitrepo.LogEntry) []string {
+	facts := make([]string, len(commits))
+	for i, commit := range commits {
+		facts[i] = commit.ShortHash + " " + gitRefStashSubject(commit.Subject)
+	}
+	return facts
 }
 
 func (m *App) gitPushCurrent(owner uint64, root string) bool {
 	return owner == m.workspaces.switchGen.Load() && m.git.panel != nil && root == m.git.panel.Snapshot().RepositoryRoot && root != ""
-}
-
-func (m *App) openGitPushMenu(title string, items []ui.ContextMenuItem) {
-	items = append([]ui.ContextMenuItem{{Label: "Cancel"}}, items...)
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-18), Y: max(m.shellTopRow(), m.height/2)}, &ui.ContextMenuState{
-		Title: title, Sections: []ui.ContextMenuSection{{SectionLabel: title, Items: items}},
-	})
 }
 
 func (m *App) openLeasePushReview(msg gitPushPreviewMsg) {
@@ -268,30 +301,15 @@ func (m *App) openLeasePushReview(msg gitPushPreviewMsg) {
 		m.reportGitRefError(errors.New("could not review both commits. Fetch and review the push again"))
 		return
 	}
-	items := m.gitGroupTextSection(dest, p.PushURL, "Replace "+gitRefCommitDetail(p.Lease)+" with "+gitRefCommitDetail(p.Head),
-		"Keep old tip on recovery/push-"+p.Lease[:12], gitCountNoun(msg.comparison.Behind, "remote-only commit")).Items
-	if n := len(msg.comparison.BaseCommits); n < msg.comparison.Behind {
-		items = append(items, ui.ContextMenuItem{Label: fmt.Sprintf("Showing %d of %d remote-only commits", n, msg.comparison.Behind), Disabled: true})
-	}
-	for _, commit := range msg.comparison.BaseCommits {
-		items = append(items, ui.ContextMenuItem{Label: commit.ShortHash + " " + gitRefStashSubject(commit.Subject), Disabled: true})
-	}
-	items = append(items, ui.ContextMenuItem{Label: "Confirm force-with-lease…", Action: func() {
-		if !m.gitPushCurrent(msg.owner, msg.root) {
-			return
-		}
-		m.openTextPrompt(ui.TextPromptGeneric, "Replace "+dest, "Type the remote and branch name shown above.", "", func(input string) error {
-			if input != dest {
-				return errors.New("enter the exact remote and branch name")
-			}
-			if !m.gitPushCurrent(msg.owner, msg.root) {
-				return gitrepo.ErrPushPreviewStale
-			}
-			m.runDetachedAsyncCmd(m.runGitRemote("Push", "Updated "+dest+" with lease", func(ctx context.Context, s shellport.GitService) (gitrepo.SyncResult, error) {
+	m.askGit(gitQuestion{
+		title: "Replace " + dest, question: "Replace " + dest + " with your branch?",
+		facts: gitCommitFacts(msg.comparison.BaseCommits), total: msg.comparison.Behind,
+		note:   "These commits leave " + dest + ", also for other people. A copy stays on your branch recovery/push-" + p.Lease[:12] + ".",
+		danger: true, current: func() bool { return m.gitPushCurrent(msg.owner, msg.root) },
+		answers: []gitAnswer{{label: "Replace " + dest, danger: true, run: func() tea.Cmd {
+			return m.runGitRemote("Push", "Replaced "+dest, func(ctx context.Context, s shellport.GitService) (gitrepo.SyncResult, error) {
 				return gitrepo.SyncResult{}, s.(shellport.GitRemoteSelection).PushReviewed(ctx, p)
-			}))
-			return nil
-		})
-	}})
-	m.openGitPushMenu("Review force-with-lease", items)
+			})
+		}}},
+	})
 }

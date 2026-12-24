@@ -28,6 +28,12 @@ type RenderContext struct {
 	// Touch means the person points with a finger (ui.Host.SetCoarsePointer).
 	Touch bool
 
+	// Phone means the screen is a phone (ui.Host.SetPhoneScreen).
+	Phone bool
+
+	// CaretHidden means a phone without its keyboard (ui.Host.SetCaretHidden).
+	CaretHidden bool
+
 	// SpinFrame is the current animation frame counter (for spinners, blink).
 	SpinFrame int
 

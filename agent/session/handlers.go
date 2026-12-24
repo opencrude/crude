@@ -103,7 +103,7 @@ func (s *Session) AppendSubAgentHistoryStatus(agentID, eventID string, status co
 	if err != nil {
 		return true, err
 	}
-	defer childDB.Close()
+	defer sessiondb.Close(childDB)
 	rows, err := sessiondb.LoadMessagesWithMeta(childDB)
 	if err != nil {
 		return true, err

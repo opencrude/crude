@@ -41,6 +41,15 @@ func (c *card) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (c *card) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	c.SetBounds(r)
+	if c.owner.phone {
+		c.sw.sync()
+		target := ui.Rect{X: r.W - ui.PhoneSwitchCols, W: ui.PhoneSwitchCols, H: ui.PhoneTargetRows}
+		if r.H < ui.PhoneTargetRows || r.W < 4*ui.PhoneSwitchCols {
+			target = ui.Rect{}
+		}
+		c.sw.Layout(ctx, target)
+		return
+	}
 	if r.W < 12 || r.H < cardHeight {
 		c.sw.Layout(ctx, ui.Rect{})
 		return
@@ -57,6 +66,9 @@ func (c *card) expanded() bool { return c.owner.expanded[c.item.id] }
 // height is the card's rows at width: collapsed cards keep a fixed summary;
 // expanded ones fit the full description and every fact.
 func (c *card) height(width int) int {
+	if c.owner.phone {
+		return c.phoneHeight(width)
+	}
 	if !c.expanded() {
 		return cardHeight
 	}
@@ -109,6 +121,12 @@ func (c *card) detailRows(width int) []detailRow {
 func (c *card) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
 	c.focused = ctx.Focused
 	r := c.Bounds()
+	if c.owner.phone {
+		if !r.Empty() {
+			c.paintPhone(buf, originX+r.X, originY+r.Y, r)
+		}
+		return
+	}
 	if r.Empty() || r.W < 12 || r.H < cardHeight {
 		return
 	}
@@ -218,11 +236,7 @@ func (c *card) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 		}
 		return c.owner.expand(c.item.id, !c.expanded())
 	case ui.EventMouseWheel:
-		delta := 1
-		if event.MouseWheel.Button == tea.MouseWheelUp {
-			delta = -1
-		}
-		return c.owner.scrollBy(delta)
+		return c.owner.scrollBy(c.owner.wheel.Items(event, cardHeight))
 	case ui.EventKey:
 		if event.Key.Mod != 0 {
 			return ui.EventResult{}

@@ -191,11 +191,11 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 			)
 		}
 		group("Changes and shelves", changes)
-		items = append(items, ui.ContextMenuItem{Label: "Review push…", Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: "Push to…", Action: func() {
 			if m.gitPushCurrent(msg.owner, root) {
 				m.runDetachedAsyncCmd(m.openGitSyncRemotes("Push"))
 			}
-		}}, ui.ContextMenuItem{Label: "Pull with options…", Action: func() {
+		}}, ui.ContextMenuItem{Label: "Pull from…", Action: func() {
 			if m.gitPushCurrent(msg.owner, root) {
 				m.runDetachedAsyncCmd(m.openGitSyncRemotes("Pull"))
 			}
@@ -207,7 +207,7 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		}}}
 		valid := func() bool { return msg.sequence == m.git.repositoryGen && m.gitPushCurrent(msg.owner, root) }
 		if service, ok := m.gitPanelService().(shellport.GitFullHistory); ok && m.git.panel.Snapshot().Shallow {
-			remotes = append(remotes, ui.ContextMenuItem{Label: "Fetch Full History", Action: func() {
+			remotes = append(remotes, ui.ContextMenuItem{Label: "Fetch full history", Action: func() {
 				if valid() && m.git.panel.Snapshot().Shallow {
 					m.runDetachedAsyncCmd(m.runGitRemote("Fetch full history", "Fetched full history", func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 						return gitrepo.SyncResult{}, service.FetchFullHistory(ctx)

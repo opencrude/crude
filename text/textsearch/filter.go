@@ -91,7 +91,7 @@ func (f Filter) MatchRow(fields ...string) bool {
 // CompileAutomatic keeps the exact byte ranges needed by comparison readers.
 func CompileAutomatic(query string) (*Matcher, error) {
 	if f := CompileFilter(query); f.Regex() {
-		return &Matcher{re: f.re, options: Options{Regex: true}}, nil
+		return Compile(query, Options{Regex: true})
 	}
 	return Compile(query, Options{})
 }

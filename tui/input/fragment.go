@@ -1,6 +1,8 @@
 package input
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
@@ -19,6 +21,23 @@ type PromptFragment struct {
 	Attachments []prompthistory.Attachment
 	// Store is the reference owner the attachments were copied from.
 	Store ReferenceStore
+}
+
+// WithoutAttachments returns the words of the fragment. The labels of its
+// attachments go: without the attachment a label means nothing.
+func (f PromptFragment) WithoutAttachments() string {
+	runes := []rune(f.Text)
+	var text strings.Builder
+	end := 0
+	for _, span := range f.Attachments {
+		text.WriteString(string(runes[end:span.Start]))
+		end = span.End
+		if end < len(runes) && runes[end] == ' ' {
+			end++ // the space that followed the label
+		}
+	}
+	text.WriteString(string(runes[end:]))
+	return strings.TrimSpace(text.String())
 }
 
 // PromptClipboard is the shell's memory of the last composer copy. Every
@@ -125,8 +144,16 @@ func (m Model) rememberClipboardChord(chord ui.ClipboardChord) {
 	}
 }
 
-// beginFragmentPaste reserves an ordered pending paste for a fragment.
-func (m *Model) beginFragmentPaste(fragment PromptFragment) PasteFragmentEvent {
+// CopySelection copies the selected part of the draft with its attachments,
+// as the explicit copy key does.
+func (m *Model) CopySelection() tea.Cmd {
+	copied, cmd, _ := m.applyClipboardChord(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl | tea.ModShift})
+	*m = copied
+	return cmd
+}
+
+// BeginFragmentPaste reserves an ordered pending paste for a fragment.
+func (m *Model) BeginFragmentPaste(fragment PromptFragment) PasteFragmentEvent {
 	pending := m.BeginAttachment()
 	return PasteFragmentEvent{ID: pending.ID, Epoch: pending.Epoch, Fragment: fragment}
 }

@@ -61,6 +61,8 @@ type chatFind struct {
 	// waiting counts rows without rendered lines when the last pass ended.
 	// Their text exists only after the renderer settles them.
 	waiting int
+	// folded says that messages behind closed lines are still being searched.
+	folded bool
 
 	// A pass visits every row once. next is the first row it has not visited;
 	// again asks for one more pass when rows changed behind it. counted says a
@@ -576,9 +578,9 @@ func (f *chatFind) findStatusText() string {
 		return ""
 	case !f.counted:
 		return "Searching…"
-	case f.total == 0 && f.waiting > 0:
+	case f.total == 0 && (f.waiting > 0 || f.folded):
 		return "No results · loading"
-	case f.total > 0 && f.waiting > 0:
+	case f.total > 0 && (f.waiting > 0 || f.folded):
 		if f.total == 1 {
 			return "1 match · loading"
 		}

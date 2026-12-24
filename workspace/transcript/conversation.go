@@ -182,16 +182,7 @@ func (c *Conversation) AppendMessage(message conversation.Message) string {
 	if message.Recovery != nil && (c.lastRecovery.ID == "" || !message.Recovery.UpdatedAt.Before(c.lastRecovery.UpdatedAt)) {
 		c.lastRecovery = *message.Recovery
 	}
-	if c.brief == "" && message.Role == conversation.RoleUser && !message.PendingSteering && message.LifecyclePhase != conversation.InputCancelled &&
-		message.Collaboration == nil &&
-		(message.Origin == "" || message.Origin == provider.OriginHuman || message.Origin == provider.OriginHumanSteering) {
-		for _, ch := range message.Content {
-			if ch == '\n' || len(c.brief) >= 240 {
-				break
-			}
-			c.brief += string(ch)
-		}
-	}
+	c.noteBrief(&message)
 	if copy.InternalID == "" || c.byID[copy.InternalID] != nil {
 		copy.InternalID = c.nextMessageID()
 	}
@@ -208,6 +199,21 @@ func (c *Conversation) AppendMessageIfAbsent(message conversation.Message) bool 
 	}
 	c.AppendMessage(message)
 	return true
+}
+
+// noteBrief keeps the first accepted human intent.
+func (c *Conversation) noteBrief(message *conversation.Message) {
+	if c.brief != "" || message.Role != conversation.RoleUser || message.PendingSteering || message.LifecyclePhase == conversation.InputCancelled ||
+		message.Collaboration != nil ||
+		message.Origin != "" && message.Origin != provider.OriginHuman && message.Origin != provider.OriginHumanSteering {
+		return
+	}
+	for _, ch := range message.Content {
+		if ch == '\n' || len(c.brief) >= 240 {
+			break
+		}
+		c.brief += string(ch)
+	}
 }
 
 // Brief retains the first accepted human intent without per-frame transcript scans.

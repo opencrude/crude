@@ -69,7 +69,7 @@ func TestInlayHintsNativeControlMetadataAndPaint(t *testing.T) {
 			host.Layout()
 			id := ui.NewID(WorkspaceSettingsFormID, "inlay-hints")
 			field, path := s.controlField(id)
-			if field == nil || path != "lsp.inlay_hints" || field.Label != "Inlay hints" ||
+			if field == nil || path != "lsp.inlay_hints" || field.Label != "Hints in the code" ||
 				field.Type != ui.FieldCycle || field.Style != ui.StyleSwitch {
 				t.Fatalf("missing ordinary native switch and canonical metadata: %+v %q", field, path)
 			}
@@ -101,7 +101,7 @@ func TestInlayHintsNativeControlMetadataAndPaint(t *testing.T) {
 				painted := bufferPlain(buf)
 				var row string
 				for line := range strings.SplitSeq(painted, "\n") {
-					if strings.Contains(line, "Inlay hints") {
+					if strings.Contains(line, "Hints in the code") {
 						row = line
 						break
 					}

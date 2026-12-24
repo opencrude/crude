@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/filetree"
 	"crude/tui/screens/shelltabs"
 	"crude/tui/window"
@@ -17,6 +19,9 @@ type panesFeature struct {
 	lastEditorPath string
 	layout         *mainPaneLayout
 	filePicker     *paneFilePickerOwner
+	// menuPress is a right press that a view took for a drag. It opens the
+	// context menu when it lets go without one.
+	menuPress *tea.MouseClickMsg
 	// filePickerSort is this client's order in file windows; nil is the
 	// default, folders first by name.
 	filePickerSort *filetree.SortOrder

@@ -47,6 +47,7 @@ func (c *Conversation) InstallDelta(delta Delta) error {
 			copy := value
 			c.byID[id] = &copy
 		}
+		c.noteBrief(&value)
 		if value.Recovery != nil && (c.lastRecovery.ID == "" || !value.Recovery.UpdatedAt.Before(c.lastRecovery.UpdatedAt)) {
 			c.lastRecovery = *value.Recovery
 		}

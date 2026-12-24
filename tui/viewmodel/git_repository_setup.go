@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"errors"
 	"path"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
+	"crude/types/usertext"
 )
 
 type gitSetupResultMsg struct {
@@ -48,83 +48,61 @@ func (m *App) openGitSetup(port shellport.GitRepositoryCreator, current func() b
 	if !current() {
 		return
 	}
-	label, folderHint := "Create Git repository", "Enter an existing folder relative to the workspace. Use . for the workspace folder."
-	if setup.Clone {
-		label, folderHint = "Clone repository", "Enter a new folder relative to the workspace."
+	model := ui.NewFormModel()
+	text := func(id, label, value, placeholder string) {
+		field := ui.TextFieldState(id, label, value, "")
+		field.Placeholder = placeholder
+		model.AddField(field)
 	}
-	var items []ui.ContextMenuItem
+	label := "Create repository"
 	if setup.Clone {
-		items = append(items, ui.ContextMenuItem{Label: "Source…", Detail: setup.Source, Action: func() {
-			if !current() {
-				return
-			}
-			m.openTextPrompt(ui.TextPromptGeneric, "Clone source", "Enter an HTTPS URL, SSH URL or absolute folder path.", setup.Source, func(value string) error {
-				next := setup
-				next.Source = strings.TrimSpace(value)
-				if err := gitrepo.ValidateCloneSource(next.Source); err != nil {
-					return err
-				}
-				m.openGitSetup(port, current, next)
-				return nil
-			})
-		}})
-	}
-	items = append(items, ui.ContextMenuItem{Label: "Destination…", Detail: setup.Directory, Action: func() {
-		if !current() {
-			return
-		}
-		m.openTextPrompt(ui.TextPromptGeneric, "Destination folder", folderHint, setup.Directory, func(value string) error {
-			v := strings.TrimSpace(value)
-			if v == "" || path.IsAbs(v) || path.Clean(v) != v || v == ".." || strings.HasPrefix(v, "../") || setup.Clone && v == "." {
-				return errors.New("enter a folder relative to the workspace")
-			}
-			next := setup
-			next.Directory = v
-			m.openGitSetup(port, current, next)
-			return nil
-		})
-	}})
-	if setup.Clone {
-		depth := "Full history"
+		label = "Clone repository"
+		text("source", "From", setup.Source, "https://, git@ or a folder")
+		text("folder", "New folder", setup.Directory, "In this workspace")
+		depth := ""
 		if setup.Depth > 0 {
-			depth = gitCountNoun(setup.Depth, "commit")
+			depth = strconv.Itoa(setup.Depth)
 		}
-		items = append(items, ui.ContextMenuItem{Label: "History depth…", Detail: depth, Action: func() {
-			if !current() {
-				return
-			}
-			m.openTextPrompt(ui.TextPromptGeneric, "Clone history depth", "Enter the number of commits to copy. Use 0 for full history.", strconv.Itoa(setup.Depth), func(value string) error {
-				v, err := strconv.ParseInt(strings.TrimSpace(value), 10, 32)
-				if err != nil || v < 0 {
-					return errors.New("enter a nonnegative whole number")
-				}
-				next := setup
-				next.Depth = int(v)
-				m.openGitSetup(port, current, next)
-				return nil
-			})
-		}})
-		prefix := "[ ] "
-		if setup.Submodules {
-			prefix = "[x] "
-		}
-		items = append(items, ui.ContextMenuItem{Label: prefix + "Include submodules", Action: func() { next := setup; next.Submodules = !next.Submodules; m.openGitSetup(port, current, next) }})
+		text("depth", "Commits", depth, "All, or a number")
+		model.AddField(ui.BoolFieldState("submodules", "Submodules too", setup.Submodules, ""))
+	} else {
+		text("folder", "Folder", setup.Directory, "In this workspace; . is all of it")
 	}
-	items = append(items, ui.ContextMenuItem{Label: label, Disabled: setup.Directory == "" || setup.Clone && setup.Source == "", Action: func() {
+	m.openGitForm(gitFormSpec{title: label, submit: label, model: model, run: func(form *ui.FormModel) error {
+		value := func(id string) string { return strings.TrimSpace(form.Field(id).Value.String()) }
+		next := setup
 		if !current() {
-			return
+			return gitrepo.ErrReviewStale
+		}
+		if next.Clone {
+			next.Source, next.Submodules, next.Depth = value("source"), ui.BoolFieldValue(form.Field("submodules")), 0
+			if err := gitrepo.ValidateCloneSource(next.Source); err != nil {
+				return err
+			}
+			if depth := value("depth"); depth != "" {
+				n, err := strconv.ParseInt(depth, 10, 32)
+				if err != nil || n < 0 {
+					return usertext.InputError("Enter a number of commits, or leave it empty for all of them.")
+				}
+				next.Depth = int(n)
+			}
+		}
+		next.Directory = value("folder")
+		if v := next.Directory; v == "" || path.IsAbs(v) || path.Clean(v) != v || v == ".." || strings.HasPrefix(v, "../") || next.Clone && v == "." {
+			return usertext.InputError("Enter a folder inside the workspace, for example libs/parser.")
 		}
 		var created string
-		cmd := m.runGitRemote(label, "Created repository in "+setup.Directory, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
+		cmd := m.runGitRemote(label, "Created repository in "+next.Directory, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 			var err error
-			created, err = port.CreateGitRepository(ctx, setup)
+			created, err = port.CreateGitRepository(ctx, next)
 			return gitrepo.SyncResult{}, err
 		})
-		if cmd != nil {
-			m.runDetachedAsyncCmd(func() tea.Msg { return gitSetupResultMsg{result: cmd().(sourceControlResultMsg), root: created} })
+		if cmd == nil {
+			return usertext.InputError("Wait for the current Git action, then try again.")
 		}
+		m.runDetachedAsyncCmd(func() tea.Msg { return gitSetupResultMsg{result: cmd().(sourceControlResultMsg), root: created} })
+		return nil
 	}})
-	m.openGitPushMenu(label, items)
 }
 
 func (m *App) applyGitSetupResult(msg gitSetupResultMsg) tea.Cmd {

@@ -714,10 +714,9 @@ func (s *Session) finishClose() {
 		if err := sessiondb.CloseSession(s.db, s.sessionID); err != nil {
 			s.logger.Error("SESSION", "close_session_error", "error", err.Error())
 		}
-		if err := s.db.Close(); err != nil {
+		if err := sessiondb.Close(s.db); err != nil {
 			s.logger.Error("SESSION", "db_close_error", "error", err.Error())
 		}
-		sessiondb.ForgetDatabase(s.db)
 	}
 	finishPhase("saved_session")
 

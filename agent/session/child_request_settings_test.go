@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"weak"
 
 	"crude/workspace/localhistory"
 
@@ -251,6 +253,27 @@ func TestParkedChildIsActionableOnlyAfterAttemptTeardown(t *testing.T) {
 	child := h.launch(map[string]any{})
 	first := h.next(h.children, "child first request")
 	runner := h.session.SubAgentRunner()
+	attempt := func() (weak.Pointer[turnloop.SubAgentHandle], <-chan struct{}) {
+		handle, active := runner.mgr.Active(turnloop.AgentID(child))
+		if !active || handle.Agent == nil {
+			t.Fatal("wire request does not have a live attempt")
+		}
+		return weak.Make(handle), handle.Agent.Ctx.Done()
+	}
+	checkRetired := func(phase string, handle weak.Pointer[turnloop.SubAgentHandle], done <-chan struct{}) {
+		t.Helper()
+		runner.Wait()
+		select {
+		case <-done:
+		default:
+			t.Errorf("%s child still has a live attempt context", phase)
+		}
+		runtime.GC()
+		if handle.Value() != nil {
+			t.Errorf("%s child retains its runtime and replay context", phase)
+		}
+	}
+	original, originalDone := attempt()
 	// Retain an ordinary write lease to stop deferred claim release. This
 	// exposes the real teardown window deterministically, without a sleep in
 	// production or a test-only runtime callback.
@@ -286,6 +309,7 @@ func TestParkedChildIsActionableOnlyAfterAttemptTeardown(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	incident := h.session.agentRecovery(child)
+	checkRetired("parked", original, originalDone)
 	old, err := h.session.CollaborationStore().Agent(t.Context(), child)
 	if err != nil || old.CurrentRunID != "" || old.Presence != collaboration.RuntimeOffline {
 		t.Fatalf("actionable recovery retained the old attachment/run: %+v %v", old, err)
@@ -294,9 +318,81 @@ func TestParkedChildIsActionableOnlyAfterAttemptTeardown(t *testing.T) {
 		t.Fatalf("immediate Continue failed: %v", err)
 	}
 	continued := h.next(h.children, "replacement child request")
+	replacement, replacementDone := attempt()
 	current, err := h.session.CollaborationStore().Agent(t.Context(), child)
 	if err != nil || current.Presence != collaboration.RuntimeAttached || current.CurrentRunID == "" || current.RuntimeEpoch <= old.RuntimeEpoch {
 		t.Fatalf("replacement lost its attachment: %+v %v", current, err)
 	}
 	h.finish(continued, h.root.ID)
+	checkRetired("completed", replacement, replacementDone)
+	status := runner.Manager().ListStatus(true)
+	if len(status) != 1 || string(status[0].AgentID) != child || status[0].Status != string(turnloop.SubAgentCompleted) ||
+		status[0].Model != wireChildModel || status[0].ReportID == "" {
+		t.Fatalf("completed child status lost review evidence: %+v", status)
+	}
+}
+
+func TestRefusedChildLaunchLeavesOnlyLiveConnection(t *testing.T) {
+	h := newChildWireHarness(t, CategoryConfig{AccountID: "account", Model: wireChildModel})
+	child := h.launch(map[string]any{})
+	first := h.next(h.children, "child first request")
+	runner := h.session.SubAgentRunner()
+	runner.Manager().SetMaxConcurrent(1)
+	_, err := runner.StartAgent(t.Context(), map[string]any{
+		"category": CategoryCrafter, "description": "Exceed capacity.", "isolation": "shared",
+	})
+	if err == nil || !strings.Contains(err.Error(), "maximum concurrent") {
+		t.Fatalf("unexpected admission result: %v", err)
+	}
+	runner.connMu.Lock()
+	if len(runner.childStates) != 1 || runner.childStates[turnloop.AgentID(child)] == nil || len(runner.activeConnections) != 1 {
+		t.Errorf("refused child retained a context: %d states, %d connections", len(runner.childStates), len(runner.activeConnections))
+	}
+	runner.connMu.Unlock()
+	sharing := &h.session.capabilitySharing
+	sharing.mu.Lock()
+	if len(sharing.agents) != 2 {
+		t.Errorf("refused child still subscribes to capability notices: %d agents", len(sharing.agents))
+	}
+	sharing.mu.Unlock()
+	h.session.childPlans.Range(func(id, _ any) bool {
+		if id != child {
+			t.Errorf("refused child retained a plan database: %s", id)
+		}
+		return true
+	})
+	h.finish(first, h.root.ID)
+}
+
+func TestRefusedChildContinueReleasesAttempt(t *testing.T) {
+	h := newChildWireHarness(t, CategoryConfig{AccountID: "account", Model: wireChildModel})
+	child := h.launch(map[string]any{})
+	first := h.next(h.children, "child first request")
+	first.reply <- providersim.HTTPError(providersim.Auth).WithFaultMessage("credentials rejected")
+	runner := h.session.SubAgentRunner()
+	runner.Wait()
+	incident := h.session.agentRecovery(child)
+	if incident == nil {
+		t.Fatal("child did not park")
+	}
+	runner.Manager().SetMaxConcurrent(1)
+	if _, err := runner.StartAgent(t.Context(), map[string]any{
+		"category": CategoryCrafter, "description": "Use the available slot.", "isolation": "shared",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second := h.next(h.children, "other child")
+	err := h.session.RetryRecoveryFor(child, incident.ID, incident.Generation)
+	if err == nil || !strings.Contains(err.Error(), "maximum concurrent") {
+		t.Fatalf("unexpected continuation result: %v", err)
+	}
+	runner.connMu.Lock()
+	if len(runner.childStates) != 1 || runner.childStates[turnloop.AgentID(child)] != nil || len(runner.activeConnections) != 1 {
+		t.Errorf("refused continuation retained a context: %d states, %d connections", len(runner.childStates), len(runner.activeConnections))
+	}
+	runner.connMu.Unlock()
+	h.finish(second, h.root.ID)
+	if h.session.agentRecovery(child) == nil {
+		t.Fatal("refusal lost the original recovery")
+	}
 }

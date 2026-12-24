@@ -227,14 +227,23 @@ func TestConfirmFrameDetailWraps(t *testing.T) {
 	if w != 60 {
 		t.Fatalf("width=%d", w)
 	}
-	lines := wrapDetailLines(long, 60-confirmDetailWrapWidth, 0)
-	if len(lines) < 2 {
-		t.Fatalf("expected wrapped detail, got %v", lines)
-	}
-	for _, line := range lines {
-		if len(line) > 60-confirmDetailWrapWidth {
-			t.Fatalf("line exceeds width: %q", line)
+	_, h := cw.Measure(80, 40)
+	surf := surface.NewSurface("detail", w, h, cell.TransparentBlank())
+	cw.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
+	var joined strings.Builder
+	rows := 0
+	for line := range strings.SplitSeq(testBufferText(surf.Buffer()), "\n") {
+		inner := strings.Trim(line, "│ ")
+		if strings.ContainsAny(inner, "/") && !strings.Contains(inner, "Delete") {
+			rows++
+			joined.WriteString(inner)
 		}
+	}
+	if rows < 2 {
+		t.Fatalf("the path did not wrap:\n%s", testBufferText(surf.Buffer()))
+	}
+	if !strings.Contains(joined.String(), long) {
+		t.Fatalf("the wrapped path lost text: %q\n%s", joined.String(), testBufferText(surf.Buffer()))
 	}
 }
 

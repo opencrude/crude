@@ -35,29 +35,29 @@ const (
 func (m *Model) buildNetworkConnectionForm(settings network.Settings) *ui.FormModel {
 	settings = m.networkDisplaySettings(settings)
 	fields := []*ui.FieldState{
-		ui.SeparatorFieldState("network-connect", "Connection establishment"),
-		networkPositiveIntField(fieldNetworkConnectTimeout, "Connect timeout", "seconds", settings.ConnectTimeoutSeconds,
-			"Time allowed to open each TCP connection. Waiting for a model's answer is governed separately by each account."),
-		networkPositiveIntField(fieldNetworkTLSHandshakeTimeout, "TLS handshake", "seconds", settings.TLSHandshakeTimeoutSeconds,
-			"Time allowed to negotiate and verify TLS once TCP connects."),
-		ui.SeparatorFieldState("network-reuse", "Connection reuse"),
-		networkPositiveIntField(fieldNetworkKeepAlive, "Keep-alive after", "seconds", settings.KeepAliveSeconds,
-			"Idle time before the first TCP keep-alive probe on an open connection."),
-		networkPositiveIntField(fieldNetworkKeepAliveInterval, "Keep-alive interval", "seconds", settings.KeepAliveIntervalSeconds,
-			"Time between unanswered TCP keep-alive probes."),
-		networkPositiveIntField(fieldNetworkKeepAliveCount, "Keep-alive probes", "probes", settings.KeepAliveCount,
-			"Unanswered probes before a dead connection is closed and redialed. This is how HTTP/1.1 connections are health-checked."),
-		networkPositiveIntField(fieldNetworkIdleConnTimeout, "Close idle after", "seconds", settings.IdleConnTimeoutSeconds,
-			"How long an unused pooled connection may stay open."),
-		networkPositiveIntField(fieldNetworkMaxIdleConnsPerHost, "Idle per host", "connections", settings.MaxIdleConnsPerHost,
-			"The most reusable idle connections kept for one destination."),
+		ui.SeparatorFieldState("network-connect", "New connections"),
+		networkPositiveIntField(fieldNetworkConnectTimeout, "Stop connecting after", "seconds", settings.ConnectTimeoutSeconds,
+			"How long a server can take to accept a connection. Waiting for an answer is a setting of each account."),
+		networkPositiveIntField(fieldNetworkTLSHandshakeTimeout, "Secure setup within", "seconds", settings.TLSHandshakeTimeoutSeconds,
+			"How long the encryption can take to start."),
+		ui.SeparatorFieldState("network-reuse", "Open connections"),
+		networkPositiveIntField(fieldNetworkKeepAlive, "First check after", "seconds", settings.KeepAliveSeconds,
+			"Crude checks an open connection that is quiet for this time."),
+		networkPositiveIntField(fieldNetworkKeepAliveInterval, "Then check every", "seconds", settings.KeepAliveIntervalSeconds,
+			"The time between two checks without a reply."),
+		networkPositiveIntField(fieldNetworkKeepAliveCount, "Close after", "checks", settings.KeepAliveCount,
+			"The number of checks without a reply before Crude connects again."),
+		networkPositiveIntField(fieldNetworkIdleConnTimeout, "Close unused after", "seconds", settings.IdleConnTimeoutSeconds,
+			"How long a connection stays open for the next request."),
+		networkPositiveIntField(fieldNetworkMaxIdleConnsPerHost, "Kept per server", "connections", settings.MaxIdleConnsPerHost,
+			"How many unused connections stay open for each server."),
 		ui.SeparatorFieldState("network-http", "HTTP protocol"),
-		ui.BoolFieldState(fieldNetworkDisableHTTP2, "Force HTTP/1.1", settings.DisableHTTP2,
-			"For HTTP/2 failures."),
-		networkPositiveIntField(fieldNetworkHTTP2PingInterval, "Health check after", "seconds", settings.HTTP2PingIntervalSeconds,
-			"Idle time before a ping. Applies to HTTP/2 connections."),
-		networkPositiveIntField(fieldNetworkHTTP2PingTimeout, "Health check timeout", "seconds", settings.HTTP2PingTimeoutSeconds,
-			"Time to wait for the ping reply before the HTTP/2 connection is closed."),
+		ui.BoolFieldState(fieldNetworkDisableHTTP2, "Use only HTTP/1.1", settings.DisableHTTP2,
+			"Turn on if HTTP/2 fails in your network."),
+		networkPositiveIntField(fieldNetworkHTTP2PingInterval, "HTTP/2 check after", "seconds", settings.HTTP2PingIntervalSeconds,
+			"Crude checks an HTTP/2 connection that is quiet for this time."),
+		networkPositiveIntField(fieldNetworkHTTP2PingTimeout, "HTTP/2 reply within", "seconds", settings.HTTP2PingTimeoutSeconds,
+			"If the check has no reply in this time, Crude closes the connection."),
 	}
 	return m.networkForm("connection", fields...)
 }
@@ -70,7 +70,7 @@ func (m *Model) buildNetworkProxyForm(settings network.Settings) *ui.FormModel {
 		{ID: network.ProxyModeCustom, Label: "Custom URL"},
 	}, settings.ProxyMode, "From environment uses HTTP_PROXY, HTTPS_PROXY and NO_PROXY. None connects directly. Custom URL uses the proxy below.")
 	proxyURL := ui.PasswordFieldState(fieldNetworkProxyURL, "Proxy URL", settings.ProxyURL,
-		"Used in Custom mode. HTTP(S), SOCKS4/SOCKS5 use local DNS; SOCKS4a/SOCKS5h use proxy/remote DNS. Credentials are masked and never copied.")
+		"For Custom URL: http, https, socks4 or socks5. socks4a and socks5h use remote DNS. Crude hides the password.")
 	proxyURL.Placeholder = "http://proxy.example:8080 or socks5h://host:1080"
 	proxyURL.Validator = func(value ui.FieldValue) []string {
 		if proxyURL.ReadOnly {
@@ -82,8 +82,8 @@ func (m *Model) buildNetworkProxyForm(settings network.Settings) *ui.FormModel {
 		}
 		return nil
 	}
-	noProxy := ui.TextAreaFieldState(fieldNetworkNoProxy, "Proxy bypass", settings.NoProxy,
-		"Comma-separated hosts, domain suffixes, IP addresses, or CIDRs that connect directly. Direct mode ignores proxy routing.")
+	noProxy := ui.TextAreaFieldState(fieldNetworkNoProxy, "Connect directly to", settings.NoProxy,
+		"Hosts, domains and IP addresses that do not use the proxy, with commas between them.")
 	noProxy.Rows = 3
 	return m.networkForm("proxy",
 		ui.SeparatorFieldState("network-proxy-routing", "Routing"),
@@ -95,38 +95,38 @@ func (m *Model) buildNetworkProxyForm(settings network.Settings) *ui.FormModel {
 
 func (m *Model) buildNetworkCertificatesForm(settings network.Settings) *ui.FormModel {
 	settings = m.networkDisplaySettings(settings)
-	systemTrust := ui.TextFieldState("network-system-trust", "System trust", "System certificates",
-		"Secure certificate-chain and hostname verification stays enabled by default.")
+	systemTrust := ui.TextFieldState("network-system-trust", "System certificates", "Always used",
+		"Crude always checks the certificate and the name of a server.")
 	systemTrust.ReadOnly = true
-	caFile := certificateFileField(fieldNetworkCAFile, "Custom CA file", settings.CAFile)
-	trustedHost := ui.TextFieldState(fieldNetworkTrustedCertificateHost, "Exception host", settings.TrustedCertificateHost,
-		"Exact hostname for the leaf certificate exception; no wildcard or other destination is covered.")
-	trustedPin := ui.TextFieldState(fieldNetworkTrustedCertificatePin, "Leaf SHA-256", settings.TrustedCertificateSHA256,
-		"Exact leaf DER pin only; accepts self-signed/invalid certificates for this host, never a blanket TLS bypass.")
+	caFile := certificateFileField(fieldNetworkCAFile, "Extra CA file", settings.CAFile)
+	trustedHost := ui.TextFieldState(fieldNetworkTrustedCertificateHost, "Only for host", settings.TrustedCertificateHost,
+		"The exception covers this host and no other.")
+	trustedPin := ui.TextFieldState(fieldNetworkTrustedCertificatePin, "Its SHA-256", settings.TrustedCertificateSHA256,
+		"Crude accepts this one certificate for this host, also a self-signed one.")
 	trustedPin.Validator = optionalSHA256Validator
-	clientHost := ui.TextFieldState(fieldNetworkClientCertificateHost, "Client host", settings.ClientCertificateHost,
-		"Exact hostname allowed to receive this mTLS certificate and key. The identity is never offered to another host.")
+	clientHost := ui.TextFieldState(fieldNetworkClientCertificateHost, "Send only to host", settings.ClientCertificateHost,
+		"Crude shows your certificate to this host and no other.")
 	form := m.networkForm("certificates",
-		ui.SeparatorFieldState("network-server-trust", "Server trust"),
+		ui.SeparatorFieldState("network-server-trust", "Servers you trust"),
 		systemTrust,
 		networkTLSMinimumField(settings.TLSMinimumVersion),
 		caFile,
-		ui.SeparatorFieldState("network-certificate-exception", "Exact certificate exception"),
+		ui.SeparatorFieldState("network-certificate-exception", "Trust one certificate"),
 		trustedHost,
 		trustedPin,
-		ui.SeparatorFieldState("network-client-identity", "Mutual TLS identity"),
-		certificateFileField(fieldNetworkClientCertificateFile, "Client certificate", settings.ClientCertificateFile),
-		certificateFileField(fieldNetworkClientKeyFile, "Client key", settings.ClientKeyFile),
+		ui.SeparatorFieldState("network-client-identity", "Your certificate"),
+		certificateFileField(fieldNetworkClientCertificateFile, "Certificate", settings.ClientCertificateFile),
+		certificateFileField(fieldNetworkClientKeyFile, "Private key", settings.ClientKeyFile),
 		clientHost,
 	)
 	return form
 }
 
 func networkTLSMinimumField(current string) *ui.FieldState {
-	return ui.SegmentedFieldState(fieldNetworkTLSMinimumVersion, "Minimum TLS", []ui.FormOption{
+	return ui.SegmentedFieldState(fieldNetworkTLSMinimumVersion, "Oldest TLS allowed", []ui.FormOption{
 		{ID: network.TLSMinimumVersion12, Label: "TLS 1.2"},
 		{ID: network.TLSMinimumVersion13, Label: "TLS 1.3"},
-	}, current, "Reject older TLS versions. TLS 1.2 is the compatibility baseline; TLS 1.3 is stricter.")
+	}, current, "TLS 1.3 is stricter. Some old servers need TLS 1.2.")
 }
 
 func networkPositiveIntField(id, label, unit string, value int, description string) *ui.FieldState {

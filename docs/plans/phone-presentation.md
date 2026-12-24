@@ -2,11 +2,52 @@
 
 > Status: IN PROGRESS — compact navigation and browser delivery are implemented.
 > A finger in the browser gets the touch chrome of the
-> [compact shell](../architecture/shell-host.md): adaptive bars, a framed composer, a
-> footer dock, the navigation drawer, touch reach, two-line menu rows,
-> full-screen views instead of windows, no shortcut hints and an on-screen
-> keyboard that follows text focus. The page ships its Nerd Font icons.
-> Complete the journeys below on native terminals, Android and iOS.
+> [compact shell](../architecture/shell-host.md). Complete the journeys below on
+> native terminals, Android and iOS.
+
+## Current checkpoint
+
+The phone design a finger gets today, checked on an Android phone (Redmi,
+Chrome 159, 45×47 cells) through a paired preview core over Wi-Fi:
+
+The rules behind every page are in
+[phone layout rules](../guides/component-authoring.md#phone-layout-rules).
+
+- **App bar:** Menu on a tab's list, Back on a page; the name of the place; at
+  most two commands (Save, New terminal, More); the connection signal as the
+  last item of every page.
+- **Tab bar:** Agents, Files, Changes and Terminal as icons, the active one on
+  a pill, a count as a badge. On its side the phone has a navigation rail.
+- **Drawer:** the workspace with its branch (a tap switches), files with
+  unsaved work, then the tools with their counts, Errand and Settings. A drag
+  or a flick opens and closes it.
+- **Back** goes to the place a page was opened from and lets a file, a picture
+  or a review go (`phone_places.go`). A file with unsaved work stays open in
+  the drawer. The device's Back does the same.
+- **Start page and workspace home:** the last work is a card with the accent
+  button, the other workspaces follow with their folder and last use, and New
+  workspace is a quiet button.
+- **Lists:** touch rows, a search bar, sections that fold. A long press gives
+  the menu of a row. A command that destroys something is last.
+- **Tabs in a page** run from edge to edge and scroll under the finger
+  (`tabs_phone.go`).
+- **Workspace, Settings, Session Settings, Performance and Problems** are phone
+  pages with native rows, switches and fields, not reduced desktop pages.
+- **Chat:** the [compact view](../reference/chat-activity.md) folds finished
+  steps to one line each; a tap opens them. Approvals, questions and decisions
+  are cards with touch buttons.
+- **Viewers and code:** the document takes the width. The diff wraps, and a
+  notebook shows a cell's count above it. The tools are in More.
+- **Terminal:** the text runs from edge to edge. New terminal and the
+  terminal's menu are in the app bar.
+- **Menus and dialogs** are bottom sheets. Notices are a snackbar.
+- **Keyboard:** it comes up only for a tap in text or a popup made for typing.
+
+Remaining at this checkpoint:
+
+- iOS and the native-terminal capture of this design are not verified yet. The
+  half row between a title and its notes needs the browser client; a native
+  terminal shows them on two adjacent rows.
 
 ## Goal
 

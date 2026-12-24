@@ -12,6 +12,8 @@ import (
 	"crude/tui/ui"
 )
 
+// searchWrapper is the search of both pages: one query that the desktop page
+// and the phone page filter with, each in its own style.
 type searchWrapper struct {
 	ui.Base
 	owner *Screen
@@ -20,8 +22,21 @@ type searchWrapper struct {
 
 func (s *searchWrapper) SetTokens(tokens *ui.TokenSet) {
 	s.field.SetTokens(tokens)
-	s.field.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
 	s.field.SetPromptColor(tokens.Color(ui.ColorMuted))
+	s.style()
+}
+
+// style gives the field the look of the page that shows it: a filled bar on
+// the desktop page, and the inset of the touch rows below it on a phone.
+func (s *searchWrapper) style() {
+	tokens := s.owner.tokens
+	if s.owner.phone {
+		s.field.SetBackgroundColor(ui.FilterSurface(tokens))
+		s.field.SetInset(RowInset)
+		return
+	}
+	s.field.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
+	s.field.SetInset(0)
 }
 func (s *searchWrapper) TextEditor() ui.TextClipboardTarget { return s.field.TextEditor() }
 func (s *searchWrapper) Layout(ctx ui.LayoutContext, r ui.Rect) {
@@ -33,6 +48,9 @@ func (s *searchWrapper) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintC
 }
 func (s *searchWrapper) Semantics() ui.Semantics { return s.field.Semantics() }
 func (s *searchWrapper) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if s.owner.phone {
+		return s.handlePhone(ctx, evt)
+	}
 	if evt.Kind == ui.EventMouseWheel {
 		return s.forwardWheel(evt.MouseWheel)
 	}
@@ -78,6 +96,47 @@ func (s *searchWrapper) forwardWheel(m tea.MouseWheelMsg) ui.EventResult {
 		s.owner.list.list.Scroll().ScrollBy(3)
 	}
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+}
+
+// handlePhone keeps the words in the field while the arrows move in the rows
+// below it.
+func (s *searchWrapper) handlePhone(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	page := s.owner.phonePage
+	if evt.Kind == ui.EventMouseWheel {
+		return page.list.rows.Handle(ui.EventContext{}, evt)
+	}
+	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
+		page.activateFilter()
+	}
+	if evt.IsKey() {
+		if evt.Key.Code == tea.KeyEsc {
+			if _, selected := s.field.TextEditor().TextSelection(); selected {
+				s.field.TextEditor().ClearTextSelection()
+				return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+			}
+		}
+		switch evt.Key.Code {
+		case tea.KeyEsc, tea.KeyTab:
+			return ui.EventResult{} // the page's own keys
+		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown:
+			return page.list.rows.Handle(ctx, evt)
+		case tea.KeyEnter:
+			return page.activateWorkspace()
+		case tea.KeyBackspace:
+			if s.field.Value() == "" {
+				page.deactivateFilter()
+				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidateFocus}
+			}
+		}
+	}
+	before := s.field.Value()
+	res := s.field.Handle(ctx, evt)
+	if before != s.field.Value() {
+		page.filterOn = true
+		page.applyFilter()
+		res.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
+	}
+	return res
 }
 
 const (
@@ -177,7 +236,7 @@ func (l *workspaceList) Tooltip() (string, ui.Rect, bool) {
 	if index < 0 || index != l.hovered {
 		return "", ui.Rect{}, false
 	}
-	ws := l.owner.workspaces[index]
+	ws := l.owner.entry(index)
 	offset := l.list.Scroll().Offset()
 	first := l.hoverY - (offset+l.hoverY)%workspaceRowStride
 	last := min(l.Bounds().H, first+workspaceContentHeight)
@@ -200,7 +259,7 @@ func (l *workspaceList) paintEntry(buf *surface.CellBuffer, x, y, width, row, in
 	if width <= 0 {
 		return
 	}
-	ws := l.owner.workspaces[index]
+	ws := l.owner.entry(index)
 	fg, meta, bg := tokens.Color(ui.ColorFg), tokens.Color(ui.ColorMuted), tokens.Color(ui.ColorBg)
 	if l.owner.selected == index+2 {
 		bg = tokens.Color(ui.ColorSelection)
@@ -229,8 +288,9 @@ func (l *workspaceList) paintEntry(buf *surface.CellBuffer, x, y, width, row, in
 	}
 	available := width - prefixW
 	const minName = 5
-	count, countW := ws.badges.Fit(available - minName - ui.TableMinGap)
-	if ws.badges == (ui.RowBadges{}) && ws.SessionCount > 0 {
+	badges := WorkspaceBadges(ws.activity, tokens.NerdFont())
+	count, countW := badges.Fit(available - minName - ui.TableMinGap)
+	if badges == (ui.RowBadges{}) && ws.SessionCount > 0 {
 		if ws.SessionCount == 1 {
 			count = "1 session"
 		} else {

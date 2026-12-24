@@ -47,13 +47,16 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		if scope == setting.ScopeApplication {
 			include = append(include, []string{"updates"})
 		}
-		return pageOwnership{include: include, exclude: append([][]string{{"ui", "desktop_notifications"}, {"ui", "usage_account"}}, appearanceUIPaths...)}, true
+		return pageOwnership{include: include, exclude: append([][]string{{"ui", "desktop_notifications"}, {"ui", "usage_account"}, {"ui", "skip_lfs_track_confirmation"}}, appearanceUIPaths...)}, true
 	case catNotifications:
 		return pageOwnership{include: [][]string{{"ui", "desktop_notifications"}}}, true
+	case catGit:
+		// The Git panel owns the repositories that a workspace leaves out.
+		return pageOwnership{include: [][]string{{"git"}, {"ui", "skip_lfs_track_confirmation"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}}, exclude: [][]string{{"git", "excluded"}}}, true
 	case catMemory:
 		return pageOwnership{include: [][]string{{"memory"}}, exclude: [][]string{{"memory", "memory_category"}, {"memory", "ranker"}}}, true
 	case catSafety:
-		return pageOwnership{include: [][]string{{"safety"}}, exclude: [][]string{{"safety", "auto_permission"}}}, true
+		return pageOwnership{include: [][]string{{"safety"}}, exclude: [][]string{{"safety", "auto_permission"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}}}, true
 	case catAutoReviewPolicy:
 		return pageOwnership{include: [][]string{{"safety", "auto_permission"}}, exclude: autoReviewIdentity}, true
 	case catHistory:
@@ -88,16 +91,19 @@ var appearanceUIPaths = func() [][]string {
 	return paths
 }()
 
-func (m *Model) workspaceOverridesUIPage(category int) bool {
-	if len(m.storedOverrides.UI) == 0 {
-		return false
-	}
+// workspaceOverridesOwned reports that the workspace stores a value which the
+// page owns, for the sections that several pages share.
+func (m *Model) workspaceOverridesOwned(category int) bool {
 	owner, _ := pageOwnershipFor(category, setting.ScopeWorkspace)
-	var keys map[string]json.RawMessage
-	_ = json.Unmarshal(m.storedOverrides.UI, &keys)
-	for key, value := range keys {
-		if string(value) != "{}" && string(value) != "null" && owner.owns([]string{"ui", key}) {
-			return true
+	for section, stored := range map[string]json.RawMessage{
+		"ui": m.storedOverrides.UI, "theme": m.storedOverrides.Theme, "git": m.storedOverrides.Git, "safety": m.storedOverrides.Safety,
+	} {
+		var keys map[string]json.RawMessage
+		_ = json.Unmarshal(stored, &keys)
+		for key, value := range keys {
+			if string(value) != "{}" && string(value) != "null" && owner.owns([]string{section, key}) {
+				return true
+			}
 		}
 	}
 	return false

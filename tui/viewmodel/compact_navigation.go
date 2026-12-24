@@ -2,13 +2,18 @@ package viewmodel
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shellfooter"
+	"crude/tui/screens/termdock"
 	"crude/tui/ui"
+	"crude/tui/window"
 	"crude/workspace/docsave"
 )
 
@@ -23,9 +28,11 @@ func (m *App) leaveCompactNavigator() {
 type navGroup uint8
 
 const (
-	navPlaces navGroup = iota // the sidebar tools
-	navWork                   // terminals, Git and commands
-	navPinned                 // Errand and Settings, at the bottom of the drawer
+	navPlaces  navGroup = iota // the sidebar tools
+	navWork                    // terminals, Git and commands
+	navSession                 // the open chat's session
+	navPinned                  // Errand and Settings, at the bottom of the drawer
+	navTabs                    // the open tabs of a phone, which shows no tab strip
 )
 
 // navDestination is one place or action of the shell navigation. The
@@ -33,8 +40,11 @@ const (
 type navDestination struct {
 	id, label, icon, badge string
 	group                  navGroup
-	active, danger         bool
+	active, danger, alert  bool
 	run                    func() tea.Cmd
+	close                  func() tea.Cmd // closes the place, such as an open file
+	stay                   bool           // the drawer stays open
+	inside                 bool           // active for a page inside the place: its row still goes to it
 }
 
 // navigationDestinations lists the places and, for a phone, the actions
@@ -48,7 +58,13 @@ func (m *App) navigationDestinations() []navDestination {
 		return plain
 	}
 	var list []navDestination
+	// A phone's tab bar holds Agents, Files, Changes and Terminal, and the
+	// drawer's header opens Workspaces; no row repeats them.
+	phone := m.phoneChrome()
 	for _, view := range activitybar.Views() {
+		if phone && (view == activityFiles || view == activityAgents || view == activityWorkspaces) {
+			continue
+		}
 		d := navDestination{id: fmt.Sprintf("view:%d", view), label: view.Label(), icon: view.Icon(nerdFont),
 			active: m.sidebarHostVisible() && m.activity.view == view, run: func() tea.Cmd { return m.toggleActivity(view) }}
 		if view == activityFiles && m.compactShell() {
@@ -61,13 +77,16 @@ func (m *App) navigationDestinations() []navDestination {
 		}
 		if view == activitySettings {
 			if style, ok := m.errandStyle(); ok {
-				e := navDestination{id: activitybar.ActionErrand, label: "Errand", icon: m.rootHost.Tokens().Glyphs().Errand, group: navPinned, run: m.openErrandMenu, danger: style.Ink == ui.ColorWarning}
+				e := navDestination{id: activitybar.ActionErrand, label: "Errand", icon: m.rootHost.Tokens().Glyphs().Errand, group: navPinned, run: m.openErrandMenu, alert: style.Ink == ui.ColorWarning}
 				if style.Ring.Known {
 					e.badge = fmt.Sprintf("%d%%", style.Ring.Percent)
 				}
 				list = append(list, e)
 			}
 			d.group = navPinned
+			if phone && m.activeSettingsPage() != nil && !m.sidebarHostVisible() && m.phonePanel() == "" {
+				d.active, d.inside = true, true // the row goes back to the list of pages
+			}
 		}
 		list = append(list, d)
 	}
@@ -81,17 +100,20 @@ func (m *App) navigationDestinations() []navDestination {
 			return run()
 		}}
 	}
-	git := work("git", "Git", "\ue725", "", m.toggleGitPanel)
-	git.active = m.gitPanelOpen()
-	if m.git.panel != nil {
-		if n := len(m.git.panel.Snapshot().Changes); n > 0 {
-			git.badge = fmt.Sprint(n)
+	if phone {
+		list = append(list, m.phoneTabDestinations()...)
+		list = append(list, m.phoneWorkspaceDestinations()...)
+	} else {
+		git := work("git", "Git", "\ue725", "", m.toggleGitPanel)
+		git.active = m.gitPanelOpen()
+		if m.git.panel != nil {
+			if n := len(m.git.panel.Snapshot().Changes); n > 0 {
+				git.badge = fmt.Sprint(n)
+			}
 		}
+		list = append(list, work("terminal", "Terminal", "\uf120", "", func() tea.Cmd { m.openTerminalPicker(); return nil }), git)
 	}
-	list = append(list,
-		work("terminal", "Terminal", "\uf120", "", func() tea.Cmd { m.openTerminalPicker(); return nil }),
-		git,
-		work("palette", "Command Palette", "\uf0e7", "", func() tea.Cmd { _, cmd := m.toggleCommandPalette(); return cmd }))
+	list = append(list, work("palette", "Command Palette", "\uf0e7", "", func() tea.Cmd { _, cmd := m.toggleCommandPalette(); return cmd }))
 	if owner := m.activeSessionDeck(); owner != nil && m.ActiveSession != nil {
 		session := work("session-settings", "Session Settings", "\uf1de", "", func() tea.Cmd {
 			if owner == m.activeSessionDeck() {
@@ -101,6 +123,7 @@ func (m *App) navigationDestinations() []navDestination {
 		})
 		panel := owner.deck.Active()
 		session.active = panel != nil && panel.ID == sessionSettingsPanelID && owner.deckFocused && !m.sidebarHostVisible()
+		session.group = navSession
 		list = append(list, session)
 	}
 	if len(m.Win.GroupIDs()) > 1 {
@@ -113,7 +136,7 @@ func (m *App) navigationDestinations() []navDestination {
 			}
 			return nil
 		})
-		stop.danger = true
+		stop.danger, stop.group = true, navSession
 		list = append(list, stop)
 	}
 	return list
@@ -142,6 +165,9 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 	pill := func(label, action string) shellfooter.Segment {
 		return shellfooter.Segment{Text: label, Action: action, FillRole: ui.ColorDiffHunk, Pill: true}
 	}
+	if m.touchViewer() {
+		return m.phoneTabs(), nil // Send and Stop belong to the composer.
+	}
 	// Settings retains its field help and scope. An open dock must keep
 	// its own close/toggle action visible.
 	if m.activeSettingsPage() != nil && !m.sidebarHostVisible() {
@@ -160,35 +186,6 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 			more.FillRole = p.FillRole
 			break
 		}
-	}
-	if m.touchViewer() {
-		nerdFont := panelchrome.NerdFont(m.Theme)
-		place := func(label, action, icon string, active bool) shellfooter.Segment {
-			s := shellfooter.Segment{Text: label, Action: action, Role: ui.ColorFg, Active: active}
-			if nerdFont {
-				s.Icon = icon
-			}
-			return s
-		}
-		shown := func(view activitybar.View) bool { return m.sidebarHostVisible() && m.activity.view == view }
-		dock = []shellfooter.Segment{
-			place("Files", "phone.files", activityFiles.Icon(true), shown(activityFiles)),
-			place("Agents", "phone.agents", activityAgents.Icon(true), shown(activityAgents)),
-			place("More", "footer-more", "\uf141", false),
-		}
-		dock[len(dock)-1].Attention = more.Attention
-		for _, p := range panels {
-			if p.Indicator != "" {
-				dock = append(dock, p)
-			}
-		}
-		if path := m.EditorState.ActiveView; path != "" && !m.sidebarHostVisible() && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
-			edit, save := place("Edit", "phone.edit", "\uf040", false), place("Save", "phone.save", "\uf0c7", false)
-			edit.TargetID, save.TargetID = path, path
-			save.Role = ui.ColorAccent
-			dock = append(dock, edit, save)
-		}
-		return dock, nil // Send and Stop belong to the composer, not the dock.
 	}
 	right = make([]shellfooter.Segment, 0, 8)
 	if m.usableWidth() >= 40 {
@@ -278,4 +275,243 @@ func (m *App) runCompactAction(action, target string) tea.Cmd {
 		return cmd
 	}
 	return nil
+}
+
+// phoneTab names the phone tab bar's destinations. Each tab's list is its
+// root; a chat or a file opened from the list belongs to the same tab.
+type phoneTab uint8
+
+const (
+	phoneTabNone phoneTab = iota
+	phoneTabChats
+	phoneTabFiles
+	phoneTabChanges
+	phoneTabTerminal
+)
+
+// activePhoneTab is the tab the person is in now.
+func (m *App) activePhoneTab() phoneTab {
+	switch {
+	case m.gitPanelOpen():
+		return phoneTabChanges
+	case m.panelShown(termdock.PanelTerminal):
+		return phoneTabTerminal
+	case m.phonePanel() != "":
+		return phoneTabNone // Problems, Performance or Workspace, from the drawer
+	case m.sidebarHostVisible() && m.activity.view == activityAgents:
+		return phoneTabChats
+	case m.sidebarHostVisible() && m.activity.view == activityFiles:
+		return phoneTabFiles
+	case m.sidebarHostVisible():
+		return phoneTabNone
+	case m.activeAgentTabID() != "":
+		return phoneTabChats
+	case m.EditorState.ActiveView != "":
+		return phoneTabFiles
+	}
+	// A file opened in a viewer (a picture, a PDF) belongs to Files as an
+	// editor does, and a Git review to Changes.
+	if tab := m.Win.ActiveTab(); tab != nil && !m.mainAreaEmpty() {
+		switch tab.Resource.Kind {
+		case window.ResourceDocument, window.ResourceLocalDiff:
+			return phoneTabFiles
+		case window.ResourceGitReview:
+			return phoneTabChanges
+		}
+	}
+	return phoneTabNone
+}
+
+// phoneTabs is the phone tab bar: four destinations in equal shares, the
+// same on every screen. It holds no actions: Save lives in the app bar and
+// Send in the composer. Changes carries the count of changed files, as the
+// desktop header does.
+func (m *App) phoneTabs() []shellfooter.Segment {
+	nerdFont := panelchrome.NerdFont(m.Theme)
+	active := m.activePhoneTab()
+	tab := func(label, action, icon string, id phoneTab) shellfooter.Segment {
+		s := shellfooter.Segment{Text: label, Action: action, Role: ui.ColorMuted, Active: active == id}
+		if nerdFont {
+			s.Icon = icon
+		}
+		return s
+	}
+	tabs := []shellfooter.Segment{
+		tab("Agents", "phone.chats", activityAgents.Icon(true), phoneTabChats),
+		tab("Files", "phone.files", activityFiles.Icon(true), phoneTabFiles),
+		tab("Changes", "git", "\ue725", phoneTabChanges),
+		tab("Terminal", "terminals", ui.TerminalIcon.ForFont(true), phoneTabTerminal),
+	}
+	if m.git.panel != nil {
+		if n := len(m.git.panel.Snapshot().Changes); n > 0 {
+			tabs[2].Indicator = strconv.Itoa(n)
+		}
+	}
+	return tabs
+}
+
+// drawerTabs is how many open tabs the phone drawer lists before Show all.
+const drawerTabs = 5
+
+// phoneTabDestinations lists the open tabs for the phone drawer, the way
+// the tab strip lists them on a wider screen: each opens or closes its exact
+// tab. A long list starts folded, so the tools stay in reach; the tab on
+// screen always shows.
+func (m *App) phoneTabDestinations() []navDestination {
+	if m.Win == nil {
+		return nil
+	}
+	nerd := panelchrome.NerdFont(m.Theme)
+	active := m.Win.ActiveTab()
+	main := !m.mainAreaEmpty() && !m.sidebarHostVisible() && m.phonePanel() == ""
+	var list []navDestination
+	for _, tab := range m.Win.Tabs() {
+		if tab.Resource.Kind == window.ResourceSettings {
+			continue // the pinned Settings row lists the pages
+		}
+		label := tab.DisplayTitle
+		if label == "" {
+			label = tab.Title
+		}
+		icon, _ := m.tabIcon(tab)
+		switch {
+		case m.isAgentTabTitle(tab.Title):
+			icon = activityAgents.Icon(nerd)
+			if m.ws != nil && m.ws.AgentMgr() != nil {
+				if node := m.ws.AgentMgr().Node(m.agentIDFromTabTitle(tab.Title)); node != nil {
+					// An Incognito chat shows its mask as the row icon.
+					label = m.agentName(node)
+					if m.incognitoAgent(node.ID) {
+						icon = ui.IncognitoIcon.Nerd
+					}
+				}
+			}
+		case icon == "" && tab.Resource.Kind == window.ResourcePanel:
+			icon = ui.TerminalIcon.ForFont(nerd)
+		case tab.Resource.Kind == window.ResourceGitReview:
+			icon = "\ue725" // the Changes icon of the tab bar
+		case icon == "" && nerd:
+			icon = "\uf15b" // a file
+		}
+		if !nerd {
+			icon = ""
+		}
+		badge := ""
+		if ed := m.editorForTab(tab.ID); ed != nil && ed.Modified() {
+			badge = "●"
+		}
+		id := tab.ID
+		var closeTab func() tea.Cmd
+		if tab.Closable && (!tab.Pinned || m.Win.TabCount() == 1) {
+			closeTab = func() tea.Cmd { return m.handleAgentTabClose(m.Win.IndexOf(id)) }
+		}
+		list = append(list, navDestination{id: drawerTabID(id), label: label, icon: icon, badge: badge, group: navTabs, close: closeTab,
+			active: main && active != nil && active.ID == id, run: func() tea.Cmd {
+				index := m.Win.IndexOf(id)
+				if index < 0 {
+					return nil
+				}
+				m.Win.SwitchTo(index)
+				m.handleTabSwitch()
+				m.releaseTabBarFocus()
+				m.showPhoneMain()
+				return nil
+			}})
+	}
+	if len(list) <= drawerTabs+1 || m.drawer.allTabs {
+		return list
+	}
+	all := len(list)
+	if at := slices.IndexFunc(list, func(d navDestination) bool { return d.active }); at >= drawerTabs {
+		list[drawerTabs-1] = list[at]
+	}
+	more := ""
+	if nerd {
+		more = "\uf141"
+	}
+	return append(list[:drawerTabs], navDestination{id: "tabs:all", label: fmt.Sprintf("Show all %d", all), icon: more, group: navTabs, stay: true,
+		run: func() tea.Cmd {
+			m.drawer.allTabs = true
+			m.refreshDrawer()
+			return nil
+		}})
+}
+
+// drawerTabID is the drawer row of an open tab.
+func drawerTabID(id window.TabID) string { return fmt.Sprintf("tab:%d", id) }
+
+// phoneWorkspaceDestinations lists the workspace places of the desktop
+// footer that the phone tab bar does not hold: Problems, Workspace,
+// Performance and the Notices, Jobs and MCP server counts. Each opens the
+// same page as its footer control, with its count on the row.
+func (m *App) phoneWorkspaceDestinations() []navDestination {
+	var list []navDestination
+	for _, p := range m.footerStatusSegments() {
+		if p.Action == "" || p.Action == "git" || p.Action == "terminals" {
+			continue
+		}
+		label := strings.TrimSpace(strings.TrimSuffix(p.Text, p.Indicator))
+		if p.Action == "problems" {
+			label = "Problems"
+			if m.problems.errors+m.problems.warnings > 0 {
+				p.Indicator = strconv.Itoa(m.problems.errors + m.problems.warnings)
+			}
+		}
+		icon := p.Icon
+		switch {
+		case p.Action == "problems":
+			icon = ui.ProblemsIcon.ForFont(panelchrome.NerdFont(m.Theme))
+		case p.Action == "workspace" && panelchrome.NerdFont(m.Theme):
+			// Recent Workspaces already has the briefcase.
+			icon = "\uf05a"
+		case icon == "@":
+			icon = ""
+		}
+		action, target := p.Action, p.TargetID
+		list = append(list, navDestination{id: "footer:" + action, label: label, icon: icon, badge: p.Indicator, group: navWork,
+			active: p.Active, alert: p.Action == "problems" && m.problems.errors > 0,
+			run: func() tea.Cmd {
+				return func() tea.Msg { return shellfooter.ActionMsg{Action: action, TargetID: target} }
+			}})
+	}
+	return list
+}
+
+// showPhoneMain shows the main area on a phone: the open tab, without a
+// tab's list or a panel over it. Panels and their work stay open.
+func (m *App) showPhoneMain() {
+	m.closePhonePanel()
+	m.leaveCompactNavigator()
+}
+
+// phonePanel is the docked panel that takes a phone's whole screen, such as
+// Changes or Problems, or "" when none is open.
+func (m *App) phonePanel() string {
+	if dock := m.terminals.dock; dock != nil && dock.IsOpen() {
+		return dock.ActivePanel()
+	}
+	return ""
+}
+
+// closePhonePanel closes the panel that covers a phone's screen, whichever
+// it is, so that the place the person chose shows. Its work continues.
+func (m *App) closePhonePanel() {
+	switch panel := m.phonePanel(); panel {
+	case "":
+	case termdock.PanelGit:
+		m.toggleGitPanel()
+	default:
+		m.toggleWorkspacePanel(panel)
+	}
+}
+
+// showPhoneList opens a tab's list, the root of the tab: Chats shows the
+// agents and their chats, Files the project files. An open panel closes so
+// the list takes the screen.
+func (m *App) showPhoneList(view activitybar.View) tea.Cmd {
+	if m.sidebarHostVisible() && m.activity.view == view {
+		m.closePhonePanel()
+		return nil
+	}
+	return m.toggleActivity(view)
 }

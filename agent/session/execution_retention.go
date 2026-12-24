@@ -202,7 +202,7 @@ func (s *Session) adoptExecutionRecovery(id, agentID, incident string, generatio
 	if err != nil {
 		return sessiondb.RecoveryCheckpoint{}, err
 	}
-	defer func() { _ = db.Close() }()
+	defer func() { _ = sessiondb.Close(db) }()
 	checkpoint, open, err := sessiondb.LoadRecoveryCheckpoint(db, agentID, agentID)
 	if err != nil {
 		return sessiondb.RecoveryCheckpoint{}, err

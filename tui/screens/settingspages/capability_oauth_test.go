@@ -26,16 +26,16 @@ func TestMCPTransportSwitchRetainsDraftAndSendsOnlyActiveFields(t *testing.T) {
 	set("name", "Documentation")
 	set("id", "docs-test")
 	set("url", "https://example.test/mcp")
-	if catalog.form.Field("command") != nil || catalog.form.Field("oauth-client") != nil {
+	if catalog.form.Field("command") != nil || editorView(draft).Field("oauth-client") != nil {
 		t.Fatal("a remote server without sign-in shows local or OAuth controls")
 	}
 	set("auth", "oauth")
-	if catalog.form.Field("oauth-client") == nil {
+	if editorView(draft).Field("oauth-client") == nil {
 		t.Fatal("choosing OAuth did not reveal registration fields")
 	}
 	set("oauth-client", "docs-client")
 	set("transport", "stdio")
-	if catalog.form.Field("url") != nil || catalog.form.Field("oauth-client") != nil || catalog.form.Field("command") == nil {
+	if catalog.form.Field("url") != nil || editorView(draft).Field("oauth-client") != nil || catalog.form.Field("command") == nil {
 		t.Fatal("local server did not get a local-only editor")
 	}
 	set("command", "docs-server")
@@ -65,8 +65,7 @@ func TestMCPConnectionOAuthSettingsPreserveWriteOnlyReference(t *testing.T) {
 		CredentialRef: remote.StoredSecret,
 	}
 	model.capabilities.Connections[id] = config
-	catalog.detail, catalog.id = true, id
-	catalog.detailForm("connection")
+	catalog.openItem(id, pageOverview)
 	capabilityAction(catalog, "edit")
 	form := model.capabilityDraft
 	ref := form.Field("oauth-secret-ref")

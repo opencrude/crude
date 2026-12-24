@@ -25,7 +25,7 @@ func testScreen(t *testing.T, width, height int, workspaces []projectstore.Info)
 	}
 	s.SetData(current, workspaces)
 	h := ui.NewHost(th, s)
-	s.SetFocusHandler(h.Focus)
+	s.SetFocusHost(h)
 	h.Resize(width, height)
 	h.Layout()
 	s.SyncFocus()
@@ -117,8 +117,8 @@ func TestSetDataExcludesCurrentWorkspaceFromRecent(t *testing.T) {
 	s := New(th)
 	current := filepath.FromSlash("/projects/current")
 	s.SetData(current, []projectstore.Info{{ID: projectstore.ID(current), ProjectDir: current}, {ID: "other", ProjectDir: "/projects/other"}})
-	if len(s.workspaces) != 1 || s.workspaces[0].Name != "other" {
-		t.Fatalf("recent=%+v", s.workspaces)
+	if got, _ := s.ActionRows("/projects/other"); s.TotalItems() != 3 || len(got) != 1 || got[0].Name != "other" {
+		t.Fatalf("recent=%+v, items=%d", got, s.TotalItems())
 	}
 }
 func TestWorkspaceNamesNeverShowOpaqueHashes(t *testing.T) {

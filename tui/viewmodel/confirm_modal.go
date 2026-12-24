@@ -94,6 +94,8 @@ func (m *App) refreshConfirmModal(id ui.OverlayID, frame *ui.ComponentWidget) {
 		window.SetSize(w, h)
 		// New detail can make a centered or dragged dialog grow past an edge.
 		m.windowManager.ConstrainWindow(window.ID, m.width, m.height)
+		// The new frame stays a phone's bottom sheet, as when it opened.
+		m.presentPhoneSheet(window)
 		window.MarkContentDirty()
 		m.forceFrame()
 	}

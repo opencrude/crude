@@ -83,6 +83,8 @@ type Screen struct {
 	divider     *ui.SplitDivider
 
 	reviewing bool
+	phone     bool    // the card of a phone (SetPhone)
+	field     ui.Rect // the phone card's field around the write-in
 	// floating marks the floating request window. Only there does Inspect
 	// agent apply: in a deck the request already sits with its agent.
 	floating bool
@@ -154,9 +156,7 @@ func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
 	if s.actions != nil {
 		s.actions.SetSurfaceBackground(role)
 	}
-	for _, composer := range s.composers {
-		composer.SetSurfaceBackground(role)
-	}
+	s.paintInputs()
 }
 
 // SetComposerFactory binds new write-ins to the shell's composer
@@ -227,7 +227,7 @@ func (s *Screen) ResetWithError(questionsJSON string) (int, error) {
 	for index, item := range items {
 		composer := s.newComposer()
 		composer.SetTokens(s.tokens)
-		composer.SetSurfaceBackground(s.surface)
+		composer.SetSurfaceBackground(s.inputSurface(index))
 		composer.SetPlaceholder("Type your answer")
 		if len(item.Options) > 0 {
 			composer.SetPlaceholder("Type your own answer")
@@ -408,6 +408,9 @@ func (s *Screen) PreferredHeight(width, maxHeight int) int {
 		// tallest height of this request.
 		return min(maxHeight, max(8, s.tallest))
 	}
+	if s.phone {
+		return s.phoneHeight(width, maxHeight)
+	}
 	chrome := 2
 	if s.actions != nil {
 		chrome = s.actions.PreferredHeightAtWidth(width)
@@ -428,6 +431,10 @@ func (s *Screen) PreferredHeight(width, maxHeight int) int {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	if s.phone {
+		s.layoutPhone(ctx, r)
+		return
+	}
 	chrome := 2
 	if s.actions != nil {
 		chrome = s.actions.PreferredHeightAtWidth(r.W)
@@ -460,7 +467,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	// mark, and typing chooses it. A pane too narrow for the mark omits it.
 	prompt := ""
 	if item, ok := s.currentItem(); ok && len(item.Options) > 0 && !s.reviewing && s.paneW >= 6 {
-		prompt = choiceGlyph(item.Multiple, containsCustom(s.choices[s.index]))
+		prompt = ui.ChoiceText(item.Multiple, containsCustom(s.choices[s.index]))
 	}
 	if composer := s.currentComposer(); composer != nil {
 		composer.SetPrompt(prompt)
@@ -499,6 +506,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 		bg = s.tokens.Color(s.surface)
 	}
 	ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
+	if s.phone {
+		s.paintPhoneField(buf, originX+r.X, originY+r.Y)
+	}
 }
 
 func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
@@ -583,7 +593,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	case "question.submit":
 		// The human may leave any question unanswered: review submits exactly
 		// what is there, and an empty answer is reported as such to the model.
-		if s.reviewing {
+		if s.reviewing || s.sendsDirectly() {
 			result := s.Result()
 			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ResultMsg{Target: s, Result: result} }}
 		}
@@ -655,6 +665,10 @@ func (s *Screen) handleOptionActivate(action ui.Action) ui.EventResult {
 	s.choices[s.index] = []string{id}
 	s.syncAnswer()
 	s.syncRail()
+	if s.sendsDirectly() {
+		s.syncOptions()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateLayout}
+	}
 	return s.advance()
 }
 
@@ -726,7 +740,11 @@ func (s *Screen) newActions(buttons ...ui.ActionBarButton) *ui.ActionBar {
 	actions.SetSurfaceBackground(s.surface)
 	actions.SetWrap(true)
 	actions.SetBoundedArrows(true)
-	actions.SetHint(s.actionHint())
+	if s.phone {
+		actions.SetShowRule(false) // blank rows part the card
+	} else {
+		actions.SetHint(s.actionHint())
+	}
 	return actions
 }
 
@@ -734,10 +752,21 @@ func (s *Screen) newActions(buttons ...ui.ActionBarButton) *ui.ActionBar {
 // Inspect agent is offered only in the floating request window.
 func (s *Screen) actionButtons() []ui.ActionBarButton {
 	buttons := make([]ui.ActionBarButton, 0, 4)
-	if s.reviewing {
+	if s.sendsDirectly() {
+		// The person may leave the question unanswered, as in the review.
+		send := ui.ActionBarButton{ID: ui.NewID(ActionsID, "submit"), Label: "Skip", Action: "question.submit", Variant: ui.VariantSecondary, Enabled: true}
+		if strings.TrimSpace(s.answers[0]) != "" {
+			send.Label, send.Variant = "Send", ui.VariantPrimary
+		}
+		buttons = append(buttons, send)
+	} else if s.reviewing {
+		submit := "Submit"
+		if s.phone {
+			submit = "Send" // as on the card of one question
+		}
 		buttons = append(buttons,
 			ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "question.previous", Variant: ui.VariantSecondary, Enabled: true},
-			ui.ActionBarButton{ID: ui.NewID(ActionsID, "submit"), Label: "Submit", Action: "question.submit", Variant: ui.VariantPrimary, Enabled: true})
+			ui.ActionBarButton{ID: ui.NewID(ActionsID, "submit"), Label: submit, Action: "question.submit", Variant: ui.VariantPrimary, Enabled: true})
 	} else {
 		if s.index > 0 {
 			buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "question.previous", Variant: ui.VariantSecondary, Enabled: true})
@@ -745,6 +774,9 @@ func (s *Screen) actionButtons() []ui.ActionBarButton {
 		label := "Next"
 		if s.index == len(s.items)-1 || s.reviewVisited {
 			label = "Review answers"
+			if s.phone {
+				label = "Review" // beside Back and Cancel
+			}
 		}
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "next"), Label: label, Action: "question.next", Variant: ui.VariantPrimary, Enabled: true})
 	}
@@ -795,9 +827,15 @@ func (s *Screen) syncOptions() {
 	if selected, ok := s.options.Selected(); ok {
 		carried = selected.ID
 	}
-	title, detail := s.currentTitleDetail()
-	items := []ui.ListItem{{ID: "title", Label: title, Header: true}, {ID: "question", Label: detail, Disabled: true}, {ID: "question-rule", Separator: true}}
-	items = append(items, optionItems(item, s.choices[s.index])...)
+	var items []ui.ListItem
+	if s.phone {
+		s.paintInputs()
+		items = s.phoneItems(item)
+	} else {
+		title, detail := s.currentTitleDetail()
+		items = []ui.ListItem{{ID: "title", Label: title, Header: true}, {ID: "question", Label: detail, Disabled: true}, {ID: "question-rule", Separator: true}}
+		items = append(items, optionItems(item, s.choices[s.index])...)
+	}
 	s.options.SetItems(items)
 	wants := make([]string, 0, 2)
 	if carried != "" {
@@ -825,6 +863,9 @@ func (s *Screen) syncAnswer() {
 	if !ok || s.index < 0 || s.index >= len(s.answers) {
 		return
 	}
+	if s.sendsDirectly() {
+		defer func() { s.actions.SetButtons(s.actionButtons()...) }() // Skip, or Send with an answer
+	}
 	draft := ""
 	if composer := s.currentComposer(); composer != nil {
 		draft = composer.Value()
@@ -849,6 +890,11 @@ func (s *Screen) syncAnswer() {
 	s.answers[s.index] = strings.Join(values, ", ")
 }
 
+// notAnswered stands for a question without an answer in the review.
+const notAnswered = "Not answered"
+
+func reviewRowID(index int) string { return fmt.Sprintf("review/%d", index) }
+
 // advance moves to the next question, or opens the review on the last one.
 // Nothing here gates on completeness: a human may leave any question
 // unanswered, and review is the only place that decides what is sent.
@@ -870,30 +916,42 @@ func (s *Screen) advance() ui.EventResult {
 
 func (s *Screen) openReview() ui.EventResult {
 	s.reviewing, s.reviewVisited = true, true
+	s.showReview()
+	s.syncRail()
+	result := s.focusResult(OptionsID, true)
+	result.Invalidate |= ui.InvalidateLayout
+	return result
+}
+
+// showReview fills the reader and the decisions with the review, from its top.
+func (s *Screen) showReview() {
+	rows := s.reviewItems()
+	if s.phone {
+		rows = s.phoneReviewItems()
+	}
+	// Review starts at the top, not at the previous choice's row number.
+	s.options.Selection().ClearSelection()
+	s.options.SetItems(rows)
+	s.options.ResetViewport()
+	s.actions = s.newActions(s.actionButtons()...)
+}
+
+func (s *Screen) reviewItems() []ui.ListItem {
 	rows := []ui.ListItem{{ID: "review/title", Label: "Review answers", Header: true}}
 	for index, item := range s.items {
 		answer := s.answers[index]
 		if strings.TrimSpace(answer) == "" {
-			answer = "Not answered"
+			answer = notAnswered
 		}
 		title := fmt.Sprintf("%d. %s", index+1, item.Header)
-		rows = append(rows, ui.ListItem{ID: fmt.Sprintf("review/%d", index), Label: strings.TrimSpace(title) + " · Edit", Detail: item.Question + "\n\nAnswer:\n" + answer, Payload: index})
+		rows = append(rows, ui.ListItem{ID: reviewRowID(index), Label: strings.TrimSpace(title) + " · Edit", Detail: item.Question + "\n\nAnswer:\n" + answer, Payload: index})
 		if index < len(s.items)-1 {
 			rows = append(rows, ui.ListItem{ID: fmt.Sprintf("review/sep/%d", index), Separator: true})
 		}
 	}
 	// A trailing gap row keeps the final answer off the viewport's bottom edge
 	// when the review is scrolled to its end.
-	rows = append(rows, ui.ListItem{ID: "review/trailer", Spacer: true})
-	// Review starts at the top, not at the previous choice's row number.
-	s.options.Selection().ClearSelection()
-	s.options.SetItems(rows)
-	s.options.ResetViewport()
-	s.actions = s.newActions(s.actionButtons()...)
-	s.syncRail()
-	result := s.focusResult(OptionsID, true)
-	result.Invalidate |= ui.InvalidateLayout
-	return result
+	return append(rows, ui.ListItem{ID: "review/trailer", Spacer: true})
 }
 
 func (s *Screen) cancel() ui.EventResult {

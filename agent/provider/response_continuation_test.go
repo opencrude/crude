@@ -147,6 +147,39 @@ func TestResponsesContinuationResetsOnExactContextOrConnectionChange(t *testing.
 	}
 }
 
+func TestResponsesContinuationRequiresTheSameAccountAccess(t *testing.T) {
+	const endpoint = "https://gateway.invalid/v1"
+	_, req := continuationFixture(t, endpoint)
+	a := Account{ID: t.Name(), ProviderID: "custom", APIKey: "before", Connection: Template{
+		Name: "gateway", ProviderURL: endpoint, APIStandard: "responses", AuthType: AuthBearer,
+		Headers: map[string]string{"OpenAI-Project": "one"},
+	}}
+	m := NewAccountManager(nil, nil)
+	scope := func() string {
+		m.Replace(map[string]Account{a.ID: a})
+		p := retirementProvider(t, m, a)
+		p.Model = req.Model
+		return p.ResponseContinuationScope(req.Model)
+	}
+	req.Messages[2].ResponseReference.Scope = scope()
+	a.Label = "Renamed"
+	req.ResponseContinuationScope = scope()
+	if id, start := responseContinuation(&req); id != "response-1" || start != 3 {
+		t.Fatal("renaming the account lost the stored response")
+	}
+	a.Connection.Headers["OpenAI-Project"] = "two"
+	req.ResponseContinuationScope = scope()
+	if id, start := responseContinuation(&req); id != "" || start != 0 {
+		t.Error("new project received the previous project's stored response ID")
+	}
+	a.Connection.Headers["OpenAI-Project"] = "one"
+	a.APIKey = "after"
+	req.ResponseContinuationScope = scope()
+	if id, start := responseContinuation(&req); id != "" || start != 0 {
+		t.Error("new credentials reused the old stored response instead of sending history")
+	}
+}
+
 // A response cut by a stream interruption or a stop has no stored ID. Its
 // accepted text and the continuation request follow the latest completed
 // response in the delta; they never force a whole-history upload.

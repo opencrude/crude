@@ -349,13 +349,17 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 
 // arrange computes the strip, editor, divider and preview areas, local to
 // the screen.
-func (s *Screen) arrange(w, h int) parts {
+func (s *Screen) arrange(ctx ui.LayoutContext, w, h int) parts {
 	var p parts
 	if s.kind == Markdown && s.mode != Source {
 		s.combined = append(s.combined[:0], s.actions[:]...)
 		s.combined = append(s.combined, s.live.FormatButtons()...)
 	}
-	body := s.strip.Layout(ui.LayoutContext{}, s.ID(), s.tokens, ui.Rect{W: w, H: h}, s.toolbar())
+	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: w, H: h}, s.toolbar())
+	if ctx.Phone() && s.mode == Preview && body.H > 2 {
+		// A phone reader leaves a blank row below its app bar.
+		body.Y, body.H = body.Y+1, body.H-1
+	}
 	switch s.mode {
 	case Source:
 		p.source = body
@@ -377,13 +381,17 @@ func (s *Screen) arrange(w, h int) parts {
 	return p
 }
 
-// Arrange lays the screen out in r, in parent coordinates. The owner calls it
-// while it publishes geometry, before the Host lays out the frame; Layout
-// applies the same areas.
-func (s *Screen) Arrange(r ui.Rect) {
+// Arrange lays the screen out in r, in parent coordinates, for the context
+// of the Host's layout (ui.Host.LayoutContext). The owner calls it while it
+// publishes geometry, before the Host lays out the frame; Layout applies the
+// same areas.
+func (s *Screen) Arrange(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	s.parts = s.arrange(max(0, r.W), max(0, r.H))
+	s.parts = s.arrange(ctx, max(0, r.W), max(0, r.H))
 }
+
+// Tools returns the screen's tool strip.
+func (s *Screen) Tools() *panelchrome.ViewerStrip { return &s.strip }
 
 func (s *Screen) Children() []ui.Component {
 	children := append([]ui.Component(nil), s.strip.Children()...)
@@ -409,7 +417,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 }
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
-	s.Arrange(r)
+	s.Arrange(ctx, r)
 	if s.source != nil {
 		s.source.Layout(ctx, s.parts.source)
 	}

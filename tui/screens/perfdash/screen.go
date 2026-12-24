@@ -74,10 +74,12 @@ func New(th *theme.Theme) *Screen {
 	s.scrollbar.SetSurfaceBackground(ui.ColorBg)
 	s.window = s.newButton(WindowID, "", ActionWindow)
 	s.pause = s.newButton(PauseID, "Pause", ActionPause)
-	s.save = s.newButton(SaveID, "Save report", ActionSave)
+	s.save = s.newButton(SaveID, saveLabel, ActionSave)
 	s.syncButtons()
 	return s
 }
+
+const saveLabel = "Save report"
 
 func (s *Screen) newButton(id ui.ComponentID, label, action string) *ui.Button {
 	button := ui.NewButton(id, label, action)
@@ -199,6 +201,13 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.tabs.Layout(ctx, ui.Rect{X: 0, Y: 0, W: stripW, H: min(ui.StripHeight, height)})
 	// Buttons sit after the tab labels when they fit, else on their own row.
 	buttons := []*ui.Button{s.window, s.pause, s.save}
+	if ctx.Phone() {
+		for _, button := range buttons {
+			button.Layout(ctx, ui.Rect{})
+		}
+		s.layoutPhone(ctx, width, height)
+		return
+	}
 	buttonsW := len(buttons) - 1
 	for _, button := range buttons {
 		buttonsW += button.Measure(ctx, ui.Loose(width, 1)).W
@@ -232,6 +241,34 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.body.Layout(ctx, area)
 	}
 	s.body.Layout(ctx, s.scrollbar.LayoutRight(ctx, area, 0))
+}
+
+// PhoneMenu implements ui.PhoneMenu.
+func (s *Screen) PhoneMenu() []ui.ActionBarButton {
+	next := windows[(s.windowIndex+1)%len(windows)] / 60
+	span := fmt.Sprintf("Show the last %d minutes", next)
+	if next == 1 {
+		span = "Show the last minute"
+	}
+	return []ui.ActionBarButton{
+		{Label: span, Action: ActionWindow, Enabled: true},
+		{Label: s.pause.Label(), Action: ActionPause, Enabled: true},
+		{Label: saveLabel, Action: ActionSave, Enabled: true},
+	}
+}
+
+// layoutPhone gives the page the rows below the tabs. The dashboard's
+// commands are in the app bar's menu.
+func (s *Screen) layoutPhone(ctx ui.LayoutContext, width, height int) {
+	s.buttonsOnStrip = false
+	top := min(height, ui.StripHeight+1)
+	area := ui.Rect{Y: top, W: width, H: max(0, height-top)}
+	s.body.Layout(ctx, area)
+	bar := ui.Rect{}
+	if s.scrollbar.NeededForViewport(area.H) {
+		bar = ui.Rect{X: width - 1, Y: top, W: 1, H: area.H}
+	}
+	s.scrollbar.Layout(ctx, bar)
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {

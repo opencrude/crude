@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/agent/collaboration"
 	"crude/agent/memory"
 	"crude/core"
 	"crude/core/coreprotocol"
@@ -166,14 +167,16 @@ func TestConnectedLocalBoardOverflowAndPickerNavigation(t *testing.T) {
 	// A narrow real layout uses More rather than a second dispatch engine.
 	one.app.width = 32
 	one.app.Tree.Visible = false
+	board := one.app.boardBrowser
+	board.Apply(board.Request("refresh").Sequence, workspace.BoardSnapshot{Page: collaboration.Page{HasMore: true, HumanReadThrough: -1}}, nil)
 	if r := invokeLocalControl(t, runtime, shells, one, "boardbrowser/more", ui.ControlOperation{Verb: "activate"}, control.Write, false); r.State != control.Applied {
 		t.Fatal(r)
 	}
-	if r := invokeLocalControl(t, runtime, shells, one, "boardbrowser/action-list", ui.ControlOperation{Verb: "activate", ItemID: "board.refresh"}, control.Read, false); r.State != control.Applied {
-		t.Fatal("refresh", r)
+	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Next page") || !strings.Contains(paint, "Mark as read") {
+		t.Fatalf("Board overflow not painted:\n%s", paint)
 	}
-	if !strings.Contains(ansi.Strip(one.app.View().RenderContent()), "Refresh") {
-		t.Fatal("Board overflow not painted")
+	if r := invokeLocalControl(t, runtime, shells, one, "boardbrowser/action-list", ui.ControlOperation{Verb: "activate", ItemID: "board.next"}, control.Read, false); r.State != control.Applied {
+		t.Fatal("next page", r)
 	}
 	one.app.width = 120
 	one.app.capabilities.snapshot = captypes.Snapshot{Settings: captypes.Settings{Connections: map[string]captypes.ConnectionConfig{"observed": {ID: "observed", Name: "Documentation"}}}, Entries: []captypes.Entry{{ID: "observed", Kind: captypes.KindMCP, Name: "Documentation", Installed: true}}}

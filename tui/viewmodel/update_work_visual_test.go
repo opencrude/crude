@@ -110,7 +110,7 @@ func (m *updateWorkVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.port.update.Waiting = fmt.Sprintf("Waiting for %d items of running work.", len(m.port.update.Blockers))
 			return m, tea.Batch(cmd, m.App.syncUpdate())
 		case tea.KeyF5:
-			return m, m.check("Restart to update", "This work is still running.", "Amber", "Inspect", "Force Update Now", "Cancel Update", "Find running work")
+			return m, m.check("Restart to update", "This work is still running.", "Amber", "Inspect", "Force Update Now", "Cancel Update", "Search running work")
 		case tea.KeyF6:
 			return m, m.check("Build server", "Running make.")
 		case tea.KeyF7:

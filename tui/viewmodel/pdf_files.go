@@ -254,10 +254,9 @@ func (m *App) applyPDFMsg(msg pdfview.Msg) tea.Cmd {
 		if v.pdf == nil || !msg.For(v.pdf) {
 			continue
 		}
-		wasEntry := v.pdf.AcceptsText()
 		paint, cmd := v.pdf.Apply(msg)
 		if paint {
-			if wasEntry != v.pdf.AcceptsText() {
+			if v.pdf.LayoutStale() {
 				if host := m.hostFor(v.pdf.ID()); host != nil {
 					host.MarkLayout()
 				}
@@ -308,6 +307,30 @@ func (m *App) openPDFNotes(request pdfview.NotesMenu) tea.Cmd {
 		return nil
 	}
 	anchor.W, anchor.H = min(3, anchor.W), min(1, anchor.H)
+	return m.openMenuFor(anchor, m.boundPDFMenu(request))
+}
+
+// pdfMenuAt is the menu of a press on the pages of a PDF that a host shows.
+func (m *App) pdfMenuAt(host *ui.Host, x, y int) (*ui.ContextMenuState, bool) {
+	if host == nil {
+		return nil, false
+	}
+	id := host.HitTest(x, y)
+	s, ok := host.Component(id).(*pdfview.Screen)
+	if !ok || m.activePDFView() != s {
+		return nil, false
+	}
+	r, _ := host.ScreenRect(id)
+	return m.boundPDFMenu(s.PageMenu(x-r.X, y-r.Y)), true
+}
+
+// boundPDFMenu makes each command of a PDF's menu check, when it runs, that
+// the same document still shows, and passes on what the command asks for.
+func (m *App) boundPDFMenu(request pdfview.NotesMenu) *ui.ContextMenuState {
+	s := request.Target
+	if s == nil || request.Menu == nil {
+		return nil
+	}
 	owner := m.paneOwner(m.Win.ActiveTab().ID, m.Win.ActiveGroup())
 	var bind func(*ui.ContextMenuState)
 	bind = func(menu *ui.ContextMenuState) {
@@ -331,8 +354,8 @@ func (m *App) openPDFNotes(request pdfview.NotesMenu) tea.Cmd {
 						host.MarkLayout()
 						host.Focus(s.ID())
 					}
-					if part, ok := s.TakeAsk(); ok {
-						m.runDetachedAsyncCmd(m.askPDF(part))
+					if action := s.TakeAction(); action != nil {
+						m.runDetachedAsyncCmd(m.handleHostAction(action))
 					}
 					m.forceFrame()
 				})
@@ -340,5 +363,5 @@ func (m *App) openPDFNotes(request pdfview.NotesMenu) tea.Cmd {
 		}
 	}
 	bind(request.Menu)
-	return m.openMenuFor(anchor, request.Menu)
+	return request.Menu
 }

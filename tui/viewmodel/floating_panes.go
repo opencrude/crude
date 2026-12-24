@@ -220,9 +220,12 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 	w := max(48, min(m.width*70/100, 150))
 	h := max(14, min(m.height*70/100, 48))
 	if m.isSettingsWindow(group) {
-		w, h = max(1, min(m.width-4, 120)), max(1, min(m.height-4, 38))
+		// Leave one row above and below the modal. Two on each side
+		// squeeze the group breaks out of a 38-row desktop's navigator.
+		w, h = max(1, min(m.width-4, 120)), max(1, min(m.height-2, 38))
+	} else {
+		w, h = min(w, max(24, m.width-4)), min(h, max(10, m.height-4))
 	}
-	w, h = min(w, max(24, m.width-4)), min(h, max(10, m.height-4))
 	body := &paneWindowBody{Base: ui.NewBase(ui.NewID(ui.RootID, string(oid)+"-body")), layout: p, group: group}
 	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, string(oid)+"-frame"), ui.FrameWindow, m.paneWindowTitle(group), body, nil, true, w, h)
 	if frame.Frame() != nil {

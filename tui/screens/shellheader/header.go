@@ -210,8 +210,8 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		row = (b.H - 1) / 2
 	}
 	if s.proj.Phone || s.proj.Remote {
-		role := ui.ColorPopupBg
-		if s.proj.Remote {
+		role := s.phoneSurface()
+		if s.proj.Remote && !s.proj.Phone {
 			role = ui.ColorRemoteHeaderBg
 		}
 		h := 1
@@ -275,25 +275,57 @@ func (s *Screen) color(role ui.SemanticColor) cell.Color {
 	return cell.NoColor
 }
 
-// layoutPhone keeps the leading destination and trailing tools at the
-// edges. A navigator has a centred page title, not a second back button
-// between the menu and the title. Keep all actions in the same Host tree.
+// Phone app bar slots: every control owns a slot this wide, with its icon
+// in the middle column. The leading icon sits on the phone margin and the
+// title starts on the phone label column, as rows below it do.
+const phoneSlot = ui.PhoneLabelCol
+
+// phoneSurface is the app bar's background: a remote shell has its own color.
+func (s *Screen) phoneSurface() ui.SemanticColor {
+	if s.proj.Remote {
+		return ui.ColorRemoteBarBg
+	}
+	return ui.ColorPopupBg
+}
+
+// layoutPhone places the phone app bar: the leading control, the title and
+// the trailing controls, each in a slot as tall as the bar.
 func (s *Screen) layoutPhone(ctx ui.LayoutContext, width int) {
-	left := fitSegments(s.proj.LeftSegments, width, "")
-	s.layoutGroup(ctx, 0, left, "")
-	x := segmentWidth(left, "")
-	title := fitSegments(s.proj.NavSegments, max(0, width-x-2), " ")
-	titleW := segmentWidth(title, " ")
-	right := s.fitRight(max(0, width-x-titleW-3), "  ")
-	rightX := width - segmentWidth(right, "  ")
-	if len(title) > 0 && title[0].Action == ConnectionAction && rightX > x+titleW+1 {
-		rightX-- // same side inset as the leading menu icon
+	x := 0
+	for _, segment := range s.proj.LeftSegments[:min(1, len(s.proj.LeftSegments))] {
+		s.placePhoneSlot(ctx, x, segment, ui.LargeIconStartMark)
+		x += phoneSlot
 	}
-	if len(title) > 0 && title[0].Action == "" {
-		x = max(x, min((width-titleW)/2, rightX-titleW-1))
+	end := width
+	right := s.proj.RightSegments[:min(3, len(s.proj.RightSegments))]
+	for i, segment := range slices.Backward(right) {
+		end -= phoneSlot
+		if end < x {
+			break
+		}
+		mark := ui.LargeIconMark
+		if i == len(right)-1 {
+			mark = ui.LargeIconEndMark
+		}
+		s.placePhoneSlot(ctx, end, segment, mark)
 	}
-	s.layoutGroup(ctx, x, title, " ")
-	s.layoutGroup(ctx, rightX, right, "  ")
+	if len(s.proj.NavSegments) > 0 {
+		title := s.proj.NavSegments[0]
+		room := max(0, end-x-1)
+		title.Text = rendering.TruncateVisual(title.Text, room, "…")
+		s.runs = append(s.runs, positionedRun{x, paintRun{text: title.Text, fg: s.color(title.Role), attr: cell.AttrBold}})
+	}
+}
+
+// placePhoneSlot mounts one icon control in a full-height slot at x. The
+// icon sits on the slot's middle columns, and mark puts the outer icons of the
+// bar on the page's margins.
+func (s *Screen) placePhoneSlot(ctx ui.LayoutContext, x int, segment Segment, mark string) {
+	icon := ui.LargeIcon(segment.Text, mark)
+	pad := max(0, (phoneSlot-rendering.VisibleWidth(icon))/2)
+	label := strings.Repeat(" ", pad) + icon + strings.Repeat(" ", max(0, phoneSlot-pad-rendering.VisibleWidth(icon)))
+	style := ui.SpanStyle{Ink: segment.Role, Tooltip: segment.Tooltip, Surface: s.phoneSurface()}
+	s.actions.Place(ctx, ui.Rect{X: x, W: phoneSlot, H: s.Bounds().H}, label, segment.Action, segment.TargetID, style)
 }
 
 func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {

@@ -40,7 +40,7 @@ func (m *App) gitCommitWorkflowMenuItems(owner uint64, root string) []ui.Context
 	items := []ui.ContextMenuItem{
 		{Label: "Commit with options…", Action: func() { m.runDetachedAsyncCmd(m.reviewStagedCommit(target, false)) }},
 		{Label: "Commit message history…", Action: func() { m.runDetachedAsyncCmd(m.readGitCommitMessages(target, "")) }},
-		{Label: "Commit and Push…", Action: func() { m.runDetachedAsyncCmd(m.reviewStagedCommit(target, true)) }},
+		{Label: "Commit and push…", Action: func() { m.runDetachedAsyncCmd(m.reviewStagedCommit(target, true)) }},
 	}
 	return append(items, m.gitCommitChecksMenuItems(target)...)
 }
@@ -69,6 +69,11 @@ func (m *App) readGitCommitMessages(target gitRefTarget, hash string) tea.Cmd {
 	})
 }
 
+// signsOffCommits is Sign off on the Git page of Settings.
+func (m *App) signsOffCommits() bool {
+	return m.ws != nil && m.ws.LoadAppSettings().Git.SignOffOrDefault()
+}
+
 func (m *App) reviewStagedCommit(target gitRefTarget, push bool) tea.Cmd {
 	if !m.gitRefTargetCurrent(target) {
 		return nil
@@ -83,7 +88,9 @@ func (m *App) reviewStagedCommit(target gitRefTarget, push bool) tea.Cmd {
 		m.reportGitRefError(errors.New("finish the current operation and switch to a branch with commits first"))
 		return nil
 	}
+	signOff := m.signsOffCommits()
 	return m.readGitCommitWorkflow(target, func(ctx context.Context, service shellport.GitService, msg *gitCommitWorkflowMsg) error {
+		msg.options.SignOff = signOff // the review can change it for this commit
 		owned, ok := service.(shellport.GitReviewedCommit)
 		if !ok {
 			return errors.New("reviewed commit is unavailable")
@@ -143,7 +150,7 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 	if len(items) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No commit messages", Disabled: true})
 	}
-	m.openGitPushMenu("Commit message history", items)
+	m.openGitMenu("Commit message history", items)
 }
 
 func (m *App) commitReviewedWithOptions(msg gitCommitWorkflowMsg) tea.Cmd {

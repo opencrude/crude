@@ -29,7 +29,7 @@ Editor actions) appears only while the active tab is an open editor, and acts
 on that editor through the same owner as its keys. Paged files also offer Go to Line through the same prompt as Ctrl+G. Groups keep a deliberate
 order (`paletteOrder`) with common commands first, and search ranks an exact
 label, then a prefix, then a word. A command that cannot act now is not
-listed: Attach File, Compose Prompt, Copy Last Reply and the session's skills
+listed: Attach File, Copy Last Reply and the session's skills
 need a selected agent; plan commands a proposed plan; file commands an open
 editor; language commands a connected language server; Markdown views a
 Markdown file; inlay commands a language service; project search, Go to File
@@ -77,8 +77,11 @@ Type `/clear` in the main agent's composer. Review the removal list.
 Cancel is the default choice. After a successful clear, this window opens a
 fresh agent in the same pane with the same root role. An Incognito agent
 stays Incognito. Only the creating window can clear its private conversation.
-The new agent starts with no conversation or draft. If creation fails,
-Crude reports the completed removal and the separate startup failure.
+The new agent starts with no conversation. The prompt that you were writing
+goes along: its text, the caret and its attachments (`carriedDraft`). Crude
+copies the attachments before it removes anything; if one cannot be read, it
+clears nothing. If the new agent cannot start, Crude reports the completed
+removal and the startup failure, and the next new agent gets the prompt.
 **Delete agent** on an Agents row removes the agent without starting another.
 The preview becomes stale if the session or the application choices change.
 Clear closes the conversation and removes its saved session, attachments,
@@ -89,7 +92,7 @@ shared restore points or other sessions' copies.
 In **Application settings → General → Delete agent**, choose whether to
 keep this session's saved prompts, memory and learning, or Board history.
 The switches are off by default. Memory removal includes shared memories that
-cite this session in their immutable evidence; use **Keep learning**
+cite this session in their immutable evidence; use **Keep what it learned**
 if you want to keep those records. Prompts saved before Crude recorded their
 origin can be removed individually in **Memory → Prompts**.
 

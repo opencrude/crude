@@ -35,7 +35,7 @@ func (e *Editor) syncScrollChrome(bodyH int) {
 		target = 1
 	}
 	e.sbCtrl.SetPointerTargetSize(target)
-	e.sbCtrl.Layout(ui.LayoutContext{}, ui.Rect{X: 0, Y: 0, W: e.scrollbarColWidth(), H: bodyH})
+	e.sbCtrl.Layout(e.chromeContext(), ui.Rect{X: 0, Y: 0, W: e.scrollbarColWidth(), H: bodyH})
 }
 
 func (e *Editor) syncHorizontalScrollChrome(textW, bodyH int) bool {
@@ -188,7 +188,7 @@ func (e *Editor) scrollbarStrokeWidth() int {
 // paintScrollbar paints the shared ScrollbarControl into buf at column sbX
 // for bodyH rows. Colors come from TokenSet when available.
 func (e *Editor) paintScrollbar(buf *surface.CellBuffer, sbX, bodyH int) {
-	if buf == nil || bodyH < 1 {
+	if buf == nil || bodyH < 1 || e.excerpt {
 		return
 	}
 	e.syncScrollChrome(bodyH)
@@ -198,7 +198,7 @@ func (e *Editor) paintScrollbar(buf *surface.CellBuffer, sbX, bodyH int) {
 		return
 	} // Render already filled the complete source surface.
 
-	e.sbCtrl.Layout(ui.LayoutContext{}, ui.Rect{X: sbX, Y: 0, W: e.scrollbarColWidth(), H: bodyH})
+	e.sbCtrl.Layout(e.chromeContext(), ui.Rect{X: sbX, Y: 0, W: e.scrollbarColWidth(), H: bodyH})
 	e.sbCtrl.Paint(buf, 0, 0, ui.PaintContext{Hovered: e.vScrollbarHovered})
 }
 

@@ -38,6 +38,9 @@ func (s *Screen) savedMarks(page int) []mark {
 	}
 	var out []mark
 	for _, n := range s.notes.pages[page] {
+		if n.Lost {
+			continue
+		}
 		if n.Kind == drawing {
 			left, top := s.layout.toDoc(page, n.X, n.Y)
 			out = append(out, placeDrawing(n, left, top, s.layout.scale))
@@ -85,6 +88,19 @@ func (s *Screen) drawingAt(page int, x, y float64) *annotation {
 	return nil
 }
 
+// noteAt returns the top drawing or highlight under a page point.
+func (s *Screen) noteAt(page int, x, y float64) *annotation {
+	if n := s.drawingAt(page, x, y); n != nil || s.notes == nil {
+		return n
+	}
+	for _, n := range slices.Backward(s.notes.pages[page]) {
+		if !n.Lost && slices.ContainsFunc(n.Boxes, func(b pdfdoc.Box) bool { return b.Contains(x, y) }) {
+			return n
+		}
+	}
+	return nil
+}
+
 func (s *Screen) styleNotes() {
 	page := s.reading.page
 	if page == nil || s.notes == nil {
@@ -92,7 +108,7 @@ func (s *Screen) styleNotes() {
 	}
 	var runs []ui.TextStyleRun
 	for _, n := range s.notes.pages[page.page] {
-		if n.End > n.Start {
+		if n.marksText() && !n.Lost {
 			runs = append(runs, ui.TextStyleRun{Start: n.Start, End: n.End, Style: ui.TextStyle{Role: ui.ColorBg, BgRole: ui.ColorWarning, BgSet: true, Attr: cell.AttrBold}})
 		}
 	}
@@ -144,7 +160,7 @@ type noteHit struct {
 // legible at any zoom and avoids rasterizing or uploading a page for a pin.
 func (s *Screen) paintNotes(buf *surface.CellBuffer, ox, oy int) {
 	s.noteHits = s.noteHits[:0]
-	if s.notes == nil || len(s.notes.pages) == 0 || s.holdingPages() {
+	if s.notes == nil || len(s.notes.pages) == 0 || len(s.layout.pages) == 0 || s.holdingPages() {
 		return
 	}
 	vx, vy := s.view()
@@ -152,7 +168,7 @@ func (s *Screen) paintNotes(buf *surface.CellBuffer, ox, oy int) {
 	first, last := l.visiblePages(float64(vy), float64(vy+l.viewH))
 	for p := first; p <= last; p++ {
 		for _, n := range s.notes.pages[p] {
-			if n.Kind == bookmark || n.Kind == drawing || n.Kind == highlightNote && n.Text == "" {
+			if n.Lost || n.Kind == bookmark || n.Kind == drawing || n.Kind == highlightNote && n.Text == "" {
 				continue
 			}
 			px, py := l.toDoc(p, n.X, n.Y)
@@ -246,5 +262,6 @@ func highlightRange(page int, t *pdfdoc.PageText, start, end int) *annotation {
 	}
 	a := start - strings.Count(string(t.Text[:start]), "\r\n")
 	z := a + end - start - strings.Count(string(t.Text[start:end]), "\r\n")
-	return &annotation{Kind: highlightNote, Page: page, X: boxes[0].X0, Y: boxes[0].Y0, Boxes: boxes, Start: a, End: z}
+	return &annotation{Kind: highlightNote, Page: page, X: boxes[0].X0, Y: boxes[0].Y0, Boxes: boxes, Start: a, End: z,
+		Print: textPrint(t.Text[start:end])}
 }

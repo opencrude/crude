@@ -162,9 +162,24 @@ func TestActivityJobsAcrossSessionsCompactAndReachable(t *testing.T) {
 	}
 }
 
+// clickWorkspaceCount presses a workspace count: its footer control, or on a
+// phone the drawer row that carries the count as its badge.
 func clickWorkspaceCount(t *testing.T, app *App, action, count string) {
 	t.Helper()
 	app.View()
+	if app.phoneChrome() {
+		label := map[string]string{"workspace.jobs": "Jobs", "workspace.tools": "MCP servers", "workspace.notices": "Notices"}[action]
+		app.openNavigationDrawer()
+		settleDrawer(t, app)
+		r := drawerRow(t, app, label)
+		for _, row := range app.drawer.screen.Children() {
+			if sem := row.Semantics(); sem.Label == label && sem.Value == count {
+				rowJourneyClick(t, app, r.X+r.W/2, r.Y, tea.MouseLeft)
+				return
+			}
+		}
+		t.Fatalf("the drawer has no %s row with %s: %s", label, count, rendering.StripAnsi(app.View().RenderContent()))
+	}
 	r, ok := app.footerSegmentRect(action)
 	if !ok || r.Empty() || !strings.Contains(paneJourneyText(app, r), count) {
 		t.Fatalf("missing %s %s: %s", action, count, rendering.StripAnsi(app.View().RenderContent()))

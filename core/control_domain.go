@@ -53,6 +53,9 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	if in.CommandID == "diagnostics.sqlite" {
 		return a.prepareSQLiteInspection(in, owner)
 	}
+	if in.CommandID == controlGitCommit || in.CommandID == controlGitPush {
+		return a.prepareControlGit(in, owner)
+	}
 	if in.CommandID == "lsp.restart" || in.CommandID == "lsp.recheck" {
 		return a.prepareControlLSP(in, owner)
 	}

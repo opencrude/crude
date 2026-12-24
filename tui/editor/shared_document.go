@@ -271,6 +271,12 @@ type DocumentState struct {
 }
 
 func (e *Editor) detachDocument() {
+	// A new piece table can reuse the previous revision number. Never
+	// carry source ranges or a landing highlight across this boundary.
+	e.SetSearchOpen(false)
+	e.landing = nil
+	e.cursorHistory = cursorUndoStack{}
+	e.sourceCaret = sourceCaretCache{}
 	e.ClearSemanticTokens()
 	e.clearSecondary()
 	e.DismissGhostText()
@@ -340,7 +346,7 @@ func (e *Editor) InstallDocument(s document.Snapshot) error {
 			p.pendingGroups = append(p.pendingGroups, "")
 		}
 		p.pendingGroups = append(p.pendingGroups, p.editGroup)
-		e.buffer.NoteEdit()
+		p.editor.buffer.NoteEdit()
 		if p.onEdited != nil {
 			p.onEdited()
 		}

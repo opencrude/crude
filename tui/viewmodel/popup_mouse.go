@@ -136,22 +136,9 @@ func (m *App) closePaneWindowTabs(group window.GroupID) tea.Cmd {
 // The actual values are set at popup-creation time via wm.WithClickOutside.
 // CloseRoute:  context-menu, lsp-navigation, completion-popup,
 //              outline-popup, diag-context
-// KeepRoute:   find-replace, composer, command-palette,
+// KeepRoute:   find-replace, command-palette,
 //              textoverlay
 // Ignore:      dirty-close-prompt, text-prompt, tree-delete-confirm, filepicker,
-
-// =============================================================================
-// Find/Replace: click
-//
-// Layout (BuildFindReplaceFrame / WindowFrame FramePopover):
-// Row 0: ╭─ Find  ─╮
-// Row 1: │ Find: xxx│
-// Row 2: │ ⌕ 3/10   │ (or Replace if ReplaceMode)
-// Row 3: │          │
-// Row 4: │ matches  │ Aa \b .*
-// Row 5: │ enter n..│
-// Row N: ╰     ╯
-// =============================================================================
 
 // clickFindReplace routes a popup-local click. Toggles and action-row
 // buttons hit-test against the Host's screen-rect registry (the painted
@@ -164,28 +151,12 @@ func (m *App) clickFindReplace(localX, localY int, msg tea.Msg) tea.Cmd {
 	}
 	fr := m.find.replace
 
-	// Toggle clicks are hit-tested against the real ToggleButton bounds so
-	// the interaction tracks the component geometry (no manual band math).
-	if idx := m.findReplaceToggleAt(localX, localY); idx >= 0 {
-		switch idx {
-		case 0:
-			fr.CaseSensitive = !fr.CaseSensitive
-		case 1:
-			fr.WholeWord = !fr.WholeWord
-		case 2:
-			fr.Regex = !fr.Regex
-		}
-		if fr.OnChange != nil {
-			fr.OnChange()
-		}
-		return nil
-	}
-
 	// Action-row buttons hit-test through the Host tree (same path as
 	// confirm dialogs): no row/column arithmetic, clicks track the painted
 	// geometry of the ui.Button components.
 	if act := m.findReplaceButtonAt(localX, localY); act != "" {
-		return m.find.activateFindReplaceButton(act)
+		m.activateFind(act)
+		return nil
 	}
 
 	// Input fields: resolve the clicked TextField through the Host so the
@@ -207,11 +178,15 @@ func (m *App) clickFindReplace(localX, localY int, msg tea.Msg) tea.Cmd {
 	// one text-control contract. The frame is not rebuilt, so the drag keeps
 	// its capture until release.
 	switch id := cw.Host().HitTest(localX, localY); id {
-	case ui.FRFindField, ui.FRReplaceField:
-		if id == ui.FRFindField {
-			fr.FocusedField = 0
-		} else {
-			fr.FocusedField = 1
+	case ui.FRFindField, ui.FRReplaceField, ui.FRFindBox, ui.FRReplaceBox:
+		field := ui.ComponentID(ui.FRFindField)
+		fr.FocusedField = 0
+		if id == ui.FRReplaceField || id == ui.FRReplaceBox {
+			field, fr.FocusedField = ui.FRReplaceField, 1
+		}
+		if r, ok := cw.Host().ScreenRect(field); ok && !r.Contains(localX, localY) {
+			// The whole rounded field of a phone is the target.
+			localX, localY = min(max(r.X, localX), r.X+r.W-1), r.Y
 		}
 		before := fr.Query()
 		overlayFieldPointer(fw, localX, localY, msg)
@@ -252,62 +227,52 @@ func (m *App) findReplaceButtonAt(localX, localY int) string {
 	return ""
 }
 
-// activateFindReplaceButton fires a find/replace action-row button: match
-// navigation or single/all replacement. Mirrors the keyboard paths
-// (handleFindReplaceKey) so mouse and keys stay one behavior.
-func (f *findFeature) activateFindReplaceButton(action string) tea.Cmd {
-	fr := f.replace
+// activateFind runs a filter or a button of the Find window. Keys and presses
+// share it.
+func (m *App) activateFind(action string) {
+	fr := m.find.replace
 	if fr == nil {
-		return nil
+		return
 	}
+	call := func(fn func()) {
+		if fn != nil {
+			fn()
+		}
+	}
+	plain := m.find.shown.Plain
 	switch action {
+	case "find.toggle-case":
+		fr.CaseSensitive = !fr.CaseSensitive
+		call(fr.OnChange)
+	case "find.toggle-word":
+		if !plain {
+			fr.WholeWord = !fr.WholeWord
+			call(fr.OnChange)
+		}
+	case "find.toggle-regex":
+		if !plain {
+			fr.Regex = !fr.Regex
+			call(fr.OnChange)
+		}
+	case "find.toggle-replace":
+		m.setFindMode(!fr.ReplaceMode)
+	case "find.close":
+		call(fr.OnClose)
 	case "find.prev":
-		if fr.OnPrev != nil {
-			fr.OnPrev()
-		}
+		call(fr.OnPrev)
 	case "find.next":
-		if fr.OnNext != nil {
-			fr.OnNext()
-		}
+		call(fr.OnNext)
 	case "find.replace.one":
-		if fr.OnReplace != nil {
-			fr.OnReplace()
-		}
+		call(fr.OnReplace)
 	case "find.replace.all":
-		if fr.OnReplaceAll != nil {
-			fr.OnReplaceAll()
-		}
+		call(fr.OnReplaceAll)
 	}
-	return nil
-}
-
-// findReplaceToggleAt returns the filter-toggle index (0=case, 1=whole-word,
-// 2=regex) under the popup-local point, or -1 when none. Bounds come from
-// FindReplaceFrameToggleBounds, the Host's screen-rect registry, i.e. the
-// exact geometry the pills are painted at.
-func (m *App) findReplaceToggleAt(localX, localY int) int {
-	fw := m.windowManager.Window("find-replace")
-	if fw == nil {
-		return -1
-	}
-	cw, ok := fw.Content.(*ui.ComponentWidget)
-	if !ok || cw == nil {
-		return -1
-	}
-	for i := range 3 {
-		if r, ok := ui.FindReplaceFrameToggleBounds(cw, i); ok && r.Contains(localX, localY) {
-			return i
-		}
-	}
-	return -1
 }
 
 func (m *App) hoverFindReplace(localX, localY int) {
 	if m.find.replace == nil {
 		return
 	}
-	fr := m.find.replace
-
 	fw := m.windowManager.Window("find-replace")
 	if fw == nil {
 		return
@@ -320,28 +285,7 @@ func (m *App) hoverFindReplace(localX, localY int) {
 	cw.Host().Resize(ww, hh)
 	cw.Host().Layout()
 
-	// Toggle hover: mirror the hovered pill index (legacy field) and drive
-	// the Host hover so ToggleButton.Paint's ctx.Hovered lights the pill.
-	idx := m.findReplaceToggleAt(localX, localY)
-	if fr.HoveredToggle != idx {
-		fr.HoveredToggle = idx
-	}
-	toggleIDs := []ui.ComponentID{ui.FRToggleCase, ui.FRToggleWord, ui.FRToggleRegex}
-	hoverID := ui.RootID
-	if idx >= 0 {
-		hoverID = toggleIDs[idx]
-	}
-	// Only touch Host hover when the point is not over the action row: the
-	// buttons own their hover there (SetHoveredButton), and a pill would
-	// never overlap the bar.
-	if cw.Host().Hovered() != hoverID && ui.FindReplaceActionAt(cw, localX, localY) == "" {
-		cw.Host().SetHovered(hoverID)
-		cw.MarkContentDirty()
-	}
-
-	// Action-row hover paints through Host hover (subtle fill) without
-	// stealing keyboard focus: hovered button ≠ focused control.
-	ui.SetHoveredButton(cw, localX, localY)
+	ui.HoverFindReplace(cw, localX, localY)
 }
 
 // =============================================================================

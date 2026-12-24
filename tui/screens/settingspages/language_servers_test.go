@@ -88,7 +88,7 @@ func TestCodeIntelligencePaintsResourcesWithUnitsAndScopedSave(t *testing.T) {
 	buf := surface.NewCellBuffer(160, 70)
 	host.Paint(buf)
 	plain := bufferPlain(buf)
-	for _, label := range []string{"Server limit", "Retire idle after", "Skip documents over", "Threads per server", "Memory per server", "seconds", "MiB"} {
+	for _, label := range []string{"Tools at once", "Stop unused after", "Skip files over", "Threads per tool", "Memory per tool", "seconds", "MiB"} {
 		if !strings.Contains(plain, label) {
 			t.Fatalf("missing painted %q", label)
 		}

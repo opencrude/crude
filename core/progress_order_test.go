@@ -33,6 +33,7 @@ func (s *progressOrderStream) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
+func (*progressOrderStream) Done() <-chan struct{} { return nil }
 func (*progressOrderStream) CloseWrite() error     { return nil }
 func (*progressOrderStream) Close() error          { return nil }
 func (*progressOrderStream) Class() corewire.Class { return corewire.ClassInteractive }

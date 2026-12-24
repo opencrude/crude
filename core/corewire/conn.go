@@ -54,6 +54,10 @@ var (
 type Stream interface {
 	io.Reader
 	io.Writer
+	// Done closes when the mux releases the stream or loses its carrier.
+	// Idle producers can observe cancellation without a second reader.
+	// Only Read establishes delivery of buffered data and FIN.
+	Done() <-chan struct{}
 	// CloseWrite ends this side's data; the peer reads io.EOF after it.
 	CloseWrite() error
 	// Close abandons both directions. A peer still reading or writing the

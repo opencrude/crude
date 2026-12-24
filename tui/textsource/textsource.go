@@ -23,6 +23,14 @@ type Text interface {
 	ReplaceSources(edits []document.Edit, caret int) error
 }
 
+// Searched is a Text that shows the matches of a search.
+type Searched interface {
+	// ShownMatches returns a test for the bytes from start up to end:
+	// whether a match covers any of them, and whether it is the current
+	// match. It is nil when no matches show.
+	ShownMatches() func(start, end int) (found, current bool)
+}
+
 // WindowBytes bounds the normal working set parsed for a paged document.
 // This is independent of the larger disk and network read size.
 const WindowBytes = 128 << 10

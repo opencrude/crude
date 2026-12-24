@@ -67,6 +67,11 @@ func TestConnectedMCPReferenceSurvivesSettingsRefreshAndRename(t *testing.T) {
 		host.MarkLayout()
 		host.Layout()
 		form := host.Component(body.ControlID("settings/capabilities/form")).(*ui.Form)
+		if section := form.Field("advanced"); section != nil && !section.FieldState().Expanded {
+			form.ToggleSection("advanced")
+			host.MarkLayout()
+			host.Layout()
+		}
 		field := form.Field("oauth-secret-ref")
 		if field == nil || field.FieldState().Type != ui.FieldPassword || field.FieldState().Value.String() != "" {
 			t.Fatal("client reference is not a write-only field")
@@ -74,11 +79,12 @@ func TestConnectedMCPReferenceSurvivesSettingsRefreshAndRename(t *testing.T) {
 		form.FocusField("oauth-secret-ref")
 		host.MarkLayout()
 		paint := paintCapabilitySettings(t, app)
-		if !strings.Contains(paint, "Secret reference") || strings.Contains(paint, reference) {
+		if !strings.Contains(paint, "Client secret") || strings.Contains(paint, reference) {
 			t.Fatal("the painted MCP editor hid the field or exposed its reference")
 		}
-		if strings.Contains(paint, "Stored") != wantStored {
-			t.Errorf("refreshed editor: want Stored=%t", wantStored)
+		if (field.FieldState().Placeholder == "Stored") != wantStored ||
+			strings.Contains(strings.ReplaceAll(paint, "Stored as", ""), "Stored") != wantStored {
+			t.Errorf("refreshed editor: want Stored=%t\n%s", wantStored, paint)
 		}
 		return form
 	}

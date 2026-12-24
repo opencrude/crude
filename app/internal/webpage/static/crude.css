@@ -13,6 +13,7 @@
   --accent: #f7a25a;
   --accent-deep: #e5692a;
   --bad: #ff8a8a;
+  --good: #7ddf9a;
   --app-height: 100dvh;
   color-scheme: dark;
 }
@@ -39,10 +40,15 @@ body { position: fixed; inset: 0; overflow: hidden; }
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
-/* The cutout and gesture insets stay outside the grid. Carry the bar
-   color through the fractional cell left over at the edges. */
+/* The cutout and gesture insets stay outside the grid. Carry the color of
+   the nearest bar through them and the fractional cell at each edge. */
 @media (pointer: coarse) {
-  #app { background: var(--tint, var(--bg)); }
+  #app {
+    background:
+      var(--strip-top, none) top / 100% 50% no-repeat,
+      var(--strip-bottom, none) bottom / 100% 50% no-repeat,
+      var(--bg);
+  }
   .screen { --grid-top: 0px; }
   .screen .terminal, .screen .images { top: var(--grid-top); }
 }
@@ -136,6 +142,19 @@ body.has-card .keys { visibility: hidden; }
   from { transform: scale(0.3); opacity: 1; }
   to { transform: scale(1.4); opacity: 0; }
 }
+/* A handle of the selected text: a drop whose tip touches the text, with room
+   around it for the finger. */
+.grip {
+  position: absolute;
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  border-radius: 50% 0 50% 50%;
+  background: var(--accent);
+  touch-action: none;
+}
+.grip.right { border-radius: 0 50% 50%; }
+.grip::before { content: ''; position: absolute; inset: -6px -14px -16px; }
 @media (prefers-reduced-motion: reduce) { .ripple { animation-duration: 1ms; opacity: 0; } }
 .status { flex: 0 0 auto; padding: 6px 12px; font-size: 13px; text-align: center; background: #3a2a14; color: var(--accent); }
 
@@ -164,7 +183,7 @@ body.has-card .keys { visibility: hidden; }
   padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
   background:
     radial-gradient(1200px 600px at 50% -10%, rgb(247 162 90 / 14%), transparent 60%),
-    rgb(9 12 17 / 94%);
+    #0a0d12;
   overflow-y: auto;
 }
 
@@ -179,40 +198,53 @@ body.has-card .keys { visibility: hidden; }
   box-shadow: 0 24px 60px rgb(0 0 0 / 55%);
   text-align: center;
 }
+.card:focus { outline: none; }
 .card.bad { border-color: #5a2a2a; }
-.card .logo { display: block; margin: 0 auto 14px; border-radius: 14px; }
+.card .mark { position: relative; width: 56px; height: 56px; margin: 0 auto 16px; }
+.card .logo { display: block; width: 100%; height: 100%; border-radius: 14px; }
+/* A ring around the mark while the other device must answer. */
+.card.wait .mark::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 21px;
+  border: 2px solid var(--accent);
+  opacity: 0.5;
+}
+.card .done { position: absolute; inset: 0; display: none; fill: none; stroke: var(--good); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.card .done circle { stroke-width: 3; }
+.card.good .logo { visibility: hidden; }
+.card.good .done { display: block; }
 .card h1 { margin: 0 0 8px; font-size: 21px; font-weight: 650; letter-spacing: -0.01em; }
 .card.bad h1 { color: var(--bad); }
 .card p { margin: 0 0 16px; color: var(--muted); font-size: 15px; }
-.card code { color: var(--text); font-size: 13px; }
+.card code { color: var(--text); font: 13px/1.4 "Crude Mono", ui-monospace, monospace; letter-spacing: 0.02em; }
 
 #card-pin { display: inline-block; margin-top: 5px; font-variant-ligatures: none; user-select: all; }
 #card-host-emoji:not(:empty) { display: block; margin-top: 4px; white-space: nowrap; font-size: 19px; }
-#card-pairing-label { margin-bottom: 4px; }
 @media (max-width: 380px), (max-height: 580px) {
   .card { padding: 18px 14px; }
-  .card .logo { width: 36px; height: 36px; margin-bottom: 8px; }
+  .card .mark { width: 36px; height: 36px; margin-bottom: 10px; }
   .card p { margin-bottom: 10px; }
-  .card .emoji { font-size: min(6vw, 26px); }
 }
-.emoji {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin: 8px 0 10px;
-  font: clamp(24px, 7.5vw, 34px)/1.15 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-}
-.emoji span {
-  display: grid;
-  place-items: center;
-  width: calc((100% - 36px) / 7);
-  aspect-ratio: 0.8;
-  border-radius: 12px;
-  background: #0f141c;
-  border: 1px solid var(--panel-edge);
-}
-.names { font-size: 13px !important; }
+
+/* The pictures to compare: large, each with its name, on one row. */
+.code { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 4px 0 20px; }
+.code figure { margin: 0; padding: 12px 2px 9px; border-radius: 14px; background: #0f141c; border: 1px solid var(--panel-edge); }
+.code span { display: block; font: clamp(30px, 10vw, 42px)/1.15 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.code figcaption { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.2; }
+
+/* What only a person who wants to check more opens. */
+.details { margin-top: 14px; color: var(--muted); font-size: 14px; }
+.details summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer; list-style: none; }
+.details summary::-webkit-details-marker { display: none; }
+.details summary::after { content: ''; width: 6px; height: 6px; margin-top: -3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.details[open] summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.details[open] summary { margin-bottom: 8px; }
+.details p { font-size: 13px; }
+.card .private { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 14px 0 0; font-size: 12.5px; }
+.private svg { flex: none; fill: var(--good); }
 
 .field {
   display: block;
@@ -221,7 +253,7 @@ body.has-card .keys { visibility: hidden; }
   color: var(--muted);
   font-size: 13px;
 }
-.field input {
+.field input, .card textarea {
   display: block;
   width: 100%;
   margin-top: 6px;
@@ -233,7 +265,7 @@ body.has-card .keys { visibility: hidden; }
   font: inherit;
   font-size: 16px;
 }
-.field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field input:focus, .card textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .actions { display: flex; flex-direction: column; gap: 10px; }
 .actions button {
@@ -253,9 +285,18 @@ body.has-card .keys { visibility: hidden; }
 .actions button.danger { color: var(--bad); }
 .actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.offscreen { position: fixed; left: -9999px; top: 0; opacity: 0; }
+.toast button { color: var(--accent); background: none; border: 0; font: inherit; min-height: 44px; cursor: pointer; }
+.card textarea { height: min(30dvh, 12em); resize: vertical; }
 
 @media (prefers-reduced-motion: no-preference) {
   .card { animation: rise 180ms ease-out; }
   @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .card.wait .mark::after { animation: ring 1.6s ease-out infinite; }
+  @keyframes ring { from { transform: scale(0.92); opacity: 0.7; } to { transform: scale(1.22); opacity: 0; } }
+  .code figure { animation: rise 260ms ease-out backwards; }
+  .code figure:nth-child(2) { animation-delay: 60ms; }
+  .code figure:nth-child(3) { animation-delay: 120ms; }
+  .code figure:nth-child(4) { animation-delay: 180ms; }
+  .card.good .done { stroke-dasharray: 170; animation: draw 420ms ease-out both; }
+  @keyframes draw { from { stroke-dashoffset: 170; } to { stroke-dashoffset: 0; } }
 }

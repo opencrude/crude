@@ -154,6 +154,10 @@ func (s terminalImageState) protocol() tea.ImageProtocol {
 // with them, and text pictures are prepared again for them.
 func (m *App) refreshPaneImageGraphics() {
 	graphics := m.terminalGraphics()
+	if graphics != m.images.pictures.drawn.graphics {
+		m.shellLog("INFO", "DISPLAY", "image_geometry", "columns", m.width, "rows", m.height,
+			"cell_width_px", graphics.CellWidth, "cell_height_px", graphics.CellHeight, "protocol", int(graphics.Protocol))
+	}
 	if m.rootHost != nil {
 		m.rootHost.SetImageGraphics(graphics)
 	}

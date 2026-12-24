@@ -67,6 +67,9 @@ type Table struct {
 	activate   string
 	context    string
 	marks      RowMarks
+	// phone shows the rows as a native list (table_phone.go).
+	phone, phoneTwoLines bool
+	wheel                WheelRest
 }
 
 // NewTable creates a table (clamp navigation, not wrap).
@@ -187,8 +190,12 @@ func (t *Table) Measure(_ LayoutContext, cs Constraints) Size {
 
 // Layout fits columns and sets the viewport below the optional header.
 func (t *Table) Layout(ctx LayoutContext, r Rect) {
-	t.compact = ctx.Compact
+	t.compact, t.phone = ctx.Compact, ctx.Phone()
 	t.SetBounds(r)
+	if t.phone {
+		t.layoutPhone(r)
+		return
+	}
 	vp := r.H
 	if t.showHeader && vp > 0 {
 		vp--
@@ -264,6 +271,10 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 	}
 	bg := t.color(t.surfaceRole())
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
+	if t.phone {
+		t.paintPhone(buf, originX, originY, bg)
+		return
+	}
 
 	y := originY + r.Y
 	contentY := 0
@@ -424,7 +435,13 @@ func (t *Table) paintCell(buf *surface.CellBuffer, x, y, width int, text string,
 	buf.WriteString(x+cx, y, text, fg, bg, attr)
 }
 
+// Handle moves the cursor, opens and marks rows, and scrolls.
 func (t *Table) Handle(ctx EventContext, evt Event) EventResult {
+	if t.phone && len(t.rows) > 0 {
+		if result, handled := t.handlePhone(ctx, evt); handled {
+			return result
+		}
+	}
 	if t.context != "" {
 		if result, handled := t.groupEvent(ctx, evt); handled {
 			return result
@@ -500,12 +517,7 @@ func (t *Table) Handle(ctx EventContext, evt Event) EventResult {
 			Invalidate: InvalidatePaint | InvalidateFocus,
 		}
 	case EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			t.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			t.scroll.ScrollBy(3)
-		}
+		t.scroll.ScrollBy(evt.WheelDelta())
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	}
 	return EventResult{}
@@ -515,13 +527,13 @@ func (t *Table) rowAt(localY int) int {
 	if localY < 0 || localY >= t.Bounds().H {
 		return -1
 	}
-	if t.showHeader {
+	if t.showHeader && !t.phone {
 		if localY == 0 {
 			return -1
 		}
 		localY--
 	}
-	idx := t.scroll.Offset() + localY
+	idx := t.scroll.Offset() + localY/t.stride()
 	if idx < 0 || idx >= len(t.rows) {
 		return -1
 	}
@@ -545,6 +557,9 @@ func (t *Table) CellAt(localX, localY int) (row, col int, ok bool) {
 	if row < 0 {
 		return -1, -1, false
 	}
+	if t.phone {
+		return row, 0, len(t.cols) > 0
+	}
 	for c := range t.cols {
 		if t.widths[c] < 1 {
 			continue
@@ -567,6 +582,9 @@ func (t *Table) CellBounds(row, col int) (Rect, bool) {
 	top := row - t.scroll.Offset()
 	if top < 0 || top >= t.scroll.Viewport() {
 		return Rect{}, false
+	}
+	if t.phone {
+		return Rect{Y: top*t.stride() + 1, W: t.Bounds().W, H: 1}, true
 	}
 	y := top
 	if t.showHeader {

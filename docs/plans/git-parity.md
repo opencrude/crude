@@ -146,7 +146,7 @@ staging, stale review refusal, and the independent child file list.
 4. **Clone and Init verified** from the Repository actions menu. `TestGitRepositorySetupFromEmptyWorkspace` checks that the new repository opens and existing files survive.
 5. Commit options and staged warnings implemented. Blank message editors read the Git template. Automatic checks and persistent signing settings still need work.
 6. History supports a two-tip tracking graph, incoming/outgoing ranges, pinned file comparisons, ref creation, detached checkout, a recoverable undo and linear fixup/squash. Arbitrary resets, commit patch export and repository-at-revision browsing remain open.
-7. Daily task switching and team recovery include selected-file stashes, restore on a new branch, autostash updates and typed push with lease. `TestGitPushLeaseJourneyRequiresExactDestination` checks the remote ref after both an incorrect and an exact destination.
+7. Daily task switching and team recovery include selected-file stashes, restore on a new branch, autostash updates and push with lease. `TestGitReplacingARemoteBranchAsksTwice` checks that the remote ref changes only after the second question, which names the commits that it removes.
 8. Repository actions check pasted patches without creating an intermediate file. File and clipboard patches use the same keyboard confirmation and safety snapshot.
 
 The matrix is not a full-parity declaration. Close the remaining settings,

@@ -6,10 +6,13 @@ import (
 	"strings"
 )
 
-// SASLength is the number of emoji that both people compare. Seven symbols
-// from a table of 64 carry 42 bits; the handshake commitment leaves an active
-// attacker one guess per pairing attempt.
-const SASLength = 7
+// SASLength is the number of emoji that a person compares. Four is what
+// people take in at one glance, so they compare the code instead of skipping
+// it. Four symbols from a table of 64 carry 24 bits, more than the six digits
+// of Bluetooth or the four characters of ZRTP. The handshake commitment
+// leaves an attacker one guess per attempt, and a wrong guess shows on the
+// owner's screen.
+const SASLength = 4
 
 // Emoji is one symbol of a short authentication string with its spoken name,
 // for screens that cannot draw the symbol.
@@ -17,6 +20,8 @@ type Emoji struct {
 	Symbol string
 	Name   string
 }
+
+const sasBits = 6 * SASLength
 
 // SAS is the short authentication string of one pairing handshake.
 type SAS [SASLength]Emoji
@@ -54,7 +59,7 @@ var emojiTable = [64]Emoji{
 	{"🥕", "Carrot"}, {"🎩", "Hat"}, {"👓", "Glasses"}, {"🔧", "Wrench"},
 	{"🎈", "Balloon"}, {"🎁", "Gift"}, {"📕", "Book"}, {"🔑", "Key"},
 	{"🔨", "Hammer"}, {"📞", "Telephone"}, {"⚓", "Anchor"}, {"⌛", "Hourglass"},
-	{"⏰", "Alarm clock"}, {"🎸", "Guitar"}, {"🎺", "Trumpet"}, {"🔔", "Bell"},
+	{"⏰", "Clock"}, {"🎸", "Guitar"}, {"🎺", "Trumpet"}, {"🔔", "Bell"},
 	{"🚀", "Rocket"}, {"🚲", "Bicycle"}, {"🚗", "Car"}, {"🚂", "Train"},
 	{"⛵", "Sailboat"}, {"⚽", "Football"}, {"🏀", "Basketball"}, {"🎲", "Dice"},
 	{"🌈", "Rainbow"}, {"⭐", "Star"}, {"💡", "Light bulb"}, {"📌", "Pin"},
@@ -62,8 +67,8 @@ var emojiTable = [64]Emoji{
 }
 
 // HostEmoji is a visual aid for recognizing a host, not a pairing proof.
-// Keep it stable across sessions. Only the full pin or the fresh seven-symbol
-// comparison authenticates the host.
+// Keep it stable across sessions. Only the full pin or the fresh code of a
+// pairing authenticates the host.
 func HostEmoji(fingerprint string) string {
 	if len(fingerprint) != 32 {
 		return ""
@@ -85,7 +90,7 @@ func HostEmoji(fingerprint string) string {
 // secret contribution; see handshake.go.
 func deriveSAS(input []byte) SAS {
 	sum := sha256.Sum256(input)
-	bits, err := hkdf.Key(sha256.New, sum[:], nil, "crude link sas v1", 6)
+	bits, err := hkdf.Key(sha256.New, sum[:], nil, "crude link sas v2", sasBits/8)
 	if err != nil {
 		panic(err) // fixed, valid HKDF length
 	}
@@ -95,7 +100,7 @@ func deriveSAS(input []byte) SAS {
 	}
 	var sas SAS
 	for i := range sas {
-		sas[i] = emojiTable[(v>>(42-6*(i+1)))&63]
+		sas[i] = emojiTable[(v>>(sasBits-6*(i+1)))&63]
 	}
 	return sas
 }

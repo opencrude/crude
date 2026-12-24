@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,6 +29,9 @@ type ContextMenuItem struct {
 	// MarkTone colors an unchecked Mark, for example the state of an agent.
 	// The zero value keeps the muted mark.
 	MarkTone SemanticColor
+	// Danger marks a command that deletes or ends something for good. It is
+	// red, and Build puts it last, in a section of its own.
+	Danger bool
 	// KeepOpen lets a selection toggle update this menu before a separate confirmation.
 	KeepOpen bool
 	Action   func()
@@ -64,6 +68,9 @@ type ContextMenuState struct {
 	// Touch gives each row two lines for a finger (List.SetRowStride).
 	// The shell sets it when it opens the menu on a touch screen.
 	Touch bool
+	// Sheet gives each row one touch target's height, for a menu the shell
+	// shows as a phone bottom sheet.
+	Sheet bool
 }
 
 // MenuGroup puts related secondary actions behind one row. Empty groups may
@@ -142,11 +149,40 @@ func (s *ContextMenuState) hasSearchableSection() bool {
 	return false
 }
 
+// separateDanger moves the Danger items to a last section of their own, away
+// from what a finger or a hurried click aims at.
+func (s *ContextMenuState) separateDanger() {
+	danger := func(item ContextMenuItem) bool { return item.Danger }
+	var last []ContextMenuItem
+	sections := make([]ContextMenuSection, 0, len(s.Sections)+1)
+	for _, section := range s.Sections {
+		if slices.ContainsFunc(section.Items, danger) {
+			safe := make([]ContextMenuItem, 0, len(section.Items))
+			for _, item := range section.Items {
+				if item.Danger {
+					last = append(last, item)
+				} else {
+					safe = append(safe, item)
+				}
+			}
+			if len(safe) == 0 {
+				continue
+			}
+			section.Items = safe
+		}
+		sections = append(sections, section)
+	}
+	if len(last) > 0 {
+		s.Sections = append(sections, ContextMenuSection{Items: last})
+	}
+}
+
 // Build flattens the sections into a single list of selectable
 // items, skipping dividers and disabled items for navigation
 // purposes.
 func (s *ContextMenuState) Build() {
 	s.prepare()
+	s.separateDanger()
 	s.FlatItems = nil
 	for si, sec := range s.Sections {
 		for ii, it := range sec.Items {
@@ -209,7 +245,11 @@ func (s *ContextMenuState) columns() contextMenuColumns {
 	columns := contextMenuColumns{chevrons: s.HasSubmenus()}
 	for _, section := range s.Sections {
 		for _, item := range section.Items {
-			if item.Mark != "" {
+			if item.Mark != "" && s.Sheet {
+				// A sheet row is a phone row: a large icon, then its label
+				// at PhoneLabelCol.
+				columns.markWidth = max(columns.markWidth, PhoneLabelCol-PhoneMargin)
+			} else if item.Mark != "" {
 				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(item.Mark)+1)
 			} else if item.Checked && !s.CheckRight {
 				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(CheckIcon.Nerd)+1)
@@ -281,7 +321,7 @@ func contextMenuPopupWidth(st *ContextMenuState, tokens *TokenSet) int {
 func ContextMenuPopupHeight(st *ContextMenuState) int {
 	h := 0
 	for i, sec := range st.Sections {
-		if i > 0 {
+		if i > 0 && !st.Sheet {
 			h++ // divider
 		}
 		if sec.SectionLabel != "" {
@@ -289,12 +329,27 @@ func ContextMenuPopupHeight(st *ContextMenuState) int {
 		}
 		h += len(sec.Items)
 	}
-	return contextMenuHeight(h*st.rowStride(), st.Searchable())
+	return max(1, h*st.rowStride()) + 2 + st.searchHeight()
+}
+
+// searchHeight is the rows above the list for the search field: the field and
+// one blank row, which holds the captions of model columns.
+func (s *ContextMenuState) searchHeight() int {
+	switch {
+	case s == nil || !s.Searchable():
+		return 0
+	case s.Sheet:
+		return PhoneTargetRows + 1
+	}
+	return 2
 }
 
 // rowStride is how many lines each menu row takes.
 func (s *ContextMenuState) rowStride() int {
-	if s != nil && s.Touch {
+	switch {
+	case s != nil && s.Sheet:
+		return PhoneTargetRows
+	case s != nil && s.Touch:
 		return touchRowStride
 	}
 	return 1
@@ -303,18 +358,7 @@ func (s *ContextMenuState) rowStride() int {
 // ContextMenuFirstRowY is the preferred window-local row of the first list
 // row. Measurement, placement and the body reserve the same search band.
 func ContextMenuFirstRowY(st *ContextMenuState) int {
-	return 1 + contextMenuSearchHeight(st != nil && st.Searchable())
-}
-
-func contextMenuSearchHeight(searchable bool) int {
-	if searchable {
-		return 2 // field and one non-interactive row
-	}
-	return 0
-}
-
-func contextMenuHeight(rows int, searchable bool) int {
-	return max(1, rows) + 2 + contextMenuSearchHeight(searchable)
+	return 1 + st.searchHeight()
 }
 
 // QuickMenu builds a non-sectioned menu. Useful for simple yes/no

@@ -46,14 +46,15 @@ type compactionPlan struct {
 // compactionPlanner learns, within a run, what context costs and what a
 // checkpoint costs and yields.
 type compactionPlanner struct {
-	excess        float64 // spend on context a checkpoint would have removed
-	units         string  // "usd" or "tokens"; a change resets accounting
-	floor         int     // context size right after the last checkpoint
-	checkpoint    int     // learned checkpoint size, tokens
-	costPerSource float64 // learned compaction spend per source token, in units
-	maxGrowth     int     // largest single-step growth since the last checkpoint
-	previous      int     // context size at the previous evaluation
-	observed      int     // context size of the previous accepted request
+	excess         float64 // spend on context a checkpoint would have removed
+	units          string  // "usd" or "tokens"; a change resets accounting
+	floor          int     // context size right after the last checkpoint
+	checkpoint     int     // learned checkpoint size, tokens
+	costPerSource  float64 // learned compaction spend per source token, in units
+	maxGrowth      int     // largest single-step growth since the last checkpoint
+	peakCorrection int     // largest signed provider correction by magnitude, not growth
+	previous       int     // last projection, rebased to the accepted input when known
+	observed       int     // context size of the previous accepted request
 	// deferredUntil postpones automatic compaction of one context generation
 	// (identified by deferredHead) until it reaches this size. It lives in the
 	// planner so a deferral survives the end of a run: a new human turn must not
@@ -71,6 +72,7 @@ func newCompactionPlanner(priorCheckpoint int) *compactionPlanner {
 // learned checkpoint size belongs to the compaction writer and stays.
 func (p *compactionPlanner) routeChanged() {
 	p.excess, p.previous, p.observed, p.maxGrowth = 0, 0, 0, 0
+	p.peakCorrection = 0
 	p.clearDeferral()
 }
 
@@ -103,6 +105,21 @@ func (p *compactionPlanner) prices(a *Agent) (main, compaction provider.ModelPri
 // compact sooner than real data would, yet a growing context still accrues the
 // cost it cannot avoid and the general rule keeps working.
 func (p *compactionPlanner) observe(a *Agent, usage provider.TokenUsage, contextTokens, postCompaction int) {
+	projected := p.previous
+	// The estimate and the accepted input describe the SAME request. The
+	// following projection adds the reply and new evidence to contextTokens,
+	// not to the old estimate. Rebase before any pricing/usage early return.
+	if contextTokens > 0 {
+		if correction := contextTokens - projected; projected > 0 && usage.PromptTokens > 0 &&
+			max(correction, -correction) > max(p.peakCorrection, -p.peakCorrection) {
+			p.peakCorrection = correction
+		}
+		if projected > 0 && p.deferredUntil > 0 {
+			// A correction is not progress towards retrying a deferred attempt.
+			p.deferredUntil = contextTokens + max(0, p.deferredUntil-projected)
+		}
+		p.previous = contextTokens
+	}
 	main, _, units := p.prices(a)
 	if units != p.units {
 		p.units, p.excess, p.costPerSource = units, 0, 0
@@ -122,7 +139,13 @@ func (p *compactionPlanner) observe(a *Agent, usage provider.TokenUsage, context
 	if usage.PromptTokens <= 0 || !usage.CacheReadKnown {
 		cached = prompt
 		if previous > 0 {
-			cached = max(0, prompt-max(0, contextTokens-previous))
+			// A positive correction is not evidence that these bytes were
+			// uncached. Never override an actual provider cache report.
+			newInput := contextTokens - previous
+			if projected > 0 {
+				newInput = min(newInput, projected-previous)
+			}
+			cached = max(0, prompt-max(0, newInput))
 		}
 	}
 	written := 0
@@ -199,6 +222,7 @@ func (p *compactionPlanner) learn(a *Agent, source, checkpoint, after int, usage
 	// The capacity margin is the largest growth since this checkpoint: one
 	// past jump (a large paste) must not keep the agent near capacity forever.
 	p.excess, p.floor, p.previous, p.maxGrowth, p.observed = 0, after, after, 0, 0
+	p.peakCorrection = 0
 }
 
 // servingCheckpointCheaper reports whether the serving model, reading the
@@ -237,8 +261,11 @@ func (p *compactionPlanner) checkpointEstimate() int {
 // system prompt and tools. No old raw tool rounds survive a summary.
 func (p *compactionPlanner) evaluate(a *Agent, active, fixed, hardLimit, window int, overflow bool) compactionPlan {
 	p.growth(active)
-	if overflow || active >= hardLimit {
-		return compactionPlan{prepare: true, swap: true, force: true, reason: "context reached the model's capacity"}
+	if overflow {
+		return compactionPlan{prepare: true, swap: true, force: true, reason: "the provider rejected the context"}
+	}
+	if active >= hardLimit {
+		return compactionPlan{prepare: true, swap: true, force: true, reason: "the request reached the input limit"}
 	}
 	checkpoint := p.checkpointEstimate()
 	post := fixed + checkpoint
@@ -262,7 +289,7 @@ func (p *compactionPlanner) evaluate(a *Agent, active, fixed, hardLimit, window 
 		plan.prepare = buy > 0 && p.excess >= buy/4
 		plan.reason = "carrying the older context now costs more than a checkpoint"
 	}
-	if active >= near {
+	if active >= near && !plan.swap {
 		plan.swap, plan.reason = true, "context is approaching the model's capacity"
 	}
 	if active >= floor+(hardLimit-floor)/2 {

@@ -39,6 +39,16 @@ func TestByteOffsetToVisualCol_LeadingTab(t *testing.T) {
 	}
 }
 
+func TestRuneColumnMapperSharesSourceGeometry(t *testing.T) {
+	line := "\t界e\u0301👨‍👩‍👧\tend"
+	column := RuneColumnMapper(line, 8)
+	for _, i := range []int{0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 99, 2, -1, 4, 4} {
+		if got, want := column(i), RuneIndexToVisualColumn(8, line, i); got != want {
+			t.Fatalf("rune %d: column %d, want %d", i, got, want)
+		}
+	}
+}
+
 func TestByteOffsetToVisualCol_MidLineTab(t *testing.T) {
 	line := "ab\tcd" // col after ab=2, tab advances 2 → col 4, then cd
 	if got := ByteOffsetToVisualCol(line, 3, 4); got != 4 {

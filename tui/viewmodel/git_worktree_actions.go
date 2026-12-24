@@ -141,7 +141,7 @@ func (m *App) applyGitWorktreeAction(msg gitWorktreeActionMsg) {
 				items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(path), FilePath: path, Disabled: true})
 			}
 			items = append(items, ui.ContextMenuItem{Label: "Apply to " + gitCountNoun(len(msg.paths), "file") + "…", Action: func() { m.confirmGitPatchApply(msg) }})
-			m.openGitPushMenu("Review patch", items)
+			m.openGitMenu("Review patch", items)
 		} else {
 			m.confirmGitPatchApply(msg)
 		}
@@ -189,7 +189,7 @@ func (m *App) openGitWorktreeList(msg gitWorktreeActionMsg) {
 	if len(msg.worktrees) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No registered worktrees", Disabled: true})
 	}
-	m.openGitPushMenu("Git worktrees", items)
+	m.openGitMenu("Git worktrees", items)
 }
 
 func (m *App) openGitPatchExport(target gitRefTarget) {
@@ -205,7 +205,7 @@ func (m *App) openGitPatchExport(target gitRefTarget) {
 			})
 		}}
 	}
-	m.openGitPushMenu("Export patch", []ui.ContextMenuItem{
+	m.openGitMenu("Export patch", []ui.ContextMenuItem{
 		item("Staged changes", gitrepo.AreaStaged),
 		item("Unstaged tracked changes", gitrepo.AreaWorking),
 	})

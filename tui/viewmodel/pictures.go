@@ -23,6 +23,7 @@ import (
 	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/pdfview"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/setting"
@@ -47,6 +48,7 @@ const (
 // picturesReadyMsg reports pictures that a worker finished preparing for
 // surfaces that render on the UI goroutine.
 type picturesReadyMsg struct {
+	posted     *atomic.Bool
 	generation uint64
 	graph      bool
 	ring       bool
@@ -57,25 +59,26 @@ type picturesReadyMsg struct {
 // new generation (workspace, theme or terminal graphics) gives every surface
 // new sources, so each draws its pictures again.
 type pictureState struct {
-	sources    *imagepreview.Sources
-	headings   *markdownlive.HeadingCache
-	files      *picturePaths
-	pdfs       *pdfview.Library
-	cache      *imagepreview.Cache[cachedPicture]
-	ctx        context.Context
-	cancel     context.CancelFunc
-	generation uint64
-	drawn      pictureLook
-	chat       *chatPictures
-	previews   map[pictureFolder]*documentPictures
-	live       map[pictureFolder]*livePictures
-	graphReady func()
-	graphKeys  map[gitpanel.GraphRow]string
-	ringReady  func()
-	ringSpec   ui.RingImage
-	ringKey    string
-	emptyKey   string
-	emptyReady func()
+	sources     *imagepreview.Sources
+	headings    *markdownlive.HeadingCache
+	files       *picturePaths
+	pdfs        *pdfview.Library
+	cache       *imagepreview.Cache[cachedPicture]
+	ctx         context.Context
+	cancel      context.CancelFunc
+	generation  uint64
+	drawn       pictureLook
+	chat        *chatPictures
+	stopNotices context.CancelFunc
+	previews    map[pictureFolder]*documentPictures
+	live        map[pictureFolder]*livePictures
+	graphReady  func()
+	graphKeys   map[gitpanel.GraphRow]string
+	ringReady   func()
+	ringSpec    ui.RingImage
+	ringKey     string
+	emptyKey    string
+	emptyReady  func()
 }
 
 // pictureLook also tracks whether document previews may resolve imports.
@@ -134,7 +137,7 @@ func (m *App) stopPictures() {
 		p.pdfs.Close()
 	}
 	if p.chat != nil {
-		p.chat.requests.Close()
+		p.stopNotices()
 		p.chat.markdown.Close()
 	}
 	if p.cache != nil {
@@ -156,7 +159,7 @@ func (m *App) refreshPictures() {
 		return
 	}
 	if p.chat != nil {
-		p.chat.requests.Close()
+		p.stopNotices()
 		p.chat.markdown.Close()
 	}
 	// Heading choice and OSC 66 support affect text layout, not the
@@ -174,35 +177,35 @@ func (m *App) refreshPictures() {
 	p.drawn = look
 	p.generation++
 	generation, bus := p.generation, m.eventBus
-	p.emptyKey = ""
-	p.emptyReady = func() {
-		if bus != nil {
-			bus.Send(picturesReadyMsg{generation: generation, emptyPane: true})
+	ctx, cancel := context.WithCancel(p.ctx)
+	p.stopNotices = cancel
+	// One unconsumed wake per surface and generation. Results themselves
+	// stay in their caches. Rearm before consuming, not after rendering.
+	notice := func(msg picturesReadyMsg) func() {
+		msg.posted = new(atomic.Bool)
+		msg.generation = generation
+		return func() {
+			if bus != nil && msg.posted.CompareAndSwap(false, true) && !bus.SendContext(ctx, msg) {
+				msg.posted.Store(false)
+			}
 		}
 	}
+	p.emptyKey = ""
+	p.emptyReady = notice(picturesReadyMsg{emptyPane: true})
 	p.graphKeys = nil
 	if m.git.panel != nil {
 		m.git.panel.SetGraphPictures(p)
 	}
-	p.graphReady = func() {
-		if bus != nil {
-			bus.Send(picturesReadyMsg{generation: generation, graph: true})
+	p.graphReady = notice(picturesReadyMsg{graph: true})
+	p.ringReady = notice(picturesReadyMsg{ring: true})
+	source := m.newLivePictures(m.pictureOptions(chatPictureRows), m.pictureFiles("", false))
+	p.chat = &chatPictures{markdown: markdownlive.NewReadPictures(source, look.headings, look.sized, notice(picturesReadyMsg{}))}
+	for _, page := range m.settings.pages {
+		switch page.Model().Page() {
+		case settingsui.PageSkills, settingsui.PageMCP:
+			page.SetCatalogPictures(p.chat)
 		}
 	}
-	p.ringReady = func() {
-		if bus != nil {
-			bus.Send(picturesReadyMsg{generation: generation, ring: true})
-		}
-	}
-	p.chat = &chatPictures{cache: p.cache, requests: imagepreview.NewCache(512<<10, func(key string) int64 { return int64(len(key)) }),
-		options: m.pictureOptions(chatPictureRows), files: m.pictureFiles("", false),
-		ready: func() {
-			if bus != nil {
-				bus.Send(picturesReadyMsg{generation: generation})
-			}
-		}}
-	source := m.newLivePictures(p.chat.options, p.chat.files)
-	p.chat.markdown = markdownlive.NewReadPictures(source, look.headings, look.sized, p.chat.ready)
 	if m.subPaneProjections != nil {
 		m.subPaneProjections.SetPictures(p.chat)
 	}
@@ -215,6 +218,9 @@ func (m *App) refreshPictures() {
 
 // applyPicturesReady renders again what waited for pictures.
 func (m *App) applyPicturesReady(msg picturesReadyMsg) {
+	if msg.posted != nil {
+		msg.posted.Store(false)
+	}
 	if msg.generation != m.images.pictures.generation {
 		return
 	}
@@ -223,7 +229,6 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 			for _, g := range layout.groups {
 				m.rootHost.MarkComponentPaint(g.empty.ID())
 			}
-			m.presentImmediateFrame()
 		}
 		return
 	}
@@ -232,23 +237,27 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 			if host := m.hostOf(gitpanel.HistoryID); host != nil {
 				host.MarkComponentPaint(gitpanel.HistoryID)
 			}
-			m.presentImmediateFrame()
 		}
 		return
 	}
 	if msg.ring {
 		if m.rootHost != nil && m.activity.bar != nil {
 			m.rootHost.MarkComponentPaint(m.activity.bar.ID())
-			m.presentImmediateFrame()
 		}
 		return
 	}
+	repaint := m.images.pictures.chat != nil && m.images.pictures.chat.markdown.TakeRepaint()
+	for _, page := range m.settings.pages {
+		if page.CatalogPicturesReady() {
+			m.markSettingsChanged(page)
+		}
+	}
 	changed := m.subPaneProjections != nil && m.subPaneProjections.PicturesReady()
-	if completion := m.lsp.completion; completion != nil && completion.screen != nil && completion.screen.PicturesReady() {
+	if completion := m.lsp.completion; completion != nil && completion.screen != nil && (completion.screen.PicturesReady() || repaint) {
 		m.markCompletionDirty(completion)
 	}
-	if changed {
-		m.forceFrame()
+	if (changed || repaint) && m.rootHost != nil {
+		m.rootHost.MarkPaint()
 	}
 }
 
@@ -640,17 +649,10 @@ func (d *documentPictures) QuickDrawing(source []byte, cols, rows int) (markdown
 	return quick.Drawing, err == nil
 }
 
-// chatPictures prepares pictures for surfaces that render on the UI
-// goroutine: the chat and completion documentation. A missing picture starts
-// on a worker and is pending; ready asks the owner to render again. A file
-// is keyed by its path, so the chat shows it as it was when first shown.
+// chatPictures shares the document reader with block-based Markdown.
+// A fitted image need not stay in two LRUs until every sibling finishes.
 type chatPictures struct {
 	markdown *markdownlive.ReadPictures
-	cache    *imagepreview.Cache[cachedPicture]
-	requests *imagepreview.Cache[string]
-	options  imagepreview.FitOptions
-	files    pictureFiles
-	ready    func()
 }
 
 // MarkdownPictures returns the shared picture generation for reply layout.
@@ -659,37 +661,13 @@ func (c *chatPictures) MarkdownPictures() *markdownlive.ReadPictures { return c.
 var _ chatprojection.PictureSource = (*chatPictures)(nil)
 
 func (c *chatPictures) Picture(image rendering.MarkdownImage, maxCols int) (*ui.Picture, bool) {
-	kind, target := imagepreview.Classify(image.Destination)
-	var identity string
-	switch kind {
-	case imagepreview.SourceEmbedded:
-		identity = "embedded:" + imagepreview.TextKey(target)
-	case imagepreview.SourceFile:
-		identity = "file:" + c.files.resolve(target)
-	default:
+	return c.PictureWithLayout(image, maxCols, nil)
+}
+
+func (c *chatPictures) PictureWithLayout(image rendering.MarkdownImage, maxCols int, layout *markdownlive.ReadLayout) (*ui.Picture, bool) {
+	kind, _ := imagepreview.Classify(image.Destination)
+	if kind != imagepreview.SourceEmbedded && kind != imagepreview.SourceFile {
 		return nil, false
 	}
-	options := c.options
-	options.MaxCols = maxCols
-	key := identity + "|" + options.Key()
-	if contentKey, ok, err := c.requests.Lookup(key); ok {
-		if err != nil {
-			return nil, false
-		}
-		if cached, ready, _ := c.cache.Lookup(contentKey); ready {
-			return cached.Picture, false
-		}
-		// The fitted picture was evicted. Resolve its source again.
-		c.requests.Forget(key)
-	}
-	files, destination := c.files, image.Destination
-	c.requests.Start(key, func(ctx context.Context) (string, error) {
-		data, err := files.imageData(ctx, destination)
-		if err != nil {
-			return "", err
-		}
-		contentKey, _, err := loadPicture(ctx, c.cache, data, options)
-		return contentKey, err
-	}, c.ready)
-	return nil, true
+	return c.markdown.Image(image.Destination, maxCols, chatPictureRows, layout)
 }

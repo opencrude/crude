@@ -273,7 +273,7 @@ type caretCell struct{ x, y int }
 // caretCells lists the block carets of the visible rows at their
 // screen cells after direction and viewport transforms.
 func (e *Editor) caretCells(ctx ui.PaintContext, sw, sbX, bodyH int) []caretCell {
-	if !ctx.Focused || e.readOnly || !e.cursorBlink.Visible(ctx.Frame) {
+	if !ctx.Caret() || e.readOnly || !e.cursorBlink.Visible(ctx.Frame) {
 		return nil
 	}
 	cells := e.caretScratch[:0]

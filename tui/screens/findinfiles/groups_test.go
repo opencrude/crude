@@ -54,7 +54,7 @@ func TestGroupedResultsBuildHeadersWithCounts(t *testing.T) {
 	}
 	aRow := ""
 	for row := range strings.SplitSeq(painted, "\n") {
-		if strings.Contains(row, "a.go") && !strings.Contains(row, ":") {
+		if strings.Contains(row, "a.go") {
 			aRow = row
 			break
 		}
@@ -65,10 +65,10 @@ func TestGroupedResultsBuildHeadersWithCounts(t *testing.T) {
 	if !strings.Contains(aRow, "2") {
 		t.Fatalf("a.go header should show match count 2: %q", aRow)
 	}
-	if !strings.Contains(painted, "4: needle first") {
+	if !strings.Contains(painted, "4  needle first") {
 		t.Fatalf("match rows should show line numbers and text:\n%s", painted)
 	}
-	if !strings.Contains(painted, "9: needle second") {
+	if !strings.Contains(painted, "9  needle second") {
 		t.Fatalf("indented match text should be trimmed:\n%s", painted)
 	}
 }
@@ -128,8 +128,10 @@ func TestGroupCollapseExpandWithKeyboard(t *testing.T) {
 func TestGroupHeaderClickToggles(t *testing.T) {
 	screen, host := groupedHost(t)
 
-	// List starts at Y=2; the a.go header is its first row.
-	res := host.Handle(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
+	// The a.go header is the first row of the list.
+	host.Layout()
+	y := screen.list.Bounds().Y
+	res := host.Handle(tea.MouseClickMsg{X: 3, Y: y, Button: tea.MouseLeft})
 	if res.Cmd != nil {
 		t.Fatal("header click must not open a result")
 	}
@@ -140,7 +142,7 @@ func TestGroupHeaderClickToggles(t *testing.T) {
 		t.Fatalf("collapsed rows=%d want 3", screen.DisplayRowCount())
 	}
 
-	host.Handle(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseClickMsg{X: 3, Y: y, Button: tea.MouseLeft})
 	if screen.GroupCollapsed("/root/a.go") {
 		t.Fatal("second header click should expand the group")
 	}
@@ -194,17 +196,17 @@ func TestPreviewHighlightsAllMatchesOnPreviewedLines(t *testing.T) {
 	if !st.Open {
 		t.Fatal("preview search highlighting should be enabled")
 	}
-	if len(st.Matches) != 2 {
-		t.Fatalf("preview matches=%d want 2 (both a.go hits inside the excerpt)", len(st.Matches))
+	if len(st.PreviewMatches) != 2 {
+		t.Fatalf("preview matches=%d want 2 (both a.go hits inside the excerpt)", len(st.PreviewMatches))
 	}
 	if st.CurrentIdx != 0 {
 		t.Fatalf("current match=%d want 0", st.CurrentIdx)
 	}
-	if st.Matches[0].Start.Line != 0 || st.Matches[1].Start.Line != 2 {
-		t.Fatalf("match lines=%d,%d want 0,2", st.Matches[0].Start.Line, st.Matches[1].Start.Line)
+	if st.PreviewMatches[0].Start.Line != 0 || st.PreviewMatches[1].Start.Line != 2 {
+		t.Fatalf("match lines=%d,%d want 0,2", st.PreviewMatches[0].Start.Line, st.PreviewMatches[1].Start.Line)
 	}
-	if st.Matches[1].Start.Col != 0 || st.Matches[1].End.Col != 6 {
-		t.Fatalf("second match cols=%d..%d want 0..6", st.Matches[1].Start.Col, st.Matches[1].End.Col)
+	if st.PreviewMatches[1].Start.Col != 0 || st.PreviewMatches[1].End.Col != 6 {
+		t.Fatalf("second match cols=%d..%d want 0..6", st.PreviewMatches[1].Start.Col, st.PreviewMatches[1].End.Col)
 	}
 }
 
@@ -368,7 +370,7 @@ func TestGroupListsExactMatchesBeforeFuzzySuggestions(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 24)
 	host.Paint(buf)
 	painted := bufferText(buf)
-	exact, fuzzy := strings.Index(painted, "3: // console"), strings.Index(painted, "2: ≈")
+	exact, fuzzy := strings.Index(painted, "3  // console"), strings.Index(painted, "2  ≈")
 	if exact < 0 || fuzzy < 0 || exact > fuzzy {
 		t.Fatalf("exact match must be listed before the fuzzy suggestion:\n%s", painted)
 	}

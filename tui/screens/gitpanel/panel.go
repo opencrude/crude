@@ -242,6 +242,7 @@ func New(th *theme.Theme) *Panel {
 	panel.logSearch.SetPrompt(ui.SearchGlyphEnd(tokens))
 	panel.logSearch.SetPromptPlacement(ui.PromptEnd)
 	panel.logFilters = ui.NewButton(HistoryFiltersID, "Filters", ActionLogFilters)
+	panel.logFilters.SetIcon(ui.FilterIcon, 0)
 	panel.logFilters.SetVariant(ui.VariantSecondary)
 	panel.reviewAll.SetVariant(ui.VariantSecondary)
 	panel.generate = ui.NewButton(GenerateID, "Generate", ActionGenerate)
@@ -721,11 +722,13 @@ func (panel *Panel) syncTabs() {
 	if count := len(panel.repos.rows); count > 1 {
 		repositories = fmt.Sprintf("Repositories %d", count)
 	}
+	// A narrow strip drops the counts before it shortens a name; a phone's
+	// tab bar shows the change count on Changes.
 	panel.tabs.SetItems([]ui.TabItem{
-		{ID: string(ModeChanges), Label: label},
+		{ID: string(ModeChanges), Label: label, CompactLabel: "Changes"},
 		{ID: string(ModeHistory), Label: "History"},
 		{ID: string(ModeBranches), Label: "Branches"},
-		{ID: string(ModeRepositories), Label: repositories},
+		{ID: string(ModeRepositories), Label: repositories, CompactLabel: "Repositories"},
 	}, string(panel.mode))
 }
 
@@ -777,6 +780,7 @@ func (panel *Panel) SetHistorySearch(value string, activeFilters int) {
 		label += fmt.Sprintf(" (%d)", activeFilters)
 	}
 	panel.logFilters.SetLabel(label)
+	panel.logFilters.SetIcon(ui.FilterIcon, activeFilters)
 }
 
 // AcceptsHistorySearch rejects a debounce from an earlier edit or another field.
@@ -865,6 +869,13 @@ func (panel *Panel) syncBranches() {
 	panel.branches.SetItemsStable(rows)
 }
 
+func fileCount(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", n)
+}
+
 func (panel *Panel) syncCommit() {
 	staged, changes := panel.stagedCount(), panel.changeCount()
 	label := "Commit"
@@ -872,14 +883,16 @@ func (panel *Panel) syncCommit() {
 	case panel.allChanges:
 		// Every repository: commit what is staged in each one.
 		if files, repositories := panel.allList.stagedFiles, panel.allList.stagedRoots; repositories == 1 {
-			label = fmt.Sprintf("Commit %d", files)
+			label = "Commit " + fileCount(files)
 		} else if repositories > 1 {
-			label = fmt.Sprintf("Commit %d in %d repositories", files, repositories)
+			label = fmt.Sprintf("Commit %s in %d repositories", fileCount(files), repositories)
 		}
 	case staged > 0:
-		label = fmt.Sprintf("Commit %d", staged)
-	case changes > 0:
-		label = fmt.Sprintf("Commit all %d", changes)
+		label = "Commit " + fileCount(staged)
+	case changes == 1:
+		label = "Commit 1 file"
+	case changes > 1:
+		label = "Commit all " + fileCount(changes)
 	}
 	if label != "Commit" {
 		label = ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), label)
@@ -1102,6 +1115,57 @@ func (panel *Panel) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui.S
 	return constraints.ClampSize(ui.Size{W: constraints.MaxW, H: constraints.MaxH})
 }
 
+// layoutPhoneCommit places the commit form for a finger from row y: the
+// message as a rounded field, then Commit as the wide primary button and
+// Generate and Edit sharing the next row, in the columns from x. The dock
+// already puts the panel on the phone margins. It returns the row after the
+// form.
+func (panel *Panel) layoutPhoneCommit(ctx ui.LayoutContext, x, y, w int) int {
+	textH := panel.message.Measure(ctx, ui.Loose(w-2*phoneFieldPadX, 4)).H
+	panel.messageBox.Layout(ctx, ui.Rect{X: x, Y: y + 1, W: w, H: textH + 2*phoneFieldPadY})
+	y += 1 + textH + 2*phoneFieldPadY + 1
+	buttons := []*ui.Button{panel.commit}
+	if !panel.allChanges {
+		buttons = append(buttons, panel.generate, panel.edit)
+	} else {
+		panel.commit.SetLabel(panel.commitLabel)
+	}
+	labels := make([]string, len(buttons))
+	for i, button := range buttons {
+		labels[i] = button.Label()
+	}
+	// Commit leads on its own row; the helpers share the row below it.
+	panel.commit.Layout(ctx, ui.Rect{X: x, Y: y, W: w, H: ui.PhoneTargetRows})
+	y += ui.PhoneTargetRows + 1
+	if len(buttons) > 1 {
+		for i, r := range ui.TouchButtonRects(w, labels[1:]) {
+			buttons[i+1].Layout(ctx, ui.Rect{X: x + r.X, Y: y + r.Y, W: r.W, H: r.H})
+		}
+		y += ui.TouchButtonsHeight(w, labels[1:]) + 1
+	}
+	return y
+}
+
+// PhoneMenu implements ui.PhoneMenu: the commands of the shown tab that are
+// not part of its content.
+func (panel *Panel) PhoneMenu() []ui.ActionBarButton {
+	if panel.mode != ModeRepositories {
+		return nil
+	}
+	return []ui.ActionBarButton{
+		{Label: panel.repos.open.Label(), Action: ActionOpenRepositoryPath, Enabled: !panel.repos.open.Disabled()},
+		{Label: panel.repos.actions.Label(), Action: ActionRepositoryActions, Enabled: !panel.repos.actions.Disabled()},
+	}
+}
+
+// minListBesidePreview is the width the list shrinks to before the diff beside
+// it goes away.
+const minListBesidePreview = 46
+
+// phoneFormCols is the commit form's width beside the changed files on a
+// phone on its side.
+const phoneFormCols = 38
+
 func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	panel.SetBounds(bounds)
 	width, height := bounds.W, bounds.H
@@ -1136,15 +1200,22 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		bodyH--
 	}
 	contentX := 0
-	// Give the list the same working width whether or not a diff fits beside
-	// it. The preview takes spare columns; crossing its visibility threshold
-	// must not push the file actions back and forth across the dock.
-	listWidth := panel.split.FirstSize()
+	// The list gives up columns to keep a diff beside it. Without room for
+	// both, it has the whole panel.
+	listWidth := min(panel.split.FirstSize(), minListBesidePreview)
 	split := panel.mode == ModeChanges && !panel.allChanges || panel.mode == ModeHistory
-	panel.wide = split && width >= listWidth+panel.split.DividerSize()+minPreviewWidth && bodyH >= 4
+	// A phone opens a review as a screen of its own, also on its side.
+	panel.wide = split && !ctx.Phone() && width >= listWidth+panel.split.DividerSize()+minPreviewWidth && bodyH >= 4
 	leftW := width
-	if split && panel.mode == ModeChanges {
-		leftW = min(width, listWidth)
+	formX := 0 // the commit form's first column on a phone
+	if ctx.Phone() {
+		leftW = width
+		if panel.mode == ModeChanges && !ui.CompactWidth(width) {
+			// On its side a phone has few rows: the form stands beside the
+			// changed files, not above them.
+			formX = width - min(phoneFormCols, width/2)
+			leftW = formX - 2*ui.PhoneMargin
+		}
 	}
 	right := ui.Rect{}
 	if panel.wide {
@@ -1154,6 +1225,20 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	// Row one of the body is the repository status line in every mode.
 	panel.statusRow = ui.Rect{X: contentX + 1, Y: top, W: max(0, leftW-2), H: min(1, bodyH)}
+	formTop := top
+	buttonsY, buttonH, statusRows := top, 1, panel.statusRow.H
+	if ctx.Phone() {
+		// A phone starts the status a blank row below the tabs, on the
+		// margin the dock gives the panel. Its buttons are as high as a
+		// finger needs, with the branch on their middle row.
+		buttonsY, statusRows = top+1, min(2, bodyH)
+		row := top + 1
+		if bodyH >= 4*ui.PhoneTargetRows {
+			buttonH, statusRows = ui.PhoneTargetRows, 1+ui.PhoneTargetRows
+			row += ui.PhoneTargetRows / 2
+		}
+		panel.statusRow = ui.Rect{Y: min(row, height), W: leftW, H: min(1, max(0, bodyH-1))}
+	}
 	panel.selectionRow, panel.statusRow = panel.selectionHeader().Split(panel.statusRow, 12)
 	if panel.statusRow.H > 0 {
 		// Status buttons sit at the right end of the row; the identity text
@@ -1178,7 +1263,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			w := panel.scope.Measure(ctx, ui.Loose(panel.statusRow.W, 1)).W
 			if w > 0 && end-w >= panel.statusRow.X {
 				end -= w
-				panel.scope.Layout(ctx, ui.Rect{X: end, Y: top, W: w, H: 1})
+				panel.scope.Layout(ctx, ui.Rect{X: end, Y: buttonsY, W: w, H: buttonH})
 				end--
 			}
 			buttons = buttons[1:]
@@ -1189,23 +1274,41 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				break
 			}
 			end -= w
-			button.Layout(ctx, ui.Rect{X: end, Y: top, W: w, H: 1})
+			button.Layout(ctx, ui.Rect{X: end, Y: buttonsY, W: w, H: buttonH})
 			end--
 		}
 		panel.statusRow.W = max(0, end-panel.statusRow.X)
 	}
-	y := top + panel.statusRow.H
+	y := top + statusRows
 	switch panel.mode {
 	case ModeChanges:
 		// Every repository uses the same message, buttons and selection
 		// bar as one repository; only the list and its actions differ.
 		inner := ui.Rect{X: contentX + 1, W: max(0, leftW-2)}
-		selection, selectionRows := panel.selectionLayout(ctx, leftW-1)
+		// A phone's dock already puts the panel on the phone margins.
+		selectionX, selectionW := contentX+1, leftW-1
+		if ctx.Phone() && !panel.allChanges {
+			selectionX, selectionW = contentX, leftW
+		}
+		selection, selectionRows := panel.selectionLayout(ctx, selectionW)
+		// Blank rows set the branch, the commit and the files apart. They go
+		// first when the panel is short.
+		spare := bodyH - 9 - selectionRows
+		if !ctx.Phone() && spare >= 5 {
+			y++
+		}
 		minimum := 6 + selectionRows
 		if panel.allChanges {
 			minimum = 4 + selectionRows // status, message, commit and one change
 		}
-		if bodyH >= minimum && inner.W > 0 {
+		if phone := ctx.Phone(); phone && bodyH >= minimum+6 && width > 12 {
+			if formX > 0 {
+				panel.layoutPhoneCommit(ctx, formX, formTop, width-formX)
+				y++ // a blank row between the branch and the files
+			} else {
+				y = panel.layoutPhoneCommit(ctx, 0, y, width)
+			}
+		} else if bodyH >= minimum && inner.W > 0 {
 			// Leave room for the status, actions and at least three list
 			// rows. Grow the editor for actual text, not for unused space.
 			room := max(1, bodyH-5-selectionRows)
@@ -1221,9 +1324,9 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				y += ruleH
 			}
 			x := inner.X
-			buttons := []*ui.Button{panel.commit, panel.generate, panel.edit, panel.reviewAll}
+			buttons := []*ui.Button{panel.commit, panel.generate, panel.edit}
 			if panel.allChanges {
-				// Generate, Edit and Review read the open repository only.
+				// Generate and Edit read the open repository only.
 				buttons = buttons[:1]
 				label := panel.commitLabel
 				if ui.ButtonWidth(label) > inner.W {
@@ -1232,9 +1335,6 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				panel.commit.SetLabel(label)
 			}
 			for _, button := range buttons {
-				if button == panel.reviewAll && len(panel.snapshot.Changes) == 0 {
-					continue
-				}
 				w := button.Measure(ctx, ui.Loose(40, 1)).W
 				if x+w > inner.X+inner.W {
 					break
@@ -1243,13 +1343,16 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				x += w + 1
 			}
 			y++
+			if !ctx.Phone() && spare >= 3 {
+				y++
+			}
 		} else {
 			hide(panel.messageBox)
 		}
 		if height-y > selectionRows {
 			for _, item := range selection {
 				r := item.rect
-				r.X += contentX + 1
+				r.X += selectionX
 				r.Y += y
 				item.control.Layout(ctx, r)
 			}
@@ -1265,10 +1368,13 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 	case ModeHistory:
 		listW := max(0, leftW-ui.ScrollbarWidth)
-		if height-y >= 2 && listW >= 8 {
+		if ctx.Phone() {
+			ui.LayoutSearchRow(ctx, ui.Rect{Y: y + 1, W: leftW, H: ui.PhoneTargetRows}, panel.logSearch, panel.logFilters)
+			y += 1 + ui.PhoneTargetRows
+		} else if height-y >= 2 && listW >= 8 {
 			searchW := listW
 			// Leave room for the count without resizing the search field.
-			filterW := min(listW, ui.ButtonWidth("Filters (8)"))
+			filterW := min(listW, max(ui.ButtonWidth("Y 8"), panel.logFilters.Measure(ctx, ui.Loose(listW, 1)).W))
 			if searchW-filterW >= 15 {
 				searchW -= filterW + 1
 				panel.logFilters.Layout(ctx, ui.Rect{X: contentX + searchW + 1, Y: y, W: filterW, H: 1})
@@ -1281,7 +1387,11 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		if panel.historyBar.NeededForViewport(listH) {
 			barW = ui.ScrollbarWidth
 		}
-		panel.historyBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: max(0, leftW-barW), H: listH})
+		boxW := max(0, leftW-barW)
+		if ctx.Phone() {
+			boxW = leftW // the scroll position stands on the margin
+		}
+		panel.historyBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: boxW, H: listH})
 		panel.historyBar.Layout(ctx, ui.Rect{X: contentX + leftW - barW, Y: y, W: barW, H: listH})
 		if panel.wide {
 			docY := right.Y + 2
@@ -1651,7 +1761,8 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 			checked, total := panel.list.stageSelection()
 			panel.list.setStageSelection(checked != total)
 		}
-		result.Invalidate = ui.InvalidatePaint
+		// A phone shows the selection actions only while files are checked.
+		result.Invalidate = ui.InvalidatePaint | ui.InvalidateLayout
 		return result
 	case actionStageChecked, actionUnstageChecked:
 		if panel.mode != ModeChanges || panel.selectionBlocked() {
@@ -1782,7 +1893,7 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		}
 		return result
 	}
-	if strings.HasPrefix(action.ID, "gitpanel.") || action.ID == gitdiff.ActionFile {
+	if strings.HasPrefix(action.ID, "gitpanel.") || action.ID == gitdiff.ActionFile || action.ID == gitdiff.ActionMore {
 		result.Action = &action
 		return result
 	}

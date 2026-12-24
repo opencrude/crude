@@ -316,6 +316,12 @@ func TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork(t *te
 		initial[repo] = gitGroupFixtureSnapshot(t, repo).Head
 	}
 	app := gitSyncApp(t, root)
+	signOff := true
+	settings := app.ws.LoadAppSettings()
+	settings.Git.SignOff = &signOff
+	if err := wsOf(app).SaveAppSettings(settings); err != nil {
+		t.Fatal(err)
+	}
 	app.git.panel.SetMessage("Keep the single-repository draft")
 	choose, load, confirm := gitGroupJourney(t, app)
 	review := func() {
@@ -352,6 +358,10 @@ func TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork(t *te
 		if snapshot.Head == initial[repo] || len(snapshot.RecentCommits) == 0 || snapshot.RecentCommits[0].Subject != "Reviewed group commit" ||
 			len(snapshot.Changes) != 1 || snapshot.Changes[0].Path != "keep.txt" || snapshot.Changes[0].Area != gitrepo.AreaUntracked {
 			t.Fatalf("unexpected result in %s: %+v", repo, snapshot)
+		}
+		body, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%B").Output()
+		if err != nil || !strings.Contains(string(body), "Signed-off-by: Fixture") {
+			t.Fatalf("Sign off in Settings did not reach the commit: %q, %v", body, err)
 		}
 	}
 	if other := gitGroupFixtureSnapshot(t, c); other.Head != initial[c] || !slices.Equal(other.StagedPaths(), []string{"same.txt"}) {

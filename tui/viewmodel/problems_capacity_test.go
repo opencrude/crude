@@ -32,7 +32,7 @@ func TestProblemsPreservesWaitingWithoutSettingsAction(t *testing.T) {
 	host.Layout()
 	buf := surface.NewCellBuffer(80, 8)
 	host.Paint(buf)
-	if !bufferContainsPlain(buf, "No results yet.") || bufferContainsPlain(buf, "No problems.") || bufferContainsPlain(buf, "Waiting for a language server.") {
+	if !bufferContainsPlain(buf, "No results yet") || bufferContainsPlain(buf, "No problems") || bufferContainsPlain(buf, "Waiting for a language server.") {
 		t.Fatal("Problems paints a clean state or repeats the footer status")
 	}
 }

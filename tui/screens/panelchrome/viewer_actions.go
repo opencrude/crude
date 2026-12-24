@@ -12,7 +12,16 @@ type ViewerButton struct {
 	glyph                            string // the icon for the current font preference
 	inkCell                          bool   // glyph is a Nerd Font icon
 	owner                            ui.ComponentID
+	group                            int // of a phone's Tools sheet (SetTouchGroup)
 }
+
+// MouseOnly is the group of a tool that a phone does not list, because fingers
+// do it on the document: they drag, zoom and turn pages.
+const MouseOnly = -1
+
+// SetTouchGroup puts the tool in a part of a phone's Tools sheet. Tools with
+// the same number stand together, and the parts are in the order of the tools.
+func (b *ViewerButton) SetTouchGroup(group int) { b.group = group }
 
 // NewViewerButton gives an icon an accessible name and a tooltip with its
 // shortcut, if any. The caller sets theme tokens before mounting it.

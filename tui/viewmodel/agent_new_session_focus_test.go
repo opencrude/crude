@@ -108,9 +108,7 @@ func TestNewAgentWhileEditingSurfacesAndActivatesTab(t *testing.T) {
 	}
 	assertEditorStillPainted(t, app, paths[1])
 
-	if cmd := app.launcherNewSession(); cmd != nil {
-		_ = cmd()
-	}
+	runAppCommand(t, app, app.launcherNewSession())
 	id := app.AgentView.ActiveID()
 	if id == "" {
 		t.Fatal("New Agent must create and activate a session")
@@ -131,13 +129,11 @@ func TestNewAgentWhileEditing_SidebarButton(t *testing.T) {
 	defer ws.Close()
 
 	paths := openEditorTabs(t, app, "main.go")
-	if cmd := app.handleSidebarActivate(ui.ListItem{
+	runAppCommand(t, app, app.handleSidebarActivate(ui.ListItem{
 		ID:      sidebarItemNewAgent,
 		Label:   "New Agent",
 		Command: true,
-	}); cmd != nil {
-		_ = cmd()
-	}
+	}))
 	id := app.AgentView.ActiveID()
 	if id == "" {
 		t.Fatal("Agents panel New Agent must start a session")

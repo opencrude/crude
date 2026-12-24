@@ -166,11 +166,11 @@ func TestRegistryPaginationFuzzyResultsMetadataAndUnsupported(t *testing.T) {
 		}
 	}
 	if entries[0].Name != "Remote fuzzy" || byName["Local fuzzy"].State != "setup required" || !strings.Contains(byName["Local fuzzy"].Reason, "TOKEN") ||
-		!strings.Contains(byName["vendor/interactive"].Reason, "interactive") || !strings.Contains(byName["vendor/unknown"].Reason, "oci") ||
-		byName["vendor/sse"].State != "not acquired" || byName["vendor/sse"].Transport != "remote" || len(unsupported) != 2 {
+		!strings.Contains(byName["interactive"].Reason, "interactive") || !strings.Contains(byName["unknown"].Reason, "oci") ||
+		byName["sse"].State != "not acquired" || byName["sse"].Transport != "remote" || len(unsupported) != 2 {
 		t.Fatalf("metadata/setup/unsupported entries=%+v", entries)
 	}
-	if preview, err := service.PreviewAcquisition(t.Context(), byName["vendor/sse"].ID, captypes.ScopeWorkspace, "install"); err != nil || preview.Candidate.ID == "" {
+	if preview, err := service.PreviewAcquisition(t.Context(), byName["sse"].ID, captypes.ScopeWorkspace, "install"); err != nil || preview.Candidate.ID == "" {
 		t.Fatalf("legacy SSE remote must be acquirable: %+v %v", preview, err)
 	}
 	for _, entry := range unsupported {

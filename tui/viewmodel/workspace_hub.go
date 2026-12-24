@@ -101,6 +101,7 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 		}
 	}
 	m.hub.notices = statusoverview.NewDocked(m.Theme, nil)
+	m.hub.notices.SetEmptyState(ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf0f3"}, Title: "No notices", Hint: "Finished work, questions and failures show here."})
 	m.hub.notices.SetFocusHandler(focus)
 	m.hub.notices.SetFocusRing(true)
 	m.hub.agents = m.newWorkspaceAgentsPage()
@@ -183,7 +184,7 @@ func (m *App) revealWorkspacePage(tab workspacehub.Tab, preferWindow bool) tea.C
 	m.hub.screen.SetActive(tab)
 	switch {
 	case m.revealPlacedPanel(termdock.PanelWorkspace):
-	case preferWindow && !m.workspaceHubShown():
+	case preferWindow && !m.phoneChrome() && !m.workspaceHubShown():
 		m.placePanel(termdock.PanelWorkspace, true)
 		m.hub.lastVersion = 0
 	default:
@@ -880,6 +881,10 @@ func (m *App) handleHistoryPanelAction(action *ui.Action) (tea.Cmd, bool) {
 		if intent, ok := action.Payload.(gitdiff.FileIntent); ok && panel.OwnsFocus(m.focusedHistoryControl()) {
 			intent.Historical = true
 			return m.handleGitFileIntent(intent), true
+		}
+	case gitdiff.ActionMore:
+		if more, ok := action.Payload.(gitdiff.More); ok && panel.OwnsFocus(m.focusedHistoryControl()) {
+			return m.openContextMenuState(tea.Mouse{}, m.gitMoreMenu(more, true)), true
 		}
 	}
 	return nil, false

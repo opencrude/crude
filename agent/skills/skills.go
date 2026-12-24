@@ -97,21 +97,31 @@ func LoadContext(ctx context.Context, path string) (Skill, error) {
 	return loadRoot(ctx, root, absolute, filepath.Base(absolute))
 }
 
+// ParseDefinition reads SKILL.md without binding it to an installation.
+// Only Load can attach a verified directory and its resource manifest.
+func ParseDefinition(definition []byte, directoryName string) (Skill, error) {
+	frontmatter, instructions, err := splitDefinition(definition)
+	if err != nil {
+		return Skill{}, err
+	}
+	skill, err := parseFrontmatter(frontmatter, directoryName)
+	if err != nil {
+		return Skill{}, err
+	}
+	skill.Instructions = string(instructions)
+	return skill, nil
+}
+
 func loadRoot(ctx context.Context, root *os.Root, path, name string) (Skill, error) {
 	definition, definitionRecord, err := readBytes(ctx, root, "SKILL.md", MaxDefinitionBytes)
 	if err != nil {
 		return Skill{}, fmt.Errorf("load SKILL.md: %w", err)
 	}
-	frontmatter, instructions, err := splitDefinition(definition)
-	if err != nil {
-		return Skill{}, err
-	}
-	skill, err := parseFrontmatter(frontmatter, name)
+	skill, err := ParseDefinition(definition, name)
 	if err != nil {
 		return Skill{}, err
 	}
 	skill.Path = path
-	skill.Instructions = string(instructions)
 	skill.records = make(map[string]fileRecord)
 	entries := 0
 	if err := collectFiles(ctx, root, ".", &skill, &entries); err != nil {

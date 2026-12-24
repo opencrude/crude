@@ -70,13 +70,16 @@ type Screen struct {
 	spec    Spec
 	form    *ui.Form
 	actions *ui.ActionBar
+	phone   bool         // the card of a phone (phone.go)
+	notes   *ui.TextArea // the card's text, nil without one
+	surface ui.SemanticColor
 }
 
 func New(th *theme.Theme) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
-	s := &Screen{Base: ui.NewBase(ScreenID), tokens: ui.NewTokenSet(th)}
+	s := &Screen{Base: ui.NewBase(ScreenID), tokens: ui.NewTokenSet(th), surface: ui.ColorBg}
 	s.Show(Spec{Confirm: Answer{Label: "Yes", Shortcut: "y"}, Cancel: Answer{Label: "No", Shortcut: "n"}})
 	return s
 }
@@ -133,6 +136,7 @@ func (s *Screen) Show(spec Spec) {
 			}
 		}
 	}
+	s.buildPhone()
 }
 
 func (s *Screen) focusCancel() {
@@ -147,16 +151,38 @@ func (s *Screen) InitialFocus() ui.ComponentID {
 	return ActionsID
 }
 
+// Asked reports a question about a command that the person gave, such as
+// Stop. The others are offers that came by themselves.
+func (s *Screen) Asked() bool { return !s.spec.ReviewFirst }
+
 func (s *Screen) Purpose() string { return s.spec.Purpose }
 
-func (s *Screen) Children() []ui.Component { return []ui.Component{s.form, s.actions} }
+// Children lists the parts of the review that take input and focus.
+func (s *Screen) Children() []ui.Component {
+	switch {
+	case !s.phone:
+		return []ui.Component{s.form, s.actions}
+	case s.notes != nil:
+		return []ui.Component{s.notes, s.actions}
+	}
+	return []ui.Component{s.actions}
+}
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.form.SetTokens(tokens)
 	s.actions.SetTokens(tokens)
+	if s.notes != nil {
+		s.notes.SetTokens(tokens)
+		s.notes.SetBackgroundColor(tokens.Color(s.surface))
+	}
 }
 
+// SetSurfaceBackground places the decision on the fill of its frame.
 func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
+	s.surface = role
+	if s.notes != nil {
+		s.notes.SetBackgroundColor(s.tokens.Color(role))
+	}
 	if s.form != nil {
 		s.form.SetSurfaceBackground(role)
 	}
@@ -171,16 +197,29 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 var _ ui.PreferredHeightComponent = (*Screen)(nil)
 
 func (s *Screen) PreferredHeight(width, maxHeight int) int {
-	chrome := s.actions.PreferredHeightAtWidth(width)
+	if s.phone {
+		return s.phoneHeight(width, maxHeight)
+	}
+	chrome := s.actions.HeightAt(ui.LayoutContext{}, width, maxHeight)
 	return min(maxHeight, s.form.PreferredHeightAtWidth(width, max(0, maxHeight-chrome))+chrome)
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	if s.phone {
+		s.layoutPhone(ctx, r)
+		return
+	}
 	chrome := min(r.H, s.actions.PreferredHeightAtWidth(r.W))
 	s.form.Layout(ctx, ui.Rect{W: r.W, H: r.H - chrome})
 	s.actions.Layout(ctx, ui.Rect{Y: r.H - chrome, W: r.W, H: chrome})
 }
-func (s *Screen) Paint(_ *surface.CellBuffer, _, _ int, _ ui.PaintContext) {}
+
+// Paint draws the card of a phone. The desktop form paints itself.
+func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
+	if s.phone && !s.Bounds().Empty() {
+		s.paintPhone(buf, ox, oy)
+	}
+}
 func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	if !evt.IsKey() {
 		return ui.EventResult{}

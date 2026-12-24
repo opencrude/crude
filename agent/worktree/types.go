@@ -5,7 +5,8 @@ import (
 	"time"
 )
 
-const FormatVersion = 1
+// FormatVersion is the version of the execution records that Open reads.
+const FormatVersion = 2
 
 type Mode string
 

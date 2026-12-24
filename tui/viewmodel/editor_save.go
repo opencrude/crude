@@ -295,9 +295,7 @@ func (m *App) markEditorDiskConflict(ed *editor.Editor, removed bool) {
 
 func (m *App) onEditorContentChanged(ed *editor.Editor, filePath string) {
 	m.projectTreeDiagnostic(filePath, m.lsp.facts[filePath])
-	if m.find.replace != nil && m.EditorState != nil && m.EditorState.Editor == ed {
-		state := ed.Search()
-		m.find.replace.MatchCount, m.find.replace.CurrentIdx, m.find.replace.Error = len(state.Matches), state.CurrentIdx, state.Error
+	if m.find.target == ui.FindTarget(bufferTarget{ed}) {
 		m.refreshFindReplacePopup()
 	}
 	if state := m.editor.live[ed.Primary()]; state != nil {

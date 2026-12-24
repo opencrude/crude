@@ -28,6 +28,11 @@ type FloatingWindow struct {
 	x, y int
 	// Size of the complete WindowFrame content surface.
 	w, h int
+	// home is where the owner or the person put the window. The place above
+	// differs from it while a smaller screen does not hold it (fitHome).
+	home *homePlace
+	// pinned gives the screen control of the place (Pin).
+	pinned bool
 	// Minimum size constraints.
 	minW, minH int
 	// Maximum size constraints (0 = unlimited).
@@ -55,6 +60,8 @@ type FloatingWindow struct {
 	focused bool
 	// focusable controls whether the window can receive focus and mouse input.
 	focusable bool
+	// presses lets a window without focus take presses (WithPresses).
+	presses bool
 
 	// Content area. WindowFrame owns its own inner chrome/content layout, so the
 	// WM content area is always the complete floating-window surface.
@@ -245,12 +252,11 @@ func (fw *FloatingWindow) ContainsPoint(screenX, screenY int) bool {
 
 // SetPosition moves the window to the given screen coordinates.
 func (fw *FloatingWindow) SetPosition(x, y int) {
+	fw.home = nil
 	fw.x = x
 	fw.y = y
 }
 
-// SetSize resizes the window (clamped to min/max size) and recomputes
-// the content area.
 // SetContent replaces the content widget and forces a re-render. Used
 // when a popup's content changes (e.g. focus shift in a confirm
 // dialog) without needing to close and reopen the window.
@@ -259,7 +265,10 @@ func (fw *FloatingWindow) SetContent(c WindowContent) {
 	fw.contentDirty = true
 }
 
+// SetSize resizes the window (clamped to min/max size) and recomputes
+// the content area.
 func (fw *FloatingWindow) SetSize(w, h int) {
+	fw.home = nil
 	fw.w = w
 	fw.h = h
 	ClampSize(fw)
@@ -274,6 +283,7 @@ func (fw *FloatingWindow) SetSize(w, h int) {
 // For left/top edges: the window grows/shrinks and its position shifts
 // to keep the opposite edge anchored.
 func (fw *FloatingWindow) ApplyResize(edge Edge, dx, dy int) {
+	fw.home = nil
 	switch edge {
 	case EdgeRight, EdgeTopRight, EdgeBottomRight:
 		fw.w += dx
@@ -295,6 +305,7 @@ func (fw *FloatingWindow) ApplyResize(edge Edge, dx, dy int) {
 
 // ApplyMove adjusts the window position by the given drag delta.
 func (fw *FloatingWindow) ApplyMove(dx, dy int) {
+	fw.home = nil
 	fw.x += dx
 	fw.y += dy
 }
@@ -411,10 +422,10 @@ func (fw *FloatingWindow) Modal() bool { return fw.modal }
 func (fw *FloatingWindow) Decorated() bool { return fw.decorated }
 
 // Movable reports whether the window can be dragged.
-func (fw *FloatingWindow) Movable() bool { return fw.movable }
+func (fw *FloatingWindow) Movable() bool { return fw.movable && !fw.pinned }
 
 // Resizable reports whether the window can be resized.
-func (fw *FloatingWindow) Resizable() bool { return fw.resizable }
+func (fw *FloatingWindow) Resizable() bool { return fw.resizable && !fw.pinned }
 
 // Closable reports whether the window has a close button.
 func (fw *FloatingWindow) Closable() bool { return fw.closable }
@@ -427,6 +438,10 @@ func (fw *FloatingWindow) SetClickOutsideBehavior(b ClickOutsideBehavior) { fw.c
 
 // Focusable reports whether the window can receive focus and mouse input.
 func (fw *FloatingWindow) Focusable() bool { return fw.focusable }
+
+// TakesPointer reports whether a press on the window belongs to it. Other
+// windows let it through to what lies behind them.
+func (fw *FloatingWindow) TakesPointer() bool { return fw.focusable || fw.presses }
 
 // State returns the current window state.
 func (fw *FloatingWindow) State() WindowState { return fw.state }

@@ -284,7 +284,7 @@ func newTestApp(t testing.TB) *App {
 	app.initWorkspacePanels()
 	app.Win = window.New(th)
 	app.resetPictures() // as NewApp: every surface shows pictures
-	launcherScreen.SetFocusHandler(rootHost.Focus)
+	launcherScreen.SetFocusHost(rootHost)
 	gitPanel.SetFocusHandler(rootHost.Focus, rootHost.Focused)
 	originalWorkspace := wsOf(app)
 	t.Cleanup(func() {

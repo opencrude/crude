@@ -7,10 +7,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/internal/termstream"
+	"crude/tui/hostterm"
 	"crude/tui/screens/decision"
 	"crude/types/setting"
 
 	"crude/tui/screens/question"
+	"crude/tui/surface"
 	"crude/workspace"
 	"crude/workspace/commandrun"
 )
@@ -187,7 +190,8 @@ func TestPhoneSessionSettingsOwnsPaneWithoutLosingDraft(t *testing.T) {
 	app, projection := setupSessionDeckApp(t)
 	app.composer.input.SetInput("keep this draft")
 	app.setFocusInput()
-	app.Update(tea.WindowSizeMsg{Width: 42, Height: 20})
+	// A short phone: the app bar and the tab bar are touch targets too.
+	app.Update(tea.WindowSizeMsg{Width: 42, Height: 26})
 	useFinger(t, app, true)
 	runAppCommand(t, app, app.executeSlashCommandWithRefs("/settings", nil))
 	app.paintShellFrame()
@@ -195,39 +199,73 @@ func TestPhoneSessionSettingsOwnsPaneWithoutLosingDraft(t *testing.T) {
 		t.Fatalf("settings must have the pane, not a keyboard: chat=%+v composer=%+v deck=%+v keyboard=%v",
 			app.chat.rect, app.composer.rect, app.sessions.deckRect, app.softKeyboardWanted())
 	}
+	// The app bar names the page and goes back; the page has no title or
+	// Back of its own.
+	title := func(want string) {
+		t.Helper()
+		target := app.headerScreen.ActionBounds("phone.session-settings-back")
+		if bar := shellBufferRow(app, target.Y+target.H/2); !strings.Contains(bar, want) || strings.Count(shellText(app), want) != 1 {
+			t.Fatalf("the app bar says %q, want %q once:\n%s", bar, want, shellText(app))
+		}
+	}
+	back := func() {
+		t.Helper()
+		target := app.headerScreen.ActionBounds("phone.session-settings-back")
+		if target.Empty() {
+			t.Fatalf("the app bar has no Back:\n%s", shellText(app))
+		}
+		rowJourneyClick(t, app, target.X+target.W/2, target.Y+target.H/2, tea.MouseLeft)
+		app.paintShellFrame()
+	}
+	title("Session Settings")
 	questionDockClickText(t, app, app.sessions.deckRect, "Main Agent")
 	app.paintShellFrame()
-	if !strings.Contains(shellText(app), "Apply") || app.softKeyboardWanted() {
-		t.Fatalf("role page not ready: %s", shellText(app))
+	title("Main Agent")
+	if text := shellText(app); !strings.Contains(text, "Apply") || strings.Contains(text, "Back") || app.softKeyboardWanted() {
+		t.Fatalf("role page not ready: %s", text)
 	}
 	questionDockClickText(t, app, app.sessions.deckRect, "Account")
 	if app.softKeyboardWanted() {
 		t.Fatal("opening the picker covered the choices with the keyboard")
 	}
-	questionDockClickText(t, app, app.sessions.deckRect, "Filter accounts")
+	questionDockClickText(t, app, app.sessions.deckRect, "Search accounts")
 	if !app.softKeyboardWanted() {
 		t.Fatal("tapping the filter did not request the keyboard")
 	}
-	questionDockClickText(t, app, app.sessions.deckRect, "Back")
+	back()
+	title("Main Agent")
 	if app.softKeyboardWanted() {
 		t.Fatal("Back left the keyboard open")
 	}
-	questionDockClickText(t, app, app.sessions.deckRect, "Compact context at")
+	questionDockClickText(t, app, app.sessions.deckRect, "Summarize a chat at")
 	if !app.softKeyboardWanted() {
 		t.Fatal("the focused settings editor did not request the keyboard")
 	}
 	app.Update(tea.WindowSizeMsg{Width: 42, Height: 14})
 	app.paintShellFrame()
-	if !strings.Contains(shellText(app), "Compact context at") {
+	if !strings.Contains(shellText(app), "Summarize a chat at") {
 		t.Fatalf("keyboard covered the field: %s", shellText(app))
 	}
-	questionDockClickText(t, app, app.sessions.deckRect, "Back")
-	app.paintShellFrame()
-	questionDockClickText(t, app, app.sessions.deckRect, "Cancel")
-	app.paintShellFrame()
+	back()
+	title("Session Settings")
+	back()
 	if projection.deck.IsOpen() || app.composer.rect.Empty() || app.composer.input.Value() != "keep this draft" {
-		t.Fatal("Cancel did not return to the original draft")
+		t.Fatal("Back did not return to the original draft")
 	}
+}
+
+// scrollDeckTo scrolls the session deck, as a finger does, until label shows.
+func scrollDeckTo(t *testing.T, app *App, label string) {
+	t.Helper()
+	r := app.sessions.deckRect
+	for range 40 {
+		if strings.Contains(shellText(app), label) {
+			return
+		}
+		app.Update(tea.MouseWheelMsg{X: r.X + r.W/2, Y: r.Y + r.H/2, Button: tea.MouseWheelDown})
+		questionDockPaint(app)
+	}
+	t.Fatalf("scrolling never showed %q:\n%s", label, shellText(app))
 }
 
 func TestPhoneDrawerSessionSettingsRetainsEdits(t *testing.T) {
@@ -235,10 +273,11 @@ func TestPhoneDrawerSessionSettingsRetainsEdits(t *testing.T) {
 	app.registerOverlayHandlers()
 	app.Update(tea.WindowSizeMsg{Width: 42, Height: 32})
 	useFinger(t, app, true)
-	menu := app.headerScreen.ActionBounds("navigation.open")
-	rowJourneyClick(t, app, menu.X+1, menu.Y, tea.MouseLeft)
+	// A chat's app bar holds Back; a swipe opens the drawer.
+	_, cmd := app.Update(hostterm.GestureMsg{Name: termstream.GestureSwipeRight})
+	runAppCommand(t, app, cmd)
 	if !app.drawerOpen() {
-		t.Fatal("menu did not open")
+		t.Fatal("the swipe did not open the drawer")
 	}
 	settleDrawer(t, app)
 	entry := drawerRow(t, app, "Session Settings")
@@ -247,7 +286,8 @@ func TestPhoneDrawerSessionSettingsRetainsEdits(t *testing.T) {
 		t.Fatal("a tap did not open this session's settings")
 	}
 	questionDockClickText(t, app, app.sessions.deckRect, "Main Agent")
-	questionDockClickText(t, app, app.sessions.deckRect, "Keep older input")
+	scrollDeckTo(t, app, "Keep word for word")
+	questionDockClickText(t, app, app.sessions.deckRect, "Keep word for word")
 	questionDockSend(t, app, tea.PasteMsg{Content: "13700"})
 	app.openSessionSettings()
 	questionDockPaint(app)
@@ -272,7 +312,8 @@ func TestPhoneSessionSettingsSaveReachesConnectedSession(t *testing.T) {
 		questionDockClickText(t, app, app.sessions.deckRect, label)
 	}
 	tap("Main Agent")
-	tap("Keep older input")
+	scrollDeckTo(t, app, "Keep word for word")
+	tap("Keep word for word")
 	questionDockSend(t, app, tea.PasteMsg{Content: "999"})
 	tap("Apply")
 	if !strings.Contains(shellText(app), "1,000") || !app.softKeyboardWanted() {
@@ -292,9 +333,7 @@ func TestPhoneSessionSettingsSaveReachesConnectedSession(t *testing.T) {
 	app.openSessionSettings()
 	questionDockPaint(app)
 	tap("Main Agent")
-	if !strings.Contains(shellText(app), "9999") {
-		t.Fatalf("the saved value did not reopen:\n%s", shellText(app))
-	}
+	scrollDeckTo(t, app, "9999") // the saved value
 }
 
 func TestSettingsProjectionLookupTargetsInactiveSession(t *testing.T) {
@@ -336,6 +375,39 @@ func TestBackgroundJobsUpdateOwningInactiveSessionWithoutStealingFocus(t *testin
 	}
 	if !firstProjection.deckFocused || app.sessions.projections.jobs.VisibleCount() != 1 {
 		t.Fatal("passive update stole focus or failed to update its owning screen")
+	}
+}
+
+func TestBackgroundJobTimeStaysWholeOnTheClock(t *testing.T) {
+	app := newFullTestApp(t)
+	session := &workspace.Session{SessionID: "session", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}
+	wsOf(app).SessionsByAgent = make(map[string]*workspace.Session)
+	app.ws.SessionsByAgent()["agent"] = session
+	selectDeckSession(t, app, session, "agent")
+	start := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	app.updateSessionBackgroundJobs("agent", []commandrun.Info{{
+		Handle: "ifevariants", Command: "bash variants.sh", Status: commandrun.AsyncRunning, StartedAt: start,
+	}}, start)
+	host := app.activeSessionProjection().deckHost
+	for _, step := range []struct {
+		age  time.Duration
+		want string
+	}{{0, "0s"}, {4*time.Minute + 3*time.Second, "4m 03s"}, {time.Hour, "1h 00m 00s"}, {10 * time.Hour, "10h 00m 00s"}} {
+		app.refreshSessionBackgroundJobs(start.Add(step.age))
+		host.Resize(110, 8)
+		host.Layout()
+		buf := surface.NewCellBuffer(110, 8)
+		host.Paint(buf)
+		var painted strings.Builder
+		for y := range 8 {
+			for x := range 110 {
+				painted.WriteRune(max(' ', buf.Get(x, y).Char))
+			}
+			painted.WriteByte('\n')
+		}
+		if !strings.Contains(painted.String(), step.want) {
+			t.Fatalf("age=%s: the deck does not show %q:\n%s", step.age, step.want, painted.String())
+		}
 	}
 }
 

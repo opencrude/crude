@@ -17,6 +17,7 @@ import (
 	"crude/app/internal/dataupdate"
 
 	"crude/agent/sessiondb"
+	"crude/agent/worktree"
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -78,6 +79,19 @@ func oldHome(t *testing.T) (string, map[string]string) {
 		"history":   filepath.Join(dataDir, "workspaces", "ws", "local-history", "history.db"),
 		"legacy":    filepath.Join(dataDir, "sessions", "legacy.db"),
 		"cache":     filepath.Join(dataDir, "workspaces", "ws", "sessions", "s", "tmp", "agent", "browser", "cache.db"),
+		"worktree":  filepath.Join(dataDir, "workspaces", "ws", "executions", "0123456789abcdef0123456789abcdef.json"),
+		"damaged":   filepath.Join(dataDir, "workspaces", "ws", "executions", "ffffffffffffffffffffffffffffffff.json"),
+	}
+	if err := os.MkdirAll(filepath.Dir(files["worktree"]), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, record := range map[string]string{
+		files["worktree"]: `{"version":1,"id":"0123456789abcdef0123456789abcdef","baseline":{"a.txt":{"type":"file","mode":420,"hash":"h","data":"YQ=="}},"pins":[]}`,
+		files["damaged"]:  `{"vers`,
+	} {
+		if err := os.WriteFile(path, []byte(record), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	writeDatabase(t, files["session"], sessionV1+`
 		INSERT INTO sessions(id, project_path, project_name, created_at) VALUES ('s', '/p', 'p', 1);
@@ -209,7 +223,7 @@ func TestDataUpdateUpdatesAnOldHomeAndShowsItsProgress(t *testing.T) {
 	if seen != "checking,no_space,updating,finished" && seen != "checking,no_space,finished" {
 		t.Fatalf("phases %s", seen)
 	}
-	if !last.Final || last.Files != 5 || len(last.Problems) != 0 || last.Done != last.Total || last.Backup == "" || last.Quiet() {
+	if !last.Final || last.Files != 6 || len(last.Problems) != 0 || last.Done != last.Total || last.Backup == "" || last.Quiet() {
 		t.Fatalf("final status %+v", last)
 	}
 	if fmt.Sprint(final.Stores) != fmt.Sprint(last.Stores) {
@@ -219,6 +233,15 @@ func TestDataUpdateUpdatesAnOldHomeAndShowsItsProgress(t *testing.T) {
 		if got := databaseVersion(t, files[name]); got != want {
 			t.Errorf("%s has format %d, want %d", name, got, want)
 		}
+	}
+	if version, err := worktree.RecordVersion(files["worktree"]); err != nil || version != worktree.FormatVersion {
+		t.Errorf("saved worktree has format %d, %v", version, err)
+	}
+	if moved, err := os.ReadFile(strings.TrimSuffix(files["worktree"], ".json") + ".files"); err != nil || !strings.Contains(string(moved), `"data":"YQ=="`) {
+		t.Errorf("the update lost the files of the worktree: %s %v", moved, err)
+	}
+	if left, err := os.ReadFile(files["damaged"]); err != nil || string(left) != `{"vers` {
+		t.Errorf("the update changed a damaged record: %s %v", left, err)
 	}
 	db, err := sessiondb.OpenAndMigrate(files["session"])
 	if err != nil {
@@ -307,8 +330,11 @@ func TestDataUpdateRefusesUnknownLayoutBeforeWriting(t *testing.T) {
 	if err == nil || s.Phase != coreprotocol.DataUpdateBlocked || len(s.Problems) != 1 || !strings.HasSuffix(s.Problems[0].Path, "unknown.db") {
 		t.Fatalf("unrecognized database not reported: %+v %v", s, err)
 	}
+	if version, err := worktree.RecordVersion(files["worktree"]); err != nil || version != 1 {
+		t.Fatalf("changed a saved worktree: format %d, %v", version, err)
+	}
 	for _, p := range files {
-		if databaseVersion(t, p) != 0 {
+		if strings.HasSuffix(p, ".db") && databaseVersion(t, p) != 0 {
 			t.Fatal("changed another store", p)
 		}
 	}

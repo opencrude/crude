@@ -100,13 +100,16 @@ func (s *Screen) applyEvent(ev kernelruntime.Event) {
 			run.cleared = true
 		}
 		c.AppendOutput(o)
-		if n := len(c.Outputs); n > 0 {
-			s.outVer[c.Outputs[n-1]]++
+		// A single new output can replace the whole cell after a deferred
+		// clear. Otherwise only the last (possibly merged) output changed.
+		var changed *nbformat.Output
+		if n := len(c.Outputs); n > 1 {
+			changed = c.Outputs[n-1]
 		}
 		if o.Type == nbformat.OutputExecuteResult && o.ExecutionCount != nil {
 			s.setCount(c, o.ExecutionCount, 0)
 		}
-		s.outputsChanged(c)
+		s.outputsChanged(c, changed)
 	case "update_display_data":
 		o, err := nbformat.OutputFromMessage(ev.MsgType, ev.Content)
 		if err != nil || o.DisplayID() == "" {
@@ -116,8 +119,7 @@ func (s *Screen) applyEvent(ev kernelruntime.Event) {
 			for _, cell := range s.nb.Cells {
 				for _, out := range cell.Outputs {
 					if out.DisplayID() == o.DisplayID() {
-						s.outVer[out]++
-						s.outputsChanged(cell)
+						s.outputsChanged(cell, out)
 					}
 				}
 			}
@@ -133,7 +135,7 @@ func (s *Screen) applyEvent(ev kernelruntime.Event) {
 			c.ClearOutputsOnNext()
 		} else {
 			c.ClearOutputs()
-			s.outputsChanged(c)
+			s.outputsChanged(c, nil)
 		}
 	case "execute_reply":
 		var content struct {
@@ -200,7 +202,7 @@ func (s *Screen) finishRun(id string, run *runRecord, state string) {
 	if s.nb != nil && run.writes && run.started && !run.cleared && state != kernelruntime.RunAborted {
 		if c, _ := s.cellByKey(run.cellKey); c != nil {
 			c.ClearOutputs()
-			s.outputsChanged(c)
+			s.outputsChanged(c, nil)
 		}
 	}
 	if s.nb != nil && run.started {
@@ -244,8 +246,8 @@ func (s *Screen) setCount(c *nbformat.Cell, count *int, fallback int) {
 }
 
 // outputsChanged records a kernel change of a cell's outputs.
-func (s *Screen) outputsChanged(c *nbformat.Cell) {
-	s.metaFor(c).outVer++
+func (s *Screen) outputsChanged(c *nbformat.Cell, changed *nbformat.Output) {
+	s.metaFor(c).invalidateOutput(changed)
 	s.touched[c.Key()] = true
 	s.dirty = true
 	s.markDocDirty()

@@ -165,12 +165,24 @@ func (f *frame) triangleEdges(t *screenTri, y0, y1 int) {
 	}
 }
 
+// pixelRange clips integral endpoints to [lo, hi) before conversion to int.
+// Huge projected coordinates and indeterminate spans must not become indices.
+func pixelRange(start, end float64, lo, hi int) (int, int) {
+	start, end = max(float64(lo), start), min(float64(hi), end)
+	if !(start < end) {
+		return 0, 0
+	}
+	return int(start), int(end)
+}
+
 // line draws a segment of the given pixel width into rows y0..y1-1 with a
 // depth test. It steps along the major axis one pixel at a time.
 func (f *frame) line(x0, y0, z0, x1, y1, z1 float64, c0, c1 [4]uint8, width float64, rowLo, rowHi int) {
 	dx, dy := x1-x0, y1-y0
-	span := int(max(1, math.Round(width)))
-	before := (span - 1) / 2
+	// Width comes from the figure and may exceed even the integer range.
+	// Intersect a stroke with this band before converting or visiting pixels.
+	span := max(1, math.Round(width))
+	before, after := math.Floor((span-1)/2), math.Floor(span/2)+1
 	gradient := c0 != c1
 	plot := func(x, y int, z float64, t float64) {
 		if x < 0 || x >= f.w || y < rowLo || y >= rowHi {
@@ -193,14 +205,18 @@ func (f *frame) line(x0, y0, z0, x1, y1, z1 float64, c0, c1 [4]uint8, width floa
 			plot(int(math.Floor(x0)), int(math.Floor(y0)), z0, 0)
 			return
 		}
-		start := max(rowLo, int(math.Ceil(min(y0, y1)-.5)))
-		end := min(rowHi-1, int(math.Floor(max(y0, y1)-.5)))
-		for y := start; y <= end; y++ {
+		start, end := pixelRange(math.Ceil(min(y0, y1)-.5), math.Floor(max(y0, y1)-.5)+1, rowLo, rowHi)
+		for y := start; y < end; y++ {
 			t := (float64(y) + .5 - y0) / dy
-			x := int(math.Floor(x0 + t*dx))
+			x := math.Floor(x0 + t*dx)
 			z := z0 + t*(z1-z0)
-			for k := -before; k < span-before; k++ {
-				plot(x+k, y, z, t)
+			if span == 1 {
+				plot(int(x), y, z, t)
+				continue
+			}
+			lo, hi := pixelRange(x-before, x+after, 0, f.w)
+			for col := lo; col < hi; col++ {
+				plot(col, y, z, t)
 			}
 		}
 		return
@@ -208,24 +224,28 @@ func (f *frame) line(x0, y0, z0, x1, y1, z1 float64, c0, c1 [4]uint8, width floa
 	// X-major: only the columns whose rows can reach this band.
 	tLo, tHi := 0.0, 1.0
 	if dy != 0 {
-		ta := (float64(rowLo-span) - y0) / dy
-		tb := (float64(rowHi+span) - y0) / dy
+		ta := (float64(rowLo) - span - y0) / dy
+		tb := (float64(rowHi) + span - y0) / dy
 		tLo, tHi = max(0, min(ta, tb)), min(1, max(ta, tb))
 		if tLo > tHi {
 			return
 		}
-	} else if y0 < float64(rowLo-span) || y0 > float64(rowHi+span) {
+	} else if y0 < float64(rowLo)-span || y0 > float64(rowHi)+span {
 		return
 	}
 	xa, xb := x0+tLo*dx, x0+tHi*dx
-	start := max(0, int(math.Ceil(min(xa, xb)-.5)))
-	end := min(f.w-1, int(math.Floor(max(xa, xb)-.5)))
-	for x := start; x <= end; x++ {
+	start, end := pixelRange(math.Ceil(min(xa, xb)-.5), math.Floor(max(xa, xb)-.5)+1, 0, f.w)
+	for x := start; x < end; x++ {
 		t := (float64(x) + .5 - x0) / dx
-		y := int(math.Floor(y0 + t*dy))
+		y := math.Floor(y0 + t*dy)
 		z := z0 + t*(z1-z0)
-		for k := -before; k < span-before; k++ {
-			plot(x, y+k, z, t)
+		if span == 1 {
+			plot(x, int(y), z, t)
+			continue
+		}
+		lo, hi := pixelRange(y-before, y+after, rowLo, rowHi)
+		for row := lo; row < hi; row++ {
+			plot(x, row, z, t)
 		}
 	}
 }
@@ -239,15 +259,13 @@ func (f *frame) disc(p *screenPoint, y0, y1 int) {
 		}
 		return
 	}
-	ys := max(y0, int(math.Ceil(p.y-p.r-.5)))
-	ye := min(y1-1, int(math.Floor(p.y+p.r-.5)))
+	ys, ye := pixelRange(math.Ceil(p.y-p.r-.5), math.Floor(p.y+p.r-.5)+1, y0, y1)
 	r2 := p.r * p.r
-	for y := ys; y <= ye; y++ {
+	for y := ys; y < ye; y++ {
 		dy := float64(y) + .5 - p.y
 		half := math.Sqrt(max(0, r2-dy*dy))
-		xs := max(0, int(math.Ceil(p.x-half-.5)))
-		xe := min(f.w-1, int(math.Floor(p.x+half-.5)))
-		for x := xs; x <= xe; x++ {
+		xs, xe := pixelRange(math.Ceil(p.x-half-.5), math.Floor(p.x+half-.5)+1, 0, f.w)
+		for x := xs; x < xe; x++ {
 			f.setPixel(x, y, p.z, p.color)
 		}
 	}

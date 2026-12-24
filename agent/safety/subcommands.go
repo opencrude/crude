@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"crude/types/setting"
 )
 
 // The tools below have many subcommands. Each classifier names the
@@ -47,6 +49,44 @@ func gitSubcommand(args []string) (string, []string) {
 		return a, args[i+1:]
 	}
 	return "", nil
+}
+
+// gitCommits are Git subcommands that add commits to a branch or rewrite them.
+var gitCommits = map[string]bool{
+	"commit": true, "commit-tree": true, "merge": true, "rebase": true, "cherry-pick": true, "revert": true, "am": true,
+}
+
+// decideGit gives a commit or a push to whom the settings name. A block here
+// is a hard block: no command rule or approval changes it.
+func (policy CommandPolicy) decideGit(args []string, res *CommandSafetyResult) *CommandSafetyResult {
+	sub, rest := gitSubcommand(args)
+	access, action := setting.AgentGitUsual, ""
+	switch {
+	case sub == "push" || sub == "send-pack":
+		access, action = policy.Pushes, "push"
+	case gitCommits[sub] && !hasAnyArg(rest, "--abort", "--quit"):
+		access, action = policy.Commits, "commit"
+	}
+	switch setting.AgentGitOrDefault(access) {
+	case setting.AgentGitNever:
+		reason, suggestion := GitRefusal(action)
+		rated(res, RiskBlocked, reason)
+		res.Suggestion = suggestion
+	case setting.AgentGitAsk:
+		res.PersonDecides = true
+		reason := "Your Git settings let you decide when an agent wants to " + action + "."
+		if res.Risk == RiskDestructive {
+			reason = res.Reason + ". " + reason
+		}
+		res.Reason = reason
+	}
+	return res
+}
+
+// GitRefusal says that the Git settings do not let agents commit or push, and
+// what the agent does instead.
+func GitRefusal(action string) (reason, suggestion string) {
+	return "The Git settings do not let agents " + action + ".", "Leave the work in place and tell the user what there is to " + action + "."
 }
 
 // positional returns the arguments that are not options.

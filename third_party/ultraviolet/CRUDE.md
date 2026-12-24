@@ -36,6 +36,10 @@ The root `go.mod` replaces the module with this folder.
   whole-cell boundaries. Otherwise it overwrites the changed span. Its
   regression checks the displayed terminal cells, not just the renderer's
   cache.
+- A region scroll ends with `CSI r` (`resetMargins`), not with the frame's
+  own height. A terminal that grew while the frame was on its way kept the
+  old bottom margin, and the next redraw scrolled the top of the screen.
+  `internal/terminalvt/renderer_resize_test.go` checks the terminal's cells.
 
 ## Update
 

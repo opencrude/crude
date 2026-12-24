@@ -17,24 +17,29 @@ import (
 // retaining each semantic span, including continuation rows. WordWrap only
 // drops boundary spaces; it never rewrites the remaining source text.
 func wrapPaintLine(line PaintLine, width int) []PaintLine {
-	plain := line.PlainText()
-	var rows []PaintLine
-	for _, wrapped := range rendering.WordWrapRanges(plain, max(1, width)) {
+	return appendWrapped(nil, line, rendering.WordWrapRanges(line.PlainText(), max(1, width)))
+}
+
+func appendWrapped(rows []PaintLine, line PaintLine, ranges []rendering.WrapRange) []PaintLine {
+	// Both runs and wrap ranges are in source order. Never rescan all
+	// preceding styles for each continuation at narrow widths.
+	spans, offset := line.Spans, 0
+	for _, wrapped := range ranges {
 		start, end := wrapped.Start, wrapped.End
 		row := line
 		row.Spans = nil
-		offset := 0
-		for _, span := range line.Spans {
+		for len(spans) > 0 && offset < end {
+			span := spans[0]
 			spanEnd := offset + len(span.Text)
 			from, to := max(start, offset), min(end, spanEnd)
 			if from < to {
 				span = span.Slice(from-offset, to-offset)
 				row.Spans = append(row.Spans, span)
 			}
-			offset = spanEnd
-			if offset >= end {
+			if spanEnd > end {
 				break
 			}
+			offset, spans = spanEnd, spans[1:]
 		}
 		rows = append(rows, row)
 	}

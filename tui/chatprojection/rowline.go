@@ -71,6 +71,23 @@ func (pl PaintLine) Media() *markdownlive.ReadMedia {
 	return pl.picture.media
 }
 
+// LowerHalf reports the second row of a large heading, which the row above
+// owns (see TextLine).
+func (pl PaintLine) LowerHalf() bool {
+	media := pl.Media()
+	return media != nil && media.LowerHalf()
+}
+
+// TextLine returns the line that owns what line shows. A large heading takes
+// two rows of the screen but is one line of text, so its second row belongs to
+// the first. Pointer hits and every highlight go through it.
+func TextLine(row MessageRow, line int) int {
+	if line > 0 && line < len(row.Native) && row.Native[line].LowerHalf() {
+		return line - 1
+	}
+	return line
+}
+
 // Picture returns the picture this row shows, the row of the picture and the
 // content column where it starts. Painters draw it over the row's blank cells.
 func (pl PaintLine) Picture() (*ui.Picture, int, int) {

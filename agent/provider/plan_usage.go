@@ -151,6 +151,7 @@ func (p *Provider) PlanUsage(ctx context.Context, read accounting.PlanRead) (acc
 	if err != nil {
 		return accounting.PlanUsage{}, err
 	}
+	defer client.CloseIdleConnections()
 	if needUsage {
 		body, err := client.planCall(ctx, http.MethodGet, endpoint.PlanUsageURL(client.base, planUsagePath), nil, s)
 		if err != nil {
@@ -204,6 +205,7 @@ func (p *Provider) RedeemPlanReset(ctx context.Context, requestID, offerID strin
 	if err != nil {
 		return accounting.PlanResetResult{}, err
 	}
+	defer client.CloseIdleConnections()
 	payload, err := endpoint.EncodePlanReset(requestID, offerID)
 	if err != nil {
 		return accounting.PlanResetResult{}, PlanUsageError("Could not prepare the reset request. Try again.")

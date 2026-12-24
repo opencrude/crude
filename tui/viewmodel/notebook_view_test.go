@@ -13,7 +13,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/core/shellport"
+	"crude/internal/termstream"
 	"crude/tui/filetree"
+	"crude/tui/ui"
 	"crude/workspace"
 	"crude/workspace/document"
 	"crude/workspace/kernelruntime"
@@ -226,6 +228,47 @@ func TestNotebookTreeJourneyEditsCellsThroughTheEditor(t *testing.T) {
 	}
 }
 
+// Ctrl+F and Ctrl+H search the cells with the same window as every document.
+// Replace all is one change, which Ctrl+Z takes back.
+func TestNotebookFindAndReplaceJourney(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 120, 34)
+	path := writeNotebookFixture(t, ws.RootPath, "find.ipynb")
+	openNotebookFromTree(t, app, path)
+	nb := app.activeNotebook()
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: 'b', Text: "b"})
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	typeNotebookText(t, app, "print(1)")
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyEscape})
+	before := activeNotebookText(t, app)
+
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
+	if app.find.target != ui.FindTarget(nb) || !app.find.replace.ReplaceMode {
+		t.Fatalf("Ctrl+H searches %T", app.find.target)
+	}
+	typeNotebookText(t, app, "print")
+	if state := nb.FindState(); state.Count != 2 || nb.Mode() != "command" {
+		t.Fatalf("state %+v in mode %q", state, nb.Mode())
+	}
+	if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "2 of 2") {
+		t.Fatalf("the window does not count from the selected cell:\n%s", paint)
+	}
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyTab})
+	typeNotebookText(t, app, "show")
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl | tea.ModAlt})
+	if text := activeNotebookText(t, app); strings.Contains(text, "print") || strings.Count(text, "show(") != 2 {
+		t.Fatalf("Replace all left:\n%s", text)
+	}
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if app.find.target != nil {
+		t.Fatal("Esc did not close Find")
+	}
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
+	if text := activeNotebookText(t, app); text != before {
+		t.Fatalf("Ctrl+Z did not take Replace all back:\n%s", text)
+	}
+}
+
 func TestNotebookAskCrudeUsesCellNotJSON(t *testing.T) {
 	for _, editing := range []bool{false, true} {
 		app, ws := newRealShellApp(t)
@@ -400,5 +443,249 @@ func TestNotebookPlotlyFigureTurnsInTheTerminal(t *testing.T) {
 				t.Fatal("after Esc the notebook did not take its keys back")
 			}
 		})
+	}
+}
+
+// notebookWithText has code, Markdown and an output that all wrap on a phone.
+const notebookWithText = `{
+ "cells": [
+  {"cell_type": "markdown", "id": "note", "metadata": {}, "source": ["Read **these** results before you change the model again."]},
+  {"cell_type": "code", "execution_count": 2, "id": "calc", "metadata": {}, "source": ["total = first_value + second_value + third_value"],
+   "outputs": [{"output_type": "stream", "name": "stdout", "text": ["alpha beta gamma delta epsilon zeta eta theta\\n"]}]}
+ ],
+ "metadata": {},
+ "nbformat": 4,
+ "nbformat_minor": 5
+}
+`
+
+func openNotebookWithText(t *testing.T, w, h int) *App {
+	t.Helper()
+	app := askCrudeApp(t, w, h, nil)
+	path := filepath.Join(app.ws.RootPath(), "text.ipynb")
+	if err := os.WriteFile(path, []byte(notebookWithText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openNotebookFromTree(t, app, path)
+	if app.activeNotebook() == nil {
+		t.Fatal("the notebook did not open")
+	}
+	return app
+}
+
+// A finger selects text in every part of a notebook, gives it to a chat, and
+// reaches the commands of a cell without a key.
+func TestPhoneNotebookSelectsAndOpensTheCellMenu(t *testing.T) {
+	app := openNotebookWithText(t, 160, 40)
+	f := onPhone(t, app)
+	nb := app.activeNotebook()
+	for _, word := range []string{"results", "second_value", "gamma"} {
+		f.press(word)
+		f.selected(word, "a long press on "+word)
+		if nb.Mode() != "command" {
+			t.Fatalf("a long press on %q started to edit", word)
+		}
+	}
+	// The finger goes on to the next row of a wrapped output.
+	x, y := f.at("alpha")
+	f.gesture(termstream.Gesture{Name: termstream.GesturePick, X: x + 1, Y: y})
+	x, y = f.at("theta")
+	f.gesture(termstream.Gesture{Name: termstream.GesturePickMove, X: x + 1, Y: y})
+	f.gesture(termstream.Gesture{Name: termstream.GesturePickEnd})
+	f.selected("alpha beta gamma delta epsilon zeta eta theta", "a drag over two rows")
+	messages := make(chan tea.Msg, 16)
+	t.Cleanup(installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg }))
+	before := len(app.ws.Sessions())
+	received := false
+	checkPublication := func(msg tea.Msg) {
+		if _, ready := msg.(remoteSessionReadyMsg); ready {
+			received = true
+			if len(app.ws.Sessions()) != before {
+				t.Fatal("the worker published the chat before Update received it")
+			}
+		}
+	}
+	f.command("Ask Crude")
+	for len(app.composerAttachments()) == 0 {
+		select {
+		case msg := <-messages:
+			checkPublication(msg)
+			_, cmd := app.Update(msg)
+			runAppCommand(t, app, cmd, checkPublication)
+			app.View()
+		case <-time.After(5 * time.Second):
+			t.Fatal("Ask Crude gave the chat nothing")
+		}
+	}
+	if !received || app.ActiveSession == nil || len(app.ws.Sessions()) != before+1 ||
+		app.ws.SessionsByAgent()[app.AgentView.ActiveID()] != app.ActiveSession {
+		t.Fatal("the selected chat does not own the new session")
+	}
+	if ref := askComposerRef(t, app); !strings.HasSuffix(ref.Content, "\nalpha beta gamma delta epsilon zeta eta theta") {
+		t.Fatalf("the chat got %q", ref.Content)
+	}
+
+	// Beside the text a long press opens the menu of the cell as a sheet.
+	app.showPhoneMain()
+	openNotebookFromTree(t, app, nb.Path())
+	_, y = f.at("[2]")
+	f.gesture(termstream.Gesture{Name: termstream.GesturePick, X: phoneTestCols - 5, Y: y})
+	f.gesture(termstream.Gesture{Name: termstream.GesturePickEnd})
+	st, win, frame := app.contextMenuLevel(0)
+	if st == nil || st.Title != "Cell 2" || !st.Sheet {
+		t.Fatalf("no menu of cell 2:\n%s", shellText(app))
+	}
+	for _, section := range st.Sections {
+		for _, item := range section.Items {
+			if item.Detail != "" {
+				t.Fatalf("%q shows the key %q to a finger", item.Label, item.Detail)
+			}
+		}
+	}
+	wx, wy := win.Position()
+	col, lines := menuRowLines(t, frame, wx, wy, "Move up")
+	f.tap(col, lines[len(lines)/2])
+	if text := activeNotebookText(t, app); strings.Index(text, `"calc"`) > strings.Index(text, `"note"`) {
+		t.Fatalf("Move up did not move the cell:\n%s", text)
+	}
+}
+
+// A mouse drags over any part of a notebook. Ask Crude and the menu then have
+// that text, not the whole cell.
+func TestNotebookDragSelectsForAskCrude(t *testing.T) {
+	app := openNotebookWithText(t, 160, 40)
+	drag := func(from, to string) {
+		t.Helper()
+		x0, y0 := shellTextCell(t, app, from)
+		x1, y1 := shellTextCell(t, app, to)
+		x1 += len(to) - 1
+		app.Update(tea.MouseClickMsg{X: x0, Y: y0, Button: tea.MouseLeft})
+		app.Update(tea.MouseMotionMsg{X: x1, Y: y1, Button: tea.MouseLeft})
+		app.Update(tea.MouseReleaseMsg{X: x1, Y: y1, Button: tea.MouseLeft})
+		app.View()
+	}
+	drag("beta", "delta")
+	x, y := shellTextCell(t, app, "gamma")
+	rowJourneyClick(t, app, x, y, tea.MouseRight)
+	st, _, _ := app.contextMenuLevel(0)
+	if st == nil || st.Sections[0].Items[0].Label != "Copy selection" {
+		t.Fatalf("the menu does not copy the selection: %+v", st)
+	}
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyEscape})
+	drag("first_value", "second_value")
+	pressAskCrude(t, app)
+	if ref := askComposerRef(t, app); !strings.HasSuffix(ref.Content, "\nfirst_value + second_value") {
+		t.Fatalf("Ask Crude got %q", ref.Content)
+	}
+}
+
+// shellTextCell finds text on the shell's screen: the cell of its first
+// character.
+func shellTextCell(t *testing.T, app *App, text string) (x, y int) {
+	t.Helper()
+	for y := range app.height {
+		if before, _, ok := strings.Cut(rowText(app, y), text); ok {
+			return len([]rune(before)), y
+		}
+	}
+	t.Fatalf("%q is not on the screen:\n%s", text, shellText(app))
+	return 0, 0
+}
+
+// Restart asks in the shared dialog, which a finger can answer.
+func TestNotebookRestartAsksInADialog(t *testing.T) {
+	app := askCrudeApp(t, 100, 30, nil)
+	openNotebookFromTree(t, app, writeNotebookFixture(t, app.ws.RootPath(), "restart.ipynb"))
+	nb, restarts := app.activeNotebook(), 0
+	ask := func() {
+		app.confirmKernelRestart(nb, true, func() { restarts++ })
+		app.View()
+		if fw := app.focusedPopup(); fw == nil || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Restart the kernel and run all cells?") {
+			t.Fatal("no dialog asks about the restart")
+		}
+	}
+	ask()
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if restarts != 0 || app.focusedPopup() != nil {
+		t.Fatalf("Esc restarted the kernel %d times or left the dialog", restarts)
+	}
+	ask()
+	pressNotebookKey(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if restarts != 1 || app.focusedPopup() != nil {
+		t.Fatalf("Restart restarted the kernel %d times or left the dialog", restarts)
+	}
+}
+
+func TestNotebookOpenFullOutputAsText(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "diagnostics.ipynb")
+	text := strings.Repeat("α failure\n", 1200) + "last diagnostic"
+	data := strings.Replace(oneCellNotebook, `"outputs": []`, `"outputs": [{"output_type":"error","ename":"Error","evalue":"`+strings.ReplaceAll(text, "\n", `\n`)+`","traceback":["trace"]}]`, 1)
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), root)
+	app := shell.app
+	paneJourneySize(app, 120, 34)
+	openNotebookFromTree(t, app, path)
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.activeNotebook() != nil })
+	nb := app.activeNotebook()
+	original := app.EditorState.Editor
+	menu, ok := app.notebookMenu(nb, func(deliver func(tea.Msg)) (*ui.ContextMenuState, bool) { return nb.Menu(deliver), true })
+	if !ok || menu == nil {
+		t.Fatal("missing notebook menu")
+	}
+	var open func()
+	for _, section := range menu.Sections {
+		for _, item := range section.Items {
+			if item.Label == "Open output as text" && !item.Disabled {
+				open = item.Action
+			}
+		}
+	}
+	if open == nil {
+		t.Fatal("the cell has no way to view the complete diagnostic as text")
+	}
+	// A completed read must not open another tab over the user's new view.
+	group := app.Win.ActiveGroup()
+	tabs := app.Win.GroupTabCount(group)
+	open()
+	if app.menus.command == nil {
+		t.Fatal("the output action did not request a document")
+	}
+	late, ok := app.menus.command().(paneFilesOpenedMsg)
+	if !ok || len(late.files) != 1 || late.files[0].err != nil || late.files[0].snapshot == nil {
+		t.Fatal("the core did not prepare the output copy")
+	}
+	id := late.files[0].snapshot.ID
+	if !app.toggleNotebookSource() {
+		t.Fatal("could not switch to the JSON source")
+	}
+	_, cmd := app.Update(late)
+	runAppCommand(t, app, cmd)
+	if app.Win.GroupTabCount(group) != tabs || len(app.documentViews(id)) != 0 {
+		t.Fatal("a stale notebook result opened over the JSON source")
+	}
+	if !app.toggleNotebookSource() {
+		t.Fatal("could not return to the notebook")
+	}
+	app.View()
+	open()
+	runAppCommand(t, app, app.menus.command)
+	ed := app.EditorState.Editor
+	if ed == nil || ed == original || !document.IsUntitledID(ed.DocumentState().DocumentID) || ed.Value() != "Error: "+text+"\ntrace" {
+		t.Fatal("the full output did not open in a separate unnamed editor")
+	}
+	if original.Value() != data || original.Modified() {
+		t.Fatal("opening output changed the notebook")
+	}
+	target := bufferTarget{ed}
+	target.SetFind(ui.FindQuery{Text: "last diagnostic"})
+	if got := target.FindState(); got.Count != 1 {
+		t.Fatalf("cannot search past the preview: %+v", got)
+	}
+	target.StepFind(true)
+	if ed.CursorLine() != 1200 {
+		t.Fatalf("Find reached line %d instead of the last diagnostic", ed.CursorLine()+1)
 	}
 }

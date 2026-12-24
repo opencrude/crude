@@ -31,7 +31,7 @@ not a wish:
 | Area | Shipped behavior | Reference |
 |---|---|---|
 | Shell and core | A per-user core keeps sessions, agents and terminals alive after the window closes. A shell attaches and detaches without stopping work. Local socket or pipe, and a paired HTTPS link to another computer. | [core protocol](../reference/core-client-protocol.md), [core restart](../reference/core-restart.md) |
-| Remote work | Pair with another computer in **Remotes**: paste its pairing link and compare seven emoji. The editor stays local; agents, language servers and terminals run on that computer, over an end-to-end encrypted link. | [network](../reference/network.md) |
+| Remote work | Pair with another computer in **Remotes**: paste its pairing link and check four pictures. The editor stays local; agents, language servers and terminals run on that computer, over an end-to-end encrypted link. | [network](../reference/network.md) |
 | Agents | Child agents in isolated Git worktrees, immutable reports with evidence, exact identities, cancellation and recovery. | [agent orchestration](../reference/agent-orchestration.md), [managed executions](../reference/managed-executions.md) |
 | Collaboration | Board, directed requests with revisions, claims, unread state and durable delivery. | [workspace collaboration](../reference/workspace-collaboration.md) |
 | Context | Native-first compaction with whole-history fallback, continuity that keeps the system prompt and tools, and manual compact that never waits for another loop. | [adaptive context](../reference/adaptive-context.md) |

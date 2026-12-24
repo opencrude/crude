@@ -17,10 +17,14 @@ import (
 
 const (
 	minCardWidth = 30
-	cardGap      = 2
-	chartRows    = 4
-	cardHeight   = chartRows + 2
-	blockGap     = 1
+	minTileGap   = 3
+	tileHeight   = 3 // the value, its label and a blank row
+
+	findingIndent = 2 // the width of the severity glyph
+	cardGap       = 2
+	chartRows     = 4
+	cardHeight    = chartRows + 2
+	blockGap      = 1
 )
 
 type blockKind uint8
@@ -48,6 +52,8 @@ type block struct {
 	kind     blockKind
 	y, h     int
 	text     string
+	lines    []string // the verdict, wrapped
+	status   string   // stands at the end of the verdict's first line
 	sev      perfdata.Severity
 	tiles    []tile
 	findings []perfdata.Finding
@@ -113,12 +119,15 @@ func (b *body) rebuild() {
 	switch s.section {
 	case SectionOverview:
 		sev, verdict := Verdict(s.findings)
-		push(block{kind: blockVerdict, h: 1, text: verdict, sev: sev})
+		push(b.verdictBlock(verdict, sev, width))
 		tiles := overviewTiles(d)
+		if tileColumns(tiles, width) > 0 {
+			gap()
+		}
 		push(block{kind: blockTiles, h: tileRows(tiles, width), tiles: tiles})
 		if len(s.findings) > 0 {
 			gap()
-			push(block{kind: blockFindings, h: min(len(s.findings), 8), findings: s.findings})
+			push(findingsBlock(s.findings, width))
 		}
 		gap()
 		y = b.pushCards(&blocks, y, d, overviewRefs, true)
@@ -138,17 +147,17 @@ func (b *body) rebuild() {
 			gap()
 			rows := processRows(view)
 			push(block{kind: blockHeading, h: 1, text: "Processes · " + view.Label, columns: [2]string{"memory", "cpu"}})
-			push(block{kind: blockRows, h: len(rows), rows: rows})
+			push(rowsBlock(rows, width))
 			if disk := view.Disk; disk != nil {
 				gap()
 				push(block{kind: blockHeading, h: 1, text: diskHeading(disk, d.Fetched), columns: [2]string{"size"}})
 				if rows := diskPartRows(disk); len(rows) > 0 {
-					push(block{kind: blockRows, h: len(rows), rows: rows})
+					push(rowsBlock(rows, width))
 				}
 				if rows := workspaceRows(disk); len(rows) > 0 {
 					gap()
 					push(block{kind: blockHeading, h: 1, text: workspacesHeading(disk), columns: [2]string{"size"}})
-					push(block{kind: blockRows, h: len(rows), rows: rows})
+					push(rowsBlock(rows, width))
 				}
 				if note := orphanNote(disk); note != "" {
 					gap()
@@ -253,7 +262,82 @@ func tileWidth(t tile) int {
 
 const tileSeparator = "  │  "
 
+// findingsBlock lists the first findings, worst first.
+func findingsBlock(findings []perfdata.Finding, width int) block {
+	blk := block{kind: blockFindings, findings: findings[:min(len(findings), 8)]}
+	for _, f := range blk.findings {
+		blk.h += 1 + len(findingDetail(f, width))
+	}
+	return blk
+}
+
+// findingDetail is the explanation of a finding when it does not fit after the
+// title: its lines stand below it, for the advice must not be cut.
+func findingDetail(f perfdata.Finding, width int) []string {
+	if f.Detail == "" || findingIndent+rendering.VisibleWidth(f.Title)+3+rendering.VisibleWidth(f.Detail) <= width {
+		return nil
+	}
+	return rendering.WordWrap(f.Detail, max(1, width-findingIndent))
+}
+
+// findingAt is the finding at a content row of its block.
+func (blk *block) findingAt(row, width int) int {
+	for i, f := range blk.findings {
+		if row -= 1 + len(findingDetail(f, width)); row < 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// verdictBlock puts the diagnosis on one line with the window at its end. A
+// narrow page wraps the diagnosis, and its Window button names the window.
+func (b *body) verdictBlock(verdict string, sev perfdata.Severity, width int) block {
+	const glyphW = 2
+	blk := block{kind: blockVerdict, sev: sev, lines: []string{verdict}, status: b.owner.statusLine()}
+	if glyphW+rendering.VisibleWidth(verdict)+2+rendering.VisibleWidth(blk.status) > width {
+		blk.status = ""
+		blk.lines = rendering.WordWrap(verdict, max(1, width-glyphW))
+		if b.owner.paused {
+			blk.lines = append(blk.lines, b.owner.statusLine())
+		}
+	}
+	blk.h = len(blk.lines)
+	return blk
+}
+
+// tileRows is the height of the figures at width (tileColumns).
 func tileRows(tiles []tile, width int) int {
+	switch columns := tileColumns(tiles, width); columns {
+	case 0:
+		return tileLines(tiles, width)
+	case 1:
+		return len(tiles)
+	default:
+		return (len(tiles)+columns-1)/columns*tileHeight - 1
+	}
+}
+
+// tileColumns says how the figures stand at width: 0 runs them on over up to
+// three lines, 1 lists them with the values at the end, and more is a grid
+// with each value above its label. A narrow page always lists them: the
+// values change all the time, and the page must not change its shape with
+// them.
+func tileColumns(tiles []tile, width int) int {
+	if width < resourceBarMinW {
+		return 1
+	}
+	if tileLines(tiles, width) <= 3 {
+		return 0
+	}
+	widest := 1
+	for _, t := range tiles {
+		widest = max(widest, rendering.VisibleWidth(t.label), rendering.VisibleWidth(t.value))
+	}
+	return max(1, (width+minTileGap)/(widest+minTileGap))
+}
+
+func tileLines(tiles []tile, width int) int {
 	rows, x := 1, 0
 	sep := rendering.VisibleWidth(tileSeparator)
 	for i, t := range tiles {
@@ -274,11 +358,7 @@ func tileRows(tiles []tile, width int) int {
 func (b *body) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	switch evt.Kind {
 	case ui.EventMouseWheel:
-		delta := 3
-		if evt.MouseWheel.Button == tea.MouseWheelUp {
-			delta = -3
-		}
-		b.scroll.ScrollBy(delta)
+		b.scroll.ScrollBy(evt.WheelDelta())
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	case ui.EventMouseMotion:
 		x, y := ctx.LocalX, ctx.LocalY+b.scroll.Offset()
@@ -337,7 +417,7 @@ func (b *body) targetAt(x, y int) string {
 		}
 		switch blk.kind {
 		case blockFindings:
-			if i := y - blk.y; i < len(blk.findings) {
+			if i := blk.findingAt(y-blk.y, b.width); i >= 0 {
 				return blk.findings[i].Section
 			}
 		case blockHeading:
@@ -460,14 +540,40 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 	case blockText:
 		p.text(x, y, w, blk.text, muted, 0)
 	case blockVerdict:
-		end := p.text(x, y, w, p.sevGlyph(blk.sev)+" ", p.sevColor(blk.sev), cell.AttrBold)
-		status := b.owner.statusLine()
-		statusW := rendering.VisibleWidth(status)
-		end = p.text(end, y, max(0, w-(end-x)-statusW-2), blk.text, p.sevColor(blk.sev), cell.AttrBold)
-		if x+w-statusW > end+1 {
-			p.text(x+w-statusW, y, statusW, status, muted, 0)
+		ink := p.sevColor(blk.sev)
+		if blk.sev == SeverityOK {
+			ink = p.tokens.Color(ui.ColorSuccess)
+		}
+		text := p.text(x, y, w, p.sevGlyph(blk.sev)+" ", ink, cell.AttrBold)
+		for i, line := range blk.lines {
+			p.text(text, y+i, w-(text-x), line, ink, cell.AttrBold)
+		}
+		if statusW := rendering.VisibleWidth(blk.status); statusW > 0 {
+			p.text(x+w-statusW, y, statusW, blk.status, muted, 0)
 		}
 	case blockTiles:
+		valueInk := func(t tile) cell.Color {
+			if t.sev > SeverityOK {
+				return p.sevColor(t.sev)
+			}
+			return fg
+		}
+		if columns := tileColumns(blk.tiles, w); columns > 0 {
+			columnW := (w + minTileGap) / columns
+			for i, t := range blk.tiles {
+				if columns == 1 {
+					end := p.text(x, y+i, w, t.label, muted, 0)
+					valueW := min(rendering.VisibleWidth(t.value), max(0, w-(end-x)-1))
+					p.text(x+w-valueW, y+i, valueW, t.value, valueInk(t), cell.AttrBold)
+					continue
+				}
+				cx, cy := x+i%columns*columnW, y+i/columns*tileHeight
+				room := min(columnW-minTileGap, w-(cx-x))
+				p.text(cx, cy, room, t.value, valueInk(t), cell.AttrBold)
+				p.text(cx, cy+1, room, t.label, muted, 0)
+			}
+			break
+		}
 		cx, cy := x, y
 		sep := rendering.VisibleWidth(tileSeparator)
 		for i, t := range blk.tiles {
@@ -478,27 +584,30 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 				cx = p.text(cx, cy, sep, tileSeparator, p.tokens.Color(ui.ColorBorder), 0)
 			}
 			cx = p.text(cx, cy, w-(cx-x), t.label+" ", muted, 0)
-			valueFg := fg
-			if t.sev > SeverityOK {
-				valueFg = p.sevColor(t.sev)
-			}
-			cx = p.text(cx, cy, w-(cx-x), t.value, valueFg, cell.AttrBold)
+			cx = p.text(cx, cy, w-(cx-x), t.value, valueInk(t), cell.AttrBold)
 		}
 	case blockFindings:
+		hover := -1
+		if b.hoverY >= blk.y && b.hoverY < blk.y+blk.h {
+			hover = blk.findingAt(b.hoverY-blk.y, w)
+		}
+		row := y
 		for i, f := range blk.findings {
-			if i >= blk.h {
-				break
-			}
-			row := y + i
-			hovered := b.hoverY == blk.y+i
+			hovered := i == hover
 			end := p.text(x, row, w, p.sevGlyph(f.Severity)+" ", p.sevColor(f.Severity), 0)
 			if f.Section != "" {
 				end = p.link(end, row, w-(end-x), f.Title, hovered)
 			} else {
 				end = p.text(end, row, w-(end-x), f.Title, fg, cell.AttrBold)
 			}
-			if f.Detail != "" {
+			detail := findingDetail(f, w)
+			if f.Detail != "" && detail == nil {
 				p.text(end, row, w-(end-x), " — "+f.Detail, muted, 0)
+			}
+			row++
+			for _, line := range detail {
+				p.text(x+findingIndent, row, w-findingIndent, line, muted, 0)
+				row++
 			}
 		}
 	case blockHeading:
@@ -514,11 +623,9 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 		}
 	case blockRows:
 		extra := len(blk.rows) > 0 && blk.rows[0].extra != ""
-		for i, row := range blk.rows {
-			if i >= blk.h {
-				break
-			}
-			paintResourceRow(p, row, x, y+i, w, extra)
+		for _, row := range blk.rows {
+			paintResourceRow(p, row, x, y, w, extra)
+			y += resourceRowHeight(row, w)
 		}
 	case blockCards:
 		for i := range blk.cards {

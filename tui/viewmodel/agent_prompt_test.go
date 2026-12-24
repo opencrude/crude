@@ -32,6 +32,30 @@ func TestAgentConfirmationUsesGlobalModalAndRespectsYolo(t *testing.T) {
 	}
 }
 
+// The Git settings can keep an answer for the person. A YOLO session then shows
+// the question too, without an offer of Auto Review, and Allow answers it.
+func TestPersonDecidesInAYoloSession(t *testing.T) {
+	app := newFullTestApp(t)
+	id := addBackendTestOrchestrator(t, app)
+	t.Cleanup(wsOf(app).CloseAllSessions)
+	if !app.ws.SetYoloForAgent(id, true) {
+		t.Fatal("could not enable session YOLO")
+	}
+	app.applyAgentEffects(id, agentstate.Effects{Prompt: &agentstate.Prompt{BlockID: "push", Operation: "Push", Tool: "crude_control",
+		Question: "Push 2 commits to origin/main?", Target: "Fix the date\nAdd the page", Risk: "network", PersonDecides: true}})
+	if len(app.agents.prompts) != 1 {
+		t.Fatal("YOLO hid a question that only the person answers")
+	}
+	state := app.agents.prompts[0]
+	if state.offerAutoReview {
+		t.Fatal("the question offers Auto Review, which cannot answer it")
+	}
+	app.openNextAgentPrompt()
+	if len(app.agents.prompts) != 1 {
+		t.Fatal("the next look at the queue dropped the question")
+	}
+}
+
 func TestActiveAgentConfirmationStaysInline(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 30

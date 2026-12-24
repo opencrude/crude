@@ -64,7 +64,7 @@ func (s *Service) OpenCommandView(ctx context.Context, owner Controller, source 
 			count++
 		}
 	}
-	if ctx.Err() != nil || s.closed || s.idleFenced || s.detached[owner] || owner.ClientID == "" || owner.Epoch == 0 || count >= 8 {
+	if ctx.Err() != nil || s.closed || s.idleFenced || s.detached[owner] != 0 || owner.ClientID == "" || owner.Epoch == 0 || count >= 8 {
 		s.mu.Unlock()
 		cancel()
 		engine.Close()

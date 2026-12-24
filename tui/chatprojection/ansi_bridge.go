@@ -89,14 +89,16 @@ func BridgeAnsiLines(lines []string, tokens *ui.TokenSet) []PaintLine {
 
 func bridgeAnsiRuns(runs []rendering.AnsiRun, st ansiBridgeState) PaintLine {
 	var spans []RowSpan
+	var merged strings.Builder
 	for _, r := range runs {
 		if r.Text == "" {
 			continue
 		}
 		span := ansiRunToSpan(r, st)
-		if len(spans) > 0 && coalesceInto(&spans[len(spans)-1], span) {
+		if len(spans) > 0 && coalesceInto(&spans[len(spans)-1], span, &merged) {
 			continue
 		}
+		merged.Reset()
 		spans = append(spans, span)
 	}
 	if len(spans) == 0 {
@@ -133,7 +135,7 @@ func ansiRunToSpan(r rendering.AnsiRun, st ansiBridgeState) RowSpan {
 // coalesceInto appends span.Text into dst when dst and span have identical
 // styling (same role, same override flags/colours, same attrs, same bg).
 // Returns true if coalesced.
-func coalesceInto(dst *RowSpan, span RowSpan) bool {
+func coalesceInto(dst *RowSpan, span RowSpan, merged *strings.Builder) bool {
 	if dst.Role != span.Role || !dst.Link.Equal(span.Link) {
 		return false
 	}
@@ -165,7 +167,13 @@ func coalesceInto(dst *RowSpan, span RowSpan) bool {
 			return false
 		}
 	}
-	dst.Text += span.Text
+	// Repeated style resets between characters must not copy the growing
+	// prefix for every character. The builder belongs to this span only.
+	if merged.Len() == 0 {
+		merged.WriteString(dst.Text)
+	}
+	merged.WriteString(span.Text)
+	dst.Text = merged.String()
 	return true
 }
 

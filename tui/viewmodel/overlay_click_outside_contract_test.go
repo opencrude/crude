@@ -49,7 +49,6 @@ var overlayOutsideContractMatrix = []overlayOutsideFixture{
 
 	{id: ui.OverlayFindReplace, policy: ui.DefaultOverlayPolicy()},
 	{id: ui.OverlayCommandPalette, policy: ui.DefaultOverlayPolicy()},
-	{id: ui.OverlayComposer, policy: ui.DefaultOverlayPolicy()},
 	{id: ui.OverlayTextOverlay, policy: ui.DefaultOverlayPolicy()},
 	{id: ui.OverlayFindInFiles, policy: ui.DefaultOverlayPolicy()},
 	{id: ui.OverlayReplaceInFiles, policy: ui.DefaultOverlayPolicy()},
@@ -220,8 +219,8 @@ func TestOverlayClickOutsideInsidePopupDoesNotClose(t *testing.T) {
 
 // TestOverlayOutsideContractMatrixCount guards the static overlay policy table.
 func TestOverlayOutsideContractMatrixCount(t *testing.T) {
-	if got := len(overlayOutsideContractMatrix); got != 28 {
-		t.Fatalf("overlayOutsideContractMatrix len=%d want 28", got)
+	if got := len(overlayOutsideContractMatrix); got != 27 {
+		t.Fatalf("overlayOutsideContractMatrix len=%d want 27", got)
 	}
 }
 
@@ -242,7 +241,6 @@ func TestOverlayOutsideContractMatrixMatchesOpeners(t *testing.T) {
 		ui.OverlaySettingsFieldHelp: ui.OutsideCloseAndRoute,
 		ui.OverlayFindReplace:       ui.OutsideKeepAndRoute,
 		ui.OverlayCommandPalette:    ui.OutsideKeepAndRoute,
-		ui.OverlayComposer:          ui.OutsideKeepAndRoute,
 		ui.OverlayTextOverlay:       ui.OutsideKeepAndRoute,
 		ui.OverlayFindInFiles:       ui.OutsideKeepAndRoute,
 		ui.OverlayReplaceInFiles:    ui.OutsideKeepAndRoute,

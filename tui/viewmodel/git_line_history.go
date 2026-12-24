@@ -172,7 +172,7 @@ func (m *App) applyGitLineHistory(msg gitLineHistoryLoadedMsg) tea.Cmd {
 		}})
 	}
 	query := msg.target.query
-	m.openGitPushMenu(fmt.Sprintf("Line history: %s (%d–%d)", filepath.Base(query.Path), query.First, query.Last), items)
+	m.openGitMenu(fmt.Sprintf("Line history: %s (%d–%d)", filepath.Base(query.Path), query.First, query.Last), items)
 	return nil
 }
 

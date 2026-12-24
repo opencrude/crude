@@ -2,104 +2,138 @@ package viewmodel
 
 import (
 	"fmt"
+	"image"
 	"regexp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/rendering"
+	"crude/tui/screens/notebookview"
 	"crude/tui/ui"
 	"crude/tui/ui/popup"
 	"crude/tui/wm"
 )
 
+// openFindReplace opens the Find window over the document that has the focus,
+// or changes the open window between Find and Replace.
 func (m *App) openFindReplace(replaceMode bool) {
-	if m.EditorState.Editor == nil || !m.EditorState.Editor.IsOpen() {
+	if target, rect := m.activeFindTarget(); target != nil {
+		m.openFind(target, rect, replaceMode)
+	}
+}
+
+// openFind shows the Find window at the top right corner of rect, the place of
+// the document that it searches.
+func (m *App) openFind(target ui.FindTarget, rect ui.Rect, replaceMode bool) {
+	if m.windowManager == nil || m.overlayHost == nil {
 		return
 	}
-	// The window is one design with one state; a chat search cannot survive a
-	// switch to the buffer it does not describe.
-	if m.find.domain == findInChat {
-		m.closeChatFind()
+	if m.find.target != nil && m.find.target != target {
+		m.closeFindReplace()
 	}
-	m.find.domain = findInEditor
-	ed := m.EditorState.Editor
 	wasOpen := m.find.replace != nil
 	inside := m.focusedPopup() != nil && m.focusedPopup().ID == string(ui.OverlayFindReplace)
 	if !wasOpen {
-		m.find.replace = &popup.FindReplaceState{}
-		popup.FindReplaceFromEditor(m.find.replace, ed)
+		m.find.replace = &popup.FindReplaceState{CurrentIdx: -1}
+		m.find.placed, m.find.dragged = false, image.Point{}
+		m.find.replace.SetFind(target.FindQuery())
 	}
-	previousMode := m.find.replace.ReplaceMode
-	m.find.replace.ReplaceMode = replaceMode
-	m.find.replace.FocusedField = 0
-	if !inside && ed.HasSelection() {
-		query, regex := selectedSearchQuery(ed.SelectedText(), m.find.replace.Regex)
-		m.find.replace.SetQuery(query)
-		m.find.replace.Regex = regex
+	m.find.target, m.find.rect = target, rect
+	fr := m.find.replace
+	previousMode := fr.ReplaceMode
+	replacer, canReplace := target.(ui.FindReplacer)
+	fr.ReplaceMode = replaceMode && canReplace
+	fr.FocusedField = 0
+	if selected, ok := target.(interface{ SelectedText() string }); ok && !inside {
+		if text := selected.SelectedText(); text != "" {
+			query, regex := selectedSearchQuery(text, fr.Regex)
+			fr.SetQuery(query)
+			fr.Regex = regex
+		}
 	}
 	if !wasOpen || !inside || previousMode == replaceMode {
-		m.find.replace.FindEdit().SelectAll()
+		fr.FindEdit().SelectAll()
 	}
 
-	// Wire callbacks to mutate the editor.
-	fr := m.find.replace
-	valid := func() bool { return m.find.replace == fr && m.EditorState.Editor == ed && ed.IsOpen() }
+	valid := func() bool { return m.find.replace == fr && m.find.target == target }
 	fr.OnChange = func() {
-		if !valid() {
-			return
-		}
-		popup.FindReplaceToEditor(fr, ed)
-		m.refreshFindReplacePopup()
-	}
-	fr.OnNext = func() {
-		if !valid() {
-			return
-		}
-		if n, ok := ed.NextMatch(); ok {
-			fr.MatchCount = n
-			fr.CurrentIdx = ed.Search().CurrentIdx
+		if valid() {
+			target.SetFind(fr.Find())
+			m.markFindTarget(target)
 			m.refreshFindReplacePopup()
 		}
 	}
-	fr.OnPrev = func() {
-		if !valid() {
-			return
+	step := func(forward bool) func() {
+		return func() {
+			if valid() {
+				target.StepFind(forward)
+				m.markFindTarget(target)
+				m.refreshFindReplacePopup()
+			}
 		}
-		if n, ok := ed.PrevMatch(); ok {
-			fr.MatchCount = n
-			fr.CurrentIdx = ed.Search().CurrentIdx
+	}
+	fr.OnNext, fr.OnPrev = step(true), step(false)
+	fr.OnReplace, fr.OnReplaceAll = nil, nil
+	if canReplace {
+		fr.OnReplace = func() {
+			if valid() {
+				replacer.ReplaceFind(false)
+				m.refreshFindReplacePopup()
+			}
+		}
+		fr.OnReplaceAll = func() {
+			if !valid() {
+				return
+			}
+			if count := replacer.ReplaceFind(true); count > 0 {
+				m.Feedback.NotifyInfo(fmt.Sprintf("Replaced %d %s.", count, plural(count, "occurrence")))
+			}
 			m.refreshFindReplacePopup()
 		}
 	}
-	fr.OnReplace = func() {
-		if !valid() {
-			return
-		}
-		if n := ed.ReplaceCurrent(); n >= 0 {
-			fr.MatchCount = n
-			fr.CurrentIdx = ed.Search().CurrentIdx
-			m.refreshFindReplacePopup()
-		}
-	}
-	fr.OnReplaceAll = func() {
-		if !valid() {
-			return
-		}
-		count := ed.ReplaceAll()
-		if count > 0 {
-			m.Feedback.NotifyInfo(fmt.Sprintf("Replaced %d %s.", count, plural(count, "occurrence")))
-		}
-		fr.MatchCount = len(ed.Search().Matches)
-		fr.CurrentIdx = ed.Search().CurrentIdx
-		m.refreshFindReplacePopup()
-	}
-	fr.OnClose = func() {
-		m.closeFindReplace()
-	}
+	fr.OnClose = m.closeFindReplace
 
 	fr.OnChange()
 	if fw := m.windowManager.Window(string(ui.OverlayFindReplace)); fw != nil {
 		m.windowManager.FocusWindow(fw.ID)
+	}
+}
+
+// findKey runs the keys of Find in every document that has them: Ctrl+F,
+// Ctrl+H, F3 and Shift+F3. A step without the window opens it with the last
+// search.
+func (m *App) findKey(msg tea.KeyPressMsg) bool {
+	if target, _ := m.activeFindTarget(); target == nil {
+		return false
+	}
+	if m.actionRegistry != nil {
+		if match := m.actionRegistry.MatchContext("editor", msg); match != nil && (match.ID == "edit.find" || match.ID == "edit.replace") {
+			m.openFindReplace(match.ID == "edit.replace")
+			return true
+		}
+	}
+	key := msg.String()
+	if key != "f3" && key != "shift+f3" {
+		return false
+	}
+	switch {
+	case m.find.replace == nil:
+		m.openFindReplace(false)
+	case key == "f3":
+		m.activateFind("find.next")
+	default:
+		m.activateFind("find.prev")
+	}
+	return true
+}
+
+// markFindTarget repaints the document after a change of its search.
+func (m *App) markFindTarget(target ui.FindTarget) {
+	if nb, ok := target.(*notebookview.Screen); ok {
+		m.markNotebookChanged(nb)
+	} else if c, ok := target.(ui.Component); ok && m.rootHost != nil {
+		m.rootHost.MarkComponentPaint(c.ID())
 	}
 }
 
@@ -130,7 +164,7 @@ func selectedSearchQuery(text string, regex bool) (string, bool) {
 // open popup. Callers pass prev as the ActiveView before re-derivation and
 // next as the re-derived view ("" when no editor tab is active).
 func (m *App) closeFindReplaceForTab(prev, next string) {
-	if m.find.replace == nil || m.find.domain == findInChat {
+	if _, buffer := m.find.target.(bufferTarget); !buffer {
 		return
 	}
 	if prev != "" && prev == next {
@@ -150,86 +184,55 @@ func (m *App) closeFindReplace() {
 	m.overlayHost.Close(ui.OverlayFindReplace)
 }
 
-// findReplaceSpec assembles the frame build/sync spec from live popup state
-// plus the owning editor's per-tab title (BaseTitle, never the dirty dot).
-func (m *App) findReplaceSpec(fr *popup.FindReplaceState, w, h int) ui.FindReplaceFrameSpec {
-	title := "Find"
-	if m.EditorState.Editor != nil {
-		title = m.EditorState.Editor.BaseTitle()
-	}
-	if fr.ReplaceMode {
-		title = "Find & Replace — " + title
-	}
+// findReplaceSpec is the window for the state of the search.
+func (m *App) findReplaceSpec(fr *popup.FindReplaceState, state ui.FindState, w int) ui.FindReplaceFrameSpec {
+	_, canReplace := m.find.target.(ui.FindReplacer)
 	return ui.FindReplaceFrameSpec{
-		Title:         title,
+		Title:         m.find.target.FindTitle(),
 		FindValue:     fr.Query(),
 		ReplaceValue:  fr.Replace(),
 		ReplaceMode:   fr.ReplaceMode,
+		CanReplace:    canReplace,
+		Plain:         state.Plain,
 		FocusedField:  fr.FocusedField,
 		Width:         w,
-		Height:        h,
+		Phone:         m.phoneChrome(),
+		MaxWidth:      m.width,
 		CaseSensitive: fr.CaseSensitive,
 		WholeWord:     fr.WholeWord,
 		Regex:         fr.Regex,
-		MatchCount:    fr.MatchCount,
-		CurrentIdx:    fr.CurrentIdx,
-		Error:         fr.Error,
+		MatchCount:    state.Count,
+		CurrentIdx:    state.Current,
+		StatusText:    state.Status,
+		Error:         state.Error,
 	}
 }
 
-// refreshFindReplacePopup rebuilds the floating window's content
-// using a WindowFrame popover. Called when the user types, toggles,
-// navigates, or transforms between find and replace forms. The transform
-// path always REBUILDS on an existing window (never sync-patches a foreign
-// tree): RefreshReplacePopupHeight changes the content height, so the width
-// clamp, the action row, and the replace field are all re-derived from the
-// live spec. SetContent itself marks content dirty; Host relayout on the
-// next render derives fresh geometry from the new tree.
+// refreshFindReplacePopup builds the window from the state of the search, or
+// opens it. The window takes the size of its new content and keeps its place.
 func (m *App) refreshFindReplacePopup() {
-	if m.windowManager == nil || m.find.replace == nil {
-		return
-	}
-	if m.find.domain == findInChat {
-		m.refreshChatFindPopup()
-		return
-	}
 	fr := m.find.replace
-	w := popup.FindReplacePopupWidth(fr)
-	h := popup.FindReplacePopupHeight(fr)
-
-	if fw := m.windowManager.Window("find-replace"); fw != nil {
-		// Transform-safe rebuild: measure the fresh tree for its own size
-		// (never trust the stale window geometry: Ctrl+H adds a row, Ctrl+F
-		// removes one, and the popup sizer only estimates). The window keeps
-		// position/focus; content swaps and the window adopts the measured
-		// tree size. Both forms measure the SAME width, so a transform can
-		// never push an edge off screen; the clamp below is the safety net.
-		frame := ui.BuildFindReplaceFrame(m.Theme, m.findReplaceSpec(fr, w, h))
-		m.syncNewFindReplaceFrame(frame, fr)
-		if mw, mh := frame.Measure(w, 24); mh > 0 {
-			w, h = mw, mh
-		}
+	if m.windowManager == nil || fr == nil || m.find.target == nil {
+		return
+	}
+	state := m.find.target.FindState()
+	m.find.shown = state
+	fr.MatchCount, fr.CurrentIdx, fr.Error = state.Count, state.Current, state.Error
+	w := m.findWindowWidth(fr)
+	frame := ui.BuildFindReplaceFrame(m.Theme, m.findReplaceSpec(fr, state, w))
+	m.syncNewFindReplaceFrame(frame, fr)
+	w, h := frame.Measure(w, 24)
+	if fw := m.windowManager.Window(string(ui.OverlayFindReplace)); fw != nil {
 		fw.SetContent(frame)
 		fw.SetSize(w, h)
-		m.clampFindReplaceOnScreen(fw)
+		m.placeFind(fw)
 		fw.MarkContentDirty()
-		// New tree = new hit/layout registry. The next Render relayouts,
-		// but pointer routing between refresh and paint must already
-		// resolve against the fresh geometry.
+		// A press between now and the next paint must meet the new controls.
 		if host := frame.Host(); host != nil {
 			host.Resize(w, h)
 			host.Layout()
 		}
 		return
-	}
-
-	// First time: create and position above the active editor. Measure the
-	// fresh tree for its own size (same transform-truthful path as above).
-	layout := m.computeLayout()
-	frame := ui.BuildFindReplaceFrame(m.Theme, m.findReplaceSpec(fr, w, h))
-	m.syncNewFindReplaceFrame(frame, fr)
-	if mw, mh := frame.Measure(w, 24); mh > 0 {
-		w, h = mw, mh
 	}
 	fw := wm.NewFloatingWindow(string(ui.OverlayFindReplace), "", frame, w, h,
 		wm.WithDecoration(false),
@@ -240,48 +243,113 @@ func (m *App) refreshFindReplacePopup() {
 		wm.WithFocusable(true),
 		wm.WithClickOutside(wm.ClickOutsideKeepRoute),
 	)
-	x := layout.SidebarW + m.EditorState.Editor.PadL + (layout.EditorW - w) - 2
-	if x < layout.SidebarW {
-		x = layout.SidebarW + 2
-	}
-	y := layout.ChatAreaTop + 1
-	fw.SetPosition(x, y)
-	m.clampFindReplaceOnScreen(fw)
-	owner := m.EditorState.Editor
+	m.placeFind(fw)
+	target := m.find.target
 	m.overlayHost.Open(ui.OverlayFindReplace, fw, ui.DefaultOverlayPolicy(), func() {
-		if owner != nil {
-			owner.SetSearchOpen(false)
-		}
 		if m.find.replace == fr {
-			m.find.replace = nil
+			m.find.replace, m.find.target = nil, nil
 		}
+		target.CloseFind()
+		m.markFindTarget(target)
 	})
 }
 
-// clampFindReplaceOnScreen pulls the popup fully inside the terminal: the
-// window may grow (long query) or the terminal may shrink, and a right edge
-// past the screen makes the close button and the buttons row unreachable.
-// The popup never grows taller than the content area, so only X needs
-// clamping in practice; Y is clamped too for safety on tiny terminals.
-func (m *App) clampFindReplaceOnScreen(fw *wm.FloatingWindow) {
+// findWindowWidth is the width of the find window: enough for its text within
+// the document, or the whole width of a phone, where it is a bar below the app
+// bar.
+func (m *App) findWindowWidth(fr *popup.FindReplaceState) int {
+	if m.phoneChrome() {
+		return m.width - m.activityChromeWidth()
+	}
+	text := rendering.VisibleWidth(fr.Query())
+	if fr.ReplaceMode {
+		text = max(text, rendering.VisibleWidth(fr.Replace()))
+	}
+	limit := m.width
+	if m.find.rect.W > 0 {
+		limit = min(limit, m.find.rect.W-2)
+	}
+	return ui.FindWindowWidth(text, limit)
+}
+
+// phoneFindRows is the height of the find bar that a phone shows between the
+// app bar and the content, or 0 without one.
+func (m *App) phoneFindRows() int {
+	if !m.phoneChrome() || m.windowManager == nil {
+		return 0
+	}
+	fw := m.windowManager.Window(string(ui.OverlayFindReplace))
+	if fw == nil {
+		return 0
+	}
+	_, h := fw.Size()
+	return h
+}
+
+// syncFind keeps the open window true before a frame: it closes with its
+// document, shows a count that grew in the background, and changes between the
+// window and the phone's bar when the screen does.
+func (m *App) syncFind() {
+	if m.find.replace == nil || m.windowManager == nil {
+		return
+	}
+	fw := m.windowManager.Window(string(ui.OverlayFindReplace))
+	if fw == nil {
+		return
+	}
+	if m.findTargetGone() {
+		m.closeFindReplace()
+		return
+	}
+	phone := m.phoneChrome()
+	w, _ := fw.Size()
+	if phone != m.find.phone || w != m.findWindowWidth(m.find.replace) || m.find.target.FindState() != m.find.shown {
+		m.refreshFindReplacePopup()
+	} else if phone {
+		m.placeFind(fw)
+	}
+}
+
+// placeFind puts the window at the top right corner of its document, or as far
+// from there as the person dragged it, and always inside the terminal.
+func (m *App) placeFind(fw *wm.FloatingWindow) {
 	if fw == nil || m.width <= 0 {
 		return
 	}
+	f := &m.find
+	f.phone = m.phoneChrome()
+	if f.phone {
+		// A phone docks Find under the app bar; the content starts below it
+		// (mainPaneBounds), so no match hides behind the bar.
+		fw.SetPosition(m.frameLeftCol()+m.activityChromeWidth(), m.shellTopRow())
+		return
+	}
+	if x, y := fw.Position(); f.placed && (x != f.at.X || y != f.at.Y) {
+		f.dragged = image.Pt(x, y).Sub(f.corner)
+	}
 	w, h := fw.Size()
-	x, y := fw.Position()
-	if x+w > m.width {
-		x = m.width - w
+	f.corner = image.Point{X: max(f.rect.X, f.rect.X+f.rect.W-w-2), Y: f.rect.Y + 1}
+	f.at = image.Point{X: max(0, min(f.corner.X+f.dragged.X, m.width-w)), Y: max(0, min(f.corner.Y+f.dragged.Y, m.height-h))}
+	f.placed = true
+	fw.SetPosition(f.at.X, f.at.Y)
+}
+
+// followFind moves the open window with its document, after the layout of a
+// frame gave the document another place or size.
+func (m *App) followFind() {
+	if m.find.replace == nil || m.find.phone || m.windowManager == nil || m.windowManager.Window(string(ui.OverlayFindReplace)) == nil {
+		return
 	}
-	if x < 0 {
-		x = 0
+	rect := m.find.rect
+	if chat, ok := m.find.target.(transcriptTarget); ok && chat.title == "" {
+		rect = m.chat.rect
+	} else if target, at := m.activeFindTarget(); target == m.find.target {
+		rect = at
 	}
-	if y+h > m.height {
-		y = m.height - h
+	if rect != m.find.rect && !rect.Empty() {
+		m.find.rect = rect
+		m.refreshFindReplacePopup()
 	}
-	if y < 0 {
-		y = 0
-	}
-	fw.SetPosition(x, y)
 }
 
 // syncNewFindReplaceFrame binds a freshly built frame's TextFields to the
@@ -340,6 +408,13 @@ func (m *App) findReplaceText(fr *popup.FindReplaceState, edit *ui.TextEdit, msg
 	return cmd
 }
 
+// setFindMode shows or hides Replace in the open window.
+func (m *App) setFindMode(replace bool) {
+	if m.find.target != nil {
+		m.openFind(m.find.target, m.find.rect, replace)
+	}
+}
+
 // pasteFindReplace routes a bracketed paste to the focused find/replace field.
 func (m *App) pasteFindReplace(msg tea.PasteMsg) tea.Cmd {
 	if m.find.replace == nil {
@@ -361,65 +436,44 @@ func (m *App) handleFindReplaceKey(msg tea.KeyPressMsg) tea.Cmd {
 	// Modified Enter chords first: the plain-Enter case below would swallow
 	// Shift+Enter and Ctrl+Alt+Enter otherwise.
 	if ui.IsReplaceAllChord(msg) {
-		if fr.ReplaceMode && fr.OnReplaceAll != nil {
-			fr.OnReplaceAll()
+		if fr.ReplaceMode {
+			m.activateFind("find.replace.all")
 		}
 		return nil
 	}
 	if ui.IsPreviousMatchChord(msg) {
-		if fr.OnPrev != nil {
-			fr.OnPrev()
-		}
+		m.activateFind("find.prev")
 		return nil
 	}
 	switch msg.String() {
 	case "f3":
-		if fr.OnNext != nil {
-			fr.OnNext()
-		}
+		m.activateFind("find.next")
 		return nil
 	case "alt+c":
-		fr.CaseSensitive = !fr.CaseSensitive
-		if fr.OnChange != nil {
-			fr.OnChange()
-		}
+		m.activateFind("find.toggle-case")
 		return nil
 	case "alt+w":
-		fr.WholeWord = !fr.WholeWord
-		if fr.OnChange != nil {
-			fr.OnChange()
-		}
+		m.activateFind("find.toggle-word")
 		return nil
 	case "alt+r":
-		fr.Regex = !fr.Regex
-		if fr.OnChange != nil {
-			fr.OnChange()
-		}
+		m.activateFind("find.toggle-regex")
 		return nil
 	case "ctrl+f":
 		// Mode transform while the popup owns focus: Ctrl+F morphs an open
 		// Replace form back to Find and Ctrl+H morphs Find into Replace, rebuilt
 		// in place in the same window (no close/reopen flicker).
-		m.openFindReplace(false)
+		m.setFindMode(false)
 		return nil
 	case "ctrl+h":
-		// A chat has nothing to replace in; the window stays a find form.
-		if m.find.domain == findInChat {
-			return nil
-		}
-		m.openFindReplace(true)
+		m.setFindMode(true)
 		return nil
 	}
 
 	switch msg.Code {
 	case tea.KeyEsc:
-		// A chat search has one level: Esc closes it. In a buffer the field
-		// drops an active selection first, then Esc closes.
-		if m.find.domain == findInChat {
-			m.closeFindReplace()
-			return nil
-		}
-		if fr.ActiveEdit().HasSelection() {
+		// In a buffer the field drops its selection first. Elsewhere Find has
+		// one level.
+		if _, buffer := m.find.target.(bufferTarget); buffer && fr.ActiveEdit().HasSelection() {
 			return m.findReplaceText(fr, fr.ActiveEdit(), msg)
 		}
 		m.closeFindReplace()
@@ -438,14 +492,10 @@ func (m *App) handleFindReplaceKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case tea.KeyEnter:
 		if fr.FocusedField == 1 && fr.ReplaceMode {
-			if fr.OnReplace != nil {
-				fr.OnReplace()
-			}
+			m.activateFind("find.replace.one")
 			return nil
 		}
-		if fr.OnNext != nil {
-			fr.OnNext()
-		}
+		m.activateFind("find.next")
 		return nil
 	}
 	return m.findReplaceText(fr, fr.ActiveEdit(), msg)

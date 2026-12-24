@@ -112,9 +112,6 @@ type FileSearchRequest struct {
 	Query   string                      `json:"query"`
 	Options fileio.ProjectSearchOptions `json:"options"`
 }
-type FileSearchResult struct {
-	Matches []fileio.ProjectSearchMatch `json:"matches"`
-}
 
 // AgentReceiptRequest selects an agent in this session and checkout.
 type AgentReceiptRequest struct {

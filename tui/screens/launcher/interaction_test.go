@@ -287,7 +287,8 @@ func TestLoadTimeoutIsUserLanguage(t *testing.T) {
 }
 
 func TestCheckedWorkspacesNeverOpenOnMark(t *testing.T) {
-	s, h, _ := testScreen(t, 90, 25, manyWorkspaces(3))
+	entries := manyWorkspaces(3)
+	s, h, _ := testScreen(t, 90, 25, entries)
 	r := s.list.Bounds()
 	for _, y := range []int{1, workspaceRowStride} {
 		res := h.Handle(tea.MouseClickMsg{X: r.X + 8, Y: r.Y + y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
@@ -296,10 +297,14 @@ func TestCheckedWorkspacesNeverOpenOnMark(t *testing.T) {
 		}
 		h.Handle(tea.MouseReleaseMsg{X: r.X + 8, Y: r.Y + y, Button: tea.MouseLeft})
 	}
-	if rows, _ := s.ActionRows(s.workspaces[0].Path); len(rows) != 2 || rows[1].Path != s.workspaces[1].Path {
-		t.Fatal(rows)
-	}
-	if rows, _ := s.ActionRows(s.workspaces[2].Path); len(rows) != 1 {
-		t.Fatal("unmarked workspace inherited selection")
+	for _, touch := range []bool{false, true, false} {
+		h.SetCoarsePointer(touch)
+		h.Layout()
+		if rows, _ := s.ActionRows(entries[0].ProjectDir); len(rows) != 2 || rows[1].Path != entries[1].ProjectDir {
+			t.Fatalf("touch=%v: lost checked workspaces: %+v", touch, rows)
+		}
+		if rows, _ := s.ActionRows(entries[2].ProjectDir); len(rows) != 1 {
+			t.Fatal("unmarked workspace inherited selection")
+		}
 	}
 }

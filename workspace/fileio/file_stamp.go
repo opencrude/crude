@@ -77,14 +77,6 @@ func SameChangeVersion(a, b string) bool {
 	return metaA == metaB && (!hashedA || !hashedB || digestA == digestB)
 }
 
-// ChangeVersionIdentity is the part of a FileChangeVersion token that every
-// token for the same file revision shares, with any digest removed. Use it
-// to key data that belongs to one revision, such as a document's notes.
-func ChangeVersionIdentity(version string) string {
-	meta, _, _ := strings.Cut(version, digestSeparator)
-	return meta
-}
-
 const (
 	changeDigestLimit = 16 << 20
 	digestSeparator   = "+"

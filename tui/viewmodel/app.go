@@ -131,6 +131,8 @@ type App struct {
 	viewer viewerFeature
 	// drawer holds the phone navigation drawer and its slide.
 	drawer drawerFeature
+	// snackbar shows short notices on a phone.
+	snackbar snackbarFeature
 
 	// Single-field features: each owns one state value.
 	connectionHover *connectionHoverState
@@ -271,7 +273,7 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 	shell := newShellRoot(headerScreen, footerScreen, activityBar, sidebarScreen, termDock)
 	rootHost := ui.NewHost(th, shell)
 	rootHost.SetPointerTextSelection(true)
-	launcherScreen.SetFocusHandler(rootHost.Focus)
+	launcherScreen.SetFocusHost(rootHost)
 	gitPanel.SetFocusHandler(rootHost.Focus, rootHost.Focused)
 
 	edState := NewEditorState()
@@ -375,9 +377,9 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 	// The workspace's suggestion choice is known from the first frame, so the
 	// footer and the first turn-on question never see an unset mode.
 	app.applySuggestionSettings(ws.LoadAppSettings().Prediction)
-	// Saved right-to-left choices hold from the first frame. The host
-	// terminal learns its mode when the program starts (Init).
-	app.applyTextDirectionSettings(ws.LoadAppSettings())
+	// Saved right-to-left and chat view choices hold from the first frame.
+	// The host terminal learns its mode when the program starts (Init).
+	app.applyReadingSettings(ws.LoadAppSettings())
 	// Every surface shows the images its text names through one cache.
 	app.resetPictures()
 
@@ -390,6 +392,9 @@ func NewApp(ws shellport.Workspace, presets []setting.ProviderPreset) *App {
 func (m *App) SwitchProject(projectDir string) error {
 	if sameWorkspaceRoot(m.ws.RootPath(), projectDir) {
 		return nil
+	}
+	if m.sessions.lifecyclePending {
+		return errors.New("wait for the session to open before switching workspaces")
 	}
 	if name := m.largeFilePending(); name != "" {
 		return fmt.Errorf("save or close %s before switching workspaces", name)
@@ -424,7 +429,7 @@ func (m *App) SwitchProject(projectDir string) error {
 	m.editor.saves = make(map[string]*editorSaveState)
 	m.applyEditorSettings(m.ws.LoadAppSettings().Editor)
 	m.applySuggestionSettings(m.ws.LoadAppSettings().Prediction)
-	m.applyTextDirectionSettings(m.ws.LoadAppSettings())
+	m.applyReadingSettings(m.ws.LoadAppSettings())
 	return nil
 }
 
@@ -436,7 +441,7 @@ func (m *App) SetPromptHistory(store *prompthistory.Store) {
 	}
 	m.composer.history = store
 	m.composer.historyPath = prompthistory.DefaultPath()
-	m.composer.syncPromptRecall()
+	m.syncPromptRecall()
 }
 
 // recordInputPrompt folds a submitted prompt into the global history and
@@ -472,7 +477,7 @@ func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Refer
 	}
 	text, attachments := capturedPromptAttachments(text, refs, targets)
 	m.composer.history.Record(text, time.Now(), attachments...)
-	m.composer.syncPromptRecall()
+	m.syncPromptRecall()
 	path := m.composer.historyPath
 	store := m.composer.history
 	return func() tea.Msg {
@@ -481,8 +486,8 @@ func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Refer
 }
 
 // syncPromptRecall refreshes the composer's recall slice from the store.
-func (c *composerFeature) syncPromptRecall() {
-	c.input.SetHistory(c.history.Entries())
+func (m *App) syncPromptRecall() {
+	m.composer.input.SetHistory(m.composer.history.Entries())
 }
 
 func modeName(m workspace.Mode) string {
@@ -602,7 +607,7 @@ func (m *App) openTextOverlayWindow() {
 	frame := ui.NewWindowFrameWidget(
 		m.Theme,
 		ui.NewID(ui.RootID, "textoverlay-frame"),
-		ui.FrameWindow,
+		m.windowRole(),
 		title,
 		p.textOverlay,
 		nil,
@@ -651,7 +656,7 @@ func (m *App) openFilePickerWindow() {
 	} else if saveMode {
 		title = "Save File"
 	}
-	role := ui.FrameWindow
+	role := m.windowRole()
 	if saveMode {
 		role = ui.FrameDialog
 	}
@@ -872,44 +877,6 @@ func (m *App) handleQuit() (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
-// toggleComposer opens or closes the composer floating window.
-func (m *App) toggleComposer() (tea.Model, tea.Cmd) {
-	if m.overlayHost.IsOpen(ui.OverlayComposer) {
-		m.overlayHost.Close(ui.OverlayComposer)
-		return m, nil
-	}
-
-	p := m.activeSessionProjection()
-	if p == nil || p.composer == nil {
-		return m, nil
-	}
-	p.composer.Open("")
-	frame := ui.NewWindowFrameWidget(
-		m.Theme,
-		ui.NewID(ui.RootID, "composer-frame"),
-		ui.FrameWindow,
-		"Composer",
-		p.composer,
-		nil,
-		true,
-		72,
-		24,
-	)
-	p.composer.SetFocusHandler(frame.Focus)
-	p.composer.FocusInput()
-
-	fw := wm.NewFloatingWindow(string(ui.OverlayComposer), "Composer", frame,
-		72, 24,
-		wm.WithMinSize(40, 10),
-		wm.WithClickOutside(wm.ClickOutsideKeepRoute),
-	)
-	wm.CenterOnScreen(fw, m.width, m.height)
-	m.overlayHost.Open(ui.OverlayComposer, fw, ui.DefaultOverlayPolicy(), func() {
-		p.composer.Close()
-	})
-	return m, nil
-}
-
 func (m *App) openSessionSettings() {
 	p := m.activeSessionProjection()
 	if p == nil || p.settings == nil {
@@ -948,11 +915,12 @@ func (m *App) registerOverlayHandlers() {
 		if content, ok := fw.Content.(interface{ Host() *ui.Host }); ok && content.Host() != nil {
 			content.Host().SetClipboardCopy(m.clipboardCopyCommand)
 		}
+		m.presentPhoneSheet(fw)
 		switch id {
 		case ui.OverlayCompletion, ui.OverlayNavigation, ui.OverlayInlayHints, ui.OverlayOutline,
 			ui.OverlaySnippetChoices, ui.OverlaySignatureHelp, ui.OverlaySymbolHover,
 			ui.OverlayDiagHover, ui.OverlayDiagContext, ui.OverlayTextPrompt, codeActionsOverlay,
-			ui.OverlayPlanHover, ui.OverlayConnectionHealth, ui.OverlayTooltip, ui.OverlaySettingsFieldHelp:
+			ui.OverlayPlanHover, ui.OverlayConnectionHealth, ui.OverlayTooltip, ui.OverlaySettingsFieldHelp, ui.OverlaySnackbar, ui.OverlayPickBar:
 			return
 		}
 		if entry := oh.Get(id); entry != nil && entry.Policy.Modal {
@@ -973,6 +941,14 @@ func (m *App) registerOverlayHandlers() {
 	})
 
 	m.registerContextMenuHandlers(oh)
+	oh.RegisterContentHandler(ui.OverlaySnackbar, func(*ui.OverlayHost, *wm.FloatingWindow, int, int, tea.Msg) tea.Cmd {
+		m.dismissSnackbar()
+		return nil
+	})
+	oh.RegisterContentHandler(ui.OverlayPickBar, func(_ *ui.OverlayHost, _ *wm.FloatingWindow, localX, _ int, _ tea.Msg) tea.Cmd {
+		m.tapPickBar(localX)
+		return nil
+	})
 
 	oh.RegisterContentHandler(ui.OverlayFindReplace, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
 		return m.clickFindReplace(localX, localY, msg)
@@ -1035,9 +1011,6 @@ func (m *App) registerOverlayHandlers() {
 	})
 
 	oh.RegisterContentHandler(ui.OverlayFilePicker, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
-		return m.forwardEventToWindowContent(fw, msg)
-	})
-	oh.RegisterContentHandler(ui.OverlayComposer, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {
 		return m.forwardEventToWindowContent(fw, msg)
 	})
 	oh.RegisterContentHandler(ui.OverlayTextOverlay, func(host *ui.OverlayHost, fw *wm.FloatingWindow, localX, localY int, msg tea.Msg) tea.Cmd {

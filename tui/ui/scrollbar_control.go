@@ -26,6 +26,11 @@ type ScrollbarControl struct {
 	onScroll          func(oldOffset, newOffset int)
 	pointerTargetSize int
 	overview          *ScrollbarOverview
+	// phone shows the position as a thumb without a track. In a docked
+	// panel, which starts on the phone margins, it stands at the edge of
+	// the screen, bleed columns right of the bar's own column.
+	phone bool
+	bleed int
 }
 
 // ScrollbarOverview is an immutable, row-major miniature of the same content
@@ -81,6 +86,9 @@ func (s *ScrollbarControl) OnScroll(fn func(oldOffset, newOffset int)) { s.onScr
 // lowers the target with SetPointerTargetSize so a neighbouring control's
 // click cannot land on the bar. Remains parent-clipped.
 func (s *ScrollbarControl) PointerHitBounds(r Rect) Rect {
+	if s.phone {
+		return Rect{} // a finger scrolls the content; the thumb only shows where
+	}
 	// Do not extend over a collection's action column. Check the bound
 	// model here because a bar can be rebound when the page changes.
 	if s.direction == Vertical && s.scroll != nil && s.scroll.trailingControl {
@@ -114,8 +122,9 @@ func (s *ScrollbarControl) Measure(_ LayoutContext, cs Constraints) Size {
 }
 
 // Layout stores bounds and syncs viewport height to track height.
-func (s *ScrollbarControl) Layout(_ LayoutContext, r Rect) {
+func (s *ScrollbarControl) Layout(ctx LayoutContext, r Rect) {
 	s.SetBounds(r)
+	s.phone, s.bleed = ctx.Phone() && s.direction == Vertical, ctx.DockInset
 	_ = s.scroll
 	_ = r.H // viewport height is owned by the list; track uses Layout bounds
 }
@@ -133,7 +142,11 @@ func (s *ScrollbarControl) LayoutRight(ctx LayoutContext, area Rect, headerRows 
 func (s *ScrollbarControl) LayoutRightIf(ctx LayoutContext, area Rect, headerRows int, overflow bool) Rect {
 	header := min(max(0, headerRows), max(0, area.H))
 	track := Rect{}
-	if area.W > ScrollbarWidth && area.H > header && overflow {
+	if ctx.Phone() && ctx.DockInset > 0 && area.W > 0 && area.H > header && overflow {
+		// A phone shows it in the margin (Paint), so the content keeps its
+		// width and its edge whether it scrolls or not.
+		track = Rect{X: area.X + area.W - 1, Y: area.Y + header, W: 1, H: area.H - header}
+	} else if area.W > ScrollbarWidth && area.H > header && overflow {
 		area.W -= ScrollbarWidth
 		track = Rect{X: area.X + area.W, Y: area.Y + header, W: ScrollbarWidth, H: area.H - header}
 	}
@@ -164,6 +177,10 @@ func (s *ScrollbarControl) Paint(buf *surface.CellBuffer, originX, originY int, 
 		hoverBG = fallback.Color(ColorHover)
 	}
 	ox, oy := originX+r.X, originY+r.Y
+	if s.phone && s.tokens != nil {
+		s.paintPhone(buf, ox+r.W-1, oy, r.H, bg)
+		return
+	}
 	if !bg.IsDefault() {
 		FillRect(buf, 0, 0, Rect{X: ox, Y: oy, W: r.W, H: r.H}, cell.BlankCell(bg))
 	}
@@ -236,6 +253,21 @@ func (s *ScrollbarControl) Paint(buf *surface.CellBuffer, originX, originY int, 
 	}
 }
 
+// paintPhone lays the thumb over the content, as phones do: a content row
+// keeps its own color under it and gives it no column. On the margin of a
+// docked panel no content paints under it, so its whole column is set.
+func (s *ScrollbarControl) paintPhone(buf *surface.CellBuffer, x, y, h int, bg cell.Color) {
+	for row := range h {
+		if s.bleed > 0 {
+			buf.Set(x+s.bleed, y+row, PhoneScrollbarCell(s.scroll, h, row, s.tokens, bg))
+			continue
+		}
+		if thumb := PhoneScrollbarCell(s.scroll, h, row, s.tokens, buf.Get(x, y+row).BG); thumb.Char != ' ' {
+			buf.Set(x, y+row, thumb)
+		}
+	}
+}
+
 // Needed reports whether the scrollbar should occupy a column. On-demand
 // scrollbars stay hidden when content fits the viewport.
 func (s *ScrollbarControl) Needed() bool {
@@ -303,14 +335,11 @@ func (s *ScrollbarControl) Handle(ctx EventContext, evt Event) EventResult {
 			return EventResult{}
 		}
 		old := s.scroll.Offset()
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			s.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			s.scroll.ScrollBy(3)
-		default:
+		delta := evt.WheelDelta()
+		if delta == 0 {
 			return EventResult{}
 		}
+		s.scroll.ScrollBy(delta)
 		return EventResult{Handled: true, Invalidate: s.scrollInvalidation(old)}
 	}
 	return EventResult{}

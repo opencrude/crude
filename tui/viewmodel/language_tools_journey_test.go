@@ -29,7 +29,9 @@ func chooseMenuItem(t *testing.T, app *App, label string) {
 	if menu == nil {
 		t.Fatal("no menu is open")
 	}
-	for range menu.FlatItems {
+	// A menu that a finger opened has no cursor: the first Down selects
+	// the first row.
+	for range len(menu.FlatItems) + 1 {
 		if i, j, ok := menu.FlatItemAt(menu.Cursor); ok && menu.Sections[i].Items[j].Label == label {
 			rowJourneyKey(t, app, tea.KeyEnter)
 			return

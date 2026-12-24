@@ -43,6 +43,18 @@ func ScrollbarCellState(scroll *ScrollModel, trackH, trackRow int, tokens *Token
 	return cell.NewCell(ch, fg, bg, 0)
 }
 
+// PhoneScrollbarCell returns one row of a phone's scroll position: a quiet
+// thumb without a track, as phones show, and blank where the thumb is not.
+func PhoneScrollbarCell(scroll *ScrollModel, trackH, trackRow int, tokens *TokenSet, bg cell.Color) cell.Cell {
+	if scroll == nil || tokens == nil || scroll.MaxOffset() <= 0 {
+		return cell.BlankCell(bg)
+	}
+	if top, h := scroll.ThumbBounds(trackH); trackRow < top || trackRow >= top+h {
+		return cell.BlankCell(bg)
+	}
+	return cell.NewCell('┃', tokens.Color(ColorBorder), bg, 0)
+}
+
 // PaintScrollbarCell writes one track/thumb cell at (x,y).
 func PaintScrollbarCell(buf *surface.CellBuffer, x, y int, scroll *ScrollModel, trackH, trackRow int, tokens *TokenSet, bg cell.Color) {
 	if buf == nil {

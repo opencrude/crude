@@ -102,7 +102,11 @@ func (v *View) paintScrollbar(buf *surface.CellBuffer, x, y int, end bool) {
 	v.bar.SetViewport(v.height)
 	v.bar.ScrollTo(offset)
 	for row := range v.height {
-		buf.Set(x, y+row, ui.ScrollbarCellState(v.bar, v.height, row, v.tokens, v.pal.bg, v.pointer.scrollbar))
+		c := ui.ScrollbarCellState(v.bar, v.height, row, v.tokens, v.pal.bg, v.pointer.scrollbar)
+		if v.phone {
+			c = ui.PhoneScrollbarCell(v.bar, v.height, row, v.tokens, v.pal.bg)
+		}
+		buf.Set(x, y+row, c)
 	}
 }
 func (v *View) scrollMeasured(y int) bool {

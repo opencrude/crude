@@ -13,6 +13,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/types/statuscenter"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -20,6 +21,7 @@ type remoteSessionReadyMsg struct {
 	owner     shellport.Workspace
 	sequence  uint64
 	result    *workspace.NewSessionResult
+	local     *workspace.SessionLifecycleResult
 	sessionID string
 	forked    bool
 	// imported names the agent program of an imported session.
@@ -47,6 +49,7 @@ func (m *App) sessionLifecycleBusy(start func() tea.Cmd) (busy, kept bool) {
 		return false, false
 	}
 	if m.errand.ensureInFlight && !m.workspaces.attachPending {
+		m.sessions.noteSessionRequested()
 		m.sessions.lifecycleAfterErrand = start
 		return true, true
 	}
@@ -65,20 +68,7 @@ func (m *App) openPlanDestination(plan planSettledMsg) tea.Cmd {
 		}
 		return nil
 	}
-	m.sessions.lifecycleSequence++
-	sequence, owner := m.sessions.lifecycleSequence, m.ws
-	plan.sequence = sequence
-	m.sessions.lifecyclePending = true
-	return func() tea.Msg {
-		id := plan.settle.DestinationSessionID
-		var result *workspace.NewSessionResult
-		if id == "" {
-			result = owner.NewAgentSession()
-		} else {
-			result = owner.OpenAgentSession(id)
-		}
-		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: result, sessionID: id, plan: &plan}
-	}
+	return m.sessionCommand(remoteSessionReadyMsg{sessionID: plan.settle.DestinationSessionID, plan: &plan})
 }
 
 func (m *App) remoteSessionCommand(sessionID string) tea.Cmd {
@@ -97,41 +87,93 @@ func (m *App) remoteLifecycleCommand(sessionID string, request newAgentRequest) 
 
 func (m *App) startRemoteLifecycle(sessionID string, request newAgentRequest, destination paneMenuOwner) tea.Cmd {
 	if busy, kept := m.sessionLifecycleBusy(func() tea.Cmd { return m.startRemoteLifecycle(sessionID, request, destination) }); busy {
-		if kept {
-			m.sessions.noteSessionRequested()
-		} else {
+		if !kept {
 			// Never drop a click silently: the open in progress is visible.
 			m.Feedback.NotifyInfo("A session is already starting. Wait until it opens.")
 		}
 		return nil
 	}
-	m.sessions.noteSessionRequested()
+	return m.sessionCommand(remoteSessionReadyMsg{sessionID: sessionID, newAgent: request, destination: destination})
+}
+
+// sessionCommand owns one lifecycle slot through publication. A connected
+// core installs on its actor. A local shell must install on Update instead.
+func (m *App) sessionCommand(msg remoteSessionReadyMsg) tea.Cmd {
 	m.sessions.lifecycleSequence++
-	sequence, owner := m.sessions.lifecycleSequence, m.ws
 	m.sessions.lifecyclePending = true
-	if log := owner.Logger(); log != nil {
-		log.Info("SESSION", "open_requested", "sequence", sequence, "new", sessionID == "")
+	msg.sequence, msg.owner = m.sessions.lifecycleSequence, m.ws
+	if msg.plan != nil {
+		msg.plan.sequence = msg.sequence
 	}
-	return func() tea.Msg {
-		var result *workspace.NewSessionResult
-		if sessionID == "" {
-			result = newAgentSession(owner, request)
-		} else {
-			id := sessionID
-			if id == "last" || id == "true" {
-				metas := owner.ListSessions()
-				if len(metas) == 0 {
-					result = &workspace.NewSessionResult{Error: "No saved session is available in this project."}
-				} else {
-					id = metas[0].ID
-				}
-			}
-			if result == nil {
-				result = owner.OpenAgentSession(id)
-			}
+	if !msg.errand {
+		m.sessions.noteSessionRequested()
+		if log := msg.owner.Logger(); log != nil {
+			log.Info("SESSION", "open_requested", "sequence", msg.sequence, "new", msg.sessionID == "")
 		}
-		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: result, sessionID: sessionID, newAgent: request, destination: destination}
 	}
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		id := msg.sessionID
+		if !msg.forked && msg.plan == nil && (id == "last" || id == "true") {
+			metas := msg.owner.ListSessions()
+			if len(metas) == 0 {
+				msg.result = &workspace.NewSessionResult{Error: "No saved session is available in this project."}
+				return msg
+			}
+			id = metas[0].ID
+		}
+		if local := shellport.LocalSessionOwner(msg.owner); local != nil && !msg.newAgent.incognito {
+			if err := local.EnsureSessionResources(ctx); err != nil {
+				msg.result = &workspace.NewSessionResult{Error: err.Error()}
+				return msg
+			}
+			return localSessionPreparedMsg{msg, id}
+		}
+		switch {
+		case msg.errand:
+			msg.result = msg.owner.EnsureErrandSession()
+		case msg.forked:
+			msg.result = msg.owner.ForkAgentSession(id)
+		case id != "":
+			msg.result = msg.owner.OpenAgentSession(id)
+		default:
+			msg.result = newAgentSession(msg.owner, msg.newAgent)
+		}
+		return msg
+	})
+}
+
+type localSessionPreparedMsg struct {
+	remoteSessionReadyMsg
+	id string
+}
+
+func (m *App) openLocalSession(prepared localSessionPreparedMsg) tea.Cmd {
+	msg := prepared.remoteSessionReadyMsg
+	if msg.owner != m.ws || msg.sequence != m.sessions.lifecycleSequence || !m.sessions.lifecyclePending ||
+		m.sessions.localOpening != nil || m.asyncIOStopped.Load() {
+		return nil
+	}
+	local := shellport.LocalSessionOwner(msg.owner)
+	var op *workspace.InvocationLifecycleOperation
+	var err error
+	switch {
+	case msg.errand:
+		op, err = local.PrepareErrandSession()
+	case msg.forked:
+		op, err = local.PrepareInvocationFork(prepared.id)
+	default:
+		op, err = local.PrepareInvocationSession(prepared.id, workspace.InvocationSelection{MainAgent: msg.newAgent.role})
+	}
+	if err != nil {
+		msg.result = local.ApplyAgentSession(workspace.SessionLifecycleResult{Err: err})
+		return m.applyRemoteSession(msg)
+	}
+	msg.local = new(workspace.SessionLifecycleResult)
+	m.sessions.localOpening = msg.local
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		*msg.local = op.Run(ctx)
+		return msg
+	})
 }
 
 // forkSessionCommand continues the selected conversation in a new session, in
@@ -154,18 +196,14 @@ func (m *App) forkSession(id string) tea.Cmd {
 		}
 		return nil
 	}
-	m.sessions.lifecycleSequence++
-	sequence, owner := m.sessions.lifecycleSequence, m.ws
-	m.sessions.lifecyclePending = true
-	return func() tea.Msg {
-		return remoteSessionReadyMsg{owner: owner, sequence: sequence, result: owner.ForkAgentSession(id), sessionID: id, forked: true}
-	}
+	return m.sessionCommand(remoteSessionReadyMsg{sessionID: id, forked: true})
 }
 
 // noteSessionRequested starts the wait that userSessionStarting reports.
 func (s *sessionsFeature) noteSessionRequested() {
 	if s.requestedAt.IsZero() {
 		s.requestedAt = time.Now()
+		s.waitNoticed = false
 	}
 }
 
@@ -184,16 +222,23 @@ func (m *App) noticeSlowSessionStart(now time.Time) {
 		return
 	}
 	if m.sessions.requestedAt.IsZero() || now.Sub(m.sessions.requestedAt) < time.Second ||
-		m.sessions.waitNoticed == m.sessions.lifecycleSequence || m.launcherHostVisible() {
+		m.sessions.waitNoticed || m.launcherHostVisible() {
 		return
 	}
-	m.sessions.waitNoticed = m.sessions.lifecycleSequence
+	m.sessions.waitNoticed = true
 	m.Feedback.NotifyInfo("Starting the session…")
 }
 
 func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 	if msg.owner != m.ws || msg.sequence != m.sessions.lifecycleSequence {
 		return nil
+	}
+	if msg.local != nil {
+		if m.sessions.localOpening != msg.local || m.asyncIOStopped.Load() {
+			return nil
+		}
+		m.sessions.localOpening = nil
+		msg.result = shellport.LocalSessionOwner(msg.owner).ApplyAgentSession(*msg.local)
 	}
 	if !msg.errand {
 		if log := msg.owner.Logger(); log != nil && !m.sessions.requestedAt.IsZero() {
@@ -243,6 +288,9 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			if msg.newAgent.incognito {
 				issue.Summary = "Crude could not start the new Incognito agent."
 			}
+			if msg.newAgent.draft != nil {
+				issue.Summary += " Your prompt moves to the next agent that you start."
+			}
 			if msg.result != nil {
 				issue.Detail = msg.result.Error
 				switch {
@@ -283,6 +331,10 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			m.showAccountRecovery(msg.sessionID, msg.result.Error)
 			return nil
 		}
+		if msg.sessionID == "" && msg.result != nil && shellport.LocalSessionOwner(msg.owner) != nil {
+			m.showOperationFailure("Session could not be created", msg.result.Error)
+			return nil
+		}
 		issue := statuscenter.OperationIssue{Title: "Session could not be opened"}
 		if msg.result != nil {
 			issue.Detail = msg.result.Error
@@ -290,9 +342,16 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		m.presentOperationIssue(issue)
 		return nil
 	}
+	msg.newAgent.draft.deliver(msg.result.OrchID)
 	m.receiveOrchestrator(msg.result.OrchID, msg.destination)
+	if msg.local != nil && m.Feedback != nil {
+		if err := msg.owner.LastRegistryError(); err != nil {
+			m.Feedback.NotifyErrorDetail(usertext.Join("The session is open. Crude could not update the session list", usertext.Reason(err)), usertext.Detail(err))
+		}
+	}
+	m.runDetachedAsyncCmd(m.placeCarriedDraft())
 	if msg.newAgent.incognito {
-		m.reportNewIncognito()
+		m.reportIncognito()
 	}
 	if !msg.forked && msg.sessionID != "" && m.ActiveSession != nil && m.ActiveSession.SessionID == msg.sessionID {
 		if err := m.ActiveSessionConnectionIssue(); err != nil {
@@ -594,7 +653,7 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 	m.reportViewMemoryLoadError()
 	m.applyEditorSettings(m.ws.LoadAppSettings().Editor)
 	m.applySuggestionSettings(m.ws.LoadAppSettings().Prediction)
-	m.applyTextDirectionSettings(m.ws.LoadAppSettings())
+	m.applyReadingSettings(m.ws.LoadAppSettings())
 	m.ws.(shellport.Replica).StartReplica()
 	for _, issue := range m.ws.TakeStartupIssues() {
 		m.presentOperationIssue(issue)

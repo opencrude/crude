@@ -70,6 +70,7 @@ type View struct {
 	// The content area: width columns from x, height rows. pad is the
 	// blank margin on each side.
 	width, height, pad int
+	phone              bool // the text stands on the phone margins (Layout)
 
 	top viewPos
 	// caret is the caret offset of the last frame; a change scrolls the
@@ -79,14 +80,17 @@ type View struct {
 	// goal is the column that vertical motion keeps, or -1.
 	goal int
 
-	blink                          ui.CursorBlinkState
-	pointer                        pointerState
-	bar                            *ui.ScrollModel
-	measure                        rowMeasures
-	placed                         []*ui.Picture
-	cellLinks                      map[string]*cell.Link
-	graphics                       ui.ImageGraphics
+	blink     ui.CursorBlinkState
+	pointer   pointerState
+	bar       *ui.ScrollModel
+	measure   rowMeasures
+	placed    []*ui.Picture
+	cellLinks map[string]*cell.Link
+	graphics  ui.ImageGraphics
+	// shownMatch finds the matches of the open search for Paint, or is nil.
+	shownMatch                     func(start, end int) (found, current bool)
 	loading, pending, caretVisible bool
+	place                          ui.ReadingPlace // through changes of size (resize)
 	paintedTop                     viewPos
 	paintedCaret, paintedY         int
 	frame                          int
@@ -116,6 +120,7 @@ type blockLayout struct {
 	// pending is set when a picture was still being drawn.
 	pending    bool
 	waiting    []string
+	progress   pictureProgress
 	picVersion uint64
 }
 
@@ -271,7 +276,13 @@ func (v *View) NeedsFrame() bool { return v.loading && !v.Bounds().Empty() }
 func (v *View) PicturesPending() bool { return v.pending && !v.Bounds().Empty() }
 
 // Close stops picture work.
-func (v *View) Close() { v.pics.close(); v.loading, v.pending = false, false }
+func (v *View) Close() {
+	v.pics.close()
+	v.pics.source = nil
+	v.dropLayouts()
+	v.placed = nil
+	v.loading, v.pending = false, false
+}
 
 func (v *View) palette() *palette {
 	key := paletteKey{tokens: v.tokens, version: v.tokens.ColorVersion, nerd: v.tokens.NerdFont(), direction: bidi.Generation(), width: rendering.WidthProfileGeneration()}
@@ -470,9 +481,14 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 	if i < v.tree.Len() {
 		node = v.tree.Block(i)
 	}
+	var progress pictureProgress
+	if l != nil {
+		progress = l.progress
+	}
 	c := layoutCtx{src: v.src, graphics: key.graphics, headings: v.headings, scratch: v.scratch, base: base, width: v.width, height: v.height, pal: pal,
-		revealLo: -2, revealHi: -2, caretLo: lo, caretHi: hi, pics: v.pics.lookup, typst: v.syntax == Typst,
+		revealLo: -2, revealHi: -2, caretLo: lo, caretHi: hi, typst: v.syntax == Typst,
 		source: v.syntax == Source, lexer: v.lexer, line: key.line, gutter: key.gutter}
+	c.pics = func(req pictureRequest) pictureResult { return v.pics.measure(req, &progress) }
 	if c.typst && node != nil {
 		c.preamble = v.windowRules + v.tree.Preamble(i)
 	}
@@ -499,6 +515,9 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 	v.scratch = c.scratch
 	l = &blockLayout{node: node, gap: gap, end: end - base, key: key, caretDependent: c.caretDependent, exactCaret: c.exactCaret,
 		rows: rows, pending: c.pending, waiting: c.waiting, picVersion: v.pics.version}
+	if c.pending {
+		l.progress = progress
+	}
 	l.ordered = len(rows) > 32 && orderedStops(rows)
 	if l.ordered && !l.exactCaret && l.caretDependent && !l.pending {
 		l.paragraphs = c.paragraphs
@@ -753,34 +772,62 @@ func (v *View) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-// Layout sets the text width and brings the view up to date.
-func (v *View) Layout(_ ui.LayoutContext, r ui.Rect) {
+// Layout sets the text width and brings the view up to date. A phone puts
+// the text on its margins; the scrollbar sits in the right one.
+func (v *View) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	v.SetBounds(r)
 	pad, inner := ui.ContentInset(r.W-ui.ScrollbarWidth, v.tokens.PadLR())
 	if inner < 24 {
 		pad = 0
 	}
 	w := max(1, r.W-2*pad-ui.ScrollbarWidth)
-	if w != v.width || r.H != v.height {
-		_, paged := v.window()
-		keep := paged && v.tree != nil && v.rev == v.ed.Revision() && !v.forceReveal
-		var top int
-		if keep && v.atFileEnd {
-			top = len(v.src)
-		} else if keep {
-			top = v.TopOffset()
-		}
-		v.width, v.height = w, max(1, r.H)
-		v.dropLayouts()
-		if keep {
-			v.top, _ = v.caretPos(top)
-			v.clampBottom()
-		} else {
-			v.RevealCaret()
-		}
+	v.phone = ctx.Phone() && r.W > 4*ui.PhoneMargin
+	if v.phone {
+		pad = ui.PhoneMargin
+		w = r.W - 2*pad
 	}
+	placed := v.resize(w, max(1, r.H)) || v.ready() && v.tree != nil && v.place.Holds(v.reading())
 	v.pad = pad
 	v.prepare()
+	if placed && v.ready() && v.tree != nil {
+		v.place.Settle(v.reading())
+	}
+}
+
+// reading is where the view stands in the text.
+func (v *View) reading() ui.Reading {
+	_, _, caret := v.selection()
+	return ui.Reading{Top: v.top.block, Row: v.top.row, Left: int(v.winStart) + v.TopOffset(), Caret: [2]int{int(v.winStart) + caret, 0}, Revision: v.rev}
+}
+
+// resize gives the view a new size. The same text stays at the top, and a
+// caret that was in view stays in view.
+func (v *View) resize(w, h int) bool {
+	if w == v.width && h == v.height {
+		return false
+	}
+	if v.width <= 0 || !v.ready() || v.tree == nil || v.rev != v.ed.Revision() || v.forceReveal {
+		v.width, v.height = w, h
+		v.dropLayouts()
+		v.RevealCaret()
+		return false
+	}
+	_, paged := v.window()
+	end := paged && v.atFileEnd
+	home, reveal, same := v.place.Resize(v.reading(), v.caretVisible, v.width, v.height, w, h)
+	v.width, v.height = w, h
+	v.dropLayouts()
+	switch {
+	case end:
+		v.top, _ = v.caretPos(len(v.src))
+	case same:
+		v.top = viewPos{block: home.Top, row: home.Row}
+	default:
+		v.top, _ = v.caretPos(min(max(0, home.Left-int(v.winStart)), len(v.src)))
+	}
+	v.clampBottom()
+	v.forceReveal = reveal
+	return true
 }
 
 // AcceptsText marks the view as a text target for touch and keyboard focus.
@@ -815,7 +862,9 @@ func (v *View) Semantics() ui.Semantics {
 // scrollbar.
 func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	v.loading, v.pending, v.caretVisible, v.frame = false, false, false, ctx.Frame
+	clear(v.placed)
 	v.placed = v.placed[:0]
+	defer v.pics.finishFrame()
 	b := v.Bounds()
 	if b.Empty() || buf == nil {
 		return
@@ -827,6 +876,10 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	}
 	v.prepare()
 	v.graphics = ctx.Images
+	v.shownMatch = nil
+	if ed, ok := v.ed.(textsource.Searched); ok {
+		v.shownMatch = ed.ShownMatches()
+	}
 	lo, hi, caret := v.selection()
 	x0, y0 := ox+b.X+v.pad, oy+b.Y
 	atEnd := false
@@ -860,13 +913,25 @@ func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 			break
 		}
 	}
-	if ctx.Focused && v.caretVisible && lo == hi && caretY >= 0 && caretX >= ox+b.X && caretX < x0+v.width+v.pad && v.blink.Visible(ctx.Frame) {
+	if ctx.Caret() && v.caretVisible && lo == hi && caretY >= 0 && caretX >= ox+b.X && caretX < x0+v.width+v.pad && v.blink.Visible(ctx.Frame) {
 		if caretY+1 >= y0+v.height || !v.paintRasterCursor(buf, caretX, caretY, caretRow, ccol) {
 			ui.PaintBlockCursor(buf, caretX, caretY, pal.cursor, pal.bg)
 		}
 	}
 	v.atFileEnd = atEnd && v.winStart+int64(len(v.src)) == v.docLen()
 	v.paintScrollbar(buf, ox+b.X+b.W-1, y0, atEnd)
+}
+
+// matchFill is the fill of a cell that shows part of a search match.
+func (v *View) matchFill(base int32, c *vcell) (cell.Color, bool) {
+	if v.shownMatch == nil || c.src < 0 || c.end <= c.src {
+		return cell.NoColor, false
+	}
+	found, current := v.shownMatch(int(base+c.src), int(base+c.end))
+	if !found {
+		return cell.NoColor, false
+	}
+	return v.tokens.FindMatchFill(current), true
 }
 
 // paintRow paints one row at x, y.
@@ -877,16 +942,18 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 			v.paintSizedText(buf, x, y, r, base, lo, hi)
 			return
 		}
-		if v.graphics.Native(h.pic) {
-			v.paintHeading(buf, x, y, r, base, lo, hi)
+		if pic := h.pic.Visible(); v.graphics.Native(pic) {
+			v.paintHeading(buf, x, y, r, pic, base, lo, hi)
 			return
 		}
 		if h.lower {
 			return
 		}
 	}
+	leading := 0
 	if r.filled {
-		ui.FillRect(buf, 0, 0, ui.Rect{X: x + r.leading(), Y: y, W: v.width - r.leading(), H: 1}, cell.BlankCell(r.fill))
+		leading = r.leading()
+		ui.FillRect(buf, 0, 0, ui.Rect{X: x + leading, Y: y, W: v.width - leading, H: 1}, cell.BlankCell(r.fill))
 	}
 	col := 0
 	for i := range r.cells {
@@ -899,15 +966,23 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 			break
 		}
 		bg := c.bg
-		if bg.IsDefault() && r.filled && col >= r.leading() {
+		if bg.IsDefault() && r.filled && col >= leading {
 			bg = r.fill
 		}
 		if bg.IsDefault() {
 			bg = pal.bg
 		}
 		selected := lo < hi && c.src >= 0 && c.end > c.src && base+c.src < hi && base+c.end > lo
+		fg := c.fg
+		if fg.IsDefault() {
+			fg = pal.fg
+		}
 		if selected {
-			bg = pal.selBg
+			fg, bg = pal.selFg, pal.selBg
+		} else if v.shownMatch != nil {
+			if match, found := v.matchFill(base, c); found {
+				fg, bg = cell.ContrastInk(match), match
+			}
 		}
 		if c.loading {
 			v.paintTide(buf, x+col, y, w, bg)
@@ -915,20 +990,14 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 			continue
 		}
 		if c.pic != nil {
-			native := v.graphics.Native(c.pic)
-			c.pic.PaintRow(buf, x+col, y, int(c.picRow), w, native, bg)
-			if native && (len(v.placed) == 0 || v.placed[len(v.placed)-1] != c.pic) {
-				v.placed = append(v.placed, c.pic)
+			pic := c.pic.Visible()
+			native := v.graphics.Native(pic)
+			pic.PaintRow(buf, x+col, y, int(c.picRow), w, native, bg)
+			if native && (len(v.placed) == 0 || v.placed[len(v.placed)-1] != pic) {
+				v.placed = append(v.placed, pic)
 			}
 			col += w
 			continue
-		}
-		fg := c.fg
-		if fg.IsDefault() {
-			fg = pal.fg
-		}
-		if selected {
-			fg = pal.selFg
 		}
 		out := cell.NewClusterCell(c.text, w, fg, bg, c.attr)
 		if c.link != "" {

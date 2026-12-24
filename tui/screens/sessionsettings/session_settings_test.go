@@ -237,7 +237,7 @@ func TestDefaultAgentUsesTheExistingNavigationPicker(t *testing.T) {
 		t.Fatal("Default agent opened an inline dropdown instead of the existing picker page")
 	}
 	host.Paint(buf)
-	if !bufferContains(buf, "Session Settings · Default agent") || !bufferContains(buf, "Filter agents") {
+	if !bufferContains(buf, "Session Settings · Default agent") || !bufferContains(buf, "Search agents") {
 		t.Fatal("Default agent picker lost the shared breadcrumb/filter presentation")
 	}
 	for _, item := range s.modelList.Items() {
@@ -654,7 +654,7 @@ func TestShortDeckModelPickerKeepsSelectionFilterAndBack(t *testing.T) {
 		host.Resize(37, h)
 		buf := surface.NewCellBuffer(37, h)
 		host.Paint(buf)
-		if !bufferContains(buf, "gpt-6.3-astra") || !bufferContains(buf, "Aud") || !bufferContains(buf, "Back") || !bufferContains(buf, "Filter") {
+		if !bufferContains(buf, "gpt-6.3-astra") || !bufferContains(buf, "Aud") || !bufferContains(buf, "Back") || !bufferContains(buf, "Search models") {
 			t.Fatalf("deck height %d lost controls or selection:\n%s", h, bufferString(buf))
 		}
 	}
@@ -748,18 +748,18 @@ func TestRootPaintsAlignedModelThenProvider(t *testing.T) {
 	}
 	main := rowContaining(buf, "Main Agent")
 	craft := rowContaining(buf, "Crafter")
-	multi := rowContaining(buf, "Multi Agent")
+	multi := rowContaining(buf, "Use sub-agents")
 	if main == "" || craft == "" || multi == "" {
 		t.Fatalf("missing rows:\n%s", plain)
 	}
 	if strings.Contains(plain, "Multi-agent") {
-		t.Fatalf("label must be Multi Agent, not hyphenated:\n%s", plain)
+		t.Fatalf("label must be Use sub-agents, not hyphenated:\n%s", plain)
 	}
-	if strings.Index(plain, "Crafter") > strings.Index(plain, "Multi Agent") {
+	if strings.Index(plain, "Crafter") > strings.Index(plain, "Use sub-agents") {
 		t.Fatalf("multi agent must follow the agent list:\n%s", plain)
 	}
-	if colOf(main, "Main Agent") != colOf(multi, "Multi Agent") {
-		t.Fatalf("multi agent label col=%d, main agent col=%d\n%s", colOf(multi, "Multi Agent"), colOf(main, "Main Agent"), plain)
+	if colOf(main, "Main Agent") != colOf(multi, "Use sub-agents") {
+		t.Fatalf("multi agent label col=%d, main agent col=%d\n%s", colOf(multi, "Use sub-agents"), colOf(main, "Main Agent"), plain)
 	}
 	if colOf(main, "deepseek-v4-flash") != colOf(craft, "glm-5.1-precision") {
 		t.Fatalf("model columns misaligned: main=%d crafter=%d\n%s\n%s", colOf(main, "deepseek-v4-flash"), colOf(craft, "glm-5.1-precision"), main, craft)
@@ -852,7 +852,7 @@ func TestRolePageTextEditorJoinsValueColumn(t *testing.T) {
 	plain := bufferString(buf)
 	// The default compaction percent renders as the value of the compact
 	// single-line editor row.
-	compaction := rowContaining(buf, "Compact context at")
+	compaction := rowContaining(buf, "Summarize a chat at")
 	provider := rowContaining(buf, "Account")
 	if compaction == "" || provider == "" {
 		t.Fatalf("missing role rows:\n%s", plain)
@@ -1036,7 +1036,7 @@ func TestMultiAgentControlAlignsUnderModelColumn(t *testing.T) {
 		if colOfPos(buf, y, "Main Agent") >= 0 && mainY < 0 {
 			mainY = y
 		}
-		if colOfPos(buf, y, "Multi Agent") >= 0 && multiY < 0 {
+		if colOfPos(buf, y, "Use sub-agents") >= 0 && multiY < 0 {
 			multiY = y
 		}
 	}
@@ -1049,7 +1049,7 @@ func TestMultiAgentControlAlignsUnderModelColumn(t *testing.T) {
 		t.Fatalf("model col=%d ctrl col=%d", modelCol, ctrlCol)
 	}
 	if modelCol != ctrlCol {
-		t.Fatalf("Multi Agent control col=%d, want model col=%d", ctrlCol, modelCol)
+		t.Fatalf("Use sub-agents control col=%d, want model col=%d", ctrlCol, modelCol)
 	}
 	// The inherit text must stay in the last column (right of the control).
 	inh := colOfPos(buf, multiY, "inherited from workspace")

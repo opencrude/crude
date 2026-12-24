@@ -22,6 +22,10 @@ var nextRendererSourceID atomic.Uint64
 type SubPaneContentFn func(paneID string, width, maxH, spinFrame int, expanded bool) []SubPaneLine
 
 type Renderer struct {
+	// pad is the shell's side padding (SetContentPad), used once padSet.
+	pad        int
+	padSet     bool
+	phone      bool // SetPhone
 	vl         itemList
 	extScroll  *ui.ScrollModel
 	paneScroll *ui.ScrollModel
@@ -51,7 +55,7 @@ type Renderer struct {
 	// the messages that named images, mapped to whether one was still being
 	// prepared; only they render again when pictures change.
 	pictures        PictureSource
-	pictureMessages map[string]bool
+	pictureMessages map[string]pictureMessage
 
 	lastScrollbarW   int
 	subPaneContentFn SubPaneContentFn
@@ -72,11 +76,18 @@ type Renderer struct {
 	// expanded records user-expanded messages; the absence of an ID means the
 	// deterministic default applies (see disclosure.go). Disclosure is TUI
 	// presentation state only: never persisted.
-	expanded         map[string]bool
-	activityMessages map[string]*conversation.ChatMessage   // transient batch children, keyed by stable call ID
-	activityParents  map[string]string                      // leaf ID to its retained group
-	revealMessage    string                                 // explicit jump, applied with final render geometry
-	activityBatches  map[string][]*conversation.ChatMessage // rebuilt only when the canonical batch changes
+	expanded map[string]bool
+	// brief is the compact view (brief.go). working says the agent runs a
+	// turn, foldHeld that the reader is still in the turn that just ended,
+	// and foldLimit is the flat row before which finished work is folded.
+	brief, working, foldHeld bool
+	foldLimit                int
+	hold                     *heldRow                               // an item the next export keeps in place
+	search                   foldSearch                             // opens the folds that hold a match (fold_search.go)
+	activityMessages         map[string]*conversation.ChatMessage   // transient batch children, keyed by stable call ID
+	activityParents          map[string]string                      // leaf ID to its retained group
+	revealMessage            string                                 // explicit jump, applied with final render geometry
+	activityBatches          map[string][]*conversation.ChatMessage // rebuilt only when the canonical batch changes
 	// eligibility memoizes activityEligible per retained message. Grouping is
 	// rederived on every source sync, but a settled result's payload verdict
 	// is immutable, so dense transcripts must not reparse it per event.
@@ -87,26 +98,26 @@ type Renderer struct {
 	// Retained activity build state (see syncActivityItems): the canonical
 	// list it was built from, the flattened rows with each canonical row's
 	// start, each item's first flat row, and the recent-round window start.
-	activityCanon        []*conversation.ChatMessage
-	activityFlat         []*conversation.ChatMessage
-	activityFlatStart    []int
-	activityItemStart    []int
-	activityParallel     map[string]bool
-	activityRecentStart  int
-	activityRecentRounds map[string]bool
-	activityRoundFirst   map[string]int
-	commandOrigins       map[string]commandOrigin
-	commandSettlements   map[string]commandSettlement
-	commandRefs          map[string][]string
-	exportSnapshot       MessageRowsSnapshot
-	exportHeights        []int // reused scratch: heights of dirty items before render
-	exportRevision       uint64
-	exportWidth          int
-	exportScrollbarW     int
-	exportGeneration     uint64
-	exportScrollY        int
-	exportViewportH      int
-	lazyWidthReflow      bool
+	activityCanon          []*conversation.ChatMessage
+	activityFlat           []*conversation.ChatMessage
+	activityFlatStart      []int
+	activityItemStart      []int
+	activityParallel       map[string]bool
+	activityRecentStart    int
+	activityRecentRounds   map[string]bool
+	activityRoundFirst     map[string]int
+	commandOrigins         map[string]commandOrigin
+	commandSettlements     map[string]commandSettlement
+	commandRefs            map[string][]string
+	exportSnapshot         MessageRowsSnapshot
+	exportStructureChanged bool // activity identities changed since the last export
+	exportRevision         uint64
+	exportWidth            int
+	exportScrollbarW       int
+	exportGeneration       uint64
+	exportScrollY          int
+	exportViewportH        int
+	lazyWidthReflow        bool
 	// materializing is set while offscreen items still await their first
 	// render at this width; each export advances them within a time budget.
 	materializing  bool
@@ -223,14 +234,11 @@ func (r *Renderer) ScrollToTop() {
 }
 
 func (r *Renderer) syncScrollToVL() {
-	off := r.vl.ScrollY()
-	auto := true
 	if scroll := r.authoritativeScroll(); scroll != nil {
-		off = scroll.Offset()
-		auto = scroll.AutoScroll()
+		r.vl.ScrollTo(scroll.Offset())
+	} else {
+		r.vl.ClampScroll()
 	}
-	r.vl.ScrollTo(off)
-	_ = auto
 }
 
 func (r *Renderer) syncScrollFromVL() {
@@ -368,12 +376,17 @@ func (r *Renderer) invalidatePictureMessages(pendingOnly bool) bool {
 		return false
 	}
 	changed := false
-	for id, pending := range r.pictureMessages {
+	for id, state := range r.pictureMessages {
 		msg := r.MessageByID(id)
 		if msg == nil {
 			delete(r.pictureMessages, id)
-		} else if pending || !pendingOnly {
-			delete(r.pictureMessages, id)
+		} else if state.pending || !pendingOnly {
+			if pendingOnly {
+				state.pending = false
+				r.pictureMessages[id] = state
+			} else {
+				delete(r.pictureMessages, id)
+			}
 			if r.streamCache.id == id {
 				r.streamCache = streamBodyCache{}
 			}
@@ -388,36 +401,74 @@ func (r *Renderer) invalidatePictureMessages(pendingOnly bool) bool {
 }
 
 // notePictures records a message that named images.
-func (r *Renderer) notePictures(id string, pending bool) {
+func (r *Renderer) notePictures(id string, state pictureMessage) {
 	if r.pictureMessages == nil {
-		r.pictureMessages = make(map[string]bool)
+		r.pictureMessages = make(map[string]pictureMessage)
 	}
-	r.pictureMessages[id] = pending
+	if !state.pending {
+		state.layout = nil
+	}
+	r.pictureMessages[id] = state
 }
 
 func (r *Renderer) SetSize(w, h int) {
 	w = max(0, w)
 	h = max(0, h)
 	if r.width != w {
-		if r.exportSnapshot.Generation != 0 {
-			r.lazyWidthReflow = true
-		}
-		for i := range r.sync.Messages {
-			r.sync.Messages[i].CachedLines = nil
-		}
-		r.streamCache = streamBodyCache{}
-		r.thought = thoughtBody{}
-		// Renderers are keyed by width. Keep the last few, so that a pane
-		// that toggles between two widths does not build them again.
-		if len(r.mdRenderers) >= 4 {
-			r.mdRenderers = nil
-		}
-		r.vl.InvalidateHeights()
-		r.vl.InvalidateAll()
+		r.invalidateGeometry()
 	}
 	r.width = w
 	r.height = h
 	r.vl.SetViewport(r.chatAreaHeight)
+}
+
+// SetContentPad sets the side padding of the chat, which the shell owns:
+// the theme's, or the phone margin on a phone. Text wraps inside it.
+func (r *Renderer) SetContentPad(pad int) {
+	pad = max(0, pad)
+	if r.padSet && r.pad == pad {
+		return
+	}
+	r.pad, r.padSet = pad, true
+	r.invalidateGeometry()
+}
+
+// SetPhone lays the chat out for a finger on a phone: the scrollbar stands in
+// the side margin, so text keeps its width when the chat gets longer than the
+// screen, and each opened call has a row of space to be tapped.
+func (r *Renderer) SetPhone(phone bool) {
+	if r.phone != phone {
+		r.phone = phone
+		r.invalidateGeometry()
+	}
+}
+
+// contentPad is the side padding of the chat: SetContentPad's, else the
+// theme's.
+func (r *Renderer) contentPad() int {
+	if r.padSet {
+		return r.pad
+	}
+	return max(0, r.theme.Spacing.PadLR)
+}
+
+// invalidateGeometry drops everything laid out for the old text width.
+func (r *Renderer) invalidateGeometry() {
+	if r.exportSnapshot.Generation != 0 {
+		r.lazyWidthReflow = true
+	}
+	for i := range r.sync.Messages {
+		r.sync.Messages[i].CachedLines = nil
+	}
+	r.streamCache = streamBodyCache{}
+	r.thought = thoughtBody{}
+	// Renderers are keyed by width. Keep the last few, so that a pane
+	// that toggles between two widths does not build them again.
+	if len(r.mdRenderers) >= 4 {
+		r.mdRenderers = nil
+	}
+	r.vl.InvalidateHeights()
+	r.vl.InvalidateAll()
 }
 
 func (r *Renderer) SetChatAreaBounds(top, height int) {
@@ -820,6 +871,7 @@ func (r *Renderer) RemoveActiveThinking() string {
 		if msg.Role == conversation.RoleThinking && msg.ThinkingActive {
 			content = msg.Content
 			delete(r.sync.MsgByID, msg.InternalID)
+			delete(r.pictureMessages, msg.InternalID)
 			continue
 		}
 		keep = append(keep, msg)
@@ -1112,6 +1164,7 @@ func (r *Renderer) restoreThinkingOriginals() string {
 func (r *Renderer) applySyncResult(result SyncResult, cursorOwnerID string) {
 	for _, id := range result.ChangedIDs {
 		delete(r.markdownReflow.entries, id)
+		delete(r.pictureMessages, id)
 	}
 	if cursorOwnerID != "" && result.PureAppend {
 		if previous := r.sync.MsgByID[cursorOwnerID]; previous != nil {
@@ -1137,6 +1190,7 @@ func (r *Renderer) RemoveMessage(idx int) {
 	}
 	msg := r.sync.Messages[idx]
 	delete(r.sync.MsgByID, msg.InternalID)
+	delete(r.pictureMessages, msg.InternalID)
 	delete(r.markdownReflow.entries, msg.InternalID)
 	r.sync.Messages = append(r.sync.Messages[:idx], r.sync.Messages[idx+1:]...)
 	r.bumpVersion()
@@ -1223,27 +1277,27 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 		return MessageRowsSnapshot{SourceID: r.sourceID}
 	}
 	r.advancePending()
+	r.advanceFoldSearch()
 	scrollbarW := r.ScrollbarWidth()
 	scrollY, viewportH := r.effectiveScrollY(), r.vl.ViewportHeight()
-	if r.revealMessage == "" && !r.materializing && r.exportSnapshot.Generation != 0 && r.exportRevision == r.vl.Revision() && r.exportWidth == width && r.exportScrollbarW == scrollbarW && r.exportScrollY == scrollY && r.exportViewportH == viewportH {
+	if r.revealMessage == "" && r.hold == nil && !r.materializing && r.exportSnapshot.Generation != 0 && r.exportRevision == r.vl.Revision() && r.exportWidth == width && r.exportScrollbarW == scrollbarW && r.exportScrollY == scrollY && r.exportViewportH == viewportH {
 		return r.exportSnapshot
 	}
 	geometryChanged := r.exportSnapshot.Generation == 0 || r.exportWidth != width || r.exportScrollbarW != scrollbarW
-	replaceRows := geometryChanged || len(r.exportSnapshot.Rows) != r.vl.ItemCount()
-	// dirty is ascending; oldHeights[k] is the height of item dirty[k].
+	replaceRows := geometryChanged || r.exportStructureChanged || len(r.exportSnapshot.Rows) != r.vl.ItemCount()
 	dirty := make([]int, 0)
-	oldHeights := r.exportHeights[:0]
 	for i := 0; i < r.vl.ItemCount(); i++ {
 		item := r.vl.Item(i)
 		if item != nil && (item.Dirty || item.Rendered == nil) {
 			dirty = append(dirty, i)
-			oldHeights = append(oldHeights, item.Height)
 		}
 	}
-	r.exportHeights = oldHeights[:0]
 	r.prepareRender(width)
 	r.applyCommandReveal(width)
+	r.placeHeld()
 	r.materializeOffscreen(width)
+	r.placeHeld()
+	r.hold = nil
 	// Newly materialized content may reveal a main scrollbar. Settle its width
 	// before publishing this snapshot, not on the first idle tick (which would
 	// discard a completed heavy diff's cache and repeat all preview work).
@@ -1257,15 +1311,19 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	heightChanged := false
 	renderedDirty := dirty[:0]
 	wasDirty := slices.Clone(dirty)
-	for k, i := range wasDirty {
+	for _, i := range wasDirty {
 		item := r.vl.Item(i)
-		if item == nil || item.Dirty {
+		if item == nil {
+			continue
+		}
+		// Compare with the last publication, not an intermediate estimate.
+		// Offscreen rows may already have changed before this render pass.
+		if !replaceRows && (len(r.exportSnapshot.Rows[i].Lines) != max(1, item.Height) || r.exportSnapshot.Rows[i].ID != item.ID) {
+			heightChanged = true
+		} else if item.Dirty {
 			continue
 		}
 		renderedDirty = append(renderedDirty, i)
-		if oldHeights[k] != item.Height {
-			heightChanged = true
-		}
 	}
 	r.vl.BuildIndex()
 	if r.autoScroll() {
@@ -1339,6 +1397,7 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	base := r.exportSnapshot.Generation
 	r.exportGeneration++
 	r.exportRevision = r.vl.Revision()
+	r.exportStructureChanged = false
 	r.exportWidth = width
 	r.exportScrollbarW = r.ScrollbarWidth()
 	r.exportScrollY = r.effectiveScrollY()
@@ -1365,7 +1424,10 @@ func (r *Renderer) messageRow(item *renderItem) MessageRow {
 	toggleAny := false
 	var leafToggles map[int]string
 	var embeddedPanes []string
-	if group, ok := item.Data.(*activityGroup); ok {
+	if fold, ok := item.Data.(*turnFold); ok {
+		toggleLine = 0
+		toggleAny = r.expanded[fold.id]
+	} else if group, ok := item.Data.(*activityGroup); ok {
 		toggleLine = 0
 		toggleAny = r.expanded[group.id]
 		leafToggles = group.leafRows
@@ -1420,6 +1482,21 @@ func (r *Renderer) messageRow(item *renderItem) MessageRow {
 	}
 }
 
+func (r *Renderer) measureViewport(width int) {
+	shift := r.vl.RenderVisible(r.renderItem, width, r.autoScroll())
+	if shift != 0 && r.vl.ScrollY() == r.effectiveScrollY() {
+		r.placeMeasuredLine(r.vl.ScrollY() + shift)
+	}
+}
+
+func (r *Renderer) placeMeasuredLine(line int) {
+	if scroll := r.authoritativeScroll(); scroll != nil {
+		scroll.SetContent(r.vl.TotalHeight())
+	}
+	r.vl.ScrollTo(line)
+	r.syncScrollFromVL()
+}
+
 func (r *Renderer) prepareRender(width int) {
 	sbW := r.ScrollbarWidth()
 	if sbW != r.lastScrollbarW {
@@ -1436,7 +1513,7 @@ func (r *Renderer) prepareRender(width int) {
 	// The shellchat ScrollModel is authoritative. Apply the latest wheel/drag
 	// offset before selecting the retained items that need rendering.
 	r.syncScrollToVL()
-	r.vl.RenderVisible(r.renderItem, width, r.autoScroll())
+	r.measureViewport(width)
 
 	if r.extScroll == nil && r.paneScroll != nil {
 		r.paneScroll.SetContent(r.vl.TotalHeight())
@@ -1549,6 +1626,9 @@ func (r *Renderer) buildPaneLineMap(visible []string) {
 // ScrollbarWidth returns the columns the main chat scrollbar reserves from
 // every row. A nested pane scrollbar is reserved by pane rows alone.
 func (r *Renderer) ScrollbarWidth() int {
+	if r.phone {
+		return 0
+	}
 	r.vl.BuildIndex()
 	w := 0
 	// Main content/height belongs to this renderer's indexed rows. extScroll
@@ -1574,6 +1654,9 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 	item.PaneLines = nil
 	if group, ok := item.Data.(*activityGroup); ok {
 		return r.renderActivity(item, group, width)
+	}
+	if fold, ok := item.Data.(*turnFold); ok {
+		return r.renderTurnFold(item, fold)
 	}
 	msg, ok := item.Data.(*conversation.ChatMessage)
 	if !ok {
@@ -1655,6 +1738,9 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 func (r *Renderer) renderPaneLines(msg *conversation.ChatMessage, width int) []SubPaneLine {
 	perf.MarkPaneRendered()
 	maxH := max(5, r.chatAreaHeight/3)
+	if r.brief && msg.Role == conversation.RoleTool && r.disclosureState(msg) != DisclosureExpanded {
+		maxH = 2 // a running agent: its title and its newest step
+	}
 	paneWidth := max(0, width-ui.ScrollbarFootprint(r.ScrollbarWidth()+r.paneScrollbarW))
 	return r.subPaneContentFn(msg.SubPaneID, paneWidth, maxH, r.spinFrame, r.disclosureState(msg) == DisclosureExpanded)
 }
@@ -1689,7 +1775,7 @@ const messageBodyChromeWidth = 16
 // bounds. Minimum readable widths are presentation policies, not geometry:
 // a narrow terminal may yield zero content columns but never synthetic ones.
 func (r *Renderer) availableMessageWidths() (contentWidth, innerW int) {
-	padLR := max(0, r.theme.Spacing.PadLR)
+	padLR := r.contentPad()
 	if r.thinkingBodyOnly {
 		padLR = 0
 	}
@@ -1713,7 +1799,7 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage) renderConte
 	case conversation.RoleUser, conversation.RoleAssistant, conversation.RoleAssignment:
 		if !isCommandOutcome(msg) {
 			contentWidth = innerW
-			if isCollaborationRow(msg) {
+			if isCollaborationRow(msg) || r.brief && msg.Role == conversation.RoleUser {
 				contentWidth = max(0, innerW-rendering.VisibleWidth(collaborationRail))
 			}
 			mdWidth := contentWidth
@@ -1754,9 +1840,11 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage) renderConte
 		projectPaths:     r.projectPaths,
 		pictures:         r.pictures,
 		notePictures:     r.notePictures,
+		pictureLayout:    r.pictureMessages[msg.InternalID].layout,
 		disclosure:       r.disclosureState(msg),
 		thinkingBodyOnly: r.thinkingBodyOnly,
 		planSuperseded:   r.planMessageSuperseded(msg),
+		brief:            r.brief,
 	}
 }
 
@@ -1970,10 +2058,13 @@ func messageParty(role string) string {
 }
 
 func (r *Renderer) shouldSuppressHeader(msgIdx int) bool {
-	if msgIdx <= 0 {
+	if msgIdx < 0 || msgIdx == 0 && !r.brief {
 		return false
 	}
 	current := r.sync.Messages[msgIdx]
+	if r.brief {
+		return r.briefSuppressesHeader(msgIdx)
+	}
 	if current.IsHumanSteering() {
 		return false // an authored interruption is its own prompt
 	}
@@ -2119,13 +2210,17 @@ func (r *Renderer) materializeOffscreen(width int) {
 	// position (following the bottom can move it as real heights replace
 	// estimates), settling in a few passes.
 	for range 4 {
-		before := r.vl.Revision()
-		r.vl.RenderVisible(r.renderItem, width, r.autoScroll())
+		before, top := r.vl.Revision(), r.vl.ScrollY()
+		r.measureViewport(width)
 		if r.autoScroll() {
 			r.vl.BuildIndex()
 			r.vl.ScrollToBottom()
+		} else {
+			// Newly measured rows can move the estimated end. Revisit the
+			// reader's requested offset before publishing the viewport.
+			r.syncScrollToVL()
 		}
-		if r.vl.Revision() == before && !r.vl.indexDirty {
+		if r.vl.Revision() == before && !r.vl.indexDirty && r.vl.ScrollY() == top {
 			break
 		}
 		r.vl.BuildIndex()
@@ -2149,12 +2244,8 @@ func (r *Renderer) materializeOffscreen(width int) {
 	}
 	r.vl.BuildIndex()
 	line := r.vl.LineOfItem(anchor) + local
-	if line != r.vl.ScrollY() {
-		if scroll := r.authoritativeScroll(); scroll != nil {
-			scroll.SetContent(r.vl.TotalHeight())
-		}
-		r.vl.ScrollTo(line)
-		r.syncScrollFromVL()
+	if line != r.vl.ScrollY() || line != r.effectiveScrollY() {
+		r.placeMeasuredLine(line)
 	}
 }
 
@@ -2179,6 +2270,7 @@ func (r *Renderer) SettleHistory() {
 // holds the frame rate up.
 func (r *Renderer) Materializing() bool {
 	return r != nil && (r.materializing && time.Since(r.materializedAt) < time.Second || len(r.frameSensitive) > 0 && DiffSyntaxBusy() ||
+		len(r.search.todo) > 0 && time.Since(r.search.advanced) < time.Second ||
 		len(r.pending) > 0 && time.Since(r.pendingAt) < time.Second)
 }
 

@@ -16,12 +16,13 @@ import (
 // relative to base, so a block that moves keeps its layout.
 type layoutCtx struct {
 	grid       bool // stable, styled cells have no literal delimiters
-	leaves     []readLeaf
+	readRows   []ReadRow
+	readBlock  int
 	enclosing  bidi.Direction
 	reader     *ui.FileLabels // read-only messages, with automatic file references
 	scratch    []item
 	runText    []byte  // run bytes that readRow reuses between rows
-	cells      []vcell // a reader's row cells, released after each block is read
+	cells      []vcell // a reader's row cells, released after each leaf is read
 	paragraphs []listParagraph
 	graphics   bool
 	headings   string
@@ -123,8 +124,7 @@ func (c *layoutCtx) block(n *mdsyntax.Node, first, cont []vcell, st style, out *
 			c.enclosing = containerDirection(n, old)
 			defer func() { c.enclosing = old }()
 		default:
-			start := len(*out)
-			defer func() { c.leaves = append(c.leaves, readLeaf{n, start, len(*out)}) }()
+			defer c.finishRead(n, out, len(*out))
 		}
 	}
 	first, cont = c.fitPrefix(first), c.fitPrefix(cont)

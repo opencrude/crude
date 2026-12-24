@@ -26,6 +26,7 @@ type memoryCompressionStream struct {
 func (s *memoryCompressionStream) Read(p []byte) (int, error) { return s.Reader.Read(p) }
 func (s *memoryCompressionStream) Close() error               { return nil }
 func (s *memoryCompressionStream) CloseWrite() error          { return nil }
+func (s *memoryCompressionStream) Done() <-chan struct{}      { return nil }
 func (s *memoryCompressionStream) Class() Class               { return s.class }
 
 func compressedBytes(t testing.TB, class Class, writes ...[]byte) []byte {

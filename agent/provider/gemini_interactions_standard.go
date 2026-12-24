@@ -343,15 +343,14 @@ func (s *GeminiInteractionsStandard) RequestExtras(modelID, thinkingEffort strin
 
 // FinalizeRequest implements ModelLimitLearner. Crude owns the history, so
 // no extra field may ask Google to keep this interaction.
-func (s *GeminiInteractionsStandard) FinalizeRequest(scope string, req *ChatRequest, body map[string]any) {
+func (s *GeminiInteractionsStandard) FinalizeRequest(body map[string]any, limited func(LearnedLimit) bool) {
 	body["store"] = false
 	delete(body, "previous_interaction_id")
 	generation, _ := body["generation_config"].(map[string]any)
-	if generation == nil || req == nil {
+	if generation == nil {
 		return
 	}
-	limits := geminiLimitsFor(scope, req.Model)
-	if limits.noThinking {
+	if limited(geminiNoThinking) {
 		delete(generation, "thinking_level")
 		delete(generation, "thinking_summaries")
 		if len(generation) == 0 {
@@ -360,7 +359,7 @@ func (s *GeminiInteractionsStandard) FinalizeRequest(scope string, req *ChatRequ
 		return
 	}
 	if level, _ := generation["thinking_level"].(string); level != "" {
-		if nearest := geminiNearestLevel(strings.ToUpper(level), limits.unsupported); nearest != "" {
+		if nearest := geminiNearestLevel(strings.ToUpper(level), limited); nearest != "" {
 			generation["thinking_level"] = strings.ToLower(nearest)
 		} else {
 			delete(generation, "thinking_level")
@@ -368,17 +367,17 @@ func (s *GeminiInteractionsStandard) FinalizeRequest(scope string, req *ChatRequ
 	}
 }
 
-// LearnRejection implements ModelLimitLearner.
-func (s *GeminiInteractionsStandard) LearnRejection(scope string, req *ChatRequest, body []byte, err *StatusError) bool {
+// RejectedLimit implements ModelLimitLearner.
+func (s *GeminiInteractionsStandard) RejectedLimit(body []byte, err *StatusError) LearnedLimit {
 	var sent struct {
 		Generation map[string]any `json:"generation_config"`
 	}
-	if req == nil || json.Unmarshal(body, &sent) != nil || sent.Generation == nil {
-		return false
+	if json.Unmarshal(body, &sent) != nil || sent.Generation == nil {
+		return ""
 	}
 	level, _ := sent.Generation["thinking_level"].(string)
 	_, summaries := sent.Generation["thinking_summaries"]
-	return geminiLearnThinkingRejection(scope, req.Model, strings.ToUpper(level), level != "" || summaries, err)
+	return geminiThinkingRejection(strings.ToUpper(level), level != "" || summaries, err)
 }
 
 func (s *GeminiInteractionsStandard) DecodeResponse(body []byte) (*ChatResponse, error) {

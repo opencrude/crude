@@ -83,7 +83,7 @@ func commandOutcomeBody(info commandrun.Info) (body string, complete bool) {
 		// An activation is in-process work, not a shell command: name it.
 		prefix = fmt.Sprintf("Background job %q (%s) settled.\n", info.Handle, info.Command)
 	}
-	if settled := info.SettledOutput; settled != nil && settled.OutputDescriptor.OmittedBytes == 0 {
+	if settled := info.SettledOutput; settled != nil && settled.OutputDescriptor.OmittedBytes == 0 && settled.OutputDescriptor.RetentionError == "" {
 		result := *settled
 		result.Retrieval = ""
 		if body := prefix + tools.CommandResultContent(result); len(body) <= commandOutcomeInlineBytes {

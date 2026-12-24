@@ -16,19 +16,17 @@ import (
 )
 
 // One directory watcher follows atomic replacement as well as in-place writes.
-// Notifications are delivered by this worker, never from a document lock/actor.
 type documentWatch struct {
 	s          *Service
 	watcher    *fsnotify.Watcher
 	mu         sync.Mutex
-	pending    map[string]bool
 	wake       chan struct{}
 	stop, done chan struct{}
 	once       sync.Once
 }
 
 func newDocumentWatch(s *Service) *documentWatch {
-	w := &documentWatch{s: s, pending: make(map[string]bool), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	w := &documentWatch{s: s, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	go w.run()
 	return w
 }
@@ -51,6 +49,10 @@ func (w *documentWatch) add(dir string) error {
 		default:
 		}
 	}
+	return w.walkDirectories(dir, w.watcher.Add)
+}
+
+func (w *documentWatch) walkDirectories(dir string, visit func(string) error) error {
 	// Watch ancestors as well: ReadDirectoryChangesW reports a directory rename
 	// to its parent, not to a handle watching only the directory's contents.
 	// fsnotify owns registration identity and repeated Add is idempotent.
@@ -59,7 +61,7 @@ func (w *documentWatch) add(dir string) error {
 		root = filepath.Dir(dir)
 	}
 	for {
-		if err := w.watcher.Add(dir); err != nil {
+		if err := visit(dir); err != nil {
 			return err
 		}
 		parent := filepath.Dir(dir)
@@ -67,6 +69,30 @@ func (w *documentWatch) add(dir string) error {
 			return nil
 		}
 		dir = parent
+	}
+}
+
+// pruneLocked releases directories no retained document needs. The caller
+// holds the service lock, including across shared ancestor registration.
+func (w *documentWatch) pruneLocked() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.watcher == nil {
+		return
+	}
+	needed := make(map[string]bool)
+	for _, d := range w.s.docs {
+		if d.snapshot.Path != "" {
+			_ = w.walkDirectories(filepath.Dir(d.snapshot.Path), func(dir string) error {
+				needed[dir] = true
+				return nil
+			})
+		}
+	}
+	for _, dir := range w.watcher.WatchList() {
+		if !needed[dir] {
+			_ = w.watcher.Remove(dir)
+		}
 	}
 }
 
@@ -85,15 +111,6 @@ func (w *documentWatch) forget(path string) {
 	}
 }
 
-func (w *documentWatch) changed(id string) {
-	w.mu.Lock()
-	w.pending[id] = true
-	w.mu.Unlock()
-	select {
-	case w.wake <- struct{}{}:
-	default:
-	}
-}
 func (w *documentWatch) close() {
 	w.once.Do(func() {
 		close(w.stop)
@@ -156,18 +173,7 @@ func (w *documentWatch) run() {
 				events = w.watcher.Events
 				failures = w.watcher.Errors
 			}
-			pending := w.pending
-			w.pending = make(map[string]bool)
 			w.mu.Unlock()
-			w.s.mu.Lock()
-			bus := w.s.bus
-			closed := w.s.closed
-			w.s.mu.Unlock()
-			if bus != nil && !closed {
-				for id := range pending {
-					bus.Send(DocumentChangedMsg{ID: id})
-				}
-			}
 		}
 	}
 }

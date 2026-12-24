@@ -35,9 +35,12 @@ type ProjectSearchResult struct {
 // call fileio.SearchProject directly.
 type ProjectSearchService struct {
 	mu        sync.Mutex
-	nextID    uint64
 	currentID uint64
 	cancel    context.CancelFunc
+	pending   func()
+	workers   int
+	joined    sync.WaitGroup
+	closed    bool
 }
 
 // NewProjectSearchService creates an idle workspace search service.
@@ -49,13 +52,20 @@ func NewProjectSearchService() *ProjectSearchService {
 func (s *ProjectSearchService) Begin(root, query string, opts fileio.ProjectSearchOptions) ProjectSearchRequest {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.begin(root, query, opts)
+}
+
+func (s *ProjectSearchService) begin(root, query string, opts fileio.ProjectSearchOptions) ProjectSearchRequest {
+	s.pending = nil
 	if s.cancel != nil {
 		s.cancel()
 	}
-	s.nextID++
+	s.currentID++
 	ctx, cancel := context.WithCancel(context.Background())
-	s.currentID = s.nextID
 	s.cancel = cancel
+	if s.closed {
+		cancel()
+	}
 	return ProjectSearchRequest{
 		ID:      s.currentID,
 		Root:    root,
@@ -68,19 +78,18 @@ func (s *ProjectSearchService) Begin(root, query string, opts fileio.ProjectSear
 // Execute performs one request synchronously. Callers choose the goroutine or
 // command context; the service owns the cancellation context and request identity.
 func (s *ProjectSearchService) Execute(req ProjectSearchRequest) ProjectSearchResult {
-	started := time.Now()
-	ctx := req.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	matches, err := fileio.SearchProject(ctx, req.Root, req.Query, req.Options)
-	projectSearches.Since(started)
-	return ProjectSearchResult{
-		RequestID: req.ID,
-		Matches:   matches,
-		Err:       err,
-		Duration:  time.Since(started),
-	}
+	return req.execute(func(ctx context.Context, query string, opts fileio.ProjectSearchOptions) ([]fileio.ProjectSearchMatch, error) {
+		return fileio.SearchProject(ctx, req.Root, query, opts)
+	})
+}
+
+type projectScan func(context.Context, string, fileio.ProjectSearchOptions) ([]fileio.ProjectSearchMatch, error)
+
+func (req ProjectSearchRequest) execute(scan projectScan) ProjectSearchResult {
+	start := time.Now()
+	matches, err := scan(req.ctx, req.Query, req.Options)
+	projectSearches.Since(start)
+	return ProjectSearchResult{RequestID: req.ID, Matches: matches, Err: err, Duration: time.Since(start)}
 }
 
 // Accept completes result if it still belongs to the active request. Stale and
@@ -88,7 +97,7 @@ func (s *ProjectSearchService) Execute(req ProjectSearchRequest) ProjectSearchRe
 func (s *ProjectSearchService) Accept(result ProjectSearchResult) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if result.RequestID == 0 || result.RequestID != s.currentID {
+	if s.closed || s.cancel == nil || result.RequestID != s.currentID {
 		return false
 	}
 	if s.cancel != nil {
@@ -106,8 +115,8 @@ func (s *ProjectSearchService) Cancel() {
 		s.cancel()
 	}
 	s.cancel = nil
-	s.nextID++
-	s.currentID = s.nextID
+	s.pending = nil
+	s.currentID++
 }
 
 // StartProjectSearch starts a workspace-rooted search. Completion is published
@@ -117,19 +126,61 @@ func (w *Workspace) StartProjectSearch(query string, opts fileio.ProjectSearchOp
 	if w.ProjectSearch == nil {
 		w.ProjectSearch = NewProjectSearchService()
 	}
-	request := w.ProjectSearch.Begin(w.RootPath, query, opts)
-	service := w.ProjectSearch
-	bus := w.eventBus
-	go func() {
-		result := service.Execute(request)
-		if !service.Accept(result) {
+	root, bus := w.RootPath, w.eventBus
+	return w.ProjectSearch.Start(query, opts, func(ctx context.Context, query string, opts fileio.ProjectSearchOptions) ([]fileio.ProjectSearchMatch, error) {
+		return fileio.SearchProject(ctx, root, query, opts)
+	}, func(ctx context.Context, msg any) bool { return bus != nil && bus.SendContext(ctx, msg) })
+}
+
+// Start replaces both an obsolete scan and its pending delivery. One new
+// scan can start while its predecessor retires (e.g. waiting for an RPC
+// cancellation). If both are occupied only the latest request waits.
+func (s *ProjectSearchService) Start(query string, opts fileio.ProjectSearchOptions, scan projectScan, deliver func(context.Context, any) bool) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return 0
+	}
+	req := s.begin("", query, opts)
+	s.pending = func() {
+		result := req.execute(scan)
+		if req.ctx.Err() == nil {
+			deliver(req.ctx, ProjectSearchCompletedMsg{Result: result})
+		}
+		s.Accept(result)
+	}
+	if s.workers < 2 {
+		s.workers++
+		s.joined.Go(s.run)
+	}
+	return req.ID
+}
+
+func (s *ProjectSearchService) run() {
+	for {
+		s.mu.Lock()
+		job := s.pending
+		if job == nil {
+			s.workers--
+			s.mu.Unlock()
 			return
 		}
-		if bus != nil {
-			bus.Send(ProjectSearchCompletedMsg{Result: result})
-		}
-	}()
-	return request.ID
+		s.pending = nil
+		s.mu.Unlock()
+		job()
+	}
+}
+
+// Close fences future searches and joins admitted work off the UI thread.
+func (s *ProjectSearchService) Close() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.Cancel()
+	s.joined.Wait()
 }
 
 // CancelProjectSearch stops the active workspace project search.

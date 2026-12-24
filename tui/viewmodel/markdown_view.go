@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"strings"
@@ -72,16 +73,27 @@ func (p *mainPaneLayout) markdownScreen(tab *window.Tab, kind markdownview.Kind,
 		// Markdown view takes typing itself.
 		mode = markdownview.Split
 	}
-	bus := m.eventBus
-	screen := markdownview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/markdown-%d", tab.ID)), kind, mode, func(msg tea.Msg) {
-		if bus != nil {
-			bus.Send(msg)
-		}
-	})
+	screen := markdownview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/markdown-%d", tab.ID)), kind, mode, m.documentDelivery())
 	if reader := screen.Preview(); reader != nil {
 		reader.SetClipboardCopy(m.clipboardCopyCommand)
 	}
 	return screen
+}
+
+// Ordinary and paged documents use the same picture workers. A replaced
+// drawing generation must release a worker already waiting for Update.
+func (m *App) documentDelivery() func(tea.Msg) {
+	bus := m.eventBus
+	return func(msg tea.Msg) {
+		if bus == nil {
+			return
+		}
+		if result, ok := msg.(interface{ Context() context.Context }); ok {
+			bus.SendContext(result.Context(), msg)
+		} else {
+			bus.Send(msg)
+		}
+	}
 }
 
 // followFileType keeps the views of a file's tabs in step with its file type
@@ -193,7 +205,11 @@ func (m *App) configureMarkdown(g *mainPaneGroup, md *markdownview.Screen, ed *e
 		}
 	}
 	md.SetTokens(m.rootHost.Tokens())
-	md.Arrange(body)
+	host := m.paneWindowHost(g.id) // a floating pane has its own host
+	if host == nil {
+		host = m.rootHost
+	}
+	md.Arrange(host.LayoutContext(), body)
 	g.add(md, body)
 	if source := md.SourceRect(); !source.Empty() {
 		g.editor = g.screen(source)
@@ -291,7 +307,6 @@ func (m *App) setMarkdownMode(mode markdownview.Mode) bool {
 }
 
 func (m *App) markdownModeChanged() {
-	m.reconcileTranscriptFind()
 	m.syncRootFocus()
 	if m.rootHost != nil {
 		m.rootHost.MarkLayout()
@@ -337,14 +352,14 @@ func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPre
 		m.forceFrame()
 		return m, nil
 	}
+	if m.findKey(msg) {
+		return m, nil
+	}
 	if m.actionRegistry != nil {
 		if match := m.actionRegistry.MatchContext("editor", msg); match != nil {
 			switch match.ID {
 			case "file.save":
 				return m, m.requestActiveEditorSave(docsave.Manual)
-			case "edit.find":
-				m.openPreviewFind(md)
-				return m, nil
 			case "edit.gotoLine":
 				m.openGoToLine()
 				return m, nil
@@ -374,14 +389,6 @@ func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPre
 
 // openPreviewFind searches the rendered document with the same find window
 // the editor and the chat use.
-func (m *App) openPreviewFind(md *markdownview.Screen) {
-	title := "Preview"
-	if ed := m.EditorState.Editor; ed != nil {
-		title = ed.BaseTitle()
-	}
-	m.openTranscriptFind(md.Preview(), m.mainScreenRect(md.PreviewRect()), title)
-}
-
 // mainScreenRect converts a rect in the focused group's coordinates to the
 // screen.
 func (m *App) mainScreenRect(r ui.Rect) ui.Rect {

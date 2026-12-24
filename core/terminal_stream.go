@@ -77,6 +77,10 @@ func (c *Connection) serveTerminalTopic(ctx context.Context, s corewire.Stream, 
 	}()
 	// claimTopic joins the old producer before exposing retained viewer state.
 	c.topicMu.Lock()
+	if ctx.Err() != nil {
+		c.topicMu.Unlock()
+		return // the terminal closed after Subscribe
+	}
 	if c.terminalViews == nil {
 		c.terminalViews = make(map[string]*terminalViewState)
 	}

@@ -137,6 +137,10 @@ func (c *Config) providerForCategory(category CategoryConfig) (*provider.Provide
 	if err != nil {
 		return nil, err
 	}
+	return c.providerForAccount(account, category)
+}
+
+func (c *Config) providerForAccount(account provider.Account, category CategoryConfig) (*provider.Provider, error) {
 	template := provider.CloneTemplate(account.Connection)
 	p := &provider.Provider{ID: account.ProviderID, Name: template.Name}
 	if err := template.Apply(p); err != nil {

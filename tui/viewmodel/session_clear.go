@@ -13,6 +13,7 @@ import (
 	"crude/agent/prompthistory"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/tui/input"
 	"crude/tui/ui"
 	"crude/types/usertext"
 	"crude/workspace"
@@ -44,6 +45,7 @@ type sessionClearedMsg struct {
 	cleared       []string
 	keepPrompts   bool
 	replace       *sessionReplacement
+	copies        attachmentCopies // of the prompt that moves to the new agent
 }
 
 // agentDeleteSession is the saved conversation that Delete agent… removes
@@ -141,6 +143,9 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 		if !plan.Incognito {
 			detail += "Crude starts a new agent in this pane.\n"
 		}
+		if model := m.draftModel(plan.SessionID); model != nil && model.Value() != "" {
+			detail += "The prompt that you are writing moves to the new agent.\n"
+		}
 	}
 	detail += "Project files and file restore points stay. You cannot undo this."
 	if len(msg.plans) > 1 {
@@ -153,6 +158,11 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 				m.showOperationFailure("Conversation not cleared", "Open the agent and run /clear again.")
 				return nil
 			}
+			if model := m.draftModel(r.source.SessionID); model != nil && model.HasPendingPastes() {
+				m.showOperationFailure("Conversation not cleared", "An attachment of your prompt is still loading. Wait for it, then run /clear again.")
+				return nil
+			}
+			r.next.draft = m.carryDraft(r.source)
 			m.sessions.lifecycleSequence++
 			r.sequence = m.sessions.lifecycleSequence
 			m.sessions.lifecyclePending = true
@@ -194,10 +204,19 @@ func (m *App) clearReviewedSessions(msg sessionClearPreviewMsg, plans []coreprot
 			records[i] = client.record(p.SessionID)
 		}
 	}
+	var prompt input.PromptFragment
+	if msg.replace != nil && msg.replace.next.draft != nil {
+		prompt = msg.replace.next.draft.fragment
+	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		result := sessionClearedMsg{owner: msg.owner, generation: msg.generation, keepPrompts: plans[0].Keep.KeepPrompts, replace: msg.replace}
+		// Before anything is removed: an attachment that cannot be read stops
+		// the clear.
+		if result.copies, result.err = copyAttachments(ctx, prompt); result.err != nil {
+			return result
+		}
 		for i, p := range plans {
 			if err := service.ClearSession(ctx, coreprotocol.SessionClearRequest{SessionID: p.SessionID, Token: p.Token}); err != nil {
 				result.err = err
@@ -213,6 +232,7 @@ func (m *App) clearReviewedSessions(msg sessionClearPreviewMsg, plans []coreprot
 }
 
 func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
+	m.settleDraftSource(msg) // also after a switch to another workspace
 	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
 		return nil
 	}

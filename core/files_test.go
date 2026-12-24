@@ -281,7 +281,105 @@ func TestFilesSearchCancellationDoesNotInvalidateNeighbor(t *testing.T) {
 	if err := coreprotocol.Decode(got.Payload, &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Matches) == 0 || out.Matches[0].RelativePath != "needle.txt" {
+	if matches, err := out.Matches(); err != nil || len(matches) == 0 || matches[0].RelativePath != "needle.txt" {
 		t.Fatal("real search result missing", out)
+	}
+}
+
+func TestFilesSearchMinifiedLineAndReplaceSelection(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "bundle.txt")
+	line := strings.Repeat("αhit", 1000) + strings.Repeat("x", 256<<10)
+	if err := os.WriteFile(path, []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ws := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, coreTestLogger{})
+	defer ws.Close()
+	a := &actor{ws: ws}
+	result := fileBridge(t, a, coreprotocol.FilesSearch, coreprotocol.FileSearchRequest{Query: "hit"})
+	if result.Error != nil || len(result.Payload) > 2*len(line) {
+		t.Fatalf("search result: %d bytes, %v", len(result.Payload), result.Error)
+	}
+	var reply coreprotocol.FileSearchResult
+	if err := coreprotocol.Decode(result.Payload, &reply); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := reply.Matches()
+	if err != nil || len(hits) != 1000 || hits[999].LineText != line || hits[999].Column != 3997 {
+		t.Fatalf("missing source or rune columns: %d hits, %v", len(hits), err)
+	}
+	selected := append(hits[:1:1], hits[999])
+	payload, err := coreprotocol.Marshal(&coreprotocol.ProjectReplaceRequest{
+		Search: coreprotocol.PackSearchMatches(selected), Query: "hit", Replacement: "done",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := func() coreprotocol.Response {
+		run, ok := a.prepareProjectReplace(coreprotocol.Request{Method: coreprotocol.ProjectReplacePlan, Payload: payload})
+		if !ok {
+			t.Fatal("no replace planner")
+		}
+		return run(t.Context())
+	}
+	var preview coreprotocol.ProjectReplaceResult
+	response := plan()
+	if response.Error != nil || coreprotocol.Decode(response.Payload, &preview) != nil || len(preview.Edits) != 1 {
+		t.Fatalf("missing replacement preview: %v", response.Error)
+	}
+	edit := preview.Edits[0]
+	if edit.OldContent != line || edit.Count != 2 || edit.NewContent != "αdone"+strings.Repeat("αhit", 998)+"αdone"+strings.Repeat("x", 256<<10) {
+		t.Fatal("replacement changed unselected text")
+	}
+	if err := os.WriteFile(path, []byte(line+"changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if plan().Error == nil {
+		t.Fatal("a stale source line was accepted for replacement")
+	}
+}
+
+func TestFilesReplaceChecksTheMultilineMatchOnBothTrips(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "span.txt")
+	write := func(middle string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("start\n"+middle+"\nend\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("red")
+	ws := workspace.NewWorkspace(root, "", "tester", setting.Settings{}, coreTestLogger{})
+	defer ws.Close()
+	a := &actor{ws: ws}
+	query := coreprotocol.FileSearchRequest{Query: `start\n([a-z]+)\nend`}
+	query.Options.Regex = true
+	result := fileBridge(t, a, coreprotocol.FilesSearch, query)
+	var reply coreprotocol.FileSearchResult
+	if result.Error != nil || coreprotocol.Decode(result.Payload, &reply) != nil || len(reply.Hits) != 1 {
+		t.Fatalf("multiline search failed: %v, hits=%d", result.Error, len(reply.Hits))
+	}
+	payload, err := coreprotocol.Marshal(&coreprotocol.ProjectReplaceRequest{
+		Search: reply, Query: query.Query, Replacement: "$1", Options: query.Options,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := func() coreprotocol.Response {
+		run, ok := a.prepareProjectReplace(coreprotocol.Request{Method: coreprotocol.ProjectReplacePlan, Payload: payload})
+		if !ok {
+			t.Fatal("no replace planner")
+		}
+		return run(t.Context())
+	}
+	var preview coreprotocol.ProjectReplaceResult
+	response := plan()
+	if response.Error != nil || coreprotocol.Decode(response.Payload, &preview) != nil ||
+		len(preview.Edits) != 1 || preview.Edits[0].NewContent != "red\n" {
+		t.Fatalf("the search lost a valid multiline selection: %v", response.Error)
+	}
+	write("new")
+	if plan().Error == nil {
+		t.Fatal("Replace accepted a new middle line with the old coordinates")
 	}
 }

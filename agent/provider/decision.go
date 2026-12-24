@@ -81,6 +81,7 @@ func (p *Provider) Decide(ctx context.Context, state string, questions map[strin
 	if err != nil {
 		return nil, err
 	}
+	defer c.CloseIdleConnections()
 	path := c.proto.Info().DecisionPath
 	codec, typed := c.proto.(DecisionCodec)
 	if path == "" || !typed {
@@ -182,6 +183,7 @@ func (p *Provider) ScoreChatRelevance(ctx context.Context, system, state string,
 	if err != nil {
 		return nil, err
 	}
+	defer c.CloseIdleConnections()
 	hc := *c.hc
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.hc = &hc
@@ -290,6 +292,7 @@ func (p *Provider) ResolveModelType(ctx context.Context, choice string) (string,
 	if err != nil {
 		return "", err
 	}
+	defer c.CloseIdleConnections()
 	if info := c.proto.Info(); info.DecisionPath == "" || !info.ListsDecisionModels {
 		return ModelTypeChat, nil
 	}

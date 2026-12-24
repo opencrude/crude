@@ -225,6 +225,9 @@ func (m *App) capabilityRequestCmd(message settingsui.CapabilityRequestMsg) tea.
 		operation.cancel()
 		delete(m.capabilities.operations, message.Supersedes)
 	}
+	if message.Sequence == 0 && message.Supersedes != 0 || message.Action.Operation == "details" && !message.CurrentDetails() {
+		return nil
+	}
 	if message.Action.Operation == "cancel" {
 		sequence, _ := strconv.ParseUint(message.Action.Arguments["sequence"], 10, 64)
 		if operation, exists := m.capabilities.operations[sequence]; exists && operation.target == message.Target {
@@ -312,7 +315,26 @@ func (m *App) cancelCapabilityOperations() {
 	}
 }
 
+// bindCatalogLayout schedules only immutable reader work. It shares the
+// shell's shutdown barrier and the page's ordinary result route.
+func (m *App) bindCatalogLayout(body *settingsui.WorkspaceSettingsSurface) {
+	body.SetCatalogScheduler(func(work func() *settingsui.CatalogLayout) {
+		target, generation := body.Model(), m.workspaces.switchGen.Load()
+		m.runDetachedAsyncCmd(func() tea.Msg {
+			return settingsui.CapabilityResultMsg{Target: target, WorkspaceGeneration: generation, Layout: work()}
+		})
+	})
+}
+
 func (m *App) applyCapabilityResult(message settingsui.CapabilityResultMsg) tea.Cmd {
+	if message.Layout != nil {
+		if message.WorkspaceGeneration == m.workspaces.switchGen.Load() {
+			if body := m.settingsOwner(message.Target); body != nil && body.ApplyCatalogLayout(message.Layout) {
+				m.markSettingsChanged(body)
+			}
+		}
+		return nil
+	}
 	if operation, exists := m.capabilities.operations[message.Sequence]; exists && operation.target == message.Target {
 		operation.cancel()
 		delete(m.capabilities.operations, message.Sequence)
@@ -330,7 +352,7 @@ func (m *App) applyCapabilityResult(message settingsui.CapabilityResultMsg) tea.
 	}
 	m.refreshActivityList()
 	if body := m.settingsOwner(message.Target); body != nil {
-		cmd := m.applyRemoteSettingsMessage(message.Target, message)
+		cmd := tea.Batch(m.applyRemoteSettingsMessage(message.Target, message), body.ContinueCapabilities())
 		if message.Err == nil && message.Action.Operation == "open-file" {
 			open, err := m.openEditorTab(message.Content)
 			if err != nil {

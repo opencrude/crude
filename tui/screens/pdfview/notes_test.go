@@ -87,67 +87,223 @@ type stampedBook struct {
 
 func (b stampedBook) Version() string { return b.version }
 
-func TestNotesSaveAcrossCloseAndRejectReplacement(t *testing.T) {
+// noteShelf opens a file again and again over one saved profile, as a person
+// does who builds a paper between two readings.
+type noteShelf struct {
+	t       *testing.T
+	library *Library
+	profile clientstate.DocumentNotes
+	work    []tea.Cmd
+	pages   []testpdf.Page
+	version string
+}
+
+func newNoteShelf(t *testing.T) *noteShelf {
+	t.Helper()
 	store, err := clientstate.Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
 	a, err := store.Acquire(t.Context(), "terminal", clientstate.AcquireOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile := clientstate.DocumentNotes{Store: store, Attachment: a, Workspace: "project"}
-	l := NewLibrary()
-	defer l.Close()
-	var work []tea.Cmd
-	open := func(version string) *harness {
-		in := make(inbox, 1024)
-		s := l.NewScreen(nil, "pdf", "book.pdf", func(context.Context) (pdfdoc.Source, func(), error) {
-			return stampedBook{bytes.NewReader(testpdf.Book(3).Bytes()), version}, nil, nil
-		}, in.post)
-		s.BindNotes("/book.pdf", profile, func(cmd tea.Cmd) { work = append(work, cmd) })
-		h := &harness{t: t, s: s, host: ui.NewHost(nil, s), in: in, w: 52, h: 15}
-		h.host.Resize(h.w, h.h)
-		h.host.Layout()
-		h.host.Focus(s.ID())
-		h.opened()
-		t.Cleanup(s.Close)
-		return h
+	f := &noteShelf{t: t, library: NewLibrary(), version: "v1", pages: testpdf.Book(3).Pages,
+		profile: clientstate.DocumentNotes{Store: store, Attachment: a, Workspace: "project"}}
+	t.Cleanup(func() { f.library.Close(); _ = store.Close() })
+	return f
+}
+
+func (f *noteShelf) read(context.Context) (pdfdoc.Source, func(), error) {
+	return stampedBook{bytes.NewReader(testpdf.Document{Pages: f.pages}.Bytes()), f.version}, nil, nil
+}
+
+func (f *noteShelf) open(path string) *harness {
+	f.t.Helper()
+	in := make(inbox, 1024)
+	s := f.library.NewScreen(nil, "pdf", filepath.Base(path), f.read, in.post)
+	s.BindNotes(path, f.profile, func(cmd tea.Cmd) { f.work = append(f.work, cmd) })
+	h := &harness{t: f.t, s: s, host: ui.NewHost(nil, s), in: in, w: 60, h: 24}
+	h.host.Resize(h.w, h.h)
+	h.host.Layout()
+	h.host.Focus(s.ID())
+	h.opened()
+	s.reading.choice = pageImage // the pages, not their text (toggleText)
+	h.host.Layout()
+	f.t.Cleanup(s.Close)
+	return h
+}
+
+// run completes the next load or save.
+func (f *noteShelf) run() {
+	f.t.Helper()
+	cmd := f.work[0]
+	f.work = f.work[1:]
+	r := cmd().(NoteResult)
+	if r.err != nil || !f.library.ApplyNotes(r) {
+		f.t.Fatalf("storage: %v", r.err)
 	}
-	run := func() {
-		t.Helper()
-		cmd := work[0]
-		work = work[1:]
-		if !l.ApplyNotes(cmd().(NoteResult)) {
-			t.Fatal("lost storage completion")
-		}
+}
+
+func (f *noteShelf) settle() {
+	for len(f.work) > 0 {
+		f.run()
 	}
-	h := open("v1")
-	run()
-	split := open("v1")
+}
+
+func TestNotesSaveAcrossCloseAndSplit(t *testing.T) {
+	f := newNoteShelf(t)
+	h := f.open("/book.pdf")
+	f.run()
+	split := f.open("/book.pdf")
 	h.key("b")
 	if split.s.pageBookmark() == nil {
 		t.Fatal("split diverged")
 	}
 	h.key("b")
 	h.key("b")
-	if len(work) != 1 {
+	if len(f.work) != 1 {
 		t.Fatal("rapid edits started parallel saves")
 	}
 	split.s.Close()
 	h.s.Close()
-	run()
-	h = open("v1")
-	run()
+	f.run()
+	h = f.open("/book.pdf")
+	f.run()
 	if h.s.pageBookmark() == nil {
 		t.Fatal("saved bookmark lost")
 	}
+}
+
+// A person marks words, then builds the paper again. The mark goes where the
+// words went, and waits in the list while the paper does not have them.
+func TestMarksFollowTheirWordsIntoANewBuild(t *testing.T) {
+	f := newNoteShelf(t)
+	h := f.open("/book.pdf")
+	f.run()
+	words := "Line 3 of page 2: the quick"
+	h.s.goToPage(1, false)
+	h.s.request()
+	h.until("text", func() bool { return h.s.texts[1] != nil })
+	at := strings.Index(string(h.s.texts[1].text.Text), words)
+	h.s.selFrom, h.s.selTo, h.s.hasSel = textPos{1, at}, textPos{1, at + len(words)}, true
+	h.key("m")
+	marked := func(h *harness) (n *annotation, text string) {
+		t.Helper()
+		n = h.s.notes.items[0]
+		if n.Lost {
+			return n, ""
+		}
+		h.s.goToPage(n.Page, false)
+		h.s.request()
+		h.until("text", func() bool { return h.s.texts[n.Page] != nil })
+		var b strings.Builder
+		pt := h.s.texts[n.Page].text
+		for i, r := range pt.Text {
+			for _, box := range n.Boxes {
+				if c := pt.Boxes[i]; !c.Empty() && box.Contains((c.X0+c.X1)/2, (c.Y0+c.Y1)/2) {
+					b.WriteRune(r)
+				}
+			}
+		}
+		return n, strings.TrimSpace(b.String())
+	}
+	if n, text := marked(h); n.Page != 1 || text != words || strings.Contains(n.Print, "quick") {
+		t.Fatalf("marked %q on page %d", text, n.Page+1)
+	}
+	f.settle()
 	h.s.Close()
-	h = open("v2")
-	run()
+
+	// A new first page, and new lines above the words.
+	old := f.pages
+	f.pages = append([]testpdf.Page{testpdf.Lines(612, 792, "Preface")}, old...)
+	second := testpdf.Lines(612, 792, "Chapter 2", "One new line.", "Another new line.", "Line 1 of page 2.", words+" brown fox")
+	f.pages[2], f.version = second, "v2"
+	h = f.open("/book.pdf")
+	f.run()
+	h.until("the mark to move", func() bool { return h.s.notes.items[0].Seen == "v2" })
+	if n, text := marked(h); n.Page != 2 || text != words {
+		t.Fatalf("the mark is on %q, page %d", text, n.Page+1)
+	}
+
+	// While the tab is open: the words go, and come back.
+	f.settle()
+	f.pages, f.version = []testpdf.Page{testpdf.Lines(612, 792, "Only this.")}, "v3"
+	h.s.Reload(nil)
+	h.until("v3", func() bool { return h.s.notes.items[0].Seen == "v3" })
+	if len(h.s.savedMarks(0)) != 0 || !h.s.notes.items[0].Lost {
+		t.Fatal("a mark stands on other words")
+	}
+	h.paint()
+	menu := h.key("a").Action.Payload.(NotesMenu).Menu
+	if label := menu.Sections[len(menu.Sections)-1].Items[0].Label; !strings.Contains(label, "its text is gone") {
+		t.Fatalf("the list says %q", label)
+	}
+	f.pages, f.version = old, "v4"
+	h.s.Reload(nil)
+	h.until("v4", func() bool { return h.s.notes.items[0].Seen == "v4" })
+	if n, text := marked(h); n.Page != 1 || text != words {
+		t.Fatalf("the mark did not come back: %q, page %d", text, n.Page+1)
+	}
+}
+
+// A build in the middle of a comment does not take the comment away.
+func TestUnfinishedCommentOutlivesAReload(t *testing.T) {
+	f := newNoteShelf(t)
+	h := f.open("/book.pdf")
+	f.run()
+	h.until("text", func() bool { return h.s.texts[0] != nil })
+	h.s.selFrom, h.s.selTo, h.s.hasSel = textPos{0, 0}, textPos{0, 9}, true
+	h.key("c")
+	h.typeText("Check this")
+	f.version = "v2"
+	h.s.Reload(nil)
+	h.until("v2", func() bool { return h.s.version == "v2" && h.s.doc != nil })
+	h.typeText(" again")
+	h.key("enter")
+	if items := h.s.notes.items; len(items) != 1 || items[0].Text != "Check this again" {
+		t.Fatalf("notes %+v, notice %q", items, h.s.notice)
+	}
+}
+
+// Notes move with a renamed file, and notes that were saved for one version
+// of a file belong to the file from then on.
+func TestNotesKeepTheirFile(t *testing.T) {
+	f := newNoteShelf(t)
+	h := f.open("/book.pdf")
+	f.run()
+	h.key("b")
+	h.s.Rename("/thesis.pdf")
+	f.settle()
+	h.s.Close()
+	h = f.open("/thesis.pdf")
+	f.run()
+	if h.s.pageBookmark() == nil {
+		t.Fatal("the renamed file lost its notes")
+	}
+	h.s.Close()
+	h = f.open("/book.pdf")
+	f.run()
 	if h.s.pageBookmark() != nil {
-		t.Fatal("different version inherited bookmark")
+		t.Fatal("the old name kept the notes")
+	}
+	h.s.Close()
+
+	saved := `[{"Kind":"Bookmark","Page":0,"X":0,"Y":0,"ID":"n1"}]`
+	if err := f.profile.Save(t.Context(), noteKey("/older.pdf", "v1"), 0, []byte(saved)); err != nil {
+		t.Fatal(err)
+	}
+	h = f.open("/older.pdf")
+	f.run()
+	if h.s.pageBookmark() == nil {
+		t.Fatal("notes from before were not found")
+	}
+	h.s.Close()
+	f.version = "v2"
+	h = f.open("/older.pdf")
+	f.run()
+	if h.s.pageBookmark() == nil {
+		t.Fatal("notes from before did not stay with the file")
 	}
 }
 

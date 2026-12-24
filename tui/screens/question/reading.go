@@ -27,6 +27,7 @@ type answerList struct {
 	reset    bool
 	offset   int
 	hoverRow int
+	phone    bool // the rows of a phone's card (phone.go)
 }
 
 type wrappedAnswer struct {
@@ -34,6 +35,10 @@ type wrappedAnswer struct {
 	lines     []string
 	labelRows int
 	indent    int
+	// A phone's row: top blank rows above the lines, in a box when it is a
+	// touch target.
+	phone, boxed bool
+	top          int
 }
 
 func newAnswerList(id ui.ComponentID, tokens *ui.TokenSet) *answerList {
@@ -56,6 +61,17 @@ func (a *answerList) SetSurfaceBackground(role ui.SemanticColor) {
 func (a *answerList) SetTokens(tokens *ui.TokenSet) {
 	a.VirtualList.SetTokens(tokens)
 	a.bar.SetTokens(tokens)
+}
+
+// setPhone wraps and paints the rows as a phone's card.
+func (a *answerList) setPhone(on bool) { a.phone, a.dirty = on, true }
+
+// gutter is the scrollbar's column. A phone scrolls without a scrollbar.
+func (a *answerList) gutter() int {
+	if a.phone {
+		return 0
+	}
+	return 1
 }
 
 func (a *answerList) SetActivateAction(action string) {
@@ -116,6 +132,11 @@ func (a *answerList) reflow(width int) {
 	selected, _ := a.Selected()
 	items := make([]ui.VirtItem, len(a.items))
 	for index, item := range a.items {
+		if a.phone {
+			row, height := a.reflowPhone(index, item, width)
+			items[index] = ui.VirtItem{ID: item.ID, Height: height, Label: item.Label, Disabled: !item.Selectable(), Payload: row}
+			continue
+		}
 		indent := 0
 		if item.Icon != "" {
 			indent = min(max(0, width-1), rendering.VisibleWidth(item.Icon)+1)
@@ -157,12 +178,12 @@ func wrapAnswer(text string, width int) []string {
 
 func (a *answerList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	a.SetBounds(r)
-	width := max(0, r.W-1)
+	width := max(0, r.W-a.gutter())
 	a.reflow(max(1, width))
 	// The wrapper receives zero-origin bounds from focusGate. Both controls
 	// use that same parent-local geometry and reserve a stable gutter.
 	a.VirtualList.Layout(ctx, ui.Rect{W: width, H: r.H})
-	a.bar.Layout(ctx, ui.Rect{X: width, W: min(1, r.W), H: r.H})
+	a.bar.Layout(ctx, ui.Rect{X: width, W: min(a.gutter(), r.W), H: r.H})
 	if a.reset {
 		a.Scroll().SetAutoScroll(false)
 		a.Scroll().ScrollTo(0)
@@ -178,7 +199,7 @@ func (a *answerList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCont
 func (a *answerList) CancelPointerCapture() { a.bar.CancelPointerCapture() }
 
 // PointerTextSelectable selects question and choice text, never the scrollbar.
-func (a *answerList) PointerTextSelectable(x, _ int) bool { return x < a.bar.Bounds().X }
+func (a *answerList) PointerTextSelectable(x, _ int) bool { return a.phone || x < a.bar.Bounds().X }
 
 func (a *answerList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.Kind == ui.EventMouseMotion {
@@ -264,9 +285,9 @@ func (a *answerList) selectLast() {
 }
 
 // rowsAt returns the wrapped height of every row at the pane width the
-// list will have (one column is its scrollbar gutter).
+// list will have, less its scrollbar gutter.
 func (a *answerList) rowsAt(paneW int) int {
-	a.reflow(max(1, paneW-1))
+	a.reflow(max(1, paneW-a.gutter()))
 	rows := 0
 	for _, item := range a.VirtualList.Items() {
 		rows += item.Height
@@ -295,6 +316,10 @@ func (a *answerList) revealSelectionStart() {
 func (a *answerList) paintRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, localRow int, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
 	row, ok := item.Payload.(wrappedAnswer)
 	if !ok || tokens == nil || width <= 0 {
+		return
+	}
+	if row.phone {
+		a.paintPhoneRow(buf, x, y, width, row, item.Height, localRow, tokens)
 		return
 	}
 	// The choice glyph records the answer. A highlight only denotes current

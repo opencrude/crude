@@ -46,16 +46,18 @@ func TestSettingsCloseCoversEveryEditorDraft(t *testing.T) {
 				} else {
 					capabilityAction(catalog, "inspect")
 					if page == "grant" {
-						catalog.detailForm("tools")
+						openCapabilityTab(catalog, pageTools)
 						capabilityAction(catalog, "inspect-item")
-						capabilityAction(catalog, "review-grant")
 					} else {
 						capabilityAction(catalog, "edit")
 					}
 				}
 				field := "name"
-				if page == "grant" {
+				switch page {
+				case "grant":
 					field = "grant-scope"
+				case "skill":
+					field = "path"
 				}
 				if m.capabilityDraft == nil || m.capabilityDraft.Field(field) == nil {
 					t.Fatal("fixture did not open the requested editor")

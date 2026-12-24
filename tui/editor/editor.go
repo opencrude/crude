@@ -51,6 +51,8 @@ type editorViewState struct {
 
 type Editor struct {
 	inline        bool
+	excerpt       bool // a part that the parent scrolls (SetInlineSlice)
+	wheelRows     int  // rows of one wheel event (SetWheelRows)
 	th            *theme.Theme
 	buf           *PieceTable
 	filePath      string
@@ -80,13 +82,19 @@ type Editor struct {
 	folds                        foldState
 	wordWrap                     bool
 	wordWrapColumn               int
-	wrapOffset                   int
-	wrapBefore                   bool
-	rows                         editorRows
-	rowJob                       *rowJob
-	rowGeneration                uint64
-	rowsStopped                  bool
-	review                       editorReview
+	// wrapChosen and wrapColumnChosen are the setting; a phone wraps
+	// without it (SetPhone).
+	wrapChosen       bool
+	wrapColumnChosen int
+	phone            bool
+	wrapMarksHidden  bool // SetWrapMarks
+	wrapOffset       int
+	wrapBefore       bool
+	rows             editorRows
+	rowJob           *rowJob
+	rowGeneration    uint64
+	rowsStopped      bool
+	review           editorReview
 
 	goalCol int
 	goalSet bool
@@ -94,6 +102,7 @@ type Editor struct {
 	viewW         int
 	viewH         int
 	pendingReveal bool
+	place         ui.ReadingPlace // through changes of size (resize)
 	landing       *SearchMatch
 	// occurrences mark the symbol at the caret; see occurrences.go.
 	occurrences        []occurrence

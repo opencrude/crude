@@ -9,7 +9,6 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/filetree"
-	"crude/tui/rendering"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -46,6 +45,9 @@ type Screen struct {
 	press   *treePress
 	marks   ui.RowMarks
 	compact bool
+	// phone lays the tree out for a finger: the phone search bar, one
+	// touch target per file and the phone row painter.
+	phone bool
 
 	filter    *treeFilterField
 	tree      *fileTreeView
@@ -65,6 +67,7 @@ type fileTreeView struct {
 	owner      *Screen
 	tree       *ui.Tree
 	breadcrumb *ui.Breadcrumbs
+	wheel      ui.WheelRest
 }
 
 func newFileTreeView(owner *Screen, tree *ui.Tree) *fileTreeView {
@@ -163,8 +166,7 @@ func (v *fileTreeView) paintFilterEmptyState(buf *surface.CellBuffer, ox, oy int
 		return
 	}
 	tokens := v.owner.tokens
-	text := rendering.TruncateLine("No matches", max(1, r.W-1))
-	buf.WriteString(ox+r.X+1, oy+r.Y, text, tokens.Color(ui.ColorMuted), tokens.Color(ui.ColorBg), 0)
+	ui.NoMatches.Paint(buf, ox, oy, r, tokens, tokens.Color(ui.ColorBg), v.owner.phone)
 }
 
 func (v *fileTreeView) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
@@ -197,6 +199,7 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 	if v.owner.breadcrumb != "" {
 		localY--
 	}
+	localY = v.owner.fileRow(localY)
 	// A press owns motion and release wherever the pointer goes, including
 	// the breadcrumb row and outside the tree.
 	if v.owner.press != nil && (evt.Kind == ui.EventMouseMotion || evt.Kind == ui.EventMouseRelease) {
@@ -221,6 +224,7 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 		}
 		localY--
 	}
+	localY = v.owner.fileRow(localY)
 	if evt.IsKey() {
 		key := evt.Key
 		if searchTab(key) {
@@ -292,11 +296,14 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 		}
 		return ui.EventResult{Handled: true, Cmd: cmd, Action: action, Invalidate: inv}
 	default:
-		cmd := model.Update(filetree.TreeMouseMsg{Mouse: translateMouseY(evt, localY)})
+		var cmd tea.Cmd
 		inv := ui.InvalidatePaint
 		if evt.Kind == ui.EventMouseWheel {
+			model.ScrollBy(v.wheel.Items(evt, v.owner.pitch()))
 			v.owner.clearHover()
 			inv |= ui.InvalidateLayout
+		} else {
+			cmd = model.Update(filetree.TreeMouseMsg{Mouse: translateMouseY(evt, localY)})
 		}
 		v.owner.syncFromModel()
 		return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: inv}
@@ -304,6 +311,15 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 }
 
 func (v *fileTreeView) Semantics() ui.Semantics { return v.tree.Semantics() }
+
+// fileRow maps a row inside the file list to the file it shows: a phone
+// file takes a whole touch target. Rows above the list stay negative.
+func (s *Screen) fileRow(y int) int {
+	if y < 0 {
+		return y
+	}
+	return y / s.pitch()
+}
 
 func translateMouseY(evt ui.Event, y int) tea.Msg {
 	switch evt.Kind {
@@ -316,9 +332,6 @@ func translateMouseY(evt ui.Event, y int) tea.Msg {
 	case ui.EventMouseRelease:
 		m := evt.MouseRelease
 		return tea.MouseReleaseMsg{X: m.X, Y: y, Button: m.Button}
-	case ui.EventMouseWheel:
-		m := evt.MouseWheel
-		return tea.MouseWheelMsg{X: m.X, Y: y, Button: m.Button}
 	}
 	return evt.Custom
 }
@@ -462,11 +475,15 @@ func (s *Screen) applyConfig() {
 	}
 }
 
+// rowPainter builds the painter from the theme's configuration. The layout
+// owns the phone form of the rows (Screen.phone), so a new theme or a new
+// file model never changes it.
 func (s *Screen) rowPainter() ui.TreeRowPainter {
+	s.cfg.Phone = s.phone
 	paint := filetree.NewTreeRowPainter(s.displayModel(), s.icons, s.cfg)
 	return func(buf *surface.CellBuffer, x, y, row, w int, item ui.TreeItem, state ui.TreeRowState, tokens *ui.TokenSet) {
 		state.Selected = s.marks.Has(item.ID)
-		showMenu := s.compact && (state.Hovered || state.Cursor && s.tree.tree.HoverIndex() < 0)
+		showMenu := s.compact && !s.phone && (state.Hovered || state.Cursor && s.tree.tree.HoverIndex() < 0)
 		g := s.treeGutters(w)
 		// The tree painter already leaves the last cell clear for the menu.
 		paint(buf, x+g.Left, y, row, w-g.Left, item, state, tokens)
@@ -475,7 +492,8 @@ func (s *Screen) rowPainter() ui.TreeRowPainter {
 }
 
 func (s *Screen) treeGutters(width int) ui.RowGutters {
-	g := ui.ResourceGutters(width, true, &s.marks, s.compact)
+	// A finger long-presses a file for its menu; no menu column.
+	g := ui.ResourceGutters(width, true, &s.marks, s.compact && !s.phone)
 	g.Right = min(1, g.Right)
 	return g
 }
@@ -494,6 +512,13 @@ func (s *Screen) rebuildTree() {
 		}
 		filetree.ApplyScrollToModel(model, s.tree.tree.Scroll())
 	})
+}
+
+// ClearMarks releases the checked rows. It reports whether there were any.
+func (s *Screen) ClearMarks() bool {
+	marked := s.marks.Count() > 0
+	s.marks.Clear()
+	return marked
 }
 
 // SetModel rebinds the file tree model.
@@ -597,16 +622,25 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // Layout fits the filter, sticky path and visible files beside the divider.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.compact = ctx.Compact
+	if phone := ctx.Phone(); phone != s.phone {
+		s.phone = phone
+		if s.tree != nil && s.tree.tree != nil {
+			s.tree.tree.SetRowPainter(s.rowPainter())
+		}
+	}
+	if s.tree != nil && s.tree.tree != nil {
+		s.tree.tree.SetPitch(s.pitch())
+	}
 	s.SetBounds(r)
 	s.width = r.W
-	if r.W > 1 && (!ctx.Touch || !ctx.Compact) {
+	if r.W > 1 && !ctx.Phone() {
 		s.width-- // shared divider column
 	}
 	if r.H > 0 {
 		s.height = r.H
 	}
 	if model := s.displayModel(); model != nil {
-		rows := max(1, r.H-panelchrome.HeaderRows)
+		rows := max(1, (r.H-s.topRows())/s.pitch())
 		context := s.layoutViewport(model, rows)
 		s.viewportContext = context
 		s.breadcrumb = context.Breadcrumb
@@ -635,7 +669,7 @@ func (s *Screen) layoutViewport(model *filetree.Model, rows int) filetree.TreeVi
 		offset = max(0, model.CursorIndex()-rows+1)
 	}
 	sticky := false
-	if rows > 1 && count > rows && offset > 0 {
+	if rows > 1 && count > rows && offset > 0 && !s.phone {
 		// If a drag or End reached the bottom before the path appeared,
 		// keep the last file visible when the path takes its row.
 		if offset == count-rows && model.VisibleHeight() == rows {
@@ -661,11 +695,31 @@ func (s *Screen) layoutViewport(model *filetree.Model, rows int) filetree.TreeVi
 }
 
 func (s *Screen) headerRows() int {
-	rows := panelchrome.HeaderRows
+	rows := s.topRows()
 	if s.breadcrumb != "" {
 		rows++
 	}
 	return rows
+}
+
+// topRows is the chrome above the files: the search row, or on a phone a
+// blank row, the search bar and a gap row.
+func (s *Screen) topRows() int {
+	if s.phone {
+		return phoneSearchTop + ui.PhoneTargetRows + 1
+	}
+	return panelchrome.HeaderRows
+}
+
+// phoneSearchTop is the blank row between the app bar and the search bar.
+const phoneSearchTop = 1
+
+// pitch is the rows one file takes: one touch target on a phone.
+func (s *Screen) pitch() int {
+	if s.phone {
+		return ui.PhoneTargetRows
+	}
+	return 1
 }
 
 func (s *Screen) viewportHeight() int {
@@ -676,7 +730,7 @@ func (s *Screen) viewportHeight() int {
 		}
 		h -= rows
 	}
-	return h
+	return max(1, h/s.pitch())
 }
 
 func (s *Screen) layoutChildren(r ui.Rect) {
@@ -685,11 +739,12 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 	}
 	treePanelW := s.width
 	treeH := r.H
-	if panelchrome.HeaderRows > 0 && treeH > 0 {
-		if panelchrome.HeaderRows >= treeH {
+	top := s.topRows()
+	if top > 0 && treeH > 0 {
+		if top >= treeH {
 			treeH = 1
 		} else {
-			treeH -= panelchrome.HeaderRows
+			treeH -= top
 		}
 	}
 	barW := 0
@@ -698,22 +753,27 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 	}
 	treeW := panelchrome.BodyWidth(treePanelW, barW > 0)
 	treeX := panelchrome.PadLeft
+	if s.phone {
+		// Icons start on the phone margin; the painter keeps the margin at
+		// the end of each row.
+		treeX, treeW = ui.PhoneMargin, treePanelW
+	}
 	if treeX >= treeW {
 		treeX = 0
 	}
 	s.tree.Layout(ui.LayoutContext{}, ui.Rect{
-		X: treeX, Y: panelchrome.HeaderRows, W: maxInt(1, treeW-treeX), H: maxInt(1, treeH),
+		X: treeX, Y: top, W: maxInt(1, treeW-treeX), H: maxInt(1, treeH),
 	})
 	if s.filter != nil {
 		_, field := s.selectionRow(treeW)
-		s.filter.Layout(ui.LayoutContext{}, field)
+		s.filter.Layout(ui.LayoutContext{Touch: s.phone, Compact: s.compact}, field)
 	}
 	if s.scrollbar != nil && treePanelW >= 1 {
 		s.scrollbar.Layout(ui.LayoutContext{}, ui.Rect{
 			X: treePanelW - barW,
-			Y: panelchrome.HeaderRows,
+			Y: top,
 			W: barW,
-			H: maxInt(1, r.H-panelchrome.HeaderRows),
+			H: maxInt(1, r.H-top),
 		})
 	}
 	if s.divider != nil && s.width == r.W {
@@ -797,7 +857,11 @@ func (s *Screen) selectionHeader() ui.SelectionHeader {
 }
 
 func (s *Screen) selectionRow(width int) (ui.Rect, ui.Rect) {
-	return s.selectionHeader().Split(s.headerTitle().FieldRect(width), 6)
+	field := s.headerTitle().FieldRect(width)
+	if s.phone {
+		field.Y += phoneSearchTop
+	}
+	return s.selectionHeader().Split(field, 6)
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
@@ -811,7 +875,11 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		ui.FillRect(buf, ox, oy, b, cell.BlankCell(bg))
 	}
 	s.syncFromModel()
-	panelchrome.PaintTitle(buf, ox, oy, ui.Rect{X: b.X, Y: b.Y, W: s.ContentWidth(), H: b.H}, s.tokens, s.headerTitle())
+	title := ui.Rect{X: b.X, Y: b.Y, W: s.ContentWidth(), H: b.H}
+	if s.phone {
+		title.Y, title.H = title.Y+phoneSearchTop, max(0, title.H-phoneSearchTop)
+	}
+	panelchrome.PaintTitle(buf, ox, oy, title, s.tokens, s.headerTitle())
 	head, _ := s.selectionRow(s.tree.Bounds().X + s.tree.Bounds().W)
 	s.selectionHeader().Paint(buf, ox+b.X, oy+b.Y, head, s.tokens)
 	// Children (tree, scrollbar, divider) are painted by Host.paintNode.
@@ -849,10 +917,11 @@ func (s *Screen) NodeAtLocalY(localY int) *filetree.TreeNode {
 	if model == nil {
 		return nil
 	}
-	row := localY - panelchrome.HeaderRows
+	row := localY - s.topRows()
 	if row < 0 {
 		return nil
 	}
+	row /= s.pitch()
 	if s.breadcrumb != "" {
 		if row == 0 {
 			return nil
@@ -875,10 +944,10 @@ func (s *Screen) ToggleFolder(path string) tea.Cmd {
 
 // BodyTop is the first row owned by the tree control (before an optional
 // sticky breadcrumb).
-func (s *Screen) BodyTop() int { return panelchrome.HeaderRows }
+func (s *Screen) BodyTop() int { return s.topRows() }
 
 func (s *Screen) headerTitle() panelchrome.Title {
-	var title panelchrome.Title
+	title := panelchrome.Title{Phone: s.phone}
 	if s.marks.Count() == 0 {
 		title.Icon = s.explorerIcon()
 	}
@@ -938,10 +1007,11 @@ func (f *treeFilterField) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size
 	return ui.Size{W: cs.MaxW, H: 1}
 }
 
-func (f *treeFilterField) Layout(_ ui.LayoutContext, r ui.Rect) {
+func (f *treeFilterField) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	f.SetBounds(r)
 	if f.field != nil {
-		f.field.Layout(ui.LayoutContext{}, ui.Rect{W: r.W, H: r.H})
+		// A phone's touch context gives the field its search bar.
+		f.field.Layout(ctx, ui.Rect{W: r.W, H: r.H})
 	}
 }
 
@@ -950,7 +1020,6 @@ func (f *treeFilterField) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.Pain
 		return
 	}
 	tokens := f.owner.tokens
-	f.field.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
 	f.field.SetPromptColor(tokens.Color(ui.ColorAccent))
 	f.field.Paint(buf, ox+f.Bounds().X, oy+f.Bounds().Y, ctx)
 }
@@ -1082,7 +1151,7 @@ func (s *Screen) rowGroup(model *filetree.Model) ui.RowGroup[*filetree.TreeNode]
 			if y < 0 {
 				return -1
 			}
-			return model.ScrollOffset() + y
+			return model.ScrollOffset() + y/s.pitch()
 		},
 		Select: func(i int) bool { model.SetCursorIndex(i); return true }}
 }

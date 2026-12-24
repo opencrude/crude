@@ -94,8 +94,8 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 			if !m.gitRefTargetCurrent(target) {
 				return
 			}
-			m.openGitPushMenu("Branch: "+branch.Name, []ui.ContextMenuItem{
-				{Label: "Switch to this branch…", Disabled: branch.Current, Action: func() {
+			m.openGitMenu("Branch: "+branch.Name, []ui.ContextMenuItem{
+				{Label: "Switch to this branch", Disabled: branch.Current, Action: func() {
 					if m.gitRefTargetCurrent(target) {
 						m.startGitCheckout(branch)
 					}
@@ -111,15 +111,15 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 						})
 					})
 				}},
-				{Label: "Delete branch…", Disabled: branch.Current, Action: func() {
-					m.confirmGitRefRemoval(target, "Delete branch", "Git deletes only merged branches. Enter the exact branch name.", branch.Name, "Deleted branch "+branch.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
+				{Label: "Delete branch…", Danger: true, Disabled: branch.Current, Action: func() {
+					m.confirmGitRefRemoval(target, "Delete branch", "Delete the branch "+branch.Name+"?", nil, "Git deletes it only when another branch has its commits.", "Deleted branch "+branch.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
 						return refs.DeleteBranch(ctx, branch.Name)
 					})
 				}},
 			})
 		}})
 	}
-	m.openContextMenuState(tea.Mouse{X: m.width/2 - 18, Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Local branches", SearchPlaceholder: "Find a local branch", Sections: []ui.ContextMenuSection{{SectionLabel: target.root, Searchable: true, Items: items[1:]}, {Items: append(items[:1:1], ui.ContextMenuItem{Label: "Cancel"})}}})
+	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Local branches", SearchPlaceholder: "Find a local branch", Sections: []ui.ContextMenuSection{{SectionLabel: "Local branches", Searchable: true, Items: items[1:]}, {Items: items[:1]}}})
 }
 
 func (m *App) readGitRefList(target gitRefTarget, kind gitRefListKind) tea.Cmd {
@@ -164,27 +164,27 @@ func (m *App) applyGitRefList(msg gitRefListMsg) {
 
 func (m *App) openGitRefTags(target gitRefTarget, tags []gitrepo.Tag) {
 	head := m.git.panel.Snapshot().Head
-	items := []ui.ContextMenuItem{m.gitCreateRefItem(target, head, "Create local tag…", true, false), m.gitCreateRefItem(target, head, "Create annotated tag…", true, true)}
+	items := []ui.ContextMenuItem{m.gitCreateRefItem(target, head, "Create tag…", true, false), m.gitCreateRefItem(target, head, "Create tag with a message…", true, true)}
 	if len(tags) == 0 {
-		items = append(items, ui.ContextMenuItem{Label: "No local tags", Disabled: true})
+		items = append(items, ui.ContextMenuItem{Label: "No tags", Disabled: true})
 	}
 	for _, tag := range tags {
 		items = append(items, ui.ContextMenuItem{Label: tag.Name, Detail: gitRefCommitDetail(tag.Target), Action: func() {
 			if !m.gitRefTargetCurrent(target) {
 				return
 			}
-			m.openGitPushMenu("Tag: "+tag.Name, []ui.ContextMenuItem{
+			m.openGitMenu("Tag: "+tag.Name, []ui.ContextMenuItem{
 				{Label: "Check out tag…", Action: func() { m.runDetachedAsyncCmd(m.readRevisionCheckout(target, tag.Hash)) }},
 				{Label: "Push tag…", Action: func() { m.runDetachedAsyncCmd(m.readGitTagRemotes(target, tag)) }},
-				{Label: "Delete local tag…", Action: func() { m.deleteGitLocalTag(target, tag) }},
+				{Label: "Delete tag…", Danger: true, Action: func() { m.deleteGitLocalTag(target, tag) }},
 			})
 		}})
 	}
-	m.openGitPushMenu("Local tags", items)
+	m.openGitMenu("Tags", items)
 }
 
 func (m *App) deleteGitLocalTag(target gitRefTarget, tag gitrepo.Tag) {
-	m.confirmGitRefRemoval(target, "Delete local tag", "Enter the exact tag name. This does not delete a remote tag.", tag.Name, "Deleted local tag "+tag.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
+	m.confirmGitRefRemoval(target, "Delete tag", "Delete the tag "+tag.Name+" here?", nil, "A remote that has the tag keeps it.", "Deleted tag "+tag.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
 		current, err := refs.Tags(ctx)
 		if err != nil {
 			return err
@@ -210,19 +210,20 @@ func (m *App) openGitRefStashes(target gitRefTarget, stashes []gitrepo.Stash) {
 		items = append(items, ui.ContextMenuItem{Label: "No stashes", Disabled: true})
 	}
 	for _, stash := range stashes {
-		items = append(items, ui.ContextMenuItem{Label: stash.Selector, Detail: gitRefStashSubject(stash.Subject), Action: func() {
+		label, from := gitStashName(stash.Subject)
+		items = append(items, ui.ContextMenuItem{Label: label, Detail: from, SearchText: stash.Selector + " " + stash.Subject, Action: func() {
 			if !m.gitRefTargetCurrent(target) {
 				return
 			}
 			selection := gitrepo.StashSelection{Selector: stash.Selector, Hash: stash.Hash, Token: stash.Token}
 			apply := func(restoreIndex bool) {
-				if err := m.runGitRefMutation(target, "Applied "+stash.Selector, func(ctx context.Context, refs shellport.GitRefActions) error {
+				if err := m.runGitRefMutation(target, "Applied the stash", func(ctx context.Context, refs shellport.GitRefActions) error {
 					return refs.ApplyStash(ctx, selection, restoreIndex)
 				}); err != nil {
 					m.reportGitRefError(err)
 				}
 			}
-			m.openGitPushMenu("Stash: "+stash.Selector, []ui.ContextMenuItem{
+			m.openGitMenu(label, []ui.ContextMenuItem{
 				{Label: "Restore on new branch…", Action: func() {
 					m.promptGitRefName(target, "Restore on new branch", "Enter a new branch name. Git restores staged and working changes and keeps the stash.", "", func(name string) error {
 						return m.runGitRefMutation(target, "Restored stash on "+name, func(ctx context.Context, refs shellport.GitRefActions) error {
@@ -232,15 +233,15 @@ func (m *App) openGitRefStashes(target gitRefTarget, stashes []gitrepo.Stash) {
 				}},
 				{Label: "Apply and keep stash", Action: func() { apply(false) }},
 				{Label: "Apply and restore staged changes", Action: func() { apply(true) }},
-				{Label: "Drop stash…", Disabled: selection.Token == "", Action: func() {
-					m.confirmGitRefRemoval(target, "Drop stash", "Enter the exact stash name to remove it without applying it.", stash.Selector, "Dropped "+stash.Selector, func(ctx context.Context, refs shellport.GitRefActions) error {
+				{Label: "Delete stash…", Danger: true, Disabled: selection.Token == "", Action: func() {
+					m.confirmGitRefRemoval(target, "Delete stash", "Delete this stash?", []string{strings.TrimSpace(label + "  " + from)}, "Its changes are gone then. Restore it first to keep them.", "Deleted a stash", func(ctx context.Context, refs shellport.GitRefActions) error {
 						return refs.DropStash(ctx, selection)
 					})
 				}},
 			})
 		}})
 	}
-	m.openGitPushMenu("Stashes", items)
+	m.openGitMenu("Stashes", items)
 }
 
 func (m *App) promptGitRefStash(target gitRefTarget, title string, options gitrepo.StashCreateOptions) {
@@ -270,15 +271,15 @@ func (m *App) promptGitRefName(target gitRefTarget, title, description, initial 
 	})
 }
 
-func (m *App) confirmGitRefRemoval(target gitRefTarget, title, description, exact, notice string, run func(context.Context, shellport.GitRefActions) error) {
-	if !m.gitRefTargetCurrent(target) {
-		return
-	}
-	m.openTextPrompt(ui.TextPromptGeneric, title+": "+exact, description, "", func(value string) error {
-		if value != exact {
-			return errors.New("enter the exact name shown in the title")
-		}
-		return m.runGitRefMutation(target, notice, run)
+func (m *App) confirmGitRefRemoval(target gitRefTarget, title, question string, facts []string, note, notice string, run func(context.Context, shellport.GitRefActions) error) {
+	m.askGit(gitQuestion{
+		title: title, question: question, facts: facts, note: note, danger: true, current: func() bool { return m.gitRefTargetCurrent(target) },
+		answers: []gitAnswer{{label: title, danger: true, run: func() tea.Cmd {
+			if err := m.runGitRefMutation(target, notice, run); err != nil {
+				m.reportGitRefError(err)
+			}
+			return nil
+		}}},
 	})
 }
 
@@ -313,6 +314,24 @@ func gitRefCommitDetail(hash string) string {
 		return "No commits"
 	}
 	return hash[:min(len(hash), 12)]
+}
+
+// gitStashName reads the subject that Git gives a stash, "On main: message" or
+// "WIP on main: 1a2b3c4 subject of the last commit", as a person does.
+func gitStashName(subject string) (label, from string) {
+	subject = gitRefStashSubject(subject)
+	if rest, ok := strings.CutPrefix(subject, "On "); ok {
+		if branch, message, ok := strings.Cut(rest, ": "); ok {
+			return message, branch
+		}
+	}
+	if rest, ok := strings.CutPrefix(subject, "WIP on "); ok {
+		if branch, commit, ok := strings.Cut(rest, ": "); ok {
+			_, commit, _ = strings.Cut(commit, " ")
+			return "Changes after " + commit, branch
+		}
+	}
+	return subject, ""
 }
 
 func gitRefStashSubject(subject string) string {

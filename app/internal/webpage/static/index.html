@@ -47,18 +47,24 @@
       <button type="button" data-key="keyboard" aria-label="Show or hide the keyboard">⌨</button>
     </div>
   </nav>
+  <input id="file-input" type="file" multiple hidden>
   <div id="toast" class="toast" role="status" hidden></div>
   <div id="overlay" class="overlay">
-    <section id="card" class="card" role="dialog" aria-modal="true" aria-labelledby="card-title">
-      <img class="logo" src="icon.svg" alt="" width="56" height="56">
+    <section id="card" class="card" role="dialog" aria-modal="true" aria-labelledby="card-title" tabindex="-1">
+      <div class="mark">
+        <img class="logo" src="icon.svg" alt="" width="56" height="56">
+        <svg class="done" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true"><circle cx="28" cy="28" r="26"/><path d="M17 29l8 8 15-17"/></svg>
+      </div>
       <h1 id="card-title">Starting Crude…</h1>
       <p id="card-text">Loading the secure client.</p>
-      <p id="card-identity" hidden>Host identity<br><code id="card-pin"></code><span id="card-host-emoji"></span></p>
-      <p id="card-pairing-label" hidden>Pairing code</p>
-      <div id="card-emoji" class="emoji" hidden></div>
-      <p id="card-names" class="names" hidden></p>
-      <label id="card-field-label" class="field" hidden>Name for this device<input id="card-field" type="text" maxlength="64" autocomplete="off" autocapitalize="words" spellcheck="false"></label>
+      <div id="card-code" class="code" role="img" hidden></div>
       <div id="card-actions" class="actions"></div>
+      <details id="card-details" class="details" hidden>
+        <summary>Details</summary>
+        <label id="card-field-label" class="field">Name of this device<input id="card-field" type="text" maxlength="64" autocomplete="off" autocapitalize="words" spellcheck="false"></label>
+        <p id="card-identity" hidden>Your computer’s identity<br><code id="card-pin"></code><span id="card-host-emoji"></span></p>
+      </details>
+      <p id="card-private" class="private" hidden><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h.5A1.5 1.5 0 0 1 14 8.5v4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5v-4A1.5 1.5 0 0 1 3.500 7zm1.6 0h4.8V5a2.4 2.4 0 0 0-4.8 0z"/></svg>Only your two devices can read this connection</p>
     </section>
   </div>
 </main>

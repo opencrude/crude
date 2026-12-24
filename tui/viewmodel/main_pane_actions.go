@@ -678,6 +678,46 @@ func (m *App) openPaneFilePicker(group window.GroupID) {
 	m.panes.filePicker = &paneFilePickerOwner{group: group, generation: m.workspaces.switchGen.Load()}
 }
 
+// viewerToolsMenu is the menu of a viewer's hidden tools, run for the pane
+// that shows the viewer. It returns the More button the menu belongs to.
+func (m *App) viewerToolsMenu(strip *panelchrome.ViewerStrip) (ui.ComponentID, *ui.ContextMenuState) {
+	tab := m.Win.ActiveTab()
+	id, menu := strip.Menu(m.mainHost(), func(result ui.EventResult) {
+		m.menus.command = tea.Batch(result.Cmd, m.handleHostAction(result.Action))
+		m.forceFrame()
+	})
+	if menu == nil || tab == nil {
+		return ui.RootID, nil
+	}
+	owner := m.paneOwner(tab.ID, m.Win.ActiveGroup())
+	for _, section := range menu.Sections {
+		for i := range section.Items {
+			item := &section.Items[i]
+			item.Action = owner.action(m, item.Action)
+		}
+	}
+	if m.touchViewer() {
+		dropMenuKeys(menu)
+	}
+	return id, menu
+}
+
+// openViewerTools opens a viewer's hidden tools beside the rail's More
+// button. A phone opens them from its app bar (openPhoneFileTools).
+func (m *App) openViewerTools(strip *panelchrome.ViewerStrip) tea.Cmd {
+	id, menu := m.viewerToolsMenu(strip)
+	if menu == nil {
+		return nil
+	}
+	anchor, ok := m.screenRectOf(id)
+	if !ok || anchor.Empty() {
+		return nil
+	}
+	return m.openContextMenuPlaced(menu, func(w, h int) (int, int) {
+		return m.clampShellPopupPosition(anchor.X+anchor.W+1, anchor.Y+anchor.H-h, w, h)
+	})
+}
+
 func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 	if a == nil {
 		return nil, false
@@ -688,27 +728,7 @@ func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 		if !ok || strip == nil {
 			return nil, true
 		}
-		host := m.mainHost()
-		tab := m.Win.ActiveTab()
-		id, menu := strip.Menu(host, func(result ui.EventResult) {
-			m.menus.command = tea.Batch(result.Cmd, m.handleHostAction(result.Action))
-			m.forceFrame()
-		})
-		if menu == nil || tab == nil {
-			return nil, true
-		}
-		anchor, ok := m.screenRectOf(id)
-		if !ok || anchor.Empty() {
-			return nil, true
-		}
-		owner := m.paneOwner(tab.ID, m.Win.ActiveGroup())
-		for i := range menu.Sections[0].Items {
-			item := &menu.Sections[0].Items[i]
-			item.Action = owner.action(m, item.Action)
-		}
-		return m.openContextMenuPlaced(menu, func(w, h int) (int, int) {
-			return m.clampShellPopupPosition(anchor.X+anchor.W+1, anchor.Y+anchor.H-h, w, h)
-		}), true
+		return m.openViewerTools(strip), true
 	case "pane.restore-choice":
 		choice, _ := a.Payload.(paneRestoreChoice)
 		return m.applyPaneRestoreChoice(choice), true

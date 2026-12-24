@@ -223,7 +223,7 @@ again, so VTE terminals kept implicit mode and reversed Crude's text a second
 time.)
 
 Arranging stops entirely with **Terminal**, which also gives the host its own
-mode back. **Automatic** (the default) is Join letters, except in a terminal
+mode back. **Automatic** (the default) is Joined, except in a terminal
 that always reorders text and cannot be told to stop. Crude asks for the
 terminal's name (XTVERSION) at start-up; Konsole answers `Konsole <version>`,
 reports no BDSM and has no sequence to turn its BiDi rendering off, so Crude
@@ -231,7 +231,7 @@ leaves cells logical there. Konsole then arranges each row as one
 left-to-right paragraph: text reads correctly, but the editor has no Crude-managed
 code isolation, and pointer columns in right-to-left runs are
 logical. A user who turns off "Bi-Directional text rendering" in the Konsole
-profile chooses **Join letters** to get Crude's arrangement. Behind tmux or
+profile chooses **Joined** to get Crude's arrangement. Behind tmux or
 screen Crude sees the multiplexer's name, not Konsole's; choose **Terminal**
 there.
 
@@ -345,7 +345,7 @@ pointer, cursor blink and clipped glyphs at the boundary are not text pixels.
 
 | Setting | Values | Owner |
 |---|---|---|
-| Appearance → Right-to-left text → Arrange | Automatic (default), Join letters, Separate letters, Terminal | `ui.right_to_left` (`auto`, `arrange`, `unjoined`, `terminal`) |
+| Appearance → Right-to-left text → Letters | Automatic (default), Joined, Separate, Terminal | `ui.right_to_left` (`auto`, `arrange`, `unjoined`, `terminal`) |
 | Appearance → Right-to-left text → Arrow keys | Move on screen (default), Follow text order | `ui.caret_movement` |
 | Editor → Line direction | By line (default), Left to right | `editor.text_direction` (`by_line`, `ltr`) |
 | Terminal → Right-to-left text | Shell output (default), All output, As written | `terminal.right_to_left` |

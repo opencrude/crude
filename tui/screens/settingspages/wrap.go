@@ -10,7 +10,7 @@ import (
 const fieldWordWrapColumn = "word-wrap-column"
 
 func wrapColumnField(column int) *ui.FieldState {
-	field := ui.NumberFieldState(fieldWordWrapColumn, "Word wrap column", column, "columns", "Limit line width when Word wrap is on. Use 0 to fit the pane.")
+	field := ui.NumberFieldState(fieldWordWrapColumn, "Wrap at column", column, "columns", "The longest line when Word wrap is on. 0 uses the width of the pane.")
 	field.Validator = func(value ui.FieldValue) []string {
 		if _, err := parseWrapColumn(value.String()); err != nil {
 			return []string{"Enter a whole number from 0 to 2147483647."}

@@ -54,20 +54,20 @@ func TestCommandPalettePrefersTypedCase(t *testing.T) {
 func TestCommandPaletteFuzzyMatch(t *testing.T) {
 	reg := ui.DefaultRegistry()
 	m := newCommandPaletteModel(testTheme(), nil, reg)
-	m.setFilter("cps")
+	m.setFilter("atf")
 	m.applyFilter()
 	if len(m.filtered) == 0 {
-		t.Fatal("fuzzy filter 'cps' should match 'Composer'")
+		t.Fatal("fuzzy filter 'atf' should match 'Attach File'")
 	}
 	found := false
 	for _, item := range m.filtered {
-		if item.ID == "composer.toggle" {
+		if item.ID == "file.attach" {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Error("fuzzy filter 'cps' should match 'composer.toggle'")
+		t.Error("fuzzy filter 'atf' should match 'file.attach'")
 	}
 }
 
@@ -104,7 +104,7 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 		t.Fatal("command palette paint produced no non-empty cells")
 	}
 	painted := bufferPlain(buf)
-	for _, label := range []string{"Command Palette", "search commands", "New Agent"} {
+	for _, label := range []string{"Command Palette", "Search commands", "New Agent"} {
 		if !strings.Contains(painted, label) {
 			t.Fatalf("missing palette label %q:\n%s", label, painted)
 		}
@@ -429,7 +429,8 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"board.browse",
 		"capabilities.pick",
 		"capabilities.pick.mcp",
-		"composer.toggle",
+		"chat.compact",
+		"chat.full",
 		"diagnostics.report",
 		"edit.actions",
 		"edit.find",
@@ -477,6 +478,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"plan.previousComment",
 		"plan.review",
 		"plan.send",
+		"prompt.history",
 		"remote.add",
 		"remote.connect",
 		"remote.health",
@@ -692,7 +694,7 @@ func TestPaletteHidesCommandsThatCannotAct(t *testing.T) {
 	for _, id := range []string{"plan.review", "plan.send", "plan.implement", "plan.evidence", "file.language", "file.encoding",
 		"markdown.preview", "lsp.inlayShow", "lsp.inlayHide", "update.restart",
 		// Without a selected agent there is no prompt to attach to or write.
-		"file.attach", "composer.toggle", "app.copyLastAssistant", "capabilities.pick",
+		"file.attach", "app.copyLastAssistant", "capabilities.pick",
 		// Editor commands need an editor in the active tab.
 		"file.save", "edit.find", "edit.gotoLine",
 		// Nothing to restore, and this window does not use a remote core.

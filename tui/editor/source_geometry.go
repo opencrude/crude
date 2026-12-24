@@ -31,6 +31,25 @@ func (pt *PieceTable) positionAtOffset(offset int) Position {
 	return Position{Line: line, Col: ByteOffsetToVisualCol(content, offset-pt.lineOffsets[line], pt.tabSize)}
 }
 
+// orderedPositions maps nondecreasing source offsets on this revision. Skip
+// untouched lines in the line index and measure each visited line only once.
+func (pt *PieceTable) orderedPositions() func(int) Position {
+	pt.ensureCache()
+	line := -1
+	var columns visualColumnWalker[[]byte]
+	return func(offset int) Position {
+		previous := line
+		for line+1 < len(pt.lineOffsets) && pt.lineOffsets[line+1] <= offset {
+			line++
+		}
+		if line != previous {
+			content, _ := pt.lineView(line)
+			columns = visualColumnWalker[[]byte]{line: content, tabWidth: pt.tabSize}
+		}
+		return Position{Line: line, Col: columns.advance(offset - pt.lineOffsets[line])}
+	}
+}
+
 // lineAtOffset uses the current line index and a clamped source byte offset.
 func (pt *PieceTable) lineAtOffset(offset int) int {
 	return sort.Search(len(pt.lineOffsets), func(i int) bool {

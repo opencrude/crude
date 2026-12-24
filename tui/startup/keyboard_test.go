@@ -37,32 +37,91 @@ func assertStartupFocus(t *testing.T, m *Model, want ui.ComponentID) {
 
 func TestChooserArrowKeysVisitActionsAndPreviousWorkspaces(t *testing.T) {
 	m := keyboardChooser(t, 3)
-	assertStartupFocus(t, m, openID)
+	assertStartupFocus(t, m, continueID)
 	send(t, m, key(tea.KeyDown))
 	assertStartupFocus(t, m, previousID)
-	if selected, _ := m.root.previous.Selected(); selected.Label != "A" {
-		t.Fatalf("Down from Open must land on first workspace: %+v", selected)
+	if selected, _ := m.root.previous.Selected(); selected.Label != "B" {
+		t.Fatalf("Down from the last workspace must land on the next one: %+v", selected)
 	}
 	send(t, m, key(tea.KeyDown))
-	if selected, _ := m.root.previous.Selected(); selected.Label != "B" {
-		t.Fatalf("Down did not move to B: %+v", selected)
+	if selected, _ := m.root.previous.Selected(); selected.Label != "C" {
+		t.Fatalf("Down did not move to C: %+v", selected)
 	}
-	send(t, m, key(tea.KeyEnd))
+	send(t, m, key(tea.KeyDown))
+	assertStartupFocus(t, m, openID)
 	send(t, m, key(tea.KeyDown))
 	assertStartupFocus(t, m, quitID)
 	send(t, m, key(tea.KeyUp))
+	send(t, m, key(tea.KeyUp))
 	assertStartupFocus(t, m, previousID)
 	if selected, _ := m.root.previous.Selected(); selected.Label != "C" {
-		t.Fatalf("Up from Quit must land on last workspace: %+v", selected)
+		t.Fatalf("Up from New workspace must land on the last row: %+v", selected)
 	}
 	send(t, m, key(tea.KeyHome))
 	send(t, m, key(tea.KeyUp))
-	assertStartupFocus(t, m, openID)
-	send(t, m, key(tea.KeyDown))
+	assertStartupFocus(t, m, continueID)
 	send(t, m, key(tea.KeyDown))
 	send(t, m, key(tea.KeyEnter))
 	if m.Result() != m.initial.Workspaces[1].ProjectDir {
 		t.Fatalf("Enter did not open keyboard-selected B: %q", m.Result())
+	}
+}
+
+// People open Crude to go on with their work: one Enter, or one press on the
+// card, opens the workspace they used last. A new workspace does not compete.
+func TestStartContinuesTheLastWorkspace(t *testing.T) {
+	m := keyboardChooser(t, 3)
+	text := paintText(m)
+	order := []string{"Continue", "A ", "Other workspaces", "B ", "C ", "New workspace"}
+	for i, at := 0, 0; i < len(order); i++ {
+		next := strings.Index(text[at:], order[i])
+		if next < 0 {
+			t.Fatalf("%q does not follow %v:\n%s", order[i], order[:i], text)
+		}
+		at += next
+	}
+	send(t, m, key(tea.KeyEnter))
+	if m.Result() != m.initial.Workspaces[0].ProjectDir {
+		t.Fatalf("Enter opened %q, want the last workspace", m.Result())
+	}
+	m = keyboardChooser(t, 3)
+	click(t, m, continueID)
+	if m.Result() != m.initial.Workspaces[0].ProjectDir {
+		t.Fatalf("a press on the card opened %q, want the last workspace", m.Result())
+	}
+}
+
+// A long list has a search. It starts with any letter, finds the last
+// workspace too, and Enter opens the first match.
+func TestStartSearchFindsAWorkspace(t *testing.T) {
+	m := keyboardChooser(t, 3)
+	if m.root.hasSearch() {
+		t.Fatal("a short list has a search")
+	}
+	m = keyboardChooser(t, 12)
+	letter := func(r rune) { send(t, m, tea.KeyPressMsg{Code: r, Text: string(r)}) }
+	letter('k')
+	assertStartupFocus(t, m, searchID)
+	if items := m.root.previous.Items(); items[0].Label != "K" {
+		t.Fatalf("typing k shows %+v", items)
+	}
+	send(t, m, key(tea.KeyEsc))
+	if items := m.root.previous.Items(); m.closed || len(items) != 11 {
+		t.Fatalf("Esc left %d rows, closed %v; want the whole list back", len(items), m.closed)
+	}
+	send(t, m, key(tea.KeyEsc))
+	assertStartupFocus(t, m, continueID)
+	letter('a')
+	send(t, m, key(tea.KeyEnter))
+	if m.Result() != m.initial.Workspaces[0].ProjectDir {
+		t.Fatalf("Enter opened %q, want the first match", m.Result())
+	}
+	m = keyboardChooser(t, 12)
+	for range 4 {
+		letter('q')
+	}
+	if text := paintText(m); !strings.Contains(text, "No workspace matches.") {
+		t.Fatalf("a search without a match says nothing:\n%s", text)
 	}
 }
 
@@ -94,7 +153,7 @@ func TestPickerKeyboardCycleSkipsDisabledMoreAndReachesCancel(t *testing.T) {
 	if m.root.mode != selection || m.closed {
 		t.Fatal("keyboard Cancel did not return to the chooser")
 	}
-	if !strings.Contains(paintText(m), "Choose a project workspace") {
+	if !strings.Contains(paintText(m), emptyWorkspaces) {
 		t.Fatal("Cancel did not repaint the chooser")
 	}
 }

@@ -488,7 +488,7 @@ func (m *App) closeWorkspaceBoundOverlays() {
 	m.find.inFilesGen = 0
 	m.find.searchDraft = projectSearchDraft{}
 
-	m.find.replace = nil
+	m.find.replace, m.find.target = nil, nil
 	m.LastContextMenu = nil
 	m.ContextMenuOpenedAt = time.Time{}
 	m.TextPrompt = nil

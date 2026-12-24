@@ -151,7 +151,7 @@ func TestReviewScopeIsAPermanentTabFilter(t *testing.T) {
 
 func TestReviewInstancesHaveDistinctIdentities(t *testing.T) {
 	first, second := NewWithID(theme.DefaultDark(), "gitreview/1"), NewWithID(theme.DefaultDark(), "gitreview/2")
-	if first.DocumentID() == second.DocumentID() || first.FindID() == second.FindID() || first.DividerID() == second.DividerID() {
+	if first.DocumentID() == second.DocumentID() || first.DividerID() == second.DividerID() {
 		t.Fatal("two review tabs share component identities")
 	}
 }
@@ -200,32 +200,43 @@ func TestReviewCommitIsReadOnly(t *testing.T) {
 	}
 }
 
-func TestReviewFindBarSearchesAndClosesWithEsc(t *testing.T) {
+// The shell shows the Find window; the review marks and counts its matches, and
+// has the keys again when the search ends.
+func TestReviewIsSearchedByTheFindWindow(t *testing.T) {
 	screen := New(theme.DefaultDark())
 	screen.ShowChanges(reviewFiles(), "main")
 	host, _ := render(t, screen, 160, 40)
+	screen.SetFocusHandler(host.Focus, host.Focused)
 	host.Focus(screen.DocumentID())
 	host.Handle(tea.KeyPressMsg{Code: 'Z', Text: "Z"})
-	host.Handle(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-	if !screen.FindOpen() || host.Focused() != screen.FindID() {
-		t.Fatalf("Ctrl+F open=%v focus=%s", screen.FindOpen(), host.Focused())
+	result := host.Handle(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	if result.Action == nil || result.Action.ID != ui.ActionOpenFind {
+		t.Fatalf("Ctrl+F asked for %+v", result.Action)
 	}
-	for _, r := range "changed" {
-		host.Handle(tea.KeyPressMsg{Code: r, Text: string(r)})
+	screen.SetFind(ui.FindQuery{Text: "Changed"})
+	settle := func() {
+		if command := screen.document.SearchCommand(); command != nil {
+			command().(diffview.SearchReadyMsg).Apply()
+		}
 	}
-	if command := screen.document.SearchCommand(); command != nil {
-		command().(diffview.SearchReadyMsg).Apply()
-	}
+	settle()
 	t.Cleanup(screen.document.WaitSearch)
-	host.Layout()
-	buf := surface.NewCellBuffer(160, 40)
-	host.Paint(buf)
-	if text := bufferText(buf); !strings.Contains(text, "Find · 1 / 2 matches") {
-		t.Fatalf("find status missing:\n%s", text)
+	if got := screen.FindState(); got.Count != 2 || got.Current != 0 {
+		t.Fatalf("state %+v", got)
 	}
-	host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if screen.FindOpen() || screen.Document().Query() != "" || host.Focused() != screen.DocumentID() {
-		t.Fatal("Esc must close find and return to the document")
+	screen.StepFind(true)
+	if got := screen.FindState(); got.Current != 1 {
+		t.Fatalf("after a step %+v", got)
+	}
+	screen.SetFind(ui.FindQuery{Text: "Changed", CaseSensitive: true})
+	settle()
+	if got := screen.FindState(); got.Count != 0 {
+		t.Fatalf("with the exact case %+v", got)
+	}
+	host.Focus("")
+	screen.CloseFind()
+	if screen.document.FindState().Count != 0 || screen.FindQuery().Text != "Changed" || host.Focused() != screen.DocumentID() {
+		t.Fatalf("closing kept marks, lost the query or left the focus at %q", host.Focused())
 	}
 }
 

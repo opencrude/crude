@@ -42,7 +42,7 @@ func (m *Model) predictionFields(cfg setting.WorkspacePrediction) []*ui.FieldSta
 			{ID: string(setting.PredictionOff), Label: "Off"},
 			{ID: string(setting.PredictionAsk), Label: "When I ask"},
 			{ID: string(setting.PredictionType), Label: "As I type"},
-		}, string(cfg.Mode), "When I ask: press Alt+\\ in the editor. As I type: Errand also suggests after a short pause. Errand sends nearby code, recent edits and related code to its account."),
+		}, string(cfg.Mode), "When I ask: press Alt+\\ in the editor. As I type: also after a short pause. Errand's account gets nearby code, recent edits and related code."),
 		ui.NumberFieldState(fieldPredictionLimit, "Hourly limit", 0, "tokens",
 			"Suggestions stop for the rest of the hour at this limit. Usage is counted in tokens, not money."),
 	}

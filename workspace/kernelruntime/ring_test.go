@@ -232,6 +232,73 @@ func TestRunRetentionInInfo(t *testing.T) {
 	}
 }
 
+func TestRunSourceLifetime(t *testing.T) {
+	s := New(Options{})
+	defer s.Close()
+	k := newTestKernel(s, Options{})
+	p := newProcess(k.generation)
+	l, addr := listenPeer(t)
+	p.shell = newSocket(zmtpDealer, addr, nil)
+	defer p.shell.Close()
+	peer := acceptPeer(t, l, "ROUTER")
+	k.proc = p
+	defer func() { k.proc = nil }()
+
+	// The first cell waits for startup. Later executions send immediately.
+	// The retained run metadata, not copies of these cells, serves rejoining
+	// shells while the kernel is busy and after it finishes.
+	var retained int
+	for i := range 12 {
+		code := fmt.Sprintf("# cell %d\n", i) + strings.Repeat("x", 32<<10)
+		info, err := s.Execute(t.Context(), ExecuteRequest{Kernel: k.id, CellID: "cell", SourceDigest: "digest", Code: code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			k.becomeReady(p, kernelInfoReply{}, "started")
+		}
+		m, err := decodeMessage(p.key, peer.recv(t))
+		var content struct{ Code string }
+		if err != nil || m.Header.MsgID != info.RunID || json.Unmarshal(m.Content, &content) != nil || content.Code != code {
+			t.Fatalf("run %d: kernel received the wrong cell: %v", i, err)
+		}
+		retained += len(k.runs[info.RunID].code)
+		k.receive(p, "shell", message{Header: header{MsgType: "execute_reply"}, Parent: m.Header, Content: json.RawMessage(`{"status":"ok"}`)})
+		k.receive(p, "iopub", message{Header: header{MsgType: "status"}, Parent: m.Header, Content: json.RawMessage(`{"execution_state":"idle"}`)})
+	}
+	page, err := s.Events(t.Context(), EventsRequest{Kernel: k.id})
+	if err != nil || len(page.Info.Runs) != 12 {
+		t.Fatalf("rejoin: runs=%d err=%v", len(page.Info.Runs), err)
+	}
+	finished := 0
+	for _, info := range page.Info.Runs {
+		if info.SourceDigest != "digest" || info.State != RunDone {
+			t.Fatalf("lost run identity or completion: %+v", info)
+		}
+		finished += len(k.runs[info.RunID].code)
+	}
+	if retained != 0 || finished != 0 {
+		t.Fatalf("run records retained %d source bytes after sending and %d after completion", retained, finished)
+	}
+}
+
+func TestUnsentRunReleasesSourceOnShutdown(t *testing.T) {
+	s := New(Options{})
+	defer s.Close()
+	k := newTestKernel(s, Options{})
+	info, err := s.Execute(t.Context(), ExecuteRequest{Kernel: k.id, Code: "queued", CellID: "cell"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Shutdown(t.Context(), k.id); err != nil {
+		t.Fatal(err)
+	}
+	r := k.runs[info.RunID]
+	if r.info.State != RunAborted || r.code != "" {
+		t.Fatalf("queued run after shutdown: state=%s retained=%d", r.info.State, len(r.code))
+	}
+}
+
 // A caller learns the newest sequence by asking for events after the largest
 // value. That must answer with no events, not overflow the window index.
 func TestRingAfterPastNewestReturnsNothing(t *testing.T) {

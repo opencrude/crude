@@ -7,7 +7,7 @@ import (
 	"errors"
 )
 
-// DocumentNotes names a private profile's notes for one version of a file.
+// DocumentNotes names a private profile's notes for a file.
 // A session, another client or a replacement attachment cannot write them.
 type DocumentNotes struct {
 	Store      *Store
@@ -37,6 +37,27 @@ func (n DocumentNotes) transaction(ctx context.Context, key string, fn func(*sql
 }
 
 const maxNoteBytes = 16 << 20
+
+// Move gives the set of one key to another key, whose own set it replaces. It
+// keeps the revision. Nothing happens when from has no set.
+func (n DocumentNotes) Move(ctx context.Context, from, to string) error {
+	if !validID(from) {
+		return ErrInvalid
+	}
+	if from == to {
+		return nil
+	}
+	return n.transaction(ctx, to, func(c *sql.Conn) error {
+		_, err := c.ExecContext(ctx, `DELETE FROM document_notes_v1 WHERE client_id=? AND workspace_id=? AND document=?
+ AND EXISTS (SELECT 1 FROM document_notes_v1 WHERE client_id=? AND workspace_id=? AND document=?)`,
+			n.Attachment.ClientID, n.Workspace, to, n.Attachment.ClientID, n.Workspace, from)
+		if err == nil {
+			_, err = c.ExecContext(ctx, `UPDATE document_notes_v1 SET document=? WHERE client_id=? AND workspace_id=? AND document=?`,
+				to, n.Attachment.ClientID, n.Workspace, from)
+		}
+		return err
+	})
+}
 
 // Load returns the last committed version. An absent set starts at revision zero.
 func (n DocumentNotes) Load(ctx context.Context, key string) ([]byte, int64, error) {

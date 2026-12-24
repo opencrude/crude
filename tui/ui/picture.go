@@ -19,15 +19,44 @@ type Picture struct {
 	Cols, Rows int
 	Pixels     image.Image
 	Resource   *tea.TerminalImage
+	visible    func() *Picture
 
 	preview   []cell.Color // top and bottom colour of each cell
 	previewBG cell.Color
 	markers   []string
 }
 
+// DocumentPictureBudget bounds reusable drawings per document cache. Visible
+// placements and a single new drawing can outlive their cache entries.
+const DocumentPictureBudget = 32 << 20
+
+// RasterBytes estimates the cost of the pixels and their terminal encoding.
+// A measured row has no resident pixels of its own.
+func (p *Picture) RasterBytes() int64 {
+	if p == nil || p.Pixels == nil {
+		return 0
+	}
+	b := p.Pixels.Bounds()
+	return int64(b.Dx()) * int64(b.Dy()) * 8
+}
+
 // NewPicture returns a picture of pixels for a cols × rows grid.
 func NewPicture(cols, rows int, pixels image.Image, resource *tea.TerminalImage) *Picture {
 	return &Picture{Cols: max(0, cols), Rows: max(0, rows), Pixels: pixels, Resource: resource}
+}
+
+// MeasuredPicture keeps layout independent of raster residency. Only the
+// visible rows ask for pixels, not copy, search or off-screen reflow.
+func MeasuredPicture(cols, rows int, visible func() *Picture) *Picture {
+	return &Picture{Cols: cols, Rows: rows, visible: visible}
+}
+
+// Visible returns the drawing for a visible row, or nil while it reloads.
+func (p *Picture) Visible() *Picture {
+	if p != nil && p.visible != nil {
+		return p.visible()
+	}
+	return p
 }
 
 // ImageGraphics is how the terminal draws images: its confirmed protocol and

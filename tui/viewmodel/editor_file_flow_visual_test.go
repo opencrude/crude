@@ -406,7 +406,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 			if selected := search.Selected(); selected < 0 || results[selected].Line != 2 || results[selected].FuzzyOnly {
 				return fmt.Errorf("initial search selection is not the exact match")
 			}
-			exact, fuzzy := strings.Index(frame, "2: direction is exact"), strings.Index(frame, "1: ≈ inputDirection")
+			exact, fuzzy := strings.Index(frame, "direction is exact"), strings.Index(frame, "inputDirection")
 			if exact < 0 || fuzzy < exact {
 				return fmt.Errorf("exact result must paint before the earlier fuzzy line")
 			}
@@ -439,7 +439,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 				if search.Query() != "rareNeedle state" || len(results) != 1 || results[0].Line != 130 || results[0].FuzzyOnly {
 					return fmt.Errorf("query change did not replace the dense result set")
 				}
-				return require("rareNeedle state", "1 match")
+				return require("rareNeedle state", "1 in 1 file")
 			case 3:
 				if search.Query() != "noSuchStateMachine" || len(results) != 0 || search.SyntaxEditor() != nil {
 					return fmt.Errorf("absent query retained old results or preview")

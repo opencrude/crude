@@ -19,6 +19,8 @@ type settingsShortcutResultMsg struct {
 	label      string
 	reset      *settingsui.Model
 	category   int
+	// settled continues what the save was for. It shows a failure itself.
+	settled func(error)
 }
 
 func (m *App) saveSettingsShortcut(scope setting.Scope, edits []setting.Edit, label string, reset *settingsui.Model, category int) tea.Cmd {
@@ -38,6 +40,10 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 			msg.reset.FinishPageReset(msg.result.Err)
 			m.markSettingsChanged(body)
 		}
+		if msg.settled != nil {
+			msg.settled(msg.result.Err)
+			return
+		}
 		m.Feedback.NotifyFailure("Could not save the settings", msg.result.Err)
 		return
 	}
@@ -47,7 +53,7 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 	m.applyGitRepositoryMappings(effective.Git.Excluded)
 	m.applyEditorSettings(effective.Editor)
 	m.applySuggestionSettings(effective.Prediction)
-	m.applyTextDirectionSettings(effective)
+	m.applyReadingSettings(effective)
 	m.runDetachedAsyncCmd(m.applyTreeHiddenSetting())
 	m.refreshAllSessionSettingsProjections()
 	body := m.settingsOwner(msg.reset)
@@ -62,6 +68,10 @@ func (m *App) applySettingsShortcut(msg settingsShortcutResultMsg) {
 	}
 	m.refreshCleanSettings(body)
 	m.applySettingsPalette(effective)
+	if msg.settled != nil {
+		msg.settled(nil)
+		return
+	}
 	label := msg.label
 	if msg.result.RefreshErr != nil {
 		label += ". This shell could not refresh its settings."

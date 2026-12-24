@@ -84,7 +84,7 @@ func BenchmarkLargeFind(b *testing.B) {
 	d, f, _, _ := benchView(b)
 	b.ResetTimer()
 	for b.Loop() {
-		st := d.Find("no such text", true)
+		st := d.Find("no such text", false, 0, true)
 		for st == FindRunning {
 			settle(b, d, f)
 			st = d.FindStep()

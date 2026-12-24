@@ -40,7 +40,7 @@ func streamTokenAllocs(t *testing.T, rounds int) float64 {
 	app.AddOrchestrator("root")
 	enableIdleTicks(t, app)
 	app.handleAppMessages(HistoryMessagesMsg(denseStreamHistory(rounds)))
-	app.handleAgentEvent(AgentEventMsg{AgentID: "root", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 7}})
+	app.handleAgentEvent(AgentEventMsg{AgentID: "root", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 7, ModelID: "test-model"}})
 	app.paintShellFrame()
 	for i := range 30 {
 		app.handleAgentEvent(AgentEventMsg{AgentID: "root", Type: "stream_token", Data: fmt.Sprintf("warm%d ", i)})
@@ -66,7 +66,11 @@ func streamTokenAllocs(t *testing.T, rounds int) float64 {
 		app.paintShellFrame()
 	}
 	runtime.ReadMemStats(&after)
-	if got := app.ws.AgentMgr().Node("root").State.Messages.Messages(); !strings.Contains(got[len(got)-1].Content, "word39") {
+	state := app.ws.AgentMgr().Node("root").State
+	if state.TurnIdentity.Generation != 7 {
+		t.Fatal("the renderer never received the new turn")
+	}
+	if got := state.Messages.Messages(); len(got) == 0 || !strings.Contains(got[len(got)-1].Content, "word39") {
 		t.Fatal("streamed tokens did not reach the transcript")
 	}
 	return float64(after.Mallocs-before.Mallocs) / tokens

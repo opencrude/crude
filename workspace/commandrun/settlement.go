@@ -12,8 +12,12 @@ import (
 func (st *asyncCmdState) publishOutcome(ctxErr, waitErr error, complete func(command.Result) error, detached bool) {
 	st.mu.Lock()
 	st.processSettled = true
+	st.outputMu.Lock()
+	captureErr := st.captureErr
+	st.outputMu.Unlock()
 	if complete == nil {
 		st.finishOutcome(ctxErr, waitErr)
+		st.info.noteCaptureError(captureErr)
 		st.mu.Unlock()
 		return
 	}
@@ -21,6 +25,7 @@ func (st *asyncCmdState) publishOutcome(ctxErr, waitErr error, complete func(com
 	st.mu.Unlock()
 	info.ExitCode = -1
 	info.finishOutcome(ctxErr, waitErr)
+	info.noteCaptureError(captureErr)
 	info.computeDuration()
 	result := st.outputExcerpt(info)
 	result.Uncertain = result.Uncertain || detached
@@ -41,6 +46,20 @@ func (st *asyncCmdState) publishOutcome(ctxErr, waitErr error, complete func(com
 	st.info = info
 	st.signalOutput()
 	st.mu.Unlock()
+}
+
+func (info *Info) noteCaptureError(err error) {
+	if err == nil {
+		return
+	}
+	if info.Status == AsyncCompleted {
+		info.Status = AsyncFailed
+	}
+	info.Uncertain = true
+	if info.Error != "" {
+		info.Error += "; "
+	}
+	info.Error += err.Error()
 }
 
 func finishStartFailure(complete func(command.Result) error, line, cwd string, resultErr *error) {
@@ -124,17 +143,40 @@ func (m *Manager) notifySettled(state *asyncCmdState) {
 		return
 	}
 	m.mu.Lock()
-	observe, closing := state.settleObserver, m.closing
+	defer m.mu.Unlock()
 	state.mu.Lock()
 	handle := state.info.Handle
 	state.mu.Unlock()
 	tracked := handle != "" && m.commands[handle] == state
-	m.mu.Unlock()
-	if observe == nil || closing || !tracked {
+	if state.settleObserver == nil || m.closing || !tracked || state.settleQueued {
 		return
 	}
-	// Owners persist and deliver asynchronously; never block process reaping.
-	go func() {
+	state.settleQueued = true
+	start := m.settlements == nil
+	m.settlements = append(m.settlements, state)
+	if start {
+		go m.publishSettlements()
+	}
+}
+
+// Keep one pointer per waiting command, not one goroutine and expanded
+// excerpt per blocked delivery. Reaping and output readers never wait for
+// journal publication. The worker retires when the queue drains.
+func (m *Manager) publishSettlements() {
+	for {
+		m.mu.Lock()
+		if len(m.settlements) == 0 || m.closing {
+			m.settlements = nil
+			m.mu.Unlock()
+			return
+		}
+		state := m.settlements[0]
+		m.settlements[0] = nil
+		m.settlements = m.settlements[1:]
+		observe := state.settleObserver
+		state.settleObserver = nil
+		m.mu.Unlock()
+
 		if state.interactionLease != nil {
 			// An exec-session call that is returning this exit already reports
 			// it. Wait for that call; its snapshot marks the outcome observed.
@@ -146,7 +188,7 @@ func (m *Manager) notifySettled(state *asyncCmdState) {
 		state.mu.Lock()
 		if state.settleClaimed {
 			state.mu.Unlock()
-			return
+			continue
 		}
 		state.settleClaimed = true
 		info := state.info
@@ -156,5 +198,5 @@ func (m *Manager) notifySettled(state *asyncCmdState) {
 		info.OutputBytes = result.OutputDescriptor.TotalBytes
 		info.SettledOutput = &result
 		observe(info)
-	}()
+	}
 }

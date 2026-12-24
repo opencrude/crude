@@ -19,6 +19,13 @@ type FilePreview struct {
 // belongs to this query and is never modified by a selection or a new search.
 func PrepareFilePreview(ctx context.Context, ed *editor.PreviewDocument, path string, results []fileio.ProjectSearchMatch) (*FilePreview, error) {
 	out := &FilePreview{document: ed, hits: map[int]int{}}
+	// One minified line may own every result. Read the actual document once
+	// per line and walk its geometry in source order, not once per endpoint.
+	type sourceLine struct {
+		text   string
+		column func(int) int
+	}
+	lines := make(map[int]sourceLine)
 	for i, r := range results {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -27,19 +34,29 @@ func PrepareFilePreview(ctx context.Context, ed *editor.PreviewDocument, path st
 		if r.Path != path || r.NameOnly || line < 0 || line >= ed.LineCount() {
 			continue
 		}
-		raw := ed.LineText(line)
-		from, to, valid := r.SourceColumns(raw)
-		if !valid || r.FuzzyOnly && raw != strings.TrimSuffix(r.LineText, "\r") {
+		expected := strings.TrimSuffix(r.LineText, "\r")
+		src, ok := lines[line]
+		if !ok {
+			raw := ed.LineText(line)
+			if raw == expected {
+				// Reuse verified text so SourceColumns can compare subsequent
+				// hits without scanning a second copy of this line.
+				raw = expected
+			}
+			src = sourceLine{raw, editor.RuneColumnMapper(raw, ed.TabWidth())}
+			lines[line] = src
+		}
+		from, to, valid := r.SourceColumns(src.text)
+		if !valid || r.FuzzyOnly && src.text != expected {
 			continue
 		}
-		column := func(text string, n int) int { return editor.RuneIndexToVisualColumn(ed.TabWidth(), text, n) }
 		out.hits[i] = len(out.matches)
 		if r.FuzzyOnly {
 			if len(r.TextMatches) == 0 {
 				delete(out.hits, i)
 			}
 			for _, n := range r.TextMatches {
-				sc, ec := column(raw, n), column(raw, n+1)
+				sc, ec := src.column(n), src.column(n+1)
 				out.matches = append(out.matches, editor.SearchMatch{Start: editor.Position{Line: line, Col: sc}, End: editor.Position{Line: line, Col: max(sc+1, ec)}})
 			}
 			continue
@@ -49,11 +66,11 @@ func PrepareFilePreview(ctx context.Context, ed *editor.PreviewDocument, path st
 			delete(out.hits, i)
 			continue
 		}
-		sc, ec := column(raw, from), 0
+		sc, ec := src.column(from), 0
 		if endLine == line {
-			ec = column(raw, to)
+			ec = src.column(to)
 		} else {
-			ec = column(ed.LineText(endLine), r.EndColumn)
+			ec = editor.RuneColumnMapper(ed.LineText(endLine), ed.TabWidth())(r.EndColumn)
 		}
 		if line == endLine {
 			ec = max(ec, sc+1)

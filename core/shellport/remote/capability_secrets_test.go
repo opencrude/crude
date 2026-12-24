@@ -2,6 +2,7 @@ package remote
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"crude/core/coreprotocol"
@@ -43,5 +44,19 @@ func TestCapabilityMarkerUsesItsOwnSnapshotAndLayer(t *testing.T) {
 	updates = connectionSecrets(draft, app.Capabilities.Connections["client"])
 	if updates.CredentialRef.Keep || updates.CredentialRef.Value == nil || *updates.CredentialRef.Value != "secret:NEW" {
 		t.Fatal("the explicit write-only replacement was lost")
+	}
+}
+
+func TestCapabilityFailurePreservesReviewExplanation(t *testing.T) {
+	w, err := Attach(t.Context(), settingsTestOptions(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	_, _, _, err = w.CapabilityAction(t.Context(), captypes.Action{
+		Operation: "preview-install", ID: "missing", Scope: captypes.ScopeApplication,
+	})
+	if err == nil || !strings.Contains(err.Error(), "source revision") || strings.Contains(err.Error(), "capability_failed") {
+		t.Fatalf("install review must explain how to recover without a wire code: %v", err)
 	}
 }

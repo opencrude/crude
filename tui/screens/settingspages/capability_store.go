@@ -1,8 +1,6 @@
 package settingspages
 
 import (
-	"crude/text/textsearch"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -10,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/text/textsearch"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -17,207 +16,250 @@ import (
 	captypes "crude/types/capability"
 )
 
-func (catalog *capabilityCatalog) selectedStoreEntry() (captypes.Entry, bool) {
-	item, ok := catalog.store.Selected()
-	if !ok {
-		return captypes.Entry{}, false
+// Browse shows what the sources offer. A search result needs its description
+// to be chosen, so the store lists cards and not table rows.
+
+// show makes one segment the page's collection. The search text stays, so a
+// name that is not installed can be looked up in the sources at once.
+func (c *capabilityCatalog) show(scope *scopeFilter) ui.EventResult {
+	if c.inItem() || c.kind == kindSource {
+		return c.changed()
 	}
-	entry, ok := item.Payload.(captypes.Entry)
-	return entry, ok
+	c.saveListState()
+	key := c.viewKey()
+	state := c.views[key]
+	state.show = mapState(scope == c.browse, showBrowse, showInstalled)
+	state.selected, state.offset = "", 0
+	c.views[key] = state
+	c.setMessage("", ui.ColorMuted)
+	c.syncRows()
+	c.owner.focusID(scope.ID())
+	c.searchArmed = true
+	return c.withLiveSearch(c.changed())
 }
 
-func (catalog *capabilityCatalog) filteredStoreEntries(entries []captypes.Entry, state capabilityListState) ([]captypes.Entry, capabilityListState) {
-	catalog.storeSources = catalog.enabledStoreSources()
-	catalog.storeTypes = uniqueStoreValues(entries, catalog.storeEntryType)
-	if state.show == "" {
-		state.show = "all"
-	}
-	if state.sort == "" {
-		state.sort = "relevance"
-	}
-	if state.source != "" && !slicesContain(catalog.storeSources, state.source) {
+// syncStore projects the results of the current search. Until the sources
+// answer a changed search, the earlier results that match it stay visible.
+func (c *capabilityCatalog) syncStore(state capabilityListState) {
+	c.storeSources = c.enabledStoreSources()
+	if state.source != "" && !slices.Contains(c.storeSources, state.source) {
 		state.source = ""
+		c.views[c.viewKey()] = state
 	}
-	if state.entryType != "" && !slicesContain(catalog.storeTypes, state.entryType) {
-		state.entryType = ""
-	}
-	query := strings.TrimSpace(state.query)
-	match := textsearch.CompileFilter(query)
-	filtered := make([]captypes.Entry, 0, len(entries))
+	entries := c.storeEntries(state)
+	items := make([]ui.VirtItem, 0, len(entries))
 	for _, entry := range entries {
-		// A registry owns relevance for its exact query (including fuzzy matches).
-		// Locally filter installed rows and old results, not the accepted search.
-		remoteMatch := !entry.Installed && catalog.discoveryCurrent(state)
-		if !remoteMatch && !match.MatchRow(
-			entry.Name, entry.ID, entry.Source, entry.Publisher, entry.Description,
-			entry.State, entry.Reason, entry.Transport, entry.PackageType,
-			entry.Repository, entry.Website,
-		) {
+		items = append(items, c.storeItem(entry))
+	}
+	offset := c.store.Scroll().Offset()
+	c.store.SetItems(items)
+	for i, item := range items {
+		if item.ID == state.selected {
+			c.store.SelectIndex(i)
+			offset = state.offset
+			break
+		}
+	}
+	c.store.Scroll().ScrollTo(offset)
+	c.syncStoreFilters(state)
+}
+
+func (c *capabilityCatalog) storeEntries(state capabilityListState) []captypes.Entry {
+	query := strings.TrimSpace(state.query)
+	if query == "" {
+		return nil
+	}
+	installed := make(map[string]captypes.Entry)
+	for _, entry := range c.installedEntries() {
+		installed[entry.ID] = entry
+	}
+	// The sources own relevance for their exact search, including fuzzy matches.
+	current, match := c.discoveryCurrent(state), textsearch.CompileFilter(query)
+	var entries []captypes.Entry
+	for _, entry := range c.model.capabilityDiscovery[c.kind] {
+		if have, ok := installed[entry.ID]; ok {
+			entry = withListing(have, entry)
+		}
+		if state.source != "" && entry.Source != state.source ||
+			!current && !match.MatchRow(entry.Name, entry.ID, entry.Publisher, entry.Description) {
 			continue
 		}
-		if state.source != "" && entry.Source != state.source {
-			continue
-		}
-		if state.entryType != "" && catalog.storeEntryType(entry) != state.entryType {
-			continue
-		}
-		if !storeShowMatches(state.show, entry) {
-			continue
-		}
-		filtered = append(filtered, entry)
+		entries = append(entries, entry)
+	}
+	byName := func(i, j int) bool {
+		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 	}
 	switch state.sort {
 	case "popular":
-		sort.SliceStable(filtered, func(first, second int) bool {
-			if filtered[first].Popularity == filtered[second].Popularity {
-				return strings.ToLower(filtered[first].Name) < strings.ToLower(filtered[second].Name)
+		sort.SliceStable(entries, func(i, j int) bool {
+			if entries[i].Popularity != entries[j].Popularity {
+				return entries[i].Popularity > entries[j].Popularity
 			}
-			return filtered[first].Popularity > filtered[second].Popularity
+			return byName(i, j)
 		})
 	case "name":
-		sort.SliceStable(filtered, func(first, second int) bool {
-			return strings.ToLower(filtered[first].Name) < strings.ToLower(filtered[second].Name)
-		})
+		sort.SliceStable(entries, byName)
 	}
-	return filtered, state
+	return entries
 }
 
-func uniqueStoreValues(entries []captypes.Entry, value func(captypes.Entry) string) []string {
-	seen := make(map[string]struct{})
-	var values []string
-	for _, entry := range entries {
-		current := value(entry)
-		if current == "" {
-			continue
-		}
-		if _, exists := seen[current]; exists {
-			continue
-		}
-		seen[current] = struct{}{}
-		values = append(values, current)
+func (c *capabilityCatalog) syncStoreFilters(state capabilityListState) {
+	chevron := ui.DropdownChevron(c.tokens)
+	button := func(label, operation string) ui.ActionBarButton {
+		b := capabilityButton(label+" "+chevron, operation)
+		b.Variant = ui.VariantGhost
+		return b
 	}
-	sort.Slice(values, func(first, second int) bool {
-		return strings.ToLower(values[first]) < strings.ToLower(values[second])
-	})
-	return values
+	c.storeFilters.SetButtons(
+		button(c.sourceFilterLabel(state.source), "filter-source"),
+		button(storeSortLabel(state.sort), "filter-sort"))
 }
 
-func slicesContain(values []string, wanted string) bool {
-	return slices.Contains(values, wanted)
-}
-
-func storeShowMatches(show string, entry captypes.Entry) bool {
-	return show != "installed" || entry.Installed
-}
-
-func (catalog *capabilityCatalog) storeEntryType(entry captypes.Entry) string {
-	switch catalog.kind {
-	case captypes.KindMCP:
-		if entry.PackageType != "" || entry.Transport == "local package" || entry.Transport == "stdio" {
-			return "package"
-		}
-		if entry.Transport == "remote" || entry.Transport == "http" || entry.Transport == captypes.TransportSSE {
-			return "remote"
-		}
-		if entry.Transport == captypes.TransportBuiltin {
-			return "built-in"
-		}
-		return "custom"
-	case captypes.KindSkill:
-		if entry.Source == captypes.SkillsDirectorySourceID || entry.Repository != "" && !entry.Installed {
-			return "community"
-		}
-		if entry.Managed {
-			return "managed"
-		}
-		return "local"
-	default:
-		return mapDefault(entry.Transport, "custom")
-	}
-}
-
-func (catalog *capabilityCatalog) syncStoreFilters(_ []captypes.Entry, state capabilityListState) {
-	button := func(label, action string, variant ui.ButtonVariant) ui.ActionBarButton {
-		return ui.ActionBarButton{
-			ID: ui.NewID(catalog.storeFilters.ID(), action), Label: label,
-			Action: "settings.capability." + action, Variant: variant, Enabled: true,
-		}
-	}
-	sources := "All sources"
-	if state.source != "" {
-		sources = catalog.sourceFilterLabel(state.source)
-	}
-	chevron := ui.DropdownChevron(catalog.tokens)
-	buttons := []ui.ActionBarButton{button(sources+" "+chevron, "filter-source", ui.VariantGhost), button(storeFilterLabel(state.sort)+" "+chevron, "filter-sort", ui.VariantGhost)}
-	if catalog.kind == "source" {
-		types := "All types"
-		if state.entryType != "" {
-			types = storeFilterLabel(state.entryType)
-		}
-		buttons = []ui.ActionBarButton{button(types+" "+chevron, "filter-type", ui.VariantGhost)}
-	}
-	catalog.storeFilters.SetButtons(buttons...)
-	catalog.installed.SetChecked(state.show == "installed")
-	catalog.installed.SetLabel("Installed")
-}
-
-func storeFilterLabel(value string) string {
+func storeSortLabel(value string) string {
 	switch value {
-	case "", "all":
-		return "All"
-	case "setup":
-		return "Needs setup"
-	case "installed":
-		return "Installed"
-	case "ready":
-		return "Ready"
 	case "name":
 		return "Name A–Z"
 	case "popular":
 		return "Most installed"
-	case "relevance":
-		return "Most relevant"
-	default:
-		if len(value) == 1 {
-			return strings.ToUpper(value)
+	}
+	return "Most relevant"
+}
+
+func (c *capabilityCatalog) sourceFilterLabel(id string) string {
+	if id == "" {
+		return "All sources"
+	}
+	return rendering.TruncateVisual(mapDefault(c.model.capabilities.Sources[id].Name, id), 24, "…")
+}
+
+func (c *capabilityCatalog) enabledStoreSources() []string {
+	var ids []string
+	for id, source := range c.model.capabilities.Sources {
+		if !source.Disabled && (source.Kind == "registry") == (c.kind == captypes.KindMCP) {
+			ids = append(ids, id)
 		}
-		return strings.ToUpper(value[:1]) + value[1:]
+	}
+	sort.Slice(ids, func(a, b int) bool { return c.sourceFilterLabel(ids[a]) < c.sourceFilterLabel(ids[b]) })
+	return ids
+}
+
+// discoveryCurrent reports that the results answer this search.
+func (c *capabilityCatalog) discoveryCurrent(state capabilityListState) bool {
+	search, ok := c.model.capabilityDiscoveryQuery[c.kind]
+	return ok && strings.EqualFold(strings.TrimSpace(search.Query), strings.TrimSpace(state.query)) &&
+		(search.Arguments["source_id"] == "" || search.Arguments["source_id"] == state.source)
+}
+
+// layoutStore places the line above the results, with the filters at its end,
+// and the results. Without a search it offers a few to start with.
+func (c *capabilityCatalog) layoutStore(ctx ui.LayoutContext, r ui.Rect) {
+	filtersW := min(r.W, c.storeFilters.Measure(ctx, ui.Loose(1024, 1)).W)
+	c.place(ctx, c.storeFilters, ui.Rect{X: r.W - filtersW, Y: r.Y, W: filtersW, H: min(1, r.H)})
+	list := ui.Rect{Y: r.Y + 2, W: r.W, H: max(0, r.H-2)}
+	c.measureCards(ctx, r.W-ui.ScrollbarWidth-1)
+	c.scrolled(ctx, c.store, c.storeScroll, list, 0, c.storeScroll.NeededForViewport(list.H))
+	if strings.TrimSpace(c.filter.Value()) == "" {
+		c.layoutIdeas(ctx, list)
 	}
 }
 
-func (catalog *capabilityCatalog) sourceFilterLabel(sourceID string) string {
-	if sourceID == "" {
-		return "All"
+// emptyStore is what the store says while it has no results.
+func (c *capabilityCatalog) emptyStore() ui.EmptyState {
+	state := c.views[c.viewKey()]
+	switch {
+	case len(c.storeSources) == 0:
+		return ui.EmptyState{Icon: c.kindIcon(), Title: "Every source is off", Hint: "Open Sources and turn one on to search it."}
+	case strings.TrimSpace(state.query) == "":
+		title := "Find a skill"
+		if c.kind == captypes.KindMCP {
+			title = "Find a server"
+		}
+		return ui.EmptyState{Icon: c.kindIcon(), Title: title, Hint: "Type what you need, or start with one of these.", Accent: true}
+	case !c.discoveryCurrent(state):
+		return ui.EmptyState{Icon: ui.NoMatches.Icon, Title: "Searching…"}
 	}
-	if source, exists := catalog.owner.model.capabilities.Sources[sourceID]; exists && source.Name != "" {
-		return rendering.TruncateVisual(source.Name, 18, "…")
-	}
-	return rendering.TruncateVisual(sourceID, 18, "…")
+	return ui.EmptyState{Icon: ui.NoMatches.Icon, Title: "No matches", Hint: "Try another word, or add a source with more."}
 }
 
-func (catalog *capabilityCatalog) layoutStore(ctx ui.LayoutContext, rect ui.Rect) {
-	catalog.store.compact = ctx.Compact
-	catalog.storeScroll.SetPointerTargetSize(ui.ScrollbarWidth)
-	barWidth, stroke := 0, 0
-	if catalog.storeScroll.NeededForViewport(rect.H) {
-		barWidth = min(ui.ScrollbarWidth+1, rect.W)
-		stroke = min(ui.ScrollbarWidth, barWidth)
+// storeIdeas are searches to start with. They are words for a search and
+// nothing else: a source decides what they find.
+func (c *capabilityCatalog) storeIdeas() []string {
+	if c.kind == captypes.KindSkill {
+		return []string{"code review", "testing", "security", "documentation", "design", "release"}
 	}
-	catalog.store.Layout(ctx, ui.Rect{X: rect.X, Y: rect.Y, W: max(0, rect.W-barWidth), H: rect.H})
-	catalog.storeScroll.Layout(ctx, ui.Rect{X: rect.X + rect.W - stroke, Y: rect.Y, W: stroke, H: rect.H})
+	return []string{"browser", "database", "github", "files", "calendar", "design"}
 }
 
-func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y, width int, item ui.VirtItem, localRow int, state ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
-	entry, ok := item.Payload.(captypes.Entry)
-	if !ok || width <= 1 {
+// layoutIdeas centers the searches that fit below the empty state in r. A
+// phone wraps them to more rows.
+func (c *capabilityCatalog) layoutIdeas(ctx ui.LayoutContext, r ui.Rect) {
+	if len(c.storeSources) == 0 {
 		return
 	}
-	if localRow == item.Height-1 {
-		return // The quiet gap belongs to the collection, not the card highlight.
+	var buttons []ui.ActionBarButton
+	used := 0
+	for _, idea := range c.storeIdeas() {
+		w := ui.ButtonWidth(idea) + c.tokens.ButtonGap()
+		if used+w > r.W && !c.owner.finger {
+			break
+		}
+		used += w
+		button := capabilityButton(idea, "idea/"+idea)
+		button.Variant = ui.VariantSecondary
+		buttons = append(buttons, button)
 	}
-	// Cards stay readable in every state: selection is a quiet surface with
-	// an accent edge and accent title, never a solid accent slab that would
-	// swallow the card's own Install button.
+	c.ideas.SetButtons(buttons...)
+	w, h := min(r.W, c.ideas.Measure(ctx, ui.Loose(r.W, 1)).W), 1
+	if c.owner.finger {
+		w, h = r.W, c.ideas.Measure(ctx, ui.Loose(r.W, r.H)).H
+	}
+	empty := c.emptyStore()
+	rows := empty.Rows(r.W, c.owner.finger)
+	y := empty.Top(r.H, rows+1+h) + rows + 1
+	if w == 0 || y+h > r.H {
+		return
+	}
+	c.place(ctx, c.ideas, ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + y, W: w, H: h})
+}
+
+// paintStoreHeader paints the line above the results, or why there are none.
+func (c *capabilityCatalog) paintStoreHeader(buf *surface.CellBuffer, x, y int, bg cell.Color) {
+	list := c.store.Bounds()
+	if list.Empty() {
+		return
+	}
+	if len(c.store.Items()) == 0 {
+		empty := c.emptyStore()
+		rect := ui.Rect{X: list.X, Y: list.Y, W: list.W, H: list.H}
+		if ideas := c.ideas.Bounds(); !ideas.Empty() {
+			rows := empty.Rows(list.W, c.owner.finger)
+			rect.Y, rect.H = ideas.Y-1-rows, rows
+		}
+		empty.Paint(buf, x, y, rect, c.tokens, bg, c.owner.finger)
+		return
+	}
+	if filters := c.storeFilters.Bounds(); !filters.Empty() && c.discoveryCurrent(c.views[c.viewKey()]) {
+		text := countLabel("1 result", "%d results", len(c.store.Items()))
+		buf.WriteString(x, y+filters.Y, rendering.TruncateVisual(text, max(0, filters.X-1), "…"), c.tokens.Color(ui.ColorMuted), bg, 0)
+	}
+}
+
+const (
+	storeCardText = 5 // from the edge of a card to its text: the edge, the icon and a space
+	storeCardEdge = storeCardText + 1
+)
+
+func (c *capabilityCatalog) paintStoreRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, localRow int, state ui.ControlState, ctx ui.PaintContext, tokens *ui.TokenSet) {
+	card, ok := item.Payload.(storeCard)
+	if !ok || width <= 1 || localRow == item.Height-1 {
+		return // the gap belongs to the collection, not to a card
+	}
+	if c.owner.finger {
+		c.paintPhoneCard(buf, x, y, width, card, localRow, tokens)
+		return
+	}
+	// Selection is a quiet surface with an accent edge, never a solid slab
+	// that would swallow the card's own Install button.
 	active := state == ui.StateFocused || state == ui.StateSelected
 	fg, bg := tokens.Color(ui.ColorFg), tokens.Color(pageSurface)
 	switch {
@@ -226,87 +268,193 @@ func (catalog *capabilityCatalog) paintStoreRow(buffer *surface.CellBuffer, x, y
 	case state == ui.StateHovered:
 		bg = tokens.Color(ui.ColorHover)
 	}
-	ui.FillRect(buffer, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
+	ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
 	if active {
-		edge := tokens.Color(ui.ColorAccent)
-		if state != ui.StateFocused {
-			edge = tokens.Color(ui.ColorMuted)
-		}
-		buffer.WriteString(x, y, tokens.Glyphs().FocusEdge, edge, bg, 0)
+		edge := mapInk(state == ui.StateFocused, ui.ColorAccent, ui.ColorMuted)
+		buf.WriteString(x, y, tokens.Glyphs().FocusEdge, tokens.Color(edge), bg, 0)
 	}
-	if localRow == 0 && active {
-		fg = tokens.Color(ui.ColorAccent)
-	}
-	muted := tokens.Color(ui.ColorMuted)
-	left := x + 2
-	available := max(0, width-3)
-	if width >= 18 {
-		left += 4
-		available -= 4
-	}
-	if localRow == 0 {
-		if width >= 18 {
-			box := ui.RowCheckbox{X: 2, W: ui.CheckboxWidth, H: 1, Checked: catalog.store.marks.Has(entry.ID)}
-			role := ui.ColorMuted
-			if box.Checked {
-				role = ui.ColorAccent
-			}
-			box.Paint(buffer, x, y, tokens, bg, role, ui.StateDefault)
-		}
-		button := catalog.storeButton(entry, width)
-		view := catalog.store
-		hovered := false
-		if ctx.Hovered && view.pointerKnown && button.Contains(view.pointerX, 0) {
-			_, hoveredItem, row, ok := view.rowAt(view.pointerY)
-			hovered = ok && row == 0 && hoveredItem.ID == item.ID
-		}
-		button.Paint(buffer, x, y, tokens, bg, ui.ResolveControlState(button.Disabled, ctx.Focused && active && view.actionFocus, false, false, hovered))
-		nameWidth := max(0, available-button.W-2)
-		buffer.WriteString(left, y, rendering.TruncateVisual(entry.Name, nameWidth, "…"), fg, bg, cell.AttrBold)
+	left, room := x+storeCardText, max(0, width-storeCardEdge)
+	if localRow > 0 {
+		c.paintCardLine(buf, left, y, room, card, localRow, bg, tokens)
 		return
 	}
-	if catalog.store.compact && localRow == 1 && width >= 18 {
-		available -= 3
-		buffer.WriteString(x+width-3, y, "…", tokens.Color(ui.ColorAccent), bg, cell.AttrBold)
+	buf.WriteString(x+2, y, c.kindIcon().ForFont(tokens.NerdFont()), tokens.Color(ui.ColorMuted), bg, 0)
+	button, view := c.storeButton(card.entry, width), c.store
+	hovered := false
+	if ctx.Hovered && view.pointerKnown && button.Contains(view.pointerX-view.RowGutters().Left, 0) {
+		_, under, row, ok := view.rowAt(view.pointerY)
+		hovered = ok && row == 0 && under.ID == item.ID
 	}
-	text := catalog.storeEntryMeta(entry)
-	if catalog.kind == "source" && localRow == 1 {
-		text = entry.Path
-	}
-	if localRow >= 2 {
-		description := strings.Join(strings.Fields(mapDefault(entry.Description, entry.Reason)), " ")
-		if catalog.kind == "source" {
-			description = catalog.sourceCoverage(entry.Transport)
-			if localRow == 3 {
-				text = strings.Join([]string{entry.Mode, entry.State, string(entry.Origin)}, " · ")
-				if entry.Version != "" {
-					text += " · commit " + rendering.TruncateVisual(entry.Version, 12, "")
-				}
-				buffer.WriteString(left, y, rendering.TruncateVisual(text, available, "…"), muted, bg, 0)
-				return
-			}
-		}
-		lines := rendering.WordWrap(description, available)
-		if index := localRow - 2; index < len(lines) {
-			text = lines[index]
-		} else {
-			text = ""
-		}
-		if localRow == 3 && len(lines) > 2 {
-			text = rendering.TruncateVisual(strings.Join(lines[1:], " "), available, "…")
-		}
-		if localRow == 3 && entry.Reason != "" {
-			text = entry.Reason
-		}
-	}
-	buffer.WriteString(left, y, rendering.TruncateVisual(text, available, "…"), muted, bg, 0)
+	button.Paint(buf, x, y, tokens, bg, ui.ResolveControlState(button.Disabled, ctx.Focused && active && view.actionFocus, false, false, hovered))
+	buf.WriteString(left, y, rendering.TruncateVisual(card.lines[0], max(0, room-button.W-2), "…"), fg, bg, cell.AttrBold)
 }
 
-// capabilityStoreView retains VirtualList's selection/scroll authority while
-// composing native row actions. Only the owning card can install its identity.
+func mapInk(condition bool, first, second ui.SemanticColor) ui.SemanticColor {
+	if condition {
+		return first
+	}
+	return second
+}
+
+// paintCardLine uses the exact rows that determined the card height.
+func (c *capabilityCatalog) paintCardLine(buf *surface.CellBuffer, x, y, width int, card storeCard, line int, bg cell.Color, tokens *ui.TokenSet) {
+	if line >= len(card.lines) {
+		return
+	}
+	ink, attr := ui.ColorMuted, cell.Attrs(0)
+	if line < card.facts {
+		ink, attr = ui.ColorFg, cell.AttrBold
+	} else if line >= card.description {
+		ink = ui.ColorFg
+	}
+	buf.WriteString(x, y, rendering.TruncateVisual(card.lines[line], width, "…"), tokens.Color(ink), bg, attr)
+	if line != card.facts {
+		return
+	}
+	entry := card.entry
+	word := ""
+	if standing := captypes.StandingOf(entry); entry.Installed {
+		word, ink = "Installed", ui.ColorSuccess
+	} else if standing.Word != "" {
+		word, ink = standing.Word, standingInk(standing)
+	}
+	if word != "" && strings.HasPrefix(card.lines[line], word) {
+		buf.WriteString(x, y, word, tokens.Color(ink), bg, 0)
+	}
+}
+
+// cardMeta is the line of facts under a card's name.
+func (c *capabilityCatalog) cardMeta(entry captypes.Entry) string {
+	var parts []string
+	add := func(text string) {
+		if text != "" && !slices.Contains(parts, text) {
+			parts = append(parts, text)
+		}
+	}
+	if entry.Installed {
+		add("Installed")
+	} else {
+		add(captypes.StandingOf(entry).Word)
+	}
+	add(installCount(entry.Popularity))
+	add(starCount(entry.Stars))
+	add(mapDefault(captypes.PublisherName(entry), c.sourceName(entry)))
+	if c.kind == captypes.KindMCP {
+		add(mapState(runsOn(entry) == "This computer" && !c.owner.finger, "Runs on this computer", runsOn(entry)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func installCount(value int64) string {
+	switch {
+	case value <= 0:
+		return ""
+	case value == 1:
+		return "1 install"
+	}
+	return rendering.FormatCount(int(value)) + " installs"
+}
+
+// storeCard retains the wrapped text at the list width. Paint and hit testing
+// use one set of row boundaries; moving the mouse never reflows a card.
+type storeCard struct {
+	entry              captypes.Entry
+	lines              []string
+	facts, description int
+}
+
+func (c *capabilityCatalog) storeItem(entry captypes.Entry) ui.VirtItem {
+	width, gap := c.cardW-storeCardEdge, 1
+	if c.owner.finger {
+		width, gap = c.cardW, ui.PhoneGroupGap
+	}
+	// The full source text stays on the detail page. Bound work for a
+	// malformed or unusually long result, even in a one-column pane.
+	width = max(1, width)
+	titleWidth := max(1, width-c.storeButton(entry, c.cardW).W-2)
+	wrap := func(text string, w, rows int) []string {
+		text = rendering.TruncateVisual(rendering.SanitizeForTerminal(text), w*rows, "…")
+		lines := rendering.WordWrap(strings.Join(strings.Fields(text), " "), w)
+		if len(lines) > rows {
+			lines[rows-1] = rendering.TruncateVisual(strings.Join(lines[rows-1:], " "), w, "…")
+			lines = lines[:rows]
+		}
+		return lines
+	}
+	card := storeCard{entry: entry, lines: wrap(entry.Name, titleWidth, 4)}
+	card.facts = len(card.lines)
+	metaW := width
+	if c.owner.finger && card.facts < ui.PhoneTargetRows {
+		metaW = titleWidth
+	}
+	card.lines = append(card.lines, wrapFacts(rendering.TruncateVisual(c.cardMeta(entry), 6*metaW, "…"), metaW)...)
+	card.description = len(card.lines)
+	text := entry.Description
+	if entry.State == "unsupported" || text == "" {
+		text = mapDefault(entry.Reason, text)
+	}
+	if text != "" {
+		if c.owner.finger && card.description < ui.PhoneTargetRows {
+			width = titleWidth
+		}
+		card.lines = append(card.lines, wrap(text, width, 4)...)
+	}
+	return ui.VirtItem{ID: entry.ID, Height: len(card.lines) + gap, Label: entry.Name, Detail: entry.Description, Payload: card}
+}
+
+// Keep a number with its unit. Put a whole fact on the next line instead
+// of leaving a separator or the first half of a domain at the edge.
+func wrapFacts(text string, width int) []string {
+	var rows []string
+	for part := range strings.SplitSeq(rendering.SanitizeForTerminal(text), " · ") {
+		if part == "" {
+			continue
+		}
+		if i := len(rows) - 1; i >= 0 && rendering.VisibleWidth(rows[i]+" · "+part) <= width {
+			rows[i] += " · " + part
+		} else {
+			rows = append(rows, rendering.WordWrap(part, width)...)
+		}
+	}
+	return rows
+}
+
+func (c *capabilityCatalog) measureCards(ctx ui.LayoutContext, width int) {
+	g := ui.ResourceGutters(width, true, c.store.Marks(), ctx.Compact && !ctx.Touch)
+	width = max(1, width-g.Left-g.Right)
+	if c.cardW == width && c.touchRows == c.owner.finger {
+		return
+	}
+	c.cardW, c.touchRows = width, c.owner.finger
+	items := c.store.Items()
+	for i, item := range items {
+		if card, ok := item.Payload.(storeCard); ok {
+			items[i] = c.storeItem(card.entry)
+		}
+	}
+	c.store.SetItems(items)
+}
+
+func (c *capabilityCatalog) storeButton(entry captypes.Entry, width int) ui.RowButton {
+	action, label, variant := "settings.capability.inspect", "Open", ui.VariantSecondary
+	if !entry.Installed && entry.State != "unsupported" {
+		action, label, variant = "settings.capability.install", "Install", ui.VariantPrimary
+	}
+	disabled := variant == ui.VariantPrimary && c.slowRequest() != nil
+	if c.owner.finger {
+		if variant != ui.VariantPrimary {
+			return ui.RowButton{} // a tap on the card does this
+		}
+		w := min(width, rendering.VisibleWidth(label)+2*ui.PhoneMargin)
+		return ui.RowButton{X: width - w, W: w, H: 1, Label: label, Action: action, Variant: variant, Disabled: disabled, Touch: true}
+	}
+	w := min(max(0, width-2), ui.ButtonWidth(label))
+	return ui.RowButton{X: max(0, width-1-w), W: w, H: 1, Label: label, Action: action, Variant: variant, Disabled: disabled}
+}
+
+// capabilityStoreView keeps the selection and scroll of the list and adds the
+// button of each card. Only the owning card can install its item.
 type capabilityStoreView struct {
-	compact bool
-	marks   ui.RowMarks
 	*ui.VirtualList
 	owner              *capabilityCatalog
 	actionFocus        bool
@@ -314,127 +462,17 @@ type capabilityStoreView struct {
 	pointerKnown       bool
 }
 
-// capabilitySearchInput is the store's query field. Typing arms a live
-// search: after a short quiet period the catalog queries enabled sources,
-// so results follow the query without an explicit Search command.
-type capabilitySearchInput struct {
-	*ui.FilterField
-	owner *capabilityCatalog
-}
-
-// capabilityLiveSearchDelay is the typing pause before a live search starts.
-const capabilityLiveSearchDelay = 350 * time.Millisecond
-
-func (input *capabilitySearchInput) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
-	result := input.FilterField.Handle(ctx, event)
-	return input.owner.withLiveSearch(result)
-}
-
-// liveSearchable reports whether the current store view queries sources as
-// the user types: Skills and MCP browsing a non-empty query, not limited to
-// installed items.
-func (catalog *capabilityCatalog) liveSearchable() bool {
-	if catalog.kind == "source" || catalog.detail || catalog.edit != "" {
-		return false
-	}
-	state := catalog.views[catalog.viewKey()]
-	return state.show != "installed" && strings.TrimSpace(state.query) != "" && !catalog.discoveryCurrent(state)
-}
-
-// withLiveSearch attaches the debounced search tick to an event result when
-// the query (or a filter that scopes it) changed.
-func (catalog *capabilityCatalog) withLiveSearch(result ui.EventResult) ui.EventResult {
-	if !catalog.searchArmed {
-		return result
-	}
-	catalog.searchArmed = false
-	if !catalog.liveSearchable() {
-		return result
-	}
-	catalog.searchGeneration++
-	generation, target := catalog.searchGeneration, catalog.owner.model
-	tick := tea.Tick(capabilityLiveSearchDelay, func(time.Time) tea.Msg {
-		return CapabilitySearchTickMsg{Target: target, Generation: generation}
-	})
-	result.Handled = true
-	result.Cmd = tea.Batch(result.Cmd, tick)
-	return result
-}
-
-// CapabilitySearchTick starts the live search when its quiet period still
-// names the newest query.
-func (s *WorkspaceSettingsSurface) CapabilitySearchTick(msg CapabilitySearchTickMsg) tea.Cmd {
-	catalog := s.capCatalog
-	if s.model == nil || msg.Target != s.model || msg.Generation != catalog.searchGeneration || !s.capabilitiesOpen() || !catalog.liveSearchable() {
-		return nil
-	}
-	return catalog.searchStore().Cmd
-}
-
-// searching reports a live store search in flight.
-func (catalog *capabilityCatalog) searching() bool {
-	pending := catalog.owner.model.capabilityPending
-	return pending != nil && pending.Operation == "discover" && pending.Kind == catalog.kind
-}
-
-type capabilityInstalledFilter struct {
-	*ui.ToggleButton
-	owner *capabilityCatalog
-}
-
-func (filter *capabilityInstalledFilter) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
-	if event.IsKey() && event.Key.Code == tea.KeyTab {
-		target := filter.owner.storeFilters.ID()
-		if event.Key.Mod.Contains(tea.ModShift) {
-			target = filter.owner.filter.ID()
-		}
-		filter.owner.owner.focusID(target)
-		return filter.owner.changed()
-	}
-	return filter.ToggleButton.Handle(ctx, event)
-}
-
 func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	c := view.owner
 	if event.IsKey() {
-		if item, ok := view.Selected(); ok {
-			switch {
-			case event.Key.Code == tea.KeyF10 && event.Key.Mod == tea.ModShift || event.Key.Code == tea.KeyEnter && view.marks.Has(item.ID):
-				return view.owner.owner.requestRowMenu(item.ID)
-			case event.Key.Code == tea.KeyEsc && view.marks.Count() > 0:
-				view.marks.Clear()
-				return view.owner.changed()
-			case event.Key.Code == tea.KeySpace:
-				view.marks.Toggle(item.ID)
-				return view.owner.changed()
-			case event.Key.Code == 'a' && event.Key.Mod == tea.ModCtrl:
-				view.marks.SelectAll(len(view.Items()), view.rowID)
-				return view.owner.changed()
-			}
-		}
 		switch event.Key.Code {
-		case tea.KeyRight:
-			view.actionFocus = true
-			return view.owner.changed()
-		case tea.KeyLeft:
-			view.actionFocus = false
-			return view.owner.changed()
+		case tea.KeyRight, tea.KeyLeft:
+			view.actionFocus = event.Key.Code == tea.KeyRight
+			return c.changed()
 		case tea.KeyEnter:
-			if view.actionFocus {
-				if entry, ok := view.owner.selectedStoreEntry(); ok {
-					return view.activateEntry(entry)
-				}
+			if entry, ok := c.selectedEntry(); ok && view.actionFocus && !view.Marks().Has(entry.ID) {
+				return view.activate(entry)
 			}
-		case tea.KeyTab:
-			if event.Key.Mod.Contains(tea.ModShift) {
-				view.owner.owner.focusID(view.owner.storeFilters.ID())
-			} else if !view.actionFocus {
-				view.actionFocus = true
-				return view.owner.changed()
-			} else {
-				view.actionFocus = false
-				view.owner.owner.focusID(view.owner.bar.ID())
-			}
-			return view.owner.changed()
 		}
 	}
 	if event.Kind == ui.EventMouseClick && event.MouseClick.Button == tea.MouseLeft {
@@ -442,41 +480,27 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 		if !ok {
 			return ui.EventResult{}
 		}
-		if localRow == item.Height-1 {
+		card, ok := item.Payload.(storeCard)
+		if !ok || localRow == item.Height-1 {
 			return ui.EventResult{Handled: true}
 		}
-		hit := localRow == 0 && view.Bounds().W >= 18 && ctx.LocalX >= 2 && ctx.LocalX < 2+ui.CheckboxWidth
-		if view.compact && localRow == 1 && view.Bounds().W >= 18 && ctx.LocalX >= view.Bounds().W-4 {
-			return view.owner.owner.requestRowMenu(item.ID)
+		if result, handled := view.HandleGroup(ctx, event); handled {
+			return result
 		}
-		if event.MouseClick.Mod.Contains(tea.ModShift) {
-			view.marks.Extend(len(view.Items()), view.SelectedIndex(), index, view.rowID)
-			view.SelectIndex(index)
-			return view.owner.changed()
-		}
+		entry := card.entry
 		view.SelectIndex(index)
-		if hit || event.MouseClick.Mod.Contains(tea.ModCtrl) {
-			view.marks.Toggle(item.ID)
-			return view.owner.changed()
+		buttonRows := 1
+		if c.owner.finger {
+			buttonRows = ui.PhoneTargetRows // the pill alone is too small for a finger
 		}
-		// A plain click keeps checked rows; only Esc, Clear selection or
-		// rows leaving the list release them.
-		entry, ok := item.Payload.(captypes.Entry)
-		if !ok {
-			return ui.EventResult{}
+		g := view.RowGutters()
+		view.actionFocus = localRow < buttonRows && c.storeButton(entry, view.Bounds().W-g.Left-g.Right).Contains(ctx.LocalX-g.Left, 0)
+		if view.actionFocus {
+			return view.activate(entry)
 		}
-		if button := view.owner.storeButton(entry, view.Bounds().W); localRow == 0 && button.Contains(ctx.LocalX, 0) {
-			view.actionFocus = true
-			return view.activateEntry(entry)
-		}
-		view.actionFocus = false
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "settings.capability.inspect", Payload: item}, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus}
 	}
-	before := view.SelectedIndex()
 	result := view.VirtualList.Handle(ctx, event)
-	if event.IsKey() && event.Key.Mod.Contains(tea.ModShift) && before != view.SelectedIndex() {
-		view.marks.Extend(len(view.Items()), before, view.SelectedIndex(), view.rowID)
-	}
 	if event.Kind == ui.EventMouseMotion || event.Kind == ui.EventMouseWheel {
 		if !view.pointerKnown || view.pointerX != ctx.LocalX || view.pointerY != ctx.LocalY {
 			view.pointerKnown, view.pointerX, view.pointerY = true, ctx.LocalX, ctx.LocalY
@@ -485,9 +509,6 @@ func (view *capabilityStoreView) Handle(ctx ui.EventContext, event ui.Event) ui.
 	}
 	if event.IsKey() && result.Handled && event.Key.Code != tea.KeyEnter {
 		view.EnsureSelectedVisible()
-	}
-	if result.Handled {
-		view.owner.saveListState()
 	}
 	return result
 }
@@ -501,327 +522,231 @@ func (view *capabilityStoreView) rowAt(y int) (int, ui.VirtItem, int, bool) {
 	return index, view.Items()[index], row - view.ItemStartRow(index), true
 }
 
-func (view *capabilityStoreView) activateEntry(entry captypes.Entry) ui.EventResult {
+func (view *capabilityStoreView) activate(entry captypes.Entry) ui.EventResult {
 	button := view.owner.storeButton(entry, view.Bounds().W)
 	result := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	if !button.Disabled {
-		view.owner.id = entry.ID
 		result.Action = &ui.Action{ID: button.Action}
 	}
 	return result
 }
 
-func (catalog *capabilityCatalog) storeButton(entry captypes.Entry, width int) ui.RowButton {
-	action, label := "settings.capability.inspect", "Install"
-	variant, disabled := ui.VariantSecondary, false
-	switch {
-	case entry.State == "unsupported":
-		label = "Details"
-	case catalog.kind == "source":
-		label = "Edit"
-	case entry.Installed:
-		label = "Manage"
-	default:
-		action, variant = "settings.capability.install", ui.VariantPrimary
-		disabled = catalog.owner.model.capabilityPending != nil
-	}
-	w := min(max(0, width-2), ui.ButtonWidth(label))
-	return ui.RowButton{X: max(0, width-1-w), W: w, H: 1, Label: label, Action: action, Variant: variant, Disabled: disabled}
-}
-
-func (catalog *capabilityCatalog) enabledStoreSources() []string {
-	var ids []string
-	for id, source := range catalog.owner.model.capabilities.Sources {
-		if source.Disabled || catalog.kind == captypes.KindMCP && source.Kind != "registry" || catalog.kind == captypes.KindSkill && source.Kind == "registry" {
-			continue
+// A menu addresses the checked results in display order, or one unmarked
+// card. Recheck the entries, not the wrapped lines, when the action runs.
+func (view *capabilityStoreView) targets(id string) []captypes.Entry {
+	rows := view.ActionRows(id)
+	entries := make([]captypes.Entry, 0, len(rows))
+	for _, row := range rows {
+		card, ok := row.Payload.(storeCard)
+		if !ok {
+			return nil
 		}
-		ids = append(ids, id)
+		entries = append(entries, card.entry)
 	}
-	sort.Slice(ids, func(a, b int) bool { return catalog.sourceFilterLabel(ids[a]) < catalog.sourceFilterLabel(ids[b]) })
-	return ids
+	return entries
 }
 
-func (catalog *capabilityCatalog) discoveryCurrent(state capabilityListState) bool {
-	search, ok := catalog.owner.model.capabilityDiscoveryQuery[catalog.kind]
-	return ok && strings.EqualFold(strings.TrimSpace(search.Query), strings.TrimSpace(state.query)) &&
-		(search.Arguments["source_id"] == "" || search.Arguments["source_id"] == state.source)
-}
-
-func (catalog *capabilityCatalog) mergeStoreDiscovery(installed []captypes.Entry, state capabilityListState) []captypes.Entry {
-	positions := make(map[string]int, len(installed))
-	for index, entry := range installed {
-		positions[entry.ID] = index
+func (s *WorkspaceSettingsSurface) storeMenu(msg RowMenuMsg, apply func(ui.EventResult), copyText func(string) tea.Cmd) *ui.ContextMenuState {
+	c := s.capCatalog
+	view := c.store
+	entries := view.targets(msg.ID)
+	if len(entries) == 0 {
+		return nil
 	}
-	if !catalog.discoveryCurrent(state) {
-		return installed
-	}
-	for _, entry := range catalog.owner.model.capabilityDiscovery[catalog.kind] {
-		if index, exists := positions[entry.ID]; exists {
-			if installed[index].Description == "" {
-				installed[index].Description = entry.Description
+	item := func(label string, run func() ui.EventResult) ui.ContextMenuItem {
+		return ui.ContextMenuItem{Label: label, Action: func() {
+			if s.current(msg) && !s.Busy() && slices.Equal(entries, view.targets(msg.ID)) {
+				apply(run())
 			}
-			installed[index].Popularity = entry.Popularity
-			continue
+		}}
+	}
+	menu := &ui.ContextMenuState{}
+	if len(entries) == 1 {
+		entry := entries[0]
+		menu.Title = entry.Name
+		open := func(op string) ui.EventResult {
+			view.SelectIndex(slices.IndexFunc(view.Items(), func(row ui.VirtItem) bool { return row.ID == msg.ID }))
+			return c.operate(op, nil)
 		}
-		positions[entry.ID] = len(installed)
-		installed = append(installed, entry)
+		first := []ui.ContextMenuItem{item("Open details", func() ui.EventResult { return open("inspect") })}
+		if button := c.storeButton(entry, view.Bounds().W); button.Variant == ui.VariantPrimary && !button.Disabled && button.W > 0 {
+			first = append(first, item("Install…", func() ui.EventResult { return open("install") }))
+		}
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: first})
+	} else {
+		menu.Title = countLabel("", "%d selected", len(entries))
 	}
-	return installed
+	var names, ids []string
+	for _, entry := range entries {
+		names = append(names, entry.Name)
+		ids = append(ids, entry.ID)
+	}
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
+		item(countLabel("Copy name", "Copy %d names", len(entries)), func() ui.EventResult { return ui.EventResult{Cmd: copyText(strings.Join(names, "\n"))} }),
+		item(countLabel("Copy ID", "Copy %d IDs", len(entries)), func() ui.EventResult { return ui.EventResult{Cmd: copyText(strings.Join(ids, "\n"))} }),
+	}})
+	selection := view.SelectionItems(msg.ID)
+	for i, command := range selection {
+		selection[i].Action = item(command.Label, func() ui.EventResult { command.Action(); return c.changed() }).Action
+	}
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
+	return menu
 }
 
-func (catalog *capabilityCatalog) searchStore() ui.EventResult {
-	state := catalog.views[catalog.viewKey()]
-	if catalog.kind == "source" || state.show == "installed" {
-		catalog.owner.focusID(catalog.store.ID())
-		return catalog.changed()
-	}
-	if strings.TrimSpace(catalog.filter.Value()) == "" {
-		return catalog.changed()
-	}
-	catalog.saveListState()
-	return catalog.submit(captypes.Action{Operation: "discover", Kind: catalog.kind, Query: catalog.filter.Value(), Arguments: map[string]string{"source_id": state.source}})
+// capabilitySearchInput is the search of the page. In Browse, typing arms a
+// live search: after a short quiet period the page asks the enabled sources,
+// so results follow the text without a Search command.
+type capabilitySearchInput struct {
+	*ui.FilterField
+	owner *capabilityCatalog
 }
 
-func (catalog *capabilityCatalog) openStoreFilter(operation string) ui.EventResult {
-	catalog.saveListState()
-	state := catalog.views[catalog.viewKey()]
-	catalog.choosing = operation
-	var items []ui.ListItem
+// capabilityLiveSearchDelay is the typing pause before a live search starts.
+const capabilityLiveSearchDelay = 350 * time.Millisecond
+
+func (input *capabilitySearchInput) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	c := input.owner
+	if event.IsKey() && (event.Key.Code == tea.KeyTab || event.Key.Code == tea.KeyDown) {
+		switch {
+		case event.Key.Mod.Contains(tea.ModShift):
+			c.beforeContent()
+		case c.detail:
+			c.owner.focusID(c.items.ID())
+		case event.Key.Code == tea.KeyTab && c.kind != kindSource:
+			c.scope.focus()
+		default:
+			c.owner.focusID(c.rowsID())
+		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	}
+	return c.withLiveSearch(input.FilterField.Handle(ctx, event))
+}
+
+// liveSearchable reports whether the store has no answer yet for its search.
+func (c *capabilityCatalog) liveSearchable() bool {
+	state := c.views[c.viewKey()]
+	return c.browsing() && strings.TrimSpace(state.query) != "" && !c.discoveryCurrent(state)
+}
+
+// withLiveSearch attaches the debounced search to an event that changed the
+// search or a filter.
+func (c *capabilityCatalog) withLiveSearch(result ui.EventResult) ui.EventResult {
+	if !c.searchArmed {
+		return result
+	}
+	c.searchArmed = false
+	if !c.liveSearchable() {
+		return result
+	}
+	c.searchGeneration++
+	generation, target := c.searchGeneration, c.model
+	tick := tea.Tick(capabilityLiveSearchDelay, func(time.Time) tea.Msg {
+		return CapabilitySearchTickMsg{Target: target, Generation: generation}
+	})
+	result.Handled = true
+	result.Cmd = tea.Batch(result.Cmd, tick)
+	return result
+}
+
+// CapabilitySearchTick starts the live search when its quiet period still
+// names the newest query.
+func (s *WorkspaceSettingsSurface) CapabilitySearchTick(msg CapabilitySearchTickMsg) tea.Cmd {
+	c := s.capCatalog
+	if s.model == nil || msg.Target != s.model || msg.Generation != c.searchGeneration || !s.capabilitiesOpen() || !c.liveSearchable() {
+		return nil
+	}
+	return c.searchStore().Cmd
+}
+
+// searching reports a store search in flight.
+func (c *capabilityCatalog) searching() bool {
+	pending := c.model.capabilityPending
+	return c.browsing() && pending != nil && pending.Operation == "discover" && pending.Kind == c.kind
+}
+
+func (c *capabilityCatalog) searchStore() ui.EventResult {
+	if strings.TrimSpace(c.filter.Value()) == "" {
+		return c.changed()
+	}
+	c.saveListState()
+	source := c.views[c.viewKey()].source
+	return c.submit(captypes.Action{Operation: "discover", Kind: c.kind, Query: c.filter.Value(), Arguments: map[string]string{"source_id": source}})
+}
+
+// ListMenuMsg asks the shell for a menu of choices for the list of a page,
+// beside the control that they belong to. A phone shows them as a sheet.
+// HandleAction runs the choice.
+type ListMenuMsg struct {
+	Page    *WorkspaceSettingsSurface
+	Control ui.ComponentID
+	At      ui.Rect // the part of Control that opened the menu
+	Title   string
+	Choices []ui.ActionBarButton
+}
+
+const chooseAction = "choose/"
+
+func (c *capabilityCatalog) openStoreFilter(operation string) ui.EventResult {
+	c.saveListState()
+	state := c.views[c.viewKey()]
+	msg := ListMenuMsg{Page: c.owner, Control: c.storeFilters.ID()}
+	msg.At, _ = c.storeFilters.ButtonBounds("settings.capability." + operation)
 	selected := ""
-	switch operation {
-	case "filter-source":
-		items = append(items, ui.ListItem{ID: "all", Label: "All enabled sources", Command: true, Payload: ""})
-		for _, id := range catalog.enabledStoreSources() {
-			source := catalog.owner.model.capabilities.Sources[id]
-			items = append(items, ui.ListItem{ID: id, Label: source.Name, Detail: catalog.sourceCoverage(source.Kind), Command: true, Payload: id})
+	add := func(label, value string) {
+		msg.Choices = append(msg.Choices, ui.ActionBarButton{Label: label, Action: "settings.capability." + chooseAction + operation + "/" + value, Enabled: true, On: value == selected})
+	}
+	if operation == "filter-source" {
+		msg.Title, selected = "Source", state.source
+		add("All sources", "")
+		for _, id := range c.enabledStoreSources() {
+			add(mapDefault(c.model.capabilities.Sources[id].Name, id), id)
 		}
-		selected = mapDefault(state.source, "all")
-	case "filter-sort":
+	} else {
+		msg.Title, selected = "Sort by", mapDefault(state.sort, "relevance")
 		for _, id := range []string{"relevance", "popular", "name"} {
-			items = append(items, ui.ListItem{ID: id, Label: storeFilterLabel(id), Command: true, Payload: id})
-		}
-		selected = state.sort
-	case "filter-type":
-		items = append(items, ui.ListItem{ID: "all", Label: "All types", Command: true, Payload: ""})
-		for _, id := range catalog.storeTypes {
-			items = append(items, ui.ListItem{ID: id, Label: storeFilterLabel(id), Command: true, Payload: id})
-		}
-		selected = mapDefault(state.entryType, "all")
-	}
-	catalog.choices.SetItems(items)
-	for index, item := range items {
-		if item.ID == selected {
-			catalog.choices.SelectIndex(index)
+			if id == "popular" && !slices.ContainsFunc(c.model.capabilityDiscovery[c.kind], func(entry captypes.Entry) bool { return entry.Popularity > 0 }) {
+				continue
+			}
+			add(storeSortLabel(id), id)
 		}
 	}
-	catalog.owner.focusID(catalog.choices.ID())
-	return catalog.changed()
+	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }}
 }
 
-func (catalog *capabilityCatalog) chooseStoreFilter() ui.EventResult {
-	item, ok := catalog.choices.Selected()
-	if !ok || catalog.choosing == "" {
-		return catalog.changed()
-	}
-	value, _ := item.Payload.(string)
-	state := catalog.views[catalog.viewKey()]
-	switch catalog.choosing {
+func (c *capabilityCatalog) chooseStoreFilter(choice string) ui.EventResult {
+	filter, value, _ := strings.Cut(choice, "/")
+	key := c.viewKey()
+	state := c.views[key]
+	switch filter {
 	case "filter-source":
 		state.source = value
 	case "filter-sort":
 		state.sort = value
-	case "filter-type":
-		state.entryType = value
 	}
 	state.selected, state.offset = "", 0
-	catalog.views[catalog.viewKey()] = state
-	catalog.choosing = ""
-	catalog.syncRows()
-	catalog.owner.focusID(catalog.storeFilters.ID())
-	catalog.searchArmed = true
-	return catalog.withLiveSearch(catalog.changed())
+	c.views[key] = state
+	c.syncRows()
+	if !c.owner.finger {
+		c.owner.focusID(c.storeFilters.ID())
+	}
+	c.searchArmed = true
+	return c.withLiveSearch(c.changed())
 }
 
-func (catalog *capabilityCatalog) layoutStoreBrowse(ctx ui.LayoutContext, top, height int) {
-	width := catalog.Bounds().W
-	catalog.syncStoreFilters(nil, catalog.views[catalog.viewKey()])
-	if catalog.choosing != "" {
-		for _, component := range []ui.Component{catalog.filter, catalog.installed, catalog.searchRule, catalog.storeFilters, catalog.store, catalog.storeScroll} {
-			component.Layout(ctx, ui.Rect{})
-		}
-		barWidth, stroke := 0, 0
-		if catalog.choiceScroll.NeededForViewport(height) {
-			barWidth = min(ui.ScrollbarWidth+1, width)
-			stroke = min(ui.ScrollbarWidth, barWidth)
-		}
-		catalog.choices.Layout(ctx, ui.Rect{Y: top, W: width - barWidth, H: height})
-		catalog.choiceScroll.Layout(ctx, ui.Rect{X: width - stroke, Y: top, W: stroke, H: height})
-		return
-	}
-	// One toolbar: query first, then the filters that scope it. Wide panes
-	// keep everything on the search row; narrow panes wrap the filters below.
-	switch catalog.kind {
-	case captypes.KindSkill:
-		catalog.filter.SetPlaceholder("Search skills")
-	case captypes.KindMCP:
-		catalog.filter.SetPlaceholder("Search MCP servers")
-	default:
-		catalog.filter.SetPlaceholder("Search sources")
-	}
-	installedW := 0
-	if catalog.kind != "source" {
-		installedW = catalog.installed.Measure(ctx, ui.Loose(width, 1)).W
-	}
-	filtersW := catalog.storeFilters.Measure(ctx, ui.Loose(1024, 1)).W
-	controlsW := filtersW + mapStateInt(installedW > 0, installedW+1, 0)
-	row := top
-	if width-controlsW-2 >= 28 {
-		searchW := width - controlsW - 2
-		catalog.filter.Layout(ctx, ui.Rect{Y: row, W: searchW, H: min(1, height)})
-		x := searchW + 2
-		catalog.installed.Layout(ctx, ui.Rect{X: x, Y: row, W: installedW, H: min(1, height)})
-		x += mapStateInt(installedW > 0, installedW+1, 0)
-		catalog.storeFilters.Layout(ctx, ui.Rect{X: x, Y: row, W: max(0, width-x), H: min(1, height)})
-		row++
-	} else {
-		catalog.filter.Layout(ctx, ui.Rect{Y: row, W: width, H: min(1, height)})
-		row++
-		catalog.installed.Layout(ctx, ui.Rect{Y: row, W: min(width, installedW), H: min(1, max(0, height-1))})
-		x := mapStateInt(installedW > 0, installedW+1, 0)
-		if filtersW > width-x {
-			catalog.storeFilters.SetButtons(
-				ui.ActionBarButton{Label: "Source", Action: "settings.capability.filter-source", Variant: ui.VariantGhost, Enabled: true},
-				ui.ActionBarButton{Label: "Sort", Action: "settings.capability.filter-sort", Variant: ui.VariantGhost, Enabled: true})
-		}
-		catalog.storeFilters.Layout(ctx, ui.Rect{X: x, Y: row, W: max(0, width-x), H: min(1, max(0, height-1))})
-		row++
-	}
-	// The rule separates the toolbar from results and carries search motion.
-	catalog.searchRule.SetActive(catalog.searching())
-	catalog.searchRule.Layout(ctx, ui.Rect{Y: row, W: width, H: 1})
-	row++
-	// One breathing row follows the rule. The catalog sets the bottom edge.
-	catalog.layoutStore(ctx, ui.Rect{Y: row + 1, W: width, H: max(0, top+height-row-1)})
-}
-
-func mapStateInt(condition bool, first, second int) int {
-	if condition {
-		return first
-	}
-	return second
-}
-
-func (catalog *capabilityCatalog) paintStoreEmpty(buffer *surface.CellBuffer, x, y int) {
-	if catalog.choosing != "" || len(catalog.store.Items()) > 0 || catalog.store.Bounds().Empty() {
-		return
-	}
-	bounds := catalog.store.Bounds()
-	state := catalog.views[catalog.viewKey()]
-	title, body := "Find your next capability", "Start typing a task, tool or service. Results from every enabled source appear as you type, each with an Install action."
-	if catalog.kind == captypes.KindMCP {
-		title = "Connect a tool or service"
-	}
-	if state.show == "installed" {
-		title, body = "Nothing installed matches", "Clear the search, or turn off Installed to search every source."
-	} else if catalog.discoveryCurrent(state) {
-		title, body = "No matches in these sources", "Try another query or source. Add a repository, registry or local directory in Sources."
-	}
-	if catalog.kind == "source" {
-		title, body = "No matching sources", "Clear the search or add a discovery source below."
-	}
-	if catalog.searching() {
-		title, body = "Searching your sources…", "Results appear here as soon as the sources answer. Keep typing to refine."
-	}
-	row := bounds.Y + min(1, max(0, bounds.H-1))
-	buffer.WriteString(x+1, y+row, rendering.TruncateVisual(title, max(0, bounds.W-2), "…"), catalog.tokens.Color(ui.ColorFg), catalog.tokens.Color(pageSurface), cell.AttrBold)
-	for index, line := range rendering.WordWrap(body, max(1, bounds.W-2)) {
-		if row+1+index >= bounds.Y+bounds.H {
-			break
-		}
-		buffer.WriteString(x+1, y+row+1+index, rendering.TruncateVisual(line, max(0, bounds.W-2), "…"), catalog.tokens.Color(ui.ColorMuted), catalog.tokens.Color(pageSurface), 0)
-	}
-}
-
-func (catalog *capabilityCatalog) storeStatus() string {
-	if catalog.kind == "source" {
-		return fmt.Sprintf("%d sources · source trust never grants execution access", len(catalog.store.Items()))
-	}
-	if state := catalog.views[catalog.viewKey()]; state.show == "installed" {
-		return fmt.Sprintf("%d installed · Enter opens details", len(catalog.store.Items()))
-	}
-	return fmt.Sprintf("%d results · Enter opens details · → reaches the row action", len(catalog.store.Items()))
-}
-
-func (catalog *capabilityCatalog) sourceCoverage(kind string) string {
-	switch kind {
-	case "repository":
-		return "Skills · exact commit-pinned repository"
-	case "skill-registry":
-		return "Community skills · resolves an exact commit before installation"
-	case "registry":
-		return "MCP · remote HTTP and local packages · setup stays explicit"
-	case "local":
-		return "Skills · authored directories on this computer"
-	default:
-		return kind
-	}
-}
-
-func (catalog *capabilityCatalog) moveBrowseFocus(backward bool) {
-	if catalog.detail || catalog.edit != "" {
-		catalog.owner.FocusActions()
-		return
-	}
-	if backward {
-		catalog.owner.focusBeforeContent()
-	} else {
-		catalog.owner.focusID(catalog.installed.ID())
-		if catalog.kind == "source" {
-			catalog.owner.focusID(catalog.storeFilters.ID())
+// attention counts the installed items that wait for the person. The text of
+// the selected row says what to do.
+func (c *capabilityCatalog) attention() string {
+	count := 0
+	for _, row := range c.table.Rows() {
+		if entry, ok := row.Payload.(captypes.Entry); ok && c.kind != kindSource {
+			if standing := c.standing(entry); standing.Attention || standing.Failed {
+				count++
+			}
 		}
 	}
-}
-
-func (catalog *capabilityCatalog) storeEntryMeta(entry captypes.Entry) string {
-	var parts []string
-	if entry.Source != "" {
-		parts = append(parts, catalog.sourceFilterLabel(entry.Source))
+	noun := mapState(c.kind == captypes.KindSkill, "skill", "server")
+	if count == 0 {
+		return ""
 	}
-	if entry.Publisher != "" && entry.Publisher != entry.Source {
-		parts = append(parts, entry.Publisher)
-	}
-	if entry.PackageType != "" {
-		parts = append(parts, entry.PackageType)
-	} else if entry.Transport == captypes.TransportBuiltin {
-		parts = append(parts, "built-in")
-	} else if entry.Transport != "" {
-		parts = append(parts, entry.Transport)
-	}
-	if entry.Popularity > 0 {
-		parts = append(parts, formatStorePopularity(entry.Popularity))
-	}
-	if entry.Installed {
-		parts = append(parts, "Installed")
-	}
-	if entry.State != "" && entry.State != "not acquired" && entry.State != "available" {
-		parts = append(parts, entry.State)
-	}
-	if entry.Mode != "" {
-		parts = append(parts, entry.Mode)
-	}
-	if entry.Origin != "" && entry.Origin != captypes.ScopeApplication {
-		parts = append(parts, string(entry.Origin))
-	}
-	return strings.Join(parts, " · ")
-}
-
-func formatStorePopularity(value int64) string {
-	switch {
-	case value >= 1_000_000:
-		return fmt.Sprintf("%.1fM installs", float64(value)/1_000_000)
-	case value >= 1_000:
-		return fmt.Sprintf("%.1fK installs", float64(value)/1_000)
-	default:
-		return fmt.Sprintf("%d installs", value)
-	}
+	return countLabel("1 "+noun+" needs your attention.", "%d "+noun+"s need your attention.", count)
 }

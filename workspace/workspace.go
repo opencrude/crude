@@ -272,16 +272,13 @@ func (w *Workspace) SetEventBus(bus *eventbus.Bus) {
 	if w.Documents != nil {
 		w.Documents.SetDelivery(documentSaveDelivery(bus))
 	}
-	if w.LiveDocuments != nil {
-		w.LiveDocuments.SetEventBus(bus)
-	}
 }
 
-func documentSaveDelivery(bus *eventbus.Bus) func(docsave.Due) {
+func documentSaveDelivery(bus *eventbus.Bus) func(context.Context, docsave.Due) {
 	if bus == nil {
 		return nil
 	}
-	return func(due docsave.Due) { bus.Send(due) }
+	return func(ctx context.Context, due docsave.Due) { bus.SendContext(ctx, due) }
 }
 
 // EnsureDocumentSaves prepares the local save owner when an attachment needs it.
@@ -504,7 +501,7 @@ func (w *Workspace) Close() {
 	w.capabilityMu.Lock()
 	defer w.capabilityMu.Unlock()
 	w.CloseAllSessions()
-	w.CancelProjectSearch()
+	w.ProjectSearch.Close()
 	if err := CloseExecutionHistory(w); err != nil {
 		w.Logger.Warn("HISTORY", "execution_history_close_failed", "error", err.Error())
 	}
@@ -877,7 +874,6 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	w.ProjectContext = projectcontext.New(abs, w.LiveDocuments.Insight.Generation())
 	w.installSuggestions(abs, wsDB)
 	w.Executions = nil
-	w.LiveDocuments.SetEventBus(w.eventBus)
 	w.TermMgr = terminalruntime.NewManager(abs)
 	w.Terminals, _ = terminalruntime.NewService(w.TermMgr)
 	if w.Kernels != nil {

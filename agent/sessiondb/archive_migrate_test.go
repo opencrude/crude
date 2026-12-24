@@ -2,7 +2,6 @@ package sessiondb
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"crude/agent/provider"
@@ -12,7 +11,7 @@ import (
 func TestV5MigrationKeepsInterruptedSuffix(t *testing.T) {
 	for _, changed := range []bool{false, true} {
 		t.Run(fmt.Sprint(changed), func(t *testing.T) {
-			db, path := openFormatFixture(t, strings.TrimSuffix(schema, archiveHeadsV5)+dropReferenceSources+"\nPRAGMA user_version=4;")
+			db, path := openSessionVersion(t, 4)
 			const id = "root"
 			if err := CreateSessionRow(db, id); err != nil {
 				t.Fatal(err)
@@ -67,14 +66,8 @@ func TestV5MigrationKeepsInterruptedSuffix(t *testing.T) {
 	}
 }
 
-const dropReferenceSources = `
-ALTER TABLE prompt_references DROP COLUMN source_path;
-ALTER TABLE prompt_references DROP COLUMN source_line;
-ALTER TABLE prompt_references DROP COLUMN source_column;
-`
-
 func TestV6MigrationDoesNotMistakeCapturedMediaForSource(t *testing.T) {
-	db, path := openFormatFixture(t, schema+dropReferenceSources+"PRAGMA user_version=5;")
+	db, path := openSessionVersion(t, 5)
 	const session = "root"
 	if err := CreateSessionRow(db, session); err != nil {
 		t.Fatal(err)

@@ -24,7 +24,6 @@ import (
 
 	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
-	"crude/workspace/livedoc"
 	"crude/workspace/projectstore"
 
 	"crude/agent/toolstore"
@@ -687,6 +686,11 @@ type sessionCreator struct {
 	shared bool
 }
 
+type actorSubscription struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
 type actor struct {
 	// Session creators are exact transport epochs, never the focused shell.
 	creators       map[string]sessionCreator
@@ -719,7 +723,7 @@ type actor struct {
 	stop            chan struct{}
 	done            chan struct{}
 	once            sync.Once
-	subscribers     map[*Connection]struct{}
+	subscribers     map[*Connection]actorSubscription
 	revision        uint64
 	ctx             context.Context
 	cancel          context.CancelFunc
@@ -749,6 +753,7 @@ type actor struct {
 	firstSaves       saveorder.Order
 	stopGitFetch     func()
 	documentReleases []document.Owner
+	terminalReleases []func()
 	maintenance      actorMaintenance
 	attention        attentionState
 	presence         map[coreprotocol.Owner]shellPresence // attached shells' reports; see presence.go
@@ -768,6 +773,9 @@ type actorCommand struct {
 	result   chan coreprotocol.Response
 	view     chan coreprotocol.WorkspaceSnapshot
 	inspect  func()
+	// releaseTerminal belongs to the exact detach, even if the same
+	// connection leaves and returns while the terminal lane is busy.
+	releaseTerminal func()
 	// retire acknowledges the atomic quiescence/admission decision before the
 	// loop exits. Its worker owns full off-actor resource shutdown afterward.
 	retire func() bool
@@ -795,7 +803,7 @@ func (a *actor) notifyProjectFiles(ctx context.Context, changes []filewatch.Chan
 
 func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *actor {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &actor{ctx: ctx, cancel: cancel, jobs: make(chan actorJobResult, 16), id: id, ws: ws, receipts: receipts, commands: make(chan actorCommand, 128), ingress: make(chan agentstate.Event, 1024), stop: make(chan struct{}), done: make(chan struct{}), subscribers: make(map[*Connection]struct{}), revision: 1}
+	a := &actor{ctx: ctx, cancel: cancel, jobs: make(chan actorJobResult, 16), id: id, ws: ws, receipts: receipts, commands: make(chan actorCommand, 128), ingress: make(chan agentstate.Event, 1024), stop: make(chan struct{}), done: make(chan struct{}), subscribers: make(map[*Connection]actorSubscription), revision: 1}
 	a.accessDB = ws.WorkspaceDB
 	a.resourceLane = resourcelane.New(ctx, 32)
 	a.terminalLane = resourcelane.New(ctx, 32)
@@ -912,19 +920,31 @@ func (a *actor) enqueue(event agentstate.Event) {
 // Send receives service evidence independently of every shell. Only neutral
 // typed facts are projected; PTY bytes remain in TerminalService.
 func (a *actor) Send(message any) {
+	a.SendContext(context.Background(), message)
+}
+
+// SendContext lets a service abandon a blocked handoff when its generation
+// ends. Successfully enqueued messages remain ordered in the actor mailbox.
+func (a *actor) SendContext(ctx context.Context, message any) bool {
 	// Grid state has its own topic and pacing. PTY ingress must never wait on
 	// the workspace actor or invalidate unrelated replicas for every read.
 	if _, grid := message.(terminalruntime.ChangedMsg); grid {
-		return
+		return true
 	}
 	select {
 	case <-a.stop:
-		return
+		return false
+	case <-ctx.Done():
+		return false
 	default:
 	}
 	select {
 	case a.serviceEvents <- message:
+		return true
 	case <-a.stop:
+		return false
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -937,8 +957,6 @@ func (a *actor) serviceEvent(message any) {
 			a.ws.ProjectContext.Invalidate()
 		}
 		a.broadcast(coreprotocol.Change{Files: []coreprotocol.FileChange{event}})
-		return
-	case livedoc.DocumentChangedMsg:
 		return
 	case terminalruntime.ExitedMsg:
 		id = event.ID
@@ -1060,7 +1078,7 @@ func (a *actor) run() {
 }
 
 // actorMaintenance has no idle deadline. Only queued tool dwell transitions or
-// a detached document release refused by the bounded resource lane need the
+// a detached resource release refused by a bounded lane need the
 // existing 100 ms retry/advance bound. Conversation remains the pending owner;
 // inspect it after semantic ingress/jobs, never from an idle polling clock.
 type actorMaintenance struct {
@@ -1073,6 +1091,7 @@ func (a *actor) maintain(due time.Time) {
 	coreMaintenanceWait.Observe(start.Sub(due))
 	a.maintenance.ready = nil
 	a.drainDocumentReleases()
+	a.drainTerminalReleases()
 	if reduced := a.ws.AdvanceAgentState(start); reduced.Accepted {
 		a.reduced(reduced)
 	}
@@ -1088,7 +1107,7 @@ func (m *actorMaintenance) stop() {
 }
 
 func (a *actor) refreshMaintenance() {
-	pending := len(a.documentReleases) > 0
+	pending := len(a.documentReleases) > 0 || len(a.terminalReleases) > 0
 	if !pending && a.ws.AgentMgr != nil {
 		for _, node := range a.ws.AgentMgr.AllNodes() {
 			if node.State != nil && node.State.Messages.HasPendingToolLifecycles() {
@@ -1171,19 +1190,26 @@ func (a *actor) runCommand(command actorCommand) (retired bool) {
 				a.creators[id] = creator
 			}
 		}
-		a.subscribers[command.attach] = struct{}{}
+		if _, ok := a.subscribers[command.attach]; !ok {
+			ctx, cancel := context.WithCancel(a.ctx)
+			a.subscribers[command.attach] = actorSubscription{ctx, cancel}
+		}
 		a.evaluateAttention(time.Now())
 		command.view <- a.snapshot()
 		return false
 	}
 	if command.detach != nil {
 		a.fileWatch.Detach(command.detach.Owner)
+		if subscription, ok := a.subscribers[command.detach]; ok {
+			subscription.cancel()
+		}
 		delete(a.subscribers, command.detach)
 		a.endPrivateSessions(command.detach)
 		a.forgetPresence(command.detach.Owner)
 		a.evaluateAttention(time.Now())
-		if a.ws.Terminals != nil {
-			a.ws.Terminals.Detach(terminalruntime.Controller{ClientID: command.detach.Owner.ClientID, Epoch: command.detach.Owner.Epoch})
+		if command.releaseTerminal != nil {
+			a.terminalReleases = append(a.terminalReleases, command.releaseTerminal)
+			a.drainTerminalReleases()
 		}
 		if a.ws.LiveDocuments != nil {
 			a.ws.LiveDocuments.Detach(document.Owner{ClientID: command.detach.Owner.ClientID, Epoch: command.detach.Owner.Epoch})
@@ -1304,14 +1330,15 @@ func (a *actor) unsubscribe(c *Connection) {
 	}
 	// Service fences happen independently of the bounded actor mailbox. They
 	// invalidate delayed acquisitions, not merely currently held leases.
+	command := actorCommand{detach: c}
 	if a.ws.Terminals != nil {
-		a.ws.Terminals.Detach(terminalruntime.Controller{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch})
+		command.releaseTerminal = a.ws.Terminals.BeginDetach(terminalruntime.Controller{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch})
 	}
 	if a.ws.LiveDocuments != nil {
 		a.ws.LiveDocuments.Detach(document.Owner{ClientID: c.Owner.ClientID, Epoch: c.Owner.Epoch})
 	}
 	select {
-	case a.commands <- actorCommand{detach: c}:
+	case a.commands <- command:
 	case <-a.stop:
 	}
 }
@@ -1337,6 +1364,9 @@ func (a *actor) close() {
 		a.states.wg.Wait()
 		a.resourceLane.Close()
 		a.terminalLane.Close()
+		for _, release := range a.terminalReleases {
+			release()
+		}
 		for _, owner := range a.documentReleases {
 			if a.ws.LiveDocuments != nil {
 				a.ws.LiveDocuments.ReleaseDetached(owner)
@@ -1354,6 +1384,21 @@ func (a *actor) close() {
 		}
 		a.ws.Close()
 	})
+}
+
+// Both RPC and control claims run on the terminal lane. Once the actor has
+// removed the subscriber, a FIFO release follows every claim it admitted.
+// Private output opens run independently and check the cancelled subscription
+// under the service lock before installing a viewer.
+func (a *actor) drainTerminalReleases() {
+	for len(a.terminalReleases) > 0 {
+		release := a.terminalReleases[0]
+		if !a.terminalLane.Submit(func(context.Context) { release() }) {
+			return
+		}
+		a.terminalReleases[0] = nil
+		a.terminalReleases = a.terminalReleases[1:]
+	}
 }
 
 // Detached epochs are fenced immediately; ordered final resource release must
@@ -1638,6 +1683,14 @@ const maxInputJobs = coreprotocol.SessionRetainedPrompts
 
 func (a *actor) startJob(command actorCommand) bool {
 	request := *command.request
+	parent := a.ctx
+	if request.Method == coreprotocol.CommandViewOpen {
+		parent = a.subscribers[command.client].ctx
+		if parent == nil {
+			command.result <- rpccall.Fault(request, "detached", "request attachment is stale")
+			return true
+		}
+	}
 	if a.clearingSession {
 		command.result <- rpccall.Fault(request, "session_clear_busy", "A session is being cleared. Try again when it finishes.")
 		return true
@@ -1725,7 +1778,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		serviceKnown = true
 	}
 	// Each job has its own context so its requester can cancel exactly it.
-	jobCtx, jobCancel := context.WithCancel(a.ctx)
+	jobCtx, jobCancel := context.WithCancel(parent)
 	if a.jobCancels == nil {
 		a.jobCancels = make(map[string]context.CancelFunc)
 	}

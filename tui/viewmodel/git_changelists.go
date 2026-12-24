@@ -146,6 +146,6 @@ func (m *App) gitChangelistItems(changes []gitrepo.Change) []ui.ContextMenuItem 
 				items = append(items, ui.ContextMenuItem{Label: "Assign selected files to " + name, Action: assign(name)})
 			}
 		}
-		m.openGitPushMenu("Changelists", items)
+		m.openGitMenu("Changelists", items)
 	}}}
 }

@@ -28,6 +28,61 @@ func historyServiceHarness(t *testing.T) (*Service, *localhistory.Store, string)
 	return service, store, root
 }
 
+func TestSettingsBurstWhileHistorySinkIsBlocked(t *testing.T) {
+	s, _, _ := historyServiceHarness(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	reports := make(chan Status, 256)
+	s.SetEventSink(func(msg any) {
+		status, ok := msg.(Status)
+		if !ok {
+			return
+		}
+		select {
+		case <-started:
+			reports <- status
+		default:
+			close(started)
+			<-release
+		}
+	})
+	s.UpdateSettings(setting.LocalHistory{Enabled: "on"})
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("Local History did not start")
+	}
+	s.mu.Lock()
+	first := s.done
+	s.mu.Unlock()
+	for i := range 128 {
+		s.UpdateSettings(setting.LocalHistory{Enabled: "on", DebounceMS: 200 + i})
+	}
+	s.mu.Lock()
+	latest := s.done
+	s.mu.Unlock()
+	close(release)
+	if latest != first {
+		t.Error("queued additional workers while delivery was blocked")
+	}
+	select {
+	case status := <-reports:
+		if !status.Ready || status.Error != "" {
+			t.Fatalf("retired generation notified the user: %+v", status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("new settings never took effect")
+	}
+	s.Stop()
+	s.UpdateSettings(setting.LocalHistory{Enabled: "on"})
+	s.mu.Lock()
+	restarted := s.cancel != nil
+	s.mu.Unlock()
+	if restarted || s.Status().Ready {
+		t.Fatal("stopped service admitted another watcher")
+	}
+}
+
 func TestDeleteSafetyCapturesOnlyDeletedTree(t *testing.T) {
 	service, store, root := historyServiceHarness(t)
 	service.settings = setting.LocalHistory{Enabled: "on"}

@@ -52,6 +52,9 @@ func (s *Screen) SetDocument(path, text string, revision uint64) {
 		return
 	}
 	s.lastText = text
+	// A parse replaces the cells even when their keys stay the same.
+	clear(s.find.cells)
+	clear(s.meta)
 	var nb *nbformat.Notebook
 	var err error
 	if text == "" {
@@ -82,8 +85,6 @@ func (s *Screen) SetDocument(path, text string, revision uint64) {
 func (s *Screen) adopt(old, nb *nbformat.Notebook) {
 	s.nb, s.keyIndex = nb, nil
 	s.dirty = true
-	clear(s.meta)
-	clear(s.outVer)
 	s.deleted = nil
 	if old == nil {
 		if len(nb.Cells) > 0 && s.selected == "" {
@@ -297,6 +298,8 @@ func (s *Screen) deleteSelected() {
 	if err := s.nb.DeleteCell(i); err != nil {
 		return
 	}
+	delete(s.meta, c)
+	delete(s.find.cells, c)
 	s.deleted = append(s.deleted, deletedCell{cell: c, index: i})
 	if len(s.deleted) > maxDeleted {
 		s.deleted = slices.Delete(s.deleted, 0, len(s.deleted)-maxDeleted)
@@ -348,9 +351,11 @@ func (s *Screen) mergeBelow() {
 	}
 	delete(s.stale, c.Key())
 	delete(s.collapsed, below.Key())
+	delete(s.meta, below)
+	delete(s.find.cells, below)
 	m := s.metaFor(c)
 	m.srcVer++
-	m.outVer++
+	m.invalidateOutput(nil)
 	s.structureChanged()
 }
 
@@ -398,7 +403,7 @@ func (s *Screen) setType(t nbformat.CellType) {
 	delete(s.stale, c.Key())
 	m := s.metaFor(c)
 	m.srcVer++
-	m.outVer++
+	m.invalidateOutput(nil)
 	s.edited()
 }
 
@@ -410,7 +415,7 @@ func (s *Screen) clearOutputs(c *nbformat.Cell) {
 	c.ClearOutputs()
 	c.ExecutionCount = nil
 	delete(s.stale, c.Key())
-	s.metaFor(c).outVer++
+	s.metaFor(c).invalidateOutput(nil)
 	s.edited()
 }
 
@@ -421,7 +426,7 @@ func (s *Screen) clearAllOutputs() {
 	}
 	s.nb.ClearAllOutputs()
 	for _, c := range s.nb.Cells {
-		s.metaFor(c).outVer++
+		s.metaFor(c).invalidateOutput(nil)
 	}
 	clear(s.stale)
 	s.edited()

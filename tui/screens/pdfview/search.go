@@ -49,7 +49,7 @@ func (s *Screen) startSearch() {
 	s.matches, s.matchPages, s.current = nil, nil, -1
 	s.searchDone, s.searchRead, s.searchErr, s.searchCapped = false, 0, nil, false
 	s.marksVersion++
-	if s.doc == nil || s.query.Text == "" {
+	if s.doc == nil || s.query.Text == "" || !s.findOpen {
 		s.searchDone = true
 		return
 	}

@@ -114,7 +114,7 @@ func TestDocumentTopicStaleOwnerAndUnsubscribeFences(t *testing.T) {
 	// Close and repeated exact-subscription release are safe in either order.
 	unsubscribe()
 	unsubscribe()
-	s.notifyDocument(snapshot.ID)
+	s.changed(snapshot.ID)
 	if _, _, err := s.SubscribeDocument(replacement, snapshot.ID); err != context.Canceled {
 		t.Fatalf("closed service subscribed: %v", err)
 	}

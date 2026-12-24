@@ -232,8 +232,8 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 			if _, err := workspaceFilePath(root, root, false); err != nil {
 				return nil, err
 			}
-			matches, err := fileio.SearchProject(ctx, root, in.Query, in.Options)
-			return wire(coreprotocol.FileSearchResult{Matches: matches}), err
+			matches, err := fileio.SearchProjectWithin(ctx, root, in.Query, in.Options, rpccall.MaxResultBytes)
+			return wire(coreprotocol.PackSearchMatches(matches)), err
 		})
 	case coreprotocol.FilesCreate, coreprotocol.FilesCreateFolder, coreprotocol.FilesRename, coreprotocol.FilesCopy, coreprotocol.FilesDelete, coreprotocol.FilesEdit:
 		if ops == nil {

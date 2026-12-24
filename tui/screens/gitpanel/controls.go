@@ -1,6 +1,8 @@
 package gitpanel
 
 import (
+	"fmt"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/surface"
@@ -12,48 +14,86 @@ type selectionPlacement struct {
 	rect    ui.Rect
 }
 
-// Place the stage pair first. Unstage gets its own line when the list is
-// narrow, without moving any control when the checked state changes.
+// selectionLayout places what acts on the list in the row above it: Select
+// all, then Stage and Unstage for the checked files, and Review all at the
+// end. Stage and Unstage show only while they can act. The row is there with
+// or without them, so a check never moves the list.
 func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectionPlacement, int) {
 	if width <= 0 {
 		return nil, 0
 	}
-	var controls []ui.Component
-	_, total := panel.list.stageSelection()
-	staged := len(panel.list.groups[sectionStaged])
+	checked, total := panel.list.stageSelection()
+	staged, checkedStaged := len(panel.list.groups[sectionStaged]), len(panel.list.checked[sectionStaged])
 	if panel.allChanges {
-		_, total = panel.allList.stageSelection()
-		staged = panel.allList.stagedFiles
+		checked, total = panel.allList.stageSelection()
+		staged, checkedStaged = panel.allList.stagedFiles, panel.allList.checkedIndex
 	}
-	if panel.allChanges && width < 50 {
-		panel.selectAll.SetLabel("All")
-		panel.stageSelected.SetLabel("Stage")
-		panel.unstageSelected.SetLabel("Unstage")
-	} else {
-		panel.selectAll.SetLabel("Select all")
-		panel.stageSelected.SetLabel("Stage selected")
-		panel.unstageSelected.SetLabel("Unstage selected")
+	if ctx.Phone() && !panel.allChanges {
+		return panel.phoneSelectionLayout(width, total, staged)
 	}
+	if total+staged == 0 {
+		return nil, 0
+	}
+	var controls []ui.Component
 	if total > 0 {
-		controls = append(controls, panel.selectAll, panel.stageSelected)
+		panel.selectAll.SetLabel("Select all")
+		controls = append(controls, panel.selectAll)
 	}
-	if staged > 0 {
+	if checked > 0 {
+		panel.stageSelected.SetLabel(fmt.Sprintf("Stage %d", checked))
+		controls = append(controls, panel.stageSelected)
+	}
+	if checkedStaged > 0 {
+		panel.unstageSelected.SetLabel(fmt.Sprintf("Unstage %d", checkedStaged))
 		controls = append(controls, panel.unstageSelected)
 	}
-	positions := make([]selectionPlacement, 0, len(controls))
-	x, y := 0, 0
+	positions := make([]selectionPlacement, 0, len(controls)+1)
+	x := 0
 	for _, control := range controls {
 		w := control.Measure(ctx, ui.Loose(width, 1)).W
 		if x+w > width {
-			x, y = 0, y+1
+			break
 		}
-		positions = append(positions, selectionPlacement{control, ui.Rect{X: x, Y: y, W: w, H: 1}})
+		positions = append(positions, selectionPlacement{control, ui.Rect{X: x, W: w, H: 1}})
 		x += w + 1
+	}
+	// Review reads the open repository only.
+	if w := panel.reviewAll.Measure(ctx, ui.Loose(width, 1)).W; !panel.allChanges && x+w < width {
+		positions = append(positions, selectionPlacement{panel.reviewAll, ui.Rect{X: width - w - 1, W: w, H: 1}})
+	}
+	return positions, 1
+}
+
+// phoneSelectionLayout places the selection actions for a finger. They
+// show only while files are checked, as the actions of a phone list in
+// selection mode do: Select all, then Stage and Unstage for the checked
+// files, as touch buttons with a blank row below them.
+func (panel *Panel) phoneSelectionLayout(width, total, staged int) ([]selectionPlacement, int) {
+	if !panel.list.anyChecked() {
+		return nil, 0
+	}
+	panel.selectAll.SetLabel("Select all")
+	panel.stageSelected.SetLabel("Stage")
+	panel.unstageSelected.SetLabel("Unstage")
+	var controls []ui.Component
+	var labels []string
+	if total > 0 {
+		controls = append(controls, panel.selectAll, panel.stageSelected)
+		labels = append(labels, "Select all", "Stage")
+	}
+	if staged > 0 {
+		controls = append(controls, panel.unstageSelected)
+		labels = append(labels, "Unstage")
+	}
+	rects := ui.TouchButtonRects(width, labels)
+	positions := make([]selectionPlacement, len(controls))
+	for i, control := range controls {
+		positions[i] = selectionPlacement{control, rects[i]}
 	}
 	if len(positions) == 0 {
 		return nil, 0
 	}
-	return positions, y + 1
+	return positions, ui.TouchButtonsHeight(width, labels) + 1
 }
 
 // messageBox hosts the commit draft so every edit re-evaluates the Commit
@@ -62,14 +102,30 @@ type messageBox struct {
 	ui.Base
 	area  *ui.TextArea
 	owner *Panel
+	// field draws the box as a rounded phone text field around the text
+	// (Layout sets it when the box is taller than its text).
+	field bool
 }
+
+// phoneFieldPad is the room around the text of a phone commit field: two
+// columns on each side and a row above and below.
+const phoneFieldPadX, phoneFieldPadY = 2, 1
 
 func (box *messageBox) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	box.SetBounds(bounds)
+	box.field = ctx.Touch && bounds.H >= 3 && bounds.W > 2*phoneFieldPadX
+	if box.field {
+		box.area.Layout(ctx, ui.Rect{X: phoneFieldPadX, Y: phoneFieldPadY, W: bounds.W - 2*phoneFieldPadX, H: bounds.H - 2*phoneFieldPadY})
+		return
+	}
 	box.area.Layout(ctx, ui.Rect{W: bounds.W, H: bounds.H})
 }
 
 func (box *messageBox) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
+	if box.field && box.owner.tokens != nil {
+		tokens := box.owner.tokens
+		ui.PaintRoundedRect(buf, originX, originY, box.Bounds(), tokens.Color(ui.ColorPopupSubtleBg), tokens.Color(ui.ColorBg))
+	}
 	box.area.Paint(buf, originX+box.Bounds().X, originY+box.Bounds().Y, ctx)
 }
 
@@ -108,12 +164,19 @@ type selectList struct {
 	list     *ui.List
 	onMove   func() *ui.Action
 	onBrowse func()
+	phone    bool // one tap opens a row: a phone shows no preview beside it
 }
 
-func (box *selectList) ID() ui.ComponentID                     { return box.list.ID() }
-func (box *selectList) Bounds() ui.Rect                        { return box.list.Bounds() }
-func (box *selectList) SetBounds(r ui.Rect)                    { box.list.SetBounds(r) }
-func (box *selectList) Layout(ctx ui.LayoutContext, r ui.Rect) { box.list.Layout(ctx, r) }
+func (box *selectList) ID() ui.ComponentID  { return box.list.ID() }
+func (box *selectList) Bounds() ui.Rect     { return box.list.Bounds() }
+func (box *selectList) SetBounds(r ui.Rect) { box.list.SetBounds(r) }
+func (box *selectList) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	if phone := ctx.Phone(); phone != box.phone {
+		box.phone = phone
+		box.list.SetActivateOnClick(phone)
+	}
+	box.list.Layout(ctx, r)
+}
 func (box *selectList) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return box.list.Measure(ctx, cs)
 }
@@ -128,6 +191,9 @@ func (box *selectList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 	if box.onBrowse != nil && (evt.Kind == ui.EventMouseWheel && evt.MouseWheel.Button == tea.MouseWheelDown ||
 		evt.IsKey() && (evt.Key.Code == tea.KeyDown || evt.Key.Code == tea.KeyPgDown || evt.Key.Code == tea.KeyEnd)) {
 		box.onBrowse()
+	}
+	if box.phone && evt.Kind == ui.EventMouseClick {
+		return result
 	}
 	if box.onMove != nil && box.list.SelectedIndex() != before {
 		if action := box.onMove(); action != nil {

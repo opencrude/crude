@@ -58,6 +58,9 @@ type PanelEntry struct {
 	// User close goes to the owner instead of discarding an unresolved request.
 	CloseAction string
 	FocusID     ComponentID
+	// PhonePage content is a page of its own on a phone: it takes the whole
+	// pane, and the app bar shows its title and Back.
+	PhonePage bool
 }
 
 // PreferredHeightComponent allows panel content to report dynamic intrinsic
@@ -77,6 +80,24 @@ type PanelDeck struct {
 	panels  []PanelEntry
 	active  int
 	content Rect
+	phone   bool
+}
+
+// PhoneContent is panel content with a layout of its own for a phone. The
+// deck tells it before the content is measured.
+type PhoneContent interface {
+	SetPhone(on bool)
+}
+
+// SetPhone gives the deck the phone margins and tells the active content.
+// Call it before PreferredHeight: the content can need another height.
+func (d *PanelDeck) SetPhone(on bool) {
+	d.phone = on
+	if panel := d.Active(); panel != nil {
+		if content, ok := panel.Content.(PhoneContent); ok {
+			content.SetPhone(on)
+		}
+	}
 }
 
 func NewPanelDeck(id ComponentID, tokens *TokenSet) *PanelDeck {
@@ -275,7 +296,11 @@ func (d *PanelDeck) contentPad(width int) int {
 	if d.tokens == nil || width < 1 {
 		return 0
 	}
-	pad, _ := ContentInset(width, d.tokens.PadLR())
+	margin := d.tokens.PadLR()
+	if d.phone {
+		margin = PhoneMargin
+	}
+	pad, _ := ContentInset(width, margin)
 	return pad
 }
 
@@ -289,10 +314,20 @@ func (d *PanelDeck) contentWidth(width int) int {
 	return innerW
 }
 
+// phonePage reports that the active content is a page of a phone.
+func (d *PanelDeck) phonePage() bool {
+	panel := d.Active()
+	return d.phone && panel != nil && panel.PhonePage
+}
+
 func (d *PanelDeck) Layout(ctx LayoutContext, r Rect) {
 	d.SetBounds(r)
 	padX := d.contentPad(r.W)
 	contentY := 1
+	if d.phonePage() {
+		contentY = 0
+		ctx.DockInset = padX
+	}
 	if len(d.panels) > 1 {
 		// The strip spans the deck row: labels sit flush on the deck's left
 		// edge (matching the deck rule above them and the baseline they own),
@@ -319,7 +354,7 @@ func (d *PanelDeck) Paint(buf *surface.CellBuffer, originX, originY int, _ Paint
 	bg, divider := d.color(ColorBg), d.color(ColorPopupDivider)
 	hBorder := FirstRune(d.tokens.Glyphs().BorderH, '─')
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
-	if r.W > 0 && r.H > 0 {
+	if r.W > 0 && r.H > 0 && (!d.phonePage() || len(d.panels) != 1) {
 		for x := 0; x < r.W; x++ {
 			buf.Set(originX+r.X+x, originY+r.Y, cell.NewCell(hBorder, divider, bg, 0))
 		}

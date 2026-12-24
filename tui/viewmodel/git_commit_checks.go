@@ -49,7 +49,7 @@ func (m *App) openGitCommitDiagnostics(target gitRefTarget) {
 		detail := gitCommitDiagnosticDetail(path, facts, m.canNavigateDiagnostic(path, facts))
 		items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(rel), FilePath: path, Detail: detail, Disabled: true})
 	}
-	m.openGitPushMenu("Diagnostics before commit", items)
+	m.openGitMenu("Diagnostics before commit", items)
 }
 
 func gitCommitDiagnosticDetail(path string, facts insight.Diagnostics, matches bool) string {
