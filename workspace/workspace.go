@@ -272,9 +272,6 @@ func (w *Workspace) SetEventBus(bus *eventbus.Bus) {
 	if w.Documents != nil {
 		w.Documents.SetDelivery(documentSaveDelivery(bus))
 	}
-	if w.LiveDocuments != nil {
-		w.LiveDocuments.SetEventBus(bus)
-	}
 }
 
 func documentSaveDelivery(bus *eventbus.Bus) func(context.Context, docsave.Due) {
@@ -877,7 +874,6 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	w.ProjectContext = projectcontext.New(abs, w.LiveDocuments.Insight.Generation())
 	w.installSuggestions(abs, wsDB)
 	w.Executions = nil
-	w.LiveDocuments.SetEventBus(w.eventBus)
 	w.TermMgr = terminalruntime.NewManager(abs)
 	w.Terminals, _ = terminalruntime.NewService(w.TermMgr)
 	if w.Kernels != nil {

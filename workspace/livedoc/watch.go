@@ -16,19 +16,17 @@ import (
 )
 
 // One directory watcher follows atomic replacement as well as in-place writes.
-// Notifications are delivered by this worker, never from a document lock/actor.
 type documentWatch struct {
 	s          *Service
 	watcher    *fsnotify.Watcher
 	mu         sync.Mutex
-	pending    map[string]bool
 	wake       chan struct{}
 	stop, done chan struct{}
 	once       sync.Once
 }
 
 func newDocumentWatch(s *Service) *documentWatch {
-	w := &documentWatch{s: s, pending: make(map[string]bool), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	w := &documentWatch{s: s, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	go w.run()
 	return w
 }
@@ -85,15 +83,6 @@ func (w *documentWatch) forget(path string) {
 	}
 }
 
-func (w *documentWatch) changed(id string) {
-	w.mu.Lock()
-	w.pending[id] = true
-	w.mu.Unlock()
-	select {
-	case w.wake <- struct{}{}:
-	default:
-	}
-}
 func (w *documentWatch) close() {
 	w.once.Do(func() {
 		close(w.stop)
@@ -156,18 +145,7 @@ func (w *documentWatch) run() {
 				events = w.watcher.Events
 				failures = w.watcher.Errors
 			}
-			pending := w.pending
-			w.pending = make(map[string]bool)
 			w.mu.Unlock()
-			w.s.mu.Lock()
-			bus := w.s.bus
-			closed := w.s.closed
-			w.s.mu.Unlock()
-			if bus != nil && !closed {
-				for id := range pending {
-					bus.Send(DocumentChangedMsg{ID: id})
-				}
-			}
 		}
 	}
 }

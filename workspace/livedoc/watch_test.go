@@ -11,6 +11,28 @@ import (
 	"crude/workspace/document"
 )
 
+func TestDocumentWatchCloseWithUnreadTopic(t *testing.T) {
+	s, snap, owner, peer := documentFixture(t, "original")
+	wake, release, err := s.SubscribeDocument(peer, snap.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	edit := documentEdit(t, s, owner, snap.ID, "type", snap.Revision, 0, 0, "new ")
+	documentEdit(t, s, owner, snap.ID, "again", edit.Revision, 0, 0, "more ")
+	if len(wake) != 1 {
+		t.Fatal("subscriber did not retain a single conflated wake")
+	}
+	documentText(t, s, snap.ID, "more new original")
+	closed := make(chan struct{})
+	go func() { s.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("shutdown waited for an unread document topic")
+	}
+}
+
 func TestDocumentWatchTruncateThenRewriteIsOneEdit(t *testing.T) {
 	s, snap, owner, _ := documentFixture(t, "alpha\nbeta\ngamma\n")
 	// Deliver the two file-system observations deterministically, even

@@ -22,7 +22,6 @@ import (
 	"crude/types/insight"
 	"crude/types/usertext"
 	"crude/workspace/docsave"
-	"crude/workspace/eventbus"
 	"crude/workspace/langserver"
 
 	"crude/workspace/document"
@@ -86,7 +85,6 @@ type Service struct {
 	closed            bool
 	idleFenced        bool
 	watch             *documentWatch
-	bus               *eventbus.Bus
 	subscribers       map[string]map[chan struct{}]bool
 	reviewed          map[string]*reviewedEdit
 	codeActions       map[string]*RetainedCodeActions
@@ -106,6 +104,11 @@ func New(root string, saves *docsave.Service, lsp *langserver.Manager, state ...
 	if len(state) > 0 {
 		s.stateErr = s.attachState(state[0])
 	}
+	// A restored path can receive an external write as soon as its watch is
+	// registered. Do not let that notification race recovery or observe a
+	// partially initialized analysis service.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.watch = newDocumentWatch(s)
 	if s.stateErr == nil {
 		_ = s.recoverRelocationsLocked()
@@ -122,7 +125,7 @@ func New(root string, saves *docsave.Service, lsp *langserver.Manager, state ...
 			// unavailable watch is not a failure of the workspace's durable state;
 			// reconcile every document and require its watch when a view opens.
 			_ = s.watch.add(filepath.Dir(d.snapshot.Path))
-			s.reconcile(id)
+			_ = s.reconcileLocked(id)
 		}
 	}
 	s.Insight = newInsightService(s)
@@ -1082,12 +1085,6 @@ func (s *Service) syncDocumentLocked(d *liveDocument, after uint64) document.Syn
 	}
 	return out
 }
-
-type DocumentChangedMsg struct{ ID string }
-
-// SetEventBus replaces the recipient of document change notifications.
-func (s *Service) SetEventBus(bus *eventbus.Bus) { s.mu.Lock(); s.bus = bus; s.mu.Unlock() }
-func (s *Service) changed(id string)             { s.notifyDocument(id); s.watch.changed(id) }
 
 // Format formats the accepted revision and applies the result only if that revision is still current.
 func (s *Service) Format(ctx context.Context, owner document.Owner, id, requestID string, revision uint64) (document.Snapshot, error) {
