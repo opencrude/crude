@@ -1,11 +1,9 @@
 package langserver
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"crude/internal/fileuri"
 	"crude/types/insight"
@@ -60,19 +58,14 @@ func TestLSPManager_New(t *testing.T) {
 	}
 }
 
-func TestLSPManager_StartForWorkspace_NotFound(t *testing.T) {
+func TestEmptyWorkspaceStaysIdleWithoutServers(t *testing.T) {
 	m := New(testLogger{})
 	t.Cleanup(m.Close)
 	m.StartForWorkspace(t.TempDir())
 
-	conn, status, errMsg := m.Status()
-	if conn {
-		t.Error("should not be connected without a valid server in PATH")
+	if connected, status, detail := m.Status(); connected || status != insight.LSPIdle || detail != "" || len(m.ServerHealthSnapshots()) != 0 {
+		t.Fatalf("empty workspace reported a language server: connected=%t status=%v detail=%q", connected, status, detail)
 	}
-	if status == insight.LSPConnected {
-		t.Error("status should not be insight.LSPConnected for a temp dir")
-	}
-	_ = errMsg
 }
 
 func TestLSPManager_FeatureGates(t *testing.T) {
@@ -139,28 +132,30 @@ func TestLSPManager_QueueFileUpdateCoalescesWithoutBlocking(t *testing.T) {
 func TestLSPManager_CloseFile_NoClient(t *testing.T) {
 	m := New(testLogger{})
 	t.Cleanup(m.Close)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	// CloseFile with no client must not panic.
-	m.CloseFile(ctx, "/tmp/test.go", false)
+	path := filepath.Join(t.TempDir(), "queued.go")
+	editorSource(t, m, path, "open with no server")
+	editorSource(t, m, path, "pending change")
+	m.CloseFile(t.Context(), path, false)
+	m.CloseFile(t.Context(), path, false)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.documents[path] != nil || m.updateTimers[path] != nil || m.activeFilePath == path {
+		t.Fatal("closing the last editor without a client retained the file or an update")
+	}
 }
 
 func TestLSPManager_Stop_Idempotent(t *testing.T) {
-	m := New(testLogger{})
-	t.Cleanup(m.Close)
+	m, client, snapshot := diagnosticFixture(t)
 	m.Stop()
 	m.Stop()
-}
-
-func TestLSPManager_StartForWorkspace_NotPanic(t *testing.T) {
-	m := New(testLogger{})
-	t.Cleanup(m.Close)
-
-	// StartForWorkspace in a temp directory with no project markers.
-	// Should not panic or hang.
-	m.StartForWorkspace(t.TempDir())
+	awaitLSP(t, func() bool {
+		client.Mu.Lock()
+		defer client.Mu.Unlock()
+		return client.Stopped
+	})
+	if connected, status, detail := m.Status(); connected || status != insight.LSPIdle || detail != "" || m.clientForFile(snapshot.Path) != nil {
+		t.Fatalf("stopped client still available: connected=%t status=%v detail=%q", connected, status, detail)
+	}
 }
 
 func TestLSPManager_AggregateConnectedServerIgnoresBackgroundFailure(t *testing.T) {
@@ -248,13 +243,13 @@ func TestClientForFile_NoClient(t *testing.T) {
 }
 
 func TestCloseFile_WrongClient(t *testing.T) {
-	m := New(testLogger{})
-	t.Cleanup(m.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	// CloseFile for a file whose root has no client must not panic.
-	m.CloseFile(ctx, "/tmp/test.go", false)
+	m, client, snapshot := diagnosticFixture(t)
+	client.Emit(client.Publication(snapshot.Path, []insight.LSPDiagnostic{{Message: "keep", Severity: insight.DiagError}}))
+	before := requireDiagnostic(t, m, snapshot.Path, "keep")
+	m.CloseFile(t.Context(), filepath.Join(t.TempDir(), filepath.Base(snapshot.Path)), false)
+	if after := requireDiagnostic(t, m, snapshot.Path, "keep"); after.ID != before.ID || m.clientForFile(snapshot.Path) == nil {
+		t.Fatal("closing an unknown path disturbed the open file with the same name")
+	}
 }
 
 func TestLSPServerHealthCountsCurrentFactsIncludingCleanFiles(t *testing.T) {

@@ -28,10 +28,15 @@ echo "Evidence: $out"
 # FUZZ_TARGETS is an optional space-separated exact-name subset for local work.
 inventory=(
   './agent/session:FuzzCompactionQueue=256'
+  './agent/turnloop:FuzzToolArgumentSnapshots'
+  './agent/mcpclient:FuzzRedactionOverlaps'
+  './workspace/commandrun:FuzzCaptureText'
+  './tui/screens/markdownlive:FuzzReadProgress=1024'
+  './tui/scene3d:FuzzPlotlySurfaceShape FuzzFrameSizeBudget'
   './core/coreprotocol:FuzzEveryWireDecoder FuzzWireTimestampMessage'
   './core/corewire:FuzzMessageReader FuzzMessageFragmentation FuzzReaderLimitTransitions FuzzCompressedStream FuzzMuxFrames FuzzMuxStateMachine'
   './core/coreclient:FuzzBulkReceiver FuzzTerminalInputAdmissionOrdering FuzzWorkspaceTopicReplicaState'
-  './core/shellport/remote:FuzzRemoteStateTopicFences=64'
+  './core/shellport/remote:FuzzRemoteStateTopicFences=64 FuzzSearchDeliveryLifetime=256'
   './workspace/transcript:FuzzConversationStreamReaders FuzzConversationMalformedTextOffset'
   './workspace/terminalruntime:FuzzTerminalLeaseStateMachine=64'
   './tui/editor:FuzzDocumentUpdateAtomicBoundary'
