@@ -214,16 +214,26 @@ func RunCore(opts CoreOptions) (result error) {
 		Logger:    lg,
 	})
 	defer mcpHost.Close()
+	// A problem shows once; a settings change that keeps it adds no notice.
+	mcpProblem := ""
 	if err := mcpHost.Configure(application.accounts.Snapshot()); err != nil {
 		lg.Warn("MCP", "configure_failed", "error", err.Error())
 		application.startupIssues = append(application.startupIssues, mcpServerIssue(err))
+		mcpProblem = err.Error()
 	}
 	configureMCP := func() {
-		if err := mcpHost.Configure(application.accounts.Snapshot()); err != nil {
-			lg.Warn("MCP", "configure_failed", "error", err.Error())
-			for _, ws := range runtime.Workspaces() {
-				ws.QueueStartupIssue(mcpServerIssue(err))
-			}
+		err := mcpHost.Configure(application.accounts.Snapshot())
+		if err == nil {
+			mcpProblem = ""
+			return
+		}
+		if err.Error() == mcpProblem {
+			return
+		}
+		mcpProblem = err.Error()
+		lg.Warn("MCP", "configure_failed", "error", err.Error())
+		for _, ws := range runtime.Workspaces() {
+			ws.QueueStartupIssue(mcpServerIssue(err))
 		}
 	}
 

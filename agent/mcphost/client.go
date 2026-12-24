@@ -360,7 +360,10 @@ func (c *client) step(ctx context.Context, step *turnloop.DrivenStep) (turnloop.
 	rebound := c.bound.session != step.SessionID
 	c.bound = binding{session: step.SessionID, agent: step.AgentID, folder: folder}
 	c.deliverLocked(step.Messages)
-	if !c.presentLocked(now) && c.lastSeen.IsZero() {
+	// The person may choose the app, or write to its agent, while the app
+	// is away: the step waits a while for it to connect.
+	absent := !c.presentLocked(now)
+	if absent {
 		c.graceTill = now.Add(c.acct.h.timing.connectWait)
 	}
 	c.mu.Unlock()
@@ -399,7 +402,7 @@ func (c *client) step(ctx context.Context, step *turnloop.DrivenStep) (turnloop.
 		}
 		if !c.presentLocked(time.Now()) {
 			text := c.labelLocked() + " disconnected."
-			if c.lastSeen.IsZero() {
+			if absent && !c.lastSeen.After(now) {
 				text = c.labelLocked() + " is not connected. Open Crude's MCP address in it to let it drive this agent."
 			}
 			c.turn, c.waiting = false, false
