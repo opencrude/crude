@@ -177,3 +177,38 @@ func TestDocumentRetirementRequiresLastViewAndExactDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDocumentRetirementAfterExternalUpdates(t *testing.T) {
+	s, db, first, owner := durableDeltaFixture(t)
+	root := s.Root()
+	paths := []string{first.Path}
+	for i := 1; i < documentCountLimit; i++ {
+		path := filepath.Join(root, fmt.Sprintf("file-%03d", i))
+		createFile(t, path, "before")
+		snap, err := s.Open(owner, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.CloseView(owner, snap.ID); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	s.Close()
+	for _, path := range paths {
+		createFile(t, path, "after")
+	}
+	// Startup records external changes. They are not a user's undo history.
+	s = New(root, nil, nil, db.DB)
+	for _, path := range paths {
+		documentText(t, s, path, "after")
+	}
+	s.Close()
+	s = New(root, nil, nil, db.DB)
+	defer s.Close()
+	next := filepath.Join(root, "next")
+	createFile(t, next, "new file")
+	if snap, err := s.Open(owner, next); err != nil || string(snap.Text) != "new file" {
+		t.Fatalf("disk-only updates prevented opening the next file: %v", err)
+	}
+}

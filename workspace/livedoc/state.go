@@ -230,6 +230,21 @@ func encodeDocument(d *liveDocument) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Watcher updates let open views follow disk changes. Once no views remain,
+// they are not authored history. Never use a request ID alone to infer this.
+func (d *liveDocument) hasAuthoredHistory() bool {
+	if len(d.undo) != 0 || len(d.redo) != 0 {
+		return true
+	}
+	for i := range d.journal {
+		op := &d.journal[i]
+		if op.owner != (document.Owner{}) || op.change.RequestID != document.DiskRequestID {
+			return true
+		}
+	}
+	return false
+}
+
 // Closed documents stay available for reconnect and workspace restore until
 // another open needs their slot or checkpoint bytes. This also covers stores
 // filled before retirement was implemented. Only drop reproducible disk reads.
@@ -253,7 +268,7 @@ func (s *Service) admitDocumentLocked(d *liveDocument) error {
 			snap := old.snapshot
 			if len(old.owners) != 0 || old.lspOpen || snap.Path != id || !snap.DiskExists ||
 				snap.Dirty || snap.Conflict || snap.Removed || old.diskIntent != nil || old.relocation != nil ||
-				len(old.journal) != 0 || len(old.undo) != 0 || len(old.redo) != 0 ||
+				old.hasAuthoredHistory() ||
 				(s.stateDB == nil && len(old.requests) != 0) || snap.ContentDirty() {
 				continue
 			}
