@@ -1,9 +1,14 @@
 package editor
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
+	"crude/tui/cell"
+	"crude/tui/surface"
 	"crude/tui/theme"
+	"crude/tui/ui"
 	"github.com/stretchr/testify/require"
 )
 
@@ -247,7 +252,105 @@ func TestSearchReplaceCurrentAdvancesFromChosenHit(t *testing.T) {
 	require.Equal(t, "x xx x", ed.Value())
 	m, ok := ed.Search().CurrentMatch()
 	require.True(t, ok)
-	require.Equal(t, 5, m.startOffset, "must advance beyond the replacement, not reset or match its own output")
+	require.Equal(t, 5, m.sourceMatch.Start, "must advance beyond the replacement, not reset or match its own output")
 	ed.Undo()
 	require.Equal(t, "x x x", ed.Value())
+}
+
+func TestSearchClosedReadsAndReopen(t *testing.T) {
+	ed := opsEditor(t, "find.txt", "a x x")
+	ed.ConfigureSearch("(x)", "$1!", SearchOptions{Regex: true})
+	ed.SetSearchOpen(false)
+	last := ed.Search().LastCompute
+	ed.InsertRune('x')
+	state := ed.Search()
+	require.False(t, state.Open)
+	require.Empty(t, state.Matches)
+	require.Equal(t, last, state.LastCompute)
+	require.Equal(t, "(x)", state.Query)
+	require.Equal(t, "$1!", state.Replace)
+	require.True(t, state.Options.Regex)
+	ed.ConfigureSearch(state.Query, state.Replace, state.Options)
+	require.Len(t, state.Matches, 3)
+	require.Equal(t, 1, ed.CursorCol())
+	count, found := ed.PrevMatch()
+	require.True(t, found)
+	require.Equal(t, 3, count)
+	require.Equal(t, 5, ed.CursorCol())
+	ed.NextMatch()
+	require.Equal(t, 0, ed.CursorCol())
+	ed.ReplaceCurrent()
+	require.Equal(t, "x!a x x", ed.Value())
+	ed.Undo()
+	require.Equal(t, "xa x x", ed.Value())
+	require.Len(t, ed.Search().Matches, 3)
+	ed.SetSearchOpen(false)
+	ed.SetSearchOpen(true)
+	require.Len(t, ed.Search().Matches, 3, "reopen without editing must restore the matches")
+}
+
+func TestSearchOrderedSourceEndpoints(t *testing.T) {
+	const source = "\t界e\u0301\u0308👨‍👩‍👧\r\n\n\tKx\n"
+	ed := opsEditor(t, "find.txt", source)
+	for _, query := range []string{`(?s).`, `^|$`, `\r\n\n\t(k)`, `\pM`} {
+		ed.ConfigureSearch(query, "", SearchOptions{Regex: true})
+		require.NotEmpty(t, ed.Search().Matches)
+		for _, width := range []int{4, 8} {
+			ed.setTabWidth(width)
+			for _, hit := range ed.Search().Matches {
+				require.Equal(t, source[hit.sourceMatch.Start:hit.sourceMatch.End], hit.Matched)
+				require.Equal(t, ed.buf.positionAtOffset(hit.sourceMatch.Start), hit.Start)
+				require.Equal(t, ed.buf.positionAtOffset(hit.sourceMatch.End), hit.End)
+			}
+		}
+	}
+}
+
+func BenchmarkSearchDense(b *testing.B) {
+	for _, hits := range []int{512, 4096} {
+		source := strings.Repeat("x,", hits) + "x"
+		b.Run(fmt.Sprint(hits), func(b *testing.B) {
+			ed := NewPreview(theme.DefaultDark(), "find.txt", source, 1)
+			defer ed.Close()
+			b.Run("open", func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					ed.ConfigureSearch(",", "", SearchOptions{})
+					if len(ed.Search().Matches) != hits {
+						b.Fatal("incomplete search")
+					}
+					ed.SetSearchOpen(false)
+				}
+			})
+			ed.ConfigureSearch(",", "", SearchOptions{})
+			b.Run("tab-width", func(b *testing.B) {
+				b.ReportAllocs()
+				for b.Loop() {
+					if ed.TabWidth() == 4 {
+						ed.setTabWidth(2)
+					} else {
+						ed.setTabWidth(4)
+					}
+				}
+			})
+			b.Run("paint", func(b *testing.B) {
+				surf := surface.NewSurface("ed", 80, 24, cell.TransparentBlank())
+				ed.Render(surf, ui.PaintContext{})
+				ed.PrevMatch()
+				ed.Render(surf, ui.PaintContext{})
+				b.ReportAllocs()
+				for b.Loop() {
+					ed.Render(surf, ui.PaintContext{})
+				}
+			})
+		})
+	}
+	b.Run("one-grapheme", func(b *testing.B) {
+		ed := NewPreview(theme.DefaultDark(), "find.txt", "a"+strings.Repeat("\u0301", 512), 1)
+		defer ed.Close()
+		b.ReportAllocs()
+		for b.Loop() {
+			ed.SetQuery("\u0301")
+		}
+	})
 }

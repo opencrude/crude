@@ -115,3 +115,22 @@ func TestSearch_SetQuery_LeadingTabColumns(t *testing.T) {
 		t.Fatalf("got start=%v end=%v", m.Start, m.End)
 	}
 }
+
+func TestSearchHighlightMultilineAndAdjacentHits(t *testing.T) {
+	ed := loadEditorText(t, "find.txt", "aX\r\nmiddle\r\nYXX.")
+	ed.ConfigureSearch(`X\r\nmiddle\r\nY|X|$`, "", SearchOptions{Regex: true})
+	ed.NextMatch()
+	buf := paintEditor(ed, 40, 8)
+	other, current := ed.searchHighlightBg(false), ed.searchHighlightBg(true)
+	for _, p := range []Position{{Line: 0, Col: 1}, {Line: 1, Col: 2}, {Line: 2, Col: 0}, {Line: 2, Col: 2}} {
+		if !buf.Get(ed.gutterWidth()+p.Col, p.Line).BG.Equal(other) {
+			t.Fatalf("no secondary highlight at %v", p)
+		}
+	}
+	if !buf.Get(ed.gutterWidth()+1, 2).BG.Equal(current) {
+		t.Fatal("Next did not highlight the first adjacent X")
+	}
+	if bg := buf.Get(ed.gutterWidth()+3, 2).BG; bg.Equal(current) || bg.Equal(other) {
+		t.Fatal("highlight extended into the unmatched period")
+	}
+}

@@ -809,6 +809,9 @@ source revision, tab width and immutable selection identity.
   or display-column ranges. Unicode case folding cannot shift a match, and a
   match inside a grapheme can be replaced and undone exactly. Search projections
   refresh by buffer revision before navigation/replacement or visible paint.
+  Closing Find releases its matches. A read or paint does not run the retained
+  query again until Find opens. Ordered hits share one walk of the source for
+  their display positions, including when the tab width changes.
 - Document Find is verbatim (case-insensitive by default); whole-word and regex
   are explicit options. It never uses fuzzy discovery. Ctrl+F/H seeds the
   selected source, quoting it when regex is retained; tabs/newlines use escaped

@@ -64,6 +64,7 @@ func LineVisualWidth[T string | []byte](line T, tabW int) int {
 type visualColumnWalker[T string | []byte] struct {
 	line                     T
 	tabWidth, offset, column int
+	clusterColumn            int
 }
 
 func (w *visualColumnWalker[T]) advance(byteOff int) int {
@@ -75,12 +76,17 @@ func (w *visualColumnWalker[T]) advance(byteOff int) int {
 			continue
 		}
 		cluster, width := rendering.FirstGrapheme(w.line[w.offset:])
-		if len(cluster) == 0 || w.offset+len(cluster) > byteOff {
-			// An offset inside a cluster projects to its first cell.
+		if len(cluster) == 0 {
 			break
 		}
+		w.clusterColumn = w.column
 		w.column += width
 		w.offset += len(cluster)
+	}
+	// Several ordered endpoints can be inside one grapheme. Keep its
+	// leading column without measuring the entire cluster for each one.
+	if byteOff < w.offset {
+		return w.clusterColumn
 	}
 	return w.column
 }

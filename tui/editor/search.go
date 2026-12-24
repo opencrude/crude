@@ -1,10 +1,11 @@
 package editor
 
 import (
-	"crude/text/textsearch"
 	"slices"
 	"sort"
 	"time"
+
+	"crude/text/textsearch"
 )
 
 // SearchOptions controls how a query is matched. Defaults are case-
@@ -18,11 +19,9 @@ type SearchOptions struct {
 // SearchMatch is a single hit within the buffer. Start and End are
 // line/col positions; the match is the half-open range [Start, End).
 type SearchMatch struct {
-	Start                  Position
-	End                    Position
-	Matched                string
-	startOffset, endOffset int
-	sourceMatch            textsearch.Match
+	Start, End  Position
+	Matched     string
+	sourceMatch textsearch.Match
 }
 
 // SearchState holds the live find/replace UI state for one tab. The
@@ -58,8 +57,8 @@ func (e *Editor) ShownMatches() func(start, end int) (found, current bool) {
 		return nil
 	}
 	return func(start, end int) (found, current bool) {
-		i := sort.Search(len(s.Matches), func(i int) bool { return s.Matches[i].endOffset > start })
-		found = i < len(s.Matches) && s.Matches[i].startOffset < end
+		i := sort.Search(len(s.Matches), func(i int) bool { return s.Matches[i].sourceMatch.End > start })
+		found = i < len(s.Matches) && s.Matches[i].sourceMatch.Start < end
 		return found, found && i == s.CurrentIdx
 	}
 }
@@ -110,15 +109,12 @@ func (s *SearchState) Prev() {
 func (s *SearchState) Reset() {
 	s.Matches = nil
 	s.CurrentIdx = -1
+	s.matcher = nil
 }
 
-// computeMatches populates Matches for the given buffer text. Returns
-// the matches in source order.
-//
-// Literal queries are escaped before the same source-offset regexp scan.
-// Unicode case folding must never change the byte offsets in the source.
-// Whole-word boundaries classify original runes, including combining marks.
-func (s *SearchState) computeMatches(tabW int, bufText string) {
+// computeMatches keeps original byte spans for replacement. Project the
+// ordered match endpoints as they arrive, without a second list of hits.
+func (s *SearchState) computeMatches(buf *PieceTable) {
 	s.Reset()
 	s.Error = ""
 	if s.Query == "" {
@@ -131,18 +127,38 @@ func (s *SearchState) computeMatches(tabW int, bufText string) {
 		s.Error = err.Error()
 		return
 	}
-	for _, hit := range matcher.FindAll(bufText, 0) {
-		start, end := offsetToLineCol(tabW, bufText, hit.Start, hit.End)
-		s.Matches = append(s.Matches, SearchMatch{Start: start, End: end, Matched: bufText[hit.Start:hit.End], startOffset: hit.Start, endOffset: hit.End, sourceMatch: hit})
+	position := buf.orderedPositions()
+	text := string(buf.cachedBytes)
+	for hit := range matcher.Matches(text) {
+		s.Matches = append(s.Matches, SearchMatch{
+			Start: position(hit.Start), End: position(hit.End),
+			Matched: text[hit.Start:hit.End], sourceMatch: hit,
+		})
 	}
 }
 
-// offsetToLineCol converts a byte offset pair (start, end) into
-// (startPos, endPos) with visual columns (tab stops + grapheme widths).
-func offsetToLineCol(tabW int, text string, startOff, endOff int) (Position, Position) {
-	startLine, startCol := ByteOffsetToLineCol(text, startOff, tabW)
-	endLine, endCol := ByteOffsetToLineCol(text, endOff, tabW)
-	return Position{Line: startLine, Col: startCol}, Position{Line: endLine, Col: endCol}
+func (e *Editor) reprojectSearch(old, width int) {
+	s := e.search
+	if s == nil || !s.Open || !s.HasMatches() {
+		return
+	}
+	if s.matcher == nil {
+		// Project previews supply only display positions, not byte offsets.
+		for i := range s.Matches {
+			m := &s.Matches[i]
+			m.Start.Col = reprojectColumn(e.LineText(m.Start.Line), m.Start.Col, old, width)
+			m.End.Col = reprojectColumn(e.LineText(m.End.Line), m.End.Col, old, width)
+		}
+		return
+	}
+	if e.searchRevision != e.Revision() {
+		return // The next search read rebuilds stale matches at the new width.
+	}
+	position := e.buf.orderedPositions()
+	for i := range s.Matches {
+		m := &s.Matches[i]
+		m.Start, m.End = position(m.sourceMatch.Start), position(m.sourceMatch.End)
+	}
 }
 
 // Search returns the editor's SearchState. Callers can read Query,
@@ -214,10 +230,12 @@ func (e *Editor) SetSearchOpen(open bool) {
 	if e.search == nil {
 		e.search = NewSearchState()
 	}
-	e.search.Open = open
-	if !open {
-		e.search.Reset()
+	if open {
+		e.ConfigureSearch(e.search.Query, e.search.Replace, e.search.Options)
+		return
 	}
+	e.search.Open = false
+	e.search.Reset()
 }
 
 // NextMatch jumps the editor cursor to the next match (and scrolls
@@ -273,19 +291,19 @@ func (e *Editor) ReplaceCurrent() int {
 	defer e.endUndoGroup()
 	cursor := e.cursor
 	e.replaceSearchMatch(m, repl, cursor)
-	e.cursor = e.buf.positionAtOffset(m.startOffset + len(repl))
+	after := m.sourceMatch.Start + len(repl)
+	e.cursor = e.buf.positionAtOffset(after)
 	e.notifyContentChanged()
 	e.markDocumentWidthAll()
 	e.invalidateEditorCaches()
 
 	// Advance past the replaced source, not back to match zero. In particular,
 	// replacement text that itself matches must not trap repeated Replace.
-	after := m.startOffset + len(repl)
 	e.recomputeMatches()
 	if len(e.search.Matches) > 0 {
 		e.search.CurrentIdx = 0
 		for i, hit := range e.search.Matches {
-			if hit.startOffset >= after && (m.startOffset != m.endOffset || hit.startOffset > after) {
+			if hit.sourceMatch.Start >= after && (m.sourceMatch.Start != m.sourceMatch.End || hit.sourceMatch.Start > after) {
 				e.search.CurrentIdx = i
 				break
 			}
@@ -329,14 +347,14 @@ func (e *Editor) ReplaceAll() int {
 	return count
 }
 
-// recomputeMatches re-runs the search against the current buffer.
+// recomputeMatches refreshes an open search only. Reading the retained
+// query or painting a preview after Close must not recreate its matches.
 func (e *Editor) recomputeMatches() {
-	if e.search == nil {
+	if e.search == nil || !e.search.Open {
 		return
 	}
 	prevIdx := e.search.CurrentIdx
-	text := string(e.buf.Bytes())
-	e.search.computeMatches(e.TabWidth(), text)
+	e.search.computeMatches(e.buf)
 	e.searchRevision = e.Revision()
 	e.search.LastCompute = time.Now()
 	// Try to preserve the cursor position. If the new list is
@@ -360,5 +378,5 @@ func (e *Editor) replaceSearchMatch(m SearchMatch, replacement string, cursor Po
 	if m.Matched == replacement {
 		return
 	}
-	e.spliceRecorded(m.startOffset, m.endOffset, replacement, cursor)
+	e.spliceRecorded(m.sourceMatch.Start, m.sourceMatch.End, replacement, cursor)
 }

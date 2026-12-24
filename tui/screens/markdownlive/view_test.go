@@ -441,4 +441,40 @@ func TestLivePreviewShowsSearchMatches(t *testing.T) {
 	if got := fills(); got[current]+got[other] != 0 {
 		t.Fatal("a closed search left its colors")
 	}
+	state := ed.Search()
+	last := state.LastCompute
+	for range 2 {
+		ed.InsertRune('z')
+		if got := fills(); got[current]+got[other] != 0 {
+			t.Fatal("editing restored closed search colors")
+		}
+		if state.HasMatches() || !state.LastCompute.Equal(last) {
+			t.Fatalf("paint rebuilt %d matches after closing Find", len(state.Matches))
+		}
+	}
+	ed.ConfigureSearch(ed.Search().Query, "", editor.SearchOptions{})
+	if got := fills(); got[current] != len("release") || got[other] != len("release") {
+		t.Fatal("reopening Find did not highlight the edited source")
+	}
+}
+
+func BenchmarkLiveClosedFindPaint(b *testing.B) {
+	v, ed := testView(b, strings.Repeat("a b c d e f g h i\n\n", 1024), 80, 24)
+	buf := surface.NewCellBuffer(80, 24)
+	v.Paint(buf, 0, 0, ui.PaintContext{})
+	ed.ConfigureSearch(" ", "", editor.SearchOptions{})
+	ed.SetSearchOpen(false)
+	b.ReportAllocs()
+	insert := true
+	for b.Loop() {
+		b.StopTimer()
+		if insert {
+			ed.InsertRune('z')
+		} else {
+			ed.Undo()
+		}
+		insert = !insert
+		b.StartTimer()
+		v.Paint(buf, 0, 0, ui.PaintContext{})
+	}
 }

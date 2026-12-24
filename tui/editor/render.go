@@ -2,6 +2,7 @@ package editor
 
 import (
 	"image/color"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -158,7 +159,8 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		}
 		guideAt := func(col int) bool { return col < guideTo && col%indentSize == 0 }
 		searchIndices = searchIndices[:0]
-		if e.search != nil && e.search.Open {
+		// Only external preview marks can arrive out of source order.
+		if e.search != nil && e.search.Open && e.search.matcher == nil {
 			for i := range e.search.Matches {
 				m := &e.search.Matches[i]
 				if m.Start.Line <= lineIdx && lineIdx <= m.End.Line {
@@ -662,9 +664,8 @@ func (e *Editor) paintGrapheme(
 // -1 if no match covers that position. The second return value is
 // true when the match is the current selection in the search state.
 //
-// Matches that span multiple lines have a Start and End with
-// different line numbers; the highlight extends from Start to
-// EndCol on Start.Line, and from Col=0 to EndCol on End.Line.
+// Document matches are ordered and disjoint. A direct lookup also works
+// when displayed cells visit the source out of order on a bidi line.
 func (e *Editor) searchHighlightAt(line, col int, indices []int) (int, bool) {
 	if e.landing != nil && e.landingRevision == e.Revision() && line == e.landing.Start.Line && col >= e.landing.Start.Col && col < e.landing.End.Col {
 		return 0, true
@@ -674,29 +675,19 @@ func (e *Editor) searchHighlightAt(line, col int, indices []int) (int, bool) {
 	}
 	matches := e.search.Matches
 	current := e.search.CurrentIdx
+	pos := Position{Line: line, Col: col}
+	if e.search.matcher != nil {
+		i := sort.Search(len(matches), func(i int) bool { return positionBefore(pos, matches[i].End) })
+		if i < len(matches) && !positionBefore(pos, matches[i].Start) {
+			return i, i == current
+		}
+		return -1, false
+	}
 	for _, i := range indices {
 		m := &matches[i]
-		if line == m.Start.Line && line == m.End.Line {
-			// Single-line match
-			if col >= m.Start.Col && col < m.End.Col {
-				return i, i == current
-			}
-			continue
+		if !positionBefore(pos, m.Start) && positionBefore(pos, m.End) {
+			return i, i == current
 		}
-		if line == m.Start.Line {
-			if col >= m.Start.Col {
-				return i, i == current
-			}
-			continue
-		}
-		if line == m.End.Line {
-			if col < m.End.Col {
-				return i, i == current
-			}
-			continue
-		}
-		// Multi-line interior: all columns match.
-		return i, i == current
 	}
 	return -1, false
 }

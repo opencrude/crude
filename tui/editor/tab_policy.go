@@ -52,13 +52,7 @@ func (e *Editor) setTabWidth(width int) {
 			v.landing.Start = v.buf.positionAtOffset(saved.landing[0])
 			v.landing.End = v.buf.positionAtOffset(saved.landing[1])
 		}
-		if v.search != nil {
-			for i := range v.search.Matches {
-				m := &v.search.Matches[i]
-				m.Start.Col = reprojectColumn(v.LineText(m.Start.Line), m.Start.Col, old, width)
-				m.End.Col = reprojectColumn(v.LineText(m.End.Line), m.End.Col, old, width)
-			}
-		}
+		v.reprojectSearch(old, width)
 		v.reprojectDiagnosticColumns(old, width)
 		v.reprojectInlineGeometry()
 		v.pendingReveal = true
