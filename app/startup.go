@@ -70,6 +70,10 @@ func remoteListenerIssue(err error) statuscenter.OperationIssue {
 	return statuscenter.OperationIssue{Title: "Remote access needs attention", Summary: "The local core is available, but its remote listeners could not start.", Detail: err.Error(), Guidance: "Open Application Settings › Network › Remote access. Choose an address and port that are free.", Target: statuscenter.RepairNetwork}
 }
 
+func mcpServerIssue(err error) statuscenter.OperationIssue {
+	return statuscenter.OperationIssue{Title: "The MCP server needs attention", Summary: "An MCP client account cannot serve its clients.", Detail: err.Error(), Guidance: "Open Application Settings › Accounts and check the MCP client account: its listen address must be free, and it needs an access key.", Target: statuscenter.RepairAccounts}
+}
+
 func resumeStartupIssue(id string, err error) statuscenter.OperationIssue {
 	return statuscenter.OperationIssue{Title: "Could not reopen the session", Guidance: "Choose a session in the launcher.", Detail: fmt.Sprintf("Requested session: %q\n%s", id, err)}
 }

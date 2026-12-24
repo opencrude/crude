@@ -47,6 +47,15 @@ func (w *Workspace) AccountName(accountID string) string {
 	return setting.AccountName(accounts, accountID)
 }
 
+// AccountProtocol is the wire protocol of an account; it copies no
+// credential that a caller could keep.
+func (w *Workspace) AccountProtocol(accountID string) string {
+	if accountID == "" {
+		return ""
+	}
+	return w.AllAccounts()[accountID].Connection.APIStandard
+}
+
 // SessionConnectionIssue leaves a resumed transcript readable while the
 // UI offers explicit repair of a missing or removed connection.
 func (w *Workspace) SessionConnectionIssue(sessionID string) error {

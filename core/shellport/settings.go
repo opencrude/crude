@@ -32,6 +32,9 @@ type Settings interface {
 	// AllAccounts returns independent snapshots from the live credential owner.
 	// Settings must read these rather than an app snapshot containing old tokens.
 	AllAccounts() map[string]provider.Account
+	// AccountProtocol is the wire protocol of an account, such as "mcp"
+	// for an MCP client account. It copies no credential.
+	AccountProtocol(accountID string) string
 	// AccountName is the name people see for an account (setting.AccountName).
 	// It copies no credential, so a frame can ask it.
 	AccountName(accountID string) string

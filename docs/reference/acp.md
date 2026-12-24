@@ -3,9 +3,11 @@
 > Status: Current reference — Crude drives other agent programs with ACP, other programs drive Crude with `crude --acp`, and sessions move between them.
 
 Crude speaks the [Agent Client Protocol](https://agentclientprotocol.com)
-(ACP) in both directions. ACP replaced the MCP gateway that Crude had before:
-Crude no longer starts an MCP server for other agents. MCP stays for the tools
-that Crude itself uses ([capabilities](capabilities.md)).
+(ACP) in both directions. ACP replaced the MCP gateway that Crude had before,
+which `crude --mcp` started for other agents. MCP stays for the tools that
+Crude itself uses ([capabilities](capabilities.md)), and for apps such as
+Gemini or ChatGPT on the web that drive a Crude agent through the MCP server
+of an MCP client account ([MCP-driven agents](mcp-driven-agents.md)).
 
 - **Crude drives an agent.** An agent program, such as Claude Code, Codex,
   Gemini CLI or OpenCode, is an account in Crude. Any role that takes an

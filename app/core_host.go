@@ -24,6 +24,7 @@ import (
 	"crude/internal/buildinfo"
 
 	"crude/agent/harness"
+	"crude/agent/mcphost"
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -197,6 +198,35 @@ func RunCore(opts CoreOptions) (result error) {
 		application.startupIssues = append(application.startupIssues, remoteListenerIssue(remoteErr))
 	}
 
+	// The MCP server lets an outside app drive a Crude agent. It joins this
+	// core as a client, like a shell does, so it dials the core's own
+	// endpoint once the core serves.
+	userHome, _ := os.UserHomeDir()
+	mcpHost := mcphost.New(mcphost.Options{
+		Dial: func(ctx context.Context, id string) (*coreclient.Client, error) {
+			startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			return dialCore(startup, dataDir, id)
+		},
+		Home:      userHome,
+		StorePath: filepath.Join(dataDir, "mcp-clients.json"),
+		Version:   buildinfo.Version,
+		Logger:    lg,
+	})
+	defer mcpHost.Close()
+	if err := mcpHost.Configure(application.accounts.Snapshot()); err != nil {
+		lg.Warn("MCP", "configure_failed", "error", err.Error())
+		application.startupIssues = append(application.startupIssues, mcpServerIssue(err))
+	}
+	configureMCP := func() {
+		if err := mcpHost.Configure(application.accounts.Snapshot()); err != nil {
+			lg.Warn("MCP", "configure_failed", "error", err.Error())
+			for _, ws := range runtime.Workspaces() {
+				ws.QueueStartupIssue(mcpServerIssue(err))
+			}
+		}
+	}
+
 	var background sync.WaitGroup
 	// One latest-wins worker republishes committed application defaults on each
 	// workspace actor. A commit never waits for it, so an actor can never block
@@ -236,11 +266,13 @@ func RunCore(opts CoreOptions) (result error) {
 				if err := runtime.ApplyAppDefaults(ctx, application.committedDefaults()); err != nil {
 					lg.Warn("CONFIG", "defaults_publish_failed", "error", err.Error())
 				}
+				configureMCP()
 			case <-defaultsChanged:
 				settings := application.committedDefaults()
 				if err := runtime.ApplyAppDefaults(ctx, settings); err != nil {
 					lg.Warn("CORE", "defaults_publish_failed", "error", err.Error())
 				}
+				configureMCP()
 			}
 			updates.SettingsChanged()
 		}

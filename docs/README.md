@@ -60,6 +60,8 @@ documents to read before changing each area.
   lifetime, termination, completion delivery and bounded output.
 - [Agent Client Protocol](reference/acp.md) — Crude drives agent programs such as
   Claude Code and Codex, other programs drive Crude with `crude --acp`, and `/import`.
+- [MCP-driven agents](reference/mcp-driven-agents.md) — an app such as Gemini on
+  the web drives a Crude agent with Crude's own tools through an MCP client account.
 - [Session commands](reference/session-commands.md) — Plan mode, verified goals,
   core-owned scheduled loops, session fork and where commands live.
 - [Local history](reference/local-history.md) — immutable snapshots,

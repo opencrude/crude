@@ -146,6 +146,9 @@ var (
 	MinimizedIcon = ActionIcon{Text: "-", Nerd: "\uf2d1"}
 	// IncognitoIcon identifies a private session (nf-fa-mask).
 	IncognitoIcon = ActionIcon{Text: "Incognito ·", Nerd: "\uef07"}
+	// DrivenIcon identifies an agent that an outside app drives over MCP
+	// (nf-fa-plug).
+	DrivenIcon = ActionIcon{Text: "MCP ·", Nerd: "\uf1e6"}
 	// SuccessIcon marks a completed item in a status column.
 	SuccessIcon = ActionIcon{Text: "+", Nerd: "\ueab2"}
 	// CheckIcon marks a selected or answered item.

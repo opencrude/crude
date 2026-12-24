@@ -143,6 +143,9 @@ func (l *local) AllAccounts() map[string]provider.Account {
 }
 
 func (l *local) AccountName(accountID string) string { return l.ws.AccountName(accountID) }
+func (l *local) AccountProtocol(accountID string) string {
+	return l.ws.AccountProtocol(accountID)
+}
 
 func (l *local) PreparePreferencesSave(scope setting.Scope, edits []setting.Edit, _ ...uint64) func() workspace.PreferencesSaveResult {
 	return l.ws.PreparePreferencesSave(scope, edits)

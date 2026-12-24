@@ -553,6 +553,7 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 
 	keepTempDir = true
 	resourcesTransferred = true
+	registerDriven(sess)
 	return sess, nil
 }
 
@@ -626,6 +627,7 @@ func (s *Session) closeReserved(release func()) error {
 }
 
 func (s *Session) finishClose() {
+	unregisterDriven(s)
 	// Closing rejects new settings work before joining operations already admitted.
 	// Publish the closing log only after their final settings logs have completed;
 	// do not hold mu (or the lifetime fence) during the remaining shutdown.

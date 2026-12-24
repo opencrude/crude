@@ -381,8 +381,11 @@ func (m *App) phoneTabDestinations() []navDestination {
 				if node := m.ws.AgentMgr().Node(m.agentIDFromTabTitle(tab.Title)); node != nil {
 					// An Incognito chat shows its mask as the row icon.
 					label = m.agentName(node)
-					if m.incognitoAgent(node.ID) {
+					switch {
+					case m.incognitoAgent(node.ID):
 						icon = ui.IncognitoIcon.Nerd
+					case nerd && m.drivenAgent(node.ID):
+						icon = ui.DrivenIcon.Nerd
 					}
 				}
 			}

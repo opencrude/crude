@@ -107,6 +107,16 @@ func (w *Workspace) AccountName(accountID string) string {
 	return setting.SavedAccountName(view.Label, ok)
 }
 
+// AccountProtocol reads one account's wire protocol from the replica.
+func (w *Workspace) AccountProtocol(accountID string) string {
+	if accountID == "" {
+		return ""
+	}
+	w.settingsMu.RLock()
+	defer w.settingsMu.RUnlock()
+	return w.settings.current.fetch.Accounts[accountID].Connection.APIStandard
+}
+
 // AppDefaults returns the application settings without the workspace layer.
 func (w *Workspace) AppDefaults() setting.App {
 	w.settingsMu.RLock()

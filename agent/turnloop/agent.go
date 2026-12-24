@@ -149,6 +149,9 @@ type Agent struct {
 	// The turn loop keeps the transcript, approvals, steering and the
 	// subagent report contract; the program owns its model and tools.
 	External ExternalRunner
+	// runSessionID is the session of the running Run. Only a session's run
+	// gives model steps to an MCP client.
+	runSessionID string
 	// ReviewArchive reads the sealed evidence that predates ContextArchive.
 	// It is not part of the provider request or the unsealed recovery suffix.
 	ReviewArchive     func(requests, callRows int) ([]provider.ChatMessage, error)

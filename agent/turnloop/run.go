@@ -82,6 +82,8 @@ func (a *Agent) Run(
 		emit = func(AgentEvent) {}
 	}
 	l := a.logger
+	a.runSessionID = sessionID
+	defer func() { a.runSessionID = "" }()
 	a.runFailure = nil
 	a.runFailureKind = ""
 	a.runRecoveryKind = ""

@@ -80,6 +80,10 @@ func accountChoiceForm() *ui.FormModel {
 		fields = append(fields, choice(preset.ID, "Agent program", preset.HelpText))
 	}
 	fields = append(fields, choice(provider.CustomAgentTemplateID, "Enter a program", "Use any program that speaks ACP."))
+	// An app on the web, such as Gemini, connects to Crude's MCP server and
+	// drives a Crude agent with Crude's own tools.
+	fields = append(fields, ui.SeparatorFieldState("connect-driven", "Let an app drive Crude"),
+		choice(provider.DrivenTemplateID, "MCP client", "Let an app such as Gemini or ChatGPT on the web drive a Crude agent with Crude's tools."))
 	return formModel(fields...)
 }
 
@@ -119,6 +123,9 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	}
 	if isAgentConnection(connection) {
 		return m.agentAccountForm(account, connection, label)
+	}
+	if isDrivenConnection(connection) {
+		return m.drivenAccountForm(account, connection, label)
 	}
 	custom := account.ProviderID == "custom"
 	endpoint := ui.TextFieldState(accountFieldEndpoint, "Server address", connection.ProviderURL, "Enter the address with http:// or https://, for example http://localhost:11434/v1.")
@@ -324,6 +331,10 @@ func (m *Model) storeAccountEditorForm() {
 	}
 	draft.Label = strings.TrimSpace(m.value(catAccounts, fieldAccountLabel))
 	connection := provider.CloneTemplate(draft.Connection)
+	if isDrivenConnection(connection) {
+		m.storeDrivenAccountForm(draft, connection)
+		return
+	}
 	if isAgentConnection(connection) {
 		// An agent account has only an address. The agent signs in and
 		// sends its own requests.
@@ -406,6 +417,8 @@ func (m *Model) chooseAccountConnection(id string) bool {
 	edit.draft.ProviderID = id
 	edit.draft.Connection = provider.CloneTemplate(seed)
 	edit.draft.APIKey, edit.draft.OAuth = "", nil
+	edit.drivenKey = ""
+	edit.newDrivenKey()
 	m.rebuildAccountsForm()
 	return true
 }

@@ -44,6 +44,13 @@ func entityRevision(value any) string {
 }
 
 func publicURL(raw string) string {
+	// An MCP client account's address holds only where Crude's MCP server
+	// listens; its access key is the account's API key.
+	if provider.IsDrivenAddress(raw) {
+		if _, err := provider.ParseDrivenAddress(raw); err == nil {
+			return raw
+		}
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return ""

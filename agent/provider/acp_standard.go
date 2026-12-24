@@ -26,9 +26,9 @@ const AgentProtocolID = "acp"
 const AgentAddressScheme = "acp"
 
 // ErrExternalAgent tells a caller that an operation needs an HTTP model API
-// and this account is an ACP agent. Side features (titles, decisions, native
-// web search) skip such an account.
-var ErrExternalAgent = errors.New("this account is an agent that Crude runs over the Agent Client Protocol and has no HTTP model API")
+// and this account is an ACP agent program or an MCP client. Side features
+// (titles, decisions, native web search) skip such an account.
+var ErrExternalAgent = errors.New("this account is an agent program or an MCP client, which has no HTTP model API")
 
 // ACPStandard registers the Agent Client Protocol as a wire protocol, so an
 // agent account uses the same account, model and session settings as a model
@@ -211,6 +211,9 @@ func SetExternalModelLister(list ExternalModelLister) {
 // ListModels lists the models of the account: from the HTTP listing of a
 // model API, or from the agent itself for an ACP account.
 func (p *Provider) ListModels(ctx context.Context) ([]ModelInfo, error) {
+	if p.IsDriven() {
+		return listDrivenModels(ctx, p)
+	}
 	if p.IsExternalAgent() {
 		externalModels.RLock()
 		list := externalModels.list

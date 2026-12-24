@@ -24,6 +24,7 @@ func init() {
 	RegisterProtocol(&OllamaStandard{})
 	RegisterProtocol(&CodexStandard{})
 	RegisterProtocol(&ACPStandard{})
+	RegisterProtocol(&MCPStandard{})
 }
 
 var (
@@ -240,7 +241,7 @@ func (p *Provider) MediaReplayRecoveryEnabled() bool {
 // Client builds a transport client whose headers resolve the current bound
 // account at every attempt, including refresh and reconnect checks.
 func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
-	if p.IsExternalAgent() {
+	if !p.HasModelAPI() {
 		return nil, ErrExternalAgent
 	}
 	if err := p.dial.Validate(); err != nil {
@@ -501,6 +502,12 @@ func (p *Provider) Validate() error {
 	}
 	if p.IsExternalAgent() {
 		if _, err := ParseAgentAddress(p.BaseURL); err != nil {
+			return fmt.Errorf("provider: %w", err)
+		}
+		return nil
+	}
+	if p.IsDriven() {
+		if _, err := ParseDrivenAddress(p.BaseURL); err != nil {
 			return fmt.Errorf("provider: %w", err)
 		}
 		return nil

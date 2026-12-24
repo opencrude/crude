@@ -164,6 +164,9 @@ func (a *Agent) completeStreamWithOptions(
 	if a.Provider == nil {
 		return completionResult{}, fmt.Errorf("agent provider is nil")
 	}
+	if a.Provider.IsDriven() {
+		return a.completeDriven(ctx, msgs, tools, emit, onToolCallStart, onToolCallDelta, onRequestAccepted, requestOptions)
+	}
 	// Project the mode at the same request boundary as model/effort. Never
 	// persist it as user input or leave it on a later non-Persistent route.
 	if !requestOptions.compaction && a.Provider.ProtocolID() == "codex" && a.Provider.ThinkingEffort() == provider.PersistentEffort && len(msgs) > 0 && msgs[0].Role == "system" {
