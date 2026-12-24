@@ -158,6 +158,12 @@ type Entry struct {
 	Repository      string
 	Website         string
 	Popularity      int64
+	// Updated is the registry's update date. Stars count the repository,
+	// never installs. The document and picture are display-only, not grants.
+	Updated  string `json:",omitempty"`
+	Stars    int64  `json:",omitempty"`
+	Document string `json:",omitempty"`
+	Picture  string `json:",omitempty"`
 }
 
 type Tool struct {

@@ -139,6 +139,24 @@ func (w *Workspace) CapabilityRuntimeSnapshot(ctx context.Context) (captypes.Sna
 	return w.Capabilities.Snapshot(), ctx.Err()
 }
 
+// Catalog reads have the same source and identity rules for a standalone
+// workspace and a prepared core action. Neither route installs anything.
+func catalogEntries(ctx context.Context, service *capability.Service, action captypes.Action) ([]captypes.Entry, error) {
+	if action.Operation == "details" {
+		entry, err := service.DiscoveryDetails(ctx, action.ID)
+		if entry.ID == "" {
+			return nil, err
+		}
+		// The RPC carries either a result or a fault. A partial public
+		// card is still a result: keep its source, counts and picture.
+		return []captypes.Entry{entry}, nil
+	}
+	if sourceID := action.Arguments["source_id"]; sourceID != "" {
+		return service.DiscoverSource(ctx, action.Query, action.Kind, 100, sourceID)
+	}
+	return service.Discover(ctx, action.Query, action.Kind, 100)
+}
+
 // CapabilityAction runs one capability action and returns the new snapshot, entries and text.
 func (w *Workspace) CapabilityAction(ctx context.Context, action captypes.Action) (captypes.Snapshot, []captypes.Entry, string, error) {
 	if err := w.ensureCapabilities(ctx); err != nil {
@@ -173,12 +191,8 @@ func (w *Workspace) CapabilityAction(ctx context.Context, action captypes.Action
 			encoded, encodeErr := json.Marshal(preview)
 			content, err = string(encoded), encodeErr
 		}
-	case "discover":
-		if sourceID := action.Arguments["source_id"]; sourceID != "" {
-			entries, err = service.DiscoverSource(ctx, action.Query, action.Kind, 100, sourceID)
-		} else {
-			entries, err = service.Discover(ctx, action.Query, action.Kind, 100)
-		}
+	case "discover", "details":
+		entries, err = catalogEntries(ctx, service, action)
 	case "search":
 		entries, err = service.Search(ctx, action.Query, action.Kind, 100, false)
 	case "connect":
@@ -330,6 +344,10 @@ func (w *Workspace) CapabilityAction(ctx context.Context, action captypes.Action
 			value.Name, value.Path, value.Digest, value.Scope = loaded.Name, loaded.Path, loaded.Digest, action.Scope
 			if value.ID == "" {
 				value.ID = "local:" + loaded.Name
+				if existing, exists := working.Capabilities.Skills[value.ID]; exists && existing.Path != loaded.Path {
+					err = fmt.Errorf("you already have a skill with the name %s", loaded.Name)
+					break
+				}
 			}
 			working.Capabilities.Skills[value.ID], persist = value, true
 		}

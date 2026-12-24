@@ -1475,8 +1475,8 @@ func (z Effect) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Entry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 22
-	o = append(o, 0xdc, 0x0, 0x16)
+	// array header, size 26
+	o = append(o, 0xdc, 0x0, 0x1a)
 	o = msgp.AppendString(o, z.MentionRevision)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, string(z.Kind))
@@ -1499,6 +1499,10 @@ func (z *Entry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.Repository)
 	o = msgp.AppendString(o, z.Website)
 	o = msgp.AppendInt64(o, z.Popularity)
+	o = msgp.AppendString(o, z.Updated)
+	o = msgp.AppendInt64(o, z.Stars)
+	o = msgp.AppendString(o, z.Document)
+	o = msgp.AppendString(o, z.Picture)
 	return
 }
 
@@ -1514,8 +1518,8 @@ func (z *Entry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 22 {
-		err = msgp.ArrayError{Wanted: 22, Got: zb0001}
+	if zb0001 != 26 {
+		err = msgp.ArrayError{Wanted: 26, Got: zb0001}
 		return
 	}
 	z.MentionRevision, bts, err = msgp.ReadStringBytes(bts)
@@ -1636,13 +1640,33 @@ func (z *Entry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Popularity")
 		return
 	}
+	z.Updated, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Updated")
+		return
+	}
+	z.Stars, bts, err = msgp.ReadInt64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Stars")
+		return
+	}
+	z.Document, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Document")
+		return
+	}
+	z.Picture, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Picture")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Entry) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.MentionRevision) + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(string(z.Kind)) + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Description) + msgp.StringPrefixSize + len(z.Source) + msgp.StringPrefixSize + len(z.Publisher) + msgp.StringPrefixSize + len(z.Version) + msgp.StringPrefixSize + len(z.Digest) + msgp.StringPrefixSize + len(string(z.Origin)) + msgp.StringPrefixSize + len(z.Mode) + msgp.StringPrefixSize + len(z.State) + msgp.StringPrefixSize + len(z.Reason) + msgp.StringPrefixSize + len(z.Path) + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.ConnectionID) + msgp.StringPrefixSize + len(z.Transport) + msgp.StringPrefixSize + len(z.PackageType) + msgp.StringPrefixSize + len(z.Repository) + msgp.StringPrefixSize + len(z.Website) + msgp.Int64Size
+	s = 3 + msgp.StringPrefixSize + len(z.MentionRevision) + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(string(z.Kind)) + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Description) + msgp.StringPrefixSize + len(z.Source) + msgp.StringPrefixSize + len(z.Publisher) + msgp.StringPrefixSize + len(z.Version) + msgp.StringPrefixSize + len(z.Digest) + msgp.StringPrefixSize + len(string(z.Origin)) + msgp.StringPrefixSize + len(z.Mode) + msgp.StringPrefixSize + len(z.State) + msgp.StringPrefixSize + len(z.Reason) + msgp.StringPrefixSize + len(z.Path) + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.ConnectionID) + msgp.StringPrefixSize + len(z.Transport) + msgp.StringPrefixSize + len(z.PackageType) + msgp.StringPrefixSize + len(z.Repository) + msgp.StringPrefixSize + len(z.Website) + msgp.Int64Size + msgp.StringPrefixSize + len(z.Updated) + msgp.Int64Size + msgp.StringPrefixSize + len(z.Document) + msgp.StringPrefixSize + len(z.Picture)
 	return
 }
 

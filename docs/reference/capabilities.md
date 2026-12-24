@@ -7,7 +7,7 @@ launch, access and execution obey the user-selected autonomy policy (Manual, Aut
 Review or YOLO), explicit denials, source trust and host/effect ceilings. Routes,
 protocol limits and manual workflows are in
 [capability workflows](../guides/capability-workflows.md); Settings presentation
-is in [settings design](settings-design.md#skills-and-mcp-store).
+is in [settings design](settings-design.md#skills-mcp-and-sources).
 
 ## Registration and binding
 
@@ -107,12 +107,29 @@ protocol responses and bounded evidence still apply.
   `anthropic-skills`, pinned to the complete commit recorded in
   `types/capability`, `skills-directory` community search, and
   `official-mcp-registry`, including remote HTTP and pinned npm/PyPI packages.
-  Skills/MCP use readable store cards with inline Install/Manage, an explicit
-  Installed chip, live search over the shared progress rule and Source/Sort
-  choice lists, not administration tables.
+  A registry server without a title takes the last part of its registered name;
+  `PublisherName` shows the publisher's domain.
   All-source search interleaves ranked results; unsupported variants and partial
   source failures stay visible. Built-ins can be edited or disabled but not deleted; source
   trust never bypasses exact acquisition preview or call permissions.
+- Search results carry only what the source supplies. Skills Directory reports
+  installs. The official MCP registry reports an update date, not installs.
+  Settings can request `details` for **one** opened result from an unchanged
+  public preset. Only a public GitHub owner/repository identifier can select
+  the metadata, owner picture and README. Directory summaries come from the
+  public skills.sh listing; a pinned repository uses that revision's `SKILL.md`.
+  GitHub stars describe the repository, not a particular skill or server.
+  All these reads are bounded, use the normal network policy, follow no
+  redirects and never load a URL supplied by the Markdown. Custom sources
+  do not send repository names to GitHub. Missing details do not block
+  review. The information stays out of the installation candidate cache.
+- **Install** resolves a Skills Directory result to one commit. A matching
+  folder is only a hint: the pinned `SKILL.md` must declare the selected
+  skill. If the folder does not identify it, review streams the pinned
+  archive to find the definition. It does not extract files or install the
+  skill. Equally ranked definitions are ambiguous. A review of an archive
+  binds its digest; acquisition verifies it before publication. Requested
+  tools are shown for review and are not granted by installation.
 
 ## Built-in web connection
 
@@ -241,8 +258,8 @@ protocol responses and bounded evidence still apply.
   return path `/callback` on `127.0.0.1` with an ephemeral port. If the server
   does not advertise metadata support, Crude can use dynamic registration when
   the server supports it.
-- For a registered client that needs a secret, set **OAuth issuer URL** and use
-  `secret:NAME` in **Secret reference**. Store the value in the
+- For a registered client that needs a secret, set **Issuer address** and enter
+  `secret:NAME` in **Client secret**. Store the value in the
   existing application secret store; do not put it in a resource header.
   Settings only shows that the reference is stored. An unchanged reference
   cannot follow an issuer or client-ID edit in the editor. The SDK checks the

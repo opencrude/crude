@@ -395,17 +395,15 @@ func TestSkillsDirectoryAddsBroadRankedGitHubResults(t *testing.T) {
 }
 
 func TestFindSkillSubpathPrefersTheShallowExactDirectory(t *testing.T) {
-	entries := []struct {
-		Path string `json:"path"`
-		Type string `json:"type"`
-	}{
-		{Path: "examples/ghidra/SKILL.md", Type: "blob"},
-		{Path: "skills/security/ghidra/SKILL.md", Type: "blob"},
-		{Path: "skills/other/SKILL.md", Type: "blob"},
-	}
-	path, err := findSkillSubpath(entries, "ghidra")
-	if err != nil || path != "examples/ghidra" {
-		t.Fatalf("path=%q err=%v", path, err)
+	const definition = "---\nname: ghidra\ndescription: Check files.\n---\nTest.\n"
+	archive := skillArchive(t,
+		archiveFixtureEntry{name: "repo/examples/ghidra/SKILL.md", body: definition},
+		archiveFixtureEntry{name: "repo/skills/security/ghidra/SKILL.md", body: definition},
+		archiveFixtureEntry{name: "repo/skills/other/SKILL.md", body: definition},
+	)
+	got, err := reviewDirectoryArchive(t.Context(), bytes.NewReader(archive), Candidate{SkillID: "ghidra"})
+	if err != nil || got.Subpath != "examples/ghidra" {
+		t.Fatalf("path=%q err=%v", got.Subpath, err)
 	}
 }
 

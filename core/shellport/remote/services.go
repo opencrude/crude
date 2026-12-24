@@ -492,6 +492,11 @@ func (w *Workspace) CapabilityAction(ctx context.Context, action captypes.Action
 	}
 	result, err := w.rpc().CapabilityAction(ctx, request)
 	if err != nil {
+		if failure, ok := errors.AsType[*coreprotocol.Fault](err); ok {
+			// The core prepared this explanation for the user. Fault codes
+			// identify RPC failures and do not belong in Settings.
+			err = errors.New(failure.Message)
+		}
 		return captypes.Snapshot{}, nil, "", err
 	}
 	w.refreshSettings()
