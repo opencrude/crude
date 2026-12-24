@@ -2,6 +2,8 @@ package editor
 
 import (
 	"runtime"
+	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +13,11 @@ import (
 
 func TestDenseFindMemoryAndNavigation(t *testing.T) {
 	const hits = 128 << 10
+	// With -race, sync.Pool deliberately drops 1 in 4 puts. That measures
+	// regexp machine reconstruction, not the normal index allocation cost.
+	// Still check retained memory and all navigation in both builds.
+	build, ok := debug.ReadBuildInfo()
+	race := ok && slices.Contains(build.Settings, debug.BuildSetting{Key: "-race", Value: "true"})
 	ed := opsEditor(t, "dense.txt", strings.Repeat(strings.Repeat("x", 128)+"\n", hits/128))
 	for _, query := range []string{"x", "((x))"} {
 		ed.SetSearchOpen(false)
@@ -23,7 +30,7 @@ func TestDenseFindMemoryAndNavigation(t *testing.T) {
 		allocated := after.TotalAlloc - before.TotalAlloc
 		retained := int64(after.HeapAlloc) - int64(before.HeapAlloc)
 		t.Logf("%q: allocated %d B, retained %d B", query, allocated, retained)
-		if allocated > 8<<20 || retained > 3<<20 {
+		if (!race || query == "x") && allocated > 8<<20 || retained > 3<<20 {
 			t.Errorf("%q: excessive memory for %d hits", query, hits)
 		}
 		if count, ok := ed.PrevMatch(); !ok || count != hits || ed.CursorLine() != hits/128-1 || ed.CursorCol() != 127 {

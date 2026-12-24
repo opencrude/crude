@@ -75,7 +75,21 @@ func (e *Editor) AdoptView(from *Editor) {
 	}
 	e.restoreViewState(from.captureViewState())
 	e.goalCol, e.goalSet = from.goalCol, from.goalSet
-	e.search, e.searchRevision = from.search, from.searchRevision
+	if from.search != nil {
+		state := *from.search
+		e.search, e.searchRevision = &state, from.searchRevision
+		if e.buf == from.buf {
+			// Spans and source text are immutable. Tab width changes can
+			// rewrite the projected columns independently in each view.
+			state.columns = slices.Clone(state.columns)
+			state.PreviewMatches = slices.Clone(state.PreviewMatches)
+		} else {
+			state.Reset()
+			e.recomputeMatches()
+		}
+	} else {
+		e.search = NewSearchState()
+	}
 	e.lineRunesCacheValid, e.lineGeomCache = false, nil
 	e.ClearHover()
 }

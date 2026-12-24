@@ -271,6 +271,10 @@ type DocumentState struct {
 }
 
 func (e *Editor) detachDocument() {
+	// A new piece table can reuse the previous revision number. Never
+	// carry source ranges or a landing highlight across this boundary.
+	e.SetSearchOpen(false)
+	e.landing = nil
 	e.ClearSemanticTokens()
 	e.clearSecondary()
 	e.DismissGhostText()
