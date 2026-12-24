@@ -278,9 +278,8 @@ func ReflowReaderWindow(rows []PaintLine, width, limit int, tail bool) ([]PaintL
 		p := part{index: index}
 		if !LayoutOnlyRow(row) && row.picture == nil {
 			text := row.PlainText()
-			ranges, omitted := rendering.WordWrapWindow(text, max(1, width), limit-total, tail)
-			if omitted || len(ranges) > 1 || len(ranges) == 1 && ranges[0].End < len(text) {
-				p.ranges, cut = ranges, omitted
+			p.ranges, cut = rendering.WordWrapBreaks(text, max(1, width), limit-total, tail)
+			if p.ranges != nil {
 				p.rtl = bidi.NeedsLayout(text)
 			}
 		}

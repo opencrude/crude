@@ -301,3 +301,17 @@ func BenchmarkNarrowStyledReflow(b *testing.B) {
 		ReflowReaderRows([]PaintLine{line}, 1)
 	}
 }
+
+func BenchmarkReaderFittingLines(b *testing.B) {
+	lines := make([]PaintLine, 500)
+	for i := range lines {
+		lines[i].Spans = []RowSpan{{Text: "No wrapping needed."}}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		rows, cut := ReflowReaderWindow(lines, 80, 1000, true)
+		if cut || len(rows) != len(lines) {
+			b.Fatal("lost rows")
+		}
+	}
+}

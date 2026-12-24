@@ -211,10 +211,10 @@ func ExpandTabs(s string, tabWidth int) string {
 type WrapRange struct{ Start, End int }
 
 func WordWrap(s string, maxWidth int) []string {
-	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
+	ranges, _ := WordWrapBreaks(s, maxWidth, 0, false)
+	if ranges == nil {
 		return []string{s}
 	}
-	ranges := wordWrapRanges(s, maxWidth)
 	lines := make([]string, len(ranges))
 	for i, r := range ranges {
 		lines[i] = s[r.Start:r.End]
@@ -230,28 +230,27 @@ func WordWrapRanges(s string, maxWidth int) []WrapRange {
 	return rows
 }
 
-func wordWrapRanges(s string, maxWidth int) []WrapRange {
-	var ranges []WrapRange
-	walkWordWrap(s, maxWidth, nil, func(start, end, _ int) {
-		ranges = append(ranges, WrapRange{start, end})
-	})
-	return ranges
-}
-
 // WordWrapWindow returns the first or last limit ranges of WordWrapRanges
 // without allocating the ranges outside that window. A nonpositive limit
 // keeps every range. The second result reports omitted rows.
 func WordWrapWindow(s string, maxWidth, limit int, tail bool) ([]WrapRange, bool) {
-	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
+	ranges, cut := WordWrapBreaks(s, maxWidth, limit, tail)
+	if ranges == nil {
 		return []WrapRange{{0, len(s)}}, false
 	}
-	if limit <= 0 {
-		return wordWrapRanges(s, maxWidth), false
+	return ranges, cut
+}
+
+// WordWrapBreaks is WordWrapWindow for callers that can reuse a fitting
+// line. It returns nil in that case, without allocating a single-row slice.
+func WordWrapBreaks(s string, maxWidth, limit int, tail bool) ([]WrapRange, bool) {
+	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
+		return nil, false
 	}
 	var ranges []WrapRange
 	cut, next := false, 0
 	walkWordWrap(s, maxWidth, nil, func(start, end, _ int) {
-		if len(ranges) < limit {
+		if limit <= 0 || len(ranges) < limit {
 			ranges = append(ranges, WrapRange{start, end})
 			return
 		}
