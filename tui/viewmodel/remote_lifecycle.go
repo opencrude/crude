@@ -47,6 +47,7 @@ func (m *App) sessionLifecycleBusy(start func() tea.Cmd) (busy, kept bool) {
 		return false, false
 	}
 	if m.errand.ensureInFlight && !m.workspaces.attachPending {
+		m.sessions.noteSessionRequested()
 		m.sessions.lifecycleAfterErrand = start
 		return true, true
 	}
@@ -84,15 +85,12 @@ func (m *App) remoteLifecycleCommand(sessionID string, request newAgentRequest) 
 
 func (m *App) startRemoteLifecycle(sessionID string, request newAgentRequest, destination paneMenuOwner) tea.Cmd {
 	if busy, kept := m.sessionLifecycleBusy(func() tea.Cmd { return m.startRemoteLifecycle(sessionID, request, destination) }); busy {
-		if kept {
-			m.sessions.noteSessionRequested()
-		} else {
+		if !kept {
 			// Never drop a click silently: the open in progress is visible.
 			m.Feedback.NotifyInfo("A session is already starting. Wait until it opens.")
 		}
 		return nil
 	}
-	m.sessions.noteSessionRequested()
 	return m.sessionCommand(remoteSessionReadyMsg{sessionID: sessionID, newAgent: request, destination: destination})
 }
 
@@ -105,8 +103,11 @@ func (m *App) sessionCommand(msg remoteSessionReadyMsg) tea.Cmd {
 	if msg.plan != nil {
 		msg.plan.sequence = msg.sequence
 	}
-	if log := msg.owner.Logger(); log != nil && !msg.errand {
-		log.Info("SESSION", "open_requested", "sequence", msg.sequence, "new", msg.sessionID == "")
+	if !msg.errand {
+		m.sessions.noteSessionRequested()
+		if log := msg.owner.Logger(); log != nil {
+			log.Info("SESSION", "open_requested", "sequence", msg.sequence, "new", msg.sessionID == "")
+		}
 	}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		id := msg.sessionID
@@ -200,6 +201,7 @@ func (m *App) forkSession(id string) tea.Cmd {
 func (s *sessionsFeature) noteSessionRequested() {
 	if s.requestedAt.IsZero() {
 		s.requestedAt = time.Now()
+		s.waitNoticed = false
 	}
 }
 
@@ -218,10 +220,10 @@ func (m *App) noticeSlowSessionStart(now time.Time) {
 		return
 	}
 	if m.sessions.requestedAt.IsZero() || now.Sub(m.sessions.requestedAt) < time.Second ||
-		m.sessions.waitNoticed == m.sessions.lifecycleSequence || m.launcherHostVisible() {
+		m.sessions.waitNoticed || m.launcherHostVisible() {
 		return
 	}
-	m.sessions.waitNoticed = m.sessions.lifecycleSequence
+	m.sessions.waitNoticed = true
 	m.Feedback.NotifyInfo("Starting the session…")
 }
 

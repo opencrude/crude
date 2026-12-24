@@ -27,7 +27,7 @@ type sessionsFeature struct {
 	// sessionRequestedAt is when the user asked for the session that is still
 	// opening; sessionWaitNoticed is the request already told to wait.
 	requestedAt time.Time
-	waitNoticed uint64
+	waitNoticed bool
 	// Rectangles computed by computeContentLayout each frame; they drive
 	// shell slot geometry AND viewmodel policy (mouse region classification
 	// for editor/divider/status and focus-stack updates).
