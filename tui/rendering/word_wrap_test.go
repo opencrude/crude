@@ -136,6 +136,44 @@ func TestWordWrapWindow(t *testing.T) {
 	}
 }
 
+func FuzzWordWrapWindow(f *testing.F) {
+	for _, s := range []string{"", " \t ", "  👩‍💻é שלום 界", "a\x1b[0mbc d", strings.Repeat("x y", 50)} {
+		f.Add(s, uint8(3), uint8(2))
+	}
+	f.Add("\xd8\xc10\xde0", uint8(3), uint8(2))
+	f.Fuzz(func(t *testing.T, text string, widthByte, limitByte uint8) {
+		width, limit := int(widthByte)+1, int(limitByte)+1
+		lines := WordWrap(text, width)
+		rows := WordWrapRanges(text, width)
+		if len(rows) != len(lines) {
+			t.Fatalf("got %d ranges for %d lines", len(rows), len(lines))
+		}
+		previous := 0
+		for i, r := range rows {
+			if r.Start < previous || r.End < r.Start || r.End > len(text) || strings.Trim(text[previous:r.Start], " ") != "" {
+				t.Fatalf("invalid source range after %d: %+v", previous, r)
+			}
+			if text[r.Start:r.End] != lines[i] {
+				t.Fatal("source range differs from painted text")
+			}
+			previous = r.End
+		}
+		if strings.Trim(text[previous:], " ") != "" {
+			t.Fatal("lost the end of the line")
+		}
+		for _, tail := range []bool{false, true} {
+			got, cut := WordWrapWindow(text, width, limit, tail)
+			start := 0
+			if tail {
+				start = max(0, len(rows)-limit)
+			}
+			if !slices.Equal(got, rows[start:min(len(rows), start+limit)]) || cut != (len(rows) > limit) {
+				t.Fatalf("incorrect window at width %d, limit %d, tail %t", width, limit, tail)
+			}
+		}
+	})
+}
+
 func TestWordWrapRangesRetainRepeatedTextAndUnicodeOffsets(t *testing.T) {
 	source := "  alpha   alpha 界 é"
 	want := []WrapRange{{0, 7}, {10, 15}, {16, len(source)}}

@@ -226,10 +226,8 @@ func WordWrap(s string, maxWidth int) []string {
 // source slices instead of rebuilding strings. Text, copy offsets and composer
 // rune starts all derive from this one segmentation.
 func WordWrapRanges(s string, maxWidth int) []WrapRange {
-	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
-		return []WrapRange{{0, len(s)}}
-	}
-	return wordWrapRanges(s, maxWidth)
+	rows, _ := WordWrapWindow(s, maxWidth, 0, false)
+	return rows
 }
 
 func wordWrapRanges(s string, maxWidth int) []WrapRange {
@@ -244,8 +242,11 @@ func wordWrapRanges(s string, maxWidth int) []WrapRange {
 // without allocating the ranges outside that window. A nonpositive limit
 // keeps every range. The second result reports omitted rows.
 func WordWrapWindow(s string, maxWidth, limit int, tail bool) ([]WrapRange, bool) {
-	if limit <= 0 || maxWidth <= 0 {
-		return WordWrapRanges(s, maxWidth), false
+	if maxWidth <= 0 || VisibleWidth(s) <= maxWidth {
+		return []WrapRange{{0, len(s)}}, false
+	}
+	if limit <= 0 {
+		return wordWrapRanges(s, maxWidth), false
 	}
 	var ranges []WrapRange
 	cut, next := false, 0
