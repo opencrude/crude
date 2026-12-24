@@ -15,7 +15,10 @@ import (
 	"crude/workspace"
 )
 
+// RootPath returns the absolute project directory for this attachment.
 func (w *Workspace) RootPath() string { return w.root }
+
+// WorkspaceID returns the workspace ID held by the current connection.
 func (w *Workspace) WorkspaceID() string {
 	_, id := w.conn()
 	return id
