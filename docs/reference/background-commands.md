@@ -195,6 +195,18 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
 
 ## Completion delivery and output
 
+- A command belongs to its session manager from launch, even before a
+  synchronous call becomes a background job. One worker delivers completed
+  jobs to the observer in order. A stalled observer cannot leave one blocked
+  delivery goroutine per process.
+- Short streams stay in memory. Beyond the ordinary 32 KiB page, a private
+  scratch file shared by the manager holds the original bytes. Unix unlinks
+  it before writing; Windows deletes it on close. A read pins its ranges
+  against reuse until it finishes. Cleanup recycles those ranges. The file
+  grows with retained output, not with the size of one read. A write failure
+  preserves the contiguous prefix, keeps draining the child and reports
+  incomplete capture. Byte cursors and the inline excerpt do not change.
+
 - The core's canonical service-notice ingress records command operations and
   failure notifications before broadcasting presentation facts. A complete
   periodic command snapshot is an observation, not another failure. Shells only

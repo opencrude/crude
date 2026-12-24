@@ -69,7 +69,7 @@ func (m *Manager) ContextSnapshot() []ContextSnapshot {
 		interactive := state.input != nil
 		state.mu.Unlock()
 		state.outputMu.Lock()
-		entry.OutputBytes = state.output.Len()
+		entry.OutputBytes = state.captureLocked().size
 		entry.NoticeOutputBytes = state.noticeBytes
 		if interactive {
 			entry.NativeSessionID, _ = strconv.Atoi(strings.TrimPrefix(info.Handle, "auto-"))
@@ -102,6 +102,6 @@ func (m *Manager) NoteSettleNoticeOutput(handle string, pid int, startedAt time.
 		return
 	}
 	state.outputMu.Lock()
-	state.noticeBytes = max(state.noticeBytes, min(bytes, state.output.Len()))
+	state.noticeBytes = max(state.noticeBytes, min(bytes, state.captureLocked().size))
 	state.outputMu.Unlock()
 }

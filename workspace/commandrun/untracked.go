@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"time"
 
-	"crude/internal/logger"
 	"crude/types/command"
 )
 
@@ -24,8 +24,7 @@ func (m *Manager) RetainSettled(uc *Untracked, handle string) (*Info, error) {
 // Untracked owns a started command before it receives a retained handle.
 type Untracked struct {
 	state  *asyncCmdState
-	cancel context.CancelFunc
-	logger *logger.Logger
+	inline *command.Result // immutable after done, independent of the manager's scratch file
 }
 
 // StartUntracked runs an agent command line in the manager's agent shell.
@@ -79,6 +78,7 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 	}()
 
 	state := &asyncCmdState{
+		store: &m.captures, tempDir: tempDir,
 		settleObserver: observe,
 		cmd:            c,
 		cancel:         cancel,
@@ -149,10 +149,12 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 		return nil, err
 	}
 
-	lg := m.logger
+	uc := &Untracked{state: state}
+	m.mu.Lock()
+	m.ownProcessLocked(state)
+	m.mu.Unlock()
 	go func() {
-		defer m.notifySettled(state)
-		defer close(state.done)
+		defer m.finishProcess(state)
 		defer state.cleanup()
 		waitErr := tree.wait()
 		err := state.settle(waitErr)
@@ -166,9 +168,16 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 			}
 		}
 		state.publishOutcome(ctx.Err(), err, complete, errors.Is(waitErr, exec.ErrWaitDelay))
+		// The blocking caller may still need its result after shutdown
+		// closes retained output and refuses late promotion. Only that
+		// caller, not the manager's job table, needs this bounded copy.
+		if info := uc.Info(); info.Handle == "" && info.OutputBytes > DefaultOutputChunkBytes {
+			result := state.outputExcerpt(info)
+			uc.inline = &result
+		}
 	}()
 
-	return &Untracked{state: state, cancel: cancel, logger: lg}, nil
+	return uc, nil
 }
 
 // PID returns the child process ID.
@@ -195,6 +204,20 @@ func (uc *Untracked) Done() <-chan struct{} { return uc.state.done }
 
 // OutputResult returns bounded immutable evidence without advancing a cursor.
 func (uc *Untracked) OutputResult() command.Result {
+	select {
+	case <-uc.Done():
+		if uc.inline != nil {
+			result := *uc.inline
+			result.OutputDescriptor.Handle = uc.Info().Handle
+			result.OutputDescriptor.ShownRanges = slices.Clone(result.OutputDescriptor.ShownRanges)
+			if result.ExitCode != nil {
+				code := *result.ExitCode
+				result.ExitCode = &code
+			}
+			return result
+		}
+	default:
+	}
 	return uc.state.outputExcerpt(uc.Info())
 }
 
@@ -204,7 +227,7 @@ func (uc *Untracked) Info() Info {
 	info := uc.state.info
 	uc.state.mu.Unlock()
 	uc.state.outputMu.Lock()
-	info.OutputBytes = uc.state.output.Len()
+	info.OutputBytes = uc.state.captureLocked().size
 	uc.state.outputMu.Unlock()
 	info.computeDuration()
 	return info
@@ -241,7 +264,7 @@ func (m *Manager) Promote(uc *Untracked, handle string) (*Info, error) {
 	info := uc.state.info
 	uc.state.mu.Unlock()
 	uc.state.outputMu.Lock()
-	info.OutputBytes = uc.state.output.Len()
+	info.OutputBytes = uc.state.captureLocked().size
 	uc.state.outputMu.Unlock()
 	info.computeDuration()
 	return &info, nil

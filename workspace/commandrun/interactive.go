@@ -63,7 +63,9 @@ func interactiveRetrieval(descriptor command.OutputDescriptor, info Info, firstO
 	if info.Error != "" {
 		header += fmt.Sprintf("; error=%q", info.Error)
 	}
-	if descriptor.OmittedBytes > 0 {
+	if descriptor.RetentionError != "" {
+		header += "; " + descriptor.RetentionError
+	} else if descriptor.OmittedBytes > 0 {
 		header += fmt.Sprintf(". Visible output is a bounded excerpt; %d bytes are omitted. Read the first omitted bytes with read_async_output(handle=%q, since_byte=%d, max_bytes=%d); do not rerun the command or repeat status checks for content.", descriptor.OmittedBytes, descriptor.Handle, firstOmitted, DefaultOutputChunkBytes)
 	} else if descriptor.Status == AsyncRunning && len(descriptor.ShownRanges) == 0 {
 		header += ". No new bytes yet."
@@ -179,12 +181,15 @@ func interactiveResultSnapshot(id int, state *asyncCmdState, start time.Time, ma
 	state.mu.Unlock()
 	state.outputMu.Lock()
 	outputStart := state.outputCursor
-	outputEnd := state.output.Len()
-	// Capture is append-only. Pin just this immutable range, then validate
-	// and copy only the visible bytes outside the writer's critical section.
-	output := state.output.Bytes()[outputStart:outputEnd:outputEnd]
+	view := state.captureLocked()
+	outputEnd := view.size
+	text := state.text
+	state.text = captureText{}
 	state.outputCursor = outputEnd
 	state.outputMu.Unlock()
+	if view.spill == nil {
+		text.add(view.memory[outputStart:outputEnd])
+	}
 	descriptor := command.OutputDescriptor{
 		Handle:     fmt.Sprintf("auto-%d", id),
 		Status:     info.Status,
@@ -196,22 +201,31 @@ func interactiveResultSnapshot(id int, state *asyncCmdState, start time.Time, ma
 	result := command.Result{ExecutionID: command.ExecutionID(info.PID, info.StartedAt), Command: info.Command, CWD: info.CWD, PID: info.PID, Error: info.Error, OutputDescriptor: descriptor, TimedOut: info.TimedOut, Uncertain: info.Uncertain}
 	result.Cancelled = info.Status == AsyncKilled && !info.TimedOut
 	firstOmitted := outputEnd
-	byteBudget := maxTokens * 4
-	if !utf8.Valid(output) {
-		shownEnd := len(output)
-		if maxTokens > 0 {
-			shownEnd = min(shownEnd, byteBudget)
-		}
-		result.Output = base64.StdEncoding.EncodeToString(output[:shownEnd])
+	length := outputEnd - outputStart
+	byteBudget := length
+	if maxTokens > 0 && maxTokens <= length/4 {
+		byteBudget = maxTokens * 4
+	}
+	if view.err != nil {
+		result.OutputDescriptor.RetentionError = view.err.Error()
+		result.Uncertain = true
+	}
+	output, readErr := view.read(outputStart, outputStart+byteBudget)
+	if text.invalid || text.used != 0 {
+		result.Output = base64.StdEncoding.EncodeToString(output)
 		result.OutputEncoding = "base64"
-		result.OutputDescriptor.ShownRanges = []command.OutputRange{{StartByte: outputStart, EndByte: outputStart + shownEnd}}
-		result.OutputDescriptor.OmittedBytes = len(output) - shownEnd
-		firstOmitted = outputStart + shownEnd
-	} else if maxTokens > 0 && len(output) > byteBudget {
+		result.OutputDescriptor.ShownRanges = []command.OutputRange{{StartByte: outputStart, EndByte: outputStart + len(output)}}
+		result.OutputDescriptor.OmittedBytes = length - len(output)
+		firstOmitted = outputStart + len(output)
+	} else if readErr == nil && length > byteBudget {
 		headEnd := utf8PrefixBoundary(output, byteBudget/2)
-		tailStart := utf8SuffixBoundary(output, len(output)-(byteBudget-headEnd))
-		result.Output = string(output[:headEnd]) + "\n... output truncated ...\n" + string(output[tailStart:])
-		result.OriginalTokenCount = (utf8.RuneCount(output) + 3) / 4
+		tailBase := length - (byteBudget - headEnd)
+		var tail []byte
+		tail, readErr = view.read(outputStart+tailBase-1, outputEnd)
+		tail = tail[utf8SuffixBoundary(tail, 1):]
+		tailStart := length - len(tail)
+		result.Output = string(output[:headEnd]) + "\n... output truncated ...\n" + string(tail)
+		result.OriginalTokenCount = (text.runes + 3) / 4
 		result.OutputDescriptor.ShownRanges = []command.OutputRange{
 			{StartByte: outputStart, EndByte: outputStart + headEnd},
 			{StartByte: outputStart + tailStart, EndByte: outputEnd},
@@ -220,6 +234,14 @@ func interactiveResultSnapshot(id int, state *asyncCmdState, start time.Time, ma
 		firstOmitted = outputStart + headEnd
 	} else {
 		result.Output = string(output)
+	}
+	if readErr != nil {
+		result.Uncertain = true
+		result.Output, result.OutputEncoding = "", ""
+		result.OutputDescriptor.ShownRanges = nil
+		result.OutputDescriptor.OmittedBytes = length
+		result.OutputDescriptor.RetentionError = fmt.Sprintf("could not read command output: %v", readErr)
+		firstOmitted = outputStart
 	}
 	if info.Status == AsyncRunning {
 		result.SessionID = id

@@ -21,12 +21,13 @@ func (o TaskOutput) Write(p []byte) (int, error) { return o.state.Write(p) }
 func (o TaskOutput) Report(p command.Progress) {
 	st := o.state
 	st.mu.Lock()
-	defer st.mu.Unlock()
 	if st.info.Status != AsyncRunning || st.info.Progress == p {
+		st.mu.Unlock()
 		return
 	}
 	changed := st.info.Progress.Phase != p.Phase
 	st.info.Progress = p
+	st.mu.Unlock()
 	if changed {
 		_, _ = io.WriteString(st, p.Phase+"\n")
 	}
@@ -55,7 +56,7 @@ func (m *Manager) StartTask(parent context.Context, key, label, cwd string, run 
 	}
 	ctx, stop := context.WithCancelCause(context.WithoutCancel(parent))
 	cancel := func() { stop(command.ErrStopped) }
-	st := &asyncCmdState{settleObserver: m.settleObserver, cancel: cancel, done: make(chan struct{}), info: Info{
+	st := &asyncCmdState{store: &m.captures, tempDir: m.tempDir, settleObserver: m.settleObserver, cancel: cancel, done: make(chan struct{}), info: Info{
 		TaskID: rand.Text(), Handle: m.nextAutoHandleLocked(), Command: label, CWD: cwd, StartedAt: time.Now(), Status: AsyncRunning,
 	}}
 	if m.tasks == nil {

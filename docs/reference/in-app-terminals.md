@@ -2,6 +2,9 @@
 
 > Status: Current reference for the in-app terminal (libghostty-vt PTY engine).
 
+When a child exits, its terminal can still show the last screen and history.
+The input writer retires at exit. A retained terminal no longer accepts keys.
+
 Crude embeds a terminal multiplexer in the TUI. Each session is a PTY whose
 environment is pinned to **Ghostty 1.3.0** (`terminalvt.PinnedGhosttyVersion`,
 `TERM=xterm-ghostty`). The renderer identifies itself as `TERM_PROGRAM=crude`,

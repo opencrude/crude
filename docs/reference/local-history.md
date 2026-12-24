@@ -9,6 +9,11 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
 
 ## Storage and recovery
 
+One settings worker replaces the current watcher and takes only the latest
+pending settings. Superseded scans stop without publishing a cancellation
+as a history failure. The watcher signals a new snapshot check; the snapshot
+owner determines which files changed.
+
 - Atomic publication has one shared low-level owner: `fileio.CommitAtomicFile`.
   Local History stages and syncs its own files, then delegates replacement and
   platform durability. Unix keeps rename plus parent-directory fsync; Windows

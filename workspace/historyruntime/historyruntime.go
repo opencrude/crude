@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -63,7 +64,6 @@ type Service struct {
 	// already stopping: Stop joins it, so it never refuses a switch.
 	captureCtx context.Context
 	lastErr    error
-	pending    map[string]bool
 	active     map[string]*historyScopeState
 	suppress   bool
 	restoring  bool
@@ -88,7 +88,7 @@ const maintenanceQuietPeriod = 30 * time.Second
 // New constructs an idle history service; Stop joins work before its store closes.
 func New(root string, store *localhistory.Store, logger Logger) *Service {
 	return &Service{
-		root: root, store: store, logger: logger, pending: make(map[string]bool), active: make(map[string]*historyScopeState),
+		root: root, store: store, logger: logger, active: make(map[string]*historyScopeState),
 		leases: make(map[string]int), reopened: make(map[string]bool),
 	}
 }
@@ -102,40 +102,52 @@ func (s *Service) UpdateSettings(settings setting.LocalHistory) {
 	setting.ApplyAppDefaults(&effective)
 	settings = effective.LocalHistory
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping || (s.done != nil && s.lastErr == nil && reflect.DeepEqual(settings, s.settings)) {
+		return
+	}
+	settings.ExtraIgnorePatterns = slices.Clone(settings.ExtraIgnorePatterns)
 	s.settings = settings
 	s.generation++
-	generation := s.generation
 	if s.cancel != nil {
 		s.cancel()
 	}
-	oldDone := s.done
-	s.cancel = nil
-	s.done = nil
 	s.ready = false
 	s.lastErr = nil
-	if !settings.EnabledValue() || s.store == nil {
-		s.done = oldDone
-		s.mu.Unlock()
-		return
+	if s.done == nil && settings.EnabledValue() && s.store != nil {
+		s.done = make(chan struct{})
+		go s.runSettings()
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	s.cancel, s.done = cancel, done
-	s.mu.Unlock()
-	go func() {
-		if oldDone != nil {
-			<-oldDone
+}
+
+// One worker owns the watcher and any restart. Even while a snapshot or a
+// synchronous notification blocks, only the latest settings need a new watch.
+func (s *Service) runSettings() {
+	s.mu.Lock()
+	for !s.stopping && s.settings.EnabledValue() {
+		generation, settings := s.generation, s.settings
+		ctx, cancel := context.WithCancel(context.Background())
+		s.cancel = cancel
+		s.mu.Unlock()
+		s.run(ctx, generation, settings)
+		cancel()
+		s.mu.Lock()
+		if generation == s.generation {
+			break // Watch failed or closed; do not retry in a loop.
 		}
-		s.run(ctx, done, generation, settings)
-	}()
+	}
+	close(s.done)
+	s.done, s.cancel = nil, nil
+	s.ready = false
+	s.mu.Unlock()
 }
 
 // Stop cancels the worker and joins its owned capture and restore work.
 func (s *Service) Stop() {
 	s.mu.Lock()
 	s.stopping = true
+	s.ready = false
 	cancel, done := s.cancel, s.done
-	s.cancel, s.done = nil, nil
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -187,8 +199,7 @@ func historyOptions(settings setting.LocalHistory, kind, label, parent string) l
 	}
 }
 
-func (s *Service) run(ctx context.Context, done chan struct{}, generation uint64, settings setting.LocalHistory) {
-	defer close(done)
+func (s *Service) run(ctx context.Context, generation uint64, settings setting.LocalHistory) {
 	records, timelineErr := s.store.Timeline(1)
 	if timelineErr != nil {
 		s.setError(generation, timelineErr)
@@ -201,6 +212,9 @@ func (s *Service) run(ctx context.Context, done chan struct{}, generation uint64
 	baseline, _, err := s.captureIfChanged(ctx, historyOptions(settings, kind, label, ""))
 	if err != nil {
 		s.setError(generation, err)
+		return
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	if err := s.store.RecoverInterruptedScopes(baseline.ID, time.Now()); err != nil {
@@ -218,14 +232,16 @@ func (s *Service) run(ctx context.Context, done chan struct{}, generation uint64
 		s.setError(generation, err)
 		return
 	}
-	if err := addHistoryWatchDirs(s.root, s.root, watcher, ignore); err != nil {
+	if err := addHistoryWatchDirs(ctx, s.root, s.root, watcher, ignore); err != nil {
 		s.setError(generation, err)
 		return
 	}
 	s.mu.Lock()
-	if generation == s.generation {
-		s.ready = true
+	if s.stopping || generation != s.generation {
+		s.mu.Unlock()
+		return
 	}
+	s.ready = true
 	emit := s.emit
 	s.mu.Unlock()
 	if emit != nil {
@@ -273,9 +289,10 @@ func (s *Service) run(ctx context.Context, done chan struct{}, generation uint64
 				continue
 			}
 			if event.Op&fsnotify.Create != 0 && isDir {
-				_ = addHistoryWatchDirs(s.root, event.Name, watcher, ignore)
+				_ = addHistoryWatchDirs(ctx, s.root, event.Name, watcher, ignore)
 			}
-			s.recordPath(filepath.ToSlash(rel))
+			// SnapshotIfChanged reconciles the complete tree. A debounce
+			// deadline is sufficient even for a burst of unique paths.
 			resetTimer()
 		case err, ok := <-watcher.Errors:
 			if !ok {
@@ -288,7 +305,7 @@ func (s *Service) run(ctx context.Context, done chan struct{}, generation uint64
 		case <-timerC:
 			timerC = nil
 			// While agents work, their turns record message scopes and
-			// operation receipts. Changed paths stay pending for the next gap.
+			// operation receipts. The next reconciliation covers any gap.
 			if settings.CaptureExternalValue() && !s.agentsWorking() {
 				if _, changed, _ := s.captureIfChanged(ctx, historyOptions(settings, "external_change", "External workspace changes", "")); changed {
 					pruneDue = true
@@ -312,8 +329,11 @@ func (s *Service) run(ctx context.Context, done chan struct{}, generation uint64
 	}
 }
 
-func addHistoryWatchDirs(workspaceRoot, start string, watcher *fsnotify.Watcher, ignore func(string, bool) bool) error {
+func addHistoryWatchDirs(ctx context.Context, workspaceRoot, start string, watcher *fsnotify.Watcher, ignore func(string, bool) bool) error {
 	return filepath.WalkDir(start, func(path string, entry fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			return err
 		}
@@ -326,15 +346,6 @@ func addHistoryWatchDirs(workspaceRoot, start string, watcher *fsnotify.Watcher,
 		}
 		return watcher.Add(path)
 	})
-}
-
-func (s *Service) recordPath(path string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.suppress {
-		return
-	}
-	s.pending[path] = true
 }
 
 func (s *Service) captureIfChanged(ctx context.Context, opts localhistory.SnapshotOptions) (localhistory.Manifest, bool, error) {
@@ -355,9 +366,6 @@ func (s *Service) captureIfChanged(ctx context.Context, opts localhistory.Snapsh
 		}
 	} else {
 		s.lastErr = nil
-		if changed {
-			s.pending = make(map[string]bool)
-		}
 	}
 	emit := s.emit
 	s.mu.Unlock()
@@ -369,9 +377,11 @@ func (s *Service) captureIfChanged(ctx context.Context, opts localhistory.Snapsh
 
 func (s *Service) setError(generation uint64, err error) {
 	s.mu.Lock()
-	if generation == s.generation {
-		s.lastErr = err
+	if s.stopping || generation != s.generation {
+		s.mu.Unlock()
+		return
 	}
+	s.lastErr = err
 	emit := s.emit
 	s.mu.Unlock()
 	if emit != nil {
@@ -531,8 +541,6 @@ func (s *Service) closeScope(ctx context.Context, key string) error {
 	if s.active[key] == scope {
 		delete(s.active, key)
 	}
-	// Pending paths are covered by this snapshot.
-	s.pending = make(map[string]bool)
 	s.mu.Unlock()
 	return nil
 }
@@ -858,7 +866,6 @@ func (s *Service) ApplyRestore(ctx context.Context, planID string, selected []st
 		s.mu.Lock()
 		s.suppress = false
 		s.restoring = false
-		s.pending = make(map[string]bool)
 		s.mu.Unlock()
 		s.opWg.Done()
 	}()
@@ -896,7 +903,6 @@ func (s *Service) ApplyRestoreChoices(ctx context.Context, planID string, choice
 		s.mu.Lock()
 		s.suppress = false
 		s.restoring = false
-		s.pending = make(map[string]bool)
 		s.mu.Unlock()
 		s.opWg.Done()
 	}()

@@ -3,6 +3,8 @@ package commandrun
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"crude/types/command"
 )
@@ -33,31 +35,19 @@ type OutputPage struct {
 	Output         string `json:"output"`
 }
 
-func (st *asyncCmdState) Write(data []byte) (int, error) {
-	st.outputMu.Lock()
-	n, err := st.output.Write(data)
-	st.signalOutputLocked()
-	st.outputMu.Unlock()
-	return n, err
-}
-
 func (st *asyncCmdState) outputExcerpt(info Info) command.Result {
 	st.outputMu.Lock()
-	defer st.outputMu.Unlock()
-	raw := st.output.Bytes()
-	d := command.OutputDescriptor{Handle: info.Handle, Status: info.Status, TotalBytes: len(raw)}
-	var output string
-	if len(raw) > 0 {
-		d.ShownRanges = []command.OutputRange{{StartByte: 0, EndByte: len(raw)}}
+	view := st.captureLocked()
+	st.outputMu.Unlock()
+	d := command.OutputDescriptor{Handle: info.Handle, Status: info.Status, TotalBytes: view.size}
+	if view.err != nil {
+		d.RetentionError = view.err.Error()
 	}
-	if len(raw) > DefaultOutputChunkBytes {
-		head := utf8PrefixBoundary(raw, DefaultOutputChunkBytes/2)
-		tail := utf8SuffixBoundary(raw, len(raw)-DefaultOutputChunkBytes/2)
-		d.OmittedBytes = tail - head
-		d.ShownRanges = []command.OutputRange{{StartByte: 0, EndByte: head}, {StartByte: tail, EndByte: len(raw)}}
-		output = string(raw[:head]) + fmt.Sprintf("\n\n... %d output bytes omitted ...\n\n", d.OmittedBytes) + string(raw[tail:])
-	} else {
-		output = string(raw)
+	output, err := view.excerpt(&d)
+	if err != nil {
+		d.RetentionError = fmt.Sprintf("could not read command output: %v", err)
+		info.Uncertain = true
+		info.Error = strings.TrimSpace(info.Error + " " + d.RetentionError)
 	}
 	result := command.Result{TaskID: info.TaskID, ExecutionID: info.Ref().ExecutionID(), Command: info.Command, CWD: info.CWD, PID: info.PID, WallTimeSeconds: info.Duration.Seconds(), Error: info.Error, OutputDescriptor: d, Output: output, TimedOut: info.TimedOut, Uncertain: info.Uncertain}
 	result.Cancelled = info.Status == AsyncKilled && !info.TimedOut
@@ -67,6 +57,36 @@ func (st *asyncCmdState) outputExcerpt(info Info) command.Result {
 	}
 	result.Output, result.OutputEncoding = commandOutputPayload(output)
 	return result
+}
+
+func (v captureView) excerpt(d *command.OutputDescriptor) (string, error) {
+	if v.size == 0 {
+		return "", nil
+	}
+	if v.size <= DefaultOutputChunkBytes {
+		raw, err := v.read(0, v.size)
+		if err != nil {
+			return "", err
+		}
+		d.ShownRanges = []command.OutputRange{{StartByte: 0, EndByte: v.size}}
+		return string(raw), nil
+	}
+	const half = DefaultOutputChunkBytes / 2
+	head, err := v.read(0, half+1)
+	if err != nil {
+		return "", err
+	}
+	tail, err := v.read(v.size-half, v.size)
+	if err != nil {
+		return "", err
+	}
+	head = head[:utf8PrefixBoundary(head, half)]
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	d.OmittedBytes = v.size - len(tail) - len(head)
+	d.ShownRanges = []command.OutputRange{{StartByte: 0, EndByte: len(head)}, {StartByte: v.size - len(tail), EndByte: v.size}}
+	return string(head) + fmt.Sprintf("\n\n... %d output bytes omitted ...\n\n", d.OmittedBytes) + string(tail), nil
 }
 
 func normalizeOutputLimit(maxBytes int) int {
@@ -106,25 +126,29 @@ func (m *Manager) readOutputPage(handle string, sinceByte, maxBytes int, tail bo
 	state.mu.Lock()
 	info := state.info
 	state.outputMu.Lock()
-	total := state.output.Len()
+	view := state.captureLocked()
+	total := view.size
 	if tail {
 		sinceByte = max(0, total-maxBytes)
 	}
 	start := min(sinceByte, total)
 	end := start + min(maxBytes, total-start)
-	var raw string
-	if start < end {
-		raw = string(state.output.Bytes()[start:end])
+	state.outputMu.Unlock()
+	state.mu.Unlock()
+	raw, err := view.read(start, end)
+	if err != nil {
+		return OutputPage{}, fmt.Errorf("could not read command output: %w", err)
 	}
 	if !tail {
+		state.outputMu.Lock()
 		state.readCursor = max(state.readCursor, end)
+		state.outputMu.Unlock()
 	}
-	state.outputMu.Unlock()
-	// Capture status and bytes together: a completed page must never miss a
-	// final write that raced its read.
-	state.mu.Unlock()
-	out, encoding := commandOutputPayload(raw)
+	out, encoding := commandOutputPayload(string(raw))
 	descriptor := command.OutputDescriptor{Handle: handle, Status: info.Status, TotalBytes: total}
+	if view.err != nil {
+		descriptor.RetentionError = view.err.Error()
+	}
 	if end > sinceByte && sinceByte < total {
 		descriptor.ShownRanges = []command.OutputRange{{StartByte: sinceByte, EndByte: end}}
 	}
@@ -142,33 +166,41 @@ func (m *Manager) readOutputPage(handle string, sinceByte, maxBytes int, tail bo
 // cannot miss a write. No viewer callback runs in the process writer.
 func (m *Manager) ObserveOutput(ref Ref, sinceByte, maxBytes int) ([]byte, int, Info, <-chan struct{}, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	state := m.commands[ref.Handle]
 	if state == nil {
+		m.mu.Unlock()
 		return nil, 0, Info{}, nil, fmt.Errorf("%w: %q", ErrAsyncCommandNotFound, ref.Handle)
 	}
 	state.mu.Lock()
-	defer state.mu.Unlock()
 	info := state.snapshotInfo()
+	state.outputMu.Lock()
+	state.mu.Unlock()
+	if state.outputChanged == nil {
+		state.outputChanged = make(chan struct{})
+	}
+	view, changed := state.captureLocked(), state.outputChanged
+	state.outputMu.Unlock()
+	m.mu.Unlock()
 	if !ref.matches(info) {
 		return nil, 0, Info{}, nil, fmt.Errorf("%w: %q", ErrAsyncCommandReplaced, ref.Handle)
 	}
 	if sinceByte < 0 || maxBytes <= 0 || maxBytes > MaxOutputChunkBytes {
 		return nil, 0, info, nil, errors.New("async output range is invalid")
 	}
-	state.outputMu.Lock()
-	defer state.outputMu.Unlock()
-	if state.outputChanged == nil {
-		state.outputChanged = make(chan struct{})
-	}
-	total := state.output.Len()
 	var raw []byte
-	if sinceByte < total {
-		end := sinceByte + min(total-sinceByte, maxBytes)
-		raw = append([]byte(nil), state.output.Bytes()[sinceByte:end]...)
+	if sinceByte < view.size {
+		end := sinceByte + min(view.size-sinceByte, maxBytes)
+		var err error
+		raw, err = view.read(sinceByte, end)
+		if err != nil {
+			return nil, 0, info, nil, err
+		}
+		if view.spill == nil {
+			raw = append([]byte(nil), raw...)
+		}
 	}
-	info.OutputBytes, info.SettledOutput = total, nil
-	return raw, total, info, state.outputChanged, nil
+	info.OutputBytes, info.SettledOutput = view.size, nil
+	return raw, view.size, info, changed, nil
 }
 
 func (st *asyncCmdState) signalOutput() {
@@ -209,12 +241,13 @@ func (m *Manager) OutputTail(handle string, maxBytes int) string {
 		return ""
 	}
 	state.outputMu.Lock()
-	defer state.outputMu.Unlock()
+	view := state.captureLocked()
+	state.outputMu.Unlock()
 	if maxBytes <= 0 {
 		maxBytes = 250
 	}
-	result := state.output.Bytes()
-	return string(result[len(result)-min(len(result), maxBytes):])
+	result, _ := view.read(max(0, view.size-maxBytes), view.size)
+	return string(result)
 }
 
 // ReadOutputLimit reads a bounded interval without admitting a handle.
@@ -224,15 +257,15 @@ func (uc *Untracked) ReadOutputLimit(sinceByte, maxBytes int) (out string, nextB
 	}
 	maxBytes = normalizeOutputLimit(maxBytes)
 	uc.state.outputMu.Lock()
-	total := uc.state.output.Len()
-	if sinceByte >= total {
-		uc.state.outputMu.Unlock()
-		return "", total, total
-	}
-	end := min(total, sinceByte+maxBytes)
-	out = string(uc.state.output.Bytes()[sinceByte:end])
+	view := uc.state.captureLocked()
 	uc.state.outputMu.Unlock()
-	return out, end, total
+	start := min(sinceByte, view.size)
+	end := start + min(maxBytes, view.size-start)
+	data, err := view.read(start, end)
+	if err != nil {
+		return "", start, view.size
+	}
+	return string(data), end, view.size
 }
 
 // ReadOutput reads one default-sized page without admitting a handle.

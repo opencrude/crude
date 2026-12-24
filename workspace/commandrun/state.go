@@ -11,6 +11,14 @@ import (
 type asyncCmdState struct {
 	cmd              *exec.Cmd
 	output           bytes.Buffer // append-only: snapshots may read a fixed prefix after unlocking
+	store            *captureStore
+	tempDir          string
+	writeMu          sync.Mutex
+	released         bool
+	spill            *spill
+	spilled          int
+	captureErr       error
+	text             captureText
 	cancel           context.CancelFunc
 	info             Info
 	logs             *jobLogs
@@ -28,6 +36,7 @@ type asyncCmdState struct {
 	noticeBytes    int
 	tree           *ownedCommandTree
 	settleObserver func(Info)
+	settleQueued   bool // under Manager.mu: promotion and process exit can race
 	settleClaimed  bool // under mu: reported inline or claimed for publication
 	processSettled bool
 }
