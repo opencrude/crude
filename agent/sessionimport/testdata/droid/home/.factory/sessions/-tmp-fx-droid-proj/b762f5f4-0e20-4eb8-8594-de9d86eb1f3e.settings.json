@@ -1,0 +1,74 @@
+{
+  "assistantActiveTimeMs": 1345,
+  "thinkingDisplay": "updates",
+  "model": "custom:Stub-0",
+  "interactionMode": "auto",
+  "autonomyLevel": "low",
+  "autonomyMode": "auto-low",
+  "compactionThresholdCheckEnabled": true,
+  "tags": [
+    {
+      "name": "exec"
+    }
+  ],
+  "toolExecutionMode": "direct_only",
+  "toolExecutionModeModelId": "custom:Stub-0",
+  "tokenUsage": {
+    "inputTokens": 360,
+    "outputTokens": 90,
+    "cacheCreationTokens": 0,
+    "cacheReadTokens": 0,
+    "thinkingTokens": 0,
+    "byModel": {
+      "custom:Stub-0": {
+        "inputTokens": 360,
+        "outputTokens": 90,
+        "cacheCreationTokens": 0,
+        "cacheReadTokens": 0,
+        "thinkingTokens": 0,
+        "factoryCredits": 0,
+        "modelCalls": 3
+      }
+    },
+    "tokenCountsScope": "byok_only",
+    "factoryCredits": 0
+  },
+  "inclusiveTokenUsage": {
+    "inputTokens": 360,
+    "outputTokens": 90,
+    "cacheCreationTokens": 0,
+    "cacheReadTokens": 0,
+    "thinkingTokens": 0,
+    "factoryCredits": 0,
+    "byModel": {
+      "custom:Stub-0": {
+        "inputTokens": 360,
+        "outputTokens": 90,
+        "cacheCreationTokens": 0,
+        "cacheReadTokens": 0,
+        "thinkingTokens": 0,
+        "factoryCredits": 0,
+        "modelCalls": 3
+      }
+    },
+    "tokenCountsScope": "byok_only"
+  },
+  "providerLock": "generic-chat-completion-api",
+  "providerLockTimestamp": "2026-12-24T21:55:46.182Z",
+  "byokUnmappedNoticeModelIds": [
+    "custom:Stub-0"
+  ],
+  "lastCallTokenUsage": {
+    "inputTokens": 120,
+    "outputTokens": 30,
+    "cacheReadTokens": 0
+  },
+  "toolCallCounts": {
+    "Execute": {
+      "calls": 1,
+      "failed": 0,
+      "refused": 0
+    }
+  },
+  "toolCallCountOrigin": "b762f5f4-0e20-4eb8-8594-de9d86eb1f3e"
+}

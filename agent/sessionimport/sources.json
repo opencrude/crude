@@ -1,0 +1,64 @@
+{
+  "sources": [
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "format": "claude-jsonl",
+      "roots": {"all": ["$CLAUDE_CONFIG_DIR/projects", "~/.claude/projects"]},
+      "maps": ["messages", "timestamps", "models", "tool calls and complete results", "images", "usage", "workspace", "subagent sessions"]
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "format": "codex-rollout",
+      "roots": {"all": ["$CODEX_HOME/sessions", "$CODEX_HOME/archived_sessions", "~/.codex/sessions", "~/.codex/archived_sessions"]},
+      "maps": ["messages", "timestamps", "models", "provider", "tool calls and complete command output", "images", "reasoning summaries", "plans", "usage", "workspace"]
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "format": "cursor-vscdb",
+      "roots": {
+        "linux": ["$XDG_CONFIG_HOME/Cursor/User/globalStorage/state.vscdb", "~/.config/Cursor/User/globalStorage/state.vscdb"],
+        "darwin": ["~/Library/Application Support/Cursor/User/globalStorage/state.vscdb"],
+        "windows": ["$APPDATA/Cursor/User/globalStorage/state.vscdb"]
+      },
+      "maps": ["messages", "timestamps", "models", "tool calls and results", "thinking", "workspace"]
+    },
+    {
+      "id": "gemini-cli",
+      "name": "Gemini CLI",
+      "format": "gemini-chat",
+      "roots": {"all": ["$GEMINI_CLI_HOME/.gemini/tmp", "~/.gemini/tmp"]},
+      "maps": ["messages", "timestamps", "models", "tool calls and results", "thoughts", "usage"]
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "format": "opencode-sqlite",
+      "roots": {"all": ["$XDG_DATA_HOME/opencode", "~/.local/share/opencode"]},
+      "maps": ["messages", "timestamps", "models", "provider", "tool calls and complete results", "attachments", "reasoning", "usage", "cost", "workspace", "subagent sessions"]
+    },
+    {
+      "id": "kimi",
+      "name": "Kimi Code",
+      "format": "kimi-wire",
+      "roots": {"all": ["$KIMI_CODE_HOME/sessions", "~/.kimi-code/sessions"]},
+      "maps": ["messages", "timestamps", "models", "tool calls and complete command output", "images", "usage", "workspace"]
+    },
+    {
+      "id": "droid",
+      "name": "Droid",
+      "format": "droid-jsonl",
+      "roots": {"all": ["~/.factory/sessions"]},
+      "maps": ["messages", "timestamps", "models", "tool calls and results", "usage", "workspace"]
+    },
+    {
+      "id": "pi",
+      "name": "Pi",
+      "format": "pi-jsonl",
+      "roots": {"all": ["$PI_CODING_AGENT_DIR/sessions", "~/.pi/agent/sessions"]},
+      "maps": ["messages", "timestamps", "models", "provider", "tool calls and results", "images", "thinking", "usage", "cost", "workspace"]
+    }
+  ]
+}

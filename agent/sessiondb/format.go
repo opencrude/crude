@@ -24,6 +24,7 @@ import (
 //   - Version 5 adds an ordered index for finalized root archive prefixes.
 //   - Version 6 separates attachment source locations from stored media.
 //   - Version 7 records checkpoint decisions and measured request projections.
+//   - Version 8 keeps the source record of sessions imported from other agents.
 //
 // A workspace database holds this same session schema beside its workspace
 // and memory tables (workspace.openWorkspaceDBAt creates it with Migrate), so
@@ -31,7 +32,7 @@ import (
 // Steps are frozen: they use the tables of their own time, never current code.
 var Format = dataformat.Format{
 	Name:     "session",
-	Current:  7,
+	Current:  8,
 	Classify: classifyFormat,
 	Steps: []dataformat.Step{
 		{To: 2, Title: "Give the messages of unfinished runs to their agents", Apply: giveRecoveryListsToAgents},
@@ -40,6 +41,7 @@ var Format = dataformat.Format{
 		{To: 5, Title: "Index accepted root history", Apply: createArchiveHeads},
 		{To: 6, Title: "Store attachment source locations separately", Apply: addReferenceSources},
 		{To: 7, Title: "Record context estimates and compaction details", Apply: addCompactionEvidence},
+		{To: 8, Title: "Keep the source of imported sessions", Apply: addImportedSessions},
 	},
 }
 
