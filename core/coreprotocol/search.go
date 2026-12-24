@@ -15,6 +15,18 @@ type FileSearchResult struct {
 	LineRefs []int                       `json:"line_refs"`
 }
 
+// MinimumPayloadBytes counts literal bytes and at least one byte per
+// position in the packed result. Msgsize is an upper bound and cannot
+// establish that a near-limit result is too large to send.
+func (r FileSearchResult) MinimumPayloadBytes() int {
+	n := len(r.LineRefs)
+	for i := range r.Hits {
+		h := &r.Hits[i]
+		n += len(h.Path) + len(h.RelativePath) + len(h.LineText) + len(h.PathMatches) + len(h.TextMatches)
+	}
+	return n
+}
+
 // PackSearchMatches shares a line across hits without changing the caller's
 // selected rows. Key by location, not by hashing a long line for every hit.
 func PackSearchMatches(matches []fileio.ProjectSearchMatch) FileSearchResult {

@@ -51,6 +51,11 @@ func RespondValue(request coreprotocol.Request, v coreprotocol.Value) coreprotoc
 }
 
 func respond(request coreprotocol.Request, value coreprotocol.Value, retained any) coreprotocol.Response {
+	// Avoid reserving an entire result that cannot fit. Only a lower bound
+	// can reject before encoding; the final byte check remains authoritative.
+	if sized, ok := value.(interface{ MinimumPayloadBytes() int }); ok && sized.MinimumPayloadBytes() > MaxResultBytes {
+		return Fault(request, "payload_limit", "result exceeds the message size limit")
+	}
 	data, err := coreprotocol.Marshal(value)
 	if err != nil {
 		return Fault(request, "encode_failed", err.Error())
