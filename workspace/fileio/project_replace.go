@@ -102,7 +102,6 @@ func PlanProjectReplaceWithin(matches []ProjectSearchMatch, query, replacement s
 		if err != nil {
 			return out, skipped, fmt.Errorf("decode %s: %w", g.rel, err)
 		}
-		old := string(text)
 		total += len(data)
 		if total > 16<<20 {
 			return nil, skipped, fmt.Errorf("replacement review exceeds 16 MiB; narrow the search")
@@ -113,7 +112,7 @@ func PlanProjectReplaceWithin(matches []ProjectSearchMatch, query, replacement s
 			limit += limit / 2
 		}
 		// A no-op needs no output budget. Check actual disk bytes below.
-		next, n, err := applyReplacements(old, g.hits, replacement, matcher, max(limit, len(old)))
+		next, n, err := applyReplacements(text, g.hits, replacement, matcher, max(limit, len(text)))
 		if err != nil {
 			return nil, skipped, err
 		}
@@ -141,16 +140,21 @@ func PlanProjectReplaceWithin(matches []ProjectSearchMatch, query, replacement s
 
 // Revalidate the selected coordinates in one forward scan of the immutable
 // source. Never collect every match in a dense file to replace a few of them.
-func applyReplacements(content string, hits []ProjectSearchMatch, replacement string, matcher *textsearch.Matcher, limit int) ([]byte, int, error) {
+func applyReplacements(text []byte, hits []ProjectSearchMatch, replacement string, matcher *textsearch.Matcher, limit int) ([]byte, int, error) {
+	content := string(text)
 	type span struct{ line, column, endLine, endColumn int }
-	selected := make(map[span]bool, len(hits))
+	selected := make(map[span]string, len(hits))
 	lines := make(map[int]string)
 	for _, m := range hits {
 		if line, ok := lines[m.Line]; ok && line != m.LineText {
 			return nil, 0, fmt.Errorf("%s changed; search again before replacing", m.RelativePath)
 		}
 		lines[m.Line] = m.LineText
-		selected[span{m.Line, m.Column, max(m.Line, m.EndLine), m.EndColumn}] = true
+		key := span{m.Line, m.Column, max(m.Line, m.EndLine), m.EndColumn}
+		if prior, ok := selected[key]; ok && prior != m.MultilineDigest {
+			return nil, 0, fmt.Errorf("%s changed; search again before replacing", m.RelativePath)
+		}
+		selected[key] = m.MultilineDigest
 	}
 	count := len(selected)
 	var cursor sourceCursor
@@ -159,8 +163,12 @@ func applyReplacements(content string, hits []ProjectSearchMatch, replacement st
 	for hit := range matcher.Matches(content) {
 		m := cursor.locate(content, hit)
 		key := span{m.Line, m.Column, m.EndLine, m.EndColumn}
-		if !selected[key] {
+		digest, found := selected[key]
+		if !found {
 			continue
+		}
+		if m.EndLine > m.Line && digest != matchDigest(text, hit) {
+			return nil, 0, fmt.Errorf("%s changed; search again before replacing", hits[0].RelativePath)
 		}
 		if line, ok := lines[m.Line]; ok {
 			if line != m.LineText {

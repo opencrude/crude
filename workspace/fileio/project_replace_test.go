@@ -36,6 +36,39 @@ func TestProjectReplacementDenseSelection(t *testing.T) {
 	}
 }
 
+func TestProjectReplacementChecksEverySelectedLine(t *testing.T) {
+	const query = `start\r?\n([^\r\n]+)\r?\nend`
+	const original = "αstart\r\n青山\r\nend tail\r\n"
+	opts := ProjectSearchOptions{Regex: true}
+	search := func(text string) ProjectSearchMatch {
+		t.Helper()
+		hits, err := SearchProjectFiles(t.Context(), []ProjectFile{{Path: "file", Rel: "file", Text: []byte(text)}}, query, opts)
+		if err != nil || len(hits) != 1 || hits[0].Line != 1 || hits[0].EndLine != 3 {
+			t.Fatalf("multiline search: %+v, %v", hits, err)
+		}
+		return hits[0]
+	}
+	hit := search(original)
+	plan := func(current string, hits ...ProjectSearchMatch) ([]ProjectFileReplacement, error) {
+		edits, _, err := PlanProjectReplaceWithReader(hits, query, "$1", opts, func(string) ([]byte, error) {
+			return []byte(current), nil
+		})
+		return edits, err
+	}
+	for _, replacement := range []string{"白山", "longer text"} {
+		changed := strings.Replace(original, "青山", replacement, 1)
+		for _, hits := range [][]ProjectSearchMatch{{hit}, {hit, search(changed)}} {
+			if edits, err := plan(changed, hits...); err == nil || len(edits) != 0 {
+				t.Fatalf("accepted stale selection: %+v, %v", edits, err)
+			}
+		}
+	}
+	edits, err := plan(original+"unrelated", hit, hit)
+	if err != nil || len(edits) != 1 || edits[0].Count != 1 || edits[0].NewContent != "α青山 tail\r\nunrelated" {
+		t.Fatalf("valid replacement: %+v, %v", edits, err)
+	}
+}
+
 func TestProjectReplacementRejectsExcessGrowth(t *testing.T) {
 	for _, regex := range []bool{false, true} {
 		line, query, replacement := "xx", "x", strings.Repeat("z", 600<<10)

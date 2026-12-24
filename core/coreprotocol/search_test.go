@@ -66,6 +66,7 @@ func TestSearchLineReferencesCheckIdentity(t *testing.T) {
 
 func FuzzSearchLineSharing(f *testing.F) {
 	f.Add([]byte{1, 1, 2, 1, 0, 9, 17}, "abc界")
+	f.Add([]byte{1, 33}, "same first line")
 	f.Add([]byte{0, 0, 0, 0}, "")
 	f.Fuzz(func(t *testing.T, locations []byte, text string) {
 		if len(locations) > 256 || len(text) > 2048 {
@@ -79,7 +80,12 @@ func FuzzSearchLineSharing(f *testing.F) {
 			} else if b&16 != 0 {
 				line = "different"
 			}
-			matches = append(matches, fileio.ProjectSearchMatch{Path: string(rune('a' + b%2)), Line: 1 + int(b>>1&3), LineText: line, Column: i, EndColumn: i + 1})
+			hit := fileio.ProjectSearchMatch{Path: string(rune('a' + b%2)), Line: 1 + int(b>>1&3), LineText: line, Column: i, EndColumn: i + 1}
+			if b&32 != 0 {
+				hit.EndLine = hit.Line + 1
+				hit.MultilineDigest = strings.Repeat("3a", 32)
+			}
+			matches = append(matches, hit)
 		}
 		packed := PackSearchMatches(matches)
 		raw, err := Marshal(&packed)

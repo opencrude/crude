@@ -5,6 +5,8 @@ import (
 	"crude/text/textencoding"
 	"crude/text/textsearch"
 	"crude/types/usertext"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"math"
@@ -38,11 +40,14 @@ type ProjectSearchMatch struct {
 	Column       int // rune index, zero-based
 	EndColumn    int // rune index, exclusive
 	LineText     string
-	NameOnly     bool
-	NameMatched  bool
-	FuzzyOnly    bool  // discovery suggestion, never a replacement target
-	PathMatches  []int // rune positions in RelativePath
-	TextMatches  []int // sparse fuzzy positions; exact hits use Column..EndColumn
+	// MultilineDigest identifies the complete decoded match when LineText
+	// shows only the first line. Single-line matches need no extra evidence.
+	MultilineDigest string `json:"MultilineDigest,omitempty"`
+	NameOnly        bool
+	NameMatched     bool
+	FuzzyOnly       bool  // discovery suggestion, never a replacement target
+	PathMatches     []int // rune positions in RelativePath
+	TextMatches     []int // sparse fuzzy positions; exact hits use Column..EndColumn
 
 	Score int
 }
@@ -272,6 +277,11 @@ func (c *sourceCursor) locate(text string, hit textsearch.Match) ProjectSearchMa
 	return m
 }
 
+func matchDigest(text []byte, hit textsearch.Match) string {
+	sum := sha256.Sum256(text[hit.Start:hit.End])
+	return hex.EncodeToString(sum[:])
+}
+
 // file matches one file. It returns fs.SkipAll once results are full.
 func (s *projectSearch) file(ctx context.Context, file ProjectFile) error {
 	path, rel := file.Path, file.Rel
@@ -313,6 +323,9 @@ func (s *projectSearch) file(ctx context.Context, file ProjectFile) error {
 			}
 		}
 		m := cursor.locate(text, hit)
+		if m.EndLine > m.Line {
+			m.MultilineDigest = matchDigest(file.Text, hit)
+		}
 		// A short hit must not pin the entire file. Reuse its detached line
 		// for every occurrence, including on long single-line sources.
 		line, ok := exactLines[m.Line]

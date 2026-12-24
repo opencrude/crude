@@ -139,7 +139,9 @@ Hits on the same path and line can refer to an earlier identical line instead
 of copying its text once per match. A receiver validates each reference and
 restores the full line before display or replacement checks. Empty lines,
 match positions, ranking and selection order are preserved. Exact hits use
-their start and end coordinates. Only fuzzy text needs sparse rune positions.
+their start and end coordinates. A multiline hit also carries a SHA-256
+digest of the matched text. Replace checks the entire decoded span, not just
+the first displayed line. Only fuzzy text needs sparse rune positions.
 The reply checks the packed paths, text and minimum position bytes before
 allocating its wire buffer. A conservative codec estimate alone cannot
 reject a reply. The actual encoded length still determines whether it fits.

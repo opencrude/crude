@@ -22,7 +22,7 @@ func (r FileSearchResult) MinimumPayloadBytes() int {
 	n := len(r.LineRefs)
 	for i := range r.Hits {
 		h := &r.Hits[i]
-		n += len(h.Path) + len(h.RelativePath) + len(h.LineText) + len(h.PathMatches) + len(h.TextMatches)
+		n += len(h.Path) + len(h.RelativePath) + len(h.LineText) + len(h.MultilineDigest) + len(h.PathMatches) + len(h.TextMatches)
 	}
 	return n
 }
