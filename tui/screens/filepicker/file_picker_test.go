@@ -50,17 +50,26 @@ func TestFilePickerKeyboardFilterPasteAndTypedResults(t *testing.T) {
 
 func TestFilePickerFilterNeverUsesStaleTextSelectionAfterMouseEdit(t *testing.T) {
 	screen, host := pickerHost(t, ModeFile)
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			t.Fatalf("picker filter panicked after mouse selection edit: %v", recovered)
-		}
-	}()
 	host.Handle(tea.KeyPressMsg{Code: 'a', Text: "a"})
-	host.Handle(tea.MouseClickMsg{X: 2, Y: 0, Button: tea.MouseLeft})
+	// A press just past the letter starts a zero-width drag selection.
+	r := screen.filter.Bounds()
+	host.Handle(tea.MouseClickMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
+	edit := screen.filter.field.Edit()
+	if host.Focused() != FilterID || !host.HasPointerCapture() || edit.Cursor() != 1 || edit.HasSelection() {
+		t.Fatalf("filter press: focus=%q capture=%v cursor=%d selection=%q", host.Focused(), host.HasPointerCapture(), edit.Cursor(), edit.SelectedText())
+	}
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyBackspace})
-	host.Handle(tea.KeyPressMsg{Code: 'p', Text: "p"})
-	if screen == nil {
-		t.Fatal("picker screen unexpectedly nil")
+	if edit.Value() != "" || edit.Cursor() != 0 || edit.HasSelection() {
+		t.Fatalf("after backspace: value=%q cursor=%d selection=%q", edit.Value(), edit.Cursor(), edit.SelectedText())
+	}
+	host.Handle(tea.KeyPressMsg{Code: 'b', Text: "b"})
+	host.Handle(tea.MouseReleaseMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft})
+	if edit.Value() != "b" || edit.Cursor() != 1 || edit.HasSelection() || host.HasPointerCapture() || screen.VisibleCount() != 1 {
+		t.Fatalf("after retyping: value=%q cursor=%d selection=%q capture=%v visible=%d", edit.Value(), edit.Cursor(), edit.SelectedText(), host.HasPointerCapture(), screen.VisibleCount())
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if selected := screen.SelectedPaths(); len(selected) != 1 || selected[0] != pickerPath("b.txt") {
+		t.Fatalf("activation used a stale filter: selected=%v", selected)
 	}
 }
 

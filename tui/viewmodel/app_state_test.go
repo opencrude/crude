@@ -847,7 +847,13 @@ func TestHandleAgentEventDropsUnknownOrchestrator(t *testing.T) {
 
 func TestHandleSubPaneCompletionIgnoresRemovedAgent(t *testing.T) {
 	app := newFullTestApp(t)
+	selectDeckSession(t, app, app.ActiveSession, "agent")
+	app.composer.input.SetReferenceDraft("keep my message", nil)
+	before := app.AgentView.ActiveID()
 	app.handleSubPaneCompletion("removed")
+	if app.AgentView.ActiveID() != before || app.ws.AgentMgr().Node("removed") != nil || app.composer.input.Value() != "keep my message" {
+		t.Fatal("late completion changed the active agent or draft")
+	}
 }
 
 func TestHandleCancelConfirmationStopsTurnWithoutDenyingPermission(t *testing.T) {
@@ -887,8 +893,11 @@ func TestHandleCancelConfirmationStopsTurnWithoutDenyingPermission(t *testing.T)
 
 func TestSyncAgentWindowTabs_Empty(t *testing.T) {
 	app := newTestApp(t)
-	// Should not panic
+	app.launcher.screen = nil
 	app.syncAgentWindowTabs()
+	if app.Win.TabCount() != 0 || app.launcher.screen == nil {
+		t.Fatal("empty agent inventory must open the launcher without a tab")
+	}
 }
 
 // classifyShellRegion tests
@@ -1064,8 +1073,13 @@ func TestHandleInputEvent_SettingsOpen(t *testing.T) {
 }
 
 func TestCloseEditorTab_NoEditorOpen(t *testing.T) {
-	app := newTestApp(t)
+	app := newFullTestApp(t)
+	app.openApplicationSettings()
+	before := app.activeSettingsPage()
 	app.closeEditorTab()
+	if before == nil || app.activeSettingsPage() != before || app.editor.dirtyPromptPath != "" {
+		t.Fatal("closing a nonexistent editor disturbed the Settings tab")
+	}
 }
 
 func TestDispatchChatKey_Escape(t *testing.T) {

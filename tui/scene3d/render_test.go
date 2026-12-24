@@ -241,8 +241,15 @@ func TestRenderSurvivesBadIndicesAndNonFinitePositions(t *testing.T) {
 	m := &Mesh{Positions: []Vec3{{0, 0, 0}, {1, 0, 0}, {math.NaN(), 0, 0}, {0, math.Inf(1), 0}},
 		Triangles: [][3]uint32{{0, 1, 2}, {0, 1, 3}, {0, 1, 99}}}
 	l := &LineSet{Vertices: []Vec3{{}}, Segments: [][2]uint32{{0, 7}}}
-	NewRenderer().Render(&Scene{Meshes: []*Mesh{m}, Lines: []*LineSet{l}}, frontCamera(2), Options{Width: 10, Height: 10})
-	NewRenderer().Render(nil, frontCamera(2), Options{})
+	r := NewRenderer()
+	scene := &Scene{Meshes: []*Mesh{m, quad(0, 1, green)}, Lines: []*LineSet{l}}
+	img := r.Render(scene, frontCamera(2), Options{Width: 32, Height: 32, Background: bg, Light: flatLight})
+	if pixel(img, 16, 16) != green || pixel(img, 0, 0) != bg {
+		t.Fatal("invalid shapes obscured valid geometry or damaged the background")
+	}
+	if empty := r.Render(nil, frontCamera(2), Options{}); empty == nil || empty.Bounds().Empty() {
+		t.Fatal("empty scene did not produce a usable frame")
+	}
 }
 
 func TestRenderIsDeterministicAcrossBands(t *testing.T) {

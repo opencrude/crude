@@ -313,20 +313,16 @@ func TestDirtyPromptKey_CancelBreaksEscLoop(t *testing.T) {
 	}
 }
 
-// TestDispatchEditorKey_CtrlWClosesTab verifies the new explicit
-// Ctrl+W binding. Esc no longer closes the tab (it caused the
-// Esc loop on dirty files); Ctrl+W is the single source of truth
-// for "close this tab".
-func TestDispatchEditorKey_CtrlWClosesTab(t *testing.T) {
-	th := newTestAppForPopupMouse(t).Theme
-	_ = th
-	// We can't easily construct a full App with an open editor tab
-	// in this test (the test helper doesn't open files), so we just
-	// verify the Ctrl+W binding exists in dispatchEditorKey by
-	// checking the string is in the keymap. The actual behavior is
-	// covered by TestHandleQuit_ClosesLastEditorTab in app_state_test.
-	// This test is a placeholder that documents the new contract.
-	t.Skip("covered by integration tests in app_state_test.go")
+func TestCtrlWClosesOnlyTheCurrentEditor(t *testing.T) {
+	app, paths := newInputContractEditorApp(t, "keep.go", "close.go")
+	if app.activeEditorPath() != paths[1] {
+		t.Fatal("the second editor did not open")
+	}
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
+	runAppCommand(t, app, cmd)
+	if app.activeEditorPath() != paths[0] || app.EditorState.Tabs[paths[1]] != nil || app.EditorState.Tabs[paths[0]] == nil || app.editor.dirtyPromptPath != "" {
+		t.Fatalf("Ctrl+W did not return to the first clean editor: %q", app.activeEditorPath())
+	}
 }
 
 // =============================================================================

@@ -307,12 +307,18 @@ func TestFocusPrev(t *testing.T) {
 
 func TestFocusNextEmptyManager(t *testing.T) {
 	mgr := NewWindowManager()
-	mgr.FocusNext() // should not panic
+	mgr.FocusNext()
+	if mgr.Focused() != nil || mgr.TopWindow() != nil || mgr.HasWindows() || mgr.NeedsRender() {
+		t.Fatal("cycling forward changed the empty window stack")
+	}
 }
 
 func TestFocusPrevEmptyManager(t *testing.T) {
 	mgr := NewWindowManager()
-	mgr.FocusPrev() // should not panic
+	mgr.FocusPrev()
+	if mgr.Focused() != nil || mgr.TopWindow() != nil || mgr.HasWindows() || mgr.NeedsRender() {
+		t.Fatal("cycling backward changed the empty window stack")
+	}
 }
 
 func TestBringToTop(t *testing.T) {
@@ -343,8 +349,18 @@ func TestSendToBottom(t *testing.T) {
 
 func TestSetBackground(t *testing.T) {
 	mgr := NewWindowManager()
-	bg := testWidget{}
-	mgr.SetBackground(bg)
+	root := surface.NewSurface("root", 8, 3, cell.TransparentBlank())
+	mgr.SetBackground(testWidget{})
+	mgr.Render(root, testContext())
+	if root.Buffer().Get(0, 0).Char != 'X' || mgr.HasWindows() || mgr.Focused() != nil {
+		t.Fatal("background must paint without adding or focusing a window")
+	}
+	mgr.SetBackground(nil)
+	root.Buffer().Clear()
+	mgr.Render(root, testContext())
+	if !root.Buffer().Get(0, 0).Transparent {
+		t.Fatal("cleared background painted again")
+	}
 }
 
 func TestFocused(t *testing.T) {
@@ -486,11 +502,17 @@ func TestHandleMouseInsideFocuses(t *testing.T) {
 	mgr.AddWindow(fw1)
 	mgr.AddWindow(fw2)
 
-	// Click inside fw1 (z-ordered below fw2, so click should hit fw2 first)
-	// Click center of fw1, but fw2 is above
-	msg := tea.MouseClickMsg{X: 10, Y: 10}
-	clicked := mgr.HandleMouse(msg)
-	_ = clicked
+	overlap := tea.MouseClickMsg{X: 10, Y: 7, Button: tea.MouseLeft}
+	if mgr.HandleMouse(overlap) != fw2 || mgr.Focused() != fw2 || !fw2.Focused() || fw1.Focused() {
+		t.Fatal("overlap click did not stay with the front window")
+	}
+	if mgr.HandleMouse(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft}) != fw1 ||
+		mgr.Focused() != fw1 || !fw1.Focused() || fw2.Focused() || mgr.TopWindow() != fw1 || mgr.IsDragging() {
+		t.Fatal("clicking exposed content did not raise and focus the back window without dragging")
+	}
+	if mgr.HandleMouse(overlap) != fw1 {
+		t.Fatal("the raised window did not receive the next overlap click")
+	}
 }
 
 func TestHandleMouseOutsideUnfocuses(t *testing.T) {
@@ -643,6 +665,50 @@ func TestHandleMouseMotionResize(t *testing.T) {
 	}
 }
 
+func TestResizeOutsideViewportUsesLastScreenCell(t *testing.T) {
+	mgr := NewWindowManager()
+	mgr.ConstrainViewport(80, 24)
+	fw := NewFloatingWindow("w", "", testWidget{}, 20, 10)
+	fw.SetPosition(5, 5)
+	mgr.AddWindow(fw)
+	root := surface.NewSurface("root", 80, 24, cell.TransparentBlank())
+	mgr.Render(root, testContext())
+	root.RemoveAllChildren()
+	mgr.ClearNeedsRender()
+	mgr.HandleMouse(tea.MouseClickMsg{X: 24, Y: 14, Button: tea.MouseLeft})
+	if !fw.IsResizing() {
+		t.Fatal("corner press did not begin resizing")
+	}
+
+	// A motion report outside the terminal is not a request for a surface
+	// that size. Check geometry before rendering so a failure cannot OOM.
+	mgr.HandleMouseMotion(tea.MouseMotionMsg{X: 65534, Y: 65534, Button: tea.MouseLeft})
+	if got := placeOf(fw); got != [4]int{5, 5, 75, 19} {
+		t.Fatalf("out-of-grid motion would render window at %v on 80x24", got)
+	}
+	// Minimized terminals can report no usable grid before the next
+	// frame. A queued repeat must not turn into a second resize.
+	mgr.ConstrainViewport(0, 0)
+	mgr.HandleMouseMotion(tea.MouseMotionMsg{X: 65534, Y: 65534, Button: tea.MouseLeft})
+	mgr.ConstrainViewport(80, 24)
+	if got := placeOf(fw); got != [4]int{5, 5, 75, 19} {
+		t.Fatalf("motion between sizes would render window at %v on restore", got)
+	}
+	mgr.HandleMouseMotion(tea.MouseMotionMsg{X: 78, Y: 22, Button: tea.MouseLeft})
+	mgr.HandleMouseRelease(tea.MouseReleaseMsg{X: 78, Y: 22, Button: tea.MouseLeft})
+	if got := placeOf(fw); got != [4]int{5, 5, 74, 18} || mgr.IsDragging() {
+		t.Fatalf("moving back one cell and releasing left window at %v, dragging=%v", got, mgr.IsDragging())
+	}
+	if !mgr.NeedsRender() || mgr.Focused() != fw || !fw.Focused() {
+		t.Fatal("resizing lost focus or did not request a new frame")
+	}
+	mgr.Render(root, testContext())
+	content := fw.Surface().Children()
+	if len(content) != 1 || content[0].Buffer().Get(73, 17).Char != 'X' {
+		t.Fatal("resized content was not painted through the new corner")
+	}
+}
+
 func TestHandleMouseMotionNoInteraction(t *testing.T) {
 	mgr := NewWindowManager()
 	motionMsg := tea.MouseMotionMsg{X: 10, Y: 10}
@@ -786,12 +852,20 @@ func TestHandleMouseWheelNonFocusable(t *testing.T) {
 
 func TestRenderWithBackground(t *testing.T) {
 	mgr := NewWindowManager()
-	bg := testWidget{}
-	mgr.SetBackground(bg)
+	mgr.SetBackground(testWidget{})
+	fw := NewFloatingWindow("w", "", testWidget{}, 20, 10)
+	fw.SetPosition(5, 5)
+	mgr.AddWindow(fw)
 
 	rootSurf := surface.NewSurface("root", 80, 24, cell.TransparentBlank())
 	ctx := testContext()
 	mgr.Render(rootSurf, ctx)
+	if rootSurf.Buffer().Get(79, 23).Char != 'X' || rootSurf.Buffer().Get(5, 5).Char != 'X' {
+		t.Fatal("background did not fill the root, including behind the window")
+	}
+	if children := rootSurf.Children(); len(children) != 1 || children[0] != fw.Surface() {
+		t.Fatal("floating window was not mounted over the background")
+	}
 }
 
 func TestRenderWithWindows(t *testing.T) {
