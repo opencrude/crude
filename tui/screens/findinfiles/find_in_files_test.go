@@ -2,7 +2,6 @@ package findinfiles
 
 import (
 	"context"
-	"crude/tui/editor"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
+	"crude/tui/editor"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -50,6 +51,17 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 	}
 	if !bufferHasNonDefaultFG(buf) {
 		t.Fatal("find in files paint missing themed foreground")
+	}
+
+	// The exact span is the only result highlight source. Both the selected
+	// and unselected rows must distinguish it from the surrounding text.
+	for _, y := range []int{3, 5} {
+		for x := 8; x < 14; x++ {
+			c := buf.Get(x, y)
+			if c.Attr&cell.AttrBold == 0 || c.FG == buf.Get(15, y).FG {
+				t.Fatalf("missing exact highlight at (%d,%d)", x, y)
+			}
+		}
 	}
 
 	// Byte-identical regression. Deterministic: the search root (TempDir) is
