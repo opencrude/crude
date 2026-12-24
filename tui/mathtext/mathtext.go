@@ -20,7 +20,7 @@ import (
 const (
 	// maxMathBytes is the longest math source that the converter reads.
 	maxMathBytes = 16 << 10
-	// maxMathDepth is the deepest nesting of groups that it reads.
+	// maxMathDepth bounds nested groups and unbraced command arguments.
 	maxMathDepth = 48
 	// maxMathRows is the tallest display box that it makes.
 	maxMathRows = 64
@@ -339,7 +339,9 @@ func (p *texParser) parseScripts(base *texNode) (*texNode, error) {
 
 func flatKids(n *texNode) []*texNode {
 	if n.kind == texGroup {
-		return append([]*texNode(nil), n.kids...)
+		// The parser owns this group and replaces it on append. Reuse its
+		// storage instead of copying the entire run for each new prime.
+		return n.kids
 	}
 	return []*texNode{n}
 }
@@ -366,7 +368,7 @@ func (p *texParser) parseArg() (*texNode, error) {
 		return nil, errMath
 	}
 	if p.src[p.pos] == '\\' {
-		node, err := p.parseAtom()
+		node, err := p.parseNestedAtom()
 		if err != nil {
 			return nil, err
 		}
@@ -378,6 +380,17 @@ func (p *texParser) parseArg() (*texNode, error) {
 	r, size := utf8.DecodeRuneInString(p.src[p.pos:])
 	p.pos += size
 	return charAtom(r)
+}
+
+// Unbraced command arguments recurse without going through parseSeq.
+func (p *texParser) parseNestedAtom() (*texNode, error) {
+	if p.depth >= maxMathDepth {
+		return nil, errMath
+	}
+	p.depth++
+	node, err := p.parseAtom()
+	p.depth--
+	return node, err
 }
 
 // parseGroup reads {…}.
@@ -650,7 +663,7 @@ func (p *texParser) parseCommand(name string) (*texNode, error) {
 		if p.eof() {
 			return nil, errMath
 		}
-		next, err := p.parseAtom()
+		next, err := p.parseNestedAtom()
 		if err != nil || next == nil || next.kind != texAtom {
 			return nil, errMath
 		}
@@ -1563,19 +1576,21 @@ func layoutAccent(n *texNode, ctx layoutCtx) (mathBox, error) {
 	if !ok {
 		return body, nil
 	}
-	runes := []rune(text)
-	if len(runes) == 0 {
+	if text == "" {
 		return body, nil
 	}
 	switch n.text {
 	case "̅", "̲":
-		// Overline and underline mark every character.
+		// Mark each grapheme once. Marking prior combining marks as
+		// separate characters doubles the output at each nesting level.
 		var b strings.Builder
-		for _, r := range runes {
-			b.WriteRune(r)
-			if r != ' ' {
+		for len(text) > 0 {
+			cluster, _ := rendering.FirstGrapheme(text)
+			b.WriteString(cluster)
+			if cluster != " " {
 				b.WriteString(n.text)
 			}
+			text = text[len(cluster):]
 		}
 		return textBox(b.String()), nil
 	}

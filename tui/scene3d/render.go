@@ -649,12 +649,12 @@ func setupPoints(j *renderJob, p *PointSet, view View, f *frame) {
 			size = 6
 		}
 		r := max(.5, size*f.lineScale/2)
-		if x+r < 0 || y+r < 0 || x-r >= float64(f.w) || y-r >= float64(f.h) {
+		if !(x+r >= 0 && y+r >= 0 && x-r < float64(f.w) && y-r < float64(f.h)) {
 			continue
 		}
 		index := int32(len(j.points))
 		j.points = append(j.points, screenPoint{x: x, y: y, z: 1 / z, r: r, color: colorAt(p.Colors, uint32(i), p.Color)})
-		lo, hi := max(0, int(y-r)), min(f.h-1, int(y+r))
+		lo, hi := int(max(0, y-r)), int(min(float64(f.h-1), y+r))
 		for b := lo / f.bandH; b <= hi/f.bandH; b++ {
 			j.bins[b] = append(j.bins[b], index)
 		}

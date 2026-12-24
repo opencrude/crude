@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 )
 
 // glTF primitive modes.
@@ -337,7 +338,7 @@ func (l *gltfLoader) addTriangles(prim *gltfPrimitiveData, world mat4, mode, n i
 		}
 	}
 
-	m.Triangles = growTriangles(m.Triangles, tris)
+	m.Triangles = slices.Grow(m.Triangles, tris)
 	for t := range tris {
 		var k [3]int
 		switch mode {
@@ -363,16 +364,6 @@ func (l *gltfLoader) addTriangles(prim *gltfPrimitiveData, world mat4, mode, n i
 		m.Triangles = append(m.Triangles, tri)
 	}
 	return nil
-}
-
-// growTriangles makes room for n more triangles in one allocation.
-func growTriangles(t [][3]uint32, n int) [][3]uint32 {
-	if cap(t)-len(t) >= n {
-		return t
-	}
-	grown := make([][3]uint32, len(t), len(t)+n)
-	copy(grown, t)
-	return grown
 }
 
 func (l *gltfLoader) addPoints(prim *gltfPrimitiveData, world mat4, n int) error {
@@ -409,7 +400,9 @@ func (l *gltfLoader) addPoints(prim *gltfPrimitiveData, world mat4, n int) error
 
 func (l *gltfLoader) addLines(prim *gltfPrimitiveData, world mat4, mode, n int) error {
 	count := prim.positions.count
-	if err := l.count.addPoints(count); err != nil {
+	// An indexed line can revisit the same positions many times. Charge
+	// the line vertices as well as covering the retained position array.
+	if err := l.count.addPoints(max(count, n)); err != nil {
 		return err
 	}
 	ls := l.lines

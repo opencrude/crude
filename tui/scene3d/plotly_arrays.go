@@ -117,37 +117,61 @@ func plotlyNumbers(raw json.RawMessage) ([]float64, error) {
 	if raw[0] != '[' {
 		return nil, fmt.Errorf("%w: expected a numeric array", ErrFormat)
 	}
-	if inner := bytes.TrimSpace(raw[1:]); len(inner) > 0 && (inner[0] == '[' || inner[0] == '{') {
-		rows, err := plotlyMatrix(raw)
-		if err != nil {
-			return nil, err
-		}
-		var out []float64
-		for _, r := range rows {
-			out = append(out, r...)
-		}
-		return out, nil
-	}
 	return scanNumbers(raw)
 }
 
-// scanNumbers reads a flat JSON array of numbers, nulls and strings without
-// building a value per element. The caller has already checked the JSON.
+// scanNumbers flattens JSON rows in one pass. Each parent holds only rows,
+// so closing a child restores row mode without a stack. The caller checked
+// the JSON; do not copy and parse each nested array again via plotlyMatrix.
 func scanNumbers(raw []byte) ([]float64, error) {
 	out := make([]float64, 0, len(raw)/4)
-	i := 1
-	skip := func() {
-		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\n' || raw[i] == '\r' || raw[i] == '\t') {
+	i, depth := 0, 0
+	rows := true
+	skipSeparators := func() {
+		for i < len(raw) && (raw[i] == ',' || raw[i] == ' ' || raw[i] == '\n' || raw[i] == '\r' || raw[i] == '\t') {
 			i++
 		}
 	}
 	for {
-		skip()
+		skipSeparators()
 		if i >= len(raw) {
 			return nil, fmt.Errorf("%w: unterminated array", ErrFormat)
 		}
 		if raw[i] == ']' {
-			return out, nil
+			depth--
+			if depth == 0 {
+				return out, nil
+			}
+			rows = true
+			i++
+			continue
+		}
+		if rows {
+			switch raw[i] {
+			case '[':
+				depth++
+				i++
+				skipSeparators()
+				rows = i < len(raw) && (raw[i] == '[' || raw[i] == '{')
+			case '{':
+				var t typedArray
+				d := json.NewDecoder(bytes.NewReader(raw[i:]))
+				if err := d.Decode(&t); err != nil || t.DType == "" {
+					return nil, fmt.Errorf("%w: expected a numeric array", ErrFormat)
+				}
+				values, err := t.values()
+				if err != nil {
+					return nil, err
+				}
+				if len(values) > MaxVertices-len(out) {
+					return nil, fmt.Errorf("%w: array of more than %d values", ErrTooLarge, MaxVertices)
+				}
+				out = append(out, values...)
+				i += int(d.InputOffset())
+			default:
+				return nil, fmt.Errorf("%w: expected a numeric row", ErrFormat)
+			}
+			continue
 		}
 		if len(out) >= MaxVertices {
 			return nil, fmt.Errorf("%w: array of more than %d values", ErrTooLarge, MaxVertices)
@@ -195,10 +219,6 @@ func scanNumbers(raw []byte) ([]float64, error) {
 			out = append(out, v)
 			i = end
 		}
-		skip()
-		if i < len(raw) && raw[i] == ',' {
-			i++
-		}
 	}
 }
 
@@ -236,6 +256,18 @@ func plotlyMatrix(raw json.RawMessage) ([][]float64, error) {
 		}
 		return out, nil
 	}
+	if raw[0] != '[' {
+		return nil, fmt.Errorf("%w: expected a 2-D numeric array", ErrFormat)
+	}
+	// A flat array is a single row. Do not first allocate a RawMessage
+	// for every individual coordinate.
+	if inner := bytes.TrimSpace(raw[1:]); len(inner) > 0 && inner[0] != '[' && inner[0] != '{' && inner[0] != ']' {
+		values, err := scanNumbers(raw)
+		if err != nil {
+			return nil, err
+		}
+		return [][]float64{values}, nil
+	}
 	var rows []json.RawMessage
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		return nil, fmt.Errorf("%w: expected a 2-D numeric array", ErrFormat)
@@ -245,12 +277,7 @@ func plotlyMatrix(raw json.RawMessage) ([][]float64, error) {
 	for _, row := range rows {
 		row = bytes.TrimSpace(row)
 		if len(row) > 0 && row[0] != '[' && row[0] != '{' {
-			// A flat array: one row.
-			values, err := scanNumbers(raw)
-			if err != nil {
-				return nil, err
-			}
-			return [][]float64{values}, nil
+			return nil, fmt.Errorf("%w: expected a numeric row", ErrFormat)
 		}
 		values, err := plotlyNumbers(row)
 		if err != nil {
