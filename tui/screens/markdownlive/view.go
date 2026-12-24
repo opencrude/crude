@@ -120,6 +120,7 @@ type blockLayout struct {
 	// pending is set when a picture was still being drawn.
 	pending    bool
 	waiting    []string
+	progress   pictureProgress
 	picVersion uint64
 }
 
@@ -275,7 +276,13 @@ func (v *View) NeedsFrame() bool { return v.loading && !v.Bounds().Empty() }
 func (v *View) PicturesPending() bool { return v.pending && !v.Bounds().Empty() }
 
 // Close stops picture work.
-func (v *View) Close() { v.pics.close(); v.loading, v.pending = false, false }
+func (v *View) Close() {
+	v.pics.close()
+	v.pics.source = nil
+	v.dropLayouts()
+	v.placed = nil
+	v.loading, v.pending = false, false
+}
 
 func (v *View) palette() *palette {
 	key := paletteKey{tokens: v.tokens, version: v.tokens.ColorVersion, nerd: v.tokens.NerdFont(), direction: bidi.Generation(), width: rendering.WidthProfileGeneration()}
@@ -474,9 +481,14 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 	if i < v.tree.Len() {
 		node = v.tree.Block(i)
 	}
+	var progress pictureProgress
+	if l != nil {
+		progress = l.progress
+	}
 	c := layoutCtx{src: v.src, graphics: key.graphics, headings: v.headings, scratch: v.scratch, base: base, width: v.width, height: v.height, pal: pal,
-		revealLo: -2, revealHi: -2, caretLo: lo, caretHi: hi, pics: v.pics.lookup, typst: v.syntax == Typst,
+		revealLo: -2, revealHi: -2, caretLo: lo, caretHi: hi, typst: v.syntax == Typst,
 		source: v.syntax == Source, lexer: v.lexer, line: key.line, gutter: key.gutter}
+	c.pics = func(req pictureRequest) pictureResult { return v.pics.measure(req, &progress) }
 	if c.typst && node != nil {
 		c.preamble = v.windowRules + v.tree.Preamble(i)
 	}
@@ -503,6 +515,9 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 	v.scratch = c.scratch
 	l = &blockLayout{node: node, gap: gap, end: end - base, key: key, caretDependent: c.caretDependent, exactCaret: c.exactCaret,
 		rows: rows, pending: c.pending, waiting: c.waiting, picVersion: v.pics.version}
+	if c.pending {
+		l.progress = progress
+	}
 	l.ordered = len(rows) > 32 && orderedStops(rows)
 	if l.ordered && !l.exactCaret && l.caretDependent && !l.pending {
 		l.paragraphs = c.paragraphs
@@ -847,7 +862,9 @@ func (v *View) Semantics() ui.Semantics {
 // scrollbar.
 func (v *View) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	v.loading, v.pending, v.caretVisible, v.frame = false, false, false, ctx.Frame
+	clear(v.placed)
 	v.placed = v.placed[:0]
+	defer v.pics.finishFrame()
 	b := v.Bounds()
 	if b.Empty() || buf == nil {
 		return
@@ -925,16 +942,18 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 			v.paintSizedText(buf, x, y, r, base, lo, hi)
 			return
 		}
-		if v.graphics.Native(h.pic) {
-			v.paintHeading(buf, x, y, r, base, lo, hi)
+		if pic := h.pic.Visible(); v.graphics.Native(pic) {
+			v.paintHeading(buf, x, y, r, pic, base, lo, hi)
 			return
 		}
 		if h.lower {
 			return
 		}
 	}
+	leading := 0
 	if r.filled {
-		ui.FillRect(buf, 0, 0, ui.Rect{X: x + r.leading(), Y: y, W: v.width - r.leading(), H: 1}, cell.BlankCell(r.fill))
+		leading = r.leading()
+		ui.FillRect(buf, 0, 0, ui.Rect{X: x + leading, Y: y, W: v.width - leading, H: 1}, cell.BlankCell(r.fill))
 	}
 	col := 0
 	for i := range r.cells {
@@ -947,19 +966,23 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 			break
 		}
 		bg := c.bg
-		if bg.IsDefault() && r.filled && col >= r.leading() {
+		if bg.IsDefault() && r.filled && col >= leading {
 			bg = r.fill
 		}
 		if bg.IsDefault() {
 			bg = pal.bg
 		}
 		selected := lo < hi && c.src >= 0 && c.end > c.src && base+c.src < hi && base+c.end > lo
-		match, found := v.matchFill(base, c)
-		if found {
-			bg = match
+		fg := c.fg
+		if fg.IsDefault() {
+			fg = pal.fg
 		}
 		if selected {
-			bg = pal.selBg
+			fg, bg = pal.selFg, pal.selBg
+		} else if v.shownMatch != nil {
+			if match, found := v.matchFill(base, c); found {
+				fg, bg = cell.ContrastInk(match), match
+			}
 		}
 		if c.loading {
 			v.paintTide(buf, x+col, y, w, bg)
@@ -967,23 +990,14 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 			continue
 		}
 		if c.pic != nil {
-			native := v.graphics.Native(c.pic)
-			c.pic.PaintRow(buf, x+col, y, int(c.picRow), w, native, bg)
-			if native && (len(v.placed) == 0 || v.placed[len(v.placed)-1] != c.pic) {
-				v.placed = append(v.placed, c.pic)
+			pic := c.pic.Visible()
+			native := v.graphics.Native(pic)
+			pic.PaintRow(buf, x+col, y, int(c.picRow), w, native, bg)
+			if native && (len(v.placed) == 0 || v.placed[len(v.placed)-1] != pic) {
+				v.placed = append(v.placed, pic)
 			}
 			col += w
 			continue
-		}
-		fg := c.fg
-		if fg.IsDefault() {
-			fg = pal.fg
-		}
-		if found {
-			fg = cell.ContrastInk(match)
-		}
-		if selected {
-			fg = pal.selFg
 		}
 		out := cell.NewClusterCell(c.text, w, fg, bg, c.attr)
 		if c.link != "" {

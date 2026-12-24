@@ -28,13 +28,8 @@ type ReadPictures struct {
 
 // NewReadPictures uses the shared bounded image worker and completion path.
 func NewReadPictures(source Pictures, choice string, sized bool, ready func()) *ReadPictures {
-	return &ReadPictures{source: source, headings: headingMode(choice, sized), ready: ready, cache: imagepreview.NewCache(32<<20, func(r pictureResult) int64 {
-		if p := r.picture; p != nil && p.Pixels != nil {
-			b := p.Pixels.Bounds()
-			return int64(b.Dx() * b.Dy() * 8)
-		}
-		return 128
-	})}
+	return &ReadPictures{source: source, headings: headingMode(choice, sized), ready: ready,
+		cache: imagepreview.NewCache(ui.DocumentPictureBudget, pictureBytes)}
 }
 
 // Close cancels outstanding requests for an old shell generation.
@@ -197,7 +192,7 @@ func (reader Reader) Read(doc *ReadDocument, width int) (out []ReadRow, used, pe
 // FormulaRows renders one MIME formula, not a document. In particular,
 // never parse the contents of a kernel's text/latex as Markdown. An empty
 // result lets the MIME owner choose its text fallback.
-func (p *ReadPictures) FormulaRows(source string, width int, typst bool) ([]ReadRow, bool) {
+func (p *ReadPictures) FormulaRows(source string, width int, typst bool, layout *ReadLayout) ([]ReadRow, bool) {
 	if p == nil || !nativeGraphics(p.source) || width <= 0 {
 		return nil, false
 	}
@@ -206,7 +201,8 @@ func (p *ReadPictures) FormulaRows(source string, width int, typst bool) ([]Read
 		kind = kindTypst
 	}
 	room := min(width, 255)
-	got := p.lookup(pictureRequest{kind: kind, source: source, display: true, maxCols: room, maxRows: 16})
+	got := p.measure(pictureRequest{kind: kind, source: source, display: true, maxCols: room, maxRows: 16},
+		layout.forRead(p, source, width))
 	if got.pending {
 		got.picture = waitingPicture(kind, source, room, 16)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,6 +15,44 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
+
+func TestLiveMissesAndSettlingErrorsStayBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		msgs := make(chan tea.Msg, 1)
+		p := newPictureCache(func(m tea.Msg) { msgs <- m })
+		defer p.close()
+		p.setSource(fakePictures{graphics: true})
+		for i := range maxPictureEntries * 2 {
+			r := pictureRequest{kind: kindImage, source: "missing.png", maxCols: i + 1}
+			if !p.lookup(r).pending || !p.apply((<-msgs).(PictureMsg)) || p.lookup(r).pending {
+				t.Fatal("a missing photo did not settle on its description")
+			}
+		}
+		if len(p.entries) > maxPictureEntries {
+			t.Fatal("missing photos bypassed eviction")
+		}
+		var blocked atomic.Int32
+		p.deliver = func(msg tea.Msg) {
+			blocked.Add(1)
+			<-msg.(PictureMsg).Context().Done()
+			blocked.Add(-1)
+		}
+		for i := range maxPictureEntries * 2 {
+			p.lookup(pictureRequest{kind: kindMath, source: `\bad`, editing: true, maxCols: i + 1})
+		}
+		synctest.Wait()
+		time.Sleep(errorSettle)
+		synctest.Wait()
+		if n := int(blocked.Load()); n == 0 || n > maxPictureEntries/3 || n != p.inline.pending {
+			t.Fatalf("%d delayed errors blocked with %d jobs outstanding", n, p.inline.pending)
+		}
+		p.close()
+		synctest.Wait()
+		if blocked.Load() != 0 || p.inline.pending != 0 {
+			t.Fatal("a stopped document retained delayed errors")
+		}
+	})
+}
 
 // fakePictures draws every picture as a blank picture of a fixed size.
 type fakePictures struct{ graphics bool }

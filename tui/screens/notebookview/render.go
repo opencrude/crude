@@ -312,34 +312,39 @@ func (s *Screen) renderOutput(o *nbformat.Output, old *outRender, sceneRows int)
 // ansiRows wraps text that may hold ANSI colors. tail keeps the end of a
 // long text; otherwise the start.
 func (s *Screen) ansiRows(text string, width int, tail bool) []paintRow {
+	text, hidden := outputWindow(text, tail)
+	return s.outputRows(text, width, tail, hidden)
+}
+
+// outputWindow selects physical lines before making a slice per line.
+func outputWindow(text string, tail bool) (string, int) {
 	text = strings.TrimSuffix(text, "\n")
-	lines := strings.Split(text, "\n")
-	hidden := 0
-	if len(lines) > maxOutputLines {
-		hidden = len(lines) - maxOutputLines
+	hidden := strings.Count(text, "\n") + 1 - maxOutputLines
+	if hidden <= 0 {
+		return text, 0
+	}
+	rest := text
+	for range maxOutputLines {
 		if tail {
-			lines = lines[hidden:]
+			rest = rest[:strings.LastIndexByte(rest, '\n')]
 		} else {
-			lines = lines[:maxOutputLines]
+			_, rest, _ = strings.Cut(rest, "\n")
 		}
 	}
+	if tail {
+		return text[len(rest)+1:], hidden
+	}
+	return text[:len(text)-len(rest)-1], hidden
+}
+
+func (s *Screen) outputRows(text string, width int, tail bool, hidden int) []paintRow {
+	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		if strings.IndexByte(line, '\t') >= 0 {
 			lines[i] = expandTabs(line)
 		}
 	}
-	pls := chatprojection.ReflowReaderRows(sourcedLines(chatprojection.BridgeAnsiLines(lines, s.tokens)), max(1, width))
-	if len(pls) > maxOutputRows {
-		cut := len(pls) - maxOutputRows
-		if tail {
-			pls = pls[cut:]
-		} else {
-			pls = pls[:maxOutputRows]
-		}
-		if hidden == 0 {
-			hidden = -cut
-		}
-	}
+	pls, cut := chatprojection.ReflowReaderWindow(sourcedLines(chatprojection.BridgeAnsiLines(lines, s.tokens)), max(1, width), maxOutputRows, tail)
 	rows := make([]paintRow, 0, len(pls)+1)
 	note := ""
 	switch {
@@ -347,7 +352,7 @@ func (s *Screen) ansiRows(text string, width int, tail bool) []paintRow {
 		note = count(hidden, "earlier line") + " " + isAre(hidden) + " hidden."
 	case hidden > 0:
 		note = count(hidden, "more line") + " " + isAre(hidden) + " hidden."
-	case hidden < 0:
+	case cut:
 		note = "Some rows of this output are hidden."
 	}
 	if note != "" && tail {

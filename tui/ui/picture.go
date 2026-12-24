@@ -26,6 +26,20 @@ type Picture struct {
 	markers   []string
 }
 
+// DocumentPictureBudget bounds reusable drawings per document cache. Visible
+// placements and a single new drawing can outlive their cache entries.
+const DocumentPictureBudget = 32 << 20
+
+// RasterBytes estimates the cost of the pixels and their terminal encoding.
+// A measured row has no resident pixels of its own.
+func (p *Picture) RasterBytes() int64 {
+	if p == nil || p.Pixels == nil {
+		return 0
+	}
+	b := p.Pixels.Bounds()
+	return int64(b.Dx()) * int64(b.Dy()) * 8
+}
+
 // NewPicture returns a picture of pixels for a cols × rows grid.
 func NewPicture(cols, rows int, pixels image.Image, resource *tea.TerminalImage) *Picture {
 	return &Picture{Cols: max(0, cols), Rows: max(0, rows), Pixels: pixels, Resource: resource}

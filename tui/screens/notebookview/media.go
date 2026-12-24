@@ -1,13 +1,13 @@
 package notebookview
 
 import (
-	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/internal/logger"
 	"crude/text/nbformat"
 	"crude/tui/chatprojection"
 	"crude/tui/imagepreview"
@@ -93,6 +93,25 @@ func (s *Screen) mediaCache(key mediaKey) (mediaEntries, int) {
 	}
 }
 
+// Eviction drops pixels, not the measurements retained by unfinished rows.
+// Never retire the drawing that just arrived before its first placement.
+func (s *Screen) evictMedia(cache mediaEntries, keep *mediaState) bool {
+	var victim mediaKey
+	var oldest *mediaState
+	for key, entry := range cache {
+		if entry != keep && !entry.pending && (oldest == nil || entry.used < oldest.used) {
+			victim, oldest = key, entry
+		}
+	}
+	if oldest == nil {
+		return false
+	}
+	s.picBytes -= oldest.raster.RasterBytes()
+	oldest.raster = nil
+	delete(cache, victim)
+	return true
+}
+
 // lookup admits work on the UI goroutine. A job keeps its slot until Apply,
 // including while post is blocked. No goroutine or closure queues behind it:
 // the next result revisits pending rows at the then-current geometry.
@@ -108,16 +127,7 @@ func (p *cellMedia) lookup(key mediaKey, inline bool, load func() mediaData) *me
 			return &mediaState{pending: true}
 		}
 		if len(cache) >= limit {
-			// Pending jobs are fewer than the smallest cache.
-			var victim mediaKey
-			var oldest *mediaState
-			for k, entry := range cache {
-				if !entry.pending && (oldest == nil || entry.used < oldest.used) {
-					victim, oldest = k, entry
-				}
-			}
-			oldest.raster = nil // unfinished rows need only its measurements
-			delete(cache, victim)
+			s.evictMedia(cache, nil)
 		}
 		st = &mediaState{pending: !inline}
 		cache[key] = st
@@ -153,6 +163,17 @@ func (s *Screen) applyMedia(msg mediaMsg) {
 	if cache[msg.key] == msg.job {
 		msg.job.pending = false
 		msg.job.mediaData = msg.result
+		if pic := msg.result.raster; pic != nil {
+			s.picBytes += pic.RasterBytes()
+			// Two visible reloads may complete between frames, even if only
+			// one fits in the reuse cache. Pin both until layout runs.
+			if pin, visible := s.rasters[msg.key]; visible {
+				pin.picture = pic
+				s.rasters[msg.key] = pin
+			}
+			for s.picBytes > ui.DocumentPictureBudget && s.evictMedia(cache, msg.job) {
+			}
+		}
 	}
 	// A replaced picture source also frees a slot for the new source.
 	s.mediaGen++
@@ -270,7 +291,7 @@ func (pics *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]p
 				continue
 			}
 			if formula := singleFormula(text, mime); formula != "" {
-				if rows, pending := s.markdown.FormulaRows(formula, width, mime == mimeTypst); len(rows) != 0 {
+				if rows, pending := s.markdown.FormulaRows(formula, width, mime == mimeTypst, pics.measurements()); len(rows) != 0 {
 					return s.documentRows(rows, width), pending
 				}
 			}
@@ -304,16 +325,11 @@ func (pics *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]p
 			}
 			return rows, pending
 		case mime == mimeJSON:
-			raw, ok := o.JSON(mime)
+			text, hidden, ok := o.Data.JSONPreview(mime, maxOutputLines)
 			if !ok {
 				continue
 			}
-			var b bytes.Buffer
-			if json.Indent(&b, raw, "", "  ") != nil {
-				b.Reset()
-				b.Write(raw)
-			}
-			return s.ansiRows(b.String(), width, false), wait
+			return s.outputRows(text, width, false, hidden), wait
 		case mime == mimePlain:
 			text, _ := o.DataText(mime)
 			return s.ansiRows(text, width, false), wait
@@ -391,9 +407,6 @@ func (s *Screen) visibleRaster(key mediaKey, data string, gen uint64) *ui.Pictur
 		if st == nil {
 			st = (&cellMedia{s: s}).pictureFor(data, key.mime, key.cols)
 		}
-		if st.raster == nil {
-			return nil
-		}
 		pin.picture = st.raster
 	}
 	pin.frame = s.layoutSeq
@@ -415,6 +428,7 @@ func (s *Screen) finishPictures() {
 func drawPicture(pictures markdownview.Pictures, data, mime string, cols int) (picture *ui.Picture) {
 	defer func() {
 		if recover() != nil {
+			logger.RecoveredPanic("notebook picture", "redacted")
 			picture = nil
 		}
 	}()

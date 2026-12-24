@@ -17,11 +17,8 @@ import (
 // Markdown cells and outputs use the document layout directly. TeX is
 // never escaped and parsed again as Markdown.
 func (s *Screen) markdownRows(src string, width int, pics *cellMedia) []paintRow {
-	if pics.layout == nil {
-		pics.layout = &markdownlive.ReadLayout{}
-	}
 	reader := markdownlive.Reader{Labels: ui.FileLabels{Paths: s.projectPaths, Tokens: s.tokens},
-		Pictures: s.markdown, Layout: pics.layout, Images: pics.image}
+		Pictures: s.markdown, Layout: pics.measurements(), Images: pics.image}
 	rows, _, pending := reader.ReadRows(rendering.SanitizeForTerminal(src), width)
 	pics.pending = pending
 	return s.documentRows(rows, width)
@@ -45,6 +42,13 @@ var attachmentImages = []string{mimePNG, mimeJPEG, mimeGIF, mimeSVG, "image/webp
 type mediaProgress struct {
 	refs   mediaEntries
 	layout *markdownlive.ReadLayout
+}
+
+func (p *mediaProgress) measurements() *markdownlive.ReadLayout {
+	if p.layout == nil {
+		p.layout = &markdownlive.ReadLayout{}
+	}
+	return p.layout
 }
 
 // cellMedia resolves one source or output. Markdown images can only come

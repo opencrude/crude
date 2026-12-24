@@ -2,10 +2,33 @@ package markdownview
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
+
+func TestProjectorKeepsNewestDuringDelivery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ready := make(chan uint64, 32)
+		release := make(chan struct{})
+		p := NewProjector(func(msg tea.Msg) {
+			ready <- msg.(RenderedMsg).doc.Revision
+			<-release
+		})
+		defer p.Close()
+		for i := range uint64(24) {
+			p.Request(Request{Text: "changed", Revision: i + 1, Width: 80, Pictures: &heldDrawing{}})
+			synctest.Wait()
+		}
+		n := len(ready)
+		close(release)
+		synctest.Wait()
+		if n != 1 || len(ready) != 2 || <-ready != 1 || <-ready != 24 {
+			t.Fatalf("%d SVG deliveries stalled; want only the first, followed by the last revision", n)
+		}
+	})
+}
 
 type heldDrawing struct {
 	Pictures

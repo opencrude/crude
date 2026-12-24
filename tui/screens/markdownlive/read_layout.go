@@ -37,7 +37,9 @@ func (l *ReadLayout) forRead(p *ReadPictures, src string, width int) *readMeasur
 func (p *ReadPictures) Image(destination string, cols, rows int, layout *ReadLayout) (*ui.Picture, bool) {
 	var m *readMeasurements
 	if layout != nil {
-		m = layout.forRead(p, "", cols)
+		// A document can contain several image widths, including its icon.
+		// Each individual fit already includes the width in its request key.
+		m = layout.forRead(p, "", 0)
 	}
 	result := p.measure(pictureRequest{kind: kindImage, source: destination, maxCols: cols, maxRows: rows}, m)
 	return result.picture, result.pending

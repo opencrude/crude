@@ -96,6 +96,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.children = s.children[:0]
 	s.children = append(s.children, s.strip.Children()...)
 	s.loading = false
+	clear(s.placed)
 	s.placed = s.placed[:0]
 	clear(s.native)
 	s.visible = s.visible[:0]

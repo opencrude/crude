@@ -142,6 +142,7 @@ type Screen struct {
 	projectPaths          *rendering.ProjectPaths
 	pictures              markdownview.Pictures
 	picCache              mediaEntries
+	picBytes              int64
 	rasters               map[mediaKey]visibleRaster
 	plotly                mediaEntries
 	htmlDocs              mediaEntries
@@ -316,6 +317,7 @@ func (s *Screen) SetPictures(p markdownview.Pictures) {
 	}
 	s.pictures = p
 	clear(s.picCache)
+	s.picBytes = 0
 	clear(s.rasters)
 	s.picGen++
 	s.invalidateRenders()

@@ -202,15 +202,8 @@ func shownText(o *nbformat.Output) string {
 
 // cutLines keeps the lines that ansiRows shows.
 func cutLines(text string, tail bool) string {
-	text = strings.TrimSuffix(text, "\n")
-	if strings.Count(text, "\n") < maxOutputLines {
-		return text
-	}
-	lines := strings.Split(text, "\n")
-	if tail {
-		return strings.Join(lines[len(lines)-maxOutputLines:], "\n")
-	}
-	return strings.Join(lines[:maxOutputLines], "\n")
+	window, _ := outputWindow(text, tail)
+	return window
 }
 
 // StepFind goes to the next or previous match, selects its cell and wraps at

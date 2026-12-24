@@ -1,14 +1,19 @@
 package notebookview
 
 import (
+	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"image"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/text/nbformat"
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/scene3d"
@@ -32,6 +37,39 @@ type galleryPictures struct{ fakePictures }
 func (p *galleryPictures) Picture(image rendering.MarkdownImage, cols int) (*ui.Picture, bool) {
 	pic, _ := p.fakePictures.Picture(image, cols)
 	return ui.NewPicture(6, 1, pic.Pixels, nil), false
+}
+
+type largePictures struct{ fakePictures }
+
+func (*largePictures) Picture(rendering.MarkdownImage, int) (*ui.Picture, bool) {
+	pixels := image.NewNRGBA(image.Rect(0, 0, 1536, 1024))
+	return ui.NewPicture(48, 16, pixels, tea.NewTerminalImage(nil, pixels)), false
+}
+
+func TestNotebookResizeReleasesOffscreenPixels(t *testing.T) {
+	hs := newHarness(t, 90, 36)
+	hs.s.SetPictures(&largePictures{})
+	hs.s.SetImageGraphics(tea.ImageSixel, 32, 64)
+	hs.open(notebook(testCell{typ: "code", source: "show()", outputs: []map[string]any{displayOutput(mimePNG, "AAAA")}}))
+	for _, width := range []int{90, 91, 92, 93, 94, 95, 96, 90} {
+		hs.w = width
+		hs.host.Resize(width, hs.h)
+		hs.layout()
+		hs.pump(func() bool { return len(hs.s.mediaJobs) == 0 })
+		hs.paint()
+		if got := hs.s.AppendImagePlacements(nil); len(got) != 1 || got[0].Columns != 48 || got[0].Rows != 16 {
+			t.Fatalf("width %d lost visible picture: %+v", width, got)
+		}
+		var total int
+		for _, st := range hs.s.picCache {
+			if st.raster != nil {
+				total += cap(st.raster.Pixels.(*image.NRGBA).Pix)
+			}
+		}
+		if total > 32<<20 {
+			t.Fatalf("one output retained %d pixel bytes after resizing to %d columns", total, width)
+		}
+	}
 }
 
 func TestGalleryBeyondPictureCache(t *testing.T) {
@@ -194,5 +232,89 @@ func BenchmarkNarrowHTMLParagraph(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		(&cellMedia{s: s}).htmlRows(doc, 1)
+	}
+}
+
+func pressureOutputs(t testing.TB) map[string]*nbformat.Output {
+	t.Helper()
+	doc := &nbformat.Output{Type: nbformat.OutputDisplayData}
+	const depth = 128
+	raw := strings.Repeat("[", depth) + strings.Repeat("0,", 8191) + "1" + strings.Repeat("]", depth)
+	if err := doc.Data.SetJSON(mimeJSON, []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]*nbformat.Output{
+		"json":   doc,
+		"stream": {Type: nbformat.OutputStream, Text: strings.Repeat("a", 64<<10) + "z"},
+		"rtl":    {Type: nbformat.OutputStream, Text: strings.Repeat("שלום עולם\n", 128)},
+		"sgr":    {Type: nbformat.OutputStream, Text: strings.Repeat("\x1b[1mx", 4096)},
+	}
+}
+
+func TestJSONPreviewKeepsExactLines(t *testing.T) {
+	raw := []byte(`{"f":[[],{},[1,2],{"text":"a\"b,\n:c","nested":[[{},[]],3.00e+2]}],"tail":true}`)
+	var b nbformat.Bundle
+	if err := b.SetJSON(mimeJSON, raw); err != nil {
+		t.Fatal(err)
+	}
+	var formatted bytes.Buffer
+	if err := json.Indent(&formatted, raw, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(formatted.String(), "\n")
+	for n := 1; n <= len(lines)+1; n++ {
+		text, hidden, ok := b.JSONPreview(mimeJSON, n)
+		if !ok || hidden != max(0, len(lines)-n) || text != strings.Join(lines[:min(n, len(lines))], "\n") {
+			t.Errorf("limit %d: %q, hidden %d", n, text, hidden)
+		}
+	}
+	if got, _ := b.JSON(mimeJSON); !bytes.Equal(raw, got) {
+		t.Error("preview changed the saved JSON")
+	}
+}
+
+func TestNarrowOutputWork(t *testing.T) {
+	for name, out := range pressureOutputs(t) {
+		t.Run(name, func(t *testing.T) {
+			s := &Screen{contentW: 1}
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			rows := s.renderOutput(out, nil, 6).rows
+			runtime.ReadMemStats(&after)
+			if used := after.TotalAlloc - before.TotalAlloc; used > 5<<20 {
+				t.Errorf("allocated %d bytes for %d displayed rows", used, len(rows))
+			}
+			last := rows[len(rows)-1].line
+			switch name {
+			case "json":
+				if got := strings.Join(texts(rows[maxOutputRows:]), " "); got != "7948 more lines are hidden." || rows[0].line.PlainText() != "[" {
+					t.Errorf("wrong JSON window: %q", got)
+				}
+			case "stream":
+				if last.PlainText() != "z" || !strings.Contains(strings.Join(texts(rows[:len(rows)-maxOutputRows]), " "), "hidden.") {
+					t.Error("lost stream tail or cut notice")
+				}
+			case "rtl":
+				if last.PlainText() != "ם" || last.Spans[0].Copy.String() != "ם" {
+					t.Error("lost right-to-left source")
+				}
+			case "sgr":
+				if last.PlainText() != "x" || last.Spans[0].Attr != cell.AttrBold {
+					t.Error("lost style on stream tail")
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkNarrowOutput(b *testing.B) {
+	for name, out := range pressureOutputs(b) {
+		b.Run(name, func(b *testing.B) {
+			s := &Screen{contentW: 1}
+			b.ReportAllocs()
+			for b.Loop() {
+				s.renderOutput(out, nil, 6)
+			}
+		})
 	}
 }

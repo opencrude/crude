@@ -2,7 +2,6 @@ package markdownlive
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -10,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/internal/logger"
 	"crude/tui/cell"
 	"crude/tui/imagepreview"
 	"crude/tui/mathtext"
@@ -75,31 +75,26 @@ func (r pictureRequest) inlineFormula() bool {
 const errorSettle = 700 * time.Millisecond
 
 func (r pictureRequest) key() string {
-	var b strings.Builder
-	b.Grow(64)
-	b.WriteByte(byte('0' + r.kind))
+	var buf [96]byte
+	b := append(buf[:0], byte('0'+r.kind))
 	if r.kind == kindHeading {
-		b.WriteByte(byte(r.scale))
+		b = append(b, byte(r.scale))
 		for _, color := range []cell.Color{r.ink, r.paper, r.cursor} {
-			b.WriteByte(color.R)
-			b.WriteByte(color.G)
-			b.WriteByte(color.B)
+			b = append(b, color.R, color.G, color.B)
 		}
 	}
 	if r.display {
-		b.WriteByte('d')
+		b = append(b, 'd')
 	}
 	if r.preamble != "" {
-		b.WriteByte(':')
-		b.WriteString(imagepreview.TextKey(r.preamble))
+		b = append(b, ':')
+		b = append(b, imagepreview.TextKey(r.preamble)...)
 	}
-	var digits [24]byte
-	b.Write(strconv.AppendInt(digits[:0], int64(r.maxCols), 10))
-	b.WriteByte('x')
-	b.Write(strconv.AppendInt(digits[:0], int64(r.maxRows), 10))
-	b.WriteByte('|')
-	b.WriteString(imagepreview.TextKey(r.source))
-	return b.String()
+	b = strconv.AppendInt(b, int64(r.maxCols), 10)
+	b = strconv.AppendInt(append(b, 'x'), int64(r.maxRows), 10)
+	b = append(b, '|')
+	b = append(b, imagepreview.TextKey(r.source)...)
+	return string(b)
 }
 
 // pictureResult is what the view knows of a picture now. Exactly one of
@@ -145,16 +140,24 @@ type Pictures interface {
 // PictureMsg delivers a finished picture to the view that asked for it.
 type PictureMsg struct {
 	owner *pictureCache
+	ctx   context.Context
 	gen   uint64
 	key   string
+	req   *pictureRequest
 	res   pictureResult
 	// skipped is a job that a newer request at its place replaced before
 	// it started.
 	skipped bool
 }
 
-// maxPictureEntries bounds the pictures a view keeps.
+// Context retires delivery with the drawing generation that produced it.
+func (m PictureMsg) Context() context.Context { return m.ctx }
+
 const maxPictureEntries = 512
+
+func pictureBytes(result pictureResult) int64 {
+	return max(128, result.picture.RasterBytes()+result.reverse.RasterBytes())
+}
 
 // pictureCache keeps the pictures of one view and draws missing ones on a
 // few workers. It is used on the UI goroutine only; workers hand results
@@ -164,6 +167,8 @@ type pictureCache struct {
 	deliver func(tea.Msg)
 	gen     uint64
 	entries map[string]*pictureEntry
+	visible map[string]*pictureEntry
+	bytes   int64
 	// use counts lookups, to drop the least recently used entries.
 	use    uint64
 	ctx    context.Context
@@ -187,19 +192,29 @@ type pictureCache struct {
 type pictureQueue struct {
 	jobs    []pictureJob
 	workers int
+	pending int // UI-owned, includes results waiting for delivery
 }
 
 type pictureEntry struct {
-	res     pictureResult
-	lastUse uint64
+	res              pictureResult
+	lastUse          uint64
+	picture, reverse *ui.Picture
+	seen             bool
+	bytes            int64
+	queue            *pictureQueue
 }
+
+// A single paragraph or list can be larger than the reuse cache. Keep
+// completed measurements until this block settles. Eviction clears the
+// pixels even for an entry still referenced by an unfinished block.
+type pictureProgress map[string]*pictureEntry
 
 type pictureJob struct {
 	ctx    context.Context
 	source Pictures
 	gen    uint64
 	key    string
-	req    pictureRequest
+	req    *pictureRequest
 	places [2]picturePlace
 }
 
@@ -208,7 +223,7 @@ const maxPictureWorkers = 3
 
 func newPictureCache(deliver func(tea.Msg)) *pictureCache {
 	return &pictureCache{deliver: deliver, entries: map[string]*pictureEntry{}, mathText: map[string][]string{},
-		drawn: map[picturePlace]string{}, wanted: map[picturePlace]string{}}
+		visible: map[string]*pictureEntry{}, drawn: map[picturePlace]string{}, wanted: map[picturePlace]string{}}
 }
 
 // setSource starts over with a new picture source.
@@ -226,6 +241,8 @@ func (p *pictureCache) close() {
 	p.gen++
 	p.version++
 	clear(p.entries)
+	p.bytes = 0
+	clear(p.visible)
 	clear(p.drawn)
 	clear(p.mathText)
 	if p.cancel != nil {
@@ -234,6 +251,7 @@ func (p *pictureCache) close() {
 	}
 	p.mu.Lock()
 	p.quick.jobs, p.inline.jobs, p.diagrams.jobs = nil, nil, nil
+	p.quick.pending, p.inline.pending, p.diagrams.pending = 0, 0, 0
 	clear(p.wanted)
 	p.mu.Unlock()
 }
@@ -253,6 +271,19 @@ func nativeGraphics(source Pictures) bool {
 // lookup returns what the view can show for r now, and starts drawing it
 // when it is missing.
 func (p *pictureCache) lookup(r pictureRequest) pictureResult {
+	return p.measure(r, nil)
+}
+
+// A visible drawing can outlive its place in the reuse cache. It still
+// supplies both its measurements and its pixels during an edit or reflow.
+func (p *pictureCache) entry(key string) *pictureEntry {
+	if e := p.entries[key]; e != nil {
+		return e
+	}
+	return p.visible[key]
+}
+
+func (p *pictureCache) measure(r pictureRequest, progress *pictureProgress) pictureResult {
 	// Without native graphics, math reads better as Unicode text than as
 	// a cell preview. Images and diagrams still draw as cell previews.
 	if r.kind == kindMath && !p.graphics() {
@@ -264,29 +295,56 @@ func (p *pictureCache) lookup(r pictureRequest) pictureResult {
 	key := r.key()
 	p.use++
 	places := r.places()
-	if e := p.entries[key]; e != nil {
-		e.lastUse = p.use
-		if !e.res.pending {
-			// A drawing can appear at several positions. Only a lookup at
-			// the current position may change its stand-in, not a late
-			// result from an earlier edit at the same byte offset.
-			if e.res.picture != nil && places[0].offset != 0 {
-				if len(p.drawn) > 4*maxPictureEntries {
-					clear(p.drawn)
-				}
-				p.drawn[places[0]], p.drawn[places[1]] = key, key
-			}
-			return e.res
+	e := p.entry(key)
+	if progress != nil {
+		if old := (*progress)[key]; old != nil && !old.res.pending && (e == nil || e.res.pending) {
+			return old.res
 		}
+		if *progress == nil && (e == nil || e.res.pending) {
+			*progress = make(pictureProgress)
+		}
+	}
+	if e == nil {
+		q, limit := &p.quick, maxPictureWorkers
+		if r.inlineFormula() {
+			q, limit = &p.inline, 2
+		} else if r.kind == kindMermaid {
+			q, limit = &p.diagrams, 1
+		}
+		res := pictureResult{pending: true, waitKey: key}
 		p.want(places, key)
+		// Share the entry budget among the three queues. A full queue
+		// retries on arrival, without displacing any in-flight result.
+		if q.pending >= maxPictureEntries/3 {
+			return p.standIn(r, places, res)
+		}
+		e = &pictureEntry{res: res, queue: q}
+		p.entries[key] = e
+		p.trim()
+		q.pending++
+		// Transfer one request from queue to delivery to the measured
+		// drawing. A cache hit needs neither a copy nor an allocation.
+		req := r
+		p.start(q, limit, pictureJob{gen: p.gen, key: key, req: &req, places: places})
+	} else if e.res.pending {
+		p.want(places, key)
+	}
+	e.lastUse = p.use
+	if progress != nil && *progress != nil {
+		(*progress)[key] = e
+	}
+	if e.res.pending {
 		return p.standIn(r, places, e.res)
 	}
-	res := pictureResult{pending: true, waitKey: key}
-	p.entries[key] = &pictureEntry{res: res, lastUse: p.use}
-	p.trim()
-	p.want(places, key)
-	p.start(pictureJob{gen: p.gen, key: key, req: r, places: places})
-	return p.standIn(r, places, res)
+	// Only layout at the current position may change its stand-in, not
+	// a late result from an earlier edit at the same byte offset.
+	if e.res.picture != nil && places[0].offset != 0 {
+		if len(p.drawn) > 4*maxPictureEntries {
+			clear(p.drawn)
+		}
+		p.drawn[places[0]], p.drawn[places[1]] = key, key
+	}
+	return e.res
 }
 
 // want records the newest key asked for at each place.
@@ -313,7 +371,7 @@ func (p *pictureCache) standIn(r pictureRequest, places [2]picturePlace, pending
 		if !ok {
 			continue
 		}
-		e := p.entries[key]
+		e := p.entry(key)
 		if e == nil || e.res.picture == nil || e.res.picture.Cols > r.maxCols || r.maxRows > 0 && e.res.picture.Rows > r.maxRows {
 			continue
 		}
@@ -370,25 +428,29 @@ func mathWidth(rows []string) int {
 	return width
 }
 
-// trim drops the least recently used entries past the limit.
+// Retire only finished entries. As in the reader, keep one oversize result
+// until it can be consumed; evicting it immediately would loop forever.
 func (p *pictureCache) trim() {
-	if len(p.entries) <= maxPictureEntries {
-		return
-	}
-	cut := p.use - uint64(maxPictureEntries/2)
-	for k, e := range p.entries {
-		if e.lastUse < cut {
-			delete(p.entries, k)
+	for len(p.entries) > maxPictureEntries || p.bytes > ui.DocumentPictureBudget {
+		var oldest *pictureEntry
+		var victim string
+		for k, e := range p.entries {
+			if !e.res.pending && (oldest == nil || e.lastUse < oldest.lastUse) {
+				oldest, victim = e, k
+			}
 		}
+		if oldest == nil || oldest.bytes == p.bytes {
+			return
+		}
+		if p.visible[victim] == nil {
+			oldest.picture, oldest.reverse = nil, nil
+		}
+		p.bytes -= oldest.bytes
+		delete(p.entries, victim)
 	}
-	p.mu.Lock()
-	for _, q := range []*pictureQueue{&p.quick, &p.inline, &p.diagrams} {
-		q.jobs = slices.DeleteFunc(q.jobs, func(j pictureJob) bool { return p.entries[j.key] == nil })
-	}
-	p.mu.Unlock()
 }
 
-func (p *pictureCache) start(job pictureJob) {
+func (p *pictureCache) start(q *pictureQueue, limit int, job pictureJob) {
 	if p.cancel == nil {
 		p.ctx, p.cancel = context.WithCancel(context.Background())
 	}
@@ -396,12 +458,6 @@ func (p *pictureCache) start(job pictureJob) {
 	// from each job so a full set of retiring workers cannot strand it.
 	job.ctx, job.source = p.ctx, p.source
 	deliver := p.deliver
-	q, limit := &p.quick, maxPictureWorkers
-	if job.req.inlineFormula() {
-		q, limit = &p.inline, 2
-	} else if job.req.kind == kindMermaid {
-		q, limit = &p.diagrams, 1
-	}
 	p.mu.Lock()
 	q.jobs = append(q.jobs, job)
 	if q.workers >= limit {
@@ -428,18 +484,18 @@ func (p *pictureCache) start(job pictureJob) {
 			p.mu.Unlock()
 			if skip {
 				if deliver != nil {
-					deliver(PictureMsg{owner: p, gen: job.gen, key: job.key, skipped: true})
+					deliver(PictureMsg{owner: p, ctx: job.ctx, gen: job.gen, key: job.key, skipped: true})
 				}
 				continue
 			}
-			res := draw(job.ctx, job.source, job.req)
+			res := draw(job.ctx, job.source, *job.req)
 			if job.ctx.Err() != nil {
 				continue
 			}
 			if deliver == nil {
 				continue
 			}
-			msg := PictureMsg{owner: p, gen: job.gen, key: job.key, res: res}
+			msg := PictureMsg{owner: p, ctx: job.ctx, gen: job.gen, key: job.key, req: job.req, res: res}
 			if res.err != "" && job.req.editing {
 				ctx := job.ctx
 				time.AfterFunc(errorSettle, func() {
@@ -458,6 +514,7 @@ func (p *pictureCache) start(job pictureJob) {
 func draw(ctx context.Context, source Pictures, r pictureRequest) (res pictureResult) {
 	defer func() {
 		if recover() != nil {
+			logger.RecoveredPanic("document picture", "redacted")
 			res = pictureResult{err: "The picture could not be drawn."}
 		}
 	}()
@@ -520,16 +577,77 @@ func (p *pictureCache) apply(msg PictureMsg) bool {
 	if e == nil || !e.res.pending {
 		return false
 	}
+	e.queue.pending--
 	if msg.skipped {
 		// Lay out again: a part that still wants this key starts it anew
 		// from its current place. A replaced key is not asked for again.
 		delete(p.entries, msg.key)
+		delete(p.visible, msg.key)
 		p.version++
 		return true
 	}
 	e.res = msg.res
+	e.bytes = pictureBytes(msg.res)
+	p.bytes += e.bytes
+	p.use++
+	e.lastUse = p.use
+	e.picture, e.reverse = msg.res.picture, msg.res.reverse
+	if e.picture != nil {
+		key, req := msg.key, msg.req
+		// Raster reloads do not own an editing position. The layout already
+		// chose this drawing, including any stand-in from an earlier edit.
+		req.head, req.tail, req.editing = 0, 0, false
+		// A formula can be a short slice of a large, edited document.
+		// Its reload must not keep the whole old revision alive.
+		if req.kind == kindTypst {
+			req.source = strings.Clone(req.source)
+		}
+		e.res.picture = ui.MeasuredPicture(e.picture.Cols, e.picture.Rows, func() *ui.Picture {
+			return p.show(key, req, false)
+		})
+		if e.reverse != nil {
+			e.res.reverse = ui.MeasuredPicture(e.reverse.Cols, e.reverse.Rows, func() *ui.Picture {
+				return p.show(key, req, true)
+			})
+		}
+	}
+	p.trim()
 	p.version++
 	return true
+}
+
+// A visible drawing stays stable even when the rest of its paragraph
+// displaces it from the reuse cache. A miss needs paint, not reflow.
+func (p *pictureCache) show(key string, req *pictureRequest, reverse bool) *ui.Picture {
+	e := p.visible[key]
+	if e == nil {
+		e = p.entries[key]
+		if e == nil {
+			p.lookup(*req)
+			e = p.entries[key]
+			if e == nil {
+				return nil
+			}
+		}
+		p.visible[key] = e
+	}
+	e.seen = true
+	if reverse {
+		return e.reverse
+	}
+	return e.picture
+}
+
+func (p *pictureCache) finishFrame() {
+	for key, e := range p.visible {
+		if !e.seen {
+			delete(p.visible, key)
+			if p.entries[key] == nil {
+				e.picture, e.reverse = nil, nil
+			}
+		}
+		e.seen = false
+	}
 }
 
 // placements appends a placement for each native picture in pics.

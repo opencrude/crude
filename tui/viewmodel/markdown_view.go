@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"strings"
@@ -72,16 +73,27 @@ func (p *mainPaneLayout) markdownScreen(tab *window.Tab, kind markdownview.Kind,
 		// Markdown view takes typing itself.
 		mode = markdownview.Split
 	}
-	bus := m.eventBus
-	screen := markdownview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/markdown-%d", tab.ID)), kind, mode, func(msg tea.Msg) {
-		if bus != nil {
-			bus.Send(msg)
-		}
-	})
+	screen := markdownview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/markdown-%d", tab.ID)), kind, mode, m.documentDelivery())
 	if reader := screen.Preview(); reader != nil {
 		reader.SetClipboardCopy(m.clipboardCopyCommand)
 	}
 	return screen
+}
+
+// Ordinary and paged documents use the same picture workers. A replaced
+// drawing generation must release a worker already waiting for Update.
+func (m *App) documentDelivery() func(tea.Msg) {
+	bus := m.eventBus
+	return func(msg tea.Msg) {
+		if bus == nil {
+			return
+		}
+		if result, ok := msg.(interface{ Context() context.Context }); ok {
+			bus.SendContext(result.Context(), msg)
+		} else {
+			bus.Send(msg)
+		}
+	}
 }
 
 // followFileType keeps the views of a file's tabs in step with its file type

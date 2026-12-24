@@ -98,7 +98,7 @@ func TestLiveHeadingNativeSizeAndHit(t *testing.T) {
 		last := 1000
 		for i, scale := range []int{200, 175, 155, 140, 125, 110} {
 			r := v.rows(i)[0]
-			pic := r.heading.pic
+			pic := r.heading.pic.Visible()
 			rect := pic.Pixels.Bounds()
 			x0, x1 := rect.Max.X, 0
 			for y := 0; y < rect.Dy(); y++ {
@@ -128,7 +128,7 @@ func TestLiveHeadingNativeSizeAndHit(t *testing.T) {
 			left := (i + 2 + 3) * scale / 100
 			for dy := range 2 {
 				for j := left; j < (i+2+4)*scale/100; j++ {
-					if cur := buf.Get(v.pad+j, y+dy); cur.Content != rendering.ImagePlaceholder(h.reverse.Resource.ID(), dy, j) || cur.FG != rendering.ImagePlaceholderColor(h.reverse.Resource.ID()) {
+					if cur := buf.Get(v.pad+j, y+dy); cur.Content != rendering.ImagePlaceholder(h.reverse.Visible().Resource.ID(), dy, j) || cur.FG != rendering.ImagePlaceholderColor(h.reverse.Visible().Resource.ID()) {
 						t.Fatalf("H%d missing inverse glyph in row %d, col %d", i+1, y+dy, j)
 					}
 				}

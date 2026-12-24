@@ -4,12 +4,61 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"crude/internal/logger"
 )
+
+func TestCacheDrawPanicLogsStackWithoutContent(t *testing.T) {
+	log, err := logger.OpenProcessLog(filepath.Join(t.TempDir(), "render.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger.SetProcessLog(log)
+	defer logger.SetProcessLog(nil)
+	cache := NewCache[int](1, nil)
+	defer cache.Close()
+	const secret = "private-document-content"
+	_, failure := cache.Load(t.Context(), secret, func(context.Context) (int, error) {
+		panic(secret)
+	})
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(log.Path())
+	if err != nil || failure == nil || !bytes.Contains(data, []byte("cache_test.go")) ||
+		bytes.Contains(data, []byte(secret)) || bytes.Contains([]byte(failure.Error()), []byte(secret)) {
+		t.Fatal("expected a stack and a failure without document contents")
+	}
+}
+
+func TestCacheDrawPanicDoesNotStrandReaders(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewCache[int](1, nil)
+		defer cache.Close()
+		for i := range cacheWorkers {
+			key := string(rune('a' + i))
+			_, err := cache.Load(t.Context(), key, func(context.Context) (int, error) {
+				panic("decode")
+			})
+			if _, ok, cached := cache.Lookup(key); !ok || err == nil || cached != err {
+				t.Fatal("decoder failure did not reach other readers")
+			}
+		}
+		synctest.Wait()
+		cache.Start("next", func(context.Context) (int, error) { return 42, nil }, nil)
+		synctest.Wait()
+		if got, ok, _ := cache.Lookup("next"); !ok || got != 42 {
+			t.Fatal("failed decodes stranded a later image")
+		}
+	})
+}
 
 func TestContentKeyIncludesTheMiddleAndMatchesText(t *testing.T) {
 	data := bytes.Repeat([]byte("diagram"), 200000)
