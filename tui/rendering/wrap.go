@@ -1,6 +1,7 @@
 package rendering
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -239,15 +240,41 @@ func wordWrapRanges(s string, maxWidth int) []WrapRange {
 	return ranges
 }
 
+// WordWrapWindow returns the first or last limit ranges of WordWrapRanges
+// without allocating the ranges outside that window. A nonpositive limit
+// keeps every range. The second result reports omitted rows.
+func WordWrapWindow(s string, maxWidth, limit int, tail bool) ([]WrapRange, bool) {
+	if limit <= 0 || maxWidth <= 0 {
+		return WordWrapRanges(s, maxWidth), false
+	}
+	var ranges []WrapRange
+	cut, next := false, 0
+	walkWordWrap(s, maxWidth, nil, func(start, end, _ int) {
+		if len(ranges) < limit {
+			ranges = append(ranges, WrapRange{start, end})
+			return
+		}
+		cut = true
+		if tail {
+			ranges[next] = WrapRange{start, end}
+			next = (next + 1) % limit
+		}
+	})
+	if next != 0 {
+		ranges = slices.Concat(ranges[next:], ranges[:next])
+	}
+	return ranges, cut
+}
+
 // walkWordWrap emits source boundaries and their display widths from the
-// same segmentation. Callers need not measure the wrapped rows again.
+// same segmentation. Only the last space and the text after it can affect
+// the next break. Keep those offsets, not a cluster table for the input.
 func walkWordWrap(s string, maxWidth int, objects []WrapRange, emit func(start, end, cells int)) {
-	type cluster struct{ end, width int }
-	clusters := make([]cluster, 0, len(s))
 	var state byte
-	remainingW := 0
+	start, cells := 0, 0
+	space, before, after := -1, 0, 0
 	for pos := 0; pos < len(s); {
-		limit := len(s)
+		at, limit := pos, len(s)
 		if len(objects) > 0 {
 			limit = objects[0].Start
 		}
@@ -263,57 +290,28 @@ func walkWordWrap(s string, maxWidth int, objects []WrapRange, emit func(start, 
 			width = cw
 			state = next
 		}
-		clusters = append(clusters, cluster{end: pos, width: width})
-		remainingW += width
+		// An oversized grapheme or object still takes one whole row.
+		for at > start && cells+width > maxWidth {
+			if space < 0 {
+				emit(start, at, cells)
+				start, cells = at, 0
+			} else {
+				emit(start, space, before)
+				start, cells, space = space+1, cells-after, -1
+			}
+		}
+		if s[at:pos] == " " {
+			if at > start {
+				space, before, after = at, cells, cells+width
+			} else if start != 0 {
+				start = pos // discard spaces only at a continuation boundary
+				continue
+			}
+		}
+		cells += width
 	}
-	begin := func(i int) int {
-		if i == 0 {
-			return 0
-		}
-		return clusters[i-1].end
-	}
-	isSpace := func(i int) bool { return s[begin(i):clusters[i].end] == " " }
-	n := len(clusters)
-	if n == 0 {
-		emit(0, 0, 0)
-		return
-	}
-	for i := 0; i < n; {
-		if i > 0 {
-			for i < n && isSpace(i) {
-				remainingW -= clusters[i].width
-				i++
-			}
-			if i >= n {
-				break
-			}
-		}
-		if remainingW <= maxWidth {
-			emit(begin(i), len(s), remainingW)
-			break
-		}
-		lineEnd, lastSpace, spaceWidth := i+1, -1, 0
-		width := clusters[i].width
-		for j := i + 1; j < n; j++ {
-			if width+clusters[j].width > maxWidth {
-				break
-			}
-			width += clusters[j].width
-			lineEnd = j + 1
-			if isSpace(j) {
-				lastSpace, spaceWidth = j, width-clusters[j].width
-			}
-		}
-		end, next := lineEnd, lineEnd
-		if lastSpace >= i {
-			end, next = lastSpace, lastSpace+1
-			width = spaceWidth
-		}
-		emit(begin(i), begin(end), width)
-		for k := i; k < next; k++ {
-			remainingW -= clusters[k].width
-		}
-		i = next
+	if start < len(s) || s == "" {
+		emit(start, len(s), cells)
 	}
 }
 

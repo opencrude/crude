@@ -150,3 +150,36 @@ func BenchmarkGLTFInstancedTriangles(b *testing.B) {
 		LoadFile("instances.gltf", doc, nil)
 	}
 }
+
+func mixedInstances(n int) []byte {
+	b := new(gltfBuilder)
+	b.add(f32s(0, 0, 0, 1, 0, 0, 0, 1, 0), gltfFloat, "VEC3", 3, nil)
+	b.add(nil, gltfUnsignedByte, "SCALAR", 0, nil)
+	return b.doc("data:", map[string]any{
+		"meshes": json.RawMessage(`[{"primitives":[` + strings.Repeat(`{"attributes":{"POSITION":0},"indices":1},`, n) + `{"attributes":{"POSITION":0}}]}]`),
+		"nodes":  json.RawMessage(`[` + strings.Repeat(`{"mesh":0},`, n-1) + `{"mesh":0}]`),
+	})
+}
+
+func TestGLTFInstancedEmptyPrimitives(t *testing.T) {
+	const n = 256
+	doc := mixedInstances(n)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	s, err := LoadFile("mixed.gltf", doc, nil)
+	runtime.ReadMemStats(&after)
+	if err != nil || s.TriangleCount() != n {
+		t.Fatalf("lost non-empty primitives: %v", err)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 2<<20 {
+		t.Errorf("allocated %d bytes for %d instances with %d empty primitives", used, n, n)
+	}
+}
+
+func BenchmarkGLTFInstancedEmptyPrimitives(b *testing.B) {
+	doc := mixedInstances(256)
+	b.ReportAllocs()
+	for b.Loop() {
+		LoadFile("mixed.gltf", doc, nil)
+	}
+}

@@ -1,6 +1,7 @@
 package rendering
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -104,6 +105,34 @@ func BenchmarkWordWrapLong(b *testing.B) {
 	source := strings.Repeat("A very long question about deployment choices and safe defaults. ", 1024)
 	for b.Loop() {
 		_ = WordWrap(source, 47)
+	}
+}
+
+func BenchmarkNarrowWrapRanges(b *testing.B) {
+	src := strings.Repeat("x", 64<<10)
+	b.ReportAllocs()
+	for b.Loop() {
+		WordWrapRanges(src, 1)
+	}
+}
+
+func TestWordWrapWindow(t *testing.T) {
+	for _, s := range []string{"", "  abc  def ", "a  👩‍💻é שלום 界", "a\x1b[0mbc d", strings.Repeat("x y", 50)} {
+		for width := 1; width <= 12; width++ {
+			rows := WordWrapRanges(s, width)
+			for _, limit := range []int{1, 2, 5, len(rows)} {
+				for _, tail := range []bool{false, true} {
+					got, cut := WordWrapWindow(s, width, limit, tail)
+					want := rows[:min(limit, len(rows))]
+					if tail {
+						want = rows[len(rows)-len(want):]
+					}
+					if !slices.Equal(got, want) || cut != (len(rows) > limit) {
+						t.Fatalf("%q at %d, limit %d, tail %t: got %v, cut %t; want %v", s, width, limit, tail, got, cut, want)
+					}
+				}
+			}
+		}
 	}
 }
 

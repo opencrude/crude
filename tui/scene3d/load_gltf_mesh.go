@@ -132,43 +132,55 @@ func (l *gltfLoader) addMesh(i int, world mat4) error {
 	if l.mesh.Name == "" {
 		l.mesh.Name = mesh.Name
 	}
+	// Empty primitives still need validation and can report unsupported
+	// features. Only visit them on the first instance: unlike visible
+	// primitives they incur no charge against the scene's geometry budget.
+	kept := 0
 	for p := range mesh.Primitives {
-		if err := l.addPrimitive(&mesh.Primitives[p], world); err != nil {
+		nonempty, err := l.addPrimitive(&mesh.Primitives[p], world)
+		if err != nil {
 			return fmt.Errorf("mesh %d primitive %d: %w", i, p, err)
 		}
+		if nonempty {
+			if p != kept {
+				mesh.Primitives[kept] = mesh.Primitives[p]
+			}
+			kept++
+		}
 	}
+	mesh.Primitives = mesh.Primitives[:kept]
 	return nil
 }
 
-func (l *gltfLoader) addPrimitive(p *gltfPrimitive, world mat4) error {
+func (l *gltfLoader) addPrimitive(p *gltfPrimitive, world mat4) (bool, error) {
 	mode := gltfTriangles
 	if p.Mode != nil {
 		mode = *p.Mode
 	}
 	if mode < gltfPoints || mode > gltfTriangleFan {
-		return fmt.Errorf("%w: unknown mode %d", ErrFormat, mode)
+		return false, fmt.Errorf("%w: unknown mode %d", ErrFormat, mode)
 	}
 	if len(p.Targets) > 0 {
 		l.scene.addUnsupported("morph targets")
 	}
 	prim, err := l.primitiveData(p)
 	if err != nil {
-		return err
+		return false, err
 	}
 	n := prim.positions.count
 	if prim.indices != nil {
 		n = prim.indices.count
 	}
 	if prim.positions.count == 0 || n == 0 {
-		return nil
+		return false, nil
 	}
 	switch mode {
 	case gltfTriangles, gltfTriangleStrip, gltfTriangleFan:
-		return l.addTriangles(prim, world, mode, n)
+		return true, l.addTriangles(prim, world, mode, n)
 	case gltfPoints:
-		return l.addPoints(prim, world, n)
+		return true, l.addPoints(prim, world, n)
 	default:
-		return l.addLines(prim, world, mode, n)
+		return true, l.addLines(prim, world, mode, n)
 	}
 }
 

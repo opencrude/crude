@@ -124,6 +124,19 @@ func (b *Bundle) JSON(mime string) (json.RawMessage, bool) {
 	return compactJSON(e.json), true
 }
 
+// JSONPreview returns the first lines of a pretty-printed JSON entry and
+// the number of hidden lines. A nonpositive limit shows the entire entry.
+// The preview is display text, not a JSON value to save.
+func (b *Bundle) JSONPreview(mime string, limit int) (text string, hidden int, ok bool) {
+	e := b.entry(mime)
+	if e == nil || e.json == nil {
+		return "", 0, false
+	}
+	w := writer{st: &style{pretty: true, indent: "  ", newline: "\n", keySep: ": "}, lineLimit: limit}
+	w.value(e.json, 0)
+	return string(w.b), w.hidden, true
+}
+
 // SetText sets a text value. For a JSON MIME type the text is stored as a
 // JSON string.
 func (b *Bundle) SetText(mime, text string) {

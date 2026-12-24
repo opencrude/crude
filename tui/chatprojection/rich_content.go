@@ -185,10 +185,12 @@ func ProjectTextRows(text string, width int, roles map[int]ui.SemanticColor, lab
 	}
 	source := &rendering.CopyText{Value: text}
 	var rows []PaintLine
+	// The whole copy source participates in bidi, including hidden gaps.
+	// Share it instead of rebuilding all other lines for every RTL line.
+	paragraph := proseBuilder{literal: true}
 	base := 0
 	for line := range strings.SplitSeq(text, "\n") {
 		rtl := bidi.NeedsLayout(line)
-		paragraph := proseBuilder{literal: true}
 		for _, wrapped := range rendering.WordWrapRanges(line, max(1, width)) {
 			start, end := base+wrapped.Start, base+wrapped.End
 			var spans []RowSpan
@@ -232,11 +234,9 @@ func ProjectTextRows(text string, width int, roles map[int]ui.SemanticColor, lab
 			}
 			rows = append(rows, row)
 		}
-		if rtl {
-			paragraph.finish()
-		}
 		base += len(line) + 1
 	}
+	paragraph.finish()
 	return rows
 }
 
@@ -250,9 +250,50 @@ type textRowColor struct {
 // when clipped. Rerendering a Markdown document at a new width is preferred
 // when the caller owns the source and an asynchronous projector.
 func ReflowReaderRows(rows []PaintLine, width int) []PaintLine {
-	out := make([]PaintLine, 0, len(rows))
-	for _, row := range rows {
-		if LayoutOnlyRow(row) || row.picture != nil || row.VisibleWidth() <= width {
+	out, _ := ReflowReaderWindow(rows, width, 0, false)
+	return out
+}
+
+// ReflowReaderWindow returns at most limit rows from the beginning or end
+// of the reflow and whether any rows were omitted. Zero keeps all rows.
+// Choose the visible range before allocating paint spans for a long line.
+func ReflowReaderWindow(rows []PaintLine, width, limit int, tail bool) ([]PaintLine, bool) {
+	type part struct {
+		index  int
+		ranges []rendering.WrapRange
+		rtl    bool
+	}
+	parts := make([]part, 0, len(rows))
+	total, cut := 0, false
+	for i := range rows {
+		if limit > 0 && total == limit {
+			cut = true
+			break
+		}
+		index := i
+		if tail {
+			index = len(rows) - 1 - i
+		}
+		row := rows[index]
+		p := part{index: index}
+		if !LayoutOnlyRow(row) && row.picture == nil {
+			text := row.PlainText()
+			if rendering.VisibleWidth(text) > width {
+				p.ranges, cut = rendering.WordWrapWindow(text, max(1, width), limit-total, tail)
+				p.rtl = bidi.NeedsLayout(text)
+			}
+		}
+		total += max(1, len(p.ranges))
+		parts = append(parts, p)
+	}
+	if tail {
+		slices.Reverse(parts)
+	}
+	paragraph := proseBuilder{literal: true}
+	out := make([]PaintLine, 0, total)
+	for _, p := range parts {
+		row := rows[p.index]
+		if p.ranges == nil {
 			out = append(out, row)
 			continue
 		}
@@ -260,16 +301,15 @@ func ReflowReaderRows(rows []PaintLine, width int) []PaintLine {
 		// spans while retaining the original copy ranges and link actions.
 		row.prose = nil
 		row.mappedMarkdown = false
-		wrapped := wrapPaintLine(row, width)
-		if bidi.NeedsLayout(row.PlainText()) {
-			paragraph := proseBuilder{literal: true}
-			for i := range wrapped {
-				wrapped[i].prose, _ = paragraph.build(wrapped[i].Spans, nil)
-				wrapped[i].setBlockWidth(width)
+		start := len(out)
+		out = appendWrapped(out, row, p.ranges)
+		if p.rtl {
+			for i := start; i < len(out); i++ {
+				out[i].prose, _ = paragraph.build(out[i].Spans, nil)
+				out[i].setBlockWidth(width)
 			}
-			paragraph.finish()
 		}
-		out = append(out, wrapped...)
 	}
-	return out
+	paragraph.finish()
+	return out, cut
 }
