@@ -385,8 +385,25 @@ func RecordRequestLimit(agentProfile string, connection *Provider, model string,
 	if kind == LearnedConcurrency {
 		key = capacityKey(connection)
 	}
-	_, err := activeLearnedLimits().record(key, value, lifetime)
+	store := activeLearnedLimits()
+	if err := store.lockFor(connection.boundAccount()); err != nil {
+		return nil // The observation belongs to an account that is gone.
+	}
+	defer store.mu.Unlock()
+	_, err := store.recordLocked(key, value, lifetime)
 	return err
+}
+
+// lockFor hands off from the manager to the store. A later replacement
+// clears our write under this same store lock, and no database work or
+// capacity wait needs the manager lock.
+func (s *learnedLimitStore) lockFor(b *accountBinding) error {
+	if err := b.lockCurrent(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	b.unlock()
+	return nil
 }
 
 func (s *learnedLimitStore) get(key learnedLimitKey) int {
@@ -400,10 +417,20 @@ func (s *learnedLimitStore) get(key learnedLimitKey) int {
 }
 
 // record reports an actual reduction in memory even if persistence fails.
-func (s *learnedLimitStore) record(key learnedLimitKey, value int, lifetime time.Duration) (bool, error) {
-	now := time.Now()
+func (s *learnedLimitStore) record(key learnedLimitKey, value int, lifetime time.Duration, slot *modelSlot) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Compatibility learning can follow body close and the last release.
+	// The response must still belong to this gate, not a new one for the
+	// same account and endpoint after a forget or reconnect.
+	if slot != nil && (slot.store != s || s.gates[slot.key] != slot.gate || slot.gate.retiring) {
+		return false, nil
+	}
+	return s.recordLocked(key, value, lifetime)
+}
+
+func (s *learnedLimitStore) recordLocked(key learnedLimitKey, value int, lifetime time.Duration) (bool, error) {
+	now := time.Now()
 	if gate := s.gates[key]; gate != nil && gate.retiring {
 		return false, nil // a reply from the old account cannot restore its limit
 	}

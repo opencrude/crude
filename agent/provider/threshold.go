@@ -30,7 +30,7 @@ type BoundaryReply struct {
 type ThresholdReceipt struct {
 	index         int
 	scope, prefix string
-	generation    uint64
+	generation    *supportGeneration
 	seal          json.RawMessage
 }
 

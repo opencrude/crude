@@ -118,7 +118,7 @@ func (s *tierStore) load(db *sql.DB) error {
 	}
 	return rows.Err()
 }
-func (s *tierStore) replace(ctx context.Context, key string, models []ModelInfo) error {
+func (s *tierStore) replace(ctx context.Context, key string, binding *accountBinding, models []ModelInfo) error {
 	if key == "" {
 		return nil
 	}
@@ -129,7 +129,11 @@ func (s *tierStore) replace(ctx context.Context, key string, models []ModelInfo)
 		}
 	}
 	expires := time.Now().Add(24 * time.Hour).Unix()
+	if err := binding.lockCurrent(); err != nil {
+		return err
+	}
 	s.writeMu.Lock()
+	binding.unlock()
 	defer s.writeMu.Unlock()
 	if s.db != nil {
 		raw, err := json.Marshal(roster)

@@ -72,11 +72,11 @@ func (c *Client) featureKey(model string) learnedLimitKey {
 	return learnedLimitKey{scope: c.connection.requestScope("features-v1", model), account: c.connection.AccountID, model: model}
 }
 
-func (s *ChatStream) adaptRejected(err error) bool {
+func (s *ChatStream) adaptRejected(err error, slot *modelSlot) bool {
 	if s.yielded {
 		return false
 	}
-	req, body, ok := s.client.adaptRejected(s.ctx, s.request, s.body, err, s.reencodes)
+	req, body, ok := s.client.adaptRejected(s.ctx, s.request, s.body, err, s.reencodes, slot)
 	if ok {
 		s.request, s.body = req, body
 		s.attempt--
@@ -85,7 +85,7 @@ func (s *ChatStream) adaptRejected(err error) bool {
 	return ok
 }
 
-func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byte, cause error, count int) (*ChatRequest, []byte, bool) {
+func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byte, cause error, count int, slot *modelSlot) (*ChatRequest, []byte, bool) {
 	if c.boundary || count >= maxLearnedReencodes || ctx.Err() != nil || RejectedAccount(cause) != nil || AdvisedRetryDelay(cause) > 0 {
 		return nil, nil, false
 	}
@@ -128,7 +128,7 @@ func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byt
 	}
 	if key := c.featureKey(req.Model); kind != "" && key.scope != "" {
 		key.kind = kind
-		if _, err := activeLearnedLimits().record(key, 1, StatedLimitLifetime); err != nil {
+		if _, err := activeLearnedLimits().record(key, 1, StatedLimitLifetime, slot); err != nil {
 			logIf(func(l *logger.Logger) { l.Warn("PROVIDER", "feature_limit_not_saved", "error", err.Error()) })
 		}
 	}

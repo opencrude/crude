@@ -112,7 +112,9 @@ func (c *Client) rememberInputs(ctx context.Context, models []ModelInfo) error {
 		entries[key] = learnedLimitValue{value, expires}
 	}
 	store := activeLearnedLimits()
-	store.mu.Lock()
+	if err := store.lockFor(c.binding); err != nil {
+		return err
+	}
 	defer store.mu.Unlock()
 	if store.db != nil {
 		tx, err := store.db.BeginTx(ctx, nil)
@@ -168,7 +170,9 @@ func (c *Client) excludedInputs(ctx context.Context, req *ChatRequest) modelCap 
 		cancel()
 		// A miss is only a short in-memory cooldown. Check and insert under
 		// one lock so a concurrent successful listing always wins.
-		store.mu.Lock()
+		if store.lockFor(c.binding) != nil {
+			return result
+		}
 		if entry := store.entries[key]; time.Now().Before(entry.expires) {
 			value = entry.value
 		} else if !errors.Is(err, context.Canceled) && ctx.Err() == nil {

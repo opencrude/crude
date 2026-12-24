@@ -74,8 +74,10 @@ type concurrencyGate struct {
 	optional       *modelSlot
 }
 
-func (s *learnedLimitStore) retainGate(key learnedLimitKey) *concurrencyGate {
-	s.mu.Lock()
+func (s *learnedLimitStore) retainGate(key learnedLimitKey, binding *accountBinding) (*concurrencyGate, error) {
+	if err := s.lockFor(binding); err != nil {
+		return nil, err
+	}
 	defer s.mu.Unlock()
 	if s.gates == nil {
 		s.gates = make(map[learnedLimitKey]*concurrencyGate)
@@ -86,7 +88,7 @@ func (s *learnedLimitStore) retainGate(key learnedLimitKey) *concurrencyGate {
 		s.gates[key] = g
 	}
 	g.users++
-	return g
+	return g, nil
 }
 
 func (s *learnedLimitStore) releaseGate(key learnedLimitKey, g *concurrencyGate) {
@@ -110,8 +112,11 @@ type modelSlot struct {
 	yield    context.CancelFunc
 }
 
-func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey, yield context.CancelFunc) (slot *modelSlot, err error) {
-	g := s.retainGate(key)
+func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey, binding *accountBinding, yield context.CancelFunc) (slot *modelSlot, err error) {
+	g, err := s.retainGate(key, binding)
+	if err != nil {
+		return nil, err
+	}
 	g.mu.Lock()
 	defer func() {
 		g.mu.Unlock()
@@ -198,7 +203,7 @@ func (s *modelSlot) refused(err error) bool {
 	if bound < 1 {
 		return false
 	}
-	adjusted, e := s.store.record(s.key, bound, InferredLimitLifetime)
+	adjusted, e := s.store.record(s.key, bound, InferredLimitLifetime, s)
 	if e != nil {
 		logIf(func(l *logger.Logger) { l.Warn("PROVIDER", "capacity_not_saved", "error", e.Error()) })
 	}
@@ -215,6 +220,13 @@ type modelResponseBody struct {
 
 func (b *modelResponseBody) Close() error { defer b.slot.release(); return b.ReadCloser.Close() }
 
+func responseSlot(resp *http.Response) *modelSlot {
+	if body, ok := resp.Body.(*modelResponseBody); ok {
+		return body.slot
+	}
+	return nil
+}
+
 // modelPost admits all configured model calls BEFORE starting the transport
 // watchdog and holds the place until the HTTP body closes, including streams.
 // It never replays a POST. Listing models does not occupy an inference slot.
@@ -222,7 +234,7 @@ func (c *Client) modelPost(ctx context.Context, endpoint *url.URL, body []byte) 
 	if c.capacity.kind == "" {
 		return c.do(ctx, http.MethodPost, endpoint, body)
 	}
-	slot, err := activeLearnedLimits().acquire(ctx, c.capacity, c.yield)
+	slot, err := activeLearnedLimits().acquire(ctx, c.capacity, c.binding, c.yield)
 	if err != nil {
 		return nil, err
 	}

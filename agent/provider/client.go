@@ -45,6 +45,7 @@ import (
 // a stable session ID for protocols that require one.
 type Client struct {
 	connection   *Provider
+	binding      *accountBinding // Never follow a later Bind on the provider.
 	media        mediaSource
 	tierScope    string
 	capacity     learnedLimitKey
@@ -349,7 +350,7 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			statusErr := readStatusError(resp, c.dial.MaxResponseBytes)
-			if next, replacement, ok := c.adaptRejected(ctx, req, body, statusErr, reencodes); ok {
+			if next, replacement, ok := c.adaptRejected(ctx, req, body, statusErr, reencodes, responseSlot(resp)); ok {
 				req, body, reencodes = next, replacement, reencodes+1
 				attempt--
 				continue
@@ -391,7 +392,7 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 		decoded, err := c.proto.DecodeResponse(payload)
 		if err != nil {
 			if !strings.EqualFold(strings.TrimSpace(resp.Header.Get("x-should-retry")), "false") {
-				if next, replacement, ok := c.adaptRejected(ctx, req, body, err, reencodes); ok {
+				if next, replacement, ok := c.adaptRejected(ctx, req, body, err, reencodes, responseSlot(resp)); ok {
 					req, body, reencodes = next, replacement, reencodes+1
 					attempt--
 					continue
@@ -560,14 +561,15 @@ func (s *ChatStream) Next() (StreamUpdate, error) {
 			}
 			// In-band refusals use the same account capacity as HTTP errors.
 			// Never mark a stream for replay once it delivered model output.
-			if body, ok := s.resp.Body.(*modelResponseBody); ok && !s.yielded && s.ctx.Err() == nil {
+			slot := responseSlot(s.resp)
+			if slot != nil && !s.yielded && s.ctx.Err() == nil {
 				if api, ok := errors.AsType[*APIError](err); ok {
-					api.capacityAdjusted = body.slot.refused(err)
+					api.capacityAdjusted = slot.refused(err)
 				}
 			}
 			s.closeResp()
 			if !s.yielded && s.ctx.Err() == nil {
-				if s.adaptRejected(err) {
+				if s.adaptRejected(err, slot) {
 					continue
 				}
 				full, body, recovered, recoveryErr := s.client.rebaseContinuation(s.request, err)
@@ -694,7 +696,7 @@ func (s *ChatStream) establish() error {
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			statusErr := readStatusError(resp, c.dial.MaxResponseBytes)
-			if s.adaptRejected(statusErr) {
+			if s.adaptRejected(statusErr, responseSlot(resp)) {
 				continue
 			}
 			full, body, recovered, recoveryErr := c.rebaseContinuation(s.request, statusErr)
@@ -807,7 +809,7 @@ func (c *Client) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	sort.Slice(models, func(i, j int) bool {
 		return strings.ToLower(models[i].ID) < strings.ToLower(models[j].ID)
 	})
-	if err := activeTierStore().replace(ctx, c.tierScope, models); err != nil {
+	if err := activeTierStore().replace(ctx, c.tierScope, c.binding, models); err != nil {
 		return nil, fmt.Errorf("save model tiers: %w", err)
 	}
 	if err := c.rememberInputs(ctx, models); err != nil {
@@ -1071,6 +1073,16 @@ func (c *Client) do(ctx context.Context, method string, endpoint *url.URL, body 
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "text/event-stream, application/x-ndjson, application/json")
 	}
+	// A slot wait or header callback may outlive this client's binding.
+	// Check even for anonymous endpoints and custom header sources.
+	if err := c.binding.check(); err != nil {
+		watch.stop()
+		return nil, err
+	}
+	if c.connection != nil && c.connection.boundAccount() != c.binding {
+		watch.stop()
+		return nil, errAccountChanged
+	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		cause := context.Cause(attemptCtx)
@@ -1247,8 +1259,8 @@ func readStatusError(resp *http.Response, maxBody int64) *StatusError {
 	if status.RequestID != "" {
 		status.providerMessage = strings.TrimSuffix(status.providerMessage, " (ref: "+status.RequestID+")")
 	}
-	if body, ok := resp.Body.(*modelResponseBody); ok {
-		status.capacityAdjusted = body.slot.refused(status)
+	if slot := responseSlot(resp); slot != nil {
+		status.capacityAdjusted = slot.refused(status)
 	}
 	return status
 }

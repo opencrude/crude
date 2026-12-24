@@ -175,6 +175,41 @@ type accountBinding struct {
 	slot    *accountSlot
 }
 
+func (p *Provider) boundAccount() *accountBinding {
+	p.authMu.RLock()
+	defer p.authMu.RUnlock()
+	return p.binding
+}
+
+// lockCurrent orders registration and publication against replacement.
+// Take the account lock before a store lock, never across a capacity wait,
+// credential refresh or HTTP request. Standalone providers have no binding.
+func (b *accountBinding) lockCurrent() error {
+	if b == nil {
+		return nil
+	}
+	b.manager.mu.RLock()
+	if b.manager.accounts[b.id] != b.slot {
+		b.manager.mu.RUnlock()
+		return fmt.Errorf("account %q was removed or reconnected; reconnect this session", b.id)
+	}
+	return nil
+}
+
+func (b *accountBinding) unlock() {
+	if b != nil {
+		b.manager.mu.RUnlock()
+	}
+}
+
+func (b *accountBinding) check() error {
+	if err := b.lockCurrent(); err != nil {
+		return err
+	}
+	b.unlock()
+	return nil
+}
+
 // Bind connects a provider instance to exactly one account. Replacing or
 // removing that account revokes this binding; callers must explicitly rebind
 // after reconnecting, never silently switch to another identity.
@@ -215,12 +250,10 @@ func (m *AccountManager) Bind(p *Provider, accountID string) error {
 }
 
 func (b *accountBinding) snapshot() (Account, error) {
-	m := b.manager
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if m.accounts[b.id] != b.slot {
-		return Account{}, fmt.Errorf("account %q was removed or reconnected; reconnect this session", b.id)
+	if err := b.lockCurrent(); err != nil {
+		return Account{}, err
 	}
+	defer b.unlock()
 	return cloneAccount(b.slot.account), nil
 }
 
@@ -264,7 +297,7 @@ func (b *accountBinding) auth(ctx context.Context) (AuthContext, error) {
 	}
 	// Validate once more so a removal after refresh never lends old
 	// credentials to a subsequent HTTP request.
-	if _, err := b.snapshot(); err != nil {
+	if err := b.check(); err != nil {
 		return AuthContext{}, err
 	}
 	return accountAuth(account), nil

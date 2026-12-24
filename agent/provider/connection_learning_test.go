@@ -17,26 +17,26 @@ func TestCapacitySharesAnAccountAcrossWiresButNeverSharesReplay(t *testing.T) {
 	}
 	store := &learnedLimitStore{}
 	key := capacityKey(a)
-	if _, err := store.record(key, 1, time.Hour); err != nil {
+	if _, err := store.record(key, 1, time.Hour, nil); err != nil {
 		t.Fatal(err)
 	}
-	slot, err := store.acquire(t.Context(), key, nil)
+	slot, err := store.acquire(t.Context(), key, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer slot.release()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
 	defer cancel()
-	if _, err := store.acquire(ctx, capacityKey(b), nil); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := store.acquire(ctx, capacityKey(b), nil, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("second wire bypassed the busy account: %v", err)
 	}
-	separate, err := store.acquire(t.Context(), capacityKey(other), nil)
+	separate, err := store.acquire(t.Context(), capacityKey(other), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	separate.release()
 	slot.release()
-	next, err := store.acquire(t.Context(), capacityKey(b), nil)
+	next, err := store.acquire(t.Context(), capacityKey(b), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestForgetAccountRetiresCapacity(t *testing.T) {
 	key := capacityKey(&Provider{AccountID: "one", BaseURL: "https://example.test"})
 	acquire := func() *modelSlot {
 		t.Helper()
-		slot, err := store.acquire(t.Context(), key, nil)
+		slot, err := store.acquire(t.Context(), key, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,7 @@ func TestForgetAccountRetiresCapacity(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
 	defer cancel()
-	if extra, err := store.acquire(ctx, key, nil); !errors.Is(err, context.DeadlineExceeded) {
+	if extra, err := store.acquire(ctx, key, nil, nil); !errors.Is(err, context.DeadlineExceeded) {
 		if extra != nil {
 			extra.release()
 		}
@@ -132,7 +132,7 @@ func TestAccountCapacitySurvivesCatalogReopen(t *testing.T) {
 	// Two slots are in use and a third is refused by the service.
 	var slots []*modelSlot
 	for range 3 {
-		slot, err := first.limits.acquire(t.Context(), key, nil)
+		slot, err := first.limits.acquire(t.Context(), key, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

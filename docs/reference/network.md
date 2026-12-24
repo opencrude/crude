@@ -131,6 +131,11 @@ when it finishes, after consuming the response and any retries. It does not
 flush a shared HTTP client. The configured idle lifetime continues to apply to
 pools whose owner can issue further requests.
 
+An account-bound client keeps the original binding. It must still be current
+when the client joins the request queue and when it sends a request, even
+when the endpoint uses no authentication. Replacing the account cannot
+redirect a queued request to the new account.
+
 Dead pooled connections are detected for every protocol: HTTP/2 connections
 are pinged after the configured read silence and closed when the ping goes
 unanswered; TCP keep-alive probes (idle, interval, count) close dead HTTP/1.1

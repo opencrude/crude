@@ -247,6 +247,9 @@ without provider, tool or child replay.
    Removing an account or forgetting its learned limits releases idle capacity
    records. Existing callers, including waiters, share the same gate until
    the last one leaves. The next use starts with fresh capacity.
+   A delayed response cannot restore a retired gate's feature limits.
+   A threshold receipt belongs to the exact compaction check that issued
+   it. Removing and recreating an account does not revive old receipts.
 
    Rate limits and overloads are retried with the provider's advice, not
    shrunk. A compaction makes at most 16 adaptations; each makes the next
