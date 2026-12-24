@@ -4,6 +4,7 @@ package commandrun
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +92,7 @@ func TestInteractiveReadWhileWriterAwaitsExit(t *testing.T) {
 		t.Fatalf("read waited behind input: %+v %v", read, err)
 	}
 	stop()
-	if err := <-reply; err != context.Canceled || m.Running() {
+	if err := <-reply; !errors.Is(err, context.Canceled) || m.Running() {
 		t.Fatalf("cancelling the actual write did not stop its process: %v", err)
 	}
 }
