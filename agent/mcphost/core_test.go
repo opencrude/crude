@@ -26,7 +26,16 @@ func TestMain(m *testing.M) { testhome.Run(m) }
 // host starts it in the core like a shell does, the session's own turn loop
 // gives its steps to the app, and the app's tool call runs with the agent's
 // own tools on the project.
-func TestClientDrivesARealCrudeSession(t *testing.T) {
+
+type coreFixture struct {
+	h       *Host
+	address provider.DrivenAddress
+	folder  string
+	ctx     context.Context
+}
+
+func newCoreFixture(t *testing.T) coreFixture {
+	t.Helper()
 	folder := t.TempDir()
 	if err := os.WriteFile(filepath.Join(folder, "notes.txt"), []byte("the secret word is lantern\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -52,7 +61,7 @@ func TestClientDrivesARealCrudeSession(t *testing.T) {
 	t.Cleanup(func() { _ = runtime.Close() })
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	h := New(Options{
 		StorePath: filepath.Join(t.TempDir(), "mcp-clients.json"), Home: t.TempDir(), Version: "test", Logger: testLogger{t},
 		Dial: func(ctx context.Context, id string) (*coreclient.Client, error) {
@@ -67,6 +76,12 @@ func TestClientDrivesARealCrudeSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	return coreFixture{h: h, address: address, folder: folder, ctx: ctx}
+}
+
+func TestClientDrivesARealCrudeSession(t *testing.T) {
+	f := newCoreFixture(t)
+	h, address, folder, ctx := f.h, f.address, f.folder, f.ctx
 	session := connect(t, ctx, address.Endpoint(testKey), "Gemini", true)
 	listed, err := session.ListTools(ctx, nil)
 	if err != nil {
@@ -114,4 +129,56 @@ func (l testLogger) Info(area, event string, kv ...any) {
 }
 func (l testLogger) Warn(area, event string, kv ...any) {
 	l.t.Log(append([]any{"WARN", area, event}, kv...)...)
+}
+
+// A decision of the driven agent goes to the person in the app as an MCP
+// form when the app takes forms; their answer is the person's answer in
+// Crude.
+func TestAppAnswersTheAgentsApproval(t *testing.T) {
+	for _, answer := range []string{"Allow once", "decline"} {
+		t.Run(answer, func(t *testing.T) {
+			f := newCoreFixture(t)
+			asked := make(chan string, 4)
+			client := mcp.NewClient(&mcp.Implementation{Name: "Gemini", Version: "1"}, &mcp.ClientOptions{
+				ElicitationHandler: func(_ context.Context, request *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+					asked <- request.Params.Message
+					if answer == "decline" {
+						return &mcp.ElicitResult{Action: "decline"}, nil
+					}
+					return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"answer": answer}}, nil
+				},
+			})
+			session, err := client.Connect(f.ctx, &mcp.StreamableClientTransport{Endpoint: f.address.Endpoint(testKey), MaxRetries: -1}, &mcp.ClientSessionOptions{ProtocolVersion: "2025-06-18"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			if _, err := session.ListTools(f.ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			result, err := session.CallTool(f.ctx, &mcp.CallToolParams{Name: "write_file", Arguments: map[string]any{"path": "out.txt", "content": "written over MCP\n"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case message := <-asked:
+				if !strings.Contains(message, "Crude asks you") {
+					t.Fatalf("form message = %q", message)
+				}
+			default:
+				t.Fatal("the app was not asked")
+			}
+			_, statErr := os.Stat(filepath.Join(f.folder, "out.txt"))
+			text := resultText(result)
+			if answer == "decline" {
+				if statErr == nil || !result.IsError {
+					t.Fatalf("a declined write ran: %q (error %v)", text, result.IsError)
+				}
+				return
+			}
+			if statErr != nil || result.IsError {
+				t.Fatalf("an allowed write did not run: %q (error %v, stat %v)", text, result.IsError, statErr)
+			}
+		})
+	}
 }

@@ -73,6 +73,7 @@ func New(opts Options) *Host {
 		accounts: map[string]*account{}, listeners: map[string]*listener{},
 		issues: map[string]error{},
 	}
+	h.link.changed = h.workspaceChanged
 	turnloop.SetDriver(h)
 	provider.SetDrivenModelLister(h.listModels)
 	go h.supervise()

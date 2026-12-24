@@ -66,6 +66,9 @@ type call struct {
 	name string
 	args string
 	done chan callResult
+	// asks are the decisions that the person in the app may answer while
+	// this call waits.
+	asks chan *ask
 }
 
 type callResult struct {
@@ -77,9 +80,9 @@ func textResult(text string, failed bool) callResult {
 	return callResult{content: []mcp.Content{&mcp.TextContent{Text: text}}, failed: failed}
 }
 
-// binding is the Crude session that a client drives.
+// binding is the Crude session that a client drives, and its main agent.
 type binding struct {
-	session, folder string
+	session, agent, folder string
 }
 
 // client is one MCP client of an account, named by the client's own name.
@@ -105,6 +108,7 @@ type client struct {
 	bound     binding
 	notes     []string
 	markers   map[string]int
+	asks      map[string]*ask // by block ID
 	seq       uint64
 }
 
@@ -115,6 +119,7 @@ func newClient(acct *account, model, label string) *client {
 		sessions: map[*mcp.ServerSession]struct{}{},
 		pending:  map[string]*call{},
 		markers:  map[string]int{},
+		asks:     map[string]*ask{},
 	}
 }
 
@@ -318,12 +323,12 @@ func (c *client) wakeOrOpen(ctx context.Context, bound binding, text string) err
 		// a new session, and the old one keeps its model.
 	}
 	folder := acct.folder()
-	session, _, err := acct.h.link.start(ctx, folder, acct.id, c.model, "")
+	session, agent, err := acct.h.link.start(ctx, folder, acct.id, c.model, "")
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.bound = binding{session: session, folder: folder}
+	c.bound = binding{session: session, agent: agent, folder: folder}
 	c.mu.Unlock()
 	acct.saveBinding(c.model, session, folder)
 	return turnloop.WakeSession(ctx, session, acct.id, c.model, text)
@@ -353,7 +358,7 @@ func (c *client) step(ctx context.Context, step *turnloop.DrivenStep) (turnloop.
 		folder = step.Folder
 	}
 	rebound := c.bound.session != step.SessionID
-	c.bound = binding{session: step.SessionID, folder: folder}
+	c.bound = binding{session: step.SessionID, agent: step.AgentID, folder: folder}
 	c.deliverLocked(step.Messages)
 	if !c.presentLocked(now) && c.lastSeen.IsZero() {
 		c.graceTill = now.Add(c.acct.h.timing.connectWait)
@@ -361,6 +366,15 @@ func (c *client) step(ctx context.Context, step *turnloop.DrivenStep) (turnloop.
 	c.mu.Unlock()
 	if rebound {
 		c.acct.saveBinding(c.model, step.SessionID, folder)
+		if folder != "" {
+			// Read the session's workspace, so that its decisions can go
+			// to the person in the app too.
+			go func() {
+				ctx, cancel := context.WithTimeout(c.acct.h.ctx, 30*time.Second)
+				defer cancel()
+				_, _, _ = c.acct.h.link.attach(ctx, folder)
+			}()
+		}
 	}
 	c.acct.setTools(step.Tools)
 
@@ -376,6 +390,7 @@ func (c *client) step(ctx context.Context, step *turnloop.DrivenStep) (turnloop.
 			c.mu.Lock()
 			reply := c.takeLocked()
 			c.waiting = false
+			c.offerLocked()
 			c.mu.Unlock()
 			if len(reply.ToolCalls) > 0 {
 				return reply, nil

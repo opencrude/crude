@@ -17,8 +17,9 @@ mark:
   model's tools.
 - **Control.** Every call runs in the agent's turn loop: the same approvals,
   Auto Review, Full Access, file ownership, steering, Stop and recovery. A
-  call that needs approval waits for the person's answer in Crude, exactly as
-  a model's call does.
+  call that needs approval waits for the person's answer, exactly as a
+  model's call does. The person answers in Crude, or in the app when the app
+  takes MCP forms (elicitation): the first answer wins.
 - **Settings.** The server is an account (**MCP client**) in
   **Settings > Accounts**. A connected app is a model of that account. The
   person chooses it in any model picker, for a new session or for an open
@@ -80,7 +81,13 @@ client account goes to the host (`turnloop.Driver`) instead of a model API:
 4. The next step returns each result to the app. Messages that the person
    types to the agent while it works, and Crude's own notices, go to the app
    with the next result.
-5. The turn ends when the app leaves: when its last MCP session closes, or
+5. A decision that the agent or one of its subagents waits for (an approval,
+   a question, a model switch) shows in Crude as always. When the app's MCP
+   session takes forms, the host also sends it as a form on the tool call
+   that waits. An answer in the app goes to Crude as the person's answer;
+   Decline denies or skips. An answer in Crude withdraws the form. The app's
+   model never sees or answers a decision.
+6. The turn ends when the app leaves: when its last MCP session closes, or
    after ten minutes without a request for an app that uses MCP without
    sessions. A call after that starts a new turn.
 
@@ -108,4 +115,5 @@ Rules that keep the agent the same:
 - A listener on `127.0.0.1` accepts requests whose `Host` header names
   another host, so that a tunnel works. The access key guards the server.
 - A driven agent has the person's access level. Use Ask or Auto Review for an
-  app that you reach from other devices, and answer approvals in Crude.
+  app that you reach from other devices, and answer approvals in Crude or in
+  the app's forms.

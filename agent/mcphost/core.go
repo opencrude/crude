@@ -17,11 +17,28 @@ import (
 // keeps its history and uses Crude's accounts, tools and approvals.
 type coreLink struct {
 	dial func(ctx context.Context, id string) (*coreclient.Client, error)
+	// changed runs after each change of an attached workspace, with the
+	// workspace's lock held: it may read the view but must not call the
+	// link.
+	changed func(*space)
 
 	mu     sync.Mutex
 	client *coreclient.Client
-	spaces map[string]string // workspace ID by root
+	spaces map[string]*space // by root
 	used   time.Time
+}
+
+// space is one attached workspace and its read replica. The core publishes
+// each change on the workspace topic; the host reads the decisions that
+// driven agents wait for from it.
+type space struct {
+	link *coreLink
+	id   string
+	root string
+
+	mu   sync.Mutex
+	view *coreclient.WorkspaceView
+	sub  *coreclient.Subscription
 }
 
 // coreIdle is how long the link stays open with no MCP client, so that the
@@ -47,33 +64,94 @@ func (l *coreLink) conn(ctx context.Context) (*coreclient.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	l.client, l.spaces = client, map[string]string{}
+	l.client, l.spaces = client, map[string]*space{}
 	return client, nil
 }
 
-// attach makes the workspace of root live on the link.
+// attach makes the workspace of root live on the link, with a read replica.
 func (l *coreLink) attach(ctx context.Context, root string) (*coreclient.Client, string, error) {
 	client, err := l.conn(ctx)
 	if err != nil {
 		return nil, "", err
 	}
 	l.mu.Lock()
-	id, ok := l.spaces[root]
+	sp := l.spaces[root]
 	l.mu.Unlock()
-	if ok {
-		return client, id, nil
+	if sp != nil {
+		return client, sp.id, nil
 	}
 	var attached coreprotocol.AttachResult
 	if err := client.Call(ctx, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root, Entry: coreprotocol.EntryIntent{Explicit: true}}, &attached); err != nil {
 		return nil, "", err
 	}
-	l.mu.Lock()
-	if l.client == client {
-		l.spaces[root] = attached.WorkspaceID
+	view, err := coreclient.NewWorkspaceView(client, coreprotocol.WorkspaceSnapshot{ID: attached.View.ID, Root: attached.View.Root})
+	if err != nil {
+		return nil, "", err
 	}
-	l.mu.Unlock()
-	return client, attached.WorkspaceID, nil
+	view.Logger = quietLogger{}
+	if err := view.InstallSnapshot(attached.View); err != nil {
+		return nil, "", err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.client != client {
+		return client, attached.WorkspaceID, nil
+	}
+	if sp := l.spaces[root]; sp != nil {
+		return client, sp.id, nil
+	}
+	sp = &space{link: l, id: attached.WorkspaceID, root: root, view: view}
+	sp.sub = client.Subscribe(context.Background(), sp.id, coreprotocol.TopicWorkspace, "", sp.receive)
+	l.spaces[root] = sp
+	return client, sp.id, nil
 }
+
+func (sp *space) receive(header coreprotocol.TopicHeader, body []byte) error {
+	var update coreprotocol.WorkspaceUpdate
+	if err := coreprotocol.Decode(body, &update); err != nil {
+		return coreclient.ErrTopicReset
+	}
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	var err error
+	switch {
+	case header.Reset != (update.Snapshot != nil):
+		err = coreclient.ErrResync
+	case update.Snapshot != nil:
+		err = sp.view.InstallPublicationSnapshot(*update.Snapshot, false)
+	default:
+		_, err = sp.view.ApplyPublication(update)
+	}
+	if err != nil {
+		if errors.Is(err, coreclient.ErrResync) {
+			return coreclient.ErrTopicReset
+		}
+		return err
+	}
+	if sp.link.changed != nil {
+		sp.link.changed(sp)
+	}
+	return nil
+}
+
+// decide answers one pending decision of an agent, as a shell does when the
+// person answers it.
+func (l *coreLink) decide(ctx context.Context, root string, decision *coreprotocol.DecisionRequest) error {
+	client, space, err := l.attach(ctx, root)
+	if err != nil {
+		return err
+	}
+	var result coreprotocol.DecisionResult
+	return client.Call(ctx, space, coreprotocol.Decide, decision, &result)
+}
+
+// quietLogger drops replica diagnostics; the core keeps its own log.
+type quietLogger struct{}
+
+func (quietLogger) Info(string, string, ...any)  {}
+func (quietLogger) Warn(string, string, ...any)  {}
+func (quietLogger) Error(string, string, ...any) {}
+func (quietLogger) Debug(string, string, ...any) {}
 
 // start opens the saved session id, or starts a new session whose main
 // agent uses account and model when id is empty. It returns the session and

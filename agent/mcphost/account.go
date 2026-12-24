@@ -298,7 +298,7 @@ func (a *account) callTool(ctx context.Context, request *mcp.CallToolRequest) (*
 		}
 		args = string(raw)
 	}
-	next := &call{id: c.nextCallID(), name: request.Params.Name, args: args, done: make(chan callResult, 1)}
+	next := &call{id: c.nextCallID(), name: request.Params.Name, args: args, done: make(chan callResult, 1), asks: make(chan *ask, 4)}
 	c.enqueue(next)
 	pickup := time.NewTimer(a.h.timing.pickupWait)
 	defer pickup.Stop()
@@ -306,6 +306,8 @@ func (a *account) callTool(ctx context.Context, request *mcp.CallToolRequest) (*
 		select {
 		case result := <-next.done:
 			return &mcp.CallToolResult{Content: result.content, IsError: result.failed}, nil
+		case pending := <-next.asks:
+			go a.elicit(ctx, request.Session, pending)
 		case <-pickup.C:
 			c.stale(next)
 		case <-ctx.Done():
