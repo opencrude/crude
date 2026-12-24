@@ -43,7 +43,7 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 		t.Fatal("find in files paint produced no non-empty cells")
 	}
 	painted := bufferText(buf)
-	for _, label := range []string{"needle", "a.go", "b.go", "matches"} {
+	for _, label := range []string{"needle", "a.go", "b.go", "2 in 2 files", "[ Open ]"} {
 		if !strings.Contains(painted, label) {
 			t.Fatalf("missing FIF label %q:\n%s", label, painted)
 		}
@@ -205,8 +205,10 @@ func TestFindInFilesFilterPaintsQueryAndStatusAcrossThemes(t *testing.T) {
 			if !strings.Contains(painted, "Search file names and contents") {
 				t.Fatalf("theme=%v size=%#v missing placeholder:\n%s", th == theme.DefaultLight(), size, painted)
 			}
-			if !strings.Contains(painted, "Open") || !strings.Contains(painted, "Close") {
-				t.Fatalf("theme=%v size=%#v missing action buttons:\n%s", th == theme.DefaultLight(), size, painted)
+			// Without a search there is nothing to open: the window says what
+			// to do. Its frame has Close.
+			if !strings.Contains(painted, "Find in ") || strings.Contains(painted, "Open") || strings.Contains(painted, "Close") {
+				t.Fatalf("theme=%v size=%#v before the first word:\n%s", th == theme.DefaultLight(), size, painted)
 			}
 		}
 	}
@@ -221,10 +223,14 @@ func TestFindInFilesClickClearCancelsPendingQuery(t *testing.T) {
 	r, _ := h.ScreenRect(QueryID)
 	buf := surface.NewCellBuffer(80, 24)
 	h.Paint(buf)
-	if buf.Get(r.X, r.Y).Char != '×' {
+	clearX := r.X + r.W - 1
+	for clearX > r.X && buf.Get(clearX, r.Y).Char != '×' {
+		clearX--
+	}
+	if clearX == r.X {
 		t.Fatal("search prompt did not change to clear")
 	}
-	res := h.Handle(tea.MouseClickMsg{X: r.X, Y: r.Y, Button: tea.MouseLeft})
+	res := h.Handle(tea.MouseClickMsg{X: clearX, Y: r.Y, Button: tea.MouseLeft})
 	if s.Query() != "" || h.Focused() != QueryID || res.Cmd == nil || s.Options() != before || s.HandleSearchDebounced(pending) != nil {
 		t.Fatal("clear must cancel the search without changing options or closing Find")
 	}
@@ -436,16 +442,17 @@ func TestFindInFilesDoubleClickActivatesAndSingleClickJustSelects(t *testing.T) 
 		Path: "/root/z.go", RelativePath: "z.go", Line: 9, LineText: "zed", NameOnly: true,
 	}}, nil, 1*time.Millisecond)
 
-	// The list starts at Y=2: row 0 is the z.go group header, row 1 (Y=3)
-	// is the match row.
-	first := host.Handle(tea.MouseClickMsg{X: 1, Y: 3, Button: tea.MouseLeft})
+	// Row 0 of the list is the z.go group header, row 1 is the match row.
+	host.Layout()
+	y := screen.list.Bounds().Y + 1
+	first := host.Handle(tea.MouseClickMsg{X: 4, Y: y, Button: tea.MouseLeft})
 	if first.Cmd != nil {
 		t.Fatalf("first click emitted command=%#v", first)
 	}
 	if screen.Selected() != 0 || screen.SelectedRowIsHeader() {
 		t.Fatalf("first click selected=%d header=%v", screen.Selected(), screen.SelectedRowIsHeader())
 	}
-	second := host.Handle(tea.MouseClickMsg{X: 1, Y: 3, Button: tea.MouseLeft})
+	second := host.Handle(tea.MouseClickMsg{X: 4, Y: y, Button: tea.MouseLeft})
 	if second.Cmd == nil {
 		t.Fatal("second click should emit a command")
 	}
@@ -483,55 +490,68 @@ func TestFindInFilesStatusUpdatesFromResults(t *testing.T) {
 		{Path: "/root/a.go", RelativePath: "a.go", Line: 2, LineText: "b", NameOnly: true},
 		{Path: "/root/b.go", RelativePath: "b.go", Line: 3, LineText: "c", NameOnly: true},
 	}, nil, 7*time.Millisecond)
-	if !strings.Contains(screen.status.Text(), "3 matches") {
-		t.Fatalf("status=%q", screen.status.Text())
-	}
-	if !strings.Contains(screen.status.Text(), "2 files") {
+	if screen.status.Text() != "3 in 2 files" {
 		t.Fatalf("status=%q", screen.status.Text())
 	}
 }
 
+// The results and the preview share the window. The preview names its file and
+// opens it; a drag of the line between them moves the border.
 func TestFindInFilesLayoutAllocatesListAndPreviewRectangles(t *testing.T) {
-	th := theme.DefaultDark()
-	screen := New(th)
-	component := ui.NewComponentWidget(th, screen, 80, 24)
-	screen.SetFocusHandler(component.Focus)
-	host := component.Host()
-	host.Resize(80, 24)
+	screen, host := groupedHost(t)
 	host.Layout()
-	if screen.list.Bounds().Empty() {
-		t.Fatal("list should receive a non-empty rectangle")
+	list, divider, preview := screen.list.Bounds(), screen.divider.Bounds(), screen.preview.Bounds()
+	if list.Empty() || divider.Y != list.Y+list.H || screen.previewHead.Y != divider.Y+1 || preview.Y != divider.Y+2 || preview.Y+preview.H != 24 {
+		t.Fatalf("list %+v, divider %+v, head %+v, preview %+v", list, divider, screen.previewHead, preview)
 	}
-	if screen.preview.Bounds().Empty() {
-		t.Fatal("preview should receive a non-empty rectangle when window is tall enough")
+	if open := screen.actions.Bounds(); open.Y != screen.previewHead.Y || open.X+open.W != preview.X+preview.W {
+		t.Fatalf("Open stands at %+v", open)
 	}
-	if screen.actions.Bounds().Empty() {
-		t.Fatal("actions should receive a non-empty rectangle")
-	}
-	if screen.divider == nil || screen.divider.Bounds().Empty() {
-		t.Fatal("results/preview split should mount a divider")
-	}
-	if screen.preview.Bounds().Y <= screen.list.Bounds().Y+screen.list.Bounds().H {
-		t.Fatal("preview should start below the list and divider")
-	}
-}
-
-func TestFindInFilesSplitDividerDragResizesResults(t *testing.T) {
-	screen, host := searchHost(t)
-	startH := screen.list.Bounds().H
-	div := screen.divider.Bounds()
-	if div.Empty() {
-		t.Fatal("divider bounds empty")
-	}
-	clickY := div.Y
-	res := host.Handle(tea.MouseClickMsg{X: 10, Y: clickY, Button: tea.MouseLeft})
+	res := host.Handle(tea.MouseClickMsg{X: 10, Y: divider.Y, Button: tea.MouseLeft})
 	if !res.Handled || !host.HasPointerCapture() {
 		t.Fatalf("click divider: handled=%v capture=%v", res.Handled, host.HasPointerCapture())
 	}
-	host.Handle(tea.MouseMotionMsg{X: 10, Y: clickY + 3, Button: tea.MouseLeft})
+	host.Handle(tea.MouseMotionMsg{X: 10, Y: divider.Y + 3, Button: tea.MouseLeft})
 	host.Layout()
-	if screen.list.Bounds().H != startH+3 {
-		t.Fatalf("after +3 drag list H=%d want %d", screen.list.Bounds().H, startH+3)
+	if got := screen.list.Bounds().H; got != list.H+3 {
+		t.Fatalf("after a drag of 3 rows the list has %d rows, want %d", got, list.H+3)
+	}
+}
+
+// Go to File starts with the recent files, ready to open, and comes back to
+// them when the text is empty again.
+func TestGoToFileStartsWithRecentFiles(t *testing.T) {
+	screen, host := searchHost(t)
+	screen.SetMode(ModeFiles)
+	screen.SetRecent([]fileio.ProjectSearchMatch{
+		{Path: "/root/api/server.go", RelativePath: "api/server.go", NameOnly: true},
+		{Path: "/root/main.go", RelativePath: "main.go", NameOnly: true},
+	})
+	show := func() string {
+		host.Layout()
+		buf := surface.NewCellBuffer(80, 24)
+		host.Paint(buf)
+		return bufferText(buf)
+	}
+	if text := show(); !strings.Contains(text, "Recent files") || !strings.Contains(text, "server.go  api") || !strings.Contains(text, "main.go") {
+		t.Fatalf("the recent files:\n%s", text)
+	}
+	if msg, ok := screen.openSelected()().(OpenMsg); !ok || msg.Match.Path != "/root/api/server.go" {
+		t.Fatalf("Enter opens %+v", msg)
+	}
+	host.Handle(tea.PasteMsg{Content: "ma"})
+	if text := show(); strings.Contains(text, "Recent files") || len(screen.Results()) != 0 {
+		t.Fatalf("a search kept the recent files:\n%s", text)
+	}
+	screen.ApplySearchResults(screen.Generation(), nil, nil, 0)
+	if text := show(); !strings.Contains(text, "No matches") {
+		t.Fatalf("no match:\n%s", text)
+	}
+	for range 2 {
+		host.Handle(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	if text := show(); !strings.Contains(text, "Recent files") || screen.Selected() != 0 {
+		t.Fatalf("an empty search did not bring them back:\n%s", text)
 	}
 }
 
@@ -545,6 +565,7 @@ func searchHost(t *testing.T) (*Screen, *ui.Host) {
 	host.Resize(80, 24)
 	host.Layout()
 	screen.SetFocusHandler(component.Focus)
+	screen.SetLayoutHandler(host.MarkLayout)
 	screen.FocusQuery()
 	return screen, host
 }
@@ -597,16 +618,16 @@ func TestReplaceInFilesLayoutShowsReplaceRowAndButtons(t *testing.T) {
 	if screen.replaceField.Bounds().Empty() || screen.replaceActions.Bounds().Empty() {
 		t.Fatal("replace row should be laid out")
 	}
-	if screen.replaceField.Bounds().Y != 1 {
-		t.Fatalf("replace row Y=%d want 1", screen.replaceField.Bounds().Y)
-	}
-	if screen.list.Bounds().Y < 3 {
-		t.Fatalf("list Y=%d should sit below replace+status", screen.list.Bounds().Y)
+	// The replacement stands below the text it replaces, with its buttons below
+	// the filters.
+	if query, replace := screen.queryBox, screen.replaceBox; replace.X != query.X || replace.W != query.W || replace.Y != query.Y+2 ||
+		screen.replaceActions.Bounds().X != screen.caseToggle.Bounds().X {
+		t.Fatalf("query %+v, replacement %+v, buttons at %d", query, replace, screen.replaceActions.Bounds().X)
 	}
 	buf := surface.NewCellBuffer(80, 24)
 	host.Paint(buf)
 	painted := bufferText(buf)
-	for _, label := range []string{"Replace with", "Replace", "All", "Open", "Close"} {
+	for _, label := range []string{"Replace with", "[ Replace ]", "[ Replace all… ]"} {
 		if !strings.Contains(painted, label) {
 			t.Fatalf("missing %q:\n%s", label, painted)
 		}

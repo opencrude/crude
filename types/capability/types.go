@@ -557,13 +557,13 @@ const (
 func DefaultSources() map[string]SourceConfig {
 	return map[string]SourceConfig{
 		AnthropicSkillsSourceID: {
-			ID: AnthropicSkillsSourceID, Name: "Anthropic Skills (pinned)",
+			ID: AnthropicSkillsSourceID, Name: "Anthropic Skills",
 			Kind: "repository", Location: "https://github.com/anthropics/skills",
 			Revision: AnthropicSkillsPinnedRevision, Trusted: true, Builtin: true,
 			Scope: ScopeApplication,
 		},
 		OfficialMCPRegistrySourceID: {
-			ID: OfficialMCPRegistrySourceID, Name: "Official MCP Registry (preview)",
+			ID: OfficialMCPRegistrySourceID, Name: "Official MCP Registry",
 			Kind: "registry", Location: "https://registry.modelcontextprotocol.io/v0/servers",
 			Trusted: true, Builtin: true, Scope: ScopeApplication,
 		},

@@ -144,6 +144,7 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	if len(paths) == 0 || m.Win == nil || m.editor.buffers == nil || !m.Win.HasGroup(group) {
 		return nil
 	}
+	m.places.phone.opening = true
 	msg := paneFilesOpenedMsg{seq: m.panes.fileOpenSeq, generation: m.workspaces.switchGen.Load(), configGeneration: m.editor.configGeneration, manager: m.editor.buffers,
 		win: m.Win, group: group, initiated: m.Win.ActiveGroup()}
 	if tab := m.Win.ActiveTab(); tab != nil {
@@ -320,6 +321,7 @@ func (m *App) createPaneUntitled(group window.GroupID) tea.Cmd {
 }
 
 func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
+	m.places.phone.opening = false
 	if a := msg.attachment; a != nil {
 		if !m.ownsAttachmentOpen(a) {
 			return releasePaneDocuments(msg)
@@ -566,6 +568,9 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			}
 			opened = true
 		}
+	}
+	if opened && foreground && !msg.restoring {
+		m.leaveCompactNavigator() // the list stayed until the file was ready
 	}
 	if len(failures) > 0 {
 		title := "Could not open the file"

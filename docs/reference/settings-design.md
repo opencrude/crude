@@ -23,7 +23,10 @@ placement uses the main content background.
 
 With **Open Settings in → Window**, one modal frame names the active page.
 Put search and the category list on the left and the selected form on the right.
-Align the first content row with search. The scope row sets the page's bottom edge.
+Align the first content row with search and both panes at the bottom.
+Leave at least one row above and below the window when space permits.
+Keep one blank row between category groups even when the window scrolls.
+The shell sidebar can close these gaps on short screens.
 Leave exactly one empty row after a page title or breadcrumb, including
 before in-page tabs. Back goes up one level, never to a sibling or another
 category. Hide it when unavailable. Align the plain Back arrow with the first
@@ -32,8 +35,8 @@ use the shell arrows. On a phone, Back leads the header when viewing a detail.
 The divider adjusts their widths. Do not show page tabs or a category popover. In-page tabs still work. In
 compact windows, **Categories** returns from the form to the same navigator.
 
-- **Scope:** one Application / Workspace switch below search in the shell
-  sidebar, or fixed at the bottom of the window's category list. It changes
+- **Scope:** one Application / Workspace switch below search in both the
+  shell sidebar and the window. It changes
   all open pages in place. Accounts always belong to the application.
   Workspace pages name the workspace. In Application, a pencil or `W`
   marks a page with workspace choices.
@@ -214,7 +217,7 @@ draft and in Find, but not in focus traversal. Show the first hidden error with
 its field name. Find and validation reveal the setting they focus.
 
 The Model tab keeps the account, model, thinking and speed visible. Group
-**Model limits and attachments**, **Context compaction** and **Response sampling**
+**Model limits and attachments**, **Long chats** and **Style of the answers**
 by purpose. Memory Agent also has **Memory ranking**, including its switch.
 Account editors use **Server and authentication**, **API requests** and
 **Timeouts and retries**. Language Tools keeps both JSON fields under
@@ -241,12 +244,13 @@ screens keep names and put additional details below the table. Browsing a
 certificate never applies it. File rows lead to the shared single-file picker.
 
 **Pair a device** sits at the bottom left of Access. Its breadcrumb detail
-replaces the tabs and settings, not the Access draft. Show the remaining time
-and selectable link beside a complete QR code. Stack the code below the facts
-only when it fits. Never scroll through a partial code. Keep **Copy link** and
-**Stop pairing** in the footer. Show the host emoji on the line after the
-grouped identity. A request replaces the link and QR code with the comparison.
-Keep each decision beside the device and its seven-symbol code.
+replaces the tabs and settings, not the Access draft. Show the remaining time,
+**Copy link** and **Cancel**. Show the complete QR code only when it fits.
+Keep the selectable link and host identity in **Details**. A request replaces
+the link and QR code with one device, its four pictures and both decisions.
+Start each new comparison on no button, even when the request was waiting
+before the page opened. Never transfer keyboard focus from **Copy link** to
+**They match**.
 
 **Remove…** on Paired devices reviews checked devices in table order, or the
 cursor device when nothing is checked. An unmarked row menu still targets

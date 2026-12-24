@@ -10,6 +10,7 @@ import (
 
 	"crude/internal/testpdf"
 	"crude/tui/theme"
+	"crude/tui/ui"
 )
 
 // inkBook shows a page with one line of text and room to draw.
@@ -49,8 +50,8 @@ func TestInkStrokesJoinOneDrawingAndEraseApart(t *testing.T) {
 	before := s.viewport.H
 	h.key("d")
 	h.host.Layout()
-	if !s.ink.on || s.viewport.H != before-3 || !strings.Contains(screenText(h.paint()), "Pen · Red") {
-		t.Fatalf("the palette did not open: %+v\n%s", s.viewport, screenText(h.paint()))
+	if !s.ink.on || s.viewport.H != before-3 {
+		t.Fatalf("the palette did not open: %+v", s.viewport)
 	}
 	h.stroke([2]float64{100, 300}, [2]float64{200, 330}, [2]float64{300, 300})
 	h.key("6")
@@ -126,10 +127,12 @@ func TestMarkerHighlightsWordsAndDrawsElsewhere(t *testing.T) {
 }
 
 func TestInkPaletteFitsEveryPane(t *testing.T) {
+	// A narrow pane has the pen, marker, shapes, eraser, colors and widths.
 	for _, tc := range []struct{ w, h, rows, shown int }{
 		{120, 60, 3, int(inkTools) + theme.InkCount + 3 + 4},
-		{52, 40, 5, int(inkTools) + theme.InkCount + 3 + 4},
-		{50, 12, 1, int(inkTools) + 2 + 4},
+		{52, 40, 3, 4 + 2 + 4},
+		{50, 12, 1, 4 + 2 + 4},
+		{30, 30, 3, 4 + 2 + 2},
 	} {
 		h := inkBook(t, tc.w, tc.h)
 		before := h.s.viewport.H
@@ -154,16 +157,99 @@ func TestInkPaletteFitsEveryPane(t *testing.T) {
 		if before-h.s.viewport.H != tc.rows || shown != tc.shown {
 			t.Fatalf("%dx%d: %d rows and %d controls, want %d and %d", tc.w, tc.h, before-h.s.viewport.H, shown, tc.rows, tc.shown)
 		}
-		// Each control answers a click where it stands.
-		for _, c := range h.s.ink.controls {
-			if r := c.Bounds(); !r.Empty() && c.part == partTool && c.index == int(inkBox) {
-				h.mouse([2]int{r.X + 1, r.Y}, "press")
-				h.mouse([2]int{r.X + 1, r.Y}, "release")
+		// Each control answers a click where it stands. The shapes of a
+		// narrow pane open above its bar and close with the choice.
+		click := func(part inkPart, index int) {
+			for _, c := range h.s.ink.controls {
+				if r := c.Bounds(); !r.Empty() && c.part == part && c.index == index {
+					h.mouse([2]int{r.X + 1, r.Y}, "press")
+					h.mouse([2]int{r.X + 1, r.Y}, "release")
+					h.host.Layout()
+					return
+				}
+			}
+			t.Fatalf("%dx%d: no control %d %d", tc.w, tc.h, part, index)
+		}
+		if closed := h.s.viewport.H; tc.w < 100 {
+			click(partShapes, 0)
+			if h.s.viewport.H != closed-tc.rows {
+				t.Fatalf("%dx%d: the shapes did not open", tc.w, tc.h)
 			}
 		}
-		if h.s.ink.tool != inkBox {
+		click(partTool, int(inkBox))
+		if h.s.ink.tool != inkBox || h.s.ink.open != partNone || before-h.s.viewport.H != tc.rows {
 			t.Fatalf("%dx%d: a click did not choose the box", tc.w, tc.h)
 		}
+	}
+}
+
+// A terminal with pictures shows the palette as one. Each choice shows at
+// once, and the picture before it stays until the new one is drawn.
+func TestInkPaletteIsAPicture(t *testing.T) {
+	h := inkBook(t, 120, 40)
+	s := h.s
+	h.key("d")
+	h.host.Layout()
+	placed := func() (uint32, bool) {
+		h.paint()
+		palette, ok := s.inkPlacement()
+		if !ok {
+			return 0, false
+		}
+		for _, p := range s.AppendImagePlacements(nil) {
+			if p.Image.ID() == palette.Image.ID() {
+				return p.Image.ID(), true
+			}
+		}
+		t.Fatal("the picture on screen has no placement")
+		return 0, false
+	}
+	var pen uint32
+	h.until("the palette's picture", func() (ok bool) { pen, ok = placed(); return ok })
+	h.key("e")
+	if id, ok := placed(); !ok || id != pen {
+		t.Fatal("the palette went blank while the next picture was drawn")
+	}
+	h.until("the eraser's picture", func() bool { id, _ := placed(); return id != pen })
+	h.key("p")
+	if id, _ := placed(); id != pen {
+		t.Fatal("a look that was drawn before was drawn again")
+	}
+	// A terminal without pictures gets glyphs.
+	s.SetImageGraphics(tea.ImageNone, 0, 0)
+	h.host.Layout()
+	if text := screenText(h.paint()); !strings.Contains(text, "▟▙") {
+		t.Fatalf("no crayons:\n%s", text)
+	}
+}
+
+// A finger draws where it is, not where its cell is, and a second finger that
+// comes to move the page drops the stroke.
+func TestFingerDrawsInsideCells(t *testing.T) {
+	h := inkBook(t, 80, 40)
+	s := h.s
+	if s.TouchDraws() {
+		t.Fatal("a finger draws without the pen")
+	}
+	h.key("d")
+	h.host.Layout()
+	v := s.viewport
+	at := func(step ui.DrawStep, x, y float64) { s.TouchDraw(float64(v.X)+x, float64(v.Y)+y, step) }
+	at(ui.DrawStart, 20.1, 20.2)
+	for i := range 9 {
+		at(ui.DrawMove, 20.2+.1*float64(i), 20.2)
+	}
+	if got := len(s.ink.live.Points); got != 10 {
+		t.Fatalf("ten places in one cell are %d points", got)
+	}
+	at(ui.DrawCancel, 21, 20.2)
+	if s.ink.live != nil || s.ink.shown != nil || len(s.notes.items) != 0 {
+		t.Fatal("a second finger kept the stroke")
+	}
+	at(ui.DrawStart, 20.1, 20.2)
+	at(ui.DrawEnd, 20.1, 20.2)
+	if got := s.notes.items; len(got) != 1 || len(got[0].Ink) != 1 {
+		t.Fatalf("a tap made no dot: %+v", got)
 	}
 }
 

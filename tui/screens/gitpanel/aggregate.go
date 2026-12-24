@@ -352,7 +352,7 @@ func (list *allChangesList) toggleCheck(index int) ui.EventResult {
 	}
 	list.selected, list.lastRow = index, -1
 	list.owner.syncSelection()
-	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus}
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus | ui.InvalidateLayout}
 }
 
 func (list *allChangesList) toggleGroup(index int) ui.EventResult {
@@ -384,22 +384,25 @@ func (list *allChangesList) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 
 func (list *allChangesList) rowWidth() int { return list.Bounds().W - list.bar.Bounds().W }
 
-// rowAction is Discard for a working change, on the same cells as the
+// rowActions are the actions of a change, on the same cells as in the
 // single-repository list so the two scopes keep their controls in place.
-func (list *allChangesList) rowAction(index int) ui.RowButton {
+func (list *allChangesList) rowActions(index int) []ui.RowButton {
 	item := list.entries[index]
-	if item.header || item.change.Area != gitrepo.AreaWorking || list.groups[item.group].Stale {
-		return ui.RowButton{}
+	if item.header || item.change.Area == gitrepo.AreaConflict || list.groups[item.group].Stale {
+		return nil
 	}
-	action := list.owner.discardButton(ActionDiscardRepositoryChange)
-	track := ui.Rect{X: list.Bounds().W - ui.ScrollbarWidth, W: ui.ScrollbarWidth}
-	w := ui.ButtonWidth(action.Label)
-	x := list.bar.PointerHitBounds(track).X - w - 1
-	if x < changeTextX+4 {
-		return ui.RowButton{}
+	stage := ui.RowButton{Action: ActionStageRepositories, Label: "Stage", Variant: ui.VariantSecondary}
+	switch item.change.Area {
+	case gitrepo.AreaStaged:
+		stage.Action, stage.Label = ActionUnstageRepositories, "Unstage"
+	case gitrepo.AreaWorking:
+		return list.owner.placeRowActions(list.Bounds().W, list.bar, stage, list.owner.discardButton(ActionDiscardRepositoryChange))
 	}
-	action.Rect = ui.Rect{X: x, W: w, H: 1}
-	return action
+	return list.owner.placeRowActions(list.Bounds().W, list.bar, stage)
+}
+
+func (list *allChangesList) actionsShown(index int) bool {
+	return index == list.selected || list.hovered && index == list.hover
 }
 
 func (list *allChangesList) checkbox(item allEntry) ui.RowCheckbox {
@@ -458,10 +461,13 @@ func (list *allChangesList) paintRow(buf *surface.CellBuffer, x, y, width, index
 		state = ui.StateHovered
 	}
 	fill, ink, muted := paintRowFrame(buf, x, y, width, tokens, state)
-	action := list.rowAction(index)
+	var actions []ui.RowButton
+	if list.actionsShown(index) {
+		actions = list.rowActions(index)
+	}
 	limit := width
-	if !action.Empty() {
-		limit = action.X - 1
+	if len(actions) > 0 {
+		limit = actions[0].X - 1
 	}
 	box := list.checkbox(item)
 	role := ui.ColorMuted
@@ -487,7 +493,7 @@ func (list *allChangesList) paintRow(buf *surface.CellBuffer, x, y, width, index
 	}
 	code := item.change.Code
 	buf.WriteString(x+changeCodeX, y, rendering.TruncateVisual(code, min(2, max(0, width-changeCodeX)), ""), tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
-	if item.change.Area == gitrepo.AreaStaged && action.Empty() {
+	if item.change.Area == gitrepo.AreaStaged && len(actions) == 0 {
 		if label := "Staged"; rendering.VisibleWidth(label)+changeTextX+12 <= limit {
 			limit -= rendering.VisibleWidth(label) + 1
 			buf.WriteString(x+limit+1, y, label, muted, fill, 0)
@@ -511,7 +517,7 @@ func (list *allChangesList) paintRow(buf *surface.CellBuffer, x, y, width, index
 	if dir != "" && col < limit {
 		buf.WriteString(x+col, y, rendering.TruncateVisual(dir, limit-col, "…"), muted, fill, 0)
 	}
-	if !action.Empty() && (hovered || index == list.selected) {
+	for _, action := range actions {
 		action.Paint(buf, x, y, tokens, fill, ui.ResolveControlState(false, false, false, false, hovered && action.ActionAt(list.hoverX, 0) != ""))
 	}
 }
@@ -523,6 +529,8 @@ func (list *allChangesList) intent(id string, index int) *ui.Action {
 	switch id {
 	case ActionDiscardRepositoryChange:
 		return &ui.Action{ID: id, Payload: RepositoryChangeSet{Root: root, Changes: []gitrepo.Change{item.change}}}
+	case ActionStageRepositories, ActionUnstageRepositories:
+		return &ui.Action{ID: id, Payload: []RepositoryChangeSet{{Root: root, Changes: []gitrepo.Change{item.change}}}}
 	case ActionOpenFile:
 		return &ui.Action{ID: id, Payload: item.change}
 	}
@@ -546,12 +554,7 @@ func (list *allChangesList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRe
 		}
 		return ui.EventResult{Handled: true}
 	case ui.EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			list.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			list.scroll.ScrollBy(3)
-		}
+		list.scroll.ScrollBy(evt.WheelDelta())
 		return paint
 	case ui.EventMouseClick:
 		if evt.MouseClick.Button != tea.MouseLeft {
@@ -565,10 +568,12 @@ func (list *allChangesList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRe
 		if list.checkbox(list.entries[index]).Contains(ctx.LocalX, 0) {
 			return list.toggleCheck(index)
 		}
-		if index == list.selected || list.hovered && index == list.hover {
-			if id := list.rowAction(index).ActionAt(ctx.LocalX, 0); id != "" {
-				paint.Action = list.intent(id, index)
-				return paint
+		if list.actionsShown(index) {
+			for _, action := range list.rowActions(index) {
+				if id := action.ActionAt(ctx.LocalX, 0); id != "" {
+					paint.Action = list.intent(id, index)
+					return paint
+				}
 			}
 		}
 		if list.entries[index].header {

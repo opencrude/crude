@@ -37,6 +37,7 @@ type AskRequest struct {
 	Page   int // from one
 	Area   Area
 	Text   string
+	Marked bool // the user marked Area; without it, Area is what the view shows
 }
 
 // asking is a part that the user is marking: from its first cell to the
@@ -49,10 +50,18 @@ type asking struct {
 	first, to pdfdoc.Box
 }
 
-// ask sends the selection, or lets the user mark a part of the page.
+// Ask asks about the selected text, or lets the user mark a part of the page.
+func (s *Screen) Ask(task AskTask) ui.EventResult { return s.ask(task) }
+
 func (s *Screen) ask(task AskTask) ui.EventResult {
 	if s.doc == nil || len(s.layout.pages) == 0 || s.editing != nil {
 		return painted
+	}
+	if s.placing == askArea {
+		s.stopPlacing() // the command again ends it
+		s.notice = ""
+		s.refreshStatus()
+		return noteLayoutResult()
 	}
 	if text := s.selectedText(); text != "" {
 		page, area := s.layout.currentPage(s.scrollY)+1, Area{}
@@ -62,7 +71,7 @@ func (s *Screen) ask(task AskTask) ui.EventResult {
 		return s.send(AskRequest{Target: s, Task: task, Page: page, Area: area, Text: text})
 	}
 	s.stopPlacing()
-	s.finding, s.jumping, s.outlineOpen, s.hand = false, false, false, false
+	s.jumping, s.outlineOpen, s.hand = false, false, false
 	s.placing = askArea
 	s.asking.task = task
 	s.reading.choice = pageImage
@@ -151,26 +160,23 @@ func (s *Screen) askEnd() ui.EventResult {
 		s.refreshStatus()
 		return painted
 	}
-	return s.send(AskRequest{Target: s, Task: a.task, Page: a.page + 1, Area: boxArea(a.to)})
+	return s.send(AskRequest{Target: s, Task: a.task, Page: a.page + 1, Area: boxArea(a.to), Marked: true})
 }
 
 // askNote asks about an annotation, such as an answer on the page.
 func (s *Screen) askNote(n *annotation) {
-	s.queued = s.send(AskRequest{Target: s, Page: n.Page + 1, Area: n.area()}).Action
+	s.queued = s.send(AskRequest{Target: s, Page: n.Page + 1, Area: n.area(), Marked: true}).Action
 }
 
 // askFrom starts a question from the menu, which has no event to answer.
 func (s *Screen) askFrom(task AskTask) { s.queued = s.ask(task).Action }
 
-// TakeAsk returns a question that a menu item asked, once.
-func (s *Screen) TakeAsk() (AskRequest, bool) {
+// TakeAction returns what a menu command asks of the shell, once: a question,
+// or the Find window.
+func (s *Screen) TakeAction() *ui.Action {
 	action := s.queued
 	s.queued = nil
-	if action == nil {
-		return AskRequest{}, false
-	}
-	req, ok := action.Payload.(AskRequest)
-	return req, ok
+	return action
 }
 
 // stopPlacing ends whatever the pointer was about to place or mark.

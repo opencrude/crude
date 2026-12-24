@@ -239,12 +239,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		s.selection.dragging = false
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	case ui.EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			scroll.ScrollBy(3)
-		}
+		scroll.ScrollBy(evt.WheelDelta())
 	case ui.EventKey:
 		if ui.IsCopyChord(evt.Key) {
 			if s.selection.hasRange() {

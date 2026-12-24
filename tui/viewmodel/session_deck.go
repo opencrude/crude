@@ -116,7 +116,7 @@ type sessionSettingsSaveResultMsg struct {
 func sessionSettingsPanel(screen *sessionsettings.Screen) ui.PanelEntry {
 	return ui.PanelEntry{
 		ID: sessionSettingsPanelID, Title: "Session Settings", Content: screen, FocusID: screen.InitialFocus(),
-		Closable: true, Policy: ui.PanelInteractive, PreferredHeight: 12,
+		Closable: true, Policy: ui.PanelInteractive, PreferredHeight: 12, PhonePage: true,
 	}
 }
 

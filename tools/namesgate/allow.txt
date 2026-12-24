@@ -44,6 +44,8 @@ workspace/localhistory/retention.go	.json	Local History's own metadata files.
 workspace/localhistory/snapshot.go	.json	Local History's own metadata files.
 workspace/localhistory/store.go	.json	Local History's own metadata files.
 agent/mcpclient/oauth.go	.json	MCP OAuth token file.
+agent/worktree/evidence.go	.json	Managed execution archive.
+agent/worktree/format.go	.json	Managed execution records.
 agent/worktree/service.go	.json	Managed execution records.
 agent/provider/mime.go	.svg	Image MIME type for model attachments.
 agent/safety/command_checker.go	.bash_login	Safety rule: commands that write shell startup files.

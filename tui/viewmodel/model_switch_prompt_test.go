@@ -84,12 +84,12 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 		t.Fatal("a request was sent before the user chose")
 	}
 	paint := two.app.View().RenderContent()
-	for _, want := range []string{"test-model-b", "Compact", "Keep context", "Do not ask again", "Cancel"} {
+	for _, want := range []string{"test-model-b", "Send a summary", "Send the whole chat", "Do not ask again", "Cancel"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("missing %q in model switch dialog", want)
 		}
 	}
-	press('k')
+	press('w')
 	if !inline(two.app) || len(requests) != 0 {
 		t.Fatal("an unfocused choice answered the model switch")
 	}
@@ -102,12 +102,12 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 	if !strings.Contains(two.app.View().RenderContent(), "[x] Do not ask again") {
 		t.Fatal("keyboard did not select Do not ask again in the deck")
 	}
-	press('k')
+	press('w')
 	if !inline(two.app) || len(requests) != 0 {
 		t.Fatal("a choice key answered from the checkbox")
 	}
 	press(tea.KeyTab) // Do not ask again -> choices
-	_, cmd := two.app.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
+	_, cmd := two.app.Update(tea.KeyPressMsg{Code: 'w', Text: "w"})
 	runAppCommand(t, two.app, cmd)
 	if two.app.issues.owner != nil {
 		t.Fatalf("model switch decision failed: %+v", two.app.issues.owner.screen.Issue())
@@ -115,10 +115,10 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 	await("test-model-b")
 	saved, _ := owner.ReadStartupSettings(t.Context())
 	if saved.UI.ModelSwitchContext != setting.ModelSwitchKeep {
-		t.Fatal("Keep context did not persist")
+		t.Fatal("Send the whole chat did not persist")
 	}
 	if len(requests) != 1 {
-		t.Fatalf("wrong number of requests after Keep context: %d", len(requests))
+		t.Fatalf("wrong number of requests after Send the whole chat: %d", len(requests))
 	}
 	b := <-requests
 	for _, want := range []string{"Keep the first prompt and answer verbatim", "Exact answer from test-model", "Continue with B"} {
@@ -134,7 +134,7 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 	send("Continue with C")
 	await("test-model-c")
 	if len(requests) != 1 || compactions.Load() != 0 || len(one.app.agents.prompts) != 0 || len(two.app.agents.prompts) != 0 {
-		t.Fatal("remembered Keep context prompted or compacted again")
+		t.Fatal("the remembered choice prompted or compacted again")
 	}
 	c := <-requests
 	if !strings.Contains(string(c.Raw), "Exact answer from test-model-b") {

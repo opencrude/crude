@@ -188,13 +188,19 @@ func CompactWidth(width int) bool { return width > 0 && width <= compactWidthLim
 
 // LayoutContext is passed to Measure/Layout.
 type LayoutContext struct {
-	Theme     *theme.Theme
-	Compact   bool // derived from the shell viewport, never a pane or list width
-	DockInset int  // symmetric margin outside the bottom panel's content
+	Theme *theme.Theme
+	// Compact shows one surface at a time: a narrow shell viewport, never a
+	// pane or list width, or a phone on its side.
+	Compact   bool
+	DockInset int // symmetric margin outside the content of a bottom panel or a phone sheet
 	// Touch means a finger points (Host.SetCoarsePointer). Keyboard hint
 	// rows take no room then: a finger has no shortcut keys.
 	Touch bool
 }
+
+// Phone reports the phone layout: a finger on a compact screen. Every screen
+// asks it, so they all change together.
+func (ctx LayoutContext) Phone() bool { return ctx.Touch && ctx.Compact }
 
 // DockRule gives a panel-wide separator its offset and full width.
 func (ctx LayoutContext) DockRule(width int) (int, int) {
@@ -210,7 +216,12 @@ type PaintContext struct {
 	// Images is how the terminal draws pictures. A component that paints
 	// placeholders keeps the graphics it painted with for its placements.
 	Images ImageGraphics
+	// CaretHidden is a phone without its keyboard (Host.SetCaretHidden).
+	CaretHidden bool
 }
+
+// Caret reports whether a focused text control shows its caret.
+func (ctx PaintContext) Caret() bool { return ctx.Focused && !ctx.CaretHidden }
 
 // EventContext is passed to Handle.
 type EventContext struct {
@@ -298,6 +309,38 @@ type PointerHitBoundsProvider interface {
 // touch viewer shows its on-screen keyboard for it (Host.FocusAcceptsText).
 type TextEntry interface {
 	AcceptsText() bool
+}
+
+// TakesText reports whether c takes typed text now: a TextEntry that says
+// so, or a control whose text editor (TextClipboardTargetIn) is editable,
+// such as a search or form field. It is the one rule a touch viewer uses
+// to show its on-screen keyboard.
+func TakesText(c Component) bool {
+	if entry, ok := c.(TextEntry); ok {
+		return entry.AcceptsText()
+	}
+	target := TextClipboardTargetIn(c)
+	return target != nil && target.TextEditable()
+}
+
+// SoftKeyboard is the on-screen keyboard that suits what a control takes.
+type SoftKeyboard uint8
+
+const (
+	// KeyboardProse is the usual keyboard: a message, a search, a name.
+	KeyboardProse SoftKeyboard = iota
+	// KeyboardCode adds Esc, Tab, Ctrl and the arrow keys, for code or a
+	// terminal.
+	KeyboardCode
+	// KeyboardNumber has the digits, for a number field.
+	KeyboardNumber
+)
+
+// KeyboardEntry is a TextEntry that names its on-screen keyboard. Every
+// other TextEntry takes prose.
+type KeyboardEntry interface {
+	TextEntry
+	SoftKeyboard() SoftKeyboard
 }
 
 // TouchTarget is a control that a touch press may reach from nearby empty

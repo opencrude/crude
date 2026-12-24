@@ -14,6 +14,31 @@ import (
 
 const kernelSetupOverlay ui.OverlayID = "notebook-setup"
 
+const kernelRestartOverlay ui.OverlayID = "notebook-restart"
+
+// confirmKernelRestart asks before a restart takes the variables of a kernel.
+func (m *App) confirmKernelRestart(nb *notebookview.Screen, runAll bool, restart func()) {
+	question, detail := "Restart the kernel?", "The kernel forgets all variables. The cells and their outputs stay."
+	if runAll {
+		question, detail = "Restart the kernel and run all cells?", "The kernel forgets all variables. Then every cell runs again."
+	}
+	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
+		Title: "Restart kernel", Question: question, Detail: detail,
+		Severity: ui.ConfirmPromptWarning, Width: min(62, max(36, m.width-4)),
+		Buttons: []ui.ConfirmButtonSpec{
+			{Label: "Restart", ActionID: ui.ConfirmActionYes},
+			{Label: "Cancel", ActionID: ui.ConfirmActionCancel},
+		},
+	})
+	m.openOneShotConfirm(kernelRestartOverlay, frame, func(index int) tea.Cmd {
+		if index == 0 && nb == m.activeNotebook() {
+			restart()
+			m.markNotebookChanged(nb)
+		}
+		return nil
+	})
+}
+
 func (m *App) configureKernel(nb *notebookview.Screen, action notebookview.KernelAction) {
 	ws, path := m.ws, nb.Path()
 	current := func() bool {

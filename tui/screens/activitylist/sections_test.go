@@ -112,14 +112,26 @@ func TestNewAgentAboveCollapsedSections(t *testing.T) {
 		host.Focus(FilterID)
 		buf := paintFrame(host, accordionW, accordionH)
 		rows := paintedRows(buf)
-		commandHeight := 1
 		if touch {
-			commandHeight = 2
+			// A phone floats New Agent at the bottom right, over the list,
+			// where the thumb reaches it; the sections start at the top.
+			top := s.listTopRow(s.Bounds())
+			fab := findRow(t, rows, "New Agent")
+			current, previous := findRow(t, rows, "Current agents"), findRow(t, rows, "Previous agents")
+			if fab < accordionH-1-ui.PhoneTargetRows || current < top || current > top+2 || previous <= current || previous >= fab {
+				t.Fatalf("touch: floating command and headers:\n%s", strings.Join(rows, "\n"))
+			}
+			res := host.Handle(tea.MouseClickMsg{X: accordionW - ui.PhoneMargin - 3, Y: fab, Button: tea.MouseLeft})
+			if res.Action == nil || res.Action.ID != ActionActivate || res.Action.Payload.(ui.ListItem).ID != "agent.new" {
+				t.Fatalf("touch: press on New Agent: %+v", res.Action)
+			}
+			continue
 		}
+		commandHeight := 1
 		if strings.TrimSpace(strings.TrimSuffix(rows[listTop], "│")) != "+ New Agent" ||
 			findRow(t, rows, "Current agents") != listTop+commandHeight ||
 			findRow(t, rows, "Previous agents") != listTop+commandHeight+1 {
-			t.Fatalf("touch=%v: command and headers:\n%s", touch, strings.Join(rows, "\n"))
+			t.Fatalf("command and headers:\n%s", strings.Join(rows, "\n"))
 		}
 		if buf.Get(3, listTop).FG != s.tokens.Color(ui.ColorFg) || buf.Get(3, listTop).BG != s.tokens.Color(ui.ColorSubPaneBg) {
 			t.Fatal("New Agent must use ordinary sidebar command colors")

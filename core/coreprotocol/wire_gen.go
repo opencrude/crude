@@ -3836,6 +3836,52 @@ func (z *ChatHistoryRequest) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z ChatStatus) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.Name)
+	o = msgp.AppendString(o, z.Work)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *ChatStatus) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	z.Name, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Name")
+		return
+	}
+	z.Work, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Work")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z ChatStatus) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Work)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z *ChildConnectionRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 3
@@ -31332,8 +31378,8 @@ func (z *WorkspaceState) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *WorkspaceStatus) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 8
-	o = append(o, 0x98)
+	// array header, size 9
+	o = append(o, 0x99)
 	if z.TerminalWork == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -31352,6 +31398,17 @@ func (z *WorkspaceStatus) MarshalMsg(b []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Active")
 		return
 	}
+	if z.Chats == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Chats)))
+		for za0002 := range z.Chats {
+			// array header, size 2
+			o = append(o, 0x92)
+			o = msgp.AppendString(o, z.Chats[za0002].Name)
+			o = msgp.AppendString(o, z.Chats[za0002].Work)
+		}
+	}
 	o = msgp.AppendString(o, z.ObservationError)
 	return
 }
@@ -31368,8 +31425,8 @@ func (z *WorkspaceStatus) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 8 {
-		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
 		return
 	}
 	if msgp.IsNil(bts) {
@@ -31429,6 +31486,52 @@ func (z *WorkspaceStatus) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Active")
 		return
 	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Chats = nil
+	} else {
+		var zb0003 uint32
+		zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Chats")
+			return
+		}
+		if uint64(zb0003)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Chats != nil && cap(z.Chats) >= int(zb0003) {
+			z.Chats = (z.Chats)[:zb0003]
+		} else {
+			z.Chats = make([]ChatStatus, zb0003)
+		}
+		for za0002 := range z.Chats {
+			var zb0004 uint32
+			zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Chats", za0002)
+				return
+			}
+			if uint64(zb0004)*1 > uint64(len(bts)) {
+				err = msgp.ErrShortBytes
+				return
+			}
+			if zb0004 != 2 {
+				err = msgp.ArrayError{Wanted: 2, Got: zb0004}
+				return
+			}
+			z.Chats[za0002].Name, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Chats", za0002, "Name")
+				return
+			}
+			z.Chats[za0002].Work, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Chats", za0002, "Work")
+				return
+			}
+		}
+	}
 	z.ObservationError, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "ObservationError")
@@ -31444,7 +31547,11 @@ func (z *WorkspaceStatus) Msgsize() (s int) {
 	for za0001 := range z.TerminalWork {
 		s += msgp.StringPrefixSize + len(z.TerminalWork[za0001])
 	}
-	s += msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Root) + msgp.IntSize + msgp.IntSize + msgp.IntSize + z.Active.Msgsize() + msgp.StringPrefixSize + len(z.ObservationError)
+	s += msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Root) + msgp.IntSize + msgp.IntSize + msgp.IntSize + z.Active.Msgsize() + msgp.ArrayHeaderSize
+	for za0002 := range z.Chats {
+		s += 1 + msgp.StringPrefixSize + len(z.Chats[za0002].Name) + msgp.StringPrefixSize + len(z.Chats[za0002].Work)
+	}
+	s += msgp.StringPrefixSize + len(z.ObservationError)
 	return
 }
 

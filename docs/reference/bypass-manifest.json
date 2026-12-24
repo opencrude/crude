@@ -186,7 +186,7 @@
       "id": "composer-ansi-body",
       "path": "tui/widgets/composer.go",
       "status": "deleted",
-      "note": "Native tui/screens/composer TextArea+ActionBar body; legacy ANSI widget deleted"
+      "note": "The composer window was removed; the chat input is the one prompt editor"
     },
     {
       "id": "textoverlay-ansi-body",

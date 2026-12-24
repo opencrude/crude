@@ -191,7 +191,7 @@ func TestNetworkRecoveryOpensPaintedNetworkForm(t *testing.T) {
 	w, h := app.width, app.height
 	buf := surface.NewCellBuffer(w, h)
 	frame.Paint(buf)
-	if text := bufferPlain(buf); !strings.Contains(text, "Connect timeout") {
+	if text := bufferPlain(buf); !strings.Contains(text, "Stop connecting after") {
 		t.Fatalf("network recovery opened blank/wrong form:\n%s", text)
 	}
 }

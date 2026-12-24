@@ -55,11 +55,12 @@ func TestSearchCrossesPagesAndReverses(t *testing.T) {
 	copy(data[PageSize-2:], "WoRd")
 	copy(data[2*PageSize-1:], "WORD")
 	for _, tc := range []struct {
-		q    string
-		back bool
-		want int64
-	}{{"word", false, PageSize - 2}, {"word", true, 2*PageSize - 1}, {"Word", false, -1}} {
-		got, err := Find(t.Context(), bytes.NewReader(data), 0, int64(len(data)), Search{Query: tc.q, Backward: tc.back, End: int64(len(data))})
+		q           string
+		back, exact bool
+		want        int64
+	}{{"word", false, false, PageSize - 2}, {"word", true, false, 2*PageSize - 1}, {"Word", false, false, PageSize - 2},
+		{"Word", false, true, -1}, {"WORD", false, true, 2*PageSize - 1}} {
+		got, err := Find(t.Context(), bytes.NewReader(data), 0, int64(len(data)), Search{Query: tc.q, Backward: tc.back, MatchCase: tc.exact, End: int64(len(data))})
 		if err != nil || got != tc.want {
 			t.Fatalf("%+v: %d %v", tc, got, err)
 		}

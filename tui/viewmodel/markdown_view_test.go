@@ -466,7 +466,7 @@ func TestMarkdownLiveFind(t *testing.T) {
 	paneJourneySize(app, 120, 30)
 	openMarkdownFile(t, app, ws.RootPath, "find.md", markdownFixture(30))
 	paneJourneyKey(app, 'f', tea.ModCtrl)
-	if app.find.replace == nil || app.find.chat != nil {
+	if _, buffer := app.find.target.(bufferTarget); !buffer {
 		t.Fatal("Ctrl+F did not open the editor's find window")
 	}
 	app.closeFindReplace()

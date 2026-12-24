@@ -60,7 +60,7 @@ func (s *WorkspaceSettingsSurface) rowTarget(id string) RowMenuMsg {
 	}
 	if s.capabilitiesOpen() {
 		msg.View = s.capCatalog.viewKey()
-		if !s.capCatalog.detail && s.capCatalog.edit == "" && s.capCatalog.choosing == "" {
+		if !s.capCatalog.detail && s.capCatalog.edit == "" {
 			msg.Control = s.capCatalog.store.ID()
 		}
 	}
@@ -154,8 +154,9 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 		return s.current(msg) && !s.Busy() && reflect.DeepEqual(rows, table.ActionRows(msg.ID))
 	}
 	var items []ui.ContextMenuItem
+	danger := false // the commands added now remove something
 	add := func(label string, fn func() ui.EventResult) {
-		items = append(items, ui.ContextMenuItem{Label: label, Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: label, Danger: danger, Action: func() {
 			if valid() {
 				result := fn()
 				if table == s.accounts.table {
@@ -260,6 +261,7 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 		add("Clear selection", func() ui.EventResult { marks.Clear(); return ui.EventResult{Handled: true} })
 	}
 	flush()
+	danger = true
 	if table == s.remote.table && s.remoteTab() == "devices" {
 		label := "Remove device…"
 		if len(rows) > 1 {
@@ -443,7 +445,7 @@ func (s *WorkspaceSettingsSurface) activeMarks() *ui.RowMarks {
 	if t := s.activeTable(); t != nil {
 		return t.Marks()
 	}
-	if s.capabilitiesOpen() && !s.capCatalog.detail && s.capCatalog.edit == "" && s.capCatalog.choosing == "" {
+	if s.capabilitiesOpen() && !s.capCatalog.detail && s.capCatalog.edit == "" {
 		return &s.capCatalog.store.marks
 	}
 	return nil

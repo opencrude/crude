@@ -6,7 +6,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/backgroundjobs"
-	"crude/tui/screens/composer"
 	"crude/tui/screens/decision"
 	"crude/tui/screens/sessionsettings"
 	"crude/tui/screens/textoverlay"
@@ -27,7 +26,6 @@ type sessionProjection struct {
 	// decisionData is what the pending decision acts on (a new objective).
 	decisionData   string
 	textOverlay    *textoverlay.Screen
-	composer       *composer.Screen
 	settings       *sessionsettings.Screen
 	backgroundJobs *backgroundjobs.Screen
 	deck           *ui.PanelDeck
@@ -76,7 +74,6 @@ func (r *sessionProjectionRegistry) Get(session *workspace.Session) *sessionProj
 	projection := &sessionProjection{
 		decision:    decision.New(r.theme),
 		textOverlay: textoverlay.New(r.theme),
-		composer:    composer.New(r.theme),
 		settings:    settings,
 		deck:        deck,
 		deckHost:    ui.NewHost(r.theme, deck),
@@ -122,13 +119,6 @@ func (m *App) sessionTextOverlay() *textoverlay.Screen {
 	return nil
 }
 
-func (m *App) sessionComposer() *composer.Screen {
-	if projection := m.activeSessionProjection(); projection != nil {
-		return projection.composer
-	}
-	return nil
-}
-
 func (m *App) sessionSettings() *sessionsettings.Screen {
 	if projection := m.activeSessionProjection(); projection != nil {
 		return projection.settings
@@ -160,9 +150,6 @@ func (r *sessionProjectionRegistry) SetTheme(th *theme.Theme) {
 		}
 		if projection.backgroundJobs != nil {
 			projection.backgroundJobs.SetTokens(tokens)
-		}
-		if projection.composer != nil {
-			projection.composer.SetTokens(tokens)
 		}
 		if projection.textOverlay != nil {
 			projection.textOverlay.SetTokens(tokens)

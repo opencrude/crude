@@ -430,10 +430,13 @@ func (c *lspCatalog) rebuildBar() {
 	for i := range buttons {
 		buttons[i].ID = ui.NewID(c.bar.ID(), buttons[i].Action)
 	}
-	c.bar.SetButtons(buttons...)
+	c.bar.SetButtons(c.owner.listCommands(buttons)...)
 }
 
 func (c *lspCatalog) shortListActions() bool {
+	if c.owner.finger {
+		return false // one command, with its whole name
+	}
 	w := c.Bounds().W
 	return w > 0 && w < 48
 }
@@ -907,6 +910,10 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		for _, child := range []ui.Component{c.filter, c.project, c.installed, c.all, c.rule, c.table, c.listScroll, c.form, c.formScroll, c.bar} {
 			child.Layout(ctx, ui.Rect{})
 		}
+		return
+	}
+	if c.owner.finger {
+		c.layoutPhone(ctx, r)
 		return
 	}
 	w, h := r.W, r.H

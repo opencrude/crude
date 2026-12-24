@@ -52,16 +52,15 @@ type cellRender struct {
 	rows []paintRow
 	// srcRows is the number of source rows from row 0. They sit in a box.
 	srcRows int
-	// outLabel is the first row of an execute_result output, which gets
-	// the "Out [n]:" label; -1 when there is none.
-	outLabel int
-	outCount *int
 	// inputRow is the row of the stdin prompt; -1 when there is none.
 	inputRow int
 	// pending reports a picture or a 3D figure that is still prepared.
 	pending  bool
 	mediaGen uint64
 	slots    []*sceneSlotView
+	// found are the matches of query foundGen on the rendered rows (marks).
+	found    []rowMark
+	foundGen uint64
 }
 
 // live reports that every embedded 3D figure of the cell is open.
@@ -87,7 +86,6 @@ type outRender struct {
 	mediaGen         uint64
 	rows             []paintRow
 	pending          bool
-	result           bool
 	slot             *sceneSlotView
 }
 
@@ -208,7 +206,7 @@ func (s *Screen) renderCell(c *nbformat.Cell) *cellRender {
 	if r := m.render; r.valid(key, s.mediaGen) {
 		return r
 	}
-	r := &cellRender{key: key, outLabel: -1, inputRow: -1, mediaGen: s.mediaGen}
+	r := &cellRender{key: key, inputRow: -1, mediaGen: s.mediaGen}
 	if c.Type == nbformat.CellMarkdown && !key.editing && !key.inputHidden {
 		r.rows = append(r.rows, s.sourceRows(c, m, true, key)...)
 		r.pending = m.src.pending
@@ -248,9 +246,9 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 		r.rows = append(r.rows, noteRows("These outputs are from an older version of the cell.", w)...)
 	}
 	if len(c.Outputs) > 0 && r.key.collapsed {
-		label := "1 output is hidden. Press O to show it."
+		label := "1 output is hidden. " + s.showHint("O")
 		if n := len(c.Outputs); n != 1 {
-			label = itoa(n) + " outputs are hidden. Press O to show them."
+			label = itoa(n) + " outputs are hidden. " + s.showHint("O")
 		}
 		r.rows = append(r.rows, noteRows(label, w)...)
 	} else {
@@ -258,10 +256,6 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 		for _, o := range c.Outputs {
 			or := s.renderOutput(o, m.outs[o], r.key.sceneRows)
 			outs[o] = or
-			if or.result && r.outLabel < 0 {
-				r.outLabel = len(r.rows)
-				r.outCount = o.ExecutionCount
-			}
 			r.pending = r.pending || or.pending
 			if or.slot != nil {
 				r.slots = append(r.slots, or.slot)
@@ -277,7 +271,9 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 		}
 		r.rows = append(r.rows, paintRow{line: textLine(rendering.TruncateVisual(label, w, "…"), ui.ColorAccent)})
 		r.inputRow = len(r.rows)
-		r.rows = append(r.rows, paintRow{line: blankLine()})
+		for range s.inputRows() {
+			r.rows = append(r.rows, paintRow{line: blankLine()})
+		}
 	}
 }
 
@@ -314,7 +310,6 @@ func (s *Screen) renderOutput(o *nbformat.Output, old *outRender, sceneRows int)
 			r.rows = append(r.rows, s.ansiRows(strings.Join(o.Traceback, "\n"), w, false)...)
 		}
 	case nbformat.OutputDisplayData, nbformat.OutputExecuteResult:
-		r.result = o.Type == nbformat.OutputExecuteResult
 		s.lastSlot = nil
 		r.rows, r.pending = s.bundleRows(o, w, sceneRows)
 		r.slot, s.lastSlot = s.lastSlot, nil
@@ -343,7 +338,7 @@ func (s *Screen) ansiRows(text string, width int, tail bool) []paintRow {
 			lines[i] = expandTabs(line)
 		}
 	}
-	pls := chatprojection.ReflowReaderRows(chatprojection.BridgeAnsiLines(lines, s.tokens), max(1, width))
+	pls := chatprojection.ReflowReaderRows(sourcedLines(chatprojection.BridgeAnsiLines(lines, s.tokens)), max(1, width))
 	if len(pls) > maxOutputRows {
 		cut := len(pls) - maxOutputRows
 		if tail {
@@ -375,6 +370,26 @@ func (s *Screen) ansiRows(text string, width int, tail bool) []paintRow {
 		rows = append(rows, noteRows(note, width)...)
 	}
 	return rows
+}
+
+// sourcedLines gives each run of text its place in the output, so that a copy
+// of wrapped rows has the line breaks of the output and no others.
+func sourcedLines(lines []chatprojection.PaintLine) []chatprojection.PaintLine {
+	source := &rendering.CopyText{}
+	var text strings.Builder
+	for i := range lines {
+		if i > 0 {
+			text.WriteByte('\n')
+		}
+		for j := range lines[i].Spans {
+			span := &lines[i].Spans[j]
+			start := text.Len()
+			text.WriteString(span.Text)
+			span.Copy = rendering.CopyRange{Text: source, Start: start, End: text.Len()}
+		}
+	}
+	source.Value = text.String()
+	return lines
 }
 
 func isAre(n int) string {
@@ -443,7 +458,11 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool, key re
 		rows = s.hiddenInputRows(src, w)
 	case markdown:
 		if strings.TrimSpace(src) == "" {
-			rows = noteRows("Empty Markdown cell. Press Enter to edit it.", w)
+			hint := "Empty Markdown cell. Press Enter to edit it."
+			if s.phone {
+				hint = "Empty Markdown cell. Tap twice to edit it."
+			}
+			rows = noteRows(hint, w)
 		} else {
 			pics := &notebookPictures{s: s, cell: c}
 			rows = s.markdownRows(src, w, pics)

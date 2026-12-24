@@ -161,7 +161,7 @@ func TestSearchSelectedMultilineRegexIsLiteralAndInvalidQueryPaintsError(t *test
 	if app.find.replace.Error == "" || app.find.replace.MatchCount != 0 {
 		t.Fatal("invalid regex not reported")
 	}
-	if painted := app.View().RenderContent(); !strings.Contains(painted, "Invalid regex") {
+	if painted := app.View().RenderContent(); !strings.Contains(painted, "Not a valid pattern") {
 		t.Fatal("invalid regex absent from actual App paint")
 	}
 }
@@ -346,7 +346,7 @@ func TestGoToFileOpensLiteralAbsolutePathOutsideProject(t *testing.T) {
 	_, paste := app.Update(tea.PasteMsg{Content: filepath.ToSlash(external)})
 	runAppCommand(t, app, paste)
 	_ = app.View()
-	if !strings.Contains(frameText(app), "Press Enter to open this exact path.") || app.find.inFilesRequest != 0 {
+	if !strings.Contains(frameText(app), "Press Enter to open this path.") || app.find.inFilesRequest != 0 {
 		t.Fatal("absolute path was treated as a project search")
 	}
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

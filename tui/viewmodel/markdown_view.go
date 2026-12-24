@@ -193,7 +193,11 @@ func (m *App) configureMarkdown(g *mainPaneGroup, md *markdownview.Screen, ed *e
 		}
 	}
 	md.SetTokens(m.rootHost.Tokens())
-	md.Arrange(body)
+	host := m.paneWindowHost(g.id) // a floating pane has its own host
+	if host == nil {
+		host = m.rootHost
+	}
+	md.Arrange(host.LayoutContext(), body)
 	g.add(md, body)
 	if source := md.SourceRect(); !source.Empty() {
 		g.editor = g.screen(source)
@@ -291,7 +295,6 @@ func (m *App) setMarkdownMode(mode markdownview.Mode) bool {
 }
 
 func (m *App) markdownModeChanged() {
-	m.reconcileTranscriptFind()
 	m.syncRootFocus()
 	if m.rootHost != nil {
 		m.rootHost.MarkLayout()
@@ -337,14 +340,14 @@ func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPre
 		m.forceFrame()
 		return m, nil
 	}
+	if m.findKey(msg) {
+		return m, nil
+	}
 	if m.actionRegistry != nil {
 		if match := m.actionRegistry.MatchContext("editor", msg); match != nil {
 			switch match.ID {
 			case "file.save":
 				return m, m.requestActiveEditorSave(docsave.Manual)
-			case "edit.find":
-				m.openPreviewFind(md)
-				return m, nil
 			case "edit.gotoLine":
 				m.openGoToLine()
 				return m, nil
@@ -374,14 +377,6 @@ func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPre
 
 // openPreviewFind searches the rendered document with the same find window
 // the editor and the chat use.
-func (m *App) openPreviewFind(md *markdownview.Screen) {
-	title := "Preview"
-	if ed := m.EditorState.Editor; ed != nil {
-		title = ed.BaseTitle()
-	}
-	m.openTranscriptFind(md.Preview(), m.mainScreenRect(md.PreviewRect()), title)
-}
-
 // mainScreenRect converts a rect in the focused group's coordinates to the
 // screen.
 func (m *App) mainScreenRect(r ui.Rect) ui.Rect {

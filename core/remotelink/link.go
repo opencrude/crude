@@ -105,6 +105,8 @@ type Link struct {
 	readMu  sync.Mutex
 	recv    direction
 	pending []byte
+	// ahead has the record of a read that began before anyone asked for it.
+	ahead chan aheadRecord
 
 	closeOnce sync.Once
 	done      chan struct{}
@@ -151,8 +153,42 @@ func (l *Link) writeRecordLocked(ctx context.Context, inner byte, data []byte) e
 	return nil
 }
 
+type aheadRecord struct {
+	kind byte
+	data []byte
+	err  error
+}
+
+// readAhead starts the next read now, for a side that waits for something else
+// than the peer. A carrier needs a reader all the time: a WebSocket sees the
+// peer's pong, and its close, only during a read. The next readRecord takes
+// the record. A caller that takes it from the channel instead ends the link.
+func (l *Link) readAhead() <-chan aheadRecord {
+	ahead := make(chan aheadRecord, 1)
+	l.ahead = ahead
+	go func() {
+		// A canceled read closes a WebSocket, so only closing the link ends it.
+		kind, data, err := l.nextRecord(context.Background())
+		ahead <- aheadRecord{kind, data, err}
+	}()
+	return ahead
+}
+
 // readRecord returns the next inner record other than a key change.
 func (l *Link) readRecord(ctx context.Context) (byte, []byte, error) {
+	if l.ahead == nil {
+		return l.nextRecord(ctx)
+	}
+	select {
+	case r := <-l.ahead:
+		l.ahead = nil
+		return r.kind, r.data, r.err
+	case <-ctx.Done():
+		return 0, nil, ctx.Err()
+	}
+}
+
+func (l *Link) nextRecord(ctx context.Context) (byte, []byte, error) {
 	for {
 		msg, err := l.carrier.ReadMessage(ctx)
 		if err != nil {

@@ -35,9 +35,9 @@ type capabilityCatalog struct {
 	store                    *capabilityStoreView
 	storeFilters             *ui.ActionBar
 	installed                *capabilityInstalledFilter
-	choices                  *ui.List
-	choiceScroll             *ui.ScrollbarControl
-	choosing                 string
+	cardW                    int           // the width that the text of the cards is measured for
+	phoneFilter              *ui.Button    // opens PhoneFilters
+	ideas                    *ui.ActionBar // searches to start with
 	browse                   *ui.Table
 	tree                     *ui.Tree
 	form                     *ui.Form
@@ -132,12 +132,17 @@ func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
 	catalog.storeFilters.SetExitActions("settings.capability.filters-next", "settings.capability.filters-prev")
 	catalog.installed = &capabilityInstalledFilter{ToggleButton: ui.NewToggleButton(owner.controlID("settings/capabilities/installed"), "Installed only", "settings.capability.installed-only", owner.tokens), owner: catalog}
 	catalog.installed.SetCancelAction("settings.capability.back")
-	catalog.installed.SetChip(true)
-	catalog.choices = ui.NewList(owner.controlID("settings/capabilities/choices"), owner.tokens)
-	catalog.choices.SetActivateAction("settings.capability.choose")
-	catalog.choices.SetActivateOnClick(true)
-	catalog.choiceScroll = ui.NewScrollbarControl(owner.controlID("settings/capabilities/choice-scroll"), catalog.choices.Scroll(), owner.tokens)
-	catalog.choiceScroll.SetPointerTargetSize(1)
+	catalog.installed.SetCheckboxChrome(true)
+	catalog.installed.SetSwitchChrome(true)
+	catalog.installed.SetSurfaceBackground(pageSurface)
+	catalog.phoneFilter = ui.NewButton(owner.controlID("settings/capabilities/filters"), "Filters", "settings.capability.filters")
+	catalog.phoneFilter.SetVariant(ui.VariantSecondary)
+	catalog.phoneFilter.SetIcon(ui.FilterIcon, 0)
+	catalog.ideas = ui.NewActionBar(owner.controlID("settings/capabilities/ideas"), owner.tokens)
+	catalog.ideas.SetAlignEnd(false)
+	catalog.ideas.SetShowRule(false)
+	catalog.ideas.SetCancelAction("settings.capability.back")
+	catalog.ideas.SetExitActions("settings.capability.ideas-next", "settings.capability.ideas-prev")
 	catalog.browse = ui.NewTable(owner.controlID("settings/capabilities/browse"), owner.tokens)
 	catalog.browse.SetShowHeader(true)
 	catalog.browse.SetRowActions(rowMenuAction)
@@ -163,8 +168,7 @@ func newCapabilityCatalog(owner *WorkspaceSettingsSurface) *capabilityCatalog {
 	catalog.bar.SetAlignEnd(false)
 	catalog.more.SetAlignEnd(false)
 	onPage(catalog.tabs, catalog.storeFilters, catalog.installed, catalog.browse, catalog.storeScroll, catalog.formScroll,
-		catalog.browseScroll, catalog.treeScroll, catalog.choiceScroll, catalog.bar, catalog.more)
-	catalog.choices.SetDefaultRowBackground(pageSurface)
+		catalog.browseScroll, catalog.treeScroll, catalog.ideas, catalog.bar, catalog.more)
 	catalog.bar.SetCancelAction("settings.capability.back")
 	catalog.more.SetCancelAction("settings.capability.back")
 	catalog.bar.SetExitActions("settings.capability.actions-next", "settings.capability.actions-prev")
@@ -181,9 +185,10 @@ func (catalog *capabilityCatalog) SetTokens(tokens *ui.TokenSet) {
 	catalog.store.SetTokens(tokens)
 	catalog.storeFilters.SetTokens(tokens)
 	catalog.installed.SetTokens(tokens)
+	catalog.phoneFilter.SetTokens(tokens)
+	catalog.phoneFilter.SetSurfaceBackground(tokens.Color(pageSurface))
 	catalog.searchRule.SetTokens(tokens)
-	catalog.choices.SetTokens(tokens)
-	catalog.choiceScroll.SetTokens(tokens)
+	catalog.ideas.SetTokens(tokens)
 	catalog.browse.SetTokens(tokens)
 	catalog.tree.SetTokens(tokens)
 	catalog.form.SetTokens(tokens)
@@ -200,7 +205,7 @@ func (catalog *capabilityCatalog) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (catalog *capabilityCatalog) Children() []ui.Component {
-	children := []ui.Component{catalog.tabs, catalog.filter, catalog.storeFilters, catalog.installed, catalog.searchRule, catalog.choices, catalog.choiceScroll, catalog.store, catalog.browse, catalog.tree, catalog.form, catalog.reader}
+	children := []ui.Component{catalog.tabs, catalog.filter, catalog.phoneFilter, catalog.storeFilters, catalog.installed, catalog.searchRule, catalog.ideas, catalog.store, catalog.browse, catalog.tree, catalog.form, catalog.reader}
 	if catalog.Bounds().Empty() {
 		return children
 	}
@@ -261,7 +266,7 @@ func (catalog *capabilityCatalog) syncRows() {
 	catalog.views[catalog.viewKey()] = state
 	items := make([]ui.VirtItem, 0, len(entries))
 	for _, entry := range entries {
-		items = append(items, ui.VirtItem{ID: entry.ID, Height: 5, Label: entry.Name, Detail: entry.Description, Payload: entry})
+		items = append(items, ui.VirtItem{ID: entry.ID, Height: catalog.cardHeight(entry), Label: entry.Name, Detail: entry.Description, Payload: entry})
 	}
 	oldOffset := catalog.store.Scroll().Offset()
 	catalog.store.SetItems(items)
@@ -353,14 +358,12 @@ func (catalog *capabilityCatalog) actionsAtWidth(width int) {
 		}
 	} else if catalog.detail {
 		decision, primary, secondary = catalog.detailActions(button)
-	} else if catalog.choosing != "" {
-		primary = []ui.ActionBarButton{button("Close filter", "close-filter")}
 	} else {
 		if catalog.kind == captypes.KindSkill {
-			primary = []ui.ActionBarButton{button("Create skill", "create-skill"), button("Add local", "add-local")}
+			primary = []ui.ActionBarButton{button("Create skill", "create-skill"), button("Add from a folder", "add-local")}
 		}
 		if catalog.kind == captypes.KindMCP {
-			primary = []ui.ActionBarButton{button("Add connection", "add"), button("Import", "import")}
+			primary = []ui.ActionBarButton{button("Connect a server", "add"), button("Import", "import")}
 		}
 		if catalog.kind == "source" {
 			primary = []ui.ActionBarButton{button("Add source", "add")}
@@ -375,7 +378,7 @@ func (catalog *capabilityCatalog) actionsAtWidth(width int) {
 		}
 		secondary = append(secondary, button("Refresh", "snapshot"))
 		if catalog.kind == "source" {
-			secondary = []ui.ActionBarButton{button("Reset inherited", "reset-inherited"), button("Refresh", "snapshot")}
+			secondary = []ui.ActionBarButton{button("Use Application settings", "reset-inherited"), button("Refresh", "snapshot")}
 		}
 	}
 	if pending := catalog.owner.model.capabilityPending; pending != nil && pending.Operation != "discover" {
@@ -407,6 +410,16 @@ func (catalog *capabilityCatalog) actionsAtWidth(width int) {
 			}
 		}
 	}
+	if catalog.owner.finger && catalog.footerDecisions() {
+		// Back in the app bar is the way out of an editor. A detail page
+		// shows its first command; the others are in the app bar's menu.
+		decision = append(slices.DeleteFunc(decision, func(b ui.ActionBarButton) bool { return b.Action == "settings.capability.back" }), primary...)
+		if catalog.edit == "" {
+			decision = catalog.owner.listCommands(append(decision, secondary...))
+			secondary = nil
+		}
+		primary = nil
+	}
 	if catalog.footerDecisions() {
 		catalog.bar.SetButtons(decision...)
 		if len(decision) == 0 {
@@ -414,7 +427,19 @@ func (catalog *capabilityCatalog) actionsAtWidth(width int) {
 		}
 		catalog.bar.SetExitActions("settings.capability.decision-next", "settings.capability.decision-prev")
 	}
-	catalog.layoutActions(append(primary, secondary...), width)
+	commands := append(primary, secondary...)
+	if catalog.phoneStore() {
+		// A command on one source is in the menu of its row.
+		commands = slices.DeleteFunc(commands, func(b ui.ActionBarButton) bool {
+			switch strings.TrimPrefix(b.Action, "settings.capability.") {
+			case "enable", "disable", "remove-source":
+				return true
+			}
+			return false
+		})
+		commands = catalog.owner.listCommands(commands)
+	}
+	catalog.layoutActions(commands, width)
 }
 
 // footerDecisions reports whether this page's decision bar lives in the
@@ -484,7 +509,7 @@ func (catalog *capabilityCatalog) prepareLayout(width int) {
 func (catalog *capabilityCatalog) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	catalog.SetBounds(rect)
 	if rect.Empty() {
-		for _, child := range []ui.Component{catalog.tabs, catalog.filter, catalog.storeFilters, catalog.installed, catalog.searchRule, catalog.choices, catalog.choiceScroll, catalog.store, catalog.browse, catalog.tree, catalog.form, catalog.reader, catalog.storeScroll, catalog.formScroll, catalog.browseScroll, catalog.treeScroll, catalog.bar, catalog.more} {
+		for _, child := range []ui.Component{catalog.tabs, catalog.filter, catalog.phoneFilter, catalog.storeFilters, catalog.installed, catalog.searchRule, catalog.ideas, catalog.store, catalog.browse, catalog.tree, catalog.form, catalog.reader, catalog.storeScroll, catalog.formScroll, catalog.browseScroll, catalog.treeScroll, catalog.bar, catalog.more} {
 			child.Layout(ctx, ui.Rect{})
 		}
 		for _, bar := range catalog.extraBars {
@@ -505,8 +530,7 @@ func (catalog *capabilityCatalog) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		catalog.installed.Layout(ctx, ui.Rect{})
 		catalog.searchRule.Layout(ctx, ui.Rect{})
 	}
-	catalog.choices.Layout(ctx, ui.Rect{})
-	catalog.choiceScroll.Layout(ctx, ui.Rect{})
+	catalog.ideas.Layout(ctx, ui.Rect{})
 	if catalog.edit != "" || !catalog.detail || !catalog.detailCollection() {
 		catalog.browse.Layout(ctx, ui.Rect{})
 		catalog.browseScroll.Layout(ctx, ui.Rect{})
@@ -522,6 +546,14 @@ func (catalog *capabilityCatalog) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		catalog.form.Layout(ctx, ui.Rect{})
 	}
 	catalog.formScroll.Layout(ctx, ui.Rect{})
+	if catalog.phoneStore() {
+		catalog.layoutPhoneStore(ctx, rect)
+		return
+	}
+	if catalog.owner.finger && catalog.edit == "" {
+		catalog.layoutPhoneDetail(ctx, rect)
+		return
+	}
 	bars := catalog.actionBars()
 	actionHeight := min(len(bars), max(0, rect.H-2))
 	actionY := rect.H - actionHeight
@@ -533,6 +565,9 @@ func (catalog *capabilityCatalog) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	if (!catalog.footerDecisions() || catalog.hasBodyActions() && catalog.statusText() != "") && contentBottom > 0 {
 		contentBottom--
 		catalog.statusY = contentBottom
+	}
+	if catalog.statusY >= 0 && catalog.statusText() == "" {
+		catalog.layoutIdeas(ctx, ui.Rect{Y: catalog.statusY, W: rect.W, H: 1})
 	}
 	for index, bar := range bars {
 		if index < actionHeight {
@@ -598,8 +633,8 @@ func (catalog *capabilityCatalog) Paint(buffer *surface.CellBuffer, originX, ori
 		return
 	}
 	message := catalog.statusText()
-	if message == "" {
-		message = catalog.storeStatus()
+	if message == "" && !catalog.ideas.Bounds().Empty() {
+		message = "Try"
 	}
 	buffer.WriteString(originX+rect.X, originY+rect.Y+catalog.statusY, rendering.TruncateVisual(message, rect.W, "…"), catalog.tokens.Color(ui.ColorMuted), catalog.tokens.Color(pageSurface), 0)
 }
@@ -700,6 +735,13 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 		index, _ := strconv.Atoi(parts[1])
 		catalog.moveActionFocus(index, parts[0] == "actions-next")
 		return catalog.changed()
+	}
+	if choice, ok := strings.CutPrefix(operation, chooseAction); ok {
+		return catalog.chooseStoreFilter(choice)
+	}
+	if query, ok := strings.CutPrefix(operation, "idea/"); ok {
+		catalog.filter.SetValue(query)
+		return catalog.searchStore()
 	}
 	model := catalog.owner.model
 	selected, hasSelected := catalog.selectedStoreEntry()
@@ -866,6 +908,9 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 			return catalog.changed()
 		}
 		return catalog.searchStore()
+	case "filters":
+		page := catalog.owner
+		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return PhoneFiltersMsg{Page: page} }}
 	case "installed-only":
 		state := catalog.views[catalog.viewKey()]
 		state.show = mapState(state.show == "installed", "all", "installed")
@@ -876,11 +921,11 @@ func (catalog *capabilityCatalog) HandleAction(_ ui.EventContext, action ui.Acti
 		return catalog.withLiveSearch(catalog.changed())
 	case "filter-source", "filter-type", "filter-sort":
 		return catalog.openStoreFilter(operation)
-	case "choose":
-		return catalog.chooseStoreFilter()
-	case "close-filter":
-		catalog.choosing = ""
-		catalog.owner.focusID(catalog.storeFilters.ID())
+	case "ideas-next":
+		catalog.owner.focusID(catalog.bar.ID())
+		return catalog.changed()
+	case "ideas-prev":
+		catalog.owner.focusID(catalog.store.ID())
 		return catalog.changed()
 	case "decision-next", "decision-prev":
 		catalog.moveDecisionFocus(operation == "decision-next")
@@ -919,11 +964,6 @@ func (catalog *capabilityCatalog) dirty() bool {
 	return catalog.owner.model.capabilityDraft != nil && !reflect.DeepEqual(catalog.baseline, formDraftBytes(catalog.owner.model.capabilityDraft))
 }
 func (catalog *capabilityCatalog) back() ui.EventResult {
-	if catalog.choosing != "" {
-		catalog.choosing = ""
-		catalog.owner.focusID(catalog.storeFilters.ID())
-		return catalog.changed()
-	}
 	if catalog.edit == "" && !catalog.detail {
 		return catalog.owner.cancelSettings()
 	}

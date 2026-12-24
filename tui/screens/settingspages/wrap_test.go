@@ -31,7 +31,7 @@ func TestWrapColumnNativeSettingsRoundTripAndInheritance(t *testing.T) {
 		}
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
 		field := root.form.Field("word-wrap-column")
-		if field == nil || field.FieldState().Label != "Word wrap column" || field.FieldState().Value.String() != before || len(m.Edits()) != 0 {
+		if field == nil || field.FieldState().Label != "Wrap at column" || field.FieldState().Value.String() != before || len(m.Edits()) != 0 {
 			t.Fatalf("incorrect initial wrap column: field=%v edits=%+v", field, m.Edits())
 		}
 		if !root.ControlValueAllowed(field.ID()) {

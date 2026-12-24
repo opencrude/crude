@@ -58,6 +58,7 @@ func (s *Screen) syncText() {
 			r.area.SetCursorFlat(0)
 			r.area.SetScrollOffset(0)
 		}
+		s.syncWide()
 	}
 	if page != nil {
 		rect := s.viewport

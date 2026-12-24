@@ -160,6 +160,10 @@ func (c *agentCatalog) refreshRows() {
 		if !match.MatchRow(name, account, model, entry.description) {
 			continue
 		}
+		if from := entry.conn.accountFrom; c.owner.finger && from != "" && from == entry.conn.modelFrom {
+			// One line has both: it names the agent it follows once.
+			account, model = "Same as "+from, entry.conn.model
+		}
 		nameRole := ui.ColorFg
 		if !entry.enabled {
 			name += " · Off"
@@ -182,6 +186,11 @@ func (c *agentCatalog) rebuildBar() {
 		row, ok := c.table.Selected()
 		ok = ok && c.table.Marks().Count() == 0
 		buttons = []ui.ActionBarButton{{Label: "Add", Action: "agents.add", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Edit", Action: "agents.edit", Enabled: ok}, {Label: "Clone", Action: "agents.duplicate", Enabled: ok}, {Label: "Remove", Action: "agents.remove", Variant: ui.VariantDanger, Enabled: ok && strings.HasPrefix(row.ID, "profile/") || c.markedProfiles()}}
+	}
+	if c.owner.finger && c.draft == nil {
+		// The others act on a row; its menu has them.
+		buttons = buttons[:1]
+		buttons[0].Label = "Add agent"
 	}
 	c.stackActions = c.draft == nil && c.Bounds().W > 0 && c.barWidth(buttons) > c.Bounds().W
 	if c.stackActions {
@@ -743,6 +752,10 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			child.Layout(ctx, ui.Rect{})
 		}
 		c.more.Layout(ctx, ui.Rect{})
+		return
+	}
+	if c.owner.finger {
+		c.layoutPhone(ctx, r)
 		return
 	}
 	if c.draft != nil {

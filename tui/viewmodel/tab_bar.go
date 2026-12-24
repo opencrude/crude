@@ -9,8 +9,10 @@ import (
 	"crude/tui/window"
 )
 
+// A phone names the open tab in its app bar and lists the open tabs in the
+// navigation drawer, so it shows no tab strip.
 func (m *App) tabBarVisible() bool {
-	return m.Win != nil && !m.mainAreaEmpty() && m.Win.Layout() == window.TabHorizontal
+	return m.Win != nil && !m.mainAreaEmpty() && m.Win.Layout() == window.TabHorizontal && !m.phoneChrome()
 }
 
 // mainAreaEmpty reports that the docked main area is one group holding no

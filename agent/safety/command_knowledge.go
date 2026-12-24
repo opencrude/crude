@@ -189,7 +189,7 @@ func classifyScript(res *CommandSafetyResult, script string, syntax command.Synt
 	inner := CheckCommandSafetyWithPolicy(script, nil, policy)
 	res.Risk, res.Reason, res.Suggestion = inner.Risk, inner.Reason, inner.Suggestion
 	res.runsCode = inner.Risk != RiskSafe && inner.hasRunsCode()
-	res.Unreadable = inner.Unreadable
+	res.Unreadable, res.PersonDecides = inner.Unreadable, inner.PersonDecides
 	if inner.Unreadable && riskRank(res.Risk) < riskRank(RiskUnknown) {
 		res.Risk = RiskUnknown
 	}

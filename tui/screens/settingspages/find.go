@@ -12,6 +12,8 @@ type CategoriesMsg struct{ Target *Model }
 
 // pageFinder borrows the page body. It does not replace the retained editors,
 // change a value, or index user input. Even a secret field is found by label.
+// The ID has the technical name of a setting, such as tls-handshake-timeout,
+// so a person who knows that name finds the plain words too.
 type pageFinder struct {
 	query  *ui.FilterField
 	list   *ui.List
@@ -72,7 +74,7 @@ func (f *pageFinder) search(query string) {
 		if !field.CanFocus() || field.Label == "" {
 			continue
 		}
-		haystack := strings.ToLower(section + " " + field.Label + " " + field.Description)
+		haystack := strings.ToLower(section + " " + field.Label + " " + field.Description + " " + field.ID)
 		matches := true
 		for _, word := range words {
 			if !strings.Contains(haystack, word) {

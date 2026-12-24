@@ -101,10 +101,23 @@ func (m *Matcher) findLiteral(text string, limit int) []Match {
 	return matches
 }
 
+// numberedGroup is a group by its number, as editors write it, or an escaped
+// dollar sign, which is not one.
+var numberedGroup = regexp.MustCompile(`\$\$|\$\d+`)
+
+// Expand is the text that replaces match. In a pattern, $1 is the first group
+// also before a letter: regexp alone reads $1st as a group with the name 1st,
+// which is empty.
 func (m *Matcher) Expand(text string, match Match, replacement string) string {
 	if m == nil || !m.options.Regex {
 		return replacement
 	}
+	replacement = numberedGroup.ReplaceAllStringFunc(replacement, func(group string) string {
+		if group == "$$" {
+			return group
+		}
+		return "${" + group[1:] + "}"
+	})
 	return string(m.re.ExpandString(nil, replacement, text, match.Indices))
 }
 

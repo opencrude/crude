@@ -53,7 +53,7 @@ The Git review and Local History journeys verify that multi-file previews
 open with just file headers and that keyboard and pointer bulk controls reveal
 or hide hunks. Local History also checks that a new point starts folded.
 The connected Changes journey verifies that checking does not change the Git
-index and that Stage selected and Unstage selected affect only checked files.
+index and that Stage and Unstage affect only checked files.
 Windows Conventions also runs the multi-worktree Changes, Add account,
 Settings Find, Stop, Windows console decoder, checked file replacement and
 notebook regressions. Use `go -C third_party/ultraviolet test -run '^$'
@@ -141,8 +141,8 @@ Locally:
 ```bash
 . scripts/libghostty_env.sh          # once per shell; libghostty-vt for terminals
 go install golang.org/x/tools/gopls@v0.22.0 # Linux diagnostic reader fixture; put gopls on PATH
-# A Go version manager (goenv) can put its own newer gopls first while tests
-# run. Then point the visual fixtures at the pinned binary instead:
+# CI uses v0.22.0. The inlay and navigation fixtures also accept v0.24.0.
+# If your Go version manager selects a different release, set:
 # export CRUDE_LSP_VISUAL_GOPLS=/path/to/gopls-v0.22.0
 go run ./tools/wiregen -check      # nonmutating source-cohort freshness
 go build ./...
@@ -252,6 +252,7 @@ servers are skipped and named. Compare the printed times with the table in
 ### Remote access and account setup
 
 Run `TestRemotePairingPage`, `TestRemotePairingControlsAndClock`,
+`TestIncomingPairingRequestDoesNotInheritCopyFocus`,
 `TestRemoteAccessCatalogKeyboardAndCertificateSelection`,
 `TestRemoteCertificatePickerReturnsToOwner`, `TestRemoteAccessPairingJourney`, `TestRemoteAccessListenChoicesKeepCustomPort`
 and `TestAccountWizardLabConnections`. For a disposable host, compile the
@@ -262,6 +263,7 @@ in the footer. Check that the countdown advances without input and the QR code
 encodes the complete link, including the host pin. Go back, resume, and check
 that the same deadline applies. The four host emoji follow the grouped identity.
 F1 again supplies a device request. Check the emoji and both decision buttons.
+Wait a second and press Enter. **Details** must open without deciding the request.
 F2 opens Accounts, F3 starts Add account, and F9 exits. Repeat on a short grid:
 the full pairing link must remain available when the code does not fit.
 On Linux, `TestSystemCertificateNSS` accepts `CRUDE_TEST_NSS_HOME` pointing
@@ -1246,7 +1248,8 @@ and private draft, and inspect the screenshots at 160x40 and 80x24. A capture
 script's exit alone does not establish that the fixture assertions passed.
 
 Read-only inlay hints use `TestInlayVisualHeadless` with installed gopls
-v0.22.0 (`visualGoplsVersion`) and explicit generic `gopls.hints` fixture
+v0.22.0 or v0.24.0 (`qualifiedVisualGopls`, also used for navigation)
+and explicit generic `gopls.hints` fixture
 settings. The test independently checks
 three literal labels and UTF-16/source-byte anchors, the original provider
 response, actual painted cells, source caret/pointer placement, view-local

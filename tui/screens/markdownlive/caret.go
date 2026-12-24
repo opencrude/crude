@@ -534,15 +534,11 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	onBar := ctx.LocalX >= v.Bounds().W-ui.ScrollbarWidth
 	switch evt.Kind {
 	case ui.EventMouseWheel:
-		step := 3
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			v.scroll(-step)
-		case tea.MouseWheelDown:
-			v.scroll(step)
-		default:
+		delta := evt.WheelDelta()
+		if delta == 0 {
 			return ui.EventResult{}
 		}
+		v.scroll(delta)
 		return paint
 	case ui.EventMouseClick:
 		m := evt.MouseClick

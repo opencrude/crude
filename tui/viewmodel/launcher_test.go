@@ -249,7 +249,7 @@ func TestLauncherWorkspaceSearchKeepsActionsFixed(t *testing.T) {
 
 	// Activate filter and type "beta".
 	host := ui.NewHost(theme.DefaultDark(), screen)
-	screen.SetFocusHandler(host.Focus)
+	screen.SetFocusHost(host)
 	host.Resize(80, 24)
 	screen.SetAnimation(0, 0)
 

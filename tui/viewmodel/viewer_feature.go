@@ -29,7 +29,29 @@ type viewerFeature struct {
 	dropReply        string
 	offerMIME        string
 	hosted           *hostterm.Terminal // nil for a shell on a console
-	touch            bool
-	// keyboard is the last keyboard request sent to the viewer.
-	keyboard bool
+	computer         string             // the name of the computer that hosts this shell
+	// picked is when the person last asked the viewer for files
+	// (pickDeviceFiles): the files they choose attach without a review.
+	picked time.Time
+	touch  bool
+	// screen tells a phone on its side from a larger touch screen.
+	screen ui.PhoneScreen
+	// keyboard decides when the viewer's on-screen keyboard comes up.
+	keyboard hostterm.KeyboardPolicy
+	// side is the finger that moves sideways now.
+	side sideDrag
+	// move is the page, picture or scene that fingers move, and pick the text
+	// that they select.
+	move touchMove
+	pick touchPick
+	draw touchStroke
+	// onBar reports that the last press was on a bar (barAt).
+	onBar bool
+	// touchShown is what publishTouch told the viewer last.
+	touchShown string
+	// popup is the focused popup at the last keyboard check.
+	popup string
+	// editing is whether a notebook had an open cell at the last keyboard
+	// check. A tap that opens a cell to write in it brings up the keyboard.
+	editing bool
 }

@@ -218,6 +218,9 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 		search.SetOptions(search.CaseSensitive(), search.WholeWord(), regex)
 		seeded = true
 	}
+	if mode == findinfiles.ModeFiles {
+		search.SetRecent(m.recentFiles())
+	}
 	search.SelectQuery()
 	if m.overlayHost.IsOpen(overlay) {
 		m.windowManager.FocusWindow(string(overlay))
@@ -245,7 +248,7 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 	frame := ui.NewWindowFrameWidget(
 		m.Theme,
 		ui.NewID(ui.RootID, string(overlay)+"-frame"),
-		ui.FrameWindow,
+		m.windowRole(),
 		title,
 		search,
 		nil,
@@ -253,6 +256,9 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 		w,
 		h,
 	)
+	if tokens := search.Tokens(); tokens.NerdFont() {
+		frame.Frame().SetIcon(ui.SearchIcon(tokens)) // as the Find window
+	}
 	fw := wm.NewFloatingWindow(string(overlay), title, frame, w, h,
 		wm.WithDecoration(true),
 		wm.WithMovable(true),
@@ -264,6 +270,7 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 	)
 	wm.CenterOnScreen(fw, m.width, m.height)
 	search.SetFocusHandler(frame.Focus)
+	search.SetLayoutHandler(frame.Host().MarkLayout)
 	search.FocusQuery()
 	searchCopy := search
 	m.overlayHost.Open(overlay, fw, ui.DefaultOverlayPolicy(), func() {
@@ -289,6 +296,33 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 		cmd = search.ScheduleSearch()
 	}
 	return m, cmd
+}
+
+// recentFiles are the files that Go to File offers before the first word: the
+// visited ones, the last one first, then the other open ones. The file on the
+// screen is not one of them.
+func (m *App) recentFiles() []fileio.ProjectSearchMatch {
+	paths := m.places.history.RecentPaths()
+	current, _ := m.currentNavLocation()
+	if m.Win != nil {
+		for _, tab := range m.Win.Tabs() {
+			if v := m.editorView(tab.ID); v != nil {
+				paths = append(paths, v.Path)
+			} else if isLargeTab(&tab) || isViewerTab(&tab) {
+				paths = append(paths, tab.Resource.ID)
+			}
+		}
+	}
+	names := m.fileLabels().Paths
+	seen := map[string]bool{"": true, current.Path: true}
+	var files []fileio.ProjectSearchMatch
+	for _, path := range paths {
+		if !seen[path] {
+			seen[path] = true
+			files = append(files, fileio.ProjectSearchMatch{Path: path, RelativePath: names.Relative(path), NameOnly: true})
+		}
+	}
+	return files
 }
 
 type projectSearchDraft struct {

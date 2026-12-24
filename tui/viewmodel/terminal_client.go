@@ -564,9 +564,6 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 			m.runDetachedAsyncCmd(m.pasteTerminalClipboard(screen))
 		})},
 		{Label: "Select all", Detail: "Ctrl+Shift+A", Action: guard(func() { screen.SelectAll(); m.forceFrame(); m.runDetachedAsyncCmd(m.drainTerminalCommands()) })},
-		{Label: "Clear terminal", Disabled: !screen.PasteActive(), Action: guard(func() {
-			m.runDetachedAsyncCmd(m.terminalCommand(shellterm.Command{ID: id, Kind: shellterm.CommandClear}))
-		})},
 	}
 	if screen.ReadOnly() {
 		items = []ui.ContextMenuItem{items[0], items[2], {Label: "Close output", Action: guard(func() { m.closeTerminal(id) })}}
@@ -580,9 +577,12 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 	if text := m.terminals.clipboard[id]; text != "" {
 		items = append(items, ui.ContextMenuItem{Label: "Copy offered text", Action: guard(func() { m.copyToClipboard(text) })})
 	}
-	manage := []ui.ContextMenuItem{
-		{Label: "New terminal", Action: guard(func() { m.runDetachedAsyncCmd(m.openNewTerminal()) })},
-		{Label: "Rename terminal", Disabled: !screen.PasteActive(), Action: guard(func() {
+	var manage []ui.ContextMenuItem
+	if !m.phoneChrome() { // a phone has it in the app bar
+		manage = append(manage, ui.ContextMenuItem{Label: "New terminal", Action: guard(func() { m.runDetachedAsyncCmd(m.openNewTerminal()) })})
+	}
+	manage = append(manage,
+		ui.ContextMenuItem{Label: "Rename terminal", Disabled: !screen.PasteActive(), Action: guard(func() {
 			lease := m.terminals.leases[id]
 			m.openTextPrompt(ui.TextPromptRename, "Rename terminal", "Terminal name", screen.Title(), func(name string) error {
 				if !current() || m.terminals.leases[id] != lease {
@@ -595,8 +595,11 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 				return nil
 			})
 		})},
-		{Label: "Kill terminal", Action: guard(func() { m.closeTerminal(id) })},
-	}
+		ui.ContextMenuItem{Label: "Clear terminal", Disabled: !screen.PasteActive(), Action: guard(func() {
+			m.runDetachedAsyncCmd(m.terminalCommand(shellterm.Command{ID: id, Kind: shellterm.CommandClear}))
+		})},
+		ui.ContextMenuItem{Label: "Kill terminal", Danger: true, Action: guard(func() { m.closeTerminal(id) })},
+	)
 	place := m.terminals.placement(id)
 	var destinations []ui.ContextMenuItem
 	tab := m.panelTab("terminal/" + id)
@@ -608,6 +611,9 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 	}
 	if place != terminalruntime.Docked {
 		destinations = append(destinations, ui.ContextMenuItem{Label: "Move to panel", Action: guard(func() { m.dockTerminal(id) })})
+	}
+	if m.phoneChrome() {
+		destinations = nil // a phone has one place for a terminal
 	}
 	if len(destinations) == 1 {
 		manage = append(manage, destinations[0])

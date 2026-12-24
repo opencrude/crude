@@ -51,12 +51,12 @@ func TestDockHeaderActionsEmitPanelCommands(t *testing.T) {
 	host.Layout()
 
 	if len(dock.actions) != 5 {
-		t.Fatalf("header actions=%d want 5 (picker, tab, float, kill, hide)", len(dock.actions))
+		t.Fatalf("header actions=%d want 5 (kill, picker, tab, float, hide)", len(dock.actions))
 	}
 	buf := surface.NewCellBuffer(80, 12)
 	host.Paint(buf)
 	header := dock.header.Bounds()
-	for i, want := range []rune{'\ueb94', '\U000f04e9', '\U000f03cc', '\uf014', '\ueab4'} {
+	for i, want := range []rune{'\uf014', '\ueb94', '\U000f04e9', '\U000f03cc', '\ueab4'} {
 		if got := buf.Get(header.X+dock.actions[i].rect.X+1, header.Y).Char; got != want {
 			t.Errorf("%s: got %U, want %U", dock.actions[i].id, got, want)
 		}
@@ -73,24 +73,61 @@ func TestDockHeaderActionsEmitPanelCommands(t *testing.T) {
 	if res.Action == nil || res.Action.ID != ActionNew {
 		t.Fatalf("new icon action=%+v want %s", res.Action, ActionNew)
 	}
-	res = click(1)
+	res = click(2)
 	if res.Action == nil || res.Action.ID != ActionOpenAsTab || res.Action.Payload != PanelTerminal {
 		t.Fatal("terminal has no open-as-tab action", res)
 	}
-	res = click(2)
+	res = click(3)
 	if res.Action == nil || res.Action.ID != shellterm.ActionPromote {
 		t.Fatalf("float icon action=%+v want %s", res.Action, shellterm.ActionPromote)
 	}
 	if id, _ := res.Action.Payload.(string); id != "t1" {
 		t.Fatalf("float payload=%v want t1", res.Action.Payload)
 	}
-	res = click(3)
+	res = click(0)
 	if res.Action == nil || res.Action.ID != shellterm.ActionClose {
 		t.Fatalf("close icon action=%+v want %s", res.Action, shellterm.ActionClose)
 	}
 
 	if got := dock.Active().Bounds().Y; got != dividerH+ui.StripHeight {
 		t.Fatalf("terminal body starts at %d want tab strip below divider", got)
+	}
+}
+
+// A phone gives its width to the terminal's text. The commands are in the app
+// bar, so the row above the text has only tabs, and one terminal has no row.
+func TestPhoneTerminalTakesTheScreen(t *testing.T) {
+	th := theme.DefaultDark()
+	dock := New(th)
+	first, second := shellterm.New(th, "t1", "one"), shellterm.New(th, "t2", "two")
+	t.Cleanup(first.Close)
+	t.Cleanup(second.Close)
+	dock.Mount("t1", first)
+	host := ui.NewHost(th, dock)
+	host.SetCoarsePointer(true)
+	host.Resize(44, 30)
+	host.Layout()
+	if got := first.Bounds(); got != (ui.Rect{Y: 1, W: 44, H: 28}) {
+		t.Fatalf("one terminal takes %+v of the screen, want all but a row above and below", got)
+	}
+	host.Resize(44, 10)
+	host.Layout()
+	if got := first.Bounds(); got != (ui.Rect{W: 44, H: 10}) {
+		t.Fatalf("one terminal takes %+v of a short screen", got)
+	}
+	host.Resize(44, 30)
+	dock.Mount("t2", second)
+	dock.SetActive("t2")
+	host.MarkLayout()
+	host.Layout()
+	if len(dock.actions) != 0 || !dock.newButton.Bounds().Empty() {
+		t.Fatalf("commands stand beside the tabs: %+v", dock.actions)
+	}
+	if tabs := dock.tabs.Bounds(); tabs.X != ui.PhoneMargin || tabs.X+tabs.W != 44-ui.PhoneMargin {
+		t.Fatalf("the tabs take %+v", tabs)
+	}
+	if got := second.Bounds(); got.X != 0 || got.W != 44 || got.Y != dock.tabs.Bounds().Y+ui.StripHeight+1 || got.Y+got.H != 29 {
+		t.Fatalf("the text takes %+v", got)
 	}
 }
 

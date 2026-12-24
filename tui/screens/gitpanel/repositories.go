@@ -190,7 +190,7 @@ func newRepositoryTab(owner *Panel) *repositoryTab {
 	tab.list.SetRowPainter(tab.paintRow)
 	tab.bar = ui.NewScrollbarControl(ui.NewID(RepositoryListID, "scrollbar"), tab.list.Scroll(), owner.tokens)
 	tab.filter = &repositoryFilter{FilterField: ui.NewFilterField(RepositoryFilterID, owner.tokens), list: tab.list}
-	tab.filter.SetPlaceholder("Find repository")
+	tab.filter.SetPlaceholder("Search repositories")
 	tab.filter.SetPrompt(ui.SearchGlyphEnd(owner.tokens))
 	tab.filter.SetPromptPlacement(ui.PromptEnd)
 	tab.filter.SetSubmitAction(actionRepositoryActivate)
@@ -395,7 +395,11 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	for _, child := range []ui.Component{tab.filter, tab.open, tab.actions} {
 		child.Layout(ctx, ui.Rect{})
 	}
-	tab.summary = ui.Rect{}
+	tab.summary, tab.header = ui.Rect{}, ui.Rect{}
+	if ctx.Phone() {
+		tab.layoutPhone(ctx, bounds)
+		return
+	}
 	top := 0
 	if bounds.H >= 2 && bounds.W >= repositoryFilterMin {
 		avail := bounds.W - 1 // match the list’s active gutter
@@ -434,7 +438,6 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	// Column titles sit above the rows they name when the list keeps at
 	// least two rows.
-	tab.header = ui.Rect{}
 	if top > 0 && bounds.H-top >= 3 {
 		tab.header = ui.Rect{Y: top, H: 1}
 		top++
@@ -444,6 +447,17 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	if tab.header.H > 0 {
 		tab.header.W = list.W
 	}
+}
+
+// layoutPhone places the tab for a finger: the search bar, then the
+// repositories as touch rows without column titles. The two actions are in
+// the app bar's menu (Panel.PhoneMenu).
+func (tab *repositoryTab) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
+	tab.filter.Layout(ctx, ui.Rect{Y: 1, W: bounds.W, H: ui.PhoneTargetRows})
+	y := 1 + ui.PhoneTargetRows
+	list := ui.Rect{Y: y, W: bounds.W, H: max(0, bounds.H-y)}
+	tab.list.Layout(ctx, list)
+	tab.bar.Layout(ctx, ui.Rect{X: list.W - 1, Y: y, W: 1, H: list.H})
 }
 
 func (tab *repositoryTab) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {

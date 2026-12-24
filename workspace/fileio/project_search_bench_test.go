@@ -32,7 +32,7 @@ func BenchmarkSearchProjectDense(b *testing.B) {
 	}{
 		{"absent", "missingIdentifier", 0},
 		{"rare", "rareNeedle state", 1},
-		{"suggestions", "direction is", maxProjectSearchResults},
+		{"suggestions", "direction is", MaxProjectSearchResults},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			b.ReportAllocs()

@@ -42,6 +42,7 @@ type Screen struct {
 	readOnly bool
 	busy     bool
 	epoch    uint64
+	box      ui.Rect // the rounded field around the text on a phone
 	focus    func(ui.ComponentID)
 }
 
@@ -170,6 +171,23 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	s.box = ui.Rect{}
+	s.actions.SetShowRule(!ctx.Phone())
+	if ctx.Phone() {
+		barH := min(r.H, s.actions.HeightAt(ctx, r.W, r.H))
+		s.actions.Layout(ctx, ui.Rect{Y: r.H - barH, W: r.W, H: barH})
+		body := ui.Rect{W: r.W, H: max(0, r.H-barH-1)}
+		if s.readOnly {
+			s.input.area.SetBackgroundColor(s.tokens.Color(ui.ColorPopupBg)) // text to read is no field
+		} else {
+			s.box = body
+			s.input.area.SetBackgroundColor(ui.FilterSurface(s.tokens))
+			body = ui.TouchBoxText(body)
+		}
+		s.input.Layout(ctx, body)
+		return
+	}
+	s.input.area.ClearBackgroundColor()
 	// The shared bar owns its rule, fill and button row. Reserve its measured
 	// height before giving the editor any rows; fabricating a minimum editor
 	// row would paint and hit-test over the footer on a constrained frame.
@@ -179,7 +197,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.actions.Layout(ctx, ui.Rect{Y: inputH, W: r.W, H: footer.H})
 }
 
-func (s *Screen) Paint(_ *surface.CellBuffer, _, _ int, _ ui.PaintContext) {}
+// Paint draws the visible lines and the selection.
+func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
+	if !s.box.Empty() {
+		ui.PaintRoundedRect(buf, originX+s.Bounds().X, originY+s.Bounds().Y, s.box, ui.FilterSurface(s.tokens), s.tokens.Color(ui.ColorPopupBg))
+	}
+}
 
 func (s *Screen) Handle(_ ui.EventContext, _ ui.Event) ui.EventResult { return ui.EventResult{} }
 

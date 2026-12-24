@@ -27,11 +27,12 @@ const (
 	PageSources       Page = "sources"
 	PageAcquisition   Page = "acquisition"
 	PageRemoteAccess  Page = "remote-access"
+	PageGit           Page = "git"
 )
 
 var pages = [...]Page{
 	catUI: PageGeneral, catAppearance: "appearance", catEditor: "editor",
-	catTerminal: "terminal", catNotifications: "notifications", catHistory: "local-history",
+	catTerminal: "terminal", catNotifications: "notifications", catHistory: "local-history", catGit: PageGit,
 	catAccounts: PageAccounts, catAgents: PageAgents, catMemory: "memory",
 	catNetworkConnection: PageConnection, catNetworkProxy: "proxy",
 	catNetworkCertificates: "certificates", catNetworkRemoteAccess: PageRemoteAccess,
@@ -55,9 +56,10 @@ var pageIcons = map[Page]string{
 	"editor":            "\uf044",     // pencil in square
 	"terminal":          "\uf120",     // terminal prompt
 	"notifications":     "\uf0f3",     // bell
-	"code-intelligence": "\uf121",     // code brackets
+	"code-intelligence": "\uf0eb",     // light bulb; code brackets are too wide
 	PageLanguageTools:   "\uf0ad",     // wrench
 	"local-history":     "\uf1da",     // history
+	PageGit:             "\ue725",     // branch, same as the rail
 	PageAccounts:        "\uf007",     // user
 	PageAgents:          "\U000f06a9", // robot, same as the rail
 	"memory":            "\uf02d",     // book
@@ -191,7 +193,7 @@ func (s *WorkspaceSettingsSurface) HasParent() bool {
 func (s *WorkspaceSettingsSurface) LocalBack() bool {
 	return s.remoteDetail() || s.finder != nil || s.accountsOpen() && s.model.accountEditor != nil && s.model.accountEditor.isNew ||
 		s.agentsOpen() && s.agents.draft != nil && !s.agents.autoApply() ||
-		s.capabilitiesOpen() && (s.capCatalog.edit != "" || s.capCatalog.choosing != "") ||
+		s.capabilitiesOpen() && s.capCatalog.edit != "" ||
 		s.lspServersOpen() && (s.lsp.adding || s.model.codeTools.preview != nil)
 }
 
@@ -207,9 +209,6 @@ func (s *WorkspaceSettingsSurface) HistoryBack() tea.Cmd {
 	}
 	if e := s.model.accountEditor; e != nil && s.model.accountEditorDirty() && (!e.isNew || e.clone || e.connecting) {
 		return s.requestPrompt(PromptMsg{Kind: PromptDiscardEditor}).Cmd
-	}
-	if s.capabilitiesOpen() && s.capCatalog.choosing != "" {
-		return s.capCatalog.back().Cmd
 	}
 	return s.cancelSettings().Cmd
 }

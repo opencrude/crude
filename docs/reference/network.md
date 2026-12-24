@@ -170,11 +170,11 @@ own networking configuration.
 
 ## Trust and mutual TLS
 
-System chain and hostname verification is on by default. A **Custom CA file**
+System chain and hostname verification is on by default. An **Extra CA file**
 adds PEM issuers to system trust; ordinary chain, hostname, time and minimum-TLS
 checks remain in force.
 
-An **Exact certificate exception** requires both an exact hostname and the
+**Trust one certificate** requires both an exact hostname and the
 SHA-256 of the peer's leaf DER certificate. Matching that exact certificate
 deliberately replaces chain, hostname and validity-period verification for that
 configured hostname only. This permits a reviewed self-signed, expired or
@@ -228,7 +228,7 @@ ownership. Cross-compilation is not a claim of native-platform acceptance.
   See `docs/reference/run-recovery.md` and `docs/reference/network.md` for the
   authoritative contracts, coverage and explicit limits.
 - **Account timeouts are one shared transport policy.** Accounts
-  expose Request/Connect timeout, initial/minimum/maximum progress timeout, and
+  expose the longest request, the connection limit, the silence limits, and
   attempt/backoff budgets in **Advanced → Timeouts and retries**. There is no template
   inheritance or Override dialer switch. Progress defaults
   are 60/45/300 seconds and require minimum <= initial <= maximum. Streaming and
@@ -260,8 +260,10 @@ validates new listener sockets before committing configuration under the existin
 settings lock, publishes admission/listener ownership only after durable Save, and
 aborts only newly reserved sockets on failure. It does not publish a setting that
 failed to bind, nor retire established carriers just because the listen address
-changed. Unexpected listener failure is surfaced, not silently treated as saved
-and healthy.
+changed. A new address on the port that the endpoint already has replaces its
+socket: the old one closes first, established links stay, and a failed bind or
+save binds the old address again. Unexpected listener failure is surfaced, not
+silently treated as saved and healthy.
 
 **Network → Remote access** is application-owned and administrable only from the
 selected core's authenticated host-local session. It exposes the opt-in, the web
@@ -312,11 +314,11 @@ Ed25519 with ML-DSA-65) inside the WebSocket and seals every record with
 ratcheting ChaCha20-Poly1305 keys, so a proxy that ends TLS sees only ciphertext.
 Native clients refuse plain `http://` to a host that is not loopback.
 
-A device joins only while the owner holds a five-minute pairing window open, and
-only after both people compare the same seven emoji (42 bits, fixed by a
-commitment before either side sees the other's values). The core accepts one
-device per window. It stores the device's public identity, never a reusable
-secret. A paired device pins the core identity; a changed identity stops the
+A device joins only while the owner holds a five-minute pairing window open.
+The owner compares all four pairing emoji on the two screens before accepting.
+The code is fixed by a commitment before either side sees the other's values.
+The core accepts one device per window. It stores the device's public identity,
+never a reusable secret. A paired device pins the core identity; a changed identity stops the
 client with a warning. Revocation commits durably and immediately closes that
 device's links, sessions and hosted shell; a resume rechecks the device under the
 same admission boundary. Turning remote access off closes the window and ends
@@ -371,17 +373,20 @@ The view is an accordion of three sections, like Agents:
   (confirmed; not the current remote). An unpaired entry offers **Pair again…**.
   Both resource lines target the exact connection's context menu.
 - **Add a connection** is an inline form. Paste the pairing link that the other
-  computer shows (`https://host:port/#pair=…`), select **Pair**, compare the
-  seven emoji, select **They match**, and wait for its owner to accept. The new
-  connection opens in Connections, ready to open a folder. The name comes from
+  computer shows (`https://host:port/#pair=…`) and select **Pair**. The link
+  pins the computer's identity. Its owner checks the pictures and decides.
+  With a plain address, the connecting person must also compare the pictures
+  and select **They match** if they are the same. The new connection opens in
+  Connections, ready to open a folder. The name comes from
   the host (`laptop` for `laptop.example.ts.net`); a second one is `laptop 2`.
 - Opening **Pair a device** starts one five-minute window, only on the local
   host and only when remote access is on. The sidebar borrows space for a
   complete QR code without changing its saved width. A short screen keeps
-  **Copy link** and **Stop**. Compare one device at a time; **Next device**
-  switches the displayed proof and both decisions together. **Accept** stays
-  explicit. A single watch follows the host revision. Expiry, approval and
-  **Stop** do not restart pairing. **Start again** opens a new window.
+  **Copy link** and **Cancel**. Compare one device at a time; **Next device**
+  switches the displayed proof and both decisions together. A new question
+  starts on no button, so an Enter cannot answer it; Tab goes to
+  **They match**. A question of a device that left goes away. A single watch follows the host
+  revision. Expiry, approval and cancellation do not restart pairing.
 - Closing the section or leaving Remotes allows two seconds to undo the
   collapse. After that Crude closes only the window this shell opened.
   A return during that interval preserves the request and original deadline.

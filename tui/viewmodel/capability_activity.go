@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/panelchrome"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
@@ -79,10 +81,12 @@ func (m *App) syncToolPage() {
 		return
 	}
 	a, s := m.capabilities.activity, m.capabilities.snapshot.Settings
+	nerd := panelchrome.NerdFont(m.Theme)
+	skillIcon, serverIcon := settingsui.PageSkills.Icon(nerd), settingsui.PageMCP.Icon(nerd)
 	var rows []ui.ListItem
 	for _, id := range a.servers {
 		c := s.Connections[id]
-		rows = append(rows, ui.ListItem{ID: "server/" + id, Label: cmp.Or(c.Name, id), Detail: "MCP · Connected", Payload: toolTarget{captypes.KindMCP, c.Scope, id}, Command: true})
+		rows = append(rows, ui.ListItem{ID: "server/" + id, Icon: serverIcon, Label: cmp.Or(c.Name, id), Detail: "MCP · Connected", Payload: toolTarget{captypes.KindMCP, c.Scope, id}, Command: true})
 	}
 	for agent, skills := range a.skills {
 		owner := m.ws.SessionForAgent(agent)
@@ -94,7 +98,7 @@ func (m *App) syncToolPage() {
 				continue
 			}
 			c := s.Skills[id]
-			rows = append(rows, ui.ListItem{ID: "skill/" + agent + "/" + id, Label: cmp.Or(c.Name, id), Detail: "Skill · " + m.agentLabel(m.ws.AgentMgr().Node(agent)), Payload: toolTarget{captypes.KindSkill, c.Scope, id}, Command: true})
+			rows = append(rows, ui.ListItem{ID: "skill/" + agent + "/" + id, Icon: skillIcon, Label: cmp.Or(c.Name, id), Detail: "Skill · " + m.agentLabel(m.ws.AgentMgr().Node(agent)), Payload: toolTarget{captypes.KindSkill, c.Scope, id}, Command: true})
 		}
 	}
 	slices.SortFunc(rows, func(a, b ui.ListItem) int { return cmp.Or(cmp.Compare(a.Label, b.Label), cmp.Compare(a.ID, b.ID)) })
@@ -103,9 +107,9 @@ func (m *App) syncToolPage() {
 		if m.capabilities.snapshot.Error != "" {
 			text = "Cannot read tool status. Check Settings."
 		}
-		rows = append(rows, ui.ListItem{Label: text, Disabled: true})
+		rows = append(rows, ui.ListItem{Icon: settingsui.PageLanguageTools.Icon(nerd), Label: text, Disabled: true})
 	}
-	rows = append(rows, ui.ListItem{ID: "skills", Label: "Manage skills", Payload: toolTarget{kind: captypes.KindSkill}, Command: true}, ui.ListItem{ID: "servers", Label: "Manage MCP servers", Payload: toolTarget{kind: captypes.KindMCP}, Command: true})
+	rows = append(rows, ui.ListItem{ID: "skills", Icon: skillIcon, Label: "Manage skills", Payload: toolTarget{kind: captypes.KindSkill}, Command: true}, ui.ListItem{ID: "servers", Icon: serverIcon, Label: "Manage MCP servers", Payload: toolTarget{kind: captypes.KindMCP}, Command: true})
 	list.SetItemsStable(rows)
 }
 

@@ -104,7 +104,12 @@ func (m *App) openGitReviewTab(resource window.Resource, title string) *gitRevie
 // terminals where the dock would leave only a few readable rows.
 func (m *App) activateGitReviewTab(view *gitReviewView) {
 	m.FocusStack.Clear()
-	if m.gitPanelOpen() && m.reviewRowsBesideDock() < gitReviewMinRows {
+	switch {
+	case m.phoneChrome():
+		// A phone shows one screen: the review takes it, and Changes in
+		// the tab bar goes back to the open panel.
+		m.showPhoneMain()
+	case m.gitPanelOpen() && m.reviewRowsBesideDock() < gitReviewMinRows:
 		// The review is what was asked for; the pill brings the dock back.
 		m.hideWorkspacePanel()
 	}

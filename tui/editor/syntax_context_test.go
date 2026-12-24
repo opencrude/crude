@@ -25,10 +25,10 @@ func TestSyntaxLongPythonDocstringDoesNotInvertAtViewport(t *testing.T) {
 	}
 	// The closing delimiter is not an opener just because the original opener
 	// lies outside an arbitrary scan window.
-	ed.scrollY = 900
+	ed.scrollY = 895
 	buf = paintEditor(ed, 100, 12)
 	wantKeyword := ed.cellColor(ed.th.Colors.Code.Keyword)
-	if got := buf.Get(ed.gutterWidth()+4, 3); got.Char != 'r' || !got.FG.Equal(wantKeyword) {
+	if got := buf.Get(ed.gutterWidth()+4, 8); got.Char != 'r' || !got.FG.Equal(wantKeyword) {
 		t.Fatalf("code after docstring paints as string: char=%q fg=%v want=%v", got.Char, got.FG, wantKeyword)
 	}
 	// Revisiting the same source at another geometry must not change its meaning.

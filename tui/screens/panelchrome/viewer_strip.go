@@ -27,6 +27,9 @@ type ViewerStrip struct {
 	more    *overflowButton
 	visible []ui.Component
 	hidden  []*ViewerButton
+	// inBar is true on a phone: the strip shows no rail, and every tool is
+	// in the Tools sheet the app bar opens (InAppBar).
+	inBar bool
 }
 
 type overflowButton struct {
@@ -79,24 +82,45 @@ func (s *ViewerStrip) Menu(host *ui.Host, finish func(ui.EventResult)) (ui.Compo
 	if b == nil || host == nil || host.Component(b.ID()) != b || len(s.hidden) == 0 {
 		return ui.RootID, nil
 	}
-	items := make([]ui.ContextMenuItem, 0, len(s.hidden))
+	var sections []ui.ContextMenuSection
+	at := make(map[int]int, len(s.hidden)) // the section of each group
 	for _, tool := range s.hidden {
+		group := 0
+		if s.inBar {
+			group = tool.group
+		}
+		if group == MouseOnly {
+			continue
+		}
+		if _, ok := at[group]; !ok {
+			at[group] = len(sections)
+			sections = append(sections, ui.ContextMenuSection{})
+		}
 		sem := tool.Semantics()
 		choice := toolChoice{tool, tool.name}
 		mark := ""
 		if tool.inkCell {
 			mark = tool.glyph
 		}
-		items = append(items, ui.ContextMenuItem{ID: string(tool.ID()), Label: tool.name, Detail: tool.shortcut, Mark: mark, Disabled: sem.Disabled, Checked: sem.Selected, Action: func() {
+		section := &sections[at[group]]
+		section.Items = append(section.Items, ui.ContextMenuItem{ID: string(tool.ID()), Label: tool.name, Detail: tool.shortcut, Mark: mark, Disabled: sem.Disabled, Checked: sem.Selected, Action: func() {
 			host.Layout()
-			if host.Component(b.ID()) == b && !b.Bounds().Empty() {
+			if host.Component(b.ID()) == b && (s.inBar || !b.Bounds().Empty()) {
 				host.Focus(b.owner)
 				finish(host.Deliver(b.ID(), choice))
 			}
 		}})
 	}
-	return b.ID(), &ui.ContextMenuState{Title: "More tools", CheckRight: true, Sections: []ui.ContextMenuSection{{Items: items}}}
+	title := "More tools"
+	if s.inBar {
+		title = "Tools"
+	}
+	return b.ID(), &ui.ContextMenuState{Title: title, CheckRight: true, Sections: sections}
 }
+
+// InAppBar reports whether the strip's tools are in the phone app bar's
+// Tools sheet (Menu) instead of a rail beside the document.
+func (s *ViewerStrip) InAppBar() bool { return s.inBar && len(s.hidden) > 0 }
 
 // Children returns only mounted controls, including the disclosure handle.
 func (s *ViewerStrip) Children() []ui.Component { return s.visible }
@@ -129,7 +153,9 @@ func (s *ViewerStrip) Tab(current ui.ComponentID, backward bool) ui.EventResult 
 }
 
 // Layout keeps the document width stable. Give each tool two rows or more
-// and keep More at the foot of the strip, even in a one-row viewport.
+// and keep More at the foot of the strip, even in a one-row viewport. A
+// phone gives the document the whole width: its app bar opens every tool
+// as a sheet, with the same names, states and route (InAppBar).
 func (s *ViewerStrip) Layout(ctx ui.LayoutContext, owner ui.ComponentID, tokens *ui.TokenSet, area ui.Rect, actions []ViewerTool) ui.Rect {
 	s.visible = s.visible[:0]
 	s.hidden = s.hidden[:0]
@@ -146,6 +172,18 @@ func (s *ViewerStrip) Layout(ctx ui.LayoutContext, owner ui.ComponentID, tokens 
 	}
 	s.divider.SetTokens(tokens)
 	s.more.SetTokens(tokens)
+	if s.inBar = ctx.Phone(); s.inBar {
+		s.divider.Layout(ctx, ui.Rect{})
+		for _, b := range actions {
+			b.Layout(ctx, ui.Rect{})
+			s.hidden = append(s.hidden, b.viewerButtonBase())
+		}
+		// More stays mounted without a cell: the sheet delivers the chosen
+		// tool through it.
+		s.more.Layout(ctx, ui.Rect{})
+		s.visible = append(s.visible, s.more)
+		return area
+	}
 	rail, body := s.divider.LayoutSplit(ctx, area)
 	s.visible = append(s.visible, s.divider)
 	step := min(3, max(2, rail.H/len(actions)))

@@ -278,6 +278,9 @@ func (m *App) restoreAgent(agentID string) {
 	// The launcher only exists while nothing is surfaced; a restored agent
 	// takes the main content area back.
 	m.launcher.screen = nil
+	if m.phoneChrome() {
+		m.showPhoneMain() // the chat takes the phone's screen
+	}
 	m.switchToAgentView(agentID)
 	m.refreshActivityList()
 }

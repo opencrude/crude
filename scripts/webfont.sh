@@ -30,7 +30,9 @@ from fontTools.ttLib import TTFont
 root, devicons, out, regular, bold = sys.argv[1:]
 
 def private(code):
-    return 0xE000 <= code <= 0xF8FF or code >= 0xF0000
+    # U+10F000-U+10F2FF are shapes the browser terminal draws itself
+    # (ghostty-web drawShape), not font glyphs.
+    return (0xE000 <= code <= 0xF8FF or code >= 0xF0000) and not 0x10F000 <= code <= 0x10F2FF
 
 # Every Nerd Font icon in Crude's sources and in the file-type catalogue.
 icons = set()
@@ -39,7 +41,7 @@ for top in (root, devicons):
     for folder, dirs, files in os.walk(top):
         dirs[:] = [d for d in dirs if d not in ('.git', 'third_party', 'node_modules', 'site', 'dist', '.claude')]
         for name in files:
-            if not name.endswith('.go'):
+            if not name.endswith('.go') or name.endswith('_test.go'):
                 continue
             with open(os.path.join(folder, name), encoding='utf-8', errors='replace') as f:
                 text = f.read()

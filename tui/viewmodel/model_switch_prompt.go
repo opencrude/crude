@@ -25,7 +25,7 @@ func (m *App) resolveModelSwitch(state *agentPromptState, choice string, remembe
 		if !m.ws.ResolveConfirmation(req.agentID, req.blockID, choice) {
 			state.confirmation.SetDecisionPending(false)
 			m.agentPromptChanged(state)
-			m.Feedback.NotifyError("The model switch is no longer waiting for a choice.")
+			m.Feedback.NotifyError("This change of model does not wait for a choice any more.")
 			return nil
 		}
 		m.removeAgentPrompt(state)

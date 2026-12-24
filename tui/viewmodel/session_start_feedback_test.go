@@ -50,7 +50,7 @@ func TestLauncherShowsSessionStartUntilItSettles(t *testing.T) {
 	app.sessions.noteSessionRequested()
 	app.paintShellFrame()
 	text = bufferPlain(app.mainSurf.Buffer())
-	if !strings.Contains(text, "Starting session") || !strings.Contains(text, "Please wait") || strings.Contains(text, "enter \u21b5") && strings.Count(text, "enter \u21b5") > 1 {
+	if !strings.Contains(text, "Starting session") || !strings.Contains(text, "Please wait") || strings.Contains(text, "New Session") {
 		t.Fatalf("pending launcher does not show progress:\n%s", text)
 	}
 	if cmd := app.remoteSessionCommand(""); cmd != nil {

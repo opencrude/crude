@@ -235,9 +235,13 @@ func (s *Screen) expandAtSelection() ui.EventResult {
 // paintResultRow is the custom VirtualList row painter: group headers show a
 // chevron, file icon, relative path, and match count; match rows show the
 // line number and line text with every matched rune highlighted.
-func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, _ int, st ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
+func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, line int, st ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
 	row, ok := item.Payload.(displayRow)
 	if !ok || tokens == nil || width < 4 {
+		return
+	}
+	if s.phone {
+		s.paintPhoneRow(buf, x, y, width, item, row, line, tokens)
 		return
 	}
 	fg, bg := tokens.ListRowColors(st)
@@ -250,6 +254,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 		matchAttr = cell.AttrUnderline
 	}
 	xMax := x + width
+	x, xMax = x+1, xMax-1 // the text starts below the text of the search
 
 	if row.kind == rowHeader {
 		g := s.groups[row.group]
@@ -261,13 +266,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 		count := itoa(len(g.rows))
 		countW := rendering.VisibleWidth(count)
 		cx := writeClipped(buf, x, xMax, y, chev+" ", muted, bg, 0)
-		if s.icons != nil && s.th.Tree.Config.ShowIcons {
-			if icon := s.icons.ResolveIcon(baseName(g.rel), false, false, false).Icon; icon != "" {
-				cx = writeClipped(buf, cx, xMax, y, icon+" ", fg, bg, 0)
-			}
-		}
-		relMax := xMax - countW - 1
-		cx = writeClipped(buf, cx, relMax, y, g.rel, fg, bg, cell.AttrBold)
+		cx = s.paintFileName(buf, cx, xMax-countW-1, y, g.rel, nil, fg, fg, bg, cell.AttrBold, 0)
 		countX := xMax - countW
 		if countX >= cx+1 {
 			writeClipped(buf, countX, xMax, y, count, muted, bg, 0)
@@ -277,13 +276,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 
 	r := s.results[row.result]
 	if s.mode == ModeFiles {
-		cx := x
-		if s.th.Tree.Config.ShowIcons {
-			if icon := s.icons.ResolveIcon(baseName(r.RelativePath), false, false, false).Icon; icon != "" {
-				cx = writeClipped(buf, cx, xMax, y, icon+" ", fg, bg, 0)
-			}
-		}
-		writeHighlightedClipped(buf, cx, xMax, y, r.RelativePath, r.PathMatches, fg, matchFG, bg, 0, matchAttr)
+		s.paintFileName(buf, x, xMax, y, r.RelativePath, r.PathMatches, fg, matchFG, bg, 0, matchAttr)
 		return
 	}
 	if r.NameOnly {
@@ -296,7 +289,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 	for w := rendering.VisibleWidth(lineNo); w < 4; w++ {
 		lineNo = " " + lineNo
 	}
-	cx := writeClipped(buf, x, xMax, y, lineNo+": ", muted, bg, 0)
+	cx := writeClipped(buf, x, xMax, y, lineNo+"  ", muted, bg, 0)
 	if r.FuzzyOnly {
 		cx = writeClipped(buf, cx, xMax, y, "≈ ", muted, bg, 0)
 	}
@@ -308,14 +301,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 // fuzzy positions shifted from RelativePath space into base-name space.
 func nameOnlyRowText(r fileio.ProjectSearchMatch) (string, []int) {
 	base := baseName(r.RelativePath)
-	offset := len([]rune(r.RelativePath)) - len([]rune(base))
-	positions := make([]int, 0, len(r.PathMatches))
-	for _, p := range r.PathMatches {
-		if p >= offset {
-			positions = append(positions, p-offset)
-		}
-	}
-	return base, positions
+	return base, shift(r.PathMatches, len([]rune(r.RelativePath))-len([]rune(base)))
 }
 
 // baseName returns the final element of a slash-normalized relative path.

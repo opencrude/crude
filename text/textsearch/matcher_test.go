@@ -117,3 +117,17 @@ func TestRegexExpansionUsesOriginalContext(t *testing.T) {
 		t.Fatal("invalid regex accepted")
 	}
 }
+
+func TestExpandNumberedGroupBeforeText(t *testing.T) {
+	m, err := Compile(`(\w+)-(\w+)`, Options{Regex: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text = "left-right"
+	hit := m.FindAll(text, 0)[0]
+	for replacement, want := range map[string]string{"$2th_$1x": "rightth_leftx", "${2}a": "righta", "$$1": "$1", "$0!": "left-right!"} {
+		if got := m.Expand(text, hit, replacement); got != want {
+			t.Errorf("%q gave %q, want %q", replacement, got, want)
+		}
+	}
+}

@@ -10,7 +10,7 @@ The router presents the remote service at a private address on the access
 bridge and NATs it to the server bridge. It impairs both directions with Linux
 netem (egress toward the server is the uplink, egress toward the client the
 downlink) and an iptables chain for
-outages. Real Crude shells pair in tmux, compare the seven emoji and open
+outages. Real Crude shells pair in tmux, compare the four pictures and open
 an HTTPS workspace using the same controls as a desktop user. The model provider is an in-lab fixture on the server side, so only the
 shell-core link is impaired.
 
@@ -314,13 +314,10 @@ def complete(text, tag, count):
 
 
 def check_comparison(device, host, emoji):
-    assert len(emoji) == 7 and all(emoji), "Incomplete pairing proof"
+    assert len(emoji) == 4 and all(emoji), "Incomplete pairing proof"
     for frame in (device, host):
-        lines = frame.splitlines()
-        rows = [i for i, line in enumerate(lines) if "Pairing code" in line]
-        assert len(rows) == 1 and rows[0] + 1 < len(lines), "Missing comparison"
-        cells = lines[rows[0] + 1].split("│")
-        assert len(cells) >= 3 and cells[1].split() == emoji, "Pairing screens disagree"
+        rows = [cell for line in frame.splitlines() for cell in line.split("│") if cell.split() == emoji]
+        assert len(rows) == 1, "Pairing screens disagree"
 
 
 def connection_fields(text):
@@ -523,7 +520,7 @@ class Lab:
         view = until("host pairing", lambda: (v := self.observe("remote.access.read")) and v["pairing"]["open"] and v, 10)
         link = view["url"]
         assert re.fullmatch(rf"https://server:{PORT}/#pair=[a-z2-7]{{32}}", link), "Wrong pairing URL"
-        host.wait("scan or copy", lambda s: "████████" in s and "Copy link" in s and "https://server:" in s, 10)
+        host.wait("scan or copy", lambda s: "████████" in s and "Copy link" in s, 10)
         device.settled_click("open Add", "Add a connection")
         device.wait("link input", lambda s: "Pairing link" in s, 5)
         device.type(link)
@@ -533,15 +530,15 @@ class Lab:
         device.settled_click("private-file consent", "Off", row="‹")
         device.wait("consent on", lambda s: "‹ On" in s, 5)
         device.settled_click("retry pairing", "[ Pair ]")
-        left, _ = device.wait("device comparison", lambda s: "They match" in s, 20)
-        right, _ = host.wait("host comparison", lambda s: "[ Accept ]" in s, 20)
+        # The link proved the host, so only the host asks.
+        left, _ = device.wait("device pictures", lambda s: "choose They match there" in s, 20)
+        right, _ = host.wait("host comparison", lambda s: "[ They match ]" in s, 20)
         requests = self.observe("remote.access.read")["pairing"]["requests"]
         assert len(requests) == 1, "Expected one request"
         check_comparison(left, right, requests[0]["emoji"])
-        device.settled_click("confirm emoji", "They match")
-        device.wait("await host", lambda s: "Waiting for" in s, 5)
-        host.settled_click("approve matching device", "[ Accept ]")
-        host.wait("paired on host", lambda s: "Device paired" in s, 10)
+        time.sleep(1)  # a new question takes no answer for a moment
+        host.settled_click("approve matching device", "[ They match ]")
+        host.wait("paired on host", lambda s: "is paired" in s, 10)
         device.wait("saved connection", lambda s: "Test connection" in s, 15)
         for screen in (device, host):
             screen.keys("C-q")
@@ -1187,7 +1184,7 @@ def run_scenario(docker, image, volume, run, scenario, carrier, root, grace, see
         result["anchors"] = {"mono": time.monotonic(), "unix": time.time()}
         for client in lab.clients:
             lab.pair(client)
-            result["checks"].append(f"Client {client} paired over HTTPS with seven matching emoji on both screens")
+            result["checks"].append(f"Client {client} paired over HTTPS with four matching pictures on both screens")
         result["path"] = lab.prove_path()
         lab.shape_before_attach("a")
         result["before_launch"] = {"tc": lab.link_stats()}

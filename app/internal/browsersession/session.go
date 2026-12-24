@@ -36,8 +36,14 @@ type Events interface {
 	Connected()
 	Notify(n termstream.Notification)
 	Withdraw(key string)
-	// Keyboard asks the page to show or hide the on-screen keyboard.
-	Keyboard(show bool)
+	// Keyboard asks the page to show the on-screen keyboard in a
+	// termstream keyboard mode, or to hide it (termstream.KeyboardHidden).
+	Keyboard(mode byte)
+	// PickFiles asks the page to open the device's file chooser and offer
+	// the chosen files as a drop at the zero-based cell.
+	PickFiles(cell termstream.Cell)
+	// Touch tells the page what fingers can do on the screen now.
+	Touch(state termstream.Touch)
 }
 
 // maxQueuedInput bounds input that the link has not yet taken. A paste
@@ -173,7 +179,22 @@ func (s *Session) Run(parent context.Context, carrier remotelink.Carrier) (terms
 		case termstream.KindWithdraw:
 			s.events.Withdraw(string(frame.Data))
 		case termstream.KindKeyboard:
-			s.events.Keyboard(len(frame.Data) == 1 && frame.Data[0] == 1)
+			if len(frame.Data) != 1 {
+				return termstream.Close{}, fmt.Errorf("%w: keyboard frame of %d bytes", termstream.ErrFrame, len(frame.Data))
+			}
+			s.events.Keyboard(frame.Data[0])
+		case termstream.KindPickFiles:
+			cell, err := termstream.DecodeCell(frame.Data)
+			if err != nil {
+				return termstream.Close{}, err
+			}
+			s.events.PickFiles(cell)
+		case termstream.KindTouch:
+			state, err := termstream.DecodeTouch(frame.Data)
+			if err != nil {
+				return termstream.Close{}, err
+			}
+			s.events.Touch(state)
 		case termstream.KindClose:
 			c, err := termstream.DecodeClose(frame.Data)
 			if err != nil {

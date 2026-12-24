@@ -66,6 +66,33 @@ source-fragment identity, so identical paragraphs cannot steal each other's
 selection after reflow. Raw thought rows map back to their trace bytes, so copy
 never takes the thinking rail and keeps the blank lines between paragraphs.
 
+## Compact view
+
+A chat has two views of the same retained messages: full and compact
+(`chatprojection/brief.go`). **Compact view** in the chat menu, **Compact Chat
+View** and **Full Chat View** in the command palette, and **Chat view** in
+Settings choose one (`UI.ChatView`).
+*Automatic* is compact on a phone and full elsewhere. A choice that equals what
+Automatic shows on that screen saves Automatic, so a choice on the phone does
+not change the desktop.
+
+- The person's messages, questions, errors and recovery always stay.
+- The work between two texts of the agent (calls, edits, thoughts, messages
+  between agents) is one line that says what was done, such as *Edited 2 files,
+  ran 3 commands*. A click or tap opens it in place, and each call opens its
+  own details.
+- When a turn is finished, everything before its last text folds into one line.
+- The line comes from the facts of the calls, never from a model, so it costs
+  no tokens.
+- A running call has no row. The activity strip shows it with its icon and
+  what it does now.
+- Find reaches folded text and opens the lines that hide a match. A jump to a
+  command does the same.
+
+A change of the view keeps the text at the top of the screen in its place. The
+costs in a long chat are gated in
+[performance baselines](performance-baselines.md).
+
 ## Classification
 
 | Treatment | Tools |
@@ -560,8 +587,10 @@ names or an elapsed timer. A completed row shows
 the token result. A failed, cancelled or interrupted row says **original
 context kept**. Expand it for the reason, source size, retries and model
 when known. Only a completed operation has an **After** size. A missing
-checkpoint is not a zero-token context. Live and restored rows use the
-same renderer.
+checkpoint is not a zero-token context. Expand a completed checkpoint to
+inspect [why it ran and what it retained](adaptive-context.md#auditing-a-compaction).
+Live and restored rows use the same details and renderer. The collapsed
+row stays one line and older rows have no invented breakdown.
 
 A model change has its own trigger label: `Compacting context (Model change -
 Errand)` while Errand writes and `Compacted context (Model change - Errand) …

@@ -23,6 +23,7 @@ type TextField struct {
 	promptFGSet bool
 	promptAtEnd bool
 	search      bool
+	touchClear  bool // a phone's search bar: Clear is a touch icon at its end
 	readOnly    bool
 	disabled    bool
 	password    bool
@@ -245,14 +246,23 @@ func (t *TextField) canClearQuery() bool {
 }
 
 func (t *TextField) visiblePrompt() string {
-	if !t.canClearQuery() {
+	switch {
+	case !t.canClearQuery():
 		return t.prompt
-	}
-	if t.promptAtEnd {
+	case t.touchClear && t.tokens.NerdFont():
+		return " " + clearIcon + LargeIconMark
+	case t.atEnd():
 		return " × "
 	}
 	return "× "
 }
+
+// clearIcon empties a query in a phone's search bar. Its disc tells it from
+// the plain cross that closes the bar or the sheet around it.
+const clearIcon = "\U000f0159"
+
+// atEnd reports whether the prompt stands after the value.
+func (t *TextField) atEnd() bool { return t.promptAtEnd || t.touchClear }
 
 func (t *TextField) promptWidth() int {
 	w := rendering.VisibleWidth(t.visiblePrompt())
@@ -263,14 +273,14 @@ func (t *TextField) promptWidth() int {
 }
 
 func (t *TextField) promptX(width int) int {
-	if t.promptAtEnd {
+	if t.atEnd() {
 		return t.Bounds().W - width
 	}
 	return 0
 }
 
 func (t *TextField) contentX() int {
-	if t.promptAtEnd {
+	if t.atEnd() {
 		return 0
 	}
 	return t.promptWidth()
@@ -345,13 +355,15 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 	y := originY + r.Y
 	promptW := t.promptWidth()
 	contentX := x
-	if !t.promptAtEnd {
+	if !t.atEnd() {
 		contentX = x + promptW
 	}
 
 	if promptW > 0 {
 		pf := fg
-		if t.promptFGSet {
+		if t.touchClear && t.tokens != nil {
+			pf = t.tokens.Color(ColorMuted)
+		} else if t.promptFGSet {
 			pf = t.promptFG
 		} else if t.tokens != nil {
 			pf = t.tokens.Color(ColorAccent)
@@ -381,7 +393,7 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 			phFG = t.tokens.Color(ColorMuted)
 		}
 		buf.WriteString(x, y, rendering.TruncateVisual(ph, cw, ""), phFG, bg, cell.AttrItalic)
-		if ctx.Focused && !t.disabled && t.cursor.Visible(ctx.Frame) {
+		if ctx.Caret() && !t.disabled && t.cursor.Visible(ctx.Frame) {
 			PaintBlockCursor(buf, x, y, cursorFG, bg)
 		}
 		return
@@ -419,7 +431,7 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 		col += width
 		pos += clusterLen
 	}
-	if ctx.Focused && !t.disabled && t.cursor.Visible(ctx.Frame) {
+	if ctx.Caret() && !t.disabled && t.cursor.Visible(ctx.Frame) {
 		cur := min(t.edit.Cursor(), len(runes))
 		cx := rendering.VisibleWidth(string(runes[t.viewStart:cur]))
 		if cx >= 0 && cx < cw {
@@ -526,7 +538,7 @@ func (t *TextField) Handle(ctx EventContext, evt Event) EventResult {
 			}
 		}
 		lx := ctx.LocalX - t.contentX()
-		if t.promptAtEnd && t.promptWidth() > 0 && ctx.LocalX >= t.Bounds().W-t.promptWidth() {
+		if t.atEnd() && t.promptWidth() > 0 && ctx.LocalX >= t.Bounds().W-t.promptWidth() {
 			lx = t.contentWidth()
 		}
 		if lx < 0 {

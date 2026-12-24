@@ -740,7 +740,7 @@ authorization failures, cancellation and accepted partial output never trigger
 that recovery. A rejected reference lookup is separate from transient retry
 attempts; a second reference error after rebasing is final.
 
-**Retry rejected images** is a separate, configurable safeguard, enabled
+**Send refused images again** is a separate, configurable safeguard, enabled
 by default on Responses account connections. Crude still attempts the
 documented `previous_response_id` request first. Only an exact pre-output 400/422
 that identifies an invalid Base64 `image_url`, while the inherited local data URL

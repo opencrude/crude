@@ -723,6 +723,100 @@ func TestRequiredCheckpointFailureNeverSendsPartlyRewrittenHistory(t *testing.T)
 	}
 }
 
+func TestCompactionExcludesPromptCorrectionsFromGrowth(t *testing.T) {
+	a := economicAgent(t, "growth-correction-model")
+	a.ContextCompactionPercent = 90
+	const fixed, hard, window = 22_812, 930_368, 1_000_000
+	p := newCompactionPlanner(0)
+	p.learn(a, 761_053, 152_384, 175_196, provider.TokenUsage{}, false)
+	evaluate := func(active int) compactionPlan {
+		return p.evaluate(a, active, fixed, hard, window, false)
+	}
+	report := func(input int) {
+		p.observe(a, provider.TokenUsage{PromptTokens: input}, input, fixed+p.checkpoint)
+	}
+	// The first request after a real checkpoint was estimated at 175,196.
+	// Its provider counted 352,824. Only the next 5,110 tokens were new.
+	evaluate(175_196)
+	report(352_824)
+	evaluate(357_934)
+	if p.maxGrowth != 5_110 || p.peakCorrection != 177_628 {
+		t.Errorf("first round growth=%d correction=%d, want 5110 and 177628", p.maxGrowth, p.peakCorrection)
+	}
+	for input := 357_934; input < 900_000; {
+		report(input)
+		input = min(input+10_000, 900_000)
+		plan := evaluate(input)
+		if plan.swap != (input == 900_000) {
+			t.Fatalf("at %d: %+v, growth %d", input, plan, p.maxGrowth)
+		}
+	}
+	// A correction in the other direction must not hide a real large round.
+	report(600_000)
+	if plan := evaluate(800_000); p.maxGrowth != 200_000 || !plan.swap {
+		t.Fatalf("real jump lost after a downward correction: %+v growth=%d", plan, p.maxGrowth)
+	}
+	if !evaluate(hard).force || !p.evaluate(a, 300_000, fixed, hard, window, true).force {
+		t.Fatal("physical capacity and provider rejection must remain hard stops")
+	}
+}
+
+func TestCorrectedInputDoesNotCompactBeforeNextToolRound(t *testing.T) {
+	sim := providersim.New(t)
+	var requests, extractions atomic.Int32
+	sim.Respond(func(r providersim.Request) providersim.Turn {
+		if strings.Contains(conversationText(r.Effective), "Context compaction extraction contract") {
+			extractions.Add(1)
+			return providersim.Text("unexpected compaction")
+		}
+		if requests.Add(1) == 1 {
+			return providersim.CallTools(providersim.ToolCall{ID: "one", Name: "read_file", Arguments: `{"path":"file"}`}).
+				WithUsage(providersim.Usage{Input: 747_657, Output: 20})
+		}
+		return providersim.Text("finished")
+	})
+	a := precompactionAgent(t, sim.BaseURL(providersim.Chat), "meter-correction-run")
+	a.Provider.SetContextWindow(1_000_000)
+	a.ContextCompactionPercent = 90
+	// No preparation: an extraction here would actually stall the run.
+	if err := provider.RecordRequestLimit("", a.Provider, a.Model, provider.LearnedConcurrency, 1, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var projections []int
+	a.Run(t.Context(), []provider.ChatMessage{provider.NewTextMessage("user", "check the file")}, "system", func(e AgentEvent) {
+		if e.Type == "usage" {
+			data := e.Data.(map[string]any)
+			if data["request_kind"] == "normal" {
+				projection, _ := data["context_projected"].(int)
+				projections = append(projections, projection)
+			}
+		}
+	}, nil, "", nil)
+	if requests.Load() != 2 || extractions.Load() != 0 || a.RunFailure() != nil {
+		t.Fatalf("main requests=%d extractions=%d failure=%v", requests.Load(), extractions.Load(), a.RunFailure())
+	}
+	if len(projections) != 2 || projections[0] <= 0 || projections[0] >= 747_657 || projections[1] <= 747_657 {
+		t.Fatalf("dispatch estimates lost or replaced by provider counts: %v", projections)
+	}
+}
+
+func TestCorrectionDoesNotPayForCompactionOrReleaseDeferral(t *testing.T) {
+	a := economicAgent(t, "growth-cost-correction")
+	p := newCompactionPlanner(0)
+	msgs := []provider.ChatMessage{provider.NewTextMessage("system", "s"), provider.NewTextMessage("user", "u")}
+	p.evaluate(a, 100_000, 500, 930_368, 1_000_000, false)
+	p.observe(a, provider.TokenUsage{PromptTokens: 100_000}, 100_000, 100_000)
+	p.evaluate(a, 105_000, 500, 930_368, 1_000_000, false)
+	p.deferUntil(msgs, 125_000)
+	p.observe(a, provider.TokenUsage{PromptTokens: 300_000}, 300_000, 0)
+	// With no cache report only the projected 5K growth is known new.
+	measured := newCompactionPlanner(0)
+	measured.observe(a, provider.TokenUsage{PromptTokens: 300_000, PromptTokensCached: 295_000, CacheReadKnown: true}, 300_000, 0)
+	if p.excess != measured.excess || !p.deferred(msgs, 319_999) || p.deferred(msgs, 320_000) {
+		t.Fatalf("excess=%g want %g; deferred until %d", p.excess, measured.excess, p.deferredUntil)
+	}
+}
+
 func TestOneLargeJumpDoesNotKeepTheAgentNearCapacity(t *testing.T) {
 	a := economicAgent(t, "growth-reset-model")
 	a.ContextCompactionPercent = 90

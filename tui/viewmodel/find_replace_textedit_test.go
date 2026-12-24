@@ -44,34 +44,6 @@ func TestFindReplace_TypingDrivesTextEditDirectly(t *testing.T) {
 	}
 }
 
-// TestFindReplace_ButtonsMirrorActions pins the VSCode-style action row:
-// find mode offers ↑/↓ only; replace mode offers Replace/Replace All
-// plus the shared ↑/↓ pair. Buttons resolve via the button language
-// (label-sized ui.Buttons, action-semantic variants) and activate through
-// the same callbacks as the keyboard paths.
-func TestFindReplace_ButtonsMirrorActions(t *testing.T) {
-	app := newTestAppForPopupMouse(t)
-	// Find mode: navigation pair only.
-	findBar := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{
-		FindValue: "x", MatchCount: 1, CurrentIdx: 0, Width: 60, Height: 6,
-	})
-	findActions := ui.FindReplaceButtonLabels(findBar)
-	if len(findActions) != 2 || findActions[0] != "↑" || findActions[1] != "↓" {
-		t.Fatalf("find action row = %v, want [↑ ↓]", findActions)
-	}
-
-	// Replace mode: Replace/Replace All prepended to the shared pair.
-	replaceBar := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{
-		FindValue: "x", ReplaceValue: "y", ReplaceMode: true,
-		MatchCount: 3, CurrentIdx: 1, Width: 60, Height: 7,
-	})
-	replaceActions := ui.FindReplaceButtonLabels(replaceBar)
-	if len(replaceActions) != 4 || replaceActions[0] != "Replace" || replaceActions[1] != "Replace All" ||
-		replaceActions[2] != "↑" || replaceActions[3] != "↓" {
-		t.Fatalf("replace action row = %v, want [Replace Replace All ↑ ↓]", replaceActions)
-	}
-}
-
 // TestFindReplace_ActionButtonsFireCallbacks pins the action-row mouse
 // path: clicking a painted button must fire the same editor callback as
 // the keyboard chord. Coordinates resolve from painted button geometry
@@ -144,9 +116,7 @@ func TestFindReplace_ActionButtonsFireCallbacks(t *testing.T) {
 
 // TestFindReplace_TransformKeepsWindowSmooth pins the Ctrl+F ↔ Ctrl+H
 // transform contract: same window, same position, and the measured tree
-// always ends on the button row (replace one input-row taller than find).
-// The window keeps position/focus and adopts the measured height; the
-// button row is never clipped into the border.
+// adds its row and a blank row. The window keeps its place and its focus.
 func TestFindReplace_TransformKeepsWindowSmooth(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
 	app.openFindReplace(false)
@@ -156,8 +126,8 @@ func TestFindReplace_TransformKeepsWindowSmooth(t *testing.T) {
 	}
 	fx, fy := fw.Position()
 	_, fh0 := fw.Size()
-	if fh0 != 5 {
-		t.Fatalf("find form height = %d, want 5 for find-row+gap+buttons", fh0)
+	if fh0 != 3 {
+		t.Fatalf("find form height = %d, want one row in its frame", fh0)
 	}
 
 	app.openFindReplace(true)
@@ -171,8 +141,8 @@ func TestFindReplace_TransformKeepsWindowSmooth(t *testing.T) {
 	if x, y := fw2.Position(); x != fx || y != fy {
 		t.Fatalf("transform moved the window: was (%d,%d), now (%d,%d)", fx, fy, x, y)
 	}
-	if _, fh1 := fw2.Size(); fh1 != 9 {
-		t.Fatalf("replace form height = %d, want 9 (find + replace + counter + gaps + buttons)", fh1)
+	if _, fh1 := fw2.Size(); fh1 != 5 {
+		t.Fatalf("replace form height = %d, want two rows and a blank one in the frame", fh1)
 	}
 
 	app.openFindReplace(false)

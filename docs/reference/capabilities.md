@@ -91,7 +91,7 @@ belongs to the next request and can wake an agent that is waiting.
 
 The old 32 MiB default for skill archives and the 60-second install deadline
 came from `530b56a5` (2026-10-03). They were implementation defaults, not a
-recorded user choice. **Acquisition → Optional limits** now leaves both off
+recorded user choice. **Installs → Limits** now leaves both off
 unless configured. The archive and extracted files are checked against an
 explicit size limit if one is set. A package runner's first download is not a
 skill archive. A local MCP launch has no implicit startup deadline; the user

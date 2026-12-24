@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/cell"
 	"crude/tui/input"
 	"crude/tui/rendering"
@@ -33,6 +35,7 @@ type Screen struct {
 	actions        ui.ActionSpans
 	action, target string
 	phone          bool
+	attach         bool // the viewer can offer files from its device
 }
 
 type draftHint struct {
@@ -181,6 +184,23 @@ func (s *Screen) SetComposerAction(phone bool, action, target string) bool {
 // AcceptsText keeps taps inside the draft precise beside its action.
 func (s *Screen) AcceptsText() bool { return s.model != nil }
 
+// PickableText is the draft, for a finger (ui.PickableTextProvider).
+func (s *Screen) PickableText() ui.PickableText {
+	if s.model == nil {
+		return nil
+	}
+	return s.model
+}
+
+// CopySelection copies the selected part of the draft with its attachments,
+// as Ctrl+C does.
+func (s *Screen) CopySelection() tea.Cmd {
+	if s.model == nil {
+		return nil
+	}
+	return s.model.CopySelection()
+}
+
 // Children returns the inline action when it fits beside the draft.
 func (s *Screen) Children() []ui.Component { return s.actions.Children() }
 
@@ -200,29 +220,70 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.actions.Begin(s.ID(), s.tokens)
 	if s.model != nil {
 		s.model.LayoutShell(r.W, r.H)
-		if b := s.model.ComposerActionBounds(r.W, r.H); !b.Empty() && (s.phone || s.action != "") {
-			label, id, ink := "Send", s.action, ui.ColorAccent
-			if id == "phone.stop" {
-				label, ink = "Stop", ui.ColorError
+		if s.phone {
+			s.layoutPhoneControls(ctx, r)
+			s.actions.End()
+			return
+		}
+		if b := s.model.ComposerActionBounds(r.W, r.H); !b.Empty() && s.action != "" {
+			label, style := input.SendControl(s.tokens, "")
+			if s.hint.steering {
+				label, style = input.SendControl(s.tokens, "Note")
+				style.Tooltip = "Send follow-up"
 			}
-			if id == "" {
-				id = "phone.send"
-			}
-			surface := ui.ColorPopupBg
-			tip := label
-			if !s.phone {
-				surface = ui.ColorBg
-				if s.hint.steering {
-					label, tip = "Note", "Send follow-up"
-				}
-				if s.tokens.NerdFont() {
-					label = ui.ActionIcon{Nerd: "\uf1d8"}.Prefix(true, label)
-				}
-			}
-			s.actions.Place(ctx, b, label, id, s.target, ui.SpanStyle{Surface: surface, Ink: ink, PadLeft: 1, Bold: true, Tooltip: tip, Disabled: s.action == ""})
+			s.actions.Place(ctx, b, label, s.action, s.target, style)
 		}
 	}
 	s.actions.End()
+}
+
+// layoutPhoneControls mounts the phone composer's controls: Attach inside
+// the field's leading edge and Send (or Stop) as a rounded button on the
+// right margin. Send stays in place and dims when there is nothing to send.
+func (s *Screen) layoutPhoneControls(ctx ui.LayoutContext, r ui.Rect) {
+	nerd := s.tokens.NerdFont()
+	if b := s.model.AttachBounds(r.W, r.H); !b.Empty() && s.attach {
+		icon := ui.ActionIcon{Text: "+", Nerd: "\uf0c6"}.ForFont(nerd)
+		// The target names this composer, where the chosen files arrive.
+		s.actions.Place(ctx, b, centred(largeIcon(icon), b.W), "phone.attach", string(s.ID()), ui.SpanStyle{Surface: ui.ColorPopupSubtleBg, Ink: ui.ColorMuted, Tooltip: "Attach files"})
+	}
+	b := s.model.ComposerActionBounds(r.W, r.H)
+	if b.Empty() {
+		return
+	}
+	id, icon, fill, tip := s.action, ui.ActionIcon{Text: "↑", Nerd: "\uf1d8"}.ForFont(nerd), ui.ColorAccent, "Send"
+	switch id {
+	case "phone.stop":
+		icon, fill, tip = ui.ActionIcon{Text: "■", Nerd: "\uf04d"}.ForFont(nerd), ui.ColorError, "Stop"
+	case "":
+		id, fill = "phone.send", ui.ColorPopupSubtleBg
+	}
+	ink := ui.ColorBg
+	if fill == ui.ColorPopupSubtleBg {
+		ink = ui.ColorMuted
+	}
+	s.actions.Place(ctx, b, centred(largeIcon(icon), b.W), id, s.target, ui.SpanStyle{Surface: fill, Behind: ui.ColorBg, Rounded: true, Ink: ink, Bold: true, Tooltip: tip, Disabled: s.action == ""})
+}
+
+// largeIcon asks the page to draw a Nerd Font icon large, as every icon of
+// a phone's touch controls is (ui.PaintLargeIcon).
+func largeIcon(icon string) string {
+	return ui.LargeIcon(icon, ui.LargeIconMark)
+}
+
+// centred pads an icon to sit on the middle column of width cells.
+func centred(icon string, width int) string {
+	w := rendering.VisibleWidth(icon)
+	left := max(0, (width-w)/2)
+	return strings.Repeat(" ", left) + icon + strings.Repeat(" ", max(0, width-left-w))
+}
+
+// SetAttach offers Attach in the phone composer when the viewer can send
+// files from its device.
+func (s *Screen) SetAttach(on bool) bool {
+	changed := s.attach != on
+	s.attach = on
+	return changed
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
@@ -231,10 +292,10 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		return
 	}
 	bg := s.tokens.Color(ui.ColorBg)
-	if s.phone {
-		bg = s.tokens.Color(ui.ColorPopupBg)
-	}
 	ui.FillRect(buf, ox, oy, b, cell.BlankCell(bg))
+	if ctx.CaretHidden {
+		ctx.Focused = false // a quiet field, with its placeholder
+	}
 	s.model.PaintShell(buf, ox+b.X, oy+b.Y, b.W, b.H, ctx)
 	if s.model.Sending() {
 		// The submitted draft stays intact until the core's receipt; dim it so
@@ -251,7 +312,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 			}
 		}
 	}
-	if first, last, total := s.model.ComposerViewport(); first > 0 && last-first+1 < total {
+	// A phone field scrolls its draft like a native text field, without a
+	// line count.
+	if first, last, total := s.model.ComposerViewport(); !s.phone && first > 0 && last-first+1 < total {
 		hint := fmt.Sprintf("↑↓ %d–%d/%d", first, last, total)
 		pad, available := ui.ContentInset(b.W, s.tokens.PadLR())
 		if rendering.VisibleWidth(hint) <= available {

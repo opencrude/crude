@@ -58,7 +58,7 @@ func (m *Model) collectLSP(cfg *setting.LSP) {
 
 func (m *Model) buildLSPForm(lsp setting.LSP) *ui.FormModel {
 	lsp = setting.NormalizeLSP(lsp)
-	description := "Use language servers for your files and projects."
+	description := "Crude finds errors, suggests code and jumps to definitions."
 	if folder := m.layerBase.Entry.FolderSummary(); folder != "" {
 		description = folder + " Language servers are off by default here."
 	}
@@ -68,49 +68,49 @@ func (m *Model) buildLSPForm(lsp setting.LSP) *ui.FormModel {
 	}
 	enabled := ui.BoolFieldState("enabled", "Code intelligence", lsp.Enabled && !fileOnly, description)
 	enabled.ReadOnly = fileOnly
-	severity := ui.SegmentedFieldState("min-severity", "Show diagnostics from", []ui.FormOption{
+	severity := ui.SegmentedFieldState("min-severity", "Problems to show", []ui.FormOption{
 		{ID: "error", Label: "Errors"}, {ID: "warning", Label: "Warnings"}, {ID: "info", Label: "Info"}, {ID: "hint", Label: "Hints"},
-	}, lsp.MinSeverity, "Lowest level shown: Hints includes all; Errors includes errors only.")
+	}, lsp.MinSeverity, "Hints shows everything. Errors shows only errors.")
 	fields := []*ui.FieldState{
 		m.analysisTrustField(m.layerBase.Analysis),
 		ui.SeparatorFieldState("language-intelligence", "General"),
 		enabled,
-		ui.BoolFieldState("auto-detect", "Detect servers", lsp.AutoDetect, "Choose configured servers by file type; install their executables separately."),
-		ui.BoolFieldState("start-on-open", "Start on open", lsp.StartOnOpen, "Start a language server when its first document opens, not at startup."),
-		lspNumberField("debounce", "Update delay", "ms", lsp.UpdateDebounceMS, 60000, "Pause before background changes reach a server. Your typing goes in 50 ms."),
-		{ID: "servers-nav", Label: "Language tools", Type: ui.FieldNav, Target: "settings.lsp.servers", Columns: []string{lspServerSummary(lsp.Languages)}, Description: "Review installed tools and configure language servers."},
+		ui.BoolFieldState("auto-detect", "Choose by file type", lsp.AutoDetect, "Crude picks the language tool that fits a file."),
+		ui.BoolFieldState("start-on-open", "Start only when needed", lsp.StartOnOpen, "A language tool starts with the first file that needs it."),
+		lspNumberField("debounce", "Send changes after", "ms", lsp.UpdateDebounceMS, 60000, "Crude collects changes for this time, then tells the language tool."),
+		{ID: "servers-nav", Label: "Language tools", Type: ui.FieldNav, Target: "settings.lsp.servers", Columns: []string{lspServerSummary(lsp.Languages)}, Description: "See the tools that you have, and add or change one."},
 		ui.SeparatorFieldState("features", "Features"),
-		ui.BoolFieldState("diagnostics", "Diagnostics", lsp.Diagnostics, "Publish errors, warnings and hints from the server."),
-		ui.SegmentedFieldState("project-check", "Check closed files", []ui.FormOption{
+		ui.BoolFieldState("diagnostics", "Errors and warnings", lsp.Diagnostics, "Problems that the language tools find in your code."),
+		ui.SegmentedFieldState("project-check", "Check unopened files", []ui.FormOption{
 			{ID: setting.ProjectCheckIdle, Label: "When idle"}, {ID: setting.ProjectCheckAlways, Label: "Always"}, {ID: setting.ProjectCheckOff, Label: "Off"},
-		}, lsp.ProjectCheckMode(), "Check unopened files. When idle waits on battery or under load."),
-		ui.SegmentedFieldState("ask-errand", "When a server has a problem", []ui.FormOption{
+		}, lsp.ProjectCheckMode(), "Find problems in the whole project. When idle waits on battery and under load."),
+		ui.SegmentedFieldState("ask-errand", "If a tool fails", []ui.FormOption{
 			{ID: "on", Label: "Ask Errand"}, {ID: "off", Label: "Do nothing"},
 		}, errandChoice(lsp), "Errand looks for the cause and asks you before it changes anything."),
-		ui.BoolFieldState("hover", "Documentation on hover", lsp.Hover, "Show a symbol's documentation when the pointer rests on it."),
+		ui.BoolFieldState("hover", "Help on hover", lsp.Hover, "Show a symbol's documentation when the pointer rests on it."),
 		ui.BoolFieldState("goto-definition", "Go to definition", lsp.Definition, "Jump to where a symbol is defined."),
-		ui.BoolFieldState("find-references", "Find references", lsp.References, "List every reference to the symbol."),
-		ui.BoolFieldState("outline", "Document outline", lsp.Outline, "Build the symbol outline for the open file."),
+		ui.BoolFieldState("find-references", "Find references", lsp.References, "List every place that uses a symbol."),
+		ui.BoolFieldState("outline", "File outline", lsp.Outline, "The functions and types of the open file."),
 		ui.BoolFieldState("rename", "Rename symbol", lsp.Rename, "Rename a symbol across the project."),
-		ui.BoolFieldState("inlay-hints", "Inlay hints", lsp.InlayHints, "Show parameter names and types in the code. Hints are for reading only."),
+		ui.BoolFieldState("inlay-hints", "Hints in the code", lsp.InlayHints, "Show parameter names and types in the code. They are for reading only."),
 		ui.SeparatorFieldState("completion-behavior", "Suggestions"),
-		ui.BoolFieldState("completions", "Code suggestions", lsp.Completions, "Suggest functions, variables and members from the language server."),
+		ui.BoolFieldState("completions", "Code suggestions", lsp.Completions, "Suggest names from your code as you write."),
 		ui.BoolFieldState("auto-complete", "Show as you type", lsp.AutoComplete, "Show suggestions as you type. When off, use Ctrl+Space."),
 		lspNumberField("completion-delay", "Suggestion delay", "ms", lsp.CompletionDelay(), 60000, "Wait this long after typing. Zero shows suggestions without a delay."),
 		ui.SegmentedFieldState("completion-accept", "Accept with", []ui.FormOption{
 			{ID: "tab", Label: "Tab"}, {ID: "enter", Label: "Enter"}, {ID: "tab-enter", Label: "Tab / Enter"},
 		}, lsp.CompletionAcceptance(), "Choose the key that inserts the selected suggestion."),
-		ui.SeparatorFieldState("diagnostic-display", "Diagnostics display"),
+		ui.SeparatorFieldState("diagnostic-display", "Where problems show"),
 		severity,
-		ui.BoolFieldState("diag-editor", "In the editor", lsp.DiagInEditor, "Underline issues in the open buffer."),
-		ui.BoolFieldState("diag-tree", "In the file tree", lsp.DiagInTree, "Show issue counts on files in the sidebar."),
-		ui.BoolFieldState("diag-status", "In the status bar", lsp.DiagInStatus, "Show project-wide error and warning totals."),
-		ui.SeparatorFieldState("resources", "Resources"),
-		lspNumberField("max-servers", "Server limit", "servers", lsp.MaxServers, setting.MaxLanguageServers, "How many language servers may run at once. Idle ones retire first."),
-		lspNumberField("idle-timeout", "Retire idle after", "seconds", lsp.IdleTimeoutSeconds, 86400, "Stop a server that has had no open documents for this long."),
-		lspNumberField("max-document", "Skip documents over", "MB", max(1, lsp.MaxDocumentBytes/mebibyte), 64, "Larger files open without code intelligence to keep servers responsive."),
-		lspNumberField("server-threads", "Threads per server", "threads", lsp.ServerThreads, 64, "Parallelism hint for supported servers; explicit arguments take priority."),
-		lspNumberField("server-memory", "Memory per server", "MiB", lsp.ServerMemoryMB, 65536, "Heap hint for Go and TypeScript, not a hard process memory limit."),
+		ui.BoolFieldState("diag-editor", "In the editor", lsp.DiagInEditor, "Underline them in the text."),
+		ui.BoolFieldState("diag-tree", "In the file tree", lsp.DiagInTree, "Show how many each file has."),
+		ui.BoolFieldState("diag-status", "In the status bar", lsp.DiagInStatus, "Show how many the project has."),
+		ui.SeparatorFieldState("resources", "Limits"),
+		lspNumberField("max-servers", "Tools at once", "servers", lsp.MaxServers, setting.MaxLanguageServers, "When there are more, the unused ones stop first."),
+		lspNumberField("idle-timeout", "Stop unused after", "seconds", lsp.IdleTimeoutSeconds, 86400, "Stop a language tool when none of its files is open."),
+		lspNumberField("max-document", "Skip files over", "MB", max(1, lsp.MaxDocumentBytes/mebibyte), 64, "Larger files open as plain text, so the tools stay fast."),
+		lspNumberField("server-threads", "Threads per tool", "threads", lsp.ServerThreads, 64, "How many processor threads a tool can use, if the tool supports it."),
+		lspNumberField("server-memory", "Memory per tool", "MiB", lsp.ServerMemoryMB, 65536, "For Go and TypeScript. A tool can use a little more."),
 	}
 	fields = append(fields, ui.SeparatorFieldState("editor-prediction", "AI predictions"))
 	fields = append(fields, m.predictionFields(m.layerBase.Prediction)...)

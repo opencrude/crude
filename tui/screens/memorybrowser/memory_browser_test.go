@@ -508,8 +508,18 @@ func TestBrowserDockHeaderAndSharedActions(t *testing.T) {
 		t.Fatalf("browse body lost width or overlaps search: %#v", got)
 	}
 	buf := paintHost(host, 100, 18)
-	if row := screen.list.Bounds(); buf.Get(0, row.Y).Char != '*' || buf.Get(0, row.Y+1).Char != 'm' {
-		t.Fatal("knowledge rows have a blank column before the pin or title")
+	if row := screen.list.Bounds(); buf.Get(0, row.Y).Char == ' ' || buf.Get(0, row.Y+1).Char != 'm' {
+		t.Fatal("knowledge rows have a blank column before the title")
+	}
+	// A row says what a person needs. Revisions and evidence are inside.
+	text := bufferText(buf)
+	for _, internal := range []string{" r1", "evidence", "active", "Hide", "Retry"} {
+		if strings.Contains(text, internal) {
+			t.Fatalf("the list shows %q:\n%s", internal, text)
+		}
+	}
+	if !strings.Contains(text, "Pinned") {
+		t.Fatalf("the pinned memory has no mark:\n%s", text)
 	}
 	for x := 91; x < 100; x++ {
 		if got := buf.Get(x, 0).Char; got != 0 && got != ' ' {
@@ -580,7 +590,7 @@ func TestBrowserNarrowSearchMoreRetainsActionsAndQuery(t *testing.T) {
 	screen, host := browserHost(t, testRecords())
 	screen.search.field.SetValue("retained")
 	host.MarkLayout()
-	paintHost(host, 40, 16)
+	paintHost(host, 30, 16)
 	if !screen.browseOverflow || screen.browseMore.Bounds().Y != screen.search.Bounds().Y {
 		t.Fatal("narrow browse must align search and More")
 	}
@@ -589,7 +599,7 @@ func TestBrowserNarrowSearchMoreRetainsActionsAndQuery(t *testing.T) {
 	if screen.page != pageBrowseActions || host.Focused() != ActionListID {
 		t.Fatal("More did not open the accessible actions list")
 	}
-	for _, action := range []string{"memorybrowser.inspect", "memorybrowser.retry", "memorybrowser.hide", "memorybrowser.back"} {
+	for _, action := range []string{"memorybrowser.inspect", "memorybrowser.delete", "memorybrowser.all", "memorybrowser.back"} {
 		found := false
 		for _, item := range screen.actionList.Items() {
 			found = found || item.ID == action
@@ -603,7 +613,7 @@ func TestBrowserNarrowSearchMoreRetainsActionsAndQuery(t *testing.T) {
 		t.Fatal("closing More lost browse query or focus")
 	}
 	host.MarkLayout()
-	paintHost(host, 40, 16)
+	paintHost(host, 30, 16)
 	host.Focus(ListID)
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
 	if host.Focused() != BrowseMoreID {

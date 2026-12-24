@@ -134,7 +134,7 @@ func TestBoardNavigationBeforeFirstReplicaPage(t *testing.T) {
 		t.Fatalf("opening the loading Board did not mount and apply: result=%+v rect=%+v", result, rect)
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool {
-		return strings.Contains(ansi.Strip(one.app.View().RenderContent()), "No workspace agents or communication yet.")
+		return strings.Contains(ansi.Strip(one.app.View().RenderContent()), "No messages yet")
 	})
 }
 

@@ -30,7 +30,10 @@ type composerFeature struct {
 	input         input.Model
 	// firstInputs are first messages for new sessions whose tab is
 	// still pending; each is sent once its session reaches this shell.
-	firstInputs    map[string][]provider.UserInput
+	firstInputs map[string][]provider.UserInput
+	// carried has the prompts of cleared conversations until they are in the
+	// composer of a new agent, oldest first. They outlive a workspace switch.
+	carried        []*carriedDraft
 	admissions     map[*session.InputAdmissionIntent]struct{}
 	attachmentOpen *attachmentOpenState
 	pastedText     []pastedTextStoredMsg

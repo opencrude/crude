@@ -100,7 +100,7 @@ func testUpdateWorkList(t *testing.T, width, height int) {
 			t.Fatal("running work did not open the list")
 		}
 		for _, text := range []string{"This work is still running.", "Amber", "Working", "Build", "Running go.", "Basil",
-			"Inspect", "[ Force Update Now ]", "[ Cancel Update ]", "Find running work"} {
+			"Inspect", "[ Force Update Now ]", "[ Cancel Update ]", "Search running work"} {
 			if _, _, ok := presentedTextAt(app, text); !ok {
 				t.Fatalf("the list does not show %q", text)
 			}

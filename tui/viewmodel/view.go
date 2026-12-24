@@ -38,6 +38,8 @@ func (m *App) View() tea.View {
 	m.renderCtx.SpinFrame = m.SpinFrame
 	m.renderCtx.TerminalBlurred = m.terminals.blurred
 	m.renderCtx.Touch = m.viewer.touch
+	m.renderCtx.Phone = m.phoneChrome()
+	m.renderCtx.CaretHidden = m.caretHidden()
 	m.syncRenderFocus()
 	m.configureShell()
 	m.prepareShellSurface()
@@ -92,6 +94,7 @@ func (m *App) View() tea.View {
 
 	m.compositor.PresentSurface()
 	m.noteFramePresented(time.Now())
+	m.publishTouch()
 
 	return m.newSurfaceTerminalView()
 }
@@ -186,7 +189,7 @@ type contentLayout struct {
 func (m *App) computeContentLayout() contentLayout {
 	bounds := m.mainPaneBounds()
 	left, width := bounds.X, bounds.W
-	pad, inner := ui.ContentInset(width, m.Theme.Spacing.PadLR)
+	pad, inner := ui.ContentInset(width, m.contentPad())
 	dockH := m.termDockHeightClamped()
 	bottom := bounds.Y + bounds.H
 	p := m.ensureMainPanes()
@@ -229,23 +232,27 @@ func (m *App) configureShell() {
 	m.syncEditorTabPresentation()
 	m.syncPaneWindows()
 	m.syncDrawer()
+	m.syncFind()
 	lay := m.computeContentLayout()
 	m.panes.layout.configureMessages()
 	frame := m.frameInsets()
 
 	// Persistent top chrome is inset by the shell frame; frame rows/columns
 	// stay background-painted. Bottom rows belong to content now.
-	m.shell.setSlot(shellHeaderSlot, true, ui.Rect{
-		X: frame.Left, Y: frame.Top, W: m.width - frame.Left - frame.Right, H: m.headerRows(),
-	})
-	m.shell.setSlot(shellFooterSlot, true, ui.Rect{
-		X: frame.Left, Y: m.height - frame.Bottom - m.footerRows(), W: m.width - frame.Left - frame.Right, H: m.footerRows(),
-	})
+	activityW := m.activityChromeWidth()
+	header := ui.Rect{X: frame.Left, Y: frame.Top, W: m.width - frame.Left - frame.Right, H: m.headerRows()}
+	footer := ui.Rect{X: frame.Left, Y: m.height - frame.Bottom - m.footerRows(), W: header.W, H: m.footerRows()}
+	if m.phoneSideways() {
+		// The tab bar stands at the left edge, beside the app bar.
+		header.X, header.W = activityW, m.width-activityW
+		footer = ui.Rect{W: activityW, H: m.height}
+	}
+	m.shell.setSlot(shellHeaderSlot, true, header)
+	m.shell.setSlot(shellFooterSlot, true, footer)
 
 	// Activity bar: always-on left rail below the global application header.
-	activityW := m.activityChromeWidth()
 	sidebarH := max((m.height-m.chromeBottomRows())-m.shellTopRow(), 1)
-	m.shell.setSlot(shellActivitySlot, activityW > 0, ui.Rect{
+	m.shell.setSlot(shellActivitySlot, activityW > 0 && !m.phoneSideways(), ui.Rect{
 		X: frame.Left, Y: m.shellTopRow(), W: activityW, H: sidebarH,
 	})
 
@@ -296,11 +303,13 @@ func (m *App) prepareShellSurface() {
 	m.shell.ClearDirty()
 	m.rootHost.SetFrame(m.SpinFrame)
 	m.rootHost.SetViewportWidth(m.usableWidth())
+	m.rootHost.SetPhoneScreen(m.phoneChrome())
 	m.rootHost.Resize(m.width, m.height)
 	m.rootHost.RefreshLayout()
 	// Structural tab operations can mount a different content screen. Resolve
 	// focus after that screen is registered, before the first frame paints.
 	m.rootHost.Layout()
+	m.followFind()
 	m.syncRootFocus()
 }
 
@@ -360,8 +369,10 @@ func (m *App) syncRootFocus() {
 			id = m.editor.screen.ID()
 			if nb := m.activeNotebook(); nb != nil {
 				id = nb.ID()
-				if current := m.mainHost().Focused(); notebookOwnsFocus(nb, current) {
+				if current := m.mainHost().Focused(); current != id && notebookOwnsFocus(nb, current) {
 					id = current
+				} else if ed := nb.Editor(); ed != nil && m.mainHost().Component(ed.ID()) != nil {
+					id = ed.ID() // back in view, after a window that was too small for it
 				}
 			}
 			if md := m.activeMarkdown(); md != nil && !md.PreviewRect().Empty() {
@@ -536,6 +547,10 @@ func (m *App) configureHeaderScreen() {
 		}
 	}
 	frame := m.frameInsets()
+	headerW := m.width - frame.Left - frame.Right
+	if m.phoneSideways() {
+		headerW -= m.activityChromeWidth()
+	}
 	// One transport observation owns both the wordmark and its animation state.
 	health := m.connectionHealth()
 	left := m.statusHeaderLeftSegments()
@@ -548,7 +563,7 @@ func (m *App) configureHeaderScreen() {
 		}
 	}
 	right := m.statusHeaderRightSegments()
-	if health.remote {
+	if health.away() {
 		nerdFont := panelchrome.NerdFont(m.Theme)
 		icon := "Remote"
 		if nerdFont {
@@ -558,19 +573,14 @@ func (m *App) configureHeaderScreen() {
 		right = append(right, health.signal(nerdFont))
 	}
 	nav := m.statusHeaderNavSegments()
-	if m.compactShell() {
+	if m.phoneChrome() {
+		left, nav, right = m.phoneBar(health, right)
+	} else if m.compactShell() {
 		nav = left[:1]
 		nerd := panelchrome.NerdFont(m.Theme)
-		// The dock's menu glyph extends into the following blank. In Crude
-		// Mono this leaves half a cell of ink-to-ink space before the C.
-		menuIcon := ui.ActionIcon{Text: "☰", Nerd: "\ueb94"}.ForFont(nerd)
+		menuIcon := ui.MenuIcon.ForFont(nerd)
 		menu := shellheader.Segment{Text: " " + menuIcon + " ", Short: menuIcon, Tooltip: "Menu", Role: ui.ColorAccent, Action: "navigation.open"}
 		back := shellheader.Segment{Text: "← Back", Role: ui.ColorFg, Action: "navigation.back"}
-		if m.phoneChrome() {
-			arrow := ui.ActionIcon{Text: "‹", Nerd: "\uf053"}.ForFont(nerd)
-			menu.Text = "  " + menuIcon + "  "
-			back.Text, back.Short, back.Tooltip, back.Role = "  "+arrow+" Back ", "Back", "Back", ui.ColorAccent
-		}
 		left = []shellheader.Segment{menu}
 		if m.sidebarHostVisible() {
 			right = slices.DeleteFunc(right, func(s shellheader.Segment) bool {
@@ -580,20 +590,12 @@ func (m *App) configureHeaderScreen() {
 			if m.activity.view == activityFiles {
 				name = "Files"
 			}
-			title := shellheader.Segment{Text: name, Role: ui.ColorFg}
-			if m.phoneChrome() {
-				// Keep Back and the drawer at opposite edges of the page.
-				left[0], nav, right = back, []shellheader.Segment{title}, append(right, menu)
-			} else {
-				nav = []shellheader.Segment{back}
-				right = append([]shellheader.Segment{title}, right...)
-			}
+			nav = []shellheader.Segment{back}
+			right = append([]shellheader.Segment{{Text: name, Role: ui.ColorFg}}, right...)
 		} else if page := m.activeSettingsPage(); page != nil && !m.settingsWindowActive() && page.HasParent() {
 			back.Action = "nav.back"
 			left[0] = back
-			right = append(right, menu)
-		} else if m.phoneChrome() {
-			left[0].Text = "  " + menuIcon + " "
+			right = slices.Insert(right, len(right)-signalSegments(right), menu)
 		}
 	}
 	if m.headerScreen.SetProjection(shellheader.Projection{
@@ -601,16 +603,25 @@ func (m *App) configureHeaderScreen() {
 		StartTime: m.ws.StartTime(),
 		// No ViewLabel: the active agent already has its own window tab, so
 		// the header stays on app + model only.
-		Width:         m.width - frame.Left - frame.Right,
+		Width:         headerW,
 		LeftSegments:  left,
 		NavSegments:   nav,
 		RightSegments: right,
 		Connection:    health.brand,
-		Remote:        health.remote,
+		Remote:        health.away(),
 		Phone:         m.phoneChrome(),
 	}) || m.headerScreen.NeedsAnimation() {
 		m.rootHost.MarkComponentPaint(m.headerScreen.ID())
 	}
+}
+
+// signalSegments is 1 when the header ends with the connection signal, which
+// stays the last item whatever else the header shows, else 0.
+func signalSegments(right []shellheader.Segment) int {
+	if n := len(right); n > 0 && right[n-1].Action == shellheader.ConnectionSignalAction {
+		return 1
+	}
+	return 0
 }
 
 func (m *App) configureSidebarScreen() {
@@ -628,13 +639,13 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		return
 	}
 	screen := view.chat
-	if m.find.domain == findInChat && m.find.chat != nil && m.find.chat != screen && m.find.chatTitle == "" {
+	if m.find.inChat() && m.find.transcript() != screen {
 		// Another pane shows a different chat: the open search belongs to the
 		// conversation it was started in.
 		m.closeChatFind()
 	}
 	screen.SetAgentID(agentID)
-	pad, inner := ui.ContentInset(rect.W, m.Theme.Spacing.PadLR)
+	pad, inner := ui.ContentInset(rect.W, m.contentPad())
 	layout := contentLayout{ContentW: rect.W, InnerW: inner, PadLR: pad}
 	projection := m.subPaneProjections.Existing(agentID)
 	if projection == nil {
@@ -674,6 +685,11 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	}
 	screen.SetProjectPaths(m.fileLabels().Paths)
 	screen.SetActivity(activity, m.SpinFrame)
+	brief := m.chatBrief()
+	activeML.SetBrief(brief)
+	activeML.SetWorking(activity.Active)
+	screen.SetLiveStep(activeML.LiveStep(), brief)
+	m.searchChatFolds(screen, activeML)
 	// An empty compact composer already has one Stop target.
 	stop := ""
 	if agentID == m.activeAgentTabID() && (!m.compactShell() || m.compactPrimary().Action != "phone.stop") {
@@ -684,6 +700,15 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	owner := m.ws.SessionForAgent(agentID)
 	available := owner != nil && owner.AgentID == agentID && owner.CanIncognito && !activity.Active && activity.Status.TurnGeneration == 0
 	screen.SetPrivacy(available, owner != nil && owner.Incognito, m.agents.privacyPending == agentID)
+	if node := m.ws.AgentMgr().Node(agentID); node != nil {
+		// The empty state shows Incognito as its picture and says what it
+		// does; the app bar keeps the agent's name.
+		title, hint := m.agentName(node), "Ask anything about this workspace."
+		if owner != nil && owner.Incognito {
+			title, hint = "Incognito chat", "This chat clears when you disconnect."
+		}
+		screen.SetEmptyState(title, hint)
+	}
 	chatH := rect.H - shellchat.ActivityRows(rect.H)
 
 	var activeAgent *agentstate.State
@@ -704,6 +729,8 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		}
 	}
 	activeML.SetChatAreaBounds(rect.Y, chatH)
+	activeML.SetContentPad(layout.PadLR)
+	activeML.SetPhone(m.phoneChrome())
 	activeML.SetSize(renderContentW, rect.H)
 	activeML.BindScroll(screen.ScrollModel())
 
@@ -751,6 +778,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		Theme:         m.Theme,
 		NestingLevel:  nestingLevel,
 		MainSBVisible: mainSBVisible,
+		SBInMargin:    m.phoneChrome(),
 		PaneLineMap:   paneLineMap,
 		PaneGutters:   paneGutters,
 	}
@@ -791,6 +819,10 @@ func (m *App) configureLauncherScreen() {
 	}
 	m.launcher.screen.SetRegistry(m.actionRegistry)
 	starting := m.launcher.screen.SetSessionStarting(m.userSessionStarting())
+	// The phone page has a card for the last chat.
+	if m.touchViewer() && (m.launcher.screen.SetChats(m.homeChats()) || starting) {
+		m.rootHost.MarkLayout()
+	}
 	if m.launcher.screen.SetAnimation(m.SpinFrame, time.Since(m.LastInteractionTime).Seconds()) || starting {
 		// Visible clock-driven ink is a source mutation even when a terminal
 		// owns input. Do not rely on the focused-caret clock damage path.

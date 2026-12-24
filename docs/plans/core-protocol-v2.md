@@ -110,7 +110,7 @@ differs from the design above in three places:
 - Pairing has no invitation code. The QR fragment carries the core's public
   fingerprint, not a secret. The device and the core run a post-quantum
   handshake (X25519 + ML-KEM-768, Ed25519 + ML-DSA-65) and both screens show
-  seven emoji from a commitment-bound transcript. The person compares them,
+  four pictures from a commitment-bound transcript. The person compares them,
   and the owner accepts the request on the computer. The pairing window
   admits one device.
 - The browser keeps no cookie. Its device identity seed stays in IndexedDB,

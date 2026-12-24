@@ -12,6 +12,33 @@ import (
 	"crude/types/insight"
 )
 
+// reading is where the view stands in the text.
+func (e *Editor) reading() ui.Reading {
+	return ui.Reading{Top: e.scrollY, Row: e.wrapOffset, Left: e.scrollX, Caret: [2]int{e.cursor.Line, e.cursor.Col}, Revision: e.Revision()}
+}
+
+// resize gives the view a new size. The same text stays at the top, and a
+// caret that was in view stays in view.
+func (e *Editor) resize(w, h int) bool {
+	if w == e.viewW && h == e.viewH {
+		return false
+	}
+	e.CancelPointerCapture()
+	if e.viewW <= 0 || e.viewH <= 0 {
+		e.viewW, e.viewH = w, h
+		return false
+	}
+	home, reveal, same := e.place.Resize(e.reading(), e.inlayCaretVisible(), e.viewW, e.viewH, w, h)
+	e.viewW, e.viewH = w, h
+	e.scrollY, e.wrapOffset, e.scrollX = home.Top, home.Row, home.Left
+	if !same {
+		e.pendingReveal = e.pendingReveal || reveal
+		e.setScrollRow(min(e.scrollRow(), max(0, e.visualRowCount()-e.bodyHeight())))
+	}
+	e.place.Settle(e.reading())
+	return true
+}
+
 func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 	if !e.open {
 		return
@@ -20,14 +47,7 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		e.ensureSearchCurrent()
 	}
 	w, h := surf.Width(), surf.Height()
-	if w != e.viewW || h != e.viewH {
-		e.CancelPointerCapture()
-	}
-	if (w != e.viewW || h != e.viewH) && e.inlayCaretVisible() {
-		e.pendingReveal = true
-	}
-	e.viewW = w
-	e.viewH = h
+	placed := e.resize(w, h) || e.place.Holds(e.reading())
 	if (w < 10 || h < 4) && !e.inline || w < 1 || h < 1 {
 		return
 	}
@@ -63,6 +83,9 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		e.revealJump()
 	}
 	e.revealReviewRows()
+	if placed {
+		e.place.Settle(e.reading())
+	}
 
 	infoColor := e.cellColor(e.th.Colors.Muted)
 	diagAttrs := map[int]cell.Attrs{
@@ -427,7 +450,7 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 			start := max(sw, min(sw+lineVisW-startCol, sbX-rendering.VisibleWidth(label)))
 			buf.WriteString(start, bufY, rendering.TruncateVisual(label, max(0, sbX-start), "…"), infoColor, bgColor, 0)
 		}
-		if row.continues {
+		if row.continues && !e.wrapMarksHidden {
 			buf.Set(sbX-1, bufY, cell.NewCell(ui.FirstRune(e.tokens.Glyphs().WrapContinuation, '↩'), infoColor, bgColor, 0))
 		}
 		// A caret past the text can sit on chrome (the wrap mark, a fold

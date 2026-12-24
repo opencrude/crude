@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/rendering"
 	"crude/tui/ui"
 	"crude/workspace/kernelruntime"
 )
@@ -47,30 +48,58 @@ func executedCells(hs *harness, fake *fakeKernels, n int) []string {
 	return ids
 }
 
-func command(hs *harness, id string) {
-	hs.t.Helper()
-	hs.s.HandleAction(hostContext(), ui.Action{ID: chooseCommandAction, Payload: ui.ListItem{ID: id}})
+// menuItem finds a command in the menu of the notebook and its submenus.
+func menuItem(menu *ui.ContextMenuState, id string) *ui.ContextMenuItem {
+	for _, section := range menu.Sections {
+		for i := range section.Items {
+			item := &section.Items[i]
+			if item.ID == "notebook/"+id {
+				return item
+			}
+			if item.Submenu != nil {
+				if found := menuItem(item.Submenu, id); found != nil {
+					return found
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// run is what the shell does with a command that the menu gives it.
+func (hs *harness) run(command tea.Msg) {
+	hs.host.Deliver(hs.s.ID(), command)
+	hs.echo()
 	hs.layout()
+}
+
+// choose runs a command of the menu that P opens.
+func (hs *harness) choose(id string) {
+	hs.t.Helper()
+	item := menuItem(hs.s.Menu(hs.run), id)
+	if item == nil || item.Disabled {
+		hs.t.Fatalf("the menu does not offer %q", id)
+	}
+	item.Action()
 }
 
 func TestRunAboveExcludesTheSelectedCell(t *testing.T) {
 	hs, fake := fourCells(t)
 	hs.key("j", "j") // c2
-	command(hs, cmdRunAbove)
+	hs.choose(cmdRunAbove)
 	if got := executedCells(hs, fake, 1); !slices.Equal(got, []string{"c0"}) {
 		t.Fatalf("ran %q", got)
 	}
-	hs.key("g", "g")
-	command(hs, cmdRunAbove)
-	if hs.s.message != "No cell is above the selected cell." {
-		t.Fatalf("message = %q", hs.s.message)
+	hs.key("g")
+	if item := menuItem(hs.s.Menu(hs.run), cmdRunAbove); item == nil || !item.Disabled {
+		t.Fatal("the first cell offers to run the cells above it")
 	}
 }
 
 func TestRunBelowIncludesTheSelectedCell(t *testing.T) {
 	hs, fake := fourCells(t)
 	hs.key("j") // markdown cell m1
-	command(hs, cmdRunBelow)
+	hs.choose(cmdRunBelow)
 	if got := executedCells(hs, fake, 2); !slices.Equal(got, []string{"c2", "c3"}) {
 		t.Fatalf("ran %q", got)
 	}
@@ -78,16 +107,8 @@ func TestRunBelowIncludesTheSelectedCell(t *testing.T) {
 
 func TestRestartAndRunAllAsksFirst(t *testing.T) {
 	hs, fake := fourCells(t)
-	command(hs, cmdRestartRunAll)
-	if !hs.s.confirm || !containsRow(hs.paint(), "Restart the kernel and run all cells?") {
-		t.Fatalf("Restart and run all does not ask first:\n%s", joinRows(hs.paint()))
-	}
-	hs.key("esc")
-	if hs.s.confirm || hs.s.confirmRunAll {
-		t.Fatal("Esc did not cancel")
-	}
-	command(hs, cmdRestartRunAll)
-	hs.key("enter")
+	hs.choose(cmdRestartRunAll)
+	hs.agree(true)
 	got := executedCells(hs, fake, 3)
 	if !slices.Equal(got, []string{"c0", "c2", "c3"}) {
 		t.Fatalf("ran %q", got)
@@ -97,7 +118,8 @@ func TestRestartAndRunAllAsksFirst(t *testing.T) {
 		t.Fatalf("controls = %q", controls)
 	}
 	// A plain restart afterwards runs nothing.
-	hs.key("0", "0", "enter")
+	hs.key("0", "0")
+	hs.agree(false)
 	hs.pump(func() bool {
 		_, _, controls, _ := fake.snapshot()
 		return len(controls) == 2 && !hs.s.runAfterRestart
@@ -110,7 +132,7 @@ func TestRestartAndRunAllAsksFirst(t *testing.T) {
 
 func TestClearAllOutputsCommand(t *testing.T) {
 	hs, _ := fourCells(t)
-	command(hs, cmdClearAll)
+	hs.choose(cmdClearAll)
 	nb := hs.doc()
 	if len(nb.Cells[3].Outputs) != 0 || nb.Cells[3].ExecutionCount != nil {
 		t.Fatal("the outputs are not cleared")
@@ -151,7 +173,7 @@ func TestHideCellInput(t *testing.T) {
 		{"output_type": "stream", "name": "stdout", "text": "visible\n"}}}))
 	hs.key("H")
 	rows := hs.paint()
-	if containsRow(rows, "secret = 1") || !containsRow(rows, "The input is hidden (2 lines). Press Shift+H to show it.") {
+	if containsRow(rows, "secret = 1") || !containsRow(rows, "2 lines of input are hidden. Click or press Shift+H.") {
 		t.Fatalf("the input is not hidden:\n%s", joinRows(rows))
 	}
 	if !containsRow(rows, "visible") {
@@ -172,61 +194,128 @@ func TestHideCellInput(t *testing.T) {
 	}
 }
 
-func TestCommandsListOpensAndCloses(t *testing.T) {
+// A right click and a long press open the menu of the cell under them. The
+// command runs on that cell, also when the selection moved in between.
+func TestCellMenuActsOnTheCellUnderThePress(t *testing.T) {
 	hs := newHarness(t, 80, 24)
 	hs.open(threeCells())
-	hs.key("p")
-	if !hs.s.commandsOpen {
-		t.Fatal("P did not open the commands")
-	}
-	rows := joinRows(hs.paint())
-	for _, want := range []string{"Run all cells above", "Run selected and all below", "Restart kernel and run all",
-		"Clear all outputs", "Show line numbers", "Hide cell input"} {
-		if !strings.Contains(rows, want) {
-			t.Fatalf("no %q:\n%s", want, rows)
+	at := func(text string) (int, int) {
+		t.Helper()
+		for y, row := range hs.paint() {
+			if before, _, found := strings.Cut(row, text); found {
+				return rendering.VisibleWidth(before), y
+			}
 		}
+		t.Fatalf("no %q", text)
+		return 0, 0
 	}
-	hs.key("esc")
-	if hs.s.commandsOpen {
-		t.Fatal("Esc did not close the commands")
-	}
-	hs.s.HandleAction(hostContext(), uiAction(commandsAction))
-	if !hs.s.commandsOpen {
-		t.Fatal("the toolbar action did not open the commands")
-	}
-	command(hs, cmdToggleLineNumbers)
-	if hs.s.commandsOpen || !hs.s.lineNumbers {
-		t.Fatal("choosing a command did not run it and close the list")
-	}
-}
-
-func TestNotebookPopupUsesVisibleOwner(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {32, 10}} {
-		hs := newHarness(t, size[0], size[1])
-		hs.open(threeCells())
-		hs.key("p")
-		box := hs.s.popup.Bounds()
-		if box.Empty() || box.X < 0 || box.X+box.W > hs.w || box.Y+box.H > hs.h || !containsRow(hs.paint(), "Notebook commands") {
-			t.Fatalf("menu out of bounds: %+v\n%s", box, joinRows(hs.paint()))
+	open := func(text string) *ui.ContextMenuState {
+		t.Helper()
+		x, y := at(text)
+		menu, ok := hs.s.MenuAt(x, y, hs.run)
+		if !ok {
+			t.Fatalf("no menu at %q", text)
 		}
-		close := hs.s.popup.CloseBounds()
-		hs.host.Handle(tea.MouseClickMsg{X: box.X + close.X + 1, Y: box.Y, Button: tea.MouseLeft})
 		hs.layout()
-		if hs.s.commandsOpen || hs.host.Focused() != hs.s.ID() || hs.s.Mode() != "command" {
-			t.Fatal("close did not return to cells")
-		}
+		return menu
+	}
+
+	menu := open("print(a)")
+	if menu.Title != "Cell 3" || hs.s.SelectedCell() != hs.s.nb.Cells[2].Key() {
+		t.Fatalf("the menu is for %q", menu.Title)
+	}
+	if last := menu.Sections[len(menu.Sections)-1].Items; len(last) != 1 || !last[0].Danger {
+		t.Fatal("Delete cell is not a last command of its own")
+	}
+	hs.key("g") // the selection goes to another cell
+	menuItem(menu, cmdDeleteCell).Action()
+	if got := sources(hs.doc()); !slices.Equal(got, []string{"code:a = 1", "markdown:# Title"}) {
+		t.Fatalf("after Delete cell: %q", got)
+	}
+	menuItem(menu, cmdDeleteCell).Action() // its cell is gone
+	if got := sources(hs.doc()); len(got) != 2 {
+		t.Fatalf("a stale menu deleted another cell: %q", got)
+	}
+	hs.choose(cmdRestoreCell)
+
+	menuItem(open("a = 1"), cmdMoveDown).Action()
+	menuItem(open("a = 1"), cmdToMarkdown).Action()
+	if got := sources(hs.doc()); !slices.Equal(got, []string{"markdown:# Title", "markdown:a = 1", "code:print(a)"}) {
+		t.Fatalf("after Move down and Change to Markdown: %q", got)
+	}
+	menuItem(open("print(a)"), cmdCopyCell).Action()
+	menuItem(open("Title"), cmdPasteCell).Action()
+	menuItem(open("a = 1"), cmdAddCodeAbove).Action()
+	if hs.s.Mode() != "edit" || hs.host.Focused() != hs.s.Editor().ID() {
+		t.Fatal("a new cell does not wait for its text")
+	}
+	hs.typeText("b = 2")
+	want := []string{"markdown:# Title", "code:print(a)", "code:b = 2", "markdown:a = 1", "code:print(a)"}
+	if got := sources(hs.doc()); !slices.Equal(got, want) {
+		t.Fatalf("after Paste and Add: %q", got)
+	}
+	// The menu of the edited cell has its text first and keeps the edit mode.
+	x, y := at("b = 2")
+	menu, _ = hs.s.MenuAt(x, y, hs.run)
+	if hs.s.Mode() != "edit" || menuItem(menu, cmdPasteText) == nil {
+		t.Fatal("the menu of the edited cell has no text commands")
+	}
+	menuItem(menu, cmdSplit).Action()
+	if got := sources(hs.doc()); len(got) != 6 {
+		t.Fatalf("after Split: %q", got)
 	}
 }
 
-func TestNotebookPopupAddsMarkdownOnPhone(t *testing.T) {
-	hs := newHarness(t, 32, 12)
+func TestMenuKeysOpenTheShellsMenu(t *testing.T) {
+	hs := newHarness(t, 80, 24)
 	hs.open(threeCells())
-	hs.key("p", "end", "enter")
-	if hs.s.Mode() != "edit" || hs.host.Focused() != hs.s.Editor().ID() {
-		t.Fatal("Add Markdown did not focus the new cell")
+	for name, result := range map[string]ui.EventResult{
+		"P":          hs.host.Handle(keyMsg("p")),
+		"the button": hs.host.RunAction(hs.s.ID(), uiAction(commandsAction)),
+	} {
+		if result.Action == nil || result.Action.ID != MenuAction || result.Action.Payload != hs.s {
+			t.Fatalf("%s does not ask for the menu: %+v", name, result.Action)
+		}
 	}
-	hs.typeText("new note")
-	if got := sources(hs.doc()); len(got) != 4 || got[1] != "markdown:new note" {
-		t.Fatal(got)
+	hs.choose(cmdToggleLineNumbers)
+	if !hs.s.lineNumbers {
+		t.Fatal("choosing a command did not run it")
+	}
+}
+
+// The line in place of hidden rows is a control: a click shows them again.
+func TestClickShowsHiddenInputAndOutput(t *testing.T) {
+	hs := newHarness(t, 80, 24)
+	hs.open(notebook(testCell{typ: "code", source: "secret = 1", count: 1, outputs: []map[string]any{
+		{"output_type": "stream", "name": "stdout", "text": "visible\n"}}}))
+	hs.key("H", "o")
+	for _, text := range []string{"input is hidden", "1 output is hidden"} {
+		for y, row := range hs.paint() {
+			if before, _, found := strings.Cut(row, text); found {
+				x := rendering.VisibleWidth(before)
+				hs.host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				hs.host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+				hs.layout()
+				break
+			}
+		}
+	}
+	if rows := hs.paint(); !containsRow(rows, "secret = 1") || !containsRow(rows, "visible") {
+		t.Fatalf("the clicks did not show the rows:\n%s", joinRows(rows))
+	}
+}
+
+func TestCopyOutputHasTheWholeText(t *testing.T) {
+	hs := newHarness(t, 40, 24)
+	long := strings.Repeat("word ", 30) + "end"
+	hs.open(notebook(testCell{typ: "code", source: "x", count: 1, outputs: []map[string]any{
+		{"output_type": "stream", "name": "stdout", "text": "\x1b[31m" + long + "\x1b[0m\n"},
+		{"output_type": "execute_result", "execution_count": 1, "metadata": map[string]any{}, "data": map[string]any{"text/plain": "42"}},
+	}}))
+	var copied string
+	hs.host.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	hs.choose(cmdCopyOutput)
+	if copied != long+"\n42" {
+		t.Fatalf("copied %q", copied)
 	}
 }

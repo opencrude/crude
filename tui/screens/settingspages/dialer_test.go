@@ -117,7 +117,7 @@ func TestDialerFieldsRenderCurrentValues(t *testing.T) {
 }
 
 func TestExplicitConnectBudgetIsDistinctFromNetworkInheritance(t *testing.T) {
-	if field := dialConnectField(0); field.Value.String() != "0" || field.Options[0].Label != "Network defaults" {
+	if field := dialConnectField(0); field.Value.String() != "0" || field.Options[0].Label != "As in Connection" {
 		t.Fatalf("inheritance is falsely labelled as a hard-coded timeout: %+v", field)
 	}
 	explicit := dialerFromForm("0", "30", "6", "30", "60", "45", "300")
@@ -194,7 +194,7 @@ func TestConnectionTuningSettingsEditors(t *testing.T) {
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	category := catAccounts
 	backoff := m.categories[category].Form.Field(fieldDialBackoff)
-	if backoff == nil || !strings.Contains(backoff.Description, "Retry-After") || !strings.Contains(backoff.Description, "1-300") {
+	if backoff == nil || !strings.Contains(backoff.Description, "5 minutes") || !strings.Contains(backoff.Description, "1 to 300") {
 		t.Fatal("missing retry cap guidance")
 	}
 	m.SetValueForTest(category, fieldDialBackoff, "301")
@@ -273,7 +273,7 @@ func TestProgressTimeoutControlsPaintAtDesktopAndNarrowSizes(t *testing.T) {
 	for _, size := range []ui.Size{{W: 124, H: 28}, {W: 70, H: 18}} {
 		host.Resize(size.W, size.H)
 		host.Layout()
-		for id, label := range map[string]string{fieldDialProgressStartup: "Initial progress", fieldDialProgressFloor: "Min progress", fieldDialProgressCeiling: "Max progress"} {
+		for id, label := range map[string]string{fieldDialProgressStartup: "First reply within", fieldDialProgressFloor: "Then wait at least", fieldDialProgressCeiling: "Then wait at most"} {
 			if !s.form.FocusField(id) {
 				t.Fatalf("cannot focus %s", id)
 			}

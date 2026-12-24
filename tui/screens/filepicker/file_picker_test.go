@@ -375,3 +375,42 @@ func TestPickerFollowsLiveIconPreferenceWithoutResettingNavigation(t *testing.T)
 		}
 	}
 }
+
+// A finger on a phone gets the phone picker: the search bar and the
+// folders as touch rows with no Places, Sort or New folder controls (they
+// are in the list's menu), and a tap goes into a folder at once.
+func TestFolderPickerOnAPhoneDrillsDownWithTouchRows(t *testing.T) {
+	th := theme.DefaultDark()
+	screen := New(th)
+	screen.Open(pickerPath(""), ModeFolder, pickerEntries())
+	component := ui.NewComponentWidget(th, screen, 44, 40)
+	screen.SetFocusHandler(component.Focus)
+	host := component.Host()
+	host.SetCoarsePointer(true)
+	host.Resize(44, 40)
+	host.Layout()
+	if got := screen.tree.tree.Pitch(); got != ui.PhoneTargetRows {
+		t.Fatalf("a folder takes %d rows on a phone, want %d", got, ui.PhoneTargetRows)
+	}
+	for _, c := range []ui.Component{screen.sort, screen.newFolder, screen.drives} {
+		if !c.Bounds().Empty() {
+			t.Fatalf("%s shows on a phone at %+v", c.ID(), c.Bounds())
+		}
+	}
+	if filter := screen.filter.Bounds(); filter.H != ui.PhoneTargetRows || filter.W != 44 {
+		t.Fatalf("the search bar is %+v, want the width and a touch target's height", filter)
+	}
+	list, ok := host.ScreenRect(ListID)
+	if !ok || list.Empty() {
+		t.Fatal("the folder list is not on screen")
+	}
+	first := screen.model.VisibleNodeAt(screen.model.ScrollOffset())
+	if first == nil || !first.IsDir {
+		t.Fatal("the list has no folder to tap")
+	}
+	// Any line of the touch row goes into the folder.
+	result := host.Handle(tea.MouseClickMsg{X: list.X + 4, Y: list.Y + ui.PhoneTargetRows - 1, Button: tea.MouseLeft})
+	if nav := commandMessage[NavigateMsg](t, result); nav.Path != first.Path {
+		t.Fatalf("the tap went to %q, want %q", nav.Path, first.Path)
+	}
+}

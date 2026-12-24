@@ -55,6 +55,10 @@ const listTop = panelchrome.HeaderRows + 1
 
 const emptyStateText = "No items"
 
+// phoneHeaderTop is the blank row above a phone's search bar, below the
+// app bar.
+const phoneHeaderTop = 1
+
 // Screen is the shared sidebar body for Workspaces, Agents, Skills, and MCP.
 // Plain views publish one list with SetItems; Agents publishes collapsible
 // sections with SetSections. One search field filters every section.
@@ -73,8 +77,10 @@ type Screen struct {
 	// toolbar is an optional control row a destination places between the
 	// search and the list (the Settings scope switch).
 	toolbar ui.Component
-	footer  ui.Component
 	flush   bool // NewPanel: no leading inset beside a rail
+	// tight leaves out the blank rows between the groups of a plain list
+	// that does not fit; the rule of each title still divides them.
+	tight, keepGroupSpacing bool
 	// selection shares the search row with group actions while rows are
 	// marked; selectionActions names them for the marked rows.
 	selection        *ui.ActionBar
@@ -85,13 +91,13 @@ type Screen struct {
 }
 
 func New(th *theme.Theme) *Screen {
-	return NewNavigator(th, ScreenID, nil)
+	return NewNavigator(th, ScreenID)
 }
 
 // NewPicker mounts the navigator inside a pane. The pane owns its edges;
 // a leading Back button replaces the sidebar icon.
 func NewPicker(th *theme.Theme, id ui.ComponentID) *Screen {
-	s := NewNavigator(th, id, nil)
+	s := NewNavigator(th, id)
 	s.divider = nil
 	s.back = ui.NewIconButton(ui.NewID(id, "back"), "←", "Back", ActionBack, s.tokens)
 	s.back.SetInline(true)
@@ -108,22 +114,21 @@ func (s *Screen) SetPickerFocus(focused bool) {
 // above one list that fills the panel. The panel owns its edges, so there is
 // no divider and no Back button.
 func NewPanel(th *theme.Theme, id ui.ComponentID) *Screen {
-	s := NewNavigator(th, id, nil)
+	s := NewNavigator(th, id)
 	s.divider = nil
 	// The panel's other pages start at its edge; so do this search and rows.
 	s.flush, s.list.inset = true, 0
 	return s
 }
 
-// NewNavigator builds an independent sidebar with an optional fixed footer.
-func NewNavigator(th *theme.Theme, id ui.ComponentID, footer ui.Component) *Screen {
+// NewNavigator builds an independent sidebar.
+func NewNavigator(th *theme.Theme, id ui.ComponentID) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
 	tokens := ui.NewTokenSet(th)
 	s := &Screen{
 		Base:    ui.NewBase(id),
-		footer:  footer,
 		th:      th,
 		tokens:  tokens,
 		heading: "Agents",
@@ -133,7 +138,6 @@ func NewNavigator(th *theme.Theme, id ui.ComponentID, footer ui.Component) *Scre
 	s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
 	s.filter.SetPromptPlacement(ui.PromptEnd)
 	s.filter.SetPlaceholder("Search agents")
-	s.filter.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
 	s.filter.SetPromptColor(tokens.Color(ui.ColorAccent))
 	s.filter.OnChanged(func(string) {
 		// Live publications keep their anchor. A different query has no
@@ -167,12 +171,11 @@ func (f *activityFilterField) SetPrompt(value string) { f.field.SetPrompt(value)
 func (f *activityFilterField) SetPromptPlacement(value ui.PromptPlacement) {
 	f.field.SetPromptPlacement(value)
 }
-func (f *activityFilterField) SetPlaceholder(value string)         { f.field.SetPlaceholder(value) }
-func (f *activityFilterField) SetBackgroundColor(value cell.Color) { f.field.SetBackgroundColor(value) }
-func (f *activityFilterField) SetPromptColor(value cell.Color)     { f.field.SetPromptColor(value) }
-func (f *activityFilterField) OnChanged(fn func(string))           { f.field.OnChanged(fn) }
-func (f *activityFilterField) Value() string                       { return f.field.Value() }
-func (f *activityFilterField) SetTokens(tokens *ui.TokenSet)       { f.field.SetTokens(tokens) }
+func (f *activityFilterField) SetPlaceholder(value string)     { f.field.SetPlaceholder(value) }
+func (f *activityFilterField) SetPromptColor(value cell.Color) { f.field.SetPromptColor(value) }
+func (f *activityFilterField) OnChanged(fn func(string))       { f.field.OnChanged(fn) }
+func (f *activityFilterField) Value() string                   { return f.field.Value() }
+func (f *activityFilterField) SetTokens(tokens *ui.TokenSet)   { f.field.SetTokens(tokens) }
 func (f *activityFilterField) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return f.field.Measure(ctx, cs)
 }
@@ -257,8 +260,18 @@ func (s *Screen) SetBadge(badge string) { s.badge = badge }
 // list, with one quiet row before the list. Nil removes it.
 func (s *Screen) SetToolbar(toolbar ui.Component) { s.toolbar = toolbar }
 
-// toolbarRows is the toolbar row and the quiet row after it.
-const toolbarRows = 2
+// SetKeepGroupSpacing preserves the caller's spacer rows even when the
+// navigator has to scroll, so resizing a window does not regroup its items.
+func (s *Screen) SetKeepGroupSpacing(keep bool) { s.keepGroupSpacing = keep }
+
+// toolbarRows is the toolbar and the space after it. On a phone the toolbar is
+// one touch target high and goes with the search bar above it.
+func (s *Screen) toolbarRows() int {
+	if s.phone {
+		return ui.PhoneTargetRows + ui.PhoneGroupGap
+	}
+	return 2
+}
 
 // SetLoading projects the catalog owner's state onto the shared progress rule.
 // The Host supplies the same animation clock used by the launcher.
@@ -317,8 +330,17 @@ func (s *Screen) RevealSection(id string) bool {
 	return false
 }
 
+// headerTop is the blank rows above a phone's search bar. A panel has its own
+// below its tabs.
+func (s *Screen) headerTop() int {
+	if s.flush {
+		return 0
+	}
+	return phoneHeaderTop
+}
+
 func (s *Screen) headerTitle() panelchrome.Title {
-	return panelchrome.Title{Icon: s.icon, Badge: s.badge, Flush: s.flush}
+	return panelchrome.Title{Icon: s.icon, Badge: s.badge, Flush: s.flush, Phone: s.phone}
 }
 
 // SetItems shows one plain list and replaces its unfiltered source data. The
@@ -375,6 +397,9 @@ func (s *Screen) applyFilter() {
 					}
 				}
 			}
+		}
+		if s.tight {
+			items = slices.DeleteFunc(slices.Clone(items), func(item ui.ListItem) bool { return item.Spacer })
 		}
 		sec.count = 0
 		for _, item := range items {
@@ -440,7 +465,10 @@ func applyVisibleItems(inner *ui.VirtualList, items []ui.ListItem, phone bool) {
 	selected := -1
 	for i, item := range items {
 		height := 1
-		if item.Subtitle != "" || phone && item.Selectable() {
+		switch {
+		case phone:
+			height = phoneRowHeight(item)
+		case item.Subtitle != "":
 			height = 2
 		}
 		rows[i] = ui.VirtItem{ID: item.ID, Label: item.Label, Height: height, Disabled: !item.Selectable(), Command: item.Command, Payload: item}
@@ -451,6 +479,31 @@ func applyVisibleItems(inner *ui.VirtualList, items []ui.ListItem, phone bool) {
 	inner.SetItems(rows)
 	inner.SelectIndex(selected)
 	inner.Scroll().ScrollTo(prevOffset)
+}
+
+// phoneRow gives the quiet continuation of a label a line of its own: a
+// phone is too narrow for a name and a title beside each other.
+func phoneRow(item ui.ListItem) ui.ListItem {
+	if item.Subtitle == "" {
+		item.Subtitle, item.LabelSuffix = item.LabelSuffix, ""
+	}
+	return item
+}
+
+// phoneRowHeight is the height of a row on a phone: one touch target for a
+// line of text, one more row for a second line, two rows for a group
+// title (a blank row and the title) and one for a spacer or separator.
+func phoneRowHeight(item ui.ListItem) int {
+	item = phoneRow(item)
+	switch {
+	case item.Spacer, item.Separator:
+		return 1
+	case item.Header:
+		return 2
+	case item.Subtitle != "":
+		return ui.PhoneTargetRows + 1
+	}
+	return ui.PhoneTargetRows
 }
 
 // itemsEquivalent reports whether two item slices carry the same visible
@@ -521,7 +574,6 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 		s.filter.SetTokens(tokens)
 		s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
 		s.filter.SetPromptPlacement(ui.PromptEnd)
-		s.filter.SetBackgroundColor(tokens.Color(ui.ColorSubPaneBg))
 		s.filter.SetPromptColor(tokens.Color(ui.ColorAccent))
 	}
 	if s.list != nil {
@@ -572,9 +624,6 @@ func (s *Screen) Children() []ui.Component {
 	}
 	if s.toolbar != nil {
 		out = append(out, s.toolbar)
-	}
-	if s.footer != nil {
-		out = append(out, s.footer)
 	}
 	if s.selection != nil {
 		out = append(out, s.selection)
@@ -629,7 +678,11 @@ func (s *Screen) contentWidth(r ui.Rect) int {
 }
 
 // All open sections share one edge, including the header and command rows.
+// A phone's scrollbar stands in the margin beside the rows.
 func (s *Screen) listWidth(r ui.Rect) int {
+	if s.phone {
+		return s.contentWidth(r)
+	}
 	for _, sec := range s.list.sections {
 		if sec.open && sec.bodyH > 0 && sec.scrollbar.NeededForViewport(sec.bodyH) {
 			return panelchrome.BodyWidth(s.contentWidth(r), true)
@@ -640,12 +693,17 @@ func (s *Screen) listWidth(r ui.Rect) int {
 
 func (s *Screen) listTopRow(r ui.Rect) int {
 	top := listTop
-	if s.back != nil && r.H < top+2*len(s.list.sections) {
+	if s.phone {
+		// A blank row, the search bar, then one row that shows progress
+		// while loading.
+		top = s.headerTop() + s.headerTitle().Rows() + 1
+	}
+	if s.back != nil && !s.phone && r.H < top+2*len(s.list.sections) {
 		// Prefer a visible choice under each heading to the header rule.
 		top = panelchrome.HeaderRows
 	}
 	if s.toolbar != nil {
-		top += toolbarRows
+		top += s.toolbarRows()
 	}
 	return min(top, max(0, r.H))
 }
@@ -653,17 +711,25 @@ func (s *Screen) listTopRow(r ui.Rect) int {
 // Layout aligns the header and open sections with their shared content edge.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	if phone := ctx.Touch && ctx.Compact && (s.ID() == ScreenID || s.back != nil); s.phone != phone {
+	if phone := ctx.Phone(); s.phone != phone {
 		s.phone = phone
+		s.list.phone = phone
+		s.list.inset, s.list.end = panelchrome.PadLeft, 1
+		switch {
+		case s.flush:
+			// The panel around the list has the phone margins already.
+			s.list.inset, s.list.end = 0, 0
+		case phone:
+			s.list.inset, s.list.end = ui.PhoneMargin, ui.PhoneMargin
+		}
 		s.applyFilter() // rebuild row heights only on a device transition
 	}
 	contentW := s.contentWidth(r)
 	listY := s.listTopRow(r)
 	listH := max(0, r.H-listY)
-	if s.footer != nil {
-		h := min(1, listH)
-		s.footer.Layout(ctx, ui.Rect{X: panelchrome.PadLeft, Y: r.H - h, W: max(0, contentW-panelchrome.PadLeft-1), H: h})
-		listH -= h
+	if tight := !s.keepGroupSpacing && s.overflows(listH); tight != s.tight {
+		s.tight = tight
+		s.applyFilter()
 	}
 	s.list.place(contentW, listH)
 	listW := s.listWidth(r)
@@ -673,6 +739,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	if s.filter != nil {
 		field := s.headerTitle().FieldRect(listW)
+		if s.phone {
+			field.Y += s.headerTop()
+		}
 		if s.back != nil {
 			w := s.back.Measure(ctx, ui.Loose(field.W, field.H)).W
 			s.back.Layout(ctx, ui.Rect{X: field.X, W: w, H: field.H})
@@ -689,6 +758,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.filter.Layout(ctx, field)
 	}
 	_, rule := s.selectionRow(listW, listY)
+	if s.phone && !s.progress.Active() {
+		rule = ui.Rect{} // a phone shows the rule only while it loads
+	}
 	if ctx.DockInset > 0 && !rule.Empty() {
 		if rule.X == 0 {
 			rule.X = -ctx.DockInset
@@ -698,7 +770,14 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.progress.Layout(ctx, rule)
 	if s.toolbar != nil {
 		width := max(0, listW-panelchrome.PadLeft)
-		s.toolbar.Layout(ctx, ui.Rect{X: panelchrome.PadLeft, Y: listTop, W: width, H: min(1, max(0, r.H-listTop))})
+		bar := ui.Rect{X: panelchrome.PadLeft, Y: listTop, W: width, H: min(1, max(0, r.H-listTop))}
+		if s.phone {
+			// A phone puts the toolbar below its search bar, one touch
+			// target high on the phone margins.
+			y := s.headerTop() + s.headerTitle().Rows() + 1
+			bar = ui.Rect{X: ui.PhoneMargin, Y: y, W: max(0, listW-2*ui.PhoneMargin), H: min(ui.PhoneTargetRows, max(0, r.H-y))}
+		}
+		s.toolbar.Layout(ctx, bar)
 	}
 	if s.list != nil {
 		s.list.loading = s.progress.NeedsFrame()
@@ -710,6 +789,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 				continue
 			}
 			barW := contentW - listW
+			if s.phone {
+				barW = 1
+			}
 			sec.scrollbar.Layout(ctx, ui.Rect{X: contentW - barW, Y: listY + sec.bodyY, W: barW, H: sec.bodyH})
 		}
 		for _, sec := range s.list.sections {
@@ -729,8 +811,33 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 }
 
+// overflows reports whether a plain list needs more than height with a blank
+// row between its groups. The answer does not depend on what it shows now.
+func (s *Screen) overflows(height int) bool {
+	if s.phone || s.list.accordion() {
+		return false
+	}
+	rows, gaps := 0, 0
+	for _, sec := range s.list.sections {
+		for _, item := range sec.source {
+			rows++
+			switch {
+			case item.Spacer:
+				gaps++
+			case item.Subtitle != "":
+				rows++
+			}
+		}
+	}
+	return gaps > 0 && rows > height
+}
+
 func (s *Screen) selectionRow(width, top int) (ui.Rect, ui.Rect) {
-	row := ui.Rect{Y: panelchrome.HeaderRows, W: width, H: min(1, max(0, top-panelchrome.HeaderRows))}
+	rows := s.headerTitle().Rows()
+	if s.phone {
+		rows += s.headerTop()
+	}
+	row := ui.Rect{Y: rows, W: width, H: min(1, max(0, top-rows))}
 	if !s.list.rowActions || s.list.accordion() || s.list.inner.Marks().Count() == 0 {
 		return ui.Rect{}, row
 	}
@@ -748,6 +855,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	}
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	body := ui.Rect{X: r.X, Y: r.Y, W: s.list.Bounds().W, H: r.H}
+	if s.phone {
+		body.Y, body.H = body.Y+s.headerTop(), max(0, body.H-s.headerTop())
+	}
 	panelchrome.PaintTitle(buf, ox, oy, body, s.tokens, s.headerTitle())
 	if head, _ := s.selectionRow(body.W, s.list.Bounds().Y); !head.Empty() {
 		s.list.inner.SelectionHeader().Paint(buf, ox+r.X, oy+r.Y, head, s.tokens)

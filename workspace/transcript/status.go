@@ -1,12 +1,61 @@
 package transcript
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"crude/types/accounting"
 	"crude/types/conversation"
 )
+
+// CompactionDetail builds the same optional disclosure for live and restored
+// checkpoints. An older operation has no audit, not a zero-size summary.
+func CompactionDetail(raw string, after int) string {
+	var a accounting.CompactionAudit
+	if raw == "" || json.Unmarshal([]byte(raw), &a) != nil || after <= 0 || a.Total() != after {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Reason: %s", a.Reason)
+	switch {
+	case a.ConfiguredPercent > 0:
+		fmt.Fprintf(&b, "\nSetting: %d%%", a.ConfiguredPercent)
+	case a.ConfiguredPercent < 0:
+		b.WriteString("\nSetting: Off")
+	default:
+		b.WriteString("\nSetting: Auto")
+	}
+	if a.InputLimit > 0 {
+		fmt.Fprintf(&b, "\nInput limit: %d tokens", a.InputLimit)
+	}
+	if a.PeakGrowth > 0 {
+		fmt.Fprintf(&b, "\nLargest step: %d tokens", a.PeakGrowth)
+	}
+	if a.PeakCorrection != 0 {
+		fmt.Fprintf(&b, "\nLargest estimate correction: %+d tokens", a.PeakCorrection)
+	}
+	b.WriteString("\nEstimated tokens after compaction:")
+	for _, part := range []struct {
+		name string
+		n    int
+	}{
+		{"Instructions", a.SystemTokens}, {"Tools", a.ToolTokens},
+		{"Summary", a.SummaryTokens}, {"Earlier requests", a.AnsweredTokens},
+		{"Current request and attachments", a.PendingTokens}, {"Work record", a.WorkTokens},
+		{"Current state", a.RuntimeTokens}, {"  Commands in current state", a.CommandTokens},
+	} {
+		if part.n > 0 {
+			fmt.Fprintf(&b, "\n%s: %d", part.name, part.n)
+		}
+	}
+	if a.SettledCommands > 0 {
+		fmt.Fprintf(&b, "\nFinished commands in history: %d", a.SettledCommands)
+	}
+	return b.String()
+}
 
 // TurnStatus describes one transient phase or durable operation row.
 type TurnStatus struct {

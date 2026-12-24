@@ -542,7 +542,10 @@ gone), feeds the saved bytes into the new engine before the new shell's output,
 adds one dim line that says a new shell started, and publishes inventory
 (`TerminalRevivedMsg`). Revival runs once per service; saving waits for it and
 CloseAll joins it. Terminals that cannot start stay saved for a later core; a
-core that never revived the file keeps its entries when it stops again.
+core that never revived the file keeps its entries when it stops again. A
+terminal that got no key, paste or clear since it came back is saved as it was,
+so restarts add no second line and no empty prompts
+(`TestUnusedRevivedTerminalKeepsOneNotice`).
 Explicit stop, version handover and workspace close save; a crash or kill does
 not (`TestStoppedCoreTerminalsComeBackWithTheirBuffers`,
 `TestUnrevivedTerminalBuffersSurviveAnotherStop`).
@@ -662,8 +665,9 @@ and the outstanding native/performance acceptance gates.
   floating frame. Hide and tab close are presentation actions, never process kills.
 - **Context menu:** right-click anchors the shared menu at the pointer. Copy,
   Paste, Select all, Clear, New, Rename and Kill are direct. **Place terminal**
-  groups destination choices and omits the current placement. Clear changes
-  the display and scrollback, not the process or its negotiated modes. Copy is unavailable
+  groups destination choices and omits the current placement. Clear empties
+  the display and scrollback and keeps the prompt's line, because the shell does not print it
+  again. The process and its negotiated modes stay. Copy is unavailable
   without a selection; Rename and Clear require the exact controlling lease, and
   Paste in a viewer waits for input control like typed keys. Only a viewer sees
   Take input control; Command Palette > Terminal Actions opens this menu for the

@@ -51,6 +51,9 @@ type sourceControlResultMsg struct {
 	// repositories are other worktrees that the mutation changed. Their rows
 	// in every repository's Changes are read again when it settles.
 	repositories []string
+	// ask opens the question that a refused action needs, in place of an
+	// error.
+	ask func()
 	// silent marks a watcher-driven reconciliation. Nobody asked for it, so it
 	// never sets the panel's loading state, records a status operation, notifies
 	// a failure, or touches the commit field.
@@ -169,6 +172,12 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 		if msg.commit != nil {
 			m.git.panel.SetBusy("")
 		}
+		if msg.ask != nil {
+			m.finishGitOperation(msg.gen, statuscenter.OperationCancelled, "")
+			m.git.panel.SetLoading(false)
+			msg.ask()
+			return refresh
+		}
 		m.finishGitOperation(msg.gen, statuscenter.OperationFailed, msg.err.Error())
 		m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityError, Summary: "Git could not finish the operation", Detail: msg.err.Error()})
 		m.git.panel.SetError(msg.err)
@@ -195,7 +204,7 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 	}
 	cmds := []tea.Cmd{refresh}
 	if msg.pushAfterCommit && msg.gen == m.git.refreshGen.Load() && msg.snapshot.RepositoryRoot == m.git.panel.Snapshot().RepositoryRoot && msg.snapshot.Head == m.git.panel.Snapshot().Head {
-		cmds = append(cmds, m.openGitSyncRemotes("Push"))
+		cmds = append(cmds, m.pushGitBranch())
 	}
 	if m.Tree != nil && m.Tree.Model != nil {
 		cmds = append(cmds, m.Tree.Model.RefreshGitStatus())
@@ -654,6 +663,9 @@ func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
 
 // openFileAtLine opens path with the cursor on a one-based line.
 func (m *App) openFileAtLine(path string, line int) {
+	if m.phoneChrome() {
+		m.showPhoneMain() // the file takes the phone's screen
+	}
 	// Git/log/search locations are not diagnostic observations. They share the
 	// asynchronous destination-open primitive, not diagnostic source authority.
 	position := insight.LSPDiagnostic{Line: max(0, line-1), EndLine: max(0, line-1)}
@@ -885,45 +897,16 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 			return m.handleGitFileIntent(intent), true
 		}
 		return nil, true
+	case gitdiff.ActionMore:
+		if more, ok := action.Payload.(gitdiff.More); ok {
+			return m.openContextMenuState(tea.Mouse{}, m.gitMoreMenu(more, false)), true
+		}
+		return nil, true
 	}
 	if cmd, handled := m.handleGitSyncAction(action); handled {
 		return cmd, true
 	}
 	return m.handleGitReviewScreenAction(action)
-}
-
-// startGitCheckout confirms a branch switch, re-checking that HEAD and the
-// repository are still the ones the user saw.
-func (m *App) startGitCheckout(branch gitrepo.BranchSummary) {
-	snapshot := m.git.panel.Snapshot()
-	state := &ui.ContextMenuState{Title: "Switch to " + branch.Name, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
-		{Label: "Switch branch", Action: func() {
-			m.startSourceControlMutation(m.sourceControlMutation("Switched to "+branch.Name, nil, func(ctx context.Context, service shellport.GitService) error {
-				current, err := service.Snapshot(ctx)
-				if err != nil {
-					return err
-				}
-				if current.Head != snapshot.Head || current.RepositoryRoot != snapshot.RepositoryRoot {
-					return gitrepo.ErrReviewStale
-				}
-				return service.Checkout(ctx, branch.Name)
-			}))
-		}},
-		{Label: "Cancel"},
-	}}}}
-	if port, ok := m.ws.(shellport.GitRepositories); ok && !branch.Remote && len(snapshot.Changes) != 0 {
-		owner, seq := m.workspaces.switchGen.Load(), m.git.repositoryGen
-		items := &state.Sections[0].Items
-		*items = append(*items, ui.ContextMenuItem{Label: "Smart Checkout…", Detail: "Stash local edits, switch branches and restore the edits.", Action: func() {
-			if owner != m.workspaces.switchGen.Load() || seq != m.git.repositoryGen || m.git.panel.Snapshot().RepositoryRoot != snapshot.RepositoryRoot {
-				return
-			}
-			m.git.groupGen++
-			target := gitGroupTarget{owner: owner, generation: m.git.groupGen, repositoryGen: seq, kind: gitGroupCheckout, port: port}
-			m.loadGitGroup(target, []gitGroupRow{{root: snapshot.RepositoryRoot, label: m.gitGroupRootLabel(snapshot.RepositoryRoot), snapshot: snapshot, branch: branch.Name}}, false)
-		}})
-	}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-15), Y: max(m.shellTopRow(), m.height/2)}, state)
 }
 
 // confirmDiscardGitHunk asks before reverting one hunk on disk. The revert is
@@ -936,18 +919,20 @@ func (m *App) confirmDiscardGitHunk(intent gitdiff.FileIntent) {
 	owner, comparison, hunk := m.ws, intent.Comparison, intent.Hunk
 	root := m.git.repository
 	name := filepath.Base(intent.Change.Path)
-	state := &ui.ContextMenuState{Title: fmt.Sprintf("Discard hunk in %s (lines %d–%d)?", name, hunk.NewStart+1, hunk.NewEnd), Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
-		{Label: "Cancel"},
-		{Label: "Discard hunk", Action: func() {
-			m.startSourceControlMutation(m.sourceControlMutation("Discarded a hunk of "+name+" · recover through Local History", nil, func(ctx context.Context, _ shellport.GitService) error {
+	owned, gen := m.workspaces.switchGen.Load(), m.git.repositoryGen
+	m.askGit(gitQuestion{
+		title: "Discard changes", question: fmt.Sprintf("Discard lines %d–%d of %s?", hunk.NewStart+1, hunk.NewEnd, name),
+		note: "The file on disk changes. Local History keeps a copy.", danger: true,
+		current: func() bool { return owned == m.workspaces.switchGen.Load() && gen == m.git.repositoryGen },
+		answers: []gitAnswer{{label: "Discard", danger: true, run: func() tea.Cmd {
+			return m.sourceControlMutation("Discarded a change in "+name+" · recover it in Local History", nil, func(ctx context.Context, _ shellport.GitService) error {
 				if root != "" {
 					_, err := owner.(shellport.GitRepositorySafety).DiscardGitHunkAt(ctx, root, comparison, hunk)
 					return err
 				}
 				_, err := owner.DiscardGitHunk(ctx, comparison, hunk)
 				return err
-			}))
-		}},
-	}}}}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-20), Y: max(m.shellTopRow(), m.height/2)}, state)
+			})
+		}}},
+	})
 }

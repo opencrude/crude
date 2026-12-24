@@ -56,6 +56,8 @@ func (m *App) handleLauncherActivate(msg launcher.ActivateMsg) tea.Cmd {
 		return nil
 	case launcher.ItemNewSession:
 		return m.launcherNewSession()
+	case launcher.ItemContinue: // the card of a phone
+		return m.activateAgentRow(msg.Chat, m.openPreviousAgent)
 	case launcher.ItemWorkspace:
 		return m.launcherOpenFolder(msg.WorkspacePath)
 	}
@@ -168,7 +170,7 @@ func (m *App) openLauncher() {
 	}
 	if m.launcher.screen == nil {
 		m.launcher.screen = launcher.New(m.Theme)
-		m.launcher.screen.SetFocusHandler(m.rootHost.Focus)
+		m.launcher.screen.SetFocusHost(m.rootHost)
 		m.launcher.screen.SetData(cwd, m.workspaces.infos)
 		m.launcher.screen.SetWorkspaceActivity(m.workspaces.activity.counts)
 	}

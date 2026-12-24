@@ -71,6 +71,7 @@ func (s *WorkspaceSettingsSurface) LanguageToolActions(msg LanguageToolActionsMs
 		case "edit":
 			navigate = append(navigate, entry)
 		default:
+			entry.Danger = action.id == "remove" || action.id == "uninstall"
 			state = append(state, entry)
 		}
 	}

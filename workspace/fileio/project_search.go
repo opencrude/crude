@@ -12,10 +12,10 @@ import (
 	"strings"
 )
 
-const (
-	maxProjectSearchResults  = 1000
-	maxProjectSearchFileSize = 4 << 20
-)
+// MaxProjectSearchResults is the most matches of one project search.
+const MaxProjectSearchResults = 1000
+
+const maxProjectSearchFileSize = 4 << 20
 
 // ProjectSearchOptions controls recursive filename and content matching.
 type ProjectSearchOptions struct {
@@ -84,7 +84,7 @@ func SearchProject(ctx context.Context, root, query string, opts ProjectSearchOp
 	// Visit one level at a time. Sorting after a depth-first walk is too
 	// late if an early subtree filled the content result limit.
 	pending := []string{absRoot}
-	for len(pending) != 0 && len(search.results) < maxProjectSearchResults {
+	for len(pending) != 0 && len(search.results) < MaxProjectSearchResults {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -236,25 +236,25 @@ func (s *projectSearch) file(ctx context.Context, file ProjectFile) error {
 	if s.opts.NamesOnly {
 		if nameMatched {
 			s.suggestions = append(s.suggestions, filenameProjectSearchMatch(path, rel, pathPositions, pathScore))
-			if len(s.suggestions) >= 2*maxProjectSearchResults {
+			if len(s.suggestions) >= 2*MaxProjectSearchResults {
 				s.suggestions = s.finish()
 			}
 		}
 		return nil
 	}
 	if file.Large || file.Binary || file.Unreadable || file.Text == nil {
-		if nameMatched && len(s.suggestions) < maxProjectSearchResults {
+		if nameMatched && len(s.suggestions) < MaxProjectSearchResults {
 			s.suggestions = append(s.suggestions, filenameProjectSearchMatch(path, rel, pathPositions, pathScore))
 		}
 		return nil
 	}
 	text := string(file.Text)
-	hits := s.matcher.FindAll(text, maxProjectSearchResults-len(s.results))
-	fuzzyContent := s.fuzzy != nil && len(s.suggestions) < maxProjectSearchResults
+	hits := s.matcher.FindAll(text, MaxProjectSearchResults-len(s.results))
+	fuzzyContent := s.fuzzy != nil && len(s.suggestions) < MaxProjectSearchResults
 	// Most files have no exact hit. Once discovery capacity is full, do
 	// not split or index their lines just to throw that work away.
 	if len(hits) == 0 && !fuzzyContent {
-		if nameMatched && len(s.suggestions) < maxProjectSearchResults {
+		if nameMatched && len(s.suggestions) < MaxProjectSearchResults {
 			s.suggestions = append(s.suggestions, filenameProjectSearchMatch(path, rel, pathPositions, pathScore))
 		}
 		return nil
@@ -267,7 +267,7 @@ func (s *projectSearch) file(ctx context.Context, file ProjectFile) error {
 	contentMatches := 0
 	exactLines := make(map[int]bool)
 	for _, hit := range hits {
-		if len(s.results) >= maxProjectSearchResults {
+		if len(s.results) >= MaxProjectSearchResults {
 			return fs.SkipAll
 		}
 		if contentMatches%128 == 0 {
@@ -308,7 +308,7 @@ func (s *projectSearch) file(ctx context.Context, file ProjectFile) error {
 	// and every suggestion is explicitly non-replaceable.
 	if fuzzyContent {
 		for lineIdx, line := range lines {
-			if len(s.suggestions) >= maxProjectSearchResults {
+			if len(s.suggestions) >= MaxProjectSearchResults {
 				break
 			}
 			if exactLines[lineIdx] {
@@ -327,7 +327,7 @@ func (s *projectSearch) file(ctx context.Context, file ProjectFile) error {
 			contentMatches++
 		}
 	}
-	if nameMatched && contentMatches == 0 && len(s.suggestions) < maxProjectSearchResults {
+	if nameMatched && contentMatches == 0 && len(s.suggestions) < MaxProjectSearchResults {
 		s.suggestions = append(s.suggestions, filenameProjectSearchMatch(path, rel, pathPositions, pathScore))
 	}
 	return stopProjectSearchIfFull(s.results)
@@ -371,13 +371,13 @@ func fileDiscoveryMatchClass(rel, query string, matchCase bool) int {
 func (s *projectSearch) finish() []ProjectSearchMatch {
 	// Reserve space for every exact replacement span before ordering the
 	// visible files. A shallow suggestion must never evict a real occurrence.
-	if !s.opts.NamesOnly && len(s.results)+len(s.suggestions) > maxProjectSearchResults {
+	if !s.opts.NamesOnly && len(s.results)+len(s.suggestions) > MaxProjectSearchResults {
 		s.sortMatches(s.suggestions)
-		s.suggestions = s.suggestions[:maxProjectSearchResults-len(s.results)]
+		s.suggestions = s.suggestions[:MaxProjectSearchResults-len(s.results)]
 	}
 	results := append(s.results, s.suggestions...)
 	s.sortMatches(results)
-	return results[:min(maxProjectSearchResults, len(results))]
+	return results[:min(MaxProjectSearchResults, len(results))]
 }
 
 func (s *projectSearch) sortMatches(results []ProjectSearchMatch) {
@@ -420,7 +420,7 @@ func filenameProjectSearchMatch(path, rel string, positions []int, score int) Pr
 }
 
 func stopProjectSearchIfFull(results []ProjectSearchMatch) error {
-	if len(results) >= maxProjectSearchResults {
+	if len(results) >= MaxProjectSearchResults {
 		return fs.SkipAll
 	}
 	return nil

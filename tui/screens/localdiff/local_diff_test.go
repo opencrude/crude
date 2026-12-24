@@ -66,21 +66,13 @@ func TestLocalDiffExactOwnerActionsAndSnapshotStates(t *testing.T) {
 	if !strings.Contains(paintedText(buf), "Snapshot changed") {
 		t.Fatal("missing stale notice")
 	}
-	h.Handle(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-	h.MarkLayout()
-	h.Layout()
-	if h.Focused() != s.search.ID() {
-		t.Fatalf("search focus=%s", h.Focused())
+	if r := h.Handle(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl}); r.Action == nil || r.Action.ID != ui.ActionOpenFind {
+		t.Fatalf("Ctrl+F asked for %+v", r.Action)
 	}
-	for _, r := range "changed" {
-		h.Handle(tea.KeyPressMsg{Code: r, Text: string(r)})
-	}
-	h.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
-	h.Handle(tea.KeyPressMsg{Code: tea.KeyEscape}) // clear retained search selection first
-	h.Handle(tea.KeyPressMsg{Code: tea.KeyEscape})
-	h.MarkLayout()
-	h.Layout()
+	s.SetFind(ui.FindQuery{Text: "changed"})
+	h.Focus("")
+	s.CloseFind()
 	if h.Focused() != s.DocumentID() {
-		t.Fatal("search escape lost reader focus")
+		t.Fatal("the end of the search did not give the keys back")
 	}
 }

@@ -46,7 +46,7 @@ somebody else's screen.
 
 Each shell decides whether its own user is **present**: the terminal has
 focus (focus reports, including Windows console focus events) and the user
-acted (key, mouse, paste, focus gain) within **Away after** (5 minutes by
+acted (key, mouse, paste, focus gain) within **You are away after** (5 minutes by
 default); the shell's start counts as an action. A terminal that keeps focus
 while its user walks away therefore becomes away after that time.
 
@@ -137,10 +137,10 @@ explicit choices are stored; a missing switch is On.
 |---|---|---|---|
 | Desktop notifications | `enabled` | On | Off withdraws the message and dims the other choices. The shell reports that it cannot notify, so another shell can be elected. |
 | Questions and approvals | `input` | On | Needs your answer and needs your approval. |
-| Stopped runs | `stopped` | On | Stops with an error, a limit or an interruption. |
+| Work that stopped | `stopped` | On | Stops with an error, a limit or an interruption. |
 | Finished work | `finished` | On | Finished turns of agents that the user started. |
 | Sound | `sound` | On | Off shows the banner without the system sound (Windows `<audio silent="true"/>`; freedesktop `suppress-sound`). |
-| Away after | `away_minutes` | 5 | Minutes without input before a focused terminal counts as away; 1 to 60. |
+| You are away after | `away_minutes` | 5 | Minutes without input before a focused terminal counts as away; 1 to 60. |
 
 With all three kinds off, the shell also reports that it cannot notify.
 Changes apply at once: a shown message that the new choices exclude is

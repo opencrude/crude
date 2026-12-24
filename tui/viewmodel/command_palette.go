@@ -51,7 +51,7 @@ const paletteRecentCategory = "Recently used"
 var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	// Session
 	"agent.newSession", "agent.newIncognito", "agent.newWith", "agent.options", "agent.restore",
-	"composer.toggle", "file.attach", "agents.previous", "app.copyLastAssistant",
+	"file.attach", "agents.previous", "app.copyLastAssistant", "prompt.history",
 	"memory.browse", "board.browse", "plan.review", "plan.send", "plan.implement", "plan.evidence",
 	"capabilities.pick", "capabilities.pick.mcp",
 	// File
@@ -60,7 +60,7 @@ var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	"history.snapshot", "editor.privateRecovery",
 	// View
 	"view.toggle.sidebar", "terminal.toggle", "terminal.new", "terminal.picker", "terminal.menu", "view.jobs",
-	"view.activity.workspaces", "lsp.problems", "status.overview", "performance.open", "markdown.preview",
+	"view.activity.workspaces", "chat.compact", "chat.full", "lsp.problems", "status.overview", "performance.open", "markdown.preview",
 	"markdown.split", "markdown.source", "lsp.inlayShow", "lsp.inlayHide", "lsp.inlayRefresh", "notifications.test",
 	// Git
 	"view.activity.git", "git.review", "git.history", "git.lfs.install", "git.lfs.pull",
@@ -160,7 +160,7 @@ func (m *App) paletteCommandAvailable(id string) bool {
 		return m.paletteEditorCommandAvailable(id)
 	}
 	switch id {
-	case "composer.toggle", "file.attach", "capabilities.pick", "capabilities.pick.mcp":
+	case "file.attach", "capabilities.pick", "capabilities.pick.mcp":
 		// These act on the selected agent's next prompt or session.
 		return m.promptAgentShown()
 	case shellheader.AgentAction:
@@ -226,6 +226,8 @@ func (m *App) paletteCommandAvailable(id string) bool {
 		return !hidden
 	case "markdown.preview", "markdown.split", "markdown.source":
 		return m.activeMarkdown() != nil
+	case "chat.compact", "chat.full":
+		return m.chatBrief() == (id == "chat.full")
 	case "git.review", "git.history", "git.lfs.install", "git.lfs.pull":
 		return m.git.panel != nil && m.git.panel.Snapshot().RepositoryRoot != ""
 	case "view.jobs":
@@ -236,6 +238,8 @@ func (m *App) paletteCommandAvailable(id string) bool {
 		return m.currentTerminalID() != ""
 	case "app.copyLastAssistant":
 		return m.promptAgentShown() && m.activeMsgList() != nil
+	case "prompt.history":
+		return m.composer.history != nil && m.activeAgentTabID() != ""
 	case "history.open":
 		return m.history.panel != nil
 	case "history.snapshot":
@@ -296,8 +300,8 @@ func (m *App) paletteEditorCommandAvailable(id string) bool {
 }
 
 // promptAgentShown reports a selected agent that is not minimized and whose
-// session is the active one: the agent whose prompt Attach File and Compose
-// Prompt write. The launcher and a window of minimized agents have none.
+// session is the active one: the agent whose prompt Attach File writes. The
+// launcher and a window of minimized agents have none.
 func (m *App) promptAgentShown() bool {
 	id := m.AgentView.ActiveID()
 	return id != "" && m.ActiveSession != nil && !m.AgentView.IsHidden(id) && m.ws.SessionForAgent(id) == m.ActiveSession
@@ -341,6 +345,7 @@ type commandPaletteModel struct {
 	width             int
 	height            int
 	searchPlaceholder string
+	phone             bool // shown as a phone sheet
 }
 
 // filterText returns the current filter query.
@@ -482,10 +487,17 @@ func (m *commandPaletteModel) recentRank(id string) int {
 // commands used last; a filtered list is one ranked run with no headers, so
 // the best match is always first.
 func (m *commandPaletteModel) listItems() []ui.ListItem {
+	if len(m.filtered) == 0 && len(m.items) > 0 {
+		return []ui.ListItem{{Label: "No command matches. Try another word.", Disabled: true}}
+	}
 	items := make([]ui.ListItem, 0, len(m.filtered)+2*len(paletteCategories)+2)
 	grouped := strings.TrimSpace(m.filterText()) == ""
 	row := func(entry cmdEntry) ui.ListItem {
-		return ui.ListItem{ID: entry.ID, Label: entry.Label, Detail: entry.Shortcut, Icon: entry.Icon, Payload: entry}
+		item := ui.ListItem{ID: entry.ID, Label: entry.Label, Detail: entry.Shortcut, Icon: entry.Icon, Payload: entry}
+		if m.phone {
+			item.Detail = "" // a finger has no keyboard to press it with
+		}
+		return item
 	}
 	var recent []string
 	if grouped {
@@ -505,7 +517,7 @@ func (m *commandPaletteModel) listItems() []ui.ListItem {
 			continue
 		}
 		if grouped && entry.Category != current {
-			if current != "" || len(recent) > 0 {
+			if (current != "" || len(recent) > 0) && !m.phone { // a phone's titles separate
 				items = append(items, ui.ListItem{Separator: true, Label: "─"})
 			}
 			items = append(items, ui.ListItem{Header: true, Label: entry.Category})
@@ -542,6 +554,7 @@ func (m *App) openCommandPicker(model *commandPaletteModel, title string) (tea.M
 	palH := max(min(min(max(12+len(model.items), 16), 28), m.height-6), 6)
 	model.width = palW
 	model.height = palH
+	model.phone = m.phoneChrome()
 
 	frame := ui.BuildCommandPaletteFrame(m.Theme, ui.CommandPaletteSpec{
 		Title:             title,
@@ -550,6 +563,7 @@ func (m *App) openCommandPicker(model *commandPaletteModel, title string) (tea.M
 		Selected:          0,
 		Width:             palW,
 		Height:            palH,
+		Phone:             model.phone,
 	})
 	// The search field edits the model's filter TextEdit directly.
 	if search := ui.CommandPaletteSearch(frame); search != nil {
@@ -754,10 +768,6 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		return m.openAgentSelector(shellheader.ActionMsg{Action: shellheader.AgentAction, TargetID: "agent:" + m.activeAgentTabID()})
 	case "view.jobs":
 		return m.showWorkspacePage(workspacehub.TabJobs)
-	case "composer.toggle":
-		m.toggleComposer()
-		return nil
-
 	case "plan.evidence":
 		return m.browsePlanEvidence()
 	case "plan.review":
@@ -825,6 +835,8 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	case "performance.open":
 		return m.togglePerformancePanel()
 
+	case "prompt.history":
+		return m.openPromptHistory()
 	case "history.open":
 		return m.openLocalHistory()
 	case "notifications.test":
@@ -948,6 +960,9 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 
 	case "app.toggleTheme":
 		cmds = append(cmds, m.cycleNextThemePreset())
+
+	case "chat.compact", "chat.full":
+		return m.setChatBrief(cmdID == "chat.compact")
 
 	case "app.copyLastAssistant":
 		return m.copyLastChatText(false)

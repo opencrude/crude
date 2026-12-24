@@ -197,29 +197,26 @@ func gitRemoteFailureText(label string, err error) (summary, detail string) {
 	return summary, detail
 }
 
+// pushGitBranch pushes the current branch to its upstream, or as a new branch
+// to the usual remote.
+func (m *App) pushGitBranch() tea.Cmd {
+	return m.runGitRemote("Push", "Pushed "+m.git.panel.Snapshot().Branch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
+		return gitrepo.SyncResult{}, service.Push(ctx)
+	})
+}
+
 func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 	switch action.ID {
 	case gitpanel.ActionFetch:
-		if m.git.repository != "" {
-			return m.openGitSyncRemotes("Fetch"), true
-		}
 		return m.runGitRemote("Fetch", "Fetched from remotes", func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 			return gitrepo.SyncResult{}, service.Fetch(ctx)
 		}), true
 	case gitpanel.ActionPull:
-		if m.git.repository != "" {
-			return m.openGitSyncRemotes("Pull"), true
-		}
 		return m.runGitRemote("Pull", "Pulled from "+m.git.panel.Snapshot().Upstream, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 			return service.Pull(ctx)
 		}), true
 	case gitpanel.ActionPush:
-		if m.git.repository != "" {
-			return m.openGitSyncRemotes("Push"), true
-		}
-		return m.runGitRemote("Push", "Pushed "+m.git.panel.Snapshot().Branch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
-			return gitrepo.SyncResult{}, service.Push(ctx)
-		}), true
+		return m.pushGitBranch(), true
 	case gitpanel.ActionStopRemote:
 		m.git.cancelRemote()
 		return nil, true
@@ -322,16 +319,18 @@ func (m *App) confirmAbortGitOperation() {
 		return
 	}
 	doing := strings.ToLower(gitOperationName(snapshot.Operation))
-	state := &ui.ContextMenuState{Title: "Abort " + doing + "?", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
-		{Label: "Cancel"},
-		{Label: "Abort " + doing, Detail: "restores the branch as it was; resolutions are discarded", Action: func() {
+	owner, gen := m.workspaces.switchGen.Load(), m.git.repositoryGen
+	m.askGit(gitQuestion{
+		title: "Abort " + doing, question: "Abort the " + doing + "?",
+		note: "The branch goes back to how it was before. Conflicts that you resolved are lost.", danger: true,
+		current: func() bool { return gen == m.git.repositoryGen && m.gitPushCurrent(owner, snapshot.RepositoryRoot) },
+		answers: []gitAnswer{{label: "Abort " + doing, danger: true, run: func() tea.Cmd {
 			m.closeGitMergeDialog()
-			m.startSourceControlMutation(m.sourceControlMutation("Aborted the "+doing, nil, func(ctx context.Context, service shellport.GitService) error {
+			return m.sourceControlMutation("Aborted the "+doing, nil, func(ctx context.Context, service shellport.GitService) error {
 				return service.AbortOperation(ctx)
-			}))
-		}},
-	}}}}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-20), Y: max(m.shellTopRow(), m.height/2)}, state)
+			})
+		}}},
+	})
 }
 
 func gitOperationName(operation string) string {

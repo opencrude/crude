@@ -78,8 +78,10 @@ func TestDrawingShowsMovesAndUndoes(t *testing.T) {
 		}
 		menu := res.Action.Payload.(NotesMenu)
 		labels := map[string]func(){}
-		for _, item := range menu.Menu.Sections[0].Items {
-			labels[item.Label] = item.Action
+		for _, section := range menu.Menu.Sections {
+			for _, item := range section.Items {
+				labels[item.Label] = item.Action
+			}
 		}
 		if labels["Move"] == nil || labels["Delete"] == nil || labels["Rename"] == nil {
 			t.Fatalf("menu cannot manage the drawing: %v", labels)

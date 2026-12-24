@@ -227,9 +227,9 @@ func TestAutomaticCompactionPaintsAsOneToolRow(t *testing.T) {
 		{phase: "compaction_retrying", stage: "Distilling work", want: "│ ● Compacting context (Auto) · retry 2/3", animate: true},
 		{phase: "compaction_committing", stage: "Preparing continuation", want: "│ ● Compacting context (Auto) · saving checkpoint", animate: true},
 		{phase: "compaction_cancelling", want: "│ ● Stopping compaction (Auto)", animate: true},
-		{phase: "compaction_completed", before: 155955, after: 10476, want: "│ ● Compacted context (Auto) 156.0K → ~10.5K"},
-		{phase: "compaction_completed", trigger: "background", before: 155955, after: 10476, want: "│ ● Compacted context (Auto) 156.0K → ~10.5K · prepared in background"},
-		{phase: "compaction_completed", trigger: "decay", before: 155955, after: 90000, want: "│ ● Compacted context (Auto) 156.0K → ~90K · older tool output trimmed"},
+		{phase: "compaction_completed", before: 155955, after: 10476, want: "│ ● Compacted context (Auto) 156K → ~10.5K"},
+		{phase: "compaction_completed", trigger: "background", before: 155955, after: 10476, want: "│ ● Compacted context (Auto) 156K → ~10.5K · prepared in background"},
+		{phase: "compaction_completed", trigger: "decay", before: 155955, after: 90000, want: "│ ● Compacted context (Auto) 156K → ~90K · older tool output trimmed"},
 		{phase: "compaction_completed", want: "│ ● Compacted context (Auto)"},
 		{phase: "compaction_cancelled", want: "│ ○ Compaction cancelled (Auto) · original context kept"},
 		{phase: "compaction_failed", reason: "download stalled", want: "│ × Compaction failed (Auto) · original context kept"},
@@ -279,7 +279,7 @@ func TestAutomaticCompactionRowHasNoContextBoundaryRules(t *testing.T) {
 	if len(rows) != 1 || rows[0].ContextBoundary || len(rows[0].Lines) != 2 || strings.TrimSpace(rows[0].Lines[0]) != "" {
 		t.Fatalf("automatic compaction rows = %+v", rows)
 	}
-	if got := rows[0].Lines[1]; got != "│ ● Compacted context (Auto) 156.0K → ~10.5K ▸" {
+	if got := rows[0].Lines[1]; got != "│ ● Compacted context (Auto) 156K → ~10.5K ▸" {
 		t.Fatalf("automatic compaction line = %q", got)
 	}
 	spans := rows[0].Native[1].Spans

@@ -53,7 +53,7 @@ func (catalog *capabilityCatalog) switchKind(kind captypes.Kind) {
 	catalog.saveListState()
 	catalog.closeEditor()
 	catalog.kind, catalog.id, catalog.edit, catalog.detail = kind, "", "", false
-	catalog.choosing, catalog.message = "", ""
+	catalog.message = ""
 	catalog.setTabs()
 	catalog.restoreFilter()
 	catalog.syncRows()
@@ -332,10 +332,14 @@ func alignKeyValues(text string) string {
 	return strings.Join(lines, "\n")
 }
 
+func (catalog *capabilityCatalog) detailSearchLabel() string {
+	return mapState(catalog.detailPage == webSearchPage, "Filter search methods", "Search "+catalog.detailPage)
+}
+
 func (catalog *capabilityCatalog) layoutDetail(ctx ui.LayoutContext, top, height int) {
 	width := catalog.Bounds().W
 	if catalog.detailCollection() {
-		catalog.filter.SetPlaceholder(mapState(catalog.detailPage == webSearchPage, "Filter search methods", "Search "+catalog.detailPage))
+		catalog.filter.SetPlaceholder(catalog.detailSearchLabel())
 		catalog.filter.Layout(ctx, ui.Rect{Y: top, W: width, H: min(1, height)})
 		// The list is the page's main content: keep its header and two rows
 		// before the detail body takes space on short terminals.
@@ -969,7 +973,7 @@ func (catalog *capabilityCatalog) consumeResult() {
 	if request.action.Operation == "discover" || request.action.Operation == "search" {
 		catalog.syncRows()
 		catalog.message = ""
-		if !catalog.detail && catalog.choosing == "" && catalog.discoveryCurrent(catalog.views[catalog.viewKey()]) {
+		if !catalog.detail && catalog.discoveryCurrent(catalog.views[catalog.viewKey()]) {
 			catalog.owner.focusID(catalog.store.ID())
 		}
 	}

@@ -22,7 +22,51 @@ Files, copied from the npm package's `dist/` folder:
   instead of whole CSS pixels. On a phone (device pixel ratio 2.75) a
   9-pixel cell started at fractions of a device pixel, so the backgrounds
   of neighboring cells left thin seams and a highlighted row looked like a
-  grid. Reapply this after an update.
+  grid.
+- `renderLine` and `drawShape` draw block elements, box drawing, half
+  circles (U+25D6, U+25D7) and Crude's rounded-corner pieces
+  (U+10F000-U+10F003) as exact shapes on whole device pixels, and the knob
+  of a phone switch (U+10F004, U+10F005) as a circle over its track, as native
+  Ghostty does; font glyphs leave seams between cells and rows. A glyph
+  followed by a large icon mark (U+10F010-U+10F01F) is not drawn: the page
+  draws it large (`paintIcon` in `crude.js`), and the mark draws nothing.
+  A badge mark after a large icon (U+10F020-U+10F0FF) draws nothing either;
+  the page draws the badge on the icon.
+  A Kitty image placeholder (U+10EEEE) draws nothing either: the page
+  paints the picture there, and the placeholder's row and column marks
+  would show as boxes and accents around it.
+- `devicePixels` rounds the canvas size to whole device pixels, both where
+  `resize` sets it and where `render` checks it. On a phone the product of
+  cells, cell size and device pixel ratio is a fraction such as
+  1974.0000000000002, which never equals the canvas size, so `render`
+  resized the canvas and drew every row on every animation frame.
+- A drawn frame costs what changed. `render` reads the screen once for a
+  frame (`getLine` reads all of it for every row) and draws the cursor's row
+  again only when the cursor moved, blinked or appeared (upstream draws it on
+  every frame while blinking is on). `renderLine` fills one rectangle for a
+  run of cells with one background (`cellBackground` replaces
+  `renderCellBackground`), and `renderCellText` skips blank cells and sets
+  the font only when it changes. On a phone a full frame took 25 to 30 ms
+  before, which made every slide and scroll jerk.
+- `drawPills` draws a one-row pill (`◖`, cells on its color, `◗`) as one shape
+  centred on the capitals (`metrics.pillShift`), and a switch's knob with it.
+  A row's own box leaves room for descenders, so the text looked too high.
+- Text can stand between two rows. A lead mark (U+10F100 + n, U+10F200 + n)
+  moves the text of the next n cells a quarter of a row up or down (`leadOf`).
+  So `render` draws every background before every text, and draws the row
+  beside a moved text with it (`rowLeads`); `renderLine` is now
+  `renderLineBackground` and `renderLineText`, and the cursor's rows join the
+  rows of the frame.
+- `render` returns whether it drew a row, and the render loop then fires
+  `onRender`. Upstream declares the event but never fires it; the page's
+  image layer repaints through it. `drawnRows` is how many rows it drew, so
+  that a flick knows when the content stopped.
+- Ctrl+Alt with a letter is a shortcut. Upstream takes every Ctrl+Alt key for
+  AltGr and types its letter, so Ctrl+Alt+F in Crude wrote an "f"
+  (`isPrintableCharacter`). AltGr itself still types its sign. A letter that
+  Option changes on a Mac is encoded by its key (`handleKeyDown`).
+
+Reapply these after an update.
 
 The bundle has no Kitty graphics support; the browser client draws
 Kitty images over the terminal itself

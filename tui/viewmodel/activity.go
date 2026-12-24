@@ -17,6 +17,7 @@ import (
 	"crude/tui/screens/largeview"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/notebookview"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/pdfview"
 	"crude/tui/screens/question"
@@ -45,11 +46,27 @@ const (
 
 // compactShell selects one surface at a time without rewriting the desktop layout.
 func (m *App) compactShell() bool {
-	return m.width > 0 && ui.CompactWidth(m.usableWidth())
+	return m.width > 0 && (m.phoneChrome() || ui.CompactWidth(m.usableWidth()))
 }
 
+// phoneRailWidth is the navigation rail of a phone on its side: a touch
+// target around each icon.
+const phoneRailWidth = 8
+
+// activityChromeWidth is the width of the navigation at the left edge: the
+// activity bar of a desktop or the rail of a phone on its side. The rail
+// gives way to the on-screen keyboard, as the tab bar does.
 func (m *App) activityChromeWidth() int {
-	if m == nil || m.activity.bar == nil || m.width <= 0 || m.compactShell() {
+	if m == nil || m.width <= 0 {
+		return 0
+	}
+	if m.phoneSideways() {
+		if m.viewer.keyboard.Shown() {
+			return 0
+		}
+		return phoneRailWidth
+	}
+	if m.activity.bar == nil || m.compactShell() {
 		return 0
 	}
 	return activitybar.Width
@@ -77,8 +94,11 @@ func (m *App) sidebarPanelWidth() int {
 		// Borrow only the columns needed to scan. Never save a temporary
 		// width as the user's split or squeeze the remaining pane offscreen.
 		if s := m.remotes; m.activity.view == activityRemotes && s != nil && s.open == remoteSectionPair && s.host.body != nil {
-			if grid := s.host.body.GridWidth(); grid > 0 && grid+2 <= m.usableWidth()-m.activityChromeWidth()-18 {
-				width = max(width, grid+2)
+			limit := m.usableWidth() - m.activityChromeWidth() - 18
+			for _, wanted := range []int{s.host.body.GridWidth(), s.host.body.WantedWidth()} {
+				if wanted > 0 && wanted+2 <= limit {
+					width = max(width, wanted+2)
+				}
 			}
 		}
 	}
@@ -152,6 +172,9 @@ func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
 			m.FocusStack.Pop()
 		}
 		return nil
+	}
+	if m.phoneChrome() {
+		m.closePhonePanel() // the list takes the phone's screen
 	}
 	m.setActivity(view, true)
 	if m.FocusStack != nil {
@@ -236,7 +259,12 @@ func (m *App) refreshActivityList() {
 		m.activity.list.SetHeading("Workspaces")
 		items := m.workspaceSidebarItems()
 		m.activity.list.SetBadge(sidebarCountBadge(items))
-		m.activity.list.SetItems(items)
+		if m.phoneChrome() {
+			// The one command floats over the list, where the thumb is.
+			m.activity.list.SetSections([]activitylist.Section{{ID: sidebarItemNewWorkspace, Items: items[:1], Quiet: true}, {ID: "workspaces", Items: items[1:]}})
+		} else {
+			m.activity.list.SetItems(items)
+		}
 	case activityAgents:
 		m.activity.list.SetHeading("Agents")
 		items := m.agentSidebarItems()
@@ -549,6 +577,8 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return cmd
 	}
 	switch action.ID {
+	case actionGitFormSubmit, actionGitFormCancel:
+		return m.handleGitForm(action.ID)
 	case actionBugReportOpen, actionBugReportCancel, actionBugReportAttach:
 		return m.handleBugReportAction(action.ID)
 	case question.InspectAgentAction, confirmation.InspectAgentAction:
@@ -602,9 +632,22 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return m.handleAgentTabClose(m.Win.ActiveIndex())
 		}
 		return nil
+	case ui.ActionOpenFind:
+		m.openFindReplace(false)
+		return nil
 	case pdfview.NotesAction:
 		if request, ok := action.Payload.(pdfview.NotesMenu); ok {
 			return m.openPDFNotes(request)
+		}
+		return nil
+	case notebookview.MenuAction:
+		if nb, ok := action.Payload.(*notebookview.Screen); ok {
+			return m.openNotebookMenu(nb)
+		}
+		return nil
+	case pdfview.CopyAction:
+		if text, ok := action.Payload.(string); ok {
+			m.copyToClipboard(text)
 		}
 		return nil
 	case pdfview.AskAction:
@@ -712,6 +755,10 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	case "phone.send", "phone.stop":
 		target, _ := action.Payload.(string)
 		return m.runCompactAction(action.ID, target)
+	case "phone.attach":
+		composer, _ := action.Payload.(string)
+		m.pickDeviceFiles(ui.ComponentID(composer))
+		return nil
 	case "input.attachment.open":
 		id, _ := action.Payload.(string)
 		return m.openAttachment(id, false)

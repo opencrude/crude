@@ -23,6 +23,9 @@ type messageLines struct {
 	native         []PaintLine
 	frameSensitive bool
 	syntaxPending  bool
+	// titleRows counts the leading rows that name the row; the compact view
+	// paints its own title above the rest.
+	titleRows int
 }
 
 // withCursor places the streaming caret right after the last streamed text,
@@ -93,6 +96,10 @@ type renderContext struct {
 	// planSuperseded hides repeated plan snapshots by default while preserving
 	// each tool's preparing/doing/done title and expandable content.
 	planSuperseded bool
+	// brief paints the compact view (brief_render.go). A body that opens
+	// under an indented title starts outdent columns before the title.
+	brief          bool
+	outdent        int
 	streamBody     *streamBodyCache
 	markdownReflow *markdownReflowCache
 	// thought is the renderer's retained body of its active thought; nil
@@ -183,6 +190,9 @@ func renderUserMessage(msg conversation.ChatMessage, ctx renderContext, suppress
 		ml.markWaiting(start, width, ctx.spinFrame)
 	} else if msg.LifecyclePhase == conversation.InputCancelled {
 		ml.appendInputLabel(start, width, " · Cancelled")
+	}
+	if ctx.brief && !msg.PendingSteering {
+		ml.markAuthored(start, width, msg.Time)
 	}
 	for _, line := range ml.native[start:] {
 		ml.lines = append(ml.lines, line.PlainText())
@@ -288,6 +298,7 @@ func renderCollaborationMessage(msg conversation.ChatMessage, ctx renderContext)
 	header := PaintLine{Spans: []RowSpan{{Text: headerText, Role: ui.ColorAccent, Attr: cell.AttrBold}}}
 	ml.lines = append(ml.lines, header.PlainText())
 	ml.native = append(ml.native, header)
+	ml.titleRows = len(ml.native)
 	ml.appendCollaborationBody(ctx.markdownContent(msg), msg.InternalID, ctx)
 	return ml
 }
@@ -321,6 +332,7 @@ func renderSentMessage(msg conversation.ChatMessage, body string, ctx renderCont
 		ml.lines = append(ml.lines, line.PlainText())
 		ml.native = append(ml.native, line)
 	}
+	ml.titleRows = len(ml.native)
 	ml.appendCollaborationBody(body, msg.InternalID, ctx)
 	if ctx.disclosure == DisclosureExpanded {
 		details := tools.BuildStructuredResult(msg.ToolName, msg.Content, msg.ToolInput)
@@ -471,7 +483,7 @@ func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext) mess
 		{Text: "● ", Role: role},
 		{Text: label + " ▸", Role: ui.ColorMuted},
 	}}
-	return messageLines{lines: []string{header.PlainText()}, native: []PaintLine{header}}
+	return messageLines{lines: []string{header.PlainText()}, native: []PaintLine{header}, titleRows: 1}
 }
 
 // ThinkingPreviewLine paints the latest semantic block/paragraph of live
@@ -900,6 +912,9 @@ func lifecycleBoundaryLine(width int, value, trailer string, valueRole ui.Semant
 }
 
 func renderMessageContent(msg conversation.ChatMessage, ctx renderContext, suppressHeader bool) messageLines {
+	if ctx.brief && briefRoleOf(&msg) == briefWork {
+		return renderBriefWork(msg, ctx)
+	}
 	var ml messageLines
 	switch msg.Role {
 	case conversation.RoleUser:

@@ -109,7 +109,7 @@ func (v *sceneSlotView) close() {
 // Handle gives a wheel turn to the notebook unless the figure has focus.
 func (v *sceneSlotView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.Kind == ui.EventMouseWheel && !ctx.Focused {
-		return v.owner.wheel(evt.MouseWheel)
+		return v.owner.wheel(evt)
 	}
 	return v.Screen.Handle(ctx, evt)
 }

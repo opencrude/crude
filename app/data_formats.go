@@ -2,6 +2,7 @@ package app
 
 import (
 	"crude/agent/sessiondb"
+	"crude/agent/worktree"
 	"crude/app/internal/dataupdate"
 	"crude/workspace/localhistory"
 )
@@ -17,6 +18,9 @@ func dataStores() []dataupdate.Store {
 		{Name: "Local History", Format: localhistory.Format, Lock: localhistory.LockDataUpdate, Patterns: []string{
 			"workspaces/*/local-history/history.db", "deleted-workspaces/*/data/local-history/history.db",
 			"workspaces/*/execution-history/*/history.db", "deleted-workspaces/*/data/execution-history/*/history.db",
+		}},
+		{Name: "Saved worktrees", Files: &dataupdate.FileFormat{Current: worktree.FormatVersion, Version: worktree.RecordVersion, Update: worktree.UpdateRecord}, Patterns: []string{
+			"workspaces/*/executions/*.json", "deleted-workspaces/*/data/executions/*.json",
 		}},
 	}
 }

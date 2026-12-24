@@ -162,6 +162,9 @@ run_bench '^BenchmarkRankedOpenFileInteraction$' ./tui/screens/filepicker
 run_bench '^Benchmark(LargeDiffPreview|SmallDiffReflow)$' ./tui/chatprojection
 BENCHTIME=12x run_bench '^BenchmarkHistoryPageFirstFrame$' ./tui/chatprojection
 run_bench '^BenchmarkDenseCommand(SettlementPresentedFrame|Reveal)$' ./tui/chatprojection
+# The compact chat view in a conversation of 14,000 messages.
+BENCHTIME=300x run_bench '^BenchmarkBrief(Stream|Call|ToggleTurn)$' ./tui/chatprojection
+BENCHTIME=20x run_bench '^BenchmarkBriefSwitch$' ./tui/chatprojection
 run_bench '^BenchmarkDense(Syntax)?DiffPaint$' ./tui/screens/diffview
 run_bench '^BenchmarkGitDiffLongLine(Paint|FarRightPaint)$' ./tui/screens/gitdiff
 run_bench '^BenchmarkGitLogSparseSearch$' ./workspace/gitrepo

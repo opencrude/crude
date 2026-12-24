@@ -94,14 +94,7 @@ func runNavigationVisual(t *testing.T, headless bool, width, height int) {
 	if runtime.GOOS != "linux" {
 		t.Skip("exact fixture provider process oracle uses Linux /proc")
 	}
-	executable, err := visualGoplsPath()
-	if err != nil {
-		t.Fatalf("installed real gopls required: %v", err)
-	}
-	version, err := exec.Command(executable, "version").CombinedOutput()
-	if err != nil || !strings.Contains(string(version), visualGoplsVersion) {
-		t.Fatalf("fixture requires installed gopls %s: %s %v", visualGoplsVersion, version, err)
-	}
+	executable, version := qualifiedVisualGopls(t)
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +177,7 @@ func runNavigationVisual(t *testing.T, headless bool, width, height int) {
 		t.Log(m.transcript.String())
 	}()
 	if err := m.recordNavigation(fmt.Sprintf("NAVIGATION_PROVIDER %s executable=%s viewport=%dx%d fixture=%s",
-		strings.TrimSpace(string(version)), executable, width, height, root)); err != nil {
+		version, executable, width, height, root)); err != nil {
 		t.Fatal(err)
 	}
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}

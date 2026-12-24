@@ -52,5 +52,5 @@ func (m *App) openGitMergeOptions(snapshot gitrepo.Snapshot, branch gitrepo.Bran
 			}))
 		}})
 	}
-	m.openGitPushMenu("Merge "+branch.Name+" into "+snapshot.Branch, items)
+	m.openGitMenu("Merge "+branch.Name+" into "+snapshot.Branch, items)
 }

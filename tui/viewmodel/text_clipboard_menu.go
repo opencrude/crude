@@ -198,8 +198,27 @@ func (m *App) withReaderSelection(st *ui.ContextMenuState, host *ui.Host, x, y i
 			m.copyToClipboard(text)
 		}
 	})
-	st.Sections = append([]ui.ContextMenuSection{{Items: []ui.ContextMenuItem{copy}}}, st.Sections...)
+	name, path := "", ""
+	if host == m.rootHost {
+		name, path = m.readerSource(x, y)
+	} else if fw := m.windowOfHost(host); fw != nil {
+		name = fw.Title
+	}
+	items := append([]ui.ContextMenuItem{copy}, m.askTextItems(textPick{text, name, path})...)
+	st.Sections = append([]ui.ContextMenuSection{{Items: items}}, st.Sections...)
 	return st
+}
+
+// windowOfHost is the window whose content host is, or nil.
+func (m *App) windowOfHost(host *ui.Host) *wm.FloatingWindow {
+	if m.windowManager != nil && host != nil {
+		for _, fw := range m.windowManager.Windows() {
+			if windowContentHost(fw) == host {
+				return fw
+			}
+		}
+	}
+	return nil
 }
 
 func (m *App) windowPointerMenu(fw *wm.FloatingWindow, msg tea.MouseClickMsg) *ui.ContextMenuState {
@@ -207,6 +226,15 @@ func (m *App) windowPointerMenu(fw *wm.FloatingWindow, msg tea.MouseClickMsg) *u
 	host := windowContentHost(fw)
 	local := m.translateToLocalMouse(msg, fw).(tea.MouseClickMsg)
 	var st *ui.ContextMenuState
+	if fw.ID == string(navDrawerOverlay) {
+		return m.drawerRowMenu(local.X, local.Y)
+	}
+	if menu, ok := m.pdfMenuAt(host, local.X, local.Y); ok {
+		return menu
+	}
+	if menu, ok := m.notebookMenuAt(host, local.X, local.Y); ok {
+		return m.withReaderSelection(menu, host, local.X, local.Y)
+	}
 	if group, ok := paneGroupFromOverlay(ui.OverlayID(fw.ID)); ok && m.Win.IsFloating(group) {
 		st = m.paneWindowContextMenu(group, mouse)
 	} else {

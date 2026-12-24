@@ -10,6 +10,7 @@ import (
 	"crude/tui/tools"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
+	"crude/types/command"
 	"crude/types/conversation"
 )
 
@@ -225,7 +226,9 @@ func isToolRichBody(msg conversation.ChatMessage, resultContent string) bool {
 	return tools.IsPatchCardTool(msg.ToolName) && tools.IsDiffContent(resultContent)
 }
 
-func renderProjectToolMessageLines(msg conversation.ChatMessage, contentWidth, innerW, spinFrame, height int, phase string, disclosure DisclosureState, labels ui.FileLabels) messageLines {
+// toolTitleState returns msg with the status its command result proves, the
+// phase of its title, and that result.
+func toolTitleState(msg conversation.ChatMessage, phase string) (conversation.ChatMessage, string, command.Result, bool) {
 	commandResult, commandOK := toolargs.ParseCommandResult(msg.ToolName, msg.Content)
 	if commandOK {
 		if commandResult.Cancelled {
@@ -248,7 +251,11 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, contentWidth, i
 			titlePhase = conversation.ToolPreviewStreaming
 		}
 	}
+	return msg, titlePhase, commandResult, commandOK
+}
 
+func renderProjectToolMessageLines(msg conversation.ChatMessage, contentWidth, innerW, spinFrame, height int, phase string, disclosure DisclosureState, labels ui.FileLabels) messageLines {
+	msg, titlePhase, commandResult, commandOK := toolTitleState(msg, phase)
 	var out messageLines
 	out.frameSensitive = toolRowFrameSensitive(msg)
 	expanded := disclosure == DisclosureExpanded
@@ -256,6 +263,7 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, contentWidth, i
 		out.lines = append(out.lines, line.PlainText())
 		out.native = append(out.native, line)
 	}
+	out.titleRows = len(out.native)
 	// An answered question reads as the questions and the person's answers,
 	// open or not; a closed row bounds long text.
 	if isAnsweredQuestion(msg) && out.appendQuestionAnswers(msg, innerW, !expanded) {

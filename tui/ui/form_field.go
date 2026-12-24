@@ -43,6 +43,12 @@ type FormField struct {
 	colWidths       []int
 	fitReader       bool
 	stacked         bool
+	// phone lays the field out as a native settings row (form_phone.go).
+	// phoneRoom is the rows the form has for a card of choices; typing is a
+	// finger in the card's search bar.
+	phone     bool
+	phoneRoom int
+	typing    bool
 	// meter paints FieldState.Progress before a read-only value.
 	meter *ProgressBar
 }
@@ -109,19 +115,24 @@ func NewBoundFormField(id ComponentID, model *FormModel, f *FieldState, tokens *
 		}
 	}
 	if f.Type == FieldSelect || f.Type == FieldMultiSelect {
-		ff.selectList = NewList(NewID(id, "options"), tokens)
-		ff.selectList.SetActivateAction("form.select.commit")
-		ff.selectList.SetActivateOnClick(true)
-		// Raised card: sub-pane fill so the overlay reads apart from the form.
-		ff.selectList.SetDefaultRowBackground(ColorSubPaneBg)
-		ff.selectFilter = NewFilterField(NewID(id, "filter"), tokens)
-		ff.selectFilter.SetPrompt(SearchGlyphEnd(tokens))
-		ff.selectFilter.SetPromptPlacement(PromptEnd)
-		ff.selectFilter.SetSubmitAction("form.select.commit")
-		ff.selectFilter.OnChanged(func(q string) { ff.applySelectFilter(q) })
-		ff.syncSelectItems(false)
+		ff.newChoices()
 	}
 	return ff
+}
+
+// newChoices builds the list of choices and its filter.
+func (ff *FormField) newChoices() {
+	ff.selectList = NewList(NewID(ff.ID(), "options"), ff.tokens)
+	ff.selectList.SetActivateAction("form.select.commit")
+	ff.selectList.SetActivateOnClick(true)
+	// Raised card: sub-pane fill so the overlay reads apart from the form.
+	ff.selectList.SetDefaultRowBackground(ColorSubPaneBg)
+	ff.selectFilter = NewFilterField(NewID(ff.ID(), "filter"), ff.tokens)
+	ff.selectFilter.SetPrompt(SearchGlyphEnd(ff.tokens))
+	ff.selectFilter.SetPromptPlacement(PromptEnd)
+	ff.selectFilter.SetSubmitAction("form.select.commit")
+	ff.selectFilter.OnChanged(func(q string) { ff.applySelectFilter(q) })
+	ff.syncSelectItems(false)
 }
 
 func (ff *FormField) SetSurfaceBackground(role SemanticColor) {
@@ -199,7 +210,11 @@ func (ff *FormField) Grid() *KeyValueGrid { return ff.grid }
 // cut the field's text (TextEditorProvider). Nil for non-text fields.
 func (ff *FormField) TextEditor() TextClipboardTarget {
 	if ff.grid != nil {
-		return ff.grid.ActiveEditor()
+		// A nil *TextField in the interface is not nil: callers ask it.
+		if editor := ff.grid.ActiveEditor(); editor != nil {
+			return editor
+		}
+		return nil
 	}
 	if ff.area != nil {
 		return ff.area
@@ -367,6 +382,18 @@ func (ff *FormField) valueRow() int {
 	return 0
 }
 
+// compactReader is the place of a read-only value that shows whole in a docked
+// form: beside its label, on as many rows as it needs.
+func (ff *FormField) compactReader(width int) (Rect, bool) {
+	if !ff.compact || ff.area == nil || !ff.field.ReadOnly || !ff.field.FitValue {
+		return Rect{}, false
+	}
+	x := min(ff.labelIndent()+ff.labelWidth()+TableMinGap, width/2)
+	value := Rect{X: x, W: max(1, width-x)}
+	value.H = max(1, ff.area.VisualLineCount(value.W))
+	return value, true
+}
+
 // fittedValue keeps a meter inline if the full value fits. In a stacked
 // form it can share the label row instead. Never hide part of a reset time.
 func (ff *FormField) fittedValue(width int) (value, meter Rect) {
@@ -451,13 +478,21 @@ func (ff *FormField) notes(width int, draw func(int, string, SemanticColor)) int
 }
 
 func (ff *FormField) heightIn(width, viewport int) int {
+	if ff.phone && !ff.fitReader {
+		return ff.phoneShapeAt(width, viewport).h
+	}
 	if ff.field.Type == FieldQR {
-		if width < ff.field.Width || viewport < ff.field.Rows {
-			return 1
-		}
-		return ff.field.Rows
+		return ff.qrRows(width, viewport)
 	}
 	return ff.heightAt(width)
+}
+
+// qrRows is the height of a QR code, or of the line that asks for room.
+func (ff *FormField) qrRows(width, viewport int) int {
+	if width < ff.field.Width || viewport < ff.field.Rows {
+		return 1
+	}
+	return ff.field.Rows
 }
 
 func (ff *FormField) heightAt(width int) int {
@@ -471,6 +506,9 @@ func (ff *FormField) heightAt(width int) int {
 		return 1
 	}
 	if ff.compact {
+		if value, ok := ff.compactReader(width); ok {
+			return value.H + len(ff.field.Errors)
+		}
 		h := 1 + len(ff.field.Errors)
 		if ff.field.Type == FieldKeyValues {
 			h += ff.keyValuesHeight()
@@ -501,6 +539,10 @@ func (ff *FormField) Layout(ctx LayoutContext, r Rect) {
 		ff.area.Layout(ctx, Rect{W: width, H: r.H})
 		return
 	}
+	if ff.phone {
+		ff.layoutPhone(ctx, r)
+		return
+	}
 	if !ff.compact {
 		ff.layoutSpacious(ctx, r)
 		return
@@ -517,7 +559,9 @@ func (ff *FormField) Layout(ctx LayoutContext, r Rect) {
 			ff.layoutValue(ctx, controlX+1, 0, max(1, controlW-2))
 		}
 	}
-	if ff.area != nil {
+	if value, ok := ff.compactReader(r.W); ok {
+		ff.area.Layout(ctx, value)
+	} else if ff.area != nil {
 		// Multi-line editor sits below the label row and spans the form width.
 		indent := ff.labelIndent()
 		ff.area.Layout(ctx, Rect{X: indent + 1, Y: 1, W: max(1, r.W-indent-2), H: ff.areaRows()})
@@ -674,6 +718,11 @@ func (ff *FormField) layoutOverlay(ctx LayoutContext, top, bottom int) {
 	if ff.selectList == nil || !ff.selectOpen {
 		return
 	}
+	if ff.phone {
+		ff.layoutPhoneCard(ctx, top, bottom)
+		return
+	}
+	ff.selectList.SetDefaultRowBackground(ColorSubPaneBg)
 	r := ff.Bounds()
 	modelWidth := ModelPickerWidth(ff.field.Options, ff.tokens)
 	x, width := ff.selectPanel(r.W, modelWidth)
@@ -865,6 +914,10 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 		}
 		return
 	}
+	if ff.phone {
+		ff.paintPhone(buf, originX, originY, ctx, bg)
+		return
+	}
 	if ff.field.Type == FieldAction {
 		button := ff.rowButton(r.W)
 		button.Paint(buf, x, y, ff.tokens, bg, ResolveControlState(button.Disabled, focusedRow, false, false, hoveredRow))
@@ -937,6 +990,11 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 	}
 	buf.WriteString(labelX, y, label, labelFG, labelBG, labelAttr)
 
+	if _, ok := ff.compactReader(r.W); ok {
+		ff.area.SetBackgroundColor(bg)
+		ff.area.Paint(buf, x, y, ctx)
+		return
+	}
 	if ff.field.Type == FieldTextArea {
 		ff.paintTextAreaBody(buf, x, y, r, ctx, mutedFG, errorFG, focusedRow, rowBG, bg)
 		return
@@ -1190,7 +1248,7 @@ func (ff *FormField) navigationSummary() string {
 		return strings.TrimSpace(ff.field.Value.String())
 	}
 	sep := "  "
-	if ff.stacked {
+	if ff.stacked || ff.phone {
 		sep = TableSep
 	}
 	return strings.Join(ff.field.Columns, sep)
@@ -1377,6 +1435,10 @@ func (ff *FormField) PaintOverlay(buf *surface.CellBuffer, originX, originY int,
 	if !ff.selectOpen || ff.selectList == nil {
 		return
 	}
+	if ff.phone {
+		ff.paintPhoneCard(buf, originX, originY, ctx, form)
+		return
+	}
 	r := ff.Bounds()
 	x, y := originX+r.X, originY+r.Y
 	panelBG := ff.tokensColor(ColorSubPaneBg, ff.tokensColor(ColorPopupBg, cell.NoColor))
@@ -1544,6 +1606,11 @@ func (ff *FormField) Handle(ctx EventContext, evt Event) EventResult {
 	// and copy, while the control itself rejects every mutation.
 	if ff.field.ReadOnly && ff.area == nil && ff.control == nil {
 		return EventResult{}
+	}
+	if ff.phone {
+		if result, handled := ff.handlePhone(ctx, evt); handled {
+			return result
+		}
 	}
 	switch ff.field.Type {
 	case FieldText, FieldPassword:
@@ -1736,7 +1803,7 @@ func (ff *FormField) compactColumnsRaw() []string {
 	case FieldText, FieldPassword:
 		// Single-line editor rows join the shared compact table with one
 		// value cell so their editors start at the same label→value boundary
-		// as the nav/cycle rows around them (e.g. "Compact context at  85").
+		// as the nav/cycle rows around them (e.g. "Summarize a chat at  85").
 		// Inheritance meta stays off editor rows; the editor paints the value
 		// alone. The cell feeds Form.tableColumnWidths so a long value widens
 		// the shared column for every row instead of clipping.
@@ -2178,7 +2245,7 @@ func (ff *FormField) commitSelect() EventResult {
 	}
 	// FieldSelect closes after commit. MultiSelect stays open with its filter
 	// so several matches can be toggled in one search.
-	if ff.field.Type == FieldSelect {
+	if ff.field.Type != FieldMultiSelect {
 		ff.selectOpen = false
 		ff.selectQuery = ""
 		if ff.selectFilter != nil {
@@ -2214,7 +2281,7 @@ func (ff *FormField) selectPanelContains(x, y int) bool {
 	if ff.overlay.Contains(x, y) {
 		return true
 	}
-	if y != ff.valueRow() {
+	if ff.phone || y != ff.valueRow() {
 		return false
 	}
 	width := ff.Bounds().W
@@ -2276,7 +2343,7 @@ func (ff *FormField) handleCycle(ctx EventContext, evt Event) EventResult {
 	case key.Code == tea.KeyLeft:
 		idx = (idx - 1 + n) % n
 	default:
-		idx = (idx + 1) % n
+		return ff.stepCycle(1)
 	}
 	ff.setValue(StringValue(ff.field.Options[idx].ID))
 	return EventResult{
@@ -2284,6 +2351,13 @@ func (ff *FormField) handleCycle(ctx EventContext, evt Event) EventResult {
 		Action:     &Action{ID: "form.changed", Payload: ff.field.ID},
 		Invalidate: InvalidatePaint,
 	}
+}
+
+// stepCycle moves a cycle by delta choices and wraps at its ends.
+func (ff *FormField) stepCycle(delta int) EventResult {
+	n := len(ff.field.Options)
+	ff.setValue(StringValue(ff.field.Options[(ff.selectedIndex()+delta+n)%n].ID))
+	return EventResult{Handled: true, Action: &Action{ID: "form.changed", Payload: ff.field.ID}, Invalidate: InvalidatePaint}
 }
 
 // clamps reports whether arrow keys hold at the ends of the options: true
@@ -2327,18 +2401,22 @@ func (ff *FormField) syncSelectItems(preserveCursor bool) {
 	if ff.selectList == nil {
 		return
 	}
+	// The field says what to type here. Its value, or what it inherits,
+	// stands in the control above.
+	placeholder := "Search"
 	switch {
+	case ff.field.AllowCustomValue && ff.selectList.ModelRows():
+		placeholder = "Search, or enter a model ID"
 	case ff.field.AllowCustomValue && ff.field.Type == FieldMultiSelect:
-		ff.selectFilter.SetPlaceholder("Filter or enter an ID…")
+		placeholder = "Search, or enter an ID"
 	case ff.field.AllowCustomValue:
-		ff.selectFilter.SetPlaceholder(mapNonEmpty(ff.field.Placeholder, "Filter or enter a value…"))
-	default:
-		ff.selectFilter.SetPlaceholder("Filter…")
+		placeholder = "Search, or enter a value"
 	}
+	ff.selectFilter.SetPlaceholder(placeholder)
 	selectedID := ""
 	if selected, ok := ff.selectList.Selected(); ok && selected.Selectable() {
 		selectedID = selected.ID
-	} else if ff.selectQuery == "" && ff.field.Type == FieldSelect {
+	} else if ff.selectQuery == "" && ff.field.Type != FieldMultiSelect {
 		// A loading/empty placeholder is not a user cursor choice. Anchor the
 		// first real response to the selected value, even if it is not row zero.
 		selectedID = ff.field.Value.String()
@@ -2351,7 +2429,7 @@ func (ff *FormField) syncSelectItems(preserveCursor bool) {
 		items := make([]ListItem, len(options))
 		for i, option := range options {
 			items[i] = option.ListItem()
-			items[i].Icon = ff.selectIcon(option.ID)
+			items[i].Icon, items[i].Active, items[i].Trailing = ff.choiceMarks(option.ID)
 		}
 		ff.selectList.SetItems(items)
 		for index, item := range items {
@@ -2364,7 +2442,7 @@ func (ff *FormField) syncSelectItems(preserveCursor bool) {
 	// Opening and filtering a select must retain its list cursor. Re-anchoring
 	// to the persisted field value here would make every filter keystroke jump
 	// back to that value and can visually imply an uncommitted selection.
-	if ff.field.Type == FieldSelect && !preserveCursor {
+	if ff.field.Type != FieldMultiSelect && !preserveCursor {
 		ff.selectList.SelectIndex(ff.selectedIndex())
 	}
 }
@@ -2414,6 +2492,23 @@ func (ff *FormField) selectIcon(id string) string {
 	return "[ ]"
 }
 
+// choiceMarks lets a refresh compare the visible marks without creating
+// another list item and boxing its ID as a payload.
+func (ff *FormField) choiceMarks(id string) (icon string, active bool, trailing RowBadges) {
+	if !ff.phone {
+		return ff.selectIcon(id), false, RowBadges{}
+	}
+	if ff.field.Type == FieldMultiSelect {
+		active = slices.Contains(ff.field.Value.Strings(), id)
+	} else {
+		active = id == ff.field.Value.String()
+	}
+	if active {
+		trailing[0] = CheckIcon.ForFont(ff.tokens != nil && ff.tokens.NerdFont())
+	}
+	return "", active, trailing
+}
+
 func (ff *FormField) sameFormOptions(next []FormOption) bool {
 	current := ff.selectList.Items()
 	if len(current) != len(next) {
@@ -2421,7 +2516,11 @@ func (ff *FormField) sameFormOptions(next []FormOption) bool {
 	}
 	for i, option := range next {
 		item := &current[i]
-		if item.ID != option.ID || item.Label != option.Label || item.Detail != option.Detail || item.Disabled != option.Disabled || item.Icon != ff.selectIcon(option.ID) {
+		if item.ID != option.ID || item.Label != option.Label || item.Detail != option.Detail || item.Disabled != option.Disabled {
+			return false
+		}
+		icon, active, trailing := ff.choiceMarks(option.ID)
+		if item.Icon != icon || item.Active != active || item.Trailing != trailing {
 			return false
 		}
 		// An equivalent catalog refresh must not reset the scroll position.
@@ -2434,17 +2533,21 @@ func (ff *FormField) sameFormOptions(next []FormOption) bool {
 }
 
 func (ff *FormField) controlContext(ctx EventContext) EventContext {
-	if ff.control != nil {
-		r := ff.control.Bounds()
-		ctx.LocalX -= r.X
-		ctx.LocalY -= r.Y
+	var r Rect
+	switch {
+	case ff.control != nil:
+		r = ff.control.Bounds()
+	case ff.area != nil:
+		r = ff.area.Bounds()
+	default:
 		return ctx
 	}
-	if ff.area != nil {
-		r := ff.area.Bounds()
-		ctx.LocalX -= r.X
-		ctx.LocalY -= r.Y
-		return ctx
+	ctx.LocalX -= r.X
+	ctx.LocalY -= r.Y
+	if ff.phone {
+		// The label and the box around the text belong to the text.
+		ctx.LocalX = min(max(0, ctx.LocalX), max(0, r.W-1))
+		ctx.LocalY = min(max(0, ctx.LocalY), max(0, r.H-1))
 	}
 	return ctx
 }

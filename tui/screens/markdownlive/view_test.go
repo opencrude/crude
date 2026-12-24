@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/bidi"
+	"crude/tui/cell"
 	"crude/tui/editor"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -412,5 +413,32 @@ func TestScrollThumbUsesMeasuredRowsNotVisibleBytes(t *testing.T) {
 	}
 	if v.bar.Offset() != v.bar.MaxOffset() {
 		t.Fatal("last thumb position did not reach end")
+	}
+}
+
+// The live preview shows the matches of the editor's open search where it
+// draws the text, the current one in its own color, and none after it closes.
+func TestLivePreviewShowsSearchMatches(t *testing.T) {
+	v, ed := testView(t, "Plan a **release** now.\n\nThe release is soon.\n", 40, 10)
+	fills := func() map[cell.Color]int {
+		buf := surface.NewCellBuffer(40, 10)
+		v.Paint(buf, 0, 0, ui.PaintContext{})
+		counts := map[cell.Color]int{}
+		for y := range 10 {
+			for x := range 40 {
+				counts[buf.Get(x, y).BG]++
+			}
+		}
+		return counts
+	}
+	current, other := v.tokens.FindMatchFill(true), v.tokens.FindMatchFill(false)
+	ed.ConfigureSearch("release", "", editor.SearchOptions{})
+	ed.SetSearchOpen(true)
+	if got := fills(); got[current] != len("release") || got[other] != len("release") {
+		t.Fatalf("the current match covers %d cells and the other %d", got[current], got[other])
+	}
+	ed.SetSearchOpen(false)
+	if got := fills(); got[current]+got[other] != 0 {
+		t.Fatal("a closed search left its colors")
 	}
 }

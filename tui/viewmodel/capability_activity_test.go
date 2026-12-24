@@ -69,10 +69,7 @@ func TestWorkspaceMCPCountFromFile(t *testing.T) {
 	if !app.capabilityObservationVisible() {
 		t.Fatal("switching to a file stopped observing the footer count")
 	}
-	app.View()
-	if r, ok := app.footerSegmentRect("workspace.tools"); !ok || !strings.Contains(paneJourneyText(app, r), "@") {
-		t.Fatal("missing MCP indicator on the touch dock")
-	}
+	// A phone carries the count on the drawer's MCP servers row.
 	clickWorkspaceCount(t, app, "workspace.tools", "2")
 	if app.Win.ActiveTab().ID != file || !app.workspacePageShown(workspacehub.TabTools) {
 		t.Fatal("the MCP count did not open Tools alongside the file")

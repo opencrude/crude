@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -26,7 +27,6 @@ const (
 	ListID       ui.ComponentID = "memorybrowser/list"
 	ScrollbarID  ui.ComponentID = "memorybrowser/scrollbar"
 	StatusID     ui.ComponentID = "memorybrowser/status"
-	EmptyID      ui.ComponentID = "memorybrowser/empty"
 	DetailID     ui.ComponentID = "memorybrowser/detail"
 	FormID       ui.ComponentID = "memorybrowser/correction"
 	FormScrollID ui.ComponentID = "memorybrowser/correction-scroll"
@@ -71,6 +71,7 @@ type Screen struct {
 	compactActions   bool
 	dockHeaderInset  int
 	browseOverflow   bool
+	phone            bool // setPhone
 	title            *ui.Label
 	tabs             *ui.Tabs
 	search           *searchField
@@ -79,7 +80,7 @@ type Screen struct {
 	scrollbar        *ui.ScrollbarControl
 	status           *ui.Label
 	selectionRow     ui.Rect
-	empty            *ui.Label
+	emptyRect        ui.Rect // the place of emptyState
 	reader           *readingArea
 	form             *ui.Form
 	formModel        *ui.FormModel
@@ -100,6 +101,7 @@ func New(th *theme.Theme) *Screen {
 	s.title = ui.NewLabel(TitleID, "Workspace Memory", th)
 	s.tabs = ui.NewTabs(TabsID, tokens)
 	s.tabs.SetChrome(ui.TabsShell)
+	s.tabs.SetNested(true)
 	s.tabs.SetItems(memoryTabs(), s.mode)
 
 	field := ui.NewFilterField(SearchID, tokens)
@@ -119,9 +121,7 @@ func New(th *theme.Theme) *Screen {
 	s.prompts = newPromptTable(s, tokens)
 	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, list.Scroll(), tokens)
 	s.scrollbar.SetSurfaceBackground(ui.ColorBg)
-	s.empty = ui.NewLabel(EmptyID, "No saved knowledge yet.", th)
-	s.empty.SetColorRole(ui.ColorMuted)
-	s.status = ui.NewLabel(StatusID, browseHint(ModeKnowledge), th)
+	s.status = ui.NewLabel(StatusID, "", th)
 	s.status.SetColorRole(ui.ColorMuted)
 	area := ui.NewTextArea(ui.NewID(DetailID, "control"), tokens, true)
 	area.SetReadOnly(true)
@@ -308,15 +308,12 @@ func (s *Screen) syncList() {
 	var items []ui.ListItem
 	if s.mode == ModeEpisodes {
 		for _, episode := range s.episodes {
-			items = append(items, ui.ListItem{ID: episode.ID, Label: "Episode · " + episode.Method, Detail: episode.Outcome + " · " + episode.SessionID, Payload: episode})
+			items = append(items, ui.ListItem{ID: episode.ID, Label: episode.Method, Payload: episode,
+				Detail: episode.Outcome + " · " + ui.RelativeAge(time.Unix(0, episode.CreatedAt), time.Now())})
 		}
 	} else {
 		for _, record := range s.records {
-			label := record.Title
-			if record.Pinned {
-				label = "* " + label
-			}
-			items = append(items, ui.ListItem{ID: record.ID, Label: label, Detail: fmt.Sprintf("%s · r%d · %d evidence · %s", record.Kind, record.Revision, len(record.Evidence), record.Status), Payload: record})
+			items = append(items, s.recordRow(record))
 		}
 	}
 	if s.lastQuery != s.Query() {
@@ -329,7 +326,7 @@ func (s *Screen) syncList() {
 }
 
 func (s *Screen) syncStatus() {
-	text, role := browseHint(s.mode), ui.ColorMuted
+	text, role := "", ui.ColorMuted
 	deleting := s.mutationIntent.Kind == MutationDelete || s.mutationIntent.Kind == MutationDeleteEpisode || s.mutationIntent.Kind == MutationDeletePrompt
 	switch {
 	case s.mutating && deleting:
@@ -344,6 +341,8 @@ func (s *Screen) syncStatus() {
 		text, role = "This memory changed in another place. Your text is kept: copy it, go back and open the memory again.", ui.ColorError
 	case s.mutationError != nil:
 		text, role = "Save failed: "+s.mutationError.Error(), ui.ColorError
+	case s.discardArmed && s.phone:
+		text, role = "You have unsaved changes. Save them, or go back again to discard them.", ui.ColorWarning
 	case s.discardArmed:
 		text, role = "You have unsaved changes. Press Esc again to discard them, or Ctrl+S to save.", ui.ColorWarning
 	case s.notice != "":
@@ -358,42 +357,44 @@ func (s *Screen) syncStatus() {
 		text = "Loading…"
 	case s.page == pageDelete:
 		text = "Check the selection below."
+		if s.phone {
+			text = "" // the question is the page
+		}
 		if s.deleteReview != nil {
 			if pos, n := s.deleteReview.Position(); pos > 0 && pos <= n {
 				text = "Crude applies your choices after the last item."
 			}
 		}
+	case s.page == pageEdit && s.phone:
+		text = fmt.Sprintf("%s · updated %s", s.detail.Record.Kind, memoryDay(s.detail.Record.UpdatedAt))
 	case s.page == pageEdit:
 		record := s.detail.Record
 		text = fmt.Sprintf("%s · revision %d · updated %s · Ctrl+S save · Esc back", record.Kind, record.Revision, memoryDay(record.UpdatedAt))
-	case s.page == pageBrowse && s.mode == ModeEpisodes:
-		text = "Latest 100 episodes · observations, not knowledge · " + browseHint(s.mode)
+	case s.page == pageBrowse && s.mode == ModeEpisodes && len(s.episodes) > 0:
+		text = "What agents tried in the latest 100 episodes. It is not checked knowledge."
 	}
 	s.status.SetText(text)
 	s.status.SetColorRole(role)
-	if s.searchError != nil {
-		s.empty.SetText("Search failed. Choose Retry to search again.")
-	} else if s.loading {
-		s.empty.SetText("Loading workspace memory…")
-	} else if strings.TrimSpace(s.Query()) != "" {
-		s.empty.SetText(fmt.Sprintf("No %s match %q", s.mode, s.Query()))
-	} else if s.mode == ModePrompts {
-		s.empty.SetText("No prompts in history.")
-	} else if s.mode == ModeEpisodes {
-		s.empty.SetText("No episodes yet.")
-	} else {
-		s.empty.SetText("No saved knowledge yet.")
-	}
 }
 
 func (s *Screen) Children() []ui.Component {
+	if s.phone {
+		var kids []ui.Component
+		for _, child := range []ui.Component{s.tabs, s.search, s.status, s.list, s.prompts, s.scrollbar, s.reader, s.actionList, s.actions} {
+			if !child.Bounds().Empty() {
+				kids = append(kids, child)
+			}
+		}
+		if s.page == pageEdit {
+			kids = append(kids, s.form, s.formScroll)
+		}
+		return kids
+	}
 	kids := []ui.Component{s.status}
 	switch s.page {
 	case pageBrowse:
 		kids = append(kids, s.tabs, s.search)
-		if !s.hasRows() {
-			kids = append(kids, s.empty)
-		} else {
+		if s.hasRows() {
 			if s.mode == ModePrompts {
 				kids = append(kids, s.prompts, s.scrollbar)
 			} else {
@@ -407,6 +408,9 @@ func (s *Screen) Children() []ui.Component {
 		return kids
 	default:
 		kids = append(kids, s.title, s.reader)
+	}
+	if s.page == pageBrowse && len(s.actionSpecs) == 0 {
+		return kids
 	}
 	if s.page == pageBrowse && s.browseOverflow {
 		kids = append(kids, s.browseMore)
@@ -426,7 +430,6 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.list.SetTokens(tokens)
 	s.prompts.SetTokens(tokens)
 	s.scrollbar.SetTokens(tokens)
-	s.empty.SetTokens(tokens)
 	s.status.SetTokens(tokens)
 	s.reader.area.SetTokens(tokens)
 	s.reader.area.SetBackgroundColor(tokens.Color(ui.ColorBg))
@@ -458,12 +461,21 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	s.selectionRow = ui.Rect{}
+	s.selectionRow, s.emptyRect = ui.Rect{}, ui.Rect{}
 	width, height := max(0, r.W), max(0, r.H)
+	s.setPhone(ctx.Phone())
+	if s.phone {
+		s.layoutPhone(ctx, width, height)
+		return
+	}
 	headerW := max(0, width-s.dockHeaderInset)
 	actionWidth := s.actions.Measure(ctx, ui.Loose(1000, 2)).W
 	canShare := s.page == pageBrowse && height >= ui.StripHeight+2
-	fullActions := canShare && width >= actionWidth+14
+	gap := 2
+	if len(s.actionSpecs) == 0 {
+		actionWidth, gap = 0, 0
+	}
+	fullActions := canShare && (width >= actionWidth+14 || gap == 0)
 	moreWidth := s.browseMore.Measure(ctx, ui.Loose(1000, 1)).W
 	s.browseOverflow = canShare && !fullActions && width >= moreWidth+6
 	shared := fullActions || s.browseOverflow
@@ -487,8 +499,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	footerY := height - actionHeight
 	if shared {
-		searchW := width - actionWidth - 2
-		actions := ui.Rect{X: searchW + 2, Y: ui.StripHeight, W: actionWidth, H: 1}
+		actions := ui.Rect{X: width - actionWidth, Y: ui.StripHeight, W: actionWidth, H: 1}
 		if s.browseOverflow {
 			s.browseMore.Layout(ctx, actions)
 			s.actions.Layout(ctx, ui.Rect{})
@@ -513,7 +524,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			s.tabs.Layout(ctx, ui.Rect{})
 		}
 		if shared {
-			s.search.Layout(ctx, ui.Rect{Y: ui.StripHeight, W: width - actionWidth - 2, H: 1})
+			s.search.Layout(ctx, ui.Rect{Y: ui.StripHeight, W: width - actionWidth - gap, H: 1})
 		} else {
 			layoutRow(s.search, ui.StripHeight, 1)
 		}
@@ -538,7 +549,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		} else {
 			s.list.Layout(ctx, collection)
 		}
-		s.empty.Layout(ctx, ui.Rect{Y: bodyY, W: width, H: bodyH})
+		if !s.hasRows() {
+			s.emptyRect = ui.Rect{Y: bodyY, W: width, H: bodyH}
+		}
 		return
 	}
 	if s.page == pageMenu || s.page == pageBrowseActions {
@@ -569,6 +582,32 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 	if !s.selectionRow.Empty() {
 		s.list.list.SelectionHeader().Paint(buf, originX+s.Bounds().X, originY+s.Bounds().Y, s.selectionRow, s.tokens)
 	}
+	if !s.emptyRect.Empty() {
+		r := s.emptyRect
+		r.X, r.Y = r.X+s.Bounds().X, r.Y+s.Bounds().Y
+		s.emptyState().Paint(buf, originX, originY, r, s.tokens, s.tokens.Color(ui.ColorBg), s.phone)
+	}
+}
+
+// emptyState is what the collection shows in place of its rows.
+func (s *Screen) emptyState() ui.EmptyState {
+	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf1c0"}}
+	switch {
+	case s.searchError != nil:
+		state.Title, state.Hint = "Search failed", "Choose Retry to search again."
+	case s.loading:
+		state.Title = "Loading workspace memory…"
+	case strings.TrimSpace(s.Query()) != "":
+		state = ui.NoMatches
+		state.Hint = fmt.Sprintf("No %s match %q.", s.mode, s.Query())
+	case s.mode == ModePrompts:
+		state.Title, state.Hint = "No prompts in history", "The prompts you send stay here."
+	case s.mode == ModeEpisodes:
+		state.Title, state.Hint = "No episodes yet", "Agents keep short notes about finished work here."
+	default:
+		state.Title, state.Hint = "No saved knowledge yet", "Agents save facts about this workspace here."
+	}
+	return state
 }
 
 // Handle routes screen-level navigation and editing shortcuts.
@@ -662,9 +701,6 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		return s.commandResult(s.Refresh())
 	case "memorybrowser.reload":
 		return s.commandResult(s.ReloadDetail())
-	case "memorybrowser.hide":
-		msg := CancelMsg{Target: s, Epoch: s.epoch}
-		return s.commandResult(func() tea.Msg { return msg })
 	case "memorybrowser.back", "form.cancel":
 		return s.back()
 	case "memorybrowser.menu":
@@ -1133,10 +1169,17 @@ func (s *Screen) syncActions() {
 	}
 	switch s.page {
 	case pageBrowse, pageBrowseActions:
+		// The panel has its own hide control, and a command shows only while
+		// it has something to act on.
 		ready := s.hasRows() && !s.loading && s.searchError == nil && !s.mutating
-		s.actionSpecs = []ui.ActionBarButton{button("Open", "inspect", ready), button("Delete", "delete", ready), button("Retry", "retry", true), button("Hide", "hide", true)}
-		if n := s.marks().Count(); n > 0 {
-			s.actionSpecs = []ui.ActionBarButton{button(fmt.Sprintf("Delete %d", n), "delete", ready), button("Clear", "clear", true), button("Hide", "hide", true)}
+		s.actionSpecs = nil
+		switch n := s.marks().Count(); {
+		case s.searchError != nil:
+			s.actionSpecs = []ui.ActionBarButton{button("Retry", "retry", true)}
+		case n > 0:
+			s.actionSpecs = []ui.ActionBarButton{button(fmt.Sprintf("Delete %d", n), "delete", ready), button("Clear", "clear", true)}
+		case s.hasRows():
+			s.actionSpecs = []ui.ActionBarButton{button("Open", "inspect", ready), button("Delete", "delete", ready)}
 		}
 		if s.page == pageBrowseActions {
 			s.actionSpecs = append(s.actionSpecs, button("Select all", "all", ready))
@@ -1171,6 +1214,9 @@ func (s *Screen) syncActions() {
 	default:
 		s.actionSpecs = []ui.ActionBarButton{button("Back", "back", !s.mutating), button("Copy", "copy", true), button("Delete", "delete", !s.mutating && s.detail.ID() != "")}
 	}
+	if s.phone {
+		s.actionSpecs = s.phoneActions(s.actionSpecs)
+	}
 	s.actions.SetButtons(s.actionSpecs...)
 	items := make([]ui.ListItem, 0, len(s.actionSpecs))
 	for _, spec := range s.actionSpecs {
@@ -1180,6 +1226,12 @@ func (s *Screen) syncActions() {
 }
 
 func (s *Screen) actionFocus() ui.ComponentID {
+	if s.page == pageBrowse && len(s.actionSpecs) == 0 {
+		return TabsID // an empty list has no commands
+	}
+	if s.phone && s.page != pageMenu {
+		return ActionsID
+	}
 	if s.page == pageBrowse && s.browseOverflow {
 		return BrowseMoreID
 	}
@@ -1216,6 +1268,9 @@ func (s *Screen) FocusOrder() []ui.ComponentID {
 		order := []ui.ComponentID{TabsID, SearchID}
 		if s.hasRows() {
 			order = append(order, s.collectionID())
+		}
+		if len(s.actionSpecs) == 0 {
+			return order
 		}
 		return append(order, s.actionFocus())
 	}

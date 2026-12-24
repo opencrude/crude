@@ -41,11 +41,52 @@ func TestCrudeControlApprovalPromptsHumanThroughBatchExecutor(t *testing.T) {
 	if result.toolError || calls != 2 || block == nil {
 		t.Fatalf("control was not approved by a human prompt: calls=%d block=%v result=%+v", calls, block, result)
 	}
-	if block["operation"] != "Write" || block["risk"] != "project-write" || !strings.Contains(block["question"], "settings.set") {
+	if block["operation"] != "Write" || block["risk"] != "project-write" || block["target"] != "settings.set" || block["question"] != "Allow this change in Crude?" {
 		t.Fatalf("control prompt misclassified: %v", block)
 	}
 	if strings.Contains(block["reason"], "{") || !strings.Contains(block["reason"], "path: editor.tab_size") {
 		t.Fatalf("control prompt shows raw JSON arguments: %q", block["reason"])
+	}
+}
+
+// "Ask me" on the Git page: a push through Crude asks the person in YOLO and in
+// Auto Review, in the words of the owner, and nothing else answers it.
+func TestControlPushAsksThePersonInEveryMode(t *testing.T) {
+	for _, yolo := range []bool{false, true} {
+		for _, answer := range []string{"allow", "deny"} {
+			a := newPermissionLifecycleAgent(t)
+			a.Yolo = yolo
+			a.PermissionReviewer = func(context.Context, PermissionRequest, func(AgentEvent)) PermissionReview {
+				t.Error("Auto Review answered for the person")
+				return PermissionReview{Decision: "allow"}
+			}
+			request := control.Request{ID: "push", CommandID: "git.push", Input: json.RawMessage(`{}`)}
+			approval := control.NewApproval(request, control.Descriptor{ID: "git.push", Scope: control.Domain, Effect: control.Execute, PersonDecides: true})
+			approval.Prompt = control.ApprovalPrompt{Operation: "Push", Question: "Push 1 commit to origin/main?", Subject: "Fix the date"}
+			ran := false
+			a.ToolFn = func(ctx context.Context, _ string, _ map[string]any) (tools.ToolResult, error) {
+				if _, ok := approval.Authorized(ctx); !ok {
+					return tools.ToolResult{}, approval
+				}
+				ran = true
+				return tools.ToolResult{Content: `{"state":"committed"}`}, nil
+			}
+			responses := make(chan conversation.BlockResponse, 1)
+			var block map[string]string
+			call := provider.ToolCall{ID: "call", InternalID: "internal", Function: provider.FunctionCall{Name: "crude_control", Arguments: `{"command":"git.push","arguments":{}}`}}
+			<-a.executeToolCalls(t.Context(), []provider.ToolCall{call}, func(event AgentEvent) {
+				if event.Type == "blocking" {
+					block = event.Data.(map[string]string)
+					responses <- conversation.BlockResponse{RequestID: "internal", Value: answer, Outcome: conversation.BlockAnswered}
+				}
+			}, responses, 1)
+			if block == nil || ran != (answer == "allow") {
+				t.Fatalf("yolo %v, %s: block=%v ran=%v", yolo, answer, block, ran)
+			}
+			if block["question"] != "Push 1 commit to origin/main?" || block["target"] != "Fix the date" || block["risk"] != "network" || block["person_decides"] != "true" {
+				t.Fatalf("the person reads %v", block)
+			}
+		}
 	}
 }
 

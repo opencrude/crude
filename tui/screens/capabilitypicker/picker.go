@@ -89,6 +89,8 @@ type Screen struct {
 	list      ui.Rect
 	heading   ui.Rect
 	cardWidth int
+	phone     bool // the sheet of a phone (phone.go)
+	wheel     ui.WheelRest
 }
 
 func New(th *theme.Theme, snapshot captypes.Snapshot) *Screen {
@@ -478,6 +480,11 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	if s.phone = ctx.Phone(); s.phone {
+		s.layoutPhone(ctx, r)
+		return
+	}
+	s.status.SetWrap(false, 0)
 	// Everything keeps the shared side padding and one breathing row off the
 	// window border: heading, search, then the cards.
 	pad := min(s.tokens.PadLR(), max(0, r.W/10))
@@ -505,7 +512,7 @@ func (s *Screen) layoutList(ctx ui.LayoutContext, body ui.Rect) {
 	s.list = body
 	gutter := 0
 	s.cardWidth = body.W
-	if s.lastFirst(body.W, body.H) > 0 {
+	if s.lastFirst(body.W, body.H) > 0 && !s.phone { // a finger scrolls the list itself
 		gutter = min(ui.ScrollbarWidth+1, body.W)
 		s.cardWidth = max(0, body.W-gutter)
 	}
@@ -522,10 +529,18 @@ func (s *Screen) layoutList(ctx ui.LayoutContext, body ui.Rect) {
 			continue
 		}
 		c.Layout(ctx, ui.Rect{X: body.X, Y: y, W: s.cardWidth, H: height})
-		y += height + cardGap
+		y += height + s.gap()
 	}
 	stroke := min(ui.ScrollbarWidth, gutter)
 	s.scroll.Layout(ctx, ui.Rect{X: body.X + body.W - stroke, Y: body.Y, W: stroke, H: body.H * min(1, gutter)})
+}
+
+// gap is the space between two cards. A phone's rows have their own.
+func (s *Screen) gap() int {
+	if s.phone {
+		return 0
+	}
+	return cardGap
 }
 
 // lastFirst is the largest first-card offset whose remaining cards still
@@ -535,7 +550,7 @@ func (s *Screen) lastFirst(width, height int) int {
 	for index, v := range slices.Backward(s.visible) {
 		next := min(v.height(width), height)
 		if used > 0 {
-			next += cardGap
+			next += s.gap()
 		}
 		if used+next > height {
 			return index + 1
@@ -561,7 +576,7 @@ func (s *Screen) ensureVisible(index int) {
 		for i := first; i <= index; i++ {
 			used += min(s.visible[i].height(width), height)
 			if i > first {
-				used += cardGap
+				used += s.gap()
 			}
 		}
 		if used <= height {
@@ -601,6 +616,18 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 		}
 	}
 	if len(s.visible) > 0 || s.list.Empty() {
+		return
+	}
+	if s.phone {
+		title, _, _ := s.emptyGuide()
+		state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf0d0"}, Title: title, Hint: "Agents load a skill when a task calls for it."}
+		if s.category == captypes.KindMCP {
+			state.Icon.Nerd, state.Hint = "\uf1e6", "Servers give agents outside tools and data, such as a browser."
+		}
+		if strings.TrimSpace(s.filter.Value()) != "" {
+			state = ui.NoMatches
+		}
+		state.Paint(buf, originX, originY, s.list, s.tokens, s.tokens.Color(ui.ColorPopupBg), true)
 		return
 	}
 	s.paintEmpty(buf, originX+s.list.X, originY+s.list.Y, s.list.W, s.list.H)

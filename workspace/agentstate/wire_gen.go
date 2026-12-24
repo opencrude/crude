@@ -312,8 +312,8 @@ func (z ErrorResult) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Prompt) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 13
-	o = append(o, 0x9d)
+	// array header, size 14
+	o = append(o, 0x9e)
 	o = msgp.AppendString(o, z.BlockID)
 	o = msgp.AppendString(o, z.Question)
 	o = msgp.AppendString(o, z.Operation)
@@ -327,6 +327,7 @@ func (z *Prompt) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.AutoReview)
 	o = msgp.AppendString(o, z.QuestionsJSON)
 	o = msgp.AppendBool(o, z.IsQuestion)
+	o = msgp.AppendBool(o, z.PersonDecides)
 	return
 }
 
@@ -342,8 +343,8 @@ func (z *Prompt) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 13 {
-		err = msgp.ArrayError{Wanted: 13, Got: zb0001}
+	if zb0001 != 14 {
+		err = msgp.ArrayError{Wanted: 14, Got: zb0001}
 		return
 	}
 	z.BlockID, bts, err = msgp.ReadStringBytes(bts)
@@ -411,13 +412,18 @@ func (z *Prompt) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "IsQuestion")
 		return
 	}
+	z.PersonDecides, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "PersonDecides")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Prompt) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.BlockID) + msgp.StringPrefixSize + len(z.Question) + msgp.StringPrefixSize + len(z.Operation) + msgp.StringPrefixSize + len(z.Tool) + msgp.StringPrefixSize + len(z.Target) + msgp.StringPrefixSize + len(z.Risk) + msgp.StringPrefixSize + len(z.Reason) + msgp.StringPrefixSize + len(z.Suggestion) + msgp.BoolSize + msgp.StringPrefixSize + len(z.Directory) + msgp.StringPrefixSize + len(z.AutoReview) + msgp.StringPrefixSize + len(z.QuestionsJSON) + msgp.BoolSize
+	s = 1 + msgp.StringPrefixSize + len(z.BlockID) + msgp.StringPrefixSize + len(z.Question) + msgp.StringPrefixSize + len(z.Operation) + msgp.StringPrefixSize + len(z.Tool) + msgp.StringPrefixSize + len(z.Target) + msgp.StringPrefixSize + len(z.Risk) + msgp.StringPrefixSize + len(z.Reason) + msgp.StringPrefixSize + len(z.Suggestion) + msgp.BoolSize + msgp.StringPrefixSize + len(z.Directory) + msgp.StringPrefixSize + len(z.AutoReview) + msgp.StringPrefixSize + len(z.QuestionsJSON) + msgp.BoolSize + msgp.BoolSize
 	return
 }
 

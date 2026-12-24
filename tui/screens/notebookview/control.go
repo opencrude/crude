@@ -68,8 +68,8 @@ func (s *Screen) RunStatus(editorToken string) RunStatus {
 // Control executes a semantic request through the same cell and kernel
 // owners as interactive input. The caller has checked the exact view token.
 func (s *Screen) Control(action, key string, answer *string) error {
-	if s.closed || s.nb == nil || s.confirm || s.chooserOpen || s.commandsOpen {
-		return errors.New("close the notebook menu or confirmation first")
+	if s.closed || s.nb == nil || s.chooserOpen {
+		return errors.New("close the kernel list first")
 	}
 	switch action {
 	case "notebook.select":

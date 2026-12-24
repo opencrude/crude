@@ -142,7 +142,7 @@ func (s *Service) reviveOne(entry terminalRevival) (string, error) {
 			e.Close()
 			return errors.New("terminal service is closed")
 		}
-		s.items[info.ID] = &terminalResource{engine: e}
+		s.items[info.ID] = &terminalResource{engine: e, kept: &entry}
 		return nil
 	})
 	if err != nil {
@@ -161,11 +161,13 @@ func revivalNotice(savedAt int64) []byte {
 	if savedAt > 0 {
 		when = " from " + time.Unix(savedAt, 0).Format("Jan 2 15:04")
 	}
-	return []byte("\x1b[0m\r\n\x1b[2m── Crude kept this output" + when + ". The earlier process stopped; a new shell started. ──\x1b[0m\r\n")
+	return []byte("\x1b[0m\r\n\x1b[2m── Kept" + when + " · New shell ──\x1b[0m\r\n")
 }
 
 // saveRevival records every live interactive terminal before the service
-// closes them. Saved terminals that were never revived in this core stay.
+// closes them. Saved terminals that were never revived in this core stay, and
+// one that nobody used since it came back stays as it was: a restart adds no
+// second notice and no empty prompt.
 func (s *Service) saveRevival() {
 	s.reviveMu.Lock()
 	defer s.reviveMu.Unlock()
@@ -186,6 +188,13 @@ func (s *Service) saveRevival() {
 		r := s.items[info.ID]
 		var screen []byte
 		var err error
+		if r != nil && r.kept != nil {
+			kept := *r.kept
+			s.mu.Unlock()
+			kept.Name, kept.Placement = info.Name, info.Placement
+			entries = append(entries, kept)
+			continue
+		}
 		if r != nil && r.command == nil {
 			screen, err = r.engine.Snapshot()
 		}

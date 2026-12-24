@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -100,7 +101,10 @@ func newWebTerminals(ctx context.Context, access *remoteaccess.Authority, logger
 // serve runs one browser terminal connection: the end-to-end handshake,
 // which pairs a new device or authenticates a paired one, then the terminal
 // stream inside the link.
-func (t *webTerminals) serve(ctx context.Context, carrier remotelink.Carrier) error {
+//
+// roundTrips carries the measured round trip of the connection, which the
+// shell shows as its connection signal.
+func (t *webTerminals) serve(ctx context.Context, carrier remotelink.Carrier, roundTrips <-chan time.Duration) error {
 	handshake, cancel := context.WithTimeout(ctx, webLinkHandshakeTimeout)
 	link, device, err := remotelink.Accept(handshake, carrier, t.access.Identity(), t.access)
 	cancel()
@@ -122,9 +126,33 @@ func (t *webTerminals) serve(ctx context.Context, carrier remotelink.Carrier) er
 		viewer.end(termstream.Close{Reason: termstream.CloseFailed, Message: "Crude could not start a shell: " + err.Error()})
 		return err
 	}
+	measured, stop := context.WithCancel(ctx)
+	var relay sync.WaitGroup
+	relay.Go(func() { shell.relayRoundTrips(measured, viewer, roundTrips) })
 	err = shell.relayInput(viewer, frames)
+	stop()
+	relay.Wait()
 	t.detach(shell, viewer)
 	return err
+}
+
+// relayRoundTrips tells the shell how its viewer's connection does, until ctx
+// ends or another viewer replaces this one.
+func (s *hostedShell) relayRoundTrips(ctx context.Context, viewer *webViewer, roundTrips <-chan time.Duration) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case rtt := <-roundTrips:
+			s.mu.Lock()
+			current := s.viewer == viewer
+			s.mu.Unlock()
+			event := termstream.Event{Kind: termstream.EventLink, Key: strconv.FormatInt(rtt.Microseconds(), 10)}
+			if !current || s.in.Write(termstream.KindEvent, termstream.EncodeEvent(event)) != nil {
+				return
+			}
+		}
+	}
 }
 
 var errViewerVersion = errors.New("web terminal: the viewer speaks another stream version")
@@ -297,7 +325,7 @@ func (t *webTerminals) relayOutput(shell *hostedShell) {
 			break
 		}
 		switch frame.Kind {
-		case termstream.KindOutput, termstream.KindNotify, termstream.KindWithdraw, termstream.KindKeyboard:
+		case termstream.KindOutput, termstream.KindNotify, termstream.KindWithdraw, termstream.KindKeyboard, termstream.KindPickFiles, termstream.KindTouch:
 		case termstream.KindClose:
 			if c, err := termstream.DecodeClose(frame.Data); err == nil {
 				closing = &c

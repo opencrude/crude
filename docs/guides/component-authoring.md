@@ -469,6 +469,39 @@ Shortcut captions for modified Enter come from the chord tokens in
 
 ---
 
+## Phone layout rules
+
+The person reads a phone page as one picture, so these rules are for the page
+and not for one control. `phone_pages_test.go` checks the first two on every
+page.
+
+- **Two edges.** All text, fields and rules of a page start on one column and
+  end on one column (`ui.PhoneMargin`). The ink of the first and the last icon
+  of the app bar stands on the same two edges (`ui.PaintEndIcon`). Only
+  content that is a surface of its own runs from edge to edge: code, a
+  terminal, a picture, a row of tabs.
+- **One scale of space: ½, 1, 2 rows.** Half a row stands between a title and
+  the lines that explain it (`ui.LeadTitle`, `ui.LeadNote`), one row or more
+  between two items, two rows between two groups (`ui.PhoneGroupGap`). So the
+  space inside a thing is always smaller than the space around it. When a
+  thing looks too loose or too tight, change its step. Do not add another
+  size.
+- **A target is three rows, its picture is not** (`ui.PhoneTargetRows`). An
+  icon has one size in the whole UI, from one family (`largeGlyphs`). It
+  stands in the middle of what it goes with: beside one line, or between the
+  title and the note of a row (`ui.PhoneNotedRows`).
+- **An icon says it when everyone knows the icon** (search, filter, more,
+  close, delete); a text says it when they do not. Never show both beside a
+  search field.
+- **One thing leads.** A page has at most one control filled with the accent
+  color. The others are quiet.
+- **Color marks the fact, not the name.** An icon or a count takes the error
+  or warning color. The name beside it stays calm.
+- **The order never changes.** App bar: Back or Menu, the name, the page's
+  commands, More, and the connection signal at the end. A row: what it is,
+  its name, its facts, its action. A command that destroys something is the
+  last one, in a section of its own.
+
 ## Checklist for a new screen
 
 1. Define `ScreenID` and child `ComponentID` constants.

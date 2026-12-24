@@ -365,5 +365,6 @@ func (s *Service) InputSequence(lease Lease, parts []Input) error {
 		}
 		data = append(data, next...)
 	}
+	resource.kept = nil
 	return s.manager.Write(lease.TerminalID, data)
 }

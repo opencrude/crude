@@ -11,6 +11,7 @@ func (m *App) applyTerminalWidthProfile(msg tea.TerminalWidthProfileMsg) {
 	sizingChanged := m.terminals.textSizing != msg.TextSizing
 	m.terminals.textSizing = msg.TextSizing
 	if sizingChanged {
+		m.syncLargeText()
 		m.refreshPictures()
 	}
 	if m.ws.Logger() != nil {

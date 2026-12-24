@@ -135,7 +135,7 @@ func TestPollerBacksOff(t *testing.T) {
 		hs.s.detail != errBroken.Error() {
 		t.Fatalf("message = %q, detail = %q", hs.s.message, hs.s.detail)
 	}
-	if !containsRow(hs.paint(), "It tries again in 1 second. connection r") {
+	if !containsRow(hs.paint(), "connection refused") {
 		t.Fatalf("the detail is not shown:\n%s", joinRows(hs.paint()))
 	}
 	start := time.Now()
@@ -154,14 +154,11 @@ func TestInterruptAndRestart(t *testing.T) {
 	hs.key("i", "i")
 	hs.pump(func() bool { return hs.s.message == "The kernel got the interrupt." })
 	hs.key("0", "0")
-	if !hs.s.confirm || !containsRow(hs.paint(), "Restart the kernel?") {
-		t.Fatal("restart does not ask first")
+	hs.drain(50 * time.Millisecond)
+	if _, _, controls, _ := fake.snapshot(); len(controls) != 1 {
+		t.Fatalf("the kernel restarted before the answer: %q", controls)
 	}
-	hs.key("esc")
-	if hs.s.confirm {
-		t.Fatal("Esc did not cancel the restart")
-	}
-	hs.key("0", "0", "enter")
+	hs.agree(false)
 	hs.pump(func() bool { return hs.s.message == "The kernel restarted. All variables are gone." })
 	_, _, controls, _ := fake.snapshot()
 	if !slices.Equal(controls, []string{"interrupt k1", "restart k1"}) {

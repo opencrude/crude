@@ -19,6 +19,43 @@ amortizes; cold/width-change workloads remain separate gates.
 
 Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 
+## Core memory and workspace open (2026-12-23)
+
+The core of a workspace with 24 saved worktrees held 3 GB from its first minute
+and needed 15 to 16 seconds to open the workspace, at every start. The chat was
+not the owner: a resumed session of 9,000 messages needs 30 MB. Each worktree
+record held a copy of the project (up to 188 MB of JSON), and the open parsed,
+checked and kept all of them. The records now name their files, which only a
+review reads. On the same store:
+
+| | before | after |
+|---|---:|---:|
+| read when the workspace opens | 3.0 GB | 352 KB |
+| memory that stays | 3 GB | under 1 MB |
+| one pin of a worktree | writes 168 MB | writes 1 KB |
+| load for one review (8,500 files) | in memory | 1.4 s |
+
+`TestOpenReadsNoProjectFilesOfSavedWorktrees` guards the open and the pin. The
+one-time conversion of that store took 24 s in the startup data update.
+
+## Compact chat view (2026-12-23)
+
+Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=2`, three samples under
+concurrent validation. The conversation has 1,000 turns and 14,000 messages.
+Each cost includes the row export of a 100-column view, not terminal scanout.
+
+| Work | Full view | Compact view |
+|---|---:|---:|
+| `BenchmarkBriefStream`, one streamed token | 145–161 µs, 76.4 KB | 92–104 µs, 39.4 KB |
+| `BenchmarkBriefCall`, a call starts and settles, two frames | 0.71–0.91 ms, 317 KB | 0.52–0.58 ms, 195 KB |
+| `BenchmarkBriefToggleTurn`, open or close an old turn | – | 7.2–8.7 ms, 3.05 MB |
+| `BenchmarkBriefSwitch`, full to compact and its first frame | – | 51–57 ms, 33 MB |
+
+A token and a call do not depend on the length of the conversation. Opening a
+turn derives the items again and stays inside one frame. The switch derives
+every message once; it is a choice in a menu, not a step of reading. All four
+have allocation gates with about 20% headroom.
+
 ## Chat history on Linux (2026-12-22)
 
 Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=2`. Three samples under

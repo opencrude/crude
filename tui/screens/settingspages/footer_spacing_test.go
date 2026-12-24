@@ -150,7 +150,8 @@ func TestSettingsCollectionFooterSpacing(t *testing.T) {
 				case "skills", "MCP", "sources":
 					model.SelectCategory(map[string]int{"skills": catSkills, "MCP": catMCP, "sources": catSources}[name])
 					viewport, firstAction = page.capCatalog.store, func() *ui.ActionBar { return page.capCatalog.bar }
-					statusRows = func() int { return 1 } // The result count.
+					// The result count, which a phone leaves out.
+					statusRows = func() int { return map[bool]int{true: 0, false: 1}[size.W <= 60] }
 				case "paired devices":
 					_, page, _ = remoteSettingsFixture(t)
 					page.switchRemoteTab("devices", false)

@@ -38,7 +38,7 @@ func (m *Model) buildTerminalForm(current setting.Terminal) *ui.FormModel {
 	env := ui.KeyValuesFieldState(fieldTerminalEnv, "Variables", formatEnvironment(current.Environment), "Extra environment variables for new terminals.")
 	env.Placeholder = "Add variable"
 	env.Columns = []string{"Variable", "Value"}
-	scrollback := ui.CycleFieldState(fieldTerminalScrollback, "Scrollback", nil, strconv.Itoa(current.ScrollbackLines), "Lines of history each terminal keeps for scrolling back.")
+	scrollback := ui.CycleFieldState(fieldTerminalScrollback, "Scrollback", nil, strconv.Itoa(current.ScrollbackLines), "How many lines you can scroll back.")
 	scrollback.Options = dialFieldOptions(current.ScrollbackLines, setting.DefaultTerminalScrollback, terminalScrollbackLadder, " lines")
 	form := formModel(
 		ui.SeparatorFieldState("terminal-shell-section", "Shell"),
@@ -50,7 +50,7 @@ func (m *Model) buildTerminalForm(current setting.Terminal) *ui.FormModel {
 		}, loginShellChoice(current.LoginShell), "Auto loads your profile only when Crude does not have the environment of the shell that started it."),
 		env,
 		ui.SeparatorFieldState("terminal-behavior", "Behavior"),
-		ui.SegmentedFieldState(fieldTerminalPlacement, "Open new terminals", []ui.FormOption{{ID: setting.TerminalPlacementDocked, Label: "Docked"}, {ID: setting.TerminalPlacementFloating, Label: "Floating"}}, current.Placement, "Where a new terminal appears. Either can be moved later."),
+		ui.SegmentedFieldState(fieldTerminalPlacement, "New terminals open", []ui.FormOption{{ID: setting.TerminalPlacementDocked, Label: "In the panel"}, {ID: setting.TerminalPlacementFloating, Label: "In a window"}}, current.Placement, "You can move a terminal later."),
 		scrollback,
 		ui.SegmentedFieldState(fieldTerminalRTL, "Right-to-left text", []ui.FormOption{
 			{ID: setting.TerminalRightToLeftShell, Label: "Shell output"},

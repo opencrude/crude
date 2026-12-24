@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/rendering"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
@@ -213,16 +214,25 @@ func (c *agentHeaderMenu) open(m *App, action, account string) tea.Cmd {
 		menu = c.efforts(m)
 	case shellheader.AgentAction:
 		icon, _ := accessAppearance(c.access)
-		items := []ui.ContextMenuItem{{Label: "Session access", Detail: icon.Prefix(m.rootHost.Tokens().NerdFont(), c.access), Action: c.follow(m, shellheader.AccessAction, account)}}
+		nerd := m.rootHost.Tokens().NerdFont()
+		access := ui.ContextMenuItem{Label: "Session access", Detail: c.access, Mark: icon.ForFont(nerd), Action: c.follow(m, shellheader.AccessAction, account)}
+		if !nerd {
+			access.Mark, access.Detail = "", icon.Prefix(nerd, c.access)
+		}
+		items := []ui.ContextMenuItem{access}
 		if c.editable {
 			items = append(items, c.connectionItems(m)...)
 		}
 		if usage := c.readUsage(m); usage.Requests > 0 || usage.ContextUsed.Known {
-			items = append(items, ui.ContextMenuItem{Label: "Agent usage", Action: c.follow(m, shellheader.UsageAction, account)})
+			items = append(items, ui.ContextMenuItem{Label: "Agent usage", Mark: c.mark(m, "\uf200"), Action: c.follow(m, shellheader.UsageAction, account)})
 		}
 		items = append(items, c.toolItems(m)...)
 		menu = ui.QuickMenu("Agent", items...)
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Agent details", Action: c.details(m)}}})
+		if m.phoneChrome() {
+			// The app bar has one menu for a chat; reading comes first.
+			menu.Sections = append([]ui.ContextMenuSection{m.chatReadingSection(nerd)}, menu.Sections...)
+		}
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Agent details", Mark: c.mark(m, "\uf05a"), Action: c.details(m)}}})
 	default:
 		return nil
 	}
@@ -241,15 +251,25 @@ func (c *agentHeaderMenu) details(m *App) func() {
 	}
 }
 
+// mark is the picture of a row in the agent's menu. Every row has one, so that
+// the labels start in one column. Without the icon font none has.
+func (c *agentHeaderMenu) mark(m *App, nerd string) string {
+	return ui.ActionIcon{Nerd: nerd}.ForFont(m.rootHost.Tokens().NerdFont())
+}
+
 func (c *agentHeaderMenu) toolItems(m *App) []ui.ContextMenuItem {
-	return []ui.ContextMenuItem{{Label: "Session skills", Action: c.follow(m, sessionSkills, "")}, {Label: "Session MCP servers", Action: c.follow(m, sessionServers, "")}}
+	nerd := m.rootHost.Tokens().NerdFont()
+	return []ui.ContextMenuItem{
+		{Label: "Session skills", Mark: settingsui.PageSkills.Icon(nerd), Action: c.follow(m, sessionSkills, "")},
+		{Label: "Session MCP servers", Mark: settingsui.PageMCP.Icon(nerd), Action: c.follow(m, sessionServers, "")},
+	}
 }
 
 func (c *agentHeaderMenu) connectionItems(m *App) []ui.ContextMenuItem {
 	return []ui.ContextMenuItem{
-		{Label: "Account", Detail: m.ws.AccountName(c.identity.AccountID), Action: c.follow(m, shellheader.AccountAction, c.identity.AccountID)},
-		{Label: "Model", Detail: c.identity.ModelID, Action: c.follow(m, shellheader.ModelAction, c.identity.AccountID)},
-		{Label: "Reasoning effort", Detail: firstNonempty(c.identity.ThinkingEffort, "Default"), Action: c.follow(m, shellheader.EffortAction, c.identity.AccountID)},
+		{Label: "Account", Mark: c.mark(m, "\uf007"), Detail: m.ws.AccountName(c.identity.AccountID), Action: c.follow(m, shellheader.AccountAction, c.identity.AccountID)},
+		{Label: "Model", Mark: c.mark(m, "\uf2db"), Detail: c.identity.ModelID, Action: c.follow(m, shellheader.ModelAction, c.identity.AccountID)},
+		{Label: "Reasoning effort", Mark: c.mark(m, "\uf0eb"), Detail: firstNonempty(c.identity.ThinkingEffort, "Default"), Action: c.follow(m, shellheader.EffortAction, c.identity.AccountID)},
 	}
 }
 
@@ -325,7 +345,7 @@ func (c *agentHeaderMenu) accessMenu(m *App) *ui.ContextMenuState {
 	if m.ws.ReviewOverrideForAgent(id) != "" {
 		options = append(options, choose("Use workspace setting", "", ""))
 	}
-	options = append(options, ui.ContextMenuItem{Label: "Auto Review settings…", Action: func() {
+	options = append(options, ui.ContextMenuItem{Label: "Auto Review settings…", Mark: c.mark(m, "\uf013"), Action: func() {
 		if c.current(m) {
 			m.menus.command = m.openApplicationAgent("role/auto-review")
 		}
@@ -494,6 +514,9 @@ func (m *App) refreshHeaderMenu(menu *ui.ContextMenuState) {
 			}
 			ui.ApplyContextMenuCursor(frame, menu)
 		}
+	}
+	if m.placeMenuSheet(menu, fw, frame) {
+		return
 	}
 	w, h = m.contextMenuSize(w, h)
 	fw.SetSize(w, h)

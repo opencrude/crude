@@ -39,6 +39,7 @@ type agentPromptRequest struct {
 	suggestion        string
 	autoReview        string
 	questionsJSON     string
+	needsPerson       bool // no permission mode answers for the person
 }
 
 type agentPromptState struct {
@@ -67,7 +68,7 @@ func (s *agentPromptState) panelID() string {
 }
 
 func (m *App) enqueueAgentConfirmation(req agentPromptRequest) {
-	if !conversation.RequiresHumanConsent(req.operation) && m.ws.YoloForAgent(req.agentID) {
+	if !req.needsPerson && m.ws.YoloForAgent(req.agentID) {
 		return
 	}
 	m.enqueueAgentPrompt(req)
@@ -125,7 +126,7 @@ func (m *App) refreshConfirmationChoices(state *agentPromptState, force bool) bo
 	if state == nil || state.confirmation == nil {
 		return false
 	}
-	offer := !conversation.RequiresHumanConsent(state.request.operation) && m.autoReviewSetupAvailable(state.request.agentID, state.request.risk)
+	offer := !state.request.needsPerson && m.autoReviewSetupAvailable(state.request.agentID, state.request.risk)
 	if !force && offer == state.offerAutoReview {
 		return false
 	}
@@ -168,7 +169,7 @@ func (m *App) openNextAgentPrompt() {
 			m.removeAgentPrompt(state)
 			continue
 		}
-		if state.request.kind == agentPromptConfirmation && !conversation.RequiresHumanConsent(state.request.operation) && m.ws.YoloForAgent(state.request.agentID) {
+		if state.request.kind == agentPromptConfirmation && !state.request.needsPerson && m.ws.YoloForAgent(state.request.agentID) {
 			// The session wakes its own waiters. Never send YOLO as a human answer.
 			m.removeAgentPrompt(state)
 			continue
@@ -296,7 +297,7 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState, takeFocus bool) {
 	label := "Confirmation"
 	phase := statuscenter.AgentApproval
 	if state.request.operation == conversation.ModelSwitchOperation {
-		label = "Model switch"
+		label = "Change of model"
 	}
 	if state.question != nil {
 		phase = statuscenter.AgentQuestion
@@ -381,7 +382,7 @@ func (a *agentsFeature) promptForScreen(target any) *agentPromptState {
 func (m *App) openAgentConfirmationPrompt(state *agentPromptState) {
 	focus := state.confirmation.InitialFocus()
 	if state.request.operation == conversation.ModelSwitchOperation {
-		m.openAgentPromptFrame(state, state.confirmation, "Model switch", focus, ui.ConfirmPromptQuestion)
+		m.openAgentPromptFrame(state, state.confirmation, "Change of model", focus, ui.ConfirmPromptQuestion)
 		return
 	}
 	severity := ui.ConfirmPromptWarning

@@ -36,16 +36,16 @@ func (m *App) openGitRemoteSettings(msg gitPushRemotesMsg) {
 			if !m.gitPushCurrent(msg.owner, root) {
 				return
 			}
-			m.openGitPushMenu("Remote: "+remote.Name, []ui.ContextMenuItem{
+			m.openGitMenu("Remote: "+remote.Name, []ui.ContextMenuItem{
 				{Label: "Fetch URL", Detail: remote.FetchURL, Disabled: true},
 				{Label: "Push URL", Detail: remote.PushURL, Disabled: true},
 				{Label: "Edit fetch URL…", Action: func() { m.promptGitRemoteURL(msg.owner, root, remote.Name, false) }},
 				{Label: "Edit push URL…", Action: func() { m.promptGitPushURL(msg.owner, root, remote.Name) }},
-				{Label: "Remove remote…", Action: func() { m.promptGitRemoteRemoval(msg.owner, root, remote) }},
+				{Label: "Remove remote…", Danger: true, Action: func() { m.promptGitRemoteRemoval(msg.owner, root, remote) }},
 			})
 		}})
 	}
-	m.openGitPushMenu("Remotes", items)
+	m.openGitMenu("Remotes", items)
 }
 
 func (m *App) promptGitRemoteURL(owner uint64, root, name string, add bool) {
@@ -74,20 +74,26 @@ func (m *App) promptGitRemoteRemoval(owner uint64, root string, remote gitrepo.R
 	if !m.gitPushCurrent(owner, root) {
 		return
 	}
-	m.openTextPrompt(ui.TextPromptGeneric, "Remove remote: "+remote.Name, "Enter the remote name to remove it.", "", func(value string) error {
-		if value != remote.Name {
-			return errors.New("enter the exact remote name")
-		}
-		return m.runGitRemoteSettings(owner, root, "Removed remote "+remote.Name, func(ctx context.Context, service shellport.GitRemoteSelection) error {
-			current, err := service.Remotes(ctx)
+	m.askGit(gitQuestion{
+		title: "Remove remote", question: "Remove the remote " + remote.Name + "?", facts: []string{remote.FetchURL},
+		note: "Its fetched branches leave this repository. Nothing changes on the server.", danger: true,
+		current: func() bool { return m.gitPushCurrent(owner, root) },
+		answers: []gitAnswer{{label: "Remove remote", danger: true, run: func() tea.Cmd {
+			err := m.runGitRemoteSettings(owner, root, "Removed remote "+remote.Name, func(ctx context.Context, service shellport.GitRemoteSelection) error {
+				current, err := service.Remotes(ctx)
+				if err != nil {
+					return err
+				}
+				if slices.Contains(current, remote) {
+					return service.RemoveRemote(ctx, remote.Name)
+				}
+				return errors.New("the remote changed. Open Remotes and try again")
+			})
 			if err != nil {
-				return err
+				m.reportGitRefError(err)
 			}
-			if slices.Contains(current, remote) {
-				return service.RemoveRemote(ctx, remote.Name)
-			}
-			return errors.New("the remote changed. Open Remotes and try again")
-		})
+			return nil
+		}}},
 	})
 }
 

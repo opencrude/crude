@@ -89,6 +89,7 @@ type remoteManagerResult struct {
 	start      string
 	name       string
 	matched    bool
+	pinned     bool // the link named the computer
 }
 
 func (remoteManagerResult) String() string     { return "[remote manager result redacted]" }
@@ -118,6 +119,19 @@ func (m *App) SetRemoteManager(manager shellport.RemoteManager, initialBackend s
 		jobs: retainedJobs, latest: map[string]uint64{}, open: remoteSectionConnections,
 		add: remotesscreen.NewAddConnection(m.Theme, activitylist.BodyID(remoteSectionAdd))}
 	m.remotes.host.body = remotesscreen.NewPairDevice(m.Theme, activitylist.BodyID(remoteSectionPair))
+	m.syncLargeText()
+}
+
+// syncLargeText tells the pairing screens whether the terminal draws text at
+// twice the size.
+func (m *App) syncLargeText() {
+	if s := m.remotes; s != nil && s.host.body != nil {
+		s.add.SetLargeText(m.terminals.textSizing)
+		s.host.body.SetLargeText(m.terminals.textSizing)
+	}
+	for _, body := range m.settings.pages {
+		body.SetLargeText(m.terminals.textSizing)
+	}
 }
 
 func (m *App) StopRemotes() {
@@ -676,27 +690,20 @@ func (m *App) handleRemoteAdd(action string) tea.Cmd {
 		add.SetPhase(remotesscreen.AddConnecting, "Connecting to "+host+"…", false)
 		m.refreshActivityList()
 		return m.remoteJobFor("pair", c.ID, remotePairingLimit, true, func(ctx context.Context, r *remoteManagerResult) {
-			r.name = c.Name
+			r.name, r.pinned = c.Name, pin != ""
 			r.pairing, r.err = manager.Pair(ctx, draft)
 		})
 	case remotesscreen.ActionMatch, remotesscreen.ActionMismatch:
-		pairing := s.pairing
-		if pairing == nil || add.Phase() != remotesscreen.AddComparing {
+		if s.pairing == nil || add.Phase() != remotesscreen.AddComparing {
 			return nil
 		}
-		s.pairing = nil
-		id := s.pairingID
-		match := action == remotesscreen.ActionMatch
-		status := "Waiting for the owner of the other computer to accept…"
+		match, status := action == remotesscreen.ActionMatch, ""
 		if !match {
 			status = "Stopping the pairing…"
 		}
 		add.SetPhase(remotesscreen.AddWaiting, status, false)
 		m.refreshActivityList()
-		return m.remoteJobFor("finish", id, remotePairingLimit, true, func(ctx context.Context, r *remoteManagerResult) {
-			r.matched = match
-			r.status, r.err = pairing.Finish(ctx, match)
-		})
+		return m.finishRemotePairing(match)
 	case remotesscreen.ActionCancel:
 		if s.pairing != nil {
 			s.pairing.Cancel()
@@ -716,6 +723,18 @@ func (m *App) handleRemoteAdd(action string) tea.Cmd {
 		m.refreshActivityList()
 	}
 	return nil
+}
+
+// finishRemotePairing gives this side's answer and waits for the owner of the
+// other computer.
+func (m *App) finishRemotePairing(match bool) tea.Cmd {
+	s := m.remotes
+	pairing, id := s.pairing, s.pairingID
+	s.pairing = nil
+	return m.remoteJobFor("finish", id, remotePairingLimit, true, func(ctx context.Context, r *remoteManagerResult) {
+		r.matched = match
+		r.status, r.err = pairing.Finish(ctx, match)
+	})
 }
 
 // uniqueRemoteName keeps saved names apart: a second laptop is laptop 2.
@@ -793,7 +812,13 @@ func (m *App) applyRemoteResult(r remoteManagerResult) tea.Cmd {
 			s.add.SetPhase(remotesscreen.AddIdle, "Not paired. "+remoteSafeError(r.err), true)
 		default:
 			s.pairing, s.pairingID, adopted = r.pairing, r.id, true
-			s.add.ShowComparison(r.pairing.HostFingerprint(), r.pairing.Emoji(), r.pairing.EmojiNames())
+			s.add.ShowComparison(r.pairing.HostFingerprint(), r.pairing.Emoji(), r.pairing.EmojiNames(), !r.pinned)
+			if r.pinned {
+				// The link named the computer and the handshake proved it.
+				// Only the owner still compares, on that computer.
+				m.refreshActivityList()
+				return m.finishRemotePairing(true)
+			}
 		}
 		m.refreshActivityList()
 		return nil
@@ -923,6 +948,7 @@ func (m *App) bindSettingsServices(body *settingsui.WorkspaceSettingsSurface) {
 	default:
 		return
 	}
+	body.SetLargeText(m.terminals.textSizing)
 	admin, _ := m.ws.(shellport.RemoteAccessAdmin)
 	authority, ok := m.ws.(shellport.LocalHostAuthority)
 	local := ok && authority.LocalHost()

@@ -11,9 +11,8 @@ import (
 // user's keys arrive. Regression guard for the two defects that made the
 // popup feel dead:
 //
-//  1. alt+c was swallowed by the global composer.toggle binding BEFORE focus
-//     routing, opening the composer, stealing focus, and killing every
-//     subsequent key. The popup must own its filter chords.
+//  1. A global binding took a chord BEFORE focus routing, stole focus and
+//     killed every subsequent key. The popup must own its filter chords.
 //  2. ctrl+h/ctrl+f were not handled while the popup held focus, so the
 //     find ↔ replace transform only worked from the editor.
 func TestFindReplace_PopupOwnedKeysThroughDispatch(t *testing.T) {
@@ -26,8 +25,7 @@ func TestFindReplace_PopupOwnedKeysThroughDispatch(t *testing.T) {
 		t.Fatalf("find-replace window not focused: %v", fw)
 	}
 
-	// Alt+C toggles case sensitivity IN THE POPUP and must not open the
-	// composer or steal focus.
+	// Alt+C toggles case sensitivity IN THE POPUP and must not steal focus.
 	if cs := app.find.replace.CaseSensitive; cs {
 		t.Fatal("precondition: CaseSensitive should start false")
 	}
@@ -37,9 +35,6 @@ func TestFindReplace_PopupOwnedKeysThroughDispatch(t *testing.T) {
 	}
 	if fw := app.windowManager.Focused(); fw == nil || fw.ID != "find-replace" {
 		t.Fatalf("alt+c stole focus from the popup (focused=%v)", fw)
-	}
-	if app.windowManager.Window("composer") != nil {
-		t.Fatal("alt+c opened the composer from the find popup")
 	}
 
 	// Alt+W / Alt+R toggle the other filters.

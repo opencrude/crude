@@ -26,7 +26,7 @@ func TextFieldState(id, label, value, description string) *FieldState {
 
 // CompactionFieldState distinguishes an explicit Auto choice from inheritance.
 func CompactionFieldState(id string, value *int, description string) *FieldState {
-	field := TextFieldState(id, "Compact context at", setting.FormatCompactionChoice(value), description)
+	field := TextFieldState(id, "Summarize a chat at", setting.FormatCompactionChoice(value), description)
 	field.Placeholder = "Inherit"
 	field.Validator = func(value FieldValue) []string {
 		if _, err := setting.ParseCompactionChoice(value.String()); err != nil {
@@ -301,14 +301,14 @@ func ModelOptions(models []setting.ModelEntry) []FormOption {
 			row.id = model.ID
 		}
 		if model.ContextWindow > 0 && model.MaxContextWindow > model.ContextWindow {
-			details = append(details, rendering.FormatTokens(model.ContextWindow)+" default", rendering.FormatTokens(model.MaxContextWindow)+" max")
-			row.context = rendering.FormatTokens(model.ContextWindow) + "/" + rendering.FormatTokens(model.MaxContextWindow)
+			details = append(details, rendering.FormatWindow(model.ContextWindow)+" default", rendering.FormatWindow(model.MaxContextWindow)+" max")
+			row.context = rendering.FormatWindow(model.ContextWindow) + "/" + rendering.FormatWindow(model.MaxContextWindow)
 		} else if model.ContextWindow > 0 {
-			row.context = rendering.FormatTokens(model.ContextWindow)
+			row.context = rendering.FormatWindow(model.ContextWindow)
 			details = append(details, row.context+" ctx")
 		}
 		if model.MaxOutput > 0 {
-			row.output = rendering.FormatTokens(model.MaxOutput)
+			row.output = rendering.FormatWindow(model.MaxOutput)
 			details = append(details, row.output+" output")
 		}
 		for i, rate := range [...]float64{model.InputPrice, model.OutputPrice, model.CacheReadPrice} {

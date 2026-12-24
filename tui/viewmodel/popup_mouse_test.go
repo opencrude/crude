@@ -511,50 +511,8 @@ func TestFocusRestoration_MouseClick_RoutesToClickedRegion(t *testing.T) {
 }
 
 // =============================================================================
-// Find/Replace hover & click tests
+// Find/Replace click tests
 // =============================================================================
-
-func TestHoverFindReplace_ToggleHover(t *testing.T) {
-	app := newTestAppForPopupMouse(t)
-	app.find.replace = &popup.FindReplaceState{}
-	app.find.replace.SetQuery("x")
-
-	// Real find/replace frame; Aa/ab/.* toggles resolve via component bounds.
-	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{Width: 44, Height: 7})
-	fw := wm.NewFloatingWindow("find-replace", "", frame, 44, 7,
-		wm.WithDecoration(false),
-		wm.WithFocusable(true),
-	)
-	fw.SetPosition(0, 0)
-	app.overlayHost.Open(ui.OverlayFindReplace, fw, ui.DefaultOverlayPolicy(), nil)
-	defer app.overlayHost.Close(ui.OverlayFindReplace)
-
-	cw := fw.Content.(*ui.ComponentWidget)
-	cw.Host().Resize(44, 7)
-	cw.Host().Layout()
-
-	// Hover the center of each toggle pill at its painted position
-	// (Host screen geometry).
-	hover := func(i, want int) {
-		r, ok := ui.FindReplaceFrameToggleBounds(cw, i)
-		if !ok {
-			t.Fatalf("toggle %d has no bounds", i)
-		}
-		app.hoverFindReplace(r.X+r.W/2, r.Y)
-		if app.find.replace.HoveredToggle != want {
-			t.Fatalf("expected HoveredToggle=%d, got %d", want, app.find.replace.HoveredToggle)
-		}
-	}
-	hover(0, 0)
-	hover(1, 1)
-	hover(2, 2)
-
-	// Hover off the toggles (title row, not a toggle).
-	app.hoverFindReplace(0, 0)
-	if app.find.replace.HoveredToggle != -1 {
-		t.Fatalf("expected HoveredToggle=-1 after hovering away, got %d", app.find.replace.HoveredToggle)
-	}
-}
 
 func TestClickFindReplace_FocusesFindField(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
@@ -630,7 +588,7 @@ func TestClickFindReplace_TogglesCaseSensitive(t *testing.T) {
 	cw.Host().Resize(44, 7)
 	cw.Host().Layout()
 
-	r, ok := ui.FindReplaceFrameToggleBounds(cw, 0)
+	r, ok := ui.FindReplaceActionBounds(cw, "find.toggle-case")
 	if !ok {
 		t.Fatal("Aa toggle has no bounds")
 	}

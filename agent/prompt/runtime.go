@@ -12,7 +12,7 @@ type SessionContinuityData struct {
 	IncludePlan          bool
 	PlanContext          string
 	Additional           string
-	HasUnchangedJobs     bool
+	HasSettledJobs       bool
 }
 
 const liveStateStart = `<live_state format="json">`
@@ -37,10 +37,10 @@ func RuntimeContinuity(ownerStateJSON string, compacted bool, session SessionCon
 		text.WriteString("Context compaction completed. Resume the unfinished step. Retained inputs are history and constraints, not new tasks. Do not repeat answers, updates, tools, launches or reports. If done, handle only pending or new work. The checkpoint summarizes; the work record gives exact facts. For missing details query history.transcript via crude_control rather than guess, redo work or ask the user. Reread files before edits.\n")
 	}
 	fmt.Fprintf(&text, "%s%s</live_state>\n", liveStateStart, ownerStateJSON)
-	if session.HasUnchangedJobs {
-		text.WriteString("Unchanged settled handles keep their exact status and cursors from the last full inventory.\n")
+	if session.HasSettledJobs {
+		text.WriteString("Finished commands with no pending output: search history.transcript by command or handle via crude_control. Use read_async_output for retained bytes.\n")
 	}
-	text.WriteString("Only listed work is tracked now. Compaction never restarts or stops it. Running has no exit result. Check exact run and artifact identities; delivery, publication and completion differ. Never relaunch to check status.\n")
+	text.WriteString("Only listed work can still be active. Compaction never restarts or stops it. Running has no exit result. Check exact run and artifact identities; delivery, publication and completion differ. Never relaunch to check status.\n")
 	if session.StateJSON != "" {
 		fmt.Fprintf(&text, "Session state:\n%s\n", session.StateJSON)
 	}

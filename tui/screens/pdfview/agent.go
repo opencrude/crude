@@ -649,6 +649,7 @@ func (r *renderer) markText(ctx context.Context, n *annotation, e Edit, page pdf
 			n.Boxes = append(n.Boxes, b)
 		}
 		n.X, n.Y, n.Start, n.End = n.Boxes[0].X0, n.Boxes[0].Y0, 0, 0
+		n.Print, n.Seen, n.Lost = "", "", false
 		return nil
 	}
 	text, err := r.loadText(ctx, n.Page)
@@ -665,6 +666,7 @@ func (r *renderer) markText(ctx context.Context, n *annotation, e Edit, page pdf
 		return errors.New("the quote has no place on the page")
 	}
 	n.X, n.Y, n.Boxes, n.Start, n.End = found.X, found.Y, found.Boxes, found.Start, found.End
+	n.Print, n.Seen, n.Lost = found.Print, "", false
 	return nil
 }
 

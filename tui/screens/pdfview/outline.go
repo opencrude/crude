@@ -24,7 +24,7 @@ func (s *Screen) toggleOutline() {
 	}
 	s.outlineOpen = !s.outlineOpen
 	if s.outlineOpen {
-		s.finding, s.jumping = false, false
+		s.jumping = false
 		if s.info.MoreOutline {
 			s.request()
 		}

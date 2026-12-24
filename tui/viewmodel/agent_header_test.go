@@ -295,7 +295,8 @@ func TestAgentHeaderLongChoicesAndTouch(t *testing.T) {
 		}
 	}
 	hostOnBrowser(t, app)
-	paneJourneySize(app, 40, 18)
+	// A narrow phone, tall enough for the reading rows and four choices.
+	paneJourneySize(app, 40, 36)
 	useFinger(t, app, true)
 	clickAgentSelector(t, app, shellheader.AgentAction)
 	paint := ansi.Strip(app.View().RenderContent())

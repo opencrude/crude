@@ -13,7 +13,6 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/text/fileindex"
-	"crude/tui/cell"
 	"crude/tui/largetext"
 	"crude/tui/rendering"
 	"crude/tui/screens/markdownlive"
@@ -92,11 +91,10 @@ type Screen struct {
 	nextCheck                time.Time
 	conflict                 string
 
-	search   *searchRun
-	finding  bool
-	tools    []*panelchrome.ViewerButton
-	query    string
-	findNote string
+	tools []*panelchrome.ViewerButton
+
+	search *searchRun
+	find   largeFind
 }
 
 // New returns the screen of a file from its first page. syntax is how the
@@ -114,9 +112,6 @@ func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.Fil
 		{"find", "Find", "Ctrl+F", "\uf002", "/"},
 		{"goto", "Go to line", "Ctrl+G", "\uf0cb", "#"},
 		{"compare", "Compare this section with disk", "Ctrl+Shift+D", "\uf440", "D"},
-		{"next", "Next match", "Enter", "\uf078", "↓"},
-		{"previous", "Previous match", ui.FormatShortcut(ui.PreviousMatchChord), "\uf077", "↑"},
-		{"done", "Close Find", "Esc", "\uf00d", "×"},
 	} {
 		s.tools = append(s.tools, panelchrome.NewViewerButton(ui.NewID(id, spec[0]), s.ID(), "largeview."+spec[0], spec[1], spec[2], spec[3], spec[4]))
 	}
@@ -264,12 +259,12 @@ func (s *Screen) Apply(msg Msg) (bool, *ui.Action) {
 		s.pumpQueued = false
 		wasLoading := s.doc.Loading()
 		s.advanceSeek()
-		search := s.finding && s.findNote == "Searching…"
+		search := s.find.stepping
 		if search {
 			s.findStatus(s.doc.FindStep())
 		}
 		s.pump()
-		return wasLoading && !s.doc.Loading() || search && s.findNote != "Searching…", nil
+		return wasLoading && !s.doc.Loading() || search && !s.find.stepping, nil
 	case msg.progress != nil:
 		p := msg.progress
 		s.doc.AddIndex(msg.version, *p)
@@ -293,7 +288,7 @@ func (s *Screen) Apply(msg Msg) (bool, *ui.Action) {
 		}
 		s.doc.ApplyPage(msg.page, msg.data, msg.version, msg.err)
 		s.advanceSeek()
-		if s.finding && s.findNote == "Searching…" && msg.err == nil {
+		if s.find.stepping && msg.err == nil {
 			s.findStatus(s.doc.FindStep())
 		}
 		s.pump()
@@ -330,7 +325,6 @@ func (s *Screen) GoToLine(line, column int64) error {
 		return usertext.InputError("Cannot read the line numbers. Enter a percentage instead.")
 	}
 	s.live.CancelLanding()
-	s.finding = false
 	s.stopFind()
 	s.setNotice("", false)
 	if err := s.doc.SeekLine(line, column); err != nil {
@@ -350,7 +344,6 @@ func (s *Screen) advanceSeek() {
 // GoToPercent navigates without waiting for a line count or an index.
 func (s *Screen) GoToPercent(percent int) {
 	s.live.CancelLanding()
-	s.finding = false
 	s.stopFind()
 	n := s.doc.Len()
 	p := int64(min(100, max(0, percent)))
@@ -392,15 +385,9 @@ func (s *Screen) Children() []ui.Component {
 func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
 	case "largeview.find":
-		return s.key(ctx, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+		return openFind()
 	case GoToAction, CompareAction:
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: action.ID, Payload: s.ID()}}
-	case "largeview.next":
-		return s.findKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	case "largeview.previous":
-		return s.findKey(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift})
-	case "largeview.done":
-		return s.findKey(tea.KeyPressMsg{Code: tea.KeyEsc})
 	}
 	result := s.live.FormatAction(action)
 	if result.Handled {
@@ -414,46 +401,24 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-// Layout gives the view all rows but the open find row.
+// Layout places the tools and gives the view the rest.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	// A child rect is relative to this screen.
-	tools, rows := s.tools[:3], r.H
-	if s.finding {
-		tools, rows = s.tools[3:], max(0, r.H-1)
-		s.syncFindTools()
-	}
-	var format []panelchrome.ViewerTool
-	if !s.finding {
-		format = s.live.FormatButtons()
-	}
-	actions := make([]panelchrome.ViewerTool, 0, len(tools)+len(format))
-	for _, b := range tools {
+	format := s.live.FormatButtons()
+	actions := make([]panelchrome.ViewerTool, 0, len(s.tools)+len(format))
+	for _, b := range s.tools {
 		b.SetTokens(s.tokens)
 		actions = append(actions, b)
 	}
 	actions = append(actions, format...)
-	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: rows}, actions)
+	// A child rect is relative to this screen.
+	body := s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: r.H}, actions)
 	s.live.Layout(ctx, body)
 }
 
-// Paint draws the find row; the view paints itself. The shell's header shows
-// Status and its footer shows Notice.
-func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
-	r := s.Bounds()
-	if r.H <= 0 || !s.finding {
-		return
-	}
-	bg := s.tokens.Color(ui.ColorSubPaneBg)
-	row := ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}
-	ui.FillRect(buf, ox, oy, row, cell.BlankCell(bg))
-	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
-	text := "Find: " + s.query + "▏"
-	if s.findNote != "" {
-		text += "  " + s.findNote
-	}
-	buf.WriteString(ox+row.X+pad, oy+row.Y, rendering.TruncateVisual(text, inner, "…"), s.tokens.Color(ui.ColorFg), bg, 0)
-}
+// Paint draws nothing: the view paints itself. The shell's header shows Status
+// and its footer shows Notice.
+func (s *Screen) Paint(*surface.CellBuffer, int, int, ui.PaintContext) {}
 
 // Status is the size of the file, the place in it and the work on it.
 func (s *Screen) Status() string {
@@ -491,29 +456,15 @@ func (s *Screen) Notice() (text string, attention bool) {
 	return s.notice, s.noticeErr
 }
 
-// FocusID keeps the caret in the focused document except during Find.
-// Keys bubble to Screen, which owns the file and search commands.
-func (s *Screen) FocusID() ui.ComponentID {
-	if s.finding {
-		return s.ID()
-	}
-	return s.live.ID()
-}
-
-// AcceptsText lets a phone open its keyboard for the find row.
-func (s *Screen) AcceptsText() bool { return s.finding }
+// FocusID keeps the caret in the document. Keys bubble to Screen, which owns
+// the file commands.
+func (s *Screen) FocusID() ui.ComponentID { return s.live.ID() }
 
 // PasteActive prevents a late clipboard response from changing a closed file.
-func (s *Screen) PasteActive() bool { return s.ctx.Err() == nil && (s.finding || !s.doc.ReadOnly()) }
+func (s *Screen) PasteActive() bool { return s.ctx.Err() == nil && !s.doc.ReadOnly() }
 
 // PasteText handles both clipboard and bracketed pastes through the same owner.
 func (s *Screen) PasteText(text string) {
-	if s.finding {
-		s.stopFind()
-		s.query += strings.ReplaceAll(ui.PastedLineBreaks(text), "\n", " ")
-		s.syncFindTools()
-		return
-	}
 	s.edit(s.doc.Type(text))
 	s.pump()
 }
@@ -566,9 +517,6 @@ func (s *Screen) key(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
 		paint.Action = &ui.Action{ID: ui.ActionTextPaste, Payload: ui.ClipboardPasteTarget(s)}
 		return paint
 	}
-	if s.finding {
-		return s.findKey(k)
-	}
 	d := s.doc
 	switch k.String() {
 	case "ctrl+shift+d":
@@ -581,13 +529,7 @@ func (s *Screen) key(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
 		s.Save()
 		return paint
 	case "ctrl+f":
-		s.live.CancelLanding()
-		s.finding, s.findNote = true, ""
-		paint.Invalidate = ui.InvalidateLayout
-		if sel, ok := d.Selection(); ok && sel != "" && !strings.Contains(sel, "\n") && len(sel) < 200 {
-			s.query = sel
-		}
-		return paint
+		return openFind()
 	case "ctrl+z":
 		d.Undo()
 		return paint
@@ -660,55 +602,6 @@ func (s *Screen) key(ctx ui.EventContext, k tea.KeyPressMsg) ui.EventResult {
 	return ui.EventResult{}
 }
 
-func (s *Screen) syncFindTools() {
-	s.tools[3].SetDisabled(s.query == "")
-	s.tools[4].SetDisabled(s.query == "")
-}
-
-// findKey edits the query of the find row and searches.
-func (s *Screen) findKey(k tea.KeyPressMsg) ui.EventResult {
-	defer s.syncFindTools()
-	paint := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-	switch k.String() {
-	case "esc":
-		s.finding, s.findNote = false, ""
-		paint.Invalidate = ui.InvalidateLayout
-		s.stopFind()
-	case "enter", "f3":
-		s.find(true)
-	case "shift+enter", "shift+f3":
-		s.find(false)
-	case "backspace":
-		s.stopFind()
-		if r := []rune(s.query); len(r) > 0 {
-			s.query = string(r[:len(r)-1])
-		}
-		s.findNote = ""
-	case "ctrl+f":
-	default:
-		if k.Text == "" || k.Mod&^tea.ModShift != 0 {
-			return paint
-		}
-		s.stopFind()
-		s.query += k.Text
-		s.findNote = ""
-	}
-	return paint
-}
-
-func (s *Screen) findStatus(st largetext.FindStatus) {
-	switch st {
-	case largetext.FindRunning:
-		s.findNote = "Searching…"
-	case largetext.FindFound:
-		s.findNote = ""
-	case largetext.FindMissing:
-		s.findNote = "No match"
-	default:
-		s.findNote = ""
-	}
-}
-
 // HelpSegments are the footer hints of a focused large file.
 func HelpSegments() []ui.HintSegment {
 	return []ui.HintSegment{ui.ChordSeg("Ctrl+S", "save"), ui.ChordSeg("Ctrl+F", "find"), ui.ActionSeg("edit.gotoLine"), ui.ChordSeg("Ctrl+Z", "undo"),
@@ -736,3 +629,6 @@ func syntaxLabel(syntax fileindex.Syntax) string {
 	}
 	return "Large file "
 }
+
+// Tools returns the screen's tool strip.
+func (s *Screen) Tools() *panelchrome.ViewerStrip { return &s.strip }

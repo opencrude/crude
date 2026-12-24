@@ -280,6 +280,9 @@ budget, and it shows a trace, not a document.
   stream lines, final replies, restored sessions and notebook Markdown share
   `markdownlive.Reader.ReadRows` and the same projection to paint rows.
   The transcript retains source ranges, links, search, selection and scroll.
+  A large heading takes two rows and is one line of text. The second row has
+  the pointer hits, selection, links and find marks of the first
+  (`chatprojection.TextLine`).
   The heading preference and measured terminal capabilities apply in both
   surfaces. Thinking retains its separate budgeted projection.
 - **First drawing.** Mermaid draws through the bundled engine only. It
@@ -489,7 +492,8 @@ read: its Preview is the live editor (`markdownlive.View`, see
   (`third_party/bubbletea`).
 - `TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll`,
   `TestFindHighlightsEveryMatchAndSteps`, `TestSelectCopyAndWordClick`,
-  `TestAnnotationsInTextAndImage`, `TestNotesSaveAcrossCloseAndRejectReplacement`,
+  `TestAnnotationsInTextAndImage`, `TestNotesSaveAcrossCloseAndSplit`,
+  `TestMarksFollowTheirWordsIntoANewBuild`,
   `TestNativePageContinuity`, `TestNativeHighlightKeepsCleanPage`,
   `TestSixelScrollAndDragSelection`, `TestAgentReadsAnswersAndChecksThePage`,
   `TestAgentBatchIsAllOrNothing` and `TestAskMarksAPartWithADragOrTwoClicks`

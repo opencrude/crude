@@ -100,6 +100,11 @@ func (h *harness) drain() {
 	}
 }
 
+// search searches as the shell's Find window does.
+func (h *harness) search(q ui.FindQuery) {
+	h.s.SetFind(q)
+}
+
 func (h *harness) send(msg tea.Msg) ui.EventResult {
 	res := h.host.Handle(msg)
 	h.run(res.Cmd)
@@ -306,11 +311,10 @@ func TestFindHighlightsEveryMatchAndSteps(t *testing.T) {
 	book := testpdf.Book(40)
 	h := mount(t, book.Bytes(), 90, 30)
 	h.opened()
-	h.key("ctrl+f")
-	if !h.s.finding || !h.s.AcceptsText() {
-		t.Fatal("find row did not open")
+	if r := h.key("ctrl+f"); r.Action == nil || r.Action.ID != ui.ActionOpenFind {
+		t.Fatalf("Ctrl+F asked for %+v", r.Action)
 	}
-	h.typeText("Chapter 3")
+	h.search(ui.FindQuery{Text: "Chapter 3"})
 	h.until("search", func() bool { return h.s.searchDone })
 	// Chapter 3, 30 to 39.
 	if len(h.s.matches) != 11 {
@@ -321,10 +325,10 @@ func TestFindHighlightsEveryMatchAndSteps(t *testing.T) {
 	if page != h.s.matches[h.s.current].page {
 		t.Fatalf("view at page %d, match on %d", page, h.s.matches[h.s.current].page)
 	}
-	if got := screenText(h.paint()); !strings.Contains(got, "1 of 11") {
-		t.Fatalf("find row:\n%s", got)
+	if got := h.s.FindState(); got != (ui.FindState{Count: 11}) {
+		t.Fatalf("state %+v", got)
 	}
-	h.key("enter")
+	h.s.StepFind(true)
 	if h.s.current != 1 {
 		t.Fatalf("current %d", h.s.current)
 	}
@@ -340,14 +344,14 @@ func TestFindHighlightsEveryMatchAndSteps(t *testing.T) {
 		t.Fatalf("%d current marks on page: %+v", current, marks)
 	}
 	// Options: whole word drops "Chapter 30".."39".
-	h.send(tea.KeyPressMsg{Code: 'w', Mod: tea.ModAlt})
+	h.search(ui.FindQuery{Text: "Chapter 3", WholeWord: true})
 	h.until("search", func() bool { return h.s.searchDone })
 	if len(h.s.matches) != 1 {
 		t.Fatalf("whole word: %d matches", len(h.s.matches))
 	}
-	h.key("esc")
-	if h.s.finding || len(h.s.matches) != 0 {
-		t.Fatal("esc did not clear find")
+	h.s.CloseFind()
+	if len(h.s.matches) != 0 || len(h.s.pageMarks) != 0 || h.s.FindQuery().Text != "Chapter 3" {
+		t.Fatal("the end of the search left its marks, or lost its text")
 	}
 }
 
@@ -357,8 +361,7 @@ func TestHighlightChangesTheTilePicture(t *testing.T) {
 	h.opened()
 	h.until("tiles", h.visibleTilesDrawn)
 	before := h.s.shownTile(0, 0)
-	h.key("ctrl+f")
-	h.typeText("Line 2 of page 1")
+	h.search(ui.FindQuery{Text: "Line 2 of page 1"})
 	h.until("search", func() bool { return h.s.searchDone && len(h.s.matches) == 1 })
 	h.until("text", func() bool { return h.s.texts[0] != nil })
 	h.s.request()
@@ -704,5 +707,44 @@ func TestViewerActionStatesAndFittedIcons(t *testing.T) {
 	h.send(tea.KeyPressMsg{Code: tea.KeyEnd})
 	if !get("next-page").Semantics().Disabled {
 		t.Error("next is enabled on last page")
+	}
+}
+
+// Pages wider than the pane show a scrollbar below them that a person can
+// drag, and give the row back when they fit.
+func TestWidePagesHaveAScrollbarBelow(t *testing.T) {
+	h := mount(t, testpdf.Book(3).Bytes(), 80, 30)
+	s := h.s
+	s.SetImageGraphics(tea.ImageKitty, 8, 16)
+	h.opened()
+	h.host.Layout()
+	if !s.barAcross.Bounds().Empty() || s.viewport.H != 30 {
+		t.Fatal("pages that fit have a scrollbar")
+	}
+	for range 4 {
+		h.key("+")
+	}
+	h.host.Layout()
+	bar := s.barAcross.Bounds()
+	if bar.W != s.viewport.W || bar.Y != 29 || s.viewport.H != 29 {
+		t.Fatalf("scrollbar %+v below a view of %d rows", bar, s.viewport.H)
+	}
+	mx, _ := s.layout.maxScroll()
+	if s.scrollX <= 0 || s.scrollX >= mx {
+		t.Fatalf("zoom left the view at %v of %v", s.scrollX, mx)
+	}
+	before := s.scrollX
+	start, size := s.scrollAcross.ThumbBounds(bar.W)
+	x := bar.X + start + size/2
+	h.send(tea.MouseClickMsg{X: x, Y: bar.Y, Button: tea.MouseLeft})
+	h.send(tea.MouseMotionMsg{X: bar.X + bar.W + 5, Y: bar.Y, Button: tea.MouseLeft})
+	h.send(tea.MouseReleaseMsg{X: bar.X + bar.W + 5, Y: bar.Y, Button: tea.MouseLeft})
+	if s.scrollX <= before || s.scrollX != mx {
+		t.Fatalf("dragging the bar moved the pages from %v to %v of %v", before, s.scrollX, mx)
+	}
+	h.key("w")
+	h.host.Layout()
+	if !s.barAcross.Bounds().Empty() || s.viewport.H != 30 {
+		t.Fatal("the scrollbar stayed")
 	}
 }

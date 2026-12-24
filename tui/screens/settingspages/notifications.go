@@ -23,8 +23,8 @@ const (
 var notifyDependents = []string{fieldNotifyInput, fieldNotifyStopped, fieldNotifyFinished, fieldNotifySound, fieldNotifyAway}
 
 func (m *Model) buildNotificationsForm(current setting.DesktopNotifications) *ui.FormModel {
-	away := ui.NumberFieldState(fieldNotifyAway, "Away after", current.AwayMinutesOrDefault(), "minutes",
-		"With no input for this time, Crude counts you as away, also when its terminal has focus.")
+	away := ui.NumberFieldState(fieldNotifyAway, "You are away after", current.AwayMinutesOrDefault(), "minutes",
+		"After this time without a key or a click, notifications start.")
 	away.Validator = func(value ui.FieldValue) []string {
 		minutes, err := strconv.Atoi(strings.TrimSpace(value.String()))
 		if err != nil || minutes < setting.DesktopNotificationAwayMin || minutes > setting.DesktopNotificationAwayMax {
@@ -34,15 +34,15 @@ func (m *Model) buildNotificationsForm(current setting.DesktopNotifications) *ui
 	}
 	form := formModel(
 		ui.BoolFieldState(fieldNotifyEnabled, "Desktop notifications", current.EnabledOrDefault(),
-			"Show a system notification when an agent needs you and you are away from Crude."),
-		ui.SeparatorFieldState("notify-about", "Notify about"),
+			"A message from your system when an agent needs you and you are away."),
+		ui.SeparatorFieldState("notify-about", "Tell me about"),
 		ui.BoolFieldState(fieldNotifyInput, "Questions and approvals", current.InputOrDefault(),
 			"An agent asks a question or needs your approval."),
-		ui.BoolFieldState(fieldNotifyStopped, "Stopped runs", current.StoppedOrDefault(),
-			"A run stops because of an error, a limit or an interruption."),
+		ui.BoolFieldState(fieldNotifyStopped, "Work that stopped", current.StoppedOrDefault(),
+			"An error, a limit or an interruption stopped an agent."),
 		ui.BoolFieldState(fieldNotifyFinished, "Finished work", current.FinishedOrDefault(),
 			"An agent that you started finishes its turn."),
-		ui.SeparatorFieldState("notify-delivery", "Delivery"),
+		ui.SeparatorFieldState("notify-delivery", "Sound and timing"),
 		ui.BoolFieldState(fieldNotifySound, "Sound", current.SoundOrDefault(),
 			"Play the system notification sound with each new message."),
 		away,

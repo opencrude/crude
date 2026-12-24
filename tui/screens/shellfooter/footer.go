@@ -50,6 +50,8 @@ type Projection struct {
 	// replaces the guidance of Left: a finger has no shortcut keys.
 	Dock  []Segment
 	Phone bool // touch strip, without the desktop divider
+	// Rail stands the phone's Dock at the left edge, top to bottom.
+	Rail bool
 	// ReserveGuidance keeps the right strip from moving when a view's
 	// live status changes length.
 	ReserveGuidance bool
@@ -100,7 +102,7 @@ func (s *Screen) Children() []ui.Component { return s.actions.Children() }
 func (s *Screen) SetProjection(projection Projection) bool {
 	changed := !slices.Equal(s.projection.Left, projection.Left) || !slices.Equal(s.projection.Right, projection.Right) ||
 		!slices.Equal(s.projection.Dock, projection.Dock) ||
-		s.projection.ReserveGuidance != projection.ReserveGuidance || s.projection.Progress != projection.Progress || s.projection.Phone != projection.Phone
+		s.projection.ReserveGuidance != projection.ReserveGuidance || s.projection.Progress != projection.Progress || s.projection.Phone != projection.Phone || s.projection.Rail != projection.Rail
 	s.layoutDirty = s.layoutDirty || changed
 	s.projection = projection
 	s.progress.SetActive(projection.Progress)
@@ -243,6 +245,15 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 	dock := s.projection.Dock
 	h := s.Bounds().H
+	if s.projection.Rail {
+		for i, slot := range ui.PhoneRailSlots(width, h, len(dock)) {
+			segment := dock[i]
+			style := ui.SpanStyle{Surface: s.surface, Tab: true, TabIcon: (width - ui.LargeIconCols) / 2, Active: segment.Active, Attention: segment.Attention,
+				IconAbove: segment.Icon, Badge: segment.Indicator, Tooltip: segment.Text}
+			s.actions.Place(ctx, slot, segment.Text, segment.Action, segment.TargetID, style)
+		}
+		return
+	}
 	x, y := 0, 0
 	if len(s.projection.Left) > 0 {
 		// A temporary notice takes the first row, not a destination.
@@ -260,6 +271,27 @@ func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 		}
 	}
 	area := width - x
+	if s.projection.Phone {
+		// The phone tab bar: icons only, evenly spaced and centred, the
+		// active destination on a pill. The label names the control.
+		iconW := ui.LargeIconCols
+		for _, segment := range dock {
+			if segment.Icon == "" {
+				iconW = max(iconW, rendering.VisibleWidth(segment.Text)) // plain mode: the names
+			}
+		}
+		slots, icons := ui.PhoneTabSlots(area, len(dock), iconW)
+		for i, segment := range dock {
+			if i >= len(slots) {
+				break
+			}
+			slot := slots[i]
+			style := ui.SpanStyle{Surface: s.surface, Tab: true, TabIcon: icons[i], Active: segment.Active, Attention: segment.Attention,
+				IconAbove: segment.Icon, Badge: segment.Indicator, Tooltip: segment.Text}
+			s.actions.Place(ctx, ui.Rect{X: x + slot.X, Y: y, W: slot.W, H: h}, segment.Text, segment.Action, segment.TargetID, style)
+		}
+		return
+	}
 	labels := true
 	for _, segment := range dock {
 		if segment.Indicator == "" && rendering.VisibleWidth(segment.Text)+1 > area/len(dock) {

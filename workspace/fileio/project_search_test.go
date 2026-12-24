@@ -230,7 +230,7 @@ func TestProjectSearchShallowFirstBeforeResultLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := []ProjectFile{
-		{Rel: "a/deep.txt", Text: []byte(strings.Repeat("needle\n", maxProjectSearchResults))},
+		{Rel: "a/deep.txt", Text: []byte(strings.Repeat("needle\n", MaxProjectSearchResults))},
 		{Rel: "z.txt", Text: []byte("needle")},
 	}
 	for i := range files {
@@ -247,7 +247,7 @@ func TestProjectSearchShallowFirstBeforeResultLimit(t *testing.T) {
 		} else {
 			hits, err = SearchProject(t.Context(), root, "needle", ProjectSearchOptions{})
 		}
-		if err != nil || len(hits) != maxProjectSearchResults || hits[0].RelativePath != "z.txt" {
+		if err != nil || len(hits) != MaxProjectSearchResults || hits[0].RelativePath != "z.txt" {
 			t.Errorf("catalog=%t: deep matches crowded the root file out of %d results: %v", catalog, len(hits), err)
 		}
 	}
@@ -262,11 +262,11 @@ func TestProjectSearchShallowFirstKeepsReplacementSpans(t *testing.T) {
 	if err != nil || len(hits) != 2 || hits[0].RelativePath != "z.txt" {
 		t.Fatalf("content order: %v, %v", hits, err)
 	}
-	files[0].Text = []byte(strings.Repeat("needle\n", maxProjectSearchResults))
+	files[0].Text = []byte(strings.Repeat("needle\n", MaxProjectSearchResults))
 	files[1] = ProjectFile{Rel: "needle.txt", Text: []byte("unrelated")}
 	slices.Reverse(files)
 	hits, err = SearchProjectFiles(t.Context(), files, "needle", ProjectSearchOptions{})
-	if err != nil || len(hits) != maxProjectSearchResults {
+	if err != nil || len(hits) != MaxProjectSearchResults {
 		t.Fatalf("full discovery: %d, %v", len(hits), err)
 	}
 	for _, hit := range hits {
@@ -289,12 +289,12 @@ func TestFileNameSearchFiltersAndLateExactMatch(t *testing.T) {
 		}
 	}
 	files = nil
-	for i := range 2 * maxProjectSearchResults {
+	for i := range 2 * MaxProjectSearchResults {
 		files = append(files, ProjectFile{Rel: fmt.Sprintf("000%d/foooo.go", i)})
 	}
 	files = append(files, ProjectFile{Rel: "z/foo.go"})
 	hits, err := SearchProjectFiles(t.Context(), files, "foo.go", ProjectSearchOptions{NamesOnly: true})
-	if err != nil || len(hits) != maxProjectSearchResults || hits[0].RelativePath != "z/foo.go" {
+	if err != nil || len(hits) != MaxProjectSearchResults || hits[0].RelativePath != "z/foo.go" {
 		t.Fatal("exact match after fuzzy limit was lost", err)
 	}
 }

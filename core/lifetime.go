@@ -175,6 +175,13 @@ func (r *Runtime) status(ctx context.Context, inspectPrograms bool) (coreprotoco
 			if a.lifecycle {
 				ws.Operations++
 			}
+			for _, agent := range a.ws.OpenAgents() {
+				chat := coreprotocol.ChatStatus{Name: agent.Name}
+				if agent.Work.Any() {
+					chat.Work = agentWorkWords(agent.Work)
+				}
+				ws.Chats = append(ws.Chats, chat)
+			}
 			terminals = a.ws.TermMgr
 		})
 		cancel()

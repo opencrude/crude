@@ -109,7 +109,7 @@ func (h *integrationRemoteHost) ask(id, name string) {
 	h.view.Revision++
 	h.view.Pairing.Requests = append(h.view.Pairing.Requests, coreprotocol.RemotePairingRequest{
 		ID: id, Name: name, Fingerprint: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-		Emoji: []string{"🐶", "🔑", "🌵", "🎸", "🚲", "🍋", "⚓"}, EmojiNames: []string{"dog", "key", "cactus", "guitar", "bicycle", "lemon", "anchor"},
+		Emoji: []string{"🐶", "🔑", "🌵", "🎸"}, EmojiNames: []string{"dog", "key", "cactus", "guitar"},
 		ExpiresAt: h.view.Pairing.ExpiresAt,
 	})
 }
@@ -257,43 +257,46 @@ func TestRemoteUISettingsAuthorityAndResultLifecycle(t *testing.T) {
 
 	integrationRemoteAct(t, app, body, "settings.remote.pair")
 	paint := ansi.Strip(app.View().RenderContent())
-	if _, opens, _, _, _ := host.counts(); opens != 1 || !body.HasParent() || !strings.Contains(paint, "Copy link") || !strings.Contains(paint, "Pairing closes in") || strings.Contains(paint, "Allow remote access") {
+	if _, opens, _, _, _ := host.counts(); opens != 1 || !body.HasParent() || !strings.Contains(paint, "Copy link") || !strings.Contains(paint, "Code expires in") || strings.Contains(paint, "Allow remote access") {
 		t.Fatalf("pairing detail did not replace Access:\n%s", paint)
 	}
 	// No input, new host view or pairing-specific timer is needed.
 	deadline := host.snapshot().Pairing.ExpiresAt
 	app.Update(TickMsg(deadline.Add(-73 * time.Second)))
-	if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "Pairing closes in 1:13") {
+	if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "Code expires in 1:13") {
 		t.Fatalf("the idle shell did not repaint the countdown:\n%s", paint)
 	}
 
-	// Two devices ask. The emoji appear for each so the owner can compare.
+	// Only the named device and its decision are shown. A refusal advances
+	// to the next request without closing the host's pairing window.
 	host.ask("r1", "Hallway TV")
 	host.ask("r2", "Phone")
 	integrationRemoteAct(t, app, body, "settings.remote.refresh")
 	app.View()
-	form := app.hostFor(body.ID()).Component(body.ControlID(settingsui.WorkspaceSettingsFormID)).(*ui.Form)
-	for _, id := range []string{"r1", "r2"} {
-		emoji := form.Field("remote-emoji/" + id)
-		if form.Field("remote-request/"+id) == nil || emoji == nil || !strings.Contains(emoji.FieldState().Value.String(), "🐶") || !strings.Contains(emoji.FieldState().Description, "anchor") {
-			t.Fatalf("pairing request %s not shown with its emoji", id)
+	pair := app.hostFor(body.ID()).Component(body.ControlID("settings/remote/pair")).(*remotesscreen.PairDevice)
+	act := func(id string) { runAppCommand(t, app, pair.HandleAction(ui.EventContext{}, ui.Action{ID: id}).Cmd) }
+	for _, device := range []struct{ id, name, other, action string }{
+		{"r1", "Hallway TV", "Phone", remotesscreen.ActionHostRefuse},
+		{"r2", "Phone", "Hallway TV", remotesscreen.ActionHostAccept},
+	} {
+		frame := strings.Join(strings.Fields(ansi.Strip(app.View().RenderContent())), " ")
+		if pair.RequestID() != device.id || !strings.Contains(frame, device.name) || strings.Contains(frame, device.other) ||
+			!strings.Contains(frame, "🐶 🔑 🌵 🎸") || !strings.Contains(frame, "guitar") || strings.Contains(frame, "Copy link") {
+			t.Fatalf("wrong comparison for %s: %s", device.id, frame)
 		}
+		time.Sleep(time.Second) // wait out the guard against a click meant for the previous page
+		act(device.action + device.id)
 	}
-	if form.Field("remote-pair-link") != nil || strings.Contains(ansi.Strip(app.View().RenderContent()), "Copy link") {
-		t.Fatal("link remains beside requests")
-	}
-	integrationRemoteAct(t, app, body, "settings.remote.refuse/r1")
-	if form.Field("remote-request/r1") != nil || form.Field("remote-request/r2") == nil || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Stop pairing") {
-		t.Fatal("refusing one device changed more than that request")
-	}
-	integrationRemoteAct(t, app, body, "settings.remote.accept/r2")
-	if _, _, _, decisions, _ := host.counts(); decisions != 2 || body.HasParent() || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Pair a device") || integrationSettingsField(body, index, "remote-access-status").Value.String() != "Device paired" {
+	if _, _, _, decisions, _ := host.counts(); decisions != 2 || host.snapshot().Pairing.Open || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Phone is paired") {
 		t.Fatal("admitted device did not close the window and join the device list")
 	}
-	// A decision for a request that is no longer on screen does nothing.
-	integrationRemoteAct(t, app, body, "settings.remote.accept/r2")
+	act(remotesscreen.ActionHostAccept + "r2")
 	if _, _, _, decisions, _ := host.counts(); decisions != 2 {
 		t.Fatal("stale decision reached the core")
+	}
+	act(remotesscreen.ActionHostDone)
+	if body.HasParent() {
+		t.Fatal("Done did not return to Access")
 	}
 
 	body.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: "devices"})
@@ -422,9 +425,9 @@ func TestRemoteUISettingsMountedRenderAndCancelledPairAtBothSizes(t *testing.T) 
 // does, and settles what follows.
 func remoteHostPair(t *testing.T, app *App, action, request string) {
 	t.Helper()
-	runAppCommand(t, app, func() tea.Msg {
-		return remotesscreen.PairMsg{Target: app.remotes.host.body, Action: action, Request: request}
-	})
+	time.Sleep(time.Second) // the question must settle before the person can answer
+	result := app.remotes.host.body.HandleAction(ui.EventContext{}, ui.Action{ID: action + request})
+	runAppCommand(t, app, result.Cmd)
 }
 
 // remoteHostSettle applies the section's own reads until it is idle.
@@ -469,22 +472,22 @@ func TestRemoteUIPairADeviceInline(t *testing.T) {
 			if size[0] >= 100 && !strings.Contains(screen, strings.Repeat("█", 41)) {
 				t.Fatalf("missing QR grid:\n%s", screen)
 			}
-			if _, opens, _, _, _ := host.counts(); opens != 1 || !strings.Contains(screen, "Pairing closes in") || !strings.Contains(screen, "Copy link") || !strings.Contains(screen, "192.168.1.25") {
+			if _, opens, _, _, _ := host.counts(); opens != 1 || !strings.Contains(screen, "Code expires in") || !strings.Contains(screen, "Copy link") || app.remotes.host.body.Link() != integrationRemoteURL {
 				t.Fatalf("the pairing window did not show its countdown and link:\n%s", screen)
 			}
 			host.ask("request-1", "Crude on laptop")
 			app.Update(remoteHostWatchMsg{state: app.remotes, sequence: app.remotes.host.sequence, watch: app.remotes.host.watch, view: host.snapshot()})
 			app.paintShellFrame()
 			screen = bufferPlain(app.mainSurf.Buffer())
-			for _, text := range []string{"Crude on laptop", "Pairing code", "🐶  🔑  🌵  🎸  🚲  🍋  ⚓", "[ Accept ]", "[ Refuse ]", "Host identity"} {
-				if !strings.Contains(screen, text) {
+			for _, text := range []string{"Crude on laptop", "🐶 🔑 🌵 🎸", "They match", "They don't match", "Details"} {
+				if !strings.Contains(strings.Join(strings.Fields(screen), " "), text) {
 					t.Fatalf("the request does not show %q:\n%s", text, screen)
 				}
 			}
 			remoteHostPair(t, app, remotesscreen.ActionHostAccept, "request-1")
 			remoteHostSettle(t, app, results)
 			app.paintShellFrame()
-			if _, _, _, decisions, _ := host.counts(); decisions != 1 || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Device paired") {
+			if _, _, _, decisions, _ := host.counts(); decisions != 1 || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Crude on laptop is paired") {
 				t.Fatalf("Accept did not admit the device:\n%s", bufferPlain(app.mainSurf.Buffer()))
 			}
 			app.StopRemotes()

@@ -31,6 +31,7 @@ type FileConfig struct {
 	Memory          *setting.Memory             `json:"memory,omitempty"`
 	Safety          *setting.Safety             `json:"safety,omitempty"`
 	LocalHistory    *setting.LocalHistory       `json:"local_history,omitempty"`
+	Git             *setting.Git                `json:"git,omitempty"`
 	Terminal        *setting.Terminal           `json:"terminal,omitempty"`
 	Capabilities    *captypes.Settings          `json:"capabilities,omitempty"`
 	Network         *network.Settings           `json:"network,omitempty"`
@@ -284,6 +285,10 @@ func FileConfigToAppSettings(fc FileConfig) setting.App {
 		s.LocalHistory = *fc.LocalHistory
 		s.LocalHistory.ExtraIgnorePatterns = append([]string(nil), fc.LocalHistory.ExtraIgnorePatterns...)
 	}
+	if fc.Git != nil {
+		s.Git = *fc.Git
+		s.Git.Excluded = nil // only a workspace leaves repositories out
+	}
 	if fc.Terminal != nil {
 		s.Terminal = setting.CloneTerminal(*fc.Terminal)
 	}
@@ -310,6 +315,11 @@ func ApplyAppSettingsToFileConfig(fc *FileConfig, s setting.App) {
 	fc.Memory = &memorySettings
 	fc.Safety = &safetySettings
 	fc.LocalHistory = &historySettings
+	gitSettings := s.Git
+	gitSettings.Excluded = nil
+	if !reflect.ValueOf(gitSettings).IsZero() || fc.Git != nil {
+		fc.Git = &gitSettings
+	}
 	terminalSettings := setting.CloneTerminal(s.Terminal)
 	fc.Terminal = &terminalSettings
 	networkSettings := network.Normalize(s.Network)

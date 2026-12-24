@@ -33,6 +33,7 @@ type Service struct {
 	contexts               map[string]Context
 	sizes                  map[string]int64
 	investigationArtifacts map[string]investigationArtifacts
+	evidence               map[string]evidence
 	// Derived from committed manifests under mu, read without blocking the actor.
 	investigationCounts sync.Map
 }
@@ -56,8 +57,8 @@ func (s *Service) countPlanInvestigation(sessionID string, delta int) {
 	}
 }
 
-// Open is passive: it loads only current-format manifests; it neither invokes
-// Git nor creates directories, repairs checkouts, unpins crash-left runs or replays setup.
+// Open is passive: it reads only the current-format records, not the project
+// files that belong to them. It neither invokes Git nor creates directories, repairs checkouts, unpins crash-left runs or replays setup.
 func Open(root, store string, options Options) (*Service, error) {
 	r, err := canonical(root)
 	if err != nil {
@@ -84,7 +85,7 @@ func Open(root, store string, options Options) (*Service, error) {
 	if options.MaxFileBytes <= 0 {
 		options.MaxFileBytes = 32 << 20
 	}
-	s := &Service{root: r, store: a, options: options, contexts: map[string]Context{}, sizes: map[string]int64{}, investigationArtifacts: map[string]investigationArtifacts{}}
+	s := &Service{root: r, store: a, options: options, contexts: map[string]Context{}, sizes: map[string]int64{}, investigationArtifacts: map[string]investigationArtifacts{}, evidence: map[string]evidence{}}
 	entries, err := os.ReadDir(a)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -101,18 +102,18 @@ func Open(root, store string, options Options) (*Service, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !fi.Mode().IsRegular() || fi.Size() > options.MaxBytes*2+(16<<20) {
+		if !fi.Mode().IsRegular() || fi.Size() > maxRecordBytes {
 			return nil, errors.New("unsafe or oversized manifest")
 		}
 		data, err := os.ReadFile(p)
 		if err != nil {
 			return nil, err
 		}
-		var manifest investigationManifest
-		if err := json.Unmarshal(data, &manifest); err != nil {
+		var saved record
+		if err := json.Unmarshal(data, &saved); err != nil {
 			return nil, err
 		}
-		c := manifest.Context
+		c := saved.Context
 		if c.Version != FormatVersion || c.LogicalRoot != r || e.Name() != c.ID+".json" || !validID(c.ID) || !validOwner(c.Owner) {
 			return nil, errors.New("invalid current-format worktree manifest")
 		}
@@ -126,56 +127,23 @@ func Open(root, store string, options Options) (*Service, error) {
 		if c.Mode == Isolated && c.Root != want {
 			return nil, errors.New("manifest checkout ownership mismatch")
 		}
-		if len(c.Baseline) > options.MaxFiles {
-			return nil, errors.New("manifest baseline file budget exceeded")
-		}
-		var total int64
-		for path, f := range c.Baseline {
-			if err := safeRelative(path); err != nil {
-				return nil, err
-			}
-			if f.Type != "file" || f.Hash != hash(f.Data) {
-				return nil, errors.New("invalid baseline identity")
-			}
-			total += int64(len(f.Data))
-			if int64(len(f.Data)) > options.MaxFileBytes || total > options.MaxBytes {
-				return nil, errors.New("manifest baseline byte budget exceeded")
-			}
-		}
-		for path, f := range c.ArchivedResult {
-			if err := safeRelative(path); err != nil {
-				return nil, err
-			}
-			if f.Type != "file" || f.Hash != hash(f.Data) {
-				return nil, errors.New("invalid archived result")
-			}
-			total += int64(len(f.Data))
-			if int64(len(f.Data)) > options.MaxFileBytes || total > options.MaxBytes*2 {
-				return nil, errors.New("archive byte budget exceeded")
-			}
-		}
-		for path, revision := range c.DocumentRevisions {
-			if err := safeRelative(path); err != nil {
-				return nil, err
-			}
-			if revision == 0 {
-				return nil, errors.New("invalid accepted document revision")
-			}
-		}
 		for _, pin := range c.Pins {
 			if !validOwner(pin) {
 				return nil, errors.New("invalid pin identity")
 			}
 		}
 		if c.Investigation != nil {
-			if err := s.openInvestigation(&c, manifest.ResultDigest); err != nil {
+			if saved.Files != "" || saved.Result != "" {
+				return nil, errors.New("invalid Plan investigation manifest")
+			}
+			if err := s.openInvestigation(&c, saved.ResultDigest); err != nil {
 				return nil, err
 			}
-		} else if manifest.ResultDigest != "" {
-			return nil, errors.New("unexpected Plan investigation evidence reference")
+		} else if err := s.openEvidence(saved); err != nil {
+			return nil, err
 		}
 		s.contexts[c.ID] = c
-		s.sizes[c.ID] = fi.Size()
+		s.sizes[c.ID] = fi.Size() + s.evidence[c.ID].bytes
 	}
 	investigations := map[struct {
 		Investigation
@@ -331,35 +299,7 @@ func (s *Service) save(c Context) error {
 	if c.Investigation != nil {
 		return s.saveInvestigation(c)
 	}
-	if err := os.MkdirAll(s.store, 0700); err != nil {
-		return err
-	}
-	data, err := json.Marshal(c)
-	if err != nil {
-		return err
-	}
-	if c.Removed && (len(c.Baseline) != 0 || len(c.ArchivedResult) != 0) {
-		// Keep undo evidence on disk, not in every live inventory/request. The
-		// compact ledger remains inspectable; full archive loads only on demand.
-		archiveDir := filepath.Join(s.store, "archive")
-		if err := os.MkdirAll(archiveDir, 0700); err != nil {
-			return err
-		}
-		if err := fileio.WriteAtomicChecked(filepath.Join(archiveDir, c.ID+".json"), data, 0600, nil); err != nil {
-			return err
-		}
-		c.Baseline, c.ArchivedResult, c.DocumentRevisions = nil, nil, nil
-		data, err = json.Marshal(c)
-		if err != nil {
-			return err
-		}
-	}
-	if err := fileio.WriteAtomicChecked(s.manifestPath(c.ID), data, 0600, nil); err != nil {
-		return err
-	}
-	s.contexts[c.ID] = c
-	s.sizes[c.ID] = int64(len(data))
-	return nil
+	return s.saveExecution(c)
 }
 
 func clone[T any](v T) T { data, _ := json.Marshal(v); var c T; _ = json.Unmarshal(data, &c); return c }
@@ -378,7 +318,7 @@ func (s *Service) Inspect(id string) (Context, error) {
 		return s.inspectInvestigation(c, resultDigest)
 	}
 	defer s.mu.Unlock()
-	if c.Removed && len(c.Baseline) == 0 {
+	if c.Removed {
 		data, err := os.ReadFile(filepath.Join(s.store, "archive", c.ID+".json"))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return Context{}, err
@@ -395,7 +335,13 @@ func (s *Service) Inspect(id string) (Context, error) {
 			return archived, nil
 		}
 	}
-	return clone(c), nil
+	full, err := s.loaded(c)
+	if err != nil {
+		return Context{}, err
+	}
+	full.Pins = slices.Clone(full.Pins)
+	full.ArchivedResult, err = s.loadedResult(id)
+	return full, err
 }
 
 func sameInvestigation(a, b *Investigation) bool {
@@ -537,9 +483,6 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 		sourceRoot, source = c.Root, &c
 		// Parent checkout bytes are authoritative; caller overlays belong only to logical root.
 		req.Documents = nil
-		for path := range c.Baseline {
-			req.IncludeIgnored = append(req.IncludeIgnored, path)
-		}
 	}
 	// Shared execution is a binding, not a new snapshot. A child sharing an
 	// isolated parent pins that existing checkout for its own exact run.
@@ -600,6 +543,15 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 	}
 	if mode == Shared {
 		return shared(reason)
+	}
+	if source != nil {
+		full, err := s.loaded(*source)
+		if err != nil {
+			return Context{}, err
+		}
+		for path := range full.Baseline {
+			req.IncludeIgnored = append(req.IncludeIgnored, path)
+		}
 	}
 	if err := s.rejectAppliedFilters(ctx, sourceRoot, req.IncludeIgnored); err != nil {
 		return Context{}, err
@@ -704,7 +656,7 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 		if c.Investigation != nil {
 			return compactContext(c)
 		}
-		return clone(c)
+		return c
 	}
 	if mode == Isolated {
 		if err := os.MkdirAll(filepath.Dir(c.Root), 0700); err != nil {
@@ -766,7 +718,7 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 	if ready.Investigation != nil {
 		return compactContext(ready), nil
 	}
-	return clone(ready), nil
+	return ready, nil
 }
 
 func investigationBaselineDigest(c Context) string {

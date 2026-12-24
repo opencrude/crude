@@ -72,19 +72,18 @@ type Screen struct {
 	mode      mode
 	collapsed map[string]bool // cells whose outputs are hidden
 	stale     map[string]bool // cells whose outputs belong to older source
+	hovered   string          // the cell whose Run is under the pointer
 	clipboard []cellCopy
 	deleted   []deletedCell // cells that z restores, newest last
 	pending   string        // first key of a two-key command (d d, i i, 0 0)
-	confirm   bool          // the restart confirmation is shown
-	// confirmRunAll reports that the confirmation is for Restart and run
-	// all; runAfterRestart runs every cell when the restart is done.
-	confirmRunAll   bool
+	// confirmRestart asks the person before a restart (SetRestartHandler);
+	// runAfterRestart runs every cell when the restart is done.
+	confirmRestart  func(runAll bool, restart func())
 	runAfterRestart bool
 	lineNumbers     bool            // code cells show line numbers
 	inputHidden     map[string]bool // cells whose source shows as one line
 	popup           *ui.WindowFrame
-	commands        *ui.List
-	commandsOpen    bool
+	find            notebookFind
 	message         string // the status line under the toolbar
 	detail          string // technical text after message
 	warning         bool   // message is a warning
@@ -169,7 +168,8 @@ type Screen struct {
 	contentX    int
 	contentW    int
 	gutter      int
-	narrow      bool
+	phone       bool // counts sit above code cells, not in a gutter
+	ctx         ui.LayoutContext
 	scroll      *ui.ScrollModel
 	scrollbar   *ui.ScrollbarControl
 	scrollShown bool
@@ -249,11 +249,7 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 	s.chooser.SetActivateAction(chooseKernelAction)
 	s.chooser.SetActivateOnClick(true)
 	s.chooser.SetDefaultRowBackground(ui.ColorPopupBg)
-	s.commands = ui.NewList(ui.NewID(id, "commands"), s.tokens)
-	s.commands.SetActivateAction(chooseCommandAction)
-	s.commands.SetActivateOnClick(true)
-	s.commands.SetDefaultRowBackground(ui.ColorPopupBg)
-	for _, list := range []*ui.List{s.completions, s.commands, s.chooser} {
+	for _, list := range []*ui.List{s.completions, s.chooser} {
 		list.SetFollowPointer(true)
 		list.SetWrap(true)
 	}
@@ -364,7 +360,6 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 	s.completions.SetTokens(tokens)
 	s.chooser.SetTokens(tokens)
-	s.commands.SetTokens(tokens)
 	s.popup.SetTokens(tokens)
 	s.send.SetTokens(tokens)
 	s.field.SetTokens(tokens)
@@ -445,3 +440,6 @@ func (s *Screen) retireSession() {
 	s.k.cancel()
 	s.k = s.newSession(s.k.epoch + 1)
 }
+
+// Tools returns the screen's tool strip.
+func (s *Screen) Tools() *panelchrome.ViewerStrip { return &s.strip }

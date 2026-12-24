@@ -266,15 +266,101 @@ type recoveryListEntry struct {
 	list    storedList
 }
 
-var recoveryLists = newByteLRU[recoveryListKey, recoveryListEntry](messageCacheBytes)
+var recoveryLists = newRecoveryListMemory(messageCacheBytes)
 
-// A publication can share the active array the context cache already owns.
-// Standalone checkpoint lists and lists returned to callers must be copied.
-func rememberRecoveryList(key recoveryListKey, entry recoveryListEntry, owned bool) {
+// recoveryListMemory remembers what lists store. A run holds the messages of
+// its own lists while it is unfinished, so remembering those adds only their
+// slices and no byte limit applies. With the limit, each round of a run
+// longer than it encoded the whole history again and compared it with every
+// stored row: 250 ms a round at 166 MB. The lists of finished runs share one
+// bound, for the next run of the same agent.
+type recoveryListMemory struct {
+	mu       sync.Mutex
+	running  map[recoveryListKey]runningRecoveryList
+	finished *byteLRU[recoveryListKey, recoveryListEntry]
+}
+
+type runningRecoveryList struct {
+	incidentID string
+	entry      recoveryListEntry
+}
+
+func newRecoveryListMemory(limit int) *recoveryListMemory {
+	return &recoveryListMemory{running: make(map[recoveryListKey]runningRecoveryList), finished: newByteLRU[recoveryListKey, recoveryListEntry](limit)}
+}
+
+func (m *recoveryListMemory) get(key recoveryListKey) (recoveryListEntry, bool) {
+	m.mu.Lock()
+	running, ok := m.running[key]
+	m.mu.Unlock()
+	if ok {
+		return running.entry, true
+	}
+	return m.finished.get(key)
+}
+
+// remember records a list that unfinished incident incidentID now stores, or
+// a finished one when it is empty. A publication can share the active array
+// the context cache already owns. Standalone checkpoint lists and lists
+// returned to callers must be copied.
+func (m *recoveryListMemory) remember(key recoveryListKey, entry recoveryListEntry, incidentID string, owned bool) {
 	if !owned {
 		entry.list.messages = append([]provider.ChatMessage(nil), entry.list.messages...)
 	}
-	recoveryLists.put(key, entry, approxMessagesBytes(entry.list.messages))
+	m.mu.Lock()
+	if incidentID != "" {
+		m.running[key] = runningRecoveryList{incidentID, entry}
+	} else {
+		delete(m.running, key)
+	}
+	m.mu.Unlock()
+	if incidentID != "" {
+		m.finished.drop(func(old recoveryListKey) bool { return old == key })
+		return
+	}
+	m.finished.put(key, entry, approxMessagesBytes(entry.list.messages))
+}
+
+// finish puts the lists of an incident that ended under the byte limit.
+func (m *recoveryListMemory) finish(db *sql.DB, incidentID string) {
+	ended := make(map[recoveryListKey]recoveryListEntry)
+	m.mu.Lock()
+	for key, list := range m.running {
+		if key.db == db && list.incidentID == incidentID {
+			ended[key] = list.entry
+			delete(m.running, key)
+		}
+	}
+	m.mu.Unlock()
+	for key, entry := range ended {
+		m.finished.put(key, entry, approxMessagesBytes(entry.list.messages))
+	}
+}
+
+// prime records a list read from the database unless a checkpoint already
+// recorded the same version or a later one.
+func (m *recoveryListMemory) prime(key recoveryListKey, entry recoveryListEntry) {
+	m.mu.Lock()
+	running, ok := m.running[key]
+	m.mu.Unlock()
+	if ok && running.entry.version >= entry.version {
+		return
+	}
+	m.finished.putIf(key, entry, approxMessagesBytes(entry.list.messages), func(present recoveryListEntry) bool {
+		return present.version >= entry.version
+	})
+}
+
+// forget drops the lists of a database.
+func (m *recoveryListMemory) forget(db *sql.DB) {
+	m.mu.Lock()
+	for key := range m.running {
+		if key.db == db {
+			delete(m.running, key)
+		}
+	}
+	m.mu.Unlock()
+	m.finished.drop(func(key recoveryListKey) bool { return key.db == db })
 }
 
 // recoveryListRef is the list and version that hold one field of an
@@ -418,7 +504,7 @@ func planStoredListWriteTx(tx *sql.Tx, target recoveryListTarget, next []provide
 // the incident's reference own moves to; the caller has stored the
 // incident's base. An unchanged list keeps its version. The returned function
 // records the written list once the transaction commits.
-func writeRecoveryListTx(tx *sql.Tx, db *sql.DB, incidentID, agentID, field string, own recoveryListRef, target recoveryListTarget, storedRows int, write listWrite, owned bool) (func(), error) {
+func writeRecoveryListTx(tx *sql.Tx, db *sql.DB, incidentID, agentID, field string, own recoveryListRef, target recoveryListTarget, storedRows int, write listWrite, owned, running bool) (func(), error) {
 	listID, version := target.listID, target.version
 	changed := listID == 0 || write.changesTail(storedRows)
 	if changed {
@@ -445,18 +531,31 @@ func writeRecoveryListTx(tx *sql.Tx, db *sql.DB, incidentID, agentID, field stri
 			}
 		}
 	}
+	key := recoveryListKey{db, listID}
+	holder := ""
+	if running {
+		holder = incidentID
+	}
+	// An unchanged list still changes hands: to the run that holds it now, or
+	// to the finished ones when the run ends.
+	keep := func() {
+		if known, ok := recoveryLists.get(key); ok && known.version == version {
+			recoveryLists.remember(key, known, holder, true)
+		}
+	}
 	if !changed && own.listID == listID && own.version == version {
-		return func() {}, nil
+		return keep, nil
 	}
 	if _, err := tx.Exec(`INSERT INTO agent_recovery_lists(incident_id,field,list_id,version) VALUES(?,?,?,?)
 		ON CONFLICT(incident_id,field) DO UPDATE SET list_id=excluded.list_id,version=excluded.version`, incidentID, field, listID, version); err != nil {
 		return nil, err
 	}
 	if !changed {
-		return func() {}, nil
+		return keep, nil
 	}
-	key := recoveryListKey{db, listID}
-	return func() { rememberRecoveryList(key, recoveryListEntry{version: version, list: write.result}, owned) }, nil
+	return func() {
+		recoveryLists.remember(key, recoveryListEntry{version: version, list: write.result}, holder, owned)
+	}, nil
 }
 
 // errRecoveryListReplaced reports an incident whose list a later run of its
@@ -481,7 +580,7 @@ func loadRecoveryListTx(tx *sql.Tx, db *sql.DB, ref recoveryListRef, field strin
 		return nil, fmt.Errorf("sessiondb: decode recovery %s: %w", field, err)
 	}
 	if ref.listID != 0 {
-		rememberRecoveryList(recoveryListKey{db, ref.listID}, recoveryListEntry{version: ref.version, list: stored}, false)
+		recoveryLists.remember(recoveryListKey{db, ref.listID}, recoveryListEntry{version: ref.version, list: stored}, "", false)
 	}
 	return stored.messages, nil
 }
@@ -609,7 +708,7 @@ func (c *byteLRU[K, V]) drop(match func(K) bool) {
 // them, and would keep a closed session's history in memory.
 func ForgetDatabase(db *sql.DB) {
 	contextCache.drop(func(key contextCacheKey) bool { return key.db == db })
-	recoveryLists.drop(func(key recoveryListKey) bool { return key.db == db })
+	recoveryLists.forget(db)
 }
 
 // PrimeRecoveryArchive learns what the newest recovery archive list of db
@@ -653,10 +752,7 @@ func PrimeRecoveryArchive(ctx context.Context, db *sql.DB, path, agentID string,
 	if err := ctx.Err(); err != nil {
 		return err // the session is closing; its caches are being forgotten
 	}
-	entry := recoveryListEntry{version: target.version, list: storedList{messages: list}}
-	recoveryLists.putIf(key, entry, approxMessagesBytes(list), func(present recoveryListEntry) bool {
-		return present.version >= target.version
-	})
+	recoveryLists.prime(key, recoveryListEntry{version: target.version, list: storedList{messages: list}})
 	return nil
 }
 

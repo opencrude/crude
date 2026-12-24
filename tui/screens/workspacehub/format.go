@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -93,6 +91,7 @@ type pen struct {
 	offset   int // first content row shown
 	viewport int
 	width    int
+	phone    bool
 }
 
 func (p pen) visible(row int) bool { return row >= p.offset && row < p.offset+p.viewport }
@@ -119,6 +118,26 @@ func (p pen) right(col, row, width int, text string, role ui.SemanticColor, attr
 	p.text(col+width-w, row, w, text, role, attr)
 }
 
+// icon paints the picture of a row at col: one glyph, or a large icon on a
+// phone, beside both lines of a row when two is set.
+func (p pen) icon(col, row int, icon ui.ActionIcon, role ui.SemanticColor, two bool) {
+	if p.visible(row) {
+		ui.PaintIcon(p.buf, p.x+col, p.y+row-p.offset, icon.ForFont(p.tokens.NerdFont()), p.tokens.Color(role), p.bg, p.phone, two)
+	}
+}
+
+// lead puts half a row between the title on row and the notes lines below it.
+func (p pen) lead(col, row, notes int) {
+	if p.visible(row) {
+		ui.LeadTitle(p.buf, p.x+col, p.y+row-p.offset, p.x+p.width)
+	}
+	for i := range notes {
+		if p.visible(row + 1 + i) {
+			ui.LeadNote(p.buf, p.x+col, p.y+row+1+i-p.offset, p.x+p.width)
+		}
+	}
+}
+
 func (p pen) glyph(col, row int, glyph rune, role ui.SemanticColor) {
 	if col >= 0 && col < p.width && p.visible(row) {
 		p.buf.Set(p.x+col, p.y+row-p.offset, cell.NewCell(glyph, p.tokens.Color(role), p.bg, 0))
@@ -141,6 +160,7 @@ type pageScroll struct {
 	model *ui.ScrollModel
 	bar   *ui.ScrollbarControl
 	width int
+	phone bool
 }
 
 func newPageScroll(id ui.ComponentID, tokens *ui.TokenSet) pageScroll {
@@ -151,6 +171,7 @@ func newPageScroll(id ui.ComponentID, tokens *ui.TokenSet) pageScroll {
 // layout measures at full width first. Only overflowing pages give a column
 // to the scrollbar. Painting and button placement share the final width.
 func (s *pageScroll) layout(ctx ui.LayoutContext, bounds ui.Rect, height func(int) int) {
+	s.phone = ctx.Phone()
 	offset := s.model.Offset()
 	ui.SyncScrollModel(s.model, height(bounds.W), bounds.H, offset)
 	body := s.bar.LayoutRight(ctx, ui.Rect{W: bounds.W, H: bounds.H}, 0)
@@ -163,7 +184,7 @@ func (s *pageScroll) layout(ctx ui.LayoutContext, bounds ui.Rect, height func(in
 }
 
 func (s pageScroll) pen(buf *surface.CellBuffer, tokens *ui.TokenSet, x, y int) pen {
-	return pen{buf: buf, tokens: tokens, bg: tokens.Color(ui.ColorBg), x: x, y: y, offset: s.model.Offset(), viewport: s.model.Viewport(), width: s.width}
+	return pen{buf: buf, tokens: tokens, bg: tokens.Color(ui.ColorBg), x: x, y: y, offset: s.model.Offset(), viewport: s.model.Viewport(), width: s.width, phone: s.phone}
 }
 
 // placeAction aligns an action with the page edge. A heading can give its
@@ -183,14 +204,11 @@ func (s pageScroll) handle(evt ui.Event) bool {
 	before := s.model.Offset()
 	switch {
 	case evt.Kind == ui.EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			s.model.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			s.model.ScrollBy(3)
-		default:
+		delta := evt.WheelDelta()
+		if delta == 0 {
 			return false
 		}
+		s.model.ScrollBy(delta)
 	case evt.IsKey():
 		switch evt.Key.String() {
 		case "up":

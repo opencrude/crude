@@ -209,7 +209,7 @@ func (m *App) mainPaneBounds() ui.Rect {
 	if m.sidebarHostVisible() {
 		left += m.sidebarPanelWidth() + 1
 	}
-	top := m.shellTopRow()
+	top := m.shellTopRow() + m.phoneFindRows()
 	return ui.Rect{
 		X: left, Y: top, W: max(0, m.width-frame.Right-left),
 		H: max(0, m.height-m.chromeBottomRows()-m.termDockHeightClamped()-top),
@@ -473,6 +473,9 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 			m.configureMarkdown(g, g.view.markdown, ed, editorRect)
 			break
 		}
+		if m.phoneChrome() && editorRect.H > phoneShortGrid {
+			editorRect.Y, editorRect.H = editorRect.Y+1, editorRect.H-1 // the first line does not touch the app bar
+		}
 		g.add(g.view.editor, editorRect)
 		g.editor = g.screen(editorRect)
 	case m.isAgentTabTitle(tab.Title):
@@ -520,11 +523,17 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	}
 	if (node.State == nil || !node.State.Completed) && model != nil && (sess == nil || p.ownsSessionComposer(g.id, sess)) {
 		if phone {
-			inset, inputW = ui.ContentInset(body.W, 1)
+			// The phone composer places its field on the phone margin.
+			inset, inputW = 0, body.W
 		}
 		model.SetPhoneComposer(phone)
 		model.SetInlineSend(!m.compactShell())
 		limit := body.H / 3
+		if phone {
+			// The phone field has four rows of chrome; it grows to six
+			// lines of text, up to half the screen, then scrolls.
+			limit = body.H / 2
+		}
 		if model.SlashActive() && !showDeck {
 			// Let short panes show adjacent commands without crowding a session deck.
 			limit = body.H / 2
@@ -535,7 +544,8 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	// Session decks have one exact owner even when root and child are both
 	// visible. Prefer the focused family member, otherwise its first pane.
 	if showDeck {
-		if panel := proj.deck.Active(); panel != nil && panel.ID == sessionSettingsPanelID && proj.deckFocused && ui.CompactWidth(body.W) {
+		proj.deck.SetPhone(phone)
+		if panel := proj.deck.Active(); panel != nil && panel.PhonePage && (phone || proj.deckFocused && ui.CompactWidth(body.W)) {
 			// A focused settings page takes the narrow pane. Keep the same
 			// composer and transcript owners for Back, Cancel and resize.
 			inputH, deckH = 0, body.H
@@ -573,6 +583,9 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 		v.input.Bind(model)
 		if v.input.SetComposerAction(phone, action, target) {
 			m.rootHost.MarkComponentPaint(v.input.ID())
+		}
+		if v.input.SetAttach(phone && m.viewer.hosted != nil && m.viewer.hosted.CanPickFiles()) {
+			m.rootHost.MarkLayout()
 		}
 		steering, blocking, parked := m.composerRunMode(node)
 		v.input.SetHint(workspace.AgentDisplayLabel(node), steering, blocking || parked && !node.IsOrchestrator(), m.menuShortcut("file.attach"))

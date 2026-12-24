@@ -99,6 +99,9 @@ type Screen struct {
 	formModel *ui.FormModel
 	form      *ui.Form
 	actions   *ui.ActionBar
+	buttons   []ui.ActionBarButton // the commands of the page (setActions)
+	phone     bool                 // SetPhone
+	headingY  int                  // the row of the model columns' headings, or -1
 
 	base      setting.Settings
 	effective setting.Settings
@@ -147,7 +150,7 @@ func New(th *theme.Theme, effective, base setting.Settings, overrides map[string
 	s.modelFilter = ui.NewFilterField(FilterID, s.tokens)
 	s.modelFilter.SetPrompt(ui.SearchGlyphEnd(s.tokens))
 	s.modelFilter.SetPromptPlacement(ui.PromptEnd)
-	s.modelFilter.SetPlaceholder("Filter…")
+	s.modelFilter.SetPlaceholder("Search")
 	s.modelFilter.OnChanged(func(q string) {
 		s.modelQuery = q
 		s.modelList.Selection().ClearSelection()
@@ -261,6 +264,10 @@ func (s *Screen) PreferredHeight(width, maxHeight int) int {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	if s.phone {
+		s.layoutPhone(ctx, r)
+		return
+	}
 	narrow := ui.CompactWidth(r.W)
 	const chrome = 2
 	bodyH := max(1, r.H-chrome)
@@ -300,7 +307,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			available = 1
 		}
 		stride, header := s.modelList.ModelRowLayout(modelW, available, ctx.Touch && maxRows >= 4)
+		s.headingY = -1
 		if header {
+			s.headingY = listY
 			listY++
 		}
 		list := ui.Rect{Y: listY, W: r.W, H: max(0, bodyH-listY)}
@@ -348,10 +357,15 @@ func (s *Screen) layoutTrail(ctx ui.LayoutContext, width int) {
 	s.pickerBreadcrumb.Layout(ctx, ui.Rect{W: width, H: 1})
 }
 
-func (s *Screen) layoutNarrowForm(ctx ui.LayoutContext, r ui.Rect) {
+// shortenActions fits the commands of an agent to a narrow page.
+func (s *Screen) shortenActions() {
 	s.actions.SetLabel("session-settings.role.inherit-main", "From main")
 	s.actions.SetLabel("session-settings.role.inherit-workspace", "From workspace")
-	actions := min(s.actions.PreferredHeightAtWidth(r.W), max(1, r.H-2))
+}
+
+func (s *Screen) layoutNarrowForm(ctx ui.LayoutContext, r ui.Rect) {
+	s.shortenActions()
+	actions := min(s.actions.HeightAt(ctx, r.W, r.H), max(1, r.H-2))
 	s.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-actions), W: r.W, H: actions})
 	height := max(0, r.H-actions)
 	header := 0
@@ -383,7 +397,7 @@ func (s *Screen) InitialFocus() ui.ComponentID {
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
-	if !s.pickerPage() && s.form.Bounds().Y != 2 {
+	if !s.pickerPage() && (s.phone || s.form.Bounds().Y != 2) {
 		return
 	}
 	r := s.Bounds()
@@ -401,8 +415,8 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 		return
 	}
 	s.modelFilter.Paint(buf, x, y, ctx)
-	if headerY := s.modelList.Bounds().Y - 1; s.page == modelPage && headerY > s.modelFilter.Bounds().Y {
-		s.modelList.PaintModelHeader(buf, x, y+headerY)
+	if s.page == modelPage && s.headingY >= 0 {
+		s.modelList.PaintModelHeader(buf, x, y+s.headingY)
 	}
 	s.modelList.Paint(buf, x, y, ctx)
 }
@@ -635,7 +649,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		}
 		msg := SaveAsWorkspaceMsg{Target: s, Settings: s.ToSettings()}
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return msg }, Invalidate: ui.InvalidatePaint}
-	case "session-settings.cancel":
+	case actionCancel:
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "panel.close"}, Cmd: func() tea.Msg { return CancelMsg{Target: s} }, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	case "session-settings.reset":
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ResetMsg{Target: s} }, Invalidate: ui.InvalidatePaint}
@@ -645,7 +659,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		}
 		s.openRoot()
 		return focusFormResult(ui.InvalidateLayout)
-	case "session-settings.role.back":
+	case actionBack:
 		if s.page == agentPage {
 			s.openRoot()
 			return focusFormResult(ui.InvalidateLayout)
@@ -715,13 +729,17 @@ func (s *Screen) openRoot() {
 		if over.Inherit == "main" {
 			inheritedFrom = "main agent"
 		}
-		model.AddField(&ui.FieldState{
+		field := &ui.FieldState{
 			ID: role.Key, Label: role.Name, Type: ui.FieldNav,
 			Columns:       []string{cfg.Model, s.accountLabel(cfg.AccountID)},
 			Target:        "session-settings.role.open",
 			Inherited:     !overridden,
 			InheritedFrom: inheritedFrom,
-		})
+		}
+		if s.phone {
+			phoneSource(field)
+		}
+		model.AddField(field)
 	}
 	names := make([]string, 0, len(s.effective.Agents.AgentProfiles))
 	for name := range s.effective.Agents.AgentProfiles {
@@ -732,12 +750,16 @@ func (s *Screen) openRoot() {
 		key := "profile/" + name
 		cfg := s.roleCategory(key)
 		_, overridden := s.overrides[key]
-		model.AddField(&ui.FieldState{
+		field := &ui.FieldState{
 			ID: key, Label: name, Type: ui.FieldNav,
 			Columns: []string{cfg.Model, s.accountLabel(cfg.AccountID)},
 			Target:  "session-settings.role.open", Inherited: !overridden,
 			InheritedFrom: "workspace",
-		})
+		}
+		if s.phone {
+			phoneSource(field)
+		}
+		model.AddField(field)
 	}
 	model.AddField(ui.SpacerFieldState("roles-gap"))
 	model.AddField(&ui.FieldState{
@@ -745,29 +767,29 @@ func (s *Screen) openRoot() {
 		Value: ui.StringValue(s.effective.SessionMainAgent), Description: s.mainAgentLabel(), Columns: []string{s.mainAgentLabel()},
 		Target: "session-settings.agent.open",
 	})
-	multi := ui.BoolFieldState(fieldMultiAgent, "Multi Agent", s.effective.Agents.Enabled,
-		"Allow delegation to other agents.")
+	multi := ui.BoolFieldState(fieldMultiAgent, "Use sub-agents", s.effective.Agents.Enabled,
+		"This agent can give parts of its work to others.")
 	// Match the first value column of the existing compact agent table.
 	if s.effective.SessionMultiAgent == nil {
 		multi.Inherited = true
 		multi.InheritedFrom = "workspace"
 	}
 	model.AddField(multi)
-	memory := ui.BoolFieldState(fieldMemory, "Memory", s.memoryEnabled(), "Use workspace memory and save prompts to history. Off keeps the conversation only.")
+	memory := ui.BoolFieldState(fieldMemory, "Memory", s.memoryEnabled(), "Agents use and add to the memories of the workspace, and Crude keeps your prompts. Off keeps only the chat.")
 	if s.incognito {
 		memory.Disabled = true
 		memory.Description = "Incognito keeps memory and saved prompts off."
 	}
 	model.AddField(memory)
 	code := ui.BoolFieldState(fieldCodeIntelligence, "Code Intelligence", s.codeIntelligenceEnabled(),
-		"Let agents ask language servers for diagnostics, definitions and references.")
+		"Agents can ask the language tools for errors, definitions and references.")
 	if s.effective.SessionCodeIntelligence == nil {
 		code.Inherited = true
 		code.InheritedFrom = "workspace"
 	}
 	model.AddField(code)
-	limit := ui.TextFieldState(fieldMaxSubAgents, "Concurrent sub-agents", strconv.Itoa(s.maxSubAgents()),
-		"How many sub-agents this session may run at once; more wait for a free slot.")
+	limit := ui.TextFieldState(fieldMaxSubAgents, "Sub-agents at once", strconv.Itoa(s.maxSubAgents()),
+		"More of them wait for a free place.")
 	limit.Numeric = true
 	limit.Validator = func(v ui.FieldValue) []string {
 		value, err := strconv.Atoi(strings.TrimSpace(v.String()))
@@ -786,7 +808,7 @@ func (s *Screen) openRoot() {
 	if from != "" && ui.CompactWidth(s.Bounds().W) {
 		s.form.FocusField(from)
 	}
-	s.actions = s.rootActions()
+	s.setActions(rootActions()...)
 	s.actions.SetEnabled("session-settings.save-workspace", s.effective.SessionMainAgent == "")
 }
 
@@ -833,14 +855,14 @@ func (s *Screen) mainAgentLabel() string {
 	return strings.TrimPrefix(id, "profile/") + " (unavailable)"
 }
 
-func (s *Screen) rootActions() *ui.ActionBar {
-	return ui.NewDockedActionBar(ActionsID, s.tokens,
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "save"), Label: "Save", Action: "session-settings.save", Variant: ui.VariantPrimary, Enabled: true},
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: "session-settings.cancel", Variant: ui.VariantSecondary, Enabled: true},
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "reset"), Label: "Reset", Action: "session-settings.reset", Variant: ui.VariantDanger, Enabled: true},
+func rootActions() []ui.ActionBarButton {
+	return []ui.ActionBarButton{
+		{ID: ui.NewID(ActionsID, "save"), Label: "Save", Action: "session-settings.save", Variant: ui.VariantPrimary, Enabled: true},
+		{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: actionCancel, Variant: ui.VariantSecondary, Enabled: true},
+		{ID: ui.NewID(ActionsID, "reset"), Label: "Reset", Action: "session-settings.reset", Variant: ui.VariantDanger, Enabled: true},
 		// Least common action sits last so it never crowds Save/Cancel/Reset.
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "save-workspace"), Label: "Save as workspace", Action: "session-settings.save-workspace", Variant: ui.VariantSecondary, Enabled: true},
-	)
+		{ID: ui.NewID(ActionsID, "save-workspace"), Label: "Save as workspace", Action: "session-settings.save-workspace", Variant: ui.VariantSecondary, Enabled: true},
+	}
 }
 
 func (s *Screen) openRole(role string) {
@@ -894,7 +916,7 @@ func (s *Screen) openRole(role string) {
 	current := s.overrides[key].ServiceTier
 	choices, sends := provider.SpeedChoices(native, known, current)
 	speed := ui.SegmentedFieldState(fieldServiceTier, "Speed", ui.SpeedOptions(inherit, choices, current, sends), current,
-		"Fast and Ultrafast may cost more. Flex is slower and cheaper.")
+		"Fast and Ultrafast cost more. Flex is slower and cheaper.")
 	if speed.Value.String() == "" {
 		speed.Inherited = true
 		speed.InheritedFrom = "workspace"
@@ -902,7 +924,7 @@ func (s *Screen) openRole(role string) {
 	model.AddField(speed)
 	localCompaction := s.overrides[key].ContextCompactionPercent
 	compactionField := ui.CompactionFieldState(fieldContextCompaction, localCompaction,
-		"Enter Auto, a percent, or 0 for Off. Clear the field to inherit.")
+		"A summary replaces old text at this size. Enter Auto or a percent. 0 is off.")
 	if localCompaction == nil {
 		inherited := setting.FormatCompactionChoice(cfg.ContextCompactionPercent)
 		switch inherited {
@@ -918,7 +940,7 @@ func (s *Screen) openRole(role string) {
 	if cfg.ContextRetentionTokens != nil {
 		retentionText = strconv.Itoa(*cfg.ContextRetentionTokens)
 	}
-	retentionField := ui.TextFieldState(fieldContextRetention, "Keep older input", retentionText, "Blank is Auto: older requests kept up to the checkpoint's size.")
+	retentionField := ui.TextFieldState(fieldContextRetention, "Keep word for word", retentionText, "How much old text a summary keeps as it was. Empty keeps what fits.")
 	retentionField.Numeric, retentionField.Unit, retentionField.Placeholder = true, "tokens", "Auto"
 	retentionField.Validator = func(value ui.FieldValue) []string {
 		trimmed := strings.TrimSpace(value.String())
@@ -945,7 +967,7 @@ func (s *Screen) openRole(role string) {
 	}
 	buttons := []ui.ActionBarButton{
 		{ID: ui.NewID(ActionsID, "apply"), Label: "Apply", Action: "session-settings.role.apply", Variant: ui.VariantPrimary, Enabled: true},
-		{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "session-settings.role.back", Variant: ui.VariantSecondary, Enabled: true},
+		{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: actionBack, Variant: ui.VariantSecondary, Enabled: true},
 	}
 	// The main agent is the source of "inherit from main"; it cannot inherit
 	// from itself, so that button only appears on the other roles. Both
@@ -959,7 +981,7 @@ func (s *Screen) openRole(role string) {
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "inherit-workspace"), Label: "Inherit from workspace", Action: "session-settings.role.inherit-workspace", Variant: ui.VariantSecondary, Enabled: true, KeepWithNext: true})
 	}
 	buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "reset-workspace"), Label: "Reset", Action: "session-settings.role.reset-workspace", Variant: ui.VariantDanger, Enabled: true})
-	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
+	s.setActions(buttons...)
 }
 
 func (s *Screen) cancelOrBack() ui.EventResult {
@@ -1024,15 +1046,13 @@ func (s *Screen) openModelPicker() tea.Cmd {
 	s.modelQuery = ""
 	if s.modelFilter != nil {
 		s.modelFilter.SetValue("")
-		s.modelFilter.SetPlaceholder("Filter models…")
+		s.modelFilter.SetPlaceholder("Search models")
 	}
 	if s.modelList != nil {
 		s.modelList.SetActivateAction("session-settings.model.select")
 	}
 	s.syncPickerList()
-	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens,
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "session-settings.role.back", Variant: ui.VariantSecondary, Enabled: true},
-	)
+	s.setActions(ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: actionBack, Variant: ui.VariantSecondary, Enabled: true})
 	return s.fetchModelsCmd()
 }
 
@@ -1045,15 +1065,13 @@ func (s *Screen) openProviderPicker() tea.Cmd {
 	s.modelQuery = ""
 	if s.modelFilter != nil {
 		s.modelFilter.SetValue("")
-		s.modelFilter.SetPlaceholder("Filter accounts…")
+		s.modelFilter.SetPlaceholder("Search accounts")
 	}
 	if s.modelList != nil {
 		s.modelList.SetActivateAction("session-settings.provider.select")
 	}
 	s.syncPickerList()
-	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens,
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "session-settings.role.back", Variant: ui.VariantSecondary, Enabled: true},
-	)
+	s.setActions(ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: actionBack, Variant: ui.VariantSecondary, Enabled: true})
 	return nil
 }
 
@@ -1062,12 +1080,10 @@ func (s *Screen) openAgentPicker() {
 	s.page, s.role, s.modelQuery = agentPage, "", ""
 	s.filterEditing = false
 	s.modelFilter.SetValue("")
-	s.modelFilter.SetPlaceholder("Filter agents…")
+	s.modelFilter.SetPlaceholder("Search agents")
 	s.modelList.SetActivateAction("session-settings.agent.select")
 	s.syncPickerList()
-	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens,
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: "session-settings.role.back", Variant: ui.VariantSecondary, Enabled: true},
-	)
+	s.setActions(ui.ActionBarButton{ID: ui.NewID(ActionsID, "back"), Label: "Back", Action: actionBack, Variant: ui.VariantSecondary, Enabled: true})
 }
 
 func (s *Screen) fetchModelsCmd() tea.Cmd {
@@ -1187,6 +1203,16 @@ func (s *Screen) syncProviderList() {
 }
 
 func (s *Screen) setPickerItems(fieldID string, items []ui.ListItem) {
+	saved := -1
+	if current := s.savedChoice(fieldID); current != "" {
+		saved = slices.IndexFunc(items, func(item ui.ListItem) bool { return item.ID == current })
+	}
+	if s.phone && saved >= 0 {
+		items[saved].Active = true
+		if fieldID != fieldModel { // the end of a model's row has its prices
+			items[saved].Trailing = ui.RowBadges{ui.CheckIcon.ForFont(s.tokens.NerdFont())}
+		}
+	}
 	// Opening the picker shows the saved value. A search starts at the
 	// first match and later catalog updates keep the user's position.
 	if s.modelQuery != "" {
@@ -1194,25 +1220,28 @@ func (s *Screen) setPickerItems(fieldID string, items []ui.ListItem) {
 		return
 	}
 	s.modelList.SetItems(items)
+	if saved >= 0 {
+		s.modelList.SelectIndex(saved)
+	}
+}
+
+// savedChoice is the identity of the choice that a picker's field holds.
+func (s *Screen) savedChoice(fieldID string) string {
 	if s.formModel == nil {
-		return
+		return ""
 	}
 	field := s.formModel.Field(fieldID)
 	if field == nil {
-		return
+		return ""
 	}
 	current := field.Value.String()
 	if fieldID == fieldMainAgent && current == "" {
-		current = "default"
-	} else if current == "" {
-		current = field.Description
+		return "default"
 	}
-	for i, item := range items {
-		if item.ID == current {
-			s.modelList.SelectIndex(i)
-			return
-		}
+	if current == "" {
+		return field.Description
 	}
+	return current
 }
 
 func (s *Screen) commitModelSelection() {

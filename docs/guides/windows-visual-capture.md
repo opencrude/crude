@@ -191,7 +191,7 @@ with `quit:F9`, and run the desktop and compact captures one at a time.
 For Language Tools actions, use a viewmodel test binary with
 `CRUDE_VISUAL_LANGUAGE_TOOL_ACTIONS=1` and
 `-test.run=^TestLanguageToolActionsVisualAcceptance$`. Use F4 to check that
-the collection has no Workspace servers or Server limit button and to focus
+the collection has no Workspace servers or Tools at once limit button and to focus
 the tools. Press Shift+F10 to open the selected suggestion's menu and Enter to
 choose Remove. This suggestion has no installed program. Use F5 to check
 the removal and recovery instructions, then Enter to open the
@@ -415,7 +415,7 @@ Use the native viewmodel test binary with
 `CRUDE_GIT_CHANGES_VISUAL=layout` and a new `CRUDE_CAPTURE_EVIDENCE` path.
 Capture at 156×39 and 76×26, one at a time. The fixture writes `changes-ready`
 and the click cells. Repeat with `CRUDE_GIT_CHANGES_VISUAL=stage`: click
-**Select all**, then clear it, check `other.txt`, and click **Stage selected**.
+**Select all**, then clear it, check `other.txt`, and click **Stage 1**.
 Capture the full, partial and staged states. `quit:F12` checks the real Git
 index after exit: `other.txt` joined `staged.txt`; the other files did not.
 
@@ -430,7 +430,7 @@ For grouped Changes, run `TestGitAllChangesVisual` with
 `CRUDE_VISUAL_GIT_ALL_CHANGES=1` at 135×36 and 50×22. Wait for the three
 disposable repositories. Press Esc to stay in restricted mode if asked.
 Check the `api` group, tap its name to fold it, then check `docs`. Use
-**Stage selected** (**Stage** on a phone). The six files join the one
+**Stage 6** (**Stage** on a phone). The six files join the one
 already staged in `web`. The Commit button now shows seven files in three
 repositories. Quit with `quit:F9`. The connected test also checks the
 indexes, the reviewed discard, the commits and the unselected work.
@@ -507,7 +507,7 @@ Build the native viewmodel test binary. Set `CRUDE_BIN` to that binary,
 `CRUDE_VISUAL_SESSION_MEMORY=1`. Capture at 132×34 and 76×24, one window at a
 time. Press Return to open the disposable folder in restricted mode. Press
 Down seven times, then Left. Capture the form with **Memory** set to **Off**.
-The desktop form must show the plain number beside **Concurrent sub-agents**.
+The desktop form must show the plain number beside **Sub-agents at once**.
 Use `quit:F9` to assert that the control and the painted frame both show Off.
 The connected session test covers saving, reopening and publication to another
 shell separately.

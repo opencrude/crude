@@ -21,6 +21,12 @@ func AskSolve(label string) string {
 	return "Solve " + label + ". Write the worked solution on the page."
 }
 
+// AskSelectedText is the attachment for text that the user selected in a file
+// or a window, named by from.
+func AskSelectedText(from, text string) string {
+	return "Selected in " + from + ".\n\n" + text
+}
+
 // AskPageText is the attachment for text that the user selected on a page.
 // area is its left, top, right and bottom in points.
 func AskPageText(path string, page int, area [4]float64, text string) string {

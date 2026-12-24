@@ -248,6 +248,9 @@ type Screen struct {
 	actionConfig    string
 	focus           func(ui.ComponentID)
 	selected        map[string]bool
+	// phone lays the picker out for a finger (layoutPhone): the search bar,
+	// one touch target per folder and the decisions as touch buttons.
+	phone bool
 }
 
 type pickerFilter struct {
@@ -262,6 +265,7 @@ type pickerTree struct {
 	tree          *ui.Tree
 	lastClickNode *filetree.TreeNode
 	lastClickAt   time.Time
+	wheel         ui.WheelRest
 }
 
 type breadcrumbPart struct {
@@ -779,7 +783,19 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	// Saving keeps its form layout; browsing gets the phone layout.
+	if phone := ctx.Phone() && s.mode != ModeSaveFile; phone != s.phone {
+		s.phone = phone
+		s.rebuildTree()
+	}
+	if s.tree != nil {
+		s.tree.tree.SetPitch(s.pitch())
+	}
 	s.saveStatus.Layout(ctx, ui.Rect{})
+	if s.phone {
+		s.layoutPhone(ctx, r)
+		return
+	}
 	s.actions.SetShowRule(s.mode == ModeSaveFile || s.mode == ModeFolder && !s.creating && r.H >= 7)
 	inset := 0
 	if s.mode == ModeFolder && r.W >= 32 {
@@ -829,6 +845,67 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.creating && treeH > 0 {
 		s.layoutFolderDraft(ctx, content)
 	}
+}
+
+// pitch is the rows one folder or file takes: a touch target on a phone.
+func (s *Screen) pitch() int {
+	if s.phone {
+		return ui.PhoneTargetRows
+	}
+	return 1
+}
+
+// layoutPhone places the picker for a finger, top down: the path, the
+// search bar, the folders as touch rows, then the decisions as touch
+// buttons on the bottom margin. Places, Sort and New folder are in the
+// list's menu (a long press), as every phone list keeps them. The sheet
+// that shows the picker gives it the phone margins.
+func (s *Screen) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
+	m := 0
+	w := r.W
+	s.actions.SetShowRule(false)
+	actionH := 0
+	if !s.creating {
+		actionH = min(r.H, s.actions.HeightAt(ctx, w, r.H))
+	}
+	bottom := max(0, r.H-actionH-1) // a blank row below the buttons
+	content := ui.Rect{W: r.W, H: bottom}
+	s.folderName.Layout(ctx, ui.Rect{})
+	s.saveForm.Layout(ctx, ui.Rect{})
+	for _, c := range []ui.Component{s.newFolder, s.sort, s.drives, s.driveScroll, s.locationDivider} {
+		c.Layout(ctx, ui.Rect{})
+	}
+	s.breadcrumb.Layout(ctx, pickerRect(content, m, 1, w, 1))
+	s.filter.Layout(ctx, pickerRect(content, m, 3, w, ui.PhoneTargetRows))
+	treeY := 3 + ui.PhoneTargetRows + 1
+	reserved := 0
+	if s.creating && (s.createPending || s.errText != "") {
+		reserved = 1
+		s.saveStatus.Layout(ctx, pickerRect(content, m, content.H-1, w, 1))
+	}
+	treeH := max(0, content.H-treeY-reserved)
+	if s.model != nil {
+		s.model.Update(filetree.TreeHeightMsg{Height: max(1, treeH/ui.PhoneTargetRows)})
+	}
+	if s.tree != nil {
+		s.tree.sync()
+	}
+	barW := 0
+	if !s.creating && s.scrollbar.NeededForViewport(treeH/ui.PhoneTargetRows) {
+		barW = ui.ScrollbarWidth
+	}
+	// The row painter keeps a margin at the end of each row for the
+	// scrollbar.
+	s.tree.Layout(ctx, pickerRect(content, m, treeY, r.W-m, treeH))
+	s.scrollbar.Layout(ctx, pickerRect(content, r.W-barW, treeY, barW, treeH))
+	if s.creating {
+		s.actions.Layout(ctx, ui.Rect{})
+		if treeH > 0 {
+			s.layoutFolderDraft(ctx, content)
+		}
+		return
+	}
+	s.actions.Layout(ctx, pickerRect(r, m, bottom, w, actionH))
 }
 
 // pickerRect clamps child geometry to the picker's actual parent-local bounds.
@@ -1213,6 +1290,7 @@ func (s *Screen) rebuildTree() {
 	cfg.ShowDiagnostics = false
 	cfg.Background = s.tokens.Color(ui.ColorPopupBg)
 	cfg.BackgroundSet = true
+	cfg.Phone = s.phone
 	var icons *filetree.IconResolver
 	if s.model != nil {
 		icons = s.model.IconResolver()
@@ -1775,7 +1853,7 @@ func (p *pickerTree) sync() {
 		p.tree.ClearSelection()
 	}
 	p.tree.SyncHover(model.Hover.Index)
-	filetree.SyncScrollModel(model, p.tree.Scroll(), p.Bounds().H)
+	filetree.SyncScrollModel(model, p.tree.Scroll(), p.Bounds().H/p.tree.Pitch())
 	if p.owner.creating {
 		p.tree.Scroll().SetContent(len(p.tree.Items()))
 		p.tree.Scroll().EnsureVisible(p.owner.createRow)
@@ -1908,11 +1986,22 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return p.owner.filter.Handle(ui.EventContext{Focused: true}, evt)
 		}
 	}
+	// A phone row is one touch target over all its rows: the model counts
+	// items.
+	row := ctx.LocalY / p.tree.Pitch()
+	if p.owner.phone && evt.Kind == ui.EventMouseRelease {
+		return ui.EventResult{Handled: true} // the press already acted
+	}
 	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
 		node := p.nodeAt(ctx.LocalY)
+		if p.owner.phone && node != nil && node.IsDir {
+			// A phone goes into the folder, as phone file choosers do; the
+			// path above the list goes back.
+			return p.owner.navigate(node.Path)
+		}
 		if node != nil && !node.IsDir && p.owner.mode == ModeOpenFile && evt.MouseClick.Mod.Contains(tea.ModCtrl) {
 			p.lastClickNode = nil
-			p.owner.model.SetCursorIndex(p.owner.model.ScrollOffset() + ctx.LocalY)
+			p.owner.model.SetCursorIndex(p.owner.model.ScrollOffset() + row)
 			p.owner.toggleMark(node.Path)
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 		}
@@ -1935,14 +2024,18 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		if node != nil && !node.IsDir && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile) {
 			p.owner.nextIntent()
-			p.owner.model.SetCursorIndex(p.owner.model.ScrollOffset() + ctx.LocalY)
+			p.owner.model.SetCursorIndex(p.owner.model.ScrollOffset() + row)
 			p.owner.sync()
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
 	}
-	localY := ctx.LocalY
+	if evt.Kind == ui.EventMouseWheel {
+		p.owner.model.ScrollBy(p.wheel.Items(evt, p.tree.Pitch()))
+		p.owner.sync()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	}
 	before, sequence := p.owner.model.CursorIndex(), p.owner.intentSeq
-	cmd := p.owner.model.Update(filetree.TreeMouseMsg{Mouse: pickerMouseMessage(evt, localY)})
+	cmd := p.owner.model.Update(filetree.TreeMouseMsg{Mouse: pickerMouseMessage(evt, row)})
 	if before != p.owner.model.CursorIndex() && sequence == p.owner.intentSeq {
 		p.owner.nextIntent()
 	}
@@ -1954,7 +2047,7 @@ func (p *pickerTree) nodeAt(localY int) *filetree.TreeNode {
 	if p == nil || p.owner == nil || p.owner.model == nil {
 		return nil
 	}
-	idx := p.owner.model.ScrollOffset() + localY
+	idx := p.owner.model.ScrollOffset() + localY/p.tree.Pitch()
 	if localY < 0 || localY >= p.Bounds().H {
 		return nil
 	}
@@ -1980,10 +2073,6 @@ func pickerMouseMessage(evt ui.Event, y int) tea.Msg {
 		return m
 	case ui.EventMouseRelease:
 		m := evt.MouseRelease
-		m.Y = y
-		return m
-	case ui.EventMouseWheel:
-		m := evt.MouseWheel
 		m.Y = y
 		return m
 	default:

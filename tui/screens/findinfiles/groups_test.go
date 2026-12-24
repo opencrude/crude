@@ -54,7 +54,7 @@ func TestGroupedResultsBuildHeadersWithCounts(t *testing.T) {
 	}
 	aRow := ""
 	for row := range strings.SplitSeq(painted, "\n") {
-		if strings.Contains(row, "a.go") && !strings.Contains(row, ":") {
+		if strings.Contains(row, "a.go") {
 			aRow = row
 			break
 		}
@@ -65,10 +65,10 @@ func TestGroupedResultsBuildHeadersWithCounts(t *testing.T) {
 	if !strings.Contains(aRow, "2") {
 		t.Fatalf("a.go header should show match count 2: %q", aRow)
 	}
-	if !strings.Contains(painted, "4: needle first") {
+	if !strings.Contains(painted, "4  needle first") {
 		t.Fatalf("match rows should show line numbers and text:\n%s", painted)
 	}
-	if !strings.Contains(painted, "9: needle second") {
+	if !strings.Contains(painted, "9  needle second") {
 		t.Fatalf("indented match text should be trimmed:\n%s", painted)
 	}
 }
@@ -128,8 +128,10 @@ func TestGroupCollapseExpandWithKeyboard(t *testing.T) {
 func TestGroupHeaderClickToggles(t *testing.T) {
 	screen, host := groupedHost(t)
 
-	// List starts at Y=2; the a.go header is its first row.
-	res := host.Handle(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
+	// The a.go header is the first row of the list.
+	host.Layout()
+	y := screen.list.Bounds().Y
+	res := host.Handle(tea.MouseClickMsg{X: 3, Y: y, Button: tea.MouseLeft})
 	if res.Cmd != nil {
 		t.Fatal("header click must not open a result")
 	}
@@ -140,7 +142,7 @@ func TestGroupHeaderClickToggles(t *testing.T) {
 		t.Fatalf("collapsed rows=%d want 3", screen.DisplayRowCount())
 	}
 
-	host.Handle(tea.MouseClickMsg{X: 2, Y: 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseClickMsg{X: 3, Y: y, Button: tea.MouseLeft})
 	if screen.GroupCollapsed("/root/a.go") {
 		t.Fatal("second header click should expand the group")
 	}
@@ -368,7 +370,7 @@ func TestGroupListsExactMatchesBeforeFuzzySuggestions(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 24)
 	host.Paint(buf)
 	painted := bufferText(buf)
-	exact, fuzzy := strings.Index(painted, "3: // console"), strings.Index(painted, "2: ≈")
+	exact, fuzzy := strings.Index(painted, "3  // console"), strings.Index(painted, "2  ≈")
 	if exact < 0 || fuzzy < 0 || exact > fuzzy {
 		t.Fatalf("exact match must be listed before the fuzzy suggestion:\n%s", painted)
 	}

@@ -156,6 +156,9 @@ func (v *View) paintSizedText(buf *surface.CellBuffer, x, y int, r *row, base, l
 		}
 		left := x + 2*col
 		fg, bg := c.fg, v.pal.bg
+		if match, found := v.matchFill(base, &c); found {
+			fg, bg = cell.ContrastInk(match), match
+		}
 		if c.stop() && base+c.src < hi && base+c.end > lo {
 			fg, bg = v.pal.selFg, v.pal.selBg
 		}
@@ -353,12 +356,20 @@ func (v *View) paintHeading(buf *surface.CellBuffer, x, y int, r *row, base, lo,
 	col := 0
 	for _, c := range r.cells {
 		selected := c.stop() && base+c.src < hi && base+c.end > lo
-		if selected || c.link != "" {
+		match, found := v.matchFill(base, &c)
+		if found && cell.ContrastRatio(c.fg, match) < 3 {
+			// The picture keeps its ink, which can be the accent itself.
+			match = v.pal.selBg
+		}
+		if selected || found || c.link != "" {
 			start := r.unscaledCol(col)
 			left := start * h.scale / 100
 			right := (start + int(c.width)) * h.scale / 100
 			for j := left; j < min(right, h.pic.Cols); j++ {
 				current := buf.Get(x+j, y)
+				if found {
+					current.BG = match
+				}
 				if selected {
 					current.BG = v.pal.selBg
 				}

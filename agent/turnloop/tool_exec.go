@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"crude/internal/logger"
 	"crude/internal/metrics"
 	"crude/types/command"
+	"crude/types/control"
 	"crude/types/conversation"
 	"crude/types/toolresult"
 )
@@ -398,12 +400,13 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		autoAllowed := false
 		reviewNote := ""
 		approvalKeys := a.commandApprovalKeys(tc.Function.Name, params, policy, sr)
-		if !a.yoloEnabled() && sr.NeedsConfirmation() {
+		asks := func() bool { return sr.NeedsConfirmation() && (sr.PersonDecides || !a.yoloEnabled()) }
+		if asks() {
 			if a.CommandApprovals != nil && a.CommandApprovals.CommandApproved(approvalKeys) {
 				// "Always allow" earlier in this session covers every command here.
 				autoAllowed = true
 				emitPermissionDecision(emit, tc, "always")
-			} else {
+			} else if !sr.PersonDecides {
 				var denied *execResult
 				autoAllowed, reviewNote, denied = a.reviewPermission(ctx, tc, params, sr.Risk, sr.Reason, emit)
 				if denied != nil {
@@ -411,21 +414,26 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 				}
 			}
 		}
-		if !autoAllowed && !a.yoloEnabled() && sr.NeedsConfirmation() {
+		if !autoAllowed && asks() {
 			drainStaleBlockResponses(blockResolveCh)
 			emit(AgentEvent{Type: "blocking", Data: map[string]string{
-				"block_id":    blockID,
-				"operation":   "Run command",
-				"tool":        tc.Function.Name,
-				"target":      cmd,
-				"question":    "Allow this command?",
-				"risk":        sr.Risk.String(),
-				"reason":      sr.Reason,
-				"suggestion":  sr.Suggestion,
-				"rule":        sr.MatchedRule,
-				"auto_review": reviewNote,
+				"block_id":       blockID,
+				"operation":      "Run command",
+				"tool":           tc.Function.Name,
+				"target":         cmd,
+				"question":       "Allow this command?",
+				"risk":           sr.Risk.String(),
+				"reason":         sr.Reason,
+				"suggestion":     sr.Suggestion,
+				"rule":           sr.MatchedRule,
+				"auto_review":    reviewNote,
+				"person_decides": strconv.FormatBool(sr.PersonDecides),
 			}})
-			wait := a.awaitPermission(ctx, blockResolveCh, blockID, func() (bool, *execResult) {
+			await := a.awaitPermission
+			if sr.PersonDecides {
+				await = a.awaitPerson
+			}
+			wait := await(ctx, blockResolveCh, blockID, func() (bool, *execResult) {
 				allowed, _, denied := a.reviewPermission(ctx, tc, params, sr.Risk, sr.Reason, emit)
 				return allowed, denied
 			})
@@ -717,11 +725,15 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			CapabilityApprovalContextFor(context.Context, string) context.Context
 			Evidence() map[string]any
 		}
+		personDecides := false
 		if errors.As(toolErr, &automatic) {
-			if a.yoloEnabled() {
+			evidence := automatic.Evidence()
+			personDecides = evidence["person_decides"] == true
+			switch {
+			case personDecides:
+			case a.yoloEnabled():
 				authorized, origin = true, "yolo"
-			} else {
-				evidence := automatic.Evidence()
+			default:
 				risk := approvalRisk(evidence)
 				// The reviewer receives actual redacted phase evidence, not just the
 				// model's opaque capability ID or its claimed authorization.
@@ -743,7 +755,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			emit(AgentEvent{Type: "blocking", Data: approvalBlockingData(blockID, tc.Function.Name, id, reason, toolErr)})
 			var response conversation.BlockResponse
 			var answered bool
-			if automatic != nil {
+			if automatic != nil && !personDecides {
 				wait := a.awaitPermission(ctx, blockResolveCh, blockID, nil)
 				response, answered = wait.response, wait.answered
 				if wait.automatic == "yolo" {
@@ -1135,6 +1147,13 @@ func (a *Agent) withAnswerAttachments(ctx context.Context, result tools.ToolResu
 // approvalRisk maps the owner-resolved effect of an exact authorization phase
 // to the reviewer's risk vocabulary. Unknown effects stay unknown, never safe.
 func approvalRisk(evidence map[string]any) safety.CommandRisk {
+	// The same risks as the Git commands of a shell.
+	switch evidence["command"] {
+	case "git.commit":
+		return safety.RiskProjectWrite
+	case "git.push":
+		return safety.RiskNetwork
+	}
 	switch fmt.Sprint(evidence["effect"]) {
 	case "write":
 		return safety.RiskProjectWrite
@@ -1162,15 +1181,36 @@ func approvalBlockingData(blockID, tool, target, reason string, cause error) map
 	}
 	data["operation"] = strings.ToUpper(effect[:1]) + effect[1:]
 	data["risk"] = approvalRisk(fields).String()
-	if fields["phase"] == "control" {
-		data["question"] = fmt.Sprintf("Allow Crude to %s: %s?", effect, target)
-		if input, ok := fields["input"].(json.RawMessage); ok && controlArgumentLines(input) != "" {
-			data["reason"] = controlArgumentLines(input)
-		} else {
-			data["reason"] = "This operation changes Crude's own state through its semantic control API."
-		}
+	if fields["phase"] != "control" {
+		return data
+	}
+	if fields["person_decides"] == true {
+		data["person_decides"] = "true"
+	}
+	if text, ok := fields["prompt"].(control.ApprovalPrompt); ok {
+		data["operation"], data["question"], data["target"], data["reason"] = text.Operation, text.Question, text.Subject, text.Reason
+		return data
+	}
+	data["question"] = controlQuestion(control.Effect(effect))
+	data["reason"] = ""
+	if input, ok := fields["input"].(json.RawMessage); ok {
+		data["reason"] = controlArgumentLines(input)
 	}
 	return data
+}
+
+// controlQuestion asks about a command of Crude that has no words of its own.
+// The prompt shows the command and its arguments below.
+func controlQuestion(effect control.Effect) string {
+	switch effect {
+	case control.Write:
+		return "Allow this change in Crude?"
+	case control.Delete:
+		return "Allow Crude to delete this?"
+	case control.Communication:
+		return "Allow Crude to send this?"
+	}
+	return "Allow Crude to do this?"
 }
 
 // controlArgumentLines presents exact control arguments as readable

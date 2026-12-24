@@ -326,7 +326,7 @@ func (m *featureVisualModel) journeyFeature(key, phase int) error {
 				if got := v.App.find.inFiles.Results()[0].Path; filepath.Clean(got) != filepath.Clean(m.path) {
 					return fmt.Errorf("project search returned %q, want %q", got, m.path)
 				}
-				return featureVisualPaint(v, "Find in Files", "1 match in 1 file", "FEATURE NEEDLE")
+				return featureVisualPaint(v, "Find in Files", "1 in 1 file", "FEATURE NEEDLE")
 			})
 		}
 	case 4:

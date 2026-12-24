@@ -94,7 +94,8 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
+// Layout places the editor and the bar of a touch selection.
+func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.Bounds() != r && s.ed != nil {
 		s.ed.CancelPointerCapture()
 	}
@@ -104,6 +105,13 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 	pad, inner := ui.ContentInset(r.W, s.tokens.PadLR())
 	if inner < 10 || s.ed != nil && s.ed.Inline() {
 		pad = 0 // Keep the editor's minimum usable width before taking padding.
+	}
+	if s.ed != nil {
+		s.ed.SetPhone(ctx.Phone() && !s.ed.Inline())
+		s.ed.SetWrapMarks(!ctx.Phone())
+	}
+	if ctx.Phone() {
+		pad = 0 // the gutter is the left margin and the scroll position the right one
 	}
 	s.padLR = pad
 }
@@ -132,7 +140,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	s.ed.SetStatusChrome(false)
 	s.ed.SetPadding(s.padLR)
 	s.ed.SetPointerHovered(ctx.Hovered)
-	wctx := ui.PaintContext{Theme: s.th, Focused: ctx.Focused, Hovered: ctx.Hovered, Frame: ctx.Frame}
+	wctx := ui.PaintContext{Theme: s.th, Focused: ctx.Focused, Hovered: ctx.Hovered, Frame: ctx.Frame, CaretHidden: ctx.CaretHidden}
 	s.ed.Render(s.paintSurf, wctx)
 	surface.BlitOpaque(buf, ox+b.X+s.padLR, oy+b.Y, s.paintSurf.Buffer())
 }
@@ -167,6 +175,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		msg = m
 	case ui.EventMouseWheel:
 		m := evt.MouseWheel
+		s.ed.SetWheelRows(evt.WheelRows())
 		m.X, m.Y = ctx.LocalX-s.padLR, ctx.LocalY
 		msg = m
 	default:
@@ -197,6 +206,13 @@ func (s *Screen) CancelPointerCapture() {
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleTextInput, Label: "Editor"}
 }
+
+// AcceptsText reports an editable file: a tap in it asks a touch viewer
+// for the keyboard.
+func (s *Screen) AcceptsText() bool { return s.ed != nil && !s.ed.ReadOnly() }
+
+// SoftKeyboard asks a touch viewer for the keys that code needs.
+func (s *Screen) SoftKeyboard() ui.SoftKeyboard { return ui.KeyboardCode }
 
 // PaintTestBuffer lays out and paints into a fresh buffer for tests.
 func (s *Screen) PaintTestBuffer(w, h int, focused bool) *surface.CellBuffer {

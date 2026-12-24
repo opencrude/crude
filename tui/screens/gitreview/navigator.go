@@ -163,12 +163,7 @@ func (navigator *fileNavigator) Handle(ctx ui.EventContext, evt ui.Event) ui.Eve
 		}
 		return ui.EventResult{Handled: true}
 	case ui.EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			navigator.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			navigator.scroll.ScrollBy(3)
-		}
+		navigator.scroll.ScrollBy(evt.WheelDelta())
 		return paint
 	case ui.EventMouseClick:
 		if evt.MouseClick.Button != tea.MouseLeft {

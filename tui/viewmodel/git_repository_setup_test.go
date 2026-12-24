@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,17 +25,6 @@ func TestGitRepositorySetupFromEmptyWorkspace(t *testing.T) {
 		}
 		app.closeContextMenu()
 		item.Action()
-	}
-	submit := func(value string) {
-		t.Helper()
-		if app.TextPrompt == nil {
-			t.Fatal("missing input")
-		}
-		app.TextPrompt.Edit.SetValue(value)
-		app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
-		if app.TextPrompt != nil {
-			t.Fatal(app.TextPrompt.Error)
-		}
 	}
 	settle := func() gitSetupResultMsg {
 		t.Helper()
@@ -59,7 +49,7 @@ func TestGitRepositorySetupFromEmptyWorkspace(t *testing.T) {
 	}
 	openRepoActionsForTest(t, app)
 	choose("Create Git repository…")
-	choose("Create Git repository")
+	submitGitForm(t, app, nil)
 	if msg := settle(); msg.result.err != nil || app.git.panel.Snapshot().RepositoryRoot != root {
 		t.Fatalf("did not open initialized workspace: %+v", msg)
 	}
@@ -68,13 +58,10 @@ func TestGitRepositorySetupFromEmptyWorkspace(t *testing.T) {
 	}
 	openRepoActionsForTest(t, app)
 	choose("Clone repository…")
-	choose("Source…")
-	submit(src)
-	choose("Destination…")
-	submit("copy")
-	choose("History depth…")
-	submit("1")
-	choose("Clone repository")
+	if problem := gitFormProblem(t, app, map[string]string{"source": src, "folder": "../outside"}); !strings.Contains(problem, "inside the workspace") {
+		t.Fatalf("a folder outside gave %q", problem)
+	}
+	submitGitForm(t, app, map[string]string{"source": src, "folder": "copy", "depth": "1"})
 	if msg := settle(); msg.result.err != nil {
 		t.Fatal(msg.result.err)
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,15 +155,25 @@ func TestCapabilityStoreFiltersOfferChoicesAndSearchExactSelectedSource(t *testi
 	model.capabilities.Sources["disabled"] = captypes.SourceConfig{ID: "disabled", Name: "Disabled source", Kind: "skill-registry", Disabled: true}
 	model.capabilityRevision++
 	catalog := root.capCatalog
-	capabilityAction(catalog, "filter-source")
-	buffer := paintCapabilityStore(host, 130, 36)
-	x, y := storeTextPoint(t, buffer, "Community")
-	if strings.Contains(bufferPlain(buffer), "Disabled source") {
-		t.Fatal("disabled source offered as a search choice")
+	menu, ok := capabilityAction(catalog, "filter-source").Cmd().(ListMenuMsg)
+	if !ok || menu.Page != root || menu.Title != "Source" {
+		t.Fatalf("the source filter opened %+v", menu)
 	}
-	host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-	if catalog.choosing != "" || catalog.views[catalog.viewKey()].source != "community" {
+	var labels []string
+	for _, choice := range menu.Choices {
+		labels = append(labels, choice.Label)
+		if choice.Label == "Community" {
+			root.HandleAction(ui.EventContext{}, ui.Action{ID: choice.Action})
+		}
+	}
+	if slices.Contains(labels, "Disabled source") || !menu.Choices[0].On || menu.Choices[0].Label != "All sources" {
+		t.Fatalf("the source choices are %q", labels)
+	}
+	if catalog.views[catalog.viewKey()].source != "community" {
 		t.Fatal("source picker did not apply the clicked exact source")
+	}
+	if text := bufferPlain(paintCapabilityStore(host, 130, 36)); !strings.Contains(text, "Community") {
+		t.Fatalf("the filter does not say its source:\n%s", text)
 	}
 	catalog.filter.SetValue("workflow")
 	catalog.views[catalog.viewKey()] = capabilityListState{query: "workflow", source: "community"}

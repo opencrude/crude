@@ -432,28 +432,28 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 			tabSizeField(editor.TabSize),
 			ui.BoolFieldState("word-wrap", "Word wrap", editor.WordWrap, "Wrap long lines inside the editor instead of scrolling sideways."),
 			wrapColumnField(editor.WordWrapColumn),
-			ui.BoolFieldState("line-numbers", "Line numbers", editor.LineNumbers, "Show the line-number gutter."),
-			ui.SegmentedFieldState("syntax-theme", "Syntax colors", []ui.FormOption{{ID: "catppuccin", Label: "Catppuccin"}, {ID: "dracula", Label: "Dracula"}, {ID: "github", Label: "GitHub"}, {ID: "monokai", Label: "Monokai"}, {ID: "solarized", Label: "Solarized"}}, editor.SyntaxTheme, "The color grammar used for source code."),
-			ui.SegmentedFieldState("render-whitespace", "Show whitespace", []ui.FormOption{{ID: "none", Label: "Never"}, {ID: "boundary", Label: "At edges"}, {ID: "all", Label: "Always"}}, editor.RenderWhitespace, "Draw spaces and tabs. At edges shows only leading and trailing whitespace."),
+			ui.BoolFieldState("line-numbers", "Line numbers", editor.LineNumbers, "Show the number of each line."),
+			ui.SegmentedFieldState("syntax-theme", "Syntax colors", []ui.FormOption{{ID: "catppuccin", Label: "Catppuccin"}, {ID: "dracula", Label: "Dracula"}, {ID: "github", Label: "GitHub"}, {ID: "monokai", Label: "Monokai"}, {ID: "solarized", Label: "Solarized"}}, editor.SyntaxTheme, "The colors of source code."),
+			ui.SegmentedFieldState("render-whitespace", "Show whitespace", []ui.FormOption{{ID: "none", Label: "Never"}, {ID: "boundary", Label: "At edges"}, {ID: "all", Label: "Always"}}, editor.RenderWhitespace, "Show spaces and tabs as small marks. At edges marks the start and the end of a line."),
 			ui.BoolFieldState("indent-guides", "Indent guides", editor.IndentGuides, "Show lines at each indentation step."),
-			ui.BoolFieldState("minimap", "Minimap", editor.Minimap, "Show a compact source map when the pane has room."),
-			ui.SegmentedFieldState("text-direction", "Line direction", []ui.FormOption{{ID: setting.EditorTextDirectionByLine, Label: "By line"}, {ID: setting.EditorTextDirectionLTR, Label: "Left to right"}}, editor.TextDirectionOrDefault(), "Keep all lines at the left margin. By line follows the reading direction of the text inside code."),
-			ui.SegmentedFieldState("markdown-view", "Markdown, Typst and SVG files", []ui.FormOption{{ID: setting.MarkdownViewPreview, Label: "Preview"}, {ID: setting.MarkdownViewSplit, Label: "Side by side"}, {ID: setting.MarkdownViewSource, Label: "Source"}}, editor.MarkdownViewOrDefault(), "Edit Markdown and Typst in Preview. Change the view with the toolbar or Alt+V."),
+			ui.BoolFieldState("minimap", "Minimap", editor.Minimap, "A small map of the file beside the text."),
+			ui.SegmentedFieldState("text-direction", "Line direction", []ui.FormOption{{ID: setting.EditorTextDirectionByLine, Label: "By line"}, {ID: setting.EditorTextDirectionLTR, Label: "Left to right"}}, editor.TextDirectionOrDefault(), "By line starts an Arabic, Hebrew or Persian line at the right."),
+			ui.SegmentedFieldState("markdown-view", "Open documents in", []ui.FormOption{{ID: setting.MarkdownViewPreview, Label: "Preview"}, {ID: setting.MarkdownViewSplit, Label: "Side by side"}, {ID: setting.MarkdownViewSource, Label: "Source"}}, editor.MarkdownViewOrDefault(), "For Markdown, Typst and SVG files. Alt+V changes the view of one file."),
 			ui.SelectFieldState("markdown-headings", "Markdown headings", editor.MarkdownHeadingsOrDefault(), []ui.FormOption{
 				{ID: setting.MarkdownHeadingsAuto, Label: "Automatic"},
-				{ID: setting.MarkdownHeadingsTerminal, Label: "Sized text (OSC 66)"},
-				{ID: setting.MarkdownHeadingsGraphics, Label: "Graphics (Kitty/Sixel)"},
-				{ID: setting.MarkdownHeadingsText, Label: "Standard text"},
-			}, "Automatic tries OSC 66, then graphics. If the terminal cannot use your choice, Crude uses standard text."),
-			ui.SegmentedFieldState("document-colors", "Document colors", []ui.FormOption{{ID: setting.DocumentColorsTheme, Label: "Match the theme"}, {ID: setting.DocumentColorsOriginal, Label: "Original"}}, editor.DocumentColorsOrDefault(), "On a dark theme, PDF pages, drawings and plots made for white paper take the theme's colors. Photographs keep theirs."),
+				{ID: setting.MarkdownHeadingsTerminal, Label: "Large text"},
+				{ID: setting.MarkdownHeadingsGraphics, Label: "Pictures"},
+				{ID: setting.MarkdownHeadingsText, Label: "Normal text"},
+			}, "Automatic uses the best that your terminal can show. Large text needs OSC 66. Pictures need Kitty or Sixel graphics."),
+			ui.SegmentedFieldState("document-colors", "Document colors", []ui.FormOption{{ID: setting.DocumentColorsTheme, Label: "Match the theme"}, {ID: setting.DocumentColorsOriginal, Label: "Original"}}, editor.DocumentColorsOrDefault(), "On a dark theme, white pages and drawings take the colors of the theme. Photographs keep theirs."),
 			ui.SeparatorFieldState("indentation", "Indentation"),
-			ui.SegmentedFieldState("indent-style", "Indent with", []ui.FormOption{{ID: "auto", Label: "Detect"}, {ID: "space", Label: "Spaces"}, {ID: "tab", Label: "Tabs"}}, defaultString(editor.IndentStyle, "auto"), "EditorConfig and this file's choices take priority."),
+			ui.SegmentedFieldState("indent-style", "Indent with", []ui.FormOption{{ID: "auto", Label: "Detect"}, {ID: "space", Label: "Spaces"}, {ID: "tab", Label: "Tabs"}}, defaultString(editor.IndentStyle, "auto"), "Detect follows the file. An EditorConfig file comes first."),
 			ui.NumberFieldState("indent-size", "Indent size", editor.IndentSize, "columns", "Use 0 to detect from text, or 1 to 32 columns."),
 			ui.SeparatorFieldState("saving", "Saving"),
 			newFileEncodingField(editor.NewFileEncoding),
 			autoSaveModeField(editor.AutoSave),
 			autoSaveDelayField(editor.AutoSaveDelay),
-			ui.BoolFieldState("format-on-save", "Format on manual save", editor.FormatOnSave, "Format explicit saves only. Automatic saves always preserve the exact text you typed."),
+			ui.BoolFieldState("format-on-save", "Format when you save", editor.FormatOnSave, "Only when you save yourself. Auto save never changes your text."),
 		)},
 		{Name: "Code Intelligence", Group: "IDE", Description: "Set up suggestions and code checks.", Form: m.buildLSPForm(lsp)},
 		{Name: "General", Group: "IDE", Description: "Manage updates, prompts and attachments.", Form: m.buildGeneralForm(current.UI, current.Updates)},
@@ -467,10 +467,11 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		Category{Name: "Skills", Group: "AI", Description: "Find skills or add your own.", Form: formModel()},
 		Category{Name: "MCP", Group: "AI", Description: "Connect tools and services.", Form: formModel()},
 		Category{Name: "Sources", Group: "AI", Description: "Choose where to find skills and tools.", Form: formModel()},
-		Category{Name: "Acquisition", Group: "AI", Description: "Choose what agents can install.", Form: m.buildAcquisitionForm()},
+		Category{Name: "Installs", Group: "AI", Description: "Choose what agents can install.", Form: m.buildAcquisitionForm()},
 		Category{Name: "Language Tools", Group: "IDE", Description: "Manage project language servers.", Form: formModel()},
 		Category{Name: "Terminal", Group: "IDE", Description: "Choose a shell and where it opens.", Form: m.buildTerminalForm(current.Terminal)},
 		Category{Name: "Notifications", Group: "IDE", Description: "Choose when to get desktop alerts.", Form: m.buildNotificationsForm(current.UI.DesktopNotifications)},
+		Category{Name: "Git", Group: "IDE", Description: "Choose how you and your agents use Git.", Form: m.buildGitForm(current)},
 	)
 	for index := range m.categories {
 		m.bindForm(index)
@@ -583,28 +584,28 @@ func (m *Model) accountEditorDirty() bool {
 }
 
 func (m *Model) buildHistoryForm(settings setting.LocalHistory) *ui.FormModel {
-	description := "Keep restorable snapshots of the workspace and of each message boundary."
+	description := "Crude keeps copies of your files, so you can go back."
 	if folder := m.layerBase.Entry.FolderSummary(); folder != "" {
 		description = folder + " Local History is off by default here."
 	}
-	extra := ui.TextAreaFieldState(fieldHistoryIgnores, "Also ignore", strings.Join(settings.ExtraIgnorePatterns, "\n"), "One Git-style pattern per line. Stored history never enters the project tree.")
+	extra := ui.TextAreaFieldState(fieldHistoryIgnores, "Also ignore", strings.Join(settings.ExtraIgnorePatterns, "\n"), "One pattern for each line, as in .gitignore.")
 	extra.Rows = 4
 	return formModel(
-		ui.SeparatorFieldState("history-capture", "Capture"),
-		ui.BoolFieldState(fieldHistoryEnabled, "Local history", settings.EnabledValue(), description),
-		ui.BoolFieldState(fieldHistoryGitIgnore, "Honor .gitignore", settings.UseGitIgnoreValue(), "Skip files your Git ignore rules exclude, plus build output Crude knows about."),
-		ui.BoolFieldState(fieldHistoryExternal, "Capture outside edits", settings.CaptureExternalValue(), "Also snapshot changes made by shell commands, generators and other editors."),
-		ui.NumberFieldState(fieldHistoryMaxFile, "Skip files over", settings.MaxFileSizeMB, "MB", "Larger files are never read or stored."),
-		ui.NumberFieldState(fieldHistoryDebounce, "Snapshot after", settings.DebounceMS, "ms", "Quiet period after file changes before an automatic snapshot."),
-		ui.NumberFieldState(fieldHistoryReconcile, "Rescan every", settings.ReconcileIntervalSeconds, "seconds", "A bounded rescan that recovers changes the file watcher missed."),
+		ui.SeparatorFieldState("history-capture", "What to keep"),
+		ui.BoolFieldState(fieldHistoryEnabled, "Keep local history", settings.EnabledValue(), description),
+		ui.BoolFieldState(fieldHistoryGitIgnore, "Skip ignored files", settings.UseGitIgnoreValue(), "Leave out what .gitignore names and what builds make."),
+		ui.BoolFieldState(fieldHistoryExternal, "Include other programs", settings.CaptureExternalValue(), "Also keep what commands and other editors change."),
+		ui.NumberFieldState(fieldHistoryMaxFile, "Skip files over", settings.MaxFileSizeMB, "MB", "Crude keeps no copies of larger files."),
+		ui.NumberFieldState(fieldHistoryDebounce, "Wait before a copy", settings.DebounceMS, "ms", "Changes that follow each other become one copy."),
+		ui.NumberFieldState(fieldHistoryReconcile, "Look for changes every", settings.ReconcileIntervalSeconds, "seconds", "Finds changes that your system did not report."),
 		extra,
-		ui.SeparatorFieldState("history-retention", "Retention"),
-		ui.NumberFieldState(fieldHistoryKeepHours, "Keep everything for", settings.RetentionKeepHours, "hours", "Every snapshot from this recent window is kept."),
-		ui.NumberFieldState(fieldHistoryKeepDaily, "Then keep daily for", settings.RetentionKeepDaily, "days", "Older history keeps one snapshot per day."),
-		ui.NumberFieldState(fieldHistoryMaxSnaps, "Keep at most", settings.RetentionMaxSnapshots, "snapshots", "Upper bound after protected message and restore snapshots."),
-		ui.NumberFieldState(fieldHistoryBudget, "Storage budget", settings.StorageBudgetMB, "MB", "Unprotected history is pruned once storage passes this size."),
-		ui.SeparatorFieldState("history-restore", "Restore safety"),
-		&ui.FieldState{ID: fieldHistorySafety, Label: "Safety snapshot", Type: ui.FieldText, Value: ui.StringValue("Always on"), ReadOnly: true, Description: "Crude saves the current files before every restore. You cannot turn this off."},
+		ui.SeparatorFieldState("history-retention", "How long to keep it"),
+		ui.NumberFieldState(fieldHistoryKeepHours, "Keep everything for", settings.RetentionKeepHours, "hours", "All copies from this time stay."),
+		ui.NumberFieldState(fieldHistoryKeepDaily, "Then one a day for", settings.RetentionKeepDaily, "days", "Older copies become one for each day."),
+		ui.NumberFieldState(fieldHistoryMaxSnaps, "Copies at most", settings.RetentionMaxSnapshots, "snapshots", "The oldest copies go first."),
+		ui.NumberFieldState(fieldHistoryBudget, "Space at most", settings.StorageBudgetMB, "MB", "The oldest copies go when the history is larger."),
+		ui.SeparatorFieldState("history-restore", "Before a restore"),
+		&ui.FieldState{ID: fieldHistorySafety, Label: "Keep current files", Type: ui.FieldText, Value: ui.StringValue("Always on"), ReadOnly: true, Description: "Crude always does this, so you can undo a restore."},
 	)
 }
 
@@ -639,10 +640,10 @@ func liftUnit(field *ui.FieldState) {
 func autoSaveModeField(mode setting.AutoSaveMode) *ui.FieldState {
 	return ui.SegmentedFieldState("auto-save", "Auto save", []ui.FormOption{
 		{ID: string(setting.AutoSaveOff), Label: "Off"},
-		{ID: string(setting.AutoSaveAfterDelay), Label: "After delay"},
-		{ID: string(setting.AutoSaveEditorFocusChange), Label: "Editor switch"},
-		{ID: string(setting.AutoSaveTerminalFocusLoss), Label: "Window blur"},
-	}, string(mode), "Save text exactly as typed, never formatted. Editor switch saves when focus leaves the editor; Window blur needs focus reports from your terminal.")
+		{ID: string(setting.AutoSaveAfterDelay), Label: "After a pause"},
+		{ID: string(setting.AutoSaveEditorFocusChange), Label: "When you leave the file"},
+		{ID: string(setting.AutoSaveTerminalFocusLoss), Label: "When you leave Crude"},
+	}, string(mode), "Crude saves what you typed and never formats it. When you leave Crude needs a terminal that reports its focus.")
 }
 
 func newFileEncodingField(encoding textencoding.Encoding) *ui.FieldState {
@@ -651,11 +652,11 @@ func newFileEncodingField(encoding textencoding.Encoding) *ui.FieldState {
 		options = append(options, ui.FormOption{ID: value.Key(), Label: value.Label()})
 	}
 	return ui.SegmentedFieldState("new-file-encoding", "New file encoding", options, encoding.Key(),
-		"Default for new unnamed files. Save File can change it. Existing files keep their encoding.")
+		"For new files. You can change it when you save. Other files keep their encoding.")
 }
 
 func autoSaveDelayField(delay int) *ui.FieldState {
-	field := ui.NumberFieldState("auto-save-delay", "Save after", delay, "ms", "Quiet period before an After delay save, from 250 to 60000 ms.")
+	field := ui.NumberFieldState("auto-save-delay", "Length of the pause", delay, "ms", "How long you must stop typing, from 250 to 60000 ms.")
 	field.Validator = func(value ui.FieldValue) []string {
 		delay, err := strconv.Atoi(strings.TrimSpace(value.String()))
 		if err != nil || delay < 250 || delay > 60000 {
@@ -680,7 +681,7 @@ func appearanceColorFields(preset string, overrides setting.Theme) []*ui.FieldSt
 	c := th.Colors
 	return []*ui.FieldState{
 		readOnlyColorField("background", "Background", resolve(overrides.Bg, c.Bg)),
-		readOnlyColorField("foreground", "Foreground", resolve(overrides.Fg, c.Fg)),
+		readOnlyColorField("foreground", "Text", resolve(overrides.Fg, c.Fg)),
 		readOnlyColorField("accent", "Accent", resolve(overrides.Accent, c.Accent)),
 		readOnlyColorField("accent2", "Secondary accent", resolve(overrides.Accent2, c.Accent2)),
 		readOnlyColorField("subpane-bg", "Panel background", resolve(overrides.SubPaneBg, c.SubPaneBg)),
@@ -1166,7 +1167,7 @@ func protocolSummariesValue(settings *provider.ProtocolSettings) *bool {
 // (JSON blobs do not fit one row) validating that the input is a JSON object.
 func (m *Model) extraBodyField(cfg provider.Template) *ui.FieldState {
 	f := ui.TextAreaFieldState(fieldExtraBody, "Extra JSON body", formatExtraBody(cfg.ExtraBody),
-		"Raw JSON object merged into every request body sent.")
+		"A JSON object. Crude adds its fields to each request.")
 	f.Validator = func(value ui.FieldValue) []string {
 		trimmed := strings.TrimSpace(value.String())
 		if trimmed == "" {
@@ -1219,18 +1220,18 @@ var (
 // its default.
 func dialerFields(dialer *provider.DialSettings) []*ui.FieldState {
 	d := dialerValue(dialer)
-	startup := dialSecondsField(fieldDialProgressStartup, "Initial progress timeout", d.ProgressStartupTimeoutSeconds,
+	startup := dialSecondsField(fieldDialProgressStartup, "First reply within", d.ProgressStartupTimeoutSeconds,
 		int(provider.DefaultProgressStartupTimeout.Seconds()), dialProgressLadder,
-		"Initial silence limit for upload, response headers and download.")
-	floor := dialSecondsField(fieldDialProgressFloor, "Min progress timeout", d.ProgressTimeoutFloorSeconds,
+		"How long the server can be silent before its first reply.")
+	floor := dialSecondsField(fieldDialProgressFloor, "Then wait at least", d.ProgressTimeoutFloorSeconds,
 		int(provider.DefaultProgressTimeoutFloor.Seconds()), dialProgressLadder,
-		"Min silence after progress; must not exceed the initial timeout.")
-	ceiling := dialSecondsField(fieldDialProgressCeiling, "Max progress timeout", d.ProgressTimeoutCeilingSeconds,
+		"A fast server gets less time, but never less than this.")
+	ceiling := dialSecondsField(fieldDialProgressCeiling, "Then wait at most", d.ProgressTimeoutCeilingSeconds,
 		int(provider.DefaultProgressTimeoutCeiling.Seconds()), dialProgressLadder,
-		"Maximum adaptive silence budget; must be at least the initial timeout.")
-	backoff := dialSecondsField(fieldDialBackoff, "Max backoff", d.MaxBackoffSeconds,
+		"A slow server gets more time, but never more than this.")
+	backoff := dialSecondsField(fieldDialBackoff, "Longest pause", d.MaxBackoffSeconds,
 		int(provider.DefaultMaxBackoff.Seconds()), dialBackoffLadder,
-		"Local cap: 1-300 seconds. Retry-After also stays within five minutes.")
+		"From 1 to 300 seconds. If a server asks for more, up to 5 minutes.")
 	backoff.Validator = func(value ui.FieldValue) []string {
 		if backoff.ReadOnly {
 			return nil
@@ -1250,28 +1251,28 @@ func dialerFields(dialer *provider.DialSettings) []*ui.FieldState {
 			ProgressTimeoutFloorSeconds:   dialSecondsFromChoice(floor.Value.String(), int(provider.DefaultProgressTimeoutFloor.Seconds())),
 			ProgressTimeoutCeilingSeconds: dialSecondsFromChoice(ceiling.Value.String(), int(provider.DefaultProgressTimeoutCeiling.Seconds())),
 		}
-		if err := policy.Validate(); err != nil {
-			return []string{err.Error()}
+		if policy.Validate() != nil {
+			return []string{"First reply within must be between the two waits below it."}
 		}
 		return nil
 	}
 	startup.Validator, floor.Validator, ceiling.Validator = validateProgress, validateProgress, validateProgress
 	return []*ui.FieldState{
 		ui.SeparatorFieldState("dialer", "Timeouts and retries"),
-		dialSecondsField(fieldDialTimeout, "Request timeout", d.RequestTimeoutSeconds, 0, dialTimeoutLadder,
-			"Overall request limit. Unlimited still enforces progress timeouts."),
+		dialSecondsField(fieldDialTimeout, "Longest request", d.RequestTimeoutSeconds, 0, dialTimeoutLadder,
+			"Crude stops a request after this time. A silent server stops it earlier."),
 		dialConnectField(d.ConnectTimeoutSeconds),
 		startup, floor, ceiling,
-		dialCountField(fieldDialAttempts, "Max attempts", d.MaxAttempts, provider.DefaultMaxAttempts, dialAttemptsLadder,
-			"Tries per request; failures retry with exponential backoff."),
+		dialCountField(fieldDialAttempts, "Tries per request", d.MaxAttempts, provider.DefaultMaxAttempts, dialAttemptsLadder,
+			"Crude sends a failed request again, after a longer pause each time."),
 		backoff,
 	}
 }
 
 func dialConnectField(seconds int) *ui.FieldState {
-	field := ui.CycleFieldState(fieldDialConnect, "Connect timeout", nil, strconv.Itoa(seconds),
-		"TCP/TLS connection limit; Network defaults inherit both budgets.")
-	field.Options = []ui.FormOption{{ID: "0", Label: "Network defaults"}}
+	field := ui.CycleFieldState(fieldDialConnect, "Stop connecting after", nil, strconv.Itoa(seconds),
+		"How long the server can take to accept a connection.")
+	field.Options = []ui.FormOption{{ID: "0", Label: "As in Connection"}}
 	for _, option := range dialFieldOptions(seconds, 0, dialConnectLadder, "s") {
 		if option.ID != "0" {
 			field.Options = append(field.Options, option)
@@ -1283,7 +1284,7 @@ func dialConnectField(seconds int) *ui.FieldState {
 		}
 		seconds, err := strconv.Atoi(value.String())
 		if err != nil || seconds < 0 || seconds > 300 {
-			return []string{"Use Network defaults or 1-300 seconds."}
+			return []string{"Use As in Connection, or 1 to 300 seconds."}
 		}
 		return nil
 	}
@@ -1466,8 +1467,8 @@ func (m *Model) buildAgentForm(cfg setting.Category, isMain bool, modelSection .
 	providerID := m.accounts[cfg.AccountID].ProviderID
 	fields := []*ui.FieldState{
 		ui.SeparatorFieldState("agent", "Agent behavior"),
-		ui.SelectFieldState(fieldConnection, "Account", cfg.AccountID, m.accountOptions(cfg.AccountID), "The account this agent connects through."),
-		ui.ModelFieldState(fieldModel, "Model", cfg.Model, ui.ModelOptions(m.models[accountModelKey(providerID, cfg.AccountID)]), "Models offered by this account. Enter fetches the list."),
+		ui.SelectFieldState(fieldConnection, "Account", cfg.AccountID, m.accountOptions(cfg.AccountID), "The account that this agent uses."),
+		ui.ModelFieldState(fieldModel, "Model", cfg.Model, ui.ModelOptions(m.models[accountModelKey(providerID, cfg.AccountID)]), "The models of this account. Open it to load the list."),
 		thinkingSegments(cfg.ThinkingEffort),
 		m.serviceTierSegments(cfg.AccountID, cfg.Model, cfg.ServiceTier),
 	}
@@ -1476,26 +1477,26 @@ func (m *Model) buildAgentForm(cfg setting.Category, isMain bool, modelSection .
 	fields = append(fields, m.capabilityFields(cfg)...)
 	compactionField := ui.CompactionFieldState(fieldContextCompaction, cfg.ContextCompactionPercent,
 		compactAtDescription(m.compactionHint(cfg.AccountID, cfg.Model)))
-	retentionField := optionalNumberField(fieldContextRetention, "Keep older input", cfg.ContextRetentionTokens, "tokens",
-		"Leave empty to keep as much earlier input as the summary contains.",
+	retentionField := optionalNumberField(fieldContextRetention, "Keep word for word", cfg.ContextRetentionTokens, "tokens",
+		"How much old text a summary keeps as it was. Empty keeps what fits.",
 		setting.MinContextRetentionTokens, setting.MaxContextRetentionTokens)
-	fields = append(fields, ui.SeparatorFieldState("context-management", "Context compaction"),
+	fields = append(fields, ui.SeparatorFieldState("context-management", "Long chats"),
 		compactionField,
 		retentionField,
 	)
 	fields = append(fields, m.samplingFields(cfg)...)
-	prompt := ui.TextAreaFieldState("agent-instructions", "System instructions", cfg.Instructions, "Agent-specific instructions.")
+	prompt := ui.TextAreaFieldState("agent-instructions", "Instructions", cfg.Instructions, "What this agent must always know and do.")
 	prompt.Rows = 10
 	fields = append(fields, ui.TextFieldState("agent-description", "Purpose", cfg.Description, "When to use this agent."), prompt)
 	if isMain {
 		fields = append(fields,
 			ui.SeparatorFieldState("delegation", "Delegation"),
-			ui.BoolFieldState(fieldMultiAgent, "Multi Agent",
-				m.agentsEnabled(), "Allow delegation to other agents."),
-			optionalNumberField(fieldMaxSubAgents, "Concurrent sub-agents", m.maxSubAgents(), "agents",
-				"How many sub-agents may run at once; more wait for a free slot. Auto is 4.", 1, setting.MaxConcurrentSubAgents),
+			ui.BoolFieldState(fieldMultiAgent, "Use sub-agents",
+				m.agentsEnabled(), "This agent can give parts of its work to others."),
+			optionalNumberField(fieldMaxSubAgents, "Sub-agents at once", m.maxSubAgents(), "agents",
+				"More of them wait for a free place. Auto is 4.", 1, setting.MaxConcurrentSubAgents),
 			optionalNumberField(fieldMaxWait, "Longest wait", m.maxWaitMinutes(), "min",
-				fmt.Sprintf("Longer waits stop here so the agent checks again. Auto is %d.", setting.DefaultMaxWaitMinutes),
+				fmt.Sprintf("An agent that waits looks again after this time. Auto is %d.", setting.DefaultMaxWaitMinutes),
 				1, setting.MaxWaitMinutesLimit),
 			ui.SeparatorFieldState("commands", "Commands"),
 			m.agentShellField(),
@@ -1535,10 +1536,10 @@ func thinkingSegments(current string) *ui.FieldState {
 		options = append(options, ui.FormOption{ID: level, Label: label})
 	}
 	return ui.SegmentedFieldState(fieldThinkingEffort, "Thinking", options, current,
-		"Reasoning effort; Default lets the provider choose. Higher costs more.")
+		"How long the model thinks before it answers. More thinking costs more.")
 }
 
-const contextHelp = "Clear the field to use the model setting. The value is in tokens."
+const contextHelp = "How much the model can read at once. Leave empty for the value of the model."
 
 // capabilityFields builds the Model capabilities section: window limits and
 // modality toggles for the agent's model. Values left blank inherit whatever
@@ -1547,8 +1548,8 @@ func (m *Model) capabilityFields(cfg setting.Category) []*ui.FieldState {
 	fields := []*ui.FieldState{
 		ui.SeparatorFieldState("capabilities", "Model limits and attachments"),
 		numericField(fieldCtxWindow, "Context window", cfg.ModelContextWindow, contextHelp),
-		numericField(fieldMaxOutput, "Max output", cfg.ModelMaxOutput,
-			"Output tokens per response. Leave blank to use what the model reports."),
+		numericField(fieldMaxOutput, "Longest answer", cfg.ModelMaxOutput,
+			"Leave empty for the value of the model."),
 	}
 	for _, field := range fields[1:] {
 		field.Unit, field.Placeholder = "tokens", "auto"
@@ -1588,7 +1589,7 @@ func (m *Model) samplingFields(cfg setting.Category) []*ui.FieldState {
 		field.Numeric, field.Placeholder = true, "default"
 	}
 	return []*ui.FieldState{
-		ui.SeparatorFieldState("sampling", "Response sampling"),
+		ui.SeparatorFieldState("sampling", "Style of the answers"),
 		temperatureField,
 		topPField,
 	}
@@ -1684,14 +1685,14 @@ func (m *Model) agentsEnabled() bool {
 // Memory's job cadence lives here; its agent identity and model live in Agents.
 func (m *Model) buildMemoryForm(mem setting.Memory) *ui.FormModel {
 	return formModel(
-		ui.SeparatorFieldState("memory-recall", "Recall"),
-		ui.BoolFieldState("auto-recall", "Recall memories", mem.AutoRecallEnabled(), "Add relevant workspace memories to the agent's context on every turn."),
-		ui.NumberFieldState("recall-budget", "Recall budget", mem.RecallBudgetOrDefault(setting.DefaultMemoryRecallBudget), "tokens", "The most context the recalled memory block may use."),
-		ui.NumberFieldState("recall-limit", "Memories per turn", mem.RecallLimitOrDefault(setting.DefaultMemoryRecallLimit), "max", "The most memories added to a single turn."),
+		ui.SeparatorFieldState("memory-recall", "Use"),
+		ui.BoolFieldState("auto-recall", "Use memories", mem.AutoRecallEnabled(), "Agents get facts from earlier work that fit your request."),
+		ui.NumberFieldState("recall-budget", "Space per request", mem.RecallBudgetOrDefault(setting.DefaultMemoryRecallBudget), "tokens", "The most tokens that memories add to a request."),
+		ui.NumberFieldState("recall-limit", "Memories per request", mem.RecallLimitOrDefault(setting.DefaultMemoryRecallLimit), "max", "The best matches come first."),
 		ui.SeparatorFieldState("memory-background", "Learning"),
-		ui.BoolFieldState("auto-extract", "Learn in background", mem.AutoExtractEnabled(), "Save memories and summaries from finished turns in the background."),
-		ui.NumberFieldState("extract-every", "Learn every", mem.ExtractCadenceOrDefault(setting.DefaultMemoryExtractCadence), "turns", "How often background learning runs."),
-		ui.BoolFieldState("consolidation", "Tidy memories", mem.ConsolidationEnabled(), "Merge duplicates, resolve contradictions and let stale memories fade. Its model is set in Agents › Memory Agent."),
+		ui.BoolFieldState("auto-extract", "Learn from finished work", mem.AutoExtractEnabled(), "Save useful facts when an agent finishes."),
+		ui.NumberFieldState("extract-every", "Learn every", mem.ExtractCadenceOrDefault(setting.DefaultMemoryExtractCadence), "turns", "Crude looks for new facts after this many turns."),
+		ui.BoolFieldState("consolidation", "Tidy memories", mem.ConsolidationEnabled(), "Join facts that say the same and let old ones go."),
 	)
 }
 
@@ -1706,22 +1707,22 @@ func (m *Model) buildSafetyForm(settings setting.Safety) *ui.FormModel {
 	}
 	riskOptions := severity("unknown", "safe", "project-write", "network", "destructive", "blocked")
 	rules := ui.KeyValuesFieldState(fieldSafetyRules, "Command rules", formatCommandRules(settings.CommandRules),
-		"Pattern on the left, severity on the right, e.g. scripts/*.sh → safe or deploy* → destructive. Severities: unknown, safe, project-write, network, destructive, blocked.")
+		"For example, scripts/*.sh → safe. Kinds: unknown, safe, project-write, network, destructive, blocked.")
 	rules.Placeholder = "Add rule"
-	rules.Columns = []string{"Pattern", "Severity"}
+	rules.Columns = []string{"Pattern", "Kind"}
 	rules.Validator = commandRulesValidator
 	return formModel(
 		ui.SeparatorFieldState("command-policy", "Command policy"),
 		ui.SegmentedFieldState(fieldSafetyConfirmAt, "Ask before", severity("unknown", "project-write", "network", "destructive"), settings.ConfirmAt,
-			"Ask before running commands at or above this severity. Unknown asks for everything the parser cannot prove safe."),
-		ui.SegmentedFieldState(fieldSafetyUnknown, "Unclassified commands", riskOptions, settings.UnknownCommandRisk,
-			"The severity given to commands the structural parser cannot classify."),
-		ui.SegmentedFieldState(fieldSafetyScript, "Local scripts", riskOptions, settings.ScriptExecutionRisk,
-			"The severity given to running .sh files directly and to shell/source wrappers."),
+			"Crude asks before a command of this kind and of every more dangerous kind."),
+		ui.SegmentedFieldState(fieldSafetyUnknown, "Treat unknown as", riskOptions, settings.UnknownCommandRisk,
+			"For a command that Crude cannot understand."),
+		ui.SegmentedFieldState(fieldSafetyScript, "Treat scripts as", riskOptions, settings.ScriptExecutionRisk,
+			"For .sh files and for commands that start a shell."),
 		rules,
-		ui.SeparatorFieldState("safety-attention", "Attention"),
-		ui.BoolFieldState(fieldSafetyNotify, "Danger notifications", settings.NotifyDangerous != "off",
-			"Keep dangerous and blocked actions visible. Policy hard blocks always apply before auto review."),
+		ui.SeparatorFieldState("safety-attention", "Notices"),
+		ui.BoolFieldState(fieldSafetyNotify, "Show blocked actions", settings.NotifyDangerous != "off",
+			"Keep a notice of every dangerous or blocked action. Blocks always apply."),
 	)
 }
 
@@ -1731,10 +1732,10 @@ func (m *Model) buildAutoReviewPolicyForm(settings setting.AutoPermission) *ui.F
 
 func (m *Model) buildAutoReviewerForm() *ui.FormModel {
 	auto := m.autoReviewer.Normalized()
-	purpose := ui.TextFieldState("agent-description", "Purpose", "Reviews eligible root and child permission requests", "Each agent has its own no-tools reviewer; the safety role is fixed.")
+	purpose := ui.TextFieldState("agent-description", "Purpose", "Decides if an agent may do an action", "The reviewer has no tools. You cannot change its safety rules.")
 	purpose.ReadOnly = true
 	instructions := ui.TextAreaFieldState("agent-instructions", "Extra restrictions", auto.Instructions,
-		"May only narrow approvals. Core reviewer safety instructions cannot be changed.")
+		"Your own rules can make the review stricter, not looser.")
 	instructions.Rows = 8
 	instructions.Validator = func(value ui.FieldValue) []string {
 		if len(strings.TrimSpace(value.String())) > 1024 {
@@ -1758,38 +1759,38 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 	agentOrAsk := []ui.FormOption{{ID: "deny", Label: "Tell the agent"}, {ID: "ask", Label: "Ask me"}}
 	thinking := ui.SegmentedFieldState(fieldAutoPermThinking, "Thinking effort", []ui.FormOption{
 		{ID: "low", Label: "Low"}, {ID: "medium", Label: "Medium"}, {ID: "high", Label: "High"}, {ID: "max", Label: "Maximum"},
-	}, auto.ThinkingEffort, "Low uses fewer tokens. Unsupported thinking levels fail.")
-	format := ui.SegmentedFieldState(fieldAutoPermFormat, "Response format", []ui.FormOption{
+	}, auto.ThinkingEffort, "Low uses fewer tokens. A review fails if its model does not have the level.")
+	format := ui.SegmentedFieldState(fieldAutoPermFormat, "Answer format", []ui.FormOption{
 		{ID: setting.AutoPermissionFormatAuto, Label: "Auto"},
 		{ID: setting.AutoPermissionFormatJSONSchema, Label: "JSON schema"},
 		{ID: setting.AutoPermissionFormatJSONObject, Label: "JSON object"},
 		{ID: setting.AutoPermissionFormatPrompt, Label: "Prompt only"},
-	}, auto.ResponseFormat, "Auto may retry with prompt-only output; explicit formats must be supported.")
-	retries := autoPermissionIntField(fieldAutoPermRetries, "Retries", auto.MaxAttempts-1, 0, 5,
-		"Retry technical failures, not valid decisions.")
-	retries.Unit = "max"
-	growth := ui.SegmentedFieldState(fieldAutoPermGrowth, "Grow budget on retry", []ui.FormOption{
+	}, auto.ResponseFormat, "Auto fits most models. Choose another only if reviews fail.")
+	retries := autoPermissionIntField(fieldAutoPermRetries, "Try again", auto.MaxAttempts-1, 0, 5,
+		"Try again after a technical failure. A decision is final.")
+	retries.Unit = "times"
+	growth := ui.SegmentedFieldState(fieldAutoPermGrowth, "Tokens, later tries", []ui.FormOption{
 		{ID: setting.AutoPermissionGrowthFixed, Label: "Fixed"},
 		{ID: setting.AutoPermissionGrowth2x, Label: "2×"},
 		{ID: setting.AutoPermissionGrowth4x, Label: "4×"},
-	}, auto.RetryTokenGrowth, "Token growth after technical failure; never exceeds the retry ceiling.")
-	ceiling := autoPermissionIntField(fieldAutoPermRetryCeiling, "Retry ceiling", auto.MaxRetryOutputTokens, 16, 8192,
-		"Hard output cap per attempt, including reasoning before the verdict.")
+	}, auto.RetryTokenGrowth, "Each new try can use more tokens.")
+	ceiling := autoPermissionIntField(fieldAutoPermRetryCeiling, "Tokens at most", auto.MaxRetryOutputTokens, 16, 8192,
+		"No try uses more.")
 	ceiling.Unit = "tokens"
-	confidence := autoPermissionIntField(fieldAutoPermConfidence, "Min. confidence", auto.MinAllowConfidence, 1, 100,
-		"Below this confidence, Crude uses the When unsure setting.")
+	confidence := autoPermissionIntField(fieldAutoPermConfidence, "How sure it must be", auto.MinAllowConfidence, 1, 100,
+		"If the review is less sure, Crude does what you choose in When unsure.")
 	confidence.Unit, confidence.Numeric = "%", true
 	unresolved := ui.SegmentedFieldState(fieldAutoPermUnresolved, "When unsure", agentOrAsk, auto.UnresolvedMode,
 		"Also used when a review fails. Neither choice runs the action.")
-	timeout := autoPermissionIntField(fieldAutoPermTimeout, "Timeout per attempt", auto.TimeoutSeconds, 1, 120,
-		"Each attempt has this deadline. A fully exhausted review never approves.")
+	timeout := autoPermissionIntField(fieldAutoPermTimeout, "Time per try", auto.TimeoutSeconds, 1, 120,
+		"A review that takes longer fails. It never approves.")
 	timeout.Unit = "seconds"
-	initial := autoPermissionIntField(fieldAutoPermOutputTokens, "First attempt budget", auto.MaxOutputTokens, 16, 4096,
-		"First response token budget, including hidden reasoning.")
+	initial := autoPermissionIntField(fieldAutoPermOutputTokens, "Tokens, first try", auto.MaxOutputTokens, 16, 4096,
+		"The most tokens of the first answer, with its thinking.")
 	initial.Unit = "tokens"
-	input := autoPermissionIntField(fieldAutoPermInputBytes, "Review input limit", auto.MaxInputBytes, 64<<10, 1<<20,
-		"Arguments and metadata, no conversation; 64 KiB–1 MiB, never truncated.")
-	input.Unit = "bytes"
+	input := autoPermissionIntField(fieldAutoPermInputBytes, "Largest request", auto.MaxInputBytes/1024, 64, 1024,
+		"The review reads the action, not your conversation. 64 to 1024 KiB.")
+	input.Unit = "KiB"
 	return []*ui.FieldState{
 		ui.SeparatorFieldState("auto-permission-section-outcomes", "Review outcomes"),
 		confidence,
@@ -1798,13 +1799,13 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 		unresolved,
 		thinking,
 		format,
-		ui.SeparatorFieldState("auto-permission-section-recovery", "Technical recovery"),
+		ui.SeparatorFieldState("auto-permission-section-recovery", "If a review fails"),
 		timeout,
 		initial,
 		retries,
 		growth,
 		ceiling,
-		ui.SeparatorFieldState("auto-permission-section-bounds", "Review bounds"),
+		ui.SeparatorFieldState("auto-permission-section-bounds", "Size"),
 		input,
 	}
 }
@@ -1838,7 +1839,10 @@ func autoPermissionFromForm(current setting.AutoPermission, form *ui.FormModel) 
 	auto.MaxAttempts = parseOpt(value(fieldAutoPermRetries, strconv.Itoa(auto.MaxAttempts-1)), auto.MaxAttempts-1) + 1
 	auto.RetryTokenGrowth = value(fieldAutoPermGrowth, auto.RetryTokenGrowth)
 	auto.MaxRetryOutputTokens = parseOpt(value(fieldAutoPermRetryCeiling, strconv.Itoa(auto.MaxRetryOutputTokens)), auto.MaxRetryOutputTokens)
-	auto.MaxInputBytes = parseOpt(value(fieldAutoPermInputBytes, strconv.Itoa(auto.MaxInputBytes)), auto.MaxInputBytes)
+	// The page shows KiB; an untouched value keeps its exact bytes.
+	if kib := parseOpt(value(fieldAutoPermInputBytes, ""), auto.MaxInputBytes/1024); kib != auto.MaxInputBytes/1024 {
+		auto.MaxInputBytes = kib * 1024
+	}
 	return auto.Normalized()
 }
 
@@ -2620,14 +2624,14 @@ func (m *Model) workspaceOverridesPage(index int) bool {
 	case catLanguageServers:
 		return m.storedOverrides.CategoryOverridden("lsp")
 	case catAppearance:
-		return m.storedOverrides.CategoryOverridden("appearance") || m.workspaceOverridesUIPage(index)
+		return m.workspaceOverridesOwned(index)
 	case catEditor:
 		return m.storedOverrides.CategoryOverridden("editor")
-	case catUI, catNotifications:
-		return m.workspaceOverridesUIPage(index)
+	case catUI, catNotifications, catGit, catSafety:
+		return m.workspaceOverridesOwned(index)
 	case catMemory:
 		return m.storedOverrides.CategoryOverridden("memory")
-	case catSafety, catAutoReviewPolicy:
+	case catAutoReviewPolicy:
 		return m.storedOverrides.CategoryOverridden("safety")
 	case catHistory:
 		return m.storedOverrides.CategoryOverridden("local_history")
@@ -2664,7 +2668,7 @@ func (m *Model) pageOrder() []int {
 // IDE settings are first. Within IDE, start with everyday preferences and
 // keep the two language pages next to each other.
 var railGroups = []string{"IDE", "AI", "Security", networkGroupName}
-var idePages = []int{catUI, catAppearance, catEditor, catTerminal, catNotifications, catLSP, catLanguageServers, catHistory}
+var idePages = []int{catUI, catAppearance, catEditor, catTerminal, catNotifications, catLSP, catLanguageServers, catGit, catHistory}
 
 func railPosition(index int) int {
 	if position := slices.Index(idePages, index); position >= 0 {
@@ -2704,6 +2708,7 @@ const (
 	catLanguageServers
 	catTerminal
 	catNotifications
+	catGit
 )
 
 // AppSettings returns the values held by the shared form models.
@@ -2722,6 +2727,7 @@ func (m *Model) AppSettings() setting.App {
 	settings.Prediction = m.collectPrediction()
 	m.collectUI(&settings.UI)
 	m.collectTerminal(&settings.Terminal)
+	m.collectGit(&settings.Git)
 	m.collectUpdates(&settings.Updates)
 	settings.Capabilities = capability.Clone(m.capabilities)
 	settings.Capabilities.Acquisition = m.acquisitionFromForm()
@@ -2773,6 +2779,7 @@ func (m *Model) collectSafety(settings *setting.Safety) {
 	auto := autoPermissionFromForm(m.autoReviewer, m.categories[catAutoReviewPolicy].Form)
 	m.autoReviewer = auto
 	settings.AutoPermission = auto
+	m.collectAgentGit(settings)
 }
 
 func onOff(enabled bool) string {
@@ -3056,12 +3063,13 @@ func (m *Model) collectUI(cfg *setting.UI) {
 	cfg.SettingsWindow = m.appearanceChoice("settings-window", cfg.SettingsWindow, cfg.SettingsWindow != nil && *cfg.SettingsWindow)
 	cfg.ContextHelp = defaultString(m.value(catAppearance, "context-help"), "compact")
 	cfg.AttachmentOpen = m.value(catUI, "attachment-open")
+	cfg.ChatView = explicitChoice(m.value(catAppearance, "chat-view"), setting.ChatViewAuto)
 	cfg.RightToLeft = explicitChoice(m.value(catAppearance, "right-to-left"), setting.RightToLeftAuto)
 	cfg.CaretMovement = explicitChoice(m.value(catAppearance, "caret-movement"), setting.CaretMovementVisual)
 	if m.Scope() == setting.ScopeApplication {
 		cfg.SessionClear = setting.SessionClear{KeepPrompts: m.value(catUI, "clear-keep-prompts") == "on", KeepMemory: m.value(catUI, "clear-keep-memory") == "on", KeepBoard: m.value(catUI, "clear-keep-board") == "on"}
 		cfg.ModelSwitchContext = setting.ModelSwitchMode(explicitChoice(m.value(catUI, fieldModelSwitchContext), string(setting.ModelSwitchAsk)))
-		cfg.SkipLFSTrackConfirmation = m.value(catUI, fieldLFSConfirm) == "off"
+		cfg.SkipLFSTrackConfirmation = m.value(catGit, fieldLFSConfirm) == "off"
 		cfg.SkipAgentStopConfirmation = m.value(catUI, fieldAgentStopConfirm) == "off"
 		cfg.ShowUsageRing = m.appearanceChoice(fieldUsageRing, cfg.ShowUsageRing, cfg.ShowUsageRingOrDefault())
 		cfg.SkipWorkspaceSwitchConfirmation = m.value(catUI, fieldWorkspaceSwitchConfirm) == "off"

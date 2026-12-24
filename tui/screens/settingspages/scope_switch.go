@@ -73,6 +73,20 @@ func (s *ScopeSwitch) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		return
 	}
 	app, workspace := "Application", "Workspace"
+	if ctx.Touch && r.H >= ui.PhoneTargetRows {
+		// A finger gets two touch controls a column apart.
+		left := (r.W - 1) / 2
+		s.application.SetLabel(app)
+		s.workspace.SetLabel(workspace)
+		// A phone shows the switch on the page, not inside a search box.
+		s.application.SetSurfaceBackground(ui.ColorBg)
+		s.workspace.SetSurfaceBackground(ui.ColorBg)
+		s.application.Layout(ctx, ui.Rect{W: left, H: r.H})
+		s.workspace.Layout(ctx, ui.Rect{X: left + 1, W: max(0, r.W-left-1), H: r.H})
+		return
+	}
+	s.application.SetSurfaceBackground(ui.ColorSubPaneBg)
+	s.workspace.SetSurfaceBackground(ui.ColorSubPaneBg)
 	left := r.W / 2
 	if left < rendering.VisibleWidth(app) {
 		app = "App"
@@ -145,6 +159,7 @@ type scopeChoice struct {
 func newScopeChoice(owner *ScopeSwitch, id ui.ComponentID, label string, scope setting.Scope, tokens *ui.TokenSet) *scopeChoice {
 	choice := &scopeChoice{ToggleButton: ui.NewToggleButton(id, label, ActionScope, tokens), owner: owner, scope: scope}
 	choice.SetSwitchChrome(true)
+	choice.SetSegment()
 	// The unselected side shares the box fill of the search above it.
 	choice.SetSurfaceBackground(ui.ColorSubPaneBg)
 	return choice

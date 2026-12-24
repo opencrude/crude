@@ -62,6 +62,19 @@ type Hub struct {
 	focused         func() ui.ComponentID
 }
 
+// PhonePage is a page that opens a detail in its place on a phone. The
+// detail takes the whole panel, without the tabs. The app bar has its title,
+// which is empty while the page shows its first level, and Back, which is Esc.
+type PhonePage interface{ PhoneTitle() string }
+
+// PhoneTitle names the detail that the shown page has open on a phone.
+func (h *Hub) PhoneTitle() string {
+	if page, ok := h.pages[h.active].(PhonePage); ok {
+		return page.PhoneTitle()
+	}
+	return ""
+}
+
 // New builds the hub with its pages; it opens on Notices.
 func New(tokens *ui.TokenSet, pages map[Tab]ui.Component) *Hub {
 	h := &Hub{Base: ui.NewBase(HubID), tokens: tokens, active: DefaultTab, pages: pages}
@@ -198,7 +211,10 @@ func within(id, root ui.ComponentID) bool {
 
 // Children are the header and the shown page.
 func (h *Hub) Children() []ui.Component {
-	children := []ui.Component{h.strip}
+	var children []ui.Component
+	if !h.strip.Bounds().Empty() || h.Bounds().Empty() {
+		children = append(children, h.strip)
+	}
 	if !h.unsaved.Bounds().Empty() {
 		children = append(children, h.unsaved)
 	}
@@ -238,9 +254,16 @@ func (h *Hub) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			top++
 		}
 	}
+	strip := ui.Rect{W: stripW, H: min(ui.StripHeight, height)}
+	if ctx.Phone() && height > top {
+		top++ // a page does not touch the tabs' rule
+		if h.PhoneTitle() != "" {
+			strip, link, top = ui.Rect{}, ui.Rect{}, 0
+		}
+	}
 	h.unsaved.Layout(ctx, link)
 	h.strip.SetRuleBleed(ctx.DockRule(width))
-	h.strip.Layout(ctx, ui.Rect{W: stripW, H: min(ui.StripHeight, height)})
+	h.strip.Layout(ctx, strip)
 	for tab, page := range h.pages {
 		if tab != h.active && !page.Bounds().Empty() {
 			page.Layout(ctx, ui.Rect{})
@@ -258,7 +281,10 @@ func (h *Hub) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintCon
 
 // focusOrder cycles through the strip and the current page.
 func (h *Hub) focusOrder() []ui.ComponentID {
-	order := []ui.ComponentID{StripID}
+	var order []ui.ComponentID
+	if !h.strip.Bounds().Empty() {
+		order = append(order, StripID)
+	}
 	if !h.unsaved.Bounds().Empty() {
 		order = append(order, h.unsaved.ID())
 	}

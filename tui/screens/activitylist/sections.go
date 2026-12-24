@@ -30,6 +30,9 @@ type Section struct {
 	Items      []ui.ListItem
 	Expanded   bool
 	CountRoots bool // keep the header count stable as children appear
+	// Quiet marks commands that are not what people open the view for. A
+	// phone's floating button then stays calm.
+	Quiet bool
 	// Empty is the body text while the section has no rows. Without it,
 	// an empty titled section stays collapsed until it has rows.
 	Empty string
@@ -77,6 +80,7 @@ type section struct {
 	body             SectionBody
 	expanded         bool // the owner's state
 	countRoots       bool
+	quiet            bool
 	closedInSearch   bool // the user collapsed it while a search is shown
 	published        []ui.ListItem
 	source           []ui.ListItem
@@ -170,8 +174,34 @@ type sidebarList struct {
 	lastClickAt     time.Time
 	rowActions      bool
 	// inset is the leading blank of every row: panelchrome.PadLeft beside
-	// the activity rail, none in a panel page.
-	inset int
+	// the activity rail, none in a panel page, ui.PhoneMargin on a phone.
+	// end is the blank at the end of a phone's rows.
+	inset, end int
+	// phone lays rows out for a finger: touch-target rows on the phone
+	// grid and section titles with a blank row above them.
+	phone bool
+	// fab is the list-local floating action button that stands for a
+	// phone's one leading command, such as New Agent (place).
+	fab     ui.Rect
+	fabItem ui.ListItem
+}
+
+// headerRows is the height of a section header down to its title: the title
+// row, with a blank row above it on a phone.
+func (l *sidebarList) headerRows() int {
+	if l.phone {
+		return 2
+	}
+	return 1
+}
+
+// headerTail is the blank row below the title of a closed section on a
+// phone: without rows of its own, the header is a touch target alone.
+func (l *sidebarList) headerTail(sec *section) int {
+	if l.phone && !sec.open {
+		return ui.PhoneTargetRows - l.headerRows()
+	}
+	return 0
 }
 
 func newSidebarList(root ui.ComponentID, tokens *ui.TokenSet) *sidebarList {
@@ -251,7 +281,8 @@ func (l *sidebarList) useSections(specs []Section) (shape, changed bool) {
 		if sec.id != spec.ID || sec.title != spec.Title || sec.countRoots != spec.CountRoots || sec.body != spec.Body {
 			same = false
 		}
-		changed = changed || sec.empty != spec.Empty || sec.expanded != spec.Expanded
+		changed = changed || sec.empty != spec.Empty || sec.expanded != spec.Expanded || sec.quiet != spec.Quiet
+		sec.quiet = spec.Quiet
 		sec.id, sec.title, sec.empty, sec.expanded, sec.body = spec.ID, spec.Title, spec.Empty, spec.Expanded, spec.Body
 		sec.countRoots = spec.CountRoots
 	}
@@ -333,7 +364,19 @@ func (l *sidebarList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 // equal share keep their size and the others share what is left.
 func (l *sidebarList) place(width, height int) {
 	bodies := l.sections
-	if l.hasCommands() {
+	l.fab = ui.Rect{}
+	if item, ok := l.fabCommand(); ok {
+		// A phone shows its one command as a floating action button at
+		// the bottom right, as native apps do, not as the first row. The
+		// rows end one row above it, so the button never covers a row.
+		commands := bodies[0]
+		commands.bodyH, commands.open = 0, false
+		w := min(width-l.inset-l.end, ui.FABWidth(item.Icon, item.Label))
+		l.fab = ui.Rect{X: width - l.end - w, Y: max(0, height-1-ui.PhoneTargetRows), W: w, H: ui.PhoneTargetRows}
+		l.fabItem = item
+		height = max(0, l.fab.Y-1)
+		bodies = bodies[1:]
+	} else if l.hasCommands() {
 		// Reserve only the command rows, never a header or an empty state.
 		commands := bodies[0]
 		commands.bodyH = min(height, commands.list.Scroll().Content())
@@ -343,10 +386,10 @@ func (l *sidebarList) place(width, height int) {
 	}
 	avail, open, total := height, 0, 0
 	for _, sec := range bodies {
-		if sec.titled() {
-			avail--
-		}
 		sec.open, sec.bodyH = l.isOpen(sec), 0
+		if sec.titled() {
+			avail -= l.headerRows() + l.headerTail(sec)
+		}
 		if sec.open {
 			sec.want = max(1, sec.list.Scroll().Content())
 			if sec.body != nil {
@@ -366,7 +409,11 @@ func (l *sidebarList) place(width, height int) {
 				sec.bodyH, last = sec.want, index
 			}
 		}
-		bodies[last].bodyH += avail - total
+		// A phone page reads from the top: closed sections follow the rows
+		// above them instead of standing at the bottom of the screen.
+		if !l.phone || last == len(bodies)-1 {
+			bodies[last].bodyH += avail - total
+		}
 	default:
 		left, remaining := 0, avail
 		for _, sec := range bodies {
@@ -403,8 +450,9 @@ func (l *sidebarList) place(width, height int) {
 	for _, sec := range l.sections {
 		sec.headerY = -1
 		if sec.titled() {
-			sec.headerY = y
-			y++
+			y += l.headerRows()
+			sec.headerY = y - 1 // the title row
+			y += l.headerTail(sec)
 		}
 		sec.bodyY = y
 		y += sec.bodyH
@@ -414,10 +462,24 @@ func (l *sidebarList) place(width, height int) {
 	}
 }
 
+// fabCommand is the command a phone shows as a floating action button:
+// the only row of the leading command block, while no search runs.
+func (l *sidebarList) fabCommand() (ui.ListItem, bool) {
+	if !l.phone || l.filtering || !l.hasCommands() {
+		return ui.ListItem{}, false
+	}
+	rows := l.sections[0].list.Items()
+	if len(rows) != 1 {
+		return ui.ListItem{}, false
+	}
+	item, ok := rows[0].Payload.(ui.ListItem)
+	return item, ok && item.Command && !item.Disabled
+}
+
 // hitAt resolves a list-local row to a section and whether it is the header.
 func (l *sidebarList) hitAt(localY int) (int, bool) {
 	for index, sec := range l.sections {
-		if sec.titled() && localY >= 0 && localY < l.Bounds().H && localY == sec.headerY {
+		if sec.titled() && localY >= 0 && localY < l.Bounds().H && localY <= sec.headerY+l.headerTail(sec) && localY > sec.headerY-l.headerRows() {
 			return index, true
 		}
 		if sec.open && localY >= sec.bodyY && localY < sec.bodyY+sec.bodyH {
@@ -467,8 +529,20 @@ func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 		}
 		if len(sec.list.Items()) == 0 {
 			if text := l.emptyText(sec); text != "" {
-				text = rendering.TruncateLine(text, max(1, r.W-1))
-				buf.WriteString(ox+r.X+1, oy+r.Y+sec.bodyY, text, l.tokens.Color(ui.ColorMuted), l.tokens.Color(ui.ColorBg), 0)
+				if !l.accordion() {
+					state := ui.EmptyState{Title: text}
+					if l.filtering {
+						state = ui.NoMatches
+					}
+					state.Paint(buf, ox+r.X, oy+r.Y, ui.Rect{X: l.inset, Y: sec.bodyY, W: r.W - l.inset - l.end, H: sec.bodyH}, l.tokens, l.tokens.Color(ui.ColorBg), l.phone)
+					continue
+				}
+				x := 1
+				if l.phone {
+					x = l.inset
+				}
+				text = rendering.TruncateLine(text, max(1, r.W-2*x))
+				buf.WriteString(ox+r.X+x, oy+r.Y+sec.bodyY, text, l.tokens.Color(ui.ColorMuted), l.tokens.Color(ui.ColorBg), 0)
 			}
 			continue
 		}
@@ -480,6 +554,7 @@ func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 		}
 		sec.list.PaintWithHover(buf, ox+r.X, oy+r.Y, rows, l.hoverY-sec.bodyY)
 	}
+	ui.PaintFAB(buf, ox+r.X, oy+r.Y, l.fab, l.fabItem.Icon, l.fabItem.Label, l.sections[0].quiet, l.tokens, l.tokens.Color(ui.ColorBg))
 }
 
 func (l *sidebarList) emptyText(sec *section) string {
@@ -501,7 +576,7 @@ func (l *sidebarList) sectionHeader(sec *section) (ui.DisclosureRow, ui.Rect) {
 	if !sec.titled() || sec.headerY < 0 || sec.headerY >= r.H {
 		return ui.DisclosureRow{}, ui.Rect{}
 	}
-	header := ui.DisclosureRow{Y: sec.headerY, W: r.W, H: 1, Inset: l.inset, Label: sec.title, Count: sec.count, Expanded: sec.open && sec.bodyH > 0}
+	header := ui.DisclosureRow{Y: sec.headerY, W: r.W, H: 1, Inset: l.inset, Label: sec.title, Count: sec.count, Expanded: sec.open && sec.bodyH > 0, Phone: l.phone}
 	if !l.rowActions || !header.Expanded || sec.body != nil || sec.list.Marks().Count() == 0 {
 		return header, ui.Rect{}
 	}
@@ -518,14 +593,32 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 	if item.Spacer {
 		return
 	}
+	if l.phone {
+		item = phoneRow(item)
+		var ok bool
+		if localRow, ok = l.phoneLine(buf, x, y, w, row, item, localRow, cursor, tokens); !ok {
+			return
+		}
+		// A finger has no focus ring and no hover: the row keeps its own
+		// look, and the page answers a press with a ripple.
+		if cursor == ui.StateFocused && !l.pickerFocus {
+			cursor = ui.StateDefault
+		}
+		ctx.Hovered = false
+	}
 	if item.Separator {
 		line := strings.Repeat(string(ui.FirstRune(tokens.Glyphs().BorderH, '─')), max(0, w))
 		buf.WriteString(x, y, line, tokens.Color(ui.ColorBorder), cell.NoColor, 0)
 		return
 	}
 	if item.Header {
+		// A group title has the rule of a section title (ui.DisclosureRow).
 		label := rendering.TruncateLine(item.Label, max(1, w-2))
-		buf.WriteString(x+l.inset, y, label, tokens.Color(ui.ColorMuted), cell.NoColor, cell.AttrBold)
+		end := buf.WriteString(x+l.inset, y, label, tokens.Color(ui.ColorMuted), cell.NoColor, cell.AttrBold)
+		if rule := x + w - 1 - (end + 1); rule >= 2 {
+			line := strings.Repeat(string(ui.FirstRune(tokens.Glyphs().BorderH, '─')), rule)
+			buf.WriteString(end+1, y, line, tokens.Color(ui.ColorBorder), cell.NoColor, 0)
+		}
 		return
 	}
 	state := ui.StateDefault
@@ -549,24 +642,33 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 	if item.Command && state != ui.StateFocused && state != ui.StateHovered {
 		bg = tokens.Color(ui.ColorSubPaneBg)
 	}
-	if !bg.IsDefault() {
+	if l.phone {
+		// phoneLine painted the row's card; the text sits on it.
+		bg = l.phoneFill(item, row, state, tokens)
+	} else if !bg.IsDefault() {
 		ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(bg))
 	}
 	parts := l.rowParts(item, w)
 	if localRow > 0 {
-		indent := parts.labelX
+		indent, end := parts.labelX, 1
+		if l.phone {
+			end = l.end
+		}
 		if item.Prose {
 			// A sentence reads from its start: it sits under the label and
 			// loses its end, where a path keeps both of its ends.
-			text := rendering.TruncateVisual(item.Subtitle, max(0, w-indent-1), "…")
+			text := rendering.TruncateVisual(item.Subtitle, max(0, w-indent-end), "…")
 			buf.WriteString(x+indent, y, text, tokens.Color(ui.ColorMuted), bg, 0)
-			return
+		} else {
+			path := rendering.TruncateMiddleVisual(item.Subtitle, max(0, w-indent-end), "…")
+			buf.WriteString(x+indent, y, path, tokens.Color(ui.ColorMuted), bg, 0)
 		}
-		path := rendering.TruncateMiddleVisual(item.Subtitle, max(0, w-indent-1), "…")
-		buf.WriteString(x+indent, y, path, tokens.Color(ui.ColorMuted), bg, 0)
+		if l.phone {
+			ui.LeadNote(buf, x+indent, y, x+w-end)
+		}
 		return
 	}
-	if parts.prefix != "" {
+	if parts.prefix != "" && !l.phone {
 		buf.WriteString(x+l.inset, y, parts.prefix, tokens.TreeIndentFg(), bg, 0)
 	}
 	// A status glyph keeps its own tone. Only a destination icon carries
@@ -587,7 +689,9 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 		if item.Disabled {
 			iconFG = fg
 		}
-		buf.WriteString(x+parts.iconX, y, item.Icon, iconFG, bg, 0)
+		// A phone row draws its icon large, centred beside both lines of
+		// a two-line row.
+		ui.PaintIcon(buf, x+parts.iconX, y, item.Icon, iconFG, bg, l.phone, item.Subtitle != "")
 	}
 	if parts.labelW <= 0 {
 		return
@@ -616,6 +720,9 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 		}
 		buf.WriteString(x+parts.fold.X, y, ui.AccordionChevron(tokens, !item.Folded), ink, bg, 0)
 	}
+	if l.phone && item.Subtitle != "" {
+		ui.LeadTitle(buf, cx, y, x+w-l.end)
+	}
 }
 
 // rowParts places the parts of a row's first line, in row-local columns:
@@ -635,14 +742,71 @@ type rowParts struct {
 	detailX        int
 }
 
+// phoneLine paints the parts of a phone row that span its rows: the card of
+// a command and the fill of a marked row, rounded at the row's ends, and a
+// group title on the row's last line. It returns the text line of localRow
+// (0 for the label, 1 for the second line) and false for a padding row.
+func (l *sidebarList) phoneLine(buf *surface.CellBuffer, x, y, w int, row ui.VirtItem, item ui.ListItem, localRow int, cursor ui.ControlState, tokens *ui.TokenSet) (int, bool) {
+	height := max(1, row.Height)
+	switch {
+	case item.Separator:
+		return 0, false // the spacing alone separates groups
+	case item.Header:
+		if localRow != height-1 {
+			return 0, false
+		}
+		label := rendering.TruncateVisual(item.Label, max(1, w-2*l.inset), "…")
+		buf.WriteString(x+l.inset, y, label, tokens.Color(ui.ColorMuted), cell.NoColor, cell.AttrBold)
+		return 0, false
+	}
+	if fill := l.phoneFill(item, row, cursor, tokens); !fill.Equal(tokens.Color(ui.ColorBg)) {
+		ui.PaintRoundedRow(buf, x+l.inset, y, w-2*l.inset, localRow, height, fill, tokens.Color(ui.ColorBg))
+	}
+	lines := 1
+	if item.Subtitle != "" {
+		lines = 2
+	}
+	line := localRow - (height-lines)/2
+	return line, line >= 0 && line < lines
+}
+
+// phoneFill is the surface behind a phone row's text: a command's card,
+// the selection of a marked row, or the list background.
+func (l *sidebarList) phoneFill(item ui.ListItem, row ui.VirtItem, state ui.ControlState, tokens *ui.TokenSet) cell.Color {
+	switch {
+	case row.Marked():
+		return tokens.Color(ui.ColorSelection)
+	case l.pickerFocus && state == ui.StateFocused:
+		return tokens.TreeCursorBg()
+	case item.Command:
+		return tokens.Color(ui.ColorSubPaneBg)
+	}
+	return tokens.Color(ui.ColorBg)
+}
+
 func (l *sidebarList) rowParts(item ui.ListItem, w int) rowParts {
 	parts := rowParts{iconX: -1}
 	iconW := rendering.VisibleWidth(item.Icon)
 	// The virtual list has already reserved the checkbox and compact menu.
-	const pad = 1
+	pad, iconGap := 1, 1
 	cx := l.inset
-	remain := w - l.inset - pad
-	if prefixW := treePrefixWidth(item, w, iconW); prefixW > 0 {
+	if l.phone {
+		// The phone grid: the icon on the margin and the label in the
+		// label column. A card's content is inset by one margin more.
+		pad, iconGap = l.end, max(1, ui.PhoneLabelCol-ui.PhoneMargin-iconW)
+		if item.Command {
+			cx, pad = cx+ui.PhoneMargin, pad+ui.PhoneMargin
+		}
+	}
+	remain := w - cx - pad
+	if l.phone && item.Depth > 0 {
+		// A child starts in its parent's label column; a phone draws no
+		// tree lines.
+		indent := min(item.Depth*(ui.PhoneLabelCol-ui.PhoneMargin), max(0, remain-8))
+		parts.prefix = strings.Repeat(" ", indent)
+		cx += indent
+		remain -= indent
+	} else if prefixW := treePrefixWidth(item, w, iconW); prefixW > 0 {
 		var branch strings.Builder
 		for depth := 1; depth < item.Depth && 3*depth < prefixW; depth++ {
 			branch.WriteString("│  ")
@@ -659,8 +823,8 @@ func (l *sidebarList) rowParts(item ui.ListItem, w int) rowParts {
 	}
 	if iconW > 0 && remain >= iconW {
 		parts.iconX = cx
-		cx += iconW + 1
-		remain -= iconW + 1
+		cx += iconW + iconGap
+		remain -= iconW + iconGap
 	}
 	parts.labelX = cx
 	if remain <= 0 {
@@ -697,7 +861,8 @@ func (l *sidebarList) rowParts(item ui.ListItem, w int) rowParts {
 	if detail != "" {
 		detailW = rendering.VisibleWidth(detail)
 		if detailW+2 > remain || trailW > 0 && detailW+ui.TableMinGap+minResourceLabel > remain ||
-			item.Prose && detailW+ui.TableMinGap+rendering.VisibleWidth(item.Label) > remain {
+			(item.Prose || item.Subtitle != "") && detailW+ui.TableMinGap+rendering.VisibleWidth(item.Label) > remain {
+			// A name is worth more than the detail beside it.
 			detail, detailW = "", 0
 		}
 	}
@@ -784,6 +949,10 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	case ui.EventMouseClick:
 		if evt.MouseClick.Button != tea.MouseLeft {
 			return ui.EventResult{}
+		}
+		if l.fab.Contains(ctx.LocalX, ctx.LocalY) {
+			row := ui.VirtItem{ID: l.fabItem.ID, Command: true, Payload: l.fabItem}
+			return sidebarAction(ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionActivate, Payload: row}})
 		}
 		index, header := l.hitAt(ctx.LocalY)
 		if index < 0 {
@@ -885,7 +1054,8 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 func (l *sidebarList) foldItemAt(sec *section, x, y int) (ui.ListItem, bool) {
 	local := y - sec.bodyY
 	index := sec.list.ItemIndexAtRow(sec.list.Scroll().Offset() + local)
-	if local < 0 || local >= sec.bodyH || index < 0 || local+sec.list.Scroll().Offset() != sec.list.ItemStartRow(index) {
+	// A phone row is one touch target over all its rows.
+	if local < 0 || local >= sec.bodyH || index < 0 || !l.phone && local+sec.list.Scroll().Offset() != sec.list.ItemStartRow(index) {
 		return ui.ListItem{}, false
 	}
 	item, ok := sec.list.Items()[index].Payload.(ui.ListItem)

@@ -327,7 +327,7 @@ func (m *App) applyGitRepositoryCatalog(msg gitRepositoryCatalogMsg) {
 		state = "Could not list repositories."
 		msg.rows = s.discovered
 	}
-	excluded := m.ws.LoadWorkspaceOverrides().GitMappings().Excluded
+	excluded := m.ws.LoadWorkspaceOverrides().ExcludedRepositories()
 	if state == s.state && slices.Equal(msg.rows, s.discovered) && maps.Equal(excluded, s.excluded) {
 		return
 	}

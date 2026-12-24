@@ -13,7 +13,7 @@ import (
 )
 
 func TestSettingsFieldHintUsesSharedFooter(t *testing.T) {
-	const protocolHint = "For HTTP/2 failures."
+	const protocolHint = "Turn on if HTTP/2 fails in your network."
 	for _, width := range []int{160, 80, 50} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			app, _, _ := newSettingsPromptApp(t)
@@ -31,7 +31,11 @@ func TestSettingsFieldHintUsesSharedFooter(t *testing.T) {
 			if width == 160 && !strings.Contains(row, protocolHint) {
 				t.Fatalf("the full short hint did not fit: %q", row)
 			}
-			assertSettingsHintOnLeftRail(t, app, row, "For HTTP/2")
+			short := protocolHint
+			if width == 50 {
+				short = "F1 Help"
+			}
+			assertSettingsHintOnLeftRail(t, app, row, short)
 			for y := app.shellTopRow(); y < footerY-1; y++ {
 				if strings.Contains(shellBufferRow(app, y), protocolHint) {
 					t.Fatal("the Settings page still paints its own hint")
@@ -40,12 +44,12 @@ func TestSettingsFieldHintUsesSharedFooter(t *testing.T) {
 
 			rowJourneyKey(t, app, tea.KeyTab)
 			row = shellBufferRow(app, footerY)
-			if strings.Contains(row, protocolHint) || !strings.Contains(row, "Idle time") {
+			if strings.Contains(row, protocolHint) || width == 160 && !strings.Contains(row, "Crude checks an HTTP/2 connection") {
 				t.Fatalf("Tab did not replace the field hint: %q", row)
 			}
 			app.openSettingsRail()
 			app.View()
-			if row := shellBufferRow(app, footerY); strings.Contains(row, "Idle time") {
+			if row := shellBufferRow(app, footerY); strings.Contains(row, "Crude checks an HTTP/2") {
 				t.Fatalf("Settings search retained the content's hint: %q", row)
 			}
 		})
@@ -53,7 +57,7 @@ func TestSettingsFieldHintUsesSharedFooter(t *testing.T) {
 }
 
 func TestGeneralSettingsShowsOnlyOneBottomLeftHint(t *testing.T) {
-	const hint = "Ask before opening another workspace."
+	const hint = "Crude always asks about unsaved work."
 	app, _, _ := newSettingsPromptApp(t)
 	app.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	page, _ := app.openSettingsPage(settingsui.PageGeneral, "")
@@ -81,8 +85,8 @@ func TestGeneralSettingsShowsOnlyOneBottomLeftHint(t *testing.T) {
 }
 
 func TestAppearanceFieldHelpFitsOrOpensInFull(t *testing.T) {
-	const sentence = "Crude puts right-to-left text in reading order."
-	const last = "Use Terminal only if your terminal puts this text in order itself."
+	const sentence = "For Arabic, Hebrew and Persian."
+	const last = "Choose Terminal only if your terminal puts this text in order itself."
 	app, _, _ := newSettingsPromptApp(t)
 	page, _ := app.openSettingsPage("appearance", "")
 	app.View()

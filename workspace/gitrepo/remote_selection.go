@@ -65,6 +65,22 @@ func (s PullStrategy) mergeArgs() ([]string, error) {
 	}
 }
 
+// pullArgs are the flags of a pull. They leave nothing to the repository's
+// own pull settings.
+func (s PullStrategy) pullArgs() ([]string, error) {
+	switch s {
+	case PullRebase:
+		return []string{"--rebase", "--ff"}, nil
+	case PullRebaseStash:
+		return []string{"--autostash", "--rebase", "--ff"}, nil
+	case PullMergeStash:
+		flags, err := PullMerge.pullArgs()
+		return append([]string{"--autostash"}, flags...), err
+	}
+	flags, err := s.mergeArgs()
+	return append([]string{"--no-rebase"}, flags...), err
+}
+
 // PushPreview identifies one non-forced push. Branch is the destination short
 // name; Head is the exact commit to publish. It does not check the remote's refs.
 type PushPreview struct {
@@ -291,26 +307,12 @@ func (s *Service) PullRemote(ctx context.Context, remote, branch string, strateg
 	if err != nil {
 		return SyncResult{}, err
 	}
-	args := []string{"pull", "--no-all"}
 	auto := strategy.AutoStash()
-	if auto {
-		args = append(args, "--autostash")
-		if strategy == PullRebaseStash {
-			strategy = PullRebase
-		} else {
-			strategy = PullMerge
-		}
+	flags, err := strategy.pullArgs()
+	if err != nil {
+		return SyncResult{}, err
 	}
-	if strategy == PullRebase {
-		args = append(args, "--rebase", "--ff")
-	} else {
-		flags, err := strategy.mergeArgs()
-		if err != nil {
-			return SyncResult{}, err
-		}
-		args = append(args, "--no-rebase")
-		args = append(args, flags...)
-	}
+	args := append([]string{"pull", "--no-all"}, flags...)
 	if err := s.lockRemote(ctx, "pull"); err != nil {
 		return SyncResult{}, err
 	}

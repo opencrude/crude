@@ -28,6 +28,8 @@ func askedPart(res ui.EventResult) (AskRequest, bool) {
 	return req, ok
 }
 
+func takeAsk(s *Screen) (AskRequest, bool) { return askedPart(ui.EventResult{Action: s.TakeAction()}) }
+
 var askKey = tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}
 
 func TestAskMarksAPartWithADragOrTwoClicks(t *testing.T) {
@@ -119,10 +121,50 @@ func TestAskTakesTheSelectionOrAllThatShows(t *testing.T) {
 	}
 	s.selFrom, s.selTo, s.hasSel = textPos{0, 0}, textPos{0, 10}, true
 	solve()
-	if req, ok := s.TakeAsk(); !ok || req.Task != AskSolve || req.Text == "" {
+	if req, ok := takeAsk(s); !ok || req.Task != AskSolve || req.Text == "" {
 		t.Fatalf("menu request %+v", req)
 	}
-	if _, again := s.TakeAsk(); again {
+	if _, again := takeAsk(s); again {
 		t.Fatal("one question was asked twice")
+	}
+}
+
+// The menu of selected text asks about exactly that text.
+func TestMenuAsksAboutTheSelection(t *testing.T) {
+	h := agentBook(t)
+	s := h.s
+	item := func(menu NotesMenu, label string) ui.ContextMenuItem {
+		t.Helper()
+		if !menu.Current() {
+			t.Fatal("no menu")
+		}
+		for _, section := range menu.Menu.Sections {
+			for _, it := range section.Items {
+				if it.Label == label {
+					return it
+				}
+			}
+		}
+		t.Fatalf("the menu has no %q", label)
+		return ui.ContextMenuItem{}
+	}
+	s.selFrom, s.selTo, s.hasSel = textPos{0, 0}, textPos{0, 9}, true
+	want := s.selectedText()
+	item(s.PageMenu(30, 8), "Ask Crude").Action()
+	if req, ok := takeAsk(s); !ok || req.Text != want || req.Task != AskChat {
+		t.Fatalf("asked %+v, want %q", req, want)
+	}
+	item(s.PageMenu(30, 8), "Explain").Action()
+	if req, ok := takeAsk(s); !ok || req.Text != want || req.Task != AskExplain {
+		t.Fatalf("asked %+v, want %q", req, want)
+	}
+	item(s.PageMenu(30, 8), "Copy selection").Action()
+	if a := s.TakeAction(); a == nil || a.ID != CopyAction || a.Payload != want || s.HasActiveSelection() {
+		t.Fatalf("copy gave %+v", a)
+	}
+	// Without a selection the menu is about the page.
+	item(s.PageMenu(30, 8), "Add comment here").Action()
+	if s.editing == nil {
+		t.Fatal("no comment to write")
 	}
 }

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strconv"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
@@ -24,6 +26,54 @@ type Button struct {
 	surface       cell.Color
 	surfaceSet    bool
 	wheelTarget   ComponentID
+	// touch paints the rounded touch control laid out for a finger. large
+	// paints a bare icon (SetStripIcon) at the phone icon size.
+	touch, large bool
+	// quiet leaves the accent fill to the button that leads the bar.
+	quiet bool
+	// floating draws the touch control as a floating action button with this
+	// icon (ActionBar.LayoutFloating).
+	floating string
+	// icon stands in for the label where the font has it (SetIcon); count
+	// is the number of settings that are on.
+	icon  string
+	count int
+}
+
+// FilterIcon opens the filters of a list, beside its search (nf-fa-filter).
+var FilterIcon = ActionIcon{Nerd: "\uf0b0"}
+
+// PhoneIconCols is the width of a touch button that shows only an icon. The
+// icon stands at its end, on the margin of the page, and has no fill around it:
+// it goes with a search bar or a row, which lead.
+const PhoneIconCols = 4
+
+// SetIcon shows the button as icon alone where the font has it: a picture
+// that everyone knows takes less room than its name, which the button keeps
+// as its tooltip and for plain terminals. count is how many of its settings
+// are on. While there are any, the icon is lit and says how many.
+func (b *Button) SetIcon(icon ActionIcon, count int) {
+	b.icon, b.count = icon.Nerd, count
+}
+
+// iconOnly reports whether the icon stands in for the label.
+func (b *Button) iconOnly() bool { return b.icon != "" && b.tokenSet().NerdFont() }
+
+// Tooltip names an icon under the pointer (TooltipSource).
+func (b *Button) Tooltip() (string, Rect, bool) {
+	r := b.Bounds()
+	return b.label, Rect{W: r.W, H: r.H}, b.iconOnly() && !r.Empty()
+}
+
+// face is the text between the brackets of a mouse button.
+func (b *Button) face() string {
+	switch {
+	case !b.iconOnly():
+		return b.label
+	case b.count > 0:
+		return b.icon + " " + strconv.Itoa(b.count)
+	}
+	return b.icon
 }
 
 // NewButton creates a button.
@@ -43,6 +93,9 @@ func (b *Button) SetTokens(ts *TokenSet) { b.tokens = ts }
 
 // SetDisabled enables/disables the button.
 func (b *Button) SetDisabled(d bool) { b.disabled = d }
+
+// Disabled reports whether the button takes no press.
+func (b *Button) Disabled() bool { return b.disabled }
 
 // SetSelected marks the current choice in a group of buttons.
 func (b *Button) SetSelected(v bool) { b.selected = v }
@@ -68,6 +121,9 @@ func (b *Button) SetSurfaceBackground(c cell.Color) {
 func (b *Button) SetStripIcon(v bool) { b.stripIcon = v }
 
 // SetLabel updates the visible label.
+// Label reports the button's text.
+func (b *Button) Label() string { return b.label }
+
 func (b *Button) SetLabel(s string) { b.label = s }
 
 func (b *Button) SetActionID(actionID string) { b.actionID = actionID }
@@ -79,15 +135,31 @@ func (b *Button) tokenSet() *TokenSet {
 	return NewTokenSet(theme.DefaultDark())
 }
 
-// Measure: "[ label ]" width.
-func (b *Button) Measure(_ LayoutContext, cs Constraints) Size {
-	return cs.ClampSize(Size{W: ButtonWidth(b.label), H: 1})
+// Measure reports the "[ label ]" width on one row. A finger gets a rounded
+// control of one touch target's height with room around its label
+// (PhoneTargetRows).
+func (b *Button) Measure(ctx LayoutContext, cs Constraints) Size {
+	if ctx.Touch && b.iconOnly() {
+		return cs.ClampSize(Size{W: PhoneIconCols, H: PhoneTargetRows})
+	}
+	if ctx.Touch && !b.stripIcon {
+		return cs.ClampSize(Size{W: TouchButtonWidth(b.label), H: PhoneTargetRows})
+	}
+	return cs.ClampSize(Size{W: ButtonWidth(b.face()), H: 1})
+}
+
+// TouchButtonWidth reports the cell width of a touch button.
+func TouchButtonWidth(label string) int {
+	return rendering.VisibleWidth(label) + 2*PhoneButtonPad
 }
 
 // ButtonWidth reports the full cell width of a bracketed action.
 func ButtonWidth(label string) int { return rendering.VisibleWidth(label) + 4 }
 
-func (b *Button) Layout(_ LayoutContext, r Rect) {
+// Layout places the button in r; a finger gets the touch control.
+func (b *Button) Layout(ctx LayoutContext, r Rect) {
+	b.touch = ctx.Touch && !b.stripIcon
+	b.large = ctx.Touch && b.stripIcon && r.H >= PhoneTargetRows
 	b.SetBounds(r)
 }
 
@@ -97,7 +169,83 @@ func (b *Button) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintC
 		return
 	}
 	st := ResolveControlState(b.disabled, ctx.Focused, b.selected, false, ctx.Hovered)
+	if b.touch {
+		b.paintTouch(buf, originX, originY, r, st)
+		return
+	}
 	b.paintState(buf, originX, originY, r, st)
+}
+
+// paintTouch draws the rounded touch control: the variant's fill, its label
+// centred on the middle row, no brackets and no keyboard focus fill. A
+// finger has no focus ring; the page shows a ripple under the press.
+func (b *Button) paintTouch(buf *surface.CellBuffer, originX, originY int, r Rect, st ControlState) {
+	tokens := b.tokenSet()
+	behind := tokens.Color(ColorPopupBg)
+	if b.surfaceSet {
+		behind = b.surface
+	}
+	if b.floating != "" && st != StateDisabled {
+		PaintFAB(buf, originX, originY, r, b.floating, b.label, false, tokens, behind)
+		return
+	}
+	fill, ink, attr := b.touchColors(tokens, st)
+	if b.iconOnly() {
+		ink = tokens.Color(ColorMuted)
+		switch {
+		case st == StateDisabled:
+			ink = tokens.Color(ColorBorder)
+		case b.count > 0:
+			ink = tokens.Color(ColorAccent)
+		}
+		FillRect(buf, originX, originY, r, cell.BlankCell(behind))
+		end, y := originX+r.X+r.W, originY+r.Y+(r.H-1)/2
+		PaintEndIcon(buf, end, y, b.icon, ink, behind, r.H%2 == 0)
+		if b.count > 0 {
+			PaintIconBadge(buf, end-LargeIconCols, y, b.count, tokens.Color(ColorAccent), behind)
+		}
+		return
+	}
+	PaintTouchControl(buf, originX, originY, r, b.label, fill, ink, behind, attr)
+}
+
+// PaintTouchControl draws a touch control in r: a rounded fill on behind
+// with label centred on its middle row, keeping the touch padding when the
+// label fits. Buttons and toggles share it, so every touch control has one
+// shape.
+func PaintTouchControl(buf *surface.CellBuffer, originX, originY int, r Rect, label string, fill, ink, behind cell.Color, attr cell.Attrs) {
+	PaintRoundedRect(buf, originX, originY, r, fill, behind)
+	pad := 1
+	if r.W >= TouchButtonWidth(label) {
+		pad = PhoneButtonPad
+	}
+	text := rendering.TruncateVisual(label, max(0, r.W-2*pad), "…")
+	x := originX + r.X + (r.W-rendering.VisibleWidth(text))/2
+	buf.WriteString(x, originY+r.Y+(r.H-1)/2, text, ink, fill, attr)
+}
+
+// touchColors are the fill and ink of a touch control. The primary action
+// is filled with the accent; other actions sit on a quiet raised fill with
+// the variant's ink, so one action leads and the rest stay calm.
+func (b *Button) touchColors(tokens *TokenSet, st ControlState) (fill, ink cell.Color, attr cell.Attrs) {
+	// A disabled control is recessed: the plain popup surface and muted
+	// text. Every other secondary control shares one raised fill.
+	if st == StateDisabled {
+		return tokens.Color(ColorPopupBg), tokens.Color(ColorMuted), 0
+	}
+	if b.selected {
+		fill = tokens.Color(ColorSelection)
+		return fill, tokens.Color(ColorFg), cell.AttrBold
+	}
+	switch {
+	case b.variantSet && b.variant == VariantPrimary && !b.quiet:
+		fill = tokens.Color(ColorAccent)
+		return fill, cell.ContrastColor(fill), cell.AttrBold
+	case b.variantSet && b.variant == VariantDanger:
+		return tokens.Color(ColorPopupSubtleBg), tokens.Color(ColorError), cell.AttrBold
+	default:
+		return tokens.Color(ColorPopupSubtleBg), tokens.Color(ColorFg), 0
+	}
 }
 
 func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rect, st ControlState) {
@@ -146,6 +294,10 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 	if b.regularWeight {
 		attr = 0
 	}
+	if b.stripIcon && b.large && IsLargeIcon(b.label) {
+		PaintIcon(buf, originX+r.X+(r.W-LargeIconCols)/2, originY+r.Y, b.label, fg, bg, true, false)
+		return
+	}
 	if b.stripIcon {
 		text := rendering.TruncateVisual(b.label, r.W, "")
 		x := originX + r.X + (r.W-rendering.VisibleWidth(text))/2
@@ -157,15 +309,18 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		}
 		return
 	}
+	if b.count > 0 && b.iconOnly() && st == StateDefault {
+		fg = tokens.Color(ColorAccent)
+	}
 	// Keep a usable label even when a split leaves only a few columns.
-	var text string
+	text, face := "", b.face()
 	switch {
 	case r.W >= 5:
-		text = "[ " + rendering.TruncateVisual(b.label, r.W-4, "…") + " ]"
+		text = "[ " + rendering.TruncateVisual(face, r.W-4, "…") + " ]"
 	case r.W >= 3:
-		text = "[" + rendering.TruncateVisual(b.label, r.W-2, "") + "]"
+		text = "[" + rendering.TruncateVisual(face, r.W-2, "") + "]"
 	default:
-		text = rendering.TruncateVisual(b.label, r.W, "")
+		text = rendering.TruncateVisual(face, r.W, "")
 	}
 	buf.WriteString(originX+r.X, originY+r.Y, text, fg, bg, attr)
 }
@@ -178,6 +333,8 @@ type RowButton struct {
 	Action   string
 	Variant  ButtonVariant
 	Disabled bool
+	// Touch paints the rounded touch control a finger gets, not brackets.
+	Touch bool
 }
 
 // Paint draws the button using the containing row's surface.
@@ -186,6 +343,10 @@ func (b RowButton) Paint(buf *surface.CellBuffer, x, y int, tokens *TokenSet, bg
 		state = StateDisabled
 	}
 	button := Button{label: b.Label, tokens: tokens, variant: b.Variant, variantSet: true, surface: bg, surfaceSet: true}
+	if b.Touch {
+		button.paintTouch(buf, x, y, b.Rect, state)
+		return
+	}
 	button.paintState(buf, x, y, b.Rect, state)
 }
 

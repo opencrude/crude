@@ -16,9 +16,6 @@ import (
 // doubleClick is the longest time between the two clicks of a double click.
 const doubleClick = 400 * time.Millisecond
 
-// wheelStep is the rows of one wheel notch.
-const wheelStep = 3
-
 // Apply takes a worker result of this screen: kernel answers and events,
 // pictures, 3D figures and their frames. Results of an older attachment, an
 // older kernel generation or a closed screen are dropped. It reports false
@@ -146,19 +143,16 @@ func (s *Screen) Semantics() ui.Semantics {
 			ui.FormatShortcut(ui.RunCellChord) + " runs the cell. " +
 			"A and B add a cell above or below. Press D twice to delete a cell. Press Z to put it back. " +
 			"M, Y and R make a Markdown, code or raw cell. Press I twice to interrupt the kernel. Press 0 twice to restart it. " +
-			"L shows line numbers, Shift+H hides the cell input and P opens the list of commands."}
+			"L shows line numbers, Shift+H hides the cell input and P opens the menu with every command."}
 }
 
 // wheel scrolls the cells.
-func (s *Screen) wheel(m tea.MouseWheelMsg) ui.EventResult {
-	switch m.Button {
-	case tea.MouseWheelUp:
-		s.scrollBy(-wheelStep)
-	case tea.MouseWheelDown:
-		s.scrollBy(wheelStep)
-	default:
+func (s *Screen) wheel(evt ui.Event) ui.EventResult {
+	delta := evt.WheelDelta()
+	if delta == 0 {
 		return ui.EventResult{}
 	}
+	s.scrollBy(delta)
 	return layoutResult()
 }
 
@@ -167,17 +161,25 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	switch evt.Kind {
 	case ui.EventKey:
 		return s.handleKey(ctx, evt.Key)
+	case ui.EventCustom:
+		if cmd, ok := evt.Custom.(command); ok {
+			return s.runCommand(ctx, cmd)
+		}
 	case ui.EventMouseWheel:
 		if !s.body.Contains(ctx.LocalX, ctx.LocalY) {
 			return ui.EventResult{}
 		}
-		return s.wheel(evt.MouseWheel)
+		return s.wheel(evt)
+	case ui.EventMouseMotion:
+		return s.hoverRunMark(ctx.LocalX, ctx.LocalY)
 	case ui.EventMouseClick:
+		if vc, ok := s.runMarkAt(ctx.LocalX, ctx.LocalY); ok && evt.MouseClick.Button == tea.MouseLeft {
+			return s.clickRunMark(vc)
+		}
 		if evt.MouseClick.Button != tea.MouseLeft || !s.body.Contains(ctx.LocalX, ctx.LocalY) {
 			return ui.EventResult{}
 		}
-		if s.chooserOpen || s.commandsOpen {
-			s.closeCommands()
+		if s.chooserOpen {
 			s.closeChooser()
 			return focusResult(s.ID())
 		}
@@ -190,7 +192,6 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 // the source of the selected cell, edits it.
 func (s *Screen) click(x, y int) ui.EventResult {
 	s.closeChooser()
-	s.closeCommands()
 	for _, vc := range s.visible {
 		row := y - s.body.Y - vc.y
 		if row < 0 || row >= len(vc.render.rows) {
@@ -202,6 +203,10 @@ func (s *Screen) click(x, y int) ui.EventResult {
 			s.selected = key
 			s.dirty = true
 			return ui.EventResult{Handled: true, Action: action}
+		}
+		if s.showHidden(c, row, vc.render) {
+			s.selected = key
+			return focusResult(s.ID())
 		}
 		now := s.now()
 		double := key == s.lastClickCell && now.Sub(s.lastClickAt) <= doubleClick
@@ -228,30 +233,42 @@ func (s *Screen) click(x, y int) ui.EventResult {
 	return focusResult(s.ID())
 }
 
+// showHidden shows the input or the outputs of a cell again when row is the
+// line that stands for them.
+func (s *Screen) showHidden(c *nbformat.Cell, row int, r *cellRender) bool {
+	switch {
+	case r.key.inputHidden && row < r.srcRows:
+		s.toggleInput(c)
+	case r.key.collapsed && row >= r.srcRows && len(c.Outputs) > 0 && (r.inputRow < 0 || row < r.inputRow-1):
+		s.toggleOutputs(c)
+	default:
+		return false
+	}
+	s.leaveEdit()
+	return true
+}
+
 // handleKey runs a key of command mode. Keys of a two-key command (D D,
 // I I, 0 0) wait for the second key.
 func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventResult {
 	k := key.String()
-	if s.chooserOpen || s.commandsOpen {
+	if s.chooserOpen {
 		if k == "esc" {
 			s.closeChooser()
-			s.closeCommands()
 			return focusResult(s.ID())
 		}
 		return ui.EventResult{Handled: true}
 	}
 	if s.mode == editMode {
-		// A key that the editor did not take.
-		return ui.EventResult{}
-	}
-	if s.confirm {
-		s.confirm = false
-		s.dirty = true
-		if k == "enter" || k == "y" {
-			s.confirmed()
+		if !ctx.Focused {
+			return ui.EventResult{} // a key that the editor did not take
 		}
-		s.confirmRunAll = false
-		return layoutResult()
+		// A drag over an output took the focus from the cell that is edited.
+		result := s.editor.Handle(ctx, ui.KeyEvent(key))
+		if result.Action == nil {
+			result.Action = focusResult(s.editor.ID()).Action
+		}
+		return result
 	}
 	if s.input != nil && s.childMounted(s.field) && k != "esc" && !strings.HasPrefix(k, "ctrl+") &&
 		!strings.HasPrefix(k, "alt+") {
@@ -276,13 +293,9 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 			case "d":
 				s.deleteSelected()
 			case "i":
-				if s.kernel.id == "" {
-					s.setMessage("No kernel is running.", false)
-				} else {
-					s.control(controlInterrupt)
-				}
+				s.interrupt()
 			case "0":
-				return s.askRestart()
+				return s.askRestart(false)
 			}
 			return layoutResult()
 		}
@@ -378,7 +391,7 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 		s.toggleLineNumbers()
 		return layoutResult()
 	case "p":
-		return s.openCommands()
+		return s.openMenu()
 	case "O":
 		c, _ := s.selectedCell()
 		s.clearOutputs(c)
@@ -475,15 +488,31 @@ func (s *Screen) runAll() {
 	s.pump()
 }
 
-// askRestart shows the restart confirmation.
-func (s *Screen) askRestart() ui.EventResult {
-	if s.kernel.id == "" {
+// askRestart asks to restart the kernel, and to run every cell after it.
+func (s *Screen) askRestart(runAll bool) ui.EventResult {
+	id := s.kernel.id
+	switch {
+	case id == "" && runAll:
+		s.runAll() // the first run starts a new kernel
+		return focusResult(s.ID())
+	case id == "":
 		s.setMessage("No kernel is running.", false)
-		return layoutResult()
+	case s.confirmRestart != nil:
+		s.confirmRestart(runAll, func() {
+			if s.closed || s.kernel.id != id {
+				return
+			}
+			s.runAfterRestart = runAll // when the kernel answers (afterControl)
+			s.control(controlRestart)
+		})
 	}
-	s.confirm = true
-	s.dirty = true
 	return layoutResult()
+}
+
+// EscapeStays reports that Esc closes a list or a cell in the notebook and
+// does not leave it.
+func (s *Screen) EscapeStays() bool {
+	return s.chooserOpen || s.completion != nil || s.mode == editMode
 }
 
 // HandleAction runs the toolbar, the kernel list, the completion list, the
@@ -495,11 +524,10 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 			s.closeCompletion()
 			return focusResult(s.editor.ID())
 		}
-		if !s.chooserOpen && !s.commandsOpen {
+		if !s.chooserOpen {
 			return ui.EventResult{}
 		}
 		s.closeChooser()
-		s.closeCommands()
 		return focusResult(s.ID())
 	case runAction:
 		return s.runSelected(true, false)
@@ -507,24 +535,17 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		s.runAll()
 		return focusResult(s.ID())
 	case interruptAction:
-		if s.kernel.id == "" {
-			s.setMessage("No kernel is running.", false)
-		} else {
-			s.control(controlInterrupt)
-		}
+		s.interrupt()
 		return layoutResult()
 	case restartAction:
-		return s.askRestart()
+		return s.askRestart(false)
 	case clearAction:
 		s.clearAllOutputs()
 		return layoutResult()
 	case kernelAction:
 		return s.openChooser()
 	case commandsAction:
-		return s.openCommands()
-	case chooseCommandAction:
-		item, _ := action.Payload.(ui.ListItem)
-		return s.runCommand(item.ID)
+		return s.openMenu()
 	case chooseKernelAction:
 		item, _ := action.Payload.(ui.ListItem)
 		return s.chooseKernel(item.ID)

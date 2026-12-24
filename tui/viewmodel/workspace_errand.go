@@ -49,14 +49,20 @@ func (m *App) isErrandAgent(id string) bool {
 // Errand root is always "Errand", not its generated session name, so its tab,
 // header, notices, tooltip and prompts name the same agent.
 func (m *App) agentLabel(node *agentstate.Node) string {
-	if node != nil && node.IsOrchestrator() && workspace.SessionIsErrand(m.ws.SessionsByAgent()[node.ID]) {
-		return "Errand"
-	}
-	label := workspace.AgentDisplayLabel(node)
-	if node != nil && m.incognitoAgent(node.ID) {
+	label := m.agentName(node)
+	if node != nil && m.incognitoAgent(node.ID) && label != "Errand" {
 		return ui.IncognitoIcon.ForFont(panelchrome.NerdFont(m.Theme)) + " " + label
 	}
 	return label
+}
+
+// agentName is agentLabel without the Incognito mark, for a surface that
+// shows the mark on its own, such as the phone app bar.
+func (m *App) agentName(node *agentstate.Node) string {
+	if node != nil && node.IsOrchestrator() && workspace.SessionIsErrand(m.ws.SessionsByAgent()[node.ID]) {
+		return "Errand"
+	}
+	return workspace.AgentDisplayLabel(node)
 }
 
 // agentStatus is the short user text of an agent's state for tab tooltips.

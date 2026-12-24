@@ -8,6 +8,7 @@ import (
 	"crude/agent/tools"
 	"crude/types/command"
 	"crude/types/conversation"
+	"crude/types/setting"
 )
 
 // runCommand executes one command call and answers its prompt, if any, with
@@ -206,5 +207,53 @@ func TestHumanAnswerWinsOverAReviewAfterAPolicyChange(t *testing.T) {
 	}, responses)
 	if ran {
 		t.Fatal("the reviewer overrode the user's Deny")
+	}
+}
+
+// "Always allow" from before the person chose "Ask me" does not answer for
+// them. One that they give after it does, for this session.
+func TestGitSettingAsksAgainAfterAlwaysAllow(t *testing.T) {
+	a := newPermissionLifecycleAgent(t)
+	a.CommandApprovals = safety.NewPermissionStore()
+	if asked, ran, _ := runCommand(t, a, "git push", "always"); !asked || !ran {
+		t.Fatalf("as usual: asked=%v ran=%v", asked, ran)
+	}
+	a.CommandPolicy.Pushes = setting.AgentGitAsk
+	if asked, ran, _ := runCommand(t, a, "git push", "always"); !asked || !ran {
+		t.Fatalf("after Ask me: asked=%v ran=%v", asked, ran)
+	}
+	if asked, ran, _ := runCommand(t, a, "git push", "deny"); asked || !ran {
+		t.Fatalf("after Always allow: asked=%v ran=%v", asked, ran)
+	}
+	a.CommandPolicy.Pushes = setting.AgentGitNever
+	if asked, ran, _ := runCommand(t, a, "git push", "allow"); asked || ran {
+		t.Fatalf("Never: asked=%v ran=%v", asked, ran)
+	}
+}
+
+// "Ask me" for pushes on the Git page asks the person in YOLO and in Auto
+// Review, and "Never" blocks the push in each of them.
+func TestGitSettingAsksThePersonInEveryMode(t *testing.T) {
+	a := newPermissionLifecycleAgent(t)
+	a.CommandApprovals = safety.NewPermissionStore()
+	a.PermissionReviewer = func(context.Context, PermissionRequest, func(AgentEvent)) PermissionReview {
+		return PermissionReview{Decision: "allow"}
+	}
+	for _, yolo := range []bool{false, true} {
+		a.Yolo = yolo
+		a.CommandPolicy.Pushes = setting.AgentGitAsk
+		if asked, ran, _ := runCommand(t, a, "git push", "deny"); !asked || ran {
+			t.Fatalf("yolo %v: asked=%v ran=%v", yolo, asked, ran)
+		}
+		if asked, ran, _ := runCommand(t, a, "git push", "allow"); !asked || !ran {
+			t.Fatalf("yolo %v: asked=%v ran=%v after Allow", yolo, asked, ran)
+		}
+		a.CommandPolicy.Pushes = setting.AgentGitNever
+		if asked, ran, _ := runCommand(t, a, "git push", "allow"); asked || ran {
+			t.Fatalf("yolo %v: Never asked=%v ran=%v", yolo, asked, ran)
+		}
+		if asked, ran, _ := runCommand(t, a, "git commit -m x", "deny"); asked || !ran {
+			t.Fatalf("yolo %v: a commit as usual: asked=%v ran=%v", yolo, asked, ran)
+		}
 	}
 }

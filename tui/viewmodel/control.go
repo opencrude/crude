@@ -774,7 +774,7 @@ func (m *App) describeShellControl(in shellControlIntent, target control.Target)
 	if d.Effect == "" {
 		switch d.ID {
 		case "tabs.activate", "tabs.close", "tree.select", ui.ActionSplitResize,
-			"workspace.panel.hide", "workspace.panel.tab", "workspace.panel.window", "terminal.picker":
+			"workspace.panel.hide", "workspace.panel.tab", "workspace.panel.window", "terminal.picker", "terminal.menu":
 			d.Effect = control.Write
 		default:
 			return d, control.Node{}, errors.New("owner action requires contextual authority not offered by this shell")

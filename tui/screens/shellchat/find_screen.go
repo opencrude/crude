@@ -1,10 +1,12 @@
 package shellchat
 
 import (
+	"fmt"
 	"slices"
 	"sort"
 	"time"
 
+	"crude/text/textsearch"
 	"crude/tui/bidi"
 	"crude/tui/cell"
 	"crude/tui/chatprojection"
@@ -66,6 +68,62 @@ func (s *Screen) FindCounts() (matchCount, currentIdx int) {
 
 // FindError is an invalid regular expression, empty when the query is valid.
 func (s *Screen) FindError() string { return s.find.err }
+
+// SetFindFolded tells the search that text behind closed lines is still being
+// looked at, so its count is not final.
+func (s *Screen) SetFindFolded(searching bool) {
+	if s.find.folded != searching {
+		s.find.folded = searching
+		s.findDirty = true
+		s.findChanged()
+	}
+}
+
+// FindKey names the open search: it changes with the query and its filters,
+// and is "" without a query.
+func (s *Screen) FindKey() string {
+	if !s.findOpen || !s.find.querying() {
+		return ""
+	}
+	return fmt.Sprintf("%v %s", s.find.opts, s.find.query)
+}
+
+// FindMatcher returns a test of the open search for text that no row shows, or
+// nil without a query.
+func (s *Screen) FindMatcher() func(string) bool {
+	f := &s.find
+	if !s.findOpen || !f.querying() {
+		return nil
+	}
+	matcher := f.re
+	if matcher == nil {
+		var err error
+		matcher, err = textsearch.Compile(f.query, textsearch.Options{CaseSensitive: f.opts.CaseSensitive, WholeWord: f.opts.WholeWord})
+		if err != nil {
+			return nil
+		}
+	}
+	return func(text string) bool { return len(matcher.FindAll(text, 1)) > 0 }
+}
+
+// FindTarget is the message of the selected match, or "": the row itself, or
+// the call inside it that shows the match.
+func (s *Screen) FindTarget() string {
+	index, ok := s.find.rowOf(s.rows)
+	if !ok {
+		return ""
+	}
+	row := s.rows[index]
+	for _, seg := range s.find.segments(index, row) {
+		if seg.match == s.find.cur.match {
+			if id := row.LeafToggles[seg.line]; id != "" {
+				return id
+			}
+			break
+		}
+	}
+	return row.ID
+}
 
 // FindStatusText is the counter text while a pass is still running; a settled
 // search lets the shared frame derive "N of M" or "No results".

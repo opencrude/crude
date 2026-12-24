@@ -245,7 +245,9 @@ model and account choices of another open, non-Incognito session in the same
 workspace. The actor restricts this projection (`connection_only: true`) to
 the main agent, model, provider, account ID, protocol, thinking, service tier,
 input and token limits, and inheritance. It cannot return credentials, URLs,
-instructions or unrelated settings. No other peer read or write is admitted.
+instructions or unrelated settings. No other command can target a peer session.
+An explicit database path can select the limited usage snapshot below without
+changing the caller's session target.
 Domain operations may run headless; shell operations
 never select whichever shell or tab happens to be focused.
 
@@ -539,7 +541,7 @@ same native/MCP gateway and immutable external launch grants.
 | `performance.core` | Core process registry, OS resources and canonical Performance findings. Works headless. |
 | `performance.shell` | Exact originating shell registry/resources; never substitutes a focused peer or the core. |
 | `diagnostics.crude` | Core build, official repository, source base, code map and issue tracker. No network request. A release commit pins the source. `HEAD` is a comparison, not proof of the installed code. |
-| `diagnostics.sqlite` | Built-in read-only SQLite. Inspect a project database in the bound checkout or the calling agent's diagnostic tables. No shell or sqlite3 executable required. |
+| `diagnostics.sqlite` | Built-in read-only SQLite. Inspect a local database, an open session's usage or the calling agent's diagnostic tables. No shell or sqlite3 executable required. |
 | `diagnostics.core` | Retained runtime counts, clients/carriers/grace, workspace capacities, topic publication/applied ACK metadata and own transport request pressure. |
 | `diagnostics.workspace` | Status Center issues/operations/notices/agents, model usage, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
 | `diagnostics.problems` | The originating shell's retained Problems rows, filter, visibility, and check status. No panel opening, typing, file read, or request to a language server. |
@@ -561,12 +563,38 @@ The agent snapshot contains metadata from `messages`, `agent_turns`,
 `agent_context_state`. A read transaction copies only the caller's rows and
 explicit diagnostic columns into a separate in-memory database. Each table
 holds up to 2,048 recent rows. Notes identify omitted history and text bounds.
-No query runs against private session storage. Use `history.transcript` for
-message text. External control clients must supply a project path.
+No caller SQL runs against private session storage. Use `history.transcript`
+for message text. An agent can specify the absolute database path of an open,
+non-Incognito session in the same workspace (`sessions/<id>.db` under the
+workspace data directory). The path identifies the open session owner. Only
+`usage_requests` and `context_compactions` for its main agent are copied,
+including the checkpoint writer, before and after counts and context window.
+Leave `target.session_id` unchanged.
 
-Project queries use SQLite's read-only pager, including committed WAL data.
-Paths are relative to the execution root, not URIs. Git and Crude data
-directories and symbolic links are not project database targets.
+For new checkpoints, `audit` contains the decision and, on commit, the
+[estimated breakdown](adaptive-context.md#auditing-a-compaction). Old rows
+have no audit. A positive `context_projected` is the estimate sent with a
+normal request whose input the provider measured. Compare it to `context_used`
+on the **same request**. Do not compare two different requests to infer
+estimation error. For example:
+
+```sql
+SELECT operation_id, trigger_kind, writer, before_tokens, after_tokens, audit
+FROM context_compactions ORDER BY started_at DESC LIMIT 10
+```
+
+```sql
+SELECT request_id, context_projected, context_used,
+       context_used - context_projected AS correction
+FROM usage_requests WHERE context_projected > 0
+ORDER BY abs(correction) DESC LIMIT 10
+```
+
+File queries use SQLite's read-only pager, including committed WAL data.
+Relative paths resolve inside the execution root. Agents can use an absolute
+local path outside the checkout. External control clients must supply a path
+inside the checkout, absolute or relative. URIs, symbolic links, Git and
+Crude data directories are not raw database targets.
 Use one `SELECT` or `WITH` query. Bind scalar values with `?` and `params`,
 including values with semicolons. Use `explain:true` for the query plan.
 The query has four seconds. The observation retains up to 512 rows and 1 MiB,

@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS usage_requests (
     partial             INTEGER NOT NULL DEFAULT 0,
     cost_upper_bound    INTEGER NOT NULL DEFAULT 0,
     created_at          INTEGER NOT NULL,
-    updated_at          INTEGER NOT NULL
+    updated_at          INTEGER NOT NULL,
+    context_projected   INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_usage_requests_agent ON usage_requests(agent_id, turn_generation, created_at);
@@ -279,6 +280,7 @@ CREATE TABLE IF NOT EXISTS context_compactions (
     updated_at       INTEGER NOT NULL,
     ended_at         INTEGER,
     writer           TEXT NOT NULL DEFAULT '',
+    audit            TEXT,
     FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
 );
 

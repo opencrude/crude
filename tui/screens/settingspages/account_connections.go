@@ -146,7 +146,7 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 		fields = append(fields, protocol)
 	}
 	if connection.AuthType == provider.AuthCustomHeader {
-		header := ui.TextFieldState(accountFieldAuthHeader, "Credential header", connection.AuthHeader, "Header populated from this account's API key.")
+		header := ui.TextFieldState(accountFieldAuthHeader, "Header for the key", connection.AuthHeader, "The HTTP header that carries the API key.")
 		header.Validator = requiredHeaderNameValidator
 		fields = append(fields, header)
 	}
@@ -194,7 +194,7 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	}
 	fields = append(fields, m.protocolFieldsFor(account.ProviderID, connection, "")...)
 	if !edit.isNew && m.hasCompactionCheck(account.ID) {
-		fields = append(fields, ui.BoolFieldState("forget-compaction", "Forget compaction checks", edit.forgetCompaction, "Save to check again at next use. Conversations stay unchanged."))
+		fields = append(fields, ui.BoolFieldState("forget-compaction", "Check for summaries again", edit.forgetCompaction, "Crude asks the provider again at the next use. Your chats do not change."))
 	}
 	request := m.extraBodyField(connection)
 	request.ID, request.Label, request.Description = fieldExtraBody, "Extra JSON body", "Enter a JSON object to add fields to each request."
@@ -260,35 +260,35 @@ func (m *Model) protocolFieldsFor(providerID string, cfg provider.Template, pref
 		if settings != nil && settings.Compaction != "" {
 			method = settings.Compaction
 		}
-		hint := "Auto tries the provider first. /compact and model changes use Errand."
+		hint := "A long chat gets a summary. Auto asks the provider first, then Errand."
 		if options.NativeCompaction == "" {
-			hint = "No native compaction here. Auto uses Errand or this model."
+			hint = "A long chat gets a summary. Here, Auto uses Errand or this model."
 		}
-		add(ui.SelectFieldState(fieldCompactionMethod, "Compaction", method, []ui.FormOption{{ID: "auto", Label: "Auto"}, {ID: provider.CompactionProviderOnly, Label: "Provider only"}, {ID: provider.CompactionErrandOnly, Label: "Errand only"}}, hint))
+		add(ui.SelectFieldState(fieldCompactionMethod, "Who writes summaries", method, []ui.FormOption{{ID: "auto", Label: "Auto"}, {ID: provider.CompactionProviderOnly, Label: "The provider"}, {ID: provider.CompactionErrandOnly, Label: "Errand"}}, hint))
 	}
 	if options.Store {
 		label := "Off (default)"
 		if options.StoreDefault {
 			label = "On (default)"
 		}
-		add(ui.TriStateFieldState(fieldProtocolStore, "Server storage", label, protocolStoreValue(settings), "Let the provider keep earlier requests, so Crude sends only new context."))
+		add(ui.TriStateFieldState(fieldProtocolStore, "Keep chats at the provider", label, protocolStoreValue(settings), "The provider keeps earlier requests, so Crude sends only what is new."))
 	}
 	if options.MediaReplayRecovery {
-		add(ui.TriStateFieldState(fieldProtocolMediaReplay, "Retry rejected images", "On (default)", protocolMediaReplayValue(settings), "If the provider rejects saved images, retry once with the full local context."))
+		add(ui.TriStateFieldState(fieldProtocolMediaReplay, "Send refused images again", "On (default)", protocolMediaReplayValue(settings), "If the provider refuses saved images, Crude sends the whole chat once more."))
 	}
 	if options.ZeroDataRetention {
-		add(ui.ToggleFieldState(fieldProtocolZDR, "Zero data retention", settings != nil && settings.ZeroDataRetention, "Do not retain conversation data after a response."))
+		add(ui.ToggleFieldState(fieldProtocolZDR, "Zero data retention", settings != nil && settings.ZeroDataRetention, "The provider keeps nothing after it answers."))
 	}
 	if options.ReasoningSummaries {
-		add(ui.TriStateFieldState(fieldProtocolSummaries, "Reasoning summaries", "On (default)", protocolSummariesValue(settings), "Include summarized reasoning when supported."))
+		add(ui.TriStateFieldState(fieldProtocolSummaries, "Show the thinking", "On (default)", protocolSummariesValue(settings), "Get a short text about how the model thinks, when the model has one."))
 	}
 	if options.Truncation {
 		current := "fail"
 		if settings != nil && settings.Truncation != nil && *settings.Truncation {
 			current = "truncate"
 		}
-		field := ui.CycleFieldState(fieldProtocolTruncate, "Context overflow", []string{"fail", "truncate"}, current, "Truncate overflowing context rather than failing.")
-		field.Options = []ui.FormOption{{ID: "fail", Label: "Fail (default)"}, {ID: "truncate", Label: "Truncate"}}
+		field := ui.CycleFieldState(fieldProtocolTruncate, "When a chat is too long", []string{"fail", "truncate"}, current, "Stop: Crude writes a summary. Drop the start: the oldest part is lost.")
+		field.Options = []ui.FormOption{{ID: "fail", Label: "Stop (default)"}, {ID: "truncate", Label: "Drop the start"}}
 		add(field)
 	}
 	if len(options.ServiceTiers) > 0 {
@@ -296,7 +296,7 @@ func (m *Model) protocolFieldsFor(providerID string, cfg provider.Template, pref
 		if settings != nil {
 			current = settings.ServiceTier
 		}
-		add(ui.SelectFieldState(fieldProtocolTier, "Service tier", current, serviceTierOptions(options.ServiceTiers, current), "Processing tier for requests."))
+		add(ui.SelectFieldState(fieldProtocolTier, "Speed", current, serviceTierOptions(options.ServiceTiers, current), "Fast and Ultrafast cost more. Flex is slower and cheaper."))
 	}
 	return fields
 }
@@ -425,7 +425,7 @@ func (m *Model) settleAccountCheck(providerID, accountID string, generation uint
 }
 
 func authTypeOptions() []ui.FormOption {
-	return []ui.FormOption{{ID: provider.AuthProtocol, Label: "Protocol default"}, {ID: provider.AuthBearer, Label: "Bearer token"}, {ID: provider.AuthCustomHeader, Label: "Custom header"}, {ID: provider.AuthNone, Label: "No authentication"}, {ID: provider.AuthChatGPT, Label: "ChatGPT sign-in"}}
+	return []ui.FormOption{{ID: provider.AuthProtocol, Label: "API default"}, {ID: provider.AuthBearer, Label: "Bearer token"}, {ID: provider.AuthCustomHeader, Label: "Custom header"}, {ID: provider.AuthNone, Label: "No authentication"}, {ID: provider.AuthChatGPT, Label: "ChatGPT sign-in"}}
 }
 func formatHeaders(headers map[string]string) string {
 	keys := make([]string, 0, len(headers))
@@ -501,7 +501,7 @@ func (m *Model) compactionHint(account, model string) string {
 		return ""
 	}
 	if o := a.Connection.Protocol; o != nil && o.Compaction == provider.CompactionErrandOnly {
-		return "Errand compacts for this account."
+		return "Errand writes the summary."
 	}
 	for _, v := range m.layerBase.CompactionChecks {
 		if v.AccountID != account || v.Model != model || v.Until <= time.Now().Unix() {
@@ -509,14 +509,14 @@ func (m *Model) compactionHint(account, model string) string {
 		}
 		switch v.Status {
 		case "verified":
-			return "Native compaction verified."
+			return "The provider writes the summary."
 		case "unavailable":
-			return "No native compaction; Auto uses Errand or this model."
+			return "Errand or this model writes the summary."
 		default:
-			return "Native check failed; retrying later."
+			return "Crude checks again later if the provider writes it."
 		}
 	}
-	return "Native compaction checked at first use."
+	return "Crude checks at first use if the provider writes it."
 }
 
 // UpdateCompactionChecks refreshes the selected model's hint without touching drafts.
@@ -546,12 +546,12 @@ func (m *Model) syncCompactionHint(category int) {
 	field.Description = compactAtDescription(m.compactionHint(a, model))
 }
 
-// compactAtDescription is the one help text of "Compact context at". The
+// compactAtDescription is the one help text of "Summarize a chat at". The
 // model's native compaction state comes first and the rest stays short enough
 // for one hint line in a desktop-size Settings window.
 func compactAtDescription(hint string) string {
 	if hint == "" {
-		return "Clear to inherit. Enter Auto or a percent. 0 is off."
+		hint = "A summary replaces old text at this size."
 	}
 	return hint + " Enter Auto or a percent. 0 is off."
 }

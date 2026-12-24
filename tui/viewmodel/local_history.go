@@ -260,6 +260,7 @@ func (m *App) markRestoreDirty() {
 		if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
 			frame.Host().MarkLayout()
 		}
+		m.presentPhoneSheet(fw) // a review needs more rows than its result
 		fw.MarkContentDirty()
 	}
 	m.forceFrame()
@@ -278,7 +279,7 @@ func (m *App) openHistorySafetyWindow() tea.Cmd {
 func (m *App) newRestoreWindow(screen *historyscreen.Screen) *wm.FloatingWindow {
 	w, h := fitFloatingSize(m.width, m.height, 112, 32, 60, 16)
 	minW, minH := min(60, w), min(16, h)
-	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, "local-history-frame"), ui.FrameWindow, "Restore preview", screen, nil, true, w, h)
+	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, "local-history-frame"), m.windowRole(), "Restore preview", screen, nil, true, w, h)
 	return wm.NewFloatingWindow(string(ui.OverlayLocalHistory), "Restore preview", frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithClosable(true), wm.WithFocusable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithMinSize(minW, minH), wm.WithMaxSize(max(w, m.width-2), max(h, m.height-2)), wm.WithClickOutside(wm.ClickOutsideIgnore))
 }

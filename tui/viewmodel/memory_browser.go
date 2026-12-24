@@ -370,7 +370,7 @@ func (m *App) memoryRowMenu(row memorybrowser.RowMenuMsg) *ui.ContextMenuState {
 	} else {
 		title = fmt.Sprintf("%d selected", count)
 	}
-	items = append(items, ui.ContextMenuItem{Label: "Delete…", Detail: "Del", Action: act(true)}, ui.ContextMenuItem{Label: "Copy", Action: func() { m.copyToClipboard(text) }})
+	items = append(items, ui.ContextMenuItem{Label: "Delete…", Danger: true, Detail: "Del", Action: act(true)}, ui.ContextMenuItem{Label: "Copy", Action: func() { m.copyToClipboard(text) }})
 	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, {Items: selection}}}
 }
 

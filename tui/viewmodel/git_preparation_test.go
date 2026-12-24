@@ -262,7 +262,7 @@ func TestComparisonSearchDeliveredThroughAppAfterFocusChangeAndClose(t *testing.
 	result := command().(diffview.SearchReadyMsg)
 	app.rootHost.Focus(ui.ComponentID("other"))
 	app.Update(result)
-	if view.screen.Document().SearchStatus() != "1 / 1 matches" {
+	if view.screen.FindState() != (ui.FindState{Count: 1}) {
 		t.Fatal("focus change lost completion")
 	}
 	view.screen.Document().SetQuery("other")

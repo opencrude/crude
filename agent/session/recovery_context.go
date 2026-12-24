@@ -179,6 +179,24 @@ func (s *Session) restoreRecoveryTranscript(checkpoint *sessiondb.RecoveryCheckp
 	if err != nil {
 		return err
 	}
+	if s.archive.tailOnly && checkpoint.ArchivePrefix != nil {
+		// Earlier builds repeated admitted messages of the sealed prefix after
+		// it. They are verified above and stay where they were sealed.
+		kept := 0
+		for i, message := range archive {
+			sealed := false
+			if !anonymous[i] {
+				if sealed, err = sessiondb.ArchiveContains(s.db, s.sessionID, *checkpoint.ArchivePrefix, message.InternalID); err != nil {
+					return err
+				}
+			}
+			if !sealed {
+				archive[kept], canonicals[kept], registered[kept], anonymous[kept] = message, canonicals[i], registered[i], anonymous[i]
+				kept++
+			}
+		}
+		archive, canonicals, registered, anonymous = archive[:kept], canonicals[:kept], registered[:kept], anonymous[:kept]
+	}
 	for i := range archive {
 		message, canonical, exists := archive[i], canonicals[i], registered[i]
 		partial, capturedInFlight := inFlightIDs[message.InternalID]

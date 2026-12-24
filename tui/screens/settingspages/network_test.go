@@ -246,9 +246,9 @@ func TestNetworkPagesPaintAtDesktopAndNarrowSizes(t *testing.T) {
 		field    string
 		label    string
 	}{
-		{catNetworkConnection, fieldNetworkDisableHTTP2, "Force HTTP/1.1"},
+		{catNetworkConnection, fieldNetworkDisableHTTP2, "Use only HTTP/1.1"},
 		{catNetworkProxy, fieldNetworkProxyURL, "Proxy URL"},
-		{catNetworkCertificates, fieldNetworkTrustedCertificatePin, "Leaf SHA-256"},
+		{catNetworkCertificates, fieldNetworkTrustedCertificatePin, "Its SHA-256"},
 	} {
 		for _, size := range []ui.Size{{W: 124, H: 30}, {W: 70, H: 18}} {
 			model := New(theme.DefaultDark(), setting.App{}, nil)

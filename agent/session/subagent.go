@@ -1577,6 +1577,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		data["account_id"] = source.AccountID
 		data["model_id"] = source.ModelID
 		record := compactionRecordFromData(handle.SessionID, string(handle.Spec.ID), sessiondb.CompactionPreparing, data)
+		record.Audit = source.Audit
 		archive, _ := recoveryState.contexts()
 		recoveryState.snapshot(archive, source.Messages)
 		_, active := recoveryState.contexts()
@@ -1597,6 +1598,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		data["model_id"] = commit.ModelID
 		data["writer"] = commit.Writer
 		record := compactionRecordFromData(handle.SessionID, string(handle.Spec.ID), sessiondb.CompactionCompleted, data)
+		record.Audit = commit.Audit
 		record.EndedAt, record.UpdatedAt = commit.CommittedAt, commit.CommittedAt
 		next := requestPrefix{Generation: contextGeneration + 1, Guidance: commit.Guidance}
 		prefix, err := next.update()

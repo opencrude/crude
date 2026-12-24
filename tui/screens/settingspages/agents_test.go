@@ -34,21 +34,21 @@ func TestMainAgentKeepsModelDropdownAndMultiAgentToggle(t *testing.T) {
 			t.Fatal("unrequested model-ID/browse redesign returned")
 		}
 		if !c.form.FocusField(fieldMultiAgent) {
-			t.Fatal("Multi Agent toggle is missing from the visible Model page")
+			t.Fatal("Use sub-agents toggle is missing from the visible Model page")
 		}
 		host.Focus(AgentSettingsFormID)
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyRight})
 		buf := surface.NewCellBuffer(130, 36)
 		host.Paint(buf)
-		if !strings.Contains(bufferPlain(buf), "Multi Agent") {
-			t.Fatal("Multi Agent toggle cannot be reached and painted")
+		if !strings.Contains(bufferPlain(buf), "Use sub-agents") {
+			t.Fatal("Use sub-agents toggle cannot be reached and painted")
 		}
 		if !c.apply() || m.AppSettings().Agents.Enabled != enabled {
-			t.Fatalf("Multi Agent toggle did not save %v", enabled)
+			t.Fatalf("Use sub-agents toggle did not save %v", enabled)
 		}
 		c.begin("role/default", false)
 		if ui.BoolFieldValue(c.draft.Field(fieldMultiAgent)) != enabled {
-			t.Fatalf("reopened Multi Agent toggle lost %v", enabled)
+			t.Fatalf("reopened Use sub-agents toggle lost %v", enabled)
 		}
 	}
 }

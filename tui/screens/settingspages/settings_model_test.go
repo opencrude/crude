@@ -34,7 +34,7 @@ func TestSettingsCategoriesKeepCapabilitiesInOneAIGroup(t *testing.T) {
 			}
 			// Accounts belong to the application; the page is the same in
 			// either scope.
-			want := []string{"Accounts", "Agents", "Memory", "Skills", "MCP", "Sources", "Acquisition"}
+			want := []string{"Accounts", "Agents", "Memory", "Skills", "MCP", "Sources", "Installs"}
 			if !reflect.DeepEqual(ai, want) {
 				t.Fatalf("scope %s AI category order = %v, want %v", scope, ai, want)
 			}
@@ -186,7 +186,7 @@ func TestSafetyAutoPermissionDefaultsAndRoundTrip(t *testing.T) {
 	c.draft.SetValue(fieldAutoPermRetries, ui.StringValue("2"))
 	c.draft.SetValue(fieldAutoPermGrowth, ui.StringValue(setting.AutoPermissionGrowth2x))
 	c.draft.SetValue(fieldAutoPermRetryCeiling, ui.StringValue("288"))
-	c.draft.SetValue(fieldAutoPermInputBytes, ui.StringValue("131072"))
+	c.draft.SetValue(fieldAutoPermInputBytes, ui.StringValue("128"))
 	if !c.apply() {
 		t.Fatal("configured Auto Review Agent could not be applied")
 	}

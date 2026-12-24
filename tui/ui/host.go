@@ -19,6 +19,7 @@ type Host struct {
 	width         int
 	height        int
 	viewportWidth int
+	phone         bool // SetPhoneScreen
 	focused       ComponentID
 	hovered       ComponentID
 	// inactive suppresses focus paint while a parent window or terminal owns
@@ -48,6 +49,7 @@ type Host struct {
 	fullPaintGeneration     uint64
 	images                  ImageGraphics
 	imagePlacers            []ImagePlacer
+	touchSurfaces           []TouchSurface
 	componentPaint          map[ComponentID]uint64
 	paintBuffer             *surface.CellBuffer
 	paintBackground         cell.Cell
@@ -63,7 +65,8 @@ type Host struct {
 	controlEpoch            uint64
 	// coarse is true while the person points with a finger: presses near a
 	// TouchTarget reach it (touchSlop).
-	coarse bool
+	coarse      bool
+	caretHidden bool // SetCaretHidden
 	// pointerText enables painted-text drag selection; textDrag is its gesture.
 	pointerText bool
 	textDrag    hostTextDrag
@@ -103,13 +106,85 @@ func (h *Host) SetCoarsePointer(coarse bool) {
 	}
 }
 
+// SetCaretHidden hides the text caret of every control in the host. A phone
+// shows it only while the on-screen keyboard is up, as native text fields do:
+// before the first tap, a focused field is quiet and shows its placeholder.
+func (h *Host) SetCaretHidden(hidden bool) {
+	if h.caretHidden != hidden {
+		h.caretHidden = hidden
+		h.MarkPaint()
+	}
+}
+
+// SetPhoneScreen tells the host that its screen is a phone, also when a phone
+// on its side is wide (PhoneScreen).
+func (h *Host) SetPhoneScreen(phone bool) {
+	if h.phone != phone {
+		h.phone = phone
+		h.MarkLayout()
+	}
+}
+
+// LayoutContext is the context of the host's layout pass. An owner that
+// arranges a component before the pass uses it, so both agree.
+func (h *Host) LayoutContext() LayoutContext {
+	width := h.viewportWidth
+	if width <= 0 {
+		width = h.width
+	}
+	return LayoutContext{Theme: h.theme, Compact: h.phone || CompactWidth(width), Touch: h.coarse}
+}
+
 // FocusAcceptsText reports whether the focused control takes typed text.
 func (h *Host) FocusAcceptsText() bool {
 	if h == nil {
 		return false
 	}
-	entry, ok := h.registry[h.focused].(TextEntry)
-	return ok && entry.AcceptsText()
+	return TakesText(h.registry[h.focused])
+}
+
+// FocusKeyboard is the on-screen keyboard for the focused control.
+func (h *Host) FocusKeyboard() SoftKeyboard {
+	if h == nil {
+		return KeyboardProse
+	}
+	if entry, ok := h.registry[h.focused].(KeyboardEntry); ok && entry.AcceptsText() {
+		return entry.SoftKeyboard()
+	}
+	return KeyboardProse
+}
+
+// TextAt reports whether a press at screen (x, y) lands in a control that
+// takes typed text, or in a passive part of one, such as a composer's text
+// row. A touch viewer shows its keyboard only for such a press. A button,
+// list or scroll bar inside a text control, such as a composer's Send or
+// Attach, acts without the keyboard.
+func (h *Host) TextAt(x, y int) bool {
+	if h == nil {
+		return false
+	}
+	id := h.HitTest(x, y)
+	for range len(h.parent) + 1 {
+		if id == "" || id == RootID {
+			return false
+		}
+		c := h.registry[id]
+		if TakesText(c) {
+			return true
+		}
+		if s, ok := c.(interface{ Semantics() Semantics }); ok {
+			switch s.Semantics().Role {
+			case RoleButton, RoleMenuItem, RoleList, RoleListItem, RoleTree, RoleScrollBar, RoleDialog:
+				return false
+			}
+		}
+		parent, ok := h.parent[id]
+		if !ok || parent == id {
+			return false
+		}
+		id = parent
+	}
+	return false
 }
 
 // Touch reach: how far a finger press may miss a control, in cells.
@@ -407,11 +482,7 @@ func (h *Host) Layout() {
 	if capturedID != RootID {
 		capturedComp = h.registry[capturedID]
 	}
-	width := h.viewportWidth
-	if width <= 0 {
-		width = h.width
-	}
-	lctx := LayoutContext{Theme: h.theme, Compact: CompactWidth(width), Touch: h.coarse}
+	lctx := h.LayoutContext()
 	cs := Tight(h.width, h.height)
 	_ = h.root.Measure(lctx, cs)
 	h.root.Layout(lctx, Rect{X: 0, Y: 0, W: h.width, H: h.height})
@@ -430,6 +501,8 @@ func (h *Host) Layout() {
 	clear(h.depth)
 	clear(h.imagePlacers)
 	h.imagePlacers = h.imagePlacers[:0]
+	clear(h.touchSurfaces)
+	h.touchSurfaces = h.touchSurfaces[:0]
 	h.registry[h.root.ID()] = h.root
 	h.collectScreen(h.root, RootID, 0, 0, 0)
 	// Geometry and mounted identity, not the fact that Layout ran, invalidate
@@ -453,7 +526,7 @@ func (h *Host) Layout() {
 		}
 	}
 	h.validatePointerCapture(capturedComp)
-	if d := &h.textDrag; d.owner != nil && (h.registry[d.target] != d.owner || h.screen[d.target] != d.clip) {
+	if d := &h.textDrag; d.owner != nil && (h.registry[d.target] != d.owner || h.textClip(d.target) != d.clip) {
 		if d.active {
 			h.clearPointerCapture()
 		} else {
@@ -506,6 +579,9 @@ func (h *Host) collectScreen(c Component, parent ComponentID, ox, oy, depth int)
 	if placer, ok := c.(ImagePlacer); ok && !b.Empty() {
 		h.imagePlacers = append(h.imagePlacers, placer)
 	}
+	if surface, ok := c.(TouchSurface); ok && !b.Empty() {
+		h.touchSurfaces = append(h.touchSurfaces, surface)
+	}
 	if parent != RootID {
 		h.parent[c.ID()] = parent
 	}
@@ -530,6 +606,8 @@ func (h *Host) Paint(buf *surface.CellBuffer) {
 	}
 	h.Layout()
 	pctx := PaintContext{
+		CaretHidden: h.caretHidden,
+
 		Images:  h.images,
 		Theme:   h.theme,
 		Focused: !h.inactive && h.focused == h.root.ID(),
@@ -706,7 +784,7 @@ func (h *Host) PaintRegions(buf *surface.CellBuffer, background cell.Cell) {
 			}
 		}
 	}
-	ctx := PaintContext{Theme: h.theme, Frame: h.frame, Images: h.images}
+	ctx := PaintContext{Theme: h.theme, Frame: h.frame, Images: h.images, CaretHidden: h.caretHidden}
 	textRepainted := full
 	if full {
 		buf.Fill(background)
@@ -1022,6 +1100,7 @@ func (h *Host) dispatchToWithPressFocus(id ComponentID, sx, sy int, msg tea.Msg,
 		ScreenY:            sy,
 	}
 	evt := NormalizeEvent(msg)
+	evt.Finger = h.coarse && evt.Kind == EventMouseWheel
 	res := c.Handle(ectx, evt)
 	res = h.bubbleAction(id, sx, sy, res)
 	// Unhandled key presses bubble to ancestors. Pointer/paste stay leaf-only
@@ -1110,6 +1189,30 @@ func (h *Host) bubbleUnhandledKey(source ComponentID, sx, sy int, evt Event, res
 		current = parentID
 	}
 	return result
+}
+
+// RunAction runs action as if a control inside the component id had sent it:
+// the component answers first, then its parents. A command that stands
+// outside the component, such as one in a phone's app bar, uses it.
+func (h *Host) RunAction(id ComponentID, action Action) EventResult {
+	result := EventResult{Handled: true, Action: &action}
+	owner, ok := h.registry[id]
+	if !ok {
+		return EventResult{}
+	}
+	if handler, ok := owner.(ActionHandler); ok {
+		r := h.screen[id]
+		response := handler.HandleAction(EventContext{clipboardCopy: h.copyText, Theme: h.theme, Focused: h.focused == id, LocalX: -r.X, LocalY: -r.Y}, action)
+		if response.Handled {
+			if response.Invalidate != 0 {
+				h.MarkComponentPaint(id)
+			}
+			action := response.Action
+			result = result.Merge(response)
+			result.Action = action
+		}
+	}
+	return h.bubbleAction(id, 0, 0, result)
 }
 
 func (h *Host) bubbleAction(source ComponentID, sx, sy int, result EventResult) EventResult {

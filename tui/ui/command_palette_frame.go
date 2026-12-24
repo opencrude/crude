@@ -8,6 +8,7 @@ import (
 const (
 	CPPaletteID    = "command-palette"
 	CPSearchField  = "command-palette/search"
+	CPSearchBox    = "command-palette/search-box"
 	CPList         = "command-palette/list"
 	CPActivate     = "command-palette.activate"
 	CPSubmitSearch = "command-palette.search"
@@ -21,6 +22,9 @@ type CommandPaletteSpec struct {
 	Selected          int
 	Width             int
 	Height            int
+	// Phone builds the palette for a phone sheet: a search bar over touch
+	// rows.
+	Phone bool
 }
 
 // BuildCommandPaletteFrame builds a WindowFrame + TextField + List command palette.
@@ -38,7 +42,7 @@ func BuildCommandPaletteFrame(th *theme.Theme, spec CommandPaletteSpec) *Compone
 
 	search := NewSearchInput(CPSearchField, tokens)
 	if spec.SearchPlaceholder == "" {
-		spec.SearchPlaceholder = "search commands"
+		spec.SearchPlaceholder = "Search commands"
 	}
 	search.SetPlaceholder(spec.SearchPlaceholder)
 	search.SetSubmitAction(CPSubmitSearch)
@@ -56,9 +60,13 @@ func BuildCommandPaletteFrame(th *theme.Theme, spec CommandPaletteSpec) *Compone
 
 	// Stack: search field (1 row) + gap (1 row divider) + list (remaining)
 	// The Stack lays out vertically; List takes remaining space.
-	stack := NewStack(NewID(RootID, "command-palette/content"), Vertical, 1, search, list)
+	field, gap, role := Component(search), 1, FramePopover
+	if spec.Phone {
+		field, gap, role = newFindFieldBox(CPSearchBox, search, "", true, tokens), 0, FrameDialog
+	}
+	stack := NewStack(NewID(RootID, "command-palette/content"), Vertical, gap, field, list)
 
-	frame := NewWindowFrame(NewID(RootID, "command-palette"), FramePopover, tokens)
+	frame := NewWindowFrame(NewID(RootID, "command-palette"), role, tokens)
 	title := spec.Title
 	if title == "" {
 		title = "Command Palette"

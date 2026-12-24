@@ -44,6 +44,21 @@ type Title struct {
 	// Flush starts the row at the panel's edge, for a panel with no activity
 	// rail beside it, such as a Workspace panel page.
 	Flush bool
+	// Phone lays the header out for a finger: the search field is a
+	// rounded touch target that always spans the phone margins. The app
+	// bar names the panel, so the header shows no icon, and the counts
+	// have their phone places (section headers, the tab bar and the
+	// drawer), so it shows no badge.
+	Phone bool
+}
+
+// Rows is the height of the header: one row, or one touch target on a
+// phone.
+func (t Title) Rows() int {
+	if t.Phone {
+		return ui.PhoneTargetRows
+	}
+	return HeaderRows
 }
 
 // BodyWidth keeps headers and rows on the same edge. An idle scrollbar
@@ -74,6 +89,12 @@ func RowColors(tokens *ui.TokenSet, state ui.ControlState) (fg, bg cell.Color, a
 // same right edge as the panel's scrollable rows.
 func (t Title) FieldRect(contentW int) ui.Rect {
 	contentW = max(0, contentW)
+	if t.Phone && t.Flush {
+		return ui.Rect{W: contentW, H: ui.PhoneTargetRows}
+	}
+	if t.Phone {
+		return ui.Rect{X: ui.PhoneMargin, W: max(0, contentW-2*ui.PhoneMargin), H: ui.PhoneTargetRows}
+	}
 	start := min(contentW, t.pad()+t.iconCols())
 	endReserve := 0
 	if b := t.badgeCols(); b > 0 {
@@ -141,7 +162,10 @@ func PaintTitle(buf *surface.CellBuffer, ox, oy int, r ui.Rect, tokens *ui.Token
 		return
 	}
 	bg := tokens.Color(ui.ColorBg)
-	ui.FillRect(buf, ox, oy, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, cell.BlankCell(bg))
+	ui.FillRect(buf, ox, oy, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: min(r.H, t.Rows())}, cell.BlankCell(bg))
+	if t.Phone {
+		return // the search field is the whole header
+	}
 
 	x := ox + r.X
 	y := oy + r.Y
@@ -153,34 +177,38 @@ func PaintTitle(buf *surface.CellBuffer, ox, oy int, r ui.Rect, tokens *ui.Token
 		x = buf.WriteString(x, y, " ", tokens.Color(ui.ColorFg), bg, 0)
 	}
 
-	muted := tokens.Color(ui.ColorMuted)
 	badgeW := t.badgeCols()
 	if badgeW >= end-x {
 		badgeW = 0
 	}
 	if badgeW > 0 {
-		bx := end - badgeW + 1
-		if len(t.BadgeParts) > 0 {
-			written := false
-			for _, p := range t.BadgeParts {
-				if p.Text == "" {
-					continue
-				}
-				if written {
-					bx = buf.WriteString(bx, y, " ", muted, bg, 0)
-				}
-				fg := p.FG
-				if fg.IsDefault() {
-					fg = muted
-				}
-				bx = buf.WriteString(bx, y, p.Text, fg, bg, 0)
-				written = true
-			}
-		} else {
-			buf.WriteString(bx, y, t.Badge, muted, bg, 0)
-		}
+		t.paintBadge(buf, end-badgeW+1, y, tokens, bg)
 	}
 	_ = x
+}
+
+// paintBadge writes the badge from column x on row y.
+func (t Title) paintBadge(buf *surface.CellBuffer, x, y int, tokens *ui.TokenSet, bg cell.Color) {
+	muted := tokens.Color(ui.ColorMuted)
+	if len(t.BadgeParts) == 0 {
+		buf.WriteString(x, y, t.Badge, muted, bg, 0)
+		return
+	}
+	written := false
+	for _, p := range t.BadgeParts {
+		if p.Text == "" {
+			continue
+		}
+		if written {
+			x = buf.WriteString(x, y, " ", muted, bg, 0)
+		}
+		fg := p.FG
+		if fg.IsDefault() {
+			fg = muted
+		}
+		x = buf.WriteString(x, y, p.Text, fg, bg, 0)
+		written = true
+	}
 }
 
 // NerdFont resolves the theme's nerd-font preference: an explicit setting

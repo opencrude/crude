@@ -32,6 +32,7 @@ const (
 // Screen paints one PTY session and routes keys into it.
 type Screen struct {
 	ui.Base
+	wheel                  ui.WheelRest
 	th                     *theme.Theme
 	tokens                 *ui.TokenSet
 	termID                 string
@@ -743,17 +744,14 @@ func (s *Screen) handleMouse(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	// Shift bypasses application mouse tracking (standard escape hatch so
 	// the user can always select/copy).
 	if s.view.Grid.Modes.MouseTracking && !mouseShift(evt) && s.controlled && !s.exited && !s.readOnly {
+		if evt.Finger && s.wheel.Notches(evt) == 0 {
+			return ui.EventResult{Handled: true} // the program scrolls a notch at a time
+		}
 		return s.send(Command{Kind: CommandMouse, Mouse: neutralMouse(evt, cellX, cellY)})
 	}
 	switch evt.Kind {
 	case ui.EventMouseWheel:
-		delta := 0
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			delta = -3
-		case tea.MouseWheelDown:
-			delta = 3
-		}
+		delta := evt.WheelDelta()
 		if delta == 0 {
 			return ui.EventResult{Handled: true}
 		}
@@ -764,7 +762,7 @@ func (s *Screen) handleMouse(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			if delta > 0 {
 				code = terminalvt.KeyDown
 			}
-			return s.send(Command{Kind: CommandKey, Key: terminalvt.Key{Code: code}, Repeat: 3})
+			return s.send(Command{Kind: CommandKey, Key: terminalvt.Key{Code: code}, Repeat: evt.WheelRows()})
 		}
 		s.view.ScrollDelta(delta)
 		s.requestRows()
@@ -864,6 +862,13 @@ func mouseShift(evt ui.Event) bool {
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: s.Title()}
 }
+
+// AcceptsText makes a tap in the terminal ask a touch viewer for its
+// keyboard; SoftKeyboard adds Esc, Tab, Ctrl and the arrows beside it.
+func (s *Screen) AcceptsText() bool { return true }
+
+// SoftKeyboard asks a touch viewer for the terminal keys.
+func (s *Screen) SoftKeyboard() ui.SoftKeyboard { return ui.KeyboardCode }
 
 // claimResult keeps input typed into a viewer and asks the host, once, for
 // input control. The host acquires control only when no other window holds it.

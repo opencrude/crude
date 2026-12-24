@@ -45,12 +45,12 @@ type fakeRemotePairing struct {
 	canceled int
 }
 
-func (p *fakeRemotePairing) HostFingerprint() string { return p.draft.Pin }
+func (p *fakeRemotePairing) HostFingerprint() string { return remoteTestPin }
 func (p *fakeRemotePairing) Emoji() []string {
-	return []string{"🐶", "🔑", "🌵", "🎸", "🚲", "🍋", "⚓"}
+	return []string{"🐶", "🔑", "🌵", "🎸"}
 }
 func (p *fakeRemotePairing) EmojiNames() []string {
-	return []string{"dog", "key", "cactus", "guitar", "bicycle", "lemon", "anchor"}
+	return []string{"dog", "key", "cactus", "guitar"}
 }
 func (p *fakeRemotePairing) Finish(_ context.Context, match bool) (shellport.RemoteStatus, error) {
 	p.answers = append(p.answers, match)
@@ -58,7 +58,7 @@ func (p *fakeRemotePairing) Finish(_ context.Context, match bool) (shellport.Rem
 		return shellport.RemoteStatus{}, errors.New("pairing stopped because the emoji did not match")
 	}
 	c := p.draft.Connection
-	c.Fingerprint = p.draft.Pin
+	c.Fingerprint = p.HostFingerprint()
 	p.manager.snapshot.Connections = append(p.manager.snapshot.Connections, c)
 	return shellport.RemoteStatus{State: "connected", Carrier: "web"}, nil
 }
@@ -200,26 +200,40 @@ func TestRemotesAccordionHasThreeSections(t *testing.T) {
 	app.StopRemotes()
 }
 
-// TestRemotesInlinePairingJourney pastes a pairing link, compares the emoji,
-// refuses once and accepts once, all inside the sidebar.
+func TestRemotesPinnedLinkWaitsForOwnerWithoutSecondDecision(t *testing.T) {
+	app := newFullTestApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 44})
+	manager := &fakeRemoteManager{}
+	app.SetRemoteManager(manager, remoteconn.Local)
+	defer app.StopRemotes()
+	runAppCommand(t, app, app.OpenRemotes())
+	remoteTypeLink(t, app, "https://laptop.example.ts.net:7340/#pair="+strings.ToUpper(remoteTestPin))
+	remoteAdd(t, app, remotesscreen.ActionPair)
+	if len(manager.pairs) != 1 || manager.pairs[0].Pin != remoteTestPin || len(manager.pairing.answers) != 1 || !manager.pairing.answers[0] || len(manager.snapshot.Connections) != 1 {
+		t.Fatal("the pinned link did not finish through the owner's decision")
+	}
+}
+
+// A plain address still requires a local comparison. Refuse once and
+// accept once, all inside the sidebar.
 func TestRemotesInlinePairingJourney(t *testing.T) {
 	app := newFullTestApp(t)
 	app.Update(tea.WindowSizeMsg{Width: 140, Height: 44})
 	manager := &fakeRemoteManager{snapshot: remoteconn.Snapshot{Recent: map[string][]remoteconn.RecentWorkspace{}}}
 	app.SetRemoteManager(manager, remoteconn.Local)
 	runAppCommand(t, app, app.OpenRemotes())
-	remoteTypeLink(t, app, "https://laptop.example.ts.net:7340/#pair="+strings.ToUpper(remoteTestPin))
+	remoteTypeLink(t, app, "https://laptop.example.ts.net:7340/")
 	remoteAdd(t, app, remotesscreen.ActionPair)
 	if len(manager.pairs) != 1 || app.remotes.add.Phase() != remotesscreen.AddComparing {
 		t.Fatal("Pair did not ask to compare the emoji")
 	}
 	draft := manager.pairs[0]
-	if draft.Pin != remoteTestPin || draft.Connection.URL != "https://laptop.example.ts.net:7340" || draft.Connection.Name != "laptop" || draft.Connection.Fingerprint != "" {
+	if draft.Pin != "" || draft.Connection.URL != "https://laptop.example.ts.net:7340" || draft.Connection.Name != "laptop" || draft.Connection.Fingerprint != "" {
 		t.Fatalf("pairing draft %+v", draft.Connection)
 	}
 	app.paintShellFrame()
 	screen := bufferPlain(app.mainSurf.Buffer())
-	for _, text := range []string{"Host identity", "Pairing code", "They match", "They don't match", "abcd efgh"} {
+	for _, text := range []string{"Details", "They match", "They don't match", "guitar"} {
 		if !strings.Contains(screen, text) {
 			t.Fatalf("the comparison does not show %q:\n%s", text, screen)
 		}

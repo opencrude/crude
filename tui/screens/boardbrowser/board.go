@@ -3,6 +3,7 @@ package boardbrowser
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -30,6 +31,7 @@ type Request struct {
 }
 
 type Screen struct {
+	phone bool // setPhone
 	ui.Base
 	tokens          *ui.TokenSet
 	paths           *rendering.ProjectPaths
@@ -69,6 +71,7 @@ func New(th *theme.Theme) *Screen {
 	screen := &Screen{Base: ui.NewBase(ScreenID), tokens: tokens, page: "threads"}
 	screen.tabs = ui.NewTabs("boardbrowser/tabs", tokens)
 	screen.tabs.SetChrome(ui.TabsShell)
+	screen.tabs.SetNested(true)
 	screen.tabs.SetRuleFullBleed(true)
 	screen.tabs.SetItems([]ui.TabItem{
 		{ID: "threads", Label: "Threads"},
@@ -183,40 +186,38 @@ func (s *Screen) updateRows() {
 		s.table.SetColumns([]ui.TableColumn{
 			{ID: "name", Label: "Agent"},
 			{ID: "state", Label: "State"},
-			{ID: "run", Label: "Current work"},
+			{ID: "run", Label: "Work"},
 		})
 		for _, participant := range s.snapshot.Participants {
-			state := string(participant.State) + " · " + string(participant.Presence)
-			run := participant.CurrentRunID
-			if run == "" {
-				run = "No active run"
-			}
+			state, work := participantState(participant)
 			rows = append(rows, ui.TableRow{
 				ID: participant.ID, Payload: participant,
 				Cells: []ui.TableCell{
 					{Text: participant.Name},
 					{Text: state, Role: ui.ColorMuted},
-					{Text: run, Role: ui.ColorMuted},
+					{Text: work, Role: ui.ColorMuted},
 				},
 			})
 		}
 	case "reports":
 		s.table.SetColumns([]ui.TableColumn{
-			{ID: "route", Label: "Author → Recipients"},
+			{ID: "route", Label: "From → To"},
 			{ID: "kind", Label: "Type"},
 			{ID: "body", Label: "Report"},
+			{ID: "age", Label: "Age", Align: ui.TableAlignRight},
 		})
 		for _, event := range s.snapshot.Page.Events {
 			if event.Kind != collaboration.EventReportPublished {
 				continue
 			}
-			rows = append(rows, eventRow(event))
+			rows = append(rows, s.eventRow(event))
 		}
 	default:
 		s.table.SetColumns([]ui.TableColumn{
 			{ID: "route", Label: "From → To"},
 			{ID: "kind", Label: "Type"},
 			{ID: "body", Label: "Message"},
+			{ID: "age", Label: "Age", Align: ui.TableAlignRight},
 		})
 		seen := make(map[string]bool)
 		for _, event := range s.snapshot.Page.Events {
@@ -224,16 +225,19 @@ func (s *Screen) updateRows() {
 				continue
 			}
 			seen[event.ThreadID] = true
-			rows = append(rows, eventRow(event))
+			rows = append(rows, s.eventRow(event))
 		}
 	}
 	s.table.SetRows(rows)
 	if s.thread != "" && s.thread != "agent" {
 		var detail strings.Builder
 		for _, event := range s.snapshot.Page.Events {
-			fmt.Fprintf(&detail, "%s · %s → %s · %s\n%s\n",
-				event.ID, event.SenderName, recipientNames(event.Recipients),
-				eventKindLabel(event.Kind), event.Body)
+			detail.WriteString(eventText(event))
+			if s.phone {
+				detail.WriteString("\n\n\n")
+				continue
+			}
+			fmt.Fprintf(&detail, "\n\nEvent %s\n", event.ID)
 			if event.RequestID != "" {
 				fmt.Fprintf(&detail, "Request %s · revision %d\n", event.RequestID, event.RequestRevision)
 			}
@@ -247,14 +251,12 @@ func (s *Screen) updateRows() {
 				}
 				detail.WriteByte('\n')
 			}
-			detail.WriteByte('\n')
+			detail.WriteString("\n\n")
 		}
 		s.detail.SetLinkedValue(strings.TrimSpace(detail.String()), s.paths)
 	}
-	buttons := []ui.ActionBarButton{
-		{Label: "Refresh", Action: "board.refresh", Enabled: true},
-		{Label: "Search", Action: "board.search", Enabled: true},
-	}
+	// The Board refreshes itself and the search field searches as you type.
+	var buttons []ui.ActionBarButton
 	if s.thread != "" {
 		buttons = []ui.ActionBarButton{{Label: "Back", Action: "board.back", Enabled: true}}
 	}
@@ -262,10 +264,13 @@ func (s *Screen) updateRows() {
 		buttons = append(buttons, ui.ActionBarButton{Label: "Next page", Action: "board.next", Enabled: true})
 	}
 	if s.snapshot.Page.Snapshot > s.snapshot.Page.HumanReadThrough {
-		buttons = append(buttons, ui.ActionBarButton{Label: "Mark viewed read", Action: "board.mark-read", Enabled: true})
+		buttons = append(buttons, ui.ActionBarButton{Label: "Mark as read", Action: "board.mark-read", Enabled: true})
 	}
 	for i := range buttons {
 		buttons[i].Variant = ui.VariantSecondary
+	}
+	if s.phone {
+		buttons = phoneActions(buttons)
 	}
 	s.bar.SetButtons(buttons...)
 	s.actionSpecs = buttons
@@ -279,14 +284,18 @@ func (s *Screen) updateRows() {
 	s.narrowActions.SetItemsStable(items)
 }
 
-func eventRow(event collaboration.Event) ui.TableRow {
+func (s *Screen) eventRow(event collaboration.Event) ui.TableRow {
 	body, _, _ := strings.Cut(event.Body, "\n")
+	if s.phone {
+		return phoneEventRow(event, body)
+	}
 	return ui.TableRow{
 		ID: event.ID, Payload: event,
 		Cells: []ui.TableCell{
 			{Text: event.SenderName + " → " + recipientNames(event.Recipients)},
-			{Text: eventKindLabel(event.Kind), Role: ui.ColorMuted},
+			{Text: eventType(event.Kind), Role: ui.ColorMuted},
 			{Text: body},
+			{Text: ui.RelativeAge(event.CreatedAt, time.Now()), Role: ui.ColorMuted},
 		},
 	}
 }
@@ -324,8 +333,44 @@ func eventKindLabel(kind collaboration.EventKind) string {
 	case collaboration.EventPeerReply:
 		return "Reply"
 	default:
-		return "Message"
+		return plainMessage
 	}
+}
+
+const plainMessage = "Message"
+
+// eventType is the kind of a message in a list: empty for an ordinary one.
+func eventType(kind collaboration.EventKind) string {
+	if label := eventKindLabel(kind); label != plainMessage {
+		return label
+	}
+	return ""
+}
+
+// eventText is a message of an open thread, to read.
+func eventText(event collaboration.Event) string {
+	return fmt.Sprintf("%s → %s\n%s · %s\n\n%s", event.SenderName, recipientNames(event.Recipients),
+		eventKindLabel(event.Kind), event.CreatedAt.Local().Format("Jan 2, 15:04"), strings.TrimSpace(event.Body))
+}
+
+// participantState says in plain words whether an agent can answer and what
+// it does now.
+func participantState(p workspace.BoardParticipant) (state, work string) {
+	state, work = "Ready", "No task"
+	switch {
+	case p.State == collaboration.AgentClosed:
+		state = "Closed"
+	case p.State == collaboration.AgentSuspended:
+		state = "Paused"
+	case p.Presence == collaboration.RuntimeOffline:
+		state = "Offline"
+	case p.Presence == collaboration.RuntimeUnresponsive:
+		state = "Does not respond"
+	}
+	if p.CurrentRunID != "" {
+		work = "Works on a task"
+	}
+	return state, work
 }
 
 // Children returns the components that the screen shows.
@@ -339,7 +384,7 @@ func (s *Screen) Children() []ui.Component {
 	candidates := []ui.Component{s.tabs, s.filter, s.actionComponent()}
 	if s.thread != "" {
 		candidates = append(candidates, s.detail)
-	} else {
+	} else if _, empty := s.emptyState(); !empty {
 		candidates = append(candidates, s.table, s.scroll)
 	}
 	return visibleChildren(candidates...)
@@ -378,6 +423,11 @@ func (s *Screen) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui.Size
 func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	s.SetBounds(rect)
 	width, height := max(0, rect.W), max(0, rect.H)
+	s.setPhone(ctx.Phone())
+	if s.phone {
+		s.layoutPhone(ctx, width, height)
+		return
+	}
 	headerW := max(0, width-s.dockHeaderInset)
 	marked := s.table.Marks().Count()
 	if s.thread != "" || s.actionsMenu {
@@ -385,7 +435,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	}
 	barWidth := s.bar.Measure(ctx, ui.Loose(1000, 1)).W
 	canShare := height > ui.StripHeight+2
-	fullActions := canShare && width >= barWidth+14
+	gap := 2
+	if len(s.actionSpecs) == 0 {
+		barWidth, gap = 0, 0
+	}
+	fullActions := canShare && (width >= barWidth+14 || gap == 0)
 	moreWidth := s.overflowActions.Measure(ctx, ui.Loose(1000, 1)).W
 	s.moreActions = canShare && !fullActions && width >= moreWidth+6
 	shared := fullActions || s.moreActions
@@ -394,7 +448,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	}
 	s.compactActions = !shared && barWidth > width
 	barH := 0
-	if !shared && marked == 0 {
+	if !shared && marked == 0 && len(s.actionSpecs) > 0 {
 		barH = 1
 		if s.compactActions {
 			barH = len(s.actionSpecs)
@@ -413,9 +467,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		row.W = s.selection.LayoutSelection(ctx, row, 0, marked)
 		s.filter.Layout(ctx, row)
 	} else if shared {
-		filterW := max(0, width-barWidth-2)
+		filterW := max(0, width-barWidth-gap)
 		s.bar.SetAlignEnd(false)
-		actions := ui.Rect{X: filterW + 2, Y: filterY, W: barWidth, H: min(1, height-filterY)}
+		actions := ui.Rect{X: filterW + gap, Y: filterY, W: barWidth, H: min(1, height-filterY)}
 		if s.moreActions {
 			s.overflowActions.Layout(ctx, actions)
 			s.bar.Layout(ctx, ui.Rect{})
@@ -471,31 +525,51 @@ func (s *Screen) summary(width int) string {
 func (s *Screen) Paint(buffer *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
 	rect := s.Bounds()
 	ui.FillRect(buffer, originX, originY, rect, cell.BlankCell(s.tokens.Color(ui.ColorBg)))
-	text := s.summary(rect.W)
-	role := ui.ColorMuted
-	if s.loading {
-		text = "Loading workspace communication…"
-	}
-	if s.errorText != "" {
-		text = s.errorText
-		role = ui.ColorError
-	}
-	if len(s.snapshot.Participants) == 0 && len(s.snapshot.Page.Events) == 0 &&
-		!s.loading && s.errorText == "" {
-		text = "No workspace agents or communication yet."
-		if rendering.VisibleWidth(text) > rect.W {
-			text = "No agents or messages yet."
+	text, role := s.status(rect.W)
+	state, empty := s.emptyState()
+	if empty && !s.actionsMenu {
+		at := ui.Rect{X: rect.X, Y: rect.Y + s.statusY, W: rect.W, H: rect.H - s.statusY}
+		if !s.phone {
+			// Below the search field, without the header of a table that has no rows.
+			top := s.filter.Bounds().Y + s.filter.Bounds().H
+			at.Y, at.H = rect.Y+top, max(0, s.statusY-top)
 		}
+		state.Paint(buffer, originX, originY, at, s.tokens, s.tokens.Color(ui.ColorBg), s.phone)
 	}
-	if s.statusStale && s.errorText == "" {
-		text = "Board is not up to date. Crude checks it again when it changes."
-		role = ui.ColorWarning
+	if s.phone {
+		if empty {
+			return
+		}
+		for i, line := range s.phoneStatus(rect.W) {
+			if s.statusY+i < rect.H {
+				buffer.WriteString(originX+rect.X, originY+rect.Y+s.statusY+i, line, s.tokens.Color(role), s.tokens.Color(ui.ColorBg), 0)
+			}
+		}
+		return
 	}
 	if rect.W > 0 && rect.H > 0 && (s.statusY > 0 || s.dockHeaderInset == 0) {
 		buffer.WriteString(originX+rect.X, originY+rect.Y+s.statusY,
 			rendering.TruncateVisual(text, rect.W, "…"),
 			s.tokens.Color(role), s.tokens.Color(ui.ColorBg), 0)
 	}
+}
+
+// status is the line about the Board: its counts, or what needs attention.
+func (s *Screen) status(width int) (string, ui.SemanticColor) {
+	text := s.summary(width)
+	role := ui.ColorMuted
+	if s.loading {
+		text = "Loading messages…"
+	}
+	if s.errorText != "" {
+		text = s.errorText
+		role = ui.ColorError
+	}
+	if s.statusStale && s.errorText == "" {
+		text = "Board is not up to date. Crude checks it again when it changes."
+		role = ui.ColorWarning
+	}
+	return text, role
 }
 
 // Handle closes the action menu or leaves a thread when the user presses Escape.
@@ -567,12 +641,12 @@ func (s *Screen) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventRes
 				s.thread = event.ThreadID
 				return ui.EventResult{Handled: true, Action: &ui.Action{ID: "board.refresh"}}
 			}
-			if participant, ok := selected.Payload.(workspace.BoardParticipant); ok {
-				s.detail.SetValue(fmt.Sprintf(
-					"%s\nID: %s\nSession: %s\nParent: %s\nState: %s\nPresence: %s\nRuntime epoch: %d\nCurrent run: %s",
-					participant.Name, participant.ID, participant.SessionID, participant.ParentID,
-					participant.State, participant.Presence, participant.RuntimeEpoch, participant.CurrentRunID,
-				))
+			if participant, ok := selected.Payload.(workspace.BoardParticipant); ok && s.phone {
+				s.detail.SetValue(phoneParticipant(participant))
+				s.thread = "agent"
+				s.updateRows()
+			} else if ok {
+				s.detail.SetValue(participantText(participant))
 				s.thread = "agent"
 				s.updateRows()
 			}
@@ -650,4 +724,20 @@ func (s *Screen) OpenRow(id string) ui.EventResult {
 		}
 	}
 	return ui.EventResult{}
+}
+
+// participantText is the page of an agent: what it does, then the identities
+// that other tools name it by.
+func participantText(p workspace.BoardParticipant) string {
+	state, work := participantState(p)
+	var text strings.Builder
+	fmt.Fprintf(&text, "%s\n%s · %s\n", p.Name, state, work)
+	for _, line := range []struct{ name, value string }{
+		{"Agent", p.ID}, {"Session", p.SessionID}, {"Started by", p.ParentID}, {"Run", p.CurrentRunID},
+	} {
+		if line.value != "" {
+			fmt.Fprintf(&text, "\n%s: %s", line.name, line.value)
+		}
+	}
+	return text.String()
 }

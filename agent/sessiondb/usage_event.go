@@ -31,7 +31,8 @@ func UsageRecordFromEvent(data any, sessionID, agentID, parentAgentID, fallbackM
 		PromptTokens: int(usageInteger(values["prompt"])), CompletionTokens: int(usageInteger(values["completion"])),
 		CachedTokens: int(usageInteger(values["prompt_cached"])), CacheWriteTokens: int(usageInteger(values["prompt_written"])),
 		ReasoningTokens: int(usageInteger(values["reasoning"])), ContextUsed: int(usageInteger(values["context_prompt"])),
-		ContextWindow: int(usageInteger(values["context_window"])), CreatedAt: reported, UpdatedAt: reported,
+		ContextProjected: int(usageInteger(values["context_projected"])),
+		ContextWindow:    int(usageInteger(values["context_window"])), CreatedAt: reported, UpdatedAt: reported,
 	}
 	r.RequestKind, _ = values["request_kind"].(string)
 	if outcome, ok := values["request_outcome"].(string); ok && accounting.Outcome(outcome).Known() {

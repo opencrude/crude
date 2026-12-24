@@ -69,7 +69,7 @@ func TestRecoveryRetryDoesNotOverwriteResumedActivity(t *testing.T) {
 					{"phase", map[string]any{"name": "waiting_provider", "provider": "Test Provider", "request_id": "new-request"}, statuscenter.AgentWaiting, "Waiting for Test Provider"},
 					{"thinking", reasoning.Delta{Text: "Checking the resumed work", Kind: reasoning.Summary, BlockID: "resumed-thought"}, statuscenter.AgentThinking, "Checking the resumed work"},
 					{"stream_token", "Accepted resumed response", statuscenter.AgentResponding, "Receiving response"},
-					{"tool_call", map[string]any{"name": "read_async_output", "tool_id": "resumed-tool", "args": `{"handle":"owned-command"}`}, statuscenter.AgentTool, "Running read_async_output"},
+					{"tool_call", map[string]any{"name": "read_async_output", "tool_id": "resumed-tool", "args": `{"handle":"owned-command"}`}, statuscenter.AgentTool, "Preparing output read"},
 				} {
 					emit(event.typ, event.data)
 					for frame := range 3 {

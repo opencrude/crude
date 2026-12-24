@@ -543,3 +543,84 @@ func TestAgentChoicesKeepLeftEdgeAndCheckOnlyTheRight(t *testing.T) {
 		}
 	}
 }
+
+// A phone sheet row is one touch target over all its lines, with its label
+// on the middle line. Every line resolves to its own item, anchored at the
+// item's first line, and the label paints on the middle line.
+func TestSheetRowLinesResolveToTheirItem(t *testing.T) {
+	labels := []string{"First", "Second", "Third"}
+	menu := &ContextMenuState{Sheet: true, Sections: []ContextMenuSection{{Items: []ContextMenuItem{
+		{Label: labels[0]}, {Label: labels[1]}, {Label: labels[2]},
+	}}}}
+	menu.Build()
+	cw := BuildContextMenuFrame(theme.DefaultDark(), menu)
+	host := cw.Host()
+	host.Resize(40, 16)
+	host.Layout()
+	buf := surface.NewCellBuffer(40, 16)
+	host.Paint(buf)
+	rows, _ := host.ScreenRect(ContextMenuListID)
+	for line := range len(labels) * PhoneTargetRows {
+		y := rows.Y + line
+		row, anchor, ok := ContextMenuRowAt(cw, rows.X+1, y)
+		item, valid := row.Item()
+		want, first := labels[line/PhoneTargetRows], rows.Y+line/PhoneTargetRows*PhoneTargetRows
+		if !ok || !valid || item.Label != want || anchor != first {
+			t.Fatalf("line %d: %q anchored at %d (ok %v), want %q at %d", line, item.Label, anchor, ok, want, first)
+		}
+		text := ""
+		for x := range 40 {
+			if c := buf.Get(x, y); c.Char != 0 {
+				text += string(c.Char)
+			}
+		}
+		if middle := line%PhoneTargetRows == (PhoneTargetRows-1)/2; strings.Contains(text, want) != middle {
+			t.Fatalf("line %d paints %q; the label belongs on the middle line", line, text)
+		}
+	}
+}
+
+// What deletes something for good stands last, in a group of its own, and is
+// red in every menu. The groups of a phone's sheet have a hairline between
+// them instead of a row.
+func TestContextMenuKeepsDangerApart(t *testing.T) {
+	th := theme.DefaultDark()
+	st := &ContextMenuState{Sections: []ContextMenuSection{
+		{Items: []ContextMenuItem{{Label: "Rename"}, {Label: "Delete", Danger: true}, {Label: "Copy path"}}},
+		{Items: []ContextMenuItem{{Label: "Select all"}}},
+	}}
+	for range 2 { // a menu is built again when it is refreshed
+		st.Build()
+		if n := len(st.Sections); n != 3 || len(st.Sections[n-1].Items) != 1 || st.Sections[n-1].Items[0].Label != "Delete" {
+			t.Fatalf("sections %+v", st.Sections)
+		}
+	}
+	for _, sheet := range []bool{false, true} {
+		st.Touch, st.Sheet = sheet, sheet
+		frame := BuildContextMenuFrame(th, st)
+		w, h := frame.Measure(45, 40)
+		if want := 6 + 2; !sheet && h != want {
+			t.Fatalf("the menu is %d rows, want %d", h, want)
+		}
+		if want := 4*PhoneTargetRows + 2; sheet && h != want {
+			t.Fatalf("the sheet is %d rows, want %d", h, want)
+		}
+		ClearContextMenuCursor(frame)
+		surf := surface.NewSurface("menu", w, h, cell.TransparentBlank())
+		frame.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
+		buffer := surf.Buffer()
+		red, rules := false, 0
+		for y := range h {
+			for x := range w {
+				c := buffer.Get(x, y)
+				red = red || c.Char == 'D' && c.FG.Equal(NewTokenSet(th).Color(ColorError))
+			}
+			if string(buffer.Get(w/2, y).Char) == ruleTop {
+				rules++
+			}
+		}
+		if !red || sheet && rules != 2 {
+			t.Fatalf("sheet %v: red %v, %d hairlines", sheet, red, rules)
+		}
+	}
+}

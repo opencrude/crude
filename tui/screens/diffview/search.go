@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"crude/internal/logger"
 	"crude/text/textsearch"
+	"crude/tui/ui"
 )
 
 const searchMatchLimit = 10_000
@@ -24,10 +25,12 @@ type SearchHit struct{ Row, Side, Start, End int }
 // overwrite a newer query, source, fold or split geometry.
 type SearchProjection struct {
 	Query   string
+	Options textsearch.Options
 	Matches []SearchHit
 	ByRow   map[int][]int
 	Active  int
-	Error   string
+	Error   string // why the query is not a valid pattern
+	failed  bool   // the search stopped before its end
 	job     *searchJob
 	jobs    map[*searchJob]struct{}
 }
@@ -53,8 +56,8 @@ func (m SearchReadyMsg) Apply() bool {
 	m.owner.Matches, m.owner.ByRow = m.job.hits, m.job.byRow
 	m.owner.Active = -1
 	m.owner.Error = ""
-	if m.job.err != nil {
-		m.owner.Error = "Search unavailable: " + m.job.err.Error()
+	m.owner.failed = m.job.err != nil
+	if m.owner.failed {
 		m.owner.Matches, m.owner.ByRow = nil, nil
 	}
 	if len(m.job.hits) > 0 {
@@ -67,8 +70,13 @@ func (m SearchReadyMsg) Apply() bool {
 }
 func (s *SearchProjection) Reset(query string, lines iter.Seq[SearchLine]) {
 	s.Cancel()
-	s.Query, s.Matches, s.ByRow, s.Active, s.Error = query, nil, nil, -1, ""
+	s.Query, s.Matches, s.ByRow, s.Active, s.Error, s.failed = query, nil, nil, -1, "", false
 	if query == "" {
+		return
+	}
+	matcher, err := textsearch.Compile(query, s.Options)
+	if err != nil {
+		s.Error = err.Error()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -100,11 +108,6 @@ func (s *SearchProjection) Reset(query string, lines iter.Seq[SearchLine]) {
 			return
 		}
 		defer release()
-		matcher, err := textsearch.CompileAutomatic(query)
-		if err != nil {
-			job.err = err
-			return
-		}
 		job.byRow = make(map[int][]int)
 		for line := range lines {
 			if err := ctx.Err(); err != nil {
@@ -162,21 +165,18 @@ func (s *SearchProjection) Command(onReady func()) tea.Cmd {
 	job.onReady = onReady
 	return func() tea.Msg { <-job.done; return SearchReadyMsg{owner: s, job: job} }
 }
-func (s *SearchProjection) Status() string {
-	if s.Query == "" {
-		return ""
+
+// FindState is what the Find window says about the search.
+func (s *SearchProjection) FindState() ui.FindState {
+	state := ui.FindState{Count: len(s.Matches), Current: s.Active, Error: s.Error}
+	switch {
+	case s.Query == "" || s.Error != "":
+	case s.job != nil:
+		state.Status = "Searching…"
+	case s.failed:
+		state.Status = "The search stopped. Change the text to search again."
+	case len(s.Matches) >= searchMatchLimit:
+		state.Status = fmt.Sprintf("%d of %d+", s.Active+1, len(s.Matches))
 	}
-	if s.job != nil {
-		return "Searching comparison…"
-	}
-	if s.Error != "" {
-		return s.Error
-	}
-	if len(s.Matches) == 0 {
-		return "No matches"
-	}
-	if len(s.Matches) >= searchMatchLimit {
-		return fmt.Sprintf("%d / first %d matches · narrow the query", s.Active+1, len(s.Matches))
-	}
-	return fmt.Sprintf("%d / %d matches", s.Active+1, len(s.Matches))
+	return state
 }

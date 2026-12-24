@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"time"
 
 	"crude/agent/session"
 	"crude/types/setting"
+	"crude/workspace/gitrepo"
 )
 
 // SaveAccountChange writes one explicit account operation through the app's
@@ -206,6 +208,11 @@ func (w *Workspace) applySettingsProjection(effective setting.App) {
 		w.HistoryService.UpdateSettings(effective.LocalHistory)
 	}
 	w.TermMgr.SetSettings(effective.Terminal)
+	w.Git.SetPreferences(gitrepo.Preferences{
+		FetchEvery: time.Duration(effective.Git.FetchMinutesOrDefault()) * time.Minute,
+		Pull:       gitrepo.PullStrategy(effective.Git.PullOrDefault()),
+		SignOff:    effective.Git.SignOffOrDefault(),
+	})
 	for _, frontendSession := range w.Sessions {
 		if frontendSession == nil || frontendSession.backend == nil {
 			continue

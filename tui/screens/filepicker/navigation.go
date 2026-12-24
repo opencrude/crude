@@ -231,7 +231,8 @@ func (s *Screen) layoutFolderDraft(ctx ui.LayoutContext, content ui.Rect) {
 	tree := s.tree.Bounds()
 	scroll := s.tree.tree.Scroll()
 	scroll.EnsureVisible(s.createRow)
-	y := tree.Y + s.createRow - scroll.Offset()
+	pitch := s.tree.tree.Pitch() // the name sits on a touch row's middle line
+	y := tree.Y + (s.createRow-scroll.Offset())*pitch + (pitch-1)/2
 	indent := rendering.VisibleWidth(ui.NewFolderIcon.ForFont(s.tokens.NerdFont())) + 1
 	if s.createRow > 0 {
 		indent += 3 * (1 + s.tree.tree.Items()[s.createRow-1].Depth)

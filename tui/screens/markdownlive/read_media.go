@@ -21,6 +21,11 @@ type readPart struct {
 	loading       bool
 }
 
+// LowerHalf reports the second row of a large heading. The row above it owns
+// the text: pointer hits, selection, links and marks of this row are the ones
+// of that row, at the same columns.
+func (m *ReadMedia) LowerHalf() bool { return m.heading != nil && m.heading.lower }
+
 func headingArrangement(r *row) *bidi.Line {
 	if len(r.segs) == 0 {
 		return nil

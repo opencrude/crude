@@ -58,8 +58,7 @@ func discoverSkillDirectory(ctx context.Context, source captypes.SourceConfig, q
 		repositoryURL := "https://github.com/" + owner + "/" + repository
 		entry := captypes.Entry{
 			ID: source.ID + ":" + result.ID, Kind: captypes.KindSkill, Name: name,
-			Description: "Community skill from " + result.Source,
-			Source:      source.ID, Publisher: result.Source, Origin: source.Scope,
+			Source: source.ID, Publisher: result.Source, Origin: source.Scope,
 			State: "not acquired", Managed: true, Repository: repositoryURL,
 			Website: "https://skills.sh/" + result.ID, Popularity: result.Installs,
 		}

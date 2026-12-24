@@ -1,8 +1,8 @@
 package viewmodel
 
 import (
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -123,6 +123,15 @@ func (p *workspaceAgentsPage) HandleAction(_ ui.EventContext, a ui.Action) ui.Ev
 	return ui.EventResult{Action: &a}
 }
 
+// PhoneTitle names the open agent, or is empty on the list
+// (workspacehub.PhonePage).
+func (p *workspaceAgentsPage) PhoneTitle() string {
+	if p.detail == nil {
+		return ""
+	}
+	return p.details.Data().Title
+}
+
 func (p *workspaceAgentsPage) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Agents"}
 }
@@ -173,11 +182,11 @@ func (m *App) workspaceAgentItems() []ui.ListItem {
 				roots++
 			}
 		}
-		return ui.ListItem{ID: id, Label: fmt.Sprintf("%s (%d)", label, roots), Header: true}
+		return ui.ListItem{ID: id, Label: label, Detail: strconv.Itoa(roots), Header: true}
 	}
 	items := make([]ui.ListItem, 0, len(live)+len(saved)+3)
 	if len(live) > 0 {
-		items = append(items, heading(workspaceAgentsHeadingOpen, "Open agents", live))
+		items = append(items, heading(workspaceAgentsHeadingOpen, "Current agents", live))
 		for _, item := range live {
 			items = append(items, m.withAgentFacts(item, costs))
 		}

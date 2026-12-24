@@ -764,6 +764,20 @@ func TestRemoteAppJourneyAutomaticCompactionTitleSurvivesColdResume(t *testing.T
 		return normal.Load() == 1 && shell.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted
 	})
 	liveRow := requirePaintedCompactionTitle(t, shell.app, "Compacted context (Auto - Errand) ")
+	audit := func(app *App) string {
+		t.Helper()
+		for _, row := range app.ws.AgentMgr().Node(app.AgentView.ActiveID()).State.Messages.Messages() {
+			if row.LifecyclePhase == "compaction_completed" {
+				if !strings.Contains(row.Content, "Setting: 50%") || !strings.Contains(row.Content, "Summary:") || strings.Contains(row.Content, "retained source evidence") {
+					t.Fatalf("missing or unsafe compaction detail: %.500s", row.Content)
+				}
+				return row.Content
+			}
+		}
+		t.Fatal("no completed compaction")
+		return ""
+	}
+	liveDetail := audit(shell.app)
 	if extraction.Load() == 0 {
 		t.Fatal("automatic compaction did not reach the provider")
 	}
@@ -771,6 +785,9 @@ func TestRemoteAppJourneyAutomaticCompactionTitleSurvivesColdResume(t *testing.T
 	resumed := coldResumeCompactionJourney(t, runtime, shells, root, endpoint)
 	if resumedRow := requirePaintedCompactionTitle(t, resumed.app, "Compacted context (Auto - Errand) "); resumedRow != liveRow {
 		t.Fatalf("cold resume changed automatic row: live=%q resumed=%q", liveRow, resumedRow)
+	}
+	if audit(resumed.app) != liveDetail {
+		t.Fatal("cold resume changed the reason or token breakdown")
 	}
 	if normal.Load() != 1 || extraction.Load() != extractions {
 		t.Fatal("cold resume replayed provider work")

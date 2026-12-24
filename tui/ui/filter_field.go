@@ -21,6 +21,7 @@ type FilterField struct {
 	Base
 	field    *TextField
 	onChange func(string)
+	bar      searchBar
 }
 
 // NewFilterField creates a single-line filter input.
@@ -28,6 +29,7 @@ func NewFilterField(id ComponentID, tokens *TokenSet) *FilterField {
 	f := &FilterField{
 		Base:  NewBase(id),
 		field: NewSearchInput(id, tokens),
+		bar:   searchBar{},
 	}
 	f.field.SetBackgroundColor(FilterSurface(tokens))
 	return f
@@ -59,10 +61,15 @@ func FilterSurface(tokens *TokenSet) cell.Color {
 }
 
 // SetPrompt configures the visual prompt.
-func (f *FilterField) SetPrompt(prompt string) { f.field.SetPrompt(prompt) }
+func (f *FilterField) SetPrompt(prompt string) { f.bar.setPrompt(f.field, prompt) }
 
 // SetPromptPlacement puts the prompt at the start or end of the field.
 func (f *FilterField) SetPromptPlacement(p PromptPlacement) { f.field.SetPromptPlacement(p) }
+
+// SetInset puts cols columns of the field's fill before its text and after its
+// icon, for a field above rows whose text has that inset. The text of the
+// field and of the rows then starts on one column.
+func (f *FilterField) SetInset(cols int) { f.bar.inset = cols }
 
 // SetPlaceholder configures the empty-state hint.
 func (f *FilterField) SetPlaceholder(placeholder string) { f.field.SetPlaceholder(placeholder) }
@@ -99,13 +106,17 @@ func (f *FilterField) Measure(ctx LayoutContext, cs Constraints) Size {
 	return f.field.Measure(ctx, cs)
 }
 
+// Layout gives a finger a search bar when the owner grants a touch
+// target's height (searchBar). Otherwise the field is one plain row.
 func (f *FilterField) Layout(ctx LayoutContext, r Rect) {
 	f.SetBounds(r)
-	f.field.Layout(ctx, Rect{W: r.W, H: r.H})
+	f.bar.layout(ctx, f.field, r)
 }
 
+// Paint draws the bar's shape, then the field.
 func (f *FilterField) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
 	r := f.Bounds()
+	f.bar.paint(buf, originX, originY, r, f.field)
 	f.field.Paint(buf, originX+r.X, originY+r.Y, ctx)
 }
 
@@ -124,7 +135,7 @@ func (f *FilterField) Handle(ctx EventContext, evt Event) EventResult {
 		return EventResult{}
 	}
 	before := f.Value()
-	result := f.field.Handle(ctx, evt)
+	result := f.field.Handle(f.bar.local(ctx, evt), evt)
 	if f.Value() != before {
 		if f.onChange != nil {
 			f.onChange(f.Value())

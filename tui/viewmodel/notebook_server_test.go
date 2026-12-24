@@ -193,8 +193,25 @@ func pickNotebookItem(t *testing.T, sh remoteJourneyShell, list, label string) {
 
 func openKernelPicker(t *testing.T, sh remoteJourneyShell) {
 	t.Helper()
-	typeNotebookText(t, sh.app, "p")
-	pickNotebookItem(t, sh, "commands", "Choose kernel…")
+	pressNotebookKey(t, sh.app, tea.KeyPressMsg{Code: 'p', Text: "p"})
+	st, _, _ := sh.app.contextMenuLevel(0)
+	if st == nil {
+		t.Fatal("P did not open the menu of the notebook")
+	}
+	for _, section := range st.Sections {
+		for _, group := range section.Items {
+			if group.Label != "Kernel" {
+				continue
+			}
+			for _, item := range group.Submenu.Sections[0].Items {
+				if item.Label == "Choose kernel…" {
+					pressNotebookKey(t, sh.app, tea.KeyPressMsg{Code: tea.KeyEscape})
+					item.Action()
+				}
+			}
+		}
+	}
+	_ = sh.app.View()
 }
 
 func TestNotebookKernelPrompts(t *testing.T) {

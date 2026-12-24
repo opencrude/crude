@@ -134,6 +134,10 @@ func New(th *theme.Theme, id ui.ComponentID, post func(tea.Msg)) *Screen {
 	} {
 		b := &sceneButton{ViewerButton: panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action,
 			spec.label, spec.shortcut, spec.icon, spec.fallback), owner: s}
+		switch spec.action {
+		case zoomOutAction, zoomInAction:
+			b.SetTouchGroup(panelchrome.MouseOnly)
+		}
 		s.buttons[i] = b
 		s.children = append(s.children, b)
 	}
@@ -514,15 +518,21 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 
 // orbitBy turns the view for a pointer move of dx, dy cells: a drag across
 // the shorter side of the view turns it half a circle.
-func (s *Screen) orbitBy(dx, dy int) {
+func (s *Screen) orbitBy(dx, dy float64) {
 	w, h, cw, ch := s.pixelSize()
 	k := math.Pi / float64(max(1, min(w, h)))
-	s.camera.Orbit(-float64(dx*cw)*k, float64(dy*ch)*k)
+	s.camera.Orbit(-dx*float64(cw)*k, dy*float64(ch)*k)
 }
 
-func (s *Screen) panBy(dx, dy int) {
+func (s *Screen) panBy(dx, dy float64) {
 	w, h, cw, ch := s.pixelSize()
-	s.camera.Pan(float64(dx*cw), float64(dy*ch), w, h)
+	s.camera.Pan(dx*float64(cw), dy*float64(ch), w, h)
+}
+
+// zoomAt keeps what is at (x, y), in cells, in place.
+func (s *Screen) zoomAt(factor, x, y float64) {
+	w, h, cw, ch := s.pixelSize()
+	s.camera.ZoomAt(factor, (x-float64(s.viewport.X))*float64(cw), (y-float64(s.viewport.Y))*float64(ch), w, h)
 }
 
 // Handle turns, moves and zooms the view.
@@ -556,9 +566,9 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		s.dragX, s.dragY = ctx.LocalX, ctx.LocalY
 		if (dx != 0 || dy != 0) && (evt.Kind == ui.EventMouseMotion || s.viewport.Contains(ctx.LocalX, ctx.LocalY)) {
 			if s.drag == dragOrbit {
-				s.orbitBy(dx, dy)
+				s.orbitBy(float64(dx), float64(dy))
 			} else {
-				s.panBy(dx, dy)
+				s.panBy(float64(dx), float64(dy))
 			}
 		} else if evt.Kind == ui.EventMouseMotion {
 			return ui.EventResult{Handled: true}
@@ -581,10 +591,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		default:
 			return ui.EventResult{}
 		}
-		w, h, cw, ch := s.pixelSize()
-		px := (float64(ctx.LocalX-s.viewport.X) + .5) * float64(cw)
-		py := (float64(ctx.LocalY-s.viewport.Y) + .5) * float64(ch)
-		s.camera.ZoomAt(factor, px, py, w, h)
+		s.zoomAt(factor, float64(ctx.LocalX)+.5, float64(ctx.LocalY)+.5)
 		return s.changed(s.step())
 	case ui.EventCustom:
 		if _, ok := evt.Custom.(tea.BlurMsg); ok && s.drag != dragNone {
@@ -679,3 +686,6 @@ func (b *sceneButton) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	return b.ViewerButton.Handle(ctx, evt)
 }
+
+// Tools returns the screen's tool strip.
+func (s *Screen) Tools() *panelchrome.ViewerStrip { return &s.strip }

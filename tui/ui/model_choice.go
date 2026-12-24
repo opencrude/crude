@@ -175,7 +175,10 @@ func (c *modelColumns) measure(label string, r modelChoice) {
 
 func shortModelRate(rate string) string { return strings.TrimSuffix(rate, ".00") }
 
-const minModelLabel = 18
+const (
+	minModelLabel  = 18
+	longModelLabel = 40
+)
 
 func modelWidth(widths []int) (w int) {
 	for _, n := range widths {
@@ -236,6 +239,10 @@ func (l *List) ModelRowLayout(width, height int, touch bool) (int, bool) {
 	return l.layoutModelRows(width, height, touch, 0)
 }
 
+// modelTouchRoom is how many models a tall list must still show when a blank
+// line stands between them.
+const modelTouchRoom = 5
+
 func (l *List) layoutModelRows(width, height int, touch bool, right int) (int, bool) {
 	stride := 1
 	if touch && height >= 2 {
@@ -258,6 +265,9 @@ func (l *List) layoutModelRows(width, height int, touch bool, right int) (int, b
 		l.modelLayout.inset = inset
 		l.modelLayout.heading = mapNonEmpty(c.heading, "Model")
 		stride = max(stride, l.modelLayout.height)
+		if touch && height >= modelTouchRoom*(stride+1) {
+			stride++ // a blank line between the models, for the finger and the eye
+		}
 	}
 	l.SetRowStride(stride)
 	return stride, l.modelLayout.header
@@ -338,11 +348,14 @@ func (c *modelColumns) layout(width, available int, nerd bool) modelLayout {
 	fitsName := func(priceWidth int) bool {
 		return !c.exactNames || c.name+priceWidth <= width
 	}
-	if !CompactWidth(width) && width >= minModelLabel+fixed && fitsName(modelWidth(c.prices[:])) {
+	if !CompactWidth(width) && width >= min(max(minModelLabel, c.name), longModelLabel)+fixed && fitsName(modelWidth(c.prices[:])) {
 		p.wide, p.caps, p.capWidth, p.prices = true, wideCaps, wideCapWidth, c.prices
 		p.name -= fixed
+		// A cut name can hide the only difference between two models, so the
+		// names come first, up to a length that no list has to show in full.
+		name := max(minModelLabel, min(c.name, longModelLabel))
 		for i, n := range []int{c.context, c.output} {
-			if n > 0 && p.name-n-TableMinGap >= minModelLabel {
+			if n > 0 && p.name-n-TableMinGap >= name {
 				p.name -= n + TableMinGap
 				if i == 0 {
 					p.context = n

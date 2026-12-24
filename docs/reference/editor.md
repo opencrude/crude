@@ -325,7 +325,7 @@ selection, history, the savepoint or dirty state.
   enter copy, search, save, snippet text, inlays or ghost suggestions. Per-line
   whitespace geometry is cached with the exact source line, not rebuilt per frame.
 
-- **Word wrap** fits long source lines to the text viewport. **Word wrap column**
+- **Word wrap** fits long source lines to the text viewport. **Wrap at column**
   uses the full viewport at 0 (the default). A positive value caps the width in
   terminal columns, and narrower panes still wrap sooner. The column has no effect
   when Word wrap is off. Continuations show a muted mark. Up/Down and page keys
@@ -350,7 +350,7 @@ as `.md` or `.markdown`), a Typst file (`"preview": "typst"`: `.typ`) or an
 `.svg` file opens in an ordinary editor tab with the same left tool strip as image files: **Preview**,
 **Side by side** and **Source**. The active mode stays highlighted when the pointer
 leaves. Hover over an icon for its name. The
-**Markdown, Typst and SVG files** setting (`editor.markdown_view`) chooses how a tab opens;
+**Open documents in** setting (`editor.markdown_view`) chooses how a tab opens;
 Preview is the default. The toolbar, Alt+V (next view) and the palette's Markdown
 Preview, Markdown Side by Side and Markdown Source commands change one tab.
 
@@ -1430,7 +1430,7 @@ carets suspend occurrences.
 
 ### Read-only inlay hints
 
-Code Intelligence's **Inlay hints** feature defaults **Off**. When explicitly
+Code Intelligence's **Hints in the code** feature defaults **Off**. When explicitly
 enabled under the existing master and workspace Trust gates, visible connected
 editors request debounced, acknowledged-source line ranges with a small row
 margin. **Show Inlay Hints**, **Hide Inlay Hints** and **Refresh Inlay Hints**
@@ -2315,10 +2315,10 @@ change while Crude watched them (`facts.ContextSummary.SetupSuspects`).
 
 **Pacing.** The file the user edits (the active file) goes to its server
 `activeUpdateDelay` (50 ms) after the last change, which joins key repeat,
-pastes and the several edits of one completion. **Update delay** (default
+pastes and the several edits of one completion. **Send changes after** (default
 300 ms) paces changes made elsewhere (agents, other views). A change also moves
 the context of the other open files under the same server; those are sent again
-once typing pauses for the Update delay, not after every key. VS Code sends
+once typing pauses for that delay, not after every key. VS Code sends
 incremental changes at once and Zed debounces its diagnostic pull by 50 ms;
 the servers' own analysis pacing applies after this.
 
@@ -2505,7 +2505,7 @@ Code's language client (`vscode-languageserver-node`,
   csharp-ls reports only the files that have problems, and a file fixed
   through a file it uses kept its error as current. When the server ends the
   request, Crude asks again after 2 seconds; after six errors in a row the
-  project check covers the server. **Check closed files** governs it: Off starts
+  project check covers the server. **Check unopened files** governs it: Off starts
   no request, When idle starts and repeats it only when the project check's gate
   allows, Always whenever the server runs. A running request is not cancelled
   for typing. Refresh, Stop and settings changes cancel it.
@@ -2662,7 +2662,7 @@ just files that happen to be closed when the pass starts:
   results stay out of date until the server replaces them. Losing the root or
   its watcher never turns an old error into a clean answer.
 
-**Check closed files** is the existing When idle / Always / Off control. There
+**Check unopened files** is the existing When idle / Always / Off control. There
 is no protocol preference. For the isolated forced-fallback load test, see
 [validation](../guides/validation.md#project-analysis-under-load).
 
@@ -2886,7 +2886,7 @@ Resting the pointer on source text for 300 ms asks the file's server for
 records the identifier (or the single grapheme) under the pointer, and only a new
 target starts a new delay. Whitespace, the gutter, inlay hints, scrollbars,
 review rows, wrap continuation cells and space past the end of a line are not
-targets. **Documentation on hover** (`lsp.hover`) turns the pointer path off;
+targets. **Help on hover** (`lsp.hover`) turns the pointer path off;
 **Alt+K** at the caret is an explicit question and always asks. A resting caret
 never opens the card, as in VS Code and JetBrains.
 

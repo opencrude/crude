@@ -113,6 +113,9 @@ func (m *App) coreRestartBlocked() string {
 	if m.windowManager != nil && m.windowManager.Focused() != nil && (m.overlayHost == nil || m.windowManager.Focused() != m.overlayHost.Window(updateWorkOverlay)) {
 		return "close the open dialog"
 	}
+	if len(m.composer.carried) > 0 {
+		return "a prompt from a cleared conversation waits. Start a new agent for it first"
+	}
 	if m.composer.input.HasPendingPastes() {
 		return "a paste is still loading"
 	}

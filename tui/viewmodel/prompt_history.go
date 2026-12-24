@@ -112,7 +112,7 @@ func (m *App) applyRemotePromptHistory(msg remotePromptHistoryMsg) {
 		return
 	}
 	m.composer.history.InstallReplica(msg.entries)
-	m.composer.syncPromptRecall()
+	m.syncPromptRecall()
 	if m.overlayHost != nil && m.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 		m.renderPromptHistory()
 	}
@@ -128,7 +128,7 @@ func (m *App) forgetPromptReplica(match func(prompthistory.Entry) bool) {
 	entries := m.composer.history.Entries()
 	entries = slices.DeleteFunc(entries, match)
 	m.composer.history.InstallReplica(entries)
-	m.composer.syncPromptRecall()
+	m.syncPromptRecall()
 	if m.overlayHost.IsOpen(ui.OverlayPromptHistory) {
 		m.renderPromptHistory()
 	}
@@ -236,7 +236,7 @@ func (m *App) renderPromptHistory() {
 			}
 			lines = append(lines, statusoverview.DetailLine{Label: "Attachment", Value: value, Role: role, Action: action})
 		}
-		kind := "Text"
+		kind := "" // a prompt is text unless it says otherwise
 		if len(attachmentIDs) > 0 {
 			kind = fmt.Sprintf("%d attached", len(attachmentIDs))
 		}
@@ -256,7 +256,7 @@ func (m *App) renderPromptHistory() {
 	screen := statusoverview.NewStats(m.Theme, items)
 	screen.SetSearchPlaceholder("Search prompts and attachments")
 	w, h := fitFloatingSize(m.width, m.height, 112, 24, 40, 10)
-	frame := ui.NewWindowFrameWidget(m.Theme, "prompt-history-frame", ui.FrameWindow, "Prompt History", screen, nil, true, w, h)
+	frame := ui.NewWindowFrameWidget(m.Theme, "prompt-history-frame", m.windowRole(), "Prompt History", screen, nil, true, w, h)
 	screen.SetFocusHandler(frame.Focus)
 	frame.Focus(statusoverview.SearchID)
 	win := wm.NewFloatingWindow(string(ui.OverlayPromptHistory), "Prompt History", frame, w, h,

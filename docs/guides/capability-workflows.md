@@ -31,6 +31,8 @@ not advertised as enabled. MCP lists actual connected transports and named
 failures/sign-in requirements, never cached discovery as a live connection.
 Each row opens the same manager at that exact identity; there are no duplicate
 Settings or Help links. Lists scroll independently when more names are active.
+The phone page of workspace home has no capability lists; a finger manages
+them in Settings.
 
 While home is visible, a cancellable, owner/generation-scoped observation every
 two seconds reads the initialized runtime snapshot off the UI thread. It does
@@ -58,10 +60,10 @@ Explicit manager changes still publish their committed snapshots immediately.
    source is a directory of standard skill directories; repository sources pin
    complete commit identities. Source trust is not an execution grant.
    Application settings include three disableable built-in presets:
-   **Anthropic Skills (pinned)** at commit
+   **Anthropic Skills** at commit
    `8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4`, and the
    **Skills Directory** community search at skills.sh, and the
-   **Official MCP Registry (preview)** discovery API. Directory skills resolve
+   **Official MCP Registry** discovery API. Directory skills resolve
    to a reviewed exact GitHub commit. Built-ins can be edited or
    disabled but not deleted; install/update still requires the exact preview.
 5. Install/Update opens an exact source/revision/digest/scope/binding preview.
@@ -424,7 +426,7 @@ Unstaged compares index→disk; staged compares HEAD→index. Stage/Unstage from
 painted diff records exactly those bytes (`StageReviewed`) and rejects a changed
 HEAD/index/disk; a file with unsaved editor text is refused until saved. Commit
 runs Git itself (hooks, signing and templates apply) after verifying the staged
-path set equals the set shown; "Commit all N" stages exactly the listed paths
+path set equals the set shown; "Commit all N files" stages exactly the listed paths
 first. A different set fails closed with nothing committed; conflicts disable
 Commit. Discard prepares an exact preimage, defaults to Cancel, captures
 mandatory Local History recovery and aborts when the file/index/HEAD changes.

@@ -10,6 +10,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/panelchrome"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -265,6 +266,33 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 	m.layoutSettingsFocus()
 }
 
+// closePassedSettings closes the Settings pages that a phone has left. A phone
+// shows one screen, and no list there names a page behind it, so a page that
+// stayed open would come up again when the last file closes. A page with
+// unfinished work or a running operation stays; its row in Settings goes back
+// to it.
+func (m *App) closePassedSettings() {
+	if len(m.settings.tabs) == 0 || !m.phoneChrome() {
+		return
+	}
+	listed := m.sidebarHostVisible()
+	if listed && m.activity.view == activitySettings || !listed && m.phonePanel() == "" && m.activeSettingsPage() != nil {
+		return // the person is in Settings
+	}
+	for _, page := range slices.Clone(m.settings.pages) {
+		target := page.Model()
+		running := false
+		for _, op := range m.capabilities.operations {
+			running = running || op.target == target
+		}
+		if running || m.settingsTabOf(page) == nil || page.Busy() || page.Unfinished() || m.flushSettingsPage(page) {
+			continue
+		}
+		m.settings.priorHidden = !listed // the page goes, the screen stays
+		m.closeSettingsPage(target)
+	}
+}
+
 // Only return the borrowed sidebar if the user has not already moved on.
 func (m *App) restoreSettingsSidebar() {
 	if m.activity.view != activitySettings || m.Tree == nil {
@@ -412,13 +440,36 @@ func (m *App) settingsSidebarItems() []ui.ListItem {
 	} else if body := m.activeSettingsDeck(); body != nil {
 		active = body.Model().Page()
 	}
-	return settingsNavigationItems(nav, active)
+	if m.phoneChrome() {
+		// A phone's list replaces the page, as a native settings list does:
+		// no page is the current one while the list shows.
+		active = ""
+	}
+	return m.settingsNavigationItems(nav, active)
 }
 
-func settingsNavigationItems(nav *settingsui.Model, active settingsui.Page) []ui.ListItem {
-	items := nav.NavigationItems()
+// showSettingsNavigation goes from an open settings page to the list of
+// pages, and keeps the page open behind it.
+func (m *App) showSettingsNavigation(page *settingsui.WorkspaceSettingsSurface) {
+	if page == nil {
+		return
+	}
+	m.settings.last = page
+	if !m.settingsWindowActive() {
+		m.setActivity(activitySettings, true)
+	}
+	m.focusSettingsNavigation()
+}
+
+// settingsNavigationItems lists the pages by group. A page has the icon of its
+// tab.
+func (m *App) settingsNavigationItems(nav *settingsui.Model, active settingsui.Page) []ui.ListItem {
+	items, nerd := nav.NavigationItems(), panelchrome.NerdFont(m.Theme)
 	for i := range items {
 		items[i].Active = items[i].ID == string(active) && active != ""
+		if items[i].Selectable() {
+			items[i].Icon = settingsui.Page(items[i].ID).Icon(nerd)
+		}
 	}
 	return items
 }

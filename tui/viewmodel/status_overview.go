@@ -160,10 +160,16 @@ func (m *App) configureFooterScreen() {
 		// footer on inactive dock controls while hiding its cancel instruction.
 		right = nil
 	}
-	if progress || m.workspaces.remoteSwitchStatus() != "" {
-		dock = nil // the status needs the strip
+	if (progress || m.workspaces.remoteSwitchStatus() != "") && !m.phoneSideways() {
+		dock = nil // the status needs the strip; a rail has no row for it
 	}
-	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Dock: dock, Progress: progress, Phone: m.phoneChrome(),
+	if dock != nil && m.phoneChrome() {
+		// A phone shows notices on a snackbar, not in a row of its tab bar.
+		left = nil
+	}
+	m.syncSnackbar()
+	m.syncPickBar()
+	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Dock: dock, Progress: progress && !m.phoneSideways(), Phone: m.phoneChrome(), Rail: m.phoneSideways(),
 		ReserveGuidance: m.panelShown(termdock.PanelProblems)}) || progress {
 		m.rootHost.MarkComponentPaint(m.footerScreen.ID())
 	}
@@ -476,6 +482,30 @@ func (m *App) activeViewer() documentViewer {
 	}
 	if v := m.activeImageView(); v != nil {
 		return v
+	}
+	return nil
+}
+
+// activeViewerTools returns the tool strip of the file viewer the main area
+// shows, or nil for a text file or another tab.
+func (m *App) activeViewerTools() *panelchrome.ViewerStrip {
+	if v := m.activeMarkdown(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activeNotebook(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activePDFView(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activeLargeView(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activeSceneView(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activeImageView(); v != nil {
+		return v.Tools()
 	}
 	return nil
 }
@@ -927,9 +957,6 @@ func (m *App) statusNotificationItems() []statusoverview.Item {
 			Actions:        actions,
 		})
 	}
-	if len(items) == 0 {
-		return []statusoverview.Item{{ID: "notices-empty", Label: "No notices", Header: true}}
-	}
 	return items
 }
 
@@ -972,6 +999,9 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 			for _, entry := range m.composer.history.Entries() {
 				if entry.ID == strings.TrimPrefix(action, "prompt:restore:") {
 					m.overlayHost.Close(ui.OverlayPromptHistory)
+					if m.phoneChrome() {
+						m.showPhoneMain() // the history can open over a list
+					}
 					return m.recallPrompt(m.composer.input.RecallPrompt(entry))
 				}
 			}
@@ -1038,6 +1068,78 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		m.terminals.dock.ClosePanel()
 		m.setTermDockFocused(false)
 	}
+	return nil
+}
+
+const noticeOverlay ui.OverlayID = "notice"
+
+// openStatusItem answers a tap on a phone's row. A prompt goes to the
+// composer, as in every history. A notice opens as a sheet with its whole
+// text and its commands.
+func (m *App) openStatusItem(msg statusoverview.OpenMsg) tea.Cmd {
+	item := msg.Item
+	if msg.Target != m.hub.notices || m.ws == nil {
+		return m.handleStatusOverviewNavigate(statusoverview.NavigateMsg{Item: item, Action: item.PrimaryAction})
+	}
+	records := m.ws.Status().Notifications(false)
+	index := slices.IndexFunc(records, func(n statuscenter.NotificationRecord) bool { return n.ID == item.NotificationID })
+	if index < 0 {
+		return nil
+	}
+	notice := records[index]
+	m.ws.Status().MarkRead(notice.ID, true)
+	m.syncStatusOverview()
+	type command struct{ label, action string }
+	var commands []command
+	if item.PrimaryEnabled {
+		commands = append(commands, command{item.PrimaryLabel, item.PrimaryAction})
+	}
+	for _, action := range item.Actions {
+		if action.Enabled {
+			commands = append(commands, command{action.Label, action.ID})
+		}
+	}
+	commands = append(commands, command{"Dismiss", statusoverview.Dismiss}, command{"Close", ui.ConfirmActionCancel})
+	buttons := make([]ui.ConfirmButtonSpec, len(commands))
+	for i, c := range commands {
+		buttons[i] = ui.ConfirmButtonSpec{Label: c.label, ActionID: c.action}
+	}
+	if item.PrimaryEnabled {
+		buttons[0].ActionID = ui.ConfirmActionSave // the primary button, whatever the severity
+	}
+	source := notice.Source
+	if source == entryNoticeSource {
+		source = "Workspace"
+	}
+	facts := []string{source, notice.UpdatedAt.Format("Jan 2 15:04")}
+	if notice.Occurrences > 1 {
+		facts = append(facts, fmt.Sprintf("%d times", notice.Occurrences))
+	}
+	text := []string{notice.Detail, item.DisabledReason, strings.Join(facts, " · ")}
+	severity := ui.ConfirmPromptInfo
+	switch notice.Severity {
+	case statuscenter.SeverityWarning:
+		severity = ui.ConfirmPromptWarning
+	case statuscenter.SeverityError, statuscenter.SeverityCritical:
+		severity = ui.ConfirmPromptDanger
+	}
+	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: "Notice", Question: notice.Summary,
+		Detail: strings.Join(slices.DeleteFunc(text, func(s string) bool { return strings.TrimSpace(s) == "" }), "\n\n"),
+		Width:  min(72, max(24, m.width-4)), Severity: severity, Buttons: buttons, FocusedIndex: len(buttons) - 1})
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
+	m.openOneShotConfirm(noticeOverlay, frame, func(index int) tea.Cmd {
+		if m.ws != owner || m.workspaces.switchGen.Load() != generation || index >= len(commands) {
+			return nil
+		}
+		switch action := commands[index].action; action {
+		case ui.ConfirmActionCancel:
+			return nil
+		case statusoverview.Dismiss:
+			return m.applyStatusSelection(m.hub.notices, []statusoverview.Item{item}, action)
+		default:
+			return m.handleStatusOverviewNavigate(statusoverview.NavigateMsg{Item: item, Action: action})
+		}
+	})
 	return nil
 }
 

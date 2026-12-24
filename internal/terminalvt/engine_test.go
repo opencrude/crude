@@ -169,3 +169,33 @@ func TestHistoryIdentityTracksEvictionNotIdenticalText(t *testing.T) {
 		t.Fatal("reset kept old identity", err)
 	}
 }
+
+// Clear keeps the line with the prompt and what is typed on it. The shell does
+// not know about the clear and prints nothing.
+func TestClearKeepsThePromptLine(t *testing.T) {
+	e := newTestEngine(t, Options{Cols: 20, Rows: 4})
+	screen := func() string {
+		page, err := e.Rows(RowRequest{Start: 0, Count: MaxSnapshotRows})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimRight(strings.Join(page.Lines(), "\n"), "\n")
+	}
+	e.Feed([]byte("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n$ make"))
+	e.Clear()
+	if got := screen(); got != "$ make" {
+		t.Fatalf("after Clear the terminal has %q", got)
+	}
+	if x, y, _ := e.Cursor(); x != 6 || y != 0 {
+		t.Fatalf("the cursor is at %d,%d", x, y)
+	}
+	e.Feed([]byte(" test\r\nok"))
+	if got := screen(); got != "$ make test\nok" {
+		t.Fatalf("typing after Clear gives %q", got)
+	}
+	e.Feed([]byte("\x1b[?1049hfull screen"))
+	e.Clear()
+	if got := screen(); strings.Contains(got, "full") {
+		t.Fatalf("a full-screen program's screen stays: %q", got)
+	}
+}

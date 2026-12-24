@@ -93,10 +93,11 @@ func (m *App) mountHistoryBody(body ui.Component) {
 		title = "Restore preview"
 	}
 	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, "local-history-frame"),
-		ui.FrameWindow, title, body, nil, true, width, height)
+		m.windowRole(), title, body, nil, true, width, height)
 	fw.Title = title
 	frame.SetMarkContentDirty(fw.MarkContentDirty)
 	fw.SetContent(frame)
+	m.presentPhoneSheet(fw)
 	m.forceFrame()
 }
 

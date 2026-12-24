@@ -493,7 +493,7 @@ func (s *Session) runPreparedCompaction(
 	compactAgent.MaxOutputTokens = compactionCfg.ModelMaxOutput
 	_, agentProfile := activeProfileCfg(effectiveCfg)
 	compactAgent.CompactionAgentProfile = agentProfile + "/" + CategoryErrand
-	_, compactAgent.CompactionRetentionTokens = rootCompactionChoice(activeCfg)
+	compactAgent.ContextCompactionPercent, compactAgent.CompactionRetentionTokens = rootCompactionChoice(activeCfg)
 	compactAgent.PrepareCompaction = func(source turnloop.CompactionSource) error {
 		var err error
 		revision, err = s.beginRootCompaction(agentID, source)
@@ -534,6 +534,7 @@ func (s *Session) runPreparedCompaction(
 		epoch = newRootPromptEpoch(current, nextGeneration)
 	}
 	record := compactionRecordFromData(s.sessionID, agentID, sessiondb.CompactionCompleted, commitData)
+	record.Audit = result.Audit
 	if s.sealCompaction() || ctx.Err() != nil {
 		return s.finishManualCompactionError(ctx, emit, operationID, trigger, result, context.Canceled)
 	}
@@ -558,9 +559,13 @@ func (s *Session) runPreparedCompaction(
 		return s.finishManualCompactionError(ctx, emit, operationID, trigger, result, fmt.Errorf("persist compacted context: %w", err))
 	}
 
+	// This operation ran outside the turn loop. Its next run must not
+	// inherit a growth margin or deferral from the replaced generation.
+	s.closePrecompaction(agentID)
 	commitData["committed_at"] = record.EndedAt.UnixNano()
+	commitData["audit"] = result.Audit
 	emit(turnloop.AgentEvent{Type: "context_compacted", Data: commitData})
-	s.logger.Info("COMPACT", "manual_complete", "operation_id", operationID, "before_tokens", result.BeforeTokens, "after_tokens", result.AfterTokens)
+	s.logger.Info("COMPACT", "manual_complete", "operation_id", operationID, "before_tokens", result.BeforeTokens, "after_tokens", result.AfterTokens, "writer", result.Writer, "audit", result.Audit)
 	// The boundary row and the activity strip report the result; a second
 	// notice would repeat it.
 	return conversation.CompactResultMsg{Before: beforeMessages, After: len(result.Messages), OperationID: operationID}
@@ -759,6 +764,7 @@ func (s *Session) commitRootCompaction(agentID string, revision uint64, commit t
 	data["model_id"] = commit.ModelID
 	data["writer"] = commit.Writer
 	record := compactionRecordFromData(s.sessionID, agentID, sessiondb.CompactionCompleted, data)
+	record.Audit = commit.Audit
 	record.EndedAt, record.UpdatedAt = commit.CommittedAt, commit.CommittedAt
 	next := requestPrefix{Generation: nextGeneration, Guidance: commit.Guidance}
 	if epoch != nil {
@@ -798,6 +804,7 @@ func (s *Session) beginRootCompaction(agentID string, source turnloop.Compaction
 	data["account_id"] = source.AccountID
 	data["model_id"] = source.ModelID
 	record := compactionRecordFromData(s.sessionID, agentID, sessiondb.CompactionPreparing, data)
+	record.Audit = source.Audit
 	state, err := s.publishRootContext(sessiondb.ContextPublication{
 		SessionID: s.sessionID, AgentID: s.sessionID, RuntimeAgentID: agentID, ExpectedRevision: revision,
 		Mutation:   sessiondb.ContextMutation{Replace: &sessiondb.ContextReplacement{Generation: generation, Reason: "compaction_source", Messages: messages}},

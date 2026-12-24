@@ -164,7 +164,7 @@ func TestPhoneSessionSettingsJourney(t *testing.T) {
 		{ID: "new-model", InputPrice: 2e-6, OutputPrice: 10e-6, Modalities: []string{"image", "audio"}}, {ID: "other"},
 	})
 	h.MarkLayout()
-	paint(38, 10, "new-model", "$10", "Back", "Filter")
+	paint(38, 10, "new-model", "$10", "Back", "Search models")
 	lr := s.modelList.Bounds()
 	if fieldHeight := s.modelList.Scroll().Viewport(); fieldHeight != lr.H/2 {
 		t.Fatalf("expected two-line touch targets; list=%+v viewport=%d", lr, fieldHeight)
@@ -174,9 +174,9 @@ func TestPhoneSessionSettingsJourney(t *testing.T) {
 	s.form.FocusField(fieldContextRetention)
 	h.Focus(FormID)
 	h.Handle(tea.PasteMsg{Content: "4000"})
-	paint(38, 10, "Keep older input", "4000", "Apply")
-	paint(96, 15, "Keep older input", "4000", "Inherit from workspace")
-	paint(38, 13, "Keep older input", "4000", "Apply")
+	paint(38, 10, "Keep word for word", "4000", "Apply")
+	paint(96, 15, "Keep word for word", "4000", "Inherit from workspace")
+	paint(38, 13, "Keep word for word", "4000", "Apply")
 	tap(3, s.actions.Bounds().Y+s.actions.PreferredHeight()-1)
 	paint(38, 14, "new-model", "Save", "Cancel")
 	save := tap(3, s.actions.Bounds().Y+s.actions.PreferredHeight()-1)
@@ -228,7 +228,7 @@ func TestPhoneSessionPreferencesScrollAndValidate(t *testing.T) {
 		return 0
 	}
 	tap(3, reveal(fieldMainAgent)+1)
-	if !strings.Contains(paint(), "Filter agents") {
+	if !strings.Contains(paint(), "Search agents") {
 		t.Fatal("no agent picker")
 	}
 	tap(3, s.modelList.Bounds().Y+3)
@@ -247,4 +247,67 @@ func TestPhoneSessionPreferencesScrollAndValidate(t *testing.T) {
 	if save.Cmd != nil || !strings.Contains(paint(), "Enter 1 to") || !h.FocusAcceptsText() {
 		t.Fatalf("invalid value not available to correct:\n%s", paint())
 	}
+}
+
+// A phone page starts with its content: no title, no Back or Cancel, a search
+// bar above the choices and the saved choice marked. A role that follows the
+// workspace says nothing about it, and one that this session changed does.
+func TestPhonePagesLeaveTitleAndBackToTheAppBar(t *testing.T) {
+	st := setting.Settings{Agents: setting.Agents{Categories: map[string]setting.Category{
+		"default": {Model: "main-model"}, "researcher": {Model: "other-model"}, "crafter": {Model: "third-model"},
+	}}}
+	th := theme.DefaultDark()
+	s := New(th, st, st, map[string]setting.Category{"researcher": {Model: "other-model"}})
+	deck := ui.NewPanelDeck("deck", ui.NewTokenSet(th))
+	deck.Open(ui.PanelEntry{ID: "settings", Title: "Session Settings", Content: s, PhonePage: true})
+	deck.SetPhone(true)
+	h := ui.NewHost(th, deck)
+	h.SetCoarsePointer(true)
+	const rows = 56 // the first page fits without a scrollbar
+	h.Resize(45, rows)
+	paint := func() string {
+		h.MarkLayout()
+		b := surface.NewCellBuffer(45, rows)
+		h.Paint(b)
+		return bufferString(b)
+	}
+	tap := func(id string) {
+		t.Helper()
+		r := s.form.Field(id).Bounds()
+		h.Handle(tea.MouseClickMsg{X: 3, Y: s.form.Bounds().Y + r.Y + 1, Button: tea.MouseLeft})
+		h.Handle(tea.MouseReleaseMsg{X: 3, Y: s.form.Bounds().Y + r.Y + 1, Button: tea.MouseLeft})
+	}
+	text := paint()
+	if strings.Contains(text, "Cancel") || strings.Contains(text, "Session Settings") || strings.Contains(text, "inherited") || strings.Count(text, "Changed in this session") != 1 {
+		t.Fatalf("the first page repeats the app bar or its sources:\n%s", text)
+	}
+	if lines := strings.Split(text, "\n"); strings.TrimSpace(lines[0]) != "" || !strings.HasPrefix(lines[1], " \U0010F129Main Agent") || strings.TrimSpace(lines[rows-1]) != "" || strings.TrimSpace(lines[rows-2]) == "" {
+		t.Fatalf("want one blank row above the content and one below the commands:\n%s", text)
+	}
+
+	tap("researcher")
+	if text := paint(); s.PhoneTitle() != "Researcher" || strings.Contains(text, "Back") || !strings.Contains(text, "Apply") {
+		t.Fatalf("page %q:\n%s", s.PhoneTitle(), text)
+	}
+	h.Focus(FormID)
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
+	paint()
+	tap(fieldMainAgent)
+	text = paint()
+	filter, list := s.modelFilter.Bounds(), s.modelList.Bounds()
+	if s.PhoneTitle() != "Default agent" || filter.H != ui.PhoneTargetRows || list.Y != filter.Y+filter.H+1 || !s.actions.Bounds().Empty() {
+		t.Fatalf("page %q filter %+v list %+v:\n%s", s.PhoneTitle(), filter, list, text)
+	}
+	if row := rowOf(text, "Main Agent"); !strings.Contains(row, ui.CheckIcon.ForFont(s.tokens.NerdFont())) {
+		t.Fatalf("the saved choice has no mark: %q", row)
+	}
+}
+
+func rowOf(text, want string) string {
+	for row := range strings.SplitSeq(text, "\n") {
+		if strings.Contains(row, want) {
+			return row
+		}
+	}
+	return ""
 }

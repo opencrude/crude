@@ -3,6 +3,7 @@ package editor
 import (
 	"crude/text/textsearch"
 	"slices"
+	"sort"
 	"time"
 )
 
@@ -46,6 +47,21 @@ type SearchState struct {
 	Open    bool
 	Error   string
 	matcher *textsearch.Matcher
+}
+
+// ShownMatches gives a view that paints the text itself, such as the
+// Markdown live preview, the matches of the open search
+// (textsource.Searched).
+func (e *Editor) ShownMatches() func(start, end int) (found, current bool) {
+	s := e.Search()
+	if s == nil || !s.Open || len(s.Matches) == 0 {
+		return nil
+	}
+	return func(start, end int) (found, current bool) {
+		i := sort.Search(len(s.Matches), func(i int) bool { return s.Matches[i].endOffset > start })
+		found = i < len(s.Matches) && s.Matches[i].startOffset < end
+		return found, found && i == s.CurrentIdx
+	}
 }
 
 // NewSearchState returns a fresh search state.

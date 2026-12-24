@@ -101,7 +101,9 @@ func (m *App) addSettingsWindowControls(g *mainPaneGroup, body ui.Rect, selected
 	tokens := m.rootHost.Tokens()
 	if w.nav == nil {
 		w.scope = settingsui.NewScopeSwitch(windowScopeID, tokens)
-		w.nav = activitylist.NewNavigator(m.Theme, windowNavID, w.scope)
+		w.nav = activitylist.NewNavigator(m.Theme, windowNavID)
+		w.nav.SetToolbar(w.scope)
+		w.nav.SetKeepGroupSpacing(true)
 		w.nav.SetHeading("Settings")
 		w.nav.SetFilterControl("Search settings", true)
 		w.nav.SetActivateOnClick(true)
@@ -112,7 +114,7 @@ func (m *App) addSettingsWindowControls(g *mainPaneGroup, body ui.Rect, selected
 	w.scope.Sync(m.settingsScope(), m.workspaceSettingsAvailable())
 	source := m.settingsNav()
 	if source != w.source || selected != w.selected {
-		w.nav.SetItems(settingsNavigationItems(source, selected))
+		w.nav.SetItems(m.settingsNavigationItems(source, selected))
 		w.source, w.selected = source, selected
 	}
 	// Leave room for the form even when the divider was dragged on a wider grid.
@@ -155,7 +157,7 @@ func (m *App) windowNavigationKey(msg tea.KeyPressMsg) bool {
 	host := m.mainHost()
 	switch msg.Code {
 	case tea.KeyTab:
-		stops := []ui.ComponentID{windowSearchID, windowListID, windowScopeID}
+		stops := []ui.ComponentID{windowSearchID, windowScopeID, windowListID}
 		for i, id := range stops {
 			if host.Focused() == id {
 				next := i + 1

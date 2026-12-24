@@ -1117,6 +1117,10 @@ func (w *Workspace) StartOrchestrator(sessionID string, sender session.EventSend
 
 func compactionRecordView(record sessiondb.CompactionRecord) conversation.Message {
 	phase := "compaction_" + record.State
+	detail := record.Error
+	if record.State == sessiondb.CompactionCompleted && detail == "" {
+		detail = transcript.CompactionDetail(record.Audit, record.AfterTokens)
+	}
 	stageName := record.StageName
 	switch stageName {
 	case "intent":
@@ -1135,7 +1139,7 @@ func compactionRecordView(record sessiondb.CompactionRecord) conversation.Messag
 	return conversation.Message{
 		InternalID:             record.OperationID,
 		Role:                   conversation.RoleStatus,
-		Content:                record.Error,
+		Content:                detail,
 		Time:                   timestamp,
 		ProviderID:             record.ProviderID,
 		AccountID:              record.AccountID,

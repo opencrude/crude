@@ -171,18 +171,18 @@ func (m *Model) capabilityScope() capability.Scope {
 
 func (m *Model) buildAcquisitionForm() *ui.FormModel {
 	settings := m.capabilities.Acquisition
-	selection := ui.SegmentedFieldState("capability-automatic-selection", "Use installed", []ui.FormOption{{ID: "on", Label: "When relevant"}, {ID: "off", Label: "Only when asked"}}, settings.AutomaticSelection,
-		"Use relevant installed capabilities; never installs or grants new access.")
-	mode := ui.SegmentedFieldState("capability-acquisition-mode", "Install new", []ui.FormOption{{ID: "manual", Label: "Never"}, {ID: "ask", Label: "Ask first"}, {ID: "automatic", Label: "Within approved sources"}}, settings.Mode,
-		"Agent installs only. Manual installs still work. No new access is granted.")
+	selection := ui.SegmentedFieldState("capability-automatic-selection", "Use installed ones", []ui.FormOption{{ID: "on", Label: "When relevant"}, {ID: "off", Label: "Only when asked"}}, settings.AutomaticSelection,
+		"An agent can start using a skill or MCP server that you have.")
+	mode := ui.SegmentedFieldState("capability-acquisition-mode", "Install new ones", []ui.FormOption{{ID: "manual", Label: "Never"}, {ID: "ask", Label: "Ask first"}, {ID: "automatic", Label: "Approved sources"}}, settings.Mode,
+		"For installs that an agent asks for. You can always install one yourself.")
 	return formModel(
-		ui.SeparatorFieldState("capability-selection", "Selection and approval"), selection, mode,
+		ui.SeparatorFieldState("capability-selection", "What agents may do"), selection, mode,
 		&ui.FieldState{ID: "capability-sources", Label: "Sources and trust", Type: ui.FieldNav, Target: "settings.capability.sources", Columns: []string{"Registries and repositories"}, Description: "Where Skills and MCP search, and which sources are trusted."},
-		ui.SeparatorFieldState("capability-budgets", "Optional limits"),
-		capabilityIntField("capability-timeout", "Install timeout", "seconds", int64(settings.TimeoutSeconds), 0, math.MaxInt64/int64(time.Second), "Time allowed for a skill download. Use 0 for no limit."),
-		capabilityIntField("capability-download-bytes", "Skill download", "MiB", settings.MaxDownloadBytes/mebibyte, 0, math.MaxInt64/mebibyte, "Limit skill downloads and extracted files. Use 0 for no limit."),
-		capabilityIntField("capability-max-tools", "Tools per request", "max", int64(settings.MaxTools), 0, math.MaxInt, "Limit the MCP tools in each request. Use 0 for no limit."),
-		capabilityIntField("capability-schema-bytes", "Tool schema size", "KiB", int64(settings.MaxSchemaBytes)/1024, 0, math.MaxInt/1024, "Limit the MCP input schemas in each request. Use 0 for no limit."),
+		ui.SeparatorFieldState("capability-budgets", "Limits"),
+		capabilityIntField("capability-timeout", "Time per install", "seconds", int64(settings.TimeoutSeconds), 0, math.MaxInt64/int64(time.Second), "0 is no limit."),
+		capabilityIntField("capability-download-bytes", "Largest skill", "MiB", settings.MaxDownloadBytes/mebibyte, 0, math.MaxInt64/mebibyte, "With the files in it. 0 is no limit."),
+		capabilityIntField("capability-max-tools", "Tools per request", "max", int64(settings.MaxTools), 0, math.MaxInt, "More tools cost more tokens. 0 is no limit."),
+		capabilityIntField("capability-schema-bytes", "Tool text per request", "KiB", int64(settings.MaxSchemaBytes)/1024, 0, math.MaxInt/1024, "The descriptions of MCP tools in each request. 0 is no limit."),
 	)
 }
 

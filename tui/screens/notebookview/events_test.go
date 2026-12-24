@@ -74,7 +74,7 @@ func TestEventsBecomeOutputs(t *testing.T) {
 		t.Errorf("result = %q", text)
 	}
 	rows := hs.paint()
-	if !containsRow(rows, "Out [5]: 'ok'") || !containsRow(rows, "In [5]:") {
+	if !containsRow(rows, "'ok'") || !containsRow(rows, "[5]") {
 		t.Fatalf("labels are missing:\n%s", joinRows(rows))
 	}
 	if hs.s.cellRunState("c0") != "" {

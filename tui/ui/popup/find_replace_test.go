@@ -3,43 +3,23 @@ package popup
 import (
 	"testing"
 
-	"crude/tui/editor"
-	"crude/tui/theme"
+	"crude/tui/ui"
 )
 
-func TestFindReplaceFromEditor_PushAndPull(t *testing.T) {
-	th := theme.DefaultDark()
-	ed := editor.New(th)
-	_ = ed.Open("")
-	ed.SetQuery("hello")
-	ed.SetReplace("world")
-	ed.SetOptions(editor.SearchOptions{CaseSensitive: true, WholeWord: true})
-
+// The window goes on with the last search of a document and gives back what
+// the person changed.
+func TestFindReplaceStateHoldsAQuery(t *testing.T) {
+	want := ui.FindQuery{Text: "hello", Replace: "world", CaseSensitive: true, WholeWord: true}
 	st := &FindReplaceState{}
-	FindReplaceFromEditor(st, ed)
-
-	if st.Query() != "hello" {
-		t.Errorf("Query: got %q, want %q", st.Query(), "hello")
+	st.SetFind(want)
+	if got := st.Find(); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
-	if st.Replace() != "world" {
-		t.Errorf("Replace: got %q, want %q", st.Replace(), "world")
-	}
-	if !st.CaseSensitive {
-		t.Errorf("CaseSensitive should be true")
-	}
-	if !st.WholeWord {
-		t.Errorf("WholeWord should be true")
-	}
-
-	// Round-trip: change via popup, push back.
 	st.SetQuery("goodbye")
-	st.SetReplace("farewell")
-	FindReplaceToEditor(st, ed)
-	if got := ed.Search().Query; got != "goodbye" {
-		t.Errorf("editor query after push: got %q, want %q", got, "goodbye")
-	}
-	if got := ed.Search().Replace; got != "farewell" {
-		t.Errorf("editor replace after push: got %q, want %q", got, "farewell")
+	st.Regex = true
+	want.Text, want.Regex = "goodbye", true
+	if got := st.Find(); got != want {
+		t.Fatalf("after a change: got %+v, want %+v", got, want)
 	}
 }
 
@@ -47,7 +27,6 @@ func TestFindReplaceFromEditor_PushAndPull(t *testing.T) {
 // find/replace correctly handles multi-byte input (CJK, emoji)
 // without panicking or corrupting the cursor.
 func TestFindReplace_RuneSafeCursor(t *testing.T) {
-	_ = theme.DefaultDark()
 	st := &FindReplaceState{}
 	st.SetQuery("日本語")
 	if got := st.FindEdit().Cursor(); got != 3 {

@@ -19,7 +19,7 @@ import (
 // identity, nonce and name before it sees the core's values, and reveals them
 // only after. Everything that feeds the emoji string is fixed before either
 // side can see what the other side will show, so an attacker in the middle
-// cannot search for a matching string: each attempt is one guess in 2^42.
+// cannot search for a matching string: each attempt is one guess in 2^24.
 //
 //	1 device → core   version, mode, commitment
 //	2 core → device   X25519 share, ML-KEM-768 key, nonce, core identity
@@ -196,8 +196,11 @@ type ClientConfig struct {
 	// a saved connection carry it.
 	Core            PublicIdentity
 	CoreFingerprint string
-	// Pair asks the core owner to admit this device. Confirm shows the emoji
-	// to the person and returns whether they match the core's screen.
+	// Pair asks the core owner to admit this device. Confirm shows the emoji.
+	// Without a pin it also asks the person whether the core's screen shows
+	// the same ones: nothing else proves which core this is. With a pin the
+	// handshake proved it, so Confirm returns true at once, and only the owner
+	// compares, to know that the request is from this device.
 	Pair       bool
 	DeviceName string
 	Confirm    func(context.Context, Comparison) (bool, error)
@@ -549,7 +552,10 @@ func Accept(ctx context.Context, carrier Carrier, identity *Identity, host Host)
 }
 
 // acceptPairing waits for both people. The device's answer and the owner's
-// answer may come in either order; either "no" ends the attempt.
+// answer may come in either order; either "no" ends the attempt. A device that
+// opened a pairing link answers at once, and then the owner can take minutes.
+// The link is read all that time, so that it stays open and a device that
+// leaves takes its question off the owner's screen.
 func acceptPairing(ctx context.Context, link *Link, host Host, request PairRequest, principal *Principal) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -571,8 +577,14 @@ func acceptPairing(ctx context.Context, link *Link, host Host, request PairReque
 		owner <- answer{ok, err}
 	}()
 	var deviceOK, ownerOK, haveDevice, haveOwner bool
+	var early <-chan aheadRecord
 	for !haveDevice || !haveOwner {
 		select {
+		case r := <-early:
+			if r.err != nil {
+				return r.err
+			}
+			return errHandshake // a device says nothing before it is admitted
 		case a := <-device:
 			if a.err != nil {
 				return a.err
@@ -581,6 +593,7 @@ func acceptPairing(ctx context.Context, link *Link, host Host, request PairReque
 				return ErrPairingMismatch
 			}
 			deviceOK, haveDevice = true, true
+			early = link.readAhead()
 		case a := <-owner:
 			if a.err != nil || !a.ok {
 				// A typed refusal from the host, such as a closed window or

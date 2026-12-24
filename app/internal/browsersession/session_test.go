@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -102,7 +103,9 @@ type pageLog struct {
 	isOpen    chan struct{}
 	notices   []termstream.Notification
 	withdrawn []string
-	keyboard  []bool
+	keyboard  []byte
+	picks     []termstream.Cell
+	touch     termstream.Touch
 }
 
 func newPageLog() *pageLog {
@@ -118,9 +121,19 @@ func (p *pageLog) Graphics(c GraphicsChange) {
 func (p *pageLog) Clipboard(s string)              { p.mu.Lock(); p.recorder.Clipboard(s); p.mu.Unlock() }
 func (p *pageLog) Pairing(c remotelink.Comparison) { p.sas <- c.SAS }
 func (p *pageLog) Connected()                      { p.isOpen <- struct{}{} }
-func (p *pageLog) Keyboard(show bool) {
+func (p *pageLog) Keyboard(mode byte) {
 	p.mu.Lock()
-	p.keyboard = append(p.keyboard, show)
+	p.keyboard = append(p.keyboard, mode)
+	p.mu.Unlock()
+}
+func (p *pageLog) PickFiles(cell termstream.Cell) {
+	p.mu.Lock()
+	p.picks = append(p.picks, cell)
+	p.mu.Unlock()
+}
+func (p *pageLog) Touch(state termstream.Touch) {
+	p.mu.Lock()
+	p.touch = state
 	p.mu.Unlock()
 }
 func (p *pageLog) Withdraw(key string) {
@@ -260,9 +273,15 @@ func TestSessionPairsThenCarriesTheShell(t *testing.T) {
 	notice := termstream.Notification{Key: "build", Title: "Build", Body: "Done"}
 	_ = shell.w.Write(termstream.KindNotify, termstream.EncodeNotification(notice))
 	_ = shell.w.Write(termstream.KindWithdraw, []byte("build"))
-	// The shell asks for the on-screen keyboard and puts it away again.
-	_ = shell.w.Write(termstream.KindKeyboard, []byte{1})
-	_ = shell.w.Write(termstream.KindKeyboard, []byte{0})
+	// The shell asks for the on-screen keyboard for code, then puts it away,
+	// and asks the device for files to drop on a composer cell.
+	_ = shell.w.Write(termstream.KindKeyboard, []byte{termstream.KeyboardKeys})
+	_ = shell.w.Write(termstream.KindKeyboard, []byte{termstream.KeyboardHidden})
+	_ = shell.w.Write(termstream.KindPickFiles, termstream.EncodeCell(termstream.Cell{X: 40, Y: 51}))
+	// A page that follows two ways, with selected text whose end is below it.
+	touch := termstream.Touch{Areas: []termstream.TouchArea{{X: 1, Y: 3, W: 43, H: 40, Columns: true, Rows: true}},
+		Picked: &termstream.Picked{First: &termstream.Cell{X: 0, Y: 7}}}
+	_ = shell.w.Write(termstream.KindTouch, termstream.EncodeTouch(touch))
 	_ = shell.w.Write(termstream.KindClose, termstream.EncodeClose(termstream.Close{Reason: termstream.CloseExited, Message: "The shell quit."}))
 	result := wait(t, done, "end of the session")
 	if result.err != nil || result.end.Reason != termstream.CloseExited {
@@ -273,8 +292,14 @@ func TestSessionPairsThenCarriesTheShell(t *testing.T) {
 	if string(page.text) != "hi" || len(page.notices) != 1 || page.notices[0] != notice || len(page.withdrawn) != 1 {
 		t.Fatalf("page saw %q, %+v, %q", page.text, page.notices, page.withdrawn)
 	}
-	if len(page.keyboard) != 2 || !page.keyboard[0] || page.keyboard[1] {
-		t.Fatalf("page keyboard requests %v, want show then hide", page.keyboard)
+	if len(page.keyboard) != 2 || page.keyboard[0] != termstream.KeyboardKeys || page.keyboard[1] != termstream.KeyboardHidden {
+		t.Fatalf("page keyboard requests %v, want keys then hidden", page.keyboard)
+	}
+	if !reflect.DeepEqual(page.touch, touch) {
+		t.Fatalf("page learned %+v about touch, want %+v", page.touch, touch)
+	}
+	if len(page.picks) != 1 || page.picks[0] != (termstream.Cell{X: 40, Y: 51}) {
+		t.Fatalf("page file requests %v, want one at 40,51", page.picks)
 	}
 
 	// The kept seed connects again without pairing.

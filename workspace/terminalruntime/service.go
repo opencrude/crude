@@ -62,6 +62,7 @@ type terminalResource struct {
 	output          outputJournal
 	command         *commandView
 	engine          *terminalvt.Engine
+	kept            *terminalRevival // the buffer it came back with, while nobody used it (saveRevival)
 	lease           Lease
 	controlRevision uint64
 	generation      uint64
@@ -446,11 +447,14 @@ func (s *Service) controlled(lease Lease) (*terminalResource, error) {
 func (s *Service) Input(lease Lease, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if r, err := s.controlled(lease); err != nil {
+	r, err := s.controlled(lease)
+	if err != nil {
 		return err
-	} else if r.command != nil {
+	}
+	if r.command != nil {
 		return ErrControl
 	}
+	r.kept = nil
 	return s.manager.Write(lease.TerminalID, data)
 }
 
@@ -520,6 +524,10 @@ func (s *Service) inputLocked(r *terminalResource, input Input) error {
 		return ErrControl
 	}
 	switch input.Kind {
+	case "key", "paste", "clear":
+		r.kept = nil
+	}
+	switch input.Kind {
 	case "key":
 		return s.manager.Write(id, r.engine.EncodeKey(input.Key))
 	case "mouse":
@@ -540,7 +548,7 @@ func (s *Service) inputLocked(r *terminalResource, input Input) error {
 	case "clear":
 		// Clear display and scrollback, not the child process or its input.
 		// Preserve negotiated terminal modes (unlike a full RIS reset).
-		r.engine.Feed([]byte("\x1b[3J\x1b[H\x1b[2J"))
+		r.engine.Clear()
 		r.generation++
 		s.notify(r)
 		return nil

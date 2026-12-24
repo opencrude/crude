@@ -12,6 +12,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/editor"
 	"crude/tui/filetree"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -139,6 +140,22 @@ type Screen struct {
 	previewSurf            *surface.Surface
 	rowsGeneration         uint64
 	listGeneration         uint64
+	phone                  bool // setPhone
+	// queryBox and replaceBox are the surfaces around the two texts. A phone's
+	// search bar has its own.
+	queryBox, replaceBox ui.Rect
+	previewHead          ui.Rect                     // the name of the file above its preview
+	emptyRect            ui.Rect                     // the place of emptyState, or empty
+	recent               []fileio.ProjectSearchMatch // SetRecent
+	relayout             func()                      // SetLayoutHandler
+	laidFor              arrangement
+}
+
+// arrangement is what the places of the controls depend on besides the size.
+type arrangement struct {
+	mode     Mode
+	empty    bool
+	messageW int // of a status that needs a row of its own
 }
 
 func New(th *theme.Theme) *Screen {
@@ -159,8 +176,8 @@ func New(th *theme.Theme) *Screen {
 	s.icons.ApplyTheme(th)
 
 	field := ui.NewSearchField(QueryID, tokens)
-	field.SetPrompt(ui.SearchGlyph(tokens))
-	field.SetPromptPlacement(ui.PromptStart)
+	field.SetPrompt(ui.SearchIcon(tokens))
+	field.SetPromptPlacement(ui.PromptEnd)
 	field.SetPlaceholder("Search file names and contents")
 	field.SetSubmitAction("")
 	s.queryField = &findQuery{Base: ui.NewBase(QueryID), field: field, owner: s}
@@ -173,9 +190,10 @@ func New(th *theme.Theme) *Screen {
 	s.caseToggle = ui.NewToggleButton(CaseID, "Aa", "find.toggle-case", tokens)
 	s.wordToggle = ui.NewToggleButton(WordID, "ab", "find.toggle-word", tokens)
 	s.regexToggle = ui.NewToggleButton(RegexID, ".*", "find.toggle-regex", tokens)
-	s.caseToggle.SetCancelAction("find.close")
-	s.wordToggle.SetCancelAction("find.close")
-	s.regexToggle.SetCancelAction("find.close")
+	for _, toggle := range s.toggles() {
+		toggle.SetChip(true)
+		toggle.SetCancelAction("find.close")
+	}
 
 	s.status = ui.NewLabel(StatusID, "", th)
 	s.status.SetColorRole(ui.ColorMuted)
@@ -253,8 +271,34 @@ func (s *Screen) SetMode(mode Mode) {
 	}
 	s.queryField.field.SetPlaceholder(placeholder)
 	s.rebuildReplaceActions()
+	s.showRecent()
 	s.sync()
 }
+
+func (s *Screen) toggles() []*ui.ToggleButton {
+	return []*ui.ToggleButton{s.caseToggle, s.wordToggle, s.regexToggle}
+}
+
+// SetRecent gives Go to File the files to offer before the first word, the
+// last one used first.
+func (s *Screen) SetRecent(files []fileio.ProjectSearchMatch) {
+	s.recent = files
+	s.showRecent()
+	s.sync()
+}
+
+// showRecent lists the recent files while there is nothing to search for.
+func (s *Screen) showRecent() {
+	if s.mode == ModeFiles && s.Query() == "" && len(s.recent) > 0 {
+		s.setResults(s.recent)
+	}
+}
+
+// Tokens are the theme tokens of the search.
+func (s *Screen) Tokens() *ui.TokenSet { return s.tokens }
+
+// rootName is the folder that the search covers.
+func (s *Screen) rootName() string { return filepath.ToSlash(s.root) }
 
 // SelectedFilePath identifies the file to load, not an excerpt for one match.
 func (s *Screen) SelectedFilePath() string {
@@ -266,6 +310,9 @@ func (s *Screen) SelectedFilePath() string {
 	}
 	return ""
 }
+
+// ShowsPreview reports whether the layout has a place for the file preview.
+func (s *Screen) ShowsPreview() bool { return !s.phone }
 
 // LiteralFilePath is a user-entered absolute path in Go to File.
 func (s *Screen) LiteralFilePath() string { return s.exactPath() }
@@ -408,7 +455,7 @@ func (s *Screen) ScheduleSearch() tea.Cmd {
 
 func (s *Screen) SetNotice(text string) {
 	s.notice = text
-	s.syncStatus()
+	s.sync()
 }
 
 func (s *Screen) searchOptions() fileio.ProjectSearchOptions {
@@ -429,6 +476,7 @@ func (s *Screen) queryChanged() tea.Cmd {
 	// Rows belong to the query that produced them. Never activate or replace
 	// an old result while a new query is still being debounced/searched.
 	s.setResults(nil)
+	s.showRecent()
 	s.sync()
 	if !s.loading {
 		return func() tea.Msg { return SearchCancelMsg{Screen: s} }
@@ -494,10 +542,24 @@ func (s *Screen) rebuildPreview() {
 	ed.ScrollToCursor()
 }
 
+// SetLayoutHandler lets the search ask for a new layout: its results arrive
+// between two events, and an empty list has no preview.
+func (s *Screen) SetLayoutHandler(fn func()) { s.relayout = fn }
+
 func (s *Screen) sync() {
 	s.syncList()
 	s.syncStatus()
 	s.syncActionEnabled()
+	want := arrangement{mode: s.mode, empty: len(s.rows) == 0}
+	if w := rendering.VisibleWidth(s.status.Text()); w > countCols {
+		want.messageW = w
+	}
+	if want != s.laidFor {
+		s.laidFor = want
+		if s.relayout != nil {
+			s.relayout()
+		}
+	}
 }
 
 func (s *Screen) syncList() {
@@ -511,7 +573,7 @@ func (s *Screen) syncList() {
 			g := s.groups[row.group]
 			items = append(items, ui.VirtItem{
 				ID: fmt.Sprintf("hdr:%s", g.path), Command: true,
-				Height:  1,
+				Height:  s.rowHeight(),
 				Label:   g.rel,
 				Detail:  fmt.Sprintf("%d", len(g.rows)),
 				Payload: row,
@@ -525,7 +587,7 @@ func (s *Screen) syncList() {
 		}
 		items = append(items, ui.VirtItem{
 			ID:      matchID(result),
-			Height:  1,
+			Height:  s.rowHeight(),
 			Label:   label,
 			Detail:  strings.TrimRight(result.LineText, "\r\n"),
 			Payload: row,
@@ -560,19 +622,24 @@ func (s *Screen) syncStatus() {
 	}
 	s.status.SetColorRole(ui.ColorMuted)
 	if s.Query() == "" {
-		s.status.SetText(filepath.Base(s.root))
+		s.status.SetText("")
+		if len(s.results) > 0 {
+			s.status.SetText("Recent files")
+		}
 		return
 	}
 	if s.mode == ModeFiles {
 		if s.exactPath() != "" {
-			s.status.SetText("Press Enter to open this exact path.")
+			s.status.SetText("Press Enter to open this path.")
 			return
 		}
-		switch n := len(s.results); n {
-		case 0:
-			s.status.SetText(fmt.Sprintf("No file matches %q. Try a shorter name.", s.Query()))
-		case 1:
+		switch n := len(s.results); {
+		case n == 0:
+			s.status.SetText("No files")
+		case n == 1:
 			s.status.SetText("1 file")
+		case n >= fileio.MaxProjectSearchResults:
+			s.status.SetText(fmt.Sprintf("First %d files", n))
 		default:
 			s.status.SetText(fmt.Sprintf("%d files", n))
 		}
@@ -586,33 +653,30 @@ func (s *Screen) syncStatus() {
 			replaceable++
 		}
 	}
-	matchLabel, fileLabel := "matches", "files"
-	if len(s.results) == 1 {
-		matchLabel = "match"
+	s.status.SetText(countText(len(s.results), replaceable, len(files), s.mode == ModeReplace))
+}
+
+// countText is the count at the end of the search row. In Replace it says when
+// some of the matches stay: a similar word is found but never replaced.
+func countText(matches, replaceable, files int, replace bool) string {
+	in := " in 1 file"
+	if files != 1 {
+		in = fmt.Sprintf(" in %d files", files)
 	}
-	if len(files) == 1 {
-		fileLabel = "file"
+	switch {
+	case matches == 0:
+		return "No matches"
+	case replace && replaceable < matches:
+		return fmt.Sprintf("%d of %d%s", replaceable, matches, in)
+	case matches >= fileio.MaxProjectSearchResults:
+		return fmt.Sprintf("First %d%s", matches, in)
 	}
-	text := fmt.Sprintf("%d %s in %d %s", len(s.results), matchLabel, len(files), fileLabel)
-	if len(s.results) == 0 {
-		text = "No matches · try a shorter name or an exact phrase"
-	}
-	if s.mode == ModeReplace {
-		text = fmt.Sprintf("%d matches · %d replaceable · %d files", len(s.results), replaceable, len(files))
-	}
-	if s.duration > 0 {
-		text += fmt.Sprintf(" · %dms", s.duration.Milliseconds())
-	}
-	if len(s.results) >= 1000 {
-		text += " · limit reached; refine search"
-	}
-	s.status.SetText(text)
+	return itoa(matches) + in
 }
 
 func (s *Screen) rebuildActions() {
 	s.actions = ui.NewActionBar(ActionsID, s.tokens,
 		ui.ActionBarButton{ID: ui.NewID(ActionsID, "open"), Label: "Open", Action: "find.open", Variant: ui.VariantPrimary, Enabled: s.selected >= 0 || s.exactPath() != ""},
-		ui.ActionBarButton{ID: ui.NewID(ActionsID, "close"), Label: "Close", Action: "find.close", Variant: ui.VariantGhost, Enabled: true},
 	)
 	s.actions.SetCancelAction("find.close")
 	s.actions.SetAlignEnd(true)
@@ -620,11 +684,15 @@ func (s *Screen) rebuildActions() {
 }
 
 func (s *Screen) rebuildReplaceActions() {
-	s.replaceActions = ui.NewActionBar(ReplaceActionsID, s.tokens,
-		ui.ActionBarButton{ID: ui.NewID(ReplaceActionsID, "one"), Label: "Replace", Action: "find.replace.one", Variant: ui.VariantPrimary, Enabled: s.canReplaceSelected()},
-		ui.ActionBarButton{ID: ui.NewID(ReplaceActionsID, "all"), Label: "Replace All…", Action: "find.replace.all", Variant: ui.VariantSecondary, Enabled: s.replaceableCount() > 0},
-	)
-	s.replaceActions.SetAlignEnd(true)
+	buttons := []ui.ActionBarButton{
+		{ID: ui.NewID(ReplaceActionsID, "one"), Label: "Replace", Action: "find.replace.one", Variant: ui.VariantPrimary, Enabled: s.canReplaceSelected()},
+		{ID: ui.NewID(ReplaceActionsID, "all"), Label: "Replace all…", Action: "find.replace.all", Variant: ui.VariantSecondary, Enabled: s.replaceableCount() > 0},
+	}
+	if s.phone {
+		buttons = buttons[1:] // a finger has no selected result
+		buttons[0].Variant = ui.VariantPrimary
+	}
+	s.replaceActions = ui.NewActionBar(ReplaceActionsID, s.tokens, buttons...)
 	s.replaceActions.SetCancelAction("find.close")
 	s.replaceActions.SetExitActions("find.focus.list", "find.focus.query")
 }
@@ -741,8 +809,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 		s.divider.SetColorRole(ui.ColorPopupDivider)
 	}
 	if s.queryField != nil && s.queryField.field != nil {
-		s.queryField.field.SetPrompt(ui.SearchGlyph(tokens))
-		s.queryField.field.SetPromptPlacement(ui.PromptStart)
+		s.queryField.field.SetPrompt(ui.SearchIcon(tokens))
 	}
 }
 
@@ -750,80 +817,34 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
+// Layout places the search for a finger on a phone, or for a mouse.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	cluster := min(9, max(0, r.W-1))
-	queryW := max(0, r.W-cluster)
-	s.queryField.Layout(ctx, ui.Rect{X: 0, Y: 0, W: queryW, H: 1})
-	x := queryW
-	for _, toggle := range []*ui.ToggleButton{s.caseToggle, s.wordToggle, s.regexToggle} {
-		gap := min(1, max(0, r.W-x))
-		x += gap
-		w := min(2, max(0, r.W-x))
-		toggle.Layout(ctx, ui.Rect{X: x, W: w, H: 1})
-		x += w
+	s.setPhone(ctx.Phone())
+	if s.phone {
+		s.layoutPhone(ctx, r)
+		return
 	}
-
-	row := 1
-	if s.mode == ModeReplace && s.replaceField != nil && s.replaceActions != nil {
-		replaceBtnW := s.replaceActions.Measure(ctx, ui.Loose(r.W, 1)).W
-		if replaceBtnW >= r.W-8 {
-			replaceBtnW = min(replaceBtnW, max(0, r.W/2))
-		}
-		fieldW := max(1, r.W-replaceBtnW-1)
-		s.replaceField.Layout(ctx, ui.Rect{X: 0, Y: row, W: fieldW, H: 1})
-		s.replaceActions.Layout(ctx, ui.Rect{X: fieldW + 1, Y: row, W: max(0, r.W-fieldW-1), H: 1})
-		row++
-	}
-	status := ui.Rect{Y: row, W: r.W, H: 1}
-	s.selectionRow, status = s.list.list.SelectionHeader().Split(status, 12)
-	s.status.Layout(ctx, status)
-	row++
-
-	s.listY0 = row
-	available := max(0, r.H-s.listY0-1)
-	// A file chooser shows the preview beside the paths when both remain readable.
-	horizontal := s.mode == ModeFiles && r.W >= 96
-	axis, minFirst, minSecond := ui.Vertical, 4, 3
-	if horizontal {
-		axis, minFirst, minSecond = ui.Horizontal, 32, 36
-	}
-	split := s.divider.Model()
-	split.SetDirection(axis)
-	split.SetMinSizes(minFirst, minSecond)
-	list, preview := s.divider.LayoutSplit(ctx, ui.Rect{Y: row, W: r.W, H: available})
-	s.resultH = list.H
-	bar := 0
-	if s.scrollbar.NeededForViewport(list.H) {
-		bar = min(ui.ScrollbarWidth, list.W)
-	}
-	list.W -= bar
-	s.list.Layout(ctx, list)
-	s.scrollbar.Layout(ctx, ui.Rect{X: list.W, Y: list.Y, W: bar, H: list.H})
-	s.preview.Layout(ctx, preview)
-	s.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-1), W: r.W, H: 1})
+	s.layoutDesktop(ctx, r)
 }
 
+// Paint fills the window and draws what is not a control.
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
 	r := s.Bounds()
-	bg := cell.NoColor
-	bar := cell.NoColor
-	if s.tokens != nil {
-		bg = s.tokens.Color(ui.ColorPopupBg)
-		bar = s.tokens.Color(ui.ColorPopupSubtleBg)
+	if s.tokens == nil {
+		return
 	}
-	if !bg.IsDefault() {
-		ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
+	bg := s.tokens.Color(ui.ColorPopupBg)
+	ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
+	ox, oy := originX+r.X, originY+r.Y
+	if !s.phone {
+		s.paintDesktop(buf, ox, oy)
+	} else if !s.replaceBox.Empty() {
+		ui.PaintRoundedRect(buf, ox, oy, s.replaceBox, ui.FilterSurface(s.tokens), bg)
 	}
-	toolbarH := 1
-	if s.mode == ModeReplace {
-		toolbarH = 2
+	if state, ok := s.emptyState(); ok && !s.emptyRect.Empty() {
+		state.Paint(buf, ox, oy, s.emptyRect, s.tokens, bg, s.phone)
 	}
-	toolbarH = min(toolbarH, max(0, r.H))
-	if !bar.IsDefault() && toolbarH > 0 {
-		ui.FillRect(buf, originX, originY, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: toolbarH}, cell.BlankCell(bar))
-	}
-	s.list.list.SelectionHeader().Paint(buf, originX+r.X, originY+r.Y, s.selectionRow, s.tokens)
 }
 
 // Handle lets the current result row's selection header handle input.
@@ -1137,10 +1158,12 @@ func (l *findList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 	}
 	result := l.list.Handle(ctx, evt)
-	if l.owner.mode == ModeFiles {
+	if row, ok := l.owner.rowAt(l.list.SelectedIndex()); l.owner.mode == ModeFiles || l.owner.phone && ok && row.kind == rowMatch {
 		if evt.Kind == ui.EventMouseMotion && evt.MouseMotion.Button == tea.MouseNone {
 			if item, ok := l.list.ItemAtViewportRow(ctx.LocalY); ok {
-				l.owner.selectRow(item.Payload.(displayRow).result)
+				if !l.owner.phone {
+					l.owner.selectRow(item.Payload.(displayRow).result)
+				}
 			}
 		}
 		if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && result.Action != nil {
@@ -1264,6 +1287,7 @@ func (p *previewPane) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		msg = m
 	case ui.EventMouseWheel:
 		m := evt.MouseWheel
+		ed.SetWheelRows(evt.WheelRows())
 		m.X, m.Y = ctx.LocalX, ctx.LocalY
 		msg = m
 	default:

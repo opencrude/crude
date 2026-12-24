@@ -114,7 +114,15 @@ func (p pageEvents) Notify(n termstream.Notification) {
 
 func (p pageEvents) Withdraw(key string) { p.send("withdraw", key) }
 
-func (p pageEvents) Keyboard(show bool) { p.send("keyboard", show) }
+func (p pageEvents) Keyboard(mode byte) { p.send("keyboard", int(mode)) }
+
+func (p pageEvents) PickFiles(cell termstream.Cell) {
+	p.send("pick", map[string]any{"x": cell.X, "y": cell.Y})
+}
+
+func (p pageEvents) Touch(state termstream.Touch) {
+	p.send("touch", string(termstream.EncodeTouch(state)))
+}
 
 func sizeFromJS(o js.Value) termstream.Size {
 	number := func(name string) int {

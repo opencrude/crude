@@ -70,7 +70,7 @@ func TestTerminalShellChoicesNameAutoAndKeepUnknownSelection(t *testing.T) {
 func TestIDEPageOrderAndAppearanceSearch(t *testing.T) {
 	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace} {
 		model := NewScoped(theme.DefaultDark(), setting.App{}, nil, scope, setting.App{}, setting.WorkspaceOverrides{})
-		want := []string{"General", "Appearance", "Editor", "Terminal", "Notifications", "Code Intelligence", "Language Tools", "Local History"}
+		want := []string{"General", "Appearance", "Editor", "Terminal", "Notifications", "Code Intelligence", "Language Tools", "Git", "Local History"}
 		items := model.CategoryItems()
 		if len(items) <= len(want) || !items[0].Header || items[0].Label != "IDE" || model.SelectedCategory() != catUI {
 			t.Fatal("Settings did not open on General at the top of the rail")

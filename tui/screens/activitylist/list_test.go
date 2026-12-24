@@ -452,8 +452,12 @@ func TestFoldKeysFoldAndUnfoldOnlyTheMatchingState(t *testing.T) {
 func TestEmptyStateAndDisabledPlaceholder(t *testing.T) {
 	s, host := newTestScreen(t, nil)
 	buf := paintFrame(host, testW, testH)
-	if !strings.Contains(rowText(buf, listTop), emptyStateText) {
-		t.Fatalf("empty list must show %q, row=%q", emptyStateText, rowText(buf, listTop))
+	page := ""
+	for y := listTop; y < testH; y++ {
+		page += rowText(buf, y) + "\n"
+	}
+	if !strings.Contains(page, emptyStateText) {
+		t.Fatalf("empty list must show %q:\n%s", emptyStateText, page)
 	}
 
 	s.SetItems([]ui.ListItem{{ID: "none", Label: "Working tree clean", Disabled: true}})
@@ -992,7 +996,8 @@ func TestTouchNavigatorGivesBothLinesToTheSameItem(t *testing.T) {
 		if touch {
 			want = items[0].ID
 		}
-		if item, ok := screen.ItemAtLocalY(listTop + 1); !ok || item.ID != want {
+		// A phone's search bar is taller; the list starts below it.
+		if item, ok := screen.ItemAtLocalY(screen.listTopRow(screen.Bounds()) + 1); !ok || item.ID != want {
 			t.Fatalf("touch=%v: second line got %q want %q", touch, item.ID, want)
 		}
 	}

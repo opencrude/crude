@@ -267,6 +267,10 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   evidence; omitted bytes are explicit, not invented empty output.
   Never paint model-facing completion guidance as an oversized peer-message card
   or recover status by parsing its prose.
+- [Context handoffs](adaptive-context.md#continuity-handoff) repeat only
+  commands that can still need attention. Finished jobs with fully delivered
+  output stay in the command manager and transcript, not in a growing list of
+  scripts in every model request. A tail read does not advance the cursor.
 - Every session publishes one stable session-owned cross-platform
   `<temporary_directory>` and exports it as `CRUDE_TEMP_DIR` to commands. Use it
   for noisy logs and transient artifacts. `read_async_output` returns bounded

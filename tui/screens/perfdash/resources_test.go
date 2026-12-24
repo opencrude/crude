@@ -153,6 +153,51 @@ func paintedText(buf *surface.CellBuffer) string {
 	return b.String()
 }
 
+// showsFigure reports whether text shows value for label: after it on its line,
+// or above it in a grid.
+func showsFigure(text, label, value string) bool {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		before, after, found := strings.Cut(line, label+" ")
+		if !found {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimLeft(after, " "), value) {
+			return true
+		}
+		if column := len([]rune(before)); i > 0 && strings.HasPrefix(string([]rune(lines[i-1])[column:]), value) {
+			return true
+		}
+	}
+	return false
+}
+
+// A phone shows every figure and process in full: a list of figures, the
+// diagnosis and its findings on as many lines as they need, and the context of
+// a process below its name.
+func TestDashboardShowsWholeTextOnAPhone(t *testing.T) {
+	screen := New(theme.DefaultDark())
+	screen.SetData(resourceData())
+	host := ui.NewHost(theme.DefaultDark(), screen)
+	host.SetCoarsePointer(true)
+	host.Resize(44, 60)
+	paint := func() string {
+		buf := surface.NewCellBuffer(44, 60)
+		host.Paint(buf)
+		return paintedText(buf)
+	}
+	overview := paint()
+	_, verdict := Verdict(screen.Findings())
+	if joined := strings.Join(strings.Fields(overview), " "); !strings.Contains(joined, verdict) || strings.Contains(overview, "…") || strings.Contains(overview, "│") {
+		t.Fatalf("the overview cuts or divides its text, want %q in:\n%s", verdict, overview)
+	}
+	screen.SetSection(SectionResources)
+	host.MarkLayout()
+	if text := paint(); !strings.Contains(text, "started by Core · pid 31") || !showsFigure(text, "Crude tree memory", "810 MiB") {
+		t.Fatalf("a process lost its context:\n%s", text)
+	}
+}
+
 func TestResourceOwnershipInDashboardAndReport(t *testing.T) {
 	for _, sample := range []string{"same boot", "different boot", "unknown boot", "incomplete tree"} {
 		for _, size := range [][2]int{{160, 45}, {60, 20}, {44, 50}} {
@@ -177,7 +222,7 @@ func TestResourceOwnershipInDashboardAndReport(t *testing.T) {
 				overview := paint()
 				report := screen.Report()
 				for _, reading := range []struct{ name, value string }{{"Shell memory", "80 MiB"}, {"Core memory", "120 MiB"}} {
-					if !strings.Contains(overview, reading.name+" "+reading.value) || !strings.Contains(report, "| "+reading.name+" | "+reading.value+" |") {
+					if !showsFigure(overview, reading.name, reading.value) || !strings.Contains(report, "| "+reading.name+" | "+reading.value+" |") {
 						t.Fatalf("missing per-process %s in Overview or report", reading.name)
 					}
 				}
@@ -204,7 +249,7 @@ func TestResourceOwnershipInDashboardAndReport(t *testing.T) {
 							t.Fatalf("Resources: want %q present=%v:\n%s", marker, want, text)
 						}
 					}
-					if want && !strings.Contains(text, tree.owner+" tree memory "+tree.value) {
+					if want && !showsFigure(text, tree.owner+" tree memory", tree.value) {
 						t.Fatalf("Resources: missing %s tree total %q:\n%s", tree.owner, tree.value, text)
 					}
 					row := "\n| " + tree.owner + " tree memory |"

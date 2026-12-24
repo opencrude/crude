@@ -281,7 +281,7 @@ func TestLargeHTMLIsReadOnAWorker(t *testing.T) {
 		{"output_type": "execute_result", "execution_count": 1, "metadata": map[string]any{}, "data": map[string]any{
 			"text/html": b.String(), "text/plain": "plain"}}}}))
 	// The text shows while a worker reads the HTML.
-	if !containsRow(hs.paint(), "Out [1]: plain") {
+	if !containsRow(hs.paint(), "plain") {
 		t.Fatalf("the text is not shown first:\n%s", joinRows(hs.paint()))
 	}
 	gen := hs.s.mediaGen

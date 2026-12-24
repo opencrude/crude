@@ -354,12 +354,7 @@ func (m *Menu) Handle(ctx EventContext, evt Event) EventResult {
 			}
 		}
 	case EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			m.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			m.scroll.ScrollBy(3)
-		}
+		m.scroll.ScrollBy(evt.WheelDelta())
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	}
 	return EventResult{}

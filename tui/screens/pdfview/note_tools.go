@@ -12,6 +12,9 @@ import (
 
 // NotesAction opens the native menu for the exact document on screen.
 const NotesAction = "pdfview.annotations"
+
+// CopyAction asks the shell to copy its payload, text that was selected.
+const CopyAction = "pdfview.copy-text"
 const (
 	bookmarkAction = "pdfview.bookmark"
 	markAction     = "pdfview.highlight"
@@ -45,7 +48,6 @@ func (s *Screen) annotationAction(action string) ui.EventResult {
 	s.stopPlacing()
 	s.outlineOpen = false
 	s.jumping = false
-	s.finding = false
 	s.hand = false
 	switch action {
 	case bookmarkAction:
@@ -155,7 +157,6 @@ func (s *Screen) editNote(n, old *annotation) {
 	s.editing = n
 	s.originalNote = old
 	s.stopPlacing()
-	s.finding = false
 	s.outlineOpen = false
 	s.jumping = false
 	s.noteField.SetPlaceholder(string(n.Kind))
@@ -194,10 +195,16 @@ func (s *Screen) endNote(commit bool) ui.EventResult {
 	return noteLayoutResult()
 }
 
+// here reports whether the open version of the file has the note's page and
+// words.
+func (s *Screen) here(n *annotation) bool { return !n.Lost && n.Page < len(s.layout.pages) }
+
 func (s *Screen) revealNote(n *annotation) {
+	if n.Page >= len(s.layout.pages) {
+		return
+	}
 	s.clearSelection()
 	s.outlineOpen = false
-	s.finding = false
 	s.jumping = false
 	s.stopPlacing()
 	if n.Kind != bookmark {
@@ -229,6 +236,83 @@ func (n NotesMenu) Current() bool {
 	return n.Target != nil && !n.Target.closed && n.Target.notes == n.book && n.book != nil && n.book.version == n.version
 }
 
+// PageMenu is the menu of a press at a local cell: an annotation there, else
+// what the selected text or the page can do.
+func (s *Screen) PageMenu(x, y int) NotesMenu {
+	b := s.notes
+	if b == nil || len(s.layout.pages) == 0 || !s.viewport.Contains(x, y) {
+		return NotesMenu{}
+	}
+	open := func(res ui.EventResult) NotesMenu {
+		menu, _ := res.Action.Payload.(NotesMenu)
+		return menu
+	}
+	selected := s.HasActiveSelection()
+	if !selected && s.reading.page == nil {
+		for _, hit := range slices.Backward(s.noteHits) {
+			if hit.rect.Contains(x, y) {
+				return open(s.noteMenu(hit.note))
+			}
+		}
+		if page, left, top, ok := s.layout.toPage(s.viewPoint(x, y)); ok {
+			if n := s.noteAt(page, left, top); n != nil {
+				return open(s.noteMenu(n))
+			}
+		}
+	}
+	run := func(action string) func() {
+		return func() { s.queued = s.HandleAction(ui.EventContext{}, ui.Action{ID: action}).Action }
+	}
+	item := func(label, key, action string) ui.ContextMenuItem {
+		return ui.ContextMenuItem{Label: label, Detail: key, Action: run(action)}
+	}
+	askKey := ui.FormatShortcut(ui.AskCrudeKey)
+	var sections [][]ui.ContextMenuItem
+	if selected {
+		text := s.selectedText()
+		mark := item("Highlight", "M", markAction)
+		note := item("Add comment", "C", commentAction)
+		mark.Disabled, note.Disabled = !b.ready, !b.ready
+		sections = [][]ui.ContextMenuItem{
+			{{Label: "Copy selection", Detail: "Ctrl+C", Disabled: text == "", Action: func() {
+				s.queued = &ui.Action{ID: CopyAction, Payload: text}
+				s.ClearCopySelection()
+			}}, mark, note},
+			{{Label: "Ask Crude", Detail: askKey, Action: func() { s.askFrom(AskChat) }}, {Label: "Explain", Action: func() { s.askFrom(AskExplain) }},
+				{Label: "Solve on the page", Action: func() { s.askFrom(AskSolve) }}},
+		}
+	} else {
+		place := func(kind noteKind) func() {
+			return func() {
+				s.placeNote(kind, nil)
+				s.notice = ""
+				s.dropNote(x, y)
+			}
+		}
+		marked := "Bookmark page"
+		if s.pageBookmark() != nil {
+			marked = "Remove bookmark"
+		}
+		book := item(marked, "B", bookmarkAction)
+		book.Disabled = !b.ready
+		notes := []ui.ContextMenuItem{book}
+		if s.reading.page == nil {
+			notes = append([]ui.ContextMenuItem{{Label: "Add comment here", Disabled: !b.ready, Action: place(comment)},
+				{Label: "Add text box here", Disabled: !b.ready, Action: place(textBox)}}, notes...)
+		}
+		sections = [][]ui.ContextMenuItem{
+			{item("Ask about a part", askKey, askPartAction), {Label: "Select all on this page", Detail: "Ctrl+A", Action: func() { s.selectAll() }}},
+			notes,
+			{item("Find", "Ctrl+F", findAction), item("Go to page", "Ctrl+G", pageAction)},
+		}
+	}
+	menu := &ui.ContextMenuState{Title: "Page"}
+	for _, items := range sections {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: items})
+	}
+	return NotesMenu{s, menu, b, b.version}
+}
+
 func (s *Screen) noteMenu(only *annotation) ui.EventResult {
 	b := s.notes
 	if b == nil {
@@ -248,7 +332,7 @@ func (s *Screen) noteMenu(only *annotation) ui.EventResult {
 					b.save()
 				} else {
 					b.failed = false
-					b.load(len(s.info.Pages))
+					b.load(noteKey(s.notePath, s.version))
 				}
 			}})
 		}
@@ -288,6 +372,11 @@ func (s *Screen) noteMenu(only *annotation) ui.EventResult {
 			// Distinguish highlights without storing any source text in the profile.
 			label += fmt.Sprintf(" · %d–%d", n.Start+1, n.End)
 		}
+		if n.Lost {
+			label += " · its text is gone"
+		} else if !s.here(n) {
+			label += " · its page is gone"
+		}
 		edit := "Edit"
 		switch n.Kind {
 		case bookmark, drawing:
@@ -298,14 +387,17 @@ func (s *Screen) noteMenu(only *annotation) ui.EventResult {
 				edit = "Add comment"
 			}
 		}
-		opts := []ui.ContextMenuItem{{Label: "Go to page", Action: func() { s.revealNote(n) }}, {Label: edit, Action: func() { s.revealNote(n); s.editNote(n, n) }}}
-		if (n.Kind == textBox || n.Kind == comment || n.Kind == drawing) && len(n.Boxes) == 0 {
+		var opts []ui.ContextMenuItem
+		if n.Page < len(s.layout.pages) {
+			opts = append(opts, ui.ContextMenuItem{Label: "Go to page", Action: func() { s.revealNote(n) }}, ui.ContextMenuItem{Label: edit, Action: func() { s.revealNote(n); s.editNote(n, n) }})
+		}
+		if s.here(n) && (n.Kind == textBox || n.Kind == comment || n.Kind == drawing) && len(n.Boxes) == 0 {
 			opts = append(opts, ui.ContextMenuItem{Label: "Move", Action: func() { s.revealNote(n); s.placeNote(n.Kind, n) }})
 		}
-		if n.Kind == drawing || len(n.Boxes) > 0 {
+		if s.here(n) && (n.Kind == drawing || len(n.Boxes) > 0) {
 			opts = append(opts, ui.ContextMenuItem{Label: "Ask Crude", Action: func() { s.askNote(n) }})
 		}
-		opts = append(opts, ui.ContextMenuItem{Label: "Delete", Action: func() { b.change(n); s.notice = "Annotation removed. Ctrl+Z to undo." }})
+		opts = append(opts, ui.ContextMenuItem{Label: "Delete", Danger: true, Action: func() { b.change(n); s.notice = "Annotation removed. Ctrl+Z to undo." }})
 		sub := ui.QuickMenu(label, opts...)
 		if only != nil {
 			menu = sub

@@ -186,8 +186,57 @@ func TestFinishedMirrorTakesItsListsAlong(t *testing.T) {
 	}
 }
 
+// The lists of a run stay in memory while it is unfinished, whatever their
+// size: a round then writes what it adds. When the run ends, they get no more
+// memory than the lists of other finished runs.
+func TestRunKeepsItsListsInMemoryUntilItEnds(t *testing.T) {
+	recoveryLists = newRecoveryListMemory(1)
+	t.Cleanup(forgetRecoveryLists)
+	f := newRecoveryListFixture(t, 40)
+	remembered := func() int {
+		rows, err := f.db.Query(`SELECT list_id,version FROM agent_message_lists`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		n := 0
+		for rows.Next() {
+			var id, version int64
+			if err := rows.Scan(&id, &version); err != nil {
+				t.Fatal(err)
+			}
+			if entry, ok := recoveryLists.get(recoveryListKey{f.db, id}); ok && entry.version == version {
+				n++
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	history := f.history
+	for _, next := range []string{"one", "two"} {
+		history = extend(history, next)
+		f.save("incident", "", history, history)
+		if got := remembered(); got != 2 {
+			t.Fatalf("a running incident has %d of its 2 lists in memory", got)
+		}
+		f.expectLists("incident", history, history)
+	}
+	if err := DeleteRecoveryCheckpoint(f.db, "incident"); err != nil {
+		t.Fatal(err)
+	}
+	if got := remembered(); got != 0 {
+		t.Fatalf("%d lists above the limit stay in memory after the run", got)
+	}
+	f.save("settled", recoverytypes.Recovered, history, history)
+	if got := remembered(); got != 0 {
+		t.Fatalf("%d lists above the limit stay in memory after a settled checkpoint", got)
+	}
+}
+
 func forgetRecoveryLists() {
-	recoveryLists = newByteLRU[recoveryListKey, recoveryListEntry](messageCacheBytes)
+	recoveryLists = newRecoveryListMemory(messageCacheBytes)
 }
 
 // An unfinished incident keeps its lists. Another incident of the same agent

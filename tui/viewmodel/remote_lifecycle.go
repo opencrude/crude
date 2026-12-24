@@ -241,6 +241,9 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			if msg.newAgent.incognito {
 				issue.Summary = "Crude could not start the new Incognito agent."
 			}
+			if msg.newAgent.draft != nil {
+				issue.Summary += " Your prompt moves to the next agent that you start."
+			}
 			if msg.result != nil {
 				issue.Detail = msg.result.Error
 				switch {
@@ -284,9 +287,11 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		m.presentOperationIssue(issue)
 		return nil
 	}
+	msg.newAgent.draft.deliver(msg.result.OrchID)
 	m.receiveOrchestrator(msg.result.OrchID, msg.destination)
+	m.runDetachedAsyncCmd(m.placeCarriedDraft())
 	if msg.newAgent.incognito {
-		m.reportNewIncognito()
+		m.reportIncognito()
 	}
 	if !msg.forked && msg.sessionID != "" && m.ActiveSession != nil && m.ActiveSession.SessionID == msg.sessionID {
 		if err := m.ActiveSessionConnectionIssue(); err != nil {
@@ -585,7 +590,7 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 	m.reportViewMemoryLoadError()
 	m.applyEditorSettings(m.ws.LoadAppSettings().Editor)
 	m.applySuggestionSettings(m.ws.LoadAppSettings().Prediction)
-	m.applyTextDirectionSettings(m.ws.LoadAppSettings())
+	m.applyReadingSettings(m.ws.LoadAppSettings())
 	m.ws.(shellport.Replica).StartReplica()
 	for _, issue := range m.ws.TakeStartupIssues() {
 		m.presentOperationIssue(issue)

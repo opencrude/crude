@@ -59,6 +59,10 @@ type inkState struct {
 	on          bool
 	tool        inkTool
 	color, size int
+	// shape is the shape in use last, and open the group that a narrow bar
+	// shows above it.
+	shape inkTool
+	open  inkPart
 
 	page  int
 	live  *inkStroke  // the stroke under the pointer
@@ -69,6 +73,7 @@ type inkState struct {
 	id       string
 	controls []*inkControl
 	dock     inkDock
+	pictures inkPictures
 }
 
 // drawing reports whether the pointer is drawing or erasing.
@@ -83,9 +88,9 @@ func (s *Screen) toggleInk() ui.EventResult {
 	}
 	s.stopPlacing()
 	s.ink.cancel()
-	s.ink.on, s.ink.id = !s.ink.on, ""
+	s.ink.on, s.ink.id, s.ink.open = !s.ink.on, "", partNone
 	if s.ink.on {
-		s.finding, s.jumping, s.outlineOpen, s.hand = false, false, false, false
+		s.jumping, s.outlineOpen, s.hand = false, false, false
 		s.clearSelection()
 		s.reading.choice = pageImage
 	}
@@ -95,11 +100,11 @@ func (s *Screen) toggleInk() ui.EventResult {
 	return noteLayoutResult()
 }
 
-// inkPress starts a stroke. It reports false for a marker on words: the text
-// selection takes that press, and its release highlights exactly the words.
-func (s *Screen) inkPress(x, y int) (ui.EventResult, bool) {
+// inkPress starts a stroke at a document pixel. It reports false for a marker
+// on words: the text selection takes that press, and its release highlights
+// exactly the words.
+func (s *Screen) inkPress(px, py float64) (ui.EventResult, bool) {
 	k := &s.ink
-	px, py := s.viewPoint(x, y)
 	page, left, top, inside := s.layout.toPage(px, py)
 	if !inside || s.info.Pages[page].W == 0 {
 		return painted, true
@@ -124,10 +129,12 @@ func (s *Screen) inkPress(x, y int) (ui.EventResult, bool) {
 	return s.moved(), true
 }
 
-func (s *Screen) inkMove(x, y int) ui.EventResult {
+// inkMove takes the stroke to a document pixel, at most to the edge of the view.
+func (s *Screen) inkMove(px, py float64) ui.EventResult {
 	k := &s.ink
-	v := s.viewport
-	px, py := s.viewPoint(min(max(x, v.X), v.X+v.W-1), min(max(y, v.Y), v.Y+v.H-1))
+	left, top := s.view()
+	px = min(max(px, float64(left)), float64(left+s.layout.viewW))
+	py = min(max(py, float64(top)), float64(top+s.layout.viewH))
 	x0, y0 := s.layout.toDoc(k.page, 0, 0)
 	size := s.info.Pages[k.page]
 	at := [2]float64{min(size.W, max(0, (px-x0)/s.layout.scale)), min(size.H, max(0, (py-y0)/s.layout.scale))}
@@ -240,7 +247,7 @@ func (s *Screen) askInk(task AskTask) ui.EventResult {
 		if n.ID == s.ink.id && s.ink.id != "" {
 			area := s.clip(n.Page, pdfdoc.Box{X0: n.X - askMargin, Y0: n.Y - askMargin, X1: n.X + n.W + askMargin, Y1: n.Y + n.H + askMargin})
 			s.ink.id = ""
-			return s.send(AskRequest{Target: s, Task: task, Page: n.Page + 1, Area: boxArea(area)})
+			return s.send(AskRequest{Target: s, Task: task, Page: n.Page + 1, Area: boxArea(area), Marked: true})
 		}
 	}
 	return s.ask(task)

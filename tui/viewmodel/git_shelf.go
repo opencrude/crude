@@ -80,7 +80,7 @@ func (m *App) openGitFileSelection(target gitRefTarget, title, empty string, fil
 			}
 		}
 		submit(chosen)
-	}}, {Label: "Cancel"}}
+	}}}
 	items := make([]ui.ContextMenuItem, len(files))
 	for i, f := range files {
 		label := gitRefStashSubject(f.Path)
@@ -181,7 +181,7 @@ func (m *App) applyGitShelf(msg gitShelfMsg) {
 		if len(items) == 0 {
 			items = append(items, ui.ContextMenuItem{Label: "No shelves in this repository", Disabled: true})
 		}
-		m.openGitPushMenu("Shelves", items)
+		m.openGitMenu("Shelves", items)
 		return
 	}
 	m.confirmGitShelf(msg)

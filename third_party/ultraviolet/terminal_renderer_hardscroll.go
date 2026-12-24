@@ -67,6 +67,13 @@ func (s *TerminalRenderer) scrollOptimize(newbuf *RenderBuffer) {
 	}
 }
 
+// resetMargins makes the whole terminal the scroll region again, whatever
+// its height is now. The terminal can be taller than this frame: it may have
+// grown while the frame was on its way. An explicit bottom margin would stay
+// at the old height, and the next line feed there would scroll the rows
+// above it instead of moving down.
+const resetMargins = "\x1b[r"
+
 // scrolln scrolls the screen up by n lines.
 func (s *TerminalRenderer) scrolln(newbuf *RenderBuffer, n, top, bot, maxY int) (v bool) { //nolint:unparam
 	blank := s.clearBlank()
@@ -79,7 +86,7 @@ func (s *TerminalRenderer) scrolln(newbuf *RenderBuffer, n, top, bot, maxY int) 
 			// XXX: How should we handle this in inline mode when not using alternate screen?
 			s.cur.X, s.cur.Y = -1, -1
 			v = s.scrollUp(newbuf, n, top, bot, top, bot, blank)
-			s.buf.WriteString(ansi.SetTopBottomMargins(1, maxY+1))
+			s.buf.WriteString(resetMargins)
 			s.cur.X, s.cur.Y = -1, -1
 		}
 
@@ -95,7 +102,7 @@ func (s *TerminalRenderer) scrolln(newbuf *RenderBuffer, n, top, bot, maxY int) 
 			// XXX: How should we handle this in inline mode when not using alternate screen?
 			s.cur.X, s.cur.Y = -1, -1
 			v = s.scrollDown(newbuf, -n, top, bot, top, bot, blank)
-			s.buf.WriteString(ansi.SetTopBottomMargins(1, maxY+1))
+			s.buf.WriteString(resetMargins)
 			s.cur.X, s.cur.Y = -1, -1
 
 			if !v {

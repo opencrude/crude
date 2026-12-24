@@ -27,6 +27,17 @@ type SpanStyle struct {
 	Tooltip                 string
 	TabForward, TabBackward string // optional focus destinations published as actions
 	SuffixInk               SemanticColor
+	// Rounded paints the Surface as a rounded touch control over Behind,
+	// the color around it.
+	Rounded bool
+	Behind  SemanticColor
+	// Tab paints a phone tab bar destination: IconAbove alone at column
+	// TabIcon of the span, on the middle row, with a rounded pill behind
+	// it while Active. The label names the control for assistive tools.
+	// Badge is a count beside the icon.
+	Tab     bool
+	TabIcon int
+	Badge   string
 }
 
 // ActionSpans mounts controls alongside passive text in a projected strip.
@@ -63,8 +74,21 @@ func (s *ActionSpans) Begin(owner ComponentID, tokens *TokenSet) {
 }
 
 // Place mounts one action with the bounds supplied by the containing layout.
+// Without room the action is not shown, but it keeps its control: a page that
+// clears its parts before it places them must not get a new control each time,
+// for a new identity repaints the whole shell.
 func (s *ActionSpans) Place(ctx LayoutContext, r Rect, text, action, target string, style SpanStyle) {
+	var selected *actionSpan
+	for _, control := range s.all {
+		if !control.used && control.actionID == action && control.target == target {
+			selected = control
+			break
+		}
+	}
 	if r.Empty() || action == "" || text == "" {
+		if selected != nil {
+			selected.used = true
+		}
 		return
 	}
 	style.PadLeft = min(max(0, style.PadLeft), r.W)
@@ -72,13 +96,6 @@ func (s *ActionSpans) Place(ctx LayoutContext, r Rect, text, action, target stri
 		text = rendering.TruncateLine(text, r.W-style.PadLeft)
 		if text == "" {
 			return
-		}
-	}
-	var selected *actionSpan
-	for _, control := range s.all {
-		if !control.used && control.actionID == action && control.target == target {
-			selected = control
-			break
 		}
 	}
 	if selected == nil {
@@ -209,12 +226,19 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 			fg = cell.ContrastInk(bg)
 		}
 	}
+	if style.Tab {
+		c.paintTab(buf, ox+r.X, oy+r.Y, r, t, bg, style)
+		return
+	}
 	x, y := ox+r.X, oy+r.Y
 	text := c.label // the strip has already measured and fitted this exact label
 	if style.ActivityText != "" && !BlinkOn(ctx.Frame) {
 		text = style.ActivityText
 	}
-	if style.Pill || ctx.Focused || ctx.Hovered {
+	if style.Rounded && style.Surface != 0 {
+		bg = t.Color(style.Surface)
+		PaintRoundedRect(buf, ox, oy, r, bg, t.Color(style.Behind))
+	} else if style.Pill || ctx.Focused || ctx.Hovered {
 		// Include padding in both the paint and the native bounds.
 		FillRect(buf, ox, oy, r, cell.NewCell(' ', fg, bg, attr))
 	}
@@ -267,4 +291,60 @@ func (c *actionSpan) pillColors(tokens *TokenSet) (fg, bg cell.Color) {
 	fg = cell.ContrastInk(bg)
 	c.pillTokens, c.pillVersion, c.pillFG, c.pillBG = tokens, tokens.ColorVersion, fg, bg
 	return fg, bg
+}
+
+// paintTab paints one phone tab bar destination: its icon alone, large, on
+// the middle row at the column the tab bar chose, so the icons of a bar are
+// evenly spaced. The active destination has a pill behind its icon; the
+// others are muted. A destination that needs attention has a warning dot,
+// and a count sits after the icon. Without icons the label stands in.
+// IconAbove is the icon; it is empty without a Nerd Font.
+func (c *actionSpan) paintTab(buf *surface.CellBuffer, x, y int, r Rect, t *TokenSet, bg cell.Color, style SpanStyle) {
+	if r.W < 1 || r.H < 1 {
+		return
+	}
+	// The tab bar has icons only with a Nerd Font; otherwise the names
+	// stand in for them.
+	icon, large := style.IconAbove, style.IconAbove != ""
+	if !large {
+		icon = strings.TrimSpace(c.label)
+	}
+	iconW := rendering.VisibleWidth(icon)
+	if large {
+		iconW = LargeIconCols
+	}
+	iconX := x + min(max(0, style.TabIcon), max(0, r.W-iconW))
+	iconY := y + (r.H-1)/2
+	ink, fill := t.Color(ColorMuted), bg
+	switch {
+	case style.Active:
+		ink, fill = t.Color(ColorAccent), t.Color(ColorSelection)
+	case style.Attention:
+		ink = t.Color(ColorWarning)
+	}
+	if large {
+		PaintLargeIcon(buf, iconX, iconY, icon, ink, fill, style.Active)
+	} else {
+		if style.Active {
+			PaintRoundedRect(buf, 0, 0, Rect{X: iconX - 2, Y: iconY, W: iconW + 4, H: 1}, fill, bg)
+		}
+		buf.WriteString(iconX, iconY, icon, ink, fill, 0)
+	}
+	mark, markInk := style.Badge, t.Color(ColorAccent)
+	if mark == "" && style.Attention {
+		mark, markInk = "•", t.Color(ColorWarning)
+	}
+	if large && mark != "" {
+		// A native badge on the icon's corner: the count, or a dot.
+		count, _ := strconv.Atoi(style.Badge)
+		PaintIconBadge(buf, iconX, iconY, count, markInk, bg)
+		return
+	}
+	if mark != "" {
+		// Past the end of the active pill, three cells beside the icon.
+		at := iconX + iconW + 3
+		if at+rendering.VisibleWidth(mark) <= x+r.W {
+			buf.WriteString(at, iconY, mark, markInk, bg, cell.AttrBold)
+		}
+	}
 }

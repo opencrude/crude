@@ -31,6 +31,7 @@ type UsageRecord struct {
 	ReasoningKnown    bool
 	ReasoningInOutput bool
 	ContextUsed       int
+	ContextProjected  int // Dispatch estimate paired with reported input; zero when unavailable.
 	ContextWindow     int
 	CostUSD           float64
 	CostKnown         bool
@@ -53,8 +54,8 @@ func UpsertUsageRecord(db *sql.DB, r UsageRecord) error {
 			cached_tokens, cache_read_known, cache_write_tokens, cache_write_known,
 			reasoning_tokens, reasoning_known, reasoning_in_output,
 			context_used, context_window, cost_usd, cost_known, estimated, partial,
-			cost_source, cost_upper_bound, created_at, updated_at, request_outcome
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			cost_source, cost_upper_bound, created_at, updated_at, request_outcome, context_projected
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(request_id) DO UPDATE SET
 			account_id=excluded.account_id,
 			prompt_tokens=excluded.prompt_tokens,
@@ -69,6 +70,7 @@ func UpsertUsageRecord(db *sql.DB, r UsageRecord) error {
 			reasoning_known=excluded.reasoning_known,
 			reasoning_in_output=excluded.reasoning_in_output,
 			context_used=excluded.context_used,
+			context_projected=CASE WHEN usage_requests.context_projected > 0 THEN usage_requests.context_projected ELSE excluded.context_projected END,
 			context_window=excluded.context_window,
 			cost_usd=excluded.cost_usd,
 			cost_known=excluded.cost_known,
@@ -83,7 +85,7 @@ func UpsertUsageRecord(db *sql.DB, r UsageRecord) error {
 		r.CachedTokens, r.CacheReadKnown, r.CacheWriteTokens, r.CacheWriteKnown,
 		r.ReasoningTokens, r.ReasoningKnown, r.ReasoningInOutput,
 		r.ContextUsed, r.ContextWindow, r.CostUSD, r.CostKnown, r.Estimated, r.Partial,
-		r.CostSource, r.CostUpperBound, r.CreatedAt, r.UpdatedAt, r.Outcome)
+		r.CostSource, r.CostUpperBound, r.CreatedAt, r.UpdatedAt, r.Outcome, r.ContextProjected)
 	if err != nil {
 		return fmt.Errorf("sessiondb: upsert usage request: %w", err)
 	}
@@ -100,7 +102,7 @@ func ListUsageRecords(db *sql.DB) ([]UsageRecord, error) {
 		       cached_tokens, cache_read_known, cache_write_tokens, cache_write_known,
 		       reasoning_tokens, reasoning_known, reasoning_in_output,
 		       context_used, context_window, cost_usd, cost_known, estimated, partial,
-		       cost_source, cost_upper_bound, created_at, updated_at, request_outcome
+		       cost_source, cost_upper_bound, created_at, updated_at, request_outcome, context_projected
 		FROM usage_requests ORDER BY created_at, request_id`)
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: list usage requests: %w", err)
@@ -115,7 +117,7 @@ func ListUsageRecords(db *sql.DB) ([]UsageRecord, error) {
 			&r.CacheWriteTokens, &r.CacheWriteKnown, &r.ReasoningTokens,
 			&r.ReasoningKnown, &r.ReasoningInOutput, &r.ContextUsed, &r.ContextWindow, &r.CostUSD,
 			&r.CostKnown, &r.Estimated, &r.Partial, &r.CostSource, &r.CostUpperBound,
-			&r.CreatedAt, &r.UpdatedAt, &r.Outcome); err != nil {
+			&r.CreatedAt, &r.UpdatedAt, &r.Outcome, &r.ContextProjected); err != nil {
 			return nil, fmt.Errorf("sessiondb: scan usage request: %w", err)
 		}
 		out = append(out, r)
@@ -134,7 +136,7 @@ func LatestNormalUsageRecord(db *sql.DB, sessionID, agentID string) (UsageRecord
 		       cached_tokens, cache_read_known, cache_write_tokens, cache_write_known,
 		       reasoning_tokens, reasoning_known, reasoning_in_output,
 		       context_used, context_window, cost_usd, cost_known, estimated, partial,
-		       cost_source, cost_upper_bound, created_at, updated_at, request_outcome
+		       cost_source, cost_upper_bound, created_at, updated_at, request_outcome, context_projected
 		FROM usage_requests
 		WHERE session_id = ? AND agent_id = ? AND request_kind = 'normal' AND context_used > 0
 		ORDER BY updated_at DESC, request_id DESC
@@ -145,7 +147,7 @@ func LatestNormalUsageRecord(db *sql.DB, sessionID, agentID string) (UsageRecord
 		&r.CacheWriteTokens, &r.CacheWriteKnown, &r.ReasoningTokens,
 		&r.ReasoningKnown, &r.ReasoningInOutput, &r.ContextUsed, &r.ContextWindow, &r.CostUSD,
 		&r.CostKnown, &r.Estimated, &r.Partial, &r.CostSource, &r.CostUpperBound,
-		&r.CreatedAt, &r.UpdatedAt, &r.Outcome,
+		&r.CreatedAt, &r.UpdatedAt, &r.Outcome, &r.ContextProjected,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UsageRecord{}, false, nil

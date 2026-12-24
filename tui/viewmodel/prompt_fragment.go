@@ -19,6 +19,16 @@ import (
 // reuses them. The paste keeps its place in the ordered paste queue and holds
 // Send.
 func (m *App) pasteFragment(target composerTarget, event input.PasteFragmentEvent) tea.Cmd {
+	source, _ := event.Fragment.Store.(promptrefs.SessionStore)
+	return m.placeFragment(target, event, nil, func(store promptrefs.SessionStore, ref sessiondb.Reference) (sessiondb.Reference, error) {
+		return reproduceReference(source, store, ref)
+	})
+}
+
+// placeFragment puts a fragment into the target at its place in the paste
+// queue. attach makes the target's attachment for one that the text shows. A
+// carried draft is the whole prompt of a cleared conversation.
+func (m *App) placeFragment(target composerTarget, event input.PasteFragmentEvent, carried *carriedDraft, attach attachReference) tea.Cmd {
 	store := target.store()
 	attachment := input.PasteAttachmentEvent{ID: event.ID, Epoch: event.Epoch}
 	if target.model == nil {
@@ -30,20 +40,22 @@ func (m *App) pasteFragment(target composerTarget, event input.PasteFragmentEven
 		m.composerChanged(target)
 		return nil
 	}
-	request := pastedTextStoredMsg{target: target, store: store, generation: m.workspaces.switchGen.Load(), event: attachment, fragment: &event}
+	request := pastedTextStoredMsg{target: target, store: store, generation: m.workspaces.switchGen.Load(), event: attachment, fragment: &event, carried: carried}
 	m.composer.pastedText = append(m.composer.pastedText, request)
-	source, _ := event.Fragment.Store.(promptrefs.SessionStore)
 	return func() tea.Msg {
-		request.text, request.spans, request.created, request.err = reproduceFragment(source, store, event.Fragment)
+		request.text, request.spans, request.created, request.err = reproduceFragment(store, event.Fragment, attach)
 		request.done = true
 		return request
 	}
 }
 
+// attachReference makes the destination's attachment for ref.
+type attachReference func(dst promptrefs.SessionStore, ref sessiondb.Reference) (sessiondb.Reference, error)
+
 // reproduceFragment rebuilds fragment text with attachments owned by dst.
 // Labels can differ between sessions, so each span takes its new label.
 // A failure removes every copy it made and pastes nothing.
-func reproduceFragment(source, dst promptrefs.SessionStore, fragment input.PromptFragment) (string, []attachment.Target, []string, error) {
+func reproduceFragment(dst promptrefs.SessionStore, fragment input.PromptFragment, attach attachReference) (string, []attachment.Target, []string, error) {
 	runes := []rune(fragment.Text)
 	copies := make(map[string]sessiondb.Reference, len(fragment.Attachments))
 	var text strings.Builder
@@ -57,7 +69,7 @@ func reproduceFragment(source, dst promptrefs.SessionStore, fragment input.Promp
 		ref, ok := copies[span.Reference.ID]
 		if !ok {
 			var err error
-			ref, err = reproduceReference(source, dst, span.Reference)
+			ref, err = attach(dst, span.Reference)
 			if err != nil {
 				for _, id := range created {
 					_ = dst.DeleteReference(id)
@@ -100,6 +112,10 @@ func (m *App) attachPastedFragment(msg pastedTextStoredMsg) {
 		m.discardFragmentCopies(msg)
 		return
 	}
+	if msg.carried != nil {
+		m.finishCarriedDraft(msg)
+		return
+	}
 	if msg.err != nil {
 		composer.FinishFragmentPaste(*msg.fragment, "", nil)
 		m.Feedback.NotifyErrorDetail(usertext.Join("Could not paste the attachments", usertext.Reason(msg.err), "Nothing was pasted. Paste again"), usertext.Detail(msg.err))
@@ -114,6 +130,9 @@ func (m *App) attachPastedFragment(msg pastedTextStoredMsg) {
 
 // discardFragmentCopies removes attachment copies a stale paste made.
 func (m *App) discardFragmentCopies(msg pastedTextStoredMsg) {
+	if msg.carried != nil {
+		msg.carried.placing = false // it waits for the next visit to its agent
+	}
 	if msg.fragment == nil || len(msg.created) == 0 || msg.store == nil {
 		return
 	}

@@ -50,8 +50,8 @@ func (s *Screen) resolveLabel(name string) {
 	}()
 }
 
-// Each mode owns an editor, so paste and undo cannot cross the password,
-// query and page fields. Pointer focus stays on the page owner.
+// Each mode owns an editor, so paste and undo cannot cross the password, page
+// and annotation fields. Pointer focus stays on the page owner.
 type entryField struct {
 	*ui.TextField
 	owner *Screen
@@ -70,13 +70,6 @@ func (f *entryField) PasteText(text string) {
 
 func (f *entryField) changed() {
 	s := f.owner
-	if f == s.find {
-		s.reading.area.ClearSelection()
-		s.query.Text = f.Value()
-		s.startSearch()
-		s.refreshMarks()
-		s.request()
-	}
 	s.passwordErr = false
 	s.refreshStatus()
 }
@@ -112,15 +105,12 @@ func (s *Screen) initControls() {
 	id := func(part string) ui.ComponentID { return ui.NewID(s.ID(), part) }
 	s.initInk()
 	s.noteField = &entryField{ui.NewTextField(id("annotation-text"), s.tokens), s}
-	s.find = &entryField{ui.NewSearchInput(id("query"), s.tokens), s}
-	s.find.SetPlaceholder("Find in PDF")
 	s.secret = &entryField{ui.NewTextField(id("password"), s.tokens), s}
 	s.secret.SetPlaceholder("Password")
 	s.secret.SetPassword(true)
 	s.jump = &entryField{ui.NewTextField(id("page-number"), s.tokens), s}
 	s.jump.SetPlaceholder("Page number or label")
 	s.back = panelchrome.NewViewerButton(id("back"), s.ID(), backAction, "Close", "Esc", "\uf00d", "×")
-	s.previous = panelchrome.NewViewerButton(id("previous"), s.ID(), previousAction, "Previous match", ui.FormatShortcut(ui.PreviousMatchChord), "\uf077", "↑")
 	s.submit = panelchrome.NewViewerButton(id("submit"), s.ID(), submitAction, "Enter", "Enter", "\uf2f6", "↵")
 	s.scroll = ui.NewScrollModel()
 	s.reading.area = ui.NewTextArea(id("text-page"), s.tokens, true)
@@ -134,6 +124,20 @@ func (s *Screen) initControls() {
 		s.request()
 		s.refreshStatus()
 	})
+	s.initAcross()
+}
+
+// initAcross makes the scrollbar below the pages.
+func (s *Screen) initAcross() {
+	s.scrollAcross = ui.NewScrollModel()
+	s.barAcross = ui.NewScrollbarControl(ui.NewID(s.ID(), "scroll-across"), s.scrollAcross, s.tokens)
+	s.barAcross.SetDirection(ui.Horizontal)
+	s.barAcross.SetPointerTargetSize(1) // the page above it takes presses to its edge
+	s.barAcross.OnScroll(func(_, offset int) {
+		s.scrollTo(float64(offset), s.scrollY, false)
+		s.request()
+		s.refreshStatus()
+	})
 }
 
 func (s *Screen) entry() *entryField {
@@ -144,8 +148,6 @@ func (s *Screen) entry() *entryField {
 		return s.noteField
 	case s.jumping:
 		return s.jump
-	case s.finding:
-		return s.find
 	}
 	return nil
 }
@@ -162,8 +164,16 @@ func (s *Screen) layoutControls() {
 		track = ui.Rect{X: s.barX, Y: v.Y, W: 1, H: v.H}
 	}
 	s.bar.Layout(ctx, track)
+	s.scrollAcross.SetContent(s.layout.width)
+	s.scrollAcross.SetViewport(s.layout.viewW)
+	s.scrollAcross.ScrollTo(int(math.Round(s.scrollX)))
+	across := ui.Rect{}
+	if s.doc != nil && s.wide && !ctx.Phone() && v.H >= minBarRows && s.reading.page == nil && !s.outlineCovers() {
+		across = ui.Rect{X: v.X, Y: v.Y + v.H, W: v.W, H: 1}
+	}
+	s.barAcross.Layout(ctx, across)
 	field := s.entry()
-	for _, f := range []*entryField{s.secret, s.jump, s.find, s.noteField} {
+	for _, f := range []*entryField{s.secret, s.jump, s.noteField} {
 		if f != field && !f.Bounds().Empty() {
 			f.Layout(ctx, ui.Rect{})
 		}
@@ -180,7 +190,6 @@ func (s *Screen) layoutControls() {
 	}
 	button(s.back, field != nil)
 	button(s.submit, field != nil)
-	button(s.previous, field == s.find)
 	if field == nil {
 		return
 	}
@@ -197,9 +206,6 @@ func (s *Screen) layoutControls() {
 	case s.jump:
 		s.submit.SetPresentation("Go to page", "\uf061", ">")
 		note = fmt.Sprintf("1 to %d", len(s.info.Pages))
-	case s.find:
-		s.submit.SetPresentation("Next match", "\uf078", "v")
-		note = s.findNote()
 	}
 	s.entryNote = rendering.TruncateVisual(note, max(0, area.W-8), "…")
 	if s.entryNote != "" {
@@ -221,7 +227,7 @@ func (s *Screen) AskPage() {
 }
 
 func (s *Screen) openJump(value string) {
-	s.outlineOpen, s.finding, s.jumping = false, false, true
+	s.outlineOpen, s.jumping = false, true
 	s.jump.SetValue(value)
 	s.layoutControls()
 }
@@ -241,14 +247,9 @@ func (s *Screen) entryKey(ctx ui.EventContext, k tea.KeyPressMsg, f *entryField)
 		if f == s.secret {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: CloseAction}}
 		}
-		s.jumping, s.finding = false, false
-		if f == s.find {
-			s.reading.area.ClearSelection()
-			f.SetValue("")
-			f.changed()
-		}
+		s.jumping = false
 		return s.moved()
-	case "enter", "shift+enter", "f3", "shift+f3":
+	case "enter":
 		switch f {
 		case s.secret:
 			if f.Value() != "" && !s.opening {
@@ -262,29 +263,10 @@ func (s *Screen) entryKey(ctx ui.EventContext, k tea.KeyPressMsg, f *entryField)
 			} else {
 				s.resolveLabel(f.Value())
 			}
-		case s.find:
-			s.stepMatch(!k.Mod.Contains(tea.ModShift))
 		}
 		return s.moved()
 	case "ctrl+u":
 		f.ClearWithHistory()
-		f.changed()
-		return painted
-	}
-	if f == s.find {
-		switch k.String() {
-		case "alt+c":
-			s.query.CaseSensitive = !s.query.CaseSensitive
-		case "alt+w":
-			s.query.WholeWord = !s.query.WholeWord
-		case "alt+r":
-			s.query.Regex = !s.query.Regex
-		case "ctrl+f":
-			f.Edit().SelectAll()
-			return painted
-		default:
-			return f.editEvent(ctx, ui.KeyEvent(k))
-		}
 		f.changed()
 		return painted
 	}

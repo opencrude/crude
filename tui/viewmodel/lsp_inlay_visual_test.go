@@ -55,10 +55,6 @@ func TestInlayVisualHeadless(t *testing.T) {
 	}
 }
 
-// visualGoplsVersion is the gopls release whose literal labels, ranges and
-// documentation the real-provider visual fixtures expect.
-const visualGoplsVersion = "v0.22.0"
-
 const inlayVisualDraft = "Private inlay draft stays unsent."
 const inlayVisualSource = "package journey\n\nfunc join(first string, count int) string { return first }\n\nfunc Call() string {\n\tanswer := join(\"hello\", 2)\n\treturn answer\n}\n"
 const inlayVisualMod = "module journey\n\ngo 1.22\n"
@@ -110,14 +106,7 @@ func runInlayVisual(t *testing.T, headless bool, width, height int) {
 	if runtime.GOOS != "linux" {
 		t.Skip("exact fixture provider process oracle uses Linux /proc")
 	}
-	executable, err := visualGoplsPath()
-	if err != nil {
-		t.Fatalf("installed real gopls required: %v", err)
-	}
-	version, err := exec.Command(executable, "version").CombinedOutput()
-	if err != nil || !strings.Contains(string(version), visualGoplsVersion) {
-		t.Fatalf("fixture requires installed gopls %s: %s %v", visualGoplsVersion, version, err)
-	}
+	executable, version := qualifiedVisualGopls(t)
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -213,7 +202,7 @@ func runInlayVisual(t *testing.T, headless bool, width, height int) {
 		t.Log(m.transcript.String())
 	}()
 	if err := m.recordInlay(fmt.Sprintf("INLAY_PROVIDER %s executable=%s viewport=%dx%d fixture=%s source=%s sourceSHA256=%x trace=%s",
-		strings.TrimSpace(string(version)), executable, width, height, root, m.path, sha256.Sum256([]byte(inlayVisualSource)), tracePath)); err != nil {
+		version, executable, width, height, root, m.path, sha256.Sum256([]byte(inlayVisualSource)), tracePath)); err != nil {
 		t.Fatal(err)
 	}
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}

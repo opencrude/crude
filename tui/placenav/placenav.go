@@ -75,6 +75,22 @@ func (h *History) Ascend(parent Location) {
 	h.Arrive(parent)
 }
 
+// RecentPaths lists the files of the visited places, the last one first. The
+// file of the current place is not one of them.
+func (h *History) RecentPaths() []string {
+	seen := map[string]bool{"": true, h.current.Path: true}
+	var paths []string
+	for _, stack := range [][]Location{h.back, h.forward} {
+		for _, loc := range slices.Backward(stack) {
+			if !seen[loc.Path] {
+				seen[loc.Path] = true
+				paths = append(paths, loc.Path)
+			}
+		}
+	}
+	return paths
+}
+
 func (h *History) push(loc Location) {
 	n := len(h.back)
 	if n > 0 && same(h.back[n-1], loc) {
