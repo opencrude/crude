@@ -254,16 +254,27 @@ func (s *Session) pump(ctx context.Context, stream *termstream.Writer) error {
 	for {
 		s.mu.Lock()
 		frames := s.queue
-		s.queue, s.queued = nil, 0
+		s.queue = nil
 		failure := s.failure
 		s.mu.Unlock()
 		if failure != nil {
 			return failure
 		}
-		for _, f := range frames {
+		for i, f := range frames {
 			if err := stream.Write(f.kind, f.payload); err != nil {
 				return err
 			}
+			// A blocked write still owns every unsent frame in this batch.
+			// Return capacity only as the link accepts each frame.
+			frames[i] = queuedFrame{}
+			s.mu.Lock()
+			if s.closed || s.failure != nil {
+				err := s.failure
+				s.mu.Unlock()
+				return err
+			}
+			s.queued -= len(f.payload)
+			s.mu.Unlock()
 		}
 		select {
 		case <-s.wake:

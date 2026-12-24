@@ -376,6 +376,34 @@ func TestSessionInputBacklog(t *testing.T) {
 	}
 }
 
+func TestBlockedInputStaysChargedUntilWritten(t *testing.T) {
+	s := New(Config{}, newPageLog())
+	r, w := io.Pipe()
+	defer r.Close()
+	defer w.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.cancel = cancel
+	s.Input(bytes.Repeat([]byte("x"), maxQueuedInput))
+	done := make(chan error, 1)
+	go func() { done <- s.pump(ctx, termstream.NewWriter(w)) }()
+	// Consume just the frame kind. Even the first payload is still pending.
+	first := make([]byte, 1)
+	if _, err := io.ReadFull(r, first); err != nil || first[0] != byte(termstream.KindInput) {
+		t.Fatalf("input frame did not start: %v", err)
+	}
+	s.Input([]byte("y"))
+	if ctx.Err() == nil {
+		t.Error("a blocked batch freed credit for another paste")
+	}
+	s.Close()
+	r.Close()
+	wait(t, done, "input writer shutdown")
+	if s.queued != 0 || s.queue != nil {
+		t.Fatal("the closed writer retained queued input")
+	}
+}
+
 // A shell that takes no input ends the session once the queue is full,
 // instead of letting the page grow without limit.
 func TestSessionInputOverflowEndsSession(t *testing.T) {
