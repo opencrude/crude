@@ -21,7 +21,7 @@ type TextLink struct {
 // as the editor does and keeps only those that a link may open (http, https
 // and mailto).
 func WebLinks(text string) []TextLink {
-	if !strings.ContainsRune(text, ':') {
+	if !mayHoldWebLink(text) {
 		return nil
 	}
 	var out []TextLink
@@ -31,6 +31,22 @@ func WebLinks(text string) []TextLink {
 		}
 	}
 	return out
+}
+
+// Most colons in prose introduce a list or a file coordinate. Only HTTP(S)
+// with a host and mailto can survive NewLink. Leave matching and validation
+// to xurls and NewLink, including the boundaries around the address.
+func mayHoldWebLink(text string) bool {
+	for {
+		i := strings.IndexByte(text, ':')
+		if i < 0 {
+			return false
+		}
+		if strings.HasPrefix(text[i+1:], "//") || i >= 6 && strings.EqualFold(text[i-6:i], "mailto") {
+			return true
+		}
+		text = text[i+1:]
+	}
 }
 
 // TextLinks returns the links that plain text names, in order: its web

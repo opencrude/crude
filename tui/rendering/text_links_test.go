@@ -60,6 +60,16 @@ func TestTextLinksKeepAddressesWholeAndRejectUnsafeSchemes(t *testing.T) {
 	}
 }
 
+func TestWebLinksAfterLabelAndCoordinates(t *testing.T) {
+	for _, target := range []string{"http://example.test/a", "HTTPS://example.test/a", "MaIlTo:team@example.test"} {
+		text := "Row0001: file.go:10:2: see " + target
+		got := WebLinks(text)
+		if len(got) != 1 || got[0].Link.Target() != target || text[got[0].Start:got[0].End] != target {
+			t.Errorf("WebLinks(%q) = %+v, want %q", text, got, target)
+		}
+	}
+}
+
 // Brackets that belong to the prose around a reference are not part of it;
 // brackets inside a name are.
 func TestFileReferencesLeaveProseBracketsOut(t *testing.T) {

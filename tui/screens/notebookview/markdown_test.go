@@ -3,6 +3,7 @@ package notebookview
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,10 +11,38 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/text/nbformat"
 	"crude/tui/rendering"
 	"crude/tui/screens/markdownlive"
+	"crude/tui/theme"
 	"crude/tui/ui"
 )
+
+func BenchmarkMarkdownOutputResize(b *testing.B) {
+	for _, count := range []int{4, 2000} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			var body strings.Builder
+			for i := range count {
+				fmt.Fprintf(&body, "- ReportID%04d **release** with `%04d` and parser 検索\n", i, i)
+			}
+			out := &nbformat.Output{Type: nbformat.OutputDisplayData}
+			out.Data.SetText(mimeMarkdown, body.String())
+			s := &Screen{tokens: ui.NewTokenSet(theme.DefaultDark()), contentW: 127}
+			old := s.renderOutput(out, nil, 20)
+			widths := [...]int{110, 83, 41, 138, 121}
+			i := 0
+			b.ReportAllocs()
+			for b.Loop() {
+				s.contentW = widths[i%len(widths)]
+				i++
+				old = s.renderOutput(out, old, 20)
+				if len(old.rows) < count || !strings.Contains(old.rows[len(old.rows)-1].line.PlainText(), "検索") {
+					b.Fatalf("incomplete Markdown at width %d", s.contentW)
+				}
+			}
+		})
+	}
+}
 
 // attachmentNotebook is a notebook with one Markdown cell that shows an
 // attached PNG image.

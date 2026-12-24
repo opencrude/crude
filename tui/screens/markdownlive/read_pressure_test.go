@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,37 @@ import (
 	"crude/tui/imagepreview"
 	"crude/tui/ui"
 )
+
+func TestReadLongListReusesCells(t *testing.T) {
+	const count = 2000
+	doc := ParseRead(strings.Repeat("- **release** with `code` and parser 検索\n", count))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	rows, _, _ := (Reader{}).Read(doc, 80)
+	runtime.ReadMemStats(&after)
+	if len(rows) != count {
+		t.Fatalf("got %d rows, want %d", len(rows), count)
+	}
+	for i, row := range rows {
+		var text strings.Builder
+		for _, run := range row.Runs {
+			if run.Copy.Valid() {
+				if run.Copy.Text.Block != i {
+					t.Fatalf("row %d points to block %d", i, run.Copy.Text.Block)
+				}
+				text.WriteString(run.Copy.String())
+			}
+		}
+		if text.String() != "release with code and parser 検索" {
+			t.Fatalf("row %d copies %q", i, text.String())
+		}
+	}
+	// Allocating the whole list's grapheme cells at once takes more than
+	// this budget before converting a single row to runs.
+	if used := after.TotalAlloc - before.TotalAlloc; used > 8<<20 {
+		t.Fatalf("reading %d list items allocated %d bytes", count, used)
+	}
+}
 
 func TestFormulaRowsReleaseEvictedPixels(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

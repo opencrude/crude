@@ -153,36 +153,40 @@ func (reader Reader) Read(doc *ReadDocument, width int) (out []ReadRow, used, pe
 		return pictures.measure(req, measurements)
 	}
 	blocks := doc.blocks
-	block := 0
 	for i, n := range blocks {
-		c.leaves = c.leaves[:0]
 		if n.Kind == mdsyntax.LinkDefinition {
 			continue
 		}
 		if n.Kind == mdsyntax.Heading {
 			used = true
 		}
-		if len(out) > 0 && n.Start > lineAfter(src, blocks[i-1].End) {
-			out = append(out, ReadRow{})
+		if len(c.readRows) > 0 && n.Start > lineAfter(src, blocks[i-1].End) {
+			c.readRows = append(c.readRows, ReadRow{})
 		}
-		clear(rows)
-		rows = rows[:0]
 		c.block(n, nil, nil, style{fg: pal.fg}, &rows)
-		start := len(out)
-		for j := range rows {
-			out = append(out, c.readRow(&rows[j]))
-		}
-		// The rows of this block are read. Release their cells for the
-		// next block, and drop the strings and pictures they hold.
-		clear(c.cells)
-		c.cells = c.cells[:0]
-		for _, leaf := range c.leaves {
-			sub := out[start+leaf.start : start+leaf.end]
-			mapReadSource(src, leaf.node, block, sub)
-			block++
+		if len(rows) != 0 {
+			c.finishRead(nil, &rows, 0) // trailing container rows
 		}
 	}
-	return out, used, c.pending
+	return c.readRows, used, c.pending
+}
+
+// A list or quote can contain thousands of paragraphs. As soon as one
+// leaf is complete, publish its runs and reuse its cells. Gaps and other
+// container rows before it have no copy source of their own.
+func (c *layoutCtx) finishRead(n *mdsyntax.Node, rows *[]row, start int) {
+	first := len(c.readRows) + start
+	for i := range *rows {
+		c.readRows = append(c.readRows, c.readRow(&(*rows)[i]))
+	}
+	if n != nil {
+		mapReadSource(c.src, n, c.readBlock, c.readRows[first:])
+		c.readBlock++
+	}
+	clear(*rows)
+	*rows = (*rows)[:0]
+	clear(c.cells)
+	c.cells = c.cells[:0]
 }
 
 // FormulaRows renders one MIME formula, not a document. In particular,
@@ -280,11 +284,13 @@ func (c *layoutCtx) readRow(r *row) ReadRow {
 	// buffer does not grow again for each run.
 	text := c.runText[:0]
 	defer func() { c.runText = text[:0] }()
+	var local [8]ReadRun
+	runs := local[:0]
 	var run ReadRun
 	flush := func() {
 		if len(text) != 0 {
 			run.Text = string(text)
-			out.Runs = append(out.Runs, run)
+			runs = append(runs, run)
 			text = text[:0]
 		}
 	}
@@ -354,15 +360,17 @@ func (c *layoutCtx) readRow(r *row) ReadRow {
 	}
 	flush()
 	if col < c.width && r.heading == nil {
-		out.Runs = append(out.Runs, ReadRun{Text: strings.Repeat(" ", c.width-col), BG: r.fill, Copy: rendering.CopyRange{Start: -1}})
+		runs = append(runs, ReadRun{Text: strings.Repeat(" ", c.width-col), BG: r.fill, Copy: rendering.CopyRange{Start: -1}})
 	}
+	out.Runs = slices.Clone(runs)
 	return out
 }
 
 // Consume source spans in document order. In a table wrapped cells can
 // interleave and the first logical column can be the rightmost one.
 func mapReadSource(src string, n *mdsyntax.Node, block int, rows []ReadRow) {
-	var runs []*ReadRun
+	var local [8]*ReadRun
+	runs := local[:0]
 	for i := range rows {
 		rows[i].Table = n.Kind == mdsyntax.Table
 		for j := range rows[i].Runs {
@@ -431,11 +439,6 @@ func mapReadSource(src string, n *mdsyntax.Node, block int, rows []ReadRow) {
 		run.Copy = prior
 	}
 	source.Value = semantic.String()
-}
-
-type readLeaf struct {
-	node       *mdsyntax.Node
-	start, end int
 }
 
 // A container's first phrase decides the marker side even when other items
