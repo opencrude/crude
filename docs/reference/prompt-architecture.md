@@ -688,8 +688,10 @@ With Responses server storage requested and accepted by the endpoint, a complete
 assistant message retains a typed server response reference in the session's
 durable active context. The next
 request uses `previous_response_id` and uploads only subsequent input when the
-model, account, endpoint, storage configuration, complete input
-prefix and accepted output still match. Multipart hashes include actual media
+model, account access, routing headers, endpoint, storage configuration,
+complete input prefix and accepted output still match. Changing a project
+header or API key starts a fresh chain from local history. Renaming the
+account keeps the existing chain. Multipart hashes include actual media
 bytes, not attachment labels. Inline images remain eligible for the documented
 delta path. Ordinary and native custom-tool results retain their exact call IDs
 and output kinds even when their calls are omitted from the upload. The full

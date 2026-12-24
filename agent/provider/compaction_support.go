@@ -139,17 +139,23 @@ func (p *Provider) compactionScope(model string) string {
 }
 
 func (p *Provider) requestScope(purpose, model string) string {
-	credential := p.compactionCredential
-	if credential == "" {
-		p.authMu.RLock()
-		credential = p.APIKey
-		p.authMu.RUnlock()
-	}
 	extras, err := p.routeScopeExtras(model, p.extraBody)
 	if err != nil {
 		return ""
 	}
-	raw, err := json.Marshal([]any{purpose, p.ReplayScope(), p.AccountID, model, credential, p.headers, extras, protocolHeaders(p.Protocol()), p.authType, p.authHeader})
+	return p.routedScope(purpose, model, extras)
+}
+
+// routedScope binds already resolved request settings to the account access
+// and headers that select the upstream project. A display name is not a route.
+func (p *Provider) routedScope(purpose, model string, settings any) string {
+	p.authMu.RLock()
+	account, credential := p.AccountID, p.compactionCredential
+	if credential == "" {
+		credential = p.APIKey
+	}
+	p.authMu.RUnlock()
+	raw, err := json.Marshal([]any{purpose, p.ReplayScope(), account, model, credential, p.headers, settings, protocolHeaders(p.Protocol()), p.authType, p.authHeader})
 	if err != nil {
 		return ""
 	}
