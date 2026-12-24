@@ -177,17 +177,12 @@ func (e *Editor) unlink() bool {
 	if pt == nil || len(pt.views) == 0 {
 		return false
 	}
-	index := -1
-	for i, v := range pt.views {
-		if v == e {
-			index = i
-			break
-		}
-	}
+	index := slices.Index(pt.views, e)
 	if index < 0 {
 		return false
 	}
-	pt.views = append(pt.views[:index], pt.views[index+1:]...)
+	pt.views = slices.Delete(pt.views, index, index+1)
+	pt.linkScratch = nil // a prior edit may have captured the closed view
 	next := pt.views[0]
 	if len(pt.views) == 1 {
 		pt.views = nil
@@ -197,8 +192,17 @@ func (e *Editor) unlink() bool {
 			p.editor = next
 		}
 		if p.restoreEditor == e {
-			p.restoreEditor = nil
+			p.restoreEditor, p.restoreView = nil, nil
 		}
+		// Undo remains document-owned. Its private cursor snapshots are
+		// useful only while the view that recorded them is still open.
+		p.viewOrder = slices.DeleteFunc(p.viewOrder, func(id string) bool {
+			if p.views[id].editor != e {
+				return false
+			}
+			delete(p.views, id)
+			return true
+		})
 	}
 	if index == 0 {
 		// The primary hands over the document-level projections it owns.

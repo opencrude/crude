@@ -346,7 +346,7 @@ func (e *Editor) InstallDocument(s document.Snapshot) error {
 			p.pendingGroups = append(p.pendingGroups, "")
 		}
 		p.pendingGroups = append(p.pendingGroups, p.editGroup)
-		e.buffer.NoteEdit()
+		p.editor.buffer.NoteEdit()
 		if p.onEdited != nil {
 			p.onEdited()
 		}

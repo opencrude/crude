@@ -3,8 +3,10 @@ package editor
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"weak"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -141,6 +143,35 @@ func TestClosingOneLinkedViewKeepsTheDocument(t *testing.T) {
 		t.Fatalf("last view is not standalone: views=%d", len(c.LinkedViews()))
 	}
 	c.Close()
+}
+
+func TestClosedSplitsReleaseTheirEditors(t *testing.T) {
+	_, snapshot := projectionEditor(t, "alpha\nbeta")
+	for _, closeIndex := range []int{0, 1, 2} {
+		primary := New(theme.DefaultDark())
+		if err := primary.InstallDocument(snapshot); err != nil {
+			t.Fatal(err)
+		}
+		views := []*Editor{primary, primary.NewLinkedView(), primary.NewLinkedView()}
+		primary.InsertRune('z') // populate the table's anchor scratch
+		retired := views[closeIndex]
+		retired.ConfigureSearch("beta", "", SearchOptions{})
+		paintEditor(retired, 45, 9)
+		ref := weak.Make(retired)
+		retired.Close()
+		retired.Close()
+		peer, last := views[(closeIndex+1)%3], views[(closeIndex+2)%3]
+		runtime.GC()
+		if ref.Value() != nil {
+			t.Errorf("split %d is still reachable from the open document", closeIndex)
+		}
+		peer.InsertRune('y')
+		if !last.Modified() || peer.Value() != last.Value() || !strings.Contains(last.Value(), "y") {
+			t.Fatal("the remaining views stopped sharing edits")
+		}
+		peer.Close()
+		last.Close()
+	}
 }
 
 // A remote edit applied to the primary reaches every view.
