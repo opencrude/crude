@@ -720,21 +720,80 @@ func redactSecrets(config captypes.ConnectionConfig, secrets map[string]struct{}
 			}
 		}
 	}
-	if config.URL != "" {
-		text = strings.ReplaceAll(text, config.URL, "[MCP endpoint]")
-	}
-	ordered := make([]string, 0, len(values)*3)
+	// Match only the original bytes. A short environment value such as "e"
+	// can occur in the replacement itself, and the raw, URL and JSON forms
+	// often coincide. Replacing the replacements can expand a small reply
+	// exponentially before the result budget gets a chance to check it.
+	forms := make(map[string]struct{}, len(values))
 	for value := range values {
 		if value != "" {
 			encoded, _ := json.Marshal(value)
-			ordered = append(ordered, value, url.QueryEscape(value), string(encoded[1:len(encoded)-1]))
+			forms[value] = struct{}{}
+			forms[url.QueryEscape(value)] = struct{}{}
+			forms[string(encoded[1:len(encoded)-1])] = struct{}{}
 		}
 	}
-	sort.Slice(ordered, func(first, second int) bool { return len(ordered[first]) > len(ordered[second]) })
-	for _, value := range ordered {
-		text = strings.ReplaceAll(text, value, "[redacted]")
+	return maskSecrets(text, config.URL, forms)
+}
+
+func maskSecrets(text, endpoint string, forms map[string]struct{}) string {
+	const (
+		secret  = "[redacted]"
+		address = "[MCP endpoint]"
+	)
+	// Keep adjacent matches distinct but cover the union of overlaps. A
+	// shorter match must never expose the rest of a longer credential.
+	const (
+		start byte = iota + 1
+		urlStart
+		covered
+	)
+	var mask []byte
+	mark := func(value string, kind byte) {
+		if value == "" {
+			return
+		}
+		for offset := 0; offset < len(text); {
+			i := strings.Index(text[offset:], value)
+			if i < 0 {
+				return
+			}
+			i += offset
+			if mask == nil {
+				mask = make([]byte, len(text))
+			}
+			if mask[i] == 0 {
+				mask[i] = kind
+			}
+			offset = i + len(value)
+			for j := i + 1; j < offset; j++ {
+				mask[j] = covered
+			}
+		}
 	}
-	return text
+	mark(endpoint, urlStart)
+	for value := range forms {
+		mark(value, start)
+	}
+	if mask == nil {
+		return text
+	}
+	// Diagnostics can pass through both launch and connection redaction.
+	mark(secret, start)
+	mark(address, urlStart)
+	var result strings.Builder
+	result.Grow(len(text))
+	for i, kind := range mask {
+		switch kind {
+		case 0:
+			result.WriteByte(text[i])
+		case start:
+			result.WriteString(secret)
+		case urlStart:
+			result.WriteString(address)
+		}
+	}
+	return result.String()
 }
 
 func (manager *Manager) redact(config captypes.ConnectionConfig, text string) string {
@@ -922,6 +981,9 @@ func (manager *Manager) Refresh(ctx context.Context, id string) error {
 					return manager.safeError(config, err)
 				}
 				for _, resource := range page.Resources {
+					if resource == nil {
+						return errors.New("MCP server returned an empty resource entry. Check the server configuration")
+					}
 					if len(state.Resources) >= maxDiscovery {
 						return errors.New("MCP resource discovery exceeded the bounded catalog")
 					}
@@ -948,11 +1010,17 @@ func (manager *Manager) Refresh(ctx context.Context, id string) error {
 					return manager.safeError(config, err)
 				}
 				for _, prompt := range page.Prompts {
+					if prompt == nil {
+						return errors.New("MCP server returned an empty prompt entry. Check the server configuration")
+					}
 					if len(state.Prompts) >= maxDiscovery {
 						return errors.New("MCP prompt discovery exceeded the bounded catalog")
 					}
 					projected := captypes.Prompt{ConnectionID: id, Name: prompt.Name, Description: prompt.Description}
 					for _, argument := range prompt.Arguments {
+						if argument == nil {
+							return errors.New("MCP server returned an empty prompt argument. Check the server configuration")
+						}
 						projected.Arguments = append(projected.Arguments, captypes.PromptArgument{Name: argument.Name, Description: argument.Description, Required: argument.Required})
 					}
 					state.Prompts = append(state.Prompts, projected)

@@ -1,6 +1,7 @@
 package mcpclient
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -11,6 +12,31 @@ import (
 	"testing"
 	"time"
 )
+
+func TestStderrTailRetainsOnlyItsBudget(t *testing.T) {
+	tail := newStderrTail()
+	block := bytes.Repeat([]byte("abcd"), stderrTailBytes)
+	if n, err := tail.Write(block); err != nil || n != len(block) {
+		t.Fatalf("write: %d %v", n, err)
+	}
+	allocations := testing.AllocsPerRun(100, func() {
+		_, _ = tail.Write(block)
+		_, _ = tail.Write([]byte("end"))
+	})
+	if tail.Text(0) != string(block[len(block)-stderrTailBytes+3:])+"end" || allocations != 0 {
+		t.Fatalf("expected exact rolling diagnostics with no steady-state allocations, got %.0f allocations", allocations)
+	}
+}
+
+func BenchmarkStderrTail(b *testing.B) {
+	tail := newStderrTail()
+	block := bytes.Repeat([]byte("abcd"), stderrTailBytes)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(block)))
+	for b.Loop() {
+		_, _ = tail.Write(block)
+	}
+}
 
 func TestBoundedStdioHelper(t *testing.T) {
 	mode := os.Getenv("CRUDE_MCP_BOUND_HELPER")

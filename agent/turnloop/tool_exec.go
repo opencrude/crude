@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	captypes "crude/types/capability"
@@ -150,13 +152,25 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 		ch <- result
 	}
 
-	for _, indexed := range nonBlocking {
-		a.logger.Debug("AGENT", "goroutine_start", "tool", indexed.call.Function.Name, "step", step)
-		go func(indexed indexedToolCall) {
-			result := a.executeOneToolCall(ctx, indexed.call, emit, nil)
-			result.index = indexed.index
-			send(result)
-		}(indexed)
+	// A model batch can contain hundreds of reads or command launches. Size
+	// the active workers by local capacity, not by the number of calls. Keep
+	// two independent I/O calls possible even on a single processor. The
+	// serialized approval lane below never competes for these workers.
+	var next atomic.Int64
+	for range min(len(nonBlocking), max(2, runtime.GOMAXPROCS(0))) {
+		go func() {
+			for {
+				i := int(next.Add(1) - 1)
+				if i >= len(nonBlocking) {
+					return
+				}
+				indexed := nonBlocking[i]
+				a.logger.Debug("AGENT", "goroutine_start", "tool", indexed.call.Function.Name, "step", step)
+				result := a.executeOneToolCall(ctx, indexed.call, emit, nil)
+				result.index = indexed.index
+				send(result)
+			}
+		}()
 	}
 
 	if len(blocking) > 0 {
