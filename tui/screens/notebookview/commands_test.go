@@ -357,3 +357,34 @@ func TestOutputActionsKeepRichTextWithoutAPlainAlternative(t *testing.T) {
 	}
 	item.Action()
 }
+
+func TestOutputActionsKeepBlankLinesAndTheExactException(t *testing.T) {
+	hs := newHarness(t, 38, 20)
+	hs.open(notebook(testCell{typ: "code", source: "run()", outputs: []map[string]any{
+		{"output_type": "stream", "name": "stdout", "text": "first\n\n\n"},
+		{"output_type": "error", "ename": "ValueError", "evalue": "bad",
+			"traceback": []string{"Earlier ValueError: badger", "Last line"}},
+		{"output_type": "error", "ename": "Error", "evalue": "two\nlines",
+			"traceback": []string{"Trace:", "\x1b[31mError: two\nlines\x1b[0m", "end"}},
+		displayOutput(mimePlain, "result\n\n"),
+	}}))
+	want := "first\n\n\nValueError: bad\nEarlier ValueError: badger\nLast line\nTrace:\nError: two\nlines\nend\nresult\n\n"
+	var copied, opened string
+	hs.host.SetClipboardCopy(func(text string) tea.Cmd { copied = text; return nil })
+	hs.choose(cmdCopyOutput)
+	menu := hs.s.Menu(func(msg tea.Msg) {
+		result := hs.host.Deliver(hs.s.ID(), msg)
+		if result.Action == nil || result.Action.ID != OpenOutputAction {
+			t.Fatal("no output action")
+		}
+		opened = result.Action.Payload.(OutputRequest).Text()
+	})
+	item := menuItem(menu, cmdOpenOutput)
+	if item == nil || item.Disabled {
+		t.Fatal("Open output as text unavailable")
+	}
+	item.Action()
+	if copied != want || opened != want {
+		t.Fatalf("copied %q, opened %q, want %q", copied, opened, want)
+	}
+}

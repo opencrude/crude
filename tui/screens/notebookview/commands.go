@@ -447,6 +447,15 @@ func hasOutputText(o *nbformat.Output) bool {
 // Text returns the full plain output, not just the visible rows.
 func (request OutputRequest) Text() string {
 	var parts []string
+	add := func(text string) {
+		if text == "" {
+			return
+		}
+		if len(parts) != 0 && !strings.HasSuffix(parts[len(parts)-1], "\n") {
+			parts = append(parts, "\n")
+		}
+		parts = append(parts, text)
+	}
 	for _, part := range request.parts {
 		text := part.text
 		if part.json != nil {
@@ -458,17 +467,27 @@ func (request OutputRequest) Text() string {
 		case nbformat.OutputError:
 			// A traceback often repeats the exception, but need not. Copy
 			// the full message even when only its first rows fit the view.
-			title := strings.TrimRight(errorTitle(part.name, text), "\n")
+			title := errorTitle(part.name, text)
 			text = nbformat.StripANSI(strings.Join(part.trace, "\n"))
-			if title != "" && !strings.Contains(text, title) {
-				parts = append(parts, title)
+			if title != "" && !traceHasTitle(text, strings.TrimSuffix(title, "\n")) {
+				add(title)
 			}
+			add(text)
+			continue
 		}
-		if text = strings.TrimRight(nbformat.StripANSI(text), "\n"); text != "" {
-			parts = append(parts, text)
-		}
+		add(nbformat.StripANSI(text))
 	}
-	return strings.Join(parts, "\n")
+	return strings.Join(parts, "")
+}
+
+// An exception can span several lines. A prefix of a longer diagnostic
+// or a quoted exception inside a traceback is not the exception itself.
+func traceHasTitle(trace, title string) bool {
+	if len(trace) <= len(title) {
+		return trace == title
+	}
+	return strings.HasPrefix(trace, title+"\n") || strings.HasSuffix(trace, "\n"+title) ||
+		strings.Contains(trace, "\n"+title+"\n")
 }
 
 // runAbove queues the code cells above the selected cell, as Jupyter's
