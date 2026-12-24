@@ -531,7 +531,7 @@ func (w *Workspace) followTopic(client *coreclient.Client, name string) {
 				err = coreprotocol.Decode(body, &batch.state)
 			}
 			if err != nil {
-				w.reportFailure("Decode "+name, err)
+				w.reportFailure(ctx, "Decode "+name, err)
 				failures++
 				if failures > 1 {
 					return fmt.Errorf("repeated malformed %s: %v", name, err)

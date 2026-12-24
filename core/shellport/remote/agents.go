@@ -438,7 +438,7 @@ func (w *Workspace) decide(request coreprotocol.DecisionRequest) bool {
 		}
 		if err != nil {
 			w.logger.Warn("REMOTE", "decision_failed", "agent", request.AgentID, "error", err.Error())
-			w.reportFailure("Respond to agent", err)
+			w.reportFailure(w.ctx, "Respond to agent", err)
 			w.requestResync()
 		}
 	})

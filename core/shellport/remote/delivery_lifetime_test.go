@@ -13,10 +13,69 @@ import (
 
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
+	"crude/core/shellport"
 	"crude/workspace"
 	"crude/workspace/eventbus"
 	"crude/workspace/fileio"
 )
+
+type stalledFailureSink struct {
+	waiting  atomic.Int32
+	failures chan shellport.ReplicaFailureMsg
+}
+
+func (s *stalledFailureSink) Send(msg any) { s.SendContext(context.Background(), msg) }
+func (s *stalledFailureSink) SendContext(ctx context.Context, msg any) bool {
+	s.waiting.Add(1)
+	defer s.waiting.Add(-1)
+	select {
+	case s.failures <- msg.(shellport.ReplicaFailureMsg):
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func TestReconnectRetiresClosedDocumentFailures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := net.Pipe()
+		holdingCore(t, a, "", nil, func(_ coreprotocol.Open, _ []byte) coreprotocol.Value {
+			// A malformed reopen reply must report a failure only while mounted.
+			return &coreprotocol.Empty{}
+		})
+		client, err := coreclient.Dial(t.Context(), coreclient.SingleCarrier(b), "reopen")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		w := &Workspace{client: client, id: "ws", ctx: ctx, cancel: cancel, busSet: make(chan struct{}), stop: make(chan struct{}), liveDocumentTopics: make(map[string]*liveDocumentTopic)}
+		w.documents = newDocumentService(w)
+		defer w.Close()
+		sink := &stalledFailureSink{failures: make(chan shellport.ReplicaFailureMsg)}
+		bus := eventbus.New()
+		bus.SetSink(sink)
+		w.SetEventBus(bus)
+		close(w.busSet)
+		for i := range 16 {
+			id := strconv.Itoa(i)
+			w.liveDocumentTopics[id] = &liveDocumentTopic{path: id, cancel: func() {}}
+			w.startDocumentTopics(client)
+			synctest.Wait()
+			if i == 0 {
+				if got := <-sink.failures; got.Operation != "Reopen document" || got.Error == "" {
+					t.Fatalf("missing active reopen failure: %+v", got)
+				}
+			}
+			if err := w.CloseDocument(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		if n := sink.waiting.Load(); n != 0 {
+			t.Fatalf("%d retired documents still waiting to deliver errors to Update", n)
+		}
+	})
+}
 
 type stalledSearchSink struct {
 	active  atomic.Int32
@@ -213,4 +272,33 @@ func TestReconnectCannotInstallAfterClose(t *testing.T) {
 	if ok || w.client != nil || client.Err() == nil {
 		t.Fatal("reconnect installed a new carrier after shutdown")
 	}
+}
+
+func TestWorkspaceIdentityDuringReconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := net.Pipe()
+		attaching := make(chan struct{})
+		holdingCore(t, a, "", nil, func(_ coreprotocol.Open, _ []byte) coreprotocol.Value {
+			close(attaching)
+			return &coreprotocol.AttachResult{WorkspaceID: "ws"}
+		})
+		client, err := coreclient.Dial(t.Context(), coreclient.SingleCarrier(b), "reconnect")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		w := &Workspace{id: "ws", namespace: "remote", ctx: ctx, cancel: cancel, stop: make(chan struct{}), logger: nopLogger{},
+			dial: func(context.Context, string) (*coreclient.Client, error) { return client, nil }}
+		w.documents = newDocumentService(w)
+		defer w.Close()
+		observed := make(chan bool, 1)
+		go func() {
+			<-attaching
+			observed <- w.WorkspaceID() == "ws" && w.DraftWorkspaceID() == "remote:ws"
+		}()
+		if _, ok := w.reconnect(); !ok || !<-observed {
+			t.Fatal("reconnect changed the workspace or draft identity")
+		}
+	})
 }

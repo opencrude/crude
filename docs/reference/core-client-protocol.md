@@ -447,7 +447,9 @@ IPC is uncompressed. There is no timer-delayed compression batch.
 
 The first control stream exchanges Hello/Welcome. The independent session secret
 resumes the same owner over a replacement carrier; lease and topic cursors survive
-within grace. Clean session close ends it; carrier failure does not. Resume
+within grace. Clean session close ends it; carrier failure does not. When a
+carrier dies during a switch, callers wait for publication of a replacement,
+cancellation or close. They do not retry a stream on the dead link. Resume
 reattaches to exact command preimages and applied topic cursors, never replays an
 effect under a new identity. A retained result exists only for a call the client
 still awaits. The final ACK and the unretained `session.release_commands` request

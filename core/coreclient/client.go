@@ -85,7 +85,7 @@ type Client struct {
 	mu           sync.Mutex
 	carrier      corewire.Conn
 	control      corewire.Stream
-	ready        chan struct{} // closed while carrier is usable
+	ready        chan struct{} // lazy broadcast to waiters on the next carrier
 	err          error
 	done         chan struct{}
 	once         sync.Once
@@ -290,11 +290,10 @@ func dialSession(ctx context.Context, dial Dialer, clientID, device string) (*Cl
 	lifetime, lifetimeCancel := context.WithCancel(context.Background())
 	c := &Client{dial: dial, lifetime: lifetime, cancel: lifetimeCancel, clientID: clientID, device: device, carrierChange: make(chan struct{}, 1), owner: welcome.Owner, resume: coreprotocol.SessionResume{SessionID: welcome.SessionID, Secret: welcome.Secret}, grace: welcome.Grace, resumeAttempt: attempt, localHost: welcome.LocalHost,
 		coreBuildID: welcome.CoreBuildID, coreVersion: welcome.CoreVersion, coreStarted: welcome.CoreStartedAt,
-		carrier: conn, control: control, ready: make(chan struct{}), done: make(chan struct{}), stopped: make(chan struct{}), controlEnded: make(chan struct{}, 1),
+		carrier: conn, control: control, done: make(chan struct{}), stopped: make(chan struct{}), controlEnded: make(chan struct{}, 1),
 		privateEffects: make(chan PrivateEffect), privateWake: make(chan struct{}, 1), controls: make(chan coreprotocol.ControlEnvelope, coreprotocol.ControlMaxOutstanding),
 		controlReceived: make(map[string]*receivedControl), hosts: newHostInbox(),
 		releases: make(map[coreprotocol.CommandIdentity]*commandRelease), releaseWake: make(chan struct{}, 1)}
-	close(c.ready)
 	c.wg.Add(5)
 	go c.watchControl(control)
 	go c.supervise(conn)
@@ -496,22 +495,41 @@ func (c *Client) Close() error {
 func (c *Client) current(ctx context.Context) (corewire.Conn, error) {
 	for {
 		c.mu.Lock()
-		ready, carrier := c.ready, c.carrier
-		err := c.err
-		c.mu.Unlock()
-		if err != nil {
+		if err := c.err; err != nil {
+			c.mu.Unlock()
 			return nil, err
 		}
-		select {
-		case <-ready:
-			if carrier != nil {
+		if carrier := c.carrier; carrier != nil {
+			select {
+			case <-carrier.Done():
+				// A switch can hold the supervisor's gate through its whole
+				// handshake. Wait for publication instead of retrying this link.
+			default:
+				c.mu.Unlock()
 				return carrier, nil
 			}
+		}
+		if c.ready == nil {
+			c.ready = make(chan struct{})
+		}
+		ready := c.ready
+		c.mu.Unlock()
+		select {
+		case <-ready:
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-c.done:
 			return nil, c.Err()
 		}
+	}
+}
+
+// installCarrierLocked wakes waiters whether the switch or supervisor won.
+func (c *Client) installCarrierLocked(conn corewire.Conn, control corewire.Stream) {
+	c.carrier, c.control = conn, control
+	if c.ready != nil {
+		close(c.ready)
+		c.ready = nil
 	}
 }
 
@@ -575,7 +593,7 @@ func (c *Client) supervise(conn corewire.Conn) {
 			continue
 		}
 		if c.carrier == conn {
-			c.carrier, c.control, c.ready = nil, nil, make(chan struct{})
+			c.carrier, c.control = nil, nil
 		}
 		c.mu.Unlock()
 		next, control, err := c.reconnect()
@@ -591,8 +609,7 @@ func (c *Client) supervise(conn corewire.Conn) {
 			c.releaseCarrierChange()
 			return
 		}
-		c.carrier, c.control = next, control
-		close(c.ready)
+		c.installCarrierLocked(next, control)
 		c.mu.Unlock()
 		c.wg.Add(1)
 		go c.watchControl(control)

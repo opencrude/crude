@@ -233,11 +233,11 @@ func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path
 				method, input = coreprotocol.DocumentOpenUntitled, &coreprotocol.DocumentReadRequest{ID: id}
 			}
 			if err := client.Call(ctx, workspaceID, method, input, &snapshot); err != nil {
-				w.reportFailure("Reopen document", err)
+				w.reportFailure(ctx, "Reopen document", err)
 				return
 			}
 			if snapshot.ID != id {
-				w.reportFailure("Reopen document", document.ErrOwner)
+				w.reportFailure(ctx, "Reopen document", document.ErrOwner)
 				return
 			}
 		}
@@ -273,7 +273,7 @@ func (w *Workspace) startDocumentTopicLocked(client *coreclient.Client, id, path
 		sub := client.Subscribe(ctx, workspaceID, coreprotocol.TopicDocument, id, func(header coreprotocol.TopicHeader, body []byte) error {
 			var update coreprotocol.DocumentUpdate
 			if err := coreprotocol.Decode(body, &update); err != nil {
-				w.reportFailure("Decode document", err)
+				w.reportFailure(ctx, "Decode document", err)
 				return err
 			}
 			w.liveDocumentMu.Lock()

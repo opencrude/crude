@@ -37,7 +37,7 @@ func (w *Workspace) ChangeHistorySafetyProtection(ctx context.Context, in livedo
 func (w *Workspace) HistorySafetyReceipt(ctx context.Context, id string) (coreprotocol.Receipt, error) {
 	var out coreprotocol.Receipt
 	err := w.callCancellable(ctx, coreprotocol.GetReceipt, &coreprotocol.ReceiptRequest{RequestID: id}, &out)
-	if err == nil && (out.RequestID != id || out.WorkspaceID != w.id || out.Method != coreprotocol.HistorySafetyChange) {
+	if err == nil && (out.RequestID != id || out.WorkspaceID != w.WorkspaceID() || out.Method != coreprotocol.HistorySafetyChange) {
 		err = errors.New("original safety disposition receipt identity does not match this workspace")
 	}
 	return out, err

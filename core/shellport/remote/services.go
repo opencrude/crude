@@ -361,7 +361,7 @@ func (w *Workspace) ApplyHistoryRestoreChoices(ctx context.Context, planID strin
 func (w *Workspace) HistoryRestoreReceipt(ctx context.Context, id string) (coreprotocol.Receipt, error) {
 	var out coreprotocol.Receipt
 	err := w.call(ctx, coreprotocol.GetReceipt, &coreprotocol.ReceiptRequest{RequestID: id}, &out)
-	if err == nil && (out.RequestID != id || out.WorkspaceID != w.id || out.Method != coreprotocol.HistoryApply) {
+	if err == nil && (out.RequestID != id || out.WorkspaceID != w.WorkspaceID() || out.Method != coreprotocol.HistoryApply) {
 		err = errors.New("original restore receipt identity does not match this workspace")
 	}
 	return out, err
