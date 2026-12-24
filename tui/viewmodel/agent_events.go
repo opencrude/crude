@@ -321,7 +321,9 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 	}
 	for _, id := range change.ChangedAgents {
 		m.ensureAgentProjection(id)
-		m.syncAgentMessages(id, change.Effects.Done != nil || change.Effects.Error != nil)
+		// Finishing a turn changes the text, not the reader's choice to
+		// follow it. The pane already follows new rows when at the bottom.
+		m.syncAgentMessages(id, false)
 	}
 	m.applyAgentEffects(change.AgentID, change.Effects)
 	if change.ChildCompleted {

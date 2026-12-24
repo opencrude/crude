@@ -12,6 +12,10 @@ the external application.
 
 ## Nested scroll ownership
 
+A turn that ends or fails does not switch a reader back to live output.
+A pane at the bottom follows the next reply. A reader in history keeps
+their place until they scroll down, choose **Latest** or send a prompt.
+
 Disclosure actions carry their owning agent ID so a background pane or window
 cannot toggle the selected main agent's message. Work that Crude sends to the
 workspace Errand shows a readable summary, not its structured order:

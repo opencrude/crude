@@ -6,10 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"crude/workspace/transcript"
+	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/turnloop"
 	"crude/tui/ui"
 	"crude/types/conversation"
+	"crude/workspace/transcript"
 )
 
 func setupAgentChatScrollTest(t *testing.T) *App {
@@ -18,6 +20,62 @@ func setupAgentChatScrollTest(t *testing.T) *App {
 	app.width = 80
 	app.height = 24
 	return app
+}
+
+func TestChatTurnSettlementKeepsTheReadersPlace(t *testing.T) {
+	for _, terminal := range []string{"error", "done"} {
+		t.Run(terminal, func(t *testing.T) {
+			app := newFullTestApp(t)
+			app.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
+			app.AddOrchestrator("root")
+			fillAgentChat(app, "root", 30, "Report")
+			emit := func(name string, data any) {
+				app.Update(turnloop.AgentEvent{AgentID: "root", Type: name, Data: data})
+				app.presentImmediateFrame()
+				app.View()
+			}
+			emit("turn_started", conversation.TurnIdentity{Generation: 5, ModelID: "simulator"})
+			emit("stream_token", "Latest answer")
+			r := app.chat.rect
+			scroll := app.chat.screen.ScrollModel()
+			if !strings.Contains(chatAreaText(app), "Latest answer") {
+				t.Fatal("the live answer must be visible before scrolling")
+			}
+			for range 12 {
+				app.Update(tea.MouseWheelMsg{X: r.X + r.W/2, Y: r.Y + 2, Button: tea.MouseWheelUp})
+				app.presentImmediateFrame()
+				app.View()
+			}
+			at := scroll.Offset()
+			reading := func() string {
+				var rows strings.Builder
+				for y := r.Y; y < r.Y+r.H-3; y++ {
+					rows.WriteString(rowTextFrom(app, y, r.X))
+				}
+				return rows.String()
+			}
+			before := reading()
+			if scroll.AutoScroll() || !strings.Contains(before, "Report-") || strings.Contains(before, "Latest answer") {
+				t.Fatalf("the wheel did not reach history: %+v", scroll)
+			}
+			if terminal == "done" {
+				emit("done", map[string]any{"content": "Latest answer", "reason": "completed"})
+			} else {
+				emit("error", "The request failed.")
+			}
+			emit("turn_started", conversation.TurnIdentity{Generation: 6, ModelID: "simulator"})
+			emit("stream_token", "Follow-up reply")
+			if scroll.AutoScroll() || scroll.Offset() != at || reading() != before {
+				t.Fatalf("the visible history changed at offset %d: %+v", at, scroll)
+			}
+			app.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+			app.presentImmediateFrame()
+			app.View()
+			if !scroll.AutoScroll() || !strings.Contains(chatAreaText(app), "Follow-up reply") {
+				t.Fatal("End did not restore following the live answer")
+			}
+		})
+	}
 }
 
 func addOrchestrator(app *App, id string) {
