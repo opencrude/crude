@@ -576,6 +576,9 @@ their own jobs. `Workspace.Close` and project switches call
 the terminal service/manager close path (`TestTerminalManagerCloseAllReapsChildren`).
 Connected shells detach on project switch or exit; retained PTYs remain owned by
 the core. Explicit close or core/workspace shutdown owns process termination.
+Detach revokes control at once. The actor cancels private output opens and
+retires the detach marker after earlier control requests have drained. A
+reattached shell can request control again. Its old lease stays invalid.
 A child exit leaves its terminal and final output readable until explicit
 close. An exited view does not accept input. Peer closes remove the view
 without sending another close request.

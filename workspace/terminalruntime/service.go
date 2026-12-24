@@ -21,8 +21,9 @@ func (controlHeldError) Unwrap() error { return ErrControl }
 // ErrInputSequence reports an invalid sequence on an ordered input stream.
 var ErrInputSequence = errors.New("terminal input sequence is invalid")
 
-// Controller identifies one exact client attachment, not a session or
-// selected tab. Reattachment must use a new Epoch.
+// Controller identifies one exact client connection, not a selected tab.
+// A new connection must use a new Epoch. A workspace can be reopened on the
+// same connection after the old subscription's claims have drained.
 type Controller struct {
 	ClientID string
 	Epoch    uint64
@@ -93,7 +94,8 @@ type Service struct {
 	manager        *Manager
 	items          map[string]*terminalResource
 	leaseSequence  uint64
-	detached       map[Controller]bool
+	detached       map[Controller]uint64
+	detachSequence uint64
 	closed         bool
 	idleFenced     bool
 	creating       int
@@ -115,7 +117,7 @@ func NewService(manager *Manager) (*Service, error) {
 	if len(manager.items) != 0 || manager.outputSink != nil {
 		return nil, errors.New("terminal service requires an unclaimed empty manager")
 	}
-	s := &Service{manager: manager, items: make(map[string]*terminalResource), detached: make(map[Controller]bool)}
+	s := &Service{manager: manager, items: make(map[string]*terminalResource), detached: make(map[Controller]uint64)}
 	manager.outputSink = s
 	return s, nil
 }
@@ -364,7 +366,7 @@ func (s *Service) acquire(id string, owner Controller, takeOver bool, from *Cont
 	} else if info, ok := s.manager.Get(id); !ok || !info.Alive {
 		return Lease{}, ErrControl
 	}
-	if owner.ClientID == "" || owner.Epoch == 0 || s.detached[owner] {
+	if owner.ClientID == "" || owner.Epoch == 0 || s.detached[owner] != 0 {
 		return Lease{}, ErrControl
 	}
 	if r.lease.Owner == owner {
@@ -381,9 +383,28 @@ func (s *Service) acquire(id string, owner Controller, takeOver bool, from *Cont
 
 // Detach releases every control lease owned by a departing attachment.
 func (s *Service) Detach(owner Controller) {
+	s.detach(owner)
+}
+
+// BeginDetach immediately revokes the attachment. Only the admission owner
+// may retire the fence, after cancelling private opens and draining every
+// previously admitted claim. A later detach has its own fence.
+func (s *Service) BeginDetach(owner Controller) func() {
+	fence := s.detach(owner)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.detached[owner] == fence {
+			delete(s.detached, owner)
+		}
+	}
+}
+
+func (s *Service) detach(owner Controller) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.detached[owner] = true
+	s.detachSequence++
+	s.detached[owner] = s.detachSequence
 	for id, r := range s.items {
 		if r.command != nil && r.command.owner == owner {
 			r.command.cancel()
@@ -397,6 +418,7 @@ func (s *Service) Detach(owner Controller) {
 			s.setLeaseLocked(r, Lease{})
 		}
 	}
+	return s.detachSequence
 }
 
 // Release relinquishes exactly one current controller lease. A delayed release
@@ -425,7 +447,7 @@ func (s *Service) ControllerLease(id string, owner Controller) (Lease, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.items[id]
-	if r == nil || r.lease.Generation == 0 || r.lease.Owner != owner || s.detached[owner] {
+	if r == nil || r.lease.Generation == 0 || r.lease.Owner != owner || s.detached[owner] != 0 {
 		return Lease{}, false
 	}
 	return r.lease, true
