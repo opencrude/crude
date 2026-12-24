@@ -138,12 +138,15 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 		index int
 		call  provider.ToolCall
 	}
-	var nonBlocking, blocking []indexedToolCall
+	var nonBlocking, waits, blocking []indexedToolCall
 	for index, tc := range toolCalls {
 		indexed := indexedToolCall{index: index, call: tc}
-		if (isPotentiallyBlocking(tc.Function.Name) || strings.HasPrefix(tc.Function.Name, "mcp__")) && !a.parallelCommandAllowed(tc) {
+		switch {
+		case tc.Function.Name == "wait" || tc.Function.Name == "agent_wait":
+			waits = append(waits, indexed)
+		case (isPotentiallyBlocking(tc.Function.Name) || strings.HasPrefix(tc.Function.Name, "mcp__")) && !a.parallelCommandAllowed(tc):
 			blocking = append(blocking, indexed)
-		} else {
+		default:
 			nonBlocking = append(nonBlocking, indexed)
 		}
 	}
@@ -156,21 +159,25 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 	// the active workers by local capacity, not by the number of calls. Keep
 	// two independent I/O calls possible even on a single processor. The
 	// serialized approval lane below never competes for these workers.
-	var next atomic.Int64
-	for range min(len(nonBlocking), max(2, runtime.GOMAXPROCS(0))) {
-		go func() {
-			for {
-				i := int(next.Add(1) - 1)
-				if i >= len(nonBlocking) {
-					return
+	// Waits must not occupy the workers that send messages, stop jobs or
+	// otherwise unblock those waits.
+	for _, group := range [][]indexedToolCall{nonBlocking, waits} {
+		var next atomic.Int64
+		for range min(len(group), max(2, runtime.GOMAXPROCS(0))) {
+			go func() {
+				for {
+					i := int(next.Add(1) - 1)
+					if i >= len(group) {
+						return
+					}
+					indexed := group[i]
+					a.logger.Debug("AGENT", "goroutine_start", "tool", indexed.call.Function.Name, "step", step)
+					result := a.executeOneToolCall(ctx, indexed.call, emit, nil)
+					result.index = indexed.index
+					send(result)
 				}
-				indexed := nonBlocking[i]
-				a.logger.Debug("AGENT", "goroutine_start", "tool", indexed.call.Function.Name, "step", step)
-				result := a.executeOneToolCall(ctx, indexed.call, emit, nil)
-				result.index = indexed.index
-				send(result)
-			}
-		}()
+			}()
+		}
 	}
 
 	if len(blocking) > 0 {
@@ -993,7 +1000,10 @@ func drainStaleBlockResponses(responses <-chan conversation.BlockResponse) {
 	}
 	for {
 		select {
-		case <-responses:
+		case _, ok := <-responses:
+			if !ok {
+				return
+			}
 		default:
 			return
 		}

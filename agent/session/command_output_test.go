@@ -53,6 +53,23 @@ func TestCommandFormattersDirectModelToRetainedContent(t *testing.T) {
 	}
 }
 
+func TestCommandCaptureErrorNeverClaimsCompleteOutput(t *testing.T) {
+	for _, captured := range []string{"", "prefix"} {
+		desc := command.OutputDescriptor{Handle: "build", Status: command.Failed, TotalBytes: len(captured), RetentionError: "capture failed"}
+		page := FormatCommandPage(commandrun.OutputPage{Descriptor: desc, SinceByte: len(captured), NextByte: len(captured)})
+		if !strings.Contains(page, "capture failed") || !strings.Contains(page, "incomplete") || strings.Contains(page, "Output is complete") {
+			t.Errorf("empty page after failed capture: %s", page)
+		}
+		info := commandrun.Info{Handle: "build", Status: command.Failed, OutputBytes: len(captured),
+			SettledOutput: &command.Result{OutputDescriptor: desc, Output: captured, Uncertain: true}}
+		body, complete := commandOutcomeBody(info)
+		if complete || !strings.Contains(body, "capture failed") || !strings.Contains(body, `"uncertain":true`) ||
+			!strings.Contains(body, "read_async_output") || !strings.Contains(body, "since_byte=0") {
+			t.Errorf("failed capture notice complete=%v: %s", complete, body)
+		}
+	}
+}
+
 func commandOutputHelperCommand(mode string) string {
 	if runtime.GOOS == "windows" {
 		return fmt.Sprintf(`set CRUDE_COMMAND_OUTPUT_HELPER=%s&&"%s" -test.run=^TestCommandOutputHelperProcess$`, mode, strings.ReplaceAll(os.Args[0], `"`, `""`))

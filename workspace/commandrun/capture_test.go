@@ -9,12 +9,84 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 	"unicode/utf8"
+	"weak"
+
+	"crude/types/command"
 )
+
+func TestRetainedTaskReleasesLaunchContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := New()
+		defer m.CloseAndWait()
+		// Activation contexts can hold the agent and its entire turn history.
+		// Keep the small job and its output, not those launch-only values.
+		type contextKey struct{}
+		var payload weak.Pointer[byte]
+		parent := func() context.Context {
+			turn := make([]byte, 1<<20)
+			payload = weak.Make(&turn[0])
+			return context.WithValue(t.Context(), contextKey{}, turn)
+		}()
+		job, err := m.StartTask(parent, "activate", "Activate", "", func(ctx context.Context, out TaskOutput) error {
+			if ctx.Value(contextKey{}) == nil {
+				return errors.New("missing launch context")
+			}
+			_, err := io.WriteString(out, "activated")
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		runtime.GC()
+		if payload.Value() != nil {
+			t.Error("retained job pins the turn context after completion")
+		}
+		page, err := m.ReadOutputPage(job.Handle, 0, 100)
+		if err != nil || page.Descriptor.Status != AsyncCompleted || page.Output != "activated" {
+			t.Fatalf("lost retained job: %+v %v", page, err)
+		}
+	})
+}
+
+func TestPromotionRespectsInFlightLaunchReservation(t *testing.T) {
+	m := New()
+	defer m.CloseAndWait()
+	uc, err := m.StartUntracked(asyncActionCommand("large"), t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-uc.Done()
+	handle := m.NextAutoHandle()
+	// Another launch can reserve the proposed handle before promotion.
+	opts := &Options{Prepare: func(string, []string, command.Shell) (func(command.Result) error, error) {
+		if _, err := m.RetainSettled(uc, handle); err == nil {
+			t.Error("promoted output into another launch's reserved handle")
+		}
+		return nil, nil
+	}}
+	job, err := m.Start(handle, asyncActionCommand("utf8-binary"), t.TempDir(), 0, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uc.Info().Handle != "" {
+		t.Fatalf("retained output points to a different process: %v vs %v", uc.Info().Ref(), job.Ref())
+	}
+	retained, err := m.RetainSettled(uc, m.NextAutoHandle())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := m.ReadOutputPage(retained.Handle, 0, 3)
+	if err != nil || page.Output != "OOO" {
+		t.Fatalf("retained output missing: %+v %v", page, err)
+	}
+}
 
 func TestSlowCommandObserverDoesNotFanOutOrLoseSettlements(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

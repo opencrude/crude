@@ -15,10 +15,7 @@ import (
 // handle. The blocking call already returned its outcome, so the settle
 // observer does not report it again.
 func (m *Manager) RetainSettled(uc *Untracked, handle string) (*Info, error) {
-	uc.state.mu.Lock()
-	uc.state.settleClaimed = true
-	uc.state.mu.Unlock()
-	return m.Promote(uc, handle)
+	return m.promote(uc, handle, true)
 }
 
 // Untracked owns a started command before it receives a retained handle.
@@ -235,6 +232,10 @@ func (uc *Untracked) Info() Info {
 
 // Promote registers a started command under a new retained handle.
 func (m *Manager) Promote(uc *Untracked, handle string) (*Info, error) {
+	return m.promote(uc, handle, false)
+}
+
+func (m *Manager) promote(uc *Untracked, handle string, reported bool) (*Info, error) {
 	m.mu.Lock()
 	if m.closing {
 		m.mu.Unlock()
@@ -242,18 +243,20 @@ func (m *Manager) Promote(uc *Untracked, handle string) (*Info, error) {
 		<-uc.Done()
 		return nil, errors.New("async command manager is closing")
 	}
-	if _, ok := m.commands[handle]; ok {
+	if _, ok := m.commands[handle]; ok || m.reserved[handle] {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("async command handle %q already in use; kill it first or use a different handle", handle)
 	}
 	uc.state.mu.Lock()
 	uc.state.info.Handle = handle
+	uc.state.settleClaimed = uc.state.settleClaimed || reported
+	pid := uc.state.info.PID
 	uc.state.mu.Unlock()
 	m.commands[handle] = uc.state
 	m.mu.Unlock()
 
 	if m.logger != nil {
-		m.logger.Info("ASYNC", "promote", "handle", handle, "pid", uc.state.info.PID)
+		m.logger.Info("ASYNC", "promote", "handle", handle, "pid", pid)
 	}
 
 	// A command can settle between the caller's running check and registration;

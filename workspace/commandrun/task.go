@@ -78,6 +78,11 @@ func (m *Manager) StartTask(parent context.Context, key, label, cwd string, run 
 			}
 			st.publishOutcome(cause, err, nil, false)
 			cancel()
+			// WithoutCancel preserves the launch context's values. Once this
+			// task is terminal, do not pin the originating turn via stop.
+			st.mu.Lock()
+			st.cancel = nil
+			st.mu.Unlock()
 			m.mu.Lock()
 			delete(m.tasks, key)
 			close(st.done)
