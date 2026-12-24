@@ -79,11 +79,7 @@ func TestPlanningAdaptersReplaceCleanGoalAndPreserveHistory(t *testing.T) {
 func newTestSessionForPlan(t *testing.T) *Session {
 	t.Helper()
 	sm := NewSessionManager()
-	info, err := sm.NewSession(testConfig(), t.TempDir())
-	if err != nil {
-		t.Fatalf("NewSession failed: %v", err)
-	}
-	t.Cleanup(sm.CloseAll)
+	info := managedSession(t, sm, testConfig(), t.TempDir())
 	sender := newMockEventSender()
 	info.Session.sender = sender
 	return info.Session

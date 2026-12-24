@@ -1,10 +1,10 @@
 package session
 
 import (
-	"crude/agent/turnloop"
 	"testing"
 
 	"crude/agent/provider"
+	"crude/agent/turnloop"
 )
 
 type mockEventSender struct {
@@ -47,6 +47,18 @@ func testConfig() *Config {
 	}
 }
 
+// Register cleanup after creating the temporary directory, so the session
+// closes its database, logger and orchestrator before the files go away.
+func managedSession(t *testing.T, sm *Manager, config *Config, home string) *Info {
+	t.Helper()
+	info, err := sm.NewSession(config, home)
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+	t.Cleanup(func() { sm.Remove(info.ID) })
+	return info
+}
+
 func TestNewSessionManager(t *testing.T) {
 	sm := NewSessionManager()
 	if sm == nil {
@@ -61,10 +73,7 @@ func TestNewSession(t *testing.T) {
 	sm := NewSessionManager()
 	cfg := testConfig()
 
-	info, err := sm.NewSession(cfg, t.TempDir())
-	if err != nil {
-		t.Fatalf("NewSession failed: %v", err)
-	}
+	info := managedSession(t, sm, cfg, t.TempDir())
 
 	if info.ID == "" {
 		t.Fatal("expected non-empty session ID")
@@ -84,10 +93,7 @@ func TestStartOrchestrator(t *testing.T) {
 	sm := NewSessionManager()
 	cfg := testConfig()
 
-	info, err := sm.NewSession(cfg, t.TempDir())
-	if err != nil {
-		t.Fatalf("NewSession failed: %v", err)
-	}
+	info := managedSession(t, sm, cfg, t.TempDir())
 
 	sender := newMockEventSender()
 	orch, err := sm.StartOrchestrator(info.ID, sender)
@@ -105,7 +111,7 @@ func TestStartOrchestrator(t *testing.T) {
 		t.Fatal("expected info.Orchestrator to be set")
 	}
 	if info.Orchestrator.ID != orch.ID {
-		t.Fatalf("expected orchid %q, got %q", orch.ID, info.Orchestrator.ID)
+		t.Fatalf("expected orchestrator ID %q, got %q", orch.ID, info.Orchestrator.ID)
 	}
 	if orch.BlockResolveCh == nil {
 		t.Fatal("expected non-nil BlockResolveCh")
@@ -127,8 +133,8 @@ func TestSessionIDIncrement(t *testing.T) {
 	cfg := testConfig()
 	home := t.TempDir()
 
-	info1, _ := sm.NewSession(cfg, home)
-	info2, _ := sm.NewSession(cfg, home)
+	info1 := managedSession(t, sm, cfg, home)
+	info2 := managedSession(t, sm, cfg, home)
 
 	if info1.ID == info2.ID {
 		t.Fatalf("expected different session IDs, got both %q", info1.ID)
@@ -139,10 +145,7 @@ func TestNewSessionIDFormat(t *testing.T) {
 	sm := NewSessionManager()
 	cfg := testConfig()
 
-	info, err := sm.NewSession(cfg, t.TempDir())
-	if err != nil {
-		t.Fatalf("NewSession failed: %v", err)
-	}
+	info := managedSession(t, sm, cfg, t.TempDir())
 
 	if len(info.ID) < 5 || info.ID[:4] != "ses_" {
 		t.Fatalf("expected session ID to start with 'ses_', got %q", info.ID)
@@ -153,7 +156,7 @@ func TestGetSession(t *testing.T) {
 	sm := NewSessionManager()
 	cfg := testConfig()
 
-	created, _ := sm.NewSession(cfg, t.TempDir())
+	created := managedSession(t, sm, cfg, t.TempDir())
 
 	got, ok := sm.Get(created.ID)
 	if !ok {
@@ -173,7 +176,7 @@ func TestRemoveSession(t *testing.T) {
 	sm := NewSessionManager()
 	cfg := testConfig()
 
-	info, _ := sm.NewSession(cfg, t.TempDir())
+	info := managedSession(t, sm, cfg, t.TempDir())
 	id := info.ID
 
 	sm.Remove(id)
@@ -205,7 +208,7 @@ func TestFirstSession(t *testing.T) {
 	}
 
 	cfg := testConfig()
-	created, _ := sm.NewSession(cfg, t.TempDir())
+	created := managedSession(t, sm, cfg, t.TempDir())
 	first := sm.First()
 	if first == nil {
 		t.Fatal("expected non-nil First()")
@@ -220,16 +223,21 @@ func TestCloseAll(t *testing.T) {
 	cfg := testConfig()
 	home := t.TempDir()
 
-	_, _ = sm.NewSession(cfg, home)
-	_, _ = sm.NewSession(cfg, home)
-	_, _ = sm.NewSession(cfg, home)
+	var sessions []*Info
+	for range 3 {
+		sessions = append(sessions, managedSession(t, sm, cfg, home))
+	}
 
 	if sm.Count() != 3 {
 		t.Fatalf("expected 3 sessions, got %d", sm.Count())
 	}
 
 	sm.CloseAll()
-
+	for _, info := range sessions {
+		if info.Session.db.Stats().OpenConnections != 0 {
+			t.Errorf("CloseAll left the database for %s open", info.ID)
+		}
+	}
 	if sm.Count() != 0 {
 		t.Fatalf("expected 0 sessions after CloseAll, got %d", sm.Count())
 	}
@@ -244,12 +252,12 @@ func TestCount(t *testing.T) {
 		t.Fatalf("expected 0, got %d", sm.Count())
 	}
 
-	_, _ = sm.NewSession(cfg, home)
+	managedSession(t, sm, cfg, home)
 	if sm.Count() != 1 {
 		t.Fatalf("expected 1, got %d", sm.Count())
 	}
 
-	_, _ = sm.NewSession(cfg, home)
+	managedSession(t, sm, cfg, home)
 	if sm.Count() != 2 {
 		t.Fatalf("expected 2, got %d", sm.Count())
 	}
@@ -287,10 +295,7 @@ func TestResumedSessionOrchestrators(t *testing.T) {
 	cfg := testConfig()
 	home := t.TempDir()
 
-	info, err := sm.NewSession(cfg, home)
-	if err != nil {
-		t.Fatalf("NewSession failed: %v", err)
-	}
+	info := managedSession(t, sm, cfg, home)
 	sess := info.Session
 
 	// Manually clear the orchestrators map to simulate a resume path
