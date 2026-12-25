@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,10 +18,10 @@ import (
 
 	"crude/internal/buildinfo"
 	"crude/internal/retry"
+	"crude/internal/sqlitedriver"
 	"crude/workspace/fileio"
 
 	"golang.org/x/sync/semaphore"
-	"modernc.org/sqlite"
 )
 
 // ID returns the stable 16-hex workspace folder name for a project
@@ -433,8 +432,8 @@ func readWorkspaceMetaUnlocked(ctx context.Context, dbPath string) *Info {
 func workspaceMetaRow(ctx context.Context, db *sql.DB, query string, dest ...any) error {
 	for attempt := 1; ; attempt++ {
 		err := db.QueryRowContext(ctx, query).Scan(dest...)
-		var locked *sqlite.Error
-		if !errors.As(err, &locked) || locked.Code()&0xff != 5 && locked.Code()&0xff != 6 {
+		code, ok := sqlitedriver.ErrorCode(err)
+		if !ok || code&0xff != 5 && code&0xff != 6 {
 			return err
 		}
 		if err := retry.Wait(ctx, retry.Exponential(attempt, 2*time.Millisecond, 10*time.Millisecond)); err != nil {

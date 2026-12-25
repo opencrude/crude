@@ -168,6 +168,10 @@ type activityFilterField struct {
 	field *ui.FilterField
 }
 
+// TextEditor is the search text: clipboard commands and the keyboard of a
+// phone act on it.
+func (f *activityFilterField) TextEditor() ui.TextClipboardTarget { return f.field.TextEditor() }
+
 func (f *activityFilterField) SetPrompt(value string) { f.field.SetPrompt(value) }
 func (f *activityFilterField) SetPromptPlacement(value ui.PromptPlacement) {
 	f.field.SetPromptPlacement(value)

@@ -362,8 +362,8 @@ func TestThoughtCopyAnchorsKeepTheirFragmentAcrossReflowAndAppend(t *testing.T) 
 	}
 	for _, width := range []int{40, 100} {
 		next := render(source+" More evidence.", width)
-		y, x, ok := LocateAnchor(next, anchor)
-		if !ok {
+		_, y, x, state := anchor.Follow(next)
+		if state != AnchorFound {
 			t.Fatal("append or reflow lost an unchanged selected prefix")
 		}
 		got, ok := AnchorAt(next, y, x, false)
@@ -371,7 +371,7 @@ func TestThoughtCopyAnchorsKeepTheirFragmentAcrossReflowAndAppend(t *testing.T) 
 			t.Fatalf("anchor moved to another paragraph: %+v", got)
 		}
 	}
-	if _, _, ok := LocateAnchor(render(paragraph+"\n\nChanged evidence.", 80), anchor); ok {
+	if _, _, _, state := anchor.Follow(render(paragraph+"\n\nChanged evidence.", 80)); state != AnchorGone {
 		t.Fatal("changed source retained the old selection")
 	}
 }

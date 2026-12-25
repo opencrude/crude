@@ -148,6 +148,11 @@ const z = class K {
     A === this._cols && B === this._rows || (this._cols = A, this._rows = B, this.exports.ghostty_terminal_resize(this.handle, A, B), this.invalidateBuffers(), this.initCellPool());
   }
   free() {
+    if (this.graphemeBufferPtr) {
+      this.exports.ghostty_wasm_free_u8_array(this.graphemeBufferPtr, 16 * 4);
+      this.graphemeBufferPtr = 0;
+      this.graphemeBuffer = this.graphemeViews = null;
+    }
     this.viewportBufferPtr && (this.exports.ghostty_wasm_free_u8_array(this.viewportBufferPtr, this.viewportBufferSize), this.viewportBufferPtr = 0), this.exports.ghostty_terminal_free(this.handle);
   }
   // ==========================================================================
@@ -400,7 +405,7 @@ const z = class K {
    * (Hindi, emoji with ZWJ, etc.) it returns multiple codepoints.
    * @returns Array of codepoints, or null on error
    */
-  getGrapheme(A, B) {
+  getGrapheme(A, B, borrow = false) {
     this.graphemeBuffer || (this.graphemeBufferPtr = this.exports.ghostty_wasm_alloc_u8_array(16 * 4), this.graphemeBuffer = new Uint32Array(this.memory.buffer, this.graphemeBufferPtr, 16));
     const g = this.exports.ghostty_render_state_get_grapheme(
       this.handle,
@@ -411,6 +416,15 @@ const z = class K {
     );
     if (g < 0)
       return null;
+    // Crude: Kitty reads the marks immediately, before the next lookup.
+    // Reuse a view for each length and refresh it when Wasm memory grows.
+    if (borrow) {
+      if (this.graphemeBuffer.buffer !== this.memory.buffer) {
+        this.graphemeBuffer = new Uint32Array(this.memory.buffer, this.graphemeBufferPtr, 16);
+        this.graphemeViews = null;
+      }
+      return (this.graphemeViews ??= [])[g] ??= this.graphemeBuffer.subarray(0, g);
+    }
     const E = new Uint32Array(this.memory.buffer, this.graphemeBufferPtr, g);
     return Array.from(E);
   }
@@ -1405,11 +1419,25 @@ class $ {
   // ==========================================================================
   // Main Rendering
   // ==========================================================================
+  // Crude: a strip above the canvas makes some text invisible. Keep the
+  // parser, backgrounds, and all exposed cells current. Restore the whole
+  // canvas synchronously before the strip or any hole in it moves away.
+  setCover(term, area, holes = []) {
+    const old = this.cover;
+    this.cover = null;
+    if (old) this.render(term, true);
+    if (area) this.cover = { term, area, holes, cols: term.cols, rows: term.rows };
+    return !!old;
+  }
   /**
    * Render the terminal buffer to canvas
    */
   render(A, B = !1, g = 0, E, C = 1) {
     var U;
+    if (this.cover && (A !== this.cover.term || A.cols !== this.cover.cols || A.rows !== this.cover.rows)) {
+      this.cover = null;
+      B = true;
+    }
     this.currentBuffer = A;
     const I = A.getCursor(), D = A.getDimensions(), i = E ? E.getScrollbackLength() : 0;
     (U = A.needsFullRedraw) != null && U.call(A) && (B = !0), (this.canvas.width !== this.devicePixels(D.cols * this.metrics.width) || this.canvas.height !== this.devicePixels(D.rows * this.metrics.height)) && (this.resize(D.cols, D.rows), B = !0), g !== this.lastViewportY && (B = !0, this.lastViewportY = g);
@@ -1507,6 +1535,9 @@ class $ {
     for (const [t, c] of T)
       this.renderLineText(t, c);
     l && (u || G.has(I.y)) && this.renderCursor(I.x, I.y), E && C > 0 && this.renderScrollbar(g, i, D.rows, C), this.lastCursorPosition = { x: I.x, y: I.y }, A.clearDirty();
+    // Crude: the synchronous image pass borrows this frame's cells and
+    // exact redraw set. On scrollback the visible rows are not V.
+    if (this.drawnRows) this.frame = !g && V ? { buffer: A, cells: V, rows: G } : null;
     // Crude: report whether any row changed, so the terminal can fire
     // onRender.
     return this.drawnRows > 0;
@@ -1538,13 +1569,21 @@ class $ {
   }
   renderLineText(A, B) {
     this.drawPills(A, B * this.metrics.height);
+    // Leave a margin for wide glyphs and text that reaches into another row.
+    const cover = this.cover;
+    const inside = cover && B > cover.area.top && B < cover.area.bottom - 1 &&
+      !cover.holes.some(box => B >= box.top - 1 && B <= box.bottom && box.left < cover.area.right - 2 && box.right > cover.area.left + 1);
     let lead = null;
     for (let C = 0; C < A.length; C++) {
       const I = A[C];
+      // Crude: the image layer owns Kitty's marks. Skip glyph work before
+      // it can read the grapheme, set a font or apply text decorations.
+      if (I.codepoint === 0x10eeee) continue;
       if (I.codepoint >= 0x10f100 && I.codepoint <= 0x10f2ff) {
         lead = this.leadOf(I, C);
         continue;
       }
+      if (inside && C > cover.area.left && C < cover.area.right - 2) continue;
       this.lead = lead && C <= lead.end && I.codepoint < 0x10f000 && I.bg_r === lead.r && I.bg_g === lead.g && I.bg_b === lead.b ? lead.shift : 0;
       // Crude: a large icon mark (U+10F010-U+10F01F) after a glyph means
       // the page draws that glyph large over both cells; draw neither.
@@ -1659,10 +1698,8 @@ class $ {
    */
   drawShape(A, x, y, w) {
     const cp = A.codepoint;
-    // A large icon mark, or a Kitty image placeholder with its row and column
-    // marks: the page draws both over the terminal. Drawing the placeholder
-    // here would leave boxes and combining marks around the picture.
-    if (cp >= 0x10f010 && cp <= 0x10f2ff || cp === 0x10eeee) return !0;
+    // The page draws the large icons over the terminal.
+    if (cp >= 0x10f010 && cp <= 0x10f2ff) return !0;
     if (!(cp >= 0x2500 && cp <= 0x259f) && cp !== 0x25d6 && cp !== 0x25d7 && !(cp >= 0x10f000 && cp <= 0x10f003) && cp !== 0x10f006) return !1;
     if (A.grapheme_len > 0) return !1;
     const ctx = this.ctx, h = this.metrics.height, r = this.devicePixelRatio || 1;

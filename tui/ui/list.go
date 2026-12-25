@@ -507,6 +507,7 @@ func (l *List) Layout(ctx LayoutContext, r Rect) {
 		l.syncScrollGeometry()
 	} else {
 		l.scroll.SetViewport(r.H / l.stride())
+		l.scroll.SetStep(l.stride())
 	}
 }
 
@@ -526,6 +527,7 @@ func (l *List) syncScrollGeometry() {
 	height := l.Bounds().H
 	viewport := l.scrollableHeight(height)
 	stride := l.stride()
+	l.scroll.SetStep(stride)
 	SyncScrollModel(l.scroll, len(l.items)-(height-viewport)/stride, viewport/stride, l.scroll.Offset())
 }
 
@@ -953,8 +955,7 @@ func (l *List) handleRow(ctx EventContext, evt Event) EventResult {
 			}
 		}
 	case EventMouseWheel:
-		step := l.scroll.wheelStep()
-		l.scroll.ScrollBy(min(step, max(-step, l.wheel.Items(evt, l.stride()))))
+		l.scroll.wheelBy(l.wheel.Items(evt, l.stride()))
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	}
 	return EventResult{}

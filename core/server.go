@@ -147,7 +147,7 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 		}
 		return nil, nil, nil
 	}
-	welcome := coreprotocol.Welcome{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, CoreBuildID: runtime.buildID(), CoreStartedAt: runtime.startedAt()}
+	welcome := coreprotocol.Welcome{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, CoreBuildID: runtime.buildID(), CoreStartedAt: runtime.startedAt(), CoreTime: time.Now()}
 	refuse := func(code, message string) (*Connection, corewire.Stream, error) {
 		welcome.Fault = &coreprotocol.Fault{Code: code, Message: message}
 		_ = send(control, &welcome)

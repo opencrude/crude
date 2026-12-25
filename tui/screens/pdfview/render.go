@@ -25,16 +25,18 @@ type Msg struct {
 	owner *Screen
 	doc   *pdfdoc.Document // the document the result is from
 
-	tile     *tile
-	measured *measureResult
-	outline  *outlineResult
-	label    *labelResult
-	text     *pageText
-	opened   *openResult
-	found    *searchBatch
-	followed *followed
-	palette  *inkPictureResult
-	frame    uint64 // animation step, when not zero
+	tile      *tile
+	measured  *measureResult
+	outline   *outlineResult
+	label     *labelResult
+	text      *pageText
+	opened    *openResult
+	refreshed *refreshResult
+	found     *searchBatch
+	followed  *followed
+	palette   *inkPictureResult
+	frame     uint64 // animation step, when not zero
+	job       any    // the key of the job that this answers
 }
 
 // markKind is what a highlight shows.
@@ -76,7 +78,7 @@ type tile struct {
 // tilePixels is immutable after publication. A worker can reuse a finished
 // band without holding a reference to any of the previous selection's peers.
 type tilePixels struct {
-	markers []string
+	markers rendering.ImagePlaceholders
 	stride  int
 	image   *tea.TerminalImage
 	pixels  *image.RGBA
@@ -148,9 +150,12 @@ type renderer struct {
 	ctx   context.Context
 	stop  context.CancelFunc
 
-	mu             sync.Mutex
-	queue          []job
-	running        map[any]*job
+	mu      sync.Mutex
+	queue   []job
+	running map[any]*job
+	// posted are the answers on their way to the view. A view that draws
+	// frames meanwhile still lacks them, and must not ask again.
+	posted         map[any]bool
 	workers        int
 	outlineStarted bool
 	library        *Library
@@ -160,7 +165,7 @@ type renderer struct {
 func newRenderer(owner *Screen, doc *pdfdoc.Document, post func(tea.Msg), content string) *renderer {
 	ctx, stop := context.WithCancel(context.Background())
 	return &renderer{owner: owner, doc: doc, post: post, ctx: ctx, stop: stop,
-		running: make(map[any]*job), library: owner.library, content: content}
+		running: make(map[any]*job), posted: make(map[any]bool), library: owner.library, content: content}
 }
 
 // close cancels the queued and in-flight work of this document.
@@ -204,6 +209,9 @@ func (r *renderer) want(jobs []job) {
 			continue
 		}
 		key := j.key()
+		if r.posted[key] {
+			continue
+		}
 		if active, ok := r.running[key]; !ok {
 			r.running[key] = nil // queued, not yet assigned to a worker
 			r.queue = append(r.queue, j)
@@ -245,7 +253,8 @@ func (r *renderer) next() (*job, context.Context) {
 	return &j, ctx
 }
 
-func (r *renderer) done(j *job) bool {
+// done ends a job. An answer goes to the view, unless nobody wants it now.
+func (r *renderer) done(j *job, answer *Msg) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j.cancel()
@@ -254,7 +263,22 @@ func (r *renderer) done(j *job) bool {
 		return false
 	}
 	delete(r.running, key)
+	if *answer == (Msg{}) || r.ctx.Err() != nil {
+		return false
+	}
+	answer.job = key
+	r.posted[key] = true
 	return true
+}
+
+// took says that the view has an answer. It can ask the same again.
+func (r *renderer) took(key any) {
+	if r == nil || key == nil {
+		return
+	}
+	r.mu.Lock()
+	delete(r.posted, key)
+	r.mu.Unlock()
 }
 
 func (r *renderer) work() {
@@ -276,9 +300,11 @@ func (r *renderer) work() {
 				msg = Msg{owner: r.owner, doc: r.doc, tile: t}
 			}
 		} else {
-			msg = Msg{owner: r.owner, doc: r.doc, text: r.readText(j.text.page)}
+			if text := r.readText(j.text.page); text != nil {
+				msg = Msg{owner: r.owner, doc: r.doc, text: text}
+			}
 		}
-		if r.done(j) && (msg.tile != nil || msg.text != nil || msg.measured != nil || msg.outline != nil) && r.ctx.Err() == nil {
+		if r.done(j, &msg) {
 			r.post(msg)
 		}
 	}
@@ -361,20 +387,9 @@ func (r *raster) prepare(ctx context.Context, protocol tea.ImageProtocol, cells 
 	}
 	pic := tilePixels{image: resource, pixels: r.pixels, stride: cells.X}
 	if resource != nil {
-		pic.markers = placeholders(resource, cells)
+		pic.markers = rendering.NewImagePlaceholders(resource.ID(), cells.X, cells.Y)
 	}
 	return pic, nil
-}
-
-// placeholders has the text of the cells that show a picture.
-func placeholders(resource *tea.TerminalImage, cells image.Point) []string {
-	markers := make([]string, cells.X*cells.Y)
-	for row := range cells.Y {
-		for col := range cells.X {
-			markers[row*cells.X+col] = rendering.ImagePlaceholder(resource.ID(), row, col)
-		}
-	}
-	return markers
 }
 
 // maxWholeDrawing is the largest drawing kept in one piece for every tile.

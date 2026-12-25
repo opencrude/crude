@@ -166,7 +166,9 @@ func (m *App) finishTreeControl(done shellControlDoneMsg, c treeControlCompletio
 		return m.failShellControl(done.request, control.OperationFailed, "unexpected directory completion")
 	}
 	if result.latest == nil || result.result.Generation != result.latest() {
-		return m.failShellControl(done.request, control.Stale, "directory changed while loading")
+		// A refresh of the same folder overtook this read. Read it again.
+		c.directories = append([]string{result.result.Path}, c.directories...)
+		return m.continueTreeReveal(done.request, c)
 	}
 	if result.result.Err != nil {
 		m.applyClientTreeDirectory(result)

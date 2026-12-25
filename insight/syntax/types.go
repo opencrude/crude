@@ -18,6 +18,9 @@ const (
 
 var (
 	ErrUnsupported = errors.New("syntax language is not bundled")
+	// ErrNoParser reports a build without the C parsers, such as the browser
+	// shell. The core still parses its documents.
+	ErrNoParser    = errors.New("syntax parsers are not in this build")
 	ErrClosed      = errors.New("syntax session is closed")
 	ErrRevision    = errors.New("syntax revision is not newer than the accepted source")
 	ErrLimit       = errors.New("syntax analysis limit exceeded")

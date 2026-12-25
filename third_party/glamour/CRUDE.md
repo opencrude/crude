@@ -80,3 +80,8 @@ run its tests. Keep golden-test dependencies here, not in the root module.
 An image embedded as a `data:` URI renders as its description only, without
 the payload or a hyperlink to it. Crude shows such images natively where the
 reader supports them.
+
+The `GOOS=js` build replaces `text/template` in `formatToken` with a plain
+substitution of `{{.text}}`, the only field the bundled styles use. The
+template package makes the linker keep every exported method, which made the
+browser shell more than twice as large.

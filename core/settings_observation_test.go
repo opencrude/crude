@@ -55,7 +55,7 @@ func TestCapabilityObservationDoesNotWaitForSettingsWriter(t *testing.T) {
 	}
 	for i, method := range []string{coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot} {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		payload := emptyPayload
+		payload := mustTestPayload(coreprotocol.CapabilityRuntimeRequest{})
 		if method == coreprotocol.CapabilitySnapshot {
 			payload = mustTestPayload(coreprotocol.CapabilityActionRequest{})
 		}
@@ -63,6 +63,21 @@ func TestCapabilityObservationDoesNotWaitForSettingsWriter(t *testing.T) {
 		cancel()
 		if result.Error != nil {
 			t.Fatalf("passive %s blocked behind writer: %v", method, result.Error)
+		}
+		if method != coreprotocol.CapabilityRuntime {
+			continue
+		}
+		// A shell that looks again gets a few bytes while nothing changed.
+		var seen, again coreprotocol.CapabilityResult
+		if err := coreprotocol.Decode(result.Payload, &seen); err != nil || seen.Digest == "" || seen.Unchanged {
+			t.Fatalf("first observation: digest %q unchanged %v: %v", seen.Digest, seen.Unchanged, err)
+		}
+		result = client.Call(t.Context(), coreprotocol.Request{ID: "again", Owner: client.Owner, WorkspaceID: attached.WorkspaceID, Method: method, Payload: mustTestPayload(coreprotocol.CapabilityRuntimeRequest{Known: seen.Digest})})
+		if result.Error != nil {
+			t.Fatal(result.Error)
+		}
+		if err := coreprotocol.Decode(result.Payload, &again); err != nil || !again.Unchanged || again.Digest != seen.Digest || len(again.Snapshot.Entries) != 0 {
+			t.Fatalf("second observation was sent again: %+v: %v", again, err)
 		}
 	}
 }

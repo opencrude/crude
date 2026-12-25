@@ -16,6 +16,23 @@ import (
 // Run forces the caller's known demuxer. Arguments must be generated locally,
 // never supplied by a model or a file. No filenames or network protocols.
 func Run(ctx context.Context, probe bool, format string, data []byte, limit int, options ...string) ([]byte, error) {
+	return run(ctx, probe, clipMemory, clipPixels, format, data, limit, options...)
+}
+
+// One allocation holds a whole decoded frame. A phone photo has up to 50
+// megapixels, far more than a video frame.
+const (
+	clipMemory, clipPixels       = 64 << 20, 32 << 20
+	pictureMemory, picturePixels = 512 << 20, 100_000_000
+)
+
+// PNG converts the first picture in data to PNG.
+func PNG(ctx context.Context, format string, data []byte, limit int) ([]byte, error) {
+	return run(ctx, false, pictureMemory, picturePixels, format, data, limit,
+		"-map", "0:v:0", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1")
+}
+
+func run(ctx context.Context, probe bool, memory, pixels int, format string, data []byte, limit int, options ...string) ([]byte, error) {
 	name := "ffmpeg"
 	if probe {
 		name = "ffprobe"
@@ -26,7 +43,7 @@ func Run(ctx context.Context, probe bool, format string, data []byte, limit int,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	args := []string{"-hide_banner", "-loglevel", "error", "-max_alloc", "67108864", "-max_pixels", "33554432", "-threads", "1", "-protocol_whitelist", "cache,pipe", "-read_ahead_limit", "67108864", "-f", format}
+	args := []string{"-hide_banner", "-loglevel", "error", "-max_alloc", strconv.Itoa(memory), "-max_pixels", strconv.Itoa(pixels), "-threads", "1", "-protocol_whitelist", "cache,pipe", "-read_ahead_limit", "67108864", "-f", format}
 	// Image pipes such as EXR cannot discover EOF by seeking on stdin.
 	if strings.HasSuffix(format, "_pipe") {
 		args = append(args, "-frame_size", strconv.Itoa(len(data)))

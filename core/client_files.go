@@ -79,7 +79,7 @@ func browseClientDirectory(ctx context.Context, root, path string, external bool
 func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
 	switch request.Method {
 	case coreprotocol.ClientFilesBrowse, coreprotocol.ClientFilesBrowseExternal, coreprotocol.ClientFilesCatalogExternal, coreprotocol.ClientFilesReadExternal, coreprotocol.ClientFilesResolve,
-		coreprotocol.ClientFilesReadRange, coreprotocol.ClientFilesSplice:
+		coreprotocol.ClientFilesReadRange, coreprotocol.ClientFilesSplice, coreprotocol.ClientFilesPDF:
 	default:
 		return nil, false
 	}
@@ -131,6 +131,12 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 				return rpccall.Fault(request, "invalid_request", err.Error())
 			}
 			value, err = wired(readFileRange(ctx, root, in))
+		case coreprotocol.ClientFilesPDF:
+			var in coreprotocol.PDFRequest
+			if err := rpccall.DecodeRequest(request, &in); err != nil {
+				return rpccall.Fault(request, "invalid_request", err.Error())
+			}
+			value, err = wired(a.runtime.readPDF(ctx, root, in))
 		case coreprotocol.ClientFilesSplice:
 			var in coreprotocol.FileSpliceRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {

@@ -454,8 +454,35 @@ func (w *Workspace) MarkBoardRead(ctx context.Context, through int64) error {
 // ---- Capabilities ---------------------------------------------------------
 
 func (w *Workspace) CapabilityRuntimeSnapshot(ctx context.Context) (captypes.Snapshot, error) {
-	result, err := w.rpc().CapabilityRuntimeSnapshot(ctx)
-	return editableCapabilitySnapshot(result), err
+	w.capabilities.mu.Lock()
+	digest, known := w.capabilities.digest, w.capabilities.body
+	w.capabilities.mu.Unlock()
+	result, err := w.rpc().CapabilityRuntimeSnapshot(ctx, digest)
+	if err != nil {
+		return captypes.Snapshot{}, err
+	}
+	if result.Unchanged {
+		// Every caller gets its own copy: an editor changes it in place.
+		result = coreprotocol.CapabilityResult{}
+		err = coreprotocol.Decode(known, &result)
+		return editableCapabilitySnapshot(result), err
+	}
+	body, err := coreprotocol.Marshal(&result)
+	if err != nil {
+		return captypes.Snapshot{}, err
+	}
+	w.capabilities.mu.Lock()
+	w.capabilities.digest, w.capabilities.body = result.Digest, body
+	w.capabilities.mu.Unlock()
+	return editableCapabilitySnapshot(result), nil
+}
+
+// capabilityObservation is the last runtime observation. The core sends it
+// again only when it changed.
+type capabilityObservation struct {
+	mu     sync.Mutex
+	digest string
+	body   []byte
 }
 
 func (w *Workspace) CapabilitySnapshot(ctx context.Context) (captypes.Snapshot, error) {

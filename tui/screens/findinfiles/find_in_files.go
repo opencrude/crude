@@ -939,6 +939,10 @@ type findQuery struct {
 	owner *Screen
 }
 
+// TextEditor is the text of the field: clipboard commands and the keyboard of a
+// phone act on it.
+func (q *findQuery) TextEditor() ui.TextClipboardTarget { return ui.TextClipboardTargetIn(q.field) }
+
 func (q *findQuery) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return q.field.Measure(ctx, cs)
 }
@@ -1033,6 +1037,10 @@ type replaceQuery struct {
 	field *ui.TextField
 	owner *Screen
 }
+
+// TextEditor is the text of the field: clipboard commands and the keyboard of a
+// phone act on it.
+func (q *replaceQuery) TextEditor() ui.TextClipboardTarget { return ui.TextClipboardTargetIn(q.field) }
 
 func (q *replaceQuery) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return q.field.Measure(ctx, cs)

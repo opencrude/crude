@@ -12,6 +12,7 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/imagepreview"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -154,7 +155,7 @@ func drawInkPicture(ctx context.Context, look inkLook, svg string) *inkPictureRe
 	if resource == nil {
 		return out
 	}
-	out.pixels = &tilePixels{image: resource, pixels: &image.RGBA{Rect: image.Rectangle{Max: size}}, stride: cells.X, markers: placeholders(resource, cells)}
+	out.pixels = &tilePixels{image: resource, pixels: &image.RGBA{Rect: image.Rectangle{Max: size}}, stride: cells.X, markers: rendering.NewImagePlaceholders(resource.ID(), cells.X, cells.Y)}
 	return out
 }
 

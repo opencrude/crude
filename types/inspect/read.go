@@ -18,9 +18,11 @@ const (
 	DefaultBytes        = 16 << 10
 	MaxBytes            = 48 << 10 // leave room for the semantic control envelope
 	maxObservationBytes = 4 << 20
-	maxRetainedBytes    = 16 << 20
-	maxSnapshots        = 16
-	maxOwnerSnapshots   = 4
+	maxRetainedBytes    = 32 << 20
+	maxSnapshots        = 64
+	// An agent asks several questions at once and then reads on in each.
+	maxOwnerSnapshots = 16
+	maxCollecting     = 4
 	// Agents read pages between other work. A short window turned ordinary
 	// paging into repeated full re-reads.
 	retention = 10 * time.Minute
@@ -99,7 +101,7 @@ type Store struct {
 	mu         sync.Mutex
 	items      map[string]saved
 	bytes      int
-	collecting int
+	collecting chan struct{}
 }
 
 func (s *Store) Read(ctx context.Context, owner string, request Request, collect func(context.Context) (Observation, error)) (Page, error) {
@@ -148,14 +150,20 @@ func (s *Store) Read(ctx context.Context, owner string, request Request, collect
 		if collect == nil {
 			return Page{}, errors.New("inspection collector unavailable")
 		}
+		// A few reads run at a time. The others wait their turn: a refusal would
+		// only make the reader send the same request again.
 		s.mu.Lock()
-		if s.collecting >= 4 {
-			s.mu.Unlock()
-			return Page{}, errors.New("inspection collection capacity occupied; retry a narrower read after current requests finish")
+		if s.collecting == nil {
+			s.collecting = make(chan struct{}, maxCollecting)
 		}
-		s.collecting++
+		turn := s.collecting
 		s.mu.Unlock()
-		defer func() { s.mu.Lock(); s.collecting--; s.mu.Unlock() }()
+		select {
+		case turn <- struct{}{}:
+			defer func() { <-turn }()
+		case <-ctx.Done():
+			return Page{}, ctx.Err()
+		}
 		observation, err := collect(ctx)
 		if err != nil {
 			return Page{}, err

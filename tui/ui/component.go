@@ -196,11 +196,20 @@ type LayoutContext struct {
 	// Touch means a finger points (Host.SetCoarsePointer). Keyboard hint
 	// rows take no room then: a finger has no shortcut keys.
 	Touch bool
+	// Viewer means that the page of a browser shows this. It moves content by
+	// pixels and draws the scroll position itself (Host.SetViewer).
+	Viewer bool
 }
 
 // Phone reports the phone layout: a finger on a compact screen. Every screen
 // asks it, so they all change together.
 func (ctx LayoutContext) Phone() bool { return ctx.Touch && ctx.Compact }
+
+// Undocked is the context for a control that is not on the margin of a panel.
+func (ctx LayoutContext) Undocked() LayoutContext {
+	ctx.DockInset = 0
+	return ctx
+}
 
 // DockRule gives a panel-wide separator its offset and full width.
 func (ctx LayoutContext) DockRule(width int) (int, int) {

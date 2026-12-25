@@ -37,7 +37,7 @@ func (r *Renderer) disclosureState(msg *conversation.ChatMessage) DisclosureStat
 		}
 		return DisclosureCollapsed
 	}
-	if r.search.foundBody(msg.InternalID) {
+	if r.search.foundBody(msg.InternalID) || r.selected.open[msg.InternalID] {
 		return DisclosureExpanded
 	}
 	return r.defaultDisclosure(msg)

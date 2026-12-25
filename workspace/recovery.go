@@ -26,7 +26,7 @@ func (w *Workspace) PrepareCancelAgentRecovery(agentID, incidentID string, gener
 	return nil
 }
 
-func (w *Workspace) hydrateRecoveryViews(views []conversation.Message, owner *Session) []conversation.Message {
+func (w *Workspace) hydrateRecoveryViews(views []conversation.Message, owner *Session, span chatSpan) []conversation.Message {
 	if owner == nil || owner.DB == nil {
 		return views
 	}
@@ -35,7 +35,25 @@ func (w *Workspace) hydrateRecoveryViews(views []conversation.Message, owner *Se
 		w.Logger.Warn("RECOVERY", "hydrate_failed", "error", err.Error())
 		return views
 	}
-	return transcript.MergeRecoveryRows(views, records)
+	return transcript.MergeRecoveryRows(views, recoveriesOf(views, records, span))
+}
+
+// recoveriesOf returns the incidents of a page: those of its time and those
+// that one of its rows shows. The page that opens also has each incident that
+// can still need the user, however old it is.
+func recoveriesOf(views []conversation.Message, records []recovery.Status, span chatSpan) []recovery.Status {
+	shown := make(map[string]bool, len(views))
+	for _, view := range views {
+		shown[view.InternalID] = true
+	}
+	var out []recovery.Status
+	for _, record := range records {
+		open := span.until.IsZero() && !record.State.Settled()
+		if open || shown[record.ID] || span.holds(transcript.RecoveryMessage(record).Time) {
+			out = append(out, record)
+		}
+	}
+	return out
 }
 
 func recoveryPhase(status recovery.Status) (statuscenter.AgentPhase, bool) {

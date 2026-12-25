@@ -77,6 +77,7 @@ type Client struct {
 	coreBuildID   string
 	coreVersion   string
 	coreStarted   time.Time
+	clockAhead    time.Duration
 	carrierChange chan struct{} // cancellation-aware carrier ownership gate
 	lifetime      context.Context
 	cancel        context.CancelFunc
@@ -289,7 +290,7 @@ func dialSession(ctx context.Context, dial Dialer, clientID, device string) (*Cl
 	}
 	lifetime, lifetimeCancel := context.WithCancel(context.Background())
 	c := &Client{dial: dial, lifetime: lifetime, cancel: lifetimeCancel, clientID: clientID, device: device, carrierChange: make(chan struct{}, 1), owner: welcome.Owner, resume: coreprotocol.SessionResume{SessionID: welcome.SessionID, Secret: welcome.Secret}, grace: welcome.Grace, resumeAttempt: attempt, localHost: welcome.LocalHost,
-		coreBuildID: welcome.CoreBuildID, coreVersion: welcome.CoreVersion, coreStarted: welcome.CoreStartedAt,
+		coreBuildID: welcome.CoreBuildID, coreVersion: welcome.CoreVersion, coreStarted: welcome.CoreStartedAt, clockAhead: clockAhead(welcome.CoreTime),
 		carrier: conn, control: control, done: make(chan struct{}), stopped: make(chan struct{}), controlEnded: make(chan struct{}, 1),
 		privateEffects: make(chan PrivateEffect), privateWake: make(chan struct{}, 1), controls: make(chan coreprotocol.ControlEnvelope, coreprotocol.ControlMaxOutstanding),
 		controlReceived: make(map[string]*receivedControl), hosts: newHostInbox(),
@@ -647,7 +648,9 @@ func (c *Client) reconnect() (corewire.Conn, corewire.Stream, error) {
 			}
 			_ = conn.Close()
 			var fault *coreprotocol.Fault
-			if errors.As(err, &fault) && fault.Code == "session_gone" || err == nil {
+			// A core of another build is a new process. It holds no session of
+			// the old one.
+			if errors.As(err, &fault) && fault.Code == "session_gone" || err == nil || coreprotocol.OtherBuild(err) {
 				return nil, nil, ErrSessionLost
 			}
 		} else {
@@ -678,6 +681,17 @@ func (c *Client) CoreVersion() string { return c.coreVersion }
 // CoreStartedAt is when the attached core process started, as reported at
 // this session's handshake; zero when the core did not report it.
 func (c *Client) CoreStartedAt() time.Time { return c.coreStarted }
+
+// ClockAhead is how far the core's clock is ahead of this computer's clock,
+// as the handshake measured it.
+func (c *Client) ClockAhead() time.Duration { return c.clockAhead }
+
+func clockAhead(core time.Time) time.Duration {
+	if core.IsZero() {
+		return 0
+	}
+	return core.Sub(time.Now().Round(0))
+}
 
 func randomID() string {
 	var id [16]byte
@@ -945,6 +959,12 @@ func (c *Client) admitStream() error {
 // change it resubscribes from the last applied sequence. An error from
 // handle ends the subscription.
 func (c *Client) Subscribe(ctx context.Context, workspaceID, topic, key string, handle func(header coreprotocol.TopicHeader, body []byte) error) *Subscription {
+	return c.SubscribeAfter(ctx, workspaceID, topic, key, 0, handle)
+}
+
+// SubscribeAfter follows a topic after a publication that the caller has
+// applied. The core sends a new snapshot when it no longer holds what follows.
+func (c *Client) SubscribeAfter(ctx context.Context, workspaceID, topic, key string, since uint64, handle func(header coreprotocol.TopicHeader, body []byte) error) *Subscription {
 	ctx, cancel := context.WithCancel(ctx)
 	sub := &Subscription{cancel: cancel, done: make(chan struct{})}
 	if c.admitStream() != nil {
@@ -956,7 +976,6 @@ func (c *Client) Subscribe(ctx context.Context, workspaceID, topic, key string, 
 		defer c.wg.Done()
 		defer close(sub.done)
 		defer cancel()
-		var since uint64
 		for {
 			conn, err := c.current(ctx)
 			if err != nil {

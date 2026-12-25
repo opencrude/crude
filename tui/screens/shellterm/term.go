@@ -60,6 +60,7 @@ type Screen struct {
 	resizeCols, resizeRows int // last requested size, independent of delayed PTY frames
 	scroll                 *ui.ScrollModel
 	scrollbar              *ui.ScrollbarControl
+	layoutCtx              ui.LayoutContext // of the last Layout
 
 	// readOnly presents a mirror (a background command's output): it scrolls,
 	// selects and copies like a terminal but never sends input or asks for
@@ -531,7 +532,9 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: h})
 }
 
-func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
+// Layout places the terminal and its scrollbar.
+func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	s.layoutCtx = ctx
 	s.SetBounds(r)
 	s.requestResize()
 	s.requestRows()
@@ -578,7 +581,7 @@ func (s *Screen) syncScrollbackScrollbar() bool {
 	offset, total, visible := s.view.Scrollbar()
 	ui.SyncScrollModel(s.scroll, total, visible, offset)
 	s.scrollbar.SetScroll(s.scroll)
-	s.scrollbar.Layout(ui.LayoutContext{}, ui.Rect{X: max(0, s.Bounds().W-ui.ScrollbarWidth), W: ui.ScrollbarWidth, H: s.Bounds().H})
+	s.scrollbar.Layout(s.layoutCtx.Undocked(), ui.Rect{X: max(0, s.Bounds().W-ui.ScrollbarWidth), W: ui.ScrollbarWidth, H: s.Bounds().H})
 	return total > visible && (!s.view.Pinned() || s.scrollbar.IsDragging())
 }
 

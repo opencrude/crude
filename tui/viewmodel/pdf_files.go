@@ -71,7 +71,18 @@ func (m *App) pdfOpener(path string) pdfview.Opener {
 	files, remote := m.ws.(shellport.ClientFiles)
 	readFiles, external := paneReadAuthority(files, remote, m.ws.RootPath(), path)
 	ranges, ranged := m.ws.(shellport.LargeFiles)
+	pages, drawn := m.ws.(shellport.PDFPages)
 	switch {
+	case remote && drawn && pdfdoc.Remote:
+		return func(context.Context) (pdfdoc.Source, func(), error) {
+			return pdfdoc.NewRemoteSource(func(ctx context.Context, question []byte) ([]byte, []byte, error) {
+				got, err := pages.ReadPDF(ctx, coreprotocol.PDFRequest{Path: path, External: external, Question: question})
+				if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok && fault.Code == coreprotocol.FaultFileChanged {
+					return nil, nil, pdfdoc.ErrChanged
+				}
+				return got.Answer, got.Picture, err
+			}), nil, nil
+		}
 	case remote && ranged:
 		return func(ctx context.Context) (pdfdoc.Source, func(), error) {
 			src, err := pdfdoc.NewRangeSource(ctx, coreRangeReader(ranges, path, external))
@@ -288,7 +299,7 @@ func (m *App) startPDFReload(msg pdfReloadDueMsg) {
 	if view == nil || view.pdf != msg.screen || view.modelReload != msg.seq || !isPDFTab(tab) {
 		return
 	}
-	view.pdf.Reload(m.pdfOpener(tab.Resource.ID))
+	view.pdf.Refresh(m.pdfOpener(tab.Resource.ID))
 }
 
 // schedulePDFReload waits a moment before the reopen, so that one save that

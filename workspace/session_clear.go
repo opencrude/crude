@@ -33,6 +33,30 @@ import (
 const clearPendingPrefix = "session_clear:"
 const incognitoPrefix = "incognito:"
 
+// IncognitoSession finds the session that owns a file below a workspace's
+// sessions folder, and reports whether that session is Incognito.
+func IncognitoSession(ctx context.Context, path string) (id string, hidden bool) {
+	folder, name := filepath.Split(filepath.Clean(path))
+	for folder = filepath.Clean(folder); filepath.Base(folder) != "sessions"; folder = filepath.Dir(folder) {
+		if filepath.Dir(folder) == folder {
+			return "", false
+		}
+		name = filepath.Base(folder)
+	}
+	index := filepath.Join(filepath.Dir(folder), "workspace.db")
+	if info, err := os.Stat(index); err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	id, _, _ = strings.Cut(name, ".db")
+	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(index, "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(1000)"))
+	if err != nil {
+		return id, false
+	}
+	defer db.Close()
+	var found int
+	return id, db.QueryRowContext(ctx, `SELECT 1 FROM workspace_metadata WHERE key=?`, incognitoPrefix+id).Scan(&found) == nil
+}
+
 // PrepareIncognito captures the exact open session. Only a new root can opt in.
 func (w *Workspace) PrepareIncognito(id string, enabled bool) (func(context.Context) error, error) {
 	owner := w.SessionsByID[id]

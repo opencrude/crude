@@ -20,6 +20,9 @@ func (c *Compositor) PresentSurface() uv.Surface {
 	return c.CurrentSurface()
 }
 
+// CurrentBuffer has the cells of CurrentSurface. Read only.
+func (c *Compositor) CurrentBuffer() *surface.CellBuffer { return c.front }
+
 func (c *Compositor) CurrentSurface() uv.Surface {
 	if cap(c.direct.row) < c.width {
 		c.direct.row = make([]uv.Cell, c.width)

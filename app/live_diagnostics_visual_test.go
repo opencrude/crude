@@ -15,6 +15,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"crude/agent/prompthistory"
+	"crude/app/shellstart"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport/remote"
@@ -65,7 +66,7 @@ func startLiveDiagnosticShell(t *testing.T, ctx context.Context, home, project, 
 		if orchID != "" {
 			options = append(options, tui.WithOrchestrator(orchID))
 		}
-		terminal, err := tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, options...)
+		terminal, err := tui.Start(port, shellstart.ProviderPresets(), prompthistory.New(), &appLogger{}, options...)
 		if err != nil {
 			_ = port.Close()
 			t.Fatal(err)
@@ -75,7 +76,7 @@ func startLiveDiagnosticShell(t *testing.T, ctx context.Context, home, project, 
 	} else {
 		// Same production App, input routing, remote control handlers and replica
 		// lifecycle without a physical terminal. Never a fake diagnostic responder.
-		a := viewmodel.NewApp(port, providerPresets())
+		a := viewmodel.NewApp(port, shellstart.ProviderPresets())
 		a.SetPromptHistory(prompthistory.New())
 		if orchID != "" {
 			a.AddOrchestrator(orchID)

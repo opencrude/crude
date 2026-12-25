@@ -3,6 +3,7 @@ package imagepreview
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -230,7 +231,79 @@ func encodePicture(dst *bytes.Buffer, canvas image.Image) error {
 	if p, ok := canvas.(*image.NRGBA); ok && p.Rect.Min == (image.Point{}) && cap(p.Pix) <= 64<<10 {
 		return smallPNG.Encode(dst, p)
 	}
+	if p := paletted(canvas); p != nil {
+		return fastPNG.Encode(dst, p)
+	}
+	if browserEncode(dst, canvas) {
+		return nil
+	}
 	return fastPNG.Encode(dst, canvas)
+}
+
+// paletted returns the same picture with a palette, or nil if it has more than
+// 256 colors. A page of text has fewer. Its PNG needs no filters, which take
+// most of the time of an encoding, and is several times smaller.
+func paletted(canvas image.Image) *image.Paletted {
+	var pix []uint8
+	var stride int
+	switch p := canvas.(type) {
+	case *image.RGBA:
+		pix, stride = p.Pix, p.Stride
+	case *image.NRGBA:
+		pix, stride = p.Pix, p.Stride
+	default:
+		return nil
+	}
+	size := canvas.Bounds().Size()
+	if size.X <= 0 || size.Y <= 0 {
+		return nil
+	}
+	const slots = 1024
+	var colors [slots]uint32
+	var index [slots]int16 // one more than the place in the palette
+	out := &image.Paletted{Pix: make([]uint8, size.X*size.Y), Stride: size.X, Rect: image.Rectangle{Max: size}}
+	var last uint32
+	var place uint8
+	known := false
+	for y := range size.Y {
+		row, to := pix[y*stride:][:4*size.X], out.Pix[y*size.X:][:size.X]
+		for x := range to {
+			pixel := binary.NativeEndian.Uint32(row[4*x:])
+			if pixel != last || !known {
+				slot := pixel * 2654435761 >> 22
+				for index[slot] != 0 && colors[slot] != pixel {
+					slot = (slot + 1) % slots
+				}
+				if index[slot] == 0 {
+					if len(out.Palette) == 256 {
+						return nil
+					}
+					out.Palette = append(out.Palette, canvas.At(canvas.Bounds().Min.X+x, canvas.Bounds().Min.Y+y))
+					colors[slot], index[slot] = pixel, int16(len(out.Palette))
+				}
+				last, place, known = pixel, uint8(index[slot]-1), true
+			}
+			to[x] = place
+		}
+	}
+	return out
+}
+
+// unpaletted returns the pixels of a picture that paletted made.
+func unpaletted(p *image.Paletted) *image.NRGBA {
+	var colors [256]color.NRGBA
+	for i, c := range p.Palette {
+		colors[i] = color.NRGBAModel.Convert(c).(color.NRGBA)
+	}
+	out := image.NewNRGBA(image.Rectangle{Max: p.Rect.Size()})
+	for y := range out.Rect.Max.Y {
+		to := out.Pix[y*out.Stride:]
+		for x, i := range p.Pix[y*p.Stride:][:out.Rect.Max.X] {
+			c := colors[i]
+			copy(to[4*x:4*x+4], []uint8{c.R, c.G, c.B, c.A})
+		}
+	}
+	return out
 }
 
 // adaptPicture adapts a drawn picture to a dark page, before the terminal

@@ -48,7 +48,9 @@ func RasterPath(path string) bool {
 	}
 }
 
-// Decoded contains one immutable source for both native and cell previews.
+// Decoded contains one immutable source for both native and cell previews. In a
+// browser the page has the pixels, and Pixels can be an image.Rectangle that
+// only tells their size.
 // Bytes charges its pixel backing and any copied native PNG, not transient
 // decoder scratch or the original compressed input.
 type Decoded struct {
@@ -110,6 +112,9 @@ func Prepare(ctx context.Context, data []byte, protocol tea.ImageProtocol) (Deco
 func PrepareFile(ctx context.Context, data []byte, protocol tea.ImageProtocol) (Decoded, error) {
 	if isSVG(data) {
 		return prepareSVG(ctx, data, protocol)
+	}
+	if decoded, ok := browserPicture(ctx, data, protocol); ok {
+		return decoded, ctx.Err()
 	}
 	img, format, err := decodeRaster(ctx, data, MaxPixels)
 	if err != nil {

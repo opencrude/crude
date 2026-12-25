@@ -13,6 +13,19 @@ func UnavailableInput(kind string) string {
 	return fmt.Sprintf("Native %s input is unavailable on this connection.", kind)
 }
 
+// These notes take the place of one picture in the outgoing request.
+const (
+	PictureTooLarge   = "This picture is not included because it is too large to make smaller here."
+	PictureUnreadable = "This picture is not included because it could not be read or converted."
+	PictureOverCount  = "This older picture is not included because the conversation has more pictures than the provider accepts. Read its file again if you need it."
+)
+
+// PictureSection introduces one part of a picture that Crude cut to keep its
+// text readable.
+func PictureSection(number, count int) string {
+	return fmt.Sprintf("Section %d of %d of one long picture. Sections overlap a little.", number, count)
+}
+
 // VideoOverview identifies the immutable recording behind a sampled preview.
 func VideoOverview(id string) string {
 	return " Local video_id: " + id + ". The overview is not the full recording."

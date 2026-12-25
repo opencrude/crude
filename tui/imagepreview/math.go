@@ -8,8 +8,6 @@ import (
 	"math"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/go-fonts/dejavu/dejavusans"
 )
 
 // MaxMathBytes is the longest TeX source that FitMath lays out.
@@ -138,7 +136,7 @@ func readMath(ctx context.Context, tex string, display bool, ink color.Color, wi
 	}
 	// KaTeX's fonts come with the formula. DejaVu Sans draws \text{} in
 	// scripts that KaTeX's fonts lack, such as Persian.
-	if err := doc.fonts(dejavusans.TTF); err != nil {
+	if err := doc.fonts(sansFont); err != nil {
 		return fail(err)
 	}
 	if err := doc.input([]byte(tex)); err != nil {
@@ -178,7 +176,7 @@ func (d *svgDocument) message() string {
 	if err != nil {
 		return "unknown error"
 	}
-	text, ok := d.module.Memory().Read(uint32(ptr), uint32(min(n, 512)))
+	text, ok := d.module.read(uint32(ptr), uint32(min(n, 512)))
 	if !ok || len(text) == 0 {
 		return "unknown error"
 	}

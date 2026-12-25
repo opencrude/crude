@@ -63,6 +63,10 @@ type Welcome struct {
 	// CoreStartedAt is when this core process started serving. Shells show
 	// it as core uptime; a resume always reaches the same process.
 	CoreStartedAt time.Time `json:"core_started_at"`
+	// CoreTime is the core's clock when it sent this message. The clock of a
+	// phone can be minutes away from it, and all times in the state are the
+	// core's.
+	CoreTime time.Time `json:"core_time"`
 	// DataUpdate is the progress of the core's data update: on a
 	// FaultCoreUpdating refusal and on each message a watcher receives.
 	DataUpdate *DataUpdate `json:"data_update,omitempty"`

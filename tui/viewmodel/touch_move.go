@@ -46,20 +46,57 @@ func (m *App) moveTouched(msg hostterm.GestureMsg) {
 	if t.surface == nil {
 		return
 	}
+	plane, _ := t.surface.(ui.TouchPlaner)
+	if msg.Serial != 0 && plane != nil {
+		plane.TouchSettled() // the fingers came down on what the screen shows
+	}
 	columns, rows := msg.Columns-t.columns, msg.Rows-t.rows
 	moved := false
 	if msg.Scale > 0 {
 		// Between the fingers, before this step.
-		x, y := m.cellOnTouched(float64(msg.X)+.5+t.columns, float64(msg.Y)+.5+t.rows)
+		x, y := touchedPlace(msg)
+		x, y = m.cellOnTouched(x+t.columns, y+t.rows)
 		moved = t.surface.TouchPinch(msg.Scale/t.scale, x, y, columns, rows)
 		t.scale = msg.Scale
 	} else {
 		moved = t.surface.TouchMove(columns, rows)
 	}
 	t.columns, t.rows = msg.Columns, msg.Rows
+	if msg.Serial != 0 {
+		// The viewer waits for the place that includes this.
+		m.viewer.planeSerial, moved = msg.Serial, true
+		if plane != nil {
+			plane.TouchSettled()
+		}
+	}
 	if moved {
 		m.showTouched()
 	}
+}
+
+// touchedPlace is where a gesture began: the exact place, or the middle of its
+// cell.
+func touchedPlace(msg hostterm.GestureMsg) (x, y float64) {
+	if msg.At != nil {
+		return msg.At[0], msg.At[1]
+	}
+	return float64(msg.X) + .5, float64(msg.Y) + .5
+}
+
+// lookTouched prepares pictures for a place that the viewer already shows.
+func (m *App) lookTouched(msg hostterm.GestureMsg) tea.Cmd {
+	host, x, y := m.hostAt(msg.X, msg.Y)
+	surface, at := host.TouchSurfaceAt(x, y)
+	if plane, ok := surface.(ui.TouchPlaner); ok {
+		px, py := touchedPlace(msg)
+		factor := msg.Scale
+		if factor <= 0 {
+			factor = 1
+		}
+		plane.TouchLook(factor, px-float64(msg.X-x+at.X), py-float64(msg.Y-y+at.Y), msg.Columns, msg.Rows)
+		m.forceFrame() // pictures that are ready already go to the viewer
+	}
+	return nil
 }
 
 // touchStroke is a finger that draws on a page (ui.TouchCanvas).
@@ -141,6 +178,9 @@ func (m *App) showHost(host *ui.Host) {
 // throwTouched lets the surface go. What a flick threw glides on.
 func (m *App) throwTouched(msg hostterm.GestureMsg) tea.Cmd {
 	t := &m.viewer.move
+	if plane, ok := t.surface.(ui.TouchPlaner); ok && msg.Name == termstream.GestureZoomEnd && plane.TouchSettled() {
+		m.showTouched()
+	}
 	t.held = false
 	t.thrownX, t.thrownY, t.startedAt = msg.Columns, msg.Rows, time.Now()
 	return m.nextTouchedFrame()

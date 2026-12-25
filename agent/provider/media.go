@@ -103,6 +103,8 @@ func MediaMIME(data []byte) string {
 		}
 	}
 	switch {
+	case bytes.HasPrefix(data, []byte("II*\x00")), bytes.HasPrefix(data, []byte("MM\x00*")):
+		return "image/tiff"
 	case bytes.HasPrefix(data, []byte("fLaC")):
 		return "audio/flac"
 	case len(data) >= 4 && data[0] == 0xff && data[1]&0xf6 == 0xf0:

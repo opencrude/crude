@@ -370,3 +370,59 @@ func TestPrepareDrawsSVGForTheViewer(t *testing.T) {
 		t.Fatalf("the header check refused an SVG: %v", err)
 	}
 }
+
+// A picture with few colors is sent with a palette. The terminal must get the
+// same pixels, and a picture with more colors stays as it is.
+func TestPicturesWithFewColorsKeepEveryPixel(t *testing.T) {
+	for _, colors := range []int{1, 2, 200, 256, 257, 5000} {
+		page, clear := image.NewRGBA(image.Rect(0, 0, 200, 100)), image.NewNRGBA(image.Rect(0, 0, 200, 100))
+		for i := range 200 * 100 {
+			n := i % colors
+			page.SetRGBA(i%200, i/200, color.RGBA{R: uint8(n), G: uint8(n >> 8), B: 9, A: 255})
+			clear.SetNRGBA(i%200, i/200, color.NRGBA{R: uint8(n), G: uint8(n >> 8), B: 200, A: uint8(37 + n%90)})
+		}
+		for _, canvas := range []image.Image{page, clear} {
+			var data bytes.Buffer
+			if err := encodePicture(&data, canvas); err != nil {
+				t.Fatal(err)
+			}
+			got, err := png.Decode(&data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, few := got.(*image.Paletted)
+			if few != (colors <= 256) {
+				t.Fatalf("%d colors: %T", colors, got)
+			}
+			if few {
+				got = unpaletted(p)
+			}
+			for y := range 100 {
+				for x := range 200 {
+					if a, b := color.NRGBAModel.Convert(got.At(x, y)), color.NRGBAModel.Convert(canvas.At(x, y)); a != b {
+						t.Fatalf("%d colors: pixel %d,%d of %T is %v, not %v", colors, x, y, canvas, a, b)
+					}
+				}
+			}
+		}
+	}
+}
+
+// BenchmarkEncodePage is a tile of a PDF page with text on a dark page.
+func BenchmarkEncodePage(b *testing.B) {
+	page := image.NewRGBA(image.Rect(0, 0, 552, 504))
+	for i := range 552 * 504 {
+		v := uint8(20)
+		if i/552%18 < 9 && i*2654435761>>7&3 == 0 {
+			v = uint8(20 + i%200)
+		}
+		page.SetRGBA(i%552, i/552, color.RGBA{R: v, G: v, B: v + 4, A: 255})
+	}
+	for b.Loop() {
+		var data bytes.Buffer
+		if err := encodePicture(&data, page); err != nil {
+			b.Fatal(err)
+		}
+		b.ReportMetric(float64(data.Len()), "bytes")
+	}
+}

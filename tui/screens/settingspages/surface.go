@@ -2335,6 +2335,10 @@ type settingsTableFilter struct {
 	owner *WorkspaceSettingsSurface
 }
 
+// TextEditor is the search text: clipboard commands and the keyboard of a
+// phone act on it.
+func (s *settingsTableFilter) TextEditor() ui.TextClipboardTarget { return s.field.TextEditor() }
+
 func (s *settingsTableFilter) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return s.field.Measure(ctx, cs)
 }

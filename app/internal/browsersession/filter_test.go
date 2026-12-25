@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"reflect"
 	"strings"
 	"testing"
@@ -125,7 +127,7 @@ func TestFilterShowsKittyImagesInOrder(t *testing.T) {
 			t.Fatalf("%s: changes %+v", name, r.changes)
 		}
 		image, place := r.changes[0], r.changes[1]
-		if image.ID != 7 || image.Format != "png" || image.Width != 20 || image.Height != 10 {
+		if image.ID != 7 || image.Format != "file" || image.Width != 20 || image.Height != 10 {
 			t.Fatalf("%s: image %+v", name, image)
 		}
 		if place.ID != 7 || place.Cols != 4 || place.Rows != 2 {
@@ -464,4 +466,31 @@ func FuzzOutputFilter(f *testing.F) {
 			t.Fatalf("filter added bytes: %d -> %d", len(input), len(whole.text))
 		}
 	})
+}
+
+// The image viewer of a shell in the browser sends a photo as it is: the page
+// decodes it. The stream can end anywhere inside the picture.
+func TestPhotoFilesReachThePage(t *testing.T) {
+	var photo bytes.Buffer
+	if err := jpeg.Encode(&photo, image.NewGray(image.Rect(0, 0, 640, 480)), nil); err != nil {
+		t.Fatal(err)
+	}
+	data := base64.StdEncoding.EncodeToString(photo.Bytes())
+	half := len(data) / 8 * 4
+	stream := "before\x1b_Ga=t,f=100,i=9,q=2,m=1;" + data[:half] + "\x1b\\\x1b_Gm=0;" + data[half:] + "\x1b\\after"
+	for _, step := range []int{1, 7, 1000, len(stream)} {
+		d := &recorder{}
+		f := newOutputFilter(d)
+		for rest := stream; rest != ""; {
+			n := min(step, len(rest))
+			f.write([]byte(rest[:n]))
+			rest = rest[n:]
+		}
+		if string(d.text) != "beforeafter" || len(d.changes) != 1 {
+			t.Fatalf("steps of %d: text %q and %d pictures", step, d.text, len(d.changes))
+		}
+		if g := d.changes[0]; g.Format != "file" || g.Width != 640 || g.Height != 480 || !bytes.Equal(g.Data, photo.Bytes()) {
+			t.Fatalf("steps of %d: %s of %d by %d", step, g.Format, g.Width, g.Height)
+		}
+	}
 }

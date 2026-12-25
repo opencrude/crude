@@ -294,39 +294,11 @@ func (r *imageResidency) residentCopy(snapshot *paneImageSnapshot, protocol tea.
 }
 
 func (m *App) selectedImageViews(dst []*mainPaneView) []*mainPaneView {
-	add := func(group window.GroupID) {
-		if tab := m.Win.GroupActiveTab(group); tab != nil {
-			if view := m.panes.layout.views[tab.ID]; view != nil && view.imageState.snapshot != nil {
-				dst = append(dst, view)
-			}
+	m.eachShownView(func(v *mainPaneView) {
+		if v.imageState.snapshot != nil {
+			dst = append(dst, v)
 		}
-	}
-	root, active := m.Win.PaneRoot(), m.Win.ActiveGroup()
-	bounds := m.mainPaneBounds()
-	// The focused pane wins the next slot. Other selected docked panes need
-	// pixels too, unless the shared layout suppresses them in compact mode.
-	if m.Win.IsFloating(active) || !bounds.Empty() {
-		add(active)
-	}
-	if !bounds.Empty() && !compactPaneLayout(root, bounds) {
-		var walk func(*window.PaneNode)
-		walk = func(n *window.PaneNode) {
-			if n.Split == nil {
-				if n.Group != active {
-					add(n.Group)
-				}
-				return
-			}
-			walk(n.First)
-			walk(n.Second)
-		}
-		walk(root)
-	}
-	for _, group := range m.Win.FloatingGroupIDs() {
-		if group != active {
-			add(group)
-		}
-	}
+	})
 	return dst
 }
 

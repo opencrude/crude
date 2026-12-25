@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/app/webshell"
 	"crude/core/remoteaccess"
 	"crude/core/remotelink"
 	"crude/internal/buildinfo"
@@ -29,7 +30,7 @@ type webTerminals struct {
 	ctx    context.Context
 	access *remoteaccess.Authority
 	logger workspace.Logger
-	start  func(device string) (shellProcess, error)
+	start  func(device string, resume bool) (shellProcess, error)
 
 	mu     sync.Mutex
 	shells map[string]*hostedShell
@@ -121,7 +122,7 @@ func (t *webTerminals) serve(ctx context.Context, carrier remotelink.Carrier, ro
 		_ = link.Close()
 		return err
 	}
-	shell, err := t.attach(device.DeviceID, viewer, hello.Size)
+	shell, err := t.attach(device.DeviceID, viewer, hello)
 	if err != nil {
 		viewer.end(termstream.Close{Reason: termstream.CloseFailed, Message: "Crude could not start a shell: " + err.Error()})
 		return err
@@ -169,12 +170,12 @@ func readHello(frames *termstream.Reader, link io.Closer) (termstream.Hello, err
 	if frame.Kind != termstream.KindHello {
 		return termstream.Hello{}, errors.New("web terminal: the first frame is not a hello")
 	}
+	if termstream.HelloVersion(frame.Data) != termstream.Version {
+		return termstream.Hello{}, errViewerVersion
+	}
 	hello, err := termstream.DecodeHello(frame.Data)
 	if err != nil {
 		return termstream.Hello{}, err
-	}
-	if hello.Version != termstream.Version {
-		return termstream.Hello{}, errViewerVersion
 	}
 	if !hello.Size.Valid() {
 		return termstream.Hello{}, errors.New("web terminal: invalid size")
@@ -184,9 +185,9 @@ func readHello(frames *termstream.Reader, link io.Closer) (termstream.Hello, err
 
 // attach gives the viewer the device's shell, starting one when none runs.
 // A viewer that the device had open elsewhere is told it was replaced.
-func (t *webTerminals) attach(device string, viewer *webViewer, size termstream.Size) (*hostedShell, error) {
+func (t *webTerminals) attach(device string, viewer *webViewer, hello termstream.Hello) (*hostedShell, error) {
 	for {
-		shell, previous, stopping, err := t.attachOnce(device, viewer, size)
+		shell, previous, stopping, err := t.attachOnce(device, viewer, hello)
 		if previous != nil {
 			// Outside the lock: the old browser may be slow to hear it.
 			previous.end(termstream.Close{Reason: termstream.CloseReplaced, Message: "You opened Crude in another tab on this device."})
@@ -206,7 +207,7 @@ func (t *webTerminals) attach(device string, viewer *webViewer, size termstream.
 
 // attachOnce returns the shell, or the channel to wait on while the device's
 // last shell exits, and the viewer that the new one replaced.
-func (t *webTerminals) attachOnce(device string, viewer *webViewer, size termstream.Size) (shell *hostedShell, previous *webViewer, stopping <-chan struct{}, err error) {
+func (t *webTerminals) attachOnce(device string, viewer *webViewer, hello termstream.Hello) (shell *hostedShell, previous *webViewer, stopping <-chan struct{}, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed || t.ctx.Err() != nil {
@@ -222,7 +223,7 @@ func (t *webTerminals) attachOnce(device string, viewer *webViewer, size termstr
 			return nil, nil, running.stopped, nil
 		}
 		// The shell redraws everything for the new viewer.
-		if err := running.in.Write(termstream.KindAttach, termstream.EncodeSize(size, nil)); err != nil {
+		if err := running.in.Write(termstream.KindAttach, termstream.EncodeSize(hello.Size, nil)); err != nil {
 			return nil, nil, running.stopped, nil // its input is gone: it is exiting
 		}
 		previous = running.viewer
@@ -233,13 +234,13 @@ func (t *webTerminals) attachOnce(device string, viewer *webViewer, size termstr
 		}
 		return running, previous, nil, nil
 	}
-	process, err := t.start(device)
+	process, err := t.start(device, hello.Resume)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	ctx, cancel := context.WithCancel(t.ctx)
 	shell = &hostedShell{device: device, process: process, in: termstream.NewWriter(process.Stdin()), cancel: cancel, viewer: viewer, stopped: make(chan struct{})}
-	if err := shell.in.Write(termstream.KindAttach, termstream.EncodeSize(size, nil)); err != nil {
+	if err := shell.in.Write(termstream.KindAttach, termstream.EncodeSize(hello.Size, nil)); err != nil {
 		process.Kill()
 		_ = process.Wait()
 		cancel()
@@ -253,7 +254,9 @@ func (t *webTerminals) attachOnce(device string, viewer *webViewer, size termstr
 		defer t.wg.Done()
 		<-ctx.Done()
 		// After a normal exit this changes nothing: the shell already ended.
-		t.stop(shell, termstream.Close{Reason: termstream.CloseExited, Message: "Crude closed on the computer that runs it."})
+		// The core stops, often to start again as a newer Crude: the page
+		// comes back by itself.
+		t.stop(shell, termstream.Close{Reason: termstream.CloseStopping})
 	}()
 	return shell, nil, nil, nil
 }
@@ -325,7 +328,7 @@ func (t *webTerminals) relayOutput(shell *hostedShell) {
 			break
 		}
 		switch frame.Kind {
-		case termstream.KindOutput, termstream.KindNotify, termstream.KindWithdraw, termstream.KindKeyboard, termstream.KindPickFiles, termstream.KindTouch:
+		case termstream.KindOutput, termstream.KindNotify, termstream.KindWithdraw, termstream.KindKeyboard, termstream.KindPickFiles, termstream.KindTouch, termstream.KindAhead, termstream.KindRunOn:
 		case termstream.KindClose:
 			if c, err := termstream.DecodeClose(frame.Data); err == nil {
 				closing = &c
@@ -467,7 +470,7 @@ func (p *execShell) Wait() error {
 // startWebShellProcess starts this executable as the device's web shell. Its
 // environment says the terminal is Ghostty's and drops what names the core's
 // own terminal, so the shell neither probes nor wraps for that terminal.
-func startWebShellProcess(device string) (shellProcess, error) {
+func startWebShellProcess(device string, resume bool) (shellProcess, error) {
 	program, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -476,7 +479,11 @@ func startWebShellProcess(device string) (shellProcess, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(program, "-web-shell", device)
+	args := []string{"-web-shell", device}
+	if resume {
+		args = append(args, "-web-shell-resume")
+	}
+	cmd := exec.Command(program, args...)
 	cmd.Env = webShellEnv(home, os.Environ())
 	cmd.Dir = home
 	cmd.SysProcAttr = detachedProcAttr()
@@ -556,7 +563,7 @@ func (l *lastLines) read(r io.Reader) {
 	for scanner.Scan() {
 		if line := strings.TrimSpace(scanner.Text()); line != "" {
 			l.mu.Lock()
-			l.line = clip(line, 300)
+			l.line = webshell.Clip(line, 300)
 			l.mu.Unlock()
 		}
 	}

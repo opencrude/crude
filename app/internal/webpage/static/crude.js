@@ -5,13 +5,14 @@
 // pairing screens.
 
 import { BackSteps, FileOffer, Finger, fitGrid, gridPoint, inArea, Picks, SoftKeyboard, softKey } from './input.js';
-import { init, Terminal } from './ghostty-web.js';
+import { CanvasRenderer, init, Terminal } from './ghostty-web.js';
+import { DeviceShell } from './device.js';
 import { pairingFingerprint, socketURL } from './pairing.js';
+import { SmoothScroll } from './scroll.js';
+import { Plane } from './plane.js';
+import { ScrollBars } from './bars.js';
+import { paintPictures, PLACEHOLDER } from './pictures.js';
 
-// Kitty Unicode placeholder cells: U+10EEEE followed by row, column and
-// high-byte diacritics from this table (rowcolumn-diacritics.txt). A Go test
-// checks it against the table Crude's renderer uses.
-const PLACEHOLDER = 0x10eeee;
 // Crude's large icon marks (tui/ui LargeIconMark): the glyph in the cell
 // before a mark is drawn large over both cells; a pill mark also draws a
 // pill of that glyph cell's background behind it.
@@ -36,10 +37,14 @@ const LEAD_LAST = 0x10f2ff;
 const ICON_SCALE = 1.43; // of the text size
 const TEXT_ICON_SCALE = 1;
 const THROW = 220; // ms at the finger's speed: how far a sideways flick carries
-const COAST = 476; // the same for a page or picture, as far as a list glides (glide)
+const COAST = 476; // the same for a page or picture, as far as a list glides
 const GRIP = 22; // CSS pixels: a handle of the selected text
 const HERO_SCALE = 3.1;
 const BADGE_MAX = 100;
+
+// Kitty Unicode placeholder cells: U+10EEEE followed by row, column and
+// high-byte diacritics from this table (rowcolumn-diacritics.txt). A Go test
+// checks it against the table Crude's renderer uses.
 const DIACRITICS = [
   0x305, 0x30d, 0x30e, 0x310, 0x312, 0x33d, 0x33e, 0x33f, 0x346, 0x34a, 0x34b, 0x34c,
   0x350, 0x351, 0x352, 0x357, 0x35b, 0x363, 0x364, 0x365, 0x366, 0x367, 0x368, 0x369,
@@ -119,7 +124,68 @@ const store = {
     await this.run('readwrite', (s) => s.put(record, 'this'));
   },
   async forget() {
-    await this.run('readwrite', (s) => s.delete('this'));
+    await this.run('readwrite', (s) => { s.delete('this'); s.delete('screen'); });
+  },
+};
+
+// lastScreen keeps a picture of the screen on this device, and shows it while
+// Crude opens: a phone app comes back where it was at once. The picture takes
+// no input and goes with the first frame of the shell.
+const lastScreen = {
+  MAX_AGE: 7 * 24 * 3600 * 1000,
+  // keep takes the picture when it changed since the last one.
+  async keep(view) {
+    if (!this.changed || !touch.matches || this.busy || view.scroller.active || view.plane.active) return;
+    this.changed = false;
+    this.busy = true;
+    try {
+      const source = view.term.renderer.getCanvas();
+      const canvas = document.createElement('canvas');
+      canvas.width = source.width;
+      canvas.height = source.height;
+      const ctx = canvas.getContext('2d', { alpha: false });
+      ctx.drawImage(source, 0, 0);
+      ctx.drawImage(view.images.canvas, 0, 0);
+      view.scroller.snapshot(ctx);
+      const picture = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const { width, height } = source.getBoundingClientRect();
+      const style = $('app').style;
+      const strips = ['--strip-top', '--strip-bottom'].map((name) => [name, style.getPropertyValue(name)]);
+      if (picture) await store.run('readwrite', (s) => s.put({ picture, width, height, top: view.gridTop || 0, strips, color: themeColor.content, at: Date.now() }, 'screen'));
+    } catch (error) {
+      console.warn('crude: the last screen is not kept', error);
+    } finally {
+      this.busy = false;
+    }
+  },
+  // show puts the picture on the screen. It is false when there is none for
+  // this screen size.
+  async show() {
+    if (!touch.matches || location.hash) return false;
+    const kept = await store.run('readonly', (s) => s.get('screen')).catch(() => null);
+    const rect = $('screen').getBoundingClientRect();
+    if (!kept?.picture || Date.now() - kept.at > this.MAX_AGE || Math.abs(kept.width - rect.width) > 24 || kept.height > rect.height + 24) return false;
+    const image = $('last-screen');
+    image.src = URL.createObjectURL(kept.picture);
+    try {
+      await image.decode();
+    } catch {
+      return false;
+    }
+    Object.assign(image.style, { width: `${kept.width}px`, height: `${kept.height}px`, top: `${kept.top}px` });
+    for (const [name, value] of kept.strips) $('app').style.setProperty(name, value);
+    themeColor.content = kept.color;
+    image.hidden = false;
+    panel.hide();
+    return true;
+  },
+  get shown() { return !$('last-screen').hidden; },
+  hide() {
+    const image = $('last-screen');
+    if (image.hidden) return;
+    image.hidden = true;
+    URL.revokeObjectURL(image.src);
+    image.removeAttribute('src');
   },
 };
 
@@ -148,8 +214,10 @@ async function loadClient() {
 const panel = {
   // tone is bad for a problem, wait while the other device must answer and
   // good for a result. code is the pictures to compare. name and identity are
-  // in Details, closed: they are for a person who wants to check more.
-  show({ title, text = '', code = null, name = '', identity = null, actions = [], tone = '', secure = false }) {
+  // in Details, closed: they are for a person who wants to check more. runOn
+  // adds the choice of where Crude runs. progress is a part of 1.
+  show({ title, text = '', code = null, name = '', identity = null, actions = [], tone = '', secure = false, runOn = false, progress = null }) {
+    lastScreen.hide();
     const card = $('card');
     card.className = 'card ' + tone;
     $('card-title').textContent = title;
@@ -169,7 +237,11 @@ const panel = {
       pictures.append(tile);
     });
     const pin = identity?.core;
-    $('card-details').hidden = !pin && !name;
+    $('card-details').hidden = !pin && !name && !runOn;
+    $('card-run-on-label').hidden = !runOn;
+    $('card-run-on').value = localStorage.getItem('crude.runOn') || 'auto';
+    $('card-progress').hidden = progress === null;
+    if (progress !== null) fill($('card-progress'), progress);
     $('card-details').open = false;
     $('card-identity').hidden = !pin;
     $('card-pin').textContent = pin ? pin.match(/.{1,4}/g).join(' ') : '';
@@ -202,6 +274,12 @@ const panel = {
   },
 };
 
+// fill shows a part of 1 in a progress bar.
+function fill(bar, part) {
+  bar.setAttribute('aria-valuenow', String(Math.round(part * 100)));
+  bar.firstElementChild.style.transform = `scaleX(${part})`;
+}
+
 function status(text) {
   const bar = $('status');
   bar.textContent = text || '';
@@ -209,12 +287,20 @@ function status(text) {
 }
 
 let toastTimer = 0;
-function toast(text) {
+function toast(text, action = null) {
   const box = $('toast');
+  const hide = () => { box.hidden = true; box.replaceChildren(); };
   box.textContent = text;
+  if (action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = action.label;
+    button.onclick = () => { hide(); action.run(); };
+    box.append(button);
+  }
   box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; box.replaceChildren(); }, 3500);
+  toastTimer = setTimeout(hide, action ? 12000 : 3500);
 }
 
 function fail(text) {
@@ -283,6 +369,12 @@ class TerminalView {
     this.element.setAttribute('autocapitalize', 'off');
     this.element.setAttribute('autocorrect', 'off');
     this.element.spellcheck = false;
+    this.chooseField();
+    touch.addEventListener('change', () => this.chooseField());
+    // The hidden field only passes keys on. Text that a word suggestion left in
+    // it must not become a part of the next word.
+    this.term.textarea.addEventListener('compositionend', () => setTimeout(() => { this.term.textarea.value = ''; }));
+    this.term.textarea.addEventListener('input', (event) => { if (!event.isComposing) this.term.textarea.value = ''; });
     this.element.addEventListener('beforeinput', (event) => {
       const data = softKey(event);
       if (!data) return;
@@ -290,6 +382,9 @@ class TerminalView {
       this.onInput(this.applyModifiers(data));
     }, true);
     this.images = new ImageLayer(this);
+    this.scroller = new SmoothScroll(this, (rows, cell) => this.scrollRows(rows, cell), diacriticIndex);
+    this.plane = new Plane(this);
+    this.bars = new ScrollBars(this);
     this.term.onData((data) => this.onInput(this.applyModifiers(data)));
     this.term.onResize(() => this.reportSize());
     this.term.onTitleChange((title) => { document.title = title ? `${title} · Crude` : 'Crude'; });
@@ -326,14 +421,36 @@ class TerminalView {
       while (left !== right && color(split) !== right) split++;
       return { right, strip: `linear-gradient(to right, ${left} ${(box.left + split * box.width / cols).toFixed(2)}px, ${right} 0)` };
     };
+    // The margins beside the grid, which large text makes wider, continue the
+    // first and last column in the same way.
+    const side = (col) => {
+      const stops = [];
+      let last = '';
+      for (let row = 0; row < rows; row++) {
+        const cell = cells[row * cols + col];
+        const color = `rgb(${cell.bg_r}, ${cell.bg_g}, ${cell.bg_b})`;
+        if (color === last) continue;
+        const at = `${(box.top + row * box.height / rows).toFixed(2)}px`;
+        if (last) stops.push(`${last} ${at}`, `${color} ${at}`);
+        else stops.push(`${color} 0`);
+        last = color;
+      }
+      stops.push(`${last} 100%`);
+      return `linear-gradient(to bottom, ${stops.join(', ')})`;
+    };
     const top = edge(0);
     const bottom = edge(rows - 1);
-    const key = top.strip + bottom.strip;
+    const left = side(0), right = side(cols - 1);
+    const key = [top.strip, bottom.strip, left, right, box.left, box.right].join();
     if (key === this.tints) return;
     this.tints = key;
     const style = $('app').style;
     style.setProperty('--strip-top', top.strip);
     style.setProperty('--strip-bottom', bottom.strip);
+    style.setProperty('--strip-left', left);
+    style.setProperty('--strip-right', right);
+    style.setProperty('--strip-left-width', `${Math.max(0, box.left)}px`);
+    style.setProperty('--strip-right-width', `${Math.max(0, innerWidth - box.right)}px`);
     if (themeColor.content !== top.right) themeColor.content = top.right;
   }
 
@@ -342,11 +459,11 @@ class TerminalView {
   // a drawer or a list moves. A mouse page has no icons or strips; only its
   // window color follows, and that can wait.
   followFrame() {
-    // Scrolling content redraws most rows; a spinner or a cursor only a few.
-    if (this.term.renderer.drawnRows > 6) this.movedAt = performance.now();
     if (touch.matches) {
-      const cells = this.term.wasmTerm.getViewport();
+      const frame = this.term.renderer.frame;
+      const cells = frame?.buffer === this.term.wasmTerm ? frame.cells : this.term.wasmTerm.getViewport();
       this.images.paint(cells);
+      this.scroller.follow(cells);
       this.tint(cells);
       return;
     }
@@ -379,7 +496,7 @@ class TerminalView {
   showKeyboard(mode) {
     if (!touch.matches) return;
     this.keyMode = mode;
-    if (mode) this.element.inputMode = mode === 3 ? 'decimal' : 'text';
+    if (mode) this.field.inputMode = mode === 3 ? 'decimal' : 'text';
     if (mode) this.focusKeyboard();
     else if (this.element.contains(document.activeElement)) document.activeElement.blur();
     this.followKeyboard();
@@ -410,6 +527,9 @@ class TerminalView {
   }
 
   reportSize() {
+    this.plane.reset();
+    this.scroller.resize();
+    this.bars.resize();
     this.images.resize();
     this.onResize(this.size());
   }
@@ -443,15 +563,29 @@ class TerminalView {
   }
 
   setFontSize(size) {
-    size = Math.max(8, Math.min(32, Math.round(size)));
+    size = Math.max(touch.matches ? 10 : 8, Math.min(32, Math.round(size)));
     if (size === this.term.options.fontSize) return;
     this.term.options.fontSize = size;
     localStorage.setItem('crude.fontSize', String(size));
     this.refit();
   }
 
+  // Ghostty makes the whole terminal one editable element. A phone's browser
+  // then treats it as a text box: it draws its own selection handles over
+  // Crude, opens the keyboard on a long press and scrolls the page to show the
+  // box. So a finger never gets an editable terminal, and a small hidden field
+  // takes the keyboard.
+  chooseField() {
+    if (touch.matches) this.element.removeAttribute('contenteditable');
+    else this.element.setAttribute('contenteditable', 'true');
+    this.element.tabIndex = touch.matches ? -1 : 0;
+  }
+
+  get field() { return touch.matches ? this.term.textarea : this.element; }
+
   focusKeyboard() {
-    this.term.focus();
+    if (touch.matches) this.field.focus({ preventScroll: true });
+    else this.term.focus();
   }
 
   toggleKeyboard() {
@@ -505,20 +639,26 @@ class TerminalView {
   // Cell coordinates on the page, 1-based. Only captured input can clamp.
   cellAt(clientX, clientY, clamp = true) {
     const rect = this.term.renderer?.getCanvas().getBoundingClientRect() || this.element.getBoundingClientRect();
-    return gridPoint(clientX - rect.left, clientY - rect.top, this.metrics(), this.term, clamp);
+    const cell = this.metrics();
+    const x = clientX - rect.left, y = clientY - rect.top;
+    const shift = this.scroller.offset(x / cell.width, y / cell.height);
+    return gridPoint(x, y + shift * cell.height, cell, this.term, clamp);
   }
 
   // mouse sends one report in the encoding the shell turned on.
-  mouse(button, col, row, release, mods = 0) {
+  // mouse reports a button, times in a row. A run goes out as one message: a
+  // shell on this device draws after each message.
+  mouse(button, col, row, release, mods = 0, times = 1) {
     let code = button | mods;
     if (this.mode(1006)) {
-      this.onInput(`\x1b[<${code};${col};${row}${release ? 'm' : 'M'}`);
+      this.onInput(`\x1b[<${code};${col};${row}${release ? 'm' : 'M'}`.repeat(times));
       return;
     }
     if (release) code = 3 | mods;
     if (col > 223 || row > 223) return;
     // The old encoding sends raw bytes; a string would go out as UTF-8.
-    this.onInput(new Uint8Array([0x1b, 0x5b, 0x4d, 32 + code, 32 + col, 32 + row]));
+    const report = [0x1b, 0x5b, 0x4d, 32 + code, 32 + col, 32 + row];
+    this.onInput(new Uint8Array(Array(times).fill(report).flat()));
   }
 
   modsOf(event) {
@@ -533,7 +673,7 @@ class TerminalView {
     this.wheelRemainder = (this.wheelRemainder || 0) + lines / 3;
     const steps = Math.trunc(this.wheelRemainder);
     this.wheelRemainder -= steps;
-    for (let i = 0; i < Math.min(Math.abs(steps), 10); i++) this.mouse(steps < 0 ? 64 : 65, col, row, false, this.modsOf(event));
+    if (steps) this.mouse(steps < 0 ? 64 : 65, col, row, false, this.modsOf(event), Math.min(Math.abs(steps), 10));
     return true;
   }
 
@@ -593,47 +733,58 @@ class TerminalView {
     return dot;
   }
 
+  // Paint rows ahead with the same Ghostty parser, renderer and icon layer
+  // as the terminal. The offscreen buffer has no input or render loop.
+  renderRows(cols, lines) {
+    const { options, ghostty } = this.term;
+    const rows = lines.length;
+    let page = this.rowPage;
+    if (!page || page.term.cols !== cols || page.term.rows !== rows || page.size !== options.fontSize) {
+      page?.term.wasmTerm.free();
+      page?.term.renderer.dispose();
+      const { fontSize, fontFamily, theme } = options;
+      const renderer = new CanvasRenderer(document.createElement('canvas'), { fontSize, fontFamily, theme });
+      const wasmTerm = ghostty.createTerminal(cols, rows, { ...this.term.buildWasmConfig(), scrollbackLimit: 0 });
+      const term = { cols, rows, options, renderer, wasmTerm, getViewportY: () => 0 };
+      page = this.rowPage = { term, size: options.fontSize, layer: document.createElement('canvas'), metrics: () => this.metrics() };
+      page.images = new ImageLayer(page);
+      // Bitmaps have one owner. A prepared tile borrows them synchronously
+      // and only the visible layer can replace them or close them.
+      page.images.images = this.images.images;
+      page.images.placements = this.images.placements;
+    }
+    const { wasmTerm, renderer } = page.term;
+    wasmTerm.write('\x1b[?25l\x1b[0m\x1b[2J\x1b[H' + lines.join('\r\n'));
+    renderer.render(wasmTerm, true);
+    const cells = renderer.frame.cells;
+    page.images.paint(cells);
+    // The high byte is optional in Kitty. A low-byte match is enough to
+    // know which tiles might need a new copy after image decoding.
+    const pictures = new Set();
+    for (const cell of cells) {
+      if (cell.codepoint === PLACEHOLDER) pictures.add(cell.fg_r << 16 | cell.fg_g << 8 | cell.fg_b);
+    }
+    const canvas = renderer.getCanvas();
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.resetTransform();
+    ctx.drawImage(page.layer, 0, 0);
+    ctx.restore();
+    return { canvas, pictures };
+  }
+
+  scrollToRow({ col, row }, target) {
+    this.host.viewerEvent('gesture', JSON.stringify({ name: 'scroll', x: col - 1, y: row - 1, row: target, origin: this.scroller.buffer?.frame.origin, serial: this.scroller.nextSerial(true) }));
+  }
+
   // Scroll the surface under the cell by whole rows: one wheel event for
-  // each row, so the content stays under the finger.
+  // each row. The picture slides between them (scroll.js).
   scrollRows(rows, { col, row }) {
     if (!this.tracking) {
       this.term.scrollLines(rows);
       return;
     }
-    for (let i = 0; i < Math.min(Math.abs(rows), 30); i++) this.mouse(rows < 0 ? 64 : 65, col, row, false);
-  }
-
-  // A flick keeps the content moving and slows it down, as native lists do.
-  // It stops at the end of the content, or at the next touch (stopGlide).
-  glide(velocity, cell) {
-    const slowdown = 0.0021; // per ms: a flick settles in about two seconds
-    let last = performance.now();
-    let rest = 0;
-    this.movedAt = last;
-    const step = (now) => {
-      const dt = Math.min(now - last, 64);
-      last = now;
-      rest += velocity * dt;
-      velocity *= Math.exp(-slowdown * dt);
-      const rows = Math.trunc(rest);
-      if (rows) {
-        rest -= rows;
-        this.scrollRows(rows, cell);
-      }
-      // Rows per ms; a slow link may take a moment to show the first rows.
-      const going = Math.abs(velocity) > 0.004 && now - this.movedAt < 400;
-      this.gliding = going ? requestAnimationFrame(step) : 0;
-    };
-    this.gliding = requestAnimationFrame(step);
-  }
-
-  // stopGlide reports whether the touch caught moving content. That touch
-  // only stops it. A list already at its end takes the tap.
-  stopGlide() {
-    if (!this.gliding) return false;
-    cancelAnimationFrame(this.gliding);
-    this.gliding = 0;
-    return performance.now() - this.movedAt < 150;
+    if (rows) this.mouse(rows < 0 ? 64 : 65, col, row, false, 0, Math.abs(rows));
   }
 
   // Touch: a tap clicks; a drag up or down scrolls and a flick glides; a
@@ -654,10 +805,21 @@ class TerminalView {
     const picks = new Picks();
     const options = { capture: true, passive: false };
     const gesture = (name, fields) => this.host.viewerEvent('gesture', JSON.stringify({ name, ...fields }));
+    const onStrip = (x, y) => {
+      const rect = this.term.renderer.getCanvas().getBoundingClientRect();
+      const { width, height } = this.metrics();
+      return this.scroller.press((x - rect.left) / width, (y - rect.top) / height);
+    };
+    const press = (name, { x, y, row, buffer }) => {
+      if (buffer !== this.scroller.buffer) return;
+      const serial = name === 'tap' ? this.scroller.nextSerial() : undefined;
+      gesture(name, { x, y, row: buffer.base + row, origin: buffer.frame.origin, content: true, serial });
+    };
     const spread = ([a, b]) => ({ size: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
     // drop ends what one finger did when another one joins it.
     const drop = () => {
       clearTimeout(pressTimer);
+      if (finger?.axis === 'y') this.scroller.release(0);
       if (finger?.axis === 'x') gesture('drag-end');
       if (finger?.axis === 'pan') gesture('pan-end');
       if (finger?.axis === 'draw') gesture('draw-cancel');
@@ -679,7 +841,12 @@ class TerminalView {
     };
     this.wrapper.addEventListener('touchstart', (event) => {
       event.stopPropagation();
-      caught = this.stopGlide();
+      if (this.plane.tracking) {
+        event.preventDefault();
+        this.plane.rebase(event.touches, event.timeStamp);
+        return;
+      }
+      caught = this.plane.halt() || this.scroller.halt();
       const added = event.changedTouches[0];
       const grip = this.grips.indexOf(event.target);
       if (grip >= 0) {
@@ -699,28 +866,54 @@ class TerminalView {
       if (event.touches.length === 2) {
         event.preventDefault();
         drop();
+        dot?.remove();
         const from = spread(event.touches);
+        const area = this.plane.at(from.x, from.y);
+        if (area) {
+          this.plane.begin(area, event.touches, event.timeStamp);
+          return;
+        }
         pinch = { ...from, text: this.term.options.fontSize, zooms: Boolean(areaAt(from.x, from.y)) };
         return;
       }
       if (event.touches.length !== 1) return;
       clearTimeout(pressTimer);
       const { clientX: x, clientY: y } = added;
-      const pressed = finger = new Finger(x, y, event.timeStamp, this.metrics(), areaAt(x, y));
+      const surface = this.plane.at(x, y);
+      // A sharp layout may still be on its way. Drag the picture actually
+      // on screen until the shell has taken it back.
+      const local = surface && !surface.plane.free;
+      const area = local && (surface.columns || this.plane.active) ? { ...surface, columns: true, rows: true } : areaAt(x, y);
+      const pressed = finger = new Finger(x, y, event.timeStamp, this.metrics(), area);
+      if (local) pressed.surface = surface;
+      pressed.strip = onStrip(x, y);
+      pressed.fromCell = pressed.strip ? { col: pressed.strip.x + 1, row: pressed.strip.y + 1 } : this.cellAt(x, y);
+      if (pressed.area?.coasting) {
+        gesture('pan-stop');
+        caught = true;
+      }
       if (pressed.area?.draws) return;
       dot = caught ? null : this.ripple(x, y);
       pressTimer = setTimeout(() => {
         if (finger !== pressed || pressed.axis || caught) return;
+        if (pressed.surface && this.plane.at(x, y)?.plane.owner !== pressed.surface.plane.owner) return;
+        this.plane.forgetTap();
         pressed.held = true;
         if (!this.tracking) return;
         const cell = this.cellAt(x, y);
         picks.moved(picks.add(added.identifier), cell);
-        gesture('pick', { x: cell.col - 1, y: cell.row - 1 });
+        if (pressed.strip) press('pick', pressed.strip);
+        else gesture('pick', { x: cell.col - 1, y: cell.row - 1 });
         navigator.vibrate?.(10);
       }, 450);
     }, options);
     this.wrapper.addEventListener('touchmove', (event) => {
       event.stopPropagation();
+      if (this.plane.tracking) {
+        event.preventDefault();
+        this.plane.move(event.touches, event.timeStamp);
+        return;
+      }
       if (picks.size) {
         event.preventDefault();
         for (const t of event.changedTouches) {
@@ -742,15 +935,42 @@ class TerminalView {
       const moved = finger.move(event.touches[0].clientX, event.touches[0].clientY, event.timeStamp);
       if (!moved) return;
       dot?.remove();
+      this.plane.forgetTap();
+      if (moved.pan && finger.surface) {
+        clearTimeout(pressTimer);
+        const area = this.plane.at(finger.x, finger.y);
+        if (area?.plane.owner === finger.surface.plane.owner) {
+          this.plane.begin(area, [{ clientX: finger.x, clientY: finger.y }], finger.at);
+          this.plane.move(event.touches, event.timeStamp);
+        }
+        finger = null;
+        return;
+      }
       if (moved.draw) return draw('draw', moved.draw);
-      const from = this.cellAt(finger.x, finger.y);
-      if (moved.rows) this.scrollRows(moved.rows, from);
+      const from = finger.fromCell;
+      if ('scroll' in moved) {
+        if (moved.starts) this.scroller.grab(from);
+        this.scroller.drag(moved.scroll);
+      }
       else gesture(moved.pan ? 'pan' : 'drag', { ...(moved.pan || moved), x: from.col - 1, y: from.row - 1 });
     }, options);
     this.wrapper.addEventListener('touchend', (event) => {
       event.stopPropagation();
       event.preventDefault();
       clearTimeout(pressTimer);
+      if (this.plane.tracking) {
+        const orbit = this.plane.source.free && event.touches.length === 1;
+        this.plane.lift(event.touches, event.timeStamp);
+        if (orbit) {
+          // After a pinch the remaining finger can turn the scene. Its
+          // release is not a tap or a second throw.
+          const { clientX: x, clientY: y } = event.touches[0];
+          finger = new Finger(x, y, event.timeStamp, this.metrics(), areaAt(x, y));
+          finger.fromCell = this.cellAt(x, y);
+          finger.held = finger.afterPinch = true;
+        }
+        return;
+      }
       if (picks.size) {
         for (const t of event.changedTouches) if (picks.remove(t.identifier)) gesture('pick-end');
         if (!picks.size) finger = null;
@@ -768,27 +988,39 @@ class TerminalView {
         finger = null;
         return;
       }
-      const { x, y, axis } = finger;
+      const { axis, fromCell: cell } = finger;
       const { tap, vx, vy } = finger.end(event.timeStamp);
-      const cell = this.cellAt(x, y);
       if (axis === 'pan') {
-        gesture('pan-end', finger.panned(vx * COAST, vy * COAST));
+        const speed = finger.panned(vx, vy);
+        const coast = !finger.afterPinch && Math.hypot(speed.columns, speed.rows) > 0.012 ? COAST : 0;
+        gesture('pan-end', finger.panned(vx * coast, vy * coast));
       } else if (axis === 'x') {
         const columns = Math.round(vx * THROW / this.metrics().width);
         if (Math.abs(vx) > 0.25) gesture(vx > 0 ? 'swipe-right' : 'swipe-left', { columns });
         else gesture('drag-end');
       } else if (tap) {
+        if (axis === 'y') this.scroller.undo(); // the press is on what was under it first
         if (!caught && this.tracking) {
-          this.mouse(0, cell.col, cell.row, false);
-          this.mouse(0, cell.col, cell.row, true);
+          const hit = finger.strip || onStrip(finger.x, finger.y);
+          const click = () => {
+            if (hit) return press('tap', hit);
+            this.mouse(0, cell.col, cell.row, false);
+            this.mouse(0, cell.col, cell.row, true);
+          };
+          if (!finger.surface) click();
+          else {
+            const surface = this.plane.at(finger.x, finger.y);
+            if (surface?.plane.owner === finger.surface.plane.owner) this.plane.tap(surface, finger.x, finger.y, click);
+          }
         }
       } else if (axis === 'y') {
         const velocity = -vy / this.metrics().height; // rows per ms
-        if (Math.abs(velocity) > 0.012) this.glide(Math.max(-0.35, Math.min(0.35, velocity)), cell);
+        this.scroller.release(Math.abs(velocity) > 0.012 ? Math.max(-0.35, Math.min(0.35, velocity)) : 0);
       }
       finger = null;
     }, options);
     this.wrapper.addEventListener('touchcancel', () => {
+      this.plane.cancel();
       dot?.remove();
       drop();
       if (picks.size) gesture('pick-end');
@@ -803,6 +1035,9 @@ class TerminalView {
   // phone app.
   showTouch(state) {
     this.touchState = state;
+    this.plane.update(state.areas);
+    this.scroller.touch(state);
+    this.bars.update();
     this.placeGrips();
   }
 
@@ -811,14 +1046,15 @@ class TerminalView {
     const at = index ? this.touchState.picked.last : this.touchState.picked.first;
     const rect = this.term.renderer.getCanvas().getBoundingClientRect(), { width, height } = this.metrics();
     // The last character is before its edge, the first one after it.
-    return { x: rect.left + at.x * width + (index ? -width : width) / 2, y: rect.top + (at.y + 0.5) * height, edge: rect.left + at.x * width, below: rect.top + (at.y + 1) * height };
+    const y = at.y - this.scroller.offset(at.x + (index ? -0.5 : 0.5), at.y + 0.5);
+    return { x: rect.left + at.x * width + (index ? -width : width) / 2, y: rect.top + (y + 0.5) * height, edge: rect.left + at.x * width, below: rect.top + (y + 1) * height };
   }
 
   placeGrips() {
     const picked = this.touchState.picked;
     const wrapper = this.wrapper.getBoundingClientRect();
     this.grips.forEach((grip, index) => {
-      grip.hidden = !(picked && (index ? picked.last : picked.first));
+      grip.hidden = this.plane.active || this.scroller.active || !(picked && (index ? picked.last : picked.first));
       if (grip.hidden) return;
       const { edge, below } = this.gripTip(index);
       // A handle that would leave the screen hangs to the other side.
@@ -834,6 +1070,10 @@ class TerminalView {
 // Kitty images. Go decodes the protocol; this layer keeps the pictures and
 // paints them over the placeholder cells after each terminal frame.
 
+const NO_ROWS = new Set();
+
+const MAX_BITMAP = 16e6; // pixels that one picture keeps in memory
+
 class ImageLayer {
   constructor(view) {
     this.view = view;
@@ -847,19 +1087,25 @@ class ImageLayer {
 
   async add({ id, format, width, height, data }) {
     const entry = { width, height, bitmap: null };
-    this.images.get(id)?.bitmap?.close();
+    this.view.plane.retire(this.images.get(id)?.bitmap);
     this.images.set(id, entry);
     try {
-      const source = format === 'png'
-        ? new Blob([data], { type: 'image/png' })
+      const file = format === 'file';
+      const source = file ? new Blob([data])
         : new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), width, height);
-      const bitmap = await createImageBitmap(source);
+      // A large photo has several times the pixels of a phone's screen, and
+      // each takes four bytes.
+      const small = Math.min(1, Math.sqrt(MAX_BITMAP / (width * height)));
+      const bitmap = await createImageBitmap(source, { ...(file && { imageOrientation: 'none' }),
+        ...(small < 1 && { resizeWidth: Math.round(width * small), resizeHeight: Math.round(height * small), resizeQuality: 'high' }) });
       if (this.images.get(id) !== entry) {
         bitmap.close();
         return;
       }
       entry.bitmap = bitmap;
+      this.view.scroller.picturesChanged(id);
       this.schedule();
+      this.view.plane.decoded(id, bitmap);
     } catch (error) {
       console.warn('crude: an image could not be decoded', error);
     }
@@ -869,6 +1115,7 @@ class ImageLayer {
     let byPlacement = this.placements.get(p.id);
     if (!byPlacement) this.placements.set(p.id, (byPlacement = new Map()));
     byPlacement.set(p.placement, p);
+    this.view.scroller.picturesChanged(p.id);
     this.schedule();
   }
 
@@ -876,12 +1123,13 @@ class ImageLayer {
     const drop = (key) => {
       this.placements.delete(key);
       if (!keepImage) {
-        this.images.get(key)?.bitmap?.close();
+        this.view.plane.retire(this.images.get(key)?.bitmap);
         this.images.delete(key);
       }
     };
     if (id === 0) [...new Set([...this.images.keys(), ...this.placements.keys()])].forEach(drop);
     else drop(id);
+    this.view.scroller.picturesChanged(id);
     this.schedule();
   }
 
@@ -927,6 +1175,7 @@ class ImageLayer {
     const ctx = this.ctx;
     if (!wasm) return;
     if (this.match()) this.painted = false; // a resized canvas is blank
+    if (!this.painted) this.pictures = null;
     // Only a touch shell writes large icons, so only a touch page scans for them.
     const icons = touch.matches;
     if ((this.placements.size === 0 && !icons) || term.getViewportY() !== 0) {
@@ -934,47 +1183,33 @@ class ImageLayer {
       this.painted = false;
       return;
     }
-    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.painted = true;
     const ratio = window.devicePixelRatio || 1;
     const m = this.view.metrics();
     const cw = m.width * ratio;
     const ch = m.height * ratio;
     const cols = term.cols;
-    cells ??= wasm.getViewport();
+    // An image may decode without a terminal change. Reuse its coordinates,
+    // but resolve against the latest placement and bitmap on every paint.
+    const frame = term.renderer.frame;
+    const current = frame?.buffer === wasm;
+    cells ??= current ? frame.cells : wasm.getViewport();
+    const dirty = current ? (this.frame === frame ? NO_ROWS : frame.rows) : undefined;
+    paintPictures(this, cells, cw, ch, diacriticIndex, dirty);
+    this.frame = frame;
+    if (!icons) return;
     for (let y = 0; y < term.rows; y++) {
-      let previous = null;
       let lead = null; // the text beside a small icon stands between two rows
       for (let x = 0; x < cols; x++) {
         const cell = cells[y * cols + x];
-        if (icons && cell && cell.codepoint >= LEAD && cell.codepoint <= LEAD_LAST) lead = term.renderer.leadOf(cell, x);
-        if (icons && x > 0 && cell && (cell.codepoint >= LARGE_ICON && cell.codepoint <= LARGE_ICON_BAR || cell.codepoint === LARGE_ICON_END_LOW)) {
+        if (cell && cell.codepoint >= LEAD && cell.codepoint <= LEAD_LAST) lead = term.renderer.leadOf(cell, x);
+        if (x > 0 && cell && (cell.codepoint >= LARGE_ICON && cell.codepoint <= LARGE_ICON_BAR || cell.codepoint === LARGE_ICON_END_LOW)) {
           const moved = lead && x <= lead.end && cell.codepoint === LARGE_ICON_TEXT ? lead.shift : 0;
           this.paintIcon(cells, cols, x - 1, y, cw, ch, (m.shift + moved) * ratio, cell.codepoint);
         }
-        if (icons && cell && cell.codepoint >= SWITCH_OFF && cell.codepoint <= SWITCH_BUSY && x + SWITCH_COLS <= cols) {
+        if (cell && cell.codepoint >= SWITCH_OFF && cell.codepoint <= SWITCH_BUSY && x + SWITCH_COLS <= cols) {
           this.paintSwitch(cells, cols, x, y, cw, ch, m.shift * ratio, cell.codepoint);
         }
-        if (!cell || cell.codepoint !== PLACEHOLDER) {
-          previous = null;
-          continue;
-        }
-        const grapheme = wasm.getGrapheme(y, x) || [];
-        let id = (cell.fg_r << 16) | (cell.fg_g << 8) | cell.fg_b;
-        let row = diacriticIndex.get(grapheme[1]);
-        let col = diacriticIndex.get(grapheme[2]);
-        const high = diacriticIndex.get(grapheme[3]);
-        if (high !== undefined) id = (id | (high << 24)) >>> 0;
-        // A cell may leave out its diacritics; it then continues the cell
-        // to its left (the Kitty placeholder rules).
-        if (row === undefined) {
-          row = previous && previous.id === id ? previous.row : 0;
-        }
-        if (col === undefined) {
-          col = previous && previous.id === id && previous.row === row ? previous.col + 1 : 0;
-        }
-        previous = { id, row, col };
-        this.paintCell(id, row, col, x * cw, y * ch, cw, ch, cell);
       }
     }
   }
@@ -1134,37 +1369,6 @@ class ImageLayer {
     ctx.textBaseline = 'middle';
     ctx.fillText(label, bx + w / 2, by + h / 2 + Math.round(h * 0.04));
   }
-
-  paintCell(id, row, col, dx, dy, cw, ch, cell) {
-    const ctx = this.ctx;
-    const image = this.images.get(id);
-    const byPlacement = this.placements.get(id);
-    const placement = byPlacement && (byPlacement.get(0) || byPlacement.values().next().value);
-    ctx.fillStyle = `rgb(${cell.bg_r},${cell.bg_g},${cell.bg_b})`;
-    ctx.fillRect(dx, dy, cw, ch);
-    if (!image || !image.bitmap || !placement) return;
-    const sx = placement.x || 0;
-    const sy = placement.y || 0;
-    const sw = placement.width || image.width - sx;
-    const sh = placement.height || image.height - sy;
-    const cols = placement.cols || Math.ceil(sw / cw);
-    const rows = placement.rows || Math.ceil(sh / ch);
-    if (col >= cols || row >= rows || sw <= 0 || sh <= 0) return;
-    // The picture keeps its aspect ratio and sits centred in its box.
-    const boxW = cols * cw;
-    const boxH = rows * ch;
-    const scale = Math.min(boxW / sw, boxH / sh);
-    const drawW = sw * scale;
-    const drawH = sh * scale;
-    const originX = dx - col * cw + (boxW - drawW) / 2;
-    const originY = dy - row * ch + (boxH - drawH) / 2;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(dx, dy, cw, ch);
-    ctx.clip();
-    ctx.drawImage(image.bitmap, sx, sy, sw, sh, originX, originY, drawW, drawH);
-    ctx.restore();
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1235,9 +1439,11 @@ const notifications = {
 // ---------------------------------------------------------------------------
 // The connection: pairing, connecting, reconnecting.
 
+const MOVE_TIME = 45000; // ms for a shell at its new place to draw
+
 class App {
-  constructor(client) {
-    this.client = client;
+  constructor() {
+    this.client = null; // the link client, which a shell on this device does without
     this.view = new TerminalView(this);
     this.handle = null;
     this.device = null;
@@ -1245,7 +1451,16 @@ class App {
     this.retry = 0;
     this.retryTimer = 0;
     this.connected = false;
-    this.view.onInput = (data) => { if (this.connected) this.handle?.input(data); };
+    this.deviceShell = new DeviceShell();
+    this.local = false; // the shell of handle runs on this device
+    this.download = null; // { have, size } while the shell for it arrives
+    this.reported = 0;
+    this.next = null; // the shell that takes over (move)
+    this.used = false; // the person did something in this shell
+    $('card-run-on').addEventListener('change', (event) => this.choose(event.target.value));
+    this.view.onInput = (data) => {
+      if (this.connected) this.handle?.input(data);
+    };
     this.view.onResize = (size) => { if (this.connected) this.handle?.resize(size); };
     this.files = new FileOffer((data) => this.view.onInput(data), toast);
     let hover = '';
@@ -1287,7 +1502,9 @@ class App {
     // Crude lays out for the device the person uses now: a finger gets
     // touch controls, a mouse gets shortcut hints.
     this.pointer = touch.matches ? 'touch' : 'mouse';
+    window.addEventListener('keydown', () => { this.used = true; }, { capture: true, passive: true });
     window.addEventListener('pointerdown', (event) => {
+      this.used = true;
       const pointer = event.pointerType === 'mouse' ? 'mouse' : 'touch';
       if (pointer === this.pointer) return;
       this.pointer = pointer;
@@ -1308,10 +1525,198 @@ class App {
       const pin = this.readPairingLink();
       if (this.handle) return;
       this.pairCore = pin;
-      this.openAddress();
+      this.needClient().then(() => this.openAddress());
     });
     if (location.hash) this.pairCore = this.readPairingLink();
+    this.resume = sessionStorage.getItem('crude.open') === 'yes';
+    if (!this.device) lastScreen.hide();
+    if (lastScreen.shown) {
+      this.resume = true; // the picture says that Crude goes on there
+      this.showMoving(true);
+    }
+    if (this.device && this.wantsDevice() && (this.choice === 'device' || await this.deviceShell.downloaded())) await this.getReady();
+    if (!this.device || !this.canRunHere()) await this.needClient();
     this.openAddress();
+  }
+
+  // needClient loads the client of a shell on the computer, and of pairing.
+  async needClient() {
+    this.clientJob ??= loadClient().catch((error) => { this.clientJob = null; throw error; });
+    this.client = await this.clientJob;
+  }
+
+  // choice is where the person wants Crude to run: on this device, on the
+  // computer, or auto: on this device as soon as its shell is here.
+  get choice() {
+    const choice = localStorage.getItem('crude.runOn');
+    return choice === 'device' || choice === 'computer' ? choice : 'auto';
+  }
+
+  // choose keeps a new choice and follows it at once when it can.
+  choose(choice) {
+    localStorage.setItem('crude.runOn', choice);
+    this.broken = false;
+    this.reportRunOn();
+    if (!this.connected) {
+      if (this.device && !this.pairing) this.connect();
+      return;
+    }
+    if (choice === 'computer') {
+      if (this.local) this.move();
+      return;
+    }
+    if (this.deviceShell.module) {
+      if (choice === 'device' && !this.local) this.move();
+      return;
+    }
+    this.fetchShell();
+  }
+
+  wantsDevice() { return this.choice !== 'computer' && this.deviceShell.supported && !this.broken; }
+
+  // reportRunOn tells the shell where it runs, for Settings and the
+  // connection details.
+  reportRunOn() {
+    if (!this.connected) return;
+    this.handle?.event('run-on', JSON.stringify({
+      choice: this.choice, now: this.local ? 'device' : 'computer', moving: this.next !== null, ...this.download,
+      ready: this.deviceShell.module !== null, unsupported: !this.deviceShell.supported,
+    }));
+  }
+
+  // prepare brings the shell for this device. show gets the part of 1 that is
+  // here.
+  prepare(show) {
+    let started = null;
+    return this.deviceShell.prepare((have, size) => {
+      started ??= have;
+      if (have === size && started === have) return; // it was here already
+      this.download = { have, size };
+      show(have / size, size);
+      // One report for each percent is enough to draw a bar.
+      const percent = Math.floor(100 * have / size);
+      if (percent === this.reported) return;
+      this.reported = percent;
+      this.reportRunOn();
+    }).finally(() => { this.download = null; });
+  }
+
+  // getReady brings the shell before the first connection. The person can
+  // start on the computer and let the download go on.
+  async getReady() {
+    let skip;
+    const skipped = new Promise((resolve) => { skip = resolve; });
+    const text = (size) => `This ${thisDevice()} needs ${Math.round(size / 1048576)} MB once. After that Crude opens from here.`;
+    let shown = false;
+    const ready = this.prepare((part, size) => {
+      if (this.connected) return fill($('download'), part);
+      if (!shown) panel.show({ title: 'Getting Crude ready', text: text(size), progress: part, actions: [{ label: 'Use my computer for now', run: skip }] });
+      shown = true;
+      fill($('card-progress'), part);
+    });
+    const failed = ready.then(() => false, (error) => { console.warn('crude: no shell on this device', error); return true; });
+    if (await Promise.race([failed, skipped.then(() => null)]) === true) this.lost();
+    else if (!this.deviceShell.module) this.follow(ready);
+  }
+
+  // fetchShell brings the shell while Crude runs on the computer.
+  fetchShell() {
+    if (this.fetching || this.deviceShell.module || !this.wantsDevice()) return;
+    // A person who saves data chooses This device before anything large comes.
+    if (this.choice === 'auto' && navigator.connection?.saveData) return;
+    this.follow(this.prepare((part) => fill($('download'), part)));
+  }
+
+  // follow shows a download that runs behind the shell, and what comes of it.
+  follow(ready) {
+    this.fetching = true;
+    $('download').hidden = false;
+    ready.then(() => {
+      this.reportRunOn();
+      if (this.local || !this.wantsDevice()) return;
+      if (this.choice === 'device' || !this.used) this.move();
+      else toast(`Crude can now run on this ${thisDevice()}.`, { label: 'Use it now', run: () => this.move() });
+    }, (error) => {
+      console.warn('crude: no shell on this device', error);
+      this.lost();
+    }).finally(() => {
+      this.fetching = false;
+      $('download').hidden = this.next === null;
+    });
+  }
+
+  // lost goes on without a shell on this device until the page loads again.
+  lost() {
+    this.broken = true;
+    if (this.choice === 'device') toast(`Crude could not start on this ${thisDevice()}. Your computer runs it for now.`);
+  }
+
+  // move opens the shell at its new place, in the workspace that is open now.
+  // The old one stays on the screen until the new one draws.
+  move() {
+    if (!this.canRunHere() && !this.client) {
+      this.needClient().then(() => this.move(), () => toast('Your computer did not answer. Crude stays here.'));
+      return;
+    }
+    this.resume ||= this.used;
+    this.next?.close();
+    clearTimeout(this.movingTimer);
+    const events = [];
+    const local = this.canRunHere();
+    const next = this.next = this.launch({ seed: this.device.seed, core: this.device.core }, local, (type, data) => {
+      if (this.next !== next) return this.event(next, type, data);
+      events.push([type, data]);
+      if (type === 'closed' || type === 'output') this.showMoving(false);
+      if (type === 'connected') this.greet(next); // its first picture is for this person
+      if (type === 'closed') {
+        this.next = null;
+        next.close();
+        console.warn('crude: the shell did not move', data);
+        if (local) this.lost();
+        else toast('Your computer did not answer. Crude stays here.');
+        this.reportRunOn();
+      } else if (type === 'output') {
+        this.next = null;
+        this.stop();
+        this.handle = next;
+        this.local = local;
+        this.drawn = true;
+        for (const event of events) this.event(next, ...event);
+      }
+    });
+    this.showMoving(true);
+    this.reportRunOn();
+    // A computer that never answers must not leave the line running.
+    this.movingTimer = setTimeout(() => {
+      if (this.next !== next) return;
+      this.next = null;
+      next.close();
+      this.showMoving(false);
+      this.reportRunOn();
+      toast(`Crude stays on ${this.local ? `this ${thisDevice()}` : 'your computer'}. The connection is too slow to move now.`);
+    }, MOVE_TIME);
+  }
+
+  // showMoving runs a line along the top while another shell starts.
+  showMoving(on) {
+    $('download').classList.toggle('moving', on);
+    $('download').hidden = !on && !this.fetching;
+  }
+
+  // greet tells a new shell who looks at it.
+  greet(handle) {
+    handle.event('pointer', this.pointer);
+    if (notifications.state()) handle.event(notifications.state(), '');
+  }
+
+  canRunHere() { return this.wantsDevice() && this.deviceShell.module !== null; }
+
+  // launch starts a shell and gives what it says to on, after it returned.
+  launch(options, local, on) {
+    const url = local ? location.origin + location.pathname : socketURL('terminal', location.href);
+    return (local ? this.deviceShell : this.client).connect({ ...options, ...this.view.size(), url, device: this.device?.device, resume: this.resume,
+      on: (type, data) => queueMicrotask(() => on(type, data)),
+    });
   }
 
   // Strip the identity before adding the browser Back entry. A broken
@@ -1402,7 +1807,11 @@ class App {
       this.askPair();
       return;
     }
-    if (!this.connectedOnce) panel.show({ title: 'Connecting…', tone: 'wait', secure: true });
+    if (lastScreen.shown) {
+      // The picture of the last screen says it already, unless it takes long.
+      clearTimeout(this.slowTimer);
+      this.slowTimer = setTimeout(() => { if (lastScreen.shown) status('Connecting to your computer…'); }, 5000);
+    } else if (!this.connectedOnce) panel.show({ title: 'Connecting…', tone: 'wait', secure: true, runOn: true });
     else status('Reconnecting…');
     this.open({ seed: this.device.seed, core: this.device.core });
   }
@@ -1410,17 +1819,23 @@ class App {
   open(options) {
     this.stop();
     this.pairing = !!options.pair;
-    const size = this.view.size();
-    const url = socketURL('terminal', location.href);
+    this.local = !options.pair && this.canRunHere();
+    if (!this.local && !this.client) {
+      this.needClient().then(() => { if (!this.handle) this.open(options); }, () => this.scheduleRetry());
+      return;
+    }
+    this.drawn = false;
     // Dispatch after connect returns, even if the browser refuses the
     // socket synchronously. A stale event cannot reach a newer handle.
-    const handle = this.client.connect({ ...options, ...size, url,
-      on: (type, data) => queueMicrotask(() => this.event(handle, type, data)),
-    });
+    const handle = this.launch(options, this.local, (type, data) => this.event(handle, type, data));
     this.handle = handle;
   }
 
   stop() {
+    this.view.plane.reset();
+    this.next?.close();
+    this.next = null;
+    this.showMoving(false);
     this.files.clear();
     clearTimeout(this.retryTimer);
     this.retryTimer = 0;
@@ -1460,8 +1875,10 @@ class App {
         break;
       case 'connected':
         this.connected = true;
-        this.connectedOnce = true;
+        this.resume = true; // a shell that replaces this one goes on here
+        this.connectedOnce ||= !this.local;
         this.retry = 0;
+        sessionStorage.setItem('crude.open', 'yes');
         if (this.newPairing) {
           panel.show({ title: 'Paired', tone: 'good' });
           setTimeout(() => {
@@ -1469,15 +1886,18 @@ class App {
             panel.hide();
             if (!touch.matches) this.view.focusKeyboard();
           }, 1100);
-        } else panel.hide();
+        } else if (!this.local) panel.hide();
         this.newPairing = false;
         status('');
+        this.view.plane.reset();
+        this.view.scroller.end();
         this.view.images.clear();
         this.view.term.reset();
         this.view.refit();
         handle.resize(this.view.size());
-        handle.event('pointer', this.pointer);
-        if (notifications.state()) handle.event(notifications.state(), '');
+        this.greet(handle);
+        this.reportRunOn();
+        this.fetchShell();
         $('notify-button').hidden = !notifications.supported || Notification.permission !== 'default';
         if (!touch.matches && $('overlay').hidden) this.view.focusKeyboard();
         if (this.chosen) {
@@ -1488,7 +1908,16 @@ class App {
         }
         break;
       case 'output':
+        lastScreen.changed = true;
+        if (lastScreen.shown) this.settle();
+        // The shell of this device has nothing to show until it found the
+        // computer.
+        if (this.local && !this.drawn) {
+          this.drawn = this.connectedOnce = true;
+          panel.hide();
+        }
         this.view.write(data);
+        this.drawnOnce = true;
         break;
       case 'drop':
         this.files.request(data);
@@ -1511,6 +1940,13 @@ class App {
       case 'pick':
         this.pickFiles(data.x, data.y);
         break;
+      case 'run-on':
+        this.choose(data);
+        break;
+      case 'ahead':
+        this.view.scroller.ahead(JSON.parse(data));
+        this.view.bars.update();
+        break;
       case 'touch':
         this.view.showTouch(JSON.parse(data));
         break;
@@ -1526,7 +1962,40 @@ class App {
     }
   }
 
+  // renew loads the page of the new Crude after an update. A person has
+  // nothing to decide there: the drafts are on this device, and the picture of
+  // the last screen stays until the new shell draws. When a page that was just
+  // loaded still does not fit, the shell on the computer always does.
+  renew() {
+    const last = Number(sessionStorage.getItem('crude.renewed')) || 0;
+    if (Date.now() - last > 60000) {
+      sessionStorage.setItem('crude.renewed', String(Date.now()));
+      location.reload();
+      return true;
+    }
+    if (!this.local) return false;
+    this.broken = true; // without a notice: Crude goes on, and the next load tries again
+    this.connect();
+    return true;
+  }
+
+  // settle puts the picture of the last screen away when the new one stands:
+  // the pages that Crude goes through to the chat are not worth a flash.
+  settle() {
+    clearTimeout(this.slowTimer);
+    this.settleBy ||= Date.now() + 1200;
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.settleBy = 0;
+      lastScreen.hide();
+      this.showMoving(false);
+      status('');
+    }, Math.max(0, Math.min(160, this.settleBy - Date.now())));
+  }
+
   closed(handle, end) {
+    this.view.plane.reset();
+    console.info('crude: the shell ended', JSON.stringify(end));
     this.files.clear();
     handle.close();
     this.handle = null;
@@ -1534,7 +2003,14 @@ class App {
     status('');
     const again = { label: 'Open Crude again', primary: true, run: () => this.connect() };
     switch (end.reason) {
+      case 'broken':
+        // The shell of this device failed. The computer can still run one.
+        console.error('crude:', end.message);
+        this.lost();
+        this.connect();
+        break;
       case 'exited':
+        this.resume = false; // the person closed it: the next one starts with the choice
         panel.show({ title: 'Crude closed', text: end.message || 'The shell on the computer ended.', actions: [again] });
         break;
       case 'replaced':
@@ -1545,6 +2021,7 @@ class App {
         panel.show({ title: end.reason === 'failed' ? 'Crude stopped' : 'Disconnected', text: end.message, tone: 'bad', actions: [again] });
         break;
       case 'version':
+        if (this.renew()) break;
         panel.show({ title: 'Crude was updated', text: end.message || 'Reload the page to get the new version.', actions: [{ label: 'Reload', primary: true, run: () => location.reload() }] });
         break;
       case 'refused':
@@ -1553,6 +2030,7 @@ class App {
           this.device = null;
           this.askPair({ text: 'Your computer removed it.' });
         } else if (end.code === 'version') {
+          if (this.renew()) break;
           panel.show({ title: 'Crude was updated', text: 'Reload the page to get the new version.', actions: [{ label: 'Reload', primary: true, run: () => location.reload() }] });
         } else if (end.code === 'pairing_closed') {
           this.askPair({ title: 'The code expired', text: this.pairCore ? 'On your computer, choose New code. Then try again here.' : '' });
@@ -1593,7 +2071,7 @@ class App {
       status('Connection lost. Reconnecting…');
       panel.hide();
     } else {
-      panel.show({ title: 'Cannot reach Crude', text: message || 'The computer that runs Crude did not answer.', tone: 'bad', actions: [{ label: 'Try now', primary: true, run: () => this.connect() }] });
+      panel.show({ title: 'Cannot reach Crude', text: message || 'The computer that runs Crude did not answer.', tone: 'bad', runOn: true, actions: [{ label: 'Try now', primary: true, run: () => this.connect() }] });
     }
     this.retryTimer = setTimeout(() => this.connect(), delay);
   }
@@ -1727,6 +2205,8 @@ class App {
     });
     // A page kept in the back-forward cache comes back without its link.
     window.addEventListener('pagehide', () => this.stop());
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.drawnOnce) lastScreen.keep(this.view); });
+    setInterval(() => { if (!document.hidden && this.drawnOnce) lastScreen.keep(this.view); }, 5000);
     window.addEventListener('pageshow', (event) => {
       if (event.persisted && this.device && !this.handle) this.connect();
     });
@@ -1749,8 +2229,9 @@ async function main() {
       fail('This browser needs HTTPS. On the computer, open Settings → Remote access → HTTPS. Then open the new pairing link.');
       return;
     }
-    const [client] = await Promise.all([loadClient(), init(), loadFont()]);
-    const app = new App(client);
+    const shown = lastScreen.show();
+    await Promise.all([init(), loadFont(), shown]);
+    const app = new App();
     await app.start();
   } catch (error) {
     console.error(error);

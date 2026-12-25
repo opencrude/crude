@@ -139,15 +139,11 @@ func (s *Screen) outlineClick(x, y int) ui.EventResult {
 	return s.openOutlineEntry(s.outlineTop + y - r.Y - 1)
 }
 
-func (s *Screen) outlineWheel(wheel tea.MouseWheelMsg) ui.EventResult {
-	switch wheel.Button {
-	case tea.MouseWheelUp:
-		s.outlineTop = max(0, s.outlineTop-1)
-	case tea.MouseWheelDown:
-		s.outlineTop = max(0, min(s.outlineTop+1, len(s.info.Outline)-max(1, s.outlineRect.H-1)))
-	default:
+func (s *Screen) outlineWheel(rows int) ui.EventResult {
+	if rows == 0 {
 		return ui.EventResult{}
 	}
+	s.outlineTop = max(0, min(s.outlineTop+rows, len(s.info.Outline)-max(1, s.outlineRect.H-1)))
 	return painted
 }
 

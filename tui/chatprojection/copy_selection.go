@@ -121,15 +121,6 @@ func CopySelection(rows []MessageRow, startLine, startCol, endLine, endCol int) 
 	return out.String()
 }
 
-// CopyAnchor retains source identity while a selected message reflows. It is a
-// derivative of the immutable render source, not another text or selection owner.
-type CopyAnchor struct {
-	MessageID string
-	Source    *rendering.CopyText
-	Offset    int
-	Trailing  bool
-}
-
 // cellBoundary converts a column to a byte boundary without ever counting a
 // wide grapheme twice. The trailing edge includes a partially hit grapheme.
 func cellBoundary(text string, col int, trailing bool) int {
@@ -187,104 +178,67 @@ func (pl PaintLine) DragBoundary(line *bidi.Line, anchor, visual int) (int, bool
 // AnchorAt maps a projected row and logical column to a source anchor.
 // The trailing edge includes a grapheme that the selection partly covers.
 func AnchorAt(rows []MessageRow, line, col int, trailing bool) (CopyAnchor, bool) {
-	global := 0
-	for _, row := range rows {
-		if line >= global+len(row.Lines) {
-			global += len(row.Lines)
-			continue
+	for i := range rows {
+		if line < len(rows[i].Lines) {
+			anchor, ok := sourceAnchor(&rows[i], line, col, trailing)
+			anchor.row, anchor.index, anchor.line, anchor.col, anchor.end = rows[i], i, line, col, trailing
+			return anchor, ok
 		}
-		at := line - global
-		if at < 0 || at >= len(row.Native) || !row.Native[at].SourceAware {
-			return CopyAnchor{}, false
-		}
-		native := row.Native[at]
-		var domain rendering.CopyRange
-		if native.prose != nil {
-			shift := native.prose.shift
-			for _, box := range native.prose.boxes {
-				if col >= box.Start+shift && col < box.End+shift {
-					domain = box.Cell.Source
-					if box.Cell.RTL && bidi.Current().Arrange {
-						switch {
-						case col < box.ContentStart+shift:
-							col = box.ContentEnd + shift
-						case col >= box.ContentEnd+shift:
-							col = box.ContentStart + shift
-						}
-					}
-					break
-				}
-			}
-		}
-		x := 0
-		var last CopyAnchor
-		for _, span := range native.Spans {
-			width := rendering.VisibleWidth(span.Text)
-			if span.Copy.Valid() && (!domain.Valid() || span.Copy.Text == domain.Text && span.Copy.Start >= domain.Start && span.Copy.End <= domain.End) {
-				if col < x && last.Source != nil {
-					return last, true
-				}
-				last = CopyAnchor{MessageID: row.ID, Source: span.Copy.Text, Offset: span.Copy.End, Trailing: true}
-				if col < x+width || (trailing && col == x+width) {
-					offset := span.Copy.Start
-					if span.Copy.End-span.Copy.Start == len(span.Text) {
-						offset += cellBoundary(span.Text, max(0, col-x), trailing)
-					} else if trailing && col > x {
-						offset = span.Copy.End
-					}
-					last.Offset = offset
-					last.Trailing = trailing
-					return last, true
-				}
-			}
-			x += width
-		}
-		if last.Source == nil && domain.Valid() {
-			last = CopyAnchor{MessageID: row.ID, Source: domain.Text, Offset: domain.End}
-		}
-		return last, last.Source != nil
+		line -= len(rows[i].Lines)
 	}
 	return CopyAnchor{}, false
 }
 
-// LocateAnchor finds the projected row and logical column for a retained
-// source anchor after reflow.
-func LocateAnchor(rows []MessageRow, anchor CopyAnchor) (line, col int, ok bool) {
-	if anchor.Source == nil {
-		return 0, 0, false
+func sourceAnchor(row *MessageRow, at, col int, trailing bool) (CopyAnchor, bool) {
+	if at < 0 || at >= len(row.Native) || !row.Native[at].SourceAware {
+		return CopyAnchor{}, false
 	}
-	global := 0
-	for _, row := range rows {
-		if row.ID != anchor.MessageID {
-			global += len(row.Lines)
-			continue
-		}
-		for y, native := range row.Native {
-			x := 0
-			for _, span := range native.Spans {
-				r := span.Copy
-				at := anchor.Offset
-				inRange := r.Start <= at && at < r.End
-				if anchor.Trailing {
-					inRange = r.Start < at && at <= r.End
-				}
-				if inRange && r.Valid() && (r.Text == anchor.Source ||
-					(r.Text.Fragment == anchor.Source.Fragment && r.Text.Block == anchor.Source.Block &&
-						strings.HasPrefix(r.Text.Value, anchor.Source.Value))) {
-					col := 0
-					if r.End-r.Start == len(span.Text) {
-						col = rendering.VisibleWidth(span.Text[:anchor.Offset-r.Start])
-					} else if anchor.Offset == r.End {
-						col = rendering.VisibleWidth(span.Text)
+	native := row.Native[at]
+	var domain rendering.CopyRange
+	if native.prose != nil {
+		shift := native.prose.shift
+		for _, box := range native.prose.boxes {
+			if col >= box.Start+shift && col < box.End+shift {
+				domain = box.Cell.Source
+				if box.Cell.RTL && bidi.Current().Arrange {
+					switch {
+					case col < box.ContentStart+shift:
+						col = box.ContentEnd + shift
+					case col >= box.ContentEnd+shift:
+						col = box.ContentStart + shift
 					}
-					return global + y, x + col, true
 				}
-				x += rendering.VisibleWidth(span.Text)
+				break
 			}
 		}
-		return 0, 0, false
 	}
-	return 0, 0, false
+	x := 0
+	var last CopyAnchor
+	for _, span := range native.Spans {
+		width := rendering.VisibleWidth(span.Text)
+		if span.Copy.Valid() && (!domain.Valid() || span.Copy.Text == domain.Text && span.Copy.Start >= domain.Start && span.Copy.End <= domain.End) {
+			if col < x && last.Source != nil {
+				return last, true
+			}
+			last = CopyAnchor{MessageID: row.ID, Source: span.Copy.Text, Offset: span.Copy.End, Trailing: true}
+			if col < x+width || (trailing && col == x+width) {
+				offset := span.Copy.Start
+				if span.Copy.End-span.Copy.Start == len(span.Text) {
+					offset += cellBoundary(span.Text, max(0, col-x), trailing)
+				} else if trailing && col > x {
+					offset = span.Copy.End
+				}
+				last.Offset = offset
+				last.Trailing = trailing
+				return last, true
+			}
+		}
+		x += width
+	}
+	if last.Source == nil && domain.Valid() {
+		last = CopyAnchor{MessageID: row.ID, Source: domain.Text, Offset: domain.End}
+	}
+	return last, last.Source != nil
 }
 
 // SourceSelectionRanges projects one logical source selection into a painted row.

@@ -38,6 +38,32 @@ review reads. On the same store:
 `TestOpenReadsNoProjectFilesOfSavedWorktrees` guards the open and the pin. The
 one-time conversion of that store took 24 s in the startup data update.
 
+## Documents, pictures and long chats on a phone (2026-12-24)
+
+Measured on a Redmi Note 7 Pro with Android 15 and Chrome, with the shell on the
+phone (`app/deviceshell`). Times come from the page and from screen recordings.
+
+| | before | after |
+|---|---:|---:|
+| A pinch in a PDF until all of it is sharp | 1.8 to 3.8 s | 1.0 s |
+| Time that the shell computes for one PDF zoom | 4.0 s | 1.9 s |
+| Rows drawn without their picture in one run of flicks | 480 | 6 |
+| Open a photo of 9 megapixels (6.2 MB) | more than 10 s | 2.4 s |
+| Frames that moved the text while earlier messages came in | 6 | 0 |
+| Frames with an empty row in the same run | 52 | 7 |
+
+One pinch in a photo, a drawing or a 3D scene had no frame later than 33 ms after
+the picture was there, except two frames (133 ms) in the first pinch of the photo.
+
+Linux amd64:
+
+- `BenchmarkEncodePage`: a PNG of a 552 × 504 page tile takes 1.4 ms and 18 KB
+  with a palette. Without one it took 8.8 ms and 66 KB.
+- `TestManyOpenPDFsShareOneMemoryBudget`: 12 PDFs that were each read keep
+  155 MB of Go heap, before 816 MB. Six more of them add 2 MB.
+- One more page of 128 earlier messages takes 0.7 ms in a chat of 600 messages,
+  6.4 ms with 5,000 and 15 ms with 10,000.
+
 ## Oversubscribed picture readers and worker delivery (2026-12-24)
 
 `TestReadProgressExceedsCache` uses 54 unique images in a 38-image cache,

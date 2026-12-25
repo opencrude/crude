@@ -93,6 +93,9 @@ func decodeRaster(ctx context.Context, data []byte, limit int) (image.Image, str
 		}
 		return &image.NRGBA{Pix: raw, Stride: 4 * config.Width, Rect: image.Rect(0, 0, config.Width, config.Height)}, format, nil
 	}
+	if img := browserDecode(ctx, data, format, config); img != nil {
+		return img, format, ctx.Err()
+	}
 	img, _, err := image.Decode(contextReader{ctx, bytes.NewReader(data)})
 	if ctx.Err() != nil {
 		return nil, "", ctx.Err()

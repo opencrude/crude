@@ -2,27 +2,13 @@ package imagepreview
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image/color"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/go-fonts/dejavu/dejavusans"
-	"github.com/go-fonts/dejavu/dejavusansbold"
-	"github.com/go-fonts/dejavu/dejavusansboldoblique"
-	"github.com/go-fonts/dejavu/dejavusansmono"
-	"github.com/go-fonts/dejavu/dejavusansoblique"
 )
-
-// Built from tools/mermaidcodec with no host imports, like the SVG engine.
-//
-//go:embed mermaidcodec.wasm.gz
-var mermaidCodec []byte
-
-var mermaidCompiler = wasmCodec{gz: mermaidCodec}
 
 // MaxMermaidBytes is the longest Mermaid source that is drawn.
 const MaxMermaidBytes = 256 << 10
@@ -93,14 +79,13 @@ func MermaidSVG(ctx context.Context, source string, theme MermaidTheme) ([]byte,
 		}
 		return nil, errors.New("cannot start the diagram renderer")
 	}
-	doc, err := instantiate(ctx, mermaidCompiler.engine, errors.New("the diagram took too long to draw"))
+	doc, err := mermaidCompiler.instantiate(ctx, errors.New("the diagram took too long to draw"))
 	if err != nil {
 		return nil, err
 	}
 	defer doc.close()
 	// DejaVu Sans covers Latin, Greek, Cyrillic, Arabic and Hebrew labels.
-	if err := doc.fonts(dejavusans.TTF, dejavusansbold.TTF, dejavusansoblique.TTF,
-		dejavusansboldoblique.TTF, dejavusansmono.TTF); err != nil {
+	if err := doc.fonts(sansFont, sansBoldFont, sansObliqueFont, sansBoldObliqueFont, monoFont); err != nil {
 		return nil, err
 	}
 	if err := doc.input([]byte(themedMermaid(source, theme))); err != nil {
@@ -120,7 +105,7 @@ func MermaidSVG(ctx context.Context, source string, theme MermaidTheme) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	data, ok := doc.module.Memory().Read(uint32(ptr), uint32(n))
+	data, ok := doc.module.read(uint32(ptr), uint32(n))
 	if !ok {
 		return nil, errors.New("cannot read the drawn diagram")
 	}

@@ -121,30 +121,40 @@ func (s *Session) agentInspectionDB(ctx context.Context, store *collaboration.St
 	return OpenAgentTranscript(ctx, store, filepath.Dir(s.dbPath), participant)
 }
 
-// OpenAgentTranscript borrows the workspace registry's exact participant and
-// opens only its existing transcript. It never resumes the agent or migrates data.
-func OpenAgentTranscript(ctx context.Context, store *collaboration.Store, directory string, participant collaboration.Agent) (*sql.DB, func(), error) {
+// AgentTranscriptPath borrows the workspace registry's exact participant and
+// finds the file of its existing transcript.
+func AgentTranscriptPath(ctx context.Context, store *collaboration.Store, directory string, participant collaboration.Agent) (string, error) {
 	if directory == "" || !singlePathComponent(participant.SessionID) {
-		return nil, nil, fmt.Errorf("session storage is not available")
+		return "", fmt.Errorf("session storage is not available")
 	}
 	if participant.ParentID != "" {
 		parent, err := store.Agent(ctx, participant.ParentID)
 		if err != nil {
-			return nil, nil, err
+			return "", err
 		}
 		if parent.ParentID != "" || !singlePathComponent(parent.SessionID) {
-			return nil, nil, fmt.Errorf("child session owner is unavailable")
+			return "", fmt.Errorf("child session owner is unavailable")
 		}
 		for _, segment := range []string{parent.SessionID, "subagents"} {
 			directory = filepath.Join(directory, segment)
 			if info, err := os.Lstat(directory); err != nil || !info.IsDir() {
-				return nil, nil, fmt.Errorf("child transcript directory is unavailable")
+				return "", fmt.Errorf("child transcript directory is unavailable")
 			}
 		}
 	}
 	path := filepath.Join(directory, participant.SessionID+".db")
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("no existing session database")
+		return "", fmt.Errorf("no existing session database")
+	}
+	return path, nil
+}
+
+// OpenAgentTranscript opens the file of AgentTranscriptPath. It never resumes
+// the agent or migrates data.
+func OpenAgentTranscript(ctx context.Context, store *collaboration.Store, directory string, participant collaboration.Agent) (*sql.DB, func(), error) {
+	path, err := AgentTranscriptPath(ctx, store, directory, participant)
+	if err != nil {
+		return nil, nil, err
 	}
 	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(path, "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(1000)"))
 	if err != nil {

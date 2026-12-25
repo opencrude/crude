@@ -50,6 +50,8 @@ type Host struct {
 	images                  ImageGraphics
 	imagePlacers            []ImagePlacer
 	touchSurfaces           []TouchSurface
+	scrollTracks            []scrollTrack
+	aheadPainters           []AheadPainter
 	componentPaint          map[ComponentID]uint64
 	paintBuffer             *surface.CellBuffer
 	paintBackground         cell.Cell
@@ -57,6 +59,7 @@ type Host struct {
 	lastPaint               PaintStats
 	frame                   int
 	wheel                   WheelGesture
+	effort                  WheelEffort
 	wheelTarget             Component
 	wheelBounds             Rect
 	wheelModifiers          tea.KeyMod
@@ -66,6 +69,7 @@ type Host struct {
 	// coarse is true while the person points with a finger: presses near a
 	// TouchTarget reach it (touchSlop).
 	coarse      bool
+	viewer      bool // a browser page draws scroll positions itself
 	caretHidden bool // SetCaretHidden
 	// pointerText enables painted-text drag selection; textDrag is its gesture.
 	pointerText bool
@@ -106,6 +110,14 @@ func (h *Host) SetCoarsePointer(coarse bool) {
 	}
 }
 
+// SetViewer tells the host that a browser page draws what ScrollAreas has.
+func (h *Host) SetViewer(viewer bool) {
+	if h.viewer != viewer {
+		h.viewer = viewer
+		h.MarkLayout()
+	}
+}
+
 // SetCaretHidden hides the text caret of every control in the host. A phone
 // shows it only while the on-screen keyboard is up, as native text fields do:
 // before the first tap, a focused field is quiet and shows its placeholder.
@@ -132,7 +144,7 @@ func (h *Host) LayoutContext() LayoutContext {
 	if width <= 0 {
 		width = h.width
 	}
-	return LayoutContext{Theme: h.theme, Compact: h.phone || CompactWidth(width), Touch: h.coarse}
+	return LayoutContext{Theme: h.theme, Compact: h.phone || CompactWidth(width), Touch: h.coarse, Viewer: h.viewer}
 }
 
 // FocusAcceptsText reports whether the focused control takes typed text.
@@ -171,6 +183,13 @@ func (h *Host) TextAt(x, y int) bool {
 		c := h.registry[id]
 		if TakesText(c) {
 			return true
+		}
+		// A form keeps its fields to itself. It answers for the field that has
+		// the focus, but this press can go to another one.
+		if form, ok := c.(TextControlAtProvider); ok {
+			if r, shown := h.ScreenRect(id); shown && TakesText(form.TextControlAt(x-r.X, y-r.Y)) {
+				return true
+			}
 		}
 		if s, ok := c.(interface{ Semantics() Semantics }); ok {
 			switch s.Semantics().Role {
@@ -503,6 +522,10 @@ func (h *Host) Layout() {
 	h.imagePlacers = h.imagePlacers[:0]
 	clear(h.touchSurfaces)
 	h.touchSurfaces = h.touchSurfaces[:0]
+	clear(h.scrollTracks)
+	h.scrollTracks = h.scrollTracks[:0]
+	clear(h.aheadPainters)
+	h.aheadPainters = h.aheadPainters[:0]
 	h.registry[h.root.ID()] = h.root
 	h.collectScreen(h.root, RootID, 0, 0, 0)
 	// Geometry and mounted identity, not the fact that Layout ran, invalidate
@@ -581,6 +604,12 @@ func (h *Host) collectScreen(c Component, parent ComponentID, ox, oy, depth int)
 	}
 	if surface, ok := c.(TouchSurface); ok && !b.Empty() {
 		h.touchSurfaces = append(h.touchSurfaces, surface)
+	}
+	if track, ok := c.(scrollTrack); ok && !b.Empty() {
+		h.scrollTracks = append(h.scrollTracks, track)
+	}
+	if painter, ok := c.(AheadPainter); ok && !b.Empty() {
+		h.aheadPainters = append(h.aheadPainters, painter)
 	}
 	if parent != RootID {
 		h.parent[c.ID()] = parent
@@ -1100,7 +1129,11 @@ func (h *Host) dispatchToWithPressFocus(id ComponentID, sx, sy int, msg tea.Msg,
 		ScreenY:            sy,
 	}
 	evt := NormalizeEvent(msg)
-	evt.Finger = h.coarse && evt.Kind == EventMouseWheel
+	if evt.Kind == EventMouseWheel {
+		if evt.Finger = h.coarse; !evt.Finger {
+			evt.rows = h.effort.Rows(time.Now(), evt.MouseWheel.Button)
+		}
+	}
 	res := c.Handle(ectx, evt)
 	res = h.bubbleAction(id, sx, sy, res)
 	// Unhandled key presses bubble to ancestors. Pointer/paste stay leaf-only

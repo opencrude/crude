@@ -255,6 +255,7 @@ func (list *changeList) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	list.phone = ctx.Phone()
 	viewport := bounds.H / list.pitch()
 	list.scroll.SetViewport(viewport)
+	list.scroll.SetStep(list.pitch())
 	list.scroll.SetContent(len(list.entries))
 	barW := 0
 	if list.bar.NeededForViewport(viewport) {

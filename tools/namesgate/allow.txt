@@ -77,6 +77,7 @@ workspace/project_tool_setup.go	Package	Generic package identity field, not a la
 tui/screens/settingspages/language_tools_projection.go	Package	Generic package identity field matched to catalog data.
 workspace/fileio/skip_dir.go	build	Generic directory browsing exclusion, not language detection.
 insight/syntax/registry.go	dart	Static linked grammar ID and embedded query basename; the catalog owns file detection.
+insight/syntax/parsers_cgo.go	dart	Static linked grammar ID that names its C parser; the catalog owns file detection.
 agent/safety/command_knowledge.go	.cmd	Safety rule: Windows program suffixes are removed before a command is matched.
 agent/safety/command_knowledge.go	.bat	Safety rule: Windows program suffixes are removed before a command is matched.
 agent/safety/command_knowledge.go	julia	Safety rule: interpreters that run code written in the command.
@@ -88,6 +89,7 @@ tui/scene3d/load.go	.gltf	The 3D loader picks its glTF parser by the model forma
 app/internal/webpage/webpage.go	.html	Content type of an embedded browser page file the endpoint serves, not language detection.
 app/internal/webpage/webpage.go	.css	Content type of an embedded browser page file the endpoint serves, not language detection.
 app/internal/webpage/webpage.go	.js	Content type of an embedded browser page file the endpoint serves, not language detection.
+app/internal/webpage/webpage.go	.json	Content type of an embedded browser page file the endpoint serves, not language detection.
 app/internal/webpage/webpage.go	.svg	Content type of an embedded browser page file the endpoint serves, not language detection.
 app/internal/webpage/webpage.go	.webmanifest	Content type of an embedded browser page file the endpoint serves, not language detection.
 agent/harness/runner.go	.md	Crude's own file of a conversation that an agent did not see, not a language mapping.

@@ -14,16 +14,20 @@ import (
 
 // Network stream framing, independently in each direction:
 //
-//	mode byte (0 = identity, 1 = zstd)
+//	mode byte (0 = identity, 1 = records)
 //	identity: the remaining bytes are the application stream
-//	zstd: repeated (uint32 raw length, uint32 encoded length, encoded bytes)
+//	records: any number of plain records (uint32 length with the top bit set,
+//	  that many bytes), then optionally one zstd frame in repeated records
+//	  (uint32 raw length, uint32 encoded length, encoded bytes)
 //
 // Integers are big endian. A zero raw length is the mandatory final zstd
-// trailer, followed by the carrier's FIN. Concatenating the encoded bytes is
-// one standard zstd frame, NOT independent frames or a proprietary codec.
-// Mode selection is explicit on the wire and fixed for the direction: control,
-// input and a first write below 256 bytes use identity. Other directions retain
-// one compressor/history until FIN. Every Write flushes synchronously; no timer,
+// trailer, followed by the carrier's FIN; without a zstd frame the FIN follows
+// the last plain record. Concatenating the encoded bytes is one standard zstd
+// frame, NOT independent frames or a proprietary codec. Control and input use
+// identity. Other directions write plain records until the first write of 256
+// bytes: a reply that starts with a short acknowledgment still compresses the
+// large result behind it, and a short exchange never builds a compressor. From
+// there one compressor/history lasts until FIN. Every Write flushes synchronously; no timer,
 // per-message goroutine or shared compression context can delay input or combine
 // data from different streams/users. Callers must not reuse a stream across trust
 // boundaries (the core itself is single-user).
@@ -35,6 +39,7 @@ const (
 	compressionChunk     = 16 << 10
 	compressionWindow    = 64 << 10
 	compressionEncoded   = compressionChunk + 64
+	compressionPlain     = 1 << 31 // marks the length of a plain record
 )
 
 type compressedStream struct {
@@ -46,6 +51,7 @@ type compressedStream struct {
 	rerr, werr                             error
 	enc                                    *zstd.Encoder
 	encoded                                bytes.Buffer
+	plain                                  uint32 // bytes left of the plain record being read
 	dec                                    *zstd.Decoder
 	records                                compressionRecords
 	decoded                                uint64
@@ -76,6 +82,15 @@ func (s *compressedStream) Write(p []byte) (int, error) {
 	if s.writeMode == 0 {
 		return s.Stream.Write(p)
 	}
+	if s.enc == nil {
+		s.encoded.Reset()
+		_ = binary.Write(&s.encoded, binary.BigEndian, uint32(len(p))|compressionPlain)
+		s.encoded.Write(p)
+		if err := writeAll(s.Stream, s.encoded.Bytes()); err != nil {
+			return 0, s.writeFail(err)
+		}
+		return len(p), nil
+	}
 	written := 0
 	for len(p) > 0 {
 		n := min(len(p), compressionChunk)
@@ -96,12 +111,16 @@ func (s *compressedStream) Write(p []byte) (int, error) {
 }
 
 func (s *compressedStream) startWrite(size int) error {
-	if s.writeStarted {
-		return nil
+	if !s.writeStarted {
+		s.writeStarted = true
+		if s.Class() > ClassInput && size > 0 {
+			s.writeMode = 1
+		}
+		if err := writeAll(s.Stream, []byte{s.writeMode}); err != nil {
+			return err
+		}
 	}
-	s.writeStarted = true
-	if s.Class() > ClassInput && size >= compressionThreshold {
-		s.writeMode = 1
+	if s.writeMode == 1 && s.enc == nil && size >= compressionThreshold {
 		var err error
 		s.enc, err = zstd.NewWriter(&s.encoded, zstd.WithEncoderConcurrency(1),
 			zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithWindowSize(compressionWindow),
@@ -110,7 +129,7 @@ func (s *compressedStream) startWrite(size int) error {
 			return err
 		}
 	}
-	return writeAll(s.Stream, []byte{s.writeMode})
+	return nil
 }
 
 func (s *compressedStream) writeRecord(raw int) error {
@@ -186,19 +205,14 @@ func (s *compressedStream) Read(p []byte) (int, error) {
 		if s.readMode > 1 {
 			return 0, s.readFail(ErrProtocol)
 		}
-		if s.readMode == 1 {
-			s.records.r = s.Stream
-			var err error
-			s.dec, err = zstd.NewReader(&s.records, zstd.WithDecoderConcurrency(1),
-				zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(compressionWindow),
-				zstd.WithDecoderMaxMemory(compressionWindow), zstd.WithDecodeBuffersBelow(0))
-			if err != nil {
-				return 0, s.readFail(compressionError(err))
-			}
-		}
 	}
 	if s.readMode == 0 {
 		return s.Stream.Read(p)
+	}
+	if s.dec == nil {
+		if n, err := s.readPlain(p); n > 0 || err != nil {
+			return n, err
+		}
 	}
 	n, err := s.dec.Read(p)
 	s.decoded += uint64(n)
@@ -217,6 +231,50 @@ func (s *compressedStream) Read(p []byte) (int, error) {
 		}
 	}
 	return n, err
+}
+
+// readPlain reads the plain records before the zstd frame. It returns nothing
+// when that frame starts.
+func (s *compressedStream) readPlain(p []byte) (int, error) {
+	for s.plain == 0 {
+		var header [4]byte
+		if _, err := io.ReadFull(s.Stream, header[:]); err == io.EOF && s.records.raw > 0 {
+			s.rerr = err
+			return 0, err
+		} else if err != nil {
+			return 0, s.readFail(compressionError(err))
+		}
+		length := binary.BigEndian.Uint32(header[:])
+		if length&compressionPlain == 0 {
+			s.records.r, s.records.first, s.records.started = s.Stream, length, true
+			var err error
+			s.dec, err = zstd.NewReader(&s.records, zstd.WithDecoderConcurrency(1),
+				zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(compressionWindow),
+				zstd.WithDecoderMaxMemory(compressionWindow), zstd.WithDecodeBuffersBelow(0))
+			if err != nil {
+				return 0, s.readFail(compressionError(err))
+			}
+			return 0, nil
+		}
+		s.plain = length &^ compressionPlain
+		if s.plain == 0 || s.plain >= compressionThreshold {
+			return 0, s.readFail(ErrProtocol)
+		}
+	}
+	n, err := s.Stream.Read(p[:min(len(p), int(s.plain))])
+	s.plain -= uint32(n)
+	s.records.raw += uint64(n)
+	s.decoded += uint64(n)
+	if err != nil {
+		if err == io.EOF {
+			if s.plain == 0 {
+				return n, nil // the next read meets the end between two records
+			}
+			err = io.ErrUnexpectedEOF
+		}
+		return n, s.readFail(compressionError(err))
+	}
+	return n, nil
 }
 
 func (s *compressedStream) readFail(err error) error {
@@ -273,6 +331,8 @@ type compressionRecords struct {
 	r            io.Reader
 	left         uint32
 	raw          uint64
+	first        uint32 // raw length of the first record, which readPlain took
+	started      bool   // first is still to be used
 	final, ended bool
 }
 
@@ -296,7 +356,13 @@ func (r *compressionRecords) Read(p []byte) (int, error) {
 			return 0, err
 		}
 		var header [8]byte
-		if _, err := io.ReadFull(r.r, header[:]); err != nil {
+		rest := header[:]
+		if r.started {
+			r.started = false
+			binary.BigEndian.PutUint32(header[:4], r.first)
+			rest = header[4:]
+		}
+		if _, err := io.ReadFull(r.r, rest); err != nil {
 			return 0, compressionError(err)
 		}
 		raw, encoded := binary.BigEndian.Uint32(header[:4]), binary.BigEndian.Uint32(header[4:])

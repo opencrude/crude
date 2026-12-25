@@ -109,6 +109,36 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	}
 }
 
+// A phone ends the page of an app at any time. Its next shell opens the chat
+// that was on the screen; at the home it stays at the home, and a terminal
+// never opens a chat by itself.
+func TestPhoneShellReturnsToItsChat(t *testing.T) {
+	const agent = "2026-12-14_084227_7fc1f5b8_orch_1"
+	for _, tc := range []struct {
+		name                 string
+		returns, shown, want bool
+	}{
+		{name: "chat", returns: true, shown: true, want: true},
+		{name: "home", returns: true},
+		{name: "terminal", shown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, _ := findChatApp(t)
+			memory := viewstate.Memory{Version: viewstate.Format, SelectedAgent: agent, AgentShown: tc.shown}
+			if tc.returns {
+				app.SetReturnToChat()
+			}
+			app.installViewMemory(memory)
+			if got := app.returnToChat() != nil; got != tc.want {
+				t.Fatalf("opens the chat = %v, want %v", got, tc.want)
+			}
+			if app.returnToChat() != nil {
+				t.Fatal("the chat opened a second time")
+			}
+		})
+	}
+}
+
 func TestClosedFileStaysClosedAcrossProfileReturnAndLateRead(t *testing.T) {
 	store, err := clientstate.Open(filepath.Join(t.TempDir(), "clients.db"))
 	if err != nil {

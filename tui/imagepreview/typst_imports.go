@@ -3,7 +3,6 @@ package imagepreview
 import (
 	"bytes"
 	"context"
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,9 +13,6 @@ import (
 	"crude/insight/catalog"
 	"crude/internal/typstpkg"
 )
-
-//go:embed typstpackages/*.tar.gz
-var bundledTypstPackages embed.FS
 
 // TypstImports describes the capabilities of one document's preview. Scope
 // includes the base folder and the host's file and permission generation.
@@ -145,19 +141,18 @@ func (s *Sources) typstInput(ctx context.Context, request, source string, loaded
 	}
 	// Check authority before even looking in the shared cache. Bundled
 	// archives can be reused by isolated previews, downloaded ones cannot.
-	filename := "typstpackages/" + archive
-	_, statErr := fs.Stat(bundledTypstPackages, filename)
-	if statErr != nil {
+	bundled := hasBundledPackage(archive)
+	if !bundled {
 		*portable = false
 	}
-	if statErr != nil && (imports == nil || imports.Package == nil) {
+	if !bundled && (imports == nil || imports.Package == nil) {
 		return "", empty, &TypstError{request + " needs a trusted workspace"}
 	}
 	load := func(ctx context.Context) (typstpkg.Files, error) {
 		var data []byte
 		var err error
-		if statErr == nil {
-			data, err = bundledTypstPackages.ReadFile(filename)
+		if bundled {
+			data, err = bundledPackage(ctx, archive)
 			if err != nil {
 				return empty, &TypstError{"cannot read " + request}
 			}

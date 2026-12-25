@@ -19,9 +19,9 @@ import (
 
 	"crude/workspace/fileio"
 
+	_ "crude/internal/sqlitedriver"
 	"github.com/gofrs/flock"
 	"github.com/restic/chunker"
-	_ "modernc.org/sqlite"
 )
 
 const (

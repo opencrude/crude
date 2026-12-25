@@ -32,6 +32,7 @@ type textSelection struct {
 	sourceID                uint64
 	pressAction             *ui.Action
 	anchorSource, endSource chatprojection.CopyAnchor
+	between                 []string // the rows from the first end to the last
 	sourceAnchored          bool
 	// Temporarily suspend stream following, not source updates, in the exact
 	// viewports containing the pressed text. Capture end restores it in each
@@ -63,6 +64,7 @@ func (ts *textSelection) Clear() {
 	ts.selEndCol = 0
 	ts.dragged = false
 	ts.sourceAnchored = false
+	ts.between = ts.between[:0]
 	ts.anchorSource = chatprojection.CopyAnchor{}
 	ts.endSource = chatprojection.CopyAnchor{}
 }
@@ -295,15 +297,15 @@ func (s *Screen) showsPane(paneID string) (int, bool) {
 // reflowSelection keeps the selection on its text after the rows change.
 func (s *Screen) reflowSelection() {
 	if s.selection.pane == "" {
-		s.selection.reflow(s.rows)
+		s.selection.reflow(s.rows, s.paintState.globalStart)
 		return
 	}
-	rows, _, ok := s.selectionRows()
+	rows, starts, ok := s.selectionRows()
 	if _, shown := s.showsPane(s.selection.pane); !ok || !shown {
 		s.selection.Clear()
 		return
 	}
-	s.selection.reflow(rows)
+	s.selection.reflow(rows, starts)
 }
 
 // paintSelection publishes the painted rows of the selection. A selection in
@@ -674,42 +676,80 @@ func IsSelectAllKey(key tea.KeyPressMsg) bool {
 	return len(key.Text) == 0 && key.Code == 'a' && (key.Mod.Contains(tea.ModCtrl) || key.Mod.Contains(tea.ModSuper))
 }
 
-// Pointer input addresses two rows, not the whole transcript. The projection's
-// retained row starts are also used by painting and bidi hit testing.
+// captureSelectionSource ties both ends of the selection to their text, so that
+// it stays there while the chat changes. Pointer input addresses two rows, not
+// the whole transcript. The projection's retained row starts are also used by
+// painting and bidi hit testing.
 func (s *Screen) captureSelectionSource() {
 	rows, starts, _ := s.selectionRows()
-	anchor := func(line, col int, trailing bool) (chatprojection.CopyAnchor, bool) {
-		index := sort.Search(len(starts), func(i int) bool { return starts[i] > line }) - 1
+	s.selection.capture(rows, starts)
+}
+
+func rowOfLine(starts []int, line int) int {
+	return sort.Search(len(starts), func(i int) bool { return starts[i] > line }) - 1
+}
+
+func (ts *textSelection) capture(rows []chatprojection.MessageRow, starts []int) {
+	place := func(line, col int, end, trailing bool) (chatprojection.CopyAnchor, bool) {
+		index := rowOfLine(starts, line)
 		if index < 0 || index >= len(rows) {
 			return chatprojection.CopyAnchor{}, false
 		}
-		return chatprojection.AnchorAt(rows[index:index+1], line-starts[index], col, trailing)
+		return chatprojection.PlaceAnchor(rows, index, line-starts[index], col, end, trailing)
 	}
 	// An end on a row without text, such as the space between two messages,
 	// belongs to the closest text inside the selection.
-	inside := func(line, col, other int) (chatprojection.CopyAnchor, bool) {
-		at, ok := anchor(line, col, false)
+	inside := func(line, col, other int, end bool) (chatprojection.CopyAnchor, bool) {
+		at, ok := place(line, col, end, false)
 		for step := cmp.Compare(other, line); !ok && line != other; {
 			line, col = line+step, 0
 			if step < 0 {
 				col = math.MaxInt32
 			}
-			at, ok = anchor(line, col, false)
+			at, ok = place(line, col, end, false)
 		}
 		return at, ok
 	}
-	ts := &s.selection
-	a, aok := inside(ts.selAnchorLine, ts.selAnchorCol, ts.selEndLine)
-	b, bok := inside(ts.selEndLine, ts.selEndCol, ts.selAnchorLine)
+	back := ts.backward()
+	a, aok := inside(ts.selAnchorLine, ts.selAnchorCol, ts.selEndLine, back)
+	b, bok := inside(ts.selEndLine, ts.selEndCol, ts.selAnchorLine, !back)
 	trailing := a
 	if ts.pressedWidth > 0 {
-		if e, ok := anchor(ts.selAnchorLine, ts.selAnchorCol+ts.pressedWidth, true); ok && e.Source == a.Source {
+		if e, ok := place(ts.selAnchorLine, ts.selAnchorCol+ts.pressedWidth, true, true); ok && e.Source == a.Source {
 			trailing = e
 		}
 	}
 	ts.anchorSource, ts.pressedEndSource, ts.endSource, ts.sourceAnchored = a, trailing, b, aok && bok
+	ts.keepBetween(rows, rowOfLine(starts, ts.selAnchorLine), rowOfLine(starts, ts.selEndLine))
 }
-func (ts *textSelection) reflow(rows []chatprojection.MessageRow) {
+
+// keepBetween remembers the rows of the selection, first to last. If the chat
+// drops the row of an end, the selection shrinks to the next row that is left.
+func (ts *textSelection) keepBetween(rows []chatprojection.MessageRow, a, b int) {
+	ts.between = ts.between[:0]
+	for i := max(0, min(a, b)); i <= max(a, b) && i < len(rows); i++ {
+		ts.between = append(ts.between, rows[i].ID)
+	}
+}
+
+// SelectedRows names the rows of the chat with selected text, none without a
+// selection. The renderer keeps them on the screen (Renderer.KeepSelected).
+func (s *Screen) SelectedRows() []string {
+	switch {
+	case !s.selection.HasActive():
+		return nil
+	case s.selection.pane == "":
+		return s.selection.between
+	}
+	index, ok := s.showsPane(s.selection.pane)
+	if !ok {
+		return nil
+	}
+	return []string{s.rows[index].ID}
+}
+
+// reflow keeps the selection on its text after the rows changed.
+func (ts *textSelection) reflow(rows []chatprojection.MessageRow, starts []int) {
 	if !ts.HasActive() && !ts.selecting {
 		return
 	}
@@ -719,23 +759,59 @@ func (ts *textSelection) reflow(rows []chatprojection.MessageRow) {
 		}
 		return
 	}
-	a, ac, aok := chatprojection.LocateAnchor(rows, ts.anchorSource)
-	b, bc, bok := chatprojection.LocateAnchor(rows, ts.endSource)
-	if !aok || !bok {
+	back := ts.backward()
+	a, aLine, aCol, aok := ts.followEnd(rows, starts, ts.anchorSource, back)
+	b, bLine, bCol, bok := ts.followEnd(rows, starts, ts.endSource, !back)
+	first, last := textPlace{aLine, aCol}, textPlace{bLine, bCol}
+	if back {
+		first, last = last, first
+	}
+	if !aok || !bok || placeBefore(last, first) {
 		ts.Clear()
 		return
 	}
-	ts.selAnchorLine, ts.selAnchorCol, ts.selEndLine, ts.selEndCol = a, ac, b, bc
-	// The new layout can use a different CopyText instance for the same source.
-	ts.anchorSource, _ = chatprojection.AnchorAt(rows, a, ac, ts.anchorSource.Trailing)
-	ts.endSource, _ = chatprojection.AnchorAt(rows, b, bc, ts.endSource.Trailing)
+	ts.anchorSource, ts.selAnchorLine, ts.selAnchorCol = a, aLine, aCol
+	ts.endSource, ts.selEndLine, ts.selEndCol = b, bLine, bCol
 	ts.pressedWidth = 0
-	if y, x, ok := chatprojection.LocateAnchor(rows, ts.pressedEndSource); ok && y == a {
-		ts.pressedWidth = max(0, x-ac)
-		ts.pressedEndSource, _ = chatprojection.AnchorAt(rows, y, x, true)
+	if pressed, line, col, state := ts.pressedEndSource.Follow(rows); state == chatprojection.AnchorFound && starts[pressed.Row()]+line == aLine {
+		ts.pressedWidth, ts.pressedEndSource = max(0, col-aCol), pressed
 	} else {
-		ts.pressedEndSource = ts.anchorSource
+		ts.pressedEndSource = a
 	}
+	ts.keepBetween(rows, rowOfLine(starts, aLine), rowOfLine(starts, bLine))
+}
+
+// followEnd finds one end of the selection. When its text is gone, the closest
+// row of the selection that is left takes its place.
+func (ts *textSelection) followEnd(rows []chatprojection.MessageRow, starts []int, anchor chatprojection.CopyAnchor, end bool) (chatprojection.CopyAnchor, int, int, bool) {
+	next, line, col, state := anchor.Follow(rows)
+	if state != chatprojection.AnchorGone {
+		return next, starts[next.Row()] + line, col, true
+	}
+	left := make(map[string]int, len(ts.between))
+	for i := range rows {
+		left[rows[i].ID] = i
+	}
+	for i := range ts.between {
+		id := ts.between[i]
+		if end {
+			id = ts.between[len(ts.between)-1-i]
+		}
+		index, ok := left[id]
+		if !ok || id == anchor.MessageID {
+			continue
+		}
+		for i := range rows[index].Lines {
+			line, col := i, 0
+			if end {
+				line, col = len(rows[index].Lines)-1-i, math.MaxInt32
+			}
+			if next, ok := chatprojection.PlaceAnchor(rows, index, line, col, end, end); ok {
+				return next, starts[index] + line, col, true
+			}
+		}
+	}
+	return anchor, 0, 0, false
 }
 
 // One semantic text owns its logical order even when table layout interleaves

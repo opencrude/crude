@@ -17,6 +17,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/agent/sessiondb"
+	"crude/app/shellstart"
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -189,7 +190,7 @@ func TestLiveReaderAgent(t *testing.T) {
 		t.Fatal("cannot connect the interface")
 	}
 	defer func() { _ = port.Close() }()
-	terminal, err := tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, tui.WithOrchestrator(created.OrchID))
+	terminal, err := tui.Start(port, shellstart.ProviderPresets(), prompthistory.New(), &appLogger{}, tui.WithOrchestrator(created.OrchID))
 	if err != nil {
 		t.Fatal("cannot start the interface")
 	}

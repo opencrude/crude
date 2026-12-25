@@ -295,7 +295,19 @@ type ConnectionSecretUpdates struct {
 	CredentialRef SecretString  `json:"credential_ref"`
 }
 
+// CapabilityRuntimeRequest names the observation that the shell already has.
+// A shell looks every few seconds, and on mobile data an unchanged answer must
+// cost almost nothing.
+type CapabilityRuntimeRequest struct {
+	Known string `json:"known,omitempty"`
+}
+
 type CapabilityResult struct {
+	// Digest names a runtime observation. Unchanged says that it is the known
+	// one, and leaves the rest out.
+	Digest    string `json:"digest,omitempty"`
+	Unchanged bool   `json:"unchanged,omitempty"`
+
 	Revision string            `json:"revision"`
 	Snapshot captypes.Snapshot `json:"snapshot"`
 	Entries  []captypes.Entry  `json:"entries,omitempty"`

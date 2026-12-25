@@ -52,8 +52,9 @@ func (m *App) connectionHealth() connectionHealth {
 		h.remote = true
 	}
 	if hosted := m.viewer.hosted; hosted != nil {
-		// The person feels the way to this device too. The shell itself runs
-		// beside a core, so its own link adds what little it measures.
+		// The person feels the way to this device too. A shell that the core
+		// hosts runs beside it, so its own link adds what little it measures.
+		// A shell in the browser has only its own link, the whole way.
 		h.paired = true
 		if !h.remote && m.viewer.computer != "" {
 			h.name = m.viewer.computer // "Local" is the other side of this link
@@ -61,7 +62,7 @@ func (m *App) connectionHealth() connectionHealth {
 		h.status.Carrier = "web"
 		if rtt := hosted.RoundTrip(); rtt > 0 {
 			h.status.RTT += rtt
-		} else {
+		} else if !h.remote {
 			h.status.RTT = 0 // no sample yet
 		}
 	}
@@ -140,7 +141,7 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 	case "local":
 		carrier = "Local IPC · this machine"
 	case "web":
-		carrier = "Web link · end-to-end, post-quantum"
+		carrier = "Encrypted web link"
 	}
 	rtt := ""
 	if h.status.RTT > 0 {
@@ -186,6 +187,7 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 func (m *App) connectionProjection() connectionpopover.Projection {
 	health := m.connectionHealth()
 	p := health.projection()
+	m.projectRunOn(&p)
 	if status, ok := m.updateStatus(); ok {
 		view := describeUpdate(status, health.now)
 		if view.Row != "" {
@@ -345,6 +347,9 @@ func (m *App) handleConnectionHealthAction(msg connectionpopover.ActionMsg) tea.
 	case "close":
 		m.clearConnectionHover()
 		return nil
+	case connectionpopover.ActionRunOn:
+		m.clearConnectionHover()
+		return m.openRunOnMenu()
 	case connectionpopover.ActionReportBug:
 		m.clearConnectionHover()
 		m.openBugReport(bugReportDraft{})

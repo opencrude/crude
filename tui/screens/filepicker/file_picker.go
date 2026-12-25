@@ -1879,6 +1879,17 @@ func (p *pickerTree) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCont
 	p.tree.Paint(buf, ox+p.Bounds().X, oy+p.Bounds().Y, ctx)
 }
 
+// AheadScroll implements ui.AheadPainter.
+func (p *pickerTree) AheadScroll() (*ui.ScrollModel, ui.Rect) { return p.tree.AheadScroll() }
+
+// AheadReady implements ui.AheadPainter.
+func (p *pickerTree) AheadReady(row int) bool { return p.tree.AheadReady(row) }
+
+// PaintAhead implements ui.AheadPainter.
+func (p *pickerTree) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx ui.PaintContext) {
+	p.tree.PaintAhead(buf, first, rows, width, ctx)
+}
+
 func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if p.owner == nil || p.owner.model == nil {
 		return ui.EventResult{}

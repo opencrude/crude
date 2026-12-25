@@ -31,6 +31,9 @@ type ScrollbarControl struct {
 	// the screen, bleed columns right of the bar's own column.
 	phone bool
 	bleed int
+	// viewer is a touch viewer, which shows the position itself: it alone knows
+	// where the content is between two rows (Host.ScrollAreas).
+	viewer bool
 }
 
 // ScrollbarOverview is an immutable, row-major miniature of the same content
@@ -125,6 +128,7 @@ func (s *ScrollbarControl) Measure(_ LayoutContext, cs Constraints) Size {
 func (s *ScrollbarControl) Layout(ctx LayoutContext, r Rect) {
 	s.SetBounds(r)
 	s.phone, s.bleed = ctx.Phone() && s.direction == Vertical, ctx.DockInset
+	s.viewer = s.phone && ctx.Viewer
 	_ = s.scroll
 	_ = r.H // viewport height is owned by the list; track uses Layout bounds
 }
@@ -259,8 +263,15 @@ func (s *ScrollbarControl) Paint(buf *surface.CellBuffer, originX, originY int, 
 func (s *ScrollbarControl) paintPhone(buf *surface.CellBuffer, x, y, h int, bg cell.Color) {
 	for row := range h {
 		if s.bleed > 0 {
-			buf.Set(x+s.bleed, y+row, PhoneScrollbarCell(s.scroll, h, row, s.tokens, bg))
+			thumb := cell.BlankCell(bg)
+			if !s.viewer {
+				thumb = PhoneScrollbarCell(s.scroll, h, row, s.tokens, bg)
+			}
+			buf.Set(x+s.bleed, y+row, thumb)
 			continue
+		}
+		if s.viewer {
+			return
 		}
 		if thumb := PhoneScrollbarCell(s.scroll, h, row, s.tokens, buf.Get(x, y+row).BG); thumb.Char != ' ' {
 			buf.Set(x, y+row, thumb)

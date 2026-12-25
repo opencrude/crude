@@ -1,14 +1,20 @@
 package sceneview
 
-import "crude/tui/ui"
+import (
+	"fmt"
 
-var _ ui.TouchSurface = (*Screen)(nil)
+	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/ui"
+)
+
+var _ ui.TouchPlaner = (*Screen)(nil)
 
 // TouchArea implements ui.TouchSurface: one finger turns the scene. In a
 // notebook a finger up or down still scrolls the page.
 func (s *Screen) TouchArea() (area ui.Rect, columns, rows bool) {
 	if s.scene == nil {
-		return ui.Rect{}, false, false
+		return s.viewport, false, false // two fingers are for the scene that loads
 	}
 	return s.viewport, true, s.tabTitle != ""
 }
@@ -34,3 +40,22 @@ func (s *Screen) TouchPinch(factor, x, y, columns, rows float64) bool {
 	s.changed(true)
 	return true
 }
+
+// TouchPlane implements ui.TouchPlaner: the last picture of the scene. The
+// viewer scales it under two fingers, and then the scene is drawn from there.
+func (s *Screen) TouchPlane() (ui.TouchPlane, bool) {
+	if s.scene == nil || s.graphics != tea.ImageKitty || !s.shownNative() {
+		return ui.TouchPlane{}, false
+	}
+	scale, least, most := s.camera.Size()
+	w, h := float64(s.viewport.W), float64(s.viewport.H)
+	return ui.TouchPlane{Owner: fmt.Sprintf("%p", s.scene), Layout: fmt.Sprint(s.shown.picture.Resource.ID()), Free: true,
+		Scale: scale, Min: least, Max: most, Fit: 1, W: w, H: h, Ready: s.installed == s.generation,
+		Pictures: []ui.PlanePicture{{Image: s.shown.picture.Resource.ID(), W: w, H: h}}}, true
+}
+
+// TouchLook implements ui.TouchPlaner. The viewer scales what it has.
+func (s *Screen) TouchLook(_, _, _, _, _ float64) {}
+
+// TouchSettled implements ui.TouchPlaner.
+func (s *Screen) TouchSettled() bool { return false }

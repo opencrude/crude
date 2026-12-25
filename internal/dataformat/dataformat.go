@@ -30,7 +30,7 @@ import (
 	"path/filepath"
 
 	"crude/internal/fileuri"
-	"modernc.org/sqlite"
+	"crude/internal/sqlitedriver"
 )
 
 // Querier is the SQL connection a step works on: one connection inside the
@@ -303,13 +303,7 @@ func backup(ctx context.Context, db *sql.DB, dest string, progress func(float64)
 		return err
 	}
 	err = conn.Raw(func(driver any) (err error) {
-		source, ok := driver.(interface {
-			NewBackup(string) (*sqlite.Backup, error)
-		})
-		if !ok {
-			return errors.New("database driver does not support SQLite backup")
-		}
-		b, err := source.NewBackup(fileuri.SQLiteDSN(dest, "mode=rw&_pragma=synchronous(FULL)"))
+		b, err := sqlitedriver.NewBackup(driver, fileuri.SQLiteDSN(dest, "mode=rw&_pragma=synchronous(FULL)"))
 		if err != nil {
 			return err
 		}

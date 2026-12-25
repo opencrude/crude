@@ -15,7 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	_ "modernc.org/sqlite"
+	_ "crude/internal/sqlitedriver"
 )
 
 const (

@@ -285,6 +285,22 @@ type NotificationRecord struct {
 	Actions     []Action
 }
 
+// NoticeCursor is a place in the changes of one notification history. Log names
+// the history: a core that started again has another one.
+type NoticeCursor struct {
+	Log      string
+	Revision uint64
+}
+
+// NoticeChanges are the records that changed after From, newest first, up to
+// Cursor. With From zero they are the whole history.
+type NoticeChanges struct {
+	From    uint64
+	Cursor  NoticeCursor
+	Changed []NotificationRecord
+	Removed []string
+}
+
 // VisibleInNotices reports whether an entry belongs in the user-facing list
 // and its unread badge. Keep old generic job alerts as diagnostic evidence:
 // they did not distinguish a normal process exit from a failure in Crude.

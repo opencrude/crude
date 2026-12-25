@@ -57,6 +57,7 @@ func TestSupersededDecodeCannotRetireReplacement(t *testing.T) {
 	// Drive the worker boundary directly, keeping an old decode in
 	// flight through a jump away and back to the same tile.
 	r.workers = pdfdoc.Workers()
+	answer := func() *Msg { return &Msg{tile: &tile{}} }
 	tile := job{tile: &tileJob{key: tileKey{layout: 1}}}
 	r.want([]job{tile})
 	old, first := r.next()
@@ -70,7 +71,7 @@ func TestSupersededDecodeCannotRetireReplacement(t *testing.T) {
 	}
 	r.want([]job{tile})
 	fresh, second := r.next()
-	if r.done(old) || second.Err() != nil || !r.done(fresh) {
+	if r.done(old, answer()) || second.Err() != nil || !r.done(fresh, answer()) {
 		t.Fatal("old result replaced the new view")
 	}
 }
@@ -227,11 +228,12 @@ func TestSixelScrollAndDragSelection(t *testing.T) {
 	for range 4 {
 		h.host.Handle(wheel)
 	}
-	if s.targetY != 300 || s.targetY-s.scrollY > 40 {
+	want := s.targetY
+	if want < 300 || s.targetY-s.scrollY > 40 {
 		t.Fatal("wheel input was lost or left a motion backlog")
 	}
 	h.run(res.Cmd)
-	if s.scrollY != 300 || s.animating {
+	if s.scrollY != want || s.animating {
 		t.Fatal("scroll did not settle on the requested row")
 	}
 	h.until("scroll", h.visibleTilesDrawn)

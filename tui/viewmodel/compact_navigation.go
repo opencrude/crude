@@ -10,6 +10,7 @@ import (
 
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/panelchrome"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
@@ -468,7 +469,8 @@ func (m *App) phoneWorkspaceDestinations() []navDestination {
 			// Recent Workspaces already has the briefcase.
 			icon = "\uf05a"
 		case icon == "@":
-			icon = ""
+			// The footer writes the count as @1; a row has an icon of its own.
+			icon = settingsui.PageMCP.Icon(panelchrome.NerdFont(m.Theme))
 		}
 		action, target := p.Action, p.TargetID
 		list = append(list, navDestination{id: "footer:" + action, label: label, icon: icon, badge: p.Indicator, group: navWork,

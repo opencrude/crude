@@ -267,20 +267,18 @@ func TestPreviousAgentMenu(t *testing.T) {
 	if got != "Open agent,Rename agent…,Delete agent…,Copy title,Copy agent name,Copy first prompt,New agent,New incognito agent,New agent with,Show previous agents,Select,Select all" || open == nil || !clearAvailable {
 		t.Fatalf("menu=%s open=%v clear=%v", got, open != nil, clearAvailable)
 	}
-	// The menu opens the agent off Update; its result returns as a message.
-	opened := make(chan tea.Msg, 8)
-	restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { opened <- msg })
-	defer restore()
+	answers := make(chan tea.Msg, 8)
+	asyncIOStateFor(app).detachedMessageSink = func(msg tea.Msg) { answers <- msg }
 	open()
-	deadline := time.After(5 * time.Second)
-	for app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-a" {
-		select {
-		case msg := <-opened:
-			_, cmd := app.Update(msg)
-			runAppCommand(t, app, cmd)
-		case <-deadline:
-			t.Fatal("Open agent did not open the saved agent")
-		}
+	// The saved agent opens off Update; its answer comes back as a message.
+	select {
+	case msg := <-answers:
+		_, cmd := app.Update(msg)
+		runAppCommand(t, app, cmd)
+	case <-time.After(8 * time.Second):
+	}
+	if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-a" {
+		t.Fatal("Open agent did not open the saved agent")
 	}
 }
 

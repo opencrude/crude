@@ -84,31 +84,55 @@ func (p *Program) initInputReader(cancel bool) error {
 func (p *Program) readLoop() {
 	defer close(p.readLoopDone)
 
-	events := p.msgs
-	var forwarded chan struct{}
-	if p.observer != nil {
-		// Input is stamped when the terminal reader produced it, so the event
-		// loop can report how long it waited behind other work.
-		raw := make(chan Msg)
-		forwarded = make(chan struct{})
-		events = raw
-		go func() {
-			defer close(forwarded)
-			for msg := range raw {
-				select {
-				case <-p.ctx.Done():
-					return
-				case p.msgs <- timedInput{msg: msg, at: time.Now()}:
-				}
-			}
-		}()
-		defer func() { close(raw); <-forwarded }()
-	}
+	events := make(chan Msg)
+	forwarded := make(chan struct{})
+	go func() {
+		defer close(forwarded)
+		p.forwardInput(events)
+	}()
+	defer func() { close(events); <-forwarded }()
 	if err := p.inputScanner.StreamEvents(p.ctx, events); err != nil {
 		select {
 		case <-p.ctx.Done():
 			return
 		case p.errs <- err:
+		}
+	}
+}
+
+// forwardInput gives terminal input to the event loop. Input is stamped when
+// the terminal reader produced it, so the loop can report how long it waited
+// behind other work. Wheel steps that arrive while the loop is busy go to it
+// together: it applies each of them, and draws once.
+func (p *Program) forwardInput(events <-chan Msg) {
+	var next Msg // read, but not part of the wheel run before it
+	for {
+		msg := next
+		next = nil
+		if msg == nil {
+			var ok bool
+			if msg, ok = <-events; !ok {
+				return
+			}
+		}
+		input := timedInput{msg: msg, at: time.Now()}
+		more := events
+		if _, wheel := msg.(uv.MouseWheelEvent); !wheel {
+			more = nil
+		}
+		for sent := false; !sent; {
+			select {
+			case <-p.ctx.Done():
+				return
+			case p.msgs <- input:
+				sent = true
+			case msg, ok := <-more:
+				if _, wheel := msg.(uv.MouseWheelEvent); ok && wheel {
+					input.wheel = append(input.wheel, msg)
+					continue
+				}
+				next, more = msg, nil
+			}
 		}
 	}
 }

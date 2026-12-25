@@ -840,7 +840,7 @@ func (r *Renderer) updateActivityVisibility(group *activityGroup) {
 	if r.brief {
 		group.summary = r.workSummary(group.messages)
 		for _, member := range group.messages {
-			if r.expanded[group.id] || r.expanded[member.InternalID] || r.search.found(member.InternalID) {
+			if r.expanded[group.id] || r.expanded[member.InternalID] || r.standsApart(member.InternalID) {
 				group.visible = append(group.visible, member)
 			}
 		}
@@ -848,7 +848,7 @@ func (r *Renderer) updateActivityVisibility(group *activityGroup) {
 	}
 	group.label = group.title()
 	for _, member := range group.messages {
-		if r.search.found(member.InternalID) || r.expanded[group.id] || r.expanded[member.InternalID] || activityRunning(member) || member.Role == conversation.RoleTool && r.activityRecentRounds[activityRoundID(member)] {
+		if r.standsApart(member.InternalID) || r.expanded[group.id] || r.expanded[member.InternalID] || activityRunning(member) || member.Role == conversation.RoleTool && r.activityRecentRounds[activityRoundID(member)] {
 			group.visible = append(group.visible, member)
 		}
 	}

@@ -43,6 +43,8 @@ type requestProjection struct {
 	limits             []LearnedLimit
 	excluded           modelCap
 	noCustom, noReader bool
+	pictures           pictureLimits
+	refused            []string // picture IDs
 }
 
 // WithMediaSource binds a single turn's immutable history and local preview
@@ -114,7 +116,8 @@ func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byt
 		kind, index = rejectedFeature(c.proto.Info().ID, req, cause)
 	}
 	var key learnedLimitKey
-	next := *req
+	next, learned := *req, 1
+	var replacement []byte
 	switch {
 	case protocolLimit:
 		key = c.modelLimitKey(learner, req.Model)
@@ -137,18 +140,23 @@ func (c *Client) adaptRejected(ctx context.Context, req *ChatRequest, body []byt
 		key = c.featureKey(req.Model)
 		next = *c.projectFeatures(ctx, req, kind)
 	default:
-		return nil, nil, false
+		if next, replacement, kind, learned = c.adaptPictures(ctx, req, body, cause); replacement == nil {
+			return nil, nil, false
+		}
+		key = c.featureKey(req.Model)
 	}
 	if ctx.Err() != nil {
 		return nil, nil, false
 	}
-	replacement, err := c.encodeChatRequest(&next)
-	if err != nil || bytes.Equal(body, replacement) {
-		return nil, nil, false
+	if replacement == nil {
+		var err error
+		if replacement, err = c.encodeChatRequest(&next); err != nil || bytes.Equal(body, replacement) {
+			return nil, nil, false
+		}
 	}
 	if key.scope != "" {
 		key.kind = kind
-		if _, err := activeLearnedLimits().record(key, 1, StatedLimitLifetime, slot); err != nil {
+		if _, err := activeLearnedLimits().record(key, learned, StatedLimitLifetime, slot); err != nil {
 			logIf(func(l *logger.Logger) { l.Warn("PROVIDER", "feature_limit_not_saved", "error", err.Error()) })
 		}
 	}
@@ -386,6 +394,13 @@ func (c *Client) projectFeatures(ctx context.Context, req *ChatRequest, rejected
 			}
 			messages[i] = m
 		}
+	}
+	source := messages
+	if source == nil {
+		source = base.messages
+	}
+	if fitted := c.fitPictures(ctx, &next, source); len(fitted) > 0 && &fitted[0] != &source[0] {
+		messages = fitted
 	}
 	if next.videoDelivery.LocalReads {
 		next.Tools = append(slices.Clone(next.Tools), localVideoTool(next.videoDelivery.Codex != nil))

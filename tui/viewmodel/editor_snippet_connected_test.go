@@ -191,7 +191,7 @@ func TestConnectedSnippetChoiceNativeOverflowAndExactSemanticOwner(t *testing.T)
 		runAppCommand(t, one.app, cmd)
 	}
 	paint = ansi.Strip(one.app.View().RenderContent())
-	if p.list.Scroll().Offset() == 0 || !strings.Contains(paint, "option-09") || strings.Contains(paint, "(empty)") {
+	if top := p.list.Scroll().Offset(); top == 0 || !strings.Contains(paint, fmt.Sprintf("option-%02d", top+1)) || strings.Contains(paint, "(empty)") {
 		t.Fatal("wheel did not scroll the actual choice viewport")
 	}
 	shells := []remoteJourneyShell{one, two}

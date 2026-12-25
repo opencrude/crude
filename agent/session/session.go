@@ -1138,6 +1138,12 @@ func (s *Session) clearHardCancel() {
 	s.hardCancelled.Store(0)
 }
 
+// OfRootAgent returns the session that a root agent's ID names.
+func OfRootAgent(agentID string) (string, bool) {
+	id, number, ok := strings.Cut(agentID, "_orch_")
+	return id, ok && id != "" && number != ""
+}
+
 func (s *Session) NewOrchestrator(sender EventSender) (*Orchestrator, error) {
 	release, available := s.beginIdleWork()
 	if !available {

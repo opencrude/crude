@@ -128,15 +128,19 @@ func (w *Workspace) prepareSessionHydration(ctx context.Context, frontend *Sessi
 	if !paged {
 		views = ConvertMessagesForDisplay(frontend.backend.MessagesWithMeta())
 	}
-	views = w.hydrateRecoveryViews(views, frontend)
 	compactions := frontend.backend.CompactionRecords("")
 	frontend.restoreContextCheckpoints(agentID, compactions)
-	for _, record := range compactions {
-		views = append(views, compactionRecordView(record))
+	// What is older than the first page comes with the page it belongs to.
+	var span chatSpan
+	if frontend.HistoryBefore != nil {
+		from, err := sessiondb.TranscriptTime(frontend.DB, *frontend.HistoryBefore)
+		if err != nil {
+			w.Logger.Warn("WORKSPACE", "history_page_time_failed", "error", err.Error())
+		}
+		span.from = from
 	}
-	for _, row := range frontend.backend.StatusRows() {
-		views = append(views, agentstate.StatusRow(row))
-	}
+	views = w.hydrateRecoveryViews(views, frontend, span)
+	views = appendChatRecords(views, span, compactions, frontend.backend.StatusRows())
 
 	if db := frontend.DB; db != nil {
 		if records, err := sessiondb.ListUsageRecords(db); err == nil {
@@ -161,7 +165,7 @@ func (w *Workspace) prepareSessionHydration(ctx context.Context, frontend *Sessi
 	if frontend.HistoryBefore != nil {
 		archived = func(id string) (bool, error) { return sessiondb.TranscriptHasMessage(frontend.DB, id) }
 	}
-	return orderRestoredTranscriptWithArchive(ctx, frontend.backend.CollaborationStore(), agentID, views, w.Logger, archived)
+	return orderRestoredTranscriptWithArchive(ctx, frontend.backend.CollaborationStore(), agentID, views, w.Logger, span, archived)
 }
 
 func (w *Workspace) installSessionHydration(frontend *Session, views []conversation.Message) {

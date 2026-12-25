@@ -183,9 +183,8 @@ func TestSpillReuseFencesRetiredReaderAndOwnerClose(t *testing.T) {
 		}
 	}
 	m.CloseAndWait()
-	// A read reports a closed file on every platform. Stat does not: on
-	// Windows it asks the system about the handle, which is already gone.
-	if _, err := file.Read(make([]byte, 1)); !errors.Is(err, os.ErrClosed) {
+	// On Windows, Stat of a closed file gives the error of the system instead.
+	if _, err := file.ReadAt(make([]byte, 1), 0); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("capture remained open: %v", err)
 	}
 	if _, err := os.Stat(file.Name()); !errors.Is(err, os.ErrNotExist) {

@@ -29,6 +29,11 @@ An untargeted `agent_wait` row says **Waiting for an update**, then **Wait
 finished**. It can wake for a background command or a message without another
 agent running. A named target retains its identity and agent-specific title.
 
+A single wheel notch scrolls three rows, and faster ones scroll more each
+(`ui.WheelEffort`). One Host-wide rule serves the chat, its panes, lists and
+trees. It counts the notches that arrive, not the time between two of them, so
+a busy shell that takes several at once still goes as far.
+
 One continuous wheel gesture keeps its starting scroll owner even as streaming
 or scrolling moves nested content under a stationary pointer. A resting pointer
 never moves the wheel into a pane, also after a pause to read: a long thinking
@@ -63,11 +68,9 @@ pane selects that pane's own rows (`PaintParams.PaneRows`), not the window the
 chat shows: the wheel scrolls the pane under the drag, a pointer above or below
 the pane scrolls it one row per tick, the pressed text stays selected when it
 leaves the window, the drag ends at the text under the pointer, and copy reads
-the pane's rows, also those outside the window. Markdown selections wait for an explicit Copy. Selection endpoints survive an
-append to their unchanged source prefix, but not a rewrite or source
-replacement. Independently rendered thought blocks retain their
-source-fragment identity, so identical paragraphs cannot steal each other's
-selection after reflow. Raw thought rows map back to their trace bytes, so copy
+the pane's rows, also those outside the window. Markdown selections wait for an explicit Copy. A selection stays on its text
+while the chat changes ([selection while agents work](#selection-while-agents-work)).
+Identical paragraphs cannot steal each other's selection after reflow. Raw thought rows map back to their trace bytes, so copy
 never takes the thinking rail and keeps the blank lines between paragraphs.
 
 ## Compact view
@@ -918,9 +921,8 @@ repeating those hints on every frame.
   keyed by exact source bytes, message, content width and renderer. A cursor
   blink does not rewrap or resolve either. Text changes, width/theme changes and
   conversation switches cannot reuse a stale source map. The chat's one selection
-  owner maps pointer rows through the list's paint geometry and retains source
-  endpoints across reflow; it clears selection if that source
-  changes or disappears. When both endpoints belong to one semantic text, copy
+  owner maps pointer rows through the list's paint geometry and keeps its ends on
+  their text ([selection while agents work](#selection-while-agents-work)). When both endpoints belong to one semantic text, copy
   and highlight use that source range. Selecting a wrapped table cell therefore
   does not include neighboring cells. Mixed-source selections collect the mapped
   runs. Source-bearing rows never fall back to copying padding.
@@ -942,6 +944,36 @@ repeating those hints on every frame.
   persisted snapshots and recovery checkpoints carry `childAssignmentDisplay`
   (description + verbatim instructions as Markdown). Never parse the envelope
   or model-authored structure back out of text.
+
+## Selection while agents work
+
+A person selects text while agents write. Nothing that an agent does ends a
+selection. Only the person ends it, or the text leaves the chat.
+
+- **An end is a place in a text.** `chatprojection.CopyAnchor` holds an offset in
+  Markdown source, or a line and column in a row without a source, such as a
+  command. It also holds the row that it was placed on. `CopyAnchor.Follow` finds
+  the place again after each publication of rows. This is the only code that
+  does it, for the chat and for thinking panes.
+- **An unchanged row costs nothing.** The same line slice gives the same place.
+  Only a row that was drawn again compares its old text with its new text: the
+  common start, the common end, then the words beside the offset. So the row of
+  a spinner costs its own text, not the transcript.
+- **Ids can change.** A call that joins an activity group is found by its own id
+  in `MessageRow.LeafToggles`. A streamed reply that is rendered as one document
+  gets new source texts; the closest text that kept half of the old one
+  continues it.
+- **A row can wait.** A row without its lines (`Version` 0) keeps the anchor.
+  The place is an estimate until the row is drawn.
+- **A selection shrinks before it ends.** When the message of an end is gone,
+  the end moves to the closest message of the selection that is left.
+- **Selected rows do not fold.** `Renderer.KeepSelected` keeps the selected rows on
+  their own lines, and their open bodies open, when a group, a finished turn or
+  a finished command would hide them. What folds after the selection ends folds
+  at its next change, not under the click.
+
+`TestSelectionSurvivesRandomWork` runs these in random order. Extend it for
+each new way that rows can change.
 
 ## Identity And Usage
 
@@ -1180,10 +1212,22 @@ implementation is copied or depended on.
 ## Archived chat pages
 
 When an indexed root opens, chat starts with the latest page of its transcript.
-Scroll up at the start of the page to read earlier messages. Inserting a page
-keeps the first visible message in place. Pages preserve stored order, IDs,
+Scroll up at the start of the page to read earlier messages. On a phone they
+come before a finger gets there (`chatAhead`). Inserting a page moves nothing
+on the screen. The renderer keeps the place before it measures any row
+(`Renderer.HoldForHistory`), so no frame shows rows that are not laid out. The
+first items can join the messages before them, as a round of tools does; the
+items below them hold the place. A page is an update of the projection that is
+there, so its rows stay laid out. Only the whole history, for Find, is built
+off Update as a new one. Pages preserve stored order, IDs,
 timestamps, and presentation evidence such as attachments and tool calls.
 Copy last response can read an older page without moving the chat.
+
+Deliveries between agents, compactions and status rows are stored outside the
+transcript. Each one belongs to the page whose time it has, between the first
+row of that page and the first row of the next one (`workspace.ReadChatPage`).
+So an old chat does not open with every delivery it ever got, and no row stands
+above messages that are older than itself.
 
 ## Find in chat
 

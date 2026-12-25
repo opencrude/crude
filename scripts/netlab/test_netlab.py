@@ -29,10 +29,10 @@ class AcceptancePredicates(unittest.TestCase):
         self.assertTrue(draft_visible(f"│ previous\n│ ──\n│ {prompt}\n━━━━\nFooter\n", prompt))
 
     def test_connection_has_an_explicit_state_transport_and_round_trip(self):
-        body = "│ State        reconnecting │\n│ Transport    Web link · end-to-end, post-quantum │\n│ Round trip   [Reconnecting] 32 ms · last sample │"
+        body = "│ State        reconnecting │\n│ Transport    Encrypted web link │\n│ Round trip   [Reconnecting] 32 ms · last sample │"
         self.assertIsNone(connection_fields(body))
         self.assertEqual(connection_fields("┌ Connection to core ┐\n" + body),
-                         {"State": "reconnecting", "Transport": "Web link · end-to-end, post-quantum",
+                         {"State": "reconnecting", "Transport": "Encrypted web link",
                           "Round trip": "[Reconnecting] 32 ms · last sample"})
 
     def test_pairing_requires_the_complete_ordered_proof_on_both_screens(self):

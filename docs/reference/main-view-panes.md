@@ -346,6 +346,9 @@ range reads sends the whole file, up to 64 MiB. The reader measures the first
 eight pages, then eight-page windows around the viewport. It uses page one for estimated
 geometry until the exact dimensions arrive. A watched change reopens the file
 at the same page fraction and zoom, without reusing stale selections or images.
+A notice can also come for a file that did not change, for example when the
+watch starts. `Screen.Refresh` reads the version first, and the open document
+stays when it is the same.
 Returning to an open PDF in the same profile restores its page and vertical
 fraction only when its range version matches and the pane has geometry.
 A tree rename retargets the tab; deleting the file closes it. Each pane has an

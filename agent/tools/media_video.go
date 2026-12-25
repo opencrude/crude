@@ -74,7 +74,7 @@ func (p *MediaReadPolicy) ReadVideo(ctx context.Context, call provider.ToolCall,
 				}
 				for i, sample := range parts {
 					if sample.Type != "text" {
-						parts[i], err = p.AdmitBytes("codex-sample", sample.MimeType, sample.Data)
+						parts[i], err = p.AdmitBytes(ctx, "codex-sample", sample.MimeType, sample.Data)
 						if err != nil {
 							return ToolResult{}, err
 						}
