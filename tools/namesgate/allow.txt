@@ -92,4 +92,6 @@ app/internal/webpage/webpage.go	.js	Content type of an embedded browser page fil
 app/internal/webpage/webpage.go	.json	Content type of an embedded browser page file the endpoint serves, not language detection.
 app/internal/webpage/webpage.go	.svg	Content type of an embedded browser page file the endpoint serves, not language detection.
 app/internal/webpage/webpage.go	.webmanifest	Content type of an embedded browser page file the endpoint serves, not language detection.
-agent/harness/runner.go	.md	Crude's own file of a conversation that an agent did not see, not a language mapping.
+agent/harness/packages.go	.bat	Programs of an installed npm package on Windows are command wrappers, not language detection.
+agent/harness/packages.go	.cmd	Programs of an installed npm package on Windows are command wrappers, not language detection.
+agent/harness/session.go	.md	Crude's own file of a conversation that an agent did not see, not a language mapping.

@@ -52,6 +52,7 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 	if err != nil {
 		return "", turnloop.ExternalSetupError(err)
 	}
+	want = want.forSession(turn.SessionID, string(a.AgentID))
 	proc, err := r.Pool.get(ctx, want, turn.Status)
 	if err != nil {
 		return "", err

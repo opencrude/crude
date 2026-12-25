@@ -107,7 +107,13 @@ func (r *Runner) setup(proc *process, cwd string, turn *turnloop.ExternalTurn) s
 	link, err := r.tools.open(toolPlace{proc, cwd}, mcptools.Tools(turn.Tools(), turn.ToolMetadata), proc.steers)
 	if err == nil {
 		var server acp.McpServer
-		if server, err = link.config(proc.init.AgentCapabilities.McpCapabilities, r.Pool.Installer.Executable); err == nil {
+		if proc.command.ToolFile != nil {
+			if err = proc.command.writeToolFile(link.address()); err == nil {
+				out.link = link
+			} else {
+				link.close()
+			}
+		} else if server, err = link.config(proc.init.AgentCapabilities.McpCapabilities, r.Pool.Installer.Executable); err == nil {
 			out.link, out.servers = link, append(out.servers, server)
 		} else {
 			link.close()

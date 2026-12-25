@@ -620,6 +620,13 @@ func (c *client) serve(ctx context.Context, request *mcp.CallToolRequest, argume
 	for {
 		select {
 		case <-next.done:
+			select {
+			case <-gone:
+				// The app closed the request just before the result came.
+				c.leave(next, waiter, time.Since(started))
+				return nil, errClientGone
+			default:
+			}
 			return c.answer(ctx, next, waiter), nil
 		case pending := <-next.asks:
 			go c.acct.elicit(ctx, request.Session, next, pending)
@@ -790,8 +797,8 @@ func (c *client) news(ctx context.Context) []mcp.Content {
 		var text []string
 		var other []mcp.Content
 		for _, content := range late.content {
-			if content, ok := content.(*mcp.TextContent); ok {
-				text = append(text, content.Text)
+			if plain, ok := content.(*mcp.TextContent); ok {
+				text = append(text, plain.Text)
 			} else {
 				other = append(other, content)
 			}

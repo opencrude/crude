@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -49,9 +50,7 @@ func (a *webApp) do(method, address string, header http.Header, body io.Reader) 
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	for name, values := range header {
-		request.Header[name] = values
-	}
+	maps.Copy(request.Header, header)
 	request.Host = publicHost
 	request.Header.Set("X-Forwarded-Proto", "https")
 	response, err := http.DefaultClient.Do(request)

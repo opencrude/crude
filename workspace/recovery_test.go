@@ -165,3 +165,27 @@ func TestStaleRecoveryCannotReplaceANewerTurn(t *testing.T) {
 		t.Fatal("stale recovery changed a replacement turn")
 	}
 }
+
+// A subagent's result starts a turn that has no input of a person. The turn runs
+// from its start, so nothing takes it for a finished one before its first phase.
+func TestTurnWithoutInputRunsFromItsStart(t *testing.T) {
+	state := agentstate.New("owner", nil, nil)
+	emit := func(kind string, data any) { state.ApplyEvent(agentstate.Event{Type: kind, Data: data}) }
+	emit("turn_started", conversation.TurnIdentity{Generation: 1, ModelID: "model"})
+	emit("done", map[string]any{"content": "First", "reason": "completed"})
+	if state.IsActive() {
+		t.Fatal("the finished turn still runs")
+	}
+	emit("turn_started", conversation.TurnIdentity{Generation: 1, ModelID: "model"})
+	if state.IsActive() {
+		t.Fatal("a repeated start brought back a finished turn")
+	}
+	emit("turn_started", conversation.TurnIdentity{Generation: 2, ModelID: "model"})
+	if !state.Running || state.Cancelling {
+		t.Fatalf("the new turn looks finished: running=%v cancelling=%v", state.Running, state.Cancelling)
+	}
+	emit("done", map[string]any{"content": "Second", "reason": "completed"})
+	if state.IsActive() {
+		t.Fatal("the second turn did not end")
+	}
+}

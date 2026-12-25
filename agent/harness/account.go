@@ -22,6 +22,9 @@ import (
 type launch struct {
 	address provider.AgentAddress
 	setup   provider.AgentSetup
+	// toolsIn is the folder for the private folders of programs that read their
+	// tool servers from a file.
+	toolsIn string
 	// key names the running program: accounts with the same key share it. An
 	// account whose key or model changes gets a new program.
 	key string
@@ -49,7 +52,7 @@ func (p *Pool) launchOf(account *provider.Provider, model string) (launch, error
 	if err != nil {
 		return launch{}, err
 	}
-	want := launch{address: address, setup: setup, key: address.String()}
+	want := launch{address: address, setup: setup, toolsIn: p.Installer.accountsDir(), key: address.String()}
 	if address.Account != "" {
 		digest := sha256.New()
 		for _, part := range slices.Concat(setup.Args, setup.Env, []string{setup.Dir}) {
@@ -58,6 +61,15 @@ func (p *Pool) launchOf(account *provider.Provider, model string) (launch, error
 		want.key += "#" + hex.EncodeToString(digest.Sum(nil)[:12])
 	}
 	return want, nil
+}
+
+// forSession gives a program that reads its tool servers from a file to one
+// session only.
+func (l launch) forSession(session, agent string) launch {
+	if l.setup.ToolFile != nil {
+		l.key += "#" + session + "#" + agent
+	}
+	return l
 }
 
 // launchOwn returns how the agent program of an account starts for its own
@@ -116,6 +128,23 @@ func (l launch) prepare(command *Command) error {
 	command.Args = append(command.Args, l.setup.Args...)
 	command.Env = append(command.Env, l.setup.Env...)
 	command.Unset, command.OwnReads = l.setup.Unset, l.setup.OwnReads
+	if file := l.setup.ToolFile; file != nil && l.toolsIn != "" {
+		if err := os.MkdirAll(l.toolsIn, 0o700); err != nil {
+			return err
+		}
+		dir, err := os.MkdirTemp(l.toolsIn, toolDirPrefix)
+		if err != nil {
+			return err
+		}
+		command.ToolFile, command.ToolDir = file, dir
+		command.Env = append(command.Env, file.Env+"="+filepath.Join(dir, toolFileName))
+		for _, name := range file.Private {
+			command.Env = append(command.Env, name+"="+filepath.Join(dir, strings.ToLower(name)))
+		}
+		if err := writeFileAtomic(filepath.Join(dir, toolFileName), []byte("{}"), 0o600); err != nil {
+			return err
+		}
+	}
 	if l.setup.Dir == "" {
 		return nil
 	}

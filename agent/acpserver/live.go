@@ -3,14 +3,17 @@ package acpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 
 	"crude/agent/session"
 	"crude/core/coreprotocol"
+	"crude/internal/retry"
 	"crude/types/conversation"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
@@ -392,16 +395,27 @@ func costEqual(a, b *acp.Cost) bool {
 	return a == nil && b == nil || a != nil && b != nil && a.Amount == b.Amount && a.Currency == b.Currency
 }
 
+// busyWait is how long a prompt waits for the turn before it to end.
+const busyWait = 10 * time.Second
+
 // prompt sends one prompt and returns the turn that answers it. A new prompt
 // replaces the one that runs: the connection cancelled that one when the new
 // prompt arrived, so the new one starts when it stopped.
 func (l *live) prompt(ctx context.Context, input promptInput) (*turn, error) {
+	deadline := time.Now().Add(busyWait)
 	for {
 		l.sp.mu.Lock()
 		before := l.turn
 		if before == nil {
 			t, err := l.submit(ctx, input)
 			l.sp.mu.Unlock()
+			if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok && fault.Code == coreprotocol.InputBusy && time.Now().Before(deadline) {
+				// The turn before this prompt still ends in Crude.
+				if err := retry.Wait(ctx, 50*time.Millisecond); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			return t, err
 		}
 		l.sp.mu.Unlock()

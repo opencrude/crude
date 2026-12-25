@@ -2,6 +2,8 @@ package turnloop
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	rand2 "math/rand/v2"
@@ -258,7 +260,7 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 		if t.adoptReportLocked(id, call) {
 			return
 		}
-		tool = t.addToolLocked(id, "acp-"+id)
+		tool = t.addToolLocked(id, externalCallID(id))
 		tool.reported = true
 	}
 	if tool.finished || tool.crude {
@@ -288,6 +290,20 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 	}
 	tool.call.Function.Name, tool.call.Function.Arguments = name, arguments
 	t.announceLocked(tool)
+}
+
+// externalCallID is the id of an agent's tool call in the transcript. A model of
+// Crude can get the transcript later, and model servers take only short ids of
+// plain characters.
+func externalCallID(id string) string {
+	plain := !strings.ContainsFunc(id, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-'
+	})
+	if plain && len(id) <= 40 {
+		return "acp-" + id
+	}
+	sum := sha256.Sum256([]byte(id))
+	return "acp-" + hex.EncodeToString(sum[:16])
 }
 
 // addToolLocked opens a tool call of the current batch.
@@ -639,7 +655,7 @@ func (t *ExternalTurn) Plan(ctx context.Context, entries []ExternalPlanEntry) {
 	t.calls.Add(1)
 	defer t.calls.Done()
 	id := planToolPrefix + fmt.Sprintf("%016x", rand2.Uint64())
-	tool := t.addToolLocked(id, "acp-"+id)
+	tool := t.addToolLocked(id, externalCallID(id))
 	tool.crude = true
 	tool.call.Function = provider.FunctionCall{Name: "update_plan", Arguments: string(args)}
 	t.announceLocked(tool)

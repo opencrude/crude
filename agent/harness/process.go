@@ -209,6 +209,9 @@ func (p *process) close() error {
 		p.closeErr = p.wait()
 		close(exited)
 		<-timerDone
+		if p.command.ToolDir != "" {
+			_ = os.RemoveAll(p.command.ToolDir)
+		}
 		if stopErr != nil && !errors.Is(stopErr, os.ErrProcessDone) {
 			p.closeErr = errors.Join(p.closeErr, stopErr)
 		}

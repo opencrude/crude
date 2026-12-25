@@ -102,6 +102,23 @@ func TestDrivenAgentRunsClientToolCallsInItsOwnTurn(t *testing.T) {
 	}
 }
 
+// A model of Crude can get a transcript with an agent's tool calls, and its server
+// refuses a long id or one with other characters.
+func TestAgentCallIDsFitEveryModelServer(t *testing.T) {
+	long := strings.Repeat("run_shell_command-1798217-", 6)
+	seen := map[string]bool{}
+	for _, id := range []string{"call_1", long, long + "x", "tool:1/2", ""} {
+		got := externalCallID(id)
+		if len(got) > 64 || strings.ContainsAny(got, ":/ ") || seen[got] || got != externalCallID(id) {
+			t.Errorf("%q gives %q", id, got)
+		}
+		seen[got] = true
+	}
+	if externalCallID("call_1") != "acp-call_1" {
+		t.Error("a short id changed")
+	}
+}
+
 // Messages of other agents that come during a long turn reach the app with the
 // next result, one time, and the transcript has them after the call.
 func TestNoticesReachTheAppDuringItsTurn(t *testing.T) {

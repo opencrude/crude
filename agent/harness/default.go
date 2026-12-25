@@ -64,7 +64,8 @@ var defaultHarness = sync.OnceValue(func() *Harness {
 	defaultDirMu.Lock()
 	dataDir := defaultDir
 	defaultDirMu.Unlock()
-	if dataDir == "" {
+	owned := dataDir != ""
+	if !owned {
 		if home, err := buildinfo.Home(); err == nil {
 			dataDir = filepath.Join(home, buildinfo.DataDir())
 		}
@@ -73,7 +74,12 @@ var defaultHarness = sync.OnceValue(func() *Harness {
 	if dataDir != "" {
 		dir = filepath.Join(dataDir, "agents")
 	}
-	return New(dir)
+	h := New(dir)
+	if owned {
+		// Only the core sets the folder, and a home has one core.
+		removeOldToolDirs(h.Installer.accountsDir())
+	}
+	return h
 })
 
 var closedOnce sync.Once

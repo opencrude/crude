@@ -176,14 +176,14 @@ func isLoopback(host string) bool {
 func (o *oauth) serve(address string, w http.ResponseWriter, r *http.Request) bool {
 	base := o.h.publicBase(address, r)
 	path := strings.TrimRight(r.URL.Path, "/")
-	switch {
-	case path == pathResource || path == pathResource+pathMCP:
+	switch path {
+	case pathResource, pathResource + pathMCP:
 		writeJSON(w, http.StatusOK, map[string]any{
 			"resource": base + pathMCP, "resource_name": "Crude",
 			"authorization_servers": []string{base}, "bearer_methods_supported": []string{"header"},
 			"scopes_supported": []string{oauthScope},
 		})
-	case path == pathServer || path == pathServer+pathMCP || path == pathOpenID || path == pathOpenID+pathMCP || path == pathMCP+pathOpenID:
+	case pathServer, pathServer + pathMCP, pathOpenID, pathOpenID + pathMCP, pathMCP + pathOpenID:
 		writeJSON(w, http.StatusOK, map[string]any{
 			"issuer":                 base,
 			"authorization_endpoint": base + pathAuthorize, "token_endpoint": base + pathToken,
@@ -196,13 +196,13 @@ func (o *oauth) serve(address string, w http.ResponseWriter, r *http.Request) bo
 			"scopes_supported":                               []string{oauthScope},
 			"authorization_response_iss_parameter_supported": true,
 		})
-	case path == pathRegister:
+	case pathRegister:
 		o.register(w, r)
-	case path == pathAuthorize:
+	case pathAuthorize:
 		o.authorize(address, base, w, r)
-	case path == pathToken:
+	case pathToken:
 		o.token(address, w, r)
-	case path == pathRevoke:
+	case pathRevoke:
 		o.revoke(address, w, r)
 	default:
 		return false

@@ -576,7 +576,7 @@ func coreOwnerWaitError(home string, err error) error {
 }
 
 func waitForStartedCore(ctx context.Context, home, clientID string) (*coreclient.Client, error) {
-	wait, cancel := context.WithTimeout(ctx, coreReadyWait)
+	wait, cancel := context.WithTimeout(ctx, coreStartWait)
 	defer cancel()
 	for attempt := 1; ; attempt++ {
 		client, err := dialCore(wait, DataDir(home), clientID)

@@ -756,15 +756,15 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 
 // A short fact such as an address is ambiguous if clipped. Prefer the
 // compact fact and keep both ends of a long name to distinguish similar rows.
-func (item *ListItem) menuText(width int) (string, string) {
-	if item.CompactDetail == "" || rendering.VisibleWidth(item.Label)+TableMinGap+rendering.VisibleWidth(item.Detail) <= width {
-		return item.Label, item.Detail
+func (it *ListItem) menuText(width int) (string, string) {
+	if it.CompactDetail == "" || rendering.VisibleWidth(it.Label)+TableMinGap+rendering.VisibleWidth(it.Detail) <= width {
+		return it.Label, it.Detail
 	}
-	room := width - TableMinGap - rendering.VisibleWidth(item.CompactDetail)
+	room := width - TableMinGap - rendering.VisibleWidth(it.CompactDetail)
 	if room < 5 {
-		return item.Label, item.Detail
+		return it.Label, it.Detail
 	}
-	return rendering.TruncateMiddleVisual(item.Label, room, "…"), item.CompactDetail
+	return rendering.TruncateMiddleVisual(it.Label, room, "…"), it.CompactDetail
 }
 
 // paintTouchLine paints one line of a touch row. The item is one touch

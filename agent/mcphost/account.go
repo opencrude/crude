@@ -58,7 +58,7 @@ func newAccount(h *Host, id, label, key string, address provider.DrivenAddress) 
 	})
 	a.tools = mcptools.NewPublisher(a.server, a.callTool)
 	a.server.AddReceivingMiddleware(a.middleware)
-	a.handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return a.server }, &mcp.StreamableHTTPOptions{
+	a.handler = mcptools.NewHandler(a.server, mcp.StreamableHTTPOptions{
 		SessionTimeout: sessionTimeout,
 		// The access key guards the server. A tunnel such as Tailscale
 		// sends its own host name to a local listener.

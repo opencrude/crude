@@ -629,7 +629,6 @@ func (a *Agent) runExternal(
 				return fail(err, "")
 			}
 		}
-		drained = false
 		if err := a.prepareExternalTurn(runCtx, run, emit, &warnedRecall); err != nil {
 			return fail(err, RecoveryFailureStorage)
 		}

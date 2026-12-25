@@ -3,6 +3,7 @@ package mcphost
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -149,6 +150,9 @@ func TestClientDrivesTheAgentInItsTurn(t *testing.T) {
 			ctx := t.Context()
 			run := startRun(t, "gemini", "Please read notes.txt", echoTool)
 			session := connect(t, ctx, address.Endpoint(testKey), "Gemini", legacy)
+			if version := session.InitializeResult().ProtocolVersion; version >= "2026-07-28" == legacy {
+				t.Fatalf("the app speaks version %q", version)
+			}
 			listed, err := session.ListTools(ctx, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -285,6 +289,22 @@ func TestCallAskedAgainThroughATunnelRunsOnce(t *testing.T) {
 	}
 }
 
+// waitsForAnswer reports whether the app still waits for a call of a tool.
+func waitsForAnswer(h *Host, tool string) bool {
+	h.mu.Lock()
+	acct := h.accounts["acct"]
+	h.mu.Unlock()
+	c := acct.client("gemini", "Gemini")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for running := range c.calls {
+		if running.name == tool && running.waits {
+			return true
+		}
+	}
+	return false
+}
+
 // An app that closes a request, for example at its own time limit, gets the
 // result with its next answer. Crude learns the limit and answers before it.
 func TestClosedRequestKeepsItsResult(t *testing.T) {
@@ -314,8 +334,16 @@ func TestClosedRequestKeepsItsResult(t *testing.T) {
 		if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "read_file", Arguments: map[string]any{"path": path}}); err == nil {
 			t.Fatal("the slow call answered")
 		}
-		release <- struct{}{}
+		// The server hears of the closed request a moment after the app
+		// closed it, and the tool ends after that.
 		deadline := time.Now().Add(5 * time.Second)
+		for waitsForAnswer(h, "read_file") {
+			if time.Now().After(deadline) {
+				t.Fatal("Crude did not see that the app closed the request")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		release <- struct{}{}
 		for {
 			text := callTool(t, t.Context(), session, "list_directory", map[string]any{"path": "."})
 			if strings.Contains(text, "tool_result_late") && strings.Contains(text, "read_file read "+path) {
@@ -339,6 +367,46 @@ func TestClosedRequestKeepsItsResult(t *testing.T) {
 	if text := callTool(t, t.Context(), session, "read_file", map[string]any{"path": "slow3.txt"}); !strings.Contains(text, "still runs") {
 		t.Fatalf("answer after the limit is known = %q", text)
 	}
+}
+
+// A late result can be a picture. The app gets the picture itself.
+func TestLateResultKeepsItsPicture(t *testing.T) {
+	h, address := newTestHost(t)
+	began, release := make(chan struct{}, 1), make(chan struct{})
+	startRun(t, "gemini", "go", func(ctx context.Context, name string, params map[string]any) (tools.ToolResult, error) {
+		if params["path"] != "slow.png" {
+			return echoTool(ctx, name, params)
+		}
+		began <- struct{}{}
+		<-release
+		return tools.ToolResult{Content: "a picture", ContentParts: []provider.ContentPart{
+			{Type: "text", Text: "a picture"}, {Type: "image", MimeType: "image/png", Data: []byte("png-bytes")},
+		}}, nil
+	})
+	session := connect(t, t.Context(), address.Endpoint(testKey), "Gemini", true)
+	defer session.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { <-began; cancel() }()
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "read_file", Arguments: map[string]any{"path": "slow.png"}}); err == nil {
+		t.Fatal("the slow call answered")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for waitsForAnswer(h, "read_file") && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	for time.Now().Before(deadline) {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_directory", Arguments: map[string]any{"path": "."}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, content := range result.Content {
+			if picture, ok := content.(*mcp.ImageContent); ok && string(picture.Data) == "png-bytes" {
+				return
+			}
+		}
+	}
+	t.Fatal("the picture did not come")
 }
 
 // What the person writes while the app works goes to the app with the next
@@ -371,6 +439,46 @@ func TestServerRefusesAWrongKey(t *testing.T) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "intruder", Version: "1"}, nil)
 	if _, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: address.Endpoint("wrong-key-wrong-key-wrong"), MaxRetries: -1}, nil); err == nil {
 		t.Fatal("a client with a wrong key connected")
+	}
+}
+
+// Some clients name their protocol version in each request too. An older version
+// there must not send the client away.
+func TestClientThatRepeatsItsVersionConnects(t *testing.T) {
+	_, address := newTestHost(t)
+	startRun(t, "goose", "go", echoTool)
+	id := ""
+	send := func(body string) string {
+		t.Helper()
+		request, err := http.NewRequest(http.MethodPost, address.Endpoint(testKey), strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		if id != "" {
+			request.Header.Set("Mcp-Session-Id", id)
+			request.Header.Set("Mcp-Protocol-Version", "2025-11-25")
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = response.Body.Close() }()
+		raw, _ := io.ReadAll(response.Body)
+		if id == "" {
+			id = response.Header.Get("Mcp-Session-Id")
+		}
+		return string(raw)
+	}
+	const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}`
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"goose","version":"1"}}}`)
+	send(`{"jsonrpc":"2.0","method":"notifications/initialized","params":{` + meta + `}}`)
+	if got := send(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{` + meta + `}}`); !strings.Contains(got, `"read_file"`) {
+		t.Fatalf("tools/list = %s", got)
+	}
+	if got := send(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"a.txt"},` + meta + `}}`); !strings.Contains(got, "read_file read a.txt") {
+		t.Fatalf("tools/call = %s", got)
 	}
 }
 

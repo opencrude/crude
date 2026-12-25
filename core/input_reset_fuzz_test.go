@@ -152,7 +152,7 @@ func FuzzCoreInputAdmissionReceipts(f *testing.F) {
 				var result coreprotocol.InputResult
 				out := featureCall(t, peers[peer], ws, id, coreprotocol.SubmitInput, note, &result)
 				receipt := result.Receipt
-				if result.Status != workspace.InputAdmissionSteered || result.Error != "" || receipt.SessionID != created.SessionID || receipt.AgentID != created.OrchID || receipt.InputID != "client-"+peers[peer].owner.ClientID+"-"+id || receipt.EventID == "" || receipt.RunID != participant.CurrentRunID || receipt.OwnerEpoch != participant.RuntimeEpoch || receipt.DraftRevision != note.DraftRevision || receipt.ContextRevision != 0 || receipt.TurnGeneration != 0 || receipt.AcceptedAt.IsZero() {
+				if result.Status != workspace.InputAdmissionSteered || result.Error != "" || receipt.SessionID != created.SessionID || receipt.AgentID != created.OrchID || receipt.InputID != "client-"+peers[peer].owner.ClientID+"-"+id || receipt.EventID == "" || receipt.RunID != participant.CurrentRunID || receipt.OwnerEpoch != participant.RuntimeEpoch || receipt.DraftRevision != note.DraftRevision || receipt.ContextRevision != 0 || receipt.TurnGeneration != admitted.Receipt.TurnGeneration || receipt.AcceptedAt.IsZero() {
 					t.Fatalf("steering lost exact run/draft receipt: %+v", result)
 				}
 				if _, duplicate := wantEvents[receipt.EventID]; duplicate {

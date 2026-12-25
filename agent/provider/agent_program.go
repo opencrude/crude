@@ -45,9 +45,38 @@ type agentProgram struct {
 	Env      map[string]any `json:"env"`
 	// Unset names variables that the agent must not inherit from Crude.
 	Unset []string `json:"unset"`
+	// ToolFile is a program that takes tool servers only from its settings.
+	ToolFile *AgentToolFile `json:"tool_file"`
 	// Models are the ways to use a Crude account. The first one that fits
 	// the account applies.
 	Models []agentModelRoute `json:"models"`
+}
+
+// AgentToolFile is the settings file from which a program reads its tool
+// servers, when it does not use the ones that a client sends. Each session then
+// gets a program and a file of its own, because the file names one session.
+type AgentToolFile struct {
+	// Env names the variable that holds the path of the file.
+	Env string `json:"env"`
+	// Private names variables that get a path of their own beside the file, for
+	// what the program shares with its other running copies.
+	Private []string `json:"private"`
+	// Text is the content of the file, a template over the server's Name and
+	// URL.
+	Text map[string]any `json:"text"`
+}
+
+// Render returns the content of the file for a tool server.
+func (f *AgentToolFile) Render(name, address string) ([]byte, error) {
+	text, err := json.Marshal(f.Text)
+	if err != nil {
+		return nil, err
+	}
+	quote := func(value string) string {
+		quoted, _ := json.Marshal(value)
+		return strings.Trim(string(quoted), `"`)
+	}
+	return []byte(strings.NewReplacer("{{.Name}}", quote(name), "{{.URL}}", quote(address)).Replace(string(text))), nil
 }
 
 // agentModelRoute connects an agent program to the models of an account.
@@ -148,6 +177,9 @@ type AgentSetup struct {
 	AskMode string
 	// OwnReads is a program that Crude offers no file reads.
 	OwnReads bool
+	// ToolFile is where the program reads its tool servers, or nil when it
+	// takes them from the client.
+	ToolFile *AgentToolFile
 }
 
 // AgentHome is a folder of the person that an agent program sees with changes.
@@ -231,7 +263,7 @@ func (p *Provider) AgentSetup(model, dir string) (AgentSetup, error) {
 
 func agentSetup(address AgentAddress, source *Provider, model, dir string) (AgentSetup, error) {
 	program := agentPrograms()[address.Registry]
-	setup := AgentSetup{AskMode: program.AskMode, OwnReads: program.OwnReads, Unset: slices.Clone(program.Unset)}
+	setup := AgentSetup{AskMode: program.AskMode, OwnReads: program.OwnReads, Unset: slices.Clone(program.Unset), ToolFile: program.ToolFile}
 	env, err := renderAgentObject(program.Env, agentModelValues{})
 	if err != nil {
 		return AgentSetup{}, err

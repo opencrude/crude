@@ -468,7 +468,9 @@ func TestTurnThatNeedsThePersonEndsThePrompt(t *testing.T) {
 	if text := agentText(c.take(created.SessionId)); !strings.Contains(text, "audio") {
 		t.Fatalf("the client got no reason: %q", text)
 	}
-	conn.Cancel(ctx, acp.CancelNotification{SessionId: created.SessionId})
+	if err := conn.Cancel(ctx, acp.CancelNotification{SessionId: created.SessionId}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestToolCallAsksForPermission(t *testing.T) {

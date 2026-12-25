@@ -28,6 +28,8 @@ type Pool struct {
 	shut bool
 	// starts counts the starts that run, so Close waits for them.
 	starts sync.WaitGroup
+	// drops counts the programs that left the pool and still close.
+	drops sync.WaitGroup
 	// stopStarts cancels the starts that run when Close begins.
 	startCtx   context.Context
 	stopStarts context.CancelFunc
@@ -179,8 +181,18 @@ func (p *Pool) drop(proc *process) {
 	if current, ok := p.procs[proc.key]; ok && current == proc {
 		delete(p.procs, proc.key)
 	}
+	p.closeLaterLocked(proc)
 	p.mu.Unlock()
-	go func() { _ = proc.close() }()
+}
+
+// closeLaterLocked closes a program that left the pool. Close waits for it, but
+// not for one that leaves the pool after Close began: Close ends that one.
+func (p *Pool) closeLaterLocked(proc *process) {
+	if p.shut {
+		go func() { _ = proc.close() }()
+		return
+	}
+	p.drops.Go(func() { _ = proc.close() })
 }
 
 func (p *Pool) reap() {
@@ -196,19 +208,15 @@ func (p *Pool) reap() {
 		if timeout <= 0 {
 			timeout = DefaultIdleTimeout
 		}
-		var idle []*process
 		p.mu.Lock()
 		for key, proc := range p.procs {
 			since, unused := proc.idleSince()
 			if !proc.alive() || (unused && time.Since(since) > timeout) {
-				idle = append(idle, proc)
 				delete(p.procs, key)
+				p.closeLaterLocked(proc)
 			}
 		}
 		p.mu.Unlock()
-		for _, proc := range idle {
-			_ = proc.close()
-		}
 	}
 }
 
@@ -232,4 +240,5 @@ func (p *Pool) Close() {
 		wg.Go(func() { _ = proc.close() })
 	}
 	wg.Wait()
+	p.drops.Wait()
 }

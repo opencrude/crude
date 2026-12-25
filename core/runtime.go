@@ -33,6 +33,7 @@ import (
 
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
+	"crude/agent/session"
 	"crude/agent/turnloop"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
@@ -2041,7 +2042,11 @@ func (a *actor) startJob(command actorCommand) bool {
 		}
 		intent, err := a.ws.PrepareAgentInputAdmission(input.AgentID, value, input.DraftRevision)
 		if err != nil {
-			return fail(rpccall.Fault(request, "input_rejected", err.Error()))
+			code := "input_rejected"
+			if errors.Is(err, session.ErrInputOwnerBusy) {
+				code = coreprotocol.InputBusy
+			}
+			return fail(rpccall.Fault(request, code, err.Error()))
 		}
 		owner := a.ws.SessionForAgent(input.AgentID)
 		backend := a.ws.BackendSession(owner.SessionID)

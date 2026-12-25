@@ -94,7 +94,9 @@ approvals, tool rows, plan, subagents, undo and history.
   every session in it. The server then gives each call to the turn of the
   session that the agent names in the call. When the agent names none, as Kilo
   does, the call goes to the turn in which the agent announced it. An address
-  answers until the last session of the folder closes.
+  answers until the last session of the folder closes. An agent that reads tool
+  servers only from its own settings, such as Cline, gets a program and a
+  settings file for each session (`tool_file` in `agent_programs.json`).
 - **Instructions.** Crude's system prompt and the project guidance go to the
   agent as its system prompt, or once before the first message when the agent
   takes none. Memories, notices and messages of other agents reach it as they
@@ -287,10 +289,14 @@ The server supports:
 
 - `session/new`, `session/list`, `session/load`, `session/resume`,
   `session/fork` and `session/close`.
-- Prompts with text, files and resource links. The server does not offer
-  images or audio in its prompt capabilities. The answer, thinking, tool
-  calls with their whole output and edits, and the plan stream as session
-  updates.
+- Prompts with text, pictures, audio, files and resource links. Crude keeps the
+  bytes with the session, as it keeps attachments of the composer. The answer,
+  thinking, tool calls with their whole output and edits, and the plan stream as
+  session updates.
+- The command `/compact`. Other commands of the composer have a protocol method
+  or are for a Crude window.
+- A turn that waits for the person, for example because the model takes no
+  audio, ends the prompt with the reason. The next prompt goes on.
 - The modes Ask, Plan and Auto, and a model option with the models of
   Crude's accounts.
 - Crude's approvals as ACP permission requests. Crude's questions go to the

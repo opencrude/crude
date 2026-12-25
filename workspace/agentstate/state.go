@@ -177,13 +177,21 @@ func (a *State) ApplyEvent(evt Event) Effects {
 		if !target.BeginTurn(identity) {
 			return effects
 		}
-		if identity.Generation > a.TurnIdentity.Generation {
+		fresh := identity.Generation > a.TurnIdentity.Generation
+		if fresh {
 			a.terminal, a.Completed, a.Cancelling = false, false, false
 		}
 		if a.TurnIdentity.ProviderID != identity.ProviderID || a.TurnIdentity.AccountID != identity.AccountID || a.TurnIdentity.ModelID != identity.ModelID {
 			a.ReasoningMode = reasoning.Unknown
 		}
 		a.TurnIdentity = identity
+		// A turn that no person started, such as one for a subagent's result, has
+		// no accepted input before it. It runs from here: the first phase can come
+		// seconds later, and until then it must not look like a finished turn.
+		if fresh && !a.IsActive() {
+			a.beginWork()
+			effects.setThinking(true, false, false)
+		}
 		return effects
 	}
 	if a.TurnIdentity.Generation > 0 {
@@ -601,7 +609,10 @@ func ParseTurnIdentity(data any) (conversation.TurnIdentity, bool) {
 }
 
 // SubmitInput starts the live state for accepted human input.
-func (a *State) SubmitInput(text string) {
+func (a *State) SubmitInput(string) { a.beginWork() }
+
+// beginWork shows a turn that runs and has no output yet.
+func (a *State) beginWork() {
 	a.Running = true
 	a.Cancelling = false
 	a.Thinking = true

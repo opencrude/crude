@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"crude/agent/provider"
+	"crude/agent/turnloop"
 	"crude/internal/network"
 
 	"github.com/ulikunitz/xz"
@@ -42,6 +43,33 @@ type Command struct {
 	Unset []string
 	// OwnReads is a program that Crude offers no file reads.
 	OwnReads bool
+	// ToolFile is where the program reads its tool servers, in the private
+	// folder ToolDir, or nil when it takes them from the client.
+	ToolFile *provider.AgentToolFile
+	ToolDir  string
+}
+
+const (
+	toolFileName  = "tools.json"
+	toolDirPrefix = "tools-"
+)
+
+// removeOldToolDirs removes the private folders of programs that a stopped core
+// left behind. It runs before this core starts a program.
+func removeOldToolDirs(dir string) {
+	old, _ := filepath.Glob(filepath.Join(dir, toolDirPrefix+"*"))
+	for _, path := range old {
+		_ = os.RemoveAll(path)
+	}
+}
+
+// writeToolFile names the tool server of the program's session.
+func (c Command) writeToolFile(address string) error {
+	data, err := c.ToolFile.Render(turnloop.ExternalToolServer, address)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(c.ToolDir, toolFileName), data, 0o600)
 }
 
 // Installer resolves agent addresses to programs and installs binary

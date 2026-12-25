@@ -128,6 +128,8 @@ func (w *Workspace) ReadPlanEvidence(ctx context.Context, agentID string, revisi
 	return out.Text, nil
 }
 
+// AgentCommands lists the slash commands of the agent program that an agent
+// works with.
 func (w *Workspace) AgentCommands(ctx context.Context, agentID string) ([]conversation.AgentCommand, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()

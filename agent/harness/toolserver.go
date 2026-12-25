@@ -108,7 +108,7 @@ func (s *toolServer) open(place toolPlace, tools []mcptools.Tool, steers bool) (
 	})
 	link.tools = mcptools.NewPublisher(link.mcp, link.call)
 	link.tools.Set(tools)
-	link.handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return link.mcp }, nil)
+	link.handler = mcptools.NewHandler(link.mcp, mcp.StreamableHTTPOptions{})
 	s.links[link.token] = link
 	return link, nil
 }
@@ -379,6 +379,14 @@ func (l *toolLink) call(ctx context.Context, request *mcp.CallToolRequest) (*mcp
 	for {
 		select {
 		case reply := <-replied:
+			select {
+			case <-gone:
+				// The client closed the request just before the result came.
+				replied <- reply
+				l.finishLate(turnCtx, turn, name, cancel, replied)
+				return nil, errClientGone
+			default:
+			}
 			return l.result(turnCtx, turn, reply), nil
 		case <-progress.Due():
 			progress.Report(ctx)
@@ -534,7 +542,7 @@ func RunHelper(args []string) (int, bool) {
 func runToolBridge(address string, in io.Reader, out io.Writer) error {
 	target, err := url.Parse(address)
 	if err != nil || target.Scheme != "http" || target.Host == "" {
-		return errors.New("Crude's tool server has no address: start this from an agent that runs in Crude")
+		return errors.New("the tool server of Crude has no address: start this from an agent that runs in Crude")
 	}
 	conn, err := net.DialTimeout("tcp", target.Host, 10*time.Second)
 	if err != nil {
@@ -550,7 +558,7 @@ func runToolBridge(address string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	if response.StatusCode != http.StatusSwitchingProtocols {
-		return fmt.Errorf("Crude's tool server refused the connection: %s", response.Status)
+		return fmt.Errorf("the tool server of Crude refused the connection: %s", response.Status)
 	}
 	received := make(chan error, 1)
 	go func() {
