@@ -45,9 +45,12 @@ func (c *Client) stageUpload(ctx context.Context, workspaceID string, in corepro
 	if err != nil {
 		return "", err
 	}
-	defer s.Close()
-	stop := context.AfterFunc(ctx, func() { _ = s.Close() })
-	defer stop()
+	settled := false
+	defer func() {
+		if !settled {
+			_ = s.Close()
+		}
+	}()
 	body, err := reader.Next()
 	if err != nil {
 		return "", err
@@ -86,9 +89,7 @@ func (c *Client) stageUpload(ctx context.Context, workspaceID string, in corepro
 	if !final.Final || final.Seq != seq || final.Offset != in.Size || final.Digest != in.Digest {
 		return "", errors.New("invalid upload completion")
 	}
-	_ = sendValues(s, &coreprotocol.TopicAck{Seq: seq})
-	_ = s.CloseWrite()
-	_, _ = reader.Next()
+	settled = c.settleBulk(s, reader, seq)
 	return begun.UploadID, nil
 }
 

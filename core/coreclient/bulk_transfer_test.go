@@ -75,7 +75,7 @@ func TestBulkUploadLostCommitPreservesExactReceipt(t *testing.T) {
 	peer, server := corewire.NewMux(a, corewire.CarrierLocal, true), corewire.NewMux(b, corewire.CarrierLocal, false)
 	defer peer.Close()
 	defer server.Close()
-	c := &Client{carrier: peer, done: make(chan struct{})}
+	c := &Client{carrier: peer, done: make(chan struct{}), lifetime: t.Context()}
 	handle := func(open coreprotocol.Open, reader *corewire.Reader, s corewire.Stream) {
 		defer s.Close()
 		if open.Method == coreprotocol.ReferenceUploadAbort {

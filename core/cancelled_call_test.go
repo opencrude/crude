@@ -110,12 +110,7 @@ func TestConnectedSemanticCancellationJoinsAndReleasesRetainedResults(t *testing
 	connection.mu.Unlock()
 	assertReleased := func() {
 		t.Helper()
-		connection.commandMu.Lock()
-		count, bytes := len(connection.commands), connection.commandBytes
-		connection.commandMu.Unlock()
-		if count != 0 || bytes != 0 {
-			t.Fatalf("unacknowledged read/cancel outcomes retained: %d commands, %d bytes", count, bytes)
-		}
+		awaitCommandsReleased(t, ctx, connection)
 		if err := a.inspect(ctx, func() {
 			if len(a.jobCancels) != 0 || a.inFlight != 0 {
 				t.Errorf("semantic provider job not joined: %d cancels, %d in flight", len(a.jobCancels), a.inFlight)

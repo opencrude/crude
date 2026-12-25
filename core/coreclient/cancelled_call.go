@@ -15,7 +15,8 @@ const cancelledCallCleanupTimeout = 5 * time.Second
 
 // CallCancellable performs an explicit read-only job. Unlike Call, cancellation
 // cancels the exact admitted provider job, joins its original final result and
-// confirms the result ACK before returning. Cleanup is bounded by the client
+// confirms the result ACK before returning. Without cancellation the result
+// returns at once and its release is confirmed later. Cleanup is bounded by the client
 // lifetime and five seconds after caller cancellation. Failure to confirm that
 // boundary returns UncertainError with the original identity, never a replay
 // under another identity or attachment.
@@ -83,7 +84,7 @@ func (c *Client) callJoinedJob(ctx context.Context, workspaceID, method string, 
 			seenAdmission = true
 			close(admitted)
 		}
-	}, progress)
+	}, progress, func() bool { return ctx.Err() != nil })
 	close(finished)
 	cancelErr := <-helperDone // no cancellation helper or timer outlives the call
 	if cancelErr != nil {
@@ -135,7 +136,7 @@ func (c *Client) cancelJob(caller, run context.Context, cancelRun context.Cancel
 	}
 	var result coreprotocol.BoolResult
 	err := c.callJoined(cleanup, workspaceID, coreprotocol.CancelRequest, randomID(),
-		&coreprotocol.CancelRequestPayload{RequestID: id}, &result, nil, nil)
+		&coreprotocol.CancelRequestPayload{RequestID: id}, &result, nil, nil, nil)
 	if err == nil && result.Error != "" {
 		err = errors.New(result.Error)
 	}
@@ -168,10 +169,11 @@ func joinedAfterFunc(ctx context.Context, fn func()) func() {
 }
 
 // callJoined reuses ordinary command exchange with a confirmed-release boundary.
+// With stopped, that boundary is only for a caller that cancelled.
 // A known final result is never reattached after possible server release.
-func (c *Client) callJoined(ctx context.Context, workspaceID, method, id string, in coreprotocol.Value, out coreprotocol.Target, admitted func(), progress func(string)) error {
+func (c *Client) callJoined(ctx context.Context, workspaceID, method, id string, in coreprotocol.Value, out coreprotocol.Target, admitted func(), progress func(string), stopped func() bool) error {
 	_, err := c.callWith(ctx, workspaceID, method, in, out, CallOptions{ID: id, Progress: progress},
-		commandBoundary{admitted: admitted, acknowledge: func(s corewire.Stream, reader *corewire.Reader) error {
+		commandBoundary{admitted: admitted, stopped: stopped, acknowledge: func(s corewire.Stream, reader *corewire.Reader) error {
 			return acknowledgeReadResult(ctx, s, reader)
 		}})
 	return err

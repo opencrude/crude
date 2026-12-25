@@ -54,9 +54,12 @@ func (c *Client) DownloadBulk(ctx context.Context, workspaceID, method string, i
 	if err != nil {
 		return nil, "", err
 	}
-	defer s.Close()
-	stop := context.AfterFunc(ctx, func() { _ = s.Close() })
-	defer stop()
+	settled := false
+	defer func() {
+		if !settled {
+			_ = s.Close()
+		}
+	}()
 	body, err := reader.Next()
 	if err != nil {
 		return nil, "", err
@@ -82,10 +85,23 @@ func (c *Client) DownloadBulk(ctx context.Context, workspaceID, method string, i
 		return nil, "", err
 	}
 	seq := uint64((ready.Size+coreprotocol.BulkChunkBytes-1)/coreprotocol.BulkChunkBytes) + 1
-	_ = sendValues(s, &coreprotocol.TopicAck{Seq: seq})
-	_ = s.CloseWrite()
-	_, _ = reader.Next()
+	settled = c.settleBulk(s, reader, seq)
 	return data, digest, nil
+}
+
+// settleBulk acknowledges a transfer that is whole and takes its stream over.
+// The core's end of the stream costs another round trip, which the caller does
+// not need.
+func (c *Client) settleBulk(s corewire.Stream, reader *corewire.Reader, seq uint64) bool {
+	if c.admitStream() != nil {
+		return false
+	}
+	s.(*cancelBulkStream).stop() // the caller's context ends with its call
+	go func() {
+		defer c.wg.Done()
+		c.finishStream(s, reader, seq)
+	}()
+	return true
 }
 
 func receiveBulk(reader *corewire.Reader, size int64) ([]byte, string, error) {
