@@ -15,6 +15,8 @@ Crude changes:
 - Check the progress callback while `ts_parser__lex` skips unknown characters.
   Bash, Dart and Swift scanners can read to the end of the file for each one, so
   100 KB of NUL, backtick or `#` kept a core busy for minutes past the deadline.
+  The loop counts its skipped characters apart from the parser's operations, so
+  the parse loop still calls the callback when upstream does.
 - Do not repeat an empty search for a pending subtree in `ts_parser__reuse_node`.
   Replacing a Dockerfile full of invalid tokens with line continuations made
   the parser walk the same stack of extras for each old leaf in one step.
