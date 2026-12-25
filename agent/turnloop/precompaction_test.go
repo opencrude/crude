@@ -173,7 +173,7 @@ func (server *precompactionServer) start(t *testing.T) *providersim.Server {
 			return providersim.HTTPError(providersim.ModelNotFound)
 		}
 		text := conversationText(r.Effective)
-		if strings.Contains(text, "Context compaction extraction contract") {
+		if strings.Contains(text, "Context checkpoint, requested by Crude") {
 			server.compactions.Add(1)
 			server.mu.Lock()
 			server.extractionSources = append(server.extractionSources, text)
@@ -765,7 +765,7 @@ func TestCorrectedInputDoesNotCompactBeforeNextToolRound(t *testing.T) {
 	sim := providersim.New(t)
 	var requests, extractions atomic.Int32
 	sim.Respond(func(r providersim.Request) providersim.Turn {
-		if strings.Contains(conversationText(r.Effective), "Context compaction extraction contract") {
+		if strings.Contains(conversationText(r.Effective), "Context checkpoint, requested by Crude") {
 			extractions.Add(1)
 			return providersim.Text("unexpected compaction")
 		}
@@ -863,7 +863,7 @@ func TestFailingCompactionModelNeverStopsTheAgentBeforeCapacity(t *testing.T) {
 	endpoint := providersim.New(t)
 	endpoint.Respond(func(r providersim.Request) providersim.Turn {
 		text := conversationText(r.Effective)
-		if strings.Contains(text, "Context compaction extraction contract") {
+		if strings.Contains(text, "Context checkpoint, requested by Crude") {
 			compactions.Add(1)
 			return providersim.HTTPError(providersim.Overload)
 		}

@@ -122,7 +122,7 @@ const ProjectGuidanceContract = `<project_guidance>
 <rule>Deeper scopes win; within one directory repository policy overrides model guidance. Persona grants no permissions. Respect system, safety, current human instructions and assignment ownership.</rule>
 <rule>loaded_project_guidance lists scopes, source hashes and representation. Reading supplied content satisfies startup reads. Avoid redundant discovery; searches for additional scopes, exact-source reads and guidance-file audits or edits remain available. Other docs are not mandatory prompt cargo: read relevant sections and required references only.</rule>
 <rule>Consume new scope guidance before work there. Deferred calls did not run; reassess after the update. Never bypass via shell or delegation.</rule>
-<rule>Compaction is not a user request. Resume unfinished work from the handoff and current facts. Keep earlier constraints, not answered tasks; never replay effects. New human input overrides checkpoints.</rule>
+<rule>When Crude asks for a context checkpoint, write all of it at once: the work continues from that text alone. After compaction, which is not a user request, resume unfinished work from the handoff and current facts. Keep earlier constraints, not answered tasks; never replay effects. New human input overrides checkpoints.</rule>
 </project_guidance>`
 
 // GuidanceIntakeComplete closes each snapshot and avoids redundant startup reads.

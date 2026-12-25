@@ -620,6 +620,28 @@ Codex streaming sets its own limit.
 Unsupported account request overrides are not silently discarded. The native
 operation, verification and export each account for their own reported usage.
 
+**The provider must read the whole conversation.** An item and a passed check do
+not prove it. A gateway that offers `responses/compact` for Claude models writes
+the item itself, from the last few messages only: on 2026-12-25 it reported 6,417
+input tokens for a conversation of 904,302. Its item was valid, the small check
+passed, and the agent continued without its task. The item is sealed, so the
+reported usage is the evidence. When a compaction reports less than half of the
+tokens of the conversation, Crude does not read the item back, does not install it
+and marks the route as unavailable for a day. The next writer reads everything:
+the serving model from its cache when that costs less, else Errand. A provider that
+reports no usage gives no such evidence and is trusted as before.
+`TestCheckpointOfAPartOfTheHistoryIsRefused` covers it.
+
+**A reply must be a checkpoint.** A model that works on a task can take the request
+for an interruption. Claude answered "Compaction request declined; I'm continuing
+with ticket 5 instead", and that sentence became a section of the checkpoint. The
+request now says who asks and that the task continues from this text alone, and the
+system prompt says to write it. Each section starts with its marker line. A reply
+without a marker is accepted when it is notes (a list, a table, "None" or a
+long text), because weak models forget markers. Short prose is not: Crude asks once more
+with the same cached prefix, then the attempt fails and the history stays.
+`TestARefusalIsNotACheckpoint` covers it.
+
 **Threshold requests.** A verified on-demand route takes precedence. Messages can
 use a threshold-only route when the exact model advertises `compact_20260112`
 or the account explicitly requests that edit.
@@ -1202,6 +1224,19 @@ implementation still matched the product:
   next window instead, so every turn reaches the curator once.
 
 ## Validation and limits
+
+**Live continuation.** `TestLiveContinuation` is the acceptance test for a change of
+compaction, the handoff or the work record. A cheap model does ten tickets in a
+window of 48,000 tokens. The rules, receipts that are printed once, and an
+instruction in the middle exist only in the conversation. The desk counts questions
+asked again, work done again and forgotten facts; the log shows each compaction
+with its writer, size and price. Run it with the modes `auto`, `errand` and `manual`
+(`/compact` after every second ticket). The source of the test names its settings.
+
+**Live standing rules.** `TestLiveStandingMemory` asks if a general rule of the user
+changes what an agent does in a task that does not mention it. One check is named
+and two others fail beside it. On 2026-12-25 `claude-haiku-5-5` repaired all three in
+0 of 6 sessions without the rule and in 6 of 6 with it; `gpt-6-luna` in 0 and 2.
 
 Regressions cover an approximately 540K-token source against a 256K extractor,
 real `Session.HandleCompact` histories above 350K with 64K/128K Errand connections,

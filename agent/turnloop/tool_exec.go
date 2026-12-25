@@ -176,7 +176,6 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 						return
 					}
 					indexed := group[i]
-					a.logger.Debug("AGENT", "goroutine_start", "tool", indexed.call.Function.Name, "step", step)
 					result := a.executeOneToolCall(ctx, indexed.call, emit, nil)
 					result.index = indexed.index
 					send(result)
@@ -196,7 +195,6 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 					send(a.publishToolResult(indexed.call, skipped, emit))
 					continue
 				}
-				a.logger.Debug("AGENT", "blocking_start", "tool", indexed.call.Function.Name, "step", step)
 				result := a.executeOneToolCall(ctx, indexed.call, emit, blockResolveCh)
 				result.index = indexed.index
 				uncertain = result.failure
@@ -288,7 +286,6 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 	if blockID == "" {
 		blockID = tc.ID
 	}
-	goroutineStart := time.Now()
 
 	params, parseErr := provider.ToolCallParams(tc)
 	if err := parseErr; err != nil {
@@ -486,8 +483,6 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 					a.CommandApprovals.ApproveCommand(approvalKeys)
 				}
 			}
-		} else if a.yoloEnabled() {
-			a.logger.Debug("SAFETY", "yolo_skip", "tool", "execute_command")
 		}
 	}
 
@@ -623,8 +618,6 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 				}})
 			}
 		}
-	} else if needsPermission && a.yoloEnabled() {
-		a.logger.Debug("SAFETY", "yolo_skip", "tool", tc.Function.Name, "op", operation)
 	}
 
 	emit(AgentEvent{Type: "tool_call", Data: map[string]any{
@@ -837,9 +830,6 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		a.reportPublished = true
 	}
 	toolDur := time.Since(toolStart).Milliseconds()
-
-	goroutineDur := time.Since(goroutineStart).Milliseconds()
-	a.logger.Debug("AGENT", "goroutine_complete", "tool", tc.Function.Name, "tool_id", tc.ID, "goroutine_dur_ms", goroutineDur, "tool_dur_ms", toolDur)
 
 	if toolFailed {
 		a.logger.Error("TOOL", "error", "name", tc.Function.Name, "error", result.Content, "latency_ms", toolDur)

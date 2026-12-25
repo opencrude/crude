@@ -49,7 +49,7 @@ func newChildWireHarness(t *testing.T, role CategoryConfig) *childWireHarness {
 	var rootRequests atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
-		if strings.Contains(string(request.Raw), "Context compaction extraction contract") {
+		if strings.Contains(string(request.Raw), "Context checkpoint, requested by Crude") {
 			h.handoffs.Add(1)
 			return providersim.Text("<<<intent>>>\n- report a fact\n<<<work>>>\n- looked for missing.txt\n<<<state>>>\n- clean\n<<<continuation>>>\n- report the fact").WithoutUsage()
 		}

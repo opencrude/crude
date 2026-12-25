@@ -19,7 +19,7 @@ import (
 
 // isTransitionHandoff reports an Errand checkpoint extraction request.
 func isTransitionHandoff(request providersim.Request) bool {
-	return bytes.Contains(request.Raw, []byte("Context compaction extraction contract"))
+	return bytes.Contains(request.Raw, []byte("Context checkpoint, requested by Crude"))
 }
 
 // Every wire pair resumes passively and continues the tool loop. The same wire

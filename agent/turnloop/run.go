@@ -1433,11 +1433,6 @@ steps:
 		a.logger.Info("LLM", "step_done", "text_len", len(accumulatedText), "tool_calls", len(toolCalls), "finish_reason", finishReason, "cumulative_prompt_tokens", totalPromptTokens, "ctx_window", ctxWindow)
 
 		hasToolCalls := len(toolCalls) > 0
-		if hasToolCalls {
-			l.Debug("AGENT", "branch_has_tool_calls", "count", len(toolCalls), "step", step)
-		} else {
-			l.Debug("AGENT", "branch_text_only", "text_len", len(accumulatedText), "step", step)
-		}
 		if hasToolCalls && isTruncatedFinishReason(finishReason) {
 			truncatedErr := fmt.Errorf(
 				"provider truncated a tool call response (%s); tools were not executed",
@@ -1758,7 +1753,6 @@ steps:
 			})
 		}
 
-		var lastToolResultIdx int
 		// Collection already checkpointed finished siblings. Publish the complete
 		// round together instead of temporarily regressing to its first result.
 		appendWire(resultMessages...)
@@ -1770,7 +1764,6 @@ steps:
 			if a.ToolResultAccepted != nil && !r.toolError {
 				a.ToolResultAccepted(r.name, r.id, append([]provider.ChatMessage(nil), msgs[1:]...))
 			}
-			lastToolResultIdx = len(msgs) - 1
 			steps = append(steps, StepRecord{
 				Content:      accumulatedText,
 				ToolName:     r.name,
@@ -1790,9 +1783,6 @@ steps:
 
 		// Tool failures, including uncertain effects and ownership rejections,
 		// are ordinary tool results: the loop continues and the model decides.
-		if lastToolResultIdx > 0 && lastToolResultIdx < len(msgs) {
-			l.Debug("CACHE", "breakpoint", "msg_idx", lastToolResultIdx, "role", msgs[lastToolResultIdx].Role)
-		}
 		if guidanceChanged && guidanceErr == nil && ctx.Err() == nil {
 			rendered, refreshErr := a.refreshProjectGuidance(ctx, systemPrompt)
 			if refreshErr != nil {

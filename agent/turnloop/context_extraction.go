@@ -998,6 +998,7 @@ func (x *compactionExtractor) send(messages []provider.ChatMessage) (string, err
 	input, bytes := x.estimate(messages), x.bytes(messages)
 	s := x.state()
 	var lastErr error
+	reminded := false
 	for attempt := 0; ; {
 		if err := x.ctx.Err(); err != nil {
 			return "", err
@@ -1035,7 +1036,24 @@ func (x *compactionExtractor) send(messages []provider.ChatMessage) (string, err
 		}
 		if err == nil {
 			x.limits.confirm()
-			return strings.TrimSpace(completion.Content), nil
+			if x.stage.Written(completion.Content) || x.stage.Attempted(completion.Content) {
+				return x.stage.Body(completion.Content), nil
+			}
+			if !reminded {
+				// A model that works on a task can take the request for an
+				// interruption and answer with its next step. The cached
+				// prefix stays, so asking again costs little.
+				reminded = true
+				if x.agent.logger != nil {
+					x.agent.logger.Warn("COMPACT", "reply_was_no_checkpoint", "stage", x.stage.Name, "model", x.agent.Model, "bytes", len(completion.Content))
+				}
+				last := &messages[len(messages)-1]
+				last.Content = provider.TextContent(last.ContentString() + rootprompt.CompactionReminder(x.stage))
+				input, bytes = x.estimate(messages), x.bytes(messages)
+				x.progress("Asking again", 0, nil)
+				continue
+			}
+			return "", errNoCheckpoint
 		}
 		if x.ctx.Err() != nil {
 			return "", x.ctx.Err()
@@ -1074,6 +1092,8 @@ func (x *compactionExtractor) send(messages []provider.ChatMessage) (string, err
 		}
 	}
 }
+
+var errNoCheckpoint = extractionFailure("the model answered without writing the checkpoint")
 
 func validateExtraction(completion completionResult) error {
 	if len(completion.ToolCalls) > 0 {
