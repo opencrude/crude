@@ -97,6 +97,7 @@ var builtinServers = map[string]BuiltinServer{
 			{Name: "EXA_API_KEY", Label: "Exa API key", Description: "Semantic search with highlights; lets web_fetch read blocked pages."},
 			{Name: "BRAVE_SEARCH_API_KEY", Label: "Brave Search API key", Description: "Brave Search API (api.search.brave.com)."},
 			{Name: "TAVILY_API_KEY", Label: "Tavily API key", Description: "Tavily search API."},
+			{Name: "KEENABLE_API_KEY", Label: "Keenable API key", Description: "Keenable search API."},
 			{Name: "SEARXNG_URL", Label: "SearXNG URL", Description: "Base URL of a SearXNG instance with JSON output enabled."},
 			{Name: "JINA_API_KEY", Label: "Jina Reader key", Description: "Lets web_fetch use r.jina.ai for pages that need a browser."},
 		},
