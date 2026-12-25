@@ -16,12 +16,13 @@ import (
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/pdfview"
 	"crude/tui/textsource"
+	"crude/types/openwork"
 )
 
-// Memory is this client's presentation memory for one workspace. It is
-// stored in the private client profile (clientstate), never in workspace or
-// session storage, so each shell keeps its own choices while several shells
-// share one workspace. Inventory and canonical state stay with the workspace.
+// Memory is what one window shows of a workspace. The private client profile
+// (clientstate) keeps it for this terminal: sidebar, sizes, folds and similar.
+// Which files and agents are open comes from the project's shared record
+// (shared.go), because the same person can return from another terminal.
 type Memory struct {
 	Version            int        `json:"version"`
 	Layout             ToolLayout `json:"layout"`
@@ -155,6 +156,9 @@ func validToolLayout(layout ToolLayout) bool {
 const Format = 1
 const viewMemoryIOTimeout = 5 * time.Second
 
+// A window that closes waits for its last report, but not for a lost link.
+const sharedTimeout = 3 * time.Second
+
 // Store serializes this shell's writes for one workspace binding.
 // A write older than the last stored version is dropped, so a slow debounced
 // save can never land after the teardown flush.
@@ -164,22 +168,63 @@ type Store struct {
 	attachment  clientstate.Attachment
 	workspaceID string
 	written     uint64
+
+	shared Shared
+	// work is what the core knows from this window; ready is false until the
+	// window read the shared record once.
+	work  Work
+	ready bool
 }
 
-// NewStore binds version-ordered view writes to one private workspace profile.
-func NewStore(client *clientstate.Store, attachment clientstate.Attachment, workspaceID string) *Store {
+// Shared is the core's record of what is open in the project.
+type Shared interface {
+	OpenWork(context.Context) (openwork.Record, error)
+	ReportOpenWork(context.Context, openwork.Change) error
+}
+
+// ErrNotReported means that the terminal has its own choices saved, but the
+// core did not get the report about open files and agents.
+var ErrNotReported = errors.New("the core did not record what is open")
+
+// NewStore binds version-ordered view writes to one private workspace profile
+// and to the project's shared record. A nil shared keeps everything private.
+func NewStore(client *clientstate.Store, attachment clientstate.Attachment, workspaceID string, shared Shared) *Store {
 	if client == nil {
 		return nil
 	}
-	return &Store{client: client, attachment: attachment, workspaceID: workspaceID}
+	return &Store{client: client, attachment: attachment, workspaceID: workspaceID, shared: shared}
 }
 
-// Load reads this client's memory. Call off Update. A missing record is the
-// default view, never a copy of another client's tabs.
+// Load builds the view of a new window. Call off Update.
 func (s *Store) Load() (Memory, error) {
 	if s == nil {
 		return Memory{}, nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	own, err := s.loadOwn()
+	if s.shared == nil {
+		return own, err
+	}
+	view, sharedErr := s.restore(own)
+	return view, errors.Join(err, sharedErr)
+}
+
+func (s *Store) restore(own Memory) (Memory, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), sharedTimeout)
+	defer cancel()
+	record, err := s.shared.OpenWork(ctx)
+	if err != nil {
+		return own, err
+	}
+	var view Memory
+	view, s.work = Restore(own, record)
+	s.ready = true
+	return view, nil
+}
+
+// loadOwn reads this terminal's memory. A missing record is the default view.
+func (s *Store) loadOwn() (Memory, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), viewMemoryIOTimeout)
 	defer cancel()
 	raw, err := s.client.LoadViewMemory(ctx, s.attachment, s.workspaceID)
@@ -220,8 +265,10 @@ func (s *Store) Load() (Memory, error) {
 	return memory, nil
 }
 
-// Save publishes only a newer version of the already captured view record.
-func (s *Store) Save(version uint64, raw []byte) error {
+// Save publishes only a newer version of the already captured view record. It
+// tells the core what the user opened and closed, and keeps the rest for this
+// terminal. ErrNotReported means that only the report is missing.
+func (s *Store) Save(version uint64, raw []byte, shown Shown) error {
 	if s == nil {
 		return nil
 	}
@@ -235,7 +282,37 @@ func (s *Store) Save(version uint64, raw []byte) error {
 	if err := s.client.SaveViewMemory(ctx, s.attachment, s.workspaceID, raw); err != nil {
 		return err
 	}
+	if err := s.report(raw, shown); err != nil {
+		return errors.Join(ErrNotReported, err)
+	}
 	s.written = version
+	return nil
+}
+
+func (s *Store) report(raw []byte, shown Shown) error {
+	if s.shared == nil {
+		return nil
+	}
+	var view Memory
+	if err := json.Unmarshal(raw, &view); err != nil {
+		return err
+	}
+	if !s.ready {
+		// The first read failed. Learn what the core has before the first
+		// report, so it holds only what this window adds.
+		if _, err := s.restore(Memory{}); err != nil {
+			return err
+		}
+	}
+	change, next := s.work.Report(view, shown)
+	if !change.Empty() {
+		ctx, cancel := context.WithTimeout(context.Background(), sharedTimeout)
+		defer cancel()
+		if err := s.shared.ReportOpenWork(ctx, change); err != nil {
+			return err
+		}
+	}
+	s.work = next
 	return nil
 }
 

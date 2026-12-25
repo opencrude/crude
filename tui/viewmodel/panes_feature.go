@@ -34,7 +34,9 @@ type panesFeature struct {
 	// restoration. A later deliberate open raises fileOpenSeq above it
 	// and cancels the rest.
 	restoreCeiling uint64
-	tabs           *shelltabs.Screen
+	// restoring counts the panes whose files are still on their way.
+	restoring int
+	tabs      *shelltabs.Screen
 	// placements records surfaces shown as a tab or window instead of
 	// in the dock (panel_placement.go).
 	placements map[string]panelPlacement

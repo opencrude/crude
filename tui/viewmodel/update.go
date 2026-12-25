@@ -65,6 +65,7 @@ import (
 	"crude/tui/screens/updatework"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
+	"crude/tui/viewstate"
 	"crude/tui/window"
 	"crude/tui/wm"
 	"crude/types/accounting"
@@ -1880,6 +1881,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.savedViews.saving = false
 			if msg.err != nil {
 				m.savedViews.failedVersion = msg.version
+				if errors.Is(msg.err, viewstate.ErrNotReported) && !coreAnswered(msg.err) {
+					m.savedViews.unreported = true
+					break
+				}
 				m.Feedback.NotifyFailure("Could not save your layout and view choices", msg.err)
 			} else {
 				m.savedViews.savedVersion = msg.version

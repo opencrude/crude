@@ -527,7 +527,7 @@ func (m *App) prepareRemoteWorkspaceAttachment(intent *remoteWorkspaceSwitchInte
 		if err == nil && client != nil {
 			// A failed save of the old view must not block the switch.
 			_ = saveMemory()
-			store := viewstate.NewStore(client.store, client.attachment, draftWorkspaceID(next))
+			store := viewstate.NewStore(client.store, client.attachment, draftWorkspaceID(next), sharedOpenWork(next))
 			loaded, loadErr := store.Load()
 			memory = &viewMemoryArrival{store: store, memory: loaded, err: loadErr}
 		}

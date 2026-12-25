@@ -108,11 +108,11 @@ write outside the checkout and are not constrained by native ownership checks.
 
 Git preparation disables hooks/fsmonitor and removes inherited `GIT_*` controls;
 a detached no-checkout worktree plus captured bytes avoids executing setup hooks
-or filters. A configured Git filter driver that an attribute applies to a
-copied path (tracked or explicitly included) fails setup; merely configured
-drivers, such as the `filter.lfs` entries Git for Windows installs system-wide,
-execute nothing and are accepted. Unresolved index state, submodules, symlink/
-nonregular baselines and alternate commit bases fail conservatively. The supplied
+or filters. Crude switches Git filter drivers such as LFS off for every command it
+runs in the checkout; the captured files already have their real content. A
+symbolic link is copied as a link and never followed. A submodule becomes an empty
+folder. Unresolved index state, other nonregular files and alternate commit bases
+fail. The supplied
 base must resolve to local HEAD. This does not reproduce the original index's
 staging state as a separate authority. Git administration (`.git` pointer files,
 common directories and linked-worktree administration) is excluded from capture,
@@ -133,7 +133,11 @@ integrations/undo/recover. Resource targets must match the exact context or oper
 trusted gateway caller attribution supplies owner identity, not caller-authored
 owner fields. Review produces an immutable digest covering source delta and exact
 merged accepted-document/disk postimages. Independent nonoverlapping later work
-can be retained; overlaps/changed preimages fail, not guessed merge success.
+can be retained. A path that is the same on both sides is not a change. Review
+lists every conflicting path at once; `execution.review` accepts them in `replace`
+to take the worktree's version of exactly those files, and the replaced versions
+stay in Local History. Changed links appear in `plan.links`; apply does not change
+them, because Local History cannot undo a link.
 
 The current integration bootstrap returns a compact `PlanDelta` token from an
 ordinary review: context, immutable owner, review/source digests and an empty
@@ -195,13 +199,15 @@ age, silence and offline presence alone do not prove abandonment.
   destination has conflicting intentional human edits. It includes source HEAD
   and ignored bytes; changes since review refuse removal.
 
-Reviewed discard durably archives actual regular-file results before removal,
-including ignored output and preparation-incomplete remnants. Failed preparation
+Reviewed discard durably archives actual results before removal, with links as
+links, also after a preparation that did not finish. Ignored build output is
+archived when it is small (1 MiB for a file, 32 MiB and 2,000 files in total);
+larger files are listed by size and dropped, because a build makes them again.
+Ignored output never blocks cleanup. Failed preparation
 is never runnable and does not masquerade as intentional Keep. Missing, partial
-and linked setup remnants use the same review/discard controls. Applied Git
-filters are rejected before status or staging so cleanup cannot execute a repository's
-clean/process driver. Unsupported/symlink/corrupt states retain evidence and say
-why rather than forcing arbitrary removal.
+and linked setup remnants use the same review/discard controls. Filters stay
+switched off, so cleanup never runs a repository's driver. A damaged state keeps
+its evidence and says why.
 
 Active pins, live commands/terminals, unsaved or unresolved checkout documents,
 selected executions, queued inputs and recoveries remain protected. Cold saved

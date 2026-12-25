@@ -232,11 +232,16 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return bad(err)
 		}
-		return func(context.Context) coreprotocol.Response {
+		user, db := client != nil && !request.JSON, a.ws.WorkspaceDB
+		return func(ctx context.Context) coreprotocol.Response {
 			value, err := docs.Apply(document.Change{DocumentID: input.ID, RequestID: request.ID, Owner: owner, BaseRevision: input.Revision, GroupID: input.Group, Edits: input.Edits, Following: input.Following})
 			result := rpccall.RespondValue(request, wire(value))
 			if err != nil {
 				result.Error = &coreprotocol.Fault{Code: "resource_failed", Message: err.Error()}
+			} else if user && !document.IsUntitledID(input.ID) {
+				// The edit is saved either way. The next report of the window
+				// also brings the file back.
+				_ = db.UseOpenFile(ctx, input.ID)
 			}
 			return result
 		}, true

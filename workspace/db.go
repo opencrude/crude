@@ -46,6 +46,8 @@ type DB struct {
 	// or a writer holding this mutex. The projection belongs to this exact DB.
 	settingsWriteMu sync.Mutex
 	settingsRow     atomic.Pointer[string]
+
+	openWork openWork
 }
 
 // OpenWorkspaceDB opens (or creates) the workspace-level database for the

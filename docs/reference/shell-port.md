@@ -274,8 +274,9 @@ audit and live setup authority are distinct. See
 [project setup](settings.md#project-tool-setup) and
 [tool-store lifetimes](tool-store.md#executable-lifetimes).
 
-Rail order, sidebar views, panel heights and the other presentation choices
-are not a port: each shell keeps them in its private client profile (see
+Rail order, sidebar views, panel heights and similar choices are not a port:
+each shell keeps them in its private client profile. `OpenWork` is the optional
+port for the project's shared record of open files and agents (see
 [client view memory](main-view-panes.md#client-view-memory)).
 
 ### `NotebookKernels`

@@ -21,9 +21,9 @@ import (
 const (
 	catalogBytes    = 96 << 10
 	catalogSessions = 80
-	// MaxChosen bounds the memories of one choice, and MaxChosenSessions the
-	// summaries of earlier sessions.
-	MaxChosen         = 8
+	// MaxChosen bounds the memories of one choice.
+	MaxChosen = 8
+	// MaxChosenSessions bounds the summaries of earlier sessions.
 	MaxChosenSessions = 2
 )
 

@@ -226,8 +226,8 @@ frame. A browser without `DecompressionStream` always uses the computer.
   to less than three.
 - **State.** `device-files.js` is the file system of the worker. It keeps the
   drafts and view memory of the profile `page-<device>` in IndexedDB. A shell on
-  the computer has its own profile (`web-<device>`), so drafts and open tabs do
-  not move between the two places.
+  the computer has its own profile (`web-<device>`), so drafts do not move
+  between the two places. Open files and agents do: the core has them.
 - **Clock.** All times in the state are the core's, and the clock of a phone can
   be minutes away. The core sends its time when a session opens
   (`Welcome.CoreTime`), and the worker's clock follows it, so ages and running
