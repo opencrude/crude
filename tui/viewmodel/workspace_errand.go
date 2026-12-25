@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
+	"crude/agent/sessiondb"
 	"crude/internal/retry"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
@@ -178,6 +179,8 @@ func (m *App) applyErrandEnsure(result *workspace.NewSessionResult) tea.Cmd {
 	m.errand.ensureScheduled = false
 	detail := "Errand could not start. Check the Errand model in Settings."
 	switch {
+	case result != nil && result.Damaged:
+		detail = sessiondb.ErrDamaged.UserText()
 	case result != nil && result.NeedsAccount:
 		detail = "Errand needs an account. Choose an account in Settings."
 	case result != nil && result.NeedsModel:

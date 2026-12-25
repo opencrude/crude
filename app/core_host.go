@@ -26,6 +26,7 @@ import (
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/agent/sessiondb"
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -126,7 +127,7 @@ func RunCore(opts CoreOptions) (result error) {
 	lg.Info("CORE", "listening", "pid", os.Getpid(), "server", opts.Server, "grace", opts.Grace.String())
 	endpoint := core.NewHandoffListener(listener)
 	defer func() { _ = endpoint.Close() }()
-	updated, err := updateCoreData(ctx, dataDir, owner.Generation, opts.Grace, endpoint, lg)
+	updated, damage, err := updateCoreData(ctx, dataDir, owner.Generation, opts.Grace, endpoint, lg)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			lg.Info("CORE", "stopped_during_data_update")
@@ -134,6 +135,9 @@ func RunCore(opts CoreOptions) (result error) {
 		}
 		return err
 	}
+
+	releaseSessions := damage.Protect()
+	defer releaseSessions()
 
 	// Application state is resolved by the core, never by an attaching shell.
 	prepared := PrepareStartup(CLIFlags{})
@@ -292,7 +296,7 @@ func RunCore(opts CoreOptions) (result error) {
 // before the core opens any of them. While an update runs, shells that connect
 // see its progress; while the core only checks its data, they wait in the
 // endpoint's queue. The endpoint stays the same for the sessions that follow.
-func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Duration, endpoint *core.HandoffListener, lg *logger.ProcessLog) (coreprotocol.DataUpdate, error) {
+func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Duration, endpoint *core.HandoffListener, lg *logger.ProcessLog) (coreprotocol.DataUpdate, sessiondb.Damage, error) {
 	server := core.NewDataUpdateServer(owner)
 	serving, stopServing := context.WithCancel(ctx)
 	served := make(chan error, 1)
@@ -322,7 +326,7 @@ func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Durat
 	stopUpdating()
 	stopServing()
 	serve.Do(func() { served <- nil })
-	return updated, errors.Join(err, <-served)
+	return updated, runner.Damage, errors.Join(err, <-served)
 }
 
 // superviseIdleCore stops a non-server core only after zero clients and zero

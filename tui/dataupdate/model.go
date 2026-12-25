@@ -410,7 +410,7 @@ func (p *page) showProgress() bool {
 // geometry reserves footer actions first. Drop the wordmark before clipping a recovery path.
 func (p *page) rows() (top, bar, detail, stores int) {
 	c := p.content
-	if c.H >= 23 {
+	if c.H >= 23 && p.status.Phase != coreprotocol.DataUpdateBlocked {
 		top = ui.BannerHeight + 1
 	}
 	title, subtitle := p.title()
@@ -456,7 +456,13 @@ func (p *page) title() (string, string) {
 	case s.Phase == coreprotocol.DataUpdateNewer:
 		return "This data needs a newer Crude", "Crude did not change your files."
 	case s.Phase == coreprotocol.DataUpdateBlocked:
-		return "Crude could not update your saved data", "The file below was not changed. See core.log for details before restarting."
+		steps := "Quit Crude. Keep the original file and its journal files together. "
+		if s.Backup == "" {
+			steps += "Check the backups folder. "
+		} else {
+			steps += "Check the backup folder below. "
+		}
+		return "Crude could not update your saved data", steps + "Restore a known good backup in a separate profile with the matching Crude version."
 	}
 	return "Your saved data is up to date", "Crude opens in a moment."
 }
@@ -536,6 +542,9 @@ func (p *page) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	row := storesRow
 	glyphs := p.tokens.Glyphs()
 	for _, store := range p.status.Stores {
+		if p.status.Phase == coreprotocol.DataUpdateBlocked {
+			break
+		}
 		if store.Files == 0 {
 			continue
 		}

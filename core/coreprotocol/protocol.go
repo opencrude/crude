@@ -103,6 +103,8 @@ func (f *Fault) UserText() string {
 		return "Crude cannot find the file."
 	case FaultSessionClearRefused, FaultPlanReviewRefused, FaultLanguageServerControlRefused, FaultOpenFile, FaultFileNotEditable, FaultFileTooLarge, FaultFileChanged:
 		return f.Message // The owner supplied user text, not a raw cause.
+	case FaultSessionDamaged:
+		return sessiondb.ErrDamaged.UserText()
 	case FaultBackupUnavailable:
 		return localhistory.ErrBackupUnavailable.UserText()
 	case FaultFolderIdentity:
@@ -129,6 +131,9 @@ const FaultFileNotEditable = "file_not_editable"
 
 // FaultPlanReviewRefused carries a user-facing refusal from the plan review owner.
 const FaultPlanReviewRefused = "plan_review_refused"
+
+// FaultSessionDamaged identifies a session family isolated by the startup survey.
+const FaultSessionDamaged = "session_damaged"
 
 // FaultSessionClearRefused carries only the clear owner's safe instructions.
 const FaultSessionClearRefused = "session_clear_refused"

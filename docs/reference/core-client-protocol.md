@@ -39,10 +39,21 @@ grow across builds; there is no automatic liveness-based pruning.
 
 ## Saved data update
 
-Before admitting shells, the core surveys session, workspace and Local History databases,
-including deleted workspaces and retained execution history. Unknown, unreadable or
-newer data blocks admission. A shell can follow measured progress or retry after
-freeing space. `DataUpdateBlocked` names the file; it is not a successful partial update.
+Before admitting shells, the core surveys session, workspace and Local History
+databases, including deleted workspaces and retained execution history. A
+standalone session database that is empty or that SQLite identifies as corrupt
+or not a database isolates that root and all its subagents. The survey checks
+the entire family before migrating any member. `sessiondb.Damage` protects the
+family until core shutdown. The next startup checks it again. The registry
+keeps the saved row and marks it `Damaged`. `session_damaged` is not a missing
+session and never authorizes a replacement. A retention check that needs the
+unavailable records cannot infer that a checkout is unused.
+
+Unknown layouts, newer formats, access errors, failed migrations and unreadable
+shared databases still block startup. A shell can follow measured progress or
+retry after freeing space. `DataUpdateBlocked` names the first file and gives
+recovery instructions. The backup folder is shown when the update created one;
+a failed survey does not imply that a backup exists.
 Noninteractive clients wait for the same result. If the work finishes before a shell
 connects, only an explicit `TakeDataUpdate` startup inspection consumes the final report.
 

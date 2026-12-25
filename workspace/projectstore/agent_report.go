@@ -2,7 +2,6 @@ package projectstore
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -11,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"crude/internal/fileuri"
+	"crude/agent/sessiondb"
 )
 
 // AgentReport is what one saved conversation recorded: its model use over
@@ -151,7 +150,7 @@ type agentReading struct {
 }
 
 func (a *agentReading) database(ctx context.Context, path string, main bool, offset int, cutoff int64, report *AgentReport) error {
-	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(path, "mode=ro&_busy_timeout=1000"))
+	db, err := sessiondb.OpenReader(path, 1)
 	if err != nil {
 		return err
 	}

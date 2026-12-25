@@ -22,6 +22,7 @@ import (
 	"crude/agent/capability"
 	"crude/agent/collaboration"
 	"crude/agent/session"
+	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/internal/logger"
 	"crude/types/conversation"
@@ -463,7 +464,11 @@ func (w *Workspace) DiscardAgentSession(result SessionLifecycleResult) {
 
 func (w *Workspace) ApplyAgentSession(result SessionLifecycleResult) *NewSessionResult {
 	if result.Err != nil {
-		return &NewSessionResult{Error: result.Err.Error(), Missing: errors.Is(result.Err, errSessionDatabaseMissing), NeedsAccount: errors.Is(result.Err, session.ErrAccountRequired), NeedsModel: errors.Is(result.Err, session.ErrModelRequired)}
+		return &NewSessionResult{
+			Error: result.Err.Error(), Damaged: errors.Is(result.Err, sessiondb.ErrDamaged),
+			Missing:      errors.Is(result.Err, errSessionDatabaseMissing),
+			NeedsAccount: errors.Is(result.Err, session.ErrAccountRequired), NeedsModel: errors.Is(result.Err, session.ErrModelRequired),
+		}
 	}
 	if result.owner == nil || result.cold && w.SessionsByID[result.owner.SessionID] != nil && w.SessionsByID[result.owner.SessionID] != result.owner {
 		return &NewSessionResult{Error: "Session owner changed"}

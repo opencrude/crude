@@ -456,12 +456,22 @@ The launcher remains intact beneath the modal.
 Failed registration releases unstarted backend workers.
 Saved conversations and pending inputs stay with their session owner.
 
+**Previous agents** keeps a damaged session in the list with **Cannot open**.
+A damaged subagent also prevents its parent and siblings from opening. The
+core leaves those files in place. Other sessions can open. Rename and clear
+cannot change the damaged session. Keep the original database and its journal
+files together. Restore a known good backup in a separate profile with the
+matching Crude version. Restart the core to check the files again. A damaged
+shared workspace database still stops startup. See [saved data update](core-client-protocol.md#saved-data-update).
+
 Configuration loading understands only current-schema fields. Unknown or
 wrong-type ordinary leaves are ignored independently; valid neighbors remain
 usable. This is not a legacy translator, automatic migration or repair write.
 If a removed field was needed, the user must configure its current replacement.
 Malformed files remain byte-exact and can
-be opened in the native editor; repairing JSON requires save and restart. Invalid
+be opened in the native editor. Keep a copy of `config.json` before editing it.
+Correct the JSON or restore your own backup of `config.json`, then restart Crude.
+The database updater does not create a settings backup. Invalid
 or unknown network policy blocks outbound requests until an explicitly validated
 repair; keeping the UI accessible never bypasses a proxy or trust policy. Genuine
 terminal initialization failure is distinct: a dialog cannot be painted when no

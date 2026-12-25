@@ -54,6 +54,7 @@ type NewSessionResult struct {
 	NeedsAccount bool
 	NeedsModel   bool
 	Missing      bool // Only the requested session database was not found.
+	Damaged      bool // The session remains listed but must not be opened.
 	// Busy means other session work or a history restore held admission.
 	// Nothing was created; the same request can be sent again later.
 	Busy bool

@@ -146,7 +146,7 @@ func AgentTranscriptPath(ctx context.Context, store *collaboration.Store, direct
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
 		return "", fmt.Errorf("no existing session database")
 	}
-	return path, nil
+	return path, sessiondb.CheckAccess(path)
 }
 
 // OpenAgentTranscript opens the file of AgentTranscriptPath. It never resumes

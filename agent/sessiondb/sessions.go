@@ -35,6 +35,7 @@ type SessionMeta struct {
 	HistorySummary  string
 	HistoryOutcome  string
 	HistoryChildren []SavedSubagent
+	Damaged         bool // startup isolated this session family
 }
 
 // SavedSubagent is the registry's lightweight child identity, not a separate
@@ -167,7 +168,7 @@ func ListSessionsPaginated(sessionsRoot string, opts ListSessionsOpts) ([]Sessio
 
 	var allMetas []SessionMeta
 	for _, path := range files {
-		db, err := sql.Open("sqlite", path+"?mode=ro&_journal_mode=WAL")
+		db, err := OpenReader(path, 1)
 		if err != nil {
 			continue
 		}
@@ -224,6 +225,9 @@ func ListSessions(sessionsRoot string) ([]SessionMeta, error) {
 
 func DeleteSession(sessionsRoot, sessionID string) error {
 	dbPath := filepath.Join(sessionsRoot, sessionID+".db")
+	if err := CheckAccess(dbPath); err != nil {
+		return err
+	}
 	if err := os.Remove(dbPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("sessiondb: delete db: %w", err)
 	}
@@ -243,6 +247,13 @@ func CleanOldSessions(sessionsRoot string) {
 	cutoff := time.Now().Add(-30 * 24 * time.Hour)
 
 	for _, entry := range entries {
+		path := filepath.Join(sessionsRoot, entry.Name())
+		if entry.IsDir() {
+			path += ".db"
+		}
+		if CheckAccess(path) != nil {
+			continue
+		}
 		if entry.IsDir() {
 			fi, err := entry.Info()
 			if err != nil {

@@ -363,7 +363,11 @@ func (wdb *DB) ListSessions() ([]sessiondb.SessionMeta, error) {
 }
 
 func (wdb *DB) listSessions(ctx context.Context) ([]sessiondb.SessionMeta, error) {
-	return ReadSessionRegistry(ctx, wdb.reader)
+	metas, err := ReadSessionRegistry(ctx, wdb.reader)
+	for i := range metas {
+		metas[i].Damaged = sessiondb.CheckAccess(filepath.Join(wdb.Dir, "sessions", metas[i].ID+".db")) != nil
+	}
+	return metas, err
 }
 
 // ReadSessionRegistry is the canonical saved-session order for the core and

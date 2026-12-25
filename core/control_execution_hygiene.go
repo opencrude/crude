@@ -2,10 +2,6 @@ package core
 
 import (
 	"context"
-	"crude/internal/fileuri"
-	"crude/types/statuscenter"
-	"crude/workspace/livedoc"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +10,10 @@ import (
 	"strings"
 
 	"crude/agent/session"
+	"crude/agent/sessiondb"
 	"crude/agent/worktree"
+	"crude/types/statuscenter"
+	"crude/workspace/livedoc"
 )
 
 // preparePlanInvestigationCleanup captures the exact owners on the actor. The
@@ -145,7 +144,7 @@ func (a *actor) executionRetentionCheck(self worktree.Owner) func(context.Contex
 			return err
 		}
 		for _, path := range paths {
-			db, err := sql.Open("sqlite", fileuri.SQLiteDSN(path, "mode=ro"))
+			db, err := sessiondb.OpenReader(path, 1)
 			if err != nil {
 				return err
 			}

@@ -47,7 +47,7 @@ func PrepareStartup(flags CLIFlags) StartupPreparation {
 func configStartupIssue(path string, err error) statuscenter.OperationIssue {
 	return statuscenter.OperationIssue{
 		Title: "Configuration needs repair", Summary: "Crude could not read the saved application configuration.",
-		Detail: err.Error(), Guidance: "Open the configuration file, correct the reported syntax or access problem, then restart Crude.",
+		Detail: err.Error(), Guidance: "Keep a copy of config.json. Check its permissions and correct the file, or restore your backup of config.json. Then restart Crude.",
 		Target: statuscenter.RepairConfigFile, Path: path,
 	}
 }

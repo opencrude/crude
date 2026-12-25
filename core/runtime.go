@@ -32,6 +32,7 @@ import (
 
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
+	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
@@ -1858,6 +1859,9 @@ func (a *actor) startJob(command actorCommand) bool {
 		run = func() func() coreprotocol.Response {
 			err := op.Run(jobCtx)
 			return func() coreprotocol.Response {
+				if errors.Is(err, sessiondb.ErrDamaged) {
+					return rpccall.Fault(request, coreprotocol.FaultSessionDamaged, err.Error())
+				}
 				if err != nil {
 					return rpccall.Fault(request, "rename_failed", err.Error())
 				}
@@ -1974,6 +1978,9 @@ func (a *actor) startJob(command actorCommand) bool {
 			return func() coreprotocol.Response {
 				out := a.ws.ApplyAgentSession(result)
 				if out.Error != "" {
+					if out.Damaged {
+						return rpccall.Fault(request, coreprotocol.FaultSessionDamaged, out.Error)
+					}
 					if out.Missing {
 						return rpccall.Fault(request, "session_missing", out.Error)
 					}
