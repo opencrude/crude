@@ -506,6 +506,35 @@ try {
   await page.waitForFunction(() => document.querySelector('.plane').hidden && sample('#images',true).color===214);
   const final = await page.evaluate(() => sample('#images',true));
   assert.ok(transformed.marker > 0 && Math.abs(transformed.marker-final.marker) <= 1, 'handoff moved the picture');
+
+  // Private WebKit can store typed bytes but refuses a Blob in IndexedDB.
+  // Hide the page, then reopen it without a live shell to draw a new frame.
+  const saved = await page.evaluate(() => new Promise(resolve => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(value, key) {
+      if (key === 'screen') {
+        if (value.picture instanceof Blob) {
+          resolve('Blob');
+          throw new DOMException('Cannot store a Blob');
+        }
+        this.transaction.addEventListener('complete', () => resolve(value.type));
+      }
+      return put.call(this, value, key);
+    };
+    sendToPage('output', new TextEncoder().encode('ready'));
+    Object.defineProperty(document, 'hidden', {value: true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  }));
+  assert.equal(saved, 'image/png');
+  await page.evaluateOnNewDocument(() => {
+    const observer = new MutationObserver(() => {
+      const image = document.getElementById('last-screen');
+      if (image && !image.hidden && image.naturalWidth) globalThis.restored = true;
+    });
+    observer.observe(document, {subtree:true, attributes:true, attributeFilter:['hidden']});
+  });
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(() => globalThis.restored);
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
@@ -740,6 +769,32 @@ work.box.hidden = true;
 work.ahead({...pos, rows: [{first: 301, count: 1, ansi: 'never'}]});
 work.ahead({id: ''});
 assert.equal(frames.size, 0, 'old work survived a surface change');
+// A throw can advance six rows before the next background drawing. The
+// text is already here, but the tiles at the leading edge are still empty.
+globalThis.window = {devicePixelRatio: 3};
+const fling = new SmoothScroll(view, assert.fail, new Map());
+fling.ahead(list('file'));
+fling.motion = new Motion(0, {}, pos);
+fling.buffer.bind(fling.motion);
+fling.area = fling.surface;
+fling.fixed = [];
+fling.shape = JSON.stringify([fling.area, fling.fixed]);
+fling.drawn = true;
+fling.box.hidden = false;
+fling.paintRows(Array.from({length: pos.h}, (_, i) => i));
+fling.motion.flick(0.35);
+fling.motion.step(18);
+const leading = Math.ceil(fling.motion.shown + pos.h) - 1;
+assert.ok(leading >= pos.h + 5);
+let moved = false;
+Object.defineProperty(fling.strip.style, 'transform', {set() {
+  moved = true;
+  for (let i = Math.floor(fling.motion.shown); i <= leading; i++) {
+    assert.equal(fling.stale(i), false, 'the strip moved before file ' + i + ' was painted');
+  }
+}});
+fling.place();
+assert.ok(moved);
 // Each move is found with its exact size and way, and never one that was not
 // asked for. The rows are those that Crude named, or no row shows twice.
 for (const n of [1, 2, 5, 7, -1, -3, -7]) {

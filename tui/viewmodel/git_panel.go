@@ -785,6 +785,11 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		m.focusGitPanelControl(m.git.panel.TakePendingFocus())
 		if m.git.panel.Mode() == gitpanel.ModeRepositories {
 			m.git.repositoryCatalog.next = time.Time{} // showing the list reconciles it now
+		} else if m.showingGitAllChanges() {
+			// Discovery and status reads on other tabs update the catalog,
+			// not the hidden list. Show those changes before the first paint.
+			m.git.queueAllChanges(false)
+			m.projectGitAllChanges(true)
 		}
 	}
 	if cmd, handled := m.handleGitLogAction(action); handled {
