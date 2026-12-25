@@ -540,6 +540,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	if action == nil {
 		return nil
 	}
+	m.logAction("view", action.ID)
 	if cmd, handled := m.handleCompletionAction(action); handled {
 		return cmd
 	}

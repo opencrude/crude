@@ -26,7 +26,6 @@ import (
 	"crude/internal/clipboard"
 	"crude/internal/logger"
 	"crude/internal/retry"
-	"crude/text/jsonrepair"
 	"crude/text/unidiff"
 	captypes "crude/types/capability"
 	"crude/types/control"
@@ -465,7 +464,6 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 	provider.SetLogger(lg)
 	websearch.SetLogger(lg)
 	clipboard.SetLogger(lg)
-	jsonrepair.SetLogger(lg)
 	unidiff.SetLogger(lg)
 	fileio.SetSafetyLogger(lg)
 

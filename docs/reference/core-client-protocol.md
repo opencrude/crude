@@ -177,6 +177,22 @@ These bounds do not establish native Windows or distinct-host acceptance.
 See [settings](settings.md#first-use-profile-choices-and-ai-setup) for introduction and AI setup behavior.
 See [shared folder-picker movement](interaction-matrix.md#shared-folder-picker-movement) for input behavior.
 
+## The unit of the core
+
+A shell starts the core detached, but on Linux the core stays in the systemd unit
+of the terminal. When the memory runs out, the kernel stops one process. systemd
+then stops all others in the unit of that process (`OOMPolicy=stop`, the default),
+so one large build ended the terminal, the core and every session. The core
+therefore moves to a scope of its own, `app-crude-core-<pid>.scope`, that
+continues (`app.ownScope`). It does so before it starts a command: commands,
+language servers and terminals are in the same scope.
+
+The core stays where it is as a service that systemd started, without a user
+service manager, and in a login session outside that manager, such as SSH without
+one: the manager ends with the last login, and the core must not. A failure to
+move is a warning in core.log. `TestCoreLeavesTheUnitOfItsTerminal` moves a real
+core.
+
 ## Ownership and attachment
 
 `core.Runtime` accepts an application-owned workspace factory and private SQLite

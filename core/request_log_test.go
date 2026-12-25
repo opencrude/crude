@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"crude/core/coreprotocol"
+	"crude/core/internal/rpccall"
+	"crude/types/control"
+	"crude/workspace"
 )
 
 type slowCommandLog struct {
@@ -25,11 +28,10 @@ func (l *slowCommandLog) Debug(tag, msg string, pairs ...any) {}
 func (l *slowCommandLog) Info(tag, msg string, pairs ...any)  { l.add("INFO", tag, msg, pairs...) }
 func (l *slowCommandLog) Warn(tag, msg string, pairs ...any)  { l.add("WARN", tag, msg, pairs...) }
 func (l *slowCommandLog) Error(tag, msg string, pairs ...any) { l.add("ERROR", tag, msg, pairs...) }
-func (l *slowCommandLog) Write(p []byte) (int, error) {
+func (l *slowCommandLog) Stacks(p []byte) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.dumps = append(l.dumps, string(p))
-	return len(p), nil
 }
 func (l *slowCommandLog) snapshot() ([]string, []string) {
 	l.mu.Lock()
@@ -70,11 +72,11 @@ func TestSlowCommandLeavesItsCauseInTheCoreLog(t *testing.T) {
 	lines, dumps := log.snapshot()
 	text := strings.Join(lines, "\n")
 	for _, want := range []string{
-		"WARN CORE slow_command method " + coreprotocol.ApplicationPreferencesSave + " workspace ws-1",
-		"WARN CORE slow_command_goroutines method " + coreprotocol.ApplicationPreferencesSave,
-		"WARN CORE slow_command_finished method " + coreprotocol.ApplicationPreferencesSave,
+		"WARN REQUEST slow method " + coreprotocol.ApplicationPreferencesSave + " workspace ws-1",
+		"stacks_saved true",
+		"WARN REQUEST slow_finished method " + coreprotocol.ApplicationPreferencesSave,
 		"fault cancelled message Nothing was changed",
-		"WARN CORE slow_command method " + coreprotocol.AccountChange,
+		"WARN REQUEST slow method " + coreprotocol.AccountChange,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("core log is missing %q:\n%s", want, text)
@@ -90,3 +92,49 @@ func TestSlowCommandLeavesItsCauseInTheCoreLog(t *testing.T) {
 
 //go:noinline
 func holdSettingsLockForTest(release <-chan struct{}) { <-release }
+
+// A tester could not start a session in one workspace, and nothing in the logs
+// that he sent said why: a request that the core refuses quickly left no line.
+// The reason can be a fault, or a field of a response that looks successful.
+func TestRefusedRequestLeavesItsReasonInTheCoreLog(t *testing.T) {
+	log := &slowCommandLog{}
+	r := &Runtime{}
+	r.SetLogger(log)
+	request := coreprotocol.Request{ID: "r1", Method: coreprotocol.NewSession, WorkspaceID: strings.Repeat("ab", 32)}
+	request.Owner.ClientID = "window-1"
+	answer := func(response coreprotocol.Response) { r.watchCommand(request, time.Now())(response) }
+
+	answer(rpccall.Fault(request, "session_busy", "Another session is opening."))
+	answer(coreprotocol.Response{Value: workspace.NewSessionResult{Error: "database is locked"}})
+	answer(coreprotocol.Response{Value: &control.Result{Fault: &control.Fault{Code: control.Denied, Message: "a restore is running"}}})
+	answer(coreprotocol.Response{Value: workspace.NewSessionResult{SessionID: "s1"}})
+	answer(coreprotocol.Response{Value: (*control.Result)(nil)})
+	answer(coreprotocol.Response{})
+	answer(rpccall.Fault(request, "cancelled", "context canceled"))
+
+	lines, _ := log.snapshot()
+	if len(lines) != 3 {
+		t.Fatalf("want one line for each refusal, got %d:\n%s", len(lines), strings.Join(lines, "\n"))
+	}
+	for i, want := range []string{"fault session_busy message Another session is opening.", "fault failed message database is locked",
+		"fault " + string(control.Denied) + " message a restore is running"} {
+		if !strings.Contains(lines[i], want) || !strings.Contains(lines[i], "WARN REQUEST refused method "+coreprotocol.NewSession+" workspace abababababababab client window-1") {
+			t.Errorf("line %d does not say %q: %s", i, want, lines[i])
+		}
+	}
+}
+
+// A watch waits until something changes. It was reported as a slow command with
+// a dump of every goroutine, all day.
+func TestWaitingForAChangeIsNotSlow(t *testing.T) {
+	log := &slowCommandLog{}
+	r := &Runtime{}
+	r.SetLogger(log)
+	r.watch.after = time.Millisecond
+	finish := r.watchCommand(coreprotocol.Request{Method: coreprotocol.RemoteAccessWatch}, time.Now())
+	time.Sleep(20 * time.Millisecond)
+	finish(coreprotocol.Response{})
+	if lines, dumps := log.snapshot(); len(lines)+len(dumps) != 0 {
+		t.Fatalf("an idle watch left %d lines and %d dumps: %v", len(lines), len(dumps), lines)
+	}
+}

@@ -186,7 +186,7 @@ func (r *Runtime) status(ctx context.Context, inspectPrograms bool) (coreprotoco
 		})
 		cancel()
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, fmt.Errorf("workspace %s did not answer: %w", shortID(a.id), err))
 			status.Partial = true
 			if a.ws != nil {
 				ws.Root = a.ws.RootPath

@@ -245,7 +245,11 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 				log.Info("SESSION", "open_received", "sequence", msg.sequence, "elapsed_ms", elapsed,
 					"inventory_ready", m.ws.AgentMgr().Node(r.OrchID) != nil)
 			} else {
-				log.Warn("SESSION", "open_failed", "sequence", msg.sequence, "elapsed_ms", elapsed,
+				reason := "no result"
+				if r != nil {
+					reason = r.Error
+				}
+				log.Warn("SESSION", "open_failed", "reason", reason, "sequence", msg.sequence, "elapsed_ms", elapsed,
 					"busy", r != nil && r.Busy, "needs_account", r != nil && r.NeedsAccount, "needs_model", r != nil && r.NeedsModel)
 			}
 		}

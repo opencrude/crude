@@ -166,14 +166,15 @@ func (l *noticeLogLines) text() string {
 }
 
 // Every warning and error the user sees is in the log with its owner and
-// detail, so a report shows what the user saw. Information stays out, and
-// a repeating notice does not flood the log.
+// detail, so a report shows what the user saw. Information stays out unless it
+// answers an action of the user, and a repeating notice does not flood the log.
 func TestStatusCenterLogsWhatTheUserSees(t *testing.T) {
 	log := &noticeLogLines{}
 	center := New(nil, log)
 	defer center.Close()
 	owner := statuscenter.ResourceRef{Kind: statuscenter.ResourceWorkspace, ID: "/work"}
 	center.Notify(statuscenter.NotificationRecord{Owner: owner, Severity: statuscenter.SeverityInfo, Source: "feedback", Summary: "Copied", Transient: true})
+	center.Notify(statuscenter.NotificationRecord{Owner: owner, Severity: statuscenter.SeverityInfo, Source: "agent", Summary: "Finished", Transient: true})
 	for range 5 {
 		center.Notify(statuscenter.NotificationRecord{DedupKey: "save", Owner: owner, Severity: statuscenter.SeverityError, Source: "operation",
 			Summary: "Could not save the settings", Detail: "account change still running"})
@@ -186,6 +187,7 @@ func TestStatusCenterLogsWhatTheUserSees(t *testing.T) {
 	center.ResolveIssue("lsp:gopls")
 	got := log.text()
 	want := strings.Join([]string{
+		"INFO [NOTICE] shown severity info source feedback owner workspace:/work summary Copied",
 		"ERROR [NOTICE] shown severity error source operation owner workspace:/work summary Could not save the settings detail account change still running",
 		"ERROR [NOTICE] shown severity error source operation owner workspace:/work summary Could not save the settings detail account change still running occurrences 2",
 		"ERROR [NOTICE] shown severity error source operation owner workspace:/work summary Could not save the settings detail account change still running occurrences 4",

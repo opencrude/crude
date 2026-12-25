@@ -16,7 +16,6 @@ import (
 	"crude/agent/websearch"
 	"crude/internal/clipboard"
 	"crude/internal/logger"
-	"crude/text/jsonrepair"
 	"crude/text/unidiff"
 	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
@@ -143,7 +142,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	provider.SetLogger(lg)
 	websearch.SetLogger(lg)
 	clipboard.SetLogger(lg)
-	jsonrepair.SetLogger(lg)
 	unidiff.SetLogger(lg)
 	fileio.SetSafetyLogger(lg)
 

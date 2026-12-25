@@ -743,6 +743,7 @@ func (m *App) cycleNextThemePreset() tea.Cmd {
 }
 
 func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
+	m.logAction("palette", cmdID)
 	if slices.Contains(paletteEditorCommands, cmdID) {
 		if cmdID == "edit.gotoLine" && m.activeLargeView() != nil {
 			m.openGoToLine()

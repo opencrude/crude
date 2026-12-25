@@ -75,9 +75,35 @@ counted. Logs rotate with one previous segment and continue recording, rather th
 stopping forever at a run cap. Shell pruning keeps the ten newest inactive logs
 for up to fourteen days and never unlinks another live shell's evidence. Library
 slog warnings use the same file instead of printing over the TUI. Warning/error
-notices and issues record their owner and detail; identical repeated notices are
-sampled at powers of two. Recovered panics retain their original stack in the
+notices and issues record their owner and detail. Recovered panics retain their original stack in the
 process log without stopping recoverable agent/tool work.
+
+The logs must answer three questions: what did the user ask for, where did it
+end, and why. Each has one owner:
+
+| Line | Log | Meaning |
+|---|---|---|
+| `[ACTION] key\|palette\|menu\|view\|start-page id=…` | shell | The user ran this command. It names the command, never a prompt or path. |
+| `[NOTICE] shown source=feedback` | shell | The short answer that the user saw, also when it is only information. |
+| `[REQUEST] refused method=… fault=… message=…` | core | The core did not do a request, and why. |
+| `[REQUEST] slow`, `slow_finished` | core | A request took more than 15 seconds, or 5 minutes when it waits for a model or a remote server. |
+| `[MEMORY] low largest=… largest_mb=…` | core | The computer runs out of memory; the largest process of the core is named (Linux). |
+| `[MEMORY] process_stopped_by_system` | core | The system stopped a process of the core for memory (Linux). |
+| `[lsp] start_failed\|stopped_unexpectedly\|failed last_output=…` | core | A language server failed, with its last five output lines. |
+
+`core/request_log.go` sees every request of every shell in one place, so a new
+request needs no logging of its own. A reason inside a successful response counts
+too: a result field with the name `Error` or `Fault`. Requests that succeed leave no
+line. Cancelled requests and watches, which wait by design, are not failures.
+
+A process log writes the first four copies of a line and then every power of two
+with `repeated=N`. Lines that differ only in numbers are copies. A line starts again
+after ten quiet minutes. Do not add a private limit for a line that repeats. Goroutine
+dumps go to `core-stacks.log`, because a few of them pushed all other lines
+out of core.log. Do not log success of internal steps, such as "allowed" or
+"parsed", or the normal output of another program. The session log keeps one
+line for each model call, tool call and decision, and moves to
+`session.log.1` at 8 MB.
 
 The existing one-second runtime sampler logs `runtime_pressure` in the shell
 and core process logs at 512 goroutines or 512 MiB live after GC, then when
@@ -98,8 +124,7 @@ For a New Session problem, the shell log distinguishes the user's request
 whether the agent had reached the shell, or common reasons for refusal.
 These entries omit prompts, paths and account identifiers.
 
-A retained core command that exceeds fifteen seconds records its method and a
-bounded goroutine dump. Dumps are rate-limited to one per ten minutes. The watch
+A slow request also saves a bounded goroutine dump. Dumps are rate-limited to one per ten minutes. The watch
 belongs to the command, not its carrier, and records final completion even after
 reconnection. A tester need not kill the process with SIGQUIT to diagnose a hang.
 Settings saves additionally log start, queue holder, elapsed outcome and failure.
@@ -108,7 +133,9 @@ acknowledgement with proof that nothing was written. Failed saves retain the dra
 and save progress/results invalidate the owning Host and floating-window cache.
 
 **Save Diagnostics Report** in the palette, or **crude --diagnostics-report**, saves
-one private zip under the profile's reports folder. It gathers bounded tails of
+one private zip under the profile's reports folder. Start with `timeline.txt`: the
+last 3,000 lines of all process logs in order of time, so an action of the user
+stands beside the answer of the core. The zip gathers bounded tails of
 process logs, recent crash reports, the three most recently active session logs,
 a redacted settings snapshot, saved performance data and live goroutines when the
 core answers. It never starts a core, uploads a report, or includes conversation

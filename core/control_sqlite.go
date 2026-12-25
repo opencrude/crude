@@ -74,13 +74,19 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 	}
 	key := semanticInspectionOwner(owner, in) + "/checkout:" + in.Target.ExecutionID
 	return func(ctx context.Context) control.Result {
-		ctx, cancel := context.WithTimeout(ctx, sqliteTime)
-		defer cancel()
 		root, err := a.controlDomainRoot(ctx, in)
 		if err != nil {
 			return failedControl(in, control.Denied, err.Error())
 		}
-		page, err := a.runtime.inspections.Read(ctx, key, q.Page, func(ctx context.Context) (inspect.Observation, error) {
+		// The limit is on the query. A read that waits its turn behind other
+		// reads has not started, so the wait does not count.
+		late := false
+		page, err := a.runtime.inspections.Read(ctx, key, q.Page, func(ctx context.Context) (obs inspect.Observation, err error) {
+			ctx, cancel := context.WithTimeout(ctx, sqliteTime)
+			defer func() {
+				late = errors.Is(ctx.Err(), context.DeadlineExceeded)
+				cancel()
+			}()
 			if q.Path != "" {
 				path, err := inspectionPath(root, q.Path, agentCaller)
 				if err != nil {
@@ -105,8 +111,11 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 			return q.read(ctx, path, map[string]any{"path": path, "agent_id": agent.ID, "session_id": agent.SessionID})
 		})
 		if err != nil {
-			if ctx.Err() != nil {
+			if late {
 				return failedControl(in, control.Unavailable, fmt.Sprintf("The query did not finish in %d seconds. Use an index, a narrower WHERE or a LIMIT. explain shows the plan.", int(sqliteTime.Seconds())))
+			}
+			if ctx.Err() != nil {
+				return failedControl(in, control.Unavailable, "The read stopped before it finished.")
 			}
 			return failedControl(in, control.Invalid, err.Error())
 		}
