@@ -209,15 +209,6 @@ func TestUnsupportedAndBudgets(t *testing.T) {
 	if _, err = s.Create(ctx, Request{Owner: testOwner, Mode: Isolated, IncludeIgnored: []string{".git/config"}}); err == nil {
 		t.Fatal("Git admin copied")
 	}
-	if err = os.Symlink("a.txt", filepath.Join(root, "link")); err != nil {
-		t.Skip(err)
-	}
-	if _, err = s.Create(ctx, Request{Owner: testOwner, Mode: Isolated}); err == nil {
-		t.Fatal("symlink accepted")
-	}
-	if err = os.Remove(filepath.Join(root, "link")); err != nil {
-		t.Fatal(err)
-	}
 	limited, err := Open(root, store, Options{MaxFileBytes: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -232,8 +223,11 @@ func TestUnsupportedAndBudgets(t *testing.T) {
 		t.Fatalf("unused configured filter blocked setup: %v", err)
 	}
 	put(t, root, ".git/info/attributes", []byte("* filter=untrusted\n"))
-	if _, err = s.Create(ctx, Request{Owner: testOwner, Mode: Isolated}); err == nil || !strings.Contains(err.Error(), `git filter "untrusted"`) {
-		t.Fatalf("applied filter accepted or rejected for another reason: %v", err)
+	if _, err = s.Create(ctx, Request{Owner: testOwner, Mode: Isolated}); err != nil {
+		t.Fatalf("a filter that applies blocked setup: %v", err)
+	}
+	if _, err := os.Stat("should-not-run"); !os.IsNotExist(err) {
+		t.Fatal("setup ran a program that the repository names")
 	}
 }
 

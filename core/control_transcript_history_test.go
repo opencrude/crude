@@ -15,13 +15,16 @@ import (
 	"crude/types/control"
 	"crude/types/conversation"
 	"crude/types/inspect"
+	"crude/workspace"
 )
 
-// The command an agent uses to read its own exact earlier work after a
-// checkpoint. A transcript holds that agent's provider context, so another
-// agent gets a clear refusal and is sent to agent_inspect instead.
-func TestTranscriptHistoryReadsOnlyTheCallersOwnTranscript(t *testing.T) {
+// An agent reads its own exact earlier work after a checkpoint, and that of any
+// other agent of the workspace, by ID or name. The user asked one agent what it
+// had fixed for another, and it was refused the other's list of problems. Only
+// an Incognito chat stays private.
+func TestTranscriptHistoryReadsEveryAgentButIncognito(t *testing.T) {
 	a := controlExecutionFixture(t)
+	a.runtime = &Runtime{}
 	ctx := t.Context()
 	store := a.ws.Collaboration
 	owner, err := store.RegisterAgent(ctx, collaboration.AgentRegistration{ID: "reader", Name: "Reader", SessionID: "reader-session", OwnerInstance: "fixture"})
@@ -58,13 +61,37 @@ func TestTranscriptHistoryReadsOnlyTheCallersOwnTranscript(t *testing.T) {
 	if !ok {
 		t.Fatal("history.transcript has no route")
 	}
-	if refused := fn(ctx); refused.Fault == nil || refused.Fault.Code != control.Denied || !strings.Contains(refused.Fault.Message, "agent_inspect") {
-		t.Fatalf("another agent read the transcript: %+v", refused)
+	if other := fn(ctx); other.State != control.Committed || !strings.Contains(string(other.Output), "tab order = [b a]") {
+		t.Fatalf("another agent could not read the transcript: %+v", other)
 	}
+	call := func(caller string, input any) control.Result {
+		t.Helper()
+		run, _, _ := a.prepareControlDomain(request(caller, input), coreprotocol.Owner{ClientID: "fixture", Epoch: 1})
+		return run(ctx)
+	}
+	if named := call("someone-else", map[string]any{"agent_id": "reader", "query": "TestHubTabs"}); named.State != control.Committed || !strings.Contains(string(named.Output), "tab order") {
+		t.Fatalf("the name of the agent did not find it: %+v", named)
+	}
+	if unknown := call("someone-else", map[string]any{"agent_id": "nobody"}); unknown.Fault == nil || !strings.Contains(unknown.Fault.Message, "agent_list") {
+		t.Fatalf("an unknown name = %+v", unknown)
+	}
+	a.ws.SessionsByID = map[string]*workspace.Session{owner.SessionID: {SessionID: owner.SessionID, Incognito: true}}
+	for command, input := range map[string]map[string]any{"history.transcript": {"agent_id": owner.ID}, "history.prompts": {"agent_id": owner.ID, "mode": "recent"}} {
+		secret := request("someone-else", input)
+		secret.CommandID = command
+		run, _, _ := a.prepareControlDomain(secret, coreprotocol.Owner{ClientID: "fixture", Epoch: 1})
+		if refused := run(ctx); refused.Fault == nil || !strings.Contains(refused.Fault.Message, "Incognito") {
+			t.Fatalf("%s read an Incognito chat: %+v", command, refused)
+		}
+	}
+	if own := call(owner.ID, map[string]any{"query": "TestHubTabs"}); own.State != control.Committed {
+		t.Fatalf("an Incognito agent lost its own transcript: %+v", own)
+	}
+	a.ws.SessionsByID = nil
 	if _, ok := control.Lookup("history.transcript"); !ok {
 		t.Fatal("history.transcript is not in the command catalog")
 	}
-	page, err := inspectTranscriptHistory(ctx, &inspect.Store{}, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Query: "testhubtabs"})
+	page, err := inspectTranscriptHistory(ctx, &inspect.Store{}, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Query: "testhubtabs"}, incognitoChats{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,15 +99,15 @@ func TestTranscriptHistoryReadsOnlyTheCallersOwnTranscript(t *testing.T) {
 		t.Fatalf("own transcript read = %+v", page)
 	}
 	var pages inspect.Store
-	filtered, err := inspectTranscriptHistory(ctx, &pages, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Page: inspect.Request{Filter: "TestHubTabs", MaxBytes: 1024}})
+	filtered, err := inspectTranscriptHistory(ctx, &pages, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Page: inspect.Request{Filter: "TestHubTabs", MaxBytes: 1024}}, incognitoChats{})
 	if err != nil || len(filtered.Records) != 1 {
 		t.Fatalf("page.filter did not search: %+v %v", filtered, err)
 	}
-	again, err := inspectTranscriptHistory(ctx, &pages, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Query: "tab order", Page: inspect.Request{SnapshotID: filtered.SnapshotID, Filter: "absent"}})
+	again, err := inspectTranscriptHistory(ctx, &pages, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Query: "tab order", Page: inspect.Request{SnapshotID: filtered.SnapshotID, Filter: "absent"}}, incognitoChats{})
 	if err != nil || len(again.Records) != 0 {
 		t.Fatalf("a query with the page of an earlier one: %+v %v", again, err)
 	}
-	if _, err := inspectTranscriptHistory(ctx, &inspect.Store{}, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Query: "x", MessageID: 1}); err == nil {
+	if _, err := inspectTranscriptHistory(ctx, &inspect.Store{}, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Query: "x", MessageID: 1}, incognitoChats{}); err == nil {
 		t.Fatal("a query and an exact message were accepted together")
 	}
 }

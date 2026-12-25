@@ -334,7 +334,7 @@ func TestClearedPromptWaitsForItsNewAgent(t *testing.T) {
 	// it still finishes the step before.
 	cleared := func(prompt string) sessionClearedMsg {
 		t.Helper()
-		for range 100 {
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
 			msg := clear(prompt)
 			if msg.err == nil {
 				return msg

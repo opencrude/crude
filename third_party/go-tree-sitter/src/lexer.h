@@ -34,7 +34,9 @@ typedef struct {
   bool did_get_column;
   ColumnData column_data;
 
-  char debug_buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE];
+  // Crude: scanners that test the size before they write can write one more
+  // entry than the limit.
+  char debug_buffer[TREE_SITTER_SERIALIZATION_BUFFER_SIZE + 64];
 } Lexer;
 
 void ts_lexer_init(Lexer *self);

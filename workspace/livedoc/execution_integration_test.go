@@ -356,3 +356,33 @@ func TestExecutionCommittedReceiptSurvivesPassiveReopen(t *testing.T) {
 		t.Fatalf("passive discovery %+v %v", list, e)
 	}
 }
+
+// A tab stays open after its file was deleted. A new worktree follows the disk,
+// except for text that the user changed and did not save.
+func TestWorktreeDoesNotBringBackADeletedFile(t *testing.T) {
+	s, _, root := executionFixture(t)
+	owner := document.Owner{ClientID: "human", Epoch: 1}
+	if _, err := s.documents.Open(owner, "delete.txt"); err != nil {
+		t.Fatal(err)
+	}
+	edited, err := s.documents.Open(owner, "disk.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.documents.Apply(document.Change{DocumentID: edited.ID, RequestID: "edit", Owner: owner, BaseRevision: edited.Revision, GroupID: "edit", Edits: []document.Edit{{Text: "unsaved "}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"delete.txt", "disk.txt"} {
+		if err := os.Remove(filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := executionCreate(t, s)
+	if _, err := os.Stat(filepath.Join(c.Root, "delete.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the open tab brought the deleted file back: %v", err)
+	}
+	diskText(t, c.Root, "disk.txt", "unsaved original\n")
+	if plan := executionReview(t, s, c.ID); len(plan.Changes) != 0 {
+		t.Fatalf("an untouched worktree has changes: %+v", plan.Changes)
+	}
+}

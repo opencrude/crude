@@ -338,3 +338,68 @@ func BenchmarkNativeSyntaxRealSources(b *testing.B) {
 		})
 	}
 }
+
+// The C grammars read "%q(" in ways that double with each one. The library
+// copied them all in one step, without an end and past every limit, until the
+// computer had no memory.
+func TestSyntaxStepIsBounded(t *testing.T) {
+	for _, language := range []syntaxdata.LanguageID{"c", "cpp", "c-sharp"} {
+		s := newTestSession(t, language)
+		parseTest(t, s, 1, strings.Repeat("%q(", 2000))
+		parseTest(t, s, 2, "int b;\n")
+	}
+}
+
+// A text that no reading fits can take hundreds of megabytes in many steps.
+func TestSyntaxMemoryIsBounded(t *testing.T) {
+	s := newTestSession(t, "c")
+	parseTest(t, s, 1, "int a;\n")
+	if _, err := s.Parse(context.Background(), 2, []byte(strings.Repeat("$(", 50_000))); !errors.Is(err, ErrLimit) {
+		t.Errorf("got %v, want %v", err, ErrLimit)
+	}
+	parseTest(t, s, 3, "int b;\n")
+}
+
+// The YAML scanner writes 1,026 bytes of state for 254 nested lists into a
+// buffer of 1,024. The library then stopped the whole process.
+func TestDeepScannerStateDoesNotEndTheProcess(t *testing.T) {
+	s := newTestSession(t, "yaml")
+	for i, depth := range []int{253, 254, 255, 5000} {
+		if _, err := s.Parse(context.Background(), uint64(i+1), []byte(strings.Repeat("- ", depth)+"a\n")); err != nil && !errors.Is(err, ErrLimit) {
+			t.Errorf("%d nested lists: %v", depth, err)
+		}
+	}
+	parseTest(t, s, 9, "a: 1\n")
+}
+
+// Each line continuation is an extra on the stack. On a replacement, the
+// parser walked all of them for each rejected leaf of the previous tree.
+func TestReuseSkipsRepeatedEmptyStackSearch(t *testing.T) {
+	s := newTestSession(t, "dockerfile")
+	parseTest(t, s, 1, strings.Repeat("🙂", 25_000))
+	text := strings.Repeat("\\\n", 50_000)
+	got := parseTest(t, s, 2, text)
+	want := parseTest(t, newTestSession(t, "dockerfile"), 2, text)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("the replacement differs from a fresh parse")
+	}
+	parseTest(t, s, 3, "FROM scratch\n")
+}
+
+// After an error the library tries the scanner at each character, and these
+// scanners read to the end of the file each time. The deadline did not stop it.
+func TestDeadlineStopsTheSearchForAToken(t *testing.T) {
+	for language, text := range map[syntaxdata.LanguageID]string{"bash": "\x00", "dart": "`", "swift": "#"} {
+		s := newTestSession(t, language)
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		started := time.Now()
+		_, err := s.Parse(ctx, 1, []byte(strings.Repeat(text, 100_000)))
+		cancel()
+		if took := time.Since(started); took > 5*time.Second || err == nil {
+			t.Errorf("%s: stopped after %s with %v", language, took, err)
+		}
+		if _, err := s.Parse(context.Background(), 2, []byte("a\n")); err != nil {
+			t.Errorf("%s: the next parse failed: %v", language, err)
+		}
+	}
+}

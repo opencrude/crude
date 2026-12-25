@@ -264,7 +264,7 @@ dialog shows which application settings change
 write, releases those settings (`setting.ReleaseAccount`): Researcher, Crafter,
 Errand, named agents, Memory Agent and editor suggestions go back to their
 parent's account and model; Main Agent has no account until you choose one;
-Memory ranking and Auto Review turn off if they use the removed account;
+Auto Review turns off if it uses the removed account;
 search methods with the account are removed. The file owner checks that the
 account and the preview still match before it saves the changes. Open
 Settings continue on the cleaned values and keep unrelated unsaved edits. A
@@ -434,6 +434,11 @@ Normal authentication and model-list requests retain their existing behavior.
 
 ### Durable startup and operational recovery
 
+If Crude cannot write its profile or log because the folder is read-only,
+startup names the data folder and asks the user to check its permissions.
+The terminal keeps the failed operation and exact path in Details. Crude does
+not switch to another profile or reset saved settings.
+
 Invalid or missing selected accounts, invalid connections or credentials,
 unreadable/malformed configuration, invalid network policy/certificate files, and
 failed session resume/startup do not lock users out of the IDE. Crude opens its
@@ -451,12 +456,22 @@ The launcher remains intact beneath the modal.
 Failed registration releases unstarted backend workers.
 Saved conversations and pending inputs stay with their session owner.
 
+**Previous agents** keeps a damaged session in the list with **Cannot open**.
+A damaged subagent also prevents its parent and siblings from opening. The
+core leaves those files in place. Other sessions can open. Rename and clear
+cannot change the damaged session. Keep the original database and its journal
+files together. Restore a known good backup in a separate profile with the
+matching Crude version. Restart the core to check the files again. A damaged
+shared workspace database still stops startup. See [saved data update](core-client-protocol.md#saved-data-update).
+
 Configuration loading understands only current-schema fields. Unknown or
 wrong-type ordinary leaves are ignored independently; valid neighbors remain
 usable. This is not a legacy translator, automatic migration or repair write.
 If a removed field was needed, the user must configure its current replacement.
 Malformed files remain byte-exact and can
-be opened in the native editor; repairing JSON requires save and restart. Invalid
+be opened in the native editor. Keep a copy of `config.json` before editing it.
+Correct the JSON or restore your own backup of `config.json`, then restart Crude.
+The database updater does not create a settings backup. Invalid
 or unknown network policy blocks outbound requests until an explicitly validated
 repair; keeping the UI accessible never bypasses a proxy or trust policy. Genuine
 terminal initialization failure is distinct: a dialog cannot be painted when no
@@ -955,40 +970,12 @@ Thinking or Speed keeps that connection live. Instructions and availability rema
 Agents, and recall and extraction cadence remain on the Memory page. Disabling Memory Agent
 stops its automatic jobs and recall without deleting stored memories.
 
-**Agents › Memory Agent › Model** configures two jobs. **Learning and tidying**
-is the Memory Agent itself: it writes and tidies memories after turns with the
-account and model above. **Memory ranking** is a separate job: while an agent
-works, it adds the saved memories that help with the next step. Open
-**Advanced**. Under **Memory ranking**, turn **Rank memories** on or off
-and change **Ranking account**, **Ranking model**, **Model type**,
-**Check every** and **Add up to**. An empty **Ranking account** and
-**Ranking model** use Errand's saved connection and model. Choosing another
-account requires its own model: choose one from that account’s list, or enter
-its exact ID if it is not listed. The model can be a decision model or an
-ordinary chat model; see **Model type** below. Crude does not fall back to chat
-or another account. Use an API key or a local unauthenticated service.
-Explicit no-storage policies that the decision endpoint cannot enforce stop the
-request. Turning this on permits sending short task, action, result and memory
-excerpts to that account. It is off by default. Set **Check every** to one or
-more completed tool rounds (default 3) and **Add up to** to 1–8 memories
-(default 2). Settings apply to root and child runs, independent of delegation.
-The existing recall switch and turn limits still apply. Chat and Automatic
-run in the background. The agent uses a ready result before a later request.
-A failed check leaves the agent running. Crude logs temporary failures and
-warns once after two in a row. A successful check resets the warning.
+**Agents › Memory Agent › Model** sets the account and model that write, tidy and
+choose memories. For each message Crude sends the list of memory titles and the
+message to that model, and adds the memories that it names. A quick model is enough.
+See [choosing memories](adaptive-context.md#memory-jobs-and-shutdown).
 
-Recall finds memories by meaning-bearing words, not exact spelling: the search
-index stems words ("edits" meets "edit"). An open file or an earlier request
-can help select between matches. A short follow-up does not have to add
-memories. The count and size settings are limits, not targets.
-The Memory Agent can add evidence to an existing rule when you state that
-rule again. Using a rule does not make it more important. A correction can
-stop the old revision from appearing automatically. You can still inspect
-it in memory search. Each model ranking writes one `MEMORY ranked` log line
-with the candidates and their scores.
-
-**Model type** is one control shared by Memory ranking and the Auto Review
-Agent: **Automatic** (default), **Chat** or **Decision**. A decision model
+**Model type** of the Auto Review Agent is **Automatic** (default), **Chat** or **Decision**. A decision model
 answers typed questions with probabilities; a chat model replies in text.
 Automatic uses the account's model list when its API marks decision models
 (Ollama's `decision` capability), so an account made from the Ollama Cloud or
@@ -1004,7 +991,7 @@ shared `input` part list; list entries that support `createDecision`, such as
 `gemini-decision-1`, are marked decision models), and OpenAI-compatible APIs use
 the OpenAI Decisions API at `decisions` under their API base (shared `input`, named
 `predicate` and `choice` questions, an `answers` array; OpenAI serves it with
-`gpt-6-luna`). Protocols with no decision endpoint refuse Decision. Neither job falls back from one type to
+`gpt-6-luna`). Protocols with no decision endpoint refuse Decision. Auto Review never falls back from one type to
 the other when a request fails.
 
 Auto Review Agent is a separate no-tools built-in. Its model options, enable

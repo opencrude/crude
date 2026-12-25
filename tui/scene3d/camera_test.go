@@ -10,7 +10,7 @@ func near(a, b, eps float64) bool { return math.Abs(a-b) <= eps }
 func testCamera() Camera {
 	c := Camera{Up: Vec3{Y: 1}, FOV: math.Pi / 2}
 	c.Fit(Box{Min: Vec3{-1, -1, -1}, Max: Vec3{1, 1, 1}, Valid: true})
-	c.Yaw, c.Pitch = 0, 0 // the eye on +X, looking at the origin
+	c.lookFrom(c.Target.Add(Vec3{X: c.Distance}), c.Target, c.Up)
 	c.SetHome()
 	return c
 }
@@ -41,24 +41,71 @@ func TestProjectionPutsTheTargetInTheCenterAndKeepsHandedness(t *testing.T) {
 	}
 }
 
-func TestOrbitStopsShortOfThePolesAndWraps(t *testing.T) {
+// A drag must reach every view. The view used to stop above and below the
+// model, and always turned around the model's own up axis.
+func TestOrbitTurnsWithoutALimitInEveryDirection(t *testing.T) {
+	for _, step := range []struct{ dx, dy float64 }{{.1, 0}, {0, .1}, {0, -.1}, {.06, .08}} {
+		c := testCamera()
+		start := c
+		over := false
+		for range 1000 {
+			_, right, up := c.frame()
+			before := c.Back
+			c.Orbit(step.dx, step.dy)
+			// The eye always moves the way the pointer asks, on the screen of
+			// that moment, and by the same angle.
+			moved := c.Back.Sub(before)
+			if step.dx*moved.Dot(right) < 0 || step.dy*moved.Dot(up) < 0 || !near(before.Dot(c.Back), math.Cos(.1), 1e-9) {
+				t.Fatalf("%v: turned from %v to %v", step, before, c.Back)
+			}
+			over = over || c.Top.Dot(c.Up) < -.9
+			if !near(c.Top.Len(), 1, 1e-9) || !near(c.Back.Len(), 1, 1e-9) || !near(c.Top.Dot(c.Back), 0, 1e-9) {
+				t.Fatalf("%v: the view bent: %+v", step, c)
+			}
+		}
+		if step.dx == 0 && !over {
+			t.Fatalf("%v: the view never went over the top", step)
+		}
+		if !near(c.Eye().Sub(c.Target).Len(), start.Distance, 1e-9) {
+			t.Fatal("orbit changed the distance")
+		}
+		c.Reset()
+		if c != start {
+			t.Fatal("reset did not return to the first view")
+		}
+	}
+	// A whole turn comes back to the same picture.
 	c := testCamera()
-	c.Orbit(0, 10)
-	if c.Pitch >= math.Pi/2 || c.Pitch < math.Pi/2-0.02 {
-		t.Fatalf("pitch %v not clamped below the pole", c.Pitch)
+	c.Orbit(0, 2*math.Pi)
+	if c.Back.Sub(testCamera().Back).Len() > 1e-9 || c.Top.Sub(testCamera().Top).Len() > 1e-9 {
+		t.Fatalf("a whole turn ended at %+v", c)
 	}
-	eye := c.Eye()
-	if !eye.Finite() || c.View(10, 10).right == (Vec3{}) {
-		t.Fatal("view frame degenerates near the pole")
+}
+
+func TestRollTurnsThePictureClockwise(t *testing.T) {
+	c := testCamera()
+	_, _, up := c.frame()
+	p := c.Target.Add(up)
+	c.Roll(math.Pi / 2)
+	x, y, _, _ := c.View(100, 100).Project(p)
+	if x <= 51 || !near(y, 50, 1e-9) {
+		t.Fatalf("the top of the picture is at (%v, %v) after a quarter turn clockwise", x, y)
 	}
-	c.Orbit(7*math.Pi, 0)
-	if c.Yaw < -math.Pi || c.Yaw > math.Pi {
-		t.Fatalf("yaw %v not wrapped", c.Yaw)
+	if c.Back != testCamera().Back {
+		t.Fatal("roll moved the eye")
 	}
-	before := c.Distance
-	c.Orbit(1, -1)
-	if !near(c.Eye().Sub(c.Target).Len(), before, 1e-9) {
-		t.Fatal("orbit changed the distance")
+}
+
+// A view straight down is not special: it has a top and the drag works there.
+func TestViewAlongTheUpAxisIsAMap(t *testing.T) {
+	c := testCamera()
+	c.lookFrom(Vec3{Y: 5}, Vec3{}, Vec3{Y: 1})
+	if c.Back != (Vec3{Y: 1}) || c.right() != (Vec3{X: 1}) {
+		t.Fatalf("from above: %+v, right %v", c, c.right())
+	}
+	c.lookFrom(Vec3{Y: -5}, Vec3{}, Vec3{Y: 1})
+	if c.Back != (Vec3{Y: -1}) || c.right() != (Vec3{X: 1}) {
+		t.Fatalf("from below: %+v, right %v", c, c.right())
 	}
 }
 

@@ -65,6 +65,7 @@ func (m *App) agentMenuFence(group window.GroupID) func(func()) func() {
 	return func(action func()) func() {
 		return func() {
 			if m.ws != owner || generation != m.workspaces.switchGen.Load() {
+				m.logAction("menu", "new agent dropped: the workspace changed")
 				return
 			}
 			if group != 0 && m.Win != nil && m.Win.HasGroup(group) {

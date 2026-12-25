@@ -184,12 +184,14 @@ func (l *Logger) Remove() error {
 	return os.RemoveAll(l.dir)
 }
 
+const entryTime = "2006-01-02T15:04:05.000Z07:00"
+
 // FormatEntry is the one line format of every Crude log:
 // "2006-01-02T15:04:05.000-07:00 LEVEL [TAG] msg key=value key=value\n".
 // The date and offset make a line from another machine or another day exact.
 func FormatEntry(at time.Time, level, tag, msg string, pairs ...any) string {
 	var sb strings.Builder
-	sb.WriteString(at.Format("2006-01-02T15:04:05.000Z07:00"))
+	sb.WriteString(at.Format(entryTime))
 	sb.WriteByte(' ')
 	sb.WriteString(level)
 	sb.WriteString(" [")

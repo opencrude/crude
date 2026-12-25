@@ -203,13 +203,13 @@ type Agent struct {
 	// as plain text.
 	AnswerReferences   func(referenceIDs []string) []attachment.Target
 	ToolResultAccepted func(string, string, []provider.ChatMessage)
-	// RankActionMemories prepares optional context after a completed tool round.
-	// The session revalidates the selection only if steering did not supersede it.
-	RankActionMemories func(context.Context, int, []provider.ChatMessage, []provider.ChatMessage) (*MemoryRanking, error)
-	logger             *logger.Logger
-	turn               *logger.TurnLogger
-	Emit               func(AgentEvent)
-	PrepareCompaction  func(CompactionSource) error
+	// RecallMemories starts to choose the saved memories for the task of the
+	// active context, or returns nil when it already did.
+	RecallMemories    func(context.Context, []provider.ChatMessage) *MemoryRecall
+	logger            *logger.Logger
+	turn              *logger.TurnLogger
+	Emit              func(AgentEvent)
+	PrepareCompaction func(CompactionSource) error
 	// CompactionRequest takes a human compaction request accepted while the
 	// run is active (its request ID, or ""). The run then compacts before its
 	// next model request, even when automatic compaction is off.

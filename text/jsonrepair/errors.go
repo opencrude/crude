@@ -18,6 +18,8 @@ var (
 	ErrUnexpectedCharacter = errors.New("unexpected character")
 	// ErrInvalidUnicode reports an invalid Unicode escape sequence.
 	ErrInvalidUnicode = errors.New("invalid unicode character")
+	// ErrTooDeep reports more nested values than a JSON reader accepts.
+	ErrTooDeep = errors.New("too many nested values")
 )
 
 // Error reports a non-repairable parse error and its position.
@@ -69,4 +71,8 @@ func newInvalidUnicodeError(message string, position int) *Error {
 
 func newInvalidCharacterError(message string, position int) *Error {
 	return newError(message, position, ErrInvalidCharacter)
+}
+
+func newTooDeepError(position int) *Error {
+	return newError(ErrTooDeep.Error(), position, ErrTooDeep)
 }

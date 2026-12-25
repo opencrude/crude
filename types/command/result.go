@@ -61,6 +61,9 @@ type Result struct {
 	Output             string           `json:"output"`
 }
 
+// Failed reports a command that did not do its work. One that completed with
+// another exit code than 0 answered with it, as grep does without a match.
 func (r Result) Failed() bool {
-	return !r.Cancelled && (r.OutputDescriptor.Status == Failed || r.OutputDescriptor.Status == Killed || r.ExitCode != nil && *r.ExitCode != 0)
+	status := r.OutputDescriptor.Status
+	return !r.Cancelled && (status == Failed || status == Killed || status != Completed && r.ExitCode != nil && *r.ExitCode != 0)
 }

@@ -382,6 +382,16 @@ func (ab *ActionBar) labelWidth(label string) int {
 	return ButtonWidth(label)
 }
 
+// OneRowWidth is the width that keeps every button on one row for a mouse.
+func (ab *ActionBar) OneRowWidth() int {
+	ab.syncShortcutLabels()
+	width := max(0, len(ab.buttons)-1) * ab.gap
+	for i := range ab.buttons {
+		width += ab.labelWidth(ab.buttons[i].label)
+	}
+	return width
+}
+
 type actionBarRow struct{ start, end, width int }
 
 func (ab *ActionBar) wrappedRows(width int) []actionBarRow {

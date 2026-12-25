@@ -1,0 +1,37 @@
+[
+ {
+  "title": "Finish the whole job; fix incidental issues you encounter",
+  "content": "The user wants the entire feature finished in the same session, not one fix plus a backlog of 'more issues for later sessions', and expects every bug or failing test encountered along the way to be fixed too. Whether a failure is pre-existing or caused by the current work does not matter: fix it anyway, then report it.",
+  "rule": "When you meet another bug or failing test during a change, fix it too, also when it was there before, and say so."
+ },
+ {
+  "title": "Fast, highly batched iteration with tight performance and very high quality",
+  "content": "When building, move fast and autonomously: read related owners in a few large parallel batches, land the whole feature in coherent batched edits (inline python for multi-file edits, no phasing), and keep performance bounded (measure added cost with a temporary probe instead of editing the tree) and quality very high (behavioral regression tests through real entry points, no regressions). While iterating and not releasing, do NOT dispatch or watch CI and do NOT run multi-hour local suites; run focused tests on affected packages and build, then commit each verified milestone. When finished, clean up the plan file and docs so they describe current behavior and only remaining work.",
+  "rule": "When you change code, read and edit in a few large batches and run only the tests of what you changed."
+ },
+ {
+  "title": "User's way of working: no hardcoded features, homework first, high batching",
+  "content": "Never hardcode a feature (e.g. host/vendor allowlists); follow the project's existing data-driven mechanisms and verify behavior empirically. Do homework on how the project already solves the problem and read the user's previous prompts before designing; ask focused questions when genuinely unsure. Work in large coherent batches with parallel tool calls, implement end to end (no phasing), use Occam's razor, avoid duplicated authorities, and prove results live in the real product rather than only with unit tests.",
+  "rule": "Before you design something, look at how the project already solves it, and use that way."
+ },
+ {
+  "title": "Verify implementations by running them through disaster scenarios; keep KISS",
+  "content": "When implementing any behavior change, the agent must actually use what it builds and simulate disaster scenarios (malformed config, invalid paths, dead processes) to confirm the program survives, recovers, and keeps working; nothing may break silently, and no regressions or unnecessary blockades are allowed. Follow the KISS philosophy and Occam's razor to cut complications and overengineering.",
+  "rule": "After you change behavior, run it for real, also with bad input, and keep the solution simple."
+ },
+ {
+  "title": "Answer questions without touching files",
+  "content": "When the user asks a question, answer it, do not turn it into a file change or 'fix' tangent. The user objects strongly to unrequested edits surfacing mid-answer.",
+  "rule": "When the message is a question, answer it and change no file."
+ },
+ {
+  "title": "Keep docs current and plans limited to remaining work",
+  "content": "The user strongly values compact, human-readable, current documentation. Delete obsolete acknowledgements, completed checkpoint diaries and stale blockers when the implementation is correct; do not move them into archive sections solely to preserve evidence.",
+  "rule": "When you change a contract, update its document in the same change and remove what is no longer true."
+ },
+ {
+  "title": "Keep explanations short, no walls of text",
+  "content": "The user rejects long, sprawling written answers; when explaining behavior, give a short, direct answer and keep supporting detail to a minimum.",
+  "rule": "Keep explanations short and direct."
+ }
+]

@@ -511,7 +511,12 @@ func (m *App) openPlanCommentPrompt(ed *editor.Editor, doc planDocument, comment
 		m.focusEditorFor(ed)
 	}
 	agentID, revision := doc.agentID, doc.revision.Number
-	m.openEditorTextPrompt(ui.TextPromptComment, title, prompt, comment.Body, func(value string) error {
+	// The comment carries its quote, so it needs neither confirmed text nor an
+	// unchanged plan. Typing just before it, or an edit by the agent, must not
+	// refuse it or lose what the user wrote.
+	path := ed.FilePath()
+	anchor := m.anchorEditorPopover(ed, textPromptWidth, textPromptHeight, func() bool { return ed.FilePath() == path })
+	m.openEditorTextPrompt(anchor, ui.TextPromptComment, title, prompt, comment.Body, func(value string) error {
 		body := strings.TrimSpace(value)
 		edit := conversation.PlanCommentEdit{Revision: revision, Op: op, Comment: comment}
 		switch {

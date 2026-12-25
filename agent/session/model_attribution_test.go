@@ -29,7 +29,7 @@ func TestModelSwitchAppliesToNextRequestWithoutRelabelingActiveTurn(t *testing.T
 	var sawOldHistory atomic.Bool
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
-		if strings.Contains(string(request.Raw), "Context compaction extraction contract") {
+		if strings.Contains(string(request.Raw), "Context checkpoint, requested by Crude") {
 			handoffs.Add(1)
 			return providersim.Text("<<<intent>>>\n- answer the user\n<<<work>>>\n- first reply sent\n<<<state>>>\n- clean\n<<<continuation>>>\n- answer the second message").WithoutUsage()
 		}
@@ -334,7 +334,7 @@ func TestModelSwitchInsideOneTurnHandsOffAtTheNextRequest(t *testing.T) {
 	var sawOldHistory atomic.Bool
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
-		if strings.Contains(string(request.Raw), "Context compaction extraction contract") {
+		if strings.Contains(string(request.Raw), "Context checkpoint, requested by Crude") {
 			handoffs.Add(1)
 			return providersim.Text("<<<intent>>>\n- read the notes\n<<<work>>>\n- notes listed\n<<<state>>>\n- clean\n<<<continuation>>>\n- summarize the notes").WithoutUsage()
 		}

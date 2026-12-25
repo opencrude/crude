@@ -38,7 +38,6 @@ func TestRemovingAnAccountReleasesEverySettingThatUsesIt(t *testing.T) {
 		},
 		Editor: &setting.Editor{TabSize: 2},
 		Memory: &setting.Memory{
-			Ranker:         setting.MemoryRanker{Enabled: "on", AccountID: removed, Model: "example-decider", TopK: 3},
 			MemoryCategory: setting.Category{AccountID: removed, Model: "memory-model", Instructions: "Be brief."},
 		},
 		Safety: &setting.Safety{AutoPermission: setting.AutoPermission{Enabled: "on", AccountID: removed, Provider: "ollama-cloud", Model: "example-decider", ThinkingEffort: "low"}},
@@ -74,7 +73,7 @@ func TestRemovingAnAccountReleasesEverySettingThatUsesIt(t *testing.T) {
 			&coreprotocol.AccountChangeRequest{ID: removed, RemovalPreview: preview}, &coreprotocol.AccountView{})
 	}
 	stale := FileConfigToAppSettings(fc)
-	stale.Memory.Ranker = setting.MemoryRanker{}
+	stale.Memory.MemoryCategory = setting.Category{}
 	if err := remove(setting.AccountRemovalPreview(stale, removed)); err == nil || !strings.Contains(err.Error(), "account uses changed") {
 		t.Fatalf("stale removal preview was accepted: %v", err)
 	}
@@ -108,9 +107,6 @@ func TestRemovingAnAccountReleasesEverySettingThatUsesIt(t *testing.T) {
 	}
 	if s := after.Agents.Suggestions; s.AccountID != "" || s.Model != "" || s.TimeoutSeconds != 4 {
 		t.Fatalf("suggestions = %+v", s)
-	}
-	if r := after.Memory.Ranker; r.Enabled != "off" || r.AccountID != "" || r.Model != "" || r.TopK != 3 {
-		t.Fatalf("ranker = %+v", r)
 	}
 	if m := after.Memory.MemoryCategory; m.AccountID != "" || m.Model != "" || m.Instructions != "Be brief." {
 		t.Fatalf("memory agent = %+v", m)

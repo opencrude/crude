@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"crude/workspace/fileio"
@@ -188,16 +189,18 @@ func (s *Service) reviewDiscard(ctx context.Context, id string) (PlanDelta, erro
 			return PlanDelta{}, err
 		}
 		plan.HeadCommit = strings.TrimSpace(string(head))
-		ignored, err := s.git(ctx, c.Root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
+		kept, dropped, err := s.ignoredOutput(ctx, c)
 		if err != nil {
 			return PlanDelta{}, err
 		}
-		if len(ignored) != 0 {
-			plan.IgnoredPaths = nulPaths(ignored)
+		ignoredFiles := make(map[string]*File, len(kept)+len(dropped))
+		for path, size := range dropped {
+			plan.IgnoredPaths = append(plan.IgnoredPaths, path)
+			ignoredFiles[path] = &File{Type: "output", Hash: strconv.FormatInt(size, 10)}
 		}
+		plan.IgnoredPaths = append(plan.IgnoredPaths, kept...)
 		sort.Strings(plan.IgnoredPaths)
-		ignoredFiles := make(map[string]*File, len(plan.IgnoredPaths))
-		for _, path := range plan.IgnoredPaths {
+		for _, path := range kept {
 			file, err := s.read(c.Root, c.CommonGitDir, path)
 			if err != nil {
 				return PlanDelta{}, err
@@ -215,6 +218,43 @@ func (s *Service) reviewDiscard(ctx context.Context, id string) (PlanDelta, erro
 		plan.DiscardDigest = hash(data)
 	}
 	return plan, nil
+}
+
+// Limits of the ignored files that an archive keeps. A small ignored file can be
+// a note or a setting; a large one is build output that a build makes again.
+const (
+	maxIgnoredFile  = 1 << 20
+	maxIgnoredTotal = 32 << 20
+	maxIgnoredFiles = 2000
+)
+
+// ignoredOutput lists the files that Git ignores: those that an archive keeps,
+// and the rest with their sizes. One library of a build must not stop the
+// removal of its worktree.
+func (s *Service) ignoredOutput(ctx context.Context, c Context) (kept []string, dropped map[string]int64, err error) {
+	listed, err := s.git(ctx, c.Root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, nil, err
+	}
+	paths := nulPaths(listed)
+	sort.Strings(paths)
+	dropped = map[string]int64{}
+	total := int64(0)
+	for _, path := range paths {
+		info, err := os.Lstat(filepath.Join(c.Root, filepath.FromSlash(path)))
+		if err != nil {
+			dropped[path] = 0
+			continue
+		}
+		size := info.Size()
+		if !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 || size > maxIgnoredFile || total+size > maxIgnoredTotal || len(kept) == maxIgnoredFiles {
+			dropped[path] = size
+			continue
+		}
+		total += size
+		kept = append(kept, path)
+	}
+	return kept, dropped, nil
 }
 
 func (s *Service) verifyCheckout(ctx context.Context, c Context) error {
@@ -271,7 +311,7 @@ func (s *Service) ValidateDestination(ctx context.Context, plan PlanDelta, docum
 		return errors.New("source changed after review")
 	}
 	if plan.SourceDigest != "" {
-		resolved, err := s.resolve(ctx, c.ID, documents)
+		resolved, err := s.resolve(ctx, c.ID, documents, plan.Replace)
 		if err != nil {
 			return err
 		}
@@ -562,21 +602,21 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		return errors.New("new commits retained")
 	}
 	// Even status may run a tracked file's clean/process filter while comparing
-	// it with the index. Refuse before that read, not only before staging.
-	paths := append([]string(nil), plan.IgnoredPaths...)
-	for _, change := range plan.Changes {
-		paths = append(paths, change.Path)
-	}
-	if err := s.rejectAppliedFilters(ctx, c.Root, paths); err != nil {
+	// it with the index.
+	if err := s.disableFilters(ctx, c.Root); err != nil {
 		return err
 	}
-	status, err := s.git(ctx, c.Root, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
+	status, err := s.git(ctx, c.Root, "status", "--porcelain=v1", "--untracked-files=all")
 	if err != nil {
 		return err
 	}
-	if len(status) > 0 || strings.TrimSpace(string(head)) != c.BaseCommit {
+	ignored, _, err := s.ignoredOutput(ctx, c)
+	if err != nil {
+		return err
+	}
+	if len(status) > 0 || len(ignored) > 0 || strings.TrimSpace(string(head)) != c.BaseCommit {
 		if c.Integration == nil && !option.Discard && len(plan.Changes) != 0 {
-			return errors.New("git dirty or ignored bytes retained")
+			return errors.New("git dirty bytes retained")
 		}
 		full, err := s.loaded(c)
 		if err != nil {
@@ -586,14 +626,7 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		for p := range full.Baseline {
 			include = append(include, p)
 		}
-		ignored, err := s.git(ctx, c.Root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
-		if err != nil {
-			return err
-		}
-		if len(ignored) != 0 && !option.Discard {
-			return errors.New("ignored artifacts retained; review and explicitly discard to archive them")
-		}
-		include = append(include, nulPaths(ignored)...)
+		include = append(include, ignored...)
 		archived, err := s.capture(ctx, c.Root, c.CommonGitDir, nil, include, true)
 		if err != nil {
 			return err
@@ -601,23 +634,13 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		if err = s.saveArchive(&c, archived); err != nil {
 			return err
 		}
-		if len(status) > 0 {
-			archivePaths := make([]string, 0, len(archived))
-			for path := range archived {
-				archivePaths = append(archivePaths, path)
-			}
-			if err := s.rejectAppliedFilters(ctx, c.Root, archivePaths); err != nil {
-				return err
-			}
+		if len(status) > 0 || len(ignored) > 0 {
 			if _, err = s.git(ctx, c.Root, "add", "--all", "--", "."); err != nil {
 				return err
 			}
-			if len(ignored) != 0 {
-				// Exact ignored files were archived above; no blanket force removal.
-				for _, path := range nulPaths(ignored) {
-					if _, err = s.git(ctx, c.Root, "add", "--force", "--", path); err != nil {
-						return err
-					}
+			for _, path := range ignored {
+				if _, err = s.git(ctx, c.Root, "add", "--force", "--", path); err != nil {
+					return err
 				}
 			}
 			if _, err = s.git(ctx, c.Root, "-c", "user.name=Crude execution archive", "-c", "user.email=execution@crude.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "Archive execution "+c.ID); err != nil {
@@ -635,7 +658,7 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		if err = s.save(c); err != nil {
 			return err
 		}
-		status, err = s.git(ctx, c.Root, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
+		status, err = s.git(ctx, c.Root, "status", "--porcelain=v1", "--untracked-files=all")
 		if err != nil {
 			return err
 		}
@@ -650,7 +673,9 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 			return errors.New("source changed during archival; checkout retained")
 		}
 	}
-	if _, err := s.git(ctx, s.root, "worktree", "remove", c.Root); err != nil {
+	// Everything worth keeping is in the archive. Git itself refuses a worktree
+	// of a repository with submodules, even when their folders are empty.
+	if _, err := s.git(ctx, s.root, "worktree", "remove", "--force", c.Root); err != nil {
 		return err
 	}
 	c.Removed = true

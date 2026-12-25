@@ -323,21 +323,6 @@ func TestHistoryMirrorAndSearch(t *testing.T) {
 	if len(summaries) != 1 || summaries[0].Title != "Scrollbar artifact fix" {
 		t.Fatalf("summaries = %+v", summaries)
 	}
-
-	latest, err := st.LatestSummaries(ctx, "other-session", 2)
-	if err != nil {
-		t.Fatalf("LatestSummaries: %v", err)
-	}
-	if len(latest) != 1 {
-		t.Fatalf("latest = %+v", latest)
-	}
-	excluded, err := st.LatestSummaries(ctx, "s1", 2)
-	if err != nil {
-		t.Fatalf("LatestSummaries exclude: %v", err)
-	}
-	if len(excluded) != 0 {
-		t.Fatalf("own session not excluded: %+v", excluded)
-	}
 }
 
 func TestRecallBudgetPacking(t *testing.T) {

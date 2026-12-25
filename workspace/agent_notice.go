@@ -16,7 +16,7 @@ const (
 	NoticeCompactionRoute                 = "compaction_route_notice"
 	NoticeProjectGuidanceWarning          = "project_guidance_warning"
 	NoticeMemorySaved                     = "memory_saved"
-	NoticeMemoryRankingUnavailable        = "memory_ranking_unavailable"
+	NoticeMemoryRecallUnavailable         = "memory_recall_unavailable"
 	NoticeAsyncCommandStatus              = "async_command_status"
 	NoticeAttachmentExcluded              = "attachment_excluded"
 	NoticeAgentSessionLinkUnsaved         = "agent_session_link_unsaved"
@@ -47,7 +47,7 @@ type AgentNotice struct {
 func NoticeFromEvent(evt agentstate.Event) (AgentNotice, bool) {
 	notice := AgentNotice{Type: evt.Type, AgentID: evt.AgentID, Identity: evt.Identity}
 	switch evt.Type {
-	case NoticeResponseContinuationUnavailable, NoticeAttachmentExcluded, NoticeMemoryRankingUnavailable, NoticeCompactionRoute, NoticeProjectGuidanceWarning, NoticeQueuedInputFailed, NoticeAgentSessionLinkUnsaved:
+	case NoticeResponseContinuationUnavailable, NoticeAttachmentExcluded, NoticeMemoryRecallUnavailable, NoticeAgentSessionLinkUnsaved, NoticeCompactionRoute, NoticeProjectGuidanceWarning, NoticeQueuedInputFailed:
 		data, _ := evt.Data.(map[string]any)
 		notice.Reason, _ = data["reason"].(string)
 	case NoticeMemorySaved:
@@ -121,8 +121,8 @@ func (w *Workspace) ApplyAgentNotice(notice AgentNotice) (activityChanged bool) 
 		n.Severity, n.Source, n.Summary = statuscenter.SeverityError, "input", notice.Reason
 	case NoticeProjectGuidanceWarning:
 		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityWarning, "guidance", "Crude could not read some project instructions.", notice.Reason
-	case NoticeMemoryRankingUnavailable:
-		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityWarning, "memory", "Memory ranking skipped.", notice.Reason
+	case NoticeMemoryRecallUnavailable:
+		n.Severity, n.Source, n.Summary, n.Detail = statuscenter.SeverityWarning, "memory", "This task starts without saved memories.", notice.Reason
 	case NoticeAgentSessionLinkUnsaved:
 		n.Severity, n.Source = statuscenter.SeverityWarning, "agent"
 		n.Summary = "Crude could not save the link to the agent's session. The next turn starts a new agent session with the full history."

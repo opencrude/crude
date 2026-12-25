@@ -324,17 +324,18 @@ func (s *ScrollbarControl) scrollTrack() (*ScrollModel, int) {
 	return s.scroll, s.bleed
 }
 
-// ScrollArea is a part of the screen whose content a finger scrolls. Offset and
-// Content are screen rows, and Step is how many of them move together. Bar is
-// the column of its scroll position.
+// ScrollArea is a part of the screen whose content a finger scrolls. Offset, its
+// largest value Max and Content are screen rows, and Step is how many of them
+// move together. Bar is the column of its scroll position.
 type ScrollArea struct {
-	Area                  Rect
-	Offset, Content, Step int
-	Bar                   int
+	Area                       Rect
+	Offset, Max, Content, Step int
+	Bar                        int
 }
 
-// ScrollAreas calls yield for each ScrollArea of the host. The columns are
-// those beside the scrollbar, in the component that has both.
+// ScrollAreas calls yield for each ScrollArea of the host. The columns end with
+// that of the scrollbar: a touch viewer draws the bar itself, and a phone's
+// rows use the column.
 func (h *Host) ScrollAreas(yield func(ScrollArea)) {
 	if h == nil {
 		return
@@ -351,9 +352,9 @@ func (h *Host) ScrollAreas(yield func(ScrollArea)) {
 		} else {
 			owner = h.screen[h.root.ID()]
 		}
-		if area := intersectRect(Rect{X: owner.X, Y: bar.Y, W: bar.X - owner.X, H: bar.H}, owner); !area.Empty() {
+		if area := intersectRect(Rect{X: owner.X, Y: bar.Y, W: bar.X + bar.W - owner.X, H: bar.H}, owner); !area.Empty() {
 			step := scroll.Step()
-			yield(ScrollArea{Area: area, Offset: scroll.Offset() * step, Content: (scroll.MaxOffset() + scroll.Viewport()) * step, Step: step,
+			yield(ScrollArea{Area: area, Offset: scroll.Offset() * step, Max: scroll.MaxOffset() * step, Content: (scroll.MaxOffset() + scroll.Viewport()) * step, Step: step,
 				Bar: bar.X + bar.W - 1 + bleed})
 		}
 	}

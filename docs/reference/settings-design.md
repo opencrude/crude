@@ -218,7 +218,7 @@ its field name. Find and validation reveal the setting they focus.
 
 The Model tab keeps the account, model, thinking and speed visible. Group
 **Model limits and attachments**, **Long chats** and **Style of the answers**
-by purpose. Memory Agent also has **Memory ranking**, including its switch.
+by purpose.
 Account editors use **Server and authentication**, **API requests** and
 **Timeouts and retries**. Language Tools keeps both JSON fields under
 **Server options (JSON)**. Opening **Advanced** never adds a breadcrumb level.

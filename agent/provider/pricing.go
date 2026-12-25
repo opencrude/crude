@@ -53,9 +53,6 @@ func (p ModelPrice) Cost(promptTokens, completionTokens, cachedTokens, writtenTo
 	}
 	inputCost := float64(newPromptTokens)*p.InputPricePerToken + float64(cachedTokens)*cachedPrice + float64(writtenTokens)*writePrice
 	cost = inputCost + float64(completionTokens)*p.OutputPricePerToken
-	logIf(func(lg *logger.Logger) {
-		lg.Debug("PRICING", "calculate_cost", "prompt", promptTokens, "completion", completionTokens, "cached", cachedTokens, "written", writtenTokens, "cost", cost)
-	})
 	return cost, exact
 }
 

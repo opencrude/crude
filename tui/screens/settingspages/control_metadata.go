@@ -54,9 +54,6 @@ func (s *WorkspaceSettingsSurface) controlField(id ui.ComponentID) (*ui.FieldSta
 			if id != ui.NewID(s.agents.form.ID(), field.ID) {
 				continue
 			}
-			if s.agents.roleIndex == catMemory && strings.HasPrefix(field.ID, "ranker-") {
-				return field, "memory.ranker." + strings.TrimPrefix(field.ID, "ranker-")
-			}
 			if s.agents.roleIndex == catAutoReviewPolicy {
 				return field, "safety.auto_permission"
 			}

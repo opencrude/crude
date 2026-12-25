@@ -11,12 +11,18 @@ import (
 // BufferedWriter is a thread-safe, periodically-flushed file writer.
 // It batches writes in a 4KB buffer and flushes every 2 seconds
 // to minimize I/O overhead during high-frequency logging.
+// Above sessionLogRotateAbove the file moves to path.1, replacing the older
+// one, so a session that lives for months keeps a bounded log.
 type BufferedWriter struct {
-	mu   sync.Mutex
-	file *os.File
-	buf  *bufio.Writer
-	done chan struct{}
+	mu      sync.Mutex
+	path    string
+	file    *os.File
+	buf     *bufio.Writer
+	written int64
+	done    chan struct{}
 }
+
+const sessionLogRotateAbove = 8 << 20
 
 // NewBufferedWriter creates a buffered writer for the given file path.
 func NewBufferedWriter(path string) (*BufferedWriter, error) {
@@ -28,9 +34,13 @@ func NewBufferedWriter(path string) (*BufferedWriter, error) {
 		return nil, err
 	}
 	w := &BufferedWriter{
+		path: path,
 		file: f,
 		buf:  bufio.NewWriterSize(f, 4096),
 		done: make(chan struct{}),
+	}
+	if info, err := f.Stat(); err == nil {
+		w.written = info.Size()
 	}
 	go w.flushLoop()
 	return w, nil
@@ -40,7 +50,27 @@ func NewBufferedWriter(path string) (*BufferedWriter, error) {
 func (w *BufferedWriter) Write(s string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	_, _ = w.buf.WriteString(s)
+	if w.written+int64(len(s)) > sessionLogRotateAbove {
+		w.rotateLocked()
+	}
+	n, _ := w.buf.WriteString(s)
+	w.written += int64(n)
+}
+
+// rotateLocked starts a new file. When that fails, the log continues in the
+// file that it has and tries again after another sessionLogRotateAbove.
+func (w *BufferedWriter) rotateLocked() {
+	w.written = 0
+	_ = w.buf.Flush()
+	// Windows cannot rename an open file, so close it first.
+	_ = w.file.Close()
+	_ = os.Rename(w.path, w.path+".1")
+	file, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	w.file = file
+	w.buf.Reset(file)
 }
 
 // WriteString appends a string to the buffer. Thread-safe. Alias for Write.

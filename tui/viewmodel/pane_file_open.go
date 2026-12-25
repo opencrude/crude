@@ -339,6 +339,9 @@ func (m *App) createPaneText(group window.GroupID, output *notebookview.OutputRe
 
 func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 	m.places.phone.opening = false
+	if msg.restoring && msg.generation == m.workspaces.switchGen.Load() {
+		m.panes.restoring = max(0, m.panes.restoring-1)
+	}
 	if a := msg.attachment; a != nil {
 		if !m.ownsAttachmentOpen(a) {
 			return releasePaneDocuments(msg)

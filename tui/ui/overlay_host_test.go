@@ -99,6 +99,32 @@ func TestOverlayHost_CloseKeepsFocusOfWindowOpenedByOnClose(t *testing.T) {
 	}
 }
 
+// A window can arrive while a menu is open. The menu stayed behind it without
+// the keyboard, so Esc could not close it.
+func TestOverlayHost_WindowThatTakesTheKeyboardEndsAMenu(t *testing.T) {
+	host, mgr := newTestOverlayHost(t)
+	open := func(id OverlayID, policy OverlayPolicy) {
+		host.Open(id, newStubWindow(string(id), 10, 3, wm.WithFocusable(true)), policy, nil)
+	}
+	sub := PopoverPolicy(true)
+	sub.Passive = true
+	open("first", DefaultOverlayPolicy())
+	open(OverlayContextMenu, PopoverPolicy(true))
+	open(ContextMenuLevelID(1), sub)
+	open("notice", sub)
+	if !host.IsOpen(OverlayContextMenu) {
+		t.Fatal("a submenu or a passive notice closed the menu")
+	}
+	open("late", DefaultOverlayPolicy())
+	if host.IsOpen(OverlayContextMenu) {
+		t.Fatal("the menu stays behind a window that has the keyboard")
+	}
+	host.Close("late")
+	if focused := mgr.Focused(); focused == nil || focused.ID != "first" {
+		t.Fatalf("closing the late window gave the keyboard to %v, want the window from before the menu", focused)
+	}
+}
+
 // Handlers belong to their own host. A second shell (or a test's second App)
 // that registers the same overlay must never take clicks meant for the first.
 func TestOverlayHost_HandlersBelongToTheirHost(t *testing.T) {
@@ -262,7 +288,7 @@ func TestOverlayHost_Top(t *testing.T) {
 	host, _ := newTestOverlayHost(t)
 	fw1 := newStubWindow("a", 10, 3, wm.WithFocusable(true))
 	fw2 := newStubWindow("b", 10, 3, wm.WithFocusable(true))
-	host.Open(OverlayContextMenu, fw1, PopoverPolicy(true), nil)
+	host.Open(OverlayTextPrompt, fw1, PopoverPolicy(true), nil)
 	host.Open(OverlayFindReplace, fw2, DefaultOverlayPolicy(), nil)
 	top := host.Top()
 	if top == nil || top.ID != OverlayFindReplace {
@@ -270,8 +296,8 @@ func TestOverlayHost_Top(t *testing.T) {
 	}
 	host.Close(OverlayFindReplace)
 	top = host.Top()
-	if top == nil || top.ID != OverlayContextMenu {
-		t.Fatalf("expected top=ContextMenu after close, got %+v", top)
+	if top == nil || top.ID != OverlayTextPrompt {
+		t.Fatalf("expected top=TextPrompt after close, got %+v", top)
 	}
 }
 

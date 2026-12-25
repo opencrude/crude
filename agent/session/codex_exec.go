@@ -72,7 +72,7 @@ func (s *Session) executeCodexCommand(ctx context.Context, mgr *commandrun.Manag
 		return tools.ToolResult{Content: "Error: " + err.Error()}, err
 	}
 	result.Cancelled = result.Cancelled || errors.Is(err, context.Canceled)
-	if err == nil && result.ExitCode != nil && *result.ExitCode != 0 {
+	if err == nil && result.Failed() && result.ExitCode != nil && *result.ExitCode != 0 {
 		err = fmt.Errorf("command exited with code %d", *result.ExitCode)
 	} else if err == nil && result.Failed() {
 		err = fmt.Errorf("command failed: %s", result.Error)

@@ -27,7 +27,7 @@ func TestManualNativeCheckpointWithoutErrand(t *testing.T) {
 			if !bytes.Contains(request.Raw, []byte("build-evidence-27")) {
 				t.Error("native operation missed the source")
 			}
-			return providersim.Text("build-evidence-27").WithUsage(providersim.Usage{Input: 11000, Output: 200})
+			return providersim.Text("build-evidence-27").WithUsage(providersim.Usage{Input: 40000, Output: 200})
 		}
 		follow.Add(1)
 		if !bytes.Contains(request.Raw, []byte(`"signature":`)) || bytes.Contains(request.Raw, []byte("raw tool body")) {

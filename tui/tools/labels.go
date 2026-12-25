@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -222,8 +223,8 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 		}
 	}
 	if result, ok := ccrude.ParseCommandResult(msg.ToolName, msg.Content); ok && (msg.ToolStatus == conversation.ToolStatusSuccess || failed) {
-		if result.Command != "" && msg.ToolName != "write_stdin" {
-			target = strings.ReplaceAll(result.Command, "\n", " ")
+		if full := cmp.Or(ccrude.ExtractArg(msg.ToolArgs, "command"), result.Command); full != "" && msg.ToolName != "write_stdin" {
+			target = strings.ReplaceAll(full, "\n", " ")
 		}
 		title := ToolTitle{Action: "Ran", Operand: target, Metadata: CommandMetadata(result)}
 		if result.Cancelled {

@@ -59,6 +59,9 @@ func TestPrepareStartupMalformedConfigIsNonWritingRepair(t *testing.T) {
 	if len(prepared.Issues) != 1 || prepared.Issues[0].Target != statuscenter.RepairConfigFile || prepared.Issues[0].Path != ConfigPath() {
 		t.Fatalf("config issue = %#v", prepared.Issues)
 	}
+	if !strings.Contains(prepared.Issues[0].Guidance, "backup of config.json") {
+		t.Fatal("missing recovery guidance")
+	}
 	if strings.Contains(prepared.Issues[0].Detail, "do-not-echo") {
 		t.Fatal("decode issue exposed raw configuration content")
 	}

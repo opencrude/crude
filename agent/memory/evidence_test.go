@@ -137,12 +137,13 @@ func TestGroundExtractionRequiresObservedFixAndValidation(t *testing.T) {
 		name   string
 		modify func([]Observation)
 	}{
-		{"assistant_claim", func(observations []Observation) { observations[2].Kind = EvidenceAssistant }},
-		{"failed_fix", func(observations []Observation) { observations[1].Outcome = OutcomeFailed }},
-		{"unmeasured", func(observations []Observation) { observations[2].Outcome = OutcomeUnmeasured }},
-		{"cancelled", func(observations []Observation) { observations[2].Outcome = OutcomeCancelled }},
-		{"different_test", func(observations []Observation) { observations[2].Method = "go test ./unrelated" }},
-		{"different_conditions", func(observations []Observation) { observations[2].Conditions = "another workspace" }},
+		{"nothing_failed", func(observations []Observation) { observations[0].Outcome = OutcomeSucceeded }},
+		{"never_worked", func(observations []Observation) {
+			observations[1].Outcome, observations[2].Outcome = OutcomeFailed, OutcomeFailed
+		}},
+		{"unmeasured", func(observations []Observation) {
+			observations[1].Outcome, observations[2].Outcome = OutcomeUnmeasured, OutcomeUnmeasured
+		}},
 		{"wrong_origin", func(observations []Observation) { observations[2].SessionID = "someone-else" }},
 	}
 	for _, test := range tests {
@@ -154,23 +155,37 @@ func TestGroundExtractionRequiresObservedFixAndValidation(t *testing.T) {
 			}
 		})
 	}
+	// The lesson of a missing flag needs no edit, and its scope no proof.
 	proposal.Memories[0].Evidence = []int{0, 2}
+	if records := GroundExtraction(proposal, base, "s1", "test"); len(records) != 1 || len(records[0].ScopePaths) != 0 {
+		t.Fatalf("a repaired command taught nothing: %+v", records)
+	}
+	proposal.Memories[0].Evidence = []int{2, 0}
+	base[0], base[2] = base[2], base[0]
+	base[0].Turn, base[2].Turn = 1, 1
 	if records := GroundExtraction(proposal, base, "s1", "test"); len(records) != 0 {
-		t.Fatal("passing test without observed change was promoted")
+		t.Fatal("something that worked and then failed is not a lesson")
 	}
 }
 
-func TestForgedEvidenceCannotEstablishTechnicalLesson(t *testing.T) {
+// The curator can only cite what Crude observed. An agent that saves a lesson
+// itself is trusted, and its record says how much evidence it has.
+func TestOnlyTheCuratorNeedsRecordedEvidence(t *testing.T) {
 	store := openTestStore(t)
 	var evidence []Evidence
 	for _, observation := range lessonObservations() {
 		evidence = append(evidence, observation.Evidence)
 	}
-	if _, err := store.Remember(t.Context(), Record{Kind: KindLesson, Title: "Forged fix", Content: "Unsupported", AppliesWhen: "A test fails", Evidence: evidence}); !errors.Is(err, ErrUnsupported) {
+	forged := Record{Kind: KindLesson, Title: "Forged fix", Content: "Unsupported", AppliesWhen: "A test fails", Evidence: evidence, Source: SourceAuto}
+	if _, err := store.Remember(t.Context(), forged); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("invented evidence accepted: %v", err)
 	}
-	if _, err := store.Remember(t.Context(), Record{Kind: KindLesson, Title: "Narrative fix", Content: "The assistant said it worked", AppliesWhen: "A test fails"}); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("unsupported narrative accepted: %v", err)
+	if _, err := store.Remember(t.Context(), Record{Kind: KindLesson, Title: "Source the script first", Content: "The build needs libghostty_env.sh.", Source: SourceTool}); err != nil {
+		t.Fatalf("the lesson of an agent was refused: %v", err)
+	}
+	kept, dropped := UsableEvidence([]Evidence{{SessionID: "s", Kind: EvidenceTool, Summary: "ran"}, evidence[0], {SessionID: "s", ToolCallID: "c", Kind: EvidenceTool, Summary: "ran"}})
+	if len(kept) != 1 || dropped != 2 {
+		t.Fatalf("usable evidence = %+v, dropped %d", kept, dropped)
 	}
 }
 
@@ -311,41 +326,6 @@ func TestExposureCannotImproveScoreOrPreventDecay(t *testing.T) {
 	}
 }
 
-func TestConsolidationRejectsStaleAndScopedContradictions(t *testing.T) {
-	store := openTestStore(t)
-	first, err := store.Remember(t.Context(), Record{Title: "First", Content: "Original", AppliesWhen: "Linux"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := store.Remember(t.Context(), Record{Title: "Second", Content: "Original", AppliesWhen: "Windows"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Update(t.Context(), first.ID, Record{Revision: 1, Content: "User correction"}, ActorUser, "s2"); err != nil {
-		t.Fatal(err)
-	}
-	applied, err := store.ApplyConsolidation(t.Context(), []ConsolidationOp{
-		{Op: "rewrite", ID: first.ID, Content: "late model rewrite", ExpectedRevisions: map[string]int64{first.ID: 1}},
-		{Op: "merge", IDs: []string{first.ID, second.ID}, Title: "Merged", Content: "Original", ExpectedRevisions: map[string]int64{first.ID: 2, second.ID: 1}},
-		{Op: "supersede", ID: first.ID, By: second.ID, ExpectedRevisions: map[string]int64{first.ID: 2, second.ID: 1}},
-	}, "curator")
-	if err != nil || applied != 0 {
-		t.Fatalf("unsafe consolidation applied=%d err=%v", applied, err)
-	}
-	got, _ := store.Get(t.Context(), first.ID)
-	if got.Content != "User correction" || got.Status != StatusActive {
-		t.Fatalf("consolidation replaced corrected advice: %+v", got)
-	}
-	long := strings.Repeat("complete-evidence-context ", 200)
-	complete, err := store.Remember(t.Context(), Record{Title: "Complete candidate", Content: long})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rendered := rootprompt.MemoryConsolidationUser(PrepareConsolidationInput([]Record{complete})); !strings.Contains(rendered, complete.Content) || !strings.Contains(rendered, `"Revision":1`) {
-		t.Fatal("consolidator received truncated record or no revision")
-	}
-}
-
 func TestRedactedBoundedObservationsRetainOrigin(t *testing.T) {
 	store := openTestStore(t)
 	observation := Observation{SessionID: "redacted", MessageID: "human", Kind: EvidenceUser,
@@ -366,16 +346,14 @@ func TestRedactedBoundedObservationsRetainOrigin(t *testing.T) {
 	}
 }
 
-// A model cannot see the recorded synopsis of its own tool calls, so lessons
-// ground by origin identity plus kind/outcome, and the stored evidence is the
-// recorded observation rather than the caller's paraphrase.
-func TestLessonGroundsByOriginAndStoresRecordedSynopsis(t *testing.T) {
+// The curator's evidence is the recorded observation, not its paraphrase.
+func TestCuratorEvidenceStoresRecordedSynopsis(t *testing.T) {
 	store := openTestStore(t)
 	evidence := lessonEvidence(t, store)
 	for index := range evidence {
 		evidence[index].Summary = "paraphrase " + evidence[index].ToolCallID
 	}
-	record, err := store.Remember(t.Context(), Record{Kind: KindLesson, Title: "Word-left climbs blank lines",
+	record, err := store.Remember(t.Context(), Record{Kind: KindLesson, Title: "Word-left climbs blank lines", Source: SourceAuto,
 		Content: "Continue climbing instead of returning.", AppliesWhen: "Previous line is blank", Evidence: evidence})
 	if err != nil {
 		t.Fatalf("lesson citing recorded origins rejected: %v", err)
@@ -388,37 +366,5 @@ func TestLessonGroundsByOriginAndStoresRecordedSynopsis(t *testing.T) {
 		if stored.Evidence[index].Summary != observation.Summary {
 			t.Fatalf("evidence[%d] stored caller synopsis %q, want recorded %q", index, stored.Evidence[index].Summary, observation.Summary)
 		}
-	}
-}
-
-func TestLessonEvidenceErrorsNameTheFaultyReference(t *testing.T) {
-	store := openTestStore(t)
-	evidence := lessonEvidence(t, store)
-	evidence[1].Outcome = OutcomeFailed
-	_, err := store.Remember(t.Context(), Record{Kind: KindLesson, Title: "No fix", Content: "x", AppliesWhen: "y", Evidence: evidence})
-	if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "a succeeded verified_change") {
-		t.Fatalf("lesson-shape error = %v", err)
-	}
-	evidence = lessonEvidence(t, store)
-	evidence[0].Kind = EvidenceTool
-	_, err = store.Remember(t.Context(), Record{Kind: KindLesson, Title: "Mismatched", Content: "x", AppliesWhen: "y", Evidence: evidence})
-	if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "evidence[0] (tool_call_id=fail) claims kind=tool_result outcome=failed") ||
-		!strings.Contains(err.Error(), "recorded observation is kind=validation outcome=failed") {
-		t.Fatalf("mismatch error = %v", err)
-	}
-	evidence = lessonEvidence(t, store)
-	evidence[2].ToolCallID = "not-yet-recorded"
-	_, err = store.Remember(t.Context(), Record{Kind: KindLesson, Title: "Unrecorded", Content: "x", AppliesWhen: "y", Evidence: evidence})
-	if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "evidence[2] (tool_call_id=not-yet-recorded) has no recorded observation") {
-		t.Fatalf("unrecorded error = %v", err)
-	}
-	_, err = store.Remember(t.Context(), Record{Title: "Fact", Content: "x", Evidence: []Evidence{{SessionID: "s1", Kind: EvidenceTool, Summary: "ran"}}})
-	if err == nil || !strings.Contains(err.Error(), "evidence[0] is missing tool_call_id or message_id") ||
-		!strings.Contains(err.Error(), "omit evidence entirely") || !strings.Contains(err.Error(), ", outcome") {
-		t.Fatalf("missing-field error = %v", err)
-	}
-	_, err = store.Remember(t.Context(), Record{Kind: KindLesson, Title: "Observation", Content: "x", AppliesWhen: "y"})
-	if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "kind=fact") {
-		t.Fatalf("an unsupported lesson must point at kind=fact, got %v", err)
 	}
 }

@@ -47,8 +47,12 @@ type ProcessLog struct {
 
 type logLine struct {
 	text  string
+	dump  bool // goes to the stacks file, so it never pushes out log lines
 	flush chan struct{}
 }
+
+// StacksPath is the file beside a process log that keeps its goroutine dumps.
+func StacksPath(log string) string { return strings.TrimSuffix(log, ".log") + "-stacks.log" }
 
 // OpenProcessLog appends to path, creating its folder. It does not rotate:
 // call RotateProcessLog first while no other process writes the file.
@@ -101,12 +105,17 @@ func (l *ProcessLog) run(file *os.File) {
 		written += int64(n)
 		l.recordError(err)
 	}
+	copies := repeats{}
 	for line := range l.lines {
 		if lost := l.dropped.Swap(0); lost > 0 {
 			write(FormatEntry(time.Now(), "WARN", "LOG", "lines_dropped", "count", lost))
 		}
-		if line.text != "" {
-			write(line.text)
+		if line.dump {
+			l.recordError(appendStacks(StacksPath(l.path), line.text))
+		} else if line.text != "" {
+			if text, ok := copies.admit(time.Now(), line.text); ok {
+				write(text)
+			}
 		}
 		if line.flush != nil {
 			l.recordError(file.Sync())
@@ -137,6 +146,20 @@ func rotateActiveLog(path string) error {
 		return err
 	}
 	return os.Truncate(path, 0)
+}
+
+// appendStacks adds one dump with its time. Dumps are rare, so the file is
+// open only while it is written.
+func appendStacks(path, text string) error {
+	if err := RotateProcessLog(path, ProcessLogRotateAbove); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(file, "%s [STACKS] pid=%d\n%s\n", time.Now().Format(entryTime), os.Getpid(), text)
+	return errors.Join(err, file.Close())
 }
 
 func (l *ProcessLog) recordError(err error) {
@@ -190,15 +213,8 @@ func (l *ProcessLog) Error(tag, msg string, pairs ...any) { l.log("ERR!", tag, m
 // Debug discards debug lines; process logs retain failure evidence, not a trace.
 func (l *ProcessLog) Debug(string, string, ...any) {}
 
-// Write queues raw text, such as a goroutine dump. It ends with a newline.
-func (l *ProcessLog) Write(p []byte) (int, error) {
-	text := string(p)
-	if !strings.HasSuffix(text, "\n") {
-		text += "\n"
-	}
-	l.send(logLine{text: text})
-	return len(p), nil
-}
+// Stacks queues a goroutine dump for the stacks file beside this log.
+func (l *ProcessLog) Stacks(dump []byte) { l.send(logLine{text: string(dump), dump: true}) }
 
 // Path is the file this log writes.
 func (l *ProcessLog) Path() string {

@@ -199,7 +199,7 @@ func TestModelFileTreeJourneyOpensInteractiveSceneTab(t *testing.T) {
 	before := scene.Camera()
 	_, command := app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	runAppCommand(t, app, command)
-	if after := scene.Camera(); after.Yaw == before.Yaw {
+	if after := scene.Camera(); after.Back == before.Back {
 		t.Fatalf("Left did not turn the view: %+v -> %+v", before, after)
 	}
 	zoom := scene.Camera()
@@ -255,7 +255,7 @@ func TestModelFileInvalidAndOversizedFilesShowTheErrorAndOpenNoTab(t *testing.T)
 		name, want string
 		write      func(t *testing.T, path string)
 	}{
-		{"broken.ply", "not a valid OBJ, STL, PLY, OFF or glTF model", func(t *testing.T, path string) {
+		{"broken.ply", "damaged or not a 3D model", func(t *testing.T, path string) {
 			if err := os.WriteFile(path, []byte("ply\nformat nonsense 9\nend_header\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -491,7 +491,7 @@ func TestModelFilePointerDragsReachTheScene(t *testing.T) {
 	app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	app.Update(tea.MouseMotionMsg{X: x + 4, Y: y + 2, Button: tea.MouseLeft})
 	app.Update(tea.MouseReleaseMsg{X: 0, Y: 0, Button: tea.MouseLeft})
-	if after := scene.Camera(); after.Yaw == before.Yaw || after.Target != before.Target {
+	if after := scene.Camera(); after.Back == before.Back || after.Target != before.Target {
 		t.Fatalf("left drag did not turn the model: %+v -> %+v", before, after)
 	}
 	if app.rootHost.HasPointerCapture() {
@@ -505,7 +505,7 @@ func TestModelFilePointerDragsReachTheScene(t *testing.T) {
 	}
 	app.Update(tea.MouseMotionMsg{X: x + 5, Y: y, Button: tea.MouseRight})
 	app.Update(tea.MouseReleaseMsg{X: 0, Y: 0, Button: tea.MouseRight})
-	if after := scene.Camera(); after.Target == before.Target || after.Yaw != before.Yaw {
+	if after := scene.Camera(); after.Target == before.Target || after.Back != before.Back {
 		t.Fatalf("right drag did not move the model: %+v -> %+v", before, after)
 	}
 	if app.rootHost.HasPointerCapture() {

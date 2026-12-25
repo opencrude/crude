@@ -1,45 +1,21 @@
 package jsonrepair
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
-	"sync"
-	"time"
 
-	"crude/internal/logger"
 	"encoding/json"
 )
 
-var (
-	pkgLogger   *logger.Logger
-	pkgLoggerMu sync.RWMutex
-)
-
-func SetLogger(lg *logger.Logger) {
-	pkgLoggerMu.Lock()
-	defer pkgLoggerMu.Unlock()
-	pkgLogger = lg
-}
-
-func logIf(fn func(lg *logger.Logger)) {
-	pkgLoggerMu.RLock()
-	lg := pkgLogger
-	pkgLoggerMu.RUnlock()
-	if lg != nil {
-		fn(lg)
-	}
-}
-
 func Repair(text string) (string, error) {
-	start := time.Now()
 	if len(text) == 0 {
-		logIf(func(lg *logger.Logger) { lg.Warn("JSON_REPAIR", "empty_input") })
 		return "", newUnexpectedEndError(0)
 	}
 
 	runes := []rune(text)
 	i := 0
-	var output strings.Builder
+	var output outputBuffer
 
 	parseMarkdownCodeBlock(&runes, &i, []string{"```", "[```", "{```"}, &output)
 
@@ -49,9 +25,6 @@ func Repair(text string) (string, error) {
 
 	success, err := parseValue(&runes, &i, &output)
 	if err != nil {
-		logIf(func(lg *logger.Logger) {
-			lg.Error("JSON_REPAIR", "parse_value_error", "position", i, "error", err.Error(), "input_len", len(text), "latency_ms", time.Since(start).Milliseconds())
-		})
 		return "", err
 	}
 	if !success {
@@ -60,14 +33,8 @@ func Repair(text string) (string, error) {
 		}
 		parseWhitespaceAndSkipComments(&runes, &i, &output, true)
 		if i >= len(runes) && hasNonWhitespaceContent(runes) {
-			logIf(func(lg *logger.Logger) {
-				lg.Warn("JSON_REPAIR", "fallback_null", "input_len", len(text), "latency_ms", time.Since(start).Milliseconds())
-			})
 			return "null", nil
 		}
-		logIf(func(lg *logger.Logger) {
-			lg.Error("JSON_REPAIR", "unexpected_end", "position", len(runes), "input_len", len(text), "latency_ms", time.Since(start).Milliseconds())
-		})
 		return "", newUnexpectedEndError(len(runes))
 	}
 
@@ -80,11 +47,11 @@ func Repair(text string) (string, error) {
 
 	if i < len(runes) && isStartOfValue(runes[i]) && endsWithCommaOrNewline(output.String()) {
 		if !processedComma {
-			resetOutput(&output, insertBeforeLastWhitespace(output.String(), ","))
+			output.insertBeforeLastWhitespace(",")
 		}
 		parseNewlineDelimitedJSON(&runes, &i, &output)
 	} else if processedComma {
-		resetOutput(&output, stripLastOccurrence(output.String(), ",", false))
+		output.stripLast(',')
 	}
 
 	for i < len(runes) && (runes[i] == codeClosingBrace || runes[i] == codeClosingBracket) {
@@ -95,7 +62,7 @@ func Repair(text string) (string, error) {
 	parseWhitespaceAndSkipComments(&runes, &i, &output, true)
 
 	startedWithSlash := len(runes) > 0 && runes[0] == codeSlash
-	var ignored strings.Builder
+	var ignored outputBuffer
 	for i < len(runes) {
 		if runes[i] == codeSemicolon {
 			i++
@@ -119,22 +86,22 @@ func Repair(text string) (string, error) {
 	}
 
 	if i >= len(runes) {
-		logIf(func(lg *logger.Logger) {
-			lg.Info("JSON_REPAIR", "ok", "input_len", len(text), "output_len", output.Len(), "latency_ms", time.Since(start).Milliseconds())
-		})
 		return output.String(), nil
 	}
 
 	message := fmt.Sprintf("unexpected character %q", string(runes[i]))
-	logIf(func(lg *logger.Logger) {
-		lg.Error("JSON_REPAIR", "unexpected_character", "position", i, "char", string(runes[i]), "input_len", len(text), "latency_ms", time.Since(start).Milliseconds())
-	})
 	return "", newUnexpectedCharacterError(message, i)
 }
 
 // parseValue determines the type of the next value and parses it.
 // Returns (success, error) where error is non-nil for non-repairable issues.
-func parseValue(text *[]rune, i *int, output *strings.Builder) (bool, error) {
+func parseValue(text *[]rune, i *int, output *outputBuffer) (bool, error) {
+	if output.depth >= maxNesting {
+		return false, newTooDeepError(*i)
+	}
+	output.depth++
+	defer func() { output.depth-- }()
+
 	parseWhitespaceAndSkipComments(text, i, output, true)
 
 	processedObj, err := parseObject(text, i, output)
@@ -170,7 +137,7 @@ func parseValue(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 }
 
 // parseWhitespaceAndSkipComments parses whitespace and removes comments.
-func parseWhitespaceAndSkipComments(text *[]rune, i *int, output *strings.Builder, skipNewline bool) bool {
+func parseWhitespaceAndSkipComments(text *[]rune, i *int, output *outputBuffer, skipNewline bool) bool {
 	start := *i
 	parseWhitespace(text, i, output, skipNewline)
 	for parseComment(text, i) {
@@ -187,7 +154,7 @@ func parseWhitespaceAndSkipComments(text *[]rune, i *int, output *strings.Builde
 }
 
 // parseWhitespace parses whitespace characters.
-func parseWhitespace(text *[]rune, i *int, output *strings.Builder, skipNewline bool) bool {
+func parseWhitespace(text *[]rune, i *int, output *outputBuffer, skipNewline bool) bool {
 	start := *i
 	isW := isWhitespace
 	if !skipNewline {
@@ -196,11 +163,11 @@ func parseWhitespace(text *[]rune, i *int, output *strings.Builder, skipNewline 
 
 	for *i < len(*text) && (isW((*text)[*i]) || isSpecialWhitespace((*text)[*i]) || isInvisibleCharacter((*text)[*i])) {
 		if isSpecialWhitespace((*text)[*i]) {
-			output.WriteRune(' ') // repair special whitespace
+			output.writeRune(' ') // repair special whitespace
 		} else if isInvisibleCharacter((*text)[*i]) {
 			// silently skip invisible characters
 		} else {
-			output.WriteRune((*text)[*i])
+			output.writeRune((*text)[*i])
 		}
 		*i++
 	}
@@ -233,16 +200,10 @@ func parseComment(text *[]rune, i *int) bool {
 	}
 }
 
-// resetOutput replaces the entire output buffer with the given string.
-func resetOutput(output *strings.Builder, s string) {
-	output.Reset()
-	output.WriteString(s)
-}
-
 // parseCharacter parses a specific character and adds it to output if it matches.
-func parseCharacter(text *[]rune, i *int, output *strings.Builder, code rune) bool {
+func parseCharacter(text *[]rune, i *int, output *outputBuffer, code rune) bool {
 	if *i < len(*text) && (*text)[*i] == code {
-		output.WriteRune((*text)[*i])
+		output.writeRune((*text)[*i])
 		*i++
 		return true
 	}
@@ -259,7 +220,7 @@ func skipCharacter(text *[]rune, i *int, code rune) bool {
 }
 
 // skipEllipsis skips ellipsis (three dots) in arrays or objects.
-func skipEllipsis(text *[]rune, i *int, output *strings.Builder) bool {
+func skipEllipsis(text *[]rune, i *int, output *outputBuffer) bool {
 	parseWhitespaceAndSkipComments(text, i, output, true)
 
 	if *i+2 >= len(*text) || (*text)[*i] != codeDot || (*text)[*i+1] != codeDot || (*text)[*i+2] != codeDot {
@@ -274,9 +235,9 @@ func skipEllipsis(text *[]rune, i *int, output *strings.Builder) bool {
 
 // parseObject parses a JSON object.
 // Returns (success, error) where error is non-nil for non-repairable issues.
-func parseObject(text *[]rune, i *int, output *strings.Builder) (bool, error) {
+func parseObject(text *[]rune, i *int, output *outputBuffer) (bool, error) {
 	if *i < len(*text) && (*text)[*i] == codeOpeningBrace {
-		output.WriteRune((*text)[*i])
+		output.writeRune((*text)[*i])
 		*i++
 		parseWhitespaceAndSkipComments(text, i, output, true)
 
@@ -294,21 +255,9 @@ func parseObject(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 				// parse optional comma
 				processedComma := parseCharacter(text, i, output, codeComma)
 				if processedComma {
-					temp := output.String()
-					if tempWithoutComma, ok := strings.CutSuffix(temp, ","); ok {
-						temp = tempWithoutComma
-						temp = insertBeforeLastWhitespace(temp, ",")
-						if idx := strings.LastIndex(temp, "\n"); idx != -1 {
-							j := idx + 1
-							for j < len(temp) && (temp[j] == ' ' || temp[j] == '\t') {
-								j++
-							}
-							if j == len(temp) {
-								temp = temp[:idx+1]
-							}
-						}
-						resetOutput(output, temp)
-					}
+					output.truncate(output.Len() - 1)
+					output.insertBeforeLastWhitespace(",")
+					output.trimBlankLine()
 
 					for *i < len(*text) && (*text)[*i] == codeComma {
 						*i++
@@ -316,7 +265,8 @@ func parseObject(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 					}
 				} else {
 					*i = iBefore
-					resetOutput(output, insertBeforeLastWhitespace(output.String()[:oBefore], ","))
+					output.truncate(oBefore)
+					output.insertBeforeLastWhitespace(",")
 				}
 			} else {
 				initial = false
@@ -337,7 +287,7 @@ func parseObject(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 					(*text)[*i] == codeOpeningBracket ||
 					(*text)[*i] == 0 {
 					// repair trailing comma
-					resetOutput(output, stripLastOccurrence(output.String(), ",", false))
+					output.stripLast(',')
 				} else {
 					return false, newObjectKeyExpectedError(*i)
 				}
@@ -350,7 +300,7 @@ func parseObject(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 			if !processedColon {
 				if (*i < len(*text) && isStartOfValue((*text)[*i])) || truncatedText {
 					// repair missing colon
-					resetOutput(output, insertBeforeLastWhitespace(output.String(), ":"))
+					output.insertBeforeLastWhitespace(":")
 				} else {
 					return false, newColonExpectedError(*i)
 				}
@@ -362,7 +312,7 @@ func parseObject(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 			if !processedValue {
 				if processedColon || truncatedText {
 					// repair missing object value
-					output.WriteString("null")
+					output.writeString("null")
 				} else {
 					return false, nil
 				}
@@ -370,11 +320,11 @@ func parseObject(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 		}
 
 		if *i < len(*text) && (*text)[*i] == codeClosingBrace {
-			output.WriteRune((*text)[*i])
+			output.writeRune((*text)[*i])
 			*i++
 		} else {
 			// repair missing end bracket
-			resetOutput(output, insertBeforeLastWhitespace(output.String(), "}"))
+			output.insertBeforeLastWhitespace("}")
 		}
 		return true, nil
 	}
@@ -383,13 +333,13 @@ func parseObject(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 
 // parseArray parses an array from the input text.
 // Returns (success, error) where error is non-nil for non-repairable issues.
-func parseArray(text *[]rune, i *int, output *strings.Builder) (bool, error) {
+func parseArray(text *[]rune, i *int, output *outputBuffer) (bool, error) {
 	if *i >= len(*text) {
 		return false, nil
 	}
 
 	if (*text)[*i] == codeOpeningBracket {
-		output.WriteRune((*text)[*i])
+		output.writeRune((*text)[*i])
 		*i++
 		parseWhitespaceAndSkipComments(text, i, output, true)
 
@@ -409,7 +359,8 @@ func parseArray(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 				if !processedComma {
 					*i = iBefore
 					// repair missing comma
-					resetOutput(output, insertBeforeLastWhitespace(output.String()[:oBefore], ","))
+					output.truncate(oBefore)
+					output.insertBeforeLastWhitespace(",")
 				} else {
 					for *i < len(*text) && (*text)[*i] == codeComma {
 						*i++
@@ -435,39 +386,31 @@ func parseArray(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 			// that is literally just a comma (",") – that is a valid value
 			// in a JSON array.
 			if processedValue {
-				outputStr := output.String()
-
 				// We look for ...",\"  (comma just before the closing quote).
-				if outputStrWithoutCommaQuote, ok := strings.CutSuffix(outputStr, ",\""); ok {
-					// Ensure the string contains more than just that comma.
-					// The minimal string we do NOT want to alter is ",",
-					// which would look like ["\",\"]. That has length 3
-					// including the comma and quotes -> 4 characters in the
-					// output (opening [, closing ], quotes). A safer check is
-					// to verify that inside the quotes we have more than one
-					// character.
-
-					// Find the position of the opening quote for this value.
-					lastQuote := strings.LastIndex(outputStrWithoutCommaQuote, "\"")
-					if lastQuote != -1 && len(outputStrWithoutCommaQuote)-lastQuote > 2 {
-						resetOutput(output, outputStrWithoutCommaQuote+"\"")
+				if before, ok := bytes.CutSuffix(output.b, []byte(",\"")); ok {
+					// Ensure the string contains more than just that comma:
+					// there must be a character between the opening quote of
+					// this value and the comma.
+					lastQuote := bytes.LastIndexByte(before, '"')
+					if lastQuote != -1 && len(before)-lastQuote > 2 {
+						output.remove(len(before))
 					}
 				}
 			}
 
 			if !processedValue {
 				// repair trailing comma
-				resetOutput(output, stripLastOccurrence(output.String(), ",", false))
+				output.stripLast(',')
 				break
 			}
 		}
 
 		if *i < len(*text) && (*text)[*i] == codeClosingBracket {
-			output.WriteRune((*text)[*i])
+			output.writeRune((*text)[*i])
 			*i++
 		} else {
 			// repair missing closing array bracket
-			resetOutput(output, insertBeforeLastWhitespace(output.String(), "]"))
+			output.insertBeforeLastWhitespace("]")
 		}
 		return true, nil
 	}
@@ -475,14 +418,14 @@ func parseArray(text *[]rune, i *int, output *strings.Builder) (bool, error) {
 }
 
 // parseNewlineDelimitedJSON parses Newline Delimited JSON (NDJSON) from the input text.
-func parseNewlineDelimitedJSON(text *[]rune, i *int, output *strings.Builder) {
+func parseNewlineDelimitedJSON(text *[]rune, i *int, output *outputBuffer) {
 	initial := true
 
 	for {
 		if !initial {
 			if !parseCharacter(text, i, output, codeComma) {
 				// repair: add missing comma
-				resetOutput(output, insertBeforeLastWhitespace(output.String(), ","))
+				output.insertBeforeLastWhitespace(",")
 			}
 		} else {
 			initial = false
@@ -490,17 +433,18 @@ func parseNewlineDelimitedJSON(text *[]rune, i *int, output *strings.Builder) {
 
 		processedValue, err := parseValue(text, i, output)
 		if err != nil || !processedValue {
-			resetOutput(output, stripLastOccurrence(output.String(), ",", false))
+			output.stripLast(',')
 			break
 		}
 	}
 
-	resetOutput(output, "[\n"+output.String()+"\n]")
+	output.insert(0, "[\n")
+	output.writeString("\n]")
 }
 
 // parseString parses a string, handling various quote and escape scenarios.
 // Returns (success, error) where error is non-nil for non-repairable issues.
-func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter bool, stopAtIndex int) (bool, error) {
+func parseString(text *[]rune, i *int, output *outputBuffer, stopAtDelimiter bool, stopAtIndex int) (bool, error) {
 	if *i >= len(*text) {
 		return false, nil
 	}
@@ -525,8 +469,7 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 
 		mightContainFilePaths := analyzePotentialFilePath(text, *i)
 
-		var str strings.Builder
-		str.WriteRune('"')
+		output.writeByte('"')
 		*i++
 
 		for {
@@ -538,20 +481,18 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 					// so the missing end quote should be inserted before this delimiter
 					// retry parsing the string, stopping at the first next delimiter
 					*i = iBefore
-					resetOutput(output, output.String()[:oBefore])
+					output.truncate(oBefore)
 					return parseString(text, i, output, true, -1)
 				}
 
 				// repair missing quote
-				strStr := insertBeforeLastWhitespace(str.String(), "\"")
-				output.WriteString(strStr)
+				output.insertBeforeLastWhitespace("\"")
 				return true, nil
 			}
 
 			if stopAtIndex != -1 && *i == stopAtIndex {
 				// use the stop index detected in the first iteration, and repair end quote
-				strStr := insertBeforeLastWhitespace(str.String(), "\"")
-				output.WriteString(strStr)
+				output.insertBeforeLastWhitespace("\"")
 				return true, nil
 			}
 
@@ -559,13 +500,12 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 			case isEndQuote((*text)[*i]):
 				// end quote
 				iQuote := *i
-				oQuote := str.Len()
-				str.WriteRune('"')
+				oQuote := output.Len()
+				output.writeByte('"')
 				*i++
-				output.WriteString(str.String())
 
 				iAfterWhitespace := *i
-				var tempWhitespace strings.Builder
+				var tempWhitespace outputBuffer
 				parseWhitespaceAndSkipComments(text, &iAfterWhitespace, &tempWhitespace, false)
 
 				nextAfterQuote := rune(0)
@@ -586,7 +526,7 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 					// The quote is followed by the end of the text, a delimiter,
 					// or a next value. So the quote is indeed the end of the string.
 					*i = iAfterWhitespace
-					output.WriteString(tempWhitespace.String())
+					output.writeString(tempWhitespace.String())
 					parseConcatenatedString(text, i, output)
 					return true, nil
 				}
@@ -594,6 +534,7 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 				if isPathSeparatorAfterQuote || isPathContinuationAfterQuote {
 					// In file path context, a quote followed by a path continuation
 					// is a spurious quote in the middle of a path - skip it and continue
+					output.truncate(oQuote)
 					*i = iAfterWhitespace
 					continue
 				}
@@ -604,23 +545,21 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 					switch {
 					case prevChar == ',':
 						*i = iBefore
-						resetOutput(output, output.String()[:oBefore])
+						output.truncate(oBefore)
 						return parseString(text, i, output, false, iPrevChar)
 					case isDelimiter(prevChar):
 						*i = iBefore
-						resetOutput(output, output.String()[:oBefore])
+						output.truncate(oBefore)
 						return parseString(text, i, output, true, -1)
 					}
 				}
 
 				// revert to right after the quote but before any whitespace, and continue parsing the string
-				resetOutput(output, output.String()[:oBefore])
+				output.truncate(oQuote)
 				*i = iQuote + 1
 
 				// repair unescaped quote
-				revertedStr := str.String()[:oQuote] + "\\\""
-				str.Reset()
-				str.WriteString(revertedStr)
+				output.writeString("\\\"")
 			case isQuote((*text)[*i]):
 				iAfterWs := *i + 1
 				for iAfterWs < len(*text) && (isWhitespace((*text)[iAfterWs]) || isSpecialWhitespace((*text)[iAfterWs]) || isInvisibleCharacter((*text)[iAfterWs])) {
@@ -628,9 +567,8 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 				}
 
 				if stopAtDelimiter || iAfterWs >= len(*text) {
-					str.WriteRune('"')
+					output.writeRune('"')
 					*i++
-					output.WriteString(str.String())
 					*i = iAfterWs
 					parseConcatenatedString(text, i, output)
 					return true, nil
@@ -638,15 +576,14 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 
 				nextChar := (*text)[iAfterWs]
 				if nextChar == ':' || nextChar == ',' || nextChar == '}' || nextChar == ']' {
-					str.WriteRune('"')
+					output.writeRune('"')
 					*i++
-					output.WriteString(str.String())
 					*i = iAfterWs
 					parseConcatenatedString(text, i, output)
 					return true, nil
 				}
 
-				str.WriteRune((*text)[*i])
+				output.writeRune((*text)[*i])
 				*i++
 			case stopAtDelimiter && isUnquotedStringDelimiter((*text)[*i]):
 				// we're in the mode to stop the string at the first delimiter
@@ -654,14 +591,13 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 				if *i > 0 && (*text)[*i-1] == ':' &&
 					regexURLStart.MatchString(string((*text)[iBefore+1:min(*i+2, len(*text))])) {
 					for *i < len(*text) && isURLChar((*text)[*i]) {
-						str.WriteRune((*text)[*i])
+						output.writeRune((*text)[*i])
 						*i++
 					}
 				}
 
 				// repair missing quote
-				strStr := insertBeforeLastWhitespace(str.String(), "\"")
-				output.WriteString(strStr)
+				output.insertBeforeLastWhitespace("\"")
 				parseConcatenatedString(text, i, output)
 				return true, nil
 			case (*text)[*i] == '\\':
@@ -669,8 +605,7 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 				if *i+1 >= len(*text) {
 					// repair: incomplete escape sequence at end of string
 					// just remove the backslash and end the string
-					strStr := insertBeforeLastWhitespace(str.String(), "\"")
-					output.WriteString(strStr)
+					output.insertBeforeLastWhitespace("\"")
 					*i++
 					return true, nil
 				}
@@ -679,12 +614,12 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 				if _, ok := escapeCharacters[char]; ok {
 					if mightContainFilePaths {
 						// In file path context, escape the backslash as literal
-						str.WriteString("\\\\")
+						output.writeString("\\\\")
 						*i++
 					} else {
 						// Valid JSON escape character - keep as is
-						str.WriteRune((*text)[*i])
-						str.WriteRune((*text)[*i+1])
+						output.writeRune((*text)[*i])
+						output.writeRune((*text)[*i+1])
 						*i += 2
 					}
 
@@ -707,11 +642,11 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 					case hexCount == hexDigits:
 						if mightContainFilePaths {
 							// In file path context, escape the backslash as literal
-							str.WriteString("\\\\")
+							output.writeString("\\\\")
 							*i++
 						} else {
 							// Valid Unicode escape sequence - keep as is
-							str.WriteString(string((*text)[*i : *i+unicodeEscapeLen]))
+							output.writeString(string((*text)[*i : *i+unicodeEscapeLen]))
 							*i += unicodeEscapeLen
 						}
 					case *i+j >= len(*text):
@@ -726,12 +661,14 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 							nextChar := (*text)[*i+2]
 							if (nextChar >= 'a' && nextChar <= 'z') || (nextChar >= 'A' && nextChar <= 'Z') {
 								// Looks like \users, \util - treat as literal backslash
-								str.WriteString("\\\\")
+								output.writeString("\\\\")
 								*i++
 							} else {
+								output.truncate(oBefore)
 								return false, invalidUnicodeSequenceError(*text, *i, hexCount, false)
 							}
 						} else {
+							output.truncate(oBefore)
 							return false, invalidUnicodeSequenceError(*text, *i, hexCount, true)
 						}
 					}
@@ -740,23 +677,23 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 				}
 
 				if char == codeNewline {
-					str.WriteString(`\n`)
+					output.writeString(`\n`)
 					*i += 2
 				} else {
 					if stopAtIndex != -1 && *i == stopAtIndex-1 && isDelimiter((*text)[stopAtIndex]) {
 						// stop before the delimiter that triggered reparsing to avoid infinite recursion
-						output.WriteString(insertBeforeLastWhitespace(str.String(), "\""))
+						output.insertBeforeLastWhitespace("\"")
 						*i = stopAtIndex
 						return true, nil
 					}
 
 					if mightContainFilePaths {
 						// In file path context, escape the backslash as literal
-						str.WriteString("\\\\")
+						output.writeString("\\\\")
 						*i++
 					} else {
 						// Default behavior: remove invalid escape character
-						str.WriteRune(char)
+						output.writeRune(char)
 						*i += 2
 					}
 				}
@@ -764,19 +701,20 @@ func parseString(text *[]rune, i *int, output *strings.Builder, stopAtDelimiter 
 				char := (*text)[*i]
 				switch {
 				case char == '"' && (*text)[*i-1] != '\\':
-					str.WriteString("\\\"")
+					output.writeString("\\\"")
 					*i++
 				case isControlCharacter(char):
 					if replacement, ok := controlCharacters[char]; ok {
-						str.WriteString(replacement)
+						output.writeString(replacement)
 					}
 					*i++
 				default:
 					if !isValidStringCharacter(char) {
 						message := fmt.Sprintf("invalid character \"\\\\u%04x\"", char)
+						output.truncate(oBefore)
 						return false, newInvalidCharacterError(message, *i)
 					}
-					str.WriteRune(char)
+					output.writeRune(char)
 					*i++
 				}
 			}
@@ -812,7 +750,13 @@ func invalidUnicodeSequenceError(text []rune, start, hexCount int, quoteIncomple
 }
 
 // parseConcatenatedString parses concatenated strings (e.g., "hello" + "world").
-func parseConcatenatedString(text *[]rune, i *int, output *strings.Builder) bool {
+func parseConcatenatedString(text *[]rune, i *int, output *outputBuffer) bool {
+	if output.depth >= maxNesting {
+		return false
+	}
+	output.depth++ // each string reads the one after it; at the limit, the loop below does
+	defer func() { output.depth-- }()
+
 	processed := false
 
 	iBeforeWhitespace := *i
@@ -825,7 +769,7 @@ func parseConcatenatedString(text *[]rune, i *int, output *strings.Builder) bool
 		parseWhitespaceAndSkipComments(text, i, output, true)
 
 		// repair: remove the end quote of the first string
-		resetOutput(output, stripLastOccurrence(output.String(), "\"", true))
+		output.truncateLast('"')
 		start := output.Len()
 
 		stringProcessed, err := parseString(text, i, output, false, -1)
@@ -835,26 +779,25 @@ func parseConcatenatedString(text *[]rune, i *int, output *strings.Builder) bool
 		}
 		if stringProcessed {
 			// repair: remove the start quote of the second string
-			outputStr := output.String()
-			if len(outputStr) > start {
-				resetOutput(output, outputStr[:start]+outputStr[start+1:])
+			if output.Len() > start {
+				output.remove(start)
 			}
 		} else {
 			// repair: remove the + because it is not followed by a string
-			resetOutput(output, insertBeforeLastWhitespace(output.String(), "\""))
+			output.insertBeforeLastWhitespace("\"")
 		}
 	}
 
 	if !processed {
 		// revert parsing whitespace
 		*i = iBeforeWhitespace
-		resetOutput(output, output.String()[:oBeforeWhitespace])
+		output.truncate(oBeforeWhitespace)
 	}
 
 	return processed
 }
 
-func parseNumber(text *[]rune, i *int, output *strings.Builder) bool {
+func parseNumber(text *[]rune, i *int, output *outputBuffer) bool {
 	start := *i
 
 	if *i >= len(*text) || (!isDigit((*text)[*i]) && (*text)[*i] != codeMinus) {
@@ -875,7 +818,7 @@ func parseNumber(text *[]rune, i *int, output *strings.Builder) bool {
 			if (*text)[*i] == codeDot {
 				nextI := *i + 1
 				if nextI >= len(*text) || isDelimiter((*text)[nextI]) || isWhitespace((*text)[nextI]) {
-					output.WriteString("-0")
+					output.writeString("-0")
 					*i = nextI
 					return true
 				}
@@ -938,11 +881,11 @@ func parseNumber(text *[]rune, i *int, output *strings.Builder) bool {
 		}
 		hasInvalidLeadingZero := leadingZeroRe.MatchString(numForZeroCheck)
 		if hasInvalidLeadingZero {
-			output.WriteByte('"')
-			output.WriteString(num)
-			output.WriteByte('"')
+			output.writeByte('"')
+			output.writeString(num)
+			output.writeByte('"')
 		} else {
-			output.WriteString(num)
+			output.writeString(num)
 		}
 		return true
 	}
@@ -956,7 +899,7 @@ var jsonKeywords = []struct{ name, value string }{
 }
 
 // parseKeywords parses JSON keywords (true, false, null) and Python keywords (True, False, None).
-func parseKeywords(text *[]rune, i *int, output *strings.Builder) bool {
+func parseKeywords(text *[]rune, i *int, output *outputBuffer) bool {
 	for _, kw := range jsonKeywords {
 		if parseKeyword(text, i, output, kw.name, kw.value) {
 			return true
@@ -966,9 +909,9 @@ func parseKeywords(text *[]rune, i *int, output *strings.Builder) bool {
 }
 
 // parseKeyword parses a specific keyword from the input text.
-func parseKeyword(text *[]rune, i *int, output *strings.Builder, name, value string) bool {
+func parseKeyword(text *[]rune, i *int, output *outputBuffer, name, value string) bool {
 	if len(*text)-*i >= len(name) && string((*text)[*i:*i+len(name)]) == name {
-		output.WriteString(value)
+		output.writeString(value)
 		*i += len(name)
 		return true
 	}
@@ -976,7 +919,7 @@ func parseKeyword(text *[]rune, i *int, output *strings.Builder, name, value str
 }
 
 // parseUnquotedStringWithMode parses unquoted strings with a mode parameter to control URL parsing.
-func parseUnquotedStringWithMode(text *[]rune, i *int, output *strings.Builder, isKey bool) bool {
+func parseUnquotedStringWithMode(text *[]rune, i *int, output *outputBuffer, isKey bool) bool {
 	start := *i
 
 	if *i >= len(*text) {
@@ -1037,17 +980,17 @@ func parseUnquotedStringWithMode(text *[]rune, i *int, output *strings.Builder, 
 	symbol := string((*text)[start:*i])
 
 	if symbol == "undefined" {
-		output.WriteString("null")
+		output.writeString("null")
 	} else {
-		output.WriteByte('"')
+		output.writeByte('"')
 		for _, char := range symbol {
 			if isSingleQuoteLike(char) || isDoubleQuoteLike(char) {
-				output.WriteRune('"')
+				output.writeRune('"')
 			} else {
-				output.WriteRune(char)
+				output.writeRune(char)
 			}
 		}
-		output.WriteByte('"')
+		output.writeByte('"')
 	}
 
 	if *i < len(*text) && isQuote((*text)[*i]) {
@@ -1058,7 +1001,7 @@ func parseUnquotedStringWithMode(text *[]rune, i *int, output *strings.Builder, 
 }
 
 // parseRegex parses a regex literal like /pattern/flags and wraps it in quotes.
-func parseRegex(text *[]rune, i *int, output *strings.Builder) bool {
+func parseRegex(text *[]rune, i *int, output *outputBuffer) bool {
 	if *i >= len(*text) || (*text)[*i] != codeSlash {
 		return false
 	}
@@ -1092,7 +1035,7 @@ func parseRegex(text *[]rune, i *int, output *strings.Builder) bool {
 			}
 			pathContent := string((*text)[start:*i])
 			jsonBytes, _ := json.Marshal(pathContent)
-			output.Write(jsonBytes)
+			output.writeString(string(jsonBytes))
 			return true
 		}
 	}
@@ -1109,12 +1052,12 @@ func parseRegex(text *[]rune, i *int, output *strings.Builder) bool {
 
 	regexContent := string((*text)[start:*i])
 	jsonBytes, _ := json.Marshal(regexContent)
-	output.Write(jsonBytes)
+	output.writeString(string(jsonBytes))
 	return true
 }
 
 // parseMarkdownCodeBlock parses and skips Markdown fenced code blocks like ``` or ```json.
-func parseMarkdownCodeBlock(text *[]rune, i *int, blocks []string, output *strings.Builder) bool {
+func parseMarkdownCodeBlock(text *[]rune, i *int, blocks []string, output *outputBuffer) bool {
 	if !skipMarkdownCodeBlock(text, i, blocks, output) {
 		return false
 	}
@@ -1132,7 +1075,7 @@ func parseMarkdownCodeBlock(text *[]rune, i *int, blocks []string, output *strin
 }
 
 // skipMarkdownCodeBlock checks if we're at a Markdown code block marker and skips it.
-func skipMarkdownCodeBlock(text *[]rune, i *int, blocks []string, output *strings.Builder) bool {
+func skipMarkdownCodeBlock(text *[]rune, i *int, blocks []string, output *outputBuffer) bool {
 	parseWhitespace(text, i, output, true)
 
 	for _, block := range blocks {

@@ -849,9 +849,10 @@ const noticeLogDetailLimit = 4 << 10
 
 // LogNotice writes a warning or an error that the user sees to log, so the
 // log shows what the user saw and when. A repeated notice is written at its
-// 1st, 2nd, 4th, 8th... occurrence. Information is not written.
+// 1st, 2nd, 4th, 8th... occurrence. Information is written only when it answers
+// an action of the user, because that answer can be a refusal.
 func LogNotice(log Logger, n statuscenter.NotificationRecord) {
-	if log == nil || n.Severity < statuscenter.SeverityWarning || n.Occurrences&(n.Occurrences-1) != 0 {
+	if log == nil || n.Severity < statuscenter.SeverityWarning && n.Source != "feedback" || n.Occurrences&(n.Occurrences-1) != 0 {
 		return
 	}
 	pairs := noticeLogPairs(n.Severity, n.Source, n.Owner, n.Summary, n.Detail)
@@ -882,6 +883,10 @@ func noticeLogPairs(severity statuscenter.Severity, source string, owner statusc
 func logAtSeverity(log Logger, severity statuscenter.Severity, tag, msg string, pairs ...any) {
 	if severity >= statuscenter.SeverityError {
 		log.Error(tag, msg, pairs...)
+		return
+	}
+	if severity < statuscenter.SeverityWarning {
+		log.Info(tag, msg, pairs...)
 		return
 	}
 	log.Warn(tag, msg, pairs...)

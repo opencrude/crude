@@ -428,12 +428,6 @@ func validateKindDefaults(record *Record) error {
 	if err := validateEvidence(record.Evidence); err != nil {
 		return err
 	}
-	if record.Kind == KindLesson && !SupportsLesson(record.Evidence) {
-		return fmt.Errorf("%w: kind=lesson is reserved for a failure whose fix was then validated and needs tool_call_id evidence of a failed validation, a succeeded verified_change and a later succeeded validation; save an observation or workflow insight as kind=fact, where evidence is optional", ErrUnsupported)
-	}
-	if record.Kind == KindLesson && strings.TrimSpace(record.AppliesWhen) == "" {
-		return fmt.Errorf("memory: technical lessons require applies_when")
-	}
 	if record.Source == SourceAuto && !supportsKnowledge(record.Kind, record.Evidence) {
 		return ErrUnsupported
 	}
@@ -510,7 +504,7 @@ func writeRecordTx(ctx context.Context, tx *sql.Tx, record Record, expected int6
 	if err := checkRemovedEvidence(ctx, tx, record.Evidence); err != nil {
 		return err
 	}
-	if (op == "remember" || op == "update") && (record.Kind == KindLesson || record.Source == SourceAuto) {
+	if (op == "remember" || op == "update") && record.Source == SourceAuto {
 		observations, err := groundedEvidenceTx(ctx, tx, record.Evidence)
 		if err != nil {
 			return err
@@ -520,7 +514,7 @@ func writeRecordTx(ctx context.Context, tx *sql.Tx, record Record, expected int6
 			record.Evidence[index] = observation.Evidence
 		}
 		if record.Kind == KindLesson && !supportedLessonObservations(observations) {
-			return fmt.Errorf("%w: lesson requires matching failed validation, intervening change and successful validation", ErrUnsupported)
+			return fmt.Errorf("%w: a lesson needs an attempt that failed and a later one that worked", ErrUnsupported)
 		}
 	}
 	scopeJSON, err := json.Marshal(record.ScopePaths)

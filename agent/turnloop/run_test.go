@@ -817,53 +817,68 @@ func TestRunContainsToolPanicAndContinuesTheLoop(t *testing.T) {
 	}
 }
 
-func TestRunNeverWaitsForChatRankingAndJoinsOnSteeringOrExit(t *testing.T) {
-	for _, steer := range []bool{false, true} {
+// The memories of a task are chosen beside the agent. Only the first request of a
+// new conversation waits for them, and not for long. Later ones join the next
+// request, and a new message or the end of the run stops the choice.
+func TestRunRecallsBesideTheAgent(t *testing.T) {
+	const block = "<workspace_memory>remember the flag</workspace_memory>"
+	run := func(t *testing.T, history []provider.ChatMessage, recall func(context.Context, int32) *MemoryRecall, turns ...providersim.Turn) (requests []string, started int32) {
 		server := providersim.New(t)
-		input := make(chan RuntimeMessage, 1)
-		var requests atomic.Int32
-		server.Respond(func(req providersim.Request) providersim.Turn {
-			n := requests.Add(1)
-			if strings.Contains(conversationText(req.Conversation), "obsolete ranking") {
-				t.Error("discarded selection reached the provider")
-			}
-			if n <= 2 {
-				return providersim.CallTools(providersim.ToolCall{ID: fmt.Sprintf("call%d", n), Name: "read_file", Arguments: `{"path":"file"}`})
-			}
-			if steer && n == 3 {
-				input <- RuntimeMessage{Message: provider.NewTextMessage("user", "new task")}
-			}
-			return providersim.Text("finished")
-		})
-		p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
-		a := newTestAgent(t, p, "test-model")
+		server.Script(turns...)
+		a := newTestAgent(t, provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat)), "test-model")
 		a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+			time.Sleep(300 * time.Millisecond) // longer than the choice of the second case
 			return tools.ToolResult{Content: "contents"}, nil
 		}
-		var started, joined, admitted atomic.Int32
-		a.RankActionMemories = func(ctx context.Context, _ int, _, _ []provider.ChatMessage) (*MemoryRanking, error) {
-			started.Add(1)
-			return StartMemoryRanking(ctx, true, func(job context.Context) (func() (string, error), error) {
-				<-job.Done()
-				joined.Add(1)
-				return func() (string, error) {
-					admitted.Add(1)
-					return "obsolete ranking", nil
-				}, nil
-			}), nil
+		var calls atomic.Int32
+		a.RecallMemories = func(ctx context.Context, _ []provider.ChatMessage) *MemoryRecall { return recall(ctx, calls.Add(1)) }
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		a.Run(ctx, append(history, provider.NewTextMessage("user", "start")), "system", nil, nil, "session", nil)
+		if ctx.Err() != nil {
+			t.Fatal("the run waited for a choice that never ends")
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-		a.Run(ctx, []provider.ChatMessage{provider.NewTextMessage("user", "start")}, "system", nil, nil, "session", input)
-		err := ctx.Err()
-		cancel()
-		want := int32(3)
-		if steer {
-			want++
+		for _, request := range server.Requests() {
+			requests = append(requests, conversationText(request.Conversation))
 		}
-		if err != nil || requests.Load() != want || started.Load() != 1 || joined.Load() != 1 || admitted.Load() != 0 {
-			t.Fatalf("steer=%v err=%v requests=%d started=%d joined=%d admitted=%d", steer, err, requests.Load(), started.Load(), joined.Load(), admitted.Load())
+		return requests, calls.Load()
+	}
+	read := providersim.CallTools(providersim.ToolCall{ID: "call", Name: "read_file", Arguments: `{"path":"file"}`})
+	after := func(delay time.Duration) func(context.Context, int32) *MemoryRecall {
+		return func(ctx context.Context, call int32) *MemoryRecall {
+			if call > 1 {
+				return nil
+			}
+			return StartMemoryRecall(ctx, func(job context.Context) (func() (string, error), error) {
+				select {
+				case <-time.After(delay):
+				case <-job.Done():
+					return nil, job.Err()
+				}
+				return func() (string, error) { return block, nil }, nil
+			})
 		}
 	}
+	t.Run("first request waits", func(t *testing.T) {
+		requests, _ := run(t, nil, after(150*time.Millisecond), providersim.Text("done"))
+		if len(requests) != 1 || !strings.Contains(requests[0], "remember the flag") {
+			t.Fatalf("the first request went out without the memory: %q", requests)
+		}
+	})
+	t.Run("a later turn does not wait", func(t *testing.T) {
+		history := []provider.ChatMessage{provider.NewTextMessage("user", "hello"), provider.NewTextMessage("assistant", "hi")}
+		requests, _ := run(t, history, after(150*time.Millisecond), read, providersim.Text("done"))
+		if len(requests) != 2 || strings.Contains(requests[0], "remember the flag") || strings.Count(requests[1], "remember the flag") != 1 {
+			t.Fatalf("want the memory in the second request only: %q", requests)
+		}
+	})
+	t.Run("a choice that never ends", func(t *testing.T) {
+		history := []provider.ChatMessage{provider.NewTextMessage("user", "hello"), provider.NewTextMessage("assistant", "hi")}
+		requests, started := run(t, history, after(time.Hour), read, providersim.Text("done"))
+		if len(requests) != 2 || started != 1 {
+			t.Fatalf("%d requests, %d choices", len(requests), started)
+		}
+	})
 }
 
 func TestRunAppendsToolRoundWithoutSyntheticRuntimeMessages(t *testing.T) {

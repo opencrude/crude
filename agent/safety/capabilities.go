@@ -137,7 +137,9 @@ func (p Policy) IsAllowed(op CRUDEOp) bool {
 		return true
 	}
 	allowed := p.AllowedCapabilities[CapabilityFromOp(op)]
-	safetyLogIf(func(lg *logger.Logger) { lg.Debug("SAFETY", "policy_check", "op", op, "allowed", allowed) })
+	if !allowed {
+		safetyLogIf(func(lg *logger.Logger) { lg.Info("SAFETY", "policy_refused", "op", op) })
+	}
 	return allowed
 }
 

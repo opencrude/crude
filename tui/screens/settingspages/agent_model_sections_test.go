@@ -6,11 +6,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/agent/provider"
 	"crude/tui/cell"
 	"crude/tui/theme"
 	"crude/tui/ui"
-	"crude/types/setting"
 )
 
 func TestSettingsWindowBackAlignsWithContent(t *testing.T) {
@@ -32,9 +30,6 @@ func TestSettingsWindowBackAlignsWithContent(t *testing.T) {
 		}
 		if strings.TrimSpace(settingsRow(buf, 1, buf.Width())) != "" || strings.TrimSpace(settingsRow(buf, 2, buf.Width())) == "" {
 			t.Fatalf("expected one empty row below %q:\n%s", row, bufferPlain(buf))
-		}
-		if detail && (strings.Contains(bufferPlain(buf), "Learning and ranking") || !strings.Contains(s.FieldHint(s.agents.tabs.ID()), "Learning and ranking")) {
-			t.Fatal("memory guidance belongs to the shell hint")
 		}
 		if !strings.HasPrefix(row[s.contentRect.X:], want) || strings.Contains(row, "→") || buf.Get(s.contentRect.X, 0).Attr.Has(cell.AttrUnderline) {
 			t.Fatalf("want plain %q at column %d: %q", want, s.contentRect.X, row)
@@ -64,7 +59,7 @@ func TestMemoryModelSectionControls(t *testing.T) {
 			t.Fatalf("Advanced is not interactive:\n%s", paint())
 		}
 		frame := paint()
-		if !accordionClosed(frame, "Advanced") || strings.Contains(frame, "Memory ranking") || strings.Contains(frame, "Rank memories") {
+		if !accordionClosed(frame, "Advanced") || strings.Contains(frame, "Response sampling") {
 			t.Fatal(frame)
 		}
 		r, ok := h.ScreenRect(form.ID())
@@ -89,21 +84,21 @@ func TestMemoryModelSectionControls(t *testing.T) {
 		if width == 110 && (before < 0 || before != controlX()) {
 			t.Fatalf("expansion moved Thinking from %d to %d:\n%s", before, controlX(), frame)
 		}
-		if !accordionOpen(frame, "Advanced") || !strings.Contains(frame, "Rank memories") || form.Field(fieldCtxWindow) == nil {
+		if !accordionOpen(frame, "Advanced") || form.Field(fieldCtxWindow) == nil {
 			t.Fatal(frame)
 		}
-		for _, id := range []string{"ranking", "capabilities", "context-management", "sampling"} {
+		for _, id := range []string{"capabilities", "context-management", "sampling"} {
 			if f := form.Field(id); f == nil || f.FieldState().Type != ui.FieldSeparator {
 				t.Fatalf("%s must be a plain separator", id)
 			}
 		}
-		if form.Field("ranking").Bounds().Y != form.Field("advanced").Bounds().Y+2 {
+		if form.Field("capabilities").Bounds().Y != form.Field("advanced").Bounds().Y+2 {
 			t.Fatalf("unexpected gap before the first topic:\n%s", frame)
 		}
 		for _, k := range []rune{tea.KeyRight, tea.KeyLeft, tea.KeyLeft, tea.KeySpace, tea.KeyEnter} {
 			h.Handle(tea.KeyPressMsg{Code: k})
 			frame = paint()
-			if (form.Field(fieldRankerAccount) != nil) != (k == tea.KeyRight || k == tea.KeySpace) {
+			if (form.Field(fieldCtxWindow) != nil) != (k == tea.KeyRight || k == tea.KeySpace) {
 				t.Fatalf("key %d:\n%s", k, frame)
 			}
 		}
@@ -149,25 +144,6 @@ func TestModelSectionsKeepEditsAndExposeErrors(t *testing.T) {
 	}
 	if got := c.form.Field(fieldTemperature).FieldState().Value.String(); got != "9" {
 		t.Fatalf("folding lost invalid input: %q", got)
-	}
-}
-
-func TestRankingSwitchErrorRevealsHiddenConnection(t *testing.T) {
-	cfg := setting.App{Accounts: map[string]provider.Account{"chosen": {ID: "chosen", ProviderID: "openai", Label: "Decision service"}}}
-	m := New(theme.DefaultDark(), cfg, nil)
-	s := NewSurface(theme.DefaultDark(), m)
-	openAgent(s, "role/memory")
-	c := s.agents
-	if c.form.Field(fieldRankerAccount) != nil {
-		t.Fatal("ranking details started visible")
-	}
-	c.draft.SetValue("ranker-enabled", ui.StringValue("on"))
-	c.HandleAction(ui.EventContext{}, ui.Action{ID: "form.changed", Payload: "ranker-enabled"})
-	if !c.form.Field("advanced").FieldState().Expanded || c.form.Field(fieldRankerAccount) == nil {
-		t.Fatal("failed ranking switch left the missing connection hidden")
-	}
-	if !c.draft.Field(fieldRankerAccount).HasErrors() {
-		t.Fatal("missing ranking connection has no field error")
 	}
 }
 

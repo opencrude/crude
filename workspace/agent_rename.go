@@ -9,6 +9,7 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/agent/session"
+	"crude/internal/damagedsession"
 	"crude/internal/fileuri"
 	"crude/types/setting"
 )
@@ -37,6 +38,10 @@ func (w *Workspace) PrepareAgentRename(id, child, previous, value string) (*Agen
 // transaction. Use a private connection so ATTACH cannot leak into another
 // operation. A missing conversation must never create a new database.
 func (op *AgentRename) Run(ctx context.Context) error {
+	path := filepath.Join(op.directory, "sessions", op.id+".db")
+	if err := damagedsession.Check(path); err != nil {
+		return err
+	}
 	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(op.dbPath, "mode=rw&_txlock=immediate&_pragma=busy_timeout(5000)"))
 	if err != nil {
 		return err
@@ -48,7 +53,6 @@ func (op *AgentRename) Run(ctx context.Context) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if op.child == "" {
-		path := filepath.Join(op.directory, "sessions", op.id+".db")
 		if _, err := tx.ExecContext(ctx, `ATTACH DATABASE ? AS conversation`, fileuri.SQLiteDSN(path, "mode=rw")); err != nil {
 			return err
 		}

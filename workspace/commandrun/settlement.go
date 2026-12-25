@@ -13,10 +13,10 @@ func (st *asyncCmdState) publishOutcome(ctxErr, waitErr error, complete func(com
 	st.mu.Lock()
 	st.processSettled = true
 	st.outputMu.Lock()
-	captureErr := st.captureErr
+	captureErr, quiet := st.captureErr, st.captureLocked().size == 0
 	st.outputMu.Unlock()
 	if complete == nil {
-		st.finishOutcome(ctxErr, waitErr)
+		st.finishOutcome(ctxErr, waitErr, quiet)
 		st.info.noteCaptureError(captureErr)
 		st.mu.Unlock()
 		return
@@ -24,7 +24,7 @@ func (st *asyncCmdState) publishOutcome(ctxErr, waitErr error, complete func(com
 	info := st.info
 	st.mu.Unlock()
 	info.ExitCode = -1
-	info.finishOutcome(ctxErr, waitErr)
+	info.finishOutcome(ctxErr, waitErr, quiet)
 	info.noteCaptureError(captureErr)
 	info.computeDuration()
 	result := st.outputExcerpt(info)
@@ -90,12 +90,13 @@ func (st *asyncCmdState) settle(err error) error {
 
 // finishOutcome runs under st.mu after waiting for the owned leader. A request
 // to stop is not evidence that the tree actually stopped.
-func (st *asyncCmdState) finishOutcome(ctxErr, waitErr error) {
-	st.info.finishOutcome(ctxErr, waitErr)
+func (st *asyncCmdState) finishOutcome(ctxErr, waitErr error, quiet bool) {
+	st.info.finishOutcome(ctxErr, waitErr, quiet)
 	st.signalOutput()
 }
 
-func (info *Info) finishOutcome(ctxErr, waitErr error) {
+// quiet reports a command without output.
+func (info *Info) finishOutcome(ctxErr, waitErr error, quiet bool) {
 	info.EndedAt = time.Now()
 	if waitErr == nil {
 		info.Status, info.ExitCode = AsyncCompleted, 0
@@ -117,6 +118,9 @@ func (info *Info) finishOutcome(ctxErr, waitErr error) {
 	info.Uncertain = unverified != nil
 	if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 		info.ExitCode = exitErr.ExitCode()
+		if !info.Uncertain && answers(info.Command, info.ExitCode, quiet) {
+			info.Status, info.Error = AsyncCompleted, ""
+		}
 	}
 }
 

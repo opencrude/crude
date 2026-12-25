@@ -33,8 +33,9 @@ type transcriptHistorySource struct {
 }
 
 // prepareTranscriptHistory reads one agent's exact transcript, including the
-// messages a checkpoint replaced. An agent reads only its own: a transcript
-// holds that agent's provider context, not public work.
+// messages a checkpoint replaced. An agent reads its own, or that of any other
+// agent of the workspace: they work for the same user. Only the chat of another
+// agent that is Incognito stays private.
 func (a *actor) prepareTranscriptHistory(in control.Request, owner coreprotocol.Owner) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
 	if in.Target.ResourceID != "" || in.Preconditions.Revision != nil || in.Preconditions.OpenEpoch != nil {
 		return controlFailure(in, control.Invalid, "select messages in arguments, not with an edit precondition")
@@ -44,22 +45,21 @@ func (a *actor) prepareTranscriptHistory(in control.Request, owner coreprotocol.
 		return controlFailure(in, control.Invalid, err.Error())
 	}
 	if in.Caller.Kind == control.AgentCaller {
-		if query.AgentID != "" && query.AgentID != in.Caller.AgentID {
-			return controlFailure(in, control.Denied, "An agent can read only its own transcript. Use agent_inspect for another agent's public work.")
+		if query.AgentID == "" {
+			query.AgentID = in.Caller.AgentID
 		}
-		query.AgentID = in.Caller.AgentID
 	} else if query.AgentID == "" && query.Page.SnapshotID == "" {
 		return controlFailure(in, control.Invalid, "Select the agent with agent_id.")
 	}
 	journal, dir := a.ws.Collaboration, a.ws.WorkspaceDir
-	key := semanticInspectionOwner(owner, in)
+	key, private := semanticInspectionOwner(owner, in), a.incognitoSessions()
 	return func(ctx context.Context) control.Result {
 		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
 		if journal == nil || dir == "" {
 			return failedControl(in, control.Unavailable, "The workspace history is unavailable.")
 		}
-		page, err := inspectTranscriptHistory(ctx, &a.runtime.inspections, key, journal, filepath.Join(dir, "sessions"), query)
+		page, err := inspectTranscriptHistory(ctx, &a.runtime.inspections, key, journal, filepath.Join(dir, "sessions"), query, private.forCaller(in.Caller.AgentID))
 		if err != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return failedControl(in, control.Unavailable, "The transcript did not respond in time. Retry from the last cursor.")
@@ -70,7 +70,7 @@ func (a *actor) prepareTranscriptHistory(in control.Request, owner coreprotocol.
 	}, nil, true
 }
 
-func inspectTranscriptHistory(ctx context.Context, pages *inspect.Store, owner string, journal *collaboration.Store, directory string, q transcriptHistoryQuery) (inspect.Page, error) {
+func inspectTranscriptHistory(ctx context.Context, pages *inspect.Store, owner string, journal *collaboration.Store, directory string, q transcriptHistoryQuery, private incognitoChats) (inspect.Page, error) {
 	// A filter is a search. With a query too, both must match.
 	filter := strings.TrimSpace(q.Page.Filter)
 	q.Page.View, q.Page.Filter = "", ""
@@ -86,7 +86,7 @@ func inspectTranscriptHistory(ctx context.Context, pages *inspect.Store, owner s
 		}
 	}
 	return pages.Read(ctx, owner, q.Page, func(ctx context.Context) (inspect.Observation, error) {
-		found, err := collectTranscriptHistory(ctx, journal, directory, q)
+		found, err := collectTranscriptHistory(ctx, journal, directory, q, private)
 		if filter != "" {
 			found.Records = slices.DeleteFunc(found.Records, func(r inspect.Record) bool {
 				return !strings.Contains(strings.ToLower(string(r.Value)), strings.ToLower(filter))
@@ -116,11 +116,15 @@ func normalizeTranscriptHistory(q *transcriptHistoryQuery) error {
 	return nil
 }
 
-func collectTranscriptHistory(ctx context.Context, journal *collaboration.Store, directory string, q transcriptHistoryQuery) (inspect.Observation, error) {
-	agent, err := journal.Agent(ctx, q.AgentID)
+func collectTranscriptHistory(ctx context.Context, journal *collaboration.Store, directory string, q transcriptHistoryQuery, private incognitoChats) (inspect.Observation, error) {
+	agent, err := agentByIDOrName(ctx, journal, q.AgentID)
 	if err != nil {
 		return inspect.Observation{}, err
 	}
+	if private.hides(ctx, journal, directory, agent) {
+		return inspect.Observation{}, errIncognitoChat
+	}
+	q.AgentID = agent.ID
 	db, closeDB, err := session.OpenAgentTranscript(ctx, journal, directory, agent)
 	if err != nil {
 		return inspect.Observation{}, errors.New("the agent transcript is unavailable: " + err.Error())

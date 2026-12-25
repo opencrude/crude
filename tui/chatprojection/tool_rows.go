@@ -231,6 +231,10 @@ func isToolRichBody(msg conversation.ChatMessage, resultContent string) bool {
 func toolTitleState(msg conversation.ChatMessage, phase string) (conversation.ChatMessage, string, command.Result, bool) {
 	commandResult, commandOK := toolargs.ParseCommandResult(msg.ToolName, msg.Content)
 	if commandOK {
+		// The result cuts a long command; the call has all of it.
+		if full := toolargs.ExtractArg(msg.ToolArgs, "command"); full != "" {
+			commandResult.Command = full
+		}
 		if commandResult.Cancelled {
 			msg.ToolStatus, msg.ToolPreviewPhase = conversation.ToolStatusCancelled, conversation.ToolPreviewDone
 		} else if commandResult.Failed() {

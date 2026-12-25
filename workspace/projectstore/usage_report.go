@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/internal/fileuri"
 )
 
@@ -221,7 +222,11 @@ func earliest(a, b int64) int64 {
 // read is reported, never guessed: it may belong to a newer Crude.
 func readDatabaseUsage(ctx context.Context, path string, cutoff int64, offset int) databaseUsage {
 	usage := databaseUsage{models: map[modelKey]ModelCost{}, days: map[string]DayCost{}}
-	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(path, "mode=ro&_busy_timeout=1000"))
+	if err := damagedsession.Check(path); err != nil {
+		usage.unreadable = true
+		return usage
+	}
+	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(path, "mode=ro&_pragma=busy_timeout(1000)"))
 	if err != nil {
 		usage.unreadable = true
 		return usage

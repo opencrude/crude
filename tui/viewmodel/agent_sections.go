@@ -11,6 +11,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
+	"crude/internal/damagedsession"
 	"crude/tui/rendering"
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
@@ -275,6 +276,9 @@ func previousAgentItem(meta sessiondb.SessionMeta, now time.Time, nerd bool) ui.
 		lines = append(lines, "", "First prompt: "+rendering.TruncateVisual(prompt, 240, "…"))
 	}
 	item.Tooltip = strings.Join(lines, "\n")
+	if meta.Damaged {
+		markDamagedSession(&item)
+	}
 	return item
 }
 
@@ -300,6 +304,9 @@ func (state *agentSectionState) appendPreviousFamily(items []ui.ListItem, meta s
 		children := byParent[parent]
 		for i, child := range children {
 			item := previousChildItem(meta.ID, child, now, nerd)
+			if meta.Damaged {
+				markDamagedSession(&item)
+			}
 			item.Depth, item.TreeLast = depth, i == len(children)-1
 			item.Foldable = len(byParent[child.ID]) > 0 && !searching
 			item.Folded = item.Foldable && !state.expandedFamilies[item.ID]
@@ -311,6 +318,11 @@ func (state *agentSectionState) appendPreviousFamily(items []ui.ListItem, meta s
 	}
 	appendBranch("", 1)
 	return items
+}
+
+func markDamagedSession(item *ui.ListItem) {
+	item.Detail = "Cannot open"
+	item.Tooltip = damagedsession.Err.UserText() + "\n\n" + item.Tooltip
 }
 
 // previousChildTarget belongs to the saved row. A child is not a standalone

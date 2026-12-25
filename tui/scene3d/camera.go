@@ -2,15 +2,18 @@ package scene3d
 
 import "math"
 
-// Camera orbits a target point. Yaw turns around the up axis and Pitch tilts
-// towards it; both are in radians. Distance is from the target to the eye.
-// FOV is the vertical field of view in radians. The zero Camera is not
-// usable: start from NewCamera or call Fit.
+// Camera looks at a target point from any side. Back is the direction from the
+// target to the eye and Top is the direction that points up on the screen; both
+// have length 1 and are perpendicular. No direction is special, so the view
+// turns without a limit. Up is the scene's own up axis: it only sets the first
+// view. Distance is from the target to the eye. FOV is the vertical field of
+// view in radians. The zero Camera is not usable: start from NewCamera or call
+// Fit.
 type Camera struct {
 	Target   Vec3
 	Up       Vec3
-	Yaw      float64
-	Pitch    float64
+	Back     Vec3
+	Top      Vec3
 	Distance float64
 	FOV      float64
 
@@ -18,14 +21,10 @@ type Camera struct {
 }
 
 type pose struct {
-	target                    Vec3
-	yaw, pitch, distance, fov float64
-	set                       bool
+	target, back, top Vec3
+	distance, fov     float64
+	set               bool
 }
-
-// maxPitch keeps the eye short of the poles, where the view direction would
-// be parallel to the up axis and the orbit would flip.
-const maxPitch = math.Pi/2 - 0.01
 
 // DefaultFOV is the vertical field of view of a new camera.
 const DefaultFOV = 40 * math.Pi / 180
@@ -44,7 +43,7 @@ func NewCamera(s *Scene) Camera {
 	return c
 }
 
-// lookFrom sets the orbit so that the eye is at eye and looks at target.
+// lookFrom puts the eye at eye, looking at target with up at the top.
 func (c *Camera) lookFrom(eye, target, up Vec3) {
 	if u := up.Normalize(); u != (Vec3{}) {
 		c.Up = u
@@ -54,16 +53,26 @@ func (c *Camera) lookFrom(eye, target, up Vec3) {
 	if !eye.Finite() || !target.Finite() || dist <= 0 {
 		return
 	}
-	a, b, u := c.basis()
-	d = d.Scale(1 / dist)
 	c.Target, c.Distance = target, dist
-	c.Pitch = clamp(math.Asin(clamp(d.Dot(u), -1, 1)), -maxPitch, maxPitch)
-	c.Yaw = math.Atan2(d.Dot(b), d.Dot(a))
+	c.face(d.Scale(1 / dist))
+}
+
+// face looks along -back with the scene's up axis at the top. A view straight
+// along the up axis has no such top; it gets the one that a map has.
+func (c *Camera) face(back Vec3) {
+	_, b, u := c.basis()
+	c.Back = back
+	c.Top = u.Sub(back.Scale(u.Dot(back)))
+	if c.Top.Len() < 1e-6 {
+		c.Top = b.Scale(math.Copysign(1, u.Dot(back)))
+		c.Top = c.Top.Sub(back.Scale(c.Top.Dot(back)))
+	}
+	c.Top = c.Top.Normalize()
 }
 
 // SetHome makes the current view the one Reset returns to.
 func (c *Camera) SetHome() {
-	c.home = pose{target: c.Target, yaw: c.Yaw, pitch: c.Pitch, distance: c.Distance, fov: c.FOV, set: true}
+	c.home = pose{target: c.Target, back: c.Back, top: c.Top, distance: c.Distance, fov: c.FOV, set: true}
 }
 
 // Rehome keeps the view of c and takes the home view of fresh, so that
@@ -76,17 +85,21 @@ func (c *Camera) Reset() {
 	if !c.home.set {
 		return
 	}
-	c.Target, c.Yaw, c.Pitch, c.Distance, c.FOV = c.home.target, c.home.yaw, c.home.pitch, c.home.distance, c.home.fov
+	c.Target, c.Back, c.Top, c.Distance, c.FOV = c.home.target, c.home.back, c.home.top, c.home.distance, c.home.fov
 }
 
 // Fit centers the target in b and moves the eye back until all of b is in
-// view, keeping the orbit angles. It also makes this view the home view.
+// view, keeping the view direction. It also makes this view the home view.
 func (c *Camera) Fit(b Box) {
 	if c.FOV <= 0 || c.FOV >= math.Pi {
 		c.FOV = DefaultFOV
 	}
 	if c.Up.Normalize() == (Vec3{}) {
 		c.Up = Vec3{Y: 1}
+	}
+	if c.Back == (Vec3{}) {
+		a, _, _ := c.basis()
+		c.face(a)
 	}
 	c.Target = Vec3{}
 	if b.Valid {
@@ -96,12 +109,39 @@ func (c *Camera) Fit(b Box) {
 	c.SetHome()
 }
 
-// Orbit turns the eye around the target by dx radians of yaw and dy radians
-// of pitch. Pitch stops short of the poles.
+// Orbit moves the eye around the target by dx radians to the right and dy
+// radians up, as the screen shows them now. The view turns about the axis
+// across that direction, whatever the scene's up axis is.
 func (c *Camera) Orbit(dx, dy float64) {
-	c.Yaw = math.Remainder(c.Yaw+dx, 2*math.Pi)
-	c.Pitch = clamp(c.Pitch+dy, -maxPitch, maxPitch)
+	angle := math.Hypot(dx, dy)
+	if angle == 0 || math.IsNaN(angle) || math.IsInf(angle, 0) {
+		return
+	}
+	along := c.right().Scale(dx / angle).Add(c.Top.Scale(dy / angle))
+	sin, cos := math.Sincos(angle)
+	back := c.Back.Scale(cos).Add(along.Scale(sin))
+	turned := along.Scale(cos).Sub(c.Back.Scale(sin))
+	c.set(back, c.Top.Add(turned.Sub(along).Scale(c.Top.Dot(along))))
 }
+
+// Roll turns the picture clockwise by angle radians.
+func (c *Camera) Roll(angle float64) {
+	if math.IsNaN(angle) || math.IsInf(angle, 0) {
+		return
+	}
+	sin, cos := math.Sincos(angle)
+	c.set(c.Back, c.Top.Scale(cos).Sub(c.right().Scale(sin)))
+}
+
+// set stores a turned view. Rounding errors of many small turns must not bend
+// the picture, so the two directions are made perpendicular again.
+func (c *Camera) set(back, top Vec3) {
+	c.Back = back.Normalize()
+	c.Top = top.Sub(c.Back.Scale(top.Dot(c.Back))).Normalize()
+}
+
+// right is the direction that points right on the screen.
+func (c *Camera) right() Vec3 { return c.Top.Cross(c.Back) }
 
 // Zoom moves the eye towards the target by factor: 2 halves the distance and
 // 0.5 doubles it.
@@ -175,7 +215,7 @@ func (c *Camera) fov() float64 {
 }
 
 // basis returns two directions perpendicular to the up axis and to each
-// other, and the up axis itself. Yaw zero looks from +a.
+// other, and the up axis itself.
 func (c *Camera) basis() (a, b, u Vec3) {
 	u = c.Up.Normalize()
 	if u == (Vec3{}) {
@@ -192,22 +232,12 @@ func (c *Camera) basis() (a, b, u Vec3) {
 
 // Eye returns the position of the eye.
 func (c *Camera) Eye() Vec3 {
-	a, b, u := c.basis()
-	cp := math.Cos(c.Pitch)
-	d := a.Scale(cp * math.Cos(c.Yaw)).Add(b.Scale(cp * math.Sin(c.Yaw))).Add(u.Scale(math.Sin(c.Pitch)))
-	return c.Target.Add(d.Scale(c.Distance))
+	return c.Target.Add(c.Back.Scale(c.Distance))
 }
 
 // frame returns the view direction and the screen right and up directions.
 func (c *Camera) frame() (forward, right, up Vec3) {
-	_, _, u := c.basis()
-	forward = c.Target.Sub(c.Eye()).Normalize()
-	right = forward.Cross(u).Normalize()
-	if right == (Vec3{}) {
-		right = Vec3{X: 1}
-	}
-	up = right.Cross(forward)
-	return forward, right, up
+	return c.Back.Scale(-1), c.right(), c.Top
 }
 
 // View maps scene coordinates to camera coordinates: x right, y up and z the

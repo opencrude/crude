@@ -685,10 +685,11 @@ func startServerProcess(ctx context.Context, config ClientConfig) (_ io.ReadWrit
 		for {
 			n, err := stderr.Read(buf)
 			if n > 0 {
+				// Crude patch: a server writes its normal progress here.
+				// The sink keeps the last lines for when the server fails.
 				if config.StderrSink != nil {
 					config.StderrSink(buf[:n])
 				}
-				slog.Error("Language server stderr", "command", config.Command, "output", string(buf[:n]))
 			}
 			if err != nil {
 				if err != io.EOF && !errors.Is(err, os.ErrClosed) {

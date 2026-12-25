@@ -182,7 +182,6 @@ func mutationPreparer(opts *ToolOptions) fileio.MutationPrepare {
 
 func ExecuteWithJSONOptions(tool string, params map[string]any, exec fileio.Executer, ed *fileio.Editor, yolo bool, lg *logger.Logger, ctx context.Context, opts *ToolOptions) ToolResult {
 	start := time.Now()
-	lg.Debug("DISPATCH", "route", "tool", tool, "has_editor", ed != nil)
 
 	var result ToolResult
 

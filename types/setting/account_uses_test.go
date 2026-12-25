@@ -151,7 +151,6 @@ func TestAccountUsesDescribeTheCleanup(t *testing.T) {
 		},
 		Memory: Memory{
 			MemoryCategory: Category{AccountID: "removed-account", Model: "memory-model", Instructions: "Be brief."},
-			Ranker:         MemoryRanker{Enabled: "on", AccountID: "removed-account", Model: "example-decider", TopK: 3},
 		},
 		Safety: Safety{AutoPermission: AutoPermission{Enabled: "on", ThinkingEffort: "low"}},
 		Capabilities: captypes.Settings{WebSearchRoutes: []captypes.WebSearchRoute{
@@ -164,7 +163,6 @@ func TestAccountUsesDescribeTheCleanup(t *testing.T) {
 		`Agent "reviewer" will use Researcher's account and model.`,
 		"Editor suggestions will use Errand's account and model.",
 		"Memory Agent will use Errand's account and model.",
-		"Memory ranking will turn off.",
 		"Auto Review Agent will turn off. Crude will ask you instead.",
 		"2 search methods will be removed.",
 	}
@@ -194,9 +192,6 @@ func TestAccountUsesDescribeTheCleanup(t *testing.T) {
 	if m := settings.Memory.MemoryCategory; m.AccountID != "" || m.Model != "" || m.Instructions != "Be brief." {
 		t.Fatalf("memory agent = %+v", m)
 	}
-	if r := settings.Memory.Ranker; r.Enabled != "off" || r.AccountID != "" || r.Model != "" || r.TopK != 3 {
-		t.Fatalf("ranker = %+v", r)
-	}
 	if a := settings.Safety.AutoPermission; a.Enabled != "off" || a.ThinkingEffort != "low" {
 		t.Fatalf("auto review = %+v", a)
 	}
@@ -209,18 +204,14 @@ func TestAccountRemovalDoesNotReassignAutoReview(t *testing.T) {
 	settings := App{
 		Agents: Agents{Categories: map[string]Category{ErrandRoleID: {AccountID: "keep", Model: "e"}}},
 		Safety: Safety{AutoPermission: AutoPermission{Enabled: "on", AccountID: "removed-account", Provider: "ollama-cloud", Model: "example-decider"}},
-		Memory: Memory{Ranker: MemoryRanker{AccountID: "removed-account", Model: "example-decider"}},
 	}
-	want := []string{"Memory ranking will have no account.", "Auto Review Agent will turn off. Crude will ask you instead."}
+	want := []string{"Auto Review Agent will turn off. Crude will ask you instead."}
 	if got := AccountUses(settings, "removed-account"); !slices.Equal(got, want) {
 		t.Fatalf("uses = %q", got)
 	}
 	ReleaseAccount(&settings, "removed-account")
 	if a := settings.Safety.AutoPermission; a.Enabled != "off" || a.AccountID != "" || a.Provider != "" || a.Model != "" {
 		t.Fatalf("auto review = %+v", a)
-	}
-	if r := settings.Memory.Ranker; r.Enabled != "" {
-		t.Fatalf("an off ranker gained an explicit choice: %+v", r)
 	}
 	if uses := AccountUses(settings, "missing"); len(uses) != 0 {
 		t.Fatalf("an unused account has uses: %q", uses)

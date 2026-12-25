@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -341,21 +340,12 @@ func TestContextMenuSubmenuOpensLeftAtTheEdge(t *testing.T) {
 // the menu opens again, including after the tab is reopened.
 func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 	app, ws := newRealShellApp(t)
-	var mu sync.Mutex
-	var pending []tea.Msg
-	defer installDetachedMessageSinkForTest(app, func(msg tea.Msg) {
-		mu.Lock()
-		pending = append(pending, msg)
-		mu.Unlock()
-	})()
+	messages := make(chan tea.Msg, 64)
+	defer installDetachedMessageSinkForTest(app, func(msg tea.Msg) { messages <- msg })()
+	// deliver ends when no choice is on its way to the settings.
 	deliver := func() {
-		asyncIOStateFor(app).detachedCommands.Wait()
-		mu.Lock()
-		msgs := pending
-		pending = nil
-		mu.Unlock()
-		for _, msg := range msgs {
-			_, _ = app.Update(msg)
+		for save := app.editor.fileLanguages; save != nil && save.running; {
+			_, _ = app.Update(<-messages)
 		}
 		_ = app.View()
 	}

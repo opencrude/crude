@@ -16,7 +16,6 @@ import (
 	"crude/agent/websearch"
 	"crude/internal/clipboard"
 	"crude/internal/logger"
-	"crude/text/jsonrepair"
 	"crude/text/unidiff"
 	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
@@ -143,7 +142,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	provider.SetLogger(lg)
 	websearch.SetLogger(lg)
 	clipboard.SetLogger(lg)
-	jsonrepair.SetLogger(lg)
 	unidiff.SetLogger(lg)
 	fileio.SetSafetyLogger(lg)
 
@@ -308,7 +306,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		return nil, fmt.Errorf("restore agent turn generations: %w", err)
 	}
 	sess.recoveredTurnGenerations = turns
-	sess.prevContextInjected.Store(resumeTurnNumber > 0)
 	sess.disabledCapabilities.Store(&disabledCapabilities)
 	store, err := sess.planStore()
 	if err == nil {

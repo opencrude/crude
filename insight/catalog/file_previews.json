@@ -1,11 +1,17 @@
 {
+  ".3mf": "model3d",
   ".glb": "model3d",
   ".gltf": "model3d",
   ".ipynb": "notebook",
   ".off": "model3d",
+  ".las": "model3d",
   ".obj": "model3d",
+  ".pcd": "model3d",
   ".pdf": "pdf",
   ".ply": "model3d",
+  ".pts": "model3d",
   ".stl": "model3d",
-  ".svg": "svg"
+  ".svg": "svg",
+  ".xyz": "model3d",
+  ".xyzrgb": "model3d"
 }

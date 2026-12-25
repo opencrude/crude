@@ -1,14 +1,49 @@
-#include <stdlib.h>
+#include "allocator.h"
+#include "tree_sitter/api.h"
 
-extern void *go_malloc(size_t size);
-extern void *go_calloc(size_t num, size_t size);
-extern void *go_realloc(void *ptr, size_t size);
-extern void go_free(void *ptr);
+#include <stdio.h>
 
-void *c_malloc_fn(size_t size) { return go_malloc(size); }
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#define block_size(ptr) malloc_size(ptr)
+#elif defined(_WIN32)
+#include <malloc.h>
+#define block_size(ptr) _msize(ptr)
+#elif defined(__FreeBSD__)
+#include <malloc_np.h>
+#define block_size(ptr) malloc_usable_size(ptr)
+#else
+#include <malloc.h>
+#define block_size(ptr) malloc_usable_size(ptr)
+#endif
 
-void *c_calloc_fn(size_t num, size_t size) { return go_calloc(num, size); }
+// The bytes that this thread allocated less those that it freed.
+static _Thread_local int64_t held;
 
-void *c_realloc_fn(void *ptr, size_t size) { return go_realloc(ptr, size); }
+static void *counted(void *ptr, size_t size) {
+  if (ptr == NULL) {
+    if (size == 0) return NULL;
+    fprintf(stderr, "tree-sitter failed to allocate %zu bytes", size);
+    abort();
+  }
+  held += (int64_t)block_size(ptr);
+  return ptr;
+}
 
-void c_free_fn(void *ptr) { go_free(ptr); }
+static void *counted_malloc(size_t size) { return counted(malloc(size), size); }
+
+static void *counted_calloc(size_t num, size_t size) { return counted(calloc(num, size), num * size); }
+
+static void *counted_realloc(void *ptr, size_t size) {
+  if (ptr != NULL) held -= (int64_t)block_size(ptr);
+  return counted(realloc(ptr, size), size);
+}
+
+static void counted_free(void *ptr) {
+  if (ptr != NULL) held -= (int64_t)block_size(ptr);
+  free(ptr);
+}
+
+void count_allocations(void) { ts_set_allocator(counted_malloc, counted_calloc, counted_realloc, counted_free); }
+
+int64_t held_bytes(void) { return held; }

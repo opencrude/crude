@@ -32,7 +32,7 @@ func TestOutputObserverDoesNotConsumeAndFencesProcessLifetime(t *testing.T) {
 		t.Fatal("watching consumed the model's output")
 	}
 	state.mu.Lock()
-	state.finishOutcome(nil, nil)
+	state.finishOutcome(nil, nil, true)
 	state.mu.Unlock()
 	select {
 	case <-settled:

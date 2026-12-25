@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -10,6 +11,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
+	"crude/core/shellport"
 	"crude/tui/screens/activitybar"
 	"crude/types/usertext"
 )
@@ -26,6 +29,7 @@ type viewMemoryMarks struct {
 	sidebar            bool
 	activity           activitybar.View
 	panes              uint64
+	openFiles          uint64 // also in floating windows
 	settings           uint64
 	gitBranchFavorites uint64
 	// fileSort is the saved order; empty while the default applies.
@@ -34,6 +38,7 @@ type viewMemoryMarks struct {
 
 func (m *App) viewMemoryMarks() viewMemoryMarks {
 	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), shown: m.activeAgentTabID() != "", folds: m.agents.foldRevision, activity: m.activity.view, panes: m.paneMemoryMark()}
+	marks.openFiles = m.openFilesMark()
 	marks.settings = m.settingsPlacementMark()
 	marks.gitBranchFavorites = m.git.branchFavorites.revision
 	if order := fileSortMemory(m.panes.filePickerSort); order != nil {
@@ -136,7 +141,7 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 	}
 	m.savedViews.version, m.savedViews.savedVersion, m.savedViews.failedVersion = 0, 0, 0
 	m.savedViews.saveQueued, m.savedViews.saving = false, false
-	m.savedViews.marked = m.viewMemoryMarks()
+	m.savedViews.marked, m.savedViews.opened = m.viewMemoryMarks(), make(map[string]bool)
 }
 
 // loadViewMemoryNow binds and installs memory before the first frame. Call
@@ -144,13 +149,28 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 // program runs; it never blocks startup.
 func (m *App) loadViewMemoryNow() {
 	if client := m.composer.draftClient; client != nil {
-		m.savedViews.store = viewstate.NewStore(client.store, client.attachment, client.workspaceID)
+		m.savedViews.store = viewstate.NewStore(client.store, client.attachment, client.workspaceID, sharedOpenWork(m.ws))
 	} else {
 		m.savedViews.store = nil
 	}
 	memory, err := m.savedViews.store.Load()
 	m.savedViews.loadErr = err
 	m.installViewMemory(memory)
+}
+
+// openWorkRefused separates a failed write in the core from a lost link or a
+// busy core. Those end by themselves, and the report is sent again.
+func openWorkRefused(err error) bool {
+	fault, ok := errors.AsType[*coreprotocol.Fault](err)
+	return ok && fault.Code == coreprotocol.FaultOpenWork
+}
+
+// sharedOpenWork is the project's record of what is open, when a core has it.
+func sharedOpenWork(ws shellport.Workspace) viewstate.Shared {
+	if shared, ok := ws.(shellport.OpenWork); ok {
+		return shared
+	}
+	return nil
 }
 
 // viewMemoryArrival is the destination workspace's memory, read off Update
@@ -241,6 +261,10 @@ func (m *App) noteViewMemoryChange() tea.Cmd {
 		m.savedViews.sidebarHidden = nil
 	}
 	m.observeViewMemory()
+	if m.savedViews.unreported && !m.savedViews.saving && m.connectionHealth().status.State == "connected" {
+		// The link is back: report what the user opened and closed meanwhile.
+		m.savedViews.unreported, m.savedViews.failedVersion = false, 0
+	}
 	// A shell without a client profile has nowhere to store choices.
 	if m.savedViews.store != nil && m.savedViews.version > max(m.savedViews.savedVersion, m.savedViews.failedVersion) && !m.savedViews.saving {
 		return m.queueViewMemorySave()
@@ -252,6 +276,11 @@ func (m *App) noteViewMemoryChange() tea.Cmd {
 // shutdown need not receive another Update after a close.
 func (m *App) observeViewMemory() {
 	if marks := m.viewMemoryMarks(); marks != m.savedViews.marked {
+		if marks.openFiles != m.savedViews.marked.openFiles && m.savedViews.opened != nil {
+			for _, path := range m.openFiles() {
+				m.savedViews.opened[path] = true
+			}
+		}
 		m.savedViews.marked = marks
 		m.savedViews.version++
 	}
@@ -284,11 +313,12 @@ func (m *App) viewMemoryWrite() func() error {
 		return func() error { return nil }
 	}
 	raw, err := json.Marshal(m.captureViewMemory())
+	shown := viewstate.Shown{Files: m.openFiles(), Opened: slices.Collect(maps.Keys(m.savedViews.opened)), Starting: m.panes.restoring > 0, Phone: m.compactShell()}
 	return func() error {
 		if err != nil {
 			return err
 		}
-		return store.Save(version, raw)
+		return store.Save(version, raw, shown)
 	}
 }
 

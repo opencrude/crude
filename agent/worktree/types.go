@@ -126,6 +126,10 @@ type PlanDelta struct {
 	DiscardDigest  string   `json:"discard_digest,omitempty"`
 	IgnoredPaths   []string `json:"ignored_paths,omitempty"`
 	HeadCommit     string   `json:"head_commit,omitempty"`
+	// Replace has the paths whose worktree version wins over a newer project
+	// file. Links has changed symbolic links, which are never applied.
+	Replace []string `json:"replace,omitempty"`
+	Links   []string `json:"links,omitempty"`
 }
 
 // Receipt is evidence supplied by the existing integration owner, not a claim

@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"time"
 
 	"crude/agent/provider"
@@ -21,6 +22,7 @@ import (
 	"crude/insight/catalog"
 	"crude/internal/buildinfo"
 	"crude/internal/crashlog"
+	"crude/internal/sqlitedriver"
 	"crude/tui/perf"
 	"crude/types/usertext"
 
@@ -279,6 +281,30 @@ func handleSessionCommands(stderr io.Writer, flags CLIFlags, home, projectDir st
 	return 0, false
 }
 
+// Only startup writes to the selected profile use this guidance. A denied
+// project path or a busy profile must keep its own reason.
+func profileWriteError(home string, err error) error {
+	const sqliteReadOnly = 8
+	const writeProtect = syscall.Errno(19) // Windows ERROR_WRITE_PROTECT
+	code, ok := sqlitedriver.ErrorCode(err)
+	if home != "" && (errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS) ||
+		runtime.GOOS == "windows" && errors.Is(err, writeProtect) || ok && code&0xff == sqliteReadOnly) {
+		return &profileAccessError{home: home, cause: err}
+	}
+	return err
+}
+
+type profileAccessError struct {
+	home  string
+	cause error
+}
+
+func (e *profileAccessError) Error() string { return e.cause.Error() }
+func (e *profileAccessError) Unwrap() error { return e.cause }
+func (e *profileAccessError) UserText() string {
+	return "Crude cannot write to " + DataDir(e.home) + ". Check the folder permissions."
+}
+
 // reportCLIFailure keeps the action and its reason on the first line. Stderr
 // keeps the original evidence separately when it has more to say.
 func reportCLIFailure(stderr io.Writer, action string, err error) {
@@ -345,7 +371,7 @@ func Main() int {
 			}
 		}
 		if err != nil {
-			reportCLIFailure(os.Stderr, "Could not enable crash reports", err)
+			reportCLIFailure(os.Stderr, "Could not enable crash reports", profileWriteError(home, err))
 		}
 	}
 	// Every Crude process (core and shells) reads the same catalog: the

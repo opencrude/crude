@@ -34,7 +34,7 @@ func TestClosedPlanInvestigationUsesOneExactDiscardReview(t *testing.T) {
 		}
 		return c, path
 	}
-	check := a.executionRetentionCheck()
+	check := a.executionRetentionCheck(worktree.Owner{})
 	c, _ := makeInvestigation("finished")
 	if err := discardClosedPlanInvestigation(t.Context(), service, check, "plans", c.ID); err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestJanitorProtectsColdForeignSessionReferences(t *testing.T) {
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.executionRetentionCheck()(t.Context(), c.Owner, c.ID, c.Root); err == nil {
+		if err := a.executionRetentionCheck(worktree.Owner{})(t.Context(), c.Owner, c.ID, c.Root); err == nil {
 			t.Fatal("cold foreign selected execution was cleanable", name)
 		}
 		if err := os.Remove(path); err != nil {

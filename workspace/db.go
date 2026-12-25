@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/projectstore"
 
 	"crude/agent/collaboration"
@@ -45,6 +46,8 @@ type DB struct {
 	// or a writer holding this mutex. The projection belongs to this exact DB.
 	settingsWriteMu sync.Mutex
 	settingsRow     atomic.Pointer[string]
+
+	openWork openWork
 }
 
 // OpenWorkspaceDB opens (or creates) the workspace-level database for the
@@ -368,7 +371,11 @@ func (wdb *DB) ListSessions() ([]sessiondb.SessionMeta, error) {
 }
 
 func (wdb *DB) listSessions(ctx context.Context) ([]sessiondb.SessionMeta, error) {
-	return ReadSessionRegistry(ctx, wdb.reader)
+	metas, err := ReadSessionRegistry(ctx, wdb.reader)
+	for i := range metas {
+		metas[i].Damaged = damagedsession.Check(filepath.Join(wdb.Dir, "sessions", metas[i].ID+".db")) != nil
+	}
+	return metas, err
 }
 
 // ReadSessionRegistry is the canonical saved-session order for the core and

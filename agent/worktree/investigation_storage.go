@@ -53,7 +53,7 @@ func (s *Service) validateFiles(files map[string]File) error {
 		if int64(len(f.Data)) > s.options.MaxFileBytes || total > s.options.MaxBytes {
 			return errors.New("worktree byte budget exceeded")
 		}
-		if f.Type != "file" || f.Hash != hash(f.Data) {
+		if f.Type != "file" && f.Type != linkType || f.Hash != hash(f.Data) {
 			return errors.New("worktree file identity mismatch")
 		}
 	}

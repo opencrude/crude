@@ -85,7 +85,7 @@ func TestSessionMemorySwitchKeepsPrefixAndStopsReadsAndWrites(t *testing.T) {
 	})
 	j.SetMemoryStore(memories)
 	known, err := memories.Remember(t.Context(), memory.Record{
-		Kind: memory.KindFact, Title: "Project palette", Content: "The project palette uses cobalt.",
+		Kind: memory.KindFact, Title: "Project palette", Content: "The project palette uses cobalt.", Pinned: true,
 	})
 	if err != nil {
 		t.Fatal(err)

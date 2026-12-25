@@ -108,6 +108,9 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		if run, known := a.prepareWorkspaceData(request); known {
 			return run, true
 		}
+		if run, known := a.prepareOpenWork(request); known {
+			return run, true
+		}
 	}
 	ops, store, history := a.ws.FileOps, a.ws.LocalHistory, a.ws.HistoryService
 	if root != a.ws.RootPath {

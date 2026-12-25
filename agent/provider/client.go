@@ -159,6 +159,12 @@ func OnRetryRouteChange(changed <-chan struct{}) ClientOption {
 	return func(c *Client) { c.retryRouteChanged = changed }
 }
 
+// YieldToServing marks an optional request. When the connection allows no more
+// requests at once, yield ends it, so that it never delays an agent.
+func YieldToServing(yield context.CancelFunc) ClientOption {
+	return func(c *Client) { c.yield = yield }
+}
+
 // WithMaxAttempts overrides the resolved retry-attempt count for one client.
 // It is used by agent-level policy and tests without mutating the shared
 // Provider configuration.

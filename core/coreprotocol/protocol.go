@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
@@ -17,6 +18,7 @@ import (
 	"crude/types/attachment"
 	"crude/types/insight"
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/localhistory"
 )
@@ -96,10 +98,14 @@ func (f *Fault) UserText() string {
 		return "This window is no longer connected to the workspace. Open the workspace again."
 	case "outcome_uncertain":
 		return "Crude cannot tell if it finished. Check the result before you try again."
+	case FaultDiskFull:
+		return usertext.DiskFull
 	case FaultFileNotFound:
 		return "Crude cannot find the file."
 	case FaultSessionClearRefused, FaultPlanReviewRefused, FaultLanguageServerControlRefused, FaultOpenFile, FaultFileNotEditable, FaultFileTooLarge, FaultFileChanged:
 		return f.Message // The owner supplied user text, not a raw cause.
+	case FaultSessionDamaged:
+		return damagedsession.Err.UserText()
 	case FaultBackupUnavailable:
 		return localhistory.ErrBackupUnavailable.UserText()
 	case FaultFolderIdentity:
@@ -126,6 +132,9 @@ const FaultFileNotEditable = "file_not_editable"
 
 // FaultPlanReviewRefused carries a user-facing refusal from the plan review owner.
 const FaultPlanReviewRefused = "plan_review_refused"
+
+// FaultSessionDamaged identifies a session family isolated by the startup survey.
+const FaultSessionDamaged = "session_damaged"
 
 // FaultSessionClearRefused carries only the clear owner's safe instructions.
 const FaultSessionClearRefused = "session_clear_refused"
@@ -155,6 +164,9 @@ func (f *Fault) Is(target error) bool {
 // FaultDocumentConflict reports that a document's file changed on disk while
 // its text was unsaved. The document stays unchanged; a reload resolves it.
 const FaultDocumentConflict = "document_conflict"
+
+// FaultDiskFull means the host ran out of disk space. Message retains the diagnostic.
+const FaultDiskFull = "disk_full"
 
 // FaultSavePermission reports a refused, uncommitted manual save.
 const FaultSavePermission = "save_permission"

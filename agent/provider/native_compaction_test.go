@@ -739,3 +739,52 @@ func TestResponsesCompactKeepsTheConversationPrefix(t *testing.T) {
 		t.Fatalf("a developer item after the summary was accepted: %v", err)
 	}
 }
+
+// A gateway for Claude models answers responses/compact itself. It wrote the
+// item from the last messages only: 6,417 of 904,302 tokens. The item was valid
+// and the small check passed, so each agent on it continued without its task.
+// The reported usage is the only sign of it that a client can see.
+func TestCheckpointOfAPartOfTheHistoryIsRefused(t *testing.T) {
+	for name, read := range map[string]int{"part": 900, "whole": 88_000, "no report": 0} {
+		t.Run(name, func(t *testing.T) {
+			sim := providersim.New(t)
+			var compactions, readBacks int
+			sim.Respond(func(r providersim.Request) providersim.Turn {
+				body := string(r.Raw)
+				switch {
+				case strings.HasSuffix(r.Path, "/compact") && strings.Contains(body, "real-history-secret"):
+					compactions++
+					return providersim.Text("portable").WithUsage(providersim.Usage{Input: read, Output: 90})
+				case strings.HasSuffix(r.Path, "/compact"):
+					return providersim.Text("probe summary").WithUsage(providersim.Usage{Input: 17, Output: 4})
+				case strings.Contains(body, "what was the code?"):
+					return providersim.Text("blue-91").WithUsage(providersim.Usage{Input: 16, Output: 3})
+				}
+				readBacks++
+				return providersim.Text("portable").WithUsage(providersim.Usage{Input: 16, Output: 3})
+			})
+			p := &Provider{ID: "custom", AccountID: "partial-" + name, Model: "m", APIKey: "k", BaseURL: sim.BaseURL(providersim.Responses), StandardName: "openai-responses"}
+			req := compactFixture(p)
+			req.InputTokens = 90_000
+			for range 2 {
+				req.Messages = append(req.Messages, NewTextMessage("user", "more"))
+				got, err := p.NativeCheckpoint(t.Context(), req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if refused := got.Fallback != ""; refused != (name == "part") {
+					t.Fatalf("read %d of %d tokens: fallback %q", read, req.InputTokens, got.Fallback)
+				}
+			}
+			if name != "part" {
+				return
+			}
+			if compactions != 1 || readBacks != 0 {
+				t.Errorf("the route cost %d compactions and %d read-backs after it was known, want 1 and 0", compactions, readBacks)
+			}
+			if p.NativeCompactionPlanned("m") {
+				t.Error("the next checkpoint would use the route again")
+			}
+		})
+	}
+}

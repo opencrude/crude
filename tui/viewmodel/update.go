@@ -65,6 +65,7 @@ import (
 	"crude/tui/screens/updatework"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
+	"crude/tui/viewstate"
 	"crude/tui/window"
 	"crude/tui/wm"
 	"crude/types/accounting"
@@ -741,7 +742,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellheader.ActionMsg:
 		switch msg.Action {
-		case sessionSkills, shellheader.UsageAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
+		case sessionSkills, shellheader.UsageAction, shellheader.CostAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
 			return m, m.openAgentSelector(msg)
 		case "navigation.open":
 			m.openNavigationMenu()
@@ -1885,6 +1886,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.savedViews.saving = false
 			if msg.err != nil {
 				m.savedViews.failedVersion = msg.version
+				if errors.Is(msg.err, viewstate.ErrNotReported) && !openWorkRefused(msg.err) {
+					m.savedViews.unreported = true
+					break
+				}
 				m.Feedback.NotifyFailure("Could not save your layout and view choices", msg.err)
 			} else {
 				m.savedViews.savedVersion = msg.version

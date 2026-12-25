@@ -47,6 +47,39 @@ func remove(home string) {
 	}
 }
 
+const (
+	homePrefix = "crude-test-home-"
+	// outerHome names the home of the test binary that started this one. A
+	// helper process often ends with os.Exit and cannot remove its own home, so
+	// its home is inside the outer one, which goes with the tests.
+	outerHome = "CRUDE_TEST_OUTER_HOME"
+)
+
+func newHome() (string, error) {
+	if outer := os.Getenv(outerHome); outer != "" {
+		if info, err := os.Stat(outer); err == nil && info.IsDir() {
+			return os.MkdirTemp(outer, "h")
+		}
+	}
+	removeAbandoned(os.TempDir())
+	home, err := os.MkdirTemp("", homePrefix)
+	if err != nil {
+		return "", err
+	}
+	return home, os.Setenv(outerHome, home)
+}
+
+// removeAbandoned deletes the homes of test binaries that were killed. No test
+// run takes two days.
+func removeAbandoned(dir string) {
+	homes, _ := filepath.Glob(filepath.Join(dir, homePrefix+"*"))
+	for _, home := range homes {
+		if info, err := os.Lstat(home); err == nil && info.IsDir() && time.Since(info.ModTime()) > 48*time.Hour {
+			_ = os.RemoveAll(home)
+		}
+	}
+}
+
 func isolate() error {
 	if err := normalizeTempDir(); err != nil {
 		return err
@@ -69,7 +102,7 @@ func isolate() error {
 			return err
 		}
 	}
-	home, err := os.MkdirTemp("", "crude-test-home-")
+	home, err := newHome()
 	if err != nil {
 		return err
 	}

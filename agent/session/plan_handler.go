@@ -56,7 +56,7 @@ func executePlanToolWithStore(ctx context.Context, store *plan.Store, sessionID,
 		if _, native := params["plan"]; native {
 			return updateCodexPlan(ctx, store, sessionID, params)
 		}
-		return updatePlanTool(ctx, store, params)
+		return updatePlanTool(ctx, store, sessionID, params)
 	case "get_plan":
 		return getPlanTool(ctx, store, sessionID, params)
 	default:
@@ -64,14 +64,20 @@ func executePlanToolWithStore(ctx context.Context, store *plan.Store, sessionID,
 	}
 }
 
-func updatePlanTool(ctx context.Context, store *plan.Store, params map[string]any) (ccrude.ToolResult, error) {
+func updatePlanTool(ctx context.Context, store *plan.Store, sessionID string, params map[string]any) (ccrude.ToolResult, error) {
 	req, err := decodeUpdateRequest(params)
 	if err != nil {
 		return ccrude.ToolResult{}, err
 	}
 
 	if req.PlanID == "" {
-		return ccrude.ToolResult{}, fmt.Errorf("update_plan: 'plan_id' is required")
+		active, err := store.Active(ctx, sessionID)
+		if err != nil {
+			return ccrude.ToolResult{}, err
+		}
+		if req.PlanID = "plan"; active != nil {
+			req.PlanID = active.ID
+		}
 	}
 	// Revisions are host-owned: the owning agent is the plan's only writer,
 	// so its snapshot applies to the current revision. The store still fences

@@ -107,8 +107,9 @@ func (h *Host) FixedOver(area Rect, own ComponentID) []Rect {
 	return slices.Compact(fixed)
 }
 
-// scrolledTo is a copy of the model that shows other rows.
-func (s *ScrollModel) scrolledTo(first, rows int) *ScrollModel {
+// ScrolledTo is a copy of the model that shows rows screen rows from first on,
+// for PaintAhead. Both are multiples of its step.
+func (s *ScrollModel) ScrolledTo(first, rows int) *ScrollModel {
 	at := *s
 	at.offset, at.viewport = first/s.Step(), rows/s.Step()
 	return &at
@@ -129,7 +130,7 @@ func (l *List) AheadReady(row int) bool { return row >= 0 && row < l.scroll.Cont
 // PaintAhead implements AheadPainter.
 func (l *List) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx PaintContext) {
 	at := *l
-	at.scroll, at.pinnedBottomRows = l.scroll.scrolledTo(first, rows), 0
+	at.scroll, at.pinnedBottomRows = l.scroll.ScrolledTo(first, rows), 0
 	at.items = l.items[:l.scroll.Content()]
 	at.SetBounds(Rect{W: width, H: rows})
 	at.Paint(buf, 0, 0, ctx)
@@ -150,7 +151,7 @@ func (t *Tree) AheadReady(row int) bool { return row >= 0 && row < t.count()*t.P
 // PaintAhead implements AheadPainter.
 func (t *Tree) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx PaintContext) {
 	at := *t
-	at.scroll, at.breadcrumb = t.scroll.scrolledTo(first, rows), ""
+	at.scroll, at.breadcrumb = t.scroll.ScrolledTo(first, rows), ""
 	at.SetBounds(Rect{W: width, H: rows})
 	at.Paint(buf, 0, 0, ctx)
 }
@@ -171,7 +172,7 @@ func (t *Table) AheadReady(row int) bool { return row >= 0 && row < len(t.rows)*
 // PaintAhead implements AheadPainter.
 func (t *Table) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx PaintContext) {
 	at := *t
-	at.scroll, at.showHeader = t.scroll.scrolledTo(first, rows), false
+	at.scroll, at.showHeader = t.scroll.ScrolledTo(first, rows), false
 	at.SetBounds(Rect{W: width, H: rows})
 	at.Paint(buf, 0, 0, ctx)
 }
@@ -197,7 +198,7 @@ func (v *VirtualList) SetAheadReady(ready func(VirtItem) bool) { v.ready = ready
 // PaintAhead implements AheadPainter.
 func (v *VirtualList) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx PaintContext) {
 	at := *v
-	at.scroll, at.bottomGravity = v.scroll.scrolledTo(first, rows), false
+	at.scroll, at.bottomGravity = v.scroll.ScrolledTo(first, rows), false
 	at.SetBounds(Rect{W: width, H: rows})
 	at.paintRows(buf, 0, 0, ctx, -1)
 }

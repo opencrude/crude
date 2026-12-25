@@ -117,14 +117,14 @@ function grow(before, after, shift, area) {
 }
 
 // scrollArea returns the rows and columns that Crude says a finger at a cell
-// scrolls, and how much content is above and below them, or null.
+// scrolls, where their content is and how far it goes, or null.
 export function scrollArea(scrolls, { col, row }) {
   let found = null;
   for (const s of scrolls || []) {
     if (col <= s.x || col > s.x + s.w || row <= s.y || row > s.y + s.h) continue;
     if (!found || s.w * s.h < found.w * found.h) found = s;
   }
-  return found && { step: found.step || 1, top: found.y, bottom: found.y + found.h, left: found.x, right: found.x + found.w, exact: true, above: found.above, below: found.below };
+  return found && { step: found.step || 1, top: found.y, bottom: found.y + found.h, left: found.x, right: found.x + found.w, exact: true, offset: found.offset, max: found.max ?? found.content - found.h };
 }
 
 // findShift tells how many rows the content moved between two frames, down
@@ -237,12 +237,13 @@ export class Motion {
     this.most = MOST; // rows between asked and at
   }
 
-  // The wheel protocol caps both counts at 40. An absolute surface knows
-  // the full range, including the rows outside the local cache.
+  // An area counts its position from the start of the content. The range then
+  // does not depend on which came first, a frame or the state after it.
   bounds(area) {
-    const at = this.at;
-    this.min = area && area.above < 40 ? at - area.above : -Infinity;
-    this.max = area && area.below < 40 ? at + area.below : Infinity;
+    if (area) this.base ??= area.offset - this.at;
+    this.min = area ? -this.base : -Infinity;
+    this.max = area ? area.max - this.base : Infinity;
+    if (this.phase === 'glide') this.end = this.limit(this.end);
   }
 
   limit(row) { return Math.min(this.max, Math.max(this.min, row)); }
@@ -562,7 +563,9 @@ export class SmoothScroll {
   // A wheel strip has no surface id. Retire it when its viewport goes away.
   touch(state) {
     if (!this.motion || this.motion.absolute || !this.known) return;
-    if (!sameArea(this.known, scrollArea(state.scrolls, this.cell))) this.finish();
+    const area = scrollArea(state.scrolls, this.cell);
+    if (!sameArea(this.known, area)) this.finish();
+    else this.motion.bounds(area);
   }
 
   // An ahead event follows the output it describes. A different surface
@@ -614,6 +617,21 @@ export class SmoothScroll {
       !old.parts && (old.above !== lines.get(row - 1) || old.below !== lines.get(row + 1));
   }
 
+  staleRows(first, last) {
+    const rows = [];
+    for (let row = first; row < last; row++) if (this.stale(row)) rows.push(row);
+    return rows;
+  }
+
+  // The text can be here before its tile is ready. A flick may move several
+  // rows between two background turns, including a partial row at either edge.
+  paintVisible(from) {
+    const rows = this.staleRows(Math.floor(from), Math.ceil(from + this.buffer.frame.h));
+    if (!rows.length) return false;
+    this.paintRows(rows);
+    return true;
+  }
+
   // Rows on the screen change all together in one frame, as a folder opens or
   // a reply grows. Rows around them are prepared in short turns, the closest
   // first. Pick from current data on every turn: no stale cursor survives a
@@ -626,24 +644,13 @@ export class SmoothScroll {
       const { at, frame: { h } } = this.buffer;
       const from = this.motion?.shown ?? at;
       const here = Math.floor(from), end = Math.ceil(from + h);
-      const pick = (first, last) => {
-        const rows = [];
-        for (let row = first; row < last; row++) if (this.stale(row)) rows.push(row);
-        return rows;
-      };
-      if (!this.box.hidden) {
-        const seen = pick(here, end);
-        if (seen.length) {
-          this.paintRows(seen);
-          return this.prepare();
-        }
-      }
+      if (!this.box.hidden && this.paintVisible(from)) return this.prepare();
       const dragging = this.motion?.phase === 'drag';
       if (this.pressed && !dragging) return;
       const range = Math.max(0, Math.floor(((TILES - 2) * TILE - h) / 2));
       const until = performance.now() + PAINT_BUDGET;
       const turn = (first, last) => {
-        const rows = pick(first, last);
+        const rows = this.staleRows(first, last);
         if (!rows.length) return true;
         if (!dragging && navigator.scheduling?.isInputPending?.()) return false;
         const start = performance.now();
@@ -1077,6 +1084,7 @@ export class SmoothScroll {
   place() {
     const { motion, area, box, fixed } = this;
     if (!motion || !this.drawn) return;
+    if (motion.absolute) this.paintVisible(motion.shown);
     const { height, width } = this.view.metrics();
     const shape = JSON.stringify([area, fixed]);
     if (box.hidden || shape !== this.shape) {

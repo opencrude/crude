@@ -253,6 +253,16 @@ func TestWorkspaceViewUsageScopes(t *testing.T) {
 	if child.Requests != 1 {
 		t.Fatal("subtree borrowed parent accounting")
 	}
+	// The view keeps a total between frames, but not past a new request.
+	paid := snapshot.Agents[0]
+	paid.Usage.Requests, paid.Usage.Cost = 2, statuscenter.CostValue{USD: 5, Known: true}
+	delta := coreprotocol.AgentDelta{State: paid, Conversation: transcript.Delta{BaseRevision: 1, Revision: 1}}
+	if _, err := v.ApplyChanges(coreprotocol.AgentChangesResult{Revision: 2, Agents: []coreprotocol.AgentDelta{delta}}); err != nil {
+		t.Fatal(err)
+	}
+	if summary, _ = v.UsageSummary("root", statuscenter.UsageSession); summary.Requests != 4 || summary.Cost.USD != 6 {
+		t.Fatalf("the session total did not follow the child's request: %+v", summary)
+	}
 }
 
 // mustDetach models the wire: every client decodes its own copy of a batch.

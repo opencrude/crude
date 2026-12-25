@@ -52,7 +52,7 @@ func (a *actor) prepareWorkspaceData(request coreprotocol.Request) (func(context
 	executions := a.ws.Executions
 	var retention func(context.Context, worktree.Owner, string, string) error
 	if executions != nil {
-		retention = a.executionRetentionCheck()
+		retention = a.executionRetentionCheck(worktree.Owner{})
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if dir == "" {

@@ -261,6 +261,9 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 			usage, _ := m.ws.UsageSummary(node.ID, statuscenter.UsageThisAgent)
 			identity := m.ws.AgentModelIdentity(node.ID)
 			segments = append(segments, m.agentSelectors(node, target, identity)...)
+			if cost, ok := m.agentCostSegment(node, target); ok {
+				segments = append(segments, cost)
+			}
 			if usage.Requests > 0 || usage.ContextUsed.Known {
 				segments = append(segments, m.agentUsageSegment(contextForRoute(usage, identity), target))
 			}

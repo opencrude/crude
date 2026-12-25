@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/tui/viewstate"
 
 	tea "charm.land/bubbletea/v2"
@@ -250,7 +251,11 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 				log.Info("SESSION", "open_received", "sequence", msg.sequence, "elapsed_ms", elapsed,
 					"inventory_ready", m.ws.AgentMgr().Node(r.OrchID) != nil)
 			} else {
-				log.Warn("SESSION", "open_failed", "sequence", msg.sequence, "elapsed_ms", elapsed,
+				reason := "no result"
+				if r != nil {
+					reason = r.Error
+				}
+				log.Warn("SESSION", "open_failed", "reason", reason, "sequence", msg.sequence, "elapsed_ms", elapsed,
 					"busy", r != nil && r.Busy, "needs_account", r != nil && r.NeedsAccount, "needs_model", r != nil && r.NeedsModel)
 			}
 		}
@@ -304,6 +309,10 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 				}
 			}
 			m.presentOperationIssue(issue)
+			return nil
+		}
+		if msg.result != nil && msg.result.Damaged {
+			m.presentOperationIssue(statuscenter.OperationIssue{Title: "Session could not be opened", Summary: damagedsession.Err.UserText(), Detail: msg.result.Error})
 			return nil
 		}
 		if msg.result != nil && msg.result.Missing && msg.sessionID != "" && !msg.forked && msg.plan == nil {
@@ -534,7 +543,7 @@ func (m *App) prepareRemoteWorkspaceAttachment(intent *remoteWorkspaceSwitchInte
 		if err == nil && client != nil {
 			// A failed save of the old view must not block the switch.
 			_ = saveMemory()
-			store := viewstate.NewStore(client.store, client.attachment, draftWorkspaceID(next))
+			store := viewstate.NewStore(client.store, client.attachment, draftWorkspaceID(next), sharedOpenWork(next))
 			loaded, loadErr := store.Load()
 			memory = &viewMemoryArrival{store: store, memory: loaded, err: loadErr}
 		}

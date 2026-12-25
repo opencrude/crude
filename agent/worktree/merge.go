@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -110,21 +110,26 @@ func MergeTextBytes(base, proposed, current []byte) ([]byte, error) {
 	return textencoding.EncodeText(c, encoding)
 }
 
-type Conflict struct {
-	Path                    string
-	Base, Current, Proposed *File
-}
+// Conflict reports the files that changed in the worktree and in the project,
+// and that have no exact merge.
+type Conflict struct{ Paths []string }
 
-func (c *Conflict) Error() string { return "destination comparison required: " + c.Path }
+func (c *Conflict) Error() string {
+	return "changed in the worktree and in the project: " + strings.Join(c.Paths, ", ") +
+		". Put the newer text of the project into the worktree's files and keep your change. Then review again with these paths in replace."
+}
 
 // Resolve reviews the source and binds a merged plan to exact current destination
 // bytes and revisions. Only strictly nonoverlapping exact text edits are merged.
-func (s *Service) Resolve(ctx context.Context, id string, docs map[string]Document) (PlanDelta, error) {
+// The worktree's version of a path in replace is used as it is: its author has
+// already merged the newer text of the project.
+func (s *Service) Resolve(ctx context.Context, id string, docs map[string]Document, replace []string) (PlanDelta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.resolve(ctx, id, docs)
+	return s.resolve(ctx, id, docs, replace)
 }
-func (s *Service) resolve(ctx context.Context, id string, docs map[string]Document) (PlanDelta, error) {
+
+func (s *Service) resolve(ctx context.Context, id string, docs map[string]Document, replace []string) (PlanDelta, error) {
 	if s.contexts[id].Investigation != nil {
 		return PlanDelta{}, ErrInvestigationIntegration
 	}
@@ -133,8 +138,12 @@ func (s *Service) resolve(ctx context.Context, id string, docs map[string]Docume
 		return p, err
 	}
 	p.SourceDigest = p.Digest
+	p.Replace = replace
 	c := s.contexts[id]
-	for i, ch := range p.Changes {
+	changes := p.Changes
+	p.Changes = []Change{}
+	var conflict Conflict
+	for _, ch := range changes {
 		current, err := s.read(s.root, c.CommonGitDir, ch.Path)
 		if err != nil {
 			return PlanDelta{}, err
@@ -148,23 +157,43 @@ func (s *Service) resolve(ctx context.Context, id string, docs map[string]Docume
 				current = &File{Type: "file", Mode: d.Mode, Data: append([]byte(nil), d.Data...), Hash: hash(d.Data), DocumentRevision: d.Revision}
 			}
 		}
-		if !equal(current, ch.Before) {
-			if current == nil || ch.Before == nil || ch.After == nil || current.Mode != ch.Before.Mode || ch.After.Mode != ch.Before.Mode {
-				return PlanDelta{}, &Conflict{ch.Path, ch.Before, current, ch.After}
+		switch {
+		case equal(current, ch.After):
+			continue // the project already has this change
+		case ch.Before.link() || ch.After.link() || current.link():
+			// Local History keeps text and folders, so it could not undo this.
+			p.Links = append(p.Links, ch.Path)
+			continue
+		case equal(current, ch.Before) || slices.Contains(replace, ch.Path):
+		default:
+			merged, ok := mergeFile(ch, current)
+			if !ok {
+				conflict.Paths = append(conflict.Paths, ch.Path)
+				continue
 			}
-			result, e := MergeTextBytes(ch.Before.Data, ch.After.Data, current.Data)
-			if e != nil {
-				return PlanDelta{}, fmt.Errorf("%w: %v", &Conflict{ch.Path, ch.Before, current, ch.After}, e)
-			}
-			f := clone(*ch.After)
-			f.Data = result
-			f.Hash = hash(result)
-			p.Changes[i].After = &f
+			ch.After = merged
 		}
-		p.Changes[i].Before = current
+		ch.Before = current
+		p.Changes = append(p.Changes, ch)
+	}
+	if len(conflict.Paths) > 0 {
+		return PlanDelta{}, &conflict
 	}
 	p.Digest = planDigest(p)
 	return p, nil
+}
+
+func mergeFile(ch Change, current *File) (*File, bool) {
+	if current == nil || ch.Before == nil || ch.After == nil || current.Mode != ch.Before.Mode || ch.After.Mode != ch.Before.Mode {
+		return nil, false
+	}
+	result, err := MergeTextBytes(ch.Before.Data, ch.After.Data, current.Data)
+	if err != nil {
+		return nil, false
+	}
+	f := clone(*ch.After)
+	f.Data, f.Hash = result, hash(result)
+	return &f, true
 }
 
 // DestinationFile captures actual disk bytes (never accepted document text).

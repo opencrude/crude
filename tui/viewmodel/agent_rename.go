@@ -77,7 +77,7 @@ func (m *App) applyAgentRename(msg agentRenamedMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.Feedback.NotifyErrorDetail("Could not confirm the rename. Check the agent name.", usertext.Detail(msg.err))
+		m.Feedback.NotifyErrorDetail(usertext.ReasonOr(msg.err, "Could not confirm the rename. Check the agent name."), usertext.Detail(msg.err))
 	}
 	// Only the ordered workspace and registry publications change the name.
 }

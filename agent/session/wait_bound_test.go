@@ -85,6 +85,39 @@ func TestHumanMessagePromotesBlockingCommandAtOnce(t *testing.T) {
 	}
 }
 
+// A command that is almost done gives its result, not a handle: a model that
+// got a handle for it stopped its work because it did not find the output.
+func TestBriefCommandFinishesBeforeHumanMessage(t *testing.T) {
+	setPromotionThreshold(t, time.Minute)
+	s, store, recipient, _ := collaborationContractFixture(t)
+	mgr, lg := promotionTestManager(t)
+	run, err := store.StartRun(t.Context(), collaboration.StartRunRequest{
+		AgentID: recipient.ID, RuntimeEpoch: recipient.RuntimeEpoch, Origin: collaboration.OriginHuman,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Publish(t.Context(), collaboration.PublishRequest{
+		SenderID: "human", Origin: collaboration.OriginHuman, Kind: collaboration.EventHumanSteering, RunID: run.ID,
+		IdempotencyKey: "steer-brief", RecipientIDs: []string{recipient.ID}, Body: "Read this next.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	uc, err := mgr.StartUntracked(promotionHelperCommand("brief"), t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observe, stop := context.WithCancel(t.Context())
+	defer stop()
+	result, err := awaitCommandWithPromotion(t.Context(), mgr, uc, lg, "", s.humanInputWake(observe, recipient.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.Content, "brief helper output") || strings.Contains(result.Content, "promoted") {
+		t.Fatalf("a brief command went to the background: %s", result.Content)
+	}
+}
+
 // Peer traffic does not cut short a command: only a waiting human does.
 func TestPeerNoteDoesNotPromoteBlockingCommand(t *testing.T) {
 	setPromotionThreshold(t, 400*time.Millisecond)

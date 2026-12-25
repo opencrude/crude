@@ -39,7 +39,7 @@ func Outcome(r command.Result) (conversation.PlanEvidenceStatus, string) {
 		return conversation.PlanEvidenceInterrupted, "The command was stopped or timed out."
 	case r.Uncertain || r.ExitCode == nil || *r.ExitCode < 0:
 		return conversation.PlanEvidenceInconclusive, "No confirmed process exit code was recorded."
-	case r.OutputDescriptor.Status == command.Failed && *r.ExitCode != 0:
+	case (r.OutputDescriptor.Status == command.Failed || r.OutputDescriptor.Status == command.Completed) && *r.ExitCode != 0:
 		return conversation.PlanEvidenceFailed, "The command exited with a nonzero code."
 	case r.OutputDescriptor.Status == command.Completed && *r.ExitCode == 0 && r.Error == "":
 		return conversation.PlanEvidencePassed, "The command exited with code 0."

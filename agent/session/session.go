@@ -26,7 +26,6 @@ import (
 	"crude/internal/clipboard"
 	"crude/internal/logger"
 	"crude/internal/retry"
-	"crude/text/jsonrepair"
 	"crude/text/unidiff"
 	captypes "crude/types/capability"
 	"crude/types/control"
@@ -92,9 +91,6 @@ type Session struct {
 	// boost recall of memories scoped to the same paths.
 	touchedFiles map[string]struct{}
 	touchedMu    sync.Mutex
-
-	// Previous-session context is considered only on the first human turn.
-	prevContextInjected atomic.Bool
 
 	// memoryJobs serializes background memory work (extraction, summary,
 	// consolidation) for this session.
@@ -466,7 +462,6 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 	provider.SetLogger(lg)
 	websearch.SetLogger(lg)
 	clipboard.SetLogger(lg)
-	jsonrepair.SetLogger(lg)
 	unidiff.SetLogger(lg)
 	fileio.SetSafetyLogger(lg)
 
@@ -722,7 +717,9 @@ func (s *Session) finishClose() {
 	}
 	finishPhase("saved_session")
 
-	if s.tempDir != "" {
+	// The next run of this session continues from what it put there. The
+	// workspace removes the folder when nobody came back for it.
+	if s.tempDir != "" && !hasMsgs {
 		_ = os.RemoveAll(s.tempDir)
 	}
 	finishPhase("temporary_files")

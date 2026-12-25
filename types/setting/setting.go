@@ -585,9 +585,8 @@ const (
 // ("on"/"off"/"" = inherit-or-default) follow the TurnLogsEnabled style so
 // the sparse workspace-override diffing works unchanged.
 type Memory struct {
-	Ranker MemoryRanker `json:"ranker,omitzero"`
-	// AutoRecall injects relevant memories into the system prompt each
-	// turn. Default on.
+	// AutoRecall gives agents the saved memories that their task needs.
+	// Default on.
 	AutoRecall string `json:"auto_recall,omitempty"`
 	// AutoExtract runs background LLM extraction of durable memories from
 	// finished turns. Default on.

@@ -28,7 +28,15 @@ func TestStandingMemoriesReachUnrelatedTasksAndSurviveCompaction(t *testing.T) {
 	remember(memory.KindFact, "The lab has two screens", "The lab computer has two screens.")
 
 	var choices, asked atomic.Int32
-	answer := func(ids ...string) string { raw, _ := json.Marshal(ids); return string(raw) }
+	const rule = "When you meet another failing test, fix it too."
+	answer := func(ids ...string) string {
+		var choice []map[string]string
+		for _, id := range ids {
+			choice = append(choice, map[string]string{"id": id, "rule": rule})
+		}
+		raw, _ := json.Marshal(choice)
+		return string(raw)
+	}
 	chosen := answer("mem-invented", habit.ID, habit.ID)
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
@@ -66,7 +74,7 @@ func TestStandingMemoriesReachUnrelatedTasksAndSurviveCompaction(t *testing.T) {
 	task.InternalID, task.Origin = "task", provider.OriginHuman
 	notices := s.standingMemoryNotices(t.Context())
 	first := notices([]provider.ChatMessage{task})
-	if len(first) != 1 || !strings.Contains(first[0].ContentString(), habit.Content) || strings.Contains(first[0].ContentString(), topical.Content) {
+	if len(first) != 1 || strings.Count(first[0].ContentString(), rule) != 1 || !strings.Contains(first[0].ContentString(), habit.ID) || strings.Contains(first[0].ContentString(), topical.ID) {
 		t.Fatalf("the task started without the habit: %+v", first)
 	}
 	active := append([]provider.ChatMessage{task}, first...)
@@ -87,7 +95,7 @@ func TestStandingMemoriesReachUnrelatedTasksAndSurviveCompaction(t *testing.T) {
 	}
 	checkpoint := provider.NewTextMessage("user", "Checkpoint of the work.")
 	checkpoint.InternalID, checkpoint.Origin = "checkpoint", provider.OriginRuntimeContext
-	if after := notices([]provider.ChatMessage{checkpoint, reply}); len(after) != 1 || !strings.Contains(after[0].ContentString(), habit.Content) {
+	if after := notices([]provider.ChatMessage{checkpoint, reply}); len(after) != 1 || !strings.Contains(after[0].ContentString(), habit.ID) {
 		t.Fatal("a compaction in the middle of a run lost the habit")
 	}
 
@@ -106,7 +114,7 @@ func TestStandingMemoriesReachUnrelatedTasksAndSurviveCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := s.standingMemoryNotices(t.Context())([]provider.ChatMessage{task})
-	if len(fresh) != 1 || strings.Contains(fresh[0].ContentString(), habit.Content) || !strings.Contains(fresh[0].ContentString(), short.Content) {
+	if len(fresh) != 1 || strings.Contains(fresh[0].ContentString(), habit.ID) || !strings.Contains(fresh[0].ContentString(), short.ID) {
 		t.Fatalf("a forgotten memory came back: %+v", fresh)
 	}
 	s.memoryJobs.apply(false)

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"crude/agent/memory"
 	"crude/agent/plan"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
@@ -115,14 +114,6 @@ func TestPreparedInputEnrichmentReachesLocallyAdmittedRequestExactlyOnce(t *test
 	}
 	t.Cleanup(s.Close)
 	s.SetWorkDir(project)
-	store := newTestMemoryStore(t)
-	s.SetMemoryStore(store)
-	if _, err := store.Remember(t.Context(), memory.Record{Kind: "convention", Title: "Selection verification", Content: "retained recall datum", Source: memory.SourceTool}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SaveSessionSummary(t.Context(), memory.SessionSummary{SessionID: "prior", Title: "Selection verification", Outcome: "in-progress", Summary: "retained prior-session datum"}); err != nil {
-		t.Fatal(err)
-	}
 	plans, err := s.planStore()
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +200,7 @@ func TestPreparedInputEnrichmentReachesLocallyAdmittedRequestExactlyOnce(t *test
 			}
 		}
 		if message.InternalID == input.InternalID+"-context" {
-			for _, want := range []string{"retained plan datum", "retained recall datum", "retained prior-session datum", "selected-runtime"} {
+			for _, want := range []string{"retained plan datum", "selected-runtime"} {
 				if !strings.Contains(message.ContentString(), want) {
 					t.Fatalf("locally admitted enrichment omitted %q: %s", want, message.ContentString())
 				}
@@ -276,7 +267,7 @@ func TestPreparedInputEnrichmentReachesLocallyAdmittedRequestExactlyOnce(t *test
 }
 
 func TestSelectedReferencePreparationFailurePreservesInputWithoutEffects(t *testing.T) {
-	for _, failure := range []string{"missing", "inactive", "foreign", "unreadable", "unsupported-kind", "unsupported-model", "explicit-empty-model", "unsupported-protocol", "reference-load", "closed-memory", "unreadable-summaries"} {
+	for _, failure := range []string{"missing", "inactive", "foreign", "unreadable", "unsupported-kind", "unsupported-model", "explicit-empty-model", "unsupported-protocol", "reference-load"} {
 		t.Run(failure, func(t *testing.T) {
 			var calls atomic.Int32
 			server := providersim.New(t)
@@ -310,17 +301,6 @@ func TestSelectedReferencePreparationFailurePreservesInputWithoutEffects(t *test
 			}
 			t.Cleanup(s.Close)
 			s.SetWorkDir(project)
-			if failure == "closed-memory" || failure == "unreadable-summaries" {
-				store := newTestMemoryStore(t)
-				s.SetMemoryStore(store)
-				if failure == "closed-memory" {
-					if err := store.DB().Close(); err != nil {
-						t.Fatal(err)
-					}
-				} else if _, err := store.DB().Exec(`ALTER TABLE memory_session_summaries RENAME TO unavailable_summaries`); err != nil {
-					t.Fatal(err)
-				}
-			}
 			path := filepath.Join(project, "selected.png")
 			if err := os.WriteFile(path, mediaPNG.content, 0o600); err != nil {
 				t.Fatal(err)
@@ -397,18 +377,10 @@ func TestSelectedReferencePreparationFailurePreservesInputWithoutEffects(t *test
 				action = "Choose an account"
 			case "reference-load":
 				action = "Check workspace storage"
-			case "closed-memory", "unreadable-summaries":
-				action = "Turn off Memory in Session Settings"
 			}
 			if status.Summary != "Crude could not prepare the message" || status.Detail == "" ||
 				!strings.Contains(status.Action, action) || len(server.Requests()) != 0 {
 				t.Fatalf("preparation was not actionable/fail-closed: %+v requests=%d", status, len(server.Requests()))
-			}
-			if failure == "closed-memory" && !strings.Contains(status.Detail, "recall workspace memory") {
-				t.Fatalf("closed memory did not fail at enabled recall: %+v", status)
-			}
-			if failure == "unreadable-summaries" && !strings.Contains(status.Detail, "load previous session summaries") {
-				t.Fatalf("unreadable summaries did not fail at continuity preparation: %+v", status)
 			}
 			checkpoint, found, err := sessiondb.LoadRecoveryCheckpoint(s.db, s.sessionID, o.ID)
 			if err != nil || !found || !checkpoint.InputAdmitted || !reflect.DeepEqual(checkpoint.PendingInput, input) {
@@ -421,7 +393,7 @@ func TestSelectedReferencePreparationFailurePreservesInputWithoutEffects(t *test
 				}
 			}
 			switch failure {
-			case "unsupported-model", "explicit-empty-model", "unsupported-protocol", "closed-memory", "unreadable-summaries":
+			case "unsupported-model", "explicit-empty-model", "unsupported-protocol":
 				if captured.InternalID == "" || captured.EffectiveVisibility() != provider.VisibilityContextOnly {
 					t.Fatal("later preparation failure discarded the captured selected preimage")
 				}
@@ -431,11 +403,6 @@ func TestSelectedReferencePreparationFailurePreservesInputWithoutEffects(t *test
 			}
 			if failure == "reference-load" {
 				if _, err := s.db.Exec(`ALTER TABLE unavailable_references RENAME TO prompt_references`); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if failure == "unreadable-summaries" {
-				if _, err := s.MemoryStore().DB().Exec(`ALTER TABLE unavailable_summaries RENAME TO memory_session_summaries`); err != nil {
 					t.Fatal(err)
 				}
 			}

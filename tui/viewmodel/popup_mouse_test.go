@@ -399,11 +399,11 @@ func TestFocusRestoration_ChainedPopups(t *testing.T) {
 
 	// Open popup A.
 	popA := ui.NewPopupContent([]string{"╭─╮", "│ │", "╰─╯"})
-	fwA := wm.NewFloatingWindow("context-menu", "", popA, 3, 3,
+	fwA := wm.NewFloatingWindow("text-prompt", "", popA, 3, 3,
 		wm.WithDecoration(false),
 		wm.WithFocusable(true),
 	)
-	app.overlayHost.Open(ui.OverlayContextMenu, fwA, ui.PopoverPolicy(true), nil)
+	app.overlayHost.Open(ui.OverlayTextPrompt, fwA, ui.PopoverPolicy(true), nil)
 
 	// Open popup B on top.
 	popB := ui.NewPopupContent([]string{"╭─╮", "│ │", "╰─╯"})
@@ -420,12 +420,12 @@ func TestFocusRestoration_ChainedPopups(t *testing.T) {
 
 	// Close B. WM.Focused reverts to A.
 	app.overlayHost.Close(ui.OverlayFindReplace)
-	if app.windowManager.Focused() == nil || app.windowManager.Focused().ID != "context-menu" {
+	if app.windowManager.Focused() == nil || app.windowManager.Focused().ID != "text-prompt" {
 		t.Fatalf("after closing B, focus should revert to A, got %v", app.windowManager.Focused())
 	}
 
 	// Close A. No popup focused. focusTarget returns FocusEditor.
-	app.overlayHost.Close(ui.OverlayContextMenu)
+	app.overlayHost.Close(ui.OverlayTextPrompt)
 	postTarget := app.focusTarget()
 	if postTarget != FocusEditor {
 		t.Fatalf("after closing all popups, focus should be FocusEditor, got %v", postTarget)
