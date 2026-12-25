@@ -72,8 +72,8 @@ func TestRuntimeDiagnosticsPagesPrivacyAndOwner(t *testing.T) {
 	if _, err = r.InspectDiagnostics(t.Context(), store, coreprotocol.Owner{ClientID: caller.Owner.ClientID, Epoch: caller.Owner.Epoch + 1}, "", inspect.Request{}); err == nil {
 		t.Fatal("stale caller admitted")
 	}
-	if _, err = r.InspectDiagnostics(t.Context(), store, caller.Owner, "", inspect.Request{Limit: 65}); err == nil {
-		t.Fatal("oversize page admitted")
+	if p, err = r.InspectDiagnostics(t.Context(), store, caller.Owner, "", inspect.Request{Limit: 65}); err != nil || p.Returned > inspect.MaxLimit {
+		t.Fatal("a page is not bounded", p.Returned, err)
 	}
 	if _, err = r.InspectDiagnostics(t.Context(), store, caller.Owner, "foreign", inspect.Request{}); err == nil {
 		t.Fatal("foreign workspace admitted")

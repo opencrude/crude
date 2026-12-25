@@ -55,6 +55,9 @@ func updateCodexPlan(ctx context.Context, store *plan.Store, sessionID string, p
 		if strings.TrimSpace(step.Step) == "" {
 			return tools.ToolResult{}, fmt.Errorf("plan step must not be empty")
 		}
+		if step.Status == "" {
+			step.Status = plan.StepPending
+		}
 		if !step.Status.Valid() {
 			return tools.ToolResult{}, fmt.Errorf("invalid plan step status %q", step.Status)
 		}

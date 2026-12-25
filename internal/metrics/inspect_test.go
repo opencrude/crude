@@ -154,7 +154,7 @@ func TestInspectStrictSelectorsAndContinuationBinding(t *testing.T) {
 	_ = fixedClock(t, time.Unix(11_000_000, 0))
 	NewCounter(Meta{Name: "inspect.binding"}).Inc()
 	var store inspect.Store
-	for _, query := range []InspectQuery{{Seconds: -1}, {Seconds: 301}, {Points: -1}, {Points: 61}, {Page: inspect.Request{View: "bogus"}}, {Page: inspect.Request{View: "history"}}, {Page: inspect.Request{Offset: -1}}, {Page: inspect.Request{Limit: 65}}} {
+	for _, query := range []InspectQuery{{Seconds: -1}, {Seconds: 301}, {Points: -1}, {Points: 61}, {Page: inspect.Request{View: "bogus"}}, {Page: inspect.Request{View: "history"}}, {Page: inspect.Request{Offset: -1}}} {
 		if _, err := Inspect(t.Context(), &store, "owner", query); err == nil {
 			t.Fatalf("invalid query accepted: %+v", query)
 		}
@@ -307,8 +307,8 @@ func TestInspectMaximumHistoryPointsAndIndivisibleRecord(t *testing.T) {
 	oversized := NewCounter(Meta{Name: "inspect.oversized", Help: strings.Repeat("<雪", 10000)})
 	oversized.Inc()
 	t.Cleanup(func() { reg.mu.Lock(); oversized.meta.Help = ""; reg.mu.Unlock() })
-	_, err := Inspect(t.Context(), &store, "owner", InspectQuery{Page: inspect.Request{View: "series", Filter: "inspect.oversized"}})
-	if err == nil || !strings.Contains(err.Error(), "record") {
-		t.Fatal("indivisible oversize record missing actionable failure", err)
+	page, err := Inspect(t.Context(), &store, "owner", InspectQuery{Page: inspect.Request{View: "series", Filter: "inspect.oversized"}})
+	if err != nil || page.Returned != 1 || !strings.Contains(string(page.Records[0].Value), `"cut":true`) {
+		t.Fatal("a record larger than every page was not cut and marked", page.Returned, err)
 	}
 }

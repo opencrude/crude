@@ -17,7 +17,7 @@ func TestDiscoveryIsBoundedAndExactForEveryCommand(t *testing.T) {
 		peak = max(peak, len(raw))
 		total += len(raw)
 		var page []struct {
-			control.Descriptor
+			ID   string `json:"id"`
 			Next *struct {
 				Offset int `json:"offset"`
 			} `json:"next"`
@@ -32,8 +32,11 @@ func TestDiscoveryIsBoundedAndExactForEveryCommand(t *testing.T) {
 			}
 			offset++
 			exact, err := discoveryJSON(control.CatalogMatches(d.ID), d.ID, 0)
-			var detail []control.Descriptor
-			if err != nil || json.Unmarshal(exact, &detail) != nil || len(detail) != 1 || detail[0].ID != d.ID || string(detail[0].Input.Document) != string(d.Input.Document) {
+			var detail []struct {
+				ID    string          `json:"id"`
+				Input json.RawMessage `json:"input"`
+			}
+			if err != nil || json.Unmarshal(exact, &detail) != nil || len(detail) != 1 || detail[0].ID != d.ID || string(detail[0].Input) != string(d.Input.Document) {
 				t.Errorf("cannot drill into %s", d.ID)
 			}
 		}

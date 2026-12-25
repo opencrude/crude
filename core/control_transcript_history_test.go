@@ -71,6 +71,15 @@ func TestTranscriptHistoryReadsOnlyTheCallersOwnTranscript(t *testing.T) {
 	if len(page.Records) != 1 || !strings.Contains(string(page.Records[0].Value), "tab order = [b a]") {
 		t.Fatalf("own transcript read = %+v", page)
 	}
+	var pages inspect.Store
+	filtered, err := inspectTranscriptHistory(ctx, &pages, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Page: inspect.Request{Filter: "TestHubTabs", MaxBytes: 1024}})
+	if err != nil || len(filtered.Records) != 1 {
+		t.Fatalf("page.filter did not search: %+v %v", filtered, err)
+	}
+	again, err := inspectTranscriptHistory(ctx, &pages, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Query: "tab order", Page: inspect.Request{SnapshotID: filtered.SnapshotID, Filter: "absent"}})
+	if err != nil || len(again.Records) != 0 {
+		t.Fatalf("a query with the page of an earlier one: %+v %v", again, err)
+	}
 	if _, err := inspectTranscriptHistory(ctx, &inspect.Store{}, "fixture-owner", store, dir, transcriptHistoryQuery{AgentID: owner.ID, Query: "x", MessageID: 1}); err == nil {
 		t.Fatal("a query and an exact message were accepted together")
 	}
