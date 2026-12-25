@@ -57,7 +57,10 @@ func startMarkdownFile(t *testing.T, app *App, root, name, text string) (*markdo
 // pumpMarkdown delivers finished renderings and pictures through Update until done.
 func pumpMarkdown(t *testing.T, app *App, sink markdownSink, done func() bool) {
 	t.Helper()
-	deadline := time.After(10 * time.Second)
+	// The deadline finds a rendering that never arrives; it is not a speed
+	// limit. The first picture compiles the SVG engine, which takes about ten
+	// seconds under the race detector.
+	deadline := time.After(time.Minute)
 	for !done() {
 		select {
 		case msg := <-sink:
