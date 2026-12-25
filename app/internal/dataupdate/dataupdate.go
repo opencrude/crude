@@ -18,8 +18,10 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/internal/buildinfo"
+	"crude/internal/damagedsession"
 	"crude/internal/dataformat"
 	"crude/internal/fileuri"
+	"crude/internal/sqlitedriver"
 )
 
 // Store is one kind of saved database and every place under the data
@@ -27,6 +29,7 @@ import (
 // restored. Each format owns its versions and steps; this list owns where the
 // files are.
 type Store struct {
+	Session  bool   // standalone session and subagent databases only
 	Name     string // user words
 	Format   dataformat.Format
 	Patterns []string
@@ -177,19 +180,41 @@ func surveyData(ctx context.Context, dataDir string, stores []Store) ([]dataFile
 
 // dataUpdatePlan is what one update run does.
 type dataUpdatePlan struct {
-	work        []dataFile // files to update, in order
-	newer       []dataFile
-	unreadable  []dataFile
-	unsupported []dataFile
-	backupBytes int64
-	largest     int64
+	damage       damagedsession.Set
+	damagedFiles []dataFile
+	work         []dataFile // files to update, in order
+	newer        []dataFile
+	unreadable   []dataFile
+	unsupported  []dataFile
+	backupBytes  int64
+	largest      int64
+}
+
+func corruptDatabase(err error) bool {
+	const (
+		sqliteCorrupt = 11
+		sqliteNotADB  = 26
+	)
+	code, ok := sqlitedriver.ErrorCode(err)
+	return ok && (code&0xff == sqliteCorrupt || code&0xff == sqliteNotADB)
 }
 
 func planDataUpdate(files []dataFile, stores []Store) dataUpdatePlan {
 	var plan dataUpdatePlan
+	// Classify all families before offering any member for migration. Only
+	// positive SQLite damage or an empty session is local. Access and I/O
+	// errors, links, newer versions and unknown schemas still stop admission.
+	for _, f := range files {
+		if stores[f.store].Session && ((f.err == nil && f.found.Empty) || corruptDatabase(f.err)) {
+			plan.damagedFiles = append(plan.damagedFiles, f)
+			plan.damage.Add(f.path)
+		}
+	}
 	for _, f := range files {
 		store := stores[f.store]
 		switch {
+		case f.err != nil && store.Session && corruptDatabase(f.err):
+			continue
 		case f.err != nil:
 			plan.unreadable = append(plan.unreadable, f)
 		case f.found.Version > store.current():
@@ -197,6 +222,8 @@ func planDataUpdate(files []dataFile, stores []Store) dataUpdatePlan {
 		case f.found.Empty:
 		case f.found.Version < 1:
 			plan.unsupported = append(plan.unsupported, f)
+		case store.Session && plan.damage.Contains(f.path):
+			continue
 		case store.pending(f.found):
 			plan.work = append(plan.work, f)
 			plan.backupBytes += f.size
@@ -237,6 +264,7 @@ type Progress interface {
 
 // Runner runs the data update of one core start.
 type Runner struct {
+	Damage   damagedsession.Set // output of the last successful survey
 	DataDir  string
 	Stores   []Store
 	Progress Progress
@@ -331,6 +359,14 @@ func (r *Runner) Run(ctx context.Context) (coreprotocol.DataUpdate, error) {
 					continue
 				}
 			}
+		}
+		r.Damage = plan.damage
+		for _, f := range plan.damagedFiles {
+			detail := "empty session database"
+			if f.err != nil {
+				detail = problemDetail(f.err)
+			}
+			r.Log("WARN", "damaged_session", "file", f.rel, "error", detail)
 		}
 		return r.apply(ctx, status, plan)
 	}

@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 
-	"crude/agent/prompt"
 	"crude/agent/provider"
 )
 
@@ -59,12 +58,6 @@ CREATE TABLE IF NOT EXISTS root_archive_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_root_archive_entry_identity ON root_archive_entries(internal_id, session_id);
 CREATE INDEX IF NOT EXISTS idx_root_archive_reviews ON root_archive_entries(session_id, review_kind, position);
-CREATE TABLE IF NOT EXISTS root_archive_memories (
-    session_id TEXT NOT NULL REFERENCES root_archive_heads(session_id) ON UPDATE CASCADE ON DELETE CASCADE,
-    memory_id TEXT NOT NULL,
-    revision INTEGER NOT NULL,
-    PRIMARY KEY (session_id, memory_id, revision)
-);
 CREATE TRIGGER IF NOT EXISTS root_archive_identity_changed
 AFTER UPDATE OF message_json, created_at ON immutable_message_identities
 WHEN EXISTS (SELECT 1 FROM root_archive_entries e WHERE e.session_id=OLD.session_id AND e.internal_id=OLD.internal_id)
@@ -233,12 +226,6 @@ func advanceArchiveTx(tx *sql.Tx, sessionID string, revision uint64, advance *Ar
 			sessionID, head.Count, id, archiveReviewKind(message)); err != nil {
 			return ArchiveHead{}, err
 		}
-		if err := recordArchiveMemories(func(query string, args ...any) error {
-			_, err := tx.Exec(query, args...)
-			return err
-		}, sessionID, message); err != nil {
-			return ArchiveHead{}, err
-		}
 		if err := recordArchiveReasoningTx(tx, sessionID, message); err != nil {
 			return ArchiveHead{}, err
 		}
@@ -266,29 +253,6 @@ func advanceArchiveTx(tx *sql.Tx, sessionID string, revision uint64, advance *Ar
 	}
 	_, err = tx.Exec(`UPDATE root_archive_heads SET count=?,revision=?,last_id=?,visible_through=? WHERE session_id=?`, head.Count, head.Revision, head.LastID, head.VisibleThrough, sessionID)
 	return head, err
-}
-
-func recordArchiveMemories(execute func(string, ...any) error, sessionID string, message provider.ChatMessage) error {
-	if message.EffectiveOrigin() != provider.OriginRuntimeContext || message.EffectiveVisibility() != provider.VisibilityContextOnly || !message.Content.IsText() {
-		return nil
-	}
-	_, memories := prompt.ReadWorkspaceMemory(message.ContentString())
-	for _, item := range memories {
-		if err := execute(`INSERT INTO root_archive_memories(session_id,memory_id,revision) VALUES(?,?,?) ON CONFLICT DO NOTHING`,
-			sessionID, item.ID, item.Revision); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ArchiveSawMemory checks a candidate revision without enumerating archived
-// exposures. It is the persisted half of the session's recall exclusion set.
-func ArchiveSawMemory(db *sql.DB, sessionID, id string, revision int64) (bool, error) {
-	var found bool
-	err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM root_archive_memories WHERE session_id=? AND memory_id=? AND revision=?)`,
-		sessionID, id, revision).Scan(&found)
-	return found, err
 }
 
 // LoadAcceptedArchiveMessage reads one exact archived identity, such as a

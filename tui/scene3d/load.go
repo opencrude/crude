@@ -9,10 +9,11 @@ import (
 )
 
 // Supported reports whether name has the extension of a 3D file that Load
-// reads: .obj, .stl, .ply, .off, .gltf or .glb.
+// reads: a mesh (.obj, .stl, .ply, .off, .gltf, .glb, .3mf) or a point cloud
+// (.ply, .pcd, .xyz, .xyzrgb, .pts, .las).
 func Supported(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
-	case ".obj", ".stl", ".ply", ".off", ".gltf", ".glb":
+	case ".obj", ".stl", ".ply", ".off", ".gltf", ".glb", ".3mf", ".pcd", ".xyz", ".xyzrgb", ".pts", ".las":
 		return true
 	}
 	return false
@@ -62,6 +63,14 @@ func load(name string, data []byte, read ReadResource, file bool) (*Scene, error
 		s, err = loadGLTF(data, read, file)
 	case bytes.HasPrefix(data, []byte("ply\n")) || bytes.HasPrefix(data, []byte("ply\r\n")):
 		s, err = loadPLY(data)
+	case ext == ".pcd":
+		s, err = loadPCD(data)
+	case ext == ".las":
+		s, err = loadLAS(data)
+	case ext == ".3mf":
+		s, err = load3MF(data)
+	case ext == ".xyz" || ext == ".xyzrgb" || ext == ".pts":
+		s, err = loadXYZ(data)
 	case offHeader(head):
 		s, err = loadOFF(data)
 	case binarySTLSize(data):

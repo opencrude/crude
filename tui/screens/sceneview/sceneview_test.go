@@ -124,7 +124,7 @@ func TestDragOrbitsAndRequestsMotionThenFullDetail(t *testing.T) {
 	host.Handle(tea.MouseClickMsg{X: 10, Y: 10, Button: tea.MouseLeft})
 	host.Handle(tea.MouseMotionMsg{X: 14, Y: 12, Button: tea.MouseLeft})
 	after := s.Camera()
-	if after.Yaw == before.Yaw || after.Pitch == before.Pitch || after.Target != before.Target {
+	if after.Back == before.Back || after.Target != before.Target {
 		t.Fatalf("left drag did not orbit: %+v -> %+v", before, after)
 	}
 	if s.generation != gen+1 {
@@ -152,7 +152,7 @@ func TestDragOrbitsAndRequestsMotionThenFullDetail(t *testing.T) {
 	cam := s.Camera()
 	host.Handle(tea.MouseClickMsg{X: 18, Y: 10, Button: tea.MouseMiddle})
 	host.Handle(tea.MouseReleaseMsg{X: 11, Y: 10, Button: tea.MouseMiddle})
-	if s.Camera().Target == cam.Target || s.Camera().Yaw != cam.Yaw || host.HasPointerCapture() {
+	if s.Camera().Target == cam.Target || s.Camera().Back != cam.Back || host.HasPointerCapture() {
 		t.Fatal("horizontal pan lost its release position")
 	}
 	// Right drag and Shift+left drag pan.
@@ -161,9 +161,38 @@ func TestDragOrbitsAndRequestsMotionThenFullDetail(t *testing.T) {
 		host.Handle(click)
 		host.Handle(tea.MouseMotionMsg{X: 15, Y: 10})
 		host.Handle(tea.MouseReleaseMsg{X: 15, Y: 10, Button: click.Button})
-		if got := s.Camera(); got.Target == cam.Target || got.Yaw != cam.Yaw {
+		if got := s.Camera(); got.Target == cam.Target || got.Back != cam.Back {
 			t.Fatalf("%v drag did not pan", click)
 		}
+	}
+}
+
+// Drags in one direction carry the model over its top and around, and
+// Ctrl+drag turns the picture with the pointer.
+func TestDragTurnsTheModelOverItsTop(t *testing.T) {
+	s, host, _ := mount(t, 45, 21)
+	s.SetScene(cube())
+	first := s.Camera()
+	drag := func(x0, y0, x1, y1 int, mod tea.KeyMod) {
+		host.Handle(tea.MouseClickMsg{X: x0, Y: y0, Button: tea.MouseLeft, Mod: mod})
+		host.Handle(tea.MouseMotionMsg{X: x1, Y: y1, Button: tea.MouseLeft, Mod: mod})
+		host.Handle(tea.MouseReleaseMsg{X: x1, Y: y1, Button: tea.MouseLeft, Mod: mod})
+	}
+	over := false
+	for range 12 {
+		drag(20, 6, 20, 12, 0)
+		over = over || s.Camera().Top.Dot(first.Up) < -.5
+	}
+	if !over {
+		t.Fatal("vertical drags stopped at the top of the model")
+	}
+	key(host, '0')
+	// From the right of the middle to below it: a quarter turn clockwise.
+	middle := s.viewport.X + s.viewport.W/2
+	drag(middle+8, s.viewport.Y+s.viewport.H/2, middle, s.viewport.Y+s.viewport.H/2+6, tea.ModCtrl)
+	turned := s.Camera()
+	if turned.Back != first.Back || turned.Top.Dot(first.Top.Cross(first.Back)) > -.9 {
+		t.Fatalf("Ctrl+drag did not turn the picture clockwise: %+v -> %+v", first, turned)
 	}
 }
 
@@ -233,11 +262,13 @@ func TestKeyboardBindings(t *testing.T) {
 		msg   tea.KeyPressMsg
 		check func(before, after scene3d.Camera) bool
 	}{
-		{tea.KeyPressMsg{Code: tea.KeyLeft}, func(b, a scene3d.Camera) bool { return a.Yaw != b.Yaw }},
-		{tea.KeyPressMsg{Code: 'l', Text: "l"}, func(b, a scene3d.Camera) bool { return a.Yaw != b.Yaw }},
-		{tea.KeyPressMsg{Code: tea.KeyUp}, func(b, a scene3d.Camera) bool { return a.Pitch > b.Pitch }},
-		{tea.KeyPressMsg{Code: 'j', Text: "j"}, func(b, a scene3d.Camera) bool { return a.Pitch < b.Pitch }},
-		{tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift}, func(b, a scene3d.Camera) bool { return a.Target != b.Target && a.Yaw == b.Yaw }},
+		{tea.KeyPressMsg{Code: tea.KeyLeft}, func(b, a scene3d.Camera) bool { return a.Back != b.Back }},
+		{tea.KeyPressMsg{Code: 'l', Text: "l"}, func(b, a scene3d.Camera) bool { return a.Back != b.Back }},
+		{tea.KeyPressMsg{Code: tea.KeyUp}, func(b, a scene3d.Camera) bool { return a.Back.Dot(b.Top) > 0 }},
+		{tea.KeyPressMsg{Code: 'j', Text: "j"}, func(b, a scene3d.Camera) bool { return a.Back.Dot(b.Top) < 0 }},
+		{tea.KeyPressMsg{Code: '.', Text: "."}, func(b, a scene3d.Camera) bool { return a.Back == b.Back && a.Top != b.Top }},
+		{tea.KeyPressMsg{Code: ',', Text: ","}, func(b, a scene3d.Camera) bool { return a.Back == b.Back && a.Top != b.Top }},
+		{tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift}, func(b, a scene3d.Camera) bool { return a.Target != b.Target && a.Back == b.Back }},
 		{tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModShift}, func(b, a scene3d.Camera) bool { return a.Target != b.Target }},
 		{tea.KeyPressMsg{Code: '+', Text: "+"}, func(b, a scene3d.Camera) bool { return a.Distance < b.Distance }},
 		{tea.KeyPressMsg{Code: '-', Text: "-"}, func(b, a scene3d.Camera) bool { return a.Distance > b.Distance }},
@@ -314,7 +345,7 @@ func TestToolbarButtonsAndFocus(t *testing.T) {
 	host.Focus(s.buttons[1].ID())
 	before := s.Camera()
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyLeft})
-	if s.Camera().Yaw == before.Yaw {
+	if s.Camera().Back == before.Back {
 		t.Fatal("view keys do not work while a toolbar button has focus")
 	}
 	if sem := s.Semantics(); sem.Label != "3D scene" || !strings.Contains(sem.Description, "Drag") {
@@ -552,7 +583,7 @@ func TestReplaceSceneKeepsTheViewAndThePictureUntilTheNewFrame(t *testing.T) {
 	if s.Scene() != bigger || s.shown != shown {
 		t.Fatal("the new scene did not keep the old picture until its first frame")
 	}
-	if got := s.Camera(); got.Target != view.Target || got.Distance != view.Distance || got.Yaw != view.Yaw || got.Pitch != view.Pitch {
+	if got := s.Camera(); got.Target != view.Target || got.Distance != view.Distance || got.Back != view.Back || got.Top != view.Top {
 		t.Fatalf("the view changed: %+v -> %+v", view, got)
 	}
 	if strings.Contains(s.Status(), "cone") {

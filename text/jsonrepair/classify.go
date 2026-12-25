@@ -24,37 +24,9 @@ func atEndOfNumber(text *[]rune, i *int) bool {
 }
 
 // repairNumberEndingWithNumericSymbol repairs numbers cut off at the end.
-func repairNumberEndingWithNumericSymbol(text *[]rune, start int, i *int, output *strings.Builder) {
-	output.WriteString(string((*text)[start:*i]))
-	output.WriteByte('0')
-}
-
-// stripLastOccurrence removes the last occurrence of substr from text.
-// If stripRemaining is true, removes everything from the match onwards.
-func stripLastOccurrence(text, substr string, stripRemaining bool) string {
-	before, after, ok := strings.CutLast(text, substr)
-	if !ok {
-		return text
-	}
-	if stripRemaining {
-		return before
-	}
-	return before + after
-}
-
-// insertBeforeLastWhitespace inserts text before trailing whitespace.
-// If no trailing whitespace exists, appends to the end.
-func insertBeforeLastWhitespace(s, text string) string {
-	if len(s) == 0 || !isWhitespace(rune(s[len(s)-1])) {
-		return s + text
-	}
-
-	index := len(s) - 1
-	for index >= 0 && isWhitespace(rune(s[index])) {
-		index--
-	}
-
-	return s[:index+1] + text + s[index+1:]
+func repairNumberEndingWithNumericSymbol(text *[]rune, start int, i *int, output *outputBuffer) {
+	output.writeString(string((*text)[start:*i]))
+	output.writeByte('0')
 }
 
 func isHex(c rune) bool {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -28,7 +29,13 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 		return a.prepareControlExecutionSelection(in)
 	}
 	service := a.ws.Executions
-	retention := a.executionRetentionCheck()
+	// An agent that made a worktree for its own work finishes with it in the same
+	// run: it applies the changes and removes the worktree.
+	var self worktree.Owner
+	if in.Caller.Kind == control.AgentCaller {
+		self = worktree.Owner{AgentID: in.Caller.AgentID, RunID: in.Caller.RunID}
+	}
+	retention := a.executionRetentionCheck(self)
 	var id string
 	var plan worktree.PlanDelta
 	var cleanup worktree.CleanupOptions
@@ -41,6 +48,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 	}
 	keep := true
 	sourceReview := false
+	var replace []string
 	var page executionPage
 	var create struct {
 		Mode           worktree.Mode `json:"mode"`
@@ -106,8 +114,9 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 		id, keep = input.ID, *input.Keep
 	case "execution.review":
 		var input struct {
-			ID      string `json:"id"`
-			Discard bool   `json:"discard,omitempty"`
+			ID      string   `json:"id"`
+			Discard bool     `json:"discard,omitempty"`
+			Replace []string `json:"replace,omitempty"`
 			executionPage
 		}
 		if err := controlDecode(in.Input, &input); err != nil {
@@ -121,7 +130,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				return controlFailure(in, control.Invalid, err.Error())
 			}
 		}
-		id, sourceReview, page = input.ID, input.Discard, input.executionPage
+		id, sourceReview, replace, page = input.ID, input.Discard, input.Replace, input.executionPage
 	case "execution.cleanup":
 		var input struct {
 			ID      string `json:"id"`
@@ -147,7 +156,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 	trusted := worktree.Owner{AgentID: "client:" + owner.ClientID, RunID: fmt.Sprintf("epoch:%d", owner.Epoch)}
 	agent := in.Caller.Kind == control.AgentCaller
 	if agent {
-		trusted = worktree.Owner{AgentID: in.Caller.AgentID, RunID: in.Caller.RunID}
+		trusted = self
 	}
 	// Artifact reads can wait for review, Git or disk and full evidence can
 	// contain hundreds of megabytes. Admission captures owners only; resolve
@@ -256,7 +265,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				}
 			case "execution.review":
 				var review executionReview
-				review, err = a.reviewExecution(ctx, service, id, sourceReview, page)
+				review, err = a.reviewExecution(ctx, service, id, sourceReview, replace, page)
 				if errors.Is(err, errExecutionReviewChanged) {
 					result.State = control.Failed
 					result.Fault = &control.Fault{Code: control.Stale, Message: err.Error()}
@@ -286,7 +295,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 					break
 				}
 				var current worktree.PlanDelta
-				current, err = service.Review(ctx, id)
+				current, err = service.ReviewReplacing(ctx, id, plan.Replace)
 				if err != nil || !reflect.DeepEqual(executionReviewToken(current), executionReviewToken(plan)) {
 					result.State = control.Failed
 					result.Fault = &control.Fault{Code: control.Stale, Message: "reviewed source/destination changed; review again"}
@@ -304,7 +313,17 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 					break
 				}
 				cleanup.Check = func(ctx context.Context) error { return retention(ctx, trusted, id, c.Root) }
+				pinned := agent && slices.Contains(c.Pins, self)
+				if pinned {
+					if err = service.Unpin(id, self); err != nil {
+						break
+					}
+				}
 				err = service.Cleanup(ctx, id, trusted, cleanup)
+				if err != nil && pinned {
+					// The worktree stays, so the running agent still holds it.
+					err = errors.Join(err, service.Pin(id, self))
+				}
 				a.executionReviews.forget(id)
 				output = map[string]string{"id": id}
 			case "execution.undo":
@@ -339,7 +358,7 @@ func compactExecution(c worktree.Context) worktree.Context {
 // executionReviewToken is the compact identity of a reviewed plan. Full plans
 // stay with the document/Local History owner; apply reloads and rechecks them.
 func executionReviewToken(p worktree.PlanDelta) worktree.PlanDelta {
-	return worktree.PlanDelta{ContextID: p.ContextID, Owner: p.Owner, Digest: p.Digest, SourceDigest: p.SourceDigest, Changes: []worktree.Change{}}
+	return worktree.PlanDelta{ContextID: p.ContextID, Owner: p.Owner, Digest: p.Digest, SourceDigest: p.SourceDigest, Replace: p.Replace, Links: p.Links, Changes: []worktree.Change{}}
 }
 
 // The artifact owner never changes during integration. Authority to manage a
@@ -349,6 +368,9 @@ func (a *actor) controlExecutionOwner(ctx context.Context, in control.Request, a
 	mutation := in.CommandID == "execution.apply" || in.CommandID == "execution.undo" || in.CommandID == "execution.recover" || in.CommandID == "execution.keep" || in.CommandID == "execution.cleanup" || in.CommandID == "execution.settle"
 	if in.Caller.Kind != control.AgentCaller && (!mutation || strings.HasPrefix(actual.AgentID, "client:")) {
 		return nil
+	}
+	if in.Caller.Kind == control.AgentCaller && actual == (worktree.Owner{AgentID: in.Caller.AgentID, RunID: in.Caller.RunID}) {
+		return nil // the gateway already proved that this run is the caller's live run
 	}
 	store := a.ws.Collaboration
 	if store == nil {
@@ -370,7 +392,7 @@ func (a *actor) controlExecutionOwner(ctx context.Context, in control.Request, a
 			return errors.New("execution owner run unavailable")
 		}
 		if mutation && !run.State.Terminal() {
-			return errors.New("execution owner run is still active")
+			return errors.New("the agent that owns this worktree still works in it; review it now, and apply or remove it when that agent stops")
 		}
 		return nil
 	}

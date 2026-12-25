@@ -133,6 +133,7 @@ const store = {
 // no input and goes with the first frame of the shell.
 const lastScreen = {
   MAX_AGE: 7 * 24 * 3600 * 1000,
+  strips: ['--strip-top', '--strip-bottom'],
   // keep takes the picture when it changed since the last one.
   async keep(view) {
     if (!this.changed || !touch.matches || this.busy || view.scroller.active || view.plane.active) return;
@@ -147,11 +148,15 @@ const lastScreen = {
       ctx.drawImage(source, 0, 0);
       ctx.drawImage(view.images.canvas, 0, 0);
       view.scroller.snapshot(ctx);
-      const picture = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
       const { width, height } = source.getBoundingClientRect();
       const style = $('app').style;
-      const strips = ['--strip-top', '--strip-bottom'].map((name) => [name, style.getPropertyValue(name)]);
-      if (picture) await store.run('readwrite', (s) => s.put({ picture, width, height, top: view.gridTop || 0, strips, color: themeColor.content, at: Date.now() }, 'screen'));
+      const strips = this.strips.map((name) => style.getPropertyValue(name));
+      const frame = { width, height, top: view.gridTop || 0, strips, color: themeColor.content, at: Date.now() };
+      // Private WebKit can store bytes in IndexedDB but not a Blob.
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) return;
+      const picture = new Uint8Array(await blob.arrayBuffer());
+      await store.run('readwrite', (s) => s.put({ ...frame, picture, type: blob.type }, 'screen'));
     } catch (error) {
       console.warn('crude: the last screen is not kept', error);
     } finally {
@@ -164,16 +169,21 @@ const lastScreen = {
     if (!touch.matches || location.hash) return false;
     const kept = await store.run('readonly', (s) => s.get('screen')).catch(() => null);
     const rect = $('screen').getBoundingClientRect();
-    if (!kept?.picture || Date.now() - kept.at > this.MAX_AGE || Math.abs(kept.width - rect.width) > 24 || kept.height > rect.height + 24) return false;
+    if (!(kept?.picture instanceof Uint8Array) || kept.type !== 'image/png' ||
+        ![kept.at, kept.width, kept.height, kept.top].every(Number.isFinite) ||
+        !Array.isArray(kept.strips) || !this.strips.every((_, i) => typeof kept.strips[i] === 'string') ||
+        Date.now() - kept.at > this.MAX_AGE || Math.abs(kept.width - rect.width) > 24 || kept.height > rect.height + 24) return false;
     const image = $('last-screen');
-    image.src = URL.createObjectURL(kept.picture);
+    image.src = URL.createObjectURL(new Blob([kept.picture], { type: kept.type }));
     try {
       await image.decode();
     } catch {
+      URL.revokeObjectURL(image.src);
+      image.removeAttribute('src');
       return false;
     }
     Object.assign(image.style, { width: `${kept.width}px`, height: `${kept.height}px`, top: `${kept.top}px` });
-    for (const [name, value] of kept.strips) $('app').style.setProperty(name, value);
+    this.strips.forEach((name, i) => $('app').style.setProperty(name, kept.strips[i]));
     themeColor.content = kept.color;
     image.hidden = false;
     panel.hide();

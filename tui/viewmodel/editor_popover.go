@@ -53,6 +53,12 @@ func (m *App) anchorEditorPopover(ed *editor.Editor, width, height int, matches 
 		width: width, height: height, point: editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}}
 }
 
+// textPromptSize bounds the prompts of openEditorTextPrompt.
+const (
+	textPromptWidth  = 70
+	textPromptHeight = 10
+)
+
 func (a *editorPopoverAnchor) current(m *App) bool {
 	return a != nil && m.EditorState.Editor == a.editor && a.editor.IsOpen() &&
 		a.generation == m.workspaces.switchGen.Load() && a.matches()
@@ -102,9 +108,11 @@ func (m *App) positionSourcePopovers() {
 	m.positionSourcePopover(ui.OverlayOutline, m.lsp.popup.Outline)
 }
 
-func (m *App) openEditorTextPrompt(kind ui.TextPromptKind, title, prompt, initial string, onSubmit func(string) error) {
-	anchor := m.editorPopoverAnchor(m.EditorState.Editor, 70, 10)
+// openEditorTextPrompt asks for one line beside the anchor. A nil anchor is a
+// source that the core has not confirmed yet.
+func (m *App) openEditorTextPrompt(anchor *editorPopoverAnchor, kind ui.TextPromptKind, title, prompt, initial string, onSubmit func(string) error) {
 	if anchor == nil {
+		m.Feedback.NotifyInfo("Crude is still sending your last edit. Try again in a moment.")
 		return
 	}
 	state := ui.NewTextPromptState(kind, title, prompt, initial)

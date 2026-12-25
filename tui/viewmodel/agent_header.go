@@ -34,6 +34,7 @@ type agentHeaderMenu struct {
 	anchor               ui.Rect
 	menu                 *ui.ContextMenuState
 	usage                *statuscenter.UsageSummary
+	refresh              func() // brings an open menu of live readings up to date
 }
 
 func (m *App) agentAccess(id string) string {
@@ -154,9 +155,9 @@ func (c *agentHeaderMenu) current(m *App) bool {
 		m.ws.AgentMgr().Node(id) != c.node || m.ws.SessionForAgent(id) != c.owner {
 		return false
 	}
-	// The read-only meter follows new requests; selection menus are bound to
+	// A menu of readings follows new requests; selection menus are bound to
 	// the exact configuration the user saw when they opened the dropdown.
-	return c.usage != nil || c.owner.SettingsRevision() == c.revision && m.agentAccess(id) == c.access &&
+	return c.refresh != nil || c.owner.SettingsRevision() == c.revision && m.agentAccess(id) == c.access &&
 		canChooseConnection(c.node) == c.editable &&
 		nextConnection(c.node, m.ws.AgentModelIdentity(id)) == c.identity
 }
@@ -167,7 +168,7 @@ func (m *App) openAgentSelector(msg shellheader.ActionMsg) tea.Cmd {
 		return nil
 	}
 	node, owner := m.ws.AgentMgr().Node(id), m.ws.SessionForAgent(id)
-	if node == nil || owner == nil || owner != m.ActiveSession || owner.Settings == nil && msg.Action != shellheader.UsageAction {
+	if node == nil || owner == nil || owner != m.ActiveSession || owner.Settings == nil && msg.Action != shellheader.UsageAction && msg.Action != shellheader.CostAction {
 		return nil
 	}
 	c := &agentHeaderMenu{
@@ -198,8 +199,13 @@ func (c *agentHeaderMenu) open(m *App, action, account string) tea.Cmd {
 		if usage.Requests == 0 && !usage.ContextUsed.Known {
 			return nil
 		}
-		c.usage = &usage
+		c.usage, c.refresh = &usage, func() { c.refreshUsage(m) }
 		menu = &ui.ContextMenuState{Title: "Agent usage", Sections: c.usageSections(m, usage)}
+	case shellheader.CostAction:
+		if m.familyUsage(c.node).Requests == 0 {
+			return nil
+		}
+		menu = c.costMenu(m)
 	case persistentAction:
 		return c.persistent(m, account)
 	case sessionSkills:
@@ -230,6 +236,9 @@ func (c *agentHeaderMenu) open(m *App, action, account string) tea.Cmd {
 		}
 		if usage := c.readUsage(m); usage.Requests > 0 || usage.ContextUsed.Known {
 			items = append(items, ui.ContextMenuItem{Label: "Agent usage", Mark: c.mark(m, "\uf200"), Action: c.follow(m, shellheader.UsageAction, account)})
+		}
+		if usage := m.familyUsage(c.node); usage.Requests > 0 {
+			items = append(items, ui.ContextMenuItem{Label: "Session cost", Mark: c.mark(m, "\uf155"), Detail: rendering.FormatUsageCost(usage.Cost), Action: c.follow(m, shellheader.CostAction, account)})
 		}
 		items = append(items, c.toolItems(m)...)
 		menu = ui.QuickMenu("Agent", items...)

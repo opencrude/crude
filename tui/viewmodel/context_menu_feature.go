@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"cmp"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/ui"
@@ -259,6 +261,7 @@ func (m *App) activateContextMenuItem(depth int, payload ui.ContextMenuPayload, 
 		}
 		return
 	}
+	m.logAction("menu", cmp.Or(item.ID, item.Label))
 	if !item.KeepOpen {
 		m.closeContextMenu()
 	}

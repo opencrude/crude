@@ -34,6 +34,7 @@ type Service struct {
 	sizes                  map[string]int64
 	investigationArtifacts map[string]investigationArtifacts
 	evidence               map[string]evidence
+	filtersOff             []string // Git options from disableFilters, under mu
 	// Derived from committed manifests under mu, read without blocking the actor.
 	investigationCounts sync.Map
 }
@@ -239,42 +240,38 @@ func (s *Service) git(ctx context.Context, root string, args ...string) ([]byte,
 	return s.gitInput(ctx, root, nil, args...)
 }
 
-// rejectAppliedFilters refuses setup only when a configured filter driver would
-// actually run for a copied path. Merely configured drivers, such as the
-// filter.lfs entries Git for Windows installs system-wide, execute nothing.
-func (s *Service) rejectAppliedFilters(ctx context.Context, root string, extra []string) error {
-	filters, filterErr := s.git(ctx, root, "config", "--get-regexp", `^filter\.`)
-	if filterErr != nil && ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if len(filters) == 0 {
-		return nil
-	}
-	input, err := s.git(ctx, root, "ls-files", "-z")
+// disableFilters turns off every Git filter driver, such as Git LFS, for the
+// commands of this service. Crude copies the bytes that are on the disk, so a
+// filter has nothing to do, and a program that a repository names must not run
+// because Crude reads or archives a worktree.
+func (s *Service) disableFilters(ctx context.Context, root string) error {
+	names, err := s.git(ctx, root, "config", "--name-only", "-z", "--get-regexp", `^filter\.`)
 	if err != nil {
-		return err
-	}
-	for _, path := range extra {
-		input = append(append(input, path...), 0)
-	}
-	if len(input) == 0 {
-		return nil
-	}
-	attributes, err := s.gitInput(ctx, root, input, "check-attr", "-z", "--stdin", "filter")
-	if err != nil {
-		return err
-	}
-	fields := strings.Split(string(attributes), "\x00")
-	for i := 0; i+2 < len(fields); i += 3 {
-		if value := fields[i+2]; value != "unspecified" && value != "unset" {
-			return fmt.Errorf("git filter %q applies to %s; setup execution requires separate authorization", value, fields[i])
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
+		names = nil // no filter is configured
 	}
+	var off []string
+	seen := map[string]bool{}
+	for _, name := range nulPaths(names) {
+		driver := name[:max(0, strings.LastIndexByte(name, '.'))]
+		if driver == "filter" || driver == "" || seen[driver] {
+			continue
+		}
+		if strings.Contains(driver, "=") {
+			return fmt.Errorf("cannot turn off the Git filter %q; rename it without an equals sign", driver)
+		}
+		seen[driver] = true
+		off = append(off, "-c", driver+".clean=", "-c", driver+".smudge=", "-c", driver+".process=", "-c", driver+".required=false")
+	}
+	s.filtersOff = off
 	return nil
 }
 
 func (s *Service) gitInput(ctx context.Context, root string, stdin []byte, args ...string) ([]byte, error) {
-	argv := append(append(gitplatform.Args(), "-c", "core.hooksPath="+os.DevNull, "-c", "core.fsmonitor=false", "-C", root), args...)
+	argv := append(append(gitplatform.Args(), "-c", "core.hooksPath="+os.DevNull, "-c", "core.fsmonitor=false"), s.filtersOff...)
+	argv = append(append(argv, "-C", root), args...)
 	cmd := exec.CommandContext(ctx, "git", argv...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -522,7 +519,7 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 			unborn = true
 		}
 	}
-	reason := "explicit shared checkout"
+	reason := "explicit separate worktree"
 	if mode == Auto {
 		mode, reason = Shared, "coupled or read-only task"
 		if req.Independent && isGit && !unborn {
@@ -553,7 +550,7 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 			req.IncludeIgnored = append(req.IncludeIgnored, path)
 		}
 	}
-	if err := s.rejectAppliedFilters(ctx, sourceRoot, req.IncludeIgnored); err != nil {
+	if err := s.disableFilters(ctx, sourceRoot); err != nil {
 		return Context{}, err
 	}
 	var base, common string
@@ -702,6 +699,12 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 			if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 				return created(), err
 			}
+			if f.Type == linkType {
+				if err := os.Symlink(string(f.Data), target); err != nil {
+					return created(), err
+				}
+				continue
+			}
 			if err := os.WriteFile(target, f.Data, os.FileMode(f.Mode)); err != nil {
 				return created(), err
 			}
@@ -787,11 +790,27 @@ func safePath(root, path string) (string, error) {
 	return p, nil
 }
 
+// linkType is the File type of a symbolic link. Data is the target as written;
+// Crude never follows it.
+const linkType = "symlink"
+
+func (f *File) link() bool { return f != nil && f.Type == linkType }
+
 func (s *Service) read(root, common, path string) (*File, error) {
-	p, err := safePath(root, path)
-	if err != nil {
+	if err := safeRelative(path); err != nil {
 		return nil, err
 	}
+	// A folder on the way that is a link is an entry of its own. The files
+	// behind it are not part of this checkout.
+	parent := root
+	parts := strings.Split(path, "/")
+	for _, part := range parts[:len(parts)-1] {
+		parent = filepath.Join(parent, part)
+		if fi, err := os.Lstat(parent); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return nil, nil
+		}
+	}
+	p := filepath.Join(parent, parts[len(parts)-1])
 	if common != "" && within(common, p) {
 		return nil, errors.New("git administration excluded")
 	}
@@ -801,6 +820,13 @@ func (s *Service) read(root, common, path string) (*File, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(p)
+		if err != nil {
+			return nil, err
+		}
+		return &File{Type: linkType, Mode: 0o777, Hash: hash([]byte(target)), Data: []byte(target)}, nil
 	}
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("nonregular state unsupported: %s", path)
@@ -827,7 +853,7 @@ func (s *Service) read(root, common, path string) (*File, error) {
 }
 
 func (s *Service) capture(ctx context.Context, root, common string, docs map[string]Document, include []string, isGit bool) (map[string]File, error) {
-	paths := map[string]bool{}
+	paths, submodules := map[string]bool{}, map[string]bool{}
 	if isGit {
 		unmerged, err := s.git(ctx, root, "ls-files", "--unmerged", "-z")
 		if err != nil {
@@ -836,23 +862,16 @@ func (s *Service) capture(ctx context.Context, root, common string, docs map[str
 		if len(unmerged) != 0 {
 			return nil, errors.New("unresolved Git index baseline unsupported")
 		}
-		// The tree/index audit rejects unsupported submodules/symlinks even if
-		// their disk state happens to be missing or replaced by a regular file.
-		for _, args := range [][]string{{"ls-tree", "-r", "HEAD"}, {"ls-files", "--stage"}} {
-			if args[0] == "ls-tree" {
-				// A repository without commits has no tree yet; its index still
-				// lists every staged entry.
-				if _, err := s.git(ctx, root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err != nil {
-					continue
-				}
-			}
-			data, err := s.git(ctx, root, args...)
-			if err != nil {
-				return nil, err
-			}
-			for line := range strings.SplitSeq(string(data), "\n") {
-				if strings.HasPrefix(line, "160000 ") || strings.HasPrefix(line, "120000 ") {
-					return nil, errors.New("submodule and symlink baselines unsupported")
+		// A submodule is another repository. The worktree has its empty folder,
+		// as a new clone has; "git submodule update --init" fills it.
+		staged, err := s.git(ctx, root, "ls-files", "--stage", "-z")
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range nulPaths(staged) {
+			if name, ok := strings.CutPrefix(entry, "160000 "); ok {
+				if _, path, ok := strings.Cut(name, "\t"); ok {
+					submodules[path] = true
 				}
 			}
 		}
@@ -897,6 +916,9 @@ func (s *Service) capture(ctx context.Context, root, common string, docs map[str
 	}
 	for p := range docs {
 		paths[p] = true
+	}
+	for p := range submodules {
+		delete(paths, p)
 	}
 	if len(paths) > s.options.MaxFiles {
 		return nil, errors.New("baseline file-count budget exceeded")

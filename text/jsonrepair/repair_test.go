@@ -2191,28 +2191,30 @@ func TestMultipleBackslashInFilePaths(t *testing.T) {
 func TestInternalFunctionEdgeCases(t *testing.T) {
 	t.Parallel()
 
+	edit := func(s string, change func(*outputBuffer)) string {
+		output := outputBuffer{b: []byte(s)}
+		change(&output)
+		return output.String()
+	}
+
 	t.Run("insertBeforeLastWhitespace_cases", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, "abc", insertBeforeLastWhitespace("abc", ""))
-		assert.Equal(t, "abc", insertBeforeLastWhitespace("abc", ""))
-		assert.Equal(t, "abc,", insertBeforeLastWhitespace("abc", ","))
-		// all whitespace string
-		result := insertBeforeLastWhitespace("   ", ",")
-		assert.True(t, strings.HasPrefix(result, ","))
+		for in, want := range map[string]string{"": ",", "abc": "abc,", "abc \n": "abc, \n", "   ": ",   "} {
+			assert.Equal(t, want, edit(in, func(o *outputBuffer) { o.insertBeforeLastWhitespace(",") }))
+		}
 	})
 
-	t.Run("stripLastOccurrence_cases", func(t *testing.T) {
+	t.Run("stripLast_cases", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, "", stripLastOccurrence("", ",", false))
-		assert.Equal(t, "abc", stripLastOccurrence("abc", ",", false))
-		assert.Equal(t, "ab", stripLastOccurrence("ab,", ",", false))
-		assert.Equal(t, "ab,", stripLastOccurrence("ab,,", ",", false))
-		assert.Equal(t, "ab", stripLastOccurrence("ab,", ",", true))
+		for in, want := range map[string]string{"": "", "abc": "abc", "ab,": "ab", "ab,,": "ab,", "a,b": "ab"} {
+			assert.Equal(t, want, edit(in, func(o *outputBuffer) { o.stripLast(',') }))
+		}
+		assert.Equal(t, "ab", edit("ab,c", func(o *outputBuffer) { o.truncateLast(',') }))
 	})
 
 	t.Run("repairNumberEndingWithNumericSymbol", func(t *testing.T) {
 		t.Parallel()
-		var buf strings.Builder
+		var buf outputBuffer
 		runes := []rune("12")
 		i := 2
 		repairNumberEndingWithNumericSymbol(&runes, 0, &i, &buf)
@@ -2578,4 +2580,41 @@ func BenchmarkRepairPathological(b *testing.B) {
 			}
 		})
 	}
+}
+
+// A model can send any text as tool input. A deep value ended the program and a
+// long one with many repairs took minutes.
+func TestRepairStaysBounded(t *testing.T) {
+	const size = 1 << 20
+	for name, part := range map[string]string{"array": "[", "object": `{"a":`, "call": "a("} {
+		_, err := Repair(strings.Repeat(part, size/len(part)))
+		require.Error(t, err, name)
+	}
+	joined, err := Repair(strings.Repeat(`"a"+`, size/4))
+	require.NoError(t, err)
+	assert.True(t, joined == `"`+strings.Repeat("a", size/4)+`"`, "a long concatenation lost text")
+	deep := strings.Repeat("[", 9000)
+	repaired, err := Repair(deep)
+	require.NoError(t, err)
+	assert.Equal(t, deep+strings.Repeat("]", 9000), repaired)
+
+	for name, input := range map[string]string{
+		"quotes":  `{"content":"` + strings.Repeat(`say "hi" to it, `, size/16) + `"}`,
+		"keys":    "{" + strings.Repeat(`"a":1,`, size/6) + "}",
+		"commas":  "[" + strings.Repeat(`'a' `, size/4) + "]",
+		"records": strings.Repeat("{\"a\":1}\n", size/8),
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, _ = Repair(input)
+		runtime.ReadMemStats(&after)
+		if used := after.TotalAlloc - before.TotalAlloc; used > 64*size {
+			t.Errorf("%s: %d MB were allocated for a repair of 1 MB", name, used>>20)
+		}
+	}
+}
+
+// A quote inside a path is dropped. The text before it was written twice.
+func TestRepairWritesAPathWithAQuoteOnce(t *testing.T) {
+	assertRepair(t, `{"path":"/usr/local/"bin/tool.go"}`, `{"path":"/usr/local/bin/tool.go"}`)
 }

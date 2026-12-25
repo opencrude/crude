@@ -245,7 +245,7 @@ func TestAsyncOutcomeDoesNotHideUncertainStopOnCancellation(t *testing.T) {
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
 		var state asyncCmdState
 		stop := errors.New("process group could not be stopped")
-		state.finishOutcome(cause, &CommandTreeUnverifiedError{Err: stop})
+		state.finishOutcome(cause, &CommandTreeUnverifiedError{Err: stop}, true)
 		if state.info.Status != AsyncFailed || !strings.Contains(state.info.Error, stop.Error()) {
 			t.Fatalf("uncertain stop was reported as killed: %+v", state.info)
 		}

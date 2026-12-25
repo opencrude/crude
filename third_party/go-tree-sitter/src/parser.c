@@ -407,7 +407,9 @@ static unsigned ts_parser__external_scanner_serialize(
       self->external_scanner_payload,
       self->lexer.debug_buffer
     );
-    ts_assert(length <= TREE_SITTER_SERIALIZATION_BUFFER_SIZE);
+    // Crude: upstream stops the process here. A state that does not fit is lost
+    // instead, and the scanner starts again from its first state.
+    if (length > sizeof(self->lexer.debug_buffer)) return 0;
     return length;
   }
 }
@@ -503,6 +505,8 @@ static bool ts_parser__can_reuse_first_leaf(
   // token, this token is not reusable.
   return current_lex_mode.external_lex_state == 0 && table_entry->is_reusable;
 }
+
+static bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const uint32_t *position, unsigned operations);
 
 static Subtree ts_parser__lex(
   TSParser *self,
@@ -622,6 +626,14 @@ static Subtree ts_parser__lex(
         break;
       }
       self->lexer.data.advance(&self->lexer.data, false);
+    }
+
+    // Crude: this loop can call the scanner for each character that is left,
+    // and the scanner can read all of them. Stop at the deadline here too, as
+    // after an error of the scanner.
+    if (!ts_parser__check_progress(self, NULL, NULL, 4)) {
+      self->has_scanner_error = true;
+      return NULL_SUBTREE;
     }
 
     error_end_position = self->lexer.current_position;
@@ -758,6 +770,7 @@ static Subtree ts_parser__reuse_node(
   Subtree last_external_token,
   TableEntry *table_entry
 ) {
+  bool may_have_pending = true;
   Subtree result;
   while ((result = reusable_node_tree(&self->reusable_node)).ptr) {
     uint32_t byte_offset = reusable_node_byte_offset(&self->reusable_node);
@@ -803,8 +816,13 @@ static Subtree ts_parser__reuse_node(
       LOG("cant_reuse_node_%s tree:%s", reason, TREE_NAME(result));
       if (!reusable_node_descend(&self->reusable_node)) {
         reusable_node_advance(&self->reusable_node);
-        ts_parser__breakdown_top_of_stack(self, version);
-        *state = ts_stack_state(self->stack, version);
+        // Crude: only breakdown can change the stack during this search.
+        // Once it finds nothing pending, do not walk the same stack of
+        // extras again for every changed leaf at this position.
+        if (may_have_pending) {
+          may_have_pending = ts_parser__breakdown_top_of_stack(self, version);
+          *state = ts_stack_state(self->stack, version);
+        }
       }
       continue;
     }

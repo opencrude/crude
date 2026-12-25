@@ -101,9 +101,16 @@ func lineEnd(src string, start int) (end, next int) {
 	return len(src), len(src)
 }
 
+// maxNesting is the most blocks that contain one another.
+// What is nested deeper is text. Readers of the tree call themselves for each
+// level, and a line of a million ">" overflowed the stack, which ends the
+// program.
+const maxNesting = 10000
+
 // blockState is parser bookkeeping for an open block.
 type blockState struct {
 	open                  bool
+	depth                 int // blocks around this one
 	startLine, endLine    int
 	fenceLength, fenceCol int
 	htmlType              int
@@ -214,6 +221,10 @@ func (p *parser) incorporate(start, end int) {
 	matchedLeaf := container.Kind != Paragraph && acceptsLines(container.Kind)
 	for !matchedLeaf {
 		p.findNextNonspace()
+		if container.st().depth >= maxNesting {
+			p.advanceNextNonspace()
+			break
+		}
 		if !p.indented && !maybeSpecial(p.line, p.nextNonspace) {
 			p.advanceNextNonspace()
 			break
@@ -361,7 +372,7 @@ func (p *parser) addChild(kind Kind, offset int) *Node {
 		p.finalize(p.tip, p.lineNumber-1)
 	}
 	n := p.alloc(Node{Kind: kind, Span: Span{p.abs(offset), p.abs(offset)}})
-	n.state = &blockState{open: true, startLine: p.lineNumber}
+	n.state = &blockState{open: true, startLine: p.lineNumber, depth: p.tip.st().depth + 1}
 	p.tip.append(n)
 	p.tip = n
 	return n
@@ -969,7 +980,7 @@ func startTable(p *parser, container *Node) int {
 	p.closeUnmatched()
 	parent := container.Parent
 	table := p.alloc(Node{Kind: Table, Span: Span{header.Start, header.Start}, Aligns: aligns})
-	table.state = &blockState{open: true, startLine: p.lineNumber - 1, lines: []Line{header}}
+	table.state = &blockState{open: true, startLine: p.lineNumber - 1, lines: []Line{header}, depth: container.st().depth}
 	table.Marker = Span{p.abs(p.nextNonspace), p.abs(p.nextNonspace + len(rest))}
 	if len(lines) == 1 {
 		// The paragraph was only the header row.

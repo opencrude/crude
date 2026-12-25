@@ -446,6 +446,23 @@ func (list *allChangesList) Paint(buf *surface.CellBuffer, originX, originY int,
 	}
 }
 
+// AheadScroll implements ui.AheadPainter.
+func (list *allChangesList) AheadScroll() (*ui.ScrollModel, ui.Rect) {
+	r := list.Bounds()
+	return list.scroll, ui.Rect{W: r.W, H: r.H}
+}
+
+// AheadReady implements ui.AheadPainter.
+func (list *allChangesList) AheadReady(row int) bool { return row >= 0 && row < len(list.entries) }
+
+// PaintAhead implements ui.AheadPainter.
+func (list *allChangesList) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx ui.PaintContext) {
+	at := *list
+	at.scroll = list.scroll.ScrolledTo(first, rows)
+	at.SetBounds(ui.Rect{W: width, H: rows})
+	at.Paint(buf, 0, 0, ctx)
+}
+
 func (list *allChangesList) paintRow(buf *surface.CellBuffer, x, y, width, index int, focused bool) {
 	tokens := list.owner.tokens
 	item := list.entries[index]

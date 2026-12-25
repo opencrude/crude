@@ -19,7 +19,7 @@ func TestSettingsPlacementsRoundTripWithTheClientView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := NewStore(client, owner, "workspace")
+	store := NewStore(client, owner, "workspace", nil)
 	before := Memory{Version: Format, Activity: "settings", SettingsScope: "workspace", Layout: DefaultToolLayout(), Panes: []Pane{{Files: []string{"example.txt"}}}, PaneLayout: &PaneNode{}, Settings: []SettingsPage{
 		{Category: "editor", Placement: "tab", Selected: true, Last: true},
 		{Category: "mcp", Placement: "window", Record: "local:review"},
@@ -30,7 +30,7 @@ func TestSettingsPlacementsRoundTripWithTheClientView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Save(1, raw); err != nil {
+	if err := store.Save(1, raw, Shown{}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.Load()

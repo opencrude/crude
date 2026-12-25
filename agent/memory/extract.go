@@ -221,48 +221,81 @@ func observationBytes(observations []Observation) int {
 	return total
 }
 
-// CompleteLesson joins a successful rerun to a failure and repair that
-// straddled a curator watermark. Never replay previous human input or move
-// the watermark. Only add the relevant proof when the window has room.
+// CompleteLesson adds a failure of the previous two turns that an attempt in this
+// window repaired. It never replays earlier human input or moves the watermark,
+// and only uses the room that the window has left.
 func (st *Store) CompleteLesson(ctx context.Context, sessionID string, watermark int, window *ExtractionWindow) error {
-	if watermark == 0 || !slices.ContainsFunc(window.Observations, func(o Observation) bool {
-		return o.Kind == EvidenceValidation && o.Outcome == OutcomeSucceeded
-	}) {
+	if watermark == 0 || len(window.Observations) == 0 {
 		return nil
 	}
 	previous, err := st.ObservationsForSession(ctx, sessionID, max(0, watermark-2), watermark)
 	if err != nil {
 		return err
 	}
-	chain := slices.Concat(previous, window.Observations)
-	for i := len(previous); i < len(chain); i++ {
-		pass := chain[i]
-		if pass.Kind != EvidenceValidation || pass.Outcome != OutcomeSucceeded {
+	repairs := repairedFailures(slices.Concat(previous, window.Observations))
+	var earlier []Observation
+	room := extractionInputBytes - observationBytes(window.Observations) - len(window.Transcript)
+	for i, failure := range slices.Backward(previous) {
+		found, ok := repairs[i]
+		if !ok || found.success < len(previous) {
 			continue
 		}
-		change := -1
-		for j := i - 1; j >= 0; j-- {
-			item := chain[j]
-			if item.Kind == EvidenceChange && item.Outcome == OutcomeSucceeded && change == -1 {
-				change = j
-			}
-			if item.Kind != EvidenceValidation || item.Method != pass.Method || item.Conditions != pass.Conditions {
-				continue
-			}
-			if j >= len(previous) || item.Outcome != OutcomeFailed || change == -1 {
-				break
-			}
-			prefix := []Observation{item}
-			if change < len(previous) {
-				prefix = append(prefix, chain[change])
-			}
-			if observationBytes(prefix)+observationBytes(window.Observations)+len(window.Transcript) <= extractionInputBytes {
-				window.Observations = append(prefix, window.Observations...)
-			}
-			return nil
+		parts := []Observation{failure}
+		if found.change >= 0 && found.change < len(previous) {
+			parts = append(parts, previous[found.change])
+		}
+		if room -= observationBytes(parts); room < 0 || len(earlier) >= 6 {
+			break
+		}
+		earlier = append(parts, earlier...)
+	}
+	window.Observations = append(earlier, window.Observations...)
+	return nil
+}
+
+// MaxExistingBytes is the room for saved memories that the new turns may repeat
+// or correct. What the curator does not see, it saves a second time.
+const MaxExistingBytes = 16 << 10
+
+const (
+	earlierTurns     = 3
+	earlierTurnBytes = 2 << 10
+)
+
+// EarlierTurns finds turns of the session that were processed already and that the
+// user may refer to now. A complaint often comes long after its cause: "why did
+// you leave that test failing".
+func (st *Store) EarlierTurns(ctx context.Context, sessionID string, watermark int, window ExtractionWindow) (string, error) {
+	var said []string
+	for _, o := range window.Observations {
+		if o.Kind == EvidenceUser {
+			said = append(said, o.Summary)
 		}
 	}
-	return nil
+	match := BuildMatchQuery(strings.Join(said, "\n"))
+	if watermark == 0 || match == "" || !st.ftsOK {
+		return "", nil
+	}
+	rows, err := st.db.QueryContext(ctx, `SELECT t.session_id, t.turn, t.user_text, t.assistant_text, t.tool_names, t.files, t.created_at
+		FROM memory_history_fts JOIN memory_history_turns t ON t.id = memory_history_fts.rid
+		WHERE memory_history_fts MATCH ? AND t.session_id=? AND t.turn<=? ORDER BY bm25(memory_history_fts, 0, 2.0, 1.0, 1.5, 2.0, 1.5) LIMIT ?`,
+		match, sessionID, watermark, earlierTurns)
+	if err != nil {
+		return "", fmt.Errorf("memory: find earlier turns: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	hits, err := scanHistoryHits(rows)
+	if err != nil {
+		return "", err
+	}
+	slices.SortFunc(hits, func(a, b HistoryHit) int { return a.Turn - b.Turn })
+	var text strings.Builder
+	for _, hit := range hits {
+		text.WriteString(TruncateMiddle(rootprompt.MemoryExtractionTurn(rootprompt.MemoryTurn{SessionID: hit.SessionID, Turn: hit.Turn,
+			User: Redact(hit.UserText), Report: Redact(hit.AssistantText)}), earlierTurnBytes))
+		text.WriteByte('\n')
+	}
+	return text.String(), nil
 }
 
 // PrepareExtractionInput builds one curator request from the previous summary,
@@ -270,7 +303,7 @@ func (st *Store) CompleteLesson(ctx context.Context, sessionID string, watermark
 func PrepareExtractionInput(previousSummary, existingRecords string, window ExtractionWindow) rootprompt.MemoryExtractionInput {
 	input := rootprompt.MemoryExtractionInput{
 		PreviousSummary: TruncateMiddle(Redact(previousSummary), maxTurnTextBytes),
-		ExistingRecords: TruncateBytes(Redact(existingRecords), 4096),
+		ExistingRecords: TruncateBytes(Redact(existingRecords), MaxExistingBytes),
 		Transcript:      window.Transcript,
 	}
 	for _, observation := range window.Observations {
@@ -337,9 +370,12 @@ func GroundExtraction(result ExtractionResult, observations []Observation, sessi
 			evidence = append(evidence, observation.Evidence)
 		}
 		if candidate.Kind == KindLesson {
-			// A validation command usually carries no path operand. Ground the
-			// proposed scope in the verified change, not the command's display text.
-			valid = valid && supportedLessonObservations(cited) && scopeSupported(candidate.Paths, changedPaths, EvidenceChange)
+			valid = valid && supportedLessonObservations(cited)
+			// A command names no path. A scope that no change proves is dropped,
+			// not the lesson.
+			if !scopeSupported(candidate.Paths, changedPaths, EvidenceChange) {
+				candidate.Paths = nil
+			}
 		}
 		if !valid || !supportsKnowledge(candidate.Kind, evidence) || !supportedQuantities(candidate, observations) {
 			continue

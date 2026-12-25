@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"crude/internal/logger"
+	"crude/internal/shellparse"
 	"crude/types/command"
 
 	"github.com/mattn/go-shellwords"
@@ -385,8 +386,14 @@ func extractCmdsSimple(cmd string) (calls []string, pipedToShell bool, redirectT
 		if seg == "" {
 			continue
 		}
-		tokens, err := shellwords.Parse(seg)
-		if err != nil || len(tokens) == 0 {
+		var tokens []string
+		if len(seg) > 64<<10 {
+			// shellwords copies the word for each character it reads.
+			tokens = strings.Fields(seg)
+		} else if parsed, err := shellwords.Parse(seg); err == nil {
+			tokens = parsed
+		}
+		if len(tokens) == 0 {
 			continue
 		}
 		calls = append(calls, tokens[0])
@@ -745,8 +752,7 @@ func checkCommandSafetyBase(cmd string, lg *logger.Logger, policy CommandPolicy)
 	var prog *syntax.File
 	var functions map[string]bool
 
-	parser := syntax.NewParser(syntax.Variant(syntax.LangBash))
-	parsedProg, parseErr := parser.Parse(strings.NewReader(preprocessed), "")
+	parsedProg, parseErr := shellparse.Parse(preprocessed)
 	if parseErr == nil {
 		line := extractCmds(parsedProg)
 		calls, pipedToShell, redirectTargets, texts, context = line.calls, line.pipedToShell, line.redirectTargets, line.texts, line.context
@@ -771,8 +777,19 @@ func checkCommandSafetyBase(cmd string, lg *logger.Logger, policy CommandPolicy)
 		calls, pipedToShell, redirectTargets, allArgs = extractCmdsSimple(preprocessed)
 		// Unparsed text cannot be split into argument lists reliably, so each
 		// command is judged against every argument: never less strict.
+		// The same name gets the same verdict, so it is judged once. Real lines
+		// have few names; from the 256th on, a name is judged alone.
+		judged := make(map[string]bool)
 		for _, name := range calls {
-			shellCalls = append(shellCalls, shellCall{args: append([]string{name}, allArgs...)})
+			if judged[name] {
+				continue
+			}
+			judged[name] = true
+			args := []string{name}
+			if len(judged) <= 256 {
+				args = append(args, allArgs...)
+			}
+			shellCalls = append(shellCalls, shellCall{args: args})
 		}
 		if len(calls) == 0 {
 			res.Risk = RiskUnknown
@@ -959,7 +976,7 @@ func checkCommandSafetyBase(cmd string, lg *logger.Logger, policy CommandPolicy)
 	}
 	if riskRank(res.Risk) >= riskRank(RiskDestructive) {
 		lg.Warn("COMMAND", "risk", "risk", res.Risk.String(), "base", res.BaseCommand, "reason", res.Reason)
-	} else {
+	} else if res.Risk != RiskSafe {
 		lg.Debug("COMMAND", "risk", "risk", res.Risk.String(), "base", res.BaseCommand, "reason", res.Reason)
 	}
 	return res
@@ -1168,9 +1185,21 @@ func classifyCall(call shellCall, scope callScope) *CommandSafetyResult {
 		res.Reason = "Direct disk write — can destroy data"
 		return res
 
+	case "swapon", "swapoff":
+		if lowCmd == "swapon" && onlyArgs(args[1:], diskListArgs) {
+			res.Risk = RiskSafe
+			return res
+		}
+		res.Risk = RiskDestructive
+		res.Reason = "Changes the swap memory of this computer"
+		return res
+
 	case "mkfs", "mkfs.ext4", "mkfs.xfs", "mkfs.btrfs",
-		"fdisk", "parted", "gdisk", "sfdisk",
-		"mkswap", "swapon", "swapoff":
+		"fdisk", "parted", "gdisk", "sfdisk", "mkswap":
+		if listsDisks(lowCmd, args[1:]) {
+			res.Risk = RiskSafe
+			return res
+		}
 		res.Risk = RiskBlocked
 		res.Reason = "Disk partitioning/formatting — can destroy all data on a drive"
 		res.Suggestion = "This should not be done by an AI agent. If needed, do it manually."
@@ -1448,7 +1477,13 @@ func classifyFind(args []string, res *CommandSafetyResult, scope callScope) *Com
 				end++
 			}
 			if end > i+1 {
+				if scope.depth >= maxScriptDepth {
+					res.Risk, res.Reason = RiskUnknown, tooManyShells
+					return res
+				}
+				scope.depth++
 				verdict := classifyCall(shellCall{args: args[i+1 : end]}, scope)
+				scope.depth--
 				if riskRank(verdict.Risk) > riskRank(worst.Risk) {
 					worst = verdict
 				}
@@ -1461,6 +1496,38 @@ func classifyFind(args []string, res *CommandSafetyResult, scope callScope) *Com
 		res.BaseCommand = worst.BaseCommand
 	}
 	return res
+}
+
+// diskListArgs make swapon only show the swap areas; so does no argument.
+var diskListArgs = map[string]bool{
+	"-s": true, "--summary": true, "--show": true, "--noheadings": true, "--raw": true, "--bytes": true,
+	"-h": true, "--help": true, "-V": true, "--version": true,
+}
+
+// listsDisks reports a partition program that only prints tables.
+func listsDisks(name string, args []string) bool {
+	if len(args) == 0 {
+		return false // it asks for commands
+	}
+	switch name {
+	case "fdisk", "gdisk":
+		return args[0] == "-l" || args[0] == "--list"
+	case "sfdisk":
+		return slices.Contains([]string{"-l", "--list", "-d", "--dump", "-J", "--json", "-F", "--list-free"}, args[0])
+	case "parted":
+		return slices.ContainsFunc(args, func(arg string) bool { return arg == "-l" || arg == "--list" }) &&
+			onlyArgs(args, map[string]bool{"-l": true, "--list": true, "-s": true, "--script": true, "-m": true, "--machine": true})
+	}
+	return false
+}
+
+// onlyArgs reports arguments that are all in allowed. Options that take a value
+// with "=" are looked up without it.
+func onlyArgs(args []string, allowed map[string]bool) bool {
+	return !slices.ContainsFunc(args, func(arg string) bool {
+		name, _, _ := strings.Cut(arg, "=")
+		return !allowed[name]
+	})
 }
 
 func classifyRm(args []string, res *CommandSafetyResult) *CommandSafetyResult {

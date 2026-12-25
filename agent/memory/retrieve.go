@@ -51,49 +51,12 @@ func (st *Store) Recall(ctx context.Context, q RecallQuery) ([]ScoredRecord, err
 	}
 
 	scoreCandidates(candidates, q)
-	if q.Automatic || q.Ranking {
-		candidates, err = st.selectRelevant(ctx, candidates, q)
-		if err != nil {
-			return nil, err
-		}
-	}
 	sort.SliceStable(candidates, func(i, j int) bool {
-		if q.Automatic && candidates[i].Pinned != candidates[j].Pinned {
-			return candidates[i].Pinned
-		}
 		if candidates[i].Score == candidates[j].Score {
 			return candidates[i].ID < candidates[j].ID
 		}
 		return candidates[i].Score > candidates[j].Score
 	})
-	known := make(map[string][]Record)
-	if len(q.Exclude) != 0 || q.WasShown != nil {
-		absent := candidates[:0]
-		for _, candidate := range candidates {
-			ref := RevisionRef{ID: candidate.ID, Revision: candidate.Revision}
-			shown := q.Exclude[ref]
-			if !shown && q.WasShown != nil {
-				shown, err = q.WasShown(ref)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if !shown {
-				absent = append(absent, candidate)
-			} else if q.Automatic || q.Ranking {
-				// Excluding a known ID must not free a slot for its twin.
-				key := assertionText(candidate.Content)
-				known[key] = append(known[key], candidate.Record)
-			}
-		}
-		candidates = absent
-	}
-	if q.Automatic || q.Ranking {
-		candidates, err = st.screenCandidates(ctx, candidates, q, known)
-		if err != nil {
-			return nil, err
-		}
-	}
 	return packBudget(candidates, q.Limit, q.BudgetTokens), nil
 }
 
@@ -143,12 +106,12 @@ func (st *Store) gatherCandidates(
 		scan := !st.ftsOK
 		if st.ftsOK {
 			paths := q.ActivePaths
-			if q.Automatic || q.IncludeArchived {
+			if q.IncludeArchived {
 				paths = nil
 			}
 			match := BuildMatchQuery(queryText, paths...)
 			if match != "" {
-				matched, err := st.ftsCandidates(ctx, match, statuses, q.Automatic || q.Ranking)
+				matched, err := st.ftsCandidates(ctx, match, statuses)
 				if err != nil {
 					// FTS query failure degrades to scan; recall must
 					// answer, never silently fail (observable via meta).
@@ -166,7 +129,7 @@ func (st *Store) gatherCandidates(
 			}
 			merge(scanned)
 		}
-	} else if !q.Automatic && !q.Ranking {
+	} else {
 		recent, err := st.recentCandidates(ctx, statuses)
 		if err != nil {
 			return nil, err
@@ -183,7 +146,7 @@ func (st *Store) gatherCandidates(
 	}
 	// A user who keeps repeating something wants it kept in mind even when
 	// today's words differ from the words it was stored with.
-	if !q.Automatic && !q.IncludeArchived {
+	if !q.IncludeArchived {
 		repeated, err := st.repeatedCandidates(ctx)
 		if err != nil {
 			return nil, err
@@ -212,18 +175,12 @@ func statusPlaceholders(statuses []string) (string, []any) {
 // title=4, content=1, entities=2, norm=2; titles and code entities are
 // the highest-signal fields.
 func (st *Store) ftsCandidates(
-	ctx context.Context, match string, statuses []string, explain bool,
+	ctx context.Context, match string, statuses []string,
 ) ([]ScoredRecord, error) {
 	marks, statusArgs := statusPlaceholders(statuses)
-	matches := `''`
-	if explain {
-		// The normalized column cannot contain brackets. Let the index tell
-		// us which word forms matched, using its own Porter tokenizer.
-		matches = `highlight(workspace_memories_fts, 4, '[', ']')`
-	}
 	query := `
 		SELECT ` + prefixedRecordColumns("m") + `,
-		       bm25(workspace_memories_fts, 0, 4.0, 1.0, 2.0, 2.0) AS rank, ` + matches + `
+		       bm25(workspace_memories_fts, 0, 4.0, 1.0, 2.0, 2.0) AS rank
 		FROM workspace_memories_fts
 		JOIN workspace_memories m ON m.id = workspace_memories_fts.id
 		WHERE workspace_memories_fts MATCH ? AND m.status IN (` + marks + `)
@@ -237,13 +194,12 @@ func (st *Store) ftsCandidates(
 	defer func() { _ = rows.Close() }()
 	var out []ScoredRecord
 	for rows.Next() {
-		var terms string
-		record, rank, err := scanRecordWithRank(rows, &terms)
+		record, rank, err := scanRecordWithRank(rows)
 		if err != nil {
 			return nil, err
 		}
 		// bm25() is smaller-is-better (negative); flip to positive.
-		out = append(out, ScoredRecord{Record: record, Relevance: -rank, matches: terms})
+		out = append(out, ScoredRecord{Record: record, Relevance: -rank})
 	}
 	return out, rows.Err()
 }
@@ -397,7 +353,7 @@ func prefixedRecordColumns(alias string) string {
 	return strings.Join(cols, ", ")
 }
 
-func scanRecordWithRank(scanner interface{ Scan(...any) error }, terms *string) (Record, float64, error) {
+func scanRecordWithRank(scanner interface{ Scan(...any) error }) (Record, float64, error) {
 	var record Record
 	var scopeJSON, evidenceJSON string
 	var rank float64
@@ -407,7 +363,7 @@ func scanRecordWithRank(scanner interface{ Scan(...any) error }, terms *string) 
 		&record.Entities, &scopeJSON, &record.Importance, &record.Status,
 		&record.SupersededBy, &record.Source, &record.Provenance,
 		&record.UseCount, &record.LastUsedAt,
-		&record.Revision, &record.AppliesWhen, &evidenceJSON, &record.Actor, &rank, terms,
+		&record.Revision, &record.AppliesWhen, &evidenceJSON, &record.Actor, &rank,
 	)
 	if err != nil {
 		return Record{}, 0, err

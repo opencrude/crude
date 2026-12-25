@@ -20,7 +20,7 @@ func TestConnectedModelSwitchAsksAndRemembersExactContext(t *testing.T) {
 	var compactions atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(r providersim.Request) providersim.Turn {
-		if strings.Contains(string(r.Raw), "Context compaction extraction contract") {
+		if strings.Contains(string(r.Raw), "Context checkpoint, requested by Crude") {
 			compactions.Add(1)
 		}
 		requests <- r

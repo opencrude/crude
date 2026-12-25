@@ -57,10 +57,13 @@ func TestUpdateConnectionLossOffersContinueWithoutClaimingTheUpdateStopped(t *te
 // progress reading so both terminal sizes can capture the same frame.
 func TestDataUpdateVisualAcceptance(t *testing.T) {
 	mode := os.Getenv("CRUDE_VISUAL_DATA_UPDATE")
-	if mode != "1" && mode != "lost-status" {
+	if mode != "1" && mode != "lost-status" && mode != "blocked" {
 		t.Skip("dedicated terminal capture")
 	}
 	u := coreprotocol.DataUpdate{Phase: coreprotocol.DataUpdateUpdating, Version: "vNext", Files: 12, FilesDone: 5, Done: 45, Total: 100, Step: "Sessions and workspaces", Backup: `C:\Users\Example\.crude\backups\update-20261127-092628-3621304585`, Stores: []coreprotocol.DataUpdateStore{{Name: "Sessions and workspaces", Files: 10, Done: 5}, {Name: "Local History", Files: 2}}}
+	if mode == "blocked" {
+		u = coreprotocol.DataUpdate{Phase: coreprotocol.DataUpdateBlocked, Final: true, Problems: []coreprotocol.DataUpdateProblem{{Path: "workspaces/3876319215c875f2/workspace.db", Detail: "database is malformed"}}, Backup: "/profile/.crude/backups/update-20261127-092628-3621304585"}
+	}
 	var feed chan Status
 	if mode == "lost-status" {
 		feed = make(chan Status, 1)
@@ -82,6 +85,22 @@ func TestUpdatePathsWrapWithoutLosingTheirEnd(t *testing.T) {
 		for _, want := range []string{"52%", "165 of 228 files complete", "Backup folder", "3621304585"} {
 			if !strings.Contains(view, want) {
 				t.Fatalf("%+v missing %q: %s", size, want, view)
+			}
+		}
+	}
+}
+
+func TestBlockedUpdateExplainsRecovery(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 140, Height: 38}, {Width: 54, Height: 18}} {
+		for _, backup := range []string{"", "/profile/backups/update-4321"} {
+			status := coreprotocol.DataUpdate{Phase: coreprotocol.DataUpdateBlocked, Final: true, Problems: []coreprotocol.DataUpdateProblem{{Path: "workspaces/ws/workspace.db", Detail: "database is malformed"}}, Backup: backup}
+			m := NewModel(t.Context(), status, nil, nil)
+			m.Update(size)
+			view := strings.Join(strings.Fields(ansi.Strip(m.View().RenderContent())), " ")
+			for _, want := range []string{"workspace.db", "Keep", "backup", "separate profile", backup} {
+				if !strings.Contains(view, want) {
+					t.Fatalf("%+v missing %q in %s", size, want, view)
+				}
 			}
 		}
 	}

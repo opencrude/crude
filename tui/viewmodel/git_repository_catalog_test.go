@@ -16,6 +16,45 @@ import (
 	"crude/tui/ui"
 )
 
+func TestChangesAfterDiscoveryOnRepositoriesTab(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := gitGroupFixtureRepo(t, base, "parent")
+	if err := os.WriteFile(filepath.Join(root, "parent.txt"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := gitSyncApp(t, root)
+	app.toggleWorkspacePanel(termdock.PanelGit)
+	tab := func(mode gitpanel.Mode) {
+		t.Helper()
+		result := app.git.panel.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: string(mode)})
+		if result.Action == nil {
+			t.Fatalf("no action for %s", mode)
+		}
+		cmd, handled := app.handleGitPanelAction(*result.Action)
+		if !handled {
+			t.Fatalf("could not open %s", mode)
+		}
+		runAppCommand(t, app, cmd)
+		app.paintShellFrame()
+	}
+	tab(gitpanel.ModeRepositories)
+	child := gitGroupFixtureRepo(t, root, "child")
+	if err := os.WriteFile(filepath.Join(child, "child.txt"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runAppCommand(t, app, app.tickGitRepositoryCatalog(time.Now()))
+	app.paintShellFrame()
+	runAppCommand(t, app, app.tickGitRepositoryStates(time.Now()))
+	tab(gitpanel.ModeChanges)
+	paint := bufferPlain(app.mainSurf.Buffer())
+	if !app.git.panel.AllRepositoryChanges() || !strings.Contains(paint, "parent.txt") || !strings.Contains(paint, "child.txt") || strings.Contains(paint, "Every repository is clean") {
+		t.Fatalf("Changes did not show both worktrees after discovery:\n%s", paint)
+	}
+}
+
 func TestGitRepositoryCatalogShowsAndSelectsNestedWorktrees(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

@@ -20,8 +20,8 @@ import (
 	"crude/types/usertext"
 )
 
-// A 3D model file (the catalog's model3d preview: OBJ, STL, PLY, OFF, glTF
-// and GLB) opens in a read-only "model:" tab, the way a raster image opens in
+// A 3D model file (the catalog's model3d preview, such as OBJ, STL, glTF or
+// a PCD point cloud) opens in a read-only "model:" tab, the way a raster image opens in
 // an "image:" tab: the same open routes, pane and window movement, close and
 // remembered panes. The file, and any buffer file that a glTF model refers
 // to, is read through the client file authority and parsed by scene3d off
@@ -171,7 +171,7 @@ func modelFailure(what string, err error) string {
 		return usertext.Join(what, "Could not read a file that the model uses",
 			"Keep the buffer files of the model in its folder, then try again")
 	case errors.Is(err, scene3d.ErrFormat):
-		return usertext.Join(what, "The file is not a valid OBJ, STL, PLY, OFF or glTF model")
+		return usertext.Join(what, "The file is damaged or not a 3D model")
 	}
 	return usertext.Join(what, usertext.ReasonOr(err, "Check that the file is available and readable"))
 }

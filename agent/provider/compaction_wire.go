@@ -31,6 +31,17 @@ var errIgnoredCompaction = errors.New("the provider answered normally instead of
 var errNoWindow = errors.New("the provider did not return a usable compaction item")
 var errUnusableCheckpoint = errors.New("the provider returned a checkpoint that Crude cannot use")
 
+// errPartialHistory is a compaction of a small part of the conversation. A
+// gateway that writes the item itself reported 6,417 input tokens for a
+// conversation of 904,302: its item was valid, its small check passed, and the
+// agent continued without its task. The item is opaque, but the bill is not.
+var errPartialHistory = errors.New("the provider compacted only a part of the conversation")
+
+// readsHistory reports whether a compaction that reports read input tokens had
+// the conversation of sent tokens. Estimates and reported counts can differ, so
+// only less than half is proof. Without a report there is no proof.
+func readsHistory(read, sent int) bool { return read <= 0 || sent <= 0 || read >= sent/2 }
+
 // errCheckpointOutputLimit is a checkpoint read-back that stopped at its output
 // allowance. The native operation itself worked, so this is not a refusal.
 var errCheckpointOutputLimit = errors.New("the provider checkpoint reached its output limit")
@@ -301,6 +312,8 @@ func newNativeFailure(err error) *nativeFailure {
 		return &nativeFailure{text: fmt.Sprintf("The provider did not confirm native compaction (HTTP %d).", s.StatusCode), cause: err}
 	case errors.Is(err, errUnusableCheckpoint):
 		return &nativeFailure{text: "The provider returned a checkpoint that Crude cannot use."}
+	case errors.Is(err, errPartialHistory):
+		return &nativeFailure{text: "The provider read only a part of the conversation, so Crude does not use its checkpoint."}
 	case errors.Is(err, errCheckpointOutputLimit):
 		return &nativeFailure{text: "The provider checkpoint reached its output limit."}
 	case errors.Is(err, errIgnoredCompaction), errors.Is(err, errNoWindow):

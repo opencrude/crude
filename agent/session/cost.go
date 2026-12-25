@@ -45,9 +45,5 @@ func (t *TokenTracker) Record(promptTokens, completionTokens int) {
 	t.LastRealPromptTokens = promptTokens
 	t.CumulativePromptTokens += promptTokens
 	t.CumulativeCompletionTokens += completionTokens
-	cumulative := t.CumulativePromptTokens
 	t.mu.Unlock()
-	if t.logger != nil {
-		t.logger.Debug("TOKENS", "real_usage", "prompt", promptTokens, "completion", completionTokens, "cumulative_prompt", cumulative)
-	}
 }

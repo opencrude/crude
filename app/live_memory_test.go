@@ -207,7 +207,7 @@ func runTransfer(t *testing.T, fc FileConfig, home, project, id, model string, p
 			if strings.Contains(m.ContentString(), "<previous_workspace_sessions>") {
 				t.Fatal("history leaked into the transfer test")
 			}
-			_, items := prompt.ReadWorkspaceMemory(m.ContentString())
+			items := prompt.ReadWorkspaceMemories(m.ContentString())
 			for _, item := range items {
 				ref := memory.RevisionRef{ID: item.ID, Revision: item.Revision}
 				if admitted[ref] {

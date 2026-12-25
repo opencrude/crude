@@ -21,6 +21,23 @@ import (
 	"crude/workspace/document"
 )
 
+// An uncertain outcome or conflict must keep its recovery path even when a
+// wrapped cause also names a disk error.
+func resourceFaultCode(err error) string {
+	switch {
+	case errors.Is(err, docsave.ErrUncertain):
+		return "outcome_uncertain"
+	case errors.Is(err, terminalruntime.ErrControl):
+		return coreprotocol.FaultTerminalControl
+	case errors.Is(err, docsave.ErrConflict):
+		return coreprotocol.FaultDocumentConflict
+	case usertext.IsDiskFull(err):
+		return coreprotocol.FaultDiskFull
+	default:
+		return "resource_failed"
+	}
+}
+
 // prepareResource captures exact workspace-owned service lifetimes. A client
 // never supplies an in-process owner, callback, service handle or database.
 func (a *actor) prepareResource(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, bool) {
@@ -37,19 +54,8 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 		}, true
 	}
 	ok := func(value coreprotocol.Value, err error) coreprotocol.Response {
-		if errors.Is(err, docsave.ErrUncertain) {
-			return rpccall.Fault(request, "outcome_uncertain", err.Error())
-		}
-		if errors.Is(err, terminalruntime.ErrControl) {
-			return rpccall.Fault(request, coreprotocol.FaultTerminalControl, err.Error())
-		}
-		if errors.Is(err, docsave.ErrConflict) {
-			// A typed code lets shells offer the conflict choices without
-			// matching message text.
-			return rpccall.Fault(request, coreprotocol.FaultDocumentConflict, err.Error())
-		}
 		if err != nil {
-			return rpccall.Fault(request, "resource_failed", err.Error())
+			return rpccall.Fault(request, resourceFaultCode(err), err.Error())
 		}
 		return rpccall.RespondValue(request, value)
 	}
@@ -226,11 +232,16 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return bad(err)
 		}
-		return func(context.Context) coreprotocol.Response {
+		user, db := client != nil && !request.JSON, a.ws.WorkspaceDB
+		return func(ctx context.Context) coreprotocol.Response {
 			value, err := docs.Apply(document.Change{DocumentID: input.ID, RequestID: request.ID, Owner: owner, BaseRevision: input.Revision, GroupID: input.Group, Edits: input.Edits, Following: input.Following})
 			result := rpccall.RespondValue(request, wire(value))
 			if err != nil {
 				result.Error = &coreprotocol.Fault{Code: "resource_failed", Message: err.Error()}
+			} else if user && !document.IsUntitledID(input.ID) {
+				// The edit is saved either way. The next report of the window
+				// also brings the file back.
+				_ = db.UseOpenFile(ctx, input.ID)
 			}
 			return result
 		}, true

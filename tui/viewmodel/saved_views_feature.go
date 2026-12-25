@@ -10,7 +10,9 @@ type savedViewsFeature struct {
 	saveQueued    bool
 	saving        bool
 	savedVersion  uint64
-	failedVersion uint64 // retry at the next change, switch or teardown, not on every tick
+	opened        map[string]bool // files that were open here since the start
+	unreported    bool            // the core did not get the last report; send it when the link is back
+	failedVersion uint64          // retry at the next change, switch or teardown, not on every tick
 	// viewMemory persists this client's own presentation choices for the
 	// current workspace; viewMemoryMarked is the last observation of them.
 	store             *viewstate.Store

@@ -6,6 +6,22 @@ replacement, not a second parser implementation.
 
 Crude changes:
 
+- Allocate in C and count the bytes that a thread holds (`HeldBytes`), so that a
+  parse can have a memory limit. Upstream called Go for each allocation of the
+  library. Its `SetAllocator` is gone; Crude never set another allocator.
+- Give scanner states 64 spare bytes and drop a state that is still too large.
+  Upstream asserts, which ends the process. The YAML scanner writes 1,026 bytes
+  for 254 nested lists, so opening such a file ended the core and all sessions.
+- Check the progress callback while `ts_parser__lex` skips unknown characters.
+  Bash, Dart and Swift scanners can read to the end of the file for each one, so
+  100 KB of NUL, backtick or `#` kept a core busy for minutes past the deadline.
+- Do not repeat an empty search for a pending subtree in `ts_parser__reuse_node`.
+  Replacing a Dockerfile full of invalid tokens with line continuations made
+  the parser walk the same stack of extras for each old leaf in one step.
+- Limit the paths that one walk of the parse stack follows (`stack__iter`).
+  Upstream limits only the paths at the same time. 100 KB of `%q(` in C made
+  `ts_stack_pop_all` copy paths without an end, inside one step, where neither
+  the progress callback nor a memory limit can stop it.
 - Release every parser progress callback handle on return, including cancelled
   or invalid input, for UTF-8, UTF-16LE/BE and custom input.
 - Retain query options in C memory for the complete cursor iteration. Release

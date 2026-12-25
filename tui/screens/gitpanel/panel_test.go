@@ -756,3 +756,52 @@ func TestPhoneChangesListIsTouchRows(t *testing.T) {
 		t.Fatal("a tap in selection mode did not check c.go")
 	}
 }
+
+// A touch viewer slides rows that are out of view. They are the rows that a
+// scroll shows, over their full width.
+func TestPhoneChangesPaintAhead(t *testing.T) {
+	th := theme.DefaultDark()
+	panel := New(th)
+	var changes []gitrepo.Change
+	for i := range 30 {
+		changes = append(changes, working(fmt.Sprintf("folder/file-%02d.go", i)))
+	}
+	panel.SetSnapshot(snapshot(changes...))
+	host := ui.NewHost(th, panel)
+	host.SetCoarsePointer(true)
+	host.SetViewer(true) // it draws the scroll position itself
+	host.SetViewportWidth(45)
+	host.Resize(45, 40)
+	host.Layout()
+	paint := func() *surface.CellBuffer {
+		buf := surface.NewCellBuffer(45, 40)
+		host.Paint(buf)
+		return buf
+	}
+	paint()
+	found, ok := host.AheadArea()
+	if !ok || found.Painter.ID() != ListID {
+		t.Fatalf("the changes are not painted ahead: %+v", found)
+	}
+	step, first := found.Scroll.Step(), 4*found.Scroll.Step()
+	ahead := surface.NewCellBuffer(found.Area.W, found.Area.H)
+	host.PaintAhead(found, ahead, first, found.Area.H)
+	if !found.Painter.AheadReady(first) || found.Painter.AheadReady(31*step) {
+		t.Fatal("the rows that have content are wrong")
+	}
+	found.Scroll.ScrollTo(first / step)
+	host.Layout()
+	buf, status := paint(), false
+	for y := range found.Area.H {
+		for x := range found.Area.W {
+			want, got := buf.Get(found.Area.X+x, found.Area.Y+y), ahead.Get(x, y)
+			if want.Char != got.Char || want.Content != got.Content {
+				t.Fatalf("(%d, %d) is %q ahead and %q on the screen", x, y, got.Char, want.Char)
+			}
+			status = status || got.Char == 'M'
+		}
+	}
+	if !status {
+		t.Fatal("the rows have no status")
+	}
+}

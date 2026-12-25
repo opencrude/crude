@@ -201,7 +201,9 @@ failure rather than an endlessly repeated model reminder.
 ### Execution lifecycle and workspace-wide hygiene
 
 `ExecutionHygieneContract` appears once, immediately after `instruction_priority`
-in every root and child system prompt. It makes the parent primarily responsible
+in every root and child system prompt. Its first rule says how any agent gets its own
+worktree; agents that knew only `agent_start` refused to work beside another agent.
+It makes the parent primarily responsible
 for each child's execution through final disposition, not merely launch and
 report collection. Later collaboration, orchestrator and bounded-child rules
 reference this shared contract rather than repeat it. Read final evidence and

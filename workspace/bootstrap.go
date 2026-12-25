@@ -17,11 +17,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 	"crude/workspace/subpane"
@@ -1039,6 +1041,9 @@ func (w *Workspace) ListSessions() []sessiondb.SessionMeta {
 // (not DELETE'd) so a path-construction bug or transient absence cannot
 // destroy the user's index. Reappearance clears the flag on a later enrich.
 func (w *Workspace) enrichSessionMeta(r sessiondb.SessionMeta) sessiondb.SessionMeta {
+	if r.Damaged {
+		return r
+	}
 	dbPath, err := projectstore.SessionDBPath(w.RootPath, r.ID)
 	if err != nil {
 		return r
@@ -1081,7 +1086,7 @@ func (w *Workspace) enrichSessionMeta(r sessiondb.SessionMeta) sessiondb.Session
 
 // DeleteSession removes a session from this workspace.
 func (w *Workspace) DeleteSession(sessionID string) {
-	if w.WorkspaceDB == nil {
+	if w.WorkspaceDB == nil || damagedsession.Check(filepath.Join(w.WorkspaceDir, "sessions", sessionID+".db")) != nil {
 		return
 	}
 	if err := w.WorkspaceDB.ForgetSession(sessionID); err != nil {

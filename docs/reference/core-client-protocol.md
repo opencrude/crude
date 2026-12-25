@@ -39,10 +39,21 @@ grow across builds; there is no automatic liveness-based pruning.
 
 ## Saved data update
 
-Before admitting shells, the core surveys session, workspace and Local History databases,
-including deleted workspaces and retained execution history. Unknown, unreadable or
-newer data blocks admission. A shell can follow measured progress or retry after
-freeing space. `DataUpdateBlocked` names the file; it is not a successful partial update.
+Before admitting shells, the core surveys session, workspace and Local History
+databases, including deleted workspaces and retained execution history. A
+standalone session database that is empty or that SQLite identifies as corrupt
+or not a database isolates that root and all its subagents. The survey checks
+the entire family before migrating any member. `sessiondb.Damage` protects the
+family until core shutdown. The next startup checks it again. The registry
+keeps the saved row and marks it `Damaged`. `session_damaged` is not a missing
+session and never authorizes a replacement. A retention check that needs the
+unavailable records cannot infer that a checkout is unused.
+
+Unknown layouts, newer formats, access errors, failed migrations and unreadable
+shared databases still block startup. A shell can follow measured progress or
+retry after freeing space. `DataUpdateBlocked` names the first file and gives
+recovery instructions. The backup folder is shown when the update created one;
+a failed survey does not imply that a backup exists.
 Noninteractive clients wait for the same result. If the work finishes before a shell
 connects, only an explicit `TakeDataUpdate` startup inspection consumes the final report.
 
@@ -176,6 +187,22 @@ These bounds do not establish native Windows or distinct-host acceptance.
 
 See [settings](settings.md#first-use-profile-choices-and-ai-setup) for introduction and AI setup behavior.
 See [shared folder-picker movement](interaction-matrix.md#shared-folder-picker-movement) for input behavior.
+
+## The unit of the core
+
+A shell starts the core detached, but on Linux the core stays in the systemd unit
+of the terminal. When the memory runs out, the kernel stops one process. systemd
+then stops all others in the unit of that process (`OOMPolicy=stop`, the default),
+so one large build ended the terminal, the core and every session. The core
+therefore moves to a scope of its own, `app-crude-core-<pid>.scope`, that
+continues (`app.ownScope`). It does so before it starts a command: commands,
+language servers and terminals are in the same scope.
+
+The core stays where it is as a service that systemd started, without a user
+service manager, and in a login session outside that manager, such as SSH without
+one: the manager ends with the last login, and the core must not. A failure to
+move is a warning in core.log. `TestCoreLeavesTheUnitOfItsTerminal` moves a real
+core.
 
 ## Ownership and attachment
 
@@ -379,6 +406,8 @@ mutable Workspace.
   Per-open document topics push
   canonical revision operations/savepoints. Explicit shell reads/transfers use
   typed commands or bulk streams.
+  A `disk_full` fault preserves a known storage failure across hosts. The
+  shell shows the cause and next step without parsing the host’s error text.
   Lost edit/save/format outcomes are recovered by sending the same request
   identity again; the core returns its recorded receipt or admits a request
   that never arrived once, so no effect runs twice. Native conflict decisions default to Keep; explicit Discard backs up
@@ -601,7 +630,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Family | Operations |
 |---|---|
 | Detached startup | `startup.inspect`, `.browse`, `.catalog`, `.save`, `.onboarding` |
-| Workspace | `workspace.attach`, `.detach`, `.snapshot`, `.delete_preview`, `.delete_saved`, `.restore_deleted`; `agent.changes`; Workspace panel data `workspace.usage` (model use summed from every session and sub-agent database, cached per database by size and modification time), `.storage` (the workspace folder measured by kind), `.agent-report` (one saved conversation read-only: disk use, running spend, main-agent context use, prompts and steering by hour and day, tool use) and the journaled `.cleanup` (temporary files of sessions the core has not loaded, Local History retention, worktree cleanup with the normal retention check) |
+| Workspace | `workspace.attach`, `.detach`, `.snapshot`, `.delete_preview`, `.delete_saved`, `.restore_deleted`; `agent.changes`; Workspace panel data `workspace.usage` (model use summed from every session and sub-agent database, cached per database by size and modification time), `.storage` (the workspace folder measured by kind), `.agent-report` (one saved conversation read-only: disk use, running spend, main-agent context use, prompts and steering by hour and day, tool use) and the journaled `.cleanup` (temporary files of sessions the core has not loaded, Local History retention, worktree cleanup with the normal retention check); `.open-work` and `.open-work.report` ([what a new window opens](main-view-panes.md#client-view-memory)) |
 | Session/agent | `session.create`, `.open`, `.ensure`, `.list`, `.snapshots`; `agent.submit`, `.steer`, `.decide`, `.cancel`, `.terminate`, `.close_unused`, `.yolo`, `.plan_mode`, `.plan_review_open`, `.plan_comment`, `.plan_review_settle`, `.goal`, `.loop`, `.recover`, `.recover_cancel`, `.stop_command`, `.compact`, `.append_messages` |
 | Receipts | `request.receipt`, `request.cancel` (exact in-flight job) |
 | LSP | `lsp.snapshot`, `.notify_watched_files_changed`, `.set_active_file`, `.start_for_workspace`, `.stop`, `.restart_server`, `.control_servers`, `.navigation`, `.navigation_target`, `.completions`, `.completion_inspect`, `.completion_release`, `.inlay_hints`, `.inlay_inspect`, `.inlay_release`, `.document_symbols`, `.hover`, `.signature_help`; retained actions `.code_actions`, `.action_preview`, `.actions_release`; reviewed `.rename_preview`, `.edit_apply`, `.edit_release`, `.edit_receipt` |

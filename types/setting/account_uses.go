@@ -154,19 +154,6 @@ func accountReferences(s *App, id string) []accountReference {
 			memory.AccountID, memory.Provider, memory.Model = "", "", ""
 		})
 	}
-	if ranker := s.Memory.Ranker; ranker.AccountID == id {
-		change := "Memory ranking will have no account."
-		if ranker.Enabled == "on" {
-			change = "Memory ranking will turn off."
-		}
-		add(change, func() {
-			ranker := &s.Memory.Ranker
-			ranker.AccountID, ranker.Model, ranker.ModelType = "", "", ""
-			if ranker.Enabled == "on" {
-				ranker.Enabled = "off"
-			}
-		})
-	}
 	// Auto Review uses its own account, else only Errand's saved account.
 	review := s.Safety.AutoPermission
 	named, inherited := review.AccountID == id, review.AccountID == "" && categories[ErrandRoleID].AccountID == id

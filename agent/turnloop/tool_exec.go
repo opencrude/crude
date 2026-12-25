@@ -73,11 +73,27 @@ func findToolDef(name string, defs []tools.ToolDef) *tools.ToolFuncDef {
 	return nil
 }
 
-// closestToolHint names the available tool that a rejected name ends with
-// (the longest, so "x_async_execute_command" names async_execute_command). A
-// model that sees namespaced tool names sometimes drops or garbles the
-// namespace ("jewel_grep_files" for grep_files); the hint lets it retry at
-// once instead of guessing again. It never runs the other tool.
+// intendedTool is the available tool that a name with a garbled namespace means
+// ("jewel_grep_files" for grep_files), or empty when name is available, is that
+// of an MCP server, or means none. The longest match wins, so
+// "x_async_execute_command" is async_execute_command. The checks of the tool
+// itself still apply to the call.
+func intendedTool(name string, defs []tools.ToolDef) string {
+	if len(defs) == 0 || strings.HasPrefix(name, "mcp__") || findToolDef(name, defs) != nil {
+		return ""
+	}
+	match := ""
+	for i := range defs {
+		candidate := defs[i].Function.Name
+		if candidate != "" && len(candidate) > len(match) && strings.HasSuffix(name, "_"+candidate) {
+			match = candidate
+		}
+	}
+	return match
+}
+
+// closestToolHint names the tool for the work of a tool that this model does
+// not have, so that it need not guess.
 func closestToolHint(name string, defs []tools.ToolDef) string {
 	match := ""
 	// A conversation can move to a model that has the other family of tools.
@@ -85,16 +101,31 @@ func closestToolHint(name string, defs []tools.ToolDef) string {
 		"edit_file": "apply_patch", "write_file": "apply_patch"}[name]; findToolDef(other, defs) != nil {
 		match = other
 	}
-	for i := range defs {
-		candidate := defs[i].Function.Name
-		if candidate != "" && len(candidate) > len(match) && strings.HasSuffix(name, "_"+candidate) {
-			match = candidate
-		}
-	}
 	if match == "" {
 		return ""
 	}
 	return prompt.HintClosestTool(match)
+}
+
+// impliedParam fills in an argument that the call leaves out but that has only
+// one meaning.
+func impliedParam(tool, name string, params map[string]any) bool {
+	switch tool + "." + name {
+	case "execute_command.command":
+		if text, ok := params["cmd"].(string); ok && strings.TrimSpace(text) != "" {
+			params["command"] = text
+			return true
+		}
+	case "agent_send.kind":
+		params["kind"] = "note"
+		if getStr(params, "reply_to") != "" {
+			params["kind"] = "reply"
+		}
+		return true
+	case "update_plan.plan_id":
+		return true // the active plan
+	}
+	return false
 }
 
 func validateRequiredParams(toolName string, params map[string]any, defs []tools.ToolDef) string {
@@ -120,6 +151,9 @@ func validateRequiredParams(toolName string, params map[string]any, defs []tools
 	var empty []string
 	for _, req := range schema.Required {
 		val, exists := params[req]
+		if !exists && impliedParam(toolName, req, params) {
+			continue
+		}
 		if !exists {
 			empty = append(empty, req)
 			continue
@@ -181,7 +215,6 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 						return
 					}
 					indexed := group[i]
-					a.logger.Debug("AGENT", "goroutine_start", "tool", indexed.call.Function.Name, "step", step)
 					result := a.executeOneToolCall(ctx, indexed.call, emit, nil)
 					result.index = indexed.index
 					send(result)
@@ -201,7 +234,6 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 					send(a.publishToolResult(indexed.call, skipped, emit))
 					continue
 				}
-				a.logger.Debug("AGENT", "blocking_start", "tool", indexed.call.Function.Name, "step", step)
 				result := a.executeOneToolCall(ctx, indexed.call, emit, blockResolveCh)
 				result.index = indexed.index
 				uncertain = result.failure
@@ -293,8 +325,11 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 	if blockID == "" {
 		blockID = tc.ID
 	}
-	goroutineStart := time.Now()
 
+	if meant := intendedTool(tc.Function.Name, a.FilteredTools); meant != "" {
+		a.logger.Info("TOOL", "name_repaired", "sent", tc.Function.Name, "tool", meant)
+		tc.Function.Name = meant
+	}
 	params, parseErr := provider.ToolCallParams(tc)
 	if err := parseErr; err != nil {
 		a.logger.Error("TOOL", "invalid_args", "name", tc.Function.Name, "error", err.Error())
@@ -491,8 +526,6 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 					a.CommandApprovals.ApproveCommand(approvalKeys)
 				}
 			}
-		} else if a.yoloEnabled() {
-			a.logger.Debug("SAFETY", "yolo_skip", "tool", "execute_command")
 		}
 	}
 
@@ -628,8 +661,6 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 				}})
 			}
 		}
-	} else if needsPermission && a.yoloEnabled() {
-		a.logger.Debug("SAFETY", "yolo_skip", "tool", tc.Function.Name, "op", operation)
 	}
 
 	emit(AgentEvent{Type: "tool_call", Data: map[string]any{
@@ -842,9 +873,6 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		a.reportPublished = true
 	}
 	toolDur := time.Since(toolStart).Milliseconds()
-
-	goroutineDur := time.Since(goroutineStart).Milliseconds()
-	a.logger.Debug("AGENT", "goroutine_complete", "tool", tc.Function.Name, "tool_id", tc.ID, "goroutine_dur_ms", goroutineDur, "tool_dur_ms", toolDur)
 
 	if toolFailed {
 		a.logger.Error("TOOL", "error", "name", tc.Function.Name, "error", result.Content, "latency_ms", toolDur)

@@ -90,7 +90,7 @@ func TestModelFileReloadsAfterAnExternalChangeAndKeepsItsView(t *testing.T) {
 	if p := scene.Scene().Meshes[0].Positions[2]; p.X != 3 || p.Y != 3 {
 		t.Fatalf("the reloaded model shows old data: %v", p)
 	}
-	if got := scene.Camera(); got.Yaw != view.Yaw || got.Pitch != view.Pitch || got.Target != view.Target {
+	if got := scene.Camera(); got.Back != view.Back || got.Top != view.Top || got.Target != view.Target {
 		t.Fatalf("the reload changed the view: %+v -> %+v", view, got)
 	}
 	if status, _, _ := app.activeHeaderContext(); status != "2 triangles" || app.Win.ActiveTab().DisplayTitle != "square.gltf" {

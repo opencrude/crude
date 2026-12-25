@@ -347,6 +347,7 @@ func (m *App) openTerminalWindow(id string, screen *shellterm.Screen) {
 	oid := ui.TerminalOverlayID(id)
 	if m.overlayHost.IsOpen(oid) {
 		if fw := m.overlayHost.Window(oid); fw != nil && m.windowManager != nil {
+			m.closeContextMenu() // it does not stay behind the window with the keyboard
 			m.windowManager.FocusWindow(string(oid))
 		}
 		return

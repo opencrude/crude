@@ -263,9 +263,8 @@ type Model struct {
 	lspHealth []statuscenter.LSPServerHealth
 	// agents holds the working AgentsSettings so the main agent form's
 	// Multi-Agent toggle reads and writes the real workspace flag.
-	agents       *setting.Agents
-	memoryRanker setting.MemoryRanker
-	memoryAgent  setting.Category
+	agents      *setting.Agents
+	memoryAgent setting.Category
 	// draftParent is the parent kind of the agent open on the Agents page.
 	draftParent              string
 	autoReviewer             setting.AutoPermission
@@ -410,7 +409,6 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		layerBase:           setting.CloneApp(current),
 		agents:              &current.Agents,
 		memoryAgent:         current.Memory.MemoryCategory,
-		memoryRanker:        current.Memory.Ranker,
 		autoReviewer:        current.Safety.AutoPermission.Normalized(),
 		capabilities:        capability.Normalize(current.Capabilities),
 		capabilityDiscovery: make(map[capability.Kind][]capability.Entry),
@@ -1701,12 +1699,12 @@ func (m *Model) agentsEnabled() bool {
 func (m *Model) buildMemoryForm(mem setting.Memory) *ui.FormModel {
 	return formModel(
 		ui.SeparatorFieldState("memory-recall", "Use"),
-		ui.BoolFieldState("auto-recall", "Use memories", mem.AutoRecallEnabled(), "Agents get facts from earlier work that fit your request."),
+		ui.BoolFieldState("auto-recall", "Use memories", mem.AutoRecallEnabled(), "The Memory Agent picks the saved facts that your request needs."),
 		ui.NumberFieldState("recall-budget", "Space per request", mem.RecallBudgetOrDefault(setting.DefaultMemoryRecallBudget), "tokens", "The most tokens that memories add to a request."),
-		ui.NumberFieldState("recall-limit", "Memories per request", mem.RecallLimitOrDefault(setting.DefaultMemoryRecallLimit), "max", "The best matches come first."),
+		ui.NumberFieldState("recall-limit", "Memories per request", mem.RecallLimitOrDefault(setting.DefaultMemoryRecallLimit), "max", "The most important come first."),
 		ui.SeparatorFieldState("memory-background", "Learning"),
 		ui.BoolFieldState("auto-extract", "Learn from finished work", mem.AutoExtractEnabled(), "Save useful facts when an agent finishes."),
-		ui.NumberFieldState("extract-every", "Learn every", mem.ExtractCadenceOrDefault(setting.DefaultMemoryExtractCadence), "turns", "Crude looks for new facts after this many turns."),
+		ui.NumberFieldState("extract-every", "Learn every", mem.ExtractCadenceOrDefault(setting.DefaultMemoryExtractCadence), "turns", "Crude looks for new facts after this many turns, or when you are quiet for two minutes."),
 		ui.BoolFieldState("consolidation", "Tidy memories", mem.ConsolidationEnabled(), "Join facts that say the same and let old ones go."),
 	)
 }
@@ -2106,9 +2104,6 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 	}
 	if m.isAgentCategory(category) && fieldID == fieldModel {
 		m.syncAgentConnection(category)
-	}
-	if category == catAgents && fieldID == fieldRankerAccount {
-		m.syncRankerForm(m.categories[catAgents].Form)
 	}
 	if (m.isAgentCategory(category) || category == catMemory) && fieldID == fieldModel {
 		m.autofillCapabilities(category)
@@ -2641,7 +2636,7 @@ func (m *Model) workspaceOverridesPage(index int) bool {
 			return true
 		}
 		if index == catAgents {
-			return bytes.Contains(m.storedOverrides.Memory, []byte(`"ranker"`)) || bytes.Contains(m.storedOverrides.Memory, []byte(`"memory_category"`)) || bytes.Contains(m.storedOverrides.Safety, []byte(`"auto_permission"`))
+			return bytes.Contains(m.storedOverrides.Memory, []byte(`"memory_category"`)) || bytes.Contains(m.storedOverrides.Safety, []byte(`"auto_permission"`))
 		}
 		return false
 	case catLSP:
@@ -2789,7 +2784,6 @@ func (m *Model) collectMemory(cfg *setting.Memory) {
 		RecallLimit:        parseOpt(m.value(catMemory, "recall-limit"), setting.DefaultMemoryRecallLimit),
 		ExtractEveryTurns:  parseOpt(m.value(catMemory, "extract-every"), setting.DefaultMemoryExtractCadence),
 		MemoryCategory:     m.memoryAgent,
-		Ranker:             m.memoryRanker,
 	}
 }
 

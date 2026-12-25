@@ -813,17 +813,20 @@ core uses the selected editor and reviewer settings. Its read-only observer has
 only command discovery and control. The check compares six reported values
 with the original configuration and never prints credentials or model replies.
 
-### Live memory ranking
+### Live memory
 
-`TestLiveChatRanking` is opt-in and billable. Set `CRUDE_RANKING_CONFIG` to
-an absolute application configuration path. The enabled ranker must resolve
-to a chat model on an HTTPS API-key account. The test uses the configured
-network policy and sends four synthetic tasks with eight candidates each.
-It reports response times and classifications without using workspace data.
+These tests are opt-in and billable. `CRUDE_RECALL_CONFIG` is an absolute
+configuration path and `CRUDE_RECALL_MODEL` a model on Errand's account. Give them
+only a copy of a database.
 
 ```bash
-go test -count=1 -v -run '^TestLiveChatRanking$' ./agent/session
+sqlite3 "file:$HOME/.crude/workspaces/ID/workspace.db?mode=ro" ".backup /tmp/copy.db"
+CRUDE_RECALL_DB=/tmp/copy.db go test -count=1 -v -run '^TestLiveRecallQuality$' ./agent/session
+CRUDE_CLEANUP_DB=/tmp/copy.db go test -count=1 -v -run '^TestLiveMemoryCleanup$' ./agent/session
+go test -count=1 -v -run '^TestLiveMemoryLearning$' ./agent/session
 ```
+
+The first replays requests of the workspace, so it sends their text to the model.
 
 ### Live memory transfer
 

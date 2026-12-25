@@ -170,6 +170,7 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 		}
 		p.Active = m.savedViews.launchFile
 	}
+	m.panes.restoring = 0
 	restored := make([]window.GroupID, len(panes))
 	if !m.buildRememberedPaneTree(memory.PaneLayout, groups[0], restored) {
 		return
@@ -185,7 +186,8 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 			continue
 		}
 		activePath := pane.Active
-		restoreForeground := restored[i] == active && m.workspaces.resourceArrival == nil
+		// A pane without a selected file showed a chat or the home.
+		restoreForeground := restored[i] == active && activePath != "" && m.workspaces.resourceArrival == nil
 		for _, page := range memory.Settings {
 			if page.Placement == "tab" && page.Pane == i && page.Selected {
 				restoreForeground = false
@@ -204,6 +206,7 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 			continue
 		}
 		queued = true
+		m.panes.restoring++
 		m.editor.commands = append(m.editor.commands, func() tea.Msg {
 			msg, ok := cmd().(paneFilesOpenedMsg)
 			if !ok {
@@ -281,6 +284,34 @@ func (m *App) rememberedEditorPath(path string) (string, bool) {
 		return "", false
 	}
 	return filepath.Clean(path), true
+}
+
+// openFiles lists every file that this window has open, once.
+func (m *App) openFiles() []string {
+	var files []string
+	m.eachOpenFile(func(path string) {
+		if !slices.Contains(files, path) {
+			files = append(files, path)
+		}
+	})
+	return files
+}
+
+func (m *App) eachOpenFile(yield func(string)) {
+	if m.Win == nil {
+		return
+	}
+	for i := range m.Win.TabCount() {
+		if tab, _ := m.Win.TabAt(i); tab.Resource.Kind == window.ResourceDocument && tab.Resource.ID != "" && len(tab.Resource.ID) <= viewstate.MaxPathBytes && !isAttachmentWindowPath(tab.Resource.ID) {
+			yield(tab.Resource.ID)
+		}
+	}
+}
+
+func (m *App) openFilesMark() uint64 {
+	h := fnv.New64a()
+	m.eachOpenFile(func(path string) { fmt.Fprintf(h, "%s|", path) })
+	return h.Sum64()
 }
 
 // paneMemoryMark changes when the remembered editor panes change, so the one

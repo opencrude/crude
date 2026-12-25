@@ -506,6 +506,35 @@ try {
   await page.waitForFunction(() => document.querySelector('.plane').hidden && sample('#images',true).color===214);
   const final = await page.evaluate(() => sample('#images',true));
   assert.ok(transformed.marker > 0 && Math.abs(transformed.marker-final.marker) <= 1, 'handoff moved the picture');
+
+  // Private WebKit can store typed bytes but refuses a Blob in IndexedDB.
+  // Hide the page, then reopen it without a live shell to draw a new frame.
+  const saved = await page.evaluate(() => new Promise(resolve => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(value, key) {
+      if (key === 'screen') {
+        if (value.picture instanceof Blob) {
+          resolve('Blob');
+          throw new DOMException('Cannot store a Blob');
+        }
+        this.transaction.addEventListener('complete', () => resolve(value.type));
+      }
+      return put.call(this, value, key);
+    };
+    sendToPage('output', new TextEncoder().encode('ready'));
+    Object.defineProperty(document, 'hidden', {value: true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  }));
+  assert.equal(saved, 'image/png');
+  await page.evaluateOnNewDocument(() => {
+    const observer = new MutationObserver(() => {
+      const image = document.getElementById('last-screen');
+      if (image && !image.hidden && image.naturalWidth) globalThis.restored = true;
+    });
+    observer.observe(document, {subtree:true, attributes:true, attributeFilter:['hidden']});
+  });
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(() => globalThis.restored);
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
@@ -563,15 +592,15 @@ const screen = (top, {button = false, same = false} = {}) => {
   return cellKeys(cells, cols, rows);
 };
 // Crude names the part that scrolls. The smallest one under the finger wins.
-const scrolls = [{x: 0, y: 2, w: 19, h: 11, above: 40, below: 3}, {x: 4, y: 4, w: 6, h: 3, above: 1, below: 0}];
+const scrolls = [{x: 0, y: 2, w: 19, h: 11, offset: 60, max: 63}, {x: 4, y: 4, w: 6, h: 3, offset: 1, max: 1}];
 const area = scrollArea(scrolls, {col: 1, row: 3});
-assert.deepEqual([area.top, area.bottom, area.left, area.right, area.exact, area.below], [2, 13, 0, 19, true, 3]);
+assert.deepEqual([area.top, area.bottom, area.left, area.right, area.exact, area.max], [2, 13, 0, 19, true, 63]);
 assert.equal(scrollArea(scrolls, {col: 5, row: 5}).top, 4);
 assert.equal(scrollArea(scrolls, {col: 1, row: 2}), null);
 assert.equal(scrollArea(undefined, {col: 1, row: 3}), null);
 // The phone tree scrolls in three-row items. It must follow a slow finger
 // even before the shell answers, without waiting for three separate asks.
-const tree = new Motion(0, {}, {step: 3, above: 15, below: 30});
+const tree = new Motion(0, {}, {step: 3, offset: 15, max: 45});
 tree.drag(-0.2);
 assert.equal(tree.step(16), -3);
 assert.equal(tree.shown, -0.2);
@@ -588,7 +617,7 @@ const back = tree.step(95);
 if (back) tree.moved(back, 125);
 assert.ok(tree.done && tree.shown === -1.25 && tree.at % 3 === 0);
 // Catching a flick holds the precise pixel, even if a frame arrives late.
-const caught = new Motion(0, {}, {step: 1, above: 50, below: 50});
+const caught = new Motion(0, {}, {step: 1, offset: 50, max: 100});
 caught.drag(1.43);
 caught.step(16);
 caught.moved(caught.asked, 32);
@@ -599,6 +628,18 @@ caught.halt();
 caught.moved(caught.asked - caught.at, 65);
 caught.step(80);
 assert.equal(caught.shown, held);
+// The state of a frame comes after it. The end of the content does not move
+// with a state that is still old, or a flick goes on to an empty page.
+const stale = {step: 3, offset: 0, max: 54};
+const far = new Motion(0, {}, stale);
+far.drag(9);
+far.step(16);
+far.moved(far.asked, 32);
+far.bounds(stale);
+far.flick(0.2);
+assert.equal(far.end, 54);
+far.bounds({...stale, offset: far.at, max: 30}); // fewer files now
+assert.equal(far.end, 30);
 // A delayed reply moves only the shell, not the picture. A late chunk of
 // history renumbers current and buffered rows together, including on a turn.
 const pos = {id: 'files', x: 0, y: 3, w: 20, h: 12, offset: 300, content: 900, step: 3};
@@ -728,6 +769,32 @@ work.box.hidden = true;
 work.ahead({...pos, rows: [{first: 301, count: 1, ansi: 'never'}]});
 work.ahead({id: ''});
 assert.equal(frames.size, 0, 'old work survived a surface change');
+// A throw can advance six rows before the next background drawing. The
+// text is already here, but the tiles at the leading edge are still empty.
+globalThis.window = {devicePixelRatio: 3};
+const fling = new SmoothScroll(view, assert.fail, new Map());
+fling.ahead(list('file'));
+fling.motion = new Motion(0, {}, pos);
+fling.buffer.bind(fling.motion);
+fling.area = fling.surface;
+fling.fixed = [];
+fling.shape = JSON.stringify([fling.area, fling.fixed]);
+fling.drawn = true;
+fling.box.hidden = false;
+fling.paintRows(Array.from({length: pos.h}, (_, i) => i));
+fling.motion.flick(0.35);
+fling.motion.step(18);
+const leading = Math.ceil(fling.motion.shown + pos.h) - 1;
+assert.ok(leading >= pos.h + 5);
+let moved = false;
+Object.defineProperty(fling.strip.style, 'transform', {set() {
+  moved = true;
+  for (let i = Math.floor(fling.motion.shown); i <= leading; i++) {
+    assert.equal(fling.stale(i), false, 'the strip moved before file ' + i + ' was painted');
+  }
+}});
+fling.place();
+assert.ok(moved);
 // Each move is found with its exact size and way, and never one that was not
 // asked for. The rows are those that Crude named, or no row shows twice.
 for (const n of [1, 2, 5, 7, -1, -3, -7]) {
@@ -1200,6 +1267,26 @@ images.get(3).bitmap = 'image3';
 check(['image3']);
 for (const cell of cells) cell.fg_b -= 2;
 check(['image1', 'replacement'], new Set([0, 1, 2]));
+// A rotating scene can arrive a few rows at a time. The old resource
+// is already gone, and neither the split nor the rejoined picture has
+// the same bounds as the one in the preceding frame.
+cleared = [];
+let clips = [];
+ctx.rect = (...box) => clips.push(box);
+images.delete(1);
+images.get(3).bitmap = null;
+cells[0].fg_b = cells[1].fg_b = 3;
+check([], new Set([0]));
+assert.equal(cleared.length, 0, 'a partial update blanked the rotating scene');
+assert.ok(clips.some(([x,y,w,h]) => x === 0 && y === 20 && w === 20 && h === 40), 'lost the lower rows');
+for (const i of [4, 5, 8, 9]) cells[i].fg_b = 3;
+check([], new Set([1, 2]));
+assert.equal(cleared.length, 0, 'a rejoined picture blanked the rotating scene');
+images.get(3).bitmap = 'sharp';
+check(['sharp'], new Set());
+images.set(1, {bitmap: 'image1', width: 20, height: 60});
+for (const i of [0, 1, 4, 5, 8, 9]) cells[i].fg_b = 1;
+check(['image1']);
 ctx.fillRect = () => {};
 // A picture-only row can be refreshed without another parse. A mixed row
 // must go through the normal text and icon renderer.
@@ -1230,6 +1317,14 @@ assert.equal(reads, 0);
 assert.deepEqual(calls, ['image1', 'replacement', 'new', 'replacement']);
 cells[2].codepoint = 65;
 assert.equal(reader.read(4, text), null);
+// At the right margin Ghostty can return the last cell's marks on its
+// neighbour. A bare continuation inherits the high byte as well as row.
+cells[2].codepoint = PLACEHOLDER;
+parser.getGrapheme = (_, x) => x === 2 ? [PLACEHOLDER, 101, 101, 102, 101, 102, 102] : [PLACEHOLDER];
+const right = reader.read(4, text);
+assert.equal(right.length, 2, 'the last column of the picture was lost');
+assert.equal(right[1].id, 0x1000002);
+assert.equal(right[1].w, 2);
 reader.clear();
 assert.ok(parser.freed);
 

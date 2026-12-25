@@ -302,7 +302,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		drafts, err = openInvocationProfile(home, profile, flags)
 	}
 	if err != nil {
-		return fmt.Errorf("open private composer profile: %w", err)
+		return profileWriteError(home, fmt.Errorf("open private composer profile: %w", err))
 	}
 	defer func() { result = errors.Join(result, drafts.Close()) }()
 	profile = drafts.attachment.ClientID
@@ -311,7 +311,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		lg, err = openShellLog(home)
 	}
 	if err != nil {
-		return fmt.Errorf("open the shell log in %s: %w", LogDir(home), err)
+		return profileWriteError(home, fmt.Errorf("open the shell log in %s: %w", LogDir(home), err))
 	}
 	defer func() {
 		logProcessEnd(lg, result)

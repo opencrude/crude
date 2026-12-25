@@ -2,6 +2,7 @@ package sessiondb
 
 import (
 	"context"
+	"crude/internal/damagedsession"
 	"crude/internal/fileuri"
 	"database/sql"
 	"fmt"
@@ -464,6 +465,9 @@ func Open(dbPath string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: resolve path: %w", err)
 	}
+	if err := damagedsession.Check(abs); err != nil {
+		return nil, err
+	}
 	// modernc applies _pragma in order, including on replacement connections.
 	// Waiting must be enabled before WAL takes its initial schema lock.
 	// The argument is a filesystem path, never an unescaped SQLite URI. Literal
@@ -493,6 +497,9 @@ func OpenReader(dbPath string, connections int) (*sql.DB, error) {
 	abs, err := filepath.Abs(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: resolve path: %w", err)
+	}
+	if err := damagedsession.Check(abs); err != nil {
+		return nil, err
 	}
 	dsn := fileuri.SQLiteDSN(abs, "mode=ro&_pragma=busy_timeout(5000)&_pragma=query_only(1)&"+mmapPragma)
 	db, err := sql.Open("sqlite", dsn)

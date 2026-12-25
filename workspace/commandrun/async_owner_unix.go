@@ -11,6 +11,7 @@ import (
 )
 
 func ownProcessTree(cmd *exec.Cmd) (*ownedCommandTree, error) {
+	yieldMemory(cmd.Process.Pid)
 	var mutex sync.Mutex
 	stopped, reaped := false, false
 	kill := func() error {

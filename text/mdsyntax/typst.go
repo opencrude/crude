@@ -29,9 +29,15 @@ import (
 // typstDepth bounds nested brackets.
 const typstDepth = 64
 
+// typstUnclosed is the end of brackets that do not close before the limit. A
+// content block that holds one does not close either: it would read the same
+// text again to the same end, and each level doubled the time.
+const typstUnclosed = -2
+
 type typstParser struct {
-	p   parser
-	src string
+	p     parser
+	src   string
+	lists int // lists around the block that is read
 }
 
 // parseTypstBlocks is ParseBlocks for Typst markup. Whether a line start
@@ -210,6 +216,11 @@ func (t *typstParser) block(at, le, min int) (*Node, int) {
 		n.Lines = spanLines(src, at, end)
 		return n, nextLine(src, end)
 	case typstBullet, typstEnum, typstTerm:
+		if t.lists >= maxNesting {
+			break // deeper markers are text
+		}
+		t.lists++
+		defer func() { t.lists-- }()
 		return t.list(at, min, kind)
 	}
 	return t.paragraph(at, le, min)
@@ -653,8 +664,8 @@ func identEnd(src string, i int) int {
 	return j
 }
 
-// exprEnd returns the end of the code expression at i, just after #, or -1
-// when its brackets do not close before limit.
+// exprEnd returns the end of the code expression at i, just after #, or
+// less than 0 when its brackets do not close before limit.
 func exprEnd(src string, i, limit, depth int) int {
 	if depth > typstDepth || i >= limit {
 		return -1
@@ -693,7 +704,7 @@ func exprEnd(src string, i, limit, depth int) int {
 }
 
 // codeClose returns the end of the code bracket at i, after its closing
-// bracket, or -1.
+// bracket, or less than 0.
 func codeClose(src string, i, limit, depth int) int {
 	if depth > typstDepth {
 		return -1
@@ -715,7 +726,7 @@ func codeClose(src string, i, limit, depth int) int {
 			}
 		case '[':
 			if j = contentClose(src, j, limit, depth+1); j < 0 {
-				return -1
+				return j
 			}
 		case '"':
 			if j = stringEnd(src, j, limit); j < 0 {
@@ -740,7 +751,7 @@ func codeClose(src string, i, limit, depth int) int {
 }
 
 // contentClose returns the end of the content block [ at i, after its ],
-// or -1.
+// or less than 0.
 func contentClose(src string, i, limit, depth int) int {
 	if depth > typstDepth {
 		return -1
@@ -790,6 +801,8 @@ func contentClose(src string, i, limit, depth int) int {
 				if end := exprEnd(src, j+1, limit, depth+1); end > j+1 {
 					j = end
 					continue
+				} else if end == typstUnclosed {
+					return end
 				}
 			}
 			j++
@@ -805,7 +818,7 @@ func contentClose(src string, i, limit, depth int) int {
 			j++
 		}
 	}
-	return -1
+	return typstUnclosed
 }
 
 // stringEnd returns the end of the string literal at i, after its closing

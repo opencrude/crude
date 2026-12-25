@@ -141,9 +141,11 @@ func (s *Screen) setDetail(p Projection) {
 }
 
 // PreferredSize includes the shared frame's six horizontal chrome columns and
-// two border rows. Long evidence stays in the native scrollable reader.
+// two border rows. Long evidence stays in the native scrollable reader. The
+// card is as wide as its buttons need: a release build also has the update
+// button, and a browser the choice of where Crude runs.
 func (s *Screen) PreferredSize(maxW, maxH int) ui.Size {
-	w := max(0, min(maxW, 58))
+	w := max(0, min(maxW, max(58, s.actions.OneRowWidth()+6)))
 	bodyW := max(1, w-6)
 	rows := len(rendering.WrapText(s.detail.Value(), bodyW))
 	// Two borders and one gap between the reader and the action bar.

@@ -261,7 +261,8 @@ func (p *Provider) NativeCheckpoint(ctx context.Context, r NativeCheckpointReque
 		}
 		definite := compactRejection(err) || errors.Is(err, errIgnoredCompaction) || errors.Is(err, errNoWindow) || errors.Is(err, errUnusableCheckpoint)
 		state := supportCooling
-		if probe && compactRejection(err) || definite && initial.failures > 0 {
+		// How a route reads the history does not change with the next try.
+		if probe && compactRejection(err) || definite && initial.failures > 0 || errors.Is(err, errPartialHistory) {
 			state = supportUnavailable
 		}
 		if e := record(state, err); e != nil {
@@ -365,12 +366,12 @@ func (p *Provider) NativeCheckpoint(ctx context.Context, r NativeCheckpointReque
 	if err := cache.guardAttempt(ctx, attempt, flight, true); err != nil {
 		return p.earlierAttempt(err, fallback, cache.fact(key).failures == 0)
 	}
-	w, err := op.post(ctx, req, r.Directive, "native_compaction")
+	w, err := op.post(ctx, req, r.Directive, nativeCompactionKind)
 	if err != nil && !verified && alternate && RejectedAccount(err) == nil && missing(err) {
 		// An unverified anchored attempt reached a missing operation; resend
 		// the same small delta to the other one.
 		switchOperation()
-		w, err = op.post(ctx, req, r.Directive, "native_compaction")
+		w, err = op.post(ctx, req, r.Directive, nativeCompactionKind)
 	}
 	if err != nil {
 		if confirmedNativeRejection(err) {

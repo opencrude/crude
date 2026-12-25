@@ -527,3 +527,40 @@ func TestContainerQueriesAreReads(t *testing.T) {
 		t.Errorf("docker rm = %v (%q), want destructive with a reason", r.Risk, r.Reason)
 	}
 }
+
+// A model can send any text as a command. The parser calls itself for each
+// nested part, and a line of a million "$(" ended the program.
+func TestDeeplyNestedCommandNeedsApproval(t *testing.T) {
+	for _, part := range []string{"(", "$(", "$((", "{ ", "${a:-", "<(", "[[ ( ", "if a; then ", "$((-", "! ", "a | ", "a && ", "find . -exec "} {
+		for name, cmd := range map[string]string{
+			"open":   strings.Repeat(part, 1<<20/len(part)),
+			"quoted": "bash -c '" + strings.Repeat(part, 1<<17/len(part)) + "'",
+		} {
+			if result := CheckCommandSafety(cmd, nil); !result.ConfirmationRequired {
+				t.Errorf("%s %s: no approval is needed", name, part)
+			}
+		}
+	}
+	// Brackets that only look nested stay readable.
+	text := strings.Repeat("((((", 20000)
+	if result := CheckCommandSafety("echo '"+text+"'", nil); result.Unreadable || result.ConfirmationRequired {
+		t.Fatalf("quoted brackets need approval: %s", result.Reason)
+	}
+}
+
+// swapon --show was refused as disk formatting.
+func TestCommandsThatOnlyListDisksAreSafe(t *testing.T) {
+	for _, cmd := range []string{"swapon", "swapon --show", "swapon --show=NAME,SIZE --noheadings", "fdisk -l", "sfdisk --dump /dev/sda", "parted -l", "free -h; swapon -s"} {
+		if r := CheckCommandSafety(cmd, nil); r.Risk != RiskSafe {
+			t.Errorf("%s: %s, %s", cmd, r.Risk, r.Reason)
+		}
+	}
+	for cmd, want := range map[string]CommandRisk{
+		"swapon /swapfile": RiskDestructive, "swapoff -a": RiskDestructive, "mkswap /dev/sda2": RiskBlocked, "fdisk": RiskBlocked,
+		"parted -s /dev/sda mklabel gpt": RiskBlocked, "parted -s": RiskBlocked, "sfdisk /dev/sda": RiskBlocked, "gdisk /dev/sda": RiskBlocked,
+	} {
+		if r := CheckCommandSafety(cmd, nil); r.Risk != want {
+			t.Errorf("%s: %s, want %s", cmd, r.Risk, want)
+		}
+	}
+}

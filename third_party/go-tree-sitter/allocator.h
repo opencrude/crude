@@ -1,9 +1,9 @@
+#include <stdint.h>
 #include <stdlib.h>
 
-void *c_malloc_fn(size_t size);
+// count_allocations makes the library count what it allocates.
+void count_allocations(void);
 
-void *c_calloc_fn(size_t num, size_t size);
-
-void *c_realloc_fn(void *ptr, size_t size);
-
-void c_free_fn(void *ptr);
+// held_bytes returns the bytes that the library allocated on this thread less
+// those that it freed there.
+int64_t held_bytes(void);

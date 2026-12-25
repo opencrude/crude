@@ -56,14 +56,14 @@ func (a *actor) preparePromptHistory(in control.Request, owner coreprotocol.Owne
 		return controlFailure(in, control.Invalid, err.Error())
 	}
 	journal, dir := a.ws.Collaboration, a.ws.WorkspaceDir
-	key := semanticInspectionOwner(owner, in)
+	key, private := semanticInspectionOwner(owner, in), a.incognitoSessions().forCaller(in.Caller.AgentID)
 	return func(ctx context.Context) control.Result {
 		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
 		if journal == nil || dir == "" {
 			return failedControl(in, control.Unavailable, "The workspace history is unavailable.")
 		}
-		page, err := inspectPromptHistory(ctx, &a.runtime.inspections, key, journal, filepath.Join(dir, "sessions"), query)
+		page, err := inspectPromptHistory(ctx, &a.runtime.inspections, key, journal, filepath.Join(dir, "sessions"), query, private)
 		if err != nil {
 			return failedControl(in, control.Invalid, err.Error())
 		}
@@ -71,7 +71,7 @@ func (a *actor) preparePromptHistory(in control.Request, owner coreprotocol.Owne
 	}, nil, true
 }
 
-func inspectPromptHistory(ctx context.Context, pages *inspect.Store, owner string, journal *collaboration.Store, directory string, q promptHistoryQuery) (inspect.Page, error) {
+func inspectPromptHistory(ctx context.Context, pages *inspect.Store, owner string, journal *collaboration.Store, directory string, q promptHistoryQuery, private incognitoChats) (inspect.Page, error) {
 	if q.Query == "" {
 		q.Query = q.Page.Filter // a filter is a search in the text
 	}
@@ -87,7 +87,7 @@ func inspectPromptHistory(ctx context.Context, pages *inspect.Store, owner strin
 		}
 	}
 	return pages.Read(ctx, owner, q.Page, func(ctx context.Context) (inspect.Observation, error) {
-		return collectPromptHistory(ctx, journal, directory, q)
+		return collectPromptHistory(ctx, journal, directory, q, private)
 	})
 }
 
@@ -126,14 +126,18 @@ func normalizePromptHistory(q *promptHistoryQuery) error {
 	return nil
 }
 
-func collectPromptHistory(ctx context.Context, journal *collaboration.Store, directory string, q promptHistoryQuery) (inspect.Observation, error) {
+func collectPromptHistory(ctx context.Context, journal *collaboration.Store, directory string, q promptHistoryQuery, private incognitoChats) (inspect.Observation, error) {
 	const batch = 24
 	var agents []collaboration.Agent
 	if q.AgentID != "" {
-		agent, err := journal.Agent(ctx, q.AgentID)
+		agent, err := agentByIDOrName(ctx, journal, q.AgentID)
 		if err != nil {
 			return inspect.Observation{}, err
 		}
+		if private.hides(ctx, journal, directory, agent) {
+			return inspect.Observation{}, errIncognitoChat
+		}
+		q.AgentID = agent.ID
 		agents = []collaboration.Agent{agent}
 	} else {
 		var err error
@@ -161,6 +165,9 @@ func collectPromptHistory(ctx context.Context, journal *collaboration.Store, dir
 	}
 	for _, a := range agents {
 		source.AgentsChecked++
+		if q.AgentID == "" && private.hides(ctx, journal, directory, a) {
+			continue
+		}
 		if q.Mode == "recent" {
 			db, closeDB, err := session.OpenAgentTranscript(ctx, journal, directory, a)
 			if err != nil {

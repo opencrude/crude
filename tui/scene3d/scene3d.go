@@ -1,8 +1,9 @@
 // Package scene3d holds 3D scenes and draws them into pixels on the CPU.
 //
 // A Scene is a set of triangle meshes, line sets and point sets. Loaders read
-// Wavefront OBJ, STL (ASCII and binary), PLY (ASCII and binary), OFF and
-// glTF 2.0 (.gltf and .glb) files, and Plotly figures as Jupyter carries them. Every loader bounds its input
+// Wavefront OBJ, STL (ASCII and binary), PLY (ASCII and binary), OFF, 3MF and
+// glTF 2.0 (.gltf and .glb) files, the point clouds of PCD, LAS, XYZ and PTS
+// files, and Plotly figures as Jupyter carries them. Every loader bounds its input
 // and returns an error for malformed data; none panics. Camera is an orbit
 // camera, and Renderer draws a Scene through it with a z-buffer on all CPU
 // cores. The package has no UI or terminal dependencies.

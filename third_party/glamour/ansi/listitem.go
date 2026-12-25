@@ -27,6 +27,7 @@ func (e *itemBox) Render(_ io.Writer, ctx RenderContext) error {
 		direction: ctx.blockStack.direction(),
 		marker:    marker.String(),
 	}
+	block.keepTextWidth(ctx)
 	// The stack owns the measured box and marker until Finish.
 	ctx.blockStack.Push(block)
 	return nil

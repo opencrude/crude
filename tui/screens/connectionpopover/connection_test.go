@@ -221,6 +221,34 @@ func TestUpdateActionsRemainUsableAcrossSizeAndThemeChanges(t *testing.T) {
 	}
 }
 
+// A release build has an update button that a development build does not have.
+// Its card used to keep the width of a development build, so the buttons moved
+// to a second row.
+func TestButtonsStayOnOneRowWithEveryUpdateStep(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		for _, update := range []string{"", "Check for updates", "Restart to update", "Install v0.10.12", "Show running work", "Downloading…"} {
+			for _, runOn := range []string{"", "This browser"} {
+				s := New(th, Projection{Connection: "Local", State: "Connected", Detail: "Transport    Local IPC", UpdateLabel: update, UpdateAction: "update", UpdateEnabled: true, RunOn: runOn})
+				size := s.PreferredSize(158, 40)
+				host := ui.NewHost(th, s)
+				host.Resize(size.W-6, size.H-2)
+				host.Layout()
+				first, _ := s.actions.ButtonBounds("connections")
+				for _, action := range []string{"update", ActionRunOn, ActionReportBug} {
+					if r, ok := s.actions.ButtonBounds(action); ok && r.Y != first.Y {
+						t.Errorf("nerd %v, %q, %q: %s is on row %d, Connections on row %d of a %d column card", nerd, update, runOn, action, r.Y, first.Y, size.W)
+					}
+				}
+				if small := s.PreferredSize(40, 40); small.W != 40 {
+					t.Errorf("the card is %d columns wide in 40", small.W)
+				}
+			}
+		}
+	}
+}
+
 func TestConnectionPopoverColorsOnlyTheLiveStateValue(t *testing.T) {
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
 		p := Projection{Connection: "Développement", Detail: "Transport    QUIC"}

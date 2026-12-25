@@ -145,7 +145,7 @@ protocol responses and bounded evidence still apply.
   `web_fetch` to read a paper page or PDF.
 - Every search method starts at the same time under one 24-second operation
   deadline inside the ordinary MCP call: configured provider keys (Exa, Brave
-  Search API, Tavily, SearXNG), the user's account search methods and the
+  Search API, Tavily, Keenable, SearXNG), the user's account search methods and the
   keyless engines (Brave, DuckDuckGo, Startpage, Exa's public MCP and Mwmbl).
   All start concurrently. Crude waits
   for each configured method (keys and account methods) until it answers or
@@ -235,7 +235,7 @@ protocol responses and bounded evidence still apply.
   tools or special execution bypasses. External outages, bot protection and
   authenticated/JavaScript-only sites remain external constraints.
 - Provider keys (`EXA_API_KEY`, `BRAVE_SEARCH_API_KEY`, `TAVILY_API_KEY`,
-  `SEARXNG_URL`, `JINA_API_KEY`) come from Crude's secret store, then the core's
+  `KEENABLE_API_KEY`, `SEARXNG_URL`, `JINA_API_KEY`) come from Crude's secret store, then the core's
   environment.
 
 ## Secrets

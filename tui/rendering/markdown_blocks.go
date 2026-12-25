@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"path"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -162,9 +163,31 @@ func firstSegment(n ast.Node, limit int) int {
 // block positions, so the shared parser wraps its block parsers: Open sees
 // the reader at the line that opens the block. Parses without a position map
 // (every chat message) only pay one context lookup per top-level block.
-type blockStart struct{ parser.BlockParser }
+type blockStart struct {
+	parser.BlockParser
+	container bool // quotes and lists, which hold blocks of their own kind
+}
+
+// maxMarkdownNesting is the most blocks that contain one another in rendered
+// text: 32 quotes or 16 lists, which count for themselves and their item. The
+// markers of deeper ones are text. Each level lays out the rows inside it
+// again, and one long line of ">" overflowed the stack, which ends the program.
+const maxMarkdownNesting = 32
+
+func nestedTooDeep(n ast.Node) bool {
+	for range maxMarkdownNesting {
+		if n == nil {
+			return false
+		}
+		n = n.Parent()
+	}
+	return true
+}
 
 func (b blockStart) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
+	if b.container && nestedTooDeep(parent) {
+		return nil, parser.NoChildren
+	}
 	starts, _ := pc.Get(blockStartsKey).(map[ast.Node]int)
 	if starts == nil || parent.Kind() != ast.KindDocument {
 		return b.BlockParser.Open(parent, reader, pc)
@@ -187,7 +210,10 @@ func (b blockStart) SetOption(name parser.OptionName, value any) {
 func withBlockStarts(values []util.PrioritizedValue) []util.PrioritizedValue {
 	out := make([]util.PrioritizedValue, len(values))
 	for i, value := range values {
-		out[i] = util.Prioritized(blockStart{value.Value.(parser.BlockParser)}, value.Priority)
+		block := value.Value.(parser.BlockParser)
+		kind := reflect.TypeOf(block)
+		container := kind == reflect.TypeOf(parser.NewBlockquoteParser()) || kind == reflect.TypeOf(parser.NewListParser())
+		out[i] = util.Prioritized(blockStart{block, container}, value.Priority)
 	}
 	return out
 }

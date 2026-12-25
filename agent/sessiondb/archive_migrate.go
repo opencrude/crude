@@ -255,12 +255,6 @@ func writeArchivePrefixV5(ctx context.Context, q dataformat.Querier, sessionID s
 			VALUES(?,?,?,?)`, sessionID, i+1, message.InternalID, archiveReviewKind(message)); err != nil {
 			return err
 		}
-		if err := recordArchiveMemories(func(query string, args ...any) error {
-			_, err := q.ExecContext(ctx, query, args...)
-			return err
-		}, sessionID, message); err != nil {
-			return err
-		}
 	}
 	_, err := q.ExecContext(ctx, `INSERT INTO root_archive_cuts(session_id,count,revision,last_id,visible_through)
 		VALUES(?,?,?,?,?)`, args...)

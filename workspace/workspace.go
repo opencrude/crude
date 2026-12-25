@@ -54,6 +54,7 @@ type NewSessionResult struct {
 	NeedsAccount bool
 	NeedsModel   bool
 	Missing      bool // Only the requested session database was not found.
+	Damaged      bool // The session remains listed but must not be opened.
 	// Busy means other session work or a history restore held admission.
 	// Nothing was created; the same request can be sent again later.
 	Busy bool
@@ -891,6 +892,16 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	w.registryCostWriter = newRegistryCostWriter(wsDB, w.Logger)
 	status := w.Status
 	bus := w.eventBus
+	logger := w.Logger
+	go func() {
+		if wsDir == "" {
+			return
+		}
+		freed, err := projectstore.RemoveOldTemporaryFiles(context.Background(), wsDir, time.Now())
+		if logger != nil && (err != nil || freed > 0) {
+			logger.Info("WORKSPACE", "old_temporary_files_removed", "bytes", freed, "error", fmt.Sprint(err))
+		}
+	}()
 	go func() {
 		if err := status.Hydrate(); err != nil {
 			if w.Logger != nil {

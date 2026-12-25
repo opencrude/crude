@@ -226,8 +226,8 @@ frame. A browser without `DecompressionStream` always uses the computer.
   to less than three.
 - **State.** `device-files.js` is the file system of the worker. It keeps the
   drafts and view memory of the profile `page-<device>` in IndexedDB. A shell on
-  the computer has its own profile (`web-<device>`), so drafts and open tabs do
-  not move between the two places.
+  the computer has its own profile (`web-<device>`), so drafts do not move
+  between the two places. Open files and agents do: the core has them.
 - **Clock.** All times in the state are the core's, and the clock of a phone can
   be minutes away. The core sends its time when a session opens
   (`Welcome.CoreTime`), and the worker's clock follows it, so ages and running
@@ -245,8 +245,9 @@ frame. A browser without `DecompressionStream` always uses the computer.
   itself. If a page that was just loaded still does not fit, Crude runs on the
   computer until the next load.
 
-**The last screen.** A touch page keeps a picture of the screen in IndexedDB for
-seven days, and shows it while Crude opens. It takes no input and goes when the
+**The last screen.** A touch page keeps the PNG bytes and media type in IndexedDB
+for seven days. It does not store a Blob, which private WebKit can refuse.
+The picture shows while Crude opens. It takes no input and goes when the
 shell has drawn. Forgetting the pairing deletes it. The shell opens the chat
 again that was on the screen (`tui.WithReturnToChat`); a terminal window never
 does that.
@@ -416,8 +417,8 @@ finger by pixels at the rate of the screen.
   replaying lost motion. A drag still follows the
   finger directly.
 - In the shell, `ui.AheadPainter` paints content rows out of view without a
-  change to the component. Lists, trees, tables, the chat and PDF pages have
-  it. `aheadFeature` sends the closest missing rows first, at most `aheadFrame`
+  change to the component. Lists, trees, tables, Git changes, the chat and PDF
+  pages have it. `aheadFeature` sends the closest missing rows first, at most `aheadFrame`
   for one frame, and compares what the browser has every `aheadCheck`.
   `tea.View.Written` sends them after the output of their frame. On a phone the
   chat also reads earlier pages before a finger reaches them (`readChatAhead`).
@@ -427,7 +428,9 @@ finger by pixels at the rate of the screen.
   known. When it is not known, the first pair of terminal frames that share
   moving text identifies it.
 - `SmoothScroll` moves the strip in whole screen pixels to keep text sharp.
-  A missing row shows the page background. Fixed controls show through holes.
+  It draws cached rows before moving them into view, including partial rows
+  that a flick reached before the background draw. A row that has not arrived
+  shows the page background. Fixed controls show through holes.
   If the strip rests between items, it stays on screen. Touches, selection
   handles and the saved screen use the same displacement. A tap or long press
   on the strip names the content row, including a partial row outside the

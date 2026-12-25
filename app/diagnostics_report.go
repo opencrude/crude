@@ -82,6 +82,9 @@ func WriteDiagnosticsReport(ctx context.Context, home string, shell *Diagnostics
 
 const diagnosticsReadme = `This file helps the Crude developers find a problem.
 
+Start with timeline.txt: it shows what the user did, what Crude refused and
+what failed, in the order in which it happened.
+
 It holds Crude's own logs, crash reports, the last sessions' technical logs,
 the running processes' goroutine lists, a performance report and your
 settings with credential and executable-input fields removed. It does not
@@ -203,18 +206,25 @@ func writeReportCore(ctx context.Context, b *strings.Builder, home string, repor
 func writeReportLogs(b *strings.Builder, home string, report *diagnosticsArchive) {
 	dir := LogDir(home)
 	included := []string{}
-	for _, name := range []string{"core.log", "core.log.1", "window.log", "window.log.1", "update.log", "update.log.1"} {
+	var timeline reportTimeline
+	for _, name := range []string{"core.log.1", "core.log", "core-stacks.log", "window.log", "window.log.1", "update.log", "update.log.1"} {
 		if report.tail("logs/"+name, filepath.Join(dir, name), reportLogTail) {
 			included = append(included, name)
+			if source, _, _ := strings.Cut(name, ".log"); !strings.HasSuffix(source, "-stacks") {
+				timeline.add(source, filepath.Join(dir, name))
+			}
 		}
 	}
 	for _, name := range newestFiles(dir, func(name string) bool {
-		return strings.HasPrefix(name, "shell-") && strings.HasSuffix(name, ".log")
+		return strings.HasPrefix(name, "shell-") && strings.HasSuffix(name, ".log") && !strings.HasSuffix(name, "-stacks.log")
 	}, reportShellLogs, 0) {
 		if report.tail("logs/"+name, filepath.Join(dir, name), reportLogTail) {
 			included = append(included, name)
+			pid := name[strings.LastIndexByte(name, '-')+1 : len(name)-len(".log")]
+			timeline.add("shell-"+pid, filepath.Join(dir, name))
 		}
 	}
+	report.text("timeline.txt", timeline.text())
 	fmt.Fprintf(b, "\nLogs (%s): %s\n", dir, firstNonEmpty(strings.Join(included, ", "), "none"))
 }
 

@@ -25,10 +25,10 @@ func attachViewMemoryProfile(t *testing.T, store *clientstate.Store, shell remot
 	return attachment
 }
 
-// The user minimizes an agent and hides dotfiles in one terminal, while a
-// second terminal on the same workspace keeps its own view. When the first
-// terminal comes back, the minimized agent stays minimized, the agent it was
-// looking at is shown again and dotfiles stay hidden.
+// The user minimizes an agent and hides dotfiles in one terminal. A second
+// terminal that is open on the same workspace keeps its own view. When the
+// first terminal comes back, the minimized agent stays minimized, the agent it
+// was looking at is shown again and dotfiles stay hidden.
 func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	store, err := clientstate.Open(filepath.Join(t.TempDir(), "clients.db"))
@@ -47,15 +47,15 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	leftProfile := attachViewMemoryProfile(t, store, left, "left-terminal")
 	minimized := remoteJourneyCreate(t, left)
 	kept := remoteJourneyCreate(t, left)
+	left.app.flushViewMemory()
 	right := newRemoteJourneyShell(t, runtime, root)
 	attachViewMemoryProfile(t, store, right, "right-terminal")
 	shells := []remoteJourneyShell{left, right}
-	remoteJourneyUntil(t, shells, func() bool { return right.app.ws.AgentMgr().Node(kept) != nil })
-	if agentTabPresent(right.app, minimized) || agentTabPresent(right.app, kept) {
-		t.Fatal("the new profile opened the first window's agents without a request")
-	}
+	// A new terminal opens the agents that are open in the project.
+	remoteJourneyUntil(t, shells, func() bool { return agentTabPresent(right.app, minimized) && agentTabPresent(right.app, kept) })
 	right.app.restoreAgent(minimized)
 	assertAgentIsPaintedView(t, right.app, minimized)
+	right.app.flushViewMemory()
 
 	_, cmd := left.app.Update(tea.KeyPressMsg{Code: tea.KeyRight}) // any input ends the frame
 	runAppCommand(t, left.app, cmd)
@@ -77,6 +77,7 @@ func TestReturningClientKeepsItsOwnViewChoices(t *testing.T) {
 	}
 	left.app.composer.draftClient, left.app.savedViews.store = nil, nil
 	// The other terminal saves its own view later; that must not win.
+	right.app.Tree.Visible = !right.app.Tree.Visible
 	right.app.flushViewMemory()
 
 	back := newRemoteJourneyShell(t, runtime, root)
@@ -177,13 +178,16 @@ func TestClosedFileStaysClosedAcrossProfileReturnAndLateRead(t *testing.T) {
 		next := newRemoteJourneyShell(t, runtime, root)
 		attachViewMemoryProfile(t, store, next, profile)
 		runAppCommand(t, next.app, next.app.drainLiveEditorCommands())
-		if editorTabPresent(next.app, path) || editorTabPresent(next.app, other) != (profile == "first") {
+		if editorTabPresent(next.app, path) || !editorTabPresent(next.app, other) {
 			t.Errorf("wrong restored tabs for %s: %+v", profile, next.app.Win.Tabs())
 		}
 		runAppCommand(t, next.app, next.app.openPaneFiles([]string{path}, next.app.Win.ActiveGroup()))
 		if !editorTabPresent(next.app, path) {
 			t.Fatal("explicitly opening a closed file failed")
 		}
+		next.app.flushViewMemory()
+		runAppCommand(t, next.app, next.app.closeMainTab(next.app.Win.IndexOf(next.app.Win.TabByTitle(next.app.editorTabTitle(path)).ID), false))
+		next.app.flushViewMemory()
 	}
 }
 

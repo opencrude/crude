@@ -90,7 +90,7 @@ func TestConnectedCacheHeaderAndUsageDistinguishMissFromNoReport(t *testing.T) {
 	submit(1)
 	for _, width := range []int{160, 80} {
 		app.Update(tea.WindowSizeMsg{Width: width, Height: 40})
-		assertHeader(app, "Crude", "Cache ", "97.7%", "↓1", "$")
+		assertHeader(app, "Crude", "Cache ", "97.7%", "↓1")
 		checkUsageDropdown(t, app, "Latest cache", "97.7%", "Output tokens", "Cost", "Input tokens", "Cache read", "Requests")
 	}
 	assertDetail(app, "Last request cache", "97.7%")
@@ -152,10 +152,10 @@ func TestAgentUsageFitsCompactHeaderAndTracksAgent(t *testing.T) {
 	for _, width := range []int{136, 54, 36} {
 		paneJourneySize(app, width, 18)
 		header := rowText(app, app.frameTopRow())
-		if strings.Contains(header, "395.07") || strings.Contains(header, "99.9%") || strings.Contains(header, "2.5M") {
+		if strings.Contains(header, "99.9%") || strings.Contains(header, "2.5M") {
 			t.Fatalf("totals still visible: %s", header)
 		}
-		if width == 136 && !strings.Contains(header, "↑534.7k/1.00M 53%") {
+		if width == 136 && !strings.Contains(header, "$395.07 · ↑534.7k/1.00M 53%") {
 			t.Fatalf("missing meter: %s", header)
 		}
 		arrow := ui.DropdownChevron(app.rootHost.Tokens())
@@ -164,7 +164,7 @@ func TestAgentUsageFitsCompactHeaderAndTracksAgent(t *testing.T) {
 		}
 		if width == 136 {
 			var controls []string
-			for _, action := range []string{shellheader.AccessAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction, shellheader.UsageAction} {
+			for _, action := range []string{shellheader.AccessAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction, shellheader.CostAction, shellheader.UsageAction} {
 				controls = append(controls, strings.TrimSpace(paneJourneyText(app, app.headerActionRect(action))))
 			}
 			if !strings.HasSuffix(controls[2], arrow) || !strings.Contains(header, strings.Join(controls, " · ")) {

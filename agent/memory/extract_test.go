@@ -1,7 +1,6 @@
 package memory
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -64,95 +63,6 @@ func TestParseExtractionRejectsGarbageAndClampsInvalid(t *testing.T) {
 	}
 	if result.Summary != nil {
 		t.Fatalf("summary should be nil, got %+v", result.Summary)
-	}
-}
-
-func TestParseConsolidationOps(t *testing.T) {
-	raw := "```json\n" + `[
-		{"op":"merge","ids":["mem-1","mem-2"],"kind":"convention","title":"T","content":"C","importance":50,"reason":"dup"},
-		{"op":"supersede","id":"mem-3","by":"mem-4","reason":"contradicted"}
-	]` + "\n```"
-	ops, err := ParseConsolidation(raw)
-	if err != nil {
-		t.Fatalf("ParseConsolidation: %v", err)
-	}
-	if len(ops) != 2 || ops[0].Op != "merge" || ops[1].By != "mem-4" {
-		t.Fatalf("ops = %+v", ops)
-	}
-	if _, err := ParseConsolidation("no array here"); err == nil {
-		t.Fatal("garbage should error")
-	}
-}
-
-func TestApplyConsolidationValidatesAndJournals(t *testing.T) {
-	st := openTestStore(t)
-	ctx := context.Background()
-	first, err := st.Remember(ctx, Record{Kind: KindFact, Title: "One", Content: "The build uses Go."})
-	if err != nil {
-		t.Fatalf("Remember: %v", err)
-	}
-	second, err := st.Remember(ctx, Record{Kind: KindFact, Title: "Two", Content: "The build uses Go."})
-	if err != nil {
-		t.Fatalf("Remember: %v", err)
-	}
-	pinned, err := st.Remember(ctx, Record{Kind: KindConvention, Title: "Keep", Content: "Never touch.", Pinned: true})
-	if err != nil {
-		t.Fatalf("Remember pinned: %v", err)
-	}
-
-	applied, err := st.ApplyConsolidation(ctx, []ConsolidationOp{
-		{Op: "merge", IDs: []string{first.ID, second.ID}, Kind: KindFact,
-			Title: "Build language", Content: "The build uses Go.", Importance: 50,
-			ExpectedRevisions: map[string]int64{first.ID: first.Revision, second.ID: second.Revision}},
-		{Op: "rewrite", ID: pinned.ID, Content: "should be rejected (pinned)"},
-		{Op: "supersede", ID: "mem-missing", By: first.ID},
-	}, "s9")
-	if err != nil {
-		t.Fatalf("ApplyConsolidation: %v", err)
-	}
-	if applied != 1 {
-		t.Fatalf("applied = %d, want 1 (merge only)", applied)
-	}
-	for _, id := range []string{first.ID, second.ID} {
-		got, err := st.Get(ctx, id)
-		if err != nil {
-			t.Fatalf("Get: %v", err)
-		}
-		if got.Status != StatusSuperseded || got.SupersededBy == "" {
-			t.Fatalf("merge source %s = %+v", id, got)
-		}
-	}
-	keep, err := st.Get(ctx, pinned.ID)
-	if err != nil {
-		t.Fatalf("Get pinned: %v", err)
-	}
-	if keep.Content != "Never touch." {
-		t.Fatalf("pinned record was rewritten: %+v", keep)
-	}
-}
-
-func TestDuplicateSuggestionsNeverRetireAutomatically(t *testing.T) {
-	st := openTestStore(t)
-	ctx := context.Background()
-	if _, err := st.Remember(ctx, Record{Kind: KindFact, Title: "A", Content: "Use WAL journal mode."}); err != nil {
-		t.Fatalf("Remember: %v", err)
-	}
-	if _, err := st.Remember(ctx, Record{Kind: KindFact, Title: "B", Content: "use wal Journal MODE."}); err != nil {
-		t.Fatalf("Remember: %v", err)
-	}
-	groups, err := st.DuplicateSuggestions(ctx)
-	if err != nil {
-		t.Fatalf("DuplicateSuggestions: %v", err)
-	}
-	if len(groups) != 1 || len(groups[0]) != 2 {
-		t.Fatalf("duplicate suggestions = %+v", groups)
-	}
-	active, err := st.CountByStatus(ctx, StatusActive)
-	if err != nil {
-		t.Fatalf("CountByStatus: %v", err)
-	}
-	if active != 2 {
-		t.Fatalf("suggestions silently changed records: active = %d", active)
 	}
 }
 
@@ -221,6 +131,29 @@ func TestSelectObservationsKeepsProvingEvidenceInOrder(t *testing.T) {
 		ids = append(ids, kept.ToolCallID)
 	}
 	if got, want := strings.Join(ids, " "), "human failed edit read-28 read-29"; got != want {
+		t.Fatalf("selected %q, want %q", got, want)
+	}
+}
+
+// A long turn has more failures than the limit. The repaired ones, with the edit
+// and the run that worked, must reach the curator together: 264 of 674 real turns
+// were at the limit, and edits lost their place to later failures.
+func TestSelectObservationsKeepsARepairTogether(t *testing.T) {
+	observation := func(id, kind, outcome, method string) Observation {
+		return Observation{SessionID: "s", ToolCallID: id, Kind: kind, Summary: id, Outcome: outcome, Turn: 1, Method: method}
+	}
+	build := "execute_command cd crude && go test ./agent/memory | tail"
+	observations := []Observation{observation("broken", EvidenceTool, OutcomeFailed, build),
+		observation("edit", EvidenceChange, OutcomeSucceeded, "edit_file agent/memory/store.go"),
+		observation("works", EvidenceTool, OutcomeSucceeded, build+" -5")}
+	for index := range 30 {
+		observations = append(observations, observation(fmt.Sprintf("missing-%d", index), EvidenceTool, OutcomeFailed, fmt.Sprintf("read_file nothing/%d.png", index)))
+	}
+	var ids []string
+	for _, kept := range SelectObservations(observations, 5, 1<<20) {
+		ids = append(ids, kept.ToolCallID)
+	}
+	if got, want := strings.Join(ids, " "), "broken edit works missing-28 missing-29"; got != want {
 		t.Fatalf("selected %q, want %q", got, want)
 	}
 }

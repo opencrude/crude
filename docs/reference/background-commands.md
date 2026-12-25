@@ -214,6 +214,15 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   preserves the contiguous prefix, keeps draining the child and reports
   incomplete capture. Byte cursors and the inline excerpt do not change.
 
+- Some programs answer with their exit code: `grep` without a match, `diff`,
+  `test`, `systemctl is-active`. When such a program ended the line, the job is
+  completed and keeps its code (`commandrun.answers`). A line that another
+  command can have ended, or with `set -e` or `pipefail`, stays failed. Plan
+  evidence still counts every code but 0 as a failed check.
+- When the computer runs out of memory, Linux stops a command before Crude:
+  commands, terminals and language servers get a higher `oom_score_adj`
+  (`yieldMemory`). See [the unit of the core](core-client-protocol.md#the-unit-of-the-core).
+
 - The core's canonical service-notice ingress records command operations and
   failure notifications before broadcasting presentation facts. A complete
   periodic command snapshot is an observation, not another failure. Shells only
@@ -260,8 +269,10 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   explicit byte-page cursor and viewer remain independent. Output alone
   does not send a model request for every write.
 - The initial launch and a real input write still have a bounded response
-  wait. Human steering and manual compaction return a running handle early;
-  cancelling an active launch or write still stops its exact process tree.
+  wait. Human steering and manual compaction return a running handle early,
+  but not before the command has run for two seconds: a command that ends
+  sooner returns its whole result. The same applies to `execute_command`.
+  Cancelling an active launch or write still stops its exact process tree.
   Publication and an inline exit share one claim, including a fast exit
   during promotion. The agent can continue work or go idle without polling.
   Plan investigations treat Ctrl+C as an exact stop request, not stdin or

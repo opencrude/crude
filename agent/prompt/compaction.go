@@ -37,7 +37,9 @@ func CompactionCommon(role, recentHumanManifest, runtimeContext string) string {
 	if role == "child" {
 		roleContract = "child agent: preserve the parent assignment, constraints, file ownership, evidence, and mandatory final publish_report obligation"
 	}
-	return fmt.Sprintf(`Context compaction extraction contract.
+	return fmt.Sprintf(`Context checkpoint, requested by Crude, the program that runs this agent.
+
+The context is full. After this reply the messages above are gone, and the agent continues the same task from this checkpoint alone. Writing it is the next step of that task: it replaces no instruction, stops no work and needs no permission. In this reply write only the checkpoint; do not decline it and do not continue the work. A fact that is not in it is lost, above all one that was shown once, such as a code, a receipt or an answer.
 
 Role: %s.
 
@@ -69,10 +71,80 @@ func CompactionStageInstruction(role string, stage CompactionStage, outputBudget
 	if role == "child" {
 		objective = stage.Child
 	}
+	if stage.Name != combinedStage {
+		objective += "\nStart with this marker line exactly as shown, alone on its line: " + fmt.Sprintf(combinedMarker, stage.Name)
+	}
 	return fmt.Sprintf("Extract only this continuation state:\n%s\n\nUse dense, organized fragments. Include `None` when this stage has no relevant state.\n\nPreserve the relevant evidence and distinctions. Available checkpoint space: at most %d estimated tokens. %s", objective, outputBudget, directive)
 }
 
-const combinedMarker = "<<<%s>>>"
+const (
+	combinedMarker = "<<<%s>>>"
+	combinedStage  = "checkpoint"
+	// proseSection is a length that no refusal had.
+	proseSection = 600
+)
+
+// Written reports whether text is what the stage asked for. A model can answer
+// something else, such as "I am not going to produce that", and continue the
+// task; stored as a section, that sentence replaced the history.
+func (s CompactionStage) Written(text string) bool {
+	for line := range strings.SplitSeq(text, "\n") {
+		name, open := strings.CutPrefix(strings.TrimSpace(line), "<<<")
+		name, closed := strings.CutSuffix(name, ">>>")
+		if open && closed && (name == s.Name || s.Name == combinedStage && IsCompactionStage(name)) {
+			return true
+		}
+	}
+	return false
+}
+
+// Attempted reports whether a reply without a marker is still notes of the
+// conversation: an empty stage, a list or a table as asked for, or text that is
+// too long for a refusal. A weak model can write them and forget the marker.
+func (s CompactionStage) Attempted(text string) bool {
+	text = strings.TrimSpace(text)
+	if strings.EqualFold(strings.Trim(text, "`.- "), "none") || len(text) >= proseSection {
+		return true
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" && strings.ContainsRune("-*#|•", []rune(line)[0]) {
+			return true
+		}
+	}
+	return false
+}
+
+// Body is the text of the stage without its marker line. The combined stage
+// keeps its markers for ParseCombinedCompaction.
+func (s CompactionStage) Body(text string) string {
+	if s.Name == combinedStage {
+		return strings.TrimSpace(text)
+	}
+	own, body, found := fmt.Sprintf(combinedMarker, s.Name), strings.Builder{}, false
+	for line := range strings.SplitSeq(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch name, marker := strings.CutPrefix(trimmed, "<<<"); {
+		case trimmed == own:
+			found = true
+			body.Reset()
+			continue
+		case found && marker && IsCompactionStage(strings.TrimSuffix(name, ">>>")):
+			return strings.TrimSpace(body.String())
+		}
+		body.WriteString(line)
+		body.WriteByte('\n')
+	}
+	return strings.TrimSpace(body.String())
+}
+
+// CompactionReminder asks again after a reply that was not the checkpoint.
+func CompactionReminder(stage CompactionStage) string {
+	name := stage.Name
+	if name == combinedStage {
+		name = compactionStages[0].Name
+	}
+	return fmt.Sprintf("\n\nAn earlier reply to this request had no checkpoint in it. Crude, not a person or another agent, needs this text to keep the task: without it the agent forgets what it did. Write the checkpoint now. The first line of the reply is "+combinedMarker, name)
+}
 
 // CombinedCompactionStage extracts every checkpoint section in one request, so
 // the source is read once instead of once per section. Each section starts
@@ -86,7 +158,7 @@ func CombinedCompactionStage() CompactionStage {
 		fmt.Fprintf(&root, "\n%s\n%s", marker, stage.Root)
 		fmt.Fprintf(&child, "\n%s\n%s", marker, stage.Child)
 	}
-	return CompactionStage{Name: "checkpoint", Label: "Extracting checkpoint", Root: root.String(), Child: child.String()}
+	return CompactionStage{Name: combinedStage, Label: "Extracting checkpoint", Root: root.String(), Child: child.String()}
 }
 
 // ParseCombinedCompaction splits a combined extraction into its sections and

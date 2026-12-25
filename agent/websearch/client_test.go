@@ -315,3 +315,54 @@ func TestFetchFitsTheTransportBudgetAndOffersContinuation(t *testing.T) {
 		t.Fatalf("truncated page lacks a continuation: %.200s", text)
 	}
 }
+
+func TestKeenableJoinsOnlyWhenItsKeyIsSet(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/v1/search" || r.Method != http.MethodPost {
+			t.Errorf("keenable request=%s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("X-API-Key") != "kn-key" {
+			t.Errorf("keenable key header=%q", r.Header.Get("X-API-Key"))
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["query"] != "go generics" {
+			t.Errorf("keenable body=%v", body)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": []any{
+			map[string]any{"title": "Generics", "url": "https://go.dev/doc/tutorial/generics", "snippet": "Tutorial snippet", "description": "ignored"},
+		}})
+	}))
+	defer server.Close()
+
+	without := New(lookupOf(map[string]string{}))
+	without.keyless = nil
+	for _, method := range without.keyedEngines() {
+		if method.Name == "keenable" {
+			t.Fatal("keenable ran without KEENABLE_API_KEY")
+		}
+	}
+
+	client := New(lookupOf(map[string]string{"KEENABLE_API_KEY": "kn-key"}))
+	client.endpoints = endpoints{keenable: server.URL}
+	client.keyless = nil
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	text, err := client.Search(ctx, "go generics", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("keenable calls=%d", calls.Load())
+	}
+	for _, want := range []string{"keenable", "https://go.dev/doc/tutorial/generics", "Tutorial snippet"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("result lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "ignored") || strings.Contains(text, "kn-key") {
+		t.Fatalf("result used description or leaked key:\n%s", text)
+	}
+}

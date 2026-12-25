@@ -686,11 +686,13 @@ func (m *App) applyLiveEditorResult(msg liveEditorResult) {
 				m.Feedback.NotifyError(summary + ". The text changed at the same time. Try again.")
 				return
 			}
-			m.Feedback.NotifyErrorDetail(summary, reason)
+			m.Feedback.NotifyErrorDetail(usertext.Failure(summary, msg.err), reason)
 			return
 		case "save-untitled":
 			message := "Could not save. Check the folder and file name."
-			if msg.protected && fault != nil {
+			if fault != nil && fault.Code == coreprotocol.FaultDiskFull {
+				message = fault.UserText()
+			} else if msg.protected && fault != nil {
 				message = fault.Message
 			}
 			if fault != nil && fault.Code == "destination_exists" {

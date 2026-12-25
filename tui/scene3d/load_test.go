@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"image/color"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"strings"
@@ -274,7 +275,7 @@ func fixtures() map[string][]byte {
 	tris := [][3]Vec3{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}}
 	square, squareText := squareGLTF("")
 	_, embedded := squareGLTF("data:")
-	return map[string][]byte{
+	all := map[string][]byte{
 		"g.glb":  glb(squareText, square.bin),
 		"h.gltf": embedded,
 		"a.obj":  []byte(objFixture),
@@ -285,6 +286,8 @@ func fixtures() map[string][]byte {
 		"f.json": []byte(`{"data":[{"type":"mesh3d","x":{"dtype":"f8","bdata":"AAAAAAAAAAAAAAAAAADwPwAAAAAAAAAA"},"y":[0,0,1],"z":[0,0,0],"i":[0],"j":[1],"k":[2],` +
 			`"intensity":[0,1,2],"colorscale":"Viridis"},{"type":"surface","z":[[1,2],[3,4]]},{"type":"cone"}],"layout":{"scene":{"camera":{"eye":{"x":1,"y":1,"z":1}}}}}`),
 	}
+	maps.Copy(all, moreFixtures())
+	return all
 }
 
 func TestMalformedInputNeverPanics(t *testing.T) {
@@ -323,7 +326,7 @@ func TestMalformedInputNeverPanics(t *testing.T) {
 		for i := range garbage {
 			garbage[i] = byte(rng.IntN(256))
 		}
-		for _, name := range []string{"x.obj", "x.stl", "x.ply", "x.off", "x.gltf", "x.glb", "x"} {
+		for _, name := range []string{"x.obj", "x.stl", "x.ply", "x.off", "x.gltf", "x.glb", "x.pcd", "x.las", "x.xyz", "x.3mf", "x"} {
 			_, _ = Load(name, garbage)
 		}
 		_, _ = FromPlotly(garbage)

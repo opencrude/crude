@@ -41,7 +41,7 @@ func TestRetiredCapabilityViewsKeepSurvivingLayout(t *testing.T) {
 			if err := client.SaveViewMemory(ctx, owner, workspaceID, raw); err != nil {
 				t.Fatal(err)
 			}
-			memory, err := NewStore(client, owner, workspaceID).Load()
+			memory, err := NewStore(client, owner, workspaceID, nil).Load()
 			if err != nil || memory.Activity != "files" || !memory.SidebarHidden ||
 				!reflect.DeepEqual(memory.Layout.Rail, []string{"agents", "files"}) ||
 				memory.Layout.Views["agents"].Width != 42 || memory.Layout.Views["agents"].Filter != "favorites" ||

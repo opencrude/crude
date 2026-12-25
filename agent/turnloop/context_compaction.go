@@ -557,7 +557,7 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 		case compactionModelUnavailable(combinedErr):
 			// An unavailable connection would fail every section the same way.
 			return failed(combined.Label, 1, 0, x.retryAttempt()), fmt.Errorf("%s: %w", combined.Name, combinedErr)
-		case !tooLarge && !provider.TimedOut(combinedErr):
+		case !tooLarge && !provider.TimedOut(combinedErr) && !errors.Is(combinedErr, errNoCheckpoint):
 			// An over-advertised output cap or a rejected request shape:
 			// extract one section at a time from the same notes. A limit the
 			// adaptation could not meet is not evidence against one request.

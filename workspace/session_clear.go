@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/agentstate"
 	"crude/workspace/workstatus"
 
@@ -254,6 +255,9 @@ func (op *SessionClear) Incognito() bool { return op.incognito }
 // token which becomes stale when the session or those choices change.
 func (op *SessionClear) Preview(ctx context.Context) (label, token string, keep setting.SessionClear, err error) {
 	keep = op.keep
+	if err = damagedsession.Check(filepath.Join(op.dir, op.id+".db")); err != nil {
+		return
+	}
 	var errand, closed, turns, messages, created int64
 	var name string
 	err = op.db.DB.QueryRowContext(ctx, `SELECT COALESCE(n.name,''),s.created_at,s.closed_at,s.turn_count,s.message_count,
@@ -557,6 +561,9 @@ func (w *Workspace) FinishPendingSessionClears(ctx context.Context, clearPrompts
 		return err
 	}
 	for i := range pending {
+		if damagedsession.Check(filepath.Join(pending[i].dir, pending[i].id+".db")) != nil {
+			continue
+		}
 		if pending[i].incognito {
 			err = errors.Join(err, pending[i].eraseIncognito(ctx))
 		} else {

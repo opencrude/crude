@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -203,5 +204,39 @@ func TestSessionClearCommitsExactReviewedCleanup(t *testing.T) {
 				t.Fatalf("clear removed another session's Board note: %+v, %v", peer, err)
 			}
 		})
+	}
+}
+
+// A terminal that waits for output, or a search, can take long. It has nothing
+// to do with the conversation that the user clears.
+func TestSessionClearDoesNotWaitForOtherWork(t *testing.T) {
+	r := newInvocationRuntime(t)
+	t.Cleanup(func() { _ = r.Close() })
+	if err := r.SetPromptHistory(prompthistory.New(), filepath.Join(t.TempDir(), "history.json")); err != nil {
+		t.Fatal(err)
+	}
+	c, ws := resourceConnection(t, r, t.TempDir(), "user")
+	var agent workspace.NewSessionResult
+	decodeResource(t, callCore(t, c, "new", ws, coreprotocol.NewSession, coreprotocol.InvocationSessionRequest{}), &agent)
+	var plan coreprotocol.SessionClearPlan
+	decodeResource(t, callCore(t, c, "preview", ws, coreprotocol.SessionClearPreview, coreprotocol.SessionClearRequest{SessionID: agent.SessionID}), &plan)
+
+	a := r.actors()[0]
+	count := func(by int) {
+		if err := a.inspect(context.Background(), func() { a.inFlight, a.independentJobs = a.inFlight+by, a.independentJobs+by }); err != nil {
+			t.Error(err)
+		}
+	}
+	count(1)
+	func() {
+		defer count(-1)
+		callCore(t, c, "clear", ws, coreprotocol.SessionClearApply, coreprotocol.SessionClearRequest{SessionID: agent.SessionID, Token: plan.Token})
+	}()
+	if err := a.inspect(t.Context(), func() {
+		if a.inFlight != 0 || a.independentJobs != 0 || a.ws.SessionsByID[agent.SessionID] != nil {
+			t.Errorf("%d jobs, %d independent, session is cleared: %v", a.inFlight, a.independentJobs, a.ws.SessionsByID[agent.SessionID] == nil)
+		}
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

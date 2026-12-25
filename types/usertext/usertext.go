@@ -31,6 +31,9 @@ func (e InputError) Error() string { return string(e) }
 // UserText returns the instruction to correct the input.
 func (e InputError) UserText() string { return string(e) }
 
+// DiskFull is the recovery instruction shared by local and connected saves.
+const DiskFull = "The disk is full. Free some space."
+
 // Reason returns the plain reason for err, or "" when Crude has no user text
 // for it. It never returns the raw error text.
 func Reason(err error) string {
@@ -54,8 +57,8 @@ func Reason(err error) string {
 		return "Crude does not have permission to use " + subject(err) + "."
 	case errors.Is(err, fs.ErrExist):
 		return capital(subject(err)) + " already exists."
-	case diskFull(err):
-		return "The disk is full. Free some space."
+	case IsDiskFull(err):
+		return DiskFull
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {

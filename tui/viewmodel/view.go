@@ -565,8 +565,8 @@ func (m *App) configureHeaderScreen() {
 	if choices := m.agents.headerMenu; choices != nil {
 		if !choices.current(m) {
 			m.closeContextMenu()
-		} else if choices.usage != nil {
-			choices.refreshUsage(m)
+		} else if choices.refresh != nil {
+			choices.refresh()
 		}
 	}
 	right := m.statusHeaderRightSegments()

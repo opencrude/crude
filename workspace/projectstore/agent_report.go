@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/internal/fileuri"
 )
 
@@ -151,7 +152,10 @@ type agentReading struct {
 }
 
 func (a *agentReading) database(ctx context.Context, path string, main bool, offset int, cutoff int64, report *AgentReport) error {
-	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(path, "mode=ro&_busy_timeout=1000"))
+	if err := damagedsession.Check(path); err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(path, "mode=ro&_pragma=busy_timeout(1000)"))
 	if err != nil {
 		return err
 	}

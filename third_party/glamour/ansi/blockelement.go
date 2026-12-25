@@ -22,9 +22,28 @@ type BlockElement struct {
 	marker    string
 }
 
+// minTextWidth is the least width that a nested box leaves for its text. In a
+// wide view it is a quarter of the width.
+const minTextWidth = 8
+
+// keepTextWidth drops the indentation of a box that would leave its text no
+// room. Each box wraps the rows of the boxes inside it. Without any width left,
+// it broke every rail onto a row of its own, the next box did that again, and
+// 100 nested quotes took seconds and a gigabyte.
+func (e *BlockElement) keepTextWidth(ctx RenderContext) {
+	outer := ctx.blockStack.Width(ctx)
+	if outer == 0 && ctx.blockStack.Len() == 0 {
+		return // no wrapping
+	}
+	if inner := append(*ctx.blockStack, *e).Width(ctx); inner < outer && inner < max(minTextWidth, uint(ctx.options.WordWrap)/4) {
+		e.Style.Indent, e.Style.Margin = nil, nil
+	}
+}
+
 // Render renders a BlockElement.
 func (e *BlockElement) Render(w io.Writer, ctx RenderContext) error {
 	bs := ctx.blockStack
+	e.keepTextWidth(ctx)
 	bs.Push(*e)
 
 	_, _ = renderText(w, bs.Parent().Style.StylePrimitive, e.Style.BlockPrefix)

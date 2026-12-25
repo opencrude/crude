@@ -32,7 +32,7 @@ func TestProductionPromptTemplatesHaveOneOwner(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, forbidden := range []string{"You are the memory", "You review one proposed", "Context compaction extraction contract", "Respond with ONLY", "<runtime_report_reminder>", "[USER INTERRUPTION — READ THIS NOW]"} {
+			for _, forbidden := range []string{"You are the memory", "You review one proposed", "Context checkpoint, requested by Crude", "Respond with ONLY", "<runtime_report_reminder>", "[USER INTERRUPTION — READ THIS NOW]"} {
 				if strings.Contains(string(data), forbidden) {
 					t.Errorf("model-facing template %q lives outside prompt/: %s", forbidden, path)
 				}

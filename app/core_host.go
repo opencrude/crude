@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/projectstore"
 
 	"crude/app/internal/dataupdate"
@@ -121,10 +122,16 @@ func RunCore(opts CoreOptions) (result error) {
 	defer perfdata.RecordArchive(perfdata.ArchivePath(opts.Home), "core", func(err error) {
 		lg.Warn("PERFORMANCE", "history_write_failed", "error", err.Error())
 	})()
+	if scope, err := ownScope(ctx); err != nil {
+		lg.Warn("CORE", "own_scope_unavailable", "error", err.Error())
+	} else if scope != "" {
+		lg.Info("CORE", "own_scope", "name", scope)
+	}
+	go watchMemory(ctx, lg)
 	lg.Info("CORE", "listening", "pid", os.Getpid(), "server", opts.Server, "grace", opts.Grace.String())
 	endpoint := core.NewHandoffListener(listener)
 	defer func() { _ = endpoint.Close() }()
-	updated, err := updateCoreData(ctx, dataDir, owner.Generation, opts.Grace, endpoint, lg)
+	updated, damage, err := updateCoreData(ctx, dataDir, owner.Generation, opts.Grace, endpoint, lg)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			lg.Info("CORE", "stopped_during_data_update")
@@ -132,6 +139,9 @@ func RunCore(opts CoreOptions) (result error) {
 		}
 		return err
 	}
+
+	releaseSessions := damage.Protect()
+	defer releaseSessions()
 
 	// Application state is resolved by the core, never by an attaching shell.
 	prepared := PrepareStartup(CLIFlags{})
@@ -336,7 +346,7 @@ func RunCore(opts CoreOptions) (result error) {
 // before the core opens any of them. While an update runs, shells that connect
 // see its progress; while the core only checks its data, they wait in the
 // endpoint's queue. The endpoint stays the same for the sessions that follow.
-func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Duration, endpoint *core.HandoffListener, lg *logger.ProcessLog) (coreprotocol.DataUpdate, error) {
+func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Duration, endpoint *core.HandoffListener, lg *logger.ProcessLog) (coreprotocol.DataUpdate, damagedsession.Set, error) {
 	server := core.NewDataUpdateServer(owner)
 	serving, stopServing := context.WithCancel(ctx)
 	served := make(chan error, 1)
@@ -366,7 +376,7 @@ func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Durat
 	stopUpdating()
 	stopServing()
 	serve.Do(func() { served <- nil })
-	return updated, errors.Join(err, <-served)
+	return updated, runner.Damage, errors.Join(err, <-served)
 }
 
 // superviseIdleCore stops a non-server core only after zero clients and zero
@@ -385,7 +395,10 @@ func superviseIdleCore(ctx context.Context, runtime *core.Runtime, grace time.Du
 			idle, err := runtime.Idle(inspect, grace)
 			cancel()
 			if err != nil {
-				lg.Warn("CORE", "idle_inspection_failed", "error", err.Error())
+				// A workspace that does not answer in time does work.
+				if !errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+					lg.Warn("CORE", "idle_inspection_failed", "error", err.Error())
+				}
 				continue
 			}
 			if idle && runtime.BeginDrain() {

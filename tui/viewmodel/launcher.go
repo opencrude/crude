@@ -43,11 +43,16 @@ func (m *App) launcherHelpSegments() []ui.HintSegment {
 	return segs
 }
 
+// launcherActionNames are the start page's rows as the log names them.
+var launcherActionNames = map[launcher.ItemKind]string{launcher.ItemOpenFolder: "open-folder", launcher.ItemNewSession: "new-session",
+	launcher.ItemContinue: "continue", launcher.ItemWorkspace: "workspace"}
+
 // handleLauncherActivate handles ActivateMsg from the launcher screen.
 func (m *App) handleLauncherActivate(msg launcher.ActivateMsg) tea.Cmd {
 	if m.launcher.screen != msg.Screen {
 		return nil
 	}
+	m.logAction("start-page", launcherActionNames[msg.Kind])
 	switch msg.Kind {
 	case launcher.ItemOpenFolder:
 		m.openFolderPicker()
@@ -67,6 +72,7 @@ func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
 	if m.launcher.screen != msg.Screen {
 		return nil
 	}
+	m.logAction("start-page", msg.Action)
 	switch msg.Action {
 	case "launcher.row-menu":
 		rect, _ := m.screenRectOf(launcher.WorkspaceListID)

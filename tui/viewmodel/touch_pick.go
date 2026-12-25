@@ -465,10 +465,8 @@ func (m *App) publishTouch() {
 		host.SetViewer(true)
 		state.Thumb = hexColor(host.Tokens().Color(ui.ColorBorder))
 		host.ScrollAreas(func(s ui.ScrollArea) {
-			below := max(0, s.Content-s.Offset-s.Area.H)
 			state.Scrolls = append(state.Scrolls, termstream.TouchScroll{X: s.Area.X + dx, Y: s.Area.Y + dy, W: s.Area.W, H: s.Area.H,
-				Above: min(s.Offset, termstream.ScrollRows), Below: min(below, termstream.ScrollRows), Step: s.Step,
-				Offset: s.Offset, Content: s.Content, Bar: s.Bar + dx})
+				Step: s.Step, Offset: s.Offset, Max: s.Max, Content: s.Content, Bar: s.Bar + dx})
 		})
 	}
 	if m.pickShown() {

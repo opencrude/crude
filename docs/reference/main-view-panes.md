@@ -2,10 +2,11 @@
 
 > Status: Current reference. Main-view layout, interaction, and ownership contract.
 
-Main views can share the content area in recursive tab groups. Each client
-remembers its docked editor files and split layout per workspace, and restores
-them on return or restart. Workspace switching replaces the old projections;
-the saved client view is separate from session persistence. Ordinary floating windows are not restored. Settings placements retain only their page address.
+Main views can share the content area in recursive tab groups. A new window
+opens the files, agents and split layout that the project has open (see
+[client view memory](#client-view-memory)). Workspace switching replaces the old
+projections; the saved view is separate from session persistence. A file from a
+floating window returns as a tab. Settings placements retain only their page address.
 
 ## Ownership and identity
 
@@ -160,7 +161,7 @@ for later images or placement changes.
 
 ### 3D model files
 
-Opening an OBJ, STL, PLY, OFF, glTF (`.gltf`) or GLB file uses the normal
+Opening an OBJ, STL, PLY, OFF, glTF (`.gltf`), GLB, 3MF, PCD, LAS, XYZ or PTS file uses the normal
 file-tab and pane routes (tree, Go to File, Find in Files, links, Open to
 the side, Open in window, drag to a pane), but never creates a text document
 or sends the file to a language server. The catalog's `model3d` file preview
@@ -1027,59 +1028,61 @@ agents in the same state keep their creation order.
 
 ## Client view memory
 
-Each shell remembers **its own** presentation choices for each workspace and
-gets them back when it returns. Another shell on the same workspace never
-reads or changes them, so concurrent users do not disturb each other.
+A new window opens what the project has open. The core keeps one record of the
+open files and agents (`types/openwork`), and **the latest action on a file or an
+agent wins**, whichever window it came from. The core cannot know who sits at a
+window: Windows Terminal, for example, gives each new tab a new identity.
 
-- **Identity.** The client is the private client profile the shell already
-  holds exclusively for drafts and editor recovery: its terminal (tmux pane,
-  Windows Terminal session, SSH TTY or tty) or an explicit `--client-profile`.
-  `clientstate.Acquire` fences each attachment with an epoch, so a stale shell
-  of the same profile cannot write. Remote backends namespace the workspace ID
-  (`DraftWorkspaceID`), so two hosts never share a record.
-- **Contents** (`viewMemory`, `tui/viewmodel/client_view_memory.go`):
-  minimized and explicitly opened agents (by durable agent ID), the selected
-  agent, folded Agents-list rows, the tree's hidden-files toggle (only when it
-  differs from the setting), sidebar visibility, the active rail destination,
-  and the layout: rail order, per-destination width/filter/selection/offset,
-  panel heights, and the docked pane work: the split tree, each pane's open
-  documents in tab order, the selected document in each pane and the active
-  pane. Workspace inventory and canonical state stay in the workspace;
-  nothing here is written to workspace or session storage.
-- **Restore before inventory.** Startup reads the record before the first
-  frame; a workspace switch reads the destination's record while the
-  attachment is prepared, off Update. `installViewMemory` runs before the
-  replica's first inventory, so an agent adopts its remembered choice the first
-  time it appears. A minimized agent never opens by itself: the first focus goes
-  to the remembered agent, else the first one this client left open,
-  else the workspace home. Defaults (completed review children closed) never
-  override a remembered choice.
-- **Editor work survives a switch.** A workspace switch clears the window and
-  editor state. `restoreViewPanes` rebuilds the saved split tree and queues one
-  open per pane before the first frame. A remembered path outside the current
-  workspace is dropped; a missing file is skipped without a notice because the
-  user did not ask to open it now. Existing work always wins, and a deliberate
-  open during restoration cancels the rest. Closing a file rejects older
-  pending reads of that file, not unrelated files in the same batch.
-  A record that names a pane twice,
-  nests too deep or exceeds the bounds is ignored as a whole.
+- **Windows report actions, not state.** Opening, selecting or closing a file,
+  editing it, and opening or closing an agent tab are actions. A window that only
+  stays open reports nothing, so it can never bring back what somebody closed
+  elsewhere. The tab that gets the selection because its neighbor closed is not
+  an action either.
+- **A running window is not disturbed.** Another window's actions change what the
+  next window opens, never the tabs of this one. Using a file here opens it for
+  the next window again; an edit does so in the core (`UseOpenFile`).
+- **Arrangement.** Each terminal keeps its own split tree, tab order and
+  selection, so windows that restart together, or a phone that loads its page
+  again, come back to their own place. A terminal without its own memory looks
+  like the window that was used last. A pane whose last file was closed
+  elsewhere goes with it. Files that another window opened come last in the
+  active pane.
+- **Files that do not exist now** stay in the record and are left out of the
+  answer. They open again when they are back, for example after a Git branch
+  switch.
+- **Each terminal also keeps** its folded Agents-list rows, hidden-files toggle,
+  sidebar, rail order, list positions, panel heights and Settings pages, in the
+  private client profile (`clientstate`), fenced by its attachment epoch. A
+  terminal without a profile takes these from the window that was used last. A
+  phone does not hand its own to a desktop.
+- **First start after the update.** While the core has no record, the terminal's
+  own memory is used, and its first report fills the record.
+- **Restore before inventory.** Startup reads both before the first frame; a
+  workspace switch reads the destination's while the attachment is prepared, off
+  Update. `installViewMemory` runs before the replica's first inventory, so an
+  agent adopts its choice the first time it appears. A closed agent tab never
+  opens by itself. Defaults (completed review children closed) never override a
+  choice.
+- **Editor work survives a switch.** `restoreViewPanes` rebuilds the split tree
+  and queues one open per pane before the first frame. A path outside the
+  workspace is dropped. Existing work always wins, and a deliberate open during
+  restoration cancels the rest. Closing a file rejects older pending reads of
+  that file, not unrelated files in the same batch.
 - **One save trigger.** `noteViewMemoryChange` compares cheap marks once per
-  Update (agent-view revision, selection, folds, tree toggle, sidebar, rail
-  destination, pane-work hash) plus the layout version, then saves 400 ms later
-  off Update.
-  `viewMemoryStore` serializes writes and drops a version older than the last
-  stored one. The workspace switch stores the old workspace's record before
-  reading the next one; `StopAsyncIO` flushes the latest record before the
-  profile is released. Failed writes are not marked saved.
-- **New clients.** A profile with no record for a workspace starts without
-  another window's tabs, selection or layout. Live agents remain available
-  in **Agents**. Inventory updates alone do not open a tab. An explicit
-  file, resume request or desktop handoff still opens the requested item.
+  Update, then saves 400 ms later off Update. `viewstate.Store` serializes
+  writes, drops an older version, stores the terminal's own part and sends the
+  report. The state after a report counts only when the core has it, so a lost
+  link repeats the report when the connection is back. A workspace switch and
+  `StopAsyncIO` flush the latest state.
+- **Owner in the core.** `workspace.DB` orders the reports of all windows under
+  one lock and stores the record in `workspace_metadata` (`workspace/open_work.go`).
+  It holds 512 files and 2,048 agents; the oldest go first.
 - **Settings stay explicit.** Changing **Show hidden files** in Settings
   replaces this client's quick toggle; other settings are not view memory.
-- Guarded by `internal/clientstate/view_memory_test.go`,
-  `tui/viewmodel/client_view_memory_test.go` and
-  `tui/viewmodel/client_view_memory_panes_test.go`.
+- Guarded by `tui/viewstate/shared_test.go` (random histories of many windows
+  against a simple truth), `tui/viewmodel/open_work_connected_test.go` (several
+  shells on a real core), `client_view_memory_test.go` and
+  `client_view_memory_panes_test.go`.
 
 ## New agents surface a tab immediately
 

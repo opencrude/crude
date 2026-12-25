@@ -153,7 +153,7 @@ func TestBuiltinWebSearchRacesAccountMethodsThroughAdmittedMCPCall(t *testing.T)
 	if err := network.ConfigureDefault(policy); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"EXA_API_KEY", "BRAVE_SEARCH_API_KEY", "TAVILY_API_KEY", "SEARXNG_URL", "JINA_API_KEY"} {
+	for _, key := range []string{"EXA_API_KEY", "BRAVE_SEARCH_API_KEY", "TAVILY_API_KEY", "KEENABLE_API_KEY", "SEARXNG_URL", "JINA_API_KEY"} {
 		t.Setenv(key, "")
 	}
 

@@ -620,6 +620,28 @@ Codex streaming sets its own limit.
 Unsupported account request overrides are not silently discarded. The native
 operation, verification and export each account for their own reported usage.
 
+**The provider must read the whole conversation.** An item and a passed check do
+not prove it. A gateway that offers `responses/compact` for Claude models writes
+the item itself, from the last few messages only: on 2026-12-25 it reported 6,417
+input tokens for a conversation of 904,302. Its item was valid, the small check
+passed, and the agent continued without its task. The item is sealed, so the
+reported usage is the evidence. When a compaction reports less than half of the
+tokens of the conversation, Crude does not read the item back, does not install it
+and marks the route as unavailable for a day. The next writer reads everything:
+the serving model from its cache when that costs less, else Errand. A provider that
+reports no usage gives no such evidence and is trusted as before.
+`TestCheckpointOfAPartOfTheHistoryIsRefused` covers it.
+
+**A reply must be a checkpoint.** A model that works on a task can take the request
+for an interruption. Claude answered "Compaction request declined; I'm continuing
+with ticket 5 instead", and that sentence became a section of the checkpoint. The
+request now says who asks and that the task continues from this text alone, and the
+system prompt says to write it. Each section starts with its marker line. A reply
+without a marker is accepted when it is notes (a list, a table, "None" or a
+long text), because weak models forget markers. Short prose is not: Crude asks once more
+with the same cached prefix, then the attempt fails and the history stays.
+`TestARefusalIsNotACheckpoint` covers it.
+
 **Threshold requests.** A verified on-demand route takes precedence. Messages can
 use a threshold-only route when the exact model advertises `compact_20260112`
 or the account explicitly requests that edit.
@@ -965,8 +987,8 @@ for an agent's. Two owner facts close that gap for every writer and route:
   any case, newest first, shows the text around the match, and bounds the
   messages searched per call. Follow `source.next_scan` for older messages,
   even after an empty batch. Read the rest of one message by `message_id` and
-  `text_offset`. An agent reads only its own transcript; reasoning is never
-  returned. Plan mode, which refuses `crude_control`, keeps `search_history`.
+  `text_offset`. With `agent_id` it reads any other agent of the workspace, but
+  no Incognito chat; reasoning is never returned. Plan mode, which refuses `crude_control`, keeps `search_history`.
 - The summarizer is told that the runtime keeps human input, the plan, live
   state and this record beside its checkpoint, so it neither reports those
   facts as missing nor copies long lists of them, and spends its space on
@@ -988,77 +1010,96 @@ transcript replaces Claude Code's pointer to its transcript file.
 ## Memory jobs and shutdown
 
 The session Memory switch applies at the next session turn. Off skips
-automatic recall for the request and its steering, action ranking, learning,
+automatic recall for the request and its steering, learning,
 and the turn mirror used by memory-backed search and extraction. Earlier
 records and ordinary transcript rows are unchanged. The session cancels its
 memory work at the boundary and does not backfill Off turns when turned on.
 
-Each human input and action ranking has a count and estimated token ceiling,
-not a quota. Packing checks the escaped context block. On a new session up
-to two related summaries can use the space left by recall. Completed summaries
-do not accompany current knowledge. A summary is skipped if its source
-already supplied a selected record, or if a later contradiction invalidated
-a record from that session. Explicit history is unchanged. A resume is not
-a new session.
+Each choice of memories has a count and an estimated token ceiling, not a quota.
+Packing checks the escaped context block. A memory never blocks a message: with a
+store that cannot be read, or a Memory Agent that does not answer, the agent works
+without it, and the user gets one notice for a lasting problem.
 
-Automatic recall first searches the human's words with SQLite FTS5. It
-requires evidence of the subject or scope before applying ordering preferences.
-The scorer uses bounded posting counts, title and applicability matches, word
-proximity, supporting text and the current file scope. A term from a long file
-name is not a standalone subject. A short clarification can use the original
-request and recent steering to disambiguate its own matches, not as a second
-query that recalls the entire old task. No match is a normal result. Pinned
-knowledge remains eligible. A version label such as `v2.4` repeated in both
-the title and the applicability condition must match the request or actions.
-If the current input names no version, steering can inherit one from the task.
-Pointer-only records and equivalent assertions
-do not take up extra slots. Explicit search remains available for inspection.
+**Choosing memories.** A model reads a list with one line for each active memory
+(title and condition) and each of the last 80 sessions, and names at most eight
+memories and two sessions that this request needs (`Store.Catalog`,
+`recallForTask`). It knows which ones the agent has already. The full text of the
+chosen ones joins the context as hidden workspace memory; the summary of a session
+does not come when a memory from it does.
 
-**Standing memories.** Some records say how the user wants every task done:
+- It runs once for each message of the user, each steering message and each
+  assignment, and again when a compaction replaced the context (`recallKey`). It
+  does not run between tool calls.
+- It runs beside the agent. Only the first request of a new conversation waits
+  for it, at most four seconds (`memoryRecallWait`); later the memories join the
+  next request. A new message ends an unfinished choice. The request is optional:
+  it ends when the agent needs the only free connection
+  (`provider.YieldToServing`).
+- The list starts with the oldest memory and grows at its end, so a provider
+  reuses its cache. Above 96 KiB, memories that were said once and long ago are
+  left out. A contradicted memory, and a session whose memory was contradicted
+  later, are never in it.
+- It uses the account and model of the Memory Agent, without reasoning:
+  reasoning did not choose better.
+
+Until 2026-12-25 Crude matched the words of a request with those of the memories,
+and an optional ranker scored up to eight word matches after every third tool
+round. On 48 real requests of a workspace with 486 memories, a judge that read all
+memories in full named 332 that would have helped. Word matching found 8 of them
+(2 percent). The list found 173 (52 percent), and 64 percent of what it chose was
+on the judge's list, against 57. The ranker had made 2,753 requests in that
+workspace; 86 percent chose nothing, and 23 percent of what it sent in these turns
+was needed. Judge and chooser were the same model, and the judge was generous, so
+read the numbers as a comparison. `TestLiveRecallQuality` repeats it on a copy of a
+workspace database.
+
+**Standing rules.** Some records say how the user wants every task done:
 batch the work, fix what you find, keep answers short. No word of a task leads
-to them, so relevance cannot. In one workspace a preference with 16 separate
-statements still reached only the sessions whose words matched it.
-The curator chooses at most eight active preferences and conventions
-(`Store.ReviewStanding`, `ChooseStanding`). It chooses again after a statement
-was saved or restated, and at session start. The first review has all of them.
-Later ones have only the chosen records and those that changed, so the cost
-follows what the user says and not the size of the store. The choice names
-record IDs, never new text, and a forgotten or contradicted record drops out.
-Each run of a session's main agent gets the standing records that its context
-lacks, before its first request, and again when a compaction in the middle of a
-run removed them (`standingMemoryNotices`). They have their own budget of 1,500
-tokens. The block tells the agent that the statements are part of the request
-and also decide its scope: with the engineering contract alone, agents reported
-a defect that they met and left it. Errand and subagents do not get them; the
-parent gives an assignment its scope. A question still changes no file.
+to them. The curator chooses at most eight active preferences and conventions and
+writes each as one short instruction with its condition (`Store.ReviewStanding`,
+`ChooseStanding`). It chooses again after a statement was saved or restated, and at
+session start. The first review has all of them. Later ones have only the chosen
+records and those that changed, so the cost follows what the user says and not the
+size of the store. A forgotten or contradicted record drops out. Each run of a
+session's main agent gets the rules that its context lacks, before its first
+request, and again when a compaction in the middle of a run removed them
+(`standingMemoryNotices`). Pinned memories come with them, in full. Errand and
+subagents do not get them; the parent gives an assignment its scope.
 
-At a configured tool-round boundary, the run uses its own task, paths and
-up to four actions from the latest three rounds, stopping at a new input.
-An action matching both a workflow's title and its trigger can bring a
-repeated human preference into the ranking pool. Repetition alone does not
-qualify it for injection.
-It sends up to eight unseen revisions, with applicable recorded feedback, to
-the configured ranking account in one bounded generation. Each candidate gets an
-independent score: a yes/no probability from a decision model, or an explicit
-0–1 estimate from a chat model. The shared **Model type** setting (Automatic,
-Chat or Decision; see [settings](settings.md)) selects the request. The model can reject all candidates.
-Only scores above 0.5 qualify. Ties keep the original retrieval order.
-Selected revisions are rechecked against the active store and added via the
-ordinary hidden context checkpoint at the next available request boundary.
-Recall does not create positive feedback. Cancellation, new steering, a changed configuration,
-stale revisions or a failed decision never require retrying the agent action.
-Explicit Decision runs inline with a two-second inference deadline. Chat and
-Automatic use one background job per run. It has 20 seconds including model
-discovery and retrieval. A discovered decision model still gets two seconds
-for inference. Busy rounds do not queue more work. Steering and run exit
-cancel and join the job. A discarded selection records no exposure.
+Never enforce a rule: no refusal, no check at the end of a turn, no message that
+says a rule was broken. Agents that are pushed leave their task to satisfy the
+rule. Of 109 times that the user repeated a saved rule in one workspace, the agent
+had not received it 49 times and had received it 60 times, so delivery is only half
+of the problem; wording and number of the rules are the rest.
 
-Chat reserves up to 1,024 output tokens including reasoning. A stated output
-ceiling on a rejected request permits one smaller request, remembered only
-after a valid response and scoped to ranking on that account, route and model.
-One JSON fence is allowed. Refusals, tool calls, partial replies, extra or
-duplicate keys and nonnumeric or out-of-range scores never select a memory.
-Neither mode falls back to another model or endpoint.
+`TestLiveStandingMemory` compared an agent without rules, with the full text of the
+same memories, and with the short rules. The task met failing tests that the user
+did not mention, and a saved rule says to fix them:
+
+| Model | No rules | Full text | Short rules |
+|---|---|---|---|
+| GPT 6.1 Terra | 0 of 6 | 4 of 6 | 5 of 6 |
+| GPT 6 Luna | 3 of 30 | 7 of 30 | 12 of 30 |
+
+The rules did no harm where they do not apply (a question, a small edit, "change only
+this file"): all 50 runs with short rules were good. The same rules in the system
+prompt worked less well (Terra 2 of 6, Luna 2 of 6). These are small samples of one
+rule. A small model still misses a rule more often than it follows it.
+
+**Learning.** The curator reads finished turns after every third turn, or two
+minutes after the last one when the user is quiet (`extractIdleDelay`), so that a
+correction is there in the next session. It gets the new turns with their
+evidence, the saved memories that match in full (16 KiB), and up to three earlier
+turns of the session that the user may refer to (`Store.EarlierTurns`): "why is
+that test still red" becomes the rule to fix failing tests, long after the test.
+
+**Cleanup.** At most every six hours, and only when the knowledge changed, the
+curator reads the list and names groups that may repeat or replace each other. A
+second request reads those records in full and decides which one can stay for
+others (`cleanMemoryStore`, `Store.Retire`). Crude writes no new text. The record
+that stays takes over the user's statements, the others point to it and stay in the
+history, and a pinned record never goes. `TestLiveMemoryCleanup` prints each
+decision for a copy of a database.
 
 - **Prompt removal** resolves the original project and session. The core
   removes records citing the matching human message or its turn’s tool calls,
@@ -1068,15 +1109,9 @@ Neither mode falls back to another model or endpoint.
   memory or feedback writes citing the erased evidence. Both the UI and
   `history.remove_saved_prompt` use this path. The conversation stays intact.
   Unknown history origins cannot authorize deletion by text across projects.
-- **Knowledge never leaves recall for its age or the size of the store.** Only
-  an explicit forget, a merge or a supersession that has contradicting
-  feedback retires a record. Recall itself ranks recency and relevance. Until
-  2026-11-27 maintenance archived every unpinned record beyond 200 active ones
-  (lowest importance first) and every automatic record unused for 45 days; in
-  one workspace that hid 126 records from recall, 90 of them only for the count,
-  including stated user preferences
-  (`TestMemoryMaintenanceNeverArchivesKnowledgeForCountOrAge`). The data update
-  returns those records to recall.
+- **Knowledge never goes for its age or the size of the store.** Only an explicit
+  forget, or a record that says the same or replaces it, retires a record
+  (`TestMemoryMaintenanceNeverArchivesKnowledgeForCountOrAge`).
 - **A report is not consent.** The curator distinguishes quoted reports and
   observed outcomes from the user's decisions. A comparison of failing tests
   does not establish that the user accepts a failure. The prompt requires
@@ -1089,12 +1124,6 @@ Neither mode falls back to another model or endpoint.
   turn mirror, curator request or history search saw it: 233 of 533 human
   messages in one workspace, including a keyboard fact the user gave in five
   sessions. `TestHumanSteeringReachesMemoryCurator` covers the journey.
-- **Every human message checks relevance.** Local admission and steering
-  exclude the revisions in the retained context. The background root ranker
-  also checks the accepted archive index across compactions. A later human
-  request can bring a matching record back after its context was replaced.
-  The ranker's task is the latest human message as typed (from the transcript),
-  not the first bytes of its provider text.
 - **Learning needs evidence.** The curator compares complete assertions and
   conditions rather than titles. A request to apply a rule is not a restatement.
   Numeric literals in a proposed assertion must occur in the cited observations,
@@ -1112,12 +1141,16 @@ Neither mode falls back to another model or endpoint.
   rejects partial, redacted or ambiguous citations. Comparison preserves
   case and whitespace in fenced examples. The normal size limits, escaping
   and instruction boundaries still apply. No example is executed by recall.
-- **A lesson needs the same check before and after the edit.** Both the
-  candidate and the store check the order, validation method and conditions.
-  Scope comes from the successful change. Siblings in a parallel result do
-  not establish ordering. If the check straddles the extraction watermark,
-  the curator can also see a matching failure and change from the previous
-  two turns within its byte budget. It does not replay those turns.
+- **A lesson needs a failure and a later success.** Something failed, and a later
+  run worked: a repaired test, or a command that needed a script first. An edit
+  alone proves nothing. The outcome of a command follows its output: `go test |
+  tail` exits with 0 whatever the tests did (`failedOutput`). The earlier rule asked
+  for the same bare test command before and after an edit; in 674 real turns it
+  never saved a lesson. If the failure was in one of the previous two turns, the
+  curator sees it too.
+- **An agent's own memory is never refused for its form.** `remember` drops a
+  reference that names no call or outcome, and says so. One of six calls was
+  refused for that.
 - **A scope ranks; it never hides.** A memory's paths raise its rank when a
   context path lies inside them. A memory scoped to another file, a moved file
   or `.` stays available to recall by its words
@@ -1127,10 +1160,10 @@ Neither mode falls back to another model or endpoint.
   beginning. The turn mirror keeps the human text and the final report whole up
   to 8 KiB, and longer texts keep their beginning and end with an
   `[... N bytes omitted ...]` marker (`memory.TruncateMiddle`), as command output
-  excerpts do. A turn keeps at most 24 observations; when more exist,
-  `memory.SelectObservations` keeps human statements, then validations and
-  failed or cancelled attempts, then changes, then other tool results, newest
-  first within each group, and stores them in their original order. One curator
+  excerpts do. A turn keeps at most 40 observations; when more exist,
+  `memory.SelectObservations` keeps human statements, then failures together with
+  the change and the run that repaired them, then other failures, changes and
+  results, newest first within each group, and stores them in their original order. One curator
   request takes the oldest pending turns whose transcript and evidence fit
   40 KiB, always at least one turn, and the next request continues from its
   watermark until the session is caught up. A full window never cuts its newest
@@ -1202,6 +1235,20 @@ implementation still matched the product:
   next window instead, so every turn reaches the curator once.
 
 ## Validation and limits
+
+**Live continuation.** `TestLiveContinuation` is the acceptance test for a change of
+compaction, the handoff or the work record. A cheap model does ten tickets in a
+window of 48,000 tokens. The rules, receipts that are printed once, and an
+instruction in the middle exist only in the conversation. The desk counts questions
+asked again, work done again and forgotten facts; the log shows each compaction
+with its writer, size and price. Run it with the modes `auto`, `errand` and `manual`
+(`/compact` after every second ticket). The source of the test names its settings.
+
+**Live memory.** `TestLiveStandingMemory` gives an agent a real set of rules and
+four tasks: one where a rule helps, a plain question, a task with a clear limit and
+something small. A rule that makes an agent do more than the task costs more than
+one that it forgets. `TestLiveMemoryLearning` checks what a curator learns from
+eight short sessions, three of which must teach nothing.
 
 Regressions cover an approximately 540K-token source against a 256K extractor,
 real `Session.HandleCompact` histories above 350K with 64K/128K Errand connections,

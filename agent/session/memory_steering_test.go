@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,8 +32,10 @@ func TestHumanSteeringReachesMemoryCurator(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var curatorInput string
-	gate := providersim.NewGate()
+	gate, chosen := providersim.NewGate(), providersim.NewGate()
 	t.Cleanup(gate.Release)
+	t.Cleanup(chosen.Release)
+	var served atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
 		if system := simText(request.System); strings.Contains(system, "memory curator") {
@@ -45,8 +48,19 @@ func TestHumanSteeringReachesMemoryCurator(t *testing.T) {
 			mu.Unlock()
 			return providersim.Text(string(proposal))
 		}
-		if request.Index == 1 {
+		if strings.Contains(simText(request.System), "which saved memories") {
+			choice := simText(request.Messages[len(request.Messages)-1].Parts)
+			if _, asked, _ := strings.Cut(choice, "\nREQUEST\n"); strings.Contains(asked, "Caps Lock") && !strings.Contains(asked, rootprompt.HumanSteeringPrefix()) {
+				defer time.AfterFunc(200*time.Millisecond, chosen.Release)
+				return providersim.Text("[1]")
+			}
+			return providersim.Text("[]")
+		}
+		switch served.Add(1) {
+		case 1:
 			return providersim.Text("Started the capture.").WithGate(gate)
+		case 2: // the choice for the steering ends while this step runs
+			return providersim.CallTools(providersim.ToolCall{ID: "look", Name: "list_directory", Arguments: `{"path":"."}`}).WithGate(chosen)
 		}
 		return providersim.Text("Noted. I will use Caps Lock for Esc.")
 	})
@@ -87,7 +101,7 @@ func TestHumanSteeringReachesMemoryCurator(t *testing.T) {
 		t.Fatal("turn was rejected")
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for len(server.Requests()) == 0 && time.Now().Before(deadline) {
+	for served.Load() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	participant, err := journal.Agent(t.Context(), o.ID)
@@ -103,8 +117,8 @@ func TestHumanSteeringReachesMemoryCurator(t *testing.T) {
 	}
 	gate.Release()
 	waitTurnDone(t, sender, o.ID)
-	if len(server.Requests()) != 2 {
-		t.Fatalf("steering did not reach the agent: %d requests", len(server.Requests()))
+	if served.Load() != 3 {
+		t.Fatalf("steering did not reach the agent: %d requests", served.Load())
 	}
 
 	var turn int
@@ -142,16 +156,6 @@ func TestHumanSteeringReachesMemoryCurator(t *testing.T) {
 	if !shownMemories(active)[memory.RevisionRef{ID: known.ID, Revision: known.Revision}] {
 		t.Fatal("the recalled memory is not in the agent's context")
 	}
-	// The ranker reads the human's words, not the delivery instructions that
-	// fill the first bytes of the steering prompt.
-	batch := []provider.ChatMessage{
-		{Role: "assistant", ToolCalls: []provider.ToolCall{{ID: "read", Function: provider.FunctionCall{Name: "read_file", Arguments: `{"path":"notes.txt"}`}}}},
-		{Role: "tool", ToolCallID: "read", Content: provider.TextContent("notes")},
-	}
-	if state, _ := actionRankingState(active, batch, project, s.typedText); state.Task != statement {
-		t.Fatalf("ranker task = %q, want the steering text", state.Task)
-	}
-
 	s.runExtraction(t.Context(), s.sessionID, false)
 	mu.Lock()
 	input := curatorInput

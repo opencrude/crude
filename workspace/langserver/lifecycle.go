@@ -554,6 +554,7 @@ func (m *Manager) reconcile() bool {
 			m.mu.Lock()
 			if m.states[key] == state && !m.retainUnverifiedStopLocked(key, state, stopErr) {
 				m.captureServerEvidenceLocked(state)
+				m.logServerFailureLocked("stopped_unexpectedly", state)
 				state.client, state.errorMessage = nil, ""
 				if restart && state.restarting && !state.stopped && (!m.paused || state.manual) && !m.closed {
 					// Keep the restart intent on this state until its fresh launch.
@@ -1010,6 +1011,16 @@ func (m *Manager) captureServerEvidenceLocked(state *lspClientState) {
 	}
 }
 
+// logServerFailureLocked writes why a server failed with the last lines that it
+// wrote itself. While a server works, its own output is not evidence.
+func (m *Manager) logServerFailureLocked(event string, state *lspClientState) {
+	if m.logger == nil {
+		return
+	}
+	last := state.evidence[max(0, len(state.evidence)-5):]
+	m.logger.Warn("lsp", event, "server", state.cmd, "error", state.err, "last_output", strings.Join(last, " | "))
+}
+
 func (m *Manager) finishStart(key string, state *lspClientState, client lspclient.Client, err error) {
 	m.mu.Lock()
 	stale := m.states[key] != state || state.closing || m.closed ||
@@ -1029,6 +1040,7 @@ func (m *Manager) finishStart(key string, state *lspClientState, client lspclien
 		state.client, state.errorMessage, state.restarting = nil, "", false
 		if !stale {
 			state.status, state.err = insight.LSPFailed, lspStartError(state.cmd, err)
+			m.logServerFailureLocked("start_failed", state)
 			m.clearServerDiagnosticsLocked(key)
 			// A server that did not answer initialize in time on a busy
 			// computer starts again within the restart budget, as after an
@@ -1300,6 +1312,7 @@ func (m *Manager) syncDocument(path string, doc *lspDocument) {
 		doc.syncPending = false
 		if !errors.Is(err, facts.ErrLimit) {
 			state.err, state.status = err.Error(), insight.LSPFailed
+			m.logServerFailureLocked("failed", state)
 			m.bumpVersionLocked()
 			m.mu.Unlock()
 			return
@@ -1366,6 +1379,7 @@ func (m *Manager) syncDocument(path string, doc *lspDocument) {
 		} else {
 			state.err = sendErr.Error()
 			state.status = insight.LSPFailed
+			m.logServerFailureLocked("failed", state)
 			m.clearServerDiagnosticsLocked(key)
 		}
 	} else if !opened && m.states[key] == state && state.client == client && !state.closing {

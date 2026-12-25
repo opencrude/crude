@@ -22,7 +22,7 @@ terminal owns the grid its program paints (see [in-app terminals](in-app-termina
 | Tool output in the chat | ANSI text | `shellchat.Screen` | OSC 8 links | No |
 | Markdown and Typst file Preview and large files | Markdown or Typst, edited in place; source code with line numbers in large files | `markdownlive.View` | Relative to the file; Ctrl+click opens | Yes, beside the file too; math, Mermaid and Typst too |
 | SVG file preview | SVG | `imageviewer.Screen` plus document status rows | — | Zoom and pan the whole drawing |
-| 3D model file (OBJ, STL, PLY, OFF, glTF, GLB) | Meshes, lines and points | `sceneview.Screen` | — | One frame of the view, drawn by `scene3d` on a worker |
+| 3D model file (OBJ, STL, PLY, OFF, glTF, GLB, 3MF, PCD, LAS, XYZ, PTS) | Meshes, lines and points | `sceneview.Screen` | — | One frame of the view, drawn by `scene3d` on a worker |
 | Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
 | Parameter information | Signature, then Markdown or plain documentation | `viewmodel.richReader` | Yes | Yes |
 | Problem readers (hover and **Show diagnostics**) | Plain text | `viewmodel.richReader` | Yes | — |

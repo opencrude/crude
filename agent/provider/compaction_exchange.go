@@ -17,6 +17,9 @@ type compactExchange struct {
 	path     string
 }
 
+// nativeCompactionKind labels the request that carries the real conversation.
+const nativeCompactionKind = "native_compaction"
+
 func (x *compactExchange) stage(label string) {
 	if x.request.Stage != nil {
 		x.request.Stage(label)
@@ -74,6 +77,9 @@ func (x *compactExchange) post(ctx context.Context, q *ChatRequest, directive, l
 		if plain, e := x.client.proto.DecodeResponse(data); e == nil && len(plain.Choices) == 1 && plain.Choices[0].Message.ContentString() != "" {
 			err = errIgnoredCompaction
 		}
+	}
+	if err == nil && label == nativeCompactionKind && !readsHistory(u.PromptTokens, x.request.InputTokens) {
+		window, err = empty, errPartialHistory
 	}
 	x.report(label, u, err == nil)
 	return window, err

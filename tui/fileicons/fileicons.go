@@ -3,6 +3,7 @@ package fileicons
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -76,6 +77,11 @@ func Base(path string) string { return path[strings.LastIndexAny(path, `/\`)+1:]
 
 // Glyph looks up a Nerd Font icon by basename without opening the file.
 func Glyph(name string) string {
+	// The catalogue knows .ply but not the other point clouds.
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".pcd", ".las", ".xyz", ".xyzrgb", ".pts", ".3mf":
+		name = "cloud.ply"
+	}
 	// The upstream catalogue mixes exact names with lowercase names. Prefer the
 	// normalized full name (LICENSE.md, Dockerfile) before extension fallback.
 	icon := devicons.IconForInfo(iconFileInfo{name: strings.ToLower(name)}).Icon
