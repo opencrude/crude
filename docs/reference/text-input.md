@@ -176,7 +176,21 @@ selectors.
   the host terminal with OSC 52 and can paste that explicit copy within the same
   shell. When a desktop read fails, that copy takes precedence over an OSC 52
   query, which tmux may not answer. **Copied in Crude** confirms only the
-  in-window copy. An external text paste over SSH still uses the host terminal's paste
+  in-window copy.
+- **tmux gets every copy itself** (`clipboard.CopyToTmux`). With its default
+  `set-clipboard external`, tmux drops the OSC 52 of a program, so a copy reached
+  neither tmux nor the terminal. `tmux load-buffer -w` works with each setting:
+  tmux keeps the text for its own paste and sends it to the terminal of the
+  client, also over SSH. A desktop write does not replace this, because tmux
+  keeps the display of the place where it started. If tmux knows no `Ms`
+  capability for the terminal of the client, the footer says that the copy did
+  not reach the terminal; `set -as terminal-features ',<TERM>:clipboard'` adds it.
+  When no
+  desktop clipboard can be read, Paste takes the newest tmux copy, from any pane.
+  With tmux on the near side of SSH, only that tmux can allow the copy
+  (`set -s set-clipboard on`). Crude then sends the plain and the passthrough
+  form of the request.
+- An external text paste over SSH still uses the host terminal's paste
   shortcut. An empty but readable clipboard never replays an older copy.
 - **One clipboard per desktop session** (`internal/clipboard`). Crude reads
   the clipboard of the display server it runs in. Linux uses native X11 selections or

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"crude/internal/clipboard"
 	"crude/workspace/projectstore"
 
 	tea "charm.land/bubbletea/v2"
@@ -147,4 +148,19 @@ func TestLauncherViewmodelKeyboardContractTable(t *testing.T) {
 			t.Fatal("End should scroll workspace list through viewmodel dispatch")
 		}
 	})
+}
+
+// A terminal over SSH or in tmux sends Ctrl+V to Crude. The launcher dropped
+// the field's request to paste, so the key did nothing there.
+func TestLauncherSearchTakesCtrlV(t *testing.T) {
+	app, screen := setupLauncherRoutingApp(t, nil)
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+		read: func(clipboard.Format) []byte { return []byte("my-project") },
+	}))
+	app.rootHost.Focus(launcher.SearchID)
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+	runAppCommand(t, app, cmd)
+	if got := screen.Query(); got != "my-project" {
+		t.Fatalf("launcher search = %q after Ctrl+V", got)
+	}
 }

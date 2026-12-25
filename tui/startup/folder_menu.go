@@ -3,7 +3,9 @@ package startup
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"crude/internal/clipboard"
 	"crude/tui/cell"
+	"crude/tui/rendering"
 	"crude/tui/screens/filepicker"
 	"crude/tui/surface"
 	"crude/tui/ui"
@@ -48,7 +50,7 @@ func (m *Model) folderMenuInput(msg tea.Msg) (tea.Cmd, bool) {
 			return nil, false
 		}
 		menu = &folderPopup{}
-		state := m.picker.FolderMenu(m.host, click.X, click.Y, func(cmd tea.Cmd) { menu.cmd = cmd }, tea.SetClipboard)
+		state := m.picker.FolderMenu(m.host, click.X, click.Y, func(cmd tea.Cmd) { menu.cmd = cmd }, copyPath)
 		if state == nil {
 			return nil, true
 		}
@@ -99,4 +101,16 @@ func (m *Model) folderMenuInput(msg tea.Msg) (tea.Cmd, bool) {
 		}
 	}
 	return tea.Batch(res.Cmd, menu.cmd), true
+}
+
+// copyPath copies like the shell does. The chooser has no clipboard worker, so
+// the command does the work.
+func copyPath(text string) tea.Cmd {
+	return func() tea.Msg {
+		desktop := !rendering.RemoteTerminalSession() && clipboard.WriteText(text) == nil
+		if _, sent := clipboard.CopyToTmux(text); desktop || sent {
+			return nil
+		}
+		return rendering.CopyThroughTerminal(text)
+	}
 }

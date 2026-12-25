@@ -447,7 +447,7 @@ func (m *App) dispatchLauncherKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	res := m.rootHost.Handle(msg)
-	return m, res.Cmd
+	return m, tea.Batch(res.Cmd, m.handleHostAction(res.Action))
 }
 
 func (m *App) focusLauncherHostControl() bool {

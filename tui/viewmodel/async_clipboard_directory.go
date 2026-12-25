@@ -74,6 +74,9 @@ type clipboardAsyncResultMsg struct {
 	imageBytes   int
 	imageData    []byte
 	operationErr error
+	// inTmux reports that tmux keeps the copy, and sent that it passed the
+	// copy to the terminal.
+	inTmux, sent bool
 }
 
 type clipboardAsyncBackend struct {
@@ -82,6 +85,9 @@ type clipboardAsyncBackend struct {
 	terminalRead bool // a local Wayland terminal can read the current selection
 	// missingTool reports the package to install after a failed read.
 	missingTool func() string
+	// tmuxCopy and tmuxPaste reach the tmux that shows this shell; nil has none.
+	tmuxCopy  func(string) (kept, sent bool)
+	tmuxPaste func() (string, bool)
 }
 
 type clipboardAsyncJob struct {
@@ -183,6 +189,8 @@ func asyncIOStateFor(m *App) *appAsyncIOState {
 				}
 				return clipboard.MissingTool()
 			},
+			tmuxCopy:  clipboard.CopyToTmux,
+			tmuxPaste: clipboard.PasteFromTmux,
 		},
 		latestDirectory:     make(map[*filepickerscreen.Screen]uint64),
 		directoryCancel:     make(map[*filepickerscreen.Screen]chan struct{}),
@@ -301,7 +309,14 @@ func (s *appAsyncIOState) runClipboardWorker() {
 		} else if result.operationErr == errClipboardRead {
 			// A multiplexer may swallow OSC 52 reads. Do not lose a local
 			// copy or block the clipboard queue waiting for it to come back.
-			if terminalCopy != "" {
+			// tmux has the newest copy of all its panes, also of this one.
+			text, copied := "", false
+			if job.backend.tmuxPaste != nil {
+				text, copied = job.backend.tmuxPaste()
+			}
+			if copied {
+				result.content, result.readable, result.operationErr = text, true, nil
+			} else if terminalCopy != "" {
 				result.content, result.operationErr = terminalCopy, nil
 			} else if job.backend.terminalRead {
 				s.readTerminalPaste(job, &result)
@@ -325,6 +340,11 @@ func executeClipboardAsyncRequest(
 	switch request.operation {
 	case clipboardAsyncWriteText:
 		result.operationErr = backend.writeText(request.text)
+		// The desktop here can be another one than the person's: tmux keeps
+		// the display of the place where it started. So tmux gets every copy.
+		if backend.tmuxCopy != nil {
+			result.inTmux, result.sent = backend.tmuxCopy(request.text)
+		}
 	case clipboardAsyncPasteEditor, clipboardAsyncPasteInputText, clipboardAsyncPasteNative, clipboardAsyncReadText:
 		readClipboardText(backend, &result)
 	case clipboardAsyncPasteInputImageFirst, clipboardAsyncPasteInputImage:
@@ -413,8 +433,18 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 			// A browser says itself whether the copy reached its device.
 			if m.Feedback != nil && m.viewer.hosted == nil {
 				// OSC 52 has no acknowledgement. Confirm only the local copy.
-				m.Feedback.NotifyInfo("Copied in Crude. Use Paste or Ctrl+V.")
+				text := "Copied in Crude. Use Paste or Ctrl+V."
+				switch {
+				case result.sent:
+					text = "Copied to tmux and sent to your terminal."
+				case result.inTmux:
+					text = "Copied to tmux, not to your terminal."
+				}
+				m.Feedback.NotifyInfo(text)
 				m.presentImmediateFrame()
+			}
+			if result.sent {
+				return nil
 			}
 			return func() tea.Msg {
 				return clipboardTerminalWrite{generation: request.generation, text: request.text}

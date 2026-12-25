@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"crude/tui/editor"
+	"crude/tui/rendering"
 )
 
 type clipboardTerminalWrite struct {
@@ -49,7 +50,7 @@ func (m *App) FilterTerminalClipboard(_ tea.Model, msg tea.Msg) tea.Msg {
 	if !current {
 		return nil
 	}
-	return tea.SetClipboard(write.text)()
+	return rendering.CopyThroughTerminal(write.text)
 }
 
 // bindClipboardOwners routes the composer, the editor and every component of
