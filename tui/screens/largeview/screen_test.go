@@ -104,17 +104,18 @@ func (h *harness) frame() string {
 			}
 			text = h.paint()
 		case <-time.After(150 * time.Millisecond):
-			if h.s.search == nil && h.s.findNote != "Searching…" && !h.s.Doc().Loading() && !h.s.Doc().Saving() {
+			if h.s.search == nil && !h.s.find.stepping && !h.s.Doc().Loading() && !h.s.Doc().Saving() {
 				return text
 			}
 		case <-deadline:
-			h.t.Fatalf("file action did not settle: %s", h.s.findNote)
+			h.t.Fatalf("file action did not settle: %+v", h.s.FindState())
 		}
 	}
 }
 
 func (h *harness) paint() string {
 	b := h.s.Bounds()
+	h.s.Layout(ui.LayoutContext{}, b)
 	buf := surface.NewCellBuffer(b.W, b.H)
 	h.s.Paint(buf, 0, 0, ui.PaintContext{})
 	h.s.Live().Paint(buf, 0, 0, ui.PaintContext{})
@@ -154,13 +155,13 @@ func bigDoc(n int) []byte {
 
 func TestLargeFindFinishesOnCachedPages(t *testing.T) {
 	h := newHarness(t, bytes.Repeat([]byte("# Title\n\n"), 4<<20))
-	h.key(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-	h.typeText("missing")
+	h.s.SetFind(ui.FindQuery{Text: "missing"})
 	for range 2 {
-		h.key(tea.KeyPressMsg{Code: tea.KeyEnter})
-		if text := h.frame(); !strings.Contains(text, "No match") {
-			t.Fatalf("search stopped: %s", h.s.findNote)
+		h.frame()
+		if state := h.s.FindState(); state != (ui.FindState{Current: -1, Plain: true}) {
+			t.Fatalf("search stopped: %+v", state)
 		}
+		h.s.StepFind(true)
 	}
 }
 
@@ -168,23 +169,22 @@ func TestLargeScreenEditsFindsAndSaves(t *testing.T) {
 	data := bigDoc(60000)
 	h := newHarness(t, data)
 	text := h.frame()
-	if !strings.Contains(text, "Part 0") || !strings.Contains(text, "big.md") {
+	if !strings.Contains(text, "Part 0") || strings.Contains(text, "big.md") || h.s.Live().Bounds().H != h.s.Bounds().H {
 		t.Fatalf("the first screen is wrong:\n%s", text)
 	}
 	h.typeText("Hello ")
-	if text := h.frame(); !strings.Contains(text, "Hello") || !strings.Contains(text, "Unsaved") {
+	if text := h.frame(); !strings.Contains(text, "Hello") || !strings.Contains(h.s.Status(), "Unsaved") {
 		t.Fatalf("typing did not show:\n%s", text)
 	}
-	h.key(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-	h.typeText("Part 59990\n")
+	h.s.SetFind(ui.FindQuery{Text: "part 59990"})
 	text = h.frame()
 	if !strings.Contains(text, "Part 59990") {
 		t.Fatalf("find did not move to the match:\n%s", text)
 	}
-	h.key(tea.KeyPressMsg{Code: tea.KeyEsc})
+	h.s.CloseFind()
 	h.key(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	text = h.frame()
-	if strings.Contains(text, "Unsaved") || !strings.Contains(text, "Saved") {
+	if notice, attention := h.s.Notice(); strings.Contains(h.s.Status(), "Unsaved") || notice != "Saved" || attention {
 		t.Fatalf("save did not finish:\n%s", text)
 	}
 	h.files.mu.Lock()
@@ -195,7 +195,7 @@ func TestLargeScreenEditsFindsAndSaves(t *testing.T) {
 	}
 	// Undo after the save works over the new file.
 	h.key(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
-	if text := h.frame(); !strings.Contains(text, "Unsaved") {
+	if text := h.frame(); !strings.Contains(h.s.Status(), "Unsaved") {
 		t.Fatalf("undo after the save did nothing:\n%s", text)
 	}
 }
@@ -239,53 +239,49 @@ func TestLargeScreenShowsSourceWithLineNumbers(t *testing.T) {
 	if !strings.Contains(text, "1 # not a heading 000001 *not bold*") {
 		t.Fatalf("the first screen does not show numbered source:\n%s", text)
 	}
-	h.key(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-	h.typeText("heading 250000")
-	h.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	h.s.SetFind(ui.FindQuery{Text: "heading 250000"})
 	text = h.frame()
 	if !strings.Contains(text, "250000 # not a heading 250000 *not bold*") {
 		t.Fatalf("the line number after a jump is wrong:\n%s", text)
 	}
 }
 
-func TestTouchFindAndLateSearchResult(t *testing.T) {
+// Typing searches from where Find opened, a step wraps, and a search that was
+// closed or replaced never moves the caret.
+func TestFindStepsWrapsAndDropsLateResults(t *testing.T) {
 	h := newHarnessFor(t, bytes.Repeat([]byte("alpha beta\n"), 200000), "/w/records.log", largetext.Plain, "")
 	s := h.s
 	host := ui.NewHost(nil, s)
 	host.Resize(38, 10)
 	host.Layout()
-	host.Focus(s.Live().ID())
-	click := func(i int) ui.EventResult {
-		t.Helper()
-		host.Layout()
-		r := s.tools[i].Bounds()
-		if r.Empty() {
-			t.Fatalf("tool %d not reachable", i)
-		}
-		x, y := r.X+r.W/2, r.Y+r.H/2
-		host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-		return host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	r, _ := host.ScreenRect(s.tools[0].ID())
+	if res := host.Handle(tea.MouseClickMsg{X: r.X + r.W/2, Y: r.Y, Button: tea.MouseLeft}); res.Action == nil || res.Action.ID != ui.ActionOpenFind {
+		t.Fatalf("the Find tool asked for %+v", res.Action)
 	}
-	click(0)
-	if !s.finding {
-		t.Fatal("Find did not open")
+	for _, typed := range []string{"b", "be", "beta"} {
+		s.SetFind(ui.FindQuery{Text: typed})
+		h.frame()
 	}
-	h.typeText("beta")
-	click(3)
+	if a, _ := s.doc.Caret(); a != 6 || s.SelectedText() != "beta" {
+		t.Fatalf("typing selected %q at %d", s.SelectedText(), a)
+	}
+	if state := s.FindState(); state.Count == 0 || state.Status != "At 0%" {
+		t.Fatalf("state %+v", state)
+	}
+	s.StepFind(false)
 	h.frame()
-	if sel, _ := s.Doc().Selection(); sel != "beta" {
-		t.Fatalf("next selected %q", sel)
+	if a, _ := s.doc.Caret(); a < 1<<20 || s.FindState().Status != "At 99%" {
+		t.Fatalf("Previous did not wrap: %d, %+v", a, s.FindState())
 	}
-	click(4)
+	s.SetFind(ui.FindQuery{Text: "Beta", CaseSensitive: true})
 	h.frame()
-	a, _ := s.doc.Caret()
-	if a < 1<<20 {
-		t.Fatal("previous did not wrap")
+	if state := s.FindState(); state.Count != 0 {
+		t.Fatalf("the exact case found %+v", state)
 	}
-	click(3)
+	s.SetFind(ui.FindQuery{Text: "alpha"})
 	old := s.search
-	click(5)
-	if s.finding || s.search != nil {
+	s.CloseFind()
+	if s.search != nil {
 		t.Fatal("close did not stop the search")
 	}
 	if paint, _ := s.Apply(Msg{owner: s, ID: s.ID(), gen: s.gen, search: old, page: 2, percent: 100}); paint {

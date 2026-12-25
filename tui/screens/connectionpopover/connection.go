@@ -143,6 +143,13 @@ func (s *Screen) PreferredSize(maxW, maxH int) ui.Size {
 	return ui.Size{W: w, H: max(0, min(maxH, height))}
 }
 
+// Measure fits the details and the actions at the width of cs, for a phone
+// sheet that is as tall as its content.
+func (s *Screen) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
+	rows := len(rendering.WrapText(s.detail.Value(), max(1, cs.MaxW)))
+	return cs.ClampSize(ui.Size{W: cs.MaxW, H: rows + 1 + s.actions.HeightAt(ctx, cs.MaxW, cs.MaxH)})
+}
+
 func (s *Screen) Children() []ui.Component {
 	return []ui.Component{s.detail, s.actions}
 }

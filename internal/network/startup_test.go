@@ -2,12 +2,52 @@ package network
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestRejectedRequestReleasesUpload(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		client *http.Client
+		url    string
+	}{
+		{"unavailable", NewClient(-1), "https://example.invalid"},
+		{"unsupported scheme", NewClient(time.Second), "file:///local"},
+		{"empty host", NewClient(time.Second), "https:///path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader, writer := io.Pipe()
+			defer reader.Close()
+			defer writer.Close()
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, tc.url, reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				_, err := writer.Write([]byte("upload"))
+				done <- err
+			}()
+			if _, err := tc.client.Do(req); err == nil {
+				t.Fatal("unexpected success")
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, io.ErrClosedPipe) {
+					t.Fatalf("upload ended with %v", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("upload writer still blocked after request rejection")
+			}
+		})
+	}
+}
 
 func TestInvalidStartupPolicyFailsClosedWithoutContactingServer(t *testing.T) {
 	previous := Current()

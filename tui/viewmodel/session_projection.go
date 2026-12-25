@@ -6,7 +6,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/backgroundjobs"
-	"crude/tui/screens/composer"
 	"crude/tui/screens/decision"
 	"crude/tui/screens/sessionsettings"
 	"crude/tui/screens/textoverlay"
@@ -25,23 +24,22 @@ type sessionProjection struct {
 	decisionAgentID string
 	decisionOffer   func(focus bool)
 	// decisionData is what the pending decision acts on (a new objective).
-	decisionData string
-	textOverlay  *textoverlay.Screen
-	composer     *composer.Screen
-	settings     *sessionsettings.Screen
-	deck         *ui.PanelDeck
-	deckHost     *ui.Host
-	deckFocused  bool
-	deckFocus    ui.ComponentID
+	decisionData   string
+	textOverlay    *textoverlay.Screen
+	settings       *sessionsettings.Screen
+	backgroundJobs *backgroundjobs.Screen
+	deck           *ui.PanelDeck
+	deckHost       *ui.Host
+	deckFocused    bool
+	deckFocus      ui.ComponentID
 }
 
 type sessionProjectionRegistry struct {
 	theme    *theme.Theme
 	copyText func(string) tea.Cmd
 	items    map[*workspace.Session]*sessionProjection
-	// The workspace has one live jobs view. Only its chosen deck mounts it.
-	jobs     *backgroundjobs.Screen
-	jobsDock *sessionProjection
+	// The Workspace page has its own focus, marks and page position.
+	jobs *backgroundjobs.Screen
 }
 
 func newSessionProjectionRegistry(th *theme.Theme, copyText func(string) tea.Cmd) *sessionProjectionRegistry {
@@ -49,7 +47,7 @@ func newSessionProjectionRegistry(th *theme.Theme, copyText func(string) tea.Cmd
 		theme:    th,
 		copyText: copyText,
 		items:    make(map[*workspace.Session]*sessionProjection),
-		jobs:     backgroundjobs.New(th),
+		jobs:     backgroundjobs.NewWorkspace(th),
 	}
 }
 
@@ -76,7 +74,6 @@ func (r *sessionProjectionRegistry) Get(session *workspace.Session) *sessionProj
 	projection := &sessionProjection{
 		decision:    decision.New(r.theme),
 		textOverlay: textoverlay.New(r.theme),
-		composer:    composer.New(r.theme),
 		settings:    settings,
 		deck:        deck,
 		deckHost:    ui.NewHost(r.theme, deck),
@@ -122,13 +119,6 @@ func (m *App) sessionTextOverlay() *textoverlay.Screen {
 	return nil
 }
 
-func (m *App) sessionComposer() *composer.Screen {
-	if projection := m.activeSessionProjection(); projection != nil {
-		return projection.composer
-	}
-	return nil
-}
-
 func (m *App) sessionSettings() *sessionsettings.Screen {
 	if projection := m.activeSessionProjection(); projection != nil {
 		return projection.settings
@@ -137,18 +127,11 @@ func (m *App) sessionSettings() *sessionsettings.Screen {
 }
 
 func (r *sessionProjectionRegistry) Remove(session *workspace.Session) {
-	if session != nil {
-		if p := r.items[session]; p != nil {
-			if r.jobsDock == p {
-				r.jobsDock = nil
-			}
-			r.jobs.ReplaceSession(session.SessionID, nil, time.Now())
-			if r.jobsDock != nil {
-				r.jobsDock.deckHost.MarkLayout()
-			}
-		}
-		delete(r.items, session)
+	if r == nil || session == nil || r.items[session] == nil {
+		return
 	}
+	delete(r.items, session)
+	r.jobs.ReplaceSession(session.SessionID, nil, time.Now())
 }
 
 func (r *sessionProjectionRegistry) SetTheme(th *theme.Theme) {
@@ -165,8 +148,8 @@ func (r *sessionProjectionRegistry) SetTheme(th *theme.Theme) {
 		if projection.deckHost != nil {
 			projection.deckHost.SetTheme(th)
 		}
-		if projection.composer != nil {
-			projection.composer.SetTokens(tokens)
+		if projection.backgroundJobs != nil {
+			projection.backgroundJobs.SetTokens(tokens)
 		}
 		if projection.textOverlay != nil {
 			projection.textOverlay.SetTokens(tokens)

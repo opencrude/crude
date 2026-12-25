@@ -401,6 +401,9 @@ func (m *App) setWheelHost(host *ui.Host) {
 func (m *App) dispatchMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	mouse := msg.Mouse()
+	if press := m.panes.menuPress; press != nil && (mouse.X != press.X || mouse.Y != press.Y) {
+		m.panes.menuPress = nil // a drag
+	}
 
 	if m.windowManager != nil {
 		m.windowManager.HandleMouseMotion(msg)
@@ -551,6 +554,16 @@ func (m *App) dispatchMouseRelease(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd)
 	var cmds []tea.Cmd
 	mouse := msg.Mouse()
 
+	if press := m.panes.menuPress; press != nil {
+		m.panes.menuPress = nil
+		_, released := m.dispatchMouseRelease(msg)
+		if mouse.X != press.X || mouse.Y != press.Y {
+			return m, released
+		}
+		_, menu := m.openPointerMenu(*press)
+		return m, tea.Batch(released, menu)
+	}
+
 	if m.windowManager != nil {
 		released := m.windowManager.HandleMouseRelease(msg)
 		// If a drag or resize just ended, don't forward the release event to content.
@@ -671,8 +684,15 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 		}
 	}
 	if cmd, handled := m.sceneRightPress(msg); handled {
+		m.panes.menuPress = &msg
 		return m, cmd
 	}
+	return m.openPointerMenu(msg)
+}
+
+// openPointerMenu opens the context menu of what is at a right press.
+func (m *App) openPointerMenu(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	mouse := msg.Mouse()
 	if m.windowManager != nil {
 		if hitWin := m.windowManager.WindowAt(mouse.X, mouse.Y); hitWin != nil {
 			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(hitWin.ID)); ok {
@@ -698,7 +718,7 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 	// the panel's own controls (question write-ins), never to the message rows
 	// painted behind it.
 	if m.sessions.deckRect.Contains(mouse.X, mouse.Y) {
-		var st *ui.ContextMenuState
+		st := m.jobsRowMenuAt(mouse)
 		if hit, ok := m.deckTextClipboardHit(mouse); ok {
 			st = m.textClipboardMenu("", hit)
 		}
@@ -721,6 +741,12 @@ func (m *App) dispatchMouseRightClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd
 		if r, ok := m.rootHost.ScreenRect(large.Live().ID()); ok && r.Contains(mouse.X, mouse.Y) {
 			return m, m.openContextMenuState(mouse, m.withReaderSelection(nil, m.rootHost, mouse.X, mouse.Y))
 		}
+	}
+	if st, ok := m.pdfMenuAt(m.rootHost, mouse.X, mouse.Y); ok {
+		return m, m.openContextMenuState(mouse, st)
+	}
+	if st, ok := m.notebookMenuAt(m.rootHost, mouse.X, mouse.Y); ok {
+		return m, m.openContextMenuState(mouse, m.withReaderSelection(st, m.rootHost, mouse.X, mouse.Y))
 	}
 	region := m.classifyShellRegion(mouse.X, mouse.Y, false)
 	var st *ui.ContextMenuState
@@ -821,6 +847,7 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 	// Position the popup near the cursor without going off-screen.
 	// WindowFrame + ui.List (no PopupChrome).
 	st.Touch = m.touchViewer() // finger-sized rows
+	st.Sheet = m.phoneChrome() // a phone shows the menu as a bottom sheet
 	frame := ui.BuildContextMenuFrame(m.Theme, st)
 	w, h := frame.Measure(m.width, m.height)
 	if st.Searchable() {
@@ -834,6 +861,10 @@ func (m *App) openContextMenuPlaced(st *ui.ContextMenuState, place func(w, h int
 	m.closeContextMenuLevels(1)
 	fw := newContextMenuWindow(ui.OverlayContextMenu, frame, w, h, true)
 	fw.SetPosition(x, y)
+	m.placeMenuSheet(st, fw, frame)
+	if st.Touch {
+		ui.ClearContextMenuCursor(frame) // a finger has no keyboard cursor
+	}
 	m.menus.active = 0
 	m.overlayHost.Open(ui.OverlayContextMenu, fw, ui.PopoverPolicy(true), func() {
 		m.closeContextMenuLevels(1)
@@ -896,7 +927,7 @@ func (m *App) clampShellPopupPosition(mx, my, w, h int) (int, int) {
 }
 
 func (m *App) panelRowMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
-	for _, menu := range []func(tea.Mouse) *ui.ContextMenuState{m.gitRepositoryMenuAt, m.gitCommitMenuAt, m.gitBranchMenuAt, m.problemsMenuAt, m.statusRowMenuAt, m.memoryRowMenuAt, m.boardRowMenuAt, m.jobsRowMenuAt, m.historyRowMenuAt, m.workspaceAgentsMenuAt} {
+	for _, menu := range []func(tea.Mouse) *ui.ContextMenuState{m.gitRepositoryMenuAt, m.gitChangeMenuAt, m.gitCommitMenuAt, m.gitBranchMenuAt, m.problemsMenuAt, m.statusRowMenuAt, m.memoryRowMenuAt, m.boardRowMenuAt, m.jobsRowMenuAt, m.historyRowMenuAt, m.workspaceAgentsMenuAt} {
 		if state := menu(mouse); state != nil {
 			return state
 		}

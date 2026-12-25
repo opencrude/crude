@@ -19,6 +19,115 @@ amortizes; cold/width-change workloads remain separate gates.
 
 Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 
+## Core memory and workspace open (2026-12-23)
+
+The core of a workspace with 24 saved worktrees held 3 GB from its first minute
+and needed 15 to 16 seconds to open the workspace, at every start. The chat was
+not the owner: a resumed session of 9,000 messages needs 30 MB. Each worktree
+record held a copy of the project (up to 188 MB of JSON), and the open parsed,
+checked and kept all of them. The records now name their files, which only a
+review reads. On the same store:
+
+| | before | after |
+|---|---:|---:|
+| read when the workspace opens | 3.0 GB | 352 KB |
+| memory that stays | 3 GB | under 1 MB |
+| one pin of a worktree | writes 168 MB | writes 1 KB |
+| load for one review (8,500 files) | in memory | 1.4 s |
+
+`TestOpenReadsNoProjectFilesOfSavedWorktrees` guards the open and the pin. The
+one-time conversion of that store took 24 s in the startup data update.
+
+## Oversubscribed picture readers and worker delivery (2026-12-24)
+
+`TestReadProgressExceedsCache` uses 54 unique images in a 38-image cache,
+then exceeds the 512-entry limit. With the old reader the first case was
+still pending at 2,920 draws. It now measures each image once. Four visible
+images also stay stable with a one-image reuse cache, including scroll-back
+(`TestVisiblePicturesSurviveEvictionAndScroll`). `TestCacheBlockedDeliveryOwnsWorker`
+held 192 completed jobs before the fix and now holds just the two general
+workers. The reserved inline lane is independent.
+
+A Linux amd64 replay through the shell and core used a copied 108-message
+session and a 165×47 grid with 20×40 pixel cells. The previous binary hit the
+experiment cutoff at 2,230 goroutines, 2,111 blocked delivering pictures.
+The corrected frame-scheduled replay peaked at 155 and settled at 97. The
+warm reopen, 11×24 cell and 86×23 grid cases also settled. These observations
+include the test core. They are not RSS measurements or CI timing ceilings.
+
+## Cross-system pressure regressions (2026-12-24)
+
+Linux amd64, isolated profiles. The measurements below are different quantities:
+bytes allocated per operation, the encoder's reservation estimate and resident
+pixel references. They are not process RSS or changes to the performance gates.
+
+| Work | Before | After |
+|---|---:|---:|
+| `BenchmarkToolArgumentStream`, 64 KiB in 4,096 fragments | 144.4 MB/op | 286 KB/op |
+| `BenchmarkCaptureStream`, 8 MiB of pageable output | 16.7 MB/op | 36 KB/op |
+| `TestRepeatedSearchLineWireSize`, 1,000 hits on one 4 MiB line, result reservation | 4,194,384,006 B | 4,297,315 B |
+| `BenchmarkRestorePathsPreview`, one 4 MiB target and 24 unrelated changes | 46.9 MB/op | 0.95 MB/op |
+| One 1920×1080 notebook PNG after nine one-column resizes, offscreen pixel references | 74,649,600 B | 8,294,400 B |
+
+The original search reservation was measured without making a multi-gigabyte
+allocation. The test also checks the replacement request and decoded offsets.
+The current estimate includes the empty digest field on single-line hits.
+Only multiline matches need the digest of the complete selected text.
+`TestNotebookResizeReleasesOffscreenPixels` uses smaller images and checks that
+the native placement survives resize and return. `TestDocumentMinimalEditsRetainOnlyChangedText`
+checks the journal after repeated small changes and exercises undo and redo.
+
+## Compact chat view (2026-12-23)
+
+Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=2`, three samples under
+concurrent validation. The conversation has 1,000 turns and 14,000 messages.
+Each cost includes the row export of a 100-column view, not terminal scanout.
+
+| Work | Full view | Compact view |
+|---|---:|---:|
+| `BenchmarkBriefStream`, one streamed token | 145–161 µs, 76.4 KB | 92–104 µs, 39.4 KB |
+| `BenchmarkBriefCall`, a call starts and settles, two frames | 0.71–0.91 ms, 317 KB | 0.52–0.58 ms, 195 KB |
+| `BenchmarkBriefToggleTurn`, open or close an old turn | – | 7.2–8.7 ms, 3.05 MB |
+| `BenchmarkBriefSwitch`, full to compact and its first frame | – | 51–57 ms, 33 MB |
+
+A token and a call do not depend on the length of the conversation. Opening a
+turn derives the items again and stays inside one frame. The switch derives
+every message once; it is a choice in a menu, not a step of reading. All four
+have allocation gates with about 20% headroom.
+
+## Chat history on Linux (2026-12-22)
+
+Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=2`. Three samples under
+concurrent validation. These are projection costs, not terminal scanout.
+
+| Work | Before | After |
+|---|---:|---:|
+| `BenchmarkSmallDiffReflow`, expanded ten-line edit across two widths, 100 iterations | 1.87–2.65 ms, 5,344 allocations | 78–115 µs, 191 allocations |
+| `BenchmarkHistoryPageFirstFrame`, 128 tall replies at 40 rows, 12 iterations | 7.50–9.03 ms, 6.43–6.44 MB | 2.58–3.10 ms, 1.36–1.39 MB |
+
+The first benchmark reuses the same lexer input. Each new row still owns its
+colored spans and full-width band. The second excludes source sync and uses a
+controlled clock to isolate the visible work. When one message fills the pane,
+the first export used to render 25 messages from the top or 53 when following
+the tail. It now renders that message and the same four overscan items. The
+rest still materialize nearest first. Both workloads have allocation gates.
+
+## Deep and unfinished Markdown (2026-12-22)
+
+`TestPathological` exceeded its two-second per-input limit under the Linux
+race detector. The parser now remembers the indentation of an uninterrupted
+list prefix and checks it against the next line's leading spaces. It no longer
+writes an unused blank-line flag on every ancestor. List tightness still comes
+from the final source line ranges. Unmatched brackets allocate no link node,
+and inline HTML and autolinks need a possible closing `>`.
+
+Linux amd64, i7-10750H, Go 1.27.4, `GOMAXPROCS=3`, three six-iteration
+samples without race instrumentation, with concurrent validation:
+`BenchmarkNestedLists` (2,000 levels) took 129–139 ms before and 13–17 ms
+after. `BenchmarkUnclosedLinks` (30,000 incomplete destinations) took
+94–108 ms before and 59–74 ms after, with about 31,400 allocations instead
+of 151,800. These are whole-document parses, not per-key timings.
+
 ## Offline Typst plots (2026-12-17)
 
 `BenchmarkTypstOfflinePlot` in `tui/imagepreview` compiles a Lilaq 0.6.0
@@ -88,6 +197,16 @@ messages with `App.Update` and `View` at 120×32. Windows amd64,
 window before using the shared presentation clock, then 0.40 ms and 401
 allocations. All bytes are decoded in order. This measures shell input and
 view preparation, not browser, network or file transfer throughput.
+
+## PDF annotations (2026-12-21)
+
+Windows amd64, i7-9850H, `GOMAXPROCS=3`, two runs of 100 iterations in
+`tui/screens/pdfview`. `BenchmarkSavedHighlightViewport` looks up and clips
+one visible highlight in a 10,000-page index: 192–393 ns, 51 B, one allocation.
+This measures lookup, not drawing, storage or terminal latency. The existing
+warm `BenchmarkScrollFrame` took 158–162 µs before and 160–166 µs after,
+with one allocation. `BenchmarkSixelMultilineDrag` took 2.45–2.47 ms before
+and 2.50–2.57 ms after. No budget or quality setting changed.
 
 ## PDF figure colors and drag selection (2026-12-21)
 
@@ -483,6 +602,10 @@ parse before the timed loop. Its allocations had landed in some runs and not
 others, and pushed the motion count past its ceiling by one. Ten Linux runs
 with two Go processors then gave 154 B and 3 allocations per motion step,
 and 4.1 KB and 11 allocations per vertical step, the same in every run.
+On 2026-12-22, a Linux allocation profile found three key-string conversions
+per motion. Sharing the decoded key dropped three 60,000-step samples from
+6–7 allocations per step to 4–5 with the same background syntax work. The
+six-allocation ceiling is unchanged.
 `BenchmarkLiveLongListVertical` moves between two styled items. Rewrapping
 all 1,200 siblings took 3.19 ms and 2.94 MB per move. Retaining paragraph
 inputs and rewrapping just the old and new items took 21–32 µs, about
@@ -855,6 +978,29 @@ from its first filled row, without scratch allocation. Three Windows runs
 measured 115.6–118.6 µs before and 15.0–16.5 µs after. A regression checks
 wide-span integrity, styles and link removal at both edges. These are paint
 stages, not terminal write or screen latency. No earlier ceiling was raised.
+
+`BenchmarkFillTerminalArea` covers the shared UI helper with a 200×50 terminal
+inside a 208×65 shell. It used to write the whole background cell by cell
+even though the surface already handles clipped fills and repairs crossing
+graphemes. On Linux amd64 (i7-10750H, `GOMAXPROCS=2`, three 1,000-iteration
+runs) the same fill took 70.6–84.8 µs before and 14.1–14.2 µs using the
+surface operation. Both used zero allocations. This isolates the background
+fill, not end-to-end keyboard latency.
+
+`BenchmarkModelPickerCursor` moves the selection and paints the shared
+92×15 model dropdown with 500 priced models. The form now compares the
+choices with its retained rows before building a replacement list. Three
+250-iteration Linux runs on the same machine measured 126–131 µs, 204,688–9 B
+and 508 allocations before, and 92–94 µs, 73,808 B and seven allocations
+after. The gate covers cursor movement, not filtering or fetching the catalog.
+
+`BenchmarkModelPickerNarrowCursor` uses the same 500 choices with long names
+at 46×15. Preserve the beginning and end of clipped identifiers. On Linux
+amd64 with `GOMAXPROCS=2`, keeping every grapheme in a temporary slice took
+61,872 B and 68 allocations per move. Finding the two byte boundaries in one
+forward walk after measuring width used 41,208 B and 13 allocations in three
+1,000-iteration runs. The gate allows 49,450 B and 16 allocations. The
+92×15 case still uses 73,808 B and seven allocations.
 
 ## Whole-file search previews (2026-11-24)
 
@@ -2125,6 +2271,26 @@ only agreeing tags is not a claim of atomicity for its incomplete raster states.
 The longer input/GC sample is 20 seconds; capture rate and writer flush rate are
 not substituted for the observed source-frame identities. Three agreeing tags
 are not independent verification of every pixel between them.
+
+### Linux redraw and presentation recheck (2026-12-22)
+
+The raw source used to format 10,000 color changes on every tick. Two of
+three Linux runs completed only 478 and 473 of the required 480 redraws.
+Preparing its exact 256-frame cycle before entering the alternate screen
+preserves the byte stream (47,993,184 bytes per cycle, pinned by `--self-test`).
+The oracle still counts only completed writes. On an i7-10750H, three
+eight-second runs with `scripts/terminal_native_gate.py` completed all 480
+redraws and all 100 keys each. Enqueue to PTY-write p99 was 2.186, 1.298
+and 1.214 ms; active shell GC CPU was 3.45%, 1.94% and 2.00%.
+
+With `mpv` 0.41.0, Alacritty on NVIDIA X11, a 200×50 terminal and the
+60 Hz three-band test video, the 20-second trace measured 2.458 ms p99
+and 1.65% shell GC CPU. The lossless eight-second window recording had
+365 actual samples, 11 mixed and one ambiguous. It showed 324 distinct
+agreeing tags (40.5/s; one-second counts 34, 38, 39, 41, 44, 43, 44, 41).
+This is not a result for all emulators or players. Software-rendered Xvfb
+was below 30/s even with about 50 shell flushes/s. The older `mpv` 0.37.0
+also lacked synchronized output and frequently showed mixed bands.
 
 ## Performance dashboard and dense-session freezes (2026-10-22)
 

@@ -1,8 +1,9 @@
 package viewmodel
 
 import (
+	"image"
+
 	"crude/tui/screens/findinfiles"
-	"crude/tui/screens/shellchat"
 	"crude/tui/ui"
 	"crude/tui/ui/popup"
 )
@@ -11,16 +12,19 @@ import (
 // Find in Files.
 type findFeature struct {
 	replace *popup.FindReplaceState
-	domain  findDomain
-	chat    *shellchat.Screen
-	// findChatRect and findChatTitle place and name the open transcript find.
-	chatRect       ui.Rect
-	chatTitle      string
-	inFiles        *findinfiles.Screen
-	inFilesRequest uint64
-	inFilesGen     int
-	searchDraft    projectSearchDraft
-	preview        *fileSearchPreview
-	fileLanding    goToFileLanding // cited position of a chat reference
-	replaceReview  *projectReplaceReview
+	target  ui.FindTarget // the document that the Find window searches
+	rect    ui.Rect       // the place of the document
+	// at is where placeFind put the window, corner where it belongs and
+	// dragged how far from there the person moved it.
+	at, corner, dragged image.Point
+	placed              bool
+	shown               ui.FindState // what the window says
+	phone               bool         // the find window is the phone's find bar
+	inFiles             *findinfiles.Screen
+	inFilesRequest      uint64
+	inFilesGen          int
+	searchDraft         projectSearchDraft
+	preview             *fileSearchPreview
+	fileLanding         goToFileLanding // cited position of a chat reference
+	replaceReview       *projectReplaceReview
 }

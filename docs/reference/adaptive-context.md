@@ -30,7 +30,7 @@ sections below describe how.
 4. **The user's own words survive.** The prompt and steering of the turn in
    progress stay verbatim and pending whenever they fit the continuation, even
    when they are larger than the checkpoint. Earlier, answered prompts are kept
-   verbatim, newest first, up to the retention budget (**Keep older input**: by
+   verbatim, newest first, up to the retention budget (**Keep word for word**: by
    default the size of the checkpoint; the agent setting allows 1,000 to
    200,000 tokens). Prompts that were already answered stay verbatim in one marked
    `<answered_human_requests>` block, so their requirements still bind but are
@@ -244,6 +244,15 @@ without provider, tool or child replay.
    still decides whether replay is safe. Single-attempt operations are not
    replayed by the admission layer. Native checkpoint bytes and stored-response
    IDs remain bound to the producing wire; they never travel with this limit.
+   Removing an account or forgetting its learned limits releases idle capacity
+   records. Existing callers, including waiters, share the same gate until
+   the last one leaves. The next use starts with fresh capacity.
+   A delayed response cannot restore a retired gate's feature limits.
+   The same account, route and model checks apply to rejected Gemini
+   thinking levels. A request can adjust to the rejection without teaching
+   another account to use a different level.
+   A threshold receipt belongs to the exact compaction check that issued
+   it. Removing and recreating an account does not revive old receipts.
 
    Rate limits and overloads are retried with the provider's advice, not
    shrunk. A compaction makes at most 16 adaptations; each makes the next
@@ -494,8 +503,14 @@ Responses delta uploads and inline-image replay recovery are specified in
   compacts synchronously instead.
 - **What is adopted.** Every model-written checkpoint covers the entire history at the boundary. A background snapshot covers complete rounds. If new messages arrive, finish the checkpoint from the prepared summary and the new messages, without rereading the old prefix. The full original history remains authoritative for archival and bounded human retention. Only the checkpoint, retained input, fresh runtime handoff, current system instructions and tools continue. No raw tool tail is attached behind a rewritten prefix. Manual and overflow requests use the complete current source directly.
 - **Survival.** Background failures back off exponentially and never block.
-  The capacity margin is the largest step growth since the last checkpoint,
-  so one large paste cannot keep the agent near capacity. At capacity, after
+  The capacity margin is the largest actual step growth since the last
+  checkpoint. Compare the next projection with the accepted input size, not
+  the old projection of that same request. The provider can correct an
+  estimate in either direction. A correction changes fullness immediately,
+  but is not a new reply, tool result or input and does not satisfy a
+  growth-based retry. Real jumps can still bring a prepared or synchronous
+  checkpoint forward. An exclusive checkpoint also resets the old planner.
+  At capacity, after
   the compaction model's adaptive handling (parallel parts, staged sections,
   learned limits, retries) has failed because the connection is
   unavailable (credentials, missing model, outage) or cannot fit even a small
@@ -514,6 +529,28 @@ Responses delta uploads and inline-image replay recovery are specified in
   unfinished job, that wait is announced as the job's boundary; if the job then
   fails or its checkpoint does not fit, the boundary settles as a deferred
   failure before the run compacts synchronously, so no boundary stays active.
+
+### Auditing a compaction
+
+Expand **Compacted context** for the reason, policy, input limit, largest
+step and largest signed correction where known. The estimate after compaction
+is split into instructions, tool definitions, summary (including native
+replay), earlier requests, pending input with attachments, work record and
+current state. Commands are a subset of current state. The estimate uses the
+adopted handoff, not an earlier background snapshot. The next provider report
+replaces the meter estimate; it does not rewrite the historical estimate.
+
+Session format 7 adds `context_compactions.audit` and
+`usage_requests.context_projected` via the backed-up startup update. Source
+publication records the decision. The completed breakdown commits with the
+replacement and archive. The audit stores numbers and the planner's reason,
+not commands, output or prompt text. A rejected or cancelled attempt never
+gets a committed breakdown. The [SQLite diagnostic](control-contract.md#on-demand-diagnostics)
+exposes both columns. `configured_percent` is positive for an explicit
+percentage, 0 for Auto and -1 for Off. `peak_correction` is the largest
+correction by magnitude, with its sign. For example, a 175,196-token estimate
+corrected to 352,824 plus a 5,110-token step adds **5,110**, not 182,738, to
+the growth sample. The correction alone must not lower a 90% boundary to 75%.
 
 ## Native compaction on custom connections
 
@@ -787,14 +824,14 @@ semantic settings controls and a parent's `agent_configure`:
    (`ReplayScope`, `ReplaySourceModel`, `ReplayAccount`). When another route
    wrote the active context, both the main agent and its children ask before
    sending anything. The request appears in the agent’s deck when the family is
-   visible, or in the usual background-agent window otherwise. **Compact** lets Errand prepare a summary. **Keep context**
-   sends the current context without a new summary. **Cancel** or Esc pauses the
+   visible, or in the usual background-agent window otherwise. **Send a summary** lets Errand prepare one. **Send
+   the whole chat** sends the current context without a new summary. **Cancel** or Esc pauses the
    run with its context intact. A choice applies to the exact route in the dialog;
    if the route changes while the dialog is open, the replacement uses the
    current preference rather than that one-time answer.
-   **Do not ask again** saves Compact or Keep context for future switches. Change
-   it in **Application Settings → General → Conversations → Context when switching models**.
-4. **Only compact when chosen.** Compact uses trigger `model_change` and
+   **Do not ask again** saves the choice for the next changes. Change
+   it in **Application Settings → General → Conversations → When you change the model**.
+4. **Only compact when chosen.** Send a summary uses trigger `model_change` and
    Errand writes the checkpoint, sized for the new route. It need not shrink a
    short source; it must fit. Crude may reuse a compatible prepared checkpoint.
    The activity strip says **Preparing context with Errand** and the row says
@@ -802,7 +839,7 @@ semantic settings controls and a parent's `agent_configure`:
    a native handoff checkpoint. If Errand is unavailable or the destination
    window is unknown, the run pauses with its original context. A manual
    `/compact` at the same boundary is already an explicit request to compact.
-5. **Keep context cannot fall back to compaction.** It bypasses automatic
+5. **Send the whole chat cannot fall back to compaction.** It bypasses automatic
    compaction for the handoff request. If the context will not fit, or the new
    provider refuses it as too large, the run pauses without compacting. Choose
    a larger model or request compaction, then continue. Earlier compactions
@@ -867,13 +904,14 @@ newly selected model does not write it from the old history.
   restart a command, or treat a running command as exit zero. Compaction
   preserves and observes existing handles; it never relaunches work to
   rediscover state.
-- Every checkpoint includes a full command inventory. On ordinary later
-  turns, `unchanged_settled_handles` can refer to the last full inventory
-  still present in this agent's accepted prefix. Only an exact match of the
-  entire serialized command qualifies, and only after the output cursor
-  or a delivered settlement covers the output. Running, unread, new and
-  changed jobs stay in `async_commands` in full. Removed handles appear in
-  neither list. Never chain references or use an archive as the baseline.
+- Fresh turns and checkpoints use the same self-contained command handoff.
+  `async_commands` keeps running jobs, uncertain shutdowns and jobs with
+  unread output in full. For terminal jobs whose observed cursor or complete
+  settlement notice covers the output, `settled_commands` gives one count
+  with a short retrieval hint. No per-job list or prior baseline is needed.
+  Search `history.transcript` by command or handle for earlier evidence;
+  `read_async_output` reads retained bytes while the command owner exists.
+  This does not evict results, mark output read or change delivery.
 - New-format resume is passive: restore exact per-agent active context and turn
   state, mark interrupted work, issue zero provider calls, and restart zero
   children. Existing development sessions have no compatibility path.
@@ -1101,6 +1139,13 @@ Neither mode falls back to another model or endpoint.
   bytes during continuity or compaction. Snapshotting never drains output.
 
 ## Harness research and decisions
+
+[Anthropic's just-in-time retrieval](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents)
+and [Deep Agents offloading](https://docs.langchain.com/oss/python/deepagents/context-engineering#offloading)
+both separate a small reference from retrievable evidence. Crude already
+archives calls and results, so it needs neither a second copy of every
+script nor a size or age cutoff. The distinction here is outstanding work
+versus finished work with no pending output, not how long ago it ran.
 
 Primary sources were reviewed at pinned commits rather than assuming an older
 implementation still matched the product:

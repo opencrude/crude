@@ -12,7 +12,6 @@ import (
 	"crude/tui/window"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -25,6 +24,11 @@ type newAgentRequest struct {
 	// incognito turns Incognito on before the agent appears, so a first
 	// prompt can never reach the saved history.
 	incognito bool
+	// afterClear reports creation failure without implying that cleanup
+	// can be retried or that the old conversation is still available.
+	afterClear bool
+	// draft is the unsent prompt that the new agent takes over.
+	draft *carriedDraft
 }
 
 // startNewAgent creates a root agent; the focused pane shows it.
@@ -33,30 +37,10 @@ func (m *App) startNewAgent(r newAgentRequest) tea.Cmd {
 		log.Info("SESSION", "new_session_requested", "opening", m.sessions.lifecyclePending,
 			"errand_opening", m.errand.ensureInFlight, "switching", m.workspaces.attachPending)
 	}
-	if _, connected := m.ws.(shellport.Replica); connected {
-		return m.remoteLifecycleCommand("", r)
+	if r.draft == nil {
+		r.draft = m.waitingDraft(r.incognito)
 	}
-	result := newAgentSession(m.ws, r)
-	if result != nil && result.Error != "" {
-		if result.NeedsAccount {
-			return m.openAISetup()
-		}
-		if result.NeedsModel {
-			return m.openApplicationMainAgent()
-		}
-		m.showOperationFailure("Session could not be created", result.Error)
-		return nil
-	}
-	if result != nil {
-		m.AddOrchestrator(result.OrchID)
-	}
-	if err := m.ws.LastRegistryError(); err != nil && m.Feedback != nil {
-		m.Feedback.NotifyErrorDetail(usertext.Join("The session is open. Crude could not add it to the session list", usertext.Reason(err)), usertext.Detail(err))
-	}
-	if r.incognito && result != nil {
-		m.reportNewIncognito()
-	}
-	return nil
+	return m.remoteLifecycleCommand("", r)
 }
 
 // newAgentSession never substitutes a saved agent for an Incognito request.
@@ -72,12 +56,6 @@ func newAgentSession(owner shellport.Workspace, r newAgentRequest) *workspace.Ne
 		return owner.NewAgentSessionAs(r.role)
 	}
 	return owner.NewAgentSession()
-}
-
-func (m *App) reportNewIncognito() {
-	if m.Feedback != nil {
-		m.Feedback.NotifyInfo("Incognito: chat clears on disconnect.")
-	}
 }
 
 // agentMenuFence keeps a menu action to the workspace that built the menu.

@@ -20,12 +20,14 @@ type answerList struct {
 	*ui.VirtualList
 	bar *ui.ScrollbarControl
 	// surface is the fill of rows that are not selected or hovered.
-	surface ui.SemanticColor
-	items   []ui.ListItem
-	width   int
-	dirty   bool
-	reset   bool
-	offset  int
+	surface  ui.SemanticColor
+	items    []ui.ListItem
+	width    int
+	dirty    bool
+	reset    bool
+	offset   int
+	hoverRow int
+	phone    bool // the rows of a phone's card (phone.go)
 }
 
 type wrappedAnswer struct {
@@ -33,13 +35,17 @@ type wrappedAnswer struct {
 	lines     []string
 	labelRows int
 	indent    int
+	// A phone's row: top blank rows above the lines, in a box when it is a
+	// touch target.
+	phone, boxed bool
+	top          int
 }
 
 func newAnswerList(id ui.ComponentID, tokens *ui.TokenSet) *answerList {
 	list := ui.NewVirtualList(id, tokens)
 	list.SetSelectionAnchorsScroll(false)
 	list.SetOpaqueRowFill(false)
-	a := &answerList{VirtualList: list, surface: ui.ColorBg, width: -1, dirty: true}
+	a := &answerList{VirtualList: list, surface: ui.ColorBg, width: -1, hoverRow: -1, dirty: true}
 	list.SetRowPainter(a.paintRow)
 	a.bar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), list.Scroll(), tokens)
 	a.bar.SetPointerTargetSize(1)
@@ -57,6 +63,17 @@ func (a *answerList) SetTokens(tokens *ui.TokenSet) {
 	a.bar.SetTokens(tokens)
 }
 
+// setPhone wraps and paints the rows as a phone's card.
+func (a *answerList) setPhone(on bool) { a.phone, a.dirty = on, true }
+
+// gutter is the scrollbar's column. A phone scrolls without a scrollbar.
+func (a *answerList) gutter() int {
+	if a.phone {
+		return 0
+	}
+	return 1
+}
+
 func (a *answerList) SetActivateAction(action string) {
 	a.VirtualList.SetActivateAction(action)
 }
@@ -68,6 +85,7 @@ func (a *answerList) SetItems(items []ui.ListItem) {
 	if !a.dirty {
 		a.offset = a.Scroll().Offset()
 	}
+	a.hoverRow = -1
 	a.items = items
 	a.dirty = true
 	if a.width > 0 {
@@ -114,6 +132,11 @@ func (a *answerList) reflow(width int) {
 	selected, _ := a.Selected()
 	items := make([]ui.VirtItem, len(a.items))
 	for index, item := range a.items {
+		if a.phone {
+			row, height := a.reflowPhone(index, item, width)
+			items[index] = ui.VirtItem{ID: item.ID, Height: height, Label: item.Label, Disabled: !item.Selectable(), Payload: row}
+			continue
+		}
 		indent := 0
 		if item.Icon != "" {
 			indent = min(max(0, width-1), rendering.VisibleWidth(item.Icon)+1)
@@ -155,12 +178,12 @@ func wrapAnswer(text string, width int) []string {
 
 func (a *answerList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	a.SetBounds(r)
-	width := max(0, r.W-1)
+	width := max(0, r.W-a.gutter())
 	a.reflow(max(1, width))
 	// The wrapper receives zero-origin bounds from focusGate. Both controls
 	// use that same parent-local geometry and reserve a stable gutter.
 	a.VirtualList.Layout(ctx, ui.Rect{W: width, H: r.H})
-	a.bar.Layout(ctx, ui.Rect{X: width, W: min(1, r.W), H: r.H})
+	a.bar.Layout(ctx, ui.Rect{X: width, W: min(a.gutter(), r.W), H: r.H})
 	if a.reset {
 		a.Scroll().SetAutoScroll(false)
 		a.Scroll().ScrollTo(0)
@@ -169,16 +192,24 @@ func (a *answerList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 }
 
 func (a *answerList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	a.VirtualList.Paint(buf, ox, oy, ctx)
+	a.PaintWithHover(buf, ox, oy, ctx, a.hoverRow)
 	a.bar.Paint(buf, ox, oy, ctx)
 }
 
 func (a *answerList) CancelPointerCapture() { a.bar.CancelPointerCapture() }
 
 // PointerTextSelectable selects question and choice text, never the scrollbar.
-func (a *answerList) PointerTextSelectable(x, _ int) bool { return x < a.bar.Bounds().X }
+func (a *answerList) PointerTextSelectable(x, _ int) bool { return a.phone || x < a.bar.Bounds().X }
 
 func (a *answerList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.Kind == ui.EventMouseMotion {
+		a.hoverRow = ctx.LocalY
+		if a.bar.Bounds().Contains(ctx.LocalX, ctx.LocalY) {
+			a.hoverRow = -1
+		}
+	} else if evt.IsKey() || evt.Kind == ui.EventMouseWheel {
+		a.hoverRow = -1
+	}
 	if a.bar.IsDragging() || (evt.IsMouse() && a.bar.Bounds().Contains(ctx.LocalX, ctx.LocalY)) {
 		return a.bar.Handle(ui.ChildEventContext(ctx, a.bar.Bounds()), evt)
 	}
@@ -205,7 +236,7 @@ func (a *answerList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		case tea.KeyDown:
 			// Follow Tab past the last row: the write-in while answering,
 			// or the action bar when review hides the write-in.
-			if last := a.lastSelectable(); last < 0 || a.SelectedIndex() != last {
+			if last := a.lastSelectable(); last >= 0 && a.SelectedIndex() != last {
 				goto delegate
 			}
 			return focusTargetResult(InputID, true)
@@ -254,9 +285,9 @@ func (a *answerList) selectLast() {
 }
 
 // rowsAt returns the wrapped height of every row at the pane width the
-// list will have (one column is its scrollbar gutter).
+// list will have, less its scrollbar gutter.
 func (a *answerList) rowsAt(paneW int) int {
-	a.reflow(max(1, paneW-1))
+	a.reflow(max(1, paneW-a.gutter()))
 	rows := 0
 	for _, item := range a.VirtualList.Items() {
 		rows += item.Height
@@ -271,8 +302,13 @@ func (a *answerList) revealSelectionStart() {
 		// EnsureSelectedVisible's end alignment for a whole oversized item.
 		start := a.ItemStartRow(index)
 		scroll := a.Scroll()
-		if start < scroll.Offset() || start >= scroll.Offset()+scroll.Viewport() {
-			scroll.ScrollTo(start)
+		if start >= scroll.Offset()+scroll.Viewport() {
+			// Bring the next row in at the bottom, not the top. Fit as many
+			// wrapped lines as possible without hiding the start of the row.
+			height := min(a.VirtualList.Items()[index].Height, scroll.Viewport())
+			scroll.EnsureVisible(start + height - 1)
+		} else {
+			scroll.EnsureVisible(start)
 		}
 	}
 }
@@ -281,6 +317,15 @@ func (a *answerList) paintRow(buf *surface.CellBuffer, x, y, width int, item ui.
 	row, ok := item.Payload.(wrappedAnswer)
 	if !ok || tokens == nil || width <= 0 {
 		return
+	}
+	if row.phone {
+		a.paintPhoneRow(buf, x, y, width, row, item.Height, localRow, tokens)
+		return
+	}
+	// The choice glyph records the answer. A highlight only denotes current
+	// focus or a live pointer, never the old cursor behind the write-in.
+	if state == ui.StateSelected {
+		state = ui.StateDefault
 	}
 	fg, bg := tokens.Color(ui.ColorFg), tokens.Color(a.surface)
 	if row.source.Selectable() && state != ui.StateDefault && state != ui.StateDisabled && (row.source.Detail == "" || localRow < row.labelRows) {

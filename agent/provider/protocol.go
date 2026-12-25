@@ -200,13 +200,13 @@ type NestedRequestExtras interface {
 
 // ModelLimitLearner is implemented by protocols whose models accept different
 // subsets of a request option that no listing publishes (Gemini thinking
-// levels). LearnRejection records the limitation a rejection of body proves
-// and reports whether a new encoding avoids it; FinalizeRequest applies what
-// was learned to a merged request body. Scope is the API base, so one gateway
-// does not teach another.
+// levels). The protocol identifies a restriction proved by the rejected
+// body and applies known restrictions to the merged request. The client
+// owns the account, route and lifetime of that evidence.
 type ModelLimitLearner interface {
-	FinalizeRequest(scope string, req *ChatRequest, body map[string]any)
-	LearnRejection(scope string, req *ChatRequest, body []byte, err *StatusError) bool
+	LimitModel(model string) string
+	FinalizeRequest(body map[string]any, limited func(LearnedLimit) bool)
+	RejectedLimit(body []byte, err *StatusError) LearnedLimit
 }
 
 // ProtocolHeaders is implemented by protocols that require static request
@@ -315,6 +315,10 @@ func (s ProtocolSettings) ResolveReasoningSummaries(dflt bool) bool {
 
 // ModelInfo is a minimal model descriptor returned by a model listing.
 type ModelInfo struct {
+	// Prices is the price pair reported by this account, not a global override.
+	Prices *ModelPrice `json:"prices,omitempty"`
+	// Persistent is the account catalog’s explicit support for persistent reasoning.
+	Persistent bool `json:"persistent,omitempty"`
 	// InputSupport holds the account's declared inputs, narrowed by known
 	// connection limits. A missing key is unknown, not negative evidence.
 	InputSupport  map[string]bool `json:"input_support,omitempty"`
@@ -392,12 +396,13 @@ func ProtocolList() []Protocol {
 
 // ModelAPIProtocols returns the registered protocols that send HTTP model
 // requests, ordered by ID. It leaves out the Agent Client Protocol, whose
-// accounts are agent programs that own their own model calls.
+// accounts are agent programs that own their own model calls, and MCP
+// clients, which call Crude's tools from outside.
 func ModelAPIProtocols() []Protocol {
 	all := ProtocolList()
 	out := all[:0]
 	for _, p := range all {
-		if p.Info().ID != AgentProtocolID {
+		if id := p.Info().ID; id != AgentProtocolID && id != DrivenProtocolID {
 			out = append(out, p)
 		}
 	}

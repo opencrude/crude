@@ -175,8 +175,9 @@ func TestWebSearchSupportByProtocol(t *testing.T) {
 	for _, protocol := range ModelAPIProtocols() {
 		id := protocol.Info().ID
 		wantModel, wantSupported := want[id]
-		// Neither the host nor the auth type is evidence about the protocol.
-		gotSupported, gotModel := WebSearchSupport(Template{APIStandard: id, ProviderURL: "https://gateway.example/custom", AuthType: AuthChatGPT})
+		gotSupported, gotModel := WebSearchSupport(Account{ID: "test", Connection: Template{
+			APIStandard: id, ProviderURL: "https://gateway.example/custom", AuthType: AuthProtocol,
+		}})
 		if gotSupported != wantSupported || gotModel != wantModel {
 			t.Errorf("protocol %s: support=%t, model=%t; want %t, %t", id, gotSupported, gotModel, wantSupported, wantModel)
 		}
@@ -349,7 +350,8 @@ func TestWebSearchRespectsAccountRevocation(t *testing.T) {
 		_, _ = io.WriteString(w, `{"results":[]}`)
 	})
 	account := Account{ID: p.AccountID, ProviderID: p.ID, APIKey: "bound-key",
-		Connection: Template{APIStandard: p.StandardName, ProviderURL: p.BaseURL, AuthType: AuthProtocol}}
+		Connection: Template{APIStandard: p.StandardName, ProviderURL: p.BaseURL, AuthType: AuthProtocol,
+			Headers: p.headers, ExtraBody: p.ExtraBody(), Dialer: &p.dial, Protocol: p.ProtocolSettings()}}
 	manager := NewAccountManager(map[string]Account{account.ID: account}, nil)
 	if err := manager.Bind(p, account.ID); err != nil {
 		t.Fatal(err)

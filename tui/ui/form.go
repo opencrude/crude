@@ -44,6 +44,9 @@ type Form struct {
 	overlayAbove     int
 	overlayBelow     int
 	reading          *FormField
+	// ctx is the host's last layout context: a layout that the form starts
+	// itself, after a scroll or an edit, keeps the same viewer.
+	ctx LayoutContext
 }
 
 // SetOverlayRoom lets an open dropdown paint into rows the parent owns above
@@ -200,7 +203,7 @@ func (f *Form) SetForm(model *FormModel, title, detail string) {
 	// form rect so the next paint shows fields without waiting for a host
 	// InvalidateLayout (category switches often only mark paint dirty).
 	if !f.Bounds().Empty() {
-		f.Layout(LayoutContext{}, f.Bounds())
+		f.relayout()
 	}
 }
 
@@ -378,7 +381,19 @@ func (f *Form) TextControlAt(x, y int) Component {
 	return nil
 }
 
-func (f *Form) Measure(_ LayoutContext, cs Constraints) Size {
+// Prepare tells the form who it is for before its height is asked. A host
+// that sizes itself by PreferredHeight calls it at the start of its layout;
+// Measure and Layout do it themselves.
+func (f *Form) Prepare(ctx LayoutContext) { f.ctx = ctx }
+
+// phone reports the native settings rows of a phone (form_phone.go).
+func (f *Form) phone() bool { return f.ctx.Phone() }
+
+func (f *Form) relayout() { f.Layout(f.ctx, f.Bounds()) }
+
+// Measure reports the form's height at the width of cs.
+func (f *Form) Measure(ctx LayoutContext, cs Constraints) Size {
+	f.Prepare(ctx)
 	return cs.ClampSize(Size{W: cs.MaxW, H: f.PreferredHeightAtWidth(cs.MaxW, cs.MaxH)})
 }
 
@@ -405,7 +420,20 @@ func (f *Form) AcceptsText() bool {
 		return false
 	}
 	field := f.fields[f.focused]
+	if field.phone && field.SelectOpen() {
+		return field.typing // a card of choices is not for typing
+	}
 	return !field.field.Disabled && !field.field.ReadOnly && (field.TextEditor() != nil || field.SelectOpen())
+}
+
+// SoftKeyboard shows the digits for a number field.
+func (f *Form) SoftKeyboard() SoftKeyboard {
+	if f.focused >= 0 && f.focused < len(f.fields) && !f.fields[f.focused].SelectOpen() {
+		if field := f.fields[f.focused].field; field.Numeric || field.Unit != "" {
+			return KeyboardNumber
+		}
+	}
+	return KeyboardProse
 }
 
 // PreferredHeight returns the rows required by the current field state,
@@ -438,7 +466,7 @@ func (f *Form) contentHeight() int {
 }
 
 func (f *Form) stackFields(width int) bool {
-	return !f.compact && width > 0 && width < f.stackBelow
+	return !f.compact && !f.phone() && width > 0 && width < f.stackBelow
 }
 
 func (f *Form) labelWidthAt(width int) int {
@@ -458,9 +486,17 @@ func (f *Form) labelWidthAt(width int) int {
 	return min(labelW, max(8, width/2))
 }
 
+// gap is the space between fields. Every phone row brings its own.
+func (f *Form) gap() int {
+	if f.phone() {
+		return 0
+	}
+	return f.fieldGap
+}
+
 // A topic immediately below a disclosure already has the normal field gap.
 func (f *Form) extraSeparatorGap(i int) bool {
-	return i > 0 && f.fields[i].field.Type == FieldSeparator && !f.fields[i-1].field.IsSection()
+	return !f.phone() && i > 0 && f.fields[i].field.Type == FieldSeparator && !f.fields[i-1].field.IsSection()
 }
 
 func (f *Form) contentHeightAtWidth(width, viewport int) int {
@@ -474,15 +510,19 @@ func (f *Form) contentHeightAtWidth(width, viewport int) int {
 		measure := *field
 		measure.labelW = labelW
 		measure.stacked = f.stackFields(width) && field.canStack()
+		measure.phone = f.phone()
 		height += measure.heightIn(width, viewport) + measure.valueRow()
-		if i < len(f.fields)-1 && f.fieldGap > 0 {
-			height += f.fieldGap
+		if i < len(f.fields)-1 {
+			height += f.gap()
 		}
 	}
 	return height
 }
 
+// Layout places the fields and clamps the scroll position. For a phone it
+// gives every field the row of a native settings page.
 func (f *Form) Layout(ctx LayoutContext, r Rect) {
+	f.Prepare(ctx)
 	if old := f.Bounds(); old.W > 0 && (f.stackFields(old.W) != f.stackFields(r.W) || r.H < old.H && f.AcceptsText()) {
 		f.focusReveal = true
 	}
@@ -518,15 +558,16 @@ func (f *Form) Layout(ctx LayoutContext, r Rect) {
 		field.SetLabelWidth(labelW)
 		field.SetColumnWidths(colW)
 		field.stacked = f.stackFields(r.W) && field.canStack()
+		field.phone, field.phoneRoom = f.phone(), f.overlayAbove+r.H+f.overlayBelow
 		h := field.heightIn(r.W, r.H) + field.valueRow()
 		fieldX, fieldW := 0, r.W
-		if field.FieldState().Type == FieldSeparator {
+		if field.FieldState().Type == FieldSeparator && !field.phone {
 			fieldX, fieldW = f.ruleSpan(r.W)
 		}
 		field.Layout(ctx, Rect{X: fieldX, Y: contentY - f.scroll.Offset(), W: fieldW, H: h})
 		contentY += h
-		if i < len(f.fields)-1 && f.fieldGap > 0 {
-			contentY += f.fieldGap
+		if i < len(f.fields)-1 {
+			contentY += f.gap()
 		}
 	}
 	if f.focusReveal && !r.Empty() {
@@ -558,6 +599,9 @@ func (f *Form) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	// content stays in the form's own padded column; the blit origin shifts
 	// by the same spill.
 	off := -min(0, ruleX)
+	if f.phone() {
+		off = max(1, off) // a column of the margin for the lead of a text (LeadTitle)
+	}
 	inner := surface.NewCellBuffer(off+max(1, max(r.W, ruleW+ruleX)), max(1, r.H))
 	inner.Fill(cell.BlankCell(bg))
 	if f.title != "" {
@@ -646,13 +690,9 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 			break
 		}
 		if f.scroll != nil && f.scroll.MaxOffset() > 0 {
-			switch evt.MouseWheel.Button {
-			case tea.MouseWheelUp:
-				f.scroll.ScrollBy(-f.scroll.wheelStep())
-			case tea.MouseWheelDown:
-				f.scroll.ScrollBy(f.scroll.wheelStep())
-			}
-			f.Layout(LayoutContext{}, f.Bounds())
+			step := f.scroll.wheelStep()
+			f.scroll.ScrollBy(min(step, max(-step, evt.WheelDelta())))
+			f.relayout()
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
 		}
 	}
@@ -768,7 +808,7 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 			} else {
 				f.scroll.ScrollBy(delta)
 			}
-			f.Layout(LayoutContext{}, f.Bounds())
+			f.relayout()
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
 		}
 	}
@@ -823,9 +863,17 @@ func (f *Form) NeedsFrame() bool {
 
 func (f *Form) handleField(index int, ctx EventContext, evt Event) EventResult {
 	height := f.contentHeight()
-	result := f.fields[index].Handle(ctx, evt)
+	field := f.fields[index]
+	// A pasted path can outgrow the reading measure without changing
+	// the row count. The clipboard target also comes through here.
+	resizable := field.control != nil && !field.compact && !field.field.ReadOnly
+	box := 0
+	if resizable {
+		box = field.boxWidth(field.Bounds().W)
+	}
+	result := field.Handle(ctx, evt)
 	f.syncFields()
-	if height != f.contentHeight() {
+	if height != f.contentHeight() || resizable && box != field.boxWidth(field.Bounds().W) {
 		// A validator can grow/shrink preceding siblings while typing. Keep the
 		// actual focused input visible, without snapping wheel-only scrolling.
 		f.ensureFocusedVisible()
@@ -1032,9 +1080,9 @@ func (f *Form) ensureFocusedVisible() {
 	}
 	// Error/help rows may have changed since the last host layout. Derive
 	// current field bounds before deciding which offset reveals native focus.
-	f.Layout(LayoutContext{}, f.Bounds())
+	f.relayout()
 	if f.revealFocusedBounds() {
-		f.Layout(LayoutContext{}, f.Bounds())
+		f.relayout()
 	}
 }
 

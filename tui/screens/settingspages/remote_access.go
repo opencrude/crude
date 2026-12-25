@@ -31,8 +31,6 @@ const (
 	fieldRemoteGrace         = "remote-session-grace"
 	fieldRemoteStatus        = "remote-access-status"
 	remoteRevokePrefix       = "settings.remote.revoke/"
-	remoteAcceptPrefix       = "settings.remote.accept/"
-	remoteRefusePrefix       = "settings.remote.refuse/"
 )
 
 // remoteAccessState is the host's live view of remote access. A long poll
@@ -46,7 +44,11 @@ type remoteAccessState struct {
 	busy       bool
 	loaded     bool
 	notice     string
-	view       coreprotocol.RemoteAccessView
+	failed     bool // notice says why something did not work
+	// allowing is the listen address that the owner allowed on the pairing
+	// page, until the host listens there (continuePairing).
+	allowing string
+	view     coreprotocol.RemoteAccessView
 	// latest is the newest view that the long poll returned, also while an
 	// operation was running and the form could not show it. The next poll
 	// waits for a change after it, so a busy form does not ask in a loop.
@@ -97,8 +99,8 @@ func remoteListenOptions(address string) []ui.FormOption {
 		_, port, _ = net.SplitHostPort(network.DefaultSettings().RemoteListenAddress)
 	}
 	options := []ui.FormOption{
-		{ID: net.JoinHostPort("127.0.0.1", port), Label: "This computer only", Detail: "Loopback or a reverse proxy"},
-		{ID: net.JoinHostPort("0.0.0.0", port), Label: "All interfaces", Detail: "Includes your local network"},
+		{ID: net.JoinHostPort("127.0.0.1", port), Label: "Only this computer", Detail: "Also for a proxy on it"},
+		{ID: net.JoinHostPort("0.0.0.0", port), Label: "Your network", Detail: "Phones and other computers"},
 	}
 	if address != options[0].ID && address != options[1].ID {
 		options = append(options, ui.FormOption{ID: address, Label: address})
@@ -107,7 +109,7 @@ func remoteListenOptions(address string) []ui.FormOption {
 }
 
 func remoteListenField(address string) *ui.FieldState {
-	f := ui.SelectFieldState(fieldRemoteListen, "Listen on", address, remoteListenOptions(address), "Turn access off before switching interfaces.")
+	f := ui.SelectFieldState(fieldRemoteListen, "Reachable from", address, remoteListenOptions(address), "Only devices that you pair can use Crude.")
 	f.AllowCustomValue = true
 	f.Placeholder = "Choose or enter host:port"
 	return f
@@ -123,7 +125,7 @@ func (m *Model) buildRemoteAccessForm(settings network.Settings) *ui.FormModel {
 		certificateFileField(fieldRemoteCertificate, "Certificate file", settings.RemoteCertificateFile),
 		certificateFileField(fieldRemoteKey, "Private key", settings.RemoteKeyFile),
 		{ID: fieldRemoteCertificateID, Type: ui.FieldNav, Value: ui.StringValue(settings.RemoteCertificateID), Initial: ui.StringValue(settings.RemoteCertificateID)},
-		networkPositiveIntField(fieldRemoteGrace, "Reconnect time", "seconds", settings.SessionGraceSeconds, "Keep a disconnected session open for this long."),
+		networkPositiveIntField(fieldRemoteGrace, "Wait for a device", "seconds", settings.SessionGraceSeconds, "How long Crude keeps a session for a device that lost its connection."),
 	}
 	fields[3].Placeholder = "Automatic"
 	return m.remoteAccessForm(fields)
@@ -146,18 +148,18 @@ func (m *Model) remoteStatus() string {
 	case !r.loaded:
 		return "Select Refresh to load devices."
 	case !v.Config.Enabled:
-		return "Turn on remote access to pair a device."
+		return "Off. Pair a device to turn it on."
 	case v.ListenError != "":
 		return "Not listening · " + v.ListenError
 	case v.URL == "":
 		return "Starting…"
 	case v.Pairing.Open && len(v.Pairing.Requests) > 0:
-		return "Review the pairing request."
+		return "A device asks to pair"
 	case v.Pairing.Open:
 		return "Waiting for a device"
 	}
 	if u, err := url.Parse(v.URL); err == nil && (net.ParseIP(u.Hostname()).IsLoopback() || strings.EqualFold(u.Hostname(), "localhost")) {
-		return "This computer only. For LAN access, turn access off and choose All interfaces."
+		return "Only this computer can connect. Pair a device to change this."
 	}
 	switch count := activeDevices(v.Devices); count {
 	case 0:
@@ -184,13 +186,16 @@ func (m *Model) remoteAccessForm(draft []*ui.FieldState) *ui.FormModel {
 		address, _, _ := strings.Cut(v.URL, "#")
 		fields = append(fields, ui.ReadOnlyFieldState("remote-url", "Address", address, "Open this address on a paired device."))
 	}
+	// Identities are for a person who wants to check them, so they are in
+	// Advanced: pairing itself compares what counts.
+	fields = append(fields, draft[2])
 	if local && r.loaded && v.Fingerprint != "" {
-		fields = append(fields, ui.ReadOnlyFieldState("remote-fingerprint", "Host identity", remoteconn.DisplayHostIdentity(v.Fingerprint), "Compare the full identity on both screens."))
+		fields = append(fields, ui.ReadOnlyFieldState("remote-fingerprint", "This computer", remoteconn.DisplayHostIdentity(v.Fingerprint), "The identity that paired devices know. Pairing shows it in Details."))
 	}
 	if local && r.listening() && v.CertificateSHA256 != "" {
-		fields = append(fields, ui.ReadOnlyFieldState("remote-tls-pin", "Certificate SHA-256", remoteconn.DisplayFingerprint(v.CertificateSHA256), "Check the browser’s certificate. Stop if the fingerprint differs."))
+		fields = append(fields, ui.ReadOnlyFieldState("remote-tls-pin", "Certificate SHA-256", remoteconn.DisplayFingerprint(v.CertificateSHA256), "Your browser shows the same number for this address."))
 	}
-	fields = append(fields, draft[2:]...)
+	fields = append(fields, draft[3:]...)
 	return m.networkForm("remote-access", fields...)
 }
 
@@ -262,7 +267,7 @@ func (m *Model) cancelRemoteAccess() {
 	}
 	r.generation++
 	r.busy = false
-	r.notice = ""
+	r.notice, r.failed, r.allowing = "", false, ""
 	r.pending = nil
 	if r.scanning != nil {
 		r.scanning()
@@ -281,16 +286,12 @@ func (m *Model) beginRemoteAccess(operation, id string) tea.Cmd {
 	if r.cancel != nil {
 		r.cancel()
 	}
-	r.busy = true
+	r.busy, r.failed = true, false
 	switch operation {
 	case "pair":
-		r.notice = "Opening the pairing window…"
+		r.notice = "Starting pairing…"
 	case "stop-pairing":
-		r.notice = "Closing the pairing window…"
-	case "accept":
-		r.notice = "Admitting the device…"
-	case "refuse":
-		r.notice = "Refusing the device…"
+		r.notice = "Stopping pairing…"
 	case "revoke":
 		r.notice = "Removing the device…"
 	default:
@@ -368,7 +369,7 @@ func (m *Model) applyRemoteAccessWatch(msg RemoteAccessWatchMsg) tea.Cmd {
 		// Refresh starts it again.
 		if !errors.Is(msg.Err, context.Canceled) {
 			r.loaded = false
-			r.notice = "Crude stopped receiving updates. Select Refresh."
+			r.notice, r.failed = "Crude stopped receiving updates. Select Refresh.", true
 			m.rebuildRemoteAccessStatus()
 		}
 		return nil
@@ -377,7 +378,7 @@ func (m *Model) applyRemoteAccessWatch(msg RemoteAccessWatchMsg) tea.Cmd {
 		r.latest = msg.View
 	}
 	if !r.busy && msg.View.Revision >= r.view.Revision {
-		r.notice = ""
+		r.notice, r.failed = "", false
 		if r.view.Pairing.Open && !msg.View.Pairing.Open && !r.view.Pairing.ExpiresAt.After(time.Now()) {
 			r.notice = "Pairing expired. Select Pair a device to try again."
 		}
@@ -385,7 +386,7 @@ func (m *Model) applyRemoteAccessWatch(msg RemoteAccessWatchMsg) tea.Cmd {
 		r.view.Devices = slices.Clone(msg.View.Devices)
 		m.rebuildRemoteAccessStatus()
 	}
-	return m.watchRemoteAccess()
+	return tea.Batch(m.continuePairing(), m.watchRemoteAccess())
 }
 
 // Certificate browsing must not block a pending pairing decision or its watch.
@@ -433,14 +434,14 @@ func (m *Model) applyRemoteAccessResult(result RemoteAccessResultMsg) tea.Cmd {
 		r.cancel = nil
 	}
 	r.busy = false
-	r.notice = ""
+	r.notice, r.failed = "", result.Err != nil || result.RefreshError != nil
 	if result.Err != nil {
 		what := "Could not read the remote device list"
 		switch result.Operation {
 		case "pair":
-			what = "Could not open the pairing window"
+			what = "Could not start pairing"
 		case "stop-pairing":
-			what = "Could not close the pairing window"
+			what = "Could not stop pairing"
 		case "accept", "refuse":
 			what = "Could not answer the device"
 		case "revoke":
@@ -478,17 +479,13 @@ func (m *Model) applyRemoteAccessResult(result RemoteAccessResultMsg) tea.Cmd {
 			if result.Removed > 1 {
 				r.notice = fmt.Sprintf("Removed %d devices.", result.Removed)
 			}
-		case "accept":
-			r.notice = "Device paired"
-		case "refuse":
-			r.notice = "Device refused"
 		}
 	} else {
 		r.loaded = false
 		r.notice = "Crude could not reload the device list. Select Refresh."
 	}
 	m.rebuildRemoteAccessStatus()
-	return m.watchRemoteAccess()
+	return tea.Batch(m.continuePairing(), m.watchRemoteAccess())
 }
 
 func (s *WorkspaceSettingsSurface) handleRemoteAccessAction(action ui.Action) ui.EventResult {
@@ -519,29 +516,21 @@ func (s *WorkspaceSettingsSurface) handleRemoteAccessAction(action ui.Action) ui
 		r.latest = coreprotocol.RemoteAccessView{}
 		result.Cmd = m.beginRemoteAccess("refresh", "")
 	case id == "settings.remote.pair":
-		if r.listening() && !s.remoteDetail() {
+		if r.loaded && r.view.ListenError == "" && !s.remoteDetail() {
 			s.remote.detail = pairDetail
-			if !r.view.Pairing.Open {
+			s.remote.pair.Clear()
+			if r.listening() && !r.view.Pairing.Open {
 				result.Cmd = m.beginRemoteAccess("pair", "")
 			}
-			s.remote.actions.FocusFirst()
-			s.focusID(s.remote.actions.ID())
+			s.refreshForm()
+			// The pairing controls mount in the next layout. Let the host
+			// register them before moving focus off the Access footer.
+			result.Action = &ui.Action{ID: "ui.focus", Payload: s.remote.pair.EnterFocus(false)}
+			return result
 		}
 	case id == "settings.remote.stop-pairing":
 		if r.loaded && r.view.Pairing.Open {
 			result.Cmd = m.beginRemoteAccess("stop-pairing", "")
-		}
-	case strings.HasPrefix(id, remoteAcceptPrefix), strings.HasPrefix(id, remoteRefusePrefix):
-		accept := strings.HasPrefix(id, remoteAcceptPrefix)
-		request := strings.TrimPrefix(strings.TrimPrefix(id, remoteAcceptPrefix), remoteRefusePrefix)
-		if s.pairingPage() && r.listening() && r.view.Pairing.Open && r.view.Pairing.ExpiresAt.After(time.Now()) && slices.ContainsFunc(r.view.Pairing.Requests, func(p coreprotocol.RemotePairingRequest) bool {
-			return p.ID == request && (!accept || len(p.Emoji) == 7)
-		}) {
-			operation := "refuse"
-			if accept {
-				operation = "accept"
-			}
-			result.Cmd = m.beginRemoteAccess(operation, request)
 		}
 	case strings.HasPrefix(id, remoteRevokePrefix):
 		return s.reviewDeviceRows([]ui.TableRow{{ID: strings.TrimPrefix(id, remoteRevokePrefix)}})

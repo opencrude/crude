@@ -67,7 +67,7 @@ func TestStoppedAgentPlanStripPaintRemainsStatic(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			app := newFullTestApp(t)
 			app.AddOrchestrator("agent")
-			app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1}})
+			app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "test-model"}})
 			app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "thinking", Data: reasoning.Delta{Text: "Refining the activity strip", Kind: reasoning.Summary}})
 			p := &activity.Plan{ID: "plan", Status: "active", Total: 3, Objective: "Refine the activity strip without losing the retained plan",
 				Current: []activity.Step{{Number: 1, Status: "in_progress", Text: "Smooth the light sweep"}},

@@ -37,6 +37,8 @@ type WindowManager struct {
 	lastMouseX   int
 	lastMouseY   int
 	needsRender  bool // set true when drag/resize changes position
+	// Last usable viewport, including while a resize reports an empty grid.
+	screenW, screenH int
 }
 
 // NewWindowManager creates a new window manager with no windows.
@@ -128,14 +130,19 @@ func (wm *WindowManager) StackedWindows() []*FloatingWindow {
 func (wm *WindowManager) HasWindows() bool { return len(wm.windows) != 0 }
 
 // ConstrainViewport keeps modal and opted-in windows reachable when the
-// terminal shrinks. It retires obsolete gestures and keeps content and focus.
-// Other windows keep their user-controlled geometry.
+// terminal shrinks, and gives them their own place back when it grows. It
+// retires obsolete gestures and keeps content and focus. Other windows keep
+// their user-controlled geometry.
 func (wm *WindowManager) ConstrainViewport(screenW, screenH int) {
+	if screenW <= 0 || screenH <= 0 {
+		return
+	}
 	for _, fw := range wm.windows {
-		if fw.modal || fw.viewportFit {
+		if (fw.modal || fw.viewportFit) && !fw.pinned {
 			wm.constrainWindow(fw, screenW, screenH)
 		}
 	}
+	wm.screenW, wm.screenH = screenW, screenH
 }
 
 // ConstrainWindow brings one exact window into view without changing other
@@ -150,18 +157,10 @@ func (wm *WindowManager) constrainWindow(fw *FloatingWindow, screenW, screenH in
 	if screenW <= 0 || screenH <= 0 {
 		return
 	}
-	w, h := min(fw.w, screenW), min(fw.h, screenH)
-	x, y := max(0, min(fw.x, screenW-w)), max(0, min(fw.y, screenH-h))
-	if w == fw.w && h == fw.h && x == fw.x && y == fw.y {
+	fw.remember(wm.screenW, wm.screenH)
+	if !fw.fitHome(screenW, screenH) {
 		return
 	}
-	// Terminal bounds take priority over the window's preferred minimum.
-	// Keep that minimum for subsequent pointer resizing.
-	fw.w, fw.h, fw.x, fw.y = w, h, x, y
-	fw.computeContentArea()
-	fw.MarkContentDirty()
-	fw.SetDragging(false)
-	fw.SetResizing(false, EdgeNone)
 	if wm.activeDrag == fw {
 		wm.activeDrag = nil
 	}
@@ -180,7 +179,7 @@ func (wm *WindowManager) WindowAt(x, y int) *FloatingWindow {
 		if !fw.Visible() {
 			continue
 		}
-		if fw.focusable && fw.ContainsPoint(x, y) {
+		if fw.TakesPointer() && fw.ContainsPoint(x, y) {
 			return fw
 		}
 		if fw.Modal() {
@@ -345,7 +344,9 @@ func (wm *WindowManager) HandleMouse(msg tea.MouseMsg) *FloatingWindow {
 	}
 
 	if fw := wm.WindowAt(m.X, m.Y); fw != nil {
-		wm.FocusWindow(fw.ID)
+		if fw.focusable {
+			wm.FocusWindow(fw.ID)
+		}
 		if fw.IsOnCloseButton(m.X, m.Y) {
 			return fw
 		}
@@ -362,7 +363,7 @@ func (wm *WindowManager) HandleMouse(msg tea.MouseMsg) *FloatingWindow {
 			if edge := fw.HitTestEdge(m.X, m.Y); edge != EdgeNone {
 				wm.activeResize = fw
 				fw.SetResizing(true, edge)
-				wm.lastMouseX, wm.lastMouseY = m.X, m.Y
+				wm.lastMouseX, wm.lastMouseY = wm.resizePoint(m.X, m.Y)
 			}
 		}
 		return fw
@@ -375,6 +376,15 @@ func (wm *WindowManager) HandleMouse(msg tea.MouseMsg) *FloatingWindow {
 	}
 
 	return nil
+}
+
+// Captured motion can report coordinates outside the terminal. Use screen
+// cells for both ends of a resize delta, never raw offsets as surface sizes.
+func (wm *WindowManager) resizePoint(x, y int) (int, int) {
+	if wm.screenW > 0 && wm.screenH > 0 {
+		return min(max(x, 0), wm.screenW-1), min(max(y, 0), wm.screenH-1)
+	}
+	return x, y
 }
 
 // HandleMouseMotion handles mouse motion for drag/resize interactions.
@@ -411,6 +421,7 @@ func (wm *WindowManager) HandleMouseMotion(msg tea.MouseMsg) *FloatingWindow {
 			wm.needsRender = true
 			return nil
 		}
+		m.X, m.Y = wm.resizePoint(m.X, m.Y)
 		dx := m.X - wm.lastMouseX
 		dy := m.Y - wm.lastMouseY
 		if dx != 0 || dy != 0 {

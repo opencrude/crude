@@ -45,7 +45,7 @@ jobs:
           CASES: '^Test(CheckDirectoryNoSymlinks|MigrateFailureDoesNotLeavePartialSchema|TerminalRetryUsesPublishedOwnerBeforeRunLoopStarts|RootStopDuringFailedTerminalSettlementRetriesOnlyPersistence|RecentRefreshPreservesQuerySelectionViewportAndFocus|ConnectedShellControlTreeRevealFilterAndPaint|DocumentWatchRemovedDirectoryReleasesAndReopens|TerminalOperationsDoNotWaitBehindDocumentLane)$'
         run: |
           . scripts/libghostty_env.sh
-          go test -p 2 ./workspace/fileio ./agent/sessiondb ./agent/session ./tui/screens/launcher ./tui/viewmodel ./workspace ./core -run "$CASES" -count=3 -timeout=90s
+          go test -p 2 ./workspace/fileio ./agent/sessiondb ./agent/session ./tui/screens/launcher ./tui/viewmodel ./workspace/livedoc ./core -run "$CASES" -count=3 -timeout=90s
       - name: Windows release regression cases
         if: runner.os == 'Windows'
         shell: pwsh
@@ -53,7 +53,7 @@ jobs:
           CASES: '^Test(CheckDirectoryNoSymlinks|WindowsShortDirectory|DocumentServiceWindowsShortPath|CanonicalConversationSnapshotRoundTripsEveryField|MigrateFailureDoesNotLeavePartialSchema|TerminalRetryUsesPublishedOwnerBeforeRunLoopStarts|RootStopDuringFailedTerminalSettlementRetriesOnlyPersistence|RecentRefreshPreservesQuerySelectionViewportAndFocus|ConnectedShellControlTreeRevealFilterAndPaint|DocumentWatchRemovedDirectoryReleasesAndReopens|TerminalOperationsDoNotWaitBehindDocumentLane|DetachedCorePTYInterruptsNativeForegroundCommand|ConPTYStandardConsoleHandles|ConPTYNaturalExitDrainsFinalOutputBeforePublishingExit|ConPTYCloseDrainsWithoutAParser|WindowsInteractiveConsoleStreamsAreCaptured|WindowsConsoleEmojiReachesEachFocusedControl|SettingsMixedScopesExplicitChoicesRestartAndRepair)$'
         run: |
           . ./scripts/libghostty_env.ps1
-          go test -p 2 ./workspace/fileio ./agent/sessiondb ./agent/session ./tui/screens/launcher ./tui/viewmodel ./workspace ./core ./app -run $env:CASES -count=3 -timeout=90s
+          go test -p 2 ./workspace/fileio ./agent/sessiondb ./agent/session ./tui/screens/launcher ./tui/viewmodel ./workspace/livedoc ./workspace/commandrun ./workspace/terminalruntime ./internal/conpty ./core ./app -run $env:CASES -count=3 -timeout=90s
           if ($LASTEXITCODE -ne 0) { throw 'native release regressions failed' }
       - name: Windows first save and encoding conversion
         if: runner.os == 'Windows'

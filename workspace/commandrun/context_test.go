@@ -84,12 +84,16 @@ func TestSettleNoticeOutputIsReportedWithoutMovingTheCursor(t *testing.T) {
 	manager.commands["tests"] = state
 	manager.NoteSettleNoticeOutput("tests", 8, started, 5)
 	manager.NoteSettleNoticeOutput("tests", 7, started.Add(time.Second), 5)
-	if got := manager.ContextSnapshot()[0]; got.NoticeOutputBytes != 0 {
+	if got := manager.ContextSnapshot()[0]; got.NoticeOutputBytes != 0 || got.SettledAndRead() {
 		t.Fatalf("a notice of another run marked this one: %+v", got)
 	}
 	manager.NoteSettleNoticeOutput("tests", 7, started, 99)
 	got := manager.ContextSnapshot()[0]
-	if got.NoticeOutputBytes != 5 || got.ReadCursor == nil || *got.ReadCursor != 0 || state.readCursor != 0 {
+	if !got.SettledAndRead() || got.NoticeOutputBytes != 5 || got.ReadCursor == nil || *got.ReadCursor != 0 || state.readCursor != 0 {
 		t.Fatalf("snapshot = %+v", got)
+	}
+	state.info.Uncertain = true
+	if manager.ContextSnapshot()[0].SettledAndRead() {
+		t.Fatal("an uncertain shutdown must remain visible")
 	}
 }

@@ -43,7 +43,7 @@ func (m *App) openEditorChanges(ed *editor.Editor, hunks []textdiff.Hunk, index 
 	m.editor.changes = &editorChangesView{source: ed, revision: ed.Revision(), index: index, screen: screen, hunks: append([]textdiff.Hunk(nil), hunks...)}
 	w, h := fitFloatingSize(m.width, m.height, 100, min(24, max(9, len(hunk.OldLines)+len(hunk.NewLines)+5)), 40, 9)
 	title := fmt.Sprintf("Changes vs %s: %s", baseline, filepath.Base(ed.FilePath()))
-	frame := ui.NewWindowFrameWidget(m.Theme, "editor-changes/frame", ui.FrameWindow, title, screen, nil, true, w, h)
+	frame := ui.NewWindowFrameWidget(m.Theme, "editor-changes/frame", m.windowRole(), title, screen, nil, true, w, h)
 	frame.Focus(shelleditor.ScreenID)
 	win := wm.NewFloatingWindow(string(editorChangesOverlay), title, frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithClosable(true), wm.WithFocusable(true),

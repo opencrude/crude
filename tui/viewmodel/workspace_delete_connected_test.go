@@ -73,7 +73,7 @@ func TestConnectedWorkspaceDeleteRetiresUnusedActorAndUndo(t *testing.T) {
 	menuList := ui.ContextMenuList(menuFrame)
 	selectMenuAction := func(label string) {
 		t.Helper()
-		for i := 0; i < len(app.LastContextMenu.FlatItems); i++ {
+		for range len(app.LastContextMenu.FlatItems) + 1 { // Delete is the last command
 			if item, ok := menuList.Selected(); ok && item.Label == label {
 				return
 			}

@@ -102,9 +102,14 @@ func TestPanelGroupsChangesAndPreviewsSelection(t *testing.T) {
 		Comparison: gitrepo.Comparison{Path: "README.md", Area: gitrepo.AreaStaged, Before: []byte("old\n"), After: []byte("new title\n"), BeforePresent: true, AfterPresent: true},
 	}}))
 	_, text := mount(t, panel, 140, 20)
-	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Unstage selected", "Stage selected", "main.go", "src", "Commit 1", "new title"} {
+	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Review all", "main.go", "src", "Commit 1 file", "new title"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
+		}
+	}
+	for _, idle := range []string{"[ Stage 0 ]", "Stage selected", "Unstage selected"} {
+		if strings.Contains(text, idle) {
+			t.Fatalf("%q shows while nothing is checked:\n%s", idle, text)
 		}
 	}
 	if strings.Index(text, "README.md") > strings.Index(text, "main.go") {
@@ -130,6 +135,14 @@ func TestPanelSpaceChecksSelectionAndStagesOnlyOnRequest(t *testing.T) {
 	}
 	if change, _ := panel.SelectedChange(); change.Path == "b.go" {
 		t.Fatal("cursor followed the staged file instead of staying in place")
+	}
+}
+
+// assertNoChangeControl checks that a control which cannot act is not there.
+func assertNoChangeControl(t *testing.T, h *ui.Host, id ui.ComponentID) {
+	t.Helper()
+	if r, ok := h.ScreenRect(id); ok && !r.Empty() {
+		t.Fatalf("%s shows although it cannot act", id)
 	}
 }
 
@@ -238,15 +251,19 @@ func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 	for width := 126; width >= 37; width-- {
 		host.Resize(width, 18)
 		text := repaint(host, width, 18)
-		if !strings.Contains(text, "version.txt") || !strings.Contains(text, "Commit message") || !strings.Contains(text, "Stage selected") {
+		if !strings.Contains(text, "version.txt") || !strings.Contains(text, "Commit message") || !strings.Contains(text, "Select all") {
 			t.Fatalf("width %d lost the changes or draft:\n%s", width, text)
 		}
 		if width == 117 && (!strings.Contains(text, "[ Stage ]") || !strings.Contains(text, "[ Stage hunk ]")) {
 			t.Fatalf("desktop dock lost the inline preview stage actions:\n%s", text)
 		}
 		list := panel.list.Bounds()
-		if lastWidth != 0 && (list.W > lastWidth || lastWidth-list.W > 1) {
+		preview := !panel.preview.Bounds().Empty()
+		if preview && lastWidth != 0 && (list.W > lastWidth || lastWidth-list.W > 1) {
 			t.Fatalf("at width %d the file list jumped from %d to %d columns", width, lastWidth, list.W)
+		}
+		if !preview && list.W != width {
+			t.Fatalf("at width %d the file list has %d columns and nothing beside it", width, list.W)
 		}
 		line := strings.Split(text, "\n")[list.Y+1]
 		label, _, found := strings.Cut(line, "[ ]")
@@ -555,13 +572,17 @@ func TestChangeCheckboxHeadersAndExactScopes(t *testing.T) {
 	h, _ := mount(t, p, 34, 20)
 	row := func(offset int) int { r, _ := h.ScreenRect(ListID); return r.Y + offset }
 	draw := func() []string { return strings.Split(repaint(h, 34, 20), "\n") }
-	for _, label := range []string{"[ ] Select all", "Stage selected", "Unstage selected"} {
-		if !strings.Contains(strings.Join(draw(), "\n"), label) {
-			t.Fatalf("missing %s at the minimum list width", label)
-		}
+	if !strings.Contains(strings.Join(draw(), "\n"), "[ ] Select all") {
+		t.Fatal("missing Select all at the minimum list width")
 	}
+	assertNoChangeControl(t, h, StageSelectedID)
+	assertNoChangeControl(t, h, UnstageSelectedID)
+	first := row(0)
 	changeClick(h, 2, row(5)) // Working copy of same.txt.
 	lines := draw()
+	if row(0) != first {
+		t.Fatal("a check moved the list")
+	}
 	if !strings.HasPrefix(lines[row(4)], " [-]") || !strings.HasPrefix(lines[row(2)], " [ ]") {
 		t.Fatalf("mixed working selection affected staged selection:\n%s", strings.Join(lines, "\n"))
 	}
@@ -571,12 +592,13 @@ func TestChangeCheckboxHeadersAndExactScopes(t *testing.T) {
 		t.Fatal("section header did not select all")
 	}
 	changeClick(h, 2, row(4)) // All becomes none.
-	if r := clickChangeControl(t, h, StageSelectedID); r.Action != nil {
-		t.Fatalf("empty selection acted: %+v", r.Action)
-	}
+	draw()
+	assertNoChangeControl(t, h, StageSelectedID)
 	changeClick(h, 2, row(2)) // Staged section.
+	draw()
 	assertChangeAction(t, clickChangeControl(t, h, UnstageSelectedID), ActionUnstage, "same.txt")
 	clickChangeControl(t, h, SelectAllID)
+	draw()
 	assertChangeAction(t, clickChangeControl(t, h, StageSelectedID), ActionStage, "same.txt", "other.txt", "new.txt")
 	// A refresh does not select newly added files, and switching repositories
 	// never carries over checks even for identical paths.
@@ -588,9 +610,48 @@ func TestChangeCheckboxHeadersAndExactScopes(t *testing.T) {
 	assertChangeAction(t, clickChangeControl(t, h, StageSelectedID), ActionStage, "same.txt", "other.txt", "new.txt")
 	state.RepositoryRoot = "/other"
 	p.SetSnapshot(state)
+	h.MarkLayout()
 	draw()
-	if r := clickChangeControl(t, h, StageSelectedID); r.Action != nil {
-		t.Fatalf("repository switch carried old checks: %+v", r.Action)
+	assertNoChangeControl(t, h, StageSelectedID)
+}
+
+// One click on a row, or on a section, is enough to change what the next
+// commit has.
+func TestChangeRowsStageWithoutACheck(t *testing.T) {
+	p := New(nil)
+	fresh := working("new.txt")
+	fresh.Area, fresh.Code = gitrepo.AreaUntracked, "??"
+	p.SetSnapshot(snapshot(staged("ready.txt"), working("one.txt"), working("two.txt"), fresh))
+	h, _ := mount(t, p, 72, 24)
+	click := func(row, label string) ui.EventResult {
+		t.Helper()
+		find := func() (int, string) {
+			for y, line := range strings.Split(repaint(h, 72, 24), "\n") {
+				if strings.Contains(line, row) {
+					return y, line
+				}
+			}
+			t.Fatalf("no row %q", row)
+			return 0, ""
+		}
+		y, _ := find()
+		h.Handle(tea.MouseMotionMsg{X: 20, Y: y})
+		_, line := find()
+		before, _, ok := strings.Cut(line, "[ "+label+" ]")
+		if !ok {
+			t.Fatalf("%q has no %s: %q", row, label, line)
+		}
+		return changeClick(h, rendering.VisibleWidth(before)+2, y)
+	}
+	assertChangeAction(t, click("one.txt", "Stage"), ActionStage, "one.txt")
+	assertChangeAction(t, click("new.txt", "Stage"), ActionStage, "new.txt")
+	assertChangeAction(t, click("ready.txt", "Unstage"), ActionUnstage, "ready.txt")
+	assertChangeAction(t, click("Changes  2", "Stage all"), ActionStage, "one.txt", "two.txt")
+	assertChangeAction(t, click("Staged  1", "Unstage all"), ActionUnstage, "ready.txt")
+	p.SetStatusStale(true)
+	h.MarkLayout()
+	if r := click("one.txt", "Stage"); r.Action != nil {
+		t.Fatalf("a row acted on an old status: %+v", r.Action)
 	}
 }
 
@@ -631,5 +692,67 @@ func TestHistoryKeepsSyncCountsAndAlignedSubjects(t *testing.T) {
 			}
 			start = pos
 		}
+	}
+}
+
+// On a phone each changed file is one touch row: a tap opens its review;
+// once a file is checked a tap changes checks instead, and the selection
+// actions show as touch buttons only while files are checked.
+func TestPhoneChangesListIsTouchRows(t *testing.T) {
+	th := theme.DefaultDark()
+	panel := New(th)
+	panel.SetSnapshot(snapshot(working("a.go"), working("b.go"), working("c.go")))
+	host := ui.NewHost(th, panel)
+	panel.SetFocusHandler(host.Focus, host.Focused)
+	host.SetCoarsePointer(true)
+	host.SetViewportWidth(45)
+	host.Resize(45, 40)
+	host.Layout()
+	list, _ := host.ScreenRect(ListID)
+	rowOf := func(path string) int {
+		list, _ = host.ScreenRect(ListID) // the selection actions move it
+		for y := 0; y < list.H; y++ {
+			if change, ok := panel.ChangeAt(y); ok && change.Path == path {
+				return list.Y + y
+			}
+		}
+		t.Fatalf("no row for %s", path)
+		return -1
+	}
+	// Every line of a touch row is the same file.
+	first := rowOf("a.go")
+	for line := range ui.PhoneTargetRows {
+		if change, ok := panel.ChangeAt(first - list.Y + line); !ok || change.Path != "a.go" {
+			t.Fatalf("line %d of a.go's row is %q", line, change.Path)
+		}
+	}
+	tap := func(y int) ui.EventResult {
+		res := host.Handle(tea.MouseClickMsg{X: list.X + 6, Y: y, Button: tea.MouseLeft})
+		host.Handle(tea.MouseReleaseMsg{X: list.X + 6, Y: y, Button: tea.MouseLeft})
+		host.Layout()
+		return res
+	}
+	if r, ok := host.ScreenRect(StageSelectedID); ok && !r.Empty() {
+		t.Fatalf("selection actions show with nothing checked: %+v", r)
+	}
+	res := tap(rowOf("b.go") + ui.PhoneTargetRows - 1)
+	if res.Action == nil || res.Action.ID != ActionReview || res.Action.Payload != gitdiff.ChangeKey(working("b.go")) {
+		t.Fatalf("a tap on b.go: %+v, want its review", res.Action)
+	}
+	panel.SetChangeChecked(working("a.go"), true)
+	host.MarkLayout() // as the shell does after the menu's Select
+	host.Layout()
+	if !panel.ChangeChecked(working("a.go")) {
+		t.Fatal("a.go is not checked")
+	}
+	stage, ok := host.ScreenRect(StageSelectedID)
+	if !ok || stage.H != ui.PhoneTargetRows {
+		t.Fatalf("Stage with a checked file: %+v (mounted %v), want a touch button", stage, ok)
+	}
+	if res := tap(rowOf("c.go") + 1); res.Action != nil && res.Action.ID == ActionReview {
+		t.Fatal("a tap in selection mode opened a review")
+	}
+	if !panel.ChangeChecked(working("c.go")) {
+		t.Fatal("a tap in selection mode did not check c.go")
 	}
 }

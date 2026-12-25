@@ -244,7 +244,7 @@ func (m *App) prepareChatHistory(p *subPaneProjection, retained earlierChatProje
 	reg := m.subPaneProjections
 	th, username, root := reg.Theme(), m.ws.Username(), reg.projectRoot
 	live, version := chatMessagesFromConversation(p.source)
-	generation := p.source.SourceGeneration()
+	generation, brief := p.source.SourceGeneration(), m.chatBrief()
 	return func(rows []conversation.Message) *preparedChatHistory {
 		byID := make(map[string]conversation.Message, len(rows)+len(retained.byID))
 		maps.Copy(byID, retained.byID)
@@ -264,6 +264,7 @@ func (m *App) prepareChatHistory(p *subPaneProjection, retained earlierChatProje
 		renderer := chatprojection.NewRenderer(th)
 		renderer.SetUsername(username)
 		renderer.SetProjectRoot(root)
+		renderer.SetBrief(brief)
 		renderer.SyncMessages(append(older, live...), version, generation)
 		return &preparedChatHistory{rows: older, byID: byID, renderer: renderer}
 	}
@@ -279,7 +280,7 @@ func (m *App) installEarlierChat(msg earlierChatPageMsg) tea.Cmd {
 	p.history.loading = false
 	if msg.err != nil {
 		newFeedbackSink(m).NotifyErrorDetail("Cannot read earlier messages. Scroll up to try again.", msg.err.Error())
-		m.syncChatFindCounter()
+		m.refreshFindReplacePopup()
 		return nil
 	}
 	if prepared := msg.prepared; prepared != nil {
@@ -333,9 +334,9 @@ func (m *App) installEarlierChat(msg earlierChatPageMsg) tea.Cmd {
 
 func (m *App) continueEarlierFind(agent string) tea.Cmd {
 	// Find may have opened while a single scroll page was already in flight.
-	if m.find.chat != nil && m.find.chat.AgentID() == agent {
-		next := m.readEarlierChat(m.find.chat, true)
-		m.syncChatFindCounter()
+	if screen := m.find.transcript(); screen != nil && m.find.inChat() && screen.AgentID() == agent {
+		next := m.readEarlierChat(screen, true)
+		m.refreshFindReplacePopup()
 		return next
 	}
 	return nil

@@ -103,6 +103,13 @@ func (m *App) applyObservedCapabilitySnapshot(snapshot captypes.Snapshot, err er
 		return
 	}
 	m.capabilities.snapshot = snapshot
+	m.capabilities.activity = observedTools(snapshot)
+	if m.rootHost != nil {
+		m.rootHost.MarkLayout()
+	}
+	if m.workspaceHubShown() {
+		m.syncToolPage()
+	}
 	m.syncComposerMentions()
 	if m.capabilities.picker != nil {
 		m.capabilities.picker.screen.SetSnapshot(snapshot)
@@ -159,10 +166,14 @@ func (m *App) launcherCapabilitiesCmd(now time.Time) tea.Cmd {
 }
 
 func (m *App) capabilityObservationVisible() bool {
+	// The Workspace count also needs live connections while a file is active.
+	if m.footerScreen != nil && !m.footerScreen.Bounds().Empty() {
+		return true
+	}
 	if m.launcherHostVisible() || m.activeSettingsPage() != nil || m.activeSettingsDeck() != nil || m.capabilities.picker != nil {
 		return true
 	}
-	return m.composer.input.MentionActive()
+	return m.composer.input.MentionActive() || m.activeAgentTabID() != "" || m.workspaceHubShown()
 }
 
 func (m *App) applyLauncherCapabilities(msg launcherCapabilitiesMsg) {
@@ -213,6 +224,9 @@ func (m *App) capabilityRequestCmd(message settingsui.CapabilityRequestMsg) tea.
 	if operation, exists := m.capabilities.operations[message.Supersedes]; message.Supersedes != 0 && exists && operation.target == message.Target {
 		operation.cancel()
 		delete(m.capabilities.operations, message.Supersedes)
+	}
+	if message.Sequence == 0 && message.Supersedes != 0 || message.Action.Operation == "details" && !message.CurrentDetails() {
+		return nil
 	}
 	if message.Action.Operation == "cancel" {
 		sequence, _ := strconv.ParseUint(message.Action.Arguments["sequence"], 10, 64)
@@ -301,7 +315,26 @@ func (m *App) cancelCapabilityOperations() {
 	}
 }
 
+// bindCatalogLayout schedules only immutable reader work. It shares the
+// shell's shutdown barrier and the page's ordinary result route.
+func (m *App) bindCatalogLayout(body *settingsui.WorkspaceSettingsSurface) {
+	body.SetCatalogScheduler(func(work func() *settingsui.CatalogLayout) {
+		target, generation := body.Model(), m.workspaces.switchGen.Load()
+		m.runDetachedAsyncCmd(func() tea.Msg {
+			return settingsui.CapabilityResultMsg{Target: target, WorkspaceGeneration: generation, Layout: work()}
+		})
+	})
+}
+
 func (m *App) applyCapabilityResult(message settingsui.CapabilityResultMsg) tea.Cmd {
+	if message.Layout != nil {
+		if message.WorkspaceGeneration == m.workspaces.switchGen.Load() {
+			if body := m.settingsOwner(message.Target); body != nil && body.ApplyCatalogLayout(message.Layout) {
+				m.markSettingsChanged(body)
+			}
+		}
+		return nil
+	}
 	if operation, exists := m.capabilities.operations[message.Sequence]; exists && operation.target == message.Target {
 		operation.cancel()
 		delete(m.capabilities.operations, message.Sequence)
@@ -319,7 +352,7 @@ func (m *App) applyCapabilityResult(message settingsui.CapabilityResultMsg) tea.
 	}
 	m.refreshActivityList()
 	if body := m.settingsOwner(message.Target); body != nil {
-		cmd := m.applyRemoteSettingsMessage(message.Target, message)
+		cmd := tea.Batch(m.applyRemoteSettingsMessage(message.Target, message), body.ContinueCapabilities())
 		if message.Err == nil && message.Action.Operation == "open-file" {
 			open, err := m.openEditorTab(message.Content)
 			if err != nil {

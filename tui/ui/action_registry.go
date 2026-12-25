@@ -1,9 +1,13 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/tui/fileicons"
 )
 
 // ActionID is a namespaced identifier for a user-invokable action.
@@ -245,6 +249,68 @@ func FormatShortcut(key string) string {
 	return strings.Join(parts, "+")
 }
 
+// IsShortcutLabel reports whether s is only a keyboard shortcut as
+// FormatShortcut writes it, such as "Ctrl+Alt+N", "F2" or a chord of steps
+// like "Ctrl+K Ctrl+C", with alternatives joined by " · ". A touch menu
+// leaves such a hint out: a finger has no keyboard. Other details, such as
+// a choice or a count, stay.
+func IsShortcutLabel(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	for alternative := range strings.SplitSeq(s, " · ") {
+		steps := strings.Fields(alternative)
+		if len(steps) == 0 {
+			return false
+		}
+		for _, step := range steps {
+			if !shortcutStep(step) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// shortcutStep reports whether step is one key press: modifiers joined by
+// "+" before a key, or a named or function key alone.
+func shortcutStep(step string) bool {
+	key, mods := step, []string(nil)
+	if i := strings.LastIndex(step[:max(0, len(step)-1)], "+"); i >= 0 {
+		key, mods = step[i+1:], strings.Split(step[:i], "+")
+	}
+	for _, mod := range mods {
+		if !shortcutModifierNames[mod] {
+			return false
+		}
+	}
+	switch {
+	case shortcutKeys[key] || functionKey(key):
+		return true
+	case len(mods) > 0:
+		return utf8.RuneCountInString(key) == 1
+	}
+	return false
+}
+
+var shortcutModifierNames = map[string]bool{"Ctrl": true, "Alt": true, "Shift": true, "Cmd": true, "Super": true, "Meta": true, "Opt": true, "Option": true}
+
+var shortcutKeys = map[string]bool{
+	"Enter": true, "Esc": true, "Escape": true, "Tab": true, "Space": true, "Backspace": true, "Delete": true, "Del": true,
+	"Insert": true, "Home": true, "End": true, "PgUp": true, "PgDn": true, "PageUp": true, "PageDown": true,
+	"Up": true, "Down": true, "Left": true, "Right": true, "↑": true, "↓": true, "←": true, "→": true,
+}
+
+// functionKey reports F1 to F24.
+func functionKey(key string) bool {
+	if len(key) < 2 || key[0] != 'F' {
+		return false
+	}
+	n, err := strconv.Atoi(key[1:])
+	return err == nil && n >= 1 && n <= 24
+}
+
 // DefaultRegistry returns a registry pre-populated with the global
 // actions used by Crude. This is the single source of truth for
 // shortcuts: the command palette, launcher, status hints, and
@@ -306,7 +372,7 @@ var defaultActions = []*ActionDef{
 	},
 	{ID: "agent.newIncognito", Label: "New Incognito Agent", Icon: ActionIcon{Text: "J", Nerd: "\uef07"}, Description: "start an agent that keeps no memory and no saved prompts", Category: "Session"},
 	{ID: "agent.newWith", Label: "New Agent With…", Icon: ActionIcon{Text: "B", Nerd: "\uf234"}, Description: "choose the agent that leads a new session", Category: "Session"},
-	{ID: "agent.options", Label: "Agent Controls", Icon: ActionIcon{Text: "A", Nerd: "\uf1de"}, Description: "choose session access, account, model and reasoning effort", Category: "Session"},
+	{ID: "agent.options", Label: "Agent Controls", Icon: ActionIcon{Text: "⊟", Nerd: "\uf1de"}, Description: "choose session access, account, model and reasoning effort", Category: "Session"},
 	{ID: "agent.restore", Label: "Restore Agent…", Icon: ActionIcon{Text: "y", Nerd: "\uf1da"}, Description: "open a minimized or earlier agent", Category: "Session"},
 	{
 		ID:          "agents.previous",
@@ -325,15 +391,6 @@ var defaultActions = []*ActionDef{
 			{Mod: tea.ModCtrl | tea.ModAlt, Code: 'S'},
 		},
 		HintKey: "Ctrl+Alt+S",
-	},
-	{
-		ID:          "composer.toggle",
-		Label:       "Compose Prompt",
-		Icon:        ActionIcon{Text: ">", Nerd: "\uea73"},
-		Description: "compose a detailed prompt",
-		Category:    "Session",
-		Bindings:    []KeyBinding{{Key: "alt+c"}},
-		HintKey:     "Alt+C",
 	},
 	{
 		ID:          "file.attach",
@@ -586,7 +643,7 @@ var defaultActions = []*ActionDef{
 		Contextual:  true,
 	},
 	{
-		ID: "view.jobs", Label: "Background Jobs", Icon: ActionIcon{Text: "z", Nerd: "\uf0ae"},
+		ID: "view.jobs", Label: "Background Jobs", Icon: ActionIcon{Text: "▤", Nerd: "\uf0ae"},
 		Description: "inspect workspace commands, output and progress", Category: "View",
 	},
 	{ID: "terminal.picker",
@@ -622,6 +679,8 @@ var defaultActions = []*ActionDef{
 	{ID: "markdown.source", Label: "Markdown Source", Icon: ActionIcon{Text: "`", Nerd: "\ueb1d"}, Description: "show the Markdown, Typst or SVG source", Category: "View"},
 	{ID: "markdown.cycle", Label: "Next Markdown View", Description: "switch between preview, side by side and source", Category: "View",
 		FocusContext: "editor", Bindings: []KeyBinding{{Key: "alt+v"}, {Mod: tea.ModAlt, Code: 'v'}}, HintKey: "Alt+V"},
+	{ID: "chat.compact", Label: "Compact Chat View", Icon: ActionIcon{Text: "z", Nerd: "\ueaf5"}, Description: "fold the work of an agent into one line that opens", Category: "View"},
+	{ID: "chat.full", Label: "Full Chat View", Icon: ActionIcon{Text: "Z", Nerd: "\ueb73"}, Description: "show each call of an agent as it runs", Category: "View"},
 	{ID: "settings.skills", Label: "Manage Skills", Icon: ActionIcon{Text: "I", Nerd: "\uf02d"}, Description: "open Skills in Settings", Category: "App"},
 	{ID: "settings.mcp", Label: "Manage MCP Servers", Icon: ActionIcon{Text: "C", Nerd: "\uf1e6"}, Description: "open MCP in Settings", Category: "App"},
 	{ID: "capabilities.pick", Label: "Session Skills", Icon: ActionIcon{Text: "K", Nerd: "\uf02e"}, Description: "change the skill switches for this session", Category: "Session"},
@@ -706,7 +765,7 @@ var defaultActions = []*ActionDef{
 	{
 		ID:          "settings.open",
 		Label:       "Application Settings",
-		Icon:        ActionIcon{Text: "S", Nerd: "\ueb51"},
+		Icon:        ActionIcon{Text: "S", Nerd: fileicons.SettingsGear},
 		Description: "theme, editor, language servers, fonts and accounts for every workspace",
 		Category:    "App",
 		Bindings:    []KeyBinding{{Key: "ctrl+,"}},
@@ -775,6 +834,7 @@ var defaultActions = []*ActionDef{
 		Description: "live UI, core, agent and service performance with a diagnosis",
 		Category:    "View",
 	},
+	{ID: "prompt.history", Label: "Prompt History", Icon: ActionIcon{Text: "“", Nerd: "\uf10d"}, Description: "find a prompt you sent before and use it again", Category: "Session"},
 	{
 		ID:          "history.open",
 		Label:       "Local History",

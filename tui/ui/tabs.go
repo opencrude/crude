@@ -178,6 +178,9 @@ type Tabs struct {
 	scrollMax      int
 	scrollButtons  [2]Rect
 	scrollHover    int
+	phone          bool // a long row that a finger drags (tabs_phone.go)
+	strip          phoneStrip
+	nested         bool // SetNested
 	draggable      bool
 	pressID        string
 	pressX, pressY int
@@ -264,7 +267,7 @@ func (t *Tabs) CancelPointerCapture() {
 // LabelRowEnd returns the end of painted labels and overflow controls, in local
 // columns. A host can place a trailing action here when there is room.
 func (t *Tabs) LabelRowEnd() int {
-	if t.scrollMax > 0 {
+	if t.scrollMax > 0 || t.phone && t.strip.limit > 0 {
 		return max(0, t.Bounds().W)
 	}
 	end := 0
@@ -285,6 +288,10 @@ func (t *Tabs) SetChrome(chrome TabsChrome) { t.chrome = chrome }
 // SetBarFocused marks keyboard focus on the tab strip: the baseline rule turns
 // accent-heavy so focus is distinct from hover and from the active tab.
 func (t *Tabs) SetBarFocused(focused bool) { t.barFocused = focused }
+
+// SetNested marks a strip that stands below another strip. A phone then shows
+// one rule for both: this strip has only the underline of its active tab.
+func (t *Tabs) SetNested(nested bool) { t.nested = nested }
 
 // SetRuleFullBleed allows the baseline rule to span the parent-published row
 // geometry instead of the strip's own bounds (docked surfaces opt in).
@@ -426,7 +433,9 @@ func (t *Tabs) Measure(_ LayoutContext, cs Constraints) Size {
 	return cs.ClampSize(Size{W: cs.MaxW, H: StripHeight})
 }
 
-func (t *Tabs) Layout(_ LayoutContext, r Rect) {
+// Layout measures the tabs and keeps the active one in view.
+func (t *Tabs) Layout(ctx LayoutContext, r Rect) {
+	t.phone = ctx.Phone()
 	t.SetBounds(r)
 	t.ranges = t.computeRanges(r.W)
 }
@@ -523,6 +532,10 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 	inset := t.labelInset
 	if inset > width-1 {
 		inset = max(0, width-1)
+	}
+	if t.phone {
+		t.scroll = 0
+		return t.layoutPhone(ranges, width, inset)
 	}
 	avail := width - inset
 
@@ -671,7 +684,7 @@ func (t *Tabs) ensureActiveVisible(widths []int, width int) {
 // focused reports whether the strip paints its focus treatment: the shell
 // forwards bar focus, every other surface relies on Host focus.
 func (t *Tabs) focused(ctx PaintContext) bool {
-	return t.barFocused || ctx.Focused && !t.pointerFocus
+	return t.barFocused || ctx.Focused && !t.pointerFocus && !t.phone
 }
 
 func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
@@ -694,7 +707,7 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	// Baseline row: one rule for the whole strip, wider than the strip when
 	// the parent published a rule row.
 	glyph := FirstRune(DefaultGlyphsFromTokens(t.tokens).BorderH, '-')
-	if r.H > 1 {
+	if r.H > 1 && (!t.nested || !t.phone) {
 		ruleX, ruleW := t.ruleSpan(r.W)
 		ruleFG, attr := border, cell.Attrs(0)
 		if t.focused(ctx) {
@@ -706,7 +719,13 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		}
 	}
 
-	shown := t.paintRanges(r.W)
+	// A phone paints the whole long row and then shows a part of it.
+	shown, row, rowX, rowY, rowW := t.paintRanges(r.W), buf, originX+r.X, originY+r.Y, r.W
+	if t.phone {
+		row = surface.NewCellBuffer(max(1, t.strip.length), 1)
+		row.Fill(cell.BlankCell(bg))
+		shown, rowX, rowY, rowW = t.strip.places, 0, 0, t.strip.length
+	}
 	drag := -1
 	if t.dragging {
 		drag = t.indexOfID(t.pressID)
@@ -728,7 +747,7 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		}
 		hit := shown[i]
 		w := hit.end - hit.start
-		if w <= 0 || hit.start < 0 || hit.end > r.W {
+		if w <= 0 || hit.start < 0 || hit.end > rowW {
 			continue
 		}
 		itemFG, itemBG, attr := muted, bg, cell.Attrs(0)
@@ -747,36 +766,39 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			close = " " + t.tokens.Glyphs().Close
 		}
 		closeW := rendering.VisibleWidth(close)
-		label, detail := t.fitLabel(i, max(0, hit.end-hit.labelStart-closeW))
+		fit := max(0, hit.end-hit.labelStart-closeW)
+		label, detail := t.fitLabel(i, fit)
 		labelW := rendering.VisibleWidth(label + detail)
 
-		FillRect(buf, 0, 0, Rect{X: originX + r.X + hit.start, Y: originY + r.Y, W: w, H: 1}, cell.BlankCell(itemBG))
+		FillRect(row, 0, 0, Rect{X: rowX + hit.start, Y: rowY, W: w, H: 1}, cell.BlankCell(itemBG))
 		// Content starts at labelStart, not the cell start: the first visible
 		// tab's cell reaches the bar's left edge so its fill and underline do,
 		// while its label keeps the bar's leading inset.
-		x := originX + r.X + hit.labelStart
-		y := originY + r.Y
+		x, y := rowX+hit.labelStart, rowY
 		pad := max(0, hit.end-hit.labelStart-labelW-closeW)
 		text := label + detail + strings.Repeat(" ", pad) + close
-		buf.WriteString(x, y, rendering.TruncateVisual(text, hit.end-hit.labelStart, ""), itemFG, itemBG, attr)
+		row.WriteString(x, y, rendering.TruncateVisual(text, hit.end-hit.labelStart, ""), itemFG, itemBG, attr)
 		if detail != "" {
 			detailX := x + rendering.VisibleWidth(label)
-			buf.WriteString(detailX, y, rendering.TruncateVisual(detail, x+hit.end-hit.labelStart-closeW-detailX, ""), muted, itemBG, 0)
+			row.WriteString(detailX, y, rendering.TruncateVisual(detail, x+hit.end-hit.labelStart-closeW-detailX, ""), muted, itemBG, 0)
 		}
 		if item.Status.NerdIcon != "" {
-			item.Status.paint(buf, x, y, label, itemBG, attr, t.tokens, ctx.Frame)
+			item.Status.paint(row, x, y, label, itemBG, attr, t.tokens, ctx.Frame)
 		} else if item.Icon != "" && item.IconColor != cell.NoColor && strings.HasPrefix(label, item.Icon) {
 			// The icon keeps its file-type ink on every tab state.
-			buf.WriteString(x, y, item.Icon, item.IconColor, itemBG, 0)
+			row.WriteString(x, y, item.Icon, item.IconColor, itemBG, 0)
 		}
 		// The active tab owns its slice of the baseline: same slot as the
 		// rule, accent ink, so the selected mode is unambiguous even when the
 		// strip itself is unfocused.
-		if i == t.active && i != drag && r.H > 1 {
+		if i == t.active && i != drag && r.H > 1 && !t.phone {
 			for underlineX := hit.start; underlineX < hit.end; underlineX++ {
 				buf.Set(originX+r.X+underlineX, originY+r.Y+1, cell.NewCell(glyph, accent, bg, cell.AttrBold))
 			}
 		}
+	}
+	if t.phone {
+		t.showPhoneRow(buf, row, originX+r.X, originY+r.Y, bg, cell.NewCell(glyph, accent, bg, cell.AttrBold))
 	}
 	for index, rect := range t.scrollButtons {
 		if rect.Empty() {
@@ -797,6 +819,7 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	}
 }
 
+// Handle switches, closes, drags and scrolls tabs.
 func (t *Tabs) Handle(ctx EventContext, evt Event) EventResult {
 	switch evt.Kind {
 	case EventKey:
@@ -905,6 +928,9 @@ func (t *Tabs) Handle(ctx EventContext, evt Event) EventResult {
 			return EventResult{Handled: true}
 		}
 	case EventMouseWheel:
+		if t.phone {
+			return EventResult{} // a finger drags the strip (SideScroller)
+		}
 		delta := 0
 		switch evt.MouseWheel.Button {
 		case tea.MouseWheelLeft, tea.MouseWheelUp:
@@ -922,7 +948,12 @@ func (t *Tabs) Handle(ctx EventContext, evt Event) EventResult {
 	return EventResult{}
 }
 
+// TouchTarget lets a finger press just above or below the labels choose a
+// tab: the strip is only a label row and its rule.
+func (t *Tabs) TouchTarget() bool { return len(t.items) > 0 }
+
 func (t *Tabs) hit(x int) (int, bool) {
+	near, distance := -1, phoneTabReach+1
 	for i, hit := range t.ranges {
 		if hit.start < 0 || hit.end <= hit.start {
 			continue
@@ -930,9 +961,19 @@ func (t *Tabs) hit(x int) (int, bool) {
 		if x >= hit.start && x < hit.end {
 			return i, t.items[i].Closable && x >= hit.closeStart
 		}
+		if d := max(hit.start-x, x-hit.end+1); d < distance {
+			near, distance = i, d
+		}
+	}
+	if t.phone {
+		return near, false
 	}
 	return -1, false
 }
+
+// phoneTabReach is how many columns beside a label still belong to its tab
+// for a finger: a label is one line tall and often short.
+const phoneTabReach = 4
 
 // SetSurfaceBackground selects the fill a content tab strip sits on. Without
 // it, shell chrome uses ColorBg and other strips the popup fill.

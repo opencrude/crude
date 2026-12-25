@@ -222,8 +222,7 @@ func TestFindAndSwitchRepositoryAmongTwoThousand(t *testing.T) {
 	choose("Manage branches…")
 	app.Update(tea.PasteMsg{Content: "feature"})
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	choose("Switch to this branch…")
-	choose("Switch branch")
+	choose("Switch to this branch")
 	receive()
 	if branch := gitGroupFixtureSnapshot(t, module).Branch; branch != "feature" {
 		t.Fatalf("module branch = %q", branch)

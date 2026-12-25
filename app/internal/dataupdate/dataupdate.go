@@ -31,6 +31,33 @@ type Store struct {
 	Format   dataformat.Format
 	Patterns []string
 	Lock     func(path string) (func() error, error)
+	// Files replaces Format for records that are plain files.
+	Files *FileFormat
+}
+
+// FileFormat versions records that are plain files, one record in a file.
+type FileFormat struct {
+	Current int
+	// Version reads the version of one record. A file it cannot read stays as
+	// it is: its owner reports a damaged record where the user can act on it.
+	Version func(path string) (int, error)
+	// Update takes one record to Current and puts the record as it was in
+	// backup. A failure leaves the old record.
+	Update func(ctx context.Context, path, backup string, progress func(fraction float64)) error
+}
+
+func (s Store) current() int {
+	if s.Files != nil {
+		return s.Files.Current
+	}
+	return s.Format.Current
+}
+
+func (s Store) pending(found dataformat.Inspection) bool {
+	if s.Files != nil {
+		return found.Version < s.Files.Current
+	}
+	return found.Pending(s.Format)
 }
 
 // dataFile is one database the survey found.
@@ -46,7 +73,7 @@ type dataFile struct {
 // steps reports whether the file needs update steps (and a backup first), not
 // only its version stamp.
 func (f dataFile) steps(stores []Store) bool {
-	return f.found.Version >= 1 && f.found.Version < stores[f.store].Format.Current
+	return f.found.Version >= 1 && f.found.Version < stores[f.store].current()
 }
 
 func openDataFile(path string, readOnly bool) (*sql.DB, error) {
@@ -117,6 +144,14 @@ func surveyData(ctx context.Context, dataDir string, stores []Store) ([]dataFile
 				if f.err != nil {
 					continue
 				}
+				if files := stores[f.store].Files; files != nil {
+					var err error
+					if f.found.Version, err = files.Version(f.path); err != nil {
+						f.found.Empty = true // nothing to update
+					}
+					f.found.Stamped = true
+					continue
+				}
 				db, err := openDataFile(f.path, true)
 				if err == nil {
 					f.found, err = stores[f.store].Format.Inspect(ctx, db)
@@ -153,16 +188,16 @@ type dataUpdatePlan struct {
 func planDataUpdate(files []dataFile, stores []Store) dataUpdatePlan {
 	var plan dataUpdatePlan
 	for _, f := range files {
-		format := stores[f.store].Format
+		store := stores[f.store]
 		switch {
 		case f.err != nil:
 			plan.unreadable = append(plan.unreadable, f)
-		case f.found.Version > format.Current:
+		case f.found.Version > store.current():
 			plan.newer = append(plan.newer, f)
 		case f.found.Empty:
 		case f.found.Version < 1:
 			plan.unsupported = append(plan.unsupported, f)
-		case f.found.Pending(format):
+		case store.pending(f.found):
 			plan.work = append(plan.work, f)
 			plan.backupBytes += f.size
 			plan.largest = max(plan.largest, f.size)
@@ -254,7 +289,7 @@ func (r *Runner) Run(ctx context.Context) (coreprotocol.DataUpdate, error) {
 					continue
 				}
 				status.Newer = append(status.Newer, coreprotocol.DataUpdateProblem{Path: f.rel,
-					Detail: fmt.Sprintf("format %d; this Crude reads format %d", f.found.Version, r.Stores[f.store].Format.Current)})
+					Detail: fmt.Sprintf("format %d; this Crude reads format %d", f.found.Version, r.Stores[f.store].current())})
 			}
 			r.Log("WARN", "newer_data", "files", len(plan.newer), "first", plan.newer[0].rel)
 			r.Progress.Publish(status, false)
@@ -403,12 +438,17 @@ func (r *Runner) updateFile(ctx context.Context, f dataFile, backupDir string, p
 		}
 		defer func() { err = errors.Join(err, unlock()) }()
 	}
+	backup := filepath.Join(backupDir, filepath.FromSlash(f.rel))
+	report := func(fraction float64) { progress(int64(fraction * float64(dataUpdateWeight(f, r.Stores)))) }
+	if files := r.Stores[f.store].Files; files != nil {
+		return files.Update(ctx, f.path, backup, report)
+	}
 	db, err := openDataFile(f.path, false)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	_, err = r.Stores[f.store].Format.Update(ctx, db, f.path, filepath.Join(backupDir, filepath.FromSlash(f.rel)), func(fraction float64) { progress(int64(fraction * float64(dataUpdateWeight(f, r.Stores)))) })
+	_, err = r.Stores[f.store].Format.Update(ctx, db, f.path, backup, report)
 	return err
 }
 

@@ -280,7 +280,9 @@ func (t *terminalReplica) publishTerminalFrame(grid *terminalGrid, msg shellport
 	}
 	done := make(chan error, 1)
 	msg.Applied = done
-	t.w.send(msg)
+	if !t.w.sendContext(grid.ctx, msg) {
+		return context.Canceled
+	}
 	select {
 	case err := <-done:
 		return err
@@ -370,7 +372,8 @@ func (t *terminalReplica) SendInput(input terminalruntime.Input) error {
 	}
 	if stream == nil {
 		grid := t.grids[id]
-		stream = t.w.rpc().Client.OpenTerminalInput(t.w.ctx, t.w.id, id, func(err error) {
+		rpc := t.w.rpc()
+		stream = rpc.Client.OpenTerminalInput(t.w.ctx, rpc.ID, id, func(err error) {
 			if grid != nil {
 				_ = t.publishTerminalFrame(grid, shellport.TerminalFrameMsg{Service: t, ID: id, Err: err, Frame: terminalInputFailure{grid: grid, lease: input.Lease}})
 			}

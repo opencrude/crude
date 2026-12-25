@@ -285,6 +285,16 @@ func (w *Window) appendTab(tab Tab, activate bool) *Tab {
 }
 
 func (w *Window) CloseTab(index int) CloseAction {
+	return w.closeTab(index, false)
+}
+
+// CloseTabForReplacement retires the old view without collapsing its split
+// or floating pane while its replacement is being created.
+func (w *Window) CloseTabForReplacement(id TabID) CloseAction {
+	return w.closeTab(w.IndexOf(id), true)
+}
+
+func (w *Window) closeTab(index int, keepPane bool) CloseAction {
 	w.ensureGroups()
 	if index < 0 || index >= len(w.tabs) {
 		return CloseNone
@@ -295,7 +305,9 @@ func (w *Window) CloseTab(index int) CloseAction {
 	}
 	w.tabs = append(w.tabs[:index], w.tabs[index+1:]...)
 	w.repairGroupSelection(tab.Group, tab.ID, index)
-	w.RemoveEmptyGroup(tab.Group)
+	if !keepPane {
+		w.RemoveEmptyGroup(tab.Group)
+	}
 	if len(w.tabs) == 0 {
 		return CloseSwitchToChat
 	}

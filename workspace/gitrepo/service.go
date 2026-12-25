@@ -112,13 +112,16 @@ type Service struct {
 	// autoFetchPaused stops background fetches after a credential failure
 	// until a remote operation the user started succeeds.
 	autoFetchPaused atomic.Bool
+	// preferences are shared with the services of the repositories inside
+	// (exactRepository).
+	preferences *preferences
 	// reviewIndex reuses the decoded index while its file is unchanged.
 	reviewIndex gitReviewIndex
 }
 
 // New creates a repository service rooted at a workspace path.
 func New(root string) *Service {
-	return &Service{root: root, gate: make(chan struct{}, 1), remote: make(chan struct{}, 1), sourceID: rand.Text()}
+	return &Service{root: root, gate: make(chan struct{}, 1), remote: make(chan struct{}, 1), sourceID: rand.Text(), preferences: newPreferences()}
 }
 
 // The repository lane waits only as long as the caller's context allows.
@@ -304,7 +307,11 @@ func (s *Service) Commit(ctx context.Context, message string) error {
 	if message == "" {
 		return errors.New("commit message is empty")
 	}
-	return s.mutate(ctx, "commit", "-m", message)
+	args, err := CommitOptions{SignOff: s.Preferences().SignOff}.arguments(message)
+	if err != nil {
+		return err
+	}
+	return s.mutate(ctx, args...)
 }
 
 // Checkout switches to an existing local branch, or creates and switches to

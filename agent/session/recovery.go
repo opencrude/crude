@@ -762,7 +762,7 @@ func (s *Session) settleParkedRecovery(agentID, recoveryID string, generation ui
 		if err == nil {
 			err = sessiondb.FinishAgentTurn(childDB, agentID, agentID, generation, sessiondb.TurnInterrupted)
 		}
-		closeErr := childDB.Close()
+		closeErr := sessiondb.Close(childDB)
 		if err != nil || closeErr != nil {
 			return fmt.Errorf("record the cancelled child task: %w", errors.Join(err, closeErr))
 		}

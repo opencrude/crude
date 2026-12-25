@@ -14,9 +14,55 @@ import (
 	"crude/agent/sessiondb"
 	"crude/tui/chatprojection"
 	"crude/tui/theme"
+	"crude/tui/tools"
 	"crude/types/conversation"
 	"crude/workspace"
 )
+
+func TestCommandInteractionLiveAndHydratedTitles(t *testing.T) {
+	for _, tc := range []struct{ args, active, past string }{
+		{`{"session_id":37,"chars":"","yield_time_ms":300000}`, "Reading output from", "Read output from"},
+		{`{"session_id":37}`, "Reading output from", "Read output from"},
+		{`{"session_id":37,"chars":"private text\n"}`, "Sending input to", "Sent input to"},
+		{`{"session_id":37,"chars":"\u0003"}`, "Sending input to", "Sent input to"},
+	} {
+		state := &agentstate.State{ID: "owner", Messages: transcript.New()}
+		state.ApplyEvent(agentstate.Event{Type: "tool_call", Data: map[string]any{
+			"name": "write_stdin", "tool_id": "read", "internal_id": "read", "args": tc.args,
+		}})
+		live, _ := chatMessagesFromConversation(state.Messages)
+		if title := tools.BuildToolTitle(live[0], conversation.ToolPreviewStreaming); title.Text() != tc.active+" command 37" {
+			t.Errorf("live: %+v", title)
+		}
+		const result = `{"command":"make test","output":"","session_id":37,"output_descriptor":{"handle":"auto-37","status":"running"}}`
+		state.ApplyEvent(agentstate.Event{Type: "tool_result", Data: map[string]any{
+			"name": "write_stdin", "tool_id": "read", "internal_id": "read", "result": result,
+		}})
+		for i := range 8 {
+			state.Messages.AdvanceToolLifecycles(time.Now().Add(time.Duration(i+1) * time.Second))
+		}
+		live, _ = chatMessagesFromConversation(state.Messages)
+		view := state.Messages.Messages()[0]
+		if strings.Contains(view.ToolInput+view.ToolArgs+view.ToolProgressLabel, "private text") {
+			t.Fatal("the display retained the input")
+		}
+		fromRecord := view
+		fromRecord.ToolArgs, fromRecord.ToolInput, fromRecord.ToolProgressLabel = tc.args, "", ""
+		records := []sessiondb.MessageWithMeta{{Meta: sessiondb.DisplayMeta{
+			SnapshotVersion: sessiondb.ConversationSnapshotVersion, Snapshots: []conversation.Message{view, fromRecord},
+		}}}
+		hydrated := ChatMessagesFromViews(workspace.ConvertMessagesForDisplay(records))
+		if len(hydrated) != 2 {
+			t.Fatal("lost snapshots")
+		}
+		for _, message := range append(live, hydrated...) {
+			title := tools.BuildToolTitle(message, conversation.ToolPreviewDone)
+			if title.Action != tc.past || title.Operand != "command 37" || strings.Contains(title.Text(), "private text") {
+				t.Errorf("settled: %+v", title)
+			}
+		}
+	}
+}
 
 // Live tool events and SQLite display snapshots must paint the same literal
 // command evidence, including parallel leaves, at desktop and constrained widths.

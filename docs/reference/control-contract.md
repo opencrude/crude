@@ -78,6 +78,36 @@ in approval prompts. Testing opens a detached client without calling a tool or s
 exact connection inspection includes its original tool names and stored rules.
 The session permission mode governs actual tool calls, not the connection editor.
 
+OpenRouter provider routing uses the account owner, not ordinary settings:
+
+- `openrouter.inspect` lists accounts that support routing, with each ID, label
+  and revision. Pass `id` for that account's saved default and model rules.
+  Add `model` to see the rule for that exact model and its effective routing
+  limits, including limits inherited from the account default. Set `providers`
+  to true to query the same directory as Settings. With `id`, this reads the
+  selected account's API; without `id`, it reads the public directory without
+  account credentials. With `id` and `model`, `providers` lists the base IDs
+  and exact tags for the model. `endpoints` includes the gateway status code,
+  five-minute uptime percentage and USD-per-token rates when reported.
+  `stale` marks cached results after a failed refresh. `directory_error`
+  reports a failed lookup without hiding the routing rules. Neither suggestions
+  nor availability observations restrict private or new endpoint IDs.
+- `openrouter.save_rule` (`write`) replaces one rule. Pass `id`, the account's
+  `revision` as `expected_revision`, and the complete `rule`. Omit `model` for
+  the account default. Use exact model IDs and provider slugs. Set `sort` to
+  `price`, `latency` or `throughput`, with optional `sort_partition` of
+  `model` or `none`. `preferred_min_throughput` (tokens per second) and
+  `preferred_max_latency` (seconds) take cutoffs such as `{"p50":1,"p99":4}`.
+- `openrouter.remove_rule` (`delete`) takes the same arguments without `rule`.
+  It removes only the named model rule or, if `model` is absent, only the
+  default. Removing a model rule leaves the account default in effect.
+
+Writes use the existing permission policies and account save checks. If the
+account changed, inspect it again before saving or removing a rule. The
+commands do not change other rules or connection settings. They do not expose
+credentials, headers or private account URLs. Only `providers: true` requests
+directory data. No command sends an inference request.
+
 Session settings are session-owned fields of the same settings catalog. Besides
 model, thinking and permission fields they include `multi_agent`,
 `code_intelligence` (the agent `lsp` tool) and `max_sub_agents` (0 = inherit the
@@ -145,6 +175,62 @@ Inspection of a masked text field must not expose its value.
   Admission is not completion. Read status and then the new document revision.
   These actions do not install kernels or authorize sending code to a server.
 
+## Reader commands
+
+An agent works in the document that the user reads, in the shell that sent the
+request. `tui/viewmodel/control_reader.go` picks the tab and checks the fences.
+The view does the work (`tui/screens/pdfview/agent.go` for a PDF).
+
+- `reader.inspect` reports the document, its visible part, the selection, the
+  caret of a text file and the parts that the user asked about, newest last.
+  Without `tab_id`, a document that a pane shows comes first, then the one used
+  last: in a narrow window the chat covers the page. The other commands follow
+  the same rule. It also lists the open documents.
+- `reader.text` reads the lines of a PDF page with their places, or finds text
+  from a page to the end. Case and line breaks do not matter.
+- `reader.picture` returns a page or a part of it in the printed colors, at up
+  to 1568 pixels a side, with the selection and all annotations. `grid` adds
+  lines that are labeled in points. For Markdown it draws the formulas and
+  diagrams of the lines and names each one that has an error. For Typst it
+  compiles the lines after the rules before them; from line 1 the document
+  keeps its own pages. SVG files draw whole.
+- `reader.annotations` lists marks with their IDs, places, text and Typst
+  source.
+- `reader.go` shows a page, an area or a line. It opens a document that the
+  agent's chat covers beside that chat, or selects the tab in its own pane when
+  there is no room. It keeps the selection, the caret and the focus of other
+  panes. It does not move a page on which the user is selecting or writing. A
+  zoom that would cut the sides of the area gives way to the pane.
+- `reader.annotate` adds, updates and deletes private annotations. The PDF
+  file never changes. A batch of up to 64 edits is checked and drawn off Update
+  first, then applied or refused as one, and is one Undo for the user. Each
+  mark keeps the name of its agent, and the footer says what changed. When the
+  batch writes or draws, the reply has a picture of the place, so the agent
+  sees a wrong place or an overlap without another request. A text box is a
+  short note; mathematics and longer text are drawings with Typst. A refused
+  SVG names the line and the mistake.
+
+`reader.text` with a page, `reader.picture`, `reader.go` and `reader.annotate`
+show the user where the agent works; see
+[an agent at work](main-view-panes.md#pdf-files). An agent does not need
+`reader.go` before it writes.
+
+Places are points from the page's top left: `[left, top, right, bottom]`.
+Pages and lines count from 1. `reader.go` and `reader.annotate` need the
+revision and open epoch from `reader.inspect`, not from `shell.inspect`. The
+epoch includes the tab, so the fence of one document cannot open another. An
+annotation that the user changed or is changing meanwhile refuses the batch.
+Text files have no annotations: agents edit them with their file tools, which
+share the open document, its Undo and its saves.
+
+A picture is stored as an attachment of the calling agent's session, and the
+result carries only its identity in `attachments`, at most four. The session
+sends the content under the model's own media rules, and the user can open it
+from the chat. A caller without a session in the workspace gets no picture.
+
+Every shell command accepts the session identity that an agent's request always
+carries, also when the command has no session of its own.
+
 ## Exact identity and admission
 
 Targets retain logical workspace, optional execution/session/resource identities
@@ -158,7 +244,9 @@ model and account choices of another open, non-Incognito session in the same
 workspace. The actor restricts this projection (`connection_only: true`) to
 the main agent, model, provider, account ID, protocol, thinking, service tier,
 input and token limits, and inheritance. It cannot return credentials, URLs,
-instructions or unrelated settings. No other peer read or write is admitted.
+instructions or unrelated settings. No other command can target a peer session.
+An explicit database path can select the limited usage snapshot below without
+changing the caller's session target.
 Domain operations may run headless; shell operations
 never select whichever shell or tab happens to be focused.
 
@@ -275,7 +363,9 @@ Controls from a retired reader or another floating host never acquire a new one.
 `panel.show` is navigation only. Showing an empty terminal panel does not launch
 a PTY; creation requires `terminal.open`/`terminal.create` and its Execute
 authorization. Performance navigation reuses the existing dashboard lifecycle.
-The `notices`, `board` and `memory` destinations select pages of Workspace in its current placement. Board navigation mounts its page even while its first data is loading. The
+The `notices`, `jobs`, `board` and `memory` destinations select pages of
+Workspace in its current placement. Opening Jobs does not read Notices or
+authorize stopping a command. Board navigation mounts its page even while its first data is loading. The
 receipt confirms navigation, not a loaded snapshot. Explicit Board actions
 still report the result of their own work.
 
@@ -444,7 +534,7 @@ same native control gateway.
 | `performance.core` | Core process registry, OS resources and canonical Performance findings. Works headless. |
 | `performance.shell` | Exact originating shell registry/resources; never substitutes a focused peer or the core. |
 | `diagnostics.crude` | Core build, official repository, source base, code map and issue tracker. No network request. A release commit pins the source. `HEAD` is a comparison, not proof of the installed code. |
-| `diagnostics.sqlite` | Built-in read-only SQLite. Inspect a project database in the bound checkout or the calling agent's diagnostic tables. No shell or sqlite3 executable required. |
+| `diagnostics.sqlite` | Built-in read-only SQLite. Inspect a local database, an open session's usage or the calling agent's diagnostic tables. No shell or sqlite3 executable required. |
 | `diagnostics.core` | Retained runtime counts, clients/carriers/grace, workspace capacities, topic publication/applied ACK metadata and own transport request pressure. |
 | `diagnostics.workspace` | Status Center issues/operations/notices/agents, model usage, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
 | `diagnostics.problems` | The originating shell's retained Problems rows, filter, visibility, and check status. No panel opening, typing, file read, or request to a language server. |
@@ -466,12 +556,38 @@ The agent snapshot contains metadata from `messages`, `agent_turns`,
 `agent_context_state`. A read transaction copies only the caller's rows and
 explicit diagnostic columns into a separate in-memory database. Each table
 holds up to 2,048 recent rows. Notes identify omitted history and text bounds.
-No query runs against private session storage. Use `history.transcript` for
-message text. External control clients must supply a project path.
+No caller SQL runs against private session storage. Use `history.transcript`
+for message text. An agent can specify the absolute database path of an open,
+non-Incognito session in the same workspace (`sessions/<id>.db` under the
+workspace data directory). The path identifies the open session owner. Only
+`usage_requests` and `context_compactions` for its main agent are copied,
+including the checkpoint writer, before and after counts and context window.
+Leave `target.session_id` unchanged.
 
-Project queries use SQLite's read-only pager, including committed WAL data.
-Paths are relative to the execution root, not URIs. Git and Crude data
-directories and symbolic links are not project database targets.
+For new checkpoints, `audit` contains the decision and, on commit, the
+[estimated breakdown](adaptive-context.md#auditing-a-compaction). Old rows
+have no audit. A positive `context_projected` is the estimate sent with a
+normal request whose input the provider measured. Compare it to `context_used`
+on the **same request**. Do not compare two different requests to infer
+estimation error. For example:
+
+```sql
+SELECT operation_id, trigger_kind, writer, before_tokens, after_tokens, audit
+FROM context_compactions ORDER BY started_at DESC LIMIT 10
+```
+
+```sql
+SELECT request_id, context_projected, context_used,
+       context_used - context_projected AS correction
+FROM usage_requests WHERE context_projected > 0
+ORDER BY abs(correction) DESC LIMIT 10
+```
+
+File queries use SQLite's read-only pager, including committed WAL data.
+Relative paths resolve inside the execution root. Agents can use an absolute
+local path outside the checkout. External control clients must supply a path
+inside the checkout, absolute or relative. URIs, symbolic links, Git and
+Crude data directories are not raw database targets.
 Use one `SELECT` or `WITH` query. Bind scalar values with `?` and `params`,
 including values with semicolons. Use `explain:true` for the query plan.
 The query has four seconds. The observation retains up to 512 rows and 1 MiB,

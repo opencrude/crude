@@ -36,6 +36,9 @@ type Event struct {
 	MouseRelease tea.MouseReleaseMsg
 	MouseWheel   tea.MouseWheelMsg
 	Custom       tea.Msg
+	// Finger marks a wheel event that a finger dragging the content sent
+	// (Host.SetCoarsePointer); see WheelRows.
+	Finger bool
 }
 
 // KeyEvent returns a key-press event.

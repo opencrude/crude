@@ -313,20 +313,16 @@ func TestDirtyPromptKey_CancelBreaksEscLoop(t *testing.T) {
 	}
 }
 
-// TestDispatchEditorKey_CtrlWClosesTab verifies the new explicit
-// Ctrl+W binding. Esc no longer closes the tab (it caused the
-// Esc loop on dirty files); Ctrl+W is the single source of truth
-// for "close this tab".
-func TestDispatchEditorKey_CtrlWClosesTab(t *testing.T) {
-	th := newTestAppForPopupMouse(t).Theme
-	_ = th
-	// We can't easily construct a full App with an open editor tab
-	// in this test (the test helper doesn't open files), so we just
-	// verify the Ctrl+W binding exists in dispatchEditorKey by
-	// checking the string is in the keymap. The actual behavior is
-	// covered by TestHandleQuit_ClosesLastEditorTab in app_state_test.
-	// This test is a placeholder that documents the new contract.
-	t.Skip("covered by integration tests in app_state_test.go")
+func TestCtrlWClosesOnlyTheCurrentEditor(t *testing.T) {
+	app, paths := newInputContractEditorApp(t, "keep.go", "close.go")
+	if app.activeEditorPath() != paths[1] {
+		t.Fatal("the second editor did not open")
+	}
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
+	runAppCommand(t, app, cmd)
+	if app.activeEditorPath() != paths[0] || app.EditorState.Tabs[paths[1]] != nil || app.EditorState.Tabs[paths[0]] == nil || app.editor.dirtyPromptPath != "" {
+		t.Fatalf("Ctrl+W did not return to the first clean editor: %q", app.activeEditorPath())
+	}
 }
 
 // =============================================================================
@@ -511,50 +507,8 @@ func TestFocusRestoration_MouseClick_RoutesToClickedRegion(t *testing.T) {
 }
 
 // =============================================================================
-// Find/Replace hover & click tests
+// Find/Replace click tests
 // =============================================================================
-
-func TestHoverFindReplace_ToggleHover(t *testing.T) {
-	app := newTestAppForPopupMouse(t)
-	app.find.replace = &popup.FindReplaceState{}
-	app.find.replace.SetQuery("x")
-
-	// Real find/replace frame; Aa/ab/.* toggles resolve via component bounds.
-	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{Width: 44, Height: 7})
-	fw := wm.NewFloatingWindow("find-replace", "", frame, 44, 7,
-		wm.WithDecoration(false),
-		wm.WithFocusable(true),
-	)
-	fw.SetPosition(0, 0)
-	app.overlayHost.Open(ui.OverlayFindReplace, fw, ui.DefaultOverlayPolicy(), nil)
-	defer app.overlayHost.Close(ui.OverlayFindReplace)
-
-	cw := fw.Content.(*ui.ComponentWidget)
-	cw.Host().Resize(44, 7)
-	cw.Host().Layout()
-
-	// Hover the center of each toggle pill at its painted position
-	// (Host screen geometry).
-	hover := func(i, want int) {
-		r, ok := ui.FindReplaceFrameToggleBounds(cw, i)
-		if !ok {
-			t.Fatalf("toggle %d has no bounds", i)
-		}
-		app.hoverFindReplace(r.X+r.W/2, r.Y)
-		if app.find.replace.HoveredToggle != want {
-			t.Fatalf("expected HoveredToggle=%d, got %d", want, app.find.replace.HoveredToggle)
-		}
-	}
-	hover(0, 0)
-	hover(1, 1)
-	hover(2, 2)
-
-	// Hover off the toggles (title row, not a toggle).
-	app.hoverFindReplace(0, 0)
-	if app.find.replace.HoveredToggle != -1 {
-		t.Fatalf("expected HoveredToggle=-1 after hovering away, got %d", app.find.replace.HoveredToggle)
-	}
-}
 
 func TestClickFindReplace_FocusesFindField(t *testing.T) {
 	app := newTestAppForPopupMouse(t)
@@ -630,7 +584,7 @@ func TestClickFindReplace_TogglesCaseSensitive(t *testing.T) {
 	cw.Host().Resize(44, 7)
 	cw.Host().Layout()
 
-	r, ok := ui.FindReplaceFrameToggleBounds(cw, 0)
+	r, ok := ui.FindReplaceActionBounds(cw, "find.toggle-case")
 	if !ok {
 		t.Fatal("Aa toggle has no bounds")
 	}

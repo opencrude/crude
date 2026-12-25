@@ -1,7 +1,6 @@
 package markdownlive
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"sync"
@@ -22,43 +21,25 @@ type ReadPictures struct {
 	headings string
 	cache    *imagepreview.Cache[pictureResult]
 	ready    func()
+	mu       sync.Mutex
+	visible  map[string]*visiblePicture
+	repaint  bool
 }
 
 // NewReadPictures uses the shared bounded image worker and completion path.
 func NewReadPictures(source Pictures, choice string, sized bool, ready func()) *ReadPictures {
-	return &ReadPictures{source: source, headings: headingMode(choice, sized), ready: ready, cache: imagepreview.NewCache(32<<20, func(r pictureResult) int64 {
-		if p := r.picture; p != nil && p.Pixels != nil {
-			b := p.Pixels.Bounds()
-			return int64(b.Dx() * b.Dy() * 8)
-		}
-		return 128
-	})}
+	return &ReadPictures{source: source, headings: headingMode(choice, sized), ready: ready,
+		cache: imagepreview.NewCache(ui.DocumentPictureBudget, pictureBytes)}
 }
 
 // Close cancels outstanding requests for an old shell generation.
 func (p *ReadPictures) Close() {
 	if p != nil {
 		p.cache.Close()
+		p.mu.Lock()
+		p.visible = nil
+		p.mu.Unlock()
 	}
-}
-
-func (p *ReadPictures) lookup(r pictureRequest) pictureResult {
-	if r.kind == kindMath && (p == nil || !nativeGraphics(p.source)) {
-		return mathAsText(r)
-	}
-	if p == nil || p.source == nil {
-		return pictureResult{}
-	}
-	key := r.key()
-	if got, ok, _ := p.cache.Lookup(key); ok {
-		return got
-	}
-	start := p.cache.Start
-	if r.inlineFormula() {
-		start = p.cache.StartInline
-	}
-	start(key, func(ctx context.Context) (pictureResult, error) { return draw(ctx, p.source, r), nil }, p.ready)
-	return pictureResult{pending: true}
 }
 
 // ReadRun retains the source of a styled fragment, independent of wrapping.
@@ -87,7 +68,10 @@ type ReadRow struct {
 type Reader struct {
 	Labels   ui.FileLabels
 	Pictures *ReadPictures
-	Images   func(destination string, cols int) (*ui.Picture, bool)
+	// Layout carries measurements across retries if the caller reparses
+	// the document. Otherwise the parsed document owns them.
+	Layout *ReadLayout
+	Images func(destination string, cols int) (*ui.Picture, bool)
 }
 
 // ReadDocument is parsed Markdown that does not depend on width. Layout
@@ -95,7 +79,12 @@ type Reader struct {
 type ReadDocument struct {
 	src    string
 	blocks []*mdsyntax.Node
+	layout ReadLayout
 }
+
+// Layout returns this document's measurement pass. The projection can retain
+// it across parse-cache eviction while waiting for the last pictures.
+func (d *ReadDocument) Layout() *ReadLayout { return &d.layout }
 
 // ParseRead parses src once for later reads at any width.
 func ParseRead(src string) *ReadDocument {
@@ -147,51 +136,63 @@ func (reader Reader) Read(doc *ReadDocument, width int) (out []ReadRow, used, pe
 		c.headings = pictures.headings
 		c.graphics = nativeGraphics(pictures.source)
 	}
+	var measurements *readMeasurements
 	c.pics = func(req pictureRequest) pictureResult {
 		used = true
 		if req.kind == kindImage && reader.Images != nil {
 			pic, wait := reader.Images(req.source, req.maxCols)
 			return pictureResult{picture: pic, pending: wait}
 		}
-		return pictures.lookup(req)
+		if measurements == nil && pictures != nil {
+			layout := reader.Layout
+			if layout == nil {
+				layout = &doc.layout
+			}
+			measurements = layout.forRead(pictures, src, width)
+		}
+		return pictures.measure(req, measurements)
 	}
 	blocks := doc.blocks
-	block := 0
 	for i, n := range blocks {
-		c.leaves = c.leaves[:0]
 		if n.Kind == mdsyntax.LinkDefinition {
 			continue
 		}
 		if n.Kind == mdsyntax.Heading {
 			used = true
 		}
-		if len(out) > 0 && n.Start > lineAfter(src, blocks[i-1].End) {
-			out = append(out, ReadRow{})
+		if len(c.readRows) > 0 && n.Start > lineAfter(src, blocks[i-1].End) {
+			c.readRows = append(c.readRows, ReadRow{})
 		}
-		clear(rows)
-		rows = rows[:0]
 		c.block(n, nil, nil, style{fg: pal.fg}, &rows)
-		start := len(out)
-		for j := range rows {
-			out = append(out, c.readRow(&rows[j]))
-		}
-		// The rows of this block are read. Release their cells for the
-		// next block, and drop the strings and pictures they hold.
-		clear(c.cells)
-		c.cells = c.cells[:0]
-		for _, leaf := range c.leaves {
-			sub := out[start+leaf.start : start+leaf.end]
-			mapReadSource(src, leaf.node, block, sub)
-			block++
+		if len(rows) != 0 {
+			c.finishRead(nil, &rows, 0) // trailing container rows
 		}
 	}
-	return out, used, c.pending
+	return c.readRows, used, c.pending
+}
+
+// A list or quote can contain thousands of paragraphs. As soon as one
+// leaf is complete, publish its runs and reuse its cells. Gaps and other
+// container rows before it have no copy source of their own.
+func (c *layoutCtx) finishRead(n *mdsyntax.Node, rows *[]row, start int) {
+	first := len(c.readRows) + start
+	for i := range *rows {
+		c.readRows = append(c.readRows, c.readRow(&(*rows)[i]))
+	}
+	if n != nil {
+		mapReadSource(c.src, n, c.readBlock, c.readRows[first:])
+		c.readBlock++
+	}
+	clear(*rows)
+	*rows = (*rows)[:0]
+	clear(c.cells)
+	c.cells = c.cells[:0]
 }
 
 // FormulaRows renders one MIME formula, not a document. In particular,
 // never parse the contents of a kernel's text/latex as Markdown. An empty
 // result lets the MIME owner choose its text fallback.
-func (p *ReadPictures) FormulaRows(source string, width int, typst bool) ([]ReadRow, bool) {
+func (p *ReadPictures) FormulaRows(source string, width int, typst bool, layout *ReadLayout) ([]ReadRow, bool) {
 	if p == nil || !nativeGraphics(p.source) || width <= 0 {
 		return nil, false
 	}
@@ -200,7 +201,8 @@ func (p *ReadPictures) FormulaRows(source string, width int, typst bool) ([]Read
 		kind = kindTypst
 	}
 	room := min(width, 255)
-	got := p.lookup(pictureRequest{kind: kind, source: source, display: true, maxCols: room, maxRows: 16})
+	got := p.measure(pictureRequest{kind: kind, source: source, display: true, maxCols: room, maxRows: 16},
+		layout.forRead(p, source, width))
 	if got.pending {
 		got.picture = waitingPicture(kind, source, room, 16)
 	}
@@ -282,11 +284,13 @@ func (c *layoutCtx) readRow(r *row) ReadRow {
 	// buffer does not grow again for each run.
 	text := c.runText[:0]
 	defer func() { c.runText = text[:0] }()
+	var local [8]ReadRun
+	runs := local[:0]
 	var run ReadRun
 	flush := func() {
 		if len(text) != 0 {
 			run.Text = string(text)
-			out.Runs = append(out.Runs, run)
+			runs = append(runs, run)
 			text = text[:0]
 		}
 	}
@@ -356,15 +360,17 @@ func (c *layoutCtx) readRow(r *row) ReadRow {
 	}
 	flush()
 	if col < c.width && r.heading == nil {
-		out.Runs = append(out.Runs, ReadRun{Text: strings.Repeat(" ", c.width-col), BG: r.fill, Copy: rendering.CopyRange{Start: -1}})
+		runs = append(runs, ReadRun{Text: strings.Repeat(" ", c.width-col), BG: r.fill, Copy: rendering.CopyRange{Start: -1}})
 	}
+	out.Runs = slices.Clone(runs)
 	return out
 }
 
 // Consume source spans in document order. In a table wrapped cells can
 // interleave and the first logical column can be the rightmost one.
 func mapReadSource(src string, n *mdsyntax.Node, block int, rows []ReadRow) {
-	var runs []*ReadRun
+	var local [8]*ReadRun
+	runs := local[:0]
 	for i := range rows {
 		rows[i].Table = n.Kind == mdsyntax.Table
 		for j := range rows[i].Runs {
@@ -433,11 +439,6 @@ func mapReadSource(src string, n *mdsyntax.Node, block int, rows []ReadRow) {
 		run.Copy = prior
 	}
 	source.Value = semantic.String()
-}
-
-type readLeaf struct {
-	node       *mdsyntax.Node
-	start, end int
 }
 
 // A container's first phrase decides the marker side even when other items

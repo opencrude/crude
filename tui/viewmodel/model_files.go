@@ -328,9 +328,10 @@ func (p *panesFeature) dragView(id window.TabID) ui.ComponentID {
 }
 
 // sceneRightPress gives a right press on a 3D or PDF view to the view: a
-// right drag moves the model or the pages, so the press opens no context menu
-// there. A press on the view's toolbar, or on any other content, keeps its
-// menu. It reports whether the view took the press.
+// right drag moves the model or the pages. A release where the press was opens
+// the context menu instead (panesFeature.menuPress). A press on the view's
+// toolbar, or on any other content, opens its menu at once. It reports whether
+// the view took the press.
 func (m *App) sceneRightPress(msg tea.MouseClickMsg) (tea.Cmd, bool) {
 	if m.panes.layout == nil || m.Win == nil || m.rootHost == nil {
 		return nil, false

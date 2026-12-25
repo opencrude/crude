@@ -73,8 +73,8 @@ func (z *ProjectFileReplacement) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *ProjectSearchMatch) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 13
-	o = append(o, 0x9d)
+	// array header, size 14
+	o = append(o, 0x9e)
 	o = msgp.AppendString(o, z.Path)
 	o = msgp.AppendString(o, z.RelativePath)
 	o = msgp.AppendInt(o, z.Line)
@@ -82,6 +82,7 @@ func (z *ProjectSearchMatch) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendInt(o, z.Column)
 	o = msgp.AppendInt(o, z.EndColumn)
 	o = msgp.AppendString(o, z.LineText)
+	o = msgp.AppendString(o, z.MultilineDigest)
 	o = msgp.AppendBool(o, z.NameOnly)
 	o = msgp.AppendBool(o, z.NameMatched)
 	o = msgp.AppendBool(o, z.FuzzyOnly)
@@ -117,8 +118,8 @@ func (z *ProjectSearchMatch) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 13 {
-		err = msgp.ArrayError{Wanted: 13, Got: zb0001}
+	if zb0001 != 14 {
+		err = msgp.ArrayError{Wanted: 14, Got: zb0001}
 		return
 	}
 	z.Path, bts, err = msgp.ReadStringBytes(bts)
@@ -154,6 +155,11 @@ func (z *ProjectSearchMatch) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.LineText, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "LineText")
+		return
+	}
+	z.MultilineDigest, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "MultilineDigest")
 		return
 	}
 	z.NameOnly, bts, err = msgp.ReadBoolBytes(bts)
@@ -236,7 +242,7 @@ func (z *ProjectSearchMatch) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *ProjectSearchMatch) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.RelativePath) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.LineText) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.ArrayHeaderSize + (len(z.PathMatches) * (msgp.IntSize)) + msgp.ArrayHeaderSize + (len(z.TextMatches) * (msgp.IntSize)) + msgp.IntSize
+	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.RelativePath) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.LineText) + msgp.StringPrefixSize + len(z.MultilineDigest) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.ArrayHeaderSize + (len(z.PathMatches) * (msgp.IntSize)) + msgp.ArrayHeaderSize + (len(z.TextMatches) * (msgp.IntSize)) + msgp.IntSize
 	return
 }
 

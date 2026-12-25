@@ -443,10 +443,12 @@ func (v *View) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	if msg.Code == tea.KeyEsc {
 		return v.EndEdit(), nil
 	}
-	if motionKeys[msg.String()] {
+	key := msg.String()
+	motion := motionKeys[key]
+	if motion {
 		v.CancelLanding()
 	}
-	if motionKeys[msg.String()] || msg.Text != "" || msg.Code == tea.KeyEnter || msg.Code == tea.KeyBackspace || msg.Code == tea.KeyDelete {
+	if motion || msg.Text != "" || msg.Code == tea.KeyEnter || msg.Code == tea.KeyBackspace || msg.Code == tea.KeyDelete {
 		v.editing = true
 	}
 	if v.formatKey(msg) {
@@ -454,7 +456,6 @@ func (v *View) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	v.prepare()
 	anchor, caret := v.ed.CaretOffsets()
-	key := msg.String()
 	extend := false
 	if rest, ok := strings.CutPrefix(key, "shift+"); ok && motionKeys[rest] {
 		extend, key = true, rest
@@ -473,7 +474,7 @@ func (v *View) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 			return true, nil
 		}
 	}
-	if !extend && motionKeys[key] {
+	if !extend && motion {
 		anchor = caret
 	}
 	switch key {
@@ -533,15 +534,11 @@ func (v *View) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	onBar := ctx.LocalX >= v.Bounds().W-ui.ScrollbarWidth
 	switch evt.Kind {
 	case ui.EventMouseWheel:
-		step := 3
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			v.scroll(-step)
-		case tea.MouseWheelDown:
-			v.scroll(step)
-		default:
+		delta := evt.WheelDelta()
+		if delta == 0 {
 			return ui.EventResult{}
 		}
+		v.scroll(delta)
 		return paint
 	case ui.EventMouseClick:
 		m := evt.MouseClick

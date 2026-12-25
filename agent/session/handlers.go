@@ -103,7 +103,7 @@ func (s *Session) AppendSubAgentHistoryStatus(agentID, eventID string, status co
 	if err != nil {
 		return true, err
 	}
-	defer childDB.Close()
+	defer sessiondb.Close(childDB)
 	rows, err := sessiondb.LoadMessagesWithMeta(childDB)
 	if err != nil {
 		return true, err
@@ -202,6 +202,19 @@ func (s *Session) saveSettingsLocked(tuiSettings setting.Settings) error {
 		return fmt.Errorf("select a usable root agent: %w", err)
 	}
 	mainCat := newCfg.ActiveDefaultCategory()
+	for key, override := range overrides {
+		if override.PersistentFor == "" || override.PersistentFor == s.sessionOverrides[key].PersistentFor {
+			continue
+		}
+		root := CategoryDefault
+		if newCfg.SelectedAgent != "" {
+			root = "root/" + newCfg.SelectedAgent
+		}
+		a, err := newCfg.resolveAccount(mainCat.AccountID)
+		if key != root || err != nil || !provider.IsCodexAccount(a) || override.PersistentFor != provider.PersistentRoute(mainCat.AccountID, mainCat.Model) || !provider.CachedTierRoster(a)[mainCat.Model].Persistent {
+			return errors.New("refresh the model list and select a model that supports Persistent mode")
+		}
+	}
 	configuredProvider, err := newCfg.providerForCategory(mainCat)
 	if err != nil && (oldMain.AccountID != mainCat.AccountID || oldMain.Model != mainCat.Model) {
 		return fmt.Errorf("invalid provider connection: %w", err)
@@ -286,7 +299,7 @@ func settingsToSessionOverrides(settings setting.Settings) map[string]sessiondb.
 	overrides := make(map[string]sessiondb.AgentSettingOverride)
 	for category, cfg := range settings.SessionOverrides {
 		overrides[category] = sessiondb.AgentSettingOverride{
-			AccountID: cfg.AccountID, Model: cfg.Model, ThinkingEffort: cfg.ThinkingEffort,
+			AccountID: cfg.AccountID, Model: cfg.Model, ThinkingEffort: cfg.ThinkingEffort, PersistentFor: cfg.PersistentFor,
 			ContextCompactionPercent: cloneIntPtr(cfg.ContextCompactionPercent), Inherit: cfg.Inherit,
 			ContextRetentionTokens: cloneIntPtr(cfg.ContextRetentionTokens), ServiceTier: cfg.ServiceTier,
 			AllowedTools: slices.Clone(cfg.AllowedTools), DeniedTools: slices.Clone(cfg.DeniedTools), SkillModes: maps.Clone(cfg.SkillModes),
@@ -300,6 +313,7 @@ func configWithSessionOverrides(base *Config, overrides map[string]sessiondb.Age
 		base = &Config{}
 	}
 	cfg := copyConfig(base)
+	cfg.persistentFor = overrides[CategoryDefault].PersistentFor
 	// Capture the live workspace main-agent category so categories marked
 	// Inherit="workspace" can resolve through it at read time.
 	cfg.workspaceMain = workspaceMainCategory(base)
@@ -493,7 +507,7 @@ func (s *Session) sessionOverridesSnapshotLocked() map[string]setting.Category {
 	for category, override := range s.sessionOverrides {
 		out[category] = setting.Category{
 			AccountID: override.AccountID, Model: override.Model,
-			ThinkingEffort:           override.ThinkingEffort,
+			ThinkingEffort: override.ThinkingEffort, PersistentFor: override.PersistentFor,
 			Inherit:                  override.Inherit,
 			ContextCompactionPercent: cloneIntPtr(override.ContextCompactionPercent),
 			ContextRetentionTokens:   cloneIntPtr(override.ContextRetentionTokens),

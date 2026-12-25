@@ -85,3 +85,18 @@ func TestFailedRecoveryMovesTheExistingRowBeforePendingInput(t *testing.T) {
 		t.Fatal("repeated failure receipt moved or duplicated the row")
 	}
 }
+
+// A mirror knows what the agent was asked to do, as its owner does.
+func TestInstallDeltaKeepsTheBrief(t *testing.T) {
+	owner := New()
+	owner.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: "ready"})
+	owner.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Fix the login\nand test it"})
+	owner.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Then the logout"})
+	mirror := New()
+	if err := mirror.InstallDelta(owner.ChangesSince(0)); err != nil {
+		t.Fatal(err)
+	}
+	if got := mirror.Brief(); got != "Fix the login" || got != owner.Brief() {
+		t.Fatalf("the mirror says %q and its owner %q", got, owner.Brief())
+	}
+}

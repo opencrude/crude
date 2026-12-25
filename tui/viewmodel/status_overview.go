@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +18,6 @@ import (
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/panelchrome"
-	"crude/tui/screens/pdfview"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/shellheader"
@@ -160,10 +160,16 @@ func (m *App) configureFooterScreen() {
 		// footer on inactive dock controls while hiding its cancel instruction.
 		right = nil
 	}
-	if progress || m.workspaces.remoteSwitchStatus() != "" {
-		dock = nil // the status needs the strip
+	if (progress || m.workspaces.remoteSwitchStatus() != "") && !m.phoneSideways() {
+		dock = nil // the status needs the strip; a rail has no row for it
 	}
-	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Dock: dock, Progress: progress, Phone: m.phoneChrome(),
+	if dock != nil && m.phoneChrome() {
+		// A phone shows notices on a snackbar, not in a row of its tab bar.
+		left = nil
+	}
+	m.syncSnackbar()
+	m.syncPickBar()
+	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Dock: dock, Progress: progress && !m.phoneSideways(), Phone: m.phoneChrome(), Rail: m.phoneSideways(),
 		ReserveGuidance: m.panelShown(termdock.PanelProblems)}) || progress {
 		m.rootHost.MarkComponentPaint(m.footerScreen.ID())
 	}
@@ -266,6 +272,8 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 			action = "editor-position"
 		case strings.HasPrefix(target, "terminal:"):
 			action = "terminal-controls"
+		case m.activePDFView() != nil || m.activeLargeView() != nil:
+			action = "viewer-position"
 		}
 		if context != "" {
 			segments = append(segments, shellheader.Segment{Text: context, Role: ui.ColorMuted, Action: action, TargetID: target, Priority: 1})
@@ -429,13 +437,8 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 	if screen := m.mainTerminalOwnsKeys(); screen != nil {
 		return m.terminalHeaderContext(screen.TermID())
 	}
-	if img := m.activeImageView(); img != nil {
-		return img.Status(), "", m.Win.ActiveTab().Title
-	}
-	// PDF and scene status belongs to the pane, including split and floating
-	// views. Keep the target but do not repeat it above the file tab.
-	if m.activeSceneView() != nil || m.activePDFView() != nil {
-		return "", "", m.Win.ActiveTab().Title
+	if viewer := m.activeViewer(); viewer != nil {
+		return viewer.Status(), "", "viewer:" + m.Win.ActiveTab().Title
 	}
 	if path := m.EditorState.ActiveView; path != "" && m.EditorState.Editor != nil {
 		ed := m.EditorState.Editor
@@ -457,6 +460,54 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 		return "", "", "agent:" + id
 	}
 	return "", "", ""
+}
+
+// documentViewer is a file tab that shows more than text. Its pane keeps the
+// tools and the content: the header has its status and the footer its notices,
+// as they do for a text file.
+type documentViewer interface {
+	Status() string
+	Notice() (text string, attention bool)
+}
+
+func (m *App) activeViewer() documentViewer {
+	if v := m.activePDFView(); v != nil {
+		return v
+	}
+	if v := m.activeLargeView(); v != nil {
+		return v
+	}
+	if v := m.activeSceneView(); v != nil {
+		return v
+	}
+	if v := m.activeImageView(); v != nil {
+		return v
+	}
+	return nil
+}
+
+// activeViewerTools returns the tool strip of the file viewer the main area
+// shows, or nil for a text file or another tab.
+func (m *App) activeViewerTools() *panelchrome.ViewerStrip {
+	if v := m.activeMarkdown(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activeNotebook(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activePDFView(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activeLargeView(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activeSceneView(); v != nil {
+		return v.Tools()
+	}
+	if v := m.activeImageView(); v != nil {
+		return v.Tools()
+	}
+	return nil
 }
 
 func (m *App) terminalHeaderContext(id string) (context, metrics, target string) {
@@ -501,14 +552,7 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 		problemRole = ui.ColorError
 	}
 
-	unread := 0
-	if m.ws.Status() != nil {
-		unread = m.ws.Status().UnreadCount()
-	}
-	workspaceText := "Workspace"
-	if unread > 0 {
-		workspaceText = fmt.Sprintf("Workspace (%d)", unread)
-	}
+	unread, running := m.workspaceCounts()
 	terminalCount := 0
 	if manager := m.termMgr(); manager != nil {
 		terminalCount = len(manager.List())
@@ -540,9 +584,16 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	} else if working > 0 {
 		workspaceHue = ui.ColorAccent2
 	}
-	// Sized for the fixed pills, the Performance pill and Workspace: the
-	// footer is built every frame, so an append must not reallocate.
-	segments := append(make([]shellfooter.Segment, 0, 5), []shellfooter.Segment{
+	// Five destinations and the Workspace counts that are not zero. Every
+	// frame builds this list, so it reserves no unused segment.
+	servers := len(m.capabilities.activity.servers)
+	size := 5
+	for _, count := range [...]int{unread, running, servers} {
+		if count != 0 {
+			size++
+		}
+	}
+	segments := append(make([]shellfooter.Segment, 0, size), []shellfooter.Segment{
 		{Text: problemText, Icon: problemIcon, FillRole: problemRole, Attention: problemAttention, Pill: true, Active: active == termdock.PanelProblems, Action: "problems", Priority: 1},
 		{Text: terminalText, Icon: terminalIcon, FillRole: mapBool(terminalCount > 0, ui.ColorSuccess, ui.ColorDiffHunk), Attention: terminalCount > 0, Pill: true, Active: active == termdock.PanelTerminal, Action: "terminals", Priority: 1},
 		{Text: "Git", Icon: gitIcon, FillRole: ui.ColorStatusGit, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
@@ -550,7 +601,33 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	performance := m.performanceFooterSegment(active)
 	performance.Icon = performanceIcon
 	segments = append(segments, performance)
-	return append(segments, shellfooter.Segment{Text: workspaceText, Icon: workspaceIcon, FillRole: workspaceHue, Attention: unread > 0 || needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace", Priority: 0})
+	workspace := shellfooter.Segment{Text: "Workspace", Icon: workspaceIcon, FillRole: workspaceHue,
+		Attention: unread > 0 || running > 0 || needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace"}
+	segments = append(segments, workspace)
+	// The counts share Workspace's fill but each opens its own page. Keep
+	// the full labels for accessibility, plain terminals and the More menu.
+	indicator := func(count int, label, icon, action string, priority int) {
+		if count == 0 {
+			return
+		}
+		value := strconv.Itoa(count)
+		text := label + " " + value
+		var compact string
+		switch {
+		case icon == "@":
+			compact = icon + value
+		case !nerd && m.compactShell():
+			icon = label[:1]
+		case !nerd:
+			icon = ""
+		}
+		segments = append(segments, shellfooter.Segment{Text: text, Icon: icon, Indicator: value, Compact: compact, FillRole: workspaceHue, Attention: true,
+			Pill: true, Active: workspace.Active, Action: action, Priority: priority})
+	}
+	indicator(unread, "Notices", "\uf0f3", "workspace.notices", -3)
+	indicator(running, "Jobs", "\uf0ae", "workspace.jobs", -4)
+	indicator(servers, "MCP servers", "@", "workspace.tools", -2)
+	return segments
 }
 
 // footerHelpSegments is the footer's guidance group: unread Notices when
@@ -561,6 +638,16 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 	// An update the user can act on leads the guidance group.
 	if update, ok := m.updateFooterSegment(); ok {
 		segments = append(segments, update)
+	}
+	// The document that the user works in answers first.
+	if viewer := m.activeViewer(); viewer != nil && m.focusTarget() == FocusInput && m.focusedPopup() == nil && !m.terminalOwnsKeys() {
+		if text, attention := viewer.Notice(); text != "" {
+			role := ui.ColorMuted
+			if attention {
+				role = ui.ColorWarning
+			}
+			return append(segments, shellfooter.Segment{Text: text, Role: role, Priority: 0})
+		}
 	}
 	// A completed action takes precedence over instructions for doing it.
 	// This also gives a notice first claim on the narrow left rail.
@@ -590,6 +677,9 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 		}
 		segments = append(segments, shellfooter.Segment{Text: strings.TrimSuffix(status.Text, ":"), Role: role, Action: problemsChecksAction, Priority: 0})
 		return segments
+	}
+	if note, ok := m.guestFooter(); ok {
+		return append(segments, note)
 	}
 	if len(segments) == 0 {
 		if hint := m.settingsFooterHint(); hint.Text != "" && m.keyHintsShown() {
@@ -708,8 +798,8 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 	if m.activeSceneView() != nil && m.focusTarget() == FocusInput {
 		return modelViewerHelpSegments()
 	}
-	if m.activePDFView() != nil && m.focusTarget() == FocusInput {
-		return pdfview.HelpSegments()
+	if pdf := m.activePDFView(); pdf != nil && m.focusTarget() == FocusInput {
+		return pdf.HelpSegments()
 	}
 	if m.activeLargeView() != nil && m.focusTarget() == FocusInput {
 		return largeHelpSegments()
@@ -870,9 +960,6 @@ func (m *App) statusNotificationItems() []statusoverview.Item {
 			Actions:        actions,
 		})
 	}
-	if len(items) == 0 {
-		return []statusoverview.Item{{ID: "notices-empty", Label: "No notices", Header: true}}
-	}
 	return items
 }
 
@@ -915,6 +1002,9 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 			for _, entry := range m.composer.history.Entries() {
 				if entry.ID == strings.TrimPrefix(action, "prompt:restore:") {
 					m.overlayHost.Close(ui.OverlayPromptHistory)
+					if m.phoneChrome() {
+						m.showPhoneMain() // the history can open over a list
+					}
 					return m.recallPrompt(m.composer.input.RecallPrompt(entry))
 				}
 			}
@@ -981,6 +1071,78 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		m.terminals.dock.ClosePanel()
 		m.setTermDockFocused(false)
 	}
+	return nil
+}
+
+const noticeOverlay ui.OverlayID = "notice"
+
+// openStatusItem answers a tap on a phone's row. A prompt goes to the
+// composer, as in every history. A notice opens as a sheet with its whole
+// text and its commands.
+func (m *App) openStatusItem(msg statusoverview.OpenMsg) tea.Cmd {
+	item := msg.Item
+	if msg.Target != m.hub.notices || m.ws == nil {
+		return m.handleStatusOverviewNavigate(statusoverview.NavigateMsg{Item: item, Action: item.PrimaryAction})
+	}
+	records := m.ws.Status().Notifications(false)
+	index := slices.IndexFunc(records, func(n statuscenter.NotificationRecord) bool { return n.ID == item.NotificationID })
+	if index < 0 {
+		return nil
+	}
+	notice := records[index]
+	m.ws.Status().MarkRead(notice.ID, true)
+	m.syncStatusOverview()
+	type command struct{ label, action string }
+	var commands []command
+	if item.PrimaryEnabled {
+		commands = append(commands, command{item.PrimaryLabel, item.PrimaryAction})
+	}
+	for _, action := range item.Actions {
+		if action.Enabled {
+			commands = append(commands, command{action.Label, action.ID})
+		}
+	}
+	commands = append(commands, command{"Dismiss", statusoverview.Dismiss}, command{"Close", ui.ConfirmActionCancel})
+	buttons := make([]ui.ConfirmButtonSpec, len(commands))
+	for i, c := range commands {
+		buttons[i] = ui.ConfirmButtonSpec{Label: c.label, ActionID: c.action}
+	}
+	if item.PrimaryEnabled {
+		buttons[0].ActionID = ui.ConfirmActionSave // the primary button, whatever the severity
+	}
+	source := notice.Source
+	if source == entryNoticeSource {
+		source = "Workspace"
+	}
+	facts := []string{source, notice.UpdatedAt.Format("Jan 2 15:04")}
+	if notice.Occurrences > 1 {
+		facts = append(facts, fmt.Sprintf("%d times", notice.Occurrences))
+	}
+	text := []string{notice.Detail, item.DisabledReason, strings.Join(facts, " · ")}
+	severity := ui.ConfirmPromptInfo
+	switch notice.Severity {
+	case statuscenter.SeverityWarning:
+		severity = ui.ConfirmPromptWarning
+	case statuscenter.SeverityError, statuscenter.SeverityCritical:
+		severity = ui.ConfirmPromptDanger
+	}
+	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: "Notice", Question: notice.Summary,
+		Detail: strings.Join(slices.DeleteFunc(text, func(s string) bool { return strings.TrimSpace(s) == "" }), "\n\n"),
+		Width:  min(72, max(24, m.width-4)), Severity: severity, Buttons: buttons, FocusedIndex: len(buttons) - 1})
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
+	m.openOneShotConfirm(noticeOverlay, frame, func(index int) tea.Cmd {
+		if m.ws != owner || m.workspaces.switchGen.Load() != generation || index >= len(commands) {
+			return nil
+		}
+		switch action := commands[index].action; action {
+		case ui.ConfirmActionCancel:
+			return nil
+		case statusoverview.Dismiss:
+			return m.applyStatusSelection(m.hub.notices, []statusoverview.Item{item}, action)
+		default:
+			return m.handleStatusOverviewNavigate(statusoverview.NavigateMsg{Item: item, Action: action})
+		}
+	})
 	return nil
 }
 

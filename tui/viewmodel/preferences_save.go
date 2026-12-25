@@ -100,7 +100,7 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) tea.Cmd {
 	m.applyGitRepositoryMappings(effective.Git.Excluded)
 	m.applyEditorSettings(effective.Editor)
 	m.applySuggestionSettings(effective.Prediction)
-	m.applyTextDirectionSettings(effective)
+	m.applyReadingSettings(effective)
 	m.runDetachedAsyncCmd(m.applyTreeHiddenSetting())
 	m.refreshAllSessionSettingsProjections()
 	if message.result.RefreshErr != nil && m.Feedback != nil {

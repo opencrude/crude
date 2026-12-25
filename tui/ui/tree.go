@@ -65,7 +65,18 @@ type Tree struct {
 	useRows          bool
 	selectionCleared bool
 	surfaceRole      SemanticColor
+	// pitch is the rows one item takes (SetPitch); 0 and 1 mean one.
+	pitch int
+	wheel WheelRest
 }
+
+// SetPitch gives every item rows rows, one touch target on a phone. The
+// row painter draws the item's line on the middle row; scrolling, hit
+// testing and the viewport count items.
+func (t *Tree) SetPitch(rows int) { t.pitch = max(1, rows) }
+
+// Pitch reports the rows one item takes.
+func (t *Tree) Pitch() int { return max(1, t.pitch) }
 
 // NewTree creates a tree control.
 func NewTree(id ComponentID, tokens *TokenSet) *Tree {
@@ -219,7 +230,7 @@ func (t *Tree) Layout(_ LayoutContext, r Rect) {
 	if t.breadcrumb != "" && vp > 0 {
 		vp--
 	}
-	t.scroll.SetViewport(max(1, vp))
+	t.scroll.SetViewport(max(1, vp/t.Pitch()))
 	t.scroll.EnsureVisible(t.sel.Index())
 }
 
@@ -243,11 +254,12 @@ func (t *Tree) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
 	}
 
 	start := t.scroll.Offset()
-	visH := r.H - contentY
+	pitch := t.Pitch()
+	visH := (r.H - contentY) / pitch
 	n := t.count()
 	end := min(n, start+visH)
 	for i := start; i < end; i++ {
-		rowY := contentY + (i - start)
+		rowY := contentY + (i-start)*pitch + pitch/2
 		cursor := ctx.Focused && (i == t.sel.Index() || (t.useRows && t.rows[i].Cursor))
 		hovered := i == t.hoverIdx || (t.useRows && t.rows[i].Hovered)
 		if t.useRows {
@@ -419,12 +431,7 @@ func (t *Tree) Handle(ctx EventContext, evt Event) EventResult {
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		}
 	case EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			t.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			t.scroll.ScrollBy(3)
-		}
+		t.scroll.ScrollBy(t.wheel.Items(evt, t.Pitch()))
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	case EventMouseMotion:
 		idx := t.rowAt(ctx.LocalY)
@@ -459,7 +466,7 @@ func (t *Tree) rowAt(localY int) int {
 	if localY < 0 {
 		return -1
 	}
-	idx := t.scroll.Offset() + localY
+	idx := t.scroll.Offset() + localY/t.Pitch()
 	if idx < 0 || idx >= t.count() {
 		return -1
 	}

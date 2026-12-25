@@ -2,6 +2,7 @@ package chatprojection
 
 import (
 	"image"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -267,5 +268,50 @@ func TestReaderResizeKeepsMixedDirectionLinkAndCopySource(t *testing.T) {
 	}
 	if copied := CopySelection([]MessageRow{message}, 0, 0, len(rows), 0); copied != text {
 		t.Fatalf("copy after resize = %q, want %q", copied, text)
+	}
+}
+
+func TestMultilineReaderReflow(t *testing.T) {
+	text := strings.TrimSpace(strings.Repeat("שלום עולם\n", 128))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	rows := ReflowReaderRows(TextRows(text, 20, nil), 4)
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 3<<20 {
+		t.Errorf("allocated %d bytes for %d bytes of RTL text", used, len(text))
+	}
+	m := MessageRow{Lines: make([]string, len(rows)), Native: rows}
+	if len(rows) != 256 || !ArrangedLine(rows[255], 4).RTL() || CopySelection([]MessageRow{m}, 0, 0, len(rows), 0) != text {
+		t.Fatal("lost reading order or source on resize")
+	}
+}
+
+func BenchmarkMultilineReaderReflow(b *testing.B) {
+	text := strings.TrimSpace(strings.Repeat("שלום עולם\n", 128))
+	b.ReportAllocs()
+	for b.Loop() {
+		ReflowReaderRows(TextRows(text, 20, nil), 4)
+	}
+}
+
+func BenchmarkNarrowStyledReflow(b *testing.B) {
+	line := BridgeAnsiLine(strings.Repeat("\x1b[1mx\x1b[0my", 2048), nil)
+	b.ReportAllocs()
+	for b.Loop() {
+		ReflowReaderRows([]PaintLine{line}, 1)
+	}
+}
+
+func BenchmarkReaderFittingLines(b *testing.B) {
+	lines := make([]PaintLine, 500)
+	for i := range lines {
+		lines[i].Spans = []RowSpan{{Text: "No wrapping needed."}}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		rows, cut := ReflowReaderWindow(lines, 80, 1000, true)
+		if cut || len(rows) != len(lines) {
+			b.Fatal("lost rows")
+		}
 	}
 }

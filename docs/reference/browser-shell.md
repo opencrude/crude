@@ -45,14 +45,17 @@ Font 3 Regular and Bold; it fails when an icon is missing from the source.
 
 ## Endpoint
 
-Turn it on in **Settings → Network → Remote access**. The listener is
-`127.0.0.1:7340` by default and serves plain HTTP. For a trusted LAN, choose
-**Listen on → All interfaces** before turning access on. This exposes the
-listener on every network interface. For a single interface, enter its IP
-and port instead. Turn access off before changing interfaces on the same
-port. **Access** shows the host identity. Open **Advanced** for a proxy
-and reconnect time. **HTTPS** offers system certificates, PEM files and
-Automatic. **Paired devices** lists the devices that can connect.
+**Pair a device** turns it on: when no other device can reach this computer
+yet, it asks **Let other devices connect?** first, and **Allow** saves
+**Remote access** on and **Reachable from → Your network** in one change.
+The same settings are in **Settings → Network → Remote access**. The listener
+is `127.0.0.1:7340` by default and serves plain HTTP; **Your network** listens
+on every network interface. For a single interface, enter its IP and port
+instead. The core moves a port from one interface to another by itself: it
+releases the old socket, and takes it back when the new one or the save fails.
+Open **Advanced** for a proxy and reconnect time. **HTTPS** offers system
+certificates, PEM files and Automatic. **Paired devices** lists the devices
+that can connect.
 
 For direct network access, Automatic creates and renews a self-signed
 certificate for the advertised address. No system utility, administrator
@@ -65,7 +68,7 @@ The host identity below is a different value: it authenticates the link.
 
 | Setting | Effect |
 |---|---|
-| Listen on | Host and port of the socket. A wildcard host listens on every interface. |
+| Reachable from | Host and port of the socket. A wildcard host listens on every interface. |
 | Public address | The `https://` or `http://` address that devices open, for example the Tailscale name. It pins the `Host` header (a request for another name gets 421), it is the extra WebSocket origin, and its path becomes the prefix that the endpoint strips. |
 | Certificate and key files | Choose both files in the file picker, then choose **Use files**. A renewed certificate on disk applies to the next connection; a broken renewal keeps the last good one. |
 | Reconnect time | How long a hosted shell waits for its device to come back (default 900 seconds). |
@@ -112,36 +115,42 @@ Set the public address to `https://example.org/crude`.
 
 ## Pairing
 
-1. On the computer, select **Pair a device** at the bottom of **Settings →
-   Network → Remote access → Access**. The pairing page shows the time left
-   in the five-minute window. **Copy link** copies the same address and host
-   pin as the QR code (`<public address>/#pair=<fingerprint>`). The window
-   expires, not the host identity. Back returns to Access. **Resume pairing**
-   does not extend the window. **Stop pairing** closes it immediately.
-   The comparison replaces the code when a device requests access.
-2. On the device, open the link. Before you select **Pair**, the browser
-   shows the grouped host identity from the link and its four emoji on the
-   next line. Select **Pair** to start the handshake. A paired browser can
-   reconnect at the plain address. An unpaired browser at that address
-   explains where to get the QR code and link. Open the full link in the
-   same tab, or select **Pair manually** to see the identity during the
-   handshake. A damaged link never starts an unpinned pairing.
-3. Check the grouped host identity on both screens. Four emoji below it help
-   you recognize the host. They do not authenticate it. Compare all seven
-   emoji in the separate **Pairing code** in order.
-   The device answers on its screen; the owner accepts or refuses the named
-   request on the computer. Either "no" cancels.
+Pairing takes one tap on the device and one answer on the computer.
+
+1. On the computer, open **Remotes → Pair a device** (or **Settings → Network
+   → Remote access → Pair a device**) and scan the code with the phone. **Copy
+   link** copies the same address and host pin as the code
+   (`<public address>/#pair=<fingerprint>`). The window stays open for five
+   minutes. It expires, not the host identity.
+2. The phone asks **Pair this phone?** Tap **Pair**. The page then shows four
+   pictures and waits. The link proved the computer, so the phone asks nothing
+   more.
+3. The computer asks **Pair Android Chrome?** and shows its four pictures.
+   **They match** admits the device. **They don't match** refuses it.
 4. The core saves the device and the page saves its identity. The window
    admits one device and then closes.
 
-A device opened with a pairing link pins that fingerprint: the handshake
-stops if the core's identity is another one. Without a link, the emoji check
-is what proves that no one is in the middle. Later connections pin the core identity that pairing saved; a changed
-identity stops the page with a warning and never pairs again on its own.
+The name of the device, the host identity and the certificate are in
+**Details**, closed, on both screens. They are for a person who wants to check
+more. The host's own four emoji help to recognize it and do not authenticate it.
 
-The seven pairing emoji come from both nonces, both key shares and both identities, fixed
-by a commitment that the device sends before it sees the core's values. An
-attacker in the middle gets one guess in 2^42 for each pairing attempt.
+A device opened with a pairing link pins that fingerprint: the handshake checks
+the core's identity and signature against it before the pictures show, and stops
+if the core is another one. A device at the plain address first gets the way to
+the code. **Pair without the code** compares the pictures on both screens: then
+that check is what proves that no one is in the middle. A damaged link never
+starts an unpinned pairing. Later connections pin the core identity that pairing
+saved; a changed identity stops the page with a warning and never pairs again on
+its own.
+
+The owner can take the whole window to answer. The core reads the link all that
+time (`Link.readAhead`): a WebSocket sees a pong, and the peer's close, only
+during a read. So a phone that waits stays connected, and a phone that leaves
+takes its question off the computer's screen.
+
+The four pairing emoji come from both nonces, both key shares and both identities,
+fixed by a commitment that the device sends before it sees the core's values.
+`core/remotelink` defines the code length and symbol table.
 Refusals are typed: `unknown_device`, `pairing_closed`, `pairing_refused`,
 `version` and `busy`.
 
@@ -218,7 +227,11 @@ Each frame is a kind byte, a uvarint length and at most 32 KiB of payload.
 | Output 16 | shell → browser | terminal output |
 | Notify 17, Withdraw 18 | shell → browser | desktop notifications |
 | Close 19 | core → browser | reason and message |
-| Keyboard 20 | shell → browser | 1 shows the on-screen keyboard, 0 hides it: the focus moved into or out of text |
+| Keyboard 20 | shell → browser | the on-screen keyboard for the focus: 0 none, 1 prose, 2 code or a terminal (with the key bar), 3 a number |
+| PickFiles 21 | shell → browser | the zero-based cell of the composer that asked: open the device's file chooser and offer the chosen files there |
+
+The core relays every shell → browser kind above to the attached viewer
+(`relayOutput`); a kind it does not relay never reaches the page.
 
 ## Browser bridge
 
@@ -233,7 +246,7 @@ handle.answer(match); handle.close();
 
 `on(type, data)` gets `pairing`, `paired` (seed, core, device), `connected`,
 `output`, `image`, `place`, `delete`, `clipboard`, `drop`, `notify`, `withdraw`,
-`keyboard` (show) and `closed` (reason, code, message). After `close`, the handle's methods do
+`keyboard` (show), `pick` (x, y) and `closed` (reason, code, message). After `close`, the handle's methods do
 nothing.
 
 The client takes out of the output what a canvas terminal cannot do itself:
@@ -242,7 +255,10 @@ The client takes out of the output what a canvas terminal cannot do itself:
   chunked, with Unicode placeholders. The page draws the pictures over the
   placeholder cells after each frame. Limits keep a hostile stream from
   holding memory.
-- **OSC 52**: copies to the browser clipboard (reads are refused).
+- **OSC 52**: copies to the browser clipboard (reads are refused). If the
+  browser blocks a copy, the notice offers **Show text** without displaying
+  the contents. **Show text** opens a box with the text already selected.
+  Use the browser's Copy action, then select **Done** to return to the terminal.
 - **OSC 72**: the page offers files from a trusted browser drop, with the
   zero-based cell at release. The shell requests the URI list, then the
   selected files by index after review. The browser adds an offer ID, offset
@@ -251,6 +267,24 @@ The client takes out of the output what a canvas terminal cannot do itself:
   expiry and disconnect release those objects. No local browser path is
   opened on the server. See [desktop file drops](text-input.md#desktop-file-drops).
 - **XTWINOPS 14t, 16t, 18t**: answered from the real cell and pixel size.
+
+The composer's paperclip on a phone sends PickFiles. The page opens the
+device's chooser (files, photos or the camera) and offers the chosen files
+with OSC 72 at that cell. Files chosen there attach without the drop review:
+the choice was the decision. A phone puts the page in the background while
+its chooser is open and the link can close; the chosen files then wait for
+the next link to the same device's shell, for one minute.
+
+A touch shell draws some shapes for the page to finish (`tui/ui/phone.go`):
+the rounded corners U+10F000–U+10F003 as exact shapes, a glyph followed by
+a large icon mark (U+10F010–U+10F017, U+10F01C) drawn large over two cells, a
+switch (U+10F018–U+10F01B) over five cells, and a badge mark after a large icon
+(U+10F020 plus a count, at most U+10F084 for “99+”) drawn as a native badge on
+the icon's top-right corner. A lead mark (U+10F100 or U+10F200 plus a number of
+cells) in the blank cell before a text moves that text a quarter of a row up or
+down (`ui.LeadTitle`, `ui.LeadNote`). The terminal draws nothing for the marks
+(`third_party/ghostty-web/CRUDE.md`). `scripts/webfont.sh` leaves U+10F000–
+U+10F2FF out of the font.
 
 The hosted TUI uses raw output. No PTY driver converts line feeds to CRLF.
 The current grid follows the device from the startup chooser to the workspace.
@@ -261,11 +295,21 @@ share an origin. Camera and gesture insets stay outside the grid. A short
 viewport keeps a small gap above the single-line header. It does not have
 another layout for the IDE.
 
-On touch screens, tap to click, hold for a context menu, drag up or down to
-scroll and pinch to change the font size. A press shows a ripple under the
-finger at once. A horizontal swipe goes to Crude, which opens or closes its
-navigation drawer. The first tap in a browser tab takes the full screen; if
-the person leaves full screen, the page stays windowed for that visit. Crude
+On touch screens, tap to click, drag up or down to scroll and pinch to change
+the font size. A long press selects the word under it, with handles and a bar
+of commands, or opens the menu where there is no text. A page, picture or 3D
+scene follows one finger each way and two fingers zoom it; a page with the pen
+out gives one finger to the pen. The page follows a finger from its first step,
+so Crude tells it before (`termstream.Touch`: the areas and the ends of the
+selection) and gets the steps back as a `termstream.Gesture`. Components take
+part through `ui.TouchSurface`, `ui.TouchCanvas`, `ui.TextPicker` and
+`ui.SideScroller` (`tui/ui/touch.go`). A press shows a ripple under the
+finger at once. `Finger` in `input.js` tells these apart. A finger rolls while
+it taps, so a press that slips stays a tap until a row or the drawer moved. A
+flick glides and stops at the end of the content; a touch on moving content
+only stops it, and a touch after it came to rest is a tap. A sideways drag goes
+to Crude, whose navigation drawer follows the finger. The page never asks for
+full screen. Crude
 asks for the on-screen keyboard when the focus moves into text and puts it
 away when the focus leaves text, so a tap in a file or the composer opens the
 keyboard. The key bar shows only while the keyboard is up; otherwise its row
@@ -273,8 +317,16 @@ goes to the terminal. The keyboard button toggles text entry. **•••**
 opens Alt, Home, End, page keys, Paste and the notification permission action.
 The latter never covers a terminal cell. Hardware keys and IME commits go
 through Ghostty. `input.js` maps unconsumed `beforeinput` edits, such as
-Android text, deletion and line breaks. Back closes the extra keys first,
-then acts as Esc while connected. The page retries when the network returns.
+Android text, deletion and line breaks. Back closes the extra keys first.
+Then, while connected, it is Esc in a desktop browser; on a phone it goes to
+Crude as the gesture `back`, which closes what is open over the screen or
+does what Back in the app bar does. It never stops an agent, answers a
+request or clears a draft. The page keeps five steps in the browser's history
+for this and adds the missing ones at each touch or key, because a browser
+skips steps that a page adds without the person. Back leaves the page only
+after five presses with no other touch between them. When the person closes the on-screen keyboard, the
+page also takes the focus out of the text, so that the next tap does not bring
+the keyboard back. The page retries when the network returns.
 Closing a handle uses no dynamic JavaScript, including after a dropped link.
 
 ## What the page trusts

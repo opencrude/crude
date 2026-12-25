@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -327,7 +328,19 @@ func (m *App) reviewDesktopDrop(d *desktopDrop) {
 	}
 	d.page = 0
 	m.showDesktopDrop(d)
+	// Files chosen in the device's own chooser attach at once: choosing
+	// them was the decision (pickDeviceFiles). The transfer shows as usual.
+	if picked := m.viewer.picked; !picked.IsZero() && time.Since(picked) < pickedFilesWindow && d.remote && d.preferred == dropAttach {
+		m.viewer.picked = time.Time{}
+		if i := slices.Index(d.actions, dropAttach); i >= 0 {
+			m.runDetachedAsyncCmd(m.chooseDesktopDrop(i))
+		}
+	}
 }
+
+// pickedFilesWindow is how long the person may take in the device's file
+// chooser for the chosen files to attach without a review.
+const pickedFilesWindow = 5 * time.Minute
 
 func (m *App) showDesktopDrop(d *desktopDrop) {
 	width := min(78, max(36, m.width-4))

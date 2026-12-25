@@ -25,6 +25,7 @@ type activityGroup struct {
 	leafRows       map[int]string
 	paneIDs        []string
 	label          string
+	summary        workSummary // the compact view's line
 	visible        []*conversation.ChatMessage
 	paneBackground bool
 }
@@ -136,6 +137,7 @@ type eligibilityMemo struct {
 	role, toolName, toolStatus, permTag, subPaneID, content, controlInput string
 	thinkingActive, thinkingInterrupted, incomplete, unsuccessful         bool
 	eligible                                                              bool
+	outcome                                                               workOutcome // only in the compact view
 }
 
 func (m *eligibilityMemo) matches(msg *conversation.ChatMessage) bool {
@@ -156,9 +158,22 @@ func (r *Renderer) activityEligibleCached(msg *conversation.ChatMessage) bool {
 	if r.eligibility == nil {
 		r.eligibility = make(map[*conversation.ChatMessage]eligibilityMemo)
 	}
-	eligible := activityEligible(msg)
-	r.eligibility[msg] = newEligibilityMemo(msg, eligible)
-	return eligible
+	memo := r.classifyActivity(msg)
+	r.eligibility[msg] = memo
+	return memo.eligible
+}
+
+// classifyActivity decides whether msg folds into the activity around it. It
+// reads only msg, so prepareEligibility may call it on any goroutine.
+func (r *Renderer) classifyActivity(msg *conversation.ChatMessage) eligibilityMemo {
+	if r.brief {
+		memo := newEligibilityMemo(msg, briefRoleOf(msg) == briefWork)
+		if memo.eligible {
+			memo.outcome = workOutcomeOf(msg)
+		}
+		return memo
+	}
+	return newEligibilityMemo(msg, activityEligible(msg))
 }
 
 func newEligibilityMemo(msg *conversation.ChatMessage, eligible bool) eligibilityMemo {
@@ -186,13 +201,13 @@ func (r *Renderer) prepareEligibility(messages []*conversation.ChatMessage) {
 		}
 		unknown = append(unknown, msg)
 	}
-	eligible := make([]bool, len(unknown))
-	derivePerMessage(len(unknown), func(i int) { eligible[i] = activityEligible(unknown[i]) })
+	memos := make([]eligibilityMemo, len(unknown))
+	derivePerMessage(len(unknown), func(i int) { memos[i] = r.classifyActivity(unknown[i]) })
 	if r.eligibility == nil {
 		r.eligibility = make(map[*conversation.ChatMessage]eligibilityMemo, len(unknown))
 	}
 	for i, msg := range unknown {
-		r.eligibility[msg] = newEligibilityMemo(msg, eligible[i])
+		r.eligibility[msg] = memos[i]
 	}
 }
 
@@ -328,7 +343,19 @@ func activityLabel(name string, count int) string {
 	case "read_async_output":
 		return "Read background output " + plural("time", "times")
 	case "write_stdin":
-		return "Checked command output " + plural("time", "times")
+		return "Used " + plural("command session", "command sessions")
+	case "command_output":
+		if count == 1 {
+			return "Read command output"
+		}
+		return "Read command output " + plural("time", "times")
+	case "command_input":
+		if count == 1 {
+			return "Sent input"
+		}
+		return "Sent input " + plural("time", "times")
+	case "command_stop_requested":
+		return "Requested " + plural("command stop", "command stops")
 	default:
 		return fmt.Sprintf("%s ×%d", rendering.PascalCaseTool(name), count)
 	}
@@ -349,6 +376,17 @@ func (g *activityGroup) title() string {
 			continue
 		}
 		name := msg.ToolName
+		if name == "write_stdin" {
+			switch msg.ToolInput {
+			case toolargs.StdinRead:
+				name = "command_output"
+			case toolargs.StdinWrite:
+				name = "command_input"
+			}
+			if msg.ToolOutcome.Code == "command_stop_requested" {
+				name = msg.ToolOutcome.Code
+			}
+		}
 		if tools.IsMCPTool(name) {
 			name = "mcp"
 		}
@@ -484,6 +522,15 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 		}
 	}
 	r.pruneEligibility(r.activityMessages)
+	r.search.moved(flatFrom, len(messages))
+	r.deriveActivityItems(flatFrom, from, changed)
+}
+
+// deriveActivityItems rebuilds the visible items from the flat rows, starting
+// at the item that holds flatFrom. from is the first changed canonical row; 0
+// rebuilds everything.
+func (r *Renderer) deriveActivityItems(flatFrom, from int, changed map[string]bool) {
+	messages := r.activityFlat
 	// Retain whole request rounds with both a round floor and a useful leaf
 	// floor. Singleton requests must not reduce a long investigation to two
 	// leaves; thinking and pending notes must not consume or reset that budget.
@@ -491,7 +538,9 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 	recentTools := 0
 	recentStart := len(messages)
 	for i, msg := range slices.Backward(messages) {
-
+		if r.brief {
+			break // the activity strip shows the work in progress
+		}
 		if msg.Role == conversation.RoleUser && !msg.PendingSteering {
 			break
 		}
@@ -519,6 +568,9 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 		}
 	}
 	r.activityRecentStart, r.activityRecentRounds = recentStart, recentRounds
+	if r.brief {
+		rebuild = min(rebuild, r.moveFoldLimit())
+	}
 	keep := 0
 	oldItems := r.vl.Items()
 	if rebuild > 0 && from > 0 && len(r.activityItemStart) == len(oldItems) {
@@ -530,6 +582,11 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 	start := 0
 	if keep > 0 {
 		start = r.activityItemStart[keep]
+	}
+	if r.brief && start < r.foldLimit {
+		// Finished work folds as a whole: begin where its stretch begins.
+		start = stretchStart(messages, start)
+		keep = sort.SearchInts(r.activityItemStart[:keep], start)
 	}
 	if r.activityParents == nil || keep == 0 {
 		r.activityParents = make(map[string]string)
@@ -548,17 +605,18 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 			previous[item.ID] = item
 		}
 	}
-	items := make([]renderItem, 0, max(0, len(oldItems)-keep)+1)
-	itemStart := r.activityItemStart[:keep]
-	for i := start; i < len(messages); {
+	build := itemBuild{items: make([]renderItem, 0, max(0, len(oldItems)-keep)+1), starts: r.activityItemStart[:keep], previous: previous, changed: changed}
+	if r.brief {
+		r.deriveBriefItems(&build, start)
+	}
+	for i := start; i < len(messages) && !r.brief; {
 		msg := messages[i]
 		if r.activityInvisible(msg) {
 			i++
 			continue
 		}
-		itemStart = append(itemStart, i)
 		if !r.activityEligibleCached(msg) {
-			items = append(items, r.activityMessageItem(msg, previous, changed))
+			build.add(i, r.activityMessageItem(msg, previous, changed))
 			i++
 			continue
 		}
@@ -573,52 +631,15 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 		// A batch leaf starts in its tree, even before its siblings arrive.
 		// Independent singleton calls retain their ordinary informative row.
 		if len(members) == 1 && !r.activityParallel[msg.InternalID] {
-			items = append(items, r.activityMessageItem(msg, previous, changed))
+			build.add(i, r.activityMessageItem(msg, previous, changed))
 			i = end
 			continue
 		}
-		group := newActivityGroup(members)
-		r.updateActivityVisibility(group)
-		for _, member := range members {
-			r.activityParents[member.InternalID] = group.id
-		}
-		item, ok := previous[group.id]
-		if !ok {
-			item = renderItem{ID: group.id, Height: 2, Dirty: true}
-		}
-		if old, ok := item.Data.(*activityGroup); ok {
-			group.leafRows = old.leafRows
-			group.paneIDs = old.paneIDs
-			if old.active != group.active || len(old.messages) != len(group.messages) || len(old.visible) != len(group.visible) {
-				item.Dirty = true
-			} else {
-				for j, member := range group.messages {
-					if old.messages[j].InternalID != member.InternalID {
-						item.Dirty = true
-						break
-					}
-				}
-				for j, member := range group.visible {
-					if old.visible[j].InternalID != member.InternalID {
-						item.Dirty = true
-						break
-					}
-				}
-			}
-		}
-		item.Data = group
-		if item.Rendered == nil || item.Height < 1 {
-			item.Dirty = true
-		}
-		for _, member := range group.messages {
-			if changed[member.InternalID] {
-				item.Dirty = true
-			}
-		}
-		items = append(items, item)
+		build.add(i, r.activityGroupItem(members, previous, changed))
 		i = end
 	}
-	r.activityItemStart = itemStart
+	items := build.items
+	r.activityItemStart = build.starts
 	structure := keep+len(items) != len(oldItems)
 	if !structure {
 		for i := range items {
@@ -633,6 +654,8 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 		// have its actual height before scroll-to-bottom or pane hit testing.
 		r.lazyWidthReflow = false
 		r.vl.ReplaceFrom(keep, items)
+		// A regrouping can replace rows without changing their count.
+		r.exportStructureChanged = true
 	} else {
 		for i := range items {
 			if items[i].Dirty {
@@ -652,6 +675,63 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 			delete(r.frameSensitive, id)
 		}
 	}
+}
+
+// itemBuild collects rebuilt items with the flat row where each one starts.
+type itemBuild struct {
+	items    []renderItem
+	starts   []int
+	previous map[string]renderItem
+	changed  map[string]bool
+}
+
+func (b *itemBuild) add(start int, item renderItem) {
+	b.items = append(b.items, item)
+	b.starts = append(b.starts, start)
+}
+
+// activityGroupItem is the item of a run of activity. It keeps the rendered
+// rows of the previous item while nothing in it changed.
+func (r *Renderer) activityGroupItem(members []*conversation.ChatMessage, previous map[string]renderItem, changed map[string]bool) renderItem {
+	group := newActivityGroup(members)
+	r.updateActivityVisibility(group)
+	for _, member := range members {
+		r.activityParents[member.InternalID] = group.id
+	}
+	item, ok := previous[group.id]
+	if !ok {
+		item = renderItem{ID: group.id, Height: 2, Dirty: true}
+	}
+	if old, ok := item.Data.(*activityGroup); ok {
+		group.leafRows = old.leafRows
+		group.paneIDs = old.paneIDs
+		if old.active != group.active || len(old.messages) != len(group.messages) || len(old.visible) != len(group.visible) {
+			item.Dirty = true
+		} else {
+			for j, member := range group.messages {
+				if old.messages[j].InternalID != member.InternalID {
+					item.Dirty = true
+					break
+				}
+			}
+			for j, member := range group.visible {
+				if old.visible[j].InternalID != member.InternalID {
+					item.Dirty = true
+					break
+				}
+			}
+		}
+	}
+	item.Data = group
+	if item.Rendered == nil || item.Height < 1 {
+		item.Dirty = true
+	}
+	for _, member := range group.messages {
+		if changed[member.InternalID] {
+			item.Dirty = true
+		}
+	}
+	return item
 }
 
 func (r *Renderer) activityGroupPresent(id string) bool {
@@ -756,10 +836,19 @@ func activityCommand(msg *conversation.ChatMessage) bool {
 // Disclosure only changes membership inside one retained tree. It must not
 // re-flatten or reclassify the rest of a dense conversation.
 func (r *Renderer) updateActivityVisibility(group *activityGroup) {
-	group.label = group.title()
 	group.visible = group.visible[:0]
+	if r.brief {
+		group.summary = r.workSummary(group.messages)
+		for _, member := range group.messages {
+			if r.expanded[group.id] || r.expanded[member.InternalID] || r.search.found(member.InternalID) {
+				group.visible = append(group.visible, member)
+			}
+		}
+		return
+	}
+	group.label = group.title()
 	for _, member := range group.messages {
-		if r.expanded[group.id] || r.expanded[member.InternalID] || activityRunning(member) || member.Role == conversation.RoleTool && r.activityRecentRounds[activityRoundID(member)] {
+		if r.search.found(member.InternalID) || r.expanded[group.id] || r.expanded[member.InternalID] || activityRunning(member) || member.Role == conversation.RoleTool && r.activityRecentRounds[activityRoundID(member)] {
 			group.visible = append(group.visible, member)
 		}
 	}
@@ -769,6 +858,9 @@ func (r *Renderer) updateActivityVisibility(group *activityGroup) {
 }
 
 func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width int) []string {
+	if r.brief {
+		return r.renderBriefActivity(item, group, width)
+	}
 	_, innerW := r.availableMessageWidths()
 	label := group.label
 	marker := "● "

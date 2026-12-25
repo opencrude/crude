@@ -1,6 +1,9 @@
 package shellchat
 
 import (
+	"cmp"
+	"iter"
+	"math"
 	"slices"
 	"sort"
 	"time"
@@ -139,8 +142,18 @@ func extractSelectedText(rows []chatprojection.MessageRow, startLine, startCol, 
 	return chatprojection.CopySelection(rows, startLine, startCol, endLine, endCol)
 }
 
+// mouseToGlobalLine returns the line of text at a viewport row.
 func (s *Screen) mouseToGlobalLine(localY int) (globalLine int, ok bool) {
-	return s.list.ContentRowAt(localY)
+	line, ok := s.list.ContentRowAt(localY)
+	return s.textLine(line), ok
+}
+
+// textLine is the line of text that a content row shows part of.
+func (s *Screen) textLine(globalLine int) int {
+	if row, local, ok := s.transcriptRowAt(globalLine); ok {
+		return globalLine - local + chatprojection.TextLine(row, local)
+	}
+	return globalLine
 }
 
 func (s *Screen) chatAreaContentBounds() (firstLine, lastLine int) {
@@ -385,13 +398,13 @@ func (s *Screen) handleSelectionMotion(ctx ui.EventContext) ui.EventResult {
 	} else if ctx.LocalY < 0 {
 		firstLine, _ := s.chatAreaContentBounds()
 		if firstLine >= 0 {
-			s.selection.selEndLine = firstLine
+			s.selection.selEndLine = s.textLine(firstLine)
 			s.selection.selEndCol = 0
 		}
 	} else if ctx.LocalY >= viewportH {
 		_, lastLine := s.chatAreaContentBounds()
 		if lastLine >= 0 {
-			s.selection.selEndLine = lastLine
+			s.selection.selEndLine = s.textLine(lastLine)
 			s.selection.selEndCol = 1 << 30
 		}
 	}
@@ -672,9 +685,22 @@ func (s *Screen) captureSelectionSource() {
 		}
 		return chatprojection.AnchorAt(rows[index:index+1], line-starts[index], col, trailing)
 	}
+	// An end on a row without text, such as the space between two messages,
+	// belongs to the closest text inside the selection.
+	inside := func(line, col, other int) (chatprojection.CopyAnchor, bool) {
+		at, ok := anchor(line, col, false)
+		for step := cmp.Compare(other, line); !ok && line != other; {
+			line, col = line+step, 0
+			if step < 0 {
+				col = math.MaxInt32
+			}
+			at, ok = anchor(line, col, false)
+		}
+		return at, ok
+	}
 	ts := &s.selection
-	a, aok := anchor(ts.selAnchorLine, ts.selAnchorCol, false)
-	b, bok := anchor(ts.selEndLine, ts.selEndCol, false)
+	a, aok := inside(ts.selAnchorLine, ts.selAnchorCol, ts.selEndLine)
+	b, bok := inside(ts.selEndLine, ts.selEndCol, ts.selAnchorLine)
 	trailing := a
 	if ts.pressedWidth > 0 {
 		if e, ok := anchor(ts.selAnchorLine, ts.selAnchorCol+ts.pressedWidth, true); ok && e.Source == a.Source {
@@ -731,47 +757,64 @@ func (ts *textSelection) sourceRange() (rendering.CopyRange, bool) {
 // coordinates. Copied source units expanded by the renderer (such as tabs)
 // stay atomic. Layout padding and EOL carry no trailing source character.
 func (s *Screen) pressedUnit(line, col int) (int, int) {
-	starts := s.paintState.globalStart
-	i := sort.Search(len(starts), func(i int) bool { return starts[i] > line }) - 1
-	if i < 0 || i >= len(s.rows) {
-		return col, col
-	}
-	row := s.rows[i]
-	y := line - starts[i]
-	if y < 0 {
-		return col, col
-	}
-	var pl chatprojection.PaintLine
-	if y < len(row.Native) {
-		pl = row.Native[y]
-	} else if y < len(row.Lines) {
-		pl.Spans = []chatprojection.RowSpan{{Text: rendering.StripAnsi(row.Lines[y])}}
-	}
-	x := 0
-	for _, span := range pl.Spans {
-		w := rendering.VisibleWidth(span.Text)
-		if col >= x+w {
-			x += w
-			continue
-		}
-		if pl.SourceAware && !span.Copy.Valid() {
-			return col, col
-		}
-		if span.Copy.Valid() && span.Copy.End-span.Copy.Start != len(span.Text) {
-			return x, x + w
-		}
-		for text := span.Text; text != ""; {
-			g, n := rendering.FirstGrapheme(text)
-			if g == "" {
+	for start, unit := range s.lineUnits(line) {
+		if end := start + unit.width; col < end {
+			if col < start {
 				break
 			}
-			if col < x+n {
-				return x, x + n
-			}
-			x += n
-			text = text[len(g):]
+			return start, end
 		}
-		break
 	}
 	return col, col
+}
+
+// lineUnit is a character of a line that can be selected.
+type lineUnit struct {
+	text  string
+	width int
+}
+
+// lineUnits yields the characters of a line by the column where each starts.
+// What the layout adds, such as a border or an indent, is not one of them.
+func (s *Screen) lineUnits(line int) iter.Seq2[int, lineUnit] {
+	return func(yield func(int, lineUnit) bool) {
+		starts := s.paintState.globalStart
+		i := sort.Search(len(starts), func(i int) bool { return starts[i] > line }) - 1
+		if i < 0 || i >= len(s.rows) {
+			return
+		}
+		row, y := s.rows[i], line-starts[i]
+		var pl chatprojection.PaintLine
+		if y < len(row.Native) {
+			pl = row.Native[y]
+		} else if y < len(row.Lines) {
+			pl.Spans = []chatprojection.RowSpan{{Text: rendering.StripAnsi(row.Lines[y])}}
+		}
+		x := 0
+		for _, span := range pl.Spans {
+			w := rendering.VisibleWidth(span.Text)
+			switch {
+			case pl.SourceAware && !span.Copy.Valid():
+				x += w
+				continue
+			case span.Copy.Valid() && span.Copy.End-span.Copy.Start != len(span.Text):
+				if !yield(x, lineUnit{span.Text, w}) {
+					return
+				}
+				x += w
+				continue
+			}
+			for text := span.Text; text != ""; {
+				g, n := rendering.FirstGrapheme(text)
+				if g == "" {
+					break
+				}
+				if !yield(x, lineUnit{g, n}) {
+					return
+				}
+				x += n
+				text = text[len(g):]
+			}
+		}
+	}
 }

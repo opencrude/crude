@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"image"
 	"image/color"
@@ -16,6 +17,7 @@ import (
 
 	"crude/tui/chatprojection"
 	"crude/tui/imagepreview"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -26,6 +28,58 @@ import (
 	"crude/types/statuscenter"
 	"crude/workspace/eventbus"
 )
+
+type pictureHandoff struct {
+	started chan struct{}
+	ended   chan struct{}
+	release chan struct{}
+}
+
+func (s pictureHandoff) Send(msg any) { s.SendContext(context.Background(), msg) }
+
+func (s pictureHandoff) SendContext(ctx context.Context, msg any) bool {
+	switch msg.(type) {
+	case markdownlive.PictureMsg, markdownview.RenderedMsg:
+		s.started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			s.ended <- struct{}{}
+		case <-s.release:
+		}
+		return false
+	}
+	return true
+}
+
+func TestDocumentCloseRetiresPictureDelivery(t *testing.T) {
+	for _, file := range []string{"guide.md", "diagram.svg"} {
+		t.Run(file, func(t *testing.T) {
+			app, ws := newRealShellApp(t)
+			paneJourneySize(app, 96, 25)
+			md, _ := openMarkdownFile(t, app, ws.RootPath, file, "Start")
+			sink := pictureHandoff{make(chan struct{}, 8), make(chan struct{}, 8), make(chan struct{})}
+			defer close(sink.release)
+			app.eventBus.SetSink(sink)
+			defer app.eventBus.SetSink(nil)
+			text := "\n\n![Photo](" + testPNGData(t) + ")"
+			if err := app.EditorState.Editor.ReplaceSource(5, 5, text, 0); err != nil {
+				t.Fatal(err)
+			}
+			app.paintShellFrame()
+			select {
+			case <-sink.started:
+				md.Close()
+				select {
+				case <-sink.ended:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the delivery can still block after closing the document")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("picture did not reach the shell")
+			}
+		})
+	}
+}
 
 // Every surface follows one rich-content contract: links open through the
 // shell and the images a document names show as pictures. These journeys use

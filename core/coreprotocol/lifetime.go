@@ -73,9 +73,18 @@ type WorkspaceStatus struct {
 	Sessions     int                  `json:"sessions"`
 	Operations   int                  `json:"operations"`
 	Active       workspace.ActiveWork `json:"active"`
+	// Chats names the open conversations and what each one does.
+	Chats []ChatStatus `json:"chats,omitempty"`
 	// ObservationError means these counters could not be read on their owner.
 	// Unknown work is busy for every lifetime decision, never an idle zero.
 	ObservationError string `json:"observation_error,omitempty"`
+}
+
+// ChatStatus is one open conversation, by the name of its agent.
+type ChatStatus struct {
+	Name string `json:"name"`
+	// Work says what it does now; empty for one at rest.
+	Work string `json:"work,omitempty"`
 }
 
 // Busy reports active work, including any terminal work sampled for status.

@@ -18,7 +18,7 @@ type Selection struct {
 // before the shell starts the normal save-before-ask path.
 func (s *Screen) AskSelection() (Selection, bool) {
 	c, i := s.selectedCell()
-	if c == nil || s.input != nil || s.confirm || s.chooserOpen || s.commandsOpen {
+	if c == nil || s.input != nil || s.chooserOpen {
 		return Selection{}, false
 	}
 	s.flushOutputs()

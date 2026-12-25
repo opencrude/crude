@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -368,66 +369,102 @@ func TestFooterRepaintClearsReplacedNavigation(t *testing.T) {
 	}
 }
 
-// Icons and names are parts of one button, including the cells between
-// labels. Short screens and notices must not displace any destination.
-func TestDockSharesTheStripAsWidePressAreas(t *testing.T) {
-	th := theme.DefaultDark()
-	dock := []Segment{
-		{Text: "Files", Icon: "F", Action: "phone.files"},
-		{Text: "Agents", Icon: "A", Action: "phone.agents", Active: true},
-		{Text: "More", Icon: "M", Action: "footer-more"},
-		{Text: "Edit", Icon: "E", Action: "phone.edit"},
-		{Text: "Save", Icon: "S", Action: "phone.save"},
+// phoneTabs is the phone tab bar of the shell: four destinations, icons
+// only, with a count on Changes.
+func phoneTabs() []Segment {
+	return []Segment{
+		{Text: "Agents", Icon: "\U000F06A9", Action: "phone.chats", Active: true},
+		{Text: "Files", Icon: "\uf07b", Action: "phone.files"},
+		{Text: "Changes", Icon: "\ue725", Action: "git", Indicator: "5"},
+		{Text: "Terminal", Icon: "\uf120", Action: "terminals"},
 	}
-	for _, size := range []ui.Size{{W: 45, H: 3}, {W: 45, H: 2}, {W: 32, H: 2}, {W: 45, H: 1}} {
+}
+
+// The phone tab bar holds icons only, evenly spaced and centred. Each
+// destination's press area reaches halfway to its neighbours, so the areas
+// tile the strip and every cell presses a destination.
+func TestPhoneTabBarSpacesIconsEvenly(t *testing.T) {
+	th := theme.DefaultDark()
+	dock := phoneTabs()
+	for _, size := range []ui.Size{{W: 45, H: 3}, {W: 45, H: 2}, {W: 32, H: 3}} {
 		screen := New(th, ui.DefaultRegistry())
 		screen.SetProjection(Projection{Dock: dock, Phone: true})
 		host := ui.NewHost(th, screen)
 		host.Resize(size.W, size.H)
 		buf := surface.NewCellBuffer(size.W, size.H)
 		host.Paint(buf)
-		x := 0
+		row := []rune(rowText(buf, (size.H-1)/2))
+		x, icons := 0, make([]int, 0, len(dock))
 		for _, item := range dock {
 			r, ok := screen.SegmentBounds(item.Action)
-			if !ok || r.X != x || r.H != size.H || r.W < size.W/len(dock) || r.W > size.W/len(dock)+1 {
-				t.Fatalf("%+v %s: %+v", size, item.Text, r)
+			if !ok || r.X != x || r.H != size.H {
+				t.Fatalf("%+v %s: %+v, want a slot from %d", size, item.Text, r, x)
 			}
-			// All labels disappear together when the smallest share
-			// cannot hold "Agents" and a gap, even on a wider share.
-			if size.W < 7*len(dock) {
-				if got := strings.TrimSpace(rowText(buf, (size.H-1)/2)[x : x+r.W]); got != item.Icon {
-					t.Fatalf("narrow dock: %q, want %q", got, item.Icon)
-				}
-			} else if size.H >= 2 {
-				for y, want := range []string{item.Icon, item.Text} {
-					if got := strings.TrimSpace(rowText(buf, size.H-2+y)[x : x+r.W]); got != want {
-						t.Fatalf("row %d: %q, want %q", y, got, want)
-					}
-				}
+			at := slices.Index(row[r.X:r.X+r.W], []rune(ui.LargeIcon(item.Icon, ""))[0])
+			if at < 0 {
+				t.Fatalf("%+v %s: no icon in its slot: %q", size, item.Text, string(row))
 			}
+			icons = append(icons, r.X+at)
 			for y := range r.H {
-				for _, at := range []int{x, x + r.W - 1} {
-					res := host.Handle(tea.MouseClickMsg{X: at, Y: y, Button: tea.MouseLeft})
+				for _, col := range []int{r.X, r.X + r.W - 1} {
+					res := host.Handle(tea.MouseClickMsg{X: col, Y: y, Button: tea.MouseLeft})
 					if res.Cmd == nil || res.Cmd().(ActionMsg).Action != item.Action {
-						t.Fatalf("%d,%d missed %s", at, y, item.Text)
+						t.Fatalf("%+v: %d,%d missed %s", size, col, y, item.Text)
 					}
 				}
 			}
 			x += r.W
 		}
 		if x != size.W {
-			t.Fatalf("dock stops at %d/%d", x, size.W)
+			t.Fatalf("%+v: the slots stop at %d", size, x)
 		}
-		screen.SetProjection(Projection{Dock: dock, Phone: true, Left: []Segment{{Text: "Copied", Role: ui.ColorMuted}}})
-		host.MarkLayout()
-		host.Paint(buf)
-		if !strings.Contains(rowText(buf, 0), "Copied") {
-			t.Fatalf("missing notice: %q", rowText(buf, 0))
-		}
-		for _, item := range dock {
-			if r, ok := screen.SegmentBounds(item.Action); !ok || r.Y != min(1, size.H-1) || r.Y+r.H != size.H {
-				t.Fatalf("notice lost %s: %+v", item.Text, r)
+		for i := 2; i < len(icons); i++ {
+			if icons[i]-icons[i-1] != icons[1]-icons[0] {
+				t.Fatalf("%+v: icons at %v are not evenly spaced", size, icons)
 			}
 		}
+		if left, right := icons[0], size.W-icons[len(icons)-1]-ui.LargeIconCols; left != right {
+			t.Fatalf("%+v: icons at %v are not centred (%d before, %d after)", size, icons, left, right)
+		}
+		for _, item := range dock {
+			if strings.Contains(rowText(buf, size.H-1), item.Text) || strings.Contains(string(row), item.Text) {
+				t.Fatalf("%+v: the tab bar shows the caption %q", size, item.Text)
+			}
+		}
+	}
+}
+
+// A destination's count is a badge on its icon's corner, which the page
+// draws from the badge mark after the icon; Attention without a count is a
+// dot. The digits never sit loose in the bar.
+func TestPhoneTabBadgeSitsOnTheIcon(t *testing.T) {
+	th := theme.DefaultDark()
+	dock := phoneTabs()
+	dock[3].Attention = true
+	dock = append(dock, Segment{Text: "Problems", Icon: "\uf071", Action: "problems", Indicator: "120"})
+	screen, _, buf := paintFooterBuffer(th, Projection{Dock: dock, Phone: true}, 45)
+	tokens := screen.tokens
+	for _, tc := range []struct {
+		action string
+		badge  rune
+		ink    cell.Color
+	}{
+		{"git", 0x10F020 + 5, tokens.Color(ui.ColorAccent)},
+		{"terminals", 0x10F020, tokens.Color(ui.ColorWarning)},
+		{"problems", 0x10F020 + 100, tokens.Color(ui.ColorAccent)},
+	} {
+		r, _ := screen.SegmentBounds(tc.action)
+		found := false
+		for col := r.X; col < r.X+r.W; col++ {
+			if c := buf.Get(col, 0); c.Char == tc.badge {
+				found = c.FG == tc.ink
+			}
+		}
+		if !found {
+			t.Fatalf("%s: no badge mark %U in the right ink: %q", tc.action, tc.badge, rowText(buf, 0))
+		}
+	}
+	if strings.ContainsAny(rowText(buf, 0)+rowText(buf, 1), "0123456789") {
+		t.Fatalf("a count shows as loose digits: %q", rowText(buf, 0)+rowText(buf, 1))
 	}
 }

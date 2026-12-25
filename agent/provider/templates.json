@@ -353,6 +353,16 @@
     }
   },
   {
+    "id": "mcp-client",
+    "template": {
+      "name": "MCP client",
+      "help_text": "An app such as Gemini or ChatGPT on the web that drives a Crude agent through Crude's MCP server.",
+      "provider_url": "mcp:serve",
+      "api_standard": "mcp",
+      "auth_type": "none"
+    }
+  },
+  {
     "id": "custom",
     "template": {
       "name": "Custom",

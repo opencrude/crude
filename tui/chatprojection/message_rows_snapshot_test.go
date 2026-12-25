@@ -143,6 +143,60 @@ func TestStreamingCursorDependencyChangesWithTypingState(t *testing.T) {
 	}
 }
 
+func tallHistoryPage(t testing.TB, follow bool) *Renderer {
+	t.Helper()
+	r := NewRenderer(theme.DefaultDark())
+	r.SetChatAreaBounds(0, 40)
+	r.SetSize(100, 40)
+	r.MaterializeBudget = time.Millisecond
+	r.MaterializeClock = steppingClock(2 * time.Millisecond)
+	messages := make([]conversation.ChatMessage, 128)
+	for i := range messages {
+		id := fmt.Sprintf("entry-%03d", i)
+		messages[i] = conversation.ChatMessage{InternalID: id, Role: conversation.RoleAssistant,
+			Content: "```text\n" + strings.Repeat(id+"\n", 50) + "```"}
+	}
+	r.SyncMessages(messages, 1, 0)
+	scroll := ui.NewScrollModel()
+	scroll.SetAutoScroll(follow)
+	r.BindScroll(scroll)
+	return r
+}
+
+func TestHistoryFirstFrameStopsAtMeasuredViewport(t *testing.T) {
+	for _, follow := range []bool{false, true} {
+		r := tallHistoryPage(t, follow)
+		frame := r.ExportMessageRowsSnapshot(96)
+		first, last := 0, len(frame.Rows)-1
+		if follow {
+			first, last = last, first
+		}
+		visible := frame.Rows[first]
+		if len(visible.Lines) < 40 || !strings.Contains(strings.Join(visible.Lines, "\n"), visible.ID) {
+			t.Fatalf("follow=%v: first frame missing visible content for %s", follow, visible.ID)
+		}
+		rendered := 0
+		for _, row := range frame.Rows {
+			if row.Version != 0 {
+				rendered++
+			}
+		}
+		if rendered != 1+r.vl.overscan || frame.Rows[last].Version != 0 {
+			t.Errorf("follow=%v: rendered %d messages when one fills the viewport plus %d overscan items", follow, rendered, r.vl.overscan)
+		}
+	}
+}
+
+func BenchmarkHistoryPageFirstFrame(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		r := tallHistoryPage(b, false)
+		b.StartTimer()
+		r.ExportMessageRowsSnapshot(96)
+	}
+}
+
 func TestRenderVisibleIndexesRowsExposedByHeightCorrection(t *testing.T) {
 	list := newItemList()
 	list.SetViewport(4)
@@ -155,7 +209,7 @@ func TestRenderVisibleIndexesRowsExposedByHeightCorrection(t *testing.T) {
 	list.RenderVisible(func(_ int, _ *renderItem, _ int) []string {
 		rendered++
 		return []string{"row"}
-	}, 80)
+	}, 80, false)
 	if rendered <= 5 || rendered >= len(items) {
 		t.Fatalf("expected newly exposed rows but not a whole-list reflow; rendered %d", rendered)
 	}
@@ -165,6 +219,44 @@ func TestRenderVisibleIndexesRowsExposedByHeightCorrection(t *testing.T) {
 	}
 	if indexed := list.TotalHeight(); indexed != height {
 		t.Fatalf("second-pass heights were not indexed: total=%d actual=%d", indexed, height)
+	}
+}
+
+// Measuring previously unseen messages above the viewport must not move
+// the reader on the frame after a scroll jump.
+func TestHistoryJumpKeepsTheFirstPaintedLine(t *testing.T) {
+	const width, height = 68, 13
+	r := NewRenderer(theme.DefaultDark())
+	r.SetChatAreaBounds(0, height)
+	r.SetSize(width+4, height)
+	r.MaterializeClock = steppingClock(time.Second)
+	scroll := ui.NewScrollModel()
+	scroll.SetViewport(height)
+	scroll.SetAutoScroll(true)
+	r.BindScroll(scroll)
+	messages := make([]conversation.ChatMessage, 90)
+	for i := range messages {
+		messages[i] = conversation.ChatMessage{InternalID: fmt.Sprint(i), Role: conversation.RoleAssistant,
+			Content: strings.Repeat(fmt.Sprintf("Answer %d. ", i), 18+i%16), Time: time.Unix(1000, 0)}
+	}
+	r.SyncMessages(messages, 1, 0)
+	frame := func() string {
+		export := r.ExportMessageRowsSnapshot(width)
+		scroll.SetContent(export.ContentHeight)
+		scroll.ApplyAutoScroll()
+		index, line := r.vl.ItemAtLine(scroll.Offset())
+		row := export.Rows[index]
+		if row.Version == 0 || line >= len(row.Lines) {
+			t.Fatalf("no visible answer at %d:%d", index, line)
+		}
+		return fmt.Sprintf("%s:%d %s", row.ID, line, row.Lines[line])
+	}
+	frame()
+	scroll.SetAutoScroll(false)
+	scroll.ScrollTo(scroll.MaxOffset() / 2)
+	first := frame()
+	if next := frame(); next != first {
+		t.Fatalf("the chat moved without input: %q -> %q", first, next)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"crude/agent/prompthistory"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/tui/input"
 	"crude/tui/ui"
 	"crude/types/usertext"
 	"crude/workspace"
@@ -20,11 +21,21 @@ import (
 
 const sessionClearOverlay ui.OverlayID = "session-clear"
 
+// Only the composer asks for a replacement. A row deletion, including a
+// batch with just one item, must never start another agent.
+type sessionReplacement struct {
+	source   *workspace.Session
+	pane     paneMenuOwner
+	next     newAgentRequest
+	sequence uint64
+}
+
 type sessionClearPreviewMsg struct {
 	owner      shellport.Workspace
 	generation uint64
 	plans      []coreprotocol.SessionClearPlan
 	err        error
+	replace    *sessionReplacement
 }
 
 type sessionClearedMsg struct {
@@ -33,6 +44,8 @@ type sessionClearedMsg struct {
 	err, draftErr error
 	cleared       []string
 	keepPrompts   bool
+	replace       *sessionReplacement
+	copies        attachmentCopies // of the prompt that moves to the new agent
 }
 
 // agentDeleteSession is the saved conversation that Delete agent… removes
@@ -62,6 +75,24 @@ func (m *App) agentDeleteSession(item ui.ListItem) string {
 }
 
 func (m *App) previewSessionClear(ids ...string) tea.Cmd {
+	return m.reviewSessionClear(nil, ids...)
+}
+
+func (m *App) previewAgentReplacement() tea.Cmd {
+	source := m.ActiveSession
+	tab := m.Win.ActiveTab()
+	if tab == nil || source.AgentID == "" || tab.Title != m.agentTabTitle(source.AgentID) {
+		m.Feedback.NotifyInfo("Open the main agent to clear this conversation.")
+		return nil
+	}
+	next := newAgentRequest{incognito: source.Incognito, afterClear: true}
+	if source.Settings != nil {
+		next.role = source.Settings.Effective.SessionMainAgent
+	}
+	return m.reviewSessionClear(&sessionReplacement{source: source, pane: m.paneOwner(tab.ID, tab.Group), next: next}, source.SessionID)
+}
+
+func (m *App) reviewSessionClear(replace *sessionReplacement, ids ...string) tea.Cmd {
 	service, ok := m.ws.(shellport.SessionCleaner)
 	if !ok {
 		m.Feedback.NotifyInfo("Connect to the core to delete an agent.")
@@ -71,15 +102,16 @@ func (m *App) previewSessionClear(ids ...string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		result := sessionClearPreviewMsg{owner: owner, generation: gen}
+		result := sessionClearPreviewMsg{owner: owner, generation: gen, replace: replace}
 		for _, id := range ids {
 			plan, err := service.PreviewSessionClear(ctx, id)
 			if err != nil {
 				result.err = err
 				break
 			}
-			if plan.SessionID != id || len(result.plans) > 0 && plan.Keep != result.plans[0].Keep {
-				result.err = errors.New("the selection or the delete settings changed. Review the agents again")
+			if plan.SessionID != id || len(result.plans) > 0 && plan.Keep != result.plans[0].Keep ||
+				plan.Incognito != (replace != nil && replace.next.incognito) {
+				result.err = usertext.InputError("The selection or the delete settings changed. Review the agents again.")
 				break
 			}
 			result.plans = append(result.plans, plan)
@@ -93,13 +125,57 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.showOperationError("The agent cannot be deleted", msg.err)
+		title := "The agent cannot be deleted"
+		if msg.replace != nil {
+			title = "Could not clear the conversation"
+		}
+		m.showOperationError(title, msg.err)
 		return
 	}
 	if len(msg.plans) == 0 {
 		return
 	}
 	plan := msg.plans[0]
+	verb, noun := "Delete", "agent"
+	detail := clearReviewDetail(plan)
+	if msg.replace != nil {
+		verb, noun = "Clear", "conversation"
+		if !plan.Incognito {
+			detail += "Crude starts a new agent in this pane.\n"
+		}
+		if model := m.draftModel(plan.SessionID); model != nil && model.Value() != "" {
+			detail += "The prompt that you are writing moves to the new agent.\n"
+		}
+	}
+	detail += "Project files and file restore points stay. You cannot undo this."
+	if len(msg.plans) > 1 {
+		detail += "\nCrude stops at the first error."
+	}
+	reviewBatch(m, sessionClearOverlay, verb, noun, detail, msg.plans, func(p coreprotocol.SessionClearPlan) string { return p.Label }, func(plans []coreprotocol.SessionClearPlan) tea.Cmd {
+		if r := msg.replace; r != nil {
+			if !r.pane.valid(m) || m.ActiveSession != r.source || m.ws.SessionsByID()[plan.SessionID] != r.source ||
+				r.source.Incognito != r.next.incognito || m.sessions.lifecyclePending || m.workspaces.attachPending {
+				m.showOperationFailure("Conversation not cleared", "Open the agent and run /clear again.")
+				return nil
+			}
+			if model := m.draftModel(r.source.SessionID); model != nil && model.HasPendingPastes() {
+				m.showOperationFailure("Conversation not cleared", "An attachment of your prompt is still loading. Wait for it, then run /clear again.")
+				return nil
+			}
+			r.next.draft = m.carryDraft(r.source)
+			m.sessions.lifecycleSequence++
+			r.sequence = m.sessions.lifecycleSequence
+			m.sessions.lifecyclePending = true
+			m.sessions.replacingTab = r.pane.tab
+		}
+		return m.clearReviewedSessions(msg, plans)
+	})
+}
+
+func clearReviewDetail(plan coreprotocol.SessionClearPlan) string {
+	if plan.Incognito {
+		return "Crude removes this conversation and its attachments, then starts a new Incognito agent.\n"
+	}
 	var remove, keep []string
 	remove = append(remove, "conversation, attachments and notices")
 	for _, item := range []struct {
@@ -116,40 +192,51 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 	if len(keep) > 0 {
 		detail += "Keep: " + strings.Join(keep, ", ") + ".\n"
 	}
-	detail += "Project files and file restore points stay. You cannot undo this."
-	if len(msg.plans) > 1 {
-		detail += "\nCrude stops at the first error."
-	}
-	reviewBatch(m, sessionClearOverlay, "Delete", "agent", detail, msg.plans, func(p coreprotocol.SessionClearPlan) string { return p.Label }, func(plans []coreprotocol.SessionClearPlan) tea.Cmd {
-		service := msg.owner.(shellport.SessionCleaner)
-		client := m.composer.draftClient
-		records := make([]*composerDraftRecord, len(plans))
-		if client != nil {
-			for i, p := range plans {
-				records[i] = client.record(p.SessionID)
-			}
+	return detail
+}
+
+func (m *App) clearReviewedSessions(msg sessionClearPreviewMsg, plans []coreprotocol.SessionClearPlan) tea.Cmd {
+	service := msg.owner.(shellport.SessionCleaner)
+	client := m.composer.draftClient
+	records := make([]*composerDraftRecord, len(plans))
+	if client != nil {
+		for i, p := range plans {
+			records[i] = client.record(p.SessionID)
 		}
-		return func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			result := sessionClearedMsg{owner: msg.owner, generation: msg.generation, keepPrompts: plan.Keep.KeepPrompts}
-			for i, p := range plans {
-				if err := service.ClearSession(ctx, coreprotocol.SessionClearRequest{SessionID: p.SessionID, Token: p.Token}); err != nil {
-					result.err = err
-					break
-				}
-				result.cleared = append(result.cleared, p.SessionID)
-				if records[i] != nil {
-					result.draftErr = errors.Join(result.draftErr, records[i].forget(client, ctx))
-				}
-			}
+	}
+	var prompt input.PromptFragment
+	if msg.replace != nil && msg.replace.next.draft != nil {
+		prompt = msg.replace.next.draft.fragment
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		result := sessionClearedMsg{owner: msg.owner, generation: msg.generation, keepPrompts: plans[0].Keep.KeepPrompts, replace: msg.replace}
+		// Before anything is removed: an attachment that cannot be read stops
+		// the clear.
+		if result.copies, result.err = copyAttachments(ctx, prompt); result.err != nil {
 			return result
 		}
-	})
+		for i, p := range plans {
+			if err := service.ClearSession(ctx, coreprotocol.SessionClearRequest{SessionID: p.SessionID, Token: p.Token}); err != nil {
+				result.err = err
+				break
+			}
+			result.cleared = append(result.cleared, p.SessionID)
+			if records[i] != nil {
+				result.draftErr = errors.Join(result.draftErr, records[i].forget(client, ctx))
+			}
+		}
+		return result
+	}
 }
 
 func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
+	m.settleDraftSource(msg) // also after a switch to another workspace
 	if msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
+		return nil
+	}
+	if r := msg.replace; r != nil && (!m.sessions.lifecyclePending || r.sequence != m.sessions.lifecycleSequence) {
 		return nil
 	}
 
@@ -163,8 +250,26 @@ func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
 			return slices.Contains(msg.cleared, entry.SessionID) && entry.Project == project
 		})
 	}
+	var start tea.Cmd
+	if r := msg.replace; r != nil {
+		m.sessions.lifecyclePending = false
+		if msg.err != nil || len(msg.cleared) != 1 {
+			m.sessions.replacingTab = 0
+		} else {
+			destination := r.pane
+			destination.tab = 0 // The reviewed tab is gone. Keep its pane.
+			if destination.valid(m) && !m.workspaces.attachPending {
+				start = m.startRemoteLifecycle("", r.next, destination)
+			} else {
+				m.showOperationFailure("Conversation cleared", "The pane closed. Start a new agent in another pane.")
+			}
+		}
+	}
 	if msg.err != nil {
 		headline := "Could not finish deleting the agent"
+		if msg.replace != nil {
+			headline = "Could not finish clearing the conversation"
+		}
 		if len(msg.cleared) > 0 {
 			headline = fmt.Sprintf("Deleted %d agents before the operation stopped", len(msg.cleared))
 		}
@@ -173,8 +278,8 @@ func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
 		m.Feedback.NotifyErrorDetail(usertext.Join("Agent deleted. Crude could not delete the draft for it in this window", usertext.Reason(msg.draftErr)), usertext.Detail(msg.draftErr))
 	} else if len(msg.cleared) > 1 {
 		m.Feedback.NotifyInfo(fmt.Sprintf("Deleted %d agents.", len(msg.cleared)))
-	} else {
+	} else if msg.replace == nil {
 		m.Feedback.NotifyInfo("Agent deleted.")
 	}
-	return tea.Batch(m.loadRemotePromptHistory(), m.refreshMemoryBrowser())
+	return tea.Batch(start, m.loadRemotePromptHistory(), m.refreshMemoryBrowser())
 }

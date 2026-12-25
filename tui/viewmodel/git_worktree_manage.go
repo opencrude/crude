@@ -64,7 +64,7 @@ func (m *App) openGitWorktreeRowActions(target gitRefTarget, port shellport.GitW
 			items = append(items, item(gitrepo.WorktreeRemove))
 		}
 	}
-	m.openGitPushMenu(gitRefStashSubject(tree.Path), items)
+	m.openGitMenu(gitRefStashSubject(tree.Path), items)
 }
 
 func (m *App) readGitWorktreeManageReview(msg gitWorktreeManageReviewMsg) {

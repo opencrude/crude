@@ -30,7 +30,7 @@ func newThinkingSelectionApp(t *testing.T, kind reasoning.Kind) *thinkingSelecti
 	wsOf(app).Logger = stubLogger{}
 	app.width, app.height = 100, 30
 	app.AddOrchestrator("agent")
-	app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1}})
+	app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "test-model"}})
 	fixture := &thinkingSelectionApp{app: app, kind: kind}
 	var trace strings.Builder
 	for i := range 40 {
@@ -247,7 +247,7 @@ func TestChatDragThatScrollsKeepsTheView(t *testing.T) {
 	wsOf(app).Logger = stubLogger{}
 	app.width, app.height = 100, 30
 	app.AddOrchestrator("agent")
-	app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1}})
+	app.handleAgentEvent(AgentEventMsg{AgentID: "agent", Type: "turn_started", Data: conversation.TurnIdentity{Generation: 1, ModelID: "test-model"}})
 	var answer strings.Builder
 	for i := range 60 {
 		fmt.Fprintf(&answer, "Line %02d of the answer.\n\n", i)

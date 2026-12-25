@@ -399,7 +399,7 @@ func TestLargeDocFind(t *testing.T) {
 	f := &disk{data: sample(80000)}
 	d := openDisk(t, f)
 	needle := "paragraph 79990."
-	st := d.Find(needle, true)
+	st := d.Find(needle, false, caretOf(d, true), true)
 	for st == FindRunning {
 		settle(t, d, f)
 		st = d.FindStep()
@@ -409,7 +409,7 @@ func TestLargeDocFind(t *testing.T) {
 	if st != FindFound || string(f.data[a:c]) != needle {
 		t.Fatalf("find gave %v at %d..%d", st, a, c)
 	}
-	st = d.Find("paragraph 5.", false)
+	st = d.Find("paragraph 5.", false, caretOf(d, false), false)
 	for st == FindRunning {
 		settle(t, d, f)
 		st = d.FindStep()
@@ -417,7 +417,7 @@ func TestLargeDocFind(t *testing.T) {
 	if st != FindFound {
 		t.Fatalf("a search back did not find the match: %v", st)
 	}
-	st = d.Find("no such text", true)
+	st = d.Find("no such text", false, caretOf(d, true), true)
 	for st == FindRunning {
 		settle(t, d, f)
 		st = d.FindStep()
@@ -474,7 +474,7 @@ func TestFindFoldKeepsOffsets(t *testing.T) {
 	d := openDisk(t, f)
 	for _, q := range []string{"done", "αθηνα", "سلام"} {
 		d.PlaceCaret(0, false)
-		if st := d.Find(q, true); st != FindFound {
+		if st := d.Find(q, false, caretOf(d, true), true); st != FindFound {
 			t.Fatalf("%q: find gave %v", q, st)
 		}
 		a, c := d.Caret()
@@ -646,4 +646,14 @@ func TestSaveBudgetRejectsBeforeLosingEdits(t *testing.T) {
 	if err = d.Saved(save, res, err); err != nil || !bytes.Equal(f.data, d.text) || d.Dirty() {
 		t.Fatalf("existing edits not saveable: %v", err)
 	}
+}
+
+// caretOf is where a step from the caret searches: after the selection, or
+// before it.
+func caretOf(d *Doc, forward bool) int64 {
+	a, c := d.Caret()
+	if forward {
+		return max(a, c)
+	}
+	return min(a, c)
 }

@@ -10,8 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/rendering"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
+	captypes "crude/types/capability"
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/types/statuscenter"
@@ -88,6 +90,12 @@ func (m *App) agentSelectors(node *agentstate.Node, target string, identity conv
 	choice := func(action, label, value string) shellheader.Segment {
 		selector := shellheader.Segment{Text: value, Role: ui.ColorMuted, Tooltip: label + ": " + value, Action: action, TargetID: target, Priority: 2}
 		switch action {
+		case shellheader.EffortAction:
+			if value == "∞ Persistent" {
+				selector.Short = "∞"
+				selector.Role = ui.ColorAccent
+				selector.Priority = -1
+			}
 		case shellheader.AccountAction:
 			selector.Short = label
 		case shellheader.ModelAction:
@@ -96,6 +104,11 @@ func (m *App) agentSelectors(node *agentstate.Node, target string, identity conv
 			selector.Short = label + arrow
 		}
 		return selector
+	}
+	if m.drivenAgent(id) {
+		// The one mark of an agent that an outside app drives over MCP.
+		segments = append(segments, shellheader.Segment{Text: ui.DrivenIcon.Prefix(m.rootHost.Tokens().NerdFont(), "MCP"), Role: ui.ColorAccent,
+			Tooltip: "An app drives this agent over MCP", Action: "agent.details", TargetID: target, Priority: -1})
 	}
 	live := owner != nil && owner.Settings != nil && m.activeAgentTabID() == id
 	if live {
@@ -112,7 +125,7 @@ func (m *App) agentSelectors(node *agentstate.Node, target string, identity conv
 		default:
 			access.Short = "Ask"
 		}
-		segments = append(segments, access)
+		segments = m.skillSegments(id, target, owner.Settings.Effective.SessionDisabledCapabilities, append(segments, access))
 	}
 	if !live || !canChooseConnection(node) {
 		// Retained output has an author, but no next request to configure.
@@ -121,6 +134,9 @@ func (m *App) agentSelectors(node *agentstate.Node, target string, identity conv
 			shellheader.Segment{Text: modelWithEffort(identity), Role: ui.ColorMuted, Action: "agent.details", TargetID: target, Priority: 4})
 	}
 	identity = nextConnection(node, identity)
+	if node.Parent == nil && persistentSelected(owner, identity) {
+		identity.ThinkingEffort = "∞ Persistent"
+	}
 	name := firstNonempty(m.ws.AccountName(identity.AccountID), "Account")
 	model := firstNonempty(identity.ModelID, "Model")
 	if speed := m.speedForAgent(id); speed.Tier != "" && speed.State == setting.SpeedSupported {
@@ -184,6 +200,12 @@ func (c *agentHeaderMenu) open(m *App, action, account string) tea.Cmd {
 		}
 		c.usage = &usage
 		menu = &ui.ContextMenuState{Title: "Agent usage", Sections: c.usageSections(m, usage)}
+	case persistentAction:
+		return c.persistent(m, account)
+	case sessionSkills:
+		return m.openCapabilityPickerTab(captypes.KindSkill, "")
+	case sessionServers:
+		return m.openCapabilityPickerTab(captypes.KindMCP, "")
 	case shellheader.AccessAction:
 		menu = c.accessMenu(m)
 	case shellheader.AccountAction:
@@ -197,15 +219,25 @@ func (c *agentHeaderMenu) open(m *App, action, account string) tea.Cmd {
 		menu = c.efforts(m)
 	case shellheader.AgentAction:
 		icon, _ := accessAppearance(c.access)
-		items := []ui.ContextMenuItem{{Label: "Session access", Detail: icon.Prefix(m.rootHost.Tokens().NerdFont(), c.access), Action: c.follow(m, shellheader.AccessAction, account)}}
+		nerd := m.rootHost.Tokens().NerdFont()
+		access := ui.ContextMenuItem{Label: "Session access", Detail: c.access, Mark: icon.ForFont(nerd), Action: c.follow(m, shellheader.AccessAction, account)}
+		if !nerd {
+			access.Mark, access.Detail = "", icon.Prefix(nerd, c.access)
+		}
+		items := []ui.ContextMenuItem{access}
 		if c.editable {
 			items = append(items, c.connectionItems(m)...)
 		}
 		if usage := c.readUsage(m); usage.Requests > 0 || usage.ContextUsed.Known {
-			items = append(items, ui.ContextMenuItem{Label: "Agent usage", Action: c.follow(m, shellheader.UsageAction, account)})
+			items = append(items, ui.ContextMenuItem{Label: "Agent usage", Mark: c.mark(m, "\uf200"), Action: c.follow(m, shellheader.UsageAction, account)})
 		}
+		items = append(items, c.toolItems(m)...)
 		menu = ui.QuickMenu("Agent", items...)
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Agent details", Action: c.details(m)}}})
+		if m.phoneChrome() {
+			// The app bar has one menu for a chat; reading comes first.
+			menu.Sections = append([]ui.ContextMenuSection{m.chatReadingSection(nerd)}, menu.Sections...)
+		}
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Agent details", Mark: c.mark(m, "\uf05a"), Action: c.details(m)}}})
 	default:
 		return nil
 	}
@@ -224,11 +256,25 @@ func (c *agentHeaderMenu) details(m *App) func() {
 	}
 }
 
+// mark is the picture of a row in the agent's menu. Every row has one, so that
+// the labels start in one column. Without the icon font none has.
+func (c *agentHeaderMenu) mark(m *App, nerd string) string {
+	return ui.ActionIcon{Nerd: nerd}.ForFont(m.rootHost.Tokens().NerdFont())
+}
+
+func (c *agentHeaderMenu) toolItems(m *App) []ui.ContextMenuItem {
+	nerd := m.rootHost.Tokens().NerdFont()
+	return []ui.ContextMenuItem{
+		{Label: "Session skills", Mark: settingsui.PageSkills.Icon(nerd), Action: c.follow(m, sessionSkills, "")},
+		{Label: "Session MCP servers", Mark: settingsui.PageMCP.Icon(nerd), Action: c.follow(m, sessionServers, "")},
+	}
+}
+
 func (c *agentHeaderMenu) connectionItems(m *App) []ui.ContextMenuItem {
 	return []ui.ContextMenuItem{
-		{Label: "Account", Detail: m.ws.AccountName(c.identity.AccountID), Action: c.follow(m, shellheader.AccountAction, c.identity.AccountID)},
-		{Label: "Model", Detail: c.identity.ModelID, Action: c.follow(m, shellheader.ModelAction, c.identity.AccountID)},
-		{Label: "Reasoning effort", Detail: firstNonempty(c.identity.ThinkingEffort, "Default"), Action: c.follow(m, shellheader.EffortAction, c.identity.AccountID)},
+		{Label: "Account", Mark: c.mark(m, "\uf007"), Detail: m.ws.AccountName(c.identity.AccountID), Action: c.follow(m, shellheader.AccountAction, c.identity.AccountID)},
+		{Label: "Model", Mark: c.mark(m, "\uf2db"), Detail: c.identity.ModelID, Action: c.follow(m, shellheader.ModelAction, c.identity.AccountID)},
+		{Label: "Reasoning effort", Mark: c.mark(m, "\uf0eb"), Detail: firstNonempty(c.identity.ThinkingEffort, "Default"), Action: c.follow(m, shellheader.EffortAction, c.identity.AccountID)},
 	}
 }
 
@@ -252,6 +298,26 @@ func (c *agentHeaderMenu) show(m *App, menu *ui.ContextMenuState, cancel context
 	return cmd
 }
 
+const fullAccessOverlay ui.OverlayID = "session-full-access"
+
+func (c *agentHeaderMenu) confirmFullAccess(m *App) {
+	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
+		Title: "Session access", Question: "Enable Full Access for this session?",
+		Detail:   "Allow commands and edits without asking. This includes requests waiting for approval. Hard blocks and restore safeguards still apply.",
+		Severity: ui.ConfirmPromptWarning, Width: min(60, m.width-2), FocusedIndex: 1,
+		Buttons: []ui.ConfirmButtonSpec{
+			{Label: "Enable Full Access", ActionID: ui.ConfirmActionYes},
+			{Label: "Cancel", ActionID: ui.ConfirmActionNo},
+		},
+	})
+	m.openOneShotConfirm(fullAccessOverlay, frame, func(index int) tea.Cmd {
+		if index == 0 && c.current(m) {
+			m.setAgentYolo(c.node.ID, true)
+		}
+		return nil
+	})
+}
+
 func (c *agentHeaderMenu) accessMenu(m *App) *ui.ContextMenuState {
 	id := c.node.ID
 	current := c.access
@@ -268,7 +334,7 @@ func (c *agentHeaderMenu) accessMenu(m *App) *ui.ContextMenuState {
 				}
 				if mode == "full" {
 					if current != "Full Access" {
-						m.openSessionYoloPanel()
+						c.confirmFullAccess(m)
 					}
 					return
 				}
@@ -280,11 +346,11 @@ func (c *agentHeaderMenu) accessMenu(m *App) *ui.ContextMenuState {
 		choose("Auto Review", "Ask reviewer", "on"),
 		choose("Full Access", "YOLO", "full"))
 	menu.Sections[0].SectionLabel = "Session access"
-	var options []ui.ContextMenuItem
+	options := c.toolItems(m)
 	if m.ws.ReviewOverrideForAgent(id) != "" {
 		options = append(options, choose("Use workspace setting", "", ""))
 	}
-	options = append(options, ui.ContextMenuItem{Label: "Auto Review settings…", Action: func() {
+	options = append(options, ui.ContextMenuItem{Label: "Auto Review settings…", Mark: c.mark(m, "\uf013"), Action: func() {
 		if c.current(m) {
 			m.menus.command = m.openApplicationAgent("role/auto-review")
 		}
@@ -318,7 +384,7 @@ func (c *agentHeaderMenu) accounts(m *App) *ui.ContextMenuState {
 		if override.AccountID != "" || override.Model != "" {
 			commands = append([]ui.ContextMenuItem{{Label: "Use default connection", Action: func() {
 				if c.current(m) {
-					m.menus.command = m.editRootChoice(c.owner, func(o *setting.Category) { o.AccountID, o.Model = "", "" }, nil)
+					m.menus.command = m.editRootChoice(c.owner, func(o *setting.Category) { o.AccountID, o.Model, o.PersistentFor = "", "", "" }, nil)
 				}
 			}}}, commands...)
 		}
@@ -331,7 +397,15 @@ func (c *agentHeaderMenu) efforts(m *App) *ui.ContextMenuState {
 	if c.node.Parent == nil {
 		current = c.owner.Settings.Overrides[rootChoiceKey(c.owner)].ThinkingEffort
 	}
-	items := make([]ui.ContextMenuItem, 0, len(conversation.ThinkingLevels)+1)
+	enabled := c.node.Parent == nil && persistentSelected(c.owner, c.identity)
+	items := make([]ui.ContextMenuItem, 0, len(conversation.ThinkingLevels)+2)
+	if c.node.Parent == nil {
+		detail := "Check models"
+		if enabled {
+			detail = "Turn off"
+		}
+		items = append(items, ui.ContextMenuItem{Label: "∞ Persistent", Detail: detail, Checked: enabled, Action: c.follow(m, persistentAction, c.identity.AccountID)})
+	}
 	for _, level := range append([]string{""}, conversation.ThinkingLevels...) {
 		label, detail := "Default", ""
 		if level != "" {
@@ -339,7 +413,7 @@ func (c *agentHeaderMenu) efforts(m *App) *ui.ContextMenuState {
 		} else if current == "" {
 			detail = firstNonempty(c.identity.ThinkingEffort, "Provider default")
 		}
-		items = append(items, ui.ContextMenuItem{Label: label, Detail: detail, Checked: level == current, Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: label, Detail: detail, Checked: !enabled && level == current, Action: func() {
 			if !c.current(m) {
 				return
 			}
@@ -347,7 +421,7 @@ func (c *agentHeaderMenu) efforts(m *App) *ui.ContextMenuState {
 				m.menus.command = c.child(m, conversation.TurnIdentity{ThinkingEffort: firstNonempty(level, "default")})
 				return
 			}
-			m.menus.command = m.editRootChoice(c.owner, func(o *setting.Category) { o.ThinkingEffort = level }, nil)
+			m.menus.command = m.editRootChoice(c.owner, func(o *setting.Category) { o.ThinkingEffort, o.PersistentFor = level, "" }, nil)
 		}})
 	}
 	menu := ui.QuickMenu("Reasoning effort", items...)
@@ -380,11 +454,12 @@ func (c *agentHeaderMenu) models(m *App, account string) tea.Cmd {
 }
 
 type headerModelsMsg struct {
-	target  *agentHeaderMenu
-	menu    *ui.ContextMenuState
-	account string
-	models  []setting.ModelEntry
-	err     error
+	target     *agentHeaderMenu
+	menu       *ui.ContextMenuState
+	account    string
+	models     []setting.ModelEntry
+	persistent bool
+	err        error
 }
 
 func (m *App) applyHeaderModels(msg headerModelsMsg) {
@@ -392,21 +467,20 @@ func (m *App) applyHeaderModels(msg headerModelsMsg) {
 	if c == nil || c != m.agents.headerMenu || menu != m.LastContextMenu || !c.current(m) {
 		return
 	}
+	if msg.persistent {
+		m.applyPersistentModels(msg)
+		return
+	}
 	items := make([]ui.ContextMenuItem, 0, len(msg.models))
 	for _, option := range ui.ModelOptions(msg.models) {
 		if option.ID == "" {
 			continue
 		}
-		detail := ""
-		if option.Label != option.ID {
-			detail = option.ID
-		}
 		model, account := option.ID, msg.account
-		items = append(items, ui.ContextMenuItem{
-			ID: model, Label: option.Label, Detail: detail, SearchText: model + " " + option.Detail,
-			Checked: account == c.identity.AccountID && model == c.identity.ModelID,
-			Action:  func() { m.menus.command = c.selectModel(m, account, model) },
-		})
+		item := option.ModelMenuItem()
+		item.Checked = account == c.identity.AccountID && model == c.identity.ModelID
+		item.Action = func() { m.menus.command = c.selectModel(m, account, model) }
+		items = append(items, item)
 	}
 	if len(items) == 0 {
 		label := "No models found"
@@ -446,6 +520,9 @@ func (m *App) refreshHeaderMenu(menu *ui.ContextMenuState) {
 			ui.ApplyContextMenuCursor(frame, menu)
 		}
 	}
+	if m.placeMenuSheet(menu, fw, frame) {
+		return
+	}
 	w, h = m.contextMenuSize(w, h)
 	fw.SetSize(w, h)
 	if place := m.menus.placeRoot; place != nil {
@@ -483,7 +560,7 @@ func (c *agentHeaderMenu) selectModel(m *App, account, model string) tea.Cmd {
 		if account != c.identity.AccountID {
 			o.AccountID = account
 		}
-		o.Model, o.Inherit = model, ""
+		o.Model, o.Inherit, o.PersistentFor = model, "", ""
 	}, func(setting.Settings) string { return "Model: " + rendering.TruncateLine(model, 40) })
 }
 

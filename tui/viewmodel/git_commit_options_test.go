@@ -53,12 +53,13 @@ func TestGitCommitOptionsReviewUsesOnlyStagedBytes(t *testing.T) {
 		t.Fatal(msg.err)
 	}
 	app.Update(msg)
-	findGitRefMenuItem(t, app, "change.txt: staged text contains an additional TODO.")
-	choose("Author…")
-	app.TextPrompt.Edit.SetValue("Contributor <contributor@example.invalid>")
-	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
-	choose("[ ] Sign off")
-	choose("Commit staged changes")
+	if painted := gitFormText(t, app); !strings.Contains(painted, "has a new TODO") || !strings.Contains(painted, "Reviewed changes") || !strings.Contains(painted, "change.txt") {
+		t.Fatalf("the form does not show what it commits:\n%s", painted)
+	}
+	if problem := gitFormProblem(t, app, map[string]string{"author": "nobody"}); !strings.Contains(problem, "Name <email>") {
+		t.Fatalf("a wrong author gave %q", problem)
+	}
+	submitGitForm(t, app, map[string]string{"author": "Contributor <contributor@example.invalid>", "sign-off": "on"})
 	result := receive().(sourceControlResultMsg)
 	if result.err != nil || !result.completed || result.pushAfterCommit {
 		t.Fatalf("commit outcome %+v", result)

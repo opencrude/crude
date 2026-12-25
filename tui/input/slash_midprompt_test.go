@@ -1,12 +1,15 @@
 package input
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/sessiondb"
+	"crude/tui/surface"
 	"crude/tui/theme"
+	"crude/tui/ui"
 )
 
 func typeInto(t *testing.T, model Model, text string) Model {
@@ -40,6 +43,54 @@ func TestSlashCommandInsidePromptRunsAndKeepsThePrompt(t *testing.T) {
 			}
 			if updated.Value() != "fix the failing test" || updated.CursorFlat() != len("fix the failing test") || updated.SlashActive() {
 				t.Fatalf("draft=%q cursor=%d", updated.Value(), updated.CursorFlat())
+			}
+		})
+	}
+}
+
+func TestSlashListFillsComposer(t *testing.T) {
+	for _, tc := range []struct {
+		name, prefix, query string
+		width, height, pad  int
+		phone               bool
+	}{
+		{"bare", "", "/", 150, 10, 1, false},
+		{"in prose", "reserved for /yolo ", "/", 150, 10, 1, false},
+		{"filtered", "review ", "/settings", 150, 3, 1, false},
+		{"phone", "review ", "/", 38, 5, 2, true},
+		{"wrapped draft", strings.Repeat("review this ", 14), "/", 38, 5, 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := NewModel(theme.DefaultDark())
+			model.SetPhoneComposer(tc.phone)
+			model.SetInlineSend(!tc.phone)
+			model = typeInto(t, model, tc.prefix+tc.query)
+			if !model.SlashActive() {
+				t.Fatal("typing the command did not open the list")
+			}
+			height := min(tc.height, model.ShellHeight(tc.width))
+			model.LayoutShell(tc.width, height)
+			buf := surface.NewCellBuffer(tc.width, height)
+			model.PaintShell(buf, 0, 0, tc.width, height, ui.PaintContext{Focused: true})
+			b := model.slashList.Bounds()
+			if b.X != tc.pad || b.W != tc.width-2*tc.pad || b.H == 0 || !model.ComposerActionBounds(tc.width, height).Empty() {
+				t.Fatalf("expected full-width suggestions without a Send target, got %v", b)
+			}
+			if tc.height == 10 && b.H != 8 {
+				t.Fatalf("got %d suggestions, want 8", b.H)
+			}
+			first := model.SlashFiltered()[0]
+			right := tc.width - tc.pad - 1
+			if buf.Get(tc.pad, b.Y).Char != []rune(first.Label)[0] || buf.Get(right, b.Y).Char <= ' ' {
+				t.Fatalf("row does not fill the draft rails: %q", composerRows(buf))
+			}
+			result := model.HandleShell(ui.EventContext{LocalX: right, LocalY: b.Y}, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
+			if result.Action == nil || result.Action.ID != ActionSlashCommand {
+				t.Fatal("clicking the end of the description did not run the command")
+			}
+			event := result.Action.Payload.(SlashCommandEvent)
+			if event.Command != "/"+first.Name || model.Value() != strings.TrimSpace(tc.prefix) {
+				t.Fatalf("ran %q, draft %q", event.Command, model.Value())
 			}
 		})
 	}

@@ -85,13 +85,13 @@ func TestConnectedShellControlWorkspacePanels(t *testing.T) {
 	runtime := remoteJourneyRuntime(t, "")
 	one := newRemoteJourneyShell(t, runtime, t.TempDir())
 	shells := []remoteJourneyShell{one}
-	for _, id := range []string{termdock.PanelProblems, "notices", termdock.PanelWorkspace, "memory", "board"} {
+	for _, id := range []string{termdock.PanelProblems, "notices", "jobs", termdock.PanelWorkspace, "memory", "board"} {
 		result := requestShellForTest(t, runtime, shells, one, "panel.show", map[string]any{"id": id}, nil)
 		if result.State != control.Applied || !one.app.terminals.dock.IsOpen() {
 			t.Fatalf("panel %s did not apply: %+v", id, result)
 		}
 		one.app.View()
-		if id == "notices" || id == "memory" || id == "board" {
+		if id == "notices" || id == "jobs" || id == "memory" || id == "board" {
 			if !one.app.workspacePageShown(workspacehub.Tab(id)) {
 				t.Fatal("wrong Workspace page", id)
 			}
@@ -134,7 +134,7 @@ func TestBoardNavigationBeforeFirstReplicaPage(t *testing.T) {
 		t.Fatalf("opening the loading Board did not mount and apply: result=%+v rect=%+v", result, rect)
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool {
-		return strings.Contains(ansi.Strip(one.app.View().RenderContent()), "No workspace agents or communication yet.")
+		return strings.Contains(ansi.Strip(one.app.View().RenderContent()), "No messages yet")
 	})
 }
 

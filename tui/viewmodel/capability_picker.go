@@ -51,6 +51,7 @@ func (m *App) openCapabilityPickerTab(kind captypes.Kind, query string) tea.Cmd 
 		m.overlayHost.Close(ui.OverlayCapabilityPicker)
 	}
 	owner := &capabilityPickerOwner{screen: capabilitypicker.New(m.Theme, m.capabilities.snapshot), session: m.ActiveSession, runtime: m.ws, generation: m.workspaces.switchGen.Load()}
+	owner.screen.SetAgent(m.activeAgentTabID())
 	owner.screen.SetCategory(kind)
 	owner.screen.SetQuery(query)
 	m.syncCapabilityPickerSession(owner)
@@ -63,7 +64,11 @@ func (m *App) openCapabilityPickerTab(kind captypes.Kind, query string) tea.Cmd 
 	if kind == captypes.KindMCP {
 		title = "MCP servers"
 	}
-	frame := ui.NewWindowFrameWidget(m.Theme, "capability-picker/frame", ui.FrameWindow, "", owner.screen, nil, true, width, height)
+	border := ""
+	if m.phoneChrome() {
+		border = title // a sheet has its title in its own row
+	}
+	frame := ui.NewWindowFrameWidget(m.Theme, "capability-picker/frame", m.windowRole(), border, owner.screen, nil, true, width, height)
 	owner.screen.SetFocusHandler(frame.Focus)
 	window := wm.NewFloatingWindow(string(ui.OverlayCapabilityPicker), title, frame, width, height, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithClosable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
 	wm.CenterOnScreen(window, m.width, m.height)

@@ -160,14 +160,13 @@ func TestGeminiInteractionsExtrasAndLearning(t *testing.T) {
 	if !reflect.DeepEqual(extras, want) {
 		t.Fatalf("extras = %#v", extras)
 	}
-	scope := "https://interactions.test/v1beta"
-	req := &ChatRequest{Model: "gemini-3.5-flash"}
 	rejected := &StatusError{StatusCode: 400, Message: "invalid_request: Thinking level XHIGH is not supported for this model. Please retry with other thinking level."}
-	if !std.LearnRejection(scope, req, []byte(`{"generation_config":{"thinking_level":"xhigh"}}`), rejected) {
+	kind := std.RejectedLimit([]byte(`{"generation_config":{"thinking_level":"xhigh"}}`), rejected)
+	if kind == "" {
 		t.Fatal("rejection was not learned")
 	}
 	body := map[string]any{"generation_config": map[string]any{"thinking_level": "xhigh", "thinking_summaries": "auto"}}
-	std.FinalizeRequest(scope, req, body)
+	std.FinalizeRequest(body, func(limit LearnedLimit) bool { return limit == kind })
 	if got := body["generation_config"].(map[string]any)["thinking_level"]; got != "high" {
 		t.Fatalf("finalized level = %v", got)
 	}

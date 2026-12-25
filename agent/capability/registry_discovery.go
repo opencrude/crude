@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	captypes "crude/types/capability"
 )
@@ -69,7 +70,10 @@ type registryServer struct {
 	Description string `json:"description"`
 	Version     string `json:"version"`
 	WebsiteURL  string `json:"websiteUrl"`
-	Repository  struct {
+	Icons       []struct {
+		Src string `json:"src"`
+	} `json:"icons"`
+	Repository struct {
 		URL string `json:"url"`
 	} `json:"repository"`
 	Remotes  []registryTransport `json:"remotes"`
@@ -80,8 +84,9 @@ type registryEnvelope struct {
 	Server registryServer `json:"server"`
 	Meta   struct {
 		Official struct {
-			Status   string `json:"status"`
-			IsLatest *bool  `json:"isLatest"`
+			Status    string `json:"status"`
+			IsLatest  *bool  `json:"isLatest"`
+			UpdatedAt string `json:"updatedAt"`
 		} `json:"io.modelcontextprotocol.registry/official"`
 	} `json:"_meta"`
 }
@@ -216,7 +221,11 @@ func discoverMCPRegistryTerm(ctx context.Context, source captypes.SourceConfig, 
 				envelope.Meta.Official.IsLatest != nil && !*envelope.Meta.Official.IsLatest {
 				continue
 			}
+			updated, _ := time.Parse(time.RFC3339, envelope.Meta.Official.UpdatedAt)
 			for _, candidate := range registryServerCandidates(source, envelope.Server) {
+				if !updated.IsZero() {
+					candidate.Entry.Updated = updated.Format(time.DateOnly)
+				}
 				add(candidate)
 			}
 		}
@@ -251,7 +260,8 @@ func discoverMCPRegistryTerm(ctx context.Context, source captypes.SourceConfig, 
 func registryServerCandidates(source captypes.SourceConfig, server registryServer) []Candidate {
 	name := server.Title
 	if name == "" {
-		name = server.Name
+		// The full name starts with its publisher, which has its own field.
+		name = server.Name[strings.LastIndex(server.Name, "/")+1:]
 	}
 	baseEntry := captypes.Entry{
 		Kind:        captypes.KindMCP,
@@ -264,6 +274,12 @@ func registryServerCandidates(source captypes.SourceConfig, server registryServe
 		State:       "not acquired",
 		Repository:  server.Repository.URL,
 		Website:     server.WebsiteURL,
+	}
+	for _, icon := range server.Icons {
+		if len(icon.Src) <= 16<<10 && strings.HasPrefix(icon.Src, "data:image/") {
+			baseEntry.Picture = icon.Src
+			break
+		}
 	}
 	var candidates []Candidate
 	for _, remote := range server.Remotes {
@@ -310,7 +326,7 @@ func registryServerCandidates(source captypes.SourceConfig, server registryServe
 				config.Headers[header.Name] = ""
 				entry.State, entry.Reason = "setup required", "Configure required header "+header.Name+" in Settings (use Secret references for credentials)"
 			}
-			requirements = append(requirements, "Header: "+header.Name+" — "+header.Description)
+			requirements = append(requirements, neededValue(header.Name, header.Description))
 		}
 		candidates = append(candidates, Candidate{Entry: entry, Connection: &config, Requirements: requirements})
 	}
@@ -398,8 +414,7 @@ func registryPackageConnection(source captypes.SourceConfig, server registryServ
 	environment := make(map[string]string)
 	var required []string
 	requirements := []string{
-		"Package: " + packageSpec.RegistryType + ":" + packageSpec.Identifier + "@" + version,
-		"Runtime: " + command,
+		"It is the " + packageSpec.RegistryType + " package " + packageSpec.Identifier + "@" + version + ". You need " + command + " on this computer.",
 	}
 	if reference != "" {
 		requirements = append(requirements, "Launch arguments from publisher: "+reference)
@@ -417,10 +432,7 @@ func registryPackageConnection(source captypes.SourceConfig, server registryServ
 		}
 		if valueErr != nil || input.Required && value == "" {
 			required = append(required, input.Name)
-			detail := "Required environment: " + input.Name
-			if input.Description != "" {
-				detail += " — " + input.Description
-			}
+			detail := neededValue(input.Name, input.Description)
 			requirements = append(requirements, detail)
 		}
 	}
@@ -432,6 +444,14 @@ func registryPackageConnection(source captypes.SourceConfig, server registryServ
 		PackageType: packageSpec.RegistryType, PackageID: packageSpec.Identifier,
 		RequiredEnv: required, RepositoryURL: server.Repository.URL, WebsiteURL: server.WebsiteURL,
 	}, requirements, nil
+}
+
+// neededValue tells a person about a value that a server asks for.
+func neededValue(name, about string) string {
+	if about == "" {
+		return "It needs a value for " + name + "."
+	}
+	return "It needs a value for " + name + ": " + about
 }
 
 func fixedRegistryArguments(inputs []registryInput) ([]string, error) {

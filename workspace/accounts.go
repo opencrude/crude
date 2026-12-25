@@ -47,6 +47,15 @@ func (w *Workspace) AccountName(accountID string) string {
 	return setting.AccountName(accounts, accountID)
 }
 
+// AccountProtocol is the wire protocol of an account; it copies no
+// credential that a caller could keep.
+func (w *Workspace) AccountProtocol(accountID string) string {
+	if accountID == "" {
+		return ""
+	}
+	return w.AllAccounts()[accountID].Connection.APIStandard
+}
+
 // SessionConnectionIssue leaves a resumed transcript readable while the
 // UI offers explicit repair of a missing or removed connection.
 func (w *Workspace) SessionConnectionIssue(sessionID string) error {
@@ -112,20 +121,7 @@ func accountModelOperation(p *provider.Provider) func(context.Context) ([]settin
 // models before Save without activating or persisting that draft. Unchanged
 // saved accounts use their durable token manager, including refresh.
 func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error) {
-	if account.ID == "" || account.ProviderID == "" {
-		return func(context.Context) ([]setting.ModelEntry, error) {
-			return nil, fmt.Errorf("select an account before fetching models")
-		}
-	}
-	if w.sessionCfg != nil && w.sessionCfg.AccountManager != nil {
-		if saved, ok := w.sessionCfg.AccountManager.Account(account.ID); ok && reflect.DeepEqual(saved, account) {
-			return w.PrepareAccountModels(account.ProviderID, account.ID, baseURL, standardID)
-		}
-	}
-	draftCfg := &session.Config{
-		Accounts: map[string]provider.Account{account.ID: provider.CloneAccount(account)},
-	}
-	p, err := draftCfg.ConnectionProvider(account.ID)
+	p, err := w.draftConnection(account)
 	if err != nil {
 		return func(context.Context) ([]setting.ModelEntry, error) { return nil, err }
 	}
@@ -138,6 +134,21 @@ func (w *Workspace) PrepareDraftAccountModels(account provider.Account, baseURL,
 		}
 	}
 	return accountModelOperation(p)
+}
+
+func (w *Workspace) draftConnection(account provider.Account) (*provider.Provider, error) {
+	if account.ID == "" || account.ProviderID == "" {
+		return nil, fmt.Errorf("select an account before fetching models")
+	}
+	if w.sessionCfg != nil && w.sessionCfg.AccountManager != nil {
+		if saved, ok := w.sessionCfg.AccountManager.Account(account.ID); ok && reflect.DeepEqual(saved, account) {
+			return w.sessionCfg.ConnectionProvider(account.ID)
+		}
+	}
+	draftCfg := &session.Config{
+		Accounts: map[string]provider.Account{account.ID: provider.CloneAccount(account)},
+	}
+	return draftCfg.ConnectionProvider(account.ID)
 }
 
 // PreparePlanUsage captures the saved account's connection on the owner

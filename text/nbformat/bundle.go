@@ -117,11 +117,35 @@ func (b *Bundle) Text(mime string) (string, bool) {
 // JSON returns the value of a JSON entry, such as application/json, as
 // compact JSON. It reports false for a missing or text entry.
 func (b *Bundle) JSON(mime string) (json.RawMessage, bool) {
-	e := b.entry(mime)
-	if e == nil || e.json == nil {
+	read := b.JSONSource(mime)
+	if read == nil {
 		return nil, false
 	}
-	return compactJSON(e.json), true
+	return read(), true
+}
+
+// JSONSource captures an immutable JSON value for later encoding, or nil
+// for a missing or text entry. Replacing the bundle cannot retarget a read.
+func (b *Bundle) JSONSource(mime string) func() json.RawMessage {
+	e := b.entry(mime)
+	if e == nil || e.json == nil {
+		return nil
+	}
+	value := e.json
+	return func() json.RawMessage { return compactJSON(value) }
+}
+
+// JSONPreview returns the first lines of a pretty-printed JSON entry and
+// the number of hidden lines. A nonpositive limit shows the entire entry.
+// The preview is display text, not a JSON value to save.
+func (b *Bundle) JSONPreview(mime string, limit int) (text string, hidden int, ok bool) {
+	e := b.entry(mime)
+	if e == nil || e.json == nil {
+		return "", 0, false
+	}
+	w := writer{st: &style{pretty: true, indent: "  ", newline: "\n", keySep: ": "}, lineLimit: limit}
+	w.value(e.json, 0)
+	return string(w.b), w.hidden, true
 }
 
 // SetText sets a text value. For a JSON MIME type the text is stored as a

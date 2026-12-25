@@ -278,6 +278,9 @@ func (m *App) restoreAgent(agentID string) {
 	// The launcher only exists while nothing is surfaced; a restored agent
 	// takes the main content area back.
 	m.launcher.screen = nil
+	if m.phoneChrome() {
+		m.showPhoneMain() // the chat takes the phone's screen
+	}
 	m.switchToAgentView(agentID)
 	m.refreshActivityList()
 }
@@ -312,7 +315,12 @@ func (m *App) cleanupAgent(agentID string) {
 			m.clearThinkingPresentationOwner(node.State)
 		}
 	}
+	owner := m.ws.SessionsByAgent()[agentID]
 	m.ws.CloseAgent(agentID)
+	if _, remote := m.ws.(shellport.Replica); !remote && owner != nil {
+		m.sessions.projections.Remove(owner)
+		m.jobsChanged()
+	}
 	if m.ws.AgentMgr() != nil {
 		if _, remote := m.ws.(shellport.Replica); remote {
 			// A connected shell keeps the replica node until the core publishes
@@ -658,6 +666,17 @@ func agentTabStatus(phase statuscenter.AgentPhase) ui.TabStatus {
 	return stateOfAgentPhase(statuscenter.AgentStatusSnapshot{Phase: phase}).tabStatus()
 }
 
+// The old root can disappear from the replica before the clear receipt.
+// Keep its destination pane even when this was its last tab.
+func (m *App) retireAgentTab(id window.TabID) {
+	if m.sessions.replacingTab == id {
+		m.sessions.replacingTab = 0
+		m.Win.CloseTabForReplacement(id)
+		return
+	}
+	m.Win.CloseTabByID(id)
+}
+
 // purgeAgentTabs closes all agent window tabs in a single pass.
 func (m *App) purgeAgentTabs() {
 	for i := m.Win.TabCount() - 1; i >= 0; i-- {
@@ -666,7 +685,7 @@ func (m *App) purgeAgentTabs() {
 			continue
 		}
 		if m.isAgentTabTitle(tabs[i].Title) {
-			m.Win.CloseTabByID(tabs[i].ID)
+			m.retireAgentTab(tabs[i].ID)
 		}
 	}
 }
@@ -683,7 +702,7 @@ func (m *App) purgeStaleAgentTabs() {
 			agentID := m.agentIDFromTabTitle(tabs[i].Title)
 			n := m.ws.AgentMgr().Node(agentID)
 			if n == nil || m.AgentView.IsHidden(n.ID) {
-				m.Win.CloseTabByID(tabs[i].ID)
+				m.retireAgentTab(tabs[i].ID)
 			}
 		}
 	}

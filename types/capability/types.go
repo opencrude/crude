@@ -158,6 +158,12 @@ type Entry struct {
 	Repository      string
 	Website         string
 	Popularity      int64
+	// Updated is the registry's update date. Stars count the repository,
+	// never installs. The document and picture are display-only, not grants.
+	Updated  string `json:",omitempty"`
+	Stars    int64  `json:",omitempty"`
+	Document string `json:",omitempty"`
+	Picture  string `json:",omitempty"`
 }
 
 type Tool struct {
@@ -557,13 +563,13 @@ const (
 func DefaultSources() map[string]SourceConfig {
 	return map[string]SourceConfig{
 		AnthropicSkillsSourceID: {
-			ID: AnthropicSkillsSourceID, Name: "Anthropic Skills (pinned)",
+			ID: AnthropicSkillsSourceID, Name: "Anthropic Skills",
 			Kind: "repository", Location: "https://github.com/anthropics/skills",
 			Revision: AnthropicSkillsPinnedRevision, Trusted: true, Builtin: true,
 			Scope: ScopeApplication,
 		},
 		OfficialMCPRegistrySourceID: {
-			ID: OfficialMCPRegistrySourceID, Name: "Official MCP Registry (preview)",
+			ID: OfficialMCPRegistrySourceID, Name: "Official MCP Registry",
 			Kind: "registry", Location: "https://registry.modelcontextprotocol.io/v0/servers",
 			Trusted: true, Builtin: true, Scope: ScopeApplication,
 		},

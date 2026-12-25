@@ -85,8 +85,8 @@ func OffersAutoReview(autoReviewOn bool, risk string) bool {
 func (d Details) Choices() []Choice {
 	if d.Operation == conversation.ModelSwitchOperation {
 		return []Choice{
-			{ID: conversation.ModelSwitchCompact, Label: "Compact", Shortcut: "c", Variant: ui.VariantPrimary},
-			{ID: conversation.ModelSwitchKeep, Label: "Keep context", Shortcut: "k", Variant: ui.VariantSecondary},
+			{ID: conversation.ModelSwitchCompact, Label: "Send a summary", Shortcut: "s", Variant: ui.VariantPrimary},
+			{ID: conversation.ModelSwitchKeep, Label: "Send the whole chat", Shortcut: "w", Variant: ui.VariantSecondary},
 			{ID: conversation.ModelSwitchCancel, Label: "Cancel", Variant: ui.VariantSecondary},
 		}
 	}
@@ -94,8 +94,12 @@ func (d Details) Choices() []Choice {
 		return []Choice{{ID: conversation.PlanInvestigationHostAllow, Label: "Allow for this plan", Shortcut: "y", Variant: ui.VariantPrimary}, {ID: ChoiceDeny, Label: "Do not run", Shortcut: "n", Variant: ui.VariantSecondary}}
 	}
 	choices := Choices(d.OfferAutoReview)
+	// Crude asks about each investigation, self-control and capability call,
+	// so it offers no lasting answer for them. An external agent offers its
+	// own choices; show only those.
+	noLasting := d.InvestigationPath || d.Tool == "crude_control" || d.Tool == "capability_activate"
 	return slices.DeleteFunc(choices, func(c Choice) bool {
-		if c.ID == ChoiceAlways && d.InvestigationPath {
+		if c.ID == ChoiceAlways && noLasting {
 			return true
 		}
 		return c.ID != ChoiceAutoReview && len(d.Offered) > 0 && !slices.Contains(d.Offered, c.ID)
@@ -103,10 +107,44 @@ func (d Details) Choices() []Choice {
 }
 
 func (d Details) operationLabel() string {
-	if d.Operation == conversation.PlanInvestigationHostOperation {
-		return ""
+	switch d.Operation {
+	case conversation.PlanInvestigationHostOperation, operationCommit, operationPush:
+		return "" // the question says it
 	}
 	return d.Operation
+}
+
+// The operations of the Git commands for agents (core/control_git.go).
+const (
+	operationCommit = "Commit"
+	operationPush   = "Push"
+)
+
+// toolLabel names the tool only when the request does not say what it does.
+func (d Details) toolLabel() string {
+	if d.Operation != "" || d.Tool == "crude_control" {
+		return ""
+	}
+	return d.Tool
+}
+
+func (d Details) targetLabel() string {
+	switch {
+	case d.Operation == operationCommit:
+		return "Message"
+	case d.Operation == operationPush:
+		return "Commits"
+	case d.Operation == "Run command", d.Tool == "crude_control":
+		return "Command"
+	}
+	return "Target"
+}
+
+func (d Details) reasonLabel() string {
+	if d.Operation == operationCommit {
+		return "Files"
+	}
+	return "Reason"
 }
 
 // HostDetails puts the permission warning before the command and folder. The
@@ -147,7 +185,11 @@ type Screen struct {
 	// surface is the fill of the form and actions: the shell background in
 	// a session deck, the popup fill in the floating window.
 	surface ui.SemanticColor
+	phone   phoneCard
 }
+
+// modelSwitchNote explains the choices of a model switch.
+const modelSwitchNote = "What must it read? A summary uses fewer tokens. The whole chat keeps every detail, but the work pauses if it does not fit. You can change your choice in Settings > General."
 
 func New(th *theme.Theme) *Screen {
 	if th == nil {
@@ -162,41 +204,46 @@ func (s *Screen) Reset(details Details) {
 	s.details = details
 	hostConsent := details.Operation == conversation.PlanInvestigationHostOperation
 	modelSwitch := details.Operation == conversation.ModelSwitchOperation
-	title := "Confirmation required"
+	// The question is the title. How to answer it is a hint below.
+	title, hint := details.Question, ""
 	if modelSwitch {
-		title = "Model switch"
+		title = "Switch to " + details.Target + "?"
 	}
 	if details.ReviewFirst {
-		title = ui.DecisionKeyHint
+		hint = ui.DecisionKeyHint
+	}
+	if title == "" {
+		title = "Confirmation required"
+	}
+	reading := func(text string) string {
+		if hint == "" {
+			return text
+		}
+		return hint + "\n" + text
 	}
 	s.remember, s.decisionPending = nil, false
 	if modelSwitch {
-		s.form = ui.NewDockedReadingForm(FormID, title, "Switch to "+details.Target+". Keep context sends the current context without a new summary. If it does not fit, the run pauses. Change this choice in Application settings > General.", s.tokens)
+		s.form = ui.NewDockedReadingForm(FormID, title, reading(modelSwitchNote), s.tokens)
 		s.remember = ui.NewRememberChoiceToggle(RememberID, "confirmation.remember", s.tokens)
 		s.remember.SetCancelAction("confirmation.cancel")
 	} else if hostConsent {
-		s.form = ui.NewDockedReadingForm(FormID, title, details.Question+"\n"+details.HostDetails(), s.tokens)
+		s.form = ui.NewDockedReadingForm(FormID, title, reading(details.HostDetails()), s.tokens)
 	} else {
 		model := ui.NewFormModel()
 		for _, field := range []struct{ id, label, value string }{
-			{"risk", "Risk", riskLabel(details.Risk)}, {"operation", "Operation", details.operationLabel()},
-			{"tool", "Tool", details.Tool}, {"target", "Target", details.Target},
-			{"folder", "Folder", details.Directory}, {"reason", "Reason", details.Reason}, {"suggestion", "Suggestion", details.Suggestion},
+			{"risk", "Risk", details.riskLabel()}, {"operation", "Operation", details.operationLabel()},
+			{"tool", "Tool", details.toolLabel()}, {"target", details.targetLabel(), details.Target},
+			{"folder", "Folder", details.Directory}, {"reason", details.reasonLabel(), details.Reason}, {"suggestion", "Suggestion", details.Suggestion},
 			{"auto-review", "Auto Review", details.AutoReview},
 		} {
 			if field.value == "" {
 				continue
 			}
-			value := ui.StringValue(field.value)
-			state := &ui.FieldState{ID: field.id, Label: field.label, Type: ui.FieldText, Value: value, Initial: value, ReadOnly: true}
-			if lines := strings.Count(field.value, "\n") + 1; lines > 1 {
-				// Exact operation arguments arrive one "path: value" per line.
-				state = ui.TextAreaFieldState(field.id, field.label, field.value, "")
-				state.ReadOnly, state.Rows = true, lines
-			}
-			model.AddField(state)
+			// The person decides about these values, so they wrap and are
+			// never cut.
+			model.AddField(ui.ReadOnlyFieldState(field.id, field.label, field.value, ""))
 		}
-		s.form = ui.NewDockedForm(FormID, model, title, details.Question, s.tokens)
+		s.form = ui.NewDockedForm(FormID, model, title, hint, s.tokens)
 	}
 	if hostConsent && !details.ReviewFirst {
 		for _, choice := range details.Choices() {
@@ -213,6 +260,7 @@ func (s *Screen) Reset(details Details) {
 			break
 		}
 	}
+	s.buildPhone()
 }
 
 // InitialFocus keeps keys on the request details until the user moves to the
@@ -260,6 +308,9 @@ func (s *Screen) Details() Details { return s.details }
 
 // Children returns the controls in focus order for this request.
 func (s *Screen) Children() []ui.Component {
+	if s.phone.on {
+		return s.phoneChildren()
+	}
 	if s.remember != nil {
 		return []ui.Component{s.form, s.remember, s.actions}
 	}
@@ -292,6 +343,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 		s.remember.SetTokens(tokens)
 	}
 	s.actions.SetTokens(tokens)
+	s.paintPhoneSurfaces()
 }
 
 // SetSurfaceBackground places the form and actions on one fill; a rebuilt
@@ -307,6 +359,7 @@ func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
 	if s.remember != nil {
 		s.remember.SetSurfaceBackground(role)
 	}
+	s.paintPhoneSurfaces()
 }
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: s.PreferredHeight(cs.MaxW, cs.MaxH)})
@@ -315,6 +368,9 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 var _ ui.PreferredHeightComponent = (*Screen)(nil)
 
 func (s *Screen) PreferredHeight(width, maxHeight int) int {
+	if s.phone.on {
+		return s.phoneHeight(width, maxHeight)
+	}
 	chrome := s.actions.PreferredHeightAtWidth(width)
 	if s.remember != nil {
 		chrome++
@@ -323,6 +379,10 @@ func (s *Screen) PreferredHeight(width, maxHeight int) int {
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	if s.phone.on {
+		s.layoutPhone(ctx, r)
+		return
+	}
 	chrome := min(r.H, s.actions.PreferredHeightAtWidth(r.W))
 	body := r.H - chrome
 	if s.remember != nil {
@@ -334,7 +394,13 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.form.Layout(ctx, ui.Rect{W: r.W, H: body})
 	s.actions.Layout(ctx, ui.Rect{Y: r.H - chrome, W: r.W, H: chrome})
 }
-func (s *Screen) Paint(_ *surface.CellBuffer, _, _ int, _ ui.PaintContext) {}
+
+// Paint draws the phone card's title and box; every other part paints itself.
+func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
+	if s.phone.on {
+		s.paintPhone(buf, ox, oy)
+	}
+}
 
 // Handle routes reader navigation without activating an unfocused choice.
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
@@ -445,7 +511,7 @@ func (s *Screen) cancel() ui.EventResult {
 }
 func (s *Screen) Semantics() ui.Semantics {
 	if s.remember != nil {
-		return ui.Semantics{Role: ui.RoleDialog, Label: "Model switch"}
+		return ui.Semantics{Role: ui.RoleDialog, Label: "Change of model"}
 	}
 	return ui.Semantics{Role: ui.RoleDialog, Label: "Tool confirmation"}
 }
@@ -460,6 +526,13 @@ func (s *Screen) ControlMetadata(_ ui.ComponentID, action string) (control.Effec
 }
 
 // riskLabel says in plain words what a request can do.
+func (d Details) riskLabel() string {
+	if d.Operation == operationCommit || d.Operation == operationPush {
+		return "" // the question says what it changes
+	}
+	return riskLabel(d.Risk)
+}
+
 func riskLabel(risk string) string {
 	switch risk {
 	case "blocked":

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"crude/workspace/fileio"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -31,6 +32,7 @@ type FileConfig struct {
 	Memory          *setting.Memory             `json:"memory,omitempty"`
 	Safety          *setting.Safety             `json:"safety,omitempty"`
 	LocalHistory    *setting.LocalHistory       `json:"local_history,omitempty"`
+	Git             *setting.Git                `json:"git,omitempty"`
 	Terminal        *setting.Terminal           `json:"terminal,omitempty"`
 	Capabilities    *captypes.Settings          `json:"capabilities,omitempty"`
 	Network         *network.Settings           `json:"network,omitempty"`
@@ -113,10 +115,19 @@ func updateFileConfig(update func(*FileConfig) error) (FileConfig, error) {
 	return updateFileConfigWithFallback(update, false)
 }
 
+// publishConfig replaces config.json with a staged file. On Windows a plain
+// rename fails while another process or goroutine reads the config (a
+// reader's handle does not share delete); the workspace's checked
+// replacement replaces through the reader's sharing or waits it out. The
+// sidecar lock already serializes writers, so the check has nothing to add.
+func publishConfig(stage, path string) error {
+	return fileio.CommitAtomicFileChecked(stage, path, func() error { return nil })
+}
+
 func updateFileConfigWithFallback(update func(*FileConfig) error, overwriteInvalid bool) (FileConfig, error) {
 	path := ConfigPath()
 	var updated FileConfig
-	err := configfile.Rewrite(path, func(before []byte, err error) ([]byte, error) {
+	err := configfile.Rewrite(path, publishConfig, func(before []byte, err error) ([]byte, error) {
 		cfg := FileConfig{}
 		if err == nil {
 			cfg, err = decodeFileConfig(before)
@@ -284,6 +295,10 @@ func FileConfigToAppSettings(fc FileConfig) setting.App {
 		s.LocalHistory = *fc.LocalHistory
 		s.LocalHistory.ExtraIgnorePatterns = append([]string(nil), fc.LocalHistory.ExtraIgnorePatterns...)
 	}
+	if fc.Git != nil {
+		s.Git = *fc.Git
+		s.Git.Excluded = nil // only a workspace leaves repositories out
+	}
 	if fc.Terminal != nil {
 		s.Terminal = setting.CloneTerminal(*fc.Terminal)
 	}
@@ -310,6 +325,11 @@ func ApplyAppSettingsToFileConfig(fc *FileConfig, s setting.App) {
 	fc.Memory = &memorySettings
 	fc.Safety = &safetySettings
 	fc.LocalHistory = &historySettings
+	gitSettings := s.Git
+	gitSettings.Excluded = nil
+	if !reflect.ValueOf(gitSettings).IsZero() || fc.Git != nil {
+		fc.Git = &gitSettings
+	}
 	terminalSettings := setting.CloneTerminal(s.Terminal)
 	fc.Terminal = &terminalSettings
 	networkSettings := network.Normalize(s.Network)

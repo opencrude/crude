@@ -76,6 +76,7 @@ var runtimeSamples = []metrics.Sample{
 	{Name: "/sched/pauses/total/gc:seconds"},
 	{Name: "/sched/latencies:seconds"},
 	{Name: "/cpu/classes/gc/mark/assist:cpu-seconds"},
+	{Name: "/gc/heap/live:bytes"},
 }
 
 func sampleLoop() {
@@ -86,6 +87,7 @@ func sampleLoop() {
 	var lastPauses, lastScheduler []uint64
 	var lastAssist float64
 	var lastAt time.Time
+	var pressure pressureWatch
 	cpuContext := newCPUContextSampler()
 	initEventBuildID()
 	for range tick.C {
@@ -131,6 +133,7 @@ func sampleLoop() {
 		lastAssist = assist
 		lastCPU, lastIdle, lastCycles, lastAllocs, lastAt = cpu, idle, cycles, allocs, at
 		sampleGauges()
+		pressure.observe(at, uint64(value(0)), uint64(value(1)), uint64(value(10)), uint64(value(2)))
 	}
 }
 

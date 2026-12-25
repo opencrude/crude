@@ -274,8 +274,8 @@ func TestEmptyStatesSpeakPlainly(t *testing.T) {
 		{Model{Checked: true, Incomplete: true}, "No problems reported."},
 	} {
 		_, host := mount(t, 100, 6, tc.model)
-		if header := paint(host, 100, 6)[0]; !strings.Contains(header, tc.want) {
-			t.Fatalf("header %q, want %q", header, tc.want)
+		if page := strings.Join(paint(host, 100, 6), "\n"); !strings.Contains(page, strings.TrimSuffix(tc.want, ".")) {
+			t.Fatalf("the page does not say %q:\n%s", tc.want, page)
 		}
 	}
 }

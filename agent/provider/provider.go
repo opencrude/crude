@@ -25,6 +25,7 @@ func init() {
 	RegisterProtocol(&OllamaStandard{})
 	RegisterProtocol(&CodexStandard{})
 	RegisterProtocol(&ACPStandard{})
+	RegisterProtocol(&MCPStandard{})
 }
 
 var (
@@ -61,6 +62,7 @@ type Provider struct {
 
 	dial             DialSettings
 	extraBody        map[string]any
+	openRouter       *OpenRouterRouting
 	thinkingEffort   string
 	contextWindow    int
 	inputModel       string
@@ -240,7 +242,7 @@ func (p *Provider) MediaReplayRecoveryEnabled() bool {
 // Client builds a transport client whose headers resolve the current bound
 // account at every attempt, including refresh and reconnect checks.
 func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
-	if p.IsExternalAgent() {
+	if !p.HasModelAPI() {
 		return nil, ErrExternalAgent
 	}
 	if err := p.dial.Validate(); err != nil {
@@ -251,7 +253,10 @@ func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
 		return nil, fmt.Errorf("provider %s: no protocol registered", p.ID)
 	}
 	all := append([]ClientOption{
-		func(c *Client) { c.capacity = capacityKey(p); c.tierScope = p.tierScope(); c.connection = p },
+		func(c *Client) {
+			c.connection, c.binding = p, p.boundAccount()
+			c.capacity, c.tierScope = capacityKey(p), p.tierScope()
+		},
 		WithRequestExtras(p.requestExtras()),
 		WithMediaReplayRecovery(p.MediaReplayRecoveryEnabled()),
 		WithHeaderSource(p.headerSource(proto, "")),
@@ -265,7 +270,7 @@ func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
 func (p *Provider) ForConversation(owner string) ClientOption {
 	return func(c *Client) {
 		scope, ok := c.proto.(SessionScope)
-		if !ok || owner == "" {
+		if owner == "" || !ok && !p.SupportsOpenRouter() {
 			return
 		}
 		hash := sha256.Sum256([]byte("crude-route-v1\x00" + p.ReplayScope() + "\x00" + p.AccountID + "\x00" + owner))
@@ -273,9 +278,11 @@ func (p *Provider) ForConversation(owner string) ClientOption {
 		hash[8] = hash[8]&0x3f | 0x80
 		id := fmt.Sprintf("%x-%x-%x-%x-%x", hash[:4], hash[4:6], hash[6:8], hash[8:10], hash[10:16])
 		c.headerSource = p.headerSource(c.proto, id)
-		if extras := scope.SessionRequestExtras(id); len(extras) != 0 {
-			maps.Insert(extras, maps.All(c.requestExtras)) // the explicit account choice wins
-			c.requestExtras = extras
+		if ok {
+			if extras := scope.SessionRequestExtras(id); len(extras) != 0 {
+				maps.Insert(extras, maps.All(c.requestExtras)) // the explicit account choice wins
+				c.requestExtras = extras
+			}
 		}
 	}
 }
@@ -321,7 +328,11 @@ func (p *Provider) headerSource(proto Protocol, routeID string) func(ctx context
 			authType = AuthProtocol
 		}
 		var auth AuthContext
-		if authType != AuthNone {
+		if authType == AuthNone {
+			if err := p.boundAccount().check(); err != nil {
+				return nil, err
+			}
+		} else {
 			var err error
 			auth, err = p.resolveAuth(ctx)
 			if err != nil {
@@ -366,6 +377,12 @@ func (p *Provider) headerSource(proto Protocol, routeID string) func(ctx context
 					headers.Set(key, value)
 				}
 			}
+		}
+		// OpenRouter can keep the same upstream cache even if the opening
+		// messages change during compaction. Preserve explicit routing keys.
+		if routeID != "" && p.SupportsOpenRouter() && headers.Get("X-Session-Id") == "" &&
+			p.extraBody["session_id"] == nil && p.extraBody["prompt_cache_key"] == nil {
+			headers.Set("X-Session-Id", routeID)
 		}
 		return headers, nil
 	}
@@ -417,19 +434,14 @@ func (p *Provider) RequestHeaders(ctx context.Context) (http.Header, error) {
 // resolveAuth obtains a consistent bearer/session-identity pair. For bound
 // providers the manager is the only credential authority.
 func (p *Provider) resolveAuth(ctx context.Context) (AuthContext, error) {
-	p.authMu.RLock()
-	binding := p.binding
-	p.authMu.RUnlock()
+	binding := p.boundAccount()
 	if binding != nil {
 		auth, err := binding.auth(ctx)
 		if err != nil {
 			return AuthContext{}, err
 		}
-		p.authMu.RLock()
-		unchanged := p.binding == binding
-		p.authMu.RUnlock()
-		if !unchanged {
-			return AuthContext{}, fmt.Errorf("account connection changed during request; retry with the new connection")
+		if p.boundAccount() != binding {
+			return AuthContext{}, errAccountChanged
 		}
 		return auth, nil
 	}
@@ -527,6 +539,12 @@ func (p *Provider) Validate() error {
 	}
 	if p.IsExternalAgent() {
 		if _, err := ParseAgentAddress(p.BaseURL); err != nil {
+			return fmt.Errorf("provider: %w", err)
+		}
+		return nil
+	}
+	if p.IsDriven() {
+		if _, err := ParseDrivenAddress(p.BaseURL); err != nil {
 			return fmt.Errorf("provider: %w", err)
 		}
 		return nil

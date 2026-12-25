@@ -127,6 +127,7 @@ type Config struct {
 	// populated by configWithSessionOverrides and carried through copyConfig;
 	// nil disables workspace-marker resolution (the marker is ignored).
 	workspaceMain *CategoryConfig
+	persistentFor string
 }
 
 // providerForCategory clones all transport behavior from the selected account's
@@ -136,6 +137,10 @@ func (c *Config) providerForCategory(category CategoryConfig) (*provider.Provide
 	if err != nil {
 		return nil, err
 	}
+	return c.providerForAccount(account, category)
+}
+
+func (c *Config) providerForAccount(account provider.Account, category CategoryConfig) (*provider.Provider, error) {
 	template := provider.CloneTemplate(account.Connection)
 	p := &provider.Provider{ID: account.ProviderID, Name: template.Name}
 	if err := template.Apply(p); err != nil {
@@ -210,6 +215,26 @@ func cloneBoolPtr(src *bool) *bool {
 	}
 	value := *src
 	return &value
+}
+
+// rootInferenceCategory keeps Persistent out of inherited child, verifier,
+// compaction and background role settings. Recheck the resolved route after
+// every account/model change, including live inheritance changes.
+func (c *Config) rootInferenceCategory() CategoryConfig {
+	cat := c.ActiveDefaultCategory()
+	key := c.persistentFor
+	if c.SelectedAgent != "" {
+		key = ""
+		if c.selectedMainOverride != nil {
+			key = c.selectedMainOverride.PersistentFor
+		}
+	}
+	if key != "" && key == provider.PersistentRoute(cat.AccountID, cat.Model) {
+		if account, err := c.resolveAccount(cat.AccountID); err == nil && provider.IsCodexAccount(account) {
+			cat.ThinkingEffort = provider.PersistentEffort
+		}
+	}
+	return cat
 }
 
 // ActiveDefaultCategory resolves the main agent ("default") category.

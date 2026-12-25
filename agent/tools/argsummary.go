@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"crude/agent/codexio"
@@ -114,6 +115,30 @@ func ExternalToolLabel(tool, argsSummary string) (label string, ok bool) {
 	return verb, true
 }
 
+// StdinRead and StdinWrite keep only the direction in the display's ToolInput.
+const (
+	StdinRead  = "output"
+	StdinWrite = "input"
+)
+
+// StdinOperands returns the command identity and the operation, if known.
+// Only complete arguments can establish that chars was empty or omitted.
+func StdinOperands(raw string) (target, operation string) {
+	var args map[string]any
+	if json.Unmarshal([]byte(raw), &args) != nil {
+		return "", ""
+	}
+	id, chars, err := StdinParams(args)
+	if err != nil {
+		return "", ""
+	}
+	target = "command " + strconv.Itoa(id)
+	if chars != "" {
+		return target, StdinWrite
+	}
+	return target, StdinRead
+}
+
 // SummarizeArgs produces the compact label a tool row shows for its operands:
 // the file, command, pattern, query, or handle the call acted on, never the raw
 // argument payload when a known operand exists.
@@ -142,10 +167,8 @@ func SummarizeArgs(tool, argsStr string) string {
 		return ExtractArg(argsStr, "cmd")
 	}
 	if tool == "write_stdin" {
-		if session := ExtractArg(argsStr, "session_id"); session != "" {
-			return "session " + session
-		}
-		return ""
+		target, _ := StdinOperands(argsStr)
+		return target
 	}
 	if tool == "apply_patch" {
 		input := argsStr
@@ -262,7 +285,7 @@ func SummarizeArgs(tool, argsStr string) string {
 	case "crude_commands":
 		return ExtractArg(argsStr, "query")
 	case "crude_control":
-		return ExtractArg(argsStr, "command")
+		return controlOperand(argsStr)
 	case "agent_update_claims", "agent_configure":
 		return ExtractArg(argsStr, "agent_id")
 	case "agent_narrow_claims":
@@ -472,4 +495,57 @@ func truncateLabel(value string, limit int) string {
 		return value
 	}
 	return string(runes[:limit-1]) + "…"
+}
+
+// controlOperand names a Crude operation. An agent that works in the user's
+// document says what it does there and where.
+func controlOperand(args string) string {
+	command := ExtractArg(args, "command")
+	action, reader := strings.CutPrefix(command, "reader.")
+	if !reader {
+		return command
+	}
+	var in struct {
+		Arguments struct {
+			Page  int    `json:"page"`
+			Line  int    `json:"line"`
+			Last  int    `json:"end_line"`
+			Find  string `json:"find"`
+			Edits []struct {
+				Page int `json:"page"`
+			} `json:"edits"`
+		} `json:"arguments"`
+	}
+	_ = json.Unmarshal([]byte(args), &in)
+	at := "the open document"
+	if in.Arguments.Page > 0 {
+		at = fmt.Sprintf("page %d", in.Arguments.Page)
+	} else if in.Arguments.Last > in.Arguments.Line {
+		at = fmt.Sprintf("lines %d–%d", max(1, in.Arguments.Line), in.Arguments.Last)
+	} else if in.Arguments.Line > 0 {
+		at = fmt.Sprintf("line %d", in.Arguments.Line)
+	}
+	switch action {
+	case "inspect", "picture":
+		return "look at " + at
+	case "text":
+		if in.Arguments.Find != "" {
+			return "find \"" + in.Arguments.Find + "\""
+		}
+		return "read " + at
+	case "annotations":
+		return "list annotations"
+	case "go":
+		return "show " + at
+	case "annotate":
+		edits := in.Arguments.Edits
+		if len(edits) > 0 && edits[0].Page > 0 {
+			at = fmt.Sprintf("page %d", edits[0].Page)
+		}
+		if len(edits) > 1 {
+			at += fmt.Sprintf(" · %d changes", len(edits))
+		}
+		return "write on " + at
+	}
+	return command
 }

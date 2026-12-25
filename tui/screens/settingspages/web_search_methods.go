@@ -27,51 +27,27 @@ const (
 	webRouteModel   = "route-model"
 )
 
-func (catalog *capabilityCatalog) builtinWebOpen() bool {
-	return catalog.kind == captypes.KindMCP && catalog.owner.model.capabilities.Connections[catalog.id].IsBuiltinWeb()
+func (c *capabilityCatalog) builtinWebOpen() bool {
+	return c.kind == captypes.KindMCP && c.model.capabilities.Connections[c.id].IsBuiltinWeb()
 }
 
 // savedWebSearchRoutes reads the published Application search methods. A
 // workspace cannot add or redirect them, so both scopes read the same list.
-func (catalog *capabilityCatalog) savedWebSearchRoutes() []captypes.WebSearchRoute {
-	model := catalog.owner.model
+func (c *capabilityCatalog) savedWebSearchRoutes() []captypes.WebSearchRoute {
+	model := c.model
 	if model.capabilitySnapshot.Generation > 0 {
 		return model.capabilitySnapshot.Settings.WebSearchRoutes
 	}
 	return model.appDefaults.Capabilities.WebSearchRoutes
 }
 
-func (catalog *capabilityCatalog) savedWebSearchRoute(id string) (captypes.WebSearchRoute, bool) {
-	for _, route := range catalog.savedWebSearchRoutes() {
+func (c *capabilityCatalog) savedWebSearchRoute(id string) (captypes.WebSearchRoute, bool) {
+	for _, route := range c.savedWebSearchRoutes() {
 		if route.ID == id {
 			return route, true
 		}
 	}
 	return captypes.WebSearchRoute{}, false
-}
-
-// webSearchAccount reads only the account's protocol declaration.
-func webSearchAccount(account provider.Account) (supported, needsModel bool) {
-	if account.ID == "" || account.OAuth != nil {
-		return false, false
-	}
-	return provider.WebSearchSupport(account.Connection)
-}
-
-// webSearchProtocolNames lists the protocols that declare native search, from
-// the protocol registry.
-func webSearchProtocolNames() string {
-	var names []string
-	for _, protocol := range provider.ProtocolList() {
-		if info := protocol.Info(); info.WebSearch != provider.WebSearchNone {
-			names = append(names, info.Name)
-		}
-	}
-	sort.Strings(names)
-	if len(names) < 2 {
-		return strings.Join(names, "")
-	}
-	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
 func protocolLabel(account provider.Account) string {
@@ -81,12 +57,12 @@ func protocolLabel(account provider.Account) string {
 	return mapDefault(account.Connection.APIStandard, "Unknown protocol")
 }
 
-func (catalog *capabilityCatalog) webRouteAccountLabel(route captypes.WebSearchRoute) string {
-	return setting.AccountName(catalog.owner.model.accounts, route.Account)
+func (c *capabilityCatalog) webRouteAccountLabel(route captypes.WebSearchRoute) string {
+	return setting.AccountName(c.model.accounts, route.Account)
 }
 
-func (catalog *capabilityCatalog) webRouteObservation(route captypes.WebSearchRoute) (captypes.WebSearchObservation, bool) {
-	observation, ok := catalog.owner.model.capabilitySnapshot.WebSearch[route.ID]
+func (c *capabilityCatalog) webRouteObservation(route captypes.WebSearchRoute) (captypes.WebSearchObservation, bool) {
+	observation, ok := c.model.capabilitySnapshot.WebSearch[route.ID]
 	return observation, ok
 }
 
@@ -100,14 +76,14 @@ func latencyText(milliseconds int64) string {
 
 // webRouteStatus is the row status: Off, or the latest outcome of a route
 // that is on.
-func (catalog *capabilityCatalog) webRouteStatus(route captypes.WebSearchRoute) string {
+func (c *capabilityCatalog) webRouteStatus(route captypes.WebSearchRoute) string {
 	if route.Disabled {
 		return "Off"
 	}
-	if supported, _ := webSearchAccount(catalog.owner.model.accounts[route.Account]); !supported {
+	if supported, _ := provider.WebSearchSupport(c.model.accounts[route.Account]); !supported {
 		return "On · Account unavailable"
 	}
-	observation, ok := catalog.webRouteObservation(route)
+	observation, ok := c.webRouteObservation(route)
 	switch {
 	case !ok:
 		return "On · Not checked yet"
@@ -118,76 +94,115 @@ func (catalog *capabilityCatalog) webRouteStatus(route captypes.WebSearchRoute) 
 	}
 }
 
-func (catalog *capabilityCatalog) webRouteDetail(route captypes.WebSearchRoute) string {
-	account := catalog.owner.model.accounts[route.Account]
-	supported, needsModel := webSearchAccount(account)
-	model := route.Model
-	if !needsModel {
-		model = "Not used"
+// webRouteModelLabel is the model of a route. Some accounts search without one.
+func (c *capabilityCatalog) webRouteModelLabel(route captypes.WebSearchRoute) string {
+	if supported, needsModel := provider.WebSearchSupport(c.model.accounts[route.Account]); supported && !needsModel {
+		return "Not used"
 	}
-	state := "On"
-	if route.Disabled {
-		state = "Off"
+	return route.Model
+}
+
+// webMethodsSummary says what a web search asks now.
+func (c *capabilityCatalog) webMethodsSummary() string {
+	on := 0
+	for _, route := range c.savedWebSearchRoutes() {
+		if !route.Disabled {
+			on++
+		}
 	}
+	if on == 0 {
+		return "Free engines"
+	}
+	return "Free engines and " + countLabel("1 account", "%d accounts", on)
+}
+
+// webSearchText is the last result of the selected method.
+func (c *capabilityCatalog) webSearchText() string {
+	about := "Every method that is on runs with each search. Pages that more methods find come first. Charges can apply."
+	if c.model.capabilityScope() == captypes.ScopeWorkspace {
+		about = "Search methods belong to Application Settings. Switch to Application to change them."
+	}
+	route, ok := c.selectedWebSearchRoute()
+	if !ok {
+		return about
+	}
+	account := c.model.accounts[route.Account]
+	supported, _ := provider.WebSearchSupport(account)
 	result := "Not checked yet. Choose Test, or run a web search."
-	if !supported {
-		result = "This account cannot search the web. Edit the method and choose another account."
-	} else if observation, ok := catalog.webRouteObservation(route); ok {
+	if account.ID == "" {
+		result = "This account is no longer available. Open the method and choose another account."
+	} else if !supported {
+		result = "This account cannot search the web. Open the method and choose another account."
+	} else if observation, ok := c.webRouteObservation(route); ok {
 		checked := time.Unix(observation.At, 0).Format("15:04")
 		if observation.Working {
-			result = fmt.Sprintf("Working. %d %s in %s at %s.", observation.Results, mapState(observation.Results == 1, "source", "sources"), latencyText(observation.LatencyMS), checked)
+			result = fmt.Sprintf("Working. %s in %s at %s.", countLabel("1 source", "%d sources", observation.Results), latencyText(observation.LatencyMS), checked)
 		} else {
 			result = fmt.Sprintf("Failed at %s. %s", checked, observation.Detail)
 		}
 	}
-	// The last result comes first: the row shows the rest, and a short body
-	// must not clip the failure reason.
-	return fmt.Sprintf("Last result: %s\nProtocol: %s\nAccount: %s\nModel: %s\nState: %s", result, protocolLabel(account), catalog.webRouteAccountLabel(route), model, state)
+	return c.webRouteAccountLabel(route) + ": " + result + "\n\n" + about
 }
 
-// webSearchPageForm is the read-only body of the Search methods page.
-func (catalog *capabilityCatalog) webSearchPageForm() *ui.FormModel {
-	body := "Select a method to see its last result."
-	if len(catalog.savedWebSearchRoutes()) == 0 {
-		body = "Add a method to also search with an account you already use. Some protocols search with the account alone. Others search through a model you choose."
+func (c *capabilityCatalog) webSearchActions() []ui.ActionBarButton {
+	if c.model.capabilityScope() != captypes.ScopeApplication {
+		return nil
 	}
-	if row, ok := catalog.browse.Selected(); ok {
-		if route, valid := row.Payload.(captypes.WebSearchRoute); valid {
-			body = catalog.webRouteDetail(route)
+	_, selected := c.selectedWebSearchRoute()
+	add := primaryButton("Add method", "add-route")
+	add.Enabled = len(c.savedWebSearchRoutes()) < captypes.MaxWebSearchRoutes
+	buttons := []ui.ActionBarButton{add, capabilityButton("Edit", "edit-route"), capabilityButton("Test", "test-route"), dangerButton("Remove", "remove-route")}
+	for i := range buttons[1:] {
+		buttons[i+1].Enabled = selected
+	}
+	return buttons
+}
+
+// webRouteOperation runs a command on the selected method or the open editor.
+func (c *capabilityCatalog) webRouteOperation(operation string, payload any) ui.EventResult {
+	if c.dirty() && (operation == "add-route" || operation == "edit-route") {
+		return c.owner.requestPrompt(PromptMsg{Kind: PromptDiscardEditor})
+	}
+	if operation == "add-route" {
+		return c.openWebRouteEditor(captypes.WebSearchRoute{ID: newWebSearchRouteID()})
+	}
+	if operation == "confirm-remove-route" {
+		request, ok := payload.(captypes.Action)
+		if !ok || request.WebSearchRoute == nil || request.Operation != captypes.RemoveWebSearchRoute {
+			return c.changed()
 		}
+		return c.submit(request)
 	}
-	description := "Every method that is on runs with each search. Pages that more methods find rank first. Charges can apply."
-	if catalog.owner.model.capabilityScope() == captypes.ScopeWorkspace {
-		description = "Search methods belong to Application Settings. Switch to Application to change them."
-	}
-	return formModel(capabilityReadOnly("search-method", "Search method", body, description))
-}
-
-func (catalog *capabilityCatalog) syncWebSearchRows(add func(id, name, description, status string, payload any)) {
-	for _, route := range catalog.savedWebSearchRoutes() {
-		model := route.Model
-		if _, needsModel := webSearchAccount(catalog.owner.model.accounts[route.Account]); !needsModel {
-			model = "Not used"
+	route, ok := c.selectedWebSearchRoute()
+	if operation == "test-route" && c.edit == webRouteEditor {
+		var err error
+		if route, err = c.webRouteDraft(); err != nil {
+			c.setMessage(sentence(err.Error()), ui.ColorWarning)
+			return c.changed()
 		}
-		add(route.ID, catalog.webRouteAccountLabel(route), model, catalog.webRouteStatus(route), route)
+		ok = true
 	}
-	catalog.browse.SetColumns([]ui.TableColumn{{ID: "account", Label: "Account"}, {ID: "model", Label: "Model"}, {ID: "status", Label: "Status"}})
-}
-
-// refreshWebSearchDetail follows the table selection in the read-only body.
-func (catalog *capabilityCatalog) refreshWebSearchDetail() {
-	form := catalog.forms[catalog.viewKey()]
-	if form == nil || form.Field("search-method") == nil {
-		return
-	}
-	fresh := catalog.webSearchPageForm()
-	form.Field("search-method").Value = fresh.Field("search-method").Value
-	form.Field("search-method").Description = fresh.Field("search-method").Description
-}
-
-func (catalog *capabilityCatalog) selectedWebSearchRoute() (captypes.WebSearchRoute, bool) {
-	row, ok := catalog.browse.Selected()
 	if !ok {
+		c.setMessage("Select a search method first.", ui.ColorWarning)
+		return c.changed()
+	}
+	switch operation {
+	case "edit-route":
+		return c.openWebRouteEditor(route)
+	case "test-route":
+		return c.submit(c.webRouteAction(captypes.TestWebSearchRoute, route))
+	}
+	request := c.webRouteAction(captypes.RemoveWebSearchRoute, route)
+	label := c.webRouteAccountLabel(route)
+	if route.Model != "" {
+		label += " · " + route.Model
+	}
+	return c.owner.requestPrompt(PromptMsg{Kind: PromptRemoveSearchMethod, ID: route.ID, Label: label, CapabilityAction: &request, capabilityDraft: c.entityBytes(c.id), capabilityEditor: c})
+}
+
+func (c *capabilityCatalog) selectedWebSearchRoute() (captypes.WebSearchRoute, bool) {
+	row, ok := c.items.Selected()
+	if !ok || !c.builtinWebOpen() {
 		return captypes.WebSearchRoute{}, false
 	}
 	route, valid := row.Payload.(captypes.WebSearchRoute)
@@ -202,19 +217,52 @@ func newWebSearchRouteID() string {
 
 // openWebRouteEditor edits a saved route or a new one. It never starts a
 // search.
-func (catalog *capabilityCatalog) openWebRouteEditor(route captypes.WebSearchRoute) ui.EventResult {
-	model := catalog.owner.model
-	if !catalog.builtinWebOpen() {
-		return catalog.changed()
+func (c *capabilityCatalog) openWebRouteEditor(route captypes.WebSearchRoute) ui.EventResult {
+	model := c.model
+	if !c.builtinWebOpen() {
+		return c.changed()
 	}
-	catalog.saveListState()
-	catalog.edit = webRouteEditor
-	catalog.message = ""
-	catalog.webRoute = route
-	options := make([]ui.FormOption, 0, len(model.accounts))
-	for id, account := range model.accounts {
-		if supported, _ := webSearchAccount(account); supported {
-			options = append(options, ui.FormOption{ID: id, Label: setting.AccountName(model.accounts, id)})
+	c.saveListState()
+	c.edit = webRouteEditor
+	c.setMessage("", ui.ColorMuted)
+	c.webRoute = route
+	on := ui.BoolFieldState(webRouteOn, "Use this method", !route.Disabled, "Every method that is on runs with each search.")
+	account := ui.SelectFieldState(webRouteAccount, "Account", route.Account, nil, "")
+	account.Placeholder = "Choose an account"
+	modelField := ui.ModelFieldState(webRouteModel, "Model", route.Model, nil, "Choose a model that can search the web, or enter its exact ID.")
+	if model.capabilityScope() != captypes.ScopeApplication {
+		on.Disabled, account.Disabled, modelField.Disabled = true, true, true
+	}
+	model.capabilityDraft = formModel(on, account, modelField)
+	model.syncWebRouteAccount()
+	model.syncWebRouteModel()
+	c.webRouteAccount = route.Account
+	c.facts = nil
+	c.form.SetForm(model.capabilityDraft, "", "")
+	c.baseline = formDraftBytes(model.capabilityDraft)
+	c.form.FocusField(webRouteAccount)
+	c.owner.focusID(c.form.ID())
+	result := c.changed()
+	result.Cmd = c.prefetchWebRouteModels()
+	c.actions()
+	return result
+}
+
+// Update the choices in place. Replacing the form would discard the draft,
+// the live filter and the list cursor when another Settings page saves.
+func (m *Model) syncWebRouteAccount() {
+	if m.capabilityDraft == nil {
+		return
+	}
+	account := m.capabilityDraft.Field(webRouteAccount)
+	if account == nil {
+		return
+	}
+	selected := account.Value.String()
+	options := make([]ui.FormOption, 0, len(m.accounts))
+	for id, account := range m.accounts {
+		if supported, _ := provider.WebSearchSupport(account); supported {
+			options = append(options, ui.FormOption{ID: id, Label: setting.AccountName(m.accounts, id)})
 		}
 	}
 	sort.Slice(options, func(i, j int) bool {
@@ -223,50 +271,33 @@ func (catalog *capabilityCatalog) openWebRouteEditor(route captypes.WebSearchRou
 		}
 		return strings.ToLower(options[i].Label) < strings.ToLower(options[j].Label)
 	})
-	if route.Account != "" && !slices.ContainsFunc(options, func(option ui.FormOption) bool { return option.ID == route.Account }) {
-		options = append(options, ui.FormOption{ID: route.Account, Label: catalog.webRouteAccountLabel(route) + " (unavailable)", Disabled: true})
+	hasAccounts := len(options) != 0
+	if selected != "" && !slices.ContainsFunc(options, func(option ui.FormOption) bool { return option.ID == selected }) {
+		options = append(options, ui.FormOption{ID: selected, Label: setting.AccountName(m.accounts, selected) + " (unavailable)", Disabled: true})
 	}
 	accountHelp := "Crude sends each search query to this account. Charges can apply."
-	if len(options) == 0 {
-		accountHelp = "No account can search the web. Add an account that uses the " + webSearchProtocolNames() + " protocol."
+	if !hasAccounts {
+		accountHelp = "No account can search the web. Add an account that supports web search in Accounts."
 	}
-	on := ui.BoolFieldState(webRouteOn, "Use this method", !route.Disabled, "Every method that is on runs with each search.")
-	account := ui.SelectFieldState(webRouteAccount, "Account", route.Account, options, accountHelp)
-	account.Placeholder = "Choose an account"
-	modelField := ui.ModelFieldState(webRouteModel, "Model", route.Model, nil, "Choose a model that can search the web, or enter its exact ID.")
-	if model.capabilityScope() != captypes.ScopeApplication {
-		on.Disabled, account.Disabled, modelField.Disabled = true, true, true
+	account.Options = options
+	if supported, _ := provider.WebSearchSupport(m.accounts[selected]); !supported {
+		account.Description = accountHelp
 	}
-	model.capabilityDraft = formModel(on, account, modelField)
-	catalog.form.SetForm(model.capabilityDraft, "", "")
-	catalog.baseline = formDraftBytes(model.capabilityDraft)
-	catalog.form.FocusField(webRouteAccount)
-	catalog.owner.focusID(catalog.form.ID())
-	result := catalog.changed()
-	catalog.syncWebRouteModel(false)
-	catalog.baseline = formDraftBytes(model.capabilityDraft)
-	result.Cmd = catalog.prefetchWebRouteModels()
-	catalog.actions()
-	return result
 }
 
 // syncWebRouteModel follows the chosen account: a protocol that searches
 // without a model shows Not used; other protocols list the account's models.
-func (catalog *capabilityCatalog) syncWebRouteModel(accountChanged bool) {
-	model := catalog.owner.model
-	form := model.capabilityDraft
+func (m *Model) syncWebRouteModel() {
+	form := m.capabilityDraft
 	if form == nil || form.Field(webRouteModel) == nil {
 		return
 	}
 	accountID := form.Field(webRouteAccount).Value.String()
-	entry := model.accounts[accountID]
-	supported, needsModel := webSearchAccount(entry)
+	entry := m.accounts[accountID]
+	supported, needsModel := provider.WebSearchSupport(entry)
 	field := form.Field(webRouteModel)
-	if accountChanged && accountID != catalog.webRouteAccount {
-		form.SetValue(webRouteModel, ui.StringValue(""))
-	}
-	catalog.webRouteAccount = accountID
-	field.Disabled = !supported || !needsModel || model.capabilityScope() != captypes.ScopeApplication
+	field.Options = nil
+	field.Disabled = !supported || !needsModel || m.capabilityScope() != captypes.ScopeApplication
 	field.Loading, field.LoadMessage = false, ""
 	// The help row shows only the focused field, and a disabled Model row
 	// cannot take focus, so the account help also states the model choice.
@@ -283,16 +314,14 @@ func (catalog *capabilityCatalog) syncWebRouteModel(accountChanged bool) {
 	default:
 		field.Placeholder = "Choose or enter a model ID"
 		field.Description = "Choose a model that can search the web, or enter its exact ID."
-		field.Options = ui.ModelOptions(model.models[accountModelKey(entry.ProviderID, accountID)])
-		account.Description = protocolLabel(entry) + " searches through a model. Choose the model next. Charges can apply."
+		field.Options = ui.ModelOptions(m.models[accountModelKey(entry.ProviderID, accountID)])
+		account.Description = "This account uses a model for search. Choose the model next. Charges can apply."
 	}
-	if control := catalog.form.Field(webRouteModel); control != nil {
-		control.Sync()
-	}
+	m.capabilityRevision++
 }
 
-func (catalog *capabilityCatalog) prefetchWebRouteModels() tea.Cmd {
-	model := catalog.owner.model
+func (c *capabilityCatalog) prefetchWebRouteModels() tea.Cmd {
+	model := c.model
 	form := model.capabilityDraft
 	if form == nil {
 		return nil
@@ -320,6 +349,7 @@ func (m *Model) setWebRouteModels(providerID, accountID string, models []setting
 	if field == nil || account == nil || account.Value.String() != accountID || m.accounts[accountID].ProviderID != providerID {
 		return
 	}
+	m.capabilityRevision++
 	field.Loading, field.LoadMessage = false, ""
 	if problem == "" {
 		field.Options = ui.ModelOptions(models)
@@ -330,13 +360,13 @@ func (m *Model) setWebRouteModels(providerID, accountID string, models []setting
 
 // webRouteDraft reads the editor into one route. It checks only what the
 // user must still choose; the workspace validates the account again.
-func (catalog *capabilityCatalog) webRouteDraft() (captypes.WebSearchRoute, error) {
-	form := catalog.owner.model.capabilityDraft
-	route := catalog.webRoute
+func (c *capabilityCatalog) webRouteDraft() (captypes.WebSearchRoute, error) {
+	form := c.model.capabilityDraft
+	route := c.webRoute
 	route.Account = form.Field(webRouteAccount).Value.String()
 	route.Model = strings.TrimSpace(form.Field(webRouteModel).Value.String())
 	route.Disabled = !ui.BoolFieldValue(form.Field(webRouteOn))
-	supported, needsModel := webSearchAccount(catalog.owner.model.accounts[route.Account])
+	supported, needsModel := provider.WebSearchSupport(c.model.accounts[route.Account])
 	switch {
 	case route.Account == "":
 		return route, fmt.Errorf("choose an account for this search method")
@@ -350,7 +380,7 @@ func (catalog *capabilityCatalog) webRouteDraft() (captypes.WebSearchRoute, erro
 	return route, nil
 }
 
-func (catalog *capabilityCatalog) webRouteAction(operation string, route captypes.WebSearchRoute) captypes.Action {
+func (c *capabilityCatalog) webRouteAction(operation string, route captypes.WebSearchRoute) captypes.Action {
 	return captypes.Action{Operation: operation, Kind: captypes.KindMCP, ID: captypes.WebConnectionID, Scope: captypes.ScopeApplication, WebSearchRoute: &route}
 }
 

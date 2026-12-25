@@ -148,7 +148,7 @@ func TestOutputsToggleAndClear(t *testing.T) {
 		t.Fatal("the output is not shown")
 	}
 	hs.key("o")
-	if !containsRow(hs.paint(), "1 output is hidden. Press O to show it.") {
+	if !containsRow(hs.paint(), "1 output is hidden. Click or press O.") {
 		t.Fatalf("hidden outputs are not counted:\n%s", joinRows(hs.paint()))
 	}
 	hs.key("o", "O")

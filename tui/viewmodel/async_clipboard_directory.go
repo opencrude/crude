@@ -1046,6 +1046,10 @@ func (m *App) stopAsyncIO() {
 	m.stopPictures() // cancel the workspace cache writer before joining it
 	state.detachedCommands.Wait()
 	state.clientIOWG.Wait()
+	if result := m.sessions.localOpening; result != nil {
+		shellport.LocalSessionOwner(m.ws).DiscardAgentSession(*result)
+		m.sessions.localOpening = nil
+	}
 	m.editor.abbreviation.engine.Close()
 	m.images.stopResidency()
 	m.panes.closeRenderingViews()

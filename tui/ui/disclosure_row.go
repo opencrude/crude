@@ -53,6 +53,12 @@ func AccordionChevron(tokens *TokenSet, open bool) string {
 // with a Nerd Font, ▾ otherwise.
 func DropdownChevron(tokens *TokenSet) string { return AccordionChevron(tokens, false) }
 
+// LinkChevron ends a phone row that opens another page: the dropdown mark
+// turned to the right.
+func LinkChevron(tokens *TokenSet) string {
+	return string(FirstRune(DefaultGlyphsFromTokens(tokens).FoldCollapsed, '▸'))
+}
+
 // DisclosureRow is a one-row accordion header in a virtual group. It owns
 // the title, rule, count and the chevron at its end, while the collection
 // owns expansion. The title starts at the inset, the same column as the
@@ -64,6 +70,10 @@ type DisclosureRow struct {
 	Count    int
 	Detail   string // optional status in place of a count
 	Inset    int    // horizontal padding inside the full-row hit target
+	// Phone draws a phone section title without a rule: muted over its
+	// rows, as the headings of a native list, and in full ink while closed,
+	// as the row it then is.
+	Phone bool
 }
 
 // Paint draws the disclosure inside the same bounds used by the collection
@@ -109,6 +119,13 @@ func (d DisclosureRow) Paint(buf *surface.CellBuffer, ox, oy int, tokens *TokenS
 		}
 	}
 	title := rendering.TruncateVisual(d.Label, max(1, right-cx), "…")
+	if d.Phone {
+		if state != StateFocused && d.Expanded {
+			fg = muted
+		}
+		buf.WriteString(cx, y, title, fg, bg, cell.AttrBold)
+		return
+	}
 	cx = buf.WriteString(cx, y, title, fg, bg, cell.AttrBold)
 	if rule := right - cx - 1; rule >= 2 {
 		buf.WriteString(cx+1, y, strings.Repeat(string(FirstRune(tokens.Glyphs().BorderH, '─')), rule), quiet, bg, 0)

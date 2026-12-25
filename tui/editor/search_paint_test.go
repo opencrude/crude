@@ -38,7 +38,7 @@ func TestSearchHighlight_LeadingTabPainted(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("matches=%d want 1", n)
 	}
-	m := ed.Search().Matches[0]
+	m := ed.Search().matchAt(0)
 	if m.Start.Col != 4 || m.End.Col != 7 {
 		t.Fatalf("match cols=%v-%v want 4-7 (tab stop)", m.Start.Col, m.End.Col)
 	}
@@ -69,7 +69,7 @@ func TestSearchHighlight_MultibytePainted(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("matches=%d", n)
 	}
-	m := ed.Search().Matches[0]
+	m := ed.Search().matchAt(0)
 	wantStart := LineVisualWidth("日本語", DefaultTabWidth)
 	if m.Start.Col != wantStart {
 		t.Fatalf("start col=%d want %d", m.Start.Col, wantStart)
@@ -93,7 +93,7 @@ func TestSearchHighlight_EmojiZWJPainted(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("matches=%d", n)
 	}
-	m := ed.Search().Matches[0]
+	m := ed.Search().matchAt(0)
 	wantStart := LineVisualWidth(emoji, DefaultTabWidth)
 	if m.Start.Col != wantStart {
 		t.Fatalf("start col=%d want %d", m.Start.Col, wantStart)
@@ -110,8 +110,27 @@ func TestSearchHighlight_EmojiZWJPainted(t *testing.T) {
 func TestSearch_SetQuery_LeadingTabColumns(t *testing.T) {
 	ed := loadEditorText(t, "t.go", "\tfoo\n")
 	ed.SetQuery("foo")
-	m := ed.Search().Matches[0]
+	m := ed.Search().matchAt(0)
 	if m.Start != (Position{Line: 0, Col: 4}) || m.End != (Position{Line: 0, Col: 7}) {
 		t.Fatalf("got start=%v end=%v", m.Start, m.End)
+	}
+}
+
+func TestSearchHighlightMultilineAndAdjacentHits(t *testing.T) {
+	ed := loadEditorText(t, "find.txt", "aX\r\nmiddle\r\nYXX.")
+	ed.ConfigureSearch(`X\r\nmiddle\r\nY|X|$`, "", SearchOptions{Regex: true})
+	ed.NextMatch()
+	buf := paintEditor(ed, 40, 8)
+	other, current := ed.searchHighlightBg(false), ed.searchHighlightBg(true)
+	for _, p := range []Position{{Line: 0, Col: 1}, {Line: 1, Col: 2}, {Line: 2, Col: 0}, {Line: 2, Col: 2}} {
+		if !buf.Get(ed.gutterWidth()+p.Col, p.Line).BG.Equal(other) {
+			t.Fatalf("no secondary highlight at %v", p)
+		}
+	}
+	if !buf.Get(ed.gutterWidth()+1, 2).BG.Equal(current) {
+		t.Fatal("Next did not highlight the first adjacent X")
+	}
+	if bg := buf.Get(ed.gutterWidth()+3, 2).BG; bg.Equal(current) || bg.Equal(other) {
+		t.Fatal("highlight extended into the unmatched period")
 	}
 }

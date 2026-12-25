@@ -41,6 +41,9 @@ func (r Result) Clone() Result {
 	if r.ResourceIDs != nil {
 		r.ResourceIDs = append([]string{}, r.ResourceIDs...)
 	}
+	if r.Attachments != nil {
+		r.Attachments = append([]string{}, r.Attachments...)
+	}
 	r.Revision = cloneUint(r.Revision)
 	r.FrameRevision = cloneUint(r.FrameRevision)
 	r.Output = bytes.Clone(r.Output)

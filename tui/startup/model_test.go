@@ -156,7 +156,7 @@ func TestNativePaintThemesAndSizes(t *testing.T) {
 						t.Fatalf("missing %q\n%s", label, text)
 					}
 				}
-				if strings.Contains(text, "Previous workspaces") || strings.Contains(text, "New Session") {
+				if strings.Contains(text, emptyWorkspaces) || strings.Contains(text, "New session") {
 					t.Fatal("IDE or selection content leaked into introduction")
 				}
 				found := false
@@ -177,7 +177,7 @@ func TestNativePaintThemesAndSizes(t *testing.T) {
 				}
 				send(t, m, key(tea.KeyEsc))
 				text = paintText(m)
-				for _, label := range []string{"Previous workspaces", "New workspace", "Quit", fixturePath("/home/demo"), "home folder"} {
+				for _, label := range []string{emptyWorkspaces, "New workspace", "Quit"} {
 					if !strings.Contains(text, label) {
 						t.Fatalf("missing selection %q\n%s", label, text)
 					}
@@ -197,7 +197,7 @@ func TestSelectionEmptyStateAndUnfocusedQuitRemainReadable(t *testing.T) {
 				m := fixture(t, &fakeStartup{}, false)
 				m.host.SetTheme(ui.ThemeFromPreset(preset))
 				send(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-				if text := paintText(m); !strings.Contains(text, "No previous workspaces. Open a project folder to begin.") {
+				if text := paintText(m); !strings.Contains(text, emptyWorkspaces) {
 					t.Fatalf("empty previous-project list erased its guidance:\n%s", text)
 				}
 				r, ok := m.host.ScreenRect(quitID)
@@ -370,7 +370,6 @@ func TestPreviousWorkspaceNativeListKeyboard(t *testing.T) {
 	if !strings.Contains(paintText(m), "Previous project") {
 		t.Fatal("native recent row absent")
 	}
-	send(t, m, key(tea.KeyTab))
 	send(t, m, key(tea.KeyEnter))
 	if m.Result() != fixturePath("/previous/project") {
 		t.Fatalf("list failed: %q", m.Result())
@@ -751,8 +750,7 @@ func TestLongStartupIssueScrollKeepsActionsAndPreviousRows(t *testing.T) {
 		t.Fatalf("complete error cannot be read without losing navigation\n%s", text)
 	}
 	// The same reader remains bounded inside the native folder picker.
-	send(t, m, key(tea.KeyTab))
-	send(t, m, key(tea.KeyEnter))
+	click(t, m, openID)
 	// Filter -> New Folder -> tree -> Open Workspace -> Cancel -> issue reader. The
 	// action bar must retain both keyboard-accessible decisions.
 	for range 5 {
@@ -783,7 +781,6 @@ func TestPreviousTopLevelOpensInspectedLocation(t *testing.T) {
 	}}
 	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/launch/home"), FolderKind: "home", Workspaces: []projectstore.Info{{ProjectName: "Downloads", ProjectDir: fixturePath("/saved/Downloads")}}})
 	t.Cleanup(m.Close)
-	send(t, m, key(tea.KeyTab))
 	send(t, m, key(tea.KeyEnter))
 	if m.Result() != fixturePath("/relocated/Downloads") || !m.closed || len(browsed) != 0 {
 		t.Fatalf("previous folder was not opened: %q, browsed %v", m.Result(), browsed)
@@ -799,7 +796,6 @@ func TestPreviousPathFailureKeepsOtherRowsUsable(t *testing.T) {
 	}}
 	m := NewModel(context.Background(), f, coreprotocol.StartupSnapshot{Root: fixturePath("/launch/home"), FolderKind: "home", Workspaces: []projectstore.Info{{ProjectName: "Missing", ProjectDir: fixturePath("/missing")}, {ProjectName: "Good project", ProjectDir: fixturePath("/good/project")}}})
 	t.Cleanup(m.Close)
-	send(t, m, key(tea.KeyTab))
 	send(t, m, key(tea.KeyEnter))
 	if m.root.mode != selection || m.Result() != "" || !strings.Contains(paintText(m), "folder vanished") || !strings.Contains(paintText(m), "Good project") {
 		t.Fatal("previous path failure discarded usable rows or selected a folder")

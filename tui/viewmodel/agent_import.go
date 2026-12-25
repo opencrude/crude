@@ -57,9 +57,13 @@ func agentAccountName(account provider.Account) string {
 	return account.ID
 }
 
-// importAgentSessionCommand starts /import: choose the agent program, then
-// one of the sessions that it keeps for this folder. The chosen session opens
-// in Crude with its conversation, and the next message continues it.
+// importAgentSessionCommand asks an agent program for its sessions: choose
+// the program, then one of the sessions that it keeps for this folder. The
+// program replays the chosen session, which it can record in its own files,
+// so this is for continuing a session in that program. The session opens in
+// Crude with all that the program replayed, and the next message continues
+// it there. /import reads sessions from the agents' files without starting
+// them; this is its "Ask an agent program" choice.
 func (m *App) importAgentSessionCommand() tea.Cmd {
 	accounts := agentAccounts(m.ws.AllAccounts())
 	switch len(accounts) {
@@ -85,7 +89,7 @@ func (m *App) importAgentSessionCommand() tea.Cmd {
 		model.items = append(model.items, cmdEntry{ID: account.ID, Label: agentAccountName(account)})
 	}
 	model.applyFilter()
-	_, cmd := m.openCommandPicker(model, "Import a session from")
+	_, cmd := m.openCommandPicker(model, "Continue a session of")
 	return cmd
 }
 
@@ -146,7 +150,7 @@ func (m *App) applyAgentSessions(msg agentSessionsMsg) tea.Cmd {
 		model.items = append(model.items, cmdEntry{ID: item.ID, Label: label, Shortcut: ui.RelativeAge(item.UpdatedAt, now)})
 	}
 	model.applyFilter()
-	_, cmd := m.openCommandPicker(model, "Import a session from "+name)
+	_, cmd := m.openCommandPicker(model, "Continue a session of "+name)
 	return cmd
 }
 

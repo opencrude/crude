@@ -91,6 +91,26 @@ func (c *ComponentWidget) SetMarkContentDirty(fn func()) {
 	}
 }
 
+// MeasureTouch reports the size the content needs at width w for a finger:
+// a phone sheet is as wide as the screen and as tall as its content, at
+// most maxH rows.
+func (c *ComponentWidget) MeasureTouch(w, maxH int) (int, int) {
+	if c == nil || c.host == nil || c.host.Root() == nil {
+		return w, maxH
+	}
+	ctx := LayoutContext{Theme: c.host.Theme(), Compact: true, Touch: true}
+	size := c.host.Root().Measure(ctx, Constraints{MaxW: w, MaxH: maxH})
+	return w, min(maxH, max(1, size.H))
+}
+
+// HeightAt is the rows that the content needs at width w, at most maxH.
+func (c *ComponentWidget) HeightAt(w, maxH int) int {
+	if c == nil || c.host == nil || c.host.Root() == nil {
+		return 0
+	}
+	return c.host.Root().Measure(c.host.LayoutContext(), Constraints{MinW: w, MaxW: w, MaxH: maxH}).H
+}
+
 // Measure reports the preferred size (preferW/preferH clamped to available).
 func (c *ComponentWidget) Measure(availW, availH int) (int, int) {
 	w, h := c.preferW, c.preferH
@@ -139,6 +159,8 @@ func (c *ComponentWidget) Render(surf *surface.Surface, ctx *wm.RenderContext) {
 	if ctx != nil {
 		c.host.SetViewportWidth(ctx.ViewportWidth)
 		c.host.SetCoarsePointer(ctx.Touch)
+		c.host.SetPhoneScreen(ctx.Phone)
+		c.host.SetCaretHidden(ctx.CaretHidden)
 		c.host.SetImageGraphics(ImageGraphics{Protocol: ctx.ImageProtocol, CellWidth: ctx.ImageCellWidth, CellHeight: ctx.ImageCellHeight})
 		c.host.SetFocusActive(ctx.Focused)
 		if !c.frameKnown || c.lastFrame != ctx.SpinFrame {

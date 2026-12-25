@@ -552,64 +552,9 @@ func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 		}
 		return 0, true
 	case flags.CoreStatus:
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		status, err := CoreStatus(ctx, home)
-		if err != nil {
-			reportCLIFailure(stderr, "Could not read the Crude status", err)
-			return 1, true
-		}
-		mode := "default (exits when idle)"
-		if status.Server {
-			mode = "server"
-		}
-		fmt.Printf("core pid %d, %s, up since %s\n", status.PID, mode, status.StartedAt.Format(time.RFC3339))
-		fmt.Printf("executable: %s\n", status.Executable)
-		if status.WindowDetail != "" {
-			fmt.Println(coreMessage(status.WindowDetail))
-		} else if status.Clients == 0 {
-			fmt.Println("No other Crude windows are connected.")
-		}
-		if status.Partial {
-			fmt.Println("status is partial: unavailable workspace owners are not idle")
-		}
-		for _, w := range status.Workspaces {
-			if w.ObservationError != "" {
-				fmt.Printf("  %s  unavailable: %s\n", w.ID, w.ObservationError)
-				continue
-			}
-			fmt.Printf("  %s  agents=%d sessions=%d turns=%d children=%d commands=%d compaction=%d memory=%d goals=%d loops=%d operations=%d\n",
-				coreMessage(w.Root), w.Agents, w.Sessions, w.Active.Turns, w.Active.Children, w.Active.AsyncCommands, w.Active.Compaction, w.Active.MemoryJobs, w.Active.Goals, w.Active.Loops, w.Operations)
-			for _, work := range w.TerminalWork {
-				fmt.Printf("    %s\n", coreMessage(work))
-			}
-		}
-		return 0, true
+		return coreStatusCommand(os.Stdout, stderr, home), true
 	case flags.CoreStop:
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		result, err := StopCore(ctx, home, flags.Force)
-		if err != nil {
-			if _, uncertain := errors.AsType[*coreStopOutcomeError](err); uncertain {
-				reportCLIFailure(stderr, "", err)
-			} else {
-				reportCLIFailure(stderr, "Could not stop Crude", err)
-			}
-			return 1, true
-		}
-		if !result.Accepted {
-			fmt.Fprintln(stderr, usertext.Sentence(coreMessage(result.Reason)))
-			for _, w := range result.Busy {
-				fmt.Fprintf(stderr, "  %s  turns=%d children=%d commands=%d compaction=%d memory=%d goals=%d loops=%d operations=%d\n",
-					w.Root, w.Active.Turns, w.Active.Children, w.Active.AsyncCommands, w.Active.Compaction, w.Active.MemoryJobs, w.Active.Goals, w.Active.Loops, w.Operations)
-			}
-			if os.Getenv(expectedCoreOwnerEnv) != "" {
-				return coreHandoverRefusedExit, true
-			}
-			return 2, true
-		}
-		fmt.Println("core stopping")
-		return 0, true
+		return coreStopCommand(stderr, home, flags.Force), true
 	}
 	return 0, false
 }

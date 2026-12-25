@@ -41,17 +41,9 @@ type StorageData struct {
 type category struct {
 	label   string
 	role    ui.SemanticColor
+	icon    ui.ActionIcon
 	cleanup string
-}
-
-var categories = map[string]category{
-	projectstore.StorageSessions:  {"Agents", ui.ColorAccent, ""},
-	projectstore.StorageSubagents: {"Sub-agents", ui.ColorAccent2, ""},
-	projectstore.StorageTemporary: {"Temporary files", ui.ColorWarning, "Remove…"},
-	projectstore.StorageHistory:   {"Local History", ui.ColorSuccess, "Clean up…"},
-	projectstore.StorageWorktrees: {"Worktrees", ui.ColorDiffFile, "Remove finished…"},
-	projectstore.StorageIndex:     {"Workspace index", ui.ColorDiffHunk, ""},
-	projectstore.StorageOther:     {"Other", ui.ColorMuted, ""},
+	clean   ui.ActionIcon // the cleanup as an icon button
 }
 
 // Storage shows how much space Crude keeps for this workspace and offers the
@@ -64,7 +56,13 @@ type Storage struct {
 	clean   map[string]*ui.Button
 	scroll  pageScroll
 	rows    map[string]categoryRows
+	phone   bool // the cleanups are touch buttons below their text
 	now     func() time.Time
+}
+
+// PhoneMenu implements ui.PhoneMenu.
+func (s *Storage) PhoneMenu() []ui.ActionBarButton {
+	return []ui.ActionBarButton{{Label: s.measure.Label(), Action: ActionMeasure, Enabled: !s.data.Loading && s.data.Busy == ""}}
 }
 
 // NewStorage builds an empty Storage tab that shows that it is measuring.
@@ -190,10 +188,16 @@ func (s *Storage) layoutRows(width int) int {
 	if len(s.data.Report.Categories) == 0 {
 		return 1
 	}
+	if s.phone {
+		return s.layoutPhoneRows(width)
+	}
 	height, now := storageRowsTop, s.now()
 	for _, c := range s.data.Report.Categories {
+		if c.Bytes == 0 {
+			continue // what takes no space has nothing to say
+		}
 		rows := categoryRows{title: height, action: height}
-		rows.detail = rendering.WordWrap(s.detail(c, now), max(1, width-2))
+		rows.detail = rendering.WordWrap(join(s.detail(c), s.dates(c, now)), max(1, width-2))
 		height += 1 + len(rows.detail)
 		if label := categories[c.ID].cleanup; label != "" && width < storageSizeEnd+1+ui.ButtonWidth(label) {
 			rows.action = height
@@ -210,6 +214,7 @@ func (s *Storage) layoutRows(width int) int {
 // Layout aligns Measure again and the visible cleanup actions on the right.
 func (s *Storage) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	s.SetBounds(bounds)
+	s.phone = ctx.Phone()
 	for _, button := range s.buttons() {
 		button.Layout(ctx, ui.Rect{})
 	}
@@ -218,6 +223,10 @@ func (s *Storage) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		return
 	}
 	s.scroll.layout(ctx, bounds, s.layoutRows)
+	if s.phone {
+		s.layoutPhoneActions(ctx)
+		return
+	}
 	if !s.data.Loading || len(s.rows) != 0 {
 		s.scroll.placeAction(ctx, s.measure, 0, rendering.VisibleWidth(rendering.FormatBytes(s.data.Report.Bytes))+1)
 	}
@@ -230,6 +239,7 @@ func (s *Storage) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				label = "Clean up…"
 			}
 			s.clean[id].SetLabel(label)
+			s.clean[id].SetIcon(ui.ActionIcon{}, 0)
 			s.scroll.placeAction(ctx, s.clean[id], rows.action, 0)
 		}
 	}
@@ -255,6 +265,11 @@ func (s *Storage) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pain
 		p.text(0, 0, headingW, s.data.Problem, ui.ColorError, 0)
 		return
 	}
+	if s.phone {
+		s.paintPhone(p, now)
+		s.paintNotice(p)
+		return
+	}
 	size := rendering.FormatBytes(report.Bytes)
 	title := fitting([]string{"Crude keeps " + size + " for this workspace", size + " in use", size}, headingW)
 	end := p.text(0, 0, headingW, title, ui.ColorFg, cell.AttrBold)
@@ -267,38 +282,15 @@ func (s *Storage) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pain
 			p.text(end+1, 0, room, "· "+state, ui.ColorMuted, 0)
 		}
 	}
-	// One bar shows every category's share, in the colors of the rows below.
-	x, last := 0, -1
-	for index, c := range report.Categories {
-		if c.Bytes > 0 {
-			last = index
-		}
-	}
-	for index, c := range report.Categories {
-		if report.Bytes <= 0 || c.Bytes <= 0 {
-			continue
-		}
-		cells := int(float64(c.Bytes) / float64(report.Bytes) * float64(width))
-		if index == last || x+cells > width {
-			cells = width - x
-		}
-		cells = max(1, cells)
-		for i := range cells {
-			if x+i < width {
-				p.glyph(x+i, storageBarRow, '█', categories[c.ID].role)
-			}
-		}
-		x += cells
-	}
-	for ; x < width; x++ {
-		p.glyph(x, storageBarRow, '·', ui.ColorBorder)
-	}
+	s.paintShares(p, storageBarRow, false)
 	shareW := min(20, max(0, width-70))
 	for _, c := range report.Categories {
-		rows := s.rows[c.ID]
-		row := rows.title
-		info := categories[c.ID]
-		p.glyph(0, row, '■', info.role)
+		rows, ok := s.rows[c.ID]
+		if !ok {
+			continue
+		}
+		row, info := rows.title, categories[c.ID]
+		p.icon(0, row, info.icon, info.role, false)
 		sizeX := max(2, min(storageSizeEnd, width)-9)
 		p.text(2, row, sizeX-2, info.label, ui.ColorFg, 0)
 		p.right(sizeX, row, 9, rendering.FormatBytes(c.Bytes), ui.ColorFg, cell.AttrBold)
@@ -311,24 +303,28 @@ func (s *Storage) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pain
 			p.text(2, row+1+i, width-2, line, ui.ColorMuted, 0)
 		}
 	}
+	s.paintNotice(p)
+}
+
+// paintNotice says how the last cleanup went, below the list.
+func (s *Storage) paintNotice(p pen) {
 	if notice := s.data.Notice; notice != "" {
 		row := s.scroll.model.Content() - 1
 		role := s.data.NoticeRole
 		if role == 0 {
 			role = ui.ColorMuted
 		}
-		p.text(0, row, width, notice, role, 0)
+		p.text(0, row, p.width, notice, role, 0)
 	}
 }
 
 // detail describes what the category holds and when.
-func (s *Storage) detail(c projectstore.StorageCategory, now time.Time) string {
-	dates := DateRange(c.Oldest, c.Newest, now)
+func (s *Storage) detail(c projectstore.StorageCategory) string {
 	switch c.ID {
 	case projectstore.StorageSessions:
-		return join(plural(c.Items, "agent"), dates)
+		return plural(c.Items, "agent")
 	case projectstore.StorageSubagents:
-		return join(plural(c.Items, "sub-agent"), dates)
+		return plural(c.Items, "sub-agent")
 	case projectstore.StorageTemporary:
 		if c.Reclaimable > 0 {
 			return rendering.FormatBytes(c.Reclaimable) + " in closed agents can be removed. Open agents keep theirs."
@@ -338,7 +334,7 @@ func (s *Storage) detail(c projectstore.StorageCategory, now time.Time) string {
 		}
 		return "No temporary files."
 	case projectstore.StorageHistory:
-		return join("Copies of your files before and after each change", dates)
+		return "Copies of your files before and after each change"
 	case projectstore.StorageWorktrees:
 		if c.Items == 0 {
 			return "No separate checkouts."
@@ -348,6 +344,15 @@ func (s *Storage) detail(c projectstore.StorageCategory, now time.Time) string {
 		return "Agent list, settings and notices"
 	}
 	return "Locks and other small files"
+}
+
+// dates is the time that the files of a kind cover, where it says something.
+func (s *Storage) dates(c projectstore.StorageCategory, now time.Time) string {
+	switch c.ID {
+	case projectstore.StorageSessions, projectstore.StorageSubagents, projectstore.StorageHistory:
+		return DateRange(c.Oldest, c.Newest, now)
+	}
+	return ""
 }
 
 func plural(n int, noun string) string {

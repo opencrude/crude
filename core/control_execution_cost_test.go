@@ -35,12 +35,24 @@ func executionCostFixture(t testing.TB, size int, removed bool) (*actor, control
 		Mode: worktree.Shared, Owner: worktree.Owner{AgentID: "client:fixture", RunID: "epoch:1"},
 		Ready: true, Removed: removed,
 	}
+	record := struct {
+		worktree.Context
+		Files string `json:"files_sha256,omitempty"`
+	}{Context: c}
 	if !removed {
-		c.Baseline = map[string]worktree.File{"source.txt": {
+		files, err := json.Marshal(map[string]any{"files": map[string]worktree.File{"source.txt": {
 			Type: "file", Mode: 0644, Data: data, Hash: hex.EncodeToString(sum[:]),
-		}}
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := sha256.Sum256(files)
+		record.Files = hex.EncodeToString(saved[:])
+		if err := os.WriteFile(filepath.Join(store, id+".files"), files, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	encoded, err := json.Marshal(c)
+	encoded, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}

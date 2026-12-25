@@ -26,8 +26,9 @@ terminal owns the grid its program paints (see [in-app terminals](in-app-termina
 | Symbol documentation | Markdown or plain text, after problems | `viewmodel.richReader` | Yes | Yes |
 | Parameter information | Signature, then Markdown or plain documentation | `viewmodel.richReader` | Yes | Yes |
 | Problem readers (hover and **Show diagnostics**) | Plain text | `viewmodel.richReader` | Yes | — |
+| Skills and MCP overview, skill instructions and Markdown files | Publisher or installed Markdown | `shellchat.Screen` in document mode | Web links only in publisher documents | Embedded pictures from the reader or catalog |
 | Completion documentation | Markdown or plain text | `shellchat.Screen` in document mode | Yes | Yes, prepared on workers |
-| Read-only prose: operation issues, tool setup, tooltips, connection details, Board, Memory, capability catalog, code actions, navigation, inlay hints, Local History safety, remote status | Plain text | `ui.TextArea` with `SetLinks(true)` (`ui.TextReader` by default) | Yes | — |
+| Read-only prose: operation issues, tool setup, tooltips, connection details, Board, Memory, code actions, navigation, inlay hints, Local History safety, remote status | Plain text | `ui.TextArea` with `SetLinks(true)` (`ui.TextReader` by default) | Yes | — |
 | Code, diff and path views (Git review, Local History preview, replace and reviewed-edit previews, draft recovery, file picker folder name) | Source | `ui.TextArea` or `gitdiff` | No | — |
 
 Reasoning keeps images as links because it streams on a worker under a time
@@ -156,7 +157,15 @@ budget, and it shows a trace, not a document.
   and boxes, 24 MiB for sheets up to two megapixels and 64 MiB for tiles.
   Larger sheets render as clipped tiles only. Page, scale, clip, placement
   geometry and background distinguish pixels. Highlights never change the
-  clean raster. Each pane retains up to 96 recent tiles with a 48 MiB target.
+  clean raster. Private PDF highlights use the same patches, with a separate
+  page index and lazy scale projection. Text mode uses flat rune style runs.
+  A drawing (`imagepreview.Artwork`) is a normalized SVG. Each tile draws only
+  its own part at the current scale, before the page takes the theme's colors.
+  `TypesetArtwork` compiles Typst once, when the drawing is made.
+  The private profile stores versioned JSON in `document_notes_v1` with an
+  attachment check and revision comparison. The writer coalesces pending edits
+  and joins the shell I/O lifetime. Only committed annotations enter this store.
+  Each pane retains up to 96 recent tiles with a 48 MiB target.
   Only compiled code, never documents, enters the private `pdf-cache`.
 - **Cache.** The workspace keeps a 64 MiB fitted picture cache with two
   general slots and one reserved for inline formulas. A full queue of
@@ -175,6 +184,29 @@ budget, and it shows a trace, not a document.
   destination lookup and old work, not the immutable content cache.
   Workspace switches drop these caches. Reply layout retains a parse across
   widths only while the exact text remains unchanged.
+- **Reader lifetime.** A read-only layout retains the measured dimensions,
+  baseline and source of each drawing, not its pixels. The 32 MiB reader
+  cache can evict a picture without reopening layout. Visible rows resolve
+  the drawing and pin it through placement collection. Scrolling back to an
+  evicted drawing asks only for those pixels. Preparation includes completion
+  delivery in its worker budget. A generation change cancels pending sends.
+  The shell coalesces ready notices per surface through the existing frame
+  scheduler. A cache miss at paint does not invalidate the reply's text.
+- **Live previews.** Each unfinished Markdown block keeps the measurements
+  already delivered. Visible drawings pin their pixels. Reuse is bounded by
+  32 MiB and 512 entries; a single larger result can stay until consumed.
+  Inline, diagram and general jobs include delivery in their queue budgets.
+  The SVG preview holds one worker through delivery and keeps only the
+  newest waiting edit. Replacing the drawing generation or closing the tab
+  retires stale deliveries.
+- **Notebook outputs.** A notebook admits two media jobs through delivery,
+  including HTML and Plotly. The screen tracks pending work separately from
+  reusable results. Picture rows, including standalone MIME formulas,
+  preserve geometry after eviction. Notebook image reuse follows the same
+  32 MiB drawing budget as live previews, across all widths, with at most
+  256 entries. Only visible drawings pin pixels, and only visible figures
+  mount interactive scenes.
+  Closing the screen cancels delivery even when the shell is busy.
 - **Finished renders on disk.** The shell's private `render-cache` holds fitted
   PNG pixels, their dimensions and the inline baseline, not document source.
   A hash binds each picture to all input bytes, compiler build, theme, cell
@@ -272,6 +304,9 @@ budget, and it shows a trace, not a document.
   stream lines, final replies, restored sessions and notebook Markdown share
   `markdownlive.Reader.ReadRows` and the same projection to paint rows.
   The transcript retains source ranges, links, search, selection and scroll.
+  A large heading takes two rows and is one line of text. The second row has
+  the pointer hits, selection, links and find marks of the first
+  (`chatprojection.TextLine`).
   The heading preference and measured terminal capabilities apply in both
   surfaces. Thinking retains its separate budgeted projection.
 - **First drawing.** Mermaid draws through the bundled engine only. It
@@ -430,6 +465,13 @@ read: its Preview is the live editor (`markdownlive.View`, see
   without dropping the link or copy ranges. Completion renders Markdown up to 16 KiB on
   the UI goroutine and longer documentation as plain text.
 
+Catalog readers use the same picture generation as chat. Their image resolver
+accepts embedded data only. Ordinary Markdown does not fetch remote images or
+read a local path from a publisher. On explicit inspection of a public result,
+the [catalog](capabilities.md) can supply publisher metadata and an embedded
+image. Large descriptions are projected off the UI thread, with one active
+layout per reader. Width, theme and item changes invalidate old results.
+
 ## Ownership
 
 | Part | Code |
@@ -442,6 +484,7 @@ read: its Preview is the live editor (`markdownlive.View`, see
 | Image pipeline and cache | `tui/imagepreview/` |
 | Picture sources, policy and generations | `tui/viewmodel/pictures.go` |
 | Editor popover reader | `tui/viewmodel/rich_reader.go` |
+| Skills and MCP documentation | `tui/screens/settingspages/capability_document.go` |
 | Completion documentation | `tui/screens/completion/documentation.go` |
 | Markdown, Typst and SVG tab layout | `tui/screens/markdownview/` |
 | Live Markdown view | `tui/screens/markdownlive/` |
@@ -481,9 +524,13 @@ read: its Preview is the live editor (`markdownlive.View`, see
   (`third_party/bubbletea`).
 - `TestKittyPlacementsCoverEveryViewCellOnceAtAnyScroll`,
   `TestFindHighlightsEveryMatchAndSteps`, `TestSelectCopyAndWordClick`,
+  `TestAnnotationsInTextAndImage`, `TestNotesSaveAcrossCloseAndSplit`,
+  `TestMarksFollowTheirWordsIntoANewBuild`,
   `TestNativePageContinuity`, `TestNativeHighlightKeepsCleanPage`,
-  `TestSixelScrollAndDragSelection`
-  (`tui/screens/pdfview`), `TestPDFFileTreeJourneyOpensReadOnlyPageTab`,
+  `TestSixelScrollAndDragSelection`, `TestAgentReadsAnswersAndChecksThePage`,
+  `TestAgentBatchIsAllOrNothing` and `TestAskMarksAPartWithADragOrTwoClicks`
+  (`tui/screens/pdfview`), `TestConnectedAgentAnswersOnThePDFTheUserReads`,
+  `TestReaderPicturesShowHowTextDocumentsDraw`, `TestPDFFileTreeJourneyOpensReadOnlyPageTab`,
   `TestPDFFileGraphicsFollowTheTerminal` (`tui/viewmodel`) and the engine,
   range source and fuzz tests in `tui/pdfdoc`.
 - `TestFilterMapsPaperAndInkToTheTheme`, `TestAnalysisChoosesHowAPictureAdapts`,

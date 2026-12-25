@@ -4,7 +4,7 @@
 // mouse, keyboard helpers, Kitty images, notifications, the clipboard and the
 // pairing screens.
 
-import { FileOffer, fitGrid, gridPoint, softKey } from './input.js';
+import { BackSteps, FileOffer, Finger, fitGrid, gridPoint, inArea, Picks, SoftKeyboard, softKey } from './input.js';
 import { init, Terminal } from './ghostty-web.js';
 import { pairingFingerprint, socketURL } from './pairing.js';
 
@@ -12,6 +12,34 @@ import { pairingFingerprint, socketURL } from './pairing.js';
 // high-byte diacritics from this table (rowcolumn-diacritics.txt). A Go test
 // checks it against the table Crude's renderer uses.
 const PLACEHOLDER = 0x10eeee;
+// Crude's large icon marks (tui/ui LargeIconMark): the glyph in the cell
+// before a mark is drawn large over both cells; a pill mark also draws a
+// pill of that glyph cell's background behind it.
+const LARGE_ICON = 0x10f010;
+const LARGE_ICON_PILL = 0x10f011;
+const LARGE_ICON_LOW = 0x10f012; // centred half a row lower, beside two lines
+const LARGE_ICON_HERO = 0x10f013; // an empty state's picture, about three rows tall
+const LARGE_ICON_TEXT = 0x10f014; // as tall as the text of its row, beside the names of a tab strip
+const LARGE_ICON_START = 0x10f015; // its ink starts at its first cell: on the page's left margin
+const LARGE_ICON_END = 0x10f016; // its ink ends at its last cell: on the page's right margin
+const LARGE_ICON_BAR = 0x10f017; // a destination of the tab bar, as large as the active one in its pill
+const SWITCH_OFF = 0x10f018; // in the color of the track; the next cell has the color of the knob
+const SWITCH_ON = 0x10f019;
+const SWITCH_BUSY = 0x10f01a;
+const LARGE_ICON_END_LOW = 0x10f01c; // LARGE_ICON_END beside two lines
+const SWITCH_COLS = 5;
+// A badge after a large icon's mark (tui/ui PaintIconBadge): the mark alone
+// is a dot, the mark plus n carries the count n and BADGE_MAX shows "99+".
+const LARGE_ICON_BADGE = 0x10f020;
+const LEAD = 0x10f100; // moves the text after it a quarter of a row (ghostty-web leadOf)
+const LEAD_LAST = 0x10f2ff;
+const ICON_SCALE = 1.43; // of the text size
+const TEXT_ICON_SCALE = 1;
+const THROW = 220; // ms at the finger's speed: how far a sideways flick carries
+const COAST = 476; // the same for a page or picture, as far as a list glides (glide)
+const GRIP = 22; // CSS pixels: a handle of the selected text
+const HERO_SCALE = 3.1;
+const BADGE_MAX = 100;
 const DIACRITICS = [
   0x305, 0x30d, 0x30e, 0x310, 0x312, 0x33d, 0x33e, 0x33f, 0x346, 0x34a, 0x34b, 0x34c,
   0x350, 0x351, 0x352, 0x357, 0x35b, 0x363, 0x364, 0x365, 0x366, 0x367, 0x368, 0x369,
@@ -118,32 +146,38 @@ async function loadClient() {
 // Panels: the cards for pairing, connection and errors.
 
 const panel = {
-  show({ title, text = '', identity = null, emoji = null, names = '', field = null, actions = [], tone = '' }) {
+  // tone is bad for a problem, wait while the other device must answer and
+  // good for a result. code is the pictures to compare. name and identity are
+  // in Details, closed: they are for a person who wants to check more.
+  show({ title, text = '', code = null, name = '', identity = null, actions = [], tone = '', secure = false }) {
     const card = $('card');
     card.className = 'card ' + tone;
     $('card-title').textContent = title;
     $('card-text').textContent = text;
+    $('card-text').hidden = !text;
+    const pictures = $('card-code');
+    pictures.replaceChildren();
+    pictures.hidden = !code;
+    pictures.setAttribute('aria-label', code ? code.names.join(', ') : '');
+    code?.symbols.forEach((symbol, i) => {
+      const tile = document.createElement('figure');
+      const picture = document.createElement('span');
+      const caption = document.createElement('figcaption');
+      picture.textContent = symbol;
+      caption.textContent = code.names[i];
+      tile.append(picture, caption);
+      pictures.append(tile);
+    });
     const pin = identity?.core;
+    $('card-details').hidden = !pin && !name;
+    $('card-details').open = false;
     $('card-identity').hidden = !pin;
     $('card-pin').textContent = pin ? pin.match(/.{1,4}/g).join(' ') : '';
     $('card-host-emoji').textContent = identity?.hostEmoji || '';
-    $('card-pairing-label').hidden = !emoji;
-    const emojiRow = $('card-emoji');
-    emojiRow.replaceChildren();
-    emojiRow.hidden = !emoji;
-    for (const symbol of emoji || []) {
-      const span = document.createElement('span');
-      span.textContent = symbol;
-      emojiRow.append(span);
-    }
-    $('card-names').textContent = names;
-    $('card-names').hidden = !names;
     const input = $('card-field');
-    $('card-field-label').hidden = !field;
-    if (field) {
-      $('card-field-label').firstChild.textContent = field.label;
-      input.value = field.value;
-    }
+    $('card-field-label').hidden = !name;
+    input.value = name;
+    $('card-private').hidden = !secure;
     const row = $('card-actions');
     row.replaceChildren();
     for (const action of actions) {
@@ -157,12 +191,13 @@ const panel = {
     $('screen').inert = true;
     $('overlay').hidden = false;
     document.body.classList.add('has-card');
-    const first = field && !touch.matches ? input : row.querySelector('button.primary') || row.querySelector('button');
-    first?.focus({ preventScroll: true });
+    // A finger needs no mark on the button that Enter would press.
+    (touch.matches ? card : row.querySelector('button.primary') || row.querySelector('button') || card).focus({ preventScroll: true });
   },
   hide() {
     $('screen').inert = false;
     $('overlay').hidden = true;
+    $('card-text').replaceChildren();
     document.body.classList.remove('has-card');
   },
 };
@@ -179,11 +214,18 @@ function toast(text) {
   box.textContent = text;
   box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; }, 3500);
+  toastTimer = setTimeout(() => { box.hidden = true; box.replaceChildren(); }, 3500);
 }
 
 function fail(text) {
   panel.show({ title: 'Crude cannot start here', text, tone: 'bad', actions: [{ label: 'Reload', primary: true, run: () => location.reload() }] });
+}
+
+// thisDevice is the word that a person has for the device in the hand.
+function thisDevice() {
+  const ua = navigator.userAgent;
+  if (/iPad/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1 || /Android/.test(ua) && !/Mobile/.test(ua)) return 'tablet';
+  return /iPhone|Android/.test(ua) ? 'phone' : 'browser';
 }
 
 function defaultDeviceName() {
@@ -211,6 +253,15 @@ class TerminalView {
     this.onResize = () => {};
     this.ctrl = false;
     this.alt = false;
+    this.keyboard = new SoftKeyboard();
+    this.touchState = {}; // what fingers can do now (showTouch)
+    this.grips = [0, 1].map(() => {
+      const grip = document.createElement('div');
+      grip.className = 'grip';
+      grip.hidden = true;
+      return grip;
+    });
+    this.wrapper.append(...this.grips);
     this.fontSize = Number(localStorage.getItem('crude.fontSize')) || (touch.matches ? 14 : 15);
     this.term = new Terminal({
       fontSize: this.fontSize,
@@ -242,7 +293,7 @@ class TerminalView {
     this.term.onData((data) => this.onInput(this.applyModifiers(data)));
     this.term.onResize(() => this.reportSize());
     this.term.onTitleChange((title) => { document.title = title ? `${title} · Crude` : 'Crude'; });
-    this.term.onRender(() => this.images.schedule());
+    this.term.onRender(() => this.followFrame());
     this.term.onScroll(() => this.images.schedule());
     this.term.attachCustomWheelEventHandler((event) => this.wheel(event));
     this.installPointer();
@@ -254,40 +305,84 @@ class TerminalView {
     this.followViewport();
   }
 
-  // The strip above the terminal (a camera cutout, the browser's bar) takes
-  // the color of Crude's header row, as a native app's status bar does.
-  // One pixel is read at most four times a second, after new output.
-  scheduleTint() {
-    if (this.tintTimer) return;
-    this.tintTimer = setTimeout(() => {
+  // The strips around the terminal (a camera cutout, the gesture bar, a
+  // fraction of a cell) continue Crude's first and last row, as a native
+  // app's bars run under the system bars. A row can start with another
+  // surface, such as the navigation rail or an open drawer: its strip changes
+  // color at the same place. The colors come from the terminal's cells: a read
+  // of the canvas would make the browser draw it without the GPU.
+  tint(cells) {
+    const { cols, rows } = this.term;
+    const box = this.term.renderer?.getCanvas().getBoundingClientRect();
+    if (!box?.width || cells.length < cols * rows) return;
+    const edge = (row) => {
+      const color = (col) => {
+        const cell = cells[row * cols + col];
+        return `rgb(${cell.bg_r}, ${cell.bg_g}, ${cell.bg_b})`;
+      };
+      const left = color(0);
+      const right = color(cols - 1);
+      let split = 0;
+      while (left !== right && color(split) !== right) split++;
+      return { right, strip: `linear-gradient(to right, ${left} ${(box.left + split * box.width / cols).toFixed(2)}px, ${right} 0)` };
+    };
+    const top = edge(0);
+    const bottom = edge(rows - 1);
+    const key = top.strip + bottom.strip;
+    if (key === this.tints) return;
+    this.tints = key;
+    const style = $('app').style;
+    style.setProperty('--strip-top', top.strip);
+    style.setProperty('--strip-bottom', bottom.strip);
+    if (themeColor.content !== top.right) themeColor.content = top.right;
+  }
+
+  // followFrame draws what the page adds to a terminal frame, in that same
+  // frame: a frame later, icons and strips would trail behind the text while
+  // a drawer or a list moves. A mouse page has no icons or strips; only its
+  // window color follows, and that can wait.
+  followFrame() {
+    // Scrolling content redraws most rows; a spinner or a cursor only a few.
+    if (this.term.renderer.drawnRows > 6) this.movedAt = performance.now();
+    if (touch.matches) {
+      const cells = this.term.wasmTerm.getViewport();
+      this.images.paint(cells);
+      this.tint(cells);
+      return;
+    }
+    this.images.paint();
+    this.tintTimer ||= setTimeout(() => {
       this.tintTimer = 0;
-      const canvas = this.element.querySelector('canvas');
-      if (!canvas || canvas.width < 2 || canvas.height < 2) return;
-      const [r, g, b] = canvas.getContext('2d').getImageData(1, 1, 1, 1).data;
-      const color = `rgb(${r}, ${g}, ${b})`;
-      if (color === this.tint) return;
-      this.tint = color;
-      document.documentElement.style.setProperty('--tint', color);
-      themeColor.content = color;
+      if (this.term.wasmTerm) this.tint(this.term.wasmTerm.getViewport());
     }, 250);
   }
 
-  // The key bar shows on a touch screen only while the on-screen keyboard
-  // is up: Esc, Tab and arrows help while typing. Otherwise its row goes
-  // to the terminal; Crude's own dock and drawer move around.
+  // The key bar (Esc, Tab, Ctrl, arrows) shows on a touch screen only while
+  // the on-screen keyboard is up for code or a terminal. Prose needs no
+  // extra keys, so a message keeps the whole height. Crude hears when the
+  // keyboard comes and goes, also when the person closes it, so its own
+  // chrome can give way to the keyboard.
   followKeyboard() {
     const vv = window.visualViewport;
     const focused = this.element.contains(document.activeElement);
-    const up = focused && (!vv || vv.height < screen.height * 0.72);
-    document.body.classList.toggle('typing', !touch.matches || up);
+    const change = touch.matches && this.keyboard.follow(focused, vv ? vv.height : 0, screen.height);
+    document.body.classList.toggle('typing', !touch.matches || (this.keyboard.up && this.keyMode === 2));
+    if (change) {
+      if (change.release) document.activeElement.blur();
+      this.host.viewerEvent('keyboard', change.state);
+    }
   }
 
-  // Crude asks for the keyboard when the focus moves into text and puts it
-  // away when the focus leaves text.
-  showKeyboard(show) {
+  // Crude asks for the keyboard when the person taps into text (mode 1 for
+  // prose, 2 for code or a terminal, 3 for a number) and puts it away (0)
+  // when the focus leaves text. The page never opens the keyboard by itself.
+  showKeyboard(mode) {
     if (!touch.matches) return;
-    if (show) this.focusKeyboard();
+    this.keyMode = mode;
+    if (mode) this.element.inputMode = mode === 3 ? 'decimal' : 'text';
+    if (mode) this.focusKeyboard();
     else if (this.element.contains(document.activeElement)) document.activeElement.blur();
+    this.followKeyboard();
   }
 
   mode(number) {
@@ -300,7 +395,8 @@ class TerminalView {
 
   metrics() {
     const r = this.term.renderer;
-    return { width: r?.charWidth || 8, height: r?.charHeight || 16 };
+    // shift is how far the middle of the capitals is below the row's middle.
+    return { width: r?.charWidth || 8, height: r?.charHeight || 16, shift: r?.metrics?.pillShift || 0 };
   }
 
   // The size in device pixels lets Crude send images at full resolution.
@@ -324,10 +420,12 @@ class TerminalView {
     // thumb; reserving a desktop scrollbar here would waste two columns.
     const rect = this.wrapper.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const { cols, rows, top } = fitGrid(rect, this.metrics(), window.devicePixelRatio || 1, touch.matches);
+    const { cols, rows, top } = fitGrid(rect, this.metrics(), window.devicePixelRatio || 1, touch.matches, this.keyboard.up ? this.gridTop : undefined);
+    if (!this.keyboard.up) this.gridTop = top;
     this.wrapper.style.setProperty('--grid-top', `${top}px`);
     if (cols !== this.term.cols || rows !== this.term.rows) this.term.resize(cols, rows);
     else this.images.resize();
+    this.placeGrips();
   }
 
   // The on-screen keyboard shrinks the visual viewport; the terminal follows
@@ -342,7 +440,6 @@ class TerminalView {
 
   write(bytes) {
     this.term.write(bytes);
-    this.scheduleTint();
   }
 
   setFontSize(size) {
@@ -432,7 +529,8 @@ class TerminalView {
     if (!this.tracking) return false;
     const { col, row } = this.cellAt(event.clientX, event.clientY);
     const lines = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY : event.deltaY / this.metrics().height;
-    this.wheelRemainder = (this.wheelRemainder || 0) + lines;
+    // Crude scrolls three rows for one wheel event of a mouse.
+    this.wheelRemainder = (this.wheelRemainder || 0) + lines / 3;
     const steps = Math.trunc(this.wheelRemainder);
     this.wheelRemainder -= steps;
     for (let i = 0; i < Math.min(Math.abs(steps), 10); i++) this.mouse(steps < 0 ? 64 : 65, col, row, false, this.modsOf(event));
@@ -471,8 +569,12 @@ class TerminalView {
       last = key;
       this.mouse((held >= 0 ? held : 3) + 32, col, row, false, this.modsOf(event));
     }, capture);
+    // Crude has its own menus. A long press sends this event too, and the
+    // terminal would answer it with the focus and so with the keyboard.
     this.wrapper.addEventListener('contextmenu', (event) => {
-      if (this.tracking && !event.shiftKey) event.preventDefault();
+      if (!this.tracking || event.shiftKey) return;
+      event.preventDefault();
+      event.stopPropagation();
     }, capture);
   }
 
@@ -491,131 +593,240 @@ class TerminalView {
     return dot;
   }
 
-  // The first tap on a phone browser takes the whole screen: the address
-  // bar and the status bar go, and the terminal gets their rows. Leaving
-  // full screen is kept for the rest of the visit.
-  enterFullScreen() {
-    const page = document.documentElement;
-    if (!touch.matches || document.fullscreenElement || !page.requestFullscreen) return;
-    if (!matchMedia('(display-mode: browser)').matches || sessionStorage.getItem('crude.windowed')) return;
-    page.requestFullscreen({ navigationUI: 'hide' }).then(() => {
-      const left = () => {
-        if (document.fullscreenElement) return;
-        sessionStorage.setItem('crude.windowed', '1');
-        document.removeEventListener('fullscreenchange', left);
-      };
-      document.addEventListener('fullscreenchange', left);
-    }, () => {});
+  // Scroll the surface under the cell by whole rows: one wheel event for
+  // each row, so the content stays under the finger.
+  scrollRows(rows, { col, row }) {
+    if (!this.tracking) {
+      this.term.scrollLines(rows);
+      return;
+    }
+    for (let i = 0; i < Math.min(Math.abs(rows), 30); i++) this.mouse(rows < 0 ? 64 : 65, col, row, false);
   }
 
-  // Touch: a tap clicks where the shell tracks the mouse and opens the
-  // keyboard where it does not; a vertical drag scrolls; a horizontal swipe
-  // goes to Crude, which opens or closes its drawer; a long press is a right
-  // click; two fingers change the text size.
+  // A flick keeps the content moving and slows it down, as native lists do.
+  // It stops at the end of the content, or at the next touch (stopGlide).
+  glide(velocity, cell) {
+    const slowdown = 0.0021; // per ms: a flick settles in about two seconds
+    let last = performance.now();
+    let rest = 0;
+    this.movedAt = last;
+    const step = (now) => {
+      const dt = Math.min(now - last, 64);
+      last = now;
+      rest += velocity * dt;
+      velocity *= Math.exp(-slowdown * dt);
+      const rows = Math.trunc(rest);
+      if (rows) {
+        rest -= rows;
+        this.scrollRows(rows, cell);
+      }
+      // Rows per ms; a slow link may take a moment to show the first rows.
+      const going = Math.abs(velocity) > 0.004 && now - this.movedAt < 400;
+      this.gliding = going ? requestAnimationFrame(step) : 0;
+    };
+    this.gliding = requestAnimationFrame(step);
+  }
+
+  // stopGlide reports whether the touch caught moving content. That touch
+  // only stops it. A list already at its end takes the tap.
+  stopGlide() {
+    if (!this.gliding) return false;
+    cancelAnimationFrame(this.gliding);
+    this.gliding = 0;
+    return performance.now() - this.movedAt < 150;
+  }
+
+  // Touch: a tap clicks; a drag up or down scrolls and a flick glides; a
+  // sideways drag goes to Crude with the cell where it started, so that a tab
+  // strip or the drawer follows the finger (Finger tells these apart). A page,
+  // picture or scene follows one finger each way and two fingers zoom it, or
+  // one finger draws on it and two move it;
+  // elsewhere two fingers change the text size. A long press selects the word
+  // under it, or opens the menu where there is no text. A tap never opens the
+  // keyboard by itself: Crude asks for it when the tap lands in text. A drag
+  // scrolls what the finger first touched, wherever it goes.
   installTouch() {
-    let start = null;
-    let pinch = null;
+    let finger = null; // the finger on the screen
+    let caught = false; // it stopped moving content, so it presses nothing
+    let dot = null; // its ripple
+    let pinch = null; // two fingers: the text size, or a zoom of an area
     let pressTimer = 0;
+    const picks = new Picks();
     const options = { capture: true, passive: false };
-    const point = (touch) => ({ x: touch.clientX, y: touch.clientY });
-    const distance = (touches) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+    const gesture = (name, fields) => this.host.viewerEvent('gesture', JSON.stringify({ name, ...fields }));
+    const spread = ([a, b]) => ({ size: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
+    // drop ends what one finger did when another one joins it.
+    const drop = () => {
+      clearTimeout(pressTimer);
+      if (finger?.axis === 'x') gesture('drag-end');
+      if (finger?.axis === 'pan') gesture('pan-end');
+      if (finger?.axis === 'draw') gesture('draw-cancel');
+      finger = null;
+    };
+    // draw reports points of a stroke, in cells and parts of them.
+    const draw = (name, points) => {
+      const rect = this.term.renderer.getCanvas().getBoundingClientRect(), { width, height } = this.metrics();
+      gesture(name, { path: points.map(([x, y]) => [(x - rect.left) / width, (y - rect.top) / height]) });
+    };
+    const areaAt = (x, y) => {
+      const cell = this.cellAt(x, y);
+      return inArea(this.touchState.areas, cell.col - 1, cell.row - 1);
+    };
+    // pickMove tells Crude the text that a selecting finger reached.
+    const pickMove = (pick, t) => {
+      const cell = this.cellAt(t.clientX + pick.aim.x, t.clientY + pick.aim.y);
+      if (picks.moved(pick, cell)) gesture('pick-move', { finger: pick.place, x: cell.col - 1, y: cell.row - 1 });
+    };
     this.wrapper.addEventListener('touchstart', (event) => {
       event.stopPropagation();
-      clearTimeout(pressTimer);
-      if (event.touches.length === 2) {
-        start = null;
-        pinch = { distance: distance(event.touches), size: this.term.options.fontSize };
+      caught = this.stopGlide();
+      const added = event.changedTouches[0];
+      const grip = this.grips.indexOf(event.target);
+      if (grip >= 0) {
         event.preventDefault();
+        drop();
+        const tip = this.gripTip(grip);
+        const pick = picks.add(added.identifier, { x: tip.x - added.clientX, y: tip.y - added.clientY });
+        if (pick) gesture('pick-grab', { finger: pick.place, last: grip === 1 });
+        return;
+      }
+      if (picks.size) { // a second finger helps the one that selects
+        event.preventDefault();
+        const pick = picks.add(added.identifier);
+        if (pick) pickMove(pick, added);
+        return;
+      }
+      if (event.touches.length === 2) {
+        event.preventDefault();
+        drop();
+        const from = spread(event.touches);
+        pinch = { ...from, text: this.term.options.fontSize, zooms: Boolean(areaAt(from.x, from.y)) };
         return;
       }
       if (event.touches.length !== 1) return;
-      const p = point(event.touches[0]);
-      start = { ...p, lastX: p.x, lastY: p.y, moved: false, pressed: false, remainder: 0, axis: '', dot: this.ripple(p.x, p.y) };
+      clearTimeout(pressTimer);
+      const { clientX: x, clientY: y } = added;
+      const pressed = finger = new Finger(x, y, event.timeStamp, this.metrics(), areaAt(x, y));
+      if (pressed.area?.draws) return;
+      dot = caught ? null : this.ripple(x, y);
       pressTimer = setTimeout(() => {
-        if (!start || start.moved) return;
-        start.pressed = true;
-        if (this.tracking) {
-          const { col, row } = this.cellAt(start.x, start.y);
-          this.mouse(2, col, row, false);
-          this.mouse(2, col, row, true);
-          navigator.vibrate?.(10);
-        }
-      }, 500);
+        if (finger !== pressed || pressed.axis || caught) return;
+        pressed.held = true;
+        if (!this.tracking) return;
+        const cell = this.cellAt(x, y);
+        picks.moved(picks.add(added.identifier), cell);
+        gesture('pick', { x: cell.col - 1, y: cell.row - 1 });
+        navigator.vibrate?.(10);
+      }, 450);
     }, options);
     this.wrapper.addEventListener('touchmove', (event) => {
       event.stopPropagation();
+      if (picks.size) {
+        event.preventDefault();
+        for (const t of event.changedTouches) {
+          const pick = picks.fingers.get(t.identifier);
+          if (pick) pickMove(pick, t);
+        }
+        return;
+      }
       if (pinch && event.touches.length === 2) {
         event.preventDefault();
-        this.setFontSize(pinch.size * distance(event.touches) / pinch.distance);
-        return;
+        const now = spread(event.touches), cell = this.metrics(), scale = now.size / Math.max(1, pinch.size);
+        if (!pinch.zooms) return this.setFontSize(pinch.text * scale);
+        const from = this.cellAt(pinch.x, pinch.y);
+        pinch.moved = true;
+        return gesture('zoom', { scale, columns: (now.x - pinch.x) / cell.width, rows: (now.y - pinch.y) / cell.height, x: from.col - 1, y: from.row - 1 });
       }
-      if (!start || event.touches.length !== 1) return;
+      if (!finger || event.touches.length !== 1) return;
       event.preventDefault();
-      const p = point(event.touches[0]);
-      if (!start.moved && Math.hypot(p.x - start.x, p.y - start.y) < 10) return;
-      if (!start.moved) {
-        start.axis = Math.abs(p.x - start.x) > Math.abs(p.y - start.y) ? 'x' : 'y';
-        start.dot?.remove();
-      }
-      start.moved = true;
-      clearTimeout(pressTimer);
-      start.lastX = p.x;
-      if (start.axis === 'x') {
-        start.lastY = p.y;
-        return;
-      }
-      const height = this.metrics().height;
-      start.remainder += (start.lastY - p.y) / height;
-      start.lastY = p.y;
-      const steps = Math.trunc(start.remainder);
-      if (steps === 0) return;
-      start.remainder -= steps;
-      if (this.tracking) {
-        const { col, row } = this.cellAt(p.x, p.y);
-        for (let i = 0; i < Math.min(Math.abs(steps), 10); i++) this.mouse(steps < 0 ? 64 : 65, col, row, false);
-      } else {
-        this.term.scrollLines(steps);
-      }
+      const moved = finger.move(event.touches[0].clientX, event.touches[0].clientY, event.timeStamp);
+      if (!moved) return;
+      dot?.remove();
+      if (moved.draw) return draw('draw', moved.draw);
+      const from = this.cellAt(finger.x, finger.y);
+      if (moved.rows) this.scrollRows(moved.rows, from);
+      else gesture(moved.pan ? 'pan' : 'drag', { ...(moved.pan || moved), x: from.col - 1, y: from.row - 1 });
     }, options);
     this.wrapper.addEventListener('touchend', (event) => {
       event.stopPropagation();
-      clearTimeout(pressTimer);
-      if (pinch) {
-        if (event.touches.length < 2) pinch = null;
-        event.preventDefault();
-        return;
-      }
-      if (!start) return;
-      const tap = !start.moved && !start.pressed;
-      const { x, y, axis, lastX, lastY } = start;
-      start = null;
-      if (axis === 'x') {
-        const dx = lastX - x;
-        if (Math.abs(dx) >= 56 && Math.abs(dx) > 1.5 * Math.abs(lastY - y)) {
-          navigator.vibrate?.(6);
-          this.host.viewerEvent('gesture', dx > 0 ? 'swipe-right' : 'swipe-left');
-        }
-      }
-      if (!tap) {
-        event.preventDefault();
-        return;
-      }
       event.preventDefault();
-      this.enterFullScreen();
-      if (this.tracking) {
-        const { col, row } = this.cellAt(x, y);
-        this.mouse(0, col, row, false);
-        this.mouse(0, col, row, true);
-      } else {
-        this.focusKeyboard();
+      clearTimeout(pressTimer);
+      if (picks.size) {
+        for (const t of event.changedTouches) if (picks.remove(t.identifier)) gesture('pick-end');
+        if (!picks.size) finger = null;
+        return;
       }
+      if (pinch) {
+        if (pinch.moved) gesture('zoom-end');
+        pinch.moved = false;
+        if (!event.touches.length) pinch = null;
+        return;
+      }
+      if (!finger) return;
+      if (finger.area?.draws) { // a tap is a dot
+        draw('draw-end', finger.axis ? [] : [[finger.x, finger.y]]);
+        finger = null;
+        return;
+      }
+      const { x, y, axis } = finger;
+      const { tap, vx, vy } = finger.end(event.timeStamp);
+      const cell = this.cellAt(x, y);
+      if (axis === 'pan') {
+        gesture('pan-end', finger.panned(vx * COAST, vy * COAST));
+      } else if (axis === 'x') {
+        const columns = Math.round(vx * THROW / this.metrics().width);
+        if (Math.abs(vx) > 0.25) gesture(vx > 0 ? 'swipe-right' : 'swipe-left', { columns });
+        else gesture('drag-end');
+      } else if (tap) {
+        if (!caught && this.tracking) {
+          this.mouse(0, cell.col, cell.row, false);
+          this.mouse(0, cell.col, cell.row, true);
+        }
+      } else if (axis === 'y') {
+        const velocity = -vy / this.metrics().height; // rows per ms
+        if (Math.abs(velocity) > 0.012) this.glide(Math.max(-0.35, Math.min(0.35, velocity)), cell);
+      }
+      finger = null;
     }, options);
     this.wrapper.addEventListener('touchcancel', () => {
-      clearTimeout(pressTimer);
-      start?.dot?.remove();
-      start = null;
+      dot?.remove();
+      drop();
+      if (picks.size) gesture('pick-end');
+      picks.fingers.clear();
+      if (pinch?.moved) gesture('zoom-end');
       pinch = null;
     }, options);
+  }
+
+  // showTouch learns from Crude which parts of the screen follow fingers, and
+  // where text is selected: a handle hangs at each end of it, as in every
+  // phone app.
+  showTouch(state) {
+    this.touchState = state;
+    this.placeGrips();
+  }
+
+  // gripTip is the middle of the row of text at the end that a handle moves.
+  gripTip(index) {
+    const at = index ? this.touchState.picked.last : this.touchState.picked.first;
+    const rect = this.term.renderer.getCanvas().getBoundingClientRect(), { width, height } = this.metrics();
+    // The last character is before its edge, the first one after it.
+    return { x: rect.left + at.x * width + (index ? -width : width) / 2, y: rect.top + (at.y + 0.5) * height, edge: rect.left + at.x * width, below: rect.top + (at.y + 1) * height };
+  }
+
+  placeGrips() {
+    const picked = this.touchState.picked;
+    const wrapper = this.wrapper.getBoundingClientRect();
+    this.grips.forEach((grip, index) => {
+      grip.hidden = !(picked && (index ? picked.last : picked.first));
+      if (grip.hidden) return;
+      const { edge, below } = this.gripTip(index);
+      // A handle that would leave the screen hangs to the other side.
+      const right = index ? edge - wrapper.left + GRIP <= wrapper.width : edge - wrapper.left < GRIP;
+      grip.classList.toggle('right', right);
+      grip.style.left = `${edge - wrapper.left - (right ? 0 : GRIP)}px`;
+      grip.style.top = `${below - wrapper.top}px`;
+    });
   }
 }
 
@@ -679,14 +890,24 @@ class ImageLayer {
   }
 
   resize() {
+    this.match();
+    this.painted = true; // a resized canvas is blank; paint again
+    this.schedule();
+  }
+
+  // match gives the layer the terminal canvas's size. The terminal resizes
+  // its canvas when it next draws, after the resize event, so every paint
+  // checks again; drawing device pixels on a stale canvas misplaces them.
+  match() {
     const canvas = this.view.term.renderer?.getCanvas();
-    if (!canvas) return;
+    if (!canvas) return false;
+    if (this.canvas.width === canvas.width && this.canvas.height === canvas.height &&
+      this.canvas.style.width === canvas.style.width && this.canvas.style.height === canvas.style.height) return false;
     this.canvas.style.width = canvas.style.width;
     this.canvas.style.height = canvas.style.height;
     this.canvas.width = canvas.width;
     this.canvas.height = canvas.height;
-    this.painted = true; // a resized canvas is blank; paint again
-    this.schedule();
+    return true;
   }
 
   schedule() {
@@ -698,12 +919,17 @@ class ImageLayer {
     });
   }
 
-  paint() {
+  // paint draws the layer from the terminal's cells; it reads them when the
+  // caller has not.
+  paint(cells) {
     const term = this.view.term;
     const wasm = term.wasmTerm;
     const ctx = this.ctx;
     if (!wasm) return;
-    if (this.placements.size === 0 || term.getViewportY() !== 0) {
+    if (this.match()) this.painted = false; // a resized canvas is blank
+    // Only a touch shell writes large icons, so only a touch page scans for them.
+    const icons = touch.matches;
+    if ((this.placements.size === 0 && !icons) || term.getViewportY() !== 0) {
       if (this.painted) ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
       this.painted = false;
       return;
@@ -715,11 +941,20 @@ class ImageLayer {
     const cw = m.width * ratio;
     const ch = m.height * ratio;
     const cols = term.cols;
-    const cells = wasm.getViewport();
+    cells ??= wasm.getViewport();
     for (let y = 0; y < term.rows; y++) {
       let previous = null;
+      let lead = null; // the text beside a small icon stands between two rows
       for (let x = 0; x < cols; x++) {
         const cell = cells[y * cols + x];
+        if (icons && cell && cell.codepoint >= LEAD && cell.codepoint <= LEAD_LAST) lead = term.renderer.leadOf(cell, x);
+        if (icons && x > 0 && cell && (cell.codepoint >= LARGE_ICON && cell.codepoint <= LARGE_ICON_BAR || cell.codepoint === LARGE_ICON_END_LOW)) {
+          const moved = lead && x <= lead.end && cell.codepoint === LARGE_ICON_TEXT ? lead.shift : 0;
+          this.paintIcon(cells, cols, x - 1, y, cw, ch, (m.shift + moved) * ratio, cell.codepoint);
+        }
+        if (icons && cell && cell.codepoint >= SWITCH_OFF && cell.codepoint <= SWITCH_BUSY && x + SWITCH_COLS <= cols) {
+          this.paintSwitch(cells, cols, x, y, cw, ch, m.shift * ratio, cell.codepoint);
+        }
         if (!cell || cell.codepoint !== PLACEHOLDER) {
           previous = null;
           continue;
@@ -742,6 +977,162 @@ class ImageLayer {
         this.paintCell(id, row, col, x * cw, y * ch, cw, ch, cell);
       }
     }
+  }
+
+  // A large icon: the glyph of the anchor cell at (x, y) on the icon scale,
+  // centred on the anchor and mark cells, shift pixels below the row's middle.
+  // A pill of the anchor's background sits behind it, as the active indicator
+  // of a native tab bar does. The icon may reach into the rows
+  // above and below only where they are the same surface as the cell
+  // beside it, so it never covers a sheet or menu next to its row.
+  paintIcon(cells, cols, x, y, cw, ch, shift, mark) {
+    const anchor = cells[y * cols + x];
+    if (!anchor || !anchor.codepoint) return;
+    const ctx = this.ctx;
+    const low = mark === LARGE_ICON_LOW || mark === LARGE_ICON_END_LOW;
+    const hero = mark === LARGE_ICON_HERO;
+    const cx = (x + 1) * cw;
+    // The middle of the capital letters of the row, where the eye sees the
+    // text beside the icon. A low icon stands between two rows.
+    const cy = (y + (low ? 1 : 0.5)) * ch + shift;
+    const reach = hero ? 2 : 1; // rows the glyph may reach above and below
+    const surface = cells[y * cols + Math.max(0, x - 1)];
+    const same = (row) => {
+      const cell = row >= 0 && row < this.view.term.rows ? cells[row * cols + x] : null;
+      return cell && surface && cell.bg_r === surface.bg_r && cell.bg_g === surface.bg_g && cell.bg_b === surface.bg_b;
+    };
+    let top = y;
+    while (top > y - reach && same(top - 1)) top--;
+    const lastRow = low ? y + 1 : y;
+    let bottom = lastRow;
+    while (bottom < lastRow + reach && same(bottom + 1)) bottom++;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect((x - 4) * cw, top * ch, 10 * cw, (bottom - top + 1) * ch);
+    ctx.clip();
+    if (mark === LARGE_ICON_PILL) {
+      const w = 7 * cw;
+      const h = 1.9 * ch;
+      ctx.fillStyle = `rgb(${anchor.bg_r},${anchor.bg_g},${anchor.bg_b})`;
+      ctx.beginPath();
+      ctx.roundRect(Math.round(cx - w / 2), Math.round(cy - h / 2), Math.round(w), Math.round(h), h / 2);
+      ctx.fill();
+    }
+    const text = String.fromCodePoint(anchor.codepoint);
+    ctx.font = `${Math.round(ch)}px ${this.view.term.options.fontFamily}`;
+    const m = ctx.measureText(text);
+    const inkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+    const inkH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+    let iconW = 2 * cw;
+    let iconH = ch;
+    let middle = cx;
+    if (inkW > 0 && inkH > 0) {
+      // One scale for every icon, as on the 24-pixel grid of a native icon
+      // set: a picture is about 20 CSS pixels at the default phone text size
+      // and a cross or an arrowhead stays as small beside it as it is drawn.
+      // Only a glyph that is larger than its place is scaled down.
+      // No icon is wider than its two cells, so its ink never passes the
+      // margin that the text and the fields below it start on.
+      let [grid, columns, rows] = [ICON_SCALE, 2, 1.4];
+      if (mark === LARGE_ICON_PILL || mark === LARGE_ICON_BAR) columns = 2.5;
+      if (hero) [grid, columns, rows] = [HERO_SCALE, 6, 3];
+      if (mark === LARGE_ICON_TEXT) [grid, columns, rows] = [TEXT_ICON_SCALE, 2, 0.95];
+      const scale = Math.min(grid, columns * cw / inkW, rows * ch / inkH);
+      iconW = inkW * scale;
+      iconH = inkH * scale;
+      ctx.save();
+      if (mark === LARGE_ICON_START) middle = x * cw + iconW / 2;
+      if (mark === LARGE_ICON_END || mark === LARGE_ICON_END_LOW) middle = (x + 2) * cw - iconW / 2;
+      ctx.translate(middle, cy);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = `rgb(${anchor.fg_r},${anchor.fg_g},${anchor.fg_b})`;
+      ctx.fillText(text, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+      ctx.restore();
+    }
+    const badge = x + 2 < cols ? cells[y * cols + x + 2] : null;
+    if (!hero && badge && badge.codepoint >= LARGE_ICON_BADGE && badge.codepoint <= LARGE_ICON_BADGE + BADGE_MAX) {
+      this.paintBadge(badge, anchor, middle + iconW / 2, cy - iconH / 2, ch);
+    }
+    ctx.restore();
+  }
+
+  // A native switch over SWITCH_COLS cells from (x, y): 1.6 times as wide as it
+  // is tall, taller than its row, with a round knob that has the same space on
+  // three sides. A soft shadow lifts the knob off a track that is on.
+  paintSwitch(cells, cols, x, y, cw, ch, shift, mark) {
+    const track = cells[y * cols + x];
+    const knob = cells[y * cols + x + 1] || track;
+    const ctx = this.ctx;
+    const w = Math.round(SWITCH_COLS * cw);
+    const h = Math.round(Math.min(w / 1.62, 2 * ch));
+    const left = Math.round(x * cw);
+    const top = Math.round((y + 0.5) * ch + shift - h / 2);
+    const gap = Math.max(1, Math.round(h * 0.12));
+    const r = h / 2 - gap;
+    const cy = top + h / 2;
+    let cx = left + h / 2;
+    if (mark === SWITCH_ON) cx = left + w - h / 2;
+    if (mark === SWITCH_BUSY) cx = left + w / 2;
+    ctx.save();
+    ctx.fillStyle = `rgb(${track.fg_r},${track.fg_g},${track.fg_b})`;
+    ctx.beginPath();
+    ctx.roundRect(left, top, w, h, h / 2);
+    ctx.fill();
+    ctx.fillStyle = `rgb(${knob.fg_r},${knob.fg_g},${knob.fg_b})`;
+    if (mark === SWITCH_ON) {
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = gap;
+      ctx.shadowOffsetY = Math.max(1, gap / 3);
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // A native tab bar badge on the top-right corner of an icon whose ink
+  // ends at (right, top): a dot, or a pill with the count. The badge cell's
+  // foreground fills it and its background, the surface around the icon,
+  // writes the count. A thin ring of the icon's own background (the active
+  // pill or the bar) keeps the badge clear of the glyph.
+  paintBadge(cell, anchor, right, top, ch) {
+    const ctx = this.ctx;
+    const n = cell.codepoint - LARGE_ICON_BADGE;
+    const ring = Math.max(1, Math.round(ch / 10));
+    const fill = `rgb(${cell.fg_r},${cell.fg_g},${cell.fg_b})`;
+    const around = `rgb(${anchor.bg_r},${anchor.bg_g},${anchor.bg_b})`;
+    if (n === 0) {
+      const r = Math.round(ch * 0.2);
+      const bx = Math.round(right - r * 0.4);
+      const by = Math.round(top + r * 0.4);
+      ctx.fillStyle = around;
+      ctx.beginPath();
+      ctx.arc(bx, by, r + ring, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.arc(bx, by, r, 0, 2 * Math.PI);
+      ctx.fill();
+      return;
+    }
+    const label = n >= BADGE_MAX ? '99+' : String(n);
+    const h = Math.round(ch * 0.95);
+    ctx.font = `bold ${Math.round(h * 0.72)}px ${this.view.term.options.fontFamily}`;
+    const w = Math.max(h, Math.round(ctx.measureText(label).width + h * 0.6));
+    const bx = Math.round(right - h * 0.45);
+    const by = Math.round(top - h * 0.3);
+    ctx.fillStyle = around;
+    ctx.beginPath();
+    ctx.roundRect(bx - ring, by - ring, w + 2 * ring, h + 2 * ring, h / 2 + ring);
+    ctx.fill();
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, w, h, h / 2);
+    ctx.fill();
+    ctx.fillStyle = `rgb(${cell.bg_r},${cell.bg_g},${cell.bg_b})`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + w / 2, by + h / 2 + Math.round(h * 0.04));
   }
 
   paintCell(id, row, col, dx, dy, cw, ch, cell) {
@@ -841,25 +1232,6 @@ const notifications = {
   },
 };
 
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast('Copied');
-    return;
-  } catch {
-    // Fall back to a hidden field; this works during a key press or tap.
-  }
-  const field = document.createElement('textarea');
-  field.value = text;
-  field.setAttribute('readonly', '');
-  field.className = 'offscreen';
-  document.body.append(field);
-  field.select();
-  const ok = document.execCommand('copy');
-  field.remove();
-  toast(ok ? 'Copied' : 'The browser blocked the copy');
-}
-
 // ---------------------------------------------------------------------------
 // The connection: pairing, connecting, reconnecting.
 
@@ -954,10 +1326,7 @@ class App {
   openAddress() {
     if (this.pairCore === null) {
       this.stop();
-      panel.show({
-        title: 'The pairing link is incomplete',
-        text: 'On the computer, open Settings → Remote access → Pair a device. Scan the QR code or copy the full link again.',
-      });
+      panel.show({ title: 'Part of the link is missing', text: this.scanHint() });
       return;
     }
     if (this.device && this.pairCore && this.pairCore !== this.device.core) {
@@ -969,29 +1338,53 @@ class App {
     else this.askPair();
   }
 
-  askPair(reason = '') {
+  // scanHint is how a person gets the code of the computer.
+  scanHint() {
+    return 'On your computer, open Remotes in Crude and choose Pair a device. ' +
+      (thisDevice() === 'browser' ? 'Then open the link here.' : `Then scan the code with this ${thisDevice()}.`);
+  }
+
+  // askPair is the one question on this device. The link that was scanned names
+  // the computer and proves it, so one tap is enough. At a plain address the
+  // person gets the code first, or compares pictures on both screens. problem
+  // is how the last attempt ended.
+  askPair(problem = {}) {
     this.stop();
     const pinned = !!this.pairCore;
+    const name = this.pendingName || this.device?.name || defaultDeviceName();
+    const run = (typed) => this.pair(typed || name);
     panel.show({
-      title: pinned ? 'Pair this browser with Crude' : 'This browser is not paired',
+      title: problem.title || (pinned ? `Pair this ${thisDevice()}?` : `This ${thisDevice()} is not paired`),
+      text: pinned ? problem.text || 'It can then use Crude on your computer.' : [problem.text, this.scanHint()].filter(Boolean).join(' '),
+      name,
       identity: pinned ? this.client.hostIdentity(this.pairCore) : null,
-      text: (reason ? reason + ' ' : '') + (pinned
-        ? 'Check the host identity before you pair.'
-        : 'On the computer, open Settings → Remote access → Pair a device. Scan the QR code or open the full link here. To pair manually, compare the code on both screens.'),
-      field: { label: 'Name for this device', value: this.pendingName || this.device?.name || defaultDeviceName() },
-      actions: [{ label: pinned ? 'Pair' : 'Pair manually', primary: true, run: (name) => this.pair(name || defaultDeviceName()) }],
+      secure: true,
+      actions: [pinned ? { label: problem.title ? 'Try again' : 'Pair', primary: true, run } : { label: 'Pair without the code', run }],
     });
   }
 
   askRepair() {
+    const name = this.device?.name || defaultDeviceName();
     panel.show({
-      title: 'Pair with another computer?',
+      title: 'Pair with this computer instead?',
+      text: `This ${thisDevice()} is paired with another computer. The new pairing replaces it.`,
+      name,
       identity: this.client.hostIdentity(this.pairCore),
-      text: 'This browser is paired with a different computer that runs Crude. Pairing again replaces that pairing.',
+      secure: true,
       actions: [
-        { label: 'Pair again', primary: true, run: () => this.askPair() },
-        { label: 'Keep current', run: () => { this.pairCore = ''; this.connect(); } },
+        { label: 'Pair', primary: true, run: (typed) => this.pair(typed || name) },
+        { label: 'Keep the other computer', run: () => { this.pairCore = ''; this.connect(); } },
       ],
+    });
+  }
+
+  // showWait shows the pictures while the person answers on the computer.
+  showWait(code, identity) {
+    panel.show({
+      title: 'Now look at your computer',
+      text: 'If it shows these pictures, choose They match there.',
+      code, identity, tone: 'wait', secure: true,
+      actions: [{ label: 'Cancel', run: () => this.askPair() }],
     });
   }
 
@@ -1000,7 +1393,7 @@ class App {
     const bytes = new TextEncoder();
     while (bytes.encode(name).length > 64) name = Array.from(name).slice(0, -1).join('');
     this.pendingName = name;
-    panel.show({ title: 'Connecting…', text: 'Starting a secure pairing with the computer that runs Crude.' });
+    panel.show({ title: 'Connecting…', text: 'Finding your computer.', tone: 'wait', secure: true });
     this.open({ pair: true, core: this.pairCore, name });
   }
 
@@ -1009,7 +1402,7 @@ class App {
       this.askPair();
       return;
     }
-    if (!this.connectedOnce) panel.show({ title: 'Connecting…', text: 'Opening an end-to-end encrypted link to Crude.' });
+    if (!this.connectedOnce) panel.show({ title: 'Connecting…', tone: 'wait', secure: true });
     else status('Reconnecting…');
     this.open({ seed: this.device.seed, core: this.device.core });
   }
@@ -1041,29 +1434,43 @@ class App {
     if (handle !== this.handle) return;
     switch (type) {
       case 'pairing':
+        if (this.pairCore) {
+          // The link proved the computer before this event. Only the
+          // computer still has to know this device, so only it asks.
+          handle.answer(true);
+          this.showWait(data, data);
+          break;
+        }
         panel.show({
           title: 'Do both screens match?',
-          text: 'Check the host identity and match all seven emoji in the pairing code.',
-          identity: data,
-          emoji: data.symbols,
-          names: data.names.join(', '),
+          text: 'Your computer must show the same pictures in the same order.',
+          code: data, identity: data, secure: true,
           actions: [
-            { label: 'They match', primary: true, run: () => { handle.answer(true); panel.show({ title: 'Waiting for the computer…', text: 'Confirm the same emoji on the computer that runs Crude.' }); } },
-            { label: 'They do not match', danger: true, run: () => handle.answer(false) },
+            { label: 'They match', primary: true, run: () => { handle.answer(true); this.showWait(data, data); } },
+            { label: 'They don’t match', danger: true, run: () => handle.answer(false) },
           ],
         });
         break;
       case 'paired':
         this.device = { seed: data.seed, core: data.core, device: data.device, name: this.pendingName || defaultDeviceName() };
         this.pairCore = '';
+        this.pairing = false;
+        this.newPairing = true;
         store.save(this.device).catch((error) => toast('The pairing could not be saved: ' + error.message));
         break;
       case 'connected':
-        this.pairing = false;
         this.connected = true;
         this.connectedOnce = true;
         this.retry = 0;
-        panel.hide();
+        if (this.newPairing) {
+          panel.show({ title: 'Paired', tone: 'good' });
+          setTimeout(() => {
+            if (handle !== this.handle || !this.connected) return;
+            panel.hide();
+            if (!touch.matches) this.view.focusKeyboard();
+          }, 1100);
+        } else panel.hide();
+        this.newPairing = false;
         status('');
         this.view.images.clear();
         this.view.term.reset();
@@ -1072,7 +1479,13 @@ class App {
         handle.event('pointer', this.pointer);
         if (notifications.state()) handle.event(notifications.state(), '');
         $('notify-button').hidden = !notifications.supported || Notification.permission !== 'default';
-        if (!touch.matches) this.view.focusKeyboard();
+        if (!touch.matches && $('overlay').hidden) this.view.focusKeyboard();
+        if (this.chosen) {
+          // Files chosen while the link was down (pickFiles).
+          const { files, x, y, at } = this.chosen;
+          this.chosen = null;
+          if (Date.now() - at < 60000) this.files.offer(files, x, y);
+        }
         break;
       case 'output':
         this.view.write(data);
@@ -1090,10 +1503,16 @@ class App {
         this.view.images.remove(data);
         break;
       case 'clipboard':
-        copyText(data);
+        this.copyText(handle, data);
         break;
       case 'keyboard':
-        this.view.showKeyboard(data);
+        this.view.showKeyboard(Number(data) || 0);
+        break;
+      case 'pick':
+        this.pickFiles(data.x, data.y);
+        break;
+      case 'touch':
+        this.view.showTouch(JSON.parse(data));
         break;
       case 'notify':
         notifications.show(data);
@@ -1132,23 +1551,21 @@ class App {
         if (end.code === 'unknown_device') {
           store.forget();
           this.device = null;
-          this.askPair('This browser is no longer paired.');
+          this.askPair({ text: 'Your computer removed it.' });
         } else if (end.code === 'version') {
           panel.show({ title: 'Crude was updated', text: 'Reload the page to get the new version.', actions: [{ label: 'Reload', primary: true, run: () => location.reload() }] });
         } else if (end.code === 'pairing_closed') {
-          this.askPair(this.pairCore
-            ? 'On the computer, open Settings → Remote access → Pair a device. Then try again.'
-            : 'Pairing is closed.');
+          this.askPair({ title: 'The code expired', text: this.pairCore ? 'On your computer, choose New code. Then try again here.' : '' });
         } else if (end.code === 'pairing_refused') {
-          this.askPair('The computer did not approve this browser.');
+          this.askPair({ title: 'Not paired', text: 'The answer on your computer was no.' });
         } else if (this.pairing) {
-          this.askPair('The computer cannot accept this request now. Wait a minute and try again.');
+          this.askPair({ title: 'Your computer is busy', text: 'Wait a minute, then try again.' });
         } else {
           this.scheduleRetry(end.message);
         }
         break;
       case 'mismatch':
-        this.askPair('Pairing was cancelled because the emoji did not match.');
+        this.askPair({ title: 'Not paired', text: 'The pictures did not match. Nothing was shared.' });
         break;
       case 'identity':
         panel.show({
@@ -1162,7 +1579,7 @@ class App {
         break;
       default:
         if (this.device && !this.pairing) this.scheduleRetry(end.message);
-        else this.askPair('The connection failed.');
+        else this.askPair({ title: 'No answer from your computer', text: `Check that Crude runs there and that this ${thisDevice()} is on the same network.` });
     }
   }
 
@@ -1210,6 +1627,70 @@ class App {
     });
   }
 
+  // Attach in the composer: the device's own chooser (files, photos, the
+  // camera) offers the chosen files as a drop on the composer cell, which
+  // the shell reviews like any other drop. A chooser opens only during a
+  // tap; if the request arrives after the tap expired, one more tap on a
+  // native button opens it. A phone puts the page in the background while
+  // its chooser is open, and the link can close then: the chosen files wait
+  // for the next link to this device's shell, for a minute.
+  pickFiles(x, y) {
+    const input = $('file-input');
+    input.value = '';
+    input.onchange = () => {
+      const files = Array.from(input.files || []);
+      input.value = '';
+      if (!files.length) return;
+      if (this.connected) this.files.offer(files, x, y);
+      else this.chosen = { files, x, y, at: Date.now() };
+    };
+    if (navigator.userActivation?.isActive !== false) {
+      input.click();
+      return;
+    }
+    panel.show({
+      title: 'Attach files',
+      text: 'Choose files, photos or a picture from the camera.',
+      actions: [
+        { label: 'Choose files', primary: true, run: () => { panel.hide(); input.click(); } },
+        { label: 'Cancel', run: () => panel.hide() },
+      ],
+    });
+  }
+
+  async copyText(handle, text) {
+    const current = () => this.connected && this.handle === handle && $('overlay').hidden;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (current()) toast('Copied');
+    } catch {
+      if (!current()) return;
+      // An OSC 52 write may arrive after user activation expires. Never
+      // reveal the contents of a blocked write without an explicit action.
+      toast('The browser blocked the copy. ');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Show text';
+      button.onclick = () => {
+        if (!current()) return;
+        $('toast').hidden = true;
+        panel.show({
+          title: 'Copy text',
+          text: 'Use Copy on the selected text.',
+          actions: [{ label: 'Done', run: () => { panel.hide(); this.view.focusKeyboard(); } }],
+        });
+        const field = document.createElement('textarea');
+        field.readOnly = true;
+        field.setAttribute('aria-label', 'Text to copy');
+        field.value = text;
+        $('card-text').append(field);
+        field.focus();
+        field.select();
+      };
+      $('toast').append(button);
+    }
+  }
+
   async paste() {
     const handle = this.handle;
     try {
@@ -1220,15 +1701,21 @@ class App {
     }
   }
 
-  installPage() {
-    // Back goes to Crude as Esc instead of leaving the page.
-    if (!history.state?.crude) history.pushState({ crude: true }, '');
+  // Back is the device's Back on a phone, which goes up one place; elsewhere
+  // it is Esc.
+  installBack() {
+    const steps = new BackSteps(history);
+    for (const type of ['pointerup', 'touchend', 'keydown']) window.addEventListener(type, () => steps.refill(), { capture: true, passive: true });
     window.addEventListener('popstate', () => {
-      if (!this.connected) return;
+      if (!steps.moved() || !this.connected) return;
       if (!$('more-keys').hidden) $('keys').querySelector('[data-key="more"]').click();
+      else if (touch.matches) this.viewerEvent('gesture', '{"name":"back"}');
       else this.view.onInput('\x1b');
-      history.pushState({ crude: true }, '');
     });
+  }
+
+  installPage() {
+    this.installBack();
     const focus = (on) => {
       if (this.connected && this.view.term.wasmTerm?.hasFocusEvents()) this.handle?.input(on ? '\x1b[I' : '\x1b[O');
     };

@@ -117,7 +117,7 @@ if (( $# )); then
 fi
 
 echo "== TUI bench regression gate ($BENCH_GOOS) =="
-run_bench 'Benchmark(DemoGallery|Blit|WriteString|Flatten|FullRender|GenerateANSI)' ./tui/ui ./tui/surface ./tui/compositor
+run_bench 'Benchmark(DemoGallery|Blit|WriteString|Flatten|FullRender|GenerateANSI|FillTerminalArea|ModelPicker(Narrow)?Cursor)' ./tui/ui ./tui/surface ./tui/compositor
 run_bench '^BenchmarkDirectAnimationFrame$' ./tui/compositor
 run_bench '^BenchmarkFillRectDenseSpans$' ./tui/surface
 run_bench 'Benchmark(EditorPaint|EditorScrollRepaint)' ./tui/screens/shelleditor
@@ -145,6 +145,7 @@ run_bench '^BenchmarkTextTidePaint$' ./tui/chatprojection
 run_bench '^BenchmarkMixedMarkdown' ./tui/chatprojection
 run_bench '^BenchmarkReplyDocumentLayout$' ./tui/chatprojection
 run_bench '^BenchmarkTreeTyping$' ./text/mdsyntax
+BENCHTIME=6x run_bench '^Benchmark(NestedLists|UnclosedLinks)$' ./text/mdsyntax
 BENCHTIME=60000x run_bench '^BenchmarkLiveLongListMotion$' ./tui/screens/markdownlive
 BENCHTIME=60000x run_bench '^BenchmarkLiveLongListVertical$' ./tui/screens/markdownlive
 run_bench '^BenchmarkLarge(Jump|PageDown|Find|SaveApply)$' ./tui/largetext
@@ -158,8 +159,12 @@ run_bench '^BenchmarkScrollFrame$' ./tui/screens/pdfview
 run_bench '^BenchmarkSearchProjectDense$' ./workspace/fileio
 run_bench '^BenchmarkProjectSearchSelection$' ./tui/screens/findinfiles
 run_bench '^BenchmarkRankedOpenFileInteraction$' ./tui/screens/filepicker
-run_bench '^BenchmarkLargeDiffPreview$' ./tui/chatprojection
+run_bench '^Benchmark(LargeDiffPreview|SmallDiffReflow)$' ./tui/chatprojection
+BENCHTIME=12x run_bench '^BenchmarkHistoryPageFirstFrame$' ./tui/chatprojection
 run_bench '^BenchmarkDenseCommand(SettlementPresentedFrame|Reveal)$' ./tui/chatprojection
+# The compact chat view in a conversation of 14,000 messages.
+BENCHTIME=300x run_bench '^BenchmarkBrief(Stream|Call|ToggleTurn)$' ./tui/chatprojection
+BENCHTIME=20x run_bench '^BenchmarkBriefSwitch$' ./tui/chatprojection
 run_bench '^BenchmarkDense(Syntax)?DiffPaint$' ./tui/screens/diffview
 run_bench '^BenchmarkGitDiffLongLine(Paint|FarRightPaint)$' ./tui/screens/gitdiff
 run_bench '^BenchmarkGitLogSparseSearch$' ./workspace/gitrepo

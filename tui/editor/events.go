@@ -241,8 +241,15 @@ func (e *Editor) HandleEvent(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+// SetWheelRows sets how many rows one wheel event scrolls
+// (ui.Event.WheelRows). The owner sets it before it forwards the event.
+func (e *Editor) SetWheelRows(rows int) { e.wheelRows = rows }
+
 func (e *Editor) handleMouseWheel(msg tea.MouseWheelMsg) {
-	scrollLines := 3
+	scrollLines := ui.WheelNotch
+	if e.wheelRows > 0 {
+		scrollLines = e.wheelRows
+	}
 	bodyH := e.bodyHeight()
 	horizontal := msg.Button == tea.MouseWheelLeft || msg.Button == tea.MouseWheelRight || msg.Mod.Contains(tea.ModShift)
 	if horizontal {
@@ -387,7 +394,7 @@ func (e *Editor) verticalScrollbarHit(mouseX, mouseY, sbX int) bool {
 	if e.sbCtrl == nil || e.scrollModel == nil || e.scrollModel.MaxOffset() <= 0 {
 		return false
 	}
-	e.sbCtrl.Layout(ui.LayoutContext{}, ui.Rect{X: sbX, W: e.scrollbarColWidth(), H: e.bodyHeight()})
+	e.sbCtrl.Layout(e.chromeContext(), ui.Rect{X: sbX, W: e.scrollbarColWidth(), H: e.bodyHeight()})
 	return e.sbCtrl.PointerHitBounds(e.sbCtrl.Bounds()).Contains(mouseX, mouseY)
 }
 

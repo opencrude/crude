@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"crude/agent/sessionimport"
 	"errors"
 	"slices"
 
@@ -196,4 +197,22 @@ func (w *Workspace) PreviewSessionClear(ctx context.Context, id string) (corepro
 // ClearSession commits the reviewed removal on the attached core.
 func (w *Workspace) ClearSession(ctx context.Context, request coreprotocol.SessionClearRequest) error {
 	return w.call(ctx, coreprotocol.SessionClearApply, &request, &coreprotocol.Empty{})
+}
+
+// HistoryPage lists, in the core, the sessions that other agents keep.
+func (w *Workspace) HistoryPage(ctx context.Context, q sessionimport.Query) (sessionimport.Page, error) {
+	result, err := w.rpc().HistoryPage(ctx, coreprotocol.HistoryPageRequest{Query: q})
+	return result.Page, err
+}
+
+// HistoryRead reads, in the core, one session of another agent.
+func (w *Workspace) HistoryRead(ctx context.Context, entry sessionimport.Entry) (workspace.HistoryPreview, error) {
+	result, err := w.rpc().HistoryRead(ctx, coreprotocol.HistoryReadRequest{Entry: entry})
+	return result.Preview, err
+}
+
+// ImportHistory asks the core to save a previewed session of another agent
+// as a new session.
+func (w *Workspace) ImportHistory(request workspace.HistoryImportRequest) *workspace.NewSessionResult {
+	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{History: &request})
 }

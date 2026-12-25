@@ -31,6 +31,59 @@ func BenchmarkParse(b *testing.B) {
 	}
 }
 
+func nestedLists() string {
+	var b strings.Builder
+	for i := range 2000 {
+		b.WriteString(strings.Repeat(" ", i*2))
+		b.WriteString("- a\n")
+	}
+	return b.String()
+}
+
+func BenchmarkNestedLists(b *testing.B) {
+	src := nestedLists()
+	b.SetBytes(int64(len(src)))
+	b.ReportAllocs()
+	for b.Loop() {
+		Parse(src, Extended)
+	}
+}
+
+func TestNestedListsKeepEveryLevel(t *testing.T) {
+	src := nestedLists() + "- sibling\n"
+	doc := Parse(src, Extended)
+	checkTree(t, doc, src)
+	list := doc.Children[0]
+	if len(list.Children) != 2 || src[list.Children[1].Start:list.Children[1].End] != "- sibling" {
+		t.Fatal("outdenting did not return to the outer list")
+	}
+	for depth := range 2000 {
+		item := list.Children[0]
+		if list.Kind != List || !list.Tight || item.Kind != ListItem || src[item.Marker.Start:item.Marker.End] != "-" {
+			t.Fatalf("wrong list or source marker at depth %d", depth)
+		}
+		if depth == 1999 {
+			if len(item.Children) != 1 || src[item.Start:item.End] != "- a" {
+				t.Fatal("lost the final item")
+			}
+			break
+		}
+		if len(item.Children) != 2 || item.Children[0].Kind != Paragraph {
+			t.Fatalf("missing nested list at depth %d", depth)
+		}
+		list = item.Children[1]
+	}
+}
+
+func BenchmarkUnclosedLinks(b *testing.B) {
+	src := strings.Repeat("[a](<b", 30000)
+	b.SetBytes(int64(len(src)))
+	b.ReportAllocs()
+	for b.Loop() {
+		Parse(src, Extended)
+	}
+}
+
 // TestPathological checks inputs that make naive parsers quadratic.
 func TestPathological(t *testing.T) {
 	const n = 30000
@@ -50,14 +103,7 @@ func TestPathological(t *testing.T) {
 			return b.String()
 		}(),
 		"nested quotes": strings.Repeat("> ", n) + "a",
-		"nested lists": func() string {
-			var b strings.Builder
-			for i := range 2000 {
-				b.WriteString(strings.Repeat(" ", i*2))
-				b.WriteString("- a\n")
-			}
-			return b.String()
-		}(),
+		"nested lists":  nestedLists(),
 		"definitions":   strings.Repeat("[a]: b\n", n) + strings.Repeat("[a] ", n),
 		"html comments": strings.Repeat("<!-- ", n),
 		"angle":         strings.Repeat("<a ", n),

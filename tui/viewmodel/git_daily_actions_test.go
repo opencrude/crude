@@ -111,7 +111,7 @@ func TestGitIgnoreFromFilesRequiresConfirmation(t *testing.T) {
 	}
 }
 
-func TestGitPushLeaseJourneyRequiresExactDestination(t *testing.T) {
+func TestGitReplacingARemoteBranchAsksTwice(t *testing.T) {
 	root := divergedClone(t, true)
 	syncGit(t, root, "switch", "-c", "topic")
 	syncGit(t, root, "push", "origin", "refs/remotes/origin/main:refs/heads/topic")
@@ -148,24 +148,19 @@ func TestGitPushLeaseJourneyRequiresExactDestination(t *testing.T) {
 	}
 	before := git("ls-remote", "origin", "refs/heads/topic")
 	openRepoActionsForTest(t, app)
-	choose("Review push…")
+	choose("Push to…")
 	app.Update(receive())
 	choose("origin/topic")
 	app.Update(receive())
-	choose("Review force-with-lease…")
-	app.Update(receive())
-	choose("Confirm force-with-lease…")
-	if app.TextPrompt == nil {
-		t.Fatal("no typed push confirmation")
+	runAppCommand(t, app, answerGitQuestion(t, app, "first?", "Replace origin/topic…"))
+	if before != git("ls-remote", "origin", "refs/heads/topic") {
+		t.Fatal("the first question changed the remote")
 	}
-	app.TextPrompt.Edit.SetValue("topic")
-	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.TextPrompt == nil || app.TextPrompt.Error == "" || before != git("ls-remote", "origin", "refs/heads/topic") {
-		t.Fatal("inexact confirmation admitted a push")
+	push := answerGitQuestion(t, app, "Replace origin/topic with your branch?", "Replace origin/topic")
+	if push == nil {
+		t.Fatal("the answer starts nothing")
 	}
-	app.TextPrompt.Edit.SetValue("origin/topic")
-	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
-	result := receive().(sourceControlResultMsg)
+	result := push().(sourceControlResultMsg)
 	if !result.completed || result.err != nil {
 		t.Fatalf("push: %v", result.err)
 	}

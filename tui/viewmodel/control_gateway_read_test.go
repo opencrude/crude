@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"crude/core/wiretest"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -72,6 +73,16 @@ func TestControlGatewayReadNativeRootAndExternalReadOnlyScope(t *testing.T) {
 	peer.app.ws.(shellport.ShellControl).StartShellControl()
 	_, cmd := one.app.toggleMemoryBrowser()
 	runAppCommand(t, one.app, cmd)
+	// Memory offers Retry after a search that failed.
+	failSearch := func() {
+		t.Helper()
+		search := one.app.memoryBrowser.Refresh()().(memorybrowser.SearchMsg)
+		if !one.app.memoryBrowser.ApplySearch(search, nil, nil, errors.New("disk busy")) {
+			t.Fatal("the failed search was not current")
+		}
+		one.app.View()
+	}
+	failSearch()
 	peer.app.composer.input.SetInput("peer private work")
 	one.app.View()
 	if one.app.ws.YoloForAgent(id) {
@@ -148,6 +159,7 @@ func TestControlGatewayReadNativeRootAndExternalReadOnlyScope(t *testing.T) {
 		return out
 	}
 	caller := control.Caller{Kind: control.ExternalCaller, ClientID: external.Owner.ClientID}
+	failSearch()
 	readIntent := shellControlIntent{ComponentID: string(memorybrowser.ActionsID) + "/retry", Operation: ui.ControlOperation{Verb: "activate"}}
 	readInput, _ := json.Marshal(readIntent)
 	readResponse := execute(control.Request{ID: "external-describe-read", CommandID: "shell.describe_control", Target: target, Caller: caller, Input: readInput})
@@ -167,7 +179,7 @@ func TestControlGatewayReadNativeRootAndExternalReadOnlyScope(t *testing.T) {
 	if readResponse.Error != nil || coreprotocol.Decode(readResponse.Payload, &readResult) != nil || readResult.State != control.Applied {
 		t.Fatal("external read-only scope cannot invoke exact read", readResponse)
 	}
-	intent := shellControlIntent{ComponentID: string(memorybrowser.ActionsID) + "/hide", Operation: ui.ControlOperation{Verb: "activate"}}
+	intent := shellControlIntent{ComponentID: string(memorybrowser.SearchID), Operation: ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"handlers"`)}}
 	d, node, err := one.app.describeShellControl(intent, target)
 	if err != nil || d.Effect != control.Write {
 		t.Fatalf("write fixture: %+v %v", d, err)

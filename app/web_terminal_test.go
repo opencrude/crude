@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -57,14 +58,27 @@ func (s *fakeShell) exit() {
 	})
 }
 
-// expect reads the next frame that the core sent into the shell.
+// expect reads the next frame that the core sent into the shell. The round
+// trips that the core measures come at any time and are not that frame
+// (roundTrip reads them).
 func (s *fakeShell) expect(t *testing.T, kind termstream.Kind) []byte {
 	t.Helper()
 	frame, err := s.in.Read()
+	for err == nil && isRoundTrip(frame) {
+		frame, err = s.in.Read()
+	}
 	if err != nil || frame.Kind != kind {
 		t.Fatalf("shell got %v %q (%v), want %v", frame.Kind, frame.Data, err, kind)
 	}
 	return frame.Data
+}
+
+func isRoundTrip(frame termstream.Frame) bool {
+	if frame.Kind != termstream.KindEvent {
+		return false
+	}
+	event, err := termstream.DecodeEvent(frame.Data)
+	return err == nil && event.Kind == termstream.EventLink
 }
 
 // quitOnStop exits the fake shell when the core closes its input, as the
@@ -130,13 +144,29 @@ func openBrowser(t *testing.T, h *coreRemote, address string, identity *remoteli
 }
 
 // expect reads frames until one of kind arrives and returns it.
+// expect reads the browser's next frame, which must be kind. A frame the
+// core drops fails the test instead of blocking it.
 func (b *browser) expect(t *testing.T, kind termstream.Kind) []byte {
 	t.Helper()
-	frame, err := b.in.Read()
-	if err != nil || frame.Kind != kind {
-		t.Fatalf("browser got %v %q (%v), want %v", frame.Kind, frame.Data, err, kind)
+	type read struct {
+		frame termstream.Frame
+		err   error
 	}
-	return frame.Data
+	next := make(chan read, 1)
+	go func() {
+		frame, err := b.in.Read()
+		next <- read{frame, err}
+	}()
+	select {
+	case r := <-next:
+		if r.err != nil || r.frame.Kind != kind {
+			t.Fatalf("browser got %v %q (%v), want %v", r.frame.Kind, r.frame.Data, r.err, kind)
+		}
+		return r.frame.Data
+	case <-time.After(10 * time.Second):
+		t.Fatalf("browser got no %v frame", kind)
+		return nil
+	}
 }
 
 func (b *browser) expectClose(t *testing.T, reason string) termstream.Close {
@@ -188,8 +218,16 @@ func TestWebTerminalRelaysOneShellPerDevice(t *testing.T) {
 	notice := termstream.EncodeNotification(termstream.Notification{Key: "k", Title: "Tests", Body: "passed"})
 	_ = shell.out.Write(termstream.KindNotify, notice)
 	_ = shell.out.Write(termstream.KindWithdraw, []byte("k"))
+	_ = shell.out.Write(termstream.KindKeyboard, []byte{termstream.KeyboardText})
+	_ = shell.out.Write(termstream.KindPickFiles, termstream.EncodeCell(termstream.Cell{X: 4, Y: 41}))
 	first.expect(t, termstream.KindNotify)
 	first.expect(t, termstream.KindWithdraw)
+	if got := first.expect(t, termstream.KindKeyboard); len(got) != 1 || got[0] != termstream.KeyboardText {
+		t.Fatalf("keyboard %v", got)
+	}
+	if cell, err := termstream.DecodeCell(first.expect(t, termstream.KindPickFiles)); err != nil || cell != (termstream.Cell{X: 4, Y: 41}) {
+		t.Fatalf("file chooser at %+v: %v", cell, err)
+	}
 	_ = first.out.Write(termstream.KindInput, []byte("echo hi\r"))
 	_ = first.out.Write(termstream.KindResize, termstream.EncodeSize(termstream.Size{Cols: 90, Rows: 40}, nil))
 	_ = first.out.Write(termstream.KindEvent, termstream.EncodeEvent(termstream.Event{Kind: termstream.EventActivated, Key: "k"}))
@@ -368,5 +406,40 @@ func TestShellFailureMessageIsOneShortLine(t *testing.T) {
 	if !validWebShellDevice("LQe-s9mEdUi_1eLxPmFOmx90") || validWebShellDevice("../etc") || validWebShellDevice("") ||
 		validWebShellDevice(strings.Repeat("a", 65)) {
 		t.Fatal("device ID check")
+	}
+}
+
+// The core measures the round trip to the browser with its keep-alive and
+// tells the shell, which shows it as the connection signal.
+func TestWebTerminalTellsTheShellItsRoundTrip(t *testing.T) {
+	h, _ := remoteHostFixture(t, remoteHostSettings(t, true))
+	starts := installFakeShells(h)
+	address := remoteHostAddress(h)
+	identity := remotePairDevice(t, h, address, "Phone")
+	first := openBrowser(t, h, address, identity, termstream.Hello{Version: termstream.Version, Size: phoneSize})
+	shell := nextShell(t, starts)
+	shell.expect(t, termstream.KindAttach)
+	go func() { _, _ = first.in.Read() }() // a browser answers pings while it reads
+	sample := make(chan string, 1)
+	go func() {
+		for {
+			frame, err := shell.in.Read()
+			if err != nil {
+				return
+			}
+			if isRoundTrip(frame) {
+				event, _ := termstream.DecodeEvent(frame.Data)
+				sample <- event.Key
+				return
+			}
+		}
+	}()
+	select {
+	case key := <-sample:
+		if micros, err := strconv.ParseInt(key, 10, 64); err != nil || micros <= 0 {
+			t.Fatalf("round trip %q", key)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the shell never heard the round trip")
 	}
 }

@@ -14,6 +14,16 @@ type IconButton struct {
 	tokens      *TokenSet
 	tabAction   bool
 	inline      bool
+	large       bool // a phone draws the glyph at the phone icon size
+}
+
+// phoneIconTarget is the width of a bare icon in a phone's strip.
+const phoneIconTarget = 5
+
+// Layout places the button in r.
+func (b *IconButton) Layout(ctx LayoutContext, r Rect) {
+	b.large = ctx.Phone() && !b.inline
+	b.Button.Layout(ctx, r)
 }
 
 func NewIconButton(id ComponentID, glyph, name, action string, tokens *TokenSet) *IconButton {
@@ -41,9 +51,12 @@ func (b *IconButton) SetTokens(tokens *TokenSet) {
 	b.Button.SetTokens(tokens)
 }
 
-func (b *IconButton) Measure(_ LayoutContext, cs Constraints) Size {
+// Measure reports the glyph with a column of space on each side.
+func (b *IconButton) Measure(ctx LayoutContext, cs Constraints) Size {
 	width := rendering.VisibleWidth(b.glyph) + 2
-	if b.inline {
+	if ctx.Phone() && !b.inline {
+		width = phoneIconTarget
+	} else if b.inline {
 		width--
 	} else if b.tabAction {
 		width = 5
@@ -81,6 +94,10 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		}
 	}
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
+	if glyph := b.phoneGlyph(); b.large && r.W >= LargeIconCols && IsLargeIcon(glyph) {
+		PaintTextIcon(buf, ox+r.X+(r.W-LargeIconCols)/2, oy+r.Y, glyph, fg, bg)
+		return
+	}
 	width := rendering.VisibleWidth(b.glyph)
 	if r.W >= width {
 		inset := (r.W - width) / 2
@@ -91,6 +108,16 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	}
 }
 
+// phoneGlyph is the glyph as an icon: a tab strip's plus sign is a letter in a
+// terminal, too small beside a phone's icons.
+func (b *IconButton) phoneGlyph() string {
+	if b.tabAction && b.tokens.NerdFont() {
+		return AddIcon.Nerd
+	}
+	return b.glyph
+}
+
+// Tooltip names the button (TooltipSource).
 func (b *IconButton) Tooltip() (string, Rect, bool) {
 	return b.name, Rect{W: b.Bounds().W, H: b.Bounds().H}, !b.Bounds().Empty()
 }
@@ -105,6 +132,13 @@ var (
 	PerformanceIcon = ActionIcon{Text: "p", Nerd: "\uf21e"}
 	// ProblemsIcon names the panel. Individual diagnostic counts keep their severity icons.
 	ProblemsIcon = ActionIcon{Text: "E", Nerd: "\uf071"}
+	// TrashIcon removes something for good; BroomIcon tidies up what is old.
+	TrashIcon = ActionIcon{Text: "x", Nerd: "\uf1f8"}
+	BroomIcon = ActionIcon{Text: "~", Nerd: "\U000f00e2"}
+	// MenuIcon opens the navigation; MoreIcon opens the other commands of
+	// what it stands beside.
+	MenuIcon = ActionIcon{Text: "☰", Nerd: "\ueb94"}
+	MoreIcon = ActionIcon{Text: "⋮", Nerd: "\uf142"}
 	// AddIcon adds a resource to a collection.
 	AddIcon = ActionIcon{Text: "+", Nerd: "\uf067"}
 	// MinimizedIcon marks an agent whose tab is minimized
@@ -115,6 +149,9 @@ var (
 	// CleanRoomIcon identifies a session whose main agent runs in a clean
 	// room (nf-fa-cube).
 	CleanRoomIcon = ActionIcon{Text: "Clean room ·", Nerd: "\uf1b2"}
+	// DrivenIcon identifies an agent that an outside app drives over MCP
+	// (nf-fa-plug).
+	DrivenIcon = ActionIcon{Text: "MCP ·", Nerd: "\uf1e6"}
 	// SuccessIcon marks a completed item in a status column.
 	SuccessIcon = ActionIcon{Text: "+", Nerd: "\ueab2"}
 	// CheckIcon marks a selected or answered item.

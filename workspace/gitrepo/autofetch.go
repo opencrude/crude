@@ -11,7 +11,8 @@ import (
 const (
 	// gitAutoFetchFirst lets workspace startup settle before the first fetch.
 	gitAutoFetchFirst = 10 * time.Second
-	// gitAutoFetchInterval matches the common editor auto-fetch cadence.
+	// gitAutoFetchInterval matches the common editor auto-fetch cadence. The
+	// person can choose another one (Preferences.FetchEvery).
 	gitAutoFetchInterval = 3 * time.Minute
 	// gitAutoFetchMaxBackoff bounds retries while the remote is unreachable.
 	gitAutoFetchMaxBackoff = 30 * time.Minute
@@ -32,6 +33,11 @@ func (s *Service) StartAutoFetch() (stop func()) {
 	if s == nil || s.remote == nil {
 		return func() {}
 	}
+	return s.startAutoFetch(s.autoFetch)
+}
+
+// startAutoFetch runs fetch at the time that the person chose.
+func (s *Service) startAutoFetch(fetch func(context.Context) error) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -43,31 +49,41 @@ func (s *Service) StartAutoFetch() (stop func()) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-s.preferences.fetch:
+				failures = 0
+				timer.Reset(gitAutoFetchFirst)
+				continue
 			case <-timer.C:
 			}
-			if err := s.autoFetch(ctx); err == nil {
+			every := s.Preferences().FetchEvery
+			if every <= 0 {
+				continue // until the choice changes
+			}
+			if err := fetch(ctx); err == nil {
 				failures = 0
 			} else if ctx.Err() != nil {
 				return
 			} else {
 				failures++
 			}
-			timer.Reset(gitAutoFetchDelay(failures))
+			timer.Reset(gitAutoFetchDelay(every, failures))
 		}
 	}()
 	var once sync.Once
 	return func() { once.Do(func() { cancel(); <-done }) }
 }
 
-func gitAutoFetchDelay(failures int) time.Duration {
-	delay := gitAutoFetchInterval
+// gitAutoFetchDelay is the time to the next fetch: every, and longer while the
+// remote does not answer.
+func gitAutoFetchDelay(every time.Duration, failures int) time.Duration {
+	delay, longest := every, max(every, gitAutoFetchMaxBackoff)
 	for range failures {
-		if delay >= gitAutoFetchMaxBackoff {
+		if delay >= longest {
 			break
 		}
 		delay *= 2
 	}
-	return min(delay, gitAutoFetchMaxBackoff)
+	return min(delay, longest)
 }
 
 // autoFetch fetches the upstream remote of the checked-out branch. It never

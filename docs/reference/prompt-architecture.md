@@ -54,6 +54,7 @@ ends the turn (`ActivityCommunication`).
 | `agent/prompt/recovery.go` | Typed, code-authored continuations for preserved unfinished work; never new human input |
 | `agent/prompt/plan_mode.go` | Plan mode contract and its ended notice ([session commands](session-commands.md)) |
 | `agent/prompt/goal.go` | Goal continuation, objective-updated notice, goal verifier contract and assignment |
+| `agent/prompt/persistent.go` | Per-request continuation guidance for a main agent using Persistent. It changes no permissions and never becomes a history message. |
 | `agent/prompt/loop.go` | Escaped, attributed context-only input for an explicit scheduled task |
 | `agent/prompt/execution.go` | Quiet context-only inventory and post-child disposition reminders; escaped execution facts |
 | `agent/` | Model requests, admission budgets, guidance compilation/verification execution, tool-batch deferral, checkpoint validation |
@@ -687,8 +688,10 @@ With Responses server storage requested and accepted by the endpoint, a complete
 assistant message retains a typed server response reference in the session's
 durable active context. The next
 request uses `previous_response_id` and uploads only subsequent input when the
-model, account, endpoint, storage configuration, complete input
-prefix and accepted output still match. Multipart hashes include actual media
+model, account access, routing headers, endpoint, storage configuration,
+complete input prefix and accepted output still match. Changing a project
+header or API key starts a fresh chain from local history. Renaming the
+account keeps the existing chain. Multipart hashes include actual media
 bytes, not attachment labels. Inline images remain eligible for the documented
 delta path. Ordinary and native custom-tool results retain their exact call IDs
 and output kinds even when their calls are omitted from the upload. The full
@@ -739,7 +742,7 @@ authorization failures, cancellation and accepted partial output never trigger
 that recovery. A rejected reference lookup is separate from transient retry
 attempts; a second reference error after rebasing is final.
 
-**Retry rejected images** is a separate, configurable safeguard, enabled
+**Send refused images again** is a separate, configurable safeguard, enabled
 by default on Responses account connections. Crude still attempts the
 documented `previous_response_id` request first. Only an exact pre-output 400/422
 that identifies an invalid Base64 `image_url`, while the inherited local data URL

@@ -37,18 +37,18 @@ saves retain that data without accepting a new or changed value.
 
 **Repositories → Repository actions → Exclude repository** stores one workspace mapping per worktree. **Include excluded repository…** clears that mapping. Exclusions do not inherit from the application and are not file access controls.
 
-**General → Workspace → Confirm switches** is an application preference. It is
+**General → Workspace → Ask before switching** is an application preference. It is
 on by default. Check **Do not ask again** in the switch dialog, then select
 **Open workspace** to turn it off. Cancel does not change it. Unsaved-work,
 draft and trust checks still apply.
 
-**General → Git → Confirm Git LFS tracking** works independently. It is on
+**General → Git → Ask before using Git LFS** works independently. It is on
 by default. **Do not ask again** takes effect only after **Track file**. Turn the
 confirmation back on here at any time.
 
-**General → Conversations → Context when switching models** is application-only.
-**Ask first** is the default. Choose **Compact** for an Errand summary or **Keep
-context** to send the current context without a new summary. Checking **Do not
+**General → Conversations → When you change the model** is application-only.
+**Ask first** is the default. Choose **Send a summary** for an Errand summary or **Send
+the whole chat** to send the current context without a new summary. Checking **Do not
 ask again** in the switch dialog saves the selected option; Cancel saves nothing.
 Select **Ask first** to restore the prompt. If the new model cannot fit the kept
 context, the run pauses rather than compacting it without permission.
@@ -71,7 +71,9 @@ entries: an exact path plus the new value, or removal to inherit. The storage
 owner applies those entries to its latest file/row. Untouched siblings are not
 replayed. An explicit `false`, zero, empty collection or parent-equal value stays
 stored according to the field's declared semantics; it is not re-diffed away
-against the parent. Arrays are one field, not separately merged items.
+against the parent. Arrays are one field, not separately merged items. Maps
+merge by key, including the first entry. Creating a group or editing a
+neighbor must not turn an absent map into an explicit empty one.
 In **Appearance → File tree**, **Hidden files**, **File icons**, **Git status**,
 and **Problems** are on by default. An explicit Off stays distinct from the default and from workspace
 inheritance. The Git status and Problems switches hide marks in the file tree
@@ -189,15 +191,64 @@ explicit changes; unrelated preferences never replay the account map. Ordinary
 account edits do not require a configuration revision. Credential rotation still
 cannot revive a removed/reconnected account. Accounts remain application-only.
 
-**Compaction** in the account editor selects **Auto** (default), **Provider only**, or
-**Errand only** for automatic compaction; `/compact` is always written by Errand.
+**OpenRouter routing.** In **Application Settings → Accounts**, edit the
+OpenRouter account and choose **OpenRouter routing**. Choose **Account
+defaults** or an exact model under **Rules for**. You can enter a model or
+endpoint ID that is not in the suggestions. Select several providers in one
+list. **Update account** applies all the rules. Back keeps the draft;
+**Remove model rule** restores the account choices for just that model.
+
+- The account lists providers from its own OpenRouter API. Selecting a model
+  loads its endpoint tags instead. The picker shows listed input, output and
+  cache-read prices in USD per million tokens, cache-write rates when supplied,
+  and recent uptime when available. A blank rate is unknown. A base ID can
+  match several endpoints with different prices. These figures are not a
+  guarantee of eligibility, final charges or a cache hit.
+- Discovery runs in the background. The workspace keeps recent lists in
+  memory for the same connection and credentials. It checks again on use
+  after ten minutes for providers or one minute for model endpoints.
+  If a refresh fails, the picker identifies saved suggestions and hides old
+  rates. Reopen the list to retry. You can still enter IDs and edit or remove
+  existing choices, even with no previous list.
+- **Allowed providers** is a hard limit. Choose a single provider to pin it.
+  A base ID includes its variants. A regional ID such as
+  `google-vertex/us-east5` selects just that endpoint. **Excluded providers**
+  removes providers. Model rules can narrow account limits, not relax them.
+- **Provider order** is a preference, not an allowlist. It takes precedence
+  over [automatic cache routing](https://openrouter.ai/docs/guides/best-practices/prompt-caching).
+  Leave the order empty for automatic routing. Crude sends a stable, opaque
+  conversation ID to OpenRouter unless the account already specifies a
+  session or cache key. It sends neither the local ID nor the folder name.
+  A change of provider, a fallback or cache expiry can still increase costs.
+- **Advanced** includes sorting, quantizations, required parameters, privacy,
+  price limits, throughput and latency. Prices are maximum USD per million
+  input or output tokens, per request or per image. Zero is a limit, not a
+  blank field. A per-request cap does not cap token charges. Use **Group by
+  model** with a sort order to group or rank endpoints together. Performance
+  targets support P50 (median), P75, P90 and P99. A model's throughput or
+  latency targets replace the account targets for that metric. OpenRouter
+  prefers endpoints that meet all targets, but does not guarantee response
+  times. These are [request-level
+  controls](https://openrouter.ai/docs/guides/routing/provider-selection),
+  not edits to OpenRouter's hosted account, billing plan or API keys.
+- The OpenRouter preset (including a proxy) and the official public and
+  regional API addresses support routing independently of the chat format.
+  A routing edit checks the reviewed account again before writing. A stale
+  editor cannot silently replace a newer rule. Do not mix a provider rule
+  with model or provider overrides in Extra JSON. The same rules apply to
+  agent requests and the selected OpenRouter search model. See [semantic
+  control](control-contract.md#one-api-and-its-owners).
+
+**Who writes summaries** in the account editor selects **Auto** (default), **The provider**
+(called Provider only in these documents) or **Errand** (Errand only) for
+automatic compaction; `/compact` is always written by Errand.
 Auto checks the selected wire and model at first need. It skips the provider
 after a model change, because the new model does not have the conversation in
 its cache. For any checkpoint the provider does not write, Errand writes it, or
 the agent's own model does when Errand cannot run or is cheaper with its cache.
 Provider only does not substitute another model. Errand only makes no native discovery
-requests. The agent's **Compact context at** help shows the selected model's
-observed support. **Forget compaction checks**, when offered, takes effect on
+requests. The agent's **Summarize a chat at** help shows the selected model's
+observed support. **Check for summaries again**, when offered, takes effect on
 Save; Cancel changes nothing. The next eligible compaction discovers again.
 Forgetting a check does not delete transcripts or force a cold replay of an existing checkpoint.
 
@@ -247,12 +298,12 @@ navigation and exact discard decisions; × and Close close the whole window.
 
 ### Editor presentation
 
-The Editor page's Tab size, Word wrap, Word wrap column, Line direction, Line
+The Editor page's Tab size, Word wrap, Wrap at column, Line direction, Line
 numbers, Syntax colors, Show whitespace, Indent guides and Minimap preferences
 reach existing, linked and newly opened documents. A saved choice is
 published to peer shells; Reset restores live inheritance. Source bytes, selected
 characters, dirty state and Undo remain unchanged by presentation changes.
-Word wrap column defaults to 0 (fit the pane). A positive column limits the
+Wrap at column defaults to 0 (fit the pane). A positive column limits the
 wrapped text width when Word wrap is on. A narrower pane wraps sooner. A
 workspace can explicitly choose 0 even if the application has a positive limit.
 Tab size is a 1–32-column inherited display width and fallback indent for
@@ -275,7 +326,7 @@ bounds. The remaining semantic work is tracked in [Complete editor experience](.
 
 ### Stop confirmation
 
-**Application settings → General → Conversations → Confirm stopping agents**
+**Application settings → General → Conversations → Ask before stopping**
 is on by default. Esc in an empty composer and **Stop current run** ask before
 stopping the agent. **Stop and do not ask again** stops that run and turns off
 confirmation across workspaces. Turn the setting on to restore the question.
@@ -283,8 +334,8 @@ confirmation across workspaces. Turn the setting on to restore the question.
 ### Session clear defaults
 
 **Application settings → General → Clear session** sets what to keep when
-using `/clear` or the saved-session row action. **Keep prompts**,
-**Keep learning**, and **Keep Board log** are off by default and
+using `/clear` or the saved-session row action. **Keep its prompts**,
+**Keep what it learned**, and **Keep its Board messages** are off by default and
 never inherited from a workspace. Clearing always requires a preview.
 See [Clear a session](session-commands.md#clear-a-session-clear).
 
@@ -518,7 +569,7 @@ and YOLO do not create separate sets of tools on each turn. A changed tool
 cannot inherit its old effect classification. Scope labels are not sandboxes.
 External writes do not participate in native undo.
 
-**Acquisition → Optional limits** applies the skill archive size limit to its
+**Installs → Limits** applies the skill archive size limit to its
 transfer and selected extracted files. Zero sets no size or install deadline.
 Package runners manage their own downloads. Tool count and total schema size
 are optional request limits. Existing explicit settings are preserved. The
@@ -570,8 +621,8 @@ to Ask. Resume restores selection/context passively without downloads, updates,
 server startup or tool replay. Unsupported protocol features are declared in MCP
 Overview instead of drawn as working controls.
 
-Application settings include **Anthropic Skills (pinned)**, **Skills Directory**
-(skills.sh community search), and **Official MCP Registry (preview)**. Community
+Application settings include **Anthropic Skills**, **Skills Directory**
+(skills.sh community search), and **Official MCP Registry**. Community
 skill review resolves GitHub HEAD to an exact commit before acquisition. The
 Registry includes remote Streamable HTTP and version-pinned npm/PyPI stdio packages;
 local packages stay unlaunched until their explicit setup and launch approval.
@@ -618,7 +669,7 @@ account's cached models. Connection configuration remains application-owned.
 
 ### Server Storage
 
-Accounts -> Edit account -> Protocol options exposes **Server storage** for
+Accounts -> Edit account -> Protocol options exposes **Keep chats at the provider** for
 protocols that support storage. On OpenAI Responses, On (including its default)
 requests stored response IDs and exact-prefix delta uploads: the first request
 sends the complete context, then compatible requests upload only new messages
@@ -630,7 +681,7 @@ notice.
 Changing model/account/protocol or context starts a new chain rather than
 guessing that another server context is equivalent.
 
-Responses protocol options also expose **Retry rejected images**. It is
+Responses protocol options also expose **Send refused images again**. It is
 On by default and configurable on each account. Crude first uses the documented
 stored-response delta. If the endpoint returns an exact pre-output invalid
 Base64 `image_url` rejection while Crude's inherited local image is valid, the
@@ -638,7 +689,8 @@ safeguard retries once with the complete authoritative context. That exact
 endpoint/account/model/request scope is remembered in `model-catalog.db` for
 seven days, so later inline-image continuations avoid a request already proven
 broken. Other connections still use deltas normally. Off disables both the
-recovery and the learned full-upload route; it does not alter Server storage.
+recovery and the learned full-upload route; it does not alter
+**Keep chats at the provider**.
 
 Off or **Zero data retention** keeps full uploads and never silently opts into
 retention. Disabled continuation logs `disabled`, does not retain new response
@@ -768,8 +820,8 @@ exact-host leaf-certificate exceptions and mTLS identities share one transport.
 Certificate validation and preferences persistence run off the UI thread; failed
 saves retain the exact busy/draft owner.
 
-Remote access shows the switch, **Listen on**, the live address and device
-controls. Choose **This computer only** for loopback or **All interfaces**
+Remote access shows the switch, **Reachable from**, the live address and device
+controls. Choose **This computer** for loopback or **Your network**
 for direct network access. The picker also accepts a custom host and port.
 **Access** shows the address and host identity. **Advanced** holds the
 public address and reconnect time. **Paired devices** supports search,
@@ -788,7 +840,7 @@ pairing window, decide a pairing request, or confirm device revocation. Workspac
 read-only even if named Local. A valid preference change prepares listeners before config persistence
 and publishes admission only after durability. Administrative result generations
 preserve scalar drafts and fence replacement/closed forms. A pairing window
-admits one device, and only after both screens show the same seven emoji and
+admits one device, and only after the owner sees the same four pictures on both screens and
 the host accepts. Paired devices are stored by public identity on the host and
 revocation closes active device sessions. See
 [browser shell](browser-shell.md#pairing). The Remotes rail
@@ -806,26 +858,26 @@ shared transport defaults; explicit values belong only to that account.
 
 | Control | Default | Enforced scope |
 |---------|---------|----------------|
-| Request timeout | Unlimited | Entire chat request, including upload, streaming, retries and retry waits |
-| Connect timeout | Network defaults | An explicit provider value bounds its TCP connection and TLS handshake; unset inherits separate Network budgets |
-| Initial progress timeout | 60 seconds | Silence before positive byte progress in each upload/header/download phase |
-| Min progress timeout | 45 seconds | Lower bound on adaptive silence after bytes start moving |
-| Max progress timeout | 300 seconds | Upper bound on adaptive silence after bytes start moving |
-| Max attempts | 6 | Total tries, including the first, before accepted model output |
-| Max backoff | 30 seconds | Local exponential retry cap; all cooldowns including server hints have an absolute five-minute ceiling |
+| Longest request | Unlimited | Entire chat request, including upload, streaming, retries and retry waits |
+| Stop connecting after | As in Connection | An explicit provider value bounds its TCP connection and TLS handshake; unset inherits separate Network budgets |
+| First reply within | 60 seconds | Silence before positive byte progress in each upload/header/download phase |
+| Then wait at least | 45 seconds | Lower bound on adaptive silence after bytes start moving |
+| Then wait at most | 300 seconds | Upper bound on adaptive silence after bytes start moving |
+| Tries per request | 6 | Total tries, including the first, before accepted model output |
+| Longest pause | 30 seconds | Local exponential retry cap; all cooldowns including server hints have an absolute five-minute ceiling |
 
 Progress limits must satisfy **minimum <= initial <= maximum**. Invalid
 combinations stay in the editor with field errors and cannot be saved. The
 watchdog resets only on positive byte progress; a slow moving stream can exceed
-the initial timeout without being terminated. Raising only Request timeout does
+the initial timeout without being terminated. Raising only **Longest request** does
 not increase the progress watchdog. Unlimited disables the overall chat deadline,
 not progress detection. For a model that stays silent for five minutes, set both
-Initial progress timeout and Min progress timeout to 300 seconds, with Max
-progress timeout at least 300 seconds.
+**First reply within** and **Then wait at least** to 300 seconds, with **Then
+wait at most** at least 300 seconds.
 
 Request deadlines apply to streaming and non-streaming calls even when their
 caller has a deadline; the earlier deadline always wins. Model discovery honors
-a configured Request timeout and uses a 30-second fallback when it is Unlimited.
+a configured **Longest request** and uses a 30-second fallback when it is Unlimited.
 Saved transport edits reach later turns and new auxiliary clients; requests
 already in flight retain the values captured when their client was constructed.
 Request-attempt exhaustion does not permanently end an unfinished agent task;
@@ -836,7 +888,7 @@ The fields persist under the account's `connection.dialer` in `config.json`: `re
 `connect_timeout_seconds`, `progress_startup_timeout_seconds`,
 `progress_timeout_floor_seconds`, `progress_timeout_ceiling_seconds`,
 `max_attempts`, and `max_backoff_seconds`. An omitted/zero field uses its built-in
-default; zero Request timeout means Unlimited.
+default; zero **Longest request** means Unlimited.
 
 ### Agents Catalog
 
@@ -990,7 +1042,7 @@ The existing Model dropdown remains the selector. Discovery refreshes both its
 retained items and open-list geometry, so the first response paints every visible
 row without reopening or moving the pointer. Discovered capabilities fill
 inherited values, including an already-selected model, without replacing saved
-or in-progress manual overrides. Multi Agent remains a separate delegation
+or in-progress manual overrides. Use sub-agents remains a separate delegation
 toggle in Main Agent and `/settings`; Main Agent has no redundant availability
 toggle. The Instructions tab accepts native multiline edits for every built-in
 role, including Memory.
@@ -1033,9 +1085,13 @@ choice. Root choices use the same session overrides as `/settings`. A running
 child changes its own connection at the next request, not the parent's.
 A completed child keeps its producing identity.
 
+**Persistent** is a [session choice](session-commands.md#persistent-mode-persistent)
+for the main agent, not a permission mode. It preserves the ordinary effort.
+
 **Manual** asks the user when approval is required. **Auto Review** uses the
 configured reviewer, restrictions and limits. **Full Access** requires the
-same confirmation as `/yolo` and bypasses ordinary approval only. These are
+standard warning confirmation from the header. `/yolo` asks in the session deck.
+Both bypass ordinary approval only. These are
 live choices for the whole session tree. They do not change another session.
 **Use workspace setting** clears the session review choice. Turning off
 `/yolo` restores the previous review choice. Closing the session clears both.
@@ -1170,8 +1226,8 @@ tools on the next model request, including within an active turn. Toggling alone
 does not start an idle model request. Persisted child history may instantiate a
 runner on resume for review; this does not enable new launches.
 
-**Concurrent sub-agents is a ceiling, not a queue.** Main Agent settings
-(Application or Workspace) hold **Concurrent sub-agents** (`max_sub_agents`;
+**Sub-agents at once is a ceiling, not a queue.** Main Agent settings
+(Application or Workspace) hold **Sub-agents at once** (`max_sub_agents`;
 Auto = 4, maximum 32). A session may override it in Session Settings; the
 override is persisted with the session (`max_sub_agents`) and, like every
 session field, also settable through the control API. Changes apply live to the
@@ -1258,7 +1314,7 @@ the user, and an answer the user gives first always wins. Other settings
 changes do not trigger a review.
 
 A decision model chooses whether to allow or block the action. Allow needs the
-configured **Min. confidence** (80% by default in its Review tab); a less
+configured **How sure it must be** (80% by default in its Review tab); a less
 certain result follows **When unsure**, and a confident block follows **When it
 blocks**.
 Thinking effort, response format and token budgets apply only
@@ -1391,7 +1447,7 @@ Snapshot revisions are process-local and meaningful only with the exact session
 object and workspace generation. Connected saves additionally use typed core requests and durable mutation receipts;
 the local snapshot revision alone is not a remote receipt.
 
-The palette's Multi Agent toggle is a single-field operation on the captured
+The palette's sub-agents toggle is a single-field operation on the captured
 session's current delegation policy. It does not replay the last session settings, role
 overrides, root choice, model/account pins or tool restrictions. Repeating the
 same prepared operation returns its prior result instead of toggling again;
@@ -1452,7 +1508,7 @@ focus reporting; Crude does not infer window blur from idle time. Workspace Off
 is an explicit override of application On. The palette's Enable/Disable Auto
 Save actions write only that workspace override.
 
-**Markdown, Typst and SVG files** (`editor.markdown_view`: `preview`, `split` or
+**Open documents in** (`editor.markdown_view`: `preview`, `split` or
 `source`) sets the initial view. Preview is the default. Markdown and Typst
 are editable in Preview. Only a new or newly converted SVG opens Side by side
 instead of Preview so typing reaches the source. Use the toolbar or Alt+V to
@@ -1460,8 +1516,7 @@ change one tab. See [file views](editor.md#markdown-typst-and-svg-files).
 
 **Markdown headings** (`editor.markdown_headings`) changes live Markdown
 without changing the file. The application and workspace dropdown offers
-**Automatic** (default), **Sized text (OSC 66)** (`osc66`), **Graphics
-(Kitty/Sixel)** (`graphics`) and **Standard text** (`text`). Automatic tries
+**Automatic** (default), **Large text** (`osc66`), **Pictures** (`graphics`) and **Normal text** (`text`). Automatic tries
 OSC 66 first, then graphics. Explicit choices do not switch to a different
 scaling method. If sizing is unavailable, the heading keeps its standard
 text style. Each shell measures its own terminal.
@@ -1549,7 +1604,7 @@ attachment. Session Settings stays on its session deck.
 
 **Appearance → Layout → Open Settings in** (`ui.settings_window`) selects
 **Tabs** (default) or **Window** for the next open. The window shows search
-and categories on the left, Application / Workspace at the bottom left, and
+and categories on the left, Application / Workspace below search, and
 the selected page on the right. Narrow windows show one side at a time.
 A workspace inherits the application preference unless you change it.
 
@@ -1593,8 +1648,8 @@ client-local copies, never passed to a local app as a foreign-core path. See
 
 **Notifications** (IDE group, after Terminal) is an application/workspace page
 for `ui.desktop_notifications`: a master **Desktop notifications** switch,
-switches for **Questions and approvals**, **Stopped runs** and **Finished
-work**, **Sound**, and **Away after** (1 to 60 minutes, default 5). Every switch
+switches for **Questions and approvals**, **Work that stopped** and **Finished
+work**, **Sound**, and **You are away after** (1 to 60 minutes, default 5). Every switch
 is On unless stored Off. Notifications reach only an away user through the one
 shell that the core elects; see [desktop notifications](desktop-notifications.md).
 General and Notifications share the stored `ui` section; each page's Reset
@@ -1613,7 +1668,7 @@ filterable picker page. Filter inputs use `FilterSurface`
 (`ColorPopupSubtleBg`), never the dock fill. On wide panes the forms are compact:
 title + rule, one line per field, a shared value column — every
 second-column value (nav columns, cycle controls, and single-line
-editors such as `Compact context at Auto`) paints in that one column.
+editors such as `Summarize a chat at Auto`) paints in that one column.
 
 On a phone, open **Menu → Session Settings** from an agent tab or use
 `/settings`. The separate **Settings** destination still opens the shared
@@ -1626,7 +1681,7 @@ buttons. **Apply** stages a role, **Save** saves the session, and **Cancel**
 returns to the original draft. Reopening an already open panel must not
 rebuild a half-edited form or replace its Cancel snapshot.
 
-Enter **Auto** for **Compact context at** to let Crude decide from cost and
+Enter **Auto** for **Summarize a chat at** to let Crude decide from cost and
 capacity and prepare checkpoints in the background (see
 [adaptive context handling](adaptive-context.md#when-to-compact-adaptive-policy-and-background-preparation)).
 Clear the field to inherit the parent choice. If no layer sets it, Crude uses
@@ -1670,7 +1725,7 @@ name of Fast (OpenAI renamed Priority processing to Fast mode) and is not
 offered beside it; a saved Priority stays valid, sends wherever Fast does and
 shows as **Priority (Fast)**. A saved speed that the account cannot send stays
 visible as **(not offered)**, so a choice never changes silently. An account's
-own **Service tier** list uses the same names: OpenAI's `priority` and `fast`
+own **Speed** list uses the same names: OpenAI's `priority` and `fast`
 show once as Fast, and Flex says it is slower and cheaper. OpenAI sends the tier as `service_tier` (Ultrafast only on the
 Responses API); Anthropic sends Standard as `service_tier: standard_only` and Fast
 as fast mode (`speed: "fast"`), and reports the served speed for pricing. Both
@@ -1717,7 +1772,7 @@ earlier messages) is unchanged, which matches Anthropic's prefix check.
 Gemini sends a thinking level: **None** is `MINIMAL` (Gemini 3 and later cannot
 turn thinking off), Low, Medium and High map to their levels, and XHigh and Max
 are `XHIGH`. Thought summaries are requested unless the account turns
-**Reasoning summaries** off. Models accept different level subsets (Flash has no
+**Show the thinking** off. Models accept different level subsets (Flash has no
 `XHIGH`; newer Flash models have no `MINIMAL`; Gemma takes `MINIMAL` and `HIGH`)
 and the model list does not publish them, so Crude learns from the API's own
 rejection: when Gemini rejects a level, or reports that a model does not think,
@@ -1792,7 +1847,7 @@ start or request gated features. The tool inventory reads the selected core's
 shared store; it is not another launch configuration or inherited preference
 store.
 
-**Check closed files** (`lsp.project_check`) on Code Intelligence is **When
+**Check unopened files** (`lsp.project_check`) on Code Intelligence is **When
 idle** (default), **Always** or **Off**. It is the one control for files that
 are not open, whatever the server's diagnostic model. Crude uses workspace
 diagnostics when offered. For other servers it requests supported disk reports
@@ -1804,7 +1859,7 @@ computer is busy and until a new server's memory hint is free. It does not
 restart language servers. See
 [project check](editor.md#project-check-of-closed-files).
 
-**When a server has a problem** (`lsp.ask_errand`) is **Ask Errand** (default) or
+**If a tool fails** (`lsp.ask_errand`) is **Ask Errand** (default) or
 **Do nothing**. With Ask Errand, a language-server problem that Crude finds (a
 server that used up its restart budget or failed to start, an error message
 from a server, a server whose checked files have errors in at least one in
@@ -1831,11 +1886,11 @@ These are ordinary application/workspace preferences. Saves patch only edited
 leaves; Reset inherits the current parent. Changing completion behavior does not
 restart language servers or grant analysis trust.
 
-**Documentation on hover** (`lsp.hover`, default on) shows a symbol's
+**Help on hover** (`lsp.hover`, default on) shows a symbol's
 documentation when the pointer rests on it. Off stops only the pointer path;
 Alt+K at the caret still asks the server.
 
-**Inlay hints** is the ordinary Boolean leaf `lsp.inlay_hints` and defaults
+**Hints in the code** is the ordinary Boolean leaf `lsp.inlay_hints` and defaults
 **Off**. Explicit false overrides remain distinct from an absent inherited value;
 Reset inherits the latest parent value. This is a read-only inline-label display
 gate, not execution Trust or permission to apply provider edits/commands.
@@ -1890,7 +1945,7 @@ opens. Zero starts first; the default is 1000. At an equal rank, open editor
 work comes first when choosing new starts;
 already queued requests keep their order. A priority change does not interrupt
 live work or move a workspace ahead of another workspace in the core queue.
-The process quota is **Server limit** in Code Intelligence.
+The process quota is **Tools at once** in Code Intelligence.
 
 Installed tools show their source on the tool page, including on narrow screens.
 Managed tools also have Files and exact, copyable installation provenance.
@@ -2086,7 +2141,7 @@ proof that a subprocess was never created. Late callbacks and request results
 cannot revive the revoked context. Trust is an execution ceiling for this LSP
 fleet, not an acquisition, network or tool-effect grant.
 
-With Trust granted and **Start on open** enabled, opening a supported source file
+With Trust granted and **Start only when needed** enabled, opening a supported source file
 starts its configured server. Saving enable also starts services for already-open
 source buffers without reopening or discarding their unsaved text. Separately,
 bounded assembly discovery can activate catalog-declared project producers with
@@ -2094,7 +2149,7 @@ no source open. When no applicable producer is active, Problems / Workspace heal
 can show **Waiting for source file** with the next step. Disabled, paused,
 manual-start, unsupported-file and document-limit states have distinct owner-derived
 explanations; actual startup failures remain failures with their original reason.
-**Detect servers** selects configured commands by file type; it does not itself
+**Choose by file type** selects configured commands by file type; it does not itself
 approve installation. Assembly can resolve an executable in the shared store or
 on the core host's allowed path. Missing installable tools use the separate native
 setup flow, never an implicit grant from detection.
@@ -2129,7 +2184,7 @@ quota permitted by Settings, with at most
 not CPU containment: a language server is idle between requests, and a small
 machine must still run one server for each language of an ordinary project.
 (The earlier ceiling of one quarter of the CPUs allowed one server in total
-below eight CPUs.) Each workspace's Server limit is an additional quota
+below eight CPUs.) Each workspace's Tools at once limit is an additional quota
 across its retained generations, not a separate global pool.
 Quota reductions do not evict running work. An unstarted reservation can be
 cancelled; a begun lease is released only after positively verified teardown.
@@ -2137,7 +2192,7 @@ Failed cleanup retains its occupied slot and visible failure even across
 workspace reopen or core shutdown. A waiting slot is not a clean analysis result.
 An active file queued for capacity says **Waiting to start** and names the
 limit that is in the way. At the workspace quota, the next step is to stop
-unused servers or raise **Server limit**. At the maximum workspace quota or
+unused servers or raise **Tools at once**. At the maximum workspace quota or
 behind the shared ceiling, the next step is to stop unused language servers in
 a workspace, and no settings action is offered because raising that setting
 cannot help. Project-scoped producers need not stop merely because files close. It is not
@@ -2244,7 +2299,7 @@ UI remains a limitation, not a promised automatic host selection.
 - Agent model discovery must refresh retained dropdown items AND geometry on
   the first result, without rebuilding the draft or closing its open selector.
   Fill inherited capabilities without replacing manual overrides. Preserve the
-  Model / Instructions / Tool Access presentation and Main Agent's Multi Agent
+  Model / Instructions / Tool Access presentation and Main Agent's Use sub-agents
   delegation toggle; do not replace the model selector with a free-text redesign.
 - Breadcrumb labels are separate navigation targets measured with shared
   terminal widths. Settings parents use existing back/discard ownership,

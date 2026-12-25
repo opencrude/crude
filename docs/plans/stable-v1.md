@@ -31,7 +31,7 @@ not a wish:
 | Area | Shipped behavior | Reference |
 |---|---|---|
 | Shell and core | A per-user core keeps sessions, agents and terminals alive after the window closes. A shell attaches and detaches without stopping work. Local socket or pipe, and a paired HTTPS link to another computer. | [core protocol](../reference/core-client-protocol.md), [core restart](../reference/core-restart.md) |
-| Remote work | Pair with another computer in **Remotes**: paste its pairing link and compare seven emoji. The editor stays local; agents, language servers and terminals run on that computer, over an end-to-end encrypted link. | [network](../reference/network.md) |
+| Remote work | Pair with another computer in **Remotes**: paste its pairing link and check four pictures. The editor stays local; agents, language servers and terminals run on that computer, over an end-to-end encrypted link. | [network](../reference/network.md) |
 | Agents | Child agents in isolated Git worktrees, immutable reports with evidence, exact identities, cancellation and recovery. | [agent orchestration](../reference/agent-orchestration.md), [managed executions](../reference/managed-executions.md) |
 | Collaboration | Board, directed requests with revisions, claims, unread state and durable delivery. | [workspace collaboration](../reference/workspace-collaboration.md) |
 | Context | Native-first compaction with whole-history fallback, continuity that keeps the system prompt and tools, and manual compact that never waits for another loop. | [adaptive context](../reference/adaptive-context.md) |
@@ -199,12 +199,17 @@ Unknown fields are kept as raw evidence instead of being dropped.
   clearly without touching the source.
 - Source tree checksum is unchanged after every one of these cases.
 
-**Status: partly implemented.** `/import` brings a session of any agent program
-that lists and loads its sessions over ACP (Claude Agent, Codex, Gemini CLI,
-OpenCode and others) into a new Crude session, reads the source only, and
-imports each agent session one time ([ACP](../reference/acp.md#history-import)).
-Open: agents without ACP session loading, search across imported sessions, and
-one real fixture per provider.
+**Status: implemented.** `/import` reads the sessions of the eight agents
+from their own files, shows one whole, and saves it as a new, marked Crude
+session only after the preview ([ACP](../reference/acp.md#history-import)).
+Evidence: one real fixture for each agent but Cursor, captured by running
+that agent against a local test model; Cursor's is built in its own database
+layout, because Cursor needs a Cursor sign-in. The fixture test checks
+roles, order, complete output, images, models, usage and checksums before
+and after; the catalog tests cover damaged records and databases, a running
+agent, a missing output file, an unknown format, 2,500 sessions and a session
+of 20,000 records with a 24 MiB record. Open: a Cursor fixture from a real
+Cursor export.
 
 ## Gate 4: native ACP
 
@@ -246,7 +251,15 @@ between people. Bypassing a vendor limit or a login.
 - A short written terms review that names what Crude does and does not do with
   the credential.
 
-**Status: open.** Nothing is implemented.
+**Status: implemented; vendor sign-in journeys open.** Crude drives any ACP
+agent program as a main agent or subagent ([ACP](../reference/acp.md)).
+`TestClientConformsToACPVersion1` checks every message that Crude sends in
+the package's recorded connections against the version 1 schema.
+`TestRealAgentJourneys` passes for OpenCode, Gemini CLI and Kimi Code
+against a local test model: prompt, streamed output, tool call, permission,
+cancel and resume by a new process. The credential review is in
+[ACP](../reference/acp.md#credentials). Open: the Linux and Windows journeys
+with a real subscription, which need the person's own vendor sign-in.
 
 ## Gate 5: bidirectional text stays a release gate
 
@@ -567,8 +580,8 @@ nor the retired SSH/QUIC transport tests pass this requirement.
 |---|---|---|
 | 1 | Smooth on a T450-class machine | Open |
 | 2 | Trampoline sandbox | Open |
-| 3 | History import | Partly implemented (ACP agents) |
-| 4 | Native ACP | Implemented; live journeys open |
+| 3 | History import | Implemented; real Cursor fixture open |
+| 4 | Native ACP | Implemented; subscription journeys on Linux and Windows open |
 | 5 | Bidirectional text | Implemented, kept as a gate |
 | 6 | Plugins: platform, registry and three plugins | Open |
 

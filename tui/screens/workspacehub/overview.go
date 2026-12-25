@@ -111,7 +111,14 @@ func (o *Overview) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		return
 	}
 	o.scroll.layout(ctx, bounds, o.contentHeight)
-	o.scroll.placeAction(ctx, o.refresh, 0, rendering.VisibleWidth("Cost and use")+1)
+	if !ctx.Phone() {
+		o.scroll.placeAction(ctx, o.refresh, 0, rendering.VisibleWidth("Cost and use")+1)
+	}
+}
+
+// PhoneMenu implements ui.PhoneMenu.
+func (o *Overview) PhoneMenu() []ui.ActionBarButton {
+	return []ui.ActionBarButton{{Label: "Refresh", Action: ActionRefreshUsage, Enabled: !o.data.Loading}}
 }
 
 // tile is one headline number. Its detail is the first of details that fits
@@ -215,8 +222,12 @@ func (o *Overview) contentHeight(width int) int {
 	}
 	rows := 2 // heading and gap
 	rows += (4/tileColumns(width))*4 + 1
-	rows += 2 + chartRows + 2             // chart heading, bars, axis and gap
-	rows += 3 + len(o.data.Report.Models) // heading, gap, column titles, rows
+	rows += 2 + chartRows + 2 // chart heading, bars, axis and gap
+	if narrowModels(width) {
+		rows += 1 + 3*len(o.data.Report.Models) // heading, then a blank row and two lines each
+	} else {
+		rows += 3 + len(o.data.Report.Models) // heading, gap, column titles, rows
+	}
 	if len(o.data.Report.Models) != 0 && (o.data.Report.UnknownCost > 0 || o.data.Report.Unreadable > 0) {
 		rows += 2 // gap and first note
 		if o.data.Report.UnknownCost > 0 && o.data.Report.Unreadable > 0 {
@@ -276,7 +287,12 @@ func (o *Overview) paintTiles(p pen, row, width int) int {
 }
 
 func (o *Overview) paintChart(p pen, row, width int, now time.Time) int {
+	// Bars with a gap between them read better than a day more: a narrow
+	// page shows fewer days.
 	days := o.data.Report.Days
+	if fit := max(7, (width+1)/3); 2*len(days) > width && len(days) > fit {
+		days = days[len(days)-fit:]
+	}
 	p.text(0, row, width, "Cost per day", ui.ColorFg, cell.AttrBold)
 	end := p.text(13, row, width-13, fmt.Sprintf("· last %d days", len(days)), ui.ColorMuted, 0)
 	peak, peakDay := 0.0, ""
@@ -294,7 +310,7 @@ func (o *Overview) paintChart(p pen, row, width int, now time.Time) int {
 		p.text(0, row, width, "No priced requests in this period.", ui.ColorMuted, 0)
 		return row + chartRows + 2
 	}
-	colW := min(4, max(1, width/len(days)))
+	colW := min(4, max(1, (width+1)/len(days)))
 	barW := colW
 	if colW >= 2 {
 		barW = colW - 1
@@ -318,7 +334,7 @@ func (o *Overview) paintChart(p pen, row, width int, now time.Time) int {
 		}
 	}
 	axis := row + chartRows
-	chartW := colW * len(days)
+	chartW := min(width, colW*len(days))
 	first, _ := time.ParseInLocation("2006-01-02", days[0].Day, time.Local)
 	middle, _ := time.ParseInLocation("2006-01-02", days[len(days)/2].Day, time.Local)
 	p.text(0, axis, chartW, Day(first, now), ui.ColorMuted, 0)
@@ -334,6 +350,10 @@ func (o *Overview) paintChart(p pen, row, width int, now time.Time) int {
 func (o *Overview) paintModels(p pen, row, width int) {
 	models := o.data.Report.Models
 	p.text(0, row, width, "By model", ui.ColorFg, cell.AttrBold)
+	if narrowModels(width) && len(models) > 0 {
+		o.paintModelNotes(p, o.paintNarrowModels(p, row+1, width), width)
+		return
+	}
 	row++
 	if len(models) == 0 {
 		p.text(0, row+1, width, "No model requests are recorded in this workspace yet.", ui.ColorMuted, 0)
@@ -414,7 +434,30 @@ func (o *Overview) paintModels(p pen, row, width int) {
 			p.right(x+shareW-5, y, 5, fmt.Sprintf("%.0f%%", fraction*100), ui.ColorMuted, 0)
 		}
 	}
-	row += 2 + len(models) + 1
+	o.paintModelNotes(p, row+2+len(models)+1, width)
+}
+
+// narrowModels reports a page too narrow for the columns of the table.
+func narrowModels(width int) bool { return width < 48 }
+
+// paintNarrowModels lists the models of a narrow page: the name with its cost,
+// then its use. It returns the row after them.
+func (o *Overview) paintNarrowModels(p pen, row, width int) int {
+	for _, m := range o.data.Report.Models {
+		cost := USD(m.CostUSD)
+		p.text(0, row+1, width-rendering.VisibleWidth(cost)-2, modelName(m), ui.ColorFg, 0)
+		p.right(0, row+1, width, cost, ui.ColorFg, cell.AttrBold)
+		p.text(0, row+2, width, join(requests(m.Requests), Tokens(m.InputTokens)+" in", Tokens(m.OutputTokens)+" out"), ui.ColorMuted, 0)
+		if p.phone {
+			p.lead(0, row+1, 1)
+		}
+		row += 3
+	}
+	return row + 1
+}
+
+// paintModelNotes says what the totals leave out.
+func (o *Overview) paintModelNotes(p pen, row, width int) {
 	if unknown := o.data.Report.UnknownCost; unknown > 0 {
 		p.text(0, row, width, fmt.Sprintf("%s had no known price and are not in the totals.", requests(unknown)), ui.ColorMuted, 0)
 		row++

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -87,8 +88,11 @@ type remoteListenerChange struct {
 	policy      *webPolicy
 	endpoint    *webEndpoint
 	newEndpoint bool
-	finished    bool
-	result      error
+	// displaced is the serving endpoint that gave its port to the new one
+	// (listenLocked). Until Commit a failure gives the port back.
+	displaced *webEndpoint
+	finished  bool
+	result    error
 }
 
 func remoteListenerConfig(settings network.Settings) (coreprotocol.RemoteAccessConfig, error) {
@@ -172,7 +176,7 @@ func (h *coreRemote) Prepare(settings network.Settings) (*remoteListenerChange, 
 		c.endpoint = h.web
 		if c.endpoint == nil || c.endpoint.failed || (c.endpoint.bindAddress != config.ListenAddress && c.endpoint.address != config.ListenAddress) {
 			var listener net.Listener
-			listener, err = net.Listen("tcp", config.ListenAddress)
+			listener, err = c.listenLocked()
 			if err == nil {
 				c.endpoint = &webEndpoint{listener: listener, bindAddress: config.ListenAddress, address: listener.Addr().String()}
 				c.newEndpoint = true
@@ -195,10 +199,50 @@ func (h *coreRemote) Prepare(settings network.Settings) (*remoteListenerChange, 
 		c.closePreparedLocked()
 		err = fmt.Errorf("prepare the remote access address %s: %w", config.ListenAddress, err)
 		h.recordErrorLocked(err)
+		c.restoreLocked()
 		return nil, err
 	}
 	h.pending = c
 	return c, nil
+}
+
+// listenLocked binds the new address. When only the interface changes, the
+// socket that serves now can hold the port: it steps aside, so that a person
+// can go from this computer to the network without turning access off first.
+// Its device links stay open.
+func (c *remoteListenerChange) listenLocked() (net.Listener, error) {
+	listener, err := net.Listen("tcp", c.config.ListenAddress)
+	old := c.host.web
+	if err == nil || old == nil || old.failed || old.server == nil {
+		return listener, err
+	}
+	_, before, _ := net.SplitHostPort(old.address)
+	if _, port, _ := net.SplitHostPort(c.config.ListenAddress); port != before {
+		return nil, err
+	}
+	c.displaced, old.retired = old, true
+	_ = old.server.Close()
+	return net.Listen("tcp", c.config.ListenAddress)
+}
+
+// restoreLocked serves the displaced address again after a change that did
+// not happen.
+func (c *remoteListenerChange) restoreLocked() {
+	h, old := c.host, c.displaced
+	if old == nil || h.closed || h.ctx.Err() != nil {
+		return
+	}
+	c.displaced = nil
+	listener, err := net.Listen("tcp", old.address)
+	if err != nil {
+		old.failed = true
+		err = fmt.Errorf("remote access endpoint stopped: %w", err)
+		h.access.Publish("", err)
+		h.recordErrorLocked(err)
+		return
+	}
+	h.web = &webEndpoint{listener: listener, bindAddress: old.bindAddress, address: old.address}
+	h.startLocked(h.web)
 }
 
 func (c *remoteListenerChange) closePreparedLocked() {
@@ -221,6 +265,7 @@ func (c *remoteListenerChange) Abort() {
 	}
 	c.finished, c.result = true, errors.New("remote listener change was aborted")
 	c.closePreparedLocked()
+	c.restoreLocked()
 	h.pending = nil
 }
 
@@ -245,6 +290,7 @@ func (c *remoteListenerChange) Commit() error {
 		c.closePreparedLocked()
 		c.result = err
 		h.recordErrorLocked(err)
+		c.restoreLocked()
 		return err
 	}
 	old := h.web
@@ -474,12 +520,12 @@ func (h *coreRemote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch path {
 	case remoteLinkPath:
-		h.serveSocket(w, r, policy, func(ctx context.Context, socket *websocket.Conn) error {
+		h.serveSocket(w, r, policy, func(ctx context.Context, socket *websocket.Conn, _ <-chan time.Duration) error {
 			return core.ServeLink(ctx, h.runtime, remotelink.WebSocket(socket))
 		})
 	case remoteTerminalPath:
-		h.serveSocket(w, r, policy, func(ctx context.Context, socket *websocket.Conn) error {
-			return h.terminals.serve(ctx, remotelink.WebSocket(socket))
+		h.serveSocket(w, r, policy, func(ctx context.Context, socket *websocket.Conn, roundTrips <-chan time.Duration) error {
+			return h.terminals.serve(ctx, remotelink.WebSocket(socket), roundTrips)
 		})
 	default:
 		webpage.Serve(w, r, path)
@@ -492,8 +538,9 @@ const (
 )
 
 // serveSocket upgrades to a binary WebSocket and runs fn until it returns or
-// the endpoint closes. Close joins every running socket.
-func (h *coreRemote) serveSocket(w http.ResponseWriter, r *http.Request, policy *webPolicy, fn func(context.Context, *websocket.Conn) error) {
+// the endpoint closes. fn gets the round trips that the keep-alive measures.
+// Close joins every running socket.
+func (h *coreRemote) serveSocket(w http.ResponseWriter, r *http.Request, policy *webPolicy, fn func(context.Context, *websocket.Conn, <-chan time.Duration) error) {
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -511,8 +558,9 @@ func (h *coreRemote) serveSocket(w http.ResponseWriter, r *http.Request, policy 
 	}
 	ctx, cancel := context.WithCancel(h.ctx)
 	var pinger sync.WaitGroup
-	pinger.Go(func() { keepAlive(ctx, socket, socketPing, socketPingTimeout) })
-	err = fn(ctx, socket)
+	roundTrips := make(chan time.Duration, 1)
+	pinger.Go(func() { keepAlive(ctx, socket, socketPing, socketPingTimeout, roundTrips) })
+	err = fn(ctx, socket, roundTrips)
 	cancel()
 	pinger.Wait()
 	if err != nil && h.logger != nil && h.ctx.Err() == nil && !errors.Is(err, context.Canceled) {
@@ -521,34 +569,54 @@ func (h *coreRemote) serveSocket(w http.ResponseWriter, r *http.Request, policy 
 	_ = socket.CloseNow()
 }
 
-// socketPing is how often an idle socket is checked. Proxies such as nginx
-// close a connection after 60 idle seconds by default, and a phone that
-// sleeps never closes its sockets: the ping keeps the first open and finds
-// the second.
+// socketPing is how often a socket is checked. Proxies such as nginx close a
+// connection after 60 idle seconds by default, and a phone that sleeps never
+// closes its sockets: the ping keeps the first open and finds the second. Its
+// round trip is the connection signal that the person sees, so it is short
+// enough to follow a phone that moves.
 const (
-	socketPing        = 25 * time.Second
+	socketPing        = 10 * time.Second
 	socketPingTimeout = 20 * time.Second
+	// socketFirstPing measures a new connection soon after it opens.
+	socketFirstPing = time.Second
+	// socketSamples is how many round trips one signal is taken from.
+	socketSamples = 3
 )
 
 // keepAlive pings the peer until ctx ends. A peer that does not answer in
 // time loses the socket, which ends the session's read loop. Ping needs a
 // concurrent reader; the device link always reads.
-func keepAlive(ctx context.Context, socket *websocket.Conn, every, timeout time.Duration) {
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+//
+// Each answer puts the round trip in roundTrips, replacing one not yet read.
+// It is the best of the last few: a phone's radio sleeps between packets, and
+// the first packet after a rest waits for it, which says nothing about the
+// connection in use.
+func keepAlive(ctx context.Context, socket *websocket.Conn, every, timeout time.Duration, roundTrips chan time.Duration) {
+	timer := time.NewTimer(min(every, socketFirstPing))
+	defer timer.Stop()
+	var samples []time.Duration
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 		pingCtx, cancel := context.WithTimeout(ctx, timeout)
+		sent := time.Now()
 		err := socket.Ping(pingCtx)
 		cancel()
 		if err != nil {
 			_ = socket.CloseNow()
 			return
 		}
+		samples = append(samples, max(time.Microsecond, time.Since(sent)))
+		samples = samples[max(0, len(samples)-socketSamples):]
+		select {
+		case <-roundTrips:
+		default:
+		}
+		roundTrips <- slices.Min(samples)
+		timer.Reset(every)
 	}
 }
 

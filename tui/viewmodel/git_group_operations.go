@@ -37,6 +37,7 @@ type gitGroupTarget struct {
 	kind                             gitGroupKind
 	port                             shellport.GitRepositories
 	message                          string
+	signOff                          bool // signsOffCommits when the message was entered
 }
 
 type gitGroupRow struct {
@@ -100,7 +101,7 @@ func (m *App) gitGroupCurrent(target gitGroupTarget) bool {
 
 func (m *App) openGitGroupMenu(title string, sections []ui.ContextMenuSection, cursor int) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: title, Sections: sections, Cursor: cursor}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-30), Y: m.shellTopRow()}, menu)
+	m.openContextMenuState(m.gitMenuAnchor(), menu)
 	return menu
 }
 
@@ -122,7 +123,7 @@ func (m *App) openGitGroupSelection(target gitGroupTarget, roots []string) {
 			}
 		}
 		m.loadGitGroup(target, rows, false)
-	}}, {Label: "Cancel"}}
+	}}}
 	for i, root := range roots {
 		label := m.gitGroupRootLabel(root)
 		items[i] = ui.ContextMenuItem{ID: root, Label: "[ ] " + label, SearchText: filepath.ToSlash(root), KeepOpen: true, Action: func() {
@@ -149,7 +150,7 @@ func (m *App) openGitGroupSelection(target gitGroupTarget, roots []string) {
 		}}
 	}
 	menu.Sections = []ui.ContextMenuSection{{SectionLabel: string(target.kind) + ": select repositories", Searchable: true, Items: items}, {Items: controls}}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-30), Y: m.shellTopRow()}, menu)
+	m.openContextMenuState(m.gitMenuAnchor(), menu)
 }
 
 func (m *App) refreshGitSelection(menu *ui.ContextMenuState) {
@@ -388,7 +389,7 @@ func (m *App) openGitGroupCheckoutMode(target gitGroupTarget, rows []gitGroupRow
 		return
 	}
 	shared := gitGroupSharedBranches(rows)
-	items := []ui.ContextMenuItem{{Label: "Cancel"}, {Label: "Choose a branch for each repository…", Action: func() {
+	items := []ui.ContextMenuItem{{Label: "Choose a branch for each repository…", Action: func() {
 		m.openGitGroupCheckoutBranches(target, rows, 0, nil)
 	}}}
 	if len(shared) == 0 {
@@ -416,7 +417,7 @@ func (m *App) openGitGroupCheckoutBranches(target gitGroupTarget, rows []gitGrou
 	} else {
 		label = "All selected repositories"
 	}
-	items := []ui.ContextMenuItem{{Label: "Cancel"}}
+	var items []ui.ContextMenuItem
 	for _, branch := range branches {
 		detail := ""
 		if shared == nil && branch == row.snapshot.Branch {
@@ -435,7 +436,7 @@ func (m *App) openGitGroupCheckoutBranches(target gitGroupTarget, rows []gitGrou
 			m.openGitGroupCheckoutBranches(target, next, index+1, nil)
 		}})
 	}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-30), Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Choose branch", SearchPlaceholder: "Find a branch", Sections: []ui.ContextMenuSection{{SectionLabel: label, Searchable: true, Items: items[1:]}, {Items: items[:1]}}})
+	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Choose branch", SearchPlaceholder: "Find a branch", Sections: []ui.ContextMenuSection{{SectionLabel: label, Searchable: true, Items: items}}})
 }
 
 func (m *App) openGitGroupPushRemote(target gitGroupTarget, rows []gitGroupRow, index int) {
@@ -447,7 +448,7 @@ func (m *App) openGitGroupPushRemote(target gitGroupTarget, rows []gitGroupRow, 
 		return
 	}
 	row := rows[index]
-	items := []ui.ContextMenuItem{{Label: "Cancel"}}
+	var items []ui.ContextMenuItem
 	for _, remote := range row.remotes {
 		items = append(items, ui.ContextMenuItem{Label: remote.Name, Detail: gitRefStashSubject(remote.PushURL), Action: func() {
 			if !m.gitGroupCurrent(target) {
@@ -479,7 +480,7 @@ func (m *App) openGitGroupReview(target gitGroupTarget, rows []gitGroupRow) {
 	if !m.gitGroupCurrent(target) {
 		return
 	}
-	sections := []ui.ContextMenuSection{{SectionLabel: "Review " + strings.ToLower(string(target.kind)), Items: []ui.ContextMenuItem{{Label: "Cancel"}}}}
+	sections := []ui.ContextMenuSection{{SectionLabel: "Review " + strings.ToLower(string(target.kind))}}
 	if target.kind == gitGroupUpdate {
 		sections[0].Items = append(sections[0].Items, ui.ContextMenuItem{Label: "Update method…", Detail: target.updateLabel(), Action: func() {
 			var items []ui.ContextMenuItem
@@ -491,7 +492,7 @@ func (m *App) openGitGroupReview(target gitGroupTarget, rows []gitGroupRow) {
 				}
 				items = append(items, ui.ContextMenuItem{Label: option.label, Action: func() { next := target; next.updateMethod = option.value; m.loadGitGroup(next, rows, false) }})
 			}
-			m.openGitPushMenu("Update method", items)
+			m.openGitMenu("Update method", items)
 		}})
 	}
 	ready := true
@@ -506,7 +507,7 @@ func (m *App) openGitGroupReview(target gitGroupTarget, rows []gitGroupRow) {
 		case target.kind == gitGroupCheckout && row.branch != "":
 			lines = []string{"Current branch: " + row.snapshot.Branch, "Check out: " + row.branch, gitRefCommitDetail(gitGroupBranchTip(row.snapshot, row.branch))}
 			if row.switchToken != "" && row.branch != row.snapshot.Branch {
-				lines = append(lines, "Smart Checkout stashes these changes, then restores them. Manage stashes keeps a backup.")
+				lines = append(lines, "These changes are set aside and put back after the switch. A stash keeps a copy.")
 				for _, change := range row.snapshot.Changes {
 					lines = append(lines, change.Description+": "+change.Path)
 				}
@@ -556,7 +557,7 @@ func (m *App) promptGitGroupCommit(target gitGroupTarget, rows []gitGroupRow) {
 		if !m.gitGroupCurrent(target) {
 			return errors.New("the repository selection changed. Review the commits again")
 		}
-		target.message = strings.TrimSpace(message)
+		target.message, target.signOff = strings.TrimSpace(message), m.signsOffCommits()
 		if target.message == "" {
 			return errors.New("enter a commit message")
 		}
@@ -765,7 +766,7 @@ func applyGitGroupRow(ctx context.Context, target gitGroupTarget, service shellp
 		if !ok || row.commitToken == "" || target.message == "" {
 			return "Not run", errors.New("review the staged changes and enter a commit message")
 		}
-		return "Committed", committer.CommitReviewed(ctx, row.snapshot.StagedPaths(), target.message, row.commitToken, gitrepo.CommitOptions{})
+		return "Committed", committer.CommitReviewed(ctx, row.snapshot.StagedPaths(), target.message, row.commitToken, gitrepo.CommitOptions{SignOff: target.signOff})
 	case gitGroupUpdate:
 		remotes, ok := service.(shellport.GitRemoteSelection)
 		if !ok {

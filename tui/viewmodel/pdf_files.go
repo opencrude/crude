@@ -15,6 +15,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/insight/catalog"
+	"crude/internal/clientstate"
 	"crude/tui/pdfdoc"
 	"crude/tui/screens/pdfview"
 	"crude/tui/ui"
@@ -165,7 +166,7 @@ func localRangeReader(path string) (pdfdoc.RangeReader, func(), error) {
 // through the event bus; applyPDFMsg installs them on Update.
 func (m *App) newPDFScreen(id window.TabID, path string) *pdfview.Screen {
 	bus := m.eventBus
-	return m.images.pictures.pdfs.NewScreen(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/pdf-%d", id)), filepath.Base(path),
+	screen := m.images.pictures.pdfs.NewScreen(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/pdf-%d", id)), filepath.Base(path),
 		m.pdfOpener(path), func(msg tea.Msg) {
 			if bus != nil {
 				bus.Send(msg)
@@ -173,6 +174,10 @@ func (m *App) newPDFScreen(id window.TabID, path string) *pdfview.Screen {
 				m.Discard()
 			}
 		})
+	if c := m.composer.draftClient; c != nil {
+		screen.BindNotes(path, clientstate.DocumentNotes{Store: c.store, Attachment: c.attachment, Workspace: c.workspaceID}, m.runDetachedAsyncCmd)
+	}
+	return screen
 }
 
 // showPanePDF selects the pane's tab for path, or adds one that opens the
@@ -249,10 +254,9 @@ func (m *App) applyPDFMsg(msg pdfview.Msg) tea.Cmd {
 		if v.pdf == nil || !msg.For(v.pdf) {
 			continue
 		}
-		wasEntry := v.pdf.AcceptsText()
 		paint, cmd := v.pdf.Apply(msg)
 		if paint {
-			if wasEntry != v.pdf.AcceptsText() {
+			if v.pdf.LayoutStale() {
 				if host := m.hostFor(v.pdf.ID()); host != nil {
 					host.MarkLayout()
 				}
@@ -291,4 +295,73 @@ func (m *App) startPDFReload(msg pdfReloadDueMsg) {
 // writes several times opens the file once.
 func schedulePDFReload(due pdfReloadDueMsg) tea.Cmd {
 	return tea.Tick(modelReloadDelay, func(time.Time) tea.Msg { return due })
+}
+
+func (m *App) openPDFNotes(request pdfview.NotesMenu) tea.Cmd {
+	s := request.Target
+	if !request.Current() || m.activePDFView() != s {
+		return nil
+	}
+	anchor, ok := m.screenRectOf(s.ID())
+	if !ok {
+		return nil
+	}
+	anchor.W, anchor.H = min(3, anchor.W), min(1, anchor.H)
+	return m.openMenuFor(anchor, m.boundPDFMenu(request))
+}
+
+// pdfMenuAt is the menu of a press on the pages of a PDF that a host shows.
+func (m *App) pdfMenuAt(host *ui.Host, x, y int) (*ui.ContextMenuState, bool) {
+	if host == nil {
+		return nil, false
+	}
+	id := host.HitTest(x, y)
+	s, ok := host.Component(id).(*pdfview.Screen)
+	if !ok || m.activePDFView() != s {
+		return nil, false
+	}
+	r, _ := host.ScreenRect(id)
+	return m.boundPDFMenu(s.PageMenu(x-r.X, y-r.Y)), true
+}
+
+// boundPDFMenu makes each command of a PDF's menu check, when it runs, that
+// the same document still shows, and passes on what the command asks for.
+func (m *App) boundPDFMenu(request pdfview.NotesMenu) *ui.ContextMenuState {
+	s := request.Target
+	if s == nil || request.Menu == nil {
+		return nil
+	}
+	owner := m.paneOwner(m.Win.ActiveTab().ID, m.Win.ActiveGroup())
+	var bind func(*ui.ContextMenuState)
+	bind = func(menu *ui.ContextMenuState) {
+		for _, section := range menu.Sections {
+			for i := range section.Items {
+				item := &section.Items[i]
+				if item.Submenu != nil {
+					bind(item.Submenu)
+					continue
+				}
+				run := item.Action
+				if run == nil {
+					continue
+				}
+				item.Action = owner.action(m, func() {
+					if !request.Current() || m.activePDFView() != s {
+						return
+					}
+					run()
+					if host := m.hostFor(s.ID()); host != nil {
+						host.MarkLayout()
+						host.Focus(s.ID())
+					}
+					if action := s.TakeAction(); action != nil {
+						m.runDetachedAsyncCmd(m.handleHostAction(action))
+					}
+					m.forceFrame()
+				})
+			}
+		}
+	}
+	bind(request.Menu)
+	return request.Menu
 }

@@ -1,6 +1,7 @@
 package markdownlive
 
 import (
+	"slices"
 	"strings"
 
 	"crude/tui/bidi"
@@ -168,6 +169,7 @@ func buildRows(out []row, prefix []vcell, line []item, lineEnd bool, end int32, 
 		}
 	}
 	height := asc + desc + 1
+	out = slices.Grow(out, height)
 	for k := range height {
 		out = append(out, row{})
 		r := &out[len(out)-1]

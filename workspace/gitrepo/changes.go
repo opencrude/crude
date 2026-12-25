@@ -100,7 +100,7 @@ func (s Snapshot) StagedPaths() []string {
 // with ErrReviewStale when the staged path set differs from expected, the
 // set the user was shown; nothing is committed in that case.
 func (s *Service) CommitStaged(ctx context.Context, expected []string, message string) error {
-	return s.commitStaged(ctx, expected, message, "", CommitOptions{})
+	return s.commitStaged(ctx, expected, message, "", CommitOptions{SignOff: s.Preferences().SignOff})
 }
 
 // CommitReviewed records only the previously reviewed Git index and HEAD.

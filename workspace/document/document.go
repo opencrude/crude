@@ -183,7 +183,12 @@ func MinimalEdit(old, text string) Edit {
 	for suffix > 0 && !utf8.RuneStart(old[len(old)-suffix]) {
 		suffix--
 	}
-	return Edit{Start: prefix, End: len(old) - suffix, Text: text[prefix : len(text)-suffix]}
+	// The journal retains the edit, not the whole serialized document that
+	// supplied it. A full replacement already owns the complete string.
+	if prefix != 0 || suffix != 0 {
+		text = strings.Clone(text[prefix : len(text)-suffix])
+	}
+	return Edit{Start: prefix, End: len(old) - suffix, Text: text}
 }
 
 // Apply validates a complete command before constructing text or inverse edits.

@@ -466,7 +466,7 @@ func TestMarkdownLiveFind(t *testing.T) {
 	paneJourneySize(app, 120, 30)
 	openMarkdownFile(t, app, ws.RootPath, "find.md", markdownFixture(30))
 	paneJourneyKey(app, 'f', tea.ModCtrl)
-	if app.find.replace == nil || app.find.chat != nil {
+	if _, buffer := app.find.target.(bufferTarget); !buffer {
 		t.Fatal("Ctrl+F did not open the editor's find window")
 	}
 	app.closeFindReplace()
@@ -651,10 +651,9 @@ func TestInlinePreviewSelectionAndEdit(t *testing.T) {
 			app.terminals.images = terminalImageState{started: true, sixel: true, cellWidth: 10, cellHeight: 20}
 			app.refreshPaneImageGraphics()
 			initTestSVGRenderer(t)
+			// Keep cold compiler setup outside the interaction deadline.
+			// Neither formula has been rendered before opening the file.
 			if strings.HasSuffix(file, ".typ") {
-				// Compile the Typst engine first, as the other Typst tests
-				// do. Under the race detector the first compile takes far
-				// longer than the wait for one rendering.
 				if err := imagepreview.WarmTypst(t.Context()); err != nil {
 					t.Fatal(err)
 				}
@@ -745,7 +744,10 @@ func TestMarkdownTabSwitchKeepsPreparedDrawing(t *testing.T) {
 func TestFirstChatReturnKeepsSettledTypst(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 130, 38)
-	app.launcherNewSession()
+	runAppCommand(t, app, app.launcherNewSession())
+	if app.Win.ActiveTab() == nil || app.activeAgentTabID() == "" {
+		t.Fatal("the launcher did not open a chat before the Typst tab")
+	}
 	chat := app.Win.ActiveTab().ID
 	app.terminals.images = terminalImageState{started: true, supported: true, placeholders: true, cellWidth: 10, cellHeight: 20}
 	app.refreshPaneImageGraphics()

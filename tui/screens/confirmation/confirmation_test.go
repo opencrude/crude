@@ -17,7 +17,7 @@ func TestGuardedModelSwitchTabsThroughRememberBeforeChoices(t *testing.T) {
 	if !host.Focus(screen.InitialFocus()) {
 		t.Fatal("could not focus the model switch reader")
 	}
-	keep := tea.KeyPressMsg{Code: 'k', Text: "k"}
+	keep := tea.KeyPressMsg{Code: 'w', Text: "w"}
 	if result := host.Handle(keep); result.Cmd != nil {
 		t.Fatal("the model switch reader accepted a choice")
 	}
@@ -35,7 +35,7 @@ func TestGuardedModelSwitchTabsThroughRememberBeforeChoices(t *testing.T) {
 	}
 	result := host.Handle(keep)
 	if result.Cmd == nil {
-		t.Fatal("the focused choices did not accept Keep context")
+		t.Fatal("the focused choices did not accept Send the whole chat")
 	}
 	if msg := result.Cmd().(ResultMsg); msg.Choice != conversation.ModelSwitchKeep || !msg.Remember {
 		t.Fatalf("the choice did not keep and remember context: %+v", msg)
@@ -135,7 +135,7 @@ func TestConfirmationPaintsRiskMetadataAndMouseActions(t *testing.T) {
 	})
 	buf := surface.NewCellBuffer(100, 12)
 	host.Paint(buf)
-	for _, want := range []string{"Confirmation required", "Can destroy data", "delete", "/project/out", "Review the target"} {
+	for _, want := range []string{"Allow this operation?", "Can destroy data", "delete", "/project/out", "Review the target"} {
 		if !bufferContains(buf, want) {
 			t.Fatalf("confirmation paint missing %q:\n%s", want, bufferText(buf))
 		}
@@ -162,7 +162,7 @@ func TestConfirmationPaintsAcrossThemesAndSizes(t *testing.T) {
 			host.Resize(size.W, size.H)
 			buf := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buf)
-			if !bufferContains(buf, "Confirmation") {
+			if !bufferContains(buf, "Proceed?") {
 				t.Fatalf("confirmation did not paint at %#v", size)
 			}
 		}
@@ -313,5 +313,45 @@ func TestChoicesShowOnlyWhatTheAgentOffers(t *testing.T) {
 	}
 	if got := ids(Details{Operation: "Update"}); got != "allow,always,deny" {
 		t.Fatalf("Crude's own tool: %s", got)
+	}
+}
+
+// A person decides about the whole value: a long command wraps, and every line
+// of a list shows, on the first look and at a narrow width.
+func TestConfirmationShowsAllOfWhatItAsksAbout(t *testing.T) {
+	for _, test := range []struct {
+		details Details
+		want    []string
+	}{
+		{Details{Question: "Push 3 commits to origin/main?", Operation: "Push", Tool: "crude_control", Target: "Fix the date\nAdd the page\nFirst", Risk: "network"},
+			[]string{"Push 3 commits to origin/main?", "Commits", "Fix the date", "Add the page", "First"}},
+		{Details{Question: "Allow this command?", Operation: "Run command", Tool: "execute_command", Target: "cd /home/person/project && go test ./one/... ./two/... -run 'A|B' && rm -rf ./build/old-output", Risk: "destructive"},
+			[]string{"Allow this command?", "Command", "rm -rf", "old-output"}},
+		{Details{Question: "Allow this change in Crude?", Operation: "Write", Tool: "crude_control", Target: "settings.set", Reason: "path: editor.tab_size\nscope: workspace\nvalue: 4"},
+			[]string{"settings.set", "path: editor.tab_size", "scope: workspace", "value: 4"}},
+	} {
+		test.details.ReviewFirst = true
+		for _, width := range []int{56, 100} {
+			screen := New(theme.DefaultDark())
+			screen.Reset(test.details)
+			height := screen.PreferredHeight(width, 30)
+			host := ui.NewHost(theme.DefaultDark(), screen)
+			host.Resize(width, height)
+			buf := surface.NewCellBuffer(width, height)
+			host.Paint(buf)
+			for _, want := range test.want {
+				if !bufferContains(buf, want) {
+					t.Fatalf("%d columns hide %q:\n%s", width, want, bufferText(buf))
+				}
+			}
+			for _, internal := range []string{"crude_control", "execute_command"} {
+				if bufferContains(buf, internal) {
+					t.Fatalf("the person reads the internal name %q:\n%s", internal, bufferText(buf))
+				}
+			}
+			if always := bufferContains(buf, "Always allow"); always != (test.details.Tool == "execute_command") {
+				t.Fatalf("Always allow offered: %v for %s", always, test.details.Tool)
+			}
+		}
 	}
 }

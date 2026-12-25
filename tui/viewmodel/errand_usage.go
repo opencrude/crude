@@ -326,6 +326,9 @@ func (m *App) refreshUsageMenu() {
 		menu.Sections[i] = m.usageSection()
 		menu.Build()
 		ui.RefreshContextMenu(frame)
+		if m.placeMenuSheet(menu, fw, frame) {
+			return
+		}
 		w, h := m.contextMenuSize(frame.Measure(m.width, m.height))
 		fw.SetSize(w, h)
 		if place := m.menus.placeRoot; place != nil {

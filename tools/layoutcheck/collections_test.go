@@ -18,27 +18,30 @@ func TestCollectionRoles(t *testing.T) {
 	single := map[string]int{
 		// Single-answer and command pickers, not resource management.
 		"screens/filepicker/file_picker.go": 1, // one drive or starting folder
-		"input/input.go":                    2, "startup/screen.go": 1, "screens/codeactions/screen.go": 1,
-		"screens/completion/screen.go": 1, "screens/inlay/screen.go": 1, "screens/navigation/screen.go": 1,
-		"screens/notebookview/screen.go": 3, "screens/sessionsettings/session_settings.go": 1,
-		"screens/toolsetup/screen.go": 1, "screens/settingspages/find.go": 1, "viewmodel/editor_snippet.go": 1,
+		"input/input.go":                    2, "screens/codeactions/screen.go": 1,
+		"screens/launcher/workspace_rows.go": 1, // a workspace to open, on the start page and on workspace home
+		"screens/completion/screen.go":       1, "screens/inlay/screen.go": 1, "screens/navigation/screen.go": 1,
+		"screens/notebookview/screen.go":              2, // one completion or kernel
+		"screens/sessionsettings/session_settings.go": 1,
+		"screens/toolsetup/screen.go":                 1, "screens/settingspages/find.go": 1, "viewmodel/editor_snippet.go": 1,
 		"screens/boardbrowser/board.go": 1, "screens/memorybrowser/memory_browser.go": 1,
 		// Detail navigators: choose one immutable preview, then act on its evidence.
 		"screens/gitmerge/resolver.go": 1, "screens/localhistory/safety.go": 1, "viewmodel/editor_recovery_browser.go": 1,
-		"screens/launcher/capabilities.go":  1,
-		"screens/updatework/update_work.go": 1, // Inspect opens one blocker; Force and Cancel apply to the update.
+		"viewmodel/history_import_browser.go": 1, // one session to preview, then import or continue
+		"screens/launcher/capabilities.go":    1,
+		"viewmodel/workspace_hub.go":          1, // Tools opens one Settings destination; it has no group operations.
+		"screens/updatework/update_work.go":   1, // Inspect opens one blocker; Force and Cancel apply to the update.
 		// Reading surfaces, not independently actionable resources.
 		"screens/planpopover/plan.go": 1, "screens/question/reading.go": 1, "screens/question/question.go": 1, "screens/shellchat/chat.go": 1,
-		// Settings has an option chooser and a read-only source tree.
-		"screens/settingspages/capability_catalog.go": 2,
+		// Skill files are read-only. Browse and Installed use shared row actions.
+		"screens/settingspages/capability_catalog.go": 1,
 	}
 	// These owners also handle specialized row layout or checked review state.
 	custom := map[string]string{
-		"screens/activitylist/sections.go":            "screens/activitylist/list.go:EnableRowActions",
-		"screens/localhistory/history.go":             "screens/localhistory/history.go:toggleSelected",
-		"screens/filepicker/file_picker.go":           "screens/filepicker/file_picker.go:SetSelectionMarks",
-		"screens/shelltree/tree.go":                   "screens/shelltree/tree.go:RowGroup",
-		"screens/settingspages/capability_catalog.go": "screens/settingspages/capability_store.go:RowMarks",
+		"screens/activitylist/sections.go":  "screens/activitylist/list.go:EnableRowActions",
+		"screens/localhistory/history.go":   "screens/localhistory/history.go:toggleSelected",
+		"screens/filepicker/file_picker.go": "screens/filepicker/file_picker.go:SetSelectionMarks",
+		"screens/shelltree/tree.go":         "screens/shelltree/tree.go:RowGroup",
 	}
 	root := filepath.Join("..", "..", "tui")
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

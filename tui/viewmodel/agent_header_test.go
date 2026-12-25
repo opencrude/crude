@@ -130,13 +130,22 @@ func TestAgentHeaderAccessScopedAndConfirmed(t *testing.T) {
 		t.Fatal("session choice affected other agents")
 	}
 	selectMode("Full Access")
-	if app.ws.YoloForAgent(id) || !app.sessionDecisionPending() {
-		t.Fatal("Full Access did not wait for confirmation")
+	if app.ws.YoloForAgent(id) || app.sessionDecisionPending() || app.overlayHost.Window(fullAccessOverlay) == nil {
+		t.Fatal("Full Access must wait in a modal, not the session deck")
+	}
+	app.forceFrame()
+	warning := ui.ConfirmPromptWarning.Icon(app.rootHost.Tokens().NerdFont())
+	if frame := ansi.Strip(app.View().RenderContent()); !strings.Contains(frame, warning+" Session access") {
+		t.Fatalf("Full Access should show a warning, not an error:\n%s", frame)
 	}
 	rowJourneyKey(t, app, tea.KeyEsc)
 	check("Auto Review")
 	selectMode("Full Access")
-	_, cmd := app.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	rowJourneyKey(t, app, tea.KeyEnter)
+	check("Auto Review")
+	selectMode("Full Access")
+	rowJourneyKey(t, app, tea.KeyLeft)
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	check("Full Access")
 	selectMode("Manual")
@@ -286,7 +295,8 @@ func TestAgentHeaderLongChoicesAndTouch(t *testing.T) {
 		}
 	}
 	hostOnBrowser(t, app)
-	paneJourneySize(app, 40, 18)
+	// A narrow phone, tall enough for the reading rows and four choices.
+	paneJourneySize(app, 40, 36)
 	useFinger(t, app, true)
 	clickAgentSelector(t, app, shellheader.AgentAction)
 	paint := ansi.Strip(app.View().RenderContent())
@@ -336,6 +346,53 @@ func TestAgentHeaderDismissedCatalogAndCustomModel(t *testing.T) {
 	rowJourneyKey(t, app, tea.KeyEnter)
 	if got := app.ws.AgentModelIdentity(id); got.ModelID != "local/custom-model" || got.AccountID != "test" {
 		t.Fatalf("custom model was not selected: %+v", got)
+	}
+}
+
+func TestAgentHeaderModelRatesAndCapabilityFilter(t *testing.T) {
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), t.TempDir())
+	app := shell.app
+	app.onboarding.trust.askedOwner = app.ws
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
+	id := remoteJourneyCreate(t, shell)
+	app.Theme.Tree.Config.UseNerdFont = new(false)
+	app.rootHost.SetTheme(app.Theme)
+	for _, w := range []int{38, 120} {
+		paneJourneySize(app, w, 26)
+		app.openAgentSelector(shellheader.ActionMsg{Action: shellheader.ModelAction, TargetID: "agent:" + id})
+		menu := app.agents.headerMenu
+		if menu == nil || app.LastContextMenu == nil || app.LastContextMenu.Title != "Model" {
+			t.Fatalf("width %d: model picker did not open", w)
+		}
+		// Supply the account response at the real completion boundary, with
+		// no live request and no changes to the saved connection.
+		_, _ = app.Update(headerModelsMsg{target: menu, menu: app.LastContextMenu, account: menu.identity.AccountID, models: modelPickerFixtureModels()})
+		paint := ansi.Strip(app.View().RenderContent())
+		for _, want := range []string{"Studio Reasoner", "test-model", "Cache/1M", "$0.20"} {
+			if !strings.Contains(paint, want) {
+				t.Fatalf("width %d: missing %q in\n%s", w, want, paint)
+			}
+		}
+		_, cmd := app.Update(tea.PasteMsg{Content: "audio"})
+		runAppCommand(t, app, cmd)
+		paint = ansi.Strip(app.View().RenderContent())
+		for _, want := range []string{"Northstar", "$8", "$40", "$0.025", "Aud"} {
+			if !strings.Contains(paint, want) {
+				t.Fatalf("width %d: filtered model missing %q in\n%s", w, want, paint)
+			}
+		}
+		if strings.Contains(paint, "Studio Reasoner") || app.ws.AgentModelIdentity(id).ModelID != "test-model" {
+			t.Fatalf("width %d: filtering did not isolate the visible choice or changed the saved model", w)
+		}
+		if w == 38 {
+			rowJourneyKey(t, app, tea.KeyEsc)
+			rowJourneyKey(t, app, tea.KeyEsc)
+			continue
+		}
+		rowJourneyKey(t, app, tea.KeyEnter)
+		if got := app.ws.AgentModelIdentity(id).ModelID; got != "northstar/northstar-multimodal-instruct-2026-12" {
+			t.Fatalf("selected model ID = %q", got)
+		}
 	}
 }
 

@@ -37,6 +37,9 @@ func (r *Renderer) disclosureState(msg *conversation.ChatMessage) DisclosureStat
 		}
 		return DisclosureCollapsed
 	}
+	if r.search.foundBody(msg.InternalID) {
+		return DisclosureExpanded
+	}
 	return r.defaultDisclosure(msg)
 }
 
@@ -46,8 +49,12 @@ func (r *Renderer) disclosureState(msg *conversation.ChatMessage) DisclosureStat
 //   - file changes and the current plan show their full body;
 //   - an answered question shows its answers, long text bounded until opened;
 //   - other settled tools and diagnostics show only their title until expanded.
+//
+// The compact view keeps every kind of work closed.
 func (r *Renderer) defaultDisclosure(msg *conversation.ChatMessage) DisclosureState {
 	switch {
+	case r.brief && briefRoleOf(msg) == briefWork:
+		return DisclosureCollapsed
 	case isCommandOutcome(msg):
 		return DisclosureCollapsed
 	case msg.Recovery != nil:
@@ -103,9 +110,17 @@ func (r *Renderer) invalidateRelatedPlanRows(messages []*conversation.ChatMessag
 // cached render so the next frame re-renders with the new geometry.
 func (r *Renderer) ToggleDisclosure(msgID string) {
 	if index, found := r.vl.byID[msgID]; found {
+		r.holdItem(index, !r.expanded[msgID])
+		if fold, ok := r.vl.Item(index).Data.(*turnFold); ok {
+			r.toggleTurnFold(fold)
+			return
+		}
 		if group, ok := r.vl.Item(index).Data.(*activityGroup); ok {
 			if r.expanded[msgID] {
 				delete(r.expanded, msgID)
+				if r.brief {
+					r.closeWork(group.messages)
+				}
 			} else {
 				r.expanded[msgID] = true
 			}
@@ -136,6 +151,7 @@ func (r *Renderer) ToggleDisclosure(msgID string) {
 	r.InvalidateItem(msgID)
 	if parent := r.activityParents[msgID]; parent != "" {
 		if index, ok := r.vl.byID[parent]; ok {
+			r.holdItem(index, r.expanded[msgID])
 			if group, ok := r.vl.Item(index).Data.(*activityGroup); ok {
 				r.updateActivityVisibility(group)
 				r.vl.InvalidateItem(parent)
@@ -162,6 +178,7 @@ func (r *Renderer) RevealCommand(executionID string) (string, bool) {
 	}
 	if r.disclosureState(msg) != DisclosureExpanded || !r.expanded[id] {
 		// An explicit expansion also keeps a hidden tree leaf visible.
+		r.openTurnOf(id)
 		r.expanded[id] = false
 		r.ToggleDisclosure(id)
 	}
@@ -228,6 +245,9 @@ func (r *Renderer) pruneExpanded() {
 		if r.activityMessages[id] != nil {
 			continue
 		}
+		if after, ok := strings.CutPrefix(id, turnFoldPrefix); ok && r.activityMessages[after] != nil {
+			continue
+		}
 		if after, ok := strings.CutPrefix(id, "activity:"); ok {
 			if r.activityMessages[after] != nil {
 				continue
@@ -256,7 +276,8 @@ func (r *Renderer) ToggleLastDisclosure() {
 	}
 	for i := r.vl.ItemCount() - 1; i >= 0; i-- {
 		item := r.vl.Item(i)
-		if _, ok := item.Data.(*activityGroup); ok {
+		switch item.Data.(type) {
+		case *activityGroup, *turnFold:
 			r.ToggleDisclosure(item.ID)
 			return
 		}
@@ -276,7 +297,7 @@ func (r *Renderer) hasDisclosure(msg *conversation.ChatMessage) bool {
 		return !thought.ThinkingActive || thought.ThinkingDisplay.Kind.HasCompactPreview()
 	}
 	switch {
-	case isCommandOutcome(msg):
+	case isCommandOutcome(msg), r.brief && isCollaborationRow(msg):
 		return true
 	case msg.Recovery != nil:
 		return true

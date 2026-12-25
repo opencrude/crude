@@ -264,7 +264,7 @@ func TestAccountCompactionChoicesAndDeferredForget(t *testing.T) {
 	m := newTestModel(t, setting.App{})
 	m.layerBase.CompactionChecks = []provider.CompactionObservation{{AccountID: "test", Model: "m", Status: "verified", Until: 1 << 40}}
 	m.rebuildAccountsForm()
-	if got := m.compactionHint("test", "m"); got != "Native compaction verified." {
+	if got := m.compactionHint("test", "m"); got != "The provider writes the summary." {
 		t.Fatalf("model evidence = %q", got)
 	}
 	// The built form and a later observation update show the same help text.
@@ -274,7 +274,7 @@ func TestAccountCompactionChoicesAndDeferredForget(t *testing.T) {
 	}
 	m.SetValueForTest(catMain, fieldConnection, "test")
 	m.SetValueForTest(catMain, fieldModel, "m")
-	if got := m.categories[catMain].Form.Field(fieldContextCompaction).Description; got != compactAtDescription("Native compaction verified.") || len(got) > 91 {
+	if got := m.categories[catMain].Form.Field(fieldContextCompaction).Description; got != compactAtDescription("The provider writes the summary.") || len(got) > 91 {
 		t.Fatalf("selected model help = %q", got)
 	}
 	for _, choice := range []string{"provider", "errand", "auto"} {

@@ -99,6 +99,10 @@ func (m *App) revealPlacedPanel(id string) bool {
 	if m.panes.placementOf(id) != placeTab {
 		return false
 	}
+	if _, terminal := terminalIDFromPanel(id); m.phoneChrome() && !terminal {
+		m.releasePlacement(id) // a phone shows a panel as one screen (phonePanel)
+		return false
+	}
 	tab := m.panelTab(id)
 	if tab == nil {
 		m.panes.setPlacement(id, placeDock)

@@ -23,7 +23,10 @@ placement uses the main content background.
 
 With **Open Settings in → Window**, one modal frame names the active page.
 Put search and the category list on the left and the selected form on the right.
-Align the first content row with search and the last with the scope switch.
+Align the first content row with search and both panes at the bottom.
+Leave at least one row above and below the window when space permits.
+Keep one blank row between category groups even when the window scrolls.
+The shell sidebar can close these gaps on short screens.
 Leave exactly one empty row after a page title or breadcrumb, including
 before in-page tabs. Back goes up one level, never to a sibling or another
 category. Hide it when unavailable. Align the plain Back arrow with the first
@@ -32,8 +35,8 @@ use the shell arrows. On a phone, Back leads the header when viewing a detail.
 The divider adjusts their widths. Do not show page tabs or a category popover. In-page tabs still work. In
 compact windows, **Categories** returns from the form to the same navigator.
 
-- **Scope:** one Application / Workspace switch below search in the shell
-  sidebar, or fixed at the bottom of the window's category list. It changes
+- **Scope:** one Application / Workspace switch below search in both the
+  shell sidebar and the window. It changes
   all open pages in place. Accounts always belong to the application.
   Workspace pages name the workspace. In Application, a pencil or `W`
   marks a page with workspace choices.
@@ -55,6 +58,9 @@ compact windows, **Categories** returns from the form to the same navigator.
   Do not reserve a help row on the page. Put validation beside the field and
   keep operation notices on their page.
 - **Actions:** collections and item editors place actions at the bottom left.
+  Leave one blank row between the content (including any notice) and the first
+  row of bottom buttons. If there are no buttons, leave only one blank row at
+  the bottom of the content.
   Keep creation, Cancel and choices with independent effects. Do not repeat Back. Close belongs to
   the shared tab, window, or deck. Do not add a page-wide Save or dirty footer.
 - **Phone widths:** at 60 usable columns or less, show the navigator or the
@@ -77,8 +83,10 @@ unfinished item editors require a discard decision when closing.
 Every editable value control is a box that starts on the form's value column; text inside a box
 starts one cell in. Rows are never filled: focus uses an accent bold label and,
 only in two-column forms, an accent `▎` edge. Hover and focus light only the control's own box. Inputs,
-dropdowns, steppers, tables and text areas share one width (capped at
-60 columns), so their right edges line up; numbers are short boxes that reserve
+dropdowns, steppers, tables and text areas share a normal width of 60 columns.
+Let long values, navigation summaries and data tables use spare columns before
+clipping. Respect an explicit field width. Do not grow a password box with
+its contents. Numbers are short boxes that reserve
 space for their complete unit caption before shrinking the input; switches and
 segments are content-sized. Multi-line editors start on their label's row.
 
@@ -151,23 +159,37 @@ through the core instead of re-deriving cards in the catalog-less shell.
 The shared Model dropdown filters the selected account’s catalog. Typing or pasting
 an unlisted ID adds a **Use …** choice, even if the catalog is empty. Enter commits
 the highlighted choice; filtering alone never changes the saved model.
-Session Settings and Model dropdowns use the same aligned model rows.
+Session Settings, the agent header and Model dropdowns use the same model
+rows. Size the open picker from the whole catalog, including the widest name,
+ID or detail, the measured data columns and the control gutters. Keep the
+columns still when filtering. Leave any extra width after the data.
+Use spare height for more whole choices without moving the form's other
+fields. If a name or ID still does not fit, shorten the middle to keep
+variant names and regional suffixes visible. Only shorten the display.
 In the session picker, the header or status message starts directly below
 the filter at its left edge. Keep one cell for the last Nerd Font icon's
 overhang inside the highlight and a blank cell outside it before the
 scrollbar. Filtering can hide the track without moving the columns.
-With prices available, the narrow session picker puts **In/1M** and
-**Out/1M** beside each name. Both are dollar rates per million tokens.
-Keep fractional cents and leave missing prices blank. Use the second
-line of the same selectable row for context, maximum output when it fits
-and capabilities. A very short picker puts **Back** beside the filter and
-keeps the input/output price pair on one line before other details.
-Wide rows reserve both prices before optional token limits. Image, PDF, Video, Audio,
+**In/1M**, **Out/1M** and **Cache/1M** are USD per million input, output and
+cached input tokens. Show fractional cents. An account's reported price pair
+wins over the public catalog, including an explicit zero. A missing price is
+blank, not a free offer. These are listed rates, not a quote for a particular
+upstream endpoint. Reserve price columns before optional context and output
+limits. Put the model ID, capabilities or rates on additional lines inside
+the same selectable row where needed. Keep **Back** and the active choice
+visible in a short picker; show units even when there is no header.
+Image, PDF, Video, Audio,
 Tools and Decision have fixed slots. If the names would no longer fit,
 short text labels share one aligned column without empty slots. Nerd Fonts
 replace the labels with icons, including the music note for Audio. Searching
 still uses the words. An empty slot makes no claim of
 support. Video means model input, not a local preview or a hosted app.
+
+OpenRouter's provider multi-selects use the same price columns for model
+endpoints. Reserve the checkbox width for the header and every detail line.
+Keep the exact routing ID separate from uptime, quantization and rates.
+An incoming list must not clear a filter, change the selected IDs or reorder
+a draft. Account defaults offer the provider directory, not endpoint quotes.
 
 The model page puts Speed beside Account, Model and Thinking. Named agents label
 the inherited Speed Role. **Enabled** is the first row of every agent's Model
@@ -195,7 +217,7 @@ draft and in Find, but not in focus traversal. Show the first hidden error with
 its field name. Find and validation reveal the setting they focus.
 
 The Model tab keeps the account, model, thinking and speed visible. Group
-**Model limits and attachments**, **Context compaction** and **Response sampling**
+**Model limits and attachments**, **Long chats** and **Style of the answers**
 by purpose. Memory Agent also has **Memory ranking**, including its switch.
 Account editors use **Server and authentication**, **API requests** and
 **Timeouts and retries**. Language Tools keeps both JSON fields under
@@ -203,7 +225,7 @@ Account editors use **Server and authentication**, **API requests** and
 
 ## Collections (list → detail)
 
-Accounts, Agents, Language Tools and the Skills/MCP/Sources store share one
+Accounts, Agents, Language Tools and Skills/MCP/Sources share one
 rhythm: header, toolbar row (search first, then filters), the collection, a
 status row, then a left-aligned action row (`[ Add … ]` primary first,
 destructive last). Opening an item replaces only the right pane and adds a
@@ -222,12 +244,13 @@ screens keep names and put additional details below the table. Browsing a
 certificate never applies it. File rows lead to the shared single-file picker.
 
 **Pair a device** sits at the bottom left of Access. Its breadcrumb detail
-replaces the tabs and settings, not the Access draft. Show the remaining time
-and selectable link beside a complete QR code. Stack the code below the facts
-only when it fits. Never scroll through a partial code. Keep **Copy link** and
-**Stop pairing** in the footer. Show the host emoji on the line after the
-grouped identity. A request replaces the link and QR code with the comparison.
-Keep each decision beside the device and its seven-symbol code.
+replaces the tabs and settings, not the Access draft. Show the remaining time,
+**Copy link** and **Cancel**. Show the complete QR code only when it fits.
+Keep the selectable link and host identity in **Details**. A request replaces
+the link and QR code with one device, its four pictures and both decisions.
+Start each new comparison on no button, even when the request was waiting
+before the page opened. Never transfer keyboard focus from **Copy link** to
+**They match**.
 
 **Remove…** on Paired devices reviews checked devices in table order, or the
 cursor device when nothing is checked. An unmarked row menu still targets
@@ -305,29 +328,59 @@ page's action bar; the body has no action buttons.
 Removal always uses an exact review and the shared Cancel-default confirmation.
 Loading and errors retain the page; stale reads cannot replace a newer reader.
 
-## Skills and MCP store
+## Skills, MCP and Sources
 
-- **Connection editor:** show the selected transport's fields and only the
-  authentication options that apply. Preserve inactive input in the draft
-  but exclude it from tests and saves.
+`capabilityCatalog` is one page for all three. Skills and MCP put the same part
+in the same place and use the same words for the same action; a change to one
+is a change to both (`TestSkillsAndMCPShareOnePageAnatomy`).
+
+- **List.** **Installed** is a table, like every other collection: Skill, Use and
+  Source, or Server, Status, Tools and Runs on. Rows have checks, a menu and
+  group actions (**Turn on**, **Turn off**, **Remove…**).
+- **Never cut a text off.** No column holds free text. The caption below the last
+  row (`capability_caption.go`) shows the whole text of the selected row: what a
+  skill or tool does, or how a server is and the next step. Its height fits the
+  longest text, so the table does not move with the selection.
+- **Browse** shows what the sources offer as cards, because a result is chosen
+  by its description. Without a search it offers a few searches to start with.
+  The search text stays when the person switches between Installed and Browse.
+  **Installed** never uses the network. The shared list tracks checked cards
+  by ID. Copy names or IDs as a group. Open and Install address one card only.
 - **Live search.** Typing arms a 350 ms quiet period (`capabilitySearchInput`,
   `CapabilitySearchTickMsg`); only the newest generation for the exact settings
-  model may search. A newer live search supersedes an in-flight one
-  (`CapabilityRequestMsg.Supersedes`), so results always match the query. Enter
-  still searches immediately. Changing the Source filter or turning Installed off
-  re-arms the search; Installed-only never touches the network.
-- **Loading** uses the shared `ui.ProgressRule` beneath the toolbar — the same
-  ink tide as the launcher — and the empty state reads "Searching your sources…".
-  While that search runs the surface reports `NeedsAnimation`, which moves the
-  shell to frame-rate ticks (`wantsFastTick`); a caret blink alone never does.
-- **Toolbar**: search field, then the `Installed` filter chip (`ToggleButton.SetChip`)
-  and `[ All sources ▾ ]  [ Most relevant ▾ ]` choice buttons on the same row
-  when wide, wrapped below when narrow.
-- **Cards**: selection is a quiet selection fill with the `FocusEdge` glyph and
-  accent title; the card's own `[ Install ]`/`[ Manage ]` stays legible. One
-  breathing row separates the results from the toolbar and from the status row.
-- **Detail pages**: read-only text aligns each run of `Key: value` lines on one
-  value column; an empty Tools/Resources/Prompts collection says why it is empty.
+  model may search. A newer live search replaces a running one
+  (`CapabilityRequestMsg.Supersedes`), so results always match the search. Enter
+  searches at once. Another source searches again.
+- **Loading** uses the shared `ui.ProgressRule` below the toolbar. While a search
+  runs the surface reports `NeedsAnimation`, which moves the shell to frame-rate
+  ticks (`wantsFastTick`); a caret blink alone never does.
+- **One item** replaces the list, with tabs only for what it has. An installed
+  item starts with a short form. Its first field is the switch, which applies at once. Status says
+  what is wrong and what to do. The first button is that one next step
+  (`nextStep`): Approve and connect, Set up, Sign in, Try again or Connect. The
+  list menu offers the same step.
+- **Overview** uses the document reader below those controls, or the whole
+  body for a Browse result. A public result can request publisher details on
+  open, never on hover or selection. The immediate **Install** command
+  supersedes that read. The exact review stays a literal form.
+- **Instructions and files** load when their tab opens. Markdown files
+  and descriptions use `markdownlive.Reader` and the read-only chat screen.
+  Layout reuses one parse through resizes. Above 16 KiB, the shell's worker
+  runs one projection per reader at a time. Only the current page, width,
+  theme and document can accept it.
+  Images use the shell's data-only picture source. Web links keep their
+  confirmation; publisher text cannot open workspace files. Installed pages
+  start no connection or network request.
+- **Editors** cover the item until Save or Cancel. They show only the fields of
+  the chosen type and keep the other input in the draft. Rare fields are under
+  **Advanced**. An ID comes from the name.
+- **Notices** are one line above the buttons. Only a request that a person waits
+  for has one, with **Stop**. A quick change shows its result at once; a second
+  one waits for it (`submit`, `ContinueCapabilities`).
+- **Remove** asks once, also for several items. A workspace turns an Application
+  item off and does not hide it, because nothing could show it again.
+- **Phone.** A row is a title and its facts, a tap opens it, and only the one
+  next step is a button. The other commands are in the app bar's menu.
 
 ## Removed on purpose
 

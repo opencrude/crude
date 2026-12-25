@@ -78,8 +78,7 @@ func ClampSize(fw *FloatingWindow) {
 
 // CenterOnScreen centers a window on the screen.
 func CenterOnScreen(fw *FloatingWindow, screenW, screenH int) {
-	fw.x = (screenW - fw.w) / 2
-	fw.y = (screenH - fw.h) / 2
+	fw.SetPosition((screenW-fw.w)/2, (screenH-fw.h)/2)
 }
 
 // CascadePositions arranges multiple windows in a cascade pattern,

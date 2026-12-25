@@ -2,6 +2,7 @@ package gitdiff
 
 import (
 	"iter"
+	"math"
 	"sort"
 )
 
@@ -14,6 +15,12 @@ type rowSpan struct {
 	lines        []line
 	pairs        []pair
 	gap          bool
+	// tall repeats one row over count screen rows: a touch target.
+	tall bool
+	// ends wraps long lines: ends[i] is the number of screen rows of the
+	// span's lines 0 to i. It is nil when every line takes one row. columns
+	// holds the first source column of every screen row.
+	ends, columns []int32
 }
 
 type rowIndex struct {
@@ -36,6 +43,21 @@ func (r *rowIndex) At(index int) row {
 	i := sort.Search(len(r.spans), func(i int) bool { return r.spans[i].start+r.spans[i].count > index })
 	s := &r.spans[i]
 	out, offset := s.base, index-s.start
+	if s.tall {
+		out.sub = offset
+		return out
+	}
+	if s.ends != nil {
+		line := sort.Search(len(s.ends), func(i int) bool { return int(s.ends[i]) > offset })
+		out.from, out.to = int(s.columns[offset]), math.MaxInt32
+		if offset+1 < int(s.ends[line]) {
+			out.to = int(s.columns[offset+1])
+		}
+		if line > 0 {
+			offset -= int(s.ends[line-1])
+		}
+		out.sub, offset = offset, line
+	}
 	switch {
 	case s.lines != nil:
 		l := s.lines[offset]

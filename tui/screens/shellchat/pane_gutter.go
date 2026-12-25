@@ -103,6 +103,10 @@ func (s *Screen) paintNestedGutter(buf *surface.CellBuffer, x, y int, paneInfo c
 		st.TrackH = st.Scroll.Viewport()
 	}
 	emphasized := s.paneHover == paneInfo.PaneID || (s.paneDrag != nil && s.paneDrag.paneID == paneInfo.PaneID)
+	if s.touch {
+		buf.Set(x, y, ui.PhoneScrollbarCell(st.Scroll, st.TrackH, trackRow, s.tokens, bg))
+		return
+	}
 	buf.Set(x, y, ui.ScrollbarCellState(st.Scroll, st.TrackH, trackRow, s.tokens, bg, emphasized))
 }
 
@@ -192,7 +196,8 @@ func (s *Screen) ResetWheelGesture() {
 	s.wheelModels = nil
 }
 
-func (s *Screen) handleNestedWheel(ctx ui.EventContext, msg tea.MouseWheelMsg) ui.EventResult {
+func (s *Screen) handleNestedWheel(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	msg := evt.MouseWheel
 	if msg.Mod != s.wheelModifiers {
 		s.ResetWheelGesture()
 		s.wheelModifiers = msg.Mod
@@ -254,7 +259,10 @@ func (s *Screen) handleNestedWheel(ctx ui.EventContext, msg tea.MouseWheelMsg) u
 		s.wheel = ui.WheelAccelState{}
 	}
 	s.wheelDirection = sign
-	delta := s.wheel.WheelLines(sign)
+	delta := sign // a finger moves the chat with it, without acceleration
+	if !evt.Finger {
+		delta = s.wheel.WheelLines(sign)
+	}
 	if owner != main {
 		paneID := owner[len("pane/"):]
 		start := -1

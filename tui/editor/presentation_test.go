@@ -38,7 +38,7 @@ func TestPresentationWhitespaceIsPaintOnlyAndCached(t *testing.T) {
 	}
 	e.SetQuery("foo")
 	e.SetPresentation(setting.Editor{LineNumbers: true, RenderWhitespace: "all"})
-	if e.Search().Matches[0].Start.Col != 5 {
+	if e.Search().matchAt(0).Start.Col != 5 {
 		t.Fatal("markers entered search geometry")
 	}
 }

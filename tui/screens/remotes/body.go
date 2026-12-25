@@ -1,8 +1,6 @@
 package remotes
 
 import (
-	"strings"
-
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -21,7 +19,10 @@ type bodyBlock struct {
 	h    int
 	// The form supplies its own label indent.
 	form bool
-	gap  bool
+	// section is a form that is only the closed Details: its title starts
+	// where the text does.
+	section bool
+	gap     bool
 }
 
 // Leave a gap between blocks, never between a title and its first field.
@@ -38,6 +39,19 @@ func bodyStack(blocks []bodyBlock) int {
 		}
 	}
 	return h
+}
+
+// placeAfterTitle places blocks that begin with a title of their own. A blank
+// row sets that title off from the one of the section, when there is room.
+func placeAfterTitle(blocks []bodyBlock, width, height int) {
+	lead := 0
+	if bodyStack(blocks) < height {
+		lead = 1
+	}
+	placeBlocks(blocks, width, height-lead)
+	for _, b := range blocks {
+		b.rect.Y += lead
+	}
 }
 
 func placeBlocks(blocks []bodyBlock, width, height int) {
@@ -67,7 +81,10 @@ func placeBlocks(blocks []bodyBlock, width, height int) {
 		}
 		x, bw, h := bodyInset, w, b.h
 		if b.form {
-			x, bw, h = bodyInset-1, w+1, min(h, left)
+			h = min(h, left)
+			if !b.section {
+				x, bw = bodyInset-1, w+1
+			}
 		}
 		*b.rect = ui.Rect{X: x, Y: min(y, height), W: min(bw, max(0, width-x)), H: h}
 		if h > 0 {
@@ -76,11 +93,8 @@ func placeBlocks(blocks []bodyBlock, width, height int) {
 	}
 }
 
-// Both screens present the same proof first. The four host symbols are a
-// separate, stable identity, not part of this seven-symbol comparison.
-func pairingCode(id string, symbols, names []string) *ui.FieldState {
-	return ui.ReadOnlyFieldState(id, "Pairing code", strings.Join(symbols, " ")+"\n"+strings.Join(names, " · "), "")
-}
+// fieldDetails is the closed section with what only an expert compares.
+const fieldDetails = "details"
 
 func paintLines(buf *surface.CellBuffer, x, y int, r ui.Rect, lines []string, fg, bg cell.Color) {
 	for i, line := range lines {

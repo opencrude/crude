@@ -117,6 +117,10 @@ func (m *App) termDockHeightClamped() int {
 	if availableH < termdock.MinRenderableHeight {
 		return 0
 	}
+	if m.phoneChrome() {
+		// A phone panel is a whole screen of the tab bar.
+		return availableH
+	}
 	h := m.terminals.dockHeight
 	if h <= 0 {
 		h = defaultTermDockHeight

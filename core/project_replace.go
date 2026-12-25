@@ -22,10 +22,13 @@ func (a *actor) prepareProjectReplace(request coreprotocol.Request) (func(contex
 	}
 	root, docs := a.ws.RootPath, a.ws.LiveDocuments
 	return func(ctx context.Context) coreprotocol.Response {
-		if len(input.Matches) > 10000 || len(input.Replacement) > 1<<20 {
+		if len(input.Search.Hits) > 10000 || len(input.Replacement) > 1<<20 {
 			return rpccall.Fault(request, "invalid_request", "replacement plan exceeds bounded inputs")
 		}
-		matches := append([]fileio.ProjectSearchMatch(nil), input.Matches...)
+		matches, err := input.Search.Matches()
+		if err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error())
+		}
 		for i := range matches {
 			p, err := workspaceFilePath(root, matches[i].Path, false)
 			if err != nil {
@@ -33,7 +36,7 @@ func (a *actor) prepareProjectReplace(request coreprotocol.Request) (func(contex
 			}
 			matches[i].Path = p
 		}
-		edits, skipped, err := fileio.PlanProjectReplaceWithReader(matches, input.Query, input.Replacement, input.Options, func(path string) ([]byte, error) {
+		edits, skipped, err := fileio.PlanProjectReplaceWithin(matches, input.Query, input.Replacement, input.Options, func(path string) ([]byte, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -50,7 +53,7 @@ func (a *actor) prepareProjectReplace(request coreprotocol.Request) (func(contex
 				return nil, errors.New("replacement document exceeds 16 MiB")
 			}
 			return chunk.Data, nil
-		})
+		}, rpccall.MaxResultBytes)
 		if err != nil {
 			return rpccall.Fault(request, "files_failed", err.Error())
 		}

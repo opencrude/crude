@@ -197,6 +197,7 @@ func TestFormPagesKeepFieldHelpOutOfTheBody(t *testing.T) {
 func TestStoreSearchesLiveAfterTypingPause(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindSkill)
 	catalog := root.capCatalog
+	capabilityAction(catalog, "show-browse")
 	host.Focus(catalog.filter.ID())
 	result := host.Handle(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	if result.Cmd == nil || catalog.searchGeneration != 1 {
@@ -227,6 +228,7 @@ func TestStoreSearchesLiveAfterTypingPause(t *testing.T) {
 func TestNewerLiveSearchSupersedesInFlightSearch(t *testing.T) {
 	model, root, _ := capabilityFixture(t, captypes.KindSkill)
 	catalog := root.capCatalog
+	capabilityAction(catalog, "show-browse")
 	first, command := model.requestCapability(captypes.Action{Operation: "discover", Kind: captypes.KindSkill, Query: "re"})
 	if command == nil {
 		t.Fatal("first search refused")

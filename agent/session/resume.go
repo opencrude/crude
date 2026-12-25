@@ -38,26 +38,28 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		return nil, fmt.Errorf("resume: open db: %w", err)
 	}
 
+	resourcesTransferred := false
+	defer func() {
+		if !resourcesTransferred {
+			_ = sessiondb.Close(db)
+		}
+	}()
+
 	meta, err := sessiondb.LoadMeta(db)
 	if err != nil {
-		db.Close()
 		return nil, fmt.Errorf("resume: get meta: %w", err)
 	}
 	archiveHead, _, err := sessiondb.LoadArchiveHead(db, meta.ID)
 	if err != nil {
-		db.Close()
 		return nil, fmt.Errorf("resume accepted archive: %w", err)
 	}
 	if err := sessiondb.InterruptRunningTurns(db, meta.ID); err != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("resume: interrupt running turns: %w", err)
 	}
 	if err := sessiondb.InterruptActiveRecoveries(db, meta.ID); err != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("resume: interrupt active recoveries: %w", err)
 	}
 	if err := sessiondb.InterruptRunningCompactions(db, meta.ID); err != nil {
-		_ = db.Close()
 		return nil, fmt.Errorf("resume: interrupt running compactions: %w", err)
 	}
 
@@ -75,7 +77,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		history, err = sessiondb.ReadResumeHistory(context.Background(), db, dbPath, meta.ID, meta.MessageCount)
 	}
 	if err != nil {
-		db.Close()
 		return nil, fmt.Errorf("resume history: %w", err)
 	}
 	maxTurn := 0
@@ -93,7 +94,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	var msgsWithMeta []sessiondb.MessageWithMeta
 	if !history.Verify {
 		if msgsWithMeta, err = sessiondb.HydrateTranscript(history.Transcript); err != nil {
-			db.Close()
 			return nil, fmt.Errorf("resume: %w", err)
 		}
 		history.Transcript = nil
@@ -109,15 +109,12 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		SessionsDir:    sessionDir,
 	})
 	if err != nil {
-		db.Close()
 		return nil, fmt.Errorf("resume: logger: %w", err)
 	}
-	resourcesTransferred := false
 	var editor *fileio.Editor
 	defer func() {
 		if !resourcesTransferred {
 			_ = lg.Close()
-			_ = db.Close()
 		}
 	}()
 	exec := fileio.NewLocalExecWithLogger(lg)
@@ -126,7 +123,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	tempDir, err := prepareSessionTempDir(lg.SessionDir(), meta.ID)
 	if err != nil {
 		_ = lg.Close()
-		_ = db.Close()
 		return nil, fmt.Errorf("resume: session temp directory: %w", err)
 	}
 	keepTempDir := false
@@ -138,7 +134,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	asyncMgr := commandrun.NewWithLogger(lg)
 	if err := asyncMgr.SetTempDir(tempDir); err != nil {
 		_ = lg.Close()
-		_ = db.Close()
 		return nil, fmt.Errorf("resume: command temp directory: %w", err)
 	}
 
@@ -157,13 +152,11 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	workspaceCfg := copyConfig(cfg)
 	overrides, err := sessiondb.LoadAgentSettingOverrides(db, meta.ID)
 	if err != nil {
-		db.Close()
 		return nil, fmt.Errorf("resume: load session settings: %w", err)
 	}
 	cfg = configWithSessionOverrides(workspaceCfg, overrides)
 	flags, err := sessiondb.LoadSessionFlags(db, meta.ID)
 	if err != nil {
-		db.Close()
 		return nil, fmt.Errorf("resume: load session flags: %w", err)
 	}
 	if flags.MultiAgent != nil {
@@ -171,7 +164,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	}
 	disabledCapabilities, err := sessiondb.LoadDisabledCapabilities(db, meta.ID)
 	if err != nil {
-		db.Close()
 		return nil, fmt.Errorf("resume: load session capabilities: %w", err)
 	}
 	cfg.SelectedAgent = flags.MainAgent
@@ -191,7 +183,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		p, err = cfg.providerForCategory(activeCfg)
 		if err != nil {
 			_ = lg.Close()
-			_ = db.Close()
 			return nil, fmt.Errorf("resume: account connection: %w", err)
 		}
 	}
@@ -216,12 +207,10 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		name, nameErr := allocateAgentName(homeDir)
 		if nameErr != nil {
 			_ = lg.Close()
-			_ = db.Close()
 			return nil, fmt.Errorf("allocate agent identity: %w", nameErr)
 		}
 		if _, err := db.Exec(`UPDATE sessions SET agent_name=? WHERE id=?`, name, meta.ID); err != nil {
 			_ = lg.Close()
-			_ = db.Close()
 			return nil, fmt.Errorf("persist agent identity: %w", err)
 		}
 		meta.AgentName.String, meta.AgentName.Valid = name, true
@@ -234,7 +223,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	state, ok, contextErr := sessiondb.LoadContextState(db, meta.ID, meta.ID)
 	if contextErr != nil {
 		_ = lg.Close()
-		_ = db.Close()
 		return nil, fmt.Errorf("resume: load active context: %w", contextErr)
 	}
 	if ok {
@@ -301,7 +289,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 			history.Transcript, history.Identities, history.Verify = nil, sessiondb.MessageIdentities{}, false
 			if err != nil {
 				_ = lg.Close()
-				_ = db.Close()
 				return nil, fmt.Errorf("restore accepted recovery transcript: %w", err)
 			}
 			sess.activeContext = append([]provider.ChatMessage(nil), checkpoint.ActiveContext...)
@@ -318,7 +305,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	turns, err := sessiondb.AgentTurnGenerations(db, meta.ID)
 	if err != nil {
 		_ = lg.Close()
-		_ = db.Close()
 		return nil, fmt.Errorf("restore agent turn generations: %w", err)
 	}
 	sess.recoveredTurnGenerations = turns
@@ -330,7 +316,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	}
 	if err != nil {
 		_ = lg.Close()
-		_ = db.Close()
 		return nil, fmt.Errorf("restore active plan: %w", err)
 	}
 	rows, loadErr := sessiondb.ListSubAgentResults(db, meta.ID)
@@ -349,7 +334,6 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 				continue
 			}
 			_ = lg.Close()
-			_ = db.Close()
 			return nil, fmt.Errorf("resume: running child %s has no durable recovery envelope", result.AgentID)
 		}
 		results = append(results, result)
@@ -391,6 +375,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	}
 	keepTempDir = true
 	resourcesTransferred = true
+	registerDriven(sess)
 	return sess, nil
 }
 

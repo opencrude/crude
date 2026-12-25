@@ -145,6 +145,7 @@ type row struct {
 	line           int
 	text           string
 	expandable     bool
+	part           rowPart // what the row shows on a phone
 }
 
 // Screen is the Problems pane.
@@ -175,6 +176,7 @@ type Screen struct {
 	ruleInset     int
 	link, refresh *statusLinkControl
 	focus         func(ui.ComponentID)
+	phone         bool // touch rows (phone.go)
 }
 
 func New(th *theme.Theme) *Screen {
@@ -184,7 +186,7 @@ func New(th *theme.Theme) *Screen {
 	ts := ui.NewTokenSet(th)
 	s := &Screen{Base: ui.NewBase(ScreenID), tokens: ts, collapsed: map[string]bool{}, expanded: map[string]bool{}}
 	s.filter = ui.NewFilterField(FilterID, ts)
-	s.filter.SetPlaceholder("Filter")
+	s.filter.SetPlaceholder("Search problems")
 	s.filter.SetPromptPlacement(ui.PromptEnd)
 	s.filter.SetSubmitAction("")
 	s.filter.OnChanged(func(value string) {
@@ -383,6 +385,14 @@ func (s *Screen) rebuild() {
 	key, selected := s.list.cursorKey()
 	width := max(0, s.Bounds().W)
 	viewport := max(0, s.Bounds().H-s.contentStart())
+	if s.phone {
+		s.buildRows(width) // the scroll position stands on the margin
+		s.list.clamp()
+		if selected {
+			s.list.selectKey(key)
+		}
+		return
+	}
 	// Every shown problem takes at least one row. When they already exceed
 	// the viewport, lay out once beside the scrollbar.
 	if width > ui.ScrollbarWidth && s.minimumRows() > viewport {
@@ -484,13 +494,21 @@ func (s *Screen) buildRows(width int) {
 	s.rows = s.rows[:0]
 	for gi, g := range s.groups {
 		start := len(s.rows)
-		s.rows = append(s.rows, row{group: gi, problem: -1})
+		if s.phone {
+			s.appendPhoneFile(gi)
+		} else {
+			s.rows = append(s.rows, row{group: gi, problem: -1})
+		}
 		shown := 0
 		for pi, p := range g.problems {
 			if !s.matches(g, p) {
 				continue
 			}
 			shown++
+			if s.phone && !s.collapsed[g.path] && !p.Freshness.Superseded() {
+				s.appendPhoneProblem(gi, pi, p, s.Bounds().W)
+				continue
+			}
 			if !s.collapsed[g.path] && !p.Freshness.Superseded() {
 				var lines []string
 				if width > 0 {
@@ -524,6 +542,9 @@ func (s *Screen) headerSpan(width int) (left, right int) {
 // contentStart leaves a second action row when the header cannot fit the
 // repair action beside the filter and counts.
 func (s *Screen) contentStart() int {
+	if s.phone {
+		return phoneListTop
+	}
 	if s.wrapStatusAction() {
 		return listTop + 1
 	}
@@ -578,14 +599,20 @@ func filterWidth(width int) int {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.ruleInset = ctx.DockInset
-	changed := s.Bounds().W != r.W || s.Bounds().H != r.H
+	changed := s.Bounds().W != r.W || s.Bounds().H != r.H || s.phone != ctx.Phone()
 	s.SetBounds(r)
+	s.phone = ctx.Phone()
 	top := s.contentStart()
 	changed = changed || s.list.Bounds().Y != min(top, r.H)
 	listH := max(0, r.H-top)
 	s.list.scroll.SetViewport(listH)
 	if changed {
 		s.rebuild()
+	}
+	if s.phone {
+		s.layoutPhone(ctx, r)
+		s.list.scroll.Clamp()
+		return
 	}
 	s.filter.Layout(ctx, ui.Rect{W: filterWidth(r.W), H: min(1, r.H)})
 	s.list.Layout(ctx, s.scrollbar.LayoutRight(ctx, ui.Rect{Y: min(top, r.H), W: r.W, H: listH}, 0))
@@ -602,7 +629,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	bg := t.Color(ui.ColorBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	ruleY := s.contentStart() - 1
-	if ruleY < r.H {
+	if ruleY < r.H && !s.phone {
 		rule := ui.FirstRune(t.Glyphs().BorderH, '-')
 		for x := -s.ruleInset; x < r.W+s.ruleInset; x++ {
 			buf.Set(ox+r.X+x, oy+r.Y+ruleY, cell.NewCell(rule, t.Color(ui.ColorBorder), bg, 0))
@@ -616,11 +643,19 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y, width int) {
 	t := s.tokens
 	bg := t.Color(ui.ColorBg)
 	left, right := s.headerSpan(width)
+	row := 0
+	if s.phone {
+		left, right, row = 0, width, phoneCountsRow
+	}
 	for _, link := range s.statusControls() {
-		if rect := link.Bounds(); !rect.Empty() && rect.Y == 0 {
+		if rect := link.Bounds(); !rect.Empty() && rect.Y == row {
 			right = min(right, rect.X-1)
 		}
 	}
+	if row >= s.Bounds().H || len(s.rows) == 0 {
+		return // emptyState says it
+	}
+	y += row
 	parts := s.countParts(false)
 	if countPartsWidth(parts) > right-left {
 		parts = s.countParts(true)
@@ -636,6 +671,30 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y, width int) {
 	}
 }
 
+// emptyState is the page without problems: what the counts would say.
+func (s *Screen) emptyState() ui.EmptyState {
+	if !s.query.Empty() && len(s.model.Problems) > 0 {
+		return ui.NoMatches
+	}
+	parts := s.countParts(false)
+	if len(parts) == 0 {
+		return ui.EmptyState{}
+	}
+	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf058"}, Title: strings.TrimSuffix(parts[0].text, ".")}
+	hint := make([]string, 0, len(parts))
+	for _, part := range parts[1:] {
+		hint = append(hint, part.text)
+	}
+	state.Hint = strings.Join(hint, " · ")
+	if !s.model.Checked {
+		state.Icon.Nerd = ui.ProblemsIcon.Nerd
+		if state.Hint == "" {
+			state.Hint = "Results come from the language tools of the files you open."
+		}
+	}
+	return state
+}
+
 type countPart struct {
 	text string
 	role ui.SemanticColor
@@ -649,7 +708,7 @@ func (s *Screen) countParts(compact bool) []countPart {
 	for severity, count := range counts {
 		if count > 0 {
 			label := plural(count, severityNoun(Severity(severity)))
-			if compact || s.Bounds().W <= 60 {
+			if compact || s.Bounds().W <= 60 && !s.phone {
 				label = ui.DiagnosticCount(severity+1, count, s.tokens.NerdFont())
 			} else if s.tokens.NerdFont() {
 				label = ui.ActionIcon{Nerd: ui.DiagnosticGlyph(severity+1, true)}.Prefix(true, label)
@@ -1035,7 +1094,7 @@ func (l *list) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			l.lastClickKey, l.lastClickAt = "", time.Time{}
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
-		if l.owner.rows[l.cursor].problem < 0 {
+		if l.owner.rows[l.cursor].problem < 0 || l.owner.phone {
 			l.lastClickKey, l.lastClickAt = "", time.Time{}
 			return l.activate(l.cursor)
 		}
@@ -1051,14 +1110,11 @@ func (l *list) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		l.lastClickKey, l.lastClickAt = key, now
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	case ui.EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			l.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			l.scroll.ScrollBy(3)
-		default:
+		delta := evt.WheelDelta()
+		if delta == 0 {
 			return ui.EventResult{}
 		}
+		l.scroll.ScrollBy(delta)
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
 	return ui.EventResult{}
@@ -1192,6 +1248,7 @@ func (l *list) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	x0, y0 := ox+r.X, oy+r.Y
 	bg := t.Color(ui.ColorBg)
 	if len(l.owner.rows) == 0 {
+		l.owner.emptyState().Paint(buf, ox, oy, r, t, bg, l.owner.phone)
 		return
 	}
 	cols := l.owner.columns
@@ -1205,7 +1262,14 @@ func (l *list) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		case l.sameProblem(index, l.hover):
 			rowBg = t.Color(ui.ColorHover)
 		}
+		if l.owner.phone {
+			rowBg = bg
+		}
 		ui.FillRect(buf, 0, 0, ui.Rect{X: x0, Y: y, W: r.W, H: 1}, cell.BlankCell(rowBg))
+		if l.owner.phone {
+			l.paintPhoneRow(buf, x0, y, r.W, l.owner.rows[index], rowBg)
+			continue
+		}
 		attr := cell.Attrs(0)
 		if index == l.cursor && ctx.Focused {
 			attr = cell.AttrBold

@@ -54,9 +54,11 @@ func (s *Screen) syncText() {
 		r.page = page
 		if page != nil {
 			r.area.SetValue(strings.ReplaceAll(string(page.text.Text), "\r\n", "\n"))
+			s.styleNotes()
 			r.area.SetCursorFlat(0)
 			r.area.SetScrollOffset(0)
 		}
+		s.syncWide()
 	}
 	if page != nil {
 		rect := s.viewport

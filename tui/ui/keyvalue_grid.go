@@ -411,7 +411,7 @@ func (g *KeyValueGrid) paintCell(buf *surface.CellBuffer, x, gridY, rowY, w, idx
 		// paint origin, never this row's y.
 		ed := g.editor(col)
 		ed.SetBackgroundColor(bg)
-		ed.Paint(buf, x, gridY, PaintContext{Theme: ctx.Theme, Focused: true, Frame: ctx.Frame})
+		ed.Paint(buf, x, gridY, PaintContext{Theme: ctx.Theme, Focused: true, Frame: ctx.Frame, CaretHidden: ctx.CaretHidden})
 		return
 	}
 	row := g.rows[idx]
@@ -491,12 +491,7 @@ func (g *KeyValueGrid) Handle(ctx EventContext, evt Event) EventResult {
 		if !g.contains(ctx.LocalX, ctx.LocalY) || g.scroll.MaxOffset() <= 0 {
 			return EventResult{}
 		}
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			g.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			g.scroll.ScrollBy(3)
-		}
+		g.scroll.ScrollBy(evt.WheelDelta())
 		g.placeEditorInView()
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	case EventCustom:

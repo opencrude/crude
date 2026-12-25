@@ -94,24 +94,30 @@ func TestGitRefMenuJourney(t *testing.T) {
 	open("Manage branches…", false)
 	choose("renamed")
 	choose("Delete branch…")
-	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.TextPrompt == nil || app.TextPrompt.Error == "" {
-		t.Fatal("Empty confirmation did not hold the delete prompt open")
+	// The question starts on Cancel: Enter alone deletes nothing.
+	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(app.git.panel.Snapshot().Branches) != 2 || app.overlayHost.IsOpen(gitQuestionOverlay) {
+		t.Fatal("Enter on a new question did not cancel it")
 	}
-	submit("renamed")
+	open("Manage branches…", false)
+	choose("renamed")
+	choose("Delete branch…")
+	answerGitQuestion(t, app, "Delete the branch renamed?", "Delete branch")
+	settle()
 	if branches := app.git.panel.Snapshot().Branches; len(branches) != 1 || branches[0].Name != "main" || !branches[0].Current {
 		t.Fatalf("Unexpected branches after create, rename and delete: %+v", branches)
 	}
 
 	open("Manage local tags…", true)
-	choose("Create local tag…")
+	choose("Create tag…")
 	submit("v1")
 	open("Manage local tags…", true)
 	choose("v1")
-	choose("Delete local tag…")
-	submit("v1")
+	choose("Delete tag…")
+	answerGitQuestion(t, app, "Delete the tag v1 here?", "Delete tag")
+	settle()
 	open("Manage local tags…", true)
-	if item := findGitRefMenuItem(t, app, "No local tags"); !item.Disabled {
+	if item := findGitRefMenuItem(t, app, "No tags"); !item.Disabled {
 		t.Fatal("Empty tag list contains a selectable placeholder")
 	}
 	app.closeContextMenu()
@@ -121,7 +127,7 @@ func TestGitRefMenuJourney(t *testing.T) {
 	choose("Stash tracked changes…")
 	submit("Test stash")
 	open("Manage stashes…", true)
-	choose("stash@{0}")
+	choose("Test stash")
 	choose("Apply and keep stash")
 	settle()
 	data, err := os.ReadFile(path)
@@ -129,9 +135,10 @@ func TestGitRefMenuJourney(t *testing.T) {
 		t.Fatalf("Apply did not restore the stashed change: %q, %v", data, err)
 	}
 	open("Manage stashes…", true)
-	choose("stash@{0}")
-	choose("Drop stash…")
-	submit("stash@{0}")
+	choose("Test stash")
+	choose("Delete stash…")
+	answerGitQuestion(t, app, "Test stash", "Delete stash")
+	settle()
 	open("Manage stashes…", true)
 	findGitRefMenuItem(t, app, "No stashes")
 }

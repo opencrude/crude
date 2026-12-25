@@ -75,6 +75,7 @@ type composerDraftSavedMsg struct {
 // store immediately and load persisted text off Update.
 func (m *App) maybeHydrateComposerDraft() {
 	m.runDetachedAsyncCmd(m.hydrateComposerDraftCmd())
+	m.runDetachedAsyncCmd(m.placeCarriedDraft())
 }
 
 func (m *App) hydrateComposerDraftCmd() tea.Cmd {
@@ -241,6 +242,9 @@ func (m *App) persistComposerDraftIfChanged() {
 }
 
 func (m *App) persistComposerDraftFor(sess *workspace.Session) {
+	if sess != nil {
+		m.followDraft(sess.SessionID)
+	}
 	if sess == nil || sess.Incognito || m.composer.draftClient == nil {
 		return
 	}

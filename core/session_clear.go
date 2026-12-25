@@ -7,6 +7,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
 	"crude/types/control"
+	"crude/types/usertext"
 )
 
 func (r *Runtime) sessionPromptCleanup(project string) func(context.Context, string) error {
@@ -23,18 +24,26 @@ func (r *Runtime) sessionPromptCleanup(project string) func(context.Context, str
 	}
 }
 
-func (a *actor) prepareClear(input coreprotocol.SessionClearRequest, apply bool) (func(context.Context) (coreprotocol.SessionClearPlan, error), func(), error) {
-	if a.clearingSession || a.lifecycle || a.historyBusy || a.settingsBusy || apply && a.inFlight != 0 {
-		return nil, nil, errors.New("another workspace operation is in progress. Try again when it finishes")
+func sessionClearFault(request coreprotocol.Request, err error) coreprotocol.Response {
+	if refusal, ok := errors.AsType[usertext.InputError](err); ok {
+		return rpccall.Fault(request, coreprotocol.FaultSessionClearRefused, refusal.UserText())
 	}
-	op, err := a.ws.PrepareSessionClear(input.SessionID)
+	return rpccall.Fault(request, "session_clear_failed", err.Error())
+}
+
+func (a *actor) prepareClear(input coreprotocol.SessionClearRequest, apply bool, caller coreprotocol.Owner) (func(context.Context) (coreprotocol.SessionClearPlan, error), func(), error) {
+	if a.clearingSession || a.lifecycle || a.historyBusy || a.settingsBusy || apply && a.inFlight != 0 {
+		return nil, nil, usertext.InputError("Another workspace operation is in progress. Wait for it to finish.")
+	}
+	creator := caller.Epoch != 0 && a.creators[input.SessionID].owner == caller
+	op, err := a.ws.PrepareSessionClear(input.SessionID, creator)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !apply {
 		return func(ctx context.Context) (coreprotocol.SessionClearPlan, error) {
 			label, token, keep, err := op.Preview(ctx)
-			return coreprotocol.SessionClearPlan{SessionID: input.SessionID, Label: label, Token: token, Keep: keep}, err
+			return coreprotocol.SessionClearPlan{SessionID: input.SessionID, Label: label, Token: token, Keep: keep, Incognito: op.Incognito()}, err
 		}, nil, nil
 	}
 	clean := a.runtime.sessionPromptCleanup(a.ws.RootPath)
@@ -44,6 +53,9 @@ func (a *actor) prepareClear(input coreprotocol.SessionClearRequest, apply bool)
 		}, func() {
 			defer func() { a.clearingSession = false }()
 			agents := a.ws.ApplySessionClear(op)
+			if len(agents) != 0 {
+				a.forgetSessionCreator(input.SessionID)
+			}
 			a.broadcast(coreprotocol.Change{Agents: agents, Sessions: true})
 			a.queueState(coreprotocol.TopicRegistry)
 			a.queueState(coreprotocol.TopicBoard)
@@ -55,14 +67,14 @@ func (a *actor) prepareClearService(request coreprotocol.Request) (func(context.
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return nil, nil, err
 	}
-	run, finish, err := a.prepareClear(input, request.Method == coreprotocol.SessionClearApply)
+	run, finish, err := a.prepareClear(input, request.Method == coreprotocol.SessionClearApply, request.Owner)
 	if err != nil {
 		return nil, nil, err
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		plan, err := run(ctx)
 		if err != nil {
-			return rpccall.Fault(request, "session_clear_failed", err.Error())
+			return sessionClearFault(request, err)
 		}
 		if request.Method == coreprotocol.SessionClearApply {
 			return rpccall.Respond(request, coreprotocol.Empty{})
@@ -71,7 +83,7 @@ func (a *actor) prepareClearService(request coreprotocol.Request) (func(context.
 	}, finish, nil
 }
 
-func (a *actor) prepareClearControl(in control.Request) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
+func (a *actor) prepareClearControl(in control.Request, caller coreprotocol.Owner) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
 	var input coreprotocol.SessionClearRequest
 	if err := controlDecode(in.Input, &input); err != nil {
 		return controlFailure(in, control.Invalid, err.Error())
@@ -80,7 +92,7 @@ func (a *actor) prepareClearControl(in control.Request) (func(context.Context) c
 		return controlFailure(in, control.Invalid, "The target does not match the session to clear.")
 	}
 	apply := in.CommandID == "session.clear"
-	run, finish, err := a.prepareClear(input, apply)
+	run, finish, err := a.prepareClear(input, apply, caller)
 	if err != nil {
 		return controlFailure(in, control.OperationFailed, err.Error())
 	}
@@ -100,6 +112,20 @@ func (a *actor) prepareClearControl(in control.Request) (func(context.Context) c
 			}
 			return result
 		}, true
+}
+
+func (a *actor) forgetSessionCreator(id string) {
+	creator, ok := a.creators[id]
+	if !ok {
+		return
+	}
+	for c := range a.subscribers {
+		if c.Owner == creator.owner {
+			c.forgetPrivate(id)
+			break
+		}
+	}
+	delete(a.creators, id)
 }
 
 func (a *actor) endPrivateSessions(client *Connection) {

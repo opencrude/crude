@@ -4,10 +4,12 @@
 
 The composer's slash commands act on the selected session (`/plan`, `/goal`, `/loop`,
 `/fork`, `/import`, `/cleanroom`, `/incognito`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
-`/skills`, `/mcps`, `/settings`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
-anywhere in a draft: `/` at the start of a word opens the list for the name at
-the caret, and choosing a command (click, Enter or Tab) removes only its name
-and runs it. The rest of the prompt, its attachments, undo history and caret
+`/skills`, `/mcps`, `/settings`, `/persistent`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
+anywhere in a draft. Type `/` at the start of the draft or after whitespace
+to open the full-width list immediately. It shows up to eight matches at a time.
+Click a command or press Enter to run it. Tab completes a command line.
+Inside a prompt, clicking, Enter or Tab runs the command and removes only
+its name. The rest of the prompt, its attachments, undo history and caret
 stay. A name that matches no command (a path such as `/usr/bin`) stays prose. A
 draft that starts with a command that takes no arguments runs the command and
 keeps the text after it as the draft; `/plan`, `/goal`, `/loop`, `/skills` and
@@ -18,7 +20,7 @@ a message, because agent programs have their own commands ([ACP](acp.md)). The c
 (Ctrl+Alt+P) lists global commands with their live shortcuts; there is no
 Help window and no `/model` (model choice lives in `/settings`). The palette adds Nerd Font icons when enabled. Otherwise it shows
 command names without extra icons. Like the palettes of other IDEs, it follows
-the context. **Background Jobs** opens the workspace job list when there is running or recent work. **Recently used** lists the last five commands run from the
+the context. **Background Jobs** opens **Workspace → Jobs** when there is running or recent work. **Recently used** lists the last five commands run from the
 palette in this window, newest first; they are not repeated in their own
 group, and a query ranks equal matches in the same order. The **Editor** group
 (`paletteEditorCommands`: Save, Find, Replace, Go to Line, formatting, Go to
@@ -27,7 +29,7 @@ Editor actions) appears only while the active tab is an open editor, and acts
 on that editor through the same owner as its keys. Paged files also offer Go to Line through the same prompt as Ctrl+G. Groups keep a deliberate
 order (`paletteOrder`) with common commands first, and search ranks an exact
 label, then a prefix, then a word. A command that cannot act now is not
-listed: Attach File, Compose Prompt, Copy Last Reply and the session's skills
+listed: Attach File, Copy Last Reply and the session's skills
 need a selected agent; plan commands a proposed plan; file commands an open
 editor; language commands a connected language server; Markdown views a
 Markdown file; inlay commands a language service; project search, Go to File
@@ -71,23 +73,30 @@ history, operational receipts, copies already made elsewhere, or provider data.
 
 ## Clear a session (`/clear`)
 
-Type `/clear` in the session, or use **Clear session** on a saved session's
-row in Workspace. Review the removal list. Cancel is the default choice.
+Type `/clear` in the main agent's composer. Review the removal list.
+Cancel is the default choice. After a successful clear, this window opens a
+fresh agent in the same pane with the same root role. An Incognito agent
+stays Incognito. Only the creating window can clear its private conversation.
+The new agent starts with no conversation. The prompt that you were writing
+goes along: its text, the caret and its attachments (`carriedDraft`). Crude
+copies the attachments before it removes anything; if one cannot be read, it
+clears nothing. If the new agent cannot start, Crude reports the completed
+removal and the startup failure, and the next new agent gets the prompt.
+**Delete agent** on an Agents row removes the agent without starting another.
 The preview becomes stale if the session or the application choices change.
 Clear closes the conversation and removes its saved session, attachments,
 agent inventory, notices and session undo links. This includes data owned by
 the session’s child agents. It does not undo work or remove project files,
 shared restore points or other sessions' copies.
 
-In **Application settings → General → Clear session**, choose whether to
+In **Application settings → General → Delete agent**, choose whether to
 keep this session's saved prompts, memory and learning, or Board history.
 The switches are off by default. Memory removal includes shared memories that
-cite this session in their immutable evidence; use **Keep learning**
+cite this session in their immutable evidence; use **Keep what it learned**
 if you want to keep those records. Prompts saved before Crude recorded their
 origin can be removed individually in **Memory → Prompts**.
 
-Check saved sessions and choose **Clear N sessions…** in the header or
-**Clear sessions…** in the actions menu to review them as a group.
+Check saved agents and choose **Delete agents…** to review them as a group.
 **Deselect all** only removes the checks. **Review each** lets you clear
 or skip each one. Cancel discards
 all decisions before the last one. Every session has its own preview token.
@@ -161,6 +170,29 @@ shows:
   shutdown, an agent with no open session, and child agents (they compact
   automatically; run `/compact` in the main agent tab). Each states why and
   that the context was not compacted.
+
+## Persistent mode (`/persistent`)
+
+Use `/persistent` or **Reasoning effort → ∞ Persistent** on the main agent.
+Choose a model from the authenticated ChatGPT list. Only models that advertise
+Persistent appear. Choosing a different one also changes the connection. Esc
+leaves the connection and draft alone. The header shows **∞ Persistent** or
+**∞** when space is short. Persistent can use more tokens.
+
+This mode applies at the next model request. The main agent works through
+steering, verification and timed waits in one turn. Use **Note** or Enter to
+steer it, or **Stop** to interrupt it. A wait does not send model requests.
+The existing wait limit and event handling still apply. A final response ends
+the turn. This is not a schedule and reopening a chat cannot start a turn.
+
+Choose Persistent again or run `/persistent` to return to the previous effort.
+Selecting an ordinary effort also turns it off. The session saves the mode for
+that root, account and model, separately from the normal effort. It cannot grant
+access, enable agents, answer prompts, or set a goal. Unlike the new Codex
+`/goal` alias, Crude's `/goal` still starts an independently verified goal.
+
+See [Codex long-running work](https://learn.chatgpt.com/docs/long-running-work)
+and the [Codex effort mapping](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/protocol/src/openai_models/reasoning_effort.rs).
 
 ## Speed (`/fast`, `/ultrafast`, `/flex`)
 
@@ -464,8 +496,9 @@ general cron service; a bare `/loop` inspects rather than invents a task.
 
 ## Status rows
 
-The agent header calls YOLO **Full Access**. It uses the `/yolo` confirmation,
-including for pending approvals. The palette's **Agent Controls** opens the
+The agent header calls YOLO **Full Access**. The header opens a warning
+window. `/yolo` shows the warning in the session deck. Both focus **Cancel**
+first and include pending approvals. The palette's **Agent Controls** opens the
 same choices from the keyboard. Disabling `/yolo` returns to the preceding
 review choice. **Manual** and **Auto Review** leave Full Access and select a
 review choice for this live session only.
@@ -516,17 +549,31 @@ state the agent's turn is in.
 
 ## Import (`/import`)
 
-- `/import` continues a session that another agent program keeps, such as a
-  Claude Code or Codex session, in Crude. The person chooses the agent
-  program account (when there is more than one), then one of the sessions
-  that the agent keeps for this folder, newest first.
-- The new session holds the agent session's conversation: messages,
-  reasoning and tool calls, with their turns. The next message continues the
-  same agent session in the agent program, so the agent keeps its own context
-  and nothing is sent twice. See [ACP](acp.md#history-import).
-- An agent session goes into Crude one time. The list marks a session that a
-  Crude session already holds with "(in Crude)", and choosing it opens that
-  Crude session. When the Crude session is removed, the agent session can be
-  imported again. The agent program's own history does not change.
-- The core methods are `settings.account.agent_sessions` (the list) and
-  `session.new` with `agent_session` (the import).
+- `/import` opens Import Agent Sessions. It lists the sessions that Claude
+  Code, Codex, Cursor, Gemini CLI, OpenCode, Kimi Code, Droid and Pi keep on
+  the computer of the Crude core, newest first, read from their own files. It
+  starts no agent and changes none of their files.
+- The list shows this folder's sessions; All folders shows the others, More
+  shows the next page, and Enter in the search box searches titles, folders
+  and agent names. A source that Crude could not read is named under the
+  list with the reason.
+- Preview reads one session whole and shows every message, attachment with
+  its size, tool call and result, what Crude could not read, and the source
+  files. Import is on only after a preview, and it saves the previewed
+  session, the one that the preview shows, as a new Crude session. If the
+  source changed after the preview, nothing is saved.
+- A session that is already in Crude says so: Open opens it, and Import
+  again saves another copy. Saved sessions show "from" and the agent's name
+  in the session list, and the list finds them by that name.
+- Continue in (the agent) is a separate choice. It saves the session and
+  binds it to the agent program of an account, so the next message goes on
+  in that agent. That agent can then change its own files. It is offered for
+  a session of this folder when an agent program account runs that agent.
+- Ask an agent program lists the sessions that an agent program account
+  keeps (ACP `session/list`) and continues the chosen one in that program,
+  for agents whose files Crude does not read. See
+  [ACP](acp.md#history-import).
+- The core methods are `settings.history.page` (the list),
+  `settings.history.read` (the preview), `session.new` with `history` (the
+  import), `settings.account.agent_sessions` and `session.new` with
+  `agent_session` (Ask an agent program).

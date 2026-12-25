@@ -17,6 +17,7 @@ import (
 	"crude/tui/screens/largeview"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/markdownview"
+	"crude/tui/screens/notebookview"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/pdfview"
 	"crude/tui/screens/question"
@@ -45,11 +46,27 @@ const (
 
 // compactShell selects one surface at a time without rewriting the desktop layout.
 func (m *App) compactShell() bool {
-	return m.width > 0 && ui.CompactWidth(m.usableWidth())
+	return m.width > 0 && (m.phoneChrome() || ui.CompactWidth(m.usableWidth()))
 }
 
+// phoneRailWidth is the navigation rail of a phone on its side: a touch
+// target around each icon.
+const phoneRailWidth = 8
+
+// activityChromeWidth is the width of the navigation at the left edge: the
+// activity bar of a desktop or the rail of a phone on its side. The rail
+// gives way to the on-screen keyboard, as the tab bar does.
 func (m *App) activityChromeWidth() int {
-	if m == nil || m.activity.bar == nil || m.width <= 0 || m.compactShell() {
+	if m == nil || m.width <= 0 {
+		return 0
+	}
+	if m.phoneSideways() {
+		if m.viewer.keyboard.Shown() {
+			return 0
+		}
+		return phoneRailWidth
+	}
+	if m.activity.bar == nil || m.compactShell() {
 		return 0
 	}
 	return activitybar.Width
@@ -77,8 +94,11 @@ func (m *App) sidebarPanelWidth() int {
 		// Borrow only the columns needed to scan. Never save a temporary
 		// width as the user's split or squeeze the remaining pane offscreen.
 		if s := m.remotes; m.activity.view == activityRemotes && s != nil && s.open == remoteSectionPair && s.host.body != nil {
-			if grid := s.host.body.GridWidth(); grid > 0 && grid+2 <= m.usableWidth()-m.activityChromeWidth()-18 {
-				width = max(width, grid+2)
+			limit := m.usableWidth() - m.activityChromeWidth() - 18
+			for _, wanted := range []int{s.host.body.GridWidth(), s.host.body.WantedWidth()} {
+				if wanted > 0 && wanted+2 <= limit {
+					width = max(width, wanted+2)
+				}
 			}
 		}
 	}
@@ -152,6 +172,9 @@ func (m *App) toggleActivity(view activitybar.View) tea.Cmd {
 			m.FocusStack.Pop()
 		}
 		return nil
+	}
+	if m.phoneChrome() {
+		m.closePhonePanel() // the list takes the phone's screen
 	}
 	m.setActivity(view, true)
 	if m.FocusStack != nil {
@@ -236,7 +259,12 @@ func (m *App) refreshActivityList() {
 		m.activity.list.SetHeading("Workspaces")
 		items := m.workspaceSidebarItems()
 		m.activity.list.SetBadge(sidebarCountBadge(items))
-		m.activity.list.SetItems(items)
+		if m.phoneChrome() {
+			// The one command floats over the list, where the thumb is.
+			m.activity.list.SetSections([]activitylist.Section{{ID: sidebarItemNewWorkspace, Items: items[:1], Quiet: true}, {ID: "workspaces", Items: items[1:]}})
+		} else {
+			m.activity.list.SetItems(items)
+		}
 	case activityAgents:
 		m.activity.list.SetHeading("Agents")
 		items := m.agentSidebarItems()
@@ -321,6 +349,12 @@ func (m *App) agentTreeItems(searching bool) []ui.ListItem {
 			}
 		}
 		tooltip := label
+		if m.drivenAgent(n.ID) {
+			tooltip += "\nDriven by an app over MCP"
+			if nerd && state.idle {
+				icon = ui.DrivenIcon.Nerd
+			}
+		}
 		if nerd && m.incognitoAgent(n.ID) {
 			tooltip += "\nIncognito"
 			if state.idle {
@@ -549,6 +583,8 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return cmd
 	}
 	switch action.ID {
+	case actionGitFormSubmit, actionGitFormCancel:
+		return m.handleGitForm(action.ID)
 	case actionBugReportOpen, actionBugReportCancel, actionBugReportAttach:
 		return m.handleBugReportAction(action.ID)
 	case question.InspectAgentAction, confirmation.InspectAgentAction:
@@ -602,6 +638,36 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return m.handleAgentTabClose(m.Win.ActiveIndex())
 		}
 		return nil
+	case ui.ActionOpenFind:
+		m.openFindReplace(false)
+		return nil
+	case pdfview.NotesAction:
+		if request, ok := action.Payload.(pdfview.NotesMenu); ok {
+			return m.openPDFNotes(request)
+		}
+		return nil
+	case notebookview.MenuAction:
+		if nb, ok := action.Payload.(*notebookview.Screen); ok {
+			return m.openNotebookMenu(nb)
+		}
+		return nil
+	case notebookview.OpenOutputAction:
+		if output, ok := action.Payload.(notebookview.OutputRequest); ok && output.Owner != nil && output.Owner == m.activeNotebook() {
+			return m.createPaneText(m.Win.ActiveGroup(), &output)
+		}
+		return nil
+	case pdfview.CopyAction:
+		if text, ok := action.Payload.(string); ok {
+			m.copyToClipboard(text)
+		}
+		return nil
+	case pdfview.AskAction:
+		if part, ok := action.Payload.(pdfview.AskRequest); ok {
+			return m.askPDF(part)
+		}
+		return nil
+	case readerGuestAction:
+		return m.visitGuest(action.Payload)
 	case pdfview.CloseAction:
 		if m.activePDFView() != nil {
 			return m.handleAgentTabClose(m.Win.ActiveIndex())
@@ -633,29 +699,24 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			m.requestStopAgent(target.agent)
 		}
 		return nil
-	case "chat.jobs":
-		if id, ok := action.Payload.(string); ok && id == m.activeAgentTabID() {
-			m.toggleJobs()
-		}
-		return nil
 	case backgroundjobs.ActionBlur:
-		if p := m.activeSessionDeck(); p != nil && p == m.sessions.projections.jobsDock {
-			m.closeProjectionPanel(p, sessionBackgroundJobsPanelID)
+		if p := m.activeSessionDeck(); p != nil && p.backgroundJobs == action.Payload {
+			m.setSessionDeckFocused(false)
 			m.forceFrame()
 		}
 		return nil
 	case backgroundjobs.ActionRowMenu:
-		screen, ok := m.activePanelTabContent().(*backgroundjobs.Screen)
-		job, valid := action.Payload.(backgroundjobs.Job)
-		if ok && valid {
-			rect, visible := m.mountedRowRect(screen)
-			anchor := screen.MenuAnchor(job)
-			if !visible || anchor.Empty() {
-				return nil
+		if request, ok := action.Payload.(backgroundjobs.MenuRequest); ok {
+			screen, job := request.Target, request.Job
+			rect, visible := m.jobsRect(screen)
+			if visible && m.currentJob(screen, job) {
+				anchor := screen.MenuAnchor(job)
+				if !anchor.Empty() {
+					anchor.X += rect.X
+					anchor.Y += rect.Y
+					return m.openMenuFor(anchor, m.jobMenu(screen, job))
+				}
 			}
-			anchor.X += rect.X
-			anchor.Y += rect.Y
-			return m.openMenuFor(anchor, m.jobMenu(screen, job))
 		}
 		return nil
 	case backgroundjobs.ActionTerminate:
@@ -705,6 +766,10 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	case "phone.send", "phone.stop":
 		target, _ := action.Payload.(string)
 		return m.runCompactAction(action.ID, target)
+	case "phone.attach":
+		composer, _ := action.Payload.(string)
+		m.pickDeviceFiles(ui.ComponentID(composer))
+		return nil
 	case "input.attachment.open":
 		id, _ := action.Payload.(string)
 		return m.openAttachment(id, false)

@@ -66,8 +66,8 @@ func TestLargeMarkdownFileOpensEditsAndSaves(t *testing.T) {
 	if strings.Contains(text, "**bold**") {
 		t.Fatalf("the large tab does not render the Markdown:\n%s", text)
 	}
-	if lines := strings.Split(strings.TrimRight(text, "\n"), "\n"); !strings.Contains(lines[len(lines)-1], "huge.md · 17 MB") {
-		t.Fatalf("the last row of the tab must be its status row:\n%s", text)
+	if status, _, _ := app.activeHeaderContext(); !strings.HasPrefix(status, "17 MB") || strings.Contains(text, "17 MB") {
+		t.Fatalf("the header must show the status %q and the tab must not repeat it:\n%s", status, text)
 	}
 	for _, r := range "Intro " {
 		largeKey(t, app, tea.KeyPressMsg{Code: r, Text: string(r)})

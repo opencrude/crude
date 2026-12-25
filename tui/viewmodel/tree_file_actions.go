@@ -321,7 +321,7 @@ func (m *App) treeGroupMenu(paths []string, selection []ui.ContextMenuItem, guar
 		ui.ContextMenuItem{Label: "Open files", Disabled: len(files) == 0, Action: guard(func() { m.runDetachedAsyncCmd(m.openPaneFiles(files, m.Win.ActiveGroup())) })},
 		ui.ContextMenuItem{Label: "Copy", Detail: "Ctrl+C", Action: action(shelltree.ActionCopy)},
 		ui.ContextMenuItem{Label: "Duplicate", Detail: "Ctrl+D", Action: action(shelltree.ActionDuplicate)},
-		ui.ContextMenuItem{Label: "Delete…", Detail: "Del", Action: action(shelltree.ActionDelete)},
+		ui.ContextMenuItem{Label: "Delete…", Danger: true, Detail: "Del", Action: action(shelltree.ActionDelete)},
 		ui.ContextMenuItem{Label: "Copy paths", Action: guard(func() { m.copyToClipboard(strings.Join(paths, "\n")) })},
 		ui.ContextMenuItem{Label: "Copy relative paths", Action: guard(func() { m.copyToClipboard(strings.Join(relative, "\n")) })})
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})

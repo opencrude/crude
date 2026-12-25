@@ -114,6 +114,7 @@ func (m *App) openContextSubmenu(parent, rowY int, st *ui.ContextMenuState) {
 		return
 	}
 	st.Touch = m.touchViewer()
+	st.Sheet = m.phoneChrome()
 	frame := ui.BuildContextMenuFrame(m.Theme, st)
 	ui.ClearContextMenuCursor(frame)
 	w, h := frame.Measure(m.width, m.height)
@@ -124,6 +125,7 @@ func (m *App) openContextSubmenu(parent, rowY int, st *ui.ContextMenuState) {
 	w, h = m.contextMenuSize(w, h)
 	fw := newContextMenuWindow(id, frame, w, h, false)
 	fw.SetPosition(m.submenuPosition(parentWindow, rowY, w, h, ui.ContextMenuFirstRowY(st)))
+	m.placeMenuSheet(st, fw, frame) // a phone opens a submenu as a sheet over its parent's
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = true
 	m.menus.levels = append(m.menus.levels[:depth-1], st)
@@ -187,6 +189,9 @@ func (m *App) activeContextMenuDepth() int {
 func (m *App) fitContextMenuResults(depth int) {
 	st, fw, cw := m.contextMenuLevel(depth)
 	if st == nil || !st.Searchable() {
+		return
+	}
+	if m.placeMenuSheet(st, fw, cw) {
 		return
 	}
 	if depth == 0 && m.workspaceSwitcherVisible() {

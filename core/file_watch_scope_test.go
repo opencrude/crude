@@ -80,8 +80,8 @@ func TestTopLevelWatchUpdatesBrowsedFoldersAndBuildsIndexOnQuery(t *testing.T) {
 	}
 	var hits coreprotocol.FileSearchResult
 	wire.call(t, id, coreprotocol.FilesSearch, &coreprotocol.FileSearchRequest{Query: "uniqueSearchWord"}, &hits)
-	if len(hits.Matches) != 2 {
-		t.Fatalf("Find in Files returned %d matches", len(hits.Matches))
+	if matches, err := hits.Matches(); err != nil || len(matches) != 2 {
+		t.Fatalf("Find in Files returned %d matches: %v", len(matches), err)
 	}
 	if owner.TextIndex.Ready() || owner.LSPMgr.Assembly().FilesSeen != 0 {
 		t.Fatal("browsing started an unsolicited index/assembly")

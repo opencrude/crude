@@ -127,12 +127,7 @@ func (m *App) showPaneLarge(path string, group window.GroupID, activate bool, fi
 	tab.DisplayTitle = filepath.Base(path)
 	syntax, lexer := largeSyntax(path)
 	p := m.ensureMainPanes()
-	bus := m.eventBus
-	screen := largeview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/large-%d", tab.ID)), files, *first, external, syntax, lexer, func(msg tea.Msg) {
-		if bus != nil {
-			bus.Send(msg)
-		}
-	})
+	screen := largeview.New(m.Theme, ui.ComponentID(fmt.Sprintf("main-panes/large-%d", tab.ID)), files, *first, external, syntax, lexer, m.documentDelivery())
 	screen.Live().SetLinks(markdownLinks(path))
 	p.views[tab.ID] = &mainPaneView{large: screen}
 	if activate {

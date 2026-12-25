@@ -17,11 +17,6 @@ import (
 // baseline is published before the first ledger write; an archived result is
 // published and verified before its ledger reference or any checkout removal.
 // All three files share the store directory's atomic-write durability boundary.
-type investigationManifest struct {
-	Context
-	ResultDigest string `json:"investigation_result_digest,omitempty"`
-}
-
 type investigationArtifacts struct {
 	baselineBytes int64
 	resultBytes   int64
@@ -45,9 +40,9 @@ func (s *Service) readInvestigationArtifact(path string) ([]byte, error) {
 	return fileio.ReadRegularNoFollow(context.Background(), path, s.options.MaxBytes*2+(16<<20))
 }
 
-func (s *Service) validateInvestigationFiles(files map[string]File) error {
+func (s *Service) validateFiles(files map[string]File) error {
 	if len(files) > s.options.MaxFiles {
-		return errors.New("plan investigation file budget exceeded")
+		return errors.New("worktree file budget exceeded")
 	}
 	var total int64
 	for path, f := range files {
@@ -56,10 +51,10 @@ func (s *Service) validateInvestigationFiles(files map[string]File) error {
 		}
 		total += int64(len(f.Data))
 		if int64(len(f.Data)) > s.options.MaxFileBytes || total > s.options.MaxBytes {
-			return errors.New("plan investigation byte budget exceeded")
+			return errors.New("worktree byte budget exceeded")
 		}
 		if f.Type != "file" || f.Hash != hash(f.Data) {
-			return errors.New("plan investigation file identity mismatch")
+			return errors.New("worktree file identity mismatch")
 		}
 	}
 	return nil
@@ -74,7 +69,7 @@ func (s *Service) readInvestigationBaseline(c Context) (investigationBaseline, i
 	if err := json.Unmarshal(data, &snapshot); err != nil {
 		return investigationBaseline{}, 0, err
 	}
-	if err := s.validateInvestigationFiles(snapshot.Files); err != nil {
+	if err := s.validateFiles(snapshot.Files); err != nil {
 		return investigationBaseline{}, 0, err
 	}
 	for path, revision := range snapshot.Revisions {
@@ -109,7 +104,7 @@ func (s *Service) readInvestigationResult(id, digest string) (map[string]File, i
 	if err := json.Unmarshal(data, &files); err != nil {
 		return nil, 0, err
 	}
-	if err := s.validateInvestigationFiles(files); err != nil {
+	if err := s.validateFiles(files); err != nil {
 		return nil, 0, err
 	}
 	return files, int64(len(data)), nil
@@ -173,7 +168,7 @@ func (s *Service) saveInvestigation(c Context) error {
 func (s *Service) publishInvestigation(c Context, artifacts investigationArtifacts, newContext bool) error {
 	ledger := c
 	ledger.Baseline, ledger.DocumentRevisions, ledger.ArchivedResult = nil, nil, nil
-	data, err := json.Marshal(investigationManifest{Context: ledger, ResultDigest: artifacts.resultDigest})
+	data, err := json.Marshal(record{Context: ledger, ResultDigest: artifacts.resultDigest})
 	if err != nil {
 		return err
 	}
@@ -204,8 +199,7 @@ func (s *Service) publishInvestigation(c Context, artifacts investigationArtifac
 
 func (s *Service) saveArchive(c *Context, files map[string]File) error {
 	if c.Investigation == nil {
-		c.ArchivedResult = files
-		return s.save(*c)
+		return s.saveResult(*c, files)
 	}
 	data, err := json.Marshal(files)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 
 	"crude/tui/chatprojection"
 	"crude/tui/rendering"
+	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/shellchat"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -25,6 +26,7 @@ type documentation struct {
 	screen   *Screen
 	th       *theme.Theme
 	pictures chatprojection.PictureSource
+	measured *markdownlive.ReadLayout
 	paths    *rendering.ProjectPaths
 	// rows are laid out for one entry at one width, when layout asks.
 	valid      bool
@@ -56,6 +58,7 @@ func newDocumentation(th *theme.Theme, screen *Screen) *documentation {
 
 // invalidate shows another entry's documentation from its start.
 func (d *documentation) invalidate() {
+	d.measured = nil
 	d.CancelPointerCapture()
 	d.ClearSelection()
 	d.ScrollModel().ScrollTo(0)
@@ -78,13 +81,14 @@ func (d *documentation) rowsFor(width int) []chatprojection.PaintLine {
 	if d.valid && d.width == width {
 		return d.rows
 	}
-	watch := &chatprojection.PictureWatch{Source: d.pictures}
+	watch := &chatprojection.PictureWatch{Source: d.pictures, Layout: d.measured}
 	var source chatprojection.PictureSource
 	if d.pictures != nil {
 		source = watch
 	}
 	e, selected := d.screen.Entry(d.screen.SelectedID())
 	d.rows = entryRows(e, selected, width, d.th, source, d.paths)
+	d.measured = watch.Layout
 	d.plain = make([]string, len(d.rows))
 	for i, row := range d.rows {
 		d.plain[i] = row.PlainText()

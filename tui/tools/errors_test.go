@@ -21,6 +21,25 @@ func TestCommandTitleWaitsForDispatch(t *testing.T) {
 	}
 }
 
+func TestCommandReadPreviewAndCancellation(t *testing.T) {
+	msg := conversation.ChatMessage{ToolName: "write_stdin", ToolStatus: conversation.ToolStatusStreaming}
+	for _, args := range []string{"", `{"session_id":37,"chars":"private`, `{"chars":null,"session_id":37}`, `{"chars":"private"}`} {
+		msg.ToolArgs = args
+		if got := BuildToolTitle(msg, conversation.ToolPreviewStreaming); got.Text() != "Preparing command" {
+			t.Errorf("incomplete call claimed an effect: %+v", got)
+		}
+	}
+	msg.ToolArgs, msg.ToolStatus = `{"session_id":37,"chars":""}`, conversation.ToolStatusCancelled
+	if got := BuildToolTitle(msg, conversation.ToolPreviewDone); got.Text() != "Stopped reading output from command 37" {
+		t.Errorf("cancelled observation claimed a process stop: %+v", got)
+	}
+	msg.ToolArgs, msg.ToolStatus = `{"session_id":37,"chars":"\u0003"}`, conversation.ToolStatusSuccess
+	msg.ToolOutcome.Code = "command_stop_requested"
+	if got := BuildToolTitle(msg, conversation.ToolPreviewDone); got.Text() != "Requested a stop for command 37" {
+		t.Errorf("a stop request is neither stdin nor proof of exit: %+v", got)
+	}
+}
+
 func TestToolErrorReasonSummarizesPlanFailures(t *testing.T) {
 	cases := []struct {
 		name    string

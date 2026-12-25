@@ -192,6 +192,9 @@ func (t *TextArea) promptPrefixWidth() int {
 // SetBackgroundColor overrides the field background fill.
 func (t *TextArea) SetBackgroundColor(c cell.Color) { t.bg, t.bgSet = c, true }
 
+// ClearBackgroundColor returns the text area to the theme's input fill.
+func (t *TextArea) ClearBackgroundColor() { t.bgSet = false }
+
 // BackgroundColor reports the explicit fill override, if one is set. Deck
 // contracts use it to lock flat chrome (no raised popup fill) on embedded
 // prompt areas.
@@ -579,7 +582,7 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 	textW := max(t.textWidth, 1)
 	prefW := t.promptPrefixWidth()
 	textX := ox + prefW
-	cursorVisible := ctx.Focused && t.cursor.Visible(ctx.Frame)
+	cursorVisible := ctx.Caret() && t.cursor.Visible(ctx.Frame)
 
 	// Placeholder when empty
 	if t.placeholder != "" && (!t.blurredHint || !ctx.Focused) && len(t.edit.buf) == 1 && len(t.edit.buf[0]) == 0 {
@@ -915,14 +918,11 @@ func (t *TextArea) Handle(ctx EventContext, evt Event) EventResult {
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	case EventMouseWheel:
 		before := t.ScrollOffset()
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			t.scroll.ScrollBy(-3)
-		case tea.MouseWheelDown:
-			t.scroll.ScrollBy(3)
-		default:
+		delta := evt.WheelDelta()
+		if delta == 0 {
 			return EventResult{}
 		}
+		t.scroll.ScrollBy(delta)
 		return EventResult{Handled: before != t.ScrollOffset(), Invalidate: InvalidatePaint}
 	}
 	return EventResult{}

@@ -75,6 +75,9 @@ type CommandSafetyResult struct {
 	// Unreadable reports a command the shell parser rejected. Crude cannot
 	// see every command it runs, so it always needs approval.
 	Unreadable bool
+	// PersonDecides reports a command that the person wants to decide about in
+	// every permission mode: no rule, reviewer or YOLO answers for them.
+	PersonDecides bool
 	// Units are the simple commands of the line, rated one by one. Its risk
 	// is the risk of its riskiest unit.
 	Units []CommandUnit
@@ -129,6 +132,7 @@ func (r *CommandSafetyResult) ApprovalKeys(scope string) []string {
 	if r == nil {
 		return nil
 	}
+	scope = r.approvalScope(scope)
 	if r.decomposed {
 		prefix := scope + "\x00"
 		context := strings.Join(r.context, "\n")
@@ -142,7 +146,17 @@ func (r *CommandSafetyResult) ApprovalKeys(scope string) []string {
 			return keys
 		}
 	}
-	return r.ExactApprovalKeys(scope)
+	return []string{scope + "\x00\x00" + r.FullCommand}
+}
+
+// approvalScope keeps the answers for a command that the person decides about
+// apart from the ones that they gave while the permission mode decided. A
+// switch to "Ask me" then asks again.
+func (r *CommandSafetyResult) approvalScope(scope string) string {
+	if r.PersonDecides {
+		return "person\x00" + scope
+	}
+	return scope
 }
 
 // ExactApprovalKeys is the single key that approves only this exact text,
@@ -151,7 +165,7 @@ func (r *CommandSafetyResult) ExactApprovalKeys(scope string) []string {
 	if r == nil {
 		return nil
 	}
-	return []string{scope + "\x00\x00" + r.FullCommand}
+	return []string{r.approvalScope(scope) + "\x00\x00" + r.FullCommand}
 }
 
 var systemPrefixes []string
@@ -911,6 +925,7 @@ func checkCommandSafetyBase(cmd string, lg *logger.Logger, policy CommandPolicy)
 		if verdict.Unreadable {
 			res.Unreadable = true
 		}
+		res.PersonDecides = res.PersonDecides || verdict.PersonDecides
 		unit := CommandUnit{Name: verdict.BaseCommand, Risk: verdict.Risk, Reason: verdict.Reason, Suggestion: verdict.Suggestion, runsCode: verdict.runsCode}
 		if i < len(texts) {
 			unit.Text = texts[i]
@@ -1043,7 +1058,7 @@ func classifyCall(call shellCall, scope callScope) *CommandSafetyResult {
 		return res
 
 	case "git":
-		res = classifyGit(args, res)
+		res = scope.policy.decideGit(args, classifyGit(args, res))
 		return res
 
 	case "npm":

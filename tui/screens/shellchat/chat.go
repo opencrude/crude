@@ -26,6 +26,7 @@ const (
 type chatLayout struct {
 	padLR         int
 	mainSBVisible bool
+	sbInMargin    bool // the scrollbar stands at the edge of the side margin
 }
 
 // Screen paints composed agent-chat viewport rows through a native
@@ -65,20 +66,26 @@ type Screen struct {
 	width             int
 	height            int
 	activity          statuscenter.AgentActivityView
-	activitySet       bool
-	activityStrip     chatprojection.ActivityStrip
-	activityFrame     int
-	activityLine      chatprojection.ActivityLine
-	reasoning         *activityAction[chatprojection.ChatTogglePayload]
-	review            *activityAction[TurnReview]
-	reviewData        TurnReview
-	run               RunControls
-	runActions        ui.ActionSpans
-	activityWidth     int
-	agentID           string
-	find              chatFind
-	findOpen          bool
-	findDirty         bool
+	// touch lays the strip out for a finger.
+	touch bool
+	// emptyTitle and emptyHint name an empty chat on a phone (SetEmptyState);
+	// emptyY is the row of its picture, or -1 when it is not shown.
+	emptyTitle, emptyHint string
+	emptyY                int
+	activitySet           bool
+	activityStrip         chatprojection.ActivityStrip
+	activityFrame         int
+	activityLine          chatprojection.ActivityLine
+	reasoning             *activityAction[chatprojection.ChatTogglePayload]
+	review                *activityAction[TurnReview]
+	reviewData            TurnReview
+	stopTarget            string
+	runActions            ui.ActionSpans
+	activityWidth         int
+	agentID               string
+	find                  chatFind
+	findOpen              bool
+	findDirty             bool
 	// findSeen is when rows were last counted, so a chat that stopped being
 	// shown never keeps the shell awake.
 	findSeen time.Time
@@ -155,6 +162,12 @@ func (b *privacyButton) Tooltip() (string, ui.Rect, bool) {
 	return text, ui.Rect{W: b.Bounds().W, H: b.Bounds().H}, !b.Bounds().Empty()
 }
 
+// SetEmptyState names the chat for its empty state on a phone: the agent,
+// and a short line on what to do first.
+func (s *Screen) SetEmptyState(title, hint string) {
+	s.emptyTitle, s.emptyHint = title, hint
+}
+
 // SetPrivacy keeps the switch beside Idle, then shows the confirmed state.
 func (s *Screen) SetPrivacy(available, enabled, busy bool) {
 	s.showPrivacy = available || enabled || busy
@@ -173,6 +186,12 @@ func (s *Screen) SetActivity(activity statuscenter.AgentActivityView, frame int)
 	s.activity = activity
 	s.activitySet = true
 	s.activityFrame = frame
+}
+
+// SetLiveStep stores the call in progress for the activity strip. brief says
+// that the chat shows the compact view.
+func (s *Screen) SetLiveStep(step chatprojection.LiveStep, brief bool) {
+	s.activityStrip.SetStep(step, brief)
 }
 
 // ActivityPlan returns the retained immutable plan without storage access.
@@ -422,7 +441,7 @@ func (s *Screen) scrollbarLayoutRect(r ui.Rect) ui.Rect {
 	}
 	gw := ui.ScrollbarWidth
 	sbX := r.W - s.layout.padLR - gw
-	if sbX < 0 {
+	if sbX < 0 || s.layout.sbInMargin {
 		sbX = r.W - gw
 	}
 	if sbX < 0 {
@@ -445,6 +464,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // bug that shifted chat content into the input prompt and status bar under
 // the root host). Children must never see the screen's absolute slot rect.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	s.touch = ctx.Touch
 	s.SetBounds(r)
 	s.width = r.W
 	s.height = r.H
@@ -455,7 +475,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.scrollbar.SetScroll(s.list.Scroll())
 		s.scrollbar.Layout(ui.LayoutContext{}, s.scrollbarLayoutRect(local))
 	}
-	if s.latestVisible() {
+	if s.latestVisible() && ctx.Phone() && !s.findOpen {
+		// A round button over the end of the text, in reach of the thumb.
+		s.jumpLatest.SetLabel(ui.ActionIcon{Text: "↓", Nerd: "\uf063"}.ForFont(s.tokens.NerdFont()))
+		size := s.jumpLatest.Measure(ctx, ui.Constraints{MaxW: r.W, MaxH: ui.PhoneTargetRows})
+		s.jumpLatest.Layout(ctx, ui.Rect{X: max(0, r.W-ui.PhoneMargin-size.W), Y: max(0, listRect.H-size.H), W: size.W, H: size.H})
+	} else if s.latestVisible() && !ctx.Phone() {
 		s.jumpLatest.SetLabel("↓ Latest")
 		if r.W < 12 {
 			s.jumpLatest.SetLabel("↓")
@@ -468,16 +493,20 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.reasoning.Layout(ctx, ui.Rect{})
 	s.review.Layout(ctx, ui.Rect{})
 	s.privacy.Layout(ctx, ui.Rect{})
+	s.layoutEmpty(ctx, listRect)
 	s.runActions.Begin(s.ID(), s.tokens)
 	defer s.runActions.End()
 	if s.activitySet && ActivityRows(r.H) > 0 {
 		width := max(0, r.W-2*s.layout.padLR)
-		width = s.layoutRunActions(ctx, width)
-		if s.showPrivacy && width >= 20 {
+		width = s.layoutStop(ctx, width)
+		if s.showPrivacy && width >= 20 && !ctx.Touch {
 			s.privacy.SetTokens(s.tokens)
 			s.privacy.SetSurfaceBackground(s.surface)
 			label := "Incognito"
-			if s.tokens.NerdFont() {
+			if ctx.Touch && s.tokens.NerdFont() {
+				// A phone keeps the switch as its icon beside the composer.
+				label = ui.IncognitoIcon.ForFont(true)
+			} else if s.tokens.NerdFont() {
 				label = ui.IncognitoIcon.Prefix(true, label)
 			} else if s.privacy.Checked() {
 				label = "Incognito on"
@@ -502,10 +531,72 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 }
 
 // Paint draws passive activity text. Mounted controls paint their own rows.
+// The phone empty state: the picture (three rows), a blank row, the title,
+// the hint, two blank rows, then the Incognito switch row.
+const (
+	emptyCardRows = ui.PhoneTargetRows + 1
+)
+
+// layoutEmpty places the empty state of a new chat on a phone, centred in
+// the chat area: the agent's picture and name, what to do first and, while
+// it can still change, the Incognito switch as a card the thumb can reach.
+func (s *Screen) layoutEmpty(ctx ui.LayoutContext, area ui.Rect) {
+	s.emptyY = -1
+	if !ctx.Touch || len(s.rows) != 0 || s.emptyTitle == "" {
+		return
+	}
+	state := s.emptyState()
+	rows := state.Rows(area.W-2*ui.PhoneMargin, true)
+	h := rows
+	if s.showPrivacy {
+		h += 2 + emptyCardRows
+	}
+	if area.H < h+2 || area.W < 24 {
+		return
+	}
+	s.emptyY = area.Y + state.Top(area.H, h)
+	if s.showPrivacy {
+		label, detail := "Incognito", "Cleared on disconnect"
+		if s.privacy.Checked() {
+			// The empty state above says what Incognito does.
+			detail = "Locks when you send"
+		}
+		s.privacy.SetLabel(label)
+		s.privacy.SetCard(ui.IncognitoIcon.ForFont(s.tokens.NerdFont()), detail)
+		s.privacy.SetTokens(s.tokens)
+		s.privacy.SetSurfaceBackground(ui.ColorBg)
+		y := s.emptyY + rows + 2
+		s.privacy.Layout(ctx, ui.Rect{X: area.X + ui.PhoneMargin, Y: y, W: max(0, area.W-2*ui.PhoneMargin), H: emptyCardRows})
+	}
+}
+
+// emptyState has the agent's picture, or the mask of an Incognito chat.
+func (s *Screen) emptyState() ui.EmptyState {
+	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\U000f06a9"}, Title: s.emptyTitle, Hint: s.emptyHint, Accent: true}
+	if s.privacy.Checked() {
+		state.Icon.Nerd = ui.IncognitoIcon.Nerd
+	}
+	return state
+}
+
+// paintEmpty paints the picture and words of layoutEmpty.
+func (s *Screen) paintEmpty(buf *surface.CellBuffer, ox, oy int) {
+	r, state := s.Bounds(), s.emptyState()
+	w := max(1, r.W-2*ui.PhoneMargin)
+	at := ui.Rect{X: r.X + ui.PhoneMargin, Y: r.Y + s.emptyY, W: w, H: state.Rows(w, true)}
+	state.Paint(buf, ox, oy, at, s.tokens, s.tokens.Color(ui.ColorBg), true)
+}
+
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	s.loading = false
+	if s.emptyY >= 0 {
+		s.paintEmpty(buf, ox, oy)
+	}
 	if !s.activitySet || ActivityRows(s.height) == 0 || !s.reasoning.Bounds().Empty() {
 		return
+	}
+	if phase := s.activity.Status.Phase; s.touch && (phase == statuscenter.AgentIdle || phase == statuscenter.AgentCompleted) && s.activity.CompactionPhase == "" {
+		return // a phone names work in progress, not a finished turn
 	}
 	r := s.Bounds()
 	width := s.activityWidth
@@ -588,7 +679,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 
 	if evt.Kind == ui.EventMouseWheel {
-		res := s.handleNestedWheel(ctx, evt.MouseWheel)
+		res := s.handleNestedWheel(ctx, evt)
 		if s.selection.selecting {
 			// The wheel moved other text under the held pointer: the drag
 			// now ends there, as it does after a pointer motion.

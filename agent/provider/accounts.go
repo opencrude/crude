@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"sync"
 )
@@ -38,6 +39,7 @@ type accountSlot struct {
 	refreshMu sync.Mutex
 	account   Account // guarded by AccountManager.mu
 	plan      planReads
+	search    *webSearchGeneration
 }
 
 // AccountManager owns the current account set, and coordinates refreshes across
@@ -124,14 +126,22 @@ func (m *AccountManager) replaceLocked(accounts map[string]Account) {
 			continue
 		}
 		account := cloneAccount(input)
-		if old := m.accounts[id]; old != nil && sameAccountCredentials(old.account, account) {
+		old := m.accounts[id]
+		sameAccess := old != nil && sameAccountAccess(old.account, account)
+		if sameAccess && reflect.DeepEqual(old.account.Connection.OpenRouter, account.Connection.OpenRouter) {
 			if accountCompactionMethod(old.account) != accountCompactionMethod(account) {
 				currentSupport().cancelFlights(id)
 			}
 			old.account = account
 			next[id] = old
 		} else {
-			next[id] = &accountSlot{account: account, plan: newPlanReads()}
+			search := new(webSearchGeneration)
+			if sameAccess {
+				// Search keys already distinguish the effective route for each
+				// model. Editing one rule need not forget every other model.
+				search = old.search
+			}
+			next[id] = &accountSlot{account: account, plan: newPlanReads(), search: search}
 		}
 	}
 	for id, old := range m.accounts {
@@ -144,8 +154,11 @@ func (m *AccountManager) replaceLocked(accounts map[string]Account) {
 	m.accounts = next
 }
 
-func sameAccountCredentials(a, b Account) bool {
-	if a.ProviderID != b.ProviderID || a.APIKey != b.APIKey || (a.OAuth == nil) != (b.OAuth == nil) || a.Connection.ProviderURL != b.Connection.ProviderURL || a.Connection.AuthType != b.Connection.AuthType || a.Connection.AuthHeader != b.Connection.AuthHeader || a.Connection.APIStandard != b.Connection.APIStandard || !reflect.DeepEqual(a.Connection.Headers, b.Connection.Headers) || !reflect.DeepEqual(a.Connection.ExtraBody, b.Connection.ExtraBody) {
+func sameAccountAccess(a, b Account) bool {
+	if a.ProviderID != b.ProviderID || a.APIKey != b.APIKey || (a.OAuth == nil) != (b.OAuth == nil) ||
+		a.Connection.ProviderURL != b.Connection.ProviderURL || a.Connection.AuthType != b.Connection.AuthType ||
+		a.Connection.AuthHeader != b.Connection.AuthHeader || a.Connection.APIStandard != b.Connection.APIStandard ||
+		!maps.Equal(a.Connection.Headers, b.Connection.Headers) || !reflect.DeepEqual(a.Connection.ExtraBody, b.Connection.ExtraBody) {
 		return false
 	}
 	return a.OAuth == nil || *a.OAuth == *b.OAuth
@@ -172,6 +185,47 @@ type accountBinding struct {
 	slot    *accountSlot
 }
 
+var errAccountChanged = errors.New("the account changed. Try the new connection")
+
+func (b *accountBinding) revoked() error {
+	return fmt.Errorf("account %q was removed or reconnected: %w", b.id, errAccountChanged)
+}
+
+func (p *Provider) boundAccount() *accountBinding {
+	p.authMu.RLock()
+	defer p.authMu.RUnlock()
+	return p.binding
+}
+
+// lockCurrent orders registration and publication against replacement.
+// Take the account lock before a store lock, never across a capacity wait,
+// credential refresh or HTTP request. Standalone providers have no binding.
+func (b *accountBinding) lockCurrent() error {
+	if b == nil {
+		return nil
+	}
+	b.manager.mu.RLock()
+	if b.manager.accounts[b.id] != b.slot {
+		b.manager.mu.RUnlock()
+		return b.revoked()
+	}
+	return nil
+}
+
+func (b *accountBinding) unlock() {
+	if b != nil {
+		b.manager.mu.RUnlock()
+	}
+}
+
+func (b *accountBinding) check() error {
+	if err := b.lockCurrent(); err != nil {
+		return err
+	}
+	b.unlock()
+	return nil
+}
+
 // Bind connects a provider instance to exactly one account. Replacing or
 // removing that account revokes this binding; callers must explicitly rebind
 // after reconnecting, never silently switch to another identity.
@@ -189,10 +243,22 @@ func (m *AccountManager) Bind(p *Provider, accountID string) error {
 		m.mu.RUnlock()
 		return fmt.Errorf("account %q belongs to provider %q, not %q", accountID, slot.account.ProviderID, p.ID)
 	}
-	// Never lend credentials to a provider constructed for another endpoint or
-	// authentication contract after the account connection changed.
-	protocol, _ := canonicalProtocolID(slot.account.Connection.APIStandard)
-	if slot.account.Connection.ProviderURL != "" && (p.BaseURL != slot.account.Connection.ProviderURL || p.authType != slot.account.Connection.AuthType || p.authHeader != slot.account.Connection.AuthHeader || p.ProtocolID() != protocol) {
+	// Check the complete account template before applying role overrides.
+	// Headers and extra fields can select an upstream project or route.
+	connection := slot.account.Connection
+	if !reflect.DeepEqual(p.openRouter, connection.OpenRouter) {
+		m.mu.RUnlock()
+		return fmt.Errorf("account %q routing changed. Try again with the current settings", accountID)
+	}
+	protocol, _ := canonicalProtocolID(connection.APIStandard)
+	var dial DialSettings
+	if connection.Dialer != nil {
+		dial = *connection.Dialer
+	}
+	if connection.ProviderURL != "" && (p.BaseURL != connection.ProviderURL || p.authType != connection.AuthType ||
+		p.authHeader != connection.AuthHeader || p.ProtocolID() != protocol || p.dial != dial ||
+		!reflect.DeepEqual(p.protocolSettings, connection.Protocol) || !maps.Equal(p.headers, connection.Headers) ||
+		!reflect.DeepEqual(p.extraBody, map[string]any(connection.ExtraBody))) {
 		m.mu.RUnlock()
 		return fmt.Errorf("account %q connection changed while binding; retry with the current connection", accountID)
 	}
@@ -208,12 +274,10 @@ func (m *AccountManager) Bind(p *Provider, accountID string) error {
 }
 
 func (b *accountBinding) snapshot() (Account, error) {
-	m := b.manager
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if m.accounts[b.id] != b.slot {
-		return Account{}, fmt.Errorf("account %q was removed or reconnected; reconnect this session", b.id)
+	if err := b.lockCurrent(); err != nil {
+		return Account{}, err
 	}
+	defer b.unlock()
 	return cloneAccount(b.slot.account), nil
 }
 
@@ -235,7 +299,7 @@ func (b *accountBinding) auth(ctx context.Context) (AuthContext, error) {
 		m.mu.Lock()
 		if m.accounts[b.id] != b.slot {
 			m.mu.Unlock()
-			return AuthContext{}, fmt.Errorf("account %q was removed or reconnected during refresh", b.id)
+			return AuthContext{}, b.revoked()
 		}
 		// Hold the commit lock over disk persistence, not the network request.
 		// Replace cannot remove/reconnect this account between the durable
@@ -257,7 +321,7 @@ func (b *accountBinding) auth(ctx context.Context) (AuthContext, error) {
 	}
 	// Validate once more so a removal after refresh never lends old
 	// credentials to a subsequent HTTP request.
-	if _, err := b.snapshot(); err != nil {
+	if err := b.check(); err != nil {
 		return AuthContext{}, err
 	}
 	return accountAuth(account), nil

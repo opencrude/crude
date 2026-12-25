@@ -21,7 +21,7 @@ type accountSearchRunner struct {
 func (runner accountSearchRunner) Search(ctx context.Context, route captypes.WebSearchRoute, query string, limit int) ([]provider.WebSearchSource, error) {
 	connection, err := runner.accounts.ConnectionProvider(route.Account)
 	if err != nil {
-		return nil, errors.New("the account for this search method is unavailable. Choose an account in Settings")
+		return nil, errors.New("the account for this search method is unavailable. Choose another account in Settings")
 	}
 	return connection.SearchWeb(ctx, route.Model, query, limit)
 }
@@ -98,19 +98,16 @@ func applyWebSearchRoute(working *setting.App, action captypes.Action) error {
 	return nil
 }
 
-// validWebSearchRoute reads only the account's protocol declaration. A
-// protocol that searches without a model never stores one.
+// validWebSearchRoute checks the saved connection without probing it.
+// A method that searches without a model never stores one.
 func validWebSearchRoute(accounts map[string]provider.Account, route captypes.WebSearchRoute) (captypes.WebSearchRoute, error) {
 	account, ok := accounts[route.Account]
 	if !ok {
 		return route, errors.New("choose an account for this search method")
 	}
-	supported, needsModel := provider.WebSearchSupport(account.Connection)
+	supported, needsModel := provider.WebSearchSupport(account)
 	if !supported {
-		return route, errors.New("this account's protocol cannot search the web. Choose another account")
-	}
-	if account.OAuth != nil {
-		return route, errors.New("accounts that sign in with OAuth cannot search the web. Choose an account with an API key")
+		return route, errors.New("this account cannot search the web. Choose another account")
 	}
 	if !needsModel {
 		route.Model = ""

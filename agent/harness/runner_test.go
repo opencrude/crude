@@ -428,3 +428,14 @@ func TestListModelsReadsTheAgentModelOption(t *testing.T) {
 		t.Fatalf("models %v", ids)
 	}
 }
+
+// errorText is the text of the turn's error events.
+func (r runResult) errorText() string {
+	var text strings.Builder
+	for _, event := range r.events {
+		if strings.Contains(event.Type, "error") || event.Type == "done" {
+			fmt.Fprintf(&text, "%v\n", event.Data)
+		}
+	}
+	return text.String()
+}

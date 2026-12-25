@@ -21,21 +21,18 @@ import (
 )
 
 func (s *Store) PlanRestore(ctx context.Context, targetSnapshotID string, opts SnapshotOptions) (RestorePlan, error) {
-	if err := s.beginOperation(); err != nil {
-		return RestorePlan{}, err
-	}
-	defer s.endOperation()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	unlock, err := s.lockMutation(ctx)
-	if err != nil {
-		return RestorePlan{}, err
-	}
-	defer unlock()
-	return s.planRestore(ctx, targetSnapshotID, opts)
+	return s.planRestore(ctx, targetSnapshotID, opts, nil)
 }
 
 func (s *Store) PlanRestorePaths(ctx context.Context, targetSnapshotID string, opts SnapshotOptions, paths []string) (RestorePlan, error) {
+	// Only PlanRestore can request the complete observed scope.
+	if paths == nil {
+		paths = []string{}
+	}
+	return s.planRestore(ctx, targetSnapshotID, opts, paths)
+}
+
+func (s *Store) planRestore(ctx context.Context, targetSnapshotID string, opts SnapshotOptions, subset []string) (RestorePlan, error) {
 	if err := s.beginOperation(); err != nil {
 		return RestorePlan{}, err
 	}
@@ -52,11 +49,14 @@ func (s *Store) PlanRestorePaths(ctx context.Context, targetSnapshotID string, o
 		return RestorePlan{}, err
 	}
 	if target.ScopePaths != nil {
-		if len(paths) > selectedMaxFiles {
+		if subset == nil {
+			return s.planSelectedRestore(ctx, target, opts, target.ScopePaths)
+		}
+		if len(subset) > selectedMaxFiles {
 			return RestorePlan{}, errors.New("localhistory: too many selected restore paths")
 		}
-		keys := make([]string, 0, len(paths))
-		for _, path := range paths {
+		keys := make([]string, 0, len(subset))
+		for _, path := range subset {
 			if !validSelectedPath(path) {
 				return RestorePlan{}, errors.New("localhistory: invalid selected restore path")
 			}
@@ -65,37 +65,6 @@ func (s *Store) PlanRestorePaths(ctx context.Context, targetSnapshotID string, o
 			}
 		}
 		return s.planSelectedRestore(ctx, target, opts, sortedUnique(keys))
-	}
-	plan, err := s.planRestore(ctx, targetSnapshotID, opts)
-	if err != nil {
-		return RestorePlan{}, err
-	}
-	wanted := make(map[string]bool, len(paths))
-	for _, path := range paths {
-		wanted[filepath.ToSlash(filepath.Clean(path))] = true
-	}
-	filtered := make([]Change, 0, len(paths))
-	for _, change := range plan.Changes {
-		if wanted[change.Path] {
-			filtered = append(filtered, change)
-		}
-	}
-	plan.ID = ""
-	plan.Changes = filtered
-	plan.CreatedAt = time.Now().UnixNano()
-	if err := s.savePlan(&plan); err != nil {
-		return RestorePlan{}, err
-	}
-	return plan, nil
-}
-
-func (s *Store) planRestore(ctx context.Context, targetSnapshotID string, opts SnapshotOptions) (RestorePlan, error) {
-	target, err := s.LoadManifest(targetSnapshotID)
-	if err != nil {
-		return RestorePlan{}, err
-	}
-	if target.ScopePaths != nil {
-		return s.planSelectedRestore(ctx, target, opts, target.ScopePaths)
 	}
 	current, err := s.scanWithin(ctx, opts, false, target.ScopeRoots)
 	if err != nil {
@@ -159,23 +128,27 @@ func (s *Store) planRestore(ctx context.Context, targetSnapshotID string, opts S
 			entry := currentEntry
 			change.Current = &entry
 		}
-		change.TextDiff = s.changeDiff(path, change.Target, change.Current)
 		changes = append(changes, change)
 	}
-	deleted := make(map[string]int)
-	for index, change := range changes {
-		if change.Action == ChangeDelete && change.Current != nil && change.Current.Type == EntryFile {
-			deleted[change.Current.Hash] = index
+	// A move peer can be outside the selection. Only selected paths may
+	// authorize a directory deletion, incur a diff read or enter the plan.
+	linkMovePeers(changes)
+	if subset != nil {
+		wanted := make(map[string]bool, len(subset))
+		for _, path := range subset {
+			wanted[filepath.ToSlash(filepath.Clean(path))] = true
 		}
-	}
-	for index := range changes {
-		change := &changes[index]
-		if change.Action == ChangeCreate && change.Target != nil && change.Target.Type == EntryFile {
-			if deletedIndex, ok := deleted[change.Target.Hash]; ok {
-				change.MovePeer = changes[deletedIndex].Path
-				changes[deletedIndex].MovePeer = change.Path
+		filtered := make([]Change, 0, min(len(wanted), len(changes)))
+		for _, change := range changes {
+			if wanted[change.Path] {
+				filtered = append(filtered, change)
 			}
 		}
+		changes = filtered
+	}
+	for i := range changes {
+		change := &changes[i]
+		change.TextDiff = s.changeDiff(change.Path, change.Target, change.Current)
 	}
 	s.guardDirectoryDeletions(changes)
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
@@ -239,16 +212,24 @@ func (s *Store) changeDiff(path string, target, current *Entry) string {
 	if (target != nil && target.Type != EntryFile) || (current != nil && current.Type != EntryFile) {
 		return "Type or directory metadata change"
 	}
+	// The scan and the manifest already identify both sides. A note needs
+	// no file bytes; restore still verifies the current file and every chunk.
+	if (current != nil && current.Size > maxPreview) || (target != nil && target.Size > maxPreview) {
+		return "Binary or large file change"
+	}
 	var before, after []byte
 	if current != nil {
 		p, err := s.workspacePath(path)
 		if err != nil {
 			return ""
 		}
-		before, err = fileio.ReadFileSharedDelete(p)
-		if err != nil || len(before) > maxPreview {
+		// The file may have grown or been replaced since the identity scan.
+		before = make([]byte, current.Size+1)
+		n, err := fileio.ReadPrefixSharedDelete(p, before)
+		if err != nil || int64(n) != current.Size || sha256Hex(before[:n]) != current.Hash {
 			return "Binary or large file change"
 		}
+		before = before[:n]
 	}
 	if target != nil {
 		data, err := s.readFileBytes(target.Hash)

@@ -220,7 +220,7 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 				section.Items = append(section.Items, item)
 			}
 		}
-		section.Items = append(section.Items, ui.ContextMenuItem{Label: "Discard changes", Disabled: len(discardable) == 0, Action: withPanelOwner(discardable, func() {
+		section.Items = append(section.Items, ui.ContextMenuItem{Label: "Discard changes", Danger: true, Disabled: len(discardable) == 0, Action: withPanelOwner(discardable, func() {
 			if len(discardable) > 0 {
 				m.startDiscardGitChange(discardable[0])
 			}

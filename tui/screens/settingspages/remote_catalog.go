@@ -13,6 +13,7 @@ import (
 	"crude/core/remoteconn"
 	"crude/text/textsearch"
 	"crude/tui/rendering"
+	"crude/tui/screens/remotes"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/setting"
@@ -30,7 +31,7 @@ type remoteCatalog struct {
 	files           *certificateFiles
 	summary, notice string
 	preview         ui.Rect
-	pairing         pairingLayout
+	pair            *remotes.PairDevice
 }
 
 type remoteSearch struct{ *ui.FilterField }
@@ -69,6 +70,7 @@ func (s *WorkspaceSettingsSurface) initRemoteCatalog() {
 	r.actions.SetWrap(true)
 	r.actions.SetExitActions("settings.remote.tabs", "settings.remote.rows")
 	onPage(r.tabs, r.table, r.scroll, r.actions)
+	s.initPairing()
 }
 
 func (r *remoteCatalog) setTab(id string, narrow bool) {
@@ -259,7 +261,6 @@ func (s *WorkspaceSettingsSurface) remoteContent(form *ui.FormModel) *ui.FormMod
 	if s.remoteTab() == "access" {
 		return s.accessContent(form)
 	}
-	r.pairing = pairingLayout{}
 	r.actions.SetExitActions("settings.remote.tabs", "settings.remote.rows")
 	if s.remoteTab() == "" {
 		return form.View(accessFields(form)...)
@@ -339,7 +340,8 @@ func (s *WorkspaceSettingsSurface) layoutRemoteList(ctx ui.LayoutContext, rect u
 	end -= barH
 	r.actions.SetEnabled("settings.remote.remove", len(r.table.Rows()) > 0 && !s.model.remoteAccess.busy)
 	r.actions.Layout(ctx, ui.Rect{X: rect.X, Y: end, W: w, H: barH})
-	previewH := min(3, max(0, end-y-3))
+	end -= footerGap
+	previewH := min(len(s.remotePreviewLines()), max(0, end-y-3))
 	if rect.H < 14 {
 		previewH = min(previewH, 2)
 	}
@@ -366,8 +368,7 @@ func (s *WorkspaceSettingsSurface) paintRemoteList(buf *surface.CellBuffer, ox, 
 	if certs {
 		write(r.search.Bounds().Y-1, "HTTPS: "+r.summary, ui.ColorAccent)
 	}
-	row, ok := r.table.Selected()
-	if !ok {
+	if _, ok := r.table.Selected(); !ok {
 		title, body := "No paired devices", "Open Access to pair a device."
 		if certs {
 			title, body = "No system certificates", "Use Automatic or choose PEM files."
@@ -386,29 +387,34 @@ func (s *WorkspaceSettingsSurface) paintRemoteList(buf *surface.CellBuffer, ox, 
 		}
 		return
 	}
-	if r.preview.H == 0 {
-		return
-	}
-	cells := row.Cells
-	var lines []string
-	if certs {
-		lines = []string{cells[4].Text + " · " + cells[5].Text, cells[3].Text + " · " + cells[6].Text + " · " + cells[2].Text}
-	} else {
-		if len(r.table.Columns()) < 3 {
-			lines = []string{"Last seen  " + cells[1].Text, "Paired     " + cells[2].Text}
-		} else if len(r.table.Columns()) < 4 {
-			lines = []string{"Device identity  " + cells[3].Text}
-		}
-	}
-	if r.notice != "" {
-		lines = append([]string{r.notice}, lines...)
-	}
-	for i, line := range lines {
+	for i, line := range s.remotePreviewLines() {
 		if i >= r.preview.H {
 			break
 		}
 		write(r.preview.Y+i, line, ui.ColorMuted)
 	}
+}
+
+func (s *WorkspaceSettingsSurface) remotePreviewLines() []string {
+	r := &s.remote
+	row, ok := r.table.Selected()
+	if !ok {
+		return nil
+	}
+	var lines []string
+	if r.notice != "" {
+		lines = append(lines, r.notice)
+	}
+	cells := row.Cells
+	switch {
+	case s.remoteTab() == "https":
+		lines = append(lines, cells[4].Text+" · "+cells[5].Text, cells[3].Text+" · "+cells[6].Text+" · "+cells[2].Text)
+	case len(r.table.Columns()) < 3:
+		lines = append(lines, "Last seen  "+cells[1].Text, "Paired     "+cells[2].Text)
+	case len(r.table.Columns()) < 4:
+		lines = append(lines, "Device identity  "+cells[3].Text)
+	}
+	return lines
 }
 
 func (s *WorkspaceSettingsSurface) remoteCatalogAction(action ui.Action) ui.EventResult {
@@ -449,15 +455,11 @@ func (s *WorkspaceSettingsSurface) remoteCatalogAction(action ui.Action) ui.Even
 		}
 		return s.reviewDeviceRows(rows)
 	case id == "settings.remote.back":
-		pairing := s.pairingPage()
+		if s.pairingPage() {
+			return s.leavePairing(remoteChanged(nil))
+		}
 		r.detail = ""
 		r.files = nil
-		if pairing {
-			s.refreshForm()
-			s.remote.actions.FocusFirst()
-			s.FocusActions()
-			return remoteChanged(nil)
-		}
 	case id == "settings.remote.details" && s.remoteList() && row.ID != "":
 		r.detail = row.ID
 	case s.remoteTab() == "https" && !m.remoteAccess.busy:

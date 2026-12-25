@@ -21,6 +21,11 @@ type readPart struct {
 	loading       bool
 }
 
+// LowerHalf reports the second row of a large heading. The row above it owns
+// the text: pointer hits, selection, links and marks of this row are the ones
+// of that row, at the same columns.
+func (m *ReadMedia) LowerHalf() bool { return m.heading != nil && m.heading.lower }
+
 func headingArrangement(r *row) *bidi.Line {
 	if len(r.segs) == 0 {
 		return nil
@@ -73,14 +78,14 @@ func (m *ReadMedia) Paint(buf *surface.CellBuffer, x, y, width int, ctx ui.Paint
 					buf.Set(x+col+i, y, f)
 				}
 			}
-		} else if ctx.Images.Native(h.pic) {
+		} else if pic := h.pic.Visible(); ctx.Images.Native(pic) {
 			k := 0
 			if h.lower {
 				k = 1
 			}
-			for j := range min(h.pic.Cols, width) {
+			for j := range min(pic.Cols, width) {
 				g := buf.Get(x+j, y)
-				h.pic.PaintCell(buf, x+j, y, j, k, g.BG, g.Link)
+				pic.PaintCell(buf, x+j, y, j, k, g.BG, g.Link)
 			}
 			if !h.lower {
 				for _, missing := range h.missing {
@@ -103,26 +108,31 @@ func (m *ReadMedia) Paint(buf *surface.CellBuffer, x, y, width int, ctx ui.Paint
 			paintTide(buf, x+part.x, y, w, bg, tokens, ctx.Frame)
 			continue
 		}
-		if ctx.Images.Native(part.picture) {
+		pic := part.picture.Visible()
+		if ctx.Images.Native(pic) {
 			for j := range w {
 				col := x + part.x + j
 				g := buf.Get(col, y)
-				part.picture.PaintCell(buf, col, y, j, part.row, g.BG, g.Link)
+				pic.PaintCell(buf, col, y, j, part.row, g.BG, g.Link)
 			}
 		} else {
-			part.picture.PaintRow(buf, x+part.x, y, part.row, w, false, bg)
+			pic.PaintRow(buf, x+part.x, y, part.row, w, false, bg)
 		}
 	}
 }
 
 // Pictures visits the placements actually used in this row.
 func (m *ReadMedia) Pictures(visit func(*ui.Picture)) {
-	if m.heading != nil && m.heading.pic != nil {
-		visit(m.heading.pic)
+	if m.heading != nil {
+		if pic := m.heading.pic.Visible(); pic != nil {
+			visit(pic)
+		}
 	}
 	for _, p := range m.parts {
-		if !p.loading && p.picture != nil {
-			visit(p.picture)
+		if !p.loading {
+			if pic := p.picture.Visible(); pic != nil {
+				visit(pic)
+			}
 		}
 	}
 }

@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -131,14 +132,13 @@ func (m *App) syncRemoteHost(now time.Time) {
 
 func (m *App) publishRemoteHost() {
 	h := &m.remotes.host
-	previous := h.body.RequestID()
-	h.body.SetState(remotesscreen.PairState{Local: h.local, Loaded: h.loaded, Busy: h.busy, Notice: h.notice, Failed: h.failed, View: h.view}, time.Now())
+	newRequest := h.body.SetState(remotesscreen.PairState{Local: h.local, Loaded: h.loaded, Busy: h.busy, Notice: h.notice, Failed: h.failed, View: h.view}, time.Now())
 	if m.rootHost != nil {
 		m.rootHost.MarkLayout()
 		m.rootHost.MarkComponentPaint(h.body.ID())
-		// An incoming request must not turn a focused Copy link into Accept.
-		if h.body.RequestID() != "" && previous != h.body.RequestID() && h.active && h.closeAt.IsZero() && strings.HasPrefix(string(m.rootHost.Focused()), string(h.body.ID())+"/") {
-			m.remotes.focus = h.body.ComparisonFocus()
+		// An incoming question does not start on They match.
+		if newRequest && h.active && h.closeAt.IsZero() && strings.HasPrefix(string(m.rootHost.Focused()), string(h.body.ID())+"/") {
+			m.remotes.focus = h.body.EnterFocus(false)
 		}
 	}
 }
@@ -157,7 +157,7 @@ func (m *App) beginRemoteHost(operation, id string) tea.Cmd {
 	// listener. Cancelling and replacing it on every click would queue
 	// abandoned reads until something on the host changed.
 	h.busy, h.failed = true, false
-	h.notice = map[string]string{"pair": "Starting pairing…", "hide": "Stopping pairing…", "stop": "Closing the pairing window…", "accept": "Admitting the device…", "refuse": "Refusing the device…"}[operation]
+	h.notice = ""
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	h.cancel = cancel
 	h.sequence++
@@ -228,7 +228,7 @@ func (m *App) applyRemoteHostResult(r remoteHostResultMsg) tea.Cmd {
 	}
 	switch {
 	case r.err != nil:
-		what := map[string]string{"pair": "Could not open the pairing window", "stop": "Could not close the pairing window",
+		what := map[string]string{"pair": "Could not start pairing", "stop": "Could not stop pairing",
 			"accept": "Could not answer the device", "refuse": "Could not answer the device"}[r.operation]
 		h.notice, h.failed = usertext.Failure(what, r.err), true
 		if fault, ok := errors.AsType[*coreprotocol.Fault](r.err); ok && fault.Code == "forbidden" {
@@ -243,12 +243,6 @@ func (m *App) applyRemoteHostResult(r remoteHostResultMsg) tea.Cmd {
 		h.loaded = true
 		h.view = r.view
 		h.view.Devices = slices.Clone(h.view.Devices)
-		switch r.operation {
-		case "accept":
-			h.notice = "Device paired. It can connect now."
-		case "refuse":
-			h.notice = "Device refused."
-		}
 	}
 	m.publishRemoteHost()
 	return m.watchRemoteHost()
@@ -279,14 +273,10 @@ func (m *App) applyRemoteHostWatch(r remoteHostWatchMsg) tea.Cmd {
 	}
 	if r.view.Revision > h.view.Revision {
 		becameReady := !h.body.State().Listening() && r.view.Config.Enabled && r.view.URL != "" && r.view.ListenError == "" && !r.view.Pairing.Open
-		expired := h.view.Pairing.Open && !r.view.Pairing.Open && !h.view.Pairing.ExpiresAt.After(time.Now())
 		h.view = r.view
 		h.view.Devices = slices.Clone(r.view.Devices)
 		if becameReady && h.closeAt.IsZero() {
 			return m.beginRemoteHost("pair", "")
-		}
-		if expired {
-			h.notice, h.failed = "Pairing expired.", false
 		}
 		m.publishRemoteHost()
 	}
@@ -309,9 +299,14 @@ func (m *App) handleRemoteHostAction(msg remotesscreen.PairMsg) tea.Cmd {
 		if _, ok := m.openSettingsAt(setting.ScopeApplication, settingsui.PageRemoteAccess, ""); !ok {
 			m.showOperationFailure("Could not open Remote access", "Open Settings, then Network and Remote access.")
 		}
+	case remotesscreen.ActionHostAllow:
+		return m.allowRemoteAccess()
 	case remotesscreen.ActionHostRetry:
 		h.notice, h.failed = "", false
 		return m.beginRemoteHost("pair", "")
+	case remotesscreen.ActionHostDone:
+		h.body.Clear()
+		m.toggleRemoteSection(remoteSectionPair)
 	case remotesscreen.ActionHostPair:
 		if h.loaded && !v.Pairing.Open {
 			return m.beginRemoteHost("pair", "")
@@ -323,7 +318,7 @@ func (m *App) handleRemoteHostAction(msg remotesscreen.PairMsg) tea.Cmd {
 	case remotesscreen.ActionHostAccept, remotesscreen.ActionHostRefuse:
 		accept := msg.Action == remotesscreen.ActionHostAccept
 		if msg.Request != h.body.RequestID() || !v.Pairing.Open || !v.Pairing.ExpiresAt.After(time.Now()) || !slices.ContainsFunc(v.Pairing.Requests, func(p coreprotocol.RemotePairingRequest) bool {
-			return p.ID == msg.Request && (!accept || len(p.Emoji) == 7)
+			return p.ID == msg.Request && (!accept || remotesscreen.Comparable(p))
 		}) {
 			return nil
 		}
@@ -334,6 +329,41 @@ func (m *App) handleRemoteHostAction(msg remotesscreen.PairMsg) tea.Cmd {
 		return m.beginRemoteHost(operation, strings.TrimSpace(msg.Request))
 	}
 	return nil
+}
+
+// allowRemoteAccess turns remote access on for the network of this computer
+// and then starts pairing: one answer in place of a walk through Settings.
+func (m *App) allowRemoteAccess() tea.Cmd {
+	s := m.remotes
+	h := &s.host
+	h.busy, h.failed, h.notice = true, false, ""
+	h.sequence++
+	sequence := h.sequence
+	m.publishRemoteHost()
+	address, _ := json.Marshal(remotesscreen.NetworkAddress(h.view.Config))
+	save := m.saveSettingsShortcut(setting.ScopeApplication, []setting.Edit{
+		{Path: []string{"network", "remote_access_enabled"}, After: json.RawMessage("true")},
+		{Path: []string{"network", "remote_listen_address"}, After: address},
+	}, "", nil, 0)
+	return func() tea.Msg {
+		msg, ok := save().(settingsShortcutResultMsg)
+		if !ok {
+			return nil
+		}
+		msg.settled = func(err error) {
+			if m.remotes != s || s.stopped || h.sequence != sequence {
+				return
+			}
+			h.busy = false
+			if err != nil {
+				h.notice, h.failed = usertext.Failure("Could not turn on remote access", err), true
+				m.publishRemoteHost()
+				return
+			}
+			m.runDetachedAsyncCmd(m.beginRemoteHost("pair", ""))
+		}
+		return msg
+	}
 }
 
 // tickRemoteHost advances the pairing countdown on the shell's clock.

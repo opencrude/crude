@@ -39,9 +39,7 @@ func TestNewSessionWithoutAccountOpensAddAccountDirectly(t *testing.T) {
 		t.Fatal("account-required failure created or activated a session")
 	}
 
-	if cmd := app.launcherNewSession(); cmd != nil {
-		t.Fatal("failed creation should not enqueue an agent")
-	}
+	runAppCommand(t, app, app.launcherNewSession())
 	if app.ws.AgentMgr().Count() != 0 || len(app.ws.Sessions()) != 0 || len(app.ws.SessionsByID()) != 0 || app.ActiveSession != priorSession || app.launcher.screen == nil || app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		t.Fatal("setup must retain the launcher without creating a session or generic recovery dialog")
 	}
@@ -107,7 +105,7 @@ func TestNewSessionWithSavedAccountsOpensMainAgentSelection(t *testing.T) {
 	app.ws.SetEventSender(noopEventSender{})
 	wsOf(app).SetAppDefaults(setting.App{Accounts: cfg.Accounts,
 		Agents: setting.Agents{Categories: map[string]setting.Category{session.CategoryDefault: {Model: "test-model"}}}})
-	app.launcherNewSession()
+	runAppCommand(t, app, app.launcherNewSession())
 	if app.ws.AgentMgr().Count() != 0 || app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		t.Fatal("incomplete Main Agent setup must not create a session or generic dialog")
 	}
@@ -157,7 +155,7 @@ func TestResumeUnpinnedSessionKeepsHistoryAndOpensConnectionPicker(t *testing.T)
 	}
 	original.Close()
 
-	app.launcherResumeSession(id, &sessiondb.SessionMeta{ID: id, ProjectPath: root})
+	runAppCommand(t, app, app.launcherResumeSession(id, &sessiondb.SessionMeta{ID: id, ProjectPath: root}))
 	if app.ActiveSession == nil || !errors.Is(app.ActiveSessionConnectionIssue(), session.ErrAccountRequired) {
 		t.Fatal("old transcript silently adopted today's account or failed to open")
 	}

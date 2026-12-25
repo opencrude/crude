@@ -12,20 +12,12 @@ import (
 // sessionProjectionForAgent, which kept the deck hidden forever.
 func TestAsyncCommandStatusEventsCarryOrchestratorID(t *testing.T) {
 	sm := NewSessionManager()
-	info, err := sm.NewSession(testConfig(), t.TempDir())
-	if err != nil {
-		t.Fatalf("NewSession failed: %v", err)
-	}
+	info := managedSession(t, sm, testConfig(), t.TempDir())
 	sender := newMockEventSender()
 	orch, err := sm.StartOrchestrator(info.ID, sender)
 	if err != nil {
 		t.Fatalf("StartOrchestrator failed: %v", err)
 	}
-
-	// StartOrchestrator already owns and starts the run goroutine. Starting a
-	// second copy here races sender/sub-agent wiring and does not model any
-	// production lifecycle.
-	t.Cleanup(func() { info.Session.CloseOrchestrator(orch.ID) })
 
 	deadline := time.After(3 * time.Second)
 	for {

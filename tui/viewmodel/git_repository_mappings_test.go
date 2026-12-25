@@ -91,7 +91,7 @@ func TestGitRepositoryMappingExcludesAndRestoresExactWorktree(t *testing.T) {
 	choose("Include excluded repository…")
 	choose("alpha")
 	settle()
-	if len(again.git.repositoryCatalog.rows) != 3 || len(again.ws.LoadWorkspaceOverrides().GitMappings().Excluded) != 0 {
+	if len(again.git.repositoryCatalog.rows) != 3 || len(again.ws.LoadWorkspaceOverrides().ExcludedRepositories()) != 0 {
 		t.Fatal("Include did not restore discovery and clear the override")
 	}
 	if data, err := os.ReadFile(filepath.Join(a, "mine")); err != nil || string(data) != "leave me alone" {

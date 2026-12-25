@@ -52,6 +52,9 @@ const (
 	ColorToolOperand
 	ColorActivityText // Supporting strip text, more distinct than muted metadata.
 	ColorRemoteHeaderBg
+	// ColorRemoteBarBg is the phone app bar of a shell on another computer:
+	// the bar's own surface with a clear tint of the second accent.
+	ColorRemoteBarBg
 	ColorStatusGit
 )
 
@@ -187,6 +190,7 @@ func (ts *TokenSet) Rebuild(th *theme.Theme) {
 		ColorToolOperand:        rendering.ThemeColorToCell(toolOperand),
 		ColorActivityText:       rendering.ThemeColorToCell(c.Muted).Blend(rendering.ThemeColorToCell(c.Fg), 0.3),
 		ColorRemoteHeaderBg:     rendering.ThemeColorToCell(c.Bg).Blend(rendering.ThemeColorToCell(c.Fg), 0.055),
+		ColorRemoteBarBg:        rendering.ThemeColorToCell(c.PopupBg).Blend(rendering.ThemeColorToCell(c.Accent2), 0.16),
 		ColorStatusGit:          rendering.ThemeColorToCell(c.StatusGit),
 	}
 }

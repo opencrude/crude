@@ -7,7 +7,7 @@ launch, access and execution obey the user-selected autonomy policy (Manual, Aut
 Review or YOLO), explicit denials, source trust and host/effect ceilings. Routes,
 protocol limits and manual workflows are in
 [capability workflows](../guides/capability-workflows.md); Settings presentation
-is in [settings design](settings-design.md#skills-and-mcp-store).
+is in [settings design](settings-design.md#skills-mcp-and-sources).
 
 ## Registration and binding
 
@@ -91,7 +91,7 @@ belongs to the next request and can wake an agent that is waiting.
 
 The old 32 MiB default for skill archives and the 60-second install deadline
 came from `530b56a5` (2026-10-03). They were implementation defaults, not a
-recorded user choice. **Acquisition → Optional limits** now leaves both off
+recorded user choice. **Installs → Limits** now leaves both off
 unless configured. The archive and extracted files are checked against an
 explicit size limit if one is set. A package runner's first download is not a
 skill archive. A local MCP launch has no implicit startup deadline; the user
@@ -107,12 +107,29 @@ protocol responses and bounded evidence still apply.
   `anthropic-skills`, pinned to the complete commit recorded in
   `types/capability`, `skills-directory` community search, and
   `official-mcp-registry`, including remote HTTP and pinned npm/PyPI packages.
-  Skills/MCP use readable store cards with inline Install/Manage, an explicit
-  Installed chip, live search over the shared progress rule and Source/Sort
-  choice lists, not administration tables.
+  A registry server without a title takes the last part of its registered name;
+  `PublisherName` shows the publisher's domain.
   All-source search interleaves ranked results; unsupported variants and partial
   source failures stay visible. Built-ins can be edited or disabled but not deleted; source
   trust never bypasses exact acquisition preview or call permissions.
+- Search results carry only what the source supplies. Skills Directory reports
+  installs. The official MCP registry reports an update date, not installs.
+  Settings can request `details` for **one** opened result from an unchanged
+  public preset. Only a public GitHub owner/repository identifier can select
+  the metadata, owner picture and README. Directory summaries come from the
+  public skills.sh listing; a pinned repository uses that revision's `SKILL.md`.
+  GitHub stars describe the repository, not a particular skill or server.
+  All these reads are bounded, use the normal network policy, follow no
+  redirects and never load a URL supplied by the Markdown. Custom sources
+  do not send repository names to GitHub. Missing details do not block
+  review. The information stays out of the installation candidate cache.
+- **Install** resolves a Skills Directory result to one commit. A matching
+  folder is only a hint: the pinned `SKILL.md` must declare the selected
+  skill. If the folder does not identify it, review streams the pinned
+  archive to find the definition. It does not extract files or install the
+  skill. Equally ranked definitions are ambiguous. A review of an archive
+  binds its digest; acquisition verifies it before publication. Requested
+  tools are shown for review and are not granted by installation.
 
 ## Built-in web connection
 
@@ -129,46 +146,72 @@ protocol responses and bounded evidence still apply.
 - Every search method starts at the same time under one 24-second operation
   deadline inside the ordinary MCP call: configured provider keys (Exa, Brave
   Search API, Tavily, SearXNG), the user's account search methods and the
-  keyless engines (Brave, DuckDuckGo, Startpage, Exa's public MCP). Crude waits
+  keyless engines (Brave, DuckDuckGo, Startpage, Exa's public MCP and Mwmbl).
+  All start concurrently. Crude waits
   for each configured method (keys and account methods) until it answers or
   the deadline passes, keeping free-engine results that arrive meanwhile. When
   every configured method has finished, still-running free engines get at most
   150 ms more if a usable result exists. Without configured methods, the
   keyless rule applies: return once enough unique destinations arrive, or
-  150 ms after the first partial answer. Every request is cancelled and joined
+  150 ms after the first partial answer. If only Mwmbl's smaller index has
+  matches, give the broader indexes up to one second to answer. They are
+  already running. A full answer ends that wait immediately, and a partial
+  one can shorten it but never extend it. Every request is cancelled and joined
   before the result returns; a stalled engine cannot hold useful results.
+  The HTML requests identify Crude and do not treat challenges as empty
+  results. Brave's link confirmations resolve in parallel on Brave, without
+  visiting the destinations. Mwmbl must match the query words and prefers an
+  exact title. Simple `site:` and `-site:` scopes apply to the host, its
+  subdomains and any path prefix before hits count toward the limit. Leave
+  complex Boolean syntax to the provider. No engine changes
+  the configured network policy or automatically tries a paid connection.
   Exa's public endpoint uses the shared MCP SDK rather than a second JSON/SSE
   parser.
 - Results merge by agreement with reciprocal rank fusion (k = 60) over each
-  method's deduplicated list (HTTP(S) only, host case and fragment ignored), so
-  a page that more methods found ranks above a single top hit. `(Sources: …)`
+  method's deduplicated list. Prefer broader indexes on a tie. Scoped searches
+  rank bare links without query evidence after more relevant hits. Count
+  HTTP(S) links only. Ignore host case, fragments and empty AMP markers for
+  identity. Prefer a returned HTTPS link to the same unported HTTP destination;
+  never fabricate a link. Preserve path case and other query parameters.
+  Show an identical excerpt once, retaining distinct URLs. `(Sources: …)`
   names the methods that answered, in completion order; `(Unavailable: …)`
-  names failed or late ones with their reasons. Total failure of every method
+  names failed or late ones. Total failure of every method
   is an error with the `web_search_outage` result code; a completed empty
   search is a normal "No results" answer. Generic MCP failure projection
   retains the actual cause for every connection, not a web-only exception.
 - **Application Settings → MCP → Web search and fetch → Search methods** lists
   account search methods (`capabilities.web_search_routes`, at most 8). Each
   method stores a generated ID, an account ID, a model ID when the protocol
-  needs one, and an Off flag; never a secret. Support is read only from the
-  account's protocol declaration (`ProtocolInfo.WebSearch`), never from a host
-  or vendor list: Ollama declares an account endpoint (`WebSearchPath`
+  needs one, and an Off flag; never a secret. The provider layer checks
+  support from the saved account and its protocol declaration
+  (`ProtocolInfo.WebSearch`). Ollama declares an account endpoint (`WebSearchPath`
   `web_search`, resolved against the account base like `DecisionPath`, no
   model); OpenAI Responses, Anthropic Messages and Gemini declare a hosted
-  search tool on the chat endpoint and need a model. Codex, Chat Completions
-  and OAuth accounts cannot search. A workspace cannot add, change or redirect
-  search methods; Workspace Settings shows them read-only.
-- An account method sends only the query and result limit in one stateless
-  POST (no retry, redirect, replay header, extras, transcript or files;
-  `store: false` where the protocol has it). Results come only from typed
-  search records (Ollama `results`, Responses `web_search_call.action.sources`,
-  Anthropic `web_search_tool_result`, Gemini `groundingMetadata`), never from
-  links in generated prose; a reply without search records is a failure, not
+  search tool on the chat endpoint and need a model. An OpenRouter account
+  (by preset identity or official API base) uses the `openrouter:web_search`
+  server tool on the saved base's `responses` endpoint. It needs a model but
+  does not depend on or change the account's chat protocol. Generic Chat
+  Completions and Codex do not declare search, and OAuth accounts cannot use
+  account search methods. The open account picker follows account changes
+  without replacing the draft or running a search. A removed selection stays
+  unavailable until you choose another account. A model list from an old
+  connection cannot populate its replacement.
+  A workspace cannot add, change or redirect search methods; Workspace Settings shows
+  them read-only.
+- An account method sends the query with bounded search settings in one
+  stateless POST (no retry, redirect, replay header, generic extras, transcript or files;
+  `store: false` where the protocol has it). OpenRouter search also applies
+  the account's provider routing limits to the chosen search model. Results
+  come only from typed search records (Ollama `results`, Responses
+  `web_search_call.action.sources`, OpenRouter `openrouter:web_search`
+  actions, Anthropic `web_search_tool_result`, Gemini `groundingMetadata`),
+  never from links in generated prose; a reply without search records is a failure, not
   an empty success, because some gateways accept a search tool and do not
   search. Charges can apply. **Test** runs one search with a fixed query and
   saves nothing. The latest outcome of each method (working, sources, latency
-  or a short reason) is kept in memory per account and model and shown in the
-  list; caller cancellation records nothing. Saves and observation never start
+  or a short reason) is kept in memory per account and model. OpenRouter
+  observations also follow the effective provider rule for that model.
+  Caller cancellation records nothing. Saves and observation never start
   a search. Built-in and session/tool disable still apply. Only a total outage
   offers a row link to **Search methods**; empty, cancelled, denied and
   disabled calls do not.
@@ -215,8 +258,8 @@ protocol responses and bounded evidence still apply.
   return path `/callback` on `127.0.0.1` with an ephemeral port. If the server
   does not advertise metadata support, Crude can use dynamic registration when
   the server supports it.
-- For a registered client that needs a secret, set **OAuth issuer URL** and use
-  `secret:NAME` in **Secret reference**. Store the value in the
+- For a registered client that needs a secret, set **Issuer address** and enter
+  `secret:NAME` in **Client secret**. Store the value in the
   existing application secret store; do not put it in a resource header.
   Settings only shows that the reference is stored. An unchanged reference
   cannot follow an issuer or client-ID edit in the editor. The SDK checks the
@@ -253,6 +296,15 @@ protocol responses and bounded evidence still apply.
 - Skills/MCP settings deep-links retain the Settings frame and explicitly mark
   its Host layout. Async capability results target the owning Model directly,
   not the focused text control, which can consume unrelated custom events.
+- The agent header counts loaded skills for this agent. Click the count for
+  session switches. **Agent Controls** offers both the skills and MCP server
+  switches. The `@` count beside **Workspace** shows live MCP connections,
+  even while editing a file. It excludes cached connections and pending sign-ins.
+  Click it to open **Workspace → Tools**. This page shows connections
+  across the workspace and each loaded skill with its owning agent. Choose an
+  entry for its Settings controls, including **Disconnect** on a live server.
+  Turning a session switch off does not disconnect another session's server
+  or remove instructions already delivered in a conversation.
 - `/skills` and `/mcps` open separate Skills / MCP servers views (no tabs) of
   the session capability modal: quick, temporary per-session control. A padded
   body heading names the view and session (no border title), search, a one-column list of

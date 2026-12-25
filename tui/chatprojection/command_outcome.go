@@ -16,7 +16,8 @@ func isCommandOutcome(msg *conversation.ChatMessage) bool {
 	return msg != nil && msg.Collaboration != nil && msg.Collaboration.Kind == "command_outcome"
 }
 
-func renderCommandOutcome(msg conversation.ChatMessage, ctx renderContext) messageLines {
+// commandOutcomeTitle names how a background command ended, and its status.
+func commandOutcomeTitle(msg conversation.ChatMessage) (tools.ToolTitle, string) {
 	title := tools.ToolTitle{Action: "Background command update"}
 	status := conversation.ToolStatusSuccess
 	info := msg.Collaboration.Command
@@ -53,6 +54,12 @@ func renderCommandOutcome(msg conversation.ChatMessage, ctx renderContext) messa
 			title.Metadata = strings.TrimSpace(title.Metadata + " " + rendering.FormatDuration(info.Duration))
 		}
 	}
+	return title, status
+}
+
+func renderCommandOutcome(msg conversation.ChatMessage, ctx renderContext) messageLines {
+	title, status := commandOutcomeTitle(msg)
+	info := msg.Collaboration.Command
 	header := paintToolTitle(title, status, false, true, ctx.spinFrame, "")
 	glyph := " ▸"
 	if ctx.disclosure == DisclosureExpanded {
@@ -69,6 +76,7 @@ func renderCommandOutcome(msg conversation.ChatMessage, ctx renderContext) messa
 		out.lines = append(out.lines, line.PlainText())
 		out.native = append(out.native, line)
 	}
+	out.titleRows = len(out.native)
 	if ctx.disclosure != DisclosureExpanded {
 		return out
 	}

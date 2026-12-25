@@ -144,8 +144,15 @@ func (c *Client) SubscribeTerminal(ctx context.Context, workspaceID, id string, 
 func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id string, handle func(terminalruntime.Projection, error) error) *TerminalSubscription {
 	ctx, cancel := context.WithCancel(ctx)
 	sub := &TerminalSubscription{viewport: terminalvt.RowRequest{Start: -1}, display: 16 * time.Millisecond, wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
-	c.wg.Go(func() {
+	if c.admitStream() != nil {
+		cancel()
+		close(sub.done)
+		return sub
+	}
+	go func() {
+		defer c.wg.Done()
 		defer close(sub.done)
+		defer cancel()
 		grid := &TerminalGrid{}
 		for {
 			conn, err := c.current(ctx)
@@ -154,10 +161,12 @@ func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id s
 			}
 			s, err := conn.OpenStream(ctx, corewire.ClassInteractive)
 			if err != nil {
-				if carrierLost(conn) {
+				if carrierLost(ctx, conn) {
 					continue
 				}
-				_ = handle(terminalruntime.Projection{}, err)
+				if ctx.Err() == nil {
+					_ = handle(terminalruntime.Projection{}, err)
+				}
 				return
 			}
 			rejected := false
@@ -240,12 +249,14 @@ func (c *Client) SubscribeTerminalApplied(ctx context.Context, workspaceID, id s
 				return
 			default:
 			}
-			if !carrierLost(conn) {
-				_ = handle(terminalruntime.Projection{}, err)
+			if !carrierLost(ctx, conn) {
+				if ctx.Err() == nil {
+					_ = handle(terminalruntime.Projection{}, err)
+				}
 				return
 			}
 		}
-	})
+	}()
 	return sub
 }
 
@@ -337,8 +348,16 @@ func (s *TerminalInputStream) Close()  { s.Cancel(); <-s.done }
 func (c *Client) OpenTerminalInput(ctx context.Context, workspaceID, id string, failed func(error)) *TerminalInputStream {
 	ctx, cancel := context.WithCancel(ctx)
 	s := &TerminalInputStream{wake: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
-	c.wg.Go(func() {
+	if err := c.admitStream(); err != nil {
+		s.err = err
+		cancel()
+		close(s.done)
+		return s
+	}
+	go func() {
+		defer c.wg.Done()
 		defer close(s.done)
+		defer cancel()
 		err := c.runTerminalInput(ctx, workspaceID, id, s, failed)
 		if err == nil {
 			err = ErrClosed
@@ -349,7 +368,7 @@ func (c *Client) OpenTerminalInput(ctx context.Context, workspaceID, id string, 
 		if ctx.Err() == nil && failed != nil {
 			failed(err)
 		}
-	})
+	}()
 	return s
 }
 
@@ -364,7 +383,7 @@ func (c *Client) runTerminalInput(ctx context.Context, workspaceID, id string, i
 		}
 		s, err := conn.OpenStream(ctx, corewire.ClassInput)
 		if err != nil {
-			if carrierLost(conn) {
+			if carrierLost(ctx, conn) {
 				continue
 			}
 			return err
@@ -433,7 +452,7 @@ func (c *Client) runTerminalInput(ctx context.Context, workspaceID, id string, i
 				batch = batch[:0]
 			}
 		}()
-		if ctx.Err() != nil || !carrierLost(conn) {
+		if !carrierLost(ctx, conn) {
 			return err
 		}
 	}

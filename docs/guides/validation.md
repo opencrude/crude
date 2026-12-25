@@ -53,7 +53,7 @@ The Git review and Local History journeys verify that multi-file previews
 open with just file headers and that keyboard and pointer bulk controls reveal
 or hide hunks. Local History also checks that a new point starts folded.
 The connected Changes journey verifies that checking does not change the Git
-index and that Stage selected and Unstage selected affect only checked files.
+index and that Stage and Unstage affect only checked files.
 Windows Conventions also runs the multi-worktree Changes, Add account,
 Settings Find, Stop, Windows console decoder, checked file replacement and
 notebook regressions. Use `go -C third_party/ultraviolet test -run '^$'
@@ -141,8 +141,8 @@ Locally:
 ```bash
 . scripts/libghostty_env.sh          # once per shell; libghostty-vt for terminals
 go install golang.org/x/tools/gopls@v0.22.0 # Linux diagnostic reader fixture; put gopls on PATH
-# A Go version manager (goenv) can put its own newer gopls first while tests
-# run. Then point the visual fixtures at the pinned binary instead:
+# CI uses v0.22.0. The inlay and navigation fixtures also accept v0.24.0.
+# If your Go version manager selects a different release, set:
 # export CRUDE_LSP_VISUAL_GOPLS=/path/to/gopls-v0.22.0
 go run ./tools/wiregen -check      # nonmutating source-cohort freshness
 go build ./...
@@ -178,6 +178,9 @@ regex filters, result scroll reset, SVG zoom and Fit, Git change
 loading and performance inspection paging. Timed SVG tab and hover journeys
 initialize the shared WebAssembly compiler before starting the event pump
 in both modes. Compilation alone can take over 20 seconds under `-race`.
+The connected agent-on-PDF test also compiles the Typst and SVG engines
+before the timed exchange. It still opens the document, draws the answer
+and checks the actual pictures sent to the model during the test.
 The image tests and the [native capture](windows-visual-capture.md#native-image-acceptance)
 start cold. No drawing or picture cache is reused by the journeys.
 
@@ -251,6 +254,7 @@ servers are skipped and named. Compare the printed times with the table in
 ### Remote access and account setup
 
 Run `TestRemotePairingPage`, `TestRemotePairingControlsAndClock`,
+`TestIncomingPairingRequestDoesNotInheritCopyFocus`,
 `TestRemoteAccessCatalogKeyboardAndCertificateSelection`,
 `TestRemoteCertificatePickerReturnsToOwner`, `TestRemoteAccessPairingJourney`, `TestRemoteAccessListenChoicesKeepCustomPort`
 and `TestAccountWizardLabConnections`. For a disposable host, compile the
@@ -261,6 +265,7 @@ in the footer. Check that the countdown advances without input and the QR code
 encodes the complete link, including the host pin. Go back, resume, and check
 that the same deadline applies. The four host emoji follow the grouped identity.
 F1 again supplies a device request. Check the emoji and both decision buttons.
+Wait a second and press Enter. **Details** must open without deciding the request.
 F2 opens Accounts, F3 starts Add account, and F9 exits. Repeat on a short grid:
 the full pairing link must remain available when the code does not fit.
 On Linux, `TestSystemCertificateNSS` accepts `CRUDE_TEST_NSS_HOME` pointing
@@ -560,7 +565,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 scripts/startup_acceptance.py \
 
 Use a new output directory for each run.
 The script uses private short profiles, a private tmux socket, and a loopback catalog.
-It checks first use, reminder suppression, path errors, malformed configuration, and exact-process crash recovery.
+It checks first use, both steps of Add account and cancellation, reminder
+suppression, path errors, malformed configuration, and exact-process crash
+recovery. Folder navigation must paint the breadcrumb and the expected
+folder listing. The typed path alone is not proof of navigation.
 It retains evidence and stops its owned processes, including after failure.
 It sends no inference request and uses no external credentials.
 Its text captures do not replace sequential native visual captures.
@@ -667,7 +675,8 @@ over stdin. Never pass a real URL or token to the test.
 
 Build the real binary and run `scripts/test_markdown_copy.sh /path/to/crude
 /path/to/new-evidence-directory`. It uses Xvfb, Openbox, Alacritty, xclip and
-`tuishot.sh` to open a disposable Markdown file at 160×40 and 80×24. Each run
+`tuishot.sh` to open a disposable Markdown file at 160×40 and 80×24. It waits
+for Crude to publish that workspace's terminal title before sending input. Each run
 checks that mouse release leaves the real clipboard alone. Ctrl+C copies an
 overflowing Bash command. The right-click **Copy selection** item copies a
 backward-selected Python block with literal tabs, trailing spaces and Unicode.
@@ -1005,7 +1014,7 @@ attachment identity with a cold reopen. Neither fixture uses an external model.
 
 `TestFollowupVisualAcceptance` uses `CRUDE_VISUAL_FOLLOWUP=questions`,
 `answers`, `thinking`, `thinking-raw`, `details` or `agents` with a compiled
-viewmodel test binary. Run sequential `scripts/tuishot.ps1` captures at 160×40
+viewmodel test binary. Run sequential `scripts/tuishot.sh` (Linux) or `scripts/tuishot.ps1` (Windows) captures at 160×40
 and 80×24, with `CRUDE_FOLLOWUP_PROOF` set to a new result path and
 `CRUDE_CAPTURE_EVIDENCE` to `<result>.ready`. F4 observes the last presented
 frame without calling View and writes the exact line `READY phase=N` (the
@@ -1014,8 +1023,8 @@ F2 simulates an outside question-answer update. The answers mode includes a
 long question and answer, shown bounded until opened. In both thinking modes,
 first observe the grid, then capture again with `drag:` from the reported
 `from` cell (**Paragraph 39**) to the `to` cell (the end of **selectable
-tokens**): the fixture appends text during the native held motion. In `thinking` press
-Ctrl+C after release (`thinking-raw` still copies on release). The fixture
+tokens**): the fixture appends text during the native held motion. In both modes press
+Ctrl+C after release. Releasing alone must not write the clipboard. The fixture
 checks the thought text between the endpoints, with its blank line and no rail. In agents mode, open **Workspace → Agents** and scroll to **Previous agents**. In details mode, check the last agent’s activity. F9 exits; require
 `failures=[]` and clean exit independently of the screenshots. These local
 fixtures use no hosted model and do not open synthetic attachments.
@@ -1241,7 +1250,8 @@ and private draft, and inspect the screenshots at 160x40 and 80x24. A capture
 script's exit alone does not establish that the fixture assertions passed.
 
 Read-only inlay hints use `TestInlayVisualHeadless` with installed gopls
-v0.22.0 (`visualGoplsVersion`) and explicit generic `gopls.hints` fixture
+v0.22.0 or v0.24.0 (`qualifiedVisualGopls`, also used for navigation)
+and explicit generic `gopls.hints` fixture
 settings. The test independently checks
 three literal labels and UTF-16/source-byte anchors, the original provider
 response, actual painted cells, source caret/pointer placement, view-local
@@ -1542,7 +1552,13 @@ exclude and report mixed/ambiguous tags. This establishes observed frame identit
 at the sampled bands, not atomicity or independent equality of every source pixel.
 
 The opt-in `scripts/terminal_native_gate.py` uses a separate core process, a
-real shell App/Program and a 200×50 PTY. Its strace correlation measures key
+real shell App/Program and a 200×50 PTY. The disposable folder stays
+restricted. The fixture keeps the trust dialog out of the input path and
+requires terminal keyboard focus before measurement. The raw child prepares
+one repeating cycle of 256 full-color redraws before entering the alternate
+screen. `--self-test` verifies the original byte sequence. The 60 Hz check
+counts only complete writes in the measurement window, not prepared frames.
+Its strace correlation measures key
 enqueue to a successful PTY-master write; shell runtime metrics exclude the
 core's GC. In-kernel seccomp filtering traces only writes, avoiding ptrace stops
 on unrelated reads/futexes; write tracing overhead remains included and every

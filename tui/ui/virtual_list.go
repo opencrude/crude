@@ -353,7 +353,9 @@ func (v *VirtualList) Measure(_ LayoutContext, cs Constraints) Size {
 
 // Layout resizes the viewport and applies the list's scroll anchor.
 func (v *VirtualList) Layout(ctx LayoutContext, r Rect) {
-	v.compact = ctx.Compact
+	// A narrow keyboard grid gets a row menu column; a finger long-presses
+	// a row for its menu instead.
+	v.compact = ctx.Compact && !ctx.Touch
 	v.SetBounds(r)
 	v.scroll.SetViewport(r.H)
 	if v.selectionAnchorsScroll && v.revealSelection {
@@ -596,12 +598,11 @@ func (v *VirtualList) handleRow(ctx EventContext, evt Event) EventResult {
 			}
 		}
 	case EventMouseWheel:
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			v.scroll.ScrollBy(-3)
+		delta := evt.WheelDelta()
+		v.scroll.ScrollBy(delta)
+		if delta < 0 {
 			v.scroll.SetAutoScroll(false)
-		case tea.MouseWheelDown:
-			v.scroll.ScrollBy(3)
+		} else if delta > 0 {
 			_ = v.scroll.ShouldAutoScroll()
 		}
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}

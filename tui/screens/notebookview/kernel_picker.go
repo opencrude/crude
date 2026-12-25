@@ -28,6 +28,10 @@ type KernelAction struct {
 // SetKernelActionHandler connects the picker to the shell's prompt and Errand owners.
 func (s *Screen) SetKernelActionHandler(fn func(KernelAction)) { s.configure = fn }
 
+// SetRestartHandler connects the restart of a kernel to the shell's dialog. It
+// must call restart on the UI goroutine when the person agrees.
+func (s *Screen) SetRestartHandler(fn func(runAll bool, restart func())) { s.confirmRestart = fn }
+
 type catalogMsg struct {
 	id    ui.ComponentID
 	epoch uint64
@@ -117,7 +121,6 @@ func (s *Screen) openChooser() ui.EventResult {
 	if s.kernels == nil {
 		return ui.EventResult{Handled: true}
 	}
-	s.closeCommands()
 	s.leaveEdit()
 	s.chooserOpen = true
 	if s.kernel.id == "" && s.k.discovered && !s.k.starting && !s.k.refreshing {

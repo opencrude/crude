@@ -41,7 +41,7 @@ func TestCurrentSchemaReopenPreservesAgentSettings(t *testing.T) {
 		}
 	}
 	retention := 32000
-	want["default"] = AgentSettingOverride{AccountID: "work", SkillModes: map[string]string{"team:review": "manual"}, ContextRetentionTokens: &retention}
+	want["default"] = AgentSettingOverride{AccountID: "work", PersistentFor: "work\x00model", ThinkingEffort: "high", SkillModes: map[string]string{"team:review": "manual"}, ContextRetentionTokens: &retention}
 	if err := SaveAgentSettingOverrides(db, "existing", want); err != nil {
 		t.Fatal(err)
 	}

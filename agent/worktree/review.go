@@ -44,6 +44,15 @@ func (s *Service) review(ctx context.Context, id string) (PlanDelta, error) {
 	if !ok || c.Removed || !c.Ready {
 		return PlanDelta{}, errors.New("execution context unavailable or preparation incomplete")
 	}
+	c, err := s.loaded(c)
+	if err != nil {
+		return PlanDelta{}, err
+	}
+	return s.reviewLoaded(ctx, c)
+}
+
+// reviewLoaded reviews a ready context that has its baseline.
+func (s *Service) reviewLoaded(ctx context.Context, c Context) (PlanDelta, error) {
 	if err := s.verifyCheckout(ctx, c); err != nil {
 		return PlanDelta{}, err
 	}
@@ -149,6 +158,10 @@ func (s *Service) reviewDiscard(ctx context.Context, id string) (PlanDelta, erro
 	if !ok || c.Removed {
 		return PlanDelta{}, errors.New("execution context unavailable")
 	}
+	c, err := s.loaded(c)
+	if err != nil {
+		return PlanDelta{}, err
+	}
 	if !c.Ready {
 		files, err := s.preparationRemnants(ctx, c)
 		if err != nil {
@@ -165,7 +178,7 @@ func (s *Service) reviewDiscard(ctx context.Context, id string) (PlanDelta, erro
 		plan.DiscardDigest = hash(data)
 		return plan, nil
 	}
-	plan, err := s.review(ctx, id)
+	plan, err := s.reviewLoaded(ctx, c)
 	if err != nil {
 		return plan, err
 	}
@@ -243,7 +256,14 @@ func (s *Service) ValidateDestination(ctx context.Context, plan PlanDelta, docum
 	if c.Investigation != nil {
 		return ErrInvestigationIntegration
 	}
-	current, err := s.review(ctx, c.ID)
+	if c.Removed || !c.Ready {
+		return errors.New("execution context unavailable or preparation incomplete")
+	}
+	c, err := s.loaded(c)
+	if err != nil {
+		return err
+	}
+	current, err := s.reviewLoaded(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -476,6 +496,9 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		return errors.New("context owner mismatch")
 	}
 	if c.Removed {
+		if c.Investigation == nil {
+			return s.dropArchivedFiles(c.ID) // a stop can leave them behind
+		}
 		return nil
 	}
 	if c.Investigation != nil && (option.Check == nil || !option.Discard) {
@@ -555,8 +578,12 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		if c.Integration == nil && !option.Discard && len(plan.Changes) != 0 {
 			return errors.New("git dirty or ignored bytes retained")
 		}
-		include := make([]string, 0, len(c.Baseline))
-		for p := range c.Baseline {
+		full, err := s.loaded(c)
+		if err != nil {
+			return err
+		}
+		include := make([]string, 0, len(full.Baseline))
+		for p := range full.Baseline {
 			include = append(include, p)
 		}
 		ignored, err := s.git(ctx, c.Root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
@@ -573,21 +600,6 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		}
 		if err = s.saveArchive(&c, archived); err != nil {
 			return err
-		}
-		if c.Investigation == nil {
-			// Ordinary executions keep their existing inline archive format.
-			// Plan investigations verify the separate file in saveArchive.
-			data, err := os.ReadFile(s.manifestPath(c.ID))
-			if err != nil {
-				return err
-			}
-			var verify Context
-			if err = json.Unmarshal(data, &verify); err != nil {
-				return err
-			}
-			if !equalArchive(verify.ArchivedResult, archived) || !equalArchive(verify.Baseline, c.Baseline) {
-				return errors.New("archive verification failed")
-			}
 		}
 		if len(status) > 0 {
 			archivePaths := make([]string, 0, len(archived))

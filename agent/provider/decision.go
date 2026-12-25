@@ -81,6 +81,7 @@ func (p *Provider) Decide(ctx context.Context, state string, questions map[strin
 	if err != nil {
 		return nil, err
 	}
+	defer c.CloseIdleConnections()
 	path := c.proto.Info().DecisionPath
 	codec, typed := c.proto.(DecisionCodec)
 	if path == "" || !typed {
@@ -94,6 +95,9 @@ func (p *Provider) Decide(ctx context.Context, state string, questions map[strin
 			return nil, fmt.Errorf("account has unsupported decision request fields")
 		}
 		wire[key] = v
+	}
+	if err := p.applyOpenRouter(p.Model, wire); err != nil {
+		return nil, err
 	}
 	body, err := json.Marshal(wire)
 	if err != nil {
@@ -179,6 +183,7 @@ func (p *Provider) ScoreChatRelevance(ctx context.Context, system, state string,
 	if err != nil {
 		return nil, err
 	}
+	defer c.CloseIdleConnections()
 	hc := *c.hc
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.hc = &hc
@@ -280,13 +285,14 @@ func (p *Provider) ResolveModelType(ctx context.Context, choice string) (string,
 	if p == nil || p.Model == "" {
 		return "", fmt.Errorf("invalid model")
 	}
-	if p.IsExternalAgent() {
+	if !p.HasModelAPI() {
 		return ModelTypeChat, nil
 	}
 	c, err := p.Client(WithMaxAttempts(1))
 	if err != nil {
 		return "", err
 	}
+	defer c.CloseIdleConnections()
 	if info := c.proto.Info(); info.DecisionPath == "" || !info.ListsDecisionModels {
 		return ModelTypeChat, nil
 	}

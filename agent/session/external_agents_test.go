@@ -8,29 +8,21 @@ import (
 
 	"crude/agent/harness"
 	"crude/agent/provider"
-	"crude/agent/turnloop"
+	"crude/agent/sessionimport"
 	"crude/internal/providersim"
 )
 
-// importedConversation is an agent session as a recording turn makes it.
-func importedConversation(account *provider.Provider) []provider.ChatMessage {
-	first := provider.NewTextMessage("user", "remember the word fern")
-	first.Origin = provider.OriginHuman
-	first.InternalID = "imported-user-1"
-	turn := turnloop.NewRecordingTurn(&turnloop.Agent{Provider: account, Model: "agent-model"})
-	turn.Thinking("Look first.")
-	turn.Tool("read-1", turnloop.ExternalToolCall{Kind: "read", Title: "Read notes.txt", Paths: []string{"/notes.txt"}})
-	turn.FinishTool("read-1", turnloop.ExternalToolResult{Content: "fern"})
-	turn.Text("I will remember fern.")
-	reply := turn.Close()
-	second := provider.NewTextMessage("user", "thanks")
-	second.Origin = provider.OriginHuman
-	second.InternalID = "imported-user-2"
-	end := turnloop.NewRecordingTurn(nil)
-	end.Text("You are welcome.")
-	messages := append([]provider.ChatMessage{first}, reply...)
-	messages = append(messages, second)
-	return append(messages, end.Close()...)
+// importedConversation is an agent session as the ACP replay recorder
+// makes it.
+func importedConversation() *sessionimport.Session {
+	return &sessionimport.Session{Source: "acp:codex-acp", SourceName: "Codex", ID: "past-1", Messages: []sessionimport.Message{
+		{Role: sessionimport.RoleUser, Parts: []sessionimport.Part{{Kind: sessionimport.PartText, Text: "remember the word fern"}}},
+		{Role: sessionimport.RoleAssistant, Parts: []sessionimport.Part{{Kind: sessionimport.PartThinking, Text: "Look first."}, {Kind: sessionimport.PartToolCall, ToolID: "read-1", ToolName: "read", Name: "Read notes.txt"}}},
+		{Role: sessionimport.RoleTool, Parts: []sessionimport.Part{{Kind: sessionimport.PartToolResult, ToolID: "read-1", ToolName: "read", Text: "fern"}}},
+		{Role: sessionimport.RoleAssistant, Parts: []sessionimport.Part{{Kind: sessionimport.PartText, Text: "I will remember fern."}}},
+		{Role: sessionimport.RoleUser, Parts: []sessionimport.Part{{Kind: sessionimport.PartText, Text: "thanks"}}},
+		{Role: sessionimport.RoleAssistant, Parts: []sessionimport.Part{{Kind: sessionimport.PartText, Text: "You are welcome."}}},
+	}}
 }
 
 // An imported conversation is the saved transcript of a new session: it
@@ -44,32 +36,19 @@ func TestImportedConversationIsTheSessionTranscript(t *testing.T) {
 	})
 	home, dir := t.TempDir(), t.TempDir()
 	cfg := mediaAttributionConfig(server.BaseURL(providersim.Chat), "import-model", "openai")
-	created, err := NewWithSessionDir("", cfg, home, dir)
+	record := importedConversation()
+	id, err := ImportHistory(t.Context(), cfg, home, dir, t.TempDir(), record, HistoryDigest(record), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	account := &provider.Provider{ID: "agent", AccountID: "agent-account"}
-	messages := importedConversation(account)
-	if err := created.appendImported(messages, account, "agent-model"); err != nil {
-		t.Fatal(err)
-	}
-	if err := created.appendImported(messages, account, "agent-model"); err == nil {
-		t.Fatal("a session with messages took a second import")
-	}
-	id := created.SessionID()
-	created.Close()
-	if created.Pruned() {
-		t.Fatal("the imported session was removed as empty")
-	}
-
 	resumed, err := ResumeSessionWithDir(filepath.Join(dir, id+".db"), cfg, home, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(resumed.Close)
 	rows := resumed.MessagesWithMeta()
-	if len(rows) != len(messages) {
-		t.Fatalf("reopened %d rows, want %d", len(rows), len(messages))
+	if len(rows) != 6 {
+		t.Fatalf("reopened %d rows, want 6", len(rows))
 	}
 	var roles []string
 	for _, row := range rows {
@@ -89,8 +68,8 @@ func TestImportedConversationIsTheSessionTranscript(t *testing.T) {
 	if tool.ToolName != "acp_read" || tool.ToolStatus != "success" || tool.Content != "fern" {
 		t.Fatalf("tool row %+v", tool)
 	}
-	if rows[1].Meta.AccountID != "agent-account" || rows[1].Meta.ModelID != "agent-model" {
-		t.Fatalf("reply attribution %+v", rows[1].Meta)
+	if rows[1].Meta.AccountID != "" || rows[1].Meta.ModelID != "" {
+		t.Fatalf("ACP names no model and Crude bills no account; reply attribution %+v", rows[1].Meta)
 	}
 
 	resumed.SetWorkDir(t.TempDir())

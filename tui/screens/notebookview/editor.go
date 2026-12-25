@@ -41,7 +41,7 @@ func (e *cellEditor) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 	default:
 		if evt.Kind == ui.EventMouseWheel && e.doc.ScrollModel().MaxOffset() == 0 {
-			return s.wheel(evt.MouseWheel)
+			return s.wheel(evt)
 		}
 		result = e.Screen.Handle(ctx, evt)
 	}
@@ -143,7 +143,7 @@ func (s *Screen) enterEdit(click *clickPoint) ui.EventResult {
 	if c == nil {
 		return ui.EventResult{Handled: true}
 	}
-	s.pending, s.confirm = "", false
+	s.pending = ""
 	s.mode, s.editKey = editMode, c.Key()
 	s.syncLanguage()
 	s.editor = s.sourceFor(c)

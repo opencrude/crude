@@ -204,11 +204,14 @@ func (s *Session) reconcileRootRecoveryLocked(run *recoveryRunState) error {
 		}
 	}
 	archive := run.archive
+	controls, err := s.unsealedLocked(controls)
+	if err != nil {
+		return err
+	}
 	if len(controls) > 0 {
 		// The archive and active context can have different shapes (compaction),
 		// and transcript metadata is not a full provider-message projection. Adopt
 		// only the immutable controls; do not reproject the rest of the archive.
-		var err error
 		archive, err = retainCommittedArchiveMessages(archive, controls)
 		if err != nil {
 			return err

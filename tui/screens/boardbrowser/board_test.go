@@ -12,12 +12,19 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/workspace"
 )
 
 func TestDockLayoutAndInteraction(t *testing.T) {
 	screen := New(theme.DefaultDark())
 	screen.SetDockHeaderInset(9)
 	host := ui.NewHost(theme.DefaultDark(), screen)
+	host.Resize(100, 18)
+	host.Layout()
+	if got := screen.filter.Bounds(); got.W != 100 || len(screen.actionSpecs) != 0 {
+		t.Fatalf("a Board with nothing to do has buttons beside its search field: %#v", got)
+	}
+	screen.Apply(screen.sequence, workspace.BoardSnapshot{Page: collaboration.Page{Snapshot: 2, HasMore: true}}, nil)
 	for _, width := range []int{1, 8, 24, 100} {
 		for _, height := range []int{1, 3, 9, 18} {
 			t.Run(fmt.Sprintf("%dx%d", width, height), func(t *testing.T) {
@@ -64,8 +71,8 @@ func TestDockLayoutAndInteraction(t *testing.T) {
 		t.Fatal("board baseline uses popup fill instead of the dock surface")
 	}
 	result := host.Handle(tea.MouseClickMsg{X: screen.bar.Bounds().X + 3, Y: screen.bar.Bounds().Y, Button: tea.MouseLeft})
-	if !result.Handled || result.Action == nil || result.Action.ID != "board.refresh" {
-		t.Fatalf("board action click did not request refresh: %#v", result)
+	if !result.Handled || result.Action == nil || result.Action.ID != "board.next" {
+		t.Fatalf("board action click did not request the next page: %#v", result)
 	}
 	host.Focus(screen.filter.ID())
 	host.Handle(tea.KeyPressMsg{Code: 'q', Text: "q"})

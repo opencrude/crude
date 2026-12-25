@@ -165,7 +165,7 @@ func menuRow(ctx PaintContext, cursor, hover int) int {
 }
 
 func (t *Table) gutters() RowGutters {
-	if t.context == "" || t.Bounds().W < 14 {
+	if t.context == "" || t.phone || t.Bounds().W < 14 {
 		return RowGutters{}
 	}
 	if t.markStyle != RowChecks {
@@ -209,7 +209,7 @@ func (g RowGutters) Paint(buf *surface.CellBuffer, tokens *TokenSet, x, y, width
 	}
 }
 func (t *Table) groupEvent(ctx EventContext, evt Event) (EventResult, bool) {
-	if t.showHeader && evt.Kind == EventMouseClick && ctx.LocalY == 0 {
+	if t.showHeader && !t.phone && evt.Kind == EventMouseClick && ctx.LocalY == 0 {
 		if t.markStyle == RowChecks && t.gutters().Left > 0 && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalX >= 0 && ctx.LocalX < CheckboxWidth {
 			if t.marks.Count() == len(t.rows) {
 				t.marks.Clear()
@@ -372,7 +372,7 @@ func (l *List) SelectionItems(id string) []ContextMenuItem {
 
 // SelectionItems offers select-all and clear for a table's current results.
 func (t *Table) SelectionItems(id string) []ContextMenuItem {
-	if t.markStyle != RowChecks {
+	if t.markStyle != RowChecks || t.phone {
 		return t.marks.Menu(id, t.MarkAll)
 	}
 	return selectionItems(&t.marks, t.MarkAll)

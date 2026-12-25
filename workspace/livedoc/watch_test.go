@@ -11,6 +11,75 @@ import (
 	"crude/workspace/document"
 )
 
+func TestDocumentWatchCloseWithUnreadTopic(t *testing.T) {
+	s, snap, owner, peer := documentFixture(t, "original")
+	wake, release, err := s.SubscribeDocument(peer, snap.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	edit := documentEdit(t, s, owner, snap.ID, "type", snap.Revision, 0, 0, "new ")
+	documentEdit(t, s, owner, snap.ID, "again", edit.Revision, 0, 0, "more ")
+	if len(wake) != 1 {
+		t.Fatal("subscriber did not retain a single conflated wake")
+	}
+	documentText(t, s, snap.ID, "more new original")
+	closed := make(chan struct{})
+	go func() { s.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("shutdown waited for an unread document topic")
+	}
+}
+
+func TestDocumentWatchTruncateThenRewriteIsOneEdit(t *testing.T) {
+	s, snap, owner, _ := documentFixture(t, "alpha\nbeta\ngamma\n")
+	// Deliver the two file-system observations deterministically, even
+	// when the native watcher coalesces them into one event.
+	s.watch.close()
+	pending := make(map[string]pendingTruncation)
+	if err := os.Truncate(snap.Path, 0); err != nil {
+		t.Fatal(err)
+	}
+	s.reconcilePath(snap.Path, pending)
+	if current := documentText(t, s, snap.ID, string(snap.Text)); current.Revision != snap.Revision {
+		t.Fatal("an intermediate truncate reached the document journal")
+	}
+	if err := os.WriteFile(snap.Path, []byte("alpha\nBETA\ngamma\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.reconcilePath(snap.Path, pending)
+	got, err := s.Sync(owner, snap.ID, snap.Revision)
+	if err != nil || len(pending) != 0 || len(got.Changes) != 1 || !slices.Equal(got.Changes[0].Edits, []document.Edit{{Start: 6, End: 10, Text: "BETA"}}) {
+		t.Fatalf("rewrite lost its minimal edit: %+v %v", got, err)
+	}
+}
+
+func TestDocumentWatchAcceptsAnEmptyFile(t *testing.T) {
+	s, snap, _, _ := documentFixture(t, "before")
+	if err := os.Truncate(snap.Path, 0); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		current, err := s.Snapshot(snap.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(current.Text) == 0 {
+			if current.Dirty || current.Conflict || current.Removed || current.Revision != snap.Revision+1 {
+				t.Fatalf("empty file was not a clean edit: %+v", current)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a lasting empty file was ignored")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestDocumentWatchCleanAtomicReplacementDirtyConflictAndJoin(t *testing.T) {
 	s, snap, a, _ := documentFixture(t, "original")
 	tmp := filepath.Join(filepath.Dir(snap.Path), "replacement")

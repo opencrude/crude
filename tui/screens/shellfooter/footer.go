@@ -20,6 +20,8 @@ type Segment struct {
 	Text string
 	// Icon is painted before the label but is not part of the destination name.
 	Icon string
+	// Indicator holds the digits of a count. Text names the full action.
+	Indicator string
 	// Compact is a complete action label for a rail too narrow for Text.
 	// Detail is the unabridged text that action opens.
 	Compact, Detail string
@@ -48,6 +50,8 @@ type Projection struct {
 	// replaces the guidance of Left: a finger has no shortcut keys.
 	Dock  []Segment
 	Phone bool // touch strip, without the desktop divider
+	// Rail stands the phone's Dock at the left edge, top to bottom.
+	Rail bool
 	// ReserveGuidance keeps the right strip from moving when a view's
 	// live status changes length.
 	ReserveGuidance bool
@@ -98,7 +102,7 @@ func (s *Screen) Children() []ui.Component { return s.actions.Children() }
 func (s *Screen) SetProjection(projection Projection) bool {
 	changed := !slices.Equal(s.projection.Left, projection.Left) || !slices.Equal(s.projection.Right, projection.Right) ||
 		!slices.Equal(s.projection.Dock, projection.Dock) ||
-		s.projection.ReserveGuidance != projection.ReserveGuidance || s.projection.Progress != projection.Progress || s.projection.Phone != projection.Phone
+		s.projection.ReserveGuidance != projection.ReserveGuidance || s.projection.Progress != projection.Progress || s.projection.Phone != projection.Phone || s.projection.Rail != projection.Rail
 	s.layoutDirty = s.layoutDirty || changed
 	s.projection = projection
 	s.progress.SetActive(projection.Progress)
@@ -205,7 +209,7 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 		ranked := s.ranked
 		for index := range ranked {
 			if ranked[index].Active || ranked[index].Attention {
-				ranked[index].Priority = -2
+				ranked[index].Priority = min(-2, ranked[index].Priority)
 			} else if ranked[index].Action == "workspace" {
 				ranked[index].Priority = -1
 			}
@@ -241,6 +245,15 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 	dock := s.projection.Dock
 	h := s.Bounds().H
+	if s.projection.Rail {
+		for i, slot := range ui.PhoneRailSlots(width, h, len(dock)) {
+			segment := dock[i]
+			style := ui.SpanStyle{Surface: s.surface, Tab: true, TabIcon: (width - ui.LargeIconCols) / 2, Active: segment.Active, Attention: segment.Attention,
+				IconAbove: segment.Icon, Badge: segment.Indicator, Tooltip: segment.Text}
+			s.actions.Place(ctx, slot, segment.Text, segment.Action, segment.TargetID, style)
+		}
+		return
+	}
 	x, y := 0, 0
 	if len(s.projection.Left) > 0 {
 		// A temporary notice takes the first row, not a destination.
@@ -258,9 +271,30 @@ func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 		}
 	}
 	area := width - x
+	if s.projection.Phone {
+		// The phone tab bar: icons only, evenly spaced and centred, the
+		// active destination on a pill. The label names the control.
+		iconW := ui.LargeIconCols
+		for _, segment := range dock {
+			if segment.Icon == "" {
+				iconW = max(iconW, rendering.VisibleWidth(segment.Text)) // plain mode: the names
+			}
+		}
+		slots, icons := ui.PhoneTabSlots(area, len(dock), iconW)
+		for i, segment := range dock {
+			if i >= len(slots) {
+				break
+			}
+			slot := slots[i]
+			style := ui.SpanStyle{Surface: s.surface, Tab: true, TabIcon: icons[i], Active: segment.Active, Attention: segment.Attention,
+				IconAbove: segment.Icon, Badge: segment.Indicator, Tooltip: segment.Text}
+			s.actions.Place(ctx, ui.Rect{X: x + slot.X, Y: y, W: slot.W, H: h}, segment.Text, segment.Action, segment.TargetID, style)
+		}
+		return
+	}
 	labels := true
 	for _, segment := range dock {
-		if rendering.VisibleWidth(segment.Text)+1 > area/len(dock) {
+		if segment.Indicator == "" && rendering.VisibleWidth(segment.Text)+1 > area/len(dock) {
 			labels = false
 			break
 		}
@@ -271,7 +305,14 @@ func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 			w++
 		}
 		text, icon := segment.Text, segment.Icon
-		if !labels {
+		if segment.Indicator != "" {
+			// Stack the count below its icon on a touch dock. Keep the
+			// digits even when the navigation labels no longer fit.
+			text = segment.Indicator
+			if h == 1 {
+				text, icon = icon+text, ""
+			}
+		} else if !labels {
 			text, icon = dockIcon(segment), ""
 		}
 		ink := segment.Role
@@ -334,6 +375,9 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 		} else {
 			style := ui.SpanStyle{Ink: segment.Role, Surface: s.surface, Fill: segment.FillRole,
 				Pill: segment.Pill, Active: segment.Active, Attention: segment.Attention, PadLeft: pad}
+			if segment.Indicator != "" {
+				style.Tooltip = segment.Text
+			}
 			h := 1
 			if s.projection.Phone && len(s.projection.Dock) == 0 {
 				h = s.Bounds().H - s.row
@@ -475,17 +519,31 @@ func segmentsWidth(segments []Segment, separator string) int {
 	return width
 }
 
+// A count can have a joined inline label (@2) while keeping its icon and
+// digits separate for the two-row touch dock.
+func (s Segment) inlineParts() (icon, label string) {
+	if s.Indicator != "" && s.Icon != "" {
+		if s.Compact != "" {
+			return "", s.Compact
+		}
+		return s.Icon, s.Indicator
+	}
+	return s.Icon, s.Text
+}
+
 func segmentWidth(segment Segment) int {
-	width := rendering.VisibleWidth(segment.Text)
-	if segment.Icon != "" {
-		width += rendering.VisibleWidth(segment.Icon) + 1
+	icon, label := segment.inlineParts()
+	width := rendering.VisibleWidth(label)
+	if icon != "" {
+		width += rendering.VisibleWidth(icon) + 1
 	}
 	return width
 }
 
 func segmentLabel(segment Segment) string {
-	if segment.Icon == "" {
-		return segment.Text
+	icon, label := segment.inlineParts()
+	if icon == "" {
+		return label
 	}
-	return segment.Icon + " " + segment.Text
+	return icon + " " + label
 }

@@ -24,6 +24,7 @@ import (
 	"crude/agent/turnloop"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/internal/termstream"
 	"crude/tui/editor"
 	"crude/tui/filetree"
 	"crude/tui/hostterm"
@@ -31,7 +32,6 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/screens/boardbrowser"
 	"crude/tui/screens/codeactions"
-	"crude/tui/screens/composer"
 	"crude/tui/screens/confirmation"
 	"crude/tui/screens/connectionpopover"
 	"crude/tui/screens/decision"
@@ -82,6 +82,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.outgoingInput(msg) {
 		return m, nil
 	}
+	m.notePress(msg)
 	defer m.syncSoftKeyboard(msg)
 	if frame, ok := msg.(drawerFrameMsg); ok {
 		if frame.screen != m.drawer.screen {
@@ -91,6 +92,18 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.advanceDrawer(time.Now())
 		m.presentImmediateFrame()
 		return m, m.drawer.nextFrame()
+	}
+	if frame, ok := msg.(sideDragFrameMsg); ok {
+		return m, m.advanceSideDrag(frame)
+	}
+	if frame, ok := msg.(touchMoveFrameMsg); ok {
+		return m, m.advanceTouched(frame)
+	}
+	if frame, ok := msg.(pickScrollMsg); ok {
+		return m, m.advancePickScroll(frame)
+	}
+	if m.stopTouched(msg) {
+		return m, nil
 	}
 	var priorInput tea.Cmd
 	switch msg.(type) {
@@ -201,6 +214,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	m.releaseAbsorbedViews()
 	m.syncNavigationHistory()
+	m.observePhonePlace()
 	command = tea.Batch(command, m.syncCompletion())
 	command = tea.Batch(command, m.autoCompletionCmd(time.Now()))
 	command = tea.Batch(command, m.syncSuggestion(time.Now()))
@@ -212,6 +226,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncEditorGhost()
 	m.syncEditorSnippet()
 	m.syncMemoryBrowserLifecycle()
+	m.closePassedSettings()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.MouseReleaseMsg:
 		m.captureToolView()
@@ -320,6 +335,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if handled, cmd := m.handleEditorRecoveryBrowserMessage(msg); handled {
 		return m, cmd
 	}
+	if handled, cmd := m.handleHistoryImportMessage(msg); handled {
+		return m, cmd
+	}
 	if handled, cmd := m.handleWorkspaceSwitchInput(msg); handled {
 		return m, cmd
 	}
@@ -333,7 +351,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	coalescePresentation := false
 	switch msg.(type) {
 	case tea.MouseMotionMsg, interactiveFrameMsg, TickMsg:
-	case AgentMsg, turnloop.AgentEvent, terminalruntime.ChangedMsg, terminalProjectionMsg, shellport.TerminalFrameMsg, markdownlive.PictureMsg:
+	case AgentMsg, turnloop.AgentEvent, terminalruntime.ChangedMsg, terminalProjectionMsg, shellport.TerminalFrameMsg, markdownlive.PictureMsg, picturesReadyMsg:
 		coalescePresentation = true
 	default:
 		m.presentImmediateFrame()
@@ -502,8 +520,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applySettingsPalette(effective)
 		m.applyEditorSettings(effective.Editor)
 		m.applySuggestionSettings(effective.Prediction)
-		m.applyTextDirectionSettings(effective)
+		m.applyReadingSettings(effective)
 		m.applySettingsShellInventory(effective)
+		m.refreshSettingsAccounts(nil, effective.Accounts)
 		m.refreshCleanSettings(nil)
 		treeCmd := m.applyTreeHiddenSetting()
 		// Auto Review may have been turned on or off: waiting confirmations
@@ -549,6 +568,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case goalActionResultMsg:
 		m.applyGoalActionResult(msg)
 		return m, nil
+	case localSessionPreparedMsg:
+		return m, m.openLocalSession(msg)
 	case remoteSessionReadyMsg:
 		return m, m.applyRemoteSession(msg)
 	case cleanRoomStatusMsg:
@@ -597,6 +618,12 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.applyNotebookFrame(msg) {
 			m.applySceneFrame(msg)
 		}
+	case pdfview.NoteResult:
+		if m.images.pictures.pdfs.ApplyNotes(msg) {
+			m.rootHost.MarkLayout()
+			m.forceFrame()
+		}
+		return m, nil
 	case pdfview.Msg:
 		return m, m.applyPDFMsg(msg)
 	case pdfReloadDueMsg:
@@ -639,7 +666,15 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setTouch(msg.Touch)
 		return m, nil
 	case hostterm.GestureMsg:
-		return m, m.handleGesture(msg.Name)
+		if msg.Name == termstream.GestureBack {
+			return m, m.deviceBack()
+		}
+		return m, m.handleGesture(msg)
+	case hostterm.KeyboardMsg:
+		m.setViewerKeyboard(msg.Shown)
+		return m, nil
+	case hostterm.RoundTripMsg:
+		return m, nil // the next frame reads it (connectionHealth)
 	case navdrawer.ActionMsg:
 		return m, m.runDrawerChoice(msg)
 	case navdrawer.CloseMsg:
@@ -689,6 +724,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		rect, _ := m.screenRectOf(msg.Target.CollectionID())
 		return m, m.openRowMenu(rect, func(y int) bool { row, ok := msg.Target.RowMenuAt(y); return ok && row.ID == msg.ID }, m.memoryRowMenu(msg))
+	case statusoverview.OpenMsg:
+		return m, m.openStatusItem(msg)
 	case statusoverview.MarkReadMsg:
 		if m.ws != nil && m.ws.Status() != nil {
 			m.ws.Status().MarkRead(msg.ID, true)
@@ -710,12 +747,42 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellheader.ActionMsg:
 		switch msg.Action {
-		case shellheader.UsageAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
+		case sessionSkills, shellheader.UsageAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
 			return m, m.openAgentSelector(msg)
 		case "navigation.open":
 			m.openNavigationMenu()
 		case "navigation.back":
 			m.leaveCompactNavigator()
+		case "phone.chats":
+			return m, m.showPhoneList(activityAgents)
+		case "phone.files":
+			return m, m.showPhoneList(activityFiles)
+		case "phone.leave-page":
+			return m, m.leavePhonePage()
+		case "phone.save":
+			return m, m.runCompactAction(msg.Action, msg.TargetID)
+		case "phone.tools":
+			return m, m.openPhoneFileTools()
+		case "phone.review-tools":
+			return m, m.openPhoneReviewTools()
+		case "phone.settings":
+			m.showSettingsNavigation(m.activeSettingsPage())
+			return m, nil
+		case "phone.session-settings-back":
+			return m, m.backInSessionSettings()
+		case "phone.panel-back":
+			return m, m.backInPhonePanel()
+		case termdock.ActionNew:
+			return m, m.openNewTerminal()
+		case "phone.terminal-menu":
+			m.openTerminalControlMenu(m.terminals.dock.ActiveID())
+			return m, nil
+		case "phone.page-menu":
+			return m, m.openPhonePageMenu()
+		case "phone.settings-menu":
+			return m, m.openPhoneSettingsMenu()
+		case "phone.incognito":
+			m.Feedback.NotifyInfo(incognitoNotice) // the app bar mask explains itself
 		case shellheader.ConnectionAction, shellheader.ConnectionSignalAction:
 			m.openConnectionHover(msg.Action)
 		case "remotes":
@@ -735,6 +802,17 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if id, ok := strings.CutPrefix(current, "terminal:"); ok {
 					return m, m.openMenuFor(m.headerActionRect(msg.Action), m.terminalContextMenu(id))
 				}
+			}
+		case "viewer-position":
+			if _, _, current := m.activeHeaderContext(); current != msg.TargetID {
+				return m, nil
+			}
+			if pdf := m.activePDFView(); pdf != nil {
+				pdf.AskPage()
+				m.unfocus()
+				m.rootHost.MarkLayout()
+			} else if m.activeLargeView() != nil {
+				m.openGoToLine()
 			}
 		case "editor-position", "editor-problems", "editor-blame":
 			if ed := m.EditorState.Editor; ed != nil && msg.TargetID == "editor:"+m.EditorState.ActiveView {
@@ -790,9 +868,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case shellfooter.ActionMsg:
 		switch msg.Action {
 		case "phone.files":
-			return m, m.toggleActivity(activityFiles)
-		case "phone.agents":
-			return m, m.toggleActivity(activityAgents)
+			return m, m.showPhoneList(activityFiles)
+		case "phone.chats", "phone.agents":
+			return m, m.showPhoneList(activityAgents)
 		case "phone.edit", "phone.save", "phone.send", "phone.stop":
 			return m, m.runCompactAction(msg.Action, msg.TargetID)
 		case settingsFieldHelpAction:
@@ -801,8 +879,16 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "workspace":
 			m.toggleWorkspacePanel(termdock.PanelWorkspace)
+		case "workspace.notices":
+			return m, m.showWorkspacePage(workspacehub.TabNotices)
+		case "workspace.jobs":
+			return m, m.showWorkspacePage(workspacehub.TabJobs)
+		case "workspace.tools":
+			return m, m.showWorkspacePage(workspacehub.TabTools)
 		case "problems":
 			m.toggleWorkspacePanel(termdock.PanelProblems)
+		case readerGuestAction:
+			return m, m.visitGuest(nil)
 		case problemsChecksAction:
 			m.openProblemChecks()
 		case "terminals":
@@ -827,6 +913,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.width = msg.Width
 		m.height = msg.Height
+		m.viewer.screen.Resize(msg.Width, msg.Height, m.viewer.keyboard.Shown())
 		if d := m.viewer.drop; d != nil && !d.placing {
 			m.reviewDesktopDrop(d)
 		}
@@ -835,8 +922,13 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.windowManager != nil {
 			m.windowManager.ConstrainViewport(msg.Width, msg.Height)
-			m.fitWorkspaceSwitcher()
+			// A constrained menu keeps its preferred size. Refit it at its
+			// anchor when the shell grows, without rebuilding its filter.
+			if m.LastContextMenu != nil {
+				m.fitContextMenuResults(0)
+			}
 			m.refreshUsageMenu()
+			m.presentPhoneSheets()
 		}
 		if initialSize && m.ActiveSession != nil {
 			if err := m.ActiveSessionConnectionIssue(); err != nil {
@@ -1326,7 +1418,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyAttachmentOpened(msg)
 	case promptHistorySavedMsg:
 		if msg.store == m.composer.history {
-			m.composer.syncPromptRecall()
+			m.syncPromptRecall()
 			if msg.err != nil {
 				m.Feedback.NotifyFailure("Could not save the prompt history", msg.err)
 			}
@@ -1477,17 +1569,6 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyMemoryBrowserMutation(msg))
 	case memorybrowser.CancelMsg:
 		m.handleMemoryBrowserCancel(msg)
-	case composer.SubmitMsg:
-		if composerScreen := m.sessionComposer(); composerScreen == nil || msg.Target != composerScreen {
-			break
-		}
-		if agentID := m.activeAgentTabID(); msg.Text != "" && agentID != "" {
-			cmds = append(cmds, m.submitComposerInput(agentID, msg.Text))
-		}
-	case composer.CancelMsg:
-		if composerScreen := m.sessionComposer(); composerScreen != nil && msg.Target == composerScreen {
-			m.overlayHost.Close(ui.OverlayComposer)
-		}
 	case textoverlay.CancelMsg:
 		if overlay := m.sessionTextOverlay(); overlay != nil && msg.Target == overlay && msg.Epoch == overlay.OpenEpoch() {
 			m.setMode(ModeChat)
@@ -1909,16 +1990,20 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			}
 		}
 		if msg.Err == nil {
-			// Every other page offers the changed account roster at once.
-			for _, page := range m.settings.pages {
-				if page != body {
-					page.Model().AdoptAccounts(msg.Settings.Accounts)
-					m.markSettingsChanged(page)
-				}
-			}
+			m.refreshSettingsAccounts(body, msg.Settings.Accounts)
 			m.refreshCleanSettings(body)
 		}
 		cmds = append(cmds, m.continueOnboardingAccount(msg))
+	case settingsui.PhoneFiltersMsg:
+		if m.activeSettingsPage() != msg.Page {
+			return nil
+		}
+		return []tea.Cmd{m.openPhoneSettingsCommands(msg.Page, "Filters", msg.Page.PhoneFilters())}
+	case settingsui.ListMenuMsg:
+		if m.activeSettingsPage() != msg.Page {
+			return nil
+		}
+		return []tea.Cmd{m.openSettingsListMenu(msg)}
 	case settingsui.CertificateFileMsg:
 		body := m.settingsOwner(msg.Target)
 		if body != nil && (body == m.activeSettingsPage() || m.settingsDeckOwnsFocus(body)) && body.AcceptsCertificateFile(msg) && !m.FilePicker.IsOpen() {
@@ -2014,11 +2099,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.CategoriesMsg:
 		if body := m.settingsOwner(msg.Target); body != nil && (m.activeSettingsPage() == body || m.settingsDeckOwnsFocus(body)) {
-			m.settings.last = body
-			if !m.settingsWindowActive() {
-				m.setActivity(activitySettings, true)
-			}
-			m.focusSettingsNavigation()
+			m.showSettingsNavigation(body)
 		}
 	case settingsui.NavigateMsg:
 		if m.settingsOwner(msg.Target) != nil {
@@ -2051,6 +2132,17 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if m.settingsOwner(msg.Target) != nil {
 			m.applyFramePreview(msg)
 		}
+	case settingsui.FetchOpenRouterMsg:
+		if m.settingsOwner(msg.Target) == nil || msg.Context.Err() != nil {
+			break
+		}
+		fetch := m.ws.PrepareOpenRouterDirectory(msg.Account, msg.ModelID)
+		cmds = append(cmds, m.clientIOCommand(msg.Context, func(ctx context.Context) tea.Msg {
+			directory, err := fetch(ctx)
+			return settingsui.OpenRouterDirectoryMsg{Target: msg.Target, Generation: msg.Generation, Directory: directory, Failed: err != nil}
+		}))
+	case settingsui.OpenRouterDirectoryMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.FetchModelsMsg:
 		if m.settingsOwner(msg.Target) == nil {
 			break
@@ -2293,8 +2385,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if cmd != nil {
 			cmds = append(cmds, cmd)
 		}
-		m.unfocus()
-		m.syncRenderFocus()
+		if !m.places.phone.opening || !m.phoneChrome() {
+			m.unfocus()
+			m.syncRenderFocus()
+		}
 	case filetree.EnterFilterModeMsg:
 		m.ws.Logger().Debug("TREE", "enter_filter_mode")
 		m.FocusStack.Clear()
@@ -2628,10 +2722,9 @@ func (m *App) handleTabSwitch() {
 		}
 		// A chat search is bound to the conversation it describes, exactly as
 		// the editor's window is bound to its buffer.
-		if m.find.chatTitle == "" && (prevAgentID != m.AgentView.ActiveID() || m.EditorState.ActiveView != "") {
+		if prevAgentID != m.AgentView.ActiveID() || m.EditorState.ActiveView != "" {
 			m.closeChatFind()
 		}
-		m.reconcileTranscriptFind()
 	}()
 	defer m.openNextAgentPrompt()
 	// Always reset before re-deriving. This is the single source of

@@ -1328,9 +1328,22 @@ func (p *Program) Run() (returnModel Model, returnErr error) {
 // If the program has already been terminated this will be a no-op, so it's safe
 // to send messages after the program has exited.
 func (p *Program) Send(msg Msg) {
+	p.SendContext(context.Background(), msg)
+}
+
+// SendContext delivers an external message unless its producer or the
+// program stops. A false result means the message was not handed off.
+func (p *Program) SendContext(ctx context.Context, msg Msg) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	select {
+	case <-ctx.Done():
+		return false
 	case <-p.ctx.Done():
+		return false
 	case p.msgs <- msg:
+		return true
 	}
 }
 

@@ -7,6 +7,7 @@ type Engine struct{}
 
 func New(Options) (*Engine, error)                    { return nil, ErrNoCGO }
 func (e *Engine) Close()                              {}
+func (e *Engine) Clear()                              {}
 func (e *Engine) Feed([]byte) Effects                 { return Effects{} }
 func (e *Engine) Resize(int, int) error               { return ErrNoCGO }
 func (e *Engine) Rows(RowRequest) (Projection, error) { return Projection{}, ErrNoCGO }

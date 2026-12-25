@@ -45,7 +45,7 @@ func TestOperationFailurePromptExplainsReasonWithoutLauncherAnnotation(t *testin
 		wsOf(app).Status = workstatus.New(nil, &testLogger{})
 		t.Cleanup(wsOf(app).Status.Close)
 		app.registerOverlayHandlers()
-		app.launcherNewSession() // the real failure entry point, no configured backend
+		runAppCommand(t, app, app.launcherNewSession()) // no configured backend
 		painted := paintedOperationIssue(t, app)
 		for _, want := range []string{"Session could not be created", "Session configuration is unavailable", "Close"} {
 			if !strings.Contains(painted, want) {
@@ -168,11 +168,14 @@ func TestStartupResumeMissingSessionShowsPromptWithoutLeavingShell(t *testing.T)
 	wsOf(app).RootPath = t.TempDir()
 	wsOf(app).SetBackendConfig(testAccountConfig(), t.TempDir())
 	app.ws.SetEventSender(noopEventSender{})
-	app.Update(statuscenter.ResumeStartupMsg{SessionID: "missing-session"})
-	text := paintedOperationIssue(t, app)
-	if !strings.Contains(text, "Session could not be resumed") || strings.Contains(text, "session database unavailable") ||
-		!strings.Contains(text, "Details") || !strings.Contains(app.issues.owner.screen.Issue().Detail, "missing-session") {
-		t.Fatal(text)
+	// The resume runs off Update; its failure returns as a message. A local
+	// and a connected shell now tell the same thing: the saved session is
+	// gone, with the reason in the details.
+	_, cmd := app.Update(statuscenter.ResumeStartupMsg{SessionID: "missing-session"})
+	runAppCommand(t, app, cmd)
+	notes := strings.Join(notificationSummaries(app), "\n")
+	if !strings.Contains(notes, "The saved session was not found") || strings.Contains(notes, "session database unavailable") {
+		t.Fatalf("missing session notice: %s", notes)
 	}
 	if app.launcher.screen == nil || app.ws.AgentMgr().Count() != 0 {
 		t.Fatal("startup resume failure left unusable shell")
@@ -191,7 +194,7 @@ func TestNetworkRecoveryOpensPaintedNetworkForm(t *testing.T) {
 	w, h := app.width, app.height
 	buf := surface.NewCellBuffer(w, h)
 	frame.Paint(buf)
-	if text := bufferPlain(buf); !strings.Contains(text, "Connect timeout") {
+	if text := bufferPlain(buf); !strings.Contains(text, "Stop connecting after") {
 		t.Fatalf("network recovery opened blank/wrong form:\n%s", text)
 	}
 }

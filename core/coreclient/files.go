@@ -68,8 +68,11 @@ func (v *WorkspaceView) ApplyWorkspaceEdit(ctx context.Context, edits []fileops.
 }
 func (v *WorkspaceView) SearchProject(ctx context.Context, query string, opts fileio.ProjectSearchOptions) ([]fileio.ProjectSearchMatch, error) {
 	var out coreprotocol.FileSearchResult
-	err := v.Client.Call(ctx, v.ID, coreprotocol.FilesSearch, &coreprotocol.FileSearchRequest{Query: query, Options: opts}, &out)
-	return out.Matches, err
+	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.FilesSearch, &coreprotocol.FileSearchRequest{Query: query, Options: opts}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return out.Matches()
 }
 
 // ListSavedWorkspaces returns the workspaces that the core has saved.

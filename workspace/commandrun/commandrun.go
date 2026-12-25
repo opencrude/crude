@@ -17,6 +17,8 @@ type Manager struct {
 	mu          sync.Mutex
 	commands    map[string]*asyncCmdState
 	tasks       map[string]*asyncCmdState // admitted in-process work, including before promotion
+	processes   map[*asyncCmdState]bool   // independent of promotion and handle cleanup
+	captures    captureStore
 	reserved    map[string]bool
 	autoCounter int
 	closing     bool
@@ -26,6 +28,7 @@ type Manager struct {
 	logger      *logger.Logger
 	// settleObserver reports tracked commands' terminal states to their owner.
 	settleObserver func(Info)
+	settlements    []*asyncCmdState // nil when no publisher owns the queue
 }
 
 // New creates an empty command manager.
@@ -88,7 +91,7 @@ func (m *Manager) Check(handle string) (*Info, bool) {
 	info := state.snapshotInfo()
 	state.mu.Unlock()
 	state.outputMu.Lock()
-	info.OutputBytes = state.output.Len()
+	info.OutputBytes = state.captureLocked().size
 	state.outputMu.Unlock()
 	info.computeDuration()
 	if m.logger != nil {
@@ -107,7 +110,7 @@ func (m *Manager) List() []Info {
 		info := state.snapshotInfo()
 		state.mu.Unlock()
 		state.outputMu.Lock()
-		info.OutputBytes = state.output.Len()
+		info.OutputBytes = state.captureLocked().size
 		state.outputMu.Unlock()
 		info.computeDuration()
 		list = append(list, info)
@@ -129,7 +132,29 @@ func (m *Manager) Cleanup(handle string) {
 	m.mu.Unlock()
 	if state != nil {
 		state.logs.close()
+		state.releaseCapture()
 	}
+}
+
+func (m *Manager) ownProcessLocked(state *asyncCmdState) {
+	if m.processes == nil {
+		m.processes = make(map[*asyncCmdState]bool)
+	}
+	m.processes[state] = true
+}
+
+func (m *Manager) finishProcess(state *asyncCmdState) {
+	state.cancel()
+	// The command inventory needs its identity and captured bytes, not a
+	// copy of the launch environment and process tree for every past job.
+	state.mu.Lock()
+	state.cmd, state.tree, state.cleanup = nil, nil, nil
+	state.mu.Unlock()
+	m.mu.Lock()
+	delete(m.processes, state)
+	close(state.done)
+	m.mu.Unlock()
+	m.notifySettled(state)
 }
 
 // NextAutoHandle allocates the next manager-unique handle for a command
@@ -184,22 +209,27 @@ func (m *Manager) CloseAndWait() {
 	}
 	m.mu.Lock()
 	m.closing = true
+	m.settlements = nil
 	m.mu.Unlock()
 	m.startWg.Wait()
 	m.mu.Lock()
-	states := make([]*asyncCmdState, 0, len(m.commands))
+	states := make(map[*asyncCmdState]bool, len(m.commands))
 	for _, state := range m.commands {
-		states = append(states, state)
+		states[state] = true
 	}
 	for _, state := range m.tasks {
-		states = append(states, state)
+		states[state] = true
+	}
+	for state := range m.processes {
+		states[state] = true
 	}
 	m.mu.Unlock()
-	for _, state := range states {
+	for state := range states {
 		state.killGroup()
 	}
-	for _, state := range states {
+	for state := range states {
 		<-state.done
 		state.logs.close()
 	}
+	m.captures.close()
 }

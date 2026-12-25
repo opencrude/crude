@@ -26,6 +26,7 @@ const (
 )
 
 type CompactResult struct {
+	Audit         string
 	Messages      []provider.ChatMessage
 	BeforeTokens  int
 	AfterTokens   int
@@ -46,6 +47,7 @@ type CompactResult struct {
 }
 
 type CompactionCommit struct {
+	Audit         string
 	Messages      []provider.ChatMessage
 	Guidance      *GuidanceEpoch
 	CommittedAt   time.Time
@@ -63,6 +65,7 @@ type CompactionCommit struct {
 }
 
 type CompactionSource struct {
+	Audit         string
 	Messages      []provider.ChatMessage
 	BeforeTokens  int
 	ContextWindow int
@@ -302,6 +305,7 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 	}
 	if a.PrepareCompaction != nil {
 		if err := a.PrepareCompaction(CompactionSource{
+			Audit:    auditJSON(standaloneDecision(trigger, a.ContextCompactionPercent, beforeTokens)),
 			Messages: append([]provider.ChatMessage(nil), msgs[1:]...), BeforeTokens: beforeTokens,
 			ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 			AccountID: a.Provider.AccountID, ProviderID: a.Provider.ID, ModelID: a.Model,
@@ -1153,8 +1157,9 @@ func (a *Agent) CompactWithRequestID(
 			AccountID: outcome.AccountID, ProviderID: outcome.ProviderID, ModelID: outcome.ModelID, Writer: outcome.Writer,
 		}, err
 	}
+	audit := checkpointAudit(standaloneDecision(trigger, a.ContextCompactionPercent, before), msgs[0], outcome.Messages, tools, targetModel)
 	return CompactResult{
-		Messages: outcome.Messages, BeforeTokens: before, AfterTokens: outcome.AfterTokens,
+		Audit: auditJSON(audit), Messages: outcome.Messages, BeforeTokens: before, AfterTokens: outcome.AfterTokens,
 		ContextWindow: outcome.ContextWindow, Usage: outcome.Usage,
 		RequestID: outcome.RequestID, Trigger: outcome.Trigger, Role: outcome.Role,
 		AccountID: outcome.AccountID, ProviderID: outcome.ProviderID, ModelID: outcome.ModelID, Writer: outcome.Writer,

@@ -130,20 +130,18 @@ const (
 	FindMissing
 )
 
-// Find starts a search for query from the caret. Without capital letters
-// in the query, case does not matter.
-func (d *Doc) Find(query string, forward bool) FindStatus {
+// Find starts a search for query from the byte at. Without matchCase, capital
+// and small letters are equal.
+func (d *Doc) Find(query string, matchCase bool, at int64, forward bool) FindStatus {
 	if query == "" {
 		d.find = nil
 		return FindNone
 	}
 	q := []byte(query)
-	fold := bytes.Equal(fileindex.FoldInto(nil, q), q)
-	at := max(d.anchor, d.caret)
-	if !forward {
-		at = min(d.anchor, d.caret)
+	if !matchCase {
+		q = fileindex.FoldInto(nil, q)
 	}
-	d.find = &findState{query: q, fold: fold, forward: forward, at: at}
+	d.find = &findState{query: q, fold: !matchCase, forward: forward, at: at}
 	return d.FindStep()
 }
 

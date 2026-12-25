@@ -26,6 +26,40 @@ func TestSettingsEditsPreserveIndependentChangesAndLastWriteWins(t *testing.T) {
 	}
 }
 
+func TestSettingsEditsPreserveAbsentMapsInsideNewGroups(t *testing.T) {
+	type group struct {
+		Caps  map[string]float64 `json:"caps,omitempty"`
+		Label string             `json:"label"`
+	}
+	type layer struct {
+		Rule  *group            `json:"rule,omitempty"`
+		Other map[string]string `json:"other,omitempty"`
+	}
+	var current layer
+	add := Edits(current, layer{Rule: &group{Label: "new"}})
+	if err := ApplyEdits(&current, add); err != nil {
+		t.Fatal(err)
+	}
+	if current.Rule == nil || current.Rule.Label != "new" || current.Rule.Caps != nil || current.Other != nil {
+		t.Fatal("adding the group created empty settings that were never chosen")
+	}
+	change := Edits(current, layer{Rule: &group{Label: "new", Caps: map[string]float64{"p90": 2}}})
+	stored, err := PatchStored(json.RawMessage(`{"rule":{"caps":{"p75":1}}}`), change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyEdits(&current, change); err != nil {
+		t.Fatal(err)
+	}
+	if current.Rule.Caps["p90"] != 2 || string(stored) != `{"rule":{"caps":{"p75":1,"p90":2}}}` {
+		t.Fatalf("first map edit replaced a concurrent choice: %s", stored)
+	}
+	var root map[string]string
+	if err := ApplyEdits(&root, Edits(root, map[string]string{"one": "added"})); err != nil || root["one"] != "added" {
+		t.Fatalf("first root map entry: %v, %v", root, err)
+	}
+}
+
 func TestWorkspaceEditsRetainPresenceAndExplicitFalse(t *testing.T) {
 	base := WorkspaceOverrides{Editor: json.RawMessage(`{"tab_size":4}`)}
 	before := MergeAppWorkspace(App{}, base)

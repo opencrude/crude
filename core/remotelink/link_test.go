@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -164,6 +165,96 @@ func TestPairThenConnect(t *testing.T) {
 		t.Fatalf("connect: %v / %v %+v", err, server.err, server.principal)
 	}
 	exchange(t, link, server.link)
+}
+
+// slowOwner answers a request only when the test says so.
+type slowOwner struct {
+	*testHost
+	asked, withdrawn chan struct{}
+	answer           chan bool
+}
+
+func (h slowOwner) Pair(ctx context.Context, _ PairRequest) (bool, error) {
+	close(h.asked)
+	select {
+	case ok := <-h.answer:
+		return ok, nil
+	case <-ctx.Done():
+		close(h.withdrawn)
+		return false, ctx.Err()
+	}
+}
+
+// readerCount tells how many reads of a carrier are waiting.
+type readerCount struct {
+	*pipeCarrier
+	waiting atomic.Int32
+}
+
+func (c *readerCount) ReadMessage(ctx context.Context) ([]byte, error) {
+	c.waiting.Add(1)
+	defer c.waiting.Add(-1)
+	return c.pipeCarrier.ReadMessage(ctx)
+}
+
+// A device that opened a pairing link answers at once. While the owner takes
+// their time the core must go on reading: without a reader a WebSocket misses
+// the pong, and the core drops a healthy phone in the middle of the question.
+func TestOwnerCanTakeTheirTime(t *testing.T) {
+	for _, leaves := range []bool{false, true} {
+		core, device := mustIdentity(t), mustIdentity(t)
+		host := slowOwner{testHost: newTestHost(), asked: make(chan struct{}), withdrawn: make(chan struct{}), answer: make(chan bool)}
+		host.open = true
+		deviceSide, coreSide := carrierPair()
+		counted := &readerCount{pipeCarrier: coreSide}
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		accepted := make(chan acceptResult, 1)
+		go func() {
+			link, principal, err := Accept(ctx, counted, core, host)
+			accepted <- acceptResult{link, principal, err}
+		}()
+		answered := make(chan struct{})
+		type connection struct {
+			link *Link
+			err  error
+		}
+		connected := make(chan connection, 1)
+		go func() {
+			link, _, err := Connect(ctx, deviceSide, ClientConfig{Identity: device, CoreFingerprint: core.Public().Fingerprint(), Pair: true, DeviceName: "Phone",
+				Confirm: func(context.Context, Comparison) (bool, error) { close(answered); return true, nil }})
+			connected <- connection{link, err}
+		}()
+		<-host.asked
+		<-answered
+		// The confirmation is read, and then the core reads on.
+		deadline := time.Now().Add(5 * time.Second)
+		for len(coreSide.in) > 0 || counted.waiting.Load() == 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("nothing reads the link while the owner decides")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if leaves {
+			_ = deviceSide.Close()
+			select {
+			case <-host.withdrawn:
+			case <-ctx.Done():
+				t.Fatal("the owner still sees the question of a device that left")
+			}
+			if r := <-accepted; r.err == nil || len(host.devices) != 0 {
+				t.Fatalf("a device that left was paired: %v", r.err)
+			}
+			<-connected
+			continue
+		}
+		host.answer <- true
+		server, client := <-accepted, <-connected
+		if server.err != nil || client.err != nil {
+			t.Fatalf("pairing failed: core %v, device %v", server.err, client.err)
+		}
+		exchange(t, client.link, server.link) // nothing read ahead is lost
+	}
 }
 
 func exchange(t *testing.T, a, b *Link) {

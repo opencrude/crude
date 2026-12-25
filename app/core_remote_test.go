@@ -411,6 +411,66 @@ func TestCoreRemoteAddressChangeKeepsLinks(t *testing.T) {
 	}
 }
 
+// Going from this computer to the whole network keeps the port. Nobody turns
+// access off for it, the connected device stays, and a change that does not
+// happen gives the port back.
+func TestCoreRemoteSamePortMovesBetweenInterfaces(t *testing.T) {
+	local := remoteHostSettings(t, true)
+	h, _ := remoteHostFixture(t, local)
+	address := remoteHostAddress(h)
+	client := remoteHostSession(t, h, address, remotePairDevice(t, h, address, "Laptop"))
+	_, port, err := net.SplitHostPort(local.RemoteListenAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := func(why string) {
+		t.Helper()
+		response, err := http.Get(address)
+		if err != nil {
+			t.Fatalf("%s: %v", why, err)
+		}
+		_ = response.Body.Close()
+		if err := remoteHostStatus(t, client); err != nil || h.Err() != nil {
+			t.Fatalf("%s: device %v, endpoint %v", why, err, h.Err())
+		}
+	}
+	wide := local
+	wide.RemoteListenAddress = net.JoinHostPort("0.0.0.0", port)
+	change, err := h.Prepare(wide)
+	if err != nil {
+		t.Fatalf("the network address needs access off first: %v", err)
+	}
+	change.Abort()
+	served("after Abort")
+
+	broken := wide
+	broken.RemoteCertificateID = strings.Repeat("AB12", 16)
+	if _, err := h.Prepare(broken); err == nil {
+		t.Fatal("an unknown certificate was accepted")
+	}
+	if response, err := http.Get(address); err != nil {
+		t.Fatalf("a refused change closed the endpoint: %v", err)
+	} else {
+		_ = response.Body.Close()
+	}
+
+	remoteHostApply(t, h, wide)
+	if err := remoteHostStatus(t, client); err != nil || h.Err() != nil {
+		t.Fatalf("the move ended the device's link: %v, endpoint %v", err, h.Err())
+	}
+	view, err := h.access.View(t.Context())
+	if err != nil || view.Config.ListenAddress != wide.RemoteListenAddress || !strings.HasPrefix(view.URL, "https://") {
+		t.Fatalf("moved view: %+v %v", view, err)
+	}
+	conn, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", port))
+	if err != nil {
+		t.Fatalf("the new endpoint does not listen: %v", err)
+	}
+	_ = conn.Close()
+	remoteHostApply(t, h, local)
+	served("back on this computer")
+}
+
 func TestCoreRemotePrepareAbortAndOverlap(t *testing.T) {
 	s := remoteHostSettings(t, true)
 	h, _ := remoteHostFixture(t, s)
@@ -680,7 +740,7 @@ func TestCoreRemoteKeepAliveDropsSilentPeer(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(r.Context())
 		var pinger sync.WaitGroup
-		pinger.Go(func() { keepAlive(ctx, socket, 10*time.Millisecond, 100*time.Millisecond) })
+		pinger.Go(func() { keepAlive(ctx, socket, 10*time.Millisecond, 100*time.Millisecond, make(chan time.Duration, 1)) })
 		_, _, err = socket.Read(ctx)
 		cancel()
 		pinger.Wait()

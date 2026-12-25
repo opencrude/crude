@@ -109,27 +109,36 @@ func NewClient(timeout time.Duration) *http.Client {
 	}
 }
 
+// rejectRequest fulfills the RoundTripper body-close contract on errors
+// before the request transfers to the underlying transport.
+func rejectRequest(request *http.Request, err error) (*http.Response, error) {
+	if request != nil && request.Body != nil {
+		_ = request.Body.Close()
+	}
+	return nil, err
+}
+
 // RoundTrip implements http.RoundTripper.
 func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request == nil || request.URL == nil {
-		return nil, errors.New("network transport received a nil request")
+		return rejectRequest(request, errors.New("network transport received a nil request"))
 	}
 	scheme := strings.ToLower(request.URL.Scheme)
 	if scheme != "http" && scheme != "https" {
-		return nil, errors.New("network transport supports only HTTP and HTTPS requests")
+		return rejectRequest(request, errors.New("network transport supports only HTTP and HTTPS requests"))
 	}
 	host, err := canonicalHost(request.URL.Hostname())
 	if err != nil {
-		return nil, fmt.Errorf("request hostname is invalid: %w", err)
+		return rejectRequest(request, fmt.Errorf("request hostname is invalid: %w", err))
 	}
 	proxyURL, err := t.policy.proxyForURL(request.URL)
 	if err != nil {
-		return nil, err
+		return rejectRequest(request, err)
 	}
 	profile := t.tlsProfileFor(scheme, host)
 	underlying, err := t.transportFor(scheme, host, profile, proxyURL)
 	if err != nil {
-		return nil, err
+		return rejectRequest(request, err)
 	}
 	response, err := underlying.RoundTrip(request)
 	if err != nil && proxyURL != nil {
@@ -317,8 +326,8 @@ type errorRoundTripper struct {
 	err error
 }
 
-func (t *errorRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, fmt.Errorf("network transport is unavailable: %w", t.err)
+func (t *errorRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return rejectRequest(request, fmt.Errorf("network transport is unavailable: %w", t.err))
 }
 
 func (t *errorRoundTripper) CloseIdleConnections() {}

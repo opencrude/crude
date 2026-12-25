@@ -74,15 +74,15 @@ func (d *FormDialog) Children() []Component {
 }
 
 // Measure fits the draft, a validation row and the wrapped action bar.
-func (d *FormDialog) Measure(_ LayoutContext, cs Constraints) Size {
-	h := d.form.PreferredHeightAtWidth(cs.MaxW, cs.MaxH) + 1 + d.bar.PreferredHeightAtWidth(cs.MaxW)
+func (d *FormDialog) Measure(ctx LayoutContext, cs Constraints) Size {
+	h := d.form.PreferredHeightAtWidth(cs.MaxW, cs.MaxH) + 1 + d.bar.HeightAt(ctx, cs.MaxW, cs.MaxH)
 	return cs.ClampSize(Size{W: cs.MaxW, H: h})
 }
 
 // Layout keeps the action bar visible when the form must scroll.
 func (d *FormDialog) Layout(ctx LayoutContext, r Rect) {
 	d.SetBounds(r)
-	footerH := min(d.bar.PreferredHeightAtWidth(r.W), r.H)
+	footerH := min(d.bar.HeightAt(ctx, r.W, r.H), r.H)
 	room := r.H - footerH
 	formH := max(0, room-1)
 	if d.error.Text() == "" && d.form.PreferredHeightAtWidth(r.W, room) > formH {

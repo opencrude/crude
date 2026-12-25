@@ -148,6 +148,9 @@ func (r *actorControlRuntime) Execute(ctx context.Context, request control.Reque
 	approval := control.NewApproval(request, descriptor)
 	if descriptor.Effect != control.Read && request.Caller.Kind == control.AgentCaller {
 		if _, authorized := approval.Authorized(ctx); !authorized {
+			if err := r.actor.describeControlGit(ctx, approval); err != nil {
+				return control.Result{}, err
+			}
 			return control.Result{}, approval
 		}
 	}
@@ -263,6 +266,9 @@ func (a *actor) staticControlDescriptor(request control.Request) (control.Descri
 		if ControlSettingsAuthority(input.Path) && !a.errandOwnsSetting(request.Caller, input.Scope, input.Path) {
 			descriptor.Effect, descriptor.HumanOnly = control.Authority, true
 		}
+	}
+	if err := a.decideControlGit(request, &descriptor); err != nil {
+		return control.Descriptor{}, err
 	}
 	return descriptor, nil
 }
@@ -557,7 +563,12 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		}()
 		return true
 	}
-	if strings.HasPrefix(in.CommandID, "settings.") && a.settingsBusy {
+	// Routing edits and the Accounts page commit the same application entity.
+	// Read and validate the revision only when the settings lane is free.
+	// Inspection captures a detached revision. A slow directory GET must
+	// not hold the settings writer while the user saves another change.
+	settings := strings.HasPrefix(in.CommandID, "settings.") || strings.HasPrefix(in.CommandID, "openrouter.") && descriptor.Effect != control.Read
+	if settings && a.settingsBusy {
 		if len(a.controlQueue) >= 16 {
 			command.result <- failedControl(in, control.Unavailable, "control settings queue is full")
 		} else {
@@ -636,7 +647,6 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 			a.historyBusy = false
 		}
 	}
-	settings := strings.HasPrefix(in.CommandID, "settings.")
 	if settings {
 		a.holdSettings(in.CommandID)
 	}

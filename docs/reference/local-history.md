@@ -9,6 +9,11 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
 
 ## Storage and recovery
 
+One settings worker replaces the current watcher and takes only the latest
+pending settings. Superseded scans stop without publishing a cancellation
+as a history failure. The watcher signals a new snapshot check; the snapshot
+owner determines which files changed.
+
 - Atomic publication has one shared low-level owner: `fileio.CommitAtomicFile`.
   Local History stages and syncs its own files, then delegates replacement and
   platform durability. Unix keeps rename plus parent-directory fsync; Windows
@@ -276,6 +281,13 @@ Cancel focused, so a stray Enter never changes files. After a restore the same
 dialog offers **Undo this restore**; an unknown outcome offers only **Check the
 result**. **Kept for review** uses the same dialog for the reviewed-edit safety
 list.
+
+A request for specific paths saves only its returned plan. For full and
+subtree snapshots the scan still observes the covered files to identify moves.
+Only selected paths produce diffs or count toward a safe directory deletion.
+If either side exceeds the 256 KiB text preview limit, the preview shows the
+large-file note without loading the file into a diff. This does not bypass
+identity, object or chunk checks when restoring the file.
 
 Each preview has a generation. The plan read for it carries that generation
 back, and the dialog drops a plan for an earlier preview, so a slow read can

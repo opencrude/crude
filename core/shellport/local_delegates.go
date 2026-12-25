@@ -2,6 +2,7 @@ package shellport
 
 import (
 	"context"
+	"crude/agent/sessionimport"
 	"time"
 
 	"crude/workspace/agentstate"
@@ -143,6 +144,9 @@ func (l *local) AllAccounts() map[string]provider.Account {
 }
 
 func (l *local) AccountName(accountID string) string { return l.ws.AccountName(accountID) }
+func (l *local) AccountProtocol(accountID string) string {
+	return l.ws.AccountProtocol(accountID)
+}
 
 func (l *local) PreparePreferencesSave(scope setting.Scope, edits []setting.Edit, _ ...uint64) func() workspace.PreferencesSaveResult {
 	return l.ws.PreparePreferencesSave(scope, edits)
@@ -158,6 +162,10 @@ func (l *local) PrepareAccountModels(templateID string, accountID, baseURL, stan
 
 func (l *local) PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error) {
 	return l.ws.PrepareDraftAccountModels(account, baseURL, standardID)
+}
+
+func (l *local) PrepareOpenRouterDirectory(account provider.Account, model string) func(context.Context) (provider.OpenRouterDirectory, error) {
+	return l.ws.PrepareOpenRouterDirectory(account, model)
 }
 
 func (l *local) PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error) {
@@ -487,4 +495,16 @@ func (l *local) CorrectMemory(ctx context.Context, replacement memory.Record) (m
 
 func (l *local) CatalogExecutionFiles(ctx context.Context, id string, hidden bool) (pathbrowse.Catalog, error) {
 	return livedoc.CatalogExecutionFiles(ctx, l.ws.Executions, l.ws.RootPath, id, pathbrowse.Request{IncludeHidden: hidden})
+}
+
+func (l *local) HistoryPage(ctx context.Context, q sessionimport.Query) (sessionimport.Page, error) {
+	return l.ws.HistoryPage(ctx, q)
+}
+
+func (l *local) HistoryRead(ctx context.Context, entry sessionimport.Entry) (workspace.HistoryPreview, error) {
+	return l.ws.HistoryRead(ctx, entry)
+}
+
+func (l *local) ImportHistory(request workspace.HistoryImportRequest) *workspace.NewSessionResult {
+	return l.ws.ImportHistory(request)
 }

@@ -240,6 +240,7 @@ func runPermissionReviewAttempts(ctx context.Context, cfg *Config, settings sett
 				provider.NewTextMessage("user", string(payload)),
 			},
 		})
+		client.CloseIdleConnections()
 		attemptErr := attemptCtx.Err()
 		cancel()
 

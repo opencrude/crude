@@ -160,6 +160,10 @@ func (c *agentCatalog) refreshRows() {
 		if !match.MatchRow(name, account, model, entry.description) {
 			continue
 		}
+		if from := entry.conn.accountFrom; c.owner.finger && from != "" && from == entry.conn.modelFrom {
+			// One line has both: it names the agent it follows once.
+			account, model = "Same as "+from, entry.conn.model
+		}
 		nameRole := ui.ColorFg
 		if !entry.enabled {
 			name += " · Off"
@@ -182,6 +186,11 @@ func (c *agentCatalog) rebuildBar() {
 		row, ok := c.table.Selected()
 		ok = ok && c.table.Marks().Count() == 0
 		buttons = []ui.ActionBarButton{{Label: "Add", Action: "agents.add", Variant: ui.VariantPrimary, Enabled: true}, {Label: "Edit", Action: "agents.edit", Enabled: ok}, {Label: "Clone", Action: "agents.duplicate", Enabled: ok}, {Label: "Remove", Action: "agents.remove", Variant: ui.VariantDanger, Enabled: ok && strings.HasPrefix(row.ID, "profile/") || c.markedProfiles()}}
+	}
+	if c.owner.finger && c.draft == nil {
+		// The others act on a row; its menu has them.
+		buttons = buttons[:1]
+		buttons[0].Label = "Add agent"
 	}
 	c.stackActions = c.draft == nil && c.Bounds().W > 0 && c.barWidth(buttons) > c.Bounds().W
 	if c.stackActions {
@@ -745,6 +754,10 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		c.more.Layout(ctx, ui.Rect{})
 		return
 	}
+	if c.owner.finger {
+		c.layoutPhone(ctx, r)
+		return
+	}
 	if c.draft != nil {
 		c.filter.Layout(ctx, ui.Rect{})
 		c.table.Layout(ctx, ui.Rect{})
@@ -786,15 +799,19 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		if c.stackActions {
 			firstAction--
 		}
+		tableBottom := firstAction - footerGap
+		if c.collectionSummary() != "" {
+			tableBottom--
+		}
 		// The table spans the search width unless it needs the scrollbar,
 		// like every other Settings collection.
-		tableH := max(1, firstAction-4)
+		tableH := max(0, tableBottom-2)
 		tableW := w
 		if c.listScroll.NeededForViewport(tableH - 1) {
 			tableW = max(1, w-2)
 		}
 		c.table.Layout(ctx, ui.Rect{Y: 2, W: tableW, H: tableH})
-		c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: 3, W: ui.ScrollbarWidth, H: max(1, firstAction-5)})
+		c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: 3, W: ui.ScrollbarWidth, H: max(0, tableH-1)})
 		if !c.listScroll.Needed() {
 			c.listScroll.Layout(ctx, ui.Rect{})
 		}
@@ -808,25 +825,27 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 }
 func (c *agentCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := c.Bounds()
-	if r.Empty() {
+	if r.Empty() || c.draft != nil {
 		return
 	}
-	if c.draft == nil && c.notice == "" && len(c.table.Columns()) == 1 {
+	if text, y := c.collectionSummary(), c.bar.Bounds().Y-footerGap-1; text != "" && y >= c.table.Bounds().Y {
+		buf.WriteString(ox+r.X, oy+r.Y+y, rendering.TruncateVisual(text, r.W, "…"), c.owner.tokens.Color(ui.ColorMuted), c.owner.tokens.Color(pageSurface), 0)
+	}
+}
+
+func (c *agentCatalog) collectionSummary() string {
+	if c.notice != "" {
+		return c.notice
+	}
+	if len(c.table.Columns()) == 1 {
 		if row, ok := c.table.Selected(); ok && len(row.Cells) >= 3 {
-			detail := row.Cells[1].Text + " · " + row.Cells[2].Text
 			if row.Cells[1].Text == "Not chosen" {
-				detail = "Choose an account in Edit."
+				return "Choose an account in Edit."
 			}
-			buf.WriteString(ox+r.X, oy+r.Y+c.table.Bounds().Y+c.table.Bounds().H, rendering.TruncateVisual(detail, r.W, "…"), c.owner.tokens.Color(ui.ColorMuted), c.owner.tokens.Color(pageSurface), 0)
+			return row.Cells[1].Text + " · " + row.Cells[2].Text
 		}
 	}
-	if c.notice != "" && c.draft == nil {
-		row := r.H - 2
-		if c.stackActions {
-			row--
-		}
-		buf.WriteString(ox+r.X, oy+r.Y+row, rendering.TruncateVisual(c.notice, r.W, "…"), c.owner.tokens.Color(ui.ColorMuted), c.owner.tokens.Color(pageSurface), 0)
-	}
+	return ""
 }
 func (c *agentCatalog) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if c.owner != nil && c.owner.model != nil && c.owner.model.locked() {

@@ -39,6 +39,10 @@ func FormatCommandStart(info commandrun.Info) string {
 // FormatCommandStatus formats detached command lifecycle evidence without reading output.
 func FormatCommandStatus(info commandrun.Info) string {
 	result := commandResult(info)
+	if settled := info.SettledOutput; settled != nil && settled.OutputDescriptor.RetentionError != "" {
+		result.OutputDescriptor.RetentionError = settled.OutputDescriptor.RetentionError
+		result.Uncertain = info.Uncertain || settled.Uncertain
+	}
 	result.Retrieval = fmt.Sprintf("Read retained content with read_async_output(handle=%q, since_byte=0, max_bytes=%d); do not rerun the command for output.", info.Handle, commandrun.DefaultOutputChunkBytes)
 	if info.TaskID == "" && info.Status == commandrun.AsyncRunning {
 		result.Retrieval += " Exit unknown while running; do not repeat status checks for content."
@@ -65,8 +69,10 @@ func FormatCommandPage(page commandrun.OutputPage) string {
 		result.Retrieval += "; do not rerun the command or status-check for content."
 	}
 	if page.Output == "" {
-		if page.Descriptor.Status == commandrun.AsyncRunning {
-			result.Retrieval += "No new bytes yet; the command is still running, so wait for natural progress before one later read."
+		if page.Descriptor.RetentionError != "" {
+			result.Retrieval += "Output is incomplete. No retained bytes exist in this range."
+		} else if page.Descriptor.Status == commandrun.AsyncRunning {
+			result.Retrieval += "No new bytes yet; the command is still running. Its outcome arrives automatically. Do not poll."
 		} else {
 			result.Retrieval += "Output is complete; no bytes exist in this range."
 		}

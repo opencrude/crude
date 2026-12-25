@@ -44,15 +44,17 @@ import (
 // A Client is cheap to build per turn; it holds no conversation state beyond
 // a stable session ID for protocols that require one.
 type Client struct {
-	connection *Provider
-	media      mediaSource
-	tierScope  string
-	capacity   learnedLimitKey
-	yield      context.CancelFunc // optional scorer only; serving requests never yield
-	proto      Protocol
-	base       *url.URL
-	hc         *http.Client
-	dial       DialConfig
+	connection   *Provider
+	binding      *accountBinding // Never follow a later Bind on the provider.
+	media        mediaSource
+	tierScope    string
+	capacity     learnedLimitKey
+	yield        context.CancelFunc // optional scorer only; serving requests never yield
+	proto        Protocol
+	base         *url.URL
+	hc           *http.Client
+	borrowedHTTP bool
+	dial         DialConfig
 
 	// headerSource resolves the full request header set for an attempt,
 	// including credential refresh.
@@ -87,7 +89,18 @@ func WithHeaderSource(source func(ctx context.Context) (http.Header, error)) Cli
 
 // WithHTTPClient overrides the underlying *http.Client (test injection).
 func WithHTTPClient(hc *http.Client) ClientOption {
-	return func(c *Client) { c.hc = hc }
+	return func(c *Client) {
+		c.hc = hc
+		c.borrowedHTTP = true
+	}
+}
+
+// CloseIdleConnections retires the pool when the client owner is done.
+// A client supplied by WithHTTPClient retains its own lifetime.
+func (c *Client) CloseIdleConnections() {
+	if !c.borrowedHTTP {
+		c.hc.CloseIdleConnections()
+	}
 }
 
 // WithResponseLimit bounds buffered response and error bodies for small,
@@ -337,7 +350,10 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			statusErr := readStatusError(resp, c.dial.MaxResponseBytes)
-			if next, replacement, ok := c.adaptRejected(ctx, req, body, statusErr, reencodes); ok {
+			if err := c.checkBinding(); err != nil {
+				return nil, err
+			}
+			if next, replacement, ok := c.adaptRejected(ctx, req, body, statusErr, reencodes, responseSlot(resp)); ok {
 				req, body, reencodes = next, replacement, reencodes+1
 				attempt--
 				continue
@@ -379,7 +395,7 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 		decoded, err := c.proto.DecodeResponse(payload)
 		if err != nil {
 			if !strings.EqualFold(strings.TrimSpace(resp.Header.Get("x-should-retry")), "false") {
-				if next, replacement, ok := c.adaptRejected(ctx, req, body, err, reencodes); ok {
+				if next, replacement, ok := c.adaptRejected(ctx, req, body, err, reencodes, responseSlot(resp)); ok {
 					req, body, reencodes = next, replacement, reencodes+1
 					attempt--
 					continue
@@ -548,14 +564,15 @@ func (s *ChatStream) Next() (StreamUpdate, error) {
 			}
 			// In-band refusals use the same account capacity as HTTP errors.
 			// Never mark a stream for replay once it delivered model output.
-			if body, ok := s.resp.Body.(*modelResponseBody); ok && !s.yielded && s.ctx.Err() == nil {
+			slot := responseSlot(s.resp)
+			if slot != nil && !s.yielded && s.ctx.Err() == nil {
 				if api, ok := errors.AsType[*APIError](err); ok {
-					api.capacityAdjusted = body.slot.refused(err)
+					api.capacityAdjusted = slot.refused(err)
 				}
 			}
 			s.closeResp()
 			if !s.yielded && s.ctx.Err() == nil {
-				if s.adaptRejected(err) {
+				if s.adaptRejected(err, slot) {
 					continue
 				}
 				full, body, recovered, recoveryErr := s.client.rebaseContinuation(s.request, err)
@@ -682,7 +699,10 @@ func (s *ChatStream) establish() error {
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			statusErr := readStatusError(resp, c.dial.MaxResponseBytes)
-			if s.adaptRejected(statusErr) {
+			if err := c.checkBinding(); err != nil {
+				return err
+			}
+			if s.adaptRejected(statusErr, responseSlot(resp)) {
 				continue
 			}
 			full, body, recovered, recoveryErr := c.rebaseContinuation(s.request, statusErr)
@@ -795,7 +815,7 @@ func (c *Client) ListModels(ctx context.Context) ([]ModelInfo, error) {
 	sort.Slice(models, func(i, j int) bool {
 		return strings.ToLower(models[i].ID) < strings.ToLower(models[j].ID)
 	})
-	if err := activeTierStore().replace(ctx, c.tierScope, models); err != nil {
+	if err := activeTierStore().replace(ctx, c.tierScope, c.binding, models); err != nil {
 		return nil, fmt.Errorf("save model tiers: %w", err)
 	}
 	if err := c.rememberInputs(ctx, models); err != nil {
@@ -837,7 +857,7 @@ func (c *Client) encodeChatRequest(req *ChatRequest) ([]byte, error) {
 		return nil, fmt.Errorf("encode request: %w", err)
 	}
 	learner, learns := c.proto.(ModelLimitLearner)
-	if len(c.requestExtras) > 0 || learns {
+	if len(c.requestExtras) > 0 || learns || c.connection != nil && c.connection.openRouter != nil {
 		merged, err := decodeJSONObject(body)
 		if err != nil {
 			return nil, fmt.Errorf("merge request extras: %w", err)
@@ -849,7 +869,14 @@ func (c *Client) encodeChatRequest(req *ChatRequest) ([]byte, error) {
 			}
 		}
 		if learns {
-			learner.FinalizeRequest(c.base.String(), req, merged)
+			key := c.modelLimitKey(learner, req.Model)
+			learner.FinalizeRequest(merged, func(kind LearnedLimit) bool {
+				key.kind = kind
+				return slices.Contains(req.projection.limits, kind) || key.scope != "" && activeLearnedLimits().get(key) != 0
+			})
+		}
+		if err := c.connection.applyOpenRouter(req.Model, merged); err != nil {
+			return nil, err
 		}
 		if body, err = json.Marshal(merged); err != nil {
 			return nil, fmt.Errorf("marshal request extras: %w", err)
@@ -945,24 +972,6 @@ func decodeJSONObject(body []byte) (map[string]any, error) {
 	return object, nil
 }
 
-// learnRejection asks the protocol whether a rejected request proves a model
-// limitation that a new encoding avoids. It returns the new body on success.
-// The caller bounds how often one request may be re-encoded.
-func (c *Client) learnRejection(req *ChatRequest, body []byte, cause *StatusError) ([]byte, bool) {
-	learner, ok := c.proto.(ModelLimitLearner)
-	if c.boundary || !ok || req == nil || cause == nil || !learner.LearnRejection(c.base.String(), req, body, cause) {
-		return nil, false
-	}
-	next, err := c.encodeChatRequest(req)
-	if err != nil || bytes.Equal(next, body) {
-		return nil, false
-	}
-	if c.onRetry != nil {
-		c.onRetry(1, 0, cause)
-	}
-	return next, true
-}
-
 // maxLearnedReencodes bounds the re-encodes one request may make while it
 // learns limits. It is shared by all schema and feature adaptations.
 const maxLearnedReencodes = 5
@@ -1056,6 +1065,12 @@ func (c *Client) do(ctx context.Context, method string, endpoint *url.URL, body 
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "text/event-stream, application/x-ndjson, application/json")
 	}
+	// A slot wait or header callback may outlive this client's binding.
+	// Check even for anonymous endpoints and custom header sources.
+	if err := c.checkBinding(); err != nil {
+		watch.stop()
+		return nil, err
+	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		cause := context.Cause(attemptCtx)
@@ -1074,9 +1089,22 @@ func (c *Client) do(ctx context.Context, method string, endpoint *url.URL, body 
 	return resp, nil
 }
 
+func (c *Client) checkBinding() error {
+	if err := c.binding.check(); err != nil {
+		return err
+	}
+	if c.connection != nil && c.connection.boundAccount() != c.binding {
+		return errAccountChanged
+	}
+	return nil
+}
+
 // backoff waits before the next attempt, firing the retry callback.
 func (c *Client) backoff(ctx context.Context, attempt int, resp *http.Response, cause error) error {
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := c.checkBinding(); err != nil {
 		return err
 	}
 	// Some APIs advise the delay in the error body (google.rpc.RetryInfo),
@@ -1232,8 +1260,8 @@ func readStatusError(resp *http.Response, maxBody int64) *StatusError {
 	if status.RequestID != "" {
 		status.providerMessage = strings.TrimSuffix(status.providerMessage, " (ref: "+status.RequestID+")")
 	}
-	if body, ok := resp.Body.(*modelResponseBody); ok {
-		status.capacityAdjusted = body.slot.refused(status)
+	if slot := responseSlot(resp); slot != nil {
+		status.capacityAdjusted = slot.refused(status)
 	}
 	return status
 }
@@ -1432,18 +1460,39 @@ type ndjsonEventReader struct {
 }
 
 func (r *ndjsonEventReader) next() (StreamEvent, error) {
+	return r.nextWithin(DefaultMaxResponseBytes)
+}
+
+// A streamed record is one buffered JSON response, not the entire turn.
+// Check fragments before joining them. ReadBytes would first collect the
+// entire line, then copy it again, even if a provider never sent a newline.
+func (r *ndjsonEventReader) nextWithin(limit int) (StreamEvent, error) {
+	var line []byte
+	remaining := limit
 	for {
-		line, err := r.reader.ReadBytes('\n')
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) > 0 {
-			return StreamEvent{Data: trimmed}, nil
+		part, err := r.reader.ReadSlice('\n')
+		part = bytes.TrimSuffix(part, []byte{'\n'})
+		if len(part) > remaining {
+			return StreamEvent{}, fmt.Errorf("%w: JSON event exceeds %d bytes", ErrResponseTooLarge, limit)
 		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return StreamEvent{}, io.EOF
-			}
+		remaining -= len(part)
+		if len(line) == 0 {
+			part = bytes.TrimLeft(part, " \t\r")
+		}
+		line = append(line, part...)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
 			return StreamEvent{}, err
 		}
+		if data := bytes.TrimSpace(line); len(data) != 0 {
+			return StreamEvent{Data: data}, nil
+		}
+		if err != nil {
+			return StreamEvent{}, err
+		}
+		line, remaining = nil, limit
 	}
 }
 

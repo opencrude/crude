@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"crude/agent/provider"
 	"crude/internal/logger"
@@ -54,6 +56,54 @@ func TestProviderDisplayNamePrefersConfiguredName(t *testing.T) {
 	agent.Provider.Name = ""
 	if got := agent.providerDisplayName(); got != "custom-id" {
 		t.Fatalf("provider ID fallback = %q", got)
+	}
+}
+
+func TestCompleteStreamRetiresOnlyOwnedConnections(t *testing.T) {
+	for _, injected := range []bool{false, true} {
+		t.Run(map[bool]string{false: "owned", true: "borrowed"}[injected], func(t *testing.T) {
+			var opened atomic.Int32
+			closed := make(chan struct{}, 2)
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprintln(w, `data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}`)
+				fmt.Fprint(w, "\ndata: [DONE]\n\n")
+			}))
+			server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+				switch state {
+				case http.StateNew:
+					opened.Add(1)
+				case http.StateClosed:
+					select {
+					case closed <- struct{}{}:
+					default:
+					}
+				}
+			}
+			server.Start()
+			defer server.Close()
+			agent := newTestAgent(t, provider.FromPreset("openai-chat", "key", server.URL), "test-model")
+			if injected {
+				agent.SetHTTPClient(server.Client())
+			}
+			for range 2 {
+				got, err := completeForTest(t, agent)
+				if err != nil || got.Content != "ok" {
+					t.Fatalf("completion = %q, %v", got.Content, err)
+				}
+				if injected {
+					continue
+				}
+				select {
+				case <-closed:
+				case <-time.After(2 * time.Second):
+					t.Fatal("the completed request left an idle connection in a discarded transport")
+				}
+			}
+			if injected && opened.Load() != 1 {
+				t.Fatalf("borrowed connection was not reused: opened %d", opened.Load())
+			}
+		})
 	}
 }
 

@@ -230,6 +230,7 @@ func (c *Connection) serveStateTopic(ctx context.Context, s corewire.Stream, rea
 	defer release()
 	stop := context.AfterFunc(ctx, func() { _ = s.Close() })
 	defer stop()
+	done := s.Done()
 	var required uint64
 	if err := a.inspect(ctx, func() {
 		slot.mu.Lock()
@@ -263,6 +264,8 @@ func (c *Connection) serveStateTopic(ctx context.Context, s corewire.Stream, rea
 		slot.mu.Unlock()
 		select {
 		case <-changed:
+		case <-done:
+			return
 		case <-ctx.Done():
 			return
 		case <-a.stop:
@@ -278,6 +281,8 @@ func (c *Connection) serveStateTopic(ctx context.Context, s corewire.Stream, rea
 			select {
 			case <-wake:
 				continue
+			case <-done:
+				return
 			case <-ctx.Done():
 				return
 			case <-a.stop:
@@ -311,6 +316,9 @@ func (c *Connection) serveStateTopic(ctx context.Context, s corewire.Stream, rea
 		timer := time.NewTimer(interval)
 		select {
 		case <-timer.C:
+		case <-done:
+			timer.Stop()
+			return
 		case <-ctx.Done():
 			timer.Stop()
 			return

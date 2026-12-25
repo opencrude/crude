@@ -22,6 +22,8 @@ const ActivityPageDuration = 6000 // milliseconds on the shared presentation clo
 type ActivityStrip struct {
 	source                   statuscenter.AgentActivityView
 	paths                    *rendering.ProjectPaths
+	step                     LiveStep
+	brief                    bool
 	width                    int
 	theme                    *theme.Theme
 	tokens                   *ui.TokenSet
@@ -56,6 +58,18 @@ func sameActivitySource(a, b statuscenter.AgentActivityView) bool {
 func (s *ActivityStrip) SetProjectPaths(paths *rendering.ProjectPaths) {
 	if s.paths != paths {
 		s.paths, s.md, s.ready = paths, nil, false
+	}
+}
+
+// briefUpload is the size from which the compact view shows how much of a
+// request is sent.
+const briefUpload = 1 << 20
+
+// SetStep gives the strip the call in progress. In the compact view the strip
+// is the only place that shows it, so it comes before the plan.
+func (s *ActivityStrip) SetStep(step LiveStep, brief bool) {
+	if s.step != step || s.brief != brief {
+		s.step, s.brief, s.ready = step, brief, false
 	}
 }
 
@@ -190,9 +204,15 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		} else if status.ProgressKnown {
 			metrics = fmt.Sprintf("↑ %d%%", max(0, min(100, status.Progress)))
 		}
+		if s.brief && status.TotalBytes < briefUpload {
+			metrics = "" // gone before anyone reads it
+		}
 		if metrics != "" {
 			available := width - rendering.VisibleWidth(metrics) - 3
-			if available >= 7 {
+			if sent := status.TotalBytes > 0 && status.UploadedBytes >= status.TotalBytes; sent && available < rendering.VisibleWidth(label) {
+				// All of it is sent: on a narrow screen what the agent waits
+				// for is worth more than the size.
+			} else if available >= 7 {
 				label = rendering.TruncateVisual(label, available, "…") + " · " + metrics
 			} else {
 				label = metrics
@@ -225,6 +245,11 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 			}
 		}
 		s.add(line)
+	} else if line, ok := s.stepLine(source); ok {
+		s.add(line)
+		s.waitStart = s.step.Since
+		s.addPendingModel(source.PendingModel)
+		return
 	} else if source.Active && livePlan(source.Plan) {
 		s.add(compactPlanLine(source.Plan, width))
 		s.addPendingModel(source.PendingModel)
@@ -421,7 +446,9 @@ func (s *ActivityStrip) Presentation(frame int) (ActivityLine, bool) {
 		if seconds != s.waitSecond {
 			s.waitLine = line
 			elapsed := " · <1s"
-			if seconds > 0 {
+			if s.source.Status.Phase != statuscenter.AgentWaiting && seconds < longStepSeconds {
+				elapsed = "" // most calls end sooner
+			} else if seconds > 0 {
 				elapsed = " · " + rendering.FormatThinkingDuration(time.Duration(seconds)*time.Second)
 			}
 			if line.VisibleWidth()+rendering.VisibleWidth(elapsed) <= s.width {

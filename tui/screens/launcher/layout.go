@@ -9,6 +9,9 @@ const (
 )
 
 func (s *Screen) Children() []ui.Component {
+	if s.phone {
+		return s.phonePage.children()
+	}
 	children := []ui.Component{s.newSession, s.openWorkspace, s.skills, s.mcp, s.divider, s.header, s.search, s.rule, s.hints}
 	if s.loadError != "" {
 		children = append(children, s.retry)
@@ -25,25 +28,27 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	// A finger gets the phone page; a mouse gets this one at every size.
+	if ctx.Touch != s.phone {
+		s.switchLayout(ctx.Touch)
+	}
+	if s.phone {
+		s.phonePage.layout(ctx, r)
+		return
+	}
 	w, h := max(0, r.W), max(0, r.H)
 	if w < launcherCrampedWidth {
 		// Constrained terminals keep only the primary actions and workspace
 		// collection. Capability state remains available from its normal manager;
 		// hiding the left pane keeps Recent workspaces at a useful full width.
 		content := workspaceContentRect(ui.Rect{W: w, H: h})
-		gap := actionRowGap
-		if ctx.Touch {
-			// A phone spends no cell on spacing: the cards span the screen
-			// and stack edge to edge, so the list gets every row left.
-			content, gap = ui.Rect{W: w, H: h}, 0
-		}
 		s.divider.Layout(ctx, ui.Rect{})
 		s.skills.Layout(ctx, ui.Rect{})
 		s.mcp.Layout(ctx, ui.Rect{})
 		s.newSession.Layout(ctx, ui.Rect{X: content.X, W: content.W, H: min(actionHeight, h)})
-		workspaceY := min(actionHeight+gap, h)
+		workspaceY := min(actionHeight+actionRowGap, h)
 		s.openWorkspace.Layout(ctx, ui.Rect{X: content.X, Y: workspaceY, W: content.W, H: min(actionHeight, max(0, h-workspaceY))})
-		paneY := min(workspaceY+actionHeight+gap, h)
+		paneY := min(workspaceY+actionHeight+actionRowGap, h)
 		s.layoutWorkspacePane(ctx, ui.Rect{X: content.X, Y: paneY, W: content.W, H: max(0, h-paneY)})
 		return
 	}
@@ -65,6 +70,43 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.layoutWorkspacePane(ctx, content)
 }
 
+// A change of input device reorders search hits, not the workspace Enter
+// will open. Move the marks too, so no hidden list can revive old targets.
+func (s *Screen) switchLayout(touch bool) {
+	desktop, phone := s.list.list, s.phonePage.list.rows
+	if touch {
+		*phone.Marks() = *desktop.Marks()
+		desktop.Marks().Clear()
+		desktop.SetItems(nil)
+	} else {
+		s.focused = s.phonePage.current()
+		s.selected = 0
+		switch s.focused {
+		case NewWorkspaceID:
+			s.selected = 1
+		case SearchID, WorkspaceListID:
+			if i := phone.SelectedIndex(); i >= 0 && i < len(s.filtered) {
+				s.selected = s.filtered[i] + 2
+			}
+		case ContinueID:
+			s.focused = NewSessionID
+		}
+		*desktop.Marks() = *phone.Marks()
+		phone.Marks().Clear()
+		phone.SetItems(nil)
+	}
+	s.phone = touch
+	s.search.style()
+	s.rebuildItems()
+	if touch {
+		if pos := s.selectedPosition(); pos >= 0 {
+			phone.SelectIndex(pos)
+		}
+	} else {
+		desktop.EnsureSelectedVisible()
+	}
+}
+
 func workspaceContentRect(pane ui.Rect) ui.Rect {
 	inset := min(2, pane.W/8)
 	pane.X += inset
@@ -76,9 +118,7 @@ func (s *Screen) layoutWorkspacePane(ctx ui.LayoutContext, pane ui.Rect) {
 	bottom := pane.Y + pane.H
 	headerY := pane.Y
 	searchY := headerY + 1
-	// A finger has no shortcut keys: a touch screen gives the key hints and
-	// the spacing rows to the list.
-	roomy := pane.H >= 16 && !ctx.Touch
+	roomy := pane.H >= 16
 	if roomy {
 		searchY++
 	}
@@ -94,10 +134,10 @@ func (s *Screen) layoutWorkspacePane(ctx ui.LayoutContext, pane ui.Rect) {
 	available := max(0, bottom-listY)
 	hintsH := 0
 	hintsGap := 0
-	if available > 0 && !ctx.Touch {
+	if available > 0 {
 		hintsH = 1
 	}
-	if available > 1 && !ctx.Touch {
+	if available > 1 {
 		hintsGap = 1
 	}
 	listH := max(0, available-hintsGap-hintsH)

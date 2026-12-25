@@ -244,7 +244,7 @@ func BenchmarkJoinedSelection(b *testing.B) {
 		for _, box := range boxes {
 			r := image.Rect(int(box.X0), int(box.Y0), int(box.X1), int(box.Y1))
 			if r.Overlaps(rect) {
-				marks = append(marks, mark{r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, markSelection})
+				marks = append(marks, mark{r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, markSelection, nil, 0})
 			}
 		}
 		checksum += hashMarks(marks)

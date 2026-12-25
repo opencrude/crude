@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"crude/text/fileindex"
 	"crude/tui/filetree"
@@ -171,7 +172,7 @@ func growingLogJourney(t *testing.T, root, path string) {
 		t.Fatal("not dirty")
 	}
 	appendLine("external event")
-	wait(func() bool { return strings.Contains(largeText(m, s), "File changed on disk") })
+	wait(func() bool { return strings.Contains(ansi.Strip(m.View().RenderContent()), "File changed on disk") })
 	if !s.Dirty() || !strings.Contains(largeText(m, s), "local draft") {
 		t.Fatal("reload lost draft")
 	}

@@ -200,14 +200,14 @@ func TestAgentView_LongChatDoesNotOverflowInputOrStatus(t *testing.T) {
 	// The chat slot's bottom row must be painted (list reaches the bottom),
 	// while the input separator row shows only separator glyphs, the prompt
 	// row only the prompt, and the status rows only border+hint.
-	bottom := rowText(app, app.chat.rect.Y+app.chat.rect.H-1)
-	if strings.TrimSpace(bottom[lay.SidebarW+lay.PadLR:]) == "" {
+	bottom := rowTextFrom(app, app.chat.rect.Y+app.chat.rect.H-1, lay.SidebarW+lay.PadLR)
+	if strings.TrimSpace(bottom) == "" {
 		t.Fatalf("chat content does not fill the slot bottom row: %q", bottom)
 	}
 
-	sep := rowText(app, inputY)
+	sep := []rune(rowText(app, inputY))
 	for x := lay.SidebarW; x < lay.SidebarW+lay.ContentW && x < len(sep); x++ {
-		c := []rune(sep)[x]
+		c := sep[x]
 		if c != ' ' && c != '─' {
 			t.Fatalf("input separator row polluted by chat overflow at col %d: %q", x, sep)
 		}

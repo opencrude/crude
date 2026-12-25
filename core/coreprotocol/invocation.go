@@ -13,4 +13,7 @@ type InvocationSessionRequest struct {
 	// of the agent program that Selection.AccountID names. The new session
 	// holds the agent session's conversation and continues it.
 	AgentSession string `json:"agent_session,omitempty"`
+	// History asks session.new to save a previewed session of another agent,
+	// read from that agent's own files, as the new session.
+	History *workspace.HistoryImportRequest `json:"history,omitempty"`
 }

@@ -23,8 +23,9 @@ type paintRow struct {
 	x     int
 	bg    ui.SemanticColor
 	bgSet bool
+	note  bool // control or status text, not part of the output
 	// scene is set on the rows that an embedded 3D figure covers.
-	scene    *sceneSlotView
+	scene    *figureRow
 	sceneRow int
 }
 
@@ -52,50 +53,36 @@ type cellRender struct {
 	rows []paintRow
 	// srcRows is the number of source rows from row 0. They sit in a box.
 	srcRows int
-	// outLabel is the first row of an execute_result output, which gets
-	// the "Out [n]:" label; -1 when there is none.
-	outLabel int
-	outCount *int
 	// inputRow is the row of the stdin prompt; -1 when there is none.
 	inputRow int
 	// pending reports a picture or a 3D figure that is still prepared.
 	pending  bool
 	mediaGen uint64
-	slots    []*sceneSlotView
-}
-
-// live reports that every embedded 3D figure of the cell is open.
-func (r *cellRender) live() bool {
-	for _, slot := range r.slots {
-		if slot.closed {
-			return false
-		}
-	}
-	return true
+	// found are the matches of query foundGen on the rendered rows (marks).
+	found    []rowMark
+	foundGen uint64
+	countGen uint64
+	count    int
 }
 
 // valid reports that r shows the cell as key describes it.
 func (r *cellRender) valid(key renderKey, mediaGen uint64) bool {
-	return r != nil && r.key == key && (!r.pending || r.mediaGen == mediaGen) && r.live()
+	return r != nil && r.key == key && (!r.pending || r.mediaGen == mediaGen)
 }
 
 // outRender is the rows of one output.
 type outRender struct {
-	ver              uint64
 	width, sceneRows int
 	themeGen, picGen uint64
 	mediaGen         uint64
 	rows             []paintRow
 	pending          bool
-	result           bool
-	slot             *sceneSlotView
+	progress         mediaProgress
 }
-
-// live reports that the output's embedded 3D figure, if any, is open.
-func (r *outRender) live() bool { return r.slot == nil || !r.slot.closed }
 
 // srcRender is the source rows of a cell.
 type srcRender struct {
+	progress  mediaProgress
 	editorRev uint64
 	editing   bool
 	srcVer    uint64
@@ -142,33 +129,15 @@ func (s *Screen) invalidateRenders() {
 	s.dirty = true
 }
 
-// pruneMeta forgets the caches of cells and outputs that left the notebook.
-func (s *Screen) pruneMeta() {
-	if s.nb == nil {
-		clear(s.meta)
-		clear(s.outVer)
-		return
-	}
-	if len(s.meta) <= 2*len(s.nb.Cells)+32 && len(s.outVer) < 4096 {
-		return
-	}
-	live := make(map[*nbformat.Cell]bool, len(s.nb.Cells))
-	outs := make(map[*nbformat.Output]bool)
-	for _, c := range s.nb.Cells {
-		live[c] = true
-		for _, o := range c.Outputs {
-			outs[o] = true
-		}
-	}
-	for c := range s.meta {
-		if !live[c] {
-			delete(s.meta, c)
-		}
-	}
-	for o := range s.outVer {
-		if !outs[o] {
-			delete(s.outVer, o)
-		}
+// invalidateOutput removes the changed output's render, or the whole set
+// after a clear. No global pointer index can keep discarded outputs alive.
+func (m *cellMeta) invalidateOutput(changed *nbformat.Output) {
+	m.outVer++
+	m.render = nil
+	if changed == nil {
+		m.outs = nil
+	} else {
+		delete(m.outs, changed)
 	}
 }
 
@@ -208,7 +177,7 @@ func (s *Screen) renderCell(c *nbformat.Cell) *cellRender {
 	if r := m.render; r.valid(key, s.mediaGen) {
 		return r
 	}
-	r := &cellRender{key: key, outLabel: -1, inputRow: -1, mediaGen: s.mediaGen}
+	r := &cellRender{key: key, inputRow: -1, mediaGen: s.mediaGen}
 	if c.Type == nbformat.CellMarkdown && !key.editing && !key.inputHidden {
 		r.rows = append(r.rows, s.sourceRows(c, m, true, key)...)
 		r.pending = m.src.pending
@@ -237,7 +206,7 @@ func textLine(text string, role ui.SemanticColor) chatprojection.PaintLine {
 func noteRows(text string, width int) []paintRow {
 	var rows []paintRow
 	for _, line := range rendering.WrapText(text, max(1, width)) {
-		rows = append(rows, paintRow{line: textLine(line, ui.ColorMuted)})
+		rows = append(rows, paintRow{line: textLine(line, ui.ColorMuted), note: true})
 	}
 	return rows
 }
@@ -248,9 +217,9 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 		r.rows = append(r.rows, noteRows("These outputs are from an older version of the cell.", w)...)
 	}
 	if len(c.Outputs) > 0 && r.key.collapsed {
-		label := "1 output is hidden. Press O to show it."
+		label := "1 output is hidden. " + s.showHint("O")
 		if n := len(c.Outputs); n != 1 {
-			label = itoa(n) + " outputs are hidden. Press O to show them."
+			label = itoa(n) + " outputs are hidden. " + s.showHint("O")
 		}
 		r.rows = append(r.rows, noteRows(label, w)...)
 	} else {
@@ -258,14 +227,7 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 		for _, o := range c.Outputs {
 			or := s.renderOutput(o, m.outs[o], r.key.sceneRows)
 			outs[o] = or
-			if or.result && r.outLabel < 0 {
-				r.outLabel = len(r.rows)
-				r.outCount = o.ExecutionCount
-			}
 			r.pending = r.pending || or.pending
-			if or.slot != nil {
-				r.slots = append(r.slots, or.slot)
-			}
 			r.rows = append(r.rows, or.rows...)
 		}
 		m.outs = outs
@@ -277,19 +239,21 @@ func (s *Screen) renderOutputs(c *nbformat.Cell, m *cellMeta, r *cellRender) {
 		}
 		r.rows = append(r.rows, paintRow{line: textLine(rendering.TruncateVisual(label, w, "…"), ui.ColorAccent)})
 		r.inputRow = len(r.rows)
-		r.rows = append(r.rows, paintRow{line: blankLine()})
+		for range s.inputRows() {
+			r.rows = append(r.rows, paintRow{line: blankLine()})
+		}
 	}
 }
 
 // renderOutput returns the rows of one output, from the cache when nothing
 // changed.
 func (s *Screen) renderOutput(o *nbformat.Output, old *outRender, sceneRows int) *outRender {
-	ver := s.outVer[o]
-	if old != nil && old.ver == ver && old.width == s.contentW && old.sceneRows == sceneRows &&
-		old.themeGen == s.themeGen && old.picGen == s.picGen && (!old.pending || old.mediaGen == s.mediaGen) && old.live() {
+	same := old != nil && old.width == s.contentW && old.sceneRows == sceneRows &&
+		old.themeGen == s.themeGen && old.picGen == s.picGen
+	if same && (!old.pending || old.mediaGen == s.mediaGen) {
 		return old
 	}
-	r := &outRender{ver: ver, width: s.contentW, sceneRows: sceneRows, themeGen: s.themeGen, picGen: s.picGen,
+	r := &outRender{width: s.contentW, sceneRows: sceneRows, themeGen: s.themeGen, picGen: s.picGen,
 		mediaGen: s.mediaGen}
 	w := s.contentW
 	switch o.Type {
@@ -302,59 +266,85 @@ func (s *Screen) renderOutput(o *nbformat.Output, old *outRender, sceneRows int)
 			}
 		}
 	case nbformat.OutputError:
-		head := o.EName
-		if o.EValue != "" {
-			head += ": " + o.EValue
+		// An exception can contain thousands of diagnostics. Give the
+		// traceback its own window so the message cannot displace it.
+		head, hidden := outputWindow(errorTitle(o.EName, o.EValue), false)
+		text := outputLines(head)
+		lines := make([]chatprojection.PaintLine, len(text))
+		for i, line := range text {
+			lines[i] = textLine(line, ui.ColorError)
+			lines[i].Spans[0].Attr = cell.AttrBold
 		}
-		for _, line := range rendering.WrapText(head, max(1, w)) {
-			r.rows = append(r.rows, paintRow{line: chatprojection.PaintLine{Spans: []chatprojection.RowSpan{
-				{Text: line, Role: ui.ColorError, Attr: cell.AttrBold}}}})
-		}
+		r.rows = wrapOutput(lines, w, false, hidden)
 		if len(o.Traceback) > 0 {
 			r.rows = append(r.rows, s.ansiRows(strings.Join(o.Traceback, "\n"), w, false)...)
 		}
 	case nbformat.OutputDisplayData, nbformat.OutputExecuteResult:
-		r.result = o.Type == nbformat.OutputExecuteResult
-		s.lastSlot = nil
-		r.rows, r.pending = s.bundleRows(o, w, sceneRows)
-		r.slot, s.lastSlot = s.lastSlot, nil
+		pics := cellMedia{s: s}
+		if same {
+			pics.mediaProgress = old.progress
+		}
+		r.rows, r.pending = pics.bundleRows(o, w, sceneRows)
+		if r.pending {
+			r.progress = pics.mediaProgress
+		}
 	default:
 		r.rows = noteRows("This output has a type that Crude cannot show.", w)
 	}
 	return r
 }
 
+func errorTitle(name, value string) string {
+	if value == "" {
+		return nbformat.StripANSI(name)
+	}
+	return nbformat.StripANSI(name + ": " + value)
+}
+
 // ansiRows wraps text that may hold ANSI colors. tail keeps the end of a
 // long text; otherwise the start.
 func (s *Screen) ansiRows(text string, width int, tail bool) []paintRow {
+	text, hidden := outputWindow(text, tail)
+	return s.outputRows(text, width, tail, hidden)
+}
+
+// outputWindow selects physical lines before making a slice per line.
+func outputWindow(text string, tail bool) (string, int) {
 	text = strings.TrimSuffix(text, "\n")
-	lines := strings.Split(text, "\n")
-	hidden := 0
-	if len(lines) > maxOutputLines {
-		hidden = len(lines) - maxOutputLines
+	hidden := strings.Count(text, "\n") + 1 - maxOutputLines
+	if hidden <= 0 {
+		return text, 0
+	}
+	rest := text
+	for range maxOutputLines {
 		if tail {
-			lines = lines[hidden:]
+			rest = rest[:strings.LastIndexByte(rest, '\n')]
 		} else {
-			lines = lines[:maxOutputLines]
+			_, rest, _ = strings.Cut(rest, "\n")
 		}
 	}
+	if tail {
+		return text[len(rest)+1:], hidden
+	}
+	return text[:len(text)-len(rest)-1], hidden
+}
+
+func outputLines(text string) []string {
+	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		if strings.IndexByte(line, '\t') >= 0 {
 			lines[i] = expandTabs(line)
 		}
 	}
-	pls := chatprojection.ReflowReaderRows(chatprojection.BridgeAnsiLines(lines, s.tokens), max(1, width))
-	if len(pls) > maxOutputRows {
-		cut := len(pls) - maxOutputRows
-		if tail {
-			pls = pls[cut:]
-		} else {
-			pls = pls[:maxOutputRows]
-		}
-		if hidden == 0 {
-			hidden = -cut
-		}
-	}
+	return lines
+}
+
+func (s *Screen) outputRows(text string, width int, tail bool, hidden int) []paintRow {
+	return wrapOutput(chatprojection.BridgeAnsiLines(outputLines(text), s.tokens), width, tail, hidden)
+}
+
+func wrapOutput(lines []chatprojection.PaintLine, width int, tail bool, hidden int) []paintRow {
+	pls, cut := chatprojection.ReflowReaderWindow(sourcedLines(lines), max(1, width), maxOutputRows, tail)
 	rows := make([]paintRow, 0, len(pls)+1)
 	note := ""
 	switch {
@@ -362,7 +352,7 @@ func (s *Screen) ansiRows(text string, width int, tail bool) []paintRow {
 		note = count(hidden, "earlier line") + " " + isAre(hidden) + " hidden."
 	case hidden > 0:
 		note = count(hidden, "more line") + " " + isAre(hidden) + " hidden."
-	case hidden < 0:
+	case cut:
 		note = "Some rows of this output are hidden."
 	}
 	if note != "" && tail {
@@ -375,6 +365,26 @@ func (s *Screen) ansiRows(text string, width int, tail bool) []paintRow {
 		rows = append(rows, noteRows(note, width)...)
 	}
 	return rows
+}
+
+// sourcedLines gives each run of text its place in the output, so that a copy
+// of wrapped rows has the line breaks of the output and no others.
+func sourcedLines(lines []chatprojection.PaintLine) []chatprojection.PaintLine {
+	source := &rendering.CopyText{}
+	var text strings.Builder
+	for i := range lines {
+		if i > 0 {
+			text.WriteByte('\n')
+		}
+		for j := range lines[i].Spans {
+			span := &lines[i].Spans[j]
+			start := text.Len()
+			text.WriteString(span.Text)
+			span.Copy = rendering.CopyRange{Text: source, Start: start, End: text.Len()}
+		}
+	}
+	source.Value = text.String()
+	return lines
 }
 
 func isAre(n int) string {
@@ -430,24 +440,36 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool, key re
 	}
 	numbers := !markdown && s.lineNumbers && c.Type == nbformat.CellCode
 	hidden := !markdown && s.inputHiddenFor(c)
-	if sr := m.src; sr != nil && sr.srcVer == m.srcVer && sr.width == w && sr.themeGen == s.themeGen &&
-		sr.editing == key.editing && sr.editorRev == key.editorRev && sr.typ == c.Type && sr.markdown == markdown && sr.numbers == numbers && sr.hidden == hidden &&
-		(!sr.pending || sr.mediaGen == s.mediaGen) {
+	sr := m.src
+	same := sr != nil && sr.srcVer == m.srcVer && sr.width == w && sr.themeGen == s.themeGen &&
+		sr.editing == key.editing && sr.editorRev == key.editorRev && sr.typ == c.Type && sr.markdown == markdown && sr.numbers == numbers && sr.hidden == hidden
+	if same && (!sr.pending || sr.mediaGen == s.mediaGen) {
 		return sr.rows
 	}
 	var rows []paintRow
 	pending := false
+	var progress mediaProgress
 	src := c.Source()
 	switch {
 	case hidden:
 		rows = s.hiddenInputRows(src, w)
 	case markdown:
 		if strings.TrimSpace(src) == "" {
-			rows = noteRows("Empty Markdown cell. Press Enter to edit it.", w)
+			hint := "Empty Markdown cell. Press Enter to edit it."
+			if s.phone {
+				hint = "Empty Markdown cell. Tap twice to edit it."
+			}
+			rows = noteRows(hint, w)
 		} else {
-			pics := &notebookPictures{s: s, cell: c}
+			pics := &cellMedia{s: s, cell: c}
+			if same {
+				pics.mediaProgress = sr.progress
+			}
 			rows = s.markdownRows(src, w, pics)
 			pending = pics.pending
+			if pending {
+				progress = pics.mediaProgress
+			}
 		}
 	default:
 		view := s.sourceFor(c)
@@ -460,7 +482,7 @@ func (s *Screen) sourceRows(c *nbformat.Cell, m *cellMeta, markdown bool, key re
 			rows[i].bg, rows[i].bgSet = ui.ColorSubPaneBg, true
 		}
 	}
-	m.src = &srcRender{editing: key.editing, editorRev: key.editorRev, srcVer: m.srcVer, width: w, themeGen: s.themeGen, typ: c.Type, markdown: markdown,
+	m.src = &srcRender{progress: progress, editing: key.editing, editorRev: key.editorRev, srcVer: m.srcVer, width: w, themeGen: s.themeGen, typ: c.Type, markdown: markdown,
 		numbers: numbers, hidden: hidden, rows: rows, pending: pending, mediaGen: s.mediaGen}
 	return rows
 }

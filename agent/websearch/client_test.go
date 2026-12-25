@@ -272,6 +272,29 @@ func TestPageCacheEvictsLeastRecentlyUsedWithinBytes(t *testing.T) {
 	}
 }
 
+func TestFetchBoundsCachedMetadataEvenForEmptyPages(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+	}))
+	defer server.Close()
+	client := New(lookupOf(nil))
+	client.pages = newPageCache(256)
+	for _, path := range []string{"a", "b", "c", "d"} {
+		url := server.URL + "/" + strings.Repeat(path, 90)
+		text, err := client.Fetch(t.Context(), url, 1, 10)
+		if err != nil || !strings.Contains(text, "No content") {
+			t.Fatalf("fetch %s: %q, %v", path, text, err)
+		}
+	}
+	retained := 0
+	for url := range client.pages.items {
+		retained += len(url)
+	}
+	if retained > client.pages.limit {
+		t.Errorf("URL keys alone retained %d bytes in a %d-byte cache", retained, client.pages.limit)
+	}
+}
+
 func TestFetchFitsTheTransportBudgetAndOffersContinuation(t *testing.T) {
 	body := strings.Repeat("ü\"line\n", 50_000)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

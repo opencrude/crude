@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -33,7 +34,15 @@ type ActionBarButton struct {
 	Enabled  bool
 	// KeepWithNext wraps this button with the next when both fit on one row.
 	KeepWithNext bool
+	// On marks a setting that is on. A menu shows it with a check.
+	On bool
 }
+
+// PhoneMenu is a page whose commands stand in the app bar's menu on a phone.
+// A page has room for what it shows and for the one command people come for;
+// Refresh, export and the like are one tap away on every page, in one place.
+// The page answers them as it answers its own buttons (Host.RunAction).
+type PhoneMenu interface{ PhoneMenu() []ActionBarButton }
 
 // ActionBar presents buttons for form save/cancel/reset actions.
 type ActionBar struct {
@@ -50,6 +59,7 @@ type ActionBar struct {
 	exitForward   string
 	exitBackward  string
 	bubbleTab     bool
+	boundedArrows bool
 	showRule      bool
 	hint          string
 	hintWidth     int
@@ -62,9 +72,40 @@ type ActionBar struct {
 	ruleBleedW    int
 	wrap          bool
 	wrapped       bool
+	// touch lays the buttons out for a finger (TouchButtonRects). Layout and
+	// Measure record it, so the height queries agree with the last layout.
+	touch bool
+	quiet bool // SetQuiet
 	// labelGen is the keyboard profile generation the shortcut captions were
 	// resolved for; a profile change re-resolves them before measuring.
-	labelGen uint64
+	labelGen    uint64
+	finger      bool // the captions are dropped (setFinger)
+	staleLabels bool // the captions do not match finger
+}
+
+// LayoutFloating places the one command of a list page for a finger as every
+// phone list does: a floating action button at the end of r's last rows, above
+// the bottom margin. It returns the rows of r that stay for the list. A bar
+// with more commands, or a page too short for the button, keeps its rows.
+func (ab *ActionBar) LayoutFloating(ctx LayoutContext, r Rect, icon string) int {
+	if len(ab.buttons) == 0 {
+		ab.Layout(ctx, Rect{})
+		return r.H
+	}
+	h := ab.HeightAt(ctx, r.W, r.H)
+	at := Rect{X: r.X, W: r.W, H: h}
+	floating := ""
+	if len(ab.buttons) == 1 && ab.touch && !ab.showRule {
+		floating = icon
+		at.W = min(r.W, FABWidth(icon, ab.buttons[0].title))
+		at.X = r.X + r.W - at.W
+	}
+	for i := range ab.buttons {
+		ab.buttons[i].button.floating = floating
+	}
+	at.Y = max(r.Y, r.Y+r.H-1-h)
+	ab.Layout(ctx, at)
+	return max(0, at.Y-1-r.Y)
 }
 
 type actionBarBtn struct {
@@ -134,7 +175,7 @@ func (ab *ActionBar) SetButtons(btns ...ActionBarButton) {
 		if id == RootID {
 			id = NewID(ab.ID(), spec.Label)
 		}
-		label := actionBarLabel(spec.Label, spec.Shortcut)
+		label := ab.labelFor(spec.Label, spec.Shortcut)
 		button, ok := existing[id]
 		if !ok {
 			button.button = NewButton(id, label, spec.Action)
@@ -159,6 +200,7 @@ func (ab *ActionBar) SetButtons(btns ...ActionBarButton) {
 		}
 	}
 	ab.syncButtonSurface()
+	ab.chooseLead()
 }
 
 // NewDockedActionBar packs buttons from the left on the chat surface, with a
@@ -185,6 +227,10 @@ func (ab *ActionBar) SetLeadingCount(count int) { ab.leadingCount = max(0, count
 
 // SetShowRule paints a divider on the first row and places buttons below it.
 func (ab *ActionBar) SetShowRule(v bool) { ab.showRule = v }
+
+// SetQuiet keeps the accent fill of a finger's buttons off this bar, for a
+// bar beside the one whose first button leads the page.
+func (ab *ActionBar) SetQuiet(v bool) { ab.quiet = v }
 
 // SetWrap lets a dock reserve multiple rows instead of eliding decision labels.
 func (ab *ActionBar) SetWrap(v bool) { ab.wrap = v }
@@ -240,6 +286,9 @@ func (ab *ActionBar) ButtonLabelsForTest() []string {
 	return out
 }
 
+// SetBoundedArrows keeps arrows at the sides and bottom of a form. Tab still cycles.
+func (ab *ActionBar) SetBoundedArrows(enabled bool) { ab.boundedArrows = enabled }
+
 func (ab *ActionBar) FocusFirst() { ab.focused = 0 }
 
 // FocusedAction is the action of the button that Enter activates.
@@ -257,16 +306,73 @@ func (ab *ActionBar) FocusLast() {
 }
 
 func (ab *ActionBar) PreferredHeight() int {
+	rule := 0
 	if ab.showRule {
-		return 2
+		rule = 1
 	}
-	return 1
+	if ab.touch {
+		return rule + TouchButtonsHeight(max(1, ab.Bounds().W), ab.titles())
+	}
+	return rule + 1
 }
 
-// PreferredHeightAtWidth reports the rows required to retain complete labels.
+// HeightAt reports the rows the bar needs at width for the pointer of ctx,
+// out of room rows for the whole surface: touch buttons for a finger when
+// they take at most a third of the room, else one compact row of buttons
+// (wrapped when narrow), so a short screen keeps its content. Ask it, not
+// PreferredHeightAtWidth, before the bar's first layout in a context.
+func (ab *ActionBar) HeightAt(ctx LayoutContext, width, room int) int {
+	ab.setFinger(ctx.Touch)
+	ab.touch = ctx.Touch && !ab.links
+	if ab.touch && ab.touchHeight(width) > room/3 {
+		ab.touch = false
+	}
+	return ab.PreferredHeightAtWidth(width)
+}
+
+// TouchHeightBeside is HeightAt for a finger in a card whose owner knows what
+// must stay beside the bar: touch buttons when content rows still fit in
+// room with them, else one compact row.
+func (ab *ActionBar) TouchHeightBeside(width, content, room int) int {
+	finger := LayoutContext{Touch: true, Compact: true}
+	if touch := ab.HeightAt(finger, width, 1<<12); touch+content <= room {
+		return touch
+	}
+	return ab.HeightAt(finger, width, 0) // no room: one compact row
+}
+
+// touchHeight is the height of the bar's touch buttons at width, with its
+// rule.
+func (ab *ActionBar) touchHeight(width int) int {
+	h := TouchButtonsHeight(max(1, width), ab.titles())
+	if ab.showRule {
+		h++
+	}
+	return h
+}
+
+// PreferredHeightAtWidth reports the rows required to retain complete labels
+// for the pointer of the bar's last layout (HeightAt sets it).
 func (ab *ActionBar) PreferredHeightAtWidth(width int) int {
 	ab.syncShortcutLabels()
+	if ab.touch {
+		rule := 0
+		if ab.showRule {
+			rule = 1
+		}
+		return rule + TouchButtonsHeight(width, ab.titles())
+	}
 	return ab.PreferredHeight() + max(0, len(ab.wrappedRows(width))-1)
+}
+
+// titles are the button labels without shortcut captions: a finger has no
+// keyboard to press them with.
+func (ab *ActionBar) titles() []string {
+	titles := make([]string, len(ab.buttons))
+	for i := range ab.buttons {
+		titles[i] = ab.buttons[i].title
+	}
+	return titles
 }
 
 func (ab *ActionBar) labelWidth(label string) int {
@@ -347,7 +453,7 @@ func (ab *ActionBar) SetLabel(action, label string) bool {
 		if ab.buttons[i].action != action {
 			continue
 		}
-		full := actionBarLabel(label, ab.buttons[i].shortcut)
+		full := ab.labelFor(label, ab.buttons[i].shortcut)
 		if ab.buttons[i].label == full {
 			return true // action exists; callers must not recreate the bar
 		}
@@ -390,23 +496,45 @@ func actionBarLabel(title, shortcut string) string {
 	return title + " (" + caption + ")"
 }
 
+// setFinger drops the shortcut captions for a finger, which has no keyboard to
+// press them with, also in a compact row, and brings them back for a mouse.
+func (ab *ActionBar) setFinger(on bool) {
+	if ab.finger != on {
+		ab.finger, ab.staleLabels = on, true
+	}
+	ab.syncShortcutLabels()
+}
+
+func (ab *ActionBar) labelFor(title, shortcut string) string {
+	if ab.finger {
+		return title
+	}
+	return actionBarLabel(title, shortcut)
+}
+
 // syncShortcutLabels re-resolves shortcut captions after a keyboard profile
 // change (the terminal's keyboard-enhancement answer can arrive after the bar
 // was built).
 func (ab *ActionBar) syncShortcutLabels() {
 	gen := KeyboardProfileGeneration()
-	if ab.labelGen == gen {
+	if ab.labelGen == gen && !ab.staleLabels {
 		return
 	}
-	ab.labelGen = gen
+	ab.labelGen, ab.staleLabels = gen, false
 	for i := range ab.buttons {
-		ab.buttons[i].label = actionBarLabel(ab.buttons[i].title, ab.buttons[i].shortcut)
+		ab.buttons[i].label = ab.labelFor(ab.buttons[i].title, ab.buttons[i].shortcut)
 		ab.buttons[i].button.SetLabel(ab.buttons[i].label)
 	}
 }
 
-func (ab *ActionBar) Measure(_ LayoutContext, cs Constraints) Size {
-	ab.syncShortcutLabels()
+// Measure reports the bar's size at cs: touch buttons for a finger when
+// they fit the height, else compact rows.
+func (ab *ActionBar) Measure(ctx LayoutContext, cs Constraints) Size {
+	ab.setFinger(ctx.Touch)
+	ab.touch = ctx.Touch && !ab.links && ab.touchHeight(cs.MaxW) <= cs.MaxH
+	if ab.touch {
+		return cs.ClampSize(Size{W: cs.MaxW, H: ab.PreferredHeightAtWidth(cs.MaxW)})
+	}
 	totalW := 0
 	for i := range ab.buttons {
 		totalW += ab.labelWidth(ab.buttons[i].label)
@@ -417,15 +545,49 @@ func (ab *ActionBar) Measure(_ LayoutContext, cs Constraints) Size {
 	return cs.ClampSize(Size{W: totalW, H: ab.PreferredHeightAtWidth(min(totalW, cs.MaxW))})
 }
 
+// chooseLead gives the accent fill of a touch bar to its first primary
+// action; the others stay quiet.
+func (ab *ActionBar) chooseLead() {
+	lead := slices.IndexFunc(ab.buttons, func(b actionBarBtn) bool { return b.variant == VariantPrimary })
+	for i := range ab.buttons {
+		ab.buttons[i].button.quiet = i != lead || ab.quiet
+	}
+}
+
+// Layout places the buttons in r: touch buttons for a finger when they fit,
+// else compact ones.
 func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
-	ab.syncShortcutLabels()
+	ab.chooseLead()
+	ab.setFinger(ctx.Touch)
 	ab.SetBounds(r)
 	ab.wrapped = false
+	// Touch buttons need their full height; a shorter bar keeps compact
+	// buttons on one row (or wrapped rows) instead of losing them.
+	ab.touch = ctx.Touch && !ab.links && ab.touchHeight(r.W) <= r.H
 	if r.Empty() {
 		for i := range ab.buttons {
 			ab.buttons[i].button.Layout(ctx, Rect{})
 		}
 		ab.buttonsStart, ab.buttonsEnd = 0, 0
+		return
+	}
+	if ab.touch {
+		// Touch buttons share the phone geometry. The hint row is keyboard
+		// guidance, so it is not painted (wrapped).
+		ab.wrapped = true
+		y := 0
+		if ab.showRule {
+			y = 1
+		}
+		for i, rect := range TouchButtonRects(r.W, ab.titles()) {
+			rect.Y += y
+			if rect.Y+rect.H > r.H {
+				rect = Rect{}
+			}
+			ab.buttons[i].button.SetLabel(ab.buttons[i].title)
+			ab.buttons[i].button.Layout(ctx, rect)
+		}
+		ab.buttonsStart, ab.buttonsEnd = 0, r.W
 		return
 	}
 	if rows := ab.wrappedRows(r.W); len(rows) > 1 && r.H >= ab.PreferredHeight()+len(rows)-1 {
@@ -632,12 +794,12 @@ func (ab *ActionBar) Handle(ctx EventContext, evt Event) EventResult {
 			ab.focused++
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyLeft:
-			if n := len(ab.buttons); n > 0 {
+			if n := len(ab.buttons); n > 0 && (!ab.boundedArrows || ab.focused > 0) {
 				ab.focused = (ab.focused - 1 + n) % n
 			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
 		case tea.KeyRight:
-			if n := len(ab.buttons); n > 0 {
+			if n := len(ab.buttons); n > 0 && (!ab.boundedArrows || ab.focused+1 < n) {
 				ab.focused = (ab.focused + 1) % n
 			}
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
@@ -647,7 +809,7 @@ func (ab *ActionBar) Handle(ctx EventContext, evt Event) EventResult {
 			}
 			return EventResult{Handled: true, Action: &Action{ID: ab.exitBackward}, Invalidate: InvalidateFocus | InvalidatePaint}
 		case tea.KeyDown:
-			if ab.focusInAdjacentRow(1) {
+			if ab.focusInAdjacentRow(1) || ab.boundedArrows {
 				return EventResult{Handled: true, Invalidate: InvalidatePaint}
 			}
 			return EventResult{Handled: true, Action: &Action{ID: ab.exitForward}, Invalidate: InvalidateFocus | InvalidatePaint}
@@ -723,17 +885,6 @@ func (ab *ActionBar) ButtonBounds(action string) (Rect, bool) {
 		}
 	}
 	return Rect{}, false
-}
-
-// indexOfAction returns the layout index of the button carrying the action
-// ID, or -1 when no mounted button carries it.
-func (ab *ActionBar) indexOfAction(action string) int {
-	for i := range ab.buttons {
-		if ab.buttons[i].action == action {
-			return i
-		}
-	}
-	return -1
 }
 
 // ActionEnabled reports whether the button carrying the action ID is

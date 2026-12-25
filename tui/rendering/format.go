@@ -2,6 +2,7 @@ package rendering
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,20 +28,31 @@ func FormatTokens(n int) string {
 func FormatCount(n int) string {
 	switch {
 	case n >= 1000000:
-		v := float64(n) / 1000000
-		if v == float64(int(v)) {
-			return fmt.Sprintf("%dM", int(v))
-		}
-		return fmt.Sprintf("%.1fM", v)
+		return oneDecimal(float64(n)/1000000) + "M"
 	case n >= 1000:
-		v := float64(n) / 1000
-		if v == float64(int(v)) {
-			return fmt.Sprintf("%dK", int(v))
-		}
-		return fmt.Sprintf("%.1fK", v)
-	default:
-		return fmt.Sprintf("%d", n)
+		return oneDecimal(float64(n)/1000) + "K"
 	}
+	return strconv.Itoa(n)
+}
+
+// FormatWindow writes the size of a model's context or answer as its maker
+// does: 1048576 is "1M", 65536 is "64K" and 1050000 is "1.05M".
+func FormatWindow(n int) string {
+	switch {
+	case n >= 1<<20 && n%(1<<20) == 0:
+		return strconv.Itoa(n>>20) + "M"
+	case n >= 1000000:
+		text := strconv.FormatFloat(float64(n)/1000000, 'f', 2, 64)
+		return strings.TrimSuffix(strings.TrimRight(text, "0"), ".") + "M"
+	case n >= 1<<10 && n%(1<<10) == 0 && n%1000 != 0:
+		return strconv.Itoa(n>>10) + "K"
+	}
+	return FormatCount(n)
+}
+
+// oneDecimal drops a decimal that says nothing: "1.5" and "1", never "1.0".
+func oneDecimal(v float64) string {
+	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0")
 }
 
 // FormatBytes renders an exact byte count compactly using binary thresholds

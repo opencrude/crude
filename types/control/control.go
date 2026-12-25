@@ -96,14 +96,17 @@ type Availability struct {
 }
 
 type Descriptor struct {
-	ID           string       `json:"id"`
-	Scope        Scope        `json:"scope"`
-	Effect       Effect       `json:"effect"`
-	HumanOnly    bool         `json:"human_only"`
-	Input        Schema       `json:"input"`
-	Output       Schema       `json:"output"`
-	Requires     Requirements `json:"requires"`
-	Availability Availability `json:"availability"`
+	ID        string `json:"id"`
+	Scope     Scope  `json:"scope"`
+	Effect    Effect `json:"effect"`
+	HumanOnly bool   `json:"human_only"`
+	// PersonDecides means that the person answers for this call in every
+	// permission mode. The owner resolves it from their settings.
+	PersonDecides bool         `json:"person_decides,omitempty"`
+	Input         Schema       `json:"input"`
+	Output        Schema       `json:"output"`
+	Requires      Requirements `json:"requires"`
+	Availability  Availability `json:"availability"`
 }
 
 // Revision is optional, allowing an explicit zero revision to be fenced.
@@ -170,6 +173,10 @@ type Result struct {
 	FrameRevision *uint64         `json:"frame_revision,omitempty"`
 	Output        json.RawMessage `json:"output,omitempty"`
 	Fault         *Fault          `json:"fault,omitempty"`
+	// Attachments are references that the owner stored in the calling agent's
+	// session, such as a picture of a page. The agent receives their content
+	// with this result; the values here are identities only.
+	Attachments []string `json:"attachments,omitempty"`
 }
 
 type Role string

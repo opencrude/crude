@@ -11,6 +11,7 @@ package termstream
 import (
 	"bufio"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -49,10 +50,49 @@ const (
 	KindWithdraw Kind = 18
 	// KindClose ends the stream and says why.
 	KindClose Kind = 19
-	// KindKeyboard asks a touch viewer to show (1) or hide (0) its
-	// on-screen keyboard: the focus moved into or out of text.
+	// KindKeyboard asks a touch viewer to show or hide its on-screen
+	// keyboard. The payload is one Keyboard mode byte.
 	KindKeyboard Kind = 20
+	// KindPickFiles asks the viewer to let the person choose files on the
+	// device. The viewer offers the chosen files as a drop (OSC 72) at the
+	// cell in the payload, so the shell reviews them like any other drop.
+	KindPickFiles Kind = 21
+	// KindTouch tells a touch viewer what fingers can do on the screen now
+	// (Touch): which parts they move and zoom, and where text is selected.
+	KindTouch Kind = 22
 )
+
+// Keyboard modes of KindKeyboard. A viewer that does not know a mode shows
+// its keyboard for any mode except KeyboardHidden.
+const (
+	// KeyboardHidden puts the on-screen keyboard away.
+	KeyboardHidden byte = 0
+	// KeyboardText shows the keyboard for prose: a message, a search, a name.
+	KeyboardText byte = 1
+	// KeyboardKeys shows the keyboard for code or a terminal, with Esc, Tab,
+	// Ctrl and the arrow keys beside it.
+	KeyboardKeys byte = 2
+	// KeyboardNumber shows the digits, for a number in a form.
+	KeyboardNumber byte = 3
+)
+
+// Cell is a zero-based cell of the viewer's grid.
+type Cell struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+// EncodeCell encodes a PickFiles payload.
+func EncodeCell(c Cell) []byte {
+	return binary.AppendUvarint(binary.AppendUvarint(nil, uint64(max(c.X, 0))), uint64(max(c.Y, 0)))
+}
+
+// DecodeCell decodes a PickFiles payload.
+func DecodeCell(p []byte) (Cell, error) {
+	d := decoder{p: p}
+	c := Cell{X: d.int(), Y: d.int()}
+	return c, d.finish()
+}
 
 // ErrFrame reports a frame that breaks the format.
 var ErrFrame = errors.New("termstream: malformed frame")
@@ -195,8 +235,23 @@ const (
 	// PointerTouch or PointerMouse. A viewer sends it after each connect and
 	// when the person changes devices.
 	EventPointer = "pointer"
-	// EventGesture reports a swipe the viewer recognized, named in Key.
+	// EventGesture reports what fingers do, or the device's Back, in Key
+	// (Gesture.Key).
 	EventGesture = "gesture"
+	// EventKeyboard reports whether the on-screen keyboard covers part of
+	// the viewer, in Key: KeyboardShown or KeyboardGone. The person can put
+	// the keyboard away without the shell asking.
+	EventKeyboard = "keyboard"
+	// EventLink reports the round trip between the core and the viewer's
+	// device, in Key as whole microseconds. The core that serves the viewer
+	// sends it; the viewer does not measure.
+	EventLink = "link"
+)
+
+// States of EventKeyboard.
+const (
+	KeyboardShown = "shown"
+	KeyboardGone  = "gone"
 )
 
 // Pointing devices of EventPointer.
@@ -205,12 +260,133 @@ const (
 	PointerMouse = "mouse"
 )
 
-// Gestures of EventGesture. The viewer reports only the direction of a
-// horizontal swipe; the shell decides what it means.
+// Names of an EventGesture. The viewer reports what fingers do; the shell
+// decides what it means. A gesture that moves comes again for each step, with
+// its whole way since it began, so a late reader needs only the newest one.
 const (
+	// GestureDrag is a finger that moves sideways. The drag ends with a flick
+	// to one side (GestureSwipeRight, GestureSwipeLeft) or without one
+	// (GestureDragEnd). Up and down come as wheel input.
+	GestureDrag       = "drag"
+	GestureDragEnd    = "drag-end"
 	GestureSwipeRight = "swipe-right"
 	GestureSwipeLeft  = "swipe-left"
+	// GestureBack is the Back key or Back swipe of the device.
+	GestureBack = "back"
+	// GesturePan is a finger that moves a TouchArea any way, and GestureZoom
+	// two fingers on one. Their ends carry how far a flick throws it.
+	GesturePan     = "pan"
+	GesturePanEnd  = "pan-end"
+	GestureZoom    = "zoom"
+	GestureZoomEnd = "zoom-end"
+	// GesturePick is a long press. The finger that stays down moves the end
+	// of a text selection (GesturePickMove), and so does a finger on a handle
+	// of the selection (GesturePickGrab). GesturePickEnd is the last finger.
+	GesturePick     = "pick"
+	GesturePickGrab = "pick-grab"
+	GesturePickMove = "pick-move"
+	GesturePickEnd  = "pick-end"
+	// GestureDraw is a finger that draws in a TouchArea with Draws. Its first
+	// report starts a stroke, and GestureDrawCancel drops it: a second finger
+	// came to move the page.
+	GestureDraw       = "draw"
+	GestureDrawEnd    = "draw-end"
+	GestureDrawCancel = "draw-cancel"
 )
+
+// Gesture is one report of a finger.
+type Gesture struct {
+	Name string `json:"name"`
+	// Columns and Rows are how far it went, right and down positive: for a
+	// drag from where it became one, for an end how far a flick throws.
+	Columns float64 `json:"columns,omitempty"`
+	Rows    float64 `json:"rows,omitempty"`
+	// Scale is the size of a zoom, 1 where it began.
+	Scale float64 `json:"scale,omitempty"`
+	// X and Y are the cell where a drag, pan or zoom began, or where the
+	// finger of a pick is now.
+	X int `json:"x,omitempty"`
+	Y int `json:"y,omitempty"`
+	// Finger tells two fingers of a pick apart: 0 or 1. Last is the end of
+	// the selection that a grabbed handle belongs to.
+	Finger int  `json:"finger,omitempty"`
+	Last   bool `json:"last,omitempty"`
+	// Path is where a drawing finger went since the last report: columns and
+	// rows from the top left of the screen, with parts of cells.
+	Path [][2]float64 `json:"path,omitempty"`
+}
+
+// maxGesturePath bounds the points of one report.
+const maxGesturePath = 1 << 10
+
+// maxGesture bounds how far one gesture can go, in cells or as a scale.
+const maxGesture = 1 << 14
+
+// Key encodes a gesture for an EventGesture.
+func (g Gesture) Key() string {
+	text, _ := json.Marshal(g)
+	return string(text)
+}
+
+// ParseGesture reads the key of an EventGesture. A key it cannot read is a
+// gesture without a name, which means nothing.
+func ParseGesture(key string) Gesture {
+	var g Gesture
+	if json.Unmarshal([]byte(key), &g) != nil {
+		return Gesture{}
+	}
+	bound := func(v float64) float64 { return max(-maxGesture, min(v, maxGesture)) }
+	g.Columns, g.Rows, g.Scale = bound(g.Columns), bound(g.Rows), max(0, bound(g.Scale))
+	g.X, g.Y, g.Finger = max(0, min(g.X, maxGesture)), max(0, min(g.Y, maxGesture)), max(0, min(g.Finger, 1))
+	g.Path = g.Path[:min(len(g.Path), maxGesturePath)]
+	for i, at := range g.Path {
+		g.Path[i] = [2]float64{max(0, bound(at[0])), max(0, bound(at[1]))}
+	}
+	return g
+}
+
+// Touch is what fingers can do on the shell's screen now (KindTouch). The
+// viewer follows a finger from its first step, so it must know this before.
+type Touch struct {
+	Areas []TouchArea `json:"areas,omitempty"`
+	// Picked has the ends of the selected text, for the handles.
+	Picked *Picked `json:"picked,omitempty"`
+}
+
+// TouchArea is a page, picture or scene that follows fingers both ways
+// (Columns and Rows), and two fingers zoom. One finger draws in it when Draws
+// is set, and two fingers move it.
+type TouchArea struct {
+	X       int  `json:"x"`
+	Y       int  `json:"y"`
+	W       int  `json:"w"`
+	H       int  `json:"h"`
+	Columns bool `json:"columns,omitempty"`
+	Rows    bool `json:"rows,omitempty"`
+	Draws   bool `json:"draws,omitempty"`
+}
+
+// Picked has the edges of a text selection: the first character starts at
+// First and the last one ends before Last. An end out of view is nil.
+type Picked struct {
+	First *Cell `json:"first,omitempty"`
+	Last  *Cell `json:"last,omitempty"`
+}
+
+// EncodeTouch encodes a KindTouch payload.
+func EncodeTouch(t Touch) []byte {
+	text, _ := json.Marshal(t)
+	return text
+}
+
+// DecodeTouch decodes a KindTouch payload.
+func DecodeTouch(p []byte) (Touch, error) {
+	var t Touch
+	if err := json.Unmarshal(p, &t); err != nil {
+		return Touch{}, fmt.Errorf("%w: touch: %w", ErrFrame, err)
+	}
+	return t, nil
+}
 
 // Notification is a desktop notification for the viewer to show. A later
 // one with the same Key replaces it.

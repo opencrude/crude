@@ -74,7 +74,7 @@ func TestStoppedCoreTerminalsComeBackWithTheirBuffers(t *testing.T) {
 		t.Fatalf("revived %v, err %v; want the one interactive terminal", ids, err)
 	}
 	text := waitTerminalText(t, second, ids[0], "KEPT-42", 1)
-	if !strings.Contains(text, "Crude kept this output") || strings.Contains(text, "OWN-COMMAND") {
+	if !strings.Contains(text, "· New shell") || strings.Contains(text, "OWN-COMMAND") {
 		t.Fatalf("revived buffer:\n%s", text)
 	}
 	revived, _ := second.manager.Get(ids[0])
@@ -116,4 +116,47 @@ func TestUnrevivedTerminalBuffersSurviveAnotherStop(t *testing.T) {
 		t.Fatalf("revived %v, err %v", ids, err)
 	}
 	waitTerminalText(t, last, ids[0], "FIRST-2", 1)
+}
+
+// A terminal that nobody used between two stops comes back as it was: one
+// notice, however often the core restarts. Input makes the buffer new.
+func TestUnusedRevivedTerminalKeepsOneNotice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "terminal-buffers.json")
+	core := reviveTestService(t, path)
+	info, err := core.Create(CreateOptions{Cols: 80, Rows: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = core.manager.Write(info.ID, []byte("echo FIRST-$((1+1))\n"))
+	waitTerminalText(t, core, info.ID, "FIRST-2", 1)
+	id := ""
+	restart := func(notices int) string {
+		t.Helper()
+		core.CloseAll()
+		core = reviveTestService(t, path)
+		ids, err := core.Revive()
+		if err != nil || len(ids) != 1 {
+			t.Fatalf("revived %v, err %v", ids, err)
+		}
+		id = ids[0]
+		text := waitTerminalText(t, core, id, "· New shell", notices)
+		if got := strings.Count(text, "· New shell"); got != notices || !strings.Contains(text, "FIRST-2") {
+			t.Fatalf("%d notices, want %d:\n%s", got, notices, text)
+		}
+		return text
+	}
+	for range 3 {
+		restart(1)
+	}
+	lease, err := core.Acquire(id, Controller{ClientID: "one", Epoch: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Input(lease, []byte("echo SECOND-$((2+2))\n")); err != nil {
+		t.Fatal(err)
+	}
+	waitTerminalText(t, core, id, "SECOND-4", 1)
+	if text := restart(2); !strings.Contains(text, "SECOND-4") {
+		t.Fatalf("the used terminal lost its output:\n%s", text)
+	}
 }

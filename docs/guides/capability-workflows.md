@@ -31,6 +31,8 @@ not advertised as enabled. MCP lists actual connected transports and named
 failures/sign-in requirements, never cached discovery as a live connection.
 Each row opens the same manager at that exact identity; there are no duplicate
 Settings or Help links. Lists scroll independently when more names are active.
+The phone page of workspace home has no capability lists; a finger manages
+them in Settings.
 
 While home is visible, a cancellable, owner/generation-scoped observation every
 two seconds reads the initialized runtime snapshot off the UI thread. It does
@@ -45,35 +47,45 @@ Explicit manager changes still publish their committed snapshots immediately.
    Application/Workspace toggle first when you explicitly want this workspace
    bound to the installation. Workspace deletion then removes only that overlay,
    never the installed bytes.
-2. The catalog combines search results and current registrations without duplicate
-   identities. The **Installed** chip restricts it to registrations without networking.
-   Cards expose Install/Manage directly. Inspect opens Overview, Instructions,
-   Files and Access & use; versioned managed packages also expose Versions.
-3. Read instructions/List files are explicit bounded reads. Authored files can
-   open in the native editor; managed artifacts require Make local copy first.
-4. Enter a query and press Enter or Search to query enabled sources. Source and
-   Sort open explicit choice lists. A selected Source is queried directly; an
-   all-source search interleaves source-ranked results and retains partial results
+2. **Installed** lists your skills: when agents use each one and where it comes
+   from. The text below the list is the description of the selected skill.
+   **Browse** searches your sources. Open a skill to see its Overview,
+   Instructions and Files.
+3. Instructions and files load when you open their tab. **Open in editor** opens a
+   file of your own skill. A skill from a source needs **Make a copy to edit**.
+4. Type in **Browse** to search the enabled sources. The source and sort buttons
+   open choice lists. A chosen source is searched directly; a search of all
+   sources mixes their ranked results and keeps the results that arrived
    if another source fails. A local
    source is a directory of standard skill directories; repository sources pin
    complete commit identities. Source trust is not an execution grant.
    Application settings include three disableable built-in presets:
-   **Anthropic Skills (pinned)** at commit
+   **Anthropic Skills** at commit
    `8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4`, and the
    **Skills Directory** community search at skills.sh, and the
-   **Official MCP Registry (preview)** discovery API. Directory skills resolve
-   to a reviewed exact GitHub commit. Built-ins can be edited or
+   **Official MCP Registry** discovery API. Directory skills resolve
+   to a reviewed exact GitHub commit. Crude checks the name in `SKILL.md`.
+   If the folder has a different name, review can read the repository
+   archive to find the skill. Built-ins can be edited or
    disabled but not deleted; install/update still requires the exact preview.
-5. Install/Update opens an exact source/revision/digest/scope/binding preview.
-   Confirm rechecks it before publication. Changed metadata requires another
-   review; incomplete acquisitions are never available.
-6. Access & use selects Automatic, Manual only or Disabled independently of
-   runtime permission. For quick, temporary control, `/skills [query]` opens the
+   Choose a card to read its description and publisher information. Opening
+   a result from a built-in public source can read its skills.sh page or
+   GitHub documentation. The repository picture and stars come from GitHub.
+   **Most installed** uses install counts from the source, not stars.
+   Use **Install** on the card or in the details to start the same review.
+5. **Install** opens a review with the source, version, checksum, needs and
+   effects. **Check for update** compares the source first and opens the same
+   review only for another version. Crude checks the review again before it
+   publishes. Changed metadata needs another review; an incomplete install is
+   never available.
+6. **Use** on the Overview is **Automatic**, **When asked** or **Off**, and applies at
+   once. It does not change runtime permission. For quick, temporary control,
+   `/skills [query]` opens the
    Capabilities modal: each card's switch turns a skill off or on for the current
    session and all its agents, without changing the registration or the composer.
    Turning one off prevents future loading, not removal of accepted context.
 
-Create/Add local validate standard `SKILL.md`. Removing a registration never
+**Create skill** and **Add a folder** validate standard `SKILL.md`. Removing a registration never
 deletes authored files or another workspace's chosen version. Automatic selection
 and new acquisition are separate settings under Acquisition; Manual acquisition
 does not prevent user-managed install or browsing.
@@ -86,6 +98,11 @@ host readiness are separate: a missing declared dependency leaves the skill
 installed and readable with **setup required**; retry activation after repair.
 
 ## MCP
+
+Open a **Browse** card to check where a server runs, its source, version and
+setup requirements. The registry can also provide the date of its last
+update. For public GitHub projects, the repository README appears below
+these facts when available. Choose **Repository** for the original project.
 
 Registry installation saves the connection without launching or granting tools.
 Required HTTP headers remain visible through review and install: fill their empty
@@ -152,27 +169,31 @@ bounded termination and reaping. Termination is armed before potentially blockin
 Windows pipe closes; it does not race a second `CommandContext` cancellation kill
 against a server that already exited gracefully.
 
-Manage MCP opens the searchable store in the retained Settings
-window. The Installed chip is an explicit local-only filter. The official Registry
+Manage MCP opens the MCP page of Settings. **Installed** shows the state of each
+server, how many of its tools are on and where it runs. The text below the list
+says what the selected server needs. **Browse** searches the official Registry. It
 includes remote HTTP and exact-version npm/PyPI packages; required setup is shown,
-and unsupported variants remain inspectable with reasons. Search is bounded to 100
+and unsupported variants stay visible with reasons. Search is bounded to 100
 results and eight Registry cursor pages, not a claim of exhaustive marketplace
-coverage. In **Add connection** or **Update connection**, choose **Remote
-server** for a URL, headers and authentication. Choose OAuth to see its fields.
-Choose **Local process** for a command, arguments, directory and environment.
-Switching keeps the other values in the draft. Test and save use only the
-selected transport, its applicable secret references and the timeout.
-Import accepts supported `servers`/`mcpServers` JSON and rejects unknown fields
+coverage. In **Add server** or a server's **Connection**, choose **Online** for an
+address, headers and sign-in. Choose **In the browser** to see the OAuth fields
+under **Advanced**. Choose **This computer** for a program, its arguments and
+values. Switching keeps the other values in the draft. Test and save use only
+the selected type, its secret references and the time limit.
+**Import** accepts supported `servers`/`mcpServers` JSON and rejects unknown fields
 instead of silently executing unrelated extensions.
 
-Inspect is passive. Connect, Disconnect, detached Test, Refresh tools, Sign in/out
-and Save are separate actions. A test does not persist the draft or mark a saved
-connection connected. OAuth presents an explicit browser URL and exact loopback
+Opening a server is passive. Its first button is the one next step: **Approve and
+connect**, **Set up**, **Sign in**, **Try again** or **Connect**. Approval saves the
+permission for exactly the shown program and then connects.
+**Test** does not save the draft or mark a saved server as connected.
+Sign-in shows the browser address and an exact loopback
 return flow; credentials are bound to both connection ID and endpoint. Cancellation
 clears the flow; expired/revoked authorization requires explicit reauthentication.
 
-**Tools → Tool access** lets you turn a tool off or classify its effect and
-resource scope for restricted roles. **Review the call** removes the saved
+Open a tool in **Tools** to turn it off, or to say what it can do and what it works
+on for agents with limited access. The list menu turns several tools on or off.
+**Not set** removes the saved
 classification. A classification applies only to the observed definition. It
 does not sandbox a process. Manual approval, Auto Review and YOLO apply to the
 actual call, not an invented lifetime for tool access. Unknown mutating outcomes
@@ -190,8 +211,9 @@ connection state. **Install & manage** opens Settings. The palette's **Session M
 opens this view too. There is no composer **+ Capability** control, `/skill <id>`
 invocation, or singular `/mcp` command.
 
-Resources/Prompts remain separately browsable in Settings. Enter required prompt
-arguments, Fetch a preview, then Stage context. These source-attributed attachments
+Resources and Prompts have their own tabs when a server offers them. A resource
+opens with its text. Fill in a prompt and choose **Read**. **Add to chat** puts the
+text in your draft. These source-attributed attachments
 reject changed arguments/session/agent/draft. Nothing is submitted automatically.
 
 The declared MCP profile uses Go SDK v1.8.0 negotiation: 2026-07-28,
@@ -241,20 +263,22 @@ download, update or tool replay.
 ### Search methods for web search
 
 Open **Application Settings → MCP → Web search and fetch → Search methods**.
-Crude always searches with free engines and with the provider keys you add in
-**Edit provider keys**. Add a method to also search with an account you already
+Crude always searches with free engines and with the keys you add in
+**Provider keys**. Add a method to also search with an account you already
 use. Choose **Add method**, then:
 
 - **Use this method**: On or Off. A method that is Off stays in the list but
   does not search.
-- **Account**: only accounts whose protocol can search the web are listed.
+- **Account**: choose an account that supports search.
   Accounts that use the Ollama protocol search with the account alone, so
-  **Model** shows **Not used**. OpenAI Responses, Anthropic and Gemini accounts
-  search through a model.
+  **Model** shows **Not used**. OpenAI Responses, Anthropic, Gemini and
+  OpenRouter accounts search through a model. OpenRouter uses its server
+  search tool without changing your chat format. Removing an account removes
+  its saved methods. Add a new method to use the replacement account.
 - **Model**: choose a model from the account's list or enter its exact ID.
   Choose a model that can search the web.
 
-Choose **Test** to run one search and see the result, then **Save method**.
+Choose **Test** to run one search and see the result, then **Save**.
 Add more methods to improve results: every method that is on runs with each
 search, and pages that more methods find rank first. Charges can apply. Each
 row shows the last result, for example **On · Working · 1.4 s** or
@@ -422,7 +446,7 @@ Unstaged compares index→disk; staged compares HEAD→index. Stage/Unstage from
 painted diff records exactly those bytes (`StageReviewed`) and rejects a changed
 HEAD/index/disk; a file with unsaved editor text is refused until saved. Commit
 runs Git itself (hooks, signing and templates apply) after verifying the staged
-path set equals the set shown; "Commit all N" stages exactly the listed paths
+path set equals the set shown; "Commit all N files" stages exactly the listed paths
 first. A different set fails closed with nothing committed; conflicts disable
 Commit. Discard prepares an exact preimage, defaults to Cancel, captures
 mandatory Local History recovery and aborts when the file/index/HEAD changes.

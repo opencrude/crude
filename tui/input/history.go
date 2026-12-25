@@ -27,6 +27,10 @@ func (m Model) HistoryRecallCurrent(generation uint64) bool {
 	return m.historyLoading && generation == m.historyGeneration
 }
 
+// RecallPending reports a chosen prompt that is not in the draft yet. Send
+// waits for it: the draft still has the text from before.
+func (m Model) RecallPending() bool { return m.historyLoading }
+
 // FinishHistoryRecall settles the current recall and applies its text and
 // attachments only on success. A stale completion leaves the draft unchanged.
 func (m *Model) FinishHistoryRecall(generation uint64, text string, spans []attachment.Target, success bool) bool {
@@ -39,6 +43,10 @@ func (m *Model) FinishHistoryRecall(generation uint64, text string, spans []atta
 	}
 	return true
 }
+
+// BrowsingHistory reports whether the draft shows a prompt of the history that
+// the person has not changed.
+func (m Model) BrowsingHistory() bool { return m.histIdx >= 0 }
 
 func (m *Model) browseHistoryUp() Event {
 	if len(m.history) == 0 {

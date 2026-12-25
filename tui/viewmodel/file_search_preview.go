@@ -38,7 +38,7 @@ func (f *findFeature) retireFileSearchPreview() {
 }
 func (m *App) syncFileSearchPreview() tea.Cmd {
 	s := m.find.inFiles
-	if s == nil || s.SelectedFilePath() == "" {
+	if s == nil || !s.ShowsPreview() || s.SelectedFilePath() == "" {
 		m.find.retireFileSearchPreview()
 		return nil
 	}

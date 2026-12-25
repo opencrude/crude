@@ -122,6 +122,9 @@ func (m *App) jumpToDiagnostic(filePath string, d insight.LSPDiagnostic) {
 		m.Feedback.NotifyInfo("This result cannot be matched to the current file. Open Problems to check the results.")
 		return
 	}
+	if m.phoneChrome() {
+		m.showPhoneMain() // the file takes the phone's screen
+	}
 	if m.queueLiveDiagnosticNavigation(filePath, d, facts) {
 		return
 	}

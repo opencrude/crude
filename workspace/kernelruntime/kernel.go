@@ -140,6 +140,9 @@ func (k *kernel) finishRunLocked(r *run, state string) {
 		return
 	}
 	r.final = true
+	if !r.sent {
+		r.code = "" // Startup failed or shutdown cancelled this queued cell.
+	}
 	r.info.Writer = k.writerLocked(r)
 	if k.pending != nil && k.pending.req.RunID == r.info.RunID {
 		k.pending = nil
@@ -686,6 +689,9 @@ func (k *kernel) sendExecute(ctx context.Context, p *process, r *run) error {
 		"allow_stdin":      r.allowStdin,
 		"stop_on_error":    true,
 	}
+	// Once marked sent, only this sender owns the source. Rejoining shells
+	// use the digest and event history, never a replay of the cell.
+	r.code = ""
 	var metadata any
 	if r.info.CellID != "" {
 		metadata = map[string]any{"cellId": r.info.CellID}

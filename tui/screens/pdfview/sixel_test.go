@@ -125,7 +125,8 @@ func checkPageContinuity(t *testing.T, protocol tea.ImageProtocol) {
 		if h.visibleTilesDrawn() {
 			return true
 		}
-		if frame() != before {
+		// The zoomed pages have a scrollbar on the last row.
+		if !strings.HasPrefix(before, frame()) {
 			t.Fatal("mixed two different scales")
 		}
 		return false
@@ -159,8 +160,7 @@ func checkHighlight(t *testing.T, protocol tea.ImageProtocol) {
 		return s.AppendImagePlacements(nil)[:len(s.presented.pictures)]
 	}
 	before := visible()
-	h.key("ctrl+f")
-	h.typeText("Chapter 1")
+	h.search(ui.FindQuery{Text: "Chapter 1"})
 	h.until("highlight", func() bool {
 		h.paint()
 		return s.searchDone && len(s.matches) == 1 && s.shownTile(0, 0).key.marks != 0
@@ -188,7 +188,7 @@ func checkHighlight(t *testing.T, protocol tea.ImageProtocol) {
 	}
 	box := s.matchBoxes(s.matches[0])[0]
 	x, y := s.layout.toDoc(0, (box.X0+box.X1)/2, (box.Y0+box.Y1)/2)
-	c, r := int(x)/10, int(y)/20
+	c, r := int(x-s.scrollX)/10, int(y-s.scrollY)/20
 	if got := h.paint().Get(s.viewport.X+c, s.viewport.Y+r); got.FG != rendering.ImagePlaceholderColor(patch.image.ID()) {
 		t.Fatal("the patch did not cover the found word")
 	}
@@ -202,7 +202,7 @@ func checkHighlight(t *testing.T, protocol tea.ImageProtocol) {
 	if !changed {
 		t.Fatal("the word did not change color")
 	}
-	h.key("esc")
+	s.CloseFind()
 	s.Apply(Msg{owner: s, doc: s.doc, tile: marked})
 	h.paint()
 	clear := visible()
@@ -282,7 +282,7 @@ func BenchmarkSixelHighlight(b *testing.B) {
 	var area, i int
 	b.ReportAllocs()
 	for b.Loop() {
-		s.pageMarks = map[int][]mark{0: {{100, 110, 250 + i%400, 140, markSelection}}}
+		s.pageMarks = map[int][]mark{0: {{100, 110, 250 + i%400, 140, markSelection, nil, 0}}}
 		s.marksAt = [2]uint64{s.layoutID, s.marksVersion}
 		job := s.tileJob(0, 0)
 		result := s.renderer.drawTile(b.Context(), job)

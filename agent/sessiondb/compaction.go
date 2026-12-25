@@ -29,6 +29,7 @@ type CompactionRecord struct {
 	// Writer is who wrote the checkpoint: "native", "errand", "model", or
 	// empty for a checkpoint saved before writers were recorded.
 	Writer          string
+	Audit           string // JSON decision and committed token estimates; empty for older operations.
 	State           string
 	StageName       string
 	StageIndex      int
@@ -111,7 +112,7 @@ func SaveCompactionRecord(db *sql.DB, record CompactionRecord) error {
 		record.OperationID, record.SessionID, record.AgentID, record.Trigger, record.Role, record.ProviderID, record.AccountID, record.ModelID,
 		record.State, record.StageName, record.StageIndex, record.CompletedStages, record.StageCount,
 		record.RetryAttempt, record.RetryLimit, record.BeforeTokens, record.AfterTokens,
-		record.ContextWindow, record.Error, record.StartedAt.UnixNano(), record.UpdatedAt.UnixNano(), ended, record.Writer,
+		record.ContextWindow, record.Error, record.StartedAt.UnixNano(), record.UpdatedAt.UnixNano(), ended, record.Writer, record.Audit,
 	)
 	return err
 }
@@ -150,7 +151,7 @@ func saveCompactionRecordTx(tx *sql.Tx, record CompactionRecord) error {
 		record.Trigger, record.Role, record.ProviderID, record.AccountID, record.ModelID, record.State,
 		record.StageName, record.StageIndex, record.CompletedStages, record.StageCount, record.RetryAttempt,
 		record.RetryLimit, record.BeforeTokens, record.AfterTokens, record.ContextWindow, record.Error,
-		record.StartedAt.UnixNano(), record.UpdatedAt.UnixNano(), ended, record.Writer)
+		record.StartedAt.UnixNano(), record.UpdatedAt.UnixNano(), ended, record.Writer, record.Audit)
 	return err
 }
 
@@ -159,13 +160,14 @@ const compactionUpsertSQL = `
 		operation_id, session_id, agent_id, trigger_kind, agent_role, provider_id, account_id, model_id, state,
 		stage_name, stage_index, completed_stages, stage_count, retry_attempt,
 		retry_limit, before_tokens, after_tokens, context_window, error_text,
-		started_at, updated_at, ended_at, writer
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		started_at, updated_at, ended_at, writer, audit
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))
 	ON CONFLICT(operation_id) DO UPDATE SET
 		provider_id = CASE WHEN excluded.provider_id != '' THEN excluded.provider_id ELSE context_compactions.provider_id END,
 		account_id = CASE WHEN excluded.account_id != '' THEN excluded.account_id ELSE context_compactions.account_id END,
 		model_id = CASE WHEN excluded.model_id != '' THEN excluded.model_id ELSE context_compactions.model_id END,
 		writer = CASE WHEN excluded.writer != '' THEN excluded.writer ELSE context_compactions.writer END,
+		audit = COALESCE(excluded.audit, context_compactions.audit),
 		state = excluded.state,
 		stage_name = excluded.stage_name,
 		stage_index = excluded.stage_index,
@@ -188,7 +190,7 @@ func ListCompactionRecords(db *sql.DB, sessionID, agentID string) ([]CompactionR
 		SELECT operation_id, session_id, agent_id, trigger_kind, agent_role, provider_id, account_id, model_id, state,
 		       stage_name, stage_index, completed_stages, stage_count, retry_attempt,
 		       retry_limit, before_tokens, after_tokens, context_window, error_text,
-		       started_at, updated_at, ended_at, writer
+		       started_at, updated_at, ended_at, writer, COALESCE(audit, '')
 		FROM context_compactions
 		WHERE session_id = ? AND (? = '' OR agent_id = ?)
 		ORDER BY started_at, rowid`, sessionID, agentID, agentID)
@@ -205,7 +207,7 @@ func ListCompactionRecords(db *sql.DB, sessionID, agentID string) ([]CompactionR
 			&record.OperationID, &record.SessionID, &record.AgentID, &record.Trigger, &record.Role, &record.ProviderID, &record.AccountID, &record.ModelID, &record.State,
 			&record.StageName, &record.StageIndex, &record.CompletedStages, &record.StageCount, &record.RetryAttempt,
 			&record.RetryLimit, &record.BeforeTokens, &record.AfterTokens, &record.ContextWindow, &record.Error,
-			&started, &updated, &ended, &record.Writer,
+			&started, &updated, &ended, &record.Writer, &record.Audit,
 		); err != nil {
 			return nil, err
 		}

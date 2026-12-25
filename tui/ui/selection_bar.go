@@ -24,24 +24,27 @@ func SelectionButton(action, label string) ActionBarButton {
 }
 
 // LayoutSelection puts whole actions at the end of row and returns the space
-// left for the filter. With no marks the filter gets its full width back.
+// left for the filter. With no marks the filter gets its full width back. A
+// row of a touch target's height gives a finger touch buttons.
 // A page with additional operations handles SelectionMore at the bar's edge.
 func (ab *ActionBar) LayoutSelection(ctx LayoutContext, row Rect, keep, count int, actions ...ActionBarButton) int {
 	if count == 0 || row.Empty() {
 		ab.Layout(ctx, Rect{})
 		return row.W
 	}
+	touch := ctx.Touch && row.H >= PhoneTargetRows
+	width := func(actions []ActionBarButton) int { return ab.selectionWidth(actions, touch) }
 	n := strconv.Itoa(count)
 	clear := SelectionButton(SelectionClear, "Clear")
 	if len(actions) == 0 {
 		actions = []ActionBarButton{SelectionButton(SelectionCopy, "Copy "+n), clear}
-	} else if ab.selectionWidth(actions)+keep+ab.gap > row.W {
+	} else if width(actions)+keep+ab.gap > row.W {
 		// Keep the main operation directly available until the filter or
 		// deselection would be crowded out.
 		actions = []ActionBarButton{actions[0], SelectionButton(SelectionMore, "More"), actions[len(actions)-1]}
-		if ab.selectionWidth(actions)+keep+ab.gap > row.W {
+		if width(actions)+keep+ab.gap > row.W {
 			actions = []ActionBarButton{SelectionButton(SelectionMore, "Actions "+n), clear}
-			if ab.selectionWidth(actions)+keep+ab.gap > row.W {
+			if width(actions)+keep+ab.gap > row.W {
 				actions = actions[:1]
 			}
 		}
@@ -49,15 +52,22 @@ func (ab *ActionBar) LayoutSelection(ctx LayoutContext, row Rect, keep, count in
 	if !ab.sameSelectionButtons(actions) {
 		ab.SetButtons(actions...)
 	}
-	w := min(row.W, ab.selectionWidth(actions))
-	ab.Layout(ctx, Rect{X: row.X + row.W - w, Y: row.Y, W: w, H: 1})
+	w, h := min(row.W, width(actions)), 1
+	if touch {
+		h = PhoneTargetRows
+	}
+	ab.Layout(ctx, Rect{X: row.X + row.W - w, Y: row.Y, W: w, H: h})
 	return max(0, row.W-w-ab.gap)
 }
 
-func (ab *ActionBar) selectionWidth(actions []ActionBarButton) int {
+func (ab *ActionBar) selectionWidth(actions []ActionBarButton, touch bool) int {
 	width := (len(actions) - 1) * ab.gap
 	for _, action := range actions {
-		width += ButtonWidth(action.Label)
+		if touch {
+			width += TouchButtonWidth(action.Label)
+		} else {
+			width += ButtonWidth(action.Label)
+		}
 	}
 	return width
 }

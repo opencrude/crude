@@ -3,10 +3,12 @@ package viewmodel
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/internal/providersim"
+	"crude/tui/hostterm"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
 	"crude/workspace"
@@ -87,21 +89,26 @@ func checkCompactDraft(t *testing.T, touch bool) {
 	if touch {
 		hostOnBrowser(t, app)
 		useFinger(t, app, true)
-		y := app.composer.rect.Y
-		paint := shellBufferRow(app, y) + "\n" + shellBufferRow(app, y+1) + "\n" + shellBufferRow(app, y+2)
-		if !strings.Contains(paint, "Message ") || strings.Contains(paint, "Enter to send") || !strings.Contains(paint, "╭") || !strings.Contains(paint, "╯") {
+		// The draft field is a rounded touch field: its corners, its text.
+		var rows []string
+		for y := app.composer.rect.Y; y < app.composer.rect.Y+app.composer.rect.H; y++ {
+			rows = append(rows, shellBufferRow(app, y))
+		}
+		paint := strings.Join(rows, "\n")
+		if !strings.Contains(paint, "Message ") || strings.Contains(paint, "Enter to send") || !strings.Contains(paint, ui.RoundTopLeft) || !strings.Contains(paint, ui.RoundBottomRight) {
 			t.Fatalf("empty phone composer lacks a field or recipient: %s", paint)
 		}
 		if _, found := app.footerSegmentRect("phone.send"); found {
 			t.Fatal("Send is still in navigation")
 		}
 		app.composer.input.SetInput(strings.Repeat("wide draft ", 20))
-		for _, size := range []struct{ h, dock int }{{20, 2}, {45, 3}} {
-			h := size.h
+		// The composer spans the screen and places its field on the phone
+		// margins, above the tab bar.
+		for _, h := range []int{20, 45} {
 			app.Update(tea.WindowSizeMsg{Width: 44, Height: h})
 			app.View()
 			r := app.composer.rect
-			if r.X != 1 || r.W != 42 || r.Y+r.H != h-size.dock || r.H < 3 || app.composer.input.Value() != strings.Repeat("wide draft ", 20) {
+			if r.X != 0 || r.W != 44 || r.Y+r.H != h-ui.PhoneTargetRows || r.H < 3 || app.composer.input.Value() != strings.Repeat("wide draft ", 20) {
 				t.Fatalf("resized draft at %d: %+v", h, r)
 			}
 		}
@@ -121,7 +128,12 @@ func checkCompactDraft(t *testing.T, touch bool) {
 			t.Fatalf("draft actions %d: %s", len(controls), app.View().RenderContent())
 		}
 		send, ok = app.rootHost.ScreenRect(controls[0].ID())
-		if !ok || send.Y != draft.Y || send.H != 3 || send.W < 5 || send.X+send.W >= draft.X+draft.W || !strings.Contains(shellBufferRow(app, send.Y+1), "Send") {
+		// Send is a touch button inside the composer on the right margin,
+		// level with the bottom of the draft field (a blank row below it).
+		tip, _ := controls[0].(interface {
+			Tooltip() (string, ui.Rect, bool)
+		})
+		if label, _, _ := tip.Tooltip(); !ok || label != "Send" || send.Y < draft.Y || send.Y+send.H != draft.Y+draft.H-1 || send.H != ui.PhoneTargetRows || send.W < 5 || send.X+send.W != draft.X+draft.W-ui.PhoneMargin {
 			t.Fatalf("Send %+v outside draft %+v: %s", send, draft, app.View().RenderContent())
 		}
 		rowJourneyClick(t, app, send.X-1, send.Y+1, tea.MouseLeft)
@@ -164,4 +176,48 @@ func TestDesktopSendUsesCurrentDraft(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		return !app.ws.AgentTurnActive(id) && app.composer.input.Value() == "" && strings.Contains(app.View().RenderContent(), "DESKTOP REPLY")
 	})
+}
+
+// On a phone the composer's paperclip asks the viewer for its own file
+// chooser, at a cell inside that composer, where the chosen files arrive
+// as a drop. Choosing files never sends or changes the draft.
+func TestPhoneAttachAsksTheViewerForFiles(t *testing.T) {
+	server := simulatedChat(t, simulatedAnswer("UNUSED"))
+	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat), func(w *workspace.Workspace) { restrictFixture(t, w) })
+	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
+	id := remoteJourneyCreate(t, shell)
+	app := shell.app
+	app.Update(tea.WindowSizeMsg{Width: 44, Height: 28})
+	app.setFocusInput()
+	picks := make(chan [2]int, 4)
+	app.ConfigureHostedTerminal(&hostterm.Terminal{Context: t.Context(), NerdFont: true, Keyboard: func(byte) {},
+		PickFiles: func(x, y int) { picks <- [2]int{x, y} }})
+	useFinger(t, app, true)
+	app.composer.input.SetInput("Draft stays")
+	app.View()
+	var attach ui.Rect
+	for _, control := range app.composer.screen.Children() {
+		tip, ok := control.(interface {
+			Tooltip() (string, ui.Rect, bool)
+		})
+		if text, _, shown := tip.Tooltip(); ok && shown && text == "Attach files" {
+			attach, _ = app.rootHost.ScreenRect(control.ID())
+		}
+	}
+	draft := app.composer.rect
+	if attach.Empty() || !draft.Contains(attach.X, attach.Y) {
+		t.Fatalf("no paperclip in the phone composer %+v: %s", draft, app.View().RenderContent())
+	}
+	rowJourneyClick(t, app, attach.X+attach.W/2, attach.Y+attach.H/2, tea.MouseLeft)
+	select {
+	case cell := <-picks:
+		if !draft.Contains(cell[0], cell[1]) {
+			t.Fatalf("the chosen files would arrive at %v, outside the composer %+v", cell, draft)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the paperclip did not ask the viewer for files")
+	}
+	if app.composer.input.Value() != "Draft stays" || app.ws.AgentTurnActive(id) {
+		t.Fatal("the paperclip changed or sent the draft")
+	}
 }

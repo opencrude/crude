@@ -56,6 +56,66 @@ func TestBackgroundJobsUsesWholeSecondHumanDurations(t *testing.T) {
 	}
 }
 
+// The reported deck: a job laid out at 0s kept a TIME column for "0s", so a
+// minute later the row showed "4m …" beside empty space.
+func TestRunningTimeStaysWholeAsItGrows(t *testing.T) {
+	start := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	for _, width := range []int{68, 80, 120, 160} {
+		s := New(theme.DefaultDark())
+		s.SetJobs([]Job{{Handle: "ifevariants", Command: `bash "$CRUDE_TEMP_DIR/blank/variants.sh"`, Status: "running", StartedAt: start}}, start)
+		host := ui.NewHost(theme.DefaultDark(), s)
+		host.Resize(width, 6)
+		stop := -1
+		for _, step := range []struct {
+			age  time.Duration
+			want string
+		}{
+			{0, "0s"}, {59 * time.Second, "59s"}, {time.Minute, "1m 00s"}, {4*time.Minute + 3*time.Second, "4m 03s"},
+			{59*time.Minute + 59*time.Second, "59m 59s"}, {time.Hour, "1h 00m 00s"}, {26 * time.Hour, "26h 00m 00s"},
+		} {
+			s.Refresh(start.Add(step.age))
+			if s.TimeOutgrown() {
+				host.MarkLayout()
+			}
+			buf := surface.NewCellBuffer(width, 6)
+			host.Paint(buf)
+			lines := strings.Split(bufferText(buf), "\n")
+			row := lines[s.rowStart]
+			if !strings.Contains(row, step.want) {
+				t.Fatalf("width=%d age=%s: the time is not whole:\n%s\n%s", width, step.age, lines[0], row)
+			}
+			if s.TimeOutgrown() {
+				t.Fatalf("width=%d age=%s: a new layout did not fit the time", width, step.age)
+			}
+			if step.age < time.Hour {
+				if stop >= 0 && s.columns.terminateX != stop {
+					t.Fatalf("width=%d age=%s: Stop moved from %d to %d", width, step.age, stop, s.columns.terminateX)
+				}
+				stop = s.columns.terminateX
+			}
+		}
+	}
+}
+
+// A long job name gives up its cells before the time does.
+func TestLongJobNameShortensBeforeTime(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	for width := 40; width <= 100; width++ {
+		s := New(theme.DefaultDark())
+		s.SetJobs([]Job{{Handle: "ifevariants", Command: `bash "$CRUDE_TEMP_DIR/blank/variants.sh"`, Status: "running", StartedAt: now.Add(-243 * time.Second)}}, now)
+		host := ui.NewHost(theme.DefaultDark(), s)
+		host.Resize(width, 6)
+		buf := surface.NewCellBuffer(width, 6)
+		host.Paint(buf)
+		if c := s.columns; c.durationW == 0 && c.commandW-jobShort >= ui.TableMinGap+len("4m 03s") {
+			t.Fatalf("width=%d: the time was dropped while the job name kept %d cells:\n%s", width, c.commandW, bufferText(buf))
+		}
+		if row := strings.Split(bufferText(buf), "\n")[s.rowStart]; s.columns.durationW > 0 && !strings.Contains(row, "4m 03s") {
+			t.Fatalf("width=%d: the time was cut: %s", width, row)
+		}
+	}
+}
+
 func TestMixedJobsLeadWithWorkAndKeepControlsAligned(t *testing.T) {
 	now := time.Now()
 	for _, width := range []int{68, 80, 120, 160} {

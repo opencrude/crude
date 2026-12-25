@@ -216,13 +216,12 @@ type ptyWriter struct {
 	queued    int
 	accepting bool
 	writeErr  error
-	wg        sync.WaitGroup
+	done      chan struct{}
 }
 
 func newPtyWriter(sink terminalIO) *ptyWriter {
-	w := &ptyWriter{sink: sink, accepting: true}
+	w := &ptyWriter{sink: sink, accepting: true, done: make(chan struct{})}
 	w.cond = sync.NewCond(&w.mu)
-	w.wg.Add(1)
 	go w.run()
 	return w
 }
@@ -279,19 +278,14 @@ func (w *ptyWriter) wait(d time.Duration) {
 	if w == nil {
 		return
 	}
-	done := make(chan struct{})
-	go func() {
-		w.wg.Wait()
-		close(done)
-	}()
 	select {
-	case <-done:
+	case <-w.done:
 	case <-time.After(d):
 	}
 }
 
 func (w *ptyWriter) run() {
-	defer w.wg.Done()
+	defer close(w.done)
 	for {
 		w.mu.Lock()
 		for len(w.queue) == 0 && w.accepting {
@@ -302,7 +296,11 @@ func (w *ptyWriter) run() {
 			return
 		}
 		buf := w.queue[0]
+		w.queue[0] = nil
 		w.queue = w.queue[1:]
+		if len(w.queue) == 0 {
+			w.queue = nil
+		}
 		w.queued -= len(buf)
 		sink := w.sink
 		w.mu.Unlock()
@@ -798,6 +796,8 @@ func (m *Manager) readLoop(s *terminalSession) {
 
 func (m *Manager) waitLoop(s *terminalSession) {
 	code, err := s.io.Wait()
+	// Retain the exited view, not a live input worker or its queued bytes.
+	s.writer.stop()
 	// Never publish exit ahead of the reader's final accepted bytes. Close does
 	// not join these publishers: a downstream synchronous bus may be UI-owned.
 	<-s.readDone

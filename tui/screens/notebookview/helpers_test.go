@@ -199,13 +199,14 @@ func (f *fakeKernels) snapshot() (executes []kernelruntime.ExecuteRequest, answe
 
 // harness mounts a screen in a Host and collects what its workers post.
 type harness struct {
-	t     *testing.T
-	path  string
-	s     *Screen
-	host  *ui.Host
-	msgs  chan tea.Msg
-	texts []string
-	w, h  int
+	restarts []restartAsk // questions without an answer
+	t        *testing.T
+	path     string
+	s        *Screen
+	host     *ui.Host
+	msgs     chan tea.Msg
+	texts    []string
+	w, h     int
 }
 
 func newHarness(t *testing.T, w, h int) *harness {
@@ -220,10 +221,32 @@ func newHarness(t *testing.T, w, h int) *harness {
 	hs.s.SetChangeHandler(func(text string) {
 		hs.texts = append(hs.texts, text)
 	})
+	hs.s.SetRestartHandler(func(runAll bool, restart func()) { hs.restarts = append(hs.restarts, restartAsk{runAll, restart}) })
 	t.Cleanup(hs.s.Close)
 	hs.host = ui.NewHost(th, hs.s)
 	hs.host.Resize(w, h)
 	return hs
+}
+
+// restartAsk is one question to restart the kernel.
+type restartAsk struct {
+	runAll bool
+	yes    func()
+}
+
+// agree answers the last question to restart with yes.
+func (hs *harness) agree(runAll bool) {
+	hs.t.Helper()
+	if len(hs.restarts) == 0 {
+		hs.t.Fatal("the restart does not ask first")
+	}
+	ask := hs.restarts[len(hs.restarts)-1]
+	hs.restarts = hs.restarts[:len(hs.restarts)-1]
+	if ask.runAll != runAll {
+		hs.t.Fatalf("the question is about running all cells: %v", ask.runAll)
+	}
+	ask.yes()
+	hs.layout()
 }
 
 // open sets a notebook and lays the screen out.

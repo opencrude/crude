@@ -154,6 +154,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 		c.Env = append(c.Environ(), "CRUDE_JOB_LOG_DIR="+logs.dir)
 	}
 	state := &asyncCmdState{
+		store: &m.captures, tempDir: tempDir,
 		settleObserver: observe,
 		cmd:            c,
 		logs:           logs,
@@ -212,6 +213,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 
 	m.mu.Lock()
 	m.commands[handle] = state
+	m.ownProcessLocked(state)
 	delete(m.reserved, handle)
 	m.mu.Unlock()
 
@@ -220,8 +222,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 	}
 
 	go func() {
-		defer m.notifySettled(state)
-		defer close(state.done)
+		defer m.finishProcess(state)
 		defer state.cleanup()
 		waitErr := tree.wait()
 		state.logs.seal()

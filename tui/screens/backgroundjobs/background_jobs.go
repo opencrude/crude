@@ -1,4 +1,4 @@
-// Package backgroundjobs provides the workspace background-command list.
+// Package backgroundjobs provides the session and workspace command tables.
 package backgroundjobs
 
 import (
@@ -22,6 +22,7 @@ import (
 )
 
 const (
+	workspaceID     ui.ComponentID = "workspace-jobs"
 	ScreenID        ui.ComponentID = "session-background-jobs"
 	ActionRowMenu   string         = "backgroundjobs.row-menu"
 	ActionTerminate string         = "backgroundjobs.terminate"
@@ -47,6 +48,9 @@ const (
 	columnTerminate
 )
 
+// stopIcon is Stop where the row has no room for the word.
+var stopIcon = ui.ActionIcon{Nerd: "\uf04d", Text: "X"}
+
 const completedRetention = 15 * time.Second
 
 type Job struct {
@@ -67,7 +71,7 @@ type Job struct {
 
 type Screen struct {
 	ui.Base
-	multipleOwners            bool
+	wheel                     ui.WheelRest
 	tokens                    *ui.TokenSet
 	jobs                      []Job
 	marks                     ui.RowMarks
@@ -77,6 +81,8 @@ type Screen struct {
 	nextExpiry                time.Time
 	running                   int
 	first, capacity, rowStart int
+	pitch                     int  // the rows of one job
+	phone                     bool // touch rows (layoutPhone)
 	page                      ui.ActionSpans
 	mounted                   []ui.Component
 	visibleArc                bool
@@ -91,25 +97,23 @@ type Screen struct {
 	children                  []ui.Component
 }
 
-func New(th *theme.Theme) *Screen {
+// New creates the passive command table for a session deck.
+func New(th *theme.Theme) *Screen { return newScreen(th, ScreenID) }
+
+// NewWorkspace creates a table with independent controls for the Workspace page.
+func NewWorkspace(th *theme.Theme) *Screen { return newScreen(th, workspaceID) }
+
+func newScreen(th *theme.Theme, id ui.ComponentID) *Screen {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
-	s := &Screen{Base: ui.NewBase(ScreenID), tokens: ui.NewTokenSet(th), controls: make(map[ui.ComponentID]*rowControl)}
+	s := &Screen{Base: ui.NewBase(id), tokens: ui.NewTokenSet(th), controls: make(map[ui.ComponentID]*rowControl)}
 	s.rebuild(time.Now())
 	return s
 }
 
 // RunningCount excludes the short-lived finished rows.
 func (s *Screen) RunningCount() int { return s.running }
-
-// FirstOwner identifies the conversation to show when opening Jobs from a file.
-func (s *Screen) FirstOwner() string {
-	if len(s.rows) == 0 {
-		return ""
-	}
-	return s.rows[0].OwnerID
-}
 
 // ReplaceSession accepts a complete notice for just one owner. An empty notice
 // retires only that owner's rows; an identical notice needs no re-layout.
@@ -132,7 +136,7 @@ func (s *Screen) ReplaceSession(session string, jobs []Job, now time.Time) bool 
 
 // ContainsJob validates a delayed action against the actual retained execution.
 func (s *Screen) ContainsJob(job Job) bool {
-	for _, current := range s.jobs {
+	for _, current := range s.rows {
 		if current.SessionID == job.SessionID && current.OwnerID == job.OwnerID &&
 			current.Handle == job.Handle && current.TaskID == job.TaskID && current.PID == job.PID && current.StartedAt.Equal(job.StartedAt) {
 			return current.Status == job.Status
@@ -157,6 +161,20 @@ func (s *Screen) Refresh(now time.Time) bool {
 	}
 	s.lastNow = now
 	return true
+}
+
+// TimeOutgrown reports that a shown time needs a wider column than the last
+// layout gave it. The host then lays the table out again.
+func (s *Screen) TimeOutgrown() bool {
+	if s.columns.durationW == 0 {
+		return false
+	}
+	for _, job := range s.rows[min(s.first, len(s.rows)):min(len(s.rows), s.first+len(s.statuses))] {
+		if rendering.VisibleWidth(s.durationLabel(job)) > s.columns.durationW {
+			return true
+		}
+	}
+	return false
 }
 
 // NeedsActivityArc reports whether a visible row shows a download or connection arc.
@@ -199,11 +217,14 @@ func (s *Screen) PreferredHeight(_, maxHeight int) int {
 	if s.visible == 0 {
 		return 0
 	}
-	return min(maxHeight, s.headerRows(maxHeight)+s.visible)
+	if s.phone {
+		return min(maxHeight, s.visible*phonePitch)
+	}
+	height := min(maxHeight, 2+s.visible)
+	return min(height, s.headerRows(height)+s.visible)
 }
 
-// The activity row already names Jobs. Keep only the aligned headings and
-// one divider, dropping the divider first if it would cost a job row.
+// Drop the divider before it costs a row of commands.
 func (s *Screen) headerRows(height int) int {
 	if height < 5 || s.visible+2 > height {
 		return 1
@@ -211,8 +232,40 @@ func (s *Screen) headerRows(height int) int {
 	return 2
 }
 
+// controlID identifies a control of a job across layouts.
+func (s *Screen) controlID(kind int, job Job) ui.ComponentID {
+	return ui.NewID(s.ID(), controlName(kind)+"/"+jobKey(job))
+}
+
+// placeControl mounts a control of a job at r and records it in controls.
+func (s *Screen) placeControl(ctx ui.LayoutContext, controls map[ui.ComponentID]*rowControl, kind, column, row int, job Job, label string, r ui.Rect) *rowControl {
+	id := s.controlID(kind, job)
+	control := s.controls[id]
+	if control == nil {
+		control = newRowControl(id, kind)
+	}
+	control.owner = s
+	control.row, control.column, control.job = row, column, job
+	control.setLabel(label)
+	control.setTokens(s.tokens)
+	control.Layout(ctx, r)
+	controls[id] = control
+	s.buttonJobs[id] = job
+	s.children = append(s.children, control)
+	return control
+}
+
+// Layout places the rows and their controls. A narrow table keeps the command
+// and its state, and a phone has touch rows (layoutPhone).
 func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	s.SetBounds(rect)
+	s.phone, s.rowStart, s.pitch = ctx.Phone(), 0, 1
+	if s.phone {
+		s.pitch = phonePitch
+		s.marks.Retain(len(s.rows), func(i int) string { return jobKey(s.rows[i]) })
+		s.layoutPhone(ctx, rect)
+		return
+	}
 	s.rowStart = s.headerRows(rect.H)
 	s.capacity = max(0, rect.H-s.rowStart)
 	if s.capacity > 0 {
@@ -234,29 +287,18 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		if r.W <= 0 {
 			return
 		}
-		id := ui.NewID(ScreenID, controlName(kind)+"/"+jobKey(job))
-		control := s.controls[id]
-		if control == nil {
-			control = newRowControl(id, kind)
+		compact := r.W < 5
+		if compact && kind == controlOutput {
+			label = ui.ActionIcon{Nerd: "\uf120", Text: ">_"}.ForFont(s.tokens.NerdFont())
 		}
-		control.owner = s
-		control.row, control.column, control.job = row, column, job
+		if compact && kind == controlTerminate {
+			label = stopIcon.ForFont(s.tokens.NerdFont())
+		}
+		control := s.placeControl(ctx, controls, kind, column, row, job, label, r)
 		if control.button != nil {
-			compact := r.W < 5
+			control.button.SetIcon(ui.ActionIcon{}, 0)
 			control.button.SetStripIcon(compact)
-			if compact && kind == controlOutput {
-				label = ui.ActionIcon{Nerd: "\uf120", Text: ">_"}.ForFont(s.tokens.NerdFont())
-			}
-			if compact && kind == controlTerminate {
-				label = ui.ActionIcon{Nerd: "\uf04d", Text: "X"}.ForFont(s.tokens.NerdFont())
-			}
 		}
-		control.setLabel(label)
-		control.setTokens(s.tokens)
-		control.Layout(ctx, r)
-		controls[id] = control
-		s.buttonJobs[id] = job
-		s.children = append(s.children, control)
 	}
 	cols := s.columns
 	s.visibleArc = false
@@ -270,7 +312,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 			}
 			bar := s.rules[jobKey(job)]
 			if bar == nil {
-				bar = ui.NewProgressRule(ui.NewID(ScreenID, "progress/"+jobKey(job)), s.tokens)
+				bar = ui.NewProgressRule(ui.NewID(s.ID(), "progress/"+jobKey(job)), s.tokens)
 			}
 			bar.SetTokens(s.tokens)
 			bar.SetActive(true)
@@ -319,22 +361,19 @@ func hasBar(job Job) bool {
 	return job.Status == "running" && job.Progress.Phase == command.PhaseDownloading && job.Progress.Total > 0
 }
 
-func (s *Screen) jobLabel(job Job) string {
-	text := rendering.SanitizeForTerminal(job.Command)
-	if s.multipleOwners && job.OwnerName != "" {
-		return rendering.SanitizeForTerminal(job.OwnerName) + " · " + text
-	}
-	return text
-}
-
-// commandText is the single linked label for a shell command or capability.
+// Keep the distinguishing end of a short command on phone-size rows.
+// Do not split huge scripts into graphemes just to display a short link.
 func (s *Screen) commandText(job Job) string {
-	return rendering.TruncateVisual(s.jobLabel(job), s.columns.commandW, "…")
+	text := rendering.SanitizeForTerminal(job.Command)
+	if s.visible > 1 && s.columns.commandW <= 8 && len(text) <= 256 {
+		return rendering.TruncateMiddleVisual(text, s.columns.commandW, "…")
+	}
+	return rendering.TruncateVisual(text, s.columns.commandW, "…")
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
 	r := s.Bounds()
-	if r.Empty() || s.visible == 0 {
+	if r.Empty() {
 		return
 	}
 	bg := s.tokens.Color(ui.ColorBg)
@@ -344,6 +383,14 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 	ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 
 	x, y := originX+r.X, originY+r.Y
+	if s.visible == 0 {
+		noJobs.Paint(buf, originX, originY, r, s.tokens, bg, s.phone)
+		return
+	}
+	if s.phone {
+		s.paintPhone(buf, x, y, ctx.Frame, bg)
+		return
+	}
 	hBorder := string(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '─'))
 
 	header := s.selectionHeader()
@@ -391,6 +438,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 type columnLayout struct {
 	commandX, commandW, statusX, statusW     int
 	barX, barW, glyphW                       int
+	ownerX, ownerW                           int
 	handleX, handleW, durationX, durationW   int
 	outputX, outputW, terminateX, terminateW int
 }
@@ -401,6 +449,8 @@ const (
 	barWidth, barMinWidth = 18, 6
 	// jobFloor keeps a recognizable job name when space is short.
 	jobFloor = 16
+	// jobShort is the job name that a tight row keeps beside its time.
+	jobShort = 8
 	// detailFloor is the error or phase detail a status earns before the
 	// optional handle column is shown.
 	detailFloor = 32
@@ -408,10 +458,11 @@ const (
 
 // columnWidths sizes every column from all visible rows together, so each
 // column has one width and one position for the whole table. Output and Stop
-// stay right-aligned. Space goes, in order, to a recognizable job name and
-// each row's state, the elapsed time, some status detail, the handle, and
-// then to the job name and status up to their full text; spare width precedes
-// the actions. PID and exit evidence belong to the expanded result.
+// follow the metadata. Space goes, in order, to a short job name and each
+// row's state, the elapsed time, a recognizable job name, some status detail,
+// the handle, and then to the job name and status up to their full text. The
+// time is whole or absent, never cut. PID and exit evidence belong to the
+// expanded result.
 func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	gap := ui.TableMinGap
 	var c columnLayout
@@ -426,10 +477,13 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	}
 	var stop, tasks bool
 	jobNat, leadMax, taskLead, statusNat := len("JOB"), 0, 0, 0
-	handleW, timeW := len("HANDLE"), len("TIME")
+	ownerW, handleW, timeW := 0, len("HANDLE"), len("TIME")
 	for i, job := range jobs {
 		stop = stop || job.Status == "running"
-		jobNat = max(jobNat, rendering.VisibleWidth(s.jobLabel(job)))
+		jobNat = max(jobNat, rendering.VisibleWidth(rendering.SanitizeForTerminal(job.Command)))
+		if s.ID() == workspaceID && job.OwnerName != "" {
+			ownerW = max(ownerW, len("AGENT"), rendering.VisibleWidth(rendering.SanitizeForTerminal(job.OwnerName)))
+		}
 		status := s.statuses[i]
 		leadMax = max(leadMax, status.leadWidth)
 		statusNat = max(statusNat, rendering.VisibleWidth(status.text))
@@ -454,18 +508,19 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		taskLead += glyphSlot
 		statusNat = max(statusNat, taskLead+1+barWidth)
 	}
+	compact := total < 40 || total < 72 && s.tokens.NerdFont()
 	if stop {
 		w := terminateButtonW
 		if total < 72 {
 			w = rendering.VisibleWidth(s.tokens.Glyphs().Close) + 4
 		}
-		if total < 40 || s.tokens.NerdFont() {
+		if compact {
 			w = 3
 		}
 		c.terminateX, c.terminateW = reserve(w)
 	}
-	if total < 40 || s.tokens.NerdFont() {
-		c.outputX, c.outputW = reserve(4)
+	if compact {
+		c.outputX, c.outputW = reserve(3)
 	} else if right >= outputButtonW || !stop {
 		c.outputX, c.outputW = reserve(outputButtonW)
 	}
@@ -475,7 +530,18 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	flex := right - c.commandX - gap
 	jobMin := min(jobNat, jobFloor)
 	statusFloor := min(statusNat, leadMax+detailFloor)
-	if flex-(timeW+gap) >= jobMin+leadMax {
+	// Never let an owner prefix hide the command. Reserve a separate
+	// column only when the command and its state will still fit.
+	if width := min(ownerW, flex-jobMin-leadMax-gap); width >= len("AGENT") {
+		c.ownerW = width
+		flex -= width + gap
+	}
+	// A running time gets room for its first hour when that is spare, so that
+	// Output and Stop do not move while it counts.
+	if hour := max(timeW, len("59m 59s")); stop && flex-(hour+gap) >= jobMin+leadMax {
+		timeW = hour
+	}
+	if flex-(timeW+gap) >= min(jobNat, jobShort)+leadMax {
 		c.durationX, c.durationW = reserve(timeW)
 		flex -= timeW + gap
 	}
@@ -487,7 +553,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	switch {
 	case flex < jobMin+leadMax:
 		// Too narrow for both: keep a short job name, then the state.
-		c.commandW = min(jobNat, max(min(jobNat, 8), flex-leadMax))
+		c.commandW = min(jobNat, max(min(jobNat, jobShort), flex-leadMax))
 		c.statusW = max(0, flex-c.commandW)
 	case flex >= jobNat+statusNat:
 		c.commandW, c.statusW = jobNat, statusNat
@@ -498,14 +564,26 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	}
 	c.commandW = min(c.commandW, max(0, flex))
 	c.statusX = c.commandX + c.commandW + gap
-	// Keep metadata beside the status. Only the actions hug the right edge.
+	// Keep controls together with their row, even in a wide terminal.
 	next := c.statusX + c.statusW + gap
+	if c.ownerW > 0 {
+		c.ownerX = next
+		next += c.ownerW + gap
+	}
 	if c.handleW > 0 {
 		c.handleX = next
 		next += c.handleW + gap
 	}
 	if c.durationW > 0 {
 		c.durationX = next
+		next += c.durationW + gap
+	}
+	if c.outputW > 0 {
+		c.outputX = min(c.outputX, next)
+		next = c.outputX + c.outputW + gap
+	}
+	if c.terminateW > 0 {
+		c.terminateX = min(c.terminateX, next)
 	}
 	if tasks && c.statusW >= taskLead+1+barMinWidth {
 		c.barX = c.statusX + taskLead + 1
@@ -518,7 +596,7 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y int, c columnLayout, 
 	for _, h := range [...]struct {
 		label string
 		x, w  int
-	}{{"JOB", c.commandX, c.commandW}, {"STATUS", c.statusX, c.statusW}, {"HANDLE", c.handleX, c.handleW}, {"TIME", c.durationX, c.durationW}} {
+	}{{"JOB", c.commandX, c.commandW}, {"STATUS", c.statusX, c.statusW}, {"AGENT", c.ownerX, c.ownerW}, {"HANDLE", c.handleX, c.handleW}, {"TIME", c.durationX, c.durationW}} {
 		s.paintCell(buf, x+h.x, y, h.w, h.label, muted, bg, cell.AttrBold, ui.TableAlignLeft)
 	}
 }
@@ -573,11 +651,14 @@ func (s *Screen) paintRow(buf *surface.CellBuffer, x, y int, c columnLayout, job
 	glyphSlot := c.glyphW + 1
 	s.paintCell(buf, x+c.statusX, y, min(w, c.glyphW), glyph, ink, bg, attr, ui.TableAlignLeft)
 	s.paintCell(buf, x+c.statusX+glyphSlot, y, w-glyphSlot, status, ink, bg, attr, ui.TableAlignLeft)
+	if c.ownerW > 0 {
+		s.paintCell(buf, x+c.ownerX, y, c.ownerW, rendering.SanitizeForTerminal(job.OwnerName), muted, bg, 0, ui.TableAlignLeft)
+	}
 	if c.handleW > 0 {
 		s.paintCell(buf, x+c.handleX, y, c.handleW, "["+job.Handle+"]", muted, bg, 0, ui.TableAlignLeft)
 	}
 	if c.durationW > 0 {
-		s.paintCell(buf, x+c.durationX, y, c.durationW, s.durationLabel(job), muted, bg, 0, ui.TableAlignRight)
+		s.paintCell(buf, x+c.durationX, y, c.durationW, s.durationLabel(job), muted, bg, 0, ui.TableAlignLeft)
 	}
 }
 
@@ -629,6 +710,17 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, x, y, width int, text string
 	buf.WriteString(x+cx, y, text, fg, bg, attr)
 }
 
+// MenuRequest identifies the table as well as the row. The same execution
+// can be visible and selected differently in two tables at once.
+type MenuRequest struct {
+	Target *Screen
+	Job    Job
+}
+
+func (s *Screen) menuAction(job Job) *ui.Action {
+	return &ui.Action{ID: ActionRowMenu, Payload: MenuRequest{Target: s, Job: job}}
+}
+
 type TerminateRequest struct {
 	Target *Screen
 	Job    Job
@@ -659,6 +751,10 @@ func (s *Screen) changePage(delta int) ui.EventResult {
 
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
+	case ActionRowMenu:
+		if job, ok := action.Payload.(Job); ok {
+			return ui.EventResult{Handled: true, Action: s.menuAction(job)}
+		}
 	case "jobs.next":
 		return s.changePage(1)
 	case "jobs.previous":
@@ -753,12 +849,18 @@ func abs(v int) int {
 
 // Handle routes selection and job actions without opening output on a mark.
 func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	if s.phone {
+		if result, done := s.handlePhone(ctx, event); done {
+			return result
+		}
+	}
 	if event.Kind == ui.EventMouseWheel {
-		switch event.MouseWheel.Button {
-		case tea.MouseWheelUp:
-			return s.changePage(-1)
-		case tea.MouseWheelDown:
-			return s.changePage(1)
+		if delta := event.WheelDelta(); delta != 0 {
+			page := s.wheel.Notches(event)
+			if page == 0 {
+				return ui.EventResult{Handled: true} // the finger has not moved a page yet
+			}
+			return s.changePage(page)
 		}
 	}
 	if event.IsKey() {
@@ -776,13 +878,16 @@ func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 			return result
 		}
 		if res, ok := s.jobGroup(-1).Handle(ctx, event); ok {
+			if res.Action != nil {
+				res.Action = s.menuAction(res.Action.Payload.(Job))
+			}
 			return res
 		}
 		// Command, Output and Stop own their own hits. Tapping the status
 		// opens actions without adding a fourth control next to Stop.
 		if event.MouseClick.Button == tea.MouseLeft && ctx.LocalX >= s.columns.statusX && ctx.LocalX < s.columns.statusX+s.columns.statusW {
 			if job, ok := s.JobAtRow(ctx.LocalY); ok {
-				return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRowMenu, Payload: job}}
+				return ui.EventResult{Handled: true, Action: s.menuAction(job)}
 			}
 		}
 	}
@@ -794,9 +899,12 @@ func (s *Screen) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 			s.marks.Clear()
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 		}
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionBlur}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		if s.ID() == workspaceID {
+			return ui.EventResult{} // The host owns Escape outside the chat deck.
+		}
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionBlur, Payload: s}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}
-	if len(s.children) == 0 {
+	if len(s.children) == 0 || s.ID() == workspaceID && event.Key.Code == tea.KeyTab && (!ctx.Focused || event.Key.Mod.Contains(tea.ModShift)) {
 		return ui.EventResult{}
 	}
 	if event.Key.Code == tea.KeyUp || event.Key.Code == tea.KeyDown || event.Key.Code == tea.KeyTab {
@@ -816,7 +924,6 @@ func (s *Screen) rebuild(now time.Time) {
 		s.first = 0
 		s.marks.Clear()
 	}
-	s.multipleOwners = slices.ContainsFunc(s.rows, func(j Job) bool { return j.SessionID != s.rows[0].SessionID })
 	s.lastNow = now
 	s.attention, s.running = false, 0
 	s.nextExpiry = time.Time{}
@@ -975,6 +1082,10 @@ func (c *rowControl) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult 
 			ok = false
 		}
 		if ok {
+			if c.owner.ID() == workspaceID && (kind == movePrevious && c == c.owner.children[0] && c.owner.first == 0 ||
+				kind == moveNext && c == c.owner.children[len(c.owner.children)-1] && c.owner.first+c.owner.capacity >= len(c.owner.rows)) {
+				return ui.EventResult{} // Continue to the Workspace tab strip.
+			}
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: actionFocusMove, Payload: focusMove{from: c.ID(), kind: kind}}}
 		}
 	}
@@ -1002,6 +1113,9 @@ func (c *rowControl) Tooltip() (string, ui.Rect, bool) {
 	if c.kind == controlReveal {
 		tip = c.job.Command
 	}
+	if c.owner.ID() == workspaceID && c.job.OwnerName != "" {
+		tip = c.job.OwnerName + " · " + tip
+	}
 	return tip, ui.Rect{W: r.W, H: r.H}, !r.Empty()
 }
 
@@ -1023,8 +1137,8 @@ func (c *rowControl) Semantics() ui.Semantics {
 
 // JobAtRow resolves a painted job in the viewport without selecting another job.
 func (s *Screen) JobAtRow(y int) (Job, bool) {
-	i := y - s.rowStart
-	if i < 0 || i >= len(s.statuses) || s.first+i >= len(s.rows) {
+	i := (y - s.rowStart) / max(1, s.pitch)
+	if y < s.rowStart || i >= len(s.statuses) || s.first+i >= len(s.rows) {
 		return Job{}, false
 	}
 	return s.rows[s.first+i], true
@@ -1050,7 +1164,7 @@ func (s *Screen) markAll() {
 func (s *Screen) MenuAnchor(job Job) ui.Rect {
 	for i, current := range s.jobGroup(-1).Rows {
 		if i >= s.first && i < s.first+len(s.statuses) && jobKey(job) == jobKey(current) {
-			return ui.Rect{X: s.columns.statusX, Y: s.rowStart + i - s.first, W: 1, H: 1}
+			return ui.Rect{X: s.columns.statusX, Y: s.rowStart + (i-s.first)*max(1, s.pitch), W: 1, H: 1}
 		}
 	}
 	return ui.Rect{}

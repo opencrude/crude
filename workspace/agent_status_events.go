@@ -169,17 +169,15 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 		snapshot.Phase, snapshot.Detail = statuscenter.AgentResponding, "Receiving response"
 	case "tool_call_streaming", "tool_call", "tool_update", "tool_result":
 		snapshot.Phase, snapshot.Detail = statuscenter.AgentTool, AgentToolDetail(evt.Data)
-	case "blocking", "confirmation":
-		operation := ""
-		switch data := evt.Data.(type) {
-		case map[string]any:
-			operation, _ = data["operation"].(string)
-		case map[string]string:
-			operation = data["operation"]
+		if evt.Type == "tool_call" && agentstate.EventString(evt.Data, "name") == "wait" {
+			snapshot.Detail = "Resting"
 		}
+	case "blocking", "confirmation":
+		operation := agentstate.EventString(evt.Data, "operation")
+		needsPerson := agentstate.Prompt{Operation: operation, PersonDecides: agentstate.EventString(evt.Data, "person_decides") == "true"}.NeedsPerson()
 		if operation == "question" || operation == "questions" {
 			snapshot.Phase, snapshot.Detail, snapshot.NeedsAction = statuscenter.AgentQuestion, "Needs answer", true
-		} else if conversation.RequiresHumanConsent(operation) || !w.YoloForAgent(evt.AgentID) {
+		} else if needsPerson || !w.YoloForAgent(evt.AgentID) {
 			snapshot.Phase, snapshot.Detail, snapshot.NeedsAction = statuscenter.AgentApproval, "Needs approval", true
 		} else {
 			snapshot.Phase, snapshot.Detail, snapshot.NeedsAction = statuscenter.AgentTool, "Working", false

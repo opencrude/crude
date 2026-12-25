@@ -28,6 +28,8 @@ type pastedTextStoredMsg struct {
 	text     string
 	spans    []attachment.Target
 	created  []string
+	// carried is the prompt of a cleared conversation that this fragment is.
+	carried *carriedDraft
 }
 
 // storePastedText stores a large paste of either composer as an attachment of

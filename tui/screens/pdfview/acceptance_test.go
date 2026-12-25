@@ -12,6 +12,7 @@ import (
 
 	"crude/internal/testpdf"
 	"crude/tui/pdfdoc"
+	"crude/tui/ui"
 )
 
 func TestRecoveredScanHasPixelsWithoutTextAndPans(t *testing.T) {
@@ -39,10 +40,9 @@ func TestRecoveredScanHasPixelsWithoutTextAndPans(t *testing.T) {
 	if h.s.scrollY <= 0 || h.s.hasSel {
 		t.Fatal("drag on a scan must pan instead of selecting invisible text")
 	}
-	h.key("ctrl+f")
-	h.typeText("invoice")
+	h.search(ui.FindQuery{Text: "invoice"})
 	h.until("scan search", func() bool { return h.s.searchDone })
-	if !strings.Contains(screenText(h.paint()), "No searchable text") {
+	if got := h.s.FindState(); got.Status != "This file has no text to search." {
 		t.Fatal("search implied that the words were not in the scan")
 	}
 }
@@ -144,8 +144,7 @@ func TestDistantPrintedLabelAndTextSelection(t *testing.T) {
 	h.typeText(":lxxx")
 	h.key("enter")
 	h.until("printed page label", func() bool { return strings.Contains(screenText(h.paint()), "Chapter 80") })
-	h.key("ctrl+f")
-	h.typeText("quick")
+	h.search(ui.FindQuery{Text: "quick"})
 	h.until("text selection", func() bool { return h.s.selectedText() == "quick" })
 	x, y := h.s.viewport.X+2, h.s.viewport.Y+2
 	text, clearSelection := h.host.SelectionForCopyAt(x, y)
@@ -154,31 +153,17 @@ func TestDistantPrintedLabelAndTextSelection(t *testing.T) {
 	}
 }
 
-func TestFindWhileOpeningAndTouchControls(t *testing.T) {
+func TestFindWhileOpening(t *testing.T) {
 	h := mount(t, testpdf.Book(2).Bytes(), 42, 18)
-	h.key("ctrl+f")
-	h.typeText("quick")
-	if !h.s.finding || h.s.find.Value() != "quick" {
-		t.Fatal("the PDF lost the query during open")
+	h.search(ui.FindQuery{Text: "quick"})
+	if got := h.s.FindState(); got.Status != "Opening…" {
+		t.Fatalf("while the file opens: %+v", got)
 	}
 	h.opened()
 	h.until("first result", func() bool { return h.s.current == 0 })
-	h.paint()
-	for _, button := range []struct {
-		id   string
-		x, y int
-	}{
-		{"submit", h.s.submit.Bounds().X, h.s.submit.Bounds().Y},
-		{"back", h.s.back.Bounds().X, h.s.back.Bounds().Y},
-	} {
-		h.send(tea.MouseClickMsg{X: button.x + 1, Y: button.y, Button: tea.MouseLeft})
-		h.send(tea.MouseReleaseMsg{X: button.x + 1, Y: button.y, Button: tea.MouseLeft})
-		if button.id == "submit" && h.s.current != 1 {
-			t.Fatal("tap did not advance to the next result")
-		}
-	}
-	if h.s.finding {
-		t.Fatal("tap did not close the search")
+	h.s.StepFind(true)
+	if h.s.current != 1 {
+		t.Fatal("no step to the next result")
 	}
 }
 

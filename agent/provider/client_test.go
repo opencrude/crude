@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -223,16 +224,70 @@ func TestClientStreamSurfacesUnexpectedEOFAfterOutput(t *testing.T) {
 	}
 }
 
+func TestNDJSONRecordBudget(t *testing.T) {
+	const limit = 64
+	event := `"` + strings.Repeat("a", limit-2) + `"`
+	body := "\n" + event + "\n\r\n" + event
+	r := ndjsonEventReader{reader: bufio.NewReaderSize(strings.NewReader(body), 16)}
+	for range 2 {
+		got, err := r.nextWithin(limit)
+		if err != nil || string(got.Data) != event {
+			t.Fatalf("complete event: %q, %v", got.Data, err)
+		}
+	}
+	if _, err := r.nextWithin(limit); !errors.Is(err, io.EOF) {
+		t.Fatalf("after final record: %v", err)
+	}
+	for _, pad := range []string{" ", "x"} {
+		input := strings.NewReader(strings.Repeat(pad, 4096) + event)
+		r.reader.Reset(input)
+		got, err := r.nextWithin(limit)
+		if !errors.Is(err, ErrResponseTooLarge) || len(got.Data) != 0 || input.Len() < 4000 {
+			t.Fatalf("oversize record: err=%v returned=%d unread=%d", err, len(got.Data), input.Len())
+		}
+	}
+}
+
+// Compare the streaming reader to physical records, independent of how many
+// buffer fills it took to deliver them. Whitespace counts before trimming.
+func FuzzNDJSONRecordBudget(f *testing.F) {
+	f.Add("\r\n  {\"text\":\"界\"}\n\t\n42", uint16(18), uint8(16))
+	f.Add(strings.Repeat(" ", 64)+"\n{}\n", uint16(63), uint8(17))
+	f.Add(strings.Repeat("a", 32)+"\n"+strings.Repeat("b", 32), uint16(32), uint8(16))
+	f.Fuzz(func(t *testing.T, input string, budget uint16, size uint8) {
+		limit := int(budget)
+		r := ndjsonEventReader{reader: bufio.NewReaderSize(strings.NewReader(input), int(size))}
+		for record := range strings.SplitSeq(input, "\n") {
+			if len(record) > limit {
+				event, err := r.nextWithin(limit)
+				if !errors.Is(err, ErrResponseTooLarge) || len(event.Data) != 0 {
+					t.Fatalf("%d-byte record, limit %d: delivered %d bytes, err=%v", len(record), limit, len(event.Data), err)
+				}
+				return
+			}
+			if want := strings.TrimSpace(record); want != "" {
+				event, err := r.nextWithin(limit)
+				if err != nil || string(event.Data) != want {
+					t.Fatalf("record changed: got %q, err=%v, want %q", event.Data, err, want)
+				}
+			}
+		}
+		if _, err := r.nextWithin(limit); !errors.Is(err, io.EOF) {
+			t.Fatalf("after last record: %v", err)
+		}
+	})
+}
+
 func TestLooksLikeNDJSONDetectsMultipleValues(t *testing.T) {
 	cases := []struct {
 		name   string
 		peeked string
 		want   bool
 	}{
-		{"two values", `{"a":1}\n{"a":2}\n`, true},
-		{"value plus whitespace", `{"a":1}\n  \n`, true},
+		{"two values", `{"a":1}` + "\n" + `{"a":2}` + "\n", true},
+		{"value plus whitespace", `{"a":1}` + "\n  \n", false},
 		{"single value", `{"a":1}`, false},
-		{"pretty-printed single doc", `{\n\t"a": 1\n}`, false},
+		{"pretty-printed single doc", "{\n\t\"a\": 1\n}", false},
 		{"empty", "", false},
 	}
 	for _, tc := range cases {
@@ -245,7 +300,7 @@ func TestLooksLikeNDJSONDetectsMultipleValues(t *testing.T) {
 func TestNewStreamEventReaderSniffsNDJSONUnderJSONHeader(t *testing.T) {
 	// A gateway that labels an NDJSON stream "application/json" must still
 	// stream per-line; trusting the header folds the turn into one decode.
-	body := io.NopCloser(strings.NewReader(`{"a":1}\n{"a":2}\n`))
+	body := io.NopCloser(strings.NewReader(`{"a":1}` + "\n" + `{"a":2}` + "\n"))
 	resp := &http.Response{Header: http.Header{"Content-Type": []string{"application/json"}}, Body: body}
 	reader, _, err := newStreamEventReader(resp, FramingNDJSON)
 	if err != nil {

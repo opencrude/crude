@@ -343,6 +343,35 @@ func TestGraphicsNumbersPlacementsAndDeletes(t *testing.T) {
 	}
 }
 
+func TestGraphicsNumbersFollowStoredImages(t *testing.T) {
+	d := newImageDecoder()
+	stored, reply := run1(&d, "a=t,f=24,s=1,v=1,I=42;AQID")
+	if len(stored) != 1 {
+		t.Fatal(reply)
+	}
+	if _, reply := run1(&d, "a=t,f=24,s=1,v=1,I=42;!"); !strings.Contains(reply, "EINVAL") {
+		t.Fatal(reply)
+	}
+	if changes, reply := run1(&d, "a=p,I=42,U=1"); len(changes) != 1 || changes[0].ID != stored[0].ID {
+		t.Errorf("failed upload displaced a live image: %+v %q", changes, reply)
+	}
+	for i := range maxImages * 2 {
+		number := i + 100
+		images, reply := run1(&d, fmt.Sprintf("a=t,f=24,s=1,v=1,I=%d;AQID", number))
+		if len(images) != 1 {
+			t.Fatal(reply)
+		}
+		if i%2 == 0 {
+			run1(&d, fmt.Sprintf("a=d,d=N,I=%d", number))
+		} else {
+			run1(&d, fmt.Sprintf("a=d,d=I,i=%d", images[0].ID))
+		}
+	}
+	if len(d.images) != 1 || len(d.numbers) != 1 {
+		t.Errorf("after churn: %d images, %d numbers", len(d.images), len(d.numbers))
+	}
+}
+
 func TestGraphicsLimits(t *testing.T) {
 	d := newImageDecoder()
 	png := base64.StdEncoding.EncodeToString(tinyPNG(1, 1))
@@ -353,6 +382,9 @@ func TestGraphicsLimits(t *testing.T) {
 	}
 	if _, reply := run1(&d, fmt.Sprintf("a=t,f=100,i=%d;%s", maxImages+1, png)); !strings.Contains(reply, "ENOSPC") {
 		t.Fatalf("image over the limit: %q", reply)
+	}
+	if _, reply := run1(&d, "a=t,f=100,I=1;"+png); !strings.Contains(reply, "ENOSPC") || len(d.numbers) != 0 {
+		t.Errorf("over-limit image: %q, retained %d numbers", reply, len(d.numbers))
 	}
 	// Replacing a known image is not a new one.
 	if _, reply := run1(&d, "a=t,f=100,i=1;"+png); !strings.HasSuffix(reply, ";OK\x1b\\") {
@@ -407,6 +439,7 @@ func FuzzOutputFilter(f *testing.F) {
 	f.Add([]byte("\x1b]52;c;aGVsbG8=\x07\x1b[18t\x1b[14t"), uint8(1))
 	f.Add([]byte("\x1b_Ga=t,f=24,s=1,v=1,m=1;AQID\x1b\\\x1b_Gm=0;\x1b\\"), uint8(7))
 	f.Add([]byte("\x1b[1\x1b_Ga=d\x1b\\\x1b]2;x\x1b\\"), uint8(2))
+	f.Add([]byte(apc("a=t,I=42,f=24,s=1,v=1", []byte{1, 2, 3})+apc("a=p,I=42,U=1", nil)+apc("a=d,d=N,I=42", nil)), uint8(1))
 	f.Fuzz(func(t *testing.T, input []byte, step uint8) {
 		if len(input) > 1<<16 {
 			return
@@ -419,7 +452,7 @@ func FuzzOutputFilter(f *testing.F) {
 		}
 		split := feed(string(input), splits, g)
 		if !bytes.Equal(whole.text, split.text) || !reflect.DeepEqual(whole.replies, split.replies) ||
-			!reflect.DeepEqual(whole.copies, split.copies) || len(whole.changes) != len(split.changes) {
+			!reflect.DeepEqual(whole.copies, split.copies) || !reflect.DeepEqual(whole.drops, split.drops) || !reflect.DeepEqual(whole.changes, split.changes) {
 			t.Fatalf("splitting changed the result:\nwhole %q %q %q %d\nsplit %q %q %q %d",
 				whole.text, whole.replies, whole.copies, len(whole.changes),
 				split.text, split.replies, split.copies, len(split.changes))

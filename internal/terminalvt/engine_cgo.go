@@ -357,6 +357,27 @@ func (e *Engine) AltScreen() bool {
 	return bool(C.crude_active_screen_alt(e.term))
 }
 
+// Clear empties the screen and the history but keeps the cursor's line, as
+// other terminals do: a shell does not print its prompt again, so an empty
+// screen would look like a terminal that stopped. A full-screen program draws
+// its own screen, which is emptied as a whole.
+func (e *Engine) Clear() {
+	if e == nil || e.term == nil {
+		return
+	}
+	if e.AltScreen() {
+		e.Feed([]byte("\x1b[H\x1b[2J"))
+		return
+	}
+	x, y, _ := e.Cursor()
+	var sequence strings.Builder
+	if y > 0 {
+		fmt.Fprintf(&sequence, "\x1b[%dS", y) // the cursor's line becomes the first one
+	}
+	fmt.Fprintf(&sequence, "\x1b[2;1H\x1b[0J\x1b[3J\x1b[1;%dH", x+1)
+	e.Feed([]byte(sequence.String()))
+}
+
 // FocusReporting reports DEC mode 1004 (focus in/out events).
 func (e *Engine) FocusReporting() bool {
 	if e == nil || e.term == nil {

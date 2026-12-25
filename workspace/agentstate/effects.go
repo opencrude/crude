@@ -44,6 +44,14 @@ type Prompt struct {
 	AutoReview    string
 	QuestionsJSON string
 	IsQuestion    bool
+	// PersonDecides means that the person's settings keep this answer for
+	// them in every permission mode.
+	PersonDecides bool
+}
+
+// NeedsPerson reports a confirmation that neither Auto Review nor YOLO answers.
+func (p Prompt) NeedsPerson() bool {
+	return p.PersonDecides || conversation.RequiresHumanConsent(p.Operation)
 }
 
 // AcceptsConfirmation keeps plan-scoped host consent distinct from a normal

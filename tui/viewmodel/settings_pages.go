@@ -8,7 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/provider"
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/panelchrome"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -95,6 +97,13 @@ func (m *App) newSettingsPage(page settingsui.Page) *settingsui.WorkspaceSetting
 		}
 	})
 	body.SetSaveScheduler(m.scheduleSettingsSave)
+	if page == settingsui.PageSkills || page == settingsui.PageMCP {
+		m.bindCatalogLayout(body)
+		body.SetCatalogClipboard(m.clipboardCopyCommand)
+		if chat := m.images.pictures.chat; chat != nil {
+			body.SetCatalogPictures(chat)
+		}
+	}
 	m.settings.pages = append(m.settings.pages, body)
 
 	m.bindSettingsServices(body)
@@ -227,6 +236,7 @@ func (m *App) releaseSettingsPage(body *settingsui.WorkspaceSettingsSurface) {
 	}
 	body.CancelRemoteAccess()
 	body.CancelSignIn()
+	body.Model().CancelOpenRouter()
 	body.CancelCodeTools()
 	m.settings.pages = slices.DeleteFunc(m.settings.pages, func(page *settingsui.WorkspaceSettingsSurface) bool { return page == body })
 	if m.settings.last == body {
@@ -261,6 +271,33 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 	// The next editor key can request a caret-anchored popup before View.
 	// Publish the returning pane's geometry when the tab close commits.
 	m.layoutSettingsFocus()
+}
+
+// closePassedSettings closes the Settings pages that a phone has left. A phone
+// shows one screen, and no list there names a page behind it, so a page that
+// stayed open would come up again when the last file closes. A page with
+// unfinished work or a running operation stays; its row in Settings goes back
+// to it.
+func (m *App) closePassedSettings() {
+	if len(m.settings.tabs) == 0 || !m.phoneChrome() {
+		return
+	}
+	listed := m.sidebarHostVisible()
+	if listed && m.activity.view == activitySettings || !listed && m.phonePanel() == "" && m.activeSettingsPage() != nil {
+		return // the person is in Settings
+	}
+	for _, page := range slices.Clone(m.settings.pages) {
+		target := page.Model()
+		running := false
+		for _, op := range m.capabilities.operations {
+			running = running || op.target == target
+		}
+		if running || m.settingsTabOf(page) == nil || page.Busy() || page.Unfinished() || m.flushSettingsPage(page) {
+			continue
+		}
+		m.settings.priorHidden = !listed // the page goes, the screen stays
+		m.closeSettingsPage(target)
+	}
 }
 
 // Only return the borrowed sidebar if the user has not already moved on.
@@ -410,13 +447,36 @@ func (m *App) settingsSidebarItems() []ui.ListItem {
 	} else if body := m.activeSettingsDeck(); body != nil {
 		active = body.Model().Page()
 	}
-	return settingsNavigationItems(nav, active)
+	if m.phoneChrome() {
+		// A phone's list replaces the page, as a native settings list does:
+		// no page is the current one while the list shows.
+		active = ""
+	}
+	return m.settingsNavigationItems(nav, active)
 }
 
-func settingsNavigationItems(nav *settingsui.Model, active settingsui.Page) []ui.ListItem {
-	items := nav.NavigationItems()
+// showSettingsNavigation goes from an open settings page to the list of
+// pages, and keeps the page open behind it.
+func (m *App) showSettingsNavigation(page *settingsui.WorkspaceSettingsSurface) {
+	if page == nil {
+		return
+	}
+	m.settings.last = page
+	if !m.settingsWindowActive() {
+		m.setActivity(activitySettings, true)
+	}
+	m.focusSettingsNavigation()
+}
+
+// settingsNavigationItems lists the pages by group. A page has the icon of its
+// tab.
+func (m *App) settingsNavigationItems(nav *settingsui.Model, active settingsui.Page) []ui.ListItem {
+	items, nerd := nav.NavigationItems(), panelchrome.NerdFont(m.Theme)
 	for i := range items {
 		items[i].Active = items[i].ID == string(active) && active != ""
+		if items[i].Selectable() {
+			items[i].Icon = settingsui.Page(items[i].ID).Icon(nerd)
+		}
 	}
 	return items
 }
@@ -507,6 +567,16 @@ func (m *App) layoutSettingsFocus() {
 		m.rootHost.MarkLayout()
 		m.rootHost.Layout()
 		m.syncRootFocus()
+	}
+}
+
+// A settings publication can come from another shell or self-control. Keep
+// pickers current even on pages with unsaved drafts that cannot be rebuilt.
+func (m *App) refreshSettingsAccounts(except *settingsui.WorkspaceSettingsSurface, accounts map[string]provider.Account) {
+	for _, page := range m.settings.pages {
+		if page != except && page.Model().AdoptAccounts(accounts) {
+			m.markSettingsChanged(page)
+		}
 	}
 }
 

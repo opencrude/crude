@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -20,6 +21,45 @@ import (
 	"crude/workspace/langserver"
 	"crude/workspace/localhistory"
 )
+
+func TestFindInFilesCopiesEachMatchingSourceLineOnce(t *testing.T) {
+	app := newFullTestApp(t)
+	app.windowManager = wm.NewWindowManager()
+	app.overlayHost = ui.NewOverlayHost(app.windowManager)
+	app.toggleReplaceInFiles()
+	s := app.find.inFiles
+	s.SetQuery("hit")
+	line := "hit " + strings.Repeat("x", 64<<10) + " hit"
+	results := []fileio.ProjectSearchMatch{
+		{Path: "a", Line: 1, EndColumn: 3, LineText: line + "\r"},
+		{Path: "a", Line: 1, Column: len(line) - 3, EndColumn: len(line), LineText: line + "\r"},
+		{Path: "a", Line: 2, EndColumn: 3, LineText: "hit"},
+		{Path: "b", Line: 2, EndColumn: 3, LineText: "hit"},
+	}
+	s.ApplySearchResults(s.Generation(), results, nil, 0)
+	open := findinfiles.OpenMsg{Screen: s, Generation: s.Generation(), Match: results[0]}
+	menuRow(t, app.searchResultMenu(open).Sections[1], "Select all").Action()
+	menu := app.searchResultMenu(open)
+	menuRow(t, menu.Sections[0], "Replace selected…")
+	if matches, _ := s.ActionMatches(open); len(matches) != len(results) {
+		t.Fatal("selection lost distinct replacement targets")
+	}
+	writes := make(chan string, 1)
+	defer installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{writeText: func(text string) error {
+		writes <- text
+		return nil
+	}})()
+	defer installDetachedMessageSinkForTest(app, func(tea.Msg) {})()
+	menuRow(t, menu.Sections[0], "Copy matching lines").Action()
+	select {
+	case got := <-writes:
+		if want := line + "\nhit\nhit"; got != want {
+			t.Fatalf("copied %d bytes, want %d (one full line per path and line number)", len(got), len(want))
+		}
+	case <-time.After(time.Second):
+		t.Fatal("matching lines did not reach the clipboard")
+	}
+}
 
 func TestFindInFilesResultLandingBeforeFirstPaint(t *testing.T) {
 	app := newFullTestApp(t)

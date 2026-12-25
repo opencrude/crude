@@ -88,22 +88,12 @@ func TestFindNoMatchFeedbackAndF3Focus(t *testing.T) {
 	h.Resize(70, 20)
 	h.Layout()
 	h.Focus(s.DocumentID())
-	h.Handle(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
-	h.Layout()
-	for _, r := range "missing" {
-		h.Handle(tea.KeyPressMsg{Code: r, Text: string(r)})
-	}
+	s.SetFind(ui.FindQuery{Text: "missing"})
 	if command := s.viewer.SearchCommand(); command != nil {
 		command().(diffview.SearchReadyMsg).Apply()
 	}
 	t.Cleanup(s.viewer.WaitSearch)
-	buf := surface.NewCellBuffer(70, 20)
-	h.Paint(buf)
-	if !strings.Contains(paintedText(buf), "No matches") {
-		t.Fatal("no-match feedback absent")
-	}
-	h.Handle(tea.KeyPressMsg{Code: tea.KeyF3})
-	if h.Focused() != s.search.ID() {
-		t.Fatal("F3 stole search focus")
+	if got := s.FindState(); got != (ui.FindState{Current: -1}) {
+		t.Fatalf("no match reads %+v", got)
 	}
 }

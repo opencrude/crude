@@ -181,7 +181,7 @@ func TestInputMenuManagesAttachmentsAndPrompt(t *testing.T) {
 	if attach := menuItem(t, menu, "Attach file"); attach.Detail != ui.FormatShortcut(app.actionRegistry.HintFor("file.attach")) || attach.Detail != "Ctrl+P" {
 		t.Fatalf("Attach file shortcut = %q", attach.Detail)
 	}
-	for _, label := range []string{"Prompt history", "Compose prompt", "Clear input"} {
+	for _, label := range []string{"Prompt history", "Clear input"} {
 		menuItem(t, menu, label)
 	}
 	clear := menuItem(t, menu, "Clear attachments")

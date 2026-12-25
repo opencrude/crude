@@ -4,7 +4,9 @@ package testpdf
 
 import (
 	"bytes"
+	"compress/zlib"
 	"fmt"
+	"image"
 	"strings"
 )
 
@@ -41,6 +43,43 @@ startxref
 0
 %%%%EOF
 `, len(pixels), pixels, len(draw), draw)
+}
+
+// Pictures writes a PDF of w by h points whose pages are only pictures, like
+// scanned paper. It has no text to search or select.
+func Pictures(w, h float64, pages ...*image.Gray) []byte {
+	var out writer
+	out.object(1, func(b *bytes.Buffer) { b.WriteString("<< /Type /Catalog /Pages 2 0 R >>") })
+	out.object(2, func(b *bytes.Buffer) {
+		b.WriteString("<< /Type /Pages /Kids [")
+		for i := range pages {
+			fmt.Fprintf(b, "%d 0 R ", 3+3*i)
+		}
+		fmt.Fprintf(b, "] /Count %d >>", len(pages))
+	})
+	for i, page := range pages {
+		size := page.Bounds().Size()
+		var packed bytes.Buffer
+		z := zlib.NewWriter(&packed)
+		for y := range size.Y {
+			start := page.PixOffset(page.Rect.Min.X, page.Rect.Min.Y+y)
+			_, _ = z.Write(page.Pix[start : start+size.X])
+		}
+		_ = z.Close()
+		num := 3 + 3*i
+		out.object(num, func(b *bytes.Buffer) {
+			fmt.Fprintf(b, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %g %g] /Resources << /XObject << /Scan %d 0 R >> >> /Contents %d 0 R >>", w, h, num+2, num+1)
+		})
+		content := fmt.Sprintf("q %g 0 0 %g 0 0 cm /Scan Do Q", w, h)
+		out.object(num+1, func(b *bytes.Buffer) {
+			fmt.Fprintf(b, "<< /Length %d >>\nstream\n%s\nendstream", len(content), content)
+		})
+		out.object(num+2, func(b *bytes.Buffer) {
+			fmt.Fprintf(b, "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream",
+				size.X, size.Y, packed.Len(), packed.Bytes())
+		})
+	}
+	return out.finish(0)
 }
 
 // Link is a clickable rectangle in points from the page's bottom left. It

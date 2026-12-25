@@ -40,6 +40,9 @@ func (m *App) dispatchHostTabKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	result := m.mainHost().Handle(msg)
+	if !result.Handled && m.findKey(msg) {
+		return nil
+	}
 	return tea.Batch(result.Cmd, m.handleHostAction(result.Action))
 }
 
@@ -128,14 +131,11 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					(match.ID == "file.attach" || match.ID == "pane.open-file") {
 					match = nil
 				}
-				// The focused find/replace popup owns its filter chords:
-				// Alt+C toggles case sensitivity in the popup, not the
-				// global composer toggle. Swallowing the chord here would
-				// open the composer and steal focus from the popup, killing
-				// every subsequent key. Ctrl+P visits the previous query here.
+				// Ctrl+P visits the previous query in the focused
+				// find/replace popup, not Attach File.
 				if fw := m.windowManager.Focused(); fw != nil &&
 					(fw.ID == string(ui.OverlayFindReplace) || fw.ID == findInFilesWindowID || fw.ID == replaceInFilesWindowID) &&
-					(msg.String() == "alt+c" || msg.String() == "ctrl+p") {
+					msg.String() == "ctrl+p" {
 					match = nil
 				}
 			}
@@ -162,8 +162,6 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					return m.toggleGoToFile()
 				case "search.project.replace":
 					return m.toggleReplaceInFiles()
-				case "composer.toggle":
-					return m.toggleComposer()
 				case actionShowPreviousAgents:
 					m.showPreviousAgents()
 					return m, nil
@@ -246,6 +244,9 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Copy only from the focused reader or the one holding the pointer.
 	// Selection elsewhere must not replace the editor or composer command.
 	if selection := m.activeTranscriptSelection(); selection != nil {
+		if msg.String() == ui.AskCrudeKey && m.focusTarget() != FocusEditor {
+			return m, m.askText(textPick{text: selection.SelectedText(), name: m.agentName(m.AgentView.ActiveNode())}, askAttach)
+		}
 		copyKey := msg
 		if m.focusTarget() == FocusEditor {
 			copyKey = ui.EditorClipboardKey(msg)
@@ -548,11 +549,8 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.beginEditorClipboardPaste(m.EditorState.Editor)
 	}
 	// Editor context actions from the registry (file.save, edit.undo,
-	// edit.redo, edit.find, edit.replace). Dispatched here before the
-	// legacy handleKey path so the same bindings that power the
-	// status-bar hints are the ones that actually fire. The legacy
-	// hardcoded ctrl+f/ctrl+h cases below are now unreachable for these
-	// bindings but retained as a fallback if the registry is absent.
+	// edit.redo), so that the bindings of the status bar's hints are the ones
+	// that run.
 	if m.actionRegistry != nil {
 		if match := m.actionRegistry.MatchContext("editor", msg); match != nil {
 			if cmd, ok := m.runEditorContextAction(match.ID); ok {
@@ -651,29 +649,11 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	// Find/Replace keybinds (work even without LSP).
+	if m.findKey(msg) {
+		return m, nil
+	}
 	if m.EditorState.Editor.IsOpen() {
 		switch msg.String() {
-		case "ctrl+f":
-			m.openFindReplace(false)
-			return m, nil
-		case "ctrl+h":
-			m.openFindReplace(true)
-			return m, nil
-		case "f3":
-			if m.find.replace != nil {
-				m.find.replace.OnNext()
-			} else if m.EditorState.Editor.Search().HasMatches() {
-				m.EditorState.Editor.NextMatch()
-			}
-			return m, nil
-		case "shift+f3":
-			if m.find.replace != nil {
-				m.find.replace.OnPrev()
-			} else if m.EditorState.Editor.Search().HasMatches() {
-				m.EditorState.Editor.PrevMatch()
-			}
-			return m, nil
 		case "ctrl+.":
 			ed := m.EditorState.Editor
 			if rect, mounted := m.screenRectOf(m.editor.screen.ID()); mounted {
@@ -767,19 +747,6 @@ func (m *App) dispatchFloatingWindowKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 
 		case string(reviewedEditOverlay), string(codeActionsOverlay), string(gitLogFiltersOverlay), string(gitAmendEditorOverlay):
 			return m, m.forwardEventToWindowContent(fw, msg)
-
-		case "composer":
-			composer := m.sessionComposer()
-			if composer == nil {
-				return m, nil
-			}
-			if cmd := m.forwardEventToWindowContent(fw, msg); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-			if fw := m.windowManager.Window("composer"); fw != nil {
-				fw.MarkContentDirty()
-			}
-			return m, tea.Batch(cmds...)
 
 		case "textoverlay":
 			return m.handleTextOverlayKey(msg, &cmds)

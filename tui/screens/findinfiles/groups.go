@@ -28,6 +28,7 @@ type displayRow struct {
 	kind   rowKind
 	group  int
 	result int
+	indent int // leading spaces and tabs skipped in the line label
 }
 
 // resultGroup collects the result indices of one file, ordered for display.
@@ -235,9 +236,13 @@ func (s *Screen) expandAtSelection() ui.EventResult {
 // paintResultRow is the custom VirtualList row painter: group headers show a
 // chevron, file icon, relative path, and match count; match rows show the
 // line number and line text with every matched rune highlighted.
-func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, _ int, st ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
+func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item ui.VirtItem, line int, st ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
 	row, ok := item.Payload.(displayRow)
 	if !ok || tokens == nil || width < 4 {
+		return
+	}
+	if s.phone {
+		s.paintPhoneRow(buf, x, y, width, item, row, line, tokens)
 		return
 	}
 	fg, bg := tokens.ListRowColors(st)
@@ -250,6 +255,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 		matchAttr = cell.AttrUnderline
 	}
 	xMax := x + width
+	x, xMax = x+1, xMax-1 // the text starts below the text of the search
 
 	if row.kind == rowHeader {
 		g := s.groups[row.group]
@@ -261,13 +267,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 		count := itoa(len(g.rows))
 		countW := rendering.VisibleWidth(count)
 		cx := writeClipped(buf, x, xMax, y, chev+" ", muted, bg, 0)
-		if s.icons != nil && s.th.Tree.Config.ShowIcons {
-			if icon := s.icons.ResolveIcon(baseName(g.rel), false, false, false).Icon; icon != "" {
-				cx = writeClipped(buf, cx, xMax, y, icon+" ", fg, bg, 0)
-			}
-		}
-		relMax := xMax - countW - 1
-		cx = writeClipped(buf, cx, relMax, y, g.rel, fg, bg, cell.AttrBold)
+		cx = s.paintFileName(buf, cx, xMax-countW-1, y, g.rel, nil, fg, fg, bg, cell.AttrBold, 0)
 		countX := xMax - countW
 		if countX >= cx+1 {
 			writeClipped(buf, countX, xMax, y, count, muted, bg, 0)
@@ -277,13 +277,7 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 
 	r := s.results[row.result]
 	if s.mode == ModeFiles {
-		cx := x
-		if s.th.Tree.Config.ShowIcons {
-			if icon := s.icons.ResolveIcon(baseName(r.RelativePath), false, false, false).Icon; icon != "" {
-				cx = writeClipped(buf, cx, xMax, y, icon+" ", fg, bg, 0)
-			}
-		}
-		writeHighlightedClipped(buf, cx, xMax, y, r.RelativePath, r.PathMatches, fg, matchFG, bg, 0, matchAttr)
+		s.paintFileName(buf, x, xMax, y, r.RelativePath, r.PathMatches, fg, matchFG, bg, 0, matchAttr)
 		return
 	}
 	if r.NameOnly {
@@ -296,26 +290,18 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 	for w := rendering.VisibleWidth(lineNo); w < 4; w++ {
 		lineNo = " " + lineNo
 	}
-	cx := writeClipped(buf, x, xMax, y, lineNo+": ", muted, bg, 0)
+	cx := writeClipped(buf, x, xMax, y, lineNo+"  ", muted, bg, 0)
 	if r.FuzzyOnly {
 		cx = writeClipped(buf, cx, xMax, y, "≈ ", muted, bg, 0)
 	}
-	text, positions := trimLeadingWhitespace(strings.TrimRight(r.LineText, "\r\n"), r.TextMatches)
-	writeHighlightedClipped(buf, cx, xMax, y, text, positions, fg, matchFG, bg, 0, matchAttr)
+	writeHighlightedFrom(buf, cx, xMax, y, item.Detail, lineHighlights(r), row.indent, fg, matchFG, bg, 0, matchAttr)
 }
 
 // nameOnlyRowText renders a filename-only match as its base name with the
 // fuzzy positions shifted from RelativePath space into base-name space.
 func nameOnlyRowText(r fileio.ProjectSearchMatch) (string, []int) {
 	base := baseName(r.RelativePath)
-	offset := len([]rune(r.RelativePath)) - len([]rune(base))
-	positions := make([]int, 0, len(r.PathMatches))
-	for _, p := range r.PathMatches {
-		if p >= offset {
-			positions = append(positions, p-offset)
-		}
-	}
-	return base, positions
+	return base, shift(r.PathMatches, len([]rune(r.RelativePath))-len([]rune(base)))
 }
 
 // baseName returns the final element of a slash-normalized relative path.
@@ -324,26 +310,6 @@ func baseName(rel string) string {
 		return after
 	}
 	return rel
-}
-
-// trimLeadingWhitespace strips indentation from a match line and shifts the
-// match rune positions to stay aligned with the trimmed text.
-func trimLeadingWhitespace(text string, positions []int) (string, []int) {
-	runes := []rune(text)
-	n := 0
-	for n < len(runes) && (runes[n] == ' ' || runes[n] == '\t') {
-		n++
-	}
-	if n == 0 {
-		return text, positions
-	}
-	shifted := make([]int, 0, len(positions))
-	for _, p := range positions {
-		if p >= n {
-			shifted = append(shifted, p-n)
-		}
-	}
-	return string(runes[n:]), shifted
 }
 
 // writeClipped writes one label, stopping before xMax. Returns the next x
@@ -357,8 +323,34 @@ func writeClipped(buf *surface.CellBuffer, x, xMax, y int, text string, fg, bg c
 // of its runes matched. The label is arranged as one paragraph, so a
 // right-to-left path or line keeps its reading order and its highlights.
 func writeHighlightedClipped(buf *surface.CellBuffer, x, xMax, y int, text string, positions []int, fg, matchFG, bg cell.Color, attr, matchAttr cell.Attrs) int {
-	start, pi, ri := x, 0, 0
-	for rest := text; len(rest) > 0; {
+	return writeHighlightedFrom(buf, x, xMax, y, text, highlights{positions: positions}, 0, fg, matchFG, bg, attr, matchAttr)
+}
+
+type highlights struct {
+	positions []int
+	from, to  int
+}
+
+func lineHighlights(r fileio.ProjectSearchMatch) highlights {
+	if r.FuzzyOnly {
+		return highlights{positions: r.TextMatches}
+	}
+	to := r.EndColumn
+	if r.EndLine > r.Line {
+		// All remaining graphemes on this line match. The byte length is
+		// an upper bound; don't scan a minified line to count its runes.
+		to = len(r.LineText)
+	}
+	return highlights{from: r.Column, to: to}
+}
+
+// Indentation is ASCII, so its byte and rune offsets coincide. Keep the
+// original match positions even when the visible label starts past them.
+func writeHighlightedFrom(buf *surface.CellBuffer, x, xMax, y int, text string, hits highlights, indent int, fg, matchFG, bg cell.Color, attr, matchAttr cell.Attrs) int {
+	positions := hits.positions
+	start, pi, ri := x, sort.SearchInts(positions, indent), indent
+	rest := text[indent:]
+	for len(rest) > 0 {
 		cluster, w := rendering.FirstGrapheme(rest)
 		if cluster == "" || x+w > xMax {
 			break
@@ -367,7 +359,8 @@ func writeHighlightedClipped(buf *surface.CellBuffer, x, xMax, y int, text strin
 		for pi < len(positions) && positions[pi] < ri {
 			pi++
 		}
-		if pi < len(positions) && positions[pi] < ri+runes {
+		inRange := hits.from < hits.to && ri < hits.to && ri+runes > hits.from
+		if inRange || pi < len(positions) && positions[pi] < ri+runes {
 			x = buf.WriteLogical(x, y, cluster, matchFG, bg, attr|matchAttr)
 		} else {
 			x = buf.WriteLogical(x, y, cluster, fg, bg, attr)
@@ -375,7 +368,13 @@ func writeHighlightedClipped(buf *surface.CellBuffer, x, xMax, y int, text strin
 		ri += runes
 		rest = rest[len(cluster):]
 	}
-	buf.ArrangeLabel(start, y, x, text)
+	// Only the painted graphemes form the paragraph. Do not index or retain
+	// a whole minified source line as the bidi cache key.
+	label := text[indent : len(text)-len(rest)]
+	if len(label) != len(text) {
+		label = strings.Clone(label)
+	}
+	buf.ArrangeLabel(start, y, x, label)
 	return x
 }
 

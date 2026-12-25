@@ -25,7 +25,7 @@ func (m Model) ReferenceChips(width int) []ReferenceChip {
 	}
 	x, inner := m.inputGeometry(width)
 	end := x + inner
-	row := m.mentionOffset() + m.separatorRows()
+	row := m.chipRow()
 	start := min(m.attachmentOffset, len(refs)-1)
 	chips := make([]ReferenceChip, 0, min(len(refs), 8))
 	for i := start; i < len(refs); i++ {
@@ -58,6 +58,10 @@ func (m Model) ReferenceChips(width int) []ReferenceChip {
 }
 
 func (m Model) paintRefChips(buf *surface.CellBuffer, ox, oy, width int) {
+	if m.phone {
+		m.paintPhoneChips(buf, ox, oy, width)
+		return
+	}
 	for _, chip := range m.ReferenceChips(width) {
 		bg := m.tokens.Color(ui.ColorSelection)
 		text := rendering.TruncateVisual(chip.Label, max(0, chip.Body.W-2), "…")
@@ -68,6 +72,28 @@ func (m Model) paintRefChips(buf *surface.CellBuffer, ox, oy, width int) {
 		buf.WriteString(ox+chip.Body.X, oy+chip.Body.Y, text, m.tokens.Color(ui.ColorAccent2), bg, cell.AttrUnderline)
 		if chip.ID != "" {
 			buf.WriteString(ox+chip.Remove.X, oy+chip.Remove.Y, " "+m.tokens.Glyphs().Close+" ", m.tokens.Color(ui.ColorError), m.tokens.Color(ui.ColorHover), 0)
+		}
+	}
+}
+
+// paintPhoneChips draws each attachment as a rounded pill inside the phone
+// field: its name, and the remove mark at its end, on the selection fill.
+// The hit areas are the same as on a wider screen (ReferenceChips).
+func (m Model) paintPhoneChips(buf *surface.CellBuffer, ox, oy, width int) {
+	behind, fill := m.tokens.Color(m.surface), m.tokens.Color(ui.ColorSelection)
+	for _, chip := range m.ReferenceChips(width) {
+		if chip.Body.W < 3 {
+			continue
+		}
+		pill := ui.Rect{X: ox + chip.Body.X, Y: oy + chip.Body.Y, W: chip.Body.W, H: 1}
+		if chip.ID != "" {
+			pill.W += chip.Remove.W
+		}
+		ui.PaintRoundedRect(buf, 0, 0, pill, fill, behind)
+		text := rendering.TruncateVisual(chip.Label, max(0, chip.Body.W-2), "…")
+		buf.WriteString(pill.X+1, pill.Y, text, m.tokens.Color(ui.ColorFg), fill, 0)
+		if chip.ID != "" {
+			buf.WriteString(ox+chip.Remove.X+1, pill.Y, m.tokens.Glyphs().Close, m.tokens.Color(ui.ColorMuted), fill, 0)
 		}
 	}
 }

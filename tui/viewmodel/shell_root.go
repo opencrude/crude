@@ -118,7 +118,7 @@ func (s *shellRoot) SetScreen(id shellSlotID, c ui.Component) {
 }
 
 func (s *shellRoot) Children() []ui.Component {
-	out := make([]ui.Component, 0, 8)
+	out := make([]ui.Component, 0, 6) // one for each slot below
 	appendSlot := func(id shellSlotID, c ui.Component) {
 		if s.slots[id].active && c != nil && !s.slots[id].rect.Empty() {
 			out = append(out, c)
@@ -213,6 +213,8 @@ func (d *deckMount) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintConte
 	bg := cell.BlankCell(rendering.ThemeColorToCell(d.app.Theme.Colors.Bg))
 	d.surf.Buffer().Fill(bg)
 	proj.deckHost.SetCoarsePointer(d.app.touchViewer())
+	proj.deckHost.SetPhoneScreen(d.app.phoneChrome())
+	proj.deckHost.SetCaretHidden(d.app.caretHidden())
 	proj.deckHost.Resize(b.W, b.H)
 	proj.deckHost.SetFrame(d.app.SpinFrame)
 	proj.deckHost.SetFocusActive(ctx.Focused)

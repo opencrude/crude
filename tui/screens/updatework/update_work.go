@@ -116,7 +116,7 @@ func New(th *theme.Theme, state State) *Screen {
 	tokens := ui.NewTokenSet(th)
 	s := &Screen{Base: ui.NewBase(ScreenID), tokens: tokens}
 	s.filter = ui.NewFilterField(FilterID, tokens)
-	s.filter.SetPlaceholder("Find running work")
+	s.filter.SetPlaceholder("Search running work")
 	s.filter.SetSubmitAction(actionFocusList)
 	s.filter.OnChanged(func(string) { s.rebuild(false) })
 	s.list = &workList{List: ui.NewList(ListID, tokens), owner: s}

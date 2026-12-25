@@ -27,6 +27,8 @@ const (
 
 	actionPresentation = "gitreview.presentation"
 	actionNavigate     = "gitreview.navigate"
+	actionCollapseAll  = "gitreview.collapse-all"
+	actionExpandAll    = "gitreview.expand-all"
 )
 
 // Source says what the review shows.
@@ -62,9 +64,10 @@ type Screen struct {
 	branch    string
 	loading   bool
 	errText   string
-	find      *findBar
-	findOpen  bool
+	query     ui.FindQuery // the last search (FindTarget)
 	statusY   int
+	touch     bool // laid out for a finger (Layout)
+	phone     bool // laid out for a phone (layoutPhone)
 	bodyTop   int
 }
 
@@ -91,7 +94,6 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	screen.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), split)
 	screen.divider.SetColorRole(ui.ColorBorder)
 	screen.divider.SetFill(true)
-	screen.find = newFindBar(screen)
 	screen.SetTokens(tokens)
 	return screen
 }
@@ -101,9 +103,6 @@ func (screen *Screen) DocumentID() ui.ComponentID { return ui.NewID(screen.ID(),
 
 // NavigatorID is the file navigator.
 func (screen *Screen) NavigatorID() ui.ComponentID { return ui.NewID(screen.ID(), "files") }
-
-// FindID is the find bar.
-func (screen *Screen) FindID() ui.ComponentID { return ui.NewID(screen.ID(), "find") }
 
 // DividerID is the navigator/document divider.
 func (screen *Screen) DividerID() ui.ComponentID { return screen.divider.ID() }
@@ -120,8 +119,6 @@ func (screen *Screen) SetTokens(tokens *ui.TokenSet) {
 	screen.tokens = tokens
 	screen.document.SetTokens(tokens)
 	screen.navigator.setTokens(tokens)
-	screen.find.field.SetTokens(tokens)
-	screen.find.field.SetPrompt(ui.SearchGlyphEnd(tokens))
 	screen.divider.SetTokens(tokens)
 	for _, button := range []*ui.Button{screen.present, screen.refresh, screen.clear} {
 		button.SetTokens(tokens)
@@ -279,7 +276,7 @@ func (screen *Screen) syncLinks() {
 
 func (screen *Screen) Children() []ui.Component {
 	children := []ui.Component{}
-	for _, child := range []ui.Component{screen.present, screen.refresh, screen.clear, screen.find, screen.navigator, screen.divider, screen.document} {
+	for _, child := range []ui.Component{screen.present, screen.refresh, screen.clear, screen.navigator, screen.divider, screen.document} {
 		if !child.Bounds().Empty() {
 			children = append(children, child)
 		}
@@ -293,8 +290,13 @@ func (screen *Screen) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui
 
 func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	screen.SetBounds(bounds)
+	screen.touch, screen.phone = ctx.Touch, ctx.Phone()
 	screen.syncLinks()
-	pad := min(screen.tokens.PadLR(), bounds.W/4)
+	if screen.phone {
+		screen.layoutPhone(ctx, bounds)
+		return
+	}
+	pad := screen.pad(bounds.W)
 	right := bounds.W - pad
 	buttons := []*ui.Button{screen.refresh, screen.present}
 	if screen.scope != "" && screen.source == SourceChanges {
@@ -313,11 +315,12 @@ func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		right--
 	}
 	top := 1
-	screen.statusY = top
-	top++
-	screen.find.Layout(ctx, ui.Rect{})
-	if screen.findOpen && bounds.H > top+3 {
-		screen.find.Layout(ctx, ui.Rect{X: pad, Y: top, W: max(0, min(60, bounds.W-2*pad)), H: 1})
+	// The status row holds keyboard help, which a finger has no use for. A
+	// touch screen shows progress, errors and find in the header row
+	// instead (Paint), so the layout never depends on them.
+	screen.statusY = bounds.H
+	if !screen.touch {
+		screen.statusY = top
 		top++
 	}
 	top = min(top, bounds.H)
@@ -343,7 +346,11 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 		return
 	}
 	x, y := originX+bounds.X, originY+bounds.Y
-	pad := min(tokens.PadLR(), bounds.W/4)
+	if screen.phone {
+		screen.paintPhone(buf, x, y)
+		return
+	}
+	pad := screen.pad(bounds.W)
 	limit := bounds.W - pad
 	for _, button := range []*ui.Button{screen.present, screen.refresh, screen.clear} {
 		if !button.Bounds().Empty() {
@@ -361,6 +368,10 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 		col += rendering.VisibleWidth(text)
 	}
 	files, added, removed := screen.document.Stats()
+	if text, role := screen.status(); screen.touch && text != "" {
+		write(text, role, 0)
+		return
+	}
 	switch screen.source {
 	case SourceRevisions:
 		write(screen.branch, ui.ColorFg, cell.AttrBold)
@@ -378,18 +389,14 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 			write("  "+gitdiff.BranchIcon(panelchrome.NerdFont(screen.th))+" "+screen.branch, ui.ColorMuted, 0)
 		}
 	}
-	noun := "files"
-	if files == 1 {
-		noun = "file"
-	}
-	countText := fmt.Sprintf("   %d %s  ", files, noun)
-	changesText := fmt.Sprintf("+%d −%d", added, removed)
+	countText := "   " + fileCount(files) + "  "
+	plus, minus := gitdiff.ChangedLines(added, removed)
 	if files > 0 && rendering.VisibleWidth(countText) <= end-col {
 		write(countText, ui.ColorMuted, 0)
 	}
-	if files > 0 && rendering.VisibleWidth(changesText) <= end-col {
-		write(fmt.Sprintf("+%d", added), ui.ColorDiffAddition, 0)
-		write(fmt.Sprintf(" −%d", removed), ui.ColorDiffDeletion, 0)
+	if files > 0 && rendering.VisibleWidth(plus+" "+minus) <= end-col {
+		write(plus+" ", ui.ColorDiffAddition, 0)
+		write(minus, ui.ColorDiffDeletion, 0)
 	}
 	if screen.statusY < bounds.H {
 		text, role := screen.status()
@@ -397,14 +404,32 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 	}
 }
 
+func fileCount(files int) string {
+	if files == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", files)
+}
+
+// pad is the side inset of the header and status rows: the phone margin
+// for a finger.
+func (screen *Screen) pad(width int) int {
+	if screen.touch {
+		return min(ui.PhoneMargin, width/4)
+	}
+	return min(screen.tokens.PadLR(), width/4)
+}
+
+// status is the status row: an error, progress, or keyboard help.
+// A finger gets no keyboard help.
 func (screen *Screen) status() (string, ui.SemanticColor) {
 	switch {
 	case screen.errText != "":
 		return ui.ErrorIcon.ForFont(screen.tokens.NerdFont()) + " " + screen.errText, ui.ColorError
 	case screen.loading:
 		return "Reading changes…", ui.ColorMuted
-	case screen.findOpen && screen.document.SearchStatus() != "":
-		return "Find · " + screen.document.SearchStatus() + " · Enter next · " + ui.FormatShortcut(ui.PreviousMatchChord) + " previous · Esc close", ui.ColorMuted
+	case screen.touch:
+		return "", ui.ColorMuted
 	case screen.source == SourceRevisions:
 		return "Read-only · Ctrl+F find · v split/unified · Esc back", ui.ColorMuted
 	case screen.source != SourceChanges:
@@ -419,13 +444,8 @@ func (screen *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	switch evt.Key.String() {
 	case "ctrl+f":
-		screen.openFind()
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: screen.FindID()}, Invalidate: ui.InvalidateLayout | ui.InvalidateFocus | ui.InvalidatePaint}
+		return openFind()
 	case "esc":
-		if screen.findOpen {
-			screen.closeFind()
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidateFocus | ui.InvalidatePaint}
-		}
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionReturn, Payload: screen}}
 	case "ctrl+r":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRefresh, Payload: screen}}
@@ -447,6 +467,8 @@ func (screen *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.Event
 		} else {
 			screen.SetPresentation(gitdiff.Split)
 		}
+	case actionCollapseAll, actionExpandAll:
+		screen.document.SetAllCollapsed(action.ID == actionCollapseAll)
 	case actionNavigate:
 		key, _ := action.Payload.(string)
 		screen.document.RevealFile(key)
@@ -459,7 +481,7 @@ func (screen *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.Event
 		return ui.EventResult{Action: &action}
 	case ActionRefresh, ActionReturn, ActionOpenAll:
 		result.Action = &ui.Action{ID: action.ID, Payload: screen}
-	case gitdiff.ActionFile:
+	case gitdiff.ActionFile, gitdiff.ActionMore:
 		result.Action = &action
 	default:
 		return ui.EventResult{Action: &action}

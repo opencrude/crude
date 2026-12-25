@@ -44,6 +44,13 @@ func entityRevision(value any) string {
 }
 
 func publicURL(raw string) string {
+	// An MCP client account's address holds only where Crude's MCP server
+	// listens; its access key is the account's API key.
+	if provider.IsDrivenAddress(raw) {
+		if _, err := provider.ParseDrivenAddress(raw); err == nil {
+			return raw
+		}
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return ""
@@ -346,12 +353,11 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			return bad("invalid_request", err.Error())
 		}
 		before, exists := a.ws.AllAccounts()[in.AccountID]
-		var operation func(context.Context) ([]setting.ModelEntry, error)
+		account := before
 		if in.Draft == nil {
 			if !exists {
 				return bad("account_missing", "selected account is unavailable")
 			}
-			operation = a.ws.PrepareAccountModels("", in.AccountID, "", "")
 		} else {
 			if in.Draft.ID != in.AccountID {
 				return bad("invalid_request", "draft account identity differs from query owner")
@@ -360,7 +366,26 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			if err != nil {
 				return bad("invalid_request", err.Error())
 			}
-			operation = a.ws.PrepareDraftAccountModels(draft, "", "")
+			account = draft
+		}
+		if in.OpenRouterModel != nil {
+			if !account.SupportsOpenRouter() {
+				return bad("invalid_request", "Select an OpenRouter account.")
+			}
+			fetch := a.ws.PrepareOpenRouterDirectory(account, *in.OpenRouterModel)
+			return func(ctx context.Context) coreprotocol.Response {
+				directory, err := fetch(ctx)
+				if err != nil {
+					return rpccall.Fault(request, "directory_failed", "Could not list providers. Check the account connection.")
+				}
+				return rpccall.Respond(request, coreprotocol.AccountModelsResult{Directory: &directory})
+			}, nil, true
+		}
+		var operation func(context.Context) ([]setting.ModelEntry, error)
+		if in.Draft == nil {
+			operation = a.ws.PrepareAccountModels("", in.AccountID, "", "")
+		} else {
+			operation = a.ws.PrepareDraftAccountModels(account, "", "")
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			if ctx.Err() != nil {
@@ -398,6 +423,32 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 				out.Sessions = append(out.Sessions, view)
 			}
 			return rpccall.Respond(request, out)
+		}, nil, true
+	case coreprotocol.HistoryPage:
+		var in coreprotocol.HistoryPageRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		ws := a.ws
+		return func(ctx context.Context) coreprotocol.Response {
+			page, err := ws.HistoryPage(ctx, in.Query)
+			if err != nil {
+				return rpccall.Fault(request, "history_page_failed", err.Error())
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryPageResult{Page: page})
+		}, nil, true
+	case coreprotocol.HistoryRead:
+		var in coreprotocol.HistoryReadRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		ws := a.ws
+		return func(ctx context.Context) coreprotocol.Response {
+			preview, err := ws.HistoryRead(ctx, in.Entry)
+			if err != nil {
+				return rpccall.Fault(request, "history_read_failed", err.Error())
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryReadResult{Preview: preview})
 		}, nil, true
 	case coreprotocol.AccountPlanUsage:
 		var in coreprotocol.AccountPlanUsageRequest
@@ -479,7 +530,7 @@ func settingsMutation(method string) bool {
 // save behind an endpoint that does not answer.
 func serializedSettings(method string) bool {
 	switch method {
-	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
+	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.HistoryPage, coreprotocol.HistoryRead, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
 		return false
 	}
 	return strings.HasPrefix(method, "settings.") || method == coreprotocol.WorkspaceOverridesSet

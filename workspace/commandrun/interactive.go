@@ -20,9 +20,11 @@ type InteractiveOptions struct {
 	// Shell is a shell the model named explicitly; zero is the agent shell.
 	Shell      command.Shell
 	Login, TTY bool
+	// YieldOn ends the initial wait without cancelling the command.
+	YieldOn <-chan struct{}
 }
 
-func utf8PrefixBoundary(raw string, limit int) int {
+func utf8PrefixBoundary(raw []byte, limit int) int {
 	if limit >= len(raw) {
 		return len(raw)
 	}
@@ -35,7 +37,7 @@ func utf8PrefixBoundary(raw string, limit int) int {
 	return limit
 }
 
-func utf8SuffixBoundary(raw string, start int) int {
+func utf8SuffixBoundary(raw []byte, start int) int {
 	if start <= 0 {
 		return 0
 	}
@@ -52,7 +54,7 @@ func interactiveRetrieval(descriptor command.OutputDescriptor, info Info, firstO
 	header := fmt.Sprintf("Command output: handle=%s status=%s total_bytes=%d", descriptor.Handle, descriptor.Status, descriptor.TotalBytes)
 	switch descriptor.Status {
 	case AsyncRunning:
-		header += "; exit unknown while running"
+		header += "; exit unknown while running. Natural completion or failure arrives automatically as command_outcome. Do not poll"
 	case AsyncKilled:
 		header += "; exit unavailable (command was killed)"
 	default:
@@ -61,10 +63,12 @@ func interactiveRetrieval(descriptor command.OutputDescriptor, info Info, firstO
 	if info.Error != "" {
 		header += fmt.Sprintf("; error=%q", info.Error)
 	}
-	if descriptor.OmittedBytes > 0 {
+	if descriptor.RetentionError != "" {
+		header += "; " + descriptor.RetentionError
+	} else if descriptor.OmittedBytes > 0 {
 		header += fmt.Sprintf(". Visible output is a bounded excerpt; %d bytes are omitted. Read the first omitted bytes with read_async_output(handle=%q, since_byte=%d, max_bytes=%d); do not rerun the command or repeat status checks for content.", descriptor.OmittedBytes, descriptor.Handle, firstOmitted, DefaultOutputChunkBytes)
-	} else if descriptor.Status == AsyncRunning && descriptor.TotalBytes == 0 {
-		header += ". No new bytes yet; wait for natural command progress before one later read instead of looping on status."
+	} else if descriptor.Status == AsyncRunning && len(descriptor.ShownRanges) == 0 {
+		header += ". No new bytes yet."
 	} else if descriptor.TotalBytes == 0 {
 		header += ". Output is complete and empty; no output read is needed."
 	} else {
@@ -91,34 +95,44 @@ func (m *Manager) StartInteractive(ctx context.Context, opts InteractiveOptions,
 		uc.Kill()
 		return command.Result{}, err
 	}
+	// Take the first interaction before promotion makes even a very fast
+	// exit visible to the observer. An inline exit is its own notification.
+	uc.state.interactionLease <- struct{}{}
+	defer func() { <-uc.state.interactionLease }()
 	if _, err := m.Promote(uc, handle); err != nil {
 		uc.Kill()
 		return command.Result{}, err
 	}
-	return m.interact(ctx, id, uc.state, "", yield, maxTokens)
+	return interact(ctx, id, uc.state, "", yield, maxTokens, opts.YieldOn)
 }
 
 // WriteInteractive sends text to a running interactive command and returns its output.
-func (m *Manager) WriteInteractive(ctx context.Context, id int, chars string, yield time.Duration, maxTokens int) (command.Result, error) {
+// Empty input only reads available output. It does not own the process or
+// wait for a writer, more output, settlement or the requested yield time.
+func (m *Manager) WriteInteractive(ctx context.Context, id int, chars string, yield time.Duration, maxTokens int, yieldOn <-chan struct{}) (command.Result, error) {
 	m.mu.Lock()
 	state := m.commands[fmt.Sprintf("auto-%d", id)]
 	m.mu.Unlock()
 	if state == nil || state.input == nil {
 		return command.Result{}, fmt.Errorf("unknown exec session %d", id)
 	}
-	return m.interact(ctx, id, state, chars, yield, maxTokens)
-}
-
-func (m *Manager) interact(ctx context.Context, id int, state *asyncCmdState, chars string, yield time.Duration, maxTokens int) (command.Result, error) {
-	start := time.Now()
+	if err := ctx.Err(); err != nil {
+		return command.Result{}, err
+	}
+	if chars == "" {
+		return interactiveResultSnapshot(id, state, time.Now(), maxTokens), nil
+	}
 	select {
 	case state.interactionLease <- struct{}{}:
 		defer func() { <-state.interactionLease }()
 	case <-ctx.Done():
-		state.killGroup()
-		<-state.done
-		return interactiveResultSnapshot(id, state, start, maxTokens), ctx.Err()
+		return command.Result{}, ctx.Err()
 	}
+	return interact(ctx, id, state, chars, yield, maxTokens, yieldOn)
+}
+
+func interact(ctx context.Context, id int, state *asyncCmdState, chars string, yield time.Duration, maxTokens int, yieldOn <-chan struct{}) (command.Result, error) {
+	start := time.Now()
 	if err := ctx.Err(); err != nil {
 		state.killGroup()
 		<-state.done
@@ -137,7 +151,13 @@ func (m *Manager) interact(ctx context.Context, id int, state *asyncCmdState, ch
 			_ = state.input.Close()
 			writeErr := <-written
 			<-state.done
-			return interactiveResultSnapshot(id, state, start, maxTokens), errors.Join(ctx.Err(), writeErr)
+			// The write can finish in the same instant as the cancellation.
+			// Report the cancellation itself then, not a join that hides it.
+			err := ctx.Err()
+			if writeErr != nil {
+				err = errors.Join(err, writeErr)
+			}
+			return interactiveResultSnapshot(id, state, start, maxTokens), err
 		}
 	}
 	timer := time.NewTimer(yield)
@@ -145,26 +165,36 @@ func (m *Manager) interact(ctx context.Context, id int, state *asyncCmdState, ch
 	select {
 	case <-state.done:
 	case <-timer.C:
+	case <-yieldOn:
 	case <-ctx.Done():
+	}
+	if err := ctx.Err(); err != nil {
 		state.killGroup()
 		<-state.done
-		return interactiveResultSnapshot(id, state, start, maxTokens), ctx.Err()
+		return interactiveResultSnapshot(id, state, start, maxTokens), err
 	}
 	return interactiveResultSnapshot(id, state, start, maxTokens), nil
 }
 
 func interactiveResultSnapshot(id int, state *asyncCmdState, start time.Time, maxTokens int) command.Result {
-	state.outputMu.Lock()
-	outputStart := state.outputCursor
-	outputEnd := state.output.Len()
-	output := string(state.output.Bytes()[outputStart:outputEnd])
-	state.outputCursor = state.output.Len()
-	state.outputMu.Unlock()
+	// Read status first. A terminal result must include the final bytes.
+	// If exit races a running snapshot the observer still owns completion.
 	state.mu.Lock()
 	info := state.info
-	state.mu.Unlock()
 	if info.Status != AsyncRunning {
-		state.markSettleObserved()
+		state.settleClaimed = true
+	}
+	state.mu.Unlock()
+	state.outputMu.Lock()
+	outputStart := state.outputCursor
+	view := state.captureLocked()
+	outputEnd := view.size
+	text := state.text
+	state.text = captureText{}
+	state.outputCursor = outputEnd
+	state.outputMu.Unlock()
+	if view.spill == nil {
+		text.add(view.memory[outputStart:outputEnd])
 	}
 	descriptor := command.OutputDescriptor{
 		Handle:     fmt.Sprintf("auto-%d", id),
@@ -174,32 +204,50 @@ func interactiveResultSnapshot(id int, state *asyncCmdState, start time.Time, ma
 	if outputEnd > outputStart {
 		descriptor.ShownRanges = []command.OutputRange{{StartByte: outputStart, EndByte: outputEnd}}
 	}
-	result := command.Result{ExecutionID: command.ExecutionID(info.PID, info.StartedAt), Command: info.Command, CWD: info.CWD, PID: info.PID, Error: info.Error, WallTimeSeconds: time.Since(start).Seconds(), Output: output, OutputDescriptor: descriptor, TimedOut: info.TimedOut, Uncertain: info.Uncertain}
+	result := command.Result{ExecutionID: command.ExecutionID(info.PID, info.StartedAt), Command: info.Command, CWD: info.CWD, PID: info.PID, Error: info.Error, OutputDescriptor: descriptor, TimedOut: info.TimedOut, Uncertain: info.Uncertain}
 	result.Cancelled = info.Status == AsyncKilled && !info.TimedOut
-	tokens := (utf8.RuneCountInString(output) + 3) / 4
 	firstOmitted := outputEnd
-	byteBudget := maxTokens * 4
-	if !utf8.ValidString(output) {
-		shownEnd := len(output)
-		if maxTokens > 0 {
-			shownEnd = min(shownEnd, byteBudget)
-		}
-		result.Output = base64.StdEncoding.EncodeToString([]byte(output[:shownEnd]))
+	length := outputEnd - outputStart
+	byteBudget := length
+	if maxTokens > 0 && maxTokens <= length/4 {
+		byteBudget = maxTokens * 4
+	}
+	if view.err != nil {
+		result.OutputDescriptor.RetentionError = view.err.Error()
+		result.Uncertain = true
+	}
+	output, readErr := view.read(outputStart, outputStart+byteBudget)
+	if text.invalid || text.used != 0 {
+		result.Output = base64.StdEncoding.EncodeToString(output)
 		result.OutputEncoding = "base64"
-		result.OutputDescriptor.ShownRanges = []command.OutputRange{{StartByte: outputStart, EndByte: outputStart + shownEnd}}
-		result.OutputDescriptor.OmittedBytes = len(output) - shownEnd
-		firstOmitted = outputStart + shownEnd
-	} else if maxTokens > 0 && len(output) > byteBudget {
+		result.OutputDescriptor.ShownRanges = []command.OutputRange{{StartByte: outputStart, EndByte: outputStart + len(output)}}
+		result.OutputDescriptor.OmittedBytes = length - len(output)
+		firstOmitted = outputStart + len(output)
+	} else if readErr == nil && length > byteBudget {
 		headEnd := utf8PrefixBoundary(output, byteBudget/2)
-		tailStart := utf8SuffixBoundary(output, len(output)-(byteBudget-headEnd))
-		result.Output = output[:headEnd] + "\n... output truncated ...\n" + output[tailStart:]
-		result.OriginalTokenCount = tokens
+		tailBase := length - (byteBudget - headEnd)
+		var tail []byte
+		tail, readErr = view.read(outputStart+tailBase-1, outputEnd)
+		tail = tail[utf8SuffixBoundary(tail, 1):]
+		tailStart := length - len(tail)
+		result.Output = string(output[:headEnd]) + "\n... output truncated ...\n" + string(tail)
+		result.OriginalTokenCount = (text.runes + 3) / 4
 		result.OutputDescriptor.ShownRanges = []command.OutputRange{
 			{StartByte: outputStart, EndByte: outputStart + headEnd},
 			{StartByte: outputStart + tailStart, EndByte: outputEnd},
 		}
 		result.OutputDescriptor.OmittedBytes = max(0, tailStart-headEnd)
 		firstOmitted = outputStart + headEnd
+	} else {
+		result.Output = string(output)
+	}
+	if readErr != nil {
+		result.Uncertain = true
+		result.Output, result.OutputEncoding = "", ""
+		result.OutputDescriptor.ShownRanges = nil
+		result.OutputDescriptor.OmittedBytes = length
+		result.OutputDescriptor.RetentionError = fmt.Sprintf("could not read command output: %v", readErr)
+		firstOmitted = outputStart
 	}
 	if info.Status == AsyncRunning {
 		result.SessionID = id
@@ -207,12 +255,10 @@ func interactiveResultSnapshot(id int, state *asyncCmdState, start time.Time, ma
 		code := info.ExitCode
 		result.ExitCode = &code
 	}
-	if result.OutputEncoding == "" {
-		result.Output, result.OutputEncoding = commandOutputPayload(result.Output)
-	}
 	result.Retrieval = interactiveRetrieval(result.OutputDescriptor, info, firstOmitted)
 	if result.OutputEncoding == "base64" {
 		result.Retrieval += " The output field uses output_encoding=base64; decode only the returned field to recover its exact raw shown range."
 	}
+	result.WallTimeSeconds = time.Since(start).Seconds()
 	return result
 }

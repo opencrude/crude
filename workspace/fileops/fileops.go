@@ -632,7 +632,7 @@ func (s *Service) ApplyReviewed(edits []Edit, reviewed []Preimage, beforeCommit 
 	return msg
 }
 
-const maxWorkspaceEditBytes int64 = 256 << 20
+const maxWorkspaceEditBytes int64 = fileio.MaxWorkspaceEditBytes
 
 // Preimage is the reviewed state of one file before an edit: its bytes, its
 // identity and the identity of every parent folder. A commit fails when any

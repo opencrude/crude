@@ -2,6 +2,8 @@ package viewmodel
 
 import (
 	"slices"
+	"strings"
+	"time"
 
 	"crude/workspace/projectstore"
 
@@ -50,6 +52,8 @@ type workspaceRowsCache struct {
 	size          int
 	root, err     string
 	loading, nerd bool
+	phone         bool
+	minute        int64 // of the times
 	items         []ui.ListItem
 }
 
@@ -65,14 +69,14 @@ func (m *App) workspaceRootMatches(path string) bool {
 
 func (m *App) workspaceSidebarItems() []ui.ListItem {
 	state := &m.workspaces.activity
-	nerd := m.rootHost.Tokens().NerdFont()
+	nerd, phone, now := m.rootHost.Tokens().NerdFont(), m.phoneChrome(), time.Now()
 	root := m.ws.RootPath()
 	var first *projectstore.Info
 	if len(m.workspaces.infos) != 0 {
 		first = &m.workspaces.infos[0]
 	}
 	if rows := state.rows; rows.items != nil && rows.first == first && rows.size == len(m.workspaces.infos) &&
-		rows.nerd == nerd && rows.root == root && rows.err == m.workspaces.listError && rows.loading == m.workspaces.listLoading {
+		rows.nerd == nerd && rows.phone == phone && rows.minute == now.Unix()/60 && rows.root == root && rows.err == m.workspaces.listError && rows.loading == m.workspaces.listLoading {
 		return rows.items
 	}
 	items := make([]ui.ListItem, 1, len(m.workspaces.infos)+2)
@@ -86,10 +90,20 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		if current {
 			icon.Nerd = fileicons.OpenFolder
 		}
-		summary := state.counts[info.ID]
-		items = append(items, ui.ListItem{ID: sidebarItemWorkspacePrefix + info.ProjectDir,
-			Icon: icon.ForFont(nerd), Label: projectstore.DisplayName(info), Subtitle: info.ShortPath(), Active: current,
-			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(summary, nerd), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, summary)})
+		info.Activity = state.counts[info.ID]
+		facts := launcher.WorkspaceItem(info, now, nerd)
+		there, opened := facts.Trailing[0], facts.Trailing[1]
+		if current {
+			opened = "open"
+		}
+		item := ui.ListItem{ID: sidebarItemWorkspacePrefix + info.ProjectDir,
+			Icon: icon.ForFont(nerd), Label: facts.Label, Detail: opened, Subtitle: info.ShortPath(), Active: current,
+			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(info.Activity, nerd), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, info.Activity)}
+		if phone {
+			// A finger has no tooltip: words say what the badges mean.
+			item.Subtitle, item.Trailing = strings.TrimPrefix(there+" · "+facts.Detail, " · "), ui.RowBadges{}
+		}
+		items = append(items, item)
 	}
 	if m.workspaces.listError != "" {
 		items = append(items, ui.ListItem{ID: "workspace.error", Label: "Couldn’t refresh · " + m.workspaces.listError, Disabled: true})
@@ -97,7 +111,7 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		items = append(items, ui.ListItem{ID: "workspace.empty", Label: "No recent workspaces", Disabled: true})
 	}
 	state.rows = workspaceRowsCache{first: first, size: len(m.workspaces.infos), root: root, err: m.workspaces.listError,
-		loading: m.workspaces.listLoading, nerd: nerd, items: items}
+		loading: m.workspaces.listLoading, nerd: nerd, phone: phone, minute: now.Unix() / 60, items: items}
 	return items
 }
 
@@ -199,6 +213,9 @@ func (m *App) fitWorkspaceSwitcher() {
 	fw := m.overlayHost.Window(ui.OverlayContextMenu)
 	frame, ok := fw.Content.(*ui.ComponentWidget)
 	if !ok {
+		return
+	}
+	if m.placeMenuSheet(m.workspaces.activity.switcher, fw, frame) {
 		return
 	}
 	x, y := m.headerPopupAnchor()

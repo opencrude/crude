@@ -332,6 +332,12 @@ func (a *Agent) awaitPermission(ctx context.Context, responses <-chan conversati
 	}
 }
 
+// awaitPerson waits for the person, whatever the permission mode becomes.
+func (a *Agent) awaitPerson(ctx context.Context, responses <-chan conversation.BlockResponse, blockID string, _ func() (bool, *execResult)) permissionWait {
+	response, answered := waitForBlockResponse(ctx, responses, blockID)
+	return permissionWait{response: response, answered: answered}
+}
+
 // takeBlockResponse returns an answer to blockID that is already queued.
 func takeBlockResponse(responses <-chan conversation.BlockResponse, blockID string) (conversation.BlockResponse, bool) {
 	for {

@@ -199,6 +199,14 @@ Agents is the agent inventory, turn control and blocking-prompt surface.
 
 Sessions is the session registry, lifecycle and per-session settings surface.
 
+When a command opens a session, only the workspace owner can install it.
+The connected core does this on its actor. The in-process adapter exposes
+`SessionOwner` for the same prepare, run and apply steps. The worker opens
+the backend without changing the session list or the agent tree. Update
+installs the result for the original request. If the shell exits before
+delivery, shutdown joins the worker and closes its uninstalled backend.
+It does not close an existing session that the worker reused.
+
 | Member | Sites | TUI | RPC-able as-is | coreprotocol |
 |--------|------:|-----|----------------|--------------|
 | `Sessions` | 1 | reads | no: returns live *Session | replica: coreclient.WorkspaceView.Sessions |
@@ -240,6 +248,7 @@ trust or report presence. Neither read changes trust, settings, or the election.
 | `ApplyPreferencesSave` | 1 | mutates | yes (data) | settings.application.save (result applied to replica) |
 | `PrepareAccountModels` | 2 | reads | no: returns cancellable closure | settings.account.models |
 | `PrepareDraftAccountModels` | 1 | reads | no: returns cancellable closure | settings.account.models |
+| `PrepareOpenRouterDirectory` | 1 | reads | no: returns cancellable closure | settings.account.models (provider IDs or model endpoints) |
 | `PreparePlanUsage` | 2 | reads | no: returns closure | settings.account.plan_usage (background, menu summary or Settings details; the saved sign-in owns shared reads) |
 | `PreparePlanReset` | 1 | mutates | no: returns closure | settings.account.plan_reset (one confirmed offer and idempotency key) |
 

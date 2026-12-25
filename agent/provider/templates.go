@@ -21,16 +21,17 @@ var templateSeedFS embed.FS
 // Template describes request transport, not an account, model, or agent.
 // Each account owns one complete connection; embedded templates only seed new accounts.
 type Template struct {
-	Name        string            `json:"name,omitempty"`
-	HelpText    string            `json:"help_text,omitempty"`
-	ProviderURL string            `json:"provider_url,omitempty"`
-	APIStandard string            `json:"api_standard,omitempty"`
-	AuthType    string            `json:"auth_type,omitempty"`
-	AuthHeader  string            `json:"auth_header,omitempty"`
-	Headers     map[string]string `json:"headers,omitempty"`
-	Dialer      *DialSettings     `json:"dialer,omitempty"`
-	Protocol    *ProtocolSettings `json:"protocol,omitempty"`
-	ExtraBody   jsondoc.Object    `json:"extra_body,omitempty"`
+	Name        string             `json:"name,omitempty"`
+	HelpText    string             `json:"help_text,omitempty"`
+	ProviderURL string             `json:"provider_url,omitempty"`
+	APIStandard string             `json:"api_standard,omitempty"`
+	AuthType    string             `json:"auth_type,omitempty"`
+	AuthHeader  string             `json:"auth_header,omitempty"`
+	Headers     map[string]string  `json:"headers,omitempty"`
+	Dialer      *DialSettings      `json:"dialer,omitempty"`
+	Protocol    *ProtocolSettings  `json:"protocol,omitempty"`
+	OpenRouter  *OpenRouterRouting `json:"openrouter,omitempty"`
+	ExtraBody   jsondoc.Object     `json:"extra_body,omitempty"`
 }
 
 // CustomAgentTemplateID is the template of an agent account that runs any
@@ -113,6 +114,7 @@ func CloneTemplate(template Template) Template {
 		template.Dialer = &dialer
 	}
 	template.Protocol = cloneProtocolSettings(template.Protocol)
+	template.OpenRouter = template.OpenRouter.clone()
 	template.ExtraBody = cloneAnyMap(template.ExtraBody)
 	return template
 }
@@ -148,6 +150,16 @@ func (template Template) StandardForModel(_ string, providerID string) string {
 }
 
 func (template Template) Validate() error {
+	if template.OpenRouter != nil {
+		if err := template.OpenRouter.Validate(); err != nil {
+			return err
+		}
+		for _, field := range []string{"provider", "model", "models"} {
+			if _, exists := template.ExtraBody[field]; exists {
+				return usertext.InputError(fmt.Sprintf("Extra JSON already sets %q. Use one source for OpenRouter routing.", field))
+			}
+		}
+	}
 	if strings.TrimSpace(template.Name) == "" || strings.ContainsAny(template.Name, "\r\n") {
 		return fmt.Errorf("template name is required")
 	}
@@ -155,18 +167,31 @@ func (template Template) Validate() error {
 	if !ok {
 		return fmt.Errorf("select a supported wire protocol")
 	}
-	if canonical == AgentProtocolID {
+	switch canonical {
+	case AgentProtocolID:
 		if _, err := ParseAgentAddress(template.ProviderURL); err != nil {
 			return err
 		}
 		if template.AuthType != AuthNone {
 			return fmt.Errorf("an ACP agent signs in by itself: select no authentication")
 		}
-	} else if err := ValidateProviderURL(template.ProviderURL); err != nil {
-		if IsAgentAddress(template.ProviderURL) {
-			return usertext.InputError("Select the Agent Client Protocol to use an acp: agent address.")
+	case DrivenProtocolID:
+		if _, err := ParseDrivenAddress(template.ProviderURL); err != nil {
+			return err
 		}
-		return err
+		if template.AuthType != AuthNone {
+			return fmt.Errorf("an MCP client uses the account's access key: select no other authentication")
+		}
+	default:
+		if err := ValidateProviderURL(template.ProviderURL); err != nil {
+			if IsAgentAddress(template.ProviderURL) {
+				return usertext.InputError("Select the Agent Client Protocol to use an acp: agent address.")
+			}
+			if IsDrivenAddress(template.ProviderURL) {
+				return usertext.InputError("Select MCP client to use an mcp: server address.")
+			}
+			return err
+		}
 	}
 	if ps := template.Protocol; ps != nil && ps.Compaction != "" && ps.Compaction != CompactionProviderOnly && ps.Compaction != CompactionErrandOnly {
 		return fmt.Errorf("select a supported compaction method")
@@ -311,7 +336,8 @@ func (template Template) apply(provider *Provider) error {
 	provider.StandardName = canonical
 	provider.authType = template.AuthType
 	provider.authHeader = template.AuthHeader
-	provider.headers = CloneTemplate(template).Headers
+	provider.headers = maps.Clone(template.Headers)
+	provider.openRouter = template.OpenRouter.clone()
 	if template.Dialer != nil {
 		provider.SetDialSettings(*template.Dialer)
 	} else {

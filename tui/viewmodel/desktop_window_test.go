@@ -85,8 +85,16 @@ func TestDesktopWindowKittyExportRequiresCapturedCopyGesture(t *testing.T) {
 	app, _ := treeActionsApp(t)
 	app.viewer.nativeDrops = true
 	x, y := editorTreePoint(t, app, "notes.txt")
-	request := uv.UnknownOscEvent(fmt.Sprintf("\x1b]72;t=o:x=%d:y=%d\x1b\\", x, y))
-	for _, step := range []string{"request only", "no modifier", "cancel", "ssh", "copy"} {
+	for _, step := range []string{"request only", "no modifier", "cancel", "ssh", "copy", "motion cell", "outside grid"} {
+		startX := x
+		switch step {
+		case "motion cell":
+			// Kitty reports the drag threshold crossing, not the mouse down.
+			startX += 3
+		case "outside grid":
+			startX = app.width
+		}
+		request := uv.UnknownOscEvent(fmt.Sprintf("\x1b]72;t=o:x=%d:y=%d\x1b\\", startX, y))
 		app.viewer.ssh = step == "ssh"
 		var reply string
 		send := func(msg tea.Msg) {
@@ -112,7 +120,7 @@ func TestDesktopWindowKittyExportRequiresCapturedCopyGesture(t *testing.T) {
 			}
 		}
 		send(request)
-		if step == "copy" {
+		if step == "copy" || step == "motion cell" {
 			uri := fileuri.FromPath(app.chatFilePath("notes.txt"))
 			if !strings.Contains(reply, "t=o:o=1;text/uri-list") || !strings.Contains(reply, base64.StdEncoding.EncodeToString([]byte(uri+"\r\n"))) || !strings.HasSuffix(reply, "\x1b]72;t=P:x=-1\x1b\\") || app.tree.screen.Dragging() {
 				t.Fatalf("no native copy of the pressed file: %q", reply)

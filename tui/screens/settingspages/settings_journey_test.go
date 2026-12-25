@@ -153,7 +153,7 @@ func TestAccountWizardJourney(t *testing.T) {
 	}
 	if got := strings.Join(choices, ","); got != "chatgpt,custom,openrouter,openai,anthropic,google,deepseek,mistral,alibaba,xiaomi,zai,xai,minimax,groq,ollama-cloud,"+
 		"acp-claude-acp,acp-codex-acp,acp-gemini,acp-github-copilot-cli,acp-cursor,acp-opencode,acp-goose,acp-amp-acp,acp-qwen-code,acp-kimi-code,"+
-		"acp-cline,acp-factory-droid,acp-auggie,acp-kiro,acp-mistral-vibe,acp-junie,acp-kilo,acp-devin,acp-agent" {
+		"acp-cline,acp-factory-droid,acp-auggie,acp-kiro,acp-mistral-vibe,acp-junie,acp-kilo,acp-devin,acp-agent,mcp-client" {
 		t.Fatalf("connection choices: %s", got)
 	}
 	if strings.Contains(screen, "Sign in with ChatGPT") || click("settings.chatgpt.signin").Cmd != nil {
@@ -427,11 +427,13 @@ func TestAgentAccountWizardJourney(t *testing.T) {
 	s := NewSurface(theme.DefaultDark(), m)
 	h := ui.NewHost(theme.DefaultDark(), s)
 	s.SetFocusHandler(func(id ui.ComponentID) { h.Focus(id) })
-	h.Resize(120, 40)
+	// The choice step lists every key site before the agent programs, so
+	// give it the height of a tall window.
+	h.Resize(120, 70)
 	paint := func() string {
 		h.MarkLayout()
 		h.Layout()
-		buf := newTestBuffer(120, 40)
+		buf := newTestBuffer(120, 70)
 		h.Paint(buf)
 		return bufferPlain(buf)
 	}
@@ -459,5 +461,97 @@ func TestAgentAccountWizardJourney(t *testing.T) {
 	}
 	if problems := m.fieldAt(catAccounts, accountFieldEndpoint).Validator(ui.StringValue("https://example.com")); len(problems) == 0 {
 		t.Fatal("a web address was accepted as an agent")
+	}
+}
+
+// An MCP client account is set up like any other account: choose it, set
+// where its server listens, and copy its MCP address. A saved key stays
+// hidden until the person asks for a new one.
+func TestMCPClientAccountJourney(t *testing.T) {
+	m := newTestModel(t, accountSettingsFixture())
+	m.SelectPage(PageAccounts)
+	s := NewSurface(theme.DefaultDark(), m)
+	h := ui.NewHost(theme.DefaultDark(), s)
+	s.SetFocusHandler(func(id ui.ComponentID) { h.Focus(id) })
+	h.Resize(120, 70)
+	paint := func() string {
+		h.MarkLayout()
+		h.Layout()
+		buf := newTestBuffer(120, 70)
+		h.Paint(buf)
+		return bufferPlain(buf)
+	}
+	s.ShowAccountSetup()
+	paint()
+	var section, choice bool
+	for _, field := range m.accountView().Fields() {
+		section = section || field.Label == "Let an app drive Crude"
+		choice = choice || field.ID == accountConnectPrefix+provider.DrivenTemplateID && field.Label == "MCP client"
+	}
+	if !section || !choice {
+		t.Fatal("the choice step has no MCP client")
+	}
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.connect", Payload: accountConnectPrefix + provider.DrivenTemplateID})
+	if screen := paint(); !strings.Contains(screen, "MCP address") || !strings.Contains(screen, "Listen address") {
+		t.Fatalf("the MCP client form is not shown:\n%s", screen)
+	}
+	draft := m.accountEditor
+	if draft.connecting || draft.seedID != provider.DrivenTemplateID || len(draft.draft.APIKey) < 16 || draft.drivenKey != draft.draft.APIKey {
+		t.Fatalf("choosing MCP client did not open its fields with a key: %+v", draft)
+	}
+	view := s.form
+	if view.Field(fieldAPIKey) != nil || view.Field(accountFieldProtocol) != nil || view.Field(accountFieldHeaders) != nil {
+		t.Fatal("an MCP client account asks for model API settings")
+	}
+	shown := m.fieldAt(catAccounts, fieldDrivenAddress)
+	if shown == nil || shown.Value.String() != "http://127.0.0.1:7341/mcp/"+draft.draft.APIKey {
+		t.Fatalf("MCP address field: %+v", shown)
+	}
+	m.SetValueForTest(catAccounts, fieldDrivenListen, "100.64.0.7:7400")
+	m.SetValueForTest(catAccounts, fieldDrivenURL, "https://box.tailnet.ts.net/")
+	m.storeAccountEditorForm()
+	connection := draft.draft.Connection
+	address, err := provider.ParseDrivenAddress(connection.ProviderURL)
+	if err != nil || address.Listen != "100.64.0.7:7400" || address.PublicURL != "https://box.tailnet.ts.net" || connection.APIStandard != provider.DrivenProtocolID || connection.AuthType != provider.AuthNone {
+		t.Fatalf("stored connection %+v (%v)", connection, err)
+	}
+	if got := m.fieldAt(catAccounts, fieldDrivenAddress).Value.String(); got != "https://box.tailnet.ts.net/mcp/"+draft.draft.APIKey {
+		t.Fatalf("MCP address after edit = %q", got)
+	}
+	if problems := m.fieldAt(catAccounts, fieldDrivenListen).Validator(ui.StringValue("nowhere")); len(problems) == 0 {
+		t.Fatal("a listen address without a port was accepted")
+	}
+	if err := draft.draft.Connection.Validate(); err != nil {
+		t.Fatalf("the draft does not validate: %v", err)
+	}
+
+	// A saved account keeps its key hidden.
+	saved := draft.draft
+	saved.APIKey = setting.StoredSecret
+	settings := accountSettingsFixture()
+	settings.Accounts[saved.ID] = saved
+	m = newTestModel(t, settings)
+	m.SelectPage(PageAccounts)
+	m.accountID = saved.ID
+	if err := m.beginAccountEdit(false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.fieldAt(catAccounts, fieldDrivenAddress).Value.String(); strings.Contains(got, "/mcp/") {
+		t.Fatalf("a saved key is shown: %q", got)
+	}
+	m.storeAccountEditorForm()
+	if m.accountEditor.draft.APIKey != setting.StoredSecret {
+		t.Fatal("editing a saved account changed its key")
+	}
+	m.SetValueForTest(catAccounts, fieldDrivenNewKey, "on")
+	m.storeAccountEditorForm()
+	fresh := m.accountEditor.draft.APIKey
+	if fresh == setting.StoredSecret || len(fresh) < 16 || !strings.HasSuffix(m.fieldAt(catAccounts, fieldDrivenAddress).Value.String(), "/mcp/"+fresh) {
+		t.Fatalf("a new key was not made and shown: %q", fresh)
+	}
+	m.SetValueForTest(catAccounts, fieldDrivenNewKey, "off")
+	m.storeAccountEditorForm()
+	if m.accountEditor.draft.APIKey != setting.StoredSecret {
+		t.Fatal("turning New access key off did not keep the saved key")
 	}
 }

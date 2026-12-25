@@ -18,6 +18,7 @@ type ContextSnapshot struct {
 	Progress        *command.Progress `json:"progress,omitempty"`
 	StartedAt       time.Time         `json:"started_at"`
 	Status          command.Status    `json:"status"`
+	Uncertain       bool              `json:"uncertain,omitempty"`
 	ExitCode        *int              `json:"exit_code,omitempty"`
 	Error           string            `json:"error,omitempty"`
 	NativeSessionID int               `json:"native_session_id,omitempty"`
@@ -26,6 +27,16 @@ type ContextSnapshot struct {
 	// NoticeOutputBytes is the output the owner received with the settle
 	// notice. Output it received there is not unread, whatever the cursor says.
 	NoticeOutputBytes int `json:"settle_notice_output_bytes,omitempty"`
+}
+
+// SettledAndRead means that no process or output still needs attention.
+// Only an observed cursor or a complete settlement notice counts as delivery.
+func (s ContextSnapshot) SettledAndRead() bool {
+	switch s.Status {
+	case AsyncCompleted, AsyncFailed, AsyncKilled:
+		return !s.Uncertain && s.ReadCursor != nil && max(*s.ReadCursor, s.NoticeOutputBytes) >= s.OutputBytes
+	}
+	return false
 }
 
 // ContextSnapshot observes the existing command owner without reading output,
@@ -38,7 +49,7 @@ func (m *Manager) ContextSnapshot() []ContextSnapshot {
 		state.mu.Lock()
 		info := state.info
 		entry := ContextSnapshot{Handle: info.Handle, Command: info.Command, PID: info.PID,
-			TaskID: info.TaskID, CWD: info.CWD, StartedAt: info.StartedAt, Status: info.Status, Error: info.Error}
+			TaskID: info.TaskID, CWD: info.CWD, StartedAt: info.StartedAt, Status: info.Status, Uncertain: info.Uncertain, Error: info.Error}
 		if state.cmd != nil {
 			entry.CWD = state.cmd.Dir
 		}
@@ -58,7 +69,7 @@ func (m *Manager) ContextSnapshot() []ContextSnapshot {
 		interactive := state.input != nil
 		state.mu.Unlock()
 		state.outputMu.Lock()
-		entry.OutputBytes = state.output.Len()
+		entry.OutputBytes = state.captureLocked().size
 		entry.NoticeOutputBytes = state.noticeBytes
 		if interactive {
 			entry.NativeSessionID, _ = strconv.Atoi(strings.TrimPrefix(info.Handle, "auto-"))
@@ -91,6 +102,6 @@ func (m *Manager) NoteSettleNoticeOutput(handle string, pid int, startedAt time.
 		return
 	}
 	state.outputMu.Lock()
-	state.noticeBytes = max(state.noticeBytes, min(bytes, state.output.Len()))
+	state.noticeBytes = max(state.noticeBytes, min(bytes, state.captureLocked().size))
 	state.outputMu.Unlock()
 }

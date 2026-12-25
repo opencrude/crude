@@ -134,6 +134,18 @@ retries the excluded branches. Status identifies the affected folder. Ranking
 remains usable; neither the index nor project diagnostics claim full coverage
 while folders are missing. Reopen the workspace after its root is replaced.
 
+`files.search` and `files.replace_plan` use the same ordered hit list.
+Hits on the same path and line can refer to an earlier identical line instead
+of copying its text once per match. A receiver validates each reference and
+restores the full line before display or replacement checks. Empty lines,
+match positions, ranking and selection order are preserved. Exact hits use
+their start and end coordinates. A multiline hit also carries a SHA-256
+digest of the matched text. Replace checks the entire decoded span, not just
+the first displayed line. Only fuzzy text needs sparse rune positions.
+The reply checks the packed paths, text and minimum position bytes before
+allocating its wire buffer. A conservative codec estimate alone cannot
+reject a reply. The actual encoded length still determines whether it fits.
+
 | Operation | Contract |
 |---|---|
 | `startup.inspect` | Return the resolved folder, optional positional file, chooser requirement, introduction eligibility, theme, profile choices, issues, and relevant previous-workspace metadata. No workspace creation. |
@@ -447,7 +459,9 @@ IPC is uncompressed. There is no timer-delayed compression batch.
 
 The first control stream exchanges Hello/Welcome. The independent session secret
 resumes the same owner over a replacement carrier; lease and topic cursors survive
-within grace. Clean session close ends it; carrier failure does not. Resume
+within grace. Clean session close ends it; carrier failure does not. When a
+carrier dies during a switch, callers wait for publication of a replacement,
+cancellation or close. They do not retry a stream on the dead link. Resume
 reattaches to exact command preimages and applied topic cursors, never replays an
 effect under a new identity. A retained result exists only for a call the client
 still awaits. The final ACK and the unretained `session.release_commands` request
@@ -580,11 +594,11 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Local History | timeline/file/stats, `history.events` (points with changed paths and saved author names in agent ID order) and `.event_changes` (one point's file versions, paged), `.agent_receipts` (individual edits, or net changes and line totals for one run or restored prompt, with exact recorded versions), operation/path/message/agent plans, apply/verify/prune/capture |
 | References | create/import/list, content/media reads, exact content save, rename/delete |
 | Prompt history | `history.list` and `.delete` are application calls; `.record`, `.restore`, `.import-attachment` and `.read-media` keep their exact attachment/session routing. |
-| Clear session | `session.clear-preview` and `session.clear` use the same reviewed session owner as semantic control. |
+| Clear session | `session.clear-preview` and `session.clear` use the same reviewed session owner as semantic control. The token binds privacy and the session family. An Incognito review and commit require the creating connection. Known refusals carry safe user text; other errors stay diagnostic. Only the composer starts a replacement with `session.new` after successful removal. |
 | Agent name | `agent.rename` is a journaled lifecycle change. It checks the root session, optional child ID and previous name. The agent and registry topics publish the result. |
 | Git | snapshot/comparison/annotation, paged history with pinned tracking tips and reachability labels, reviewed stage/unstage and hunks, staged commit, commit inspection, checkout and reviewed discard |
 | Memory/Board | search/episodes/inspect, revision-fenced pin/forget/correct; Board snapshot/read acknowledgement |
-| Settings | redacted fetch, session read/save/reset/delegation toggle, account change/models, application preference save; `workspace.overrides`, `.overrides_save`, `.startup`. Presentation layout is client-private, never a core method |
+| Settings | redacted fetch, session read/save/reset/delegation toggle, account change/models (including optional OpenRouter provider or model endpoint discovery), application preference save; `workspace.overrides`, `.overrides_save`, `.startup`. Presentation layout is client-private, never a core method |
 | Capabilities | runtime/snapshot/action, acquisition preview and exact skill-input preparation |
 | Remote host administration | `remote.access.read`, `remote.access.watch`, `remote.pairing.show`, `remote.pairing.hide` (session-owned sidebar), `remote.pairing.open`, `remote.pairing.close`, `remote.pairing.decide`, `remote.device.revoke` (authenticated local host only) |
 
@@ -829,6 +843,12 @@ explicit capability refresh has its own sequence as well as workspace generation
 cancelled or superseded results cannot replace newer success or cancel a newer poll.
 
 ## Shared resources and private state
+
+An idle topic sender observes stream reset and carrier loss even when no
+new revision arrives. This signal is not a data acknowledgement or a normal
+half-close. A reset retires the sender, not the underlying resource. Explicit
+close releases the matching saved document views or the closed terminal's
+per-peer delta bases, even when its tab was already unmounted.
 
 `livedoc.Service` is the universal connected editor text/revision,
 savepoint, author-specific undo and LSP authority. `shellport.LiveDocuments`

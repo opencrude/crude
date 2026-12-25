@@ -31,17 +31,9 @@ func (p *Provider) CompactionMethod() string {
 	if p == nil {
 		return ""
 	}
-	p.authMu.RLock()
-	b := p.binding
-	p.authMu.RUnlock()
-	if b != nil {
-		b.manager.mu.RLock()
-		if b.manager.accounts[b.id] == b.slot {
-			method := accountCompactionMethod(b.slot.account)
-			b.manager.mu.RUnlock()
-			return method
-		}
-		b.manager.mu.RUnlock()
+	if b := p.boundAccount(); b != nil && b.lockCurrent() == nil {
+		defer b.unlock()
+		return accountCompactionMethod(b.slot.account)
 	}
 	if p.protocolSettings == nil {
 		return ""
@@ -83,11 +75,16 @@ type supportFact struct {
 	expires, retryAt              int64
 	failures                      int
 }
+
+// Receipts hold this identity, not a counter that can be reset on forget.
+// Nonzero size guarantees distinct addresses even across catalog reopens.
+type supportGeneration struct{ _ byte }
+
 type supportFlight struct {
 	ctx        context.Context
 	cancel     context.CancelCauseFunc
 	account    string
-	generation uint64
+	generation *supportGeneration
 	done       chan struct{}
 }
 type supportCache struct {
@@ -97,7 +94,7 @@ type supportCache struct {
 	db           *sql.DB
 	facts        map[string]supportFact
 	flights      map[string]*supportFlight
-	generations  map[string]uint64
+	generations  map[string]*supportGeneration
 }
 
 var volatileSupport supportCache
@@ -142,13 +139,23 @@ func (p *Provider) compactionScope(model string) string {
 }
 
 func (p *Provider) requestScope(purpose, model string) string {
-	credential := p.compactionCredential
-	if credential == "" {
-		p.authMu.RLock()
-		credential = p.APIKey
-		p.authMu.RUnlock()
+	extras, err := p.routeScopeExtras(model, p.extraBody)
+	if err != nil {
+		return ""
 	}
-	raw, err := json.Marshal([]any{purpose, p.ReplayScope(), p.AccountID, model, credential, p.headers, p.extraBody, protocolHeaders(p.Protocol()), p.authType, p.authHeader})
+	return p.routedScope(purpose, model, extras)
+}
+
+// routedScope binds already resolved request settings to the account access
+// and headers that select the upstream project. A display name is not a route.
+func (p *Provider) routedScope(purpose, model string, settings any) string {
+	p.authMu.RLock()
+	account, credential := p.AccountID, p.compactionCredential
+	if credential == "" {
+		credential = p.APIKey
+	}
+	p.authMu.RUnlock()
+	raw, err := json.Marshal([]any{purpose, p.ReplayScope(), account, model, credential, p.headers, settings, protocolHeaders(p.Protocol()), p.authType, p.authHeader})
 	if err != nil {
 		return ""
 	}
@@ -171,6 +178,12 @@ func (c *supportCache) begin(ctx context.Context, key, account string) (*support
 	if c.flights == nil {
 		c.flights = map[string]*supportFlight{}
 	}
+	if c.generations == nil {
+		c.generations = make(map[string]*supportGeneration)
+	}
+	if c.generations[account] == nil {
+		c.generations[account] = new(supportGeneration)
+	}
 	op, cancel := context.WithCancelCause(ctx)
 	f := &supportFlight{account: account, generation: c.generations[account], done: make(chan struct{}), ctx: op, cancel: cancel}
 	c.flights[key] = f
@@ -185,8 +198,6 @@ func (c *supportCache) end(key string, f *supportFlight) {
 	f.cancel(nil)
 	close(f.done)
 }
-
-var errAccountChanged = errors.New("the account changed. Try the new connection")
 
 func (c *supportCache) record(key string, flight *supportFlight, p *Provider, model, state, method string) error {
 	return c.recordWithDelay(key, flight, p, model, state, method, 0)
@@ -265,16 +276,6 @@ func (c *supportCache) clearAccount(account string, removed bool) error {
 	}
 	return nil
 }
-func (p *Provider) currentBinding() error {
-	p.authMu.RLock()
-	b := p.binding
-	p.authMu.RUnlock()
-	if b != nil {
-		_, err := b.snapshot()
-		return err
-	}
-	return nil
-}
 func waitSupport(ctx context.Context, f *supportFlight) error {
 	select {
 	case <-ctx.Done():
@@ -341,10 +342,7 @@ func (c *supportCache) cancelFlights(account string) {
 	c.cancelFlightsLocked(account)
 }
 func (c *supportCache) cancelFlightsLocked(account string) {
-	if c.generations == nil {
-		c.generations = make(map[string]uint64)
-	}
-	c.generations[account]++
+	delete(c.generations, account)
 	for k, f := range c.flights {
 		if f.account == account {
 			f.cancel(errAccountChanged)

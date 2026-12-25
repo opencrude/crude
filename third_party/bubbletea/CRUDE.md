@@ -6,6 +6,9 @@ Base version: v2.0.6 (the version required in Crude's `go.mod`). The root
 
 ## Local changes
 
+- `Program.SendContext` lets a retiring producer stop a synchronous handoff
+  without stopping the whole program or spawning a helper goroutine.
+
 - `View.FileDrops` registers OSC 72 URI-list drops with the renderer lifecycle.
   Local terminals also register as drag sources. On SSH, `RemoteFileDrops`
   disables source offers and requests bytes without exposing a machine ID.

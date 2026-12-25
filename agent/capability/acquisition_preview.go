@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"crude/agent/skills"
 	captypes "crude/types/capability"
@@ -32,22 +33,24 @@ func (s *Service) PreviewAcquisition(ctx context.Context, id string, scope capty
 	if candidate.Entry.State == "unsupported" {
 		return captypes.AcquisitionPreview{}, fmt.Errorf("unsupported catalog entry: %s", candidate.Entry.Reason)
 	}
-	resolved, err := resolveSkillDirectoryCandidate(ctx, candidate)
+	source, exists := settings.Sources[candidate.Entry.Source]
+	if !exists || !source.Trusted || source.Disabled {
+		return captypes.AcquisitionPreview{}, errors.New("candidate source is disabled, untrusted or unavailable")
+	}
+	resolved, err := resolveSkillDirectoryCandidate(ctx, candidate, settings.Acquisition)
 	if err != nil {
 		return captypes.AcquisitionPreview{}, err
 	}
 	if resolved.ArchiveURL != candidate.ArchiveURL || resolved.Entry.Version != candidate.Entry.Version || resolved.Subpath != candidate.Subpath {
 		s.mu.Lock()
-		if current, currentExists := s.candidates[id]; currentExists &&
-			current.Repository == candidate.Repository && current.SkillID == candidate.SkillID {
-			s.candidates[id] = resolved
+		if current, currentExists := s.candidates[id]; !currentExists || current.Entry != candidate.Entry ||
+			current.Repository != candidate.Repository || current.SkillID != candidate.SkillID || s.settings.Sources[source.ID] != source {
+			s.mu.Unlock()
+			return captypes.AcquisitionPreview{}, errors.New("the source changed. Search again")
 		}
+		s.candidates[id] = resolved
 		s.mu.Unlock()
 		candidate = resolved
-	}
-	source, exists := settings.Sources[candidate.Entry.Source]
-	if !exists || !source.Trusted || source.Disabled {
-		return captypes.AcquisitionPreview{}, errors.New("candidate source is disabled, untrusted or unavailable")
 	}
 	preview := captypes.AcquisitionPreview{ID: id, Kind: candidate.Entry.Kind, Scope: scope, Operation: operation, Candidate: candidate.Entry, Source: source}
 	preview.Requirements = append(preview.Requirements, candidate.Requirements...)
@@ -64,31 +67,34 @@ func (s *Service) PreviewAcquisition(ctx context.Context, id string, scope capty
 		return captypes.AcquisitionPreview{}, errors.New("update requires an installed binding")
 	}
 	if candidate.Connection != nil {
-		connection := candidate.Connection
-		preview.Requirements = append(preview.Requirements, "Transport: "+connection.Transport)
+		connection, starts := candidate.Connection, "It runs only after you approve it."
 		if connection.Transport == "stdio" {
-			preview.Requirements = append(preview.Requirements, fmt.Sprintf("Launch: %s %q", connection.Command, connection.Args), "Local launch requires explicit approval; filesystem and network scope are not a sandbox")
+			preview.Requirements = append(preview.Requirements, "It runs "+strings.Join(append([]string{connection.Command}, connection.Args...), " ")+" on this computer with your permissions.")
 		} else {
-			preview.Requirements = append(preview.Requirements, "Endpoint: "+connection.URL)
+			preview.Requirements = append(preview.Requirements, "It connects to "+connection.URL)
+			starts = "It connects when an agent needs it."
 		}
-		preview.RequestedAccess = []string{"Install saves the connection. Each tool call uses the current permission mode.", "External MCP mutations are outside native file ownership and undo"}
+		preview.RequestedAccess = []string{"Crude saves the server. " + starts, "Each tool call follows your permission mode. Crude cannot undo what a server changes."}
 	} else {
-		preview.RequestedAccess = []string{"Load source instructions; scripts still use native execution permissions"}
-		// Remote candidates carry a repository-relative subtree, not a path
-		// on this host. Inspect local metadata only; pinned remote bytes are
-		// validated by AcquireReviewed before a registration is published.
+		preview.RequestedAccess = []string{"Agents can read its instructions. Its scripts still follow your permission mode."}
+		// Directory review already read the pinned definition. Only local
+		// candidates have paths that can be inspected on this host.
+		skill := candidate.directorySkill
 		if candidate.ArchiveURL == "" && candidate.Entry.Path != "" {
-			skill, err := skills.Inspect(candidate.Entry.Path)
+			local, err := skills.Inspect(candidate.Entry.Path)
 			if err != nil {
 				return captypes.AcquisitionPreview{}, err
 			}
+			skill = &local
+		}
+		if skill != nil {
 			preview.Requirements = append(preview.Requirements, skill.Compatibility)
 			for key, value := range skill.Metadata {
 				preview.Requirements = append(preview.Requirements, key+": "+value)
 			}
 			preview.RequestedAccess = append(preview.RequestedAccess, skill.AllowedTools...)
 		} else {
-			preview.Requirements = append(preview.Requirements, "Declared requirements are verified after acquiring the pinned bytes, before activation")
+			preview.Requirements = append(preview.Requirements, "Crude checks what the skill needs after the download.")
 		}
 	}
 	preview.Requirements = slices.DeleteFunc(preview.Requirements, func(value string) bool { return value == "" })

@@ -264,7 +264,7 @@ func TestConnectedGitAllChangesStageDiscardAndCommitAcrossRepositories(t *testin
 	// One message commits what each repository has staged.
 	app.git.panel.SetMessage("Commit two repositories")
 	app.paintShellFrame()
-	if paint := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(paint, "Commit 3 in 2 repositories") {
+	if paint := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(paint, "Commit 3 files in 2 repositories") {
 		t.Fatalf("Commit does not name the staged files and repositories:\n%s", paint)
 	}
 	press(gitpanel.CommitID, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -327,7 +327,7 @@ func TestConnectedGitFetchFullHistoryPreservesCheckout(t *testing.T) {
 	results := make(chan tea.Msg, 8)
 	t.Cleanup(installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg }))
 	app.openGitRepositories()
-	item := findGitRefMenuItem(t, app, "Fetch Full History")
+	item := findGitRefMenuItem(t, app, "Fetch full history")
 	app.closeContextMenu()
 	item.Action()
 	select {

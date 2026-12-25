@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -12,11 +13,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/internal/providersim"
+	"crude/types/accounting"
+	"crude/workspace/commandrun"
 )
 
 // The main model and Errand use the same wire, but only the main model
@@ -93,6 +97,24 @@ func TestCompactionUsesWriterInputsBeforeSendingHistory(t *testing.T) {
 }
 
 func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T) {
+	script := "test " + strings.Repeat("module/fixture ", 250) + "archived-target"
+	jobs := commandrun.New()
+	t.Cleanup(jobs.CloseAndWait)
+	settled := make(chan commandrun.Info, 1)
+	jobs.SetSettleObserver(func(job commandrun.Info) { settled <- job })
+	job, err := jobs.StartTask(t.Context(), "check", script, "/repo", func(_ context.Context, out commandrun.TaskOutput) error {
+		_, err := out.Write([]byte("verification complete"))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case info := <-settled:
+		jobs.NoteSettleNoticeOutput(info.Handle, info.PID, info.StartedAt, info.OutputBytes)
+	case <-time.After(5 * time.Second):
+		t.Fatal("command did not finish")
+	}
 	var extractions, continuations atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
@@ -114,6 +136,9 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 		if strings.Contains(text, "recent evidence") || strings.Contains(text, "older evidence") {
 			t.Error("raw historical evidence reached the cold continuation")
 		}
+		if strings.Contains(text, script) || !strings.Contains(text, "history.transcript") || !strings.Contains(text, `"settled_commands":1`) {
+			t.Error("continuation replayed the old script or lost the reference to it")
+		}
 		return providersim.Text("continued after checkpoint").WithoutUsage()
 	})
 	var history []provider.ChatMessage
@@ -123,6 +148,13 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 			provider.NewTextMessage("assistant", strings.Repeat("older evidence ", 6000)),
 		)
 	}
+	args, _ := json.Marshal(map[string]string{"command": script, "handle": job.Handle})
+	history[1].ToolCalls = []provider.ToolCall{{ID: "check", Type: "function", Function: provider.FunctionCall{
+		Name: "async_execute_command", Arguments: string(args),
+	}}}
+	resultMsg := provider.NewTextMessage("tool", FormatCommandStart(job))
+	resultMsg.ToolCallID = "check"
+	history = slices.Insert(history, 2, resultMsg)
 	live := provider.NewTextMessage("assistant", "recent evidence")
 	live.ProviderItems = []provider.Item{{
 		Standard: "openai-responses", Type: "reasoning",
@@ -162,6 +194,7 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 	p.Model = "replay-tail-main"
 	provider.SetModelContext(p.Model, 200_000)
 	a := turnloop.NewAgent(p, p.Model, s.logger)
+	a.AsyncMgr = jobs
 	a.MaxOutputTokens, a.ContextCompactionPercent = 2048, 20
 	a.CompactionProvider, err = s.cfg.providerForCategory(s.cfg.CategoryConfig(CategoryErrand))
 	if err != nil {
@@ -169,7 +202,15 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 	}
 	a.CompactionMaxOutput = 2048
 	var revision uint64
+	var sourceBytes []byte
 	a.PrepareCompaction = func(source turnloop.CompactionSource) error {
+		// The command owner adds one fresh handoff at run entry. The entire
+		// earlier source, including signed replay, must still be its prefix.
+		if len(source.Messages) != len(history)+1 || source.Messages[len(history)].Origin != provider.OriginRuntimeContext ||
+			!bytes.Equal(adaptiveMessageBytes(t, source.Messages[:len(history)]), adaptiveMessageBytes(t, history)) {
+			t.Fatal("run entry changed the original history")
+		}
+		sourceBytes = adaptiveMessageBytes(t, source.Messages)
 		var err error
 		revision, err = s.beginRootCompaction(s.sessionID, source)
 		return err
@@ -178,10 +219,12 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 		return s.commitRootCompaction(s.sessionID, revision, commit, nil)
 	}
 	var compacted, failures int
+	var liveAudit string
 	result := a.Run(t.Context(), history, "system", func(event turnloop.AgentEvent) {
 		switch event.Type {
 		case "context_compacted":
 			compacted++
+			liveAudit, _ = event.Data.(map[string]any)["audit"].(string)
 		case "context_compaction_failed":
 			failures++
 		}
@@ -204,7 +247,7 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 	if err := s.db.QueryRow(`SELECT messages_json FROM agent_context_generations WHERE session_id=? AND agent_id=? AND generation=7`, s.sessionID, s.sessionID).Scan(&archived); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(archived, adaptiveMessageBytes(t, history)) {
+	if !bytes.Equal(archived, sourceBytes) {
 		t.Fatal("previous generation lost exact source or signed replay")
 	}
 	after, err := sessiondb.LoadMessagesWithMeta(s.db)
@@ -220,6 +263,36 @@ func TestAutomaticCompactionArchivesReplayAndResumesWithoutColdTail(t *testing.T
 		t.Fatal(err)
 	}
 	defer reopened.Close()
+	entries, _, err := sessiondb.InspectTranscript(t.Context(), reopened, s.sessionID, s.sessionID,
+		sessiondb.TranscriptQuery{Query: job.Handle, Limit: 5, MaxBytes: 8192})
+	call := slices.IndexFunc(entries, func(e sessiondb.TranscriptEntry) bool {
+		return e.Role == "assistant" && strings.Contains(e.Text, job.Handle)
+	})
+	if err != nil || call < 0 {
+		t.Fatalf("cannot recall the original command by handle after reopening: %v", err)
+	}
+	// A search page is centered around the handle, which follows the
+	// script. Read the preceding bytes of that exact call by message ID.
+	entry := entries[call]
+	full, _, err := sessiondb.InspectTranscript(t.Context(), reopened, s.sessionID, s.sessionID,
+		sessiondb.TranscriptQuery{MessageID: entry.ID, Offset: max(0, entry.TextBytes-8192), Limit: 1, MaxBytes: 8192})
+	if err != nil || len(full) != 1 || !strings.Contains(full[0].Text, script) {
+		t.Fatalf("lost the command body after reopening: %v", err)
+	}
+	var stored string
+	if err := reopened.QueryRow(`SELECT audit FROM context_compactions WHERE state='completed'`).Scan(&stored); err != nil || stored == "" || stored != liveAudit {
+		t.Fatalf("checkpoint audit missing or differs from live event: %q, %v", stored, err)
+	}
+	var audit accounting.CompactionAudit
+	if err := json.Unmarshal([]byte(stored), &audit); err != nil || audit.ConfiguredPercent != 20 || audit.Reason != "context reached the configured 20%" {
+		t.Fatalf("wrong trigger: %s (%v)", stored, err)
+	}
+	records, err := sessiondb.ListCompactionRecords(reopened, s.sessionID, s.sessionID)
+	if err != nil || len(records) != 1 || records[0].Audit != stored || records[0].AfterTokens != audit.Total() ||
+		audit.AnsweredTokens == 0 || audit.PendingTokens == 0 || audit.RuntimeTokens == 0 || audit.SummaryTokens == 0 ||
+		audit.SettledCommands != 1 || audit.WorkTokens == 0 || strings.Contains(stored, "archived-target") {
+		t.Fatalf("incomplete or inconsistent audit: %+v, %v", records, err)
+	}
 	resumed, exists, err := sessiondb.LoadContextState(reopened, s.sessionID, s.sessionID)
 	if err != nil || !exists || resumed.Generation != 8 || !bytes.Equal(activeBytes, adaptiveMessageBytes(t, resumed.Messages)) || continuations.Load() != 1 {
 		t.Fatalf("passive resume changed context or replayed a request: exists=%t err=%v", exists, err)

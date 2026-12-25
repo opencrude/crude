@@ -18,6 +18,7 @@ type ToggleButton struct {
 	mixed        bool
 	disabled     bool
 	switchChrome bool
+	segment      bool
 	track        bool
 	busy         bool
 	chip         bool
@@ -25,6 +26,23 @@ type ToggleButton struct {
 	tokens       *TokenSet
 	surfaceRole  SemanticColor
 	surfaceSet   bool
+	// card, cardIcon and cardText present the toggle to a finger as a
+	// switch row (SetCard); cardOn is set when the layout grants it room.
+	card               bool
+	cardOn             bool
+	cardIcon, cardText string
+	// touch paints a touch control when the owner lays the toggle out
+	// touch-high without a card: the selection fill while on. finger is the
+	// layout's pointer, for chips.
+	touch, finger bool
+}
+
+// SetCard presents the toggle to a finger as a switch row, as native phone
+// settings do: a rounded card with an icon, the label in bold, a short
+// description below it and a switch at its end. The whole card is the
+// target. It applies when the owner lays the button out touch-high.
+func (b *ToggleButton) SetCard(icon, description string) {
+	b.card, b.cardIcon, b.cardText = true, icon, description
 }
 
 // SetChip paints the toggle as a filter chip: a padded label that takes the
@@ -40,12 +58,13 @@ func NewToggleButton(id ComponentID, label, actionID string, tokens *TokenSet) *
 	return &ToggleButton{Base: NewBase(id), label: label, actionID: actionID, tokens: tokens}
 }
 
-// SetTokens updates the theme token set.
 // NewRememberChoiceToggle is the shared Do not ask again control.
 func NewRememberChoiceToggle(id ComponentID, action string, tokens *TokenSet) *ToggleButton {
 	toggle := NewToggleButton(id, "Do not ask again", action, tokens)
 	toggle.SetCheckboxChrome(true)
 	toggle.SetSwitchChrome(true)
+	toggle.SetSurfaceBackground(ColorPopupBg)
+	toggle.SetCard("", "")
 	return toggle
 }
 
@@ -55,13 +74,20 @@ func (b *ToggleButton) SetSurfaceBackground(role SemanticColor) {
 	b.surfaceRole, b.surfaceSet = role, true
 }
 
+// SetTokens updates the theme token set.
 func (b *ToggleButton) SetTokens(tokens *TokenSet) { b.tokens = tokens }
 
+// SetLabel changes the text of the toggle.
 func (b *ToggleButton) SetLabel(label string) { b.label = label }
 
 // SetSwitchChrome uses a quiet unselected track and a persistent selected
 // background, rather than the standalone action-button background.
 func (b *ToggleButton) SetSwitchChrome(enabled bool) { b.switchChrome = enabled }
+
+// SetSegment makes the toggle one side of a switch between places. A finger
+// sees the chosen side as the pill that marks the current tab of the tab
+// bar, and the other side as plain text beside it.
+func (b *ToggleButton) SetSegment() { b.segment = true }
 
 // SetTrackChrome uses a four-cell switch track with one padding cell per side.
 func (b *ToggleButton) SetTrackChrome() { b.track = true }
@@ -84,7 +110,15 @@ func (b *ToggleButton) SetDisabled(disabled bool) { b.disabled = disabled }
 // SetCancelAction sets the optional action emitted when Escape is pressed.
 func (b *ToggleButton) SetCancelAction(actionID string) { b.cancelID = actionID }
 
-func (b *ToggleButton) Measure(_ LayoutContext, cs Constraints) Size {
+// Measure reports the size of the label on one row. A finger gets the whole
+// width and a touch target's height for a card (SetCard).
+func (b *ToggleButton) Measure(ctx LayoutContext, cs Constraints) Size {
+	if b.card && ctx.Touch {
+		return cs.ClampSize(Size{W: cs.MaxW, H: PhoneTargetRows})
+	}
+	if b.track && ctx.Touch {
+		return cs.ClampSize(Size{W: PhoneSwitchCols, H: PhoneTargetRows})
+	}
 	if b.track {
 		return cs.ClampSize(Size{W: 6, H: 1})
 	}
@@ -98,7 +132,16 @@ func (b *ToggleButton) Measure(_ LayoutContext, cs Constraints) Size {
 	return cs.ClampSize(Size{W: w, H: 1})
 }
 
-func (b *ToggleButton) Layout(_ LayoutContext, r Rect) { b.SetBounds(r) }
+// Layout places the toggle in r. A finger with a touch target's height gets
+// the card (SetCard) or the touch control.
+func (b *ToggleButton) Layout(ctx LayoutContext, r Rect) {
+	b.cardOn = b.card && ctx.Touch && r.H >= PhoneTargetRows
+	// A check box laid out touch-high shows its state as the fill.
+	plain := !b.card && !b.track && !b.chip
+	b.touch = plain && ctx.Touch && r.H >= PhoneTargetRows
+	b.finger = ctx.Touch
+	b.SetBounds(r)
+}
 
 func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
 	r := b.Bounds()
@@ -106,6 +149,18 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 		return
 	}
 	st := ResolveControlState(b.disabled, ctx.Focused, false, false, ctx.Hovered)
+	if b.cardOn && b.tokens != nil {
+		b.paintCard(buf, originX, originY, r)
+		return
+	}
+	if b.touch && b.tokens != nil {
+		b.paintTouch(buf, originX, originY, r, st)
+		return
+	}
+	if b.track && b.finger && b.tokens != nil {
+		PaintTouchSwitch(buf, originX+r.X+r.W-PhoneSwitchCols, originY+r.Y+r.H/2, b.checked, b.busy, b.disabled, b.tokens, b.tokens.Color(ColorPopupBg))
+		return
+	}
 	if b.track && b.tokens != nil {
 		b.paintTrack(buf, originX, originY, r, st)
 		return
@@ -160,6 +215,30 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 
 // CheckboxWidth is the width of one compact checkbox, without its label.
 const CheckboxWidth = 3
+
+// paintTouch draws the toggle as a touch control in the touch button
+// dialect: the quiet raised fill while off, recessed while disabled, and
+// the accent fill while on, as a phone switch's track is.
+func (b *ToggleButton) paintTouch(buf *surface.CellBuffer, originX, originY int, r Rect, st ControlState) {
+	t := b.tokens
+	behind := t.Color(ColorBg)
+	if b.surfaceSet {
+		behind = t.Color(b.surfaceRole)
+	}
+	fill, ink, attr := t.Color(ColorPopupSubtleBg), t.Color(ColorFg), cell.Attrs(0)
+	switch {
+	case st == StateDisabled:
+		fill, ink = t.Color(ColorPopupBg), t.Color(ColorMuted)
+	case b.segment && b.checked:
+		fill, ink, attr = t.Color(ColorSelection), t.Color(ColorAccent), cell.AttrBold
+	case b.segment:
+		fill, ink = behind, t.Color(ColorMuted)
+	case b.checked: // a mixed state is an action still to take, not on
+		fill = t.Color(ColorAccent)
+		ink, attr = cell.ContrastColor(fill), cell.AttrBold
+	}
+	PaintTouchControl(buf, originX, originY, r, b.label, fill, ink, behind, attr)
+}
 
 func checkboxMark(checked, mixed bool) string {
 	if mixed {
@@ -224,6 +303,46 @@ func (b *ToggleButton) paintTrack(buf *surface.CellBuffer, x, y int, r Rect, sta
 	}
 }
 
+// paintCard paints the switch row of SetCard.
+func (b *ToggleButton) paintCard(buf *surface.CellBuffer, originX, originY int, r Rect) {
+	t := b.tokens
+	behind := t.Color(ColorBg)
+	if b.surfaceSet {
+		behind = t.Color(b.surfaceRole)
+	}
+	fill := t.Color(ColorPopupBg)
+	if fill.Equal(behind) {
+		fill = t.Color(ColorPopupSubtleBg) // a card on a sheet
+	}
+	PaintRoundedRect(buf, originX, originY, r, fill, behind)
+	lines := 1
+	if b.cardText != "" {
+		lines = 2
+	}
+	x, y := originX+r.X+PhoneMargin, originY+r.Y+(r.H-lines)/2
+	if b.cardIcon != "" {
+		ink := t.Color(ColorMuted)
+		if b.checked {
+			ink = t.Color(ColorAccent)
+		}
+		PaintIcon(buf, x, y, b.cardIcon, ink, fill, true, lines == 2)
+		x += LargeIconCols + 2
+	}
+	switchX := originX + r.X + r.W - PhoneMargin - PhoneSwitchCols
+	room := max(0, switchX-2-x)
+	ink := t.Color(ColorFg)
+	if b.disabled && !b.busy {
+		ink = t.Color(ColorMuted)
+	}
+	buf.WriteString(x, y, rendering.TruncateVisual(b.label, room, "…"), ink, fill, cell.AttrBold)
+	if lines == 2 {
+		buf.WriteString(x, y+1, rendering.TruncateVisual(b.cardText, room, "…"), t.Color(ColorMuted), fill, 0)
+		LeadTitle(buf, x, y, x+room)
+		LeadNote(buf, x, y+1, x+room)
+	}
+	PaintTouchSwitch(buf, switchX, originY+r.Y+(r.H-1)/2, b.checked, b.busy, b.disabled, t, fill)
+}
+
 func (b *ToggleButton) paintChip(buf *surface.CellBuffer, originX, originY int, r Rect, st ControlState) {
 	fg, bg, attr := b.tokens.Color(ColorMuted), b.tokens.Color(ColorPopupSubtleBg), cell.Attrs(0)
 	if b.checked {
@@ -243,8 +362,34 @@ func (b *ToggleButton) paintChip(buf *surface.CellBuffer, originX, originY int, 
 			fg = b.tokens.Color(ColorMuted)
 		}
 	}
+	if b.finger && r.H >= PhoneTargetRows {
+		b.paintTouchChip(buf, originX, originY, r)
+		return
+	}
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	buf.WriteString(originX+r.X+1, originY+r.Y, rendering.TruncateVisual(b.label, max(0, r.W-2), "…"), fg, bg, attr)
+}
+
+// paintTouchChip draws a filter for a finger: a quiet pill on the middle row
+// of its touch target while off, and an accent pill while on.
+func (b *ToggleButton) paintTouchChip(buf *surface.CellBuffer, originX, originY int, r Rect) {
+	t := b.tokens
+	behind := t.Color(ColorBg)
+	if b.surfaceSet {
+		behind = t.Color(b.surfaceRole)
+	}
+	fill, ink, attr := FilterSurface(t), t.Color(ColorFg), cell.Attrs(0)
+	if b.disabled {
+		ink = t.Color(ColorMuted)
+	}
+	pill := Rect{X: r.X, Y: r.Y + r.H/2, W: rendering.VisibleWidth(b.label) + 2, H: 1}
+	pill.X += r.W - pill.W // chips end on the owner's edge
+	if b.checked && !b.disabled {
+		fill = t.Color(ColorAccent)
+		ink, attr = cell.ContrastColor(fill), cell.AttrBold
+	}
+	PaintRoundedRect(buf, originX, originY, pill, fill, behind)
+	buf.WriteString(originX+pill.X+1, originY+pill.Y, b.label, ink, fill, attr)
 }
 
 func (b *ToggleButton) Handle(_ EventContext, evt Event) EventResult {

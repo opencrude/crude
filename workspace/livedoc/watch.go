@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 
@@ -15,19 +16,31 @@ import (
 )
 
 // One directory watcher follows atomic replacement as well as in-place writes.
-// Notifications are delivered by this worker, never from a document lock/actor.
 type documentWatch struct {
 	s          *Service
 	watcher    *fsnotify.Watcher
 	mu         sync.Mutex
-	pending    map[string]bool
 	wake       chan struct{}
 	stop, done chan struct{}
 	once       sync.Once
+	// inbox holds what the watcher reported until run takes it. A pump
+	// drains the watcher at once: fsnotify's Windows backend serves Add and
+	// Remove on the goroutine that delivers events, so a reader that waits
+	// for the service lock, which New holds while it adds watches, would
+	// stop every later Add for good.
+	inboxMu sync.Mutex
+	inbox   []watchReport
+	ready   chan struct{}
+}
+
+// watchReport is one event, or an overflow that loses events.
+type watchReport struct {
+	event    fsnotify.Event
+	overflow bool
 }
 
 func newDocumentWatch(s *Service) *documentWatch {
-	w := &documentWatch{s: s, pending: make(map[string]bool), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	w := &documentWatch{s: s, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), ready: make(chan struct{}, 1)}
 	go w.run()
 	return w
 }
@@ -50,6 +63,10 @@ func (w *documentWatch) add(dir string) error {
 		default:
 		}
 	}
+	return w.walkDirectories(dir, w.watcher.Add)
+}
+
+func (w *documentWatch) walkDirectories(dir string, visit func(string) error) error {
 	// Watch ancestors as well: ReadDirectoryChangesW reports a directory rename
 	// to its parent, not to a handle watching only the directory's contents.
 	// fsnotify owns registration identity and repeated Add is idempotent.
@@ -58,7 +75,7 @@ func (w *documentWatch) add(dir string) error {
 		root = filepath.Dir(dir)
 	}
 	for {
-		if err := w.watcher.Add(dir); err != nil {
+		if err := visit(dir); err != nil {
 			return err
 		}
 		parent := filepath.Dir(dir)
@@ -66,6 +83,30 @@ func (w *documentWatch) add(dir string) error {
 			return nil
 		}
 		dir = parent
+	}
+}
+
+// pruneLocked releases directories no retained document needs. The caller
+// holds the service lock, including across shared ancestor registration.
+func (w *documentWatch) pruneLocked() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.watcher == nil {
+		return
+	}
+	needed := make(map[string]bool)
+	for _, d := range w.s.docs {
+		if d.snapshot.Path != "" {
+			_ = w.walkDirectories(filepath.Dir(d.snapshot.Path), func(dir string) error {
+				needed[dir] = true
+				return nil
+			})
+		}
+	}
+	for _, dir := range w.watcher.WatchList() {
+		if !needed[dir] {
+			_ = w.watcher.Remove(dir)
+		}
 	}
 }
 
@@ -84,15 +125,6 @@ func (w *documentWatch) forget(path string) {
 	}
 }
 
-func (w *documentWatch) changed(id string) {
-	w.mu.Lock()
-	w.pending[id] = true
-	w.mu.Unlock()
-	select {
-	case w.wake <- struct{}{}:
-	default:
-	}
-}
 func (w *documentWatch) close() {
 	w.once.Do(func() {
 		close(w.stop)
@@ -106,58 +138,91 @@ func (w *documentWatch) close() {
 }
 func (w *documentWatch) run() {
 	defer close(w.done)
-	var events <-chan fsnotify.Event
-	var failures <-chan error
+	// An in-place save can notify twice: first O_TRUNC, then the write.
+	// Confirm only apparent whole-file erasures. The worker owns a single
+	// timer and rereads the file without sleeping under the document lock.
+	truncations := make(map[string]pendingTruncation)
+	var confirm <-chan time.Time
 	for {
 		select {
 		case <-w.stop:
 			return
+		case <-confirm:
+			confirm = w.confirmTruncations(truncations)
+		case <-w.ready:
+			w.inboxMu.Lock()
+			reports := w.inbox
+			w.inbox = nil
+			w.inboxMu.Unlock()
+			for _, report := range reports {
+				if report.overflow {
+					w.reconcileAll()
+					continue
+				}
+				event := report.event
+				if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename|fsnotify.Chmod) == 0 {
+					continue
+				}
+				path := filepath.Clean(event.Name)
+				if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
+					w.forget(path)
+				}
+				w.s.reconcilePath(path, truncations)
+			}
+			if confirm == nil && len(truncations) != 0 {
+				confirm = time.After(truncationWindow)
+			}
+		case <-w.wake:
+			w.mu.Lock()
+			if w.watcher != nil {
+				go w.pump(w.watcher)
+			}
+			w.mu.Unlock()
+		}
+	}
+}
+
+// pump moves every report of one watcher into the inbox without waiting
+// for the service. It ends when the watcher closes.
+func (w *documentWatch) pump(watcher *fsnotify.Watcher) {
+	events, failures := watcher.Events, watcher.Errors
+	for events != nil || failures != nil {
+		var report watchReport
+		select {
 		case event, ok := <-events:
 			if !ok {
 				events = nil
 				continue
 			}
-			if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename|fsnotify.Chmod) != 0 {
-				path := filepath.Clean(event.Name)
-				if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
-					w.forget(path)
-				}
-				w.s.reconcilePath(path)
-			}
+			report.event = event
 		case _, ok := <-failures:
 			if !ok {
 				failures = nil
 				continue
 			}
-			// Overflow means any retained disk preimage may have changed.
-			w.s.mu.Lock()
-			ids := make([]string, 0, len(w.s.docs))
-			for id := range w.s.docs {
-				ids = append(ids, id)
-			}
-			w.s.mu.Unlock()
-			for _, id := range ids {
-				w.s.reconcile(id)
-			}
-		case <-w.wake:
-			w.mu.Lock()
-			if w.watcher != nil {
-				events = w.watcher.Events
-				failures = w.watcher.Errors
-			}
-			pending := w.pending
-			w.pending = make(map[string]bool)
-			w.mu.Unlock()
-			w.s.mu.Lock()
-			bus := w.s.bus
-			closed := w.s.closed
-			w.s.mu.Unlock()
-			if bus != nil && !closed {
-				for id := range pending {
-					bus.Send(DocumentChangedMsg{ID: id})
-				}
-			}
+			report.overflow = true
 		}
+		w.inboxMu.Lock()
+		w.inbox = append(w.inbox, report)
+		w.inboxMu.Unlock()
+		select {
+		case w.ready <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// reconcileAll rereads every document after the watcher lost events.
+// Overflow means any retained disk preimage may have changed.
+func (w *documentWatch) reconcileAll() {
+	w.s.mu.Lock()
+	ids := make([]string, 0, len(w.s.docs))
+	for id := range w.s.docs {
+		ids = append(ids, id)
+	}
+	w.s.mu.Unlock()
+	for _, id := range ids {
+		w.s.reconcile(id)
 	}
 }
 
@@ -170,6 +235,49 @@ func (s *Service) reconcile(id string) {
 
 // reconcileLocked is shared by watcher ingress and checked file transactions.
 func (s *Service) reconcileLocked(id string) error {
+	return s.reconcileObservedLocked(id, nil)
+}
+
+// Limit confirmation to one presentation interval. Explicit disk barriers
+// and transactions always reconcile the bytes they read immediately.
+const truncationWindow = 16 * time.Millisecond
+
+type pendingTruncation struct {
+	doc  *liveDocument
+	path string
+	due  time.Time
+}
+
+// A rename or close can retire the file before this observation is due.
+// Never carry its notification to a new owner or read a replacement path.
+func (w *documentWatch) confirmTruncations(pending map[string]pendingTruncation) <-chan time.Time {
+	now := time.Now()
+	var next time.Time
+	for id, check := range pending {
+		if now.Before(check.due) {
+			if next.IsZero() || check.due.Before(next) {
+				next = check.due
+			}
+			continue
+		}
+		delete(pending, id)
+		w.s.mu.Lock()
+		current := !w.s.closed && w.s.docs[id] == check.doc && check.doc.snapshot.Path == check.path
+		if current {
+			_ = w.s.reconcileLocked(id)
+		}
+		w.s.mu.Unlock()
+		if current {
+			w.s.changed(id)
+		}
+	}
+	if next.IsZero() {
+		return nil
+	}
+	return time.After(time.Until(next))
+}
+
+func (s *Service) reconcileObservedLocked(id string, truncations map[string]pendingTruncation) error {
 	d := s.docs[id]
 	if d == nil || s.closed {
 		return nil
@@ -180,7 +288,8 @@ func (s *Service) reconcileLocked(id string) error {
 		return nil
 	}
 	original := d
-	d = stageDocument(d)
+	check := truncations[id]
+	delete(truncations, id)
 	if d.relocation != nil {
 		if err := s.recoverRelocationsLocked(); err != nil {
 			original.snapshot.Conflict = true
@@ -189,6 +298,14 @@ func (s *Service) reconcileLocked(id string) error {
 		return nil
 	}
 	disk, err := readLiveDocument(d.snapshot.Path)
+	if truncations != nil && err == nil && disk.Exists && len(disk.Text) == 0 && len(d.snapshot.Saved) > 0 && d.diskIntent == nil {
+		if check.doc != d || check.path != d.snapshot.Path {
+			check = pendingTruncation{doc: d, path: d.snapshot.Path, due: time.Now().Add(truncationWindow)}
+		}
+		truncations[id] = check
+		return nil
+	}
+	d = stageDocument(d)
 	if err != nil {
 		d.snapshot.Conflict = true
 		persistErr := s.persistDocument(d)
@@ -312,14 +429,17 @@ func (s *Service) ReconcileDisk(ctx context.Context, id string) error {
 	return ctx.Err()
 }
 
-func (s *Service) reconcilePath(path string) {
+func (s *Service) reconcilePath(path string, truncations map[string]pendingTruncation) {
 	s.mu.Lock()
 	var changed []string
 	for id, d := range s.docs {
 		// A directory event invalidates every retained descendant, not just a
 		// document whose exact path happens to equal the event's name.
 		if PathUnder(path, d.snapshot.Path) {
-			_ = s.reconcileLocked(id) // Failure is retained as a conflict fence.
+			_ = s.reconcileObservedLocked(id, truncations) // Failure is retained as a conflict fence.
+			if _, pending := truncations[id]; pending {
+				continue
+			}
 			changed = append(changed, id)
 		}
 	}

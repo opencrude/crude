@@ -44,19 +44,42 @@ func (webSearchTimeoutError) Unwrap() error { return context.DeadlineExceeded }
 // Snippet is empty when the protocol does not report an excerpt.
 type WebSearchSource struct{ URL, Title, Snippet string }
 
-// WebSearchSupport reads only the connection's protocol declaration. Support
-// does not prove that the account or a selected model can complete a search.
-func WebSearchSupport(connection Template) (supported, needsModel bool) {
-	id, _ := canonicalProtocolID(connection.APIStandard)
-	if protocol, ok := ProtocolByID(id); ok {
-		switch protocol.Info().WebSearch {
-		case WebSearchEndpoint:
-			return true, false
-		case WebSearchTool:
-			return true, true
+// WebSearchSupport reads the search capability of a saved account without
+// probing it. Support does not prove that a selected model can search.
+func WebSearchSupport(account Account) (supported, needsModel bool) {
+	if account.ID == "" || account.OAuth != nil || account.Connection.AuthType == AuthChatGPT {
+		return false, false
+	}
+	id, _ := canonicalProtocolID(account.Connection.APIStandard)
+	protocol, _ := ProtocolByID(id)
+	search := webSearchFor(account.SupportsOpenRouter(), protocol)
+	return search.kind != WebSearchNone, search.kind == WebSearchTool
+}
+
+type webSearchDefinition struct {
+	codec    WebSearchCodec
+	kind     WebSearchKind
+	path     string   // optional override resolved against the account's API base
+	protocol Protocol // alternate protocol for this request only
+}
+
+// webSearchFor is shared by the Settings picker, route saves, observations
+// and requests. A gateway capability does not enable generic Chat Completions.
+func webSearchFor(openRouter bool, protocol Protocol) webSearchDefinition {
+	if openRouter {
+		return webSearchDefinition{
+			codec: openRouterSearchCodec{}, kind: WebSearchTool, path: "responses", protocol: &OpenAIResponsesStandard{},
 		}
 	}
-	return false, false
+	if protocol == nil {
+		return webSearchDefinition{}
+	}
+	info := protocol.Info()
+	if codec, ok := protocol.(WebSearchCodec); ok &&
+		(info.WebSearch == WebSearchTool || (info.WebSearch == WebSearchEndpoint && info.WebSearchPath != "")) {
+		return webSearchDefinition{codec: codec, kind: info.WebSearch, path: info.WebSearchPath}
+	}
+	return webSearchDefinition{}
 }
 
 // WebSearchObservation describes the latest search outcome for an account and,
@@ -69,7 +92,14 @@ type WebSearchObservation struct {
 	At      time.Time
 }
 
-type webSearchObservationKey struct{ scope, account, model string }
+// A distinct, non-zero-sized token keeps observations separate after removal
+// and re-addition without retaining a slot or its credentials in the cache.
+type webSearchGeneration struct{ _ byte }
+
+type webSearchObservationKey struct {
+	scope, account, model string
+	generation            *webSearchGeneration
+}
 
 type webSearchRecord struct {
 	observation WebSearchObservation
@@ -85,13 +115,24 @@ type webSearchObservationStore struct {
 var webSearchObservations = webSearchObservationStore{}
 
 func (p *Provider) webSearchObservationKey(model string) webSearchObservationKey {
-	if protocol := p.Protocol(); protocol == nil || protocol.Info().WebSearch != WebSearchTool {
+	router := p.SupportsOpenRouter()
+	if webSearchFor(router, p.Protocol()).kind != WebSearchTool {
 		model = ""
 	}
 	p.authMu.RLock()
-	account := p.AccountID
+	key := webSearchObservationKey{account: p.AccountID, model: model}
+	if p.binding != nil {
+		key.generation = p.binding.slot.search
+	}
 	p.authMu.RUnlock()
-	return webSearchObservationKey{scope: p.ReplayScope(), account: account, model: model}
+	// A successful search on a different upstream route is not evidence that
+	// the newly permitted providers can search with this model.
+	if router {
+		key.scope = p.requestScope("web-search-v1", model)
+	} else {
+		key.scope = p.ReplayScope()
+	}
+	return key
 }
 
 // WebSearchObservation returns the last outcome in this process. Endpoint
@@ -165,17 +206,11 @@ func (p *Provider) SearchWeb(ctx context.Context, model, query string, limit int
 	if p == nil {
 		return nil, errWebSearchUnsupported
 	}
-	proto := p.Protocol()
-	if proto == nil {
+	search := webSearchFor(p.SupportsOpenRouter(), p.Protocol())
+	if search.kind == WebSearchNone {
 		return nil, errWebSearchUnsupported
 	}
-	info := proto.Info()
-	codec, ok := proto.(WebSearchCodec)
-	if !ok || (info.WebSearch != WebSearchEndpoint && info.WebSearch != WebSearchTool) ||
-		(info.WebSearch == WebSearchEndpoint && info.WebSearchPath == "") {
-		return nil, errWebSearchUnsupported
-	}
-	if info.WebSearch == WebSearchEndpoint {
+	if search.kind == WebSearchEndpoint {
 		model = ""
 	} else if len(model) > 1024 || strings.TrimSpace(model) != model || model == "" ||
 		!utf8.ValidString(model) || strings.ContainsFunc(model, unicode.IsControl) {
@@ -201,11 +236,21 @@ func (p *Provider) SearchWeb(ctx context.Context, model, query string, limit int
 	if err != nil {
 		return nil, errWebSearchConnection
 	}
-	defer c.hc.CloseIdleConnections()
+	defer c.CloseIdleConnections()
 	hc := *c.hc
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.hc = &hc
 	source := c.headerSource
+	base := c.base
+	if search.protocol != nil {
+		// The separate search API uses its own default headers, but respects
+		// the account's selected auth method and does not change its base.
+		source = p.headerSource(search.protocol, "")
+		base, err = resolveAPIBase(p.BaseURL, "")
+		if err != nil {
+			return nil, errWebSearchConnection
+		}
+	}
 	c.headerSource = func(ctx context.Context) (http.Header, error) {
 		if err := onceAuth(p); err != nil {
 			return nil, errWebSearchAuth
@@ -223,12 +268,16 @@ func (p *Provider) SearchWeb(ctx context.Context, model, query string, limit int
 		return headers, nil
 	}
 	var endpoint *url.URL
-	if info.WebSearch == WebSearchEndpoint {
-		endpoint = decisionURL(c.base, info.WebSearchPath)
+	if search.path != "" {
+		endpoint = decisionURL(base, search.path)
 	} else {
 		endpoint = c.chatURL(&ChatRequest{Model: model, Stream: false})
 	}
-	body, err := json.Marshal(codec.EncodeWebSearch(model, query, limit))
+	wire := search.codec.EncodeWebSearch(model, query, limit)
+	if err := p.applyOpenRouter(model, wire); err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(wire)
 	if err != nil {
 		return nil, webSearchError("Could not prepare the search request. Check the account in Settings.")
 	}
@@ -252,14 +301,14 @@ func (p *Provider) SearchWeb(ctx context.Context, model, query string, limit int
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		// Error bodies can echo the query or account secrets. Do not read them.
-		return nil, webSearchStatusError(resp.StatusCode, info.WebSearch == WebSearchTool)
+		return nil, webSearchStatusError(resp.StatusCode, search.kind == WebSearchTool)
 	}
 	reply, err := readBounded(resp.Body, c.dial.MaxResponseBytes)
 	if err != nil {
 		return nil, errWebSearchRead
 	}
-	sources, err = codec.DecodeWebSearch(reply, limit)
-	if info.WebSearch == WebSearchEndpoint && errors.Is(err, errWebSearchNoSources) {
+	sources, err = search.codec.DecodeWebSearch(reply, limit)
+	if search.kind == WebSearchEndpoint && errors.Is(err, errWebSearchNoSources) {
 		err = webSearchError("The account did not return usable search sources. Try a different account.")
 	}
 	return sources, err

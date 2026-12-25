@@ -93,7 +93,7 @@ func TestModelFileReloadsAfterAnExternalChangeAndKeepsItsView(t *testing.T) {
 	if got := scene.Camera(); got.Yaw != view.Yaw || got.Pitch != view.Pitch || got.Target != view.Target {
 		t.Fatalf("the reload changed the view: %+v -> %+v", view, got)
 	}
-	if status, _, _ := app.activeHeaderContext(); status != "" || !strings.Contains(scene.Status(), "square.gltf") {
+	if status, _, _ := app.activeHeaderContext(); status != "2 triangles" || app.Win.ActiveTab().DisplayTitle != "square.gltf" {
 		t.Fatalf("header = %q, scene = %q", status, scene.Status())
 	}
 

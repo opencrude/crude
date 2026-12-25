@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"sync"
@@ -14,13 +15,6 @@ import (
 	"crude/workspace/commandrun"
 )
 
-// defaultTerminalOutput bounds the output that Crude keeps for a terminal
-// when the agent gives no limit.
-const defaultTerminalOutput = 1 << 20
-
-// maxTerminals bounds the terminals that one process can hold open.
-const maxTerminals = 64
-
 // terminals runs the commands that agents start with terminal/create. A
 // command runs as an owned process tree, so killing it or closing the agent
 // also ends every process that it started.
@@ -28,23 +22,34 @@ type terminals struct {
 	mu   sync.Mutex
 	next int
 	all  map[acp.TerminalId]*terminal
+	// released keeps the output of terminals that the agent released until
+	// their session ends: an agent can name a terminal in a tool result
+	// after it released it, and the transcript keeps that output.
+	released map[acp.TerminalId]*terminal
 	// closed is set when the process closes: a command that starts after
 	// that is stopped at once.
 	closed bool
 }
 
-func newTerminals() *terminals { return &terminals{all: make(map[acp.TerminalId]*terminal)} }
+func newTerminals() *terminals {
+	return &terminals{all: make(map[acp.TerminalId]*terminal), released: make(map[acp.TerminalId]*terminal)}
+}
 
+// terminal keeps a command's whole output in a file of its own, not in
+// memory, until the agent releases the terminal. The agent's
+// outputByteLimit, when it gives one, is how much of the newest output
+// terminal/output returns; without one, it returns all of it.
 type terminal struct {
 	session acp.SessionId
 	stop    func() error
 	exited  chan struct{}
 
-	mu        sync.Mutex
-	output    []byte
-	limit     int
-	truncated bool
-	status    *acp.TerminalExitStatus
+	mu     sync.Mutex
+	file   *os.File
+	size   int64
+	limit  int64 // -1: no limit
+	status *acp.TerminalExitStatus
+	err    error
 }
 
 // create starts a command in dir. live reports whether the session is still
@@ -60,10 +65,6 @@ func (t *terminals) create(request acp.CreateTerminalRequest, dir string, live f
 		t.mu.Unlock()
 		return "", errors.New("the agent is closing")
 	}
-	if len(t.all) >= maxTerminals {
-		t.mu.Unlock()
-		return "", fmt.Errorf("the agent has %d open terminals; release one first", maxTerminals)
-	}
 	t.next++
 	id := acp.TerminalId(fmt.Sprintf("term-%d", t.next))
 	t.mu.Unlock()
@@ -74,8 +75,16 @@ func (t *terminals) create(request acp.CreateTerminalRequest, dir string, live f
 	for _, variable := range request.Env {
 		cmd.Env = append(cmd.Env, variable.Name+"="+variable.Value)
 	}
+	file, err := os.CreateTemp("", "crude-terminal-*.log")
+	if err != nil {
+		return "", err
+	}
+	// The file has no name once it is open: the output goes when the
+	// terminal does, also if Crude stops.
+	_ = os.Remove(file.Name())
 	read, write, err := os.Pipe()
 	if err != nil {
+		_ = file.Close()
 		return "", err
 	}
 	cmd.Stdout, cmd.Stderr = write, write
@@ -83,13 +92,14 @@ func (t *terminals) create(request acp.CreateTerminalRequest, dir string, live f
 	_ = write.Close()
 	if err != nil {
 		_ = read.Close()
+		_ = file.Close()
 		return "", err
 	}
-	limit := defaultTerminalOutput
+	limit := int64(-1)
 	if request.OutputByteLimit != nil {
-		limit = int(min(*request.OutputByteLimit, 64<<20))
+		limit = int64(min(*request.OutputByteLimit, uint64(1<<62)))
 	}
-	term := &terminal{session: request.SessionId, stop: stop, exited: make(chan struct{}), limit: limit}
+	term := &terminal{session: request.SessionId, stop: stop, exited: make(chan struct{}), file: file, limit: limit}
 	copied := make(chan struct{})
 	go func() {
 		defer close(copied)
@@ -122,17 +132,30 @@ func (t *terminals) get(session acp.SessionId, id acp.TerminalId) (*terminal, er
 	return term, nil
 }
 
+// output returns the output of a terminal of a session, also of one that
+// the agent released, for the transcript.
+func (t *terminals) output(session acp.SessionId, id acp.TerminalId) (*terminal, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	term, ok := t.all[id]
+	if !ok {
+		term, ok = t.released[id]
+	}
+	return term, ok && term.session == session
+}
+
 func (t *terminals) release(session acp.SessionId, id acp.TerminalId) error {
 	t.mu.Lock()
 	term, ok := t.all[id]
 	if ok && term.session == session {
 		delete(t.all, id)
+		t.released[id] = term
 	}
 	t.mu.Unlock()
 	if !ok || term.session != session {
 		return acp.NewResourceNotFound(string(id))
 	}
-	term.kill()
+	term.stopCommand()
 	return nil
 }
 
@@ -143,6 +166,12 @@ func (t *terminals) releaseSession(session acp.SessionId) {
 		if term.session == session {
 			ended = append(ended, term)
 			delete(t.all, id)
+		}
+	}
+	for id, term := range t.released {
+		if term.session == session {
+			ended = append(ended, term)
+			delete(t.released, id)
 		}
 	}
 	t.mu.Unlock()
@@ -156,27 +185,28 @@ func (t *terminals) closeAll() {
 	t.closed = true
 	all := t.all
 	t.all = make(map[acp.TerminalId]*terminal)
+	maps.Copy(all, t.released)
+	t.released = make(map[acp.TerminalId]*terminal)
 	t.mu.Unlock()
 	for _, term := range all {
 		term.kill()
 	}
 }
 
-// Write keeps the newest output within the limit. Truncation drops the
-// oldest bytes and never cuts a character, as the protocol asks.
+// Write adds output to the terminal's file.
 func (t *terminal) Write(data []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.output = append(t.output, data...)
-	if excess := len(t.output) - t.limit; excess > 0 {
-		cut := excess
-		for cut < len(t.output) && !utf8.RuneStart(t.output[cut]) {
-			cut++
-		}
-		t.output = append(t.output[:0:0], t.output[cut:]...)
-		t.truncated = true
+	if t.file == nil {
+		return len(data), nil
 	}
-	return len(data), nil
+	n, err := t.file.WriteAt(data, t.size)
+	t.size += int64(n)
+	if err != nil && t.err == nil {
+		t.err = err
+	}
+	// A full disk ends the copy; the command keeps running.
+	return n, err
 }
 
 func (t *terminal) finish(cmd *exec.Cmd, err error) {
@@ -198,6 +228,9 @@ func (t *terminal) finish(cmd *exec.Cmd, err error) {
 	close(t.exited)
 }
 
+// snapshot returns the output: all of it, or the newest bytes within the
+// agent's limit. Truncation drops the oldest bytes and never cuts a
+// character, as the protocol asks.
 func (t *terminal) snapshot() (string, bool, *acp.TerminalExitStatus) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -206,14 +239,47 @@ func (t *terminal) snapshot() (string, bool, *acp.TerminalExitStatus) {
 		copied := *t.status
 		status = &copied
 	}
-	return string(t.output), t.truncated, status
+	if t.file == nil {
+		return "", false, status
+	}
+	start := int64(0)
+	if t.limit >= 0 && t.size > t.limit {
+		start = t.size - t.limit
+	}
+	data := make([]byte, t.size-start)
+	n, _ := t.file.ReadAt(data, start)
+	data = data[:n]
+	truncated := start > 0
+	if truncated {
+		cut := 0
+		for cut < len(data) && !utf8.RuneStart(data[cut]) {
+			cut++
+		}
+		data = data[cut:]
+	}
+	return string(data), truncated, status
 }
 
-func (t *terminal) kill() {
+// stopCommand ends the command and keeps its output.
+func (t *terminal) stopCommand() {
 	select {
 	case <-t.exited:
-		return
 	default:
+		_ = t.stop()
 	}
-	_ = t.stop()
+}
+
+// kill ends the command and drops its output.
+func (t *terminal) kill() {
+	t.stopCommand()
+	go func() {
+		// The copy ends when the command's processes end.
+		<-t.exited
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.file != nil {
+			_ = t.file.Close()
+			t.file = nil
+		}
+	}()
 }

@@ -22,8 +22,7 @@ func TestTerminalAppliedSubscriptionWithholdsAckAndEndsRejectedOwner(t *testing.
 			serverMux := corewire.NewMux(b, corewire.CarrierLocal, false)
 			defer clientMux.Close()
 			defer serverMux.Close()
-			c := &Client{carrier: clientMux, ready: make(chan struct{}), done: make(chan struct{})}
-			close(c.ready)
+			c := &Client{carrier: clientMux, done: make(chan struct{})}
 			ctx, cancel := context.WithCancel(t.Context())
 			entered, applied := make(chan struct{}), make(chan error, 1)
 			sub := c.SubscribeTerminalApplied(ctx, "workspace", "terminal", func(_ terminalruntime.Projection, err error) error {

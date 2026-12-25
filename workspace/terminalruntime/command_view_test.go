@@ -36,6 +36,38 @@ func (s *commandViewSource) ReadAsyncLog(commandrun.Ref, string, int, int, bool)
 	return commandrun.OutputPage{}, errors.New("test source has no logs")
 }
 
+func TestCommandViewDetachRetiresOnlyDrainedFence(t *testing.T) {
+	service, _ := testTerminalService(t)
+	source := &commandViewSource{info: commandrun.Info{Handle: "build", Command: "build", PID: 3, StartedAt: time.Now()}}
+	owner := Controller{"window", 1}
+	open := func(ctx context.Context) (Info, error) {
+		return service.OpenCommandView(ctx, owner, source, source.info.Ref(), 60, 12)
+	}
+	old, cancel := context.WithCancel(t.Context())
+	first := service.BeginDetach(owner)
+	cancel()
+	second := service.BeginDetach(owner)
+	first()
+	if _, err := open(t.Context()); err == nil {
+		t.Fatal("an old release cleared the new detach fence")
+	}
+	second()
+	if len(service.detached) != 0 {
+		t.Fatal("drained attachment still retained")
+	}
+	if _, err := open(old); !errors.Is(err, context.Canceled) {
+		t.Fatalf("old private open crossed detach: %v", err)
+	}
+	info, err := open(t.Context())
+	if err != nil {
+		t.Fatalf("reattached viewer rejected: %v", err)
+	}
+	service.Detach(owner)
+	if _, err := service.Rows(info.ID, terminalvt.RowRequest{Start: -1}); err == nil {
+		t.Fatal("detach left the private viewer readable")
+	}
+}
+
 func TestCommandViewSourceRemovalKeepsAlreadyDisplayedOutput(t *testing.T) {
 	service, _ := testTerminalService(t)
 	source := &commandViewSource{

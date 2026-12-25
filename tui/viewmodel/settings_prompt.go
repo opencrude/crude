@@ -91,10 +91,9 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		spec.Detail = msg.Label + " Your other settings are already saved."
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: spec.Title, ActionID: ui.ConfirmActionDiscard}, {Label: "Keep editing", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRemoveCapability:
-		spec.Title, spec.Question = "Remove capability", "Remove this registration or selected binding?"
-		spec.Detail = "Authored files, other workspaces and completed effects are not deleted. " + msg.Label
+		spec.Title, spec.Question, spec.Detail = msg.Title, msg.Question, msg.Detail
 		spec.Severity = ui.ConfirmPromptDanger
-		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove", ActionID: ui.ConfirmActionYes}, {Label: "Keep", ActionID: ui.ConfirmActionCancel}}
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: msg.Confirm, ActionID: ui.ConfirmActionYes}, {Label: "Keep", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRemoveSearchMethod:
 		spec.Title, spec.Question = "Remove search method", "Remove this search method?"
 		spec.Detail = fmt.Sprintf("Crude stops sending web searches to %s. The account does not change.", msg.Label)
@@ -191,9 +190,7 @@ func (m *App) activateSettingsPrompt(choice int) tea.Cmd {
 		}
 		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.discard.confirm", Payload: state.request})
 	case settingsui.PromptRemoveCapability:
-		if state.request.CapabilityAction != nil {
-			result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.capability.confirm-remove", Payload: *state.request.CapabilityAction})
-		}
+		result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.capability.confirm-remove", Payload: state.request.CapabilityActions})
 	case settingsui.PromptRemoveSearchMethod:
 		if state.request.CapabilityAction != nil {
 			result = body.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.capability.confirm-remove-route", Payload: *state.request.CapabilityAction})

@@ -17,7 +17,6 @@ func TestPlanningAdaptersReplaceCleanGoalAndPreserveHistory(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			s := newTestSessionForPlan(t)
-			defer s.Close()
 			params := func(goal, text string) map[string]any {
 				if native {
 					return map[string]any{"objective": goal, "plan": []any{map[string]any{"step": text, "status": "in_progress"}}}
@@ -80,10 +79,7 @@ func TestPlanningAdaptersReplaceCleanGoalAndPreserveHistory(t *testing.T) {
 func newTestSessionForPlan(t *testing.T) *Session {
 	t.Helper()
 	sm := NewSessionManager()
-	info, err := sm.NewSession(testConfig(), t.TempDir())
-	if err != nil {
-		t.Fatalf("NewSession failed: %v", err)
-	}
+	info := managedSession(t, sm, testConfig(), t.TempDir())
 	sender := newMockEventSender()
 	info.Session.sender = sender
 	return info.Session

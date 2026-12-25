@@ -37,6 +37,7 @@ import (
 	"crude/tui/dataupdate"
 	"crude/tui/desktopnotify"
 	"crude/tui/fileicons"
+	"crude/tui/hostterm"
 	"crude/tui/imagepreview"
 	"crude/tui/pdfdoc"
 	startuptui "crude/tui/startup"
@@ -497,7 +498,11 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	}
 	selectedRoot, ws, startupIssues, err := attachStartupSelection(ctx, root, flags.CoreHandover != "", entry, selection,
 		func(ctx context.Context, initial coreprotocol.StartupSnapshot) (startuptui.Selection, error) {
-			selected, err := startuptui.Run(ctx, navigation, initial, pageOptions...)
+			var viewer *hostterm.Terminal
+			if flags.webShell != nil {
+				viewer = flags.webShell.terminal
+			}
+			selected, err := startuptui.Run(ctx, navigation, initial, viewer)
 			if err == nil && selected.Root != "" && selected.Root != initial.Root {
 				resumeID = ""
 			}

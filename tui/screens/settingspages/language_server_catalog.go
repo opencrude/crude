@@ -4,7 +4,6 @@ import (
 	"crude/text/textsearch"
 	"reflect"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -33,9 +32,10 @@ type lspCatalog struct {
 	ui.Base
 	owner         *WorkspaceSettingsSurface
 	filter        *lspCatalogFilter
-	project       *lspToolFilter
-	installed     *lspToolFilter
-	all           *lspToolFilter
+	scope         *scopeStrip // This project, Installed or All
+	project       *scopeFilter
+	installed     *scopeFilter
+	all           *scopeFilter
 	rule          *ui.ProgressRule
 	table         *ui.Table
 	listScroll    *ui.ScrollbarControl
@@ -70,7 +70,7 @@ func (f *lspCatalogFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRes
 			if evt.Key.Mod.Contains(tea.ModShift) {
 				f.owner.owner.focusBeforeContent()
 			} else {
-				f.owner.focusScope()
+				f.owner.scope.focus()
 			}
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 		}
@@ -86,72 +86,11 @@ func (f *lspCatalogFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRes
 	return result
 }
 
-// lspToolFilter is one segment of the This project / Installed / All scope.
-// The three segments are one keyboard stop: Tab enters the chosen segment,
-// Left/Right choose the neighbouring scope (the ends hold), Up returns to the
-// search and Down or Tab continues to the table.
-type lspToolFilter struct {
-	*ui.ToggleButton
-	owner *lspCatalog
-}
-
-func (f *lspToolFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	c := f.owner
-	if evt.IsKey() {
-		scopes := c.scopes()
-		index := slices.Index(scopes, f)
-		switch evt.Key.Code {
-		case tea.KeyTab:
-			if evt.Key.Mod.Contains(tea.ModShift) {
-				c.owner.focusID(c.filter.ID())
-			} else {
-				c.owner.focusID(c.table.ID())
-			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-		case tea.KeyUp:
-			c.owner.focusID(c.filter.ID())
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-		case tea.KeyDown:
-			c.owner.focusID(c.table.ID())
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
-		case tea.KeyLeft, tea.KeyRight:
-			next := index - 1
-			if evt.Key.Code == tea.KeyRight {
-				next = index + 1
-			}
-			if next < 0 || next >= len(scopes) {
-				return ui.EventResult{Handled: true}
-			}
-			c.setScope(scopes[next])
-			c.owner.focusID(scopes[next].ID())
-			return c.changed()
-		}
-	}
-	return f.ToggleButton.Handle(ctx, evt)
-}
-
-func (c *lspCatalog) scopes() []*lspToolFilter {
-	return []*lspToolFilter{c.project, c.installed, c.all}
-}
-
 // setScope makes one segment the page's scope.
-func (c *lspCatalog) setScope(scope *lspToolFilter) {
+func (c *lspCatalog) setScope(scope *scopeFilter) {
 	c.filterTouched = true
-	for _, candidate := range c.scopes() {
-		candidate.SetChecked(candidate == scope)
-	}
+	c.scope.check(scope)
 	c.refreshRows()
-}
-
-// focusScope focuses the chosen segment, so the scope is one keyboard stop.
-func (c *lspCatalog) focusScope() {
-	for _, scope := range c.scopes() {
-		if scope.Checked() {
-			c.owner.focusID(scope.ID())
-			return
-		}
-	}
-	c.owner.focusID(c.all.ID())
 }
 
 func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
@@ -161,12 +100,13 @@ func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	c.filter.SetPlaceholder("Search language tools")
 	c.filter.SetPrompt(ui.SearchGlyphEnd(t))
 	c.filter.SetPromptPlacement(ui.PromptEnd)
-	c.project = &lspToolFilter{ToggleButton: ui.NewToggleButton(owner.controlID("settings/language-tools/project"), "This project", "lsp.filter-project", t), owner: c}
-	c.installed = &lspToolFilter{ToggleButton: ui.NewToggleButton(owner.controlID("settings/language-servers/installed"), "Installed", "lsp.filter-installed", t), owner: c}
-	c.all = &lspToolFilter{ToggleButton: ui.NewToggleButton(owner.controlID("settings/language-tools/all"), "All", "lsp.filter-all", t), owner: c}
-	c.project.SetChip(true)
-	c.installed.SetChip(true)
-	c.all.SetChip(true)
+	c.scope = &scopeStrip{page: owner,
+		choose: func(scope *scopeFilter) ui.EventResult { c.setScope(scope); return c.changed() },
+		search: func() ui.ComponentID { return c.filter.ID() },
+		rows:   func() ui.ComponentID { return c.table.ID() }}
+	c.project = c.scope.add("settings/language-tools/project", "This project", "lsp.filter-project")
+	c.installed = c.scope.add("settings/language-servers/installed", "Installed", "lsp.filter-installed")
+	c.all = c.scope.add("settings/language-tools/all", "All", "lsp.filter-all")
 	c.all.SetChecked(true)
 	c.rule = ui.NewProgressRule(owner.controlID("settings/language-tools/progress"), t)
 	c.rule.SetSurfaceBackground(pageSurface)
@@ -187,7 +127,7 @@ func newLSPCatalog(owner *WorkspaceSettingsSurface) *lspCatalog {
 	c.bar.SetWrap(true)
 	c.bar.SetExitActions("lsp.bar.forward", "lsp.bar.backward")
 	c.bar.SetCancelAction("lsp.cancel")
-	onPage(c.project, c.installed, c.all, c.table, c.bar)
+	onPage(c.table, c.bar)
 	return c
 }
 
@@ -219,9 +159,7 @@ func (c *lspCatalog) syncModel() {
 		}
 	}
 	if !c.filterTouched && c.model().codeTools.loaded && c.model().codeTools.inventory.Project.State == insight.AssemblyReady {
-		c.project.SetChecked(true)
-		c.installed.SetChecked(false)
-		c.all.SetChecked(false)
+		c.scope.check(c.project)
 	}
 	c.refreshRows()
 	if c.detail != nil && c.detail.managed != nil && c.model().codeTools.detail != "" {
@@ -430,10 +368,13 @@ func (c *lspCatalog) rebuildBar() {
 	for i := range buttons {
 		buttons[i].ID = ui.NewID(c.bar.ID(), buttons[i].Action)
 	}
-	c.bar.SetButtons(buttons...)
+	c.bar.SetButtons(c.owner.listCommands(buttons)...)
 }
 
 func (c *lspCatalog) shortListActions() bool {
+	if c.owner.finger {
+		return false // one command, with its whole name
+	}
 	w := c.Bounds().W
 	return w > 0 && w < 48
 }
@@ -761,7 +702,7 @@ func (c *lspCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.EventR
 	}
 	switch action.ID {
 	case "lsp.filter-project", "lsp.filter-installed", "lsp.filter-all":
-		scope := map[string]*lspToolFilter{"lsp.filter-project": c.project, "lsp.filter-installed": c.installed, "lsp.filter-all": c.all}[action.ID]
+		scope := map[string]*scopeFilter{"lsp.filter-project": c.project, "lsp.filter-installed": c.installed, "lsp.filter-all": c.all}[action.ID]
 		c.setScope(scope)
 		c.owner.focusID(scope.ID())
 		return c.changed()
@@ -902,18 +843,21 @@ func (c *lspCatalog) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	shortActions := c.shortListActions()
 	c.SetBounds(r)
+	c.status = ui.Rect{}
 	if r.Empty() {
 		for _, child := range []ui.Component{c.filter, c.project, c.installed, c.all, c.rule, c.table, c.listScroll, c.form, c.formScroll, c.bar} {
 			child.Layout(ctx, ui.Rect{})
 		}
 		return
 	}
+	if c.owner.finger {
+		c.layoutPhone(ctx, r)
+		return
+	}
 	w, h := r.W, r.H
 	if c.draft != nil || c.detail != nil || c.model().codeTools.preview != nil {
 		c.filter.Layout(ctx, ui.Rect{})
-		c.project.Layout(ctx, ui.Rect{})
-		c.installed.Layout(ctx, ui.Rect{})
-		c.all.Layout(ctx, ui.Rect{})
+		c.scope.hide(ctx)
 		c.rule.Layout(ctx, ui.Rect{})
 		c.table.Layout(ctx, ui.Rect{})
 		c.listScroll.Layout(ctx, ui.Rect{})
@@ -933,26 +877,7 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	c.formScroll.Layout(ctx, ui.Rect{})
 	// One toolbar like the other collections: the search first, then the
 	// scope segments on the same row. Narrow panes wrap the scope below.
-	scopeW := 0
-	for _, scope := range c.scopes() {
-		scopeW += scope.Measure(ctx, ui.Loose(w, 1)).W
-	}
-	row := 0
-	x := 0
-	if w-scopeW-2 >= 28 {
-		searchW := w - scopeW - 2
-		c.filter.Layout(ctx, ui.Rect{W: searchW, H: 1})
-		x = searchW + 2
-	} else {
-		c.filter.Layout(ctx, ui.Rect{W: w, H: 1})
-		row++
-	}
-	for _, scope := range c.scopes() {
-		scopeW := min(max(0, w-x), scope.Measure(ctx, ui.Loose(w, 1)).W)
-		scope.Layout(ctx, ui.Rect{X: x, Y: row, W: scopeW, H: 1})
-		x += scopeW
-	}
-	row++
+	row := c.scope.toolbar(ctx, c.filter, w)
 	// The rule separates the toolbar from the tools and moves while Crude
 	// reads them.
 	c.rule.SetActive(c.loading())
@@ -972,16 +897,22 @@ func (c *lspCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		gap = 1
 	}
 	c.table.SetColumnGap(gap)
-	statusY := max(0, h-actionRows-1)
-	c.status = ui.Rect{Y: statusY, W: w, H: 1}
-	tableH := max(1, h-actionRows-1-tableY)
+	tableBottom := h - actionRows
+	if actionRows > 0 {
+		tableBottom -= footerGap
+	}
+	if text, _ := c.collectionStatus(); text != "" && tableBottom > tableY {
+		tableBottom--
+		c.status = ui.Rect{Y: tableBottom, W: w, H: 1}
+	}
+	tableH := max(0, tableBottom-tableY)
 	// The table spans the toolbar's width unless it needs the scrollbar.
 	tableW := w
 	if c.listScroll.NeededForViewport(tableH - 1) {
 		tableW = max(1, w-2)
 	}
 	c.table.Layout(ctx, ui.Rect{Y: tableY, W: tableW, H: tableH})
-	c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: tableY + 1, W: ui.ScrollbarWidth, H: max(1, tableH-1)})
+	c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: tableY + 1, W: ui.ScrollbarWidth, H: max(0, tableH-1)})
 	if !c.listScroll.Needed() {
 		c.listScroll.Layout(ctx, ui.Rect{})
 	}
@@ -1008,12 +939,12 @@ func (c *lspCatalog) columns(compact bool) []ui.TableColumn {
 
 func (c *lspCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	r := c.Bounds()
-	if r.Empty() {
+	if r.Empty() || c.inDetail() {
 		return
 	}
 	tokens := c.owner.tokens
 	bg := tokens.Color(pageSurface)
-	if c.draft == nil && c.detail == nil && len(c.table.Rows()) == 0 {
+	if len(c.table.Rows()) == 0 {
 		message := "Clear the search, or add a server for another language."
 		if c.installed.Checked() {
 			message = "Crude found no matching installed tools. Clear Installed to see all tools."
@@ -1023,17 +954,26 @@ func (c *lspCatalog) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContex
 				message = "Crude has not finished checking this project. Choose Refresh."
 			}
 		}
-		c.owner.paintEmptyState(buf, ox+r.X, oy+r.Y+c.table.Bounds().Y+1, r.W, "No matching tools", message, bg)
+		table := c.table.Bounds()
+		c.owner.paintEmptyState(buf, ox+r.X+table.X, oy+r.Y+table.Y+1, table.W, table.H-1, "No matching tools", message, bg)
 	}
-	statusY, statusW := c.status.Y, c.status.W
-	if c.notice != "" && c.draft == nil {
-		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(c.notice, statusW, "…"), tokens.Color(ui.ColorError), bg, 0)
-	} else if notice := c.model().codeTools.notice; notice != "" && c.draft == nil && c.detail == nil {
-		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(notice, statusW, "…"), tokens.Color(ui.ColorMuted), bg, 0)
-	} else if inventory := c.model().codeTools.inventory; len(inventory.Tools) > 0 && c.draft == nil && c.detail == nil {
-		text := "Crude tools use " + codeToolSize(inventory.TotalBytes) + "."
-		buf.WriteString(ox+r.X, oy+r.Y+statusY, rendering.TruncateVisual(text, statusW, "…"), tokens.Color(ui.ColorMuted), bg, 0)
+	if !c.status.Empty() {
+		text, ink := c.collectionStatus()
+		buf.WriteString(ox+r.X, oy+r.Y+c.status.Y, rendering.TruncateVisual(text, c.status.W, "…"), tokens.Color(ink), bg, 0)
 	}
+}
+
+func (c *lspCatalog) collectionStatus() (string, ui.SemanticColor) {
+	if c.notice != "" {
+		return c.notice, ui.ColorError
+	}
+	if notice := c.model().codeTools.notice; notice != "" {
+		return notice, ui.ColorMuted
+	}
+	if inventory := c.model().codeTools.inventory; len(inventory.Tools) > 0 {
+		return "Crude tools use " + codeToolSize(inventory.TotalBytes) + ".", ui.ColorMuted
+	}
+	return "", ui.ColorMuted
 }
 
 func (c *lspCatalog) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
@@ -1049,7 +989,7 @@ func (c *lspCatalog) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		if c.bar.Empty() {
 			c.owner.focusID(c.form.ID())
 		} else if evt.Key.Mod.Contains(tea.ModShift) && !c.inDetail() {
-			c.focusScope()
+			c.scope.focus()
 		} else {
 			c.owner.focusID(c.bar.ID())
 		}
@@ -1064,9 +1004,7 @@ func (c *lspCatalog) Semantics() ui.Semantics {
 
 func (c *lspCatalog) SetTokens(tokens *ui.TokenSet) {
 	c.filter.SetTokens(tokens)
-	c.project.SetTokens(tokens)
-	c.installed.SetTokens(tokens)
-	c.all.SetTokens(tokens)
+	c.scope.setTokens(tokens)
 	c.rule.SetTokens(tokens)
 	c.table.SetTokens(tokens)
 	c.listScroll.SetTokens(tokens)

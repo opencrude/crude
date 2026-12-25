@@ -50,7 +50,7 @@ func TestLauncherShowsSessionStartUntilItSettles(t *testing.T) {
 	app.sessions.noteSessionRequested()
 	app.paintShellFrame()
 	text = bufferPlain(app.mainSurf.Buffer())
-	if !strings.Contains(text, "Starting session") || !strings.Contains(text, "Please wait") || strings.Contains(text, "enter \u21b5") && strings.Count(text, "enter \u21b5") > 1 {
+	if !strings.Contains(text, "Starting session") || !strings.Contains(text, "Please wait") || strings.Contains(text, "New Session") {
 		t.Fatalf("pending launcher does not show progress:\n%s", text)
 	}
 	if cmd := app.remoteSessionCommand(""); cmd != nil {
@@ -89,17 +89,18 @@ func TestLauncherShowsSessionRequestQueuedBehindErrand(t *testing.T) {
 // Away from the launcher, a session that takes longer than a second tells the
 // user to wait, once.
 func TestSlowSessionStartNoticeOutsideLauncher(t *testing.T) {
-	app := newFullTestApp(t)
-	app.width, app.height = 120, 30
-	app.AddOrchestrator("first")
+	app := askCrudeApp(t, 120, 30, map[string]string{"notes.txt": "blue widget"})
+	openEditorTabs(t, app, "notes.txt")
+	app.EditorState.Editor.SetSelection(0, 0, 0, 11)
 	app.paintShellFrame()
 	if app.launcherHostVisible() {
-		t.Fatal("precondition: an agent pane is visible")
+		t.Fatal("precondition: the editor is visible")
 	}
-	app.sessions.lifecyclePending = true
-	app.sessions.lifecycleSequence++
-	app.sessions.noteSessionRequested()
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	start := app.sessions.requestedAt
+	if start.IsZero() || cmd == nil || !app.userSessionStarting() {
+		t.Fatal("Ask Crude did not start tracking the requested chat")
+	}
 	app.noticeSlowSessionStart(start.Add(500 * 1e6))
 	if strings.Contains(notices(app), "Starting the session") {
 		t.Fatal("a fast start was announced")
@@ -108,6 +109,10 @@ func TestSlowSessionStartNoticeOutsideLauncher(t *testing.T) {
 	app.noticeSlowSessionStart(start.Add(2500 * 1e6))
 	if got := strings.Count(notices(app), "Starting the session…"); got != 1 || strings.Contains(notices(app), "Please wait") {
 		t.Fatalf("slow start notices = %d, want 1: %q", got, notices(app))
+	}
+	runAppCommand(t, app, cmd)
+	if app.userSessionStarting() || !app.sessions.requestedAt.IsZero() || askComposerRef(t, app).Content != "blue widget" {
+		t.Fatal("the slow start did not settle with the selected text")
 	}
 }
 

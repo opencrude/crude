@@ -27,7 +27,8 @@ type ComposeParams struct {
 	PadLR         int
 	Theme         *theme.Theme
 	NestingLevel  int
-	MainSBVisible bool // reserve external main gutter column (contentH > viewportH)
+	MainSBVisible bool // the content is taller than the view, so its scrollbar shows
+	SBInMargin    bool // the scrollbar stands in the side margin and takes no column of the rows
 	PaneLineMap   []chatprojection.PaneLineInfo
 	PaneGutters   map[string]PaneGutterState
 }
@@ -45,7 +46,7 @@ func buildComposeCtx(p ComposeParams) composeCtx {
 	nestingLevel := max(0, p.NestingLevel)
 
 	mainGutter := 0
-	if p.MainSBVisible && innerW > 0 {
+	if p.MainSBVisible && !p.SBInMargin && innerW > 0 {
 		mainGutter = ui.ScrollbarWidth
 	}
 	paneSBW := 0

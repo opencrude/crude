@@ -16,8 +16,6 @@ import (
 	"crude/core/coreclient"
 	"crude/core/shellport"
 	"crude/internal/metrics"
-	"crude/tui/ui"
-	"crude/tui/wm"
 	"crude/types/statuscenter"
 	"crude/types/usertext"
 	"crude/workspace"
@@ -62,9 +60,6 @@ type inputAdmissionMsg struct {
 	referenceLabels []string
 	references      []sessiondb.Reference
 	result          session.InputAdmissionResult
-	composerWindow  *wm.FloatingWindow
-	draftEditor     *ui.TextArea
-	draftState      ui.TextAreaState
 	submitted       time.Time
 	skipHistory     bool
 }
@@ -124,54 +119,6 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 	}
 }
 
-func (m *App) submitComposerInput(sessionID, text string) tea.Cmd {
-	screen := m.sessionComposer()
-	window := m.overlayHost.Window(ui.OverlayComposer)
-	if screen == nil || window == nil {
-		return nil
-	}
-	var editor *ui.TextArea
-	for _, child := range screen.Children() {
-		if provider, ok := child.(ui.TextEditorProvider); ok {
-			editor, _ = provider.TextEditor().(*ui.TextArea)
-			break
-		}
-	}
-	if editor == nil {
-		return nil
-	}
-	command := m.submitTextEditorInput(sessionID, provider.PlainInput(text), editor)
-	if command == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		message := command()
-		if admission, ok := message.(inputAdmissionMsg); ok {
-			admission.composerWindow = window
-			return admission
-		}
-		return message
-	}
-}
-
-// submitTextEditorInput gives auxiliary editors the same admission owner as the
-// main composer. Only an unchanged submitted draft is consumed on acceptance.
-func (m *App) submitTextEditorInput(agentID string, input provider.UserInput, editor *ui.TextArea) tea.Cmd {
-	state := editor.EditState()
-	command := m.submitPreparedInput(agentID, input, 0)
-	if command == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		message := command()
-		if admission, ok := message.(inputAdmissionMsg); ok {
-			admission.draftEditor, admission.draftState = editor, state
-			return admission
-		}
-		return message
-	}
-}
-
 // inputAdmissionPending reports a submission from this shell that the core
 // has not yet acknowledged for agentID.
 func (c *composerFeature) inputAdmissionPending(agentID string) bool {
@@ -187,7 +134,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 	if !msg.submitted.IsZero() {
 		promptAdmission.Since(msg.submitted)
 	}
-	if msg.composerWindow == nil && msg.draftRevision != 0 {
+	if msg.draftRevision != 0 {
 		m.composer.input.ClearSending(msg.draftRevision)
 	}
 	if _, pending := m.composer.admissions[msg.intent]; !pending || msg.intent == nil {
@@ -216,15 +163,9 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 			return nil
 		}
 		m.syncAgentMessages(msg.agentID, true)
-		if msg.draftEditor == nil && msg.composerWindow == nil && m.ActiveSession == msg.session && m.AgentView.ActiveID() == msg.agentID &&
+		if m.ActiveSession == msg.session && m.AgentView.ActiveID() == msg.agentID &&
 			m.composer.input.DraftEpoch() == msg.draftEpoch && m.composer.input.ClearInputAtRevision(msg.draftRevision) {
 			m.persistComposerDraftIfChanged()
-		}
-		if msg.draftEditor != nil && msg.draftEditor.EditState() == msg.draftState {
-			msg.draftEditor.Clear()
-			if msg.composerWindow != nil && m.overlayHost.Window(ui.OverlayComposer) == msg.composerWindow {
-				m.overlayHost.Close(ui.OverlayComposer)
-			}
 		}
 		var historyCmd tea.Cmd
 		if !msg.skipHistory && msg.session.RetainPrompts() {
@@ -380,7 +321,9 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 	}
 	for _, id := range change.ChangedAgents {
 		m.ensureAgentProjection(id)
-		m.syncAgentMessages(id, change.Effects.Done != nil || change.Effects.Error != nil)
+		// Finishing a turn changes the text, not the reader's choice to
+		// follow it. The pane already follows new rows when at the bottom.
+		m.syncAgentMessages(id, false)
 	}
 	m.applyAgentEffects(change.AgentID, change.Effects)
 	if change.ChildCompleted {
@@ -392,6 +335,7 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 	if change.Effects.Done != nil || change.Effects.Error != nil {
 		m.dismissAgentPromptFor(change.AgentID)
 		m.handleSubPaneCompletion(change.AgentID)
+		m.endGuest(change.AgentID)
 	}
 	m.syncAgentWindowTabs()
 	if done := change.Effects.Done; done != nil {
@@ -413,7 +357,7 @@ func (m *App) applyAgentEffects(agentID string, effects agentstate.Effects) {
 		request := agentPromptRequest{agentID: agentID, blockID: prompt.BlockID,
 			question: prompt.Question, operation: prompt.Operation, tool: prompt.Tool,
 			target: prompt.Target, risk: prompt.Risk, reason: prompt.Reason, investigationPath: prompt.InvestigationPath, choices: prompt.Choices, directory: prompt.Directory,
-			suggestion: prompt.Suggestion, autoReview: prompt.AutoReview, questionsJSON: prompt.QuestionsJSON}
+			suggestion: prompt.Suggestion, autoReview: prompt.AutoReview, questionsJSON: prompt.QuestionsJSON, needsPerson: prompt.NeedsPerson()}
 		if prompt.IsQuestion {
 			request.kind = agentPromptQuestions
 			m.enqueueAgentQuestions(request)
@@ -476,7 +420,10 @@ func (m *App) handleAgentResultFeedback(msg agentResultFeedbackMsg) {
 	if msg.reason != "completed" {
 		severity, message = statuscenter.SeverityError, label+" "+msg.reason
 	}
-	m.Feedback.NotifyAgentTransient(msg.agentID, message, severity)
+	if msg.reason != "completed" || !m.phoneShowsChat(msg.agentID) {
+		// On a phone the notice would cover the answer the person reads.
+		m.Feedback.NotifyAgentTransient(msg.agentID, message, severity)
+	}
 	if msg.reason == "completed" {
 		m.offerPlanReview(msg.agentID, msg.generation)
 	}

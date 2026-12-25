@@ -82,6 +82,10 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	} {
 		b := &imageButton{ViewerButton: panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action,
 			spec.label, spec.shortcut, spec.icon, spec.fallback), owner: s}
+		switch spec.action {
+		case zoomOut, zoomIn:
+			b.SetTouchGroup(panelchrome.MouseOnly)
+		}
 		s.buttons[i] = b
 		s.children = append(s.children, b)
 	}
@@ -463,23 +467,25 @@ func (s *Screen) changeZoom(dir int) bool {
 	return true
 }
 
-// zoomAt keeps the source point under the pointer in place, except where
-// centering a small image or clamping at an edge takes precedence.
+// zoomAt steps the zoom around the cell under the pointer.
 func (s *Screen) zoomAt(dir int, x, y int) bool {
-	if s.virtual.Empty() {
+	return s.zoomTo(s.zoomStep(dir), float64(x)+.5, float64(y)+.5)
+}
+
+// zoomTo keeps the source point at (x, y), in cells, in place, except where
+// centering a small image or clamping at an edge takes precedence.
+func (s *Screen) zoomTo(next, x, y float64) bool {
+	next = min(s.maxZoom, max(s.minZoom, next))
+	if s.virtual.Empty() || next == s.effectiveZoom() {
 		return false
 	}
-	next := s.zoomStep(dir)
-	if next == s.effectiveZoom() {
-		return false
-	}
-	sourceX := (float64(x-s.virtual.X) + .5) / float64(s.virtual.W)
-	sourceY := (float64(y-s.virtual.Y) + .5) / float64(s.virtual.H)
+	sourceX := (x - float64(s.virtual.X)) / float64(s.virtual.W)
+	sourceY := (y - float64(s.virtual.Y)) / float64(s.virtual.H)
 	s.CancelPointerCapture()
 	s.zoom = next
 	s.refreshViewport()
-	s.centerX = sourceX + (float64(s.viewport.W)/2-float64(x-s.viewport.X)-.5)/float64(s.virtual.W)
-	s.centerY = sourceY + (float64(s.viewport.H)/2-float64(y-s.viewport.Y)-.5)/float64(s.virtual.H)
+	s.centerX = sourceX + (float64(s.viewport.W)/2-x+float64(s.viewport.X))/float64(s.virtual.W)
+	s.centerY = sourceY + (float64(s.viewport.H)/2-y+float64(s.viewport.Y))/float64(s.virtual.H)
 	s.refresh()
 	return true
 }
@@ -610,6 +616,9 @@ func (s *Screen) CancelPointerCapture() { s.dragging = false }
 // Status describes the current image for the shell header.
 func (s *Screen) Status() string { return s.status }
 
+// Notice returns no message: a picture's actions show their own result.
+func (s *Screen) Notice() (text string, attention bool) { return "", false }
+
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Image", Value: s.status,
 		Description: "Read-only image. Wheel or plus and minus zoom. 0 fits. Arrows and drag pan. Shift+wheel pans horizontally."}
@@ -633,3 +642,6 @@ func (b *imageButton) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	return b.ViewerButton.Handle(ctx, evt)
 }
+
+// Tools returns the screen's tool strip.
+func (s *Screen) Tools() *panelchrome.ViewerStrip { return &s.strip }

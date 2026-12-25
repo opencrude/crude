@@ -24,8 +24,14 @@ func (s *Service) SubscribeDocument(owner document.Owner, id string) (<-chan str
 	}
 	wake := make(chan struct{}, 1)
 	s.subscribers[id][wake] = true
-	var once sync.Once
-	return wake, func() { once.Do(func() { s.mu.Lock(); delete(s.subscribers[id], wake); s.mu.Unlock() }) }, nil
+	return wake, sync.OnceFunc(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.subscribers[id], wake)
+		if len(s.subscribers[id]) == 0 {
+			delete(s.subscribers, id)
+		}
+	}), nil
 }
 
 // TopicDocument returns the complete contiguous journal suffix and metadata.
@@ -51,12 +57,12 @@ func (s *Service) TopicDocument(owner document.Owner, id string, after uint64, s
 	return out, savepoint, nil
 }
 
-// notifyDocument must run after releasing s.mu, including for grouped execution
+// changed must run after releasing s.mu, including for grouped execution
 // apply/undo. Wakes carry no document state: a reader always obtains the latest
 // committed journal under s.mu, even when later commits conflate notifications.
 // Admission, release and these nonblocking sends share the mutex; channels are
 // never closed, so unsubscribe/Close cannot race a send into a closed channel.
-func (s *Service) notifyDocument(id string) {
+func (s *Service) changed(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {

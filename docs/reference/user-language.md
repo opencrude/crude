@@ -25,7 +25,7 @@ Text follows the writing rules in
   shown: **Trust folder**, **Workspace settings**.
 - Use **New workspace** on the welcome button, Home card, Recent Workspaces
   row and picker title. The picker confirmation is **Open Workspace** because
-  it opens the selected folder. Show the unread notice count on **Workspace** and its **Notices** tab, for example **Workspace (2)**. Omit a zero count.
+  it opens the selected folder. Show separate counts for unread notices and running jobs beside **Workspace** and on the corresponding tabs. Use **Notices 2** and **Jobs 3**, without parentheses. Use `@1` for one connected MCP server beside these counts. Omit a zero count.
 
 ## What to say
 
@@ -57,6 +57,26 @@ Text follows the writing rules in
    evidence, not in the text. Grow a message card before requiring scrolling.
    When the available space cannot fit the message, show a scrollbar.
 
+## Names of settings
+
+A setting is read in one look, often on a phone. `TestSettingsTextFitsAPhone`,
+`TestSettingsUsePlainWords` and `TestSettingsHelpStaysConciseAndReadable` keep
+these rules.
+
+- **The name and the value read as one sentence.** Name the event or the
+  effect; the value is the answer: **When you change the model** / **Send a
+  summary**, **Stop connecting after** / **30 seconds**, **Sub-agents at once** /
+  **4**. Do not name the mechanism: "Context when switching models", "Max
+  backoff", "Retention".
+- **Nothing is cut.** A name and each choice fit on one line of a phone. The help
+  is one line of a desktop page, so say only what the name does not say: what
+  you get, what it costs, or who it is for.
+- **Use the same words everywhere.** A dialog that asks for a choice uses the
+  words of the setting that remembers it.
+- **The technical name stays searchable.** Find and the sidebar search read the
+  ID of the field, such as `network-tls-handshake-timeout`. Do not put the
+  protocol word in the name for the sake of search.
+
 ## When to ask
 
 Crude asks at the moment a decision is needed, in a dialog that explains the
@@ -81,7 +101,9 @@ close this Crude window.” Offer **Copy draft text** only if it can copy the af
 draft. Do not state where the text is visible, or imply that it is saved.
 Keep the diagnostic reason in Notices without including the draft text.
 Error dialogs keep diagnostic text behind **Details**. Show the failed action
-and any safe recovery step before the user opens Details.
+and any safe recovery step before the user opens Details. If the diagnostic
+is the only explanation, direct the user to **Details** instead of showing
+an empty dialog.
 
 ## One owner for each message
 

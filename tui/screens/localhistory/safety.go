@@ -58,6 +58,7 @@ type SafetyScreen struct {
 	detail    livedoc.HistorySafetyDetail
 	requestID string
 	busy      bool
+	header    []string // headerLines of the last layout
 }
 
 func NewSafety(th *theme.Theme) *SafetyScreen {
@@ -290,7 +291,8 @@ func (s *SafetyScreen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	w, h := max(0, r.W), max(0, r.H)
 	if s.view == safetyPage {
-		headerH := min(3, h)
+		s.header = s.headerLines(w, ctx.Phone())
+		headerH := min(len(s.header), h)
 		bodyH := h - headerH
 		barW := 0
 		if w > 0 && s.scrollbar.NeededForViewport(bodyH) {
@@ -300,9 +302,26 @@ func (s *SafetyScreen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.scrollbar.Layout(ctx, ui.Rect{X: w - barW, Y: headerH, W: barW, H: bodyH})
 		return
 	}
-	barH := min(h, s.actions.PreferredHeight())
+	barH := min(h, s.actions.HeightAt(ctx, w, h))
 	s.text.Layout(ctx, ui.Rect{W: w, H: h - barH})
 	s.actions.Layout(ctx, ui.Rect{Y: h - barH, W: w, H: barH})
+}
+
+// headerLines say how many reviews there are and what to do with them.
+func (s *SafetyScreen) headerLines(width int, wrap bool) []string {
+	coverage := "This is the last page."
+	if s.page.NextCursor != "" {
+		coverage = "More reviews are on the next page."
+	}
+	lines := []string{
+		fmt.Sprintf("Protected reviews · %d protected · %d on this page", s.page.RetainedCount, len(s.page.Records)),
+		coverage,
+		"Open a review to check its result before you release it.",
+	}
+	if wrap {
+		return rendering.WordWrap(strings.Join([]string{countLabel(int(s.page.RetainedCount), "protected review") + ".", coverage, lines[2]}, " "), max(1, width))
+	}
+	return lines
 }
 
 func (s *SafetyScreen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
@@ -313,17 +332,8 @@ func (s *SafetyScreen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCo
 	bg := s.tokens.Color(ui.ColorPopupBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	if s.view == safetyPage {
-		coverage := "This is the last page."
-		if s.page.NextCursor != "" {
-			coverage = "More reviews are on the next page."
-		}
-		lines := []string{
-			fmt.Sprintf("Protected reviews · %d protected · %d on this page", s.page.RetainedCount, len(s.page.Records)),
-			coverage,
-			"Open a review to check its result before you release it.",
-		}
-		for y := 0; y < min(3, r.H); y++ {
-			buf.WriteString(ox+r.X, oy+r.Y+y, rendering.TruncateVisual(lines[y], r.W, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
+		for y := 0; y < min(len(s.header), r.H); y++ {
+			buf.WriteString(ox+r.X, oy+r.Y+y, rendering.TruncateVisual(s.header[y], r.W, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
 		}
 	}
 	// Host owns traversal/painting of registered children; never paint them twice.

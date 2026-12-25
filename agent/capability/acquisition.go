@@ -30,13 +30,15 @@ import (
 )
 
 type Candidate struct {
-	Entry        captypes.Entry
-	ArchiveURL   string
-	Subpath      string
-	Connection   *captypes.ConnectionConfig
-	Repository   string
-	SkillID      string
-	Requirements []string
+	publicCatalog  bool
+	directorySkill *skills.Skill
+	Entry          captypes.Entry
+	ArchiveURL     string
+	Subpath        string
+	Connection     *captypes.ConnectionConfig
+	Repository     string
+	SkillID        string
+	Requirements   []string
 }
 
 // Shared immutable downloads are keyed by artifact, not by activation. A
@@ -77,6 +79,17 @@ func boundedFetch(ctx context.Context, endpoint string, limit int64) ([]byte, er
 // fetchSource streams bytes into the caller's destination. Discovery bounds its
 // in-memory documents. Artifact size and total time are user choices instead.
 func fetchSource(ctx context.Context, endpoint, accept string, timeout time.Duration, limit int64, dst io.Writer) error {
+	return fetchDocument(ctx, endpoint, accept, timeout, limit, dst, true)
+}
+
+func fetchDocument(ctx context.Context, endpoint, accept string, timeout time.Duration, limit int64, dst io.Writer, redirects bool) error {
+	return readDocument(ctx, endpoint, accept, timeout, limit, redirects, func(body io.Reader) error {
+		_, err := io.Copy(dst, body)
+		return err
+	})
+}
+
+func readDocument(ctx context.Context, endpoint, accept string, timeout time.Duration, limit int64, redirects bool, read func(io.Reader) error) error {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Scheme != "https" && (parsed.Scheme != "http" || parsed.Hostname() != "127.0.0.1" && parsed.Hostname() != "localhost") {
 		return errors.New("capability source needs HTTPS or a loopback test endpoint")
@@ -89,7 +102,7 @@ func fetchSource(ctx context.Context, endpoint, accept string, timeout time.Dura
 	client := network.NewClient(timeout)
 	defer client.CloseIdleConnections()
 	client.CheckRedirect = func(request *http.Request, previous []*http.Request) error {
-		if len(previous) >= 5 || request.URL.Scheme != "https" && request.URL.Host != parsed.Host {
+		if !redirects || len(previous) >= 5 || request.URL.Scheme != "https" && request.URL.Host != parsed.Host {
 			return errors.New("unsafe source redirect")
 		}
 		return nil
@@ -109,11 +122,12 @@ func fetchSource(ctx context.Context, endpoint, accept string, timeout time.Dura
 	if limit > 0 && response.ContentLength > limit {
 		return fmt.Errorf("download exceeds the %d-byte limit", limit)
 	}
-	if limit > 0 {
-		body = io.LimitReader(body, limit+1)
+	if limit <= 0 {
+		return read(body)
 	}
-	n, err := io.Copy(dst, body)
-	if err == nil && limit > 0 && n > limit {
+	limited := &io.LimitedReader{R: body, N: limit + 1}
+	err = read(limited)
+	if limited.N == 0 {
 		return fmt.Errorf("download exceeds the %d-byte limit", limit)
 	}
 	return err
@@ -170,7 +184,7 @@ func (s *Service) discoverRemote(ctx context.Context, source captypes.SourceConf
 				continue
 			}
 			name := path.Base(path.Dir(file.Path))
-			entry := captypes.Entry{ID: source.ID + ":" + path.Dir(file.Path), Kind: captypes.KindSkill, Name: name, Source: source.ID, Publisher: owner, Version: revision, Origin: source.Scope, Managed: true, State: "not acquired"}
+			entry := captypes.Entry{ID: source.ID + ":" + path.Dir(file.Path), Kind: captypes.KindSkill, Name: name, Source: source.ID, Publisher: owner, Version: revision, Origin: source.Scope, Managed: true, State: "not acquired", Repository: "https://github.com/" + owner + "/" + repository}
 			entries = append(entries, entry)
 			byID[entry.ID] = Candidate{Entry: entry, ArchiveURL: "https://codeload.github.com/" + owner + "/" + repository + "/tar.gz/" + revision, Subpath: path.Dir(file.Path)}
 		}
@@ -208,11 +222,13 @@ func (s *Service) cacheDiscoveredCandidates(source captypes.SourceConfig, kind c
 	if s.candidates == nil {
 		s.candidates = make(map[string]Candidate)
 	}
+	public := source.PublicCatalog()
 	for _, candidate := range candidates {
 		if len(entries) >= limit {
 			break
 		}
 		candidate.Entry.Source = source.ID
+		candidate.publicCatalog = public
 		if candidate.Entry.ID == "" || kind != "" && candidate.Entry.Kind != kind {
 			continue
 		}
@@ -262,7 +278,11 @@ func (s *Service) Acquire(ctx context.Context, id string, scope captypes.Scope) 
 }
 
 func (s *Service) acquireArtifact(ctx context.Context, candidate Candidate, settings captypes.AcquisitionSettings) (string, string, error) {
-	keyDigest := sha256.Sum256([]byte(s.cache + "\n" + candidate.Entry.ID + "\n" + candidate.Entry.Version + "\n" + candidate.Entry.Digest + "\n" + candidate.ArchiveURL))
+	identity := s.cache + "\n" + candidate.Entry.ID + "\n" + candidate.Entry.Version + "\n" + candidate.Entry.Digest + "\n" + candidate.ArchiveURL
+	if candidate.SkillID != "" {
+		identity += "\n" + candidate.SkillID + "\n" + candidate.Subpath
+	}
+	keyDigest := sha256.Sum256([]byte(identity))
 	key := hex.EncodeToString(keyDigest[:])
 	waiter := &acquisitionWaiter{report: captypes.ProgressObserver(ctx)}
 	acquisitions.Lock()
@@ -410,39 +430,16 @@ func extractSkill(ctx context.Context, data io.Reader, subpath, root string, lim
 	if subpath != "" && (!filepath.IsLocal(subpath) || strings.Contains(subpath, "\\") || path.Clean(subpath) != subpath) {
 		return errors.New("artifact subtree is not a contained path")
 	}
-	gzipReader, err := gzip.NewReader(data)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = gzipReader.Close() }()
-	archive := tar.NewReader(gzipReader)
 	bytesWritten := int64(0)
 	files := 0
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		header, err := archive.Next()
-		if errors.Is(err, io.EOF) {
+	prefix := subpath
+	if prefix != "" {
+		prefix += "/"
+	}
+	return walkSkillArchive(ctx, data, func(name string, header *tar.Header, body io.Reader) error {
+		relative, selected := strings.CutPrefix(name, prefix)
+		if !selected || relative == "" {
 			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if !filepath.IsLocal(header.Name) || strings.Contains(header.Name, "\\") || path.Clean(header.Name) != strings.TrimSuffix(header.Name, "/") {
-			return errors.New("artifact contains an unsafe path")
-		}
-		name := strings.TrimPrefix(header.Name, strings.SplitN(header.Name, "/", 2)[0]+"/")
-		prefix := strings.Trim(subpath, "/")
-		if prefix != "" {
-			prefix += "/"
-		}
-		if !strings.HasPrefix(name, prefix) {
-			continue
-		}
-		relative := strings.TrimPrefix(name, prefix)
-		if relative == "" {
-			continue
 		}
 		if !filepath.IsLocal(relative) || strings.Contains(relative, "\\") || header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeDir {
 			return errors.New("artifact contains an unsafe path or unsupported link")
@@ -454,10 +451,7 @@ func extractSkill(ctx context.Context, data io.Reader, subpath, root string, lim
 		}
 		target := filepath.Join(root, filepath.FromSlash(relative))
 		if header.Typeflag == tar.TypeDir {
-			if err := os.MkdirAll(target, 0700); err != nil {
-				return err
-			}
-			continue
+			return os.MkdirAll(target, 0700)
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 			return err
@@ -466,13 +460,42 @@ func extractSkill(ctx context.Context, data io.Reader, subpath, root string, lim
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.CopyN(output, archive, header.Size)
+		_, copyErr := io.CopyN(output, body, header.Size)
 		closeErr := output.Close()
 		if copyErr != nil {
 			return copyErr
 		}
-		if closeErr != nil {
-			return closeErr
+		return closeErr
+	})
+}
+
+// Review and installation must interpret archive paths in exactly the same way.
+func walkSkillArchive(ctx context.Context, data io.Reader, visit func(string, *tar.Header, io.Reader) error) error {
+	gzipReader, err := gzip.NewReader(data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = gzipReader.Close() }()
+	archive := tar.NewReader(gzipReader)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		header, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			// Read the gzip trailer, including its checksum.
+			_, err = io.Copy(io.Discard, gzipReader)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		if !filepath.IsLocal(header.Name) || strings.Contains(header.Name, "\\") || path.Clean(header.Name) != strings.TrimSuffix(header.Name, "/") {
+			return errors.New("artifact contains an unsafe path")
+		}
+		name := strings.TrimPrefix(header.Name, strings.SplitN(header.Name, "/", 2)[0]+"/")
+		if err := visit(name, header, archive); err != nil {
+			return err
 		}
 	}
 }

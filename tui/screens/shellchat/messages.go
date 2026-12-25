@@ -92,6 +92,7 @@ func (s *Screen) installMessages(rows []chatprojection.MessageRow, paint PaintPa
 	s.paneRows = paint.PaneRows
 	s.layout.padLR = paint.Compose.PadLR
 	s.layout.mainSBVisible = paint.Compose.MainSBVisible
+	s.layout.sbInMargin = paint.Compose.SBInMargin
 	sourceChanged := s.rowsSourceID != paint.SourceID
 	if sourceChanged {
 		s.ResetWheelGesture()
@@ -211,7 +212,10 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 		paneInfo = s.paintState.paneLineMap[globalLine]
 	}
 
-	selStart, selEnd := selectionCols(s.paintState, globalLine)
+	// The second row of a large heading shows the marks of its text line.
+	textRow := chatprojection.TextLine(row, localRow)
+	textLine := globalLine - localRow + textRow
+	selStart, selEnd := selectionCols(s.paintState, textLine)
 
 	// A row lacking a native entry paints a plain body line from its text.
 	var pl chatprojection.PaintLine
@@ -223,7 +227,11 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 	var selectionBuf [4]bidi.ColumnRange
 	selection := selectionBuf[:0]
 	if source, ok := s.selection.sourceRange(); ok {
-		selection = chatprojection.SourceSelectionRanges(selection, pl, source)
+		text := pl
+		if textRow != localRow {
+			text = row.Native[textRow]
+		}
+		selection = chatprojection.SourceSelectionRanges(selection, text, source)
 		// Source ranges never own row padding or chrome.
 		selStart, selEnd = 0, 0
 	} else if selStart < selEnd {
@@ -261,7 +269,7 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 		ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
 	}
 	var hovered *ui.Action
-	if ctx.Hovered && s.transcriptHover.line == globalLine && !s.selection.selecting {
+	if ctx.Hovered && s.transcriptHover.line == textLine && !s.selection.selecting {
 		hovered = s.transcriptHover.action
 		if s.transcriptHover.disclosure != "" && transcriptDisclosure(row, localRow) == s.transcriptHover.disclosure {
 			_, bg, _ = ui.LinkStateColors(tokens, cell.NoColor, bg, 0, ui.StateHovered)
@@ -269,7 +277,7 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 	}
 	chatprojection.PaintLineControls(buf, lineX, y, layout.ContentMax, pl, tokens, selection, bg, hovered)
 	if s.find.querying() {
-		s.paintFindMatches(buf, lineX, y, layout.ContentMax, index, row, localRow, selection, tokens)
+		s.paintFindMatches(buf, lineX, y, layout.ContentMax, index, row, textRow, selection, tokens)
 	}
 	// The row, its padding, selection and find marks were painted at logical
 	// columns; arranging right-to-left text moves them with their characters
@@ -289,10 +297,12 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 		if surface.IsDefault() {
 			surface = tokens.Color(s.surface)
 		}
+		picture = picture.Visible()
 		native := s.images.Native(picture)
 		picture.PaintRow(buf, lineX+px, y, pictureRow, layout.ContentMax-px, native, surface)
 	}
-	if pl.HeaderRule {
+	if pl.HeaderRule && !s.touch {
+		// A phone keeps its margins clear, as every phone screen does.
 		// Only the margins are outside PaintLineAt's selection columns. The
 		// label, faint rule, and timestamp inside the content use native spans.
 		fg := tokens.Color(ui.ColorBorder)
@@ -355,6 +365,7 @@ func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlac
 				continue
 			}
 			picture, _, px := lines[local].Picture()
+			picture = picture.Visible()
 			if picture != nil && previous != picture && s.images.Native(picture) && px < s.width {
 				out = append(out, s.images.Placement(picture))
 			}
@@ -382,37 +393,10 @@ func selectionCols(st messagePaintState, globalLine int) (start, end int) {
 // to its column in the row's text order, so dragging over right-to-left
 // text selects the characters under the pointer.
 func (s *Screen) logicalColumn(globalLine, col, anchor int) int {
-	if s == nil || globalLine < 0 {
+	pl, ln, shift := s.arrangedLine(globalLine)
+	if ln == nil {
 		return col
 	}
-	starts := s.paintState.globalStart
-	index := sort.Search(len(starts), func(i int) bool { return starts[i] > globalLine }) - 1
-	if index < 0 || index >= len(s.rows) {
-		return col
-	}
-	row := s.rows[index]
-	line := globalLine - starts[index]
-	var pl chatprojection.PaintLine
-	switch {
-	case line < len(row.Native):
-		pl = row.Native[line]
-	case line < len(row.Lines):
-		pl = chatprojection.PaintLine{Spans: []chatprojection.RowSpan{{Text: row.Lines[line], Role: ui.ColorFg}}}
-	default:
-		return col
-	}
-	var paneInfo chatprojection.PaneLineInfo
-	if globalLine < len(s.paintState.paneLineMap) {
-		paneInfo = s.paintState.paneLineMap[globalLine]
-	}
-	compose := s.paintState.compose
-	compose.InnerW = min(compose.InnerW, max(0, s.width-2*compose.PadLR))
-	layout := buildComposeCtx(compose).row(paneInfo.PaneID != "")
-	ln := chatprojection.ArrangedLine(pl, layout.ContentMax)
-	if ln == nil || ln.Span() == 0 {
-		return col
-	}
-	shift := layout.PadLeft - s.layout.padLR
 	visual := col - shift
 	if anchor >= shift {
 		if boundary, ok := pl.DragBoundary(ln, anchor-shift, visual); ok {
@@ -428,6 +412,48 @@ func (s *Screen) logicalColumn(globalLine, col, anchor int) int {
 		return ln.Logical(visual) + shift
 	}
 	return col
+}
+
+// visualColumn is the painted column of a column in the row's text order.
+func (s *Screen) visualColumn(globalLine, col int) int {
+	if _, ln, shift := s.arrangedLine(globalLine); ln != nil && col >= shift && col-shift < ln.Span() {
+		return ln.Visual(col-shift) + shift
+	}
+	return col
+}
+
+// arrangedLine is the arrangement of a line with right-to-left text and the
+// column where it starts, or nil for a line that paints as written.
+func (s *Screen) arrangedLine(globalLine int) (pl chatprojection.PaintLine, ln *bidi.Line, shift int) {
+	if s == nil || globalLine < 0 {
+		return pl, nil, 0
+	}
+	starts := s.paintState.globalStart
+	index := sort.Search(len(starts), func(i int) bool { return starts[i] > globalLine }) - 1
+	if index < 0 || index >= len(s.rows) {
+		return pl, nil, 0
+	}
+	row := s.rows[index]
+	line := globalLine - starts[index]
+	switch {
+	case line < len(row.Native):
+		pl = row.Native[line]
+	case line < len(row.Lines):
+		pl = chatprojection.PaintLine{Spans: []chatprojection.RowSpan{{Text: row.Lines[line], Role: ui.ColorFg}}}
+	default:
+		return pl, nil, 0
+	}
+	var paneInfo chatprojection.PaneLineInfo
+	if globalLine < len(s.paintState.paneLineMap) {
+		paneInfo = s.paintState.paneLineMap[globalLine]
+	}
+	compose := s.paintState.compose
+	compose.InnerW = min(compose.InnerW, max(0, s.width-2*compose.PadLR))
+	layout := buildComposeCtx(compose).row(paneInfo.PaneID != "")
+	if ln = chatprojection.ArrangedLine(pl, layout.ContentMax); ln == nil || ln.Span() == 0 {
+		return pl, nil, 0
+	}
+	return pl, ln, layout.PadLeft - s.layout.padLR
 }
 
 // NeedsFrame reports a pending picture in the visible transcript.

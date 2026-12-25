@@ -67,6 +67,10 @@ func TestSQLiteInspectionLiveWALAndPaging(t *testing.T) {
 	if len(p.Records) != 1 || string(p.Records[0].Value) != `[17001,{"base64":"Af8="}]` {
 		t.Fatal("wrong committed snapshot", p)
 	}
+	absolute := read("absolute-wal", map[string]any{"path": path, "sql": "SELECT max(id) FROM sample"})
+	if string(absolute.Records[0].Value) != "[17001]" {
+		t.Fatal("absolute path lost committed WAL data", absolute)
+	}
 	page := read("large-query", map[string]any{"path": "history.db", "sql": "SELECT id FROM sample ORDER BY id", "page": inspect.Request{Limit: 2}})
 	if page.Total != 512 || page.Next == nil || !strings.Contains(string(page.Source), `"truncated":true`) {
 		t.Fatal(page.Total, string(page.Source))
@@ -181,6 +185,70 @@ func TestSQLiteDiagnosticReadGateway(t *testing.T) {
 	if err := project.Close(); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("absolute outside checkout", func(t *testing.T) {
+		outside := filepath.Join(t.TempDir(), name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(outside, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		args := map[string]any{"path": outside, "sql": "SELECT label FROM sample WHERE id=?", "params": []int{2}}
+		r := call(ctx, args)
+		var got inspect.Page
+		if r.Fault != nil || json.Unmarshal(r.Output, &got) != nil || len(got.Records) != 1 || string(got.Records[0].Value) != `["two"]` {
+			t.Fatalf("external read: %+v %s", r.Fault, r.Output)
+		}
+		if call(ctx, map[string]any{"path": outside, "sql": "DELETE FROM sample"}).Fault == nil {
+			t.Fatal("external database was writable")
+		}
+		link := outside + ".link"
+		if err := os.Symlink(outside, link); err == nil && call(ctx, map[string]any{"path": link}).Fault == nil {
+			t.Fatal("followed a symlink")
+		}
+		in := control.Request{ID: "external", CommandID: "diagnostics.sqlite", Input: controlJSON(args)}
+		fn, _, _ := a.prepareControlDomain(in, coreprotocol.Owner{ClientID: "external", Epoch: 1})
+		if fn(ctx).Fault == nil {
+			t.Fatal("a project control client read outside its checkout")
+		}
+	})
+	t.Run("named session", func(t *testing.T) {
+		peer := a.ws.Sessions[0]
+		named := filepath.Join(dir, peer.SessionID+".db")
+		if err := sessiondb.SaveCompactionRecord(peer.DB, sessiondb.CompactionRecord{
+			OperationID: "checkpoint", SessionID: peer.SessionID, AgentID: peer.SessionID,
+			Trigger: "automatic", State: sessiondb.CompactionCompleted, Writer: "model",
+			Audit:        `{"peak_growth":5110,"peak_correction":177628}`,
+			BeforeTokens: 762078, AfterTokens: 176050, ContextWindow: 1000000,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := sessiondb.UpsertUsageRecord(peer.DB, sessiondb.UsageRecord{
+			RequestID: "after", SessionID: peer.SessionID, AgentID: peer.SessionID,
+			ContextProjected: 175196, ContextUsed: 352824,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		args := map[string]any{"path": named, "sql": `SELECT writer,before_tokens,after_tokens,
+			json_extract(audit,'$.peak_growth'),context_used-context_projected
+			FROM context_compactions JOIN usage_requests USING(agent_id) WHERE context_projected>0`}
+		r := call(ctx, args)
+		var got inspect.Page
+		if r.Fault != nil || json.Unmarshal(r.Output, &got) != nil || len(got.Records) != 1 || string(got.Records[0].Value) != `["model",762078,176050,5110,177628]` {
+			t.Fatalf("missing session diagnostics: %+v %s", r.Fault, r.Output)
+		}
+		for _, table := range []string{"messages", "agent_recoveries", "session_agent_settings"} {
+			if call(ctx, map[string]any{"path": named, "sql": "SELECT * FROM " + table}).Fault == nil {
+				t.Fatalf("exposed %s", table)
+			}
+		}
+		peer.Incognito = true
+		defer func() { peer.Incognito = false }()
+		if call(ctx, args).Fault == nil {
+			t.Fatal("read an Incognito session")
+		}
+	})
 	first := page(map[string]any{"path": name, "sql": "SELECT id, label FROM sample ORDER BY id", "page": inspect.Request{Limit: 1}})
 	if first.Total != 3 || first.Next == nil || string(first.Records[0].Value) != `[1,"one"]` {
 		t.Fatal(first)

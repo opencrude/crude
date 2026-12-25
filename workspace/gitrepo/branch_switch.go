@@ -28,6 +28,22 @@ func (p BranchSwitch) Reverse() BranchSwitch {
 	return BranchSwitch{SourceID: p.SourceID, From: p.To, Head: p.Tip, To: p.From, Tip: p.Head, FromDetached: p.ToDetached, ToDetached: p.FromDetached}
 }
 
+// SwitchBlockers returns the files whose uncommitted changes a refused switch
+// would have overwritten, or nil when it failed for another reason. Git names
+// them on indented lines.
+func SwitchBlockers(err error) []string {
+	if err == nil || !strings.Contains(err.Error(), "would be overwritten by checkout") {
+		return nil
+	}
+	var files []string
+	for line := range strings.SplitSeq(err.Error(), "\n") {
+		if name, ok := strings.CutPrefix(line, "\t"); ok {
+			files = append(files, strings.TrimSpace(name))
+		}
+	}
+	return files
+}
+
 func (s *Service) lockBranchSwitch(ctx context.Context) (func(), error) {
 	if err := s.lockRemote(ctx, "switch"); err != nil {
 		return nil, err

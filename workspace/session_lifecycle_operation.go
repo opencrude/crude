@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"crude/agent/sessiondb"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -144,19 +145,32 @@ func (w *Workspace) PrepareAgentSession(sessionID string) (*SessionLifecycleOper
 	return op, err
 }
 
+// EnsureSessionResources opens the services shared by session workers. An
+// in-process shell has no core factory, so it runs this before owner capture.
+func (w *Workspace) EnsureSessionResources(ctx context.Context) error {
+	if w.sessionCfg == nil {
+		return errors.New("Session configuration is unavailable")
+	}
+	return w.ensureSessionServices(ctx)
+}
+
+func (w *Workspace) ensureSessionServices(ctx context.Context) error {
+	if err := w.ensureWorkspacePersistence(); err != nil {
+		return fmt.Errorf("workspace persistence unavailable: %w", err)
+	}
+	if err := w.ensureCapabilities(ctx); err != nil {
+		return err
+	}
+	return w.ensureExecutions()
+}
+
 func (w *Workspace) prepareSessionLifecycle(id string, cfg *session.Config, home string, start bool) (*SessionLifecycleOperation, error) {
 	if cfg == nil {
 		return nil, errors.New("session configuration is unavailable")
 	}
 	// Exceptional startup repair remains serialized: it replaces workspace-wide
 	// services. Normal configured workspace lifetimes already have these resources.
-	if err := w.ensureWorkspacePersistence(); err != nil {
-		return nil, fmt.Errorf("workspace persistence unavailable: %w", err)
-	}
-	if err := w.ensureCapabilities(context.Background()); err != nil {
-		return nil, err
-	}
-	if err := w.ensureExecutions(); err != nil {
+	if err := w.ensureSessionServices(context.Background()); err != nil {
 		return nil, err
 	}
 	configuration := *cfg
@@ -363,6 +377,13 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		owner.installSettings(backend.SettingsSnapshots())
 		result.cold = true
 		result.registryErr = op.database.RegisterSession(owner.SessionID, op.root, filepath.Base(op.root), backend.ModelName(), backend.SettingsSnapshot().ProviderID)
+		if source, ok, err := sessiondb.LoadImported(context.Background(), backend.DB()); err == nil && ok {
+			// The session holds a session of another agent: the session list
+			// marks it and finds it by that agent's name.
+			if err := op.database.SetSetting(importedFromPrefix+owner.SessionID, source.SourceName); err != nil {
+				result.registryErr = errors.Join(result.registryErr, fmt.Errorf("record the source of an imported session: %w", err))
+			}
+		}
 		if op.rememberErrand {
 			if err := op.database.SetSetting(workspaceErrandSessionKey, owner.SessionID); err != nil {
 				result.registryErr = errors.Join(result.registryErr, fmt.Errorf("remember workspace Errand: %w", err))
@@ -445,6 +466,15 @@ func (w *Workspace) installSessionLifecycle(result SessionLifecycleResult) {
 		owner.backend.StartMemoryMaintenance()
 		w.deliverPendingHistoryNotifications(owner.SessionID, result.pendingRestores, result.pendingRestoresErr)
 		w.noteRegistryErr("session_register_failed", result.registryErr)
+	}
+}
+
+// DiscardAgentSession closes only an uninstalled, newly opened backend. The
+// caller has joined the worker and still owns the original registry.
+func (w *Workspace) DiscardAgentSession(result SessionLifecycleResult) {
+	if result.cold && result.owner != nil && w.SessionsByID[result.owner.SessionID] != result.owner {
+		result.owner.backend.Close()
+		persistSessionRegistry(w.WorkspaceDB, w.RootPath, result.owner, nil, w.noteRegistryErr)
 	}
 }
 

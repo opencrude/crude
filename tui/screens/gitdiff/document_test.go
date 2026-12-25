@@ -439,8 +439,8 @@ func TestFindMatchesAcrossHunksAndSteps(t *testing.T) {
 	document := twoHunkDocument(t, gitrepo.AreaWorking)
 	document.SetQuery("FORTY")
 	settleDocumentSearch(t, document)
-	if document.SearchStatus() != "1 / 1 matches" {
-		t.Fatalf("status=%q", document.SearchStatus())
+	if got := document.FindState(); got != (ui.FindState{Count: 1}) {
+		t.Fatalf("state=%+v", got)
 	}
 	document.SetQuery("line 1")
 	settleDocumentSearch(t, document)
@@ -456,8 +456,8 @@ func TestFindMatchesAcrossHunksAndSteps(t *testing.T) {
 	}
 	document.SetQuery("nothing here")
 	settleDocumentSearch(t, document)
-	if !strings.HasPrefix(document.SearchStatus(), "No matches") {
-		t.Fatalf("status=%q", document.SearchStatus())
+	if got := document.FindState(); got != (ui.FindState{Current: -1}) {
+		t.Fatalf("state=%+v", got)
 	}
 }
 

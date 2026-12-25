@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"crude/workspace/document"
@@ -32,6 +34,41 @@ func durableDeltaFixture(t *testing.T) (*Service, *stateDB, document.Snapshot, d
 		t.Fatal(err)
 	}
 	return s, db, snap, owner
+}
+
+func TestDocumentMinimalEditsRetainOnlyChangedText(t *testing.T) {
+	s, _, snap, owner := durableDeltaFixture(t)
+	// Saving the serialization of a notebook after a one-character source
+	// edit must not pin another copy of all its unchanged output per edit.
+	tail := strings.Repeat("x", 256<<10)
+	text := "a" + tail
+	rev := documentEdit(t, s, owner, snap.ID, "start", snap.Revision, 0, len(snap.Text), text).Revision
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for i := range 32 {
+		next := string(rune('b'+i%2)) + tail
+		e := document.MinimalEdit(text, next)
+		if e.Start != 0 || e.End != 1 || len(e.Text) != 1 {
+			t.Fatal("expected a one-byte replacement")
+		}
+		rev = documentEdit(t, s, owner, snap.ID, fmt.Sprint(i), rev, e.Start, e.End, e.Text).Revision
+		text = next
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	if growth := int64(after.HeapAlloc) - int64(before.HeapAlloc); growth > 4<<20 {
+		t.Fatalf("32 one-byte replacements retained %d additional bytes", growth)
+	}
+	undo, err := s.Undo(owner, snap.ID, "undo", rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	documentText(t, s, snap.ID, "b"+tail)
+	if _, err := s.Redo(owner, snap.ID, "redo", undo.Revision); err != nil {
+		t.Fatal(err)
+	}
+	documentText(t, s, snap.ID, text)
 }
 
 func TestDocumentOrdinaryEditNeverRewritesCheckpoint(t *testing.T) {

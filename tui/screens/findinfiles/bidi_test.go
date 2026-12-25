@@ -5,7 +5,31 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/surface"
+	"crude/workspace/fileio"
 )
+
+func TestExactHighlightsIncludeWholeGraphemesAfterIndent(t *testing.T) {
+	const line = "  ae\u0301bc"
+	for _, tc := range []struct {
+		hit  fileio.ProjectSearchMatch
+		want string
+	}{
+		{fileio.ProjectSearchMatch{Column: 4, EndColumn: 5}, "-+--"},
+		{fileio.ProjectSearchMatch{Column: 4, EndColumn: 4}, "----"},
+		{fileio.ProjectSearchMatch{Line: 1, Column: 4, EndLine: 2, EndColumn: 1}, "-+++"},
+		{fileio.ProjectSearchMatch{FuzzyOnly: true, TextMatches: []int{2, 5}}, "+-+-"},
+	} {
+		tc.hit.LineText = line
+		buf := surface.NewCellBuffer(4, 1)
+		match := cell.NewTrueColor(255, 0, 0)
+		writeHighlightedFrom(buf, 0, 4, 0, line, lineHighlights(tc.hit), 2, cell.NoColor, match, cell.NoColor, 0, cell.AttrBold)
+		for i, mark := range tc.want {
+			if (buf.Get(i, 0).FG == match) != (mark == '+') {
+				t.Fatalf("wrong highlight for %q at cell %d", tc.want, i)
+			}
+		}
+	}
+}
 
 // A Hebrew result line reads right to left, and the matched letter stays
 // highlighted where it is shown.

@@ -88,8 +88,15 @@ func WithViewportFit(fit bool) WindowOption {
 
 // WithFocusable controls whether the window participates in focus and mouse hit-testing.
 // Non-focusable windows are still rendered, but mouse and keyboard input passes through.
+// WithPresses lets such a window take presses.
 func WithFocusable(focusable bool) WindowOption {
 	return func(fw *FloatingWindow) { fw.focusable = focusable }
+}
+
+// WithPresses lets a window that takes no focus take presses, such as a bar of
+// commands for text that keeps the focus. A wheel over it goes to it as well.
+func WithPresses() WindowOption {
+	return func(fw *FloatingWindow) { fw.presses = true }
 }
 
 // WithMinSize sets the minimum complete WindowFrame size.

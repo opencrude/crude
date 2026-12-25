@@ -2,6 +2,7 @@ package remote
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,20 @@ import (
 	"crude/core/coreprotocol"
 	"crude/types/setting"
 )
+
+func TestSettingsRejectsOutdatedAccountRoutingBeforeWrite(t *testing.T) {
+	w := &Workspace{}
+	w.settings = &settingsReplica{w: w}
+	view := coreprotocol.AccountView{ID: "work", ProviderID: "openrouter", Revision: "new"}
+	view.Connection.OpenRouter = &provider.OpenRouterRouting{Default: provider.OpenRouterRule{Only: []string{"pinned"}}}
+	w.settings.install(settingsSnapshot{fetch: coreprotocol.SettingsFetchResult{Accounts: map[string]coreprotocol.AccountView{"work": view}}})
+	before := provider.Account{ID: "work", ProviderID: "openrouter"}
+	after := provider.CloneAccount(before)
+	after.Label = "Edited before the provider was pinned"
+	if err := w.SaveAccountChange(setting.AccountChange{ID: before.ID, Before: &before, After: &after}); !errors.Is(err, setting.ErrAccountChanged) {
+		t.Fatalf("outdated draft could clear a newer provider restriction: %v", err)
+	}
+}
 
 func TestRemoteAccountDraftKeepsStoredSecretsAfterRefresh(t *testing.T) {
 	w := &Workspace{}

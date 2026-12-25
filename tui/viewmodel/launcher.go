@@ -15,8 +15,6 @@ import (
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
-	"crude/types/statuscenter"
-	"crude/types/usertext"
 )
 
 // launcherHelpSegments is rendered in the bottom-right status region while the
@@ -56,6 +54,8 @@ func (m *App) handleLauncherActivate(msg launcher.ActivateMsg) tea.Cmd {
 		return nil
 	case launcher.ItemNewSession:
 		return m.launcherNewSession()
+	case launcher.ItemContinue: // the card of a phone
+		return m.activateAgentRow(msg.Chat, m.openPreviousAgent)
 	case launcher.ItemWorkspace:
 		return m.launcherOpenFolder(msg.WorkspacePath)
 	}
@@ -124,33 +124,7 @@ func (m *App) launcherResumeSession(sessionID string, sessionMeta *sessiondb.Ses
 	if sessionMeta != nil && sessionMeta.ProjectPath != "" && !sameWorkspaceRoot(m.ws.RootPath(), sessionMeta.ProjectPath) {
 		return m.requestWorkspaceOpen(sessionMeta.ProjectPath, sessionID)
 	}
-	if _, connected := m.ws.(shellport.Connection); connected {
-		return m.remoteSessionCommand(sessionID)
-	}
-	if m.ws.Logger() != nil {
-		m.ws.Logger().Info("SESSION", "resume_selected", "id", sessionID)
-	}
-	result := m.ws.OpenAgentSession(sessionID)
-	if result == nil || result.Error != "" {
-		if result != nil && result.NeedsAccount {
-			m.showAccountRecovery(sessionID, result.Error)
-			return nil
-		}
-		issue := statuscenter.OperationIssue{Title: "Session could not be resumed"}
-		if result != nil {
-			issue.Detail = result.Error
-		}
-		m.presentOperationIssue(issue)
-		return nil
-	}
-	m.AddOrchestrator(result.OrchID)
-	if err := m.ws.LastRegistryError(); err != nil && m.Feedback != nil {
-		m.Feedback.NotifyErrorDetail(usertext.Join("The session is open. Crude could not update the session list", usertext.Reason(err)), usertext.Detail(err))
-	}
-	if err := m.ActiveSessionConnectionIssue(); err != nil {
-		m.showAccountRecovery(sessionID, err.Error())
-	}
-	return nil
+	return m.remoteSessionCommand(sessionID)
 }
 
 // openLauncher shows the workspace-centric welcome / start screen.
@@ -168,7 +142,7 @@ func (m *App) openLauncher() {
 	}
 	if m.launcher.screen == nil {
 		m.launcher.screen = launcher.New(m.Theme)
-		m.launcher.screen.SetFocusHandler(m.rootHost.Focus)
+		m.launcher.screen.SetFocusHost(m.rootHost)
 		m.launcher.screen.SetData(cwd, m.workspaces.infos)
 		m.launcher.screen.SetWorkspaceActivity(m.workspaces.activity.counts)
 	}

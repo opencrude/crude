@@ -34,6 +34,7 @@ type SourceLines struct {
 
 type sourceGeometry struct {
 	indexes map[int]sourceLineIndex
+	widths  []int32 // display width of every line, for wrapping
 	width   int
 }
 
@@ -48,6 +49,7 @@ type sourceOwner struct {
 
 func PrepareSourceLinesContext(ctx context.Context, lines []string) (SourceLines, error) {
 	source := SourceLines{owner: &sourceOwner{lines: lines}}
+	source.owner.geometry.widths = make([]int32, len(lines))
 	for number, text := range lines {
 		if err := ctx.Err(); err != nil {
 			return SourceLines{}, err
@@ -68,6 +70,7 @@ func PrepareSourceLinesContext(ctx context.Context, lines []string) (SourceLines
 			index.width = unit.column + unit.width
 		}
 		source.owner.geometry.width = max(source.owner.geometry.width, index.width)
+		source.owner.geometry.widths[number] = int32(index.width)
 		if len(index.points) > 0 {
 			if source.owner.geometry.indexes == nil {
 				source.owner.geometry.indexes = make(map[int]sourceLineIndex)
@@ -89,13 +92,52 @@ func (source SourceLines) LineWidth(number int) int {
 	if source.owner == nil {
 		return 0
 	}
-	if index, ok := source.owner.geometry.indexes[number]; ok {
-		return index.width
-	}
 	if number <= 0 || number > len(source.owner.lines) {
 		return 0
 	}
-	return sourceWidth(source.owner.lines[number-1])
+	return int(source.owner.geometry.widths[number-1])
+}
+
+// wrapScanColumns is the widest line that wraps at words. A wider line, such
+// as minified code, has no words to keep whole and wraps at the row width
+// without a scan.
+const wrapScanColumns = 4096
+
+// WrapColumns adds to dst the first column of each row that shows a line in
+// rows of at most width columns. A row breaks after its last space that fits,
+// and inside a word only when the word is wider than the row: the policy of
+// rendering.WrapCode. Every column stays in exactly one row.
+func (source SourceLines) WrapColumns(dst []int32, number, width int) []int32 {
+	dst = append(dst, 0)
+	total := source.LineWidth(number)
+	if width <= 0 || total <= width {
+		return dst
+	}
+	if total > wrapScanColumns {
+		for column := width; column < total; column += width {
+			dst = append(dst, int32(column))
+		}
+		return dst
+	}
+	start, breakAt, word := 0, 0, false
+	cursor := source.cursor(number, 0, total)
+	for unit, ok := cursor.next(); ok; unit, ok = cursor.next() {
+		for unit.column+unit.width-start > width && unit.column > start {
+			if breakAt > start {
+				start = breakAt
+			} else {
+				start = unit.column
+			}
+			dst = append(dst, int32(start))
+			breakAt = start
+		}
+		if space := unit.raw == " " || unit.raw == "\t"; !space {
+			word = true
+		} else if word {
+			breakAt = unit.column + unit.width // not inside the indentation
+		}
+	}
+	return dst
 }
 
 func (source SourceLines) rangeUnits(number, from, to int) iter.Seq[sourceUnit] {

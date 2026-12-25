@@ -112,12 +112,23 @@ func TestUpdateRestartWaitsForWindowsAndJoinsOnClose(t *testing.T) {
 }
 
 func TestUpdateRestartCanBeWithdrawnWhileItWaits(t *testing.T) {
-	r, _ := updateTestRuntime(t)
+	r, service := updateTestRuntime(t)
 	stopped := make(chan struct{}, 1)
 	r.SetLifetimePolicy(false, time.Minute, func() { stopped <- struct{}{} })
+	// With no blocker the supervisor can legitimately start closing windows
+	// before Cancel runs. Keep a real check pending through withdrawal.
+	service.mu.Lock()
+	service.status.Checking = true
+	service.mu.Unlock()
 	r.requestUpdateRestart(false)
+	if s := r.updateStatus(); s.Restart != coreprotocol.UpdateRestartWaiting || s.RestartID == "" {
+		t.Fatalf("no pending restart to withdraw: %+v", s)
+	}
 	r.cancelUpdateRestart()
 	r.update.wg.Wait()
+	service.mu.Lock()
+	service.status.Checking = false
+	service.mu.Unlock()
 	if s := r.updateStatus(); s.Restart != "" || s.RestartID != "" {
 		t.Fatalf("restart still scheduled: %+v", s)
 	}

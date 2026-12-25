@@ -94,14 +94,6 @@ func missing(value string) string {
 	return value
 }
 
-// browseHint names the keys that act on the selected row.
-func browseHint(mode string) string {
-	if mode == ModeEpisodes || mode == ModePrompts {
-		return "Enter open · Delete remove · / search"
-	}
-	return "Enter edit · Delete remove · / search"
-}
-
 func memoryDay(timestamp int64) string {
 	if timestamp <= 0 {
 		return "unknown"

@@ -271,20 +271,37 @@ func TestSetDiagnostics_ReplacesPrevious(t *testing.T) {
 
 func TestSetDiagnostics_ThreadSafety(t *testing.T) {
 	e := editorWithTheme()
+	t.Cleanup(e.Close)
+	if _, err := e.buf.Insert(Position{}, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
 	setTestDiagnostics(e, nil)
-	facts := testDiagnosticFacts(e, []insight.LSPDiagnostic{{Line: 0, EndCol: 0, Severity: DiagError, Message: "race"}})
-	done := make(chan bool)
+	warning := testDiagnosticFacts(e, []insight.LSPDiagnostic{{EndCol: 1, Severity: DiagWarning, Message: "warning"}})
+	problem := testDiagnosticFacts(e, []insight.LSPDiagnostic{{EndCol: 1, Severity: DiagError, Message: "error"}})
+	done := make(chan struct{})
 	go func() {
-		for range 100 {
-			e.SetDiagnostics(facts)
+		defer close(done)
+		for range 50 {
+			e.SetDiagnostics(warning)
+			e.SetDiagnostics(problem)
 		}
-		done <- true
 	}()
 	for range 100 {
-		e.DiagnosticCounts()
-		e.lineDiagnostics(0)
+		errors, warnings, hints := e.DiagnosticCounts()
+		if errors+warnings > 1 || hints != 0 {
+			t.Errorf("mixed publications: errors=%d warnings=%d hints=%d", errors, warnings, hints)
+		}
+		if spans := e.lineDiagnostics(0); len(spans) > 1 {
+			t.Errorf("mixed spans: %+v", spans)
+		}
 	}
 	<-done
+	errors, warnings, hints := e.DiagnosticCounts()
+	if errors != 1 || warnings != 0 || hints != 0 {
+		t.Fatalf("final counts: errors=%d warnings=%d hints=%d", errors, warnings, hints)
+	}
+	assert.Equal(t, problem.Diagnostics, e.Diagnostics())
+	assert.Equal(t, []diagSpan{{startCol: 0, endCol: 1, severity: DiagError}}, e.lineDiagnostics(0))
 }
 
 // ── lineDiagnostics tests

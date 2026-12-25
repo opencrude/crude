@@ -209,7 +209,17 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 			return bad(err)
 		}
 		return func(context.Context) coreprotocol.Response {
-			return ok(wire(coreprotocol.Empty{}), docs.CloseView(owner, input.ID))
+			err := docs.CloseView(owner, input.ID)
+			if err == nil && client != nil {
+				// The resource lane still excludes a reopen by the same
+				// owner. A carrier reset alone must retain both resume bases.
+				client.topicMu.Lock()
+				client.stopResourceTopic(request.WorkspaceID + "/document/" + input.ID)
+				client.stopResourceTopic(request.WorkspaceID + "/insight/" + input.ID)
+				delete(client.documentTopicViews, request.WorkspaceID+"/"+input.ID)
+				client.topicMu.Unlock()
+			}
+			return ok(wire(coreprotocol.Empty{}), err)
 		}, true
 	case coreprotocol.DocumentEdit:
 		var input coreprotocol.DocumentEditRequest
@@ -484,10 +494,26 @@ func (a *actor) applyResource(request coreprotocol.Request, result coreprotocol.
 		var input coreprotocol.TerminalIDRequest
 		if rpccall.DecodeRequest(request, &input) == nil {
 			id = input.ID
+			// A peer may have unmounted before close, with no producer
+			// left to observe the removal and release the cached grid.
+			for client := range a.subscribers {
+				client.topicMu.Lock()
+				client.stopResourceTopic(a.id + "/terminal/" + id)
+				client.stopResourceTopic(a.id + "/input/" + id)
+				delete(client.terminalViews, a.id+"/"+id)
+				client.topicMu.Unlock()
+			}
 		}
 	}
 	if id != "" {
 		a.broadcast(coreprotocol.Change{Terminals: []string{id}})
+	}
+}
+
+// stopResourceTopic interrupts only the current claim. Caller holds topicMu.
+func (c *Connection) stopResourceTopic(key string) {
+	if cancel := c.topicCancel[key]; cancel != nil {
+		cancel()
 	}
 }
 

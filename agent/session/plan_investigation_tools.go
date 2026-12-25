@@ -86,11 +86,14 @@ func (s *Session) executePlanInvestigationTool(ctx context.Context, sourceID, so
 	case tool == "write_stdin":
 		switch getStrParam(params, "chars") {
 		case "":
-			return executeCodexCommand(ctx, s.asyncMgr, sourceRoot, tool, params, s.commandPolicy(tool, params))
+			return s.executeCodexCommand(ctx, s.asyncMgr, sourceRoot, tool, params, s.commandPolicy(tool, params))
 		case "\x03":
 			// Do not inject a byte into a process's input. An ordinary pipe
 			// can treat that byte as code, rather than a terminal interrupt.
-			id := tools.IntArgAny(params, "session_id", 0)
+			id, _, err := tools.StdinParams(params)
+			if err != nil {
+				return investigationDenied(err)
+			}
 			info, ok := s.asyncMgr.Check(fmt.Sprintf("auto-%d", id))
 			if !ok {
 				return investigationDenied(errors.New("the command session was not found"))
@@ -105,7 +108,7 @@ func (s *Session) executePlanInvestigationTool(ctx context.Context, sourceID, so
 			if err := s.asyncMgr.KillRef(info.Ref()); err != nil {
 				return investigationDenied(err)
 			}
-			return tools.ToolResult{Content: "Command stopped."}, nil
+			return tools.ToolResult{Content: "Requested a command stop.", Outcome: toolresult.Outcome{State: toolresult.Succeeded, Code: "command_stop_requested"}}, nil
 		default:
 			return investigationDenied(errors.New("not allowed in Plan mode: interactive input to commands"))
 		}
@@ -350,7 +353,7 @@ func (s *Session) executePlanInvestigationCommand(ctx context.Context, sourceID,
 	case "execute_command":
 		return s.executeCommandAutoPromote(ctx, runParams, opts)
 	case "exec_command":
-		return executeCodexCommand(ctx, s.asyncMgr, route.cwd, tool, runParams, s.commandPolicy(tool, runParams), opts)
+		return s.executeCodexCommand(ctx, s.asyncMgr, route.cwd, tool, runParams, s.commandPolicy(tool, runParams), opts)
 	case "async_execute_command":
 		handle := tools.StrArg(params, "handle", "")
 		if handle == "" {

@@ -32,6 +32,9 @@ type Settings interface {
 	// AllAccounts returns independent snapshots from the live credential owner.
 	// Settings must read these rather than an app snapshot containing old tokens.
 	AllAccounts() map[string]provider.Account
+	// AccountProtocol is the wire protocol of an account, such as "mcp"
+	// for an MCP client account. It copies no credential.
+	AccountProtocol(accountID string) string
 	// AccountName is the name people see for an account (setting.AccountName).
 	// It copies no credential, so a frame can ask it.
 	AccountName(accountID string) string
@@ -52,6 +55,9 @@ type Settings interface {
 	// models before Save without activating or persisting that draft. Unchanged
 	// saved accounts use their durable token manager, including refresh.
 	PrepareDraftAccountModels(account provider.Account, baseURL, standardID string) func(context.Context) ([]setting.ModelEntry, error)
+	// PrepareOpenRouterDirectory reads providers or exact model endpoints
+	// without saving or activating the draft.
+	PrepareOpenRouterDirectory(account provider.Account, model string) func(context.Context) (provider.OpenRouterDirectory, error)
 	// PreparePlanUsage captures a saved subscription account; only the
 	// returned operation reads its usage. Only Settings needs reset offers.
 	PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error)

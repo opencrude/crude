@@ -17,6 +17,29 @@ type PointerTextSource interface {
 	PointerTextSelectable(localX, localY int) bool
 }
 
+// PointerTextArea is a PointerTextSource with parts that are not its text,
+// such as a tool rail or a scrollbar. A selection over several rows stays in
+// the area, in cells of the component.
+type PointerTextArea interface {
+	PointerTextArea() Rect
+}
+
+// PointerTextCopier is a PointerTextSource that has the source of what it
+// paints. PointerText returns the source from the first cell of a selection to
+// its last one, in cells of the component: tabs and long lines as they are in
+// the file, not as the screen shows them.
+type PointerTextCopier interface {
+	PointerText(firstX, firstY, lastX, lastY int) string
+}
+
+// PaintedTextPicker is a PointerTextSource whose painted text a long press
+// selects too. A list is none: a long press on a row opens the row's menu.
+type PaintedTextPicker interface {
+	Component
+	PointerTextSource
+	PicksPaintedText()
+}
+
 // SelectionCopySource exposes a reader's own selection to shared menus and
 // help. Text controls already expose their selection via TextClipboardTarget.
 type SelectionCopySource interface {
@@ -93,7 +116,21 @@ func (h *Host) PointerTextSelection() (string, bool) {
 	if h.textDrag.active && h.textBuffer != nil {
 		text = h.walkTextSelection(h.textBuffer, false)
 	}
+	if copier, ok := h.textDrag.owner.(PointerTextCopier); ok && text != "" {
+		at := h.screen[h.textDrag.target]
+		sx, sy, ex, ey := h.textDrag.ordered()
+		text = copier.PointerText(sx-at.X, sy-at.Y, ex-at.X, ey-at.Y)
+	}
 	return text, text != ""
+}
+
+// PointerTextSelectionOf returns the released selection of one component.
+func (h *Host) PointerTextSelectionOf(id ComponentID) (string, bool) {
+	if h == nil || h.textDrag.active || h.textDrag.target != id {
+		return "", false
+	}
+	h.Layout()
+	return h.PointerTextSelection()
 }
 
 // PointerTextSelectionAt returns a released selection under the given point.
@@ -215,8 +252,8 @@ func (h *Host) beginTextDrag(m tea.MouseClickMsg) bool {
 	if !ok || (h.FocusScopeModal() && !h.FocusWithinScope(id)) {
 		return false
 	}
-	r := h.screen[id]
-	if r.Empty() || !source.PointerTextSelectable(m.X-r.X, m.Y-r.Y) {
+	r, clip := h.screen[id], h.textClip(id)
+	if !clip.Contains(m.X, m.Y) || !source.PointerTextSelectable(m.X-r.X, m.Y-r.Y) {
 		return false
 	}
 	wasFocused := !h.inactive && h.focused == id
@@ -225,9 +262,19 @@ func (h *Host) beginTextDrag(m tea.MouseClickMsg) bool {
 	h.Focus(id)
 	owner := h.registry[id]
 	h.textDrag = hostTextDrag{active: true, wasFocused: wasFocused, row: pointerRow(owner, m.Y-r.Y),
-		target: id, owner: owner, press: m, clip: r, anchorX: m.X, anchorY: m.Y, headX: m.X, headY: m.Y}
+		target: id, owner: owner, press: m, clip: clip, anchorX: m.X, anchorY: m.Y, headX: m.X, headY: m.Y}
 	h.captured, h.captureBtn = id, tea.MouseLeft
 	return true
+}
+
+// textClip is where the painted text of a component is on the host.
+func (h *Host) textClip(id ComponentID) Rect {
+	r := h.screen[id]
+	if source, ok := h.registry[id].(PointerTextArea); ok {
+		area := source.PointerTextArea()
+		return intersectRect(r, Rect{X: r.X + area.X, Y: r.Y + area.Y, W: area.W, H: area.H})
+	}
+	return r
 }
 
 func (h *Host) moveTextDrag(m tea.MouseMotionMsg) EventResult {
@@ -261,7 +308,7 @@ func (h *Host) releaseTextDrag(m tea.MouseReleaseMsg) EventResult {
 	held := *d
 	target := h.resolvePointerTarget(h.HitTest(m.X, m.Y))
 	current := h.textDrag.active && target == held.target && h.registry[target] == held.owner &&
-		h.screen[target] == held.clip && pointerRow(held.owner, m.Y-held.clip.Y) == held.row
+		h.textClip(target) == held.clip && pointerRow(held.owner, m.Y-h.screen[target].Y) == held.row
 	h.clearPointerCapture()
 	if !current {
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
@@ -368,4 +415,139 @@ func (h *Host) walkTextSelection(buf *surface.CellBuffer, mark bool) string {
 // isContinuationCell reports the trailing column of a wide glyph.
 func isContinuationCell(c cell.Cell) bool {
 	return c.Width == 0 && c.Char == 0 && c.Content == ""
+}
+
+// paintedText is the painted text of a component for a finger. It is the
+// selection that a mouse drags, so copy, paint and the menus are the same. It
+// belongs to the cells on screen: scrolled text ends it.
+type paintedText struct {
+	PaintedTextPicker
+	h *Host
+}
+
+// PaintedPick reports a picker whose selection ends when its text scrolls.
+func PaintedPick(p TextPicker) bool {
+	_, painted := p.(paintedText)
+	return painted
+}
+
+type cellPlace struct{ x, y int }
+
+func cellBefore(a, b cellPlace) bool { return a.y < b.y || a.y == b.y && a.x < b.x }
+
+func (t paintedText) PickText(x, y int) bool {
+	at, clip := t.h.screen[t.ID()], t.h.textClip(t.ID())
+	if !clip.Contains(at.X+x, at.Y+y) || !t.PointerTextSelectable(x, y) {
+		return false
+	}
+	start, end := t.h.paintedUnit(clip, at.X+x, at.Y+y, true)
+	if start == end {
+		return false
+	}
+	t.h.CancelPointerCapture()
+	t.h.textDrag = hostTextDrag{selecting: true, target: t.ID(), owner: t.h.registry[t.ID()], clip: clip}
+	t.h.Focus(t.ID()) // Copy and Esc go to the text
+	t.selectCells(start, end)
+	return true
+}
+
+func (t paintedText) MovePicked(x, y int, last, words bool) bool {
+	if !t.picked() {
+		return false
+	}
+	at, d := t.h.screen[t.ID()], &t.h.textDrag
+	hx, hy := d.clampHead(at.X+x, at.Y+y)
+	unitStart, unitEnd := t.h.paintedUnit(d.clip, hx, hy, words)
+	sx, sy, ex, ey := d.ordered()
+	start, end, crossed := MovePick(cellPlace{sx, sy}, cellPlace{ex + 1, ey}, unitStart, unitEnd, last, cellBefore)
+	t.selectCells(start, end)
+	return crossed
+}
+
+// selectCells selects from start up to end. An end before the first column of
+// a row takes that row's first cell, which is what a mouse does there.
+func (t paintedText) selectCells(start, end cellPlace) {
+	d := &t.h.textDrag
+	d.anchorX, d.anchorY, d.headX, d.headY = start.x, start.y, max(end.x-1, d.clip.X), end.y
+	d.text = t.h.walkTextSelection(t.h.textBuffer, false)
+	t.h.MarkComponentPaint(d.target)
+}
+
+func (t paintedText) picked() bool {
+	d := &t.h.textDrag
+	return d.selecting && !d.active && d.target == t.ID() && t.h.textBuffer != nil
+}
+
+func (t paintedText) PickedEnds() (PickedEnds, bool) {
+	if !t.picked() {
+		return PickedEnds{}, false
+	}
+	at := t.h.screen[t.ID()]
+	sx, sy, ex, ey := t.h.textDrag.ordered()
+	return PickedEnds{First: PickedEnd{X: sx - at.X, Y: sy - at.Y, Shown: true}, Last: PickedEnd{X: ex + 1 - at.X, Y: ey - at.Y, Shown: true}}, true
+}
+
+func (t paintedText) PickedText() string {
+	if !t.picked() {
+		return ""
+	}
+	text, _ := t.h.PointerTextSelection()
+	return text
+}
+
+func (t paintedText) ClearPicked() {
+	if t.picked() {
+		t.h.endTextDrag()
+	}
+}
+
+// paintedUnit is the character at a cell inside clip, or its word. Beside the
+// text of the row it is an empty place at the closest end.
+func (h *Host) paintedUnit(clip Rect, x, y int, words bool) (start, end cellPlace) {
+	if h.textBuffer == nil {
+		return start, end
+	}
+	row := h.textBuffer.Row(y)
+	left, right := max(0, clip.X), min(clip.X+clip.W, len(row))
+	for right > left && WordClass(cellGlyph(row[right-1])) == 0 && !isContinuationCell(row[right-1]) {
+		right--
+	}
+	for left < right && WordClass(cellGlyph(row[left])) == 0 && !isContinuationCell(row[left]) {
+		left++
+	}
+	if x < left {
+		return cellPlace{left, y}, cellPlace{left, y}
+	}
+	if x >= right {
+		return cellPlace{right, y}, cellPlace{right, y}
+	}
+	class := func(x int) int {
+		for x > left && isContinuationCell(row[x]) {
+			x--
+		}
+		return WordClass(cellGlyph(row[x]))
+	}
+	kind := class(x)
+	if words && kind == 0 {
+		return cellPlace{x, y}, cellPlace{x, y}
+	}
+	from, to := x, x+1
+	for from > left && (isContinuationCell(row[from]) || words && class(from-1) == kind) {
+		from--
+	}
+	for to < right && (isContinuationCell(row[to]) || words && class(to) == kind) {
+		to++
+	}
+	return cellPlace{from, y}, cellPlace{to, y}
+}
+
+// cellGlyph is the character of a cell.
+func cellGlyph(c cell.Cell) string {
+	if c.Content != "" {
+		return c.Content
+	}
+	if c.Char == 0 {
+		return ""
+	}
+	return string(c.Char)
 }

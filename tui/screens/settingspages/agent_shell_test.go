@@ -18,7 +18,7 @@ import (
 // Main Agent's fields were not searched, so "command shell" found no page.
 func TestSettingsSearchFindsMainAgentFields(t *testing.T) {
 	m := New(theme.DefaultDark(), setting.App{AgentShells: []setting.TerminalShell{{ID: "cmd", Label: "Command Prompt", Path: `C:\cmd.exe`}}}, nil)
-	for _, query := range []string{"command shell", "Concurrent sub-agents", "Longest wait"} {
+	for _, query := range []string{"command shell", "Sub-agents at once", "Longest wait"} {
 		if visible := searchPages(m, query); !slices.Contains(visible, catAgents) {
 			t.Fatalf("search %q shows pages %v; want the Agents page", query, visible)
 		}

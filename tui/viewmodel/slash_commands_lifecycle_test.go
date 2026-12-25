@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"crude/tui/rendering"
+	"crude/tui/ui"
 )
 
 // /compact is not in this list: the owning session accepts it during a turn
@@ -31,10 +32,9 @@ func TestSlashMutationsRejectActiveTurnWithoutStartingAsyncWork(t *testing.T) {
 }
 
 func TestYoloSlashRemainsAvailableDuringActiveTurn(t *testing.T) {
-	app := newFullTestApp(t)
+	app, projection := setupSessionDeckApp(t)
 	wsOf(app).Logger = stubLogger{}
-	app.AddOrchestrator(
-		"agent")
+	paneJourneySize(app, 110, 32)
 
 	node := app.ws.AgentMgr().Node("agent")
 	node.State.Running = true
@@ -43,8 +43,12 @@ func TestYoloSlashRemainsAvailableDuringActiveTurn(t *testing.T) {
 	if cmd := app.executeSlashCommand("/YOLO"); cmd != nil {
 		t.Fatal("/yolo prompt should open synchronously")
 	}
-	projection := app.activeSessionProjection()
-	if projection == nil || projection.deck.Active() == nil || projection.deck.Active().ID != sessionDecisionPanelID {
+	if projection.deck.Active() == nil || projection.deck.Active().ID != sessionDecisionPanelID {
 		t.Fatal("/yolo did not open its confirmation during the active turn")
+	}
+	app.paintShellFrame()
+	warning := ui.ConfirmPromptWarning.Icon(app.rootHost.Tokens().NerdFont())
+	if text := paneJourneyText(app, app.sessions.deckRect); !strings.Contains(text, warning+" Enable Full Access") {
+		t.Fatalf("missing warning on /yolo:\n%s", text)
 	}
 }

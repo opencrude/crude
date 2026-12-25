@@ -70,6 +70,22 @@ func TestTerminalManagerResize(t *testing.T) {
 	}
 }
 
+func TestExitedTerminalRetainsOutputButRejectsInput(t *testing.T) {
+	cmd, args := testterminal.Command(t, "emit", "final output")
+	mgr := NewManager(t.TempDir())
+	defer mgr.CloseAll()
+	if output := terminalEnvironmentOutput(t, mgr, CreateOptions{Command: cmd, Args: args}); !strings.Contains(output, "final output") {
+		t.Fatalf("exit lost output: %q", output)
+	}
+	items := mgr.List()
+	if len(items) != 1 || items[0].Alive {
+		t.Fatalf("exited view missing: %+v", items)
+	}
+	if err := mgr.Write(items[0].ID, []byte("input")); !errors.Is(err, errPTYWriterClosed) {
+		t.Fatalf("input after exit: %v", err)
+	}
+}
+
 func TestTerminalWriteDoesNotBlockUI(t *testing.T) {
 	cmd, args := testterminal.Command(t, "idle")
 	mgr := NewManager(t.TempDir())

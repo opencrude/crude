@@ -240,7 +240,7 @@ func (m *App) retargetViewerTabs(oldPath, newPath string, directory bool) {
 			m.Win.SetTabDisplayTitleByIndex(index, filepath.Base(target))
 			m.Win.TabByID(tab.ID).Resource.ID = target
 			if view := m.panes.pdfView(tab.ID); view != nil {
-				view.Rename(filepath.Base(target))
+				view.Rename(target)
 				view.Reload(m.pdfOpener(target))
 			}
 		}

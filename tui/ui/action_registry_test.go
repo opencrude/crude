@@ -338,3 +338,22 @@ func TestDefaultRegistry_HasInputActions(t *testing.T) {
 		}
 	}
 }
+
+// A touch menu hides keyboard hints and keeps every other detail.
+func TestIsShortcutLabel(t *testing.T) {
+	for _, s := range []string{"Ctrl+Alt+N", "Ctrl+Shift+C", "F2", "Ctrl+K Ctrl+C", "Ctrl+P · Ctrl+O", "Alt+Enter", "Esc", "Shift+F10", "Ctrl++"} {
+		if !IsShortcutLabel(s) {
+			t.Errorf("%q is a shortcut", s)
+		}
+	}
+	for _, s := range []string{"", "A", "M", "main", "Claude Opus", "3 files", "Ctrl", "Fast+", "on", "README.md", "F99"} {
+		if IsShortcutLabel(s) {
+			t.Errorf("%q is not a shortcut", s)
+		}
+	}
+	for _, id := range []ActionID{"pane.new-session", "file.attach", "palette.open"} {
+		if key := FormatShortcut(DefaultRegistry().HintFor(id)); key != "" && !IsShortcutLabel(key) {
+			t.Errorf("the shortcut of %s, %q, is not recognized", id, key)
+		}
+	}
+}

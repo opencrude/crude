@@ -4,12 +4,61 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"crude/internal/logger"
 )
+
+func TestCacheDrawPanicLogsStackWithoutContent(t *testing.T) {
+	log, err := logger.OpenProcessLog(filepath.Join(t.TempDir(), "render.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger.SetProcessLog(log)
+	defer logger.SetProcessLog(nil)
+	cache := NewCache[int](1, nil)
+	defer cache.Close()
+	const secret = "private-document-content"
+	_, failure := cache.Load(t.Context(), secret, func(context.Context) (int, error) {
+		panic(secret)
+	})
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(log.Path())
+	if err != nil || failure == nil || !bytes.Contains(data, []byte("cache_test.go")) ||
+		bytes.Contains(data, []byte(secret)) || bytes.Contains([]byte(failure.Error()), []byte(secret)) {
+		t.Fatal("expected a stack and a failure without document contents")
+	}
+}
+
+func TestCacheDrawPanicDoesNotStrandReaders(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewCache[int](1, nil)
+		defer cache.Close()
+		for i := range cacheWorkers {
+			key := string(rune('a' + i))
+			_, err := cache.Load(t.Context(), key, func(context.Context) (int, error) {
+				panic("decode")
+			})
+			if _, ok, cached := cache.Lookup(key); !ok || err == nil || cached != err {
+				t.Fatal("decoder failure did not reach other readers")
+			}
+		}
+		synctest.Wait()
+		cache.Start("next", func(context.Context) (int, error) { return 42, nil }, nil)
+		synctest.Wait()
+		if got, ok, _ := cache.Lookup("next"); !ok || got != 42 {
+			t.Fatal("failed decodes stranded a later image")
+		}
+	})
+}
 
 func TestContentKeyIncludesTheMiddleAndMatchesText(t *testing.T) {
 	data := bytes.Repeat([]byte("diagram"), 200000)
@@ -127,6 +176,29 @@ func TestCacheInlineAdmissionAndClose(t *testing.T) {
 		synctest.Wait()
 		if active.Load() != 0 || cache.queued != 0 || notices.Load() != 1 || len(cache.entries) != 0 {
 			t.Fatal("close did not retire running and queued jobs without notifying the old view")
+		}
+	})
+}
+
+func TestCacheBlockedDeliveryOwnsWorker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := NewCache(1, func(int) int64 { return 1 })
+		release := make(chan struct{})
+		defer close(release)
+		defer cache.Close()
+		var prepared atomic.Int32
+		for i := range 3 * cacheQueued {
+			cache.Start(string(rune(i)), func(context.Context) (int, error) {
+				prepared.Add(1)
+				return i, nil
+			}, func() { <-release })
+			synctest.Wait()
+		}
+		if got := prepared.Load(); got != cacheWorkers {
+			t.Fatalf("%d results retained behind a stopped consumer; want %d workers", got, cacheWorkers)
+		}
+		if _, ok, _ := cache.Lookup(string(rune(cacheWorkers - 1))); !ok {
+			t.Fatal("blocked delivery hid a completed picture")
 		}
 	})
 }

@@ -35,7 +35,7 @@ var toolVerbs = map[string][3]string{
 	"exec_command":            {"Preparing command", "Running", "Ran"},
 	"execute_command":         {"Preparing command", "Running", "Ran"},
 	"async_execute_command":   {"Preparing command", "Running", "Started"},
-	"write_stdin":             {"Preparing input", "Sending input", "Read output"},
+	"write_stdin":             {"Preparing command", "Using command session", "Used command session"},
 	"write_file":              {"Preparing to write", "Writing", "Wrote"},
 	"edit_file":               {"Preparing changes", "Editing", "Edited"},
 	"apply_patch":             {"Preparing changes", "Editing", "Edited"},
@@ -159,6 +159,29 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 		}
 	}
 	target = strings.ReplaceAll(target, "\n", " ")
+	verbs, known := toolVerbs[msg.ToolName]
+	if msg.ToolName == "write_stdin" {
+		// A partial preview is not an input request. Only the complete
+		// invocation establishes direction, never a progress label or result.
+		target = msg.ToolArgs
+		if structuredToolLabel(target) {
+			target, msg.ToolInput = ccrude.StdinOperands(target)
+		}
+		if msg.ToolStatus == conversation.ToolStatusStreaming {
+			msg.ToolInput = ""
+		}
+		switch msg.ToolInput {
+		case ccrude.StdinRead:
+			verbs = [3]string{"Preparing to read output from", "Reading output from", "Read output from"}
+		case ccrude.StdinWrite:
+			verbs = [3]string{"Preparing to send input to", "Sending input to", "Sent input to"}
+		default:
+			target = ""
+		}
+		if msg.ToolOutcome.Code == "command_stop_requested" {
+			return ToolTitle{Action: "Requested a stop for", Operand: target}
+		}
+	}
 	duration := ""
 	if msg.ToolDuration > 0 {
 		duration = rendering.FormatDuration(msg.ToolDuration)
@@ -167,6 +190,9 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 		action := "Stopped " + strings.ToLower(rendering.PascalCaseTool(msg.ToolName))
 		if ccrude.IsCommandTool(msg.ToolName) {
 			action = "Command stopped"
+		}
+		if msg.ToolName == "write_stdin" && msg.ToolInput == ccrude.StdinRead {
+			action = "Stopped reading output from"
 		}
 		return ToolTitle{Action: action, Operand: target, Metadata: resultMetadata(duration, msg.ToolOutcome.Summary)}
 	}
@@ -196,7 +222,7 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 		}
 	}
 	if result, ok := ccrude.ParseCommandResult(msg.ToolName, msg.Content); ok && (msg.ToolStatus == conversation.ToolStatusSuccess || failed) {
-		if result.Command != "" {
+		if result.Command != "" && msg.ToolName != "write_stdin" {
 			target = strings.ReplaceAll(result.Command, "\n", " ")
 		}
 		title := ToolTitle{Action: "Ran", Operand: target, Metadata: CommandMetadata(result)}
@@ -205,7 +231,9 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 			return title
 		}
 		switch msg.ToolName {
-		case "write_stdin", "read_async_output":
+		case "write_stdin":
+			title.Action = verbs[2]
+		case "read_async_output":
 			title.Action = "Read output"
 		case "check_async_command":
 			title.Action = "Checked command"
@@ -234,14 +262,13 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 	stage := 1
 	// Argument streaming and an outstanding approval both precede tool_call.
 	// Receiving a complete command string is not evidence of dispatch.
-	launch := msg.ToolName == "execute_command" || msg.ToolName == "async_execute_command" || msg.ToolName == "exec_command"
-	if phase == conversation.ToolPreviewPreparing || launch && msg.ToolStatus == conversation.ToolStatusStreaming {
+	commandCall := msg.ToolName == "execute_command" || msg.ToolName == "async_execute_command" || msg.ToolName == "exec_command" || msg.ToolName == "write_stdin"
+	if phase == conversation.ToolPreviewPreparing || commandCall && msg.ToolStatus == conversation.ToolStatusStreaming {
 		stage = 0
 	}
 	if phase == conversation.ToolPreviewDone || msg.ToolStatus == conversation.ToolStatusSuccess {
 		stage = 2
 	}
-	verbs, known := toolVerbs[msg.ToolName]
 	if !known {
 		name := rendering.PascalCaseTool(msg.ToolName)
 		if strings.HasPrefix(msg.ToolName, "mcp__") {

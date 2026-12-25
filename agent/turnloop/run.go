@@ -82,6 +82,8 @@ func (a *Agent) Run(
 		emit = func(AgentEvent) {}
 	}
 	l := a.logger
+	a.runSessionID = sessionID
+	defer func() { a.runSessionID = "" }()
 	a.runFailure = nil
 	a.runFailureKind = ""
 	a.runRecoveryKind = ""
@@ -296,6 +298,11 @@ func (a *Agent) Run(
 		defer slot.Close()
 	}
 	planner := slot.plannerFor(a.PriorCheckpointTokens)
+	// A restored meter supersedes the slot's estimate. Without a report,
+	// consecutive locally estimated turns still have comparable sizes.
+	if contextUsage.inputTokens > 0 {
+		planner.previous = contextUsage.inputTokens
+	}
 	providerName := a.providerDisplayName()
 
 	var bufferedRuntime []RuntimeMessage
@@ -569,6 +576,7 @@ steps:
 		var requestID string
 		var requestRate provider.RequestRate
 		var requestMsgs []provider.ChatMessage
+		var requestProjection int
 		var completion completionResult
 		var turnReceived, boundarySent, restartUpload bool
 		var finishBoundary func() bool
@@ -589,6 +597,10 @@ steps:
 			}})
 
 			requestMsgs = msgs
+			requestProjection = contextUsage.projected(requestMsgs, allTools, a.Model)
+			// A keep-context or automatic-off request skips evaluation. Its
+			// provider correction still belongs to this exact projection.
+			planner.previous = requestProjection
 
 			prevPreviewKeys := make(map[string]string)
 			requestCtx, cancelRequest := context.WithCancelCause(sendCtx)
@@ -710,7 +722,7 @@ steps:
 						"request_id": requestID, "turn_generation": a.TurnGeneration,
 					}})
 				},
-				completionRequestOptions{boundary: boundary, inputTokens: contextUsage.projected(requestMsgs, allTools, a.Model), retryInterrupt: a.compactionWake(boundary), retryRouteChanged: routeWake, conversationID: sessionID, codexVideo: videoApp},
+				completionRequestOptions{boundary: boundary, inputTokens: requestProjection, retryInterrupt: a.compactionWake(boundary), retryRouteChanged: routeWake, conversationID: sessionID, codexVideo: videoApp},
 			)
 			if watchRuntime {
 				close(watchStop)
@@ -841,6 +853,7 @@ steps:
 				planner.deferUntil(msgs, at+max(planner.maxGrowth, ctxWindow/50, 1))
 				return true
 			}
+			var decision accounting.CompactionAudit
 			// Commit only a summary of the complete source. A changed prefix
 			// makes old tool rounds cold even on a previously warm connection.
 			adopt := func(outcome compactOutcome, requestID, trigger string) (bool, error) {
@@ -873,7 +886,8 @@ steps:
 					system.Content = provider.TextContent(checkpointGuidance.initialPrompt)
 				}
 				next := append([]provider.ChatMessage{system}, compacted...)
-				after := estimateCanonicalRequest(next, allTools, a.Model)
+				audit := checkpointAudit(decision, system, compacted, allTools, a.Model)
+				after := audit.Total()
 				// A handoff checkpoint must fit the new route, not shrink a
 				// small source: its purpose is the route change.
 				if after >= hardLimit || after >= activeTokens && trigger != CompactionTriggerHandoff {
@@ -883,9 +897,11 @@ steps:
 				commitData := compactionEventData(requestID, trigger, role, stageCount, stageCount, activeTokens, after, ctxWindow)
 				commitData["account_id"], commitData["provider_id"], commitData["model_id"], commitData["writer"] = outcome.AccountID, outcome.ProviderID, outcome.ModelID, outcome.Writer
 				emit(AgentEvent{Type: "context_compaction_committing", Data: maps.Clone(commitData)})
+				evidence := auditJSON(audit)
 				committedAt := time.Now()
 				if a.CommitCompaction != nil {
 					if err := a.CommitCompaction(CompactionCommit{
+						Audit:    evidence,
 						Messages: compacted, Guidance: checkpointGuidance.epoch(a.WorkDir), CommittedAt: committedAt, BeforeTokens: activeTokens, AfterTokens: after,
 						ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 						AccountID: outcome.AccountID, ProviderID: outcome.ProviderID, ModelID: outcome.ModelID, Writer: outcome.Writer,
@@ -910,12 +926,13 @@ steps:
 					planner.deferUntil(msgs, after+max(planner.maxGrowth, ctxWindow/50, 1))
 				}
 				commitData["committed_at"] = committedAt.UnixNano()
+				commitData["audit"] = evidence
 				emit(AgentEvent{Type: "context_compacted", Data: commitData})
 				contextUsage.reset()
 				prefix.reset()
-				checkpointTokens := estimateCanonicalRequest(append([]provider.ChatMessage{system}, outcome.Messages...), allTools, a.Model) - fixed
+				checkpointTokens := after - audit.SystemTokens - audit.ToolTokens
 				planner.learn(a, outcome.SourceTokens, checkpointTokens, after, outcome.Usage, outcome.ModelID == a.Model && outcome.AccountID == a.Provider.AccountID)
-				l.Info("COMPACT", trigger, "reason", plan.reason, "active_before", activeTokens, "active_after", after)
+				l.Info("COMPACT", trigger, "reason", plan.reason, "active_before", activeTokens, "active_after", after, "operation_id", requestID, "writer", outcome.Writer, "audit", evidence)
 				return true, nil
 			}
 			stopOnCompaction := func(err error) {
@@ -962,7 +979,7 @@ steps:
 					return returnMessages()
 				}
 			}
-			if job != nil && job.ready() && job.err == nil && !deferred {
+			if job != nil && job.ready() && job.err == nil && !deferred && !plan.swap && !plan.force {
 				remaining := 0
 				if job.cut < len(msgs) {
 					remaining = job.outcome.AfterTokens + max(0, activeTokens-job.sourceTokens)
@@ -995,6 +1012,13 @@ steps:
 				slot.start(a, msgs, allTools, checkpointTarget, ctxWindow, activeTokens)
 			}
 			if prepared != nil || plan.force || serial && plan.swap {
+				// A threshold request may complete an ordinary round before
+				// adoption. Keep the decision separate from its final source.
+				decision = accounting.CompactionAudit{
+					Reason: plan.reason, ConfiguredPercent: a.ContextCompactionPercent,
+					DecisionTokens: activeTokens, InputLimit: hardLimit,
+					PeakGrowth: planner.maxGrowth, PeakCorrection: planner.peakCorrection,
+				}
 				requestID := requested
 				if prepared != nil {
 					requestID = prepared.requestID
@@ -1006,6 +1030,7 @@ steps:
 				prepare := func() error {
 					if a.PrepareCompaction != nil {
 						if err := a.PrepareCompaction(CompactionSource{
+							Audit:    auditJSON(decision),
 							Messages: append([]provider.ChatMessage(nil), msgs[1:]...), BeforeTokens: activeTokens,
 							ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 							AccountID: a.Provider.AccountID, ProviderID: a.Provider.ID, ModelID: a.Model,
@@ -1372,6 +1397,8 @@ steps:
 		}
 		if contextPromptTokens == 0 {
 			contextPromptTokens = estimateCanonicalRequest(requestMsgs, allTools, a.Model)
+			// No provider input measurement to compare with the projection.
+			requestProjection = 0
 		}
 		if completionTokens == 0 {
 			completionTokens = provider.EstimateTokens(
@@ -1404,6 +1431,7 @@ steps:
 			"reasoning_known":     completion.Usage.ReasoningKnown,
 			"reasoning_in_output": completion.Usage.ReasoningInOutput,
 			"context_prompt":      contextPromptTokens,
+			"context_projected":   requestProjection,
 			"context_window":      ctxWindow,
 			"cost":                turnCost,
 			"cost_known":          costKnown,

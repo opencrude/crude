@@ -124,6 +124,17 @@ func (g *focusGate) TextEditor() ui.TextClipboardTarget {
 	return ui.TextClipboardTargetIn(g.child)
 }
 
+// PickableText is the text of the wrapped control, which has the gate's cells.
+func (g *focusGate) PickableText() ui.PickableText {
+	switch child := g.child.(type) {
+	case ui.PickableText:
+		return child
+	case ui.PickableTextProvider:
+		return child.PickableText()
+	}
+	return nil
+}
+
 var _ ui.Component = (*focusGate)(nil)
 
 // optionItems builds the stacked answer rows, one per option. The write-in
@@ -144,24 +155,12 @@ func optionItems(item Item, choices []string) []ui.ListItem {
 		items = append(items, ui.ListItem{
 			ID:      id,
 			Label:   option,
-			Icon:    choiceGlyph(item.Multiple, chosen[id]),
+			Icon:    ui.ChoiceText(item.Multiple, chosen[id]),
+			Active:  chosen[id],
 			Payload: id,
 		})
 	}
 	return items
-}
-
-func choiceGlyph(multiple, chosen bool) string {
-	switch {
-	case multiple && chosen:
-		return "[x]"
-	case multiple:
-		return "[ ]"
-	case chosen:
-		return "●"
-	default:
-		return "○"
-	}
 }
 
 // focusTargetResult asks the screen to move deck focus. Direction matters only

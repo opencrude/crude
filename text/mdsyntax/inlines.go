@@ -201,6 +201,7 @@ type inliner struct {
 	// noDollars marks $ and $$ that have no closer after this point.
 	noDollars [3]bool
 	noTeX     [3]bool // no later closing \) or \] in this subject
+	lastAngle int     // last possible '>' for an autolink or HTML tag; zero until needed
 }
 
 func (p *parser) inlines(doc *Node) {
@@ -670,22 +671,21 @@ func (in *inliner) closeBracket() {
 		in.brackets = opener.prev
 		return
 	}
-	link := in.p.alloc(Node{Kind: Link, Link: &LinkInfo{}})
-	if opener.image {
-		link.Kind = Image
-	}
+	// A closing bracket is common in ordinary text. Allocate a link node
+	// only after matching the complete destination or a known reference.
+	var info LinkInfo
 	matched := false
 	t := in.text
 	if in.peek() == '(' {
 		i := spnl(t, in.pos+1)
 		if ds, de, next, ok := linkDestination(t, i); ok {
-			link.Link.Dest, link.Link.Destination = in.s.span(ds, de), unescape(t[ds:de])
+			info.Dest, info.Destination = in.s.span(ds, de), unescape(t[ds:de])
 			i = next
 			before := i
 			i = spnl(t, i)
 			if i > before {
 				if ts, te, n2, ok := linkTitle(t, i); ok {
-					link.Link.Title, link.Link.TitleText = in.s.span(ts, te), unescape(t[ts:te])
+					info.Title, info.TitleText = in.s.span(ts, te), unescape(t[ts:te])
 					i = spnl(t, n2)
 				}
 			}
@@ -694,25 +694,23 @@ func (in *inliner) closeBracket() {
 				matched = true
 			}
 		}
-		if !matched {
-			*link.Link = LinkInfo{}
-		}
 	}
-	if !matched {
+	if !matched && len(in.p.refs) != 0 {
+		info = LinkInfo{}
 		label := ""
 		before := in.pos
 		n := linkLabel(t, before)
 		switch {
 		case n > 2:
 			label = t[before : before+n]
-			link.Link.Label = in.s.span(before, before+n)
+			info.Label = in.s.span(before, before+n)
 		case !opener.bracketAfter:
 			label = t[opener.index:after]
-			link.Link.Label = in.s.span(opener.index, after)
+			info.Label = in.s.span(opener.index, after)
 		}
 		if label != "" {
 			if def, ok := in.p.refs[normalizeLabel(label)]; ok {
-				link.Link.Destination, link.Link.TitleText = def.Link.Destination, def.Link.TitleText
+				info.Destination, info.TitleText = def.Link.Destination, def.Link.TitleText
 				matched = true
 				in.pos = before + n
 			}
@@ -723,6 +721,10 @@ func (in *inliner) closeBracket() {
 		in.pos = after
 		in.textNode(at, at+1)
 		return
+	}
+	link := in.p.alloc(Node{Kind: Link, Link: new(info)})
+	if opener.image {
+		link.Kind = Image
 	}
 	link.Marker = opener.node.Span
 	link.Closer = Span{in.s.at(at), in.s.at(in.pos-1) + 1}
@@ -763,6 +765,17 @@ var (
 func (in *inliner) angle() {
 	rest := in.text[in.pos:]
 	start := in.pos
+	// All three forms need a closing angle. Check the suffix only once,
+	// even when a document contains thousands of unmatched '<' characters.
+	if in.lastAngle == 0 {
+		in.lastAngle = strings.LastIndexByte(in.text, '>')
+	}
+	if in.lastAngle <= start {
+		in.lastAngle = -1
+		in.textNode(start, start+1)
+		in.pos++
+		return
+	}
 	if m := autolinkURI.FindString(rest); m != "" {
 		in.autolink(start, len(m), in.text[start+1:start+len(m)-1])
 		return

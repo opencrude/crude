@@ -1,10 +1,7 @@
 package provider
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -33,8 +30,8 @@ func (p *Provider) ResponseContinuationScope(model string) string {
 	if p.protocolSettings != nil && !p.protocolSettings.ResolveStore(true) {
 		return ""
 	}
-	extras := p.requestExtras()
-	if extras["store"] == false || extras["truncation"] == "auto" {
+	extras, err := p.routeScopeExtras(model, p.requestExtras())
+	if err != nil || extras["store"] == false || extras["truncation"] == "auto" {
 		return ""
 	}
 	for _, key := range []string{"input", "instructions", "model", "conversation", "previous_response_id"} {
@@ -42,20 +39,7 @@ func (p *Provider) ResponseContinuationScope(model string) string {
 			return ""
 		}
 	}
-	credential := ""
-	if p.AccountID == "" {
-		credential = p.APIKey
-	}
-	data, err := json.Marshal(struct {
-		Provider, Endpoint, Account, Model, Credential string
-		Extras                                         map[string]any
-		Sampling                                       Sampling
-	}{p.ID, p.BaseURL, p.AccountID, model, credential, extras, p.Sampling()})
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return p.routedScope("response-continuation-v1", model, []any{extras, p.Sampling()})
 }
 
 func BindResponseReference(message *ChatMessage, reference *ResponseReference) {

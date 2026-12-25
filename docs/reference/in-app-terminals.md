@@ -2,6 +2,9 @@
 
 > Status: Current reference for the in-app terminal (libghostty-vt PTY engine).
 
+When a child exits, its terminal can still show the last screen and history.
+The input writer retires at exit. A retained terminal no longer accepts keys.
+
 Crude embeds a terminal multiplexer in the TUI. Each session is a PTY whose
 environment is pinned to **Ghostty 1.3.0** (`terminalvt.PinnedGhosttyVersion`,
 `TERM=xterm-ghostty`). The renderer identifies itself as `TERM_PROGRAM=crude`,
@@ -9,6 +12,11 @@ not Ghostty. Emulation is **libghostty-vt** at the commit in
 `third_party/libghostty-vt/GHOSTTY_PIN`, linked through a narrow presentation-neutral cgo adapter in `internal/terminalvt/`.
 `CGO_ENABLED=0` builds compile a stub that returns an error from
 `terminalvt.New`; they do not keep a hand-written parser.
+
+On Unix, terminals and interactive commands share the same pollable PTY
+setup. Resizing through the raw connection keeps the master nonblocking.
+An explicit close can interrupt its reader even when a detached process
+still has the slave open.
 
 Crude uses Go 1.27.4 and retains its local cgo adapter. The toolchain upgrade
 does not change the pinned native library or adopt `go.mitchellh.com/libghostty`.
@@ -542,7 +550,10 @@ gone), feeds the saved bytes into the new engine before the new shell's output,
 adds one dim line that says a new shell started, and publishes inventory
 (`TerminalRevivedMsg`). Revival runs once per service; saving waits for it and
 CloseAll joins it. Terminals that cannot start stay saved for a later core; a
-core that never revived the file keeps its entries when it stops again.
+core that never revived the file keeps its entries when it stops again. A
+terminal that got no key, paste or clear since it came back is saved as it was,
+so restarts add no second line and no empty prompts
+(`TestUnusedRevivedTerminalKeepsOneNotice`).
 Explicit stop, version handover and workspace close save; a crash or kill does
 not (`TestStoppedCoreTerminalsComeBackWithTheirBuffers`,
 `TestUnrevivedTerminalBuffersSurviveAnotherStop`).
@@ -565,6 +576,9 @@ their own jobs. `Workspace.Close` and project switches call
 the terminal service/manager close path (`TestTerminalManagerCloseAllReapsChildren`).
 Connected shells detach on project switch or exit; retained PTYs remain owned by
 the core. Explicit close or core/workspace shutdown owns process termination.
+Detach revokes control at once. The actor cancels private output opens and
+retires the detach marker after earlier control requests have drained. A
+reattached shell can request control again. Its old lease stays invalid.
 A child exit leaves its terminal and final output readable until explicit
 close. An exited view does not accept input. Peer closes remove the view
 without sending another close request.
@@ -662,8 +676,9 @@ and the outstanding native/performance acceptance gates.
   floating frame. Hide and tab close are presentation actions, never process kills.
 - **Context menu:** right-click anchors the shared menu at the pointer. Copy,
   Paste, Select all, Clear, New, Rename and Kill are direct. **Place terminal**
-  groups destination choices and omits the current placement. Clear changes
-  the display and scrollback, not the process or its negotiated modes. Copy is unavailable
+  groups destination choices and omits the current placement. Clear empties
+  the display and scrollback and keeps the prompt's line, because the shell does not print it
+  again. The process and its negotiated modes stay. Copy is unavailable
   without a selection; Rename and Clear require the exact controlling lease, and
   Paste in a viewer waits for input control like typed keys. Only a viewer sees
   Take input control; Command Palette > Terminal Actions opens this menu for the

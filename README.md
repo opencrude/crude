@@ -103,7 +103,7 @@ Press **Ctrl+Alt+P** to see every command and its shortcut.
 | **Several projects** | Open **Recent Workspaces** in the side rail, or **Switch Workspace** in the command palette. Work in the other projects keeps running. |
 | **Earlier sessions** | Open **Workspace** in the footer and choose **Sessions**. |
 | **A remote machine** | Open **Remotes** in the side rail. In **Add a connection**, paste the pairing link from the server's **Pair a device** and compare the emoji on both screens. The window stays local. Agents, language servers and terminals run on the server. |
-| **Other agents** | Use Claude Code, Codex, Gemini CLI and other agent programs as the main agent or as a subagent, through the Agent Client Protocol (ACP). Run `crude --acp` to use Crude as an ACP agent from an editor such as Zed, or from another agent program. |
+| **Other agents** | Use Claude Code, Codex, Gemini CLI and other agent programs as the main agent or as a subagent, through the Agent Client Protocol (ACP). Run `crude --acp` to use Crude as an ACP agent from an editor such as Zed, or from another agent program. Add an **MCP client** account to let an app such as Gemini on the web drive a Crude agent with Crude's own tools. |
 
 A remote machine needs the same Crude build and remote access turned on in its Settings. See [remote sessions](docs/guides/core-shell-workflows.md#remote-computers-and-invocation-selection).
 
@@ -146,7 +146,7 @@ Crude is beta and ships often. Version 1 needs the six gates below and two addit
 | Additional v1 requirement | What it means | Status |
 |---|---|---|
 | **Native Jupyter notebooks** | Open, edit, run and save `.ipynb` notebooks in Crude. Use kernels on the core and see the same cells and outputs on desktop and phone. | Open |
-| **Mobile Wasm TUI and paired desktop** | Expose one HTTPS URL for your core using Tailscale, a tunnel or your own proxy. Scan a QR code to load the Crude page, with Ghostty Wasm and the Go Wasm client, and pair your browser. Compare the same seven emoji on both screens. Pair a native desktop at the same URL. QUIC and SSH are gone; native local sockets and pipes stay. See [browser shell](docs/reference/browser-shell.md). | Built; real-browser and distinct-host acceptance open |
+| **Mobile Wasm TUI and paired desktop** | Expose one HTTPS URL for your core using Tailscale, a tunnel or your own proxy. Scan a QR code to load the Crude page, with Ghostty Wasm and the Go Wasm client, and pair your browser. Tap **Pair**, then check four pictures on your computer. Pair a native desktop at the same URL. QUIC and SSH are gone; native local sockets and pipes stay. See [browser shell](docs/reference/browser-shell.md). | Built; real-browser and distinct-host acceptance open |
 
 ## Build from source
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -266,5 +267,42 @@ func TestTerminalStartRacingSessionReleaseIsStopped(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatalf("a command ran after close: %v", err)
+	}
+}
+
+// A terminal keeps all of a command's output when the agent gives no limit,
+// and returns the newest bytes within the limit that the agent gives.
+func TestTerminalKeepsAllOutputWithoutALimit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+	terms := newTerminals()
+	t.Cleanup(terms.closeAll)
+	script := `head -c 3145728 /dev/zero | tr '\0' x; printf END`
+	run := func(limit *uint64) (string, bool) {
+		id, err := terms.create(acp.CreateTerminalRequest{SessionId: "s1", Command: "sh", Args: []string{"-c", script}, OutputByteLimit: limit}, t.TempDir(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		term, err := terms.get("s1", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-term.exited:
+		case <-time.After(30 * time.Second):
+			t.Fatal("the command did not end")
+		}
+		output, truncated, _ := term.snapshot()
+		return output, truncated
+	}
+	output, truncated := run(nil)
+	if len(output) != 3<<20+3 || truncated || !strings.HasSuffix(output, "END") {
+		t.Fatalf("no limit: %d bytes, truncated %v", len(output), truncated)
+	}
+	limit := uint64(1000)
+	output, truncated = run(&limit)
+	if len(output) != 1000 || !truncated || !strings.HasSuffix(output, "END") {
+		t.Fatalf("limit 1000: %d bytes, truncated %v", len(output), truncated)
 	}
 }

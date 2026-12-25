@@ -15,8 +15,14 @@ import (
 	"crude/workspace"
 )
 
-func (w *Workspace) RootPath() string    { return w.root }
-func (w *Workspace) WorkspaceID() string { return w.id }
+// RootPath returns the absolute project directory for this attachment.
+func (w *Workspace) RootPath() string { return w.root }
+
+// WorkspaceID returns the workspace ID held by the current connection.
+func (w *Workspace) WorkspaceID() string {
+	_, id := w.conn()
+	return id
+}
 
 // FileOnly reports this shell's entry, independent of a peer's project demand.
 func (w *Workspace) FileOnly() bool {
@@ -54,10 +60,11 @@ func (w *Workspace) OpenFolder(ctx context.Context) error {
 // DraftWorkspaceID names private client data independently of the transport's
 // workspace ID, which can be identical on unrelated remote hosts.
 func (w *Workspace) DraftWorkspaceID() string {
+	id := w.WorkspaceID()
 	if w.namespace == "" {
-		return w.id
+		return id
 	}
-	return w.namespace + ":" + w.id
+	return w.namespace + ":" + id
 }
 func (w *Workspace) Username() string         { return w.view.Username }
 func (w *Workspace) StartTime() time.Time     { return w.view.StartTime }
@@ -123,9 +130,9 @@ func (w *Workspace) LastRegistryError() error {
 
 type workspaceStore struct{ w *Workspace }
 
-func (w *Workspace) reportFailure(operation string, err error) {
+func (w *Workspace) reportFailure(ctx context.Context, operation string, err error) {
 	if err != nil {
-		w.send(shellport.ReplicaFailureMsg{Owner: w, Operation: operation, Error: err.Error()})
+		w.sendContext(ctx, shellport.ReplicaFailureMsg{Owner: w, Operation: operation, Error: err.Error()})
 	}
 }
 

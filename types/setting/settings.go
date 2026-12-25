@@ -3,6 +3,7 @@ package setting
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -25,6 +26,8 @@ const (
 // AccountChange is one identity-scoped application account mutation.
 // Removal also releases the application settings that use the account.
 type AccountChange struct {
+	// RequireMatch checks the same reviewed account again under the file lock.
+	RequireMatch     bool
 	ForgetCompaction bool
 	ID               string
 	ProviderID       string
@@ -33,6 +36,9 @@ type AccountChange struct {
 	// RemovalPreview binds the confirmation to the consequences shown in Settings.
 	RemovalPreview string
 }
+
+// ErrAccountChanged rejects stale edits without replacing newer account settings.
+var ErrAccountChanged = errors.New("the account changed; review it and try again")
 
 // DisconnectsChatGPT identifies a sign-out, not a new or redirected connection
 // with missing credentials. The account ID and its references stay in place.
@@ -89,11 +95,11 @@ type WorkspaceOverrides struct {
 	Terminal             json.RawMessage `json:"terminal,omitempty"`
 }
 
-// GitMappings reads only this workspace's explicit Git choices.
-func (o WorkspaceOverrides) GitMappings() GitMappings {
-	var result GitMappings
-	applySparse(&result, o.Git)
-	return result
+// ExcludedRepositories are the repositories that this workspace leaves out.
+func (o WorkspaceOverrides) ExcludedRepositories() map[string]bool {
+	var git Git
+	applySparse(&git, o.Git)
+	return git.Excluded
 }
 
 // IsEmpty reports that the workspace inherits everything.
@@ -363,7 +369,8 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 		out.LSP.Enabled = false
 	}
 	out.Analysis = WorkspaceAnalysisChoice(ws)
-	out.Git = ws.GitMappings()
+	out.Git.Excluded = nil // a workspace owns its repositories
+	applySparse(&out.Git, ws.Git)
 	out.Prediction = DefaultWorkspacePrediction()
 	if choice, err := DecodeWorkspacePrediction(ws.Prediction); err == nil {
 		out.Prediction = choice
@@ -388,7 +395,8 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 // differ from app. Everything else inherits.
 func OverridesFromDiff(app, working App) WorkspaceOverrides {
 	var out WorkspaceOverrides
-	out.Git = sparseDiff(GitMappings{}, working.Git)
+	app.Git.Excluded = nil
+	out.Git = sparseDiff(app.Git, working.Git)
 	out.Theme = sparseDiff(app.Theme, working.Theme)
 	out.Editor = sparseDiff(app.Editor, working.Editor)
 	app.LSP.ServerPriorities = nil
@@ -730,6 +738,10 @@ func (o *WorkspaceOverrides) ClearCategory(name string) {
 func cloneAppSettings(s App) App {
 	out := s
 	out.Git.Excluded = maps.Clone(s.Git.Excluded)
+	out.Git.FetchMinutes = cloneIntSetting(s.Git.FetchMinutes)
+	if s.Git.SignOff != nil {
+		out.Git.SignOff = new(*s.Git.SignOff)
+	}
 	out.Editor.FileLanguages = maps.Clone(s.Editor.FileLanguages)
 	for _, field := range []**bool{&out.UI.SettingsWindow, &out.UI.ShowHiddenFiles, &out.UI.ShowIcons, &out.UI.UseNerdFont, &out.UI.ShowGitStatus, &out.UI.ShowDiagnostics, &out.UI.ShowUsageRing} {
 		if *field != nil {

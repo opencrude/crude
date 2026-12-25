@@ -2,8 +2,10 @@ package hostterm
 
 import (
 	"bytes"
+	"crude/internal/termstream"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -221,12 +223,33 @@ func TestProgramOnHostedTerminal(t *testing.T) {
 	// unchanged device is not reported again.
 	terminal.SetTouch(true)
 	terminal.SetTouch(true)
-	terminal.Gesture("swipe-right")
+	terminal.Gesture(`{"name":"swipe-right","columns":9}`)
 	if got := receive(t, p.viewer, "touch report"); got != (ViewerMsg{Touch: true}) {
 		t.Fatalf("first viewer report %#v", got)
 	}
-	if got := receive(t, p.viewer, "swipe"); got != (GestureMsg{Name: "swipe-right"}) {
+	if got := receive(t, p.viewer, "swipe"); !reflect.DeepEqual(got, GestureMsg{Name: "swipe-right", Columns: 9}) {
 		t.Fatalf("second viewer report %#v; want the swipe, not a repeated touch report", got)
+	}
+	// A drag comes with its distance. A program that is behind gets the
+	// newest position, and the end of the drag after it.
+	for columns := range 100 {
+		terminal.Gesture(termstream.Gesture{Name: termstream.GestureDrag, Columns: float64(columns - 50), X: 12, Y: 4}.Key())
+	}
+	terminal.Gesture(termstream.Gesture{Name: termstream.GestureDragEnd}.Key())
+	newest := -51.0
+	for {
+		got := receive(t, p.viewer, "drag")
+		if reflect.DeepEqual(got, GestureMsg{Name: termstream.GestureDragEnd}) {
+			break
+		}
+		drag, ok := got.(GestureMsg)
+		if !ok || drag.Name != termstream.GestureDrag || drag.X != 12 || drag.Y != 4 || drag.Columns <= newest {
+			t.Fatalf("drag report %#v after column %v", got, newest)
+		}
+		newest = drag.Columns
+	}
+	if newest != 49 {
+		t.Fatalf("the last drag position was %v, want 49", newest)
 	}
 	// The new viewer gets every terminal mode set again (bracketed paste off
 	// at the release, on at the restore) and the screen drawn again.
@@ -267,36 +290,36 @@ func TestProgramOnHostedTerminal(t *testing.T) {
 // block the program and that a slow viewer gets the newest one, not a
 // backlog of old ones.
 func TestShowKeyboardSendsNewestRequest(t *testing.T) {
-	sent := make(chan bool, 8)
+	sent := make(chan byte, 8)
 	picked := make(chan struct{}, 1)
 	release := make(chan struct{})
-	terminal := &Terminal{Context: t.Context(), Keyboard: func(show bool) {
+	terminal := &Terminal{Context: t.Context(), Keyboard: func(mode byte) {
 		select {
 		case picked <- struct{}{}:
 		default:
 		}
 		<-release // a slow stream
-		sent <- show
+		sent <- mode
 	}}
-	terminal.ShowKeyboard(true)
+	terminal.ShowKeyboard(termstream.KeyboardText)
 	// Wait until the first request is on its way. Otherwise the sender can
 	// take any request of the burst, and the test cannot know which.
 	receive(t, picked, "first keyboard request on its way")
 	for range 50 {
-		terminal.ShowKeyboard(false)
-		terminal.ShowKeyboard(true)
+		terminal.ShowKeyboard(termstream.KeyboardHidden)
+		terminal.ShowKeyboard(termstream.KeyboardText)
 	}
-	terminal.ShowKeyboard(false)
+	terminal.ShowKeyboard(termstream.KeyboardHidden)
 	close(release)
-	if !receive(t, sent, "keyboard request") {
+	if receive(t, sent, "keyboard request") != termstream.KeyboardText {
 		t.Fatal("the request on its way changed")
 	}
-	if receive(t, sent, "newest keyboard request") {
+	if receive(t, sent, "newest keyboard request") != termstream.KeyboardHidden {
 		t.Fatal("the viewer got an old request: want the keyboard hidden")
 	}
-	terminal.ShowKeyboard(true)
-	if !receive(t, sent, "next keyboard request") {
+	terminal.ShowKeyboard(termstream.KeyboardText)
+	if receive(t, sent, "next keyboard request") != termstream.KeyboardText {
 		t.Fatal("a backlog of old requests reached the viewer")
 	}
-	(&Terminal{}).ShowKeyboard(true) // a console has no viewer keyboard
+	(&Terminal{}).ShowKeyboard(termstream.KeyboardText) // a console has no viewer keyboard
 }

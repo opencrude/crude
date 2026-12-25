@@ -2,20 +2,23 @@
 package launcher
 
 import (
+	"slices"
 	"strings"
 
 	"crude/workspace/projectstore"
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/text/textsearch"
 	"crude/tui/theme"
 	"crude/tui/ui"
 )
 
+// The page and its parts, for focus, actions and tests. The desktop page and
+// the phone page use the same IDs for the controls that both have.
 const (
 	ScreenID           = "launcher"
 	NewSessionID       = "launcher/new-session"
+	ContinueID         = "launcher/continue"
 	NewWorkspaceID     = "launcher/open-workspace"
 	WorkspacesHeaderID = "launcher/workspaces-header"
 	SearchID           = "launcher/search"
@@ -35,13 +38,14 @@ const (
 	ItemNewSession ItemKind = iota
 	ItemOpenFolder
 	ItemWorkspace
+	// ItemContinue goes back to the last chat, from the card of a phone.
+	ItemContinue
 )
 
 type WorkspaceEntry struct {
 	ID, Name, Path, DisplayPath string
 	SessionCount                int
 	activity                    projectstore.Activity
-	badges                      ui.RowBadges
 }
 type Item struct {
 	Kind      ItemKind
@@ -51,12 +55,34 @@ type ActivateMsg struct {
 	Screen        *Screen
 	Kind          ItemKind
 	WorkspacePath string
+	Chat          ui.ListItem // of ItemContinue
 }
 type CommandMsg struct {
 	Screen           *Screen
 	Action, TargetID string
 }
 
+// The actions of the page's own controls.
+const (
+	newSessionAction  = "launcher.new-session"
+	continueAction    = "launcher.continue"
+	openFolderAction  = "launcher.open-folder"
+	activateRowAction = "launcher.open"
+	rowMenuAction     = "launcher.row-menu"
+	retryAction       = "launcher.retry"
+)
+
+// FocusHost moves the keyboard and tells where it is.
+type FocusHost interface {
+	Focus(id ui.ComponentID) bool
+	Focused() ui.ComponentID
+}
+
+// Screen is workspace home, the page of a workspace without an open tab. A
+// mouse and keys get New Session, New workspace, the skills and MCP servers of
+// the workspace and its recent workspaces. A finger gets the phone page
+// (phonePage). Both pages show the same catalog, search and focus.
+//
 // Screen receives snapshots and emits owner-tagged intents; it never performs
 // filesystem, provider, or persistence work.
 type Screen struct {
@@ -64,17 +90,20 @@ type Screen struct {
 	tokens                    *ui.TokenSet
 	registry                  *ui.ActionRegistry
 	cwd, cwdDisplay           string
-	workspaces                []WorkspaceEntry
+	infos                     []projectstore.Info // the catalog, without the open workspace
+	chats                     []ui.ListItem       // the agents to go on with, the most important first
 	filtered                  []int
 	selected                  int // 0: new session, 1: open workspace, 2+: workspace index + 2
 	filterOn                  bool
 	focused                   ui.ComponentID
-	focus                     func(ui.ComponentID) bool
+	host                      FocusHost
 	loading                   bool
 	loadError                 string
 	starting                  bool // a requested session is still opening
 	frame                     int
 	nerd                      bool
+	phone                     bool // the phone page is laid out
+	phonePage                 *phonePage
 	newSession, openWorkspace *launcherAction
 	divider                   *ui.SplitDivider
 	skills, mcp               *capabilityPanel
@@ -113,16 +142,17 @@ func New(th *theme.Theme) *Screen {
 	field.SetSubmitAction("")
 	s.search = &searchWrapper{Base: ui.NewBase(SearchID), owner: s, field: field}
 	list := ui.NewVirtualList(WorkspaceListID, s.tokens)
-	list.SetRowActions("launcher.row-menu")
+	list.SetRowActions(rowMenuAction)
 	list.SetSelectionAnchorsScroll(false)
 	list.SetOpaqueRowFill(false)
 	s.list = &workspaceList{Base: ui.NewBase(WorkspaceListID), owner: s, list: list, hovered: -1}
 	list.SetRowPainter(s.list.rowPainter)
 	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, list.Scroll(), s.tokens)
-	s.retry = ui.NewActionLink(RetryID, "Retry", "launcher.retry")
+	s.retry = ui.NewActionLink(RetryID, "Retry", retryAction)
 	s.hints = ui.NewHint(HintsID, s.registry, s.tokens)
 	s.skills = newCapabilityPanel(s, SkillsID, "Skills", "skills.manage")
 	s.mcp = newCapabilityPanel(s, MCPID, "MCP", "mcp.manage")
+	s.phonePage = newPhonePage(s)
 	s.SetTokens(s.tokens)
 	return s
 }
@@ -131,9 +161,8 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	if nerd := tokens.NerdFont(); nerd != s.nerd {
 		s.nerd = nerd
-		for i := range s.workspaces {
-			row := &s.workspaces[i]
-			row.badges = WorkspaceBadges(row.activity, nerd)
+		if s.phone {
+			s.phonePage.syncList()
 		}
 	}
 	s.newSession.SetTokens(tokens)
@@ -148,6 +177,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.skills.SetTokens(tokens)
 	s.mcp.SetTokens(tokens)
 	s.divider.SetTokens(tokens)
+	s.phonePage.setTokens(tokens)
 }
 func (s *Screen) SetRegistry(registry *ui.ActionRegistry) {
 	if registry == nil || s.registry == registry {
@@ -156,18 +186,30 @@ func (s *Screen) SetRegistry(registry *ui.ActionRegistry) {
 	s.registry = registry
 	s.hints.SetRegistry(registry)
 }
-func (s *Screen) SetFocusHandler(fn func(ui.ComponentID) bool) { s.focus = fn; s.syncFocus() }
+
+// SetFocusHost connects the page to the shell's keyboard focus.
+func (s *Screen) SetFocusHost(host FocusHost) {
+	s.host = host
+	if s.phone {
+		s.phonePage.syncFocus()
+		return
+	}
+	s.syncFocus()
+}
 
 func (s *Screen) focusID(id ui.ComponentID) {
 	s.focused = id
-	if s.focus != nil {
-		s.focus(id)
+	if s.host != nil {
+		s.host.Focus(id)
 	}
 }
 func (s *Screen) SyncFocus() {
-	if s.focused == "" {
+	switch {
+	case s.phone:
+		s.phonePage.syncFocus()
+	case s.focused == "":
 		s.syncFocus()
-	} else {
+	default:
 		s.focusID(s.focused)
 	}
 }
@@ -178,6 +220,9 @@ func (s *Screen) OwnsFocus(id ui.ComponentID) bool {
 // SetAnimation reports a changed clock-driven presentation, independent of
 // keyboard focus. Settled action ink changes only when its glyph changes.
 func (s *Screen) SetAnimation(frame int, _ float64) bool {
+	if s.phone {
+		return s.phonePage.setAnimation(frame)
+	}
 	changed := frame != s.frame && (s.loading || s.starting && ui.ActivityDot(frame) != ui.ActivityDot(s.frame) || sparkleFrame(frame) != sparkleFrame(s.frame))
 	s.frame = frame
 	s.rule.SetFrame(frame)
@@ -190,7 +235,7 @@ func (s *Screen) Loading() bool { return s.loading }
 func (s *Screen) SetSessionStarting(on bool) bool {
 	changed := s.starting != on
 	s.starting = on
-	return changed
+	return s.phonePage.syncCards() || changed
 }
 func (s *Screen) SessionStarting() bool { return s.starting }
 func (s *Screen) BeginLoad(cwd string) {
@@ -200,13 +245,15 @@ func (s *Screen) BeginLoad(cwd string) {
 		s.selected = 0
 		s.focused = NewSessionID
 		s.SetData(cwd, nil)
+		s.SetChats(nil)
 		s.skills.reset()
 		s.mcp.reset()
 		s.list.list.Scroll().ScrollTo(0)
+		s.phonePage.list.rows.Scroll().ScrollTo(0)
 	}
 	s.loading, s.loadError = true, ""
 	s.rule.SetActive(true)
-	if s.focused == RetryID {
+	if s.focused == RetryID && !s.phone {
 		s.focusID(SearchID)
 		s.filterOn = true
 	}
@@ -228,42 +275,66 @@ func (s *Screen) FinishLoad(cwd string, infos []projectstore.Info, err error) {
 func (s *Screen) SetData(cwd string, infos []projectstore.Info) {
 	selectedPath := s.SelectedWorkspacePath()
 	s.cwd, s.cwdDisplay = cwd, cwd
-	s.workspaces = nil
+	s.infos = make([]projectstore.Info, 0, len(infos))
 	for _, w := range infos {
 		if w.ProjectDir == cwd {
 			s.cwdDisplay = w.ShortPath()
 			continue
 		}
-		s.workspaces = append(s.workspaces, WorkspaceEntry{
-			ID: w.ID, Name: projectstore.DisplayName(w), Path: w.ProjectDir, DisplayPath: w.ShortPath(), SessionCount: w.SessionCount,
-		})
-	}
-	for i, w := range s.workspaces {
-		if selectedPath != "" && w.Path == selectedPath {
-			s.selected = i + 2
-			break
+		if !s.phone && selectedPath != "" && w.ProjectDir == selectedPath {
+			s.selected = len(s.infos) + 2
 		}
+		s.infos = append(s.infos, w)
 	}
 	s.rebuildItems()
+}
+
+func (s *Screen) entry(index int) WorkspaceEntry {
+	w := s.infos[index]
+	return WorkspaceEntry{ID: w.ID, Name: projectstore.DisplayName(w), Path: w.ProjectDir, DisplayPath: w.ShortPath(), SessionCount: w.SessionCount, activity: w.Activity}
 }
 
 // SetWorkspaceActivity changes badges only. The existing virtual list keeps
 // the same resources, focus, query, and scroll geometry.
 func (s *Screen) SetWorkspaceActivity(activity map[string]projectstore.Activity) bool {
 	changed := false
-	for i := range s.workspaces {
-		row := &s.workspaces[i]
-		if summary := activity[row.ID]; row.activity != summary {
-			row.activity, row.badges = summary, WorkspaceBadges(summary, s.tokens.NerdFont())
+	for i := range s.infos {
+		row := &s.infos[i]
+		if summary := activity[row.ID]; row.Activity != summary {
+			row.Activity = summary
 			changed = true
 		}
 	}
+	if changed && s.phone {
+		s.phonePage.syncList()
+	}
 	return changed
+}
+
+// SetChats offers the agents to go on with, the most important one first. The
+// phone page has a card for the first one. It reports a change of the page.
+func (s *Screen) SetChats(chats []ui.ListItem) bool {
+	s.chats = chats
+	return s.phonePage.syncCards()
 }
 func (s *Screen) FilterActive() bool { return s.filterOn }
 func (s *Screen) Query() string      { return s.search.field.Value() }
-func (s *Screen) TotalItems() int    { return 2 + len(s.workspaces) }
+
+// TotalItems counts the page's actions and workspaces before filtering.
+func (s *Screen) TotalItems() int {
+	if s.phone {
+		return s.phonePage.totalItems()
+	}
+	return s.desktopItems()
+}
+func (s *Screen) desktopItems() int { return 2 + len(s.infos) }
 func (s *Screen) SelectedItem() *Item {
+	if s.phone {
+		return s.phonePage.selectedItem()
+	}
+	return s.selectedDesktopItem()
+}
+func (s *Screen) selectedDesktopItem() *Item {
 	if s.selected == 0 {
 		return &Item{Kind: ItemNewSession}
 	}
@@ -271,44 +342,63 @@ func (s *Screen) SelectedItem() *Item {
 		return &Item{Kind: ItemOpenFolder}
 	}
 	index := s.selected - 2
-	if index < 0 || index >= len(s.workspaces) {
+	if index < 0 || index >= len(s.infos) {
 		return nil
 	}
-	entry := s.workspaces[index]
+	entry := s.entry(index)
 	return &Item{Kind: ItemWorkspace, Workspace: &entry}
 }
 func (s *Screen) SelectedWorkspacePath() string {
-	if item := s.SelectedItem(); item != nil && item.Workspace != nil {
+	if s.phone {
+		return s.phonePage.selectedPath()
+	}
+	return s.selectedDesktopPath()
+}
+func (s *Screen) selectedDesktopPath() string {
+	if item := s.selectedDesktopItem(); item != nil && item.Workspace != nil {
 		return item.Workspace.Path
 	}
 	return ""
 }
-func (s *Screen) ListScrollOffset() int    { return s.list.list.Scroll().Offset() }
-func (s *Screen) SetListScroll(offset int) { s.list.list.Scroll().ScrollTo(offset) }
+
+// ListScrollOffset returns the current workspace list's scroll position.
+func (s *Screen) ListScrollOffset() int {
+	if s.phone {
+		return s.phonePage.list.rows.Scroll().Offset()
+	}
+	return s.list.list.Scroll().Offset()
+}
+
+// SetListScroll restores a scroll position in the active layout's units.
+func (s *Screen) SetListScroll(offset int) {
+	if s.phone {
+		s.phonePage.list.rows.Scroll().ScrollTo(offset)
+		return
+	}
+	s.list.list.Scroll().ScrollTo(offset)
+}
 func (s *Screen) RemoveWorkspace(id string) {
-	for i, w := range s.workspaces {
+	for i, w := range s.infos {
 		if w.ID == id {
-			s.workspaces = append(s.workspaces[:i], s.workspaces[i+1:]...)
+			if !s.phone && s.selected > i+2 {
+				s.selected--
+			}
+			s.infos = slices.Delete(s.infos, i, i+1)
 			s.rebuildItems()
 			return
 		}
 	}
 }
+
+// Only the mounted layout needs rows. Both painters and their actions use
+// the same filtered indexes into the screen's catalog.
 func (s *Screen) rebuildItems() {
-	query := textsearch.CompileListQuery(s.Query())
-	s.filtered = nil
-	var otherCase []int
-	for i, w := range s.workspaces {
-		if query.Match(w.Name, w.Path, w.DisplayPath) {
-			if query.CasePenalty(w.Name, w.Path, w.DisplayPath) == 0 {
-				s.filtered = append(s.filtered, i)
-			} else {
-				otherCase = append(otherCase, i)
-			}
-		}
+	s.filtered = rankWorkspaces(s.infos, s.Query(), s.phone)
+	if s.phone {
+		s.phonePage.syncList()
+		return
 	}
-	s.filtered = append(s.filtered, otherCase...)
-	s.selected = max(0, min(s.selected, s.TotalItems()-1))
+	s.selected = max(0, min(s.selected, s.desktopItems()-1))
 	if s.filterOn && s.selectedPosition() < 0 && len(s.filtered) > 0 {
 		s.selected = s.filtered[0] + 2
 	}
@@ -329,7 +419,7 @@ func (s *Screen) syncList() {
 		if pos == len(s.filtered)-1 {
 			height = workspaceContentHeight
 		}
-		rows = append(rows, ui.VirtItem{ID: s.workspaces[index].Path, Height: height, Payload: index})
+		rows = append(rows, ui.VirtItem{ID: s.infos[index].ProjectDir, Height: height, Payload: index})
 	}
 	s.list.list.SetItems(rows)
 	s.syncSelection()
@@ -342,7 +432,7 @@ func (s *Screen) syncSelection() {
 	}
 }
 func (s *Screen) selectFlat(index int) {
-	if index >= 0 && index < s.TotalItems() {
+	if index >= 0 && index < s.desktopItems() {
 		s.selected = index
 		s.syncSelection()
 	}
@@ -411,7 +501,7 @@ func (s *Screen) applyFilter() {
 	s.list.list.Scroll().ScrollTo(0)
 }
 func (s *Screen) activateSelected() tea.Cmd {
-	item := s.SelectedItem()
+	item := s.selectedDesktopItem()
 	if item == nil || s.filterOn && s.selectedPosition() < 0 {
 		return nil
 	}
@@ -425,11 +515,14 @@ func (s *Screen) command(action, id string) ui.EventResult {
 	return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CommandMsg{Screen: s, Action: action, TargetID: id} }}
 }
 func (s *Screen) WorkspaceItemAt(x, y int) *WorkspaceEntry {
+	if s.phone {
+		return s.phonePage.workspaceItemAt(x, y)
+	}
 	index := s.list.indexAt(x, y)
 	if index < 0 {
 		return nil
 	}
-	entry := s.workspaces[index]
+	entry := s.entry(index)
 	return &entry
 }
 func (s *Screen) cycleFocus(backward bool) {
@@ -545,17 +638,23 @@ func (s *Screen) handleKey(msg tea.KeyPressMsg) ui.EventResult {
 	return ui.EventResult{Handled: true, Invalidate: invalid}
 }
 func (s *Screen) Handle(_ ui.EventContext, event ui.Event) ui.EventResult {
+	if s.phone {
+		return s.phonePage.handle(event)
+	}
 	if event.IsKey() {
 		return s.handleKey(event.Key)
 	}
 	return ui.EventResult{}
 }
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
-	if action.ID == "launcher.row-menu" {
+	if s.phone {
+		return s.phonePage.handleAction(action)
+	}
+	if action.ID == rowMenuAction {
 		row, _ := action.Payload.(ui.VirtItem)
 		return s.command(action.ID, row.ID)
 	}
-	if action.ID == "launcher.retry" {
+	if action.ID == retryAction {
 		s.focused = RetryID
 		return s.command(action.ID, "")
 	}
@@ -570,9 +669,12 @@ func (s *Screen) Semantics() ui.Semantics {
 
 // ActionRows resolves checked workspaces by path against the current catalog.
 func (s *Screen) ActionRows(path string) ([]WorkspaceEntry, []ui.ContextMenuItem) {
+	if s.phone {
+		return s.phonePage.actionRows(path)
+	}
 	var entries []WorkspaceEntry
 	for _, row := range s.list.list.ActionRows(path) {
-		entries = append(entries, s.workspaces[row.Payload.(int)])
+		entries = append(entries, s.entry(row.Payload.(int)))
 	}
 	return entries, s.list.list.SelectionItems(path)
 }

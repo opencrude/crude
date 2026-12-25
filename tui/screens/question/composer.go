@@ -139,12 +139,15 @@ func (a *answerComposer) update(msg tea.Msg) ui.EventResult {
 // route turns a composer event into the deck's next step, its way back to
 // the choices, or an attachment request for the shell.
 func (a *answerComposer) route(result ui.EventResult, event input.Event) ui.EventResult {
-	switch event.(type) {
+	switch e := event.(type) {
 	case nil:
 		return result
 	case input.AnswerNextEvent:
 		result.Action = &ui.Action{ID: "question.next"}
 	case input.AnswerLeaveEvent:
+		if e.Down {
+			return focusTargetResult(ActionsID, true)
+		}
 		result.Action = &ui.Action{ID: lastChoiceAction}
 		result.Invalidate |= ui.InvalidateFocus
 	default:
@@ -177,6 +180,14 @@ func (a *answerComposer) TextEditor() ui.TextClipboardTarget {
 		return nil
 	}
 	return a.model.TextEditor()
+}
+
+// PickableText is the draft, for a finger (ui.PickableTextProvider).
+func (a *answerComposer) PickableText() ui.PickableText {
+	if a.model == nil {
+		return nil
+	}
+	return a.model
 }
 
 // PointerTextSelectable follows the draft editor.

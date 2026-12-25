@@ -148,13 +148,19 @@ func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 
 // HandleAnswerKey runs one key of a question write-in through the composer's
 // layers: the shared clipboard chords, the pending-paste barrier, Attach
-// files, then the deck's Enter and Up, and finally the editor. The result
+// files, then the deck's Enter and vertical arrows, and finally the editor. With
+// a prompt history the arrows walk through it before they leave. The result
 // reports whether a layer used the key, so an unused key (Esc without a
 // selection, a global shortcut) still reaches the deck and the shell.
 func (m *Model) HandleAnswerKey(ctx ui.EventContext, key tea.KeyPressMsg) (ui.EventResult, Event) {
 	before := m.input.EditState()
-	defer m.recordDraftEdit(before)
+	defer func() { m.recordDraftEdit(before) }()
 	used := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	if key.Code == tea.KeyEnter && m.historyLoading {
+		return used, nil
+	}
+	m.historyGeneration++
+	m.historyLoading = false
 	if updated, cmd, handled := m.applyClipboardChord(key); handled {
 		*m = updated
 		used.Cmd = cmd
@@ -175,8 +181,18 @@ func (m *Model) HandleAnswerKey(ctx ui.EventContext, key tea.KeyPressMsg) (ui.Ev
 		}
 		return used, AnswerNextEvent{}
 	case tea.KeyUp:
-		if key.Mod == 0 && m.input.CursorVisualLine() == 0 {
+		if key.Mod == 0 && !m.input.HasActiveSelection() && m.input.CursorVisualLine() == 0 {
+			if len(m.history) > 0 {
+				return used, m.browseHistoryUp()
+			}
 			return used, AnswerLeaveEvent{}
+		}
+	case tea.KeyDown:
+		if key.Mod == 0 && !m.input.HasActiveSelection() && m.input.CursorVisualLine() >= m.input.TotalVisualLines()-1 {
+			if m.BrowsingHistory() {
+				return used, m.browseHistoryDown()
+			}
+			return used, AnswerLeaveEvent{Down: true}
 		}
 	}
 	return m.input.Handle(ctx, ui.KeyEvent(key)), nil
@@ -189,7 +205,7 @@ func (m Model) handlePaste(content string) (Model, tea.Cmd, Event) {
 	}
 	if fragment, ok := m.clipboard.match(content); ok {
 		// Text this shell copied from a composer: its attachments come too.
-		return m, nil, m.beginFragmentPaste(fragment)
+		return m, nil, m.BeginFragmentPaste(fragment)
 	}
 
 	if !m.promotePastedText(content) {
@@ -238,6 +254,14 @@ func (m *Model) slashTokenAtCursor() (slashToken, string, bool) {
 	token := slashToken{start: start, end: pos}
 	token.whole = start == 0 && strings.TrimSpace(string(text[pos:])) == ""
 	return token, string(text[start+1 : pos]), true
+}
+
+// OpenCompletion opens the list of commands or mentions for the text before the
+// caret, as if the person had just typed it here.
+func (m *Model) OpenCompletion() {
+	if m.startMention(); !m.mention.active {
+		m.syncSlashState()
+	}
 }
 
 func (m *Model) syncSlashState() {

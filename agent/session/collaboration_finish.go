@@ -124,7 +124,7 @@ func (s *Session) retryTerminalSettlement(checkpoint sessiondb.RecoveryCheckpoin
 	current, found, err := sessiondb.LoadContextState(db, intent.SessionID, intent.OwnerID)
 	if err != nil || !found || current.Revision < checkpoint.ContextRevision || current.Generation != checkpoint.ContextGeneration || !retainsContextSource(current.Messages, checkpoint.ActiveContext) {
 		if db != s.db {
-			_ = db.Close()
+			_ = sessiondb.Close(db)
 		}
 		return false
 	}
@@ -141,12 +141,12 @@ func (s *Session) retryTerminalSettlement(checkpoint sessiondb.RecoveryCheckpoin
 	if intent.Child != nil {
 		var owner childRecoveryOwner
 		if err = json.Unmarshal(checkpoint.OwnerData, &owner); err != nil {
-			_ = db.Close()
+			_ = sessiondb.Close(db)
 			return false
 		} else {
 			if string(owner.Spec.ID) != intent.AgentID {
 				if db != s.db {
-					_ = db.Close()
+					_ = sessiondb.Close(db)
 				}
 				return false
 			}
@@ -158,7 +158,7 @@ func (s *Session) retryTerminalSettlement(checkpoint sessiondb.RecoveryCheckpoin
 	registered, err := s.registerCollaborator(context.Background(), intent.AgentID, name, intent.SessionID, parentID, category, db)
 	if err != nil {
 		if db != s.db {
-			_ = db.Close()
+			_ = sessiondb.Close(db)
 		}
 		return false
 	}
@@ -181,7 +181,7 @@ func (s *Session) retryTerminalSettlement(checkpoint sessiondb.RecoveryCheckpoin
 	supervisor, err := s.newRecoverySupervisor(db, intent.SessionID, intent.AgentID, intent.Generation, run, &checkpoint.Status, sender)
 	if err != nil {
 		if db != s.db {
-			_ = db.Close()
+			_ = sessiondb.Close(db)
 		}
 		return false
 	}
@@ -208,7 +208,7 @@ func (s *Session) retryTerminalSettlement(checkpoint sessiondb.RecoveryCheckpoin
 		ctx = s.SubAgentRunner().sessionCtx
 		handle.Cancel = func() {}
 		if err := s.SubAgentRunner().mgr.Register(handle); err != nil {
-			_ = db.Close()
+			_ = sessiondb.Close(db)
 			s.finishRecovery(intent.AgentID, checkpoint.Status.ID, intent.Generation)
 			return false
 		}
@@ -224,7 +224,7 @@ func (s *Session) retryTerminalSettlement(checkpoint sessiondb.RecoveryCheckpoin
 			defer s.orchWg.Done()
 		}
 		if db != s.db {
-			defer func() { _ = db.Close() }()
+			defer func() { _ = sessiondb.Close(db) }()
 		}
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()

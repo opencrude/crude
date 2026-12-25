@@ -14,7 +14,7 @@ import (
 	"crude/workspace/commandrun"
 )
 
-func executeCodexCommand(ctx context.Context, mgr *commandrun.Manager, root, tool string, params map[string]any, policy safety.CommandPolicy, commandOptions ...*commandrun.Options) (tools.ToolResult, error) {
+func (s *Session) executeCodexCommand(ctx context.Context, mgr *commandrun.Manager, root, tool string, params map[string]any, policy safety.CommandPolicy, commandOptions ...*commandrun.Options) (tools.ToolResult, error) {
 	if mgr == nil {
 		return tools.ToolResult{}, fmt.Errorf("command manager unavailable")
 	}
@@ -25,15 +25,26 @@ func executeCodexCommand(ctx context.Context, mgr *commandrun.Manager, root, too
 	maxTokens = min(maxTokens, 1000000)
 	var result command.Result
 	var err error
+	var id int
+	var chars string
 	if tool == "write_stdin" {
-		chars := getStrParam(params, "chars")
-		wait := tools.IntArgAny(params, "yield_time_ms", 250)
-		if chars == "" {
-			wait = max(5000, min(wait, 300000))
-		} else {
-			wait = max(1, min(wait, 30000))
+		id, chars, err = tools.StdinParams(params)
+		if err != nil {
+			return tools.ToolResult{}, err
 		}
-		result, err = mgr.WriteInteractive(ctx, tools.IntArgAny(params, "session_id", 0), chars, time.Duration(wait)*time.Millisecond, maxTokens)
+	}
+	// Only a launch or actual input can wait. Observe steering exactly as
+	// execute_command does; never cancel the process to return early.
+	var wake <-chan struct{}
+	if tool == "exec_command" || chars != "" {
+		identity, _ := ctx.Value(tools.ExecutionIdentityKey{}).(tools.ExecutionIdentity)
+		observe, stop := context.WithCancel(ctx)
+		defer stop()
+		wake = s.humanInputWake(observe, identity.AgentID)
+	}
+	if tool == "write_stdin" {
+		wait := max(1, min(tools.IntArgAny(params, "yield_time_ms", 250), 30000))
+		result, err = mgr.WriteInteractive(ctx, id, chars, time.Duration(wait)*time.Millisecond, maxTokens, wake)
 	} else {
 		command := getStrParam(params, "cmd")
 		if command == "" {
@@ -48,7 +59,7 @@ func executeCodexCommand(ctx context.Context, mgr *commandrun.Manager, root, too
 		} else if !filepath.IsAbs(cwd) {
 			cwd = filepath.Join(root, cwd)
 		}
-		options := commandrun.InteractiveOptions{Command: command, CWD: cwd, Login: tools.BoolArgAny(params, "login", true), TTY: tools.BoolArgAny(params, "tty", false)}
+		options := commandrun.InteractiveOptions{Command: command, CWD: cwd, Login: tools.BoolArgAny(params, "login", true), TTY: tools.BoolArgAny(params, "tty", false), YieldOn: wake}
 		if name := getStrParam(params, "shell"); name != "" {
 			if options.Shell, err = hostshell.Requested(name); err != nil {
 				return tools.ToolResult{Content: "Error: " + err.Error()}, err

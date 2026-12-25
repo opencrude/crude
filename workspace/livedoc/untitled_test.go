@@ -225,12 +225,20 @@ func TestClosingEmptyUntitledReleasesCapacityButDirtyWorkSurvives(t *testing.T) 
 		if err != nil {
 			t.Fatalf("empty close leaked document capacity at %d: %v", i, err)
 		}
+		_, unsubscribe, err := s.SubscribeDocument(owner, snap.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := s.CloseView(owner, snap.ID); err != nil {
 			t.Fatal(err)
 		}
+		unsubscribe()
 		if _, err := s.OpenUntitled(owner, snap.ID); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("closed empty document remained openable: %v", err)
 		}
+	}
+	if len(s.subscribers) != 0 {
+		t.Fatalf("retained %d subscription lists for discarded documents", len(s.subscribers))
 	}
 	snap, err := s.CreateUntitled(owner, textencoding.UTF8, "", "")
 	if err != nil {

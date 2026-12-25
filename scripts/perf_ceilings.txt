@@ -25,6 +25,9 @@ BenchmarkDenseChildPaneUpdate/TextDelta 10400 71
 BenchmarkDenseChildPaneUpdate/ToolResult 272000 120
 BenchmarkDenseChildPaneUpdate/OffscreenToolResult 318000 197
 BenchmarkFillRectDenseSpans 8 0
+BenchmarkFillTerminalArea 0 0
+BenchmarkModelPickerCursor 88570 8
+BenchmarkModelPickerNarrowCursor 49450 16
 BenchmarkWriteString_Line 0 0
 # Every label passes the bidi check; right-to-left labels hit the arranged-line cache.
 BenchmarkWriteStringLeftToRight 0 0
@@ -90,6 +93,8 @@ BenchmarkReplyDocumentLayout 1020000 3350
 # Markdown editing: one typed character in a 2 MiB Markdown text and the
 # incremental tree update (measured 4,263,196 B / 32).
 BenchmarkTreeTyping 6400000 48
+BenchmarkNestedLists 4130000 21700
+BenchmarkUnclosedLinks 72700000 37800
 BenchmarkLiveLongListMotion 512 6
 BenchmarkLiveLongListVertical 5400 22
 # Large Markdown (62 MB, 60x40). Linux, five iterations: a far jump and
@@ -153,11 +158,24 @@ BenchmarkMainPane/Presentation 48000 670
 BenchmarkMainPane/TwoAgentsPresentation 56000 590
 BenchmarkMainPane/DividerMutation 11750 54
 BenchmarkLargeDiffPreview 3200000 9000
+BenchmarkLargeDiffPreview linux 2850000 3950
+# Rebuild an expanded ten-line edit across widths, retaining syntax but not bands.
+BenchmarkSmallDiffReflow 97000 230
+# First 40-row viewport after loading 128 tall messages. Excludes sync.
+BenchmarkHistoryPageFirstFrame 1660000 13000
 # 2,000 exact command start/settlement pairs and one active command; source
 # indexing is excluded from this steady-state presented-frame budget.
 BenchmarkDenseCommandSettlementPresentedFrame 27000 72
 # Expand/reveal and collapse a call in 4,000 fully hydrated transcript rows.
 BenchmarkDenseCommandReveal 1500000 175
+# Compact chat view, 14,000 messages: a streamed token; a call that starts and
+# settles; opening or closing an old turn; the first frame after the switch.
+BenchmarkBriefStream/full 92000 75
+BenchmarkBriefStream/compact 48000 60
+BenchmarkBriefCall/full 385000 460
+BenchmarkBriefCall/compact 240000 88
+BenchmarkBriefToggleTurn 3700000 20300
+BenchmarkBriefSwitch 40000000 74000
 BenchmarkDenseSyntaxDiffPaint 180000 375
 BenchmarkDenseDiffPaint 173000 650
 BenchmarkGitDiffLongLinePaint/short 800 22

@@ -83,6 +83,65 @@ func TestDocumentDurableRestartAuthorHistoryAndReceipts(t *testing.T) {
 	}
 }
 
+func TestDocumentRestartDuringExternalWrites(t *testing.T) {
+	root := t.TempDir()
+	db, err := openStateDB(filepath.Join(t.TempDir(), "workspace.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	owner := document.Owner{ClientID: "author", Epoch: 1}
+	before := New(root, nil, nil, db.DB)
+	defer before.Close()
+	var paths []string
+	for i := range 12 {
+		name := filepath.Join(root, fmt.Sprintf("text-%d.txt", i))
+		if err := os.WriteFile(name, []byte("one"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := before.Open(owner, name); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, name)
+	}
+	before.Close()
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		for i := range 1024 {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+			}
+			if err := os.WriteFile(paths[i%len(paths)], fmt.Append(nil, i), 0600); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	s := New(root, nil, nil, db.DB)
+	defer s.Close()
+	close(stop)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if err := s.ReconcileDisk(t.Context(), path); err != nil {
+			t.Fatal(err)
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap := documentText(t, s, path, string(content)); snap.AnalysisGeneration != s.Insight.Generation() || snap.Dirty || snap.Conflict {
+			t.Fatalf("restored document diverged: %+v", snap)
+		}
+	}
+}
+
 func TestDocumentRestartMissingParentDoesNotDisableWorkspace(t *testing.T) {
 	for _, dirty := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dirty=%v", dirty), func(t *testing.T) {

@@ -156,6 +156,9 @@ func (v *View) paintSizedText(buf *surface.CellBuffer, x, y int, r *row, base, l
 		}
 		left := x + 2*col
 		fg, bg := c.fg, v.pal.bg
+		if match, found := v.matchFill(base, &c); found {
+			fg, bg = cell.ContrastInk(match), match
+		}
 		if c.stop() && base+c.src < hi && base+c.end > lo {
 			fg, bg = v.pal.selFg, v.pal.selBg
 		}
@@ -209,16 +212,7 @@ type HeadingCache struct {
 
 // NewHeadingCache starts an empty, workspace-local heading cache.
 func NewHeadingCache() *HeadingCache {
-	return &HeadingCache{imagepreview.NewCache(8<<20, func(r pictureResult) int64 {
-		var size int64
-		for _, p := range []*ui.Picture{r.picture, r.reverse} {
-			if p != nil {
-				b := p.Pixels.Bounds()
-				size += int64(b.Dx() * b.Dy() * 8)
-			}
-		}
-		return size
-	})}
+	return &HeadingCache{imagepreview.NewCache(8<<20, pictureBytes)}
 }
 
 // Close drops the glyphs and cancels pending requests.
@@ -311,7 +305,11 @@ clusters:
 // rows. Missing glyphs and end-of-line blanks use the ordinary text cursor.
 func (v *View) paintRasterCursor(buf *surface.CellBuffer, x, y int, r *row, col int) bool {
 	h := r.heading
-	if h == nil || !v.graphics.Native(h.pic) || !v.graphics.Native(h.reverse) {
+	if h == nil || !v.graphics.Native(h.pic.Visible()) {
+		return false
+	}
+	reverse := h.reverse.Visible()
+	if !v.graphics.Native(reverse) {
 		return false
 	}
 	left := r.visualCol(col)
@@ -328,10 +326,10 @@ func (v *View) paintRasterCursor(buf *surface.CellBuffer, x, y int, r *row, col 
 			for dy := range 2 {
 				for j := left; j < min(right, h.pic.Cols); j++ {
 					cur := buf.Get(x+j-left, y+dy)
-					h.reverse.PaintCell(buf, x+j-left, y+dy, j, dy, cur.BG, cur.Link)
+					reverse.PaintCell(buf, x+j-left, y+dy, j, dy, cur.BG, cur.Link)
 				}
 			}
-			v.placed = append(v.placed, h.reverse)
+			v.placed = append(v.placed, reverse)
 			return true
 		}
 		start += int(c.width)
@@ -340,25 +338,33 @@ func (v *View) paintRasterCursor(buf *surface.CellBuffer, x, y int, r *row, col 
 }
 
 // Selections and links keep the original image coordinates.
-func (v *View) paintHeading(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi int32) {
+func (v *View) paintHeading(buf *surface.CellBuffer, x, y int, r *row, pic *ui.Picture, base, lo, hi int32) {
 	h := r.heading
 	k := 0
 	if h.lower {
 		k = 1
 	}
-	h.pic.PaintRow(buf, x, y, k, h.pic.Cols, true, v.pal.bg)
-	if len(v.placed) == 0 || v.placed[len(v.placed)-1] != h.pic {
-		v.placed = append(v.placed, h.pic)
+	pic.PaintRow(buf, x, y, k, pic.Cols, true, v.pal.bg)
+	if len(v.placed) == 0 || v.placed[len(v.placed)-1] != pic {
+		v.placed = append(v.placed, pic)
 	}
 	col := 0
 	for _, c := range r.cells {
 		selected := c.stop() && base+c.src < hi && base+c.end > lo
-		if selected || c.link != "" {
+		match, found := v.matchFill(base, &c)
+		if found && cell.ContrastRatio(c.fg, match) < 3 {
+			// The picture keeps its ink, which can be the accent itself.
+			match = v.pal.selBg
+		}
+		if selected || found || c.link != "" {
 			start := r.unscaledCol(col)
 			left := start * h.scale / 100
 			right := (start + int(c.width)) * h.scale / 100
 			for j := left; j < min(right, h.pic.Cols); j++ {
 				current := buf.Get(x+j, y)
+				if found {
+					current.BG = match
+				}
 				if selected {
 					current.BG = v.pal.selBg
 				}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"sync"
+
+	"crude/internal/logger"
 )
 
 // cacheEntries bounds the number of images and failures a cache remembers.
@@ -187,14 +189,31 @@ func (c *Cache[V]) run(ctx context.Context, e *cacheEntry[V], prepare func(conte
 	}
 	err := ctx.Err()
 	if err == nil {
-		value, err = prepare(ctx)
+		value, err = prepareImage(ctx, prepare)
 	}
-	<-lane
 	if err == nil {
 		err = ctx.Err()
 	}
+	// Delivery is part of the job. A stopped UI must not leave one worker
+	// and its result on the stack per completion while new draws run.
+	// Publish before notifying (so the receiver can look up the result),
+	// but don't admit another draw on this lane until the callback returns.
 	c.finish(e, value, err)
+	<-lane
 	return value, err
+}
+
+// Catch a decoder failure inside the cache, before unwinding past the
+// publication and lane release that other readers depend on.
+func prepareImage[V any](ctx context.Context, prepare func(context.Context) (V, error)) (value V, err error) {
+	defer func() {
+		if recover() != nil {
+			// A decoder can include private document bytes in its panic.
+			logger.RecoveredPanic("picture preparation", "redacted")
+			err = errors.New("the picture could not be drawn")
+		}
+	}()
+	return prepare(ctx)
 }
 
 func (c *Cache[V]) finish(e *cacheEntry[V], value V, err error) {

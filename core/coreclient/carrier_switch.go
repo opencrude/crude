@@ -59,12 +59,8 @@ func (c *Client) SwitchCarrier(ctx context.Context, attempt, reconnect Dialer) e
 		return err
 	}
 	old := c.carrier
-	c.dial, c.carrier, c.control = reconnect, conn, control
-	select {
-	case <-c.ready:
-	default:
-		close(c.ready)
-	}
+	c.dial = reconnect
+	c.installCarrierLocked(conn, control)
 	c.wg.Add(1)
 	c.mu.Unlock()
 	go c.watchControl(control)

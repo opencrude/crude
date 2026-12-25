@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"crude/tui/rendering"
+	"crude/tui/screens/workspacehub"
 	"crude/types/command"
 	"crude/types/setting"
 	"crude/workspace"
@@ -56,7 +57,6 @@ func TestOnlyMountedRunningJobsRequestArcCadence(t *testing.T) {
 	if app.wantsFastTick() || app.nextTickDelay(onBoundary) != agentstate.IdleTickInterval {
 		t.Fatal("an ordinary shell command should use the shared blink cadence")
 	}
-	app.toggleJobs()
 	job.TaskID, job.Handle, job.Command = "fixture", "auto-1", "Tool"
 	job.Progress = command.Progress{Phase: "Downloading skill"}
 	show()
@@ -85,5 +85,15 @@ func TestOnlyMountedRunningJobsRequestArcCadence(t *testing.T) {
 	app.View()
 	if app.nextTickDelay(onBoundary) != agentstate.IdleTickInterval {
 		t.Fatal("hidden job kept the arc clock")
+	}
+	app.showWorkspacePage(workspacehub.TabJobs)
+	app.View()
+	if app.nextTickDelay(onBoundary) != 160*time.Millisecond {
+		t.Fatal("workspace job lost its live arc")
+	}
+	app.showWorkspacePage(workspacehub.TabNotices)
+	app.View()
+	if app.nextTickDelay(onBoundary) != agentstate.IdleTickInterval {
+		t.Fatal("inactive Jobs page kept animating")
 	}
 }

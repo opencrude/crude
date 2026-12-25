@@ -63,6 +63,17 @@ start, and Crude's conformance tests start it too.
    `quota/status`. `duplicate_member_test.go` uses the new `IdleStateUpdate`
    shape.
 
+6. **No fixed line limit.** Upstream reads with a `bufio.Scanner` that stops
+   the connection at a 10 MiB line, so one large tool result or image ended
+   the session. `linereader.go` reads lines of any length. A line up to the
+   byte budget arrives whole; a longer one is read to its end without being
+   kept, and `Connection.oversized` answers it from its first bytes: a
+   request gets a -32603 reply, a response fails the call that waits for it,
+   and a notification closes the connection as before. Tests:
+   `TestLineReaderReadsLinesLongerThanItsBuffer`,
+   `TestLineReaderSkipsALineOverTheBudget` and
+   `TestLongNotificationsArriveWhole`.
+
 ## Update
 
 1. Copy the new upstream tree here, without the files that are not copied.

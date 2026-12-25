@@ -56,6 +56,30 @@ const lspVisualLib = "package journey\n\n// Answer returns the LSP_HOVER_SENTINE
 const lspVisualParameters = "package journey\n\n// Repeat returns the SIGNATURE_HELP_SENTINEL prefix.\nfunc Repeat(prefix string, count int) string { return prefix }\n\nvar SignatureValue = Repeat(\"x\", 2)\n"
 const lspVisualSnippet = "package journey\n\nvar CompletionValue = Rep\n"
 
+// Both releases produce the same literal inlay labels and navigation targets.
+// Keep CI's pinned provider and check the exact local version, not a prefix.
+var visualGoplsVersions = []string{"v0.22.0", "v0.24.0"}
+
+func qualifiedVisualGopls(t *testing.T) (string, string) {
+	t.Helper()
+	path, err := visualGoplsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(path, "version").CombinedOutput()
+	if err != nil {
+		t.Fatalf("gopls version: %v: %s", err, out)
+	}
+	version := strings.TrimSpace(string(out))
+	for _, release := range visualGoplsVersions {
+		if version == "golang.org/x/tools/gopls "+release {
+			return path, version
+		}
+	}
+	t.Fatalf("set CRUDE_LSP_VISUAL_GOPLS to gopls %s; %s reported %q", strings.Join(visualGoplsVersions, " or "), path, version)
+	return "", ""
+}
+
 // visualGoplsPath resolves an explicit fixture override or the installed tool.
 func visualGoplsPath() (string, error) {
 	path := os.Getenv("CRUDE_LSP_VISUAL_GOPLS")
@@ -63,7 +87,7 @@ func visualGoplsPath() (string, error) {
 		var err error
 		path, err = exec.LookPath("gopls")
 		if err != nil {
-			return "", fmt.Errorf("install gopls %s or set CRUDE_LSP_VISUAL_GOPLS: %w", visualGoplsVersion, err)
+			return "", fmt.Errorf("install gopls %s or set CRUDE_LSP_VISUAL_GOPLS: %w", strings.Join(visualGoplsVersions, " or "), err)
 		}
 	}
 	path, err := filepath.Abs(path)

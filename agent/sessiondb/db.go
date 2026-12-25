@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS usage_requests (
     partial             INTEGER NOT NULL DEFAULT 0,
     cost_upper_bound    INTEGER NOT NULL DEFAULT 0,
     created_at          INTEGER NOT NULL,
-    updated_at          INTEGER NOT NULL
+    updated_at          INTEGER NOT NULL,
+    context_projected   INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_usage_requests_agent ON usage_requests(agent_id, turn_generation, created_at);
@@ -279,6 +280,7 @@ CREATE TABLE IF NOT EXISTS context_compactions (
     updated_at       INTEGER NOT NULL,
     ended_at         INTEGER,
     writer           TEXT NOT NULL DEFAULT '',
+    audit            TEXT,
     FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
 );
 
@@ -455,7 +457,7 @@ CREATE TABLE IF NOT EXISTS plan_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_plan_events_plan ON plan_events(plan_id, revision);
-` + archiveHeadsV5
+` + archiveHeadsV5 + importedV8
 
 func Open(dbPath string) (*sql.DB, error) {
 	abs, err := filepath.Abs(dbPath)
@@ -542,6 +544,14 @@ func OpenAndMigrate(dbPath string) (*sql.DB, error) {
 		return nil, err
 	}
 	return db, nil
+}
+
+// Close releases the session database and the context and recovery messages
+// cached under this exact handle. The owner must first join its users.
+func Close(db *sql.DB) error {
+	err := db.Close()
+	ForgetDatabase(db)
+	return err
 }
 
 // OpenAndMigrateAt opens (or creates) a session DB at an explicit directory

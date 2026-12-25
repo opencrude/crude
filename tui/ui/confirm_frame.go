@@ -104,10 +104,6 @@ func ConfirmButtonID(i int) ComponentID {
 	return NewID(RootID, "confirm/btn-"+itoa(i))
 }
 
-// confirmDetailWrapWidth is the content width (spec.Width minus frame chrome
-// and padding) available for detail text.
-const confirmDetailWrapWidth = 8
-
 // BuildConfirmFrame builds a unified WindowFrame dialog with question, detail,
 // horizontal Button row, and hint. Buttons use the standard TokenSet +
 // ButtonVariant pipeline shared with ActionBar, and the row sizes to its
@@ -143,20 +139,22 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 		accent = ColorWarning
 	}
 
-	detailLines := wrapDetailLines(spec.Detail, spec.Width-confirmDetailWrapWidth, spec.DetailMaxLines)
-	if spec.DetailRows != nil {
-		detailLines = spec.DetailRows
-	}
-
-	// Body rows: question, optional wrapped detail, buttons, hint.
-	var bodyChildren []Component
-
-	bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/question", spec.Question, ColorFg, cell.AttrBold))
-
-	if len(detailLines) > 0 {
+	// Body rows: question, optional detail, buttons, keyboard hint. Text
+	// wraps at the dialog's width, so a phone sheet reflows it too.
+	question := dialogLabel(th, "confirm/question", spec.Question, ColorFg, cell.AttrBold)
+	question.SetWrap(true, 0)
+	bodyChildren := []Component{question}
+	if strings.TrimSpace(spec.Detail) != "" || spec.DetailRows != nil {
 		bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/sp1", " ", ColorFg, 0))
-		for i, line := range detailLines {
-			bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/detail-"+itoa(i), line, ColorMuted, 0))
+		if spec.DetailRows != nil {
+			// Literal rows, for example paths with repeated spaces.
+			for i, line := range spec.DetailRows {
+				bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/detail-"+itoa(i), line, ColorMuted, 0))
+			}
+		} else {
+			detail := dialogLabel(th, "confirm/detail", spec.Detail, ColorMuted, 0)
+			detail.SetWrap(true, spec.DetailMaxLines)
+			bodyChildren = append(bodyChildren, detail)
 		}
 	}
 	if spec.Progress != nil {
@@ -171,28 +169,19 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 		bodyChildren = append(bodyChildren, option, dialogLabel(th, "confirm/option-gap", " ", ColorFg, 0))
 	}
 
-	// Buttons size to their labels; variants come from action semantics
-	// (destructive = danger, affirmative = primary, neutral = secondary).
-	var btns []Component
+	// Variants come from action semantics (destructive = danger, affirmative
+	// = primary, neutral = secondary). The group sizes the buttons to their
+	// labels for a mouse and to touch targets for a finger.
+	btns := make([]*Button, len(spec.Buttons))
 	for i, b := range spec.Buttons {
 		btn := NewButton(ConfirmButtonID(i), b.Label, b.ActionID)
 		btn.SetTokens(tokens)
 		btn.SetVariant(actionVariant(b.ActionID, spec.Severity))
-		btns = append(btns, btn)
+		btns[i] = btn
 	}
-	// A near miss should cost a cell of spacing, not a row per action.
-	room := spec.Width - confirmDetailWrapWidth
-	widthOf := func(i int) int { return ButtonWidth(spec.Buttons[i].Label) }
-	gap := 2
-	rows := packActionRows(room, gap, len(btns), widthOf, nil)
-	if len(rows) > 1 {
-		if compact := packActionRows(room, 1, len(btns), widthOf, nil); len(compact) < len(rows) {
-			rows, gap = compact, 1
-		}
-	}
-	for i, row := range rows {
-		bodyChildren = append(bodyChildren, NewStack(NewID(RootID, "confirm/row-"+itoa(i)), Horizontal, gap, btns[row.start:row.end]...))
-	}
+	actions := NewButtonGroup(NewID(RootID, "confirm/actions"), 2, btns...)
+	actions.SetReserve(2) // the dialog's buttons wrap two columns before its edge
+	bodyChildren = append(bodyChildren, actions)
 
 	// Standard hint: navigation is uniform across every dialog in the app.
 	hint := "←→ switch · enter confirm · esc cancel"
@@ -204,24 +193,15 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	if spec.Progress != nil && len(spec.Buttons) == 1 {
 		hint = "Esc · " + spec.Buttons[0].Label
 	}
-	bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/hint", hint, ColorMuted, cell.AttrItalic))
+	hintLabel := dialogLabel(th, "confirm/hint", hint, ColorMuted, cell.AttrItalic)
+	hintLabel.SetKeyHint(true)
+	bodyChildren = append(bodyChildren, hintLabel)
 
 	body := NewStack(NewID(RootID, "confirm/body"), Vertical, 0, bodyChildren...)
-
-	// Content height: question + (spacer + detail) + spacer + buttons + hint.
-	contentH := 1 + 1 + len(rows) + 1 // q + spacer + buttons + hint
-	if spec.Progress != nil {
-		contentH++
-	}
-	if len(detailLines) > 0 {
-		contentH += 1 + len(detailLines) // spacer before detail + detail rows
-	}
-	if spec.Option != nil {
-		contentH += 2
-	}
-	h := max(
-		// frame chrome: title row + borders
-		contentH+2, 6)
+	// The frame is the body plus its title row and borders. The content is
+	// the dialog width less borders and padding.
+	contentH := body.Measure(LayoutContext{Theme: th}, Constraints{MaxW: max(1, spec.Width-6), MaxH: 1 << 12}).H
+	h := max(contentH+2, 6)
 
 	frame := NewWindowFrame(NewID(RootID, "confirm"), FrameDialog, tokens)
 	frame.SetTitle(spec.Title)
@@ -239,6 +219,10 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 // empty/blank detail yields nil. Path-like tokens without spaces break after
 // '/' separators; overflow beyond maxLines (when > 0) collapses into a
 // trailing "…" line.
+// WrapText breaks text into lines of at most width cells at spaces, and a
+// long path after a separator, as dialogs wrap their details.
+func WrapText(text string, width int) []string { return wrapDetailLines(text, width, 0) }
+
 func wrapDetailLines(detail string, width int, maxLines int) []string {
 	if strings.TrimSpace(detail) == "" {
 		return nil
@@ -255,11 +239,13 @@ func wrapDetailLines(detail string, width int, maxLines int) []string {
 		}
 		line := ""
 		for _, w := range words {
-			for _, chunk := range splitLongToken(w, width) {
+			for i, chunk := range splitLongToken(w, width) {
 				switch {
 				case line == "":
 					line = chunk
-				case utf8.RuneCountInString(line)+1+utf8.RuneCountInString(chunk) <= width:
+				case i > 0 && utf8.RuneCountInString(line)+utf8.RuneCountInString(chunk) <= width:
+					line += chunk // the rest of the same path: no space inside it
+				case i == 0 && utf8.RuneCountInString(line)+1+utf8.RuneCountInString(chunk) <= width:
 					line += " " + chunk
 				default:
 					out = append(out, line)

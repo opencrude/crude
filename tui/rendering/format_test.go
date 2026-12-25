@@ -66,3 +66,16 @@ func TestPascalCaseToolDoesNotFormatStructuredPayload(t *testing.T) {
 		t.Fatalf("tool name exposed structured payload: %q", got)
 	}
 }
+
+func TestFormatWindowReadsAsPeopleWriteIt(t *testing.T) {
+	for n, want := range map[int]string{200000: "200K", 1000000: "1M", 1048576: "1M", 2097152: "2M", 1050000: "1.05M", 65536: "64K", 384000: "384K", 8192: "8K", 1500000: "1.5M", 500: "500"} {
+		if got := FormatWindow(n); got != want {
+			t.Errorf("%d reads %q, want %q", n, got, want)
+		}
+	}
+	for n, want := range map[int]string{999: "999", 1000: "1K", 1540: "1.5K", 1048576: "1M", 2300000: "2.3M"} {
+		if got := FormatCount(n); got != want {
+			t.Errorf("%d counts as %q, want %q", n, got, want)
+		}
+	}
+}

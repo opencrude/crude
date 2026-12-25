@@ -14,10 +14,6 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 )
 
-// maxReadBytes bounds one fs/read_text_file answer. Agents read in pages;
-// a larger file is an error, not a silent cut.
-const maxReadBytes = 16 << 20
-
 // updateSink receives what an agent sends about one session during one live
 // turn. It also carries out the agent's file and terminal requests, so that
 // each one goes through the services and the policy of that turn.
@@ -49,6 +45,8 @@ type sessionRoute struct {
 	// cost is the session's cumulative cost that Crude already counted.
 	cost      float64
 	costKnown bool
+	// window is the context window in tokens that the agent last reported.
+	window int
 }
 
 func (r *sessionRoute) setSink(sink updateSink) {
@@ -204,9 +202,8 @@ func readTextFile(path string, line, limit *uint32) (string, error) {
 		return "", fmt.Errorf("%s is a folder", path)
 	}
 	if line == nil && limit == nil {
-		if info.Size() > maxReadBytes {
-			return "", fmt.Errorf("%s is larger than %d MiB; read it in parts", path, maxReadBytes>>20)
-		}
+		// The agent asked for the whole file; it pages with line and limit
+		// when it wants less.
 		data, err := os.ReadFile(path)
 		return string(data), err
 	}
@@ -232,9 +229,6 @@ func readLines(path string, source io.Reader, line, limit *uint32) (string, erro
 				}
 				out.WriteString(text)
 				taken++
-				if out.Len() > maxReadBytes {
-					return "", fmt.Errorf("the lines asked for in %s are larger than %d MiB", path, maxReadBytes>>20)
-				}
 			}
 		}
 		if err != nil {

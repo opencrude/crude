@@ -3,6 +3,7 @@ package harness
 import (
 	"encoding/base64"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -15,18 +16,29 @@ import (
 // the agent.
 const DefaultModel = "default"
 
-// maxHistoryChars bounds the conversation text that a prompt carries for an
-// agent that did not see it. The newest part stays.
-const maxHistoryChars = 400_000
+// promptHistory says how the conversation that an agent did not see goes
+// into its prompt.
+type promptHistory struct {
+	// window is the agent's context window in tokens, as it last reported
+	// it, or 0 when it reported none.
+	window int
+	// spill saves the complete conversation text and returns its path, for
+	// a conversation that does not fit the window.
+	spill func(text string) (string, error)
+}
 
-// maxHistoryToolChars bounds one tool result in that text.
-const maxHistoryToolChars = 4_000
+// bytesPerToken is how many bytes of English text one token holds, about.
+const bytesPerToken = 4
 
 // promptBlocks builds the prompt for the messages that the agent session
 // does not hold: messages[from:]. The input at the end, which the person or
 // Crude wrote for this turn, goes as it is. Everything before it, which the
-// agent did not see, goes first as one block of conversation text.
-func promptBlocks(messages []provider.ChatMessage, from int, fresh bool, capabilities acp.PromptCapabilities) []acp.ContentBlock {
+// agent did not see, goes first as the complete conversation, with its
+// images, audio and files where the agent takes them. Nothing of it is cut.
+// Only when the agent reported a context window that the conversation does
+// not fit, the complete conversation goes as a file that the agent can read,
+// and the newest part that fits half the window goes in the prompt.
+func promptBlocks(messages []provider.ChatMessage, from int, fresh bool, capabilities acp.PromptCapabilities, history promptHistory) []acp.ContentBlock {
 	if from < 0 || from > len(messages) {
 		from = 0
 	}
@@ -35,12 +47,19 @@ func promptBlocks(messages []provider.ChatMessage, from int, fresh bool, capabil
 		start--
 	}
 	var blocks []acp.ContentBlock
-	if history := renderHistory(messages[from:start]); history != "" {
+	if text, attachments := renderHistory(messages[from:start]); text != "" {
 		intro := "Other agents or models worked in this conversation since your last turn. This is what happened:"
 		if fresh {
 			intro = "This conversation started before you joined it. This is what happened so far. Continue from it:"
 		}
-		blocks = append(blocks, acp.TextBlock(intro+"\n\n<conversation>\n"+history+"\n</conversation>"))
+		blocks = append(blocks, historyBlocks(intro, text, history)...)
+		for i, message := range attachments {
+			for _, block := range messageBlocks(message, capabilities) {
+				if block.Text == nil {
+					blocks = append(blocks, acp.TextBlock(fmt.Sprintf("[Attachment %d of the conversation above:]", i+1)), block)
+				}
+			}
+		}
 	}
 	for _, message := range messages[start:] {
 		blocks = append(blocks, messageBlocks(message, capabilities)...)
@@ -119,9 +138,39 @@ func imageData(part provider.ContentPart) (string, string) {
 	return data, strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
 }
 
-// renderHistory writes messages as plain conversation text.
-func renderHistory(messages []provider.ChatMessage) string {
+// historyBlocks returns the conversation text as prompt blocks: whole, or,
+// when it does not fit the agent's reported window, as a link to the
+// complete text and its newest part.
+func historyBlocks(intro, text string, history promptHistory) []acp.ContentBlock {
+	whole := intro + "\n\n<conversation>\n" + text + "\n</conversation>"
+	if history.window <= 0 || history.spill == nil || len(whole) <= history.window*bytesPerToken {
+		return []acp.ContentBlock{acp.TextBlock(whole)}
+	}
+	path, err := history.spill(text)
+	if err != nil {
+		// The agent gets all of it in the prompt; it can compact it.
+		return []acp.ContentBlock{acp.TextBlock(whole)}
+	}
+	budget := history.window * bytesPerToken / 2
+	cut := max(0, len(text)-budget)
+	if i := strings.Index(text[cut:], "\n\n"); i >= 0 && cut > 0 {
+		cut += i + 2
+	}
+	size := int64(len(text))
+	uri := "file://" + filepath.ToSlash(path)
+	mime := "text/markdown"
+	return []acp.ContentBlock{
+		acp.TextBlock(fmt.Sprintf("%s\n\nThe whole conversation is longer than your context window. It is in the file %s (%d bytes); read it for anything older than the part below.\n\n<conversation part=\"newest\">\n%s\n</conversation>", intro, path, size, text[cut:])),
+		{ResourceLink: &acp.ContentBlockResourceLink{Type: "resource_link", Name: "conversation.md", Uri: uri, MimeType: &mime, Size: &size}},
+	}
+}
+
+// renderHistory writes messages as plain conversation text, complete. It
+// also returns the user messages with images, audio or files, so that the
+// prompt can carry those too.
+func renderHistory(messages []provider.ChatMessage) (string, []provider.ChatMessage) {
 	var entries []string
+	var attachments []provider.ChatMessage
 	names := make(map[string]string)
 	for _, message := range messages {
 		if message.Role == "system" {
@@ -132,6 +181,13 @@ func renderHistory(messages []provider.ChatMessage) string {
 			text := strings.TrimSpace(contentText(message))
 			if text == "" {
 				continue
+			}
+			for _, part := range message.Content.Parts() {
+				if len(part.Data) > 0 || part.ImageURL != nil {
+					attachments = append(attachments, message)
+					text += fmt.Sprintf(" [attachment %d below]", len(attachments))
+					break
+				}
 			}
 			label := "User"
 			switch message.EffectiveOrigin() {
@@ -148,10 +204,10 @@ func renderHistory(messages []provider.ChatMessage) string {
 			}
 			for _, call := range message.ToolCalls {
 				names[call.ID] = call.Function.Name
-				entries = append(entries, fmt.Sprintf("Assistant used tool %s: %s", call.Function.Name, shorten(call.Function.Arguments, 600)))
+				entries = append(entries, fmt.Sprintf("Assistant used tool %s: %s", call.Function.Name, call.Function.Arguments))
 			}
 		case "tool":
-			text := shorten(strings.TrimSpace(message.Content.String()), maxHistoryToolChars)
+			text := strings.TrimSpace(message.Content.String())
 			name := names[message.ToolCallID]
 			if name == "" {
 				name = "tool"
@@ -163,15 +219,7 @@ func renderHistory(messages []provider.ChatMessage) string {
 			entries = append(entries, fmt.Sprintf("Tool %s %s: %s", name, status, text))
 		}
 	}
-	text := strings.Join(entries, "\n\n")
-	if len(text) > maxHistoryChars {
-		cut := len(text) - maxHistoryChars
-		if i := strings.Index(text[cut:], "\n\n"); i >= 0 {
-			cut += i + 2
-		}
-		text = "[Earlier conversation left out.]\n\n" + text[cut:]
-	}
-	return text
+	return strings.Join(entries, "\n\n"), attachments
 }
 
 func contentText(message provider.ChatMessage) string {
@@ -191,13 +239,6 @@ func contentText(message provider.ChatMessage) string {
 		}
 	}
 	return strings.Join(out, "\n")
-}
-
-func shorten(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	return strings.ToValidUTF8(text[:limit], "") + "… (cut)"
 }
 
 // blockText returns the text of a content block of an agent's output.

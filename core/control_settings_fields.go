@@ -12,6 +12,7 @@ import (
 
 	"crude/text/textencoding"
 	"crude/types/control"
+	"crude/types/setting"
 )
 
 type controlSettingsFieldsInput struct {
@@ -85,6 +86,13 @@ func controlFieldSchema(t reflect.Type, path string) map[string]any {
 		"min_severity":   {"", "error", "warning", "info", "hint"},
 		"ThinkingEffort": {"", "none", "low", "medium", "high", "xhigh", "max"}, "thinking_effort": {"", "none", "low", "medium", "high", "xhigh", "max"},
 		"auto_save": {"off", "after_delay", "editor_focus_change", "terminal_focus_loss"}, "syntax_theme": {"catppuccin", "dracula", "github", "monokai", "solarized"}, "render_whitespace": {"none", "boundary", "all"}, "context_help": {"compact", "expanded", "off"}, "placement": {"docked", "floating"}, "login_shell": {"", "on", "off"}, "TurnLogsEnabled": {"", "on", "off"},
+		"agent_commits": {"", setting.AgentGitUsual, setting.AgentGitAsk, setting.AgentGitNever}, "agent_pushes": {"", setting.AgentGitUsual, setting.AgentGitAsk, setting.AgentGitNever},
+	}
+	switch path {
+	case "git.pull":
+		schema["enum"] = []string{"", setting.GitPullMerge, setting.GitPullRebase, setting.GitPullFastForward}
+	case "git.commit_messages":
+		schema["enum"] = []string{"", setting.GitMessagesRecent, setting.GitMessagesConventional, setting.GitMessagesSubject}
 	}
 	if e, ok := enums[leaf]; ok {
 		schema["enum"] = e
@@ -108,7 +116,7 @@ func controlFieldSchema(t reflect.Type, path string) map[string]any {
 			schema["enum"] = []string{"", "on", "off"}
 		}
 	}
-	bounds := map[string][2]float64{"tab_size": {0, 16}, "auto_save_delay": {250, 60000}, "scrollback_lines": {100, 10000}, "context_compaction_percent": {0, 100}, "ModelTemperature": {0, 2}, "model_temperature": {0, 2}, "ModelTopP": {0, 1}, "model_top_p": {0, 1}, "pad_top": {0, 100}, "pad_bottom": {0, 100}, "pad_left": {0, 100}, "pad_right": {0, 100}}
+	bounds := map[string][2]float64{"tab_size": {0, 16}, "fetch_minutes": {0, setting.GitFetchMax}, "auto_save_delay": {250, 60000}, "scrollback_lines": {100, 10000}, "context_compaction_percent": {0, 100}, "ModelTemperature": {0, 2}, "model_temperature": {0, 2}, "ModelTopP": {0, 1}, "model_top_p": {0, 1}, "pad_top": {0, 100}, "pad_bottom": {0, 100}, "pad_left": {0, 100}, "pad_right": {0, 100}}
 	if b, ok := bounds[leaf]; ok {
 		schema["minimum"], schema["maximum"] = b[0], b[1]
 	} else if kind == "integer" || kind == "number" {

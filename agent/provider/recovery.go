@@ -250,6 +250,9 @@ func Classify(err error) FailureClass {
 	if errors.Is(err, ErrResponseTooLarge) {
 		return FailurePermanent
 	}
+	if _, ok := errors.AsType[*SetupError](err); ok {
+		return FailurePermanent
+	}
 	if status, ok := errors.AsType[*StatusError](err); ok {
 		if status.Retryable() {
 			return FailureTransient
@@ -302,11 +305,11 @@ func Permanent(err error) bool {
 // Retryable decides whether the request owner may retry now, within its own
 // bounded attempt budget and before any output was accepted (the agent owns
 // continuation of partial output). Only transient failures qualify, and not
-// when an immediate retry cannot help: a spent attempt budget, or a resolver
+// when an immediate retry cannot help: a revoked binding, a spent budget, or a resolver
 // that just reported the host does not exist. The supervisor still recovers
 // those over time; see agent.classifyRecoveryError.
 func Retryable(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) || Classify(err) != FailureTransient {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, errAccountChanged) || Classify(err) != FailureTransient {
 		return false
 	}
 	if _, ok := errors.AsType[*StreamInterruptionError](err); ok {
@@ -325,6 +328,9 @@ func Retryable(err error) bool {
 // ErrorSummary is for quiet user-facing lifecycle chrome. The original error
 // remains available in diagnostic logs, including its provider request ID.
 func ErrorSummary(err error) string {
+	if errors.Is(err, errAccountChanged) {
+		return "The account changed. Check the account in Settings."
+	}
 	if rejection := RejectedAccount(err); rejection != nil {
 		var native *AccountRejection
 		if !rejection.quota || rejection.planLimit || errors.As(err, &native) {

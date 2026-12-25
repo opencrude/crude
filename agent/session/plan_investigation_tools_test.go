@@ -206,6 +206,49 @@ func waitInvestigationToolCommand(t *testing.T, s *Session, ref commandrun.Ref) 
 	}
 }
 
+func TestPlanInvestigationNativeReadAndStop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell waiting on stdin")
+	}
+	s, source, ctx, owner := investigationToolFixture(t)
+	checkout, err := s.openPlanInvestigation(ctx, source.ID, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setInvestigationConsent(checkout.ID, "allow"); err != nil {
+		t.Fatal(err)
+	}
+	call := func(tool string, params map[string]any) (tools.ToolResult, error) {
+		return s.executePlanInvestigationTool(ctx, source.ID, source.Root, owner, 1, tool, params)
+	}
+	start, err := call("exec_command", map[string]any{"cmd": "read value", "yield_time_ms": 250})
+	result, ok := tools.ParseCommandResult("exec_command", start.Content)
+	if !ok || err != nil || result.SessionID == 0 {
+		t.Fatalf("launch: %+v %v", start, err)
+	}
+	job, ok := s.asyncMgr.Check(result.OutputDescriptor.Handle)
+	if !ok {
+		t.Fatal("missing native command")
+	}
+	invalid := map[string]any{"session_id": float64(result.SessionID) + 0.5, "chars": "\x03"}
+	if _, err := call("write_stdin", invalid); err == nil {
+		t.Fatal("rounded a stop request to another command")
+	}
+	args := map[string]any{"session_id": result.SessionID}
+	read, err := call("write_stdin", args)
+	if state, ok := tools.ParseCommandResult("write_stdin", read.Content); err != nil || !ok || state.SessionID != result.SessionID {
+		t.Fatalf("read: %+v %v", read, err)
+	}
+	args["chars"] = "\x03"
+	stop, err := call("write_stdin", args)
+	if err != nil || stop.Outcome.Code != "command_stop_requested" {
+		t.Fatalf("stop: %+v %v", stop, err)
+	}
+	if settled := waitInvestigationToolCommand(t, s, job.Ref()); settled.Status != commandrun.AsyncKilled {
+		t.Fatalf("expected the exact job to stop: %+v", settled)
+	}
+}
+
 func TestPlanInvestigationAsyncHoldsCheckoutUntilCancellationEvidence(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX sleep as a cancellable child")

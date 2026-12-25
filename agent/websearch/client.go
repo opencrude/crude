@@ -73,6 +73,9 @@ type Method struct {
 	// what arrives in time.
 	Configured bool
 	Search     func(ctx context.Context, query string, limit int) ([]SearchResult, error)
+	// A small index can supplement a broader match, but should not win
+	// solely because it returned its much smaller candidate set first.
+	supplemental bool
 }
 
 // ProvidersFailed distinguishes an outage from a search that completed empty.
@@ -150,14 +153,27 @@ func formatResults(query string, results []SearchResult, succeeded []string, fai
 	fmt.Fprintf(&sb, "Web search results for: %s\n", query)
 	writeSearchMethods(&sb, succeeded, failed)
 	sb.WriteString("\n")
+	excerpts := make(map[string]bool)
 	for i, r := range results {
-		fmt.Fprintf(&sb, "%d. %s\n   %s\n", i+1, r.Title, r.URL)
+		title := strings.Join(strings.Fields(r.Title), " ")
+		fmt.Fprintf(&sb, "%d. %s\n   %s\n", i+1, title, r.URL)
 		if r.Description != "" {
 			desc := strings.Join(strings.Fields(r.Description), " ")
+			if desc == title || desc == r.URL {
+				desc = ""
+			}
+			if rest, ok := strings.CutPrefix(desc, title+" - "); ok {
+				desc = rest
+			}
 			if runes := []rune(desc); len(runes) > 300 {
 				desc = string(runes[:300]) + "…"
 			}
-			fmt.Fprintf(&sb, "   %s\n", desc)
+			// Different versions can have the same extract. Keep every
+			// destination, but do not spend the context on identical text.
+			if desc != "" && !excerpts[desc] {
+				excerpts[desc] = true
+				fmt.Fprintf(&sb, "   %s\n", desc)
+			}
 		}
 		sb.WriteString("\n")
 	}
@@ -225,8 +241,9 @@ func postJSON(ctx context.Context, provider, method, endpoint string, headers ma
 	if err != nil {
 		return redactRequestURL(err)
 	}
+	hasKey := req.Header.Get("Authorization") != "" || req.Header.Get("X-Subscription-Token") != "" || req.Header.Get("X-Api-Key") != ""
 	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+	case hasKey && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden):
 		return fmt.Errorf("%s rejected the configured key (HTTP %d); update it in Settings → MCP → Web", provider, resp.StatusCode)
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return fmt.Errorf("%s rate limit or quota reached (HTTP 429)", provider)
@@ -359,7 +376,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 // pageCache keeps whole extracted documents so paginated reads of one URL do
-// not refetch it. It is bounded by content bytes and evicts least recently used.
+// not refetch it. It is bounded by retained text and evicts least recently used.
 type pageCache struct {
 	mu    sync.Mutex
 	limit int
@@ -371,6 +388,10 @@ type pageCache struct {
 type cachedPage struct {
 	key  string
 	page WebPage
+}
+
+func (entry *cachedPage) size() int {
+	return len(entry.key) + len(entry.page.URL) + len(entry.page.Title) + len(entry.page.Reader) + len(entry.page.Content)
 }
 
 func newPageCache(limit int) *pageCache {
@@ -389,24 +410,25 @@ func (cache *pageCache) get(key string) (WebPage, bool) {
 }
 
 func (cache *pageCache) put(key string, page WebPage) {
-	size := len(page.Content)
+	entry := &cachedPage{key: key, page: page}
+	size := entry.size()
 	if size > cache.limit {
 		return
 	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if element, exists := cache.items[key]; exists {
-		cache.used -= len(element.Value.(*cachedPage).page.Content)
+		cache.used -= element.Value.(*cachedPage).size()
 		cache.order.Remove(element)
 		delete(cache.items, key)
 	}
 	for cache.used+size > cache.limit && cache.order.Len() > 0 {
 		oldest := cache.order.Back()
 		entry := oldest.Value.(*cachedPage)
-		cache.used -= len(entry.page.Content)
+		cache.used -= entry.size()
 		cache.order.Remove(oldest)
 		delete(cache.items, entry.key)
 	}
-	cache.items[key] = cache.order.PushFront(&cachedPage{key: key, page: page})
+	cache.items[key] = cache.order.PushFront(entry)
 	cache.used += size
 }

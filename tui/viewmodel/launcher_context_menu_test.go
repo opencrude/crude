@@ -42,7 +42,7 @@ func TestLauncherContextMenuOpensOnWorkspaceRow(t *testing.T) {
 			labels = append(labels, it.Label)
 		}
 	}
-	want := []string{"Open", "Copy path", "Delete workspace", "Select", "Select all"}
+	want := []string{"Open", "Copy path", "Select", "Select all", "Delete workspace"}
 	if len(labels) != len(want) {
 		t.Fatalf("menu labels=%v want %v", labels, want)
 	}
@@ -50,6 +50,9 @@ func TestLauncherContextMenuOpensOnWorkspaceRow(t *testing.T) {
 		if labels[i] != want[i] {
 			t.Fatalf("menu labels=%v want %v", labels, want)
 		}
+	}
+	if last := st.Sections[len(st.Sections)-1].Items; len(last) != 1 || !last[0].Danger {
+		t.Fatal("Delete workspace must stand apart from the selection actions")
 	}
 
 	// The same gesture dismisses an open menu.

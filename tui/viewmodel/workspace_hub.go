@@ -101,6 +101,7 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 		}
 	}
 	m.hub.notices = statusoverview.NewDocked(m.Theme, nil)
+	m.hub.notices.SetEmptyState(ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf0f3"}, Title: "No notices", Hint: "Finished work, questions and failures show here."})
 	m.hub.notices.SetFocusHandler(focus)
 	m.hub.notices.SetFocusRing(true)
 	m.hub.agents = m.newWorkspaceAgentsPage()
@@ -109,8 +110,14 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 	m.history.panel.SetSafetyAvailable(safety)
 	m.hub.overview = workspacehub.NewOverview(tokens)
 	m.hub.storage = workspacehub.NewStorage(tokens)
+	tools := ui.NewList("workspace-hub/tools", tokens)
+	tools.SetActivateAction(workspaceTool)
+	tools.SetActivateOnClick(true)
+	tools.SetDefaultRowBackground(ui.ColorBg)
 	hub := workspacehub.New(tokens, map[workspacehub.Tab]ui.Component{
 		workspacehub.TabNotices:  m.hub.notices,
+		workspacehub.TabJobs:     m.sessions.projections.jobs,
+		workspacehub.TabTools:    tools,
 		workspacehub.TabBoard:    m.ensureBoardBrowser(),
 		workspacehub.TabMemory:   m.newMemoryPage(),
 		workspacehub.TabOverview: m.hub.overview,
@@ -177,7 +184,7 @@ func (m *App) revealWorkspacePage(tab workspacehub.Tab, preferWindow bool) tea.C
 	m.hub.screen.SetActive(tab)
 	switch {
 	case m.revealPlacedPanel(termdock.PanelWorkspace):
-	case preferWindow && !m.workspaceHubShown():
+	case preferWindow && !m.phoneChrome() && !m.workspaceHubShown():
 		m.placePanel(termdock.PanelWorkspace, true)
 		m.hub.lastVersion = 0
 	default:
@@ -209,8 +216,9 @@ func (m *App) syncHubPages() {
 		return
 	}
 	tab := m.hub.screen.Active()
-	if center := m.ws.Status(); center != nil {
-		m.hub.screen.SetUnreadCount(center.UnreadCount())
+	m.hub.screen.SetCounts(m.workspaceCounts())
+	if tab == workspacehub.TabTools {
+		m.syncToolPage()
 	}
 	if tab == workspacehub.TabNotices {
 		m.hub.notices.SetItems(m.statusNotificationItems())
@@ -523,6 +531,8 @@ func (m *App) handleWorkspaceHubAction(action *ui.Action) (tea.Cmd, bool) {
 	case statusoverview.ActionSelection:
 		selection, _ := action.Payload.(statusoverview.Selection)
 		return m.handleStatusSelection(selection), true
+	case workspaceTool:
+		return m.manageTool(action), true
 	case workspacehub.ActionTab:
 		m.hub.lastSecond = 0
 		m.syncWorkspacePanels()
@@ -871,6 +881,10 @@ func (m *App) handleHistoryPanelAction(action *ui.Action) (tea.Cmd, bool) {
 		if intent, ok := action.Payload.(gitdiff.FileIntent); ok && panel.OwnsFocus(m.focusedHistoryControl()) {
 			intent.Historical = true
 			return m.handleGitFileIntent(intent), true
+		}
+	case gitdiff.ActionMore:
+		if more, ok := action.Payload.(gitdiff.More); ok && panel.OwnsFocus(m.focusedHistoryControl()) {
+			return m.openContextMenuState(tea.Mouse{}, m.gitMoreMenu(more, true)), true
 		}
 	}
 	return nil, false

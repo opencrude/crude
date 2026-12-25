@@ -74,6 +74,7 @@ func (p *Provider) CompleteFIMOnce(ctx context.Context, req FIMOnceRequest) (res
 	if err != nil {
 		return result, err
 	}
+	defer c.CloseIdleConnections()
 	hc := *c.hc
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.hc = &hc
@@ -87,6 +88,9 @@ func (p *Provider) CompleteFIMOnce(ctx context.Context, req FIMOnceRequest) (res
 	}
 	if req.Dialect != FIMCodestral {
 		wire["stream_options"] = map[string]bool{"include_usage": true}
+	}
+	if err := p.applyOpenRouter(req.Model, wire); err != nil {
+		return result, err
 	}
 	body, err := json.Marshal(wire)
 	if err != nil {

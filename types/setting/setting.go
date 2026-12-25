@@ -22,6 +22,8 @@ type Category struct {
 	APIStandard    string
 	Model          string
 	ThinkingEffort string
+	// PersistentFor is a session root choice, independent of inherited effort.
+	PersistentFor string `json:"persistent_for,omitempty"`
 	// Inherit is the session-level live-inheritance marker: "main" follows
 	// this session's main agent, "workspace" follows the workspace's main
 	// agent. Empty means an explicit (manual) category. Never set on
@@ -275,13 +277,12 @@ func (e Entry) DeferProjectScan() bool { return e.FolderKind != "" }
 
 // App is the application settings that the shell loads and saves.
 type App struct {
-	Entry Entry `json:"-"`
-	// Git lists the repository mappings owned by this workspace.
-	Git        GitMappings `json:"git,omitzero"`
-	Onboarding Onboarding  `json:"onboarding"`
-	Theme      Theme       `json:"theme"`
-	Editor     Editor      `json:"editor"`
-	LSP        LSP         `json:"lsp"`
+	Entry      Entry      `json:"-"`
+	Git        Git        `json:"git,omitzero"`
+	Onboarding Onboarding `json:"onboarding"`
+	Theme      Theme      `json:"theme"`
+	Editor     Editor     `json:"editor"`
+	LSP        LSP        `json:"lsp"`
 	// Analysis is workspace-owned despite sharing this effective/schema carrier.
 	Analysis WorkspaceAnalysis `json:"analysis"`
 	// Prediction is workspace-only egress authority, never an application/session default.
@@ -307,10 +308,68 @@ type App struct {
 	Updates Updates `json:"updates"`
 }
 
-// GitMappings controls automatic repository inclusion, not file access.
-type GitMappings struct {
+// Git holds how Crude fetches, pulls and commits for the person. What agents
+// may do with Git is part of Safety.
+type Git struct {
+	// Excluded has the repositories that a workspace leaves out of its Git
+	// views. Only a workspace has them, and they do not control file access.
 	Excluded map[string]bool `json:"excluded,omitempty"`
+	// FetchMinutes is how often Crude looks for new commits. 0 is never and
+	// nil is GitFetchDefault.
+	FetchMinutes *int `json:"fetch_minutes,omitempty"`
+	// Pull is how a pull joins two lines of work: GitPullMerge, GitPullRebase
+	// or GitPullFastForward.
+	Pull string `json:"pull,omitempty"`
+	// CommitMessages is the form of the messages that Errand writes, and
+	// MessageRules is what the person wants of each one.
+	CommitMessages string `json:"commit_messages,omitempty"`
+	MessageRules   string `json:"message_rules,omitempty"`
+	// SignOff adds a Signed-off-by line to each commit.
+	SignOff *bool `json:"sign_off,omitempty"`
 }
+
+// The choices of Git.
+const (
+	GitFetchDefault = 3       // minutes
+	GitFetchMax     = 24 * 60 // minutes
+
+	GitPullMerge       = "merge"
+	GitPullRebase      = "rebase"
+	GitPullFastForward = "ff-only"
+
+	GitMessagesRecent       = "recent"       // like the recent commits
+	GitMessagesConventional = "conventional" // fix: …, feat: …
+	GitMessagesSubject      = "subject"      // one line
+)
+
+// FetchMinutesOrDefault is how often Crude looks for new commits, or 0.
+func (g Git) FetchMinutesOrDefault() int {
+	if g.FetchMinutes == nil {
+		return GitFetchDefault
+	}
+	return min(max(0, *g.FetchMinutes), GitFetchMax)
+}
+
+// PullOrDefault is how a pull joins two lines of work.
+func (g Git) PullOrDefault() string {
+	switch g.Pull {
+	case GitPullRebase, GitPullFastForward:
+		return g.Pull
+	}
+	return GitPullMerge
+}
+
+// CommitMessagesOrDefault is the form of the messages that Errand writes.
+func (g Git) CommitMessagesOrDefault() string {
+	switch g.CommitMessages {
+	case GitMessagesConventional, GitMessagesSubject:
+		return g.CommitMessages
+	}
+	return GitMessagesRecent
+}
+
+// SignOffOrDefault reports whether commits get a Signed-off-by line.
+func (g Git) SignOffOrDefault() bool { return g.SignOff != nil && *g.SignOff }
 
 type CommandSeverityRule struct {
 	Pattern string `json:"pattern"`
@@ -324,7 +383,28 @@ type Safety struct {
 	ScriptExecutionRisk string                `json:"script_execution_risk,omitempty"`
 	CommandRules        []CommandSeverityRule `json:"command_rules,omitempty"`
 	NotifyDangerous     string                `json:"notify_dangerous,omitempty"`
-	AutoPermission      AutoPermission        `json:"auto_permission"`
+	// AgentCommits and AgentPushes say who decides when an agent commits to a
+	// repository or pushes to a server: AgentGitUsual, AgentGitAsk or
+	// AgentGitNever.
+	AgentCommits   string         `json:"agent_commits,omitempty"`
+	AgentPushes    string         `json:"agent_pushes,omitempty"`
+	AutoPermission AutoPermission `json:"auto_permission"`
+}
+
+// Who decides about the commits and pushes of agents.
+const (
+	AgentGitUsual = "usual" // as for every other command
+	AgentGitAsk   = "ask"   // the person, in every permission mode
+	AgentGitNever = "never" // nobody: the command is blocked
+)
+
+// AgentGitOrDefault is the choice for a stored value.
+func AgentGitOrDefault(value string) string {
+	switch value {
+	case AgentGitAsk, AgentGitNever:
+		return value
+	}
+	return AgentGitUsual
 }
 
 // AutoPermissionSettings configures the permission reviewer used independently
@@ -957,6 +1037,9 @@ type UI struct {
 	// DesktopNotifications selects which agent news reaches the desktop
 	// while the user is away from Crude.
 	DesktopNotifications DesktopNotifications `json:"desktop_notifications,omitzero"`
+	// ChatView selects how much of an agent's work a chat shows: automatic
+	// (the default: compact on a phone, full elsewhere), full or compact.
+	ChatView string `json:"chat_view,omitempty"`
 	// RightToLeft selects who arranges right-to-left text (Arabic, Persian,
 	// Hebrew): automatic (the default: Crude with joined letters, unless the
 	// terminal always reorders text itself), Crude with joined or separate
@@ -965,6 +1048,23 @@ type UI struct {
 	// CaretMovement selects whether Left and Right move the caret on screen
 	// (the default) or in text order inside right-to-left text.
 	CaretMovement string `json:"caret_movement,omitempty"`
+}
+
+// Chat view choices.
+const (
+	ChatViewAuto    = "auto"
+	ChatViewFull    = "full"
+	ChatViewCompact = "compact"
+)
+
+// ChatViewOrDefault returns a supported chat view. An absent choice is
+// ChatViewAuto.
+func (s UI) ChatViewOrDefault() string {
+	switch s.ChatView {
+	case ChatViewFull, ChatViewCompact:
+		return s.ChatView
+	}
+	return ChatViewAuto
 }
 
 // Right-to-left text arrangement and caret movement choices.
@@ -1024,6 +1124,7 @@ func (s UI) AttachmentOpenOrDefault() string {
 }
 
 type ModelEntry struct {
+	Persistent       bool
 	Tiers            *provider.ListedTiers
 	ID               string
 	Name             string
@@ -1032,6 +1133,8 @@ type ModelEntry struct {
 	InputPrice       float64
 	OutputPrice      float64
 	CacheReadPrice   float64
+	// ListedPrices distinguishes a reported zero input/output rate from missing data.
+	ListedPrices bool
 	// Modalities lists accepted input types beyond text.
 	Modalities            []string
 	SupportsTools         bool
@@ -1077,10 +1180,10 @@ func ModelEntriesFromInfos(models []provider.ModelInfo) []ModelEntry {
 		entry := ModelEntry{
 			ID: model.ID, Name: model.Name, ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput,
 			MaxContextWindow: model.MaxContextWindow,
-			Decision:         model.Decision,
+			Decision:         model.Decision, Persistent: model.Persistent,
 		}
 		if model.TiersListed {
-			entry.Tiers = &provider.ListedTiers{Offered: model.ServiceTiers, Default: model.DefaultServiceTier}
+			entry.Tiers = &provider.ListedTiers{Offered: model.ServiceTiers, Default: model.DefaultServiceTier, Persistent: model.Persistent}
 		}
 		if meta, ok := provider.ModelCard(model.ID); ok {
 			if entry.ContextWindow == 0 {
@@ -1097,6 +1200,10 @@ func ModelEntriesFromInfos(models []provider.ModelInfo) []ModelEntry {
 			entry.ModalitySupport = meta.ModalitySupport
 			entry.CapabilitySources = meta.Sources
 			entry.ConflictingModalities = meta.ConflictingModalities
+		}
+		if rates := model.Prices; rates != nil {
+			entry.ListedPrices = true
+			entry.InputPrice, entry.OutputPrice, entry.CacheReadPrice = rates.InputPricePerToken, rates.OutputPricePerToken, rates.InputCachedPricePerToken
 		}
 		if model.ToolSupport != nil {
 			entry.SupportsTools = *model.ToolSupport

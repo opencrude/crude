@@ -19,9 +19,9 @@ type documentService struct {
 var _ shellport.DocumentService = (*documentService)(nil)
 
 func newDocumentService(w *Workspace) *documentService {
-	var send func(docsave.Due)
+	var send func(context.Context, docsave.Due)
 	if w != nil {
-		send = func(due docsave.Due) { w.send(due) }
+		send = func(ctx context.Context, due docsave.Due) { w.sendContext(ctx, due) }
 	}
 	return &documentService{w: w, Scheduler: docsave.NewScheduler(send)}
 }

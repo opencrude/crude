@@ -5,7 +5,7 @@ import "crude/workspace/fileio"
 const ProjectReplacePlan = "files.replace_plan"
 
 type ProjectReplaceRequest struct {
-	Matches     []fileio.ProjectSearchMatch `json:"matches"`
+	Search      FileSearchResult            `json:"search"`
 	Query       string                      `json:"query"`
 	Replacement string                      `json:"replacement"`
 	Options     fileio.ProjectSearchOptions `json:"options"`

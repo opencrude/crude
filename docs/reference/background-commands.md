@@ -8,19 +8,23 @@
 output. Workspace and session code admit exact calls; `workspace/fileio` owns
 files and does not launch agent commands.
 
-- The activity line shows **Jobs** and the running count. A notice never opens
-  the deck or interrupts typing. Click the count to show or hide the workspace
-  list in this chat. **Background Jobs** in the command palette focuses it,
-  including from a file tab. One screen aggregates the complete inventories
-  of open sessions. Each update replaces only its session. Show agent names
-  when the rows have different owners. Keep the start order as jobs settle.
-- Short decks keep whole rows and page by wheel, Page Up/Down, row navigation
+- The session's **Background jobs** table appears automatically between the
+  conversation and the composer. It shares the deck with settings, questions
+  and approvals. An update does not take focus or change the selected panel.
+- The footer groups unread notices, running jobs and live MCP connections
+  with **Workspace**. Select the job count or use **Background Jobs** in the
+  palette to open **Workspace → Jobs** without visiting Notices. This page
+  uses the same table in the dock, a tab or a window. Its rows include other
+  sessions, even when their chats are minimized. Each notice replaces only
+  its own session's rows. Keep start order as jobs settle.
+- Short tables keep whole rows and page by wheel, Page Up/Down, row navigation
   or the two arrows. The page range replaces the column headings. Select all
-  includes the other pages. Stop acts only on a running job. Output and the
-  conversation link stay available for 15 seconds after settlement. Esc clears
-  selection before it closes the list. Neither closing the list nor switching
-  tabs stops a job. **Stop** on the activity line acts on the agent run, not
-  on a command row.
+  includes the other pages of that table. Only running jobs count and offer
+  **Stop**. Output and the conversation link stay available for 15 seconds
+  after settlement. Esc clears selection first. In the session deck, Esc then
+  returns focus to the composer and leaves the table visible. Closing Workspace
+  or switching tabs does not stop jobs. **Stop** on the activity line acts on
+  the agent run, not on a command row.
 - A successful turn with live commands shows **Background** instead of a
   completion check. The terminal icon is steady: the agent can accept input
   and a command result can wake it. The last job restores the check only if
@@ -45,10 +49,16 @@ files and does not launch agent commands.
   exact call. **Status** shows its state or activation phase and progress; a
   failure adds the first line of its error, which is its summary. Column widths
   are decided from all visible rows together, so every column has one width and
-  one position for the whole table. Space goes, in order, to a recognizable job
-  name and every row's state, the elapsed time, about 32 cells of status detail,
-  the handle, and then to the full job name and status text. The job column is
+  one position for the whole table. Space goes, in order, to a short job name
+  and every row's state, the agent on the Workspace page, the elapsed time,
+  a recognizable job name, about 32 cells of status detail, the handle, and
+  then to the full job name and status text. The time is whole or absent,
+  never cut. When space is spare, a running job has room for `59m 59s` from
+  its first second, so Output and Stop do not move while it counts. A time
+  that outgrows its column lays the table out again. Short tables
+  end at the last job. Output and Stop follow the metadata. The job column is
   never wider than its longest name; spare width trails the status column.
+  On small screens, tap the status to see the agent and job actions.
   Running commands, installation, verification, and tool discovery use the
   shared blinking activity dot. Only a download or a connection handshake
   shows the four-step arc. Both use the shell clock and keep the label in place.
@@ -116,6 +126,9 @@ files and does not launch agent commands.
 - A background command whose tree could not be stopped settles as failed with
   that error, even when cancellation or a timeout was requested. A stop request
   is not evidence that its process tree stopped.
+- Unix interactive commands use a pollable PTY master. Closing it after the
+  output grace period interrupts a pending read even if another process
+  inherited the slave. It does not signal that other process.
 - Interactive ConPTY commands explicitly invalidate their initial standard
   handles under `STARTF_USESTDHANDLES`, with inheritance disabled, so redirected
   host streams cannot replace the pseudoconsole's captured console streams.
@@ -188,6 +201,18 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
 
 ## Completion delivery and output
 
+- A command belongs to its session manager from launch, even before a
+  synchronous call becomes a background job. One worker delivers completed
+  jobs to the observer in order. A stalled observer cannot leave one blocked
+  delivery goroutine per process.
+- Short streams stay in memory. Beyond the ordinary 32 KiB page, a private
+  scratch file shared by the manager holds the original bytes. Unix unlinks
+  it before writing; Windows deletes it on close. A read pins its ranges
+  against reuse until it finishes. Cleanup recycles those ranges. The file
+  grows with retained output, not with the size of one read. A write failure
+  preserves the contiguous prefix, keeps draining the child and reports
+  incomplete capture. Byte cursors and the inline excerpt do not change.
+
 - The core's canonical service-notice ingress records command operations and
   failure notifications before broadcasting presentation facts. A complete
   periodic command snapshot is an observation, not another failure. Shells only
@@ -226,6 +251,20 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   not a request to resume. Never make agents poll or `wait` for completion.
   Explicit kills, exits already returned inline or by an exec-session call, and
   `RetainSettled` output retention are not reported again.
+- `exec_command` registers the same completion observer before returning a
+  running session. An empty or omitted `chars` in `write_stdin` takes an
+  immediate snapshot of new bytes, even with a long `yield_time_ms`. It
+  never waits for process exit, another input call or event publication.
+  Cancelling that read cannot stop the process. The native output cursor,
+  explicit byte-page cursor and viewer remain independent. Output alone
+  does not send a model request for every write.
+- The initial launch and a real input write still have a bounded response
+  wait. Human steering and manual compaction return a running handle early;
+  cancelling an active launch or write still stops its exact process tree.
+  Publication and an inline exit share one claim, including a fast exit
+  during promotion. The agent can continue work or go idle without polling.
+  Plan investigations treat Ctrl+C as an exact stop request, not stdin or
+  proof of process exit.
 - Initial results and later settlements carry the same process lifetime ID
   (PID plus start instant). The transcript joins a settlement to that exact
   originating call and keeps both results in disclosure. A reused handle never
@@ -246,6 +285,10 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   evidence; omitted bytes are explicit, not invented empty output.
   Never paint model-facing completion guidance as an oversized peer-message card
   or recover status by parsing its prose.
+- [Context handoffs](adaptive-context.md#continuity-handoff) repeat only
+  commands that can still need attention. Finished jobs with fully delivered
+  output stay in the command manager and transcript, not in a growing list of
+  scripts in every model request. A tail read does not advance the cursor.
 - Every session publishes one stable session-owned cross-platform
   `<temporary_directory>` and exports it as `CRUDE_TEMP_DIR` to commands. Use it
   for noisy logs and transient artifacts. `read_async_output` returns bounded

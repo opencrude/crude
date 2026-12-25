@@ -5,6 +5,8 @@ import (
 	"context"
 	"image"
 	"image/jpeg"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi/kitty"
 
 	"crude/agent/sessiondb"
+	"crude/internal/logger"
 	"crude/types/attachment"
 	"crude/types/conversation"
 	"crude/workspace/eventbus"
@@ -116,6 +119,33 @@ func TestTerminalImageAttachmentWindowSurvivesSwitchButPendingOpenDoesNot(t *tes
 		} else if app.Win.TabByTitle(imageTabTitle(attachmentWindowPath(ref))) == nil {
 			t.Fatal("switching agents closed a regular image window")
 		}
+	}
+}
+
+func TestTerminalImageGeometryLoggedOnChange(t *testing.T) {
+	app := newTranscriptAttachmentApp(t)
+	log, err := logger.OpenProcessLog(filepath.Join(t.TempDir(), "display.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	wsOf(app).Logger = log
+	app.resetPictures()
+	defer app.stopPictures()
+	app.handleTerminalImageMessage(uv.CellSizeEvent{Width: 20, Height: 40})
+	app.handleTerminalImageMessage(uv.PixelSizeEvent{Width: 20 * app.width, Height: 40 * app.height})
+	app.handleTerminalImageMessage(uv.CellSizeEvent{Width: 10, Height: 20})
+	if err := log.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(log.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if strings.Count(text, "image_geometry") != 2 || !strings.Contains(text, "cell_width_px=20 cell_height_px=40") ||
+		!strings.Contains(text, "cell_width_px=10 cell_height_px=20") || !strings.Contains(text, "protocol=") {
+		t.Fatalf("missing or duplicate display evidence: %s", text)
 	}
 }
 

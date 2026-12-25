@@ -22,10 +22,11 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 	switch action {
 	case "chat.stop", "phone.send", "phone.stop":
 		return control.Authority, true, nil
-	case "chat.jobs", "jobs.next", "jobs.previous":
+	case "workspace.jobs", "workspace.notices", "workspace.tools", "jobs.next", "jobs.previous":
 		return control.Write, false, nil
 	}
-	if action == shellheader.AccessAction || m.agents.headerMenu != nil && owner.window != nil && isContextMenuWindow(owner.window.ID) {
+	if action == shellheader.AccessAction || owner.window != nil && (owner.window == m.overlayHost.Window(fullAccessOverlay) ||
+		m.agents.headerMenu != nil && isContextMenuWindow(owner.window.ID)) {
 		// Only a human can change approval policy or select an account here.
 		return control.Authority, true, nil
 	}
@@ -169,7 +170,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 		switch action {
 		case "memorybrowser.activate", "memorybrowser.inspect", "memorybrowser.retry", "memorybrowser.reload":
 			return control.Read, false, nil
-		case "set_value", "replace", "undo", "redo", "select_range", "tabs.activate", "tabs.enter", "memorybrowser.hide", "memorybrowser.back", "form.cancel", "memorybrowser.menu", "memorybrowser.browse-actions", "memorybrowser.details", "memorybrowser.delete", "memorybrowser.review", "memorybrowser.all", "memorybrowser.clear", "form.changed":
+		case "set_value", "replace", "undo", "redo", "select_range", "tabs.activate", "tabs.enter", "memorybrowser.back", "form.cancel", "memorybrowser.menu", "memorybrowser.browse-actions", "memorybrowser.details", "memorybrowser.delete", "memorybrowser.review", "memorybrowser.all", "memorybrowser.clear", "form.changed":
 			return control.Write, false, nil
 		case "memorybrowser.pin", "memorybrowser.save":
 			return control.Write, false, nil
@@ -186,7 +187,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 			return "", false, err
 		}
 		switch action {
-		case "board.inspect", "board.refresh", "board.search", "board.next":
+		case "board.inspect", "board.refresh", "board.next":
 			return control.Read, false, nil
 		case "tabs.activate", "tabs.enter", "board.menu", "board.close-menu", "form.changed", "board.back", "board.mark-read":
 			return control.Write, false, nil

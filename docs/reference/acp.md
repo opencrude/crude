@@ -3,9 +3,11 @@
 > Status: Current reference — Crude drives other agent programs with ACP, other programs drive Crude with `crude --acp`, sessions move between them, and a clean room runs Crude in a virtual machine over ACP.
 
 Crude speaks the [Agent Client Protocol](https://agentclientprotocol.com)
-(ACP) in both directions. ACP replaced the MCP gateway that Crude had before:
-Crude no longer starts an MCP server for other agents. MCP stays for the tools
-that Crude itself uses ([capabilities](capabilities.md)).
+(ACP) in both directions. ACP replaced the MCP gateway that Crude had before,
+which `crude --mcp` started for other agents. MCP stays for the tools that
+Crude itself uses ([capabilities](capabilities.md)), and for apps such as
+Gemini or ChatGPT on the web that drive a Crude agent through the MCP server
+of an MCP client account ([MCP-driven agents](mcp-driven-agents.md)).
 
 - **Crude drives an agent.** An agent program, such as Claude Code, Codex,
   Gemini CLI or OpenCode, is an account in Crude. Any role that takes an
@@ -74,6 +76,15 @@ session.
 - **Bindings and resume.** Crude records which agent session belongs to a
   Crude session. A new process resumes or loads that agent session, so
   nothing is sent twice.
+- **Nothing is cut.** A tool result keeps all of the output that the agent
+  reports, and its raw output when that holds more. A Crude terminal keeps
+  a command's whole output in a file until the agent releases it, and keeps
+  it for the transcript after that; `terminal/output` returns the newest
+  bytes within the agent's `outputByteLimit`, or all of them. The
+  conversation that an agent did not see goes whole, with its images. Only
+  when the agent reported a context window that it does not fit, the whole
+  conversation goes as a file that the agent can read, linked in the prompt,
+  with the newest part that fits half the window.
 - **Commands.** The agent's own commands, such as `/review`, go to the agent:
   a draft that is only an unknown `/name` is sent as a message when the main
   agent of the session uses an agent account. Commands with arguments are
@@ -89,27 +100,52 @@ Tests: `TestRunnerDrivesAnACPAgentThroughAFullTurn`,
 
 ## History import
 
-`/import` lists the sessions that an agent account holds for the current
-folder (ACP `session/list`) and opens the selected session as a new Crude
-session ([session commands](session-commands.md#import-import)). Crude replays
-the agent session, records each message, tool call and plan as ordinary
-transcript rows, and binds the new Crude session to the agent session. The
-next message continues the same agent session in the agent program, so the
-agent keeps its full context and nothing is sent twice. If the agent can no
-longer resume that session, Crude starts a fresh one and sends the imported
-history.
+Crude reads the sessions of other agents from their own files, without
+starting them ([session commands](session-commands.md#import-import)).
+Package `agent/sessionimport` holds one reader for each file format, and
+`sources.json` names the agents, where each keeps its sessions on each
+platform, and the fields that its reader maps. A database is read from a
+private copy, so a running agent is not disturbed, and a source file is
+never written. Each reader keeps the session whole: messages in order with
+their ids, times, models, providers and usage when the source records them,
+images and files with their bytes, tool calls with their input, complete
+tool output (also from the file where an agent saved output that it
+shortened for its model), plans, subagent sessions and the workspace folder.
+What a reader does not map stays in the record as the source wrote it, and
+what a source does not have (a time, a folder, an output that the agent did
+not keep) is reported as incomplete, never filled in.
 
-An agent session goes into Crude one time: the list marks a session that a
-Crude session already holds, choosing it opens that Crude session, and the
-core refuses a second import. Removing the Crude session removes the link.
-Import only reads the agent's history; the agent keeps its own store.
+An import saves the record in the new session's database (`imported_session`
+and `imported_messages`, session format 8) and writes the transcript from it.
+A message without a source time is marked as such. Assistant rows name the
+source's provider and model and no Crude account, so nothing is billed again.
+The import is built in a staging folder and moved into place; a record of
+imports under a lock makes a repeated, concurrent, cancelled or interrupted
+import save one session, and a retry finishes an interrupted one. The import
+saves only the session that the person previewed: the record must have the
+digest of the preview.
 
-An imported session is an ordinary Crude session. To continue it with a
-Crude model, change the main agent's account in `/settings`.
+An agent program that loads a session over ACP replays it to Crude. Crude
+records that replay in the same record: each message keeps its boundary and
+`messageId`, every content block keeps its data, a tool result keeps the
+agent's complete output and its raw output beside the text that the agent
+shows, and plans and other updates are kept. ACP gives no message times, so
+they stay unknown. Loading a session can change the agent's own files, so
+Crude loads one only when the person chooses to continue it in that agent.
 
-Tests: `TestImportedAgentSessionContinuesInTheAgent` in `agent/harness`, and
-`TestImportedConversationIsTheSessionTranscript` and
-`TestAgentSessionIsHeldByOneCrudeSession` in `agent/session`.
+Continuing in the agent binds the saved Crude session to the agent session:
+the next message resumes it in the agent program, so nothing is sent twice.
+If the agent cannot open that session any more, Crude starts a new one with
+the whole conversation and says so in the turn.
+
+Tests: `TestFixturesReadWholeAndLeaveTheSourceUnchanged` and the catalog
+tests in `agent/sessionimport`; `TestImportedHistoryKeepsItsSourceWhole`,
+`TestEveryFixtureImports`, `TestConcurrentImportsMakeOneSession`,
+`TestAnInterruptedImportIsFinishedOnRetry` and
+`TestAReplayedSessionKeepsItsMessagesAfterARestart` in `agent/session`;
+`TestAReplayedSessionKeepsEverythingTheAgentSent` and
+`TestImportedAgentSessionContinuesInTheAgent` in `agent/harness`;
+`TestHistoryImportBrowserPreviewsThenImports` in `tui/viewmodel`.
 
 ## Credentials
 
@@ -123,6 +159,21 @@ When the agent needs a sign-in, Crude asks the agent to use its own sign-in
 method. If that method needs a terminal, Crude shows the agent's own sign-in
 command for the person to run. The vendor's limits, sign-in and terms stay
 with the vendor.
+
+What Crude does with a credential, in short:
+
+- It does not see one. The agent program signs in by itself, in its own
+  process, with its own stored login or the variables of its own
+  environment.
+- It does not store, copy, log or send one. Identity and logs name an agent
+  by its address, with the values of arguments and variables left out.
+- It does not share one. Each person's Crude starts that person's own agent
+  program; Crude has no server that relays a login.
+- It does not go around a vendor limit. Rate limits, quotas, models and
+  plans are the agent's, and Crude shows the agent's own errors.
+- An import reads files that the agent stores on the person's own computer.
+  It does not read a login file, and imported history stays on that
+  computer.
 
 ## Other programs drive Crude
 
@@ -146,8 +197,10 @@ The server supports:
 
 - `session/new`, `session/list`, `session/load`, `session/resume`,
   `session/fork` and `session/close`.
-- Prompts with text, images, files and resource links. The answer, thinking,
-  tool calls with their edits, and the plan stream as session updates.
+- Prompts with text, files and resource links. The server does not offer
+  images or audio in its prompt capabilities. The answer, thinking, tool
+  calls with their whole output and edits, and the plan stream as session
+  updates.
 - The modes Ask, Plan and Auto, and a model option with the models of
   Crude's accounts.
 - Crude's approvals as ACP permission requests. Crude's questions go to the
@@ -165,7 +218,10 @@ Tests: `TestPromptStreamsTheAnswer`, `TestToolCallAsksForPermission`,
 
 `third_party/acp-go-sdk` is a copy of the official Go SDK,
 `github.com/coder/acp-go-sdk`, moved to ACP schema 1.39.0. Its `CRUDE.md`
-lists the base and every local change. The root `go test ./...` does not
+lists the base and every local change. A message line can be as long as
+the connection's byte budget; a longer one is answered from its first bytes
+(a request gets an error reply, a response fails its call) instead of
+closing the connection. The root `go test ./...` does not
 enter replacement modules, so `make test-acp` runs the SDK suite, its
 generator tests, and the `agent/harness` and `agent/acpserver` tests with the
 race detector. The Agent Client Protocol job of the Conventions workflow runs
