@@ -1088,6 +1088,28 @@ plane.update([{...scene,plane:{...scene.plane,id:'scene2',serial:plane.serial,ti
 frame(16); frame(40); frame(40); frame(16);
 assert.deepEqual(fades.slice(0,3),[0,0.5,1]);
 assert.equal(plane.active,false);
+// A throw passes the sharp tiles. The small pictures of the pages fill the
+// place, below everything, and never pass for the finished view.
+const seen = [];
+ctx.drawImage = img => seen.push(img.id);
+images.set(7,{bitmap:{id:7}});images.set(8,{bitmap:{id:8}});images.set(9,{bitmap:{id:9}});
+const page = {id:7,x:0,y:0,w:40,h:300,soft:true}, top = source.y;
+const far = {...area, plane:{...source,ready:true,serial:plane.serial,tiles:[page,{id:8,x:0,y:top,w:40,h:40}]}};
+plane.begin(far, [point(200,380)], clock);
+frame(16);
+assert.deepEqual(seen, [7,8]);
+plane.pose = {...plane.pose, y:top+100}; seen.length = 0;
+plane.wake(); frame(16);
+assert.deepEqual(seen, [7], 'an empty place after a throw');
+plane.lift([], clock+90);
+const later = {...far.plane, id:'later', serial:plane.serial, y:top+100, tiles:[page,{id:10,x:0,y:top+100,w:40,h:40}]};
+plane.update([{...far,plane:later}]); seen.length = 0;
+frame(200); frame(16); frame(16);
+assert.ok(plane.active && !seen.includes(10), 'a soft page passed for the sharp one');
+images.set(10,{bitmap:{id:10}}); seen.length = 0; plane.wake(); frame(16);
+assert.ok(seen.indexOf(10) > seen.lastIndexOf(7), 'a soft page covers the sharp one');
+frame(16);
+assert.ok(!plane.active);
 
 `
 	if out, err := exec.Command(node, "--input-type=module", "-e", plane, filepath.Join(dir, "plane.js")).CombinedOutput(); err != nil {

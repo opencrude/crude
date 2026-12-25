@@ -5,7 +5,7 @@ package pdfview
 // workspace library or the engine.
 
 // PictureBytes is what the view's pictures keep in memory.
-func (s *Screen) PictureBytes() int { return s.tileBytes }
+func (s *Screen) PictureBytes() int { return s.tileBytes + s.softBytes }
 
 // Hide stops the work for a view that is not on the screen. Its pictures stay
 // until Rest.
@@ -19,6 +19,7 @@ func (s *Screen) Hide() {
 func (s *Screen) Rest() {
 	s.Hide()
 	clear(s.tiles)
+	s.dropSoft()
 	clear(s.tileUse)
 	clear(s.uploaded)
 	s.tileBytes, s.presented, s.fingers = 0, pageFrame{}, fingers{}

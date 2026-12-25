@@ -173,6 +173,9 @@ type Screen struct {
 	aheadScroll ui.ScrollModel
 	fingers     fingers // plane.go
 	tileUse     map[tileKey]uint64
+	soft        map[int]*tile // by page (soft.go)
+	softBytes   int
+	softColors  palette
 	useClock    uint64
 	texts       map[int]*pageText
 	pageMarks   map[int][]mark // highlights per page for the current layout and marks version
@@ -603,6 +606,9 @@ func (s *Screen) Apply(msg Msg) (bool, tea.Cmd) {
 		s.refreshStatus()
 		return true, nil
 	case msg.tile != nil:
+		if msg.tile.key.layout == softLayout {
+			return s.takeSoft(msg.tile), nil
+		}
 		if msg.tile.key.layout != s.layoutID {
 			return false, nil
 		}
@@ -748,6 +754,7 @@ func (s *Screen) closeDoc() {
 		s.release = nil
 	}
 	clear(s.tiles)
+	s.dropSoft()
 	s.tileBytes = 0
 	clear(s.tileUse)
 }
@@ -1157,6 +1164,9 @@ func (s *Screen) request() {
 	// needed by that tile, or a jump near an unmeasured page can stall.
 	firstPage, lastPage := l.visiblePages(float64(min(y-vh, visible[0]*g.h)),
 		float64(max(y+2*vh, (visible[1]+1)*g.h+l.cellH)))
+	for _, page := range s.softPages() {
+		firstPage, lastPage = min(firstPage, page), max(lastPage, page)
+	}
 	const batch = pdfdoc.PageWindow
 	for start := firstPage / batch * batch; start <= lastPage && start < len(s.info.Pages); start += batch {
 		if s.info.Pages[start].W == 0 {
@@ -1203,6 +1213,7 @@ func (s *Screen) request() {
 		jobs = append(jobs, job{outline: true})
 	}
 	if !s.wantsText() || s.reading.page == nil {
+		jobs = append(jobs, s.softJobs()...)
 		for _, at := range s.prefetch() {
 			if j := s.tileJob(at[0], at[1]); j != nil {
 				jobs = append(jobs, job{tile: j})
@@ -1470,6 +1481,9 @@ func (s *Screen) shownTile(row, col int) *tile {
 func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
 	before := len(out)
 	out = s.appendPlacements(out)
+	if len(out) > before {
+		out = s.softPlacements(out)
+	}
 	s.noteUploads(out[before:])
 	return out
 }

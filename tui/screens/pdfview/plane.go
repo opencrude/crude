@@ -59,6 +59,7 @@ func (s *Screen) TouchPlane() (ui.TouchPlane, bool) {
 	for i := first; i <= last && i < len(l.pages); i++ {
 		p.Pages = append(p.Pages, ui.PlanePage{Page: i, Y: float64(l.pages[i].y) / ch, H: float64(l.pages[i].h) / ch})
 	}
+	p.Pictures = s.softPictures()
 	keys := make([]tileKey, 0, len(s.tiles))
 	for key, t := range s.tiles {
 		if key.layout == s.layoutID && t.image != nil && s.uploaded[t.image] {

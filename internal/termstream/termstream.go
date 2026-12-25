@@ -512,6 +512,8 @@ type PlaneTile struct {
 	Y  float64 `json:"y"`
 	W  float64 `json:"w"`
 	H  float64 `json:"h"`
+	// Soft is a small picture to show until the ones above it are there.
+	Soft bool `json:"soft,omitempty"`
 }
 
 // TouchScroll is a part of the screen with content above or below it. Above
