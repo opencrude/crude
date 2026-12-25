@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,6 +212,9 @@ func TestSessionClearCommitsExactReviewedCleanup(t *testing.T) {
 func TestSessionClearDoesNotWaitForOtherWork(t *testing.T) {
 	r := newInvocationRuntime(t)
 	t.Cleanup(func() { _ = r.Close() })
+	if err := r.SetPromptHistory(prompthistory.New(), filepath.Join(t.TempDir(), "history.json")); err != nil {
+		t.Fatal(err)
+	}
 	c, ws := resourceConnection(t, r, t.TempDir(), "user")
 	var agent workspace.NewSessionResult
 	decodeResource(t, callCore(t, c, "new", ws, coreprotocol.NewSession, coreprotocol.InvocationSessionRequest{}), &agent)
@@ -218,13 +222,17 @@ func TestSessionClearDoesNotWaitForOtherWork(t *testing.T) {
 	decodeResource(t, callCore(t, c, "preview", ws, coreprotocol.SessionClearPreview, coreprotocol.SessionClearRequest{SessionID: agent.SessionID}), &plan)
 
 	a := r.actors()[0]
-	if err := a.inspect(t.Context(), func() { a.inFlight, a.independentJobs = a.inFlight+1, a.independentJobs+1 }); err != nil {
-		t.Fatal(err)
+	count := func(by int) {
+		if err := a.inspect(context.Background(), func() { a.inFlight, a.independentJobs = a.inFlight+by, a.independentJobs+by }); err != nil {
+			t.Error(err)
+		}
 	}
-	callCore(t, c, "clear", ws, coreprotocol.SessionClearApply, coreprotocol.SessionClearRequest{SessionID: agent.SessionID, Token: plan.Token})
+	count(1)
+	func() {
+		defer count(-1)
+		callCore(t, c, "clear", ws, coreprotocol.SessionClearApply, coreprotocol.SessionClearRequest{SessionID: agent.SessionID, Token: plan.Token})
+	}()
 	if err := a.inspect(t.Context(), func() {
-		a.inFlight--
-		a.independentJobs--
 		if a.inFlight != 0 || a.independentJobs != 0 || a.ws.SessionsByID[agent.SessionID] != nil {
 			t.Errorf("%d jobs, %d independent, session is cleared: %v", a.inFlight, a.independentJobs, a.ws.SessionsByID[agent.SessionID] == nil)
 		}
