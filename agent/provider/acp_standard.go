@@ -198,6 +198,16 @@ func (p *Provider) IsExternalAgent() bool {
 	return p != nil && p.StandardName == AgentProtocolID
 }
 
+// ToolModel is the model whose own tool forms Crude offers. An agent program
+// and an app that drives Crude get the tools over MCP, which has no text
+// grammars: they get the common form of each tool, whatever model they use.
+func (p *Provider) ToolModel(model string) string {
+	if p != nil && (p.StandardName == AgentProtocolID || p.StandardName == DrivenProtocolID) {
+		return ""
+	}
+	return model
+}
+
 // AgentAddress returns the agent address of an ACP account.
 func (p *Provider) AgentAddress() (AgentAddress, error) {
 	if !p.IsExternalAgent() {

@@ -61,6 +61,9 @@ type Agents interface {
 	OpenPlanRevision(agentID string, revision int) (string, error)
 	EditPlanComment(agentID string, edit conversation.PlanCommentEdit) error
 	SettlePlanReview(agentID string, settle conversation.PlanReviewSettle) (conversation.PlanReviewSettlement, error)
+	// AgentCommands are the slash commands of the agent program that runs an
+	// agent; empty for a model. It does I/O, so shells call it from a command.
+	AgentCommands(ctx context.Context, agentID string) ([]conversation.AgentCommand, error)
 	// GoalForAgent is the goal of the session whose main agent is agentID.
 	GoalForAgent(agentID string) (conversation.Goal, bool)
 	// GoalAction applies a workspace.Goal* action; it does I/O, so shells call

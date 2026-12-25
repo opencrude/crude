@@ -17,6 +17,8 @@ import (
 	"sync"
 	"text/template"
 
+	"github.com/tailscale/hujson"
+
 	"crude/types/usertext"
 )
 
@@ -35,8 +37,12 @@ type agentProgram struct {
 	ID string `json:"id"`
 	// AskMode is the mode in which the agent asks before each action that
 	// changes something. Crude's own approval mode then decides.
-	AskMode string         `json:"ask_mode"`
-	Env     map[string]any `json:"env"`
+	AskMode string `json:"ask_mode"`
+	// OwnReads is a program that must read files itself: it takes Crude's
+	// answer for a file that does not exist as a failure, and then cannot
+	// make a new file.
+	OwnReads bool           `json:"own_reads"`
+	Env      map[string]any `json:"env"`
 	// Unset names variables that the agent must not inherit from Crude.
 	Unset []string `json:"unset"`
 	// Models are the ways to use a Crude account. The first one that fits
@@ -53,6 +59,21 @@ type agentModelRoute struct {
 	Args  []string       `json:"args"`
 	Env   map[string]any `json:"env"`
 	Unset []string       `json:"unset"`
+	Files map[string]any `json:"files"`
+	Home  *agentHome     `json:"home"`
+}
+
+// agentHome is the person's own folder for a program, such as ~/.gemini, when
+// a setting in it decides about the sign-in and nothing else can overrule it.
+// The program then gets a folder of its own: the changed files in it are
+// Crude's, and everything else is a link to the person's file or folder, so
+// that their extensions, skills, memory and sessions stay.
+type agentHome struct {
+	// Env names the variable that holds the parent of the folder.
+	Env string `json:"env"`
+	// Dir is the name of the folder.
+	Dir string `json:"dir"`
+	// Files are the fields that Crude sets in the JSON files of the folder.
 	Files map[string]any `json:"files"`
 }
 
@@ -119,9 +140,39 @@ type AgentSetup struct {
 	// Files are the files in Dir that the program reads. They hold no key.
 	Files map[string][]byte
 	Dir   string
+	// Home is the person's folder that the program sees in Dir with changes,
+	// or nil.
+	Home *AgentHome
 	// AskMode is the agent's mode in which it asks before each action that
 	// changes something, or empty when Crude knows none.
 	AskMode string
+	// OwnReads is a program that Crude offers no file reads.
+	OwnReads bool
+}
+
+// AgentHome is a folder of the person that an agent program sees with changes.
+type AgentHome struct {
+	// Env names the variable that holds the parent of the folder.
+	Env string
+	// Name is the name of the folder.
+	Name string
+	// Changes are the fields that Crude sets in the folder's JSON files.
+	Changes map[string]map[string]any
+}
+
+// ChangeAgentFile sets the fields of changes in a JSON file, which can hold
+// comments. A file that is not JSON gives only the changes.
+func ChangeAgentFile(data []byte, changes map[string]any) ([]byte, error) {
+	object := map[string]any{}
+	if standard, err := hujson.Standardize(slices.Clone(data)); err == nil {
+		decoder := json.NewDecoder(bytes.NewReader(standard))
+		decoder.UseNumber()
+		if decoder.Decode(&object) != nil || object == nil {
+			object = map[string]any{}
+		}
+	}
+	mergeAgentObject(object, changes)
+	return json.MarshalIndent(object, "", "  ")
 }
 
 // AgentModels returns the account that gives an agent program its models. It
@@ -180,7 +231,7 @@ func (p *Provider) AgentSetup(model, dir string) (AgentSetup, error) {
 
 func agentSetup(address AgentAddress, source *Provider, model, dir string) (AgentSetup, error) {
 	program := agentPrograms()[address.Registry]
-	setup := AgentSetup{AskMode: program.AskMode, Unset: slices.Clone(program.Unset)}
+	setup := AgentSetup{AskMode: program.AskMode, OwnReads: program.OwnReads, Unset: slices.Clone(program.Unset)}
 	env, err := renderAgentObject(program.Env, agentModelValues{})
 	if err != nil {
 		return AgentSetup{}, err
@@ -242,9 +293,30 @@ func (s *AgentSetup) apply(route agentModelRoute, values agentModelValues, env m
 	if err != nil {
 		return err
 	}
-	if len(files) > 0 {
+	if route.Home != nil {
+		s.Home = &AgentHome{Env: route.Home.Env, Name: route.Home.Dir, Changes: map[string]map[string]any{}}
+		changes, err := renderAgentObject(route.Home.Files, values)
+		if err != nil {
+			return err
+		}
+		for name, change := range changes {
+			fields, ok := change.(map[string]any)
+			if !ok {
+				return fmt.Errorf("agent home file %s holds no object", name)
+			}
+			s.Home.Changes[name] = fields
+		}
+	}
+	if len(files) > 0 || s.Home != nil {
 		s.Files = make(map[string][]byte, len(files))
 		digest := sha256.New()
+		if s.Home != nil {
+			data, err := json.Marshal(s.Home)
+			if err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(digest, "home:%s;", data)
+		}
 		for _, name := range slices.Sorted(maps.Keys(files)) {
 			data, err := json.MarshalIndent(files[name], "", "  ")
 			if err != nil {
@@ -269,6 +341,9 @@ func (s *AgentSetup) apply(route agentModelRoute, values agentModelValues, env m
 		return err
 	}
 	mergeAgentObject(env, added)
+	if s.Home != nil {
+		env[s.Home.Env] = filepath.FromSlash(values.Dir)
+	}
 	return nil
 }
 

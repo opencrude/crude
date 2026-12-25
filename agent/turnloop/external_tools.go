@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	rand2 "math/rand/v2"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -71,6 +73,41 @@ func (t *ExternalTurn) CallTool(ctx context.Context, ids []string, name, argumen
 	t.refreshEvidence()
 	result := t.runCrudeTool(ctx, tool)
 	return ExternalReply{Parts: tools.ResultContentParts(result.result), Failed: result.toolError}
+}
+
+// WriteFile writes a file for the agent program with Crude's own file tool, as
+// part of the agent's open tool call for that file. The change is then in Local
+// History and in the session's changes, and no other agent of the workspace
+// writes the file at the same time.
+func (t *ExternalTurn) WriteFile(ctx context.Context, path, content string) error {
+	a := t.Agent
+	identity := tools.ExecutionIdentity{AgentID: string(a.AgentID), RunID: a.RunID, MessageID: provider.NewMessageID()}
+	identity.ToolCallID = "acp-" + identity.MessageID
+	t.mu.Lock()
+	for _, id := range t.order {
+		tool := t.tools[id]
+		if tool.finished || tool.crude {
+			continue
+		}
+		shown := tool.describe()
+		if slices.ContainsFunc(t.absolutePaths(shown.paths), func(named string) bool { return filepath.Clean(named) == filepath.Clean(path) }) {
+			identity.MessageID, identity.ToolCallID = tool.call.InternalID, tool.call.ID
+			break
+		}
+	}
+	t.mu.Unlock()
+	mu := a.fileMutex(path)
+	mu.Lock()
+	defer mu.Unlock()
+	ctx = context.WithValue(ctx, tools.ExecutionIdentityKey{}, identity)
+	result, err := a.ToolFn(ctx, "write_file", map[string]any{"path": path, "content": content})
+	if err != nil {
+		return err
+	}
+	if reason, failed := strings.CutPrefix(result.Content, "Error:"); failed {
+		return errors.New(strings.TrimSpace(reason))
+	}
+	return nil
 }
 
 // OnlyWaits reports whether a tool does nothing but wait, so that ending it
@@ -142,19 +179,34 @@ func (t *ExternalTurn) lane() *promptLane {
 	return t.run.prompts
 }
 
-// IsCrudeTool reports whether an agent's tool call is a call of one of
-// Crude's own tools. Crude asks for approval of such a call itself, when it
+// IsCrudeTool reports whether an open tool call of the agent is a call of one
+// of Crude's own tools. Crude asks for approval of such a call itself, when it
 // runs it, so the agent's own question about it needs no person.
-func (t *ExternalTurn) IsCrudeTool(call ExternalToolCall) bool {
-	if call.Kind == "execute" || t.run == nil {
+func (t *ExternalTurn) IsCrudeTool(id string) bool {
+	if t.run == nil {
 		return false
 	}
+	t.mu.Lock()
+	tool, ok := t.tools[id]
+	if !ok || tool.crude {
+		t.mu.Unlock()
+		return ok
+	}
+	call := ExternalToolCall{Kind: tool.kind, Name: tool.name, Title: tool.title, Input: tool.input}
+	t.mu.Unlock()
 	for _, def := range t.run.toolDefs() {
-		if namesCrudeTool(call, def.Function.Name) {
+		if namesCrudeTool(call, def.Function.Name) || idNamesCrudeTool(id, def.Function.Name) {
 			return true
 		}
 	}
 	return false
+}
+
+// idNamesCrudeTool reports whether an agent made the id of its call from the
+// names of the tool server and the tool, for example
+// "mcp_crude_read_file__call_1".
+func idNamesCrudeTool(id, name string) bool {
+	return strings.HasPrefix(plainWords(id)+"_", plainWords("mcp_"+ExternalToolServer+"_"+name)+"_")
 }
 
 // claimLocked finds the row that the agent already opened for its call of a
@@ -176,7 +228,7 @@ func (t *ExternalTurn) claimLocked(ids []string, name, arguments string) *extern
 			continue
 		}
 		equal := sameJSON(string(tool.input), arguments) || sameJSON(tool.title, arguments)
-		switch names := namesCrudeTool(ExternalToolCall{Kind: tool.kind, Title: tool.title, Input: tool.input}, name); {
+		switch names := namesCrudeTool(ExternalToolCall{Kind: tool.kind, Name: tool.name, Title: tool.title, Input: tool.input}, name) || idNamesCrudeTool(id, name); {
 		case names && equal:
 			return tool
 		case names && named == nil:
@@ -204,7 +256,7 @@ func (t *ExternalTurn) adoptReportLocked(id string, call ExternalToolCall) bool 
 			found = tool
 			break
 		}
-		if found == nil && namesCrudeTool(call, tool.call.Function.Name) {
+		if found == nil && (namesCrudeTool(call, tool.call.Function.Name) || idNamesCrudeTool(id, tool.call.Function.Name)) {
 			found = tool
 		}
 	}
@@ -221,19 +273,19 @@ func (t *ExternalTurn) adoptReportLocked(id string, call ExternalToolCall) bool 
 // "mcp__crude__agent_list", "crude/agent_list" or "agent_list (crude MCP
 // Server)", or put the two names in the input.
 func namesCrudeTool(call ExternalToolCall, name string) bool {
-	var input struct {
-		Server     string `json:"server"`
-		ServerName string `json:"server_name"`
-		Tool       string `json:"tool"`
-		ToolName   string `json:"tool_name"`
+	if input := readServerCall(call.Input); input.names(name) {
+		return true
 	}
-	if json.Unmarshal(call.Input, &input) == nil {
-		if (input.Server == ExternalToolServer || input.ServerName == ExternalToolServer) && (input.Tool == name || input.ToolName == name) {
-			return true
-		}
+	if titleNamesTool(call.Name, name) {
+		return true
 	}
-	title := "_" + plainWords(call.Title) + "_"
-	before, after, found := strings.Cut(title, "_"+plainWords(name)+"_")
+	// The title of a command can be the command itself, which can hold any
+	// words.
+	return (call.Kind != "execute" || namesToolServer(call.Input)) && titleNamesTool(call.Title, name)
+}
+
+func titleNamesTool(title, name string) bool {
+	before, after, found := strings.Cut("_"+plainWords(title)+"_", "_"+plainWords(name)+"_")
 	if !found {
 		return false
 	}
@@ -247,6 +299,32 @@ func namesCrudeTool(call ExternalToolCall, name string) bool {
 		}
 	}
 	return server
+}
+
+// serverCall is the raw input of an agent that names the tool server and the
+// tool in it.
+type serverCall struct {
+	Server     string `json:"server"`
+	ServerName string `json:"server_name"`
+	Tool       string `json:"tool"`
+	ToolName   string `json:"tool_name"`
+}
+
+func readServerCall(input json.RawMessage) serverCall {
+	var call serverCall
+	if json.Unmarshal(input, &call) != nil {
+		return serverCall{}
+	}
+	return call
+}
+
+func (c serverCall) names(tool string) bool {
+	return (c.Server == ExternalToolServer || c.ServerName == ExternalToolServer) && (c.Tool == tool || c.ToolName == tool)
+}
+
+func namesToolServer(input json.RawMessage) bool {
+	call := readServerCall(input)
+	return call.Server == ExternalToolServer || call.ServerName == ExternalToolServer
 }
 
 // toolTitleWords are the words that agents put around the names of a tool

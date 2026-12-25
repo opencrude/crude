@@ -72,6 +72,7 @@ func TestAgentUsesCrudesTools(t *testing.T) {
 		{"http with the call id", "http", "please use crude with-id", "http:crude"},
 		{"http matched by name", "http", "please use crude", "http:crude"},
 		{"http reported after the call", "http", "please use crude report-late", "http:crude"},
+		{"http named only by the call id", "http", "please use crude id-names-tool", "http:crude"},
 		{"stdio", "", "please use crude with-id", "stdio:crude"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -328,7 +329,7 @@ func TestInstalledPackageSurvivesAStoppedInstall(t *testing.T) {
 	if got := installer.packages(agent, launcher); len(got) != 0 {
 		t.Fatalf("an unfinished install is used: %+v", got)
 	}
-	program, err := launcher.program(filepath.Join(dir, "fake", "1.0.0-dead"), "@scope/agent@1.0.0")
+	program, err := launcher.program(filepath.Join(dir, "fake", "1.0.0-dead"), "fake", "@scope/agent@1.0.0")
 	if err != nil || program != filepath.Join("bin", name) {
 		t.Fatalf("program %q %v", program, err)
 	}
@@ -350,21 +351,34 @@ func TestPackageProgramOnEachSystem(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range names {
-			if err := os.WriteFile(filepath.Join(dir, name), nil, 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(strings.TrimSuffix(name, "code.cmd")), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	windows, linux := t.TempDir(), t.TempDir()
+	windows, linux, aliases := t.TempDir(), t.TempDir(), t.TempDir()
 	write(windows, "gemini", "gemini.cmd", "gemini.ps1")
 	write(filepath.Join(linux, "bin"), "codex-acp", "helper")
-	if got, err := launcher.programFor("windows", windows, "@google/gemini-cli@1.0.0"); err != nil || got != "gemini.cmd" {
+	if got, err := launcher.programFor("windows", windows, "gemini", "@google/gemini-cli@1.0.0"); err != nil || got != "gemini.cmd" {
 		t.Fatalf("windows %q %v", got, err)
 	}
-	if got, err := launcher.programFor("linux", linux, "@zed/codex-acp@2.0.0"); err != nil || got != filepath.Join("bin", "codex-acp") {
+	if got, err := launcher.programFor("linux", linux, "codex", "@zed/codex-acp@2.0.0"); err != nil || got != filepath.Join("bin", "codex-acp") {
 		t.Fatalf("linux %q %v", got, err)
 	}
-	if _, err := launcher.programFor("linux", linux, "other"); err == nil {
+	// One package gives its program the name of the agent and another one.
+	write(aliases, "kilo.cmd", "kilocode.cmd", "unrelated.cmd")
+	if got, err := launcher.programFor("windows", aliases, "kilo", "@kilocode/cli@7.8.32"); err != nil || got != "kilo.cmd" {
+		t.Fatalf("agent name %q %v", got, err)
+	}
+	same := t.TempDir()
+	write(same, "zed.cmd", "zedcode.cmd")
+	if err := os.WriteFile(filepath.Join(same, "zedcode.cmd"), []byte("zed.cmd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := launcher.programFor("windows", same, "none", "@x/cli@1"); err != nil || got != "zed.cmd" {
+		t.Fatalf("two names of one program %q %v", got, err)
+	}
+	if _, err := launcher.programFor("linux", linux, "none", "other"); err == nil {
 		t.Fatal("Crude chose one of two unknown programs")
 	}
 	for pkg, want := range map[string]string{"@a/b@1": "b", "agent==1.2": "agent", "plain": "plain", "x@1": "x"} {

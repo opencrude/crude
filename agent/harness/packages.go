@@ -1,12 +1,14 @@
 package harness
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -152,7 +154,7 @@ func (in *Installer) installPackage(ctx context.Context, agent Agent, launcher L
 		}
 		return "", fmt.Errorf("install %s: %w", agent.Name, err)
 	}
-	program, err := launcher.program(dir, target.Package)
+	program, err := launcher.program(dir, agent.ID, target.Package)
 	if err != nil {
 		return "", fmt.Errorf("install %s: %w", agent.Name, err)
 	}
@@ -194,13 +196,13 @@ func fileExists(name string) bool {
 }
 
 // program finds the agent program of a package in its install folder,
-// relative to that folder: the program with the name of the package, or the
-// only one.
-func (l Launcher) program(dir, pkg string) (string, error) {
-	return l.programFor(runtime.GOOS, dir, pkg)
+// relative to that folder: the program with the name of the package or of the
+// agent. A package can give one program several names; then any of them does.
+func (l Launcher) program(dir, agent, pkg string) (string, error) {
+	return l.programFor(runtime.GOOS, dir, agent, pkg)
 }
 
-func (l Launcher) programFor(goos, dir, pkg string) (string, error) {
+func (l Launcher) programFor(goos, dir, agent, pkg string) (string, error) {
 	folder := l.Bin
 	if goos == "windows" {
 		folder = l.BinWindows
@@ -228,15 +230,30 @@ func (l Launcher) programFor(goos, dir, pkg string) (string, error) {
 		}
 		names[name] = entry.Name()
 	}
-	if file := names[packageName(pkg)]; file != "" {
-		return filepath.Join(filepath.FromSlash(folder), file), nil
-	}
-	if len(names) == 1 {
-		for _, file := range names {
+	for _, name := range []string{packageName(pkg), agent} {
+		if file := names[name]; file != "" {
 			return filepath.Join(filepath.FromSlash(folder), file), nil
 		}
 	}
-	return "", fmt.Errorf("the package %s has no program that Crude can choose", pkg)
+	var first string
+	var content []byte
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		file := filepath.Join(filepath.FromSlash(folder), names[name])
+		data, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			return "", err
+		}
+		if first != "" && !bytes.Equal(data, content) {
+			return "", fmt.Errorf("the package %s has more than one program: %s", pkg, strings.Join(slices.Sorted(maps.Keys(names)), ", "))
+		}
+		if first == "" {
+			first, content = file, data
+		}
+	}
+	if first == "" {
+		return "", fmt.Errorf("the package %s has no program", pkg)
+	}
+	return first, nil
 }
 
 // packageName is the name of a package without its scope and version, for

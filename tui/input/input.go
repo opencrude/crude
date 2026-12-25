@@ -15,7 +15,8 @@ import (
 
 const slashPageSize = 8
 
-// ActionSlashCommand carries a SlashCommandEvent from the mounted composer to
+// ActionSlashCommand carries the event of a chosen command from the mounted
+// composer to
 // the shell's existing input-event handler, just like keyboard activation.
 const ActionSlashCommand = "input.slash-command"
 
@@ -83,6 +84,8 @@ type CmdInfo struct {
 	// Args marks a command that reads the rest of its line (/plan <prompt>).
 	// Every other command runs alone and leaves the text after it as the draft.
 	Args bool
+	// Hint says what an agent's command takes after its name.
+	Hint string
 }
 
 var availableCmds = []CmdInfo{
@@ -176,6 +179,7 @@ type Model struct {
 	// draft is the command line itself; any other token was typed inside a
 	// prompt and runs without consuming the rest of the draft.
 	slash   slashToken
+	agent   agentCommands
 	mention mentionState
 
 	showHint  bool
@@ -976,7 +980,18 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 
 // HandleShell routes mouse/key events that target the shell surface locally.
 func (m *Model) HandleShell(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	defer m.recordDraftEdit(m.input.EditState())
+	before := m.input.EditState()
+	result := m.handleShell(ctx, evt)
+	m.recordDraftEdit(before)
+	if result.Action != nil {
+		if event, ok := result.Action.Payload.(Event); ok {
+			result.Action.Payload = m.atRevision(event)
+		}
+	}
+	return result
+}
+
+func (m *Model) handleShell(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if m.input != nil && m.input.IsSelecting() && (evt.Kind == ui.EventMouseMotion || evt.Kind == ui.EventMouseRelease) {
 		return m.input.Handle(ui.ChildEventContext(ctx, m.input.Bounds()), evt)
 	}
@@ -1023,7 +1038,10 @@ func (m *Model) HandleShell(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		if b.Contains(ctx.LocalX, ctx.LocalY) {
 			res := m.slashList.Handle(ui.ChildEventContext(ctx, b), evt)
 			if event, ok := m.activateSlashSelection(res.Action); ok {
-				res.Action = &ui.Action{ID: ActionSlashCommand, Payload: event}
+				res.Action = nil
+				if event != nil {
+					res.Action = &ui.Action{ID: ActionSlashCommand, Payload: event}
+				}
 				res.Invalidate |= ui.InvalidateLayout | ui.InvalidatePaint
 			}
 			return res

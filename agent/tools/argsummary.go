@@ -80,6 +80,36 @@ func ExtractArg(str, key string) string {
 // the agent's tool kind, such as "read" or "execute".
 const ExternalToolPrefix = "acp_"
 
+// ExternalToolKind names the kind of another agent's tool by its name, so
+// that Crude labels it like the tools of an ACP agent.
+func ExternalToolKind(name string) string {
+	n := strings.ToLower(name)
+	switch n {
+	case "read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other":
+		// An ACP tool kind, as an agent program names it.
+		return n
+	}
+	switch {
+	case n == "plan" || strings.Contains(n, "todo") || strings.Contains(n, "plan"):
+		return "think"
+	case strings.Contains(n, "bash"), strings.Contains(n, "shell"), strings.Contains(n, "exec"), strings.Contains(n, "command"), strings.Contains(n, "terminal"), strings.Contains(n, "run"):
+		return "execute"
+	case strings.Contains(n, "edit"), strings.Contains(n, "write"), strings.Contains(n, "patch"), strings.Contains(n, "replace"), strings.Contains(n, "create"):
+		return "edit"
+	case strings.Contains(n, "read"), strings.Contains(n, "view"), strings.Contains(n, "cat"):
+		return "read"
+	case strings.Contains(n, "grep"), strings.Contains(n, "glob"), strings.Contains(n, "search"), strings.Contains(n, "find"), strings.Contains(n, "list"), n == "ls":
+		return "search"
+	case strings.Contains(n, "fetch"), strings.Contains(n, "web"), strings.Contains(n, "url"):
+		return "fetch"
+	case strings.Contains(n, "delete"), strings.Contains(n, "remove"):
+		return "delete"
+	case strings.Contains(n, "move"), strings.Contains(n, "rename"):
+		return "move"
+	}
+	return "other"
+}
+
 // ExternalToolLabel is the status label of a tool call that an external
 // agent made: a verb for the agent's tool kind and the operand. ok is false
 // for a tool that is not an external agent's.
@@ -109,10 +139,14 @@ func ExternalToolLabel(tool, argsSummary string) (label string, ok bool) {
 	case "switch_mode":
 		verb = "Changing mode"
 	}
-	if argsSummary != "" {
-		return verb + " " + argsSummary, true
+	if argsSummary == "" {
+		return verb, true
 	}
-	return verb, true
+	if first, _, _ := strings.Cut(argsSummary, " "); strings.EqualFold(first, verb) {
+		// Some agents write a title for people, which starts with the verb.
+		return argsSummary, true
+	}
+	return verb + " " + argsSummary, true
 }
 
 // StdinRead and StdinWrite keep only the direction in the display's ToolInput.
@@ -144,10 +178,12 @@ func StdinOperands(raw string) (target, operation string) {
 // argument payload when a known operand exists.
 func SummarizeArgs(tool, argsStr string) string {
 	if strings.HasPrefix(tool, ExternalToolPrefix) {
-		// The file is the operand of a file tool; other tools have only the
-		// agent's title, which is often the command itself.
-		if path := ExtractArg(argsStr, "path"); path != "" {
-			return path
+		// The file is the operand of a file tool and the command line that of
+		// a command; other tools have only the agent's title.
+		for _, operand := range []string{"path", "command"} {
+			if value := ExtractArg(argsStr, operand); value != "" {
+				return value
+			}
 		}
 		return truncateLabel(ExtractArg(argsStr, "title"), 80)
 	}

@@ -50,11 +50,13 @@ type externalRun struct {
 	// arrived tells the runner that input waits.
 	arrived chan struct{}
 
-	mu       sync.Mutex
-	msgs     []provider.ChatMessage
-	archive  []provider.ChatMessage
-	tools    []provider.ToolDef
-	input    []RuntimeMessage
+	mu      sync.Mutex
+	msgs    []provider.ChatMessage
+	archive []provider.ChatMessage
+	tools   []provider.ToolDef
+	input   []RuntimeMessage
+	// alone reports input that the agent reads only as a prompt of its own.
+	alone    func(provider.ChatMessage) bool
 	saveErr  error
 	inputErr error
 
@@ -127,15 +129,16 @@ func (r *externalRun) queue(message RuntimeMessage) {
 	r.mu.Lock()
 	r.input = append(r.input, message)
 	r.mu.Unlock()
-	select {
-	case r.arrived <- struct{}{}:
-	default:
-	}
+	r.signal()
 }
 
 func (r *externalRun) nextInput() (RuntimeMessage, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.nextInputLocked()
+}
+
+func (r *externalRun) nextInputLocked() (RuntimeMessage, bool) {
 	if len(r.input) == 0 {
 		return RuntimeMessage{}, false
 	}
@@ -144,17 +147,57 @@ func (r *externalRun) nextInput() (RuntimeMessage, bool) {
 	return next, true
 }
 
+func (r *externalRun) aloneLocked(message RuntimeMessage) bool {
+	return r.alone != nil && r.alone(message.Message)
+}
+
+// joiningInput returns the next input that can join a prompt. Input that
+// needs a prompt of its own stays, and so does all that came after it.
+func (r *externalRun) joiningInput() (RuntimeMessage, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.input) > 0 && r.aloneLocked(r.input[0]) {
+		return RuntimeMessage{}, false
+	}
+	return r.nextInputLocked()
+}
+
+// standsAlone reports whether a message needs a prompt of its own.
+func (r *externalRun) standsAlone(message RuntimeMessage) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.aloneLocked(message)
+}
+
 func (r *externalRun) returnInput(message RuntimeMessage) {
 	r.mu.Lock()
 	r.input = append([]RuntimeMessage{message}, r.input...)
 	r.mu.Unlock()
+	r.signal()
 }
 
-// waiting reports whether input that needs an answer waits.
+// signal tells the runner that input waits.
+func (r *externalRun) signal() {
+	select {
+	case r.arrived <- struct{}{}:
+	default:
+	}
+}
+
+// waiting reports whether input waits that needs an answer and can join the
+// work of the agent.
 func (r *externalRun) waiting() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.ContainsFunc(r.input, func(message RuntimeMessage) bool { return !message.passive })
+	for _, message := range r.input {
+		if r.aloneLocked(message) {
+			return false
+		}
+		if !message.passive {
+			return true
+		}
+	}
+	return false
 }
 
 // admit puts one input message into the context.
@@ -199,6 +242,18 @@ func (t *ExternalTurn) InputWaits() <-chan struct{} {
 	return t.run.arrived
 }
 
+// InputAlone tells the turn loop which input the agent reads only as a prompt
+// of its own, such as a slash command. That input waits until the agent ended
+// its work, and nothing else goes into its prompt.
+func (t *ExternalTurn) InputAlone(alone func(provider.ChatMessage) bool) {
+	if t.run == nil {
+		return
+	}
+	t.run.mu.Lock()
+	t.run.alone = alone
+	t.run.mu.Unlock()
+}
+
 // AtBoundary tells the runner that the agent's tool calls ended while input
 // waits. An agent that takes no input during a turn is stopped here and gets
 // the input as its next prompt: no work is lost at this point.
@@ -214,8 +269,8 @@ func (t *ExternalTurn) toolBoundary() {
 	}
 }
 
-// TakeInput returns the input that waits for the agent, oldest first. The
-// runner must give it to the agent. The transcript shows it after the tool
+// TakeInput returns the input that waits for the agent and can join its work,
+// oldest first. The runner must give it to the agent. The transcript shows it after the tool
 // calls and the message that the agent works on now, where the agent reads
 // it.
 func (t *ExternalTurn) TakeInput(ctx context.Context) []provider.ChatMessage {
@@ -226,7 +281,7 @@ func (t *ExternalTurn) TakeInput(ctx context.Context) []provider.ChatMessage {
 	defer t.taking.Unlock()
 	var taken []provider.ChatMessage
 	for {
-		runtime, ok := t.run.nextInput()
+		runtime, ok := t.run.joiningInput()
 		if !ok {
 			return taken
 		}
@@ -408,8 +463,8 @@ func (a *Agent) runExternal(
 			}
 		}
 	}()
-	// drain admits all input that waits. It reports how much of it needs an
-	// answer.
+	// drain admits the input that waits, up to a message that needs a prompt
+	// of its own. It reports how much of the input needs an answer.
 	drain := func() (int, error) {
 		if a.FlushRuntimeMessages != nil {
 			if err := a.FlushRuntimeMessages(ctx); err != nil {
@@ -434,11 +489,22 @@ func (a *Agent) runExternal(
 			if !ok {
 				return count, nil
 			}
+			alone := run.standsAlone(runtime)
+			if alone && count > 0 {
+				run.returnInput(runtime)
+				return count, nil
+			}
 			if err := run.admit(ctx, runtime); err != nil {
 				return count, err
 			}
 			if !runtime.passive {
 				count++
+			}
+			if alone {
+				if run.waiting() {
+					run.signal()
+				}
+				return count, nil
 			}
 		}
 	}
@@ -458,13 +524,19 @@ func (a *Agent) runExternal(
 	shown := start.shownText
 	warnedRecall := false
 	lastText := ""
+	// drained reports that the end of the last turn took the input of this
+	// one. What came later stays for this turn or the next.
+	drained := false
 	for {
 		if ctx.Err() != nil {
 			return cancelled()
 		}
-		if _, err := drain(); err != nil {
-			return fail(err, "")
+		if !drained {
+			if _, err := drain(); err != nil {
+				return fail(err, "")
+			}
 		}
+		drained = false
 		if err := a.prepareExternalTurn(runCtx, run, emit, &warnedRecall); err != nil {
 			return fail(err, RecoveryFailureStorage)
 		}
@@ -562,6 +634,7 @@ func (a *Agent) runExternal(
 		if queued, err := drain(); err != nil {
 			return fail(err, "")
 		} else if queued > 0 {
+			drained = true
 			continue
 		}
 		if a.Depth > 0 && !a.reportPublished {
@@ -582,6 +655,7 @@ func (a *Agent) runExternal(
 				if a.ResumeRuntimeMessages != nil {
 					a.ResumeRuntimeMessages()
 				}
+				drained = true
 				continue
 			}
 		}

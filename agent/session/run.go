@@ -1123,7 +1123,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		defer s.delegationMu.Unlock()
 		current := s.runtimeProfile.EffectiveConfig(o.ID)
 		stepConfig = current
-		defs, notices := configuredOrchestratorTools(current, current.IsMultiAgentEnabled(), ag.Model), s.takeDelegationNotices()
+		defs, notices := configuredOrchestratorTools(current, current.IsMultiAgentEnabled(), ag.Provider.ToolModel(ag.Model)), s.takeDelegationNotices()
 		if planModeEnded {
 			planModeEnded = false
 			notices = append(notices, planModeEndedNotice())

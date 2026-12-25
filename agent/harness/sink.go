@@ -3,9 +3,10 @@ package harness
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -72,14 +73,7 @@ func (s *turnSink) writeFile(_ context.Context, path, content string) error {
 	if !a.Policy.IsAllowed(safety.OpUpdate) || !a.Policy.IsAllowed(safety.OpCreate) {
 		return fmt.Errorf("changing files: %w", errNotAllowed)
 	}
-	result, err := a.ToolFn(s.ctx, "write_file", map[string]any{"path": path, "content": content})
-	if err != nil {
-		return err
-	}
-	if after, ok := strings.CutPrefix(result.Content, "Error:"); ok {
-		return errors.New(strings.TrimSpace(after))
-	}
-	return nil
+	return s.turn.WriteFile(s.ctx, path, content)
 }
 
 // terminalDir applies Crude's command rules to a command that the agent
@@ -132,14 +126,14 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 		call := update.ToolCall
 		id := string(call.ToolCallId)
 		s.turn.Tool(id, turnloop.ExternalToolCall{
-			Kind: string(call.Kind), Title: call.Title, Input: call.RawInput,
+			Kind: string(call.Kind), Name: toolName(call.Name, call.Meta), Title: call.Title, Input: call.RawInput,
 			Paths: toolPaths(call.Locations, call.Content),
 		})
 		s.finishIfDone(id, call.Status, call.Content, call.RawOutput)
 	case update.ToolCallUpdate != nil:
 		patch := update.ToolCallUpdate
 		id := string(patch.ToolCallId)
-		var call turnloop.ExternalToolCall
+		call := turnloop.ExternalToolCall{Name: patchedToolName(patch.Name, patch.Meta)}
 		if kind, ok := patch.Kind.Value(); ok {
 			call.Kind = string(kind)
 		}
@@ -152,8 +146,11 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 		locations, _ := patch.Locations.Value()
 		content, _ := patch.Content.Value()
 		call.Paths = toolPaths(locations, content)
-		s.turn.Tool(id, call)
 		status, _ := patch.Status.Value()
+		if len(call.Input) == 0 && status != acp.ToolCallStatusCompleted && status != acp.ToolCallStatusFailed {
+			call.Input = streamedInput(content)
+		}
+		s.turn.Tool(id, call)
 		output, _ := patch.RawOutput.Value()
 		s.finishIfDone(id, status, content, output)
 	case update.Plan != nil:
@@ -187,12 +184,6 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 			}
 			s.turn.Thinking("", text+".\n")
 		}
-	case update.CurrentModeUpdate != nil:
-		s.route.setMode(update.CurrentModeUpdate.CurrentModeId)
-	case update.AvailableCommandsUpdate != nil:
-		s.route.setCommands(update.AvailableCommandsUpdate.AvailableCommands)
-	case update.ConfigOptionUpdate != nil:
-		s.route.setConfig(update.ConfigOptionUpdate.ConfigOptions)
 	case update.UsageUpdate != nil:
 		usage := update.UsageUpdate
 		s.mu.Lock()
@@ -227,6 +218,20 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 			s.turn.Thinking("", "\n"+text+"\n")
 		}
 	}
+}
+
+// streamedInput finds the input of a call that the agent shows as the text of
+// the call while its model writes it, and does not report as the raw input. It
+// returns nil until the input is complete.
+func streamedInput(content []acp.ToolCallContent) json.RawMessage {
+	if len(content) != 1 || content[0].Content == nil {
+		return nil
+	}
+	text := strings.TrimSpace(blockText(content[0].Content.Content))
+	if strings.HasPrefix(text, "{") && strings.HasSuffix(text, "}") && json.Valid([]byte(text)) {
+		return json.RawMessage(text)
+	}
+	return nil
 }
 
 func planEntries(entries []acp.PlanEntry) []turnloop.ExternalPlanEntry {
@@ -329,6 +334,41 @@ func lineChanges(old, new string) (int, int) {
 	return added, removed
 }
 
+// toolName is the agent's own name of a tool. The protocol has a field for it;
+// agents that are older than the field give it as "toolName" in the metadata,
+// often inside an object with the name of the agent.
+func toolName(name *string, meta acp.Meta) string {
+	if name != nil && *name != "" {
+		return *name
+	}
+	return metaToolName(meta, 3)
+}
+
+func patchedToolName(name acp.Patch[string], meta acp.Patch[acp.Meta]) string {
+	value, _ := name.Value()
+	fields, _ := meta.Value()
+	return toolName(&value, fields)
+}
+
+func metaToolName(fields map[string]json.RawMessage, depth int) string {
+	var name string
+	if json.Unmarshal(fields["toolName"], &name) == nil && name != "" {
+		return name
+	}
+	if depth == 0 {
+		return ""
+	}
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		var inner map[string]json.RawMessage
+		if json.Unmarshal(fields[key], &inner) == nil {
+			if name := metaToolName(inner, depth-1); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
 func toolPaths(locations []acp.ToolCallLocation, content []acp.ToolCallContent) []string {
 	var paths []string
 	seen := make(map[string]bool)
@@ -376,7 +416,7 @@ func (s *turnSink) permission(ctx context.Context, request acp.RequestPermission
 	_, always := choose(acp.PermissionOptionKindAllowAlways)
 	call := request.ToolCall
 	id := string(call.ToolCallId)
-	var tool turnloop.ExternalToolCall
+	tool := turnloop.ExternalToolCall{Name: patchedToolName(call.Name, call.Meta)}
 	if kind, ok := call.Kind.Value(); ok {
 		tool.Kind = string(kind)
 	}
@@ -392,7 +432,7 @@ func (s *turnSink) permission(ctx context.Context, request acp.RequestPermission
 	if id != "" {
 		s.turn.Tool(id, tool)
 	}
-	if s.turn.IsCrudeTool(tool) {
+	if s.turn.IsCrudeTool(id) {
 		// Crude asks for approval itself when it runs its own tool.
 		if once {
 			allowed, _ := choose(acp.PermissionOptionKindAllowOnce)

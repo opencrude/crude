@@ -176,7 +176,12 @@ func (t *ExternalTurn) externalAction(request ExternalPermission) (externalActio
 	var paths []string
 	if tool, ok := t.tools[request.ToolID]; ok {
 		row = tool.call
-		kind, title, input, paths = tool.kind, tool.title, tool.input, tool.paths
+		shown := tool.describe()
+		kind, title, input, paths = shown.kind, shown.title, tool.input, t.absolutePaths(shown.paths)
+		if kind != tool.kind && !slices.Contains([]string{"execute", "edit", "delete", "move"}, kind) {
+			// A tool that only looks harmless by its name still asks.
+			kind = tool.kind
+		}
 	}
 	t.mu.Unlock()
 	action := externalAction{
@@ -186,7 +191,7 @@ func (t *ExternalTurn) externalAction(request ExternalPermission) (externalActio
 	if action.operation == "" {
 		action.operation = "Use a tool"
 	}
-	if action.target == "" {
+	if title != "" {
 		action.target = title
 	}
 	line := request.Command

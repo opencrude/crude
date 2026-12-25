@@ -65,7 +65,9 @@ func ExternalSetupError(err error) error {
 // ExternalToolCall describes a tool call of an agent program.
 type ExternalToolCall struct {
 	// Kind is the agent's tool category, such as "read", "edit" or "execute".
-	Kind  string
+	Kind string
+	// Name is the agent's own name of the tool, when it gives one.
+	Name  string
 	Title string
 	// Input is the raw tool input, as JSON, when the agent reports it.
 	Input json.RawMessage
@@ -147,6 +149,7 @@ type ExternalTurn struct {
 type externalTool struct {
 	call     provider.ToolCall
 	kind     string
+	name     string
 	title    string
 	input    json.RawMessage
 	paths    []string
@@ -263,6 +266,9 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 	if call.Kind != "" {
 		tool.kind = call.Kind
 	}
+	if call.Name != "" {
+		tool.name = call.Name
+	}
 	if call.Title != "" {
 		tool.title = call.Title
 	}
@@ -272,8 +278,13 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 	if len(call.Paths) > 0 {
 		tool.paths = append([]string(nil), call.Paths...)
 	}
-	tool.call.Function.Name = ExternalToolName(tool.kind)
-	tool.call.Function.Arguments = externalToolArguments(tool)
+	shown := tool.describe()
+	name, arguments := ExternalToolName(shown.kind), externalToolArguments(shown, tool.input)
+	if tool.emitted && name == tool.call.Function.Name && arguments == tool.call.Function.Arguments {
+		// Some agents report each piece of their own progress.
+		return
+	}
+	tool.call.Function.Name, tool.call.Function.Arguments = name, arguments
 	t.announceLocked(tool)
 }
 
@@ -320,16 +331,19 @@ func (t *ExternalTurn) announceLocked(tool *externalTool) {
 	t.emit(AgentEvent{Type: "tool_call", Data: data})
 }
 
-func externalToolArguments(tool *externalTool) string {
-	args := map[string]any{"title": tool.title, "kind": tool.kind}
-	if len(tool.paths) > 0 {
-		args["path"] = tool.paths[0]
-		if len(tool.paths) > 1 {
-			args["paths"] = tool.paths
+func externalToolArguments(call agentCall, input json.RawMessage) string {
+	args := map[string]any{"title": call.title, "kind": call.kind}
+	if len(call.paths) > 0 {
+		args["path"] = call.paths[0]
+		if len(call.paths) > 1 {
+			args["paths"] = call.paths
 		}
 	}
-	if len(tool.input) > 0 && json.Valid(tool.input) {
-		args["input"] = json.RawMessage(tool.input)
+	if call.command != "" {
+		args["command"] = call.command
+	}
+	if len(input) > 0 && json.Valid(input) {
+		args["input"] = input
 	}
 	data, err := json.Marshal(args)
 	if err != nil {

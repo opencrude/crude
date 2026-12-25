@@ -25,9 +25,9 @@ type live struct {
 	agentID string // the session's main agent
 
 	// replica state
-	text   map[string]string // emitted text by message ID
-	tools  map[string]string // emitted tool status by message ID
-	echo   map[string]int    // prompt texts whose user row the client already shows
+	text   map[string]string   // emitted text by message ID
+	tools  map[string]sentTool // emitted tool rows by message ID
+	echo   map[string]int      // prompt texts whose user row the client already shows
 	asks   map[string]context.CancelFunc
 	mode   string
 	model  string
@@ -41,6 +41,14 @@ type live struct {
 	done   chan struct{}
 }
 
+// sentTool is what the client knows about a tool row. An agent program can
+// tell more about its call while it runs.
+type sentTool struct{ status, name, input, args string }
+
+func toolState(m conversation.Message, status string) sentTool {
+	return sentTool{status: status, name: m.ToolName, input: m.ToolInput, args: m.ToolArgs}
+}
+
 // turn is one prompt that waits for the main agent to finish.
 type turn struct {
 	target    uint64 // the turn generation that answers the prompt
@@ -50,7 +58,7 @@ type turn struct {
 
 func newLive(srv *server, sp *space, id, agentID string) *live {
 	l := &live{srv: srv, sp: sp, id: id, agentID: agentID,
-		text: map[string]string{}, tools: map[string]string{}, echo: map[string]int{}, asks: map[string]context.CancelFunc{},
+		text: map[string]string{}, tools: map[string]sentTool{}, echo: map[string]int{}, asks: map[string]context.CancelFunc{},
 		signal: make(chan struct{}, 1), done: make(chan struct{})}
 	go l.send()
 	return l
@@ -133,7 +141,7 @@ func (l *live) prime() {
 	for _, m := range node.State.Messages.Messages() {
 		switch m.Role {
 		case conversation.RoleTool:
-			l.tools[m.InternalID] = node.State.Messages.SettledToolStatus(m.InternalID)
+			l.tools[m.InternalID] = toolState(m, node.State.Messages.SettledToolStatus(m.InternalID))
 		default:
 			l.text[m.InternalID] = m.Content
 		}
@@ -220,10 +228,11 @@ func (l *live) message(m conversation.Message) {
 			return
 		}
 		sent, known := l.tools[m.InternalID]
-		if known && sent == m.ToolStatus {
+		now := toolState(m, m.ToolStatus)
+		if known && sent == now {
 			return
 		}
-		l.tools[m.InternalID] = m.ToolStatus
+		l.tools[m.InternalID] = now
 		status := toolStatus(m.ToolStatus)
 		id := acp.ToolCallId(m.InternalID)
 		if !known {
@@ -241,6 +250,15 @@ func (l *live) message(m conversation.Message) {
 			return
 		}
 		opts := []acp.ToolCallUpdateOpt{acp.WithUpdateStatus(status), acp.WithUpdateTitle(toolTitle(m))}
+		if now.name != sent.name || now.input != sent.input || now.args != sent.args {
+			opts = append(opts, acp.WithUpdateKind(toolKind(m.ToolName)), acp.WithUpdateName(m.ToolName))
+			if locations := toolLocations(l.sp.root, m); locations != nil {
+				opts = append(opts, acp.WithUpdateLocations(locations))
+			}
+			if m.ToolInput != "" {
+				opts = append(opts, acp.WithUpdateRawInput(rawInput(m.ToolInput)))
+			}
+		}
 		if status == acp.ToolCallStatusCompleted || status == acp.ToolCallStatusFailed {
 			if content := toolOutput(m); content != nil {
 				opts = append(opts, acp.WithUpdateContent(content))

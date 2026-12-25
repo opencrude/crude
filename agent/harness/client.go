@@ -12,6 +12,9 @@ import (
 	"sync"
 
 	acp "github.com/coder/acp-go-sdk"
+
+	"crude/agent/provider"
+	"crude/types/conversation"
 )
 
 // updateSink receives what an agent sends about one session during one live
@@ -53,8 +56,13 @@ type sessionRoute struct {
 	instructed bool
 	// modes are the session's modes, for an agent that has them.
 	modes acp.SessionModeState
-	// commands are the slash commands that the agent offers.
-	commands []acp.AvailableCommand
+	// commands are the slash commands that the agent offers, and offered is
+	// told when they change.
+	commands []conversation.AgentCommand
+	offered  func([]conversation.AgentCommand)
+	// deferred are messages of Crude that the agent did not get yet, because
+	// a command of the person had to stand alone in its prompt.
+	deferred []provider.ChatMessage
 }
 
 func (r *sessionRoute) setSink(sink updateSink) {
@@ -131,6 +139,7 @@ func (c *clientHandler) close() {
 
 func (c *clientHandler) SessionUpdate(_ context.Context, n acp.SessionNotification) error {
 	if route := c.find(n.SessionId); route != nil {
+		route.observe(n.Update)
 		if sink := route.current(); sink != nil {
 			sink.update(n.Update)
 		}
@@ -188,9 +197,16 @@ func hostError(path string, err error) error {
 	case errors.Is(err, os.ErrNotExist):
 		return acp.NewResourceNotFound(path)
 	case errors.Is(err, errTurnEnded), errors.Is(err, errNotAllowed):
-		return acp.NewInvalidRequest(map[string]any{"error": err.Error()})
+		return hostFailure(acp.NewInvalidRequest(map[string]any{"error": err.Error()}), err)
 	}
-	return acp.NewInternalError(map[string]any{"error": err.Error()})
+	return hostFailure(acp.NewInternalError(map[string]any{"error": err.Error()}), err)
+}
+
+// hostFailure puts the reason in the message. Agent programs show only the
+// message to their model, which can then correct its request.
+func hostFailure(failure *acp.RequestError, err error) error {
+	failure.Message = err.Error()
+	return failure
 }
 
 var (

@@ -356,6 +356,19 @@ func (w *Workspace) HandleCompactForAgent(agentID string) conversation.CompactRe
 	return prepared.Run()
 }
 
+// AgentCommands returns the slash commands that the agent program behind an
+// agent offers. It can read a file, so shells call it from a command.
+func (w *Workspace) AgentCommands(agentID string) []conversation.AgentCommand {
+	if w == nil {
+		return nil
+	}
+	sess := w.sessionForAgent(agentID)
+	if sess == nil || sess.backend == nil {
+		return nil
+	}
+	return sess.backend.AgentCommands(agentID)
+}
+
 // PrepareCompactForAgent registers lifecycle ownership synchronously so the
 // TUI can paint and cancel the operation before its tea.Cmd begins I/O.
 func (w *Workspace) PrepareCompactForAgent(agentID string) (session.PreparedCompaction, conversation.CompactResultMsg) {

@@ -33,6 +33,12 @@ func (f *fakeAgent) setUp(session acp.SessionId, servers []acp.McpServer, system
 		text = string(system.Mode) + "\n" + promptText(system.Content)
 	}
 	f.log(fakeLogEntry{Method: "setup", Session: string(session), Text: text, Value: strings.Join(kinds, ",")})
+	if fakeOffers("commands") {
+		// As real agents do: the commands come soon after the session opens.
+		time.AfterFunc(100*time.Millisecond, func() {
+			f.update(context.Background(), session, acp.SessionUpdate{AvailableCommandsUpdate: &acp.SessionAvailableCommandsUpdate{AvailableCommands: fakeCommands()}})
+		})
+	}
 }
 
 func (f *fakeAgent) setRunning(running bool) {
@@ -110,8 +116,13 @@ func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, tex
 	f.log(fakeLogEntry{Method: "tools", Value: strings.Join(names, ",")})
 
 	arguments := map[string]any{"command": "echo hello"}
+	id, title := acp.ToolCallId("crude-call-1"), "mcp__crude__execute_command"
+	if strings.Contains(text, "id-names-tool") {
+		// Only the id says that the call is for a tool of Crude.
+		id, title = "mcp_crude_execute_command__call_1", "execute_command(command: echo hello)"
+	}
 	announce := func() {
-		f.update(ctx, session, acp.StartToolCall("crude-call-1", "mcp__crude__execute_command",
+		f.update(ctx, session, acp.StartToolCall(id, title,
 			acp.WithStartKind(acp.ToolKindOther), acp.WithStartStatus(acp.ToolCallStatusPending), acp.WithStartRawInput(arguments)))
 	}
 	params := &mcp.CallToolParams{Name: "execute_command", Arguments: arguments}
@@ -120,7 +131,7 @@ func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, tex
 	}
 	if !strings.Contains(text, "report-late") {
 		announce()
-		f.logPermission(f.ask(ctx, session, "crude-call-1", acp.ToolKindOther, allowOnceOptions))
+		f.logPermission(f.ask(ctx, session, id, acp.ToolKindOther, allowOnceOptions))
 	}
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -142,16 +153,20 @@ func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, tex
 		}
 	}
 	f.log(fakeLogEntry{Method: "tool-result", Text: answer, Value: fmt.Sprint(result != nil && result.IsError)})
-	f.update(ctx, session, acp.UpdateToolCall("crude-call-1", acp.WithUpdateStatus(status),
+	f.update(ctx, session, acp.UpdateToolCall(id, acp.WithUpdateStatus(status),
 		acp.WithUpdateContent([]acp.ToolCallContent{acp.ToolContent(acp.TextBlock("the agent's copy of the result"))})))
 	return end("Used Crude.")
 }
 
 // workScenario runs one tool of its own and goes on, until input arrives or
 // Crude stops it.
-func (f *fakeAgent) workScenario(ctx context.Context, session acp.SessionId, _ string) (acp.PromptResponse, error) {
+func (f *fakeAgent) workScenario(ctx context.Context, session acp.SessionId, text string) (acp.PromptResponse, error) {
 	f.update(ctx, session, withMessageID(acp.UpdateAgentMessageText("Working."), "m1"))
-	for step := 1; step <= 100; step++ {
+	steps := 100
+	if strings.Contains(text, "for a second") {
+		steps = 12
+	}
+	for step := 1; step <= steps; step++ {
 		id := acp.ToolCallId(fmt.Sprintf("work-%d", step))
 		f.update(ctx, session, acp.StartToolCall(id, "Work", acp.WithStartKind(acp.ToolKindRead), acp.WithStartStatus(acp.ToolCallStatusInProgress)))
 		time.Sleep(50 * time.Millisecond)

@@ -9,7 +9,7 @@ import (
 )
 
 func (a *Agent) configureModelTools() {
-	if !codexio.IsGPT(a.Model) {
+	if !codexio.IsGPT(a.Provider.ToolModel(a.Model)) {
 		return
 	}
 	defs := a.FilteredTools

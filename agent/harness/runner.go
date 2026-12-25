@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -33,6 +34,7 @@ const (
 type Runner struct {
 	Pool     *Pool
 	Bindings *Bindings
+	Commands *CommandLists
 
 	tools   toolServer
 	holders sessionHolders
@@ -79,15 +81,34 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 		return "", err
 	}
 	r.applyOptions(ctx, proc, session, a)
-
-	blocks := promptBlocks(turn.Messages, session.from, session.fresh, proc.init.AgentCapabilities.PromptCapabilities, promptHistory{
-		window: session.route.contextWindow(),
-		spill:  func(text string) (string, error) { return r.spillConversation(turn.SessionID, crudeAgent, text) },
+	commands := r.followCommands(ctx, session.route, want.address.ID(), workDir(a), turn.Messages, session.from)
+	turn.InputAlone(func(message provider.ChatMessage) bool {
+		_, command := commandInput([]provider.ChatMessage{message}, 0, commands())
+		return command
 	})
-	if !session.route.isInstructed() {
-		preamble := prompt.AgentProgramPreamble(prompt.AgentProgram(turn.SystemPrompt))
-		blocks = append([]acp.ContentBlock{acp.TextBlock(preamble)}, blocks...)
-		session.route.setInstructed(true)
+
+	capabilities := proc.init.AgentCapabilities.PromptCapabilities
+	var blocks []acp.ContentBlock
+	if command, ok := commandInput(turn.Messages, session.from, commands()); ok {
+		blocks = []acp.ContentBlock{acp.TextBlock(command)}
+		session.route.deferMessages(slices.DeleteFunc(slices.Clone(turn.Messages[session.from:]), func(message provider.ChatMessage) bool {
+			return message.EffectiveOrigin() != provider.OriginRuntimeContext
+		}))
+	} else {
+		blocks = promptBlocks(turn.Messages, session.from, session.fresh, capabilities, promptHistory{
+			window: session.route.contextWindow(),
+			spill:  func(text string) (string, error) { return r.spillConversation(turn.SessionID, crudeAgent, text) },
+		})
+		var before []acp.ContentBlock
+		if !session.route.isInstructed() {
+			preamble := prompt.AgentProgramPreamble(prompt.AgentProgram(turn.SystemPrompt))
+			before = append(before, acp.TextBlock(preamble))
+			session.route.setInstructed(true)
+		}
+		for _, message := range session.route.takeDeferred() {
+			before = append(before, messageBlocks(message, capabilities)...)
+		}
+		blocks = append(before, blocks...)
 	}
 	// Messages that the agent holds after this prompt: everything given now
 	// and the turn's own output, which the turn loop records after RunTurn.

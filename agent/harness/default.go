@@ -43,7 +43,7 @@ func New(dir string) *Harness {
 	bindings := &Bindings{Path: filepath.Join(dir, "sessions.json")}
 	return &Harness{
 		Catalog: catalog, Installer: installer, Pool: pool, Bindings: bindings,
-		Runner: &Runner{Pool: pool, Bindings: bindings},
+		Runner: &Runner{Pool: pool, Bindings: bindings, Commands: &CommandLists{Path: filepath.Join(dir, "commands.json")}},
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/turnloop"
+	"crude/types/conversation"
 )
 
 // openedSession is an agent session ready for a prompt.
@@ -327,11 +328,61 @@ func (r *sessionRoute) setMode(mode acp.SessionModeId) {
 	r.mu.Unlock()
 }
 
+// observe records what the agent says about the session itself. It can say it
+// at any time, also when no turn runs.
+func (r *sessionRoute) observe(update acp.SessionUpdate) {
+	switch {
+	case update.CurrentModeUpdate != nil:
+		r.setMode(update.CurrentModeUpdate.CurrentModeId)
+	case update.AvailableCommandsUpdate != nil:
+		r.setCommands(agentCommands(update.AvailableCommandsUpdate.AvailableCommands))
+	case update.ConfigOptionUpdate != nil:
+		r.setConfig(update.ConfigOptionUpdate.ConfigOptions)
+	}
+}
+
 // setCommands records the slash commands that the agent offers now.
-func (r *sessionRoute) setCommands(commands []acp.AvailableCommand) {
+func (r *sessionRoute) setCommands(commands []conversation.AgentCommand) {
 	r.mu.Lock()
 	r.commands = commands
+	offered := r.offered
 	r.mu.Unlock()
+	if offered != nil {
+		offered(commands)
+	}
+}
+
+// onCommands tells offered the commands of the agent, now and when they
+// change.
+func (r *sessionRoute) onCommands(offered func([]conversation.AgentCommand)) {
+	r.mu.Lock()
+	r.offered = offered
+	commands := r.commands
+	r.mu.Unlock()
+	if commands != nil {
+		offered(commands)
+	}
+}
+
+func (r *sessionRoute) sessionCommands() []conversation.AgentCommand {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.commands
+}
+
+// deferMessages keeps messages for the next prompt.
+func (r *sessionRoute) deferMessages(messages []provider.ChatMessage) {
+	r.mu.Lock()
+	r.deferred = append(r.deferred, messages...)
+	r.mu.Unlock()
+}
+
+func (r *sessionRoute) takeDeferred() []provider.ChatMessage {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	deferred := r.deferred
+	r.deferred = nil
+	return deferred
 }
 
 func (r *sessionRoute) setInstructed(instructed bool) {

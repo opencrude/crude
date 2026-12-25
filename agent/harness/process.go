@@ -113,7 +113,7 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 		ProtocolVersion: acp.ProtocolVersionNumber,
 		ClientInfo:      &acp.Implementation{Name: "crude", Title: &title, Version: buildinfo.Version},
 		ClientCapabilities: acp.ClientCapabilities{
-			Fs:          acp.FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true},
+			Fs:          acp.FileSystemCapabilities{ReadTextFile: !command.OwnReads, WriteTextFile: true},
 			Terminal:    true,
 			Elicitation: &acp.ElicitationCapabilities{Form: &acp.ElicitationFormCapabilities{}},
 			Plan:        &acp.PlanCapabilities{},

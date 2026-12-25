@@ -209,3 +209,13 @@ func TestAccountFilesKeepTheAgentsOwnChanges(t *testing.T) {
 		t.Fatalf("Crude replaced the agent's change: %q", data)
 	}
 }
+
+// Gemini CLI cannot create a file when the client reads files for it, so it
+// reads files itself. Its writes still go through Crude.
+func TestAgentThatReadsFilesItself(t *testing.T) {
+	run := newAccountRun(t, "https://proxy.example/v1")
+	run.turn(turnContext(t), nil, "hello", "")
+	if got := run.methods("initialize"); len(got) != 1 || strings.Contains(got[0].Value, "readTextFile") || !strings.Contains(got[0].Value, `"writeTextFile":true`) {
+		t.Fatalf("initialize %+v", got)
+	}
+}

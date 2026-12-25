@@ -936,9 +936,12 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 			}
 		}
 	}
-	hadMentions := m.composer.input.MentionActive()
+	hadMentions, hadCommands := m.composer.input.MentionActive(), m.composer.input.SlashActive()
 	updated, cmd, evt := m.composer.input.Update(msg, steering, blocking)
 	m.composer.input = updated
+	if updated.SlashActive() && !hadCommands {
+		*cmds = append(*cmds, m.loadAgentCommands())
+	}
 	if updated.MentionActive() && !hadMentions {
 		m.syncComposerMentions()
 		*cmds = append(*cmds, m.launcherCapabilitiesCmd(time.Now()))

@@ -61,11 +61,16 @@ func (r *fakeRun) newAgent(account *provider.Provider) *turnloop.Agent {
 	a.External = r.harness.Runner
 	a.WorkDir = r.workDir
 	a.AgentID = "root"
-	a.ToolFn = func(_ context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
+	a.RunID = "run-1"
+	a.ToolFn = func(ctx context.Context, tool string, params map[string]any) (tools.ToolResult, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.toolRuns = append(r.toolRuns, tool)
 		if tool == "write_file" {
+			// A session refuses a write that names no agent, run and call.
+			if by, _ := ctx.Value(tools.ExecutionIdentityKey{}).(tools.ExecutionIdentity); by.AgentID != "root" || by.RunID != "run-1" || by.ToolCallID == "" || by.MessageID == "" {
+				return tools.ToolResult{Content: "Error: the write has no owner"}, nil
+			}
 			path, _ := params["path"].(string)
 			content, _ := params["content"].(string)
 			r.writes[path] = content

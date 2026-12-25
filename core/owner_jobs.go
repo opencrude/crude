@@ -231,6 +231,14 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			}
 			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
+	case coreprotocol.AgentCommands:
+		var in coreprotocol.AgentIDRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad(err)
+		}
+		return func(context.Context) coreprotocol.Response {
+			return rpccall.Respond(request, coreprotocol.AgentCommandsResult{Commands: ws.AgentCommands(in.AgentID)})
+		}, true
 	case coreprotocol.AgentCompact:
 		var in coreprotocol.AgentIDRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -380,7 +388,7 @@ func ownerOperation(method string) bool {
 	switch method {
 	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentReview, coreprotocol.ChildConnection, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
 		coreprotocol.AgentPlanReviewOpen, coreprotocol.AgentPlanComment, coreprotocol.AgentPlanSettle,
-		coreprotocol.HistoryUndoScopes, coreprotocol.CommandViewOpen, coreprotocol.AgentPlanEvidence,
+		coreprotocol.HistoryUndoScopes, coreprotocol.CommandViewOpen, coreprotocol.AgentPlanEvidence, coreprotocol.AgentCommands,
 		coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths, coreprotocol.GitCommitModel, coreprotocol.GitCommitMessage:
 		return true
 	}

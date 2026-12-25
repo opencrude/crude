@@ -40,6 +40,8 @@ type Command struct {
 	Env []string
 	// Unset names variables that the program does not inherit.
 	Unset []string
+	// OwnReads is a program that Crude offers no file reads.
+	OwnReads bool
 }
 
 // Installer resolves agent addresses to programs and installs binary
@@ -117,10 +119,12 @@ func (in *Installer) Resolve(ctx context.Context, address provider.AgentAddress,
 		return Command{Agent: agent, Path: program, Args: slices.Clone(target.Args), Env: envList(target.Env)}
 	}
 	if hasBinary {
-		if program, err := in.lookPath(path.Base(filepath.ToSlash(target.Cmd))); err == nil {
+		// The version that the person installed in Crude comes before another
+		// one that a terminal finds, which can be years older.
+		if program, ok := in.installed(agent, target); ok {
 			return binary(program), nil
 		}
-		if program, ok := in.installed(agent, target); ok {
+		if program, err := in.lookPath(path.Base(filepath.ToSlash(target.Cmd))); err == nil {
 			return binary(program), nil
 		}
 		if program, ok := in.earlier(agent, target); ok {

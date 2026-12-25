@@ -345,7 +345,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 
 	validationDefs := a.FilteredTools
 	if validationDefs == nil {
-		validationDefs = tools.ForModel(tools.AgentTools, a.Model)
+		validationDefs = tools.ForModel(tools.AgentTools, a.Provider.ToolModel(a.Model))
 	}
 	errMsg, errHint := "", ""
 	var errOutcome toolresult.Outcome

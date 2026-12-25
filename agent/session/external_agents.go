@@ -9,6 +9,7 @@ import (
 
 	"crude/agent/harness"
 	"crude/agent/provider"
+	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/types/usertext"
 )
@@ -21,6 +22,23 @@ func init() { harness.Install() }
 // AgentDefaultModel names the model that an agent program uses when the
 // person chose none: the agent keeps its own choice.
 const AgentDefaultModel = harness.DefaultModel
+
+// AgentCommands returns the slash commands that the agent program of the main
+// agent offers, or nothing when a model runs it.
+func (s *Session) AgentCommands(agentID string) []conversation.AgentCommand {
+	if s == nil || s.runtimeProfile == nil {
+		return nil
+	}
+	cfg := s.runtimeProfile.EffectiveConfig(agentID)
+	if cfg == nil {
+		return nil
+	}
+	p, err := cfg.providerForCategory(cfg.rootInferenceCategory())
+	if err != nil || !p.IsExternalAgent() {
+		return nil
+	}
+	return harness.Default().Commands(p, s.WorkDir())
+}
 
 // ImportAgentSession continues a session from an agent program's own
 // history in Crude. It asks the agent to load the session, so the agent can

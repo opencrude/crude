@@ -18,15 +18,7 @@ func (m Model) Update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 		updated.input.EditState() != before && !key.Mod.Contains(tea.ModCtrl) && !key.Mod.Contains(tea.ModAlt) {
 		updated.startMention()
 	}
-	switch value := event.(type) {
-	case SubmitEvent:
-		value.DraftRevision = updated.draftRevision
-		event = value
-	case SteeringSubmitEvent:
-		value.DraftRevision = updated.draftRevision
-		event = value
-	}
-	return updated, cmd, event
+	return updated, cmd, updated.atRevision(event)
 }
 
 func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Event) {
@@ -98,19 +90,10 @@ func (m Model) update(msg tea.Msg, thinking, blocking bool) (Model, tea.Cmd, Eve
 				}
 				return m, nil, nil
 			}
-			refIDs := m.ReferencedIDs()
 			if event, ok := m.commitCommandLine(text); ok {
 				return m, nil, event
 			}
-			// A pending question may leave the composer available for drafting,
-			// but its answer must settle before a prompt can be sent or steered.
-			if m.blocking {
-				return m, nil, SubmitHeldEvent{}
-			}
-			if m.thinking && !m.blocking {
-				return m, nil, SteeringSubmitEvent{Text: text, ReferenceIDs: refIDs, DraftRevision: m.draftRevision}
-			}
-			return m, nil, SubmitEvent{Text: text, ReferenceIDs: refIDs, DraftRevision: m.draftRevision}
+			return m, nil, m.submitDraft()
 
 		case tea.KeyUp:
 			if m.input.CursorVisualLine() == 0 {
@@ -284,13 +267,23 @@ func (m *Model) setSlashFilter(filter string) {
 	// Commands whose name starts with the filter come first, so Tab and Enter
 	// complete the command being typed; description matches follow.
 	var named, described []ui.ListItem
-	for _, c := range availableCmds {
-		item := ui.ListItem{ID: c.Name, Label: c.Label, Detail: c.Desc, Icon: c.Icon}
+	add := func(c CmdInfo, item ui.ListItem) {
 		switch {
 		case filter == "" || strings.HasPrefix(strings.ToLower(c.Name), filter):
 			named = append(named, item)
 		case strings.Contains(strings.ToLower(c.Desc), filter):
 			described = append(described, item)
+		}
+	}
+	for _, c := range availableCmds {
+		add(c, ui.ListItem{ID: c.Name, Label: c.Label, Detail: c.Desc, Icon: c.Icon})
+	}
+	if m.slash.start == 0 && len(m.agent.list) > 0 {
+		if filter == "" {
+			named = append(named, ui.ListItem{Label: m.agent.agent, Header: true})
+		}
+		for _, c := range m.agent.list {
+			add(c, m.agentItem(c, filter == ""))
 		}
 	}
 	items := append(named, described...)
@@ -314,13 +307,16 @@ func (m *Model) setSlashFilter(filter string) {
 
 // activateSlashSelection consumes the List's exact activation payload, so
 // keyboard and pointer selection share command construction and draft cleanup.
-func (m *Model) activateSlashSelection(action *ui.Action) (SlashCommandEvent, bool) {
+func (m *Model) activateSlashSelection(action *ui.Action) (Event, bool) {
 	if action == nil || action.ID != "slash.select" {
-		return SlashCommandEvent{}, false
+		return nil, false
 	}
 	item, ok := action.Payload.(ui.ListItem)
 	if !ok || !item.Selectable() || item.ID == "" {
-		return SlashCommandEvent{}, false
+		return nil, false
+	}
+	if command, ok := m.agentCommand(item.ID); ok {
+		return m.completeAgentCommand(command, true), true
 	}
 	if !m.slash.whole {
 		return m.commitSlashToken(item.ID), true
@@ -362,6 +358,9 @@ func (m *Model) commitCommandLine(text string) (Event, bool) {
 	fields := strings.Fields(text)
 	command, known := slashCommand(fields[0])
 	if !known {
+		if _, ok := m.agentCommand(fields[0]); ok {
+			return nil, false // the agent gets it as a message
+		}
 		if len(fields) == 1 && !strings.ContainsAny(strings.TrimPrefix(fields[0], "/"), "/.") {
 			// A mistyped command alone: say so and keep it for correction.
 			return UnknownCommandEvent{Name: fields[0]}, true
@@ -404,6 +403,9 @@ func (m *Model) updateSlash(key tea.KeyPressMsg) (tea.Cmd, Event, bool) {
 		item, ok := m.slashList.Selected()
 		if !ok {
 			return nil, nil, false
+		}
+		if command, ok := m.agentCommand(item.ID); ok {
+			return nil, m.completeAgentCommand(command, false), true
 		}
 		if !m.slash.whole {
 			return nil, m.commitSlashToken(item.ID), true

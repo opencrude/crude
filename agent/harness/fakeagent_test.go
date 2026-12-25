@@ -38,10 +38,18 @@ const (
 	// only one in a terminal.
 	fakeAuthEnv = "CRUDE_FAKE_ACP_AUTH"
 	// fakeOfferEnv lists what the fake agent offers besides the basic
-	// protocol: "steer", "http" for HTTP tool servers and "system" for a
-	// system prompt.
+	// protocol: "steer", "http" for HTTP tool servers, "system" for a system
+	// prompt and "commands" for a slash command.
 	fakeOfferEnv = "CRUDE_FAKE_ACP_OFFER"
 )
+
+// fakeCommands are the slash commands of a fake agent that offers some.
+func fakeCommands() []acp.AvailableCommand {
+	return []acp.AvailableCommand{
+		{Name: "review", Description: "Review the changes\nin detail", Input: &acp.AvailableCommandInput{Unstructured: &acp.UnstructuredCommandInput{Hint: "what to review"}}},
+		{Name: "status", Description: "Show the state"},
+	}
+}
 
 func fakeOffers(name string) bool {
 	return slices.Contains(strings.Split(os.Getenv(fakeOfferEnv), ","), name)

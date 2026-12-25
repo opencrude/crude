@@ -79,9 +79,9 @@ type toolLink struct {
 	idle chan struct{}
 }
 
-// open returns a new tool connection that offers defs. It returns nil when
-// this computer lets Crude open no loopback address: the agent then works
-// with its own tools.
+// open returns a new tool connection that offers defs. It fails when this
+// computer lets Crude open no loopback address: the agent then works with its
+// own tools.
 func (s *toolServer) open(defs []provider.ToolDef, steers bool) (*toolLink, error) {
 	secret := make([]byte, 24)
 	if _, err := rand.Read(secret); err != nil {

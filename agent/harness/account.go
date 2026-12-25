@@ -115,8 +115,8 @@ func (h *sessionHolders) take(ctx context.Context, agent string, id acp.SessionI
 func (l launch) prepare(command *Command) error {
 	command.Args = append(command.Args, l.setup.Args...)
 	command.Env = append(command.Env, l.setup.Env...)
-	command.Unset = l.setup.Unset
-	if len(l.setup.Files) == 0 {
+	command.Unset, command.OwnReads = l.setup.Unset, l.setup.OwnReads
+	if l.setup.Dir == "" {
 		return nil
 	}
 	if err := os.MkdirAll(l.setup.Dir, 0o700); err != nil {
@@ -132,6 +132,9 @@ func (l launch) prepare(command *Command) error {
 		if err := writeFileAtomic(path, data, 0o600); err != nil {
 			return err
 		}
+	}
+	if l.setup.Home != nil {
+		return shareHome(*l.setup.Home, l.setup.Dir)
 	}
 	return nil
 }
