@@ -307,6 +307,8 @@ func namesCrudeTool(call ExternalToolCall, name string) bool {
 }
 
 func titleNamesTool(title, name string) bool {
+	// Some agents put the arguments after the name: crude__remember: {"title": …
+	title, _, _ = strings.Cut(title, ": {")
 	before, after, found := strings.Cut("_"+plainWords(title)+"_", "_"+plainWords(name)+"_")
 	if !found {
 		return false

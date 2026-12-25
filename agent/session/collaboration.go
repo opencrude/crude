@@ -21,6 +21,7 @@ import (
 	"crude/agent/turnloop"
 	"crude/agent/worktree"
 	captypes "crude/types/capability"
+	recoverytypes "crude/types/recovery"
 	"crude/types/setting"
 	"crude/types/toolresult"
 )
@@ -85,6 +86,30 @@ func (s *Session) SteerableTurn(agentID string) (generation uint64, ok bool) {
 // journal's run record can still be running while an explicitly stopped turn
 // settles persistence; it must not accept new input on that turn's behalf.
 func (s *Session) PublishHumanSteering(ctx context.Context, agentID string, request collaboration.PublishRequest) (collaboration.PublishResult, error) {
+	result, err := s.publishHumanSteering(ctx, agentID, request)
+	if err == nil {
+		s.continueForMessage(agentID)
+	}
+	return result, err
+}
+
+// continueForMessage lets a run that waits for the person go on: their message
+// is the answer, as it is after the run ended (see parkedRecoveryForHuman). When
+// the cause is still there, the run stops again and says so again.
+func (s *Session) continueForMessage(agentID string) {
+	s.recoveryMu.Lock()
+	defer s.recoveryMu.Unlock()
+	slot := s.recoverySlots[agentID]
+	if slot == nil || slot.parking || slot.status.State != recoverytypes.NeedsAttention {
+		return
+	}
+	select {
+	case slot.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Session) publishHumanSteering(ctx context.Context, agentID string, request collaboration.PublishRequest) (collaboration.PublishResult, error) {
 	store := s.CollaborationStore()
 	if store == nil {
 		return collaboration.PublishResult{}, collaboration.ErrUnavailable

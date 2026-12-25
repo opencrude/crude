@@ -88,6 +88,8 @@ func TestNamesCrudeTool(t *testing.T) {
 	}{
 		{"title", ExternalToolCall{Kind: "other", Title: "mcp__crude__read_file"}, true},
 		{"own name", ExternalToolCall{Kind: "other", Name: "mcp__crude__read_file", Title: `{"path":"a"}`}, true},
+		{"title with arguments", ExternalToolCall{Kind: "other", Title: `crude__read_file: {"path":"C:\\a\\notes...`}, true},
+		{"command with arguments", ExternalToolCall{Kind: "execute", Title: `crude read_file: {"path":"a"}`}, false},
 		{"command kind with the server in the input", ExternalToolCall{Kind: "execute", Title: "crude: read_file", Input: json.RawMessage(`{"server":"crude","tool":"read_file","arguments":{}}`)}, true},
 		{"a command with the same words", ExternalToolCall{Kind: "execute", Title: "crude read_file", Input: json.RawMessage(`{"command":"crude read_file"}`)}, false},
 		{"another server", ExternalToolCall{Kind: "other", Name: "mcp__other__read_file"}, false},

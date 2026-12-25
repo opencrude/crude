@@ -468,6 +468,15 @@ func TestTurnThatNeedsThePersonEndsThePrompt(t *testing.T) {
 	if text := agentText(c.take(created.SessionId)); !strings.Contains(text, "audio") {
 		t.Fatalf("the client got no reason: %q", text)
 	}
+	// The next message makes the run try again. The cause is still there, so the
+	// client hears of it again and does not wait for ever.
+	response, err = conn.Prompt(ctx, acp.PromptRequest{SessionId: created.SessionId, Prompt: []acp.ContentBlock{acp.TextBlock("go on")}})
+	if err != nil || response.StopReason != acp.StopReasonEndTurn {
+		t.Fatalf("next prompt = %+v %v", response, err)
+	}
+	if text := agentText(c.take(created.SessionId)); !strings.Contains(text, "audio") {
+		t.Fatalf("the client got no reason again: %q", text)
+	}
 	if err := conn.Cancel(ctx, acp.CancelNotification{SessionId: created.SessionId}); err != nil {
 		t.Fatal(err)
 	}
