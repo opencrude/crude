@@ -47,11 +47,11 @@ type Client struct {
 
 // endpoints are the keyed providers' API roots; tests point them at fakes.
 type endpoints struct {
-	exa, brave, tavily, jina string
+	exa, brave, tavily, keenable, jina string
 }
 
 var defaultEndpoints = endpoints{
-	exa: "https://api.exa.ai", brave: "https://api.search.brave.com", tavily: "https://api.tavily.com", jina: "https://r.jina.ai",
+	exa: "https://api.exa.ai", brave: "https://api.search.brave.com", tavily: "https://api.tavily.com", keenable: "https://api.keenable.ai", jina: "https://r.jina.ai",
 }
 
 // SetResultBudget bounds each result to fit a transport that carries at most
@@ -98,6 +98,11 @@ func (client *Client) keyedEngines() []Method {
 	if key := client.lookup("TAVILY_API_KEY"); key != "" {
 		engines = append(engines, Method{Name: "tavily", Configured: true, Search: func(ctx context.Context, query string, limit int) ([]SearchResult, error) {
 			return tavilySearch(ctx, client.endpoints.tavily, key, query, limit)
+		}})
+	}
+	if key := client.lookup("KEENABLE_API_KEY"); key != "" {
+		engines = append(engines, Method{Name: "keenable", Configured: true, Search: func(ctx context.Context, query string, limit int) ([]SearchResult, error) {
+			return keenableSearch(ctx, client.endpoints.keenable, key, query, limit)
 		}})
 	}
 	if base := client.lookup("SEARXNG_URL"); base != "" {
@@ -320,6 +325,25 @@ func tavilySearch(ctx context.Context, base, key, query string, limit int) ([]Se
 	results := make([]SearchResult, 0, len(response.Results))
 	for _, item := range response.Results {
 		results = append(results, SearchResult{Title: item.Title, URL: item.URL, Description: item.Content})
+	}
+	return results, nil
+}
+
+func keenableSearch(ctx context.Context, base, key, query string, limit int) ([]SearchResult, error) {
+	var response struct {
+		Results []struct {
+			Title   string `json:"title"`
+			URL     string `json:"url"`
+			Snippet string `json:"snippet"`
+		} `json:"results"`
+	}
+	request := map[string]any{"query": query, "max_results": limit}
+	if err := postJSON(ctx, "Keenable", "POST", base+"/v1/search", map[string]string{"X-API-Key": key}, request, &response); err != nil {
+		return nil, err
+	}
+	results := make([]SearchResult, 0, len(response.Results))
+	for _, item := range response.Results {
+		results = append(results, SearchResult{Title: item.Title, URL: item.URL, Description: item.Snippet})
 	}
 	return results, nil
 }
