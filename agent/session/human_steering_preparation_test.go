@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,6 +17,98 @@ import (
 	"crude/internal/providersim"
 	recoverytypes "crude/types/recovery"
 )
+
+// The person stops a turn that waits for a message with an attachment that the
+// model cannot take. The next message goes on: the stopped one stays in its own
+// turn and asks for nothing again.
+func TestNewMessageGoesOnAfterAStoppedAttachment(t *testing.T) {
+	requests, gate := make(chan map[string]any, 4), providersim.NewGate()
+	server := providersim.New(t)
+	server.Respond(func(request providersim.Request) providersim.Turn {
+		requests <- simRawRequest(request)
+		if request.Index == 1 {
+			return providersim.Text("first answer").WithGate(gate)
+		}
+		return providersim.Text("next answer")
+	})
+	home, project := t.TempDir(), t.TempDir()
+	cfg := mediaAttributionConfig(server.BaseURL(providersim.Messages), "stopped-attachment", "anthropic", provider.ModalityVideo)
+	s, err := NewWithSessionDir("stopped-attachment", cfg, home, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	s.SetWorkDir(project)
+	store, err := collaboration.Attach(s.db, project, filepath.Join(home, "locks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	s.SetCollaboration(store, "stopped-attachment")
+	path := filepath.Join(project, mediaMP4.name)
+	if err := os.WriteFile(path, mediaMP4.content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessiondb.InsertPromptReference(s.db, sessiondb.Reference{ID: "clip", SessionID: s.sessionID, Kind: sessiondb.KindSelectedFile, FilePath: path, Mime: "video/mp4"}); err != nil {
+		t.Fatal(err)
+	}
+	sender := newMockEventSender()
+	o, err := s.NewOrchestrator(sender)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func(what string) map[string]any {
+		t.Helper()
+		select {
+		case body := <-requests:
+			return body
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s did not reach the model", what)
+			return nil
+		}
+	}
+	if !o.SubmitInput(provider.PlainInput("begin")) {
+		t.Fatal("the first message was refused")
+	}
+	next("the first message")
+	participant, err := store.Agent(t.Context(), o.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Publish(t.Context(), collaboration.PublishRequest{
+		SenderID: "human", SenderName: "Human", Origin: collaboration.OriginHuman, Kind: collaboration.EventHumanSteering,
+		IdempotencyKey: "clip", RecipientIDs: []string{o.ID}, RunID: participant.CurrentRunID, Body: "look at this clip",
+		References: []collaboration.Reference{{Kind: "history_message", ID: "clip-message"}, {Kind: "prompt_reference", ID: "clip"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gate.Release()
+	var status recoverytypes.Status
+	for deadline := time.After(10 * time.Second); status.State != recoverytypes.NeedsAttention; {
+		select {
+		case event := <-sender.ch:
+			if event.typ == "recovery" {
+				status = event.data.(recoverytypes.Status)
+			}
+		case <-deadline:
+			t.Fatal("the attachment did not stop the turn")
+		}
+	}
+	if err := s.CancelRecoveryFor(o.ID, status.ID, status.Generation); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnDone(t, sender, o.ID)
+	for _, text := range []string{"go on without it", "and once more"} {
+		if !o.SubmitInput(provider.PlainInput(text)) {
+			t.Fatalf("%q was refused", text)
+		}
+		body := fmt.Sprint(next(text))
+		if !strings.Contains(body, text) || strings.Count(body, "look at this clip") != 1 {
+			t.Fatalf("request after the stop: %s", body)
+		}
+		waitTurnDone(t, sender, o.ID, 10*time.Second)
+	}
+}
 
 func TestHumanSteeringPreparationRequestJourneys(t *testing.T) {
 	for _, outcome := range []string{"valid", "unreadable-media", "unsupported-model", "unsupported-protocol"} {

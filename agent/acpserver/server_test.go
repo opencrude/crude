@@ -417,6 +417,60 @@ func TestPromptTakesPicturesAndFiles(t *testing.T) {
 	}
 }
 
+// The client offers Crude's own commands, and a command does not go to the
+// model as text.
+func TestCompactCommandRunsInCrude(t *testing.T) {
+	root := t.TempDir()
+	conn, c := connect(t, runtime(t, model(t).URL), root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := func() bool {
+		return slices.ContainsFunc(c.take(created.SessionId), func(update acp.SessionUpdate) bool {
+			return update.AvailableCommandsUpdate != nil && update.AvailableCommandsUpdate.AvailableCommands[0].Name == "compact"
+		})
+	}
+	for deadline := time.Now().Add(5 * time.Second); !offered(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the client got no commands")
+		}
+	}
+	if reason := prompt(t, conn, created.SessionId, "please say hello"); reason != acp.StopReasonEndTurn {
+		t.Fatalf("stop reason = %q", reason)
+	}
+	c.take(created.SessionId)
+	if reason := prompt(t, conn, created.SessionId, "/compact"); reason != acp.StopReasonEndTurn {
+		t.Fatalf("stop reason = %q", reason)
+	}
+	if got := agentText(c.take(created.SessionId)); got == "" || strings.Contains(got, "Reply:") {
+		t.Fatalf("answer = %q", got)
+	}
+}
+
+// A turn that waits for the person ends the prompt with the reason, so the client
+// never waits for it without an end.
+func TestTurnThatNeedsThePersonEndsThePrompt(t *testing.T) {
+	root := t.TempDir()
+	conn, c := connect(t, runtime(t, model(t).URL), root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	response, err := conn.Prompt(ctx, acp.PromptRequest{SessionId: created.SessionId, Prompt: []acp.ContentBlock{
+		acp.TextBlock("please hear this"), acp.AudioBlock(base64.StdEncoding.EncodeToString([]byte("fLaC\x00\x00\x00\x22 no real sound")), "audio/flac"),
+	}})
+	if err != nil || response.StopReason != acp.StopReasonEndTurn {
+		t.Fatalf("prompt = %+v %v", response, err)
+	}
+	if text := agentText(c.take(created.SessionId)); !strings.Contains(text, "audio") {
+		t.Fatalf("the client got no reason: %q", text)
+	}
+	conn.Cancel(ctx, acp.CancelNotification{SessionId: created.SessionId})
+}
+
 func TestToolCallAsksForPermission(t *testing.T) {
 	r := runtime(t, model(t).URL)
 	root := t.TempDir()

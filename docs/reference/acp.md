@@ -98,7 +98,10 @@ approvals, tool rows, plan, subagents, undo and history.
 - **Instructions.** Crude's system prompt and the project guidance go to the
   agent as its system prompt, or once before the first message when the agent
   takes none. Memories, notices and messages of other agents reach it as they
-  reach a model of Crude.
+  reach a model of Crude: before a prompt, and with the result of a Crude tool
+  while it works. A picture goes to the agent as a picture. The message names the
+  path of any other attachment that the agent cannot take, and a video comes as
+  pictures of it.
 - **Steering.** An agent that takes input during a turn gets it at once. Any
   other agent gets it with the result of its next Crude tool, or is stopped
   after its own tool call and gets it as the next prompt, so no work is lost.

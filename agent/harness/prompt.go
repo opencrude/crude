@@ -125,9 +125,9 @@ func emptyContext(message provider.ChatMessage) bool {
 
 func attachmentNote(part provider.ContentPart, kind string) string {
 	if part.Filename != "" {
-		return fmt.Sprintf("[The person attached %s, %s, that this agent cannot read.]", kind, part.Filename)
+		kind += ", " + part.Filename + ","
 	}
-	return fmt.Sprintf("[The person attached %s that this agent cannot read.]", kind)
+	return fmt.Sprintf("[The person attached %s that this message cannot show. When the message names its path, open the file there.]", kind)
 }
 
 func isText(mime string) bool {

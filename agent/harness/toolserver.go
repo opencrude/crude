@@ -394,17 +394,20 @@ func (l *toolLink) call(ctx context.Context, request *mcp.CallToolRequest) (*mcp
 
 var errClientGone = errors.New("the client closed the request")
 
-// result gives the agent the result of a tool, with the input that waits when
-// the agent takes no input during a turn in another way.
+// result gives the agent the result of a tool, with the notices of Crude, and
+// with the input that waits when the agent takes no input during a turn in
+// another way.
 func (l *toolLink) result(ctx context.Context, turn *turnloop.ExternalTurn, reply turnloop.ExternalReply) *mcp.CallToolResult {
 	content := mcptools.Content(reply.Parts)
 	l.mu.Lock()
 	steers := l.steers
 	l.mu.Unlock()
+	news := turn.TakeNotices()
 	if !steers {
-		for _, message := range turn.TakeInput(ctx) {
-			content = append(content, mcptools.Content(messageParts(message))...)
-		}
+		news = append(news, turn.TakeInput(ctx)...)
+	}
+	for _, message := range news {
+		content = append(content, mcptools.Content(messageParts(message))...)
 	}
 	if len(content) == 0 {
 		content = []mcp.Content{&mcp.TextContent{Text: "Done."}}

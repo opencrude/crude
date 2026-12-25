@@ -653,7 +653,12 @@ func (w *Workspace) AdmitAgentSteering(agentID string, input provider.UserInput)
 	}
 	// Only a live turn takes steering. Ask the runtime first: an idle agent
 	// answers without the database, which many starting agents keep busy.
-	if owner := w.sessionForAgent(agentID); owner == nil || owner.backend == nil || !owner.backend.SteeringPossible(agentID) {
+	live := w.sessionForAgent(agentID)
+	if live == nil || live.backend == nil {
+		return session.InputAdmissionReceipt{}, false, nil
+	}
+	generation, ok := live.backend.SteerableTurn(agentID)
+	if !ok {
 		return session.InputAdmissionReceipt{}, false, nil
 	}
 	participant, err := w.Collaboration.Agent(context.Background(), agentID)
@@ -719,7 +724,7 @@ func (w *Workspace) AdmitAgentSteering(agentID string, input provider.UserInput)
 		w.agentRevision++
 	}
 	return session.InputAdmissionReceipt{SessionID: owner.SessionID, AgentID: agentID, InputID: input.InternalID,
-		OwnerEpoch: participant.RuntimeEpoch, AcceptedAt: published.Event.CreatedAt,
+		TurnGeneration: generation, OwnerEpoch: participant.RuntimeEpoch, AcceptedAt: published.Event.CreatedAt,
 		EventID: published.Event.ID, RunID: published.Event.RunID}, true, nil
 }
 

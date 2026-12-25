@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	rootprompt "crude/agent/prompt"
@@ -61,6 +62,9 @@ type externalRun struct {
 	joins    bool
 	saveErr  error
 	inputErr error
+	// noticesHeld reports notices that the agent has and the transcript not
+	// yet.
+	noticesHeld atomic.Bool
 
 	guidanceMu sync.Mutex
 	// toolsMu is read-locked while a tool of Crude runs, because the run of a
@@ -355,6 +359,50 @@ func (t *ExternalTurn) TakeInput(ctx context.Context) []provider.ChatMessage {
 		t.mu.Unlock()
 		taken = append(taken, staged...)
 	}
+}
+
+// TakeNotices returns messages of other agents and facts of Crude that came
+// during the turn. The runner gives them to the agent with the result of a
+// tool, as each request of a native run holds them.
+func (t *ExternalTurn) TakeNotices() []provider.ChatMessage {
+	a := t.Agent
+	if t.run == nil || a == nil || a.PrepareRuntimeNotices == nil {
+		return nil
+	}
+	t.taking.Lock()
+	defer t.taking.Unlock()
+	if t.run.noticesHeld.Load() {
+		// The transcript does not have the last ones yet, so they would come
+		// a second time.
+		return nil
+	}
+	notices := a.PrepareRuntimeNotices(t.run.messages())
+	if len(notices) == 0 {
+		return nil
+	}
+	admit := func(prospective []provider.ChatMessage) error {
+		defer t.run.noticesHeld.Store(false)
+		if a.CommitRuntimeNotices != nil {
+			if err := a.CommitRuntimeNotices(prospective); err != nil {
+				return fmt.Errorf("runtime notice context admission failed: %w", err)
+			}
+		}
+		if a.RuntimeNoticesAccepted != nil {
+			a.RuntimeNoticesAccepted()
+		}
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return nil
+	}
+	t.run.noticesHeld.Store(true)
+	t.held = append(t.held, externalInput{runtime: RuntimeMessage{Admit: admit}, messages: notices})
+	if !t.openLocked() && t.text.Len() == 0 && t.thinking.Len() == 0 {
+		t.placeHeldLocked()
+	}
+	return notices
 }
 
 // StartPrompt ends the work of the current prompt before the runner gives

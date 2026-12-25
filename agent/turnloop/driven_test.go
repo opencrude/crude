@@ -3,6 +3,7 @@ package turnloop
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -98,6 +99,69 @@ func TestDrivenAgentRunsClientToolCallsInItsOwnTurn(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(tokens, ""), "Gemini disconnected.") {
 		t.Fatalf("the person did not see the final text: %q", tokens)
+	}
+}
+
+// Messages of other agents that come during a long turn reach the app with the
+// next result, one time, and the transcript has them after the call.
+func TestNoticesReachTheAppDuringItsTurn(t *testing.T) {
+	var waiting []provider.ChatMessage
+	notice := func(id, text string) provider.ChatMessage {
+		message := provider.NewTextMessage("user", text)
+		message.InternalID, message.Origin = id, provider.OriginRuntimeContext
+		return message
+	}
+	var got []string
+	installDriver(t, &scriptedDriver{script: func(ctx context.Context, turn *ExternalTurn) {
+		take := func() {
+			for _, message := range turn.TakeNotices() {
+				got = append(got, message.ContentString())
+			}
+		}
+		take()
+		waiting = append(waiting, notice("report-1", "the subagent found it"))
+		turn.CallTool(ctx, nil, "read_file", `{"path":"a.txt"}`)
+		take()
+		take()
+		waiting = append(waiting, notice("report-2", "the subagent ended"))
+		take()
+	}})
+	a := drivenTestAgent(t)
+	a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+		return tools.ToolResult{Content: "text of a"}, nil
+	}
+	a.PrepareRuntimeNotices = func([]provider.ChatMessage) []provider.ChatMessage { return waiting }
+	var committed []string
+	a.CommitRuntimeNotices = func(messages []provider.ChatMessage) error {
+		for _, message := range waiting {
+			if !slices.ContainsFunc(messages, func(m provider.ChatMessage) bool { return m.InternalID == message.InternalID }) {
+				t.Errorf("%s is not in the context that is saved", message.InternalID)
+			}
+			committed = append(committed, message.InternalID)
+		}
+		waiting = nil
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	messages := a.Run(ctx, []provider.ChatMessage{provider.NewTextMessage("user", "Gemini connected over MCP.")}, "system", func(AgentEvent) {}, nil, "session-1", nil)
+	if want := []string{"the subagent found it", "the subagent ended"}; !slices.Equal(got, want) {
+		t.Fatalf("the app got %q", got)
+	}
+	if want := []string{"report-1", "report-2"}; !slices.Equal(committed, want) {
+		t.Fatalf("saved %q", committed)
+	}
+	var order []string
+	for _, message := range messages {
+		switch {
+		case message.Role == "tool":
+			order = append(order, "result")
+		case message.InternalID == "report-1" || message.InternalID == "report-2":
+			order = append(order, message.InternalID)
+		}
+	}
+	if want := []string{"result", "report-1", "report-2"}; !slices.Equal(order, want) {
+		t.Fatalf("transcript order %q", order)
 	}
 }
 

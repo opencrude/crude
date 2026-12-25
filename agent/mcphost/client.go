@@ -801,7 +801,7 @@ func (c *client) news(ctx context.Context) []mcp.Content {
 	}
 	c.mu.Unlock()
 	if turn != nil {
-		for _, message := range turn.TakeInput(ctx) {
+		for _, message := range append(turn.TakeNotices(), turn.TakeInput(ctx)...) {
 			out = append(out, messageContent(message)...)
 		}
 	}

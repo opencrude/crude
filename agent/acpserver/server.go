@@ -495,6 +495,9 @@ func (s *server) Prompt(ctx context.Context, req acp.PromptRequest) (acp.PromptR
 	if err != nil {
 		return acp.PromptResponse{}, err
 	}
+	if input.text == commandCompact {
+		return l.compact(ctx)
+	}
 	t, err := l.prompt(ctx, input)
 	if ctx.Err() != nil && t == nil {
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil

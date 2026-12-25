@@ -12,6 +12,7 @@ import (
 	"crude/agent/session"
 	"crude/core/coreprotocol"
 	"crude/types/conversation"
+	"crude/types/recovery"
 	"crude/types/statuscenter"
 	"crude/workspace/agentstate"
 )
@@ -35,6 +36,8 @@ type live struct {
 	usage  acp.SessionUsageUpdate
 	turn   *turn
 	closed bool
+	// stuck is the last incident that the client was told about.
+	stuck recovery.Status
 
 	qmu    sync.Mutex
 	queue  []func(context.Context)
@@ -63,6 +66,7 @@ func newLive(srv *server, sp *space, id, agentID string) *live {
 		text: map[string]string{}, tools: map[string]sentTool{}, echo: map[string]int{}, asks: map[string]context.CancelFunc{},
 		signal: make(chan struct{}, 1), done: make(chan struct{})}
 	go l.send()
+	l.offerCommands()
 	return l
 }
 
@@ -189,7 +193,26 @@ func (l *live) sync() {
 		})
 	}
 	l.syncUsage()
-	if t := l.turn; t != nil && state.TurnIdentity.Generation >= t.target && !state.Running && !state.Cancelling {
+	t := l.turn
+	if t == nil || state.Cancelling {
+		return
+	}
+	if !state.Running {
+		if state.TurnIdentity.Generation >= t.target {
+			l.finish(acp.StopReasonEndTurn)
+		}
+		return
+	}
+	// A run that waits for the person does not go on by itself, and a client
+	// has no other sign of it: it gets the reason, and the next prompt goes on.
+	// The run can stop before its turn starts, so the incident names the turn.
+	incident := state.RecoveryStatus()
+	waits := incident.ID != "" && incident.State == recovery.NeedsAttention && incident.Generation >= t.target
+	if waits && (incident.ID != l.stuck.ID || incident.Attempt != l.stuck.Attempt || !incident.UpdatedAt.Equal(l.stuck.UpdatedAt)) {
+		l.stuck = incident
+		if text := strings.TrimSpace(strings.Join([]string{incident.Summary, incident.Detail, incident.Action}, "\n")); text != "" {
+			l.update(acp.UpdateAgentMessageText("\n\n" + text))
+		}
 		l.finish(acp.StopReasonEndTurn)
 	}
 }
@@ -418,10 +441,12 @@ func (l *live) submit(ctx context.Context, input promptInput) (*turn, error) {
 	}
 	target := generation + 1
 	switch {
+	case result.Receipt.TurnGeneration > 0:
+		// The core names the turn. The view here can be behind it, for example
+		// when a subagent's report just started a turn.
+		target = result.Receipt.TurnGeneration
 	case result.Status == session.InputAdmissionSteered:
 		target = generation
-	case result.Receipt.TurnGeneration > 0:
-		target = result.Receipt.TurnGeneration
 	}
 	if l.turn == nil {
 		l.turn = &turn{finished: make(chan acp.StopReason, 1), ended: make(chan struct{})}

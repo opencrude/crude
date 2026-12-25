@@ -171,7 +171,10 @@ func IsMediaPath(path string) bool {
 // documented multipart shapes; Responses adds client video and audio URLs;
 // Codex accepts the same audio, image and file inputs but not client video;
 // Anthropic supports image and PDF document blocks; both Gemini protocols take
-// inline image, PDF, audio and video; Ollama supports images.
+// inline image, PDF, audio and video; Ollama supports images. An agent program
+// and an app over MCP take pictures as content; the link to them names the file
+// of any other attachment, so that the agent can open it. They take no video, so
+// Crude gives them pictures of it.
 func ProtocolSupportsModality(protocolID, modality string) bool {
 	switch protocolID {
 	case "openai", "gemini", "gemini-interactions", "openai-responses":
@@ -183,6 +186,8 @@ func ProtocolSupportsModality(protocolID, modality string) bool {
 		return modality == ModalityImage || modality == ModalityPDF
 	case "ollama":
 		return modality == ModalityImage
+	case AgentProtocolID, DrivenProtocolID:
+		return modality == ModalityImage || modality == ModalityPDF || modality == ModalityAudio
 	default:
 		return false
 	}
@@ -208,13 +213,14 @@ func ProtocolSupportsMedia(protocolID, modality, mime string) bool {
 	case ModalityPDF:
 		return mime == "application/pdf"
 	case ModalityAudio:
+		outside := protocolID == AgentProtocolID || protocolID == DrivenProtocolID
 		switch mime {
 		case "audio/wav", "audio/mpeg":
 			return true
 		case "audio/ogg", "audio/mp4", "audio/webm":
-			return gemini || protocolID == "openai-responses" || protocolID == "codex"
+			return gemini || outside || protocolID == "openai-responses" || protocolID == "codex"
 		case "audio/aac", "audio/flac", "audio/x-m4a":
-			return gemini
+			return gemini || outside
 		}
 		return false
 	case ModalityVideo:
