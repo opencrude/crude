@@ -126,8 +126,9 @@ func (s *toolServer) listenLocked() error {
 	}
 	s.base = "http://" + listener.Addr().String() + "/"
 	s.links = map[string]*toolLink{}
-	s.http = &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = s.http.Serve(listener) }()
+	server := &http.Server{Handler: s, ReadHeaderTimeout: 10 * time.Second}
+	s.http = server // close can clear this before the server starts
+	go func() { _ = server.Serve(listener) }()
 	return nil
 }
 
