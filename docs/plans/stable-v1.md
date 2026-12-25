@@ -170,7 +170,15 @@ use, read them inside Crude, and keep working from them.
 
 **Shape.** A visual browser in the product, in the spirit of
 [agent-dump](https://github.com/xingkaixin/agent-dump): list, search, preview,
-then import the chosen sessions. Imports are read-only against the source.
+then import the chosen sessions. It is a design reference, not a runtime
+dependency. Imports are read-only against the source.
+
+**Decision.** Use the [pinned AgentsView Go readers](../../third_party/agentsview/CRUDE.md)
+for local discovery and parsing. Crude owns the review, durable evidence,
+session storage, search and continuation. A reader's normalized rows are not
+the complete source. Keep original evidence for the selected sessions. Do not
+start an agent, require an account or load a live ACP session to browse or
+import. See the [implementation assignment](../issues/2026-12-24-external-session-import.md).
 
 **Sources for the first cohort.** Codex, Claude Code, Cursor, Gemini CLI,
 OpenCode, Kimi, Droid, Pi. The set is data, not code: a provider entry names the
@@ -188,28 +196,28 @@ Unknown fields are kept as raw evidence instead of being dropped.
   contain secrets.
 - Mark imported sessions as imported. They do not silently join the live agent
   history.
-- Repeat import does not duplicate.
+- Repeat import does not duplicate, even after restart or concurrent requests.
+- Continue in Crude from a reviewed copy without adopting external permissions,
+  active work or billing. Resuming the original agent is a separate Gate 4 action.
 
 **Acceptance.**
 
 - One real fixture per provider, taken from that tool's own export.
-- Round trip counts: messages, tool calls and results match the source.
+- After restart, compare counts, order, identities, complete tool inputs and
+  results, attachments and metadata against the source, not a display preview.
 - Search finds text across imported and native sessions with the same behavior.
-- Large session, corrupt file, missing workspace and unknown format each fail
-  clearly without touching the source.
+- Large valid sessions remain usable through paging and bounded work, not
+  arbitrary content limits. A failed large import, corrupt file, missing
+  workspace or unknown format leaves no partial import and explains the next step.
 - Source tree checksum is unchanged after every one of these cases.
 
-**Status: implemented.** `/import` reads the sessions of the eight agents
-from their own files, shows one whole, and saves it as a new, marked Crude
-session only after the preview ([ACP](../reference/acp.md#history-import)).
-Evidence: one real fixture for each agent but Cursor, captured by running
-that agent against a local test model; Cursor's is built in its own database
-layout, because Cursor needs a Cursor sign-in. The fixture test checks
-roles, order, complete output, images, models, usage and checksums before
-and after; the catalog tests cover damaged records and databases, a running
-agent, a missing output file, an unknown format, 2,500 sessions and a session
-of 20,000 records with a 24 MiB record. Open: a Cursor fixture from a real
-Cursor export.
+**Status: open.** The standalone readers and regeneration tests are in the
+repository. The product workflow and eight-source acceptance are not complete.
+[PR #20](https://github.com/opencrude/crude/pull/20) also carries a
+read-only import of its own (`agent/sessionimport`, with fixtures captured
+from seven of the agents and an import browser); the
+[import handoff](../issues/2026-12-24-external-session-import.md) decides
+which reader set stays, so that one import path remains.
 
 ## Gate 4: native ACP
 
@@ -227,6 +235,12 @@ program, which authenticates with the person's own account the same way it does
 in its own terminal. Crude does not extract, store, replay or share a
 subscription credential, and it does not proxy one person's account to another.
 The vendor's limits, login flow and terms stay with the vendor.
+
+**History boundary.** ACP owns live execution and explicit resume with the
+original agent. A live binding is not an import ID. A successful replay does
+not prove source integrity or completeness. Reuse Gate 3's history workflow
+rather than offering another importer. The [PR #20 review](https://github.com/opencrude/crude/pull/20#pullrequestreview-6499228684)
+records the replay failures to test.
 
 **Product integration.**
 
@@ -251,13 +265,13 @@ between people. Bypassing a vendor limit or a login.
 - A short written terms review that names what Crude does and does not do with
   the credential.
 
-**Status: implemented; vendor sign-in journeys open.** Crude drives any ACP
-agent program as a main agent or subagent ([ACP](../reference/acp.md)).
-`TestClientConformsToACPVersion1` checks every message that Crude sends in
-the package's recorded connections against the version 1 schema.
+**Status: open.** [PR #20](https://github.com/opencrude/crude/pull/20) is a
+proposal, not release evidence. Gate 3 must work independently of it. In
+PR 20, `TestClientConformsToACPVersion1` checks every message that Crude
+sends in the harness's recorded connections against the version 1 schema,
 `TestRealAgentJourneys` passes for OpenCode, Gemini CLI and Kimi Code
-against a local test model: prompt, streamed output, tool call, permission,
-cancel and resume by a new process. The credential review is in
+against a local test model (prompt, streamed output, tool call, permission,
+cancel and resume by a new process), and the credential review is in
 [ACP](../reference/acp.md#credentials). Open: the Linux and Windows journeys
 with a real subscription, which need the person's own vendor sign-in.
 
@@ -580,8 +594,8 @@ nor the retired SSH/QUIC transport tests pass this requirement.
 |---|---|---|
 | 1 | Smooth on a T450-class machine | Open |
 | 2 | Trampoline sandbox | Open |
-| 3 | History import | Implemented; real Cursor fixture open |
-| 4 | Native ACP | Implemented; subscription journeys on Linux and Windows open |
+| 3 | History import | Open (readers vendored; PR 20 proposes another reader set) |
+| 4 | Native ACP | Open (PR 20 proposal; subscription journeys open) |
 | 5 | Bidirectional text | Implemented, kept as a gate |
 | 6 | Plugins: platform, registry and three plugins | Open |
 

@@ -1,0 +1,16 @@
+diff --git a/parser/types.go b/parser/types.go
+--- a/parser/types.go
++++ b/parser/types.go
+@@ -1772 +1772,2 @@
+-type ParsedToolCall struct {
++type ParsedToolCall struct {
++	PartJSON          string `json:",omitempty"` // Original tool part, when available.
+diff --git a/parser/opencode.go b/parser/opencode.go
+--- a/parser/opencode.go
++++ b/parser/opencode.go
+@@ -1873,2 +1873,3 @@
+-	tc := ParsedToolCall{
+-		ToolUseID: d.CallID,
++	tc := ParsedToolCall{
++		PartJSON:  data,
++		ToolUseID: d.CallID,
