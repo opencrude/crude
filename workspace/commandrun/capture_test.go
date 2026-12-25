@@ -183,7 +183,8 @@ func TestSpillReuseFencesRetiredReaderAndOwnerClose(t *testing.T) {
 		}
 	}
 	m.CloseAndWait()
-	if _, err := file.Stat(); !errors.Is(err, os.ErrClosed) {
+	// On Windows, Stat of a closed file gives the error of the system instead.
+	if _, err := file.ReadAt(make([]byte, 1), 0); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("capture remained open: %v", err)
 	}
 	if _, err := os.Stat(file.Name()); !errors.Is(err, os.ErrNotExist) {
