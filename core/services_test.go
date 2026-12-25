@@ -152,7 +152,7 @@ func TestMemoryServiceCapturedStoreCASAndAudit(t *testing.T) {
 	ws := workspace.NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, coreTestLogger{})
 	defer ws.Close()
 	ctx := context.Background()
-	first, err := ws.WorkspaceDB.Memory.Remember(ctx, memory.Record{Kind: memory.KindFact, Title: "Service audit", Content: "Exact original assertion"})
+	first, err := ws.WorkspaceDB.Memory.Remember(ctx, memory.Record{Kind: memory.KindPreference, Title: "Service audit", Content: "Exact original assertion", Source: memory.SourceTool})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,6 +182,13 @@ func TestMemoryServiceCapturedStoreCASAndAudit(t *testing.T) {
 	if result.Error == nil {
 		t.Fatal("stale deletion accepted")
 	}
+	review, _, err := db.Memory.ReviewStanding(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Memory.ChooseStanding(ctx, review, `["`+first.ID+`"]`, ""); err != nil {
+		t.Fatal(err)
+	}
 	result = prepare(coreprotocol.InspectMemory, coreprotocol.InspectMemoryRequest{ID: first.ID})(ctx)
 	var detail coreprotocol.InspectMemoryResult
 	if result.Error != nil {
@@ -189,6 +196,9 @@ func TestMemoryServiceCapturedStoreCASAndAudit(t *testing.T) {
 	}
 	if err := coreprotocol.Decode(result.Payload, &detail); err != nil {
 		t.Fatal(err)
+	}
+	if !detail.Detail.Standing {
+		t.Fatal("the detail does not say that every session gets the record")
 	}
 	if !detail.Detail.Record.Pinned || detail.Detail.Record.Revision != 2 || len(detail.Detail.Revisions) != 2 || detail.Detail.Record.Content != "Exact original assertion" {
 		t.Fatalf("audit lost: %+v", detail)

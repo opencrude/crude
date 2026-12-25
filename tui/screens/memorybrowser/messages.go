@@ -63,6 +63,7 @@ type DetailData struct {
 	Revisions []memory.Revision
 	Feedback  []memory.Feedback
 	Exposures []memory.Exposure
+	Standing  bool // every session gets the record
 }
 
 func (detail DetailData) ID() string {

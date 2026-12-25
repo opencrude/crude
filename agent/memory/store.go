@@ -593,6 +593,8 @@ func actorForSource(source string) string {
 	}
 }
 
+var errNotFound = errors.New("was not found")
+
 const recordSelectColumns = `
 	id, kind, title, content, source_session_id, pinned, created_at, updated_at,
 	entities, scope_paths, importance, status, superseded_by, source, provenance,
@@ -627,7 +629,7 @@ func (st *Store) Get(ctx context.Context, id string) (Record, error) {
 		`SELECT `+recordSelectColumns+` FROM workspace_memories WHERE id = ?`, id)
 	record, err := scanRecord(row)
 	if err == sql.ErrNoRows {
-		return Record{}, fmt.Errorf("workspace memory %q was not found", id)
+		return Record{}, fmt.Errorf("workspace memory %q %w", id, errNotFound)
 	}
 	if err != nil {
 		return Record{}, fmt.Errorf("get workspace memory: %w", err)

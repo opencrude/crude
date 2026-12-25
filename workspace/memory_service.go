@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,27 @@ type MemoryDetail struct {
 	Revisions []memory.Revision
 	Feedback  []memory.Feedback
 	Exposures []memory.Exposure
+	// Standing says that every session gets the record.
+	Standing bool
+}
+
+// ReadMemory collects what a store knows about one record.
+func ReadMemory(ctx context.Context, store *memory.Store, id string) (detail MemoryDetail, err error) {
+	if detail.Record, err = store.Get(ctx, id); err != nil {
+		return detail, err
+	}
+	if detail.Revisions, err = store.Revisions(ctx, id); err != nil {
+		return detail, err
+	}
+	if detail.Feedback, err = store.FeedbackForMemory(ctx, id, 100); err != nil {
+		return detail, err
+	}
+	if detail.Exposures, err = store.ExposuresForMemory(ctx, id, 100); err != nil {
+		return detail, err
+	}
+	standing, err := store.Standing(ctx)
+	detail.Standing = slices.ContainsFunc(standing, func(r memory.ScoredRecord) bool { return r.ID == id })
+	return detail, err
 }
 
 func (w *Workspace) MemoryAvailable() bool {
@@ -68,20 +90,7 @@ func (w *Workspace) InspectMemory(ctx context.Context, id string) (MemoryDetail,
 	}
 	ctx, cancel := context.WithTimeout(ctx, memoryServiceTimeout)
 	defer cancel()
-	store := w.WorkspaceDB.Memory
-	detail := MemoryDetail{}
-	var err error
-	if detail.Record, err = store.Get(ctx, id); err != nil {
-		return detail, err
-	}
-	if detail.Revisions, err = store.Revisions(ctx, id); err != nil {
-		return detail, err
-	}
-	if detail.Feedback, err = store.FeedbackForMemory(ctx, id, 100); err != nil {
-		return detail, err
-	}
-	detail.Exposures, err = store.ExposuresForMemory(ctx, id, 100)
-	return detail, err
+	return ReadMemory(ctx, w.WorkspaceDB.Memory, id)
 }
 
 func (w *Workspace) PinMemory(ctx context.Context, id string, expectedRevision int64, pinned bool) error {

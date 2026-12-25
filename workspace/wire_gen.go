@@ -688,8 +688,8 @@ func (z *InvocationSelection) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *MemoryDetail) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 4
-	o = append(o, 0x94)
+	// array header, size 5
+	o = append(o, 0x95)
 	o, err = z.Record.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Record")
@@ -731,6 +731,7 @@ func (z *MemoryDetail) MarshalMsg(b []byte) (o []byte, err error) {
 			}
 		}
 	}
+	o = msgp.AppendBool(o, z.Standing)
 	return
 }
 
@@ -746,8 +747,8 @@ func (z *MemoryDetail) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 4 {
-		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+	if zb0001 != 5 {
+		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
 		return
 	}
 	bts, err = z.Record.UnmarshalMsg(bts)
@@ -836,6 +837,11 @@ func (z *MemoryDetail) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			}
 		}
 	}
+	z.Standing, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Standing")
+		return
+	}
 	o = bts
 	return
 }
@@ -854,6 +860,7 @@ func (z *MemoryDetail) Msgsize() (s int) {
 	for za0003 := range z.Exposures {
 		s += z.Exposures[za0003].Msgsize()
 	}
+	s += msgp.BoolSize
 	return
 }
 
