@@ -395,6 +395,8 @@ mutable Workspace.
   Per-open document topics push
   canonical revision operations/savepoints. Explicit shell reads/transfers use
   typed commands or bulk streams.
+  A `disk_full` fault preserves a known storage failure across hosts. The
+  shell shows the cause and next step without parsing the host’s error text.
   Lost edit/save/format outcomes are recovered by sending the same request
   identity again; the core returns its recorded receipt or admits a request
   that never arrived once, so no effect runs twice. Native conflict decisions default to Keep; explicit Discard backs up

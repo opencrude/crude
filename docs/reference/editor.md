@@ -136,6 +136,9 @@ editor recovery is separate.
   revision it was made against; later typing refuses it before any command.
 - Definitive save or reload failures are notices, never a blocked editor. Only
   edits that did not reach the shared document open **Changes not applied**.
+  If the disk fills during a write, the notice or **Save File** window tells
+  the user to free space. A failed staging write keeps the original file and
+  the unsaved text. Save again after freeing space.
 
 ## Motion
 
