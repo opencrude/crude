@@ -18,6 +18,9 @@ func TestPaneScrollbarDoesNotReflowTranscript(t *testing.T) {
 	r := NewRenderer(theme.DefaultDark())
 	r.SetSize(60, 20)
 	r.SetChatAreaBounds(0, 20)
+	// Render every row in one frame. With the 4 ms frame budget a slow
+	// machine leaves the pane row for a later frame.
+	r.MaterializeBudget = -1
 	ext := ui.NewScrollModel()
 	r.BindScroll(ext)
 	paneWidths := []int{}
