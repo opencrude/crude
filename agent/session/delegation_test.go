@@ -263,7 +263,7 @@ func TestConcurrentLazyRunnerAndDisableKeepsChildControl(t *testing.T) {
 func TestAgentProgramGetsTheCommonFileTools(t *testing.T) {
 	names := func(p *provider.Provider) []string {
 		var out []string
-		for _, def := range configuredOrchestratorTools(&Config{}, true, p.ToolModel("gpt-6-luna")) {
+		for _, def := range configuredOrchestratorTools(&Config{}, true, p, "gpt-6-luna") {
 			out = append(out, def.Function.Name)
 		}
 		return out

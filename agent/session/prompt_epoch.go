@@ -8,6 +8,7 @@ import (
 	"crude/agent/hostshell"
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
+	"crude/agent/turnloop"
 	"crude/internal/buildinfo"
 	"crude/types/setting"
 )
@@ -31,9 +32,14 @@ func newRootPromptEpoch(options rootprompt.RootOptions, generation uint64) rootP
 }
 
 // rootOptions takes an immutable effective configuration from the same request
-// boundary as tool selection. Identity and the session directory belong to the session.
-func (s *Session) rootOptions(cfg *Config, multiAgent, planMode bool, model, root string) rootprompt.RootOptions {
+// boundary as tool selection; p is the connection of that request. Identity and the session directory belong to the session.
+func (s *Session) rootOptions(cfg *Config, multiAgent, planMode bool, p *provider.Provider, model, root string) rootprompt.RootOptions {
 	options := rootprompt.RootOptions{MultiAgent: multiAgent, PlanMode: planMode, Model: model, WorkDir: root, CrudeVersion: buildinfo.Version}
+	var denied []string
+	if cfg != nil {
+		denied = cfg.ActiveDefaultCategory().DeniedTools
+	}
+	options.ReplyTool = turnloop.OffersReply(cfg.workMessages(), replyModel(p, model), denied)
 	if s == nil {
 		return options
 	}

@@ -130,11 +130,15 @@ func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, tex
 	if value := absolutePath(text); value != "" {
 		arguments["command"] = "echo " + value
 	}
+	name := "execute_command"
+	if strings.Contains(text, "to-answer") {
+		name, title, arguments = "reply", "mcp__crude__reply", map[string]any{"content": "Yes, both are."}
+	}
 	announce := func() {
 		f.update(ctx, session, acp.StartToolCall(id, title,
 			acp.WithStartKind(acp.ToolKindOther), acp.WithStartStatus(acp.ToolCallStatusPending), acp.WithStartRawInput(arguments)))
 	}
-	params := &mcp.CallToolParams{Name: "execute_command", Arguments: arguments}
+	params := &mcp.CallToolParams{Name: name, Arguments: arguments}
 	if strings.Contains(text, "with-id") {
 		params.Meta = mcp.Meta{"fake/toolUseId": "crude-call-1"}
 	}

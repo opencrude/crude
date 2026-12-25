@@ -3,6 +3,7 @@ package session
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,9 +11,11 @@ import (
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
+	"crude/agent/tools"
 	"crude/internal/logger"
 	"crude/internal/providersim"
 	"crude/types/conversation"
+	"crude/types/setting"
 	"crude/types/toolresult"
 )
 
@@ -118,9 +121,9 @@ func TestCanonicalToolSnapshotCarriesLiveLifecycleAndSubPaneLink(t *testing.T) {
 	}
 }
 
-// Sessions recorded before the reply tool was retired reopen its progress as
-// assistant text. A failed call, such as a model calling the retired tool
-// now, stays an ordinary failed tool row in live and reopened views alike.
+// A reply reopens as the assistant text that the user read. A failed call, such
+// as one from a model without the tool, stays an ordinary failed tool row in
+// live and reopened views alike.
 func TestRecordedReplyResultReopensAsAssistantText(t *testing.T) {
 	call := provider.ToolCall{ID: "progress-1", Type: "function", Function: provider.FunctionCall{Name: "reply", Arguments: `{"content":"Checking tests."}`}}
 	wire := []provider.ChatMessage{
@@ -138,6 +141,21 @@ func TestRecordedReplyResultReopensAsAssistantText(t *testing.T) {
 	if len(meta.Snapshots) != 1 || meta.Snapshots[0].Role != "assistant" || meta.Snapshots[0].Content != "Checking tests." || meta.Snapshots[0].InternalID != "reply:progress-1" {
 		t.Fatalf("reply recovery snapshot = %+v", meta.Snapshots)
 	}
+	text := func(name string, message provider.ChatMessage, args string) {
+		t.Helper()
+		meta := canonicalizeDisplayMeta(message, tracker.get(call.ID), args, 2, time.Unix(10, 0))
+		if len(meta.Snapshots) != 1 || meta.Snapshots[0].Role != "assistant" || meta.Snapshots[0].Content != "Checking tests." {
+			t.Fatalf("%s: snapshot = %+v", name, meta.Snapshots)
+		}
+	}
+	current := clean[2]
+	current.Content = provider.TextContent("The user can read this message now.")
+	text("the call holds the text", current, call.Function.Arguments)
+	text("repaired arguments", clean[2], `{"content":"Checking tests."`)
+	stopped := clean[2]
+	stopped.ToolError, stopped.ToolOutcome = true, &toolresult.Outcome{State: toolresult.Cancelled}
+	stopped.Content = provider.TextContent("Turn cancelled by user.")
+	text("stopped after it was shown", stopped, call.Function.Arguments)
 	failed := clean[2]
 	failed.ToolError = true
 	failed.Content = provider.TextContent("Error: unknown tool: reply")
@@ -493,4 +511,36 @@ func TestCloseReleasesPreparedCompactionThatNeverRan(t *testing.T) {
 		t.Fatalf("late command run=%+v want cancelled", result)
 	}
 	_ = lg.Close()
+}
+
+// The prompt sends the model to the reply tool exactly when the tool is
+// offered. A mismatch hides the agent's words again or names a missing tool.
+func TestPromptAndToolsAgreeAboutReply(t *testing.T) {
+	agentProgram := &provider.Provider{StandardName: provider.AgentProtocolID}
+	driven := &provider.Provider{StandardName: provider.DrivenProtocolID}
+	for _, test := range []struct {
+		model  string
+		p      *provider.Provider
+		denied []string
+		choice string
+	}{
+		{model: "claude-opus-5-6"}, {model: "claude-opus-5-6", choice: setting.WorkMessagesOff}, {model: "test-model", choice: setting.WorkMessagesOn}, {model: "claude-opus-5-6", denied: []string{"reply"}}, {model: "claude-opus-5-6", p: agentProgram}, {model: "claude-opus-5-6", p: driven},
+		{model: "claude-haiku-5-5"}, {model: "gpt-6-luna"}, {model: "test-model"},
+	} {
+		cfg := &Config{Agents: DefaultAgentsConfig()}
+		cfg.Agents.WorkMessages = test.choice
+		profile := cfg.Agents.Profiles["default"]
+		category := profile.Categories["default"]
+		category.DeniedTools = test.denied
+		profile.Categories["default"] = category
+		cfg.Agents.Profiles["default"] = profile
+		offered := slices.ContainsFunc(configuredOrchestratorTools(cfg, false, test.p, test.model), func(def tools.ToolDef) bool { return def.Function.Name == "reply" })
+		prompt := rootprompt.BuildRoot((*Session)(nil).rootOptions(cfg, false, false, test.p, test.model, "."))
+		if named := strings.Contains(prompt, "Call reply for"); named != offered {
+			t.Errorf("%s denied=%v: prompt names reply = %t, tool offered = %t", test.model, test.denied, named, offered)
+		}
+		if strings.Contains(prompt, "progress update in the same response as the tool calls") == offered {
+			t.Errorf("%s: prompt has the wrong text rule", test.model)
+		}
+	}
 }

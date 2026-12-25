@@ -112,9 +112,16 @@ costs in a long chat are gated in
 
 Progress is assistant text streamed in the same response as the tool calls it
 introduces. It appears before those calls start, so a later tool can keep
-running or wait for input without hiding it. Sessions recorded with the retired
-`reply` tool reopen each successful reply result as assistant text with the
-identity `reply:<internal-call-id>`; a failed call stays a failed tool row.
+running or wait for input without hiding it.
+
+A model that hides this text sends it with the `reply` tool
+([which models](prompt-architecture.md)). The text of the call is an assistant
+message with the identity `reply:<internal-call-id>`, never a tool row
+(`Conversation.ShowReply`). It grows while the call arrives, keeps the place
+where it first appeared, and does not change the status of a tool that runs
+beside it. A reopened session reads the text from the call's arguments, so live
+and reopened rows are the same, also when the person stopped the turn after the
+text was shown. A failed call without text stays a failed tool row.
 Past `arxiv_search` calls also keep their original result and search row.
 
 A `question` is never an activity-tree leaf, live or hydrated, in the main

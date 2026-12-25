@@ -32,6 +32,7 @@ type live struct {
 	// replica state
 	text   map[string]string   // emitted text by message ID
 	tools  map[string]sentTool // emitted tool rows by message ID
+	last   string              // the agent message that the last update belongs to
 	echo   map[string]int      // prompt texts whose user row the client already shows
 	asks   map[string]context.CancelFunc
 	mode   string
@@ -224,12 +225,14 @@ func (l *live) message(m conversation.Message) {
 	if m.InternalID == "" || m.PendingSteering {
 		return
 	}
+	last := l.last
 	switch m.Role {
 	case conversation.RoleAssistant, conversation.RoleThinking, conversation.RoleUser, conversation.RoleError:
 		sent, known := l.text[m.InternalID]
 		if m.Role == conversation.RoleUser && !known {
 			if n := l.echo[m.Content]; n > 0 {
 				l.echo[m.Content] = n - 1
+				l.last = "" // the client shows the prompt between the two
 				l.text[m.InternalID] = m.Content
 				return
 			}
@@ -239,6 +242,7 @@ func (l *live) message(m conversation.Message) {
 		}
 		chunk := m.Content[len(sent):]
 		l.text[m.InternalID] = m.Content
+		l.last = ""
 		switch m.Role {
 		case conversation.RoleThinking:
 			l.update(acp.UpdateAgentThoughtText(chunk))
@@ -250,6 +254,10 @@ func (l *live) message(m conversation.Message) {
 			}
 			l.update(acp.UpdateAgentMessageText(chunk))
 		default:
+			// A client joins the chunks of two messages in a row.
+			if l.last = m.InternalID; last != "" && last != l.last {
+				chunk = "\n\n" + chunk
+			}
 			l.update(acp.UpdateAgentMessageText(chunk))
 		}
 	case conversation.RoleTool:
@@ -261,7 +269,7 @@ func (l *live) message(m conversation.Message) {
 		if known && sent == now {
 			return
 		}
-		l.tools[m.InternalID] = now
+		l.tools[m.InternalID], l.last = now, ""
 		status := toolStatus(m.ToolStatus)
 		id := acp.ToolCallId(m.InternalID)
 		if !known {

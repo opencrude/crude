@@ -971,7 +971,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	ag.RunID = collaborationRun.ID
 	ag.TurnGeneration = turnGeneration
 	rootOptions := func(cfg *Config) rootprompt.RootOptions {
-		return s.rootOptions(cfg, cfg.IsMultiAgentEnabled(), planMode, ag.Model, ag.WorkDir)
+		return s.rootOptions(cfg, cfg.IsMultiAgentEnabled(), planMode, ag.Provider, ag.Model, ag.WorkDir)
 	}
 	var savedPrefix requestPrefix
 	if !recoverStep(turnloop.RecoveryFailureStorage, func() error {
@@ -1123,7 +1123,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		defer s.delegationMu.Unlock()
 		current := s.runtimeProfile.EffectiveConfig(o.ID)
 		stepConfig = current
-		defs, notices := configuredOrchestratorTools(current, current.IsMultiAgentEnabled(), ag.Provider.ToolModel(ag.Model)), s.takeDelegationNotices()
+		defs, notices := configuredOrchestratorTools(current, current.IsMultiAgentEnabled(), ag.Provider, ag.Model), s.takeDelegationNotices()
 		if planModeEnded {
 			planModeEnded = false
 			notices = append(notices, planModeEndedNotice())

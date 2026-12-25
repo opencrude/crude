@@ -278,7 +278,7 @@ func applyPreferenceEdits(current *FileConfig, desired setting.App, edits []sett
 				path[1] = "max_concurrent"
 			case "ActiveProfile":
 				path[1] = "active_profile"
-			case "agent_profiles", "shell", "max_wait_minutes", "suggestions":
+			case "agent_profiles", "shell", "max_wait_minutes", "work_messages", "suggestions":
 			default:
 				return fmt.Errorf("unknown agent setting")
 			}

@@ -10,7 +10,33 @@ import (
 const (
 	fieldAgentShell = "agent-shell"
 	fieldMaxWait    = "agent-max-wait"
+	// fieldWorkMessages is one choice for every agent.
+	fieldWorkMessages = "agent-work-messages"
 )
+
+func (m *Model) workMessagesField() *ui.FieldState {
+	current := workMessagesAuto
+	if m.agents != nil && m.agents.WorkMessages != "" {
+		current = m.agents.WorkMessages
+	}
+	return ui.SelectFieldState(fieldWorkMessages, "Messages during work", current, []ui.FormOption{
+		{ID: workMessagesAuto, Label: "Auto"}, {ID: setting.WorkMessagesOn, Label: "On"}, {ID: setting.WorkMessagesOff, Label: "Off"},
+	}, "Agents send you messages while they work. Auto: if the model needs it.")
+}
+
+const workMessagesAuto = "auto"
+
+// workMessagesChoice stores Auto as the absent value, so it inherits live.
+func workMessagesChoice(form *ui.FormModel) (string, bool) {
+	field := form.Field(fieldWorkMessages)
+	if field == nil {
+		return "", false
+	}
+	if value := field.Value.String(); value != workMessagesAuto {
+		return value, true
+	}
+	return "", true
+}
 
 // agentShellField chooses the shell that runs every agent's commands, from the
 // shells detected on the core's machine. Auto names the shell it resolves to.

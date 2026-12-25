@@ -439,8 +439,8 @@ func (z *AgentProfile) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Agents) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 8
-	o = append(o, 0x98)
+	// array header, size 9
+	o = append(o, 0x99)
 	o = msgp.AppendBool(o, z.Enabled)
 	o = msgp.AppendString(o, z.ActiveProfile)
 	o = msgp.AppendInt(o, z.MaxConcurrent)
@@ -472,6 +472,7 @@ func (z *Agents) MarshalMsg(b []byte) (o []byte, err error) {
 	}
 	o = msgp.AppendString(o, z.Shell)
 	o = msgp.AppendInt(o, z.MaxWaitMinutes)
+	o = msgp.AppendString(o, z.WorkMessages)
 	o, err = z.Suggestions.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Suggestions")
@@ -492,8 +493,8 @@ func (z *Agents) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 8 {
-		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
 		return
 	}
 	z.Enabled, bts, err = msgp.ReadBoolBytes(bts)
@@ -595,6 +596,11 @@ func (z *Agents) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "MaxWaitMinutes")
 		return
 	}
+	z.WorkMessages, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "WorkMessages")
+		return
+	}
 	bts, err = z.Suggestions.UnmarshalMsg(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Suggestions")
@@ -620,7 +626,7 @@ func (z *Agents) Msgsize() (s int) {
 			s += msgp.StringPrefixSize + len(za0003) + za0004.Msgsize()
 		}
 	}
-	s += msgp.StringPrefixSize + len(z.Shell) + msgp.IntSize + z.Suggestions.Msgsize()
+	s += msgp.StringPrefixSize + len(z.Shell) + msgp.IntSize + msgp.StringPrefixSize + len(z.WorkMessages) + z.Suggestions.Msgsize()
 	return
 }
 

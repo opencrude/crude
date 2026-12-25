@@ -128,6 +128,9 @@ func recordingModel(t *testing.T) (*httptest.Server, *toolResults) {
 			argsJSON, _ := json.Marshal(string(args))
 			send(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"write_file","arguments":` + string(argsJSON) + `}}]}}]}`)
 			finish("tool_calls")
+		case strings.Contains(content, "talk to me"):
+			send(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_r","type":"function","function":{"name":"reply","arguments":"{\"content\":\"Yes, both are.\"}"}}]}}]}`)
+			finish("tool_calls")
 		case strings.Contains(content, "ask me"):
 			args, _ := json.Marshal(map[string]any{"questions": []map[string]any{
 				{"question": "Which color?", "header": "Color", "options": []string{"red", "blue"}},
@@ -157,16 +160,21 @@ func recordingModel(t *testing.T) (*httptest.Server, *toolResults) {
 
 func runtime(t *testing.T, url string) *core.Runtime {
 	t.Helper()
+	return runtimeWithModel(t, url, "fixture-model")
+}
+
+func runtimeWithModel(t *testing.T, url, model string) *core.Runtime {
+	t.Helper()
 	home := t.TempDir()
 	accounts := map[string]provider.Account{"saved": {ID: "saved", ProviderID: "openai", APIKey: "saved-key", Label: "Fixture",
 		Connection: provider.Template{Name: "fixture", ProviderURL: url, APIStandard: "openai", AuthType: provider.AuthProtocol}}}
 	agents := session.DefaultAgentsConfig()
 	p := agents.Profiles["default"]
-	p.Categories["default"] = session.CategoryConfig{AccountID: "saved", Model: "fixture-model"}
+	p.Categories["default"] = session.CategoryConfig{AccountID: "saved", Model: model}
 	agents.Profiles["default"] = p
 	cfg := &session.Config{Accounts: accounts, Agents: agents}
 	r, err := core.New(func(root string) (*workspace.Workspace, error) {
-		ws := workspace.NewWorkspace(root, "fixture-model", "tester", setting.Settings{}, nil)
+		ws := workspace.NewWorkspace(root, model, "tester", setting.Settings{}, nil)
 		ws.SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}})
 		ws.SetBackendConfig(cfg, home)
 		return ws, nil
@@ -374,6 +382,37 @@ func TestPromptStreamsTheAnswer(t *testing.T) {
 	if got := agentText(c.take(created.SessionId)); got != "Reply: again" {
 		t.Fatalf("second agent text = %q", got)
 	}
+}
+
+// What a model says with the reply tool is agent text for the client, not a tool
+// call, live and when the session loads again. The next message starts apart.
+func TestReplyIsAgentTextForTheClient(t *testing.T) {
+	r := runtimeWithModel(t, model(t).URL, "claude-opus-5-6")
+	root := t.TempDir()
+	conn, c := connect(t, r, root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason := prompt(t, conn, created.SessionId, "talk to me"); reason != acp.StopReasonEndTurn {
+		t.Fatalf("stop reason = %q", reason)
+	}
+	check := func(when string, updates []acp.SessionUpdate) {
+		t.Helper()
+		if got := agentText(updates); got != "Yes, both are.\n\nDone." {
+			t.Fatalf("%s: agent text = %q; updates %s", when, got, mustJSON(updates))
+		}
+		for _, update := range updates {
+			if update.ToolCall != nil {
+				t.Fatalf("%s: a tool call shows beside the text: %s", when, mustJSON(update))
+			}
+		}
+	}
+	check("live", c.take(created.SessionId))
+	if _, err := conn.LoadSession(t.Context(), acp.LoadSessionRequest{SessionId: created.SessionId, Cwd: root, McpServers: []acp.McpServer{}}); err != nil {
+		t.Fatal(err)
+	}
+	check("loaded", c.take(created.SessionId))
 }
 
 // A picture and a file that come with a prompt reach the model, and stay with

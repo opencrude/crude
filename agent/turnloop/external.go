@@ -281,6 +281,13 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 	if len(call.Paths) > 0 {
 		tool.paths = append([]string(nil), call.Paths...)
 	}
+	if isReplyReport(id, ExternalToolCall{Kind: tool.kind, Name: tool.name, Title: tool.title, Input: tool.input}) {
+		// The text shows as a message when the call arrives. A row that says
+		// "reply" before it tells the person nothing.
+		tool.call.Function = provider.FunctionCall{Name: tools.ReplyTool.Function.Name, Arguments: "{}"}
+		t.recordLocked(tool)
+		return
+	}
 	shown := tool.describe()
 	shown.paths = t.projectPaths(shown.paths)
 	name, arguments := ExternalToolName(shown.kind), externalToolArguments(shown, tool.input)
@@ -319,9 +326,29 @@ func (t *ExternalTurn) addToolLocked(id, callID string) *externalTool {
 	return tool
 }
 
+// isReplyReport reports whether an agent's call is one of Crude's reply tool.
+func isReplyReport(id string, call ExternalToolCall) bool {
+	name := tools.ReplyTool.Function.Name
+	return namesCrudeTool(call, name) || idNamesCrudeTool(id, name)
+}
+
 // announceLocked writes a tool call as it is now to the transcript and shows
 // it.
 func (t *ExternalTurn) announceLocked(tool *externalTool) {
+	t.recordLocked(tool)
+	data := map[string]any{
+		"internal_id": tool.call.InternalID, "tool_id": tool.call.ID,
+		"name": tool.call.Function.Name, "args": tool.call.Function.Arguments,
+	}
+	if len(tool.paths) > 0 {
+		data["path"] = tool.paths[0]
+	}
+	tool.emitted = true
+	t.emit(AgentEvent{Type: "tool_call", Data: data})
+}
+
+// recordLocked writes a tool call as it is now to the transcript.
+func (t *ExternalTurn) recordLocked(tool *externalTool) {
 	for i := range t.pending {
 		if t.pending[i].ID == tool.call.ID {
 			t.pending[i] = tool.call
@@ -338,15 +365,6 @@ func (t *ExternalTurn) announceLocked(tool *externalTool) {
 		}
 		break
 	}
-	data := map[string]any{
-		"internal_id": tool.call.InternalID, "tool_id": tool.call.ID,
-		"name": tool.call.Function.Name, "args": tool.call.Function.Arguments,
-	}
-	if len(tool.paths) > 0 {
-		data["path"] = tool.paths[0]
-	}
-	tool.emitted = true
-	t.emit(AgentEvent{Type: "tool_call", Data: data})
 }
 
 func externalToolArguments(call agentCall, input json.RawMessage) string {

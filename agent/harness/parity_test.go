@@ -133,6 +133,31 @@ func TestAgentUsesCrudesTools(t *testing.T) {
 	}
 }
 
+// An agent program's reply shows as text only. Its own report of the call named
+// the tool in a row above the text.
+func TestReplyOfAnAgentProgramShowsNoToolRow(t *testing.T) {
+	for _, form := range []string{"with-id", "", "report-late"} {
+		t.Run(form, func(t *testing.T) {
+			run := offering(t, "http")
+			run.agent.FilteredTools = append(run.agent.FilteredTools, tools.ReplyTool)
+			result := run.turnWith(turnContext(t), nil, "please use crude to-answer "+form, func(map[string]string) string { return turnloop.PermissionAllow })
+			calls := result.ofType("tool_call")
+			if len(calls) == 0 || calls[len(calls)-1].Data.(map[string]any)["content"] != "Yes, both are." {
+				t.Fatalf("shown calls = %+v", calls)
+			}
+			for _, event := range append(calls, result.ofType("tool_result")...) {
+				data := event.Data.(map[string]any)
+				if data["name"] != "reply" || data["internal_id"] != calls[0].Data.(map[string]any)["internal_id"] {
+					t.Fatalf("a row for %v shows beside the text", data)
+				}
+			}
+			if text := transcript(result.messages); strings.Count(text, "call: ") != 1 || !strings.Contains(text, "call: reply") {
+				t.Fatalf("transcript:\n%s", text)
+			}
+		})
+	}
+}
+
 // What a command prints in the agent's own shell is the result of its row, as
 // for a command that Crude runs.
 func TestOutputOfTheAgentsOwnShellShows(t *testing.T) {

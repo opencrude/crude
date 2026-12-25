@@ -19,7 +19,7 @@ func TestErrandRootSessionKeepsTheMainAgentToolSet(t *testing.T) {
 		cfg := &Config{Agents: DefaultAgentsConfig(), SelectedAgent: selected}
 		ApplyWorkspaceAgentDefaults(cfg, settings)
 		var out []string
-		for _, def := range configuredOrchestratorTools(cfg, true, "test-model") {
+		for _, def := range configuredOrchestratorTools(cfg, true, nil, "test-model") {
 			out = append(out, def.Function.Name)
 		}
 		return out

@@ -173,6 +173,7 @@ func (t *ExternalTurn) runCrudeTool(ctx context.Context, tool *externalTool) exe
 	message.InternalID = provider.NewMessageID()
 	t.mu.Lock()
 	tool.finished = true
+	t.shownText = t.shownText || result.name == "reply" && !result.toolError
 	t.storeResultLocked(tool, message)
 	t.settleBatchLocked()
 	t.mu.Unlock()

@@ -1577,6 +1577,7 @@ steps:
 			message.InternalID = resultIDs[result.index]
 			resultMessages[result.index] = message
 			receivedResults[result.index] = true
+			shownText = shownText || result.name == "reply" && !result.toolError
 		}
 		checkpointResults := func() {
 			if a.Checkpoint == nil && a.CheckpointTools == nil {
@@ -1960,8 +1961,11 @@ func (a *Agent) makeStreamingDeltaCallback(emit func(AgentEvent), prevPreviewKey
 		previewKey := fmt.Sprintf("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%d",
 			path, command, urlStr, query, source, dest, pattern, agentID, runID, artifactID,
 			offsetVal, limitVal, contentLines, oldLines, newLines)
-		if name == "multi_tool_use.parallel" {
+		switch name {
+		case "multi_tool_use.parallel":
 			previewKey = args
+		case "reply":
+			previewKey = contentStr
 		}
 		if prev, ok := prevPreviewKeys[internalID]; ok && prev == previewKey {
 			return
@@ -1975,6 +1979,9 @@ func (a *Agent) makeStreamingDeltaCallback(emit func(AgentEvent), prevPreviewKey
 			"preview":         tools.FormatPreview(name, preview.Params),
 			"args":            args,
 			"tool_est_tokens": provider.EstimateTokens(args, a.Model),
+		}
+		if name == "reply" {
+			data["content"] = contentStr
 		}
 		if name == "multi_tool_use.parallel" && preview.Params["tool_uses"] != nil {
 			if input, err := json.Marshal(preview.Params); err == nil {

@@ -500,7 +500,7 @@ func (s *Session) runPreparedCompaction(
 		return err
 	}
 	optionsFor := func(cfg *Config) rootprompt.RootOptions {
-		return s.rootOptions(cfg, cfg.IsMultiAgentEnabled(), s.PlanMode(), cfg.ActiveDefaultCategory().Model, compactAgent.WorkDir)
+		return s.rootOptions(cfg, cfg.IsMultiAgentEnabled(), s.PlanMode(), compactAgent.Provider, cfg.ActiveDefaultCategory().Model, compactAgent.WorkDir)
 	}
 	epoch := newRootPromptEpoch(optionsFor(effectiveCfg), max(1, generation)+1)
 	result, err := compactAgent.CompactWithRequestID(ctx, active, epoch.base, operationID, trigger, emit)

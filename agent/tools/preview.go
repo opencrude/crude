@@ -224,6 +224,12 @@ var previewRegistry = map[string]PreviewSpec{
 			return name
 		},
 	},
+	"reply": {
+		Keys: []string{},
+		Format: func(name string, p map[string]string) string {
+			return name
+		},
+	},
 	"get_plan": {
 		Keys: []string{},
 		Format: func(name string, p map[string]string) string {

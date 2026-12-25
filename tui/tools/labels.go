@@ -55,6 +55,7 @@ var toolVerbs = map[string][3]string{
 	"kill_async_command":      {"Preparing to stop command", "Stopping command", "Stopped command"},
 	"update_plan":             {"Preparing plan update", "Updating plan", "Updated plan"},
 	"get_plan":                {"Preparing plan read", "Reading plan", "Read plan"},
+	"reply":                   {"Preparing message", "Sending message", "Sent message"},
 	"question":                {"Preparing question", "Waiting for your answer", "Asked"},
 	"get_goal":                {"Preparing goal read", "Reading goal", "Read goal"},
 	"create_goal":             {"Preparing goal", "Creating goal", "Created goal"},

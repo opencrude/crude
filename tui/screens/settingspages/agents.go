@@ -593,6 +593,9 @@ func (c *agentCatalog) commit(reveal bool) bool {
 			if field := c.draft.Field(fieldMaxWait); field != nil {
 				c.model.agents.MaxWaitMinutes = optionalIntValue(field)
 			}
+			if choice, ok := workMessagesChoice(c.draft); ok {
+				c.model.agents.WorkMessages = choice
+			}
 		}
 		if c.model.agents.Categories == nil {
 			c.model.agents.Categories = map[string]setting.Category{}

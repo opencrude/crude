@@ -1,8 +1,12 @@
 package turnloop
 
 import (
+	"slices"
+
 	"crude/agent/codexio"
+	"crude/agent/provider"
 	"crude/agent/tools"
+	"crude/types/setting"
 )
 
 type CategoryToolConfig struct {
@@ -59,6 +63,26 @@ func FilterToolsForModel(allTools []tools.ToolDef, specAllowed, specDenied []str
 	cat.AllowedTools = patchToolNames(cat.AllowedTools)
 	cat.DeniedTools = patchToolNames(cat.DeniedTools)
 	return filterToolsWithCategory(tools.WithModelCommands(tools.ForModel(allTools, model), model), patchToolNames(specAllowed), patchToolNames(specDenied), cat)
+}
+
+// OffersReply reports whether the agent talks to the user through the reply
+// tool while it works. The user's choice (setting.Agents.WorkMessages) wins;
+// Auto follows what is known about the model.
+func OffersReply(choice, model string, denied []string) bool {
+	if choice == setting.WorkMessagesOff || slices.Contains(denied, tools.ReplyTool.Function.Name) {
+		return false
+	}
+	return choice == setting.WorkMessagesOn || provider.HidesTextBesideTools(model)
+}
+
+// WithReply adds the reply tool when OffersReply allows it. It is the agent's
+// only channel to the user then, so it goes on after the tool filters: an
+// allow-list of task tools does not remove it, only an explicit deny does.
+func WithReply(defs []tools.ToolDef, choice, model string, denied []string) []tools.ToolDef {
+	if !OffersReply(choice, model, denied) {
+		return defs
+	}
+	return append(slices.Clip(defs), tools.ReplyTool)
 }
 
 // ModelToolSelection resolves the same native aliases used by schema filtering.

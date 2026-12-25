@@ -1231,6 +1231,13 @@ workspace/app field to Auto restores the default, not the last explicit value.
 Sub-agents start minimized in the shell; see
 [main view panes](main-view-panes.md#new-agents-surface-a-tab-immediately).
 
+**Messages during work is one choice for every agent** (Main Agent,
+`agents.work_messages`; Auto is stored as absent). **Auto** gives the `reply` tool
+to the models that hide the text between their tool calls. **On** gives it to
+every agent, for a new model that Crude does not know yet. **Off** removes it.
+Running agents follow a change at their next request. See
+[prompt architecture](prompt-architecture.md).
+
 **One command shell runs every agent's commands.** Main Agent settings hold
 **Command shell** (`agents.shell`): Auto (shown with the shell it resolves to)
 or a shell detected on the core's machine. Auto is stored as absent. On

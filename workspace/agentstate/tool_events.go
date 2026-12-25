@@ -14,6 +14,29 @@ import (
 	"crude/types/toolresult"
 )
 
+// showReply projects a reply call. Its text is an assistant message and never
+// a tool row; only a call that showed no text stays an ordinary, failed tool.
+func showReply(data map[string]any, target *transcript.Conversation, effects *Effects) bool {
+	if name, _ := data["name"].(string); name != "reply" {
+		return false
+	}
+	id, _ := data["internal_id"].(string)
+	if id == "" {
+		id, _ = data["tool_id"].(string)
+	}
+	text, _ := data["content"].(string)
+	if text == "" {
+		args, _ := data["args"].(string)
+		text = ExtractArg(args, "content")
+	}
+	target.ShowReply(id, SanitizeForTerminal(text))
+	if !target.ShowsReply(id) {
+		return false
+	}
+	effects.setStatus("Receiving response")
+	return true
+}
+
 func (a *State) handleToolCallStreaming(evt Event, target *transcript.Conversation, effects *Effects) {
 	origData, ok := evt.Data.(map[string]any)
 	if !ok {
@@ -22,7 +45,8 @@ func (a *State) handleToolCallStreaming(evt Event, target *transcript.Conversati
 	toolID, _ := origData["tool_id"].(string)
 	internalID, _ := origData["internal_id"].(string)
 	name, _ := origData["name"].(string)
-	if name == "" {
+	// The first event of a reply names the call before its text arrives.
+	if name == "" || showReply(origData, target, effects) || name == "reply" {
 		return
 	}
 	path, _ := origData["path"].(string)
@@ -175,7 +199,7 @@ func (a *State) handleToolCall(evt Event, target *transcript.Conversation, effec
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
 		name, _ := data["name"].(string)
-		if name == "" {
+		if name == "" || showReply(data, target, effects) {
 			return
 		}
 		args, _ := data["args"].(string)
@@ -258,7 +282,7 @@ func (a *State) handleToolResult(evt Event, target *transcript.Conversation, eff
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
 		name, _ := data["name"].(string)
-		if name == "" {
+		if name == "" || showReply(data, target, effects) {
 			return
 		}
 		result, _ := data["result"].(string)

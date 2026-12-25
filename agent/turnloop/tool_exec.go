@@ -431,6 +431,20 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 		return execResult{id: tc.ID, name: "question", result: result, toolError: resultError}
 	}
 
+	if tc.Function.Name == "reply" {
+		text := getStr(params, "content")
+		emit(AgentEvent{Type: "tool_call", Data: map[string]any{
+			"internal_id": internalID, "tool_id": tc.ID, "name": "reply", "content": text,
+		}})
+		// A reopened session reads the text from the call. When the arguments
+		// needed a repair, the result keeps it.
+		result := "The user can read this message now."
+		if tools.ExtractArg(tc.Function.Arguments, "content") != text {
+			result = text
+		}
+		return execResult{id: tc.ID, params: params, name: "reply", result: tools.ToolResult{Content: result}}
+	}
+
 	if tc.Function.Name == "execute_command" || tc.Function.Name == "async_execute_command" || tc.Function.Name == "exec_command" || (tc.Function.Name == "write_stdin" && getStr(params, "chars") != "") {
 		cmd := getStr(params, "command")
 		if tc.Function.Name == "exec_command" {
