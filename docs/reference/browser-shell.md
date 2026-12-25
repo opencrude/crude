@@ -54,9 +54,11 @@ yet, it asks **Let other devices connect?** first, and **Allow** saves
 The same settings are in **Settings → Network → Remote access**. The listener
 is `127.0.0.1:7340` by default and serves plain HTTP; **Automatic** prefers a local
 network over a VPN. Select one or more named interfaces to use those networks
-instead, or **All IPv4 interfaces** (`0.0.0.0`) to include every IPv4 network.
-The pairing code uses the first selected interface that is online. You can also type a host
-and port. The core moves a port from one interface to another by itself: it
+instead, or **All interfaces** to include every network, including VPNs.
+**IP version** selects Auto, IPv4, IPv6 or Both. Auto picks one address.
+Both uses each available version. The pairing code uses the first selected
+interface that is online. The other addresses appear on Access. You can also
+type a host and port, for example `[fd00::7]:7340`. The core moves a port from one interface to another by itself: it
 releases the old socket, and takes it back when the new one or the save fails.
 Open **Advanced** for a proxy and reconnect time. **HTTPS** offers system
 certificates, PEM files and Automatic. **Paired devices** lists the devices

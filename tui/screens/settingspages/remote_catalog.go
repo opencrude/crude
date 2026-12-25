@@ -145,22 +145,28 @@ func (s *WorkspaceSettingsSurface) certificateProblem(c coreprotocol.RemoteCerti
 		return "Expired. Choose a renewed certificate."
 	}
 	address := s.model.value(catNetworkRemoteAccess, fieldRemotePublicURL)
-	binds, err := network.ResolveListen(s.model.value(catNetworkRemoteAccess, fieldRemoteListen), s.model.remoteAccess.view.Interfaces)
-	var host string
-	if err == nil {
-		host, _, _ = net.SplitHostPort(binds[0])
-	}
+	var hosts []string
 	if address != "" {
-		if u, err := url.Parse(address); err == nil {
-			host = u.Hostname()
+		if u, err := url.Parse(address); err == nil && u.Hostname() != "" {
+			hosts = append(hosts, u.Hostname())
 		}
-	} else if ip := net.ParseIP(host); host == "" || ip.IsUnspecified() {
-		if u, err := url.Parse(s.model.remoteAccess.view.URL); err == nil {
-			host = u.Hostname()
+	} else {
+		view := s.model.remoteAccess.view
+		binds, _ := network.ResolveListen(s.model.value(catNetworkRemoteAccess, fieldRemoteListen), view.Interfaces)
+		for _, bind := range binds {
+			host, _, _ := net.SplitHostPort(bind)
+			if net.ParseIP(host).IsUnspecified() {
+				host = network.PairingHost(view.Interfaces, network.AddressFamily(host))
+			}
+			if host != "" {
+				hosts = append(hosts, host)
+			}
 		}
-	}
-	if host == "" {
-		return ""
+		if len(hosts) == 0 {
+			if u, err := url.Parse(view.URL); err == nil && u.Hostname() != "" {
+				hosts = append(hosts, u.Hostname())
+			}
+		}
 	}
 	var cert x509.Certificate
 	for _, name := range c.Names {
@@ -170,17 +176,12 @@ func (s *WorkspaceSettingsSurface) certificateProblem(c coreprotocol.RemoteCerti
 			cert.DNSNames = append(cert.DNSNames, name)
 		}
 	}
-	if address == "" && len(binds) > 1 {
-		for _, bind := range binds {
-			name, _, _ := net.SplitHostPort(bind)
-			if cert.VerifyHostname(name) != nil {
-				return "Does not cover " + name + ". Choose a matching certificate."
-			}
+	for _, host := range hosts {
+		if cert.VerifyHostname(host) != nil {
+			return "Does not cover " + host + ". Check the public address on Access."
 		}
 	}
-	if cert.VerifyHostname(host) != nil {
-		return "Does not cover " + host + ". Check the public address on Access."
-	}
+
 	return ""
 }
 

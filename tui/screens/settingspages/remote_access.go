@@ -25,6 +25,7 @@ const (
 	fieldRemoteCertificateID = "remote-certificate-id"
 	fieldRemoteEnabled       = "remote-access-enabled"
 	fieldRemoteListen        = "remote-listen-address"
+	fieldRemoteFamily        = "remote-ip-version"
 	fieldRemotePublicURL     = "remote-public-url"
 	fieldRemoteCertificate   = "remote-certificate-file"
 	fieldRemoteKey           = "remote-key-file"
@@ -94,101 +95,12 @@ func (r *remoteAccessState) listening() bool {
 	return r.loaded && r.view.Config.Enabled && r.view.URL != "" && r.view.ListenError == ""
 }
 
-func remoteListenPort(address string) string {
-	first, _, _ := strings.Cut(address, ",")
-	_, port, err := net.SplitHostPort(first)
-	if err != nil || network.ValidateListenAddress(net.JoinHostPort("127.0.0.1", port)) != nil {
-		_, port, _ = net.SplitHostPort(network.DefaultSettings().RemoteListenAddress)
-	}
-	return port
-}
-
-func remoteListenOptions(address string, interfaces []network.RemoteInterface) []ui.FormOption {
-	port := remoteListenPort(address)
-	option := func(host, label, detail string) ui.FormOption {
-		return ui.FormOption{ID: net.JoinHostPort(host, port), Label: label, Detail: detail}
-	}
-	automatic := option(network.AutomaticHost, "Automatic", "No local network")
-	if best, ok := network.AutomaticInterface(interfaces); ok {
-		automatic.Detail = best.Name + " · " + best.Address
-		automatic.CompactDetail = best.Name
-	}
-	options := []ui.FormOption{
-		option("127.0.0.1", "Only this computer", "127.0.0.1"),
-		automatic,
-	}
-	for _, item := range interfaces {
-		detail := item.Address
-		if item.Tunnel {
-			detail = "Tunnel · " + detail
-		} else if item.Virtual {
-			detail = "Virtual · " + detail
-		}
-		adapter := option(network.InterfaceHost(item.Name), item.Name, detail)
-		adapter.CompactDetail = item.Address
-		options = append(options, adapter)
-	}
-	options = append(options, option("0.0.0.0", "All IPv4 interfaces", "0.0.0.0"))
-	for _, choice := range network.ListenChoices(address) {
-		if slices.ContainsFunc(options, func(o ui.FormOption) bool { return o.ID == choice }) {
-			continue
-		}
-		host, _, _ := net.SplitHostPort(choice)
-		if name, ok := network.InterfaceName(host); ok {
-			options = append(options, option(host, name, "Offline"))
-		} else {
-			options = append(options, ui.FormOption{ID: choice, Label: choice})
-		}
-	}
-	return options
-}
-
-func remoteListenField(address string) *ui.FieldState {
-	value := ui.StringsValue(network.ListenChoices(address))
-	return &ui.FieldState{ID: fieldRemoteListen, Label: "Reachable from", Type: ui.FieldMultiSelect, Value: value, Initial: value,
-		Description:      "Choose one or more interfaces. The first online choice sets the pairing address.",
-		AllowCustomValue: true, FilterPlaceholder: "Search or enter host:port",
-		Validator: func(value ui.FieldValue) []string {
-			if network.ValidateListenAddress(value.String()) != nil {
-				return []string{"Choose an interface or enter a host and port, such as 192.168.1.5:7340."}
-			}
-			return nil
-		},
-	}
-}
-
-// An interface toggles independently. A preset or a typed host replaces the
-// selection. Removing the last choice returns to loopback, never a wildcard.
-func (m *Model) changeRemoteListen(field *ui.FieldState) {
-	values := field.Value.Strings()
-	if values == nil && field.Value.String() != "" {
-		values = network.ListenChoices(field.Value.String())
-	}
-	if len(values) == 0 {
-		values = []string{field.Options[0].ID}
-	}
-	last := values[len(values)-1]
-	isInterface := func(id string) bool {
-		host, _, _ := net.SplitHostPort(id)
-		_, ok := network.InterfaceName(host)
-		return ok
-	}
-	if isInterface(last) {
-		values = slices.DeleteFunc(slices.Clone(values), func(id string) bool { return !isInterface(id) })
-	} else {
-		values = []string{last}
-	}
-	field.Value = ui.StringsValue(values)
-	field.Dirty = !field.Value.Equal(field.Initial)
-	field.Options = remoteListenOptions(field.Value.String(), m.remoteAccess.view.Interfaces)
-	field.Validate()
-}
-
 func (m *Model) buildRemoteAccessForm(settings network.Settings) *ui.FormModel {
 	settings = m.networkDisplaySettings(settings)
 	fields := []*ui.FieldState{
 		ui.BoolFieldState(fieldRemoteEnabled, "Allow remote access", settings.RemoteAccessEnabled, "Let paired devices connect to Crude."),
 		remoteListenField(settings.RemoteListenAddress),
+		ui.SegmentedFieldState(fieldRemoteFamily, "IP version", nil, "", "Auto uses one address. Both uses IPv4 and IPv6 when available."),
 		advancedSettings("Set the public address and reconnect time."),
 		ui.TextFieldState(fieldRemotePublicURL, "Public address", settings.RemotePublicURL, "Use the address of your proxy. Leave blank for direct access."),
 		certificateFileField(fieldRemoteCertificate, "Certificate file", settings.RemoteCertificateFile),
@@ -196,7 +108,7 @@ func (m *Model) buildRemoteAccessForm(settings network.Settings) *ui.FormModel {
 		{ID: fieldRemoteCertificateID, Type: ui.FieldNav, Value: ui.StringValue(settings.RemoteCertificateID), Initial: ui.StringValue(settings.RemoteCertificateID)},
 		networkPositiveIntField(fieldRemoteGrace, "Wait for a device", "seconds", settings.SessionGraceSeconds, "How long Crude keeps a session for a device that lost its connection."),
 	}
-	fields[3].Placeholder = "Automatic"
+	fields[4].Placeholder = "Automatic"
 	return m.remoteAccessForm(fields)
 }
 
@@ -250,26 +162,42 @@ func (m *Model) remoteAccessForm(draft []*ui.FieldState) *ui.FormModel {
 			f.ReadOnly = !local
 		}
 	}
-	draft[1].Options = remoteListenOptions(draft[1].Value.String(), v.Interfaces)
-	fields := []*ui.FieldState{draft[0], draft[1], ui.ReadOnlyFieldState(fieldRemoteStatus, "Status", m.remoteStatus(), "")}
+	syncRemoteListen(draft[1], draft[2], v.Interfaces)
+	fields := []*ui.FieldState{draft[0], draft[1], draft[2], ui.ReadOnlyFieldState(fieldRemoteStatus, "Status", m.remoteStatus(), "")}
 	if local && r.listening() {
 		address, _, _ := strings.Cut(v.URL, "#")
-		fields = append(fields, ui.ReadOnlyFieldState("remote-url", "Address", address, "Open this address on a paired device."))
+		primary, other := "Address", "Also available at"
+		if len(v.AdditionalURLs) == 1 {
+			first, second := remoteIPLabel(address), remoteIPLabel(v.AdditionalURLs[0])
+			if first != "" && second != "" && first != second {
+				primary, other = first, second
+			}
+		}
+		fields = append(fields, ui.ReadOnlyFieldState("remote-url", primary, address, "Open this address on a paired device."))
 		if len(v.AdditionalURLs) > 0 {
-			fields = append(fields, ui.ReadOnlyFieldState("remote-other-urls", "Also available at", strings.Join(v.AdditionalURLs, "\n"), "Use an address on the same network as your device."))
+			fields = append(fields, ui.ReadOnlyFieldState("remote-other-urls", other, strings.Join(v.AdditionalURLs, "\n"), "Use an address on the same network as your device."))
 		}
 	}
 	// Identities are for a person who wants to check them, so they are in
 	// Advanced: pairing itself compares what counts.
-	fields = append(fields, draft[2])
+	fields = append(fields, draft[3])
 	if local && r.loaded && v.Fingerprint != "" {
 		fields = append(fields, ui.ReadOnlyFieldState("remote-fingerprint", "This computer", remoteconn.DisplayHostIdentity(v.Fingerprint), "The identity that paired devices know. Pairing shows it in Details."))
 	}
 	if local && r.listening() && v.CertificateSHA256 != "" {
 		fields = append(fields, ui.ReadOnlyFieldState("remote-tls-pin", "Certificate SHA-256", remoteconn.DisplayFingerprint(v.CertificateSHA256), "Your browser shows the same number for this address."))
 	}
-	fields = append(fields, draft[3:]...)
+	fields = append(fields, draft[4:]...)
 	return m.networkForm("remote-access", fields...)
+}
+
+func remoteIPLabel(address string) string {
+	if u, err := url.Parse(address); err == nil {
+		if family := network.AddressFamily(u.Hostname()); family != "" {
+			return "IPv" + family + " address"
+		}
+	}
+	return ""
 }
 
 func activeDevices(devices []coreprotocol.RemoteDevice) int {
@@ -290,7 +218,7 @@ func (m *Model) rebuildRemoteAccessStatus() {
 	}
 	old := m.categories[catNetworkRemoteAccess].Form
 	fields := []*ui.FieldState{
-		old.Field(fieldRemoteEnabled), old.Field(fieldRemoteListen), old.Field("advanced"),
+		old.Field(fieldRemoteEnabled), old.Field(fieldRemoteListen), old.Field(fieldRemoteFamily), old.Field("advanced"),
 		old.Field(fieldRemotePublicURL), old.Field(fieldRemoteCertificate), old.Field(fieldRemoteKey), old.Field(fieldRemoteCertificateID), old.Field(fieldRemoteGrace),
 	}
 	form := m.remoteAccessForm(fields)

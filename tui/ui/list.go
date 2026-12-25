@@ -827,7 +827,11 @@ func (l *List) paintTouchLine(buf *surface.CellBuffer, x, y, w, line int, item L
 		}
 	case 2:
 		if explained {
-			buf.WriteString(textX+prefixW, y, rendering.TruncateVisual(item.Detail, max(0, textW-prefixW), "…"), muted, bg, 0)
+			detail := item.Detail
+			if item.CompactDetail != "" && rendering.VisibleWidth(detail) > textW-prefixW {
+				detail = item.CompactDetail
+			}
+			buf.WriteString(textX+prefixW, y, rendering.TruncateVisual(detail, max(0, textW-prefixW), "…"), muted, bg, 0)
 			LeadNote(buf, textX+prefixW, y, textX+textW)
 		}
 	}

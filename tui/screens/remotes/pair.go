@@ -833,10 +833,15 @@ func (p *PairDevice) HandleAction(ctx ui.EventContext, action ui.Action) ui.Even
 // public address already leads to the loopback listener.
 func NetworkAddress(c coreprotocol.RemoteAccessConfig) string {
 	host, port, err := net.SplitHostPort(c.ListenAddress)
-	if err != nil || c.PublicURL != "" || !net.ParseIP(host).IsLoopback() && !strings.EqualFold(host, "localhost") {
+	scope, family := network.ListenHost(host)
+	if err != nil || c.PublicURL != "" || !net.ParseIP(scope).IsLoopback() && !strings.EqualFold(scope, "localhost") {
 		return c.ListenAddress
 	}
-	return net.JoinHostPort(network.AutomaticHost, port)
+	// The default loopback opens the best available LAN.
+	if family == network.IPv4 {
+		family = ""
+	}
+	return net.JoinHostPort(network.FamilyHost(network.AutomaticHost, family), port)
 }
 
 // answer gives the owner's answer for the device on screen.

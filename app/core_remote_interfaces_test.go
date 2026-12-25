@@ -7,6 +7,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"crude/internal/network"
 	"crude/types/setting"
@@ -166,4 +167,83 @@ func TestCoreRemoteFollowsSelectedAdapter(t *testing.T) {
 	remoteHostApply(t, h, settings)
 	h.refreshInterfaces(oldGeneration, first)
 	check("")
+}
+
+func TestCoreRemoteDualStackTLS(t *testing.T) {
+	settings := remoteHostSettings(t, true)
+	_, port, _ := net.SplitHostPort(settings.RemoteListenAddress)
+	v6 := net.JoinHostPort("::1", port)
+	probe, err := net.Listen("tcp6", v6)
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	_ = probe.Close()
+	v4 := settings.RemoteListenAddress
+	settings.RemoteListenAddress = v6 + ", " + v4
+	h, _ := remoteHostFixture(t, settings)
+	view, err := h.access.View(t.Context())
+	if err != nil || !strings.HasPrefix(view.URL, "https://"+v6+"/#pair=") || len(view.AdditionalURLs) != 1 || view.AdditionalURLs[0] != "https://"+v4+"/" {
+		t.Fatalf("dual-stack URLs: %q, %v, %v", view.URL, view.AdditionalURLs, err)
+	}
+	identity := remotePairDevice(t, h, "https://"+v6+"/", "IPv6 phone")
+	if err := remoteHostStatus(t, remoteHostSession(t, h, "https://"+v4+"/", identity)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCoreRemoteIPv6WildcardLink(t *testing.T) {
+	settings := network.DefaultSettings()
+	settings.RemoteListenAddress = "[::]:7340"
+	config, err := remoteListenerConfig(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interfaces := []network.RemoteInterface{{Name: "Wi-Fi", Address: "192.168.1.12"}, {Name: "Wi-Fi", Address: "fd00::7"}}
+	if got := publicAddress(config, "[::]:7340", interfaces); got != "https://[fd00::7]:7340/" {
+		t.Fatal(got)
+	}
+}
+
+func TestCoreRemoteSwitchLoopbackFamilies(t *testing.T) {
+	settings := remoteHostSettings(t, true)
+	v4 := settings.RemoteListenAddress
+	_, port, _ := net.SplitHostPort(v4)
+	v6 := net.JoinHostPort("::1", port)
+	probe, err := net.Listen("tcp6", v6)
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	defer probe.Close()
+	h, _ := remoteHostFixture(t, settings)
+	check := func(address string, online bool) {
+		t.Helper()
+		conn, err := net.DialTimeout("tcp", address, 2*time.Second)
+		if conn != nil {
+			conn.Close()
+		}
+		if (err == nil) != online {
+			t.Fatalf("%s: wanted listening=%t, got %v", address, online, err)
+		}
+	}
+	settings.RemoteListenAddress = "@local:" + port
+	if _, err := h.Prepare(settings); err == nil {
+		t.Fatal("busy IPv6 port was ignored")
+	}
+	check(v4, true)
+	_ = probe.Close()
+	remoteHostApply(t, h, settings)
+	check(v4, true)
+	check(v6, true)
+	view, err := h.access.View(t.Context())
+	if err != nil || len(view.AdditionalURLs) != 1 || view.AdditionalURLs[0] != "http://"+v6+"/" {
+		t.Fatalf("loopback link: %v, %v", view.AdditionalURLs, err)
+	}
+	settings.RemoteListenAddress = v6
+	remoteHostApply(t, h, settings)
+	check(v4, false)
+	check(v6, true)
+	settings.RemoteListenAddress = v4
+	remoteHostApply(t, h, settings)
+	check(v4, true)
+	check(v6, false)
 }

@@ -236,7 +236,7 @@ func TestRemoteAccessWorkspaceAndRemoteHostReadOnly(t *testing.T) {
 		if cmd := s.SetRemoteAccessAdmin(a, false); cmd != nil {
 			t.Fatal("remote host initiated administration")
 		}
-		for _, id := range []string{fieldRemoteEnabled, fieldRemoteListen, fieldRemotePublicURL, fieldRemoteCertificate, fieldRemoteKey, fieldRemoteGrace} {
+		for _, id := range []string{fieldRemoteEnabled, fieldRemoteListen, fieldRemoteFamily, fieldRemotePublicURL, fieldRemoteCertificate, fieldRemoteKey, fieldRemoteGrace} {
 			if !m.fieldAt(catNetworkRemoteAccess, id).ReadOnly {
 				t.Fatalf("%s %s editable", scope, id)
 			}
@@ -810,7 +810,7 @@ func TestRemoteAccessChoosesInterfacesAcrossWatchAndSave(t *testing.T) {
 	key := func(code rune) { s.form.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: code})) }
 	key(tea.KeyEnter)
 	plain := remoteSettingsPlain(t, s, size)
-	for _, text := range []string{"Automatic", "Wi-Fi", "192.168.1.25", "Office VPN", "10.0.0.2", "All IPv4 interfaces", "0.0.0.0"} {
+	for _, text := range []string{"Automatic", "Wi-Fi", "192.168.1.25", "Office VPN", "10.0.0.2", "All interfaces", "0.0.0.0"} {
 		if !strings.Contains(plain, text) {
 			t.Fatalf("missing %s: %s", text, plain)
 		}
@@ -922,5 +922,127 @@ func TestRemoteAccessPickerFitsShortAndTouchScreens(t *testing.T) {
 	tap(10, s.form.Bounds().Y)
 	if s.form.Field(fieldRemoteListen).SelectOpen() || s.remote.actions.Bounds().Empty() {
 		t.Fatal("tap outside did not restore the page")
+	}
+}
+
+func TestRemoteAccessIPVersionKeepsSelections(t *testing.T) {
+	m, s, admin := remoteSettingsFixture(t)
+	admin.view.Interfaces = []network.RemoteInterface{{Name: "Wi-Fi", Address: "192.168.1.25"}, {Name: "Ethernet", Address: "192.168.2.5"}, {Name: "Wi-Fi", Address: "2001:db8:bad:face:4:ffff:fe01:2345"}, {Name: "Ethernet", Address: "fd00::7"}}
+	remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd)
+	remoteSettingsPlain(t, s, ui.Size{W: 116, H: 36})
+	key := func(code rune) { s.form.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: code})) }
+	if !s.form.FocusField(fieldRemoteListen) {
+		t.Fatal("no interface picker")
+	}
+	key(tea.KeyEnter)
+	key(tea.KeyDown)
+	key(tea.KeyDown)
+	key(tea.KeyEnter)
+	key(tea.KeyDown)
+	key(tea.KeyEnter)
+	key(tea.KeyEsc)
+	if !s.form.FocusField(fieldRemoteFamily) {
+		t.Fatal("no IP version picker")
+	}
+	check := func(family, want string) {
+		t.Helper()
+		if got := m.AppSettings().Network.RemoteListenAddress; got != want {
+			t.Fatalf("version %q got %q want %q", family, got, want)
+		}
+		if got := m.value(catNetworkRemoteAccess, fieldRemoteFamily); got != family {
+			t.Fatalf("wrong version %q", got)
+		}
+		listen := m.fieldAt(catNetworkRemoteAccess, fieldRemoteListen)
+		if len(listen.Options) != 5 {
+			t.Fatalf("duplicate rows: %+v", listen.Options)
+		}
+		if err := network.ValidateListenAddress(want); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("", "@if/Wi-Fi:7340, @if/Ethernet:7340")
+	key(tea.KeyRight)
+	check(network.IPv4, "@4/if/Wi-Fi:7340, @4/if/Ethernet:7340")
+	key(tea.KeyRight)
+	check(network.IPv6, "@6/if/Wi-Fi:7340, @6/if/Ethernet:7340")
+	key(tea.KeyRight)
+	check(network.BothFamilies, "@both/if/Wi-Fi:7340, @both/if/Ethernet:7340")
+	req, ok := m.PrepareSave()
+	if !ok || len(req.Edits) != 1 {
+		t.Fatalf("not one saved preference: %+v", req.Edits)
+	}
+	var saved setting.App
+	if err := setting.ApplyEdits(&saved, req.Edits); err != nil {
+		t.Fatal(err)
+	}
+	restored := New(theme.DefaultDark(), saved, nil)
+	if got := restored.value(catNetworkRemoteAccess, fieldRemoteFamily); got != network.BothFamilies {
+		t.Fatalf("lost IP version on reopen: %q", got)
+	}
+}
+
+func TestRemoteAccessIPv6Presets(t *testing.T) {
+	m, _, _ := remoteSettingsFixture(t)
+	for _, tc := range []struct{ address, version, want string }{
+		{"0.0.0.0:8443", network.IPv6, "[::]:8443"}, {"[::]:8443", network.BothFamilies, ":8443"}, {":8443", network.IPv4, "0.0.0.0:8443"},
+		{"127.0.0.1:8432", network.IPv6, "[::1]:8432"}, {"@lan:8443", network.IPv6, "@6/lan:8443"},
+	} {
+		m.SetValueForTest(catNetworkRemoteAccess, fieldRemoteListen, tc.address)
+		m.SetValueForTest(catNetworkRemoteAccess, fieldRemoteFamily, tc.version)
+		if got := m.AppSettings().Network.RemoteListenAddress; got != tc.want {
+			t.Errorf("%q became %q want %q", tc.address, got, tc.want)
+		}
+	}
+	if got := remotes.NetworkAddress(coreprotocol.RemoteAccessConfig{ListenAddress: "[::1]:8432"}); got != "@6/lan:8432" {
+		t.Fatal(got)
+	}
+}
+
+func TestRemoteAccessIPv6CertificateChecksConcreteAddresses(t *testing.T) {
+	m, s, admin := remoteSettingsFixture(t)
+	admin.view.Interfaces = []network.RemoteInterface{{Name: "Home", Address: "192.168.1.9"}, {Name: "Home", Address: "fd00::7"}}
+	remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd)
+	cert := coreprotocol.RemoteCertificate{Names: []string{"192.168.1.9"}, Expires: time.Now().Add(time.Hour)}
+	for _, address := range []string{":7340", "@both/if/Home:7340", "[::]:7340"} {
+		m.SetValueForTest(catNetworkRemoteAccess, fieldRemoteListen, address)
+		if got := s.certificateProblem(cert); !strings.Contains(got, "fd00::7") {
+			t.Errorf("%q accepted a certificate missing IPv6: %q", address, got)
+		}
+		both := cert
+		both.Names = append(both.Names, "fd00::7")
+		if got := s.certificateProblem(both); got != "" {
+			t.Errorf("valid certificate rejected: %s", got)
+		}
+	}
+}
+
+func TestRemoteAccessIPv6Layout(t *testing.T) {
+	m, s, admin := remoteSettingsFixture(t)
+	const ip = "2001:db8:abcd:9876:fe10:2222:3333:4444"
+	const link = "https://[" + ip + "]:7340/"
+	admin.view.URL = "https://192.168.1.25:7340/#pair=" + remoteSettingsFingerprint
+	admin.view.AdditionalURLs = []string{link}
+	admin.view.Interfaces = []network.RemoteInterface{{Name: "Wi-Fi", Address: "192.168.1.25"}, {Name: "Wi-Fi", Address: ip}, {Name: "Studio", Address: "fd12:3456:789a:1234:6789:abcd:fe01:2345"}}
+	remoteSettingsRun(t, m, s, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.remote.refresh"}).Cmd)
+	m.SetValueForTest(catNetworkRemoteAccess, fieldRemoteListen, "@both/if/Wi-Fi:7340")
+	if got := m.value(catNetworkRemoteAccess, "remote-other-urls"); got != link {
+		t.Fatalf("selectable URL changed: %q", got)
+	}
+	for _, size := range []ui.Size{{W: 110, H: 35}, {W: 40, H: 27}} {
+		plain := remoteSettingsPlain(t, s, size)
+		for _, want := range []string{"IP version", "IPv4 address", "IPv6 address", "Both", "https://[2001:db8", "4444]:7340/"} {
+			if !strings.Contains(plain, want) {
+				t.Fatalf("%+v missing %q in %s", size, want, plain)
+			}
+		}
+		if !s.form.FocusField(fieldRemoteListen) {
+			t.Fatal("cannot focus interface picker")
+		}
+		s.form.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+		plain = remoteSettingsPlain(t, s, size)
+		if strings.Contains(plain, "…") || strings.Contains(plain, "@both/") || !strings.Contains(plain, "IPv6") {
+			t.Fatalf("%+v clipped or leaked internal scope: %s", size, plain)
+		}
+		s.form.CloseOpenSelects()
 	}
 }

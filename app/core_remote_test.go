@@ -209,9 +209,9 @@ func TestCoreRemoteDefaults(t *testing.T) {
 		t.Fatalf("default config=%+v err=%v", config, err)
 	}
 	interfaces := network.RemoteInterfaces()
-	name := pairingHost(interfaces, true)
+	name := network.PairingHost(interfaces, network.IPv4)
 	if name == "" {
-		name = "0.0.0.0"
+		name, _ = os.Hostname()
 	}
 	for _, c := range []struct {
 		config  coreprotocol.RemoteAccessConfig

@@ -2024,8 +2024,8 @@ func (m *Model) isAgentCategory(index int) bool {
 }
 
 func (m *Model) handleFieldChanged(category int, fieldID string) {
-	if category == catNetworkRemoteAccess && fieldID == fieldRemoteListen {
-		m.changeRemoteListen(m.fieldAt(category, fieldID))
+	if category == catNetworkRemoteAccess && (fieldID == fieldRemoteListen || fieldID == fieldRemoteFamily) {
+		m.changeRemoteListen(fieldID)
 		return
 	}
 	if category == catLSP && fieldID == fieldAnalysisTrust {

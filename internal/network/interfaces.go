@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// RemoteInterface is one active adapter and its best direct pairing address.
+// RemoteInterface is the best address of one family on an active adapter.
 // A virtual adapter or tunnel is still available for an explicit choice.
 type RemoteInterface struct {
 	Name    string
@@ -121,10 +121,15 @@ func rankInterfaces(addresses []candidate, route4, route6 netip.Addr) []RemoteIn
 		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Address, b.Address))
 	})
 	var out []RemoteInterface
-	seen := make(map[string]bool)
+	type key struct {
+		name   string
+		family string
+	}
+	seen := make(map[key]bool)
 	for _, r := range rankedIPs {
-		if !seen[r.Name] {
-			seen[r.Name] = true
+		k := key{r.Name, AddressFamily(r.Address)}
+		if !seen[k] {
+			seen[k] = true
 			out = append(out, r.RemoteInterface)
 		}
 	}

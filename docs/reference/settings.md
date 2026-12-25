@@ -838,8 +838,11 @@ saves retain the exact busy/draft owner.
 Remote access shows the switch, **Reachable from**, the live address and device
 controls. Choose **Only this computer** for loopback or **Automatic** for a
 local network. Select one or more named interfaces to follow their addresses.
-The first online choice supplies the pairing link. **All IPv4 interfaces** (`0.0.0.0`)
-includes VPNs. A preset or a custom host and port replaces the selection.
+The first online choice supplies the pairing link. **IP version** sets the
+address family for all selected adapters. Auto picks one address. Both uses
+each available family on each selected adapter. **All interfaces** includes
+VPNs: IPv4 binds `0.0.0.0`, IPv6 binds `::`, and Both opens separate sockets.
+A preset or a custom host and port replaces the selection.
 **Refresh** reads the current host adapters and devices.
 **Access** shows the address and host identity. **Advanced** holds the
 public address and reconnect time. **Paired devices** supports search,

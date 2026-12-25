@@ -304,8 +304,13 @@ wanted interface explicitly in that case.
 `remote_listen_address` stores one ordered selection as a single preference.
 `@lan:port` is automatic. `@if/<query-escaped name>:port` follows the named
 interface. Multiple selections use comma-separated addresses on the same
-port. A literal host and port stay fixed. `0.0.0.0` explicitly opens all IPv4
-interfaces, including VPNs. A wildcard advertises the highest-ranked compatible
+port. The ranked inventory keeps one address per adapter per family. An
+unqualified choice uses one address. `@4/`, `@6/` or `@both/` before `lan` or
+`if/…` selects IPv4, IPv6 or both. Both follows both available addresses on
+the same adapter, not another network. Missing families never widen a bind.
+A literal host and port stay fixed. `0.0.0.0` opens all IPv4 interfaces,
+`[::]` all IPv6 interfaces, and an empty host opens both on separate sockets.
+`@local` opens both loopbacks. A wildcard advertises the highest-ranked compatible
 address or, if none exists, the host name. Advertising never expands the bind.
 The first selected interface that is online supplies the pairing link.
 The other live addresses appear on Access. Automatic HTTPS includes

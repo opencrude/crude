@@ -223,14 +223,28 @@ func (h *coreRemote) prepareLocked(config coreprotocol.RemoteAccessConfig, inter
 // address goes into the QR code; proxy URLs supersede every direct address.
 func (c *remoteListenerChange) prepareHTTPSLocked() error {
 	config, policy := c.config, c.policy
-	policy.address = publicAddress(config, c.endpoints[0].address, c.interfaces)
-	var extra []string
-	if config.PublicURL == "" {
-		for _, e := range c.endpoints[1:] {
-			host, _, _ := net.SplitHostPort(e.address)
-			extra = append(extra, host)
-			policy.alternates = append(policy.alternates, publicAddress(config, e.address, c.interfaces))
+	var names []string
+	for _, e := range c.endpoints {
+		address := publicAddress(config, e.address, c.interfaces)
+		if address == "" {
+			continue
 		}
+		if policy.address == "" {
+			policy.address = address
+		} else {
+			policy.alternates = append(policy.alternates, address)
+		}
+		if config.PublicURL != "" {
+			break
+		}
+		u, err := url.Parse(address)
+		if err != nil {
+			return err
+		}
+		names = append(names, u.Hostname())
+	}
+	if policy.address == "" {
+		return errors.New("no address is available. Connect to a network or choose another IP version")
 	}
 	if config.CertificateID != "" {
 		cert, release, err := c.host.access.SystemCertificate(c.host.ctx, config.CertificateID, policy.address)
@@ -240,12 +254,11 @@ func (c *remoteListenerChange) prepareHTTPSLocked() error {
 		policy.release = release
 		policy.certificate = &certificateSource{cert: cert}
 	} else if config.PublicURL == "" && policy.certificate == nil && strings.HasPrefix(policy.address, "https://") {
-		return c.host.prepareLocalHTTPS(policy, extra...)
+		return c.host.prepareLocalHTTPS(policy, names[1:]...)
 	}
-	if len(extra) > 0 {
+	if len(names) > 1 && policy.certificate != nil {
 		leaf := policy.certificate.cert.Leaf
-		for _, e := range c.endpoints {
-			host, _, _ := net.SplitHostPort(e.address)
+		for _, host := range names {
 			if leaf == nil || leaf.VerifyHostname(host) != nil {
 				return fmt.Errorf("the certificate does not cover %s. Choose a matching certificate", host)
 			}
@@ -265,8 +278,12 @@ func (e *webEndpoint) closeLocked() {
 
 func listenWeb(address string) (net.Listener, error) {
 	family := "tcp"
-	if host, _, _ := net.SplitHostPort(address); host == "0.0.0.0" {
+	host, _, _ := net.SplitHostPort(address)
+	switch network.AddressFamily(host) {
+	case network.IPv4:
 		family = "tcp4"
+	case network.IPv6:
+		family = "tcp6"
 	}
 	return net.Listen(family, address)
 }
@@ -294,8 +311,11 @@ func (c *remoteListenerChange) listenLocked(address string) error {
 			if old.failed || old.retired || p != port || slices.Contains(c.endpoints, old) {
 				continue
 			}
-			if host != "" && !net.ParseIP(host).IsUnspecified() && !net.ParseIP(before).IsUnspecified() && net.ParseIP(host) != nil {
-				continue
+			if version := network.AddressFamily(host); version != "" {
+				wildcard := net.ParseIP(host).IsUnspecified() || net.ParseIP(before).IsUnspecified()
+				if !wildcard || version != network.AddressFamily(before) {
+					continue
+				}
 			}
 			old.closeLocked()
 			c.displaced = append(c.displaced, old)
@@ -442,17 +462,6 @@ func newWebPolicy(config coreprotocol.RemoteAccessConfig) (*webPolicy, error) {
 	return policy, nil
 }
 
-// A wildcard socket is not a usable link. Never put it in a pairing code.
-func pairingHost(interfaces []network.RemoteInterface, ipv4Only bool) string {
-	for _, item := range interfaces {
-		if !ipv4Only || net.ParseIP(item.Address).To4() != nil {
-			return item.Address
-		}
-	}
-	name, _ := os.Hostname()
-	return name
-}
-
 // publicAddress respects a configured proxy URL and explicit binds. A TCP
 // wildcard may appear as [::] even when the requested address was 0.0.0.0.
 func publicAddress(config coreprotocol.RemoteAccessConfig, address string, interfaces []network.RemoteInterface) string {
@@ -469,9 +478,21 @@ func publicAddress(config coreprotocol.RemoteAccessConfig, address string, inter
 		return scheme + "://" + address + "/"
 	}
 	if ip := net.ParseIP(host); host == "" || ip.IsUnspecified() {
-		requested, _, _ := net.SplitHostPort(config.ListenAddress)
-		if name := pairingHost(interfaces, ip.To4() != nil || requested == "0.0.0.0"); name != "" {
-			host = name
+		family := network.AddressFamily(host)
+		if requested, _, _ := net.SplitHostPort(config.ListenAddress); requested == "0.0.0.0" {
+			family = network.IPv4
+		}
+		host = network.PairingHost(interfaces, family)
+		if host == "" {
+			// A dual wildcard may have only one routed family. Do not invent a
+			// second link, or put a wildcard literal into a certificate.
+			if strings.HasPrefix(config.ListenAddress, ":") {
+				return ""
+			}
+			host, _ = os.Hostname()
+			if host == "" {
+				return ""
+			}
 		}
 	}
 	return (&url.URL{Scheme: scheme, Host: net.JoinHostPort(host, port), Path: "/"}).String()

@@ -59,7 +59,7 @@ func (m *Model) allowRemoteAccess() {
 	address := remotes.NetworkAddress(config)
 	// One edit: no save may turn access on for this computer alone.
 	enabled.Value, listen.Value = ui.StringValue("on"), ui.StringsValue(network.ListenChoices(address))
-	listen.Options = remoteListenOptions(address, m.remoteAccess.view.Interfaces)
+	syncRemoteListen(listen, m.fieldAt(catNetworkRemoteAccess, fieldRemoteFamily), m.remoteAccess.view.Interfaces)
 	for _, f := range []*ui.FieldState{enabled, listen} {
 		f.Dirty = !f.Value.Equal(f.Initial)
 		f.Validate()
