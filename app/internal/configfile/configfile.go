@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/gofrs/flock"
+
+	"crude/workspace/fileio"
 )
 
 // Rewrite reads and replaces one config under its stable sidecar lock. The
@@ -45,8 +47,10 @@ func Rewrite(path string, mutate func([]byte, error) ([]byte, error)) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return err
-	}
-	return nil
+	// On Windows a plain rename fails while another process or goroutine
+	// reads the config (a reader's handle does not share delete). The
+	// workspace's checked replacement replaces through the reader's sharing
+	// or waits it out. The sidecar lock already serializes writers, so the
+	// check has nothing to add.
+	return fileio.CommitAtomicFileChecked(tmp.Name(), path, func() error { return nil })
 }
