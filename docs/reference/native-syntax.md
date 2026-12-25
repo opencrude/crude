@@ -155,7 +155,12 @@ Problem output is bounded and reports truncation.
 ## Bounded native lifetime
 
 Each call has a five-second maximum preparation context, chunked native input,
-a query match budget, capture/output limits and cancellation callbacks.
+a query match budget, capture/output limits and cancellation callbacks. A parse
+may also take 128 MiB and 128 bytes for each byte of its text (`ts.HeldBytes`
+counts what the library allocates on the thread of the parse); normal sources
+take 14 to 30. The library asks for these limits between steps only. The pinned
+runtime therefore also limits the paths of one walk of the parse stack: 100 KB of
+`%q(` as C source had no end inside one step and took all memory of the computer.
 Highlight derivation is currently whole-document even when tree reuse is
 incremental. No claim of constant-time edits or keystroke latency follows from
 a parser benchmark. Native heap/RSS is separate from Go allocation accounting.

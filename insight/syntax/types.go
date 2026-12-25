@@ -14,6 +14,10 @@ const (
 	MaxProblems      = 1024
 	MaxStructure     = 65536
 	PreparationLimit = 5 * time.Second
+
+	// A parse may take parseBytes and parseBytesPerByte of its text.
+	parseBytes        = 128 << 20
+	parseBytesPerByte = 128
 )
 
 var (

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crude/types/syntaxdata"
 	"fmt"
+	"runtime"
 	"unicode/utf8"
 
 	ts "github.com/tree-sitter/go-tree-sitter"
@@ -85,14 +86,26 @@ func (s *Session) Parse(ctx context.Context, revision uint64, source []byte) (re
 			old.Edit(&edit)
 		}
 	}
+	// The parser follows several readings of a text that fits none of them. A
+	// strange file of 100 KB took gigabytes in the seconds that it has.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	before, most := ts.HeldBytes(), int64(parseBytes+len(text)*parseBytesPerByte)
+	excess := false
 	tree := s.parser.ParseWithOptions(func(offset int, _ ts.Point) []byte {
 		if offset >= len(text) {
 			return nil
 		}
 		return text[offset:min(offset+16<<10, len(text))]
-	}, old, &ts.ParseOptions{ProgressCallback: func(ts.ParseState) bool { return ctx.Err() != nil }})
+	}, old, &ts.ParseOptions{ProgressCallback: func(ts.ParseState) bool {
+		excess = ts.HeldBytes()-before > most
+		return excess || ctx.Err() != nil
+	}})
 	if tree == nil {
 		s.parser.Reset()
+		if excess {
+			return syntaxdata.Result{}, fmt.Errorf("%w: native parse memory budget", ErrLimit)
+		}
 		if err := ctx.Err(); err != nil {
 			return syntaxdata.Result{}, err
 		}

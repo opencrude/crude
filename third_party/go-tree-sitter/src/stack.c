@@ -11,6 +11,11 @@
 #define MAX_LINK_COUNT 8
 #define MAX_NODE_POOL_SIZE 50
 #define MAX_ITERATOR_COUNT 64
+// Crude: the most paths that one walk of the stack follows. MAX_ITERATOR_COUNT
+// limits only those at the same time. The paths to the start of the stack can
+// double with each token, and each one copies all of its subtrees.
+#define MAX_PATH_COUNT 4096
+#define MAX_COMPLETE_PATH_COUNT MAX_ITERATOR_COUNT
 
 #if defined _WIN32 && !defined __GNUC__
 #define forceinline __forceinline
@@ -326,8 +331,10 @@ static StackSliceArray stack__iter(
   StackVersion version,
   StackCallback callback,
   void *payload,
-  int goal_subtree_count
+  int goal_subtree_count,
+  unsigned max_path_count
 ) {
+  unsigned path_count = 1;
   array_clear(&self->slices);
   array_clear(&self->iterators);
 
@@ -386,7 +393,8 @@ static StackSliceArray stack__iter(
           link = node->links[0];
           next_iterator = &self->iterators.contents[i];
         } else {
-          if (self->iterators.size >= MAX_ITERATOR_COUNT) continue;
+          if (self->iterators.size >= MAX_ITERATOR_COUNT || path_count >= max_path_count) continue;
+          path_count++;
           link = node->links[j];
           StackIterator current_iterator = self->iterators.contents[i];
           array_push(&self->iterators, current_iterator);
@@ -521,7 +529,7 @@ forceinline StackAction pop_count_callback(void *payload, const StackIterator *i
 }
 
 StackSliceArray ts_stack_pop_count(Stack *self, StackVersion version, uint32_t count) {
-  return stack__iter(self, version, pop_count_callback, &count, (int)count);
+  return stack__iter(self, version, pop_count_callback, &count, (int)count, MAX_PATH_COUNT);
 }
 
 forceinline StackAction pop_pending_callback(void *payload, const StackIterator *iterator) {
@@ -538,7 +546,7 @@ forceinline StackAction pop_pending_callback(void *payload, const StackIterator 
 }
 
 StackSliceArray ts_stack_pop_pending(Stack *self, StackVersion version) {
-  StackSliceArray pop = stack__iter(self, version, pop_pending_callback, NULL, 0);
+  StackSliceArray pop = stack__iter(self, version, pop_pending_callback, NULL, 0, MAX_PATH_COUNT);
   if (pop.size > 0) {
     ts_stack_renumber_version(self, pop.contents[0].version, version);
     pop.contents[0].version = version;
@@ -565,7 +573,7 @@ SubtreeArray ts_stack_pop_error(Stack *self, StackVersion version) {
   for (unsigned i = 0; i < node->link_count; i++) {
     if (node->links[i].subtree.ptr && ts_subtree_is_error(node->links[i].subtree)) {
       bool found_error = false;
-      StackSliceArray pop = stack__iter(self, version, pop_error_callback, &found_error, 1);
+      StackSliceArray pop = stack__iter(self, version, pop_error_callback, &found_error, 1, MAX_PATH_COUNT);
       if (pop.size > 0) {
         ts_assert(pop.size == 1);
         ts_stack_renumber_version(self, pop.contents[0].version, version);
@@ -583,7 +591,7 @@ forceinline StackAction pop_all_callback(void *payload, const StackIterator *ite
 }
 
 StackSliceArray ts_stack_pop_all(Stack *self, StackVersion version) {
-  return stack__iter(self, version, pop_all_callback, NULL, 0);
+  return stack__iter(self, version, pop_all_callback, NULL, 0, MAX_COMPLETE_PATH_COUNT);
 }
 
 typedef struct {
@@ -615,7 +623,7 @@ void ts_stack_record_summary(Stack *self, StackVersion version, unsigned max_dep
     .max_depth = max_depth
   };
   array_init(session.summary);
-  stack__iter(self, version, summarize_stack_callback, &session, -1);
+  stack__iter(self, version, summarize_stack_callback, &session, -1, MAX_PATH_COUNT);
   StackHead *head = &self->heads.contents[version];
   if (head->summary) {
     array_delete(head->summary);
