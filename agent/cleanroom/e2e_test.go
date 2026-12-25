@@ -308,7 +308,8 @@ func TestCleanRoomEndToEnd(t *testing.T) {
 
 // TestCleanRoomInARealMachine runs the same hostile agent in a real
 // microsandbox virtual machine. CI runs it on Linux with KVM; it needs the
-// test binary built for Linux without cgo, so the machine can run it.
+// test binary linked statically for Linux, so the machine can run it
+// (make test-clean-room-vm).
 func TestCleanRoomInARealMachine(t *testing.T) {
 	if os.Getenv("CRUDE_CLEAN_ROOM_VM") != "1" {
 		t.Skip("set CRUDE_CLEAN_ROOM_VM=1 on a computer that can run virtual machines")

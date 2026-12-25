@@ -101,9 +101,12 @@ test-acp: ensure-libghostty
 
 # The clean room's hostile agent in a real microsandbox virtual machine. It
 # needs hardware virtualization (KVM on Linux). The test binary is also the
-# program that runs in the machine, so it is built for Linux without cgo.
+# program that runs in the machine, whose C library can be older than the
+# host's, so it is linked statically. History import reads SQLite through cgo.
 test-clean-room-vm:
-	CGO_ENABLED=0 go test -c -o "$${RUNNER_TEMP:-/tmp}/crude-cleanroom.test" ./agent/cleanroom
+	CGO_ENABLED=1 go test -c -tags 'osusergo netgo sqlite_omit_load_extension' \
+		-ldflags '-linkmode external -extldflags "-static"' \
+		-o "$${RUNNER_TEMP:-/tmp}/crude-cleanroom.test" ./agent/cleanroom
 	CRUDE_CLEAN_ROOM_VM=1 "$${RUNNER_TEMP:-/tmp}/crude-cleanroom.test" -test.run '^TestCleanRoomInARealMachine$$' -test.v -test.timeout=30m
 
 # The native binding is a replacement module, excluded from go test ./....
