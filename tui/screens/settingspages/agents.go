@@ -11,7 +11,6 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/setting"
-	"crude/types/usertext"
 )
 
 const agentCatalogID ui.ComponentID = "settings/agents"
@@ -279,10 +278,7 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 		c.model.autoReviewer = autoPermissionFromForm(c.model.autoReviewer, c.model.categories[catAutoReviewPolicy].Form)
 		c.draft = c.model.buildAutoReviewerForm()
 	case catMemory:
-		c.draft = c.model.buildAgentForm(c.base, false, c.model.rankerFields()...)
-		// The Memory Agent writes and tidies memories; ranking below has
-		// its own account and model.
-		c.draft.Field("agent").Label = "Learning and tidying"
+		c.draft = c.model.buildAgentForm(c.base, false)
 	default:
 		c.draft = c.model.buildAgentForm(c.base, c.roleIndex == catMain)
 	}
@@ -318,7 +314,7 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 		help := "Allow new runs of this agent."
 		switch c.roleIndex {
 		case catMemory:
-			help = "Off stops recall, learning, tidying and ranking. Saved memories stay."
+			help = "Off stops recall, learning and tidying. Saved memories stay."
 		case catAutoReviewPolicy:
 			help = "Review permission requests with this agent. When it is off, Crude asks you."
 		}
@@ -343,7 +339,6 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 	c.model.categories[catAgents].Form = c.draft
 	c.model.draftParent = c.parentKind()
 	c.model.syncAgentConnection(catAgents)
-	c.model.syncRankerForm(c.draft)
 	c.model.syncSuggestionConnection()
 	c.draft.OnChanged(c.fieldChanged)
 	if c.roleIndex != catAutoReviewPolicy {
@@ -384,10 +379,6 @@ func (c *agentCatalog) fieldChanged(id string) {
 	nested := c.changing
 	c.changing = true
 	defer func() { c.changing = nested }()
-	if id == fieldRankerAccount {
-		c.draft.SetValue(fieldRankerModel, ui.StringValue(""))
-		c.model.syncRankerForm(c.draft)
-	}
 	if id == "agent-role" {
 		c.model.syncAgentConnection(catAgents)
 	}
@@ -587,22 +578,6 @@ func (c *agentCatalog) commit(reveal bool) bool {
 	cfg := c.prospectiveCategory()
 	if c.roleIndex >= 0 {
 		if c.roleIndex == catMemory {
-			ranker := c.rankerSettings()
-			parent := c.model.memoryRankerParent()
-			if err := ranker.Resolve(parent.account, parent.model).Validate(); err != nil {
-				c.notice = ""
-				resolved := ranker.Resolve(parent.account, parent.model)
-				id := fieldRankerAccount
-				if resolved.AccountID != "" {
-					id = fieldRankerModel
-				}
-				if field := c.draft.Field(id); field != nil {
-					field.Errors = []string{usertext.Reason(err)}
-				}
-				c.revealInvalid(reveal, "model", id)
-				return false
-			}
-			c.model.memoryRanker = ranker
 			c.model.memoryAgent = cfg
 			c.base = cfg
 			return true
@@ -891,7 +866,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 				if c.roleIndex == catErrand {
 					result.Cmd = tea.Batch(result.Cmd, c.model.syncSecondaryAccount())
 				}
-			case fieldSuggestAccount, fieldRankerAccount:
+			case fieldSuggestAccount:
 				result.Cmd = c.model.syncSecondaryAccount()
 			}
 			c.form.RevealHiddenError()
@@ -934,7 +909,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 		}
 	case "form.select.open":
 		id, _ := action.Payload.(string)
-		if id == fieldSuggestModel || id == fieldRankerModel {
+		if id == fieldSuggestModel {
 			if f := c.draft.Field(id); f != nil && !f.Loading {
 				result.Cmd = c.model.syncSecondaryAccount()
 			}

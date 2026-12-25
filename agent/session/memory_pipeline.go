@@ -30,19 +30,23 @@ const (
 	maintenanceTimeout       = 3 * time.Minute
 	maintenanceStartDelay    = 3 * time.Second
 	consolidateLockTTL       = 10 * time.Minute
-	consolidateMinActive     = 8
 	consolidateMinInterval   = 6 * time.Hour
 	maintenanceSweepSessions = 3
 )
 
+// extractIdleDelay is how long the user must be quiet before Crude learns from
+// fewer turns than the cadence.
+var extractIdleDelay = 2 * time.Minute
+
 // memoryJobState serializes background memory work for one session.
 type memoryJobState struct {
 	// Protected by Session.mu together with the live settings revision.
-	rankingRevision uint64
-	rankingFailures int
+	recallRevision uint64
+	recallFailures int
 
 	extracting  atomic.Bool
 	pendingTurn atomic.Int64
+	latestTurn  atomic.Int64 // waits for a quiet moment to be learned from
 	maintaining atomic.Bool
 	wg          sync.WaitGroup
 	mu          sync.Mutex
@@ -320,11 +324,8 @@ func toolObservation(sessionID string, turn int, call provider.ToolCall, message
 		}
 		summary = result.Output
 	}
-	if (call.Function.Name == "execute_command" || call.Function.Name == "exec_command") && memoryValidationCommand(command) {
-		kind = memory.EvidenceValidation
-		if call.Function.Name == "execute_command" && !commandResult {
-			summary = message.ContentString()
-		}
+	if commandResult && outcome == memory.OutcomeSucceeded && failedOutput.MatchString(result.Output) {
+		outcome = memory.OutcomeFailed
 	}
 	if o := message.ToolOutcome; o != nil && o.Unsuccessful() {
 		switch o.State {
@@ -340,13 +341,6 @@ func toolObservation(sessionID string, turn int, call provider.ToolCall, message
 	if commandResult && outcome != memory.OutcomeCancelled && (result.Uncertain || result.TimedOut || result.Command != "" && result.Command != tools.CommandEcho(command)) {
 		outcome = memory.OutcomeUnmeasured
 	}
-	if len(summary) > memory.MaxEvidenceSummaryBytes && outcome == memory.OutcomeSucceeded && kind == memory.EvidenceValidation {
-		outcome = memory.OutcomeUnmeasured
-		summary = "Validation returned an oversized result; inspect the original tool call before claiming success"
-	}
-	if kind == memory.EvidenceValidation && outcome == memory.OutcomeSucceeded && !memoryValidationObserved(command, summary) {
-		outcome = memory.OutcomeUnmeasured
-	}
 	if strings.TrimSpace(summary) == "" {
 		summary = "Observed outcome: " + outcome
 	}
@@ -354,15 +348,9 @@ func toolObservation(sessionID string, turn int, call provider.ToolCall, message
 	if conditions == "" {
 		conditions = getStrParam(arguments, "workdir")
 	}
-	if kind == memory.EvidenceValidation && commandResult && result.CWD != "" {
-		conditions = result.CWD
-	}
 	messageID := message.InternalID
 	if messageID == "" {
 		messageID = call.InternalID
-	}
-	if kind == memory.EvidenceValidation && (len(method) > 512 || len(conditions) > 1024 || memory.Redact(method) != method || memory.Redact(conditions) != conditions) {
-		outcome = memory.OutcomeUnmeasured
 	}
 	return memory.Observation{SessionID: sessionID, MessageID: messageID, ToolCallID: message.ToolCallID,
 		Kind: kind, Summary: summary, Outcome: outcome, Turn: turn, Method: method, Conditions: conditions, Paths: pathsFromToolArgs(call.Function.Arguments)}
@@ -406,60 +394,9 @@ func memoryObservableTool(name string) bool {
 	return false
 }
 
-var measuredTests = regexp.MustCompile(`(?i)\b[1-9][0-9]* (?:tests? )?passed\b|\bpassed: +[1-9][0-9]*\b`)
-var emptyTestRun = regexp.MustCompile(`(?i)\b(?:no tests (?:to run|ran)|ran 0 tests?|0 (?:tests? )?passed)\b`)
-
-func memoryValidationObserved(command, output string) bool {
-	if emptyTestRun.MatchString(output) && !measuredTests.MatchString(output) {
-		return false
-	}
-	if strings.HasPrefix(validationInvocation(command), "go test") {
-		for line := range strings.SplitSeq(output, "\n") {
-			if line == "PASS" || strings.HasPrefix(line, "ok\t") || strings.HasPrefix(line, "ok ") {
-				return true
-			}
-		}
-		return false
-	}
-	return measuredTests.MatchString(output) || strings.HasSuffix(strings.TrimSpace(output), "\nOK") && strings.Contains(output, "Ran ")
-}
-
-// Inspect only simple commands. Keep environment and flags in Method so
-// differently configured runs cannot confirm one another.
-func validationInvocation(command string) string {
-	parts := strings.Fields(command)
-	for len(parts) > 0 {
-		name, _, ok := strings.Cut(parts[0], "=")
-		if !ok || name == "" || strings.HasPrefix(name, "-") {
-			break
-		}
-		parts = parts[1:]
-	}
-	return strings.Join(parts, " ")
-}
-
-func memoryValidationCommand(command string) bool {
-	if strings.ContainsAny(command, ";&|`\n<>") || strings.Contains(command, "$(") {
-		return false
-	}
-	parts := strings.Fields(validationInvocation(command))
-	if len(parts) == 0 {
-		return false
-	}
-	if parts[0] == "pytest" {
-		return true
-	}
-	if len(parts) < 2 {
-		return false
-	}
-	switch parts[0] {
-	case "go", "cargo", "zig", "npm", "pnpm", "yarn":
-		return parts[1] == "test"
-	case "python", "python3":
-		return len(parts) >= 3 && parts[1] == "-m" && (parts[2] == "pytest" || parts[2] == "unittest")
-	}
-	return false
-}
+// failedOutput finds a failure that the exit code hides: the last program of
+// "go test ./... | tail" succeeds whatever the tests did.
+var failedOutput = regexp.MustCompile(`(?m)^(?:\s*--- FAIL|FAIL\b|panic: |Traceback \(most recent call last\)|npm ERR!|error(?:\[E\d+\])?: |=+ .*\b[1-9]\d* failed\b)`)
 
 // pathsFromToolArgs pulls file-path parameters out of a tool call's JSON
 // arguments.
@@ -519,8 +456,20 @@ func (s *Session) maybeExtractMemories(turn int) {
 	watermark := s.extractWatermark(ctx, store, s.sessionID)
 	cancel()
 	if turn-watermark < settings.ExtractCadenceOrDefault(defaultExtractEveryTurns) {
+		// A correction in the last turn before a break must be there when the
+		// user comes back in another session.
+		s.memoryJobs.latestTurn.Store(int64(turn))
+		time.AfterFunc(extractIdleDelay, func() {
+			if s.memoryJobs.latestTurn.Load() == int64(turn) {
+				s.startExtraction(turn)
+			}
+		})
 		return
 	}
+	s.startExtraction(turn)
+}
+
+func (s *Session) startExtraction(turn int) {
 	// A second turn can finish after the curator took its snapshot. Hand
 	// over the latest boundary; never queue additional provider requests.
 	s.memoryJobs.pendingTurn.Store(int64(turn))
@@ -528,7 +477,7 @@ func (s *Session) maybeExtractMemories(turn int) {
 		return
 	}
 	s.memoryJobs.pendingTurn.Store(0)
-	parent, ok = s.memoryJobs.begin()
+	parent, ok := s.memoryJobs.begin()
 	if !ok {
 		s.memoryJobs.extracting.Store(false)
 		return
@@ -607,8 +556,11 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 		s.logger.Warn("MEMORY", "extract_no_provider", "error", err.Error())
 		return false
 	}
-	raw, err := complete(ctx, rootprompt.MemoryExtractionSystem(),
-		rootprompt.MemoryExtractionUser(memory.PrepareExtractionInput(previousSummary, existing, window)))
+	input := memory.PrepareExtractionInput(previousSummary, existing, window)
+	if input.Earlier, err = store.EarlierTurns(ctx, sessionID, watermark, window); err != nil {
+		s.logger.Warn("MEMORY", "extract_earlier_failed", "error", err.Error())
+	}
+	raw, err := complete(ctx, rootprompt.MemoryExtractionSystem(), rootprompt.MemoryExtractionUser(input))
 	if err != nil {
 		s.logger.Warn("MEMORY", "extract_call_failed", "error", err.Error())
 		return false
@@ -680,7 +632,7 @@ func curatorRecords(ctx context.Context, store *memory.Store, window memory.Extr
 			human = append(human, o.Summary)
 		}
 	}
-	related, err := store.Recall(ctx, memory.RecallQuery{Text: strings.Join(human, "\n"), Ranking: true, Limit: 30})
+	related, err := store.Recall(ctx, memory.RecallQuery{Text: strings.Join(human, "\n"), Limit: 30})
 	if err != nil {
 		return "", nil, err
 	}
@@ -692,7 +644,7 @@ func curatorRecords(ctx context.Context, store *memory.Store, window memory.Extr
 		if err != nil {
 			return "", nil, err
 		}
-		if b.Len()+len(row)+1 > 4096 || memory.Redact(string(row)) != string(row) {
+		if b.Len()+len(row)+1 > memory.MaxExistingBytes || memory.Redact(string(row)) != string(row) {
 			continue
 		}
 		presented[r.ID] = r.Record
@@ -705,24 +657,28 @@ func curatorRecords(ctx context.Context, store *memory.Store, window memory.Extr
 // memoryCompleter builds the one-shot completion function for background
 // jobs. Memory keeps its own request settings; unset account/model follow Errand.
 func (s *Session) memoryCompleter() (func(context.Context, string, string) (string, error), error) {
+	p, category, err := s.memoryConnection()
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, system, user string) (string, error) {
+		return turnloop.CompleteTextWithMaxOutput(ctx, p, category.Model, rootprompt.MemoryAgentSystem(system, category.Instructions), user, category.ModelMaxOutput)
+	}, nil
+}
+
+func (s *Session) memoryConnection() (*provider.Provider, CategoryConfig, error) {
 	s.mu.Lock()
 	cfg := s.cfg
 	s.mu.Unlock()
 	if cfg == nil {
-		return nil, fmt.Errorf("session has no config")
+		return nil, CategoryConfig{}, fmt.Errorf("session has no config")
 	}
 	category := cfg.MemoryCategory()
 	if category.Enabled != nil && !*category.Enabled {
-		return nil, fmt.Errorf("memory agent is disabled")
+		return nil, category, fmt.Errorf("memory agent is disabled")
 	}
 	p, err := cfg.providerForCategory(category)
-	if err != nil {
-		return nil, err
-	}
-	model := category.Model
-	return func(ctx context.Context, system, user string) (string, error) {
-		return turnloop.CompleteTextWithMaxOutput(ctx, p, model, rootprompt.MemoryAgentSystem(system, category.Instructions), user, category.ModelMaxOutput)
-	}, nil
+	return p, category, err
 }
 
 // StartMemoryMaintenance runs the background "dreaming" pass shortly after
@@ -810,64 +766,69 @@ func (s *Session) runMemoryMaintenance(parent context.Context) {
 		}
 	}()
 
-	// Deterministic passes are cheap and always safe.
-	if groups, err := store.DuplicateSuggestions(ctx); err != nil {
-		s.logger.Warn("MEMORY", "dedupe_failed", "error", err.Error())
-	} else if len(groups) > 0 {
-		s.logger.Info("MEMORY", "dedupe_suggested", "groups", len(groups))
-	}
-	// Knowledge is never archived for its age or for the size of the store.
-	// Recall ranks recency and relevance; only an explicit forget, merge or
-	// supersession retires a record.
-
+	// Knowledge never goes for its age or the size of the store. Only an explicit
+	// forget, or a record that says the same or replaces it, retires a record.
 	s.chooseStandingMemories(ctx, store)
 
-	// LLM pass: rate-limited, threshold-gated, conservative.
-	if !s.shouldRunLLMConsolidation(ctx, store) {
+	s.cleanMemories(ctx, store)
+}
+
+// cleanMemories retires duplicates and replaced rules. It runs at most every six
+// hours, and only when the knowledge changed.
+func (s *Session) cleanMemories(ctx context.Context, store *memory.Store) {
+	const last = "cleanup"
+	generation, err := store.KnowledgeGeneration(ctx)
+	if err != nil {
 		return
 	}
-	candidates, err := store.ConsolidationCandidates(ctx)
-	if err != nil || len(candidates) < consolidateMinActive {
+	var at, seen int64
+	if raw, err := store.Meta(ctx, last); err == nil {
+		_, _ = fmt.Sscanf(raw, "%d %d", &at, &seen)
+	}
+	if seen == generation && at != 0 || time.Since(time.Unix(0, at)) < consolidateMinInterval {
 		return
 	}
 	complete, err := s.memoryCompleter()
 	if err != nil {
 		return
 	}
-	raw, err := complete(ctx, rootprompt.MemoryConsolidationSystem(),
-		rootprompt.MemoryConsolidationUser(memory.PrepareConsolidationInput(candidates)))
+	retired, groups, err := cleanMemoryStore(ctx, store, complete, s.sessionID)
 	if err != nil {
-		s.logger.Warn("MEMORY", "consolidate_call_failed", "error", err.Error())
+		s.logger.Warn("MEMORY", "cleanup_failed", "error", err.Error())
 		return
 	}
-	ops, err := memory.ParseConsolidation(raw)
+	if generation, err = store.KnowledgeGeneration(ctx); err == nil {
+		err = store.SetMeta(ctx, last, fmt.Sprintf("%d %d", time.Now().UnixNano(), generation))
+	}
 	if err != nil {
-		s.logger.Warn("MEMORY", "consolidate_parse_failed", "error", err.Error())
-		return
+		s.logger.Warn("MEMORY", "cleanup_meta_failed", "error", err.Error())
 	}
-	applied, err := store.ApplyConsolidation(ctx, ops, s.sessionID)
-	if err != nil {
-		s.logger.Warn("MEMORY", "consolidate_apply_failed", "error", err.Error())
-		return
-	}
-	if err := store.SetMeta(ctx, "consolidate_last",
-		fmt.Sprintf("%d", time.Now().UnixNano())); err != nil {
-		s.logger.Warn("MEMORY", "consolidate_meta_failed", "error", err.Error())
-	}
-	s.logger.Info("MEMORY", "consolidate_done", "proposed", len(ops), "applied", applied)
+	s.logger.Info("MEMORY", "cleanup_done", "groups", groups, "retired", retired)
 }
 
-func (s *Session) shouldRunLLMConsolidation(ctx context.Context, store *memory.Store) bool {
-	raw, err := store.Meta(ctx, "consolidate_last")
-	if err == nil && raw != "" {
-		var last int64
-		if _, err := fmt.Sscanf(raw, "%d", &last); err == nil {
-			if time.Since(time.Unix(0, last)) < consolidateMinInterval {
-				return false
-			}
-		}
+func cleanMemoryStore(ctx context.Context, store *memory.Store, complete func(context.Context, string, string) (string, error), sessionID string) (retired, found int, err error) {
+	list, err := store.Catalog(ctx, "")
+	if err != nil || list.Empty() {
+		return 0, 0, err
 	}
-	return true
+	answer, err := complete(ctx, rootprompt.MemoryGroupsSystem(), rootprompt.MemoryGroupsUser(list.Memories()))
+	if err != nil {
+		return 0, 0, err
+	}
+	groups, err := list.Groups(answer)
+	if err != nil || len(groups) == 0 {
+		return 0, 0, err
+	}
+	rows, records := memory.CleanupInput(groups)
+	if answer, err = complete(ctx, rootprompt.MemoryRetireSystem(), rootprompt.MemoryRetireUser(rows)); err != nil {
+		return 0, len(groups), err
+	}
+	decisions, err := memory.ParseRetirements(answer)
+	if err != nil {
+		return 0, len(groups), err
+	}
+	retired, err = store.Retire(ctx, records, decisions, sessionID)
+	return retired, len(groups), err
 }
 
 // finishMemoryJobs stops optional provider work and joins workers before the

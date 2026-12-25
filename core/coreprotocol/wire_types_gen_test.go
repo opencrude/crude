@@ -776,7 +776,6 @@ var wireTypes = []any{
 	new(p26.LSPLanguage),
 	new(p26.LocalHistory),
 	new(p26.Memory),
-	new(p26.MemoryRanker),
 	new(p26.ModelEntry),
 	new(p26.ModelSwitchMode),
 	new(p26.Onboarding),

@@ -35,7 +35,7 @@ const memoryEvidenceItemSchema = `{"type":"object","properties":{` +
 	`"outcome":{"type":"string","enum":["succeeded","failed","unmeasured","cancelled"]}},` +
 	`"required":["kind","summary","outcome"]}`
 
-const memoryEvidenceSchema = `{"type":"array","maxItems":16,"description":"Origin-attributed references supporting the memory. kind=lesson requires a failed validation, an intervening succeeded verified_change and a later succeeded validation of the same command, all from completed earlier turns; kind and outcome must match what was recorded.","items":` + memoryEvidenceItemSchema + `}`
+const memoryEvidenceSchema = `{"type":"array","maxItems":16,"description":"Origin-attributed references supporting the memory. Optional: leave it out if you have no exact call to cite.","items":` + memoryEvidenceItemSchema + `}`
 
 const memoryFeedbackEvidenceSchema = `{"type":"array","minItems":1,"maxItems":16,"items":` + memoryEvidenceItemSchema + `}`
 

@@ -96,6 +96,25 @@ func CompleteTextWithMaxOutput(
 	return result.Content, nil
 }
 
+// CompleteOptionalText is CompleteTextWithMaxOutput for work beside an agent: one
+// attempt, which ends when an agent needs the connection.
+func CompleteOptionalText(
+	ctx context.Context, p *provider.Provider, model, system, user string, maxOutput int,
+) (string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	a := NewAgent(p, model, nil)
+	a.MaxOutputTokens = maxOutput
+	result, err := a.completeStreamWithOptions(ctx, []provider.ChatMessage{
+		provider.NewTextMessage("system", system),
+		provider.NewTextMessage("user", user),
+	}, nil, nil, nil, nil, nil, nil, nil, nil, completionRequestOptions{boundary: provider.YieldToServing(cancel), maxAttempts: 1})
+	if err != nil {
+		return "", err
+	}
+	return result.Content, nil
+}
+
 // CompleteTextStreaming is CompleteTextWithMaxOutput with each output token
 // delivered to emit as it arrives, for surfaces that show text being written.
 func CompleteTextStreaming(

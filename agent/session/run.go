@@ -19,7 +19,6 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/agent/docconv"
-	"crude/agent/memory"
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/safety"
@@ -851,9 +850,6 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			return
 		}
 		notifyAttachmentIssues(sender, o.ID, input.AttachmentIssues)
-	}
-	if humanTurn {
-		s.prevContextInjected.Store(true)
 	}
 	if !recoverStep(turnloop.RecoveryFailureStorage, func() error {
 		s.msgsMu.Lock()
@@ -2262,21 +2258,6 @@ func (s *Session) prepareInput(ctx context.Context, input provider.UserInput, cf
 			if currentPlan != "" {
 				parts = append(parts, currentPlan)
 			}
-		}
-		// Steering is new human input too: a correction or a stated fact
-		// recalls what the workspace already knows about it.
-		prior := ""
-		if origin == provider.OriginHumanSteering {
-			prior = precedingTask(retained, s.typedText)
-		}
-		query := memory.RecallQuery{Text: input.Text, ActivePaths: input.ActivePaths,
-			Exclude: shownMemories(retained), PriorTask: prior}
-		recalled, err := s.recallMemoryContext(ctx, query, origin == provider.OriginHuman && !s.prevContextInjected.Load())
-		if err != nil {
-			return result, inputPreparationError{err, "Crude could not read memory. Turn off Memory in Session Settings to continue without it."}
-		}
-		if recalled != "" {
-			parts = append(parts, recalled)
 		}
 	}
 	var runtimeParts []string

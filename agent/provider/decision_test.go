@@ -10,11 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"crude/internal/providersim"
 )
 
-func TestChatRankingYieldsToServingRequest(t *testing.T) {
+func TestOptionalRequestYieldsToServingRequest(t *testing.T) {
 	started := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Model string }
@@ -38,7 +36,12 @@ func TestChatRankingYieldsToServingRequest(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := p.ScoreChatRelevance(ctx, "test", "data", 1)
+		optional, stop := context.WithCancel(ctx)
+		defer stop()
+		c, err := p.Client(WithMaxAttempts(1), YieldToServing(stop))
+		if err == nil {
+			_, err = c.Complete(optional, &ChatRequest{Model: "rank", Messages: []ChatMessage{NewTextMessage("user", "data")}})
+		}
 		finished <- err
 	}()
 	select {
@@ -63,7 +66,7 @@ func TestDecisionsRespectAccountRetention(t *testing.T) {
 	p := FromPreset("openai-chat", "fixture", "https://unused.invalid")
 	p.Model = "rank"
 	p.SetProtocolSettings(&ProtocolSettings{ZeroDataRetention: true})
-	_, err := p.DecideRelevance(t.Context(), "state", []string{"q"})
+	_, err := p.Decide(t.Context(), "state", map[string]DecisionQuestion{"m0": {Type: "noul", Instructions: "q"}})
 	if err == nil || !strings.Contains(err.Error(), "retention") {
 		t.Fatalf("expected local refusal: %v", err)
 	}
@@ -103,76 +106,15 @@ func TestDecisionContract(t *testing.T) {
 			defer srv.Close()
 			p := FromPreset("openai-chat", "fixture", srv.URL+"/proxy/v1")
 			p.Model = "decision-model"
-			scores, err := p.DecideRelevance(context.Background(), "task", []string{"a?", "b?"})
+			answers, err := p.Decide(context.Background(), "task", map[string]DecisionQuestion{"m0": {Type: "noul", Instructions: "a?"}, "m1": {Type: "noul", Instructions: "b?"}})
+			scores := []float64{answers["m0"].Noul, answers["m1"].Noul}
 			if (err == nil) != tc.ok {
 				t.Fatal(scores, err)
 			}
-			if tc.ok && (len(scores) != 2 || scores[0] != .9 || (tc.name == "independent" && scores[1] != .8) || (tc.name == "refused" && scores[1] != 0)) {
+			if tc.ok && (scores[0] != .9 || (tc.name == "independent" && scores[1] != .8) || (tc.name == "refused" && scores[1] != 0)) {
 				t.Fatal(scores)
 			}
 		})
-	}
-}
-
-func TestExplicitChatRankerValidatesEveryScore(t *testing.T) {
-	for _, body := range []string{`{"m1":0,"m0":1}`, `{"m0":1}`, `{"m0":1,"m2":0}`, `{"m0":1,"m1":0,"m1":1}`, `{"m0":1,"m1":-1}`, `{"m0":1,"m1":"0"}`} {
-		t.Run(body, func(t *testing.T) {
-			srv := providersim.New(t)
-			srv.Respond(func(req providersim.Request) providersim.Turn {
-				if req.Path != "/v1/chat/completions" {
-					t.Error(req.Path)
-				}
-				if req.Model != "rank" || len(req.Tools) > 0 || len(req.System)+len(req.Messages) != 2 {
-					t.Error("invalid ranking request")
-					return providersim.HTTPError(providersim.InvalidRequest)
-				}
-				return providersim.Text(body).WithoutUsage()
-			})
-			p := FromPreset("openai-chat", "test", srv.BaseURL(providersim.Chat))
-			p.Model = "rank"
-			scores, err := p.ScoreChatRelevance(t.Context(), "rate", "data", 2)
-			if body == `{"m1":0,"m0":1}` {
-				if err != nil || len(scores) != 2 || scores[0] != 1 || scores[1] != 0 {
-					t.Fatal(scores, err)
-				}
-			} else if err == nil {
-				t.Fatal("accepted invalid response")
-			}
-		})
-	}
-}
-
-func TestChatRankingAdaptsToStatedLimitAndKeepsStrictScores(t *testing.T) {
-	var allowances []int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Limit int `json:"max_tokens"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Error(err)
-		}
-		allowances = append(allowances, req.Limit)
-		if req.Limit > 256 {
-			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprintf(w, `{"error":{"message":"max_tokens must be at most 256, got %d","param":"max_tokens"}}`, req.Limit)
-			return
-		}
-		fmt.Fprint(w, `{"choices":[{"finish_reason":"end_turn","message":{"role":"assistant","content":"`+"```json"+`\n{\"m0\":0.9,\"m1\":0.2}\n`+"```"+`"}}]}`)
-	}))
-	defer srv.Close()
-	p := FromPreset("openai-chat", "fixture", srv.URL)
-	p.Model = "rank"
-	for range 2 {
-		scores, err := p.ScoreChatRelevance(t.Context(), "test", "data", 2)
-		if err != nil || len(scores) != 2 || scores[0] != .9 || scores[1] != .2 {
-			t.Fatalf("scores %v, error %v, allowances %v", scores, err, allowances)
-		}
-	}
-	if len(allowances) != 3 || allowances[0] <= 384 || allowances[1] != allowances[2] || allowances[1] > 256 {
-		t.Fatal(allowances)
-	}
-	if LearnedRequestLimits("errand", p, p.Model).Output != 0 {
-		t.Fatal("optional ranking changed the serving agent's allowance")
 	}
 }
 

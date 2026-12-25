@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"crude/agent/memory"
@@ -12,12 +13,12 @@ import (
 )
 
 const (
-	// standingBudgetTokens is the room of the standing memories. It is not part
-	// of the recall budget, which belongs to the subject of the task.
-	standingBudgetTokens = 1500
-	standingLockName     = "standing"
-	standingLockTTL      = 5 * time.Minute
-	standingTimeout      = 90 * time.Second
+	// pinnedBudgetTokens is the room of the pinned memories. It is not part of
+	// the recall budget, which belongs to the subject of the task.
+	pinnedBudgetTokens = 1500
+	standingLockName   = "standing"
+	standingLockTTL    = 5 * time.Minute
+	standingTimeout    = 90 * time.Second
 )
 
 // standingMemoryNotices gives a run how the user wants every task done, before
@@ -59,7 +60,7 @@ func (s *Session) standingMemory(ctx context.Context, active []provider.ChatMess
 		return "", nil
 	}
 	defer done()
-	records, err := store.Standing(ctx)
+	records, err := s.givenMemories(ctx, store)
 	if err != nil || len(records) == 0 {
 		return "", err
 	}
@@ -70,7 +71,6 @@ func (s *Session) standingMemory(ctx context.Context, active []provider.ChatMess
 		shown[ref.ID] = true
 	}
 	records = slices.DeleteFunc(records, func(r memory.ScoredRecord) bool { return shown[r.ID] })
-	records = fitRecall(records, memory.MaxStanding, standingBudgetTokens)
 	if len(records) == 0 {
 		return "", nil
 	}
@@ -80,7 +80,16 @@ func (s *Session) standingMemory(ctx context.Context, active []provider.ChatMess
 		}
 		return "", err
 	}
-	return rootprompt.StandingMemory(recalledRecords(records)), nil
+	var rules []rootprompt.StandingRule
+	var pinned []memory.ScoredRecord
+	for _, r := range records {
+		if r.Rule == "" {
+			pinned = append(pinned, r)
+			continue
+		}
+		rules = append(rules, rootprompt.StandingRule{ID: r.ID, Revision: r.Revision, Text: r.Rule})
+	}
+	return strings.TrimSpace(rootprompt.StandingMemory(rules) + "\n\n" + recallBlock(fitRecall(pinned, len(pinned), pinnedBudgetTokens))), nil
 }
 
 // chooseStandingMemories asks the curator which memories every session needs,

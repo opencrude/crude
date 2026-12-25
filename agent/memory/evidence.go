@@ -16,8 +16,8 @@ import (
 const (
 	MaxEvidence             = 16
 	MaxEvidenceSummaryBytes = 1024
-	MaxObservationsPerTurn  = 24
-	MaxObservationBytes     = 24 << 10
+	MaxObservationsPerTurn  = 40
+	MaxObservationBytes     = 32 << 10
 	MaxFeedbackItems        = 32
 )
 
@@ -83,29 +83,14 @@ func validateEvidence(evidence []Evidence) error {
 	return nil
 }
 
-func SupportsLesson(evidence []Evidence) bool {
-	for _, validation := range evidence {
-		if validation.Kind != EvidenceValidation || validation.Outcome != OutcomeSucceeded || validation.ToolCallID == "" {
-			continue
-		}
-		for _, failure := range evidence {
-			if failure.SessionID == validation.SessionID && failure.Outcome == OutcomeFailed &&
-				failure.ToolCallID != "" && failure.ToolCallID != validation.ToolCallID &&
-				(failure.Kind == EvidenceTool || failure.Kind == EvidenceValidation) {
-				for _, change := range evidence {
-					if change.SessionID == validation.SessionID && change.Kind == EvidenceChange && change.Outcome == OutcomeSucceeded && change.ToolCallID != "" {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
-}
-
 func supportsKnowledge(kind string, evidence []Evidence) bool {
 	if kind == KindLesson {
-		return SupportsLesson(evidence)
+		var failed, worked bool
+		for _, item := range evidence {
+			failed = failed || item.Kind != EvidenceUser && item.Outcome == OutcomeFailed
+			worked = worked || provesWork(item)
+		}
+		return failed && worked
 	}
 	for _, item := range evidence {
 		if item.Kind == EvidenceUser {
@@ -185,32 +170,41 @@ func evidenceOrigin(item Evidence) string {
 	return "message_id=" + item.MessageID
 }
 
+// provesWork: a run that succeeded. An edit alone does not show that it helped.
+func provesWork(item Evidence) bool {
+	return (item.Kind == EvidenceTool || item.Kind == EvidenceValidation) && item.Outcome == OutcomeSucceeded
+}
+
+// supportedLessonObservations reports that something failed and something worked
+// after it. A command that needs a flag teaches as much as a repaired test.
 func supportedLessonObservations(observations []evidenceObservation) bool {
-	before := func(first, second evidenceObservation) bool {
-		// Siblings in a parallel tool result are not sequential evidence.
-		if first.MessageID != "" && first.MessageID == second.MessageID {
-			return false
-		}
-		return first.Turn < second.Turn || (first.Turn == second.Turn && first.Position < second.Position)
-	}
 	for _, failure := range observations {
-		if failure.Kind != EvidenceValidation || failure.Outcome != OutcomeFailed || failure.Method == "" {
+		if failure.Kind == EvidenceUser || failure.Outcome != OutcomeFailed {
 			continue
 		}
-		for _, validation := range observations {
-			if validation.Kind != EvidenceValidation || validation.Outcome != OutcomeSucceeded ||
-				validation.SessionID != failure.SessionID || validation.Method != failure.Method || validation.Conditions != failure.Conditions || !before(failure, validation) {
-				continue
-			}
-			for _, change := range observations {
-				if change.Kind == EvidenceChange && change.Outcome == OutcomeSucceeded && change.SessionID == failure.SessionID &&
-					before(failure, change) && before(change, validation) {
-					return true
-				}
+		for _, success := range observations {
+			// Siblings in a parallel tool result are not sequential evidence.
+			sibling := failure.MessageID != "" && failure.MessageID == success.MessageID
+			later := failure.Turn < success.Turn || failure.Turn == success.Turn && failure.Position < success.Position
+			if provesWork(success.Evidence) && success.SessionID == failure.SessionID && later && !sibling {
+				return true
 			}
 		}
 	}
 	return false
+}
+
+// UsableEvidence leaves out the references that cannot be stored. A record
+// without them is still worth more than a refused one.
+func UsableEvidence(evidence []Evidence) (kept []Evidence, dropped int) {
+	for _, item := range evidence {
+		if len(kept) == MaxEvidence || validateEvidence([]Evidence{item}) != nil {
+			dropped++
+			continue
+		}
+		kept = append(kept, item)
+	}
+	return kept, dropped
 }
 
 // SanitizeObservations redacts and bounds one turn's observations and keeps
@@ -236,12 +230,11 @@ func SanitizeObservations(observations []Observation) []Observation {
 }
 
 // SelectObservations keeps at most count observations within bytes of JSON
-// and returns them in their original order. When not all fit, it chooses by
-// what the observation can prove, then the newest first, as Codex's memory
-// extraction selects rollout evidence: human statements; validations and
-// failed or cancelled attempts; changes; then other tool results. A long
-// turn's outcome (its last checks, commit and push) therefore survives, where
-// keeping the first observations kept only its early exploration.
+// and returns them in their original order. When not all fit, it takes what
+// teaches most, the newest first: human statements; attempts that failed, with
+// what worked after them and the change between; other changes; then the rest. A
+// long turn's outcome and each repaired failure survive, where keeping the first
+// observations kept only its early exploration.
 func SelectObservations(observations []Observation, count, bytes int) []Observation {
 	sizes := make([]int, len(observations))
 	total := 0
@@ -259,14 +252,32 @@ func SelectObservations(observations []Observation, count, bytes int) []Observat
 	}
 	keep := make([]bool, len(observations))
 	kept, spent := 0, 0
-	for tier := range 4 {
-		for index := len(observations) - 1; index >= 0 && kept < count; index-- {
-			if keep[index] || sizes[index] < 0 || observationTier(observations[index]) != tier || spent+sizes[index] > bytes {
-				continue
-			}
+	take := func(index int) {
+		if index >= 0 && kept < count && !keep[index] && sizes[index] >= 0 && spent+sizes[index] <= bytes {
 			keep[index], kept, spent = true, kept+1, spent+sizes[index]
 		}
 	}
+	each := func(want func(int) bool) {
+		for index := range slices.Backward(observations) {
+			if want(index) {
+				take(index)
+			}
+		}
+	}
+	each(func(i int) bool { return observations[i].Kind == EvidenceUser })
+	repairs := repairedFailures(observations)
+	for index := range slices.Backward(observations) {
+		if repair, ok := repairs[index]; ok {
+			for _, part := range []int{index, repair.success, repair.change} {
+				take(part)
+			}
+		}
+	}
+	each(func(i int) bool {
+		return observations[i].Kind == EvidenceValidation || observations[i].Outcome == OutcomeFailed || observations[i].Outcome == OutcomeCancelled
+	})
+	each(func(i int) bool { return observations[i].Kind == EvidenceChange })
+	each(func(int) bool { return true })
 	selected := make([]Observation, 0, kept)
 	for index, observation := range observations {
 		if keep[index] {
@@ -276,19 +287,42 @@ func SelectObservations(observations []Observation, count, bytes int) []Observat
 	return selected
 }
 
-// observationTier orders observations by what they can prove: what the human
-// said, measured outcomes, changes, then everything else.
-func observationTier(observation Observation) int {
-	switch {
-	case observation.Kind == EvidenceUser:
-		return 0
-	case observation.Kind == EvidenceValidation || observation.Outcome == OutcomeFailed || observation.Outcome == OutcomeCancelled:
-		return 1
-	case observation.Kind == EvidenceChange:
-		return 2
-	default:
-		return 3
+type repair struct{ change, success int } // change is -1 without one
+
+// repairedFailures finds, for each failed attempt, the first later attempt at the
+// same work that succeeded, and the last change before it.
+func repairedFailures(observations []Observation) map[int]repair {
+	words := make([]map[string]struct{}, len(observations))
+	method := func(i int) map[string]struct{} {
+		if words[i] == nil {
+			words[i] = tokenSet(observations[i].Method)
+		}
+		return words[i]
 	}
+	found := make(map[int]repair)
+	for i, failure := range observations {
+		if failure.Outcome != OutcomeFailed || failure.Kind == EvidenceUser || failure.Method == "" {
+			continue
+		}
+		change := -1
+		for j := i + 1; j < len(observations); j++ {
+			next := observations[j]
+			if next.Outcome != OutcomeSucceeded || next.MessageID != "" && next.MessageID == failure.MessageID {
+				continue
+			}
+			if next.Kind == EvidenceChange {
+				change = j
+			}
+			if !provesWork(next.Evidence) {
+				continue
+			}
+			if smaller := min(len(method(i)), len(method(j))); smaller > 0 && 2*overlapCount(method(i), method(j)) > smaller {
+				found[i] = repair{change: change, success: j}
+				break
+			}
+		}
+	}
+	return found
 }
 
 func episodeForObservation(situation string, observation Observation) Episode {

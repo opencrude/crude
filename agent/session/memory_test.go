@@ -30,7 +30,7 @@ func newTestMemoryStore(t *testing.T) *memory.Store {
 	return store
 }
 
-func TestMemoryToolsAndAutomaticRecall(t *testing.T) {
+func TestRememberToolSavesTheRecord(t *testing.T) {
 	store := newTestMemoryStore(t)
 	s := &Session{sessionID: "session-1", memoryStore: store}
 	result, handled, err := s.executeMemoryTool(context.Background(), "remember", map[string]any{
@@ -53,24 +53,14 @@ func TestMemoryToolsAndAutomaticRecall(t *testing.T) {
 		t.Fatalf("scope paths = %+v", saved[0].ScopePaths)
 	}
 
-	contextText, err := s.recallMemoryContext(context.Background(), memory.RecallQuery{Text: "testing convention"}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if contextText == "" || !containsAll(contextText, "<workspace_memory>", "Use race tests before handoff.") {
-		t.Fatalf("memory context = %q", contextText)
-	}
-
-	got, err := store.Get(context.Background(), saved[0].ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if got.UseCount != 0 || got.LastUsedAt != 0 || got.UpdatedAt != saved[0].UpdatedAt {
-		t.Fatalf("injection reinforced exposure: %+v", got)
-	}
-	exposures, err := store.ExposuresForMemory(context.Background(), got.ID, 10)
-	if err != nil || len(exposures) != 1 {
-		t.Fatalf("injection exposure was not recorded: %+v %v", exposures, err)
+	// The form of a reference is no reason to lose what an agent learned: one in
+	// six calls was refused for it.
+	result, _, err = s.executeMemoryTool(context.Background(), "remember", map[string]any{
+		"title": "Source the script first", "content": "Tests need scripts/libghostty_env.sh.", "kind": "lesson",
+		"evidence": []any{map[string]any{"kind": "tool_result", "summary": "the build failed"}},
+	})
+	if err != nil || !strings.Contains(result.Content, "remembered") || !strings.Contains(result.Content, "without 1 evidence") {
+		t.Fatalf("a lesson was refused: %+v %v", result, err)
 	}
 }
 
@@ -160,21 +150,6 @@ func TestSearchHistoryTool(t *testing.T) {
 	}
 	if !containsAll(result.Content, "session-1", "VisibleWidth") {
 		t.Fatalf("search_history result = %q", result.Content)
-	}
-}
-
-func TestMemoryDisabledSettings(t *testing.T) {
-	store := newTestMemoryStore(t)
-	s := &Session{sessionID: "session-1", memoryStore: store}
-	s.cfg = &Config{}
-	s.cfg.Memory.AutoRecall = "off"
-	if _, err := store.Remember(context.Background(), memory.Record{
-		Kind: "fact", Title: "Hidden", Content: "Should not inject.",
-	}); err != nil {
-		t.Fatalf("Remember: %v", err)
-	}
-	if got, err := s.recallMemoryContext(context.Background(), memory.RecallQuery{Text: "hidden"}, false); err != nil || got != "" {
-		t.Fatalf("recall disabled but injected: %q error=%v", got, err)
 	}
 }
 

@@ -23,7 +23,6 @@ import (
 	"crude/types/control"
 	"crude/types/inspect"
 	"crude/types/usertext"
-	"crude/workspace"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -66,12 +65,7 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 	}
 	q.Page.View = ""
 	journal, dir := a.ws.Collaboration, a.ws.WorkspaceDir
-	private := make(map[string]bool)
-	for id, s := range a.ws.SessionsByID {
-		if s.Incognito {
-			private[id] = true
-		}
-	}
+	private := a.incognitoSessions()
 	key := semanticInspectionOwner(owner, in) + "/checkout:" + in.Target.ExecutionID
 	return func(ctx context.Context) control.Result {
 		root, err := a.controlDomainRoot(ctx, in)
@@ -92,8 +86,8 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 				if err != nil {
 					return inspect.Observation{}, err
 				}
-				if id, hidden := workspace.IncognitoSession(ctx, path); hidden || private[id] {
-					return inspect.Observation{}, usertext.InputError("This session is Incognito. Only its own agent can read it.")
+				if private.hidesFile(ctx, path) {
+					return inspect.Observation{}, errIncognitoChat
 				}
 				return q.read(ctx, path, map[string]any{"path": path})
 			}

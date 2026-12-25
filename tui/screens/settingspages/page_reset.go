@@ -54,7 +54,7 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		// The Git panel owns the repositories that a workspace leaves out.
 		return pageOwnership{include: [][]string{{"git"}, {"ui", "skip_lfs_track_confirmation"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}}, exclude: [][]string{{"git", "excluded"}}}, true
 	case catMemory:
-		return pageOwnership{include: [][]string{{"memory"}}, exclude: [][]string{{"memory", "memory_category"}, {"memory", "ranker"}}}, true
+		return pageOwnership{include: [][]string{{"memory"}}, exclude: [][]string{{"memory", "memory_category"}}}, true
 	case catSafety:
 		return pageOwnership{include: [][]string{{"safety"}}, exclude: [][]string{{"safety", "auto_permission"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}}}, true
 	case catAutoReviewPolicy:
@@ -72,7 +72,7 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		if scope != setting.ScopeWorkspace {
 			return pageOwnership{}, false
 		}
-		include := append([][]string{{"agents"}, {"memory", "memory_category"}, {"memory", "ranker"}}, autoReviewIdentity...)
+		include := append([][]string{{"agents"}, {"memory", "memory_category"}}, autoReviewIdentity...)
 		return pageOwnership{include: include}, true
 	}
 	return pageOwnership{}, false

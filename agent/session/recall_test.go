@@ -1,8 +1,11 @@
 package session
 
 import (
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"crude/agent/memory"
 	"crude/agent/provider"
@@ -45,7 +48,7 @@ func TestMemoryLearnsScopedPatchAcrossExtractionWindows(t *testing.T) {
 	s := &Session{sessionID: id, memoryStore: store, cfg: modelAttributionConfig(server.BaseURL(providersim.Chat), "curator")}
 	s.runExtraction(ctx, id, false)
 	s.finishMemoryJobs()
-	hits, err := store.Recall(ctx, memory.RecallQuery{Text: "Parser retry", Automatic: true})
+	hits, err := store.Recall(ctx, memory.RecallQuery{Text: "Parser retry"})
 	if err != nil || len(hits) != 1 || hits[0].Kind != memory.KindLesson || len(hits[0].Evidence) != 3 {
 		t.Fatalf("no reusable lesson: %v %v", hits, err)
 	}
@@ -59,130 +62,35 @@ func TestMemoryParallelOutcomesAndCallIdentity(t *testing.T) {
 		{Role: "tool", ToolCallID: "one", ToolOutcome: &toolresult.Outcome{State: toolresult.Uncertain}},
 	}
 	got := observationsFromMessages("batch", 1, msgs)
-	if len(got) != 3 || got[0].Kind != memory.EvidenceValidation || got[0].Outcome != memory.OutcomeSucceeded ||
+	if len(got) != 3 || got[0].Kind != memory.EvidenceTool || got[0].Outcome != memory.OutcomeSucceeded ||
 		got[0].ToolCallID == got[1].ToolCallID || got[1].Outcome == memory.OutcomeSucceeded || got[2].Outcome == memory.OutcomeSucceeded {
 		t.Fatalf("unreliable batch observations: %+v", got)
 	}
 }
 
-func TestMemoryValidationNeedsAMeasuredRun(t *testing.T) {
-	for _, payload := range []string{
-		`{"exit_code":0,"uncertain":true,"output_descriptor":{"status":"completed"},"output":"1 passed"}`,
-		`{"exit_code":0,"timed_out":true,"output_descriptor":{"status":"completed"},"output":"1 passed"}`,
-		`{"exit_code":0,"output_descriptor":{"status":"completed"},"output":"0 passed, 1 skipped"}`,
-		`{"exit_code":0,"output_descriptor":{"status":"completed"},"output":"0 tests passed"}`,
+// Agents write "go test ./x 2>&1 | tail", whose exit code is that of tail. In
+// 674 real turns nothing was learned from a repaired failure, because such a run
+// counted as a success or as no test at all.
+func TestCommandOutcomeFollowsItsOutput(t *testing.T) {
+	for output, want := range map[string]string{
+		`ok  \tcrude/x\t0.1s`: memory.OutcomeSucceeded,
+		`--- FAIL: TestX (0.0s)\n    x_test.go:3: got 1\nFAIL\nFAIL\tcrude/x\t0.1s`: memory.OutcomeFailed,
+		`panic: runtime error: index out of range`:                                  memory.OutcomeFailed,
+		`Traceback (most recent call last):\n  File \"a.py\"`:                       memory.OutcomeFailed,
+		`===== 2 failed, 3 passed in 0.1s =====`:                                    memory.OutcomeFailed,
+		`the word FAIL in a sentence, and no error`:                                 memory.OutcomeSucceeded,
 	} {
-		call := provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command", Arguments: `{"command":"pytest"}`}}
+		call := provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command", Arguments: `{"command":"cd x && go test ./... 2>&1 | tail -20"}`}}
+		payload := `{"command":"cd x && go test ./... 2>&1 | tail -20","exit_code":0,"output_descriptor":{"status":"completed"},"output":"` + output + `"}`
 		o := toolObservation("s", 1, call, provider.ChatMessage{ToolCallID: "test", Content: provider.TextContent(payload)})
-		if o.Outcome == memory.OutcomeSucceeded {
-			t.Errorf("accepted as proof: %s", payload)
+		if o.Outcome != want {
+			t.Errorf("%s: %s, want %s", output, o.Outcome, want)
 		}
 	}
-	if !memoryValidationObserved("pytest", "10 passed, 1 skipped") {
-		t.Fatal("lost a valid ten-test run")
-	}
-}
-
-func TestRecallAcrossHumanAdmissions(t *testing.T) {
-	j := newEpochJourneyWith(t, func(cfg *Config) {
-		cfg.Memory.AutoExtract, cfg.Memory.Consolidation = "off", "off"
-	})
-	store := newTestMemoryStore(t)
-	j.SetMemoryStore(store)
-	const advice = "Read exposures from the ledger database."
-	r, err := store.Remember(t.Context(), memory.Record{Title: "Memory exposure audit", Content: advice,
-		AppliesWhen: "Auditing which memories were loaded."})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SaveSessionSummary(t.Context(), memory.SessionSummary{SessionID: "older", Title: "Graphics drivers", Summary: "Adjusted the GPU."}); err != nil {
-		t.Fatal(err)
-	}
-	for round, text := range []string{"Which memories were loaded during the memory audit?", "Repeat the memory exposure audit.", "Audit memory exposures after the correction."} {
-		if round == 2 {
-			_, err := store.Update(t.Context(), r.ID, memory.Record{Revision: r.Revision, Content: "Use the corrected database."}, memory.ActorUser, "correction")
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		intent, err := j.PrepareInputAdmission(j.owner.ID, provider.PlainInput(text), uint64(round+1))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result := j.CommitInputAdmission(t.Context(), intent); !result.Accepted() {
-			t.Fatal(result)
-		}
-		call := j.next(t)
-		var wire string
-		for _, m := range call.Messages {
-			wire += m.ContentString()
-		}
-		j.finish(t, call, "Done.")
-		if strings.Count(wire, advice) != 1 || strings.Contains(wire, "Adjusted the GPU.") || strings.Contains(wire, "Use the corrected database.") != (round == 2) {
-			t.Errorf("turn %d: copies=%d unrelated history=%t new revision=%t", round+1, strings.Count(wire, advice), strings.Contains(wire, "Adjusted the GPU."), strings.Contains(wire, "Use the corrected database."))
-		}
-	}
-}
-
-func TestSteeringNeedsNewRelevantEvidence(t *testing.T) {
-	store := newTestMemoryStore(t)
-	s := &Session{sessionID: "steering", memoryStore: store}
-	for _, rec := range []memory.Record{
-		{Title: "Pairing countdown", Content: "Show a live countdown while the remote connection is available.", Importance: 100},
-		{Title: "Billing export dialect", Content: "Start the invoice with a BOM.", AppliesWhen: "Billing CSV exports."},
-		{Title: "Map export dialect", Content: "Use geographic coordinates.", AppliesWhen: "Map CSV exports."},
-	} {
-		if _, err := store.Remember(t.Context(), rec); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cfg := modelAttributionConfig("http://localhost", "chat")
-	for _, msg := range []string{"please continue", "I want live feedback for caret movement", "also handle the CSV export"} {
-		input := provider.PlainInput(msg)
-		input.Origin, input.InternalID = provider.OriginHumanSteering, "steering"
-		prepared, err := s.prepareInput(t.Context(), input, cfg, nil, provider.NewTextMessage("user", "Repair the billing invoice."))
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := prepared.Enrichment[len(prepared.Enrichment)-1].ContentString()
-		if strings.Contains(got, "countdown") || strings.Contains(got, "geographic") || strings.Contains(got, "BOM") != strings.Contains(msg, "CSV") {
-			t.Errorf("steering %q: %s", msg, got)
-		}
-	}
-}
-
-func TestRankingRetainsDiscoveryWithoutCrossingSteering(t *testing.T) {
-	batch := func(id, path, result string) []provider.ChatMessage {
-		return []provider.ChatMessage{
-			{Role: "assistant", InternalID: id, ToolCalls: []provider.ToolCall{{ID: id, Function: provider.FunctionCall{Name: "read_file", Arguments: `{"path":"` + path + `"}`}}}},
-			{Role: "tool", ToolCallID: id, Content: provider.TextContent(result)}}
-	}
-	active := append([]provider.ChatMessage{provider.NewTextMessage("user", "Audit billing")}, batch("a", "first", "unrelated file")...)
-	active = append(active, provider.ChatMessage{Role: "user", Origin: provider.OriginHumanSteering, DisplayContent: "Instead trace the webhook.", Content: provider.TextContent("delivery wrapper")})
-	active = append(active, batch("b", "manifest", "Webhooks are owned by the resolver")...)
-	active = append(active, batch("c", "config", "Only test pending events")...)
-	last := batch("d", "trace", "no data")
-	state, _ := actionRankingState(append(active, last...), last, ".", humanText)
-	got := strings.Join(state.Actions, " ")
-	if len(state.Actions) != 3 || !strings.Contains(got, "resolver") || strings.Contains(got, "unrelated") || state.PriorTask != "Audit billing" || state.Task != "Instead trace the webhook." {
-		t.Fatal(state)
-	}
-}
-
-func TestRecallDoesNotRepeatItsSourceSummary(t *testing.T) {
-	store := newTestMemoryStore(t)
-	ctx := t.Context()
-	const topic = "Ledger reconciliation"
-	if _, err := store.Remember(ctx, memory.Record{Title: topic, Content: "Apply newest version per order.", SourceSessionID: "prior"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SaveSessionSummary(ctx, memory.SessionSummary{SessionID: "prior", Title: topic, Summary: "Earlier reconciliation results", Outcome: "in-progress"}); err != nil {
-		t.Fatal(err)
-	}
-	s := &Session{sessionID: "new", memoryStore: store}
-	block, err := s.recallMemoryContext(ctx, memory.RecallQuery{Text: topic}, true)
-	if err != nil || !strings.Contains(block, "Apply newest") || strings.Contains(block, "previous_workspace_sessions") {
-		t.Fatal(block, err)
+	uncertain := `{"exit_code":0,"uncertain":true,"output_descriptor":{"status":"completed"},"output":"1 passed"}`
+	call := provider.ToolCall{Function: provider.FunctionCall{Name: "execute_command", Arguments: `{"command":"pytest"}`}}
+	if o := toolObservation("s", 1, call, provider.ChatMessage{ToolCallID: "test", Content: provider.TextContent(uncertain)}); o.Outcome != memory.OutcomeUnmeasured {
+		t.Errorf("an uncertain run counts as %s", o.Outcome)
 	}
 }
 
@@ -219,10 +127,13 @@ func TestMemoryCorrectionReachesNextSessionWithoutReinforcingOldAdvice(t *testin
 	if err != nil || len(feedback) != 1 || feedback[0].Revision != old.Revision || len(feedback[0].Evidence) != 1 || feedback[0].Evidence[0].Summary != correction {
 		t.Fatalf("missing source-grounded correction: %+v %v", feedback, err)
 	}
-	next := &Session{sessionID: "next", memoryStore: store}
-	block, err := next.recallMemoryContext(ctx, memory.RecallQuery{Text: title}, true)
-	if err != nil || strings.Contains(block, old.Content) || !strings.Contains(block, "5 canary replicas") {
-		t.Fatalf("expected only the new rule: %q, %v", block, err)
+	list, err := store.Catalog(ctx, "next")
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, _, err := list.Chosen("[0, 1]")
+	if err != nil || len(records) != 1 || !strings.Contains(records[0].Content, "5 canary replicas") {
+		t.Fatalf("expected only the new rule: %+v, %v", records, err)
 	}
 }
 
@@ -232,5 +143,62 @@ func TestRecallBudgetIncludesEscapedContent(t *testing.T) {
 	got := fitRecall([]memory.ScoredRecord{large, small}, 1, 120)
 	if len(got) != 1 || got[0].ID != "small" || memory.EstimateTokens(recallBlock(got)) > 120 {
 		t.Fatalf("bad recall budget: %v", got)
+	}
+}
+
+// A correction in the last turn before a break was learned only two turns later,
+// or not before the first request of the next session.
+func TestLearnsWhenTheUserIsQuiet(t *testing.T) {
+	delay := extractIdleDelay
+	extractIdleDelay = 150 * time.Millisecond
+	t.Cleanup(func() { extractIdleDelay = delay })
+	store := newTestMemoryStore(t)
+	var asked atomic.Int32
+	var earlier atomic.Bool
+	index := 0
+	server := memoryExtractionServer(t, memory.ExtractionResult{Memories: []memory.ExtractedMemory{
+		{Kind: memory.KindPreference, Title: "Blue buttons", Content: "Buttons are blue.", Evidence: []int{index}}}}, func(input string) {
+		if !strings.Contains(input, "NEW TURNS:") {
+			return // the choice of standing rules
+		}
+		asked.Add(1)
+		earlier.Store(strings.Contains(input, "EARLIER TURNS (processed") && strings.Contains(input, "The invoice rounding is broken"))
+	})
+	s := &Session{sessionID: "quiet", memoryStore: store, logger: nil, cfg: modelAttributionConfig(server.BaseURL(providersim.Chat), "curator")}
+	say := func(turn int, text, report string) {
+		t.Helper()
+		human := provider.NewTextMessage("user", text)
+		human.InternalID = fmt.Sprint("human-", turn)
+		if err := s.afterTurnMemory(turn, []provider.ChatMessage{human}, report); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settled := func(turn int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for s.extractWatermark(t.Context(), store, s.sessionID) != turn {
+			if time.Now().After(deadline) {
+				t.Fatalf("turn %d was not learned from", turn)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	say(1, "Look at the invoice.", "The invoice rounding is broken, I left it.")
+	say(2, "Make the buttons blue.", "Done.") // before the user was quiet
+	settled(2)
+	if asked.Load() != 1 || earlier.Load() {
+		t.Fatalf("%d requests for two turns in a row, want one", asked.Load())
+	}
+	say(3, "why did you leave the invoice rounding", "Fixed.")
+	settled(3)
+	if !earlier.Load() {
+		t.Fatal("the curator cannot see what the user complains about")
+	}
+	s.finishMemoryJobs()
+	say4 := s.memoryJobs.latestTurn.Load()
+	time.AfterFunc(0, func() { s.startExtraction(int(say4)) }) // a late timer of a closed session
+	time.Sleep(50 * time.Millisecond)
+	if asked.Load() != 2 {
+		t.Fatal("a closed session asked the curator")
 	}
 }

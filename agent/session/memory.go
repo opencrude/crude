@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -192,49 +191,6 @@ func (s *Session) touchedFilesSnapshot() []string {
 	return out
 }
 
-// recallMemoryContext builds the auto-injected system prompt block: scored
-// recall over what the human just wrote plus IDE context, packed under the
-// recall token budget. Revisions already in context are not sent again.
-// Exposure is logged without reinforcing knowledge.
-func (s *Session) recallMemoryContext(ctx context.Context, request memory.RecallQuery, history bool) (string, error) {
-	store := s.MemoryStore()
-	if store == nil {
-		return "", nil
-	}
-	settings := s.memorySettings()
-	if !settings.AutoRecallEnabled() {
-		return "", nil
-	}
-	ctx, done, ok := s.memoryJobs.operation(ctx)
-	if !ok {
-		return "", nil
-	}
-	defer done()
-	limit, budget := settings.RecallLimitOrDefault(defaultRecallLimit), settings.RecallBudgetOrDefault(defaultRecallBudgetTokens)
-	request.Automatic = true
-	request.Limit = 50
-	records, err := store.Recall(ctx, request)
-	if err != nil {
-		return "", fmt.Errorf("recall workspace memory: %w", err)
-	}
-	records = fitRecall(records, limit, budget)
-	var previous string
-	if history {
-		previous, err = previousSessionContext(ctx, store, s.sessionID, request.Text, records, budget-memory.EstimateTokens(recallBlock(records)))
-		if err != nil {
-			return "", err
-		}
-	}
-	if len(records) == 0 {
-		return previous, nil
-	}
-	block, err := projectRecall(ctx, store, records, s.sessionID, "automatic")
-	if err == nil && previous != "" {
-		block = strings.TrimSpace(block + "\n\n" + previous)
-	}
-	return block, err
-}
-
 // Measure the escaped projection, not evidence that is never sent. A large
 // first candidate must not prevent a smaller, qualifying one from fitting.
 func fitRecall(records []memory.ScoredRecord, limit, budget int) []memory.ScoredRecord {
@@ -284,42 +240,6 @@ func recalledRecords(records []memory.ScoredRecord) []rootprompt.WorkspaceMemory
 			Content: record.Content, Pinned: record.Pinned})
 	}
 	return projection
-}
-
-// previousSessionContext builds the continuity block injected on the first
-// turn of a session. A completed summary must not compete with current knowledge.
-func previousSessionContext(ctx context.Context, store *memory.Store, sessionID, query string, records []memory.ScoredRecord, budget int) (string, error) {
-	if budget <= 0 {
-		return "", nil
-	}
-	summaries, err := store.RelatedSummaries(ctx, sessionID, query)
-	if err != nil {
-		return "", fmt.Errorf("load previous session summaries: %w", err)
-	}
-	if len(summaries) == 0 {
-		return "", nil
-	}
-	projection := make([]rootprompt.PreviousSession, 0, len(summaries))
-	for _, summary := range summaries {
-		unfinished := summary.Outcome == "in-progress" || summary.Outcome == "blocked"
-		covered := slices.ContainsFunc(records, func(r memory.ScoredRecord) bool { return r.SourceSessionID == summary.SessionID })
-		if covered || len(records) > 0 && !unfinished {
-			continue
-		}
-		title := summary.Title
-		if title == "" {
-			title = "Session " + summary.SessionID
-		}
-		next := append(projection, rootprompt.PreviousSession{ID: summary.SessionID, Title: title, Age: formatAge(summary.UpdatedAt),
-			Summary: summary.Summary, Outcome: summary.Outcome, KeyFiles: append([]string(nil), summary.KeyFiles...)})
-		if memory.EstimateTokens(rootprompt.PreviousSessions(next)) <= budget {
-			projection = next
-		}
-		if len(projection) == 2 {
-			break
-		}
-	}
-	return rootprompt.PreviousSessions(projection), nil
 }
 
 func formatAge(unixNano int64) string {
@@ -375,6 +295,7 @@ func (s *Session) executeMemoryTool(
 		if err != nil {
 			return tools.ToolResult{}, true, err
 		}
+		evidence, dropped := memory.UsableEvidence(evidence)
 		record, err := store.Remember(ctx, memory.Record{
 			Kind:            getStrParam(params, "kind"),
 			Title:           getStrParam(params, "title"),
@@ -391,10 +312,14 @@ func (s *Session) executeMemoryTool(
 		if err != nil {
 			return tools.ToolResult{}, true, err
 		}
-		data, err := json.Marshal(map[string]any{
+		result := map[string]any{
 			"id": record.ID, "revision": record.Revision, "kind": record.Kind, "title": record.Title,
 			"status": "remembered",
-		})
+		}
+		if dropped > 0 {
+			result["note"] = fmt.Sprintf("Saved without %d evidence references that name no call or message, or no outcome.", dropped)
+		}
+		data, err := json.Marshal(result)
 		return tools.ToolResult{Content: string(data)}, true, err
 
 	case "recall_memory":
@@ -458,6 +383,7 @@ func (s *Session) executeMemoryTool(
 		if err != nil {
 			return tools.ToolResult{}, true, err
 		}
+		evidence, _ = memory.UsableEvidence(evidence)
 		existing, err := store.Get(ctx, id)
 		if err != nil {
 			return tools.ToolResult{}, true, err

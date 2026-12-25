@@ -181,20 +181,6 @@ func TestMemoryIntegrationToolsEnforceVersionsAndFeedback(t *testing.T) {
 	}
 }
 
-func TestMemoryValidationDoesNotTreatNoTestsOrMaskedFailureAsSuccess(t *testing.T) {
-	for index, command := range []string{"go test ./pkg", "go test ./pkg || true", "echo passed", "go test ./pkg; echo PASS"} {
-		callID := fmt.Sprintf("attempt-%d", index)
-		messages := []provider.ChatMessage{
-			{Role: "assistant", ToolCalls: []provider.ToolCall{{ID: callID, Function: provider.FunctionCall{Name: "execute_command", Arguments: fmt.Sprintf(`{"command":%q}`, command)}}}},
-			{Role: "tool", ToolCallID: callID, Content: provider.TextContent("? crude/pkg [no test files]")},
-		}
-		observations := observationsFromMessages("validation", 1, messages)
-		if len(observations) != 1 || (observations[0].Kind == memory.EvidenceValidation && observations[0].Outcome == memory.OutcomeSucceeded) {
-			t.Fatalf("unverified validation became success: %q %+v", command, observations)
-		}
-	}
-}
-
 // longEnforcementTurn reproduces the turn whose summary said that no source
 // moves were confirmed: a short question, about 250 tool results of which the
 // commit and push came last, and a final report whose list of tree changes

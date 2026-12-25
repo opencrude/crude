@@ -186,7 +186,7 @@ func TestMemoryServiceCapturedStoreCASAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Memory.ChooseStanding(ctx, review, `["`+first.ID+`"]`, ""); err != nil {
+	if _, err := db.Memory.ChooseStanding(ctx, review, `[{"id":"`+first.ID+`","rule":"Use the exact original assertion."}]`, ""); err != nil {
 		t.Fatal(err)
 	}
 	result = prepare(coreprotocol.InspectMemory, coreprotocol.InspectMemoryRequest{ID: first.ID})(ctx)

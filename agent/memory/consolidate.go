@@ -2,7 +2,6 @@ package memory
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,113 +9,161 @@ import (
 	"strings"
 )
 
-// Consolidation limits: conservative on purpose, because a background rewrite that
-// goes wrong must not be able to gut the store.
+// Cleanup finds memories that say the same as another one, or that a later one
+// replaced. A model reads the list of all titles and names groups; a second
+// request reads the full text of those groups and decides. Crude writes no new
+// text: one record stays, and the others point to it and stay in the history.
+//
+// The earlier job looked only at the 12 newest records and could only merge
+// identical text. In a workspace with 486 records it could do almost nothing.
 const (
-	maxConsolidationOps   = 12
-	maxConsolidationInput = 12
+	cleanupGroups     = 12
+	cleanupGroupSize  = 6
+	cleanupInputBytes = 48 << 10
 )
 
 // ConsolidationLockName is the cooperative lock for the background job.
 const ConsolidationLockName = "consolidate"
 
-// ConsolidationOp is one operation proposed by the consolidation model.
-type ConsolidationOp struct {
-	// Op is "merge" (combine duplicate/overlapping records into one),
-	// "supersede" (a record contradicts a newer one), or "rewrite"
-	// (same knowledge, tighter text).
-	Op                string           `json:"op"`
-	IDs               []string         `json:"ids,omitempty"` // merge sources
-	ID                string           `json:"id,omitempty"`  // supersede/rewrite target
-	By                string           `json:"by,omitempty"`  // supersede: the winning record
-	Kind              string           `json:"kind,omitempty"`
-	Title             string           `json:"title,omitempty"`
-	Content           string           `json:"content,omitempty"`
-	Importance        int              `json:"importance,omitempty"`
-	Reason            string           `json:"reason,omitempty"`
-	ExpectedRevisions map[string]int64 `json:"expected_revisions"`
+// Retirement is one decision: Keep says everything that Retire says, or is the
+// later rule on the same matter.
+type Retirement struct {
+	Keep   int    `json:"keep"`
+	Retire []int  `json:"retire"`
+	Why    string `json:"why"`
 }
 
-func PrepareConsolidationInput(records []Record) []string {
-	var payloads []string
+// Groups reads the answer to the first request: arrays of list numbers. It drops
+// what is no group of different records.
+func (c Catalog) Groups(answer string) ([][]Record, error) {
+	start, end := strings.IndexByte(answer, '['), strings.LastIndexByte(answer, ']')
+	if start < 0 || end < start {
+		return nil, errors.New("memory: response contains no JSON array")
+	}
+	var numbers [][]int
+	if err := json.Unmarshal([]byte(answer[start:end+1]), &numbers); err != nil {
+		return nil, fmt.Errorf("memory: parse groups: %w", err)
+	}
+	used := make(map[int]bool)
+	var groups [][]Record
+	for _, members := range numbers {
+		var group []Record
+		for _, n := range members {
+			if n >= 0 && n < len(c.records) && !used[n] && len(group) < cleanupGroupSize {
+				used[n] = true
+				group = append(group, c.records[n])
+			}
+		}
+		if len(group) > 1 && len(groups) < cleanupGroups {
+			groups = append(groups, group)
+		}
+	}
+	return groups, nil
+}
+
+// CleanupInput numbers the full records of the groups for the second request.
+func CleanupInput(groups [][]Record) (rows []string, records []Record) {
 	spent := 0
-	for _, record := range records {
-		payload, err := json.Marshal(record)
-		if err != nil || spent+len(payload) > 48<<10 {
+	for number, group := range groups {
+		var lines []string
+		size := 0
+		for i, r := range group {
+			row, err := json.Marshal(map[string]any{"n": len(records) + i, "group": number, "kind": r.Kind, "title": r.Title, "text": r.Content,
+				"when": r.AppliesWhen, "paths": r.ScopePaths, "said": max(1, Statements(r)), "last": dateOf(r.UpdatedAt), "pinned": r.Pinned})
+			if err != nil {
+				continue
+			}
+			lines, size = append(lines, string(row)), size+len(row)
+		}
+		if len(lines) != len(group) || spent+size > cleanupInputBytes {
 			continue
 		}
-		spent += len(payload)
-		payloads = append(payloads, string(payload))
+		spent += size
+		rows, records = append(rows, lines...), append(records, group...)
 	}
-	return payloads
+	return rows, records
 }
 
-// ParseConsolidation parses the model's operation list.
-func ParseConsolidation(raw string) ([]ConsolidationOp, error) {
-	raw = strings.TrimSpace(raw)
-	start := strings.IndexByte(raw, '[')
-	end := strings.LastIndexByte(raw, ']')
-	if start < 0 || end <= start {
-		return nil, fmt.Errorf("memory: response contains no JSON array")
+// ParseRetirements reads the answer to the second request.
+func ParseRetirements(answer string) ([]Retirement, error) {
+	start, end := strings.IndexByte(answer, '['), strings.LastIndexByte(answer, ']')
+	if start < 0 || end < start {
+		return nil, errors.New("memory: response contains no JSON array")
 	}
-	var ops []ConsolidationOp
-	if err := json.Unmarshal([]byte(raw[start:end+1]), &ops); err != nil {
-		return nil, fmt.Errorf("memory: parse consolidation: %w", err)
+	var decisions []Retirement
+	if err := json.Unmarshal([]byte(answer[start:end+1]), &decisions); err != nil {
+		return nil, fmt.Errorf("memory: parse cleanup: %w", err)
 	}
-	if len(ops) > maxConsolidationOps {
-		ops = ops[:maxConsolidationOps]
-	}
-	return ops, nil
+	return decisions, nil
 }
 
-// ConsolidationCandidates returns the active records handed to the model,
-// most recently updated first, bounded to keep the prompt small.
-func (st *Store) ConsolidationCandidates(ctx context.Context) ([]Record, error) {
-	scored, err := st.List(ctx, ListQuery{Status: StatusActive, Limit: maxConsolidationInput})
+// Retire applies the decisions. A pinned record never goes, a record that
+// changed meanwhile is left alone, and the one that stays takes over the human
+// statements: the user did say it that often.
+func (st *Store) Retire(ctx context.Context, records []Record, decisions []Retirement, sessionID string) (retired int, err error) {
+	gone := make(map[int]bool)
+	for _, d := range decisions {
+		if d.Keep < 0 || d.Keep >= len(records) || gone[d.Keep] {
+			continue
+		}
+		for _, n := range d.Retire {
+			if n < 0 || n >= len(records) || n == d.Keep || gone[n] || records[n].Pinned {
+				continue
+			}
+			ok, err := st.replaceRecord(ctx, records[n], records[d.Keep], sessionID)
+			if err != nil {
+				return retired, err
+			}
+			if ok {
+				gone[n] = true
+				retired++
+			}
+		}
+	}
+	return retired, nil
+}
+
+func (st *Store) replaceRecord(ctx context.Context, old, stays Record, sessionID string) (bool, error) {
+	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	records := make([]Record, len(scored))
-	for index := range scored {
-		records[index] = scored[index].Record
+	defer func() { _ = tx.Rollback() }()
+	current, err := getExpectedTx(ctx, tx, old.ID, old.Revision)
+	if errors.Is(err, ErrRevisionConflict) || errors.Is(err, ErrRetired) {
+		return false, nil
 	}
-	var complete []Record
-	spent := 0
-	for _, record := range records {
-		payload, err := json.Marshal(record)
-		if err != nil || spent+len(payload) > 48<<10 {
-			continue
-		}
-		spent += len(payload)
-		complete = append(complete, record)
+	if err != nil {
+		return false, err
 	}
-	return complete, nil
-}
-
-// ApplyConsolidation validates and applies model-proposed operations.
-// Invalid operations are skipped (never fatal); every applied change is
-// journaled. Returns the number of applied operations.
-func (st *Store) ApplyConsolidation(
-	ctx context.Context, ops []ConsolidationOp, sessionID string,
-) (int, error) {
-	applied := 0
-	if len(ops) > maxConsolidationOps {
-		ops = ops[:maxConsolidationOps]
+	// The record that stays can have a new revision: an earlier decision gave it
+	// more statements.
+	kept, err := scanRecord(tx.QueryRowContext(ctx, `SELECT `+recordSelectColumns+` FROM workspace_memories WHERE id=? AND status=?`, stays.ID, StatusActive))
+	if err != nil || kept.Content != stays.Content || current.Status != StatusActive {
+		return false, nil
 	}
-	for _, op := range ops {
-		changed, err := st.applyConsolidationOp(ctx, op, sessionID)
-		if err != nil {
-			return applied, err
-		}
-		if changed {
-			applied++
+	if blocked, err := disputed(ctx, tx, kept.ID, kept.Revision); err != nil || blocked {
+		return false, err
+	}
+	added := false
+	for _, item := range current.Evidence {
+		if item.Kind == EvidenceUser && !slices.Contains(kept.Evidence, item) && len(kept.Evidence) < MaxEvidence {
+			kept.Evidence, added = append(kept.Evidence, item), true
 		}
 	}
-	if applied > 0 {
-		st.journal(ctx, ActorConsolidation, "consolidate_run", "", sessionID,
-			fmt.Sprintf("applied %d ops", applied))
+	if added {
+		expected := kept.Revision
+		kept.Revision++
+		kept.Actor = ActorConsolidation
+		kept.UpdatedAt = max(kept.UpdatedAt, current.UpdatedAt)
+		if err := writeRecordTx(ctx, tx, kept, expected, "absorb", sessionID); err != nil {
+			return false, err
+		}
 	}
-	return applied, nil
+	if err := retireTx(ctx, tx, current, kept.ID, ActorConsolidation, sessionID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 func sameApplicability(first, second Record) bool {
@@ -129,159 +176,4 @@ func assertionText(text string) string {
 		return text
 	}
 	return strings.TrimRight(strings.ToLower(strings.Join(strings.Fields(text), " ")), ".")
-}
-
-func (st *Store) applyConsolidationOp(ctx context.Context, op ConsolidationOp, sessionID string) (bool, error) {
-	ids := []string{op.ID}
-	switch op.Op {
-	case "merge":
-		if len(op.IDs) < 2 || len(op.IDs) > 4 || op.Title == "" || op.Content == "" {
-			return false, nil
-		}
-		ids = op.IDs
-	case "supersede":
-		if op.ID == "" || op.By == "" || op.ID == op.By {
-			return false, nil
-		}
-		ids = append(ids, op.By)
-	case "rewrite":
-		if op.ID == "" || op.Content == "" {
-			return false, nil
-		}
-	default:
-		return false, nil
-	}
-	tx, err := st.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var records []Record
-	seen := make(map[string]bool)
-	for _, id := range ids {
-		if seen[id] {
-			return false, nil
-		}
-		seen[id] = true
-		record, err := getExpectedTx(ctx, tx, id, op.ExpectedRevisions[id])
-		if err != nil {
-			if errors.Is(err, ErrRevisionConflict) || errors.Is(err, ErrRetired) || errors.Is(err, sql.ErrNoRows) {
-				return false, nil
-			}
-			return false, err
-		}
-		if record.Status != StatusActive || record.Pinned {
-			return false, nil
-		}
-		// Never launder a disputed assertion into a fresh revision or
-		// select it as the replacement for another record.
-		if op.Op != "supersede" || id == op.By {
-			blocked, err := disputed(ctx, tx, record.ID, record.Revision)
-			if err != nil || blocked {
-				return false, err
-			}
-		}
-		records = append(records, record)
-	}
-	switch op.Op {
-	case "rewrite":
-		record := records[0]
-		if record.Content == op.Content || assertionText(record.Content) != assertionText(op.Content) {
-			return false, nil
-		}
-		expected := record.Revision
-		record.Content, record.Source, record.Actor = op.Content, SourceConsolidation, ActorConsolidation
-		record.Provenance += fmt.Sprintf(" rewrite:%s@%d", record.ID, expected)
-		record.Revision++
-		if err := validateKindDefaults(&record); err != nil {
-			return false, nil
-		}
-		deriveEntities(&record)
-		if err := writeRecordTx(ctx, tx, record, expected, "rewrite", sessionID); err != nil {
-			return false, err
-		}
-	case "merge":
-		merged := records[0]
-		var evidence []Evidence
-		seenEvidence := make(map[Evidence]bool)
-		for _, record := range records {
-			for _, item := range record.Evidence {
-				if !seenEvidence[item] {
-					seenEvidence[item] = true
-					evidence = append(evidence, item)
-				}
-			}
-		}
-		merged.Evidence = evidence
-		for _, record := range records[1:] {
-			if !sameApplicability(merged, record) || assertionText(merged.Content) != assertionText(record.Content) {
-				return false, nil
-			}
-			merged.Provenance += " | " + record.Provenance
-		}
-		if assertionText(merged.Content) != assertionText(op.Content) {
-			return false, nil
-		}
-		merged.ID, merged.Revision = "", 0
-		merged.Title, merged.Content, merged.Source = op.Title, op.Content, SourceConsolidation
-		merged.SourceSessionID = sessionID
-		merged.Provenance += " merge:" + strings.Join(ids, ",")
-		if op.Kind != "" && op.Kind != merged.Kind {
-			return false, nil
-		}
-		if op.Importance > 0 {
-			merged.Importance = op.Importance
-		}
-		if err := validateKindDefaults(&merged); err != nil {
-			return false, nil
-		}
-		merged, err = rememberTx(ctx, tx, merged)
-		if err != nil {
-			return false, err
-		}
-		for _, record := range records {
-			if err := retireTx(ctx, tx, record, merged.ID, ActorConsolidation, sessionID); err != nil {
-				return false, err
-			}
-		}
-	case "supersede":
-		if !sameApplicability(records[0], records[1]) || !supportsKnowledge(records[1].Kind, records[1].Evidence) {
-			return false, nil
-		}
-		var contradicted int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_feedback WHERE memory_id=? AND revision=? AND kind=? AND actor<>?`,
-			op.ID, records[0].Revision, FeedbackContradicted, ActorAuto).Scan(&contradicted); err != nil {
-			return false, err
-		}
-		if contradicted == 0 {
-			return false, nil
-		}
-		if err := retireTx(ctx, tx, records[0], op.By, ActorConsolidation, sessionID); err != nil {
-			return false, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-func (st *Store) DuplicateSuggestions(ctx context.Context) ([][]RevisionRef, error) {
-	scored, err := st.List(ctx, ListQuery{Status: StatusActive, Limit: 500})
-	if err != nil {
-		return nil, err
-	}
-	groups := make(map[string][]RevisionRef)
-	for _, record := range scored {
-		paths, _ := json.Marshal(record.ScopePaths)
-		key := assertionText(record.Content) + "\x00" + record.Kind + "\x00" + record.AppliesWhen + string(paths)
-		groups[key] = append(groups[key], RevisionRef{ID: record.ID, Revision: record.Revision})
-	}
-	var suggestions [][]RevisionRef
-	for _, group := range groups {
-		if len(group) > 1 {
-			suggestions = append(suggestions, group)
-		}
-	}
-	return suggestions, nil
 }

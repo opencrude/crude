@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	rand2 "math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -247,11 +248,9 @@ func (a *Agent) Run(
 		appendWire(continuity)
 	}
 
-	var completedRounds int
-	var lastRound []provider.ChatMessage
-	var warnedRanker bool
-	var ranking *MemoryRanking
-	defer func() { ranking.discard() }()
+	var warnedRecall bool
+	var recall *MemoryRecall
+	defer func() { recall.discard() }()
 	var steps []StepRecord
 	var totalPromptTokens, totalCompletionTokens int
 	var lastPromptTokens int
@@ -299,8 +298,8 @@ func (a *Agent) Run(
 
 	var bufferedRuntime []RuntimeMessage
 	admitRuntime := func(runtime RuntimeMessage) error {
-		ranking.discard()
-		ranking = nil
+		recall.discard()
+		recall = nil
 		staged, prepareErr := runtime.staged(ctx, msgs)
 		prospective := append(append([]provider.ChatMessage(nil), msgs...), staged...)
 		if runtime.Admit != nil {
@@ -425,52 +424,38 @@ steps:
 				}
 			}
 		}
-		consumed, err := drainRuntime()
+		_, err := drainRuntime()
 		if err != nil {
 			a.emitError(emit, err)
 			return returnMessages()
 		}
-		// Collect an earlier result before taking the next snapshot, so a
-		// cadence of one still excludes the newly admitted revisions. Never
-		// queue more work while the previous scorer is running.
-		for consumed == 0 && a.RankActionMemories != nil && (ranking != nil || len(lastRound) > 0) {
-			var rankErr error
-			if ranking == nil {
-				ranking, rankErr = a.RankActionMemories(ctx, completedRounds, msgs[1:], lastRound)
-				lastRound = nil
+		if recall == nil && a.RecallMemories != nil {
+			recall = a.RecallMemories(ctx, msgs[1:])
+		}
+		if recall != nil {
+			wait := time.Duration(0)
+			if !slices.ContainsFunc(msgs, func(m provider.ChatMessage) bool { return m.Role == "assistant" }) {
+				wait = memoryRecallWait
 			}
-			var admit func() (string, error)
-			if ranking != nil {
-				var ready bool
-				admit, rankErr, ready = ranking.Poll()
-				if !ready {
-					break
+			if recall.settled(ctx, wait) {
+				admit, recallErr := recall.admit, recall.err
+				recall = nil
+				var block string
+				if admit != nil && recallErr == nil && ctx.Err() == nil {
+					block, recallErr = admit()
 				}
-				ranking = nil
-			}
-			if admit != nil && rankErr == nil && ctx.Err() == nil {
-				consumed, err = drainRuntime()
-				if err != nil {
-					a.emitError(emit, err)
-					return returnMessages()
+				if block != "" {
+					notice := provider.NewTextMessage("user", block)
+					notice.Origin, notice.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
+					appendWire(notice)
 				}
-				if consumed == 0 {
-					var block string
-					block, rankErr = admit()
-					if rankErr == nil && block != "" {
-						notice := provider.NewTextMessage("user", block)
-						notice.Origin, notice.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
-						appendWire(notice)
-					}
+				if recallErr != nil && ctx.Err() == nil && !errors.Is(recallErr, context.Canceled) && !warnedRecall {
+					warnedRecall = true
+					l.Warn("MEMORY", "recall_skipped", "error", recallErr.Error())
+					emit(AgentEvent{Type: "memory_recall_unavailable", Data: map[string]any{"reason": recallFailureReason(recallErr)}})
 				}
-			}
-			if rankErr != nil && ctx.Err() == nil && !errors.Is(rankErr, context.Canceled) && !warnedRanker {
-				warnedRanker = true
-				l.Warn("MEMORY", "action_recall_skipped", "error", rankErr.Error())
-				emit(AgentEvent{Type: "memory_ranking_unavailable", Data: map[string]any{"reason": rankingFailureReason(rankErr)}})
 			}
 		}
-		lastRound = nil
 		var runtimeNoticeIDs []string
 		var runtimeNotices []provider.ChatMessage
 		if a.PrepareRuntimeNotices != nil {
@@ -1756,10 +1741,6 @@ steps:
 		// Collection already checkpointed finished siblings. Publish the complete
 		// round together instead of temporarily regressing to its first result.
 		appendWire(resultMessages...)
-		if a.RankActionMemories != nil {
-			completedRounds++
-			lastRound = append([]provider.ChatMessage{assistantMsg}, resultMessages...)
-		}
 		for _, r := range results {
 			if a.ToolResultAccepted != nil && !r.toolError {
 				a.ToolResultAccepted(r.name, r.id, append([]provider.ChatMessage(nil), msgs[1:]...))

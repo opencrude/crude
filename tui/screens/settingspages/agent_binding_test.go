@@ -115,79 +115,16 @@ func TestAgentEditorsStartWithEnabledAndNameInheritedChoicesTheSameWay(t *testin
 	c.back()
 }
 
-// Memory ranking is a separate job whose details stay inside its section and
-// inherit Errand while its own account and model are empty.
-func TestMemoryAgentPageSeparatesRankingFromTheAgent(t *testing.T) {
-	cfg := agentBindingFixture()
-	cfg.Memory.Ranker = setting.MemoryRanker{Enabled: "on", AccountID: "other-account", Model: "example-decider"}
-	m := New(theme.DefaultDark(), cfg, nil)
-	s := NewSurface(theme.DefaultDark(), m)
-	openAgent(s, "role/memory")
-	var order []string
-	for _, field := range s.agents.form.FieldStates() {
-		if field.Type != ui.FieldSeparator && field.Label != "" && s.agents.form.Field(field.ID) != nil {
-			order = append(order, field.Label)
-		}
-	}
-	want := []string{"Enabled", "Account", "Model", "Thinking", "Speed", "Advanced"}
-	if !slices.Equal(order, want) {
-		t.Fatalf("Memory Agent mounted rows = %q, want %q", order, want)
-	}
-	if s.agents.form.Field(fieldRankerAccount) != nil || s.agents.form.Field(fieldRankerModel) != nil || s.agents.form.Field(fieldCtxWindow) != nil {
-		t.Fatal("optional section fields are visible before expansion")
-	}
-	c := s.agents
-	c.form.ToggleSection("advanced")
-	if got := s.agents.draft.Field(fieldRankerAccount); got.Value.String() != "other-account" || got.Placeholder != "Example account · Errand" {
-		t.Fatalf("ranking account = %+v", got)
-	}
-	if got := s.agents.draft.Field(fieldRankerModel); got.Placeholder != "Choose or enter a model ID" {
-		t.Fatalf("ranking on another account offered Errand's model: %q", got.Placeholder)
-	}
-	if frame := bufferPlain(paintAccountSurface(t, s, 120, 45)); !strings.Contains(frame, "example-decider") {
-		t.Fatal(frame)
-	}
-	c.form.ToggleSection("advanced")
-	if s.agents.form.Field(fieldRankerAccount) != nil {
-		t.Fatal("collapsing Advanced left ranking fields visible")
-	}
-	// With no chosen account, ranking names Errand's saved account and model.
-	cfg.Memory.Ranker.AccountID, cfg.Memory.Ranker.Model = "", ""
-	cfg.Agents.Categories[setting.ErrandRoleID] = setting.Category{AccountID: "example-account", Model: "example-errand-model"}
-	cfg.Memory.MemoryCategory = setting.Category{}
-	m = New(theme.DefaultDark(), cfg, nil)
-	m.models[accountModelKey("custom", "example-account")] = []setting.ModelEntry{{ID: "example-errand-model"}}
-	s = NewSurface(theme.DefaultDark(), m)
-	openAgent(s, "role/memory")
-	c = s.agents
-	c.form.ToggleSection("advanced")
-	if got := c.draft.Field(fieldRankerAccount); got.Placeholder != "Example account · Errand" {
-		t.Fatalf("empty ranking account placeholder = %q", got.Placeholder)
-	}
-	if got := c.draft.Field(fieldRankerModel); got.Placeholder != "example-errand-model · Errand" {
-		t.Fatalf("empty ranking model placeholder = %q", got.Placeholder)
-	}
-	if got := c.draft.Field(fieldRankerModel).Options; len(got) == 0 || got[0].ID != "" || got[0].Detail != "example-errand-model" {
-		t.Fatalf("ranking model picker has no Errand inheritance choice: %+v", got)
-	}
-	if frame := bufferPlain(paintAccountSurface(t, s, 120, 45)); !strings.Contains(frame, "example-errand-model") {
-		t.Fatal(frame)
-	}
-}
-
 // A setting that still names a removed account shows "Removed account",
 // never the account's ID, and the account cannot be chosen again.
 func TestRemovedAccountIsNamedNeverShownByID(t *testing.T) {
 	cfg := agentBindingFixture()
 	cfg.Agents.Categories["crafter"] = setting.Category{AccountID: removedAccountID, Model: "other-model"}
-	cfg.Memory.Ranker = setting.MemoryRanker{AccountID: removedAccountID, Model: "example-decider"}
+	cfg.Memory.MemoryCategory = setting.Category{AccountID: removedAccountID, Model: "example-model"}
 	m := New(theme.DefaultDark(), cfg, nil)
 	s := NewSurface(theme.DefaultDark(), m)
 	for _, key := range []string{"role/crafter", "role/memory"} {
 		openAgent(s, key)
-		if key == "role/memory" {
-			s.agents.form.ToggleSection("advanced")
-		}
 		frame := bufferPlain(paintAccountSurface(t, s, 160, 60))
 		if strings.Contains(frame, removedAccountID[:8]) || !strings.Contains(frame, setting.RemovedAccountName) {
 			t.Fatalf("%s shows the removed account by ID:\n%s", key, frame)
@@ -209,7 +146,6 @@ func TestRemovedAccountIsNamedNeverShownByID(t *testing.T) {
 func TestRemoveAccountWarnsWithEveryUseAndContinuesOnCleanedSettings(t *testing.T) {
 	cfg := agentBindingFixture()
 	cfg.Agents.Categories["crafter"] = setting.Category{AccountID: "other-account", Model: "other-model"}
-	cfg.Memory.Ranker = setting.MemoryRanker{Enabled: "on", AccountID: "other-account", Model: "example-decider"}
 	cfg.Capabilities.WebSearchRoutes = []captypes.WebSearchRoute{{ID: "r1", Account: "other-account"}}
 	m := New(theme.DefaultDark(), cfg, nil)
 	s := NewSurface(theme.DefaultDark(), m)
@@ -217,7 +153,7 @@ func TestRemoveAccountWarnsWithEveryUseAndContinuesOnCleanedSettings(t *testing.
 	s.refreshForm()
 	m.selectAccount("other-account")
 	prompt := settingsPrompt(t, s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.remove"}))
-	want := []string{"Crafter will use Main Agent's account and model.", "Memory ranking will turn off.", "A search method will be removed."}
+	want := []string{"Crafter will use Main Agent's account and model.", "A search method will be removed."}
 	if prompt.Kind != PromptRemoveAccount || !slices.Equal(prompt.AccountUses, want) {
 		t.Fatalf("warning = %q", prompt.AccountUses)
 	}
@@ -236,9 +172,6 @@ func TestRemoveAccountWarnsWithEveryUseAndContinuesOnCleanedSettings(t *testing.
 	got := next.AppSettings()
 	if crafter := got.Agents.Categories["crafter"]; crafter.AccountID != "" || crafter.Model != "" {
 		t.Fatalf("crafter = %+v", crafter)
-	}
-	if r := got.Memory.Ranker; r.Enabled != "off" || r.AccountID != "" {
-		t.Fatalf("ranker = %+v", r)
 	}
 	openAgent(s, "role/crafter")
 	if got := s.agents.draft.Field(fieldConnection).Placeholder; got != "Example account · Main Agent" {

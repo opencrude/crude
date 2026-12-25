@@ -6,47 +6,13 @@ import (
 	"testing"
 )
 
-// The mid-turn ranker's lexical query while an agent applies one edit after
-// another on a task about something else entirely. The user had asked more
-// than once for multi-file edits to be done with inline Python.
-const editingSituation = `edit_file C:/Users/dev/Desktop/crude/agent/session/command_output.go (success): Replaced 1 occurrence in C:/Users/dev/Desktop/crude/agent/session/command_output.go
-edit_file C:/Users/dev/Desktop/crude/agent/capability/service.go (success): Replaced 1 occurrence
-edit_file C:/Users/dev/Desktop/crude/agent/capability/authorization.go (success): Replaced 1 occurrence
-edit_file C:/Users/dev/Desktop/crude/agent/turnloop/tool_exec.go (success): Replaced 1 occurrence
-its still very bad, we shouldnt show this progress bar like this, the capability activation probably will always take considerable amounts of time, so please make these stuff async from the get go, this width calculation is very low effort, crude should be intelligent enough to tweak all of the present rows widths automatically`
-
-func topicalCorpus(t *testing.T, store *Store) {
-	t.Helper()
-	for i, topic := range []string{
-		"Capability activation must reuse the async command lifecycle with a progress bar",
-		"Activation parity covers skills, sleep and wait latches and agent wake-ups",
-		"Background jobs deck needs aligned Output and Stop controls",
-		"Progress bar animation must not lag on the idle clock",
-		"Capability search must find registry servers by keyword",
-		"Session command output keeps retained bytes under a handle",
-		"Tool execution reports progress phases to the conversation",
-		"Async commands promote after a threshold and report outcomes",
-		"Authorization binds an exact launch preimage to the run",
-		"Service settings publication revokes stale task authority",
-		"Width calculations use the shared visible width profile",
-		"Present rows in the chat with consistent operand ink",
-		"Activation jobs report measured download bytes",
-		"Crude should keep startup durable when settings are wrong",
-	} {
-		if _, err := store.Remember(t.Context(), Record{Kind: KindPreference, Title: topic,
-			Content: fmt.Sprintf("%s. Recorded while working on crude agent session capability code (%d).", topic, i), Importance: 60, Source: SourceTool}); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func statement(session, message, text string) Evidence {
 	return Evidence{SessionID: session, MessageID: message, Kind: EvidenceUser, Summary: text, Outcome: OutcomeUnmeasured}
 }
 
 func recalledTitles(t *testing.T, store *Store, query string, paths []string, limit int) []string {
 	t.Helper()
-	records, err := store.Recall(t.Context(), RecallQuery{Text: query, Ranking: true, ActivePaths: paths, Limit: limit})
+	records, err := store.Recall(t.Context(), RecallQuery{Text: query, ActivePaths: paths, Limit: limit})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,38 +21,6 @@ func recalledTitles(t *testing.T, store *Store, query string, paths []string, li
 		titles = append(titles, record.Title)
 	}
 	return titles
-}
-
-// The ranking model can only choose from the candidates retrieval gives it.
-// Words such as "edits" must meet the "edit" of the agent's own actions, long
-// paths must not crowd out the query, and knowledge the user restated must
-// stay in view though today's task is about something else.
-func TestRestatedWorkflowPreferenceReachesTheRankerWhileEditing(t *testing.T) {
-	store := openTestStore(t)
-	topicalCorpus(t, store)
-	const title = "Make code edits with inline Python for speed"
-	if _, err := store.Remember(t.Context(), Record{Kind: KindPreference, Title: title,
-		Content:     "When applying many small fixes, the user asks for edits done with inline Python rather than slow one-by-one tool calls.",
-		AppliesWhen: "Applying multi-file or repetitive edits", Importance: 48, Source: SourceUser,
-		Evidence: []Evidence{statement("s1", "m1", "do these edits with inline python"), statement("s2", "m7", "use inline python to speed up edits")}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Remember(t.Context(), Record{Kind: KindPreference, Title: "Slash suggestions are mouse-selectable",
-		Content: "Clicking a slash command suggestion must activate it.", Importance: 60, Source: SourceUser,
-		Evidence: []Evidence{statement("s3", "m2", "slash menu must accept clicks")}}); err != nil {
-		t.Fatal(err)
-	}
-	paths := []string{"agent/session/command_output.go", "agent/capability/service.go", "agent/capability/authorization.go", "agent/turnloop/tool_exec.go"}
-	titles := recalledTitles(t, store, editingSituation, paths, 8)
-	if !strings.Contains(strings.Join(titles, "\n"), title) {
-		t.Fatalf("a twice-stated editing preference never reached the ranking model:\n%s", strings.Join(titles, "\n"))
-	}
-	if strings.Contains(strings.Join(titles, "\n"), "Slash suggestions") {
-		t.Fatalf("knowledge stated once and unrelated to the situation was promoted:\n%s", strings.Join(titles, "\n"))
-	}
-	if titles := recalledTitles(t, store, "Read the activation progress report", nil, 8); strings.Contains(strings.Join(titles, "\n"), title) {
-		t.Fatal("repetition alone promoted an editing preference without an edit")
-	}
 }
 
 func TestStemmedRecallMatchesWordForms(t *testing.T) {

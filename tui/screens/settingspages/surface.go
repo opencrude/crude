@@ -765,9 +765,6 @@ func (s *WorkspaceSettingsSurface) pageHint() string {
 		}
 		return "Check the address before you change the key."
 	case s.agentsOpen() && s.agents.draft != nil:
-		if s.agents.roleIndex == catMemory && s.agents.page == "model" {
-			return "Learning and ranking can use different models."
-		}
 		return "Model, instructions and tool access for this agent."
 	case s.lspServersOpen() && s.lsp.draft != nil:
 		return "Command, files and environment for this server."

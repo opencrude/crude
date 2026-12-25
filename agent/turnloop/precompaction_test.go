@@ -306,6 +306,9 @@ func TestPreparedCheckpointAcrossRequestBoundaries(t *testing.T) {
 			var usageMu sync.Mutex
 			requests := map[string]bool{}
 			recordUsage := func(e AgentEvent) {
+				if data, _ := e.Data.(map[string]any); e.Type == "context_precompaction" && data["phase"] == "failed" {
+					t.Logf("the preparation failed: %v", data["error"])
+				}
 				if e.Type != "usage" {
 					return
 				}

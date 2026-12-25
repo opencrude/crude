@@ -803,13 +803,14 @@ func (z RevisionRef) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *ScoredRecord) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 3
-	o = append(o, 0x93)
+	// array header, size 4
+	o = append(o, 0x94)
 	o, err = z.Record.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Record")
 		return
 	}
+	o = msgp.AppendString(o, z.Rule)
 	o = msgp.AppendFloat64(o, z.Score)
 	o = msgp.AppendFloat64(o, z.Relevance)
 	return
@@ -827,13 +828,18 @@ func (z *ScoredRecord) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 3 {
-		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
 		return
 	}
 	bts, err = z.Record.UnmarshalMsg(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Record")
+		return
+	}
+	z.Rule, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Rule")
 		return
 	}
 	z.Score, bts, err = msgp.ReadFloat64Bytes(bts)
@@ -852,6 +858,6 @@ func (z *ScoredRecord) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *ScoredRecord) Msgsize() (s int) {
-	s = 1 + z.Record.Msgsize() + msgp.Float64Size + msgp.Float64Size
+	s = 1 + z.Record.Msgsize() + msgp.StringPrefixSize + len(z.Rule) + msgp.Float64Size + msgp.Float64Size
 	return
 }

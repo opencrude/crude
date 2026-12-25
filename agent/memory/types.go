@@ -70,21 +70,16 @@ type Record struct {
 // ScoredRecord is a Record with retrieval scores attached.
 type ScoredRecord struct {
 	Record
+	// Rule is a standing record in one sentence.
+	Rule      string
 	Score     float64
 	Relevance float64
-	matches   string
 }
 
 // RecallQuery describes one retrieval request.
 type RecallQuery struct {
 	// Text is the free-text query (user prompt or tool query).
 	Text string
-	// Automatic selects what may enter context without a model decision.
-	// PriorTask can disambiguate a follow-up, never qualify a record alone.
-	Automatic bool
-	PriorTask string
-	// Ranking asks for candidates for a subsequent model decision.
-	Ranking bool
 	// ActivePaths are IDE-context paths (active editor file, open tabs).
 	ActivePaths []string
 	// TouchedPaths are files touched by tools earlier in the session.
@@ -97,11 +92,6 @@ type RecallQuery struct {
 	// IncludeArchived widens the search to decayed records (explicit
 	// recall_memory searches set this; auto-injection does not).
 	IncludeArchived bool
-	// Exclude holds revisions the agent already has in its context.
-	Exclude map[RevisionRef]bool
-	// WasShown checks an archived candidate by exact revision, before budget
-	// packing. It does not enumerate the session's older exposures.
-	WasShown func(RevisionRef) (bool, error)
 }
 
 // ListQuery describes a browse/list request (memory browser UI).

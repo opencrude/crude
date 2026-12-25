@@ -14,8 +14,7 @@ import (
 	"time"
 )
 
-// Model types for the bounded judge requests (memory ranking and Auto
-// Review). Automatic asks the account's model list; a model is a decision
+// Model types for the bounded judge requests of Auto Review. Automatic asks the account's model list; a model is a decision
 // model only when that list says so.
 const (
 	ModelTypeAutomatic = ""
@@ -138,118 +137,6 @@ func probability(v any) (float64, error) {
 		return 0, fmt.Errorf("invalid decision probability")
 	}
 	return f, nil
-}
-
-// DecideRelevance asks one yes/no relevance question per candidate and
-// returns the probability of yes in question order. A refused answer scores 0.
-func (p *Provider) DecideRelevance(ctx context.Context, state string, questions []string) ([]float64, error) {
-	if len(questions) < 1 || len(questions) > 64 {
-		return nil, fmt.Errorf("invalid decision request")
-	}
-	typed := make(map[string]DecisionQuestion, len(questions))
-	for i, text := range questions {
-		typed[fmt.Sprintf("m%d", i)] = DecisionQuestion{Type: "noul", Instructions: text}
-	}
-	answers, err := p.Decide(ctx, state, typed)
-	if err != nil {
-		return nil, err
-	}
-	scores := make([]float64, len(questions))
-	for i := range scores {
-		scores[i] = answers[fmt.Sprintf("m%d", i)].Noul
-	}
-	return scores, nil
-}
-
-// ErrRankingReply distinguishes incomplete or invalid scores from a broken connection.
-var ErrRankingReply = errors.New("incomplete or invalid ranking reply")
-
-// ScoreChatRelevance is a no-tools completion on the account's configured
-// protocol. Chat scores are estimates, not probabilities from a typed
-// decision head. Never switch formats on a failed request.
-func (p *Provider) ScoreChatRelevance(ctx context.Context, system, state string, count int) ([]float64, error) {
-	if p == nil || strings.TrimSpace(p.Model) == "" || count < 1 || count > 64 || len(state) > 64<<10 {
-		return nil, fmt.Errorf("invalid ranking request")
-	}
-	if err := onceAuth(p); err != nil {
-		return nil, err
-	}
-	for key := range p.extraBody {
-		if key != "provider" {
-			return nil, fmt.Errorf("account has unsupported ranking request fields")
-		}
-	}
-	c, err := p.Client(WithMaxAttempts(1), WithResponseLimit(64<<10))
-	if err != nil {
-		return nil, err
-	}
-	defer c.CloseIdleConnections()
-	hc := *c.hc
-	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	c.hc = &hc
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	c.yield = cancel
-	// Reasoning models spend part of the output allowance before returning
-	// any scores. Keep this job's ceiling independent of the serving agent.
-	const profile = "memory-ranking"
-	limit := 1024
-	if learned := LearnedRequestLimits(profile, p, p.Model).Output; learned > 0 {
-		limit = min(limit, learned)
-	}
-	req := &ChatRequest{Model: p.Model, MaxOutputTokens: limit, Messages: []ChatMessage{NewTextMessage("system", system), NewTextMessage("user", state)}}
-	r, err := c.Complete(ctx, req)
-	// Only replan a definite pre-generation size rejection. Never replay
-	// a timeout, refusal, truncated generation or ambiguous transport error.
-	if status, ok := errors.AsType[*StatusError](err); ok && ctx.Err() == nil && (status.StatusCode == http.StatusBadRequest || status.StatusCode == http.StatusUnprocessableEntity) && status.RetryHint != "false" {
-		if rejected, ok := RequestTooLarge(err, limit); ok && rejected.Limit == RejectedOutput && rejected.Stated() && rejected.Maximum < limit {
-			req.MaxOutputTokens = rejected.Maximum
-			r, err = c.Complete(ctx, req)
-		}
-	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		return nil, err
-	}
-	scores, err := chatRankingScores(r, count)
-	if err == nil && req.MaxOutputTokens < limit {
-		_ = RecordRequestLimit(profile, p, p.Model, LearnedOutput, req.MaxOutputTokens, StatedLimitLifetime)
-	}
-	return scores, err
-}
-
-func chatRankingScores(r *ChatResponse, count int) ([]float64, error) {
-	if r == nil || r.Error != nil || len(r.Choices) != 1 || len(r.Choices[0].Message.ToolCalls) > 0 || r.Choices[0].Message.Refusal != "" {
-		return nil, ErrRankingReply
-	}
-	switch strings.ToLower(strings.TrimSpace(r.Choices[0].FinishReason)) {
-	case "stop", "end_turn", "stop_sequence", "completed":
-	default:
-		return nil, ErrRankingReply
-	}
-	text := strings.TrimSpace(r.Choices[0].Message.ContentString())
-	// Allow a single Markdown code fence, not arbitrary surrounding prose,
-	// extra objects or a partial result.
-	if first, rest, ok := strings.Cut(text, "\n"); ok && (strings.EqualFold(strings.TrimSpace(first), "```json") || strings.TrimSpace(first) == "```") {
-		if body, closed := strings.CutSuffix(rest, "\n```"); closed {
-			text = body
-		}
-	}
-	obj, err := onceJSON([]byte(text))
-	if err != nil || len(obj) != count {
-		return nil, ErrRankingReply
-	}
-	scores := make([]float64, count)
-	for i := range scores {
-		v, err := probability(obj[fmt.Sprintf("m%d", i)])
-		if err != nil {
-			return nil, ErrRankingReply
-		}
-		scores[i] = v
-	}
-	return scores, nil
 }
 
 // modelTypeCache keeps the account's decision-model set briefly, so judge

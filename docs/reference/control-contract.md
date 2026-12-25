@@ -799,16 +799,17 @@ inputs and steering newest first. Follow `next` within a page and then
 `source.next_scan` for older inputs. Use the returned prompt ID for full text.
 It does not read hidden context or attribute a steering message to a model.
 
-### Reading your own exact earlier work
+### Reading exact earlier work
 
-`history.transcript` reads the calling agent's exact messages, tool calls and
-tool results, including those a context checkpoint replaced. `query` matches
+`history.transcript` reads the exact messages, tool calls and tool results of the
+calling agent, or of the agent in `agent_id` (an ID, or a name that one agent has),
+including those a context checkpoint replaced. `query` matches
 text in any case, newest first; each record shows the text around its first
 match. The search reads one bounded batch at a time. Echo `next` as `page` to
 finish the batch. Then follow `source.next_scan` as arguments, even if the
 batch had no matches. The cursor seeks directly to the older unsearched range.
 Send `message_id` with
-`next_text_offset` as `text_offset` for the rest of one message. An agent reads
-only its own transcript: another agent's `agent_id` is denied, because a
-transcript holds provider context, not public work (use `agent_inspect`).
+`next_text_offset` as `text_offset` for the rest of one message. The agents
+of a workspace work for the same user, so only an Incognito chat is private to its
+own agent; `history.prompts` and `diagnostics.sqlite` keep the same rule.
 Callers that are not agents give `agent_id`. Reasoning is never returned.

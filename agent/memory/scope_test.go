@@ -46,8 +46,4 @@ func TestScopedMemoriesRankHigherInScopeAndStayVisibleElsewhere(t *testing.T) {
 	if len(inEditor) == 0 || inEditor[0] != editor.ID {
 		t.Fatalf("the memory scoped to the active file does not rank first: %v", inEditor)
 	}
-	shown := ids(RecallQuery{Text: "press Esc", Exclude: map[RevisionRef]bool{{ID: keyboard.ID, Revision: keyboard.Revision}: true}})
-	if slices.Contains(shown, keyboard.ID) || !slices.Contains(shown, editor.ID) {
-		t.Fatalf("a revision already in context was sent again: %v", shown)
-	}
 }

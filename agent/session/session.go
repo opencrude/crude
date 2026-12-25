@@ -92,9 +92,6 @@ type Session struct {
 	touchedFiles map[string]struct{}
 	touchedMu    sync.Mutex
 
-	// Previous-session context is considered only on the first human turn.
-	prevContextInjected atomic.Bool
-
 	// memoryJobs serializes background memory work (extraction, summary,
 	// consolidation) for this session.
 	memoryJobs memoryJobState
@@ -717,7 +714,9 @@ func (s *Session) finishClose() {
 	}
 	finishPhase("saved_session")
 
-	if s.tempDir != "" {
+	// The next run of this session continues from what it put there. The
+	// workspace removes the folder when nobody came back for it.
+	if s.tempDir != "" && !hasMsgs {
 		_ = os.RemoveAll(s.tempDir)
 	}
 	finishPhase("temporary_files")
