@@ -109,6 +109,7 @@ type fakeAgent struct {
 	logMu    sync.Mutex
 	logPath  string
 	sessions map[acp.SessionId]string
+	resumed  map[acp.SessionId]bool
 	mu       sync.Mutex
 	next     int
 	signedIn bool
@@ -269,8 +270,11 @@ func (f *fakeAgent) NewSession(_ context.Context, params acp.NewSessionRequest) 
 		return acp.NewSessionResponse{}, err
 	}
 	f.mu.Lock()
-	f.next++
-	id := acp.SessionId(fmt.Sprintf("fake-%d", f.next))
+	id := acp.SessionId("")
+	for id == "" || f.resumed[id] {
+		f.next++
+		id = acp.SessionId(fmt.Sprintf("fake-%d", f.next))
+	}
 	f.sessions[id] = "fast"
 	f.mu.Unlock()
 	f.log(fakeLogEntry{Method: "new", Session: string(id), Text: params.Cwd})
@@ -359,6 +363,10 @@ func (f *fakeAgent) replayReview(ctx context.Context, session acp.SessionId) {
 func (f *fakeAgent) ResumeSession(_ context.Context, params acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
 	f.mu.Lock()
 	f.sessions[params.SessionId] = "fast"
+	if f.resumed == nil {
+		f.resumed = map[acp.SessionId]bool{}
+	}
+	f.resumed[params.SessionId] = true
 	f.mu.Unlock()
 	f.log(fakeLogEntry{Method: "resume", Session: string(params.SessionId)})
 	f.setUp(params.SessionId, params.McpServers, params.SystemPrompt)
@@ -444,7 +452,12 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 	session := params.SessionId
 	f.setRunning(true)
 	defer f.setRunning(false)
+	f.mu.Lock()
+	resumed := f.resumed[session]
+	f.mu.Unlock()
 	switch {
+	case resumed && fakeOffers("lost-sessions"):
+		return acp.PromptResponse{}, acp.NewInternalError(map[string]string{"service": "session"})
 	case strings.Contains(text, "please use crude"):
 		return f.toolScenario(ctx, session, text)
 	case strings.Contains(text, "please think"):
@@ -456,6 +469,8 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 		}
 		f.update(ctx, session, acp.UpdateAgentMessageText("Thought about it."))
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	case strings.Contains(text, "please print"):
+		return f.shellScenario(ctx, session)
 	case strings.Contains(text, "please work"):
 		return f.workScenario(ctx, session, text)
 	case strings.Contains(text, "please ask twice"):

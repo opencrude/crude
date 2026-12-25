@@ -120,7 +120,7 @@ func messageBlocks(message provider.ChatMessage, capabilities acp.PromptCapabili
 // emptyContext reports the note that Crude keeps for a turn with nothing to
 // tell. It marks the turn as prepared and says nothing to an agent.
 func emptyContext(message provider.ChatMessage) bool {
-	return message.EffectiveOrigin() == provider.OriginRuntimeContext && message.Content.String() == prompt.TurnContext("")
+	return message.EffectiveOrigin() == provider.OriginRuntimeContext && prompt.IsEmptyTurnContext(message.Content.String())
 }
 
 func attachmentNote(part provider.ContentPart, kind string) string {

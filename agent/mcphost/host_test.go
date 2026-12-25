@@ -2,10 +2,14 @@ package mcphost
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,39 +49,57 @@ func newTestHost(t *testing.T) (*Host, provider.DrivenAddress) {
 	return h, address
 }
 
-func readFileTool(t *testing.T) provider.ToolDef {
+// drivenRun is one run of a Crude agent on the MCP client account.
+type drivenRun struct {
+	agent   *turnloop.Agent
+	runtime chan turnloop.RuntimeMessage
+	done    chan string // the text that ended the run
+	cancel  context.CancelFunc
+}
+
+// startRun runs an agent whose tools run with tool.
+func startRun(t *testing.T, model, input string, tool func(ctx context.Context, name string, params map[string]any) (tools.ToolResult, error)) *drivenRun {
 	t.Helper()
-	for _, def := range tools.AgentTools {
-		if def.Function.Name == "read_file" {
-			return provider.ToolDef{Type: "function", Function: provider.FunctionDef{Name: def.Function.Name, Description: def.Function.Description, Parameters: def.Function.Parameters}}
-		}
-	}
-	t.Fatal("read_file is not an agent tool")
-	return provider.ToolDef{}
-}
-
-type stepResult struct {
-	reply turnloop.DrivenReply
-	err   error
-}
-
-func runStep(ctx context.Context, h *Host, step *turnloop.DrivenStep) <-chan stepResult {
-	out := make(chan stepResult, 1)
-	go func() {
-		reply, err := h.Step(ctx, step)
-		out <- stepResult{reply, err}
-	}()
-	return out
-}
-
-func drivenStep(model string, tool provider.ToolDef, messages ...provider.ChatMessage) *turnloop.DrivenStep {
 	p := provider.FromPreset(provider.DrivenTemplateID, testKey, "")
 	p.AccountID, p.Model = "acct", model
-	return &turnloop.DrivenStep{
-		Provider: p, Model: model, SessionID: "session-1", AgentID: "agent-1",
-		Messages: append([]provider.ChatMessage{provider.NewTextMessage("system", "system")}, messages...),
-		Tools:    []provider.ToolDef{tool},
+	a := turnloop.NewAgent(p, model, nil)
+	a.AgentID, a.RunID = "agent-1", "run-1"
+	for _, def := range tools.AgentTools {
+		if slices.Contains([]string{"read_file", "list_directory", "wait"}, def.Function.Name) {
+			a.FilteredTools = append(a.FilteredTools, def)
+		}
 	}
+	a.ToolFn = tool
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	run := &drivenRun{agent: a, runtime: make(chan turnloop.RuntimeMessage, 4), done: make(chan string, 1), cancel: cancel}
+	message := provider.NewTextMessage("user", input)
+	message.Origin, message.InternalID = provider.OriginHuman, "input-1"
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		messages := a.Run(ctx, []provider.ChatMessage{message}, "system", nil, nil, "session-1", run.runtime)
+		run.done <- messages[len(messages)-1].ContentString()
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-stopped
+	})
+	return run
+}
+
+func (r *drivenRun) end(t *testing.T) string {
+	t.Helper()
+	select {
+	case text := <-r.done:
+		return text
+	case <-time.After(10 * time.Second):
+		t.Fatal("the turn did not end")
+		return ""
+	}
+}
+
+func echoTool(_ context.Context, name string, params map[string]any) (tools.ToolResult, error) {
+	return tools.ToolResult{Content: fmt.Sprintf("%s read %v", name, params["path"])}, nil
 }
 
 func connect(t *testing.T, ctx context.Context, endpoint, name string, legacy bool) *mcp.ClientSession {
@@ -104,11 +126,19 @@ func resultText(result *mcp.CallToolResult) string {
 	return strings.Join(parts, "\n")
 }
 
-// An app's tool call runs as a step of the Crude agent: the app sees the
-// agent's own tools, its call becomes the step's tool call, the result goes
-// back to the app with the person's message, and the turn ends when the app
-// leaves.
-func TestClientDrivesTheAgentThroughItsSteps(t *testing.T) {
+func callTool(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, arguments map[string]any) string {
+	t.Helper()
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return resultText(result)
+}
+
+// An app's tool call runs in the turn of the Crude agent: the app sees the
+// agent's own tools, the result goes back to the app with the person's
+// message, and the turn ends when the app leaves.
+func TestClientDrivesTheAgentInItsTurn(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
 		name := "sessionless"
 		if legacy {
@@ -116,69 +146,159 @@ func TestClientDrivesTheAgentThroughItsSteps(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			h, address := newTestHost(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			tool := readFileTool(t)
-			first := runStep(ctx, h, drivenStep("gemini", tool, provider.NewTextMessage("user", "Please read notes.txt")))
-
+			ctx := t.Context()
+			run := startRun(t, "gemini", "Please read notes.txt", echoTool)
 			session := connect(t, ctx, address.Endpoint(testKey), "Gemini", legacy)
 			listed, err := session.ListTools(ctx, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(listed.Tools) != 1 || listed.Tools[0].Name != "read_file" {
+			if len(listed.Tools) != 3 {
 				t.Fatalf("tools = %+v", listed.Tools)
 			}
-			called := make(chan *mcp.CallToolResult, 1)
-			go func() {
-				result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "read_file", Arguments: map[string]any{"path": "notes.txt"}})
-				if err != nil {
-					t.Errorf("call: %v", err)
-					called <- nil
-					return
+			for _, tool := range listed.Tools {
+				if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint || tool.Annotations.Title == "" {
+					t.Fatalf("%s does not say that it only reads: %+v", tool.Name, tool.Annotations)
 				}
-				called <- result
-			}()
-			var out stepResult
-			select {
-			case out = <-first:
-			case <-ctx.Done():
-				t.Fatal("the step got no call")
 			}
-			if out.err != nil || len(out.reply.ToolCalls) != 1 {
-				t.Fatalf("first step = %+v, %v", out.reply, out.err)
+			text := callTool(t, ctx, session, "read_file", map[string]any{"path": "notes.txt"})
+			if !strings.Contains(text, "read_file read notes.txt") || !strings.Contains(text, "The person in Crude wrote: Please read notes.txt") {
+				t.Fatalf("result = %q", text)
 			}
-			call := out.reply.ToolCalls[0]
-			if call.Function.Name != "read_file" || !strings.Contains(call.Function.Arguments, "notes.txt") {
-				t.Fatalf("call = %+v", call)
-			}
-			second := runStep(ctx, h, drivenStep("gemini", tool,
-				provider.NewTextMessage("user", "Please read notes.txt"),
-				provider.ChatMessage{Role: "assistant", ToolCalls: []provider.ToolCall{call}},
-				provider.ChatMessage{Role: "tool", ToolCallID: call.ID, Content: provider.TextContent("line one")},
-			))
-			result := <-called
-			if result == nil {
-				t.FailNow()
-			}
-			text := resultText(result)
-			if result.IsError || !strings.Contains(text, "line one") || !strings.Contains(text, "The person in Crude wrote: Please read notes.txt") {
-				t.Fatalf("result = %q (error %v)", text, result.IsError)
+			if text = callTool(t, ctx, session, "read_file", map[string]any{"path": "b.txt"}); strings.Contains(text, "Please read") {
+				t.Fatalf("the app got the message twice: %q", text)
 			}
 			_ = session.Close()
-			select {
-			case out = <-second:
-			case <-ctx.Done():
-				t.Fatal("the turn did not end when the app left")
+			if text := run.end(t); !strings.HasSuffix(text, "disconnected.") {
+				t.Fatalf("last text = %q", text)
 			}
-			if out.err != nil || len(out.reply.ToolCalls) != 0 || !strings.HasSuffix(out.reply.Text, "disconnected.") {
-				t.Fatalf("last step = %+v, %v", out.reply, out.err)
-			}
-			models, err := h.listModels(ctx, drivenStep("gemini", tool).Provider)
+			models, err := h.listModels(ctx, run.agent.Provider)
 			if err != nil || len(models) != 1 || models[0].ID != "gemini" {
 				t.Fatalf("models = %+v, %v", models, err)
 			}
 		})
+	}
+}
+
+// A call that runs longer than the app waits is not lost and does not run
+// twice: the app hears that it still runs, and the same call gets the result.
+func TestLongCallAnswersInTimeAndRunsOnce(t *testing.T) {
+	h, address := newTestHost(t)
+	h.timing.answerWait = 100 * time.Millisecond
+	ready := make(chan struct{})
+	var runs atomic.Int32
+	startRun(t, "gemini", "go", func(ctx context.Context, name string, params map[string]any) (tools.ToolResult, error) {
+		if params["path"] == "slow.txt" {
+			runs.Add(1)
+			select {
+			case <-ready:
+			case <-ctx.Done():
+			}
+		}
+		return echoTool(ctx, name, params)
+	})
+	session := connect(t, t.Context(), address.Endpoint(testKey), "Gemini", true)
+	defer session.Close()
+	slow := map[string]any{"path": "slow.txt"}
+	if text := callTool(t, t.Context(), session, "read_file", slow); !strings.Contains(text, "still runs") {
+		t.Fatalf("first answer = %q", text)
+	}
+	// Other work goes on beside it.
+	if text := callTool(t, t.Context(), session, "list_directory", map[string]any{"path": "."}); !strings.Contains(text, "list_directory read .") || strings.Contains(text, "slow") {
+		t.Fatalf("other call = %q", text)
+	}
+	if text := callTool(t, t.Context(), session, "read_file", slow); !strings.Contains(text, "still runs") {
+		t.Fatalf("second answer = %q", text)
+	}
+	close(ready)
+	if text := callTool(t, t.Context(), session, "read_file", slow); !strings.Contains(text, "read_file read slow.txt") {
+		t.Fatalf("last answer = %q", text)
+	}
+	if got := runs.Load(); got != 1 {
+		t.Fatalf("the tool ran %d times", got)
+	}
+	// The result was taken, so the same call is a new one now.
+	if text := callTool(t, t.Context(), session, "read_file", slow); !strings.Contains(text, "read_file read slow.txt") || runs.Load() != 2 {
+		t.Fatalf("a new call = %q, %d runs", text, runs.Load())
+	}
+}
+
+// An app that closes a request, for example at its own time limit, gets the
+// result with its next answer. Crude learns the limit and answers before it.
+func TestClosedRequestKeepsItsResult(t *testing.T) {
+	h, address := newTestHost(t)
+	h.timing.limitFloor = 100 * time.Millisecond
+	began, release := make(chan struct{}, 4), make(chan struct{}, 4)
+	startRun(t, "gemini", "go", func(ctx context.Context, name string, params map[string]any) (tools.ToolResult, error) {
+		if strings.HasPrefix(fmt.Sprint(params["path"]), "slow") {
+			began <- struct{}{}
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		}
+		return echoTool(ctx, name, params)
+	})
+	session := connect(t, t.Context(), address.Endpoint(testKey), "Gemini", true)
+	defer session.Close()
+	for _, path := range []string{"slow1.txt", "slow2.txt"} {
+		// The app gives up the same time after its call began.
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			<-began
+			time.Sleep(400 * time.Millisecond)
+			cancel()
+		}()
+		if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "read_file", Arguments: map[string]any{"path": path}}); err == nil {
+			t.Fatal("the slow call answered")
+		}
+		release <- struct{}{}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			text := callTool(t, t.Context(), session, "list_directory", map[string]any{"path": "."})
+			if strings.Contains(text, "tool_result_late") && strings.Contains(text, "read_file read "+path) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the late result did not come: %q", text)
+			}
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for h.store.account("acct").Clients["gemini"].AnswerLimit == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("Crude did not learn the app's limit")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if limit := h.store.account("acct").Clients["gemini"].AnswerLimit; limit < 250*time.Millisecond || limit > time.Second {
+		t.Fatalf("limit = %v", limit)
+	}
+	if text := callTool(t, t.Context(), session, "read_file", map[string]any{"path": "slow3.txt"}); !strings.Contains(text, "still runs") {
+		t.Fatalf("answer after the limit is known = %q", text)
+	}
+}
+
+// What the person writes while the app works goes to the app with the next
+// result.
+func TestMessageDuringTheTurnGoesWithTheNextResult(t *testing.T) {
+	_, address := newTestHost(t)
+	run := startRun(t, "gemini", "go", echoTool)
+	session := connect(t, t.Context(), address.Endpoint(testKey), "Gemini", true)
+	defer session.Close()
+	callTool(t, t.Context(), session, "read_file", map[string]any{"path": "a.txt"})
+	message := provider.NewTextMessage("user", "use tabs")
+	message.Origin, message.InternalID = provider.OriginHuman, "input-2"
+	run.runtime <- turnloop.RuntimeMessage{Message: message}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		text := callTool(t, t.Context(), session, "read_file", map[string]any{"path": "b.txt"})
+		if strings.Contains(text, "The person in Crude wrote: use tabs") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("result = %q", text)
+		}
 	}
 }
 
@@ -192,27 +312,45 @@ func TestServerRefusesAWrongKey(t *testing.T) {
 	}
 }
 
-func TestStepEndsWhenTheClientNeverConnects(t *testing.T) {
+func TestTurnEndsWhenTheClientNeverConnects(t *testing.T) {
 	h, _ := newTestHost(t)
 	h.timing.connectWait = 50 * time.Millisecond
-	reply, err := h.Step(t.Context(), drivenStep("chatgpt", readFileTool(t), provider.NewTextMessage("user", "hello")))
-	if err != nil || !strings.Contains(reply.Text, "is not connected") {
-		t.Fatalf("reply = %+v, %v", reply, err)
+	if text := startRun(t, "chatgpt", "hello", echoTool).end(t); !strings.Contains(text, "is not connected") {
+		t.Fatalf("text = %q", text)
 	}
 }
 
-func TestStepStopsWithThePersonsCancel(t *testing.T) {
-	h, address := newTestHost(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	tool := readFileTool(t)
-	step := runStep(ctx, h, drivenStep("gemini", tool))
-	session := connect(t, context.Background(), address.Endpoint(testKey), "gemini", true)
+// Stop in Crude ends the call that runs, and the app hears why.
+func TestStopEndsTheCallOfTheApp(t *testing.T) {
+	_, address := newTestHost(t)
+	started := make(chan struct{})
+	run := startRun(t, "gemini", "go", func(ctx context.Context, _ string, _ map[string]any) (tools.ToolResult, error) {
+		close(started)
+		<-ctx.Done()
+		return tools.ToolResult{}, ctx.Err()
+	})
+	session := connect(t, t.Context(), address.Endpoint(testKey), "gemini", true)
 	defer session.Close()
-	cancel()
-	out := <-step
-	if out.err == nil {
-		t.Fatal("a cancelled step did not stop")
+	go func() {
+		<-started
+		run.cancel()
+	}()
+	if text := callTool(t, t.Context(), session, "read_file", map[string]any{"path": "a.txt"}); !strings.Contains(text, "stopped this agent") {
+		t.Fatalf("result = %q", text)
+	}
+	run.end(t)
+}
+
+// The app gets the project folder and the names of its rule files.
+func TestInstructionsNameTheProjectRules(t *testing.T) {
+	h, address := newTestHost(t)
+	if err := os.WriteFile(filepath.Join(h.opts.Home, "AGENTS.md"), []byte("Use tabs.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	session := connect(t, t.Context(), address.Endpoint(testKey), "Gemini", true)
+	defer session.Close()
+	if text := session.InitializeResult().Instructions; !strings.Contains(text, h.opts.Home) || !strings.Contains(text, "AGENTS.md") {
+		t.Fatalf("instructions = %q", text)
 	}
 }
 

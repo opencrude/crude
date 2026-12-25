@@ -28,7 +28,8 @@ type ask struct {
 	prompt  agentstate.Prompt
 	ctx     context.Context
 	cancel  context.CancelFunc
-	offered bool
+	// to is the call that shows the decision in the app.
+	to *call
 }
 
 // Choice IDs of a confirmation; they are Crude's own choices.
@@ -111,12 +112,15 @@ func (c *client) offerLocked() {
 	slices.Sort(ids)
 	for _, id := range ids {
 		next := c.asks[id]
-		if next.offered {
+		if next.to != nil {
 			continue
 		}
 		var target *call
-		for _, waiting := range c.pending {
-			if target == nil || waiting.name == next.prompt.Tool && target.name != next.prompt.Tool || waiting.name == target.name && waiting.id < target.id {
+		for waiting := range c.calls {
+			if !waiting.waits || waiting.finished() {
+				continue
+			}
+			if target == nil || waiting.name == next.prompt.Tool && target.name != next.prompt.Tool || waiting.name == target.name && waiting.seq < target.seq {
 				target = waiting
 			}
 		}
@@ -125,10 +129,29 @@ func (c *client) offerLocked() {
 		}
 		select {
 		case target.asks <- next:
-			next.offered = true
+			next.to = target
 		default:
 		}
 	}
+}
+
+// releaseAsksLocked takes back the decisions of a call that no longer waits,
+// so that another call can show them.
+func (c *client) releaseAsksLocked(gone *call) {
+	for _, pending := range c.asks {
+		if pending.to == gone {
+			pending.to = nil
+		}
+	}
+	for {
+		select {
+		case <-gone.asks:
+			continue
+		default:
+		}
+		break
+	}
+	c.offerLocked()
 }
 
 // takesForms reports whether the app's MCP session takes form elicitation.
@@ -139,10 +162,18 @@ func takesForms(ss *mcp.ServerSession) bool {
 
 // elicit asks the person in the app about one decision and gives Crude
 // their answer. A dismissed form leaves the decision to Crude.
-func (a *account) elicit(callCtx context.Context, ss *mcp.ServerSession, next *ask) {
+func (a *account) elicit(callCtx context.Context, ss *mcp.ServerSession, shown *call, next *ask) {
 	if ss == nil || !takesForms(ss) {
 		return
 	}
+	c := a.clientFor(ss)
+	count := func(change int) {
+		c.mu.Lock()
+		shown.forms += change
+		c.mu.Unlock()
+	}
+	count(1)
+	defer count(-1)
 	ctx, cancel := context.WithCancel(next.ctx)
 	defer cancel()
 	stop := context.AfterFunc(callCtx, cancel)
@@ -199,8 +230,7 @@ func elicitation(next *ask) (*mcp.ElicitParams, func(*mcp.ElicitResult) *corepro
 	for i, o := range options {
 		labels[i] = o.label
 	}
-	title := firstText(prompt.Question, strings.TrimSpace(prompt.Operation+" "+prompt.Target), prompt.Tool, "An action")
-	message := "Crude asks you before the agent goes on: " + title
+	message := "Crude asks you before the agent goes on: " + decisionTitle(prompt)
 	if detail := strings.TrimSpace(prompt.Reason); detail != "" {
 		message += "\n\n" + detail
 	}
@@ -226,6 +256,21 @@ func elicitation(next *ask) (*mcp.ElicitParams, func(*mcp.ElicitResult) *corepro
 		return nil
 	}
 	return params, decide, true
+}
+
+// decisionTitle says in one line what the person must decide.
+func decisionTitle(prompt agentstate.Prompt) string {
+	if prompt.IsQuestion {
+		var items []question
+		if err := json.Unmarshal([]byte(prompt.QuestionsJSON), &items); err == nil && len(items) > 0 {
+			var out []string
+			for _, item := range items {
+				out = append(out, firstText(item.Question, item.Header))
+			}
+			return strings.Join(out, " ")
+		}
+	}
+	return firstText(prompt.Question, strings.TrimSpace(prompt.Operation+" "+prompt.Target), prompt.Tool, "An action")
 }
 
 type question struct {

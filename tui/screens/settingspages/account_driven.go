@@ -75,7 +75,7 @@ func (m *Model) drivenAccountForm(account provider.Account, connection provider.
 	}
 	shown := &ui.FieldState{ID: fieldDrivenAddress, Label: "MCP address", Type: ui.FieldText, ReadOnly: true,
 		Value: ui.StringValue(drivenAddressText(address, account.APIKey))}
-	shown.Description = "Add this address as an MCP server or connector in the app. Keep it secret: its key lets the app drive a Crude agent."
+	shown.Description = "Add this address as an MCP server or connector in the app. Keep it secret: its key lets the app drive a Crude agent. An app that signs in can use the address without the key; Crude then asks you for this address one time."
 	shown.DescriptionImportant = edit.isNew || edit.drivenKey != ""
 	fields = append(fields, shown)
 	if m.accountError != "" {

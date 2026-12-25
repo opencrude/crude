@@ -256,6 +256,22 @@ func (t *ExternalTurn) InputWaits() <-chan struct{} {
 	return t.run.arrived
 }
 
+// RouteChanged returns a channel that closes when the person chose another
+// model or account for this agent. A runner that waits for someone else to
+// begin work then ends its turn, so that the choice applies at once.
+func (t *ExternalTurn) RouteChanged() <-chan struct{} {
+	a := t.Agent
+	if a == nil || a.RequestBoundary == nil {
+		return nil
+	}
+	if a.RetryRouteChanged == nil && a.RequestBoundary() {
+		changed := make(chan struct{})
+		close(changed)
+		return changed
+	}
+	return a.RetryRouteChanged
+}
+
 // InputAlone tells the turn loop which input the agent reads only as a prompt
 // of its own, such as a slash command. That input waits until the agent ended
 // its work, and nothing else goes into its prompt.
@@ -606,7 +622,7 @@ func (a *Agent) runExternal(
 				}
 			}
 		}()
-		stop, err := a.External.RunTurn(turnCtx, turn)
+		stop, err := a.externalRunner().RunTurn(turnCtx, turn)
 		cancelTurn()
 		<-runtimeDone
 		if inputClosed {
@@ -652,7 +668,10 @@ func (a *Agent) runExternal(
 			emit(AgentEvent{Type: "done", Data: map[string]any{"content": lastText, "reason": "content_filter"}})
 			return returnMessages()
 		}
-		if a.RequestBoundary != nil && a.RequestBoundary() && !a.Provider.IsExternalAgent() {
+		if a.RequestBoundary != nil {
+			a.RequestBoundary()
+		}
+		if a.externalRunner() == nil {
 			// The person moved this session to a model. The agent finished
 			// its turn; queued input starts the next run on the new route.
 			emit(AgentEvent{Type: "done", Data: map[string]any{"content": lastText, "reason": "completed"}})

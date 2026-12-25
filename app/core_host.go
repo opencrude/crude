@@ -225,6 +225,7 @@ func RunCore(opts CoreOptions) (result error) {
 		Logger:    lg,
 	})
 	defer mcpHost.Close()
+	runtime.SetOutsideServer(mcpHost)
 	// A problem shows once; a settings change that keeps it adds no notice.
 	mcpProblem := ""
 	if err := mcpHost.Configure(application.accounts.Snapshot()); err != nil {

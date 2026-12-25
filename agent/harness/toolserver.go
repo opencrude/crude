@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,13 +37,6 @@ const (
 	// toolBridgeProtocol is the HTTP upgrade that turns a connection into a
 	// stdio tool connection.
 	toolBridgeProtocol = "crude-agent-tools"
-	// toolRequestHeader numbers a tool request inside the server, so a call
-	// can see that its client went away.
-	toolRequestHeader = "X-Crude-Tool-Request"
-	// toolProgressInterval is how often a running tool reports to a client
-	// that asked for progress. Most clients end a call that reports nothing
-	// for a minute.
-	toolProgressInterval = 15 * time.Second
 )
 
 // toolServer gives agent programs Crude's own tools, over MCP on a loopback
@@ -68,12 +60,13 @@ type toolPlace struct {
 // toolLink is the tool connection of one agent session. It serves the turn
 // that runs in the session.
 type toolLink struct {
-	server  *toolServer
-	place   toolPlace
-	token   string
-	mcp     *mcp.Server
-	tools   *mcptools.Publisher
-	handler http.Handler
+	server   *toolServer
+	place    toolPlace
+	token    string
+	mcp      *mcp.Server
+	tools    *mcptools.Publisher
+	handler  http.Handler
+	requests mcptools.Requests
 
 	mu   sync.Mutex
 	turn *turnloop.ExternalTurn
@@ -89,19 +82,17 @@ type toolLink struct {
 	shared bool
 	// steers reports that the agent takes input during a turn. For any other
 	// agent, input that waits goes with the result of a tool.
-	steers   bool
-	requests map[string]context.Context
-	next     uint64
+	steers bool
 	// late counts the calls whose client stopped waiting; idle closes when
 	// the last one ended.
 	late int
 	idle chan struct{}
 }
 
-// open returns a new tool connection that offers defs. It fails when this
+// open returns a new tool connection that offers tools. It fails when this
 // computer lets Crude open no loopback address: the agent then works with its
 // own tools.
-func (s *toolServer) open(place toolPlace, defs []provider.ToolDef, steers bool) (*toolLink, error) {
+func (s *toolServer) open(place toolPlace, tools []mcptools.Tool, steers bool) (*toolLink, error) {
 	secret := make([]byte, 24)
 	if _, err := rand.Read(secret); err != nil {
 		return nil, err
@@ -111,12 +102,12 @@ func (s *toolServer) open(place toolPlace, defs []provider.ToolDef, steers bool)
 	if err := s.listenLocked(); err != nil {
 		return nil, err
 	}
-	link := &toolLink{server: s, place: place, token: hex.EncodeToString(secret), steers: steers, requests: map[string]context.Context{}}
+	link := &toolLink{server: s, place: place, token: hex.EncodeToString(secret), steers: steers}
 	link.mcp = mcp.NewServer(&mcp.Implementation{Name: turnloop.ExternalToolServer, Title: "Crude", Version: buildinfo.Version}, &mcp.ServerOptions{
 		Instructions: prompt.AgentProgramToolServer,
 	})
 	link.tools = mcptools.NewPublisher(link.mcp, link.call)
-	link.tools.Set(defs)
+	link.tools.Set(tools)
 	link.handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return link.mcp }, nil)
 	s.links[link.token] = link
 	return link, nil
@@ -154,9 +145,7 @@ func (s *toolServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		link.serveBridge(w)
 		return
 	}
-	id, done := link.track(r.Context())
-	defer done()
-	r.Header.Set(toolRequestHeader, id)
+	defer link.requests.Track(r)()
 	link.handler.ServeHTTP(w, r)
 }
 
@@ -249,7 +238,7 @@ func (l *toolLink) serve(ctx context.Context, turn *turnloop.ExternalTurn) {
 	l.ctx, l.turn = ctx, turn
 	l.mu.Unlock()
 	if turn != nil {
-		l.offer(turn.Tools())
+		l.offer(mcptools.Tools(turn.Tools(), turn.ToolMetadata))
 	}
 }
 
@@ -263,15 +252,15 @@ func (l *toolLink) belongsTo(session acp.SessionId) {
 	l.mu.Unlock()
 }
 
-// offer gives the session the tools defs, also on a connection that it shares.
-func (l *toolLink) offer(defs []provider.ToolDef) {
-	l.tools.Set(defs)
+// offer gives the session tools, also on a connection that it shares.
+func (l *toolLink) offer(tools []mcptools.Tool) {
+	l.tools.Set(tools)
 	for _, peer := range l.peers() {
 		peer.mu.Lock()
 		shared := peer.shared && peer.turn == nil
 		peer.mu.Unlock()
 		if shared {
-			peer.tools.Set(defs)
+			peer.tools.Set(tools)
 		}
 	}
 }
@@ -300,17 +289,20 @@ func (l *toolLink) running() (context.Context, *turnloop.ExternalTurn) {
 }
 
 // owner returns the connection whose turn made a call that came in on l. It is
-// l, unless the agent program uses one tool server for several sessions. names
-// are the texts in the metadata of the call: an agent that shares its server
-// puts the id of the session there.
-func (l *toolLink) owner(names []string) *toolLink {
+// l, unless the agent program uses one tool server for several sessions. Such
+// a program names the session in the metadata of the call, whose texts are
+// names, or it announced the call in the turn of the session.
+func (l *toolLink) owner(names []string, tool, arguments string) *toolLink {
 	peers := l.peers()
 	if len(peers) == 0 {
 		return l
 	}
 	var busy []*toolLink
-	for _, link := range append(peers, l) {
-		if _, turn := link.running(); turn == nil {
+	var announced *toolLink
+	best := 0
+	for _, link := range append([]*toolLink{l}, peers...) {
+		_, turn := link.running()
+		if turn == nil {
 			continue
 		}
 		link.mu.Lock()
@@ -320,9 +312,27 @@ func (l *toolLink) owner(names []string) *toolLink {
 			return l.share(link)
 		}
 		busy = append(busy, link)
+		// All sessions of a program announce their calls in the same way, so a
+		// call that only another turn expects is a call of that turn.
+		expected, exact := turn.Expects(names, tool, arguments)
+		score := 0
+		if expected {
+			score = 1
+		}
+		if exact {
+			score = 2
+		}
+		if score > best {
+			announced, best = link, score
+		}
 	}
-	// A call that names no session is for the only turn that runs.
-	if len(busy) == 1 {
+	if announced != nil {
+		return l.share(announced)
+	}
+	l.mu.Lock()
+	shares := l.shared || l.closed
+	l.mu.Unlock()
+	if len(busy) == 1 && shares {
 		return l.share(busy[0])
 	}
 	return l
@@ -337,47 +347,21 @@ func (l *toolLink) share(owner *toolLink) *toolLink {
 	return owner
 }
 
-// track remembers an HTTP request while it is open.
-func (l *toolLink) track(ctx context.Context) (string, func()) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.next++
-	id := strconv.FormatUint(l.next, 10)
-	l.requests[id] = ctx
-	return id, func() {
-		l.mu.Lock()
-		delete(l.requests, id)
-		l.mu.Unlock()
-	}
-}
-
-func (l *toolLink) requestDone(request *mcp.CallToolRequest) <-chan struct{} {
-	if request.Extra == nil || request.Extra.Header == nil {
-		return nil
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if ctx := l.requests[request.Extra.Header.Get(toolRequestHeader)]; ctx != nil {
-		return ctx.Done()
-	}
-	return nil
-}
-
 // call runs one of Crude's tools for the agent. The tool belongs to the turn,
 // not to the request: a client that stops waiting, for example at its own time
 // limit, does not stop the work, and gets the result as a message.
 func (l *toolLink) call(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	names := metaTexts(request.Params.Meta)
-	entry := l
-	l = l.owner(names)
-	turnCtx, turn := l.running()
-	if turn == nil {
-		return mcptools.Error("No turn of this session runs in Crude now."), nil
-	}
 	name := request.Params.Name
 	arguments, ok := mcptools.Arguments(request)
 	if !ok {
 		return mcptools.Error("Send the tool arguments as a JSON object."), nil
+	}
+	names := metaTexts(request.Params.Meta)
+	entry := l
+	l = l.owner(names, name, arguments)
+	turnCtx, turn := l.running()
+	if turn == nil {
+		return mcptools.Error("No turn of this session runs in Crude now."), nil
 	}
 	callCtx, cancel := context.WithCancel(turnCtx)
 	replied := make(chan turnloop.ExternalReply, 1)
@@ -385,24 +369,19 @@ func (l *toolLink) call(ctx context.Context, request *mcp.CallToolRequest) (*mcp
 		defer cancel()
 		reply := turn.CallTool(callCtx, names, name, arguments)
 		if turn.RefreshTools() {
-			l.offer(turn.Tools())
+			l.offer(mcptools.Tools(turn.Tools(), turn.ToolMetadata))
 		}
 		replied <- reply
 	}()
-	ticker := time.NewTicker(toolProgressInterval)
-	defer ticker.Stop()
-	gone := entry.requestDone(request)
-	for beats := 1; ; {
+	progress := mcptools.NewProgress(request)
+	defer progress.Stop()
+	gone := entry.requests.Gone(request)
+	for {
 		select {
 		case reply := <-replied:
 			return l.result(turnCtx, turn, reply), nil
-		case <-ticker.C:
-			if token := request.Params.GetProgressToken(); token != nil && request.Session != nil {
-				_ = request.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{
-					ProgressToken: token, Progress: float64(beats), Message: name + " still runs in Crude",
-				})
-				beats++
-			}
+		case <-progress.Due():
+			progress.Report(ctx)
 		case <-ctx.Done():
 			l.finishLate(turnCtx, turn, name, cancel, replied)
 			return nil, ctx.Err()

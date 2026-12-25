@@ -40,6 +40,14 @@ func (t *ExternalTurn) Tools() []provider.ToolDef {
 	return t.run.toolDefs()
 }
 
+// ToolMetadata tells what one of the agent's tools does.
+func (t *ExternalTurn) ToolMetadata(name string) (tools.ToolMetadata, bool) {
+	if t.Agent != nil && t.Agent.ToolMetadata != nil {
+		return t.Agent.ToolMetadata(name)
+	}
+	return tools.NativeMetadata(name)
+}
+
 // CallTool runs one of Crude's own tools for the agent program, exactly as a
 // tool call of a model: with the same checks, approvals, transcript row and
 // Local History. ids are the ids in the request; one of them can be the
@@ -61,7 +69,7 @@ func (t *ExternalTurn) CallTool(ctx context.Context, ids []string, name, argumen
 	}
 	t.calls.Add(1)
 	defer t.calls.Done()
-	tool := t.claimLocked(ids, name, arguments)
+	tool, _ := t.claimLocked(ids, name, arguments)
 	if tool == nil {
 		id := fmt.Sprintf("crude-%016x", rand2.Uint64())
 		tool = t.addToolLocked(id, id)
@@ -209,15 +217,29 @@ func idNamesCrudeTool(id, name string) bool {
 	return strings.HasPrefix(plainWords(id)+"_", plainWords("mcp_"+ExternalToolServer+"_"+name)+"_")
 }
 
+// Expects reports whether the agent announced a call of a Crude tool in this
+// turn that did not arrive yet: exact when the arguments are the same too.
+// ids are the ids in the request, as in CallTool.
+func (t *ExternalTurn) Expects(ids []string, name, arguments string) (expected, exact bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return false, false
+	}
+	tool, exact := t.claimLocked(ids, name, arguments)
+	return tool != nil, exact
+}
+
 // claimLocked finds the row that the agent already opened for its call of a
-// Crude tool, so that the call shows once.
-func (t *ExternalTurn) claimLocked(ids []string, name, arguments string) *externalTool {
+// Crude tool, so that the call shows once. exact reports that the row has the
+// id or the tool and the arguments of the call.
+func (t *ExternalTurn) claimLocked(ids []string, name, arguments string) (claimed *externalTool, exact bool) {
 	free := func(tool *externalTool) bool {
 		return tool != nil && tool.reported && !tool.crude && !tool.finished
 	}
 	for _, id := range ids {
 		if tool := t.tools[id]; free(tool) {
-			return tool
+			return tool, true
 		}
 	}
 	// Calls of one tool can run side by side, so the arguments decide first.
@@ -230,7 +252,7 @@ func (t *ExternalTurn) claimLocked(ids []string, name, arguments string) *extern
 		equal := sameJSON(string(tool.input), arguments) || sameJSON(tool.title, arguments)
 		switch names := namesCrudeTool(ExternalToolCall{Kind: tool.kind, Name: tool.name, Title: tool.title, Input: tool.input}, name) || idNamesCrudeTool(id, name); {
 		case names && equal:
-			return tool
+			return tool, true
 		case names && named == nil:
 			named = tool
 		case equal && same == nil:
@@ -238,9 +260,9 @@ func (t *ExternalTurn) claimLocked(ids []string, name, arguments string) *extern
 		}
 	}
 	if named != nil {
-		return named
+		return named, false
 	}
-	return same
+	return same, false
 }
 
 // adoptReportLocked links an agent's first report of a call to the Crude

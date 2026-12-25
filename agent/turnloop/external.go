@@ -16,11 +16,12 @@ import (
 	"crude/types/toolresult"
 )
 
-// ExternalRunner runs a turn in an agent program instead of a model API. The
-// program owns its model calls and its own tools; the turn loop keeps the
-// transcript, the approvals, steering, recovery and the subagent contract.
-// agent/harness implements it for agents that speak the Agent Client
-// Protocol.
+// ExternalRunner runs a turn in an agent program, or for an app that drives the
+// agent, instead of a model API. The other side owns its model calls and its
+// own tools; the turn loop keeps the transcript, the approvals, steering,
+// recovery and the subagent contract. agent/harness implements it for agents
+// that speak the Agent Client Protocol, and agent/mcphost for apps that
+// connect to Crude's MCP server.
 type ExternalRunner interface {
 	// RunTurn gives turn.Prompt to the agent and reports its output through
 	// the turn's methods. It returns when the agent ends the turn. A

@@ -30,6 +30,64 @@ type turnSink struct {
 	// tool call of the agent. Each one covers one terminal that the agent
 	// starts, so Crude does not ask a second time for the same command.
 	commandApprovals int
+	// shells are the commands that the agent runs itself, by tool call.
+	shells map[string]*shellOutput
+}
+
+// shellOutput is what a command printed that the agent runs in a shell of its
+// own. Agents send it in the metadata of the tool call, in pieces or whole.
+type shellOutput struct {
+	text strings.Builder
+	exit *int
+}
+
+// noteShell keeps the output of a command in the metadata of a tool call.
+func (s *turnSink) noteShell(id string, meta acp.Meta) {
+	var printed struct {
+		Data string `json:"data"`
+	}
+	var ended struct {
+		Code *int `json:"exit_code"`
+	}
+	piece := json.Unmarshal(meta["terminal_output_delta"], &printed) == nil
+	whole := !piece && json.Unmarshal(meta["terminal_output"], &printed) == nil
+	done := json.Unmarshal(meta["terminal_exit"], &ended) == nil
+	if !piece && !whole && !done {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	shell := s.shells[id]
+	if shell == nil {
+		if s.shells == nil {
+			s.shells = map[string]*shellOutput{}
+		}
+		shell = &shellOutput{}
+		s.shells[id] = shell
+	}
+	if whole {
+		shell.text.Reset()
+	}
+	shell.text.WriteString(printed.Data)
+	if ended.Code != nil {
+		shell.exit = ended.Code
+	}
+}
+
+// takeShell returns the output of the command of a tool call that ended.
+func (s *turnSink) takeShell(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	shell := s.shells[id]
+	if shell == nil {
+		return ""
+	}
+	delete(s.shells, id)
+	text := strings.ReplaceAll(shell.text.String(), "\r\n", "\n")
+	if shell.exit != nil && *shell.exit != 0 {
+		text = strings.TrimRight(text, "\n") + fmt.Sprintf("\nExit code %d", *shell.exit)
+	}
+	return strings.TrimLeft(text, "\n")
 }
 
 // live reports an error when the person stopped the turn, so a request that
@@ -129,6 +187,7 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 			Kind: string(call.Kind), Name: toolName(call.Name, call.Meta), Title: call.Title, Input: call.RawInput,
 			Paths: toolPaths(call.Locations, call.Content),
 		})
+		s.noteShell(id, call.Meta)
 		s.finishIfDone(id, call.Status, call.Content, call.RawOutput)
 	case update.ToolCallUpdate != nil:
 		patch := update.ToolCallUpdate
@@ -152,6 +211,8 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 		}
 		s.turn.Tool(id, call)
 		output, _ := patch.RawOutput.Value()
+		meta, _ := patch.Meta.Value()
+		s.noteShell(id, meta)
 		s.finishIfDone(id, status, content, output)
 	case update.Plan != nil:
 		s.turn.Plan(s.ctx, planEntries(update.Plan.Entries))
@@ -254,6 +315,9 @@ func (s *turnSink) finishIfDone(id string, status acp.ToolCallStatus, content []
 		return
 	}
 	text, added, removed := s.toolContent(content, output)
+	if printed := s.takeShell(id); printed != "" {
+		text = printed
+	}
 	s.turn.FinishTool(id, turnloop.ExternalToolResult{
 		Content: text, Failed: status == acp.ToolCallStatusFailed, Added: added, Removed: removed,
 	})

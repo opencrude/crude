@@ -92,8 +92,9 @@ approvals, tool rows, plan, subagents, undo and history.
   than the agent waits goes on, and its result reaches the agent later. Some
   agents, such as OpenCode, keep one tool server for a folder and use it for
   every session in it. The server then gives each call to the turn of the
-  session that the agent names in the call, and an address answers until the
-  last session of the folder closes.
+  session that the agent names in the call. When the agent names none, as Kilo
+  does, the call goes to the turn in which the agent announced it. An address
+  answers until the last session of the folder closes.
 - **Instructions.** Crude's system prompt and the project guidance go to the
   agent as its system prompt, or once before the first message when the agent
   takes none. Memories, notices and messages of other agents reach it as they
@@ -105,11 +106,14 @@ approvals, tool rows, plan, subagents, undo and history.
   answer: it goes with the next tool result or the next prompt.
 - **Prompts.** Crude sends only the conversation that the agent does not hold
   yet. After a rewind or a change of account, the agent starts a fresh
-  session with the earlier history.
+  session with the earlier history. The same happens when the agent refuses two
+  prompts in a row in a session that it kept, for example because the session
+  names a model that the agent does not have now.
 - **Files and terminals.** The agent reads and writes files, and runs
   commands, through Crude. Edits show as Crude edits with their line counts,
   are in Local History, and never run at the same time as an edit of another
-  agent. Commands run in Crude terminals. An agent with `own_reads` in the
+  agent. Commands run in Crude terminals. An agent that uses a shell of its own,
+  such as Codex, sends the output with its tool call, and the row shows it. An agent with `own_reads` in the
   data reads files itself, because it cannot make a new file when the client
   reads for it.
 - **Permissions.** Crude sets the agent to its mode that asks, and then

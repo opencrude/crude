@@ -29,6 +29,7 @@ type lifetimePolicy struct {
 	started         time.Time
 	shutdown        func()
 	idleFrom        time.Time
+	outside         OutsideServer
 	buildID         string
 	ownerGeneration string
 }
@@ -215,15 +216,41 @@ func BusyWorkspaces(status coreprotocol.CoreStatus) []coreprotocol.WorkspaceStat
 	return out
 }
 
+// OutsideServer is a server in the core for programs outside Crude, such as the
+// MCP server for apps on the web.
+type OutsideServer interface {
+	// Serving reports whether programs can reach the server. The core then
+	// stays, also when no window is open.
+	Serving() bool
+	// Release gives up what the server holds in the core for programs that
+	// wait and run nothing. It reports whether there was something.
+	Release() bool
+}
+
+// SetOutsideServer connects the server. An explicit stop and a restart for a
+// new version ask it to release the core first.
+func (r *Runtime) SetOutsideServer(server OutsideServer) {
+	r.lifetime.mu.Lock()
+	r.lifetime.outside = server
+	r.lifetime.mu.Unlock()
+}
+
+func (r *Runtime) outsideServer() OutsideServer {
+	r.lifetime.mu.Lock()
+	defer r.lifetime.mu.Unlock()
+	return r.lifetime.outside
+}
+
 // Idle evaluates the default lifetime policy once. It returns true only when
-// there are no clients, no active work and that state has lasted grace. A
+// there are no clients, no active work, no outside server and that state has
+// lasted grace. A
 // workspace that cannot be inspected counts as busy: lifetime decisions fail
 // toward keeping work alive.
 func (r *Runtime) Idle(ctx context.Context, grace time.Duration) (bool, error) {
 	status, err := r.Status(ctx)
 	r.lifetime.mu.Lock()
 	defer r.lifetime.mu.Unlock()
-	if err != nil || status.Clients > 0 || status.Opening > 0 || len(BusyWorkspaces(status)) > 0 || r.updateBusy() {
+	if err != nil || status.Clients > 0 || status.Opening > 0 || len(BusyWorkspaces(status)) > 0 || r.updateBusy() || r.lifetime.outside != nil && r.lifetime.outside.Serving() {
 		r.lifetime.idleFrom = time.Time{}
 		return false, err
 	}
@@ -289,6 +316,21 @@ func (r *Runtime) coreMethod(ctx context.Context, caller *Connection, request co
 }
 
 func (r *Runtime) shutdown(ctx context.Context, caller *Connection, input coreprotocol.ShutdownRequest) coreprotocol.ShutdownResult {
+	released := false
+	if server := r.outsideServer(); server != nil && !input.Force {
+		released = server.Release()
+	}
+	deadline := time.Now().Add(stopSettleWindow)
+	for {
+		result := r.tryShutdown(ctx, caller, input)
+		// What the server released takes a moment to end.
+		if result.Accepted || !released || !time.Now().Before(deadline) || retry.Wait(ctx, 50*time.Millisecond) != nil {
+			return result
+		}
+	}
+}
+
+func (r *Runtime) tryShutdown(ctx context.Context, caller *Connection, input coreprotocol.ShutdownRequest) coreprotocol.ShutdownResult {
 	r.stopMu.Lock()
 	defer r.stopMu.Unlock()
 	r.lifetime.mu.Lock()

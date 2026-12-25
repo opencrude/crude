@@ -3,50 +3,11 @@ package turnloop
 import (
 	"context"
 	"errors"
-	"fmt"
-	rand2 "math/rand/v2"
 	"strings"
 	"sync/atomic"
 
 	"crude/agent/provider"
 )
-
-// Driver gives the model steps of an agent on an MCP client account to the
-// connected client. The client is the agent's brain: it calls the agent's
-// own tools over MCP, and the turn loop runs each call exactly as it runs a
-// tool call of a model API, with the same approvals, transcript, steering
-// and recovery. agent/mcphost implements it.
-type Driver interface {
-	// Step reports the context of one model step and returns what the
-	// client did: tool calls to run, or text that ends the turn. Step
-	// returns when the client calls tools, when the client stays idle long
-	// enough to end the turn, or when ctx ends.
-	Step(ctx context.Context, step *DrivenStep) (DrivenReply, error)
-}
-
-// DrivenStep is one model step of a driven agent.
-type DrivenStep struct {
-	// Provider is the MCP client account; Model names the client.
-	Provider *provider.Provider
-	Model    string
-	// SessionID and AgentID name the Crude session and its main agent.
-	SessionID string
-	AgentID   string
-	// Folder is the agent's working folder.
-	Folder string
-	// Messages is the active context, with the system message first.
-	Messages []provider.ChatMessage
-	// Tools are the agent's tools for this step: the same set that a model
-	// API would get.
-	Tools []provider.ToolDef
-}
-
-// DrivenReply is what the client did in one step.
-type DrivenReply struct {
-	// Text ends the turn when ToolCalls is empty.
-	Text      string
-	ToolCalls []provider.ToolCall
-}
 
 // ErrNotDriven is the answer of WakeSession when the session's main agent
 // uses another model now: the client's tool call then gives it no work.
@@ -81,15 +42,31 @@ func WakeSession(ctx context.Context, sessionID, account, model, text string) er
 	return wake(ctx, sessionID, account, model, text)
 }
 
-type driverBox struct{ driver Driver }
+type driverBox struct{ runner ExternalRunner }
 
-var drivenDriver atomic.Pointer[driverBox]
+var driver atomic.Pointer[driverBox]
 
-func init() { drivenDriver.Store(&driverBox{}) }
+func init() { driver.Store(&driverBox{}) }
 
-// SetDriver installs the driver of MCP client accounts.
-func SetDriver(driver Driver) {
-	drivenDriver.Store(&driverBox{driver: driver})
+// SetDriver installs the runner of agents on an MCP client account. The
+// connected client is the agent's brain: it calls the agent's own tools over
+// MCP, and the turn loop runs each call as it runs a tool call of a model API,
+// with the same approvals, transcript, steering and recovery. agent/mcphost
+// implements it.
+func SetDriver(runner ExternalRunner) { driver.Store(&driverBox{runner: runner}) }
+
+// externalRunner returns what runs the turns of this agent in place of a model
+// API: an agent program, or the MCP client that drives a session's main agent.
+// It is nil for a model API, and for an MCP client account that nothing can
+// drive.
+func (a *Agent) externalRunner() ExternalRunner {
+	switch {
+	case a.Provider.IsExternalAgent():
+		return a.External
+	case a.Provider.IsDriven() && a.Depth == 0 && a.runSessionID != "":
+		return driver.Load().runner
+	}
+	return nil
 }
 
 // noDriverText is why a driven agent stops when this process serves no MCP.
@@ -98,87 +75,37 @@ const noDriverText = "Crude's MCP server is not running in this process, so no M
 // subagentDrivenText is why a subagent on an MCP client account stops.
 const subagentDrivenText = "An MCP client drives only a main agent. Choose another model for this agent in Settings."
 
-// completeDriven is one model step of an agent on an MCP client account.
-// Only a session's main run gives steps to the client: a background job
-// (titles, memory, summaries) gets ErrExternalAgent, as for an agent
-// program, and a subagent stops for the person to choose another model.
+// completeDriven answers a model request of an agent on an MCP client account.
+// The client itself gets no such request (externalRunner): a background job
+// (titles, memory, summaries) gets ErrExternalAgent, as for an agent program,
+// and a subagent stops for the person to choose another model.
 func (a *Agent) completeDriven(
-	ctx context.Context,
 	msgs []provider.ChatMessage,
-	tools []provider.ToolDef,
 	emit func(token string),
-	onToolCallStart func(internalID, id, name string),
-	onToolCallDelta func(internalID, id, name, accumulatedArgs string),
 	onRequestAccepted func(),
 	requestOptions completionRequestOptions,
 ) (completionResult, error) {
-	if a.runSessionID == "" {
+	switch {
+	case a.runSessionID == "":
 		return completionResult{}, provider.ErrExternalAgent
-	}
-	result := completionResult{
-		ReplayScope:       a.Provider.ReplayScope(),
-		ReplaySourceModel: a.Model,
-		ReplayAccount:     a.Provider.AccountID,
-		FinishReason:      "stop",
-	}
-	if onRequestAccepted != nil {
-		onRequestAccepted()
-	}
-	text := func(content string) (completionResult, error) {
-		result.Content = content
-		if emit != nil {
-			emit(content)
-		}
-		return result, nil
-	}
-	if requestOptions.compaction {
+	case requestOptions.compaction:
 		// The client keeps its own context; Crude's summary of a driven
 		// session is the record of what the client did.
-		return text(drivenSummary(msgs))
-	}
-	if a.Depth > 0 {
+		if onRequestAccepted != nil {
+			onRequestAccepted()
+		}
+		summary := drivenSummary(msgs)
+		if emit != nil {
+			emit(summary)
+		}
+		return completionResult{
+			Content: summary, FinishReason: "stop",
+			ReplayScope: a.Provider.ReplayScope(), ReplaySourceModel: a.Model, ReplayAccount: a.Provider.AccountID,
+		}, nil
+	case a.Depth > 0:
 		return completionResult{}, &provider.SetupError{Message: subagentDrivenText}
 	}
-	driver := drivenDriver.Load().driver
-	if driver == nil {
-		return completionResult{}, &provider.SetupError{Message: noDriverText}
-	}
-	reply, err := driver.Step(ctx, &DrivenStep{
-		Provider: a.Provider, Model: a.Model, SessionID: a.runSessionID,
-		AgentID: string(a.AgentID), Folder: a.WorkDir,
-		Messages: msgs, Tools: tools,
-	})
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return completionResult{}, cancellationError("MCP client step cancelled", ctxErr)
-		}
-		return completionResult{}, err
-	}
-	if len(reply.ToolCalls) == 0 {
-		return text(reply.Text)
-	}
-	result.FinishReason = "tool_calls"
-	result.Content = reply.Text
-	if reply.Text != "" && emit != nil {
-		emit(reply.Text)
-	}
-	for i, call := range reply.ToolCalls {
-		call.Index = i
-		if call.Type == "" {
-			call.Type = "function"
-		}
-		if call.InternalID == "" {
-			call.InternalID = fmt.Sprintf("tool-%016x%016x", rand2.Uint64(), rand2.Uint64())
-		}
-		if onToolCallStart != nil {
-			onToolCallStart(call.InternalID, call.ID, call.Function.Name)
-		}
-		if onToolCallDelta != nil {
-			onToolCallDelta(call.InternalID, call.ID, call.Function.Name, call.Function.Arguments)
-		}
-		result.ToolCalls = append(result.ToolCalls, call)
-	}
-	return result, nil
+	return completionResult{}, &provider.SetupError{Message: noDriverText}
 }
 
 // drivenSummaryCalls is the number of latest tool calls that the summary of

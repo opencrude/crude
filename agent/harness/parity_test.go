@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	acp "github.com/coder/acp-go-sdk"
+
 	"crude/agent/provider"
 	"crude/agent/tools"
 	"crude/agent/turnloop"
@@ -128,6 +130,22 @@ func TestAgentUsesCrudesTools(t *testing.T) {
 				t.Fatalf("%d rows for one call", len(ids))
 			}
 		})
+	}
+}
+
+// What a command prints in the agent's own shell is the result of its row, as
+// for a command that Crude runs.
+func TestOutputOfTheAgentsOwnShellShows(t *testing.T) {
+	run := offering(t, "")
+	result := run.turnWith(turnContext(t), nil, "please print", nil)
+	text := transcript(result.messages)
+	for _, want := range []string{"result: first line\nsecond line\n", "result: whole text\nExit code 3"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "draft") {
+		t.Errorf("output that the agent replaced shows:\n%s", text)
 	}
 }
 
@@ -439,47 +457,56 @@ func TestMemoryDuringATurnStartsNoSecondAnswer(t *testing.T) {
 // newest session gets the calls of every session. Each call must still run in
 // the turn that made it, also when both sessions work at the same time.
 func TestSharedToolServerServesEachSession(t *testing.T) {
-	first := offering(t, "http", "one-server")
-	second := first.sibling("session-2")
-	second.agent.FilteredTools = first.agent.FilteredTools
-	both := make(chan struct{})
-	var arrived atomic.Int32
-	for name, run := range map[string]*fakeRun{"first": first, "second": second} {
-		run.agent.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
-			if arrived.Add(1) == 2 {
-				close(both)
+	folder := t.TempDir()
+	for name, input := range map[string]func(run string) string{
+		"named in the call":     func(string) string { return "please use crude with-session" },
+		"announced in its turn": func(run string) string { return "please use crude " + filepath.Join(folder, run) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			first := offering(t, "http", "one-server")
+			second := first.sibling("session-2")
+			second.agent.FilteredTools = first.agent.FilteredTools
+			runs := map[string]*fakeRun{"first": first, "second": second}
+			both := make(chan struct{})
+			var arrived atomic.Int32
+			for name, run := range runs {
+				run.agent.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+					if arrived.Add(1) == 2 {
+						close(both)
+					}
+					select {
+					case <-both:
+					case <-time.After(10 * time.Second):
+					}
+					return tools.ToolResult{Content: "ran for the " + name}, nil
+				}
+				if reason := run.turn(turnContext(t), nil, "hello", "").doneReason(); reason != "completed" {
+					t.Fatalf("done %q", reason)
+				}
 			}
-			select {
-			case <-both:
-			case <-time.After(10 * time.Second):
+			results := map[string]runResult{}
+			var mu sync.Mutex
+			var group sync.WaitGroup
+			for name, run := range runs {
+				group.Go(func() {
+					result := run.turn(turnContext(t), nil, input(name), turnloop.PermissionAllow)
+					mu.Lock()
+					results[name] = result
+					mu.Unlock()
+				})
 			}
-			return tools.ToolResult{Content: "ran for the " + name}, nil
-		}
-		if reason := run.turn(turnContext(t), nil, "hello", "").doneReason(); reason != "completed" {
-			t.Fatalf("done %q", reason)
-		}
-	}
-	results := map[*fakeRun]runResult{}
-	var mu sync.Mutex
-	var group sync.WaitGroup
-	for _, run := range []*fakeRun{first, second} {
-		group.Go(func() {
-			result := run.turn(turnContext(t), nil, "please use crude with-session", turnloop.PermissionAllow)
-			mu.Lock()
-			results[run] = result
-			mu.Unlock()
+			group.Wait()
+			for name := range runs {
+				if text := transcript(results[name].messages); !strings.Contains(text, "result: ran for the "+name) {
+					t.Errorf("the %s session:\n%s", name, text)
+				}
+			}
+			// The other session is idle now.
+			result := first.turn(turnContext(t), nil, "please use crude", turnloop.PermissionAllow)
+			if text := transcript(result.messages); !strings.Contains(text, "result: ran for the first") {
+				t.Fatalf("transcript:\n%s", text)
+			}
 		})
-	}
-	group.Wait()
-	for run, want := range map[*fakeRun]string{first: "ran for the first", second: "ran for the second"} {
-		if text := transcript(results[run].messages); !strings.Contains(text, "result: "+want) {
-			t.Errorf("want %q in the transcript:\n%s", want, text)
-		}
-	}
-	// A call that names no session belongs to the only turn that runs.
-	result := first.turn(turnContext(t), nil, "please use crude", turnloop.PermissionAllow)
-	if text := transcript(result.messages); !strings.Contains(text, "result: ran for the first") {
-		t.Fatalf("transcript:\n%s", text)
 	}
 }
 
@@ -516,5 +543,44 @@ func TestToolAddressLivesAsLongAsItsFolder(t *testing.T) {
 	}
 	if !answers(other) {
 		t.Fatal("the session of another program lost its tools")
+	}
+}
+
+// An agent that opens its earlier session but refuses every prompt in it gets
+// a new session with the conversation, so the person's message is answered.
+func TestRefusedSessionStartsOver(t *testing.T) {
+	run := offering(t, "lost-sessions")
+	one := run.turn(turnContext(t), nil, "hello", "")
+	if one.doneReason() != "completed" {
+		t.Fatalf("first turn: %+v", one.events)
+	}
+	// The program ends and a new one resumes the session.
+	run.harness.Pool.Close()
+	run.harness.Pool = &Pool{Installer: run.harness.Installer, IdleTimeout: time.Minute}
+	run.harness.Runner.Pool = run.harness.Pool
+	for range maxSessionFailures {
+		if got := run.turn(turnContext(t), one.messages, "again", ""); got.doneReason() == "completed" {
+			t.Fatal("the lost session answered")
+		}
+	}
+	last := run.turn(turnContext(t), one.messages, "again", "")
+	if last.doneReason() != "completed" {
+		t.Fatalf("the message had no answer: %+v", last.events)
+	}
+	entries := readFakeLog(t, run.logPath)
+	if prompt := entries[len(entries)-1]; prompt.Method != "prompt" || !strings.Contains(prompt.Text, "hello") || !strings.Contains(prompt.Text, "again") {
+		t.Fatalf("the new session did not get the conversation: %+v", prompt)
+	}
+}
+
+func TestModelOfTheCrudeAccountIsChosen(t *testing.T) {
+	choices := acp.SessionConfigSelectOptionsUngrouped{
+		{Value: "opencode-go/haiku", Name: "OpenCode Go/Haiku"}, {Value: "crude/haiku", Name: "Proxy/haiku"}, {Value: "other/luna", Name: "Luna"},
+	}
+	option := &acp.SessionConfigOptionSelect{Options: acp.SessionConfigSelectOptions{Ungrouped: &choices}}
+	for value, want := range map[string]string{"haiku": "crude/haiku", "luna": "other/luna", "crude/haiku": "crude/haiku", "aiku": ""} {
+		if got, _ := matchOption(option, value); string(got) != want {
+			t.Errorf("%s: %q, want %q", value, got, want)
+		}
 	}
 }

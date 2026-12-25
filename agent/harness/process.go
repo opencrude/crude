@@ -122,6 +122,9 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 				Notices:    &acp.NoticeCapabilities{},
 				TokenUsage: &acp.TokenUsageCapabilities{},
 			},
+			// An agent that runs commands in a shell of its own sends what
+			// they print, in pieces.
+			Meta: acp.Meta{"terminal_output_delta": json.RawMessage("true")},
 		},
 	})
 	if err != nil {

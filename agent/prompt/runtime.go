@@ -93,6 +93,10 @@ func RuntimeReportReminder() string {
 
 func TurnContext(content string) string { return "<turn_context>\n" + content + "\n</turn_context>" }
 
+// IsEmptyTurnContext reports the context of a turn with nothing to tell. It
+// marks the turn as prepared and says nothing to a model.
+func IsEmptyTurnContext(text string) bool { return text == TurnContext("") }
+
 func UnavailableAttachment(id, label, reason string) string {
 	return `<unavailable_attachment id="` + XMLText(id) + `" label="` + XMLText(label) + `">` +
 		XMLText(reason) + "\nThe system excluded only this faulty attachment from model input. The original message and stored evidence are preserved. Continue the task using the remaining evidence; do not claim to have inspected this attachment. If its contents are essential, explain that specific limitation rather than retrying the same broken capture.</unavailable_attachment>"

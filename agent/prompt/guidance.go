@@ -19,6 +19,31 @@ import (
 
 const MaxGuidanceBytes = 64 << 20
 
+// guidanceNames are the rule files of a folder. Persona cannot grant
+// permissions. Repository policy is appended last and therefore wins
+// same-directory conflicts; deeper directories follow later.
+var guidanceNames = []struct {
+	name string
+	kind GuidanceKind
+}{{"SOUL.md", GuidanceSoul}, {"CLAUDE.md", GuidanceClaude}, {"AGENTS.md", GuidanceAgents}}
+
+// GuidanceFiles returns the names of the rule files in dir.
+func GuidanceFiles(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, wanted := range guidanceNames {
+		for _, entry := range entries {
+			if !entry.IsDir() && strings.EqualFold(entry.Name(), wanted.name) {
+				out = append(out, entry.Name())
+			}
+		}
+	}
+	return out
+}
+
 type GuidanceKind string
 
 const (
@@ -222,14 +247,7 @@ func (set *GuidanceSet) readDirectory(ctx context.Context, root *os.Root, dir st
 		set.retain(previous, dir, "")
 		return
 	}
-	type candidate struct {
-		name string
-		kind GuidanceKind
-	}
-	// Persona cannot grant permissions. Repository policy is appended last and
-	// therefore wins same-directory conflicts; deeper directories follow later.
-	wanted := []candidate{{"SOUL.md", GuidanceSoul}, {"CLAUDE.md", GuidanceClaude}, {"AGENTS.md", GuidanceAgents}}
-	for _, target := range wanted {
+	for _, target := range guidanceNames {
 		var matches []string
 		for _, entry := range entries {
 			if strings.EqualFold(entry.Name(), target.name) {

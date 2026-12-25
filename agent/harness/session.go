@@ -10,6 +10,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 
+	"crude/agent/mcptools"
 	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/turnloop"
@@ -103,7 +104,7 @@ func (r *Runner) setup(proc *process, cwd string, turn *turnloop.ExternalTurn) s
 	if turn == nil {
 		return out
 	}
-	link, err := r.tools.open(toolPlace{proc, cwd}, turn.Tools(), proc.steers)
+	link, err := r.tools.open(toolPlace{proc, cwd}, mcptools.Tools(turn.Tools(), turn.ToolMetadata), proc.steers)
 	if err == nil {
 		var server acp.McpServer
 		if server, err = link.config(proc.init.AgentCapabilities.McpCapabilities, r.Pool.Installer.Executable); err == nil {
@@ -274,6 +275,13 @@ func selectOptions(option *acp.SessionConfigOptionSelect) []acp.SessionConfigSel
 	return all
 }
 
+// accountProvider is the provider name that agent_programs.json gives a Crude
+// account in the configuration of an agent program.
+const accountProvider = "crude"
+
+// matchOption finds the choice that value names: by its id, its name, or the
+// model part of an id such as "crude/model". The person's own accounts in the
+// agent can offer the same model, so the one of the Crude account goes first.
 func matchOption(option *acp.SessionConfigOptionSelect, value string) (acp.SessionConfigValueId, bool) {
 	for _, choice := range selectOptions(option) {
 		if strings.EqualFold(string(choice.Value), value) {
@@ -284,6 +292,19 @@ func matchOption(option *acp.SessionConfigOptionSelect, value string) (acp.Sessi
 		if strings.EqualFold(choice.Name, value) {
 			return choice.Value, true
 		}
+	}
+	var found []acp.SessionConfigValueId
+	for _, choice := range selectOptions(option) {
+		id := string(choice.Value)
+		if strings.EqualFold(id, accountProvider+"/"+value) {
+			return choice.Value, true
+		}
+		if at := len(id) - len(value) - 1; at > 0 && id[at] == '/' && strings.EqualFold(id[at+1:], value) {
+			found = append(found, choice.Value)
+		}
+	}
+	if len(found) == 1 {
+		return found[0], true
 	}
 	return "", false
 }

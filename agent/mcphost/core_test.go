@@ -28,6 +28,7 @@ func TestMain(m *testing.M) { testhome.Run(m) }
 // own tools on the project.
 
 type coreFixture struct {
+	core    *core.Runtime
 	h       *Host
 	address provider.DrivenAddress
 	folder  string
@@ -76,7 +77,7 @@ func newCoreFixture(t *testing.T) coreFixture {
 		t.Fatal(err)
 	}
 
-	return coreFixture{h: h, address: address, folder: folder, ctx: ctx}
+	return coreFixture{core: runtime, h: h, address: address, folder: folder, ctx: ctx}
 }
 
 func TestClientDrivesARealCrudeSession(t *testing.T) {
@@ -120,6 +121,39 @@ func TestClientDrivesARealCrudeSession(t *testing.T) {
 	if next := h.store.account("web").Clients["gemini"]; next.Session != saved.Session {
 		t.Fatalf("the app's second connection started another session: %s, then %s", saved.Session, next.Session)
 	}
+}
+
+// An app that is connected but runs nothing holds neither the agent nor the
+// core, so that a person can stop Crude or restart it for a new version.
+func TestReleaseEndsAWaitingTurn(t *testing.T) {
+	f := newCoreFixture(t)
+	session := connect(t, f.ctx, f.address.Endpoint(testKey), "Gemini", true)
+	defer session.Close()
+	read := func() {
+		t.Helper()
+		if text := callTool(t, f.ctx, session, "read_file", map[string]any{"path": "notes.txt"}); !strings.Contains(text, "lantern") {
+			t.Fatalf("read_file = %q", text)
+		}
+	}
+	read()
+	if !f.h.Release() {
+		t.Fatal("the host held nothing")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		status, err := f.core.Status(f.ctx)
+		if err == nil && status.Clients == 0 && len(core.BusyWorkspaces(status)) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the app still holds the core: %+v %v", status, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if f.h.Release() {
+		t.Fatal("the host released twice")
+	}
+	read() // the same connection goes on
 }
 
 type testLogger struct{ t *testing.T }

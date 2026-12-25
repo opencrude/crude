@@ -1,15 +1,18 @@
 package mcphost
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
+	"time"
 
-	"crude/agent/provider"
+	"crude/agent/mcptools"
 )
 
 // store keeps what the host must know after a restart: the session that
@@ -26,16 +29,26 @@ type store struct {
 type storeData struct {
 	Version  int                      `json:"version"`
 	Accounts map[string]storedAccount `json:"accounts,omitempty"`
+	// Secret signs the client IDs that the sign-in server gives to apps.
+	Secret []byte `json:"secret,omitempty"`
 }
 
 type storedAccount struct {
-	Tools   []provider.ToolDef       `json:"tools,omitempty"`
-	Clients map[string]storedBinding `json:"clients,omitempty"`
+	Tools []mcptools.Tool `json:"tools,omitempty"`
+	// Environment is what the agent's system prompt said last about the
+	// computer.
+	Environment string                  `json:"environment,omitempty"`
+	Clients     map[string]storedClient `json:"clients,omitempty"`
+	// Revoked are the sign-ins that an app ended.
+	Revoked []string `json:"revoked,omitempty"`
 }
 
-type storedBinding struct {
+type storedClient struct {
 	Session string `json:"session"`
 	Folder  string `json:"folder"`
+	// AnswerLimit is how long the client waits for an answer, when it showed
+	// a limit.
+	AnswerLimit time.Duration `json:"answer_limit,omitempty"`
 }
 
 const storeVersion = 1
@@ -56,11 +69,22 @@ func openStore(path string) *store {
 	return s
 }
 
+func (s *store) secret() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.data.Secret) == 0 {
+		s.data.Secret = make([]byte, 32)
+		_, _ = rand.Read(s.data.Secret)
+		s.saveLocked()
+	}
+	return s.data.Secret
+}
+
 func (s *store) account(id string) storedAccount {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	account := s.data.Accounts[id]
-	out := storedAccount{Tools: append([]provider.ToolDef(nil), account.Tools...), Clients: map[string]storedBinding{}}
+	out := storedAccount{Tools: slices.Clone(account.Tools), Environment: account.Environment, Revoked: slices.Clone(account.Revoked), Clients: map[string]storedClient{}}
 	maps.Copy(out.Clients, account.Clients)
 	return out
 }

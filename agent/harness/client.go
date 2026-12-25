@@ -63,6 +63,26 @@ type sessionRoute struct {
 	// deferred are messages of Crude that the agent did not get yet, because
 	// a command of the person had to stand alone in its prompt.
 	deferred []provider.ChatMessage
+	// failures counts the prompts in a row that the agent refused.
+	failures int
+}
+
+// maxSessionFailures is the number of refused prompts in a row after which
+// Crude gives up an agent session and starts a new one with the conversation.
+const maxSessionFailures = 2
+
+// failed counts a refused prompt and reports whether the session is lost.
+func (r *sessionRoute) failed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failures++
+	return r.failures >= maxSessionFailures
+}
+
+func (r *sessionRoute) answered() {
+	r.mu.Lock()
+	r.failures = 0
+	r.mu.Unlock()
 }
 
 func (r *sessionRoute) setSink(sink updateSink) {

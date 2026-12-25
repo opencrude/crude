@@ -196,13 +196,18 @@ func (l *coreLink) closeIdle(busy bool) {
 	}
 }
 
-func (l *coreLink) close() {
+func (l *coreLink) close() { l.closeNow() }
+
+// closeNow closes the link and reports whether it was open.
+func (l *coreLink) closeNow() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.client != nil {
-		_ = l.client.Close()
-		l.client, l.spaces = nil, nil
+	if l.client == nil {
+		return false
 	}
+	_ = l.client.Close()
+	l.client, l.spaces = nil, nil
+	return true
 }
 
 var errSessionMissing = errors.New("the saved session is gone")

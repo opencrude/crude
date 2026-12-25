@@ -163,7 +163,7 @@ func (a *Agent) Run(
 		a.emitError(emit, fmt.Errorf("agent provider is nil"))
 		return a.ArchiveContext()
 	}
-	if a.External != nil && a.Provider.IsExternalAgent() {
+	if a.externalRunner() != nil {
 		return a.runExternal(ctx, externalStart{
 			messages: sessionMessages, systemPrompt: systemPrompt,
 			runtime: runtimeCh, stopID: stopID,
@@ -394,7 +394,7 @@ steps:
 			}
 			providerName = a.providerDisplayName()
 			l.Info("AGENT", "connection_changed", "step", step, "model", a.Model, "provider", providerName, "effort", a.Provider.ThinkingEffort())
-			if a.External != nil && a.Provider.IsExternalAgent() {
+			if a.externalRunner() != nil {
 				// The person moved this run to an agent program. It goes on
 				// from the same context, as the next request would.
 				if err := admitBufferedRuntime(); err != nil {

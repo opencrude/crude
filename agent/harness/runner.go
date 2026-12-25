@@ -144,8 +144,17 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 		if isAuthRequired(result.err) {
 			return "", turnloop.ExternalSetupError(authError(proc, result.err))
 		}
+		if session.route.failed() && !session.fresh {
+			// The agent opened its earlier session and cannot go on with it,
+			// for example because the session names a model that is gone. The
+			// next attempt starts a new session with the conversation.
+			_ = r.Bindings.Delete(turn.SessionID, crudeAgent, want.address.ID())
+			proc.client.forget(session.id)
+			turn.Status(fmt.Sprintf("%s could not continue its earlier session. Crude starts a new session and gives it the whole conversation.", proc.command.displayName()))
+		}
 		return "", proc.failure("answer", result.err)
 	}
+	session.route.answered()
 	switch result.response.StopReason {
 	case acp.StopReasonCancelled:
 		return turnloop.ExternalCancelled, nil

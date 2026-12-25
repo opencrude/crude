@@ -127,6 +127,9 @@ func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, tex
 		// Only the id says that the call is for a tool of Crude.
 		id, title = "mcp_crude_execute_command__call_1", "execute_command(command: echo hello)"
 	}
+	if value := absolutePath(text); value != "" {
+		arguments["command"] = "echo " + value
+	}
 	announce := func() {
 		f.update(ctx, session, acp.StartToolCall(id, title,
 			acp.WithStartKind(acp.ToolKindOther), acp.WithStartStatus(acp.ToolCallStatusPending), acp.WithStartRawInput(arguments)))
@@ -189,6 +192,26 @@ func (f *fakeAgent) workScenario(ctx context.Context, session acp.SessionId, tex
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+}
+
+// shellScenario runs commands in the agent's own shell, as Codex and Claude Code
+// do: the output comes in the metadata of the call and not in its content.
+func (f *fakeAgent) shellScenario(ctx context.Context, session acp.SessionId) (acp.PromptResponse, error) {
+	send := func(id acp.ToolCallId, status acp.ToolCallStatus, meta string) {
+		update := acp.UpdateToolCall(id, acp.WithUpdateStatus(status))
+		_ = json.Unmarshal([]byte(meta), &update.ToolCallUpdate.Meta)
+		f.update(ctx, session, update)
+	}
+	for _, id := range []acp.ToolCallId{"shell-1", "shell-2", "shell-3"} {
+		f.update(ctx, session, acp.StartToolCall(id, "go test "+string(id), acp.WithStartKind(acp.ToolKindExecute), acp.WithStartStatus(acp.ToolCallStatusInProgress)))
+	}
+	send("shell-1", acp.ToolCallStatusInProgress, `{"terminal_output_delta":{"data":"first line\r\n"}}`)
+	send("shell-2", acp.ToolCallStatusInProgress, `{"terminal_output":{"data":"draft"}}`)
+	send("shell-1", acp.ToolCallStatusInProgress, `{"terminal_output_delta":{"data":"second line\r\n"}}`)
+	send("shell-1", acp.ToolCallStatusCompleted, `{"terminal_exit":{"exit_code":0}}`)
+	send("shell-2", acp.ToolCallStatusFailed, `{"terminal_output":{"data":"whole text\n"},"terminal_exit":{"exit_code":3}}`)
+	send("shell-3", acp.ToolCallStatusCompleted, `{"terminal_exit":{"exit_code":0}}`)
 	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 }
 
