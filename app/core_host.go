@@ -117,6 +117,12 @@ func RunCore(opts CoreOptions) (result error) {
 	defer perfdata.RecordArchive(perfdata.ArchivePath(opts.Home), "core", func(err error) {
 		lg.Warn("PERFORMANCE", "history_write_failed", "error", err.Error())
 	})()
+	if scope, err := ownScope(ctx); err != nil {
+		lg.Warn("CORE", "own_scope_unavailable", "error", err.Error())
+	} else if scope != "" {
+		lg.Info("CORE", "own_scope", "name", scope)
+	}
+	go watchMemory(ctx, lg)
 	lg.Info("CORE", "listening", "pid", os.Getpid(), "server", opts.Server, "grace", opts.Grace.String())
 	endpoint := core.NewHandoffListener(listener)
 	defer func() { _ = endpoint.Close() }()
@@ -335,7 +341,10 @@ func superviseIdleCore(ctx context.Context, runtime *core.Runtime, grace time.Du
 			idle, err := runtime.Idle(inspect, grace)
 			cancel()
 			if err != nil {
-				lg.Warn("CORE", "idle_inspection_failed", "error", err.Error())
+				// A workspace that does not answer in time does work.
+				if !errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+					lg.Warn("CORE", "idle_inspection_failed", "error", err.Error())
+				}
 				continue
 			}
 			if idle && runtime.BeginDrain() {

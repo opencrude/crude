@@ -48,6 +48,7 @@ func StartPTY(cmd *exec.Cmd, size *pty.Winsize) (*os.File, error) {
 		_ = terminal.Close()
 		return nil, err
 	}
+	yieldMemory(cmd.Process.Pid)
 	return terminal, nil
 }
 
