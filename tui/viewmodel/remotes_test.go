@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -64,17 +66,33 @@ func (p *fakeRemotePairing) Finish(_ context.Context, match bool) (shellport.Rem
 }
 func (p *fakeRemotePairing) Cancel() { p.canceled++ }
 
-// fakeRemoteFolders browses a fixed tree on another computer.
+// fakeRemoteFolders browses a fixed tree on another computer. The folder
+// picker browses on a background goroutine, so the counts take a lock.
 type fakeRemoteFolders struct {
+	mu      sync.Mutex
 	browsed []string
 	closed  int
+}
+
+func (f *fakeRemoteFolders) browsedPaths() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.browsed)
+}
+
+func (f *fakeRemoteFolders) closedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.closed
 }
 
 func (f *fakeRemoteFolders) Inspect(context.Context, string) (coreprotocol.StartupSnapshot, error) {
 	return coreprotocol.StartupSnapshot{}, nil
 }
 func (f *fakeRemoteFolders) Browse(_ context.Context, in coreprotocol.StartupBrowseRequest) (coreprotocol.StartupBrowseResult, error) {
+	f.mu.Lock()
 	f.browsed = append(f.browsed, in.Path)
+	f.mu.Unlock()
 	path := in.Path
 	if path == "." {
 		path = "/home/sysadmin"
@@ -90,7 +108,12 @@ func (f *fakeRemoteFolders) CreateWorkspaceFolder(context.Context, string, strin
 func (f *fakeRemoteFolders) Save(context.Context, []setting.Edit) (setting.Onboarding, error) {
 	return setting.Onboarding{}, nil
 }
-func (f *fakeRemoteFolders) Close() error { f.closed++; return nil }
+func (f *fakeRemoteFolders) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed++
+	return nil
+}
 
 func (f *fakeRemoteManager) Snapshot(context.Context) (remoteconn.Snapshot, error) {
 	return f.snapshot, f.snapshotErr
@@ -505,16 +528,16 @@ func TestRemotesOpenFolderBrowsesTheOtherComputer(t *testing.T) {
 		t.Fatal("Open folder did not show the picker on the other computer")
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return len(manager.folders.browsed) >= 2 && !app.FilePicker.AsyncDirectoryLoading() && app.FilePicker.Current() == "/home/sysadmin"
+		return len(manager.folders.browsedPaths()) >= 2 && !app.FilePicker.AsyncDirectoryLoading() && app.FilePicker.Current() == "/home/sysadmin"
 	})
-	if manager.folders.browsed[0] != "." || manager.folders.browsed[1] != "/home/sysadmin" {
-		t.Fatalf("browsed %v", manager.folders.browsed)
+	if browsed := manager.folders.browsedPaths(); browsed[0] != "." || browsed[1] != "/home/sysadmin" {
+		t.Fatalf("browsed %v", browsed)
 	}
 	runAppCommand(t, app, app.FilePicker.ConfirmSelection().Cmd)
 	if opened != "srv:/home/sysadmin" || app.remotes.current != "srv" {
 		t.Fatalf("the chosen folder opened as %q on %s", opened, app.remotes.current)
 	}
-	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return manager.folders.closed == 1 })
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return manager.folders.closedCount() == 1 })
 	app.StopRemotes()
 }
 

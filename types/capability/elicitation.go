@@ -11,6 +11,9 @@ import (
 type Form struct {
 	ConnectionID, Tool, Message string
 	Fields                      []FormField
+	// Recipient names who gets the answers, such as an agent program. Empty
+	// names the MCP server and tool of ConnectionID and Tool.
+	Recipient string
 }
 
 // FormField describes one flat MCP form input. Choices contain the values

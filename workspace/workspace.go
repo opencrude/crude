@@ -996,6 +996,17 @@ func (w *Workspace) NewAgentSessionAs(mainAgent string) *NewSessionResult {
 	return w.ApplyAgentSession(op.Run(context.Background()))
 }
 
+// ImportAgentSession makes a new session from a session that the agent
+// program of accountID keeps in its own history, and opens it like
+// OpenAgentSession. An empty model keeps the agent's own model.
+func (w *Workspace) ImportAgentSession(accountID, model, agentSession string) *NewSessionResult {
+	op, err := w.PrepareInvocationImport(InvocationSelection{AccountID: accountID, Model: model}, agentSession)
+	if err != nil {
+		return &NewSessionResult{Error: err.Error()}
+	}
+	return w.ApplyAgentSession(op.Run(context.Background()))
+}
+
 func (w *Workspace) openAgentSessionOperation(id string) *NewSessionResult {
 	op, err := w.PrepareAgentSession(id)
 	if err != nil {

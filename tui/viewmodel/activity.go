@@ -349,6 +349,12 @@ func (m *App) agentTreeItems(searching bool) []ui.ListItem {
 			}
 		}
 		tooltip := label
+		if m.drivenAgent(n.ID) {
+			tooltip += "\nDriven by an app over MCP"
+			if nerd && state.idle {
+				icon = ui.DrivenIcon.Nerd
+			}
+		}
 		if nerd && m.incognitoAgent(n.ID) {
 			tooltip += "\nIncognito"
 			if state.idle {

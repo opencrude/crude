@@ -142,7 +142,12 @@ sync latency, terminal latency through the audit hop, Windows host support
   failure; a restart reattaches or starts clean, as chosen.
 - Measured overhead on the reference hardware stays inside Gate 1 budgets.
 
-**Status: open.** Nothing is implemented.
+**Status: implemented; live journeys open.** `agent/harness` is the ACP client
+and `crude --acp` the ACP agent, on the vendored SDK at schema 1.39.0
+([ACP](../reference/acp.md)). Permissions are Crude approvals, edits are
+workspace changes, plans and output paint through chat rows, and cancel and
+resume follow run recovery. The credentials note is in the ACP reference.
+Open: the live journeys with real subscriptions on Linux and Windows.
 
 ## Gate 3: history import
 
@@ -192,8 +197,12 @@ Unknown fields are kept as raw evidence instead of being dropped.
   workspace or unknown format leaves no partial import and explains the next step.
 - Source tree checksum is unchanged after every one of these cases.
 
-**Status: open.** The standalone readers and regeneration tests are in the
-repository. The product workflow and eight-source acceptance are not complete.
+**Status: open.** [PR #20](https://github.com/opencrude/crude/pull/20) builds
+the workflow on the pinned AgentsView readers: one import path, with reading
+over ACP kept as a second way for agents whose files Crude cannot read. Its
+evidence is recorded in the [import handoff](../issues/2026-12-24-external-session-import.md#progress),
+item by item. Open: a fixture from a real Cursor export, the visual capture of
+the browser and the Gate 1 measurements.
 
 ## Gate 4: native ACP
 
@@ -242,7 +251,14 @@ between people. Bypassing a vendor limit or a login.
   the credential.
 
 **Status: open.** [PR #20](https://github.com/opencrude/crude/pull/20) is a
-proposal, not release evidence. Gate 3 must work independently of it.
+proposal, not release evidence. Gate 3 must work independently of it. In
+PR 20, `TestClientConformsToACPVersion1` checks every message that Crude
+sends in the harness's recorded connections against the version 1 schema,
+`TestRealAgentJourneys` passes for OpenCode, Gemini CLI and Kimi Code
+against a local test model (prompt, streamed output, tool call, permission,
+cancel and resume by a new process), and the credential review is in
+[ACP](../reference/acp.md#credentials). Open: the Linux and Windows journeys
+with a real subscription, which need the person's own vendor sign-in.
 
 ## Gate 5: bidirectional text stays a release gate
 
@@ -563,8 +579,8 @@ nor the retired SSH/QUIC transport tests pass this requirement.
 |---|---|---|
 | 1 | Smooth on a T450-class machine | Open |
 | 2 | Trampoline sandbox | Open |
-| 3 | History import | Open |
-| 4 | Native ACP | Open |
+| 3 | History import | Open (readers vendored; PR 20 proposes another reader set) |
+| 4 | Native ACP | Open (PR 20 proposal; subscription journeys open) |
 | 5 | Bidirectional text | Implemented, kept as a gate |
 | 6 | Plugins: platform, registry and three plugins | Open |
 

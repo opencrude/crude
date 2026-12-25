@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -348,6 +349,21 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 		}
 		_ = app.View()
 	}
+	key := ""
+	// A detached command counts as done before its message reaches the
+	// sink, so one deliver can miss a save. Deliver until it lands.
+	awaitSaved := func(want string) string {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			deliver()
+			got, ok := ws.LoadAppSettings().Editor.FileLanguages[key]
+			if got == want && ok == (want != "") || time.Now().After(deadline) {
+				return got
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	path := filepath.Join(app.ws.RootPath(), "notes.txt")
 	if err := os.WriteFile(path, []byte("<p>Some text</p>\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -403,9 +419,8 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 	if !strings.Contains(frameText(app), "HTML") {
 		t.Fatal("the status bar does not show the chosen language")
 	}
-	deliver()
-	key := setting.FileLanguageKey(path)
-	if got := ws.LoadAppSettings().Editor.FileLanguages[key]; got != "html" {
+	key = setting.FileLanguageKey(path)
+	if got := awaitSaved("html"); got != "html" {
 		t.Fatalf("saved choice %q", got)
 	}
 
@@ -437,13 +452,12 @@ func TestFileLanguageChoiceFromTheTabMenuIsRemembered(t *testing.T) {
 	if reopened.LanguageName() != "Python" {
 		t.Fatal("an older save replaced the current choice")
 	}
-	deliver()
-	if got := ws.LoadAppSettings().Editor.FileLanguages[key]; got != "python" {
+	if got := awaitSaved("python"); got != "python" {
 		t.Fatalf("rapid choices persisted %q instead of the last choice", got)
 	}
 
 	app.setFileLanguage(reopened, "")
-	deliver()
+	awaitSaved("")
 	if _, ok := ws.LoadAppSettings().Editor.FileLanguages[key]; ok || reopened.LanguageName() != automatic {
 		t.Fatalf("Automatic kept the choice: %q", reopened.LanguageName())
 	}

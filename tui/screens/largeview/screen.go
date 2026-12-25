@@ -22,6 +22,7 @@ import (
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/usertext"
+	"crude/workspace/fileio"
 )
 
 // Files reads and saves the file on the core host.
@@ -309,7 +310,7 @@ func (s *Screen) Place() textsource.Place {
 // Restore keeps an offset for the same version or a longer file with the same prefix.
 func (s *Screen) Restore(p textsource.Place) {
 	grew := p.Length > 0 && p.Length < s.doc.Len() && p.Prefix != "" && p.Prefix == s.doc.Prefix()
-	if p.Version == "" || p.Version != s.doc.Version() && !grew || s.doc.Dirty() || p.Top < 0 || p.Caret < 0 || max(p.Top, p.Caret) > s.doc.Len() {
+	if p.Version == "" || !fileio.SameChangeVersion(p.Version, s.doc.Version()) && !grew || s.doc.Dirty() || p.Top < 0 || p.Caret < 0 || max(p.Top, p.Caret) > s.doc.Len() {
 		return
 	}
 	if grew && p.Top == p.Length {

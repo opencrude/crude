@@ -232,7 +232,13 @@ func TestWindowResizeGivesTheScreenBack(t *testing.T) {
 			}
 			j.keys("and another one")
 			j.run(j.app.openLocalDiff(j.app.EditorState.Editor, localDiffSaved))
-			j.settle()
+			// The comparison is computed off Update. Under the race detector
+			// its placeholder can stay still long enough to look settled.
+			for deadline := time.Now().Add(time.Minute); strings.Contains(j.settle(), "Updating the comparison"); {
+				if time.Now().After(deadline) {
+					j.t.Fatal("the comparison never finished")
+				}
+			}
 			for range 6 {
 				j.send(tea.MouseWheelMsg{X: 90, Y: 20, Button: tea.MouseWheelDown})
 			}

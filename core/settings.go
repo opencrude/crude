@@ -44,6 +44,13 @@ func entityRevision(value any) string {
 }
 
 func publicURL(raw string) string {
+	// An MCP client account's address holds only where Crude's MCP server
+	// listens; its access key is the account's API key.
+	if provider.IsDrivenAddress(raw) {
+		if _, err := provider.ParseDrivenAddress(raw); err == nil {
+			return raw
+		}
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return ""
@@ -382,6 +389,59 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			return rpccall.Respond(request, coreprotocol.AccountModelsResult{Models: models})
 		}, nil, true
+	case coreprotocol.AccountAgentSessions:
+		var in coreprotocol.AccountAgentSessionsRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
+			return bad("account_missing", "selected account is unavailable")
+		}
+		operation := a.ws.PrepareAgentSessions(in.AccountID)
+		return func(ctx context.Context) coreprotocol.Response {
+			if ctx.Err() != nil {
+				return rpccall.Fault(request, "cancelled", "agent session list cancelled")
+			}
+			sessions, err := operation(ctx)
+			if err != nil {
+				return rpccall.Fault(request, "agent_sessions_failed", err.Error())
+			}
+			out := coreprotocol.AccountAgentSessionsResult{Sessions: make([]coreprotocol.AgentSessionView, 0, len(sessions))}
+			for _, item := range sessions {
+				view := coreprotocol.AgentSessionView{ID: item.ID, Title: item.Title, CrudeSession: item.CrudeSession}
+				if !item.UpdatedAt.IsZero() {
+					view.UpdatedAt = item.UpdatedAt.UnixMilli()
+				}
+				out.Sessions = append(out.Sessions, view)
+			}
+			return rpccall.Respond(request, out)
+		}, nil, true
+	case coreprotocol.HistoryPage:
+		var in coreprotocol.HistoryPageRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		ws := a.ws
+		return func(ctx context.Context) coreprotocol.Response {
+			page, err := ws.HistoryPage(ctx, in.Query)
+			if err != nil {
+				return rpccall.Fault(request, "history_page_failed", err.Error())
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryPageResult{Page: page})
+		}, nil, true
+	case coreprotocol.HistoryRead:
+		var in coreprotocol.HistoryReadRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err.Error())
+		}
+		ws := a.ws
+		return func(ctx context.Context) coreprotocol.Response {
+			preview, err := ws.HistoryRead(ctx, in.Entry)
+			if err != nil {
+				return rpccall.Fault(request, "history_read_failed", err.Error())
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryReadResult{Preview: preview})
+		}, nil, true
 	case coreprotocol.AccountPlanUsage:
 		var in coreprotocol.AccountPlanUsageRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -468,7 +528,7 @@ func settingsMutation(method string) bool {
 // save behind an endpoint that does not answer.
 func serializedSettings(method string) bool {
 	switch method {
-	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
+	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.HistoryPage, coreprotocol.HistoryRead, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
 		return false
 	}
 	return strings.HasPrefix(method, "settings.") || method == coreprotocol.WorkspaceOverridesSet

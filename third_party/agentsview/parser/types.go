@@ -1756,6 +1756,13 @@ type ParsedSession struct {
 	// UserMessageCount even when they intentionally emit no transcript rows.
 	CountsAuthoritative bool
 
+	// Gaps say, in plain words, what the source does not hold in full,
+	// such as a saved complete output that is gone. (Crude)
+	Gaps []string `json:",omitempty"`
+	// SourceRecords are the source records of the session that no message
+	// holds, unchanged, such as settings and notices. (Crude)
+	SourceRecords []string `json:",omitempty"`
+
 	// aggregateTokenPresenceKnown marks session aggregate token
 	// coverage as parser-owned and authoritative.
 	aggregateTokenPresenceKnown bool
@@ -1779,10 +1786,20 @@ type ParsedToolCall struct {
 	SkillName         string // skill name when ToolName is "Skill"
 	SubagentSessionID string // linked subagent session file (e.g. "agent-{task_id}")
 	ResultEvents      []ParsedToolResultEvent
+	// Diffs are the file changes of the call, whole, when the source
+	// records them. (Crude)
+	Diffs []ParsedDiff `json:",omitempty"`
 	// Rendering is the exact text, if any, the parser inlined into the
 	// message content for this call. Storage policies that drop tool inputs
 	// replace it verbatim, so it must match the content byte for byte.
 	Rendering string
+}
+
+// ParsedDiff is a change to one file. Old is nil for a new file. (Crude)
+type ParsedDiff struct {
+	Path string
+	Old  *string
+	New  string
 }
 
 // ParsedToolCallPosition identifies one emitted tool-call occurrence by its
@@ -1830,6 +1847,9 @@ type ParsedToolResult struct {
 	// ContentRaw, which is then empty, so the text is never escaped into JSON
 	// and decoded back out. An empty result always uses ContentRaw.
 	ContentText string
+	// Shown is the text that the agent gave the model, when the content
+	// above is a complete output that the agent saved apart. (Crude)
+	Shown string `json:",omitempty"`
 	// PersistedOutputUnresolved is set, transiently and parse-time only, when
 	// this block genuinely referenced a Claude or iCodeMate
 	// persistedOutputPath side file that failed to resolve. It is never
@@ -1863,7 +1883,12 @@ type ParsedToolResultEvent struct {
 	Source            string
 	Status            string
 	Content           string
-	Timestamp         time.Time
+	// Shown is the text that the agent gave the model, when Content is a
+	// complete output that the agent saved apart. (Crude)
+	Shown string `json:",omitempty"`
+	// SourceRecord is the source record of the result, unchanged. (Crude)
+	SourceRecord string `json:",omitempty"`
+	Timestamp    time.Time
 }
 
 // ParsedMessage holds a single extracted message.
@@ -1942,6 +1967,14 @@ type ParsedMessage struct {
 	// tokenPresenceKnown marks per-message token coverage as
 	// parser-owned and authoritative.
 	tokenPresenceKnown bool
+
+	// SourceRecords are the source records that the message was read from,
+	// unchanged: JSON lines or database rows. They keep what the fields
+	// above leave out, such as attachments and unknown fields. (Crude)
+	SourceRecords []string `json:",omitempty"`
+	// ModelProvider is the provider of the model as the source names it,
+	// such as "openai", when it records one. (Crude)
+	ModelProvider string `json:",omitempty"`
 }
 
 // ParsedCaptureCoverage summarizes live token capture for one session:

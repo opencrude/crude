@@ -3,6 +3,7 @@ package parser
 import (
 	"context"
 	"io"
+	"math"
 	"os"
 	"strings"
 
@@ -35,11 +36,18 @@ func readPersistedToolResultText(ctx context.Context, f *os.File, limit int64) (
 // Text that outgrew a limit below the cap is unresolved: cutting it would store
 // partial content as the whole output.
 func capPersistedToolResultText(text string, limit int64) (string, bool, error) {
+	if limit == unlimitedPersistedToolResult {
+		return text, true, nil
+	}
 	if int64(len(text)) > limit && limit < maxPersistedToolResultSize {
 		return "", false, nil
 	}
 	return markTruncatedPersistedToolResult(text), true, nil
 }
+
+// unlimitedPersistedToolResult reads a saved tool output whole, however
+// long it is. (Crude)
+const unlimitedPersistedToolResult = math.MaxInt64 - 1
 
 const persistedToolResultTruncatedSuffix = "\n\n[agentsview: persisted tool result truncated at 16 MiB]"
 

@@ -34,6 +34,11 @@ type Template struct {
 	ExtraBody   jsondoc.Object     `json:"extra_body,omitempty"`
 }
 
+// CustomAgentTemplateID is the template of an agent account that runs any
+// program which speaks ACP. Like the "custom" template, the user enters the
+// address.
+const CustomAgentTemplateID = "acp-agent"
+
 const (
 	AuthProtocol     = "protocol"
 	AuthBearer       = "bearer"
@@ -158,11 +163,35 @@ func (template Template) Validate() error {
 	if strings.TrimSpace(template.Name) == "" || strings.ContainsAny(template.Name, "\r\n") {
 		return fmt.Errorf("template name is required")
 	}
-	if err := ValidateProviderURL(template.ProviderURL); err != nil {
-		return err
-	}
-	if _, ok := canonicalProtocolID(template.APIStandard); !ok {
+	canonical, ok := canonicalProtocolID(template.APIStandard)
+	if !ok {
 		return fmt.Errorf("select a supported wire protocol")
+	}
+	switch canonical {
+	case AgentProtocolID:
+		if _, err := ParseAgentAddress(template.ProviderURL); err != nil {
+			return err
+		}
+		if template.AuthType != AuthNone {
+			return fmt.Errorf("an ACP agent signs in by itself: select no authentication")
+		}
+	case DrivenProtocolID:
+		if _, err := ParseDrivenAddress(template.ProviderURL); err != nil {
+			return err
+		}
+		if template.AuthType != AuthNone {
+			return fmt.Errorf("an MCP client uses the account's access key: select no other authentication")
+		}
+	default:
+		if err := ValidateProviderURL(template.ProviderURL); err != nil {
+			if IsAgentAddress(template.ProviderURL) {
+				return usertext.InputError("Select the Agent Client Protocol to use an acp: agent address.")
+			}
+			if IsDrivenAddress(template.ProviderURL) {
+				return usertext.InputError("Select MCP client to use an mcp: server address.")
+			}
+			return err
+		}
 	}
 	if ps := template.Protocol; ps != nil && ps.Compaction != "" && ps.Compaction != CompactionProviderOnly && ps.Compaction != CompactionErrandOnly {
 		return fmt.Errorf("select a supported compaction method")

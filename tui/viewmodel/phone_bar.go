@@ -124,6 +124,9 @@ func (m *App) phoneBar(health connectionHealth, right []shellheader.Segment) (le
 	// Chat options belong to the open chat, not to a list, a panel or the
 	// pages of its settings.
 	chat := tab == phoneTabChats && !m.sidebarHostVisible() && m.activeAgentTabID() != "" && m.phoneSessionSettings() == nil
+	if chat && m.drivenAgent(m.activeAgentTabID()) {
+		trailing = append(trailing, shellheader.Segment{Text: ui.DrivenIcon.ForFont(nerd), Tooltip: "Driven by an app over MCP", Role: ui.ColorAccent})
+	}
 	if owner := m.ws.SessionForAgent(m.activeAgentTabID()); chat && owner != nil && owner.Incognito {
 		// The mask says what Incognito does when tapped.
 		trailing = append(trailing, shellheader.Segment{Text: ui.IncognitoIcon.ForFont(nerd), Tooltip: "Incognito", Role: ui.ColorAccent, Action: "phone.incognito"})

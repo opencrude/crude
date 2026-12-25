@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"crude/agent/provider"
+	"crude/agent/session"
 	"crude/types/accounting"
 	"crude/types/setting"
 	"crude/workspace"
@@ -31,6 +32,9 @@ type Settings interface {
 	// AllAccounts returns independent snapshots from the live credential owner.
 	// Settings must read these rather than an app snapshot containing old tokens.
 	AllAccounts() map[string]provider.Account
+	// AccountProtocol is the wire protocol of an account, such as "mcp"
+	// for an MCP client account. It copies no credential.
+	AccountProtocol(accountID string) string
 	// AccountName is the name people see for an account (setting.AccountName).
 	// It copies no credential, so a frame can ask it.
 	AccountName(accountID string) string
@@ -60,4 +64,8 @@ type Settings interface {
 	// PreparePlanReset captures one usage-reset redeem. requestID is the
 	// provider's idempotency key: repeating it spends no second reset.
 	PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error)
+	// PrepareAgentSessions captures an agent program account; the returned
+	// operation lists the sessions that the agent keeps for this workspace,
+	// newest first. It starts the agent program, so it runs off the owner.
+	PrepareAgentSessions(accountID string) func(context.Context) ([]session.AgentSession, error)
 }

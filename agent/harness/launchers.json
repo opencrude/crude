@@ -1,0 +1,16 @@
+{
+  "launchers": [
+    {
+      "id": "npx",
+      "program": "npx",
+      "args": ["--yes"],
+      "missing": "Install Node.js, which includes npx, or install the agent program yourself."
+    },
+    {
+      "id": "uvx",
+      "program": "uvx",
+      "args": [],
+      "missing": "Install uv, which includes uvx, or install the agent program yourself."
+    }
+  ]
+}

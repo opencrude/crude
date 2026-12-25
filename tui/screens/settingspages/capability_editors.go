@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -403,9 +402,7 @@ func (c *capabilityCatalog) skillDraft(request captypes.Action, value func(strin
 			return request, fmt.Errorf("you already have a skill with the name %s", skill.Name)
 		}
 		// The folder of a skill has its name.
-		if filepath.Base(filepath.Clean(skill.Path)) != skill.Name {
-			skill.Path = filepath.Join(skill.Path, skill.Name)
-		}
+		skill.Path = skillFolder(skill.Path, skill.Name)
 		request.Content = value("description")
 		if c.edit == "create-skill" {
 			request.ID = skill.ID
@@ -609,4 +606,26 @@ func (c *capabilityCatalog) grantAction() (captypes.Action, error) {
 		connection.Grants[c.tool.OriginalName] = rule
 	}
 	return captypes.Action{Operation: "save-connection", Kind: captypes.KindMCP, ID: c.id, Connection: &connection}, nil
+}
+
+// skillFolder ends a folder with the skill's name. The core, which may run
+// on another computer, resolves the path, so the separator comes from what
+// the person typed, never from this computer: "skills" is "skills/guide" on
+// every system, and `C:\work\skills` keeps its backslashes.
+func skillFolder(folder, name string) string {
+	trimmed := strings.TrimRight(folder, `/\`)
+	if trimmed == "" && folder != "" {
+		return folder[:1] + name
+	}
+	if trimmed[strings.LastIndexAny(trimmed, `/\`)+1:] == name {
+		return trimmed
+	}
+	separator := "/"
+	if strings.Contains(trimmed, `\`) && !strings.Contains(trimmed, "/") {
+		separator = `\`
+	}
+	if trimmed == "" {
+		return name
+	}
+	return trimmed + separator + name
 }

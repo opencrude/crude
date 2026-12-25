@@ -45,7 +45,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/desktop/`, `app/internal/releaseupdate/`, `app/internal/webclient/`, `app/internal/webpage/`. |
 | `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
 | `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
-| `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `cranemcp/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
+| `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `acpserver/`, `harness/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
 | `tui/` | `tui/` itself hosts the Bubble Tea program; its parts are listed under Terminal UI below. |
 | `insight/` | Group: `catalog/`, `facts/`, `governor/`, `predictionbudget/`, `predictioncontext/`, `project/`, `syntax/`, `textindex/`. |
 | `lsp/` | Group: `lspaction/`, `lspclient/`, `lspcompletion/`, `lspedit/`, `lspinlay/`, `lspnav/`, `lspsemantic/`. |
@@ -112,7 +112,8 @@ them, are in [code layout](../reference/code-layout.md).
 | `agent/plan/` | Revisioned declarative plan store and activity view. |
 | `agent/memory/` | Workspace memory records, evidence grounding, history search, audit journal. |
 | `agent/collaboration/` | Durable agents/runs, directed delivery, reports, claims and controls. |
-| `agent/capability/`, `agent/skills/`, `agent/mcpclient/`, `agent/cranemcp/` | Capability discovery/acquisition/grants, skill loading, MCP client transport, Crude's own MCP control server. |
+| `agent/capability/`, `agent/skills/`, `agent/mcpclient/` | Capability discovery/acquisition/grants, skill loading, MCP client transport. |
+| `agent/harness/`, `agent/acpserver/`, `third_party/acp-go-sdk/` | Agent Client Protocol: running other agent programs as Crude agents (registry, launch, client callbacks, terminals), serving Crude itself as an ACP agent (`crude --acp`), and the vendored ACP Go SDK. |
 | `agent/safety/` | Command safety assessment and permission policy. |
 | `agent/hostshell/` | Installed-shell inventory on the core's machine and the agent command shell resolver. |
 | `internal/providersim/` | Test-only HTTP provider simulator: pinned wire schemas, scripted turns and faults, request journal, and synthetic prefix/cache accounting. |
@@ -226,11 +227,12 @@ params and atomic envelope validation ([fork provenance](../../third_party/jsonr
 `fastwalk` is the internal directory walker. Each folder's `CRUDE.md` states
 its upstream, base version, local changes and update steps.
 
-The [AgentsView reader module](../../third_party/agentsview/CRUDE.md) is staged
-for [history import](../plans/stable-v1.md#gate-3-history-import). It is not
-linked into Crude yet. The [extractor](../../scripts/agentsview/extract.py)
-publishes the upstream parser package without the AgentsView app or archive.
-Change the extraction inputs, not the generated copy.
+The [AgentsView reader module](../../third_party/agentsview/CRUDE.md) reads
+other agents' session files for [history import](../plans/stable-v1.md#gate-3-history-import),
+through `agent/sessionimport`. The root module requires it with a local
+replacement. The [extractor](../../scripts/agentsview/extract.py) publishes the
+upstream parser package without the AgentsView app or archive and applies
+Crude's patches. Change the extraction inputs, not the generated copy.
 
 `bubbletea` also exposes a narrow `WithPanicHandler` observation hook in both
 existing recovery paths. Crude writes the original panic and stack before

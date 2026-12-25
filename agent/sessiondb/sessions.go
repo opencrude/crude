@@ -38,6 +38,9 @@ type SessionMeta struct {
 	HistoryOutcome  string
 	HistoryChildren []SavedSubagent
 	Damaged         bool // startup isolated this session family
+	// ImportedFrom names the agent whose session this session holds, or is
+	// empty for a session that Crude started.
+	ImportedFrom string
 }
 
 // SavedSubagent is the registry's lightweight child identity, not a separate

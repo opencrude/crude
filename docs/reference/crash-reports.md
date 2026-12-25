@@ -41,7 +41,7 @@ still run; there is no duplicate model/command wrapper or swallowed panic.
 The production TUI installs this hook. Crash capture setup failure reports a
 startup warning on stderr rather than claiming that reports are enabled.
 
-Read-only CLI helpers, `--version` and the MCP stdio server do not create
+Read-only CLI helpers, `--version` and ACP stdio do not create
 TUI crash reports. Their stdout contracts remain unchanged.
 
 ## Limits and validation

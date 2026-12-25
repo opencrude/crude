@@ -297,6 +297,25 @@ func TestNarrowInvestigationConsentShowsRiskAndPagesExactDetails(t *testing.T) {
 	}
 }
 
+func TestChoicesShowOnlyWhatTheAgentOffers(t *testing.T) {
+	ids := func(d Details) string {
+		var out []string
+		for _, choice := range d.Choices() {
+			out = append(out, choice.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := ids(Details{Operation: "Update", Offered: []string{ChoiceAlways, ChoiceDeny}}); got != "always,deny" {
+		t.Fatalf("always-only agent: %s", got)
+	}
+	if got := ids(Details{Operation: "Update", Offered: []string{ChoiceAllow, ChoiceDeny}}); got != "allow,deny" {
+		t.Fatalf("allow-once agent: %s", got)
+	}
+	if got := ids(Details{Operation: "Update"}); got != "allow,always,deny" {
+		t.Fatalf("Crude's own tool: %s", got)
+	}
+}
+
 // A person decides about the whole value: a long command wraps, and every line
 // of a list shows, on the first look and at a narrow width.
 func TestConfirmationShowsAllOfWhatItAsksAbout(t *testing.T) {

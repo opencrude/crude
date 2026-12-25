@@ -106,6 +106,11 @@ func (m *App) agentSelectors(node *agentstate.Node, target string, identity conv
 		}
 		return selector
 	}
+	if m.drivenAgent(id) {
+		// The one mark of an agent that an outside app drives over MCP.
+		segments = append(segments, shellheader.Segment{Text: ui.DrivenIcon.Prefix(m.rootHost.Tokens().NerdFont(), "MCP"), Role: ui.ColorAccent,
+			Tooltip: "An app drives this agent over MCP", Action: "agent.details", TargetID: target, Priority: -1})
+	}
 	live := owner != nil && owner.Settings != nil && m.activeAgentTabID() == id
 	if live {
 		mode := m.agentAccess(id)

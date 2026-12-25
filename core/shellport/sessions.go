@@ -66,6 +66,10 @@ type Sessions interface {
 	// ForkAgentSession copies an open session into a new saved session and
 	// registers it like OpenAgentSession; the source keeps running unchanged.
 	ForkAgentSession(sessionID string) *workspace.NewSessionResult
+	// ImportAgentSession makes a new saved session from a session that the
+	// agent program of accountID keeps, and registers it like
+	// OpenAgentSession. The next turn continues the agent session.
+	ImportAgentSession(accountID, model, agentSession string) *workspace.NewSessionResult
 	// BackendSession returns the underlying backend for the specified session.
 	BackendSession(sessionID string) *session.Session
 	// SessionConnectionIssue leaves a resumed transcript readable while the UI

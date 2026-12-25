@@ -7,6 +7,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/tui/largetext"
 	"crude/types/usertext"
+	"crude/workspace/fileio"
 )
 
 func fileChanged(err error) bool {
@@ -57,7 +58,7 @@ func (s *Screen) probeDisk() {
 	go func() {
 		var staged *largetext.Doc
 		first, err := s.files.ReadFileRange(ctx, req)
-		if err == nil && first.Version != version {
+		if err == nil && !fileio.SameChangeVersion(first.Version, version) {
 			req.Limit = largetext.PageSize
 			first, err = s.files.ReadFileRange(ctx, req)
 			if err == nil {

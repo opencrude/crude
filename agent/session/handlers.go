@@ -620,12 +620,7 @@ func (s *Session) HandleFetchModelsForAccount(providerID, accountID, baseURL, st
 }
 
 func listBoundProviderModels(p *provider.Provider) ([]provider.ModelInfo, error) {
-	client, err := p.Client()
-	if err != nil {
-		return nil, err
-	}
-	defer client.CloseIdleConnections()
-	models, err := client.ListModels(context.Background())
+	models, err := p.ListModels(context.Background())
 	if err != nil {
 		switch {
 		case errors.Is(err, provider.ErrUnauthorized):

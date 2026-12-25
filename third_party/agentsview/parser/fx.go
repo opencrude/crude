@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"net/url"
 	"os"
 	"path"
@@ -206,7 +205,7 @@ func fxSchemaOK(version, minimum, maximum int, session, file string) bool {
 	if version < minimum {
 		direction, supported = "older", minimum
 	}
-	log.Printf("skipping fx session %s: unsupported %s schema_version %d is %s than supported %d", session, file, version, direction, supported)
+	logPrintf("skipping fx session %s: unsupported %s schema_version %d is %s than supported %d", session, file, version, direction, supported)
 	return false
 }
 
@@ -221,7 +220,7 @@ func parseFxSession(ctx context.Context, filePath, machine string) (*ParsedSessi
 		return nil, nil, err
 	}
 	if metadata == nil {
-		log.Printf("skipping fx session %s: missing session.json", rawID)
+		logPrintf("skipping fx session %s: missing session.json", rawID)
 		return nil, nil, nil
 	}
 	if !fxSchemaOK(metadata.Version, 4, 4, rawID, "session.json") {
@@ -258,7 +257,7 @@ func parseFxSession(ctx context.Context, filePath, machine string) (*ParsedSessi
 		if fxSessionIDValid(owner.Parent) {
 			session.ParentSessionID, session.RelationshipType = "fx:"+owner.Parent, RelSubagent
 		} else {
-			log.Printf("fx session %s: ignoring invalid owner.json parent_id %q", rawID, owner.Parent)
+			logPrintf("fx session %s: ignoring invalid owner.json parent_id %q", rawID, owner.Parent)
 		}
 	}
 	var messages []ParsedMessage
@@ -341,7 +340,7 @@ func fxUsageEvents(dir, rawID, sessionID string, latest, started time.Time) []Pa
 	usage, err := readFxMetadata[fxUsage](usagePath)
 	if err != nil {
 		// Unreadable or malformed usage must not block the transcript.
-		log.Printf("skipping fx usage for session %s: %v", rawID, err)
+		logPrintf("skipping fx usage for session %s: %v", rawID, err)
 		return nil
 	}
 	if usage == nil {
@@ -353,7 +352,7 @@ func fxUsageEvents(dir, rawID, sessionID string, latest, started time.Time) []Pa
 		occurredAt = timeString(info.ModTime().UTC(), started)
 	}
 	skip := func(reason string) []ParsedUsageEvent {
-		log.Printf("skipping fx usage for session %s: %s", rawID, reason)
+		logPrintf("skipping fx usage for session %s: %s", rawID, reason)
 		return nil
 	}
 	if usage.Snapshot == nil || usage.Snapshot.Models == nil {

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"crude/core/shellport"
 	"crude/internal/clientstate"
 	"crude/workspace"
 )
@@ -21,11 +20,15 @@ func configureComposerDraftTest(t *testing.T, app *App) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := "workspace"
-	if connection, ok := app.ws.(shellport.Connection); ok {
-		id = connection.WorkspaceID() // a return to this workspace reads the same record
+	// Bind the attached workspace's own key, as the shell does at startup, so
+	// a later switch back reads the same record. Bare test apps have none.
+	workspaceID := "workspace"
+	if app.ws != nil {
+		if id := draftWorkspaceID(app.ws); id != "" {
+			workspaceID = id
+		}
 	}
-	if err := app.ConfigureComposerDrafts(store, attachment, id); err != nil {
+	if err := app.ConfigureComposerDrafts(store, attachment, workspaceID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

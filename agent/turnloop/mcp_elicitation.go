@@ -22,10 +22,14 @@ func formQuestionLane(blockID, tool string, emit func(AgentEvent), responses <-c
 		values := make(map[string]string)
 		items := make([]normalizedQuestion, 0, len(form.Fields)+1)
 		recipient := fmt.Sprintf("MCP server %q, tool %q", form.ConnectionID, form.Tool)
+		header, messageLabel := "Server question", "Server message"
+		if form.Recipient != "" {
+			recipient, header, messageLabel = form.Recipient, "Question", "Message"
+		}
 		for index, f := range form.Fields {
 			question := fmt.Sprintf("%s asks for %q (%s). Do not enter secrets or payment details.", recipient, f.Name, f.Type)
 			if index == 0 {
-				question += fmt.Sprintf("\nServer message: %q", form.Message)
+				question += fmt.Sprintf("\n%s: %q", messageLabel, form.Message)
 			}
 			if f.Title != "" || f.Description != "" {
 				question += fmt.Sprintf("\nField: %q. %q", f.Title, f.Description)
@@ -44,11 +48,11 @@ func formQuestionLane(blockID, tool string, emit func(AgentEvent), responses <-c
 				question += string(choices)
 				opts = nil
 			}
-			items = append(items, normalizedQuestion{Header: "Server question", Question: question, Options: opts, Multiple: opts != nil && f.Type == "array"})
+			items = append(items, normalizedQuestion{Header: header, Question: question, Options: opts, Multiple: opts != nil && f.Type == "array"})
 		}
 		share := fmt.Sprintf("Send your answers to %s? Select Decline to send no data.", recipient)
 		if len(form.Fields) == 0 {
-			share += fmt.Sprintf("\nServer message: %q", form.Message)
+			share += fmt.Sprintf("\n%s: %q", messageLabel, form.Message)
 		}
 		items = append(items, normalizedQuestion{Header: "Share answers", Question: share, Options: []string{"Decline", "Send answers"}})
 		for base := 0; base < len(items); base += 4 {

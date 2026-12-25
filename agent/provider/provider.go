@@ -23,6 +23,8 @@ func init() {
 	RegisterProtocol(&GeminiInteractionsStandard{})
 	RegisterProtocol(&OllamaStandard{})
 	RegisterProtocol(&CodexStandard{})
+	RegisterProtocol(&ACPStandard{})
+	RegisterProtocol(&MCPStandard{})
 }
 
 var (
@@ -239,6 +241,9 @@ func (p *Provider) MediaReplayRecoveryEnabled() bool {
 // Client builds a transport client whose headers resolve the current bound
 // account at every attempt, including refresh and reconnect checks.
 func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
+	if !p.HasModelAPI() {
+		return nil, ErrExternalAgent
+	}
 	if err := p.dial.Validate(); err != nil {
 		return nil, fmt.Errorf("provider %s connection settings: %w", p.ID, err)
 	}
@@ -494,6 +499,18 @@ func (p *Provider) Validate() error {
 	}
 	if strings.TrimSpace(p.BaseURL) == "" {
 		return fmt.Errorf("provider: base URL is required")
+	}
+	if p.IsExternalAgent() {
+		if _, err := ParseAgentAddress(p.BaseURL); err != nil {
+			return fmt.Errorf("provider: %w", err)
+		}
+		return nil
+	}
+	if p.IsDriven() {
+		if _, err := ParseDrivenAddress(p.BaseURL); err != nil {
+			return fmt.Errorf("provider: %w", err)
+		}
+		return nil
 	}
 	parsed, err := url.Parse(p.BaseURL)
 	if err != nil {

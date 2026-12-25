@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -757,7 +756,7 @@ func (s hermesSourceSet) DiscoverEach(ctx context.Context, yield func(SourceRef)
 					appendDiscoveryErr(err)
 					continue
 				}
-				log.Printf(
+				logPrintf(
 					"hermes: state db discovery failed for %s: %v; "+
 						"falling back to transcripts",
 					stateDB, err,
@@ -1502,7 +1501,7 @@ func (s hermesSourceSet) FindSource(
 					return SourceRef{}, false, ctx.Err()
 				}
 				if lookupErr != nil {
-					log.Printf(
+					logPrintf(
 						"hermes: state db lookup failed for %s: %v; "+
 							"falling back to transcripts", stateDB, lookupErr,
 					)
@@ -1540,7 +1539,7 @@ func (s hermesSourceSet) FindSource(
 					return SourceRef{}, false, ctx.Err()
 				}
 				if lookupErr != nil {
-					log.Printf(
+					logPrintf(
 						"hermes: state db lookup failed for %s: %v; "+
 							"keeping transcript", stateDB, lookupErr,
 					)
@@ -1612,7 +1611,7 @@ func (s hermesSourceSet) FindSource(
 				// state.db falls back to transcripts rather than aborting the
 				// lookup, so a valid transcript session next to a bad state.db
 				// stays resolvable for resync.
-				log.Printf(
+				logPrintf(
 					"hermes: state db lookup failed for %s: %v; "+
 						"falling back to transcripts", stateDB, err,
 				)
@@ -2254,7 +2253,7 @@ func hermesStateMemberFingerprintFinish(
 			// marker into the hash instead of skipping silently, so the
 			// candidate later becoming readable (or disappearing for
 			// good) still invalidates this fingerprint.
-			log.Printf("hermes: candidate transcript %s unreadable: %v", path, statErr)
+			logPrintf("hermes: candidate transcript %s unreadable: %v", path, statErr)
 			name, err := hermesFingerprintName(root, path)
 			if err != nil {
 				return SourceFingerprint{}, err
@@ -2275,7 +2274,7 @@ func hermesStateMemberFingerprintFinish(
 			// between stat and open). Same tolerance as above: mark it
 			// unreadable rather than failing every other source this
 			// session might have.
-			log.Printf("hermes: candidate transcript %s unreadable: %v", path, err)
+			logPrintf("hermes: candidate transcript %s unreadable: %v", path, err)
 			if _, ferr := io.WriteString(h, "unreadable\x00"); ferr != nil {
 				return SourceFingerprint{}, ferr
 			}

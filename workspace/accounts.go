@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"reflect"
 
 	"crude/agent/provider"
@@ -44,6 +45,15 @@ func (w *Workspace) AccountName(accountID string) string {
 		accounts = w.sessionCfg.Accounts
 	}
 	return setting.AccountName(accounts, accountID)
+}
+
+// AccountProtocol is the wire protocol of an account; it copies no
+// credential that a caller could keep.
+func (w *Workspace) AccountProtocol(accountID string) string {
+	if accountID == "" {
+		return ""
+	}
+	return w.AllAccounts()[accountID].Connection.APIStandard
 }
 
 // SessionConnectionIssue leaves a resumed transcript readable while the
@@ -99,12 +109,7 @@ func (w *Workspace) PrepareAccountModels(templateID string, accountID, baseURL, 
 
 func accountModelOperation(p *provider.Provider) func(context.Context) ([]setting.ModelEntry, error) {
 	return func(ctx context.Context) ([]setting.ModelEntry, error) {
-		client, err := p.Client()
-		if err != nil {
-			return nil, err
-		}
-		defer client.CloseIdleConnections()
-		models, err := client.ListModels(ctx)
+		models, err := p.ListModels(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -184,4 +189,24 @@ func (w *Workspace) planConnection(accountID string) (*provider.Provider, error)
 		return nil, provider.PlanUsageError("This account does not report plan usage.")
 	}
 	return cfg.ConnectionProvider(accountID)
+}
+
+// PrepareAgentSessions captures an agent program account on the owner. The
+// returned operation lists the sessions that the agent keeps for this
+// workspace's folder; it starts the agent program, so it runs off the owner.
+func (w *Workspace) PrepareAgentSessions(accountID string) func(context.Context) ([]session.AgentSession, error) {
+	cfg := w.sessionCfg
+	if cfg == nil {
+		return func(context.Context) ([]session.AgentSession, error) {
+			return nil, fmt.Errorf("account configuration is unavailable")
+		}
+	}
+	p, err := cfg.ConnectionProvider(accountID)
+	if err != nil {
+		return func(context.Context) ([]session.AgentSession, error) { return nil, err }
+	}
+	root, dir := w.RootPath, filepath.Join(w.WorkspaceDir, "sessions")
+	return func(ctx context.Context) ([]session.AgentSession, error) {
+		return session.ListAgentSessions(ctx, p, root, dir)
+	}
 }

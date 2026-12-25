@@ -43,5 +43,17 @@ func (a *actor) prepareInvocationInput(request coreprotocol.Request, input corep
 	if request.Method == coreprotocol.NewSession && input.SessionID != "" {
 		return nil, errors.New("new session must not name an existing session")
 	}
+	if input.History != nil {
+		if request.Method != coreprotocol.NewSession || input.Incognito || input.AgentSession != "" || !input.Selection.Empty() {
+			return nil, errors.New("only a new saved session can import a session of another agent")
+		}
+		return a.ws.PrepareHistoryImport(*input.History)
+	}
+	if input.AgentSession != "" {
+		if request.Method != coreprotocol.NewSession || input.Incognito {
+			return nil, errors.New("only a new saved session can import an agent session")
+		}
+		return a.ws.PrepareInvocationImport(input.Selection, input.AgentSession)
+	}
 	return a.ws.PrepareInvocationSession(input.SessionID, input.Selection)
 }

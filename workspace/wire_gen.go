@@ -4,6 +4,7 @@ package workspace
 
 import (
 	"crude/agent/memory"
+	"crude/agent/sessionimport"
 	"crude/workspace/commandrun"
 
 	"github.com/tinylib/msgp/msgp"
@@ -612,6 +613,151 @@ func (z *FormatProjectResult) Msgsize() (s int) {
 		s += msgp.StringPrefixSize + len(z.Files[za0001])
 	}
 	s += msgp.StringPrefixSize + len(z.SafetySnapshotID)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *HistoryImportRequest) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 4
+	o = append(o, 0x94)
+	o, err = z.Entry.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "Entry")
+		return
+	}
+	o = msgp.AppendString(o, z.Digest)
+	o = msgp.AppendBool(o, z.Again)
+	o = msgp.AppendString(o, z.ContinueAccount)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *HistoryImportRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+		return
+	}
+	bts, err = z.Entry.UnmarshalMsg(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Entry")
+		return
+	}
+	z.Digest, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Digest")
+		return
+	}
+	z.Again, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Again")
+		return
+	}
+	z.ContinueAccount, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ContinueAccount")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *HistoryImportRequest) Msgsize() (s int) {
+	s = 1 + z.Entry.Msgsize() + msgp.StringPrefixSize + len(z.Digest) + msgp.BoolSize + msgp.StringPrefixSize + len(z.ContinueAccount)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *HistoryPreview) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 4
+	o = append(o, 0x94)
+	if z.Record == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o, err = z.Record.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Record")
+			return
+		}
+	}
+	o = msgp.AppendString(o, z.Digest)
+	o = msgp.AppendString(o, z.Imported)
+	o = msgp.AppendBool(o, z.Changed)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *HistoryPreview) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.Record = nil
+	} else {
+		if z.Record == nil {
+			z.Record = new(sessionimport.Session)
+		}
+		bts, err = z.Record.UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Record")
+			return
+		}
+	}
+	z.Digest, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Digest")
+		return
+	}
+	z.Imported, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Imported")
+		return
+	}
+	z.Changed, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Changed")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *HistoryPreview) Msgsize() (s int) {
+	s = 1
+	if z.Record == nil {
+		s += msgp.NilSize
+	} else {
+		s += z.Record.Msgsize()
+	}
+	s += msgp.StringPrefixSize + len(z.Digest) + msgp.StringPrefixSize + len(z.Imported) + msgp.BoolSize
 	return
 }
 

@@ -391,7 +391,7 @@ func (a *State) handleBlocking(evt Event, target *transcript.Conversation, effec
 	if operation == "questions" || operation == "question" {
 		effects.Prompt = &Prompt{BlockID: a.PendingBlockID, QuestionsJSON: questionsJSON, IsQuestion: true}
 	} else {
-		effects.Prompt = &Prompt{BlockID: a.PendingBlockID, Question: question, Operation: operation, Tool: tool, Target: tgt, Risk: risk, Reason: reason, Suggestion: suggestion, AutoReview: autoReview, InvestigationPath: data["plan_investigation_path"] == "true", Directory: data["directory"], PersonDecides: data["person_decides"] == "true"}
+		effects.Prompt = &Prompt{BlockID: a.PendingBlockID, Question: question, Operation: operation, Tool: tool, Target: tgt, Risk: risk, Reason: reason, Suggestion: suggestion, AutoReview: autoReview, InvestigationPath: data["plan_investigation_path"] == "true", Directory: data["directory"], Choices: splitChoices(data["choices"]), PersonDecides: data["person_decides"] == "true"}
 	}
 
 	a.PendingPermTool = tool
@@ -478,4 +478,12 @@ func toInt(v any) int {
 		return int(n)
 	}
 	return 0
+}
+
+// splitChoices reads the comma-separated answers of a blocking event.
+func splitChoices(value string) []string {
+	if value == "" {
+		return nil
+	}
+	return strings.Split(value, ",")
 }

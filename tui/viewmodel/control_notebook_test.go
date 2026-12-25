@@ -25,6 +25,7 @@ func TestNotebookControlTargetsExactSharedView(t *testing.T) {
 		t.Fatalf("list: %s %+v", list.Output, list.Fault)
 	}
 	tab := m.Win.ActiveTab().ID
+	settleNotebookStatus(t, sh, ed.ActionToken)
 	got := call("status", map[string]any{"tab_id": tab})
 	var state struct {
 		View     notebookview.RunStatus `json:"view"`
@@ -67,5 +68,23 @@ func TestNotebookControlRunsConnectedCell(t *testing.T) {
 		_ = m.View()
 		v := nb.RunStatus(ed.ActionToken())
 		return v.KernelID != "" && v.After > 0 && v.Running == 0 && v.Queued == 0 && strings.Contains(ed.Value(), `"execution_count": 1`) && strings.Count(ed.Value(), "42") == 1
+	})
+}
+
+// settleNotebookStatus waits until kernel discovery finished and the view
+// token stayed the same for a short quiet period. Discovery and an automatic
+// kernel start are asynchronous, and each one changes the token.
+func settleNotebookStatus(t *testing.T, sh remoteJourneyShell, editorToken func() string) {
+	t.Helper()
+	nb := sh.app.activeNotebook()
+	last, since := "", time.Now()
+	remoteJourneyUntil(t, []remoteJourneyShell{sh}, func() bool {
+		_ = sh.app.View()
+		status := nb.RunStatus(editorToken())
+		if !status.Ready || status.Token != last {
+			last, since = status.Token, time.Now()
+			return false
+		}
+		return time.Since(since) >= 100*time.Millisecond
 	})
 }

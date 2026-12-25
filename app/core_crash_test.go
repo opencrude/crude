@@ -20,6 +20,28 @@ import (
 // TestMain's production CLI route runs Main, not a simulated recorder. Only the
 // exact disposable subprocess receives SIGQUIT; the user's core is never used.
 func TestCoreFatalCrashReportAtCLIEntry(t *testing.T) {
+	// When SIGQUIT stops the core inside C code, the Go runtime can fail
+	// while it walks that stack ("panic during panic"), and the report then
+	// has no Go frames. That is the runtime's limit, not the report's, so
+	// such a run is repeated. Every other result is checked as it is.
+	var text string
+	for range 3 {
+		text = crashCoreOnce(t)
+		if !strings.Contains(text, "panic during panic") {
+			break
+		}
+	}
+	for _, want := range []string{"Crude core crash report", "SIGQUIT", "goroutine", "crude/app.RunCore"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("actual core report missing %q:\n%s", want, text)
+		}
+	}
+}
+
+// crashCoreOnce starts a disposable core, stops it with SIGQUIT and returns
+// its crash report.
+func crashCoreOnce(t *testing.T) string {
+	t.Helper()
 	home := coreTestHome(t)
 	cmd := exec.Command(os.Args[0], "--core", "--server")
 	cmd.Env = append(os.Environ(), buildinfo.HomeEnv+"="+home)
@@ -57,10 +79,5 @@ func TestCoreFatalCrashReportAtCLIEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(raw)
-	for _, want := range []string{"Crude core crash report", "SIGQUIT", "goroutine", "crude/app.RunCore"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("actual core report missing %q:\n%s", want, text)
-		}
-	}
+	return string(raw)
 }

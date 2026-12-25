@@ -23,10 +23,24 @@ type documentWatch struct {
 	wake       chan struct{}
 	stop, done chan struct{}
 	once       sync.Once
+	// inbox holds what the watcher reported until run takes it. A pump
+	// drains the watcher at once: fsnotify's Windows backend serves Add and
+	// Remove on the goroutine that delivers events, so a reader that waits
+	// for the service lock, which New holds while it adds watches, would
+	// stop every later Add for good.
+	inboxMu sync.Mutex
+	inbox   []watchReport
+	ready   chan struct{}
+}
+
+// watchReport is one event, or an overflow that loses events.
+type watchReport struct {
+	event    fsnotify.Event
+	overflow bool
 }
 
 func newDocumentWatch(s *Service) *documentWatch {
-	w := &documentWatch{s: s, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	w := &documentWatch{s: s, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), ready: make(chan struct{}, 1)}
 	go w.run()
 	return w
 }
@@ -124,8 +138,6 @@ func (w *documentWatch) close() {
 }
 func (w *documentWatch) run() {
 	defer close(w.done)
-	var events <-chan fsnotify.Event
-	var failures <-chan error
 	// An in-place save can notify twice: first O_TRUNC, then the write.
 	// Confirm only apparent whole-file erasures. The worker owns a single
 	// timer and rereads the file without sleeping under the document lock.
@@ -137,44 +149,80 @@ func (w *documentWatch) run() {
 			return
 		case <-confirm:
 			confirm = w.confirmTruncations(truncations)
-		case event, ok := <-events:
-			if !ok {
-				events = nil
-				continue
-			}
-			if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename|fsnotify.Chmod) != 0 {
+		case <-w.ready:
+			w.inboxMu.Lock()
+			reports := w.inbox
+			w.inbox = nil
+			w.inboxMu.Unlock()
+			for _, report := range reports {
+				if report.overflow {
+					w.reconcileAll()
+					continue
+				}
+				event := report.event
+				if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename|fsnotify.Chmod) == 0 {
+					continue
+				}
 				path := filepath.Clean(event.Name)
 				if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
 					w.forget(path)
 				}
 				w.s.reconcilePath(path, truncations)
-				if confirm == nil && len(truncations) != 0 {
-					confirm = time.After(truncationWindow)
-				}
 			}
+			if confirm == nil && len(truncations) != 0 {
+				confirm = time.After(truncationWindow)
+			}
+		case <-w.wake:
+			w.mu.Lock()
+			if w.watcher != nil {
+				go w.pump(w.watcher)
+			}
+			w.mu.Unlock()
+		}
+	}
+}
+
+// pump moves every report of one watcher into the inbox without waiting
+// for the service. It ends when the watcher closes.
+func (w *documentWatch) pump(watcher *fsnotify.Watcher) {
+	events, failures := watcher.Events, watcher.Errors
+	for events != nil || failures != nil {
+		var report watchReport
+		select {
+		case event, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			report.event = event
 		case _, ok := <-failures:
 			if !ok {
 				failures = nil
 				continue
 			}
-			// Overflow means any retained disk preimage may have changed.
-			w.s.mu.Lock()
-			ids := make([]string, 0, len(w.s.docs))
-			for id := range w.s.docs {
-				ids = append(ids, id)
-			}
-			w.s.mu.Unlock()
-			for _, id := range ids {
-				w.s.reconcile(id)
-			}
-		case <-w.wake:
-			w.mu.Lock()
-			if w.watcher != nil {
-				events = w.watcher.Events
-				failures = w.watcher.Errors
-			}
-			w.mu.Unlock()
+			report.overflow = true
 		}
+		w.inboxMu.Lock()
+		w.inbox = append(w.inbox, report)
+		w.inboxMu.Unlock()
+		select {
+		case w.ready <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// reconcileAll rereads every document after the watcher lost events.
+// Overflow means any retained disk preimage may have changed.
+func (w *documentWatch) reconcileAll() {
+	w.s.mu.Lock()
+	ids := make([]string, 0, len(w.s.docs))
+	for id := range w.s.docs {
+		ids = append(ids, id)
+	}
+	w.s.mu.Unlock()
+	for _, id := range ids {
+		w.s.reconcile(id)
 	}
 }
 

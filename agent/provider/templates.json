@@ -163,6 +163,206 @@
     }
   },
   {
+    "id": "acp-claude-acp",
+    "template": {
+      "name": "Claude Agent",
+      "help_text": "Runs Claude Code on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:claude-acp",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-codex-acp",
+    "template": {
+      "name": "Codex CLI",
+      "help_text": "Runs Codex CLI on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:codex-acp",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-gemini",
+    "template": {
+      "name": "Gemini CLI",
+      "help_text": "Runs Gemini CLI on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:gemini",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-github-copilot-cli",
+    "template": {
+      "name": "GitHub Copilot",
+      "help_text": "Runs GitHub Copilot CLI on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:github-copilot-cli",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-cursor",
+    "template": {
+      "name": "Cursor Agent",
+      "help_text": "Runs Cursor's agent on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:cursor",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-opencode",
+    "template": {
+      "name": "OpenCode",
+      "help_text": "Runs OpenCode on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:opencode",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-goose",
+    "template": {
+      "name": "goose",
+      "help_text": "Runs goose on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:goose",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-amp-acp",
+    "template": {
+      "name": "Amp",
+      "help_text": "Runs Amp on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:amp-acp",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-qwen-code",
+    "template": {
+      "name": "Qwen Code",
+      "help_text": "Runs Qwen Code on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:qwen-code",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-kimi-code",
+    "template": {
+      "name": "Kimi Code",
+      "help_text": "Runs Kimi Code on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:kimi-code",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-cline",
+    "template": {
+      "name": "Cline",
+      "help_text": "Runs Cline on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:cline",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-factory-droid",
+    "template": {
+      "name": "Factory Droid",
+      "help_text": "Runs Factory Droid on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:factory-droid",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-auggie",
+    "template": {
+      "name": "Auggie",
+      "help_text": "Runs Auggie CLI on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:auggie",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-kiro",
+    "template": {
+      "name": "Kiro",
+      "help_text": "Runs Kiro CLI on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:kiro",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-mistral-vibe",
+    "template": {
+      "name": "Mistral Vibe",
+      "help_text": "Runs Mistral Vibe on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:mistral-vibe",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-junie",
+    "template": {
+      "name": "Junie",
+      "help_text": "Runs Junie on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:junie",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-kilo",
+    "template": {
+      "name": "Kilo",
+      "help_text": "Runs Kilo on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:kilo",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-devin",
+    "template": {
+      "name": "Devin",
+      "help_text": "Runs Devin CLI on this computer. It signs in and pays for its models by itself.",
+      "provider_url": "acp:devin",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "acp-agent",
+    "template": {
+      "name": "Other agent",
+      "help_text": "Any program that speaks the Agent Client Protocol (ACP).",
+      "provider_url": "",
+      "api_standard": "acp",
+      "auth_type": "none"
+    }
+  },
+  {
+    "id": "mcp-client",
+    "template": {
+      "name": "MCP client",
+      "help_text": "An app such as Gemini or ChatGPT on the web that drives a Crude agent through Crude's MCP server.",
+      "provider_url": "mcp:serve",
+      "api_standard": "mcp",
+      "auth_type": "none"
+    }
+  },
+  {
     "id": "custom",
     "template": {
       "name": "Custom",

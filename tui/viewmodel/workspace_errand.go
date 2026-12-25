@@ -50,14 +50,18 @@ func (m *App) isErrandAgent(id string) bool {
 // header, notices, tooltip and prompts name the same agent.
 func (m *App) agentLabel(node *agentstate.Node) string {
 	label := m.agentName(node)
+	nerd := panelchrome.NerdFont(m.Theme)
+	if node != nil && m.drivenAgent(node.ID) {
+		label = ui.DrivenIcon.ForFont(nerd) + " " + label
+	}
 	if node != nil && m.incognitoAgent(node.ID) && label != "Errand" {
-		return ui.IncognitoIcon.ForFont(panelchrome.NerdFont(m.Theme)) + " " + label
+		return ui.IncognitoIcon.ForFont(nerd) + " " + label
 	}
 	return label
 }
 
-// agentName is agentLabel without the Incognito mark, for a surface that
-// shows the mark on its own, such as the phone app bar.
+// agentName is agentLabel without the Incognito and MCP marks, for a
+// surface that shows the marks on its own, such as the phone app bar.
 func (m *App) agentName(node *agentstate.Node) string {
 	if node != nil && node.IsOrchestrator() && workspace.SessionIsErrand(m.ws.SessionsByAgent()[node.ID]) {
 		return "Errand"

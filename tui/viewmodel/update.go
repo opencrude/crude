@@ -337,6 +337,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if handled, cmd := m.handleEditorRecoveryBrowserMessage(msg); handled {
 		return m, cmd
 	}
+	if handled, cmd := m.handleHistoryImportMessage(msg); handled {
+		return m, cmd
+	}
 	if handled, cmd := m.handleWorkspaceSwitchInput(msg); handled {
 		return m, cmd
 	}
@@ -571,6 +574,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.openLocalSession(msg)
 	case remoteSessionReadyMsg:
 		return m, m.applyRemoteSession(msg)
+	case agentSessionsMsg:
+		return m, m.applyAgentSessions(msg)
 	case unusedAgentClosedMsg:
 		m.applyUnusedAgentClose(msg)
 		return m, nil

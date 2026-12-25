@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"crude/agent/sessionimport"
 	"errors"
 	"slices"
 
@@ -106,6 +107,14 @@ func (w *Workspace) ForkAgentSession(sessionID string) *workspace.NewSessionResu
 	return w.lifecycle(coreprotocol.ForkSession, &coreprotocol.InvocationSessionRequest{SessionID: sessionID})
 }
 
+// ImportAgentSession asks the core to make a session from a session that an
+// agent program keeps. Only the account and model go: no other selection of
+// this shell applies to the agent.
+func (w *Workspace) ImportAgentSession(accountID, model, agentSession string) *workspace.NewSessionResult {
+	selection := workspace.InvocationSelection{AccountID: accountID, Model: model}
+	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: selection, AgentSession: agentSession})
+}
+
 // BackendSession is never available to a connected shell; the core owns it.
 func (w *Workspace) BackendSession(string) *session.Session { return nil }
 
@@ -189,4 +198,22 @@ func (w *Workspace) PreviewSessionClear(ctx context.Context, id string) (corepro
 // ClearSession commits the reviewed removal on the attached core.
 func (w *Workspace) ClearSession(ctx context.Context, request coreprotocol.SessionClearRequest) error {
 	return w.call(ctx, coreprotocol.SessionClearApply, &request, &coreprotocol.Empty{})
+}
+
+// HistoryPage lists, in the core, the sessions that other agents keep.
+func (w *Workspace) HistoryPage(ctx context.Context, q sessionimport.Query) (sessionimport.Page, error) {
+	result, err := w.rpc().HistoryPage(ctx, coreprotocol.HistoryPageRequest{Query: q})
+	return result.Page, err
+}
+
+// HistoryRead reads, in the core, one session of another agent.
+func (w *Workspace) HistoryRead(ctx context.Context, entry sessionimport.Entry) (workspace.HistoryPreview, error) {
+	result, err := w.rpc().HistoryRead(ctx, coreprotocol.HistoryReadRequest{Entry: entry})
+	return result.Preview, err
+}
+
+// ImportHistory asks the core to save a previewed session of another agent
+// as a new session.
+func (w *Workspace) ImportHistory(request workspace.HistoryImportRequest) *workspace.NewSessionResult {
+	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{History: &request})
 }

@@ -175,12 +175,14 @@ tests do not replace the [end-to-end import checks](../issues/2026-12-24-externa
 
 CI and the Make targets share `python scripts/test_go.py` (normal) and
 `python scripts/test_go.py --race`. They run every package. App, core,
-projectpath, session, turnloop, viewmodel, workspace and gitrepo use groups
+projectpath, session, turnloop, imagepreview, viewmodel, workspace and gitrepo use groups
 formed from discovered top-level test, example and fuzz names, each exactly
 once, with at most 200 cases per group. The multi-megabyte upload recovery
 and 100,003-entry directory stress cases each have their own group. On
 Windows the directory test timed out during fixture cleanup in a shared run
 and passed alone in 51.5 seconds. Its workload and deadline did not change.
+The imagepreview Typst and SVG tests run WebAssembly and took up to 254
+seconds as one race run, so they use groups too.
 Each normal group keeps the 180-second
 safety deadline; race groups keep
 300 seconds. No failed group is retried and no individual assertion, workload,

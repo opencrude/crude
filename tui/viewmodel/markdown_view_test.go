@@ -656,7 +656,7 @@ func TestInlinePreviewSelectionAndEdit(t *testing.T) {
 			initTestSVGRenderer(t)
 			// Keep cold compiler setup outside the interaction deadline.
 			// Neither formula has been rendered before opening the file.
-			if file == "math.typ" {
+			if strings.HasSuffix(file, ".typ") {
 				if err := imagepreview.WarmTypst(t.Context()); err != nil {
 					t.Fatal(err)
 				}

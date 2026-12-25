@@ -28,6 +28,12 @@ PACKAGES = (
     "rawpath", "shellquote", "stringutil", "timeutil", "usagefacts",
     "volumeid", "zstdframe",
 )
+# go.kenn.io/kit supplies one small package that the readers use; copying it
+# keeps the rest of kit and its dependencies out of Crude.
+KIT = "go.kenn.io/kit"
+KIT_VERSION = "v0.66.0"
+KIT_CHECKSUM = "h1:QPEtZWDQtZh3FXWP9JKoX1ddMZHWvFprbUZCNuvpfNA="
+KIT_FILES = ("consolewindow.go", "consolewindow_other.go", "consolewindow_windows.go")
 # The readers need project identity and billing identifiers, not the pricing
 # server or its separately downloaded model catalog.
 FILES = (
@@ -71,10 +77,19 @@ def extract(stage):
             if not path.name.endswith("_test.go") and path.name != "tools.go":
                 shutil.copyfile(path, target / path.name)
 
-    subprocess.run(
-        ["git", "apply", "--no-index", "--unidiff-zero", "--whitespace=error", HERE / "opencode.patch"],
-        cwd=stage, check=True, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(stage.parent)},
-    )
+    kit = json.loads(go(stage, "mod", "download", "-json", f"{KIT}@{KIT_VERSION}", capture=True))
+    if (kit["Path"], kit["Version"], kit["Sum"]) != (KIT, KIT_VERSION, KIT_CHECKSUM):
+        raise ValueError("Unexpected kit version or module checksum")
+    console = stage / "internal" / "consolewindow"
+    console.mkdir(parents=True)
+    for name in KIT_FILES:
+        shutil.copyfile(Path(kit["Dir"]) / "consolewindow" / name, console / name)
+    shutil.copyfile(Path(kit["Dir"]) / "LICENSE", console / "LICENSE")
+    for patch in ("opencode.patch", "crude.patch"):
+        subprocess.run(
+            ["git", "apply", "--no-index", "--unidiff-zero", "--whitespace=error", HERE / patch],
+            cwd=stage, check=True, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(stage.parent)},
+        )
     shutil.copyfile(HERE / "parser_test.go.in", stage / "parser/crude_test.go")
     manifest = json.loads(go(stage, "mod", "edit", "-json", capture=True))
     tools = [f"-droptool={tool['Path']}" for tool in manifest["Tool"]]
@@ -92,18 +107,39 @@ The app, archive database, build tools, upstream tests and pricing catalog
 are omitted. The module files are pruned and `parser/crude_test.go` is local.
 
 `scripts/agentsview/opencode.patch` retains the original OpenCode v1 tool
-part on `ParsedToolCall.PartJSON`. The normalized call omits its output
-and unknown metadata. Treat this field as sensitive transcript content.
+part on `ParsedToolCall.PartJSON`. Treat this field as sensitive transcript
+content.
+
+`scripts/agentsview/crude.patch` makes the readers keep what an import needs
+whole. Each change is marked `(Crude)`; `parser/crude_evidence.go` holds the
+shared helpers.
+
+- No size limits: a record, a Claude saved output and a Cursor transcript
+  are read whole (`maxLineSize`, `unlimitedPersistedToolResult`,
+  `cursorMaxTranscriptBytes`).
+- Source records: each message keeps the records that it was read from in
+  `SourceRecords`, and `ParsedSession.SourceRecords` keeps the records that no
+  message holds. Crude finds attachments in them and keeps unknown fields.
+- Complete outputs: Claude, Gemini CLI, OpenCode, Pi and Kimi Code outputs
+  that the agent saved apart are read, also after the agent's folder moved;
+  `Shown` keeps what the model was given, and `ParsedSession.Gaps` names an
+  output that is gone. Codex outputs come from the CommandExecution item.
+- Facts: the model provider (`ModelProvider`), Kimi Code's served model and
+  folder, Droid turn usage, Gemini CLI's folder and session context, Cursor's
+  model, thinking and usage, OpenCode file changes (`Diffs`) and tool errors.
+- No network: the S3 client is removed, so an `s3://` root reads nothing.
+  `internal/consolewindow` is copied from go.kenn.io/kit (Apache-2.0, see its
+  LICENSE) in place of the kit module.
+- Notices go to `SetNoticeOutput`, not to the standard logger, which writes
+  to the terminal that Crude draws on.
 
 Run `python3 scripts/agentsview/extract.py NEW_DIRECTORY` from Crude with
 native cgo enabled. Review the diff before replacing this directory. To update,
-review the pin, checksum, selected files, patch and tests first.
+review the pin, checksums, selected files, patches and tests first.
 
-Use `go.kenn.io/agentsview/parser` with a local module replacement. These
-readers normalize transcripts. Their output alone is not a lossless archive.
-Use private, consistent snapshots for SQLite sources: read-only connections
-can update shared memory. The upstream Cursor size filter and Claude saved
-result truncation also make this unsuitable as the sole archival source.
+Use `go.kenn.io/agentsview/parser` with a local module replacement. Use
+private, consistent snapshots for SQLite sources: read-only connections can
+update shared memory.
 """, encoding="utf-8")
 
 

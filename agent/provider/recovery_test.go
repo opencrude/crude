@@ -278,7 +278,7 @@ func TestRegisteredProtocolsTypeMissingTerminalAfterAcceptedSemanticOutput(t *te
 			},
 		},
 	}
-	protocols := ProtocolList()
+	protocols := ModelAPIProtocols()
 	if len(protocols) != len(fixtures) {
 		ids := make([]string, 0, len(protocols))
 		for _, protocol := range protocols {

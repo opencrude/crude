@@ -172,7 +172,12 @@ type sidebarList struct {
 	hoverFold       bool
 	lastClickID     string
 	lastClickAt     time.Time
-	rowActions      bool
+	// openedAt and openedX, openedY record the last click that opened a row
+	// in a list that opens on one click. The second click of a double click
+	// must not open the row that moved under the pointer meanwhile.
+	openedAt         time.Time
+	openedX, openedY int
+	rowActions       bool
 	// inset is the leading blank of every row: panelchrome.PadLeft beside
 	// the activity rail, none in a panel page, ui.PhoneMargin on a phone.
 	// end is the blank at the end of a phone's rows.
@@ -977,9 +982,20 @@ func (l *sidebarList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		if item, ok := l.foldItemAt(sec, ctx.LocalX, ctx.LocalY); ok {
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint, Action: &ui.Action{ID: ActionToggleFold, Payload: item}}
 		}
+		if l.activateOnClick && !l.openedAt.IsZero() && ctx.LocalX == l.openedX && ctx.LocalY == l.openedY &&
+			time.Since(l.openedAt) <= doubleClickWindow {
+			// A double click on a list that opens on one click: the first
+			// click opened the row. Opening the row now under the pointer
+			// could start a different resource.
+			l.openedAt = time.Time{}
+			return ui.EventResult{Handled: true}
+		}
 		res := sec.list.Handle(child, evt)
 		if res.Handled {
 			l.cursor, l.onHeader = index, false
+		}
+		if l.activateOnClick && res.Action != nil && res.Action.ID == ActionActivate {
+			l.openedAt, l.openedX, l.openedY = time.Now(), ctx.LocalX, ctx.LocalY
 		}
 		if !l.activateOnClick && res.Action != nil && res.Action.ID == ActionActivate && !activateIsCommand(res.Action) {
 			// Resource rows (agents, terminals, changed files) arm on the

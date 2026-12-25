@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -141,7 +140,7 @@ func (p *hermesProvider) parseArchive(ctx context.Context, root, project, machin
 	if err == nil {
 		return results, nil
 	}
-	log.Printf(
+	logPrintf(
 		"hermes: state db parse failed for %s: %v; falling back to transcripts",
 		stateDB, err,
 	)

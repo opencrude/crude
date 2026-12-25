@@ -172,7 +172,7 @@ func TestWebSearchEndpointPathUsesProtocolDeclaration(t *testing.T) {
 
 func TestWebSearchSupportByProtocol(t *testing.T) {
 	want := map[string]bool{"ollama": false, "openai-responses": true, "anthropic": true, "gemini": true}
-	for _, protocol := range ProtocolList() {
+	for _, protocol := range ModelAPIProtocols() {
 		id := protocol.Info().ID
 		wantModel, wantSupported := want[id]
 		gotSupported, gotModel := WebSearchSupport(Account{ID: "test", Connection: Template{

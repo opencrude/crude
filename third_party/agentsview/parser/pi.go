@@ -161,6 +161,7 @@ func parsePiLikeSession(
 		return visibleAncestorByID[id]
 	}
 
+	var gaps []string
 	for {
 		line, ok := lr.next()
 		if !ok {
@@ -192,6 +193,7 @@ func parsePiLikeSession(
 				rows := parsePiUserMessages(
 					line, ordinal, entryID, sourceParentUUID,
 				)
+				keepRecords(rows, line)
 				for _, row := range rows {
 					if !row.IsSystem {
 						if firstMessage == "" && row.Content != "" {
@@ -222,6 +224,8 @@ func parsePiLikeSession(
 				if msg.Model != "" {
 					currentModel = msg.Model
 				}
+				keepRecord(msg, line)
+				msg.ModelProvider = strings.Clone(gjson.Get(line, "message.provider").Str) // (Crude)
 				messages = append(messages, *msg)
 				if entryID != "" {
 					assistantByID[entryID] = len(messages) - 1
@@ -236,6 +240,12 @@ func parsePiLikeSession(
 				)
 				if msg == nil {
 					continue
+				}
+				keepRecord(msg, line)
+				if gap, err := piSavedOutput(ctx, line, msg); err != nil {
+					return nil, nil, err
+				} else if gap != "" {
+					gaps = append(gaps, gap)
 				}
 				messages = append(messages, *msg)
 				if entryID != "" {
@@ -280,6 +290,7 @@ func parsePiLikeSession(
 			if msg == nil {
 				continue
 			}
+			keepRecord(msg, line)
 			messages = append(messages, *msg)
 			if entryID != "" {
 				visibleAncestorByID[entryID] = entryID
@@ -395,6 +406,7 @@ func parsePiLikeSession(
 
 	accumulateMessageTokenUsage(sess, messages)
 
+	sess.Gaps = gaps
 	return sess, messages, nil
 }
 
@@ -774,6 +786,10 @@ func parsePiToolResultMessage(
 	contentLen := toolResultContentLength(content)
 
 	ts := piTimestamp(line)
+	status := ""
+	if gjson.Get(line, "message.isError").Type == gjson.True {
+		status = "errored" // (Crude)
+	}
 
 	return &ParsedMessage{
 		Ordinal:          ordinal,
@@ -785,6 +801,7 @@ func parsePiToolResultMessage(
 		ToolResults: []ParsedToolResult{
 			{
 				ToolUseID:     toolUseID,
+				Status:        status,
 				ContentLength: contentLen,
 				ContentRaw:    content.Raw,
 			},

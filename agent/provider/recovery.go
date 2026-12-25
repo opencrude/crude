@@ -250,6 +250,9 @@ func Classify(err error) FailureClass {
 	if errors.Is(err, ErrResponseTooLarge) {
 		return FailurePermanent
 	}
+	if _, ok := errors.AsType[*SetupError](err); ok {
+		return FailurePermanent
+	}
 	if status, ok := errors.AsType[*StatusError](err); ok {
 		if status.Retryable() {
 			return FailureTransient

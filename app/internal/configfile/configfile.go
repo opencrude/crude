@@ -12,7 +12,11 @@ import (
 // Rewrite reads and replaces one config under its stable sidecar lock. The
 // caller owns decoding and whether a missing or invalid document can be
 // replaced. Same-directory staging preserves the prior file on write failure.
-func Rewrite(path string, mutate func([]byte, error) ([]byte, error)) error {
+//
+// publish moves the closed, synced staged file to path. The parent passes the
+// workspace's checked replacement, which also works while another process
+// reads the config on Windows.
+func Rewrite(path string, publish func(stage, path string) error, mutate func([]byte, error) ([]byte, error)) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -45,8 +49,5 @@ func Rewrite(path string, mutate func([]byte, error) ([]byte, error)) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return err
-	}
-	return nil
+	return publish(tmp.Name(), path)
 }

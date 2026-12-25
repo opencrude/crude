@@ -3,7 +3,7 @@
 > Status: Current reference — Plan mode, verified goals, scheduled loops, session fork, and where commands live.
 
 The composer's slash commands act on the selected session (`/plan`, `/goal`, `/loop`,
-`/fork`, `/incognito`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
+`/fork`, `/import`, `/incognito`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
 `/skills`, `/mcps`, `/settings`, `/persistent`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
 anywhere in a draft. Type `/` at the start of the draft or after whitespace
 to open the full-width list immediately. It shows up to eight matches at a time.
@@ -14,7 +14,9 @@ stay. A name that matches no command (a path such as `/usr/bin`) stays prose. A
 draft that starts with a command that takes no arguments runs the command and
 keeps the text after it as the draft; `/plan`, `/goal`, `/loop`, `/skills` and
 `/mcps` read the rest of the line. A draft that is only an unknown `/name` is
-explained and kept for correction, never sent or cleared. The command palette
+explained and kept for correction, never sent or cleared. The exception is a
+session whose main agent is an agent program: the draft goes to the agent as
+a message, because agent programs have their own commands ([ACP](acp.md)). The command palette
 (Ctrl+Alt+P) lists global commands with their live shortcuts; there is no
 Help window and no `/model` (model choice lives in `/settings`). The palette adds Nerd Font icons when enabled. Otherwise it shows
 command names without extra icons. Like the palettes of other IDEs, it follows
@@ -526,3 +528,36 @@ state the agent's turn is in.
 - An active goal is kept but waits for the user in the fork.
 - The core method is `session.fork`; it runs through the same lifecycle job
   as `session.open`.
+
+## Import (`/import`)
+
+- `/import` opens Import Agent Sessions. It lists the sessions that Claude
+  Code, Codex, Cursor, Gemini CLI, OpenCode, Kimi Code, Droid and Pi keep on
+  the computer of the Crude core, newest first, read from their own files
+  with the pinned AgentsView readers. It starts no agent and changes none of
+  their files. A listing or preview runs until it is done or the window
+  closes, and the preview shows the whole session.
+- The list shows this folder's sessions; All folders shows the others, More
+  shows the next page, and Enter in the search box searches titles, folders
+  and agent names. A source that Crude could not read is named under the
+  list with the reason.
+- Preview reads one session whole and shows every message, attachment with
+  its size, tool call and result, what Crude could not read, and the source
+  files. Import is on only after a preview, and it saves the previewed
+  session, the one that the preview shows, as a new Crude session. If the
+  source changed after the preview, nothing is saved.
+- A session that is already in Crude says so: Open opens it, and Import
+  again saves another copy. Saved sessions show "from" and the agent's name
+  in the session list, and the list finds them by that name.
+- Continue in (the agent) is a separate choice. It saves the session and
+  binds it to the agent program of an account, so the next message goes on
+  in that agent. That agent can then change its own files. It is offered for
+  a session of this folder when an agent program account runs that agent.
+- Ask an agent program lists the sessions that an agent program account
+  keeps (ACP `session/list`) and continues the chosen one in that program,
+  for agents whose files Crude does not read. See
+  [ACP](acp.md#history-import).
+- The core methods are `settings.history.page` (the list),
+  `settings.history.read` (the preview), `session.new` with `history` (the
+  import), `settings.account.agent_sessions` and `session.new` with
+  `agent_session` (Ask an agent program).

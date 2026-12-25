@@ -23,8 +23,8 @@ func TestEveryWireProtocolReprojectsCanonicalHistoryWithoutMutation(t *testing.T
 		{Type: "custom", Function: FunctionDef{Name: "apply_patch", Description: "Apply a patch"}, Format: &ToolFormat{Type: "grammar", Syntax: "lark", Definition: "start: /.+/"}},
 		{Type: "function", Function: FunctionDef{Name: "multi_tool_use.parallel", Parameters: json.RawMessage(`{"type":"object","properties":{"tool_uses":{"type":"array"}}}`)}},
 	}
-	for _, source := range ProtocolList() {
-		for _, target := range ProtocolList() {
+	for _, source := range ModelAPIProtocols() {
+		for _, target := range ModelAPIProtocols() {
 			t.Run(source.Info().ID+"_to_"+target.Info().ID, func(t *testing.T) {
 				fixture, ok := fixtures[source.Info().ID]
 				if !ok {

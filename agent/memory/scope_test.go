@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -45,5 +46,20 @@ func TestScopedMemoriesRankHigherInScopeAndStayVisibleElsewhere(t *testing.T) {
 	inEditor := ids(RecallQuery{Text: "press Esc", ActivePaths: []string{"tui/editor/keys.go"}})
 	if len(inEditor) == 0 || inEditor[0] != editor.ID {
 		t.Fatalf("the memory scoped to the active file does not rank first: %v", inEditor)
+	}
+}
+
+// Tools record paths with the host separator ("pkg\parser\parse.go" on
+// Windows), and the curator writes scopes with "/".
+func TestScopeSupportedAcceptsHostSeparators(t *testing.T) {
+	observed := []string{filepath.Join("pkg", "parser", "parse.go")}
+	if !scopeSupported([]string{"pkg/parser"}, observed, EvidenceChange) {
+		t.Fatalf("scope pkg/parser does not cover %q", observed[0])
+	}
+	if !scopeSupported([]string{"pkg/parser/parse.go"}, observed, EvidenceChange) {
+		t.Fatalf("scope pkg/parser/parse.go does not cover %q", observed[0])
+	}
+	if scopeSupported([]string{"pkg/pars"}, observed, EvidenceChange) {
+		t.Fatalf("scope pkg/pars covers %q", observed[0])
 	}
 }

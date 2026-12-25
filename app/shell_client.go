@@ -53,7 +53,7 @@ var ErrClientProfileBusy = errors.New("private client profile is already in use"
 var ErrInvocationConfiguration = errors.New("invalid invocation configuration")
 
 func validateConnectedInvocation(flags CLIFlags) error {
-	if flags.extraPaths || flags.Path != "" && (flags.Workspace != "" || flags.Core || flags.CoreStatus || flags.CoreStop || flags.Server || flags.MCP || flags.ListSessions || flags.DeleteSession != "") {
+	if flags.extraPaths || flags.Path != "" && (flags.Workspace != "" || flags.Core || flags.CoreStatus || flags.CoreStop || flags.Server || flags.ACP || flags.ListSessions || flags.DeleteSession != "") {
 		return fmt.Errorf("%w: give one file or folder path for the editor, without --workspace or administration flags", ErrInvocationConfiguration)
 	}
 	if flags.APIKey != "" && flags.Account == "" {

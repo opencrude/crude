@@ -151,7 +151,13 @@ func interact(ctx context.Context, id int, state *asyncCmdState, chars string, y
 			_ = state.input.Close()
 			writeErr := <-written
 			<-state.done
-			return interactiveResultSnapshot(id, state, start, maxTokens), errors.Join(ctx.Err(), writeErr)
+			// The write can finish in the same instant as the cancellation.
+			// Report the cancellation itself then, not a join that hides it.
+			err := ctx.Err()
+			if writeErr != nil {
+				err = errors.Join(err, writeErr)
+			}
+			return interactiveResultSnapshot(id, state, start, maxTokens), err
 		}
 	}
 	timer := time.NewTimer(yield)

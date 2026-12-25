@@ -437,6 +437,14 @@ func (v *WorkspaceView) AcceptsConfirmation(agentID, blockID, choice string) boo
 
 func (v *WorkspaceView) PlanModeForAgent(id string) bool { return v.agents[id].PlanMode }
 
+// PromptFor returns the decision that the agent waits for, if any.
+func (v *WorkspaceView) PromptFor(id string) (agentstate.Prompt, bool) {
+	if prompt := v.agents[id].Prompt; prompt != nil {
+		return *prompt, true
+	}
+	return agentstate.Prompt{}, false
+}
+
 // PlanReviewForAgent returns a copy of the agent's plan review.
 func (v *WorkspaceView) PlanReviewForAgent(id string) (conversation.PlanReview, bool) {
 	if review := v.agents[id].PlanReview; review != nil {

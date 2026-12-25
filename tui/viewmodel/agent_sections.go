@@ -210,17 +210,26 @@ func (m *App) savedAgentRows(rows *previousAgentRows, state *agentSectionState, 
 func previousAgentItem(meta sessiondb.SessionMeta, now time.Time, nerd bool) ui.ListItem {
 	name := agentLine(meta.AgentName.String)
 	title := agentLine(meta.HistoryTitle)
+	imported := agentLine(meta.ImportedFrom)
+	if imported != "" && title == "" {
+		// An imported session's title is its source session's title.
+		title = agentLine(meta.FirstPrompt.String)
+	}
 	label := firstNonempty(name, title, "Untitled agent")
 	suffix := title
 	if label == title {
 		suffix = ""
+	}
+	if imported != "" {
+		suffix = strings.TrimSpace(suffix + " · from " + imported)
+		suffix = strings.TrimPrefix(suffix, "· ")
 	}
 	state := savedAgentState(meta.HistoryOutcome)
 	icon, tone, outcome := state.icon.ForFont(nerd), state.tone, state.word
 	summary := strings.TrimSpace(rendering.SanitizeForTerminal(meta.HistorySummary))
 	item := ui.ListItem{
 		ID: sidebarItemPreviousPrefix + meta.ID, Label: label, LabelSuffix: suffix, Prose: true, Icon: icon, IconTone: tone,
-		SearchText: strings.Join([]string{summary, meta.Model}, " "),
+		SearchText: strings.Join([]string{summary, meta.Model, imported, title}, " "),
 	}
 	lines := []string{firstNonempty(title, label)}
 	if summary != "" {
@@ -235,6 +244,9 @@ func previousAgentItem(meta sessiondb.SessionMeta, now time.Time, nerd bool) ui.
 	}
 	if count := len(meta.HistoryChildren); count > 0 {
 		facts = append(facts, countNoun(count, "subagent"))
+	}
+	if imported != "" {
+		facts = append(facts, "imported from "+imported)
 	}
 	if len(facts) > 0 {
 		lines = append(lines, "", strings.Join(facts, " · "))

@@ -75,7 +75,7 @@ func TestRegisteredProtocolsResumeKeepsTheCutRequestAsPrefix(t *testing.T) {
 	t.Parallel()
 	// Frames each wire sends through the first text delta of a plain answer.
 	textCut := map[string]int{"openai": 2, "openai-responses": 5, "codex": 5, "anthropic": 4, "gemini": 1, "gemini-interactions": 4, "ollama": 1}
-	for _, protocol := range provider.ProtocolList() {
+	for _, protocol := range provider.ModelAPIProtocols() {
 		id := protocol.Info().ID
 		fixture, ok := supervisedWires[id]
 		if !ok || textCut[id] == 0 {

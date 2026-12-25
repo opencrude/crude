@@ -36,6 +36,9 @@ type Details struct {
 	OfferAutoReview   bool
 	InvestigationPath bool
 	Directory         string
+	// Offered limits the answers to these choice IDs, for example to what an
+	// agent program offers. Empty offers all of them.
+	Offered []string
 	// ReviewFirst requires focus on the actions before a key can choose one.
 	ReviewFirst bool
 }
@@ -91,11 +94,16 @@ func (d Details) Choices() []Choice {
 		return []Choice{{ID: conversation.PlanInvestigationHostAllow, Label: "Allow for this plan", Shortcut: "y", Variant: ui.VariantPrimary}, {ID: ChoiceDeny, Label: "Do not run", Shortcut: "n", Variant: ui.VariantSecondary}}
 	}
 	choices := Choices(d.OfferAutoReview)
-	if d.InvestigationPath || d.Tool == "crude_control" || d.Tool == "capability_activate" {
-		// Crude asks about each of these calls, so it offers no lasting answer.
-		return slices.DeleteFunc(choices, func(c Choice) bool { return c.ID == ChoiceAlways })
-	}
-	return choices
+	// Crude asks about each investigation, self-control and capability call,
+	// so it offers no lasting answer for them. An external agent offers its
+	// own choices; show only those.
+	noLasting := d.InvestigationPath || d.Tool == "crude_control" || d.Tool == "capability_activate"
+	return slices.DeleteFunc(choices, func(c Choice) bool {
+		if c.ID == ChoiceAlways && noLasting {
+			return true
+		}
+		return c.ID != ChoiceAutoReview && len(d.Offered) > 0 && !slices.Contains(d.Offered, c.ID)
+	})
 }
 
 func (d Details) operationLabel() string {

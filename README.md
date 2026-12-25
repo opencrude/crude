@@ -103,7 +103,7 @@ Press **Ctrl+Alt+P** to see every command and its shortcut.
 | **Several projects** | Open **Recent Workspaces** in the side rail, or **Switch Workspace** in the command palette. Work in the other projects keeps running. |
 | **Earlier sessions** | Open **Workspace** in the footer and choose **Sessions**. |
 | **A remote machine** | Open **Remotes** in the side rail. In **Add a connection**, paste the pairing link from the server's **Pair a device** and compare the emoji on both screens. The window stays local. Agents, language servers and terminals run on the server. |
-| **Automation** | Run `crude --mcp` to let another agent or a script control a running Crude as an MCP server. It is read-only unless you allow more with `--mcp-effects`. |
+| **Other agents** | Use Claude Code, Codex, Gemini CLI and other agent programs as the main agent or as a subagent, through the Agent Client Protocol (ACP). Run `crude --acp` to use Crude as an ACP agent from an editor such as Zed, or from another agent program. Add an **MCP client** account to let an app such as Gemini on the web drive a Crude agent with Crude's own tools. |
 
 A remote machine needs the same Crude build and remote access turned on in its Settings. See [remote sessions](docs/guides/core-shell-workflows.md#remote-computers-and-invocation-selection).
 

@@ -36,7 +36,7 @@ class GoGroupsTests(unittest.TestCase):
     def test_both_modes_run_every_package_and_case_once(self):
         names = ["TestFirst", "TestLast", "ExampleUsage", "FuzzParser", *test_go.STRESS_TESTS]
         grouped = ("app", "core", "core/projectpath", "agent/session", "agent/turnloop",
-                   "tui/viewmodel", "workspace", "workspace/gitrepo")
+                   "tui/imagepreview", "tui/viewmodel", "workspace", "workspace/gitrepo")
         listing = "\n".join([*names, "BenchmarkNotATest", "ok ignored timing output"])
 
         def inventory(command, *, text):

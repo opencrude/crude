@@ -2,6 +2,7 @@ package shellport
 
 import (
 	"context"
+	"crude/agent/sessionimport"
 	"time"
 
 	"crude/workspace/agentstate"
@@ -143,6 +144,9 @@ func (l *local) AllAccounts() map[string]provider.Account {
 }
 
 func (l *local) AccountName(accountID string) string { return l.ws.AccountName(accountID) }
+func (l *local) AccountProtocol(accountID string) string {
+	return l.ws.AccountProtocol(accountID)
+}
 
 func (l *local) PreparePreferencesSave(scope setting.Scope, edits []setting.Edit, _ ...uint64) func() workspace.PreferencesSaveResult {
 	return l.ws.PreparePreferencesSave(scope, edits)
@@ -166,6 +170,10 @@ func (l *local) PrepareOpenRouterDirectory(account provider.Account, model strin
 
 func (l *local) PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error) {
 	return l.ws.PreparePlanUsage(accountID, read)
+}
+
+func (l *local) PrepareAgentSessions(accountID string) func(context.Context) ([]session.AgentSession, error) {
+	return l.ws.PrepareAgentSessions(accountID)
 }
 
 func (l *local) PreparePlanReset(accountID, requestID, offerID string) func(context.Context) (accounting.PlanResetResult, error) {
@@ -425,6 +433,10 @@ func (l *local) ForkAgentSession(sessionID string) *workspace.NewSessionResult {
 	return l.ws.ForkAgentSession(sessionID)
 }
 
+func (l *local) ImportAgentSession(accountID, model, agentSession string) *workspace.NewSessionResult {
+	return l.ws.ImportAgentSession(accountID, model, agentSession)
+}
+
 func (l *local) BackendSession(sessionID string) *session.Session {
 	return l.ws.BackendSession(sessionID)
 }
@@ -483,4 +495,16 @@ func (l *local) CorrectMemory(ctx context.Context, replacement memory.Record) (m
 
 func (l *local) CatalogExecutionFiles(ctx context.Context, id string, hidden bool) (pathbrowse.Catalog, error) {
 	return livedoc.CatalogExecutionFiles(ctx, l.ws.Executions, l.ws.RootPath, id, pathbrowse.Request{IncludeHidden: hidden})
+}
+
+func (l *local) HistoryPage(ctx context.Context, q sessionimport.Query) (sessionimport.Page, error) {
+	return l.ws.HistoryPage(ctx, q)
+}
+
+func (l *local) HistoryRead(ctx context.Context, entry sessionimport.Entry) (workspace.HistoryPreview, error) {
+	return l.ws.HistoryRead(ctx, entry)
+}
+
+func (l *local) ImportHistory(request workspace.HistoryImportRequest) *workspace.NewSessionResult {
+	return l.ws.ImportHistory(request)
 }

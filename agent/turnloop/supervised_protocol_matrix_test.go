@@ -18,7 +18,7 @@ import (
 func TestRegisteredProtocolsSupervisedPartialToolRecovery(t *testing.T) {
 	t.Parallel()
 	fixtures := supervisedWires
-	protocols := provider.ProtocolList()
+	protocols := provider.ModelAPIProtocols()
 	if len(fixtures) != len(protocols) {
 		t.Fatalf("fixtures=%d registered protocols=%d", len(fixtures), len(protocols))
 	}
@@ -146,7 +146,7 @@ func TestSupervisedPartialContinuationStopsDuringCooldown(t *testing.T) {
 }
 
 func TestRegisteredProtocolsPermanentFailuresParkWithoutRetry(t *testing.T) {
-	for _, protocol := range provider.ProtocolList() {
+	for _, protocol := range provider.ModelAPIProtocols() {
 		id := protocol.Info().ID
 		for _, failure := range []struct {
 			name string

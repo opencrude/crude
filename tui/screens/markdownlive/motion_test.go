@@ -11,6 +11,7 @@ import (
 
 	"crude/tui/bidi"
 	"crude/tui/cell"
+	"crude/tui/editor"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
@@ -207,6 +208,15 @@ func benchListMotion(b *testing.B, back, forward rune) {
 	v, ed := testView(b, s.String(), 52, 14)
 	ed.PlaceCaret(strings.Index(s.String(), "child 1100"), false)
 	buf := surface.NewCellBuffer(52, 14)
+	v.Paint(buf, 0, 0, ui.PaintContext{Focused: true})
+	// Finish and apply the background syntax parse before the timed loop.
+	// Its allocations otherwise land in some runs and not others, and the
+	// count passed the gate's ceiling by one now and then.
+	if cmd := ed.SyntaxCommand(); cmd != nil {
+		if ready, ok := cmd().(editor.SyntaxReadyMsg); ok {
+			ready.Apply()
+		}
+	}
 	v.Paint(buf, 0, 0, ui.PaintContext{Focused: true})
 	right := true
 	for b.Loop() {

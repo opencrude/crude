@@ -46,6 +46,14 @@ func (v *WorkspaceView) QueryAccountModels(ctx context.Context, input coreprotoc
 	return out, err
 }
 
+// QueryAgentSessions lists the sessions that the agent program of an ACP
+// account keeps for the workspace folder.
+func (v *WorkspaceView) QueryAgentSessions(ctx context.Context, input coreprotocol.AccountAgentSessionsRequest) (coreprotocol.AccountAgentSessionsResult, error) {
+	var out coreprotocol.AccountAgentSessionsResult
+	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountAgentSessions, &input, &out)
+	return out, err
+}
+
 // QueryAccountPlanUsage reads the plan usage for a saved subscription account.
 func (v *WorkspaceView) QueryAccountPlanUsage(ctx context.Context, input coreprotocol.AccountPlanUsageRequest) (coreprotocol.AccountPlanUsageResult, error) {
 	var out coreprotocol.AccountPlanUsageResult
@@ -85,5 +93,20 @@ func (v *WorkspaceView) PreviewCapabilityAcquisition(ctx context.Context, input 
 func (v *WorkspaceView) PrepareSkillInput(ctx context.Context, input coreprotocol.SkillInputRequest) (coreprotocol.SkillInputResult, error) {
 	var out coreprotocol.SkillInputResult
 	err := v.Client.Call(ctx, v.ID, coreprotocol.SkillInput, input, &out)
+	return out, err
+}
+
+// HistoryPage lists, in the core, the sessions that other agents keep.
+func (v *WorkspaceView) HistoryPage(ctx context.Context, input coreprotocol.HistoryPageRequest) (coreprotocol.HistoryPageResult, error) {
+	var out coreprotocol.HistoryPageResult
+	err := v.Client.Call(ctx, v.ID, coreprotocol.HistoryPage, &input, &out)
+	return out, err
+}
+
+// HistoryRead reads, in the core, one session of another agent for its
+// preview.
+func (v *WorkspaceView) HistoryRead(ctx context.Context, input coreprotocol.HistoryReadRequest) (coreprotocol.HistoryReadResult, error) {
+	var out coreprotocol.HistoryReadResult
+	err := v.Client.Call(ctx, v.ID, coreprotocol.HistoryRead, &input, &out)
 	return out, err
 }

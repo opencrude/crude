@@ -8,7 +8,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -401,7 +400,7 @@ func (s openCodeFormatSourceSet) Discover(ctx context.Context) ([]SourceRef, err
 					return nil, err
 				}
 				if src.Mode == OpenCodeSourceStorage {
-					log.Printf("sync %s: skipping unreadable %s: %v",
+					logPrintf("sync %s: skipping unreadable %s: %v",
 						s.spec.agent, dbPath, err)
 					continue
 				}

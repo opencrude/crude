@@ -372,6 +372,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	}
 	keepTempDir = true
 	resourcesTransferred = true
+	registerDriven(sess)
 	return sess, nil
 }
 

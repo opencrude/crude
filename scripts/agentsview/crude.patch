@@ -1,0 +1,2349 @@
+diff --git a/internal/assets/assets.go b/internal/assets/assets.go
+index 5f442afde..7021760da 100644
+--- a/internal/assets/assets.go
++++ b/internal/assets/assets.go
+@@ -9,8 +9,6 @@ import (
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
+-
+-	"go.kenn.io/kit/atomicfile"
+ )
+ 
+ // allowedImageExts is the set of passive image formats safe to serve inline.
+@@ -156,7 +154,8 @@ func writeObject(assetsDir, destPath string, fill func(*os.File) error) error {
+ 	if err := os.Chmod(tmpPath, 0o644); err != nil {
+ 		return fmt.Errorf("setting asset mode: %w", err)
+ 	}
+-	if err := atomicfile.Replace(tmpPath, destPath); err != nil {
++	// Crude's readers never write assets; os.Rename replaces the target.
++	if err := os.Rename(tmpPath, destPath); err != nil {
+ 		return fmt.Errorf("publishing asset: %w", err)
+ 	}
+ 	return nil
+diff --git a/parser/claude.go b/parser/claude.go
+index 437327854..d5b076e12 100644
+--- a/parser/claude.go
++++ b/parser/claude.go
+@@ -11,7 +11,7 @@ import (
+ 	"encoding/xml"
+ 	"errors"
+ 	"fmt"
+-	"log"
++	"math"
+ 	"os"
+ 	"path/filepath"
+ 	"regexp"
+@@ -53,8 +53,10 @@ const persistedOutputUnresolvedKey = "_persistedOutputUnresolved"
+ const persistedOutputIndexKeyPrefix = "_persistedOutputIndex_"
+ 
+ const (
+-	initialScanBufSize         = 64 * 1024        // 64KB
+-	maxLineSize                = 64 * 1024 * 1024 // 64MB
++	initialScanBufSize = 64 * 1024 // 64KB
++	// maxLineSize does not limit a record: a record is read whole. The
++	// value is the largest that the line readers accept. (Crude)
++	maxLineSize                = math.MaxInt
+ 	maxPersistedToolResultSize = 16 * 1024 * 1024 // 16MB
+ 	forkThreshold              = 3
+ )
+@@ -68,7 +70,9 @@ type dagEntry struct {
+ 	cwd        string
+ 	lineIndex  int
+ 	line       string
+-	timestamp  time.Time
++	// record is the entry's source line, unchanged. (Crude)
++	record    string
++	timestamp time.Time
+ 	// outputs holds the saved tool outputs that blocks of line name by index.
+ 	outputs *claudeSavedOutputs
+ }
+@@ -184,6 +188,7 @@ func claudeParseFile(
+ 		subagentMap      = map[string]string{}
+ 		globalStart      time.Time
+ 		globalEnd        time.Time
++		sessionRecords   []string
+ 	)
+ 	allHaveUUID = true
+ 	if !opts.uploadIdentity {
+@@ -209,6 +214,9 @@ func claudeParseFile(
+ 		if !lastLineValid {
+ 			malformedLines++
+ 			lastLineFailed = true
++			if lastLineHasData {
++				sessionRecords = append(sessionRecords, string(lineBytes)) // (Crude)
++			}
+ 			continue
+ 		}
+ 		lastLineFailed = false
+@@ -226,6 +234,9 @@ func claudeParseFile(
+ 		}
+ 
+ 		entryType := gjson.GetBytes(lineBytes, "type").Str
++		if entryType != "user" && entryType != "assistant" {
++			sessionRecords = append(sessionRecords, string(lineBytes)) // (Crude)
++		}
+ 		if opts.compatibleTitleEvents || opts.aiTitleFallback {
+ 			if opts.compatibleTitleEvents && compatibleName == "" {
+ 				compatibleName = strings.Clone(strings.TrimSpace(
+@@ -459,6 +470,7 @@ func claudeParseFile(
+ 			cwd:        strings.Clone(gjson.GetBytes(lineBytes, "cwd").Str),
+ 			lineIndex:  lineIndex,
+ 			line:       line,
++			record:     string(lineBytes),
+ 			timestamp:  ts,
+ 			outputs:    savedOutputs,
+ 		})
+@@ -513,6 +525,7 @@ func claudeParseFile(
+ 	}
+ 
+ 	meta := claudeSessionMeta{
++		records:         sessionRecords,
+ 		sourceSessionID: sourceSessionID,
+ 		sourceVersion:   sourceVersion,
+ 		cwd:             cwd,
+@@ -1543,9 +1556,12 @@ func extractMessagesFrom(
+ 		startedAt time.Time
+ 		endedAt   time.Time
+ 		ordinal   = startOrdinal
++		records   recordKeeper // (Crude)
+ 	)
++	defer func() { keepLooseClaudeRecords(messages, records.done(messages)) }()
+ 
+ 	for i, e := range entries {
++		records.next(messages, e.record)
+ 		if err := contextErrEvery(ctx, i); err != nil {
+ 			return nil, time.Time{}, time.Time{}, err
+ 		}
+@@ -1724,10 +1740,13 @@ type claudeSessionMeta struct {
+ 	prLinks         []PRLink
+ 	malformedLines  int
+ 	isTruncated     bool
++	// records are the session's lines that are not messages. (Crude)
++	records []string
+ }
+ 
+ // applyTo sets source metadata fields on a ParsedSession.
+ func (m claudeSessionMeta) applyTo(sess *ParsedSession) {
++	sess.SourceRecords = append(slices.Clone(m.records), sess.SourceRecords...)
+ 	sess.SourceSessionID = m.sourceSessionID
+ 	sess.SourceVersion = m.sourceVersion
+ 	sess.Cwd = m.cwd
+@@ -2905,7 +2924,7 @@ func claudeToolResultAllowed(sessionPath, resultPath string) bool {
+ func readClaudePersistedToolResultContext(
+ 	ctx context.Context, sessionPath, resultPath string,
+ ) (string, bool, error) {
+-	return readClaudePersistedToolResultLimit(ctx, sessionPath, resultPath, maxPersistedToolResultSize)
++	return readClaudePersistedToolResultLimit(ctx, sessionPath, resultPath, unlimitedPersistedToolResult)
+ }
+ 
+ // readClaudePersistedToolResultLimit reads a saved tool output without going
+@@ -2917,6 +2936,7 @@ func readClaudePersistedToolResultLimit(
+ 	if err := ctx.Err(); err != nil {
+ 		return "", false, err
+ 	}
++	resultPath = relocatedClaudeToolResult(sessionPath, resultPath)
+ 	if !claudeToolResultAllowed(sessionPath, resultPath) {
+ 		return "", false, nil
+ 	}
+@@ -3038,9 +3058,12 @@ func extractMessagesContext(
+ 		startedAt time.Time
+ 		endedAt   time.Time
+ 		ordinal   int
++		records   recordKeeper // (Crude)
+ 	)
++	defer func() { keepLooseClaudeRecords(messages, records.done(messages)) }()
+ 
+ 	for i, e := range entries {
++		records.next(messages, e.record)
+ 		if err := contextErrEvery(ctx, i); err != nil {
+ 			return nil, time.Time{}, time.Time{}, err
+ 		}
+@@ -3399,7 +3422,7 @@ func ExtractClaudeProjectHints(
+ 		}
+ 	}
+ 	if err := lr.Err(); err != nil {
+-		log.Printf("reading hints from %s: %v", path, err)
++		logPrintf("reading hints from %s: %v", path, err)
+ 	}
+ 	return cwd, gitBranch
+ }
+diff --git a/parser/codex.go b/parser/codex.go
+index df54e07b0..feebe4aa7 100644
+--- a/parser/codex.go
++++ b/parser/codex.go
+@@ -65,6 +65,7 @@ type codexSessionIndexEntry struct {
+ // codexSessionBuilder accumulates state while scanning a Codex
+ // JSONL session file line by line.
+ type codexSessionBuilder struct {
++	crudeRecords       codexRecords // (Crude)
+ 	sourceLine         int
+ 	sourceTurnID       string
+ 	sourceInTurn       bool
+@@ -395,6 +396,7 @@ func (b *codexSessionBuilder) refreshPendingCallPositions() {
+ func (b *codexSessionBuilder) processLine(ctx context.Context,
+ 	line string,
+ ) (skip bool, err error) {
++	b.crudeRecords.begin(line)
+ 	b.sourceLine++
+ 	lineType := gjson.Get(line, "type").Str
+ 	// A token_usage_record is commonly followed by response_item and
+@@ -487,7 +489,7 @@ func (b *codexSessionBuilder) handleCompacted(payload gjson.Result, ts time.Time
+ 	// A copy keeps the stored row from holding the whole line, which carries
+ 	// replacement_history, in memory.
+ 	content := strings.Clone(strings.TrimSpace(payload.Get("message").Str))
+-	b.sink.AppendMessage(ParsedMessage{
++	b.appendMessage(ParsedMessage{
+ 		CodexOrigin:       CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
+ 		Role:              RoleAssistant,
+ 		Content:           content,
+@@ -522,6 +524,9 @@ func (b *codexSessionBuilder) handleSessionMeta(
+ 		b.startCwdSeen = true
+ 	}
+ 	b.metaSessionID = strings.Clone(payload.Get("session_id").Str)
++	if p := payload.Get("model_provider").Str; p != "" {
++		b.crudeRecords.provider = strings.Clone(p) // (Crude)
++	}
+ 	b.historyBase = strings.Clone(strings.TrimSpace(payload.Get("history_base.thread_id").Str))
+ 	b.forkedFromID = strings.Clone(strings.TrimSpace(payload.Get("forked_from_id").Str))
+ 	b.forkBaseInherited = codexForkBaseInherited(payload, b.historyBase, b.forkedFromID)
+@@ -646,7 +651,7 @@ func (b *codexSessionBuilder) handleResponseItem(ctx context.Context,
+ 		msg.ReasoningEffort = b.reasoningEffort
+ 		msg.ProviderID = b.serviceTierProviderID
+ 	}
+-	b.sink.AppendMessage(msg)
++	b.appendMessage(msg)
+ }
+ 
+ func (b *codexSessionBuilder) handleAgentMessage(
+@@ -663,7 +668,7 @@ func (b *codexSessionBuilder) handleAgentMessage(
+ 	b.committedUsageTarget = nil
+ 	b.committedReasoningTarget = nil
+ 	b.committedUsageBlockedByUser = true
+-	b.sink.AppendMessage(ParsedMessage{
++	b.appendMessage(ParsedMessage{
+ 		CodexOrigin:   CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
+ 		CodexImported: b.importedTurn,
+ 		Role:          RoleUser,
+@@ -778,7 +783,7 @@ func (b *codexSessionBuilder) handleReasoning(payload gjson.Result, ts time.Time
+ 		return
+ 	}
+ 	content := "[Thinking]\n" + thinking + "\n[/Thinking]"
+-	b.sink.AppendMessage(ParsedMessage{
++	b.appendMessage(ParsedMessage{
+ 		CodexOrigin:     CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
+ 		Role:            RoleAssistant,
+ 		Content:         content,
+@@ -808,6 +813,9 @@ func codexReasoningText(parts gjson.Result) string {
+ }
+ 
+ func (b *codexSessionBuilder) applyThreadSettings(payload gjson.Result) {
++	if p := payload.Get("thread_settings.model_provider_id").Str; p != "" {
++		b.crudeRecords.provider = strings.Clone(p) // (Crude)
++	}
+ 	b.serviceTierProviderID = ""
+ 	if payload.Get("thread_settings.model_provider_id").Str == "openai" && payload.Get("thread_settings.service_tier").Str == "priority" {
+ 		b.serviceTierProviderID = pricing.OpenAIPriorityProviderID
+@@ -824,6 +832,8 @@ func (b *codexSessionBuilder) handleEventMsg(payload gjson.Result) {
+ 		b.handleTokenCountEvent(payload)
+ 	case "collab_agent_spawn_end":
+ 		b.handleCollabAgentSpawnEnd(payload)
++	case "item_completed":
++		b.crudeRecords.noteCommandOutput(payload.Get("item"))
+ 	case "sub_agent_activity":
+ 		b.handleSubagentActivity(payload)
+ 	}
+@@ -978,7 +988,7 @@ func (b *codexSessionBuilder) appendUsageOnlyMessage(raw string) {
+ 	}
+ 	applyCodexTokenUsage(&msg, raw)
+ 	if msg, ok := usageOnlyMessage(msg); ok {
+-		b.sink.AppendMessage(msg)
++		b.appendMessage(msg)
+ 	}
+ }
+ 
+@@ -1072,7 +1082,7 @@ func (b *codexSessionBuilder) handleFunctionCall(
+ 		}
+ 	}
+ 
+-	messageOrdinal := b.sink.AppendMessage(ParsedMessage{
++	messageOrdinal := b.appendMessage(ParsedMessage{
+ 		CodexOrigin:     CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
+ 		Role:            RoleAssistant,
+ 		Content:         content,
+@@ -1127,7 +1137,7 @@ func (b *codexSessionBuilder) handleImageGenerationCall(ctx context.Context,
+ 	}
+ 	// The viewer hides tool markers, so the call shows once, as its block.
+ 	content := formatToolHeader("Tool", generatedImageCallName)
+-	messageOrdinal := b.sink.AppendMessage(ParsedMessage{
++	messageOrdinal := b.appendMessage(ParsedMessage{
+ 		CodexOrigin:     CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
+ 		Role:            RoleAssistant,
+ 		Content:         content,
+@@ -1215,6 +1225,8 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
+ 		})
+ 	default:
+ 		if text := strings.TrimSpace(raw); text != "" {
++			full, shown := b.crudeRecords.commandOutput(callID, text)
++			text = full
+ 			source := "function_call_output"
+ 			status := ""
+ 			if payload.Get("type").Str == "custom_tool_call_output" {
+@@ -1229,6 +1241,7 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
+ 				Source:    source,
+ 				Status:    status,
+ 				Content:   text,
++				Shown:     shown,
+ 				Timestamp: ts,
+ 			})
+ 		}
+@@ -1283,6 +1296,7 @@ func (b *codexSessionBuilder) appendToolResultEvent(ctx context.Context,
+ 	callID string, ev ParsedToolResultEvent,
+ ) {
+ 	position, _ := b.toolCallPosition(callID)
++	ev.SourceRecord = b.crudeRecords.use()
+ 	b.sink.AppendToolResultEvent(ctx, callID, position, ev)
+ }
+ 
+@@ -2582,6 +2596,7 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
+ 		},
+ 	}
+ 
++	sess.SourceRecords = b.crudeRecords.done()
+ 	if b.forkGate.lineagePositive {
+ 		sess.CodexFork = &CodexForkInfo{ParentID: b.forkGate.parentSessionID, Resolved: b.forkGate.resolvedOnce, ParentTurns: b.parentTurnIDs, TurnContexts: b.sourceTurnContexts}
+ 	}
+diff --git a/parser/codex_cloud_provider.go b/parser/codex_cloud_provider.go
+index fd92e046b..f05ccafe3 100644
+--- a/parser/codex_cloud_provider.go
++++ b/parser/codex_cloud_provider.go
+@@ -2,7 +2,6 @@ package parser
+ 
+ import (
+ 	"context"
+-	"log"
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
+@@ -137,7 +136,7 @@ func codexCloudParseFile(
+ 	if !ok {
+ 		// The monitor writes thread metadata before anything else, so a
+ 		// file without it was written by a broken or older fetcher.
+-		log.Printf("codex-cloud: skipping %s: no thread metadata record", path)
++		logPrintf("codex-cloud: skipping %s: no thread metadata record", path)
+ 		return nil, nil, nil
+ 	}
+ 	if req.Fingerprint.Hash != "" {
+diff --git a/parser/crude_evidence.go b/parser/crude_evidence.go
+new file mode 100644
+index 000000000..ab0aa4f43
+--- /dev/null
++++ b/parser/crude_evidence.go
+@@ -0,0 +1,656 @@
++// Crude: helpers that keep what an import needs whole. They are local to
++// Crude's copy of the readers; scripts/agentsview/crude.patch adds them.
++
++package parser
++
++import (
++	"context"
++	"encoding/json/jsontext"
++	"encoding/json/v2"
++	"fmt"
++	"io"
++	"os"
++	"path/filepath"
++	"regexp"
++	"strings"
++
++	"github.com/tidwall/gjson"
++
++	"go.kenn.io/agentsview/internal/ctxio"
++)
++
++// relocatedClaudeToolResult returns the saved output of a Claude tool result
++// where it is now. Claude Code records the absolute path of the file when it
++// saves it; after the Claude folder moves, such as to another home or to a
++// copy, the file is in the session's own tool-results folder under the same
++// name.
++func relocatedClaudeToolResult(sessionPath, resultPath string) string {
++	if claudeToolResultAllowed(sessionPath, resultPath) {
++		if _, err := os.Stat(filepath.Clean(resultPath)); err == nil {
++			return resultPath
++		}
++	}
++	name := savedOutputName(resultPath)
++	if name == "" {
++		return resultPath
++	}
++	for _, dir := range claudeToolResultDirs(sessionPath) {
++		candidate := filepath.Join(dir, name)
++		if _, err := os.Stat(candidate); err == nil {
++			return candidate
++		}
++	}
++	return resultPath
++}
++
++// savedOutputName returns the last element of a recorded path, in the
++// recording system's path style, or "" when it names no file.
++func savedOutputName(recorded string) string {
++	recorded = strings.TrimSpace(recorded)
++	if i := strings.LastIndexAny(recorded, `/\`); i >= 0 {
++		recorded = recorded[i+1:]
++	}
++	if recorded == "" || recorded == "." || recorded == ".." {
++		return ""
++	}
++	return recorded
++}
++
++// readSavedOutput reads a complete tool output that an agent saved apart
++// from its session. The output must be inside one of dirs: as recorded, or,
++// after the agent's folder moved, under the same name directly in one of
++// them. It returns false when no such file is there; the caller keeps the
++// text that the session holds and records the gap.
++func readSavedOutput(ctx context.Context, recorded string, dirs ...string) (string, bool, error) {
++	if err := ctx.Err(); err != nil {
++		return "", false, err
++	}
++	var candidates []string
++	if filepath.IsAbs(recorded) {
++		candidates = append(candidates, filepath.Clean(recorded))
++	}
++	if name := savedOutputName(recorded); name != "" {
++		for _, dir := range dirs {
++			if dir != "" {
++				candidates = append(candidates, filepath.Join(dir, name))
++			}
++		}
++	}
++	for _, path := range candidates {
++		if !savedOutputInside(path, dirs) {
++			continue
++		}
++		text, ok, err := readWholeFile(ctx, path)
++		if err != nil || ok {
++			return text, ok, err
++		}
++	}
++	return "", false, nil
++}
++
++func savedOutputInside(path string, dirs []string) bool {
++	for _, dir := range dirs {
++		if dir != "" && pathWithinDir(path, filepath.Clean(dir)) {
++			return true
++		}
++	}
++	return false
++}
++
++// readWholeFile reads a regular file whole. A missing or unreadable file
++// returns false and no error; cancellation returns its error.
++func readWholeFile(ctx context.Context, path string) (string, bool, error) {
++	f, err := os.Open(path)
++	if err != nil {
++		return "", false, nil //nolint:nilerr // A missing saved output is a gap, not a failure.
++	}
++	defer f.Close()
++	info, err := f.Stat()
++	if err != nil || !info.Mode().IsRegular() {
++		return "", false, nil //nolint:nilerr // See above.
++	}
++	var text strings.Builder
++	text.Grow(int(info.Size()))
++	if _, err := io.Copy(&text, ctxio.Reader{Context: ctx, Reader: f}); err != nil {
++		if ctx.Err() != nil {
++			return "", false, ctx.Err()
++		}
++		return "", false, nil
++	}
++	return text.String(), true, nil
++}
++
++// keepRecord adds a source record to a message, unchanged.
++func keepRecord(msg *ParsedMessage, records ...string) {
++	for _, record := range records {
++		if record != "" {
++			msg.SourceRecords = append(msg.SourceRecords, strings.Clone(record))
++		}
++	}
++}
++
++// keepRecords adds the same source records to each message that one record
++// produced.
++func keepRecords(msgs []ParsedMessage, records ...string) {
++	for i := range msgs {
++		keepRecord(&msgs[i], records...)
++	}
++}
++
++// piSavedOutput puts the complete output of a Pi tool result in its place.
++// Pi keeps the last part of a long output in the session and the whole
++// output in a file in the system's temporary folder, which it names in
++// details.fullOutputPath. It returns a gap when that file is gone.
++func piSavedOutput(ctx context.Context, line string, msg *ParsedMessage) (string, error) {
++	recorded := gjson.Get(line, "message.details.fullOutputPath").Str
++	if recorded == "" || len(msg.ToolResults) != 1 {
++		return "", nil
++	}
++	result := &msg.ToolResults[0]
++	text, ok, err := readSavedOutput(ctx, recorded, os.TempDir())
++	if err != nil {
++		return "", err
++	}
++	if !ok {
++		return "Pi kept only the last part of the output of tool call " + result.ToolUseID +
++			" and its complete output file is gone.", nil
++	}
++	result.Shown = result.DecodedContent()
++	result.ContentText, result.ContentRaw = text, ""
++	result.ContentLength = len(text)
++	return "", nil
++}
++
++// recordKeeper gives each message the source record that produced it, in a
++// loop that reads one record at a time and adds zero or more messages for
++// it. Call next before each record and done after the loop.
++type recordKeeper struct {
++	mark   int
++	record string
++	have   bool
++	loose  []looseRecord
++}
++
++// looseRecord is a record that added no message. at is the number of
++// messages that came before it.
++type looseRecord struct {
++	at     int
++	record string
++}
++
++func (k *recordKeeper) next(msgs []ParsedMessage, record string) {
++	k.flush(msgs)
++	k.mark, k.record, k.have = len(msgs), record, true
++}
++
++func (k *recordKeeper) flush(msgs []ParsedMessage) {
++	if !k.have {
++		return
++	}
++	k.have = false
++	if k.mark > len(msgs) {
++		k.mark = len(msgs)
++	}
++	if k.mark == len(msgs) {
++		if k.record != "" {
++			k.loose = append(k.loose, looseRecord{at: k.mark, record: strings.Clone(k.record)})
++		}
++		return
++	}
++	keepRecords(msgs[k.mark:], k.record)
++}
++
++// done keeps the last record and returns the records that added no message.
++func (k *recordKeeper) done(msgs []ParsedMessage) []looseRecord {
++	k.flush(msgs)
++	return k.loose
++}
++
++// looseRecordTexts returns the records alone.
++func looseRecordTexts(loose []looseRecord) []string {
++	out := make([]string, 0, len(loose))
++	for _, r := range loose {
++		out = append(out, r.record)
++	}
++	return out
++}
++
++// keepLooseClaudeRecords gives a Claude record that the reader skipped,
++// such as a hidden reminder, to the message that comes after it, or to the
++// last message when none does, so that no record is lost.
++func keepLooseClaudeRecords(msgs []ParsedMessage, loose []looseRecord) {
++	keepLooseRecords(msgs, loose)
++}
++
++// keepLooseRecords gives each record that added no message to the message
++// that comes after it, such as the parts of an answer that a later record
++// completes, or to the last message when none does.
++func keepLooseRecords(msgs []ParsedMessage, loose []looseRecord) {
++	if len(msgs) == 0 {
++		return
++	}
++	for _, r := range loose {
++		at := min(r.at, len(msgs)-1)
++		keepRecord(&msgs[at], r.record)
++	}
++}
++
++// codexRecords keeps the source records of a Codex rollout and the complete
++// outputs of its commands.
++type codexRecords struct {
++	record string
++	used   bool
++	loose  []string
++	// outputs are the complete outputs of commands by call id. Codex keeps
++	// them in the item_completed event of a CommandExecution, and gives
++	// the model a shortened output in function_call_output.
++	outputs map[string]string
++	// provider is the model provider that the rollout names last.
++	provider string
++}
++
++// begin starts a new source record. A record before it that added nothing
++// is kept for the session.
++func (r *codexRecords) begin(line string) {
++	r.flush()
++	r.record, r.used = line, false
++}
++
++func (r *codexRecords) flush() {
++	if r.record != "" && !r.used {
++		r.loose = append(r.loose, strings.Clone(r.record))
++	}
++	r.record, r.used = "", true
++}
++
++// use returns the current record for a message or a result.
++func (r *codexRecords) use() string {
++	if r.record == "" {
++		return ""
++	}
++	r.used = true
++	return strings.Clone(r.record)
++}
++
++func (r *codexRecords) done() []string {
++	r.flush()
++	return r.loose
++}
++
++func (r *codexRecords) noteCommandOutput(item gjson.Result) {
++	if item.Get("type").Str != "CommandExecution" {
++		return
++	}
++	id := item.Get("id").Str
++	output := item.Get("aggregated_output")
++	if id == "" || output.Type != gjson.String {
++		return
++	}
++	if r.outputs == nil {
++		r.outputs = make(map[string]string)
++	}
++	r.outputs[strings.Clone(id)] = strings.Clone(output.Str)
++}
++
++// commandOutput returns the complete output of a call and, when it differs,
++// the output that the model got.
++func (r *codexRecords) commandOutput(callID, shown string) (full, givenToModel string) {
++	if output, ok := r.outputs[callID]; ok && len(output) > len(shown) {
++		return output, shown
++	}
++	return shown, ""
++}
++
++// appendMessage adds a message with its source record.
++func (b *codexSessionBuilder) appendMessage(m ParsedMessage) int {
++	keepRecord(&m, b.crudeRecords.use())
++	if m.Role == RoleAssistant && m.ModelProvider == "" {
++		m.ModelProvider = b.crudeRecords.provider
++	}
++	return b.sink.AppendMessage(m)
++}
++
++// geminiDisplay returns the text that Gemini CLI showed the person for a
++// tool call, when it is text.
++func geminiDisplay(call gjson.Result) string {
++	if display := call.Get("resultDisplay"); display.Type == gjson.String {
++		return strings.Clone(display.Str)
++	}
++	return ""
++}
++
++const geminiSavedOutputMarker = "For full output see: "
++
++// completeGeminiSession fills what Gemini CLI keeps beside its session file.
++// tmp/<project>/.project_root names the project folder. A tool output that
++// Gemini CLI shortened names the file with the complete output, which is in
++// tmp/<project>/tool-outputs/session-<id>; the person was shown the complete
++// text too (resultDisplay). A first message that is Gemini CLI's own
++// session context is marked as the agent's own.
++func completeGeminiSession(sess *ParsedSession, msgs []ParsedMessage, err error) (*ParsedSession, []ParsedMessage, error) {
++	if err != nil || sess == nil {
++		return sess, msgs, err
++	}
++	projectDir := filepath.Dir(filepath.Dir(sess.File.Path))
++	if sess.Cwd == "" {
++		if data, err := os.ReadFile(filepath.Join(projectDir, ".project_root")); err == nil {
++			sess.Cwd = strings.TrimSpace(string(data))
++		}
++	}
++	outputs := filepath.Join(projectDir, "tool-outputs", "session-"+strings.TrimPrefix(sess.ID, "gemini:"))
++	for i := range msgs {
++		m := &msgs[i]
++		if m.Role == RoleUser && strings.HasPrefix(strings.TrimSpace(m.Content), "<session_context>") {
++			m.IsSystem = true
++		}
++		for j := range m.ToolResults {
++			result := &m.ToolResults[j]
++			display := result.Shown
++			result.Shown = ""
++			shown := result.DecodedContent()
++			full := ""
++			if at := strings.Index(shown, geminiSavedOutputMarker); at >= 0 {
++				recorded := shown[at+len(geminiSavedOutputMarker):]
++				if end := strings.IndexAny(recorded, "\r\n"); end >= 0 {
++					recorded = recorded[:end]
++				}
++				text, ok, readErr := readSavedOutput(context.Background(), strings.TrimSpace(recorded), outputs)
++				if readErr != nil {
++					return nil, nil, readErr
++				}
++				switch {
++				case ok:
++					full = text
++				case len(display) > len(shown):
++					full = display
++				default:
++					sess.Gaps = append(sess.Gaps, "Gemini CLI shortened the output of tool call "+result.ToolUseID+
++						" and its complete output file is gone.")
++				}
++			} else if len(display) > len(shown) {
++				full = display
++			}
++			if full != "" {
++				result.Shown = shown
++				result.ContentText, result.ContentRaw = full, ""
++				result.ContentLength = len(full)
++			}
++		}
++	}
++	return sess, msgs, nil
++}
++
++// openCodeRowRecords returns a message row and its part rows, unchanged.
++func openCodeRowRecords(m openCodeMessageRow, parts []openCodePartRow) []string {
++	out := make([]string, 0, 1+len(parts))
++	out = append(out, m.data)
++	for _, p := range parts {
++		out = append(out, p.data)
++	}
++	return out
++}
++
++const openCodeSavedOutputMarker = "Full output saved to: "
++
++// keepOpenCodeToolOutput puts the output of an OpenCode tool part, or its
++// error, in the call's last result event, and keeps the files that it
++// changed.
++func keepOpenCodeToolOutput(tc *ParsedToolCall, data string) {
++	state := gjson.Get(data, "state")
++	output := state.Get("output")
++	if output.Type != gjson.String {
++		output = state.Get("error")
++	}
++	if output.Type == gjson.String && output.Str != "" {
++		text := strings.Clone(output.Str)
++		if n := len(tc.ResultEvents); n > 0 && tc.ResultEvents[n-1].Status != "started" {
++			tc.ResultEvents[n-1].Content = text
++		} else {
++			status := "completed"
++			if state.Get("status").Str == "error" {
++				status = "errored"
++			}
++			tc.ResultEvents = append(tc.ResultEvents, ParsedToolResultEvent{
++				ToolUseID: tc.ToolUseID, Source: "tool_execution", Status: status, Content: text,
++				Timestamp: millisToTime(state.Get("time.end").Int()),
++			})
++		}
++	}
++	metadata := state.Get("metadata")
++	add := func(m gjson.Result) {
++		path := m.Get("filepath").Str
++		if path == "" {
++			path = m.Get("file").Str
++		}
++		after := m.Get("after")
++		if path == "" || after.Type != gjson.String {
++			return
++		}
++		diff := ParsedDiff{Path: strings.Clone(path), New: strings.Clone(after.Str)}
++		if before := m.Get("before"); before.Type == gjson.String {
++			old := strings.Clone(before.Str)
++			diff.Old = &old
++		}
++		tc.Diffs = append(tc.Diffs, diff)
++	}
++	if diff := metadata.Get("filediff"); diff.IsObject() {
++		add(diff)
++	}
++	metadata.Get("files").ForEach(func(_, m gjson.Result) bool {
++		if m.IsObject() {
++			add(m)
++		}
++		return true
++	})
++}
++
++// openCodeDataDir returns OpenCode's data folder for a session's source
++// path: the folder of opencode.db, or the folder above storage/.
++func openCodeDataDir(sourcePath string) string {
++	if before, _, ok := strings.Cut(sourcePath, "#"); ok {
++		return filepath.Dir(before)
++	}
++	dir := filepath.Dir(sourcePath)
++	for d := dir; ; {
++		if filepath.Base(d) == "storage" {
++			return filepath.Dir(d)
++		}
++		parent := filepath.Dir(d)
++		if parent == d {
++			return dir
++		}
++		d = parent
++	}
++}
++
++// completeOpenCodeOutputs puts the complete output of each tool call that
++// OpenCode shortened in its place. OpenCode names the file in tool-output/
++// that holds it.
++func completeOpenCodeOutputs(ctx context.Context, sess *ParsedSession, msgs []ParsedMessage) error {
++	outputs := filepath.Join(openCodeDataDir(sess.File.Path), "tool-output")
++	for i := range msgs {
++		for j := range msgs[i].ToolCalls {
++			call := &msgs[i].ToolCalls[j]
++			for k := range call.ResultEvents {
++				event := &call.ResultEvents[k]
++				at := strings.Index(event.Content, openCodeSavedOutputMarker)
++				if at < 0 {
++					continue
++				}
++				recorded := event.Content[at+len(openCodeSavedOutputMarker):]
++				if end := strings.IndexAny(recorded, "\r\n"); end >= 0 {
++					recorded = recorded[:end]
++				}
++				text, ok, err := readSavedOutput(ctx, strings.TrimSpace(recorded), outputs)
++				if err != nil {
++					return err
++				}
++				if !ok {
++					sess.Gaps = append(sess.Gaps, "OpenCode shortened the output of tool call "+call.ToolUseID+
++						" and its complete output file is gone.")
++					continue
++				}
++				event.Shown, event.Content = event.Content, text
++			}
++		}
++	}
++	return nil
++}
++
++// applyKimiReplyModel gives the answers of the turn that just ended the model
++// and provider that served them. Kimi Code records only the model's alias
++// while the turn runs.
++func applyKimiReplyModel(msgs []ParsedMessage, reply gjson.Result) {
++	model, provider := reply.Get("model").Str, reply.Get("provider").Str
++	if model == "" {
++		return
++	}
++	for i := len(msgs) - 1; i >= 0; i-- {
++		m := &msgs[i]
++		if m.Role == RoleUser && len(m.ToolResults) == 0 {
++			break
++		}
++		if m.Role == RoleAssistant {
++			m.Model, m.ModelProvider = strings.Clone(model), strings.Clone(provider)
++		}
++	}
++}
++
++// kimiTaskID finds the task that holds a command's complete output.
++var kimiTaskID = regexp.MustCompile(`(?m)^task_id: (\S+)$`)
++
++// completeKimiSession fills what Kimi Code keeps beside the wire log of an
++// agent (sessions/<folder>/<session>/agents/<agent>/wire.jsonl): the
++// session's state.json names its folder, and a command whose output is long
++// keeps it whole in the agent's tasks/<task>/output.log.
++func completeKimiSession(ctx context.Context, wirePath string, sess *ParsedSession, msgs []ParsedMessage) error {
++	agentDir := filepath.Dir(wirePath)
++	if sess.Cwd == "" {
++		state := filepath.Join(filepath.Dir(filepath.Dir(agentDir)), "state.json")
++		if data, err := os.ReadFile(state); err == nil {
++			sess.Cwd = strings.Clone(gjson.GetBytes(data, "cwd").Str)
++		}
++	}
++	for i := range msgs {
++		for j := range msgs[i].ToolResults {
++			result := &msgs[i].ToolResults[j]
++			shown := result.DecodedContent()
++			match := kimiTaskID.FindStringSubmatch(shown)
++			if match == nil {
++				continue
++			}
++			tasks := filepath.Join(agentDir, "tasks", match[1])
++			text, ok, err := readSavedOutput(ctx, filepath.Join(tasks, "output.log"), tasks)
++			if err != nil {
++				return err
++			}
++			if !ok {
++				sess.Gaps = append(sess.Gaps, "Kimi Code saved the output of tool call "+result.ToolUseID+
++					" as task "+match[1]+", and that file is gone.")
++				continue
++			}
++			result.Shown = shown
++			result.ContentText, result.ContentRaw = text, ""
++			result.ContentLength = len(text)
++		}
++	}
++	return nil
++}
++
++// factoryShortenedOutput is the length at which Droid keeps a long tool
++// output in its session file. Droid does not record whether it shortened an
++// output, so an output of exactly this length may be part of a longer one.
++const factoryShortenedOutput = 32 << 10
++
++// factoryShortenedOutputs says which tool outputs Droid may have kept only
++// in part.
++func factoryShortenedOutputs(msgs []ParsedMessage) []string {
++	var gaps []string
++	for _, m := range msgs {
++		for _, result := range m.ToolResults {
++			if n := len(result.DecodedContent()); n == factoryShortenedOutput {
++				gaps = append(gaps, fmt.Sprintf("Droid may have kept only part of the output of tool call %s (%d bytes); its session file does not keep more.",
++					result.ToolUseID, n))
++			}
++		}
++	}
++	return gaps
++}
++
++// completeCursorIDEMessage keeps a Cursor bubble's row and fills the model,
++// the thinking and the token use that the bubble records. A bubble with no
++// model of its own was answered by the composer's model.
++func completeCursorIDEMessage(msg *ParsedMessage, bubble string, composer []byte) {
++	keepRecord(msg, bubble)
++	if msg.Role != RoleAssistant {
++		return
++	}
++	msg.Model = strings.Clone(gjson.Get(bubble, "modelInfo.modelName").Str)
++	if msg.Model == "" {
++		msg.Model = strings.Clone(gjson.GetBytes(composer, "modelConfig.modelName").Str)
++	}
++	if thinking := gjson.Get(bubble, "thinking.text").Str; thinking != "" {
++		msg.ThinkingText, msg.HasThinking = strings.Clone(thinking), true
++	}
++	tokens := gjson.Get(bubble, "tokenCount")
++	in, out := tokens.Get("inputTokens"), tokens.Get("outputTokens")
++	if in.Exists() || out.Exists() {
++		usage := map[string]int64{}
++		if in.Exists() {
++			usage["input_tokens"] = in.Int()
++			msg.ContextTokens, msg.HasContextTokens = int(in.Int()), true
++		}
++		if out.Exists() {
++			usage["output_tokens"] = out.Int()
++			msg.OutputTokens, msg.HasOutputTokens = int(out.Int()), true
++		}
++		if data, err := json.Marshal(usage); err == nil {
++			msg.TokenUsage = jsontext.Value(data)
++		}
++	}
++	if gjson.Get(bubble, "toolFormerData.status").Str == "error" {
++		for i := range msg.ToolResults {
++			msg.ToolResults[i].Status = "errored"
++		}
++	}
++}
++
++// applyFactoryTurnFigures gives a Droid turn's token use to the turn's last
++// answer. Droid records it once for the turn, after the turn.
++func applyFactoryTurnFigures(msgs []ParsedMessage, figures gjson.Result) {
++	if !figures.IsObject() {
++		return
++	}
++	for i := len(msgs) - 1; i >= 0; i-- {
++		m := &msgs[i]
++		if m.Role == RoleUser && len(m.ToolResults) == 0 {
++			return
++		}
++		if m.Role != RoleAssistant {
++			continue
++		}
++		usage := map[string]int64{}
++		for from, to := range map[string]string{
++			"inputTokens": "input_tokens", "outputTokens": "output_tokens",
++			"cacheReadTokens": "cache_read_input_tokens", "cacheCreationTokens": "cache_creation_input_tokens",
++			"thinkingTokens": "reasoning_tokens",
++		} {
++			if v := figures.Get(from); v.Exists() {
++				usage[to] = v.Int()
++			}
++		}
++		if len(usage) == 0 {
++			return
++		}
++		if data, err := json.Marshal(usage, json.Deterministic(true)); err == nil {
++			m.TokenUsage = jsontext.Value(data)
++		}
++		if v, ok := usage["output_tokens"]; ok {
++			m.OutputTokens, m.HasOutputTokens = int(v), true
++		}
++		if v, ok := usage["input_tokens"]; ok {
++			m.ContextTokens, m.HasContextTokens = int(v+usage["cache_read_input_tokens"]+usage["cache_creation_input_tokens"]), true
++		}
++		return
++	}
++}
+diff --git a/parser/crude_log.go b/parser/crude_log.go
+new file mode 100644
+index 000000000..8f83f914c
+--- /dev/null
++++ b/parser/crude_log.go
+@@ -0,0 +1,25 @@
++// Crude: the readers' notices go to a logger that Crude chooses, because
++// the standard logger writes to the terminal that Crude draws on.
++// scripts/agentsview/crude.patch adds this file.
++
++package parser
++
++import (
++	"io"
++	"log"
++	"sync/atomic"
++)
++
++var noticeLogger atomic.Pointer[log.Logger]
++
++func init() { noticeLogger.Store(log.New(io.Discard, "", 0)) }
++
++// SetNoticeOutput sends the readers' notices, such as a timestamp that no
++// layout reads, to w. They are discarded until it is called.
++func SetNoticeOutput(w io.Writer) {
++	noticeLogger.Store(log.New(w, "agentsview: ", log.LstdFlags))
++}
++
++func logPrintf(format string, args ...any) {
++	noticeLogger.Load().Printf(format, args...)
++}
+diff --git a/parser/cursor.go b/parser/cursor.go
+index ac92b4608..e73977824 100644
+--- a/parser/cursor.go
++++ b/parser/cursor.go
+@@ -7,6 +7,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"math"
+ 	"path/filepath"
+ 	"regexp"
+ 	"strconv"
+@@ -29,7 +30,9 @@ const DefaultCursorMaxTranscriptMB = 10
+ var cursorMaxTranscriptBytes atomic.Int64
+ 
+ func init() {
+-	cursorMaxTranscriptBytes.Store(DefaultCursorMaxTranscriptMB << 20)
++	// Crude reads a transcript whole, however long it is.
++	// SetCursorMaxTranscriptMB still sets a cap. (Crude)
++	cursorMaxTranscriptBytes.Store(math.MaxInt64 - 1)
+ }
+ 
+ // SetCursorMaxTranscriptMB sets the largest Cursor transcript, in MiB, that
+@@ -155,6 +158,8 @@ func (p *cursorProvider) parseSession(
+ 		sess.ParentSessionID = cursorSessionIDPrefix + loc.ParentRawID
+ 		sess.RelationshipType = RelSubagent
+ 	}
++	// The transcript is text; it is kept whole, unchanged. (Crude)
++	sess.SourceRecords = []string{string(data)}
+ 	return sess, messages, nil
+ }
+ 
+diff --git a/parser/cursor_ide.go b/parser/cursor_ide.go
+index 090afbd01..205b79c32 100644
+--- a/parser/cursor_ide.go
++++ b/parser/cursor_ide.go
+@@ -375,6 +375,8 @@ type cursorIDEBubble struct {
+ 	Text           string                   `json:"text"`
+ 	CreatedAt      string                   `json:"createdAt"`
+ 	ToolFormerData *cursorIDEToolFormerData `json:"toolFormerData"`
++	// crudeRecord is the bubble's row, unchanged. (Crude)
++	crudeRecord string
+ }
+ 
+ func cursorIDEToolResultText(v jsontext.Value) string {
+@@ -425,6 +427,7 @@ func loadCursorIDEBubble(
+ 		return nil, fmt.Errorf(
+ 			"decoding cursor IDE bubble %s:%s: %w", composerID, bubbleID, err)
+ 	}
++	bubble.crudeRecord = string(raw)
+ 	return &bubble, nil
+ }
+ 
+@@ -614,6 +617,7 @@ func parseCursorIDEComposer(
+ 
+ 	truncated := headerIncomplete
+ 	var messages []ParsedMessage
++	crudeLoose := []string{string(raw)} // the composer document (Crude)
+ 	for _, header := range doc.Headers {
+ 		if err := ctx.Err(); err != nil {
+ 			return nil, err
+@@ -639,6 +643,7 @@ func parseCursorIDEComposer(
+ 		}
+ 		msg, ok := cursorIDEMessageFromBubble(len(messages), *bubble)
+ 		if !ok {
++			crudeLoose = append(crudeLoose, bubble.crudeRecord) // (Crude)
+ 			if bubble.Type == cursorIDEBubbleTypeUser ||
+ 				bubble.Type == cursorIDEBubbleTypeAssistant {
+ 				// A conversational bubble that exists but renders nothing is
+@@ -656,6 +661,7 @@ func parseCursorIDEComposer(
+ 		// truncation guard compares it against the archived messages so a
+ 		// gap transcript can never drop archived content unnoticed.
+ 		msg.SourceUUID = header.BubbleID
++		completeCursorIDEMessage(&msg, bubble.crudeRecord, raw) // (Crude)
+ 		messages = append(messages, msg)
+ 	}
+ 	if len(messages) == 0 && !headerIncomplete {
+@@ -729,6 +735,10 @@ func parseCursorIDEComposer(
+ 			Hash:  cursorIDEComposerHash(raw, digest),
+ 		},
+ 	}
++	sess.SourceRecords = crudeLoose // (Crude)
++	if cwd == "" {
++		sess.Gaps = append(sess.Gaps, "Cursor does not record the project folder of this chat.")
++	}
+ 
+ 	return &ParseResult{Session: sess, Messages: messages}, nil
+ }
+diff --git a/parser/cursor_provider.go b/parser/cursor_provider.go
+index c2aa0c480..d148e1143 100644
+--- a/parser/cursor_provider.go
++++ b/parser/cursor_provider.go
+@@ -4,7 +4,6 @@ import (
+ 	"context"
+ 	"errors"
+ 	"fmt"
+-	"log"
+ 	"os"
+ 	"path/filepath"
+ 	"sort"
+@@ -128,7 +127,7 @@ func (p *cursorProvider) Parse(
+ 		ctx, path, req.Source.ProjectHint, cwd, machine,
+ 	)
+ 	if errors.Is(err, errCursorTranscriptTooLarge) {
+-		log.Printf("warning: %v", err)
++		logPrintf("warning: %v", err)
+ 		return ParseOutcome{
+ 			ResultSetComplete: true,
+ 			SkipReason:        SkipOversized,
+@@ -157,7 +156,7 @@ func (p *cursorProvider) Parse(
+ 		}
+ 	}
+ 	if errors.Is(enrichErr, errCursorStoreFormat) {
+-		log.Printf("warning: %v; using Cursor transcript only", enrichErr)
++		logPrintf("warning: %v; using Cursor transcript only", enrichErr)
+ 	} else if enrichErr != nil {
+ 		return ParseOutcome{ //nolint:nilerr // The operational error is carried in ParseOutcome.SourceErrors for retry classification.
+ 			SourceErrors: []SourceError{{
+diff --git a/parser/cursor_store.go b/parser/cursor_store.go
+index c8a5a9de4..a9db66273 100644
+--- a/parser/cursor_store.go
++++ b/parser/cursor_store.go
+@@ -7,7 +7,6 @@ import (
+ 	"encoding/json/v2"
+ 	"errors"
+ 	"fmt"
+-	"log"
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
+@@ -124,7 +123,7 @@ func (i *cursorStoreIndex) refresh(chatsRoot string) {
+ 		if _, ok := i.roots[key]; !ok {
+ 			i.roots[key] = nil
+ 		}
+-		log.Printf("warning: Cursor store index: %v; continuing with transcripts and cached stores", err)
++		logPrintf("warning: Cursor store index: %v; continuing with transcripts and cached stores", err)
+ 		return
+ 	}
+ 	i.roots[key] = paths
+diff --git a/parser/discovery.go b/parser/discovery.go
+index 41de73118..466974f9e 100644
+--- a/parser/discovery.go
++++ b/parser/discovery.go
+@@ -1252,7 +1252,7 @@ func IsPiSessionFile(path string) bool {
+ 	}
+ 	defer f.Close()
+ 	s := bufio.NewScanner(f)
+-	s.Buffer(make([]byte, 0, 64*1024), 64*1024*1024) // up to 64 MiB, matches parser.maxLineSize
++	s.Buffer(make([]byte, 0, 64*1024), maxLineSize) // matches parser.maxLineSize (Crude)
+ 	for s.Scan() {
+ 		line := strings.TrimSpace(s.Text())
+ 		if line == "" {
+diff --git a/parser/factory.go b/parser/factory.go
+index 54e68a1ac..2c11e19d6 100644
+--- a/parser/factory.go
++++ b/parser/factory.go
+@@ -7,7 +7,6 @@ import (
+ 	"context"
+ 	"fmt"
+ 	"io"
+-	"log"
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
+@@ -66,6 +65,7 @@ func parseFactorySession(
+ 
+ 	lr := newLineReaderContext(ctx, f, maxLineSize)
+ 	defer releaseLineReader(lr)
++	var records recordKeeper // (Crude)
+ 	for {
+ 		line, ok := lr.next()
+ 		if !ok {
+@@ -74,6 +74,7 @@ func parseFactorySession(
+ 		if strings.TrimSpace(line) == "" {
+ 			continue
+ 		}
++		records.next(messages, line)
+ 		if !gjson.Valid(line) {
+ 			malformed++
+ 			continue
+@@ -91,6 +92,13 @@ func parseFactorySession(
+ 			}
+ 			continue
+ 		case "message":
++		case "agent_turn_figures":
++			applyFactoryTurnFigures(messages, gjson.Get(line, "figures.tokenUsage")) // (Crude)
++			if ts := parseTimestamp(gjson.Get(line, "timestamp").Str); !ts.IsZero() {
++				startedAt = earlierTime(startedAt, ts)
++				endedAt = laterTime(endedAt, ts)
++			}
++			continue
+ 		default:
+ 			// todo_state / agent_turn_outcome / compaction_state /
+ 			// session_end: keep their timestamps for session bounds.
+@@ -173,9 +181,11 @@ func parseFactorySession(
+ 			ToolCalls:       tcs,
+ 			ToolResults:     trs,
+ 			SourceUUID:      gjson.Get(line, "id").Str,
++			ModelProvider:   msg.Get("apiProvider").Str, // (Crude)
+ 		})
+ 		ordinal++
+ 	}
++	loose := records.done(messages) // (Crude)
+ 	if err := lr.Err(); err != nil {
+ 		return nil, fmt.Errorf("reading %s: %w", path, err)
+ 	}
+@@ -214,6 +224,8 @@ func parseFactorySession(
+ 		sess.ParentSessionID = "factory:" + parentID
+ 		sess.RelationshipType = RelSubagent
+ 	}
++	sess.SourceRecords = looseRecordTexts(loose)  // (Crude)
++	sess.Gaps = factoryShortenedOutputs(messages) // (Crude)
+ 	// A subagent's usage is already in its parent's sidecar, which reports
+ 	// every child whether or not the child left a transcript. Counting it
+ 	// only there keeps each child counted once however its files come and go.
+@@ -376,7 +388,7 @@ func readFactorySettings(transcriptPath string) (gjson.Result, bool) {
+ 		return gjson.Result{}, false
+ 	}
+ 	if int64(len(data)) > maxFactorySettingsBytes {
+-		log.Printf("factory: skipping usage for %s: settings exceed %d bytes",
++		logPrintf("factory: skipping usage for %s: settings exceed %d bytes",
+ 			path, maxFactorySettingsBytes)
+ 		return gjson.Result{}, false
+ 	}
+diff --git a/parser/fx.go b/parser/fx.go
+index edef58988..b77a6ef5d 100644
+--- a/parser/fx.go
++++ b/parser/fx.go
+@@ -7,7 +7,6 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io/fs"
+-	"log"
+ 	"net/url"
+ 	"os"
+ 	"path"
+@@ -206,7 +205,7 @@ func fxSchemaOK(version, minimum, maximum int, session, file string) bool {
+ 	if version < minimum {
+ 		direction, supported = "older", minimum
+ 	}
+-	log.Printf("skipping fx session %s: unsupported %s schema_version %d is %s than supported %d", session, file, version, direction, supported)
++	logPrintf("skipping fx session %s: unsupported %s schema_version %d is %s than supported %d", session, file, version, direction, supported)
+ 	return false
+ }
+ 
+@@ -221,7 +220,7 @@ func parseFxSession(ctx context.Context, filePath, machine string) (*ParsedSessi
+ 		return nil, nil, err
+ 	}
+ 	if metadata == nil {
+-		log.Printf("skipping fx session %s: missing session.json", rawID)
++		logPrintf("skipping fx session %s: missing session.json", rawID)
+ 		return nil, nil, nil
+ 	}
+ 	if !fxSchemaOK(metadata.Version, 4, 4, rawID, "session.json") {
+@@ -258,7 +257,7 @@ func parseFxSession(ctx context.Context, filePath, machine string) (*ParsedSessi
+ 		if fxSessionIDValid(owner.Parent) {
+ 			session.ParentSessionID, session.RelationshipType = "fx:"+owner.Parent, RelSubagent
+ 		} else {
+-			log.Printf("fx session %s: ignoring invalid owner.json parent_id %q", rawID, owner.Parent)
++			logPrintf("fx session %s: ignoring invalid owner.json parent_id %q", rawID, owner.Parent)
+ 		}
+ 	}
+ 	var messages []ParsedMessage
+@@ -341,7 +340,7 @@ func fxUsageEvents(dir, rawID, sessionID string, latest, started time.Time) []Pa
+ 	usage, err := readFxMetadata[fxUsage](usagePath)
+ 	if err != nil {
+ 		// Unreadable or malformed usage must not block the transcript.
+-		log.Printf("skipping fx usage for session %s: %v", rawID, err)
++		logPrintf("skipping fx usage for session %s: %v", rawID, err)
+ 		return nil
+ 	}
+ 	if usage == nil {
+@@ -353,7 +352,7 @@ func fxUsageEvents(dir, rawID, sessionID string, latest, started time.Time) []Pa
+ 		occurredAt = timeString(info.ModTime().UTC(), started)
+ 	}
+ 	skip := func(reason string) []ParsedUsageEvent {
+-		log.Printf("skipping fx usage for session %s: %s", rawID, reason)
++		logPrintf("skipping fx usage for session %s: %s", rawID, reason)
+ 		return nil
+ 	}
+ 	if usage.Snapshot == nil || usage.Snapshot.Models == nil {
+diff --git a/parser/gemini.go b/parser/gemini.go
+index 0e5e482dc..ea566c3f5 100644
+--- a/parser/gemini.go
++++ b/parser/gemini.go
+@@ -82,16 +82,16 @@ func (p *geminiProvider) parseSession(
+ 		root = gjson.ParseBytes(data)
+ 		if root.Get("messages").IsArray() ||
+ 			root.Get("sessionId").Exists() {
+-			return parseGeminiJSONObject(
++			return completeGeminiSession(parseGeminiJSONObject(
+ 				path, project, machine, info, root,
+-			)
++			))
+ 		}
+ 	}
+ 	if strings.EqualFold(filepath.Ext(path), ".jsonl") ||
+ 		bytes.IndexByte(data, '\n') >= 0 {
+-		return parseGeminiJSONL(
++		return completeGeminiSession(parseGeminiJSONL(
+ 			path, project, machine, info, data,
+-		)
++		))
+ 	}
+ 	return nil, nil, fmt.Errorf("invalid Gemini session in %s", path)
+ }
+@@ -121,6 +121,7 @@ func parseGeminiJSONObject(
+ 		if !ok {
+ 			return
+ 		}
++		keepRecord(&parsed, msg.Raw) // (Crude)
+ 		if parsed.Role == RoleUser && firstMessage == "" {
+ 			firstMessage = truncate(
+ 				strings.ReplaceAll(parsed.Content, "\n", " "),
+@@ -157,6 +158,10 @@ func parseGeminiJSONL(
+ 		summary      string
+ 		records      = make([]gjson.Result, 0)
+ 		recordIDs    = make(map[string]int)
++		// versions keeps every record of a message, and loose the records
++		// that are not messages, unchanged. (Crude)
++		versions = make(map[int][]string)
++		loose    []string
+ 	)
+ 	for len(data) > 0 {
+ 		line, rest, _ := bytes.Cut(data, []byte("\n"))
+@@ -170,6 +175,7 @@ func parseGeminiJSONL(
+ 			// file while the session is live, so a watcher scan
+ 			// can race a partial trailing write. Matches the
+ 			// Claude JSONL parser's skip-invalid behavior.
++			loose = append(loose, string(line)) // (Crude)
+ 			continue
+ 		}
+ 		rec := gjson.ParseBytes(line)
+@@ -203,6 +209,7 @@ func parseGeminiJSONL(
+ 
+ 		msgType := rec.Get("type").Str
+ 		if msgType != "user" && msgType != "gemini" {
++			loose = append(loose, string(line)) // (Crude)
+ 			continue
+ 		}
+ 		msgID := rec.Get("id").Str
+@@ -213,10 +220,12 @@ func parseGeminiJSONL(
+ 			// slot's role while keeping its chronological position.
+ 			if idx, ok := recordIDs[msgID]; ok {
+ 				records[idx] = rec
++				versions[idx] = append(versions[idx], string(line)) // (Crude)
+ 				continue
+ 			}
+ 			recordIDs[msgID] = len(records)
+ 		}
++		versions[len(records)] = []string{string(line)} // (Crude)
+ 		records = append(records, rec)
+ 	}
+ 	if sessionID == "" {
+@@ -226,11 +235,13 @@ func parseGeminiJSONL(
+ 	}
+ 
+ 	messages := make([]ParsedMessage, 0, len(records))
+-	for _, rec := range records {
++	for i, rec := range records {
+ 		parsed, ok := parseGeminiMessage(rec, len(messages))
+ 		if !ok {
++			loose = append(loose, versions[i]...) // (Crude)
+ 			continue
+ 		}
++		keepRecord(&parsed, versions[i]...)
+ 		if parsed.Role == RoleUser && firstMessage == "" {
+ 			firstMessage = truncate(
+ 				strings.ReplaceAll(parsed.Content, "\n", " "),
+@@ -239,11 +250,13 @@ func parseGeminiJSONL(
+ 		}
+ 		messages = append(messages, parsed)
+ 	}
+-	return buildGeminiSession(
++	sess := buildGeminiSession(
+ 		path, project, machine, info,
+ 		sessionID, startTime, lastUpdated,
+ 		firstMessage, summary, messages,
+-	), messages, nil
++	)
++	sess.SourceRecords = loose
++	return sess, messages, nil
+ }
+ 
+ func parseGeminiMessage(
+@@ -467,6 +480,9 @@ func extractGeminiContent(
+ 							ToolUseID:     rid,
+ 							ContentLength: toolResultContentLength(output),
+ 							ContentRaw:    output.Raw,
++							// The text that the person saw, which
++							// is whole when the output is not. (Crude)
++							Shown: geminiDisplay(tc),
+ 						})
+ 						return true
+ 					},
+diff --git a/parser/hermes.go b/parser/hermes.go
+index 0cad846ef..d8addaa1d 100644
+--- a/parser/hermes.go
++++ b/parser/hermes.go
+@@ -11,7 +11,6 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
+-	"log"
+ 	"math"
+ 	"os"
+ 	"path/filepath"
+@@ -141,7 +140,7 @@ func (p *hermesProvider) parseArchive(ctx context.Context, root, project, machin
+ 	if err == nil {
+ 		return results, nil
+ 	}
+-	log.Printf(
++	logPrintf(
+ 		"hermes: state db parse failed for %s: %v; falling back to transcripts",
+ 		stateDB, err,
+ 	)
+diff --git a/parser/hermes_provider.go b/parser/hermes_provider.go
+index 17de24a39..661cedbf0 100644
+--- a/parser/hermes_provider.go
++++ b/parser/hermes_provider.go
+@@ -11,7 +11,6 @@ import (
+ 	"fmt"
+ 	"hash"
+ 	"io"
+-	"log"
+ 	"os"
+ 	"path/filepath"
+ 	"slices"
+@@ -757,7 +756,7 @@ func (s hermesSourceSet) DiscoverEach(ctx context.Context, yield func(SourceRef)
+ 					appendDiscoveryErr(err)
+ 					continue
+ 				}
+-				log.Printf(
++				logPrintf(
+ 					"hermes: state db discovery failed for %s: %v; "+
+ 						"falling back to transcripts",
+ 					stateDB, err,
+@@ -1502,7 +1501,7 @@ func (s hermesSourceSet) FindSource(
+ 					return SourceRef{}, false, ctx.Err()
+ 				}
+ 				if lookupErr != nil {
+-					log.Printf(
++					logPrintf(
+ 						"hermes: state db lookup failed for %s: %v; "+
+ 							"falling back to transcripts", stateDB, lookupErr,
+ 					)
+@@ -1540,7 +1539,7 @@ func (s hermesSourceSet) FindSource(
+ 					return SourceRef{}, false, ctx.Err()
+ 				}
+ 				if lookupErr != nil {
+-					log.Printf(
++					logPrintf(
+ 						"hermes: state db lookup failed for %s: %v; "+
+ 							"keeping transcript", stateDB, lookupErr,
+ 					)
+@@ -1612,7 +1611,7 @@ func (s hermesSourceSet) FindSource(
+ 				// state.db falls back to transcripts rather than aborting the
+ 				// lookup, so a valid transcript session next to a bad state.db
+ 				// stays resolvable for resync.
+-				log.Printf(
++				logPrintf(
+ 					"hermes: state db lookup failed for %s: %v; "+
+ 						"falling back to transcripts", stateDB, err,
+ 				)
+@@ -2254,7 +2253,7 @@ func hermesStateMemberFingerprintFinish(
+ 			// marker into the hash instead of skipping silently, so the
+ 			// candidate later becoming readable (or disappearing for
+ 			// good) still invalidates this fingerprint.
+-			log.Printf("hermes: candidate transcript %s unreadable: %v", path, statErr)
++			logPrintf("hermes: candidate transcript %s unreadable: %v", path, statErr)
+ 			name, err := hermesFingerprintName(root, path)
+ 			if err != nil {
+ 				return SourceFingerprint{}, err
+@@ -2275,7 +2274,7 @@ func hermesStateMemberFingerprintFinish(
+ 			// between stat and open). Same tolerance as above: mark it
+ 			// unreadable rather than failing every other source this
+ 			// session might have.
+-			log.Printf("hermes: candidate transcript %s unreadable: %v", path, err)
++			logPrintf("hermes: candidate transcript %s unreadable: %v", path, err)
+ 			if _, ferr := io.WriteString(h, "unreadable\x00"); ferr != nil {
+ 				return SourceFingerprint{}, ferr
+ 			}
+diff --git a/parser/hermes_raw_capture.go b/parser/hermes_raw_capture.go
+index d57193a5e..df56f91b6 100644
+--- a/parser/hermes_raw_capture.go
++++ b/parser/hermes_raw_capture.go
+@@ -5,7 +5,6 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io/fs"
+-	"log"
+ 	"os"
+ 	"path"
+ 	"path/filepath"
+@@ -437,7 +436,7 @@ func hermesRawExternalSessions(home string) (string, bool) {
+ // this stderr warning, like local Hermes discovery's, is where the home and
+ // the fix appear. Changed-path routing and capture do not warn.
+ func warnHermesRawSkip(path, reason string) {
+-	log.Printf("hermes: raw capture skipped %s: %s", path, reason)
++	logPrintf("hermes: raw capture skipped %s: %s", path, reason)
+ }
+ 
+ // hermesRawLinkTarget resolves a link inside a home and reports whether its
+diff --git a/parser/hermes_usage.go b/parser/hermes_usage.go
+index 64542b5ac..f673fab06 100644
+--- a/parser/hermes_usage.go
++++ b/parser/hermes_usage.go
+@@ -4,7 +4,6 @@ import (
+ 	"context"
+ 	"database/sql"
+ 	"fmt"
+-	"log"
+ 	"strconv"
+ 
+ 	"go.kenn.io/agentsview/internal/money"
+@@ -87,7 +86,7 @@ func readHermesModelUsage(ctx context.Context, conn *sql.DB, sessionID string) (
+ 			numericErr = row.Actual.Scan(actual)
+ 		}
+ 		if numericErr != nil {
+-			log.Printf("hermes: invalid ledger number for session %q model %q task %q: %v; skipping row", row.SessionID, row.Model, row.Task, numericErr)
++			logPrintf("hermes: invalid ledger number for session %q model %q task %q: %v; skipping row", row.SessionID, row.Model, row.Task, numericErr)
+ 			continue
+ 		}
+ 		out[row.SessionID] = append(out[row.SessionID], row)
+diff --git a/parser/junie_provider.go b/parser/junie_provider.go
+index a71fd34ee..88b49c417 100644
+--- a/parser/junie_provider.go
++++ b/parser/junie_provider.go
+@@ -9,7 +9,6 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
+-	"log"
+ 	"os"
+ 	"path/filepath"
+ 	"sort"
+@@ -316,7 +315,7 @@ func (c *junieIndexCache) prepareDiscovery(ctx context.Context, preparation JSON
+ 		}
+ 		// Keep the last complete snapshot. A root without one will fail
+ 		// its own fingerprint reads without blocking healthy roots.
+-		log.Printf("Junie index refresh: %v", err)
++		logPrintf("Junie index refresh: %v", err)
+ 		return nil
+ 	}
+ 	c.mu.Lock()
+diff --git a/parser/kimi.go b/parser/kimi.go
+index 3ca914088..ffd292c36 100644
+--- a/parser/kimi.go
++++ b/parser/kimi.go
+@@ -278,17 +278,22 @@ func parseKimiSessionWithFallbackModel(
+ 		}
+ 	}
+ 
++	var records recordKeeper // (Crude)
+ 	for {
+ 		line, ok := lr.next()
+ 		if !ok {
+ 			break
+ 		}
++		records.next(messages, line)
+ 		if !gjson.Valid(line) {
+ 			continue
+ 		}
+ 
+ 		root := gjson.Parse(line)
+ 		recordType := root.Get("type").Str
++		if recordType == "turn.ended" {
++			applyKimiReplyModel(messages, root.Get("replyModel")) // (Crude)
++		}
+ 
+ 		if t, ok := kimiRecordTimestamp(root); ok {
+ 			if startTime.IsZero() || t.Before(startTime) {
+@@ -420,12 +425,17 @@ func parseKimiSessionWithFallbackModel(
+ 						continue
+ 					}
+ 
++					status := ""
++					if isError {
++						status = "errored" // (Crude)
++					}
+ 					messages = append(messages, ParsedMessage{
+ 						Ordinal:   ordinal,
+ 						Role:      RoleUser,
+ 						Timestamp: currentTS,
+ 						ToolResults: []ParsedToolResult{{
+ 							ToolUseID:     toolCallID,
++							Status:        status,
+ 							ContentRaw:    string(quoted),
+ 							ContentLength: len(output),
+ 						}},
+@@ -674,6 +684,7 @@ func parseKimiSessionWithFallbackModel(
+ 
+ 	// Flush any remaining assistant content.
+ 	flushAssistantTurn()
++	keepLooseRecords(messages, records.done(messages)) // (Crude)
+ 
+ 	if len(messages) == 0 {
+ 		return nil, nil, nil
+@@ -749,6 +760,9 @@ func parseKimiSessionWithFallbackModel(
+ 		}
+ 	}
+ 
++	if err := completeKimiSession(ctx, path, sess, messages); err != nil { // (Crude)
++		return nil, nil, err
++	}
+ 	return sess, messages, nil
+ }
+ 
+diff --git a/parser/linereader.go b/parser/linereader.go
+index eff51b37a..f04a81d9e 100644
+--- a/parser/linereader.go
++++ b/parser/linereader.go
+@@ -6,6 +6,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"math"
+ 	"os"
+ 	"sync"
+ 
+@@ -206,7 +207,7 @@ func (lr *lineReader) readLineBytes() ([]byte, error) {
+ 			// which reallocated about five times a multi-megabyte line's
+ 			// length for each file.
+ 			nextCap := max(cap(lr.buf)*2, need, initialScanBufSize)
+-			if lr.maxLen > 0 && nextCap > lr.maxLen+1 {
++			if lr.maxLen > 0 && lr.maxLen < math.MaxInt && nextCap > lr.maxLen+1 {
+ 				nextCap = max(lr.maxLen+1, need)
+ 			}
+ 			grown := make([]byte, len(lr.buf), nextCap)
+diff --git a/parser/opencode.go b/parser/opencode.go
+index 8af057058..f7c4f3cfb 100644
+--- a/parser/opencode.go
++++ b/parser/opencode.go
+@@ -1,6 +1,7 @@
+ package parser
+ 
+ import (
++	"cmp"
+ 	"context"
+ 	"crypto/sha256"
+ 	"database/sql"
+@@ -1392,14 +1393,22 @@ func decodeOpenCodeMessageRowsContext(
+ 	parts map[string][]openCodePartRow,
+ ) (parsed []ParsedMessage, hasUserOrAst bool, malformed int) {
+ 	ordinal := 0
++	var pending []string // records of rows that added no message (Crude)
++	defer func() {
++		if len(parsed) > 0 {
++			keepRecord(&parsed[len(parsed)-1], pending...)
++		}
++	}()
+ 	for _, m := range msgs {
+ 		var md openCodeMessageData
+ 		if json.Unmarshal([]byte(m.data), &md) != nil {
+ 			malformed++
++			pending = append(pending, openCodeRowRecords(m, parts[m.id])...)
+ 			continue
+ 		}
+ 		role := normalizeOpenCodeRole(md.Role)
+ 		if role == "" {
++			pending = append(pending, openCodeRowRecords(m, parts[m.id])...)
+ 			continue
+ 		}
+ 		hasUserOrAst = true
+@@ -1425,13 +1434,18 @@ func decodeOpenCodeMessageRowsContext(
+ 		)
+ 		applyOpenCodeTokenUsage(&pm, md, m.data, msgParts, false)
+ 		applyOpenCodeRecordedCost(&pm, msgParts)
++		pm.ModelProvider = cmp.Or(md.ProviderID, md.Model.ProviderID) // (Crude)
+ 		if strings.TrimSpace(pm.Content) == "" &&
+ 			!pm.HasToolUse {
+ 			var ok bool
+ 			if pm, ok = usageOnlyMessage(pm); !ok {
++				pending = append(pending, openCodeRowRecords(m, msgParts)...)
+ 				continue
+ 			}
+ 		}
++		keepRecord(&pm, pending...)
++		pending = nil
++		keepRecord(&pm, openCodeRowRecords(m, msgParts)...)
+ 
+ 		parsed = append(parsed, pm)
+ 		ordinal++
+@@ -1504,6 +1518,9 @@ func finishOpenCodeSessionContext(
+ 	}
+ 
+ 	accumulateMessageTokenUsage(sess, parsed)
++	if err := completeOpenCodeOutputs(ctx, sess, parsed); err != nil { // (Crude)
++		return nil, nil, err
++	}
+ 
+ 	return sess, parsed, nil
+ }
+@@ -1918,6 +1935,7 @@ func extractOpenCodeToolCall(ctx context.Context, data, cwd string) ParsedToolCa
+ 			Status:    "errored",
+ 		})
+ 	}
++	keepOpenCodeToolOutput(&tc, data) // (Crude)
+ 
+ 	return tc
+ }
+diff --git a/parser/opencode_provider.go b/parser/opencode_provider.go
+index 8217632c6..940dfc116 100644
+--- a/parser/opencode_provider.go
++++ b/parser/opencode_provider.go
+@@ -8,7 +8,6 @@ import (
+ 	"encoding/json/v2"
+ 	"errors"
+ 	"fmt"
+-	"log"
+ 	"os"
+ 	"path/filepath"
+ 	"sort"
+@@ -401,7 +400,7 @@ func (s openCodeFormatSourceSet) Discover(ctx context.Context) ([]SourceRef, err
+ 					return nil, err
+ 				}
+ 				if src.Mode == OpenCodeSourceStorage {
+-					log.Printf("sync %s: skipping unreadable %s: %v",
++					logPrintf("sync %s: skipping unreadable %s: %v",
+ 						s.spec.agent, dbPath, err)
+ 					continue
+ 				}
+diff --git a/parser/opencode_v2.go b/parser/opencode_v2.go
+index 693cca5a7..5dc09b4a5 100644
+--- a/parser/opencode_v2.go
++++ b/parser/opencode_v2.go
+@@ -324,6 +324,8 @@ func loadOpenCodeV2Messages(ctx context.Context, db *sql.DB, sessionID, cwd stri
+ 	defer rows.Close()
+ 	var parsed []ParsedMessage
+ 	present := false
++	var records recordKeeper // (Crude)
++	defer func() { keepLooseRecords(parsed, records.done(parsed)) }()
+ 	for rows.Next() {
+ 		var id, kind, raw string
+ 		var created int64
+@@ -331,6 +333,7 @@ func loadOpenCodeV2Messages(ctx context.Context, db *sql.DB, sessionID, cwd stri
+ 			return nil, false, "", fmt.Errorf("scanning opencode v2 message: %w", err)
+ 		}
+ 		present = true
++		records.next(parsed, raw)
+ 		fmt.Fprintf(hash, "%s\x00%s\x00%d\x00%s\x00", id, kind, created, raw)
+ 		var data openCodeV2Message
+ 		if err := json.Unmarshal([]byte(raw), &data, jsontext.AllowInvalidUTF8(true)); err != nil {
+diff --git a/parser/persisted_tool_result.go b/parser/persisted_tool_result.go
+index b5f98a388..c35957bd0 100644
+--- a/parser/persisted_tool_result.go
++++ b/parser/persisted_tool_result.go
+@@ -3,6 +3,7 @@ package parser
+ import (
+ 	"context"
+ 	"io"
++	"math"
+ 	"os"
+ 	"strings"
+ 
+@@ -35,12 +36,19 @@ func readPersistedToolResultText(ctx context.Context, f *os.File, limit int64) (
+ // Text that outgrew a limit below the cap is unresolved: cutting it would store
+ // partial content as the whole output.
+ func capPersistedToolResultText(text string, limit int64) (string, bool, error) {
++	if limit == unlimitedPersistedToolResult {
++		return text, true, nil
++	}
+ 	if int64(len(text)) > limit && limit < maxPersistedToolResultSize {
+ 		return "", false, nil
+ 	}
+ 	return markTruncatedPersistedToolResult(text), true, nil
+ }
+ 
++// unlimitedPersistedToolResult reads a saved tool output whole, however
++// long it is. (Crude)
++const unlimitedPersistedToolResult = math.MaxInt64 - 1
++
+ const persistedToolResultTruncatedSuffix = "\n\n[agentsview: persisted tool result truncated at 16 MiB]"
+ 
+ // markTruncatedPersistedToolResult cuts text to maxPersistedToolResultSize and
+diff --git a/parser/pi.go b/parser/pi.go
+index 2820649ed..0fbb365ef 100644
+--- a/parser/pi.go
++++ b/parser/pi.go
+@@ -161,6 +161,7 @@ func parsePiLikeSession(
+ 		return visibleAncestorByID[id]
+ 	}
+ 
++	var gaps []string
+ 	for {
+ 		line, ok := lr.next()
+ 		if !ok {
+@@ -192,6 +193,7 @@ func parsePiLikeSession(
+ 				rows := parsePiUserMessages(
+ 					line, ordinal, entryID, sourceParentUUID,
+ 				)
++				keepRecords(rows, line)
+ 				for _, row := range rows {
+ 					if !row.IsSystem {
+ 						if firstMessage == "" && row.Content != "" {
+@@ -222,6 +224,8 @@ func parsePiLikeSession(
+ 				if msg.Model != "" {
+ 					currentModel = msg.Model
+ 				}
++				keepRecord(msg, line)
++				msg.ModelProvider = strings.Clone(gjson.Get(line, "message.provider").Str) // (Crude)
+ 				messages = append(messages, *msg)
+ 				if entryID != "" {
+ 					assistantByID[entryID] = len(messages) - 1
+@@ -237,6 +241,12 @@ func parsePiLikeSession(
+ 				if msg == nil {
+ 					continue
+ 				}
++				keepRecord(msg, line)
++				if gap, err := piSavedOutput(ctx, line, msg); err != nil {
++					return nil, nil, err
++				} else if gap != "" {
++					gaps = append(gaps, gap)
++				}
+ 				messages = append(messages, *msg)
+ 				if entryID != "" {
+ 					visibleAncestorByID[entryID] = sourceParentUUID
+@@ -280,6 +290,7 @@ func parsePiLikeSession(
+ 			if msg == nil {
+ 				continue
+ 			}
++			keepRecord(msg, line)
+ 			messages = append(messages, *msg)
+ 			if entryID != "" {
+ 				visibleAncestorByID[entryID] = entryID
+@@ -395,6 +406,7 @@ func parsePiLikeSession(
+ 
+ 	accumulateMessageTokenUsage(sess, messages)
+ 
++	sess.Gaps = gaps
+ 	return sess, messages, nil
+ }
+ 
+@@ -774,6 +786,10 @@ func parsePiToolResultMessage(
+ 	contentLen := toolResultContentLength(content)
+ 
+ 	ts := piTimestamp(line)
++	status := ""
++	if gjson.Get(line, "message.isError").Type == gjson.True {
++		status = "errored" // (Crude)
++	}
+ 
+ 	return &ParsedMessage{
+ 		Ordinal:          ordinal,
+@@ -785,6 +801,7 @@ func parsePiToolResultMessage(
+ 		ToolResults: []ParsedToolResult{
+ 			{
+ 				ToolUseID:     toolUseID,
++				Status:        status,
+ 				ContentLength: contentLen,
+ 				ContentRaw:    content.Raw,
+ 			},
+diff --git a/parser/project.go b/parser/project.go
+index 217ac5ed9..5c78bff73 100644
+--- a/parser/project.go
++++ b/parser/project.go
+@@ -16,9 +16,9 @@ import (
+ 
+ 	"golang.org/x/sync/singleflight"
+ 
++	"go.kenn.io/agentsview/internal/consolewindow"
+ 	"go.kenn.io/agentsview/internal/export"
+ 	"go.kenn.io/agentsview/internal/pathutil"
+-	"go.kenn.io/kit/consolewindow"
+ )
+ 
+ // osStat and osLstat are indirected through vars so tests can intercept
+diff --git a/parser/s3source.go b/parser/s3source.go
+index da5610874..e9253e3c3 100644
+--- a/parser/s3source.go
++++ b/parser/s3source.go
+@@ -5,23 +5,11 @@ package parser
+ import (
+ 	"context"
+ 	"errors"
+-	"fmt"
+ 	"io"
+-	"net"
+-	"net/url"
+-	"os"
+-	"regexp"
+ 	"slices"
+ 	"sort"
+ 	"strings"
+ 	"time"
+-
+-	"github.com/aws/aws-sdk-go-v2/aws"
+-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+-	"github.com/aws/aws-sdk-go-v2/credentials"
+-	"github.com/aws/aws-sdk-go-v2/service/s3"
+-	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+-	"github.com/aws/smithy-go"
+ )
+ 
+ // S3Object carries the durable source metadata needed for sync skip checks.
+@@ -33,164 +21,14 @@ type S3Object struct {
+ }
+ 
+ var (
+-	listS3Objects    = listS3
+-	fetchS3Object    = fetchS3ObjectDefault
+-	statS3Object     = statS3ObjectDefault
+-	s3EndpointRegion = regexp.MustCompile(`^s3(?:-fips)?(?:\.dualstack)?[.-]([a-z]+(?:-[a-z]+)+-[0-9]+)\.amazonaws\.com(?:\.cn)?$`)
++	listS3Objects = listS3
++	fetchS3Object = fetchS3ObjectDefault
++	statS3Object  = statS3ObjectDefault
+ )
+ 
+-// s3Client builds an S3-compatible client from standard env vars:
+-//
+-//	AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION
+-//	AWS_S3_ENDPOINT  — host of an S3-compatible endpoint (e.g.
+-//	                   "oss-cn-shenzhen.aliyuncs.com"); empty = AWS S3.
+-//	                   An "http://" prefix selects insecure transport for
+-//	                   loopback endpoints, or with explicit unsafe opt-in.
+-//
+-// Returning an error here means an s3:// source simply yields nothing,
+-// so a misconfigured store never aborts the local sync.
+-func s3Client(ctx context.Context, bucket string) (*s3.Client, error) {
+-	endpoint, secure, err := s3EndpointConfig(os.Getenv("AWS_S3_ENDPOINT"))
+-	if err != nil {
+-		return nil, err
+-	}
+-	scheme := "https://"
+-	if !secure {
+-		scheme = "http://"
+-	}
+-	u, err := url.Parse(scheme + endpoint)
+-	if err != nil || u.Hostname() == "" || u.User != nil ||
+-		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+-		return nil, fmt.Errorf("invalid S3 endpoint: %q", endpoint)
+-	}
+-	region := os.Getenv("AWS_REGION")
+-	if region == "" {
+-		if match := s3EndpointRegion.FindStringSubmatch(u.Hostname()); match != nil {
+-			region = match[1]
+-		}
+-	}
+-	discoverRegion := region == ""
+-	if region == "" {
+-		region = "us-east-1"
+-	}
+-	// Keep credentials explicit and leave checksum-mode defaults unset.
+-	cl := s3.NewFromConfig(aws.Config{
+-		Region: region, Credentials: s3Credentials(),
+-	}, func(opts *s3.Options) {
+-		// AWS, Google, and Aliyun use virtual-hosted buckets. Other custom
+-		// stores keep path-style addressing.
+-		if endpoint != "s3.amazonaws.com" {
+-			opts.BaseEndpoint = new(scheme + endpoint)
+-			opts.UsePathStyle = !strings.HasSuffix(u.Hostname(), ".amazonaws.com") &&
+-				!strings.HasSuffix(u.Hostname(), ".amazonaws.com.cn") &&
+-				!strings.HasSuffix(u.Hostname(), ".aliyuncs.com") &&
+-				u.Hostname() != "storage.googleapis.com"
+-		}
+-	})
+-	if discoverRegion {
+-		// Keep bucket-region discovery for operators who omit AWS_REGION.
+-		location, err := cl.GetBucketLocation(ctx, &s3.GetBucketLocationInput{Bucket: new(bucket)})
+-		if err != nil {
+-			apiErr, hasAPI := errors.AsType[smithy.APIError](err)
+-			resp, hasResponse := errors.AsType[*awshttp.ResponseError](err)
+-			if !hasAPI || !hasResponse {
+-				return nil, err
+-			}
+-			switch apiErr.ErrorCode() {
+-			case "AccessDenied", "AuthorizationHeaderMalformed", "InvalidRegion":
+-				region = resp.Response.Header.Get("X-Amz-Bucket-Region")
+-			case "NotImplemented":
+-				switch resp.Response.Header.Get("Server") {
+-				case "cloudflare":
+-					region = "us-east-1"
+-				case "AmazonSnowball":
+-					region = "snowball"
+-				default:
+-					return nil, err
+-				}
+-			default:
+-				return nil, err
+-			}
+-		} else {
+-			region = strings.TrimSpace(string(location.LocationConstraint))
+-		}
+-		switch region {
+-		case "":
+-			region = "us-east-1"
+-		case "EU":
+-			region = "eu-west-1"
+-		}
+-		opts := cl.Options()
+-		opts.Region = region
+-		cl = s3.New(opts)
+-	}
+-	return cl, nil
+-}
+-
+-func s3EndpointConfig(raw string) (endpoint string, secure bool, err error) {
+-	endpoint = strings.TrimSpace(raw)
+-	secure = true
+-	switch {
+-	case endpoint == "":
+-		return "s3.amazonaws.com", true, nil
+-	case strings.HasPrefix(endpoint, "http://"):
+-		secure, endpoint = false, strings.TrimPrefix(endpoint, "http://")
+-	case strings.HasPrefix(endpoint, "https://"):
+-		endpoint = strings.TrimPrefix(endpoint, "https://")
+-	case strings.Contains(endpoint, "://"):
+-		return "", false, fmt.Errorf("unsupported S3 endpoint scheme: %q", raw)
+-	}
+-
+-	if !secure && !isLoopbackS3Endpoint(endpoint) &&
+-		!allowUnsafeS3Endpoint() {
+-		return "", false, fmt.Errorf(
+-			"insecure S3 endpoint %q is only allowed for loopback hosts; "+
+-				"set AGENTSVIEW_ALLOW_INSECURE_S3_ENDPOINT=true to override",
+-			raw,
+-		)
+-	}
+-	return endpoint, secure, nil
+-}
+-
+-func allowUnsafeS3Endpoint() bool {
+-	switch strings.ToLower(os.Getenv("AGENTSVIEW_ALLOW_INSECURE_S3_ENDPOINT")) {
+-	case "1", "true", "yes":
+-		return true
+-	default:
+-		return false
+-	}
+-}
+-
+-func isLoopbackS3Endpoint(endpoint string) bool {
+-	host := endpoint
+-	if before, _, ok := strings.Cut(host, "/"); ok {
+-		host = before
+-	}
+-	if h, _, err := net.SplitHostPort(host); err == nil {
+-		host = h
+-	}
+-	host = strings.Trim(strings.ToLower(host), "[]")
+-	if host == "localhost" {
+-		return true
+-	}
+-	if before, _, ok := strings.Cut(host, "%"); ok {
+-		host = before
+-	}
+-	ip := net.ParseIP(host)
+-	return ip != nil && ip.IsLoopback()
+-}
+-
+-func s3Credentials() aws.CredentialsProvider {
+-	// Incomplete explicit credentials previously selected anonymous reads.
+-	if os.Getenv("AWS_ACCESS_KEY_ID") == "" || os.Getenv("AWS_SECRET_ACCESS_KEY") == "" {
+-		return aws.AnonymousCredentials{}
+-	}
+-	return credentials.NewStaticCredentialsProvider(
+-		os.Getenv("AWS_ACCESS_KEY_ID"),
+-		os.Getenv("AWS_SECRET_ACCESS_KEY"),
+-		os.Getenv("AWS_SESSION_TOKEN"),
+-	)
+-}
++// errNoObjectStore is returned for every s3:// source. Crude reads local
++// session files only: the object store client is not part of its readers.
++var errNoObjectStore = errors.New("S3 sources are not supported by Crude's readers")
+ 
+ // parseS3URI splits s3://bucket/key into (bucket, key).
+ func parseS3URI(uri string) (bucket, key string) {
+@@ -208,45 +46,8 @@ func listS3(uri string) ([]S3Object, error) {
+ }
+ 
+ // ListS3ObjectsContext lists objects under a prefix for a caller-controlled read.
+-func ListS3ObjectsContext(ctx context.Context, uri string) ([]S3Object, error) {
+-	bucket, prefix := parseS3URI(uri)
+-	cl, err := s3Client(ctx, bucket)
+-	if err != nil {
+-		return nil, err
+-	}
+-	if prefix != "" {
+-		prefix = strings.TrimSuffix(prefix, "/") + "/"
+-	}
+-	var out []S3Object
+-	pages := s3.NewListObjectsV2Paginator(cl, &s3.ListObjectsV2Input{
+-		Bucket: new(bucket), Prefix: new(prefix), EncodingType: types.EncodingTypeUrl,
+-	})
+-	for pages.HasMorePages() {
+-		page, err := pages.NextPage(ctx)
+-		if err != nil {
+-			return nil, err
+-		}
+-		if aws.ToBool(page.IsTruncated) && aws.ToString(page.NextContinuationToken) == "" {
+-			return nil, errors.New("truncated S3 listing has no continuation token")
+-		}
+-		for _, o := range page.Contents {
+-			key := aws.ToString(o.Key)
+-			if page.EncodingType == types.EncodingTypeUrl {
+-				key, err = url.QueryUnescape(key)
+-				if err != nil {
+-					return nil, err
+-				}
+-			}
+-			uri := "s3://" + bucket + "/" + key
+-			out = append(out, S3Object{
+-				URI:          uri,
+-				Size:         aws.ToInt64(o.Size),
+-				LastModified: aws.ToTime(o.LastModified).Truncate(time.Millisecond),
+-				Fingerprint:  s3ObjectFingerprint(uri, &s3.HeadObjectOutput{ETag: o.ETag}),
+-			})
+-		}
+-	}
+-	return out, nil
++func ListS3ObjectsContext(context.Context, string) ([]S3Object, error) {
++	return nil, errNoObjectStore
+ }
+ 
+ // FetchS3Object opens one s3://bucket/key object for streaming reads. The
+@@ -261,19 +62,8 @@ func fetchS3ObjectDefault(uri string) (io.ReadCloser, error) {
+ }
+ 
+ // FetchS3ObjectContext opens one object with a caller-controlled context.
+-func FetchS3ObjectContext(ctx context.Context, uri string) (io.ReadCloser, error) {
+-	bucket, key := parseS3URI(uri)
+-	cl, err := s3Client(ctx, bucket)
+-	if err != nil {
+-		return nil, err
+-	}
+-	obj, err := cl.GetObject(ctx, &s3.GetObjectInput{
+-		Bucket: new(bucket), Key: new(key),
+-	})
+-	if err != nil {
+-		return nil, err
+-	}
+-	return obj.Body, nil
++func FetchS3ObjectContext(context.Context, string) (io.ReadCloser, error) {
++	return nil, errNoObjectStore
+ }
+ 
+ // StatS3Object returns durable object metadata for an s3:// URI.
+@@ -281,24 +71,8 @@ func StatS3Object(uri string) (S3Object, error) {
+ 	return statS3Object(uri)
+ }
+ 
+-func statS3ObjectDefault(uri string) (S3Object, error) {
+-	bucket, key := parseS3URI(uri)
+-	cl, err := s3Client(context.Background(), bucket)
+-	if err != nil {
+-		return S3Object{}, err
+-	}
+-	info, err := cl.HeadObject(context.Background(), &s3.HeadObjectInput{
+-		Bucket: new(bucket), Key: new(key),
+-	})
+-	if err != nil {
+-		return S3Object{}, err
+-	}
+-	return S3Object{
+-		URI:          uri,
+-		Size:         aws.ToInt64(info.ContentLength),
+-		LastModified: aws.ToTime(info.LastModified),
+-		Fingerprint:  s3ObjectFingerprint(uri, info),
+-	}, nil
++func statS3ObjectDefault(string) (S3Object, error) {
++	return S3Object{}, errNoObjectStore
+ }
+ 
+ func s3RelativePath(root, uri string) (string, bool) {
+@@ -349,34 +123,6 @@ func foldS3ObjectMetadata(obj, extra S3Object) S3Object {
+ 	return obj
+ }
+ 
+-func s3ObjectFingerprint(uri string, info *s3.HeadObjectOutput) string {
+-	parts := []string{
+-		"etag=" + strings.Trim(aws.ToString(info.ETag), `"`),
+-		"version=" + aws.ToString(info.VersionId),
+-		"crc32=" + aws.ToString(info.ChecksumCRC32),
+-		"crc32c=" + aws.ToString(info.ChecksumCRC32C),
+-		"sha1=" + aws.ToString(info.ChecksumSHA1),
+-		"sha256=" + aws.ToString(info.ChecksumSHA256),
+-		"crc64nvme=" + aws.ToString(info.ChecksumCRC64NVME),
+-		"md5=" + aws.ToString(info.ChecksumMD5),
+-		"sha512=" + aws.ToString(info.ChecksumSHA512),
+-		"xxhash64=" + aws.ToString(info.ChecksumXXHASH64),
+-		"xxhash3=" + aws.ToString(info.ChecksumXXHASH3),
+-		"xxhash128=" + aws.ToString(info.ChecksumXXHASH128),
+-	}
+-	nonEmpty := parts[:0]
+-	for _, part := range parts {
+-		if !strings.HasSuffix(part, "=") {
+-			nonEmpty = append(nonEmpty, part)
+-		}
+-	}
+-	if len(nonEmpty) == 0 {
+-		return ""
+-	}
+-	sort.Strings(nonEmpty)
+-	return combineS3Fingerprints(uri + "\x00" + strings.Join(nonEmpty, "\x00"))
+-}
+-
+ func combineS3Fingerprints(values ...string) string {
+ 	const prefix = "s3-meta:"
+ 	const sep = "\x1e"
+diff --git a/parser/sqlite_title_store.go b/parser/sqlite_title_store.go
+index c01eb0c5e..dd79c9524 100644
+--- a/parser/sqlite_title_store.go
++++ b/parser/sqlite_title_store.go
+@@ -5,7 +5,6 @@ import (
+ 	"database/sql"
+ 	"errors"
+ 	"io/fs"
+-	"log"
+ 	"os"
+ 	"strings"
+ 	"sync"
+@@ -104,7 +103,7 @@ func readSQLiteTitles(
+ 	}
+ 	if missing := missingTitleSchema(table, idColumn, exists, hasID, hasTitle); missing != "" {
+ 		if stateChanged {
+-			log.Printf("Warning: title database %s is missing %s", path, missing)
++			logPrintf("Warning: title database %s is missing %s", path, missing)
+ 		}
+ 		return nil, nil
+ 	}
+diff --git a/parser/timestamp.go b/parser/timestamp.go
+index b219da111..0e9980c1b 100644
+--- a/parser/timestamp.go
++++ b/parser/timestamp.go
+@@ -1,7 +1,6 @@
+ package parser
+ 
+ import (
+-	"log"
+ 	"time"
+ 
+ 	"go.kenn.io/agentsview/internal/stringutil"
+@@ -39,7 +38,7 @@ func logParseError(ts string) {
+ 	if len(ts) > maxLen {
+ 		ts = stringutil.SafeTruncate(ts, maxLen) + "..."
+ 	}
+-	log.Printf(
++	logPrintf(
+ 		"unparseable timestamp %q: no matching layout", ts,
+ 	)
+ }
+diff --git a/parser/types.go b/parser/types.go
+index 7aa7e0f40..4a79afec2 100644
+--- a/parser/types.go
++++ b/parser/types.go
+@@ -1756,6 +1756,13 @@ type ParsedSession struct {
+ 	// UserMessageCount even when they intentionally emit no transcript rows.
+ 	CountsAuthoritative bool
+ 
++	// Gaps say, in plain words, what the source does not hold in full,
++	// such as a saved complete output that is gone. (Crude)
++	Gaps []string `json:",omitempty"`
++	// SourceRecords are the source records of the session that no message
++	// holds, unchanged, such as settings and notices. (Crude)
++	SourceRecords []string `json:",omitempty"`
++
+ 	// aggregateTokenPresenceKnown marks session aggregate token
+ 	// coverage as parser-owned and authoritative.
+ 	aggregateTokenPresenceKnown bool
+@@ -1779,12 +1786,22 @@ type ParsedToolCall struct {
+ 	SkillName         string // skill name when ToolName is "Skill"
+ 	SubagentSessionID string // linked subagent session file (e.g. "agent-{task_id}")
+ 	ResultEvents      []ParsedToolResultEvent
++	// Diffs are the file changes of the call, whole, when the source
++	// records them. (Crude)
++	Diffs []ParsedDiff `json:",omitempty"`
+ 	// Rendering is the exact text, if any, the parser inlined into the
+ 	// message content for this call. Storage policies that drop tool inputs
+ 	// replace it verbatim, so it must match the content byte for byte.
+ 	Rendering string
+ }
+ 
++// ParsedDiff is a change to one file. Old is nil for a new file. (Crude)
++type ParsedDiff struct {
++	Path string
++	Old  *string
++	New  string
++}
++
+ // ParsedToolCallPosition identifies one emitted tool-call occurrence by its
+ // stable normalized message ordinal and call index.
+ type ParsedToolCallPosition struct {
+@@ -1830,6 +1847,9 @@ type ParsedToolResult struct {
+ 	// ContentRaw, which is then empty, so the text is never escaped into JSON
+ 	// and decoded back out. An empty result always uses ContentRaw.
+ 	ContentText string
++	// Shown is the text that the agent gave the model, when the content
++	// above is a complete output that the agent saved apart. (Crude)
++	Shown string `json:",omitempty"`
+ 	// PersistedOutputUnresolved is set, transiently and parse-time only, when
+ 	// this block genuinely referenced a Claude or iCodeMate
+ 	// persistedOutputPath side file that failed to resolve. It is never
+@@ -1863,7 +1883,12 @@ type ParsedToolResultEvent struct {
+ 	Source            string
+ 	Status            string
+ 	Content           string
+-	Timestamp         time.Time
++	// Shown is the text that the agent gave the model, when Content is a
++	// complete output that the agent saved apart. (Crude)
++	Shown string `json:",omitempty"`
++	// SourceRecord is the source record of the result, unchanged. (Crude)
++	SourceRecord string `json:",omitempty"`
++	Timestamp    time.Time
+ }
+ 
+ // ParsedMessage holds a single extracted message.
+@@ -1942,6 +1967,14 @@ type ParsedMessage struct {
+ 	// tokenPresenceKnown marks per-message token coverage as
+ 	// parser-owned and authoritative.
+ 	tokenPresenceKnown bool
++
++	// SourceRecords are the source records that the message was read from,
++	// unchanged: JSON lines or database rows. They keep what the fields
++	// above leave out, such as attachments and unknown fields. (Crude)
++	SourceRecords []string `json:",omitempty"`
++	// ModelProvider is the provider of the model as the source names it,
++	// such as "openai", when it records one. (Crude)
++	ModelProvider string `json:",omitempty"`
+ }
+ 
+ // ParsedCaptureCoverage summarizes live token capture for one session:

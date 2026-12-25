@@ -394,6 +394,21 @@ func ProtocolList() []Protocol {
 	return out
 }
 
+// ModelAPIProtocols returns the registered protocols that send HTTP model
+// requests, ordered by ID. It leaves out the Agent Client Protocol, whose
+// accounts are agent programs that own their own model calls, and MCP
+// clients, which call Crude's tools from outside.
+func ModelAPIProtocols() []Protocol {
+	all := ProtocolList()
+	out := all[:0]
+	for _, p := range all {
+		if id := p.Info().ID; id != AgentProtocolID && id != DrivenProtocolID {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // canonicalProtocolID maps legacy aliases and casing to registry IDs.
 func canonicalProtocolID(id string) (string, bool) {
 	aliases := map[string]string{

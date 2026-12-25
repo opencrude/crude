@@ -338,6 +338,12 @@ func (m *App) openTerminalWindow(id string, screen *shellterm.Screen) {
 	if m.overlayHost == nil || screen == nil {
 		return
 	}
+	// A floating terminal takes the keyboard. An open context menu belongs
+	// to the earlier focus, so close it first; otherwise the menu stays on
+	// screen and Escape reaches the terminal instead of the menu.
+	if m.overlayHost.IsOpen(ui.OverlayContextMenu) {
+		m.closeContextMenu()
+	}
 	oid := ui.TerminalOverlayID(id)
 	if m.overlayHost.IsOpen(oid) {
 		if fw := m.overlayHost.Window(oid); fw != nil && m.windowManager != nil {

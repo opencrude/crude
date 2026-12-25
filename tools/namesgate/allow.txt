@@ -92,3 +92,4 @@ app/internal/webpage/webpage.go	.js	Content type of an embedded browser page fil
 app/internal/webpage/webpage.go	.json	Content type of an embedded browser page file the endpoint serves, not language detection.
 app/internal/webpage/webpage.go	.svg	Content type of an embedded browser page file the endpoint serves, not language detection.
 app/internal/webpage/webpage.go	.webmanifest	Content type of an embedded browser page file the endpoint serves, not language detection.
+agent/harness/runner.go	.md	Crude's own file of a conversation that an agent did not see, not a language mapping.

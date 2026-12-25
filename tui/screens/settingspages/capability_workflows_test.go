@@ -1023,3 +1023,21 @@ func TestBuiltinWebConnectionEditsWriteOnlyProviderKeys(t *testing.T) {
 		t.Fatalf("key update action=%+v", action)
 	}
 }
+
+// The core resolves a skill's folder, perhaps on another system, so the
+// separator follows what the person typed.
+func TestSkillFolderKeepsTheTypedSeparator(t *testing.T) {
+	for _, c := range []struct{ folder, want string }{
+		{"skills", "skills/guide"},
+		{"skills/", "skills/guide"},
+		{"skills/guide", "skills/guide"},
+		{`C:\work\skills`, `C:\work\skills\guide`},
+		{`C:\work\guide\`, `C:\work\guide`},
+		{"/", "/guide"},
+		{"", "guide"},
+	} {
+		if got := skillFolder(c.folder, "guide"); got != c.want {
+			t.Errorf("skillFolder(%q) = %q, want %q", c.folder, got, c.want)
+		}
+	}
+}

@@ -623,6 +623,11 @@ stop on each move accounted for 122 MB in a 100-step allocation profile.
 Reusing independent layouts and looking up the nearby rows took 26–28 µs
 and 333–358 B per movement and paint in two 60,000-step Linux runs with
 two Go processors. The fixed sample amortizes background syntax work.
+Since 2026-12-21 both list benchmarks finish and apply the background syntax
+parse before the timed loop. Its allocations had landed in some runs and not
+others, and pushed the motion count past its ceiling by one. Ten Linux runs
+with two Go processors then gave 154 B and 3 allocations per motion step,
+and 4.1 KB and 11 allocations per vertical step, the same in every run.
 On 2026-12-22, a Linux allocation profile found three key-string conversions
 per motion. Sharing the decoded key dropped three 60,000-step samples from
 6–7 allocations per step to 4–5 with the same background syntax work. The

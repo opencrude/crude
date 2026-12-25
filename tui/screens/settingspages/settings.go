@@ -305,6 +305,10 @@ type accountEdit struct {
 	draft            provider.Account
 	seedID           string
 	isNew            bool
+	// drivenKey is a new access key of an MCP client account. The person
+	// sees it in the MCP address until the account is saved; Crude then
+	// keeps it hidden like any other key.
+	drivenKey string
 }
 
 // accountCheck is the last connection check of an account draft.
@@ -843,6 +847,7 @@ func (m *Model) beginAccountEdit(create bool, providerID string) error {
 		edit.seedID = providerID
 		edit.suggestedLabel = m.suggestAccountName(seed.Name)
 		edit.draft.Label = edit.suggestedLabel
+		edit.newDrivenKey()
 	} else {
 		a, ok := m.accounts[m.accountID]
 		if !ok {
@@ -880,6 +885,8 @@ func (m *Model) beginAccountClone() error {
 			Connection: provider.CloneTemplate(source.Connection),
 		},
 	}
+	// A copy of an MCP client account gets its own access key.
+	m.accountEditor.newDrivenKey()
 	m.accountError = ""
 	m.resetPlanUsage()
 	m.rebuildAccountsForm()

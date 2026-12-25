@@ -1,0 +1,81 @@
+{
+  "sources": [
+    {
+      "id": "claude-code",
+      "agents": ["claude-acp"],
+      "name": "Claude Code",
+      "readers": [
+        {"reader": "claude", "roots": {"all": ["$CLAUDE_CONFIG_DIR/projects", "~/.claude/projects"]}}
+      ],
+      "maps": ["messages", "timestamps", "models", "tool calls and complete results", "images", "usage", "workspace", "subagent sessions"]
+    },
+    {
+      "id": "codex",
+      "agents": ["codex-acp"],
+      "name": "Codex",
+      "readers": [
+        {"reader": "codex", "roots": {"all": ["$CODEX_HOME/sessions", "$CODEX_HOME/archived_sessions", "~/.codex/sessions", "~/.codex/archived_sessions"]}}
+      ],
+      "maps": ["messages", "timestamps", "models", "provider", "tool calls and complete command output", "images", "reasoning summaries", "usage", "workspace", "subagent sessions"]
+    },
+    {
+      "id": "cursor",
+      "agents": ["cursor"],
+      "name": "Cursor",
+      "readers": [
+        {"reader": "cursor-ide", "store": "state.vscdb", "roots": {
+          "linux": ["$XDG_CONFIG_HOME/Cursor/User/globalStorage", "~/.config/Cursor/User/globalStorage"],
+          "darwin": ["~/Library/Application Support/Cursor/User/globalStorage"],
+          "windows": ["$APPDATA/Cursor/User/globalStorage"]
+        }},
+        {"reader": "cursor", "roots": {"all": ["~/.cursor/projects"]}}
+      ],
+      "maps": ["messages", "timestamps", "models", "tool calls and results", "thinking", "usage", "workspace"]
+    },
+    {
+      "id": "gemini-cli",
+      "agents": ["gemini"],
+      "name": "Gemini CLI",
+      "readers": [
+        {"reader": "gemini", "roots": {"all": ["$GEMINI_CLI_HOME/.gemini", "~/.gemini"]}}
+      ],
+      "maps": ["messages", "timestamps", "models", "tool calls and complete results", "usage", "workspace"]
+    },
+    {
+      "id": "opencode",
+      "agents": ["opencode"],
+      "name": "OpenCode",
+      "readers": [
+        {"reader": "opencode", "store": "opencode.db", "sidecars": ["tool-output"], "roots": {"all": ["$XDG_DATA_HOME/opencode", "~/.local/share/opencode"]}}
+      ],
+      "maps": ["messages", "timestamps", "models", "provider", "tool calls and complete results", "file changes", "attachments", "reasoning", "usage", "cost", "workspace", "subagent sessions"]
+    },
+    {
+      "id": "kimi",
+      "agents": ["kimi-code"],
+      "name": "Kimi Code",
+      "readers": [
+        {"reader": "kimi", "roots": {"all": ["$KIMI_CODE_HOME/sessions", "~/.kimi-code/sessions", "~/.kimi/sessions"]}}
+      ],
+      "maps": ["messages", "timestamps", "models", "provider", "tool calls and complete command output", "usage", "workspace"]
+    },
+    {
+      "id": "droid",
+      "agents": ["factory-droid"],
+      "name": "Droid",
+      "readers": [
+        {"reader": "factory", "roots": {"all": ["~/.factory/sessions"]}}
+      ],
+      "maps": ["messages", "timestamps", "models", "provider", "tool calls and results", "workspace", "subagent sessions"]
+    },
+    {
+      "id": "pi",
+      "agents": ["pi-acp"],
+      "name": "Pi",
+      "readers": [
+        {"reader": "pi", "roots": {"all": ["$PI_CODING_AGENT_DIR/sessions", "~/.pi/agent/sessions"]}}
+      ],
+      "maps": ["messages", "timestamps", "models", "provider", "tool calls and complete results", "images", "thinking", "usage", "cost", "workspace"]
+    }
+  ]
+}

@@ -1252,7 +1252,7 @@ func IsPiSessionFile(path string) bool {
 	}
 	defer f.Close()
 	s := bufio.NewScanner(f)
-	s.Buffer(make([]byte, 0, 64*1024), 64*1024*1024) // up to 64 MiB, matches parser.maxLineSize
+	s.Buffer(make([]byte, 0, 64*1024), maxLineSize) // matches parser.maxLineSize (Crude)
 	for s.Scan() {
 		line := strings.TrimSpace(s.Text())
 		if line == "" {

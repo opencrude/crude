@@ -182,7 +182,16 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 				return rpccall.Fault(request, coreprotocol.FaultFileNotFound, "The file no longer exists.")
 			}
 			if request.Method == coreprotocol.ClientFilesSplice || request.Method == coreprotocol.ClientFilesReadRange {
-				if reason := usertext.Reason(err); reason != "" {
+				reason := usertext.Reason(err)
+				if errors.Is(err, os.ErrNotExist) {
+					// Keep the reason across the connection, as a bulk read
+					// does: a missing file offers Go to File, not an error.
+					if reason == "" {
+						reason = "The file no longer exists."
+					}
+					return rpccall.Fault(request, coreprotocol.FaultFileNotFound, reason)
+				}
+				if reason != "" {
 					return rpccall.Fault(request, coreprotocol.FaultOpenFile, reason)
 				}
 			}

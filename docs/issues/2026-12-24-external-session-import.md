@@ -1,7 +1,8 @@
 # Import external agent sessions into Crude
 
 > Status: ACTIVE HANDOFF — [stable v1, Gate 3](../plans/stable-v1.md#gate-3-history-import).
-> The readers are vendored. The product does not yet import external sessions.
+> [PR #20](https://github.com/opencrude/crude/pull/20) builds the workflow on
+> these readers. [Progress](#progress) records what is done and what is open.
 
 ## Assignment
 
@@ -110,3 +111,25 @@ are not the acceptance target.
   [Gate 1](../plans/stable-v1.md#gate-1-smooth-on-a-weak-machine).
   Attach measurements, captures and a per-source pass/gap table to the
   handoff. Update the release evidence and current references before closing.
+
+## Progress
+
+[PR #20](https://github.com/opencrude/crude/pull/20) implements the workflow on
+the AgentsView readers, as one import path. Reading over ACP is kept as a
+second way, for agents whose files Crude cannot read: it starts the agent
+program, and it is never a fallback of the file import. The readers' changes
+are one reviewed patch, `scripts/agentsview/crude.patch`, and the extractor
+rebuilds `third_party/agentsview` from upstream byte for byte.
+
+| Acceptance item | State | Evidence in PR #20 |
+| --- | --- | --- |
+| Real fixtures from all eight providers | Seven real; Cursor open | `agent/sessionimport/testdata` (producer versions and steps in its README). The Cursor fixture follows Cursor's database layout; Cursor needs a Cursor sign-in. |
+| Saved and reopened data match the source, source gone | Done | `TestEveryFixtureImports` deletes the fixture before it reopens the import and compares tool output and images byte for byte; `TestImportedHistoryKeepsItsSourceWhole` compares the saved record's digest. |
+| Review regressions on the readers | Done | `TestReviewCasesHoldOnTheReaders` (distinct ids, chunks of one message, a PNG, a 64 KiB result with a unique tail, metadata beside text), `TestOpenCodeToolPartsAreKeptWhole` (v1 part document), `TestOpenCode2RowsAreRead` (v2). |
+| No content limits | Done | `TestPagesCoverEverySessionOnceWithoutALimit` (2,500 sessions), `TestACursorTranscriptAbove10MiBIsReadWhole`, `TestAClaudeSavedOutputAbove16MiBIsReadWhole`, `TestALargeSessionIsReadWhole` (a 24 MiB record among 20,000). The patch removes the 64 MiB record, 16 MiB saved output and 10 MiB Cursor limits at the reader boundary. |
+| Source unchanged; writer, corruption, unknown format | Done | Checksums before and after in the fixture and catalog tests; `TestARunningAgentsDatabaseIsReadFromACopy`, `TestADamagedDatabaseIsAProblemNotAnEmptyList`, `TestDamagedRecordsAreReportedAndTheRestIsRead`, `TestAnUnknownFormatIsReported`, `FuzzReadersLeaveTheSourceAlone`. |
+| Concurrent imports, interrupted save, retry | Done | `TestConcurrentImportsMakeOneSession`, `TestAnInterruptedImportIsFinishedOnRetry`, `TestAChangedOrCancelledImportLeavesNothing`, `TestARepeatedImportMakesNoSecondSession`. |
+| Search, open, inspect, continue with another model | Done in tests; capture open | Imported sessions are listed with native sessions and searched by source; `TestHistoryImportBrowserPreviewsThenImports`. The keyboard, mouse and touch capture on desktop and phone is open. |
+| Focused, race, fuzz and repository checks | Done | Race and fuzz runs of `agent/sessionimport` (`FuzzRecordMedia`, `FuzzReadersLeaveTheSourceAlone`) and the repository suites in CI. |
+| Gate 1 measurements | Open | Dense-session memory, cancellation and input-to-paint are not measured yet. |
+

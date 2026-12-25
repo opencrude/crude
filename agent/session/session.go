@@ -247,6 +247,7 @@ type Session struct {
 	historyMutation      func(context.Context, localhistory.AgentMutation) error
 	workingSet           func(string) *insight.WorkingSetEvidence
 	workingTree          func(context.Context, string) *insight.WorkingTreeEvidence
+	openDocument         func(string) (string, bool)
 	historyWg            sync.WaitGroup
 	historyFinalizers    atomic.Int32
 	archivePrime         archivePrime
@@ -547,6 +548,7 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 
 	keepTempDir = true
 	resourcesTransferred = true
+	registerDriven(sess)
 	return sess, nil
 }
 
@@ -620,6 +622,7 @@ func (s *Session) closeReserved(release func()) error {
 }
 
 func (s *Session) finishClose() {
+	unregisterDriven(s)
 	// Closing rejects new settings work before joining operations already admitted.
 	// Publish the closing log only after their final settings logs have completed;
 	// do not hold mu (or the lifetime fence) during the remaining shutdown.
