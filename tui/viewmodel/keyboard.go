@@ -112,6 +112,7 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// key ownership keeps the explicit passthrough exceptions below.
 	if m.actionRegistry != nil {
 		if match := m.actionRegistry.MatchGlobal(msg); match != nil {
+			m.logAction("key", string(match.ID))
 			// The window retains page tabs for their drafts, not as shell navigation
 			// targets. Do not let a global shortcut focus a pane behind the modal.
 			if m.settingsWindowActive() && m.focusedPopup() == nil {
@@ -1240,7 +1241,8 @@ func (m *App) startRenameCmd() tea.Cmd {
 			return nil
 		}
 	}
-	m.openEditorTextPrompt(ui.TextPromptRename, "Rename symbol", "Enter a new name to preview the changes.", "", func(value string) error {
+	anchor := m.editorPopoverAnchor(m.EditorState.Editor, textPromptWidth, textPromptHeight)
+	m.openEditorTextPrompt(anchor, ui.TextPromptRename, "Rename symbol", "Enter a new name to preview the changes.", "", func(value string) error {
 		if value == "" {
 			return fmt.Errorf("name cannot be empty")
 		}

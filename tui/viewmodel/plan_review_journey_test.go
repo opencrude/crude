@@ -102,10 +102,22 @@ func TestPlanReviewConnectedJourney(t *testing.T) {
 			target = i
 		}
 	}
+	// The core has not confirmed the last edit yet, as on a slow link.
+	end := strings.Split(ed.Value(), "\n")
+	ed.SetCursorPosition(target+1, len(end[target+1]))
+	_, confirm := app.Update(tea.KeyPressMsg{Code: '.', Text: "."})
+	if _, current := ed.CurrentInsightSource(); current {
+		t.Fatal("the edit did not wait for the core")
+	}
 	ed.SetSelection(target, 2, target, len("- Implement and test addition"))
 	pressKeys(t, app, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl | tea.ModAlt})
 	if app.TextPrompt == nil {
 		t.Fatal("Ctrl+Alt+C did not ask for a comment")
+	}
+	runAppCommand(t, app, confirm)
+	app.paintShellFrame()
+	if app.TextPrompt == nil {
+		t.Fatal("the core confirmed the edit and the comment closed")
 	}
 	for _, r := range "Handle integer overflow." {
 		pressKeys(t, app, tea.KeyPressMsg{Code: r, Text: string(r)})
