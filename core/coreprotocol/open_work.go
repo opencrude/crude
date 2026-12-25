@@ -9,6 +9,9 @@ const (
 	ReportOpenWork = "workspace.open-work.report"
 )
 
+// FaultOpenWork means that the core could not read or save the record.
+const FaultOpenWork = "open_work_failed"
+
 // OpenWorkRequest asks what a new window opens.
 type OpenWorkRequest struct{}
 

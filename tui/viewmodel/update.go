@@ -1881,7 +1881,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			m.savedViews.saving = false
 			if msg.err != nil {
 				m.savedViews.failedVersion = msg.version
-				if errors.Is(msg.err, viewstate.ErrNotReported) && !coreAnswered(msg.err) {
+				if errors.Is(msg.err, viewstate.ErrNotReported) && !openWorkRefused(msg.err) {
 					m.savedViews.unreported = true
 					break
 				}

@@ -32,7 +32,7 @@ type filePlace struct {
 	Folds       *editor.FoldMemory   `json:"folds,omitempty"`
 }
 
-// sharedLayout is the layout of the window that was used last.
+// sharedLayout is how a window arranges what is open.
 type sharedLayout struct {
 	Panes         []sharedPane `json:"panes,omitempty"`
 	Tree          *PaneNode    `json:"tree,omitempty"`
@@ -61,9 +61,11 @@ type Work struct {
 	window   string
 }
 
-// Restore builds the view of a new window. own is what this terminal
-// remembers for itself, such as its sidebar; what is open comes from the
-// record, so a file that somebody closed later stays closed.
+// Restore builds the view of a new window. What is open comes from the record,
+// so a file that somebody closed later stays closed. own is how this terminal
+// arranged and selected it before, so several windows that restart together, or
+// a phone that loads its page again, each come back to their own place. A
+// terminal without its own memory looks like the window that was used last.
 func Restore(own Memory, record openwork.Record) (Memory, Work) {
 	work := Work{expected: map[string]bool{}, files: map[string]string{}, agents: map[string]string{}}
 	if record.Last == 0 {
@@ -96,8 +98,8 @@ func Restore(own Memory, record openwork.Record) (Memory, Work) {
 		}
 	}
 
-	var layout sharedLayout
-	if json.Unmarshal([]byte(record.Layout), &layout) != nil {
+	layout := layoutOf(own)
+	if own.Version != Format && json.Unmarshal([]byte(record.Layout), &layout) != nil {
 		layout = sharedLayout{}
 	}
 	view.SelectedAgent, view.AgentShown = "", false
@@ -122,10 +124,21 @@ func Restore(own Memory, record openwork.Record) (Memory, Work) {
 	return view, work
 }
 
+func layoutOf(view Memory) sharedLayout {
+	layout := sharedLayout{Tree: view.PaneLayout, ActivePane: view.ActivePane, SelectedAgent: view.SelectedAgent, AgentShown: view.AgentShown}
+	for _, pane := range view.Panes {
+		layout.Panes = append(layout.Panes, sharedPane{Files: pane.Files, Active: pane.Active})
+	}
+	return layout
+}
+
 func restorePanes(view *Memory, layout sharedLayout, files map[string]openwork.Entry) {
 	view.Panes, view.PaneLayout, view.ActivePane = nil, nil, 0
 	placed := map[string]bool{}
 	panes := make([]Pane, len(layout.Panes))
+	// chosen has the panes that showed a file. Another pane showed a chat or
+	// the home, and a file does not take that place.
+	chosen := make([]bool, len(layout.Panes))
 	for i, saved := range layout.Panes {
 		for _, path := range saved.Files {
 			if _, open := files[path]; !open || slices.Contains(panes[i].Files, path) || len(panes[i].Files) == MaxFilesPerPane {
@@ -134,13 +147,14 @@ func restorePanes(view *Memory, layout sharedLayout, files map[string]openwork.E
 			panes[i].Files = append(panes[i].Files, path)
 			placed[path] = true
 		}
+		chosen[i] = saved.Active != ""
 		if panes[i].Active = saved.Active; !slices.Contains(panes[i].Files, saved.Active) {
 			panes[i].Active = ""
 		}
 	}
 	tree, active := layout.Tree, layout.ActivePane
 	if len(panes) == 0 || tree == nil || active < 0 || active >= len(panes) {
-		panes, tree, active = []Pane{{}}, &PaneNode{}, 0
+		panes, tree, active, chosen = []Pane{{}}, &PaneNode{}, 0, []bool{!layout.AgentShown}
 		clear(placed)
 	}
 	// Files that another window opened come last, behind what this layout shows.
@@ -158,6 +172,7 @@ func restorePanes(view *Memory, layout sharedLayout, files map[string]openwork.E
 	for i := range panes {
 		if i < len(layout.Panes) && len(layout.Panes[i].Files) > 0 && len(panes[i].Files) == 0 && len(panes) > 1 {
 			panes, tree, active = dropPane(panes, tree, active, i)
+			chosen = slices.Delete(chosen, i, i+1)
 			break
 		}
 	}
@@ -165,7 +180,7 @@ func restorePanes(view *Memory, layout sharedLayout, files map[string]openwork.E
 	for i := range panes {
 		pane := &panes[i]
 		any = any || len(pane.Files) > 0
-		if pane.Active == "" && len(pane.Files) > 0 {
+		if pane.Active == "" && len(pane.Files) > 0 && chosen[i] {
 			pane.Active = pane.Files[len(pane.Files)-1]
 		}
 		for _, path := range pane.Files {
@@ -251,9 +266,8 @@ func (w Work) Report(view Memory, shown Shown) (openwork.Change, Work) {
 	change := openwork.Change{Open: make(map[string]string), Place: make(map[string]string), Agents: make(map[string]string)}
 
 	places := make(map[string]string)
-	layout := sharedLayout{Tree: view.PaneLayout, ActivePane: view.ActivePane, SelectedAgent: view.SelectedAgent, AgentShown: view.AgentShown}
+	layout := layoutOf(view)
 	for _, pane := range view.Panes {
-		layout.Panes = append(layout.Panes, sharedPane{Files: pane.Files, Active: pane.Active})
 		for _, path := range pane.Files {
 			places[path] = placeOf(pane, path)
 		}

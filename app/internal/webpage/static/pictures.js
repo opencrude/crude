@@ -25,8 +25,11 @@ function pictureLine(term, cells, marks, y) {
       continue;
     }
     const glyph = wasmTerm.getGrapheme(y, x, true) || [];
-    const high = marks.get(glyph[3]) || 0;
-    const id = (high << 24 | cell.fg_r << 16 | cell.fg_g << 8 | cell.fg_b) >>> 0;
+    const low = cell.fg_r << 16 | cell.fg_g << 8 | cell.fg_b;
+    // A bare Kitty continuation inherits the high byte too. At the right
+    // margin Ghostty can attach the final marks to the previous cell.
+    const high = glyph.length < 2 && run && (run.id & 0xffffff) === low ? run.id >>> 24 : marks.get(glyph[3]) || 0;
+    const id = (high << 24 | low) >>> 0;
     const bg = cell.bg_r << 16 | cell.bg_g << 8 | cell.bg_b;
     const row = marks.get(glyph[1]) ?? (run?.id === id ? run.row : 0);
     const col = marks.get(glyph[2]) ?? (run?.id === id && run.row === row ? run.col + run.w : 0);
@@ -151,27 +154,37 @@ export function paintPictures(layer, cells, cw, ch, marks, dirty) {
   const parts = blocks(term, cells, marks, lines, dirty);
   const positions = new Map();
   const fresh = [];
-  let kept = false;
+  const kept = [];
+  let split = false;
   for (const part of parts) {
     resolve(layer, part);
     const key = part.y * term.cols + part.x;
     const old = reuse && last.positions.get(key);
-    const waits = old && old.bitmap && old.w === part.w && old.h === part.h && !(part.bitmap && part.placement);
-    positions.set(key, waits ? old : part);
-    if (waits || old && old.w === part.w && old.h === part.h && old.row === part.row && old.col === part.col &&
-      old.id === part.id && old.bg === part.bg && old.bitmap === part.bitmap && old.placement === part.placement) {
-      if (!kept) {
-        kept = true;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, 0, width, height);
-      }
-      ctx.rect(part.x * cw, part.y * ch, part.w * cw, part.h * ch);
+    const sameBox = old && old.w === part.w && old.h === part.h;
+    const waits = reuse && last.positions.size && !(part.bitmap && part.placement);
+    positions.set(key, part);
+    if (waits && !sameBox) split = true;
+    if (waits || sameBox && old.row === part.row && old.col === part.col && old.id === part.id &&
+      old.bg === part.bg && old.bitmap === part.bitmap && old.placement === part.placement) {
+      kept.push(part);
     } else fresh.push(part);
   }
-  if (kept) ctx.clip('evenodd');
-  ctx.clearRect(0, 0, width, height);
-  if (kept) ctx.restore();
+  // The terminal can replace a picture a few rows at a time. When the
+  // rectangles split or rejoin, keep the intersection of old pictures and
+  // waiting cells, never icons or text that used to be beside a picture.
+  if (split) clearOutside(ctx, width, height, cw, ch, last.positions.values());
+  if (kept.length) clearOutside(ctx, width, height, cw, ch, kept);
+  else ctx.clearRect(0, 0, width, height);
   for (const part of fresh) draw(ctx, part, images.get(part.id), cw, ch);
   layer.pictures = { positions, width, height, cw, ch, lines, cover, buffer: term.wasmTerm };
+}
+
+function clearOutside(ctx, width, height, cw, ch, parts) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, width, height);
+  for (const part of parts) ctx.rect(part.x * cw, part.y * ch, part.w * cw, part.h * ch);
+  ctx.clip('evenodd');
+  ctx.clearRect(0, 0, width, height);
+  ctx.restore();
 }

@@ -186,7 +186,8 @@ func (m *App) restoreViewPanes(memory viewstate.Memory) {
 			continue
 		}
 		activePath := pane.Active
-		restoreForeground := restored[i] == active && m.workspaces.resourceArrival == nil
+		// A pane without a selected file showed a chat or the home.
+		restoreForeground := restored[i] == active && activePath != "" && m.workspaces.resourceArrival == nil
 		for _, page := range memory.Settings {
 			if page.Placement == "tab" && page.Pane == i && page.Selected {
 				restoreForeground = false

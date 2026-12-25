@@ -32,7 +32,7 @@ func sessionClearFault(request coreprotocol.Request, err error) coreprotocol.Res
 }
 
 func (a *actor) prepareClear(input coreprotocol.SessionClearRequest, apply bool, caller coreprotocol.Owner) (func(context.Context) (coreprotocol.SessionClearPlan, error), func(), error) {
-	if a.clearingSession || a.lifecycle || a.historyBusy || a.settingsBusy || apply && a.inFlight != 0 {
+	if a.clearingSession || a.lifecycle || a.historyBusy || a.settingsBusy || apply && a.inFlight != a.independentJobs {
 		return nil, nil, usertext.InputError("Another workspace operation is in progress. Wait for it to finish.")
 	}
 	creator := caller.Epoch != 0 && a.creators[input.SessionID].owner == caller

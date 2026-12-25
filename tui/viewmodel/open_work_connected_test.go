@@ -138,6 +138,43 @@ func TestANewWindowOpensWhatTheLatestActionsLeftOpen(t *testing.T) {
 	p.wantFiles(p.window("tab-2"), "after two windows quit together", "a.txt", "c.txt")
 }
 
+// The core restarts with an update, and all windows open again at once.
+func TestWindowsThatRestartTogetherKeepTheirPlaces(t *testing.T) {
+	p := newOpenWorkProject(t)
+	a, b := p.file("a.txt"), p.file("b.txt")
+	left, right := p.window("left"), p.window("right")
+	chat := remoteJourneyCreate(t, p.windows[0])
+	p.open(left, a)
+	p.open(right, b)
+	p.quit(left)
+	p.quit(right)
+	left, right = p.window("left"), p.window("right")
+	p.until(func() bool { return agentTabPresent(left, chat) && agentTabPresent(right, chat) })
+	p.wantFiles(left, "left", "a.txt", "b.txt")
+	p.wantFiles(right, "right", "a.txt", "b.txt")
+	if left.EditorState.ActiveView != a || right.EditorState.ActiveView != b {
+		t.Fatalf("the windows show %s and %s", left.EditorState.ActiveView, right.EditorState.ActiveView)
+	}
+}
+
+// A phone loads its page again and again, and a terminal restarts. Both come
+// back to the chat that was on the screen, also when files are open.
+func TestAWindowReturnsToItsChatWithFilesOpen(t *testing.T) {
+	p := newOpenWorkProject(t)
+	a, b := p.file("a.txt"), p.file("b.txt")
+	phone := p.window("phone")
+	p.open(phone, a)
+	chat := remoteJourneyCreate(t, p.windows[0])
+	phone.flushViewMemory()
+	p.open(p.window("terminal"), b)
+	p.quit(phone)
+
+	back := p.window("phone")
+	p.wantFiles(back, "the phone", "a.txt", "b.txt")
+	p.until(func() bool { return back.AgentView.ActiveID() == chat })
+	assertAgentIsPaintedView(t, back, chat)
+}
+
 func TestAFileInUseOpensAgainForEverybody(t *testing.T) {
 	p := newOpenWorkProject(t)
 	a, b := p.file("a.txt"), p.file("b.txt")

@@ -732,6 +732,7 @@ type actor struct {
 	jobs            chan actorJobResult
 	inFlight        int
 	inputJobs       int // admitted SubmitInput jobs, counted in inFlight too
+	independentJobs int // admitted jobs without session data, counted in inFlight too
 	lifecycle       bool
 	settingsBusy    bool
 	settingsHolder  settingsHolder // what holds the settings lane while settingsBusy
@@ -778,6 +779,7 @@ type actorCommand struct {
 	// releaseTerminal belongs to the exact detach, even if the same
 	// connection leaves and returns while the terminal lane is busy.
 	releaseTerminal func()
+	independent     bool // the job does not use session data
 	// retire acknowledges the atomic quiescence/admission decision before the
 	// loop exits. Its worker owns full off-actor resource shutdown afterward.
 	retire func() bool
@@ -1707,10 +1709,6 @@ func (a *actor) startJob(command actorCommand) bool {
 			return true
 		}
 	}
-	if a.clearingSession {
-		command.result <- rpccall.Fault(request, "session_clear_busy", "A session is being cleared. Try again when it finishes.")
-		return true
-	}
 	clearMethod := request.Method == coreprotocol.SessionClearPreview || request.Method == coreprotocol.SessionClearApply
 	historyRestore := request.Method == coreprotocol.HistoryApply
 	if a.historyBusy && (request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || request.Method == coreprotocol.SubmitInput || request.Method == coreprotocol.SteerInput || request.Method == coreprotocol.AgentRecover || request.Method == coreprotocol.AgentCompact || request.Method == coreprotocol.AgentPlanSettle) {
@@ -1760,6 +1758,13 @@ func (a *actor) startJob(command actorCommand) bool {
 	documentSave, documentSaveKnown := a.prepareDocumentSnapshotSave(request)
 	if documentSaveKnown {
 		service, serviceKnown = documentSave, true
+	}
+	// Files, terminals and language servers do not use session data, so they
+	// go on while a session is cleared, and a clear does not wait for them.
+	command.independent = resourceKnown || filesKnown || lspKnown
+	if a.clearingSession && !command.independent {
+		command.result <- rpccall.Fault(request, "session_clear_busy", "A session is being cleared. Try again when it finishes.")
+		return true
 	}
 	if !lifecycle && !historyRestore && !clearMethod && request.Method != coreprotocol.SubmitInput && request.Method != coreprotocol.ListSessions && !serviceKnown && !ownerKnown {
 		return false
@@ -2081,6 +2086,9 @@ func (a *actor) startJob(command actorCommand) bool {
 	if input {
 		a.inputJobs++
 	}
+	if command.independent {
+		a.independentJobs++
+	}
 	settingsExclusive := settingsKnown && serializedSettings(request.Method)
 	if settingsExclusive {
 		a.holdSettings(request.Method)
@@ -2148,6 +2156,9 @@ func (a *actor) finishJob(job actorJobResult) {
 		a.inFlight--
 		if job.command.request != nil && job.command.request.Method == coreprotocol.SubmitInput {
 			a.inputJobs--
+		}
+		if job.command.independent {
+			a.independentJobs--
 		}
 	}
 	if job.settings {

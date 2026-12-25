@@ -211,3 +211,40 @@ func TestTheFirstWindowBringsItsOwnMemory(t *testing.T) {
 		t.Fatalf("%+v", next.view)
 	}
 }
+
+// Two windows restart together, for example with the core. Each comes back to
+// its own arrangement and selection, with what the project has open now.
+func TestEachTerminalReturnsToItsOwnPlace(t *testing.T) {
+	var record openwork.Record
+	left := start(record)
+	left.view.Panes = []Pane{{Files: []string{"/p/a", "/p/b"}, Active: "/p/a"}}
+	left.view.OpenedAgents, left.view.SelectedAgent, left.view.AgentShown = []string{"x", "y"}, "x", true
+	left.save(t, &record)
+	right := start(record)
+	right.view.Panes[0].Files = append(right.view.Panes[0].Files, "/p/c")
+	right.view.Panes[0].Active, right.view.SelectedAgent = "/p/c", "y"
+	right.save(t, &record)
+
+	view, work := Restore(left.view, record)
+	back := &window{view: view, work: work, opened: view.Panes[0].Files}
+	if view.Panes[0].Active != "/p/a" || view.SelectedAgent != "x" || !view.AgentShown || !slices.Equal(back.files(), []string{"/p/a", "/p/b", "/p/c"}) {
+		t.Fatalf("the left window lost its place: %+v", view)
+	}
+	// Coming back is not an action.
+	if change, _ := back.work.Report(back.view, Shown{Files: back.files(), Opened: back.opened}); len(change.Open)+len(change.Agents)+len(change.Close) != 0 {
+		t.Fatalf("a restart counted as an action: %+v", change)
+	}
+	// A chat was on the screen: no file takes its place.
+	chat := left.view
+	chat.Panes = []Pane{{Files: []string{"/p/a", "/p/b"}}}
+	if view, _ := Restore(chat, record); view.Panes[0].Active != "" || !view.AgentShown || len(view.Panes[0].Files) != 3 {
+		t.Fatalf("a file replaced the chat: %+v", view)
+	}
+	// The place is gone when somebody closed it.
+	right.view.Panes[0].Files = []string{"/p/b", "/p/c"}
+	right.view.OpenedAgents, right.view.MinimizedAgents = []string{"y"}, []string{"x"}
+	right.save(t, &record)
+	if view, _ = Restore(back.view, record); view.SelectedAgent != "" || slices.Contains(view.Panes[0].Files, "/p/a") {
+		t.Fatalf("closed work came back: %+v", view)
+	}
+}

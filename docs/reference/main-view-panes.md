@@ -1041,14 +1041,17 @@ window: Windows Terminal, for example, gives each new tab a new identity.
 - **A running window is not disturbed.** Another window's actions change what the
   next window opens, never the tabs of this one. Using a file here opens it for
   the next window again; an edit does so in the core (`UseOpenFile`).
-- **Layout.** The split tree, tab order, selected files and selected agent come
-  from the window that was used last. A pane whose last file was closed elsewhere
-  goes with it. Files that another window opened come last in the active pane.
+- **Arrangement.** Each terminal keeps its own split tree, tab order and
+  selection, so windows that restart together, or a phone that loads its page
+  again, come back to their own place. A terminal without its own memory looks
+  like the window that was used last. A pane whose last file was closed
+  elsewhere goes with it. Files that another window opened come last in the
+  active pane.
 - **Files that do not exist now** stay in the record and are left out of the
   answer. They open again when they are back, for example after a Git branch
   switch.
-- **Each terminal keeps its own** folded Agents-list rows, hidden-files toggle,
-  sidebar, rail order, list positions, panel heights and Settings pages in the
+- **Each terminal also keeps** its folded Agents-list rows, hidden-files toggle,
+  sidebar, rail order, list positions, panel heights and Settings pages, in the
   private client profile (`clientstate`), fenced by its attachment epoch. A
   terminal without a profile takes these from the window that was used last. A
   phone does not hand its own to a desktop.

@@ -158,10 +158,11 @@ func (m *App) loadViewMemoryNow() {
 	m.installViewMemory(memory)
 }
 
-// coreAnswered separates a refusal by the core from a lost link.
-func coreAnswered(err error) bool {
-	_, fault := errors.AsType[*coreprotocol.Fault](err)
-	return fault
+// openWorkRefused separates a failed write in the core from a lost link or a
+// busy core. Those end by themselves, and the report is sent again.
+func openWorkRefused(err error) bool {
+	fault, ok := errors.AsType[*coreprotocol.Fault](err)
+	return ok && fault.Code == coreprotocol.FaultOpenWork
 }
 
 // sharedOpenWork is the project's record of what is open, when a core has it.

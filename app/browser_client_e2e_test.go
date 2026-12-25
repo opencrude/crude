@@ -1267,6 +1267,26 @@ images.get(3).bitmap = 'image3';
 check(['image3']);
 for (const cell of cells) cell.fg_b -= 2;
 check(['image1', 'replacement'], new Set([0, 1, 2]));
+// A rotating scene can arrive a few rows at a time. The old resource
+// is already gone, and neither the split nor the rejoined picture has
+// the same bounds as the one in the preceding frame.
+cleared = [];
+let clips = [];
+ctx.rect = (...box) => clips.push(box);
+images.delete(1);
+images.get(3).bitmap = null;
+cells[0].fg_b = cells[1].fg_b = 3;
+check([], new Set([0]));
+assert.equal(cleared.length, 0, 'a partial update blanked the rotating scene');
+assert.ok(clips.some(([x,y,w,h]) => x === 0 && y === 20 && w === 20 && h === 40), 'lost the lower rows');
+for (const i of [4, 5, 8, 9]) cells[i].fg_b = 3;
+check([], new Set([1, 2]));
+assert.equal(cleared.length, 0, 'a rejoined picture blanked the rotating scene');
+images.get(3).bitmap = 'sharp';
+check(['sharp'], new Set());
+images.set(1, {bitmap: 'image1', width: 20, height: 60});
+for (const i of [0, 1, 4, 5, 8, 9]) cells[i].fg_b = 1;
+check(['image1']);
 ctx.fillRect = () => {};
 // A picture-only row can be refreshed without another parse. A mixed row
 // must go through the normal text and icon renderer.
@@ -1297,6 +1317,14 @@ assert.equal(reads, 0);
 assert.deepEqual(calls, ['image1', 'replacement', 'new', 'replacement']);
 cells[2].codepoint = 65;
 assert.equal(reader.read(4, text), null);
+// At the right margin Ghostty can return the last cell's marks on its
+// neighbour. A bare continuation inherits the high byte as well as row.
+cells[2].codepoint = PLACEHOLDER;
+parser.getGrapheme = (_, x) => x === 2 ? [PLACEHOLDER, 101, 101, 102, 101, 102, 102] : [PLACEHOLDER];
+const right = reader.read(4, text);
+assert.equal(right.length, 2, 'the last column of the picture was lost');
+assert.equal(right[1].id, 0x1000002);
+assert.equal(right[1].w, 2);
 reader.clear();
 assert.ok(parser.freed);
 

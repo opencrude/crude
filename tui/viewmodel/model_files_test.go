@@ -255,7 +255,7 @@ func TestModelFileInvalidAndOversizedFilesShowTheErrorAndOpenNoTab(t *testing.T)
 		name, want string
 		write      func(t *testing.T, path string)
 	}{
-		{"broken.ply", "not a valid OBJ, STL, PLY, OFF or glTF model", func(t *testing.T, path string) {
+		{"broken.ply", "damaged or not a 3D model", func(t *testing.T, path string) {
 			if err := os.WriteFile(path, []byte("ply\nformat nonsense 9\nend_header\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
